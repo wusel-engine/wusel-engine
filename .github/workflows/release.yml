@@ -219,7 +219,7 @@ jobs:
     # cancelled): the other platforms are released anyway, macOS comes with
     # the next version. A failed macOS build still stops the release.
     if: >-
-      ${{ !failure() && !cancelled() && needs.prepare.result == 'success' && needs.linux.result == 'success'
+      ${{ always() && needs.prepare.result == 'success' && needs.linux.result == 'success'
       && needs.windows.result == 'success' && needs.android.result == 'success'
       && needs.portmaster.result == 'success'
       && (needs.macos.result == 'success' || needs.macos.result == 'cancelled') }}
