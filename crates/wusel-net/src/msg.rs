@@ -4,7 +4,7 @@ use crate::transport::MAX_DATAGRAM;
 use wusel_game::game::Command;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 8;
+pub const PROTOCOL: u32 = 9;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum Msg {
@@ -79,6 +79,12 @@ pub enum Msg {
     Pause {
         on: bool,
         by: u8,
+    },
+    /// Host → guests: the host's values of the options that must be the
+    /// same for every player (key, value); they apply on every machine for
+    /// the rest of the game. Sent after `Welcome` and whenever they change.
+    Options {
+        values: Vec<(String, i32)>,
     },
 }
 

@@ -116,6 +116,7 @@ impl Session {
     /// fog, cosmetic events, the replay recording).
     pub fn advance_with(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Game, &[(u8, Command)])) {
         *acc += ms.min(1000.0);
+        self.share_options();
         // scripts ask who sits here; not part of the shared state (and lost
         // with every resync snapshot), so set it each time
         match self {
@@ -204,6 +205,22 @@ impl Session {
                     *acc = acc.min(MS_PER_TICK as f32 - 1.0);
                 }
             }
+        }
+    }
+
+    /// The options every player must share: a host tells its own (once,
+    /// when the game starts), a guest takes the host's; a game on one
+    /// machine has the player's own.
+    fn share_options(&mut self) {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => crate::options::set_session_rules(None),
+            Session::Host(h) => {
+                if h.options.is_none() {
+                    h.set_options(crate::options::session_rules());
+                }
+                crate::options::set_session_rules(h.options.as_deref());
+            }
+            Session::Guest(g) => crate::options::set_session_rules(g.options.as_deref()),
         }
     }
 

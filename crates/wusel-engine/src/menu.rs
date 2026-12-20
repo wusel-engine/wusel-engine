@@ -1329,6 +1329,7 @@ impl Menu {
         let name = lobby.host_name.clone();
         let identity = lobby.transport.identity();
         let mut host = lobby.start(&map, rules, texture_set)?;
+        host.set_options(crate::options::session_rules());
         host.name = name;
         host.identity = identity;
         host.set_room_code(code);

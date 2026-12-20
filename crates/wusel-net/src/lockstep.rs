@@ -176,6 +176,9 @@ pub struct Host<T: Transport> {
     /// Archon mode: a player joining a full game shares the seat with the
     /// fewest players (one tribe, each with their own view and selection).
     pub archon: bool,
+    /// The options every player must share (`Msg::Options`); `None` until
+    /// the client sets them (`set_options`).
+    pub options: Option<Vec<(String, i32)>>,
     next_member: u32,
 }
 
@@ -224,6 +227,7 @@ impl<T: Transport> Host<T> {
             last_step: Vec::new(),
             open_seats: 0,
             archon: false,
+            options: None,
             next_member: 1,
         }
     }
@@ -272,6 +276,8 @@ impl<T: Transport> Host<T> {
             .map(|(p, i)| (i.clone(), *p))
             .collect();
         h.archon = roster.archon;
+        // the game goes on with the options it started with
+        h.options = g.options;
         h.bundles = g.bundles;
         h.next_bundle = next;
         h.token = roster.token;
@@ -368,6 +374,15 @@ impl<T: Transport> Host<T> {
     fn broadcast_roster(&mut self) {
         let r = Msg::Roster(self.roster());
         self.broadcast(&r);
+    }
+
+    /// The options every player must share: told to every guest now and
+    /// to every guest who joins later.
+    pub fn set_options(&mut self, values: Vec<(String, i32)>) {
+        if self.options.as_ref() != Some(&values) {
+            self.broadcast(&Msg::Options { values: values.clone() });
+            self.options = Some(values);
+        }
     }
 
     /// The room's join code (from the transport's lobby events).
@@ -500,6 +515,9 @@ impl<T: Transport> Host<T> {
                 member,
             },
         );
+        if let Some(values) = self.options.clone() {
+            self.send(peer, &Msg::Options { values });
+        }
         self.send_snapshot(peer);
         self.broadcast_roster();
         if self.waiting_for_seats {
@@ -824,6 +842,9 @@ pub struct GuestSession<T: Transport> {
     pub paused: u8,
     /// The commands of the tick that ran last (replays record them).
     pub last_step: Vec<(u8, Command)>,
+    /// The host's values of the options every player must share
+    /// (`Msg::Options`; `None` until they arrive).
+    pub options: Option<Vec<(String, i32)>>,
 }
 
 impl<T: Transport> GuestSession<T> {
@@ -856,6 +877,7 @@ impl<T: Transport> GuestSession<T> {
             roster: None,
             paused: 0,
             last_step: Vec::new(),
+            options: None,
         }
     }
 
@@ -1004,6 +1026,7 @@ impl<T: Transport> GuestSession<T> {
                 Msg::Lobby(l) => self.lobby = Some(l),
                 Msg::Roster(r) => self.roster = Some(r),
                 Msg::Pause { by, .. } => self.paused = by,
+                Msg::Options { values } => self.options = Some(values),
                 Msg::Chat { from, text } if self.transport.chat_allowed() => {
                     self.chat.push((from, text))
                 }

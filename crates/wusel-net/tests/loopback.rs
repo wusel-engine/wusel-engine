@@ -868,3 +868,45 @@ fn coop_campaign_lobby() {
     }
     assert_eq!(host.desyncs, 0);
 }
+
+#[test]
+fn host_options_reach_every_guest() {
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let game = Game::from_map(&map, rules()).unwrap();
+    let hub = Hub::new(60);
+    let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, game, 1, vec![2, 3]);
+    let shared = vec![("shared_tribes".to_string(), 1), ("debug_build_key".to_string(), 0)];
+    host.set_options(shared.clone());
+    hub.borrow_mut().join(1, 2);
+    let mut guests = vec![GuestSession::new(Endpoint { id: 2, hub: hub.clone() }, 1, "test", rules())];
+    let mut changed = shared.clone();
+    changed[0].1 = 0;
+    for ms in (0..6_000).step_by(10) {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        for g in &mut guests {
+            g.poll();
+            while g.try_tick() {}
+        }
+        if host.can_tick() {
+            host.tick();
+        }
+        if ms == 1000 {
+            assert_eq!(guests[0].options.as_ref(), Some(&shared), "told on joining");
+            host.set_options(changed.clone());
+        }
+        if ms == 2000 {
+            // a guest joining the running game is told too
+            hub.borrow_mut().join(1, 3);
+            guests.push(GuestSession::new(Endpoint { id: 3, hub: hub.clone() }, 1, "test", rules()));
+        }
+    }
+    for g in &guests {
+        assert_eq!(g.options.as_ref(), Some(&changed));
+    }
+    // a guest taking over as host keeps the game's options
+    let g = guests.remove(0);
+    let h = Host::from_guest(g).expect("roster");
+    assert_eq!(h.options, Some(changed));
+}

@@ -153,7 +153,19 @@ impl SettingsScreen {
         if o.scope == Scope::Global {
             options::global_value(o, &crate::settings::get())
         } else {
-            options::effective().value(o)
+            // in a network game the host's value of a shared option
+            options::value(o.key)
+        }
+    }
+
+    /// The description of an option, with whether every player of a
+    /// network game shares it.
+    fn describe(o: &Opt) -> String {
+        let text = tr!(&o.desc_key());
+        match o.scope {
+            Scope::Global => text,
+            Scope::Local => format!("{text}\n\n{}", tr!("opt-scope-local")),
+            Scope::Rule => format!("{text}\n\n{}", tr!("opt-scope-rule")),
         }
     }
 
@@ -161,6 +173,10 @@ impl SettingsScreen {
     fn step(&mut self, o: &Opt, dir: i32) -> Effect {
         if o.scope != Scope::Global && options::forced_vanilla() {
             self.status = tr!("settings-forced-vanilla");
+            return Effect::None;
+        }
+        if o.scope == Scope::Rule && options::host_rules() {
+            self.status = tr!("settings-host-rules");
             return Effect::None;
         }
         let n = o.max() + 1;
@@ -444,6 +460,7 @@ impl SettingsScreen {
     pub fn render(&mut self, p: &mut Painter) {
         let (px, py) = self.pointer;
         let forced = options::forced_vanilla();
+        let host_rules = options::host_rules();
         let active = options::effective();
         p.rect(PANEL, [0, 0, 0, 238]);
         p.rect([PANEL[0], PANEL[1], PANEL[2], 3.0], [200, 160, 80, 255]);
@@ -526,7 +543,10 @@ impl SettingsScreen {
             if searching {
                 label = format!("{label} · {}", tr!(o.cat.key()));
             }
-            let fixed = o.scope != Scope::Global && forced;
+            let fixed = (o.scope != Scope::Global && forced) || (o.scope == Scope::Rule && host_rules);
+            if o.scope == Scope::Rule {
+                label = format!("{label} {}", tr!("opt-scope-rule-tag"));
+            }
             p.text_fmt_dim(&label, 9, [r[0] + 10.0, y, VALUE_X - r[0] - 20.0, ROW - 2.0], 3, 0, fixed);
             let v = Self::value(o);
             let val = [VALUE_X, y, LIST[0] + LIST[2] - VALUE_X - 10.0, ROW - 2.0];
@@ -545,10 +565,10 @@ impl SettingsScreen {
         p.rect(DESC, [30, 24, 14, 230]);
         let (title, text) = match hover {
             Hover::Preset => (active.title(), active.description()),
-            Hover::Row(i) => (tr!(&rows[i].name_key()), tr!(&rows[i].desc_key())),
+            Hover::Row(i) => (tr!(&rows[i].name_key()), Self::describe(rows[i])),
             Hover::Cat(i) => (tr!(CATEGORIES[i].key()), tr!(&format!("{}-desc", CATEGORIES[i].key()))),
             Hover::None => match rows.get(self.sel) {
-                Some(o) if !searching || !rows.is_empty() => (tr!(&o.name_key()), tr!(&o.desc_key())),
+                Some(o) if !searching || !rows.is_empty() => (tr!(&o.name_key()), Self::describe(o)),
                 _ => (active.title(), active.description()),
             },
         };

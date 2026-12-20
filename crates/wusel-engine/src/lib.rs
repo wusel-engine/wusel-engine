@@ -2458,9 +2458,8 @@ fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w:
     };
     if let Some(btype) = btype {
         let player = sc.player;
-        // a valid spot places the site and ends placing (the original's
-        // CInputProcessor::Build returns to the default state); an
-        // invalid one keeps the mode
+        // a valid spot places the site and ends placing (as in the
+        // original); an invalid one keeps the mode
         if sc.game().check_build(player, btype, at).is_some() {
             sc.player_command(Command::Build { player, btype, at });
             if sc.ui.selected_building.is_some() {
@@ -2510,6 +2509,8 @@ pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<s
         sc.session.leave_ranked();
     }
     r.scene = None;
+    // the host's shared options end with its game
+    options::set_session_rules(None);
     match menu::Menu::new(&r.gpu, r.format) {
         Ok(mut m) => {
             m.start_audio();

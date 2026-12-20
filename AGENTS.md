@@ -41,11 +41,26 @@ new mode — must be:
    - *Vanilla+*: on only for obvious conveniences (any resolution …) and
      fixes of original bugs, so the game still feels the same;
    - *Recommended* (the default): on for non-obtrusive improvements of the
-     interface and the picture, but no significant change of the gameplay.
+     interface and the picture, but no significant change of the gameplay;
+4. **shared or personal** — declared with `rule(…)` or `local(…)` in
+   `crates/wusel-engine/src/options.rs` and listed in its
+   `shared_or_personal` test:
+   - `rule`: must be the same for every player of a network game, because
+     it changes the game itself or would give one player an edge over the
+     others (a rule change, a different simulation, a cheat or test tool,
+     a mode the host offers). The host's values travel to every guest when
+     the game starts (`Msg::Options`) and apply on every machine until it
+     ends; the settings screen marks these options and locks them during
+     the game. An option that changes the simulation must also reach the
+     game's setup, so that savegames and replays carry it;
+   - `local`: only changes what one player sees or how they control the
+     game (picture, interface, sound, recording replays); every player
+     keeps their own.
+
+   When in doubt, `rule`.
 
 When you add an option, look at the presets again: does each built-in
-preset still match its description? An option that changes the simulation
-is a game rule: in a network game the host's value applies to everybody.
+preset still match its description?
 
 ## The simulation is deterministic
 

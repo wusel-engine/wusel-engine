@@ -4,10 +4,17 @@
 //! - `Scope::Global` options are the machine's settings (settings.rs):
 //!   language, display, volumes, controllers, updates, crash reports. No
 //!   preset changes them.
-//! - `Scope::Local` options change only what this player sees and does.
-//! - `Scope::Rule` options change the simulation: in a network game the
-//!   host's values travel with the session start and apply on every
-//!   machine (`session_rules`, `set_session_rules`). None exists yet.
+//! - `Scope::Local` options change only what this player sees and does:
+//!   in a network game every player keeps their own value.
+//! - `Scope::Rule` options must be the same for every player of a network
+//!   game (they change the game itself, or would give one player an edge):
+//!   the host's values travel to every guest when the game starts
+//!   (`session_rules`, `wusel_net::msg::Msg::Options`) and apply on every
+//!   machine until it ends (`set_session_rules`); the settings screen marks
+//!   them and does not change them meanwhile.
+//!
+//! Every option is declared with `local` or `rule`: a new one has to be
+//! put in one of the two. When in doubt, `rule`.
 //!
 //! Value 0 is always the original game's behaviour, so the Vanilla preset
 //! is all zeros. Three presets are built in (`BUILTIN`); the player's own
@@ -125,8 +132,16 @@ impl Opt {
     }
 }
 
-const fn opt(key: &'static str, cat: Category, kind: Kind, presets: [i32; 3]) -> Opt {
+/// An option only for this player (display, interface, tools that change
+/// nothing for the others).
+const fn local(key: &'static str, cat: Category, kind: Kind, presets: [i32; 3]) -> Opt {
     Opt { key, cat, scope: Scope::Local, kind, presets }
+}
+
+/// An option every player of a network game must share: the host's value
+/// applies to everyone.
+const fn rule(key: &'static str, cat: Category, kind: Kind, presets: [i32; 3]) -> Opt {
+    Opt { key, cat, scope: Scope::Rule, kind, presets }
 }
 
 const fn global(key: &'static str, kind: Kind) -> Opt {
@@ -143,20 +158,20 @@ pub const OPTIONS: &[Opt] = &[
     global("auto_updates", Kind::Toggle),
     global("show_changelog", Kind::Toggle),
     global("crash_reports", Kind::Toggle),
-    opt("resizable_window", Category::Display, Kind::Toggle, [0, 1, 1]),
-    opt("fullscreen_key", Category::Display, Kind::Toggle, [0, 1, 1]),
-    opt("touch_buttons", Category::Interface, Kind::Toggle, [0, 1, 1]),
-    opt("replays", Category::Interface, Kind::Toggle, [0, 0, 1]),
-    opt("split_screen", Category::Multiplayer, Kind::Toggle, [0, 0, 1]),
-    opt("shared_tribes", Category::Multiplayer, Kind::Toggle, [0, 0, 1]),
-    opt("coop_campaign", Category::Multiplayer, Kind::Toggle, [0, 0, 1]),
-    opt(
+    local("resizable_window", Category::Display, Kind::Toggle, [0, 1, 1]),
+    local("fullscreen_key", Category::Display, Kind::Toggle, [0, 1, 1]),
+    local("touch_buttons", Category::Interface, Kind::Toggle, [0, 1, 1]),
+    local("replays", Category::Interface, Kind::Toggle, [0, 0, 1]),
+    local("split_screen", Category::Multiplayer, Kind::Toggle, [0, 0, 1]),
+    rule("shared_tribes", Category::Multiplayer, Kind::Toggle, [0, 0, 1]),
+    rule("coop_campaign", Category::Multiplayer, Kind::Toggle, [0, 0, 1]),
+    local(
         "frame_log",
         Category::Advanced,
         Kind::Choice(&["opt-frame-log-off", "opt-frame-log-auto", "opt-frame-log-on"]),
         [0, 1, 1],
     ),
-    opt("debug_build_key", Category::Advanced, Kind::Toggle, [0, 0, 0]),
+    rule("debug_build_key", Category::Advanced, Kind::Toggle, [0, 0, 0]),
 ];
 
 pub fn find(key: &str) -> Option<&'static Opt> {
@@ -519,7 +534,7 @@ pub fn search(query: &str, text: impl Fn(&str) -> String) -> Vec<&'static Opt> {
 }
 
 /// The values of the `Scope::Rule` options a host sends with the session
-/// start (empty while no option changes the simulation).
+/// start (those of its effective preset).
 pub fn session_rules() -> Vec<(String, i32)> {
     let p = effective();
     OPTIONS.iter().filter(|o| o.scope == Scope::Rule).map(|o| (o.key.to_string(), p.value(o))).collect()
@@ -528,15 +543,24 @@ pub fn session_rules() -> Vec<(String, i32)> {
 /// A network game starts with the host's rules (`None`: it ended); unknown
 /// keys are ignored.
 pub fn set_session_rules(rules: Option<&[(String, i32)]>) {
-    let session = rules.map(|r| {
+    let session: Option<BTreeMap<String, i32>> = rules.map(|r| {
         r.iter()
             .filter_map(|(k, v)| find(k).filter(|o| o.scope == Scope::Rule).map(|o| (o.key.to_string(), o.clamp(*v))))
             .collect()
     });
-    with_active(|_| ());
+    // called every frame: only a change takes the lock for writing
+    if with_active(|a| a.session == session) {
+        return;
+    }
     if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
         a.session = session;
     }
+}
+
+/// A network game runs with the host's values of the `Scope::Rule`
+/// options: they cannot be changed here until it ends.
+pub fn host_rules() -> bool {
+    with_active(|a| a.session.is_some())
 }
 
 /// For crash reports: the preset and what differs from its built-in base,
@@ -625,6 +649,9 @@ mod tests {
             }
             for c in CATEGORIES {
                 keys.push(c.key().into());
+            }
+            for k in ["opt-scope-rule-tag", "opt-scope-rule", "opt-scope-local", "settings-host-rules"] {
+                keys.push(k.into());
             }
             for b in BUILTIN {
                 keys.push(format!("preset-{b}"));
@@ -744,7 +771,26 @@ mod tests {
         assert_eq!(resolve(&rule, &mine, Some(&host)), 0);
         // display and interface options stay the player's own
         assert_eq!(resolve(local, &mine, Some(&host)), 1);
-        // no option changes the simulation yet: nothing travels
-        assert!(OPTIONS.iter().all(|o| o.scope != Scope::Rule));
+    }
+
+    /// Which options every player of a network game shares. A new option
+    /// goes into one of the lists: think about whether a player could
+    /// change the game for the others, or gain an edge, with it.
+    #[test]
+    fn shared_or_personal() {
+        let rule = ["shared_tribes", "coop_campaign", "debug_build_key"];
+        let local = ["resizable_window", "fullscreen_key", "touch_buttons", "replays", "split_screen", "frame_log"];
+        for o in OPTIONS.iter().filter(|o| o.scope != Scope::Global) {
+            let want = if rule.contains(&o.key) {
+                Scope::Rule
+            } else {
+                assert!(local.contains(&o.key), "{}: shared by every player or only for one? (rule or local)", o.key);
+                Scope::Local
+            };
+            assert_eq!(o.scope, want, "{}", o.key);
+        }
+        // the host sends exactly these (`session_rules`)
+        let shared: Vec<&str> = OPTIONS.iter().filter(|o| o.scope == Scope::Rule).map(|o| o.key).collect();
+        assert_eq!(shared, rule);
     }
 }
