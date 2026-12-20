@@ -215,6 +215,14 @@ jobs:
 
   publish:
     needs: [prepare, linux, windows, macos, android, portmaster]
+    # GitHub sometimes has no macOS runner for a long time (the job is then
+    # cancelled): the other platforms are released anyway, macOS comes with
+    # the next version. A failed macOS build still stops the release.
+    if: >-
+      ${{ !failure() && !cancelled() && needs.prepare.result == 'success' && needs.linux.result == 'success'
+      && needs.windows.result == 'success' && needs.android.result == 'success'
+      && needs.portmaster.result == 'success'
+      && (needs.macos.result == 'success' || needs.macos.result == 'cancelled') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -230,6 +238,9 @@ jobs:
       - name: Release
         run: |
           cd dist
+          if ! ls wusel-engine-*-macos-* >/dev/null 2>&1; then
+            printf '\n_No macOS build this time (no build machine was free); the next version has it again._\n' >> notes.md
+          fi
           sha256sum wusel-engine-* > SHA256SUMS
           cat SHA256SUMS
           gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
