@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-bincode = "1"
+bincode = "3"
 bytemuck = { version = "1.25.2", features = ["derive"] }
 cpal = "0.18.2"
 encoding_rs = "0.8.42"

@@ -9,5 +9,5 @@ description = "Deterministic interpreter for the Lua 3.2 dialect of the game's m
 serde = { version = "1.0.229", features = ["derive", "rc"] }
 
 [dev-dependencies]
-bincode = "1"
+bincode = "3"
 wusel-formats = { path = "../wusel-formats" }

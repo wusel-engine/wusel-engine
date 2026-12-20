@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-bincode = "1"
+bincode = "3"
 log.workspace = true
 wusel-formats = { path = "../wusel-formats" }
 wusel-script = { path = "../wusel-script" }

@@ -6,7 +6,7 @@ license.workspace = true
 
 [dependencies]
 anyhow.workspace = true
-bincode = "1"
+bincode = "3"
 log.workspace = true
 miniz_oxide = "0.9.1"
 wusel-formats = { path = "../wusel-formats" }
