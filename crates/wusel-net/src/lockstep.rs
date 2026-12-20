@@ -81,9 +81,13 @@ pub fn game_from_save(
         (raw, None)
     } else {
         let (l, body) = wusel_game::save_layout::migrate(&raw, format)?;
-        (body, (l.format != wusel_game::SAVE_FORMAT).then_some(l))
+        (body, Some(l))
     };
     let mut g: Game = bincode::deserialize(&body).map_err(|e| format!("reading the state: {e}"))?;
+    if let Some(l) = from {
+        wusel_game::save_layout::upgrade(&mut g, l.format);
+    }
+    let from = from.filter(|l| l.format != wusel_game::SAVE_FORMAT);
     g.rebuild_derived(rules);
     Ok((g, from))
 }

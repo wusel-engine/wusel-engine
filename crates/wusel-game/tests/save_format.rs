@@ -11,9 +11,11 @@
 //! and variants to `save_layout::RENAMES`, and a fix-up after the
 //! conversion (`wusel_net::lockstep::game_from_save`) where zero is wrong.
 //!
-//! `tools/publish.sh` keeps a game state of every release in
-//! `.state/save-fixtures` (`WUSEL_SAVE_FIXTURE=1`); `old_releases_load` in
-//! `crates/wusel-engine/src/savegame.rs` loads them all.
+//! `WUSEL_SAVE_FIXTURE=1` keeps this version's game state (it holds data of
+//! the game's maps, so it never goes into the repository) in the folder
+//! `WUSEL_SAVE_FIXTURES` (default `.state/save-fixtures`); do that for every
+//! release. `old_releases_load` in `crates/wusel-engine/src/savegame.rs`
+//! loads them all.
 
 use serde_reflection::{ContainerFormat, Registry, Tracer, TracerConfig};
 use wusel_game::save_layout;
@@ -101,12 +103,29 @@ fn layout_codec_roundtrip() {
         let body = bincode::serialize(&g).unwrap();
         if std::env::var_os("WUSEL_SAVE_FIXTURE").is_some() {
             // this release's state for the conversion test of later versions
-            let dir = format!("{}/../../.state/save-fixtures", env!("CARGO_MANIFEST_DIR"));
+            let dir = std::env::var("WUSEL_SAVE_FIXTURES")
+                .unwrap_or_else(|_| format!("{}/../../.state/save-fixtures", env!("CARGO_MANIFEST_DIR")));
             std::fs::create_dir_all(&dir).unwrap();
             let stem = std::path::Path::new(map).file_stem().unwrap().to_string_lossy();
-            std::fs::write(format!("{dir}/{}-{stem}.bin", env!("CARGO_PKG_VERSION")), &body).unwrap();
+            let name = format!("{}-f{}-{stem}.bin", env!("CARGO_PKG_VERSION"), wusel_game::SAVE_FORMAT);
+            std::fs::write(format!("{dir}/{name}"), &body).unwrap();
         }
         let back = save_layout::convert(&body, &reg, &reg).unwrap();
         assert!(back == body, "{map}: re-encoded state differs");
+    }
+}
+
+/// Every format a release ever wrote keeps its layout, so its saves still load.
+#[test]
+fn every_format_has_a_layout() {
+    for f in 2..=wusel_game::SAVE_FORMAT {
+        assert!(
+            save_layout::LAYOUTS.iter().any(|l| l.format == f),
+            "save format {f} has no stored layout: old savegames of it would no longer load"
+        );
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for l in save_layout::LAYOUTS.iter().filter(|l| l.format != 0) {
+        assert!(seen.insert(l.format), "save format {} is stored twice", l.format);
     }
 }

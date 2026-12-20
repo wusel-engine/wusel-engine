@@ -56,6 +56,29 @@ no clocks, no threads. All player input goes through `Command`s. The game
 state is serializable: savegames, resyncs and replays use it. When the saved
 layout changes, the save-format test says so.
 
+## Savegames load in every later version
+
+A savegame made by any released version must load in every newer one.
+The game state is stored without field names, so every layout it ever had
+is kept as a schema (`crates/wusel-game/layouts/`), and older saves are
+converted when they are loaded. When you change a type that is saved:
+
+1. `cargo test -p wusel-game --test save_format` fails and names it;
+2. raise `wusel_game::SAVE_FORMAT`, write the new schema with
+   `WUSEL_WRITE_LAYOUT=1 cargo test -p wusel-game --test save_format` and
+   add it at the top of `save_layout::LAYOUTS` — never remove an old one;
+3. new fields start at zero (0, false, empty, none, the first variant),
+   removed ones are dropped; renames go into `save_layout::RENAMES`, and
+   everything else — a better start value, a field whose meaning changed
+   while its type stayed — into `save_layout::upgrade`.
+
+With an installation, `WUSEL_SAVE_FIXTURE=1 cargo test -p wusel-game --test
+save_format` keeps the state of the current version in a local folder
+(`WUSEL_SAVE_FIXTURES`), and `old_releases_load` loads every state kept
+there and plays it on. These files contain map data: keep them local, never
+commit them. The same rule holds for the head of network savegames
+(`wusel_net::msg::Roster`).
+
 ## Clean room
 
 The engine is written from the game's own data files, from observed

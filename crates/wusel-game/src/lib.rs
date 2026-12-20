@@ -48,6 +48,7 @@ pub mod world;
 /// The state is stored with bincode, which has no field names, so every
 /// layout is kept as a schema (`layouts/`, `save_layout.rs`) and older
 /// saves are converted on loading. Raise this with every change to a
-/// serialized type (`tests/save_format.rs` fails until you do).
+/// serialized type (`tests/save_format.rs` fails until you do). A savegame
+/// of any released version must load in every later one.
 /// 0 = written without a version (up to 0.2.22), 2 = from 0.2.17.
 pub const SAVE_FORMAT: u32 = 3;

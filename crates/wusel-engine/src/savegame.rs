@@ -196,14 +196,17 @@ mod tests {
         assert!(load(&path, rules).is_ok());
     }
 
-    /// States written by older releases (`.state/save-fixtures/<version>-<map>.bin`,
-    /// uncompressed bincode made by that release's own code) load and run on.
+    /// States written by older releases (`<version>[-f<format>]-<map>.bin` in
+    /// `WUSEL_SAVE_FIXTURES`, default `.state/save-fixtures`: uncompressed
+    /// bincode made by that release's own code) load and run on.
     #[test]
     fn old_releases_load() {
         let Some(d) = wusel_formats::install::find() else {
             return;
         };
-        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.state/save-fixtures");
+        let dir = std::env::var_os("WUSEL_SAVE_FIXTURES").map(std::path::PathBuf::from).unwrap_or_else(|| {
+            std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.state/save-fixtures")
+        });
         let Ok(rd) = std::fs::read_dir(&dir) else {
             return;
         };

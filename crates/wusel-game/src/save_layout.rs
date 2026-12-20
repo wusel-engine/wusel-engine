@@ -5,7 +5,10 @@
 //! variants by name: fields that are new get their zero value (0, false,
 //! empty, None, the first variant), fields that are gone are dropped.
 //! Anything that needs more than that goes into [`RENAMES`] or a fix-up in
-//! `wusel_net::lockstep::game_from_save`.
+//! [`upgrade`].
+//!
+//! Savegames of every released version must keep loading in every later
+//! one: never drop a layout from [`LAYOUTS`], never reuse a format number.
 //!
 //! The state is bincode 1 (legacy options): little endian, fixed-width
 //! integers, u64 lengths, u32 enum tags, u8 option tags, chars as UTF-8.
@@ -40,6 +43,16 @@ pub static LAYOUTS: &[Layout] = &[
 
 /// Renamed fields and variants: (container, old name, new name).
 pub static RENAMES: &[(&str, &str, &str)] = &[];
+
+/// Fix-ups of a converted state whose new fields need more than their zero
+/// value, or whose meaning changed without a change of layout; `from` is the
+/// format it was written in (`SAVE_FORMAT` of that release). Runs before the
+/// derived caches are rebuilt. Keep each step, oldest first, so a save of
+/// any age goes through all of them.
+pub fn upgrade(_g: &mut crate::game::Game, from: u32) {
+    debug_assert!(from <= crate::SAVE_FORMAT);
+    // e.g. `if from < 4 { for p in &mut g.players { p.new_limit = 10; } }`
+}
 
 pub fn registry(l: &Layout) -> Registry {
     serde_json::from_str(l.json).expect("stored save layout")

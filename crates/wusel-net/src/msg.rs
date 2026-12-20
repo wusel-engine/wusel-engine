@@ -82,6 +82,8 @@ pub enum Msg {
     },
 }
 
+/// Also the head of network savegames: a change of its layout needs the
+/// old one kept as `RosterV<n>` and tried on loading (`roster_layout_is_kept`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
 pub struct Roster {
     /// Identifies this game; a migrated room carries it in its metadata.
@@ -185,4 +187,38 @@ pub struct LobbySlot {
     pub ai: u8,
     /// Further players sharing this seat (archon mode).
     pub partners: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Network savegames start with a [`Roster`]: its encoding must not
+    /// change silently. When this fails, keep the old struct as the next
+    /// `RosterV<n>`, try it in `savegame::load_network`, then update the bytes.
+    #[test]
+    fn roster_layout_is_kept() {
+        let r = Roster {
+            token: 7,
+            host: 1,
+            host_identity: Some("h".into()),
+            seats: vec![(2, "g".into())],
+            connected: vec![2],
+            free: vec![3],
+            room_code: None,
+            texture_set: 2,
+            members: vec![(5, 2, "g".into())],
+            archon: true,
+        };
+        let b = bincode::serialize(&r).unwrap();
+        let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
+        assert_eq!(
+            hex,
+            "07000000000000000101010000000000000068010000000000000002010000000000000067010000000000000002\
+             010000000000000003000201000000000000000500000002010000000000000067\
+             01",
+            "the saved roster layout changed"
+        );
+        assert_eq!(bincode::deserialize::<Roster>(&b).unwrap(), r);
+    }
 }
