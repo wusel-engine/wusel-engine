@@ -23,7 +23,7 @@ jobs:
       version: ${{ steps.v.outputs.version }}
       code: ${{ steps.v.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - id: v
@@ -31,7 +31,7 @@ jobs:
           echo "version=$(.github/scripts/version.sh)" >> "$GITHUB_OUTPUT"
           echo "code=$(.github/scripts/version.sh code)" >> "$GITHUB_OUTPUT"
       - run: .github/scripts/release-notes.sh > notes.md && cat notes.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: notes
           path: notes.md
@@ -40,15 +40,17 @@ jobs:
     needs: prepare
     runs-on: ubuntu-latest
     # an old base, so older distributions run the program too
-    container: debian:bullseye
+    container: ubuntu:22.04
     env:
       V: ${{ needs.prepare.outputs.version }}
     steps:
-      - run: |
+      - env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git build-essential cmake pkg-config libasound2-dev libudev-dev
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: notes
       - run: curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
@@ -66,7 +68,7 @@ jobs:
           cp LICENSE NOTICE.md README.md "$d/"
           cp assets/fonts/LICENSE "$d/LICENSE-fonts"
           tar -czf "$d.tar.gz" "$d"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: wusel-engine-*-linux-x86_64.tar.gz
@@ -78,8 +80,8 @@ jobs:
       V: ${{ needs.prepare.outputs.version }}
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: notes
       - uses: dtolnay/rust-toolchain@stable
@@ -97,19 +99,19 @@ jobs:
           Copy-Item target/release/wusel-engine.exe, target/release/wusel-tool.exe, LICENSE, NOTICE.md, README.md $d
           Copy-Item assets/fonts/LICENSE "$d/LICENSE-fonts"
           Compress-Archive -Path $d -DestinationPath "$d.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: wusel-engine-*-windows-x86_64.zip
 
   macos:
     needs: prepare
-    runs-on: macos-14
+    runs-on: macos-latest
     env:
       V: ${{ needs.prepare.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: notes
       - uses: dtolnay/rust-toolchain@stable
@@ -137,7 +139,7 @@ jobs:
           cp LICENSE NOTICE.md "$app/Contents/Resources/"
           codesign --force --deep --sign - "$app"
           ditto -c -k --keepParent "$app" "wusel-engine-$V-macos-universal.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: wusel-engine-*-macos-universal.zip
@@ -149,14 +151,14 @@ jobs:
       V: ${{ needs.prepare.outputs.version }}
       CODE: ${{ needs.prepare.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: notes
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
@@ -173,7 +175,7 @@ jobs:
           .github/scripts/set-version.sh "$V"
           export WUSEL_NOTES="$(cat notes.md)"
           .github/scripts/build-apk.sh "$V" "$CODE" "wusel-engine-$V-android.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android
           path: wusel-engine-*-android.apk
@@ -185,8 +187,8 @@ jobs:
       V: ${{ needs.prepare.outputs.version }}
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: notes
       - uses: dtolnay/rust-toolchain@stable
@@ -206,7 +208,7 @@ jobs:
           cp "packaging/portmaster/Wusel Engine.sh" stage/
           sed -i "s/@VERSION@/$V/g" "$p/port.json"
           (cd stage && zip -qr "../wusel-engine-$V-portmaster.zip" .)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: portmaster
           path: wusel-engine-*-portmaster.zip
@@ -220,8 +222,8 @@ jobs:
       V: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true

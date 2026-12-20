@@ -1,11 +1,23 @@
 version: 2
 updates:
+  # every merge to main is a release: minor and patch updates of the crates
+  # come grouped; major versions are upgraded by hand (security updates
+  # always come)
   - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    groups:
+      crates:
+        update-types: [minor, patch]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    groups:
+      actions:
+        patterns: ["*"]
