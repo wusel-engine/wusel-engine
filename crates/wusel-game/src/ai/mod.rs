@@ -1,0 +1,654 @@
+//! Computer players. Everything lives in `Game::ai` (serialized, part of
+//! the state hash); the AI runs inside the deterministic tick on every
+//! peer, draws only from the game RNG and acts through ordinary player
+//! `Command`s (queued and applied at the start of the next tick, like
+//! network commands, so all validation applies).
+//!
+//! * `mod.rs`: player AIs, script variables, difficulty, tick entry, the AI
+//!   resource map, the per-player census.
+//! * `eco.rs`: economic AI: schedule, managers, planner, sites.
+//! * `mil.rs`: military AI: evaluations, squads, recruitment, attack,
+//!   priests.
+
+pub mod eco;
+pub mod mil;
+pub mod script_squads;
+
+use crate::entity::{Id, Kind, PileRole};
+use crate::game::{Command, Game};
+use crate::grid::Pos;
+use crate::ids::good;
+use crate::military::bt;
+use serde::{Deserialize, Serialize};
+
+/// Square size in cells (conventions).
+pub const SQ: i32 = 16;
+
+/// `P(p) = floor(p·65536/100)`.
+pub const fn pct(p: u32) -> u32 {
+    p * 65536 / 100
+}
+
+/// Script variables: index constants.
+pub mod var {
+    pub const ATTACK_MODE: usize = 0;
+    pub const ATTACK_DELAY: usize = 1;
+    pub const ATTACK_CHANCE_PARTIAL: usize = 2;
+    pub const ATTACK_THRESHOLD_PARTIAL: usize = 3;
+    pub const ATTACK_THRESHOLD_TOTAL: usize = 4;
+    pub const SOLDIER_LIMIT_ABSOLUTE: usize = 5;
+    pub const SOLDIER_LIMIT_RELATIVE: usize = 6;
+    pub const MAGIC_MODE: usize = 8;
+    pub const SPELL_MASK: usize = 9;
+    pub const USE_PIONEERS: usize = 18;
+    pub const COUNT: usize = 23;
+}
+
+/// (name, min, max, defaults for levels 1/2/3) of the 23 variables.
+pub const VARS: [(&str, i32, i32, [i32; 3]); var::COUNT] = [
+    ("AttackMode", 0, 3, [2, 2, 2]),
+    ("AttackDelay", 1, 600, [75, 45, 30]),
+    ("AttackChancePartial", 1, 20, [20, 20, 20]),
+    ("AttackThresholdPartial", 1, 1000, [175, 175, 175]),
+    ("AttackThresholdTotal", 1, 1000, [225, 225, 225]),
+    ("SoldierLimitAbsolute", 0, 10000, [250, 500, 0]),
+    ("SoldierLimitRelative", 0, 1000, [200, 250, 0]),
+    ("WarmachineMode", 0, 99, [0, 0, 0]),
+    ("MagicMode", 0, 99, [0, 0, 0]),
+    ("SpellMask", 0, 255, [127, 255, 255]),
+    ("SpellFlags", 0, i32::MAX, [0, 0, 0]),
+    ("DTManaPerSphere", 1, 1000, [2, 6, 8]),
+    ("DTMaxFarmsBase", 0, 1000, [3, 5, 0]),
+    ("DTMaxFarmsPerHour", 0, 1000, [12, 15, 0]),
+    ("DTExtraManaBaseAmount", 0, 1000, [1, 2, 3]),
+    ("DTExtraManaAmountPerFarm2", 0, 1000, [1, 2, 3]),
+    ("DTExtraManaDelay", 1, 1000, [60, 60, 60]),
+    ("DTExtraManaLimit", 0, 10000, [100, 200, 0]),
+    ("UsePioneers", 0, 2, [1, 2, 2]),
+    ("DTManakopterHallDelay", 0, 3600, [240, 120, 60]),
+    ("DTManakopterDelay", 0, 3600, [600, 300, 150]),
+    ("DTManakopterLimit", 1, 1, [1, 1, 1]),
+    ("DTAttackCheckDelay", 1, 1000, [10, 5, 1]),
+];
+
+/// Highest difficulty level (the game assigns 1 and 2; 3 = "hard"
+/// exists in the variable tables and the Lua constants).
+pub const MAX_LEVEL: u8 = 3;
+
+/// Per-player AI: difficulty, variables and the economic/military parts.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PlayerAi {
+    /// 0 = human (no AI), 1..3 difficulty.
+    pub level: u8,
+    /// Script variables per difficulty, clamped to their ranges.
+    pub vars: Vec<[i32; 3]>,
+    /// Flag word (bit 0 pauses the economy AI).
+    pub flags: u32,
+    /// Base position (ensign of the castle / first tower, or the start).
+    pub base: Pos,
+    pub census: Census,
+    pub eco: Option<eco::EcoAi>,
+    pub mil: Option<mil::MilAi>,
+}
+
+impl PlayerAi {
+    fn new() -> Self {
+        PlayerAi {
+            vars: VARS.iter().map(|v| v.3).collect(),
+            ..Default::default()
+        }
+    }
+
+    /// Active value of variable `i` (level 0 → 0).
+    pub fn var(&self, i: usize) -> i32 {
+        if self.level == 0 {
+            return 0;
+        }
+        self.vars
+            .get(i)
+            .map_or(0, |v| v[(self.level.min(MAX_LEVEL) - 1) as usize])
+    }
+}
+
+/// Player evaluation, per player.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Eval {
+    /// Σ weights of present swordsmen, bowmen, specialists, leaders.
+    pub fighters: i32,
+    /// Present units incl. priests.
+    pub units: i32,
+    pub swordsmen: i32,
+    pub bowmen: i32,
+    pub specialists: i32,
+    pub leaders: i32,
+    /// Weapons in stock (swords, bows, race weapon).
+    pub weapons: i32,
+    /// Towers weighted small 1, big 2, castle 4.
+    pub towers: i32,
+}
+
+/// Statistics of one 16×16 square.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct SqStat {
+    /// Amounts of the 8 resource kinds (index = resource nibble >> 4:
+    /// fish, coal, iron, gold, sulfur, mine stone, surface stones, trees).
+    pub res: [u16; 8],
+    /// Cells per ground class (ground >> 4).
+    pub ground: [u16; 16],
+    /// Cells per owner 0..8.
+    pub owner: [u16; 9],
+}
+
+/// AI resource map: per-square statistics refreshed in slices.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct ResMap {
+    /// Squares per side.
+    pub n: i32,
+    pub sq: Vec<SqStat>,
+    pub cursor: u32,
+}
+
+impl ResMap {
+    pub fn get(&self, sx: i32, sy: i32) -> Option<&SqStat> {
+        if sx < 0 || sy < 0 || sx >= self.n || sy >= self.n {
+            return None;
+        }
+        self.sq.get((sy * self.n + sx) as usize)
+    }
+
+    /// Resource `kind` (0..7) in the square and its 8 neighbours.
+    pub fn res_around(&self, sx: i32, sy: i32, kind: usize, r: i32) -> u32 {
+        let mut s = 0;
+        for dy in -r..=r {
+            for dx in -r..=r {
+                if let Some(q) = self.get(sx + dx, sy + dy) {
+                    s += q.res[kind] as u32;
+                }
+            }
+        }
+        s
+    }
+}
+
+/// One own building or site (census).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Bld {
+    pub id: Id,
+    pub uid: u32,
+    pub btype: u16,
+    pub pos: Pos,
+    /// Finished.
+    pub built: bool,
+    /// Construction progress in % (100 when built).
+    pub progress: u8,
+    pub working: bool,
+    /// Worker inside (or no worker needed).
+    pub manned: bool,
+}
+
+/// The player's own buildings, settlers and stock, refreshed every 16
+/// ticks (and after the AI bound a new site).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Census {
+    pub tick: u32,
+    pub dirty: bool,
+    pub buildings: Vec<Bld>,
+    /// Settlers per type.
+    pub settlers: Vec<u32>,
+    /// Goods in own piles that are free stock (storage, ground, production
+    /// outputs), per good.
+    pub stock: Vec<u32>,
+    /// Occupied military buildings (id, uid).
+    pub occupied: Vec<(Id, u32)>,
+}
+
+impl Census {
+    pub fn count(&self, btype: u16) -> usize {
+        self.buildings.iter().filter(|b| b.btype == btype).count()
+    }
+
+    pub fn built(&self, btype: u16) -> usize {
+        self.buildings
+            .iter()
+            .filter(|b| b.btype == btype && b.built)
+            .count()
+    }
+
+    pub fn settlers(&self, stype: u16) -> u32 {
+        self.settlers.get(stype as usize).copied().unwrap_or(0)
+    }
+
+    pub fn stock(&self, g: u8) -> u32 {
+        self.stock.get(g as usize).copied().unwrap_or(0)
+    }
+
+    pub fn sites(&self) -> usize {
+        self.buildings.iter().filter(|b| !b.built).count()
+    }
+}
+
+/// All AI state of a game.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Ai {
+    /// Index = player − 1.
+    pub players: Vec<PlayerAi>,
+    pub res: ResMap,
+    /// Commands issued by AI players, applied at the start of the next
+    /// tick.
+    pub queue: Vec<(u8, Command)>,
+    /// Player evaluation, index = player − 1.
+    pub eval: Vec<Eval>,
+    pub eval_next: u32,
+    pub eval_player: u8,
+    /// Global economy-AI flag word: 16 except early campaign maps.
+    pub eco_flags: u32,
+    /// `AI.NewSquad`: script units, suicide squads, ship orders.
+    #[serde(default)]
+    pub script: script_squads::ScriptSquads,
+}
+
+impl Ai {
+    pub fn active(&self) -> bool {
+        self.players.iter().any(|p| p.level > 0)
+    }
+}
+
+impl Game {
+    /// Difficulty level of a player's AI (0 = human).
+    pub fn ai_level(&self, player: u8) -> u8 {
+        self.ai
+            .players
+            .get(player.wrapping_sub(1) as usize)
+            .map_or(0, |p| p.level)
+    }
+
+    /// Make `player` computer-controlled with difficulty `level` 1..3, or
+    /// human again with level 0. Usable at setup time and through
+    /// `Command::SetAi` (host only) during the game.
+    pub fn set_ai(&mut self, player: u8, level: u8) {
+        if player == 0 || player as usize > self.players.len() {
+            return;
+        }
+        let level = level.min(MAX_LEVEL);
+        let n = self.players.len();
+        if self.ai.players.len() < n {
+            self.ai.players.resize_with(n, PlayerAi::new);
+        }
+        if self.ai.eval.len() < n {
+            self.ai.eval.resize_with(n, Eval::default);
+        }
+        if self.ai.eco_flags == 0 {
+            self.ai.eco_flags = 0x10;
+        }
+        let i = player as usize - 1;
+        if self.ai.players[i].vars.len() != var::COUNT {
+            self.ai.players[i].vars = VARS.iter().map(|v| v.3).collect();
+        }
+        if level == 0 {
+            let p = &mut self.ai.players[i];
+            p.level = 0;
+            p.eco = None;
+            p.mil = None;
+            return;
+        }
+        let was = self.ai.players[i].level;
+        if self.ai.res.sq.is_empty() {
+            self.ai_resmap_full();
+        }
+        self.ai.players[i].level = level;
+        if was == 0 {
+            let mut pa = std::mem::take(&mut self.ai.players[i]);
+            pa.base = self.ai_pick_base(player).unwrap_or(self.players[i].start);
+            self.ai_census(player, &mut pa.census);
+            if self.tribe_of(player) != crate::military::DARK_TRIBE {
+                pa.eco = Some(eco::EcoAi::new(self, player, &pa));
+            }
+            pa.mil = Some(mil::MilAi::new(self, player));
+            self.ai.players[i] = pa;
+            for p in 1..=n as u8 {
+                self.ai_evaluate(p);
+            }
+        }
+    }
+
+    /// Set a script variable (`AI.SetPlayerVar`) for levels 1/2/3;
+    /// `player` 0 = all players. Unknown names are ignored.
+    pub fn ai_set_var(&mut self, player: u8, name: &str, values: [i32; 3]) {
+        let Some(k) = VARS.iter().position(|v| v.0.eq_ignore_ascii_case(name)) else {
+            return;
+        };
+        let n = self.players.len();
+        if self.ai.players.len() < n {
+            self.ai.players.resize_with(n, PlayerAi::new);
+        }
+        let (lo, hi) = (VARS[k].1, VARS[k].2);
+        for (i, p) in self.ai.players.iter_mut().enumerate() {
+            if player == 0 || i + 1 == player as usize {
+                if p.vars.len() != var::COUNT {
+                    p.vars = VARS.iter().map(|v| v.3).collect();
+                }
+                for l in 0..3 {
+                    p.vars[k][l] = values[l].clamp(lo, hi);
+                }
+            }
+        }
+    }
+
+    /// Enable the AI for the computer slots of the game set-up: slot
+    /// type 2 → level 1, type 3 → level 2.
+    pub fn ai_init_from_setup(&mut self) {
+        let kinds: Vec<u8> = self.script.setup.slots.iter().map(|s| s.kind).collect();
+        for (i, k) in kinds.into_iter().enumerate() {
+            if (2..=3).contains(&k) && i < self.players.len() {
+                self.set_ai(i as u8 + 1, k - 1);
+            }
+        }
+    }
+
+    /// Script `AI.AttackNow`: attack `target` (0 = any enemy) with at most
+    /// `n` squads, without strength check.
+    pub fn ai_attack_now(&mut self, player: u8, target: u8, n: u32) {
+        let i = player as usize - 1;
+        if self.ai.players.get(i).is_none_or(|p| p.level == 0) {
+            return;
+        }
+        let mut pa = std::mem::take(&mut self.ai.players[i]);
+        if let Some(mut m) = pa.mil.take() {
+            m.attack_now(self, player, &pa, target, n);
+            pa.mil = Some(m);
+        }
+        self.ai.players[i] = pa;
+    }
+
+    /// Script `AI.SetFlagBits` / `AI.ClearFlagBits`.
+    pub fn ai_flag_bits(&mut self, player: u8, set: u32, clear: u32) {
+        let n = self.players.len();
+        if self.ai.players.len() < n {
+            self.ai.players.resize_with(n, PlayerAi::new);
+        }
+        if let Some(p) = self.ai.players.get_mut(player as usize - 1) {
+            p.flags = (p.flags | set) & !clear;
+        }
+    }
+
+    /// Queue a command of an AI player (applied next tick).
+    pub(crate) fn ai_cmd(&mut self, player: u8, cmd: Command) {
+        self.ai.queue.push((player, cmd));
+    }
+
+    /// AI update, step 2 of the tick.
+    pub(crate) fn ai_update(&mut self) {
+        self.script_squads_tick();
+        if !self.ai.active() {
+            return;
+        }
+        self.ai_resmap_slice();
+        // player evaluation: one player every 15 ticks
+        if self.tick >= self.ai.eval_next {
+            self.ai.eval_next = self.tick + 15;
+            let n = self.players.len() as u8;
+            let p = self.ai.eval_player % n + 1;
+            self.ai.eval_player = p;
+            self.ai_evaluate(p);
+        }
+        for i in 0..self.ai.players.len() {
+            if self.ai.players[i].level == 0 {
+                continue;
+            }
+            let player = i as u8 + 1;
+            if self.defeated(player)
+                || self
+                    .script
+                    .ai_off
+                    .get(player as usize)
+                    .copied()
+                    .unwrap_or(false)
+            {
+                continue;
+            }
+            let mut pa = std::mem::take(&mut self.ai.players[i]);
+            if pa.census.dirty || (self.tick + 2 * i as u32) % 16 == 0 {
+                self.ai_census(player, &mut pa.census);
+            }
+            if let Some(mut m) = pa.mil.take() {
+                m.execute(self, player, &mut pa);
+                pa.mil = Some(m);
+            }
+            if let Some(mut e) = pa.eco.take() {
+                if pa.flags & 1 == 0 {
+                    e.execute(self, player, &mut pa);
+                }
+                pa.eco = Some(e);
+            }
+            self.ai.players[i] = pa;
+        }
+    }
+
+    /// Base position: the ensign of the first castle, else big tower,
+    /// else small tower.
+    pub(crate) fn ai_pick_base(&self, player: u8) -> Option<Pos> {
+        for t in [bt::CASTLE, bt::BIG_TOWER, bt::SMALL_TOWER] {
+            for e in self.entities.iter() {
+                if e.owner != player || !e.alive {
+                    continue;
+                }
+                if let Kind::Building(b) = &e.kind {
+                    if b.btype == t && b.site.is_none() {
+                        let info = info(self, e.tribe, t)?;
+                        return Some(e.pos.offset(info.flag.0, info.flag.1));
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// Player evaluation.
+    pub(crate) fn ai_evaluate(&mut self, p: u8) {
+        use crate::military::{level, warrior_type, wt};
+        let mut ev = Eval::default();
+        for (&id, u) in &self.mil.units {
+            let Some(e) = self.entities.get(id).filter(|e| e.alive && e.owner == p) else {
+                continue;
+            };
+            if u.uid != e.uid || u.recruit.is_some() {
+                continue;
+            }
+            let Some(s) = self.entities.settler(id) else {
+                continue;
+            };
+            let l = level(s.stype) as i32;
+            ev.units += 1;
+            match warrior_type(s.stype) {
+                wt::SWORD => {
+                    ev.swordsmen += 1;
+                    ev.fighters += 1 + l;
+                }
+                wt::BOW => {
+                    ev.bowmen += 1;
+                    ev.fighters += 1 + l;
+                }
+                wt::SPECIAL => {
+                    ev.specialists += 1;
+                    ev.fighters += 2 + l;
+                }
+                wt::LEADER => {
+                    ev.leaders += 1;
+                    ev.fighters += 10;
+                }
+                _ => {}
+            }
+        }
+        let special = crate::production::special_weapon(self.tribe_of(p));
+        for e in self.entities.iter() {
+            if e.owner != p || !e.alive {
+                continue;
+            }
+            match &e.kind {
+                Kind::Pile(pl)
+                    if pl.role != PileRole::Site
+                        && (pl.good == good::SWORD
+                            || pl.good == good::BOW
+                            || Some(pl.good) == special) =>
+                {
+                    ev.weapons += pl.amount as i32;
+                }
+                Kind::Building(b) if b.site.is_none() => {
+                    ev.towers += match b.btype {
+                        bt::SMALL_TOWER => 1,
+                        bt::BIG_TOWER => 2,
+                        bt::CASTLE => 4,
+                        _ => 0,
+                    };
+                }
+                _ => {}
+            }
+        }
+        if let Some(slot) = self.ai.eval.get_mut(p as usize - 1) {
+            *slot = ev;
+        }
+    }
+
+    /// Refresh the census of a player.
+    pub(crate) fn ai_census(&self, player: u8, c: &mut Census) {
+        c.tick = self.tick;
+        c.dirty = false;
+        c.buildings.clear();
+        c.settlers = vec![0; 80];
+        c.stock = vec![0; good::COUNT];
+        c.occupied.clear();
+        for e in self.entities.iter() {
+            if e.owner != player || !e.alive {
+                continue;
+            }
+            match &e.kind {
+                Kind::Building(b) => {
+                    let (built, progress) = match &b.site {
+                        None => (true, 100),
+                        Some(s) => {
+                            let p = if s.work_total == 0 {
+                                0
+                            } else {
+                                (s.work_done * 100 / s.work_total).min(99)
+                            };
+                            (false, p as u8)
+                        }
+                    };
+                    let needs_worker =
+                        info(self, e.tribe, b.btype).is_some_and(|i| i.inhabitant > 0);
+                    c.buildings.push(Bld {
+                        id: e.id,
+                        uid: e.uid,
+                        btype: b.btype,
+                        pos: e.pos,
+                        built,
+                        progress,
+                        working: b.working,
+                        manned: built && (!needs_worker || b.worker_inside),
+                    });
+                    if bt::is_tower(b.btype)
+                        && self
+                            .mil
+                            .towers
+                            .get(&e.id)
+                            .is_some_and(|t| t.uid == e.uid && t.occupied)
+                    {
+                        c.occupied.push((e.id, e.uid));
+                    }
+                }
+                Kind::Settler(s) => {
+                    if let Some(n) = c.settlers.get_mut(s.stype as usize) {
+                        *n += 1;
+                    }
+                }
+                Kind::Pile(p) => {
+                    if matches!(
+                        p.role,
+                        PileRole::Storage
+                            | PileRole::Anywhere
+                            | PileRole::Trade
+                            | PileRole::Production
+                    ) {
+                        if let Some(n) = c.stock.get_mut(p.good as usize) {
+                            *n += p.available() as u32;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn ai_square_stat(&self, sx: i32, sy: i32) -> SqStat {
+        let w = &self.world;
+        let mut s = SqStat::default();
+        for y in sy * SQ..(sy * SQ + SQ).min(w.size) {
+            for x in sx * SQ..(sx * SQ + SQ).min(w.size) {
+                let i = (y * w.size + x) as usize;
+                let r = w.resource[i];
+                let k = (r >> 4) as usize;
+                if r & 15 != 0 && k < 8 {
+                    s.res[k] = s.res[k].saturating_add((r & 15) as u16);
+                }
+                s.ground[(w.ground[i] >> 4) as usize] += 1;
+                s.owner[(w.owner[i] as usize).min(8)] += 1;
+            }
+        }
+        s
+    }
+
+    fn ai_resmap_full(&mut self) {
+        let n = (self.world.size + SQ - 1) / SQ;
+        let mut sq = Vec::with_capacity((n * n) as usize);
+        for sy in 0..n {
+            for sx in 0..n {
+                sq.push(self.ai_square_stat(sx, sy));
+            }
+        }
+        self.ai.res = ResMap { n, sq, cursor: 0 };
+    }
+
+    /// `ceil(squares/48)` squares per tick.
+    fn ai_resmap_slice(&mut self) {
+        let n = self.ai.res.n;
+        let total = (n * n) as u32;
+        if total == 0 {
+            return;
+        }
+        for _ in 0..total.div_ceil(48) {
+            let c = self.ai.res.cursor % total;
+            let st = self.ai_square_stat(c as i32 % n, c as i32 / n);
+            self.ai.res.sq[c as usize] = st;
+            self.ai.res.cursor = (c + 1) % total;
+        }
+    }
+}
+
+/// Building info by reference (`Game::building_info` clones).
+pub(crate) fn info(g: &Game, tribe: u8, btype: u16) -> Option<&wusel_formats::gamedata::BuildingInfo> {
+    g.rules
+        .as_ref()?
+        .data
+        .buildings
+        .get(tribe as usize)?
+        .get(&(btype as i32))
+}
+
+/// Flag (or door) cell of a building, without cloning its info.
+pub(crate) fn building_offset(g: &Game, id: Id, door: bool) -> Option<Pos> {
+    let e = g.entities.get(id)?;
+    let b = g.entities.building(id)?;
+    let i = info(g, e.tribe, b.btype)?;
+    let o = if door { i.door } else { i.flag };
+    Some(e.pos.offset(o.0, o.1))
+}
+
+/// Centre cell of a square.
+pub fn sq_center(sx: i32, sy: i32) -> Pos {
+    Pos::new(sx * SQ + SQ / 2, sy * SQ + SQ / 2)
+}
+
+/// Square of a cell.
+pub fn sq_of(p: Pos) -> (i32, i32) {
+    (p.x.div_euclid(SQ), p.y.div_euclid(SQ))
+}

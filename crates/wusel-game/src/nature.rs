@@ -1,0 +1,528 @@
+//! Trees, stone heaps and the working-area search.
+
+use crate::entity::{DecoObj, Id, Kind};
+use crate::game::Game;
+use crate::grid::{Pos, Spiral};
+use crate::ids::object;
+use crate::world::{flag, ground};
+use wusel_formats::defines::{self, MAP_OBJECT_TYPES};
+
+pub const RES_STONE: u8 = 0x60;
+pub const RES_WOOD: u8 = 0x70;
+const DECO_TICKS: u32 = 31;
+const TREE_STAGE_UPDATES: u16 = 40;
+
+pub fn object_name(obj: u16) -> &'static str {
+    defines::name(MAP_OBJECT_TYPES, obj as i32).unwrap_or("")
+}
+
+pub fn is_tree(obj: u16) -> bool {
+    let n = object_name(obj);
+    n.starts_with("OBJECT_TREE") || n.starts_with("OBJECT_DARKTREE")
+}
+
+/// Quarryable stone heap `STONEMINE1_nn`: its size nn (0..12).
+pub fn stone_size(obj: u16) -> Option<u8> {
+    let n = object_name(obj);
+    n.strip_prefix("OBJECT_STONEMINE1_")
+        .and_then(|s| s.parse().ok())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Search {
+    Tree,
+    TreeSeedPos,
+    /// Maya/Trojan variant: desert allowed too.
+    TreeSeedPosDesert,
+    Stone,
+    Water,
+    Fish,
+    Grain,
+    GrainSeedPos,
+    Vine,
+    VineSeedPos,
+    Agave,
+    AgaveSeedPos,
+    Sunflower,
+    SunflowerSeedPos,
+    Hive,
+    HiveSeedPos,
+    Other(i32),
+}
+
+impl Search {
+    /// From the define translator's search type number.
+    pub fn from_id(id: i32) -> Self {
+        match id {
+            1 => Search::Fish,
+            2 => Search::GrainSeedPos,
+            3 => Search::Grain,
+            4 => Search::AgaveSeedPos,
+            5 => Search::Agave,
+            6 => Search::TreeSeedPos,
+            7 => Search::TreeSeedPosDesert,
+            8 => Search::Tree,
+            9 => Search::VineSeedPos,
+            10 => Search::Vine,
+            11 => Search::HiveSeedPos,
+            12 => Search::Hive,
+            15 => Search::Stone,
+            17 => Search::Water,
+            25 => Search::SunflowerSeedPos,
+            26 => Search::Sunflower,
+            x => Search::Other(x),
+        }
+    }
+}
+
+impl Search {
+    /// Offset from the found cell to the cell where the worker stands
+    /// (the original's search table).
+    pub fn work_offset(self) -> (i32, i32) {
+        match self {
+            Search::Stone => (2, 2),
+            Search::Tree | Search::Vine => (1, 1),
+            Search::Hive => (0, 1),
+            Search::Agave | Search::Sunflower | Search::Other(14) => (0, -1),
+            Search::TreeSeedPos | Search::TreeSeedPosDesert | Search::VineSeedPos => (-1, -1),
+            Search::AgaveSeedPos
+            | Search::SunflowerSeedPos
+            | Search::HiveSeedPos
+            | Search::Other(13) => (0, -1),
+            _ => (0, 0),
+        }
+    }
+}
+
+impl Game {
+    /// Map load: grown trees and stone heaps become resources.
+    pub fn init_nature(&mut self) {
+        for i in 0..self.world.cells() {
+            let o = self.world.deco[i];
+            if o == 0 {
+                continue;
+            }
+            if is_tree(o) {
+                self.world.resource[i] = RES_WOOD | 1;
+                self.world.deco_stage[i] = 3;
+            } else if let Some(n) = stone_size(o) {
+                self.world.resource[i] = RES_STONE | (n + 1).min(15);
+            }
+        }
+    }
+
+    fn rawness(&self, p: Pos) -> i32 {
+        let h = |q: Pos| {
+            if self.world.inside(q) {
+                self.world.height[self.world.idx(q)] as i32
+            } else {
+                0
+            }
+        };
+        [((1, 0), (-1, 0)), ((1, 1), (-1, -1)), ((0, 1), (0, -1))]
+            .iter()
+            .map(|&((ax, ay), (bx, by))| (h(p.offset(ax, ay)) - h(p.offset(bx, by))).abs())
+            .max()
+            .unwrap_or(0)
+    }
+
+    pub fn search_target_ok(&self, s: Search, p: Pos, eco: u32) -> bool {
+        let w = &self.world;
+        if !w.inside(p) {
+            return false;
+        }
+        let i = w.idx(p);
+        // the worker's work position must be own connected land; the object
+        // itself may stand on blocked cells or outside the territory
+        let (ox, oy) = s.work_offset();
+        let wp = p.offset(ox, oy);
+        let in_eco = w.inside(wp) && self.eco_of(wp) == eco;
+        if !in_eco && !matches!(s, Search::Water) {
+            return false;
+        }
+        match s {
+            Search::Tree => {
+                w.resource[i] >> 4 == RES_WOOD >> 4 && w.flags[i] & (flag::WORK | flag::DARK) == 0
+            }
+            Search::Stone => {
+                w.resource[i] >> 4 == RES_STONE >> 4 && w.flags[i] & (flag::WORK | flag::DARK) == 0
+            }
+            Search::Water => w.ground[i] >> 4 == 6,
+            Search::TreeSeedPos | Search::TreeSeedPosDesert => {
+                if w.map_obj[i] != 0 || w.deco[i] != 0 || w.pile[i] != 0 || w.flags[i] & 0x7F != 0 {
+                    return false;
+                }
+                let desert = s == Search::TreeSeedPosDesert;
+                std::iter::once((0, 0))
+                    .chain(crate::grid::DIRS)
+                    .all(|(dx, dy)| {
+                        let q = p.offset(dx, dy);
+                        if !w.inside(q) {
+                            return false;
+                        }
+                        let g = w.ground[w.idx(q)];
+                        (ground::grass_family(g) || (desert && g >> 4 == 4))
+                            && g != ground::PAVED_PATH
+                    })
+                    && self.rawness(p) <= 10
+            }
+            Search::Fish => self.fish_cell(p).is_some() && w.flags[i] & flag::BLOCKED == 0,
+            Search::Grain | Search::Vine | Search::Agave | Search::Sunflower => {
+                let obj = w.deco[i];
+                let kind_ok = match s {
+                    Search::Grain => obj == object::WHEAT1 || obj == object::WHEAT2,
+                    Search::Vine => obj == object::GRAPE,
+                    Search::Agave => obj == object::AGAVE,
+                    _ => obj == object::SUNFLOWER,
+                };
+                kind_ok
+                    && w.deco_stage[i] == crate::crops::STAGE_RIPE
+                    && w.flags[i] & (flag::WORK | flag::DARK) == 0
+            }
+            Search::Hive => {
+                w.deco[i] == object::HIVE
+                    && w.deco_stage[i] == crate::crops::STAGE_RIPE
+                    && w.flags[i] & flag::WORK == 0
+            }
+            Search::GrainSeedPos
+            | Search::VineSeedPos
+            | Search::AgaveSeedPos
+            | Search::SunflowerSeedPos => {
+                if w.map_obj[i] != 0 || w.deco[i] != 0 || w.pile[i] != 0 {
+                    return false;
+                }
+                let g = w.ground[i];
+                let raw = self.rawness(p);
+                let ground_ok = match s {
+                    Search::GrainSeedPos => ground::grass_family(g) && raw <= 7,
+                    Search::VineSeedPos => {
+                        ground::grass_family(g) && raw > 7 && w.shade[i] & 0x0F >= 8
+                    }
+                    Search::AgaveSeedPos => g >> 4 == 4 && raw <= 7 && g != 29,
+                    _ => ground::grass_family(g) && raw <= 7 && g != 29,
+                };
+                ground_ok
+                    && std::iter::once((0, 0))
+                        .chain(crate::grid::DIRS)
+                        .all(|(dx, dy)| {
+                            let q = p.offset(dx, dy);
+                            w.inside(q) && w.flags[w.idx(q)] & 0x7F == 0
+                        })
+            }
+            Search::HiveSeedPos => {
+                // object placement: own cell and ring 1 free of flags 0x7B,
+                // the blocking cell also of settlers and piles
+                if w.map_obj[i] != 0 || w.deco[i] != 0 || w.pile[i] != 0 {
+                    return false;
+                }
+                std::iter::once((0, 0))
+                    .chain(crate::grid::DIRS)
+                    .all(|(dx, dy)| {
+                        let q = p.offset(dx, dy);
+                        w.inside(q) && w.flags[w.idx(q)] & 0x7B == 0
+                    })
+            }
+            Search::Other(_) => false,
+        }
+    }
+
+    /// Fish search: the first water cell within distance 2 of `p` that is
+    /// not dark and holds fish.
+    pub fn fish_cell(&self, p: Pos) -> Option<Pos> {
+        let w = &self.world;
+        Spiral::get().up_to(2).iter().find_map(|e| {
+            let c = p.offset(e.dx as i32, e.dy as i32);
+            if !w.inside(c) {
+                return None;
+            }
+            let i = w.idx(c);
+            let fam = w.ground[i] >> 4;
+            let r = w.resource[i];
+            ((fam == 0 || fam == 6) && w.flags[i] & flag::DARK == 0 && r >> 4 == 0 && r & 15 > 0)
+                .then_some(c)
+        })
+    }
+
+    /// Search the working area of building `b` (kind 0 harvest, 1 plant).
+    pub fn search_area(&mut self, b: Id, kind: usize, s: Search) -> Option<Pos> {
+        let (owner, at) = self.entities.get(b).map(|e| (e.owner, e.pos))?;
+        let bld = self.entities.building(b)?.clone();
+        let info = self.building_info(self.tribe_of(owner), bld.btype)?;
+        let center = at.offset(bld.work_center.0, bld.work_center.1);
+        let radius = info.working_area_radius.clamp(1, 60) as usize;
+        let eco = self.entity_eco(b);
+        let spiral = Spiral::get();
+        let l = spiral
+            .up_to(radius.min(crate::grid::SPIRAL_MAX_RING as usize))
+            .len() as u32;
+        let (mut c0, mut c1) = bld.search[kind];
+        let scan = |g: &Game, from: u32, n: u32| -> (Option<(u32, Pos)>, u32) {
+            let mut k = 0;
+            while k < n && from + k < l {
+                let e = spiral.entries[(from + k) as usize];
+                let p = center.offset(e.dx as i32, e.dy as i32);
+                if g.search_target_ok(s, p, eco) {
+                    return (Some((from + k, p)), k + 1);
+                }
+                k += 1;
+            }
+            (None, k)
+        };
+        let (found0, n0) = scan(self, c0, 75);
+        let mut result = None;
+        if let Some((idx, p)) = found0 {
+            c0 = 0;
+            let _ = idx;
+            result = Some(p);
+        } else {
+            c0 += n0;
+            let (found1, n1) = scan(self, c1, 50);
+            if let Some((idx, p)) = found1 {
+                if idx <= 150 || c0 >= 150 {
+                    c0 = 0;
+                }
+                c1 = idx;
+                result = Some(p);
+            } else {
+                c1 += n1;
+                if c0 >= l {
+                    c0 = 0;
+                    c1 = 0;
+                } else if c1 >= l {
+                    c1 = 0;
+                }
+            }
+        }
+        if result.is_some() {
+            self.work_offset = s.work_offset();
+        }
+        let bm = self.entities.building_mut(b)?;
+        bm.search[kind] = (c0, c1);
+        if kind == 1 && result.is_some() {
+            bm.search[0] = (0, 0);
+        }
+        result
+    }
+
+    /// Make the object at `p` an updating entity (if not already).
+    fn deco_entity(&mut self, p: Pos) -> Option<Id> {
+        // find an existing one at this cell
+        let i = self.world.idx(p);
+        let obj = self.world.deco[i];
+        if obj == 0 {
+            return None;
+        }
+        if let Some(id) = self
+            .entities
+            .iter()
+            .find(|e| e.pos == p && matches!(e.kind, Kind::Deco(_)))
+            .map(|e| e.id)
+        {
+            return Some(id);
+        }
+        let stage = self.world.deco_stage[i];
+        let id = self.entities.create(
+            0,
+            0,
+            p,
+            Kind::Deco(DecoObj {
+                obj,
+                stage,
+                timer: 0,
+            }),
+        )?;
+        Some(id)
+    }
+
+    /// A worker hit the object at `p` (WORK_ON_ENTITY): trees fall stage by stage.
+    /// Returns false if the object cannot be worked on (hive not full, crop not ripe).
+    pub fn work_on_object(&mut self, p: Pos) -> bool {
+        if !self.world.inside(p) {
+            return false;
+        }
+        if let Some(r) = self.shoot_animal_at(p) {
+            return r; // hunter (animals.rs)
+        }
+        let i = self.world.idx(p);
+        let obj = self.world.deco[i];
+        if obj == object::HIVE {
+            return self.harvest_hive(p);
+        }
+        if crate::crops::is_crop(obj) {
+            return self.world.deco_stage[i] == crate::crops::STAGE_RIPE;
+        }
+        if !is_tree(obj) {
+            return true;
+        }
+        let st = self.world.deco_stage[i];
+        if st == 3 {
+            self.world.resource[i] = 0;
+        }
+        if (3..8).contains(&st) {
+            self.world.deco_stage[i] = st + 1;
+            self.world.deco_version += 1;
+        }
+        true
+    }
+
+    /// RESOURCE_GATHERING: take one unit from the object at `p`.
+    pub fn gather_from(&mut self, p: Pos) -> bool {
+        if !self.world.inside(p) {
+            return false;
+        }
+        let i = self.world.idx(p);
+        let obj = self.world.deco[i];
+        if crate::crops::is_crop(obj) {
+            return self.harvest_crop(p);
+        }
+        if is_tree(obj) {
+            let st = self.world.deco_stage[i];
+            if (4..9).contains(&st) {
+                self.world.deco_stage[i] = 9;
+                self.world.deco_version += 1;
+                if let Some(id) = self.deco_entity(p) {
+                    if let Some(Kind::Deco(d)) = self.entities.get_mut(id).map(|e| &mut e.kind) {
+                        d.stage = 9;
+                        d.timer = 0;
+                    }
+                    self.sched.register(id, DECO_TICKS);
+                }
+                return true;
+            }
+            return false;
+        }
+        if let Some(n) = stone_size(obj) {
+            let r = self.world.resource[i];
+            if r >> 4 != RES_STONE >> 4 || r & 15 == 0 {
+                return false;
+            }
+            let left = (r & 15) - 1;
+            if left == 0 || n == 0 {
+                self.world.deco[i] = 0;
+                self.world.resource[i] = 0;
+                self.world.flags[i] &= !(flag::BLOCKED | flag::DECO);
+                if let Some(t) = self.tiling.as_mut() {
+                    t.update(&self.world, &[p]);
+                }
+            } else {
+                self.world.resource[i] = RES_STONE | left;
+                let name = format!("OBJECT_STONEMINE1_{:02}", n - 1);
+                let v = self.rules().names().g(&name);
+                if v > 0 {
+                    self.world.deco[i] = v as u16;
+                }
+            }
+            self.world.deco_version += 1;
+            return true;
+        }
+        self.take_carcass(p) // hunter (animals.rs)
+    }
+
+    /// PLANT: put a sapling at `p`.
+    pub fn plant_tree(&mut self, p: Pos) {
+        if !self.world.inside(p) {
+            return;
+        }
+        let i = self.world.idx(p);
+        // nothing grows into a settler who stepped onto the spot meanwhile
+        // (he would stand inside the trunk, the cell blocked under him)
+        if self.world.deco[i] != 0 || self.world.map_obj[i] != 0 {
+            return;
+        }
+        // TREE01A..TREE11B are object ids 1..22
+        let obj = 1 + self.rng.modulo(22) as u16;
+        self.world.deco[i] = obj;
+        self.world.deco_stage[i] = 0;
+        self.world.flags[i] |= flag::BLOCKED | flag::DECO;
+        self.world.deco_version += 1;
+        if let Some(t) = self.tiling.as_mut() {
+            t.update(&self.world, &[p]);
+        }
+        if let Some(id) = self.entities.create(
+            0,
+            0,
+            p,
+            Kind::Deco(DecoObj {
+                obj,
+                stage: 0,
+                timer: 0,
+            }),
+        ) {
+            self.sched.register(id, DECO_TICKS);
+        }
+    }
+
+    /// Growing and felled trees (every 31 ticks).
+    pub fn update_deco(&mut self, id: Id) {
+        let Some(e) = self.entities.get(id) else {
+            return;
+        };
+        let p = e.pos;
+        let Kind::Deco(d) = e.kind.clone() else {
+            return;
+        };
+        let i = self.world.idx(p);
+        if self.world.deco[i] != d.obj {
+            self.kill(id);
+            return;
+        }
+        if !is_tree(d.obj) {
+            self.update_plant(id, p, d);
+            return;
+        }
+        let mut d = d;
+        d.timer += 1;
+        let mut remove = false;
+        match d.stage {
+            0..=2 => {
+                if d.timer >= TREE_STAGE_UPDATES {
+                    d.stage += 1;
+                    d.timer = 0;
+                    if d.stage == 3 {
+                        self.world.resource[i] = RES_WOOD | 1;
+                        remove = true; // grown: becomes a static object
+                    }
+                }
+            }
+            9 => {
+                if d.timer >= 2 {
+                    d.stage = 10;
+                    d.timer = 0;
+                }
+            }
+            10..=13 => {
+                if d.timer >= 2 {
+                    d.stage += 1;
+                    d.timer = 0;
+                }
+                if d.stage > 13 {
+                    self.world.deco[i] = 0;
+                    self.world.flags[i] &= !(flag::BLOCKED | flag::DECO);
+                    if let Some(t) = self.tiling.as_mut() {
+                        t.update(&self.world, &[p]);
+                    }
+                    remove = true;
+                }
+            }
+            _ => {}
+        }
+        // 10..13: the stump's disappearing frames (the renderer shows them)
+        self.world.deco_stage[i] = d.stage.min(13);
+        self.world.deco_version += 1;
+        if let Some(e) = self.entities.get_mut(id) {
+            e.kind = Kind::Deco(d);
+        }
+        if remove {
+            self.kill(id);
+        } else {
+            self.sched.register(id, DECO_TICKS);
+        }
+    }
+
+    pub fn kill(&mut self, id: Id) {
+        if let Some(e) = self.entities.get_mut(id) {
+            e.alive = false;
+        }
+        self.sched.bury(id);
+    }
+}

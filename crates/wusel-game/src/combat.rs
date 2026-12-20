@@ -1,0 +1,913 @@
+//! Combat behaviour of mobile fighters: the soldier state machine,
+//! target searches, attacks and their resolution, special attacks; plus
+//! the walk of recruits to the barracks.
+
+use crate::entity::{Id, Kind};
+use crate::game::Game;
+use crate::grid::{DIRS, Pos, Spiral, direction_of, hex_ring};
+use crate::job::Walked;
+use crate::military::{
+    Class, DARK_TRIBE, DOOR_TYPE, MilEvent, Mode, class_of, fight_part, level, props, tf,
+    warrior_type,
+};
+use crate::walk::{State, wflag};
+use std::sync::OnceLock;
+
+/// Hex rings 0..=20 in table order with ring start indices.
+pub struct Rings {
+    pub cells: Vec<(i32, i32)>,
+    pub start: Vec<usize>,
+}
+
+pub const MAX_RING: i32 = 20;
+
+pub fn rings() -> &'static Rings {
+    static R: OnceLock<Rings> = OnceLock::new();
+    R.get_or_init(|| {
+        let mut cells = Vec::new();
+        let mut start = Vec::new();
+        for r in 0..=MAX_RING {
+            start.push(cells.len());
+            cells.extend(hex_ring(r));
+        }
+        start.push(cells.len());
+        Rings { cells, start }
+    })
+}
+
+impl Rings {
+    /// Cells of rings `a..=b`.
+    pub fn range(&self, a: i32, b: i32) -> &[(i32, i32)] {
+        let a = a.clamp(0, MAX_RING) as usize;
+        let b = b.clamp(0, MAX_RING) as usize;
+        &self.cells[self.start[a]..self.start[b + 1]]
+    }
+}
+
+impl Game {
+    /// Scheduler entry for settlers with `Activity::Military`.
+    pub fn update_military_settler(&mut self, id: Id) {
+        let Some(stype) = self.entities.settler(id).map(|s| s.stype) else {
+            return;
+        };
+        if stype == DOOR_TYPE {
+            return;
+        }
+        let Some(u) = self.unit(id) else {
+            if crate::military::is_unit(stype) {
+                self.make_unit(id);
+            } else {
+                self.release_settler(id);
+            }
+            return;
+        };
+        if u.recruit.is_some() {
+            self.update_recruit(id);
+        } else if u.inside {
+        } else if u.guard {
+            self.update_guard(id);
+        } else if u.spell.is_some() {
+            self.update_priest(id);
+        } else if stype == crate::dark::SHAMAN && self.update_shaman(id) {
+        } else {
+            self.update_fighter(id);
+        }
+    }
+
+    /// An idle unit standing around may be pushed aside by passers, like
+    /// idle civilians.
+    pub fn unit_pushable(&self, id: Id) -> bool {
+        self.unit(id).is_some_and(|u| {
+            u.mode == Mode::Idle
+                && u.dest.is_none()
+                && u.attack_until == 0
+                && !u.chasing
+                && !u.inside
+                && !u.guard
+                && u.recruit.is_none()
+                && u.spell.is_none()
+        })
+    }
+
+    pub(crate) fn target_alive(&self, t: Id, uid: u32) -> bool {
+        t != 0
+            && self
+                .entities
+                .get(t)
+                .is_some_and(|e| e.alive && e.uid == uid)
+    }
+
+    fn entity_pos(&self, id: Id) -> Pos {
+        self.entities.get(id).map_or(Pos::default(), |e| e.pos)
+    }
+
+    /// One walk step toward `goal`; `replan` forces a new path.
+    pub(crate) fn unit_walk(&mut self, id: Id, goal: Pos, flags: u32, replan: bool) -> Walked {
+        {
+            let s = self.entities.settler_mut(id).unwrap();
+            let stale = matches!(s.walker.state, State::Idle | State::Failed | State::Arrived);
+            if replan || stale || s.walker.target != goal {
+                s.walker.go(goal, flags);
+            }
+        }
+        let r = self.walk_step(id);
+        if let Walked::Stepped(_) = r {
+            // swordsmen walk one cell per 7 ticks, other soldiers 9
+            let stype = self.entities.settler(id).map_or(0, |s| s.stype);
+            let t = if warrior_type(stype) == crate::military::wt::SWORD {
+                7
+            } else {
+                9
+            };
+            let s = self.entities.settler_mut(id).unwrap();
+            s.step_ticks = t;
+            s.displacement = 5;
+            return Walked::Stepped(t as u32);
+        }
+        r
+    }
+
+    /// The fighter state machine.
+    fn update_fighter(&mut self, id: Id) {
+        let tick = self.tick;
+        let Some(e) = self.entities.get(id) else {
+            return;
+        };
+        let (pos, owner) = (e.pos, e.owner);
+        let stype = self.entities.settler(id).map_or(0, |s| s.stype);
+        if self.unit(id).is_some_and(|u| u.attack_until != 0) {
+            let until = self.unit(id).unwrap().attack_until;
+            if tick < until {
+                self.sched.register(id, until - tick);
+                return;
+            }
+            self.resolve_attack(id);
+            if !self.entities.get(id).is_some_and(|e| e.alive) {
+                return;
+            }
+        }
+        // medic charges regenerate
+        if let Some(Class::M) = class_of(stype) {
+            let max = self
+                .rules()
+                .config
+                .int("LOGIC", "MedicNumberOfHealings", 1)
+                .max(0) as u8;
+            let regen = self
+                .rules()
+                .config
+                .int("LOGIC", "MedicTicksToRegeneration", 28)
+                .max(1) as u32;
+            let u = self.unit_mut(id).unwrap();
+            if u.heal_charges < max && tick >= u.heal_regen {
+                if u.heal_regen != 0 {
+                    u.heal_charges += 1;
+                }
+                u.heal_regen = tick + regen;
+            }
+        }
+        let u = self.unit(id).unwrap().clone();
+        if u.frozen_until > tick {
+            self.set_still(id);
+            self.sched.register(id, (u.frozen_until - tick).min(8));
+            return;
+        }
+        if u.frightened_until > tick {
+            self.wander(id);
+            return;
+        }
+        // shaman and saboteur behaviour (civilians, buildings) is not implemented
+        let cls = class_of(stype).filter(|c| !matches!(c, Class::S | Class::Sab));
+        let full = tick >= u.next_full;
+        let mut chasing = u.chasing;
+        let mut target = if self.target_alive(u.target, u.target_uid) {
+            u.target
+        } else {
+            0
+        };
+        let mut next_full = u.next_full;
+        let mut evade = u.evade;
+        match (u.mode, cls) {
+            (Mode::Idle | Mode::AttackMove, Some(c)) => {
+                if !full && target != 0 && self.attackable(id, c, target) {
+                    self.start_attack(id, target);
+                    return;
+                }
+                if full {
+                    chasing = false;
+                    next_full = tick + 30;
+                    // axe warriors attack military buildings first (axe.rs)
+                    let mut siege = false;
+                    if c == Class::A {
+                        match self.axe_vs_buildings(id) {
+                            Some(crate::axe::AxeAct::Attack(b)) => {
+                                self.set_target(id, 0, false, tick);
+                                self.start_attack(id, b);
+                                return;
+                            }
+                            Some(crate::axe::AxeAct::Walk(spot)) => {
+                                evade = Some(spot);
+                                next_full = tick;
+                                siege = true;
+                            }
+                            None => {}
+                        }
+                    }
+                    if !siege && (self.enemy_near(pos, owner) || self.medic_has_patient(id, c)) {
+                        if let Some(t) = self.immediate_check(id, c) {
+                            self.set_target(id, t, false, next_full);
+                            self.start_attack(id, t);
+                            return;
+                        }
+                        let mut t = self.scan(id, c);
+                        if t.is_none() && props(c).first > 1 {
+                            if let Some(g) = self.evade_scan(id, c) {
+                                evade = Some(g);
+                            }
+                        }
+                        if let Some(tt) = t.take() {
+                            chasing = true;
+                            target = tt;
+                            let d = pos.dist(self.entity_pos(tt));
+                            if d <= 8 {
+                                next_full = tick + (4 * d - 4).max(0) as u32;
+                            }
+                        }
+                    }
+                }
+                if target != 0 && !chasing {
+                    target = 0;
+                }
+            }
+            (Mode::Guard, Some(c)) => {
+                if target != 0 && self.attackable(id, c, target) {
+                    self.start_attack(id, target);
+                    return;
+                }
+                if full || target != 0 {
+                    if full {
+                        next_full = tick + 30;
+                    }
+                    if let Some(t) = self.immediate_check(id, c) {
+                        self.set_target(id, t, false, next_full);
+                        self.start_attack(id, t);
+                        return;
+                    }
+                }
+                target = 0;
+                chasing = false;
+            }
+            _ => {
+                target = 0;
+                chasing = false;
+            }
+        }
+        self.set_target(id, target, chasing, next_full);
+        self.unit_mut(id).unwrap().evade = evade;
+        // movement
+        let walker = self.entities.settler(id).unwrap().walker.clone();
+        let stale = matches!(walker.state, State::Idle | State::Failed | State::Arrived);
+        let goal = if chasing && target != 0 {
+            let tp = self.entity_pos(target);
+            let replan = stale || pos.dist(tp) <= 4 || walker.target.dist(tp) > 2;
+            Some((tp, wflag::TARGET_OBJECT, replan, 0u8))
+        } else if let Some(ev) = evade {
+            Some((ev, wflag::CLOSE_ENOUGH, false, 1))
+        } else {
+            let flags = if u.building != 0 {
+                wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH
+            } else {
+                wflag::CLOSE_ENOUGH
+            };
+            u.dest.map(|d| (d, flags, false, 2))
+        };
+        let Some((goal, flags, replan, what)) = goal else {
+            // a building put onto him: he steps off its footprint first
+            if !u.inside
+                && self.world.blocked(pos)
+                && let Some(t) = self.idle_walk(id, pos)
+            {
+                self.sched.register(id, t);
+                return;
+            }
+            self.set_still(id);
+            let wait = next_full.saturating_sub(tick).clamp(1, 31);
+            self.sched.register(id, wait);
+            return;
+        };
+        // a squad leader waits for followers far behind (squad.rs)
+        if what == 2 && self.leader_waits(id) {
+            self.set_still(id);
+            self.sched.register(id, 4);
+            return;
+        }
+        match self.unit_walk(id, goal, flags, replan) {
+            Walked::Stepped(t) => self.sched.register(id, t),
+            Walked::Waiting => self.sched.register(id, 1),
+            Walked::Arrived => {
+                self.entities.settler_mut(id).unwrap().walker.stop();
+                match what {
+                    0 => self.sched.register(id, 1),
+                    1 => {
+                        self.unit_mut(id).unwrap().evade = None;
+                        self.sched.register(id, 1);
+                    }
+                    _ => self.arrived(id),
+                }
+            }
+            Walked::Failed => {
+                self.entities.settler_mut(id).unwrap().walker.stop();
+                let u = self.unit_mut(id).unwrap();
+                match what {
+                    0 => {
+                        u.target = 0;
+                        u.chasing = false;
+                    }
+                    1 => u.evade = None,
+                    _ => {
+                        if u.building != 0 {
+                            // could not reach the building: give up the order
+                            let b = u.building;
+                            u.building = 0;
+                            u.mode = Mode::Idle;
+                            u.dest = None;
+                            let _ = b;
+                        } else {
+                            u.dest = u.queue.pop_front();
+                            if u.dest.is_none() && u.mode != Mode::Guard {
+                                u.mode = Mode::Idle;
+                            }
+                        }
+                    }
+                }
+                self.set_still(id);
+                self.sched.register(id, 1 + self.rng.modulo(4));
+            }
+        }
+    }
+
+    fn set_target(&mut self, id: Id, t: Id, chasing: bool, next_full: u32) {
+        let uid = self.entities.get(t).map_or(0, |e| e.uid);
+        if let Some(u) = self.unit_mut(id) {
+            u.target = t;
+            u.target_uid = if t != 0 { uid } else { 0 };
+            u.chasing = chasing && t != 0;
+            u.next_full = next_full;
+        }
+    }
+
+    /// Standing still: no animation, no displacement.
+    fn set_still(&mut self, id: Id) {
+        if let Some(s) = self.entities.settler_mut(id) {
+            s.anim = 0;
+            s.displacement = 0;
+        }
+    }
+
+    /// Reached the destination of the current order.
+    fn arrived(&mut self, id: Id) {
+        let pos = self.entity_pos(id);
+        let u = self.unit_mut(id).unwrap();
+        if u.building != 0 {
+            let b = u.building;
+            self.enter_building(id, b);
+            return;
+        }
+        if let Some(p) = u.patrol {
+            let back = u.dest.unwrap_or(pos);
+            u.dest = Some(p);
+            u.patrol = Some(back);
+        } else if let Some(n) = u.queue.pop_front() {
+            u.dest = Some(n);
+        } else {
+            u.dest = None;
+            if u.mode != Mode::Guard {
+                u.mode = Mode::Idle;
+            }
+        }
+        self.set_still(id);
+        self.sched.register(id, 1);
+    }
+
+    /// Frightened units wander and do not fight.
+    fn wander(&mut self, id: Id) {
+        let pos = self.entity_pos(id);
+        let d = self.rng.modulo(6) as u8;
+        let to = pos.step(d).step(d);
+        match self.unit_walk(id, to, wflag::CLOSE_ENOUGH | wflag::NEAREST, true) {
+            Walked::Stepped(t) => self.sched.register(id, t),
+            _ => self.sched.register(id, 1 + self.rng.modulo(4)),
+        }
+    }
+
+    // ------------------------------------------------------- searches
+
+    /// `t` is a valid target (or heal patient) within the class's attack range.
+    fn attackable(&self, id: Id, c: Class, t: Id) -> bool {
+        let Some(e) = self.entities.get(id) else {
+            return false;
+        };
+        if self.is_patient(id, t) {
+            return true; // a held heal target counts as in range
+        }
+        if self.valid_target(e.owner, c, t).is_none() {
+            return false;
+        }
+        let d = e.pos.dist(self.entity_pos(t));
+        let p = props(c);
+        d >= p.first && d <= p.last
+    }
+
+    fn heal_charges(&self, id: Id) -> u8 {
+        self.unit(id).map_or(0, |u| u.heal_charges)
+    }
+
+    /// `t` is a wounded allied settler a medic with a charge may heal.
+    fn is_patient(&self, medic: Id, t: Id) -> bool {
+        let Some(m) = self.entities.get(medic) else {
+            return false;
+        };
+        if !matches!(
+            self.entities.settler(medic).and_then(|s| class_of(s.stype)),
+            Some(Class::M)
+        ) || self.heal_charges(medic) == 0
+            || t == medic
+        {
+            return false;
+        }
+        let Some(e) = self.entities.get(t) else {
+            return false;
+        };
+        let Kind::Settler(s) = &e.kind else {
+            return false;
+        };
+        s.stype != DOOR_TYPE
+            && self.on_map(t)
+            && e.owner != 0
+            && self.alliance(e.owner) == self.alliance(m.owner)
+            && e.health > 0
+            && e.health < self.max_hp(e.tribe, s.stype)
+    }
+
+    fn medic_has_patient(&self, id: Id, c: Class) -> bool {
+        c == Class::M && self.heal_charges(id) > 0 && self.find_patient(id, 2).is_some()
+    }
+
+    fn find_patient(&self, id: Id, max_ring: i32) -> Option<Id> {
+        let pos = self.entity_pos(id);
+        rings()
+            .range(1, max_ring)
+            .iter()
+            .map(|&(dx, dy)| pos.offset(dx, dy))
+            .filter(|c| self.world.inside(*c))
+            .map(|c| self.world.map_obj[self.world.idx(c)])
+            .find(|&o| o >= 7 && self.is_patient(id, o))
+    }
+
+    fn occupant(&self, c: Pos) -> Id {
+        if self.world.inside(c) {
+            self.world.map_obj[self.world.idx(c)]
+        } else {
+            0
+        }
+    }
+
+    /// The class's "immediate" check.
+    fn immediate_check(&self, id: Id, c: Class) -> Option<Id> {
+        let e = self.entities.get(id)?;
+        let (pos, owner) = (e.pos, e.owner);
+        match c {
+            Class::Sw | Class::SL => self.adjacent_check(pos, owner, c),
+            Class::M => {
+                if self.heal_charges(id) > 0 {
+                    if let Some(p) = self.find_patient(id, 2) {
+                        return Some(p);
+                    }
+                }
+                self.adjacent_check(pos, owner, c)
+            }
+            Class::Bo | Class::B | Class::C | Class::A => {
+                let p = props(c);
+                let t = self.ranged_check(pos, owner, c, p.first, p.last);
+                if c == Class::Bo {
+                    // the nearest enemy manakopter closer than ring `last`
+                    // replaces a ground target of priority ≤ 3
+                    let low = t.is_none_or(|t| self.valid_target(owner, c, t).unwrap_or(0) <= 3);
+                    if low {
+                        if let Some(k) = self.kopter_near(pos, owner, p.last - 1) {
+                            return Some(k);
+                        }
+                    }
+                }
+                t
+            }
+            Class::S | Class::Sab => None,
+        }
+    }
+
+    fn adjacent_check(&self, pos: Pos, owner: u8, c: Class) -> Option<Id> {
+        let mut best: Option<(u8, Id)> = None;
+        for d in 0..6u8 {
+            let o = self.occupant(pos.step(d));
+            if o < 7 {
+                continue;
+            }
+            if let Some(p) = self.valid_target(owner, c, o) {
+                if p > 0 && best.is_none_or(|b| p > b.0) {
+                    best = Some((p, o));
+                }
+            }
+        }
+        if best.is_none() {
+            // exactly one neighbour holds a wheeled-vehicle marker: the war
+            // machine's centre is two cells away
+            let markers = (0..6u8)
+                .filter(|&d| (1..=6).contains(&self.occupant(pos.step(d))))
+                .count();
+            if markers == 1 {
+                for &(dx, dy) in rings().range(2, 2) {
+                    let o = self.occupant(pos.offset(dx, dy));
+                    if o >= 7 && self.valid_target(owner, c, o).is_some() {
+                        return Some(o);
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    fn ranged_check(&self, pos: Pos, owner: u8, c: Class, first: i32, last: i32) -> Option<Id> {
+        let mut best: Option<(u8, Id)> = None;
+        let mut budget: Option<u32> = None;
+        for &(dx, dy) in rings().range(first, last) {
+            if let Some(b) = budget.as_mut() {
+                if *b == 0 {
+                    break;
+                }
+                *b -= 1;
+            }
+            let o = self.occupant(pos.offset(dx, dy));
+            if o < 7 {
+                continue;
+            }
+            let Some(p) = self.valid_target(owner, c, o) else {
+                continue;
+            };
+            if p > 0 && best.is_none_or(|b| p > b.0) {
+                best = Some((p, o));
+                if p >= 8 {
+                    break;
+                }
+                if p >= 4 && budget.is_none() {
+                    budget = Some(200);
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Aggro scan: first valid target from ring first+1 to `scan`.
+    fn scan(&self, id: Id, c: Class) -> Option<Id> {
+        let e = self.entities.get(id)?;
+        let (pos, owner) = (e.pos, e.owner);
+        let p = props(c);
+        if c == Class::Bo {
+            // an enemy manakopter closer than ring `scan` always wins
+            if let Some(k) = self.kopter_near(pos, owner, p.scan - 1) {
+                return Some(k);
+            }
+        }
+        let medic = c == Class::M && self.heal_charges(id) > 0;
+        for &(dx, dy) in rings().range(p.first + 1, p.scan) {
+            let o = self.occupant(pos.offset(dx, dy));
+            if o < 7 {
+                continue;
+            }
+            if self.valid_target(owner, c, o).is_some() || (medic && self.is_patient(id, o)) {
+                return Some(o);
+            }
+        }
+        None
+    }
+
+    /// Ranged units flee from enemies inside their minimum range.
+    fn evade_scan(&mut self, id: Id, c: Class) -> Option<Pos> {
+        let e = self.entities.get(id)?;
+        let (pos, owner) = (e.pos, e.owner);
+        let p = props(c);
+        let mut found = None;
+        for &(dx, dy) in rings().range(1, p.first - 1) {
+            let o = self.occupant(pos.offset(dx, dy));
+            if o >= 7 && self.valid_target(owner, c, o).is_some() {
+                found = Some(direction_of(dx, dy));
+                break;
+            }
+        }
+        let dir = found?;
+        let fd = (dir as u32 + self.rng.modulo(3) + 2) % 6;
+        let (sx, sy) = DIRS[fd as usize];
+        let aim = pos.offset(6 * sx, 6 * sy);
+        let sector = self.tiling().sector(&self.world, pos);
+        Spiral::get()
+            .up_to(4)
+            .iter()
+            .map(|s| aim.offset(s.dx as i32, s.dy as i32))
+            .find(|&c| {
+                self.world.inside(c)
+                    && self.world.free(c)
+                    && self.tiling().sector(&self.world, c) == sector
+            })
+    }
+
+    // ------------------------------------------------------- attacks
+
+    /// Start the attack animation against `t`.
+    fn start_attack(&mut self, id: Id, t: Id) {
+        let tick = self.tick;
+        let e = self.entities.get(id).unwrap();
+        let (pos, tribe) = (e.pos, e.tribe);
+        let stype = self.entities.settler(id).map_or(0, |s| s.stype);
+        let heal = self.is_patient(id, t);
+        let tp = self.entity_pos(t);
+        let dir = if tp == pos {
+            self.entities.settler(id).map_or(0, |s| s.dir)
+        } else {
+            direction_of(tp.x - pos.x, tp.y - pos.y)
+        };
+        let (part, f) = self.part_frames(tribe, fight_part(stype, heal), dir);
+        let s = self.entities.settler_mut(id).unwrap();
+        s.anim = part;
+        s.anim_start = tick;
+        s.dir = dir;
+        s.displacement = 10;
+        let tuid = self.entities.get(t).map_or(0, |e| e.uid);
+        let u = self.unit_mut(id).unwrap();
+        u.attack_until = tick + f;
+        u.attack_target = t;
+        u.attack_uid = tuid;
+        u.attack_heal = heal;
+        u.invisible_until = 0; // invisibility ends with an attack
+        if matches!(class_of(stype), Some(Class::Bo | Class::B | Class::C)) {
+            let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
+            let missile = crate::military::missile::of_soldier(stype, tribe);
+            // the level-2 backpack catapultist throws two stones
+            let starts: &[u32] = if stype == 62 { &[10, 20] } else { &[15] };
+            for &d in starts {
+                self.mil.events.push(MilEvent::Missile {
+                    from: pos,
+                    to: tp,
+                    start: tick + d,
+                    kind: warrior_type(stype),
+                    missile,
+                });
+            }
+        }
+        self.sched.register(id, f);
+    }
+
+    /// End of an attack animation: deliver the hit.
+    fn resolve_attack(&mut self, id: Id) {
+        let tick = self.tick;
+        let u = self.unit_mut(id).unwrap();
+        let (t, tuid, heal) = (u.attack_target, u.attack_uid, u.attack_heal);
+        u.attack_until = 0;
+        u.attack_target = 0;
+        self.set_still(id);
+        if !self.target_alive(t, tuid) || !(self.on_map(t) || crate::dark::is_kopter(self, t)) {
+            return;
+        }
+        let Some((_, f)) = self.target_props(t) else {
+            return;
+        };
+        let e = self.entities.get(id).unwrap();
+        let (owner, tribe, pos) = (e.owner, e.tribe, e.pos);
+        let stype = self.entities.settler(id).map_or(0, |s| s.stype);
+        if heal {
+            let misc = self.settler_values(tribe, stype).map_or(0, |s| s.misc);
+            let misc = if misc > 0 {
+                misc
+            } else {
+                [3, 5, 7][(level(stype).clamp(1, 3) - 1) as usize]
+            };
+            let s = self.strength_at(owner, pos);
+            let add = ((s * misc + 127) >> 8).max(1);
+            let te = self.entities.get(t).unwrap();
+            let max = self.max_hp(te.tribe, self.entities.settler(t).map_or(0, |s| s.stype));
+            let te = self.entities.get_mut(t).unwrap();
+            te.health = (te.health + add).min(max);
+            let u = self.unit_mut(id).unwrap();
+            u.heal_charges = u.heal_charges.saturating_sub(1);
+            return;
+        }
+        if f & (tf::MELEE | tf::RANGED) == 0 {
+            return;
+        }
+        let d = self.attack_damage(id);
+        let tpos = self.entity_pos(t);
+        let target_wt = self.target_props(t).map_or(0, |p| p.0);
+        let target_dark = self.entities.get(t).is_some_and(|e| e.tribe == DARK_TRIBE);
+        self.decrease(t, d, owner);
+        match class_of(stype) {
+            Some(Class::C) => {
+                // backpack catapult splash
+                let pct = [55, 65, 75][(level(stype).clamp(1, 3) - 1) as usize];
+                let victims: Vec<(Id, i32)> = Spiral::get()
+                    .up_to(4)
+                    .iter()
+                    .map(|s| tpos.offset(s.dx as i32, s.dy as i32))
+                    .filter_map(|c| {
+                        let o = self.occupant(c);
+                        (o >= 7 && o != t && self.valid_target(owner, Class::C, o).is_some())
+                            .then(|| (o, c.dist(tpos)))
+                    })
+                    .collect();
+                for (v, dist) in victims {
+                    let dd = if dist <= 2 {
+                        pct * d / 100
+                    } else {
+                        pct * d / 200
+                    };
+                    self.decrease(v, dd, owner);
+                }
+            }
+            Some(Class::B) => {
+                // blowgun freeze
+                let ok = if target_dark {
+                    matches!(target_wt, 2 | 3)
+                } else {
+                    (2..=5).contains(&target_wt)
+                };
+                let frozen = self.unit(t).is_some_and(|u| u.frozen_until > tick);
+                if ok && !frozen && self.target_alive(t, tuid) {
+                    let pct = [55, 65, 75][(level(stype).clamp(1, 3) - 1) as usize];
+                    if self.rng.percent(pct) {
+                        let dur = 20 + (self.rng.next() & 15);
+                        if let Some(u) = self.unit_mut(t) {
+                            u.frozen_until = tick + dur;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // ------------------------------------------------------- recruits
+
+    fn update_recruit(&mut self, id: Id) {
+        let r = self.unit(id).unwrap().recruit.clone().unwrap();
+        let Some(be) = self.entities.get(r.barracks).filter(|e| e.alive) else {
+            self.cancel_recruit(id);
+            return;
+        };
+        let (bpos, btribe) = (be.pos, be.tribe);
+        let Some(info) = self
+            .entities
+            .building(r.barracks)
+            .and_then(|b| self.building_info(btribe, b.btype))
+        else {
+            self.cancel_recruit(id);
+            return;
+        };
+        let door = bpos.offset(info.door.0, info.door.1);
+        match self.go(id, door, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH) {
+            Ok(Some(t)) => self.sched.register(id, t),
+            Ok(None) => self.recruit_arrived(id, r.barracks, bpos, &info),
+            Err(()) => self.cancel_recruit(id),
+        }
+    }
+
+    /// The carrier picks up weapon (and gold, armour) and becomes a soldier.
+    fn recruit_arrived(
+        &mut self,
+        id: Id,
+        barracks: Id,
+        bpos: Pos,
+        info: &wusel_formats::gamedata::BuildingInfo,
+    ) {
+        let r = self.unit_mut(id).unwrap().recruit.take().unwrap();
+        for &(p, n) in &r.goods {
+            if let Some(pl) = self.entities.pile_mut(p) {
+                pl.amount = pl.amount.saturating_sub(n);
+                pl.leaving = pl.leaving.saturating_sub(n);
+            }
+        }
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        if let Some(s) = self.entities.settler_mut(id) {
+            s.stype = r.stype;
+            s.carrying = 0;
+            s.anim = 0;
+        }
+        if let Some(p) = self.mil_player(owner) {
+            p.soldiers_produced += 1;
+        }
+        let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
+        let hp = self.max_hp(tribe, r.stype);
+        self.entities.get_mut(id).unwrap().health = hp;
+        // walk to a free cell within 15 of the gathering point
+        let wc = self.entities.building(barracks).map_or(
+            (info.working_pos.0 as i32, info.working_pos.1 as i32),
+            |b| b.work_center,
+        );
+        let gather = bpos.offset(wc.0, wc.1);
+        let pos = self.entity_pos(id);
+        let sector = self.tiling().sector(&self.world, pos);
+        let dest = Spiral::get()
+            .up_to(15)
+            .iter()
+            .map(|s| gather.offset(s.dx as i32, s.dy as i32))
+            .find(|&c| {
+                self.world.inside(c)
+                    && self.world.free(c)
+                    && self.world.move_class(c) != crate::world::cost::REPELLED
+                    && self.tiling().sector(&self.world, c) == sector
+            });
+        let tick = self.tick;
+        let u = self.unit_mut(id).unwrap();
+        u.dest = dest;
+        u.mode = if dest.is_some() {
+            Mode::AttackMove
+        } else {
+            Mode::Idle
+        };
+        u.next_full = tick;
+        self.sched.register(id, 1);
+    }
+
+    /// Healer hut work check (item 14): heal a wounded allied soldier
+    /// standing on the flag; otherwise scan 30 further cells of the working
+    /// area and call an idle wounded soldier to the flag. Returns the delay
+    /// until the next check.
+    pub fn healer_update(&mut self, id: Id) -> u32 {
+        let Some(e) = self.entities.get(id) else {
+            return 31;
+        };
+        let (owner, at, tribe) = (e.owner, e.pos, e.tribe);
+        let Some(b) = self.entities.building(id).cloned() else {
+            return 31;
+        };
+        if !b.worker_inside {
+            return 31;
+        }
+        let Some(info) = self.building_info(tribe, b.btype) else {
+            return 31;
+        };
+        let flag = at.offset(info.flag.0, info.flag.1);
+        let me = self.alliance(owner);
+        let wounded = |g: &Game, o: Id| {
+            g.unit(o).is_some()
+                && g.on_map(o)
+                && g.entities.get(o).is_some_and(|e| {
+                    e.owner != 0
+                        && g.alliance(e.owner) == me
+                        && e.health > 0
+                        && e.health
+                            < g.max_hp(e.tribe, g.entities.settler(o).map_or(0, |s| s.stype))
+                })
+        };
+        let o = self.occupant(flag);
+        if o >= 7 && wounded(self, o) {
+            // one healing job: full health (amount unspecified)
+            let e = self.entities.get(o).unwrap();
+            let max = self.max_hp(e.tribe, self.entities.settler(o).unwrap().stype);
+            self.entities.get_mut(o).unwrap().health = max;
+            return 28;
+        }
+        let center = at.offset(b.work_center.0, b.work_center.1);
+        let radius = info.working_area_radius.clamp(1, 30) as usize;
+        let sp = Spiral::get();
+        let n = sp.up_to(radius).len();
+        let mut cursor = b.search[0].0 as usize % n;
+        let mut called = false;
+        for _ in 0..30 {
+            let s = sp.entries[cursor];
+            cursor = (cursor + 1) % n;
+            let o = self.occupant(center.offset(s.dx as i32, s.dy as i32));
+            if o >= 7 && wounded(self, o) && self.unit_pushable(o) {
+                let u = self.unit_mut(o).unwrap();
+                u.dest = Some(flag);
+                u.mode = Mode::Forced;
+                self.sched.register(o, 1);
+                called = true;
+                break;
+            }
+        }
+        if let Some(b) = self.entities.building_mut(id) {
+            b.search[0].0 = cursor as u32;
+        }
+        if called { 140 } else { 14 }
+    }
+
+    /// A recruit gives up: reservations released, back to carrier.
+    pub fn cancel_recruit(&mut self, id: Id) {
+        if let Some(r) = self.unit_mut(id).and_then(|u| u.recruit.take()) {
+            for &(p, n) in &r.goods {
+                if let Some(pl) = self.entities.pile_mut(p) {
+                    pl.leaving = pl.leaving.saturating_sub(n);
+                }
+            }
+        }
+        self.mil.units.remove(&id);
+        self.release_settler(id);
+    }
+}

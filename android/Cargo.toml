@@ -1,0 +1,20 @@
+[package]
+name = "wusel-engine-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Wusel Engine for Android: the game as a NativeActivity library"
+
+[lib]
+name = "wusel_engine"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+wusel-engine = { path = "../crates/wusel-engine" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30.13", features = ["android-native-activity"] }

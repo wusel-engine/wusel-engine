@@ -1,0 +1,1323 @@
+//! Settler behaviour: walking, job lists, digging and building, tool
+//! conversions.
+
+use crate::entity::{Activity, Entity, Id, JobRun, Kind};
+use crate::game::Game;
+use crate::grid::{Pos, direction_of, hex_dist};
+use crate::ids::{settler, task};
+use crate::path::WalkerKind;
+use crate::walk::{Ctx, WalkResult, wflag};
+use crate::world::{cost, flag, ground};
+
+/// Outcome of a walk tick.
+pub(crate) enum Walked {
+    Stepped(u32),
+    Waiting,
+    Arrived,
+    Failed,
+}
+
+impl Game {
+    pub fn start_activity(&mut self, id: Id, act: Activity) {
+        let tick = self.tick;
+        let Some(s) = self.entities.settler_mut(id) else {
+            return;
+        };
+        s.walker.stop();
+        s.activity = act;
+        s.anim_start = tick;
+        self.sched.register(id, 1);
+    }
+
+    /// A settler that just took a step outside a job list (idle, going
+    /// somewhere, levelling or building at a site) walks with his walk
+    /// animation, not with the last one he worked or put a good down with.
+    /// Job lists set their own walk animations per node; soldiers,
+    /// specialists, couriers and Dark Tribe units manage theirs.
+    fn walk_pose(&mut self, id: Id) {
+        let Some(s) = self.entities.settler(id) else { return };
+        let free = matches!(
+            s.activity,
+            Activity::Idle
+                | Activity::GoTo { .. }
+                | Activity::Dig { .. }
+                | Activity::Build { .. }
+                | Activity::Convert { .. }
+        );
+        if s.anim != 0 && matches!(s.activity, Activity::Military) {
+            // soldiers walk with anim 0 (combat.rs); one shoved a step while
+            // in his fight pose walks, too
+            let walking = wusel_formats::defines::name(
+                wusel_formats::defines::SETTLER_JOB_PARTS_ANIMATIONS,
+                s.anim as i32,
+            )
+            .is_some_and(|n| n.contains("WALK"));
+            if !walking {
+                let tick = self.tick;
+                let s = self.entities.settler_mut(id).unwrap();
+                s.anim = 0;
+                s.anim_start = tick;
+            }
+            return;
+        }
+        if !free || s.strike || s.anim == 0 {
+            return;
+        }
+        let walk = self.walk_anim(s.stype, s.carrying).max(0) as u16;
+        let tick = self.tick;
+        let s = self.entities.settler_mut(id).unwrap();
+        if s.anim != walk {
+            s.anim = walk;
+            s.anim_start = tick;
+        }
+    }
+
+    /// A settler still in the middle of a step (e.g. swapped onto his cell
+    /// by a passer-by this tick) finishes it before he starts working: true
+    /// if he has to wait (he is rescheduled for the rest of the step).
+    fn finish_step(&mut self, id: Id) -> bool {
+        let Some(s) = self.entities.settler(id) else { return false };
+        let end = s.step_start + s.step_ticks as u32;
+        if end > self.tick {
+            self.sched.register(id, end - self.tick);
+            return true;
+        }
+        false
+    }
+
+    /// One walking step toward the walker's target.
+    pub(crate) fn walk_step(&mut self, id: Id) -> Walked {
+        let (pos, owner, carrier, civil) = {
+            let e = self.entities.get(id).unwrap();
+            let Kind::Settler(s) = &e.kind else {
+                return Walked::Failed;
+            };
+            (
+                e.pos,
+                e.owner,
+                s.is_carrier(),
+                // specialists walk anywhere, like soldiers (specialists.rs);
+                // couriers (trade, ammunition, ferry passengers) too (trade.rs)
+                !crate::military::is_unit(s.stype)
+                    && !crate::specialists::is_specialist(s.stype)
+                    && s.activity != Activity::Courier,
+            )
+        };
+        // gardeners and Dark Tribe workers walk freely (dark land has no owner)
+        let civil =
+            civil && !crate::dark::walks_freely(self.entities.settler(id).map_or(0, |s| s.stype));
+        let kind = if civil && owner > 0 {
+            WalkerKind::Worker { owner }
+        } else {
+            WalkerKind::Normal
+        };
+        let (walker, r) = {
+            let ents = &self.entities;
+            let world = &self.world;
+            let occ = |p: Pos| -> Option<u8> {
+                let o = world.map_obj[world.idx(p)];
+                (o != 0 && o != id).then(|| ents.settler(o).map_or(10, |s| s.displacement))
+            };
+            let next_of = |p: Pos| -> Option<Pos> {
+                let o = world.map_obj[world.idx(p)];
+                ents.settler(o).and_then(|s| s.walker.next)
+            };
+            let ctx = Ctx {
+                world,
+                tiling: self.tiling.as_ref().unwrap(),
+                kind,
+                occ: &occ,
+                next_of: &next_of,
+            };
+            let mut walker = ents.settler(id).unwrap().walker.clone();
+            let r = walker.walk(pos, &ctx);
+            (walker, r)
+        };
+        self.entities.settler_mut(id).unwrap().walker = walker;
+        match r {
+            WalkResult::Step(d) => {
+                let to = pos.step(d);
+                if !self.world.free(to) {
+                    // idle settlers are pushed aside by passers
+                    let other = if self.world.inside(to) {
+                        self.world.map_obj[self.world.idx(to)]
+                    } else {
+                        0
+                    };
+                    let head_on = self
+                        .entities
+                        .settler(other)
+                        .is_some_and(|o| o.walker.next == Some(pos));
+                    if head_on && !self.world.blocked(to) {
+                        // head-on: swap places instead of deadlocking
+                        return self.swap_step(id, other, pos, to, d, carrier);
+                    }
+                    if !self.push_aside(other, pos) || !self.world.free(to) {
+                        return Walked::Waiting;
+                    }
+                }
+                let (fi, ti) = (self.world.idx(pos), self.world.idx(to));
+                if self.world.map_obj[fi] == id {
+                    self.world.map_obj[fi] = 0;
+                }
+                self.world.map_obj[ti] = id;
+                let ticks = if carrier {
+                    match self.world.move_class(to) {
+                        cost::PAVED => 7,
+                        cost::DUSTY => 8,
+                        _ => 9,
+                    }
+                } else {
+                    9
+                };
+                let loaded = self
+                    .entities
+                    .settler(id)
+                    .is_some_and(|s| s.carrying != 0 || !s.is_idle());
+                if carrier && loaded {
+                    self.world.increase_walk_count(to);
+                }
+                let tick = self.tick;
+                let e = self.entities.get_mut(id).unwrap();
+                e.pos = to;
+                if let Kind::Settler(s) = &mut e.kind {
+                    s.dir = d;
+                    s.from = pos;
+                    s.step_start = tick;
+                    s.step_ticks = ticks;
+                }
+                self.walk_pose(id);
+                Walked::Stepped(ticks as u32)
+            }
+            WalkResult::Wait => Walked::Waiting,
+            WalkResult::Arrived => Walked::Arrived,
+            WalkResult::Failed => Walked::Failed,
+            WalkResult::Idle => Walked::Arrived,
+        }
+    }
+
+    /// Two walkers heading for each other's cell swap (an extension of the
+    /// original, which would wait and re-plan).
+    fn swap_step(&mut self, id: Id, other: Id, pos: Pos, to: Pos, d: u8, carrier: bool) -> Walked {
+        let tick = self.tick;
+        let ticks = if carrier { 9 } else { 9 };
+        let (fi, ti) = (self.world.idx(pos), self.world.idx(to));
+        self.world.map_obj[fi] = other;
+        self.world.map_obj[ti] = id;
+        for (who, from, at, dir) in [(id, pos, to, d), (other, to, pos, crate::grid::opposite(d))] {
+            let e = self.entities.get_mut(who).unwrap();
+            e.pos = at;
+            if let Kind::Settler(s) = &mut e.kind {
+                s.from = from;
+                s.dir = dir;
+                s.step_start = tick;
+                s.step_ticks = ticks;
+            }
+        }
+        self.walk_pose(id);
+        self.walk_pose(other);
+        Walked::Stepped(ticks as u32)
+    }
+
+    /// One step of the idle walker: crowd avoidance, then leaving repelling
+    /// (class 7) cells. Returns the step's ticks, or None if the settler
+    /// stays.
+    pub(crate) fn idle_walk(&mut self, id: Id, pos: Pos) -> Option<u32> {
+        let w = &self.world;
+        let mut free: Vec<(u8, u32)> = Vec::new();
+        let (mut occupied, mut blocked) = (0, 0);
+        for d in 0..6u8 {
+            let c = pos.step(d);
+            if !w.inside(c) || w.blocked(c) {
+                blocked += 1;
+            } else if w.map_obj[w.idx(c)] != 0 {
+                occupied += 1;
+            } else {
+                let wt = if w.move_class(c) == cost::REPELLED { 1 } else { 4 };
+                free.push((d, wt));
+            }
+        }
+        let crowded = occupied >= 1 && (blocked > 0 || occupied > 2);
+        // a building (site) or a plant put onto his cell: he gets out
+        // like off a repelling cell (the blocked cell has no sector)
+        let on_blocked = w.blocked(pos);
+        let on_repel = on_blocked || w.move_class(pos) == cost::REPELLED;
+        let dir = if !on_blocked && (!on_repel || crowded) {
+            // rule 1: step apart from neighbours, weighted to open space
+            if occupied == 0 || free.is_empty() {
+                return None;
+            }
+            let normal = free.iter().filter(|f| f.1 == 4).count();
+            if normal >= 3 {
+                free.retain(|f| f.1 == 4);
+            }
+            let total: u32 = free.iter().map(|f| f.1).sum();
+            let mut r = self.rng.modulo(total.max(1));
+            let mut pick = free[0].0;
+            for (d, wt) in &free {
+                if r < *wt {
+                    pick = *d;
+                    break;
+                }
+                r -= wt;
+            }
+            pick
+        } else {
+            // rule 2: towards the nearest free non-repelling cell (r ≤ 15)
+            let sector = (!on_blocked).then(|| self.tiling.as_ref().map_or(0, |t| t.sector(w, pos)));
+            let mut target = None;
+            'rings: for r in 1..=15 {
+                for (dx, dy) in crate::grid::hex_ring(r) {
+                    let c = pos.offset(dx, dy);
+                    if w.inside(c)
+                        && w.free(c)
+                        && w.move_class(c) != cost::REPELLED
+                        && sector.is_none_or(|sec| self.tiling.as_ref().map_or(0, |t| t.sector(w, c)) == sec)
+                    {
+                        target = Some((dx, dy));
+                        break 'rings;
+                    }
+                }
+            }
+            let (dx, dy) = target?;
+            let d = crate::grid::direction_of(dx, dy);
+            // out of a footprint he may cross its other blocked cells
+            let ok = |d: u8| {
+                let c = pos.step(d);
+                w.inside(c)
+                    && if on_blocked {
+                        w.map_obj[w.idx(c)] == 0
+                    } else {
+                        w.free(c)
+                    }
+            };
+            if ok(d) {
+                d
+            } else if ok(crate::grid::turn_left(d)) {
+                crate::grid::turn_left(d)
+            } else if ok(crate::grid::turn_right(d)) {
+                crate::grid::turn_right(d)
+            } else {
+                return None;
+            }
+        };
+        let c = pos.step(dir);
+        let (fi, ti) = (self.world.idx(pos), self.world.idx(c));
+        if self.world.map_obj[fi] == id {
+            // (a building put onto his cell owns it now)
+            self.world.map_obj[fi] = 0;
+        }
+        self.world.map_obj[ti] = id;
+        let tick = self.tick;
+        let e = self.entities.get_mut(id).unwrap();
+        e.pos = c;
+        if let Kind::Settler(s) = &mut e.kind {
+            s.from = pos;
+            s.dir = dir;
+            s.step_start = tick;
+            s.step_ticks = 9;
+        }
+        self.walk_pose(id);
+        Some(9)
+    }
+
+    /// Builders who worked rest 2–3 cells away when freed: the first cell
+    /// of spiral rings 3 then 2, walked backwards, in the same eco-sector
+    /// without flags 0x77.
+    pub(crate) fn builder_rest(&mut self, id: Id) {
+        let Some(e) = self.entities.get(id) else { return };
+        let pos = e.pos;
+        let eco = self.eco_of(pos);
+        let sp = crate::grid::Spiral::get();
+        let (a, b) = (sp.first(2), sp.last(3));
+        let mut to = None;
+        for k in (a..=b).rev() {
+            let en = &sp.entries[k];
+            let c = pos.offset(en.dx as i32, en.dy as i32);
+            if self.world.inside(c)
+                && self.eco_of(c) == eco
+                && self.world.flags[self.world.idx(c)] & 0x77 == 0
+            {
+                to = Some(c);
+                break;
+            }
+        }
+        if let (Some(to), Some(s)) = (to, self.entities.settler_mut(id)) {
+            s.walker.go(to, wflag::CLOSE_ENOUGH);
+        }
+    }
+
+    /// Move an idle settler one cell out of the way (not onto `avoid`).
+    pub fn push_aside(&mut self, id: Id, avoid: Pos) -> bool {
+        let Some(e) = self.entities.get(id) else {
+            return false;
+        };
+        let Kind::Settler(s) = &e.kind else {
+            return false;
+        };
+        if !(s.is_idle() || self.unit_pushable(id)) || s.wander {
+            return false;
+        }
+        let pos = e.pos;
+        let start = self.rng.modulo(6) as u8;
+        // prefer normal cells; in a crowd also step onto repelled ones
+        for k in 0..12u8 {
+            let d = (start + k) % 6;
+            let c = pos.step(d);
+            if c != avoid
+                && self.world.inside(c)
+                && self.world.free(c)
+                && (k >= 6 || self.world.move_class(c) != cost::REPELLED)
+            {
+                let (fi, ti) = (self.world.idx(pos), self.world.idx(c));
+                if self.world.map_obj[fi] == id {
+                    self.world.map_obj[fi] = 0;
+                }
+                self.world.map_obj[ti] = id;
+                let tick = self.tick;
+                let e = self.entities.get_mut(id).unwrap();
+                e.pos = c;
+                if let Kind::Settler(s) = &mut e.kind {
+                    s.from = pos;
+                    s.dir = d;
+                    s.step_start = tick;
+                    s.step_ticks = 9;
+                    s.walker.next = None;
+                }
+                self.walk_pose(id);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Walk toward `to`; returns Some(ticks to wait) while walking, None on arrival.
+    pub(crate) fn go(&mut self, id: Id, to: Pos, flags: u32) -> Result<Option<u32>, ()> {
+        {
+            let s = self.entities.settler_mut(id).unwrap();
+            if s.walker.state == crate::walk::State::Idle || s.walker.target != to {
+                s.walker.go(to, flags);
+            }
+        }
+        match self.walk_step(id) {
+            Walked::Stepped(t) => Ok(Some(t)),
+            Walked::Waiting => Ok(Some(1)),
+            Walked::Arrived => {
+                self.entities.settler_mut(id).unwrap().walker.stop();
+                Ok(None)
+            }
+            Walked::Failed => {
+                self.entities.settler_mut(id).unwrap().walker.stop();
+                Err(())
+            }
+        }
+    }
+
+    pub fn update_settler(&mut self, id: Id) {
+        let Some(Entity {
+            kind: Kind::Settler(s),
+            pos,
+            ..
+        }) = self.entities.get(id).cloned()
+        else {
+            return;
+        };
+        match s.activity.clone() {
+            Activity::Idle => {
+                // gardeners, Dark Tribe workers and slaves work on their own (dark/)
+                if !s.wander
+                    && s.home == 0
+                    && s.visible
+                    && s.walker.state == crate::walk::State::Idle
+                    && crate::dark::autonomous(s.stype)
+                    && self.dark_idle(id)
+                {
+                    return;
+                }
+                if s.wander && s.walker.state == crate::walk::State::Idle {
+                    let r = 12;
+                    let to = pos.offset(
+                        self.rng.modulo(2 * r + 1) as i32 - r as i32,
+                        self.rng.modulo(2 * r + 1) as i32 - r as i32,
+                    );
+                    self.entities
+                        .settler_mut(id)
+                        .unwrap()
+                        .walker
+                        .go(to, wflag::CLOSE_ENOUGH | wflag::NEAREST);
+                }
+                let managed = self.specialists.units.contains_key(&id)
+                    || self.dark.workers.contains_key(&id)
+                    || self.mil.units.contains_key(&id)
+                    || crate::military::warrior_type(s.stype) != 0;
+                if !managed && !s.wander && s.walker.state == crate::walk::State::Idle && s.visible {
+                    // idle settlers step apart and off repelling cells;
+                    // re-checked every 1..4 ticks
+                    let d = match self.idle_walk(id, pos) {
+                        Some(t) => t,
+                        None => 1 + self.rng.modulo(4),
+                    };
+                    self.sched.register(id, d);
+                    return;
+                }
+                if s.walker.state != crate::walk::State::Idle || s.wander {
+                    match self.walk_step(id) {
+                        Walked::Stepped(t) => self.sched.register(id, t),
+                        Walked::Waiting => self.sched.register(id, 1),
+                        Walked::Arrived | Walked::Failed => {
+                            self.entities.settler_mut(id).unwrap().walker.stop();
+                            if s.wander {
+                                let d = 1 + self.rng.modulo(30);
+                                self.sched.register(id, d);
+                            } else {
+                                // back to the idle rules (step apart, off
+                                // repelling or newly built-over cells)
+                                self.sched.register(id, 1);
+                            }
+                        }
+                    }
+                }
+            }
+            Activity::GoTo { to, enter } => match self.go(id, to, wflag::CLOSE_ENOUGH) {
+                Ok(Some(t)) => self.sched.register(id, t),
+                Ok(None) | Err(()) => {
+                    let home = s.home;
+                    if enter
+                        && home != 0
+                        && self.entities.get(home).is_some_and(|e| e.alive)
+                        && self.entities.building(home).is_some_and(|b| b.worker == id)
+                    {
+                        self.check_in(home, id);
+                    } else {
+                        self.release_settler(id);
+                    }
+                }
+            },
+            Activity::Job(run) => self.run_job(id, run),
+            Activity::Convert {
+                profession,
+                tool_pile,
+                then,
+            } => {
+                let Some(ppos) = self
+                    .entities
+                    .get(tool_pile)
+                    .filter(|e| e.alive)
+                    .map(|e| e.pos)
+                else {
+                    self.conversion_failed(id, profession, then);
+                    return;
+                };
+                match self.go(id, ppos, wflag::TARGET_OBJECT) {
+                    Ok(Some(t)) => self.sched.register(id, t),
+                    Ok(None) => {
+                        let took = match self.entities.pile_mut(tool_pile) {
+                            Some(p) if p.amount > 0 => {
+                                p.amount -= 1;
+                                p.leaving = p.leaving.saturating_sub(1);
+                                true
+                            }
+                            Some(p) => {
+                                p.leaving = p.leaving.saturating_sub(1);
+                                false
+                            }
+                            None => false,
+                        };
+                        self.release_slot_if_empty(tool_pile);
+                        if !took {
+                            self.conversion_failed(id, profession, then);
+                            return;
+                        }
+                        self.entities.settler_mut(id).unwrap().stype = profession;
+                        crate::script_api::settler_changed_type(self, profession);
+                        if then != 0 {
+                            if let (Some(e), Some(owner)) = (
+                                self.entities.get(then),
+                                self.entities.get(id).map(|e| e.owner),
+                            ) {
+                                let at = e.pos;
+                                let btype = self.entities.building(then).map_or(0, |b| b.btype);
+                                if let Some(info) = self.building_info(self.tribe_of(owner), btype)
+                                {
+                                    self.assign_worker(
+                                        then,
+                                        id,
+                                        at.offset(info.door.0, info.door.1),
+                                    );
+                                    return;
+                                }
+                            }
+                        }
+                        self.release_settler(id);
+                    }
+                    Err(()) => {
+                        if let Some(p) = self.entities.pile_mut(tool_pile) {
+                            p.leaving = p.leaving.saturating_sub(1);
+                        }
+                        self.release_slot_if_empty(tool_pile);
+                        self.conversion_failed(id, profession, then);
+                    }
+                }
+            }
+            Activity::Dig { site, cell, until } => self.dig(id, pos, site, cell, until),
+            Activity::Build { site, slot, until } => self.build(id, site, slot, until),
+            Activity::Military => self.update_military_settler(id),
+            Activity::Specialist => self.update_specialist(id),
+            Activity::Courier => self.update_courier(id), // trade.rs
+            Activity::Dark => self.update_dark_settler(id),
+        }
+    }
+
+    /// A carrier's conversion failed (tool gone, unreachable): he stays a
+    /// carrier, the wanted delta is restored or the building asks again.
+    fn conversion_failed(&mut self, id: Id, profession: u16, then: Id) {
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        if then == 0 {
+            if let Some(w) = self.want_mut(owner, profession) {
+                *w += 1;
+            }
+        } else if let Some(b) = self.entities.building_mut(then) {
+            if b.worker == id {
+                b.worker = 0;
+                b.role = crate::entity::RoleState::NeedWorker;
+                self.sched.register(then, 31);
+            }
+        }
+        self.release_settler(id);
+    }
+
+    // ------------------------------------------------------------- jobs
+
+    fn job_done(&mut self, id: Id, run: &JobRun) {
+        // hunter: hunt list → harvest list (animals.rs)
+        match self.hunt_finished(id, run) {
+            Some(true) => return,
+            Some(false) => return self.job_failed(id, run),
+            None => {}
+        }
+        if let Some(to) = run.return_to {
+            // carriers walk back to where they accepted the job, available again
+            self.release_settler(id);
+            if self.eco_of(to) == self.eco_of(self.entities.get(id).unwrap().pos) {
+                self.entities
+                    .settler_mut(id)
+                    .unwrap()
+                    .walker
+                    .go(to, wflag::CLOSE_ENOUGH);
+            }
+        } else {
+            self.release_settler(id);
+        }
+    }
+
+    fn release_work_cell(&mut self, p: Pos) {
+        if self.world.inside(p) {
+            let i = self.world.idx(p);
+            self.world.flags[i] &= !flag::WORK;
+        }
+    }
+
+    fn job_failed(&mut self, id: Id, run: &JobRun) {
+        if let (Some(t), true) = (run.target, run.reserved) {
+            self.release_work_cell(t);
+        }
+        // undo reservations (carriers: before pick-up the source is still
+        // reserved, afterwards only the destination)
+        let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
+        if run.return_to.is_some() {
+            if carrying == 0 {
+                if let Some(p) = self.entities.pile_mut(run.source) {
+                    p.leaving = p.leaving.saturating_sub(1);
+                }
+                self.release_slot_if_empty(run.source);
+            }
+            if let Some(p) = self.entities.pile_mut(run.dest) {
+                p.coming = p.coming.saturating_sub(1);
+            }
+            self.release_slot_if_empty(run.dest);
+        }
+        let carrying = self.entities.settler(id).map_or(0, |s| s.carrying);
+        if carrying != 0 {
+            let pos = self.entities.get(id).unwrap().pos;
+            self.drop_goods(pos, carrying, 1);
+            self.entities.settler_mut(id).unwrap().carrying = 0;
+        }
+        // a building's worker gives up and goes home (check-in restarts the cycle)
+        let home = run.building;
+        let alive = self.entities.get(home).is_some_and(|e| e.alive)
+            && self.entities.building(home).is_some_and(|b| b.worker == id);
+        if home != 0 && alive {
+            let (at, btype, tribe) = {
+                let e = self.entities.get(home).unwrap();
+                (e.pos, self.entities.building(home).unwrap().btype, e.tribe)
+            };
+            if let Some(info) = self.building_info(tribe, btype) {
+                let door = at.offset(info.door.0, info.door.1);
+                if let Some(b) = self.entities.building_mut(home) {
+                    b.role = crate::entity::RoleState::WorkerComing;
+                    b.worker_inside = false;
+                }
+                if let Some(s) = self.entities.settler_mut(id) {
+                    s.vpos = None;
+                    s.visible = true;
+                    s.home = home;
+                }
+                self.start_activity(
+                    id,
+                    Activity::GoTo {
+                        to: door,
+                        enter: true,
+                    },
+                );
+                return;
+            }
+        }
+        self.release_settler(id);
+    }
+
+    /// Put goods on the ground near `at`.
+    pub fn drop_goods(&mut self, at: Pos, good: u8, mut n: u8) {
+        let spiral = crate::grid::Spiral::get();
+        for (i, e) in spiral.entries.iter().enumerate().take(10_000) {
+            if n == 0 {
+                break;
+            }
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            if !self.world.inside(c) {
+                continue;
+            }
+            let pid = self.world.pile[self.world.idx(c)];
+            if let Some(p) = self.entities.pile_mut(pid) {
+                if p.role == crate::entity::PileRole::Anywhere && p.good == good && p.has_space() {
+                    let k = n.min(8 - p.amount - p.coming);
+                    p.amount += k;
+                    n -= k;
+                }
+            }
+            if n > 0 && i >= 50 {
+                let e2 = spiral.entries[i - 50];
+                let c2 = at.offset(e2.dx as i32, e2.dy as i32);
+                if self.world.inside(c2) {
+                    let ci = self.world.idx(c2);
+                    if self.world.pile[ci] == 0
+                        && self.world.deco[ci] == 0
+                        && self.world.map_obj[ci] == 0
+                        && self.world.flags[ci] & (flag::BLOCKED | flag::BUILDING | flag::REPELLING)
+                            == 0
+                        && self.eco_of(c2) != 0
+                    {
+                        let k = n.min(8);
+                        self.create_pile(c2, good, k, crate::entity::PileRole::Anywhere, 0);
+                        n -= k;
+                    }
+                }
+            }
+        }
+    }
+
+    fn walk_anim(&self, stype: u16, carrying: u8) -> i32 {
+        let r = self.rules();
+        let names = r.names();
+        if stype == settler::CARRIER && carrying != 0 {
+            if let Some(g) = wusel_formats::defines::name(wusel_formats::defines::GOODS, carrying as i32)
+            {
+                let part = names.g(&format!("C_WALK_{}", g.trim_start_matches("GOOD_")));
+                if part > 0 {
+                    return part;
+                }
+            }
+        }
+        -1
+    }
+
+    fn run_job(&mut self, id: Id, mut run: JobRun) {
+        let rules = self.rules();
+        let (owner, tribe, pos, stype) = {
+            let e = self.entities.get(id).unwrap();
+            let Kind::Settler(s) = &e.kind else { return };
+            (e.owner, e.tribe, e.pos, s.stype)
+        };
+        let Some(nodes) = rules.data.job(tribe as usize, run.list) else {
+            self.job_failed(id, &run);
+            return;
+        };
+        let Some(node) = nodes.get(run.node).cloned() else {
+            self.job_done(id, &run);
+            return;
+        };
+        let tick = self.tick;
+        let frames = |part: i32, dir: i32| rules.frames(tribe, part, dir);
+        // set the animation of this node
+        {
+            let carrying = self.entities.settler(id).unwrap().carrying;
+            let walk_part = self.walk_anim(stype, carrying);
+            let s = self.entities.settler_mut(id).unwrap();
+            let part = if walk_part > 0
+                && matches!(
+                    node.task,
+                    task::GO_TO_DESTINATION_PILE | task::GO_TO_SOURCE_PILE
+                ) {
+                walk_part
+            } else {
+                node.job_part
+            };
+            if s.anim != part.max(0) as u16 {
+                s.anim = part.max(0) as u16;
+                s.anim_start = tick;
+            }
+            s.visible = node.visible;
+            if (0..6).contains(&node.dir) {
+                s.dir = node.dir as u8;
+            }
+        }
+        let next = |g: &mut Game, mut run: JobRun| {
+            run.node += 1;
+            run.started = 0;
+            run.until = 0;
+            run.half_done = false;
+            run.walking = false;
+            g.entities.settler_mut(id).unwrap().activity = Activity::Job(run);
+            g.sched.register(id, 1);
+        };
+        let b_at = self.entities.get(run.building).map(|e| e.pos);
+        // real walks
+        let walk_target = match node.task {
+            task::GO_TO_SOURCE_PILE => self
+                .entities
+                .get(run.source)
+                .map(|e| (e.pos, wflag::TARGET_OBJECT)),
+            task::GO_TO_DESTINATION_PILE => {
+                if run.dest == 0 {
+                    // a worker's own output pile
+                    run.dest = self
+                        .output_pile(run.building, node.entity.max(0) as u8)
+                        .unwrap_or(0);
+                }
+                self.entities
+                    .get(run.dest)
+                    .map(|e| (e.pos, wflag::TARGET_OBJECT))
+            }
+            // to the work position (exact arrival); jobs without one
+            // (hunter, thief…) approach the target object
+            task::GO_TO_TARGET => match (run.work, run.target) {
+                (Some(w), Some(t)) if w != t => Some((w, 0)),
+                (_, t) => t.map(|t| (t, wflag::TARGET_OBJECT)),
+            },
+            task::GO_TO_POS => Some((run.anchor.offset(node.x, node.y), wflag::CLOSE_ENOUGH)),
+            task::GO_HOME => b_at.and_then(|at| {
+                let btype = self.entities.building(run.building)?.btype;
+                let info = self.building_info(tribe, btype)?;
+                Some((at.offset(info.door.0, info.door.1), 0))
+            }),
+            _ => None,
+        };
+        if matches!(
+            node.task,
+            task::GO_TO_SOURCE_PILE
+                | task::GO_TO_DESTINATION_PILE
+                | task::GO_TO_TARGET
+                | task::GO_TO_POS
+                | task::GO_HOME
+        ) {
+            let Some((to, f)) = walk_target else {
+                self.job_failed(id, &run);
+                return;
+            };
+            {
+                let s = self.entities.settler_mut(id).unwrap();
+                s.vpos = None;
+                if !run.walking {
+                    s.walker.stop();
+                }
+            }
+            run.walking = true;
+            match self.go(id, to, f | wflag::CLOSE_ENOUGH) {
+                Ok(Some(t)) => {
+                    self.entities.settler_mut(id).unwrap().activity = Activity::Job(run);
+                    self.sched.register(id, t);
+                }
+                Ok(None) => {
+                    if node.task == task::GO_TO_TARGET {
+                        // virtual offsets stay relative to the object; the
+                        // worker is shown where he stands
+                        run.anchor = run.target.unwrap_or(to);
+                        let at = if run.work.is_some() {
+                            self.entities.get(id).map_or(to, |e| e.pos)
+                        } else {
+                            to
+                        };
+                        self.entities.settler_mut(id).unwrap().vpos = Some(at);
+                    } else if node.task == task::GO_HOME {
+                        // back home: virtual positions are relative to the building again
+                        if let Some(at) = b_at {
+                            run.anchor = at;
+                        }
+                        self.entities.settler_mut(id).unwrap().vpos = Some(to);
+                    }
+                    next(self, run)
+                }
+                Err(()) => self.job_failed(id, &run),
+            }
+            return;
+        }
+        // timed tasks
+        let f = frames(node.job_part, node.dir);
+        let d = if node.duration == 0 {
+            f as i32
+        } else {
+            node.duration
+        };
+        if run.until == 0 {
+            let dur = match node.task {
+                task::GO_VIRTUAL => {
+                    let to = run.anchor.offset(node.x, node.y);
+                    let from = self.entities.settler(id).unwrap().vpos.unwrap_or(pos);
+                    let (dx, dy) = (to.x - from.x, to.y - from.y);
+                    let s = self.entities.settler_mut(id).unwrap();
+                    s.from = from;
+                    s.vpos = Some(to);
+                    s.step_start = tick;
+                    let n = (9 * dy.abs().max((dx - dy).abs())).max(1) as u32;
+                    s.step_ticks = n.min(255) as u8;
+                    if dx != 0 || dy != 0 {
+                        s.dir = direction_of(dx, dy);
+                    }
+                    n
+                }
+                task::WAIT_VIRTUAL | task::WAIT => d.max(1) as u32,
+                task::GET_GOOD_VIRTUAL
+                | task::PUT_GOOD_VIRTUAL
+                | task::GET_GOOD
+                | task::PUT_GOOD => f.saturating_sub(1).max(1),
+                task::CHECKIN => {
+                    let b = run.building;
+                    if let (Some(t), true) = (run.target, run.reserved) {
+                        self.release_work_cell(t);
+                    }
+                    let alive = self.entities.get(b).is_some_and(|e| e.alive)
+                        && self.entities.building(b).is_some_and(|x| x.worker == id);
+                    if b != 0 && alive {
+                        self.job_finished(b);
+                        if let Some(bld) = self.entities.building_mut(b) {
+                            bld.role = crate::entity::RoleState::Rest { counter: 0 };
+                        }
+                        self.check_in(b, id);
+                    } else {
+                        self.job_done(id, &run);
+                    }
+                    return;
+                }
+                _ => {
+                    let k = ((d.max(1) as u32).div_ceil(f)).max(1);
+                    (k * f).saturating_sub(1).max(1)
+                }
+            };
+            run.started = tick;
+            run.until = tick + dur;
+        }
+        // half-way actions
+        let half = run.started + (run.until - run.started) / 2;
+        if !run.half_done && tick >= half {
+            run.half_done = true;
+            match node.task {
+                task::GET_GOOD => {
+                    let ok = self
+                        .entities
+                        .pile(run.source)
+                        .is_some_and(|p| p.amount > 0 && p.good == run.good);
+                    if !ok {
+                        self.job_failed(id, &run);
+                        return;
+                    }
+                    if let Some(p) = self.entities.pile_mut(run.source) {
+                        p.amount -= 1;
+                        p.leaving = p.leaving.saturating_sub(1);
+                    }
+                    self.release_slot_if_empty(run.source);
+                    self.entities.settler_mut(id).unwrap().carrying = run.good;
+                }
+                task::PUT_GOOD => {
+                    let carrying = self.entities.settler(id).unwrap().carrying;
+                    // outdoor workers put the node's good (e.g. grain, fish, water)
+                    let g = if carrying != 0 {
+                        carrying
+                    } else {
+                        node.entity.max(0) as u8
+                    };
+                    let carrier = run.return_to.is_some();
+                    let dest = if run.dest != 0 {
+                        run.dest
+                    } else {
+                        self.output_pile(run.building, g).unwrap_or(0)
+                    };
+                    if let Some(p) = self.entities.pile_mut(dest) {
+                        p.amount = (p.amount + 1).min(8);
+                        if carrier {
+                            p.coming = p.coming.saturating_sub(1);
+                        }
+                    }
+                    if !carrier && dest != 0 {
+                        self.count_produced(owner, g);
+                    }
+                    if carrier {
+                        let b = self.entities.pile(dest).map_or(0, |p| p.building);
+                        if let Some(bt) = self.entities.building(b).map(|b| b.btype) {
+                            crate::script_api::good_arrived(self, bt, g);
+                        }
+                    }
+                    self.entities.settler_mut(id).unwrap().carrying = 0;
+                }
+                task::GET_GOOD_VIRTUAL => {
+                    let g = node.entity.max(0) as u8;
+                    if let Some(p) = self
+                        .input_of(run.building, g)
+                        .and_then(|p| self.entities.pile_mut(p))
+                    {
+                        if p.amount > 0 {
+                            p.amount -= 1;
+                        }
+                    }
+                    self.entities.settler_mut(id).unwrap().carrying = g;
+                }
+                task::PUT_GOOD_VIRTUAL => {
+                    // smiths put the selected product
+                    let g = match node.entity.max(0) as u8 {
+                        0 => self
+                            .entities
+                            .building(run.building)
+                            .map_or(0, |b| b.product),
+                        g => g,
+                    };
+                    if let Some(p) = self
+                        .output_pile(run.building, g)
+                        .and_then(|p| self.entities.pile_mut(p))
+                    {
+                        p.amount = (p.amount + 1).min(8);
+                        self.count_produced(owner, g);
+                        let weaponsmith = self
+                            .entities
+                            .building(run.building)
+                            .is_some_and(|b| b.btype == crate::ids::building::WEAPONSMITH);
+                        if weaponsmith {
+                            if let Some(c) = self
+                                .player_mut(owner)
+                                .and_then(|p| p.weapons_made.get_mut(g as usize))
+                            {
+                                *c += 1;
+                            }
+                        }
+                    }
+                    self.entities.settler_mut(id).unwrap().carrying = 0;
+                }
+                _ => {}
+            }
+        }
+        if tick >= run.until {
+            // end-of-task effects
+            let anchor_target = run.target.unwrap_or(run.anchor);
+            match node.task {
+                task::WORK_ON_ENTITY | task::WORK_ON_ENTITY_VIRTUAL => {
+                    if !self.work_on_object(anchor_target) {
+                        self.job_failed(id, &run);
+                        return;
+                    }
+                }
+                task::RESOURCE_GATHERING | task::RESOURCE_GATHERING_VIRTUAL => {
+                    let g = node.entity.max(0) as u8;
+                    let water = self.world.inside(anchor_target)
+                        && self.world.ground[self.world.idx(anchor_target)] >> 4 == 6;
+                    if water || self.gather_from(anchor_target) {
+                        self.entities.settler_mut(id).unwrap().carrying = g;
+                    } else {
+                        self.job_failed(id, &run);
+                        return;
+                    }
+                    if run.reserved {
+                        self.release_work_cell(anchor_target);
+                        run.reserved = false;
+                    }
+                }
+                task::PRODUCE_VIRTUAL if self.veh.workshops.contains_key(&run.building) => {
+                    // workshop: the carried unit goes into the vehicle (workshop.rs)
+                    let carried = self.entities.settler(id).map_or(0, |s| s.carrying);
+                    self.workshop_produce(run.building, carried);
+                    self.entities.settler_mut(id).unwrap().carrying = 0;
+                }
+                task::PLANT => {
+                    let plant = rules
+                        .data
+                        .settlers
+                        .get(tribe as usize)
+                        .and_then(|m| m.get(&(stype as i32)))
+                        .map_or(crate::ids::plant::TREE, |s| s.plant);
+                    self.plant(anchor_target, plant);
+                    if run.reserved {
+                        self.release_work_cell(anchor_target);
+                        run.reserved = false;
+                    }
+                }
+                _ => {}
+            }
+            next(self, run);
+        } else {
+            let wait = if run.half_done {
+                run.until - tick
+            } else {
+                half.max(tick + 1) - tick
+            };
+            self.entities.settler_mut(id).unwrap().activity = Activity::Job(run);
+            self.sched.register(id, wait.max(1));
+        }
+        let _ = owner;
+    }
+
+    pub fn output_pile(&self, building: Id, good: u8) -> Option<Id> {
+        let b = self.entities.building(building)?;
+        b.piles.iter().copied().find(|&p| {
+            self.entities.pile(p).is_some_and(|pl| {
+                pl.role == crate::entity::PileRole::Production && (good == 0 || pl.good == good)
+            })
+        })
+    }
+
+    fn input_of(&self, building: Id, good: u8) -> Option<Id> {
+        let b = self.entities.building(building)?;
+        b.piles.iter().copied().find(|&p| {
+            self.entities
+                .pile(p)
+                .is_some_and(|pl| pl.role == crate::entity::PileRole::Deliver && pl.good == good)
+        })
+    }
+
+    // ------------------------------------------------------- construction
+
+    fn leave_site(&mut self, id: Id, site: Id) {
+        if let Some(b) = self.entities.building_mut(site) {
+            if let Some(s) = b.site.as_mut() {
+                s.diggers.retain(|&d| d != id);
+                s.builders.retain(|b| b.1 != id);
+            }
+        }
+        self.release_settler(id);
+        self.step_off(id);
+    }
+
+    /// Walk to a free cell on spiral ring 3 around the settler.
+    pub fn step_off(&mut self, id: Id) {
+        let Some(pos) = self.entities.get(id).map(|e| e.pos) else {
+            return;
+        };
+        let eco = self.eco_of(pos);
+        let sp = crate::grid::Spiral::get();
+        let ring3 = &sp.entries[sp.first(3)..=sp.last(3)];
+        for e in ring3 {
+            let c = pos.offset(e.dx as i32, e.dy as i32);
+            if self.world.inside(c)
+                && self.world.free(c)
+                && self.world.flags[self.world.idx(c)] & 0x77 == 0
+                && self.eco_of(c) == eco
+            {
+                self.entities
+                    .settler_mut(id)
+                    .unwrap()
+                    .walker
+                    .go(c, wflag::CLOSE_ENOUGH);
+                self.sched.register(id, 1);
+                return;
+            }
+        }
+    }
+
+    fn dig(&mut self, id: Id, pos: Pos, site: Id, cell: Option<Pos>, until: u32) {
+        let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
+        let Some(dig) = self
+            .entities
+            .building(site)
+            .and_then(|b| b.site.as_ref())
+            .map(|s| s.dig.clone())
+        else {
+            self.release_settler(id);
+            return;
+        };
+        let Some(c) = cell else {
+            // choose a cell
+            let n = dig.len();
+            let mut found = None;
+            if n > 0 {
+                let mut k = self.rng.modulo(n as u32) as usize;
+                for _ in 0..n.min(961) {
+                    let (p, t) = dig[k];
+                    let i = self.world.idx(p);
+                    if self.world.height[i] != t && self.world.flags[i] & flag::WORK == 0 {
+                        found = Some(p);
+                        break;
+                    }
+                    k = (k + 13) % n;
+                }
+            }
+            match found {
+                Some(p) => {
+                    let i = self.world.idx(p);
+                    self.world.flags[i] |= flag::WORK;
+                    self.entities.settler_mut(id).unwrap().activity = Activity::Dig {
+                        site,
+                        cell: Some(p),
+                        until: 0,
+                    };
+                    self.sched.register(id, 1);
+                }
+                None => {
+                    let s = self.site_mut(site);
+                    if s.diggers.len() <= 1
+                        && !dig
+                            .iter()
+                            .any(|&(p, t)| self.world.height[self.world.idx(p)] != t)
+                    {
+                        self.site_mut(site).level_left = 0;
+                    }
+                    self.leave_site(id, site);
+                }
+            }
+            return;
+        };
+        if until == 0 {
+            match self.go(id, c, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH) {
+                Ok(Some(t)) => {
+                    self.sched.register(id, t);
+                    return;
+                }
+                Ok(None) => {}
+                Err(()) => {
+                    let i = self.world.idx(c);
+                    self.world.flags[i] &= !flag::WORK;
+                    self.leave_site(id, site);
+                    return;
+                }
+            }
+            if self.finish_step(id) {
+                return;
+            }
+            let names = self.rules();
+            let part = names.names().g("D_WORK");
+            let f = names.frames(tribe, part, 0);
+            let tick = self.tick;
+            let s = self.entities.settler_mut(id).unwrap();
+            s.anim = part.max(0) as u16;
+            s.anim_start = tick;
+            s.dir = direction_of(c.x - pos.x, c.y - pos.y);
+            s.activity = Activity::Dig {
+                site,
+                cell: Some(c),
+                until: tick + f,
+            };
+            self.sched.register(id, f);
+            return;
+        }
+        if self.tick < until {
+            self.sched.register(id, until - self.tick);
+            return;
+        }
+        // one digging cycle: height ±1 toward the target
+        let i = self.world.idx(c);
+        let target = dig
+            .iter()
+            .find(|d| d.0 == c)
+            .map_or(self.world.height[i], |d| d.1);
+        let h = self.world.height[i];
+        if h != target {
+            self.world.height[i] = if h < target { h + 1 } else { h - 1 };
+            if ground::grass_family(self.world.ground[i]) || self.world.ground[i] >> 4 == 3 {
+                self.world.ground[i] = ground::DUSTY_PATH;
+            }
+            // recompute the brightness of this cell and the one above it
+            for p in [c, c.offset(0, -1), c.offset(-1, -1)] {
+                if self.world.inside(p) && self.world.inside(p.offset(0, 1)) {
+                    let (a, b) = (self.world.idx(p), self.world.idx(p.offset(0, 1)));
+                    let br = (8 + self.world.height[a] as i32 - self.world.height[b] as i32)
+                        .clamp(3, 15) as u8;
+                    self.world.shade[a] = (self.world.shade[a] & 0xF0) | br;
+                }
+            }
+            self.world.ground_changed(i);
+            let s = self.site_mut(site);
+            s.level_left = s.level_left.saturating_sub(1);
+        }
+        let done = self.world.height[i] == target;
+        if done {
+            self.world.flags[i] &= !flag::WORK;
+        }
+        self.entities.settler_mut(id).unwrap().activity = Activity::Dig {
+            site,
+            cell: if done { None } else { Some(c) },
+            until: 0,
+        };
+        self.sched.register(id, 1);
+        let _ = hex_dist;
+    }
+
+    fn build(&mut self, id: Id, site: Id, slot: u8, until: u32) {
+        let Some((owner, at, btype)) = self
+            .entities
+            .get(site)
+            .and_then(|e| Some((e.owner, e.pos, self.entities.building(site)?.btype)))
+        else {
+            self.release_settler(id);
+            return;
+        };
+        let Some(info) = self.building_info(self.tribe_of(owner), btype) else {
+            return;
+        };
+        let (dx, dy, dir) = info
+            .builders
+            .get(slot as usize)
+            .copied()
+            .unwrap_or((0, 0, 4));
+        let spot = at.offset(dx, dy);
+        let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
+        if until == 0 {
+            match self.go(id, spot, wflag::CLOSE_ENOUGH) {
+                Ok(Some(t)) => {
+                    self.sched.register(id, t);
+                    return;
+                }
+                Ok(None) if self.finish_step(id) => return,
+                Ok(None) => {}
+                Err(()) => {
+                    self.leave_site(id, site);
+                    return;
+                }
+            }
+        } else if self.tick < until {
+            self.sched.register(id, until - self.tick);
+            return;
+        } else {
+            let f = until - self.entities.settler(id).unwrap().anim_start;
+            if !self.site_work(site, f.max(1)) {
+                self.leave_site(id, site);
+                return;
+            }
+            if self
+                .entities
+                .building(site)
+                .and_then(|b| b.site.as_ref())
+                .is_none()
+            {
+                return;
+            }
+        }
+        let names = self.rules();
+        let part = names.names().g("B_WORK");
+        let f = names.frames(tribe, part, dir);
+        let tick = self.tick;
+        let s = self.entities.settler_mut(id).unwrap();
+        s.anim = part.max(0) as u16;
+        s.anim_start = tick;
+        s.dir = dir.clamp(0, 5) as u8;
+        s.activity = Activity::Build {
+            site,
+            slot,
+            until: tick + f,
+        };
+        self.sched.register(id, f);
+    }
+}

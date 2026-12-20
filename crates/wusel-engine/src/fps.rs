@@ -1,0 +1,154 @@
+//! Frame-time log for performance checks on devices (the goal on phones and
+//! tablets is a locked 60 fps). Every 10 s of play one log line: frames, mean
+//! frame interval, the slowest interval, refreshes a 60 Hz display had without
+//! a new frame, and the CPU time per frame (all of it until present, and the
+//! simulation's share with its slowest frame).
+//! The `frame_log` option: off, phones and tablets (logcat tag
+//! `wusel-engine`), or on; `WUSEL_FPS=1`/`0` overrides it.
+
+use std::cell::{Cell, RefCell};
+use std::time::{Duration, Instant};
+
+const WINDOW: Duration = Duration::from_secs(10);
+
+/// The phases of drawing a game frame ([`lap`]), logged with the summary.
+pub const PHASES: [&str; 7] = ["prep", "dynamic", "terrain objs", "sort+batch", "minimap", "ui", "submit"];
+
+thread_local! {
+    static LAP: Cell<Option<Instant>> = const { Cell::new(None) };
+    static PHASE_US: RefCell<[u64; PHASES.len()]> = const { RefCell::new([0; PHASES.len()]) };
+}
+
+/// Start timing the phases of a frame (only while the log is on).
+pub fn begin() {
+    LAP.with(|l| l.set(ON.with(|o| o.get()).then(Instant::now)));
+}
+
+/// The time since [`begin`] or the last lap went to `PHASES[phase]`.
+pub fn lap(phase: usize) {
+    LAP.with(|l| {
+        if let Some(t) = l.get() {
+            let now = Instant::now();
+            PHASE_US.with(|p| p.borrow_mut()[phase] += (now - t).as_micros() as u64);
+            l.set(Some(now));
+        }
+    });
+}
+
+thread_local! {
+    static ON: Cell<bool> = const { Cell::new(false) };
+}
+
+pub struct FrameStats {
+    on: bool,
+    start: Instant,
+    frames: u32,
+    sum_us: u64,
+    worst_us: u64,
+    work_us: u64,
+    sim_us: u64,
+    sim_worst_us: u64,
+}
+
+impl FrameStats {
+    pub fn new() -> Self {
+        // `WUSEL_FPS` wins over the option (off, phones and tablets, on)
+        let on = match std::env::var_os("WUSEL_FPS") {
+            Some(v) => v != "0",
+            None => match crate::options::value("frame_log") {
+                0 => false,
+                1 => cfg!(target_os = "android"),
+                _ => true,
+            },
+        };
+        ON.with(|o| o.set(on));
+        FrameStats {
+            on,
+            start: Instant::now(),
+            frames: 0,
+            sum_us: 0,
+            worst_us: 0,
+            work_us: 0,
+            sim_us: 0,
+            sim_worst_us: 0,
+        }
+    }
+
+    /// One drawn frame: `interval` since the previous one, `work` = the time
+    /// this frame took on the CPU, `sim` = the part of it spent simulating.
+    pub fn frame(&mut self, interval: Duration, work: Duration, sim: Duration) {
+        if !self.on {
+            return;
+        }
+        let us = interval.as_micros() as u64;
+        // a pause (menu, app in the background) is no frame interval
+        if us < 1_000_000 {
+            self.frames += 1;
+            self.sum_us += us;
+            self.worst_us = self.worst_us.max(us);
+            self.work_us += work.as_micros() as u64;
+            let sim = sim.as_micros() as u64;
+            self.sim_us += sim;
+            self.sim_worst_us = self.sim_worst_us.max(sim);
+        }
+        if self.start.elapsed() >= WINDOW {
+            if let Some(line) = self.summary() {
+                log::info!("{line}");
+            }
+            *self = FrameStats { on: true, start: Instant::now(), ..FrameStats::new() };
+        }
+    }
+
+    fn summary(&self) -> Option<String> {
+        let n = self.frames as u64;
+        if n == 0 {
+            return None;
+        }
+        let mean = self.sum_us as f64 / n as f64 / 1000.0;
+        // refreshes in the measured time that showed no new frame
+        let dropped = (self.sum_us as f64 / 16_666.7).round() as i64 - n as i64;
+        let ms = |us: u64| us as f64 / 1000.0;
+        let phases = PHASE_US.with(|p| std::mem::take(&mut *p.borrow_mut()));
+        let phases: Vec<String> = PHASES
+            .iter()
+            .zip(phases)
+            .filter(|(_, us)| *us > 0)
+            .map(|(name, us)| format!("{name} {:.1}", ms(us) / n as f64))
+            .collect();
+        let phases = if phases.is_empty() { String::new() } else { format!("; draw: {}", phases.join(", ")) };
+        Some(format!(
+            "frames: {} in {:.1} s, {:.1} fps, mean {:.1} ms, worst {:.1} ms, dropped at 60 Hz {}, cpu {:.1} ms/frame (sim {:.1}, worst {:.1}){}",
+            n,
+            self.start.elapsed().as_secs_f64(),
+            1000.0 / mean,
+            mean,
+            ms(self.worst_us),
+            dropped.max(0),
+            ms(self.work_us) / n as f64,
+            ms(self.sim_us) / n as f64,
+            ms(self.sim_worst_us),
+            phases,
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn summary_counts_dropped_frames() {
+        let mut s = FrameStats { on: true, ..FrameStats::new() };
+        for _ in 0..29 {
+            // jitter around vsync is no drop
+            s.frame(Duration::from_micros(20_000), Duration::from_millis(4), Duration::ZERO);
+            s.frame(Duration::from_micros(13_333), Duration::from_millis(4), Duration::ZERO);
+        }
+        s.frame(Duration::from_micros(33_333), Duration::from_millis(30), Duration::from_millis(25));
+        s.frame(Duration::from_secs(5), Duration::ZERO, Duration::ZERO); // a pause: not counted
+        let line = s.summary().unwrap();
+        assert!(line.starts_with("frames: 59 in"), "{line}");
+        assert!(line.contains("worst 33.3 ms, dropped at 60 Hz 1,"), "{line}");
+        assert!(line.contains("(sim 0.4, worst 25.0)"), "{line}");
+    }
+}

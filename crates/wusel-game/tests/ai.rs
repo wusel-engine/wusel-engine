@@ -1,0 +1,449 @@
+//! Computer players on real maps; the tests skip silently when the game
+//! data is not installed.
+
+use wusel_formats::{install, map::MapFile};
+use wusel_game::entity::{Kind, PileRole};
+use wusel_game::game::{Command, Game};
+use wusel_game::grid::Spiral;
+use std::collections::BTreeMap;
+use std::sync::{Arc, OnceLock};
+
+fn rules() -> Arc<wusel_game::rules::Rules> {
+    static R: OnceLock<Arc<wusel_game::rules::Rules>> = OnceLock::new();
+    R.get_or_init(|| {
+        Arc::new(wusel_game::rules::Rules::load(&install::find().unwrap(), false).unwrap())
+    })
+    .clone()
+}
+
+fn game(map: &str) -> Option<Game> {
+    let d = install::find()?;
+    let map = MapFile::open(&d.join(map)).ok()?;
+    Some(Game::from_map(&map, rules()).unwrap())
+}
+
+const RUSH: &str = "Map/Multiplayer/Rush Puppy.map";
+
+/// Finished, manned buildings of a type.
+fn running(g: &Game, p: u8, btype: u16) -> usize {
+    g.entities
+        .iter()
+        .filter(|e| e.alive && e.owner == p)
+        .filter(|e| {
+            matches!(&e.kind, Kind::Building(b) if b.btype == btype && b.site.is_none() && b.worker_inside)
+        })
+        .count()
+}
+
+fn finished(g: &Game, p: u8) -> usize {
+    g.entities
+        .iter()
+        .filter(|e| e.alive && e.owner == p)
+        .filter(|e| matches!(&e.kind, Kind::Building(b) if b.site.is_none()))
+        .count()
+}
+
+fn land(g: &Game, p: u8) -> usize {
+    g.world.owner.iter().filter(|&&o| o == p).count()
+}
+
+/// (1) An AI builds up a working economy on a multiplayer map with start
+/// resources: wood chain running, sites placed and finished, land grows.
+#[test]
+fn ai_builds_economy() {
+    let Some(mut g) = game(RUSH) else { return };
+    let (b0, l0) = (finished(&g, 1), land(&g, 1));
+    g.step(&[(
+        0,
+        Command::SetAi {
+            player: 1,
+            level: 2,
+        },
+    )]);
+    assert_eq!(g.ai_level(1), 2);
+    assert_eq!(g.ai_level(2), 0);
+    let mut ok_at = None;
+    for t in 0..14_000u32 {
+        g.step(&[]);
+        if t % 500 == 0
+            && running(&g, 1, 1) >= 2
+            && running(&g, 1, 3) >= 1
+            && g.players[0].produced[7] > 0
+            && finished(&g, 1) >= b0 + 5
+            && land(&g, 1) > l0
+        {
+            ok_at = Some(t);
+            break;
+        }
+    }
+    eprintln!("{} (b0 {b0} land0 {l0}); ok at {ok_at:?}", summary(&g, 1));
+    assert!(ok_at.is_some(), "economy did not grow: {}", summary(&g, 1));
+    // the human neighbour was not touched
+    assert_eq!(finished(&g, 2), {
+        let g2 = game(RUSH).unwrap();
+        finished(&g2, 2)
+    });
+}
+
+/// Hand a player a finished barracks with weapons and extra soldiers
+/// (test scaffolding: the economy would need an hour to get there).
+fn arm(g: &mut Game, p: u8, soldiers: usize) -> wusel_game::entity::Id {
+    let start = g.players[p as usize - 1].start;
+    let at = Spiral::get()
+        .up_to(40)
+        .iter()
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .find(|&c| g.check_build(p, 24, c).is_some())
+        .expect("barracks site");
+    let b = g.place_finished_building(p, 24, at).unwrap();
+    for pid in g.entities.building(b).unwrap().piles.clone() {
+        let pl = g.entities.pile_mut(pid).unwrap();
+        if pl.role == PileRole::Deliver {
+            pl.amount = 8;
+        }
+    }
+    // spread the extra soldiers over a ring around the start
+    let ring: Vec<_> = Spiral::get().entries[Spiral::get().first(14)..Spiral::get().last(14)]
+        .iter()
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .filter(|&c| g.world.free(c) && g.world.owner_at(c) == p)
+        .collect();
+    for k in 0..soldiers {
+        let stype = if k % 3 == 2 { 32 } else { 29 };
+        let c = ring[(k * ring.len() / soldiers.max(1)) % ring.len()];
+        let id = g.spawn_settler(p, stype, c).unwrap();
+        g.make_unit(id);
+    }
+    // two more small towers (more defence goals → several squads)
+    for r in [18usize, 24] {
+        let t = Spiral::get().entries[Spiral::get().first(r)..Spiral::get().last(r)]
+            .iter()
+            .map(|e| start.offset(e.dx as i32, e.dy as i32))
+            .find(|&c| g.check_build(p, 46, c).is_some());
+        if let Some(t) = t {
+            g.place_finished_building(p, 46, t);
+        }
+    }
+    b
+}
+
+/// (2) Two AIs on a small 2-player map recruit soldiers and attack.
+#[test]
+fn two_ais_fight() {
+    let Some(mut g) = game(RUSH) else { return };
+    for p in 1..=2 {
+        arm(&mut g, p, 20);
+        g.set_ai(p, 2);
+        // attack after one minute instead of 45
+        g.ai_set_var(p, "AttackDelay", [1, 1, 1]);
+        // equal armies: drop the 175/225 % superiority requirement
+        g.ai_set_var(p, "AttackThresholdPartial", [50, 50, 50]);
+        g.ai_set_var(p, "AttackThresholdTotal", [50, 50, 50]);
+    }
+    let mut fought = None;
+    for t in 0..30_000u32 {
+        g.step(&[]);
+        if t % 500 == 0 {
+            let produced: u32 = g.mil.players.iter().map(|m| m.soldiers_produced).sum();
+            let attacks: u32 =
+                g.ai.players
+                    .iter()
+                    .filter_map(|p| p.mil.as_ref())
+                    .map(|m| m.attacks)
+                    .sum();
+            let kills: u32 = g.mil.players.iter().map(|m| m.kills).sum();
+            if t % 2500 == 0 {
+                eprintln!("t{t}: produced {produced} attacks {attacks} kills {kills}");
+                for p in 1..=2 {
+                    eprintln!("  {}", summary(&g, p));
+                    if let Some(m) = &g.ai.players[p as usize - 1].mil {
+                        eprintln!(
+                            "    squads {:?} attack {} goals {} off {} recruit {:?}",
+                            m.squads
+                                .iter()
+                                .map(|s| (s.kind, s.members.len()))
+                                .collect::<Vec<_>>(),
+                            m.attack.state,
+                            m.goals.len(),
+                            m.off.len(),
+                            g.mil.players[p as usize - 1].recruit
+                        );
+                    }
+                }
+            }
+            if produced > 0 && attacks > 0 && kills > 0 {
+                fought = Some(t);
+                break;
+            }
+        }
+    }
+    assert!(fought.is_some(), "no fight");
+}
+
+/// (3) A game with AI players resumed from a snapshot continues exactly
+/// like the uninterrupted one.
+#[test]
+fn ai_game_is_deterministic_and_resumable() {
+    let Some(mut a) = game(RUSH) else { return };
+    a.step(&[
+        (
+            0,
+            Command::SetAi {
+                player: 1,
+                level: 1,
+            },
+        ),
+        (
+            0,
+            Command::SetAi {
+                player: 2,
+                level: 2,
+            },
+        ),
+    ]);
+    let mut b = a.clone();
+    for _ in 0..3000 {
+        a.step(&[]);
+    }
+    for _ in 0..1700 {
+        b.step(&[]);
+    }
+    let bytes = bincode::serialize(&b).unwrap();
+    let mut c: Game = bincode::deserialize(&bytes).unwrap();
+    c.rebuild_derived(rules());
+    for _ in 1700..3000 {
+        c.step(&[]);
+    }
+    assert!(a.ai.players[0].eco.is_some() && a.ai.players[1].mil.is_some());
+    assert!(finished(&a, 1) > 0);
+    assert_eq!(a.state_hash(), c.state_hash());
+}
+
+#[test]
+#[ignore]
+fn diag_map_start() {
+    for m in [
+        "Map/Multiplayer/Issos Brawl.map",
+        "Map/Multiplayer/Massada.map",
+        "Map/Multiplayer/Marathon.map",
+        "Map/Multiplayer/InTrouble.map",
+    ] {
+        let Some(g) = game(m) else { return };
+        eprintln!("{m}: size {}", g.world.size);
+        for p in 1..=g.players.len() as u8 {
+            let mut b = BTreeMap::new();
+            let mut s = BTreeMap::new();
+            let mut goods = BTreeMap::new();
+            for e in g.entities.iter().filter(|e| e.owner == p) {
+                match &e.kind {
+                    Kind::Building(x) => *b.entry(x.btype).or_insert(0) += 1,
+                    Kind::Settler(x) => *s.entry(x.stype).or_insert(0) += 1,
+                    Kind::Pile(x) => *goods.entry(x.good).or_insert(0) += x.amount as u32,
+                    _ => {}
+                }
+            }
+            let land = g.world.owner.iter().filter(|&&o| o == p).count();
+            eprintln!(
+                "  p{p} tribe {} start {:?} land {land}\n    buildings {b:?}\n    settlers {s:?}\n    goods {goods:?}",
+                g.players[p as usize - 1].tribe,
+                g.players[p as usize - 1].start
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore]
+fn diag_stones() {
+    for m in [
+        "Map/Multiplayer/Rush Puppy.map",
+        "Map/Multiplayer/Borderline.map",
+        "Map/Multiplayer/Massada.map",
+        "Map/Campaign/roman01.map",
+    ] {
+        let Some(g) = game(m) else { return };
+        let mut total = 0;
+        let mut open = 0;
+        let mut by_obj = BTreeMap::new();
+        for i in 0..g.world.cells() {
+            let r = g.world.resource[i];
+            if r >> 4 == 6 && r & 15 > 0 {
+                total += 1;
+                let p = wusel_game::grid::Pos::new(i as i32 % g.world.size, i as i32 / g.world.size);
+                let free = wusel_game::grid::DIRS
+                    .iter()
+                    .any(|&(dx, dy)| !g.world.blocked(p.offset(dx, dy)));
+                if free {
+                    open += 1;
+                }
+                *by_obj.entry((g.world.deco[i], free)).or_insert(0) += 1;
+            }
+        }
+        eprintln!("{m}: stone cells {total}, with a free neighbour {open}; {by_obj:?}");
+    }
+}
+
+fn summary(g: &Game, p: u8) -> String {
+    let mut b = BTreeMap::new();
+    let mut sites = 0;
+    for e in g.entities.iter().filter(|e| e.owner == p && e.alive) {
+        if let Kind::Building(x) = &e.kind {
+            if x.site.is_some() {
+                sites += 1;
+            } else {
+                *b.entry(x.btype).or_insert(0) += 1;
+            }
+        }
+    }
+    let land = g.world.owner.iter().filter(|&&o| o == p).count();
+    let st = g.stock(p);
+    let units = g
+        .mil
+        .units
+        .keys()
+        .filter(|&&id| g.entities.get(id).is_some_and(|e| e.owner == p))
+        .count();
+    format!(
+        "p{p} land {land} sites {sites} built {b:?} carriers {} boards {} stone {} logs {} units {units}",
+        g.count_settlers(p, 1),
+        st[7],
+        st[32],
+        st[22],
+    )
+}
+
+#[test]
+#[ignore]
+fn diag_ai_economy() {
+    let map = std::env::var("AI_MAP").unwrap_or("Map/Multiplayer/Rush Puppy.map".into());
+    let ticks: u32 = std::env::var("AI_TICKS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(20000);
+    let Some(mut g) = game(&map) else { return };
+    for p in 1..=g.players.len() as u8 {
+        g.set_ai(p, 2);
+    }
+    let t0 = std::time::Instant::now();
+    let mut worst = std::time::Duration::ZERO;
+    for t in 1..=ticks {
+        let s = std::time::Instant::now();
+        g.step(&[]);
+        worst = worst.max(s.elapsed());
+        if t % 2000 == 0 {
+            eprintln!("t{t} ({:?}, worst tick {:?})", t0.elapsed(), worst);
+            for p in 1..=g.players.len() as u8 {
+                eprintln!("  {}", summary(&g, p));
+                let pa = &g.ai.players[p as usize - 1];
+                if let Some(e) = &pa.eco {
+                    eprintln!(
+                        "    entries {} requests {} job {:?} alert {}",
+                        e.entries.len(),
+                        e.requests.len(),
+                        e.job.as_ref().map(|j| (j.steps.clone(), j.step)),
+                        e.alert
+                    );
+                    let sites: Vec<(u16, u8)> = e
+                        .entries
+                        .iter()
+                        .filter_map(|(_, x)| match x {
+                            wusel_game::ai::eco::Entry::Site(s) => Some((s.btype, s.state)),
+                            _ => None,
+                        })
+                        .collect();
+                    eprintln!("    site events {sites:?}");
+                    let st = g.stock(p);
+                    eprintln!(
+                        "    tools axe {} pick {} saw {} hammer {} shovel {}; diggers {} builders {} produced boards {} stone {} logs {}",
+                        st[4],
+                        st[25],
+                        st[28],
+                        st[18],
+                        st[31],
+                        g.count_settlers(p, 2),
+                        g.count_settlers(p, 3),
+                        g.players[p as usize - 1].produced[7],
+                        g.players[p as usize - 1].produced[32],
+                        g.players[p as usize - 1].produced[22],
+                    );
+                    for e in g.entities.iter().filter(|e| e.owner == p) {
+                        if let Kind::Building(x) = &e.kind {
+                            if x.site.is_none() && (x.btype == 1 || x.btype == 4) {
+                                let c = e.pos.offset(x.work_center.0, x.work_center.1);
+                                let kind = if x.btype == 1 { 7 } else { 6 };
+                                let n = wusel_game::grid::Spiral::get()
+                                    .up_to(12)
+                                    .iter()
+                                    .map(|s| c.offset(s.dx as i32, s.dy as i32))
+                                    .filter(|q| g.world.inside(*q))
+                                    .filter(|q| {
+                                        let r = g.world.resource[g.world.idx(*q)];
+                                        r >> 4 == kind && r & 15 > 0
+                                    })
+                                    .count();
+                                eprintln!(
+                                    "      bld {} type {} at {:?} center {:?} res-in-12 {n} worker {} inside {} role {:?} working {}",
+                                    e.id,
+                                    x.btype,
+                                    e.pos,
+                                    c,
+                                    x.worker,
+                                    x.worker_inside,
+                                    x.role,
+                                    x.working
+                                );
+                                if x.btype == 4 {
+                                    let eco = g.entity_eco(e.id);
+                                    for s in wusel_game::grid::Spiral::get().up_to(12) {
+                                        let q = c.offset(s.dx as i32, s.dy as i32);
+                                        let i = g.world.idx(q);
+                                        let r = g.world.resource[i];
+                                        if r >> 4 == 6 && r & 15 > 0 {
+                                            let neco: Vec<u32> = wusel_game::grid::DIRS
+                                                .iter()
+                                                .map(|&(dx, dy)| g.eco_of(q.offset(dx, dy)))
+                                                .collect();
+                                            eprintln!(
+                                                "        stone {q:?} r {r:#x} flags {:#x} deco {} eco {} neigh {neco:?} bld-eco {eco} ring {}",
+                                                g.world.flags[i],
+                                                g.world.deco[i],
+                                                g.eco_of(q),
+                                                s.ring
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(s) = &x.site {
+                                eprintln!(
+                                    "      site {} type {} stage {} level {}/{} work {}/{} consumed {:?} working {}",
+                                    e.id,
+                                    x.btype,
+                                    s.stage,
+                                    s.level_left,
+                                    s.level_total,
+                                    s.work_done,
+                                    s.work_total,
+                                    s.consumed,
+                                    x.working
+                                );
+                            }
+                        }
+                    }
+                }
+                if let Some(m) = &pa.mil {
+                    eprintln!(
+                        "    squads {:?} attack state {} attacks {}",
+                        m.squads
+                            .iter()
+                            .map(|s| (s.kind, s.members.len()))
+                            .collect::<Vec<_>>(),
+                        m.attack.state,
+                        m.attacks
+                    );
+                }
+            }
+        }
+    }
+}
+

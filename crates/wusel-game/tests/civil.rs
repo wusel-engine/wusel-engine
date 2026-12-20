@@ -1,0 +1,830 @@
+//! Animals and hunting, specialists, axe warriors, squad leaders and the
+//! non-military spells (animals.rs, specialists.rs, axe.rs, squad.rs,
+//! spells.rs) on real maps; they skip silently when the game data is not
+//! installed.
+
+use wusel_formats::{install, map::MapFile};
+use wusel_game::entity::{Activity, Id, Kind, PileRole};
+use wusel_game::game::{Command, Game};
+use wusel_game::grid::{DIRS, Pos, Spiral};
+use std::sync::{Arc, OnceLock};
+
+const ISSOS: &str = "Map/Multiplayer/Issos Brawl.map";
+const ROMAN: &str = "Map/Campaign/roman01.map";
+const MAYA: &str = "Map/Campaign/maya01.map";
+const VIKING: &str = "Map/Campaign/viking01.map";
+
+fn rules() -> Arc<wusel_game::rules::Rules> {
+    static R: OnceLock<Arc<wusel_game::rules::Rules>> = OnceLock::new();
+    R.get_or_init(|| {
+        Arc::new(wusel_game::rules::Rules::load(&install::find().unwrap(), false).unwrap())
+    })
+    .clone()
+}
+
+fn game(map: &str) -> Option<Game> {
+    let d = install::find()?;
+    let map = MapFile::open(&d.join(map)).ok()?;
+    let mut g = Game::from_map(&map, rules()).unwrap();
+    for (i, mp) in g.mil.players.iter_mut().enumerate() {
+        mp.alliance = i as u8 + 1;
+    }
+    Some(g)
+}
+
+fn bt(name: &str) -> u16 {
+    rules().names().g(&format!("BUILDING_{name}")) as u16
+}
+
+fn gd(name: &str) -> u8 {
+    rules().names().g(&format!("GOOD_{name}")) as u8
+}
+
+fn run(g: &mut Game, ticks: u32) {
+    for _ in 0..ticks {
+        g.step(&[]);
+    }
+}
+
+fn run_until(g: &mut Game, max: u32, mut cond: impl FnMut(&Game) -> bool) -> Option<u32> {
+    for t in 0..max {
+        g.step(&[]);
+        if cond(g) {
+            return Some(t + 1);
+        }
+    }
+    None
+}
+
+fn cells_near(p: Pos, r: usize) -> impl Iterator<Item = Pos> {
+    Spiral::get()
+        .up_to(r)
+        .iter()
+        .map(move |e| p.offset(e.dx as i32, e.dy as i32))
+}
+
+/// Hand out `n` units of `good` as storage piles near the player's start.
+fn give(g: &mut Game, player: u8, good: u8, mut n: u32) {
+    let start = g.players[player as usize - 1].start;
+    let sp = Spiral::get();
+    for e in &sp.entries[sp.first(5)..sp.last(25)] {
+        if n == 0 {
+            return;
+        }
+        let p = start.offset(e.dx as i32, e.dy as i32);
+        let i = g.world.idx(p);
+        if g.world.free(p)
+            && g.world.pile[i] == 0
+            && g.world.deco[i] == 0
+            && g.world.flags[i] & 0x7F == 0
+            && g.world.owner[i] == player
+            && g.eco_of(p) != 0
+            && DIRS
+                .iter()
+                .all(|&(dx, dy)| g.world.pile[g.world.idx(p.offset(dx, dy))] == 0)
+        {
+            let k = n.min(8);
+            g.create_pile(p, good, k as u8, PileRole::Storage, 0);
+            n -= k;
+        }
+    }
+}
+
+fn place(g: &mut Game, player: u8, name: &str) -> Id {
+    let t = bt(name);
+    let start = g.players[player as usize - 1].start;
+    let at = cells_near(start, 40)
+        .find(|&p| g.check_build(player, t, p).is_some())
+        .unwrap_or_else(|| panic!("no site for {name}"));
+    g.place_finished_building(player, t, at).unwrap()
+}
+
+/// A specialist (or any settler) of `stype` on a free cell near `at`.
+fn spawn(g: &mut Game, player: u8, stype: u16, at: Pos) -> Id {
+    let p = g.free_cell_near(at).expect("free cell");
+    g.spawn_settler(player, stype, p).unwrap()
+}
+
+fn unit(g: &mut Game, player: u8, stype: u16, at: Pos) -> Id {
+    let id = spawn(g, player, stype, at);
+    g.make_unit(id);
+    id
+}
+
+fn owned_cells(g: &Game, player: u8) -> usize {
+    g.world.owner.iter().filter(|&&o| o == player).count()
+}
+
+fn signs(g: &Game) -> usize {
+    g.world
+        .deco
+        .iter()
+        .filter(|&&d| wusel_game::specialists::is_sign(d))
+        .count()
+}
+
+// ------------------------------------------------------------- animals
+
+#[test]
+fn animals_populate_and_wander() {
+    let Some(mut g) = game(ROMAN) else { return };
+    run(&mut g, 1);
+    let n = g.animals.count();
+    eprintln!("{n} animals");
+    assert!(n > 10, "the map gets animals ({n})");
+    let before: Vec<Pos> = g.animals.iter().map(|(_, a)| a.pos).collect();
+    run(&mut g, 600);
+    let after: Vec<Pos> = g.animals.iter().map(|(_, a)| a.pos).collect();
+    let moved = before.iter().zip(&after).filter(|(a, b)| a != b).count();
+    assert!(moved > n / 4, "{moved} of {n} animals moved");
+    for (_, a) in g.animals.iter() {
+        let i = g.world.idx(a.pos);
+        assert_eq!(g.world.flags[i] & 0x09, 0, "animal on a blocked cell");
+    }
+    // huntable and other species, by Animals.cfg
+    let huntable = g
+        .animals
+        .iter()
+        .filter(|(_, a)| g.species(a.species).huntable)
+        .count();
+    assert!(huntable > 0 && huntable < n, "{huntable} huntable of {n}");
+}
+
+#[test]
+fn runaway_animals_flee_from_settlers() {
+    let Some(mut g) = game(ROMAN) else { return };
+    run(&mut g, 1);
+    let start = g.players[0].start;
+    let c = cells_near(start, 30)
+        .find(|&c| {
+            cells_near(c, 3).all(|n| g.world.free(n) && g.world.flags[g.world.idx(n)] & 0x7F == 0)
+        })
+        .unwrap();
+    let slot = g.add_animal(9, c).expect("rabbit"); // rabbit: RUNAWAY = 1
+    // a settler right next to it
+    let s = spawn(&mut g, 1, 1, c.step(0));
+    let _ = s;
+    run(&mut g, 80);
+    let a = g.animals.get(slot).unwrap();
+    assert!(a.pos.dist(c) >= 2, "rabbit ran away: {:?} → {:?}", c, a.pos);
+}
+
+#[test]
+fn hunter_shoots_and_brings_meat() {
+    let Some(mut g) = game(ROMAN) else { return };
+    run(&mut g, 1);
+    let hut = place(&mut g, 1, "HUNTERHUT");
+    give(&mut g, 1, gd("BOW"), 1);
+    let (at, wc) = (
+        g.entities.get(hut).unwrap().pos,
+        g.entities.building(hut).unwrap().work_center,
+    );
+    let center = at.offset(wc.0, wc.1);
+    let eco = g.entity_eco(hut);
+    let mut added = 0;
+    for c in cells_near(center, 8) {
+        if added < 4 && g.eco_of(c) == eco && g.add_animal(4, c).is_some() {
+            added += 1; // deer (huntable)
+        }
+    }
+    assert!(added > 0);
+    let meat = gd("MEAT");
+    let t = run_until(&mut g, 8000, |g| g.players[0].produced[meat as usize] >= 2);
+    eprintln!("2 meat after {t:?}");
+    assert!(t.is_some(), "the hunter brings meat");
+    // the meat lies in the hut's output pile (or was carried away)
+    let w = g.entities.building(hut).unwrap().worker;
+    assert!(g.entities.settler(w).is_some_and(|s| s.stype == 11));
+}
+
+#[test]
+fn fish_migration_keeps_the_total() {
+    let Some(mut g) = game(ROMAN) else { return };
+    // no fishers at work
+    for id in g.entities.ids() {
+        if let Some(b) = g.entities.building_mut(id) {
+            b.working = false;
+        }
+    }
+    let fish = |g: &Game| -> u32 {
+        g.world
+            .resource
+            .iter()
+            .zip(&g.world.ground)
+            .filter(|(r, gr)| *r >> 4 == 0 && (*gr >> 4 == 0 || *gr >> 4 == 6))
+            .map(|(r, _)| (r & 15) as u32)
+            .sum()
+    };
+    let before = fish(&g);
+    let cells: Vec<u8> = g.world.resource.clone();
+    run(&mut g, 2100);
+    assert_eq!(fish(&g), before, "fish only migrate");
+    let changed = cells
+        .iter()
+        .zip(&g.world.resource)
+        .filter(|(a, b)| a != b)
+        .count();
+    eprintln!("total fish {before}, {changed} cells changed");
+    if before > 0 {
+        assert!(changed > 0, "some fish moved");
+    }
+}
+
+// ------------------------------------------------------------- specialists
+
+#[test]
+fn geologist_marks_resources() {
+    let Some(mut g) = game(VIKING) else { return };
+    let start = g.players[0].start;
+    let sector = g.tiling().sector(&g.world, start);
+    // a reachable mountain cell
+    let Some(m) = cells_near(start, 45).find(|&c| {
+        g.world.inside(c)
+            && g.world.ground[g.world.idx(c)] >> 4 == 2
+            && !g.world.blocked(c)
+            && g.tiling().sector(&g.world, c) == sector
+    }) else {
+        return;
+    };
+    let geo = spawn(&mut g, 1, wusel_game::specialists::GEOLOGIST, start);
+    let before = signs(&g);
+    g.step(&[(
+        1,
+        Command::MoveSpecialists {
+            player: 1,
+            ids: vec![geo],
+            to: m,
+        },
+    )]);
+    assert!(g.specialist(geo).is_some());
+    let t = run_until(&mut g, 8000, |g| {
+        matches!(g.entities.settler(geo).unwrap().activity, Activity::Idle)
+    });
+    let placed = signs(&g) - before;
+    eprintln!("geologist done after {t:?}, {placed} signs");
+    assert!(t.is_some(), "the geologist finishes");
+    assert!(placed >= 4, "{placed} signs");
+    // signs show the resource below
+    for c in cells_near(m, 7) {
+        let s = c.offset(0, -1);
+        let d = g.world.deco[g.world.idx(s)];
+        if wusel_game::specialists::is_sign(d) {
+            assert_eq!(
+                d,
+                wusel_game::specialists::sign_for(g.world.resource[g.world.idx(c)])
+            );
+        }
+    }
+}
+
+#[test]
+fn signs_fade_with_the_world_cursor() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let start = g.players[0].start;
+    let mut placed = 0;
+    for c in cells_near(start, 20) {
+        let s = c.offset(0, -1);
+        let i = g.world.idx(s);
+        if g.world.deco[i] == 0 && g.world.pile[i] == 0 && g.world.flags[i] & 0x09 == 0 {
+            g.place_sign(c);
+            placed += 1;
+        }
+    }
+    assert_eq!(signs(&g), placed);
+    // 7 % per 2000-tick visit: about half are gone after 10 visits
+    run(&mut g, 20_000);
+    let left = signs(&g);
+    eprintln!("{left} of {placed} signs left");
+    assert!(left < placed && left > placed / 4, "{left} of {placed}");
+}
+
+/// An own cell with a neutral land neighbour near the player's start.
+fn border_cell(g: &Game, player: u8) -> Option<Pos> {
+    let start = g.players[player as usize - 1].start;
+    let sector = g.tiling().sector(&g.world, start);
+    cells_near(start, 70).find(|&c| {
+        g.world.inside(c)
+            && g.world.owner_at(c) == player
+            && !g.world.blocked(c)
+            && g.tiling().sector(&g.world, c) == sector
+            && DIRS.iter().any(|&(dx, dy)| {
+                let n = c.offset(dx, dy);
+                g.world.inside(n) && g.world.owner_at(n) == 0 && !g.world.blocked(n)
+            })
+    })
+}
+
+#[test]
+fn pioneer_claims_neutral_land() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let Some(b) = border_cell(&g, 1) else {
+        return;
+    };
+    let p = spawn(&mut g, 1, wusel_game::specialists::PIONEER, b);
+    let before = owned_cells(&g, 1);
+    g.apply(1, &Command::Move { id: p, to: b });
+    run(&mut g, 1500);
+    let gained = owned_cells(&g, 1) - before;
+    eprintln!("pioneer claimed {gained} cells");
+    assert!(gained >= 5, "{gained} cells claimed");
+}
+
+#[test]
+fn dismissed_specialist_becomes_a_carrier() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let start = g.players[0].start;
+    let geo = spawn(&mut g, 1, wusel_game::specialists::GEOLOGIST, start);
+    g.step(&[(
+        1,
+        Command::DismissSpecialists {
+            player: 1,
+            ids: vec![geo],
+        },
+    )]);
+    assert_eq!(g.entities.settler(geo).unwrap().stype, 1);
+    // the hammer lies on the ground
+    run(&mut g, 2);
+    let hammer = gd("HAMMER");
+    assert!(cells_near(g.entities.get(geo).unwrap().pos, 10).any(|c| {
+        g.entities
+            .pile(g.world.pile[g.world.idx(c)])
+            .is_some_and(|p| p.good == hammer)
+    }));
+}
+
+/// A pile with available units owned by `player`, and its position.
+fn a_pile_of(g: &Game, player: u8) -> Option<(Id, Pos)> {
+    let start = g.players[player as usize - 1].start;
+    cells_near(start, 30).find_map(|c| {
+        let pid = g.world.pile[g.world.idx(c)];
+        let p = g.entities.pile(pid)?;
+        (p.available() > 0 && g.world.owner_at(c) == player && p.role != PileRole::Site)
+            .then_some((pid, c))
+    })
+}
+
+/// The cell owned by `player` nearest to `p` in `p`'s sector.
+fn own_cell_near(g: &Game, player: u8, p: Pos) -> Option<Pos> {
+    let sector = g.tiling().sector(&g.world, p);
+    cells_near(p, 70).find(|&c| {
+        g.world.inside(c)
+            && g.world.owner_at(c) == player
+            && g.world.free(c)
+            && g.tiling().sector(&g.world, c) == sector
+    })
+}
+
+#[test]
+fn thief_steals_and_brings_the_good_home() {
+    let Some(mut g) = game(ISSOS) else { return };
+    let Some((pile, pc)) = a_pile_of(&g, 2) else {
+        return;
+    };
+    let Some(home) = own_cell_near(&g, 1, pc) else {
+        return;
+    };
+    let good = g.entities.pile(pile).unwrap().good;
+    let before = g.entities.pile(pile).unwrap().amount;
+    let thief = spawn(&mut g, 1, wusel_game::specialists::THIEF, home);
+    let tpos = g.entities.get(thief).unwrap().pos;
+    g.step(&[(
+        1,
+        Command::MoveSpecialists {
+            player: 1,
+            ids: vec![thief],
+            to: pc,
+        },
+    )]);
+    let t = run_until(&mut g, 6000, |g| {
+        g.entities
+            .settler(thief)
+            .is_some_and(|s| s.carrying == good)
+    });
+    eprintln!("stolen after {t:?}");
+    assert!(t.is_some(), "the thief takes a unit");
+    let now = g.entities.pile(pile).map_or(0, |p| p.amount);
+    assert!(now < before);
+    // ... and drops it at home as a ground pile
+    let t = run_until(&mut g, 6000, |g| {
+        cells_near(tpos, 12).any(|c| {
+            g.entities
+                .pile(g.world.pile[g.world.idx(c)])
+                .is_some_and(|p| p.good == good && p.role == PileRole::Anywhere)
+        })
+    });
+    assert!(t.is_some(), "the good lies at the thief's home");
+}
+
+#[test]
+fn thief_disguise_rules() {
+    let Some(mut g) = game(ISSOS) else { return };
+    let start = g.players[0].start;
+    let thief = spawn(&mut g, 1, wusel_game::specialists::THIEF, start);
+    run(&mut g, 46);
+    assert!(g.is_disguised(thief), "disguised on own land");
+    assert_eq!(g.target_props(thief).unwrap().1 & 3, 0, "not attackable");
+    // an enemy soldier close by exposes him
+    let p = g.entities.get(thief).unwrap().pos;
+    unit(&mut g, 2, 29, p.offset(2, 0));
+    run(&mut g, 16);
+    assert!(!g.is_disguised(thief), "exposed");
+}
+
+#[test]
+fn saboteur_damages_an_enemy_building() {
+    let Some(mut g) = game(ISSOS) else { return };
+    let b = place(&mut g, 2, "WOODCUTTERHUT");
+    let at = g.entities.get(b).unwrap().pos;
+    let hp = g.entities.get(b).unwrap().health;
+    let sab = spawn(&mut g, 1, wusel_game::specialists::SABOTEUR, at.offset(0, 4));
+    g.step(&[(
+        1,
+        Command::MoveSpecialists {
+            player: 1,
+            ids: vec![sab],
+            to: at,
+        },
+    )]);
+    let mut k = 0;
+    let t = run_until(&mut g, 3000, |g| {
+        k += 1;
+        if k % 100 == 0 {
+            eprintln!(
+                "t{k}: {:?} pos {:?} act {:?} hp {}",
+                g.specialist(sab),
+                g.entities.get(sab).map(|e| e.pos),
+                g.entities.settler(sab).map(|s| s.activity.clone()),
+                g.entities.get(b).map_or(0, |e| e.health)
+            );
+        }
+        g.entities.get(b).is_none_or(|e| !e.alive || e.health < hp)
+    });
+    eprintln!("damaged after {t:?}");
+    assert!(t.is_some(), "the saboteur damages the building");
+}
+
+// ------------------------------------------------------------- military
+
+#[test]
+fn axe_warriors_attack_towers() {
+    let Some(mut g) = game(ISSOS) else { return };
+    run(&mut g, 2);
+    let towers: Vec<Id> = g
+        .mil
+        .towers
+        .keys()
+        .copied()
+        .filter(|&t| g.entities.get(t).is_some_and(|e| e.alive && e.owner == 2))
+        .collect();
+    let Some(&tower) = towers.first() else {
+        return;
+    };
+    let tp = g.entities.get(tower).unwrap().pos;
+    let hp = g.entities.get(tower).unwrap().health;
+    g.players[0].tribe = 1; // Vikings: axe warrior stats
+    let mut axes = Vec::new();
+    for _ in 0..4 {
+        axes.push(unit(&mut g, 1, 40, tp.offset(0, 6))); // axe warrior L3
+    }
+    let mut min = hp;
+    let t = run_until(&mut g, 1500, |g| {
+        let h = g
+            .entities
+            .get(tower)
+            .filter(|e| e.alive)
+            .map_or(0, |e| e.health);
+        min = min.min(h);
+        min <= hp - 10
+    });
+    eprintln!("tower {hp} → {min} after {t:?}");
+    assert!(t.is_some(), "axe warriors hit the tower");
+}
+
+#[test]
+fn squad_leader_regroups_his_group() {
+    let Some(mut g) = game(ISSOS) else { return };
+    let start = g.players[0].start;
+    let c = own_cell_near(&g, 1, start.offset(0, 12)).unwrap();
+    let leader = unit(&mut g, 1, 44, c);
+    let mut ids = vec![leader];
+    for k in 0..6 {
+        ids.push(unit(&mut g, 1, 29, c.offset(-8 + k, 8)));
+    }
+    g.step(&[(
+        1,
+        Command::SetGroup {
+            player: 1,
+            group: 0,
+            ids: ids.clone(),
+        },
+    )]);
+    run(&mut g, 50);
+    // first re-forming: everybody got a slot around the leader
+    let lp = g.entities.get(leader).unwrap().pos;
+    let r = wusel_game::squad::radius(ids.len()) + 4;
+    for &m in &ids[1..] {
+        let d = g.unit(m).unwrap().dest;
+        assert!(
+            d.is_some_and(|d| d.dist(lp) <= r),
+            "member {m} sent next to the leader: {d:?}"
+        );
+    }
+    // the leader walks: the group follows
+    let to = own_cell_near(&g, 1, lp.offset(15, 0)).unwrap_or(lp.offset(10, 0));
+    g.step(&[(
+        1,
+        Command::MoveUnits {
+            player: 1,
+            ids: vec![leader],
+            to,
+            flags: 4,
+        },
+    )]);
+    run(&mut g, 600);
+    let lp = g.entities.get(leader).unwrap().pos;
+    let near = ids[1..]
+        .iter()
+        .filter(|&&m| g.entities.get(m).unwrap().pos.dist(lp) <= r + 3)
+        .count();
+    eprintln!("leader at {lp:?} (to {to:?}), {near} of 6 near");
+    assert!(lp.dist(to) <= 4, "leader arrived");
+    assert!(near >= 4, "{near} members followed");
+}
+
+// ------------------------------------------------------------- spells
+
+fn open_cell(g: &Game, p: Pos) -> Pos {
+    cells_near(p, 40)
+        .find(|&c| {
+            cells_near(c, 4).all(|n| {
+                g.world.free(n)
+                    && g.world.flags[g.world.idx(n)] & 0x7F == 0
+                    && g.world.ground[g.world.idx(n)] >> 4 == 1
+                    && g.world.pile[g.world.idx(n)] == 0
+                    && g.world.deco[g.world.idx(n)] == 0
+            })
+        })
+        .expect("open cell")
+}
+
+fn anywhere_units(g: &Game) -> u32 {
+    g.entities
+        .iter()
+        .filter_map(|e| match &e.kind {
+            Kind::Pile(p) if e.alive && p.role == PileRole::Anywhere => Some(p.amount as u32),
+            _ => None,
+        })
+        .sum()
+}
+
+#[test]
+fn gift_and_convert_goods() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let c = open_cell(&g, g.players[0].start);
+    let before = anywhere_units(&g);
+    g.cast_spell_free(1, 0, c);
+    let after = anywhere_units(&g);
+    eprintln!("gift: {before} → {after} units");
+    assert!(after > before);
+    // Roman convert: fish → stone (engine default), 6 units
+    let p = cells_near(c, 6)
+        .find(|&q| g.world.free(q) && g.world.pile[g.world.idx(q)] == 0)
+        .unwrap();
+    let fish = gd("FISH");
+    let pid = g.create_pile(p, fish, 4, PileRole::Storage, 0).unwrap();
+    g.cast_spell_free(1, 1, p);
+    assert_eq!(g.entities.pile(pid).unwrap().good, gd("STONE"));
+}
+
+#[test]
+fn food_spells() {
+    // Roman: more fish
+    if let Some(mut g) = game(ROMAN) {
+        let start = g.players[0].start;
+        let water = cells_near(start, 70).find(|&c| {
+            g.world.inside(c) && {
+                let i = g.world.idx(c);
+                g.world.ground[i] >> 4 == 0 && g.world.resource[i] >> 4 == 0
+            }
+        });
+        if let Some(w) = water {
+            let total = |g: &Game| -> u32 {
+                cells_near(w, 15)
+                    .filter(|c| g.world.inside(*c))
+                    .map(|c| g.world.resource[g.world.idx(c)])
+                    .filter(|r| r >> 4 == 0)
+                    .map(|r| (r & 15) as u32)
+                    .sum()
+            };
+            let before = total(&g);
+            g.cast_spell_free(1, 2, w);
+            let after = total(&g);
+            eprintln!("more fish: {before} → {after}");
+            assert!(after >= before + 40, "40..60 fish added");
+        }
+    }
+    // Viking: more game
+    if let Some(mut g) = game(VIKING) {
+        run(&mut g, 1);
+        let n = g.animals.count();
+        let c = open_cell(&g, g.players[0].start);
+        g.cast_spell_free(1, 2, c);
+        eprintln!("more game: {n} → {}", g.animals.count());
+        assert!(g.animals.count() >= n + 4);
+    }
+    // Maya: faster crops
+    if let Some(mut g) = game(MAYA) {
+        let c = open_cell(&g, g.players[0].start);
+        g.plant(c, wusel_game::ids::plant::GRAIN);
+        let crop = g
+            .entities
+            .iter()
+            .find(|e| e.pos == c && matches!(e.kind, Kind::Deco(_)))
+            .map(|e| e.id)
+            .expect("growing crop");
+        g.cast_spell_free(1, 2, c);
+        assert!(g.spells.fast_crops.contains_key(&crop));
+    }
+}
+
+#[test]
+fn terrain_resources_and_stones() {
+    // Maya terrain: grass → desert (engine default), ring by ring
+    if let Some(mut g) = game(MAYA) {
+        let c = open_cell(&g, g.players[0].start);
+        g.cast_spell_free(1, 3, c);
+        run(&mut g, 100);
+        let desert = cells_near(c, 8)
+            .filter(|&q| g.world.ground[g.world.idx(q)] >> 4 == 4)
+            .count();
+        eprintln!("terrain: {desert} desert cells");
+        assert!(desert > 30);
+        // Maya special: rain of stone
+        let c2 = open_cell(&g, c.offset(20, 0));
+        let stones = |g: &Game| {
+            cells_near(c2, 8)
+                .filter(|&q| wusel_game::nature::stone_size(g.world.deco[g.world.idx(q)]).is_some())
+                .count()
+        };
+        let before = stones(&g);
+        g.cast_spell_free(1, 7, c2);
+        assert!(stones(&g) >= before + 3, "stones fell");
+    }
+    // Roman special: more resources in the mountains
+    if let Some(mut g) = game(ROMAN) {
+        let start = g.players[0].start;
+        let m = cells_near(start, 70).find(|&c| {
+            g.world.inside(c) && {
+                let r = g.world.resource[g.world.idx(c)];
+                (1..=5).contains(&(r >> 4)) && (1..=10).contains(&(r & 15))
+            }
+        });
+        if let Some(m) = m {
+            let total = |g: &Game| -> u32 {
+                cells_near(m, 20)
+                    .filter(|c| g.world.inside(*c))
+                    .map(|c| g.world.resource[g.world.idx(c)])
+                    .filter(|r| (1..=5).contains(&(r >> 4)))
+                    .map(|r| (r & 15) as u32)
+                    .sum()
+            };
+            let before = total(&g);
+            g.cast_spell_free(1, 7, m);
+            eprintln!("more resources: {before} → {}", total(&g));
+            assert!(total(&g) >= before + 40);
+        }
+    }
+}
+
+// ------------------------------------------------------------- economy mode
+
+#[test]
+fn economy_mode_victory_after_one_hour() {
+    let Some(d) = install::find() else { return };
+    let Ok(map) = MapFile::open(&d.join(ISSOS)) else {
+        return;
+    };
+    let mut setup = wusel_game::script::GameSetup::from_map(&map);
+    setup.mode = 3;
+    let goods = [
+        "WINE",
+        "MEAD",
+        "TEQUILA",
+        "SUNFLOWEROIL",
+        "HONEY",
+        "AGAVE",
+        "GOOSE",
+    ];
+    for (k, n) in goods.iter().enumerate() {
+        setup.economy_goods[k] = gd(n);
+    }
+    let mut g = Game::from_map_with(&map, rules(), setup).unwrap();
+    for (i, mp) in g.mil.players.iter_mut().enumerate() {
+        mp.alliance = if i == 0 { 1 } else { 2 };
+    }
+    for n in &goods[..4] {
+        give(&mut g, 1, gd(n), 8);
+    }
+    run(&mut g, 400);
+    assert_eq!(g.winner(), None, "no winner before one hour");
+    // one hour of game time: trunc(t · 0.071) ≥ 3600
+    g.tick = 50_690;
+    let t = run_until(&mut g, 40, |g| g.winner().is_some());
+    eprintln!("economy winner {:?} at tick {}", g.winner(), g.tick);
+    assert!(t.is_some());
+    assert_eq!(
+        g.winner(),
+        Some(1),
+        "team 1 has more goods in more categories"
+    );
+}
+
+// ------------------------------------------------------------- determinism
+
+#[test]
+fn civil_features_are_deterministic_and_resumable() {
+    let Some(mut a) = game(ISSOS) else { return };
+    run(&mut a, 1);
+    let hut = place(&mut a, 1, "HUNTERHUT");
+    give(&mut a, 1, gd("BOW"), 1);
+    let at = a.entities.get(hut).unwrap().pos;
+    let eco = a.entity_eco(hut);
+    let mut added = 0;
+    for c in cells_near(at, 8) {
+        if added < 3 && a.eco_of(c) == eco && a.add_animal(9, c).is_some() {
+            added += 1;
+        }
+    }
+    let start = a.players[0].start;
+    let geo = spawn(&mut a, 1, wusel_game::specialists::GEOLOGIST, start);
+    let pio = spawn(&mut a, 1, wusel_game::specialists::PIONEER, start);
+    let border = border_cell(&a, 1).unwrap_or(start);
+    let thief = spawn(&mut a, 1, wusel_game::specialists::THIEF, start);
+    let target = a_pile_of(&a, 2).map_or(start, |p| p.1);
+    let leader = unit(&mut a, 1, 44, start.offset(0, 10));
+    let mut grp = vec![leader];
+    for k in 0..4 {
+        grp.push(unit(&mut a, 1, 29, start.offset(k, 12)));
+    }
+    let cmds = vec![
+        (
+            10,
+            Command::MoveSpecialists {
+                player: 1,
+                ids: vec![geo],
+                to: start.offset(6, 6),
+            },
+        ),
+        (
+            12,
+            Command::Move {
+                id: pio,
+                to: border,
+            },
+        ),
+        (
+            15,
+            Command::MoveSpecialists {
+                player: 1,
+                ids: vec![thief],
+                to: target,
+            },
+        ),
+        (
+            20,
+            Command::SetGroup {
+                player: 1,
+                group: 1,
+                ids: grp.clone(),
+            },
+        ),
+        (
+            700,
+            Command::MoveUnits {
+                player: 1,
+                ids: vec![leader],
+                to: start.offset(8, 14),
+                flags: 0,
+            },
+        ),
+    ];
+    let mut b = a.clone();
+    let play = |g: &mut Game, from: u32, to: u32| {
+        for t in from..to {
+            let now: Vec<(u8, Command)> = cmds
+                .iter()
+                .filter(|c| c.0 == t)
+                .map(|c| (1u8, c.1.clone()))
+                .collect();
+            g.step(&now);
+        }
+    };
+    play(&mut a, 0, 1800);
+    play(&mut b, 0, 900);
+    let bytes = bincode::serialize(&b).unwrap();
+    let mut c: Game = bincode::deserialize(&bytes).unwrap();
+    c.rebuild_derived(rules());
+    play(&mut c, 900, 1800);
+    assert_eq!(a.state_hash(), c.state_hash());
+    assert_eq!(a.animals.count(), c.animals.count());
+}

@@ -1,0 +1,541 @@
+//! Player settings kept between runs, in two files:
+//! - the machine's (`settings.cfg` under `paths::user_dir`): language,
+//!   volumes, fullscreen, controllers, the active preset (options.rs),
+//!   updates, what's new, crash reports, whether the first-launch screen
+//!   and the intro were seen;
+//! - the player's (`options.cfg` in `Platform::save_dir`, one per
+//!   account where the platform has accounts): extended tooltips, messages, scrolling, autosave
+//!   interval, last campaign difficulty, videos (`ACCOUNT_KEYS`).
+//!
+//! The file is a plain `key = value` list. Unknown keys are ignored, so
+//! older and newer versions can share it.
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Text language number.
+    pub language: u32,
+    /// Effect / music volume 0..100 (0 = off) and the user MP3 folder.
+    /// `None` = not chosen yet: the installation's `GameSettings.cfg`.
+    pub fx: Option<u8>,
+    pub music: Option<u8>,
+    pub user_mp3: Option<bool>,
+    pub ext_tips: bool,
+    /// "Show messages" (PopupAllMsgs): new messages pop the window open.
+    pub show_messages: bool,
+    /// Scroll the map when the pointer touches the window edge
+    /// (`BorderScroll`), and how fast (0..100, the options slider).
+    pub border_scroll: bool,
+    pub scroll_speed: u8,
+    /// Message filter (`MsgLevelMask`), all on by default.
+    pub msg_mask: u32,
+    /// Autosave every N minutes of game time (0 = off).
+    pub autosave_minutes: u32,
+    /// Campaign difficulty chosen in the menus: 0 easy, 1 normal/hard.
+    pub difficulty: u8,
+    /// Play the cut-scenes.
+    pub show_videos: bool,
+    /// The start-up videos (logos, pre-intro) were shown once; later
+    /// starts go straight to the menu.
+    pub intro_seen: bool,
+    /// Start fullscreen (F11 / a controller's Back button toggles it).
+    /// `None` = the launcher's choice (`Platform::defaults`), else fullscreen.
+    pub fullscreen: Option<bool>,
+    /// Send crash reports (on unless switched off).
+    pub crash_reports: bool,
+    /// The active options preset (`options::Preset::id`).
+    pub preset: String,
+    /// Game controllers act as a mouse (pad.rs).
+    pub controller: bool,
+    /// Install updates by itself.
+    pub auto_updates: bool,
+    /// Show what changed after an update.
+    pub show_changelog: bool,
+    /// The version whose changes the player has seen.
+    pub last_seen_version: Option<String>,
+    /// The first-launch screen (updates, what's new, crash reports) was shown.
+    pub first_launch_done: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            language: launcher_language().unwrap_or_else(system_language),
+            fx: None,
+            music: None,
+            user_mp3: None,
+            ext_tips: true,
+            show_messages: true,
+            border_scroll: false,
+            scroll_speed: 50,
+            msg_mask: u32::MAX,
+            autosave_minutes: 10,
+            difficulty: 0,
+            show_videos: true,
+            intro_seen: false,
+            fullscreen: None,
+            crash_reports: true,
+            preset: crate::options::DEFAULT.into(),
+            controller: true,
+            auto_updates: true,
+            show_changelog: true,
+            last_seen_version: None,
+            first_launch_done: false,
+        }
+    }
+}
+
+/// Languages with a text file in the HE: number, name.
+pub const LANGUAGES: &[(u32, &str)] = &[
+    (0, "English"),
+    (1, "Deutsch"),
+    (2, "Français"),
+    (3, "Español"),
+    (4, "Italiano"),
+    (5, "Polski"),
+    (6, "Korean"),
+    (8, "Svenska"),
+    (9, "Dansk"),
+    (10, "Norsk"),
+    (11, "Magyar"),
+    (12, "Hebrew"),
+    (13, "Čeština"),
+    (18, "Japanese"),
+];
+
+/// Language number of the user's locale (`LC_ALL`/`LC_MESSAGES`/`LANG`),
+/// mapped like the original maps the Windows locale.
+fn system_language() -> u32 {
+    let loc = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .find(|v| !v.is_empty())
+        .unwrap_or_default()
+        .to_ascii_uppercase();
+    language_for(&loc)
+}
+
+/// Text language number for a locale or language tag (`de_DE.UTF-8`, `pt-BR`).
+fn language_for(loc: &str) -> u32 {
+    let loc = loc.to_ascii_uppercase();
+    let code = loc.get(..2).unwrap_or("");
+    match code {
+        "DE" => 1,
+        "FR" => 2,
+        "ES" => 3,
+        "IT" => 4,
+        "PL" => 5,
+        "KO" => 6,
+        "ZH" => 7,
+        "SV" => 8,
+        "DA" => 9,
+        "NO" | "NB" | "NN" => 10,
+        "HU" => 11,
+        "HE" => 12,
+        "CS" => 13,
+        "FI" => 14,
+        "RU" => 16,
+        "TH" => 17,
+        "JA" => 18,
+        _ => 0,
+    }
+}
+
+fn path() -> PathBuf {
+    crate::paths::user_dir().join("settings.cfg")
+}
+
+fn account_path() -> PathBuf {
+    crate::platform::get().save_dir().join("options.cfg")
+}
+
+/// The keys kept per player (the rest are the machine's).
+const ACCOUNT_KEYS: &[&str] = &[
+    "extended_tooltips",
+    "show_messages",
+    "border_scroll",
+    "scroll_speed",
+    "message_filter",
+    "autosave_minutes",
+    "difficulty",
+    "show_videos",
+];
+
+fn is_account_key(k: &str) -> bool {
+    ACCOUNT_KEYS.contains(&k)
+}
+
+static CURRENT: Mutex<Option<Settings>> = Mutex::new(None);
+
+impl Settings {
+    #[cfg(test)]
+    pub fn parse(text: &str) -> Settings {
+        let mut s = Settings::default();
+        s.read(text, |_| true);
+        s
+    }
+
+    /// Take the values of `text` whose key passes `keep`.
+    fn read(&mut self, text: &str, keep: impl Fn(&str) -> bool) {
+        let s = self;
+        for line in text.lines() {
+            let line = line.trim();
+            if line.starts_with('#') || line.starts_with(';') {
+                continue;
+            }
+            let Some((k, v)) = line.split_once('=') else {
+                continue;
+            };
+            let (k, v) = (k.trim(), v.trim());
+            if !keep(k) {
+                continue;
+            }
+            let num = v.parse::<i64>().ok();
+            let flag = num.map(|n| n != 0);
+            match k {
+                "language" => s.language = num.map_or(s.language, |n| n.clamp(0, 18) as u32),
+                "fx_volume" => s.fx = num.map(|n| n.clamp(0, 100) as u8),
+                "music_volume" => s.music = num.map(|n| n.clamp(0, 100) as u8),
+                "user_mp3" => s.user_mp3 = flag,
+                "extended_tooltips" => s.ext_tips = flag.unwrap_or(s.ext_tips),
+                "show_messages" => s.show_messages = flag.unwrap_or(s.show_messages),
+                "border_scroll" => s.border_scroll = flag.unwrap_or(s.border_scroll),
+                "scroll_speed" => s.scroll_speed = num.map_or(s.scroll_speed, |n| n.clamp(0, 100) as u8),
+                "message_filter" => s.msg_mask = num.map_or(s.msg_mask, |n| n as u32),
+                "autosave_minutes" => {
+                    s.autosave_minutes = num.map_or(s.autosave_minutes, |n| n.clamp(0, 600) as u32)
+                }
+                "difficulty" => s.difficulty = num.map_or(s.difficulty, |n| n.clamp(0, 1) as u8),
+                "show_videos" => s.show_videos = flag.unwrap_or(s.show_videos),
+                "intro_seen" => s.intro_seen = flag.unwrap_or(s.intro_seen),
+                "fullscreen" => s.fullscreen = flag.or(s.fullscreen),
+                "crash_reports" => s.crash_reports = flag.unwrap_or(s.crash_reports),
+                "preset" => {
+                    let id: String = v.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(40).collect();
+                    if !id.is_empty() {
+                        s.preset = id;
+                    }
+                }
+                "controller" => s.controller = flag.unwrap_or(s.controller),
+                "auto_updates" => s.auto_updates = flag.unwrap_or(s.auto_updates),
+                "show_changelog" => s.show_changelog = flag.unwrap_or(s.show_changelog),
+                "last_seen_version" => s.last_seen_version = clean_version(v),
+                "first_launch_done" => s.first_launch_done = flag.unwrap_or(s.first_launch_done),
+                _ => {}
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub fn to_text(&self) -> String {
+        self.text("# Wusel Engine settings\n", |_| true)
+    }
+
+    /// The `key = value` lines whose key passes `keep`.
+    fn text(&self, head: &str, keep: impl Fn(&str) -> bool) -> String {
+        let mut out = String::from(head);
+        let mut kv = |k: &str, v: String| {
+            if keep(k) {
+                out.push_str(&format!("{k} = {v}\n"))
+            }
+        };
+        kv("language", self.language.to_string());
+        if let Some(v) = self.fx {
+            kv("fx_volume", v.to_string());
+        }
+        if let Some(v) = self.music {
+            kv("music_volume", v.to_string());
+        }
+        if let Some(v) = self.user_mp3 {
+            kv("user_mp3", (v as u8).to_string());
+        }
+        kv("extended_tooltips", (self.ext_tips as u8).to_string());
+        kv("show_messages", (self.show_messages as u8).to_string());
+        kv("border_scroll", (self.border_scroll as u8).to_string());
+        kv("scroll_speed", self.scroll_speed.to_string());
+        kv("message_filter", self.msg_mask.to_string());
+        kv("autosave_minutes", self.autosave_minutes.to_string());
+        kv("difficulty", self.difficulty.to_string());
+        kv("show_videos", (self.show_videos as u8).to_string());
+        kv("intro_seen", (self.intro_seen as u8).to_string());
+        if let Some(v) = self.fullscreen {
+            kv("fullscreen", (v as u8).to_string());
+        }
+        kv("crash_reports", (self.crash_reports as u8).to_string());
+        kv("preset", self.preset.clone());
+        kv("controller", (self.controller as u8).to_string());
+        kv("auto_updates", (self.auto_updates as u8).to_string());
+        kv("show_changelog", (self.show_changelog as u8).to_string());
+        if let Some(v) = &self.last_seen_version {
+            kv("last_seen_version", v.clone());
+        }
+        kv("first_launch_done", (self.first_launch_done as u8).to_string());
+        out
+    }
+
+    /// The settings that follow the player's account to other machines
+    /// (cloud.rs): not the display, volumes or this machine's state.
+    pub fn portable(&self) -> serde_json::Value {
+        serde_json::json!({
+            "language": self.language,
+            "extended_tooltips": self.ext_tips,
+            "show_messages": self.show_messages,
+            "border_scroll": self.border_scroll,
+            "scroll_speed": self.scroll_speed,
+            "message_filter": self.msg_mask,
+            "autosave_minutes": self.autosave_minutes,
+            "difficulty": self.difficulty,
+            "show_videos": self.show_videos,
+        })
+    }
+
+    pub fn apply_portable(&mut self, v: &serde_json::Value) {
+        let n = |k: &str| v.get(k).and_then(|x| x.as_u64());
+        let b = |k: &str| v.get(k).and_then(|x| x.as_bool());
+        if let Some(x) = n("language") {
+            self.language = x.min(18) as u32;
+        }
+        if let Some(x) = b("extended_tooltips") {
+            self.ext_tips = x;
+        }
+        if let Some(x) = b("show_messages") {
+            self.show_messages = x;
+        }
+        if let Some(x) = b("border_scroll") {
+            self.border_scroll = x;
+        }
+        if let Some(x) = n("scroll_speed") {
+            self.scroll_speed = x.min(100) as u8;
+        }
+        if let Some(x) = n("message_filter") {
+            self.msg_mask = x as u32;
+        }
+        if let Some(x) = n("autosave_minutes") {
+            self.autosave_minutes = x.min(600) as u32;
+        }
+        if let Some(x) = n("difficulty") {
+            self.difficulty = x.min(1) as u8;
+        }
+        if let Some(x) = b("show_videos") {
+            self.show_videos = x;
+        }
+    }
+
+    /// Apply the stored volumes to audio settings (unset ones stay).
+    pub fn audio(&self, mut a: crate::audio::Settings) -> crate::audio::Settings {
+        // the volumes a launcher set for all its games; the player's own
+        // choice in this game (below) still wins
+        if let Some((master, fx, music)) = crate::platform::get().defaults().volumes {
+            a.master = master;
+            a.fx = fx;
+            a.music = music;
+        }
+        if let Some(v) = self.fx {
+            a.fx = v;
+        }
+        if let Some(v) = self.music {
+            a.music = v;
+        }
+        if let Some(v) = self.user_mp3 {
+            a.user_mp3 = v;
+        }
+        a
+    }
+}
+
+/// The launcher's language as a text language number, if it chose one.
+fn launcher_language() -> Option<u32> {
+    crate::platform::get().defaults().language.filter(|l| !l.is_empty()).map(|l| language_for(&l))
+}
+
+/// Crash reports may be sent (the player can switch them off).
+pub fn crash_reports_on() -> bool {
+    CURRENT.try_lock().ok().and_then(|c| c.as_ref().map(|s| s.crash_reports)).unwrap_or(true)
+}
+
+/// The settings a crash report names: the preset and the options that
+/// differ from it (`key=value`).
+pub fn report_summary() -> String {
+    crate::options::summary()
+}
+
+/// The engine may install updates by itself (not where the platform does).
+pub fn updates_on() -> bool {
+    !crate::platform::get().manages_updates() && get().auto_updates
+}
+
+/// Show what changed after an update.
+pub fn changelog_on() -> bool {
+    get().show_changelog
+}
+
+/// The version whose changes the player has seen (none yet: a new player).
+pub fn last_seen_version() -> Option<String> {
+    get().last_seen_version
+}
+
+pub fn set_last_seen_version(v: &str) {
+    let v = clean_version(v);
+    update(|s| s.last_seen_version = v);
+}
+
+/// The first-launch screen was shown (and answered).
+pub fn first_launch_done() -> bool {
+    get().first_launch_done
+}
+
+pub fn set_first_launch_done() {
+    update(|s| s.first_launch_done = true);
+}
+
+/// A version string as stored: `0.2.44`, `1.0.0-rc.1`.
+fn clean_version(v: &str) -> Option<String> {
+    let v: String = v.trim().chars().filter(|c| c.is_ascii_alphanumeric() || ".-+".contains(*c)).take(32).collect();
+    (!v.is_empty()).then_some(v)
+}
+
+/// The settings if they are loaded and free (crash handler: never waits).
+pub fn try_get() -> Option<Settings> {
+    CURRENT.try_lock().ok().and_then(|c| c.clone())
+}
+
+/// The local player's name in network games (`WUSEL_NAME`, else the
+/// system's user name, else "Settler").
+pub fn player_name() -> String {
+    ["WUSEL_NAME", "USER", "USERNAME"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .map(|n| n.trim().chars().filter(|c| !c.is_control()).take(24).collect::<String>())
+        .find(|n| !n.is_empty())
+        .unwrap_or_else(|| "Settler".into())
+}
+
+/// The current settings (loaded on first use): the machine's, then the
+/// current account's options over them.
+pub fn get() -> Settings {
+    let mut cur = CURRENT.lock().unwrap();
+    cur.get_or_insert_with(|| {
+        let mut s = Settings::default();
+        s.read(&std::fs::read_to_string(path()).unwrap_or_default(), |k| !is_account_key(k));
+        s.read(&std::fs::read_to_string(account_path()).unwrap_or_default(), is_account_key);
+        s
+    })
+    .clone()
+}
+
+/// The account changed: its options are read again on the next `get`.
+pub fn reload() {
+    let machine = CURRENT.lock().unwrap().take();
+    if let Some(m) = machine {
+        // keep this run's machine settings (they are on disk anyway)
+        let mut s = Settings::default();
+        s.read(&m.text("", |k| !is_account_key(k)), |_| true);
+        s.read(&std::fs::read_to_string(account_path()).unwrap_or_default(), is_account_key);
+        *CURRENT.lock().unwrap() = Some(s);
+    }
+}
+
+/// Change the settings and write them to disk (if anything changed).
+pub fn update(f: impl FnOnce(&mut Settings)) {
+    let mut s = get();
+    let old = s.clone();
+    f(&mut s);
+    if s == old {
+        return;
+    }
+    *CURRENT.lock().unwrap() = Some(s.clone());
+    let files = [
+        (path(), "# Wusel Engine settings of this machine\n", false),
+        (account_path(), "# Wusel Engine options of this player\n", true),
+    ];
+    for (p, head, account) in files {
+        let keep = |k: &str| is_account_key(k) == account;
+        let (new, before) = (s.text(head, keep), old.text(head, keep));
+        if new == before && p.is_file() {
+            continue;
+        }
+        if let Some(d) = p.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        if let Err(e) = std::fs::write(&p, new) {
+            log::warn!("writing {}: {e}", p.display());
+        }
+    }
+}
+
+/// Text language: `WUSEL_LANG` overrides the setting (tests, screenshots).
+pub fn language() -> wusel_formats::text::Language {
+    let n = std::env::var("WUSEL_LANG")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or_else(|| get().language);
+    wusel_formats::text::Language(n)
+}
+
+/// The game's texts in the current language, with the symbolic names read
+/// from the user's executable.
+pub fn load_texts(game_dir: &std::path::Path) -> (Option<wusel_formats::text::Texts>, Vec<String>) {
+    let exe = wusel_formats::install::exe_path(game_dir)
+        .and_then(|p| std::fs::read(p).ok())
+        .unwrap_or_default();
+    let names = wusel_formats::exe::Pe::parse(&exe)
+        .ok()
+        .and_then(|pe| pe.name_table("AO_BONUS_BRIEFING_01"))
+        .unwrap_or_default();
+    if names.is_empty() {
+        // tabs, build buttons and named texts all need these names
+        log::error!(
+            "no text names: S4_Main.exe missing or unreadable in {}",
+            game_dir.display()
+        );
+    }
+    let texts =
+        wusel_formats::text::Texts::load(&game_dir.join("Txt"), language(), names.clone()).ok();
+    (texts, names)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn roundtrip() {
+        let s = Settings {
+            language: 2,
+            fx: Some(40),
+            music: None,
+            user_mp3: Some(true),
+            ext_tips: false,
+            show_messages: true,
+            border_scroll: true,
+            scroll_speed: 70,
+            msg_mask: 0x300_0003,
+            autosave_minutes: 5,
+            difficulty: 1,
+            show_videos: false,
+            intro_seen: true,
+            fullscreen: Some(true),
+            crash_reports: false,
+            preset: "my-game".into(),
+            controller: false,
+            auto_updates: false,
+            show_changelog: false,
+            last_seen_version: Some("0.2.44".into()),
+            first_launch_done: true,
+        };
+        assert_eq!(Settings::parse(&s.to_text()), s);
+        // the machine's file keeps the preset and the global switches
+        let machine = Settings::parse(&s.text("", |k| !is_account_key(k)));
+        assert_eq!((machine.preset.as_str(), machine.auto_updates, machine.first_launch_done), ("my-game", false, true));
+        assert_eq!(machine.last_seen_version.as_deref(), Some("0.2.44"));
+        let d = Settings::parse("preset = ../x y\nlast_seen_version = \nfirst_launch_done = 1\n");
+        assert_eq!(d.preset, "xy");
+        assert_eq!(d.last_seen_version, None);
+        assert!(d.first_launch_done && d.auto_updates && d.show_changelog && d.controller);
+        let d = Settings::parse("garbage\nlanguage = 99\nautosave_minutes=x\n");
+        assert_eq!(d.language, 18);
+        assert_eq!(d.autosave_minutes, 10);
+    }
+}

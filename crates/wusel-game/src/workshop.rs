@@ -1,0 +1,243 @@
+//! Workshops: vehicle hall and shipyard build vehicles from boards and iron
+//! bars by player order.
+
+use crate::entity::{Building, Id, PileRole};
+use crate::game::Game;
+use crate::grid::{Pos, Spiral};
+use crate::ids::{building, good, task};
+use crate::production::Next;
+use crate::vehicle::{is_ship, vt};
+use wusel_formats::gamedata::BuildingInfo;
+use serde::{Deserialize, Serialize};
+
+/// Orders and the vehicle under construction of one workshop.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Workshop {
+    pub uid: u32,
+    /// Order count per vehicle type (0..99).
+    pub orders: [u8; vt::COUNT],
+    /// Vehicle under construction (0 = none) and its uid.
+    pub current: Id,
+    pub current_uid: u32,
+    /// Last vehicle type started (round robin over the orders).
+    pub last: u8,
+}
+
+pub fn is_shipyard(btype: u16) -> bool {
+    building::canonical(btype) == building::SHIPYARDA
+}
+
+pub fn is_vehicle_hall(btype: u16) -> bool {
+    btype == building::VEHICLEHALL
+}
+
+/// Vehicle types a workshop builds.
+pub fn products(btype: u16) -> &'static [u8] {
+    if is_shipyard(btype) {
+        &[vt::WARSHIP, vt::FERRY, vt::TRANSPORT]
+    } else if is_vehicle_hall(btype) {
+        &[vt::WARMACHINE, vt::CART]
+    } else {
+        &[]
+    }
+}
+
+impl Game {
+    fn workshop_entry(&mut self, id: Id) -> Option<&mut Workshop> {
+        let uid = self.entities.get(id).filter(|e| e.alive)?.uid;
+        let w = self.veh.workshops.entry(id).or_default();
+        if w.uid != uid {
+            *w = Workshop {
+                uid,
+                ..Default::default()
+            };
+        }
+        Some(w)
+    }
+
+    /// Orders of a workshop (UI).
+    pub fn workshop(&self, id: Id) -> Option<&Workshop> {
+        let w = self.veh.workshops.get(&id)?;
+        self.entities
+            .get(id)
+            .is_some_and(|e| e.alive && e.uid == w.uid)
+            .then_some(w)
+    }
+
+    /// `Command::WorkshopOrder`.
+    pub(crate) fn workshop_order(&mut self, id: Id, vtype: u8, delta: i16) {
+        let Some(b) = self.entities.building(id) else {
+            return;
+        };
+        if b.site.is_some() || !products(b.btype).contains(&vtype) {
+            return;
+        }
+        let Some(w) = self.workshop_entry(id) else {
+            return;
+        };
+        let o = &mut w.orders[vtype as usize];
+        *o = (*o as i16 + delta).clamp(0, 99) as u8;
+    }
+
+    /// Position of the PRODUCE_VIRTUAL node of the board job (where the
+    /// worker builds), absolute.
+    fn produce_pos(&self, at: Pos, info: &BuildingInfo, tribe: u8) -> Pos {
+        let rules = self.rules();
+        info.anim_lists
+            .first()
+            .and_then(|&l| rules.data.job(tribe as usize, l))
+            .and_then(|nodes| nodes.iter().find(|n| n.task == task::PRODUCE_VIRTUAL))
+            .map_or(at, |n| at.offset(n.x, n.y))
+    }
+
+    /// Where the next vehicle of `vtype` is built: next to the worker's
+    /// building spot (land) or in the water in front of the shipyard.
+    fn workshop_spot(&self, id: Id, vtype: u8) -> Option<Pos> {
+        let e = self.entities.get(id)?;
+        let b = self.entities.building(id)?;
+        let info = self.building_info(e.tribe, b.btype)?;
+        let p = self.produce_pos(e.pos, &info, e.tribe);
+        let sp = Spiral::get();
+        if is_ship(vtype) {
+            let cells = sp
+                .up_to(14)
+                .iter()
+                .map(|s| p.offset(s.dx as i32, s.dy as i32));
+            let mut fallback = None;
+            for c in cells {
+                if !self.is_water(c) || self.world.map_obj[self.world.idx(c)] != 0 {
+                    continue;
+                }
+                if self.ship_nav(c) > 0 {
+                    return Some(c);
+                }
+                if fallback.is_none() && c.dist(p) <= 4 {
+                    fallback = Some(c);
+                }
+            }
+            fallback
+        } else {
+            let cells: Vec<Pos> = sp
+                .up_to(5)
+                .iter()
+                .map(|s| p.offset(s.dx as i32, s.dy as i32))
+                .filter(|&c| c != p && self.wheeler_fits(c, 0))
+                .collect();
+            let off_house = |c: &Pos| {
+                (0..7u8).all(|k| {
+                    let q = if k == 6 { *c } else { c.step(k) };
+                    self.world.flags[self.world.idx(q)] & crate::world::flag::BUILDING == 0
+                })
+            };
+            cells
+                .iter()
+                .copied()
+                .find(off_house)
+                .or(cells.first().copied())
+        }
+    }
+
+    /// WORK_CHECK of a workshop: start a vehicle when an order exists and
+    /// its spot is free, then one material job per cycle.
+    pub(crate) fn workshop_next(&mut self, id: Id, b: &Building, info: &BuildingInfo) -> Next {
+        self.ensure_water();
+        let Some((owner, _tribe)) = self.entities.get(id).map(|e| (e.owner, e.tribe)) else {
+            return Next::Wait(31);
+        };
+        let Some(w) = self.workshop_entry(id).cloned() else {
+            return Next::Wait(31);
+        };
+        let mut current = w.current;
+        let cur_ok = current != 0
+            && self
+                .entities
+                .get(current)
+                .is_some_and(|e| e.alive && e.uid == w.current_uid)
+            && self.entities.vehicle(current).is_some_and(|v| !v.ready());
+        if !cur_ok {
+            current = 0;
+            // next ordered type, round robin after the last one started
+            let prods = products(b.btype);
+            let start = prods.iter().position(|&t| t == w.last).map_or(0, |i| i + 1);
+            let pick = (0..prods.len())
+                .map(|k| prods[(start + k) % prods.len()])
+                .find(|&t| w.orders[t as usize] > 0);
+            if let Some(vtype) = pick {
+                if let Some(spot) = self.workshop_spot(id, vtype) {
+                    if let Some(vid) = self.create_vehicle(owner, vtype, spot) {
+                        let tribe = self.tribe_of(owner);
+                        let need = self.vehicle_info(tribe, vtype).map_or([1, 1], |i| {
+                            [i.boards.clamp(0, 255) as u8, i.iron.clamp(0, 255) as u8]
+                        });
+                        let uid = self.entities.get(vid).unwrap().uid;
+                        if let Some(v) = self.entities.vehicle_mut(vid) {
+                            v.need = if need == [0, 0] { [1, 0] } else { need };
+                            v.workshop = id;
+                        }
+                        let ws = self.workshop_entry(id).unwrap();
+                        ws.orders[vtype as usize] -= 1;
+                        ws.current = vid;
+                        ws.current_uid = uid;
+                        ws.last = vtype;
+                        current = vid;
+                    }
+                }
+            }
+            if current == 0 {
+                if let Some(ws) = self.workshop_entry(id) {
+                    ws.current = 0;
+                }
+                return Next::Wait(31);
+            }
+        }
+        let need = self.entities.vehicle(current).unwrap().need;
+        for (k, g) in [(0usize, good::BOARD), (1, good::IRONBAR)] {
+            if need[k] == 0 {
+                continue;
+            }
+            let has = b.piles.iter().any(|&p| {
+                self.entities.pile(p).is_some_and(|x| {
+                    x.role == PileRole::Deliver && x.good == g && x.available() > 0
+                })
+            });
+            if has {
+                if let Some(&list) = info.anim_lists.get(k) {
+                    return Next::Job(list, None);
+                }
+            }
+        }
+        Next::Wait(31)
+    }
+
+    /// PRODUCE_VIRTUAL of a workshop worker: the carried unit is built into
+    /// the vehicle under construction.
+    pub(crate) fn workshop_produce(&mut self, building: Id, carried: u8) {
+        let Some(w) = self.veh.workshops.get(&building).cloned() else {
+            return;
+        };
+        let alive = self
+            .entities
+            .get(w.current)
+            .is_some_and(|e| e.alive && e.uid == w.current_uid);
+        if !alive {
+            return;
+        }
+        let Some(v) = self.entities.vehicle_mut(w.current) else {
+            return;
+        };
+        match carried {
+            good::BOARD => v.need[0] = v.need[0].saturating_sub(1),
+            good::IRONBAR => v.need[1] = v.need[1].saturating_sub(1),
+            _ => return,
+        }
+        if v.ready() {
+            v.workshop = 0;
+            v.next_periodic = 0;
+            let vid = w.current;
+            if let Some(ws) = self.veh.workshops.get_mut(&building) {
+                ws.current = 0;
+            }
+            self.vehicle_completed(vid);
+        }
+    }
+}

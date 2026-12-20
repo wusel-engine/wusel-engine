@@ -1,0 +1,787 @@
+//! Logistics and building roles (4).
+
+use crate::entity::{Activity, Id, JobRun, Kind, PileRole, RoleState};
+use crate::game::Game;
+use crate::grid::Pos;
+use crate::ids::{building, good, house, settler};
+use crate::production::Next;
+use crate::rules::Rules;
+use std::collections::BTreeMap;
+
+/// Pile/role update interval.
+pub const PILE_TICKS: u32 = 31;
+/// Settler limit per player.
+const SETTLER_LIMIT: usize = 2500;
+
+/// Urgency score of a finished building's input pile, reproducing the
+/// original's 32-bit wrap-around.
+pub fn urgency(amount: u8, coming: u8, dist: i32) -> u32 {
+    let u: i64 = 4000 * (16 - (coming as i64 + 2 * amount as i64));
+    let num = (u.wrapping_mul(65536)) as i32;
+    let d = dist.max(1);
+    (num / d) as u32
+}
+
+/// Initial supply distribution weights of a tribe from `Transport.cfg`:
+/// column tribe+1, except mine food, mill and vehicle hall which always
+/// use column 0.
+pub fn default_supply(rules: &Rules, tribe: u8) -> BTreeMap<(u16, u8), u8> {
+    let mut m = BTreeMap::new();
+    if tribe == 3 {
+        return m; // the Dark Tribe has no table
+    }
+    let n = rules.names();
+    let bt = |s: &str| n.g(&format!("BUILDING_{s}")).max(0) as u16;
+    let consumers: [(&str, u16); 21] = [
+        ("WEAPONSMITH", bt("WEAPONSMITH")),
+        ("TOOLSMITH", bt("TOOLSMITH")),
+        ("IRONMELT", bt("SMELTIRON")),
+        ("GOLDMELT", bt("SMELTGOLD")),
+        ("AMMOMAKERHUT", bt("AMMOMAKERHUT")),
+        ("SHIPYARD", building::SHIPYARDA),
+        ("VEHICLEHALL", bt("VEHICLEHALL")),
+        ("ANIMALRANCH", bt("ANIMALRANCH")),
+        ("ANIMALFARM", bt("ANIMALRANCH")),
+        ("DONKEYFARM", bt("DONKEYRANCH")),
+        ("MILL", bt("MILL")),
+        ("BAKERY", bt("BAKERY")),
+        ("MEADMAKERHUT", bt("MEADMAKERHUT")),
+        ("TEQUILAMAKEHUT", bt("TEQUILAMAKERHUT")),
+        ("COALMINE", bt("COALMINE")),
+        ("GOLDMINE", bt("GOLDMINE")),
+        ("IRONMINE", bt("IRONMINE")),
+        ("SULFURMINE", bt("SULFURMINE")),
+        ("STONEMINE", bt("STONEMINE")),
+        ("CHARCOALMAKER", bt("CHARCOALMAKER")),
+        ("SAWMILL", bt("SAWMILL")),
+    ];
+    let Some(sec) = rules.config.sections.get("BUILDINGSUPPLYPRIORITY") else {
+        return m;
+    };
+    let mut keys: Vec<&String> = sec.keys().collect();
+    keys.sort();
+    for key in keys {
+        let Some((gname, bname)) = key.split_once('_') else {
+            continue;
+        };
+        let Some(&(_, btype)) = consumers.iter().find(|c| c.0 == bname) else {
+            continue; // e.g. BREAD_COALMINE2 is never read
+        };
+        let g = n.g(&format!("GOOD_{gname}"));
+        if g <= 0 || btype == 0 {
+            continue;
+        }
+        let col = if matches!(gname, "BREAD" | "MEAT" | "FISH")
+            || key == "GRAIN_MILL"
+            || key == "IRONBAR_VEHICLEHALL"
+        {
+            0
+        } else {
+            tribe as usize + 1
+        };
+        if let Some(wusel_formats::cfg::Value::Array(v)) = sec.get(key) {
+            let w = v.get(col).copied().unwrap_or(0).clamp(0, 100) as u8;
+            m.insert((btype, g as u8), w);
+        }
+    }
+    m
+}
+
+/// Who may receive a contested good in this pass.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Consumer {
+    Anyone,
+    Nobody,
+    Type(u16),
+}
+
+impl Game {
+    pub fn update_pile(&mut self, id: Id) {
+        let Some(e) = self.entities.get(id) else {
+            return;
+        };
+        let Kind::Pile(p) = &e.kind else { return };
+        let (role, bld, good, space, avail) =
+            (p.role, p.building, p.good, p.has_space(), p.available());
+        if role == PileRole::Anywhere && p.amount == 0 && p.coming == 0 && p.leaving == 0 {
+            self.remove_pile(id);
+            return;
+        }
+        if role == PileRole::Deliver && space && good != 0 {
+            let ok = self
+                .entities
+                .building(bld)
+                .is_some_and(|b| b.working && b.worker_inside);
+            if ok {
+                self.requests[good as usize].push(bld);
+            }
+        }
+        // hauling to storage
+        if (role == PileRole::Production && avail >= 2)
+            || (role == PileRole::Anywhere && avail >= 1)
+        {
+            self.request_space(id);
+        }
+        if matches!(
+            role,
+            PileRole::Production | PileRole::Deliver | PileRole::Anywhere
+        ) {
+            self.sched.register(id, PILE_TICKS);
+        }
+    }
+
+    /// Input pile of building `b` for `good` (deliver pile or site material pile).
+    fn input_pile(&self, b: Id, good: u8) -> Option<Id> {
+        let bld = self.entities.building(b)?;
+        if let Some(site) = &bld.site {
+            let k = [good::BOARD, good::STONE, good::GOLDBAR]
+                .iter()
+                .position(|&g| g == good)?;
+            return (site.piles[k] != 0).then_some(site.piles[k]);
+        }
+        bld.piles
+            .iter()
+            .copied()
+            .find(|&p| {
+                self.entities
+                    .pile(p)
+                    .is_some_and(|pl| pl.role == PileRole::Deliver && pl.good == good)
+            })
+            .or_else(|| self.trade_input_slot(b, good)) // market/port export slots (trade.rs)
+    }
+
+    pub(crate) fn pile_offered(&self, id: Id) -> bool {
+        let Some(p) = self.entities.pile(id) else {
+            return false;
+        };
+        if p.available() == 0 || p.good == 0 {
+            return false;
+        }
+        match p.role {
+            PileRole::Production | PileRole::Storage | PileRole::Anywhere => true,
+            // market places / ports offer only their import slots (trade.rs)
+            PileRole::Trade => self.trade_slot_offered(id, p.building),
+            PileRole::Deliver => self
+                .entities
+                .building(p.building)
+                .is_some_and(|b| !b.working),
+            PileRole::Site => false,
+        }
+    }
+
+    /// Nearest offered pile of `good` in `eco` (production piles at half distance).
+    pub fn nearest_offered_pile(&self, eco: u32, good: u8, to: Pos, exclude: Id) -> Option<Id> {
+        let mut best: Option<(i32, Id)> = None;
+        for e in self.entities.iter() {
+            let Kind::Pile(p) = &e.kind else { continue };
+            if p.good != good
+                || e.id == exclude
+                || !e.alive
+                || !self.pile_offered(e.id)
+                || self.eco_of(e.pos) != eco
+            {
+                continue;
+            }
+            let mut d = e.pos.dist(to);
+            if p.role == PileRole::Production {
+                d /= 2;
+            }
+            if best.is_none_or(|b| d < b.0) {
+                best = Some((d, e.id));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Free settler of `stype` nearest to `to` (most recently freed first on
+    /// ties); carriers on strike are skipped.
+    pub fn nearest_free(&self, owner: u8, eco: u32, stype: u16, to: Pos) -> Option<Id> {
+        let mut best: Option<(i32, std::cmp::Reverse<(u32, u32)>, Id)> = None;
+        for e in self.entities.iter() {
+            let Kind::Settler(s) = &e.kind else { continue };
+            if e.owner != owner
+                || s.stype != stype
+                || !s.is_idle()
+                || s.home != 0
+                || s.carrying != 0
+                || s.strike
+                || !e.alive
+                || self.eco_of(e.pos) != eco
+            {
+                continue;
+            }
+            let key = (e.pos.dist(to), std::cmp::Reverse(offer_rank(e, s)));
+            if best.is_none_or(|b| key < (b.0, b.1)) {
+                best = Some((key.0, key.1, e.id));
+            }
+        }
+        best.map(|b| b.2)
+    }
+
+    /// Idle, free carriers of a player: (offer rank, id, position).
+    fn free_carriers(&self, player: u8) -> Vec<((u32, u32), Id, Pos)> {
+        self.entities
+            .iter()
+            .filter_map(|e| match &e.kind {
+                Kind::Settler(s)
+                    if e.owner == player
+                        && e.alive
+                        && s.stype == settler::CARRIER
+                        && s.is_idle()
+                        && s.home == 0
+                        && s.carrying == 0
+                        && !s.strike =>
+                {
+                    Some((offer_rank(e, s), e.id, e.pos))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Carrier `c` carries one unit of `good` from pile `src` to pile `dest`.
+    pub fn start_transport(&mut self, c: Id, src: Id, dest: Id, good: u8) {
+        if let Some(p) = self.entities.pile_mut(src) {
+            p.leaving += 1;
+        }
+        if let Some(p) = self.entities.pile_mut(dest) {
+            p.coming += 1;
+        }
+        let list = self.rules().names().g("JOB_CARRIER_TRANSPORT_GOOD");
+        let cpos = self.entities.get(c).unwrap().pos;
+        let mut run = JobRun::new(list, 0, cpos);
+        run.source = src;
+        run.dest = dest;
+        run.good = good;
+        run.return_to = Some(cpos);
+        self.start_activity(c, Activity::Job(run));
+    }
+
+    /// Every 16 ticks: transports and recruitment for every eco-sector.
+    pub fn economy_pass(&mut self) {
+        // eco-sectors that have requests, with their owner
+        let mut ecos: Vec<(u32, u8)> = Vec::new();
+        for g in 0..good::COUNT {
+            for &b in &self.requests[g] {
+                if let Some(e) = self.entities.get(b) {
+                    let eco = self.entity_eco(b);
+                    if eco != 0 && !ecos.contains(&(eco, e.owner)) {
+                        ecos.push((eco, e.owner));
+                    }
+                }
+            }
+        }
+        ecos.sort();
+        for (eco, owner) in ecos {
+            let order = self
+                .players
+                .get(owner.saturating_sub(1) as usize)
+                .map(|p| p.transport.clone())
+                .unwrap_or_default();
+            for g in order {
+                let passes = if g == good::COAL { 2 } else { 1 };
+                for pass in 0..passes {
+                    self.transport_good(
+                        eco,
+                        owner,
+                        g,
+                        pass == 0 && passes == 2,
+                        pass == passes - 1,
+                    );
+                }
+            }
+        }
+        // drop requests nobody could serve (they are re-entered within 31 ticks)
+        for r in &mut self.requests {
+            r.clear();
+        }
+        self.recruit_specialists();
+    }
+
+    fn btype_of(&self, b: Id) -> u16 {
+        self.entities
+            .building(b)
+            .map_or(0, |x| building::canonical(x.btype))
+    }
+
+    fn is_working(&self, b: Id) -> bool {
+        self.entities.building(b).is_some_and(|x| x.working)
+    }
+
+    /// The consumer a good goes to.
+    fn choose_consumer(&self, owner: u8, g: u8, reqs: &[Id]) -> Consumer {
+        let Some(p) = self.players.get(owner.saturating_sub(1) as usize) else {
+            return Consumer::Anyone;
+        };
+        let weighted: Vec<(u16, u8)> = p
+            .supply
+            .iter()
+            .filter(|(k, w)| k.1 == g && **w > 0)
+            .map(|(k, w)| (k.0, *w))
+            .collect();
+        if weighted.is_empty() {
+            return Consumer::Anyone;
+        }
+        let mut best = Consumer::Nobody;
+        let mut best_score = u32::MAX;
+        for (t, w) in weighted {
+            if !reqs
+                .iter()
+                .any(|&b| self.btype_of(b) == t && self.is_working(b))
+            {
+                continue;
+            }
+            let d = p.delivered.get(t as usize).copied().unwrap_or(0) as u32;
+            let score = (d * 256 + 128) / w as u32;
+            if score < best_score {
+                best_score = score;
+                best = Consumer::Type(t);
+            }
+        }
+        best
+    }
+
+    fn transport_good(&mut self, eco: u32, owner: u8, g: u8, first_of_two: bool, last_pass: bool) {
+        let gi = g as usize;
+        let reqs: Vec<Id> = self.requests[gi]
+            .iter()
+            .copied()
+            .filter(|&b| {
+                self.entities.get(b).is_some_and(|e| e.owner == owner) && self.entity_eco(b) == eco
+            })
+            .collect();
+        if reqs.is_empty() {
+            return;
+        }
+        let allowed = self.choose_consumer(owner, g, &reqs);
+        let cands: Vec<Id> = reqs
+            .iter()
+            .copied()
+            .filter(|&b| {
+                let t = self.btype_of(b);
+                let trade = t == building::MARKETPLACE || t == building::PORTA;
+                (trade && self.is_working(b))
+                    || allowed == Consumer::Anyone
+                    || (allowed == Consumer::Type(self.btype_of(b)) && self.is_working(b))
+            })
+            .take(100)
+            .collect();
+        if last_pass {
+            let set: std::collections::BTreeSet<Id> = reqs.iter().copied().collect();
+            self.requests[gi].retain(|b| !set.contains(b));
+        }
+        // score candidates
+        let mut best: Option<(u32, Id, Id, Id)> = None; // (score, building, input pile, source)
+        for b in cands {
+            let Some(bp) = self.entities.get(b).map(|e| e.pos) else {
+                continue;
+            };
+            let Some(pin) = self.input_pile(b, g) else {
+                continue;
+            };
+            let Some(src) = self.nearest_offered_pile(eco, g, bp, pin) else {
+                continue;
+            };
+            let Some(pp) = self.entities.pile(pin) else {
+                continue;
+            };
+            if !pp.has_space() {
+                continue;
+            }
+            let d = bp.dist(self.entities.get(src).unwrap().pos);
+            let site = self.entities.building(b).is_some_and(|x| x.site.is_some());
+            let score = if site {
+                65536
+            } else {
+                urgency(pp.amount, pp.coming, d)
+            };
+            if score > 0 && best.is_none_or(|x| score > x.0) {
+                best = Some((score, b, pin, src));
+            }
+        }
+        let Some((_, b, pin, src)) = best else { return };
+        let src_pos = self.entities.get(src).unwrap().pos;
+        let Some(c) = self.nearest_free(owner, eco, settler::CARRIER, src_pos) else {
+            return;
+        };
+        if first_of_two {
+            if let Some(i) = self.requests[gi].iter().position(|&x| x == b) {
+                self.requests[gi].remove(i);
+            }
+        }
+        let bt = self.btype_of(b) as usize;
+        if bt <= 41 {
+            if let Some(d) = self.player_mut(owner).and_then(|p| p.delivered.get_mut(bt)) {
+                *d = d.wrapping_add(1);
+            }
+        }
+        self.start_transport(c, src, pin, g);
+    }
+
+    /// Tool needed to become `stype` (SettlerValues `tool`), 0 = none.
+    pub fn tool_of(&self, tribe: u8, stype: u16) -> u8 {
+        self.rules()
+            .data
+            .settlers
+            .get(tribe as usize)
+            .and_then(|m| m.get(&(stype as i32)))
+            .map_or(0, |s| s.tool.max(0) as u8)
+    }
+
+    /// Digger/builder/specialist conversions from the wanted deltas.
+    fn recruit_specialists(&mut self) {
+        for pi in 0..self.players.len() {
+            let player = pi as u8 + 1;
+            let tribe = self.players[pi].tribe;
+            for stype in [settler::DIGGER, settler::BUILDER, 46, 47, 48, 49, 50] {
+                let want = self.want_mut(player, stype).map_or(0, |w| *w);
+                if want > 0 {
+                    // the head of the carrier offer list: the most
+                    // recently freed carrier (at game start the last one
+                    // the map placed)
+                    let carriers = self.free_carriers(player);
+                    if carriers.len() <= self.players[pi].min_carriers as usize {
+                        continue;
+                    }
+                    let Some(&(_, c, cpos)) = carriers.iter().max_by_key(|x| x.0)
+                    else {
+                        continue;
+                    };
+                    let tool = self.tool_of(tribe, stype);
+                    if tool == 0 {
+                        if let Some(s) = self.entities.settler_mut(c) {
+                            s.stype = stype;
+                        }
+                        crate::script_api::settler_changed_type(self, stype);
+                        *self.want_mut(player, stype).unwrap() -= 1;
+                        continue;
+                    }
+                    let eco = self.eco_of(cpos);
+                    let Some(pile) = self.nearest_offered_pile(eco, tool, cpos, 0) else {
+                        continue;
+                    };
+                    if let Some(p) = self.entities.pile_mut(pile) {
+                        p.leaving += 1;
+                    }
+                    *self.want_mut(player, stype).unwrap() -= 1;
+                    self.start_activity(
+                        c,
+                        Activity::Convert {
+                            profession: stype,
+                            tool_pile: pile,
+                            then: 0,
+                        },
+                    );
+                } else if want < 0 {
+                    // the most recently freed idle one becomes a carrier again
+                    let Some((_, s, pos)) = self
+                        .entities
+                        .iter()
+                        .filter_map(|e| match &e.kind {
+                            Kind::Settler(st)
+                                if e.owner == player
+                                    && e.alive
+                                    && st.stype == stype
+                                    && st.is_idle()
+                                    && st.home == 0 =>
+                            {
+                                Some((offer_rank(e, st), e.id, e.pos))
+                            }
+                            _ => None,
+                        })
+                        .max_by_key(|x| x.0)
+                    else {
+                        continue;
+                    };
+                    self.to_carrier(s, pos);
+                    *self.want_mut(player, stype).unwrap() += 1;
+                }
+            }
+        }
+    }
+
+    /// A settler becomes a carrier again and drops his tool.
+    pub fn to_carrier(&mut self, s: Id, pos: Pos) {
+        let (tribe, stype) = match self.entities.get(s) {
+            Some(e) => match &e.kind {
+                Kind::Settler(st) => (e.tribe, st.stype),
+                _ => return,
+            },
+            None => return,
+        };
+        let tool = self.tool_of(tribe, stype);
+        if let Some(st) = self.entities.settler_mut(s) {
+            st.stype = settler::CARRIER;
+            st.idle_since = self.tick;
+        }
+        if tool != 0 {
+            self.drop_goods(pos, tool, 1);
+        }
+    }
+
+    /// Beds and strikes, every 32 ticks.
+    pub fn update_strikes(&mut self) {
+        for pi in 0..self.players.len() {
+            let player = pi as u8 + 1;
+            let mut carriers = 0i64;
+            let mut strikers: Vec<Id> = Vec::new();
+            let mut idle: Option<(u32, Id)> = None;
+            for e in self.entities.iter() {
+                let Kind::Settler(s) = &e.kind else { continue };
+                if e.owner != player || !e.alive || s.stype != settler::CARRIER {
+                    continue;
+                }
+                carriers += 1;
+                if s.strike {
+                    strikers.push(e.id);
+                } else if s.is_idle() && s.home == 0 && s.carrying == 0 {
+                    let k = (s.idle_since, e.id);
+                    if idle.is_none_or(|b| k > b) {
+                        idle = Some(k);
+                    }
+                }
+            }
+            let excess = carriers - self.players[pi].beds as i64;
+            if excess > strikers.len() as i64 {
+                if let Some((_, c)) = idle {
+                    let part = self.rules().names().g("C_STRIKE");
+                    let tick = self.tick;
+                    if let Some(s) = self.entities.settler_mut(c) {
+                        s.strike = true;
+                        if part > 0 {
+                            s.anim = part as u16;
+                            s.anim_start = tick;
+                        }
+                    }
+                }
+            } else if excess < strikers.len() as i64 {
+                if let Some(&c) = strikers.first() {
+                    let tick = self.tick;
+                    if let Some(s) = self.entities.settler_mut(c) {
+                        s.strike = false;
+                        s.anim = 0;
+                        s.idle_since = tick;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Settlers a player owns (all types, soldiers included).
+    fn settler_total(&self, player: u8) -> usize {
+        self.entities
+            .iter()
+            .filter(|e| e.owner == player && e.alive && matches!(e.kind, Kind::Settler(_)))
+            .count()
+    }
+
+    /// Building roles of finished buildings.
+    pub fn update_role(&mut self, id: Id) {
+        let (owner, at) = self.entities.get(id).map(|e| (e.owner, e.pos)).unwrap();
+        let b = self.entities.building(id).unwrap().clone();
+        let Some(info) = self.building_info(self.tribe_of(owner), b.btype) else {
+            return;
+        };
+        if info.house_kind == house::RESIDENCE {
+            if b.to_release > 0 {
+                let limit = if self.players.len() > 4 {
+                    10000 / self.players.len()
+                } else {
+                    SETTLER_LIMIT
+                };
+                if self.settler_total(owner) < limit {
+                    let door = at.offset(info.door.0, info.door.1);
+                    if let Some(p) = self.free_cell_near(door) {
+                        if self.spawn_settler(owner, settler::CARRIER, p).is_some() {
+                            self.entities.building_mut(id).unwrap().to_release -= 1;
+                        }
+                    }
+                }
+                self.sched.register(id, 57);
+            }
+            return;
+        }
+        if info.house_kind == house::BIGTEMPLE {
+            self.update_big_temple(id, &b, &info);
+            return;
+        }
+        if info.inhabitant <= 0 || !crate::production::has_worker_role(info.house_kind) {
+            return;
+        }
+        match b.role {
+            RoleState::NeedWorker => {
+                if self.order_worker(id, owner, at, &info) {
+                    self.entities.building_mut(id).unwrap().role = RoleState::WorkerComing;
+                } else {
+                    self.sched.register(id, PILE_TICKS);
+                }
+            }
+            RoleState::WorkerComing | RoleState::Working => {}
+            RoleState::WorkCheck => {
+                if !b.working || !b.worker_inside {
+                    self.sched.register(id, PILE_TICKS);
+                    return;
+                }
+                self.work_offset = (0, 0);
+                let (list, target) = match self.choose_job(id, &b, &info) {
+                    Next::Job(l, t) => (l, t),
+                    Next::Wait(n) => {
+                        self.sched.register(id, n);
+                        return;
+                    }
+                    Next::Rest => {
+                        self.entities.building_mut(id).unwrap().role =
+                            RoleState::Rest { counter: 0 };
+                        self.sched.register(id, 14);
+                        return;
+                    }
+                };
+                self.entities.building_mut(id).unwrap().role = RoleState::Working;
+                let worker = b.worker;
+                let mut run = JobRun::new(list, id, at);
+                run.target = target;
+                let (ox, oy) = self.work_offset;
+                run.work = target.map(|t| t.offset(ox, oy));
+                if let Some(t) = target {
+                    let i = self.world.idx(t);
+                    self.world.flags[i] |= crate::world::flag::WORK;
+                    run.reserved = true;
+                }
+                if let Some(s) = self.entities.settler_mut(worker) {
+                    s.vpos = Some(at.offset(info.door.0, info.door.1));
+                }
+                // the worker steps out of the door
+                if let Some(e) = self.entities.get(worker) {
+                    let wp = e.pos;
+                    let i = self.world.idx(wp);
+                    if self.world.map_obj[i] == 0 {
+                        self.world.map_obj[i] = worker;
+                    }
+                }
+                self.start_activity(worker, Activity::Job(run));
+            }
+            RoleState::Rest { counter } => {
+                let pd = if info.house_kind == house::MINE {
+                    info.production_delay.max(4)
+                } else {
+                    info.production_delay
+                } as u16;
+                let b = self.entities.building_mut(id).unwrap();
+                if counter > pd {
+                    b.role = RoleState::WorkCheck;
+                    self.sched.register(id, 1);
+                } else {
+                    b.role = RoleState::Rest {
+                        counter: counter + 1,
+                    };
+                    self.sched.register(id, 14);
+                }
+            }
+        }
+    }
+
+    /// Find or make a worker for building `id`.
+    fn order_worker(
+        &mut self,
+        id: Id,
+        owner: u8,
+        at: Pos,
+        info: &wusel_formats::gamedata::BuildingInfo,
+    ) -> bool {
+        let prof = info.inhabitant as u16;
+        let eco = self.entity_eco(id);
+        let door = at.offset(info.door.0, info.door.1);
+        if let Some(s) = self.nearest_free(owner, eco, prof, at) {
+            self.assign_worker(id, s, door);
+            return true;
+        }
+        let carriers = self.free_carriers(owner).len();
+        let min = self
+            .players
+            .get(owner as usize - 1)
+            .map_or(5, |p| p.min_carriers as usize);
+        if carriers <= min {
+            return false;
+        }
+        let tool = self.tool_of(self.tribe_of(owner), prof);
+        if tool > 0 {
+            let Some(pile) = self.nearest_offered_pile(eco, tool, at, 0) else {
+                return false;
+            };
+            let ppos = self.entities.get(pile).unwrap().pos;
+            let Some(c) = self.nearest_free(owner, eco, settler::CARRIER, ppos) else {
+                return false;
+            };
+            if let Some(p) = self.entities.pile_mut(pile) {
+                p.leaving += 1;
+            }
+            self.entities.building_mut(id).unwrap().worker = c;
+            self.start_activity(
+                c,
+                Activity::Convert {
+                    profession: prof,
+                    tool_pile: pile,
+                    then: id,
+                },
+            );
+            true
+        } else {
+            let Some(c) = self.nearest_free(owner, eco, settler::CARRIER, at) else {
+                return false;
+            };
+            if let Some(s) = self.entities.settler_mut(c) {
+                s.stype = prof;
+            }
+            crate::script_api::settler_changed_type(self, prof);
+            self.assign_worker(id, c, door);
+            true
+        }
+    }
+
+    pub fn assign_worker(&mut self, building: Id, s: Id, door: Pos) {
+        self.entities.building_mut(building).unwrap().worker = s;
+        if let Some(st) = self.entities.settler_mut(s) {
+            st.home = building;
+        }
+        self.start_activity(
+            s,
+            Activity::GoTo {
+                to: door,
+                enter: true,
+            },
+        );
+    }
+
+    /// The worker reached the door / finished a job list (CHECKIN).
+    pub fn check_in(&mut self, building: Id, s: Id) {
+        if let Some(st) = self.entities.settler_mut(s) {
+            st.visible = false;
+            st.vpos = None;
+            st.activity = Activity::Idle;
+            st.home = building;
+        }
+        // the worker stands inside: free his cell
+        if let Some(e) = self.entities.get(s) {
+            let i = self.world.idx(e.pos);
+            if self.world.map_obj[i] == s {
+                self.world.map_obj[i] = 0;
+            }
+        }
+        let Some(b) = self.entities.building_mut(building) else {
+            return;
+        };
+        b.worker = s;
+        b.worker_inside = true;
+        b.role = RoleState::Rest { counter: 0 };
+        self.sched.register(building, 14);
+    }
+}
+
+/// Position of an idle settler on his eco-sector's offer list: higher =
+/// nearer the head. The list takes new entries at its head, so the most
+/// recently freed settler comes first; settlers freed in the same tick, and
+/// those the map placed at game start (offered in map order as they are
+/// created), by creation order, the last one first.
+pub(crate) fn offer_rank(e: &crate::entity::Entity, s: &crate::entity::Settler) -> (u32, u32) {
+    (s.idle_since, e.uid)
+}

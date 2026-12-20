@@ -1,0 +1,266 @@
+//! Multiplayer services: hosting, joining, the list of games to join and
+//! what a service may add (friends, rated matches, spectators). The engine
+//! itself brings the local network and direct addresses (`lan.rs`); a
+//! platform can offer its own service instead (`Platform::online`).
+//!
+//! Setting up a session blocks (connecting can take seconds), so the menu
+//! runs these calls on a background thread.
+
+use crate::session::Session;
+use anyhow::{Result, bail};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use wusel_formats::map::MapFile;
+use wusel_game::rules::Rules;
+use wusel_net::lobby::HostLobby;
+use wusel_net::lockstep::GuestSession;
+use wusel_net::transport::DynLink;
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// Which game to join.
+#[derive(Clone, Debug)]
+pub enum Target {
+    /// What the player typed: a code, or an address (`host[:port]`).
+    Code(String),
+    /// A game from the list (or a launcher's invitation, with its secret).
+    Room { id: String, secret: Option<String> },
+}
+
+impl std::fmt::Display for Target {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Target::Code(c) => f.write_str(c),
+            Target::Room { id, .. } => f.write_str(id),
+        }
+    }
+}
+
+/// Who may join a hosted game (services that list games).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum HostVis {
+    /// Not listed: players join with its code.
+    #[default]
+    Private,
+    /// Listed for the host's friends only.
+    Friends,
+    /// Listed for everybody.
+    Public,
+}
+
+impl HostVis {
+    pub fn next(self) -> HostVis {
+        match self {
+            HostVis::Private => HostVis::Friends,
+            HostVis::Friends => HostVis::Public,
+            HostVis::Public => HostVis::Private,
+        }
+    }
+}
+
+/// A game in the list of games to join.
+#[derive(Clone, Debug)]
+pub struct RoomEntry {
+    pub id: String,
+    pub name: String,
+    pub map: String,
+    pub players: u32,
+    pub max_players: u32,
+    pub version: String,
+    pub modded: bool,
+    pub language: Option<String>,
+    /// Listed for the host's friends only.
+    pub friends: bool,
+    /// Spectators may watch.
+    pub watchable: bool,
+}
+
+impl RoomEntry {
+    pub fn playable(&self) -> bool {
+        self.version == VERSION
+    }
+}
+
+/// What a service offers besides hosting and joining (the menus show the
+/// matching buttons).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Caps {
+    /// Hosted games can be listed publicly or for friends (`HostVis`).
+    pub visibility: bool,
+    pub friends: bool,
+    /// Rated one-against-one matches from a queue.
+    pub ranked: bool,
+    /// Watching a running game.
+    pub spectate: bool,
+    /// What the player types to join is an address (`host:port`), not a code.
+    pub address: bool,
+}
+
+/// What a rated-match search reports to the menu.
+pub enum RankedStatus {
+    Waiting(u32),
+    Found,
+}
+
+/// A multiplayer service.
+pub trait Online: Send + Sync {
+    fn caps(&self) -> Caps;
+    /// Open a lobby for `map`.
+    fn host_lobby(&self, map: &Path, vis: HostVis) -> Result<(HostLobby<DynLink>, MapFile, u8)>;
+    /// Join a game's lobby (returns once connected to its host).
+    fn join_lobby(&self, target: &Target, rules: Arc<Rules>) -> Result<GuestSession<DynLink>>;
+    /// Host `map` straight away, without a lobby (`--host`).
+    fn host(&self, map: &Path, rules: Arc<Rules>) -> Result<(Session, u32)>;
+    /// Join a running game by its code or address and wait for its state (`--join`).
+    fn join(&self, code: &str, rules: Arc<Rules>) -> Result<(Session, u32)>;
+    /// Host a saved network game again: its players get their seats back.
+    fn host_resume(&self, path: &Path, rules: Arc<Rules>) -> Result<(Session, u32)>;
+    /// Play on from a replay with players who join.
+    fn host_replay(&self, r: crate::replay::Resumed) -> Result<(Session, u32)>;
+    /// Watch a running game.
+    fn spectate(&self, _target: &Target) -> Result<(Session, u32)> {
+        bail!("watching games is not available here")
+    }
+    /// The list of games to join (and friends), kept up to date while the
+    /// returned browser lives.
+    fn browser(&self) -> Browser;
+    /// Queue for a rated match and start it when found.
+    fn ranked(&self, _rules: Arc<Rules>, _cancel: Arc<AtomicBool>, _status: std::sync::mpsc::Sender<RankedStatus>) -> Result<(Session, u32)> {
+        bail!("rated matches are not available here")
+    }
+    /// Maps from add-ons the service installed: (title, map file).
+    fn mod_maps(&self) -> Vec<(String, PathBuf)> {
+        Vec::new()
+    }
+}
+
+/// The service in use: the platform's, else the local network.
+pub fn provider() -> Arc<dyn Online> {
+    static LAN: std::sync::OnceLock<Arc<dyn Online>> = std::sync::OnceLock::new();
+    crate::platform::get()
+        .online()
+        .unwrap_or_else(|| LAN.get_or_init(|| Arc::new(crate::lan::Lan)).clone())
+}
+
+/// Messages from a browser's background work.
+pub enum BrowserMsg {
+    Rooms(Result<Vec<RoomEntry>, String>),
+    Friends(friends::View),
+    Note(String),
+}
+
+/// The list of games to join and the friends, refreshed in the background
+/// while it lives (dropping it stops the work).
+pub struct Browser {
+    rx: std::sync::mpsc::Receiver<BrowserMsg>,
+    ops: Option<std::sync::mpsc::Sender<friends::Op>>,
+    stop: Arc<AtomicBool>,
+    pub rooms: Vec<RoomEntry>,
+    pub error: Option<String>,
+    pub loaded: bool,
+    pub friends: Option<friends::View>,
+    /// The answer to the last friends action.
+    pub note: Option<String>,
+}
+
+impl Browser {
+    /// A browser fed by background work through `rx`; `stop` is set when
+    /// it is dropped; `ops` takes friends actions (if the service has friends).
+    pub fn new(rx: std::sync::mpsc::Receiver<BrowserMsg>, ops: Option<std::sync::mpsc::Sender<friends::Op>>, stop: Arc<AtomicBool>) -> Browser {
+        Browser { rx, ops, stop, rooms: Vec::new(), error: None, loaded: false, friends: None, note: None }
+    }
+
+    /// Ask for a friends action (the answer comes as `note`).
+    pub fn friend_op(&self, op: friends::Op) {
+        if let Some(o) = &self.ops {
+            let _ = o.send(op);
+        }
+    }
+
+    /// Take the newest list.
+    pub fn update(&mut self) {
+        while let Ok(m) = self.rx.try_recv() {
+            match m {
+                BrowserMsg::Rooms(Ok(l)) => {
+                    self.rooms = l;
+                    self.error = None;
+                    self.loaded = true;
+                }
+                BrowserMsg::Rooms(Err(e)) => self.error = Some(e),
+                BrowserMsg::Friends(v) => self.friends = Some(v),
+                BrowserMsg::Note(n) => self.note = Some(n),
+            }
+        }
+    }
+}
+
+impl Drop for Browser {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Friends on a service that has them (`Caps::friends`): what the friends
+/// screen shows and what the player can ask for there.
+pub mod friends {
+    /// What the player asks for on the friends screen.
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum Op {
+        /// A name or a friend code.
+        Add(String),
+        Answer(i64, bool),
+        Remove(String),
+    }
+
+    /// A friend as the screen shows them.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Friend {
+        pub name: String,
+        pub online: bool,
+        /// Plays this game right now.
+        pub in_this_game: bool,
+        /// Plays something else (its name).
+        pub other_game: Option<String>,
+        /// The game they are in, if we may join it.
+        pub room: Option<FriendRoom>,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct FriendRoom {
+        pub id: String,
+        pub map: String,
+        pub players: u32,
+        pub max_players: u32,
+        pub version: String,
+    }
+
+    impl FriendRoom {
+        pub fn playable(&self) -> bool {
+            self.version == super::VERSION
+        }
+    }
+
+    /// The friends screen's data.
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct View {
+        /// Online first, then by name.
+        pub friends: Vec<Friend>,
+        /// Requests to us: (id, name).
+        pub incoming: Vec<(i64, String)>,
+        /// Our requests nobody answered yet: (id, name).
+        pub outgoing: Vec<(i64, String)>,
+        /// Our friend code (others add us with it).
+        pub code: Option<String>,
+    }
+}
+
+/// A map opened for hosting: the file, its texture set and the name the
+/// game is listed under.
+pub fn open_for_hosting(map_path: &Path) -> Result<(MapFile, u8, String)> {
+    use anyhow::Context;
+    let map = wusel_game::randmap::open_map(map_path).with_context(|| format!("loading {}", map_path.display()))?;
+    let texture_set = if map.general()?.mcd2_textures() { 41 } else { 2 };
+    let name = map_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    Ok((map, texture_set, name))
+}

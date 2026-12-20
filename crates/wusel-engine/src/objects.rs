@@ -1,0 +1,444 @@
+//! Static map objects (trees, stones, plants, decorations) from the map's
+//! object layer, drawn with sprite set 5.
+
+use crate::landscape::{point_pos, TILE_W};
+use crate::sprite::{Atlas, SpriteRef};
+use wusel_formats::defines::{self, MAP_OBJECT_ANIMATION_JOBS, MAP_OBJECT_TYPES};
+use wusel_formats::gfx::GfxFile;
+use std::collections::HashMap;
+
+const OBJECTS_SET: u32 = 5;
+
+/// Caches decoded sprites in the atlas, keyed by (set, image, player).
+pub struct SpriteCache {
+    pub atlas: Atlas,
+    map: HashMap<(u32, usize, u8), SpriteRef>,
+}
+
+impl SpriteCache {
+    pub fn new(device: &wgpu::Device) -> Self {
+        Self {
+            atlas: Atlas::new(device),
+            map: HashMap::new(),
+        }
+    }
+
+    /// The original GUI's "greyed" variant of an image (disabled
+    /// controls): every pixel the average of its R, G and B.
+    pub fn get_grey(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        gfx: &GfxFile,
+        image: usize,
+    ) -> Option<SpriteRef> {
+        let key = (gfx.number, image, 254);
+        if let Some(s) = self.map.get(&key) {
+            return Some(*s);
+        }
+        let img = gfx.image_for(image, 0).ok()?;
+        let mut rgba = img.rgba.clone();
+        for p in rgba.chunks_mut(4) {
+            let a = ((p[0] as u32 + p[1] as u32 + p[2] as u32) / 3) as u8;
+            p[0] = a;
+            p[1] = a;
+            p[2] = a;
+        }
+        let scale = if img.half_scale() { 0.5 } else { 1.0 };
+        let mut s = self.atlas.add(
+            device,
+            queue,
+            img.width,
+            img.height,
+            &rgba,
+            [-img.left as f32 * scale, -img.top as f32 * scale],
+        );
+        s.size = [img.width as f32 * scale, img.height as f32 * scale];
+        self.map.insert(key, s);
+        Some(s)
+    }
+
+    pub fn get(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        gfx: &GfxFile,
+        image: usize,
+        player: u8,
+    ) -> Option<SpriteRef> {
+        let key = (gfx.number, image, player);
+        if let Some(s) = self.map.get(&key) {
+            return Some(*s);
+        }
+        let img = match gfx.image_for(image, player as usize) {
+            Ok(i) => i,
+            Err(e) => {
+                log::warn!("gfx {} image {image}: {e}", gfx.number);
+                return None;
+            }
+        };
+        let scale = if img.half_scale() { 0.5 } else { 1.0 };
+        // shadow pixels (alpha 128 from the decoder): the original's game
+        // renderer darkens them by a 50 % black dither, i.e. half the
+        // on-screen brightness; blending happens in linear light here, so
+        // that needs ~78 % black. GUI images draw them solid black.
+        let gui = matches!(gfx.number, 0 | 9 | 18 | 19 | 28 | 29 | 39 | 40);
+        let shadow = if gui { 255 } else { 200 };
+        let mut rgba = img.rgba.clone();
+        for p in rgba.chunks_mut(4) {
+            if p[3] == 128 && p[0] == 0 && p[1] == 0 && p[2] == 0 {
+                p[3] = shadow;
+            }
+        }
+        let mut s = self.atlas.add(
+            device,
+            queue,
+            img.width,
+            img.height,
+            &rgba,
+            [-img.left as f32 * scale, -img.top as f32 * scale],
+        );
+        s.size = [img.width as f32 * scale, img.height as f32 * scale];
+        self.map.insert(key, s);
+        Some(s)
+    }
+}
+
+fn is_plant(obj: u16) -> bool {
+    wusel_game::crops::is_crop(obj)
+        || wusel_game::crops::is_mushroom(obj)
+        || obj == wusel_game::ids::object::HIVE
+}
+
+/// The job of a crop, mushroom or hive at its stage: 0..2 growing, 3
+/// grown/full, 4 cut, 5 rotten (agave has no cut image, grapes no
+/// rotten one; mushrooms rot after harvest). Hives: the plain hive
+/// while new and when full, the bees while they fill it.
+fn plant_job(obj: u16, stage: u8) -> Option<usize> {
+    if !is_plant(obj) {
+        return None;
+    }
+    let name = defines::name(MAP_OBJECT_TYPES, obj as i32)?;
+    let job = |suffix: &str| {
+        defines::value(MAP_OBJECT_ANIMATION_JOBS, &format!("{name}_{suffix}")).map(|j| j as usize)
+    };
+    if obj == wusel_game::ids::object::HIVE {
+        return job(if (1..3).contains(&stage) { "GROW" } else { "FULL" });
+    }
+    match stage {
+        0..=2 => job(&format!("GROW_{:02}", stage + 1)),
+        3 => job("GROWNUP"),
+        4 => job("CUT").or_else(|| job("ROT")),
+        _ => job("ROT").or_else(|| job("CUT")),
+    }
+}
+
+/// Animation job to show for a placed object of type `obj`.
+fn object_job(gfx: &GfxFile, obj: usize) -> Option<usize> {
+    let name = defines::name(MAP_OBJECT_TYPES, obj as i32)?;
+    if let Some(j) = defines::value(MAP_OBJECT_ANIMATION_JOBS, &format!("{name}_GROWNUP")) {
+        return Some(j as usize);
+    }
+    let sil = gfx.sil.as_ref()?;
+    let off = *sil.offsets.get(obj)?;
+    (off != 0).then(|| (off as usize - 20) / 4)
+}
+
+pub struct PlacedSprite {
+    pub sprite: SpriteRef,
+    pub at: [f32; 2],
+    /// Sort key: map row, then column.
+    pub order: (u32, u32),
+}
+
+/// Felled trees seen by the renderer: cell → tick their falling animation
+/// started. The fall plays once (it loops nowhere in the game); entries of
+/// trees that moved on are dropped.
+#[derive(Default)]
+pub struct TreeFalls(HashMap<usize, u32>);
+
+/// Tree stage that plays the falling animation, and the first stage of the
+/// stump's disappearing (one frame per stage from there on).
+const STAGE_FALLING: u8 = 4;
+const STAGE_DISAPPEAR: u8 = 10;
+
+/// Decoration objects (trees, stones, plants) of the visible cells: rows
+/// `y0..y1`, and per row the columns `x0(y)..x0(y)+cols`. `anim_tick` drives
+/// the object animations (one frame per tick, phase-shifted per cell).
+#[allow(clippy::too_many_arguments)]
+pub fn deco_sprites(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    cache: &mut SpriteCache,
+    sets: &mut Sets,
+    world: &wusel_game::world::World,
+    rows: (i32, i32),
+    x0: impl Fn(i32) -> i32,
+    cols: i32,
+    anim_tick: u32,
+    falls: &mut TreeFalls,
+    out: &mut Vec<PlacedSprite>,
+) {
+    let Some(gfx) = sets.get(OBJECTS_SET) else {
+        return;
+    };
+    let s = world.size;
+    falls.0.retain(|&i, t0| {
+        i < world.deco_stage.len()
+            && world.deco_stage[i] == STAGE_FALLING
+            && anim_tick.wrapping_sub(*t0) < 10_000
+    });
+    for y in rows.0.max(0)..rows.1.min(s) {
+        let xs = x0(y);
+        for x in xs.max(0)..(xs + cols).min(s) {
+            let i = (y * s + x) as usize;
+            let obj = world.deco[i];
+            if obj == 0 {
+                continue;
+            }
+            let stage = world.deco_stage[i];
+            let Some(mut job) = plant_job(obj, stage).or_else(|| object_job(gfx, obj as usize))
+            else {
+                continue;
+            };
+            let tree = wusel_game::nature::is_tree(obj);
+            if tree {
+                // the stage selects the job: grow 0..2, grown 3, felled 4..10
+                job = job.saturating_sub(3) + stage.min(STAGE_DISAPPEAR) as usize;
+            }
+            let frames = gfx.frame_count(job, 0).max(1);
+            let frame = if tree && stage == STAGE_FALLING {
+                // falls once and stays down
+                let t0 = *falls.0.entry(i).or_insert(anim_tick);
+                (anim_tick.wrapping_sub(t0) as usize).min(frames - 1)
+            } else if tree && stage >= STAGE_DISAPPEAR {
+                // the stump fades one frame per stage
+                ((stage - STAGE_DISAPPEAR) as usize).min(frames - 1)
+            } else if is_plant(obj) && stage != 3 {
+                // growing, cut, rotten: one still image; hives buzz
+                // while they grow
+                if obj == wusel_game::ids::object::HIVE {
+                    (anim_tick as usize) % frames
+                } else {
+                    0
+                }
+            } else {
+                // one frame per tick, phase-shifted per cell
+                let phase = (x * 7 + y * 13) as u32;
+                ((anim_tick + phase) as usize) % frames
+            };
+            let Some(image) = gfx.frame(job, 0, frame) else {
+                continue;
+            };
+            let Some(sprite) = cache.get(device, queue, gfx, image, 0) else {
+                continue;
+            };
+            out.push(PlacedSprite {
+                sprite,
+                at: point_pos(x as u32, y as u32, world.height[i]),
+                order: (y as u32 * 4, x as u32),
+            });
+        }
+    }
+}
+
+/// Object jobs of the wave slots 0–8.
+const WAVE_JOBS: [usize; 9] = [525, 524, 529, 528, 527, 526, 530, 531, 532];
+
+/// First `rand` value after `srand(seed)` of the original's C runtime.
+fn crt_rand(seed: u32) -> u32 {
+    (seed.wrapping_mul(214013).wrapping_add(2531011) >> 16) & 0x7FFF
+}
+
+/// Wave slot and anchor shift (world pixels, from the cell's vertex) for
+/// cell (x, y) of ground type `t`, or None. `vis(dx, dy)` tells whether the
+/// cell at that offset is visible enough (fog shade > 58).
+fn wave_at(
+    x: i32,
+    y: i32,
+    size: i32,
+    t: u8,
+    vis: impl Fn(i32, i32) -> bool,
+) -> Option<(usize, [f32; 2])> {
+    if x < 4 || y < 2 || x > size - 7 || y > size - 9 {
+        return None;
+    }
+    let r = || crt_rand((y * size + x) as u32);
+    let (w, shift) = match t {
+        1 => {
+            if x & 2 != 0 && y & 3 == 3 {
+                return None;
+            }
+            ((r() % 5 + 4) as usize, -1.0)
+        }
+        2..=4 => {
+            if x & 2 == 0 || y & 2 == 0 {
+                return None;
+            }
+            let w = (r() % 6).max(2) as usize;
+            if x > 3 && !vis(-3, 0) {
+                return None;
+            }
+            (w, if w == 3 { -3.0 } else { -1.0 })
+        }
+        5..=7 => {
+            if x & 2 == 0 || y & 3 != 3 {
+                return None;
+            }
+            let w = (r() % 6) as usize;
+            let ok = if w == 0 {
+                x <= size - 13
+                    && y <= size - 8
+                    && (x <= 6 || vis(-6, 0))
+                    && (x >= size - 8 || vis(8, 0))
+                    && (y >= size - 2 || vis(0, 2))
+            } else {
+                (x <= 4 || vis(-4, 0))
+                    && (x >= size - 3 || vis(3, 0))
+                    && (y >= size - 1 || vis(0, 1))
+            };
+            if !ok {
+                return None;
+            }
+            (w, -3.0)
+        }
+        _ => return None,
+    };
+    if !vis(0, 0) {
+        return None;
+    }
+    // the routine's shifts are (−W, −H) and (−3W, −H) from its cell
+    // position; measured against the original, with this port's object
+    // anchor (the vertex) that lands at (0, −2) and (−2W, −2)
+    Some((w, [(shift + 1.0) * TILE_W, -2.0]))
+}
+
+/// Animated foam sprites on water, with the fog value of their cell.
+/// `fog(x, y)` is the displayed fog value (0..7) of a cell.
+#[allow(clippy::too_many_arguments)]
+pub fn wave_sprites(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    cache: &mut SpriteCache,
+    sets: &mut Sets,
+    world: &wusel_game::world::World,
+    rows: (i32, i32),
+    x0: impl Fn(i32) -> i32,
+    cols: i32,
+    tick: u32,
+    fog: impl Fn(i32, i32) -> u8,
+    out: &mut Vec<(PlacedSprite, u8)>,
+) {
+    let Some(gfx) = sets.get(OBJECTS_SET) else {
+        return;
+    };
+    let s = world.size;
+    // fog shade > 58 (fog values 0..3)
+    let visible = |x: i32, y: i32| fog(x, y) <= 3;
+    for y in rows.0.max(0)..rows.1.min(s) {
+        // waves reach up to ~7 cells left and ~3 cells right of their cell
+        let xs = x0(y) - 4;
+        for x in xs.max(0)..(xs + cols + 12).min(s) {
+            let i = (y * s + x) as usize;
+            if world.shade[i] & 0x20 != 0 {
+                continue;
+            }
+            let Some((w, shift)) = wave_at(x, y, s, world.ground[i], |dx, dy| {
+                visible(x + dx, y + dy)
+            }) else {
+                continue;
+            };
+            let job = WAVE_JOBS[w];
+            let frames = gfx.frame_count(job, 0).max(1);
+            let frame = (tick.wrapping_add(y as u32) as usize) % frames;
+            let Some(image) = gfx.frame(job, 0, frame) else {
+                continue;
+            };
+            let Some(sprite) = cache.get(device, queue, gfx, image, 0) else {
+                continue;
+            };
+            let p = point_pos(x as u32, y as u32, 0);
+            out.push((
+                PlacedSprite {
+                    sprite,
+                    at: [p[0] + shift[0], p[1] + shift[1]],
+                    order: (y as u32 * 4, x as u32),
+                },
+                fog(x, y),
+            ));
+        }
+    }
+}
+
+/// Lazily opened sprite sets.
+pub struct Sets {
+    dir: std::path::PathBuf,
+    open: HashMap<u32, Option<GfxFile>>,
+}
+
+impl Sets {
+    pub fn new(dir: &std::path::Path) -> Self {
+        Self {
+            dir: dir.to_owned(),
+            open: HashMap::new(),
+        }
+    }
+
+    pub fn get(&mut self, n: u32) -> Option<&GfxFile> {
+        self.open
+            .entry(n)
+            .or_insert_with(|| match GfxFile::open(&self.dir, n) {
+                Ok(g) => Some(g),
+                Err(e) => {
+                    log::warn!("gfx set {n}: {e}");
+                    None
+                }
+            })
+            .as_ref()
+    }
+}
+
+/// First job of job group `group` (`.sil`) that has a frame in direction `dir`.
+pub fn group_job(gfx: &GfxFile, group: usize, dir: usize) -> Option<usize> {
+    let sil = gfx.sil.as_ref()?;
+    let first = (*sil.offsets.get(group)? as usize).checked_sub(20)? / 4;
+    let end = sil
+        .offsets
+        .iter()
+        .map(|&o| o as usize)
+        .filter(|&o| o > first * 4 + 20)
+        .min()
+        .map_or(gfx.job_count(), |o| (o - 20) / 4);
+    (first..end).find(|&j| gfx.first_frame(j, dir).is_some())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn crt_rand_matches_msvc() {
+        // srand(1); rand() == 41, srand(0); rand() == 38 (Microsoft CRT)
+        assert_eq!(crt_rand(1), 41);
+        assert_eq!(crt_rand(0), 38);
+    }
+
+    #[test]
+    fn waves_only_on_water_levels() {
+        let all = |_: i32, _: i32| true;
+        for t in [0u8, 8, 16, 48] {
+            for y in 0..64 {
+                for x in 0..64 {
+                    assert!(wave_at(x, y, 128, t, all).is_none());
+                }
+            }
+        }
+        let n = |t: u8| {
+            (0..64)
+                .flat_map(|y| (0..64).map(move |x| (x, y)))
+                .filter(|&(x, y)| wave_at(x, y, 128, t, all).is_some())
+                .count()
+        };
+        assert!(n(1) > 0 && n(3) > 0 && n(7) > 0);
+    }
+}

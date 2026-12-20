@@ -1,0 +1,1053 @@
+//! The game: state, deterministic tick, commands.
+
+use crate::entity::{Activity, Entities, Id, Kind, Pile, PileRole, Settler};
+use crate::grid::Pos;
+use crate::ids::good;
+use crate::rng::Rand16;
+use crate::rules::Rules;
+use crate::sched::Scheduler;
+use crate::tiling::Tiling;
+use crate::world::{World, cost, flag};
+use wusel_formats::map::MapFile;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// Ticks per game second.
+pub const TICKS_PER_SECOND: u32 = 14;
+/// Wall-clock milliseconds per tick at normal speed.
+pub const MS_PER_TICK: u32 = 71;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub enum Command {
+    /// Debug: let a player's settlers wander to random targets.
+    Wander { player: u8, on: bool },
+    /// Send a settler to a cell.
+    Move { id: Id, to: Pos },
+    /// Place a construction site.
+    Build { player: u8, btype: u16, at: Pos },
+    /// Demolish a building or site.
+    Demolish { id: Id },
+    /// Stop/start a building or site.
+    SetWorking { id: Id, on: bool },
+    /// Change the wanted number of diggers/builders/specialists (delta).
+    WantSpecialists { player: u8, stype: u16, delta: i16 },
+    /// Storage area: accept a good or not.
+    SetStorageAccept { id: Id, good: u8, on: bool },
+    /// Tool order count 0..99, 100 = produce continuously.
+    SetToolOrder { player: u8, good: u8, count: u8 },
+    /// Weapon order count 0..99, 100 = continuously.
+    SetWeaponOrder { player: u8, good: u8, count: u8 },
+    /// Weaponsmith automatic production share of a weapon, 0..100 %.
+    SetWeaponPercent { player: u8, good: u8, percent: u8 },
+    /// Weaponsmith automatic production on/off.
+    SetAutoWeapons { player: u8, on: bool },
+    /// Supply distribution weight 0..100 of (consumer building type, good).
+    SetSupplyWeight {
+        player: u8,
+        btype: u16,
+        good: u8,
+        weight: u8,
+    },
+    /// Transport priority edit.
+    MoveTransportPriority {
+        player: u8,
+        good: u8,
+        to: PriorityMove,
+    },
+    /// Minimum number of carriers kept free.
+    SetMinCarriers { player: u8, count: u16 },
+    /// Move a building's working-area centre.
+    SetWorkArea { id: Id, at: Pos },
+    /// Move units; flags: 1 patrol, 2 append, 4 forced move (no
+    /// fighting), 8 guard (see `orders::mv`).
+    MoveUnits {
+        player: u8,
+        ids: Vec<Id>,
+        to: Pos,
+        flags: u8,
+    },
+    /// Military building menu: soldier wishes.
+    TowerCommand {
+        id: Id,
+        op: crate::military::TowerOp,
+    },
+    /// Barracks: change recruitment order `slot` 0..9 by `delta`.
+    RecruitOrder { id: Id, slot: u8, delta: i16 },
+    /// Assign control group 0..9.
+    SetGroup { player: u8, group: u8, ids: Vec<Id> },
+    /// A priest casts spell 0..7 at a cell.
+    CastSpell { priest: Id, spell: u8, at: Pos },
+    /// Alliance of a player (lobby/script; host only).
+    SetAlliance { player: u8, alliance: u8 },
+    /// Script/AI fighting-strength override in percent (host only).
+    SetFightingStrength { player: u8, percent: u8 },
+    /// Computer control of a player (host only): level 0 = human, 1..3
+    /// = AI difficulty.
+    SetAi { player: u8, level: u8 },
+    /// Send specialists (geologist, pioneer, thief, saboteur, gardener)
+    /// to work at a cell (specialists.rs).
+    MoveSpecialists { player: u8, ids: Vec<Id>, to: Pos },
+    /// Turn selected specialists back into carriers.
+    DismissSpecialists { player: u8, ids: Vec<Id> },
+    // ---- vehicles, ships and trade (vehicle.rs, workshop.rs, trade.rs)
+    /// Workshop (vehicle hall, shipyard): change the order count of vehicle
+    /// type `vtype` (1..5, `vehicle::vt`) by `delta`.
+    WorkshopOrder { id: Id, vtype: u8, delta: i16 },
+    /// Move vehicles (ships, war machines, carts) to a cell; ships aim for
+    /// the nearest navigable water cell.
+    MoveVehicles { player: u8, ids: Vec<Id>, to: Pos },
+    /// War machines / warships: attack the target near `at`.
+    VehicleAttack { player: u8, ids: Vec<Id>, at: Pos },
+    /// Vehicles stop and drop their orders.
+    StopVehicles { player: u8, ids: Vec<Id> },
+    /// War machine / warship: automatic ammunition take-up on/off.
+    SetVehicleAutoAmmo { id: Id, on: bool },
+    /// War machine / warship: carriers bring the missing ammunition.
+    RequestAmmo { id: Id },
+    /// Destroy an own vehicle.
+    DestroyVehicle { id: Id },
+    /// Settlers and wheeled vehicles walk to a ferry and board it.
+    BoardFerry { player: u8, ferry: Id, ids: Vec<Id> },
+    /// A ferry (or transport ship) unloads its passengers at the shore.
+    UnloadFerry { id: Id },
+    /// Market place / port: trade destination (another own trade building, 0 = none).
+    SetTradeTarget { id: Id, target: Id },
+    /// Market place / port: export order of a good (0..99, 100 = continuously).
+    SetTradeOrder { id: Id, good: u8, count: u8 },
+    /// Dark Tribe: set the temple order count of slot 0..4 (`dark::ORDER_SLOTS`;
+    /// "set to", 100 = endless).
+    DarkTempleOrder { player: u8, slot: u8, count: u8 },
+    /// Send gardeners / dark gardeners (shamans: move) to work around a cell.
+    DarkWork { player: u8, ids: Vec<Id>, at: Pos },
+    /// Units and slaves board a manakopter (walking to it first).
+    DarkBoard {
+        player: u8,
+        kopter: Id,
+        ids: Vec<Id>,
+    },
+    /// A manakopter flies to a cell (and lands there).
+    DarkFly { kopter: Id, to: Pos },
+    /// A landed manakopter unloads its passengers.
+    DarkUnload { kopter: Id },
+    /// A shaman casts at a cell: 0 = enslave, 2 = rot crops, 7 = teleport a
+    /// pile of boards/iron bars to the manakopter hall.
+    DarkShamanCast { shaman: Id, spell: u8, at: Pos },
+    /// Toggle a construction site's priority.
+    SitePriority { id: Id },
+    /// Foundation cart: found a settlement where it stands.
+    FoundSettlement { id: Id },
+    /// Turn an ordinary cart into a foundation cart that orders its pioneers,
+    /// carriers and goods.
+    MorphFoundationCart { id: Id },
+}
+
+/// Transport priority edits.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub enum PriorityMove {
+    Top,
+    Bottom,
+    Up,
+    Down,
+}
+
+/// Apply a transport priority edit to the rank list (rank 1 first).
+pub fn move_priority(order: &mut Vec<u8>, good: u8, to: PriorityMove) {
+    let Some(r) = order.iter().position(|&g| g == good) else {
+        return;
+    };
+    match to {
+        PriorityMove::Top => {
+            order.remove(r);
+            order.insert(0, good);
+        }
+        PriorityMove::Bottom => {
+            order.remove(r);
+            order.push(good);
+        }
+        PriorityMove::Up => {
+            if r > 0 {
+                order.swap(r, r - 1);
+            }
+        }
+        PriorityMove::Down => {
+            if r + 1 < order.len() {
+                order.swap(r, r + 1);
+            }
+        }
+    }
+}
+
+impl Command {
+    /// Player whose property the command touches (for permission checks).
+    fn player(&self, g: &Game) -> Option<u8> {
+        match *self {
+            Command::Wander { player, .. }
+            | Command::Build { player, .. }
+            | Command::WantSpecialists { player, .. }
+            | Command::SetToolOrder { player, .. }
+            | Command::SetWeaponOrder { player, .. }
+            | Command::SetWeaponPercent { player, .. }
+            | Command::SetAutoWeapons { player, .. }
+            | Command::SetSupplyWeight { player, .. }
+            | Command::MoveTransportPriority { player, .. }
+            | Command::SetMinCarriers { player, .. }
+            | Command::MoveUnits { player, .. }
+            | Command::SetGroup { player, .. }
+            | Command::MoveSpecialists { player, .. }
+            | Command::DismissSpecialists { player, .. }
+            | Command::MoveVehicles { player, .. }
+            | Command::VehicleAttack { player, .. }
+            | Command::StopVehicles { player, .. }
+            | Command::BoardFerry { player, .. }
+            | Command::DarkTempleOrder { player, .. }
+            | Command::DarkWork { player, .. }
+            | Command::DarkBoard { player, .. } => Some(player),
+            Command::WorkshopOrder { id, .. }
+            | Command::SetVehicleAutoAmmo { id, .. }
+            | Command::RequestAmmo { id }
+            | Command::DestroyVehicle { id }
+            | Command::UnloadFerry { id }
+            | Command::SetTradeTarget { id, .. }
+            | Command::SetTradeOrder { id, .. } => g.entities.get(id).map(|e| e.owner),
+            Command::DarkFly { kopter: id, .. }
+            | Command::DarkUnload { kopter: id }
+            | Command::DarkShamanCast { shaman: id, .. } => g.entities.get(id).map(|e| e.owner),
+            Command::SetAlliance { .. }
+            | Command::SetFightingStrength { .. }
+            | Command::SetAi { .. } => None,
+            Command::CastSpell { priest: id, .. }
+            | Command::TowerCommand { id, .. }
+            | Command::RecruitOrder { id, .. } => g.entities.get(id).map(|e| e.owner),
+            Command::Move { id, .. }
+            | Command::Demolish { id }
+            | Command::SetWorking { id, .. }
+            | Command::SitePriority { id }
+            | Command::FoundSettlement { id }
+            | Command::MorphFoundationCart { id }
+            | Command::SetStorageAccept { id, .. }
+            | Command::SetWorkArea { id, .. } => g.entities.get(id).map(|e| e.owner),
+        }
+    }
+}
+
+/// Per-player economy state and settings.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlayerState {
+    pub tribe: u8,
+    pub start: Pos,
+    /// Goods in transport priority order (rank 1 first).
+    pub transport: Vec<u8>,
+    /// Deliveries per building type (supply distribution round robin).
+    pub delivered: Vec<u16>,
+    /// Never convert carriers below this number.
+    pub min_carriers: u16,
+    /// Wanted change of diggers / builders.
+    pub want_diggers: i16,
+    pub want_builders: i16,
+    /// Sites whose levelling is not finished (max 30).
+    pub levelling_sites: u16,
+    /// Wanted change of specialists 46..=50 (saboteur, pioneer, thief, geologist, gardener).
+    pub want_special: Vec<i16>,
+    /// Supply distribution weights (consumer building type, good) → 0..100.
+    pub supply: BTreeMap<(u16, u8), u8>,
+    /// Tool / weapon orders per good (0..99, 100 = continuously).
+    pub tool_orders: Vec<u8>,
+    pub weapon_orders: Vec<u8>,
+    /// Weaponsmith automatic production shares per good, and switch.
+    pub weapon_pct: Vec<u8>,
+    pub auto_weapons: bool,
+    /// Weapons produced so far per good (automatic production counters).
+    pub weapons_made: Vec<u32>,
+    /// Beds for carriers.
+    pub beds: u32,
+    /// Mana (current, total collected).
+    pub mana: u32,
+    pub mana_total: u32,
+    /// Goods produced per good type (statistics).
+    pub produced: Vec<u32>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct Game {
+    pub tick: u32,
+    pub rng: Rand16,
+    pub world: World,
+    pub entities: Entities,
+    pub sched: Scheduler,
+    pub players: Vec<PlayerState>,
+    /// World-time cursor cell index.
+    pub cursor: u32,
+    /// Transport requests per good: building ids in order.
+    pub requests: Vec<Vec<Id>>,
+    /// Derived pathfinding data; rebuilt after loading.
+    #[serde(skip)]
+    pub tiling: Option<Tiling>,
+    #[serde(skip)]
+    pub rules: Option<Arc<Rules>>,
+    /// Map script state: Lua, events, lost/won flags.
+    pub script: crate::script::ScriptState,
+    /// Military, territory, magic (military.rs).
+    #[serde(default)]
+    pub mil: crate::military::Military,
+    /// Computer players (ai/).
+    #[serde(default)]
+    pub ai: crate::ai::Ai,
+    /// Wild animals (animals.rs).
+    #[serde(default)]
+    pub animals: crate::animals::Animals,
+    /// Specialists under orders, disguises (specialists.rs).
+    #[serde(default)]
+    pub specialists: crate::specialists::Specialists,
+    /// Squad-leader groups (squad.rs).
+    #[serde(default)]
+    pub squads: crate::squad::Squads,
+    /// Running effects of the non-military spells (spells.rs).
+    #[serde(default)]
+    pub spells: crate::spells::SpellState,
+    /// Work-position offset of the last working-area search; set by
+    /// `search_area`, read right after by the job start.
+    #[serde(skip)]
+    pub(crate) work_offset: (i32, i32),
+    /// Opt-in time per phase of `step` (profiling; see `PROF_PHASES`).
+    #[serde(skip)]
+    pub prof: Option<Box<[std::time::Duration; PROF_PHASES.len()]>>,
+    /// Vehicles, ships, workshops and trade (vehicle.rs).
+    #[serde(default)]
+    pub veh: crate::vehicle::VehicleState,
+    /// Dark Tribe: dark land, temples, farms, shamans, manakopters (dark/).
+    #[serde(default)]
+    pub dark: crate::dark::DarkState,
+    /// Player 1's exploration, kept once a script switches on the land
+    /// explored check (`Game.EnableLandExploredCheck`). Campaign maps
+    /// only: player 1 is their human seat, so the result does not
+    /// depend on which client asks.
+    #[serde(default)]
+    pub explore: Option<Box<crate::fog::Fog>>,
+}
+
+/// Phases timed by `Game::prof`.
+pub const PROF_PHASES: [&str; 11] = [
+    "commands",
+    "military",
+    "squads+spells",
+    "vehicles",
+    "dark",
+    "entities",
+    "economy pass",
+    "specialists+cursor",
+    "ai",
+    "script",
+    "animals",
+];
+
+impl Game {
+    /// New game from a map alone: the embedded script (if any) runs, empty
+    /// maps get start resources. All players start human (enable computer
+    /// players with `set_ai` / `Command::SetAi`).
+    pub fn from_map(map: &MapFile, rules: Arc<Rules>) -> wusel_formats::Result<Self> {
+        Self::new_game(map, rules, crate::script::GameSetup::from_map(map), false)
+    }
+
+    /// Like `from_map`; `tribes[i]` (if given) is player i+1's tribe for map
+    /// slots whose tribe is chosen in the lobby (map tribe 255).
+    pub fn from_map_with_tribes(
+        map: &MapFile,
+        rules: Arc<Rules>,
+        tribes: &[u8],
+    ) -> wusel_formats::Result<Self> {
+        let mut setup = crate::script::GameSetup::from_map(map);
+        setup.tribes = tribes.to_vec();
+        Self::new_game(map, rules, setup, false)
+    }
+
+    /// New game from a map file: also resolves external scripts (campaign,
+    /// tutorial, `$dir$` redirects) from the game's `Script` directory.
+    /// The map's computer slots get AI players.
+    pub fn from_map_path(
+        map: &MapFile,
+        path: &std::path::Path,
+        rules: Arc<Rules>,
+    ) -> wusel_formats::Result<Self> {
+        let setup = crate::script::GameSetup::for_map_path(map, path, &rules.game_dir);
+        Self::from_map_with(map, rules, setup)
+    }
+
+    /// New game with an explicit set-up (lobby: tribes, slots, difficulty,
+    /// mode). Slots of type 2/3 become computer players.
+    pub fn from_map_with(
+        map: &MapFile,
+        rules: Arc<Rules>,
+        setup: crate::script::GameSetup,
+    ) -> wusel_formats::Result<Self> {
+        Self::new_game(map, rules, setup, true)
+    }
+
+    fn new_game(
+        map: &MapFile,
+        rules: Arc<Rules>,
+        setup: crate::script::GameSetup,
+        ai_slots: bool,
+    ) -> wusel_formats::Result<Self> {
+        let tribes = setup.tribes.clone();
+        let world = World::from_map(map)?;
+        let players: Vec<PlayerState> = map
+            .players()?
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let tribe = if p.tribe > 4 {
+                    tribes.get(i).copied().filter(|&t| t <= 4).unwrap_or(0)
+                } else {
+                    p.tribe as u8
+                };
+                PlayerState {
+                    tribe,
+                    start: Pos::new(p.start.0 as i32, p.start.1 as i32),
+                    transport: rules.transport_order[tribe as usize].clone(),
+                    delivered: vec![0; 128],
+                    min_carriers: 5,
+                    want_diggers: 0,
+                    want_builders: 0,
+                    levelling_sites: 0,
+                    want_special: vec![0; 5],
+                    supply: crate::eco::default_supply(&rules, tribe),
+                    tool_orders: vec![0; good::COUNT],
+                    weapon_orders: vec![0; good::COUNT],
+                    weapon_pct: crate::production::default_weapon_pct(tribe),
+                    auto_weapons: true,
+                    weapons_made: vec![0; good::COUNT],
+                    beds: 0,
+                    mana: 0,
+                    mana_total: 0,
+                    produced: vec![0; good::COUNT],
+                }
+            })
+            .collect();
+        let mut g = Game {
+            tick: 0,
+            rng: Rand16::new(Rand16::GAME_SEED),
+            world,
+            entities: Entities::default(),
+            sched: Scheduler::default(),
+            players,
+            cursor: 0,
+            requests: vec![Vec::new(); good::COUNT],
+            tiling: None,
+            rules: Some(rules),
+            script: crate::script::ScriptState::new(setup),
+            mil: Default::default(),
+            ai: Default::default(),
+            animals: Default::default(),
+            specialists: Default::default(),
+            squads: Default::default(),
+            spells: Default::default(),
+            work_offset: (0, 0),
+            prof: None,
+            veh: Default::default(),
+            dark: Default::default(),
+            explore: None,
+        };
+        g.init_nature();
+        g.rebuild_tiling();
+        for b in map.buildings()? {
+            g.place_finished_building(b.player, b.kind as u16, Pos::new(b.x as i32, b.y as i32));
+        }
+        for s in map.settlers()? {
+            if s.kind >= 200 {
+                // vehicle type = value − 200
+                let at = Pos::new(s.x as i32, s.y as i32);
+                g.add_vehicle(s.player, (s.kind - 200) as u8, at, -1);
+                continue;
+            }
+            if let Some(pos) = g.free_cell_near(Pos::new(s.x as i32, s.y as i32)) {
+                g.spawn_settler(s.player, s.kind as u16, pos);
+            }
+        }
+        for p in map.piles()? {
+            let pos = Pos::new(p.x as i32, p.y as i32);
+            if g.world.inside(pos) && g.world.pile[g.world.idx(pos)] == 0 {
+                g.create_pile(pos, p.good, p.amount.clamp(1, 8), PileRole::Storage, 0);
+            }
+        }
+        g.rebuild_tiling();
+        g.init_military(map);
+        g.init_dark();
+        g.script_init_alliances();
+        // run the script text (step 4), start resources of empty maps
+        // (step 6), economy set-up (7), start script (8).
+        g.script_load_map();
+        if map.chunk(wusel_formats::map::kind::SETTLERS).is_none()
+            && map.chunk(wusel_formats::map::kind::BUILDINGS).is_none()
+        {
+            g.script_start_resources();
+        }
+        g.initial_specialists();
+        g.initial_beds();
+        // computer slots get an AI (type 2 → level 1, 3 → 2)
+        if ai_slots {
+            g.ai_init_from_setup();
+        }
+        g.script_start();
+        Ok(g)
+    }
+
+    /// At game start each player gets up to 5 diggers and 5 builders if
+    /// tools are in stock.
+    fn initial_specialists(&mut self) {
+        use crate::ids::settler::{BUILDER, DIGGER};
+        for pi in 0..self.players.len() {
+            let player = pi as u8 + 1;
+            let count = |g: &Game, t: u16| {
+                g.entities
+                    .iter()
+                    .filter(|e| {
+                        e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == t)
+                    })
+                    .count() as i16
+            };
+            let stock = |g: &Game, good: u8| -> i16 {
+                g.entities
+                    .iter()
+                    .filter(|e| e.owner == player)
+                    .filter_map(|e| match &e.kind {
+                        Kind::Pile(p) if p.good == good => Some(p.amount as i16),
+                        _ => None,
+                    })
+                    .sum()
+            };
+            let d = (5 - count(self, DIGGER)).clamp(0, stock(self, good::SHOVEL));
+            let b = (5 - count(self, BUILDER)).clamp(0, stock(self, good::HAMMER));
+            self.players[pi].want_diggers = d;
+            self.players[pi].want_builders = b;
+        }
+    }
+
+    /// Wanted-conversion counter of a settler type (digger, builder, specialists 46..=50).
+    pub fn want_mut(&mut self, player: u8, stype: u16) -> Option<&mut i16> {
+        use crate::ids::settler::{BUILDER, DIGGER};
+        let p = self.player_mut(player)?;
+        match stype {
+            DIGGER => Some(&mut p.want_diggers),
+            BUILDER => Some(&mut p.want_builders),
+            46..=50 => p.want_special.get_mut(stype as usize - 46),
+            _ => None,
+        }
+    }
+
+    /// Number of settlers of `stype` a player owns.
+    pub fn count_settlers(&self, player: u8, stype: u16) -> usize {
+        self.entities
+            .iter()
+            .filter(|e| {
+                e.alive
+                    && e.owner == player
+                    && matches!(&e.kind, Kind::Settler(s) if s.stype == stype)
+            })
+            .count()
+    }
+
+    /// Initial free beds: 10·⌈carriers/10⌉ + 10.
+    fn initial_beds(&mut self) {
+        for pi in 0..self.players.len() {
+            let c = self.count_settlers(pi as u8 + 1, crate::ids::settler::CARRIER) as u32;
+            self.players[pi].beds += c.div_ceil(10) * 10 + 10;
+        }
+    }
+
+    /// Recompute caches that are not part of the saved state.
+    pub fn rebuild_derived(&mut self, rules: Arc<Rules>) {
+        self.rules = Some(rules);
+        self.rebuild_tiling();
+        self.rebuild_animal_index();
+    }
+
+    pub fn rebuild_tiling(&mut self) {
+        self.tiling = Some(Tiling::new(&self.world));
+    }
+
+    pub fn rules(&self) -> Arc<Rules> {
+        self.rules.clone().expect("rules loaded")
+    }
+
+    pub fn tiling(&self) -> &Tiling {
+        self.tiling.as_ref().expect("tiling built")
+    }
+
+    pub fn tribe_of(&self, player: u8) -> u8 {
+        self.players
+            .get(player.saturating_sub(1) as usize)
+            .map_or(0, |p| p.tribe)
+    }
+
+    pub fn player_mut(&mut self, player: u8) -> Option<&mut PlayerState> {
+        self.players.get_mut(player.saturating_sub(1) as usize)
+    }
+
+    pub fn eco_of(&self, p: Pos) -> u32 {
+        if self.world.inside(p) {
+            self.tiling().eco(&self.world, p)
+        } else {
+            0
+        }
+    }
+
+    /// Eco-sector an entity belongs to. Buildings use their door/flag cell
+    /// (the hotspot itself becomes blocked).
+    pub fn entity_eco(&self, id: Id) -> u32 {
+        let Some(e) = self.entities.get(id) else {
+            return 0;
+        };
+        if let Kind::Building(b) = &e.kind {
+            if let Some(info) = self.building_info(e.tribe, b.btype) {
+                let door = e.pos.offset(info.door.0, info.door.1);
+                let flag = e.pos.offset(info.flag.0, info.flag.1);
+                for c in [door, flag].into_iter().chain(
+                    crate::grid::DIRS
+                        .iter()
+                        .map(|&(dx, dy)| door.offset(dx, dy)),
+                ) {
+                    let eco = self.eco_of(c);
+                    if eco != 0 {
+                        return eco;
+                    }
+                }
+            }
+        }
+        self.eco_of(e.pos)
+    }
+
+    /// First free cell in spiral order around `p` (radius 15).
+    pub fn free_cell_near(&self, p: Pos) -> Option<Pos> {
+        crate::grid::Spiral::get()
+            .up_to(15)
+            .iter()
+            .map(|e| p.offset(e.dx as i32, e.dy as i32))
+            .find(|&c| self.world.inside(c) && self.world.free(c))
+    }
+
+    pub fn spawn_settler(&mut self, player: u8, stype: u16, pos: Pos) -> Option<Id> {
+        let tribe = self.tribe_of(player);
+        let mut s = Settler::new(stype);
+        s.from = pos;
+        s.idle_since = self.tick;
+        let id = self.entities.create(player, tribe, pos, Kind::Settler(s))?;
+        let i = self.world.idx(pos);
+        self.world.map_obj[i] = id;
+        let d = 1 + self.rng.modulo(4);
+        self.sched.register(id, d);
+        Some(id)
+    }
+
+    pub fn create_pile(
+        &mut self,
+        pos: Pos,
+        good: u8,
+        amount: u8,
+        role: PileRole,
+        building: Id,
+    ) -> Option<Id> {
+        let owner = self.world.owner_at(pos);
+        let id = self.entities.create(
+            owner,
+            self.tribe_of(owner),
+            pos,
+            Kind::Pile(Pile {
+                good,
+                amount,
+                leaving: 0,
+                coming: 0,
+                role,
+                building,
+            }),
+        )?;
+        let i = self.world.idx(pos);
+        self.world.pile[i] = id;
+        self.world.flags[i] |= flag::REPELLING;
+        self.world.set_move_class(pos, cost::REPELLED);
+        if matches!(
+            role,
+            PileRole::Production | PileRole::Anywhere | PileRole::Deliver
+        ) {
+            self.sched.register(id, 1 + self.rng.modulo(31));
+        }
+        Some(id)
+    }
+
+    pub fn remove_pile(&mut self, id: Id) {
+        let Some(e) = self.entities.get(id) else {
+            return;
+        };
+        let pos = e.pos;
+        let i = self.world.idx(pos);
+        if self.world.pile[i] == id {
+            self.world.pile[i] = 0;
+            self.world.flags[i] &= !flag::REPELLING;
+            self.world.set_move_class(pos, cost::NORMAL);
+        }
+        if let Some(e) = self.entities.get_mut(id) {
+            e.alive = false;
+        }
+        self.sched.bury(id);
+    }
+
+    pub fn apply(&mut self, issuer: u8, cmd: &Command) {
+        if issuer != 0 && cmd.player(self) != Some(issuer) {
+            return;
+        }
+        match *cmd {
+            Command::Wander { player, on } => {
+                for id in self.entities.ids() {
+                    let Some(e) = self.entities.get_mut(id) else {
+                        continue;
+                    };
+                    if e.owner != player {
+                        continue;
+                    }
+                    if let Kind::Settler(s) = &mut e.kind {
+                        s.wander = on;
+                        if !self.sched.is_registered(id) {
+                            self.sched.register(id, 1);
+                        }
+                    }
+                }
+            }
+            Command::Move { id, to } => {
+                let spec = self
+                    .entities
+                    .settler(id)
+                    .is_some_and(|s| crate::specialists::is_specialist(s.stype));
+                if spec {
+                    let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                    self.order_specialists(owner, &[id], to);
+                } else if self.unit(id).is_some() {
+                    let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                    self.apply_military(&Command::MoveUnits {
+                        player: owner,
+                        ids: vec![id],
+                        to,
+                        flags: 0,
+                    });
+                } else if self.entities.vehicle(id).is_some() {
+                    let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                    self.apply_vehicle(&Command::MoveVehicles {
+                        player: owner,
+                        ids: vec![id],
+                        to,
+                    });
+                } else if let Some(s) = self.entities.settler_mut(id) {
+                    s.activity = Activity::GoTo { to, enter: false };
+                    s.walker.go(to, crate::walk::wflag::CLOSE_ENOUGH);
+                    self.sched.register(id, 1);
+                }
+            }
+            Command::Build { player, btype, at } => {
+                self.place_site(player, btype, at);
+            }
+            Command::Demolish { id } => self.demolish_cmd(id),
+            Command::SitePriority { id } => self.toggle_site_priority(id),
+            Command::FoundSettlement { id } => {
+                let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                self.found_settlement(owner, id)
+            }
+            Command::MorphFoundationCart { id } => self.morph_foundation_cart(id),
+            Command::SetWorking { id, on } => {
+                if let Some(b) = self.entities.building_mut(id) {
+                    b.working = on;
+                }
+                if !on {
+                    // a stopped building's requests are removed
+                    for r in &mut self.requests {
+                        r.retain(|&b| b != id);
+                    }
+                }
+            }
+            Command::WantSpecialists {
+                player,
+                stype,
+                delta,
+            } => {
+                if let Some(w) = self.want_mut(player, stype) {
+                    *w = w.saturating_add(delta);
+                }
+            }
+            Command::SetStorageAccept { id, good, on } => {
+                if (good as usize) < good::COUNT && good != 0 {
+                    if let Some(b) = self.entities.building_mut(id) {
+                        if on {
+                            b.accept |= 1 << good;
+                        } else {
+                            b.accept &= !(1 << good);
+                        }
+                    }
+                }
+            }
+            Command::SetToolOrder {
+                player,
+                good,
+                count,
+            } => {
+                if let Some(o) = self
+                    .player_mut(player)
+                    .and_then(|p| p.tool_orders.get_mut(good as usize))
+                {
+                    *o = count.min(100);
+                }
+            }
+            Command::SetWeaponOrder {
+                player,
+                good,
+                count,
+            } => {
+                if let Some(o) = self
+                    .player_mut(player)
+                    .and_then(|p| p.weapon_orders.get_mut(good as usize))
+                {
+                    *o = count.min(100);
+                }
+            }
+            Command::SetWeaponPercent {
+                player,
+                good,
+                percent,
+            } => {
+                if let Some(o) = self
+                    .player_mut(player)
+                    .and_then(|p| p.weapon_pct.get_mut(good as usize))
+                {
+                    *o = percent.min(100);
+                }
+            }
+            Command::SetAutoWeapons { player, on } => {
+                if let Some(p) = self.player_mut(player) {
+                    p.auto_weapons = on;
+                }
+            }
+            Command::SetSupplyWeight {
+                player,
+                btype,
+                good,
+                weight,
+            } => {
+                if let Some(p) = self.player_mut(player) {
+                    p.supply.insert((btype, good), weight.min(100));
+                }
+            }
+            Command::MoveTransportPriority { player, good, to } => {
+                if let Some(p) = self.player_mut(player) {
+                    move_priority(&mut p.transport, good, to);
+                }
+            }
+            Command::SetMinCarriers { player, count } => {
+                let carriers = self.count_settlers(player, crate::ids::settler::CARRIER) as u16;
+                if let Some(p) = self.player_mut(player) {
+                    let mut n = count.clamp(5, 999);
+                    if n > carriers {
+                        n = carriers.max(5);
+                    }
+                    p.min_carriers = n;
+                }
+            }
+            Command::SetWorkArea { id, at } => {
+                let pos = self.entities.get(id).map(|e| e.pos);
+                if let (Some(pos), Some(b)) = (pos, self.entities.building_mut(id)) {
+                    if pos.dist(at) <= 40 {
+                        b.work_center = (at.x - pos.x, at.y - pos.y);
+                        b.search = [(0, 0); 2];
+                    }
+                }
+            }
+            Command::MoveUnits {
+                player,
+                ref ids,
+                to,
+                ..
+            } => {
+                // specialists in the selection get a specialist order
+                let spec: Vec<Id> = ids
+                    .iter()
+                    .copied()
+                    .filter(|&i| {
+                        self.entities
+                            .settler(i)
+                            .is_some_and(|s| crate::specialists::is_specialist(s.stype))
+                    })
+                    .collect();
+                if !spec.is_empty() {
+                    self.order_specialists(player, &spec, to);
+                }
+                self.apply_military(cmd);
+            }
+            Command::TowerCommand { .. }
+            | Command::RecruitOrder { .. }
+            | Command::SetGroup { .. }
+            | Command::CastSpell { .. }
+            | Command::SetAlliance { .. }
+            | Command::SetFightingStrength { .. } => self.apply_military(cmd),
+            Command::SetAi { player, level } => self.set_ai(player, level),
+            Command::MoveSpecialists {
+                player,
+                ref ids,
+                to,
+            } => self.order_specialists(player, ids, to),
+            Command::DismissSpecialists { player, ref ids } => {
+                self.dismiss_specialists(player, ids)
+            }
+            Command::WorkshopOrder { .. }
+            | Command::MoveVehicles { .. }
+            | Command::VehicleAttack { .. }
+            | Command::StopVehicles { .. }
+            | Command::SetVehicleAutoAmmo { .. }
+            | Command::RequestAmmo { .. }
+            | Command::DestroyVehicle { .. }
+            | Command::BoardFerry { .. }
+            | Command::UnloadFerry { .. }
+            | Command::SetTradeTarget { .. }
+            | Command::SetTradeOrder { .. } => self.apply_vehicle(cmd),
+            Command::DarkTempleOrder { .. }
+            | Command::DarkWork { .. }
+            | Command::DarkBoard { .. }
+            | Command::DarkFly { .. }
+            | Command::DarkUnload { .. }
+            | Command::DarkShamanCast { .. } => self.apply_dark(cmd),
+        }
+    }
+
+    /// Run one tick with the commands scheduled for it, as (issuer, command).
+    pub fn step(&mut self, commands: &[(u8, Command)]) {
+        let mut t = self.prof.is_some().then(std::time::Instant::now);
+        let mut mark = |g: &mut Game, phase: usize| {
+            if let (Some(t0), Some(p)) = (t.as_mut(), g.prof.as_mut()) {
+                let now = std::time::Instant::now();
+                p[phase] += now - *t0;
+                *t0 = now;
+            }
+        };
+        self.tick = self.tick.wrapping_add(1);
+        for (p, c) in commands {
+            self.apply(*p, c);
+        }
+        // commands issued by computer players in the previous tick
+        if !self.ai.queue.is_empty() {
+            for (p, c) in std::mem::take(&mut self.ai.queue) {
+                self.apply(p, &c);
+            }
+        }
+        mark(self, 0);
+        self.military_tick();
+        mark(self, 1);
+        self.squads_tick();
+        self.spells_tick();
+        mark(self, 2);
+        self.vehicles_tick();
+        mark(self, 3);
+        self.dark_tick();
+        mark(self, 4);
+        while let Some(id) = self.sched.pop() {
+            self.update_entity(id);
+        }
+        for id in self.sched.finish_tick() {
+            self.entities.destroy(id);
+        }
+        mark(self, 5);
+        if self.tick % 16 == 15 {
+            self.economy_pass();
+        }
+        if self.tick % 32 == 0 {
+            self.update_strikes();
+        }
+        mark(self, 6);
+        self.specialists_tick();
+        self.world_cursor();
+        mark(self, 7);
+        // step 2: computer players
+        self.ai_update();
+        mark(self, 8);
+        // step 4 (after logic, AI and tiling).
+        self.explore_update();
+        self.script_update();
+        mark(self, 9);
+        // animals after the script update
+        self.animals_tick();
+        mark(self, 10);
+    }
+
+    /// Exploration tracking for `Game.IsAlmostAllLandExplored`.
+    fn explore_update(&mut self) {
+        if !self.script.land_explored_check {
+            return;
+        }
+        let mut f = match self.explore.take() {
+            Some(f) => f,
+            None => Box::new(crate::fog::Fog::new(self, 1)),
+        };
+        f.allies_reveal = !self.script.allies_dont_reveal_fog;
+        f.update(self);
+        self.explore = Some(f);
+    }
+
+    /// World-time cursor: roads fade; fish migrate; one RNG draw per
+    /// visited cell: geologist signs vanish with 7 %, ripe crops rot
+    /// with 12 % per visit.
+    fn world_cursor(&mut self) {
+        let n = self.world.size as u32;
+        let cells = n * n;
+        let rot = 12 * 65536 / 100;
+        let sign = 7 * 65536 / 100;
+        for _ in 0..(cells / 2000) {
+            self.cursor = (self.cursor + 13) % cells;
+            let i = self.cursor as usize;
+            self.world.decrease_walk_count(i);
+            self.migrate_fish(i);
+            let r = self.rng.next();
+            if self.world.deco[i] != 0 {
+                if crate::specialists::is_sign(self.world.deco[i]) {
+                    if r < sign {
+                        self.remove_sign(i);
+                    }
+                } else if r < rot {
+                    self.rot_crop(i);
+                }
+            }
+        }
+    }
+
+    fn update_entity(&mut self, id: Id) {
+        let Some(e) = self.entities.get(id) else {
+            return;
+        };
+        if !e.alive {
+            return;
+        }
+        if self.prof.is_some() {
+            let l = match &e.kind {
+                Kind::Settler(s) => {
+                    let a = format!("{:?}", s.activity);
+                    let n = a.find(['(', ' ', '{']).unwrap_or(a.len());
+                    format!("settler {} {}", s.stype, &a[..n])
+                }
+                Kind::Vehicle(_) => "vehicle".into(),
+                _ => "other".into(),
+            };
+            crate::path::LABEL.with(|c| *c.borrow_mut() = l);
+        }
+        match e.kind {
+            Kind::Settler(_) => self.update_settler(id),
+            Kind::Building(_) => self.update_building(id),
+            Kind::Pile(_) => self.update_pile(id),
+            Kind::Deco(_) => self.update_deco(id),
+            Kind::Vehicle(_) => self.update_vehicle(id),
+        }
+    }
+
+    /// Deterministic state hash for desync detection.
+    pub fn state_hash(&self) -> u64 {
+        let bytes = bincode::serialize(self).expect("serialize game");
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h
+    }
+}

@@ -1,0 +1,138 @@
+//! Two-process multiplayer test over plain UDP, headless.
+//!   udp_duel host <map> [ticks] [port]      # prints PORT <n>
+//!   udp_duel join <addr:port> [ticks]
+//! Both sides run the game to tick `ticks` (default 400) and print the
+//! state hash every 32 ticks and at the end; the hashes must match.
+
+use std::time::{Duration, Instant};
+use wusel_formats::map::MapFile;
+use wusel_game::game::{Command, Game, MS_PER_TICK};
+use wusel_net::lockstep::{GuestSession, HASH_INTERVAL, Host};
+use wusel_net::transport::Link;
+use wusel_net::udp::{Advert, UdpGuest, UdpHost};
+
+fn rules() -> anyhow::Result<std::sync::Arc<wusel_game::rules::Rules>> {
+    let dir = wusel_formats::install::find().ok_or_else(|| anyhow::anyhow!("no game data found"))?;
+    Ok(std::sync::Arc::new(wusel_game::rules::Rules::load(&dir, true)?))
+}
+
+fn main() -> anyhow::Result<()> {
+    env_logger::init();
+    let args: Vec<String> = std::env::args().collect();
+    let ticks: u32 = args.get(3).map(|s| s.parse()).transpose()?.unwrap_or(400);
+    match args.get(1).map(String::as_str) {
+        Some("host") => {
+            let port: u16 = args.get(4).map(|s| s.parse()).transpose()?.unwrap_or(0);
+            let mut t = UdpHost::bind(port, "duel-host", "duel-host-id")?;
+            t.set_advert(Some(Advert {
+                name: "udp duel".into(),
+                map: args[2].clone(),
+                players: 1,
+                max_players: 2,
+            }));
+            println!("PORT {}", t.local_port());
+            for e in t.take_events() {
+                eprintln!("{e:?}");
+            }
+            let map = MapFile::open(std::path::Path::new(&args[2]))?;
+            let game = Game::from_map(&map, rules()?)?;
+            let mut host = Host::new(t, game, 1, vec![2, 3, 4]);
+            let mut acc = 0u32;
+            let mut last = Instant::now();
+            let mut started = false;
+            loop {
+                host.poll();
+                if !started && host.guest_players().is_empty() {
+                    std::thread::sleep(Duration::from_millis(10));
+                    last = Instant::now();
+                    continue;
+                }
+                if !started {
+                    host.command(Command::Wander {
+                        player: 1,
+                        on: true,
+                    });
+                    started = true;
+                }
+                acc += last.elapsed().as_millis() as u32;
+                last = Instant::now();
+                while acc >= MS_PER_TICK && host.can_tick() && host.game.tick < ticks {
+                    acc -= MS_PER_TICK;
+                    host.tick();
+                    if host.game.tick % HASH_INTERVAL == 0 {
+                        println!(
+                            "tick {} hash {:016x} delay {} rtt {:?}",
+                            host.game.tick,
+                            host.game.state_hash(),
+                            host.delay,
+                            host.guest_players()
+                                .first()
+                                .and_then(|(p, _)| wusel_net::transport::Transport::rtt_ms(&host.transport, *p))
+                        );
+                    }
+                }
+                if host.game.tick >= ticks {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            // the guest needs the last bundles; keep the link up a moment
+            let end = Instant::now() + Duration::from_secs(3);
+            while Instant::now() < end {
+                host.poll();
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            println!(
+                "final tick {} hash {:016x} desyncs {} resyncs {}",
+                host.game.tick,
+                host.game.state_hash(),
+                host.desyncs,
+                host.resyncs
+            );
+        }
+        Some("join") => {
+            let addr: std::net::SocketAddr = args[2].parse()?;
+            let identity = format!("duel-guest-{}", std::process::id());
+            let t = UdpGuest::connect(addr, "duel-guest", &identity, Duration::from_secs(10))?;
+            let host_peer = t.host_peer().expect("connected");
+            let mut g = GuestSession::new(t, host_peer, "udp_duel", rules()?);
+            let mut asked = false;
+            let deadline = Instant::now() + Duration::from_secs(ticks as u64 * MS_PER_TICK as u64 / 1000 + 60);
+            while g.game.as_ref().is_none_or(|gm| gm.tick < ticks) && Instant::now() < deadline {
+                g.poll();
+                if let Some(r) = &g.kicked {
+                    anyhow::bail!("kicked: {r}");
+                }
+                if g.game.is_some() && !asked {
+                    let p = g.player;
+                    g.command(Command::Wander {
+                        player: p,
+                        on: true,
+                    });
+                    asked = true;
+                }
+                while g.game.as_ref().is_some_and(|gm| gm.tick < ticks) && g.try_tick() {
+                    let gm = g.game.as_ref().unwrap();
+                    if gm.tick % HASH_INTERVAL == 0 {
+                        println!(
+                            "tick {} hash {:016x} (player {})",
+                            gm.tick,
+                            gm.state_hash(),
+                            g.player
+                        );
+                    }
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            let gm = g.game.as_ref().expect("got a game");
+            println!(
+                "final tick {} hash {:016x} resyncs {}",
+                gm.tick,
+                gm.state_hash(),
+                g.resyncs
+            );
+        }
+        _ => anyhow::bail!("usage: udp_duel host <map> [ticks] [port] | udp_duel join <addr:port> [ticks]"),
+    }
+    Ok(())
+}

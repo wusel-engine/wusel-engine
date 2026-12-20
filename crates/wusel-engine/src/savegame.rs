@@ -1,0 +1,263 @@
+//! Savegames: a compressed snapshot of the whole game state (the same data
+//! multiplayer uses for resyncs), with the rules hash and texture set.
+
+use anyhow::{Context, Result, bail};
+use wusel_game::game::Game;
+use wusel_game::rules::Rules;
+use std::path::Path;
+use std::sync::Arc;
+
+/// Files written up to 0.2.22: no format version; their layout is found
+/// by trying the stored ones (`wusel_game::save_layout`).
+const MAGIC_V1: &[u8; 8] = b"S4SAVE01";
+/// Since 0.2.23: rules hash, texture set, [`wusel_game::SAVE_FORMAT`] and the
+/// version of the game that wrote it.
+const MAGIC: &[u8; 8] = b"S4SAVE02";
+
+/// File extension of savegames.
+pub const EXT: &str = "s4save";
+
+/// Save slot path for a player-chosen name (characters that are not safe
+/// in file names on Linux and Windows become `_`).
+pub fn path_for(name: &str) -> std::path::PathBuf {
+    let clean: String = name
+        .trim()
+        .chars()
+        .map(|c| {
+            if c.is_control() || "/\\:*?\"<>|".contains(c) {
+                '_'
+            } else {
+                c
+            }
+        })
+        .take(60)
+        .collect();
+    let clean = clean.trim_matches('.').trim();
+    let clean = if clean.is_empty() { "savegame" } else { clean };
+    crate::paths::saves_dir().join(format!("{clean}.{EXT}"))
+}
+
+/// Name shown in the save lists: the file name without extension.
+pub fn display_name(path: &Path) -> String {
+    path.file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+pub fn save(path: &Path, game: &Game, texture_set: u32) -> Result<()> {
+    let body = wusel_net::lockstep::game_bytes(game);
+    let mut out = Vec::with_capacity(body.len() + 24);
+    out.extend_from_slice(MAGIC);
+    out.extend_from_slice(&game.rules().hash.to_le_bytes());
+    out.extend_from_slice(&texture_set.to_le_bytes());
+    out.extend_from_slice(&wusel_game::SAVE_FORMAT.to_le_bytes());
+    let version = env!("CARGO_PKG_VERSION").as_bytes();
+    out.push(version.len() as u8);
+    out.extend_from_slice(version);
+    out.extend_from_slice(&body);
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, out)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+pub fn load(path: &Path, rules: Arc<Rules>) -> Result<(Game, u32)> {
+    let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    if d.len() < 20 || (&d[..8] != MAGIC && &d[..8] != MAGIC_V1) {
+        bail!("not a savegame: {}", path.display());
+    }
+    let hash = u64::from_le_bytes(d[8..16].try_into().unwrap());
+    if hash != rules.hash {
+        log::warn!("savegame was made with different game data (rules hash differs)");
+    }
+    let texture_set = u32::from_le_bytes(d[16..20].try_into().unwrap());
+    let (format, body) = if &d[..8] == MAGIC {
+        let format = d.get(20..24).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
+        let n = d.get(24).map_or(0, |&n| n as usize);
+        let (Some(format), Some(version)) = (format, d.get(25..25 + n)) else {
+            bail!("savegame is cut short (an incomplete copy?)");
+        };
+        if format > wusel_game::SAVE_FORMAT {
+            bail!(
+                "this savegame was made with a newer version ({}); this is {}: update the game to load it",
+                String::from_utf8_lossy(version),
+                env!("CARGO_PKG_VERSION")
+            );
+        }
+        (format, &d[25 + n..])
+    } else {
+        // written up to 0.2.22: any of the old layouts
+        (0, &d[20..])
+    };
+    let mut game = match wusel_net::lockstep::game_from_save(body, format, rules) {
+        Ok((game, None)) => game,
+        Ok((game, Some(from))) => {
+            log::info!("savegame converted from the layout of {}", from.versions);
+            game
+        }
+        Err(e) => {
+            log::warn!("savegame {}: {e}", path.display());
+            bail!("this savegame cannot be read (damaged, or made with a version this one does not know)");
+        }
+    };
+    // FIRST_TICK_OF_NEW_OR_LOADED_GAME on the next tick.
+    game.script_loaded_from_save();
+    Ok((game, texture_set))
+}
+
+const NET_MAGIC: &[u8; 8] = b"S4MPSV01";
+
+/// Network game save: the roster (who sits where, by account) followed by
+/// a normal savegame, so any of its players can host it again.
+pub fn save_network(
+    path: &Path,
+    game: &Game,
+    texture_set: u32,
+    roster: &wusel_net::msg::Roster,
+) -> Result<()> {
+    let tmp = path.with_extension("part");
+    save(&tmp, game, texture_set)?;
+    let inner = std::fs::read(&tmp)?;
+    let r = bincode::serialize(roster)?;
+    let mut out = Vec::with_capacity(inner.len() + r.len() + 12);
+    out.extend_from_slice(NET_MAGIC);
+    out.extend_from_slice(&(r.len() as u32).to_le_bytes());
+    out.extend_from_slice(&r);
+    out.extend_from_slice(&inner);
+    std::fs::write(&tmp, out)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+pub fn load_network(path: &Path, rules: Arc<Rules>) -> Result<(Game, u32, wusel_net::msg::Roster)> {
+    let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    if d.len() < 12 || &d[..8] != NET_MAGIC {
+        bail!("not a network savegame: {}", path.display());
+    }
+    let n = u32::from_le_bytes(d[8..12].try_into().unwrap()) as usize;
+    let raw = d.get(12..12 + n).context("corrupt savegame")?;
+    // 0.2.41 and older saved the roster without members/archon
+    let roster: wusel_net::msg::Roster = match bincode::deserialize(raw) {
+        Ok(r) => r,
+        Err(_) => bincode::deserialize::<wusel_net::msg::RosterV1>(raw)?.into(),
+    };
+    let tmp = path.with_extension("part");
+    std::fs::write(&tmp, &d[12 + n..])?;
+    let r = load(&tmp, rules);
+    let _ = std::fs::remove_file(&tmp);
+    let (game, ts) = r?;
+    Ok((game, ts, roster))
+}
+
+/// Folder of network game saves.
+pub fn network_dir() -> std::path::PathBuf {
+    crate::paths::saves_dir().join("network")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Saves of another layout say which version made them, not "corrupt".
+    #[test]
+    fn other_versions_are_named() {
+        let Some(d) = wusel_formats::install::find() else {
+            return;
+        };
+        let rules = Arc::new(Rules::load(&d, false).unwrap());
+        let map = wusel_formats::map::MapFile::open(&d.join("Map/Campaign/roman01.map")).unwrap();
+        let g = Game::from_map(&map, rules.clone()).unwrap();
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
+        let path = dir.join("versions.s4save");
+        save(&path, &g, 2).unwrap();
+        let cur = std::fs::read(&path).unwrap();
+        let err = |b: &[u8]| {
+            std::fs::write(&path, b).unwrap();
+            format!("{:#}", load(&path, rules.clone()).err().expect("must not load"))
+        };
+        // a newer layout
+        let mut newer = cur.clone();
+        newer[20..24].copy_from_slice(&(wusel_game::SAVE_FORMAT + 1).to_le_bytes());
+        newer.splice(24..25 + cur[24] as usize, [5u8].into_iter().chain(*b"9.9.9"));
+        assert!(err(&newer).contains("newer version (9.9.9)"), "{}", err(&newer));
+        // an unversioned (0.2.22 or older) file whose body does not fit
+        let mut old = MAGIC_V1.to_vec();
+        old.extend_from_slice(&cur[8..20]);
+        old.extend_from_slice(&wusel_net::lockstep::game_bytes(&g)[..100]);
+        assert!(err(&old).contains("cannot be read"), "{}", err(&old));
+        // an unversioned file of the current layout still loads
+        let mut v1 = MAGIC_V1.to_vec();
+        v1.extend_from_slice(&cur[8..20]);
+        v1.extend_from_slice(&cur[25 + cur[24] as usize..]);
+        std::fs::write(&path, &v1).unwrap();
+        assert!(load(&path, rules).is_ok());
+    }
+
+    /// States written by older releases (`.state/save-fixtures/<version>-<map>.bin`,
+    /// uncompressed bincode made by that release's own code) load and run on.
+    #[test]
+    fn old_releases_load() {
+        let Some(d) = wusel_formats::install::find() else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../.state/save-fixtures");
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            return;
+        };
+        let rules = Arc::new(Rules::load(&d, false).unwrap());
+        let mut files: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        files.sort();
+        let out = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
+        std::fs::create_dir_all(&out).unwrap();
+        for f in files {
+            let raw = std::fs::read(&f).unwrap();
+            let mut file = MAGIC_V1.to_vec();
+            file.extend_from_slice(&rules.hash.to_le_bytes());
+            file.extend_from_slice(&2u32.to_le_bytes());
+            file.extend_from_slice(&wusel_net::msg::compress(&raw));
+            let path = out.join("old-release.s4save");
+            std::fs::write(&path, &file).unwrap();
+            let (mut g, _) = load(&path, rules.clone())
+                .unwrap_or_else(|e| panic!("{}: {e:#}", f.display()));
+            for _ in 0..500 {
+                g.step(&[]);
+            }
+            // and it saves and loads again in the current format
+            save(&path, &g, 2).unwrap();
+            let (h, _) = load(&path, rules.clone()).unwrap();
+            assert_eq!(g.state_hash(), h.state_hash(), "{}", f.display());
+            eprintln!("{}: ok", f.display());
+        }
+    }
+
+    #[test]
+    fn save_load_roundtrip() {
+        let Some(d) = wusel_formats::install::find() else {
+            return;
+        };
+        let rules = Arc::new(Rules::load(&d, false).unwrap());
+        let map = wusel_formats::map::MapFile::open(&d.join("Map/Campaign/roman01.map")).unwrap();
+        let mut g = Game::from_map(&map, rules.clone()).unwrap();
+        for _ in 0..200 {
+            g.step(&[]);
+        }
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
+        let path = dir.join("roundtrip.s4save");
+        save(&path, &g, 2).unwrap();
+        let (mut h, ts) = load(&path, rules).unwrap();
+        assert_eq!(ts, 2);
+        assert_eq!(g.state_hash(), h.state_hash());
+        for _ in 0..200 {
+            g.step(&[]);
+            h.step(&[]);
+        }
+        assert_eq!(g.state_hash(), h.state_hash());
+        eprintln!(
+            "save size {} bytes",
+            std::fs::metadata(&path).unwrap().len()
+        );
+    }
+}

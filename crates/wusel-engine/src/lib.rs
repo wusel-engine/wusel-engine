@@ -1,0 +1,3533 @@
+//! The game client.
+
+#[cfg(target_os = "android")]
+pub mod android;
+#[macro_use]
+pub mod tr;
+pub mod fps;
+pub mod replay;
+pub mod audio;
+pub mod camera;
+pub mod campaign;
+pub mod crash;
+pub mod cursor;
+pub mod game_flow;
+pub mod gpu;
+pub mod landscape;
+pub mod menu;
+pub mod mil_view;
+pub mod minimap;
+pub mod lan;
+pub mod online;
+pub mod platform;
+pub mod input;
+pub mod netui;
+pub mod notice;
+pub mod options;
+pub mod settings_ui;
+pub mod objects;
+pub mod painter;
+#[cfg(not(target_os = "android"))]
+pub mod pad;
+pub mod split;
+pub mod paths;
+pub mod savegame;
+pub mod scene;
+pub mod session;
+pub mod settings;
+pub mod shot;
+pub mod spmenu;
+pub mod sprite;
+pub mod text;
+pub mod touch;
+pub mod ui;
+pub mod updater;
+pub mod upscale;
+pub mod whatsnew;
+pub mod video;
+
+use anyhow::{Context, Result};
+use gpu::Gpu;
+use wusel_formats::install;
+use wusel_game::game::Command;
+use scene::Scene;
+use std::path::PathBuf;
+use std::sync::Arc;
+use winit::application::ApplicationHandler;
+use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{Window, WindowId};
+
+pub struct Args {
+    map: PathBuf,
+    shot: Option<PathBuf>,
+    size: (u32, u32),
+    center: Option<[f32; 2]>,
+    zoom: f32,
+    ticks: u32,
+    wander: bool,
+    build: Vec<String>,
+    host: bool,
+    join: Option<String>,
+    headless: Option<u64>,
+    select: Option<String>,
+    load: Option<PathBuf>,
+    /// What a launcher asked for (join its game, host).
+    pub intent: Option<menu::LaunchIntent>,
+    /// A map/host/join/load was given: skip the menu.
+    pub explicit: bool,
+    /// Start fullscreen (`--fullscreen`/`--windowed`, the setting, Gaming Mode).
+    fullscreen: bool,
+    /// The platform starts this game straight away (`platform::Start`).
+    start_launch: Option<spmenu::Launch>,
+    /// `load` is a game the platform resumes (on failure it starts anew).
+    resume: bool,
+    /// Watch this replay (`--replay <file>`).
+    replay: Option<PathBuf>,
+    /// Play on from `replay` at this tick: the seat choice opens there
+    /// (`--resume-tick <n>`).
+    resume_tick: Option<u64>,
+    /// Watch a game as a spectator (`--watch <room code>`).
+    watch: Option<String>,
+}
+
+#[cfg_attr(target_os = "android", allow(dead_code))]
+fn parse_args() -> Result<Args> {
+    parse_args_from(std::env::args().skip(1))
+}
+
+/// The options from a list of arguments (Android has none of its own).
+pub fn parse_args_from(args: impl Iterator<Item = String>) -> Result<Args> {
+    let args: Vec<String> = args.collect();
+    let platform = platform::get();
+    let start = platform.start(&args);
+    let intent = start.intent;
+    let mut map = None;
+    let mut shot = None;
+    // the window size a launcher chose, else 1600×900
+    let mut size = platform.defaults().size.unwrap_or((1600, 900));
+    let mut center = None;
+    let mut zoom = 1.0;
+    let mut ticks = 0;
+    let mut wander = false;
+    let mut build = Vec::new();
+    let mut host = false;
+    let mut headless = None;
+    let mut select = None;
+    let mut load = None;
+    let mut join = None;
+    let mut fullscreen = None;
+    let mut resume_tick = None;
+    let mut watch = None;
+    if start.replay_tick.is_some() {
+        resume_tick = start.replay_tick;
+    }
+    let mut replay = start.replay;
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
+        if let Some(takes_value) = platform.own_arg(&a) {
+            if takes_value {
+                it.next();
+            }
+            continue;
+        }
+        match a.as_str() {
+            "--shot" => shot = Some(PathBuf::from(it.next().context("--shot <png>")?)),
+            "--size" => {
+                let v = it.next().context("--size WxH")?;
+                let (w, h) = v.split_once('x').context("--size WxH")?;
+                size = (w.parse()?, h.parse()?);
+            }
+            "--center" => {
+                let v = it.next().context("--center X,Y (map coords)")?;
+                let (x, y) = v.split_once(',').context("--center X,Y")?;
+                center = Some([x.parse()?, y.parse()?]);
+            }
+            "--zoom" => zoom = it.next().context("--zoom F")?.parse()?,
+            "--ticks" => ticks = it.next().context("--ticks N")?.parse()?,
+            "--wander" => wander = true,
+            "--host" => host = true,
+            "--fullscreen" => fullscreen = Some(true),
+            "--windowed" => fullscreen = Some(false),
+            "--replay" => replay = Some(PathBuf::from(it.next().context("--replay FILE")?)),
+            "--resume-tick" => resume_tick = Some(it.next().context("--resume-tick N")?.parse()?),
+            "--watch" => watch = Some(it.next().context("--watch CODE")?),
+            "--load" => load = Some(PathBuf::from(it.next().context("--load FILE")?)),
+            "--select" => select = Some(it.next().context("--select BUILDING_NAME")?),
+            "--headless" => headless = Some(it.next().context("--headless SECONDS")?.parse()?),
+            "--join" => join = Some(it.next().context("--join CODE")?),
+            "--build" => build.push(it.next().context("--build BUILDING_NAME")?),
+            "--audio-test" => {
+                let data = install::find().context("game data not found; set WUSEL_DATA")?;
+                audio::self_test(&data)?;
+                std::process::exit(0);
+            }
+            _ => map = Some(PathBuf::from(a)),
+        }
+    }
+    // the platform starts a game itself (resumed, or new with its settings)
+    let mut start_launch = None;
+    let mut resume = false;
+    if intent.is_none() && replay.is_none() && map.is_none() && load.is_none() && !host && join.is_none() {
+        if let Some(p) = start.load {
+            log::info!("platform: resuming {}", p.display());
+            load = Some(p);
+            resume = start.resume;
+        } else if let Some(l) = start.launch {
+            log::info!("platform: new game on {}", l.map.display());
+            map = Some(l.map.clone());
+            start_launch = Some(l);
+        }
+    }
+    if shot.is_some() || headless.is_some() {
+        // test runs leave no replays behind
+        replay::set_recording(false);
+    }
+    let explicit = map.is_some()
+        || replay.is_some()
+        || watch.is_some()
+        || host
+        || join.is_some()
+        || load.is_some()
+        || shot.is_some()
+        || headless.is_some();
+    let map = match map {
+        Some(m) => m,
+        // without game data the window shows how to provide it
+        None => install::find()
+            .map(|d| d.join("Map/Campaign/roman01.map"))
+            .unwrap_or_default(),
+    };
+    Ok(Args {
+        map,
+        shot,
+        size,
+        center,
+        zoom,
+        ticks,
+        wander,
+        build,
+        host,
+        join,
+        headless,
+        select,
+        intent,
+        load,
+        explicit,
+        fullscreen: fullscreen.unwrap_or_else(default_fullscreen),
+        start_launch,
+        resume,
+        replay,
+        resume_tick,
+        watch,
+    })
+}
+
+/// Fullscreen unless asked otherwise: in the Steam Deck's Gaming Mode (where
+/// a window makes no sense), or when the player chose it (F11, Back).
+fn default_fullscreen() -> bool {
+    #[cfg(not(target_os = "android"))]
+    if pad::gaming_mode() {
+        return true;
+    }
+    settings::get()
+        .fullscreen
+        .or(platform::get().defaults().fullscreen)
+        .unwrap_or(true)
+}
+
+/// The settings changed the window: resizing as the options say, and
+/// fullscreen when it was switched.
+fn apply_display(r: &Running, fullscreen: Option<bool>) {
+    if cfg!(target_os = "android") {
+        return;
+    }
+    if let Some(on) = fullscreen.filter(|&on| on != r.window.fullscreen().is_some()) {
+        r.window.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
+    }
+    r.window.set_resizable(options::on("resizable_window"));
+}
+
+/// F11 / the pad's Back button: fullscreen on or off, kept for next time.
+pub fn toggle_fullscreen(r: &Running) {
+    if cfg!(target_os = "android") {
+        return;
+    }
+    let on = r.window.fullscreen().is_none();
+    log::info!("fullscreen: {on}");
+    r.window
+        .set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
+    settings::update(|s| s.fullscreen = Some(on));
+}
+
+/// Military view (fog, selection) for the scene's current player.
+fn view_for(scene: &Scene) -> mil_view::MilView {
+    mil_view::MilView::new(scene.game(), scene.player)
+}
+
+/// Offscreen test set-ups (`WUSEL_DEBUG_SPAWN`, items separated by `;`):
+/// `v<type>` vehicle, `b<NAME>` finished building (`BUILDING_` omitted),
+/// `s<type>` settler (soldiers become units), `k` manakopter, `a<species>`
+/// animal, `g<NAME>:<n>` goods; each optionally `@x,y` (else near the
+/// player's start), `:p<player>`, `:a<ammo>` (vehicles). `c<cmd>` runs a
+/// command on the newest spawned entity: `cwork:<type>:<n>` workshop order,
+/// `ctrade:<GOOD>:<n>` export order, `ctarget` trade target = previous
+/// building. Returns the first spawn position.
+fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
+    use wusel_game::grid::{Pos, Spiral};
+    let local = scene.player;
+    let game = scene.session.game_mut()?;
+    game.ensure_water();
+    log::info!(
+        "spawn: player tribes {:?}",
+        game.players.iter().map(|p| p.tribe).collect::<Vec<_>>()
+    );
+    let mut first = None;
+    let mut spawned: Vec<u16> = Vec::new();
+    for item in list.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        let mut parts = item.split(':');
+        let head = parts.next().unwrap_or("");
+        let (head, at) = match head.split_once('@') {
+            Some((h, xy)) => {
+                let (x, y) = xy.split_once(',').unwrap_or(("0", "0"));
+                (
+                    h,
+                    Some(Pos::new(x.parse().unwrap_or(0), y.parse().unwrap_or(0))),
+                )
+            }
+            None => (head, None),
+        };
+        let mut player = local;
+        let mut ammo = 16u16;
+        let rest: Vec<&str> = parts.collect();
+        for r in &rest {
+            if let Some(p) = r.strip_prefix('p').and_then(|p| p.parse().ok()) {
+                player = p;
+            } else if let Some(a) = r.strip_prefix('a').and_then(|a| a.parse().ok()) {
+                ammo = a;
+            }
+        }
+        let start = game
+            .players
+            .get(player.saturating_sub(1) as usize)
+            .map_or(Pos::new(game.world.size / 2, game.world.size / 2), |p| {
+                p.start
+            });
+        let near = |game: &wusel_game::game::Game, ok: &dyn Fn(Pos) -> bool| -> Option<Pos> {
+            if let Some(p) = at {
+                return Some(p);
+            }
+            Spiral::get()
+                .up_to(70)
+                .iter()
+                .map(|e| start.offset(e.dx as i32, e.dy as i32))
+                .find(|&c| game.world.inside(c) && ok(c))
+        };
+        let (kind, arg) = head.split_at(head.len().min(1));
+        let id = match kind {
+            "v" => {
+                let t: u8 = arg.parse().unwrap_or(4);
+                let ship = wusel_game::vehicle::is_ship(t);
+                let p = near(game, &|c| {
+                    if ship {
+                        game.ship_nav(c) > 0 && game.world.map_obj[game.world.idx(c)] == 0
+                    } else {
+                        game.wheeler_fits(c, 0) && game.wheeler_passable(c) && c.dist(start) > 6
+                    }
+                })?;
+                let id = game.add_vehicle(player, t, p, -1)?;
+                if let Some(v) = game.entities.vehicle_mut(id) {
+                    v.ammo = ammo;
+                }
+                Some((id, p))
+            }
+            "b" => {
+                let bt = game.rules().names().g(&format!("BUILDING_{arg}"));
+                if bt <= 0 {
+                    log::warn!("unknown building {arg}");
+                    None
+                } else {
+                    let bt = bt as u16;
+                    let p = match at {
+                        Some(p) => Some(p),
+                        None => near(game, &|c| game.check_build(player, bt, c).is_some()),
+                    };
+                    p.and_then(|p| Some((game.place_finished_building(player, bt, p)?, p)))
+                }
+            }
+            "s" => {
+                let t: u16 = arg.parse().unwrap_or(29);
+                let p = near(game, &|c| game.world.free(c))?;
+                let id = game.spawn_settler(player, t, p)?;
+                if (29..=45).contains(&t) || (61..=63).contains(&t) || t == 54 {
+                    game.make_unit(id);
+                }
+                Some((id, p))
+            }
+            "k" => {
+                let p = near(game, &|c| game.world.free(c))?;
+                Some((game.create_kopter(player, p, 0)?, p))
+            }
+            "a" => {
+                let sp: u8 = arg.parse().unwrap_or(4);
+                let p = near(game, &|c| game.world.free(c) && c.dist(start) > 8)?;
+                game.add_animal(sp, p);
+                None
+            }
+            "g" => {
+                let good = game.rules().names().g(&format!("GOOD_{arg}")) as u8;
+                let n: u8 = rest.first().and_then(|n| n.parse().ok()).unwrap_or(8);
+                let p = near(game, &|c| {
+                    game.world.free(c)
+                        && game.world.pile[game.world.idx(c)] == 0
+                        && game.world.owner[game.world.idx(c)] == player
+                        && c.dist(start) > 4
+                })?;
+                game.create_pile(p, good, n.min(8), wusel_game::entity::PileRole::Storage, 0);
+                None
+            }
+            "c" => {
+                let last = spawned.last().copied().unwrap_or(0);
+                let cmd = match arg {
+                    "work" => Some(Command::WorkshopOrder {
+                        id: last,
+                        vtype: rest.first().and_then(|t| t.parse().ok()).unwrap_or(4),
+                        delta: rest.get(1).and_then(|n| n.parse().ok()).unwrap_or(1),
+                    }),
+                    "trade" => Some(Command::SetTradeOrder {
+                        id: last,
+                        good: game
+                            .rules()
+                            .names()
+                            .g(&format!("GOOD_{}", rest.first().unwrap_or(&"BOARD")))
+                            as u8,
+                        count: rest.get(1).and_then(|n| n.parse().ok()).unwrap_or(10),
+                    }),
+                    "board" => {
+                        let t = rest.first().and_then(|t| t.parse().ok()).unwrap_or(29);
+                        let n = rest.get(1).and_then(|n| n.parse().ok()).unwrap_or(3);
+                        game.add_settlers_to_ferry(last, t, n);
+                        None
+                    }
+                    "target" => Some(Command::SetTradeTarget {
+                        id: last,
+                        target: spawned.iter().rev().nth(1).copied().unwrap_or(0),
+                    }),
+                    _ => None,
+                };
+                if let Some(c) = cmd {
+                    let owner = game.entities.get(last).map_or(0, |e| e.owner);
+                    log::info!("debug command {c:?}");
+                    game.apply(owner, &c);
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some((id, p)) = id {
+            log::info!("spawned {item} → id {id} at {p:?}");
+            spawned.push(id);
+            first.get_or_insert(p);
+        }
+    }
+    first
+}
+
+/// Place the named buildings at the first valid spots near player 1's start.
+/// Soak testing: one random building order near our start (goes through
+/// the session like a player's click).
+fn soak_command(session: &mut session::Session, seed: &mut u64) {
+    let mut rnd = |n: usize| {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 7;
+        *seed ^= *seed << 17;
+        (*seed % n.max(1) as u64) as usize
+    };
+    let p = session.player();
+    let g = session.game();
+    let rules = g.rules();
+    let name = DEBUG_BUILDINGS[rnd(DEBUG_BUILDINGS.len())];
+    let btype = rules.names().g(name);
+    if btype <= 0 {
+        return;
+    }
+    let Some(ps) = g.players.get(p as usize - 1) else {
+        return;
+    };
+    let ring = wusel_game::grid::Spiral::get().up_to(25);
+    let skip = rnd(ring.len());
+    let spot = ring
+        .iter()
+        .cycle()
+        .skip(skip)
+        .take(ring.len())
+        .map(|e| ps.start.offset(e.dx as i32, e.dy as i32))
+        .find(|&at| g.check_build(p, btype as u16, at).is_some());
+    if let Some(at) = spot {
+        log::info!("soak: player {p} orders {name} at {at:?}");
+        session.command(
+            p,
+            Command::Build {
+                player: p,
+                btype: btype as u16,
+                at,
+            },
+        );
+    }
+}
+
+/// `WUSEL_DEBUG_FOLLOW=<good>,<frames>` (offscreen): run until a carrier
+/// carries `good` while walking, then render `frames` frames 1/60 s apart
+/// to `<shot stem>_NNN.png`, the camera fixed where he started.
+fn follow_frames(
+    gpu: &Gpu,
+    format: wgpu::TextureFormat,
+    scene: &mut Scene,
+    spec: &str,
+    args: &Args,
+    path: &std::path::Path,
+) -> Result<()> {
+    let (good, n) = spec.split_once(',').unwrap_or((spec, "60"));
+    let good: u8 = good.trim().parse()?;
+    let n: u32 = n.trim().parse()?;
+    let walking = |scene: &Scene| {
+        let g = scene.game();
+        g.entities.iter().find_map(|e| match &e.kind {
+            wusel_game::entity::Kind::Settler(s)
+                if e.owner == scene.player && s.carrying == good && s.is_carrier() && g.tick < s.step_start + s.step_ticks as u32 =>
+            {
+                Some((e.pos, e.id))
+            }
+            _ => None,
+        })
+    };
+    let mut at = None;
+    for _ in 0..30_000 {
+        if let Some(p) = walking(scene) {
+            at = Some(p);
+            break;
+        }
+        scene.run_ticks(1);
+    }
+    let (at, id) = at.context("no carrier walked with that good")?;
+    log::info!("following settler {id}");
+    if std::env::var_os("WUSEL_DEBUG_TRACE_ID").is_none() {
+        // SAFETY: offscreen debug run; no other thread reads the environment
+        unsafe { std::env::set_var("WUSEL_DEBUG_TRACE_ID", id.to_string()) };
+    }
+    scene.center_on(at);
+    let stem = path.with_extension("");
+    for i in 0..n {
+        let out = std::path::PathBuf::from(format!("{}_{i:03}.png", stem.display()));
+        shot::render_to_png(gpu, format, args.size, &out, |view, w, h| scene.render(gpu, view, w, h))?;
+        scene.advance(1000.0 / 60.0);
+    }
+    Ok(())
+}
+
+fn demo_builds(scene: &mut Scene, names: &[String]) {
+    let Some(game) = scene.session.game_mut() else {
+        return;
+    };
+    let rules = game.rules();
+    for name in names {
+        let btype = rules.names().g(name);
+        if btype <= 0 {
+            log::warn!("unknown building {name}");
+            continue;
+        }
+        let start = game.players[0].start;
+        let spot = wusel_game::grid::Spiral::get()
+            .up_to(30)
+            .iter()
+            .map(|e| start.offset(e.dx as i32, e.dy as i32))
+            .find(|&p| game.check_build(1, btype as u16, p).is_some());
+        if let Some(at) = spot {
+            log::info!("building {name} at {at:?}");
+            // apply immediately so the next placement sees this one
+            game.apply(
+                1,
+                &Command::Build {
+                    player: 1,
+                    btype: btype as u16,
+                    at,
+                },
+            );
+        }
+    }
+}
+
+/// Create the session (local, host or guest) and its landscape texture set.
+fn make_session(args: &Args) -> Result<(session::Session, u32)> {
+    if let Some(p) = &args.replay {
+        let mut v = replay::Viewer::open(p)?;
+        if let Some(t) = args.resume_tick {
+            v.seek(t);
+            v.choose_seats();
+            // WUSEL_RESUME_SEATS=me,open,ai,idle: play on at once (tests)
+            if let Ok(list) = std::env::var("WUSEL_RESUME_SEATS") {
+                v.seats = Some(
+                    list.split(',')
+                        .map(|c| match c.trim() {
+                            "me" => replay::SeatChoice::Me,
+                            "open" => replay::SeatChoice::Open,
+                            "idle" => replay::SeatChoice::Idle,
+                            _ => replay::SeatChoice::Ai,
+                        })
+                        .collect(),
+                );
+                let r = v.resumed()?;
+                if !r.open.is_empty() {
+                    return online::provider().host_replay(r);
+                }
+                let ts = r.texture_set;
+                return Ok((session::Session::Local { game: Box::new(r.game), pending: Vec::new(), me: r.me }, ts));
+            }
+        }
+        let ts = v.texture_set;
+        return Ok((session::Session::Replay(Box::new(v)), ts));
+    }
+    if let Some(code) = &args.watch {
+        return online::provider().spectate(&online::Target::Code(code.clone()));
+    }
+    let data = install::find().context("game data not found; set WUSEL_DATA")?;
+    let multiplayer = args.host || args.join.is_some();
+    let rules = Arc::new(wusel_game::rules::Rules::load(&data, multiplayer)?);
+    if let Some(code) = &args.join {
+        return online::provider().join(code, rules);
+    }
+    if args.host {
+        if args.map.extension().is_some_and(|e| e == "s4mp") {
+            return online::provider().host_resume(&args.map, rules);
+        }
+        return online::provider().host(&args.map, rules);
+    }
+    if let Some(path) = &args.load {
+        let (game, texture_set) = match savegame::load(path, rules.clone()) {
+            Ok(g) => g,
+            Err(e) if args.resume => {
+                log::warn!("resuming: {e:#}; starting anew");
+                let l = platform::get().resume_failed().context(e)?;
+                platform::get().game_started(Some(&l));
+                return launch_game(&l, rules);
+            }
+            Err(e) => return Err(e),
+        };
+        return Ok((
+            session::Session::Local {
+                game: Box::new(game),
+                pending: Vec::new(),
+                me: 1,
+            },
+            texture_set,
+        ));
+    }
+    if let Some(l) = &args.start_launch {
+        platform::get().game_started(Some(l));
+        return launch_game(l, rules);
+    }
+    let mut l = spmenu::Launch {
+        map: args.map.clone(),
+        difficulty: settings::get().difficulty,
+        slots: None,
+        tribes: Vec::new(),
+        start_resources: None,
+        mode: None,
+        views: Vec::new(),
+    };
+    if let Ok(d) = std::env::var("WUSEL_DIFFICULTY") {
+        l.difficulty = d.parse().unwrap_or(0);
+    }
+    platform::get().game_started(Some(&l));
+    launch_game(&l, rules)
+}
+
+/// Start a single-player game from the menu's choice: the map's own
+/// set-up (scripts, campaign/tutorial detection) with the chosen
+/// difficulty and, for free games, slots, tribes and start resources.
+/// Border scrolling (options page, `BorderScroll`): the pointer within a
+/// few pixels of the window edge moves the map that way.
+fn border_scroll(r: &mut Running, dt: f32) {
+    let st = settings::get();
+    if !r.views.is_empty() || !st.border_scroll
+        || !r.pointer_in
+        || !r.focused
+        || r.mode.mode() != input::InputMode::KeyboardMouse
+    {
+        return;
+    }
+    let size = r.window.inner_size();
+    let edge = 3.0 * r.window.scale_factor();
+    let (x, y) = r.mouse;
+    let dir = |p: f64, len: u32| {
+        if p < edge {
+            -1.0
+        } else if p >= len as f64 - edge {
+            1.0
+        } else {
+            0.0
+        }
+    };
+    let (dx, dy) = (dir(x, size.width), dir(y, size.height));
+    if dx == 0.0 && dy == 0.0 {
+        return;
+    }
+    // 300..1500 design pixels per second, like holding an arrow key
+    let speed = 300.0 + st.scroll_speed as f32 * 12.0;
+    let d = speed * dt.min(0.1);
+    if let Some(sc) = r.scene.as_mut() {
+        let cam = &mut sc.camera;
+        cam.center[0] += dx as f32 * d / cam.zoom;
+        cam.center[1] += dy as f32 * d / cam.zoom;
+    }
+    r.window.request_redraw();
+}
+
+pub fn launch_game(
+    l: &spmenu::Launch,
+    rules: Arc<wusel_game::rules::Rules>,
+) -> Result<(session::Session, u32)> {
+    let map = wusel_game::randmap::open_map(&l.map)
+        .with_context(|| format!("loading {}", l.map.display()))?;
+    let texture_set = if map.general()?.mcd2_textures() {
+        41
+    } else {
+        2
+    };
+    let mut setup = wusel_game::script::GameSetup::for_map_path(&map, &l.map, &rules.game_dir);
+    setup.difficulty = l.difficulty;
+    match &l.slots {
+        Some(slots) => setup.slots = slots.clone(),
+        // campaign difficulty: hard computer players are type 3
+        None if l.difficulty > 0 => {
+            for s in setup.slots.iter_mut().filter(|s| s.kind == 2) {
+                s.kind = 3;
+            }
+        }
+        None => {}
+    }
+    if !l.tribes.is_empty() {
+        setup.tribes = l.tribes.clone();
+    }
+    if let Some(r) = l.start_resources {
+        setup.start_resources = r;
+    }
+    if let Some(m) = l.mode {
+        setup.mode = m;
+    }
+    let game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
+    Ok((
+        session::Session::Local {
+            game: Box::new(game),
+            pending: Vec::new(),
+            me: 1,
+        },
+        texture_set,
+    ))
+}
+
+/// Buildings offered by the debug build key.
+const DEBUG_BUILDINGS: &[&str] = &[
+    "BUILDING_WOODCUTTERHUT",
+    "BUILDING_FORESTERHUT",
+    "BUILDING_STONECUTTERHUT",
+    "BUILDING_SAWMILL",
+    "BUILDING_RESIDENCESMALL",
+    "BUILDING_GUARDTOWERSMALL",
+    "BUILDING_STORAGEAREA",
+];
+
+pub struct Running {
+    pub window: Arc<Window>,
+    /// None while the app is in the background (Android drops the window).
+    pub surface: Option<wgpu::Surface<'static>>,
+    pub config: wgpu::SurfaceConfiguration,
+    pub gpu: Gpu,
+    pub format: wgpu::TextureFormat,
+    pub scene: Option<Scene>,
+    /// Local split screen: the further players' views (split.rs).
+    pub views: Vec<split::View>,
+    pub menu: Option<menu::Menu>,
+    pub drag: Option<(f64, f64)>,
+    pub cursor: (f64, f64),
+    pub last_frame: std::time::Instant,
+    /// Frame-time log (fps.rs).
+    pub fps: fps::FrameStats,
+    pub last_title: std::time::Instant,
+    /// Debug build mode: index into DEBUG_BUILDINGS.
+    pub building: Option<usize>,
+    /// Left button pressed on the map at this position (click or box).
+    pub press: Option<(f64, f64)>,
+    /// Right button pressed at this position (click = move order).
+    pub right: Option<(f64, f64)>,
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    /// In-game cursors.
+    pub cursors: cursor::Cursors,
+    /// Shown instead of the menu when the game data is missing.
+    pub notice: Option<notice::Notice>,
+    pub touch: touch::TouchInput,
+    /// Screen pixels per game pixel (> 1 on phones and tablets: the game is
+    /// drawn smaller and stretched, see `upscale`).
+    pub scale: f32,
+    pub upscale: Option<upscale::Upscale>,
+    /// A local game was paused because the app went to the background.
+    pub paused_by_suspend: bool,
+    /// The on-screen keyboard is requested (a text field has the focus).
+    pub ime: bool,
+    /// Cut-scenes playing over the menu or before the game.
+    pub video: Option<video::Player>,
+    /// Game controllers as a mouse.
+    #[cfg(not(target_os = "android"))]
+    pub pad: pad::Pad,
+    #[cfg(not(target_os = "android"))]
+    pub pad_scroll: f32,
+    /// Controller, keyboard/mouse or touch: which button hints to show.
+    pub mode: input::Tracker,
+    /// The last real mouse position (input mode: jitter is not a move).
+    pub mouse: (f64, f64),
+    /// The system pointer is over the window and the window has focus
+    /// (border scrolling).
+    pub pointer_in: bool,
+    pub focused: bool,
+    /// Quitting: waiting for the platform (`Platform::exit`) since then.
+    pub exiting: Option<std::time::Instant>,
+    /// The platform's own state for this window (`Platform::open`).
+    pub ext: Option<Box<dyn std::any::Any>>,
+}
+
+struct App {
+    /// The event being handled came from a controller (pad.rs).
+    from_pad: bool,
+    /// The event is being handled for one view of a split screen.
+    in_view: bool,
+    args: Args,
+    session: Option<(session::Session, u32)>,
+    run: Option<Running>,
+    error: Option<anyhow::Error>,
+}
+
+impl App {
+    fn start(&mut self, el: &ActiveEventLoop) -> Result<()> {
+        let window = Arc::new(
+            el.create_window(
+                Window::default_attributes()
+                    .with_title("Wusel Engine")
+                    .with_inner_size(winit::dpi::PhysicalSize::new(
+                        self.args.size.0,
+                        self.args.size.1,
+                    ))
+                    .with_fullscreen(
+                        self.args
+                            .fullscreen
+                            .then_some(winit::window::Fullscreen::Borderless(None)),
+                    )
+                    .with_resizable(options::on("resizable_window") || cfg!(target_os = "android"))
+                    // the platform may keep the window hidden at first
+                    .with_visible(!platform::get().start_hidden()),
+            )?,
+        );
+        if self.args.fullscreen {
+            log::info!("fullscreen");
+        }
+        let instance = Gpu::instance(Some(Box::new(el.owned_display_handle())));
+        let surface = instance.create_surface(window.clone())?;
+        let gpu = Gpu::new(Some(&surface), instance)?;
+        let caps = surface.get_capabilities(&gpu.adapter);
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| f.is_srgb())
+            .unwrap_or(caps.formats[0]);
+        let size = window.inner_size();
+        let config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width: size.width.max(1),
+            height: size.height.max(1),
+            present_mode: if platform::get().defaults().vsync.unwrap_or(true) {
+                wgpu::PresentMode::AutoVsync
+            } else {
+                wgpu::PresentMode::AutoNoVsync
+            },
+            desired_maximum_frame_latency: 2,
+            alpha_mode: caps.alpha_modes[0],
+            view_formats: vec![],
+            color_space: wgpu::SurfaceColorSpace::Auto,
+        };
+        surface.configure(&gpu.device, &config);
+        let (scene, menu) = match self.session.take() {
+            Some((session, texture_set)) => {
+                let mut scene = Scene::new(
+                    &gpu,
+                    format,
+                    session,
+                    texture_set,
+                    self.args.center,
+                    self.args.zoom,
+                )?;
+                if self.args.wander {
+                    for p in 1..=8 {
+                        scene.command(Command::Wander {
+                            player: p,
+                            on: true,
+                        });
+                    }
+                }
+                demo_builds(&mut scene, &self.args.build);
+                let map = (self.args.load.is_none() && !self.args.host && self.args.join.is_none())
+                    .then_some(self.args.map.as_path());
+                scene.init_flow(map);
+                if !platform::get().start_hidden() {
+                    scene.audio.start();
+                }
+                (Some(scene), None)
+            }
+            None if !data_ready() => (None, None),
+            None => {
+                let mut m = menu::Menu::new(&gpu, format)?;
+                if !platform::get().start_hidden() {
+                    m.start_audio();
+                }
+                if let Some(i) = &self.args.intent {
+                    m.apply_launch(i);
+                } else if !settings::first_launch_done() {
+                    // once: what updates, what's new and crash reports do
+                    m.open_first_launch();
+                    // the very first start has no news yet; this version counts as seen
+                    let _ = whatsnew::question();
+                } else if let Some(q) = whatsnew::question() {
+                    m.set_question(Some(q));
+                }
+                (None, Some(m))
+            }
+        };
+        let notice = if scene.is_none() && menu.is_none() {
+            Some(notice::Notice::new(&gpu, format, no_data_text())?)
+        } else {
+            None
+        };
+        let mut touch = touch::TouchInput::default();
+        touch.set_screen(config.height);
+        let scale = upscale::factor(config.height);
+        self.run = Some(Running {
+            window,
+            surface: Some(surface),
+            config,
+            gpu,
+            format,
+            scene,
+            menu,
+            views: Vec::new(),
+            drag: None,
+            cursor: (0.0, 0.0),
+            last_frame: std::time::Instant::now(),
+            fps: fps::FrameStats::new(),
+            last_title: std::time::Instant::now(),
+            building: None,
+            press: None,
+            right: None,
+            shift: false,
+            ctrl: false,
+            alt: false,
+            cursors: cursor::Cursors::load(el),
+            notice,
+            touch,
+            scale,
+            upscale: None,
+            paused_by_suspend: false,
+            ime: false,
+            video: None,
+            #[cfg(not(target_os = "android"))]
+            pad: pad::Pad::new(),
+            #[cfg(not(target_os = "android"))]
+            pad_scroll: 0.0,
+            mode: input::Tracker::new(cfg!(target_os = "android")),
+            mouse: (0.0, 0.0),
+            pointer_in: false,
+            focused: true,
+            exiting: None,
+            ext: None,
+        });
+        let r = self.run.as_mut().unwrap();
+        platform::get().open(r);
+        #[cfg(not(target_os = "android"))]
+        for _ in 0..r.pad.connected() {
+            r.mode.pad_connected(r.pad.family());
+        }
+        // the start-up videos, on every start as in the original (the
+        // "videos" option turns them off)
+        if r.menu.is_some() && self.args.intent.is_none() && !platform::get().hidden(r) {
+            if let Some(dir) = wusel_formats::install::find() {
+                r.video = video::Player::of(&dir, &video::STARTUP);
+                if r.video.is_some() {
+                    r.menu.as_mut().unwrap().audio_mut().stop_music();
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Running {
+    /// The size of the game's screen in game pixels.
+    fn view_size(&self) -> (u32, u32) {
+        if self.scale > 1.0 {
+            (
+                ((self.config.width as f32 / self.scale).round() as u32).max(1),
+                ((self.config.height as f32 / self.scale).round() as u32).max(1),
+            )
+        } else {
+            (self.config.width, self.config.height)
+        }
+    }
+}
+
+/// The engine plays the original game only: the Vanilla preset, or a
+/// launcher that asks for it.
+pub fn vanilla() -> bool {
+    options::forced_vanilla() || options::active().id == options::BUILTIN[options::VANILLA]
+}
+
+/// What to do when the game data was not found.
+/// The game data is there and complete enough to start the menu.
+fn data_ready() -> bool {
+    #[cfg(target_os = "android")]
+    if android::exe_missing().is_some() {
+        return false;
+    }
+    install::find().is_some()
+}
+
+fn no_data_text() -> Vec<String> {
+    let lines = |key: &str| -> Vec<String> { tr!(key).lines().map(str::to_string).collect() };
+    #[cfg(target_os = "android")]
+    if let Some(d) = android::exe_missing() {
+        let mut v = lines("nodata-exe-title");
+        v.push(String::new());
+        v.extend(lines("nodata-exe-found"));
+        v.push(d.display().to_string());
+        v.extend(lines("nodata-exe-body"));
+        v.push(String::new());
+        v.extend(lines(if android::needs_all_files_access() { "nodata-tap-allow" } else { "nodata-tap-again" }));
+        return v;
+    }
+    let mut v = lines("nodata-title");
+    v.push(String::new());
+    v.extend(lines("nodata-body"));
+    v.push(String::new());
+    #[cfg(target_os = "android")]
+    for p in android::data_candidates() {
+        v.push(p.display().to_string());
+    }
+    #[cfg(not(target_os = "android"))]
+    v.extend(lines("nodata-env"));
+    v.push(String::new());
+    v.extend(lines("nodata-folders"));
+    #[cfg(target_os = "android")]
+    {
+        v.push(String::new());
+        v.extend(lines(if android::needs_all_files_access() { "nodata-all-files" } else { "nodata-tap-again" }));
+    }
+    v
+}
+
+#[cfg(not(target_os = "android"))]
+impl App {
+    /// Controllers: their mouse events go through `window_event`, the rest
+    /// (scrolling, Escape, fullscreen) is done here.
+    fn poll_pad(&mut self, el: &ActiveEventLoop) {
+        let Some(r) = self.run.as_mut() else { return };
+        if !r.views.is_empty() && r.scene.is_some() {
+            self.poll_pads_split(el);
+            return;
+        }
+        let k = if r.scene.is_some() { r.scale.max(1.0) as f64 } else { 1.0 };
+        r.pad.set_pos(r.cursor.0 * k, r.cursor.1 * k);
+        let actions = r.pad.poll((r.config.width, r.config.height));
+        // controllers switched off: their input is read and dropped
+        if actions.is_empty() || !settings::get().controller {
+            return;
+        }
+        let id = r.window.id();
+        r.mode.pad_input(r.pad.family());
+        // an overlay of the platform takes the buttons themselves, not
+        // their mouse clicks
+        let overlay = platform::get().overlay_open(r);
+        for a in actions {
+            let Some(r) = self.run.as_mut() else { return };
+            if let (pad::Action::Button(b, true), Some(m)) = (&a, r.menu.as_mut()) {
+                if m.question_button(*b) {
+                    continue;
+                }
+            }
+            let nav = match &a {
+                pad::Action::Button(b, down) => Some(input::PadNav::Button(*b, *down)),
+                pad::Action::Nav(d) => Some(input::PadNav::Nav(*d)),
+                pad::Action::NavX(d) => Some(input::PadNav::NavX(*d)),
+                _ => None,
+            };
+            if let (Some(n), true) = (nav, overlay) {
+                platform::get().pad(r, el, n);
+                continue;
+            }
+            match (&a, overlay) {
+                (pad::Action::ToggleFullscreen, _) => {}
+                (_, true) | (pad::Action::Button(..) | pad::Action::Nav(_) | pad::Action::NavX(_), false) => continue,
+                _ => {}
+            }
+            match a {
+                pad::Action::Button(..) | pad::Action::Nav(_) | pad::Action::NavX(_) => {}
+                pad::Action::Event(ev) => {
+                    if let WindowEvent::CursorMoved { position, .. } = &ev {
+                        // the system pointer follows (where the platform allows)
+                        let _ = r.window.set_cursor_position(*position);
+                    }
+                    self.from_pad = true;
+                    self.window_event(el, id, ev);
+                    self.from_pad = false;
+                }
+                pad::Action::Pan(dx, dy) => {
+                    if let Some(sc) = r.scene.as_mut() {
+                        let k = r.scale.max(1.0);
+                        let cam = &mut sc.camera;
+                        cam.center[0] += dx / k / cam.zoom;
+                        cam.center[1] += dy / k / cam.zoom;
+                    } else if let Some(m) = r.menu.as_mut() {
+                        // lists: a line per ~40 pixels of push
+                        r.pad_scroll += dy;
+                        let lines = (r.pad_scroll / 40.0) as i32;
+                        if lines != 0 {
+                            r.pad_scroll -= lines as f32 * 40.0;
+                            m.scroll(-lines);
+                        }
+                    }
+                }
+                pad::Action::Escape => {
+                    if r.video.is_some() || r.notice.is_some() {
+                        // a click skips / acts the same
+                    } else if r.scene.is_some() {
+                        game_escape(r, el);
+                    } else if let Some(m) = r.menu.as_mut() {
+                        // the main menu stays (no quitting by accident)
+                        m.escape();
+                    }
+                }
+                pad::Action::ToggleFullscreen if options::on("fullscreen_key") => toggle_fullscreen(r),
+                pad::Action::ToggleFullscreen => {}
+            }
+            if let Some(r) = self.run.as_mut() {
+                r.window.request_redraw();
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+impl App {
+    /// Split screen: controller n drives view n.
+    fn poll_pads_split(&mut self, el: &ActiveEventLoop) {
+        let Some(r) = self.run.as_mut() else { return };
+        let rects = split::rects(r.views.len() + 1, r.config.width, r.config.height);
+        let sizes: Vec<(u32, u32)> = rects.iter().map(|q| (q[2], q[3])).collect();
+        let actions = r.pad.poll_split(&sizes);
+        if actions.is_empty() || !settings::get().controller {
+            return;
+        }
+        r.mode.pad_input(r.pad.family());
+        for (slot, a) in actions {
+            let Some(r) = self.run.as_mut() else { return };
+            if r.scene.is_none() {
+                return;
+            }
+            match a {
+                pad::Action::Event(ev) => {
+                    self.from_pad = true;
+                    self.view_event(el, slot, ev, true);
+                    self.from_pad = false;
+                }
+                pad::Action::Pan(dx, dy) => {
+                    let cam = if slot == 0 {
+                        r.scene.as_mut().map(|s| &mut s.camera)
+                    } else {
+                        r.views.get_mut(slot - 1).map(|v| &mut v.scene.camera)
+                    };
+                    if let Some(cam) = cam {
+                        cam.center[0] += dx / cam.zoom;
+                        cam.center[1] += dy / cam.zoom;
+                    }
+                }
+                pad::Action::Escape => {
+                    game_escape(r, el);
+                }
+                pad::Action::ToggleFullscreen => toggle_fullscreen(r),
+                pad::Action::Button(..) | pad::Action::Nav(_) | pad::Action::NavX(_) => {}
+            }
+            if let Some(r) = self.run.as_mut() {
+                r.window.request_redraw();
+            }
+        }
+    }
+}
+
+impl App {
+    /// Handle a pointer or key event in view `i` of a split screen: the
+    /// view's scene and pointer state take the window's place while it
+    /// runs (`local`: the event is in view pixels already).
+    fn view_event(&mut self, el: &ActiveEventLoop, i: usize, event: WindowEvent, local: bool) {
+        let Some(r) = self.run.as_mut() else { return };
+        let id = r.window.id();
+        let (fw, fh) = (r.config.width, r.config.height);
+        let rects = split::rects(r.views.len() + 1, fw, fh);
+        let Some(rect) = rects.get(i).copied() else { return };
+        let event = match event {
+            WindowEvent::CursorMoved { device_id, position } if !local => WindowEvent::CursorMoved {
+                device_id,
+                position: winit::dpi::PhysicalPosition::new(position.x - rect[0] as f64, position.y - rect[1] as f64),
+            },
+            e => e,
+        };
+        let swap = |r: &mut Running, v: usize| {
+            let Running { scene, views, drag, cursor, press, right, building, .. } = r;
+            let (Some(sc), Some(view)) = (scene.as_mut(), views.get_mut(v)) else { return };
+            std::mem::swap(sc, &mut view.scene);
+            // the game's session stays in the active scene
+            std::mem::swap(&mut sc.session, &mut view.scene.session);
+            let inp = &mut view.input;
+            std::mem::swap(drag, &mut inp.drag);
+            std::mem::swap(cursor, &mut inp.cursor);
+            std::mem::swap(press, &mut inp.press);
+            std::mem::swap(right, &mut inp.right);
+            std::mem::swap(building, &mut inp.building);
+        };
+        if i > 0 {
+            swap(r, i - 1);
+        }
+        let active = r.scene.as_ref().map(|s| s.uid);
+        r.config.width = rect[2];
+        r.config.height = rect[3];
+        self.in_view = true;
+        self.window_event(el, id, event);
+        self.in_view = false;
+        let Some(r) = self.run.as_mut() else { return };
+        r.config.width = fw;
+        r.config.height = fh;
+        if r.scene.as_ref().map(|s| s.uid) != active {
+            // the game was left or another one started: no more views
+            r.views.clear();
+        } else if i > 0 {
+            swap(r, i - 1);
+        }
+    }
+}
+
+/// A downloaded update: ask once in the menu whether to restart now.
+fn update_question(m: &mut menu::Menu) {
+    static ASKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if m.take_answer("update") == Some(0) {
+        updater::restart_now();
+    }
+    if let updater::Status::Ready(v) = updater::status()
+        && m.question.is_none()
+        && !ASKED.swap(true, std::sync::atomic::Ordering::Relaxed)
+    {
+        m.set_question(Some(whatsnew::restart_question(&v)));
+    }
+}
+
+/// Split screen: the views belong to the scene shown (else they go).
+fn check_views(r: &mut Running) {
+    if let Some(v) = r.views.first()
+        && r.scene.as_ref().map(|s| s.uid) != Some(v.primary)
+    {
+        r.views.clear();
+    }
+}
+
+/// Advance the game (and every view of a split screen).
+fn advance_scene(r: &mut Running, ms: f32) {
+    check_views(r);
+    if let Some(sc) = r.scene.as_mut() {
+        split::advance(sc, &mut r.views, ms);
+    }
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, el: &ActiveEventLoop) {
+        match self.run.as_mut() {
+            None => {
+                if let Err(e) = self.start(el) {
+                    self.error = Some(e);
+                    el.exit();
+                }
+            }
+            Some(r) if r.surface.is_none() => {
+                // back from the background: the window is new (Android)
+                match r.gpu.instance.create_surface(r.window.clone()) {
+                    Ok(s) => {
+                        let size = r.window.inner_size();
+                        r.config.width = size.width.max(1);
+                        r.config.height = size.height.max(1);
+                        s.configure(&r.gpu.device, &r.config);
+                        r.surface = Some(s);
+                        r.window.request_redraw();
+                        if r.notice.is_some() {
+                            // back from the settings or the file manager
+                            retry_data(r);
+                        }
+                        if let Some(m) = r.menu.as_mut() {
+                            m.mute(false);
+                        }
+                        if let Some(sc) = r.scene.as_mut() {
+                            sc.audio.mute(false);
+                            if std::mem::take(&mut r.paused_by_suspend) {
+                                sc.net.local_paused = false;
+                            }
+                            r.last_frame = std::time::Instant::now();
+                        }
+                    }
+                    Err(e) => log::error!("surface: {e}"),
+                }
+            }
+            Some(_) => {}
+        }
+    }
+
+    /// The app went to the background (Android): no window. A local game
+    /// is saved and paused, sound is muted; `resumed` undoes it.
+    fn suspended(&mut self, _el: &ActiveEventLoop) {
+        let Some(r) = self.run.as_mut() else { return };
+        r.surface = None;
+        if let Some(m) = r.menu.as_mut() {
+            m.mute(true);
+        }
+        if r.scene.is_some() {
+            if r.scene.as_ref().is_some_and(|s| !s.session.is_multiplayer()) {
+                quick_save(r);
+                let sc = r.scene.as_mut().unwrap();
+                if !sc.net.local_paused {
+                    sc.net.local_paused = true;
+                    r.paused_by_suspend = true;
+                }
+            }
+            r.scene.as_mut().unwrap().audio.mute(true);
+        }
+    }
+
+    /// Keep the simulation and the network going when no frames are drawn
+    /// (minimized or hidden window): other players would wait for us.
+    fn about_to_wait(&mut self, el: &ActiveEventLoop) {
+        let Some(r) = self.run.as_mut() else { return };
+        let now = std::time::Instant::now();
+        // the platform's turn: launcher, online services, switching games
+        match platform::get().frame(r, el) {
+            Some(platform::Action::Start(session, ts)) => start_scene(r, &self.args, session, ts),
+            Some(platform::Action::Menu(a)) if r.menu.is_some() => menu_action(r, &self.args, el, a),
+            _ => {}
+        }
+        let Some(r) = self.run.as_mut() else { return };
+        if r.video.is_some() {
+            r.window.request_redraw();
+        } else if r.scene.is_some() {
+            if now - r.last_frame > std::time::Duration::from_millis(100) {
+                advance_scene(r, (now - r.last_frame).as_secs_f32() * 1000.0);
+                r.last_frame = now;
+            }
+            game_housekeeping(r, el);
+        } else if let Some(menu) = r.menu.as_mut() {
+            update_question(menu);
+            if let Some(menu::MenuAction::Started(session, ts)) = menu.update() {
+                start_scene(r, &self.args, session, ts);
+            }
+        }
+        #[cfg(not(target_os = "android"))]
+        if !self.run.as_ref().is_some_and(|r| platform::get().hidden(r)) {
+            self.poll_pad(el);
+        }
+        // a tap on a text field: the keyboard comes up right away
+        if let Some(r) = self.run.as_mut() {
+            sync_ime(r);
+            update_cursor(r);
+        }
+        el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
+            now + std::time::Duration::from_millis(50),
+        ));
+    }
+
+    fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let Some(r) = self.run.as_mut() else { return };
+        // hidden by the platform, or a game being left for another: no
+        // input, nothing drawn
+        if platform::get().hidden(r) || r.scene.as_ref().is_some_and(|s| s.frozen) {
+            if matches!(event, WindowEvent::CloseRequested) {
+                el.exit();
+            }
+            return;
+        }
+        if !self.from_pad {
+            match &event {
+                WindowEvent::KeyboardInput { .. } => r.mode.key_input(),
+                WindowEvent::CursorMoved { position, .. } => {
+                    let d = (position.x - r.mouse.0, position.y - r.mouse.1);
+                    r.mouse = (position.x, position.y);
+                    r.pointer_in = true;
+                    r.mode.mouse_moved(d.0 as f32, d.1 as f32);
+                }
+                WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
+                    r.mode.mouse_button()
+                }
+                WindowEvent::Touch(_) => r.mode.touch(),
+                WindowEvent::CursorLeft { .. } => r.pointer_in = false,
+                WindowEvent::Focused(f) => r.focused = *f,
+                _ => {}
+            }
+        }
+        if r.video.is_some() {
+            video_event(r, el, event);
+            return;
+        }
+        // split screen: pointer events go to the view under the mouse,
+        // keys to the first view
+        if !self.in_view && !r.views.is_empty() && r.scene.is_some() {
+            let n = r.views.len() + 1;
+            let route = match &event {
+                WindowEvent::CursorMoved { position, .. } => {
+                    Some(split::view_at(n, r.config.width, r.config.height, position.x, position.y))
+                }
+                WindowEvent::MouseInput { .. } | WindowEvent::MouseWheel { .. } => {
+                    Some(split::view_at(n, r.config.width, r.config.height, r.mouse.0, r.mouse.1))
+                }
+                WindowEvent::KeyboardInput { .. } => Some(0),
+                _ => None,
+            };
+            if let Some(i) = route {
+                self.view_event(el, i, event, false);
+                return;
+            }
+        }
+        if let WindowEvent::Touch(t) = event {
+            let menu = r.scene.is_none();
+            if let Some(sc) = r.scene.as_mut() {
+                sc.touch_ui = true;
+                // the top-right touch buttons take a finger for themselves
+                if t.phase == winit::event::TouchPhase::Started {
+                    let k = r.scale.max(1.0) as f64;
+                    let w = (r.config.width as f64 / k) as u32;
+                    let (x, y) = (t.location.x / k, t.location.y / k);
+                    if r.touch.idle() && sc.touch_button(x as f32, y as f32, w) {
+                        r.touch.ignore(t.id);
+                        r.window.request_redraw();
+                        return;
+                    }
+                }
+                r.touch.select = sc.select_mode;
+            }
+            let events = r.touch.handle(t, menu);
+            #[cfg(target_os = "android")]
+            if events.iter().any(|e| {
+                matches!(
+                    e,
+                    WindowEvent::MouseInput {
+                        state: ElementState::Pressed,
+                        button: MouseButton::Left | MouseButton::Right,
+                        ..
+                    }
+                )
+            }) {
+                android::haptic_tick();
+            }
+            for ev in events {
+                self.window_event(el, id, ev);
+            }
+            return;
+        }
+        if let WindowEvent::Resized(s) = &event {
+            r.touch.set_screen(s.height);
+            r.scale = upscale::factor(s.height);
+        }
+        // the game works in game pixels (the menu scales itself)
+        let event = match event {
+            WindowEvent::CursorMoved {
+                device_id,
+                position,
+            } if r.scene.is_some() && r.scale > 1.0 => WindowEvent::CursorMoved {
+                device_id,
+                position: winit::dpi::PhysicalPosition::new(
+                    position.x / r.scale as f64,
+                    position.y / r.scale as f64,
+                ),
+            },
+            e => e,
+        };
+        // Android's back key acts as Escape
+        let event = match event {
+            WindowEvent::KeyboardInput {
+                device_id,
+                mut event,
+                is_synthetic,
+            } => {
+                if event.logical_key
+                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack)
+                {
+                    event.physical_key = PhysicalKey::Code(KeyCode::Escape);
+                }
+                WindowEvent::KeyboardInput {
+                    device_id,
+                    event,
+                    is_synthetic,
+                }
+            }
+            e => e,
+        };
+        if r.notice.is_some() {
+            notice_event(r, el, event);
+            return;
+        }
+        sync_ime(r);
+        if r.scene.is_none() {
+            menu_event(r, &self.args, el, event);
+            return;
+        }
+        if platform::get().window_event(r, el, &event) {
+            r.window.request_redraw();
+            return;
+        }
+        let cam = &mut r.scene.as_mut().unwrap().camera;
+        match event {
+            WindowEvent::CloseRequested => request_exit(r, el),
+            WindowEvent::Resized(s) => {
+                r.config.width = s.width.max(1);
+                r.config.height = s.height.max(1);
+                if let Some(sf) = &r.surface {
+                    sf.configure(&r.gpu.device, &r.config);
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+                let sc = r.scene.as_mut().unwrap();
+                // the save page's name field has the keyboard
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    if let Some(ev) = sc.ui.edit_key(code) {
+                        ui_event(r, el, ev);
+                        return;
+                    }
+                }
+                let sc = r.scene.as_mut().unwrap();
+                if let Some(t) = event.text.as_deref() {
+                    if !matches!(event.physical_key, PhysicalKey::Code(KeyCode::Escape))
+                        && sc.ui.type_text(t)
+                    {
+                        return;
+                    }
+                }
+                if sc
+                    .net
+                    .key(&mut sc.session, event.physical_key, event.text.as_deref())
+                {
+                    r.window.request_redraw();
+                    return;
+                }
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    // control groups: digit selects, Ctrl + digit assigns
+                    let digit = [
+                        KeyCode::Digit1,
+                        KeyCode::Digit2,
+                        KeyCode::Digit3,
+                        KeyCode::Digit4,
+                        KeyCode::Digit5,
+                        KeyCode::Digit6,
+                        KeyCode::Digit7,
+                        KeyCode::Digit8,
+                        KeyCode::Digit9,
+                    ]
+                    .iter()
+                    .position(|&k| k == code);
+                    if let Some(i) = digit {
+                        let n = i as u8 + 1;
+                        if r.ctrl {
+                            sc.assign_group(n);
+                        } else {
+                            sc.select_group(n);
+                        }
+                        return;
+                    }
+                }
+                if event.physical_key == PhysicalKey::Code(KeyCode::Space) && !event.repeat {
+                    // tutorial helper: SPACE event
+                    sc.tutorial_event(7, &[]);
+                }
+                if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
+                    if game_escape(r, el) {
+                        r.window.request_redraw();
+                    }
+                    return;
+                }
+                let cam = &mut r.scene.as_mut().unwrap().camera;
+                let step = 200.0 / cam.zoom;
+                match event.physical_key {
+                    PhysicalKey::Code(KeyCode::F11) if options::on("fullscreen_key") => toggle_fullscreen(r),
+                    PhysicalKey::Code(KeyCode::F5) => quick_save(r),
+                    // H: selected vehicles stop and drop their orders
+                    PhysicalKey::Code(KeyCode::KeyH) => r.scene.as_mut().unwrap().stop_vehicles(),
+                    PhysicalKey::Code(KeyCode::F9) => {
+                        let path = paths::saves_dir().join("quicksave.s4save");
+                        if let Some(game) = r.scene.as_mut().unwrap().session.game_mut() {
+                            match savegame::load(&path, game.rules()) {
+                                Ok((g, _)) => {
+                                    *game = g;
+                                    log::info!("loaded {}", path.display());
+                                    let sc = r.scene.as_mut().unwrap();
+                                    sc.flow = Default::default();
+                                    sc.init_flow(None);
+                                }
+                                Err(e) => log::warn!("load failed: {e:#}"),
+                            }
+                        }
+                    }
+                    PhysicalKey::Code(KeyCode::KeyB) if options::on("debug_build_key") => {
+                        let next = r.building.map_or(0, |i| (i + 1) % DEBUG_BUILDINGS.len());
+                        r.building = Some(next);
+                        r.window.set_title(&format!(
+                            "Wusel Engine — build: {} (click to place, Esc to cancel)",
+                            DEBUG_BUILDINGS[next]
+                        ));
+                    }
+                    PhysicalKey::Code(KeyCode::ArrowLeft | KeyCode::KeyA) => cam.center[0] -= step,
+                    PhysicalKey::Code(KeyCode::ArrowRight | KeyCode::KeyD) => cam.center[0] += step,
+                    PhysicalKey::Code(KeyCode::ArrowUp | KeyCode::KeyW) => cam.center[1] -= step,
+                    PhysicalKey::Code(KeyCode::ArrowDown | KeyCode::KeyS) => cam.center[1] += step,
+                    _ => {}
+                }
+                r.window.request_redraw();
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let (w, h) = r.view_size();
+                let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
+                if r.scene.as_mut().unwrap().replay_click(cx, cy) {
+                    r.window.request_redraw();
+                } else if r.scene.as_mut().unwrap().minimap_click(cx, cy) {
+                    // camera moved
+                } else if r.scene.as_mut().unwrap().ui.covers(cx, cy) {
+                    let ev = r.scene.as_mut().unwrap().ui.click(cx, cy);
+                    if ui_event(r, el, ev) {
+                        return;
+                    }
+                } else {
+                    // on the map: act on release (click or selection box)
+                    let _ = (w, h);
+                    r.press = Some(r.cursor);
+                }
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            } => {
+                let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
+                let (w, h) = r.view_size();
+                if r.press.take().is_some() {
+                    let sc = r.scene.as_mut().unwrap();
+                    match sc.mil.drag_box.take() {
+                        Some(b) => {
+                            if !sc.select_units_in(b, w, h) {
+                                sc.clear_selection();
+                            }
+                        }
+                        None => map_click(r, cx, cy),
+                    }
+                } else {
+                    let ev = r.scene.as_mut().unwrap().ui.mouse_up(cx, cy);
+                    ui_event(r, el, ev);
+                }
+            }
+            WindowEvent::ModifiersChanged(m) => {
+                r.shift = m.state().shift_key();
+                r.ctrl = m.state().control_key();
+                r.alt = m.state().alt_key();
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: button @ (MouseButton::Right | MouseButton::Middle),
+                ..
+            } => {
+                let pressed = state == ElementState::Pressed;
+                r.drag = pressed.then_some(r.cursor);
+                if button == MouseButton::Right {
+                    if pressed {
+                        r.right = Some(r.cursor);
+                    } else if let Some((x, y)) = r.right.take() {
+                        // a click (not a drag): move order for the selected units
+                        let moved = (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs();
+                        let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
+                        let (w, h) = r.view_size();
+                        let sc = r.scene.as_mut().unwrap();
+                        if moved < 6.0 && !sc.ui.covers(cx, cy) {
+                            if let Some(at) = sc.pick(cx, cy, w, h) {
+                                sc.order_units(at, r.shift);
+                            }
+                        }
+                    }
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                if let Some((x, y)) = r.drag {
+                    cam.center[0] -= ((position.x - x) as f32) / cam.zoom;
+                    cam.center[1] -= ((position.y - y) as f32) / cam.zoom;
+                    r.drag = Some((position.x, position.y));
+                    r.window.request_redraw();
+                }
+                r.cursor = (position.x, position.y);
+                if let Some((x, y)) = r.press {
+                    // selection box once the pointer moved a bit
+                    let sc = r.scene.as_mut().unwrap();
+                    let far = (position.x - x).abs() + (position.y - y).abs() > 6.0;
+                    if far || sc.mil.drag_box.is_some() {
+                        sc.mil.drag_box =
+                            Some([x as f32, y as f32, position.x as f32, position.y as f32]);
+                    }
+                }
+                r.scene.as_mut().unwrap().cursor = (position.x as f32, position.y as f32);
+                r.scene
+                    .as_mut()
+                    .unwrap()
+                    .ui
+                    .mouse_move(position.x as f32, position.y as f32);
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let d = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
+                };
+                // zooming while dragging the map (a two-finger pinch on a
+                // touch screen): the point under the cursor stays put, so the
+                // fingers keep holding the same spots of the map
+                let (w, h) = r.view_size();
+                let off = (r.cursor.0 as f32 - w as f32 / 2.0, r.cursor.1 as f32 - h as f32 / 2.0);
+                let anchored = r.drag.is_some();
+                let cam = &mut r.scene.as_mut().unwrap().camera;
+                let z0 = cam.zoom;
+                cam.zoom = (z0 * 1.15f32.powf(d)).clamp(0.05, 8.0);
+                if anchored {
+                    cam.center[0] += off.0 * (1.0 / z0 - 1.0 / cam.zoom);
+                    cam.center[1] += off.1 * (1.0 / z0 - 1.0 / cam.zoom);
+                }
+                r.window.request_redraw();
+            }
+            WindowEvent::RedrawRequested => {
+                let Some(surface) = &r.surface else { return };
+                let frame = match surface.get_current_texture() {
+                    wgpu::CurrentSurfaceTexture::Success(f) => f,
+                    wgpu::CurrentSurfaceTexture::Suboptimal(f) => {
+                        surface.configure(&r.gpu.device, &r.config);
+                        f
+                    }
+                    wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                        surface.configure(&r.gpu.device, &r.config);
+                        r.window.request_redraw();
+                        return;
+                    }
+                    _ => return,
+                };
+                let now = std::time::Instant::now();
+                let interval = now - r.last_frame;
+                border_scroll(r, interval.as_secs_f32());
+                advance_scene(r, interval.as_secs_f32() * 1000.0);
+                let sim = now.elapsed();
+                r.last_frame = now;
+                if game_housekeeping(r, el) {
+                    return;
+                }
+                if now - r.last_title > std::time::Duration::from_secs(1) {
+                    r.last_title = now;
+                    let status = r.scene.as_mut().unwrap().session.status();
+                    r.window.set_title(&format!(
+                        "Wusel Engine — player {}{status}",
+                        r.scene.as_mut().unwrap().player
+                    ));
+                }
+                r.scene.as_mut().unwrap().hints = r.mode.hints();
+                platform::get().before_draw(r, el);
+                if r.scene.is_none() {
+                    return;
+                }
+                let view = frame.texture.create_view(&Default::default());
+                check_views(r);
+                if !r.views.is_empty() {
+                    let (w, h) = (r.config.width, r.config.height);
+                    split::render(&r.gpu, &view, w, h, r.scene.as_mut().unwrap(), &mut r.views);
+                } else if r.scale > 1.0 {
+                    let (w, h) = r.view_size();
+                    let up = r
+                        .upscale
+                        .get_or_insert_with(|| upscale::Upscale::new(&r.gpu, r.format));
+                    let target = up.target(&r.gpu, (w, h));
+                    r.scene.as_mut().unwrap().render(&r.gpu, &target, w, h);
+                    up.present(&r.gpu, &view);
+                } else {
+                    r.scene
+                        .as_mut()
+                        .unwrap()
+                        .render(&r.gpu, &view, r.config.width, r.config.height);
+                }
+                r.gpu.queue.present(frame);
+                r.fps.frame(interval, now.elapsed(), sim);
+                r.window.request_redraw();
+            }
+            _ => {}
+        }
+    }
+}
+
+#[cfg_attr(target_os = "android", allow(dead_code))]
+pub fn run() -> Result<()> {
+    env_logger::Builder::from_env(
+        env_logger::Env::default()
+            .default_filter_or("info,wgpu_core=warn,wgpu_hal=warn,symphonia_bundle_mp3=warn"),
+    )
+    .init();
+    crash::install();
+    platform::get().init();
+    let args = parse_args()?;
+    if let Some(path) = std::env::var_os("WUSEL_MENU_SHOT") {
+        // offscreen picture of the main menu (WUSEL_MENU_SCREEN=maps|join for others)
+        let gpu = Gpu::new(None, Gpu::instance(None))?;
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let mut m = menu::Menu::new(&gpu, format)?;
+        m.render_size(args.size);
+        match std::env::var("WUSEL_MENU_SCREEN").as_deref() {
+            Ok("maps") => {
+                let (k, ox) = (
+                    args.size.1 as f32 / 600.0,
+                    (args.size.0 as f32 - 800.0 * args.size.1 as f32 / 600.0) / 2.0,
+                );
+                m.click(ox + 600.0 * k, 320.0 * k);
+            }
+            Ok("host") => {
+                let (k, ox) = (
+                    args.size.1 as f32 / 600.0,
+                    (args.size.0 as f32 - 800.0 * args.size.1 as f32 / 600.0) / 2.0,
+                );
+                m.click(ox + 600.0 * k, 355.0 * k);
+                m.click(ox + 630.0 * k, 395.0 * k);
+            }
+            Ok("join") => {
+                let (k, ox) = (
+                    args.size.1 as f32 / 600.0,
+                    (args.size.0 as f32 - 800.0 * args.size.1 as f32 / 600.0) / 2.0,
+                );
+                m.click(ox + 600.0 * k, 355.0 * k);
+            }
+            Ok("replays") => m.open_replays(),
+            Ok("first-launch") => m.open_first_launch(),
+            Ok(cmd) if cmd.starts_with("settings") => {
+                // settings[:<category>[:<search>]]
+                m.open_settings(false);
+                let mut parts = cmd.split(':').skip(1);
+                if let Some(s) = m.settings_screen() {
+                    if let Some(c) = parts.next().and_then(|c| c.parse().ok()) {
+                        s.open_category(c);
+                    }
+                    if let Some(q) = parts.next() {
+                        s.set_search(q);
+                    }
+                }
+                // "x,y;x,y" design-space clicks ("r" before x: right button)
+                for c in std::env::var("WUSEL_MENU_CLICKS").unwrap_or_default().split(';').filter(|c| !c.is_empty()) {
+                    let (right, c) = c.strip_prefix('r').map_or((false, c), |c| (true, c));
+                    if let Some((x, y)) = c.split_once(',') {
+                        let (x, y) = (x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0));
+                        if right {
+                            let (k, ox) = (args.size.1 as f32 / 600.0, (args.size.0 as f32 - 800.0 * args.size.1 as f32 / 600.0) / 2.0);
+                            m.right_click(ox + x * k, y * k);
+                        } else {
+                            m.design_click(x, y);
+                        }
+                    }
+                }
+                if let Ok(p) = std::env::var("WUSEL_MENU_POINTER") {
+                    // "x,y" in design pixels: what the description shows
+                    if let Some((x, y)) = p.split_once(',') {
+                        let (k, ox) = (
+                            args.size.1 as f32 / 600.0,
+                            (args.size.0 as f32 - 800.0 * args.size.1 as f32 / 600.0) / 2.0,
+                        );
+                        m.mouse_move(ox + x.trim().parse::<f32>().unwrap_or(0.0) * k, y.trim().parse::<f32>().unwrap_or(0.0) * k);
+                    }
+                }
+            }
+            Ok("friends") => {
+                // the friend list comes from the server: wait for it
+                m.open_join();
+                m.open_friends();
+                let wait = std::env::var("WUSEL_MENU_WAIT").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
+                let t = std::time::Instant::now();
+                while t.elapsed() < std::time::Duration::from_secs(wait) {
+                    let _ = m.update();
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                if let Ok(clicks) = std::env::var("WUSEL_MENU_CLICKS") {
+                    for c in clicks.split(';').filter(|c| !c.is_empty()) {
+                        if let Some((x, y)) = c.split_once(',') {
+                            let a = m.design_click(x.trim().parse().unwrap_or(0.0), y.trim().parse().unwrap_or(0.0));
+                            if let Some(menu::MenuAction::Join(t)) = a {
+                                println!("JOIN {t}");
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(cmd) if menu_debug_screen(&mut m, cmd) => {
+                if let Some(l) = DEBUG_LAUNCH.lock().unwrap().take() {
+                    // the scripted clicks started a game: picture of it
+                    let data = install::find().context("game data not found")?;
+                    let rules = Arc::new(wusel_game::rules::Rules::load(&data, false)?);
+                    let (session, ts) = launch_game(&l, rules)?;
+                    let setup = &session.game().script.setup;
+                    println!(
+                        "launched {} difficulty {} resources {} slots {:?} tribes {:?}",
+                        l.map.display(),
+                        setup.difficulty,
+                        setup.start_resources,
+                        setup.slots,
+                        session
+                            .game()
+                            .players
+                            .iter()
+                            .map(|p| p.tribe)
+                            .collect::<Vec<_>>()
+                    );
+                    let mut scene = Scene::new(&gpu, format, session, ts, None, args.zoom)?;
+                    scene.init_flow(Some(&l.map));
+                    scene.run_ticks(args.ticks);
+                    // split screen set up in the menu
+                    let mut views = split::make_views(&gpu, format, &scene, &l.views, args.zoom);
+                    return shot::render_to_png(
+                        &gpu,
+                        format,
+                        args.size,
+                        std::path::Path::new(&path),
+                        |view, w, h| split::render(&gpu, view, w, h, &mut scene, &mut views),
+                    );
+                }
+            }
+            Ok(cmd)
+                if cmd.starts_with("lobby-")
+                    || cmd.starts_with("public-host:")
+                    || cmd.starts_with("friends-host:")
+                    || cmd == "friend-join"
+                    || cmd == "ranked"
+                    || cmd == "browse"
+                    || cmd == "launch" =>
+            {
+                // scripted lobby against a real server:
+                // lobby-host:<map> or lobby-join:<code>
+                return lobby_script(
+                    &gpu,
+                    format,
+                    &mut m,
+                    cmd,
+                    &args,
+                    std::path::Path::new(&path),
+                );
+            }
+            _ => {}
+        }
+        return shot::render_to_png(
+            &gpu,
+            format,
+            args.size,
+            std::path::Path::new(&path),
+            |view, w, h| m.render(&gpu, view, w, h),
+        );
+    }
+    if let (Some(path), Ok(spec)) = (&args.shot, std::env::var("WUSEL_VIDEO_SHOT")) {
+        let gpu = Gpu::new(None, Gpu::instance(None))?;
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let mut res = Ok(());
+        shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
+            res = video::shot(&gpu, format, &spec, view, w, h);
+        })?;
+        return res;
+    }
+    if let Some(path) = &args.shot {
+        let gpu = Gpu::new(None, Gpu::instance(None))?;
+        let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+        let (session, texture_set) = make_session(&args)?;
+        let mut scene = Scene::new(&gpu, format, session, texture_set, args.center, args.zoom)?;
+        scene.init_flow(args.load.is_none().then_some(args.map.as_path()));
+        if args.wander {
+            for p in 1..=8 {
+                scene.command(Command::Wander {
+                    player: p,
+                    on: true,
+                });
+            }
+        }
+        demo_builds(&mut scene, &args.build);
+        if let Ok(p) = std::env::var("WUSEL_PLAYER") {
+            // view the game as another player (offscreen tests)
+            scene.player = p.parse().unwrap_or(1);
+            scene.mil = view_for(&scene);
+        }
+        if let Ok(list) = std::env::var("WUSEL_DEBUG_SPAWN") {
+            let first = debug_spawn(&mut scene, &list);
+            if args.center.is_none() {
+                if let Some(p) = first {
+                    scene.center_on(p);
+                }
+            }
+        }
+        scene.run_ticks(args.ticks);
+        if let Ok(spec) = std::env::var("WUSEL_DEBUG_FOLLOW") {
+            // "<good id>,<frames>": wait for a carrier carrying that good to
+            // walk, then write <shot>_NNN.png at 60 fps around him (checks
+            // walk animations for stutter)
+            return follow_frames(&gpu, format, &mut scene, &spec, &args, path);
+        }
+        log::info!(
+            "selected: {} missiles, {} effects at tick {}",
+            scene.mil.missiles.len(),
+            scene.mil.effects.len(),
+            scene.game().tick
+        );
+        if let Ok(name) = std::env::var("WUSEL_DEBUG_CONTEXT") {
+            // open the context panel of the newest own building (of a type)
+            let want = scene.game().rules().names().g(&name);
+            let id = scene
+                .game()
+                .entities
+                .iter()
+                .filter(|e| {
+                    e.owner == scene.player
+                        && matches!(&e.kind, wusel_game::entity::Kind::Building(b)
+                            if want <= 0 || b.btype as i32 == want)
+                })
+                .map(|e| e.id)
+                .max();
+            if let Some(id) = id {
+                scene.select(id);
+            }
+        }
+        if std::env::var_os("WUSEL_DEBUG_NETUI").is_some() {
+            // chat input line and pause overlay
+            scene.net.input = Some("hello there".into());
+            scene.net.local_paused = true;
+        }
+        scene.ui.screen = args.size;
+        if let Ok(m) = std::env::var("WUSEL_DEBUG_MESSAGE") {
+            // messages ('|'-separated) with a map position (icon / window)
+            let at = scene.game().players.first().map(|p| p.start);
+            for m in m.split('|') {
+                scene.ui.push_message(m.to_string(), at, false);
+            }
+        }
+        if let Ok(list) = std::env::var("WUSEL_DEBUG_CLICKS") {
+            // "x,y;x,y;x,y>x2,y2": UI clicks (or drags) before the screenshot
+            let xy = |s: &str| {
+                let (x, y) = s.split_once(',').unwrap_or(("0", "0"));
+                (
+                    x.trim().parse().unwrap_or(0.0),
+                    y.trim().parse().unwrap_or(0.0),
+                )
+            };
+            scene.ui_frame();
+            for item in list.split(';').filter(|s| !s.is_empty()) {
+                if let Some(n) = item.strip_prefix('t') {
+                    // "tN": let N game ticks pass
+                    scene.run_ticks(n.trim().parse().unwrap_or(0));
+                    scene.ui_frame();
+                    continue;
+                }
+                if let Some(m) = item.strip_prefix('m') {
+                    // "mX,Y": a left click on the game view
+                    let (x, y) = xy(m);
+                    scene_map_click(&mut scene, None, x, y, args.size.0, args.size.1);
+                    scene.run_ticks(1);
+                    scene.ui_frame();
+                    continue;
+                }
+                let (from, to) = item.split_once('>').unwrap_or((item, item));
+                let ((x, y), (x2, y2)) = (xy(from), xy(to));
+                let ev = scene.ui.click(x, y);
+                debug_ui_event(&mut scene, ev);
+                scene.ui.mouse_move(x2, y2);
+                let ev = scene.ui.mouse_up(x2, y2);
+                debug_ui_event(&mut scene, ev);
+                scene.ui_frame();
+            }
+            scene.run_ticks(2);
+            if let Ok(h) = std::env::var("WUSEL_DEBUG_HOVER") {
+                let (x, y) = xy(&h);
+                scene.ui.mouse_move(x, y);
+            }
+        }
+        if let Ok(v) = std::env::var("WUSEL_DEBUG_PICK") {
+            // "x,y;…": log the map cell (and what is on it) under pixels
+            for xy in v.split(';') {
+                let (x, y) = xy.split_once(',').unwrap_or(("0", "0"));
+                let (x, y) = (x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
+                if let Some(p) = scene.pick(x, y, args.size.0, args.size.1) {
+                    let w = &scene.game().world;
+                    let i = w.idx(p);
+                    log::info!(
+                        "pick {x},{y} -> {p:?} deco {} map_obj {}",
+                        w.deco[i],
+                        w.map_obj[i]
+                    );
+                    for dy in 0..8 {
+                        for dx in -3..6 {
+                            let q = wusel_game::grid::Pos::new(p.x + dx, p.y + dy);
+                            if w.inside(q) && w.deco[w.idx(q)] != 0 {
+                                log::info!("  deco {} at {q:?}", w.deco[w.idx(q)]);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Ok(b) = std::env::var("WUSEL_DEBUG_SELECT") {
+            // "x0,y0,x1,y1": box-select units; WUSEL_DEBUG_ORDER="x,y[,ticks]": move them
+            let v: Vec<f32> = b.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            if v.len() == 4 {
+                let n = scene.select_units_in([v[0], v[1], v[2], v[3]], args.size.0, args.size.1);
+                log::info!("selected {n}");
+            }
+            if let Ok(o) = std::env::var("WUSEL_DEBUG_ORDER") {
+                // "x,y[,ticks]" (window pixel) or "p<N>[,ticks]" (player N's start)
+                let (target, rest) = o.split_once(',').unwrap_or((&o, ""));
+                let at = match target.strip_prefix('p') {
+                    Some(n) => n
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| scene.game().players.get(n.saturating_sub(1)))
+                        .map(|p| p.start),
+                    None => {
+                        let (y, r) = rest.split_once(',').unwrap_or((rest, ""));
+                        let at = scene.pick(
+                            target.parse().unwrap_or(0.0),
+                            y.parse().unwrap_or(0.0),
+                            args.size.0,
+                            args.size.1,
+                        );
+                        let _ = r;
+                        at
+                    }
+                };
+                let ticks = o
+                    .rsplit(',')
+                    .next()
+                    .and_then(|t| t.parse().ok())
+                    .unwrap_or(100);
+                if let Some(at) = at {
+                    scene.order_units(at, false);
+                }
+                scene.run_ticks(ticks);
+                scene.follow_selection();
+                log::info!(
+                    "after order: {} missiles, {} angels in flight",
+                    scene.mil.missiles.len(),
+                    scene.mil.angels.len()
+                );
+            }
+            scene.ui_frame();
+            if let Ok(list) = std::env::var("WUSEL_DEBUG_CLICKS_AFTER") {
+                // UI clicks with the selection made (side bars of units);
+                // an item "tN" runs N ticks (applies the clicked commands)
+                for item in list.split(';').filter(|s| !s.is_empty()) {
+                    if let Some(n) = item.strip_prefix('t').and_then(|n| n.parse().ok()) {
+                        scene.run_ticks(n);
+                        scene.ui_frame();
+                        continue;
+                    }
+                    let (x, y) = item.split_once(',').unwrap_or(("0", "0"));
+                    let (x, y) = (
+                        x.trim().parse().unwrap_or(0.0),
+                        y.trim().parse().unwrap_or(0.0),
+                    );
+                    let ev = scene.ui.click(x, y);
+                    debug_ui_event(&mut scene, ev);
+                    let ev = scene.ui.mouse_up(x, y);
+                    debug_ui_event(&mut scene, ev);
+                    scene.ui_frame();
+                }
+            }
+        }
+        if let Some(name) = &args.select {
+            let b = scene.game().rules().names().g(name);
+            scene.select_building((b > 0).then_some(b as u16), args.size);
+        }
+        if let Ok(v) = std::env::var("WUSEL_DEBUG_END") {
+            // win/loss banner (won|lost)
+            scene.debug_end(v == "won");
+            scene.ui_frame();
+        }
+        if std::env::var_os("WUSEL_DEBUG_TOUCH").is_some() {
+            // the touch buttons (Android) on a desktop screenshot
+            scene.touch_ui = true;
+        }
+        if let Ok(v) = std::env::var("WUSEL_DEBUG_FOCUS") {
+            // "SETTLER_TYPE[:ANIM]": centre on the first settler of that type
+            // (showing that animation): look at someone at work
+            let (t, anim) = v.split_once(':').unwrap_or((&v, ""));
+            let st = wusel_formats::defines::value(wusel_formats::defines::SETTLER_TYPES, t).unwrap_or(-1);
+            let an = wusel_formats::defines::value(
+                wusel_formats::defines::SETTLER_JOB_PARTS_ANIMATIONS,
+                anim,
+            );
+            let find = |scene: &Scene| {
+                scene.game().entities.iter().find_map(|e| match &e.kind {
+                    wusel_game::entity::Kind::Settler(s)
+                        if e.owner == scene.player && s.stype as i32 == st && an.is_none_or(|a| s.anim as i32 == a) =>
+                    {
+                        Some(e.pos)
+                    }
+                    _ => None,
+                })
+            };
+            // not yet: play on (up to 20000 ticks) until somebody does it
+            let mut at = find(&scene);
+            for _ in 0..20000 {
+                if at.is_some() {
+                    break;
+                }
+                scene.run_ticks(1);
+                at = find(&scene);
+            }
+            match at {
+                Some(p) => {
+                    log::info!("focus on {v} at {p:?}");
+                    scene.center_on(p);
+                }
+                None => log::warn!("focus: no {v}"),
+            }
+        }
+        if let Ok(v) = std::env::var("WUSEL_DEBUG_FRAMES") {
+            // "every,count": a frame sequence (animations) <shot>-NNN.png,
+            // `every` game ticks apart (in halves: "1" = half a tick)
+            let (e, n) = v.split_once(',').unwrap_or((&v, "20"));
+            let every: f32 = e.trim().parse().unwrap_or(2.0);
+            let count: usize = n.trim().parse().unwrap_or(20);
+            let stem = path.with_extension("");
+            for k in 0..count {
+                let p = std::path::PathBuf::from(format!("{}-{k:03}.png", stem.display()));
+                shot::render_to_png(&gpu, format, args.size, &p, |view, w, h| {
+                    scene.render(&gpu, view, w, h)
+                })?;
+                scene.advance(every * wusel_game::game::MS_PER_TICK as f32);
+            }
+            return Ok(());
+        }
+        if let Ok(list) = std::env::var("WUSEL_DEBUG_SPLIT") {
+            // "2,3": split screen, the further views' players (1 = shared)
+            let players: Vec<u8> = list.split(',').filter_map(|p| p.trim().parse().ok()).collect();
+            let mut views = split::make_views(&gpu, format, &scene, &players, args.zoom);
+            for _ in 0..20 {
+                split::advance(&mut scene, &mut views, wusel_game::game::MS_PER_TICK as f32);
+            }
+            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
+                split::render(&gpu, view, w, h, &mut scene, &mut views)
+            });
+        }
+        return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
+            scene.render(&gpu, view, w, h)
+        });
+    }
+    if let Some(secs) = args.headless {
+        // run the session without a window (network tests, dedicated host)
+        let (mut session, texture_set) = make_session(&args)?;
+        // WUSEL_AI_SEATS="1:2,2:2" (seat:level) in a local game too, and
+        // WUSEL_SAVE_AT=<seconds>:<file>: a savegame then (busy late-game saves
+        // for frame-time checks on devices: `--load` it there)
+        if let Some(g) = session.game_mut() {
+            for seat in std::env::var("WUSEL_AI_SEATS").unwrap_or_default().split(',') {
+                if let Some((p, l)) = seat.split_once(':') {
+                    if let (Ok(p), Ok(l)) = (p.trim().parse(), l.trim().parse()) {
+                        g.set_ai(p, l);
+                    }
+                }
+            }
+        }
+        let mut save_at = std::env::var("WUSEL_SAVE_AT").ok().and_then(|v| {
+            let (t, f) = v.split_once(':')?;
+            Some((
+                std::time::Instant::now() + std::time::Duration::from_secs(t.parse().ok()?),
+                std::path::PathBuf::from(f),
+            ))
+        });
+        // WUSEL_RECORD=1: record (and, hosting, serve spectators) like the window does
+        let mut rec = (replay::recording() && !session.is_replay())
+            .then(|| replay::Recorder::start(session.game(), session.is_multiplayer(), texture_set, "headless", &[], session.is_host()))
+            .and_then(|r| r.map_err(|e| log::warn!("no replay: {e:#}")).ok());
+        // WUSEL_HASH_EVERY=<ticks>: print the state hash at those ticks (hosts,
+        // guests and spectators compare)
+        let hash_every: u32 = std::env::var("WUSEL_HASH_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        if args.wander {
+            let p = session.player();
+            session.command(
+                p,
+                Command::Wander {
+                    player: p,
+                    on: true,
+                },
+            );
+        }
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
+        // WUSEL_SOAK=1: place a random building near our start every 3 s
+        let soak = std::env::var_os("WUSEL_SOAK").is_some();
+        let mut next_soak = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut soak_seed = (std::process::id() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+        // WUSEL_NET_SAVE=<seconds>:<file>: write a network save then (testing)
+        let mut net_save = std::env::var("WUSEL_NET_SAVE").ok().and_then(|v| {
+            let (t, f) = v.split_once(':')?;
+            Some((
+                std::time::Instant::now() + std::time::Duration::from_secs(t.parse().ok()?),
+                std::path::PathBuf::from(f),
+            ))
+        });
+        // WUSEL_HEADLESS_SPEED=<n>: a local game runs n times as fast
+        let speed: f32 = std::env::var("WUSEL_HEADLESS_SPEED").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+        let mut acc = 0.0;
+        let mut last = std::time::Instant::now();
+        let mut next_log = std::time::Instant::now();
+        while std::time::Instant::now() < end {
+            let now = std::time::Instant::now();
+            session.advance_with((now - last).as_secs_f32() * 1000.0 * speed, &mut acc, |g, cmds| {
+                if let Some(r) = rec.as_mut() {
+                    r.tick(cmds, g);
+                }
+                if hash_every > 0 && g.tick % hash_every == 0 {
+                    println!("at tick {} hash {:016x}", g.tick, g.state_hash());
+                }
+            });
+            if let Some(r) = rec.as_mut() {
+                session.serve_spectators(r);
+            }
+            last = now;
+            if net_save.as_ref().is_some_and(|(t, _)| now >= *t) {
+                let (_, f) = net_save.take().unwrap();
+                if let Some(roster) = session.roster() {
+                    let g = session.game();
+                    savegame::save_network(&f, g, 2, &roster)?;
+                    println!(
+                        "saved {} at tick {} hash {:016x}",
+                        f.display(),
+                        g.tick,
+                        g.state_hash()
+                    );
+                }
+            }
+            if save_at.as_ref().is_some_and(|(t, _)| now >= *t) {
+                let (_, f) = save_at.take().unwrap();
+                let g = session.game();
+                savegame::save(&f, g, texture_set)?;
+                println!("saved {} at tick {}", f.display(), g.tick);
+            }
+            if soak && now >= next_soak {
+                next_soak = now + std::time::Duration::from_secs(3);
+                soak_command(&mut session, &mut soak_seed);
+            }
+            if now >= next_log {
+                let status = session.status();
+                let g = session.game();
+                println!("tick {} hash {:016x}{status}", g.tick, g.state_hash());
+                next_log = now + std::time::Duration::from_secs(5);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        return Ok(());
+    }
+    if args.shot.is_none() && args.headless.is_none() {
+        // a downloaded update is installed now (this process then ends)
+        updater::install_pending();
+        updater::start();
+    }
+    let el = EventLoop::new()?;
+    run_window(el, args)
+}
+
+/// Open the game window and run until it closes.
+pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
+    let session = if args.explicit {
+        match make_session(&args) {
+            Ok(s) => Some(s),
+            Err(e) => {
+                platform::get().start_failed(&format!("{e:#}"));
+                return Err(e);
+            }
+        }
+    } else {
+        None
+    };
+    let mut app = App {
+        from_pad: false,
+        in_view: false,
+        session,
+        args,
+        run: None,
+        error: None,
+    };
+    el.run_app(&mut app)?;
+    platform::get().shutdown();
+    app.error.map_or(Ok(()), Err)
+}
+
+/// Escape in the game: leave the end screen, drop a pick or a selection,
+/// else back to the menu. False when the scene is gone.
+pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
+    let sc = r.scene.as_mut().unwrap();
+    if sc.flow.ended.is_some() {
+        sc.flow.exit = true;
+        return true;
+    }
+    let ui = &mut sc.ui;
+    if ui.trade_pick.is_some() || ui.shaman_cast.is_some() {
+        ui.trade_pick = None;
+        ui.shaman_cast = None;
+    } else if ui.selected_building.is_some() {
+        ui.cancel_selection();
+    } else if r.building.take().is_none() {
+        if platform::get().escape(r, el) {
+            return true;
+        }
+        back_to_menu(r, el);
+        return false;
+    }
+    true
+}
+
+/// Quit: the platform may finish something first (it then closes the
+/// window itself, `exit_now`); a second close request quits at once.
+pub fn request_exit(r: &mut Running, el: &ActiveEventLoop) {
+    if r.exiting.is_none() && platform::get().exit(r, el) {
+        r.exiting = Some(std::time::Instant::now());
+        return;
+    }
+    el.exit();
+}
+
+/// A left click on the map: working area, placement, unit, building.
+fn map_click(r: &mut Running, cx: f32, cy: f32) {
+    let (w, h) = r.view_size();
+    let building = r.building;
+    let sc = r.scene.as_mut().unwrap();
+    scene_map_click(sc, building, cx, cy, w, h);
+}
+
+/// Left click on the game view at window pixel (cx, cy).
+fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w: u32, h: u32) {
+    let Some(at) = sc.pick(cx, cy, w, h) else {
+        return;
+    };
+    if let Some(id) = sc.ui.work_area.take() {
+        // "set working area" mode (cursor 9)
+        sc.player_command(Command::SetWorkArea { id, at });
+        return;
+    }
+    if let Some(id) = sc.ui.trade_pick.take() {
+        // "set target" mode of a market place / port (cursor slot 6)
+        if let Some(target) = sc.building_at(at) {
+            sc.player_command(Command::SetTradeTarget { id, target });
+        }
+        return;
+    }
+    if let Some(spell) = sc.ui.shaman_cast.take() {
+        // shaman cast chosen in the side bar
+        let shamans: Vec<u16> = sc.selected_shamans();
+        for shaman in shamans {
+            sc.player_command(Command::DarkShamanCast { shaman, spell, at });
+        }
+        return;
+    }
+    if let Some(spell) = sc.ui.spell.take() {
+        // magic side bar: cast at the clicked cell
+        if let Some(priest) = sc.selected_priest() {
+            sc.player_command(Command::CastSpell { priest, spell, at });
+        }
+        return;
+    }
+    let btype = match (sc.ui.selected_building, building) {
+        (Some(b), _) => Some(b),
+        (None, Some(i)) => Some(sc.game().rules().names().g(DEBUG_BUILDINGS[i]) as u16),
+        _ => None,
+    };
+    if let Some(btype) = btype {
+        let player = sc.player;
+        // a valid spot places the site and ends placing (the original's
+        // CInputProcessor::Build returns to the default state); an
+        // invalid one keeps the mode
+        if sc.game().check_build(player, btype, at).is_some() {
+            sc.player_command(Command::Build { player, btype, at });
+            if sc.ui.selected_building.is_some() {
+                sc.ui.cancel_selection();
+            }
+        }
+    } else if sc.select_unit_at(cx, cy, w, h) {
+        // unit selected
+    } else if let Some(id) = sc.building_at(at) {
+        sc.select(id);
+    } else {
+        sc.clear_selection();
+        sc.ui.close_context();
+    }
+}
+
+/// Leave the game for the main menu (also leaves a network game).
+/// The in-game mouse cursor for the current mode and selection.
+fn update_cursor(r: &mut Running) {
+    let id = r.scene.as_ref().map(|sc| {
+        let scrolling = r.drag.is_some()
+            && r.right.is_none_or(|(x, y)| (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs() > 4.0);
+        cursor::choose(
+            sc,
+            cursor::Input {
+                shift: r.shift,
+                ctrl: r.ctrl,
+                alt: r.alt,
+                scrolling,
+            },
+        )
+    });
+    r.cursors.show(&r.window, id);
+}
+
+pub fn back_to_menu(r: &mut Running, el: &ActiveEventLoop) {
+    back_to_menu_with(r, el, None);
+}
+
+/// Leave the game; with a result the end-of-game screen comes first.
+pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<spmenu::GameResult>) {
+    if r.scene.is_some() {
+        platform::get().leave_game(r, result.is_some());
+    }
+    if let Some(sc) = r.scene.as_mut() {
+        sc.audio.stop_music();
+        sc.session.leave_ranked();
+    }
+    r.scene = None;
+    match menu::Menu::new(&r.gpu, r.format) {
+        Ok(mut m) => {
+            m.start_audio();
+            if let Some(res) = result {
+                // the campaign's closing videos come before the result screen
+                if let (true, Some((c, i)), Some(dir)) =
+                    (res.won, res.campaign, wusel_formats::install::find())
+                {
+                    if let Some(v) = video::after_win(c, i) {
+                        r.video = video::Player::of(&dir, &[v]);
+                        if r.video.is_some() {
+                            m.audio_mut().stop_music();
+                        }
+                    }
+                }
+                m.show_result(res);
+            }
+            r.menu = Some(m);
+            platform::get().menu_opened(r);
+        }
+        Err(e) => {
+            log::error!("{e:#}");
+            el.exit();
+        }
+    }
+    r.window.request_redraw();
+}
+
+/// After the simulation advanced: autosave, end of the game. Returns true
+/// if the game was left.
+/// The on-screen keyboard / IME while a text field has the focus.
+fn sync_ime(r: &mut Running) {
+    let wants = r.menu.as_ref().is_some_and(|m| m.wants_text())
+        || r.scene.as_ref().is_some_and(|s| s.wants_text());
+    if wants != r.ime {
+        r.ime = wants;
+        r.window.set_ime_allowed(wants);
+        #[cfg(target_os = "android")]
+        android::soft_keyboard(wants);
+    }
+}
+
+/// The replay viewer's "Play on": the game from here with the chosen
+/// seats, on this machine or, with seats for players online, hosted in a
+/// code room (through the menu, which connects in the background).
+fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
+    let Some(sc) = r.scene.as_mut() else { return false };
+    if !std::mem::take(&mut sc.net.play_on) {
+        return false;
+    }
+    let zoom = sc.camera.zoom;
+    let res = match &mut sc.session {
+        session::Session::Replay(v) => v.resumed(),
+        _ => return false,
+    };
+    let res = match res {
+        Ok(res) => res,
+        Err(e) => {
+            log::warn!("playing on: {e:#}");
+            return false;
+        }
+    };
+    if !res.open.is_empty() {
+        back_to_menu(r, el);
+        if let Some(m) = r.menu.as_mut() {
+            m.host_replay(res);
+        }
+        return true;
+    }
+    let ts = res.texture_set;
+    let session = session::Session::Local {
+        game: Box::new(res.game),
+        pending: Vec::new(),
+        me: res.me,
+    };
+    if let Some(sc) = r.scene.as_mut() {
+        sc.audio.stop_music();
+    }
+    r.scene = None;
+    match Scene::new(&r.gpu, r.format, session, ts, None, zoom) {
+        Ok(mut scene) => {
+            scene.init_flow(None);
+            scene.audio.start();
+            r.scene = Some(scene);
+            r.last_frame = std::time::Instant::now();
+        }
+        Err(e) => {
+            log::warn!("{e:#}");
+            back_to_menu(r, el);
+        }
+    }
+    true
+}
+
+fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
+    if play_on(r, el) {
+        return true;
+    }
+    let Some(sc) = r.scene.as_mut() else {
+        return false;
+    };
+    if sc.autosave_due() {
+        // written in the background (compressing takes a moment)
+        let path = savegame::path_for("autosave");
+        let (game, ts) = (sc.game().clone(), sc.texture_set);
+        let local = sc.session.roster().is_none();
+        std::thread::spawn(move || match savegame::save(&path, &game, ts) {
+            Ok(()) => {
+                log::info!("autosaved {}", path.display());
+                if local {
+                    platform::get().saved(&path);
+                }
+            }
+            Err(e) => log::warn!("autosave failed: {e:#}"),
+        });
+    }
+    if let Some(e) = &sc.flow.ended {
+        let won = e.won;
+        sc.session.report_ranked(won);
+    }
+    if sc.finished() {
+        let res = sc.result();
+        // a tutorial or campaign left by its script without a result
+        let show = sc.flow.ended.is_some() || res.tutorial;
+        platform::get().game_finished(sc.session.roster().is_some());
+        back_to_menu_with(r, el, show.then_some(res));
+        return true;
+    }
+    false
+}
+
+pub fn quick_save(r: &mut Running) {
+    let Some(sc) = r.scene.as_ref() else { return };
+    if let Some(roster) = sc.session.roster() {
+        // network game: a save any of its players can host again
+        let path = savegame::network_dir().join("quicksave.s4mp");
+        match savegame::save_network(&path, sc.game(), sc.texture_set, &roster) {
+            Ok(()) => log::info!("saved {}", path.display()),
+            Err(e) => log::warn!("save failed: {e:#}"),
+        }
+        return;
+    }
+    save_as(r, "quicksave");
+}
+
+/// Save the running game under a name (save page, quick save).
+pub fn save_as(r: &mut Running, name: &str) {
+    let Some(sc) = r.scene.as_mut() else { return };
+    let path = savegame::path_for(name);
+    let result = match sc.session.roster() {
+        // network game: with its seats, resumable by any of its players
+        Some(roster) => {
+            let p = savegame::network_dir().join(path.with_extension("s4mp").file_name().unwrap());
+            savegame::save_network(&p, sc.game(), sc.texture_set, &roster)
+        }
+        None => savegame::save(&path, sc.game(), sc.texture_set),
+    };
+    let msg = match result {
+        Ok(()) => {
+            log::info!("saved {}", path.display());
+            if sc.session.roster().is_none() {
+                platform::get().saved(&path);
+            }
+            tr!("game-saved", name = savegame::display_name(&path).as_str())
+        }
+        Err(e) => {
+            log::warn!("save failed: {e:#}");
+            tr!("game-save-failed", error = format!("{e:#}").as_str())
+        }
+    };
+    sc.ui.push_forced(msg);
+    sc.ui.refresh_saves();
+}
+
+/// Replace the running local game by a savegame.
+fn load_into(r: &mut Running, path: &std::path::Path) {
+    let Some(sc) = r.scene.as_mut() else { return };
+    let Some(game) = sc.session.game_mut() else {
+        sc.ui.push_message(
+            tr!("game-load-network"),
+            None,
+            true,
+        );
+        return;
+    };
+    match savegame::load(path, game.rules()) {
+        Ok((g, _)) => {
+            *game = g;
+            log::info!("loaded {}", path.display());
+            sc.flow = Default::default();
+            sc.ui.script = Default::default();
+            sc.init_flow(None);
+        }
+        Err(e) => {
+            log::warn!("load failed: {e:#}");
+            sc.ui
+                .push_message(tr!("game-load-failed", error = format!("{e:#}").as_str()), None, true);
+        }
+    }
+}
+
+/// React to an interface event; true if the game was left.
+fn ui_event(r: &mut Running, el: &ActiveEventLoop, ev: Option<ui::UiEvent>) -> bool {
+    let Some(ev) = ev else { return false };
+    if let Some(sc) = r.scene.as_mut() {
+        sc.audio.gui_click();
+    }
+    match ev {
+        ui::UiEvent::PlaceBuilding(b) => {
+            r.building = None;
+            if let (Some(b), Some(sc)) = (b, r.scene.as_mut()) {
+                sc.tutorial_event(8, &[b as i32]);
+            }
+        }
+        ui::UiEvent::Clicked => {}
+        ui::UiEvent::QuitToMenu => {
+            back_to_menu(r, el);
+            return true;
+        }
+        ui::UiEvent::GoTo(p) => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.center_on(p);
+            }
+        }
+        ui::UiEvent::TutorialNext => {
+            if let Some(sc) = r.scene.as_mut() {
+                // COMMAND with DLG_TUTORIAL_CMD_NEXT
+                sc.tutorial_event(16, &[1712]);
+            }
+        }
+        ui::UiEvent::TutorialReset => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.tutorial_event(16, &[1711]);
+            }
+        }
+        ui::UiEvent::EndGame => {
+            if let Some(sc) = r.scene.as_mut() {
+                if sc.flow.ended.is_some() {
+                    sc.flow.exit = true;
+                }
+            }
+        }
+        ui::UiEvent::SaveAs(name) => save_as(r, &name),
+        ui::UiEvent::SelectGroup(n) => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.select_group(n);
+            }
+        }
+        ui::UiEvent::FindSettler(t, m) => {
+            if let Some(sc) = r.scene.as_mut() {
+                sc.find_settlers(t, m);
+            }
+        }
+        ui::UiEvent::LoadSave(p) => load_into(r, &p),
+        ui::UiEvent::DeleteSave(p) => {
+            if let Err(e) = std::fs::remove_file(&p) {
+                log::warn!("deleting {}: {e}", p.display());
+            }
+            if let Some(sc) = r.scene.as_mut() {
+                sc.ui.refresh_saves();
+            }
+        }
+    }
+    false
+}
+
+/// Look for the game data again: open the menu when it is there (true),
+/// else refresh the notice.
+fn retry_data(r: &mut Running) -> bool {
+    #[cfg(target_os = "android")]
+    android::locate_data();
+    let mut ok = false;
+    if data_ready() {
+        match menu::Menu::new(&r.gpu, r.format) {
+            Ok(mut m) => {
+                m.start_audio();
+                r.menu = Some(m);
+                r.notice = None;
+                ok = true;
+            }
+            Err(e) => log::error!("menu: {e:#}"),
+        }
+    } else if let Some(n) = r.notice.as_mut() {
+        n.lines = no_data_text();
+    }
+    r.window.request_redraw();
+    ok
+}
+
+/// Window events while the "game data not found" screen is shown: a click
+/// or tap looks again and opens the menu once the data is there.
+fn notice_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
+    match event {
+        WindowEvent::CloseRequested => el.exit(),
+        WindowEvent::Resized(s) => {
+            r.config.width = s.width.max(1);
+            r.config.height = s.height.max(1);
+            if let Some(sf) = &r.surface {
+                sf.configure(&r.gpu.device, &r.config);
+            }
+        }
+        WindowEvent::KeyboardInput { event, .. }
+            if event.state == ElementState::Pressed
+                && event.physical_key == PhysicalKey::Code(KeyCode::Escape) =>
+        {
+            el.exit()
+        }
+        WindowEvent::MouseInput {
+            state: ElementState::Released,
+            button: MouseButton::Left,
+            ..
+        } => {
+            if !retry_data(r) {
+                // the data may sit in shared storage: let the player allow it
+                #[cfg(target_os = "android")]
+                if android::needs_all_files_access() {
+                    android::open_all_files_settings();
+                }
+            }
+        }
+        WindowEvent::RedrawRequested => {
+            let Some(surface) = &r.surface else { return };
+            let frame = match surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(f)
+                | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+                _ => {
+                    surface.configure(&r.gpu.device, &r.config);
+                    r.window.request_redraw();
+                    return;
+                }
+            };
+            let view = frame.texture.create_view(&Default::default());
+            if let Some(n) = r.notice.as_mut() {
+                n.render(&r.gpu, &view, r.config.width, r.config.height);
+            }
+            r.gpu.queue.present(frame);
+        }
+        _ => {}
+    }
+}
+
+/// Window events while a video plays: a click, a tap or Esc ends it.
+fn video_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
+    let skip = match &event {
+        WindowEvent::CloseRequested => {
+            el.exit();
+            return;
+        }
+        WindowEvent::Resized(s) => {
+            r.config.width = s.width.max(1);
+            r.config.height = s.height.max(1);
+            r.touch.set_screen(s.height);
+            r.scale = upscale::factor(s.height);
+            if let Some(sf) = &r.surface {
+                sf.configure(&r.gpu.device, &r.config);
+            }
+            false
+        }
+        WindowEvent::MouseInput { state, .. } => *state == ElementState::Pressed,
+        WindowEvent::Touch(t) => t.phase == winit::event::TouchPhase::Started,
+        WindowEvent::KeyboardInput { event, .. } => {
+            event.state == ElementState::Pressed
+                && (matches!(
+                    event.physical_key,
+                    PhysicalKey::Code(KeyCode::Escape | KeyCode::Space | KeyCode::Enter)
+                ) || event.logical_key
+                    == winit::keyboard::Key::Named(winit::keyboard::NamedKey::BrowserBack))
+        }
+        _ => false,
+    };
+    let Some(player) = r.video.as_mut() else { return };
+    let audio = match (r.scene.as_mut(), r.menu.as_mut()) {
+        (Some(sc), _) => &mut sc.audio,
+        (None, Some(m)) => m.audio_mut(),
+        (None, None) => {
+            r.video = None;
+            return;
+        }
+    };
+    if skip {
+        player.skip(audio);
+    }
+    if !player.update(audio) {
+        r.video = None;
+        if r.scene.is_none() {
+            if let Some(m) = r.menu.as_mut() {
+                m.audio_mut().menu_music();
+            }
+        }
+        r.last_frame = std::time::Instant::now();
+        r.window.request_redraw();
+        return;
+    }
+    if let WindowEvent::RedrawRequested = event {
+        let Some(surface) = &r.surface else { return };
+        let frame = match surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            _ => {
+                surface.configure(&r.gpu.device, &r.config);
+                r.window.request_redraw();
+                return;
+            }
+        };
+        let view = frame.texture.create_view(&Default::default());
+        player.render(&r.gpu, r.format, &view, r.config.width, r.config.height);
+        r.gpu.queue.present(frame);
+        r.window.request_redraw();
+    }
+}
+
+/// What a click in the menu asked for: start, load, host, join, quit.
+fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu::MenuAction) {
+    let Some(menu) = r.menu.as_mut() else { return };
+    if let menu::MenuAction::Download(name) = &action {
+        // a savegame of the player's from another machine: load it once here
+        let name = name.clone();
+        let status = platform::get().download_save(r, &name);
+        if let Some(m) = r.menu.as_mut() {
+            m.status = status;
+        }
+        return;
+    }
+        match action {
+            menu::MenuAction::Exit => {
+                request_exit(r, el);
+                return;
+            }
+            menu::MenuAction::Video(v) => {
+                if let Some(dir) = wusel_formats::install::find() {
+                    r.video = video::Player::of(&dir, &[v]);
+                    if r.video.is_some() {
+                        if let Some(m) = r.menu.as_mut() {
+                            m.audio_mut().stop_music();
+                        }
+                    }
+                }
+                return;
+            }
+            menu::MenuAction::Started(session, ts) => {
+                start_scene(r, args, session, ts);
+                return;
+            }
+            menu::MenuAction::Display(fullscreen) => {
+                apply_display(r, fullscreen);
+                return;
+            }
+            menu::MenuAction::Watch(p) => {
+                match replay::Viewer::open(&p).and_then(|v| {
+                    let ts = v.texture_set;
+                    Scene::new(&r.gpu, r.format, session::Session::Replay(Box::new(v)), ts, None, args.zoom)
+                }) {
+                    Ok(mut scene) => {
+                        scene.init_flow(None);
+                        scene.audio.start();
+                        r.scene = Some(scene);
+                        r.menu = None;
+                        r.last_frame = std::time::Instant::now();
+                    }
+                    Err(e) => {
+                        log::warn!("{e:#}");
+                        menu.status = format!("{e:#}");
+                    }
+                }
+                return;
+            }
+            menu::MenuAction::Host(p) if p.extension().is_some_and(|e| e == "s4mp") => {
+                menu.host_resume(&p);
+                return;
+            }
+            menu::MenuAction::Host(p) => {
+                if let Err(e) = menu.host_lobby(&p) {
+                    log::warn!("{e:#}");
+                    menu.status = format!("{e:#}");
+                }
+                return;
+            }
+            _ => {}
+        }
+        menu.status = tr!("menu-loading");
+        let result = (|| -> Result<(session::Session, u32)> {
+            let data = install::find().context("game data not found")?;
+            let mp = !matches!(
+                action,
+                menu::MenuAction::Launch(_) | menu::MenuAction::Load(_)
+            );
+            let rules = Arc::new(wusel_game::rules::Rules::load(&data, mp)?);
+            Ok(match &action {
+                menu::MenuAction::Launch(l) => {
+                    let started = launch_game(l, rules)?;
+                    platform::get().game_started(Some(l));
+                    started
+                }
+                menu::MenuAction::Join(code) => {
+                    menu.join_lobby(code, rules)?;
+                    return Err(anyhow::anyhow!("__lobby__"));
+                }
+                menu::MenuAction::Started(..) | menu::MenuAction::Host(_) => unreachable!(),
+                menu::MenuAction::Load(p) => {
+                    let (g, ts) = match savegame::load(p, rules.clone()) {
+                        Ok(g) => g,
+                        // a game the platform resumes: start anew instead
+                        Err(e) => match platform::get().resume_failed() {
+                            Some(l) => {
+                                log::warn!("resuming: {e:#}; starting anew");
+                                platform::get().game_started(Some(&l));
+                                return launch_game(&l, rules);
+                            }
+                            None => return Err(e),
+                        },
+                    };
+                    (
+                        session::Session::Local {
+                            game: Box::new(g),
+                            pending: Vec::new(),
+                            me: 1,
+                        },
+                        ts,
+                    )
+                }
+                menu::MenuAction::Exit
+                | menu::MenuAction::Download(_)
+                | menu::MenuAction::Watch(_)
+                | menu::MenuAction::Video(_)
+                | menu::MenuAction::Display(_) => unreachable!(),
+            })
+        })();
+        let map = match &action {
+            menu::MenuAction::Launch(l) => Some(l.map.clone()),
+            _ => None,
+        };
+        let views = match &action {
+            menu::MenuAction::Launch(l) if r.scale <= 1.0 => l.views.clone(),
+            _ => Vec::new(),
+        };
+        match result.and_then(|(session, ts)| {
+            Scene::new(&r.gpu, r.format, session, ts, None, args.zoom)
+        }) {
+            Ok(mut scene) => {
+                scene.init_flow(map.as_deref());
+                scene.audio.start();
+                r.views = split::make_views(&r.gpu, r.format, &scene, &views, args.zoom);
+                r.scene = Some(scene);
+                r.menu = None;
+                r.last_frame = std::time::Instant::now();
+            }
+            Err(e) if e.to_string() == "__lobby__" => {}
+            Err(e) => {
+                log::warn!("{e:#}");
+                menu.status = format!("{e:#}");
+            }
+        }
+}
+
+/// Window events while the main menu is shown.
+fn menu_event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEvent) {
+    let Some(menu) = r.menu.as_mut() else { return };
+    // the sync question takes the keys
+    if menu.question.is_some() {
+        if let WindowEvent::KeyboardInput { event, .. } = &event {
+            if event.state == ElementState::Pressed && !event.repeat {
+                use menu::QuestionKey as Key;
+                let key = match event.physical_key {
+                    PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => Some(Key::Enter),
+                    PhysicalKey::Code(KeyCode::Escape) => Some(Key::Esc),
+                    _ => event
+                        .text
+                        .as_deref()
+                        .and_then(|t| t.chars().next())
+                        .map(|c| Key::Char(c.to_ascii_uppercase())),
+                };
+                if let Some(k) = key {
+                    menu.question_key(k);
+                }
+            }
+            return;
+        }
+    }
+    match event {
+        WindowEvent::CloseRequested => request_exit(r, el),
+        WindowEvent::Resized(s) => {
+            r.config.width = s.width.max(1);
+            r.config.height = s.height.max(1);
+            if let Some(sf) = &r.surface {
+                sf.configure(&r.gpu.device, &r.config);
+            }
+        }
+        WindowEvent::CursorMoved { position, .. } => {
+            r.cursor = (position.x, position.y);
+            menu.mouse_move(position.x as f32, position.y as f32);
+        }
+        WindowEvent::MouseWheel { delta, .. } => {
+            let d = match delta {
+                MouseScrollDelta::LineDelta(_, y) => y as i32,
+                MouseScrollDelta::PixelDelta(p) => (p.y / 30.0) as i32,
+            };
+            menu.scroll(d);
+        }
+        WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
+            use settings_ui::Key as K;
+            let nav = match event.physical_key {
+                PhysicalKey::Code(KeyCode::ArrowUp) => Some(K::Up),
+                PhysicalKey::Code(KeyCode::ArrowDown) => Some(K::Down),
+                PhysicalKey::Code(KeyCode::ArrowLeft) => Some(K::Left),
+                PhysicalKey::Code(KeyCode::ArrowRight) => Some(K::Right),
+                PhysicalKey::Code(KeyCode::PageUp) => Some(K::PageUp),
+                PhysicalKey::Code(KeyCode::PageDown) => Some(K::PageDown),
+                PhysicalKey::Code(KeyCode::Home) => Some(K::Home),
+                PhysicalKey::Code(KeyCode::End) => Some(K::End),
+                PhysicalKey::Code(KeyCode::Tab) => Some(K::Tab),
+                _ => None,
+            };
+            if let Some(k) = nav {
+                if let Some(action) = menu.key(k) {
+                    menu_action(r, args, el, action);
+                }
+                return;
+            }
+            match event.physical_key {
+                PhysicalKey::Code(KeyCode::Backspace) => menu.backspace(),
+                PhysicalKey::Code(KeyCode::F11) if options::on("fullscreen_key") => toggle_fullscreen(r),
+                PhysicalKey::Code(KeyCode::Enter | KeyCode::NumpadEnter) => {
+                    if let Some(action) = menu.type_char('\n') {
+                        menu_action(r, args, el, action);
+                    }
+                }
+                PhysicalKey::Code(KeyCode::Escape) => {
+                    // Esc steps back through the screens but does not quit
+                    // the game from the main screen (Exit does): an Esc
+                    // after answering the upload question, or a held one,
+                    // closed everything. Android's back key still leaves.
+                    if !menu.escape() && cfg!(target_os = "android") && !event.repeat {
+                        request_exit(r, el);
+                    }
+                }
+                _ => {
+                    if let Some(t) = &event.text {
+                        let mut action = None;
+                        for c in t.chars() {
+                            action = menu.type_char(c).or(action);
+                        }
+                        if let Some(a) = action {
+                            menu_action(r, args, el, a);
+                        }
+                    }
+                }
+            }
+        }
+        WindowEvent::MouseInput {
+            state: ElementState::Pressed,
+            button: MouseButton::Left,
+            ..
+        } => {
+            let Some(action) = menu.click(r.cursor.0 as f32, r.cursor.1 as f32) else {
+                return;
+            };
+            menu_action(r, args, el, action);
+        }
+        WindowEvent::MouseInput {
+            state: ElementState::Pressed,
+            button: MouseButton::Right,
+            ..
+        } => {
+            if let Some(action) = menu.right_click(r.cursor.0 as f32, r.cursor.1 as f32) {
+                menu_action(r, args, el, action);
+            }
+        }
+        WindowEvent::RedrawRequested => {
+            if let Some(menu::MenuAction::Started(session, ts)) = menu.update() {
+                start_scene(r, args, session, ts);
+                r.window.request_redraw();
+                return;
+            }
+            let Some(surface) = &r.surface else { return };
+            let frame = match surface.get_current_texture() {
+                wgpu::CurrentSurfaceTexture::Success(f)
+                | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+                _ => {
+                    surface.configure(&r.gpu.device, &r.config);
+                    r.window.request_redraw();
+                    return;
+                }
+            };
+            let view = frame.texture.create_view(&Default::default());
+            menu.render(&r.gpu, &view, r.config.width, r.config.height);
+            r.gpu.queue.present(frame);
+            r.window.request_redraw();
+        }
+        _ => {}
+    }
+}
+
+/// Switch from the menu to a running game.
+fn start_scene(r: &mut Running, args: &Args, session: session::Session, texture_set: u32) {
+    match Scene::new(&r.gpu, r.format, session, texture_set, None, args.zoom) {
+        Ok(mut scene) => {
+            scene.init_flow(None);
+            if platform::get().hidden(r) {
+                scene.hold = true;
+            } else {
+                scene.audio.start();
+            }
+            r.scene = Some(scene);
+            r.menu = None;
+            r.last_frame = std::time::Instant::now();
+        }
+        Err(e) => {
+            log::warn!("{e:#}");
+            if let Some(m) = r.menu.as_mut() {
+                m.status = format!("{e:#}");
+            }
+        }
+    }
+}
+
+/// Debug: drive the menu lobby without a window (WUSEL_MENU_SCREEN=lobby-…).
+/// The host waits for one guest, chats, takes a screenshot and starts; both
+/// sides then run `--ticks` ticks and print their state hash.
+fn lobby_script(
+    gpu: &Gpu,
+    format: wgpu::TextureFormat,
+    m: &mut menu::Menu,
+    cmd: &str,
+    args: &Args,
+    shot_path: &std::path::Path,
+) -> Result<()> {
+    let wait = |m: &mut menu::Menu,
+                what: &str,
+                ok: &dyn Fn(&mut menu::Menu) -> bool|
+     -> Result<Option<menu::MenuAction>> {
+        let t0 = std::time::Instant::now();
+        loop {
+            if let Some(a) = m.update() {
+                return Ok(Some(a));
+            }
+            if ok(m) {
+                return Ok(None);
+            }
+            anyhow::ensure!(
+                t0.elapsed().as_secs() < 60,
+                "timeout waiting for {what} ({})",
+                m.status
+            );
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    };
+    if cmd == "ranked" {
+        // queue for a ranked 1v1, play --ticks ticks, then report a result
+        // (WUSEL_RANKED_WIN=1: we won)
+        m.toggle_ranked();
+        anyhow::ensure!(m.in_ranked_queue(), "could not queue: {}", m.status);
+        let started = wait(m, "a ranked match", &|_| false)?.context("no match")?;
+        let menu::MenuAction::Started(mut session, _) = started else {
+            anyhow::bail!("unexpected action")
+        };
+        anyhow::ensure!(session.is_ranked(), "not a ranked session");
+        println!("ranked started as player {}", session.player());
+        let target = args.ticks.max(50);
+        let (mut acc, mut last) = (0.0f32, std::time::Instant::now());
+        let t0 = std::time::Instant::now();
+        while session.game().tick < target {
+            anyhow::ensure!(t0.elapsed().as_secs() < 120, "stuck at tick {}", session.game().tick);
+            let now = std::time::Instant::now();
+            session.advance((now - last).as_secs_f32() * 1000.0, &mut acc);
+            last = now;
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        println!("tick {} hash {:016x}", session.game().tick, session.game().state_hash());
+        let won = std::env::var("WUSEL_RANKED_WIN").is_ok_and(|v| v == "1");
+        session.report_ranked(won);
+        let t = std::time::Instant::now();
+        while t.elapsed().as_secs() < 4 {
+            session.advance(0.0, &mut acc);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        println!("reported {}", if won { "win" } else { "loss" });
+        return Ok(());
+    }
+    if cmd == "friend-join" {
+        // the friends page: join the first friend who is in a game
+        m.open_join();
+        m.open_friends();
+        wait(m, "a friend's game", &|m| m.friend_with_room().is_some())?;
+        let row = m.friend_with_room().unwrap();
+        m.design_click(70.0, 70.0 + row as f32 * 22.0 + 5.0);
+        shot::render_to_png(gpu, format, args.size, shot_path, |view, w, h| m.render(gpu, view, w, h))?;
+        let Some(menu::MenuAction::Join(t)) = m.design_click(630.0, 315.0) else {
+            anyhow::bail!("no Join button for the friend ({})", m.status)
+        };
+        println!("JOIN {t}");
+        m.join_room(t);
+        let started = wait(m, "game start", &|_| false)?.context("no start")?;
+        let menu::MenuAction::Started(session, _) = started else {
+            anyhow::bail!("unexpected action")
+        };
+        println!("joined a friend's game as player {}", session.player());
+        return Ok(());
+    }
+    if let Some((vis, map)) = cmd
+        .strip_prefix("public-host:")
+        .map(|m| (online::HostVis::Public, m))
+        .or_else(|| cmd.strip_prefix("friends-host:").map(|m| (online::HostVis::Friends, m)))
+    {
+        // host a listed room (public or friends-only) and wait for a guest
+        m.host_vis = vis;
+        m.host_lobby(std::path::Path::new(map))?;
+        wait(m, "the lobby", &|m| m.lobby_players() >= 1)?;
+        println!("HOSTED");
+        wait(m, "a guest", &|m| m.lobby_players() >= 2)?;
+        println!("guest arrived");
+        let started = m.start_hosted_game()?;
+        let menu::MenuAction::Started(mut session, _) = started else {
+            anyhow::bail!("unexpected action")
+        };
+        let mut acc = 0.0;
+        let t = std::time::Instant::now();
+        while t.elapsed().as_secs() < 5 {
+            session.advance(20.0, &mut acc);
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        println!("tick {}", session.game().tick);
+        return Ok(());
+    }
+    if cmd == "launch" {
+        // what the launcher asked for: join and start
+        let i = args.intent.clone().context("no launch intent")?;
+        m.apply_launch(&i);
+        let started = wait(m, "game start", &|_| false)?.context("no start")?;
+        let menu::MenuAction::Started(session, _) = started else {
+            anyhow::bail!("unexpected action")
+        };
+        println!("launcher join: player {}", session.player());
+        return Ok(());
+    }
+    if cmd == "browse" {
+        // the public room list: join the first playable room
+        m.open_join();
+        wait(m, "a listed room", &|m| m.listed_rooms().iter().any(|r| r.playable()))?;
+        let rooms = m.listed_rooms();
+        for r in &rooms {
+            println!(
+                "ROOM {} | {} | {}/{} | {}{}",
+                r.name,
+                r.map,
+                r.players,
+                r.max_players,
+                r.version,
+                if r.modded { " | mods" } else { "" }
+            );
+        }
+        shot::render_to_png(gpu, format, args.size, shot_path, |view, w, h| m.render(gpu, view, w, h))?;
+        let r = rooms.iter().find(|r| r.playable()).unwrap();
+        m.join_room(online::Target::Room { id: r.id.clone(), secret: None });
+        let started = wait(m, "game start", &|_| false)?.context("no start")?;
+        let menu::MenuAction::Started(session, _) = started else {
+            anyhow::bail!("unexpected action")
+        };
+        println!("joined from the list as player {}", session.player());
+        return Ok(());
+    }
+    let started = if let Some(map) = cmd.strip_prefix("lobby-host:") {
+        m.host_lobby(std::path::Path::new(map))?;
+        wait(m, "room code", &|m| m.lobby_code().is_some())?;
+        println!("CODE {}", m.lobby_code().unwrap());
+        m.lobby_tribe(1);
+        wait(m, "a guest", &|m| m.lobby_players() >= 2)?;
+        for c in "hello from the host\n".chars() {
+            m.type_char(c);
+        }
+        let t = std::time::Instant::now();
+        wait(m, "chat", &|_| t.elapsed().as_millis() > 1500)?;
+        shot::render_to_png(gpu, format, args.size, shot_path, |view, w, h| {
+            m.render(gpu, view, w, h)
+        })?;
+        m.start_hosted_game()?
+    } else {
+        let code = cmd
+            .strip_prefix("lobby-join:")
+            .context("lobby-host:<map> or lobby-join:<code>")?;
+        let data = install::find().context("game data not found")?;
+        m.join_lobby(&online::Target::Code(code.into()), Arc::new(wusel_game::rules::Rules::load(&data, true)?))?;
+        let t = std::time::Instant::now();
+        wait(m, "lobby", &|m| {
+            m.lobby_players() >= 2 && t.elapsed().as_millis() > 300
+        })?;
+        m.lobby_tribe(4);
+        for c in "hi, trojans here\n".chars() {
+            m.type_char(c);
+        }
+        wait(m, "game start", &|_| false)?.context("no start")?
+    };
+    let menu::MenuAction::Started(mut session, _) = started else {
+        anyhow::bail!("unexpected action")
+    };
+    let tribes: Vec<u8> = session.game().players.iter().map(|p| p.tribe).collect();
+    println!("started at tick {}, tribes {tribes:?}", session.game().tick);
+    let target = args.ticks.max(50);
+    let (mut acc, mut last) = (0.0f32, std::time::Instant::now());
+    let t0 = std::time::Instant::now();
+    while session.game().tick < target {
+        anyhow::ensure!(
+            t0.elapsed().as_secs() < 120,
+            "stuck at tick {}",
+            session.game().tick
+        );
+        let now = std::time::Instant::now();
+        session.advance((now - last).as_secs_f32() * 1000.0, &mut acc);
+        last = now;
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    println!(
+        "tick {} hash {:016x}",
+        session.game().tick,
+        session.game().state_hash()
+    );
+    // let the other side catch up before the transport closes
+    let t = std::time::Instant::now();
+    while t.elapsed().as_secs() < 3 {
+        session.advance(0.0, &mut acc);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+/// Offscreen menu pictures (WUSEL_MENU_SCREEN): single, three, dark, tutorial,
+/// addon[:N], mcd[:N], newworld, great, briefing:<campaign>:<mission>,
+/// load, free, options, result-won, result-lost.
+fn menu_debug_screen(m: &mut menu::Menu, cmd: &str) -> bool {
+    use spmenu::{Dat, GameResult, Sp};
+    let mut parts = cmd.split(':');
+    let head = parts.next().unwrap_or("");
+    let n: usize = parts.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let s = match head {
+        "single" => Sp::LocalType,
+        "three" => Sp::ThreeRaces,
+        "dark" => Sp::Dark,
+        "tutorial" => Sp::Tutorials,
+        "addon" => Sp::Pack(Dat::AddOn, n),
+        "mcd" => Sp::Pack(Dat::MissionCd, n),
+        "newworld" => Sp::Pack(Dat::NewWorld, 0),
+        "great" => Sp::Pack(Dat::Great, 0),
+        "load" => Sp::Load,
+        "free" => Sp::FreeMaps,
+        "options" => Sp::Options,
+        "briefing" => {
+            let mut p = cmd.split(':').skip(1);
+            let c = p.next().and_then(campaign::by_id);
+            let i: usize = p.next().and_then(|v| v.parse().ok()).unwrap_or(0);
+            match c {
+                Some(c) => Sp::Briefing {
+                    campaign: c.id,
+                    mission: i,
+                },
+                None => return false,
+            }
+        }
+        "result-won" | "result-lost" => {
+            m.show_result(GameResult {
+                won: head == "result-won",
+                campaign: Some(("roman", 0)),
+                tutorial: false,
+                title: "Threat from the North".into(),
+                stats: vec![
+                    ("Game time".into(), "1:02:03".into()),
+                    ("Buildings".into(), "42".into()),
+                ],
+                message: None,
+            });
+            return true;
+        }
+        _ => return false,
+    };
+    m.open_single(s);
+    if let Ok(clicks) = std::env::var("WUSEL_MENU_CLICKS") {
+        // "x,y;x,y" design-space clicks after opening
+        for c in clicks.split(';').filter(|c| !c.is_empty()) {
+            if let Some((x, y)) = c.split_once(',') {
+                let (x, y) = (
+                    x.trim().parse().unwrap_or(0.0),
+                    y.trim().parse().unwrap_or(0.0),
+                );
+                if let Some(menu::MenuAction::Launch(l)) = m.design_click(x, y) {
+                    *DEBUG_LAUNCH.lock().unwrap() = Some(l);
+                    break;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// UI events of scripted offscreen clicks (WUSEL_DEBUG_CLICKS).
+fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
+    match ev {
+        Some(ui::UiEvent::TutorialNext) => {
+            scene.tutorial_event(16, &[1712]);
+            scene.run_ticks(4);
+        }
+        Some(ui::UiEvent::TutorialReset) => scene.tutorial_event(16, &[1711]),
+        Some(ui::UiEvent::GoTo(p)) => scene.center_on(p),
+        Some(ui::UiEvent::FindSettler(t, m)) => scene.find_settlers(t, m),
+        Some(ui::UiEvent::SaveAs(name)) => {
+            let path = savegame::path_for(&name);
+            match savegame::save(&path, scene.game(), scene.texture_set) {
+                Ok(()) => scene
+                    .ui
+                    .push_message(tr!("game-saved", name = name.as_str()), None, false),
+                Err(e) => log::warn!("{e:#}"),
+            }
+            scene.ui.refresh_saves();
+        }
+        Some(ui::UiEvent::DeleteSave(p)) => {
+            let _ = std::fs::remove_file(p);
+            scene.ui.refresh_saves();
+        }
+        _ => {}
+    }
+}
+
+/// A game started by scripted menu clicks (WUSEL_MENU_CLICKS).
+static DEBUG_LAUNCH: std::sync::Mutex<Option<spmenu::Launch>> = std::sync::Mutex::new(None);

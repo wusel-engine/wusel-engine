@@ -1,0 +1,489 @@
+//! The game's course as the client sees it: what the map script posts
+//! (`ScriptOutput`), the end of the game (victory or defeat of the local
+//! player, `Tutorial.Exit`), autosaves and the tutorial helper's events.
+
+use crate::landscape;
+use crate::scene::Scene;
+use crate::spmenu::GameResult;
+use wusel_game::entity::Kind;
+use wusel_game::grid::Pos;
+use wusel_game::script::ScriptOutput;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// Seconds the win/loss banner shows before the result screen.
+const END_DELAY: Duration = Duration::from_secs(8);
+
+/// What is being played.
+#[derive(Clone, Debug, Default)]
+pub struct GameInfo {
+    pub campaign: Option<(&'static str, usize)>,
+    /// Tutorial number 1..12.
+    pub tutorial: Option<usize>,
+    pub title: String,
+    pub map: Option<PathBuf>,
+}
+
+pub struct End {
+    pub won: bool,
+    pub at: Instant,
+    /// The script's win/lose text name.
+    pub message: Option<String>,
+}
+
+#[derive(Default)]
+pub struct Flow {
+    pub info: GameInfo,
+    pub ended: Option<End>,
+    /// `Tutorial.Exit()` or the banner was clicked.
+    pub exit: bool,
+    /// Tick of the next autosave.
+    next_autosave: Option<u32>,
+}
+
+impl GameInfo {
+    /// Derive from the game's set-up (campaign/tutorial scripts are named
+    /// after their map).
+    pub fn of(game: &wusel_game::game::Game) -> GameInfo {
+        let setup = &game.script.setup;
+        let stem = Path::new(&setup.script_name)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let mut info = GameInfo::default();
+        if setup.tutorial {
+            info.tutorial = stem
+                .to_ascii_lowercase()
+                .strip_prefix("tutorial")
+                .and_then(|n| n.parse().ok());
+            info.title = tr!("flow-tutorial", n = info.tutorial.unwrap_or(0));
+        } else if setup.campaign {
+            if let Some((c, i)) = crate::campaign::of_map(Path::new(&stem)) {
+                info.campaign = Some((c.id, i));
+            }
+        }
+        info
+    }
+}
+
+impl Scene {
+    /// Set up the flow after the scene was created; `map` is the map file
+    /// when known (new games).
+    pub fn init_flow(&mut self, map: Option<&Path>) {
+        let mut info = GameInfo::of(self.game());
+        info.map = map.map(Path::to_path_buf);
+        let texts = |ui: &crate::ui::Ui, n: &str| {
+            let t = ui.text_named(n);
+            if t.starts_with('<') || t == "???" {
+                String::new()
+            } else {
+                t
+            }
+        };
+        let mut briefing = None;
+        if let Some((cid, i)) = info.campaign {
+            if let Some(c) = crate::campaign::by_id(cid) {
+                info.title = texts(&self.ui, &c.title_name(i));
+                briefing = Some((info.title.clone(), texts(&self.ui, &c.briefing_name(i))));
+            }
+        } else if let Some(n) = info.tutorial {
+            info.title = texts(
+                &self.ui,
+                &if n == 12 {
+                    "GUI_S4S_TTORIAL_12_TT".to_string()
+                } else {
+                    format!("GUI_S4S_TTORIAL{n}_TT")
+                },
+            );
+            briefing = Some((
+                info.title.clone(),
+                texts(&self.ui, &format!("GUI_S4S_TTEXP{n}_TT")),
+            ));
+        } else if let Some(p) = map {
+            if let Ok(m) = wusel_game::randmap::open_map(p) {
+                let german = crate::settings::language() == wusel_formats::text::Language::GERMAN;
+                let (t, goal) = crate::spmenu::map_description(&m, self.ui.texts_ref(), german);
+                info.title = if t.is_empty() {
+                    p.file_stem()
+                        .map(|s| s.to_string_lossy().into_owned())
+                        .unwrap_or_default()
+                } else {
+                    t
+                };
+                briefing = Some((info.title.clone(), goal));
+            }
+        }
+        if info.title.is_empty() {
+            info.title = self.game().script.setup.script_name.clone();
+        }
+        self.ui.script.briefing = briefing;
+        self.ui.script.tutorial_game = info.tutorial.is_some();
+        self.flow.info = info;
+        let a = self.audio.settings;
+        self.audio.set_settings(crate::settings::get().audio(a));
+    }
+
+    /// Show what the script posted since the last call, then check for the
+    /// end of the game.
+    pub fn after_advance(&mut self) {
+        for out in self.session.take_script_output() {
+            self.script_output(out);
+        }
+        self.check_end();
+        self.follow_view();
+        if !self.session.is_replay() && !self.hold && !self.frozen {
+            let new = crate::platform::get().progress(self);
+            self.net.toasts.extend(new.into_iter().map(|n| (n, Instant::now())));
+        }
+        self.select_new_specialists();
+        // statistics history (also while no frames are drawn)
+        let g = self.session.game();
+        self.ui.record_history(g);
+    }
+
+    /// A carrier the player had made into a specialist (geologist, pioneer,
+    /// thief, …) is selected once he has his tool, like in the original.
+    fn select_new_specialists(&mut self) {
+        use wusel_game::entity::{Activity, Kind};
+        let player = self.player;
+        let g = self.session.game();
+        let now: std::collections::BTreeSet<u16> = g
+            .entities
+            .iter()
+            .filter(|e| e.owner == player && e.alive)
+            .filter(|e| {
+                matches!(&e.kind, Kind::Settler(s) if matches!(s.activity,
+                    Activity::Convert { profession, then: 0, .. }
+                        if wusel_game::specialists::is_specialist(profession)))
+            })
+            .map(|e| e.id)
+            .collect();
+        let done: Vec<u16> = self
+            .converting
+            .difference(&now)
+            .copied()
+            .filter(|&id| {
+                g.entities.get(id).is_some_and(|e| {
+                    e.alive
+                        && matches!(&e.kind, Kind::Settler(s)
+                            if wusel_game::specialists::is_specialist(s.stype))
+                })
+            })
+            .collect();
+        self.converting = now;
+        if !done.is_empty() {
+            self.mil.selected = done;
+            self.ui.units = self.mil.selected.clone();
+            self.ui.show_units();
+        }
+    }
+
+    fn cell_pos(&self, x: i32, y: i32) -> Option<Pos> {
+        let p = Pos::new(x, y);
+        self.game().world.inside(p).then_some(p)
+    }
+
+    pub fn center_on(&mut self, p: Pos) {
+        let w = &self.game().world;
+        if !w.inside(p) {
+            return;
+        }
+        let h = w.height[w.idx(p)];
+        self.camera.center = landscape::point_pos(p.x as u32, p.y as u32, h);
+    }
+
+    fn script_output(&mut self, out: ScriptOutput) {
+        match out {
+            ScriptOutput::Text { name, x, y } => {
+                let t = self.ui.text_named(&name);
+                let pos = (x != 0 || y != 0).then(|| self.cell_pos(x, y)).flatten();
+                // Game.ShowText: permanent
+                self.ui.push_permanent(t, pos);
+            }
+            ScriptOutput::Literal(t) => {
+                self.ui.push_permanent(t, None);
+            }
+            ScriptOutput::TutorialText { name, line } => {
+                // each line stays until the next ShowText for it; opening
+                // the window sends the script a "reset"
+                let t = self.ui.text_named(&name);
+                let opening = self.ui.script.tutorial.iter().all(|t| t.is_empty());
+                self.ui.script.tutorial[(line != 0) as usize] = t;
+                if opening {
+                    self.tutorial_event(16, &[1711]);
+                }
+            }
+            ScriptOutput::Clock(s) => self.ui.script.clock = Some(s),
+            ScriptOutput::PlayerLost(p) => {
+                if p != self.player {
+                    let t = self
+                        .ui
+                        .text_named("GUI_SYS_PLAYER_DESTROYED")
+                        .replace("%s", &p.to_string());
+                    self.ui.push_message(t, None, false);
+                }
+            }
+            ScriptOutput::TeamWon { team, win, lose } => {
+                let me = self.game().alliance(self.player);
+                let won = team != 0 && team == me;
+                self.end(won, if won { win } else { lose });
+            }
+            ScriptOutput::ScreenPos(x, y) => {
+                if let Some(p) = self.cell_pos(x, y) {
+                    self.center_on(p);
+                }
+            }
+            ScriptOutput::Effect { sound, x, y, .. } => {
+                // visual effects are not drawn yet; their sound is played
+                if (0..109).contains(&sound) {
+                    if let Some(p) = self.cell_pos(x, y) {
+                        let (w, h) = self.view_size();
+                        let view = crate::audio::View::new(&self.camera, w, h);
+                        let g = self.session.game();
+                        self.audio.play_at_cell(g, &view, sound as u16, p);
+                    }
+                }
+            }
+            ScriptOutput::Sound(id) => {
+                if (0..109).contains(&id) {
+                    self.audio.play(id as u16);
+                }
+            }
+            ScriptOutput::Marker(m) => {
+                self.ui.script.marker = m.and_then(|(x, y)| self.cell_pos(x, y));
+            }
+            ScriptOutput::WorldCursor(m) => {
+                self.ui.script.world_cursor = m.and_then(|(x, y)| self.cell_pos(x, y));
+            }
+            ScriptOutput::Zoom(z) => {
+                // z percent of the zoom range (0.5 … 2.0 here)
+                self.camera.zoom = 0.5 + 1.5 * (z.clamp(1, 99) as f32 / 100.0);
+            }
+            ScriptOutput::PressButton(d, c) => {
+                let _ = self.ui.press_control(d, c);
+            }
+            ScriptOutput::EnableOnly(mask) => self.ui.script.allowed = mask,
+            ScriptOutput::EnableControls(ids) => {
+                if let Some(a) = self.ui.script.allowed.as_mut() {
+                    a.extend(ids);
+                }
+            }
+            ScriptOutput::SelectNextBuilding(t) => self.select_next_building(t),
+            ScriptOutput::RevealMap(on) => {
+                if let Some(f) = self.mil.fog.as_mut() {
+                    f.set_reveal(on);
+                }
+            }
+            ScriptOutput::ResetFog => {
+                if self.mil.fog.is_some() {
+                    self.mil.fog = Some(wusel_game::fog::Fog::new(self.session.game(), self.player));
+                }
+            }
+            ScriptOutput::Exit => self.flow.exit = true,
+            ScriptOutput::Error(e) => {
+                log::warn!("script: {e}");
+                if cfg!(debug_assertions) || std::env::var_os("WUSEL_SCRIPT_ERRORS").is_some() {
+                    let first = e.lines().next().unwrap_or("").to_string();
+                    self.ui
+                        .push_message(format!("Script error: {first}"), None, true);
+                }
+            }
+        }
+    }
+
+    fn select_next_building(&mut self, t: i32) {
+        let cur = match self.ui.context {
+            crate::ui::Context::Building { id } => id,
+            _ => 0,
+        };
+        let me = self.player;
+        let ids: Vec<(u16, Pos)> = self
+            .game()
+            .entities
+            .iter()
+            .filter(|e| e.owner == me)
+            .filter(|e| matches!(&e.kind, Kind::Building(b) if b.btype as i32 == t))
+            .map(|e| (e.id, e.pos))
+            .collect();
+        let next = ids
+            .iter()
+            .find(|(id, _)| *id > cur)
+            .or_else(|| ids.first())
+            .copied();
+        if let Some((id, p)) = next {
+            self.select(id);
+            self.center_on(p);
+        }
+    }
+
+    fn end(&mut self, won: bool, message: Option<String>) {
+        if self.flow.ended.is_some() {
+            return;
+        }
+        let text = if won {
+            self.ui.text_named("GUI_SYS_GAME_WON")
+        } else {
+            self.ui.text_named("GUI_SYS_GAME_LOST")
+        };
+        self.ui.script.banner = Some(text);
+        self.audio.gui_sound(4);
+        if won && !self.session.is_replay() {
+            let g = self.session.game();
+            let me = self.player;
+            let foes: Vec<u8> = (1..=g.players.len() as u8).filter(|&p| g.alliance(p) != g.alliance(me)).collect();
+            let win = crate::platform::Win {
+                campaign: self.flow.info.campaign.map(|(c, i)| {
+                    crate::campaign::by_id(c).is_some_and(|c| i + 1 == c.maps.len())
+                }),
+                tutorial: self.flow.info.tutorial.is_some(),
+                multiplayer: self.session.is_multiplayer(),
+                ai_opponents: foes.iter().any(|&p| g.ai_level(p) > 0),
+                hard_ai: foes.iter().any(|&p| g.ai_level(p) >= 3),
+            };
+            let new = crate::platform::get().won(&win);
+            self.net.toasts.extend(new.into_iter().map(|n| (n, Instant::now())));
+        }
+        self.flow.ended = Some(End {
+            won,
+            at: Instant::now(),
+            message,
+        });
+    }
+
+    /// Show the end banner (offscreen tests).
+    pub fn debug_end(&mut self, won: bool) {
+        self.end(won, None);
+    }
+
+    /// Victory/defeat of the local player from the game state (also after
+    /// a savegame was loaded or a message was missed).
+    fn check_end(&mut self) {
+        if self.flow.ended.is_some() {
+            return;
+        }
+        let g = self.game();
+        if g.script.setup.mode == 5 {
+            return;
+        }
+        let me = self.player;
+        let r = match g.winner() {
+            Some(team) => Some(team != 0 && team == g.alliance(me)),
+            None if g.defeated(me) => Some(false),
+            None => None,
+        };
+        if let Some(won) = r {
+            self.end(won, None);
+        }
+    }
+
+    /// The game is over and the result screen should come up.
+    pub fn finished(&self) -> bool {
+        self.flow.exit
+            || self
+                .flow
+                .ended
+                .as_ref()
+                .is_some_and(|e| e.at.elapsed() >= END_DELAY)
+    }
+
+    /// Result for the end-of-game screen (`None` = no result, e.g. a
+    /// tutorial left without winning).
+    pub fn result(&self) -> GameResult {
+        let g = self.game();
+        let me = self.player;
+        let (won, message) = self
+            .flow
+            .ended
+            .as_ref()
+            .map_or((false, None), |e| (e.won, e.message.clone()));
+        let mut buildings = 0;
+        let mut settlers = 0;
+        let mut soldiers = 0;
+        for e in g.entities.iter().filter(|e| e.alive && e.owner == me) {
+            match &e.kind {
+                Kind::Building(_) => buildings += 1,
+                Kind::Settler(_) => {
+                    if g.unit(e.id).is_some() {
+                        soldiers += 1;
+                    } else {
+                        settlers += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let kills = g
+            .mil
+            .players
+            .get(me.saturating_sub(1) as usize)
+            .map_or(0, |p| p.kills);
+        let secs = crate::ui::script::game_seconds(g.tick);
+        GameResult {
+            won,
+            campaign: self.flow.info.campaign,
+            tutorial: self.flow.info.tutorial.is_some(),
+            title: self.flow.info.title.clone(),
+            stats: vec![
+                (tr!("flow-stat-time"), crate::ui::script::hms(secs)),
+                (tr!("flow-stat-buildings"), buildings.to_string()),
+                (tr!("flow-stat-settlers"), settlers.to_string()),
+                (tr!("flow-stat-soldiers"), soldiers.to_string()),
+                (tr!("flow-stat-kills"), kills.to_string()),
+            ],
+            message,
+        }
+    }
+
+    /// Autosave is due (single-player games, every N game minutes).
+    pub fn autosave_due(&mut self) -> bool {
+        if self.session.is_multiplayer() || self.flow.ended.is_some() {
+            return false;
+        }
+        let m = crate::settings::get().autosave_minutes;
+        if m == 0 {
+            self.flow.next_autosave = None;
+            return false;
+        }
+        // ticks per game minute: 60 s / 0.071 s
+        let period = (m as f32 * 60.0 / 0.071) as u32;
+        let tick = self.game().tick;
+        let next = *self.flow.next_autosave.get_or_insert(tick + period);
+        if tick >= next {
+            self.flow.next_autosave = Some(tick + period);
+            return true;
+        }
+        false
+    }
+
+    /// Tutorial helper event (events 7–21) in a local tutorial game.
+    pub fn tutorial_event(&mut self, ev: u8, args: &[i32]) {
+        if self.flow.info.tutorial.is_none() {
+            return;
+        }
+        if let Some(g) = self.session.game_mut() {
+            g.script_event(ev, args);
+        }
+    }
+
+    /// Markers of tutorials (`SetMarker`, `SetWorldCursor`): screen points.
+    pub fn marker_points(&self, w: u32, h: u32) -> Vec<([f32; 2], bool)> {
+        let mut v = Vec::new();
+        for (p, cursor) in [
+            (self.ui.script.marker, false),
+            (self.ui.script.world_cursor, true),
+        ] {
+            let Some(p) = p else { continue };
+            let wd = &self.game().world;
+            let at = landscape::point_pos(p.x as u32, p.y as u32, wd.height[wd.idx(p)]);
+            let cam = &self.camera;
+            v.push((
+                [
+                    (at[0] - cam.center[0]) * cam.zoom + w as f32 / 2.0,
+                    (at[1] - cam.center[1]) * cam.zoom + h as f32 / 2.0,
+                ],
+                cursor,
+            ));
+        }
+        v
+    }
+}

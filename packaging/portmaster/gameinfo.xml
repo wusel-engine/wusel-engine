@@ -1,0 +1,10 @@
+<?xml version="1.0"?>
+<gameList>
+  <game>
+    <path>./Wusel Engine.sh</path>
+    <name>Wusel Engine</name>
+    <desc>An open-source engine for The Settlers IV. Needs the files of your own copy of the game (History Edition or Gold Edition) in ports/wuselengine/gamedata. Experimental.</desc>
+    <image>./wuselengine/screenshot.png</image>
+    <genre>Strategy</genre>
+  </game>
+</gameList>

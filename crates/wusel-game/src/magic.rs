@@ -1,0 +1,585 @@
+//! Magic: spell costs, priests casting, the military spells; mana
+//! itself is collected by the economy (`PlayerState::mana`).
+
+use crate::entity::{Id, Kind};
+use crate::game::Game;
+use crate::grid::{Pos, Spiral};
+use crate::job::Walked;
+use crate::military::{DARK_TRIBE, MilEvent, Mode, SpellJob, bt, fight_part, level, warrior_type};
+use crate::walk::wflag;
+use serde::{Deserialize, Serialize};
+
+/// Delayed effects (future events).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Future {
+    pub at: u32,
+    pub kind: FutureKind,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum FutureKind {
+    /// Damage an entity (Thor's hammer).
+    Damage {
+        id: Id,
+        uid: u32,
+        amount: i32,
+        by: u8,
+    },
+}
+
+const TRIBE_NAMES: [&str; 5] = ["Roman", "Viking", "Maya", "Dark", "Trojan"];
+
+/// Spell ids k.
+pub mod spell {
+    pub const GIFT: u8 = 0;
+    pub const CONVERT_GOODS: u8 = 1;
+    pub const FOOD: u8 = 2;
+    pub const TERRAIN: u8 = 3;
+    pub const DEFENCE: u8 = 4;
+    pub const ATTACK: u8 = 5;
+    pub const SOLDIERS: u8 = 6;
+    pub const SPECIAL: u8 = 7;
+}
+
+/// Lifted-fog spots (oracle spell) are reported as events; this is the
+/// fog-lift duration in ticks.
+pub const ORACLE_TICKS: u32 = 600;
+
+impl Game {
+    fn magic_array(&self, name: &str, tribe: u8, k: u8, default: i32) -> i32 {
+        let t = TRIBE_NAMES.get(tribe as usize).copied().unwrap_or("Roman");
+        match self.rules().config.get("MAGIC", &format!("{name}{t}")) {
+            Some(wusel_formats::cfg::Value::Array(v)) => v.get(k as usize).copied().unwrap_or(default),
+            _ => default,
+        }
+    }
+
+    fn base_cost(&self, tribe: u8, k: u8) -> i32 {
+        self.magic_array("SpellCosts", tribe, k, 20).clamp(1, 1000)
+    }
+
+    pub fn init_spell_costs(&mut self, player: u8) {
+        let tribe = self.tribe_of(player);
+        let costs: Vec<i32> = (0..8).map(|k| self.base_cost(tribe, k)).collect();
+        if let Some(p) = self.mil_player(player) {
+            p.spell_cost = costs;
+            p.spell_casts = vec![0; 8];
+        }
+    }
+
+    /// Current cost of spell `k` for a player.
+    pub fn spell_cost(&self, player: u8, k: u8) -> i32 {
+        self.mil
+            .players
+            .get(player as usize - 1)
+            .and_then(|p| p.spell_cost.get(k as usize).copied())
+            .unwrap_or_else(|| self.base_cost(self.tribe_of(player), k))
+    }
+
+    /// Spell range: unlimited for the Maya defence and Trojan special spell.
+    fn spell_range(&self, tribe: u8, k: u8) -> i32 {
+        if (tribe == 2 && k == spell::DEFENCE) || (tribe == 4 && k == spell::SPECIAL) {
+            return i32::MAX;
+        }
+        self.rules()
+            .config
+            .int("MAGIC", "DefaultSpellRange", 15)
+            .clamp(5, 50)
+    }
+
+    /// A priest is ordered to cast a spell (message 5048).
+    pub fn order_spell(&mut self, priest: Id, k: u8, at: Pos) {
+        if k > 7 || !self.world.inside(at) {
+            return;
+        }
+        if !self
+            .entities
+            .settler(priest)
+            .is_some_and(|s| s.stype == crate::military::PRIEST)
+        {
+            return;
+        }
+        if self.unit(priest).is_none() {
+            self.make_unit(priest);
+        }
+        let Some(u) = self.unit_mut(priest) else {
+            return;
+        };
+        if u.inside {
+            return;
+        }
+        u.spell = Some(SpellJob {
+            spell: k,
+            at,
+            effect_at: 0,
+        });
+        u.dest = None;
+        u.mode = Mode::Idle;
+        if let Some(s) = self.entities.settler_mut(priest) {
+            s.walker.stop();
+        }
+        self.sched.register(priest, 1);
+    }
+
+    /// Priest: walk into range, cast, execute 12 ticks later.
+    pub fn update_priest(&mut self, id: Id) {
+        let tick = self.tick;
+        let job = self.unit(id).unwrap().spell.clone().unwrap();
+        let e = self.entities.get(id).unwrap();
+        let (pos, owner, tribe) = (e.pos, e.owner, e.tribe);
+        if job.effect_at != 0 {
+            if tick < job.effect_at {
+                self.sched.register(id, job.effect_at - tick);
+                return;
+            }
+            self.unit_mut(id).unwrap().spell = None;
+            if let Some(s) = self.entities.settler_mut(id) {
+                s.anim = 0;
+            }
+            self.cast_effect(id, owner, tribe, job.spell, job.at);
+            self.sched.register(id, 1);
+            return;
+        }
+        let range = self.spell_range(tribe, job.spell);
+        if pos.dist(job.at) > range {
+            match self.unit_walk(id, job.at, wflag::CLOSE_ENOUGH | wflag::NEAREST, false) {
+                Walked::Stepped(t) => self.sched.register(id, t),
+                Walked::Waiting => self.sched.register(id, 1),
+                Walked::Arrived | Walked::Failed => {
+                    if let Some(s) = self.entities.settler_mut(id) {
+                        s.walker.stop();
+                    }
+                    if self.entities.get(id).unwrap().pos.dist(job.at) > range {
+                        self.unit_mut(id).unwrap().spell = None;
+                    }
+                    self.sched.register(id, 1);
+                }
+            }
+            return;
+        }
+        // cast: check and pay mana, raise the cost
+        let cost = self.spell_cost(owner, job.spell);
+        let mana = self.player_mut(owner).map_or(0, |p| p.mana as i32);
+        if mana < cost {
+            self.unit_mut(id).unwrap().spell = None;
+            self.sched.register(id, 1);
+            return;
+        }
+        if let Some(p) = self.player_mut(owner) {
+            p.mana -= cost as u32;
+        }
+        let inc256 = self.rules().config.int("MAGIC", "SpellCostIncrease", 25) * 256 / 100;
+        let maxinc = self
+            .rules()
+            .config
+            .int("MAGIC", "SpellCostMaxIncrease", 400);
+        let base = self.base_cost(tribe, job.spell);
+        let cap = base * (maxinc + 100) / 100;
+        if let Some(p) = self.mil_player(owner) {
+            if let Some(c) = p.spell_cost.get_mut(job.spell as usize) {
+                *c = (*c + ((*c * inc256) >> 8).max(1)).min(cap.max(*c));
+            }
+            if let Some(n) = p.spell_casts.get_mut(job.spell as usize) {
+                *n += 1;
+            }
+        }
+        let dir = crate::grid::direction_of(job.at.x - pos.x, job.at.y - pos.y);
+        let (part, _) = self.part_frames(tribe, fight_part(crate::military::PRIEST, false), dir);
+        if let Some(s) = self.entities.settler_mut(id) {
+            s.anim = part;
+            s.anim_start = tick;
+            s.dir = dir;
+        }
+        self.unit_mut(id).unwrap().spell.as_mut().unwrap().effect_at = tick + 12;
+        self.mil.events.push(MilEvent::Spell {
+            player: owner,
+            spell: job.spell,
+            at: job.at,
+        });
+        crate::script_api::spell_cast(self, owner, job.spell, job.at);
+        self.sched.register(id, 12);
+    }
+
+    /// Settlers in spiral radius `r` around `at` (in spiral order).
+    fn settlers_in(&self, at: Pos, r: i32) -> Vec<Id> {
+        Spiral::get()
+            .up_to(r.clamp(0, 30) as usize)
+            .iter()
+            .map(|s| at.offset(s.dx as i32, s.dy as i32))
+            .filter(|c| self.world.inside(*c))
+            .map(|c| self.world.map_obj[self.world.idx(c)])
+            .filter(|&o| o >= 7 && self.entities.settler(o).is_some() && self.on_map(o))
+            .collect()
+    }
+
+    fn unit_wt(&self, id: Id) -> u8 {
+        if self.unit(id).is_some_and(|u| u.guard) {
+            return crate::military::wt::DOOR;
+        }
+        self.entities
+            .settler(id)
+            .map_or(0, |s| warrior_type(s.stype))
+    }
+
+    /// Execute spell `k` of `tribe` at `at` (military spells).
+    pub(crate) fn cast_effect(&mut self, priest: Id, owner: u8, tribe: u8, k: u8, at: Pos) {
+        let tick = self.tick;
+        let radius = self.magic_array("SpellRadii", tribe, k, 8).clamp(0, 30);
+        let lmin = self
+            .magic_array("SpellLimitsMin", tribe, k, 10)
+            .clamp(1, 1000);
+        let lmax = self
+            .magic_array("SpellLimitsMax", tribe, k, 10)
+            .clamp(1, 1000);
+        let limit = if lmin >= lmax {
+            lmin
+        } else {
+            lmin + self.rng.modulo((lmax - lmin + 1) as u32) as i32
+        } as usize;
+        let dur = self
+            .magic_array("SpellDurations", tribe, k, 20)
+            .clamp(1, 600) as u32
+            * 14;
+        let me = self.alliance(owner);
+        let own = |g: &Game, id: Id| {
+            g.entities
+                .get(id)
+                .is_some_and(|e| e.owner != 0 && g.alliance(e.owner) == me)
+        };
+        let enemy = |g: &Game, id: Id| {
+            g.entities
+                .get(id)
+                .is_some_and(|e| g.enemies(owner, e.owner))
+        };
+        match (tribe, k) {
+            // Roman shield
+            (0, spell::DEFENCE) => {
+                let ids: Vec<Id> = self
+                    .settlers_in(at, radius)
+                    .into_iter()
+                    .filter(|&i| own(self, i) && (2..=5).contains(&self.unit_wt(i)))
+                    .filter(|&i| self.unit(i).is_some_and(|u| u.shield_until <= tick))
+                    .take(limit)
+                    .collect();
+                for i in ids {
+                    self.unit_mut(i).unwrap().shield_until = tick + dur;
+                }
+            }
+            // Roman lightning
+            (0, spell::ATTACK) => {
+                let dmin = self
+                    .rules()
+                    .config
+                    .int("MAGIC", "LightningBoltDamageMin", 100);
+                let dmax = self
+                    .rules()
+                    .config
+                    .int("MAGIC", "LightningBoltDamageMax", 100);
+                let ids: Vec<Id> = self
+                    .settlers_in(at, radius)
+                    .into_iter()
+                    .filter(|&i| enemy(self, i) && (2..=7).contains(&self.unit_wt(i)))
+                    .take(limit)
+                    .collect();
+                for i in ids {
+                    let d = if dmax > dmin {
+                        dmin + self.rng.modulo((dmax - dmin + 1) as u32) as i32
+                    } else {
+                        dmin
+                    };
+                    self.decrease(i, d, owner);
+                }
+            }
+            // Roman convert soldiers
+            (0, spell::SOLDIERS) => {
+                let ids: Vec<Id> = self
+                    .settlers_in(at, radius)
+                    .into_iter()
+                    .filter(|&i| enemy(self, i) && (2..=5).contains(&self.unit_wt(i)))
+                    .take(limit)
+                    .collect();
+                for i in ids {
+                    let stype = self.entities.settler(i).unwrap().stype;
+                    let new_type = match warrior_type(stype) {
+                        4 => 35 + level(stype).clamp(1, 3) as u16 - 1,
+                        _ => stype,
+                    };
+                    self.convert_unit(i, owner, new_type);
+                }
+            }
+            // Viking freeze foes / fear / bloodlust
+            (1, spell::DEFENCE) | (1, spell::SOLDIERS) => {
+                let ids: Vec<Id> = self
+                    .settlers_in(at, radius)
+                    .into_iter()
+                    .filter(|&i| enemy(self, i) && (2..=5).contains(&self.unit_wt(i)))
+                    .filter(|&i| self.unit(i).is_some())
+                    .take(limit)
+                    .collect();
+                for i in ids {
+                    let u = self.unit_mut(i).unwrap();
+                    if k == spell::DEFENCE {
+                        u.frozen_until = tick + dur;
+                    } else {
+                        u.frightened_until = tick + dur;
+                    }
+                }
+            }
+            (1, spell::ATTACK) => {
+                let ids: Vec<Id> = self
+                    .settlers_in(at, radius)
+                    .into_iter()
+                    .filter(|&i| own(self, i) && matches!(self.unit_wt(i), 2 | 4 | 5))
+                    .filter(|&i| self.unit(i).is_some_and(|u| u.bloodlust_until <= tick))
+                    .take(limit)
+                    .collect();
+                for i in ids {
+                    self.unit_mut(i).unwrap().bloodlust_until = tick + dur;
+                }
+            }
+            // Thor's hammer: first enemy non-Dark building
+            (1, spell::SPECIAL) => {
+                let target = Spiral::get()
+                    .up_to(radius as usize)
+                    .iter()
+                    .map(|s| at.offset(s.dx as i32, s.dy as i32))
+                    .filter(|c| self.world.inside(*c))
+                    .map(|c| self.world.map_obj[self.world.idx(c)])
+                    .find(|&o| {
+                        self.entities.get(o).is_some_and(|e| {
+                            e.alive
+                                && matches!(e.kind, Kind::Building(_))
+                                && e.tribe != DARK_TRIBE
+                                && self.enemies(owner, e.owner)
+                        })
+                    });
+                if let Some(b) = target {
+                    let uid = self.entities.get(b).unwrap().uid;
+                    self.mil.future.push(Future {
+                        at: tick + 25,
+                        kind: FutureKind::Damage {
+                            id: b,
+                            uid,
+                            amount: 300,
+                            by: owner,
+                        },
+                    });
+                }
+            }
+            // Maya ban foes: enemies around the priest moved to the target
+            (2, spell::DEFENCE) => {
+                let ppos = self.entities.get(priest).map_or(at, |e| e.pos);
+                let ids: Vec<Id> = self
+                    .settlers_in(ppos, radius)
+                    .into_iter()
+                    .filter(|&i| enemy(self, i) && (2..=5).contains(&self.unit_wt(i)))
+                    .filter(|&i| self.unit(i).is_some())
+                    .take(limit)
+                    .collect();
+                for i in ids {
+                    let p = self.entities.get(i).unwrap().pos;
+                    let aim = at.offset(p.x - ppos.x, p.y - ppos.y);
+                    let Some(c) = Spiral::get()
+                        .up_to(4)
+                        .iter()
+                        .map(|s| aim.offset(s.dx as i32, s.dy as i32))
+                        .find(|&c| self.world.inside(c) && self.world.free(c))
+                    else {
+                        continue;
+                    };
+                    self.teleport(i, c);
+                }
+            }
+            // Maya punish bowmen
+            (2, spell::ATTACK) => {
+                let ids: Vec<Id> = self
+                    .settlers_in(at, radius)
+                    .into_iter()
+                    .filter(|&i| enemy(self, i) && self.unit_wt(i) == 3)
+                    .take(limit)
+                    .collect();
+                for i in ids {
+                    self.kill_entity(i, owner);
+                }
+            }
+            // Maya raise rank
+            (2, spell::SOLDIERS) => {
+                let mut n = 0;
+                for i in self.settlers_in(at, radius) {
+                    if n >= limit {
+                        break;
+                    }
+                    if !own(self, i) || !(2..=4).contains(&self.unit_wt(i)) {
+                        continue;
+                    }
+                    let stype = self.entities.settler(i).unwrap().stype;
+                    let lvl = level(stype);
+                    let new_type = if (61..=63).contains(&stype) {
+                        stype
+                    } else if lvl < 3 && stype != crate::military::SQUAD_LEADER {
+                        stype + 1
+                    } else {
+                        continue;
+                    };
+                    let eo = self.entities.get(i).unwrap().owner;
+                    self.convert_unit(i, eo, new_type);
+                    n += 1;
+                }
+            }
+            // Trojan fortify doors
+            (4, spell::DEFENCE) => {
+                let towers: Vec<Id> = Spiral::get()
+                    .up_to(radius as usize)
+                    .iter()
+                    .map(|s| at.offset(s.dx as i32, s.dy as i32))
+                    .filter(|c| self.world.inside(*c))
+                    .map(|c| self.world.map_obj[self.world.idx(c)])
+                    .filter(|&o| {
+                        own(self, o)
+                            && self
+                                .entities
+                                .building(o)
+                                .is_some_and(|b| bt::is_tower(b.btype) && b.site.is_none())
+                    })
+                    .take(limit)
+                    .collect();
+                for t in towers {
+                    if self.ensure_tower(t) {
+                        self.mil.towers.get_mut(&t).unwrap().fortified_until = tick + dur;
+                    }
+                }
+            }
+            // Trojan invisibility (own units only)
+            (4, spell::ATTACK) => {
+                let ids: Vec<Id> = self
+                    .settlers_in(at, radius)
+                    .into_iter()
+                    .filter(|&i| {
+                        self.entities.get(i).is_some_and(|e| e.owner == owner)
+                            && (2..=5).contains(&self.unit_wt(i))
+                    })
+                    .take(limit)
+                    .collect();
+                for i in ids {
+                    if let Some(u) = self.unit_mut(i) {
+                        u.invisible_until = tick + dur;
+                    }
+                }
+            }
+            // Trojan pacify
+            (4, spell::SOLDIERS) => {
+                let ids: Vec<Id> = self
+                    .settlers_in(at, radius)
+                    .into_iter()
+                    .filter(|&i| enemy(self, i) && (2..=5).contains(&self.unit_wt(i)))
+                    .filter(|&i| self.unit(i).is_some())
+                    .take(limit)
+                    .collect();
+                for i in ids {
+                    let e = self.entities.get(i).unwrap();
+                    let (pos, etribe) = (e.pos, e.tribe);
+                    let stype = self.entities.settler(i).unwrap().stype;
+                    if etribe == DARK_TRIBE && matches!(warrior_type(stype), 2 | 3) {
+                        self.kill_entity(i, owner);
+                        continue;
+                    }
+                    let weapon = match warrior_type(stype) {
+                        3 => crate::ids::good::BOW,
+                        4 => crate::barracks::recruit_need(etribe, 6).map_or(0, |n| n.weapon),
+                        _ => crate::ids::good::SWORD,
+                    };
+                    self.mil.units.remove(&i);
+                    if let Some(s) = self.entities.settler_mut(i) {
+                        s.stype = crate::ids::settler::CARRIER;
+                    }
+                    self.entities.get_mut(i).unwrap().health = 0;
+                    self.release_settler(i);
+                    if weapon != 0 {
+                        self.drop_goods(pos, weapon, 1);
+                    }
+                }
+            }
+            // Trojan oracle: lift the fog around the target
+            (4, spell::SPECIAL) => {
+                self.mil.fog_spots.retain(|s| s.2 > tick);
+                self.mil.fog_spots.push((at, owner, tick + ORACLE_TICKS));
+            }
+            // non-military spells (spells.rs)
+            _ => self.cast_civil_spell(owner, tribe, k, at, radius, limit, dur),
+        }
+    }
+
+    /// A unit changes owner/type and is re-created at full health.
+    fn convert_unit(&mut self, id: Id, owner: u8, stype: u16) {
+        let tribe = self.tribe_of(owner);
+        if let Some(e) = self.entities.get_mut(id) {
+            e.owner = owner;
+            e.tribe = tribe;
+        }
+        if let Some(s) = self.entities.settler_mut(id) {
+            s.stype = stype;
+            s.walker.stop();
+        }
+        self.leave_groups(id);
+        self.mil.units.remove(&id);
+        self.entities.get_mut(id).unwrap().health = 0;
+        self.make_unit(id);
+        self.sched.register(id, 1);
+    }
+
+    /// Move a unit to a free cell at once.
+    fn teleport(&mut self, id: Id, to: Pos) {
+        let Some(e) = self.entities.get(id) else {
+            return;
+        };
+        let from = e.pos;
+        let fi = self.world.idx(from);
+        if self.world.map_obj[fi] == id {
+            self.world.map_obj[fi] = 0;
+        }
+        let ti = self.world.idx(to);
+        self.world.map_obj[ti] = id;
+        self.entities.get_mut(id).unwrap().pos = to;
+        if let Some(s) = self.entities.settler_mut(id) {
+            s.from = to;
+            s.walker.stop();
+        }
+        if let Some(u) = self.unit_mut(id) {
+            u.dest = None;
+            u.target = 0;
+            u.chasing = false;
+            u.attack_until = 0;
+        }
+        self.sched.register(id, 1);
+    }
+
+    /// Due future effects.
+    pub fn run_future(&mut self) {
+        if self.mil.future.is_empty() {
+            return;
+        }
+        let tick = self.tick;
+        let (due, keep): (Vec<Future>, Vec<Future>) = std::mem::take(&mut self.mil.future)
+            .into_iter()
+            .partition(|f| f.at <= tick);
+        self.mil.future = keep;
+        for f in due {
+            match f.kind {
+                FutureKind::Damage {
+                    id,
+                    uid,
+                    amount,
+                    by,
+                } => {
+                    if self
+                        .entities
+                        .get(id)
+                        .is_some_and(|e| e.alive && e.uid == uid)
+                    {
+                        self.decrease(id, amount, by);
+                    }
+                }
+            }
+        }
+    }
+}

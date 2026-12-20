@@ -1,0 +1,52 @@
+//! wgpu device setup shared by the window and offscreen (screenshot) paths.
+
+use anyhow::{Context, Result};
+
+pub struct Gpu {
+    pub instance: wgpu::Instance,
+    pub adapter: wgpu::Adapter,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+}
+
+impl Gpu {
+    pub fn new(
+        compatible_surface: Option<&wgpu::Surface<'_>>,
+        instance: wgpu::Instance,
+    ) -> Result<Self> {
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface,
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        }))
+        .context("no suitable GPU adapter")?;
+        let info = adapter.get_info();
+        log::info!("GPU: {info:?}");
+        crate::crash::set_adapter(&format!("{} ({:?}, {})", info.name, info.backend, info.driver));
+        let (device, queue) =
+            pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+                label: Some("wusel-engine"),
+                required_limits: wgpu::Limits::default().using_resolution(adapter.limits()),
+                ..Default::default()
+            }))?;
+        Ok(Self {
+            instance,
+            adapter,
+            device,
+            queue,
+        })
+    }
+
+    /// Instance for offscreen use, or for a window when given winit's display handle.
+    pub fn instance(display: Option<Box<dyn wgpu::wgt::WgpuHasDisplayHandle>>) -> wgpu::Instance {
+        let mut desc = match display {
+            Some(d) => wgpu::InstanceDescriptor::new_with_display_handle_from_env(d),
+            None => wgpu::InstanceDescriptor::new_without_display_handle_from_env(),
+        };
+        if wgpu::Backends::from_env().is_none() {
+            desc.backends = wgpu::Backends::PRIMARY;
+        }
+        wgpu::Instance::new(desc)
+    }
+}

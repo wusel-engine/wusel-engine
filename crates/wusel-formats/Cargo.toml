@@ -1,0 +1,15 @@
+[package]
+name = "wusel-formats"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Readers for the original Settlers IV data file formats"
+
+[dependencies]
+thiserror.workspace = true
+log.workspace = true
+encoding_rs = "0.8.42"
+roxmltree = "0.21.1"
+
+[target."cfg(windows)".dependencies]
+winreg = "0.56.0"

@@ -1,0 +1,313 @@
+use wusel_formats::{install, map::MapFile};
+use wusel_game::entity::Kind;
+use wusel_game::game::{Command, Game};
+use wusel_game::grid::{Pos, Spiral};
+use std::sync::{Arc, OnceLock};
+
+fn rules() -> Arc<wusel_game::rules::Rules> {
+    static R: OnceLock<Arc<wusel_game::rules::Rules>> = OnceLock::new();
+    R.get_or_init(|| {
+        Arc::new(wusel_game::rules::Rules::load(&install::find().unwrap(), false).unwrap())
+    })
+    .clone()
+}
+
+fn game(map: &str) -> Option<Game> {
+    let d = install::find()?;
+    let map = MapFile::open(&d.join(map)).ok()?;
+    Some(Game::from_map(&map, rules()).unwrap())
+}
+
+fn run(g: &mut Game, from: u32, to: u32, cmds_at: &[(u32, u8, Command)]) {
+    for t in from..to {
+        let cmds: Vec<(u8, Command)> = cmds_at
+            .iter()
+            .filter(|c| c.0 == t)
+            .map(|c| (c.1, c.2.clone()))
+            .collect();
+        g.step(&cmds);
+    }
+}
+
+#[test]
+fn deterministic_and_resumable() {
+    let Some(mut a) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let cmds = [(
+        0,
+        1,
+        Command::Wander {
+            player: 1,
+            on: true,
+        },
+    )];
+    let mut b = a.clone();
+    let t0 = std::time::Instant::now();
+    run(&mut a, 0, 1500, &cmds);
+    eprintln!(
+        "1500 ticks: {:?}, {} entities",
+        t0.elapsed(),
+        a.entities.iter().count()
+    );
+    run(&mut b, 0, 700, &cmds);
+    let bytes = bincode::serialize(&b).unwrap();
+    eprintln!("snapshot {} bytes", bytes.len());
+    let mut c: Game = bincode::deserialize(&bytes).unwrap();
+    c.rebuild_derived(rules());
+    run(&mut c, 700, 1500, &cmds);
+    assert_eq!(a.state_hash(), c.state_hash());
+}
+
+/// First position near the player's start where `btype` can be placed.
+pub fn find_site(g: &Game, player: u8, btype: u16) -> Option<Pos> {
+    let start = g.players[player as usize - 1].start;
+    Spiral::get()
+        .up_to(30)
+        .iter()
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .find(|&p| g.check_build(player, btype, p).is_some())
+}
+
+#[test]
+fn construction_completes() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let names = rules();
+    let wood = names.names().g("BUILDING_WOODCUTTERHUT") as u16;
+    let at = find_site(&g, 1, wood).expect("a woodcutter site");
+    let check = g.check_build(1, wood, at).unwrap();
+    eprintln!(
+        "woodcutter at {at:?}: level {} cost {}",
+        check.level, check.cost
+    );
+    run(
+        &mut g,
+        0,
+        1,
+        &[(
+            0,
+            1,
+            Command::Build {
+                player: 1,
+                btype: wood,
+                at,
+            },
+        )],
+    );
+    let site = g.world.map_obj[g.world.idx(at)];
+    assert!(
+        g.entities.building(site).is_some_and(|b| b.site.is_some()),
+        "site placed"
+    );
+    let mut done_at = None;
+    for t in 1..6000 {
+        g.step(&[]);
+        let b = g.entities.building(site).unwrap();
+        if t % 500 == 0 {
+            if let Some(s) = &b.site {
+                for &p in &s.piles {
+                    if let Some(pl) = g.entities.pile(p) {
+                        eprintln!(
+                            "   pile good {} amount {} coming {}",
+                            pl.good, pl.amount, pl.coming
+                        );
+                    }
+                }
+                for &d in &s.diggers {
+                    let e = g.entities.get(d).unwrap();
+                    eprintln!(
+                        "   digger {d} at {:?}: {:?}",
+                        e.pos,
+                        g.entities.settler(d).map(|s| (&s.activity, s.walker.state))
+                    );
+                }
+                let left: Vec<_> = s
+                    .dig
+                    .iter()
+                    .filter(|(c, t)| g.world.height[g.world.idx(*c)] != *t)
+                    .collect();
+                eprintln!("   undone cells {:?}", left);
+                let stock: Vec<(u8, u8, bool)> = g
+                    .entities
+                    .iter()
+                    .filter_map(|e| match &e.kind {
+                        Kind::Pile(p) if p.good == 7 || p.good == 32 => {
+                            Some((p.good, p.amount, g.eco_of(e.pos) == g.eco_of(at)))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                eprintln!("   board/stone piles (good, amount, same eco): {:?}", stock);
+                eprintln!(
+                    "t{t}: stage {} level_left {} diggers {} builders {} work {}/{} consumed {:?}",
+                    s.stage,
+                    s.level_left,
+                    s.diggers.len(),
+                    s.builders.len(),
+                    s.work_done,
+                    s.work_total,
+                    s.consumed
+                );
+            }
+        }
+        if b.site.is_none() {
+            done_at = Some(t);
+            break;
+        }
+    }
+    for e in g.entities.iter() {
+        if let Kind::Settler(s) = &e.kind {
+            if !s.is_idle() {
+                let nx = s.walker.next;
+                let occ = nx.map(|n| g.world.map_obj[g.world.idx(n)]).unwrap_or(0);
+                let occ_desc = g.entities.settler(occ).map(|o| {
+                    format!(
+                        "stype {} idle {} act {:?}",
+                        o.stype,
+                        o.is_idle(),
+                        std::mem::discriminant(&o.activity)
+                    )
+                });
+                eprintln!(
+                    "busy {} stype {} at {:?} next {:?} blocked {} occ {} {:?} state {:?}",
+                    e.id,
+                    s.stype,
+                    e.pos,
+                    nx,
+                    nx.map(|n| g.world.blocked(n)).unwrap_or(false),
+                    occ,
+                    occ_desc,
+                    s.walker.state
+                );
+            }
+        }
+    }
+    let count = |t: u16| {
+        g.entities
+            .iter()
+            .filter(|e| e.owner == 1 && matches!(&e.kind, Kind::Settler(s) if s.stype == t))
+            .count()
+    };
+    eprintln!(
+        "player 1: carriers {} diggers {} builders {} want d/b {} {}",
+        count(1),
+        count(2),
+        count(3),
+        g.players[0].want_diggers,
+        g.players[0].want_builders
+    );
+    let hammers: Vec<(u8, u8)> = g
+        .entities
+        .iter()
+        .filter_map(|e| match &e.kind {
+            Kind::Pile(p) if p.good == 18 || p.good == 31 => Some((p.good, p.amount)),
+            _ => None,
+        })
+        .collect();
+    eprintln!("hammer/shovel piles {hammers:?}");
+    let carriers_busy = g
+        .entities
+        .iter()
+        .filter(|e| matches!(&e.kind, Kind::Settler(s) if !s.is_idle()))
+        .count();
+    eprintln!("done at {done_at:?}, busy settlers {carriers_busy}");
+    assert!(done_at.is_some(), "construction did not finish");
+}
+
+#[test]
+fn production_chain() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let r = rules();
+    let mut sites = Vec::new();
+    for name in [
+        "BUILDING_WOODCUTTERHUT",
+        "BUILDING_STONECUTTERHUT",
+        "BUILDING_FORESTERHUT",
+        "BUILDING_SAWMILL",
+    ] {
+        let bt = r.names().g(name) as u16;
+        let at = find_site(&g, 1, bt).expect(name);
+        g.apply(
+            1,
+            &Command::Build {
+                player: 1,
+                btype: bt,
+                at,
+            },
+        );
+        sites.push((name, g.world.map_obj[g.world.idx(at)]));
+    }
+    let produced = |g: &Game, b: u16| -> u32 {
+        g.entities.building(b).map_or(0, |bb| {
+            bb.piles
+                .iter()
+                .filter_map(|&p| g.entities.pile(p))
+                .filter(|p| p.role == wusel_game::entity::PileRole::Production)
+                .map(|p| p.amount as u32 + p.leaving as u32)
+                .sum()
+        })
+    };
+    let mut t0 = None;
+    for t in 0..14_000 {
+        g.step(&[]);
+        if t % 2000 == 1999 {
+            let line: Vec<String> = sites
+                .iter()
+                .map(|(n, id)| {
+                    let b = g.entities.building(*id).unwrap();
+                    format!(
+                        "{}: {} worker {} out {}",
+                        &n[9..],
+                        if b.site.is_some() { "site" } else { "ready" },
+                        b.worker_inside,
+                        produced(&g, *id)
+                    )
+                })
+                .collect();
+            eprintln!("t{t}: {}", line.join(" | "));
+            for (n, id) in &sites {
+                let b = g.entities.building(*id).unwrap();
+                let w = g.entities.settler(b.worker);
+                eprintln!(
+                    "    {n}: role {:?} worker {} act {:?} search {:?}",
+                    b.role,
+                    b.worker,
+                    w.map(|s| match &s.activity {
+                        wusel_game::entity::Activity::Job(r) =>
+                            format!("job {} node {} target {:?}", r.list, r.node, r.target),
+                        a => format!("{a:?}"),
+                    }),
+                    b.search
+                );
+            }
+        }
+        if t0.is_none()
+            && sites
+                .iter()
+                .all(|(_, id)| g.entities.building(*id).unwrap().site.is_none())
+        {
+            t0 = Some(t);
+        }
+    }
+    eprintln!("all built at {t0:?}");
+    let trees_planted = g
+        .entities
+        .iter()
+        .filter(|e| matches!(e.kind, Kind::Deco(_)))
+        .count();
+    eprintln!("growing/felled trees: {trees_planted}");
+    let boards_total: u32 = g
+        .entities
+        .iter()
+        .filter_map(|e| match &e.kind {
+            Kind::Pile(p) if p.good == 7 => Some(p.amount as u32),
+            _ => None,
+        })
+        .sum();
+    eprintln!("boards on the map: {boards_total}");
+    assert!(t0.is_some());
+}

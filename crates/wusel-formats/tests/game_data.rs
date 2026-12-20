@@ -1,0 +1,173 @@
+//! Tests against the user's game installation; skipped when it isn't found.
+
+use wusel_formats::{gfx::GfxFile, install, map::MapFile};
+use std::path::PathBuf;
+
+fn data() -> Option<PathBuf> {
+    let d = install::find();
+    if d.is_none() {
+        eprintln!("game data not found (set WUSEL_DATA); skipping");
+    }
+    d
+}
+
+#[test]
+fn campaign_map_parses() {
+    let Some(d) = data() else { return };
+    let m = MapFile::open(&d.join("Map/Campaign/roman01.map")).unwrap();
+    assert!(m.checksum_ok);
+    for c in &m.chunks {
+        assert!(m.chunk_checksum_ok(c), "chunk {}", c.kind);
+        assert_eq!(Some(m.unpack(c).unwrap().len()), c.unpacked_len);
+    }
+    let g = m.general().unwrap();
+    assert_eq!(g.size, 448);
+    let land = m.landscape().unwrap();
+    assert_eq!(land.tiles.len(), 448 * 448);
+}
+
+#[test]
+fn sprites_decode() {
+    let Some(d) = data() else { return };
+    let g = GfxFile::open(&d.join("Gfx"), 5).unwrap();
+    assert!(g.len() > 1000);
+    let img = g.image(3).unwrap();
+    assert!(img.width > 50 && img.height > 50);
+    assert_eq!(img.rgba.len(), (img.width * img.height * 4) as usize);
+    // a tree: mostly opaque greens somewhere
+    assert!(
+        img.rgba
+            .chunks(4)
+            .filter(|p| p[3] == 255 && p[1] > p[0])
+            .count()
+            > 500
+    );
+}
+
+#[test]
+fn game_data_loads() {
+    use wusel_formats::gamedata::GameData;
+    let Some(d) = data() else { return };
+    let gd = GameData::load(&d.join("GameData"), false).unwrap();
+    let total: usize = gd.buildings.iter().map(|b| b.len()).sum();
+    assert_eq!(total, 271);
+    let n = &gd.names;
+    // Roman small tower: 1 swordsman + 2 bowmen spots
+    let tower = &gd.buildings[0][&n.g("BUILDING_GUARDTOWERSMALL")];
+    assert_eq!(tower.soldiers.iter().filter(|s| s.top).count(), 2);
+    assert_eq!(tower.soldiers.iter().filter(|s| !s.top).count(), 1);
+    // residences: settler capacity 10/25/50
+    assert_eq!(gd.buildings[0][&n.g("BUILDING_RESIDENCESMALL")].dummy, 10);
+    // footprint contains the door
+    let saw = &gd.buildings[0][&n.g("BUILDING_SAWMILL")];
+    assert!(saw.footprint.cells(saw.hotspot).any(|c| c == saw.door));
+    // jobs and settlers
+    assert!(
+        gd.job(0, n.g("JOB_WOODCUTTER_WORK"))
+            .is_some_and(|j| !j.is_empty())
+    );
+    let sword = &gd.settlers[0][&n.g("SETTLER_SWORDSMAN_01")];
+    assert_eq!((sword.health, sword.damage), (100, 10));
+    // trees: blocking 1, building 1
+    let tree = &gd.objects[&n.g("OBJECT_TREE01A")];
+    assert_eq!((tree.blocking, tree.building), (1, 1));
+}
+
+#[test]
+fn config_parses() {
+    use wusel_formats::{cfg::Config, gamedata::Names};
+    let Some(d) = data() else { return };
+    let names = Names::default();
+    let mut c = Config::default();
+    for f in ["Balancing", "Magic", "Animals", "Transport"] {
+        let t = std::fs::read(d.join(format!("Config/{f}.cfg"))).unwrap();
+        c.load_str(&String::from_utf8_lossy(&t), &names, None);
+    }
+    assert!(!c.sections.is_empty());
+    eprintln!("{:?}", c.sections.keys().collect::<Vec<_>>());
+}
+
+#[test]
+fn all_sound_effects_decode() {
+    use wusel_formats::sound::{SOUND_IDS, SoundBank};
+    let Some(d) = data() else { return };
+    let bank = SoundBank::open(&d.join("Snd")).unwrap();
+    assert_eq!(bank.len(), 301);
+    let mut decoded = 0;
+    for i in 0..bank.len() {
+        if let Some(pcm) = bank.decode(i).unwrap() {
+            assert!([8000, 22050, 44100].contains(&pcm.rate), "entry {i}");
+            assert!(pcm.channels == 1 || pcm.channels == 2);
+            assert!(pcm.samples.len() > 100, "entry {i}");
+            decoded += 1;
+        }
+    }
+    assert_eq!(decoded, 299);
+    // the id table tiles the 301 entries
+    let last = SOUND_IDS.last().unwrap();
+    assert_eq!(last.2 as usize + last.3 as usize, 301);
+}
+
+#[test]
+fn job_sounds_parse() {
+    use wusel_formats::{gamedata::Names, sound::parse_job_sounds};
+    let Some(d) = data() else { return };
+    let names = Names::default();
+    let t = std::fs::read(d.join("GameData/jobSoundList.xml")).unwrap();
+    let list = parse_job_sounds(&String::from_utf8_lossy(&t), &names).unwrap();
+    let dig = list
+        .iter()
+        .find(|j| j.job_part == names.g("D_WORK"))
+        .unwrap();
+    assert_eq!((dig.sound, dig.frame, dig.random), (4, 5, 100));
+    // FA_FEED names an undefined sound → skipped
+    assert!(!list.iter().any(|j| j.job_part == names.g("FA_FEED")));
+    assert!(list.len() >= 20, "{}", list.len());
+}
+
+/// The in-game cursors are cursor resources of the user's exe.
+#[test]
+fn exe_cursors_decode() {
+    let Some(d) = data() else { return };
+    let Some(exe) = install::exe_path(&d).and_then(|p| std::fs::read(p).ok()) else {
+        return;
+    };
+    let pe = wusel_formats::exe::Pe::parse(&exe).unwrap();
+    for (id, hot) in [(101, (9, 5)), (102, (8, 8)), (128, (1, 1)), (143, (28, 26))] {
+        let c = pe.cursor(id).unwrap_or_else(|| panic!("cursor {id}"));
+        assert_eq!((c.width, c.height), (32, 32));
+        assert_eq!(c.hotspot, hot, "cursor {id}");
+        let opaque = c.rgba.chunks(4).filter(|p| p[3] == 255).count();
+        assert!(opaque > 20 && opaque < 1024, "cursor {id}: {opaque} opaque px");
+    }
+}
+
+/// The Blue Byte logo decodes to the reference decoder's (FFmpeg's) exact
+/// yuv420p output (FNV-1a of all frames), and its sound decodes.
+#[test]
+fn bink_video_bit_exact() {
+    use wusel_formats::bink::{AudioDecoder, Bink, VideoDecoder};
+    let Some(d) = data() else { return };
+    let Some(p) = ["Video/BB_Logo.bik", "VIDEO/BB_Logo.bik"].iter().map(|r| d.join(r)).find(|p| p.is_file()) else {
+        return;
+    };
+    let b = Bink::parse(std::fs::read(p).unwrap()).unwrap();
+    assert_eq!((b.width, b.height, b.frame_count()), (640, 480, 382));
+    let mut v = VideoDecoder::new(&b).unwrap();
+    let mut a = AudioDecoder::new(&b.audio[0]).unwrap();
+    let mut pcm = Vec::new();
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for i in 0..b.frame_count() {
+        let pkt = b.packet(i).unwrap();
+        a.decode(pkt.audio[0], &mut pcm).unwrap();
+        let f = v.decode(pkt.video).unwrap();
+        for pl in 0..3 {
+            for &x in f.plane(pl) {
+                h = (h ^ x as u64).wrapping_mul(0x100_0000_01b3);
+            }
+        }
+    }
+    assert_eq!(h, 0x3b48_3ccb_b339_627d);
+    assert_eq!(a.sample_rate(), 48000);
+    assert_eq!(pcm.len() / 2, 611_200);
+}

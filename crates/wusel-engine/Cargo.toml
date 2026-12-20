@@ -1,0 +1,47 @@
+[package]
+name = "wusel-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bincode = "1"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+cpal = "0.18.2"
+encoding_rs = "0.8.42"
+env_logger.workspace = true
+fontdue = "0.9.4"
+log.workspace = true
+png.workspace = true
+pollster = "1.0.1"
+wusel-formats = { path = "../wusel-formats" }
+wusel-game = { path = "../wusel-game" }
+wusel-net = { path = "../wusel-net" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+rand = "0.9"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "id3v2", "id3v1"] }
+wgpu = "30.0.1"
+winit = "0.30.13"
+miniz_oxide = "0.9.1"
+fluent-bundle = "0.16"
+sha2 = "0.10"
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30.13", features = ["android-native-activity"] }
+android_logger = "0.15"
+jni = "0.22.4"
+ndk-context = "0.1.1"
+
+# controllers (Steam Deck & co.); Android has its own input
+[target.'cfg(not(target_os = "android"))'.dependencies]
+gilrs = "0.11"
+
+[dev-dependencies]
+toml = "0.9"

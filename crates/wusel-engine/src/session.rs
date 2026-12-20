@@ -1,0 +1,420 @@
+//! Who drives the simulation: a local game, a multiplayer host or a guest
+//! (lockstep over a network link, crates/wusel-net).
+
+use wusel_game::game::{Command, Game, MS_PER_TICK};
+use wusel_net::lockstep::{GuestSession, Host};
+use wusel_net::transport::{DynLink, LinkEvent};
+
+pub enum Session {
+    Local {
+        game: Box<Game>,
+        pending: Vec<(u8, Command)>,
+        /// The player who sits here (1 unless played on from a replay).
+        me: u8,
+    },
+    Host(Box<Host<DynLink>>),
+    Guest(Box<GuestSession<DynLink>>),
+    /// Watching a replay or, as a spectator, a live game (replay.rs):
+    /// commands go nowhere.
+    Replay(Box<crate::replay::Viewer>),
+}
+
+impl Session {
+    pub fn link_mut(&mut self) -> Option<&mut DynLink> {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => None,
+            Session::Host(h) => Some(&mut h.transport),
+            Session::Guest(g) => Some(&mut g.transport),
+        }
+    }
+
+    /// A ranked match not reported yet.
+    pub fn is_ranked(&self) -> bool {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => false,
+            Session::Host(h) => h.transport.rated(),
+            Session::Guest(g) => g.transport.rated(),
+        }
+    }
+
+    /// Report a ranked match's result (once).
+    pub fn report_ranked(&mut self, won: bool) {
+        if let Some(t) = self.link_mut() {
+            t.report_result(won);
+        }
+    }
+
+    /// Leaving a ranked match before its end: a loss, unless the opponent
+    /// has already left for good.
+    pub fn leave_ranked(&mut self) {
+        if let Some(t) = self.link_mut()
+            && t.rated()
+        {
+            let alone = t.peer_count() == 0;
+            t.report_result(alone);
+            // give the report a moment to leave before the client closes
+            std::thread::sleep(std::time::Duration::from_millis(500));
+        }
+    }
+
+    pub fn game(&self) -> &Game {
+        match self {
+            Session::Local { game, .. } => game,
+            Session::Replay(v) => &v.sim.game,
+            Session::Host(h) => &h.game,
+            Session::Guest(g) => g.game.as_ref().expect("guest has a game"),
+        }
+    }
+
+    /// Only for local games (debug placements, offscreen tests).
+    pub fn game_mut(&mut self) -> Option<&mut Game> {
+        match self {
+            Session::Local { game, .. } => Some(game),
+            Session::Replay(_) => None,
+            _ => None,
+        }
+    }
+
+    pub fn player(&self) -> u8 {
+        match self {
+            Session::Local { me, .. } => *me,
+            Session::Replay(v) => v.view.max(1),
+            Session::Host(h) => h.player,
+            Session::Guest(g) => g.player,
+        }
+    }
+
+    /// Issue a command as player `issuer` (0 = debug/system, local only).
+    pub fn command(&mut self, issuer: u8, cmd: Command) {
+        match self {
+            Session::Local { pending, .. } => pending.push((issuer, cmd)),
+            Session::Replay(_) => {}
+            Session::Host(h) => h.command(cmd),
+            Session::Guest(g) => g.command(cmd),
+        }
+    }
+
+    /// A command of the game itself (issuer 0: computer control, alliances),
+    /// which only a single-player game or the host may give.
+    pub fn system_command(&mut self, cmd: Command) {
+        match self {
+            Session::Local { pending, .. } => pending.push((0, cmd)),
+            Session::Replay(_) => {}
+            Session::Host(h) => h.system_command(cmd),
+            Session::Guest(_) => log::warn!("a guest cannot give {cmd:?}"),
+        }
+    }
+
+    /// Advance by `ms` milliseconds of wall-clock time; `acc` carries the
+    /// remainder between frames (for interpolation).
+    pub fn advance(&mut self, ms: f32, acc: &mut f32) {
+        self.advance_with(ms, acc, |_, _| {});
+    }
+
+    /// Like `advance`, calling `on_tick` after every simulated tick with the
+    /// commands it ran (client state that follows the game tick by tick:
+    /// fog, cosmetic events, the replay recording).
+    pub fn advance_with(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Game, &[(u8, Command)])) {
+        *acc += ms.min(1000.0);
+        // scripts ask who sits here; not part of the shared state (and lost
+        // with every resync snapshot), so set it each time
+        match self {
+            Session::Local { game, me, .. } => game.script.local_player = *me,
+            Session::Replay(v) => v.sim.game.script.local_player = v.view.max(1),
+            Session::Host(h) => h.game.script.local_player = h.player,
+            Session::Guest(g) => {
+                let p = g.player;
+                if let Some(game) = g.game.as_mut() {
+                    game.script.local_player = p;
+                }
+            }
+        }
+        match self {
+            Session::Replay(v) => v.advance(ms, acc, on_tick),
+            Session::Local { game, pending, .. } => {
+                while *acc >= MS_PER_TICK as f32 {
+                    *acc -= MS_PER_TICK as f32;
+                    let cmds = std::mem::take(pending);
+                    game.step(&cmds);
+                    on_tick(game, &cmds);
+                }
+            }
+            Session::Host(h) => {
+                h.poll();
+                for e in h.transport.take_events() {
+                    match e {
+                        LinkEvent::Code(code) => {
+                            if let Some(c) = &code {
+                                log::info!("game code: {c}");
+                            }
+                            h.set_room_code(code);
+                        }
+                        // a continued game: only its players get in
+                        LinkEvent::Knock { knock, identity, name } => {
+                            let ok = h.has_seat(&identity);
+                            log::info!("{name} knocks: {}", if ok { "admitted" } else { "not a player" });
+                            h.transport.answer_knock(&knock, ok);
+                        }
+                    }
+                }
+                while *acc >= MS_PER_TICK as f32 {
+                    if !h.can_tick() {
+                        *acc = MS_PER_TICK as f32 - 1.0;
+                        break;
+                    }
+                    *acc -= MS_PER_TICK as f32;
+                    h.tick();
+                    on_tick(&h.game, &h.last_step);
+                }
+            }
+            Session::Guest(g) => {
+                g.poll();
+                if let Some(c) = g.roster.as_ref().and_then(|r| r.room_code.clone()) {
+                    g.transport.set_code(Some(c));
+                }
+                if !g.host_lost {
+                    g.transport.host_back();
+                } else if !g.transport.host_gone() {
+                    g.transport.reconnect();
+                } else if let Some(r) = g.roster.clone() {
+                    // the host is gone for good: the first player in line hosts
+                    let turn = g.migration_turn();
+                    if g.transport.migrate(r.token, turn) {
+                        g.transport
+                            .host_continuation(r.token, (r.seats.len() + r.free.len() + 1) as u32);
+                        self.become_host();
+                        return;
+                    }
+                }
+                // run at the nominal rate; catch up quickly when far behind
+                let ready = g.ready_ticks();
+                let mut budget = (*acc / MS_PER_TICK as f32) as u32;
+                if ready > 8 {
+                    budget = budget.max(ready - 4);
+                }
+                let mut ran = 0;
+                while ran < budget && g.try_tick() {
+                    ran += 1;
+                    if let Some(game) = g.game.as_ref() {
+                        on_tick(game, &g.last_step);
+                    }
+                }
+                *acc -= ran.min((*acc / MS_PER_TICK as f32) as u32) as f32 * MS_PER_TICK as f32;
+                if g.ready_ticks() == 0 {
+                    *acc = acc.min(MS_PER_TICK as f32 - 1.0);
+                }
+            }
+        }
+    }
+
+    /// Guest → host of the same game (host migration).
+    fn become_host(&mut self) {
+        let Session::Guest(g) = self else { return };
+        let Some(game) = g.game.clone() else { return };
+        let old = std::mem::replace(
+            self,
+            Session::Local {
+                game: Box::new(game),
+                pending: Vec::new(),
+                me: 1,
+            },
+        );
+        let Session::Guest(g) = old else { return };
+        match Host::from_guest(*g) {
+            Some(h) => *self = Session::Host(Box::new(h)),
+            None => log::warn!("no roster: continuing alone"),
+        }
+    }
+
+    /// One-line network status for the window title.
+    pub fn status(&mut self) -> String {
+        match self {
+            Session::Replay(v) if v.is_live() => format!(" — spectating, desyncs {}{}", v.desyncs(), if v.ended { ", ended" } else { "" }),
+            Session::Local { .. } | Session::Replay(_) => String::new(),
+            Session::Host(h) => {
+                let lagging = h.lagging();
+                format!(
+                    " — host, code {} — {} guest(s), delay {} ticks, resyncs {}{}",
+                    h.room_code.clone().unwrap_or_else(|| "…".into()),
+                    h.guest_players().len(),
+                    h.delay,
+                    h.resyncs,
+                    if lagging.is_empty() {
+                        String::new()
+                    } else {
+                        format!(", lagging: {lagging:?}")
+                    } + &h
+                        .last_desync
+                        .as_ref()
+                        .map(|d| format!(", last desync: {d}"))
+                        .unwrap_or_default()
+                )
+            }
+            Session::Guest(g) => format!(" — player {}, resyncs {}", g.player, g.resyncs),
+        }
+    }
+
+    /// Take what the map script posted for the client (`ScriptOutput`s).
+    pub fn take_script_output(&mut self) -> Vec<wusel_game::script::ScriptOutput> {
+        let g = match self {
+            Session::Local { game, .. } => Some(&mut **game),
+            Session::Replay(v) => Some(&mut v.sim.game),
+            Session::Host(h) => Some(&mut h.game),
+            Session::Guest(g) => g.game.as_mut(),
+        };
+        g.map(|g| std::mem::take(&mut g.script.outbox))
+            .unwrap_or_default()
+    }
+
+    /// The other humans' display names by player number: the host asks its transport about each connected guest, a
+    /// guest about the host and the lobby's slots for everybody else.
+    pub fn player_names(&self) -> std::collections::HashMap<u8, String> {
+        use wusel_net::transport::Transport;
+        let mut out = std::collections::HashMap::new();
+        match self {
+            Session::Local { .. } | Session::Replay(_) => {}
+            Session::Host(h) => {
+                for (peer, p) in h.guest_players() {
+                    if let Some(n) = h.transport.peer_name(peer) {
+                        out.insert(p, n);
+                    }
+                }
+            }
+            Session::Guest(g) => {
+                for s in g.lobby.iter().flat_map(|l| l.slots.iter()) {
+                    if !s.name.is_empty() && s.ai == 0 {
+                        out.insert(s.player, s.name.clone());
+                    }
+                }
+                if let (Some(r), Some(n)) = (g.roster.as_ref(), g.transport.peer_name(g.host)) {
+                    out.insert(r.host, n);
+                }
+            }
+        }
+        out.retain(|_, n| !n.trim().is_empty());
+        out
+    }
+
+    /// Seats of a network game (for network saves).
+    pub fn roster(&self) -> Option<wusel_net::msg::Roster> {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => None,
+            Session::Host(h) => Some(h.roster()),
+            Session::Guest(g) => g.roster.clone(),
+        }
+    }
+
+    pub fn is_multiplayer(&self) -> bool {
+        !matches!(self, Session::Local { .. } | Session::Replay(_))
+    }
+
+    pub fn is_replay(&self) -> bool {
+        matches!(self, Session::Replay(_))
+    }
+
+    /// Host: give the game's spectators its stream, as `rec` records it
+    /// (`Platform::serve_spectators`).
+    pub fn serve_spectators(&mut self, rec: &mut crate::replay::Recorder) {
+        if let Session::Host(h) = self {
+            crate::platform::get().serve_spectators(&mut h.transport, rec);
+        }
+    }
+
+    /// Hosting a network game (spectators get its stream).
+    pub fn is_host(&self) -> bool {
+        matches!(self, Session::Host(_))
+    }
+
+    /// Guest resyncs so far (the game state was replaced that often).
+    pub fn resyncs(&self) -> u32 {
+        match self {
+            Session::Guest(g) => g.resyncs,
+            _ => 0,
+        }
+    }
+
+    /// Chat line from us to everybody.
+    pub fn say(&mut self, text: &str) {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => {}
+            Session::Host(h) => h.say(text),
+            Session::Guest(g) => g.say(text),
+        }
+    }
+
+    /// Free-text chat runs only in private rooms.
+    pub fn chat_allowed(&self) -> bool {
+        use wusel_net::transport::Transport;
+        match self {
+            Session::Local { .. } | Session::Replay(_) => false,
+            Session::Host(h) => h.transport.chat_allowed(),
+            Session::Guest(g) => g.transport.chat_allowed(),
+        }
+    }
+
+    /// Chat so far: (sender, text).
+    pub fn chat(&self) -> &[(String, String)] {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => &[],
+            Session::Host(h) => &h.chat,
+            Session::Guest(g) => &g.chat,
+        }
+    }
+
+    /// Player who paused the network game (0 = running).
+    pub fn paused_by(&self) -> u8 {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => 0,
+            Session::Host(h) => h.paused,
+            Session::Guest(g) => g.paused,
+        }
+    }
+
+    /// Pause or resume a network game for everybody.
+    pub fn toggle_pause(&mut self) {
+        match self {
+            Session::Local { .. } | Session::Replay(_) => {}
+            Session::Host(h) => {
+                let p = h.player;
+                h.set_paused(h.paused == 0, p)
+            }
+            Session::Guest(g) => g.request_pause(g.paused == 0),
+        }
+    }
+
+    /// Network trouble worth showing on screen.
+    pub fn banner(&self) -> Option<String> {
+        if let Session::Host(h) = self {
+            if h.waiting_for_seats {
+                let (back, all) = h.seats_back();
+                let code = h.room_code.clone().unwrap_or_else(|| "…".into());
+                return Some(tr!("net-waiting-seats", back = back, all = all, code = code.as_str()));
+            }
+        }
+        if self.paused_by() != 0 {
+            return Some(tr!("net-paused-by", player = self.paused_by() as u32));
+        }
+        match self {
+            Session::Local { .. } | Session::Replay(_) => None,
+            Session::Host(h) => {
+                let w = h.waiting_for();
+                // short hiccups are normal; only say something after a second
+                let w: Vec<_> = w.into_iter().filter(|(_, d)| d.as_secs() >= 1).collect();
+                if w.is_empty() {
+                    return None;
+                }
+                let names: Vec<String> = w.iter().map(|(p, _)| tr!("net-player", player = *p as u32)).collect();
+                let left = wusel_net::lockstep::STALL_DETACH
+                    .saturating_sub(w.iter().map(|w| w.1).max().unwrap_or_default());
+                Some(tr!("net-waiting-for", players = names.join(", ").as_str(), seconds = left.as_secs()))
+            }
+            Session::Guest(g) if g.host_lost => {
+                Some(tr!("net-host-lost"))
+            }
+            Session::Guest(g) if g.kicked.is_some() => {
+                Some(tr!("net-disconnected", reason = g.kicked.as_deref().unwrap_or("")))
+            }
+            Session::Guest(_) => None,
+        }
+    }
+}

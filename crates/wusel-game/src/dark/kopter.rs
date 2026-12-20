@@ -1,0 +1,358 @@
+//! The manakopter: the Dark Tribe's flying transport. An entity of pseudo
+//! settler type 70 that is not on the cell map (it flies), with
+//! `DTManakopterHitpoints` health and armour `DTManakopterArmor`; healed to
+//! full when landed on dark land. Only bowmen (and tower bowmen) can shoot
+//! it, and they prefer it.
+
+use super::{DarkEvent, Kopter, MANAKOPTER, SLAVE, Task};
+use crate::entity::{Activity, Id, Kind, Settler};
+use crate::game::Game;
+use crate::grid::{Pos, Spiral};
+
+/// Ticks per cell of flight (our choice).
+const FLY_TICKS: u32 = 5;
+/// Passengers per manakopter (our choice; the AI loads a shaman group of
+/// 3 plus an escort cut to `DTMaxSoldiersPerTaskForce`, HE 16).
+pub const CAPACITY: usize = 20;
+/// Units board when they stand this close to the landed manakopter.
+const BOARD_DIST: i32 = 2;
+
+impl Game {
+    pub fn kopter_armor(&self) -> i32 {
+        self.ai_cfg("DTManakopterArmor", 10).max(0)
+    }
+
+    pub fn kopter_max_hp(&self) -> i32 {
+        self.ai_cfg("DTManakopterHitpoints", 250).max(1)
+    }
+
+    /// Create a manakopter for `owner` at `at` (landed).
+    pub fn create_kopter(&mut self, owner: u8, at: Pos, hall: Id) -> Option<Id> {
+        if !self.world.inside(at) || owner == 0 {
+            return None;
+        }
+        let tribe = self.tribe_of(owner);
+        let mut s = Settler::new(MANAKOPTER);
+        s.from = at;
+        s.activity = Activity::Dark;
+        let id = self.entities.create(owner, tribe, at, Kind::Settler(s))?;
+        let hp = self.kopter_max_hp();
+        let e = self.entities.get_mut(id)?;
+        e.health = hp;
+        let uid = e.uid;
+        self.dark.kopters.insert(
+            id,
+            Kopter {
+                uid,
+                hall,
+                passengers: Vec::new(),
+                boarding: Vec::new(),
+                dest: None,
+                landed: true,
+            },
+        );
+        self.sched.register(id, 1);
+        Some(id)
+    }
+
+    fn kopter_rec(&self, id: Id) -> Option<&Kopter> {
+        let uid = self.entities.get(id).filter(|e| e.alive)?.uid;
+        self.dark.kopters.get(&id).filter(|k| k.uid == uid)
+    }
+
+    /// Nearest enemy manakopter of `owner` within `max` cells of `pos`.
+    pub fn kopter_near(&self, pos: Pos, owner: u8, max: i32) -> Option<Id> {
+        if self.dark.kopters.is_empty() {
+            return None;
+        }
+        self.dark
+            .kopters
+            .iter()
+            .filter_map(|(&id, k)| {
+                let e = self.entities.get(id)?;
+                (e.alive && e.uid == k.uid && self.enemies(owner, e.owner))
+                    .then(|| (e.pos.dist(pos), id))
+            })
+            .filter(|&(d, _)| d <= max)
+            .min()
+            .map(|(_, id)| id)
+    }
+
+    pub fn kopter_fly(&mut self, id: Id, to: Pos) {
+        if !self.world.inside(to) || self.kopter_rec(id).is_none() {
+            return;
+        }
+        let k = self.dark.kopters.get_mut(&id).unwrap();
+        k.dest = Some(to);
+        self.sched.register(id, 1);
+    }
+
+    /// Order units (and slaves) into a manakopter: those close enough board
+    /// at once, units further away walk there first.
+    pub fn kopter_board(&mut self, player: u8, kopter: Id, ids: &[Id]) {
+        let Some(kpos) = self
+            .entities
+            .get(kopter)
+            .filter(|e| e.owner == player)
+            .map(|e| e.pos)
+        else {
+            return;
+        };
+        if self.kopter_rec(kopter).is_none() {
+            return;
+        }
+        for &id in ids {
+            let Some(e) = self
+                .entities
+                .get(id)
+                .filter(|e| e.alive && e.owner == player)
+            else {
+                continue;
+            };
+            let (pos, uid) = (e.pos, e.uid);
+            let stype = self.entities.settler(id).map_or(0, |s| s.stype);
+            if stype == MANAKOPTER || !self.on_map(id) {
+                continue;
+            }
+            let landed = self.kopter_rec(kopter).is_some_and(|k| k.landed);
+            if landed && pos.dist(kpos) <= BOARD_DIST {
+                self.kopter_enter(kopter, id);
+            } else if self.unit(id).is_some_and(|u| u.free()) {
+                self.apply_military(&crate::game::Command::MoveUnits {
+                    player,
+                    ids: vec![id],
+                    to: kpos,
+                    flags: crate::orders::mv::FORCED,
+                });
+                let k = self.dark.kopters.get_mut(&kopter).unwrap();
+                if !k.boarding.iter().any(|b| b.0 == id) {
+                    k.boarding.push((id, uid));
+                }
+            } else if stype == SLAVE && landed && pos.dist(kpos) <= 6 {
+                self.kopter_enter(kopter, id);
+            }
+        }
+    }
+
+    /// A unit / slave enters the manakopter (leaves the map).
+    fn kopter_enter(&mut self, kopter: Id, id: Id) {
+        if self
+            .kopter_rec(kopter)
+            .is_none_or(|k| k.passengers.len() >= CAPACITY)
+        {
+            return;
+        }
+        let Some(pos) = self.entities.get(id).map(|e| e.pos) else {
+            return;
+        };
+        let i = self.world.idx(pos);
+        if self.world.map_obj[i] == id {
+            self.world.map_obj[i] = 0;
+        }
+        let stype = self.entities.settler(id).map_or(0, |s| s.stype);
+        if stype == SLAVE {
+            // parked: a record with task `Inside` (not updated until unloaded)
+            if let Some(r) = self.dark.workers.get_mut(&id) {
+                if r.reserved {
+                    let t = r.target;
+                    r.reserved = false;
+                    self.release_cell(t);
+                }
+            }
+            if let Some(r) = self.dark.workers.get_mut(&id) {
+                r.task = Task::Inside;
+                r.building = kopter;
+            }
+        }
+        if let Some(s) = self.entities.settler_mut(id) {
+            s.visible = false;
+            s.walker.stop();
+            s.anim = 0;
+            s.displacement = 0;
+        }
+        if let Some(u) = self.unit_mut(id) {
+            u.inside = true;
+            u.building = 0;
+            u.mode = crate::military::Mode::Idle;
+            u.dest = None;
+            u.queue.clear();
+            u.patrol = None;
+            u.target = 0;
+            u.chasing = false;
+        }
+        self.leave_groups(id);
+        self.sched.unregister(id);
+        let k = self.dark.kopters.get_mut(&kopter).unwrap();
+        k.passengers.push(id);
+        k.boarding.retain(|b| b.0 != id);
+    }
+
+    /// A landed manakopter sets its passengers down around itself.
+    pub fn kopter_unload(&mut self, id: Id) {
+        let Some(k) = self.kopter_rec(id) else {
+            return;
+        };
+        if !k.landed {
+            return;
+        }
+        let at = self.entities.get(id).unwrap().pos;
+        let passengers = std::mem::take(&mut self.dark.kopters.get_mut(&id).unwrap().passengers);
+        let mut keep = Vec::new();
+        for p in passengers {
+            let Some(e) = self.entities.get(p).filter(|e| e.alive) else {
+                continue;
+            };
+            let _ = e;
+            let Some(c) = Spiral::get()
+                .up_to(6)
+                .iter()
+                .map(|s| at.offset(s.dx as i32, s.dy as i32))
+                .find(|&c| self.world.inside(c) && self.world.free(c))
+            else {
+                keep.push(p);
+                continue;
+            };
+            let i = self.world.idx(c);
+            self.world.map_obj[i] = p;
+            let tick = self.tick;
+            let uid;
+            {
+                let e = self.entities.get_mut(p).unwrap();
+                e.pos = c;
+                uid = e.uid;
+                if let Kind::Settler(s) = &mut e.kind {
+                    s.visible = true;
+                    s.from = c;
+                    s.step_start = tick;
+                }
+            }
+            if let Some(u) = self.unit_mut(p) {
+                u.inside = false;
+                u.next_full = tick;
+            }
+            if self.entities.settler(p).is_some_and(|s| s.stype == SLAVE) {
+                if let Some(s) = self.entities.settler_mut(p) {
+                    s.activity = Activity::Dark;
+                }
+                self.dark
+                    .workers
+                    .insert(p, super::Worker::new(uid, Task::Search));
+            }
+            self.sched.register(p, 1 + self.rng.modulo(4));
+        }
+        self.dark.kopters.get_mut(&id).unwrap().passengers = keep;
+    }
+
+    /// Scheduler entry of a manakopter: flight, boarding, healing.
+    pub(crate) fn update_kopter(&mut self, id: Id) {
+        let tick = self.tick;
+        let Some(k) = self.kopter_rec(id).cloned() else {
+            self.remove_from_map(id);
+            return;
+        };
+        let pos = self.entities.get(id).unwrap().pos;
+        if let Some(dest) = k.dest {
+            if pos == dest {
+                let k = self.dark.kopters.get_mut(&id).unwrap();
+                k.dest = None;
+                k.landed = true;
+                self.sched.register(id, 1);
+                return;
+            }
+            // one cell per FLY_TICKS straight toward the destination
+            let d = (0..6u8)
+                .min_by_key(|&d| (pos.step(d).dist(dest), d))
+                .unwrap_or(0);
+            let to = pos.step(d);
+            if self.world.inside(to) {
+                let e = self.entities.get_mut(id).unwrap();
+                e.pos = to;
+                if let Kind::Settler(s) = &mut e.kind {
+                    s.dir = d;
+                    s.from = pos;
+                    s.step_start = tick;
+                    s.step_ticks = FLY_TICKS as u8;
+                }
+            } else {
+                self.dark.kopters.get_mut(&id).unwrap().dest = None;
+            }
+            self.dark.kopters.get_mut(&id).unwrap().landed = false;
+            self.sched.register(id, FLY_TICKS);
+            return;
+        }
+        // landed
+        if self.is_dark(pos) {
+            let max = self.kopter_max_hp();
+            if let Some(e) = self.entities.get_mut(id) {
+                e.health = max;
+            }
+        }
+        let boarding: Vec<(Id, u32)> = k.boarding.clone();
+        for (b, buid) in boarding {
+            let ok = self.target_alive(b, buid) && self.unit(b).is_some_and(|u| !u.inside);
+            if !ok {
+                self.dark
+                    .kopters
+                    .get_mut(&id)
+                    .unwrap()
+                    .boarding
+                    .retain(|x| x.0 != b);
+                continue;
+            }
+            let bp = self.entities.get(b).unwrap().pos;
+            if bp.dist(pos) <= BOARD_DIST {
+                self.kopter_enter(id, b);
+            }
+        }
+        self.sched.register(id, 15);
+    }
+
+    /// The manakopter was shot down: its passengers die with it.
+    pub fn kopter_destroyed(&mut self, id: Id, killer: u8) {
+        let Some((owner, pos)) = self.entities.get(id).map(|e| (e.owner, e.pos)) else {
+            return;
+        };
+        let passengers = self
+            .dark
+            .kopters
+            .get(&id)
+            .map(|k| k.passengers.clone())
+            .unwrap_or_default();
+        for p in passengers {
+            if let Some(e) = self.entities.get_mut(p) {
+                e.alive = false;
+            }
+            self.mil.units.remove(&p);
+            self.dark.workers.remove(&p);
+            self.sched.bury(p);
+            if killer != 0 && killer != owner {
+                if let Some(mp) = self.mil_player(killer) {
+                    mp.kills += 1;
+                }
+                if let Some(mp) = self.mil_player(owner) {
+                    mp.losses += 1;
+                }
+            }
+        }
+        if killer != 0 && killer != owner {
+            if let Some(mp) = self.mil_player(killer) {
+                mp.kills += 1;
+            }
+        }
+        self.dark.kopters.remove(&id);
+        if let Some(e) = self.entities.get_mut(id) {
+            e.alive = false;
+        }
+        self.sched.bury(id);
+        self.dark
+            .events
+            .push(DarkEvent::KopterDestroyed { at: pos });
+    }
+
+    /// Passengers of a manakopter.
+    pub fn kopter_passengers(&self, id: Id) -> Vec<Id> {
+        self.kopter_rec(id)
+            .map(|k| k.passengers.clone())
+            .unwrap_or_default()
+    }
+}

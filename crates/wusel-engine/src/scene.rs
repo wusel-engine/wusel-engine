@@ -1,0 +1,2783 @@
+//! What is on screen: the landscape and the live game.
+
+use crate::camera::Camera;
+use crate::gpu::Gpu;
+use crate::landscape::{self, LandscapeMesh, LandscapePipeline};
+use crate::objects::{self, Sets, SpriteCache};
+use crate::session::Session;
+use crate::sprite::{Batch, SpritePipeline, SpriteRef};
+use anyhow::{Context, Result};
+use wusel_formats::install;
+use wusel_formats::map::{Landscape, Tile};
+use wusel_game::entity::Kind;
+use wusel_game::game::{Command, Game, MS_PER_TICK};
+use wusel_game::grid::Pos;
+use wusel_game::world::World;
+
+/// Where a building's composite takes its worker's settler patch.
+struct WorkerSlot {
+    building: wusel_game::entity::Id,
+    /// Index in the draw list (before the building's later overlays).
+    index: usize,
+    order: (u32, u32),
+}
+
+/// One sprite to draw this frame (optionally only its bottom part).
+struct Draw {
+    sprite: SpriteRef,
+    at: [f32; 2],
+    order: (u32, u32),
+    fraction: f32,
+    tint: [u8; 4],
+}
+
+/// Sprite tint for a fog value; None = not drawn.
+fn fog_tint(v: u8) -> Option<[u8; 4]> {
+    fog_tint_at(v, true)
+}
+
+/// Sprite tint for a cell's fog value: the grey s of the fog value,
+/// multiplied in display space (so linear (s/255)^2.2); entities
+/// (settlers, buildings, vehicles, border stones) are drawn only at fog <
+/// 3, deco objects and piles up to fog 5.
+fn fog_tint_at(v: u8, deco: bool) -> Option<[u8; 4]> {
+    let limit = if deco { 6 } else { 3 };
+    if v >= limit {
+        return None;
+    }
+    let s = crate::landscape::FOG_SHADE[v.min(7) as usize] as f32 / 255.0;
+    let l = (s.powf(2.2) * 255.0).round() as u8;
+    Some([l, l, l, 255])
+}
+
+/// The landscape to draw; the fog value goes into gfx bits 3–5 of each
+/// cell.
+fn landscape_of(w: &World, fog: Option<&wusel_game::fog::Fog>) -> Landscape {
+    Landscape {
+        size: w.size as u32,
+        tiles: (0..w.cells()).map(|i| tile_of(w, fog, i)).collect(),
+    }
+}
+
+fn tile_of(w: &World, fog: Option<&wusel_game::fog::Fog>, i: usize) -> Tile {
+    Tile {
+        height: w.height[i],
+        terrain: w.ground[i],
+        sub: w.shade[i],
+        flags: 0x40 | fog.map_or(0, |f| (f.shown[i].min(7)) << 3),
+    }
+}
+
+/// Vehicle gfx: set 30 + tribe (the Dark Tribe has none: Roman set), first
+/// job of each vehicle type (groups 0, 1, 10, 19, 28, 37).
+fn vehicle_set(tribe: u8) -> u32 {
+    30 + if tribe == 3 { 0 } else { tribe as u32 }
+}
+
+pub fn vehicle_job(vtype: u8) -> usize {
+    [0usize, 1, 10, 19, 28, 37][(vtype as usize).min(5)]
+}
+
+/// Share of a vehicle under construction that is built (0..1).
+pub fn vehicle_progress(
+    g: &Game,
+    e: &wusel_game::entity::Entity,
+    v: &wusel_game::vehicle::Vehicle,
+) -> f32 {
+    if v.ready() {
+        return 1.0;
+    }
+    let total = g
+        .vehicle_info(e.tribe, v.vtype)
+        .map_or(2, |i| (i.boards + i.iron).max(1)) as f32;
+    (1.0 - (v.need[0] as f32 + v.need[1] as f32) / total).clamp(0.0, 1.0)
+}
+
+/// Interpolated world pixel of a vehicle.
+fn vehicle_at(g: &Game, pos: Pos, v: &wusel_game::vehicle::Vehicle, tick_f: f32) -> ([f32; 2], f32) {
+    let w = &g.world;
+    let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
+    let (a, b) = (hpos(v.from), hpos(pos));
+    let t = if v.step_ticks == 0 || !w.inside(v.from) {
+        1.0
+    } else {
+        ((tick_f - v.step_start as f32) / v.step_ticks as f32).clamp(0.0, 1.0)
+    };
+    let row = v.from.y as f32 + (pos.y - v.from.y) as f32 * t;
+    ([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], row)
+}
+
+/// Draw order of an entry of the original's deferred list: after the whole
+/// sweep, in the sweep order of the cell where it was queued.
+fn deferred(p: Pos) -> (u32, u32) {
+    (u32::MAX, p.y as u32 * 65536 + p.x as u32)
+}
+
+/// Sprites of one vehicle: body (moving, firing or under construction) and
+/// the bow wave of moving ships (job). Frame of an animated building patch
+/// at game tick `tick`: one step per game tick, Roman and Viking buildings
+/// every 3rd. Frame of a walking settler: frame 0 is the standing pose,
+/// shown only when he stands; while he walks the frame steps once per tick
+/// through 1..N−1, continuing across steps.
+fn walk_frame(age: usize, frames: usize) -> usize {
+    if frames <= 1 {
+        0
+    } else {
+        1 + age % (frames - 1)
+    }
+}
+
+/// `WUSEL_DEBUG_TRACE_ID`: log how this settler is drawn, frame by frame.
+fn trace_id() -> Option<u32> {
+    static T: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
+    *T.get_or_init(|| std::env::var("WUSEL_DEBUG_TRACE_ID").ok()?.parse().ok())
+}
+
+fn patch_frame(tick: u32, tribe: u8, frames: usize) -> usize {
+    let step = if tribe <= 1 { 3 } else { 1 };
+    (tick / step) as usize % frames.max(1)
+}
+
+/// House kinds whose role draws the piles marked `patch` with the building
+/// (pile patches of the composite) instead of on their own cells; the
+/// production, gather and barrack roles create all their piles as plain
+/// cell piles.
+fn patch_piles_kind(kind: i32) -> bool {
+    use wusel_game::ids::house;
+    matches!(
+        kind,
+        house::WORKUP
+            | house::ANIMALRANCH
+            | house::WORKSHOP
+            | house::MINE
+            | house::FARM
+            | house::STORAGE
+            | house::TRADE
+            | house::SMALLTEMPLE
+    )
+}
+
+/// House kinds whose role draws its worker as a settler patch of the
+/// building while he works around it at virtual positions.
+fn patch_worker_kind(kind: i32) -> bool {
+    use wusel_game::ids::house;
+    matches!(
+        kind,
+        house::SIMPLE
+            | house::WORKUP
+            | house::ANIMALRANCH
+            | house::PRODUCTION
+            | house::WORKSHOP
+            | house::MINE
+            | house::SMALLTEMPLE
+    )
+}
+
+/// Pixel offset of a pile that is drawn as a pile patch of its finished
+/// building (relative to the building's anchor), None for a cell pile.
+fn pile_patch(g: &Game, pos: Pos, p: &wusel_game::entity::Pile) -> Option<(i32, i32)> {
+    if p.building == 0 {
+        return None;
+    }
+    let be = g.entities.get(p.building)?;
+    let Kind::Building(b) = &be.kind else {
+        return None;
+    };
+    if b.site.is_some() {
+        return None;
+    }
+    let rules = g.rules();
+    let info = rules.data.buildings.get(be.tribe as usize)?.get(&(b.btype as i32))?;
+    if !patch_piles_kind(info.house_kind) {
+        return None;
+    }
+    info.piles
+        .iter()
+        .find(|slot| slot.patch && be.pos.offset(slot.offset.0, slot.offset.1) == pos)
+        .map(|slot| slot.pixel_offset)
+}
+
+/// The building whose composite draws this settler: its worker while he
+/// is at a virtual position relative to the building.
+fn worker_patch(
+    g: &Game,
+    id: wusel_game::entity::Id,
+    s: &wusel_game::entity::Settler,
+) -> Option<wusel_game::entity::Id> {
+    s.vpos?;
+    let wusel_game::entity::Activity::Job(run) = &s.activity else {
+        return None;
+    };
+    let be = g.entities.get(run.building)?;
+    let Kind::Building(b) = &be.kind else {
+        return None;
+    };
+    if b.site.is_some() || b.worker != id || run.anchor != be.pos {
+        return None;
+    }
+    let rules = g.rules();
+    let info = rules.data.buildings.get(be.tribe as usize)?.get(&(b.btype as i32))?;
+    patch_worker_kind(info.house_kind).then_some(run.building)
+}
+
+
+/// Overlays of a finished building: soldiers seated on a military
+/// building, then the mini flag (civil, animated) or the standard with
+/// the owner's emblem (military buildings and castles).
+#[allow(clippy::too_many_arguments)]
+fn building_overlays(
+    sprites: &mut SpriteCache,
+    sets: &mut Sets,
+    gpu: &Gpu,
+    g: &Game,
+    e: &wusel_game::entity::Entity,
+    b: &wusel_game::entity::Building,
+    at: [f32; 2],
+    order: (u32, u32),
+    tint: [u8; 4],
+    selected: bool,
+    out: &mut Vec<Draw>,
+    worker_slots: &mut Vec<WorkerSlot>,
+) {
+    use wusel_game::ids::house;
+    use wusel_game::entity::RoleState;
+    let Some(info) = g.building_info(e.tribe, b.btype) else {
+        return;
+    };
+    let pusher = |out: &mut Vec<Draw>, sprite: SpriteRef, off: (i32, i32)| {
+        out.push(Draw {
+            sprite,
+            at: [at[0] + off.0 as f32, at[1] + off.1 as f32],
+            order,
+            fraction: 1.0,
+            tint,
+        });
+    };
+    let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
+    let military = matches!(info.house_kind, house::MILITARY | house::CASTLE);
+    let tower = g.mil.towers.get(&e.id);
+    // building patches: PERMANENT ones cycle; TIMED ones rest on frame 0
+    // between runs; EVENT ones are off until triggered
+    let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
+    if let Some(gfx) = sets.get(10 + e.tribe as u32) {
+        for p in &info.patches {
+            if p.kind == 2 || p.job <= 0 {
+                continue;
+            }
+            let Some((first, frames)) = gfx.layer_frames(p.job as usize) else {
+                continue;
+            };
+            // PERMANENT animates only with ticks ≠ 0; TIMED with ticks = 0
+            // loops without pauses, otherwise it rests on frame 0 (its run
+            // times depend on the original's rand(), not reproduced)
+            let animated = match p.kind {
+                0 => p.ticks != 0,
+                _ => p.ticks == 0,
+            };
+            let frame = if animated {
+                patch_frame(g.tick, e.tribe, frames)
+            } else {
+                0
+            };
+            if let Some(sp) =
+                sprites.get(&gpu.device, &gpu.queue, gfx, first + frame, e.owner.saturating_sub(1))
+            {
+                patch_sprites.push((p.slot, sp));
+            }
+        }
+    }
+    patch_sprites.sort_by_key(|(slot, _)| *slot);
+    for (_, sp) in patch_sprites.iter().filter(|(slot, _)| (0..=3).contains(slot)) {
+        push(*sp, (0, 0));
+    }
+    // pile patches: goods on the building's `patch` piles
+    if let Some(gfx) = sets.get(3) {
+        for &pid in &b.piles {
+            let Some(pe) = g.entities.get(pid) else { continue };
+            let Kind::Pile(p) = &pe.kind else { continue };
+            if p.amount == 0 {
+                continue;
+            }
+            let Some(off) = pile_patch(g, pe.pos, p) else { continue };
+            let Some(image) = gfx.frame(p.good as usize, (p.amount.clamp(1, 8) - 1) as usize, 0)
+            else {
+                continue;
+            };
+            if let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) {
+                push(sp, off);
+            }
+        }
+    }
+    // settler patch: the worker at a virtual position comes here; slot 20
+    // (shipyards) is deferred
+    worker_slots.push(WorkerSlot {
+        building: e.id,
+        index: out.len(),
+        order: if info.patch_settler_slot == 20 {
+            deferred(e.pos)
+        } else {
+            order
+        },
+    });
+    let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
+    // tower soldiers: settler patch = slot index, idle frame 0 facing the
+    // slot direction; the door guard stands on the map instead
+    if let (true, Some(t)) = (military, tower) {
+        if let Some(gfx) = sets.get(20 + e.tribe as u32) {
+            for (i, &sid) in t.slots.iter().enumerate() {
+                if sid == 0 || sid == t.guard {
+                    continue;
+                }
+                let (Some(se), Some(spot)) = (g.entities.get(sid), info.soldiers.get(i)) else {
+                    continue;
+                };
+                let Kind::Settler(st) = &se.kind else { continue };
+                let dir = spot.direction.rem_euclid(6) as usize;
+                let Some(job) = objects::group_job(gfx, st.stype as usize, dir) else {
+                    continue;
+                };
+                let Some(image) = gfx.frame(job, dir, 0) else { continue };
+                if let Some(sp) =
+                    sprites.get(&gpu.device, &gpu.queue, gfx, image, e.owner.saturating_sub(1))
+                {
+                    push(sp, spot.offset);
+                }
+            }
+        }
+    }
+    for (_, sp) in patch_sprites.iter().filter(|(slot, _)| *slot >= 5) {
+        push(*sp, (0, 0));
+    }
+    // patch 4 is deferred: drawn after the whole object layer
+    let later: Vec<SpriteRef> = patch_sprites
+        .iter()
+        .filter(|(slot, _)| *slot == 4)
+        .map(|(_, sp)| *sp)
+        .collect();
+    let inhabited = if military {
+        tower.is_some_and(|t| t.occupied)
+    } else {
+        matches!(
+            info.house_kind,
+            house::SIMPLE
+                | house::WORKUP
+                | house::ANIMALRANCH
+                | house::PRODUCTION
+                | house::WORKSHOP
+                | house::GATHER
+                | house::MINE
+                | house::FARM
+                | 9 // LOOKOUTTOWER
+                | house::TRADE
+                | house::SMALLTEMPLE
+        ) && b.worker != 0
+            && !matches!(b.role, RoleState::NeedWorker | RoleState::WorkerComing)
+    };
+    if inhabited {
+        draw_flag(sprites, sets, gpu, g, e, b, military, info.miniflag, &mut push);
+    }
+    // selection marker (accessory 28) last in the composite
+    if selected {
+        if let Some(sp) = sets
+            .get(7)
+            .and_then(|gfx| sprites.get(&gpu.device, &gpu.queue, gfx, 28, 0))
+        {
+            out.push(Draw {
+                sprite: sp,
+                at,
+                order,
+                fraction: 1.0,
+                tint,
+            });
+        }
+    }
+    for sp in later {
+        out.push(Draw {
+            sprite: sp,
+            at,
+            order: deferred(e.pos),
+            fraction: 1.0,
+            tint,
+        });
+    }
+}
+
+/// Mini flag or standard + emblem of an inhabited building.
+#[allow(clippy::too_many_arguments)]
+fn draw_flag(
+    sprites: &mut SpriteCache,
+    sets: &mut Sets,
+    gpu: &Gpu,
+    g: &Game,
+    e: &wusel_game::entity::Entity,
+    b: &wusel_game::entity::Building,
+    military: bool,
+    miniflag: (i32, i32),
+    push: &mut impl FnMut(SpriteRef, (i32, i32)),
+) {
+    let (obj, dir, frame) = if military {
+        let obj = match e.tribe {
+            0 => 541,
+            1 => 543,
+            2 | 4 => 542,
+            _ => return,
+        };
+        (obj, 0, 0)
+    } else {
+        // one global frame counter, one step per game tick
+        let c = (e.owner.max(1) - 1) as usize % 8;
+        (544 + c, usize::from(!b.working), g.tick as usize % 12)
+    };
+    let Some(gfx) = sets.get(5) else { return };
+    // 541… are job numbers of set 5 (OBJECT_STANDARTE_*_OBJECT, OBJECT_FLAG0n_OBJECT)
+    let job = obj;
+    let frames = gfx.frame_count(job, dir).max(1);
+    let Some(image) = gfx.frame(job, dir, frame % frames) else {
+        return;
+    };
+    let Some(flag) = sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
+        return;
+    };
+    push(flag, miniflag);
+    if military {
+        // emblem: the owner's logo (set 1), placed at the standard's
+        // top-left minus the logo's own hotspot
+        let Some(logos) = sets.get(1) else { return };
+        let idx = 2 * (e.owner.max(1) as usize - 1);
+        if let Some(logo) = sprites.get(&gpu.device, &gpu.queue, logos, idx, 0) {
+            let off = (
+                miniflag.0 + flag.offset[0] as i32,
+                miniflag.1 + flag.offset[1] as i32,
+            );
+            push(logo, off);
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn vehicle_draws(
+    sprites: &mut SpriteCache,
+    sets: &mut Sets,
+    gpu: &Gpu,
+    g: &Game,
+    e: &wusel_game::entity::Entity,
+    v: &wusel_game::vehicle::Vehicle,
+    tick_f: f32,
+    tint: [u8; 4],
+    out: &mut Vec<Draw>,
+) {
+    use wusel_game::vehicle::vt;
+    let Some(gfx) = sets.get(vehicle_set(e.tribe)) else {
+        return;
+    };
+    let base = vehicle_job(v.vtype);
+    let dir = v.dir as usize % 6;
+    let moving = (tick_f - v.step_start as f32) < v.step_ticks as f32;
+    let since_fire = tick_f - v.fired as f32;
+    let (mut job, mut frame) = (base, 0usize);
+    let mut dir = dir;
+    let mut fraction = 1.0;
+    let turning = v.ready().then(|| v.turn_sub_at(tick_f.max(0.0) as u32)).flatten();
+    if let Some(sub) = turning {
+        // turn sprite of the sub-direction
+        let (letter, d, f) = match sub {
+            1 => (Some(4), 2, 0),
+            3..=5 => (Some(5), 2, sub as usize - 3),
+            7 => (Some(0), 2, 0),
+            9 => (Some(1), 2, 0),
+            11..=13 => (Some(2), 2, sub as usize - 11),
+            15 => (Some(3), 2, 0),
+            _ => (
+                None,
+                wusel_game::vehicle::TURN_SUB.iter().position(|&x| x == sub).unwrap_or(0),
+                0,
+            ),
+        };
+        let empty = v.vtype == vt::CART && !v.loaded();
+        job = match letter {
+            Some(l) if v.vtype == vt::CART => base + 2 + l + if empty { 8 } else { 0 },
+            Some(l) => base + 1 + l,
+            None => base + empty as usize,
+        };
+        dir = d;
+        frame = f;
+    } else if !v.ready() {
+        fraction = vehicle_progress(g, e, v).max(0.05);
+    } else if v.vtype == vt::CART {
+        job = if v.loaded() { 37 } else { 38 };
+        if moving {
+            frame = tick_f.max(0.0) as usize;
+        }
+    } else if v.vtype == vt::WARMACHINE
+        && v.fired > 0
+        && since_fire >= 0.0
+        && (since_fire as usize) < gfx.frame_count(35, dir).max(1)
+    {
+        job = 35;
+        frame = since_fire as usize;
+    } else if moving {
+        // war machines animate at half rate
+        let rate = if v.vtype == vt::WARMACHINE { 2 } else { 1 };
+        frame = tick_f.max(0.0) as usize / rate;
+    }
+    let frames = gfx.frame_count(job, dir).max(1);
+    let Some(image) = gfx.frame(job, dir, frame % frames) else {
+        return;
+    };
+    let owner = e.owner.saturating_sub(1);
+    let Some(sprite) = sprites.get(&gpu.device, &gpu.queue, gfx, image, owner) else {
+        return;
+    };
+    let (at, _) = vehicle_at(g, e.pos, v, tick_f);
+    // land vehicles are sorted at their centre cell (the one holding their
+    // id), ships go to the deferred list drawn after all rows
+    let order = if wusel_game::vehicle::is_ship(v.vtype) {
+        deferred(e.pos)
+    } else {
+        (e.pos.y as u32 * 4 + 1, e.pos.x as u32)
+    };
+    out.push(Draw {
+        sprite,
+        at,
+        order,
+        fraction,
+        tint,
+    });
+    if wusel_game::vehicle::is_ship(v.vtype) && v.ready() && moving && turning.is_none() {
+        let wave = base + 7;
+        let n = gfx.frame_count(wave, dir).max(1);
+        if let Some(img) = gfx.frame(wave, dir, tick_f.max(0.0) as usize % n) {
+            if let Some(sprite) = sprites.get(&gpu.device, &gpu.queue, gfx, img, owner) {
+                out.push(Draw {
+                    sprite,
+                    at,
+                    order,
+                    fraction: 1.0,
+                    tint,
+                });
+            }
+        }
+    }
+}
+
+/// Height of a flying manakopter above the ground (pixels).
+const KOPTER_LIFT: f32 = 40.0;
+
+/// The manakopter (dark/kopter.rs;has no own job for it): the gondola of
+/// the manakopter hall's work layer (set 13,
+/// `BUILDING_MANACOPTERHALL_WORK`) under the rotor of the add-on effects
+/// (set 37 job 11), lifted while flying.
+#[allow(clippy::too_many_arguments)]
+fn kopter_draws(
+    sprites: &mut SpriteCache,
+    sets: &mut Sets,
+    gpu: &Gpu,
+    g: &Game,
+    e: &wusel_game::entity::Entity,
+    s: &wusel_game::entity::Settler,
+    tick_f: f32,
+    tint: [u8; 4],
+    out: &mut Vec<Draw>,
+) {
+    let w = &g.world;
+    let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
+    if !w.inside(e.pos) {
+        return;
+    }
+    let landed = g.dark.kopters.get(&e.id).is_none_or(|k| k.landed);
+    let from = if w.inside(s.from) { s.from } else { e.pos };
+    let (a, b) = (hpos(from), hpos(e.pos));
+    let t = if s.step_ticks == 0 {
+        1.0
+    } else {
+        ((tick_f - s.step_start as f32) / s.step_ticks as f32).clamp(0.0, 1.0)
+    };
+    let lift = if landed { 0.0 } else { KOPTER_LIFT };
+    let at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - lift];
+    let row = from.y as f32 + (e.pos.y - from.y) as f32 * t;
+    let order = ((row * 4.0) as u32 + 3, e.pos.x as u32);
+    let phase = tick_f.max(0.0) as usize;
+    // the layer images are frames of the whole hall (467×403 in the HE
+    // data) with the gondola at x 88..193, y 199..291: put the gondola's
+    // bottom centre on the cell and the rotor's centre over the gondola
+    const GONDOLA_FOOT: [f32; 2] = [140.0, 291.0];
+    const GONDOLA_H: f32 = 93.0;
+    let top = at[1] - GONDOLA_H + 12.0;
+    if let Some(gfx) = sets.get(13) {
+        if let Some((first, n)) = gfx.layer_frames(287) {
+            let frame = if landed { 0 } else { phase / 2 % n.max(1) };
+            if let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, first + frame, 0) {
+                out.push(Draw {
+                    sprite: sp,
+                    at: [
+                        at[0] - GONDOLA_FOOT[0] - sp.offset[0],
+                        at[1] - GONDOLA_FOOT[1] - sp.offset[1] + 6.0,
+                    ],
+                    order,
+                    fraction: 1.0,
+                    tint,
+                });
+            }
+        }
+    }
+    if let Some(gfx) = sets.get(37) {
+        let n = gfx.frame_count(11, 0).max(1);
+        let frame = if landed { 0 } else { phase % n };
+        if let Some(img) = gfx.frame(11, 0, frame) {
+            if let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, img, 0) {
+                out.push(Draw {
+                    sprite: sp,
+                    at: [
+                        at[0] - sp.size[0] / 2.0 - sp.offset[0],
+                        top - sp.size[1] / 2.0 - sp.offset[1],
+                    ],
+                    order,
+                    fraction: 1.0,
+                    tint,
+                });
+            }
+        }
+    }
+}
+
+/// Window pixel of a world pixel.
+fn to_screen(cam: &Camera, w: u32, h: u32, p: [f32; 2]) -> [f32; 2] {
+    [
+        (p[0] - cam.center[0]) * cam.zoom + w as f32 / 2.0,
+        (p[1] - cam.center[1]) * cam.zoom + h as f32 / 2.0,
+    ]
+}
+
+/// `at` moved (by under half a window pixel) so that a sprite drawn there
+/// with this `offset` starts on a whole window pixel. Sprites are sampled
+/// nearest-texel: at a zoom that is not a whole number, a sprite at a
+/// fractional position would have different texel columns and rows doubled
+/// every frame as it moves, so walking settlers (most of all a carrier's
+/// striped log) seemed to wobble and stutter.
+fn snap_to_pixels(cam: &Camera, w: u32, h: u32, at: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
+    let o = [at[0] + offset[0], at[1] + offset[1]];
+    let s = to_screen(cam, w, h, o);
+    let back = |v: f32, c: f32, half: f32| c + (v.round() - half) / cam.zoom;
+    [
+        back(s[0], cam.center[0], w as f32 / 2.0) - offset[0],
+        back(s[1], cam.center[1], h as f32 / 2.0) - offset[1],
+    ]
+}
+
+pub struct Scene {
+    pub land: LandscapeMesh,
+    pub land_pipe: LandscapePipeline,
+    pub camera: Camera,
+    pub session: Session,
+    sprites: SpriteCache,
+    sets: Sets,
+    tree_falls: objects::TreeFalls,
+    sprite_pipe: SpritePipeline,
+    world_version: u64,
+    batch: Batch,
+    /// Milliseconds of game time not yet simulated.
+    acc_ms: f32,
+    /// Local player.
+    pub player: u8,
+    /// Landscape texture set (2 or 41).
+    pub texture_set: u32,
+    pub ui: crate::ui::Ui,
+    ui_pipe: SpritePipeline,
+    ui_batch: Batch,
+    /// Cursor position (window pixels) for tooltips.
+    pub cursor: (f32, f32),
+    /// Placement markers for the selected building: cell → level (1..8).
+    markers: std::collections::HashMap<Pos, u8>,
+    marker_scan: (Option<u16>, u32, usize),
+    view: (u32, u32),
+    minimap: crate::minimap::Minimap,
+    minimap_sprite: Option<SpriteRef>,
+    minimap_updated: std::time::Instant,
+    minimap_mask: u8,
+    /// Sound effects and music (silent until `audio.start()`).
+    pub audio: crate::audio::Audio,
+    /// Fog of war, missiles, angels, unit selection.
+    pub mil: crate::mil_view::MilView,
+    land_refreshed: std::time::Instant,
+    white: Option<SpriteRef>,
+    /// Chat and pause.
+    pub net: crate::netui::NetUi,
+    /// Touch screen in use: the zoom/mode buttons in the top-right corner.
+    pub touch_ui: bool,
+    /// Touch mode: one finger selects and commands units instead of
+    /// panning the map (toggled by the mode button).
+    pub select_mode: bool,
+    /// The player's carriers on their way to become specialists (they are
+    /// selected when done, game_flow.rs).
+    pub converting: std::collections::BTreeSet<u16>,
+    /// Script output, end of game, autosave (game_flow.rs).
+    pub flow: crate::game_flow::Flow,
+    /// A menu of the platform's over the game (`Overlay`).
+    pub overlay: Option<Box<dyn Overlay>>,
+    /// A line of the platform's at the bottom right (what it is doing).
+    pub status_line: String,
+    /// Held by the platform: the network is served, the game does not run.
+    pub hold: bool,
+    /// Left for another game: nothing runs any more.
+    pub frozen: bool,
+    /// Which button hints to draw (set by the window code each frame).
+    pub hints: crate::input::Hints,
+    /// The replay being recorded (replay.rs); started on the first tick,
+    /// again after a resync replaced the game state.
+    pub replay_rec: Option<crate::replay::Recorder>,
+    rec_started: bool,
+    rec_resyncs: u32,
+    /// The platform's own state for this game (achievements, …).
+    pub ext: Option<Box<dyn std::any::Any>>,
+    /// Replay viewer / spectator: whose view is shown (0: the whole map).
+    shown_view: u8,
+    /// Tells scenes apart (split screen: the views follow one game).
+    pub uid: u64,
+}
+
+/// A menu of the platform's drawn over the game.
+pub trait Overlay {
+    #[allow(clippy::too_many_arguments)]
+    fn draw(
+        &mut self,
+        hints: crate::input::Hints,
+        text: &mut crate::text::TextRenderer,
+        dev: &wgpu::Device,
+        q: &wgpu::Queue,
+        atlas: &mut crate::sprite::Atlas,
+        batch: &mut crate::sprite::Batch,
+        w: u32,
+        h: u32,
+    );
+    /// A single-player game stands still while it is open.
+    fn pauses(&self) -> bool {
+        true
+    }
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any;
+}
+
+static NEXT_SCENE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+impl Scene {
+    /// A text field has the keyboard (save name, chat line): the touch
+    /// version shows the on-screen keyboard.
+    /// The touch buttons (game pixels): [1:1 zoom, pan/select mode].
+    pub fn touch_buttons(w: u32) -> [[f32; 4]; 2] {
+        let (bw, bh, m) = (64.0, 40.0, 8.0);
+        let x = w as f32 - m - bw;
+        [[x - bw - m, m, bw, bh], [x, m, bw, bh]]
+    }
+
+    /// A touch at game pixel (x, y) on a touch button: act on it, true if hit.
+    pub fn touch_button(&mut self, x: f32, y: f32, w: u32) -> bool {
+        if !self.touch_ui {
+            return false;
+        }
+        if self.replay_click(x, y) {
+            return true;
+        }
+        if !crate::options::on("touch_buttons") {
+            return false;
+        }
+        let hit = |r: &[f32; 4]| x >= r[0] && x < r[0] + r[2] && y >= r[1] && y < r[1] + r[3];
+        let [zoom, mode] = Self::touch_buttons(w);
+        if hit(&zoom) {
+            self.camera.zoom = 1.0;
+            true
+        } else if hit(&mode) {
+            self.select_mode = !self.select_mode;
+            true
+        } else {
+            false
+        }
+    }
+
+    /// A click on the replay viewer's buttons (game pixels): acts, true if hit.
+    pub fn replay_click(&mut self, x: f32, y: f32) -> bool {
+        let view = self.view;
+        self.net.replay_click(&mut self.session, x, y, view)
+    }
+
+    pub fn wants_text(&self) -> bool {
+        self.ui.editing_text() || self.net.input.is_some()
+    }
+
+    /// `texture_set`: landscape textures (2 normal, 41 Mission CD 2).
+    pub fn new(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        session: Session,
+        texture_set: u32,
+        center: Option<[f32; 2]>,
+        zoom: f32,
+    ) -> Result<Self> {
+        let data = install::find().context("game data not found")?;
+        let gfx_dir = data.join("Gfx");
+        let tex = wusel_formats::landtex::LandTextures::open(&gfx_dir, texture_set, true)?;
+        let game = session.game();
+        let player = session.player();
+        let s = game.world.size;
+        let c = center.unwrap_or_else(|| {
+            game.players
+                .get(player.saturating_sub(1) as usize)
+                .map_or([s as f32 / 2.0; 2], |p| {
+                    [p.start.x as f32, p.start.y as f32]
+                })
+        });
+        // like the original, centre on the raised point (start cell height)
+        let cp = Pos::new(c[0] as i32, c[1] as i32);
+        let h = if game.world.inside(cp) { game.world.height[game.world.idx(cp)] } else { 0 };
+        let center = landscape::point_pos(c[0] as u32, c[1] as u32, h);
+        let sprites = SpriteCache::new(&gpu.device);
+        let sprite_pipe = SpritePipeline::new(&gpu.device, format, &sprites.atlas);
+        let ui_pipe = SpritePipeline::new(&gpu.device, format, &sprites.atlas);
+        let ui = crate::ui::Ui::new(&data, game.tribe_of(player), game.rules().names())?;
+        let mil = crate::mil_view::MilView::new(game, player);
+        let land = LandscapeMesh::new(&gpu.device, landscape_of(&game.world, mil.fog.as_ref()));
+        let minimap = crate::minimap::Minimap::new();
+        let audio = crate::audio::Audio::new(&data, game.tribe_of(player));
+        Ok(Self {
+            land,
+            land_pipe: LandscapePipeline::new(&gpu.device, &gpu.queue, format, &tex),
+            camera: Camera { center, zoom },
+            world_version: u64::MAX,
+            session,
+            sprites,
+            sets: Sets::new(&gfx_dir),
+            tree_falls: Default::default(),
+            sprite_pipe,
+            batch: Batch::default(),
+            acc_ms: 0.0,
+            player,
+            texture_set,
+            ui,
+            ui_pipe,
+            ui_batch: Batch::default(),
+            cursor: (0.0, 0.0),
+            markers: std::collections::HashMap::new(),
+            marker_scan: (None, 0, 0),
+            view: (1, 1),
+            audio,
+            minimap,
+            minimap_sprite: None,
+            minimap_updated: std::time::Instant::now() - std::time::Duration::from_secs(10),
+            minimap_mask: 7,
+            mil,
+            land_refreshed: std::time::Instant::now(),
+            white: None,
+            net: Default::default(),
+            touch_ui: cfg!(target_os = "android"),
+            select_mode: false,
+            converting: Default::default(),
+            flow: Default::default(),
+            overlay: None,
+            status_line: String::new(),
+            hold: false,
+            frozen: false,
+            hints: crate::input::Hints::None,
+            replay_rec: None,
+            rec_started: false,
+            rec_resyncs: 0,
+            ext: None,
+            shown_view: 0,
+            uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+        })
+        .map(|mut s: Scene| {
+            if s.session.is_replay() {
+                // a replay shows the whole map
+                s.mil.fog_on = false;
+                s.mil.fog = None;
+            }
+            s
+        })
+    }
+
+    /// Start recording the game (once; again after a resync).
+    fn ensure_recording(&mut self) {
+        if self.session.resyncs() != self.rec_resyncs {
+            self.rec_resyncs = self.session.resyncs();
+            self.replay_rec = None;
+            self.rec_started = false;
+        }
+        if self.rec_started || self.session.is_replay() || self.hold || self.frozen {
+            return;
+        }
+        self.rec_started = true;
+        // the host's recording is also the spectators' stream
+        let stream = self.session.is_host();
+        // replays are an option; a platform with spectators still records
+        // what it streams to them
+        let wanted = crate::options::on("replays") || (stream && crate::platform::get().replays().is_some());
+        if !crate::replay::recording() || !wanted {
+            return;
+        }
+        let g = self.session.game();
+        let mut names = self.session.player_names();
+        names.insert(self.player, crate::platform::get().player_name());
+        let seats: Vec<crate::replay::SeatInfo> = (1..=g.players.len() as u8)
+            .map(|p| {
+                let n = names.get(&p).cloned();
+                let bot = n.is_none();
+                (p, n, bot)
+            })
+            .collect();
+        let map = self
+            .flow
+            .info
+            .map
+            .as_ref()
+            .and_then(|m| m.file_stem())
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.flow.info.title.clone());
+        match crate::replay::Recorder::start(g, g.rules().multiplayer, self.texture_set, &map, &seats, stream) {
+            Ok(r) => self.replay_rec = Some(r),
+            Err(e) => log::warn!("no replay: {e:#}"),
+        }
+    }
+
+    /// Window size of the last frame.
+    pub fn view_size(&self) -> (u32, u32) {
+        self.view
+    }
+
+    /// Building whose footprint covers `p` (nearest hotspot within 6 cells).
+    pub fn building_at(&self, p: Pos) -> Option<u16> {
+        let g = self.session.game();
+        let mut best: Option<(i32, u16)> = None;
+        for e in g.entities.iter() {
+            let Kind::Building(b) = &e.kind else { continue };
+            let d = e.pos.dist(p);
+            if d > 6 {
+                continue;
+            }
+            let Some(info) = g.building_info(e.tribe, b.btype) else {
+                continue;
+            };
+            let covers = info
+                .footprint
+                .cells(info.hotspot)
+                .any(|(dx, dy)| e.pos.offset(dx, dy) == p);
+            if covers && best.is_none_or(|x| d < x.0) {
+                best = Some((d, e.id));
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Open the context panel for building `id`.
+    pub fn select(&mut self, id: u16) {
+        if self.session.game().entities.building(id).is_some() {
+            self.clear_selection();
+            self.ui.show_building(id);
+        }
+    }
+
+    /// Refresh the interface from the game state and issue the commands
+    /// and settings it produced.
+    pub fn ui_frame(&mut self) {
+        let player = self.player;
+        // the interface may narrow the selection (select wounded); the
+        // scene drops dead units
+        let sel = &self.mil.selected;
+        self.ui.units.retain(|id| sel.contains(id));
+        self.mil.selected = self.ui.units.clone();
+        let (w, h) = self.ui.screen;
+        self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
+        self.ui
+            .update(self.session.game(), player, &self.audio.settings);
+        for snd in std::mem::take(&mut self.ui.script.sounds) {
+            self.audio.gui_sound(snd as usize);
+        }
+        for c in self.ui.take_commands() {
+            self.player_command(c);
+        }
+        if let Some(s) = self.ui.take_audio() {
+            self.audio.set_settings(s);
+            // remembered for the next start (settings.cfg)
+            crate::settings::update(|c| {
+                c.fx = Some(s.fx);
+                c.music = Some(s.music);
+                c.user_mp3 = Some(s.user_mp3);
+            });
+        }
+    }
+
+    /// The main view on the minimap: top-left (sheared column, row) and
+    /// size in cells.
+    fn minimap_view(&self, w: u32, h: u32) -> ([f32; 2], [f32; 2]) {
+        let cam = &self.camera;
+        let (vw, vh) = (w as f32 / cam.zoom, h as f32 / cam.zoom);
+        let left = cam.center[0] - vw / 2.0;
+        let top = cam.center[1] - vh / 2.0;
+        (
+            [left / landscape::TILE_W, top / landscape::TILE_H],
+            [
+                (vw / landscape::TILE_W).floor(),
+                (vh / landscape::TILE_H).floor(),
+            ],
+        )
+    }
+
+    /// Click on the minimap: the view's top-left corner goes to that cell,
+    /// like the original. Returns true if handled.
+    pub fn minimap_click(&mut self, x: f32, y: f32) -> bool {
+        if x >= crate::minimap::W as f32 || y >= crate::minimap::H as f32 {
+            return false;
+        }
+        let n = self.session.game().world.size;
+        let Some(p) = crate::minimap::Minimap::cell_at(n, x, y) else {
+            return false;
+        };
+        let (w, h) = self.ui.screen;
+        let tl = landscape::point_pos(p.x as u32, p.y as u32, 0);
+        let z = self.camera.zoom;
+        self.camera.center = [tl[0] + w as f32 / z / 2.0, tl[1] + h as f32 / z / 2.0];
+        self.minimap_updated -= std::time::Duration::from_secs(10);
+        true
+    }
+
+    pub fn game(&self) -> &Game {
+        self.session.game()
+    }
+
+    /// A system/debug command (local games only).
+    pub fn command(&mut self, c: Command) {
+        self.session.command(0, c);
+    }
+
+    /// A command issued by the local player.
+    pub fn player_command(&mut self, c: Command) {
+        let p = self.player;
+        self.session.command(p, c);
+    }
+
+    /// The game is paused (locally, or a network game by anybody).
+    pub fn paused(&self) -> bool {
+        self.net.paused(&self.session) || self.session.paused_by() != 0
+    }
+
+    /// Advance the simulation by `ms` of wall-clock time.
+    pub fn advance(&mut self, ms: f32) {
+        self.advance_views(ms, &mut []);
+    }
+
+    /// `advance`, also following the game tick by tick for the other
+    /// views of a split screen (their player and fog, `split.rs`).
+    pub fn advance_views(&mut self, ms: f32, views: &mut [(u8, &mut crate::mil_view::MilView)]) {
+        if self.net.paused(&self.session) {
+            return;
+        }
+        // a single-player game stands still under the platform's menu
+        if self.overlay.as_ref().is_some_and(|o| o.pauses()) && self.session.roster().is_none() {
+            return;
+        }
+        if self.frozen {
+            return;
+        }
+        let ms = if self.hold { 0.0 } else { ms };
+        self.ensure_recording();
+        let (mil, player, rec) = (&mut self.mil, self.player, &mut self.replay_rec);
+        self.session.advance_with(ms, &mut self.acc_ms, |g, cmds| {
+            mil.on_tick(g, player);
+            for (p, m) in views.iter_mut() {
+                m.on_tick(g, *p);
+            }
+            if let Some(r) = rec.as_mut() {
+                r.tick(cmds, g);
+            }
+        });
+        if let Some(r) = self.replay_rec.as_mut() {
+            self.session.serve_spectators(r);
+        }
+        self.after_advance();
+        self.net.autosave(&self.session, self.texture_set);
+    }
+
+    /// Replay viewer / spectator: show the whole map (0) or player `view`'s
+    /// sight, centred on their settlement.
+    pub fn set_view(&mut self, view: u8) {
+        self.shown_view = view;
+        self.player = view.max(1);
+        let g = self.session.game();
+        self.mil = crate::mil_view::MilView::new(g, self.player);
+        if view == 0 {
+            self.mil.fog_on = false;
+            self.mil.fog = None;
+        } else if let Some(p) = g.players.get(view as usize - 1) {
+            let start = p.start;
+            self.center_on(start);
+        }
+        self.world_version = u64::MAX;
+    }
+
+    /// The view the replay viewer asks for, if it changed.
+    pub(crate) fn follow_view(&mut self) {
+        if let Session::Replay(v) = &self.session
+            && v.view != self.shown_view
+        {
+            let view = v.view;
+            self.set_view(view);
+        }
+    }
+
+    /// Run `n` ticks at once (offscreen tests).
+    pub fn run_ticks(&mut self, n: u32) {
+        for _ in 0..n {
+            self.advance(MS_PER_TICK as f32);
+        }
+    }
+
+    /// Map cell under a window pixel.
+    pub fn pick(&self, px: f32, py: f32, w: u32, h: u32) -> Option<Pos> {
+        let cam = &self.camera;
+        let wx = cam.center[0] + (px - w as f32 / 2.0) / cam.zoom;
+        let wy = cam.center[1] + (py - h as f32 / 2.0) / cam.zoom;
+        let world = &self.game().world;
+        let y0 = (wy / landscape::TILE_H) as i32;
+        let mut best: Option<(f32, Pos)> = None;
+        for y in (y0 - 4).max(0)..(y0 + 30).min(world.size) {
+            let x0 = (wx / landscape::TILE_W + y as f32 * 0.5) as i32;
+            for x in (x0 - 2).max(0)..(x0 + 3).min(world.size) {
+                let p = Pos::new(x, y);
+                let s = landscape::point_pos(x as u32, y as u32, world.height[world.idx(p)]);
+                let d = (s[0] - wx).powi(2) + ((s[1] - wy) * 2.0).powi(2);
+                if best.is_none_or(|b| d < b.0) {
+                    best = Some((d, p));
+                }
+            }
+        }
+        best.map(|b| b.1)
+    }
+
+    /// Visible map area: rows (y0, y1), first column of a row, column count.
+    /// Whether something standing at this world pixel (its foot point) may
+    /// show in the view: sprites reach up to ~300 px above it and ~200 px to
+    /// the sides (buildings, ships, the manakopter's flight height).
+    fn on_screen_test(&self) -> impl Fn([f32; 2]) -> bool + use<> {
+        let cam = self.camera;
+        let half_w = self.view.0.max(1) as f32 / 2.0 / cam.zoom;
+        let half_h = self.view.1.max(1) as f32 / 2.0 / cam.zoom;
+        let (x0, x1) = (cam.center[0] - half_w - 250.0, cam.center[0] + half_w + 250.0);
+        let (y0, y1) = (cam.center[1] - half_h - 100.0, cam.center[1] + half_h + 400.0);
+        move |p| p[0] >= x0 && p[0] <= x1 && p[1] >= y0 && p[1] <= y1
+    }
+
+    fn visible_cells(&self, w: u32, h: u32) -> ((i32, i32), impl Fn(i32) -> i32 + use<>, i32) {
+        let cam = self.camera;
+        let half_w = w as f32 / 2.0 / cam.zoom;
+        let half_h = h as f32 / 2.0 / cam.zoom;
+        // objects stand up to ~260 px tall and terrain is lifted by height: extend the range
+        let y0 = ((cam.center[1] - half_h) / landscape::TILE_H).floor() as i32 - 2;
+        let y1 = ((cam.center[1] + half_h + 300.0) / landscape::TILE_H).ceil() as i32 + 2;
+        let cols = ((2.0 * half_w + 200.0) / landscape::TILE_W).ceil() as i32 + 4;
+        let left = cam.center[0] - half_w - 100.0;
+        (
+            (y0, y1),
+            move |y: i32| (left / landscape::TILE_W + y as f32 * 0.5).floor() as i32 - 2,
+            cols,
+        )
+    }
+
+    /// Check up to `budget` cells of the visible area for the selected
+    /// building; restarts when the selection or the game tick block changes.
+    fn scan_markers(&mut self, budget: usize) {
+        let Some(btype) = self.ui.selected_building else {
+            self.markers.clear();
+            self.marker_scan = (None, 0, 0);
+            return;
+        };
+        let g = self.session.game();
+        let epoch = g.tick / 16;
+        if self.marker_scan.0 != Some(btype)
+            || self.marker_scan.1 != epoch && self.marker_scan.2 == usize::MAX
+        {
+            if self.marker_scan.0 != Some(btype) {
+                self.markers.clear();
+            }
+            self.marker_scan = (Some(btype), epoch, 0);
+        }
+        if self.marker_scan.2 == usize::MAX {
+            return;
+        }
+        // visible cell range
+        let (w, h) = self.view;
+        let cam = &self.camera;
+        let half_w = w as f32 / 2.0 / cam.zoom;
+        let half_h = h as f32 / 2.0 / cam.zoom;
+        let y0 = ((cam.center[1] - half_h) / landscape::TILE_H).floor() as i32 - 2;
+        let y1 = ((cam.center[1] + half_h) / landscape::TILE_H).ceil() as i32 + 12;
+        let rows = (y1 - y0).max(1) as usize;
+        let cols = ((2.0 * half_w) / landscape::TILE_W).ceil() as usize + 4;
+        let total = rows * cols;
+        let player = self.player;
+        let mut k = self.marker_scan.2;
+        let end = (k + budget).min(total);
+        while k < end {
+            let (r, c) = (k / cols, k % cols);
+            let y = y0 + r as i32;
+            let x = ((cam.center[0] - half_w) / landscape::TILE_W + y as f32 * 0.5) as i32 - 2
+                + c as i32;
+            let p = Pos::new(x, y);
+            match g.check_build(player, btype, p) {
+                Some(chk) => {
+                    self.markers.insert(p, chk.level);
+                }
+                None => {
+                    self.markers.remove(&p);
+                }
+            }
+            k += 1;
+        }
+        self.marker_scan.2 = if k >= total { usize::MAX } else { k };
+    }
+
+    /// Select a building for placement and compute all markers at once.
+    pub fn select_building(&mut self, btype: Option<u16>, view: (u32, u32)) {
+        self.ui.selected_building = btype;
+        self.view = view;
+        for _ in 0..100 {
+            self.scan_markers(100_000);
+            if self.marker_scan.2 == usize::MAX {
+                break;
+            }
+        }
+    }
+
+    fn refresh_world(&mut self, gpu: &Gpu, rect: [f32; 4]) {
+        let world = &self.session.game().world;
+        let fog_version = self.mil.fog.as_ref().map_or(0, |f| f.version);
+        // cells changed: ground (roads, levelling) or fog; the chunks in view
+        // follow at most 10 times a second
+        let forced = self.world_version == u64::MAX;
+        if forced {
+            self.land.rescan();
+        }
+        self.world_version = world.ground_version;
+        let key = world.ground_version.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ fog_version;
+        let due = forced || self.land_refreshed.elapsed() > std::time::Duration::from_millis(100);
+        let fog = self.mil.fog.as_ref();
+        if self.land.update(&gpu.device, rect, key, due, |i| tile_of(world, fog, i)) {
+            self.land_refreshed = std::time::Instant::now();
+        }
+    }
+
+    /// The world pixels whose landscape may show in a `w`×`h` view (terrain
+    /// lifted by height reaches up to ~320 px above its row).
+    fn land_rect(&self, w: u32, h: u32) -> [f32; 4] {
+        let cam = self.camera;
+        let (hw, hh) = (w as f32 / 2.0 / cam.zoom, h as f32 / 2.0 / cam.zoom);
+        [cam.center[0] - hw, cam.center[1] - hh, cam.center[0] + hw, cam.center[1] + hh + 320.0]
+    }
+
+    fn dynamic(&mut self, gpu: &Gpu) -> Vec<Draw> {
+        let g = self.session.game();
+        let tick_f = g.tick as f32 + self.acc_ms / MS_PER_TICK as f32;
+        let w = &g.world;
+        let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
+        let mut out = Vec::new();
+        let mil = &self.mil;
+        let player = self.player;
+        let selected_building = match self.ui.context {
+            crate::ui::Context::Building { id } => Some(id),
+            _ => None,
+        };
+        let mut workers: Vec<(wusel_game::entity::Id, Draw)> = Vec::new();
+        let mut worker_slots: Vec<WorkerSlot> = Vec::new();
+        // only what can reach into the view: a late game has thousands of
+        // settlers off screen (on a phone that was ~5 ms a frame)
+        let on_screen = self.on_screen_test();
+        for e in g.entities.iter() {
+            if !e.alive || !on_screen(hpos(e.pos)) {
+                continue;
+            }
+            // fog of war: foreign settlers only where visible, nothing in
+            // unexplored land, dimmed in explored land
+            let fv = if e.owner == player {
+                0
+            } else {
+                mil.fog_at(e.pos)
+            };
+            let Some(tint) = fog_tint_at(fv, matches!(e.kind, Kind::Pile(_) | Kind::Deco(_))) else {
+                continue;
+            };
+            match &e.kind {
+                Kind::Settler(s) if s.stype == wusel_game::dark::MANAKOPTER => {
+                    kopter_draws(
+                        &mut self.sprites,
+                        &mut self.sets,
+                        gpu,
+                        g,
+                        e,
+                        s,
+                        tick_f,
+                        tint,
+                        &mut out,
+                    );
+                }
+                Kind::Settler(s) => {
+                    if !s.visible {
+                        continue;
+                    }
+                    let Some(gfx) = self.sets.get(20 + e.tribe as u32) else {
+                        continue;
+                    };
+                    let dir = s.dir as usize;
+                    let job = if s.anim > 0 && gfx.first_frame(s.anim as usize, dir).is_some() {
+                        Some(s.anim as usize)
+                    } else {
+                        objects::group_job(gfx, s.stype as usize, dir)
+                    };
+                    let Some(job) = job else { continue };
+                    let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
+                    let frames = gfx.frame_count(job, dir).max(1);
+                    let anim_job = s.anim > 0
+                        && !matches!(
+                            s.activity,
+                            wusel_game::entity::Activity::Idle
+                                | wusel_game::entity::Activity::GoTo { .. }
+                        );
+                    let age = (tick_f - s.anim_start as f32).max(0.0) as usize;
+                    let frame = if moving {
+                        walk_frame(age, frames)
+                    } else if anim_job {
+                        age % frames
+                    } else {
+                        0
+                    };
+                    let Some(image) = gfx.frame(job, dir, frame) else {
+                        continue;
+                    };
+                    // a disguised enemy thief/saboteur looks like one of
+                    // ours
+                    let colour = if e.owner != player && g.is_disguised(e.id) {
+                        player
+                    } else {
+                        e.owner
+                    };
+                    let Some(sprite) = self.sprites.get(
+                        &gpu.device,
+                        &gpu.queue,
+                        gfx,
+                        image,
+                        colour.saturating_sub(1),
+                    ) else {
+                        continue;
+                    };
+                    let target = s.vpos.unwrap_or(e.pos);
+                    let a = hpos(s.from);
+                    let b = hpos(target);
+                    let t = if s.step_ticks == 0 {
+                        1.0
+                    } else {
+                        ((tick_f - s.step_start as f32) / s.step_ticks as f32).clamp(0.0, 1.0)
+                    };
+                    let at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                    if trace_id() == Some(e.id as u32) {
+                        log::info!(
+                            "trace {}: tick_f {tick_f:.2} job {job} dir {dir} frame {frame} at {:.1},{:.1} moving {moving}",
+                            e.id, at[0], at[1]
+                        );
+                    }
+                    // sorted at the cell holding his id (during a step
+                    // already its target), also while he is shown at a
+                    // virtual position; a worker at a virtual position
+                    // around his building is part of its composite
+                    let d = Draw {
+                        sprite,
+                        at,
+                        order: (e.pos.y as u32 * 4 + 1, e.pos.x as u32),
+                        fraction: 1.0,
+                        tint,
+                    };
+                    match worker_patch(g, e.id, s) {
+                        Some(b) => workers.push((b, d)),
+                        None => out.push(d),
+                    }
+                }
+                Kind::Pile(p) => {
+                    // patch piles are drawn with their building
+                    if p.amount == 0 || pile_patch(g, e.pos, p).is_some() {
+                        continue;
+                    }
+                    let Some(gfx) = self.sets.get(3) else {
+                        continue;
+                    };
+                    let Some(image) =
+                        gfx.frame(p.good as usize, (p.amount.clamp(1, 8) - 1) as usize, 0)
+                    else {
+                        continue;
+                    };
+                    let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0)
+                    else {
+                        continue;
+                    };
+                    out.push(Draw {
+                        sprite,
+                        at: hpos(e.pos),
+                        order: (e.pos.y as u32 * 4, e.pos.x as u32),
+                        fraction: 1.0,
+                        tint,
+                    });
+                }
+                Kind::Building(b) => {
+                    let Some(gfx) = self.sets.get(10 + e.tribe as u32) else {
+                        continue;
+                    };
+                    let Some(layers) = gfx.building_layers(b.btype as usize) else {
+                        continue;
+                    };
+                    let at = hpos(e.pos);
+                    let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
+                    let finished = gfx
+                        .layer_frames(layers.start + 1)
+                        .and_then(|(i, _)| self.sprites.get(&gpu.device, &gpu.queue, gfx, i, 0));
+                    match &b.site {
+                        None => {
+                            if let Some(sprite) = finished {
+                                out.push(Draw {
+                                    sprite,
+                                    at,
+                                    order,
+                                    fraction: 1.0,
+                                    tint,
+                                });
+                            }
+                            building_overlays(
+                                &mut self.sprites,
+                                &mut self.sets,
+                                gpu,
+                                g,
+                                e,
+                                b,
+                                at,
+                                order,
+                                tint,
+                                selected_building == Some(e.id),
+                                &mut out,
+                                &mut worker_slots,
+                            );
+                        }
+                        Some(site) => {
+                            if site.stage >= 5 {
+                                // the first half of the work raises the
+                                // scaffold, the second half the finished
+                                // building over it: nothing stands before
+                                // the builders worked
+                                let f = site.work_done as f32 / site.work_total.max(1) as f32;
+                                let scaffold = (2.0 * f).min(1.0);
+                                if scaffold > 0.0
+                                    && let Some(sprite) =
+                                        gfx.layer_frames(layers.start).and_then(|(i, _)| {
+                                            self.sprites.get(&gpu.device, &gpu.queue, gfx, i, 0)
+                                        })
+                                {
+                                    out.push(Draw {
+                                        sprite,
+                                        at,
+                                        order,
+                                        fraction: scaffold,
+                                        tint,
+                                    });
+                                }
+                                if f > 0.5
+                                    && let Some(sprite) = finished
+                                {
+                                    out.push(Draw {
+                                        sprite,
+                                        at,
+                                        order,
+                                        fraction: 2.0 * f - 1.0,
+                                        tint,
+                                    });
+                                }
+                            }
+                        }
+                    }
+                }
+                Kind::Deco(_) => {}
+                Kind::Vehicle(v) => {
+                    if v.aboard != 0 || fv >= 3 {
+                        continue;
+                    }
+                    vehicle_draws(
+                        &mut self.sprites,
+                        &mut self.sets,
+                        gpu,
+                        g,
+                        e,
+                        v,
+                        tick_f,
+                        tint,
+                        &mut out,
+                    );
+                }
+            }
+        }
+        // workers into their building's composite, after its pile patches
+        // (a worker whose building is not drawn is not drawn either)
+        let mut inserts: Vec<(usize, Draw)> = Vec::new();
+        for (b, mut d) in workers {
+            let Some(slot) = worker_slots.iter().find(|w| w.building == b) else {
+                continue;
+            };
+            d.order = slot.order;
+            inserts.push((slot.index, d));
+        }
+        inserts.sort_by_key(|(i, _)| std::cmp::Reverse(*i));
+        for (i, d) in inserts {
+            out.insert(i, d);
+        }
+        // animals (no owner, no player colour; only where currently visible)
+        if let Some(gfx) = self.sets.get(8) {
+            for (_, a) in g.animals.iter() {
+                if !w.inside(a.pos) || mil.fog_at(a.pos) >= 3 || !on_screen(hpos(a.pos)) {
+                    continue;
+                }
+                let job = a.anim as usize;
+                let dir = a.dir as usize % 6;
+                let dir = if gfx.first_frame(job, dir).is_some() {
+                    dir
+                } else {
+                    2
+                };
+                let frames = gfx.frame_count(job, dir).max(1);
+                // a walking animal's frame restarts with every step (1..=10
+                // of its 10-tick step); dying shows 1..N−1 and stays on the
+                // last; other animations loop from their start
+                let dead = matches!(a.state, wusel_game::animals::AState::Dead { .. });
+                let age = (tick_f - a.anim_start as f32).max(0.0) as usize;
+                let step_age = tick_f - a.step_start as f32;
+                let walking = a.step_ticks > 0 && step_age >= 0.0 && step_age < a.step_ticks as f32;
+                let frame = if dead {
+                    (age + 1).min(frames - 1)
+                } else if walking {
+                    (step_age as usize + 1) % frames
+                } else if matches!(
+                    a.state,
+                    wusel_game::animals::AState::Walk { .. } | wusel_game::animals::AState::Flee { .. }
+                ) {
+                    0 // between steps: the standing pose
+                } else {
+                    age % frames
+                };
+                let Some(image) = gfx.frame(job, dir, frame) else {
+                    continue;
+                };
+                let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
+                    continue;
+                };
+                let (pa, pb) = (hpos(a.from), hpos(a.pos));
+                let t = if a.step_ticks == 0 {
+                    1.0
+                } else {
+                    ((tick_f - a.step_start as f32) / a.step_ticks as f32).clamp(0.0, 1.0)
+                };
+                let at = [pa[0] + (pb[0] - pa[0]) * t, pa[1] + (pb[1] - pa[1]) * t];
+                // sorted at the cell holding its id
+                out.push(Draw {
+                    sprite,
+                    at,
+                    order: (a.pos.y as u32 * 4 + 1, a.pos.x as u32),
+                    fraction: 1.0,
+                    tint: fog_tint(mil.fog_at(a.pos)).unwrap_or([255; 4]),
+                });
+            }
+        }
+        // building placement markers
+        if let Some(gfx) = self.sets.get(7) {
+            let mine = self
+                .ui
+                .selected_building
+                .is_some_and(|b| (14..=18).contains(&b));
+            for (&p, &level) in &self.markers {
+                let img = if mine { 74 } else { 10 } + level as usize - 1;
+                if let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, img, 0) {
+                    let at = hpos(p);
+                    out.push(Draw {
+                        sprite,
+                        at,
+                        order: (p.y as u32 * 4, p.x as u32),
+                        fraction: 1.0,
+                        tint: [255; 4],
+                    });
+                }
+            }
+        }
+        out
+    }
+
+    fn white(&mut self, gpu: &Gpu) -> SpriteRef {
+        if self.white.is_none() {
+            let mut s =
+                self.sprites
+                    .atlas
+                    .add(&gpu.device, &gpu.queue, 3, 3, &[255; 36], [0.0, 0.0]);
+            let (cu, cv) = ((s.uv[0] + s.uv[2]) / 2.0, (s.uv[1] + s.uv[3]) / 2.0);
+            s.uv = [cu, cv, cu, cv];
+            self.white = Some(s);
+        }
+        self.white.unwrap()
+    }
+
+    /// Border stones on owned cells next to other land: job 533 of the
+    /// object set, one frame per player.
+    fn border_stones(
+        &mut self,
+        gpu: &Gpu,
+        rows: (i32, i32),
+        xmin: &impl Fn(i32) -> i32,
+        cols: i32,
+        out: &mut Vec<Draw>,
+    ) {
+        let g = self.session.game();
+        let Some(gfx) = self.sets.get(5) else { return };
+        // animation job 533 = OBJECT_BOUNDARY_OBJECT
+        let job = 533;
+        let frames = gfx.frame_count(job, 0).max(1);
+        let w = &g.world;
+        for y in rows.0.max(0)..rows.1.min(w.size) {
+            let x0 = xmin(y);
+            for x in x0.max(0)..(x0 + cols).min(w.size) {
+                let p = Pos::new(x, y);
+                if !g.border_stone(p) {
+                    continue;
+                }
+                let Some(tint) = fog_tint_at(self.mil.fog_at(p), false) else {
+                    continue;
+                };
+                let i = w.idx(p);
+                let owner = w.owner[i].max(1) as usize;
+                let Some(image) = gfx.frame(job, 0, (owner - 1) % frames) else {
+                    continue;
+                };
+                let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
+                    continue;
+                };
+                out.push(Draw {
+                    sprite,
+                    at: landscape::point_pos(x as u32, y as u32, w.height[i]),
+                    order: (y as u32 * 4, x as u32),
+                    fraction: 1.0,
+                    tint,
+                });
+            }
+        }
+    }
+
+    /// Missiles (small marks on an arc) and angels rising from the dead.
+    fn effects(&mut self, gpu: &Gpu, out: &mut Vec<Draw>) {
+        let white = self.white(gpu);
+        let g = self.session.game();
+        let tick_f = g.tick as f32 + self.acc_ms / MS_PER_TICK as f32;
+        let w = &g.world;
+        let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
+        for m in &self.mil.missiles {
+            let age = tick_f - m.start as f32;
+            if age < 0.0 || age >= m.ticks as f32 || !w.inside(m.from) || !w.inside(m.to) {
+                continue;
+            }
+            if self.mil.fog_at(m.from) >= 3 && self.mil.fog_at(m.to) >= 3 {
+                continue;
+            }
+            let Some(look) = crate::mil_view::missile_look(m.missile) else {
+                continue; // Thor's hammer: only the effect at the target
+            };
+            let fl = crate::mil_view::Flight::new(&look, hpos(m.from), hpos(m.to));
+            // war machines and warships keep the simulation's flight time
+            // (their hit lands then): the path is stretched over it
+            let t = if matches!(m.kind, 8 | 10) && m.ticks > 1 {
+                age / (m.ticks - 1).max(1) as f32 * fl.n as f32
+            } else {
+                age
+            }
+            .min(fl.n as f32);
+            let (set, job) = if look.effect >= 100 {
+                (37, look.effect as usize - 100)
+            } else {
+                (6, look.effect as usize)
+            };
+            let Some(gfx) = self.sets.get(set) else { continue };
+            let dir = if gfx.first_frame(job, fl.dir).is_some() { fl.dir } else { 0 };
+            let frame = if look.animated {
+                age as usize % gfx.frame_count(job, dir).max(1)
+            } else {
+                0
+            };
+            let Some(image) = gfx.frame(job, dir, frame) else { continue };
+            let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
+                continue;
+            };
+            out.push(Draw {
+                sprite,
+                at: fl.at(t),
+                order: (m.to.y.max(m.from.y) as u32 * 4 + 3, u32::MAX),
+                fraction: 1.0,
+                tint: [255; 4],
+            });
+        }
+        // impact / destruction animations (effect set 6, job = effect id;
+        // add-on effects 100.. from set 37)
+        for addon in [false, true] {
+            let Some(gfx) = self.sets.get(if addon { 37 } else { 6 }) else {
+                continue;
+            };
+            for ef in &self.mil.effects {
+                if !w.inside(ef.at) || self.mil.fog_at(ef.at) >= 3 || (ef.effect >= 100) != addon {
+                    continue;
+                }
+                let job = if addon {
+                    ef.effect as usize - 100
+                } else {
+                    ef.effect as usize
+                };
+                let dir = (0..16).find(|&d| gfx.first_frame(job, d).is_some());
+                let Some(dir) = dir else { continue };
+                let age = (tick_f - ef.start as f32).max(0.0) as usize;
+                if age >= gfx.frame_count(job, dir).max(1) {
+                    continue;
+                }
+                let Some(image) = gfx.frame(job, dir, age) else {
+                    continue;
+                };
+                let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
+                    continue;
+                };
+                out.push(Draw {
+                    sprite,
+                    at: hpos(ef.at),
+                    order: (ef.at.y as u32 * 4 + 3, ef.at.x as u32),
+                    fraction: 1.0,
+                    tint: [255; 4],
+                });
+            }
+        }
+        // temple strikes: a dark bolt from the temple to the victim
+        for &(from, to, start) in &self.mil.strikes {
+            let t = (tick_f - start as f32) / crate::mil_view::STRIKE_TICKS as f32;
+            if !(0.0..1.0).contains(&t) || !w.inside(from) || !w.inside(to) {
+                continue;
+            }
+            if self.mil.fog_at(to) >= 3 {
+                continue;
+            }
+            let (a, b) = (hpos(from), hpos(to));
+            let mut s = white;
+            s.size = [7.0, 7.0];
+            s.offset = [-3.5, -40.0];
+            for k in 0..3 {
+                let tk = (t - k as f32 * 0.08).max(0.0);
+                out.push(Draw {
+                    sprite: s,
+                    at: [
+                        a[0] + (b[0] - a[0]) * tk,
+                        a[1] + (b[1] - a[1]) * tk + 30.0 * tk,
+                    ],
+                    order: (to.y.max(from.y) as u32 * 4 + 3, k),
+                    fraction: 1.0,
+                    tint: [120, 40, 160, 220 - k as u8 * 60],
+                });
+            }
+        }
+        for an in &self.mil.angels {
+            if !w.inside(an.at) || self.mil.fog_at(an.at) >= 3 {
+                continue;
+            }
+            let tribe = g.tribe_of(an.owner);
+            let Some(gfx) = self.sets.get(20 + tribe as u32) else {
+                continue;
+            };
+            // SETTLER_ANGEL_01..03 = 57..59 (only direction 2 exists)
+            let stype = 56 + an.angel as usize;
+            let Some(job) = objects::group_job(gfx, stype, 2) else {
+                continue;
+            };
+            // the rise plays once (12 frames, 2 ticks each), then the angel is gone
+            let age = (tick_f - an.start as f32).max(0.0);
+            let frames = gfx.frame_count(job, 2).max(1);
+            let life = (frames * crate::mil_view::ANGEL_FRAME_TICKS) as f32;
+            if age >= life {
+                continue;
+            }
+            let frame = age as usize / crate::mil_view::ANGEL_FRAME_TICKS;
+            let Some(image) = gfx.frame(job, 2, frame.min(frames - 1)) else {
+                continue;
+            };
+            let Some(sprite) = self.sprites.get(
+                &gpu.device,
+                &gpu.queue,
+                gfx,
+                image,
+                an.owner.saturating_sub(1),
+            ) else {
+                continue;
+            };
+            let p = hpos(an.at);
+            let fade = (1.0 - age / life).clamp(0.0, 1.0);
+            out.push(Draw {
+                sprite,
+                at: [p[0], p[1] - age * 1.5],
+                order: (an.at.y as u32 * 4 + 3, an.at.x as u32),
+                fraction: 1.0,
+                tint: [255, 255, 255, (fade * 230.0) as u8],
+            });
+        }
+    }
+
+    /// Health bars over the selected units.
+    fn selection_marks(&mut self, gpu: &Gpu) {
+        let g = self.session.game();
+        let tick_f = g.tick as f32 + self.acc_ms / MS_PER_TICK as f32;
+        let w = &g.world;
+        let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
+        // (anchor, selection frame, spell icon, health icon)
+        let mut marks: Vec<([f32; 2], Option<usize>, Option<usize>, Option<usize>)> = Vec::new();
+        let settler_at = |s: &wusel_game::entity::Settler, pos: Pos| {
+            let target = s.vpos.unwrap_or(pos);
+            let t = if s.step_ticks == 0 {
+                1.0
+            } else {
+                ((tick_f - s.step_start as f32) / s.step_ticks as f32).clamp(0.0, 1.0)
+            };
+            let (a, b) = (hpos(s.from), hpos(target));
+            [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+        };
+        // spell icons on every visible unit, any owner, selected or not
+        let tick = g.tick;
+        for (&id, u) in &g.mil.units {
+            let Some(e) = g.entities.get(id).filter(|e| e.alive) else { continue };
+            let Kind::Settler(s) = &e.kind else { continue };
+            if !s.visible || (e.owner != self.player && self.mil.fog_at(e.pos) >= 3) {
+                continue;
+            }
+            let icon = if u.bloodlust_until > tick {
+                32
+            } else if u.shield_until > tick {
+                35
+            } else if u.frightened_until > tick {
+                33
+            } else if u.frozen_until > tick {
+                34
+            } else {
+                continue;
+            };
+            if !self.mil.selected.contains(&id) {
+                marks.push((settler_at(s, e.pos), None, Some(icon), None));
+            }
+        }
+        for &id in &self.mil.selected {
+            let Some(e) = g.entities.get(id) else {
+                continue;
+            };
+            if let Kind::Vehicle(v) = &e.kind {
+                // accessory icons: health 0 (full).. 7 and, for armed
+                // vehicles, ammunition 1 (full).. 5
+                let ship = wusel_game::vehicle::is_ship(v.vtype);
+                let (at, _) = vehicle_at(g, e.pos, v, tick_f);
+                let max = g.vehicle_max_hp(e.tribe, v.vtype).max(1);
+                let f = (e.health.max(0) as f32 / max as f32).clamp(0.0, 1.0);
+                let health = ((1.0 - f) * 7.0).round() as usize;
+                let mut icons = vec![if ship { 81 } else { 65 } + health];
+                if wusel_game::vehicle::is_armed(v.vtype) {
+                    let shots = g.shots_left(id) as f32;
+                    let full = if e.tribe == 1 {
+                        8.0
+                    } else {
+                        g.max_ammo(id).max(1) as f32
+                    };
+                    let a = ((1.0 - (shots / full).clamp(0.0, 1.0)) * 4.0).round() as usize;
+                    icons.push(if ship { 76 } else { 60 } + a);
+                }
+                let lift = if ship { 70.0 } else { 50.0 };
+                let n = icons.len() as f32;
+                if let Some(gfx) = self.sets.get(7) {
+                    for (k, img) in icons.into_iter().enumerate() {
+                        if let Some(sp) = self.sprites.get(&gpu.device, &gpu.queue, gfx, img, 0) {
+                            let x = at[0] - n * 9.0 + k as f32 * 18.0 + 9.0 - sp.size[0] / 2.0;
+                            let y = at[1] - lift;
+                            self.batch
+                                .push(&sp, [x - sp.offset[0], y - sp.offset[1]], [255; 4]);
+                        }
+                    }
+                }
+                continue;
+            }
+            let Kind::Settler(s) = &e.kind else { continue };
+            let at = settler_at(s, e.pos);
+            // accessory icons at the settler's sprite anchor: the
+            // selection frame by rank, then the health bar
+            let frame = match (s.stype, wusel_game::military::level(s.stype)) {
+                (44, _) => 95,
+                (45, _) => 94,
+                (_, 2) => 92,
+                (_, 3) => 93,
+                _ => 1,
+            };
+            let max = g.max_hp(e.tribe, s.stype);
+            let health = (max > 0).then(|| {
+                let hp = e.health.clamp(0, max);
+                (9 - (7 * hp / max)) as usize
+            });
+            let spell = g.mil.units.get(&id).and_then(|u| {
+                let t = g.tick;
+                [(u.bloodlust_until, 32), (u.shield_until, 35), (u.frightened_until, 33), (u.frozen_until, 34)]
+                    .into_iter()
+                    .find(|(until, _)| *until > t)
+                    .map(|x| x.1)
+            });
+            marks.push((at, Some(frame), spell, health));
+        }
+        // all frames, then all spell icons, then all health icons (drawn
+        // after the object layer)
+        if let Some(gfx) = self.sets.get(7) {
+            for pass in 0..3 {
+                for (at, frame, spell, health) in &marks {
+                    let img = [*frame, *spell, *health][pass];
+                    let Some(img) = img else { continue };
+                    if let Some(sp) = self.sprites.get(&gpu.device, &gpu.queue, gfx, img, 0) {
+                        self.batch.push(&sp, *at, [255; 4]);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Screen position of an entity's body (window pixels).
+    fn unit_screen(&self, id: u16, w: u32, h: u32) -> Option<[f32; 2]> {
+        let g = self.session.game();
+        let e = g.entities.get(id)?;
+        let world = &g.world;
+        let tick_f = g.tick as f32 + self.acc_ms / MS_PER_TICK as f32;
+        if let Kind::Vehicle(v) = &e.kind {
+            let (p, _) = vehicle_at(g, e.pos, v, tick_f);
+            let lift = if wusel_game::vehicle::is_ship(v.vtype) {
+                25.0
+            } else {
+                15.0
+            };
+            return Some(to_screen(&self.camera, w, h, [p[0], p[1] - lift]));
+        }
+        let p = landscape::point_pos(
+            e.pos.x as u32,
+            e.pos.y as u32,
+            world.height[world.idx(e.pos)],
+        );
+        Some(to_screen(&self.camera, w, h, [p[0], p[1] - 15.0]))
+    }
+
+    /// Own selectable units, specialists and vehicles with their kind.
+    fn own_units(&self) -> Vec<(u16, crate::mil_view::SelKind)> {
+        let g = self.session.game();
+        let p = self.player;
+        let mut v: Vec<(u16, crate::mil_view::SelKind)> = g
+            .mil
+            .units
+            .keys()
+            .copied()
+            .chain(g.veh.ids.keys().copied())
+            .chain(g.specialists.units.keys().copied())
+            .chain(g.dark.kopters.keys().copied())
+            .filter_map(|id| Some((id, crate::mil_view::sel_kind(g, p, id)?)))
+            .collect();
+        // idle specialists have no order record: all own specialist settlers
+        for e in g.entities.iter() {
+            if e.owner == p
+                && matches!(&e.kind, Kind::Settler(s) if wusel_game::specialists::is_specialist(s.stype))
+                && crate::mil_view::selectable_specialist(g, p, e.id)
+            {
+                v.push((e.id, crate::mil_view::SelKind::Specialists));
+            }
+        }
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// Select the living units of control group `n`.
+    pub fn select_group(&mut self, n: u8) {
+        let player = self.player;
+        let g = self.session.game();
+        let ids: Vec<u16> = g
+            .mil
+            .players
+            .get(player.saturating_sub(1) as usize)
+            .and_then(|m| m.groups.get(n as usize))
+            .map(|v| {
+                v.iter()
+                    .copied()
+                    .filter(|&id| crate::mil_view::selectable(g, player, id))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if ids.is_empty() {
+            return;
+        }
+        self.mil.selected = ids;
+        self.ui.units = self.mil.selected.clone();
+        self.ui.show_units();
+    }
+
+    /// Find-settler page search: type `t` (0 = none chosen), mode 0 next
+    /// unit (newest → oldest, wrapping), 1 the visible ones on screen, 2
+    /// those in the land sector at the screen centre.
+    pub fn find_settlers(&mut self, t: u16, mode: u8) {
+        use wusel_game::military::{warrior_type, wt};
+        let (w, h) = self.ui.screen;
+        let player = self.player;
+        let g = self.session.game();
+        // the local player's settlers of a type with a warrior type, newest first
+        let list = |t: u16| -> Vec<u16> {
+            let mut v: Vec<(u32, u16)> = g
+                .entities
+                .iter()
+                .filter(|e| e.alive && e.owner == player)
+                .filter(|e| {
+                    matches!(&e.kind, Kind::Settler(s) if s.stype == t && warrior_type(t) != wt::NONE)
+                })
+                .map(|e| (e.uid, e.id))
+                .collect();
+            v.sort_by(|a, b| b.cmp(a));
+            v.into_iter().map(|x| x.1).collect()
+        };
+        let levels = |t: u16| -> Vec<u16> {
+            match t {
+                29 | 32 | 35 | 38 | 41 | 61 => vec![t, t + 1, t + 2],
+                _ => vec![t],
+            }
+        };
+        let mut found: Vec<u16> = Vec::new();
+        let mut centre = false;
+        match (t, mode) {
+            (0, _) => {}
+            (_, 0) => {
+                centre = true;
+                let cur = match self.mil.selected.as_slice() {
+                    [one] => g
+                        .entities
+                        .get(*one)
+                        .filter(|e| matches!(&e.kind, Kind::Settler(s) if s.stype == t))
+                        .map(|e| e.id),
+                    _ => None,
+                };
+                let l = list(t);
+                let next = cur
+                    .and_then(|c| l.iter().position(|&x| x == c))
+                    .and_then(|i| l.get(i + 1).copied());
+                let mut pick = next.or_else(|| l.first().copied());
+                // soldiers fall back to the next level (not the catapultist)
+                let mut tt = t;
+                while pick.is_none() && matches!(tt, 29 | 30 | 32 | 33 | 35 | 36 | 38 | 39 | 41 | 42) {
+                    tt += 1;
+                    pick = list(tt).first().copied();
+                }
+                found.extend(pick);
+            }
+            (_, 1) => {
+                let class = warrior_type(t);
+                let matches_class = |s: u16| {
+                    if matches!(class, wt::SWORD | wt::BOW | wt::SPECIAL | wt::LEADER | wt::PRIEST) {
+                        warrior_type(s) == class
+                    } else {
+                        s == t
+                    }
+                };
+                for e in g.entities.iter() {
+                    let Kind::Settler(s) = &e.kind else { continue };
+                    if !e.alive || e.owner != player || !s.visible || !matches_class(s.stype) {
+                        continue;
+                    }
+                    if let Some(sp) = self.unit_screen(e.id, w, h) {
+                        if sp[0] >= 1.0 && sp[1] >= 1.0 && sp[0] <= w as f32 && sp[1] <= h as f32 {
+                            found.push(e.id);
+                        }
+                    }
+                    if found.len() >= 100 {
+                        break;
+                    }
+                }
+            }
+            _ => {
+                centre = true;
+                let tiling = g.tiling.as_ref();
+                let sector = self
+                    .pick(w as f32 / 2.0, h as f32 / 2.0, w, h)
+                    .map_or(0, |p| tiling.map_or(0, |ti| ti.sector(&g.world, p)));
+                if sector > 0 {
+                    'outer: for lt in levels(t) {
+                        for id in list(lt) {
+                            if found.len() >= 100 {
+                                break 'outer;
+                            }
+                            let e = g.entities.get(id).unwrap();
+                            if tiling.map_or(0, |ti| ti.sector(&g.world, e.pos)) == sector {
+                                found.push(id);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // the port's selection only holds what it can command
+        found.retain(|&id| crate::mil_view::selectable(g, player, id));
+        let at = found.first().and_then(|&id| g.entities.get(id)).map(|e| e.pos);
+        // the find page stays open (no context panel)
+        self.mil.selected = found;
+        self.ui.units = self.mil.selected.clone();
+        if let (true, Some(p)) = (centre, at) {
+            self.center_on(p);
+        }
+    }
+
+    /// Make the selected units control group `n` (Ctrl + digit).
+    pub fn assign_group(&mut self, n: u8) {
+        let player = self.player;
+        let ids = self.mil.selected.clone();
+        self.player_command(Command::SetGroup {
+            player,
+            group: n,
+            ids,
+        });
+    }
+
+    /// Selected shamans (Dark Tribe casts).
+    pub fn selected_shamans(&self) -> Vec<u16> {
+        let g = self.session.game();
+        self.mil
+            .selected
+            .iter()
+            .copied()
+            .filter(|&id| {
+                g.entities
+                    .settler(id)
+                    .is_some_and(|s| s.stype == wusel_game::dark::SHAMAN)
+            })
+            .collect()
+    }
+
+    /// A selected priest (for spells).
+    pub fn selected_priest(&self) -> Option<u16> {
+        let g = self.session.game();
+        self.mil.selected.iter().copied().find(|&id| {
+            g.entities
+                .settler(id)
+                .is_some_and(|s| s.stype == wusel_game::military::PRIEST)
+        })
+    }
+
+    /// Select own units in a window rectangle (x0, y0, x1, y1); false if none.
+    /// One kind per selection: soldiers first, else vehicles, else
+    /// specialists.
+    pub fn select_units_in(&mut self, r: [f32; 4], w: u32, h: u32) -> bool {
+        use crate::mil_view::SelKind;
+        let (x0, x1) = (r[0].min(r[2]), r[0].max(r[2]));
+        let (y0, y1) = (r[1].min(r[3]), r[1].max(r[3]));
+        let inside: Vec<(u16, SelKind)> = self
+            .own_units()
+            .into_iter()
+            .filter(|&(id, _)| {
+                self.unit_screen(id, w, h).is_some_and(|sp| {
+                    sp[0] >= x0 - 6.0
+                        && sp[0] <= x1 + 6.0
+                        && sp[1] >= y0 - 15.0
+                        && sp[1] <= y1 + 15.0
+                })
+            })
+            .collect();
+        let kind = [
+            SelKind::Units,
+            SelKind::Vehicles,
+            SelKind::Kopter,
+            SelKind::Specialists,
+        ]
+        .into_iter()
+        .find(|k| inside.iter().any(|x| x.1 == *k));
+        self.mil.selected = inside
+            .into_iter()
+            .filter(|x| Some(x.1) == kind)
+            .map(|x| x.0)
+            .collect();
+        self.ui.units = self.mil.selected.clone();
+        self.ui.show_units();
+        !self.mil.selected.is_empty()
+    }
+
+    /// Select the own unit, specialist or vehicle under a window pixel;
+    /// false if there is none.
+    pub fn select_unit_at(&mut self, px: f32, py: f32, w: u32, h: u32) -> bool {
+        let zoom = self.camera.zoom.max(0.5);
+        let g = self.session.game();
+        let best = self
+            .own_units()
+            .into_iter()
+            .filter_map(|(id, kind)| {
+                let sp = self.unit_screen(id, w, h)?;
+                let d = (sp[0] - px).powi(2) + (sp[1] - py).powi(2);
+                let r = if kind == crate::mil_view::SelKind::Vehicles {
+                    let ship = g
+                        .entities
+                        .vehicle(id)
+                        .is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype));
+                    if ship { 45.0 } else { 32.0 }
+                } else {
+                    20.0
+                };
+                (d < (r * zoom).powi(2)).then_some((d, id))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        match best {
+            Some((_, id)) => {
+                self.mil.selected = vec![id];
+                self.ui.units = self.mil.selected.clone();
+                self.ui.show_units();
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Centre the camera on the first selected unit.
+    pub fn follow_selection(&mut self) {
+        let g = self.session.game();
+        if let Some(e) = self.mil.selected.first().and_then(|&id| g.entities.get(id)) {
+            let h = g.world.height[g.world.idx(e.pos)];
+            self.camera.center = landscape::point_pos(e.pos.x as u32, e.pos.y as u32, h);
+        }
+    }
+
+    pub fn clear_selection(&mut self) {
+        self.mil.selected.clear();
+        self.ui.units.clear();
+    }
+
+    /// An entity standing within `r` cells of `at` (spiral order) that
+    /// satisfies `f` (map_obj ids; vehicle markers 1..6 are skipped).
+    fn entity_near(
+        &self,
+        at: Pos,
+        r: usize,
+        f: impl Fn(&wusel_game::entity::Entity) -> bool,
+    ) -> Option<u16> {
+        let g = self.session.game();
+        let w = &g.world;
+        wusel_game::grid::Spiral::get()
+            .up_to(r)
+            .iter()
+            .map(|e| at.offset(e.dx as i32, e.dy as i32))
+            .filter(|&c| w.inside(c))
+            .map(|c| w.map_obj[w.idx(c)])
+            .filter(|&o| o >= 7)
+            .find(|&o| g.entities.get(o).is_some_and(|e| e.alive && f(e)))
+    }
+
+    /// Order the selected units to a cell (right click): soldiers move,
+    /// specialists go to work, vehicles drive/sail or attack an enemy at
+    /// the cell; a click on an own ferry boards it.
+    pub fn order_units(&mut self, to: Pos, append: bool) -> bool {
+        use crate::mil_view::SelKind;
+        if self.mil.selected.is_empty() {
+            return false;
+        }
+        let player = self.player;
+        let ids = self.mil.selected.clone();
+        let g = self.session.game();
+        let kind = ids
+            .iter()
+            .find_map(|&id| crate::mil_view::sel_kind(g, player, id))
+            .unwrap_or(SelKind::Units);
+        let is_vehicle = |id: u16| g.entities.vehicle(id);
+        let any_ship = ids
+            .iter()
+            .any(|&id| is_vehicle(id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype)));
+        // own manakopter under the click: board it (soldiers, shamans)
+        if kind == SelKind::Units {
+            let kopter = g
+                .dark
+                .kopters
+                .keys()
+                .copied()
+                .filter(|&k| crate::mil_view::selectable_kopter(g, player, k))
+                .find(|&k| g.entities.get(k).is_some_and(|e| e.pos.dist(to) <= 2));
+            if let Some(kopter) = kopter {
+                self.player_command(Command::DarkBoard {
+                    player,
+                    kopter,
+                    ids,
+                });
+                return true;
+            }
+        }
+        // own ferry under the click: board it
+        if !any_ship && kind != SelKind::Kopter {
+            let ferry = self.entity_near(to, 2, |e| {
+                e.owner == player
+                    && matches!(&e.kind, Kind::Vehicle(v)
+                        if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready())
+            });
+            if let Some(ferry) = ferry {
+                self.player_command(Command::BoardFerry { player, ferry, ids });
+                return true;
+            }
+        }
+        match kind {
+            SelKind::Vehicles => {
+                let fog = |p: Pos| self.mil.fog_at(p);
+                let enemy = self.entity_near(to, 2, |e| {
+                    g.enemies(player, e.owner)
+                        && fog(e.pos) < 3
+                        && !matches!(e.kind, Kind::Pile(_) | Kind::Deco(_))
+                });
+                let (armed, other): (Vec<u16>, Vec<u16>) = ids.iter().partition(|&&id| {
+                    is_vehicle(id).is_some_and(|v| wusel_game::vehicle::is_armed(v.vtype))
+                });
+                if enemy.is_some() && !armed.is_empty() {
+                    self.player_command(Command::VehicleAttack {
+                        player,
+                        ids: armed,
+                        at: to,
+                    });
+                    if !other.is_empty() {
+                        self.player_command(Command::MoveVehicles {
+                            player,
+                            ids: other,
+                            to,
+                        });
+                    }
+                } else {
+                    self.player_command(Command::MoveVehicles { player, ids, to });
+                }
+            }
+            SelKind::Specialists => {
+                // dark gardeners take Dark Tribe work orders
+                let (dark, ids): (Vec<u16>, Vec<u16>) = ids.into_iter().partition(|&id| {
+                    g.entities
+                        .settler(id)
+                        .is_some_and(|s| s.stype == wusel_game::dark::DARK_GARDENER)
+                });
+                if !ids.is_empty() {
+                    self.player_command(Command::MoveSpecialists { player, ids, to });
+                }
+                if !dark.is_empty() {
+                    self.player_command(Command::DarkWork {
+                        player,
+                        ids: dark,
+                        at: to,
+                    });
+                }
+            }
+            SelKind::Kopter => {
+                for kopter in ids {
+                    self.player_command(Command::DarkFly { kopter, to });
+                }
+            }
+            SelKind::Units => {
+                let mut flags = 0;
+                if append {
+                    flags |= 2;
+                }
+                if self.ui.take_patrol() {
+                    flags |= 1;
+                }
+                self.player_command(Command::MoveUnits {
+                    player,
+                    ids,
+                    to,
+                    flags,
+                });
+            }
+        }
+        true
+    }
+
+    /// Stop the selected vehicles (UI button / key).
+    pub fn stop_vehicles(&mut self) {
+        let player = self.player;
+        let g = self.session.game();
+        let ids: Vec<u16> = self
+            .mil
+            .selected
+            .iter()
+            .copied()
+            .filter(|&id| g.entities.vehicle(id).is_some())
+            .collect();
+        if !ids.is_empty() {
+            self.player_command(Command::StopVehicles { player, ids });
+        }
+    }
+
+    pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
+        self.render_in(gpu, target, [0, 0, w, h], true);
+    }
+
+    /// Draw into `rect` (x, y, w, h) of the target: one view of a split
+    /// screen; `clear`: the first view clears the whole target.
+    pub fn render_in(&mut self, gpu: &Gpu, target: &wgpu::TextureView, rect: [u32; 4], clear: bool) {
+        let (w, h) = (rect[2].max(1), rect[3].max(1));
+        crate::fps::begin();
+        self.refresh_world(gpu, self.land_rect(w, h));
+        self.view = (w, h);
+        self.scan_markers(1500);
+        let tick_f = self.session.game().tick as f32 + self.acc_ms / MS_PER_TICK as f32;
+        let audio_view = crate::audio::View::new(&self.camera, w, h);
+        self.audio.update(self.session.game(), &audio_view, tick_f);
+        // "A … has been completed." (GUI_MSG_*)
+        for (vtype, p) in std::mem::take(&mut self.mil.built) {
+            let name = match vtype {
+                wusel_game::vehicle::vt::WARSHIP => "GUI_MSG_WARSHIP",
+                wusel_game::vehicle::vt::FERRY => "GUI_MSG_FERRY",
+                wusel_game::vehicle::vt::TRANSPORT => "GUI_MSG_GOODSTRANSP",
+                wusel_game::vehicle::vt::CART => "GUI_MSG_CART",
+                _ => "GUI_MSG_CATAPULT",
+            };
+            let text = self
+                .ui
+                .texts_ref()
+                .and_then(|t| t.by_name(name))
+                .map_or_else(
+                    || "A vehicle has been completed.".to_string(),
+                    str::to_string,
+                );
+            self.ui.push_message(text, Some(p), false);
+        }
+        // foundation-cart morph refused
+        for (good, p) in std::mem::take(&mut self.mil.cart_short) {
+            let (name, fallback) = match good {
+                7 => ("GUI_WARN_CART_PLANKS", "Not enough boards for a foundation cart."),
+                32 => ("GUI_WARN_CART_STONE", "Not enough stones for a foundation cart."),
+                _ => ("GUI_WARN_CART_HAMMER", "Not enough hammers for a foundation cart."),
+            };
+            let text = self
+                .ui
+                .texts_ref()
+                .and_then(|t| t.by_name(name))
+                .map_or_else(|| fallback.to_string(), str::to_string);
+            self.ui.push_message(text, Some(p), false);
+        }
+        // sounds of vehicle / Dark Tribe events
+        for (id, p) in std::mem::take(&mut self.mil.sounds) {
+            let g = self.session.game();
+            if g.world.inside(p) && self.mil.fog_at(p) < 3 {
+                self.audio.play_at_cell(g, &audio_view, id, p);
+            }
+        }
+        let view = self.camera.matrix(w, h);
+        crate::fps::lap(0);
+        let mut draws = self.dynamic(gpu);
+        crate::fps::lap(1);
+        let (rows, xmin, cols) = self.visible_cells(w, h);
+        {
+            // map objects of the visible area (animated)
+            let world = &self.session.game().world;
+            let tick = self.session.game().tick;
+            // water waves: per cell before the deco object
+            let mut waves = Vec::new();
+            {
+                let mil = &self.mil;
+                objects::wave_sprites(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut self.sprites,
+                    &mut self.sets,
+                    world,
+                    rows,
+                    &xmin,
+                    cols,
+                    tick,
+                    |x, y| mil.fog_at(Pos::new(x, y)),
+                    &mut waves,
+                );
+            }
+            draws.extend(waves.into_iter().filter_map(|(p, fog)| {
+                Some(Draw {
+                    sprite: p.sprite,
+                    at: p.at,
+                    order: p.order,
+                    fraction: 1.0,
+                    tint: fog_tint(fog)?,
+                })
+            }));
+            let mut objs = Vec::new();
+            objects::deco_sprites(
+                &gpu.device,
+                &gpu.queue,
+                &mut self.sprites,
+                &mut self.sets,
+                world,
+                rows,
+                &xmin,
+                cols,
+                tick,
+                &mut self.tree_falls,
+                &mut objs,
+            );
+            let mil = &self.mil;
+            draws.extend(objs.into_iter().filter_map(|p| {
+                let cell = Pos::new(p.order.1 as i32, (p.order.0 / 4) as i32);
+                Some(Draw {
+                    sprite: p.sprite,
+                    at: p.at,
+                    order: p.order,
+                    fraction: 1.0,
+                    tint: fog_tint(mil.fog_at(cell))?,
+                })
+            }));
+        }
+        self.border_stones(gpu, rows, &xmin, cols, &mut draws);
+        self.effects(gpu, &mut draws);
+        crate::fps::lap(2);
+        // one sweep over the cells: rows top to bottom, cells left to
+        // right, per cell deco/pile/border stone under the entity;
+        // effects after their row. `order` is (row·4 + layer, x).
+        draws.sort_by_key(|d| {
+            let (row, layer) = (d.order.0 / 4, d.order.0 % 4);
+            if d.order.0 == u32::MAX {
+                (u32::MAX, d.order.1, 0)
+            } else if layer == 3 {
+                (row, u32::MAX, 3)
+            } else {
+                (row, d.order.1, layer.min(1))
+            }
+        });
+        self.batch.clear();
+        for d in &draws {
+            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.offset);
+            if d.fraction >= 1.0 {
+                self.batch.push(&d.sprite, at, d.tint);
+            } else {
+                self.batch.push_bottom(&d.sprite, at, d.fraction, d.tint);
+            }
+        }
+        self.selection_marks(gpu);
+        self.sprite_pipe
+            .prepare(&gpu.device, &gpu.queue, &self.batch, view);
+        crate::fps::lap(3);
+        self.ui.screen = (w, h);
+        self.ui_frame();
+        // interface in window pixels; the minimap goes under the frame
+        self.ui_batch.clear();
+        if self.minimap_updated.elapsed() > std::time::Duration::from_millis(1000)
+            || self.ui.minimap_mask != self.minimap_mask
+        {
+            self.minimap_mask = self.ui.minimap_mask;
+            self.minimap_updated = std::time::Instant::now();
+            let view = self.minimap_view(w, h);
+            let img = self.minimap.render(
+                self.session.game(),
+                self.player,
+                self.mil.fog.as_ref(),
+                Some(view),
+                self.ui.minimap_mask,
+            );
+            match &self.minimap_sprite {
+                Some(sp) => self.sprites.atlas.update(&gpu.queue, sp, &img),
+                None => {
+                    self.minimap_sprite = Some(self.sprites.atlas.add(
+                        &gpu.device,
+                        &gpu.queue,
+                        crate::minimap::W,
+                        crate::minimap::H,
+                        &img,
+                        [0.0, 0.0],
+                    ));
+                }
+            }
+        }
+        if let Some(sp) = &self.minimap_sprite {
+            self.ui_batch.push(sp, [0.0, 0.0], [255; 4]);
+        }
+        crate::fps::lap(4);
+        self.ui.draw(
+            &gpu.device,
+            &gpu.queue,
+            &mut self.sprites,
+            &mut self.sets,
+            &mut self.ui_batch,
+        );
+        // tutorial marker / world cursor: a pulsing frame on the cell
+        let pulse = (self.session.game().tick % 16) as f32 / 16.0;
+        let mut marks = self.marker_points(w, h);
+        if let crate::ui::Context::Building { id } = self.ui.context {
+            // the trade destination of the market place / port in the panel
+            let g = self.session.game();
+            if let Some(e) = g.entities.get(g.trade_target(id)) {
+                let wd = &g.world;
+                let at =
+                    landscape::point_pos(e.pos.x as u32, e.pos.y as u32, wd.height[wd.idx(e.pos)]);
+                marks.push((to_screen(&self.camera, w, h, [at[0], at[1] - 30.0]), true));
+            }
+        }
+        for (p, cursor) in marks {
+            let white = self.white(gpu);
+            let r = 14.0 + 6.0 * pulse;
+            let c = if cursor {
+                [80, 220, 255, 230]
+            } else {
+                [255, 220, 60, 230]
+            };
+            for q in [
+                [p[0] - r, p[1] - r, 2.0 * r, 2.0],
+                [p[0] - r, p[1] + r - 2.0, 2.0 * r, 2.0],
+                [p[0] - r, p[1] - r, 2.0, 2.0 * r],
+                [p[0] + r - 2.0, p[1] - r, 2.0, 2.0 * r],
+            ] {
+                self.ui_batch.push_rect(&white, q, c);
+            }
+        }
+        if let Some(b) = self.mil.drag_box {
+            let white = self.white(gpu);
+            let (x0, x1) = (b[0].min(b[2]), b[0].max(b[2]));
+            let (y0, y1) = (b[1].min(b[3]), b[1].max(b[3]));
+            let c = [255, 255, 255, 220];
+            for r in [
+                [x0, y0, x1 - x0, 1.0],
+                [x0, y1, x1 - x0, 1.0],
+                [x0, y0, 1.0, y1 - y0],
+                [x1, y0, 1.0, y1 - y0 + 1.0],
+            ] {
+                self.ui_batch.push_rect(&white, r, c);
+            }
+        }
+        if self.touch_ui && crate::options::on("touch_buttons") {
+            // touch buttons: 1:1 zoom, pan / select mode
+            let white = self.white(gpu);
+            let labels = ["1:1", if self.select_mode { "Select" } else { "Scroll" }];
+            for (i, r) in Self::touch_buttons(w).iter().enumerate() {
+                let on = i == 1 && self.select_mode;
+                let bg = if on { [200, 160, 40, 220] } else { [20, 20, 20, 215] };
+                self.ui_batch.push_rect(&white, *r, bg);
+                for q in [
+                    [r[0], r[1], r[2], 2.0],
+                    [r[0], r[1] + r[3] - 2.0, r[2], 2.0],
+                    [r[0], r[1], 2.0, r[3]],
+                    [r[0] + r[2] - 2.0, r[1], 2.0, r[3]],
+                ] {
+                    self.ui_batch.push_rect(&white, q, [230, 200, 120, 230]);
+                }
+                self.ui.text.draw(
+                    &gpu.device,
+                    &gpu.queue,
+                    &mut self.sprites.atlas,
+                    &mut self.ui_batch,
+                    labels[i],
+                    9,
+                    *r,
+                    crate::text::Align::Center,
+                    true,
+                    false,
+                );
+            }
+        }
+        self.net.draw(
+            &self.session,
+            &mut self.ui.text,
+            &gpu.device,
+            &gpu.queue,
+            &mut self.sprites.atlas,
+            &mut self.ui_batch,
+            w,
+            h,
+        );
+        if let Some(msg) = self.session.banner() {
+            self.ui.text.draw(
+                &gpu.device,
+                &gpu.queue,
+                &mut self.sprites.atlas,
+                &mut self.ui_batch,
+                &msg,
+                1,
+                [0.0, h as f32 * 0.2, w as f32, 30.0],
+                crate::text::Align::Center,
+                true,
+                false,
+            );
+        }
+        if !self.status_line.is_empty() {
+            self.ui.text.draw(
+                &gpu.device,
+                &gpu.queue,
+                &mut self.sprites.atlas,
+                &mut self.ui_batch,
+                &self.status_line,
+                1,
+                [0.0, h as f32 - 60.0, w as f32 - 16.0, 24.0],
+                crate::text::Align::Right,
+                true,
+                false,
+            );
+        }
+        if let Some(m) = self.overlay.as_mut() {
+            m.draw(
+                self.hints,
+                &mut self.ui.text,
+                &gpu.device,
+                &gpu.queue,
+                &mut self.sprites.atlas,
+                &mut self.ui_batch,
+                w,
+                h,
+            );
+        }
+        let ui_view = Camera {
+            center: [w as f32 / 2.0, h as f32 / 2.0],
+            zoom: 1.0,
+        }
+        .matrix(w, h);
+        self.ui_pipe
+            .prepare(&gpu.device, &gpu.queue, &self.ui_batch, ui_view);
+        crate::fps::lap(5);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("main"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if clear {
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
+            pass.set_scissor_rect(rect[0], rect[1], w, h);
+            let visible = self.land_rect(w, h);
+            self.land_pipe
+                .draw(&gpu.queue, &mut pass, &self.land, view, visible);
+            self.sprite_pipe
+                .draw(&mut pass, &self.sprites.atlas, &self.batch);
+            self.ui_pipe
+                .draw(&mut pass, &self.sprites.atlas, &self.ui_batch);
+        }
+        gpu.queue.submit([enc.finish()]);
+        crate::fps::lap(6);
+    }
+}
+
+#[cfg(test)]
+mod walk_tests {
+    /// A sprite's origin lands on a whole window pixel at any zoom.
+    #[test]
+    fn sprites_snap_to_window_pixels() {
+        let cam = crate::camera::Camera { center: [1000.3, 777.7], zoom: 1.15f32.powi(3) };
+        for k in 0..40 {
+            let at = [1003.0 + k as f32 * 0.37, 790.0 - k as f32 * 0.23];
+            let off = [-17.0, -41.0];
+            let s = super::snap_to_pixels(&cam, 1281, 720, at, off);
+            let o = super::to_screen(&cam, 1281, 720, [s[0] + off[0], s[1] + off[1]]);
+            assert!((o[0] - o[0].round()).abs() < 1e-2 && (o[1] - o[1].round()).abs() < 1e-2, "{o:?}");
+            assert!((s[0] - at[0]).abs() * cam.zoom <= 0.51 && (s[1] - at[1]).abs() * cam.zoom <= 0.51);
+        }
+    }
+
+    /// 13 walk frames: 1..=12 in a 12-tick cycle, never the standing frame 0.
+    #[test]
+    fn walk_cycle_skips_standing_frame() {
+        let f: Vec<usize> = (0..14).map(|t| super::walk_frame(t, 13)).collect();
+        assert_eq!(f, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 1, 2]);
+        assert_eq!(super::walk_frame(5, 1), 0);
+    }
+}

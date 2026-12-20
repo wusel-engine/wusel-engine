@@ -1,0 +1,517 @@
+//! Client side of the military: fog of war for the local player, cosmetic
+//! missiles and angels from `Game::mil.events`, and the unit selection.
+
+use wusel_game::entity::{Id, Kind};
+use wusel_game::fog::Fog;
+use wusel_game::game::Game;
+use wusel_game::grid::Pos;
+use wusel_game::military::MilEvent;
+use wusel_game::vehicle::VehEvent;
+
+/// A missile in flight (cosmetic).
+pub struct Missile {
+    pub from: Pos,
+    pub to: Pos,
+    pub start: u32,
+    pub ticks: u32,
+    pub kind: u8,
+    /// Missile kind of the original (`wusel_game::military::missile`).
+    pub missile: u8,
+}
+
+/// Look of a missile kind: effect id (job of set 6, ids ≥ 100 → set
+/// 37), Y offset, arc, time scale, size, 16-way direction, animated
+/// (frame = t mod frames).
+pub struct MissileLook {
+    pub effect: u16,
+    pub y_off: f32,
+    pub arc: f32,
+    pub time: f32,
+    pub size: f32,
+    pub dir16: bool,
+    pub animated: bool,
+}
+
+pub fn missile_look(kind: u8) -> Option<MissileLook> {
+    let l = |effect, y_off, arc, time, size, dir16, animated| {
+        Some(MissileLook {
+            effect,
+            y_off,
+            arc,
+            time,
+            size,
+            dir16,
+            animated,
+        })
+    };
+    match kind {
+        0 => l(1, -42.0, 0.10, 0.05, 50.0, true, false),
+        1 => l(84, -32.0, 0.05, 0.05, 30.0, true, false),
+        2 => l(9, -30.0, 0.15, 0.04, 90.0, false, true),
+        3 => l(5, -20.0, 0.125, 0.04, 90.0, false, true),
+        4 => l(10, -20.0, 0.125, 0.04, 90.0, false, true),
+        5 => l(19, 0.0, 0.0, 0.05, 0.0, false, false),
+        7 => l(65, -42.0, 0.10, 0.05, 50.0, false, false),
+        8 => l(113, -42.0, 0.10, 0.05, 50.0, false, false),
+        9 => l(112, -42.0, 0.10, 0.05, 50.0, false, false),
+        10 => l(107, -42.0, 0.10, 0.05, 50.0, true, true),
+        _ => None, // 6: Thor's hammer, an effect at the target
+    }
+}
+
+/// A missile's path in world pixels.
+#[derive(Clone, Copy, Debug)]
+pub struct Flight {
+    pub start: [f32; 2],
+    pub v: [f32; 2],
+    pub k: f32,
+    /// Travel ticks N (lands at t = N; drawn for t < N + 1).
+    pub n: u32,
+    /// 16-way sprite direction.
+    pub dir: usize,
+}
+
+impl Flight {
+    pub fn new(look: &MissileLook, a: [f32; 2], b: [f32; 2]) -> Flight {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len = (d[0] * d[0] + d[1] * d[1]).sqrt();
+        let dir = if look.dir16 && len > 0.0 {
+            let phi = d[1].atan2(d[0]).to_degrees();
+            (((phi - 123.75).rem_euclid(360.0)) / 22.5) as usize % 16
+        } else {
+            0
+        };
+        let flight = len - 2.0 * look.size;
+        if len <= 0.0 || flight <= 0.0 {
+            return Flight {
+                start: [a[0], a[1] + look.y_off],
+                v: [0.0; 2],
+                k: 0.0,
+                n: 0,
+                dir,
+            };
+        }
+        let u = [d[0] / len, d[1] / len];
+        let n = ((look.time * flight) as u32).max(1);
+        let h = look.arc * flight;
+        let nf = n as f32;
+        Flight {
+            start: [a[0] + u[0] * look.size, a[1] + u[1] * look.size + look.y_off],
+            v: [u[0] * flight / nf, u[1] * flight / nf - 4.0 * h / nf],
+            k: 4.0 * h / (nf * nf),
+            n,
+            dir,
+        }
+    }
+
+    /// Position at time `t` (ticks since the start, 0..=N).
+    pub fn at(&self, t: f32) -> [f32; 2] {
+        [
+            self.start[0] + self.v[0] * t,
+            self.start[1] + self.v[1] * t + self.k * t * t,
+        ]
+    }
+}
+
+/// An angel rising from a dead unit (cosmetic).
+pub struct Angel {
+    pub at: Pos,
+    pub owner: u8,
+    pub angel: u8,
+    pub start: u32,
+}
+
+/// Ticks per frame of an angel's rise; it plays once and is gone after
+/// its last frame (scene.rs).
+pub const ANGEL_FRAME_TICKS: usize = 2;
+/// Ticks an angel is kept at most (longer than any angel sequence).
+pub const ANGEL_TICKS: u32 = 40;
+
+/// A one-shot animation from the effect set (impact, destroyed vehicle).
+pub struct Effect {
+    pub at: Pos,
+    /// `EFFECT_*` id (= job of the effect gfx set).
+    pub effect: u16,
+    pub start: u32,
+}
+
+/// Effect ids used by the client.
+pub mod fx {
+    pub const IMPACT_GROUND: u16 = 2;
+    pub const IMPACT_WATER: u16 = 3;
+    pub const IMPACT_HOUSE: u16 = 4;
+    pub const DESTROYSMALL: u16 = 63;
+    pub const IMPACT_SHIP: u16 = 85;
+    /// The Viking war machine's shot (kind 6).
+    pub const THORSHAMMER: u16 = 23;
+    pub const MAGIC_PILE: u16 = 51;
+    pub const MAGIC_SETTLER: u16 = 55;
+    pub const CRUSHBIG: u16 = 60;
+    pub const DARKSMOKE: u16 = 67;
+    pub const SLAVEFX: u16 = 76;
+    pub const MUSHROOMFARM_CRASH: u16 = 77;
+    pub const DARKFLAME: u16 = 78;
+    /// Add-on effects (ids 100–115 = jobs 0–15 of set 36/37).
+    pub const KOPTER_EXPLODE: u16 = 114;
+}
+
+/// Sound ids.
+pub mod snd {
+    pub const IMPACT_TARGET: u16 = 85;
+    pub const IMPACT_WATER: u16 = 86;
+    pub const CRUSH_SMALL: u16 = 88;
+    pub const WARMACHINE: u16 = 103;
+    pub const THUNDER: u16 = 51;
+    pub const TELEPORT: u16 = 63;
+    pub const CRUSH_BIG: u16 = 89;
+    pub const SLAVE: u16 = 93;
+    pub const DARKDRY: u16 = 97;
+    pub const KOPTER_TURN: u16 = 99;
+    pub const KOPTER_ROTOR: u16 = 100;
+    pub const KOPTER_EXPLODE: u16 = 101;
+}
+
+/// Ticks between repeats of the manakopter's rotor sound (3.6 s).
+const ROTOR_TICKS: u32 = 51;
+
+pub struct MilView {
+    pub fog: Option<Fog>,
+    pub fog_on: bool,
+    pub missiles: Vec<Missile>,
+    pub angels: Vec<Angel>,
+    /// Impact and destruction animations.
+    pub effects: Vec<Effect>,
+    /// Positional sounds raised by events (played by the scene).
+    pub sounds: Vec<(u16, Pos)>,
+    /// Own vehicles finished at a workshop (type, cell): messages.
+    pub built: Vec<(u8, Pos)>,
+    /// Foundation-cart morph refused for the local player: missing good, cart cell.
+    pub cart_short: Vec<(u8, Pos)>,
+    /// Manakopters in flight: id → tick of the last rotor sound.
+    kopters: std::collections::BTreeMap<Id, u32>,
+    /// Temple strikes in flight (cosmetic bolts): from, to, start.
+    pub strikes: Vec<(Pos, Pos, u32)>,
+    /// Selected own units, specialists or vehicles.
+    pub selected: Vec<Id>,
+    /// Selection rectangle being dragged (window pixels x0, y0, x1, y1).
+    pub drag_box: Option<[f32; 4]>,
+    last_tick: u32,
+}
+
+impl MilView {
+    pub fn new(g: &Game, player: u8) -> Self {
+        let fog_on = std::env::var_os("WUSEL_NO_FOG").is_none();
+        MilView {
+            fog: fog_on.then(|| Fog::new(g, player)),
+            fog_on,
+            missiles: Vec::new(),
+            angels: Vec::new(),
+            effects: Vec::new(),
+            sounds: Vec::new(),
+            kopters: Default::default(),
+            built: Vec::new(),
+            cart_short: Vec::new(),
+            strikes: Vec::new(),
+            selected: Vec::new(),
+            drag_box: None,
+            last_tick: g.tick,
+        }
+    }
+
+    /// After every simulated tick.
+    pub fn on_tick(&mut self, g: &Game, player: u8) {
+        if g.tick < self.last_tick
+            || self
+                .fog
+                .as_ref()
+                .is_some_and(|f| f.shown.len() != g.world.cells())
+        {
+            // a savegame was loaded
+            self.fog = self.fog_on.then(|| Fog::new(g, player));
+            self.missiles.clear();
+            self.angels.clear();
+            self.effects.clear();
+            self.selected.clear();
+        }
+        self.last_tick = g.tick;
+        if let Some(f) = self.fog.as_mut() {
+            f.update(g);
+        }
+        for ev in &g.mil.events {
+            match *ev {
+                MilEvent::Missile {
+                    from,
+                    to,
+                    start,
+                    kind,
+                    missile,
+                } => {
+                    // war machines / warships: the hit lands 10 + distance ticks
+                    // after the launch, Viking lightning at once
+                    let ticks = match kind {
+                        8 | 10 => {
+                            if shooter_tribe(g, from) == Some(1) {
+                                1
+                            } else {
+                                10 + from.dist(to) as u32
+                            }
+                        }
+                        _ => match missile_look(missile) {
+                            Some(look) if g.world.inside(from) && g.world.inside(to) => {
+                                let hp = |p: Pos| {
+                                    crate::landscape::point_pos(
+                                        p.x as u32,
+                                        p.y as u32,
+                                        g.world.height[g.world.idx(p)],
+                                    )
+                                };
+                                Flight::new(&look, hp(from), hp(to)).n + 1
+                            }
+                            _ => 1,
+                        },
+                    };
+                    self.missiles.push(Missile {
+                        from,
+                        to,
+                        start,
+                        ticks,
+                        kind,
+                        missile,
+                    });
+                }
+                MilEvent::Died { at, owner, angel } if angel > 0 => {
+                    self.angels.push(Angel {
+                        at,
+                        owner,
+                        angel,
+                        start: g.tick,
+                    });
+                }
+                _ => {}
+            }
+        }
+        let t = g.tick;
+        // war-machine / warship missiles that land now: impact animation and sound
+        for m in &self.missiles {
+            if matches!(m.kind, 8 | 10) && m.start + m.ticks == t + 1 && g.world.inside(m.to) {
+                let i = g.world.idx(m.to);
+                let water = wusel_game::world::ground::is_water(g.world.ground[i]);
+                let o = g.world.map_obj[i];
+                let target = g.entities.get(o).filter(|e| e.alive && o >= 7);
+                let (effect, sound) = match target.map(|e| &e.kind) {
+                    Some(Kind::Vehicle(v)) if wusel_game::vehicle::is_ship(v.vtype) => {
+                        (fx::IMPACT_SHIP, snd::IMPACT_WATER)
+                    }
+                    Some(Kind::Building(_)) => (fx::IMPACT_HOUSE, snd::IMPACT_TARGET),
+                    _ if water => (fx::IMPACT_WATER, snd::IMPACT_WATER),
+                    _ => (fx::IMPACT_GROUND, snd::IMPACT_TARGET),
+                };
+                let effect = if m.ticks == 1 { fx::THORSHAMMER } else { effect };
+                let sound = if m.ticks == 1 { snd::THUNDER } else { sound };
+                self.effects.push(Effect {
+                    at: m.to,
+                    effect,
+                    start: t,
+                });
+                self.sounds.push((sound, m.to));
+            }
+        }
+        for ev in &g.veh.events {
+            match *ev {
+                VehEvent::Fired { at, .. } => self.sounds.push((snd::WARMACHINE, at)),
+                VehEvent::Built { id, owner, vtype } if owner == player => {
+                    if let Some(e) = g.entities.get(id) {
+                        self.built.push((vtype, e.pos));
+                    }
+                }
+                VehEvent::FoundationShort { owner, at, good } if owner == player => {
+                    self.cart_short.push((good, at));
+                }
+                VehEvent::Destroyed { at, vtype, .. } => {
+                    let ship = wusel_game::vehicle::is_ship(vtype);
+                    self.effects.push(Effect {
+                        at,
+                        effect: if ship {
+                            fx::IMPACT_WATER
+                        } else {
+                            fx::DESTROYSMALL
+                        },
+                        start: t,
+                    });
+                    self.sounds.push((
+                        if ship {
+                            snd::IMPACT_WATER
+                        } else {
+                            snd::CRUSH_SMALL
+                        },
+                        at,
+                    ));
+                }
+                _ => {}
+            }
+        }
+        self.dark_events(g);
+        self.effects.retain(|e| t < e.start + EFFECT_TICKS);
+        self.strikes.retain(|s| t < s.2 + STRIKE_TICKS);
+        self.sounds.truncate(32);
+        self.missiles.retain(|m| t < m.start + m.ticks);
+        self.angels.retain(|a| t < a.start + ANGEL_TICKS);
+        // drop dead or no longer selectable units
+        self.selected.retain(|&id| selectable(g, player, id));
+    }
+
+    /// Dark Tribe events (dark/mod.rs `DarkEvent`) as effects and sounds;
+    /// the manakopter's engine sounds.
+    fn dark_events(&mut self, g: &Game) {
+        use wusel_game::dark::DarkEvent;
+        let t = g.tick;
+        let fx = |at: Pos, effect: u16, sound: Option<u16>, me: &mut Self| {
+            me.effects.push(Effect {
+                at,
+                effect,
+                start: t,
+            });
+            if let Some(s) = sound {
+                me.sounds.push((s, at));
+            }
+        };
+        for ev in g.dark.events.clone() {
+            match ev {
+                DarkEvent::Enslaved { at, .. } => fx(at, fx::SLAVEFX, Some(snd::SLAVE), self),
+                DarkEvent::Spell { spell: 2, at, .. } => {
+                    fx(at, fx::DARKSMOKE, Some(snd::DARKDRY), self)
+                }
+                DarkEvent::Spell { spell: 7, at, .. } => {
+                    fx(at, fx::MAGIC_PILE, Some(snd::TELEPORT), self)
+                }
+                DarkEvent::Strike { from, to } => {
+                    self.strikes.push((from, to, t));
+                    fx(to, fx::DARKFLAME, Some(snd::DARKDRY), self);
+                }
+                DarkEvent::Collapsed { btype, at, .. } => {
+                    let e = if btype == wusel_game::dark::bt::MUSHROOM_FARM {
+                        fx::MUSHROOMFARM_CRASH
+                    } else {
+                        fx::CRUSHBIG
+                    };
+                    fx(at, e, Some(snd::CRUSH_BIG), self)
+                }
+                DarkEvent::Mana { at, .. } => fx(at, fx::MAGIC_PILE, None, self),
+                DarkEvent::Produced { at, .. } => fx(at, fx::MAGIC_SETTLER, None, self),
+                DarkEvent::KopterDestroyed { at } => {
+                    fx(at, fx::KOPTER_EXPLODE, Some(snd::KOPTER_EXPLODE), self)
+                }
+                _ => {}
+            }
+        }
+        // engine: turn sound when taking off, rotor while flying
+        let mut flying = std::collections::BTreeMap::new();
+        for (&id, k) in &g.dark.kopters {
+            let Some(e) = g.entities.get(id).filter(|e| e.alive && e.uid == k.uid) else {
+                continue;
+            };
+            if k.landed || k.dest.is_none() {
+                continue;
+            }
+            let last = match self.kopters.get(&id) {
+                None => {
+                    self.sounds.push((snd::KOPTER_TURN, e.pos));
+                    t
+                }
+                Some(&l) if t >= l + ROTOR_TICKS => {
+                    self.sounds.push((snd::KOPTER_ROTOR, e.pos));
+                    t
+                }
+                Some(&l) => l,
+            };
+            flying.insert(id, last);
+        }
+        self.kopters = flying;
+    }
+
+    /// Fog value 0..7 at a cell (0 everywhere without fog).
+    pub fn fog_at(&self, p: Pos) -> u8 {
+        self.fog.as_ref().map_or(0, |f| f.value(p))
+    }
+}
+
+/// Longest effect animation kept (ticks).
+pub const EFFECT_TICKS: u32 = 48;
+/// Flight time of a temple strike bolt (the damage lands 6..21 ticks later).
+pub const STRIKE_TICKS: u32 = 6;
+
+/// Tribe of the vehicle standing on a cell (missile source).
+fn shooter_tribe(g: &Game, p: Pos) -> Option<u8> {
+    if !g.world.inside(p) {
+        return None;
+    }
+    let e = g.entities.get(g.world.map_obj[g.world.idx(p)])?;
+    matches!(e.kind, Kind::Vehicle(_)).then_some(e.tribe)
+}
+
+/// What a selection consists of (one kind at a time).
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum SelKind {
+    Units,
+    Specialists,
+    Vehicles,
+    /// The Dark Tribe's manakopter.
+    Kopter,
+}
+
+/// An own soldier/priest that can be selected and ordered.
+pub fn selectable_unit(g: &Game, player: u8, id: Id) -> bool {
+    g.entities
+        .get(id)
+        .is_some_and(|e| e.alive && e.owner == player && matches!(e.kind, Kind::Settler(_)))
+        && g.unit(id)
+            .is_some_and(|u| !u.inside && !u.guard && u.recruit.is_none())
+}
+
+/// An own specialist (geologist, pioneer, thief, saboteur, gardener)
+/// standing on the map.
+pub fn selectable_specialist(g: &Game, player: u8, id: Id) -> bool {
+    g.entities.get(id).is_some_and(|e| {
+        e.alive
+            && e.owner == player
+            && matches!(&e.kind, Kind::Settler(s)
+                if s.visible && (wusel_game::specialists::is_specialist(s.stype)
+                    || s.stype == wusel_game::dark::DARK_GARDENER))
+    }) && g.on_map(id)
+}
+
+/// An own finished vehicle on the map (not aboard a ferry).
+pub fn selectable_vehicle(g: &Game, player: u8, id: Id) -> bool {
+    g.entities.get(id).is_some_and(|e| {
+        e.alive
+            && e.owner == player
+            && matches!(&e.kind, Kind::Vehicle(v) if v.ready() && v.aboard == 0)
+    })
+}
+
+/// An own manakopter (Dark Tribe).
+pub fn selectable_kopter(g: &Game, player: u8, id: Id) -> bool {
+    g.entities.get(id).is_some_and(|e| {
+        e.alive && e.owner == player && g.dark.kopters.get(&id).is_some_and(|k| k.uid == e.uid)
+    })
+}
+
+/// Kind of a selectable entity.
+pub fn sel_kind(g: &Game, player: u8, id: Id) -> Option<SelKind> {
+    if selectable_unit(g, player, id) {
+        Some(SelKind::Units)
+    } else if selectable_vehicle(g, player, id) {
+        Some(SelKind::Vehicles)
+    } else if selectable_specialist(g, player, id) {
+        Some(SelKind::Specialists)
+    } else if selectable_kopter(g, player, id) {
+        Some(SelKind::Kopter)
+    } else {
+        None
+    }
+}
+
+/// An own unit, specialist or vehicle that can be selected and ordered.
+pub fn selectable(g: &Game, player: u8, id: Id) -> bool {
+    sel_kind(g, player, id).is_some()
+}

@@ -1,0 +1,53 @@
+//! The game simulation: deterministic, integer-only, no rendering.
+//! The rules of the original game.
+
+pub mod ai;
+pub mod animals;
+pub mod axe;
+pub mod barracks;
+pub mod build;
+pub mod combat;
+pub mod crops;
+pub mod dark;
+pub mod eco;
+pub mod entity;
+pub mod ferry;
+pub mod foundation;
+pub mod fog;
+pub mod game;
+pub mod grid;
+pub mod ids;
+pub mod job;
+pub mod magic;
+pub mod military;
+pub mod nature;
+pub mod orders;
+pub mod path;
+pub mod production;
+pub mod rng;
+pub mod randmap;
+pub mod rules;
+pub mod sched;
+pub mod save_layout;
+pub mod script;
+pub mod script_api;
+pub mod specialists;
+pub mod spells;
+pub mod squad;
+pub mod storage;
+pub mod territory;
+pub mod tiling;
+pub mod tower;
+pub mod trade;
+pub mod vehicle;
+pub mod walk;
+pub mod workshop;
+pub mod world;
+
+/// Version of the serialized game state (savegames, network snapshots).
+/// The state is stored with bincode, which has no field names, so every
+/// layout is kept as a schema (`layouts/`, `save_layout.rs`) and older
+/// saves are converted on loading. Raise this with every change to a
+/// serialized type (`tests/save_format.rs` fails until you do).
+/// 0 = written without a version (up to 0.2.22), 2 = from 0.2.17.
+pub const SAVE_FORMAT: u32 = 3;

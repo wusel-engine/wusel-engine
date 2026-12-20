@@ -1,0 +1,400 @@
+//! Android: the game in a NativeActivity (`main`, called by the
+//! `android_main` of `android/`, which builds `libwusel_engine.so`).
+//!
+//! The game data is the player's own install, copied to the device. Looked for
+//! in the app's own external folder (`Android/data/<package>/files/S4`, needs no
+//! permission) and in a few shared-storage folders (need "all files access").
+
+use std::path::{Path, PathBuf};
+use winit::platform::android::EventLoopBuilderExtAndroid;
+use winit::platform::android::activity::AndroidApp;
+
+/// Where the game data may be (first match wins).
+pub fn data_candidates() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    if let Some(ext) = std::env::var_os("WUSEL_EXTERNAL").map(PathBuf::from) {
+        v.push(ext.join("S4"));
+        v.push(ext.clone());
+    }
+    for d in ["WuselEngine", "Wusel Engine", "S4", "Download/S4", "Download/WuselEngine", "Settlers4"] {
+        v.push(Path::new("/storage/emulated/0").join(d));
+    }
+    v.extend(crate::platform::get().data_folders());
+    v
+}
+
+fn looks_like_install(p: &Path) -> bool {
+    p.join("Gfx").is_dir() && p.join("Map").is_dir()
+}
+
+/// Point `WUSEL_DATA` at the first folder that holds the game; false if none.
+/// A folder that also holds `S4_Main.exe` wins over one without it.
+pub fn locate_data() -> bool {
+    let found: Vec<PathBuf> = data_candidates().into_iter().filter(|p| looks_like_install(p)).collect();
+    let best = found
+        .iter()
+        .find(|p| wusel_formats::install::exe_path(p).is_some())
+        .or(found.first())
+        .cloned();
+    match best {
+        Some(p) => {
+            log::info!("game data: {}", p.display());
+            // SAFETY: called on the main thread before game threads read it
+            // (audio/network threads only start after the data was found).
+            unsafe { std::env::set_var("WUSEL_DATA", &p) };
+            true
+        }
+        None => false,
+    }
+}
+
+/// The game data was found but `S4_Main.exe` is not in it: the interface
+/// reads the names of its texts and buttons from the executable, so without
+/// it tabs, build buttons and many texts do not work.
+pub fn exe_missing() -> Option<PathBuf> {
+    let d = PathBuf::from(std::env::var_os("WUSEL_DATA")?);
+    wusel_formats::install::exe_path(&d).is_none().then_some(d)
+}
+
+/// Run the game in the activity of `app` (a platform's own `android_main`
+/// installs its `Platform` first, then calls this).
+pub fn main(app: AndroidApp) {
+    android_logger::init_once(
+        android_logger::Config::default()
+            .with_max_level(log::LevelFilter::Info)
+            .with_tag("wusel-engine")
+            .with_filter(
+                android_logger::FilterBuilder::new()
+                    .parse("info,wgpu_core=warn,wgpu_hal=warn,naga=warn,symphonia_bundle_mp3=warn")
+                    .build(),
+            ),
+    );
+    crate::crash::install();
+    let _ = APP.set(app.clone());
+    // SAFETY: still single-threaded here.
+    unsafe {
+        if let Some(p) = app.internal_data_path() {
+            std::env::set_var("WUSEL_HOME", &p);
+            std::env::set_var("HOME", &p);
+        }
+        if let Some(p) = app.external_data_path() {
+            std::env::set_var("WUSEL_EXTERNAL", &p);
+        }
+    }
+    // the platform's start (a launcher's extras become arguments)
+    let launch_args = crate::platform::get().android_start();
+    crate::platform::get().init();
+    locate_data();
+    let el = match winit::event_loop::EventLoop::builder()
+        .with_android_app(app)
+        .build()
+    {
+        Ok(el) => el,
+        Err(e) => {
+            log::error!("event loop: {e}");
+            crate::crash::report("failed to start", &format!("event loop: {e}"));
+            return;
+        }
+    };
+    log::info!("vanilla mode: {}", crate::vanilla());
+    // a downloaded update goes to the system installer; then look for the next
+    crate::updater::android_install();
+    crate::updater::start();
+    let args = match crate::parse_args_from(launch_args.into_iter()) {
+        Ok(a) => a,
+        Err(e) => {
+            log::error!("{e:#}");
+            return;
+        }
+    };
+    if let Err(e) = crate::run_window(el, args) {
+        log::error!("{e:#}");
+        crate::crash::report(&format!("failed to start: {e}"), &format!("{e:#}"));
+    }
+    quit();
+}
+
+/// Leave the app for good (Exit, or Back on the main menu). Android keeps the
+/// process alive after `android_main` returns and calls it again on the next
+/// launch, where winit refuses a second event loop ("EventLoop can't be
+/// recreated"). So close the activity and its task, then end the process: the
+/// next launch starts fresh.
+pub fn quit() {
+    with_activity(|env, activity| {
+        env.call_method(activity, jni::jni_str!("finishAndRemoveTask"), jni::jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+    // give the system a moment to take the window down; a pending crash
+    // report is sent on its own thread
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    std::process::exit(0);
+}
+
+// ---- Java side (JNI): launcher extras, system settings -------------------
+
+use jni::objects::{JObject, JObjectArray, JString, JValue};
+use jni::{Env, JavaVM};
+
+/// The application's package name.
+pub fn package() -> String {
+    static P: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    P.get_or_init(|| {
+        with_activity(|env, activity| {
+            let s = env.call_method(activity, jni::jni_str!("getPackageName"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+            let s = unsafe { JString::from_raw(env, s.into_raw()) };
+            s.try_to_string(env)
+        })
+        .unwrap_or_default()
+    })
+    .clone()
+}
+
+/// Run `f` with the activity (JNI).
+pub fn with_activity<T>(
+    f: impl for<'j> FnOnce(&mut Env<'j>, &JObject<'j>) -> jni::errors::Result<T>,
+) -> Option<T> {
+    // ndk-context holds the Application (android-activity 0.6), not the
+    // activity: take the activity from the AndroidApp
+    let Some(app) = APP.get() else {
+        log::warn!("jni: no activity yet");
+        return None;
+    };
+    let ptr = app.activity_as_ptr();
+    let ctx = ndk_context::android_context();
+    // SAFETY: android-activity put the VM into ndk-context; `ptr` is its
+    // global reference to the activity, valid while the AndroidApp lives.
+    let vm = unsafe { JavaVM::from_raw(ctx.vm().cast()) };
+    let r = vm.attach_current_thread(|env: &mut Env<'_>| {
+        let activity = unsafe { JObject::from_raw(env, ptr as jni::sys::jobject) };
+        let r = f(env, &activity);
+        // the activity reference is global and not ours to delete
+        let _ = activity.into_raw();
+        if r.is_err() {
+            // a Java exception must not stay pending
+            let _ = env.exception_clear();
+        }
+        r
+    });
+    match r {
+        Ok(v) => Some(v),
+        Err(e) => {
+            log::warn!("jni: {e}");
+            None
+        }
+    }
+}
+
+/// A string extra of an intent.
+pub fn string_extra(env: &mut Env<'_>, intent: &JObject<'_>, name: &str) -> jni::errors::Result<Option<String>> {
+    let key = env.new_string(name)?;
+    let v = env
+        .call_method(
+            intent,
+            jni::jni_str!("getStringExtra"),
+            jni::jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+            &[JValue::Object(&key)],
+        )?
+        .l()?;
+    if v.is_null() {
+        return Ok(None);
+    }
+    let s = unsafe { JString::from_raw(env, v.into_raw()) };
+    Ok(Some(s.try_to_string(env)?))
+}
+
+/// A string-array extra of the activity's current intent.
+pub fn string_array_extra(name: &str) -> Vec<String> {
+    with_activity(|env, activity| {
+        let intent = env
+            .call_method(activity, jni::jni_str!("getIntent"), jni::jni_sig!("()Landroid/content/Intent;"), &[])?
+            .l()?;
+        if intent.is_null() {
+            return Ok(Vec::new());
+        }
+        let key = env.new_string(name)?;
+        let arr = env
+            .call_method(
+                &intent,
+                jni::jni_str!("getStringArrayExtra"),
+                jni::jni_sig!("(Ljava/lang/String;)[Ljava/lang/String;"),
+                &[JValue::Object(&key)],
+            )?
+            .l()?;
+        let mut out = Vec::new();
+        if !arr.is_null() {
+            let arr = unsafe { JObjectArray::<JObject>::from_raw(env, arr.into_raw()) };
+            for i in 0..arr.len(env)? {
+                let s = arr.get_element(env, i)?;
+                if !s.is_null() {
+                    let s = unsafe { JString::from_raw(env, s.into_raw()) };
+                    out.push(s.try_to_string(env)?);
+                }
+            }
+        }
+        Ok(out)
+    })
+    .unwrap_or_default()
+}
+
+/// A string extra of the activity's current intent.
+pub fn intent_string(name: &str) -> Option<String> {
+    with_activity(|env, activity| {
+        let intent = env
+            .call_method(activity, jni::jni_str!("getIntent"), jni::jni_sig!("()Landroid/content/Intent;"), &[])?
+            .l()?;
+        if intent.is_null() {
+            return Ok(None);
+        }
+        string_extra(env, &intent, name)
+    })
+    .flatten()
+}
+
+/// The activity got a new intent while running (`onNewIntent` in
+/// `MainActivity.java`); checked at most a few times a second.
+pub fn take_new_intent() -> bool {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    {
+        let mut last = LAST.lock().unwrap();
+        if last.is_some_and(|t| t.elapsed() < Duration::from_millis(400)) {
+            return false;
+        }
+        *last = Some(Instant::now());
+    }
+    with_activity(|env, activity| env.call_method(activity, jni::jni_str!("takeNewIntent"), jni::jni_sig!("()Z"), &[])?.z())
+        .unwrap_or(false)
+}
+
+/// Start again in a fresh process with the launcher's new intent (winit
+/// cannot make a second event loop in this one): `MainActivity` hands it
+/// to `Restarter` (its own process), which ends this one and starts us.
+pub fn restart() {
+    let asked = with_activity(|env, activity| {
+        env.call_method(activity, jni::jni_str!("restartWithIntent"), jni::jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+    if asked.is_some() {
+        // Restarter ends this process
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        log::warn!("restart: still running, leaving instead");
+    }
+    quit();
+}
+
+/// Open the system page where the player allows "All files access" for us
+/// (to read game data outside Android/data, e.g. Download/S4).
+pub fn open_all_files_settings() {
+    with_activity(|env, activity| {
+        let action = env.new_string("android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION")?;
+        let uri_s = env.new_string(format!("package:{}", package()))?;
+        let uri = env
+            .call_static_method(
+                jni::jni_str!("android/net/Uri"),
+                jni::jni_str!("parse"),
+                jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                &[JValue::Object(&uri_s)],
+            )?
+            .l()?;
+        let intent = env.new_object(
+            jni::jni_str!("android/content/Intent"),
+            jni::jni_sig!("(Ljava/lang/String;Landroid/net/Uri;)V"),
+            &[JValue::Object(&action), JValue::Object(&uri)],
+        )?;
+        env.call_method(
+            activity,
+            jni::jni_str!("startActivity"),
+            jni::jni_sig!("(Landroid/content/Intent;)V"),
+            &[JValue::Object(&intent)],
+        )?;
+        Ok(())
+    });
+}
+
+/// Android 11+ and the player has not allowed "All files access" yet.
+pub fn needs_all_files_access() -> bool {
+    with_activity(|env, _| {
+        let sdk = env
+            .get_static_field(
+                jni::jni_str!("android/os/Build$VERSION"),
+                jni::jni_str!("SDK_INT"),
+                jni::jni_sig!("I"),
+            )?
+            .i()?;
+        if sdk < 30 {
+            return Ok(false);
+        }
+        let ok = env
+            .call_static_method(
+                jni::jni_str!("android/os/Environment"),
+                jni::jni_str!("isExternalStorageManager"),
+                jni::jni_sig!("()Z"),
+                &[],
+            )?
+            .z()?;
+        Ok(!ok)
+    })
+    .unwrap_or(false)
+}
+
+/// The app's cache folder (downloaded updates go there for the installer).
+pub fn cache_dir() -> Option<PathBuf> {
+    with_activity(|env, activity| {
+        let f = env.call_method(activity, jni::jni_str!("getCacheDir"), jni::jni_sig!("()Ljava/io/File;"), &[])?.l()?;
+        let p = env.call_method(&f, jni::jni_str!("getAbsolutePath"), jni::jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let p = unsafe { JString::from_raw(env, p.into_raw()) };
+        Ok(PathBuf::from(p.try_to_string(env)?))
+    })
+}
+
+/// Ask the system to install `name` from the cache's `updates` folder
+/// (`UpdateFiles.install` in the app's Java code; the player confirms).
+pub fn install_update(name: &str) {
+    with_activity(|env, activity| {
+        let pkg = package().replace('.', "/");
+        let class = env.find_class(jni::strings::JNIString::from(format!("{pkg}/UpdateFiles")))?;
+        let n = env.new_string(name)?;
+        env.call_static_method(
+            class,
+            jni::jni_str!("install"),
+            jni::jni_sig!("(Landroid/app/Activity;Ljava/lang/String;)V"),
+            &[JValue::Object(activity), JValue::Object(&n)],
+        )?;
+        Ok(())
+    });
+}
+
+static APP: std::sync::OnceLock<AndroidApp> = std::sync::OnceLock::new();
+
+/// Show or hide the on-screen keyboard (a text field has the focus). Not
+/// as an "implicit" request (what winit's `set_ime_allowed` asks for): IMEs
+/// often ignore those for a NativeActivity's view.
+pub fn soft_keyboard(show: bool) {
+    let Some(app) = APP.get() else { return };
+    if show {
+        app.show_soft_input(false);
+    } else {
+        app.hide_soft_input(false);
+    }
+}
+
+/// A short tick under the finger (follows the system's touch feedback setting).
+pub fn haptic_tick() {
+    with_activity(|env, activity| {
+        let window = env
+            .call_method(activity, jni::jni_str!("getWindow"), jni::jni_sig!("()Landroid/view/Window;"), &[])?
+            .l()?;
+        let view = env
+            .call_method(&window, jni::jni_str!("getDecorView"), jni::jni_sig!("()Landroid/view/View;"), &[])?
+            .l()?;
+        // HapticFeedbackConstants.VIRTUAL_KEY = 1
+        env.call_method(
+            &view,
+            jni::jni_str!("performHapticFeedback"),
+            jni::jni_sig!("(I)Z"),
+            &[JValue::Int(1)],
+        )?;
+        Ok(())
+    });
+}

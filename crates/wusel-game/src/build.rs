@@ -1,0 +1,1049 @@
+//! Buildings: placement, construction sites, finished buildings and their
+//! piles.
+
+use crate::entity::{Activity, Building, Id, Kind, PileRole, RoleState, Site};
+use crate::game::Game;
+use crate::grid::{DIRS, Pos};
+use crate::ids::{good, house, settler};
+use crate::world::{cost, flag, ground};
+use wusel_formats::gamedata::BuildingInfo;
+
+/// Levelling slots per player.
+pub const MAX_LEVELLING_SITES: u16 = 30;
+/// Site update interval.
+const SITE_TICKS: u32 = 15;
+const WORK_PER_UNIT: u32 = 200;
+
+/// Result of a placement check.
+pub struct BuildCheck {
+    /// 1 (flat) .. 8 (much levelling).
+    pub level: u8,
+    pub cost: u32,
+    /// Cells whose height must change and their targets.
+    pub dig: Vec<(Pos, u8)>,
+}
+
+fn is_mine(info: &BuildingInfo) -> bool {
+    info.house_kind == house::MINE
+}
+
+/// Map object type of a construction-site stake (`OBJECT_PEG01`).
+const STAKE: u16 = 123;
+
+fn cells(info: &BuildingInfo, m: &wusel_formats::gamedata::Mask, at: Pos) -> Vec<Pos> {
+    m.cells(info.hotspot)
+        .map(|(dx, dy)| at.offset(dx, dy))
+        .collect()
+}
+
+fn level_of(c: u32) -> u8 {
+    match c {
+        0..40 => 1,
+        40..90 => 2,
+        90..150 => 3,
+        150..220 => 4,
+        220..300 => 5,
+        300..390 => 6,
+        390..490 => 7,
+        _ => 8,
+    }
+}
+
+impl Game {
+    pub fn building_info(&self, tribe: u8, btype: u16) -> Option<BuildingInfo> {
+        self.rules()
+            .data
+            .buildings
+            .get(tribe as usize)?
+            .get(&(btype as i32))
+            .cloned()
+    }
+
+    /// Whether `btype` can be built at `at` for `player`.
+    pub fn check_build(&self, player: u8, btype: u16, at: Pos) -> Option<BuildCheck> {
+        let tribe = self.tribe_of(player);
+        if tribe == crate::military::DARK_TRIBE {
+            return self.check_build_dark(player, btype, at);
+        }
+        let info = self.building_info(tribe, btype)?;
+        let w = &self.world;
+        let n = w.size;
+        if at.x < 16 || at.y < 16 || at.x >= n - 16 || at.y >= n - 16 {
+            return None;
+        }
+        // ports and shipyards: water masks first (step 2; vehicle.rs)
+        if !info.water.is_empty() && !self.water_check(&info, at) {
+            return None;
+        }
+        let hot = w.idx(at);
+        if w.flags[hot] & flag::PLACEMENT != 0 || w.owner[hot] != player {
+            return None;
+        }
+        let water_building = !info.water.is_empty();
+        let foot = cells(&info, &info.footprint, at);
+        for &c in &foot {
+            if !w.inside(c) {
+                return None;
+            }
+            let i = w.idx(c);
+            if w.flags[i] & flag::PLACEMENT != 0 || w.owner[i] != player {
+                return None;
+            }
+            let g = w.ground[i];
+            if is_mine(&info) {
+                if !(g == 0x11 || (0x20..=0x2F).contains(&g)) {
+                    return None;
+                }
+                if g != 0x20 && DIRS.iter().any(|&(dx, dy)| w.blocked(c.offset(dx, dy))) {
+                    return None;
+                }
+            } else {
+                if g == 0x15 {
+                    return None;
+                }
+                // (ports/shipyards stand on the shore: water neighbours are fine)
+                if g >> 4 == 3
+                    && DIRS.iter().any(|&(dx, dy)| {
+                        let q = c.offset(dx, dy);
+                        w.flag(q, flag::PLACEMENT)
+                            && !(water_building
+                                && w.inside(q)
+                                && ground::is_water(w.ground[w.idx(q)]))
+                    })
+                {
+                    return None;
+                }
+                let class = g >> 4;
+                let ok = match tribe {
+                    0 => matches!(class, 1 | 3),
+                    1 => matches!(class, 1 | 3 | 9),
+                    2 => matches!(class, 1 | 3 | 4),
+                    4 => matches!(class, 1 | 3 | 4 | 9),
+                    _ => matches!(class, 1 | 3),
+                };
+                if !ok {
+                    return None;
+                }
+            }
+        }
+        if is_mine(&info) {
+            return Some(BuildCheck {
+                level: 1,
+                cost: 1,
+                dig: Vec::new(),
+            });
+        }
+        self.levelling(player, &info, at)
+    }
+
+    /// The levelling simulation in a 31×31 window.
+    fn levelling(&self, player: u8, info: &BuildingInfo, at: Pos) -> Option<BuildCheck> {
+        let w = &self.world;
+        const N: i32 = 31;
+        let dig = cells(info, &info.dig, at);
+        if dig.is_empty() {
+            return Some(BuildCheck {
+                level: 1,
+                cost: 1,
+                dig: Vec::new(),
+            });
+        }
+        let sum: u32 = dig.iter().map(|&c| w.height[w.idx(c)] as u32).sum();
+        let h0 = ((sum + dig.len() as u32 / 2) / dig.len() as u32) as i32;
+        let win = |p: Pos| -> Option<usize> {
+            let (i, j) = (p.x - at.x + 15, p.y - at.y + 15);
+            (0..N).contains(&i).then_some(())?;
+            (0..N).contains(&j).then_some((j * N + i) as usize)
+        };
+        let mut h = vec![0i32; (N * N) as usize];
+        let mut orig = vec![0i32; (N * N) as usize];
+        let mut st = vec![0u8; (N * N) as usize];
+        const FIXED: u8 = 100;
+        for j in 0..N {
+            for i in 0..N {
+                let k = (j * N + i) as usize;
+                st[k] = 0;
+                let p = Pos::new(at.x - 15 + i, at.y - 15 + j);
+                if !w.inside(p) {
+                    st[k] = FIXED;
+                    continue;
+                }
+                let c = w.idx(p);
+                h[k] = w.height[c] as i32;
+                orig[k] = h[k];
+                if i == 0 || j == 0 || i == N - 1 || j == N - 1 {
+                    st[k] = FIXED;
+                } else if w.flags[c] & flag::DIG != 0 {
+                    st[k] = FIXED;
+                    for (dx, dy) in DIRS {
+                        let (ni, nj) = (i + dx, j + dy);
+                        if (0..N).contains(&ni) && (0..N).contains(&nj) {
+                            st[(nj * N + ni) as usize] = FIXED;
+                        }
+                    }
+                } else if w.flags[c] & 0x49 != 0 || w.owner[c] != player || w.ground[c] >> 4 == 3 {
+                    st[k] = FIXED;
+                }
+            }
+        }
+        for &c in &dig {
+            let k = win(c)?;
+            h[k] = h0;
+            st[k] = 1;
+        }
+        loop {
+            let mut changed = false;
+            for j in 1..N - 1 {
+                for i in 1..N - 1 {
+                    let k = (j * N + i) as usize;
+                    if st[k] != 1 {
+                        continue;
+                    }
+                    st[k] = FIXED;
+                    let hk = h[k];
+                    // (neighbour offset, low bound, high bound)
+                    let checks = [
+                        ((-1, -1), hk - 5, hk + 7),
+                        ((0, -1), hk - 5, hk + 7),
+                        ((1, 1), hk - 7, hk + 5),
+                        ((0, 1), hk - 7, hk + 5),
+                    ];
+                    for ((dx, dy), lo, hi) in checks {
+                        let nk = ((j + dy) * N + (i + dx)) as usize;
+                        for bound in [lo, hi] {
+                            let violated = if bound == lo { h[nk] < lo } else { h[nk] > hi };
+                            if violated {
+                                if st[nk] == 0 {
+                                    h[nk] = bound;
+                                    st[nk] = 1;
+                                    changed = true;
+                                } else {
+                                    return None;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let mut cost = 0u32;
+        let mut dig_map = Vec::new();
+        for j in 1..N - 1 {
+            for i in 1..N - 1 {
+                let k = (j * N + i) as usize;
+                let d = (h[k] - orig[k]).unsigned_abs();
+                if d > 0 {
+                    cost += d;
+                    dig_map.push((
+                        Pos::new(at.x - 15 + i, at.y - 15 + j),
+                        h[k].clamp(0, 255) as u8,
+                    ));
+                }
+            }
+        }
+        let cost = cost.max(1);
+        Some(BuildCheck {
+            level: level_of(cost),
+            cost,
+            dig: dig_map,
+        })
+    }
+
+    fn new_building(&mut self, player: u8, btype: u16, at: Pos, site: Option<Site>) -> Option<Id> {
+        let tribe = self.tribe_of(player);
+        let info = self.building_info(tribe, btype)?;
+        let b = Building {
+            btype,
+            site,
+            working: true,
+            priority: false,
+            worker: 0,
+            worker_inside: false,
+            role: RoleState::NeedWorker,
+            piles: Vec::new(),
+            work_center: (info.working_pos.0 as i32, info.working_pos.1 as i32),
+            search: [(0, 0); 2],
+            to_release: 0,
+            counter: 0,
+            accept: 0,
+            product: 0,
+            last_product: 0,
+            credits: 0,
+            history: 0,
+            history_len: 0,
+        };
+        let id = self.entities.create(player, tribe, at, Kind::Building(b))?;
+        self.entities.get_mut(id)?.health = info.hitpoints;
+        Some(id)
+    }
+
+    /// Footprint flags for a site or building.
+    fn mark_footprint(&mut self, info: &BuildingInfo, at: Pos, id: Id) {
+        for c in cells(info, &info.footprint, at) {
+            let i = self.world.idx(c);
+            self.world.flags[i] |= flag::BUILDING;
+            if self.world.deco[i] != 0 {
+                self.world.deco[i] = 0;
+                self.world.deco_version += 1;
+                self.world.note_ground(i); // an object on water blocks ships
+            }
+        }
+        let hot = self.world.idx(at);
+        self.world.map_obj[hot] = id;
+    }
+
+    /// Block and repel masks (finished buildings, stage 4 of sites).
+    fn set_blocking(&mut self, info: &BuildingInfo, at: Pos) -> Vec<Pos> {
+        let mut changed = Vec::new();
+        for c in cells(info, &info.block, at) {
+            let i = self.world.idx(c);
+            self.world.flags[i] |= flag::BLOCKED;
+            changed.push(c);
+        }
+        for c in cells(info, &info.repelling, at) {
+            let i = self.world.idx(c);
+            self.world.flags[i] |= flag::REPELLING;
+            self.world.set_move_class(c, cost::REPELLED);
+        }
+        changed
+    }
+
+    /// A finished building placed by the map.
+    pub fn place_finished_building(&mut self, player: u8, btype: u16, at: Pos) -> Option<Id> {
+        let info = self.building_info(self.tribe_of(player), btype)?;
+        let id = self.new_building(player, btype, at, None)?;
+        self.mark_footprint(&info, at, id);
+        let mut changed = self.set_blocking(&info, at);
+        changed.extend(cells(&info, &info.footprint, at));
+        if let Some(t) = self.tiling.as_mut() {
+            t.update(&self.world, &changed);
+        }
+        self.finish_building(id);
+        Some(id)
+    }
+
+    /// Player places a construction site.
+    pub fn place_site(&mut self, player: u8, btype: u16, at: Pos) -> Option<Id> {
+        let tribe = self.tribe_of(player);
+        if tribe == crate::military::DARK_TRIBE {
+            // Dark Tribe buildings are placed finished
+            return self.place_dark_building(player, btype, at);
+        }
+        let info = self.building_info(tribe, btype)?;
+        let check = self.check_build(player, btype, at)?;
+        let levels = check.cost > 1 && !is_mine(&info);
+        if levels {
+            let p = self.player_mut(player)?;
+            if p.levelling_sites >= MAX_LEVELLING_SITES {
+                return None;
+            }
+            p.levelling_sites += 1;
+        }
+        let cost = [
+            info.boards.clamp(0, 255) as u8,
+            info.stone.clamp(0, 255) as u8,
+            info.gold.clamp(0, 255) as u8,
+        ];
+        let level_total: u32 = if levels {
+            check
+                .dig
+                .iter()
+                .map(|&(c, t)| {
+                    (self.world.height[self.world.idx(c)] as i32 - t as i32).unsigned_abs()
+                })
+                .sum()
+        } else {
+            0
+        };
+        let site = Site {
+            stage: if is_mine(&info) { 4 } else { 2 },
+            dig: if levels {
+                check.dig.clone()
+            } else {
+                Vec::new()
+            },
+            level_total,
+            level_left: level_total,
+            max_diggers: ((level_total + 16) / 32 + 1).min(8) as u8,
+            diggers: Vec::new(),
+            builders: Vec::new(),
+            work_total: WORK_PER_UNIT * cost.iter().map(|&c| c as u32).sum::<u32>(),
+            work_done: 0,
+            consumed: [0; 3],
+            cost,
+            piles: [0; 3],
+            digger_came: false,
+        };
+        let id = self.new_building(player, btype, at, Some(site))?;
+        self.mark_footprint(&info, at, id);
+        for &(c, _) in &check.dig {
+            let i = self.world.idx(c);
+            self.world.flags[i] |= flag::DIG;
+        }
+        for c in cells(&info, &info.footprint, at) {
+            let i = self.world.idx(c);
+            if ground::grass_family(self.world.ground[i]) {
+                self.world.ground[i] = ground::DUSTY_PATH;
+                self.world.ground_changed(i);
+            }
+        }
+        self.plant_stakes(&info, at);
+        // material piles next to the flag: boards F+(1,0), stone F+(−1,0), gold F
+        let f = at.offset(info.flag.0, info.flag.1);
+        let spots = [f.offset(1, 0), f.offset(-1, 0), f];
+        let goods = [good::BOARD, good::STONE, good::GOLDBAR];
+        let mut piles = [0; 3];
+        for k in 0..3 {
+            if cost[k] > 0 {
+                piles[k] = self
+                    .create_pile(spots[k], goods[k], 0, PileRole::Site, id)
+                    .unwrap_or(0);
+            }
+        }
+        if let Some(Site { piles: p, .. }) =
+            self.entities.building_mut(id).and_then(|b| b.site.as_mut())
+        {
+            *p = piles;
+        }
+        let blocked: Vec<Pos> = cells(&info, &info.footprint, at);
+        if let Some(t) = self.tiling.as_mut() {
+            t.update(&self.world, &blocked);
+        }
+        self.sched.register(id, 1);
+        Some(id)
+    }
+
+    pub fn update_building(&mut self, id: Id) {
+        let Some(b) = self.entities.building(id) else {
+            return;
+        };
+        if b.site.is_some() {
+            self.update_site(id);
+        } else if self.update_dark_building(id) {
+        } else if !self.update_military_building(id) {
+            self.update_role(id);
+        }
+    }
+
+    fn update_site(&mut self, id: Id) {
+        let (owner, at, btype, working) = {
+            let e = self.entities.get(id).unwrap();
+            let b = self.entities.building(id).unwrap();
+            (e.owner, e.pos, b.btype, b.working)
+        };
+        self.sched.register(id, SITE_TICKS);
+        if !working {
+            return;
+        }
+        let info = self.building_info(self.tribe_of(owner), btype).unwrap();
+        let site = self.entities.building(id).unwrap().site.clone().unwrap();
+        match site.stage {
+            2 | 3 => {
+                self.call_digger(id, &site);
+                let site = self.entities.building(id).unwrap().site.clone().unwrap();
+                let diggers = site.diggers.len().max(1) as u32;
+                if site.level_left == 0 {
+                    self.levelling_done(id);
+                } else if site.stage == 2 && site.level_left / diggers < 25 {
+                    self.site_mut(id).stage = 3;
+                }
+                if site.stage == 3 || site.digger_came {
+                    self.order_material(id);
+                }
+            }
+            4 => {
+                self.order_material(id);
+                // block the building's cells once nobody stands there
+                let mut block = cells(&info, &info.block, at);
+                if info.house_kind == house::MILITARY {
+                    block.push(at.offset(info.door.0, info.door.1));
+                }
+                for &c in &block {
+                    let o = self.world.map_obj[self.world.idx(c)];
+                    if o != 0 && o != id {
+                        self.push_aside(o, at);
+                    }
+                }
+                let free = block.iter().all(|&c| {
+                    let i = self.world.idx(c);
+                    (self.world.map_obj[i] == 0 || self.world.map_obj[i] == id)
+                        && self.world.deco[i] == 0
+                });
+                if free {
+                    let changed = self.set_blocking(&info, at);
+                    if let Some(t) = self.tiling.as_mut() {
+                        t.update(&self.world, &changed);
+                    }
+                    self.site_mut(id).stage = 5;
+                }
+            }
+            5 => {
+                self.order_material(id);
+                if site.work_done >= site.work_total {
+                    self.complete_site(id);
+                } else {
+                    self.call_builder(id, &info);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn site_mut(&mut self, id: Id) -> &mut Site {
+        self.entities
+            .building_mut(id)
+            .unwrap()
+            .site
+            .as_mut()
+            .unwrap()
+    }
+
+    fn levelling_done(&mut self, id: Id) {
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        let site = self.site_mut(id);
+        let had_dig = !site.dig.is_empty();
+        let dig = std::mem::take(&mut site.dig);
+        site.level_left = 0;
+        site.stage = 4;
+        for (c, _) in dig {
+            let i = self.world.idx(c);
+            self.world.flags[i] &= !(flag::DIG | flag::WORK);
+        }
+        if had_dig {
+            if let Some(p) = self.player_mut(owner) {
+                p.levelling_sites = p.levelling_sites.saturating_sub(1);
+            }
+        }
+    }
+
+    /// Priority sites of a player's eco-sector.
+    fn priority_sites(&self, owner: u8, eco: u32) -> Vec<(Id, Site)> {
+        self.entities
+            .iter()
+            .filter(|e| e.alive && e.owner == owner)
+            .filter_map(|e| match &e.kind {
+                Kind::Building(b) if b.priority => b.site.clone().map(|s| (e.id, s)),
+                _ => None,
+            })
+            .filter(|(id, _)| self.entity_eco(*id) == eco)
+            .collect()
+    }
+
+    /// Toggle a site's priority; at most 10 priority sites per eco-sector.
+    pub fn toggle_site_priority(&mut self, id: Id) {
+        let Some(e) = self.entities.get(id) else { return };
+        let owner = e.owner;
+        let Some(b) = self.entities.building(id) else { return };
+        if b.site.is_none() {
+            return;
+        }
+        let on = !b.priority;
+        if on && self.priority_sites(owner, self.entity_eco(id)).len() >= 10 {
+            return;
+        }
+        if let Some(b) = self.entities.building_mut(id) {
+            b.priority = on;
+        }
+    }
+
+    /// Whether an ordinary site may take another digger (builder): only
+    /// beyond those reserved by the eco-sector's priority sites.
+    fn worker_allowed(&self, id: Id, stype: u16) -> bool {
+        let Some(e) = self.entities.get(id) else { return false };
+        if self.entities.building(id).is_some_and(|b| b.priority) {
+            return true;
+        }
+        let (owner, eco) = (e.owner, self.entity_eco(id));
+        let prio = self.priority_sites(owner, eco);
+        if prio.is_empty() {
+            return true;
+        }
+        let tribe = self.tribe_of(owner);
+        let reserved: u32 = prio
+            .iter()
+            .map(|(pid, s)| {
+                if stype == settler::DIGGER {
+                    if s.level_left > 0 { s.max_diggers as u32 } else { 0 }
+                } else if s.stage <= 5 {
+                    let bt = self.entities.building(*pid).map_or(0, |b| b.btype);
+                    self.building_info(tribe, bt).map_or(1, |i| i.builders.len().max(1) as u32)
+                } else {
+                    0
+                }
+            })
+            .sum();
+        if reserved == 0 {
+            return true;
+        }
+        let idle = self
+            .entities
+            .iter()
+            .filter(|x| x.owner == owner)
+            .filter(|x| matches!(&x.kind, Kind::Settler(s) if s.stype == stype && s.is_idle() && s.home == 0))
+            .filter(|x| self.eco_of(x.pos) == eco)
+            .count() as u32;
+        idle > reserved
+    }
+
+    /// Material requests of a site.
+    fn order_material(&mut self, id: Id) {
+        let site = self.entities.building(id).unwrap().site.clone().unwrap();
+        // while a priority site needs boards (stone), only priority sites
+        // request them; gold is never restricted
+        let prio_needs: [bool; 2] = if self.entities.building(id).is_some_and(|b| b.priority) {
+            [false; 2]
+        } else {
+            let (owner, eco) = (self.entities.get(id).map_or(0, |e| e.owner), self.entity_eco(id));
+            let prio = self.priority_sites(owner, eco);
+            let needs = |k: usize| prio.iter().any(|(_, s)| s.cost[k] > s.consumed[k]);
+            [needs(0), needs(1)]
+        };
+        let goods = [good::BOARD, good::STONE, good::GOLDBAR];
+        for k in 0..3 {
+            if site.cost[k] == 0 || site.piles[k] == 0 {
+                continue;
+            }
+            let Some(p) = self.entities.pile(site.piles[k]) else {
+                continue;
+            };
+            if k < 2 && prio_needs[k] {
+                continue;
+            }
+            let need = site.cost[k].saturating_sub(site.consumed[k]);
+            if p.amount + p.coming < need.min(8) {
+                self.requests[goods[k] as usize].push(id);
+            }
+        }
+    }
+
+    fn idle_nearest(&self, owner: u8, stype: u16, near: Pos, eco: u32) -> Option<Id> {
+        let mut best: Option<(i32, std::cmp::Reverse<(u32, u32)>, Id)> = None;
+        for e in self.entities.iter() {
+            let Kind::Settler(s) = &e.kind else { continue };
+            if e.owner != owner
+                || s.stype != stype
+                || !s.is_idle()
+                || s.home != 0
+                || self.eco_of(e.pos) != eco
+            {
+                continue;
+            }
+            // ties: the one nearest the head of the offer list
+            let key = (
+                e.pos.dist(near),
+                std::cmp::Reverse(crate::eco::offer_rank(e, s)),
+                e.id,
+            );
+            if best.is_none_or(|b| (key.0, key.1) < (b.0, b.1)) {
+                best = Some(key);
+            }
+        }
+        best.map(|b| b.2)
+    }
+
+    fn call_digger(&mut self, id: Id, site: &Site) {
+        if site.level_left == 0 || site.diggers.len() >= site.max_diggers as usize {
+            return;
+        }
+        if !site.diggers.is_empty() && site.level_left / (site.diggers.len() as u32) < 10 {
+            return;
+        }
+        if !self.worker_allowed(id, settler::DIGGER) {
+            return;
+        }
+        let (owner, at) = self.entities.get(id).map(|e| (e.owner, e.pos)).unwrap();
+        let eco = self.entity_eco(id);
+        let Some(d) = self.idle_nearest(owner, settler::DIGGER, at, eco) else {
+            return;
+        };
+        let s = self.site_mut(id);
+        s.diggers.push(d);
+        s.digger_came = true;
+        self.start_activity(
+            d,
+            Activity::Dig {
+                site: id,
+                cell: None,
+                until: 0,
+            },
+        );
+    }
+
+    fn call_builder(&mut self, id: Id, info: &BuildingInfo) {
+        let site = self.entities.building(id).unwrap().site.clone().unwrap();
+        let slots = info.builders.len().max(1);
+        if site.builders.len() >= slots {
+            return;
+        }
+        let on_site: u8 = site
+            .piles
+            .iter()
+            .filter_map(|&p| self.entities.pile(p))
+            .map(|p| p.amount)
+            .sum();
+        if on_site == 0 || !self.worker_allowed(id, settler::BUILDER) {
+            return;
+        }
+        let (owner, at) = self.entities.get(id).map(|e| (e.owner, e.pos)).unwrap();
+        let eco = self.entity_eco(id);
+        let Some(bld) = self.idle_nearest(owner, settler::BUILDER, at, eco) else {
+            return;
+        };
+        let slot = (0..slots as u8)
+            .find(|s| !site.builders.iter().any(|b| b.0 == *s))
+            .unwrap_or(0);
+        self.site_mut(id).builders.push((slot, bld));
+        self.start_activity(
+            bld,
+            Activity::Build {
+                site: id,
+                slot,
+                until: 0,
+            },
+        );
+    }
+
+    /// A builder worked `ticks` ticks: add work, consume material ahead of it.
+    /// Returns false if the site has run out of material.
+    pub fn site_work(&mut self, id: Id, ticks: u32) -> bool {
+        let Some(b) = self.entities.building(id) else {
+            return false;
+        };
+        let Some(site) = b.site.clone() else {
+            return false;
+        };
+        let units: u32 = site.consumed.iter().map(|&c| c as u32).sum();
+        if site.work_done >= WORK_PER_UNIT * units {
+            // take the next unit: boards, stone, gold
+            let mut took = false;
+            for k in 0..3 {
+                if site.consumed[k] < site.cost[k] {
+                    if let Some(p) = self.entities.pile_mut(site.piles[k]) {
+                        if p.available() > 0 {
+                            p.amount -= 1;
+                            took = true;
+                            self.site_mut(id).consumed[k] += 1;
+                            break;
+                        }
+                    }
+                }
+            }
+            if !took && units < site.cost.iter().map(|&c| c as u32).sum::<u32>() {
+                return false;
+            }
+        }
+        let s = self.site_mut(id);
+        s.work_done = (s.work_done + ticks).min(s.work_total);
+        true
+    }
+
+    /// Stakes (`OBJECT_PEG01`) at the footprint's farthest cell in each of
+    /// the six spiral directions.
+    fn plant_stakes(&mut self, info: &BuildingInfo, at: Pos) {
+        let sp = crate::grid::Spiral::get();
+        let mut best: [Option<(u8, Pos)>; 6] = [None; 6];
+        for c in cells(info, &info.footprint, at) {
+            let (dx, dy) = (c.x - at.x, c.y - at.y);
+            let Some(e) = sp.entries.iter().find(|e| e.dx as i32 == dx && e.dy as i32 == dy) else {
+                continue;
+            };
+            let d = e.dir as usize % 6;
+            if best[d].is_none_or(|(r, _)| e.ring >= r) {
+                best[d] = Some((e.ring, c));
+            }
+        }
+        for (r, c) in best.into_iter().flatten() {
+            if r >= 1 && self.world.inside(c) {
+                let i = self.world.idx(c);
+                if self.world.deco[i] == 0 {
+                    self.world.deco[i] = STAKE;
+                    self.world.deco_stage[i] = 3;
+                    self.world.deco_version += 1;
+                }
+            }
+        }
+    }
+
+    /// Remove a site's stakes (on completion or demolition).
+    pub(crate) fn delete_stakes(&mut self, id: Id) {
+        let Some(e) = self.entities.get(id) else { return };
+        let (at, owner) = (e.pos, e.owner);
+        let Some(b) = self.entities.building(id) else { return };
+        let Some(info) = self.building_info(self.tribe_of(owner), b.btype) else {
+            return;
+        };
+        for c in cells(&info, &info.footprint, at) {
+            if self.world.inside(c) {
+                let i = self.world.idx(c);
+                if self.world.deco[i] == STAKE {
+                    self.world.deco[i] = 0;
+                    self.world.deco_version += 1;
+                }
+            }
+        }
+    }
+
+    fn complete_site(&mut self, id: Id) {
+        self.delete_stakes(id);
+        let site = self.entities.building_mut(id).unwrap().site.take().unwrap();
+        for p in site.piles {
+            if p != 0 {
+                self.remove_pile(p);
+            }
+        }
+        for (_, b) in &site.builders {
+            // builders who already worked (until set) walk to a resting place
+            let worked = matches!(
+                self.entities.settler(*b).map(|s| &s.activity),
+                Some(Activity::Build { until, .. }) if *until != 0
+            );
+            self.release_settler(*b);
+            if worked {
+                self.builder_rest(*b);
+            }
+        }
+        for d in &site.diggers {
+            self.release_settler(*d);
+        }
+        self.finish_building(id);
+    }
+
+    /// The building becomes ready: piles, role.
+    fn finish_building(&mut self, id: Id) {
+        let (owner, at, btype) = {
+            let e = self.entities.get(id).unwrap();
+            (e.owner, e.pos, self.entities.building(id).unwrap().btype)
+        };
+        let info = self.building_info(self.tribe_of(owner), btype).unwrap();
+        let mut piles = Vec::new();
+        for slot in &info.piles {
+            let pos = at.offset(slot.offset.0, slot.offset.1);
+            let role = match slot.kind {
+                0 => PileRole::Production,
+                1 => PileRole::Deliver,
+                _ => PileRole::Trade,
+            };
+            // trade/storage slots start free
+            let good = if slot.good > 0 && role != PileRole::Trade {
+                slot.good as u8
+            } else {
+                0
+            };
+            if self.world.inside(pos) && self.world.pile[self.world.idx(pos)] == 0 {
+                if let Some(p) = self.create_pile(pos, good, 0, role, id) {
+                    piles.push(p);
+                }
+            }
+        }
+        let strikers = self
+            .entities
+            .iter()
+            .filter(|e| e.owner == owner && matches!(&e.kind, Kind::Settler(s) if s.strike))
+            .count() as u16;
+        let rules = self.rules();
+        let b = self.entities.building_mut(id).unwrap();
+        b.piles = piles;
+        b.role = if info.inhabitant > 0 {
+            RoleState::NeedWorker
+        } else {
+            RoleState::Rest { counter: 0 }
+        };
+        b.credits = 10; // mines start with 10 work credits
+        let mut beds = 0;
+        let mut mana = 0;
+        match info.house_kind {
+            house::RESIDENCE => {
+                // strikers count as already released
+                let cap = info.dummy.max(0) as u16;
+                b.to_release = cap.saturating_sub(strikers);
+                beds = cap as u32;
+            }
+            house::BIGTEMPLE => {
+                b.to_release = 10;
+                b.role = RoleState::WorkCheck;
+                mana = rules
+                    .config
+                    .int("MAGIC", "ManaPerBigTemple", 8)
+                    .clamp(0, 999) as u32;
+            }
+            _ => {}
+        }
+        if let Some(p) = self.player_mut(owner) {
+            p.beds += beds;
+            p.mana += mana;
+            p.mana_total += mana;
+        }
+        self.sched.register(id, 1 + self.rng.modulo(31));
+    }
+
+    /// Settler goes back to idle (on the offer list).
+    pub fn release_settler(&mut self, id: Id) {
+        let tick = self.tick;
+        if let Some(s) = self.entities.settler_mut(id) {
+            s.activity = Activity::Idle;
+            s.walker.stop();
+            s.vpos = None;
+            s.visible = true;
+            s.idle_since = tick;
+            s.home = 0;
+            if !s.strike {
+                // stands and walks in his own pose again (not the last job's)
+                s.anim = 0;
+            }
+            self.sched.register(id, 1);
+        }
+    }
+
+    pub fn demolish(&mut self, id: Id, by_player: bool) {
+        let Some(e) = self.entities.get(id) else {
+            return;
+        };
+        let (owner, at, tribe) = (e.owner, e.pos, e.tribe);
+        let Some(b) = self.entities.building(id).cloned() else {
+            return;
+        };
+        // the building's own tribe (a captured tower keeps its look and footprint)
+        let Some(info) = self.building_info(tribe, b.btype) else {
+            return;
+        };
+        if b.site.is_some() {
+            self.delete_stakes(id);
+        }
+        // material refund: half of what is built in (site) or of the cost
+        let refund: [u8; 3] = if !by_player {
+            [0; 3]
+        } else if let Some(site) = &b.site {
+            [
+                site.consumed[0] / 2,
+                site.consumed[1] / 2,
+                site.consumed[2] / 2,
+            ]
+        } else {
+            [
+                (info.boards.max(0) / 2) as u8,
+                (info.stone.max(0) / 2) as u8,
+                (info.gold.max(0) / 2) as u8,
+            ]
+        };
+        if b.site.is_none() && info.house_kind == house::RESIDENCE {
+            if let Some(p) = self.player_mut(owner) {
+                p.beds = p.beds.saturating_sub(info.dummy.max(0) as u32);
+            }
+        }
+        if let Some(site) = &b.site {
+            if !site.dig.is_empty() {
+                if let Some(p) = self.player_mut(owner) {
+                    p.levelling_sites = p.levelling_sites.saturating_sub(1);
+                }
+            }
+            for &(c, _) in &site.dig {
+                let i = self.world.idx(c);
+                self.world.flags[i] &= !(flag::DIG | flag::WORK);
+            }
+            for s in site
+                .diggers
+                .iter()
+                .chain(site.builders.iter().map(|b| &b.1))
+            {
+                self.release_settler(*s);
+            }
+            for p in site.piles {
+                if let Some(pl) = self.entities.pile_mut(p) {
+                    pl.role = PileRole::Anywhere;
+                    pl.building = 0;
+                }
+            }
+        }
+        for p in &b.piles {
+            if let Some(pl) = self.entities.pile_mut(*p) {
+                pl.role = PileRole::Anywhere;
+                pl.building = 0;
+            }
+        }
+        if b.worker != 0 {
+            self.release_worker(id, b.worker, at.offset(info.door.0, info.door.1));
+        }
+        for r in &mut self.requests {
+            r.retain(|&x| x != id);
+        }
+        let mut changed = Vec::new();
+        for c in cells(&info, &info.footprint, at) {
+            let i = self.world.idx(c);
+            self.world.flags[i] &= !(flag::BUILDING | flag::BLOCKED | flag::REPELLING);
+            if self.world.pile[i] == 0 {
+                self.world.set_move_class(c, cost::NORMAL);
+            }
+            changed.push(c);
+        }
+        let hot = self.world.idx(at);
+        if self.world.map_obj[hot] == id {
+            self.world.map_obj[hot] = 0;
+        }
+        if let Some(t) = self.tiling.as_mut() {
+            t.update(&self.world, &changed);
+        }
+        if let Some(e) = self.entities.get_mut(id) {
+            e.alive = false;
+        }
+        self.sched.bury(id);
+        for (k, g) in [good::BOARD, good::STONE, good::GOLDBAR]
+            .into_iter()
+            .enumerate()
+        {
+            if refund[k] > 0 {
+                self.drop_goods(at, g, refund[k]);
+            }
+        }
+    }
+
+    /// The inhabitant of a removed building becomes a free (jobless) settler
+    /// of his profession again.
+    fn release_worker(&mut self, building: Id, w: Id, door: Pos) {
+        let Some(s) = self.entities.settler(w).cloned() else {
+            return;
+        };
+        if s.home != building
+            && !matches!(s.activity, Activity::Convert { then, .. } if then == building)
+        {
+            return;
+        }
+        if let Activity::Job(run) = &s.activity {
+            if let (Some(t), true) = (run.target, run.reserved) {
+                let i = self.world.idx(t);
+                self.world.flags[i] &= !flag::WORK;
+            }
+            if s.carrying != 0 {
+                let pos = self.entities.get(w).unwrap().pos;
+                self.drop_goods(pos, s.carrying, 1);
+                self.entities.settler_mut(w).unwrap().carrying = 0;
+            }
+        }
+        if !s.visible {
+            // he was inside: step out next to the door
+            if let Some(p) = self.free_cell_near(door) {
+                let old = self.entities.get(w).unwrap().pos;
+                let oi = self.world.idx(old);
+                if self.world.map_obj[oi] == w {
+                    self.world.map_obj[oi] = 0;
+                }
+                let i = self.world.idx(p);
+                self.world.map_obj[i] = w;
+                let e = self.entities.get_mut(w).unwrap();
+                e.pos = p;
+            }
+        }
+        if matches!(s.activity, Activity::Convert { .. }) {
+            // the conversion continues; he becomes a free worker afterwards
+            if let Some(st) = self.entities.settler_mut(w) {
+                if let Activity::Convert { then, .. } = &mut st.activity {
+                    *then = 0;
+                }
+            }
+            return;
+        }
+        self.release_settler(w);
+    }
+}

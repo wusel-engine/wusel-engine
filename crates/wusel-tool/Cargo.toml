@@ -1,0 +1,16 @@
+[package]
+name = "wusel-tool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "wusel-tool"
+path = "src/main.rs"
+
+[dependencies]
+wusel-formats = { path = "../wusel-formats" }
+anyhow.workspace = true
+log.workspace = true
+env_logger.workspace = true
+png.workspace = true

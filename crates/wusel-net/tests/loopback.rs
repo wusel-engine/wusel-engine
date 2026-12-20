@@ -1,0 +1,870 @@
+use wusel_formats::{install, map::MapFile};
+
+fn rules() -> std::sync::Arc<wusel_game::rules::Rules> {
+    static R: std::sync::OnceLock<std::sync::Arc<wusel_game::rules::Rules>> =
+        std::sync::OnceLock::new();
+    R.get_or_init(|| {
+        std::sync::Arc::new(wusel_game::rules::Rules::load(&install::find().unwrap(), true).unwrap())
+    })
+    .clone()
+}
+use wusel_game::game::{Command, Game};
+use wusel_net::lockstep::{GuestSession, Host};
+use wusel_net::transport::loopback::{Endpoint, Hub};
+
+#[test]
+fn three_players_stay_in_sync_and_recover_from_desync() {
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let game = Game::from_map(&map, rules()).unwrap();
+    let hub = Hub::new(60);
+    let mut host = Host::new(
+        Endpoint {
+            id: 1,
+            hub: hub.clone(),
+        },
+        game,
+        1,
+        vec![2, 3, 4],
+    );
+    hub.borrow_mut().join(1, 2);
+    hub.borrow_mut().join(1, 3);
+    let mut guests = vec![
+        GuestSession::new(
+            Endpoint {
+                id: 2,
+                hub: hub.clone(),
+            },
+            1,
+            "test",
+            rules(),
+        ),
+        GuestSession::new(
+            Endpoint {
+                id: 3,
+                hub: hub.clone(),
+            },
+            1,
+            "test",
+            rules(),
+        ),
+    ];
+    let mut host_acc = 0;
+    let mut corrupted = false;
+    for ms in (0..60_000).step_by(10) {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        for g in &mut guests {
+            g.poll();
+        }
+        host_acc += 10;
+        while host_acc >= 71 && host.can_tick() {
+            host_acc -= 71;
+            host.tick();
+        }
+        for g in &mut guests {
+            while g.try_tick() {}
+        }
+        if ms == 2000 {
+            host.command(Command::Wander {
+                player: 1,
+                on: true,
+            });
+            guests[0].command(Command::Wander {
+                player: 2,
+                on: true,
+            });
+            guests[1].command(Command::Wander {
+                player: 3,
+                on: true,
+            });
+            // a guest trying to control someone else's settlers is ignored
+            guests[1].command(Command::Wander {
+                player: 1,
+                on: false,
+            });
+        }
+        if ms == 20_000 && !corrupted {
+            if let Some(g) = &mut guests[0].game {
+                g.rng.state ^= 0xdead_beef; // simulate a desync
+                corrupted = true;
+            }
+        }
+    }
+    // let everybody finish the outstanding ticks
+    for _ in 0..200 {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        for g in &mut guests {
+            g.poll();
+            while g.try_tick() {}
+        }
+    }
+    // bring the host up to the guests (they may run up to `delay` ticks ahead)
+    let gmax = guests
+        .iter()
+        .map(|g| g.game.as_ref().unwrap().tick)
+        .max()
+        .unwrap();
+    while host.game.tick < gmax {
+        host.tick();
+    }
+    let ht = host.game.tick;
+    eprintln!(
+        "host tick {ht}, delay {}, resyncs {}, desyncs {}",
+        host.delay, host.resyncs, host.desyncs
+    );
+    assert_eq!(host.desyncs, 1);
+    let what = host.last_desync.clone().unwrap();
+    eprintln!("desync report: {what}");
+    assert!(what.contains("rng"), "{what}");
+    assert!(ht > 700, "host stalled at {ht}");
+    for (i, g) in guests.iter().enumerate() {
+        let gg = g.game.as_ref().expect("guest has a game");
+        eprintln!(
+            "guest {i}: player {}, tick {}, resyncs {}",
+            g.player, gg.tick, g.resyncs
+        );
+        assert_eq!(gg.tick, ht);
+        assert_eq!(gg.state_hash(), host.game.state_hash(), "guest {i} differs");
+    }
+    // join snapshot + the desync recovery
+    assert_eq!(guests[0].resyncs, 2);
+    assert_eq!(guests[1].resyncs, 1);
+    // player 1's settlers wander although guest 3 tried to switch them off
+    let wandering = host
+        .game
+        .entities
+        .iter()
+        .filter(|e| {
+            e.owner == 1 && matches!(&e.kind, wusel_game::entity::Kind::Settler(s) if s.wander)
+        })
+        .count();
+    assert!(wandering > 0);
+}
+
+#[test]
+fn lobby_then_synchronized_start() {
+    use wusel_net::lobby::HostLobby;
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Alien.map")).unwrap();
+    let hub = Hub::new(30);
+    let mut lobby = HostLobby::new(
+        Endpoint {
+            id: 1,
+            hub: hub.clone(),
+        },
+        &map,
+        "Marathon",
+        "host",
+    )
+    .unwrap();
+    hub.borrow_mut().join(1, 2);
+    hub.borrow_mut().join(1, 3);
+    let mut guests = vec![
+        GuestSession::new(
+            Endpoint {
+                id: 2,
+                hub: hub.clone(),
+            },
+            1,
+            "test",
+            rules(),
+        ),
+        GuestSession::new(
+            Endpoint {
+                id: 3,
+                hub: hub.clone(),
+            },
+            1,
+            "test",
+            rules(),
+        ),
+    ];
+    let pump = |lobby: &mut HostLobby<Endpoint>, guests: &mut Vec<GuestSession<Endpoint>>| {
+        for _ in 0..20 {
+            hub.borrow_mut().advance(10);
+            lobby.poll(|_, p| Some(format!("guest{p}")));
+            for g in guests.iter_mut() {
+                g.poll();
+            }
+        }
+    };
+    pump(&mut lobby, &mut guests);
+    // guest 2 picks Vikings (if its slot's tribe is open), says hello
+    guests[0].set_tribe(1);
+    guests[0].say("hi");
+    pump(&mut lobby, &mut guests);
+    let st = guests[1].lobby.clone().expect("lobby state");
+    eprintln!("lobby: {:?}", st);
+    assert_eq!(st.slots.iter().filter(|s| !s.name.is_empty()).count(), 3);
+    assert_eq!(guests[1].chat.last().map(|c| c.1.as_str()), Some("hi"));
+    let viking_slot = st.slots.iter().find(|s| s.name == "guest2").unwrap();
+    // start
+    let mut host = lobby.start(&map, rules(), 2).unwrap();
+    for _ in 0..400 {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        if host.can_tick() {
+            host.tick();
+        }
+        for g in guests.iter_mut() {
+            g.poll();
+            while g.try_tick() {}
+        }
+    }
+    let gmax = guests
+        .iter()
+        .map(|g| g.game.as_ref().unwrap().tick)
+        .max()
+        .unwrap();
+    while host.game.tick < gmax {
+        host.tick();
+    }
+    for g in &guests {
+        let gg = g.game.as_ref().unwrap();
+        assert_eq!(gg.tick, host.game.tick);
+        assert_eq!(gg.state_hash(), host.game.state_hash());
+    }
+    if !viking_slot.fixed {
+        assert_eq!(host.game.tribe_of(viking_slot.player), 1);
+    }
+    // the empty seat is closed: no start settlement for it
+    let settlers = |p: u8| {
+        host.game
+            .entities
+            .iter()
+            .filter(|e| e.owner == p && matches!(e.kind, wusel_game::entity::Kind::Settler(_)))
+            .count()
+    };
+    let open: Vec<u8> = st
+        .slots
+        .iter()
+        .filter(|s| s.name.is_empty())
+        .map(|s| s.player)
+        .collect();
+    eprintln!(
+        "settlers per player: {:?}",
+        (1..=4).map(settlers).collect::<Vec<_>>()
+    );
+    for p in 1..=4u8 {
+        assert_eq!(settlers(p) == 0, open.contains(&p), "player {p}");
+    }
+    eprintln!("started together, tick {}", host.game.tick);
+}
+
+/// A guest whose link dies is not waited for forever; when it reconnects
+/// (under a new peer id, same account) it gets its own seat back and is
+/// brought up to date with a snapshot.
+#[test]
+fn stalled_guest_detaches_and_reconnects_to_its_seat() {
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let game = Game::from_map(&map, rules()).unwrap();
+    let hub = Hub::new(40);
+    let mut host = Host::new(
+        Endpoint {
+            id: 1,
+            hub: hub.clone(),
+        },
+        game,
+        1,
+        vec![2, 3, 4],
+    );
+    host.stall_detach = std::time::Duration::ZERO;
+    hub.borrow_mut().join_as(1, 2, "alice");
+    hub.borrow_mut().join_as(1, 3, "bob");
+    let mk = |id| {
+        GuestSession::new(
+            Endpoint {
+                id,
+                hub: hub.clone(),
+            },
+            1,
+            "test",
+            rules(),
+        )
+    };
+    let mut guests = vec![mk(2), mk(3)];
+    let mut acc = 0;
+    let mut step =
+        |host: &mut Host<Endpoint>, guests: &mut Vec<GuestSession<Endpoint>>, ms: u32| {
+            for _ in 0..ms / 10 {
+                hub.borrow_mut().advance(10);
+                host.poll();
+                for g in guests.iter_mut() {
+                    g.poll();
+                }
+                acc += 10;
+                while acc >= 71 && host.can_tick() {
+                    acc -= 71;
+                    host.tick();
+                }
+                for g in guests.iter_mut() {
+                    while g.try_tick() {}
+                }
+            }
+        };
+    step(&mut host, &mut guests, 5_000);
+    let bob = guests[1].player;
+    let t_cut = host.game.tick;
+    // bob's network goes dark: the host must not stall
+    hub.borrow_mut().cut.insert(3);
+    step(&mut host, &mut guests, 10_000);
+    assert_eq!(host.lagging(), vec![bob]);
+    assert!(
+        host.game.tick > t_cut + 100,
+        "host stalled at {}",
+        host.game.tick
+    );
+    // the transport times the link out; bob rejoins under a new peer id
+    hub.borrow_mut().drop_link(1, 3);
+    step(&mut host, &mut guests, 500);
+    assert!(guests[1].host_lost);
+    assert_eq!(host.game.ai_level(bob), 2, "the computer plays for bob");
+    hub.borrow_mut().cut.clear();
+    guests[1].transport.id = 7;
+    hub.borrow_mut().join_as(1, 7, "bob");
+    // a newcomer gets a fresh seat, not bob's
+    hub.borrow_mut().join_as(1, 8, "carol");
+    guests.push(mk(8));
+    step(&mut host, &mut guests, 5_000);
+    assert!(!guests[1].host_lost);
+    assert_eq!(guests[1].player, bob, "bob got his seat back");
+    assert_eq!(host.game.ai_level(bob), 0, "bob plays again");
+    assert_ne!(guests[2].player, bob);
+    assert!(host.lagging().is_empty());
+    // settle and compare
+    for _ in 0..200 {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        for g in &mut guests {
+            g.poll();
+            while g.try_tick() {}
+        }
+    }
+    let gmax = guests
+        .iter()
+        .map(|g| g.game.as_ref().unwrap().tick)
+        .max()
+        .unwrap();
+    while host.game.tick < gmax {
+        host.tick();
+    }
+    for (i, g) in guests.iter().enumerate() {
+        let gg = g.game.as_ref().unwrap();
+        eprintln!(
+            "guest {i}: player {} tick {} resyncs {}",
+            g.player, gg.tick, g.resyncs
+        );
+        assert_eq!(gg.tick, host.game.tick);
+        assert_eq!(gg.state_hash(), host.game.state_hash(), "guest {i} differs");
+    }
+    assert_eq!(host.desyncs, 0);
+}
+
+/// The host goes away; the first guest in the roster takes over and the
+/// other guest continues with it in its own seat.
+#[test]
+fn host_migration() {
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let game = Game::from_map(&map, rules()).unwrap();
+    let hub = Hub::new(30);
+    let mut host = Host::new(
+        Endpoint {
+            id: 1,
+            hub: hub.clone(),
+        },
+        game,
+        1,
+        vec![2, 3, 4],
+    );
+    hub.borrow_mut().join_as(1, 2, "alice");
+    hub.borrow_mut().join_as(1, 3, "bob");
+    let mk = |id| {
+        GuestSession::new(
+            Endpoint {
+                id,
+                hub: hub.clone(),
+            },
+            1,
+            "test",
+            rules(),
+        )
+    };
+    let (mut a, mut b) = (mk(2), mk(3));
+    let mut acc = 0;
+    for ms in (0..6000).step_by(10) {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        a.poll();
+        b.poll();
+        acc += 10;
+        while acc >= 71 && host.can_tick() {
+            acc -= 71;
+            host.tick();
+        }
+        while a.try_tick() {}
+        while b.try_tick() {}
+        if ms == 1000 {
+            b.command(Command::Wander {
+                player: 3,
+                on: true,
+            });
+        }
+    }
+    assert_eq!(a.successors(), vec![2, 3]);
+    let (pa, pb) = (a.player, b.player);
+    // the host vanishes
+    drop(host);
+    hub.borrow_mut().drop_link(1, 2);
+    hub.borrow_mut().drop_link(1, 3);
+    a.poll();
+    b.poll();
+    assert!(a.host_lost && b.host_lost);
+    // alice (first in line) hosts; bob joins her room
+    let mut h2 = Host::from_guest(a).expect("roster and game");
+    assert_eq!(h2.player, pa);
+    hub.borrow_mut().join_as(2, 3, "bob");
+    for ms in (0..6000).step_by(10) {
+        hub.borrow_mut().advance(10);
+        h2.poll();
+        b.poll();
+        acc += 10;
+        while acc >= 71 && h2.can_tick() {
+            acc -= 71;
+            h2.tick();
+        }
+        while b.try_tick() {}
+        if ms == 1000 {
+            b.command(Command::Wander {
+                player: 3,
+                on: false,
+            });
+        }
+    }
+    assert!(!b.host_lost);
+    assert_eq!(b.player, pb, "bob kept his seat");
+    for _ in 0..100 {
+        hub.borrow_mut().advance(10);
+        h2.poll();
+        b.poll();
+        while b.try_tick() {}
+    }
+    let bt = b.game.as_ref().unwrap().tick;
+    while h2.game.tick < bt {
+        h2.tick();
+    }
+    eprintln!(
+        "new host tick {}, bob tick {bt}, bob resyncs {}",
+        h2.game.tick, b.resyncs
+    );
+    assert_eq!(b.game.as_ref().unwrap().state_hash(), h2.game.state_hash());
+    assert_eq!(h2.desyncs, 0);
+    assert!(h2.game.tick > 120);
+}
+
+/// In-game chat is relayed by the host; a pause stops everybody and resumes.
+#[test]
+fn chat_and_pause() {
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let game = Game::from_map(&map, rules()).unwrap();
+    let hub = Hub::new(20);
+    let mut host = Host::new(
+        Endpoint {
+            id: 1,
+            hub: hub.clone(),
+        },
+        game,
+        1,
+        vec![2, 3],
+    );
+    hub.borrow_mut().join_as(1, 2, "alice");
+    hub.borrow_mut().join_as(1, 3, "bob");
+    let mk = |id| {
+        GuestSession::new(
+            Endpoint {
+                id,
+                hub: hub.clone(),
+            },
+            1,
+            "test",
+            rules(),
+        )
+    };
+    let mut gs = vec![mk(2), mk(3)];
+    let mut acc = 0;
+    let mut run = |host: &mut Host<Endpoint>, gs: &mut Vec<GuestSession<Endpoint>>, ms: u32| {
+        for _ in 0..ms / 10 {
+            hub.borrow_mut().advance(10);
+            host.poll();
+            for g in gs.iter_mut() {
+                g.poll();
+                while g.try_tick() {}
+            }
+            acc += 10;
+            while acc >= 71 && host.can_tick() {
+                acc -= 71;
+                host.tick();
+            }
+        }
+    };
+    run(&mut host, &mut gs, 1000);
+    gs[0].say("hello");
+    host.say("hi all");
+    run(&mut host, &mut gs, 500);
+    for g in &gs {
+        let texts: Vec<&str> = g.chat.iter().map(|c| c.1.as_str()).collect();
+        assert!(
+            texts.contains(&"hello") && texts.contains(&"hi all"),
+            "{texts:?}"
+        );
+    }
+    // bob pauses
+    gs[1].request_pause(true);
+    run(&mut host, &mut gs, 500);
+    assert_eq!(host.paused, 3);
+    assert!(gs.iter().all(|g| g.paused == 3));
+    let t = host.game.tick;
+    run(&mut host, &mut gs, 3000);
+    assert_eq!(host.game.tick, t, "paused");
+    gs[0].request_pause(false);
+    run(&mut host, &mut gs, 1000);
+    assert_eq!(host.paused, 0);
+    assert!(host.game.tick > t + 5);
+    // a public room carries no free-text chat
+    hub.borrow_mut().public = true;
+    gs[0].say("spam");
+    host.say("spam");
+    run(&mut host, &mut gs, 500);
+    assert!(
+        host.chat
+            .iter()
+            .chain(gs.iter().flat_map(|g| &g.chat))
+            .all(|c| c.1 != "spam"),
+        "chat in a public room"
+    );
+}
+
+/// A saved network game is resumed by one of its guests: everybody gets
+/// their seat back (the old host's player included), strangers are refused,
+/// and the game waits paused until all seats are back.
+#[test]
+fn resume_saved_game() {
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let game = Game::from_map(&map, rules()).unwrap();
+    let hub = Hub::new(20);
+    let mut host = Host::new(
+        Endpoint {
+            id: 1,
+            hub: hub.clone(),
+        },
+        game,
+        1,
+        vec![2, 3],
+    );
+    host.identity = Some("hostacc".into());
+    hub.borrow_mut().join_as(1, 2, "alice");
+    let mut a = GuestSession::new(
+        Endpoint {
+            id: 2,
+            hub: hub.clone(),
+        },
+        1,
+        "test",
+        rules(),
+    );
+    for _ in 0..100 {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        a.poll();
+        host.tick();
+        while a.try_tick() {}
+    }
+    // "save": the game state and the roster
+    let saved = wusel_net::lockstep::game_bytes(&host.game);
+    let roster = host.roster();
+    drop(host);
+    drop(a);
+    // alice resumes it; the old host and a stranger connect
+    let hub = Hub::new(20);
+    let g = wusel_net::lockstep::game_from_bytes(&saved, rules()).unwrap();
+    let t0 = g.tick;
+    let mut h = Host::resume(
+        Endpoint {
+            id: 10,
+            hub: hub.clone(),
+        },
+        g,
+        &roster,
+        Some("alice"),
+    );
+    assert_eq!(h.player, 2);
+    assert_eq!(h.paused, 2);
+    assert!(h.waiting_for_seats);
+    hub.borrow_mut().join_as(10, 11, "hostacc");
+    hub.borrow_mut().join_as(10, 12, "stranger");
+    let mk = |id| {
+        GuestSession::new(
+            Endpoint {
+                id,
+                hub: hub.clone(),
+            },
+            10,
+            "test",
+            rules(),
+        )
+    };
+    let (mut old, mut stranger) = (mk(11), mk(12));
+    for _ in 0..100 {
+        hub.borrow_mut().advance(10);
+        h.poll();
+        old.poll();
+        stranger.poll();
+        if h.can_tick() {
+            h.tick();
+        }
+        while old.try_tick() {}
+    }
+    assert_eq!(old.player, 1, "the old host gets player 1 back");
+    assert!(stranger.kicked.is_some());
+    // every seat is back: it resumed by itself
+    assert!(!h.waiting_for_seats);
+    assert_eq!(h.paused, 0);
+    for _ in 0..200 {
+        hub.borrow_mut().advance(10);
+        h.poll();
+        old.poll();
+        if h.can_tick() {
+            h.tick();
+        }
+        while old.try_tick() {}
+    }
+    for _ in 0..50 {
+        hub.borrow_mut().advance(10);
+        h.poll();
+        old.poll();
+        while old.try_tick() {}
+    }
+    let og = old.game.as_ref().unwrap();
+    while h.game.tick < og.tick {
+        h.tick();
+    }
+    assert!(og.tick > t0 + 50);
+    assert_eq!(og.state_hash(), h.game.state_hash());
+}
+
+/// Archon mode: players joining a full game share a seat (one tribe), each
+/// one's commands count for it, and a host migration keeps the partners
+/// together (members, not seats, decide the successor).
+#[test]
+fn archon_shared_seats_and_migration() {
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let game = Game::from_map(&map, rules()).unwrap();
+    let hub = Hub::new(30);
+    let mut host = Host::new(
+        Endpoint {
+            id: 1,
+            hub: hub.clone(),
+        },
+        game,
+        1,
+        vec![2],
+    );
+    host.archon = true;
+    hub.borrow_mut().join_as(1, 2, "alice");
+    hub.borrow_mut().join_as(1, 3, "bob");
+    hub.borrow_mut().join_as(1, 4, "carol");
+    let mk = |id| {
+        GuestSession::new(
+            Endpoint {
+                id,
+                hub: hub.clone(),
+            },
+            1,
+            "test",
+            rules(),
+        )
+    };
+    let mut gs = vec![mk(2), mk(3), mk(4)];
+    let mut acc = 0;
+    for ms in (0..6000).step_by(10) {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        for g in gs.iter_mut() {
+            g.poll();
+        }
+        acc += 10;
+        while acc >= 71 && host.can_tick() {
+            acc -= 71;
+            host.tick();
+        }
+        for g in gs.iter_mut() {
+            while g.try_tick() {}
+        }
+        if ms == 1000 {
+            // bob shares the host's tribe and switches it to wander
+            let p = gs[1].player;
+            gs[1].command(Command::Wander { player: p, on: true });
+        }
+    }
+    let seats: Vec<u8> = gs.iter().map(|g| g.player).collect();
+    eprintln!("seats {seats:?}, roster {:?}", gs[0].roster);
+    assert_eq!(seats, vec![2, 1, 2]);
+    assert_eq!(host.occupants(1), 2);
+    assert_eq!(host.occupants(2), 2);
+    let wandering = |g: &Game, p: u8| {
+        g.entities
+            .iter()
+            .filter(|e| {
+                e.owner == p && matches!(&e.kind, wusel_game::entity::Kind::Settler(s) if s.wander)
+            })
+            .count()
+    };
+    assert!(wandering(&host.game, 1) > 0, "a partner's command counts");
+    let turns: Vec<usize> = gs.iter().map(|g| g.migration_turn()).collect();
+    assert_eq!(turns, vec![0, 1, 2]);
+    // the host vanishes: alice (first member) takes over
+    drop(host);
+    for id in 2..=4 {
+        hub.borrow_mut().drop_link(1, id);
+    }
+    for g in gs.iter_mut() {
+        g.poll();
+        assert!(g.host_lost);
+    }
+    let mut it = gs.into_iter();
+    let mut h2 = Host::from_guest(it.next().unwrap()).expect("roster and game");
+    assert_eq!(h2.player, 2);
+    assert!(h2.archon);
+    let mut rest: Vec<_> = it.collect();
+    hub.borrow_mut().join_as(2, 3, "bob");
+    hub.borrow_mut().join_as(2, 4, "carol");
+    for ms in (0..6000).step_by(10) {
+        hub.borrow_mut().advance(10);
+        h2.poll();
+        for g in rest.iter_mut() {
+            g.poll();
+        }
+        acc += 10;
+        while acc >= 71 && h2.can_tick() {
+            acc -= 71;
+            h2.tick();
+        }
+        for g in rest.iter_mut() {
+            while g.try_tick() {}
+        }
+        if ms == 1000 {
+            // carol shares the new host's tribe
+            rest[1].command(Command::Wander {
+                player: 2,
+                on: true,
+            });
+        }
+    }
+    for _ in 0..100 {
+        hub.borrow_mut().advance(10);
+        h2.poll();
+        for g in rest.iter_mut() {
+            g.poll();
+            while g.try_tick() {}
+        }
+    }
+    assert_eq!(rest[0].player, 1, "bob kept the old host's seat");
+    assert_eq!(rest[1].player, 2, "carol kept her seat with alice");
+    let gmax = rest
+        .iter()
+        .map(|g| g.game.as_ref().unwrap().tick)
+        .max()
+        .unwrap();
+    while h2.game.tick < gmax {
+        h2.tick();
+    }
+    for g in &rest {
+        assert_eq!(g.game.as_ref().unwrap().state_hash(), h2.game.state_hash());
+    }
+    assert_eq!(h2.desyncs, 0);
+    assert!(wandering(&h2.game, 2) > 0);
+}
+
+/// A campaign mission played together: every guest joins seat 1, the
+/// mission's computer players and script run as in single player.
+#[test]
+fn coop_campaign_lobby() {
+    use wusel_net::lobby::HostLobby;
+    let Some(d) = install::find() else { return };
+    let path = d.join("Map/Campaign/AO_roman1.map");
+    let map = MapFile::open(&path).unwrap();
+    assert!(HostLobby::<Endpoint>::is_campaign_map(&path));
+    let sp = std::sync::Arc::new(wusel_game::rules::Rules::load(&d, false).unwrap());
+    let hub = Hub::new(30);
+    let mut lobby = HostLobby::new(
+        Endpoint {
+            id: 1,
+            hub: hub.clone(),
+        },
+        &map,
+        "AO_roman1",
+        "host",
+    )
+    .unwrap();
+    lobby.set_campaign(&map, &path);
+    hub.borrow_mut().join_as(1, 2, "alice");
+    hub.borrow_mut().join_as(1, 3, "bob");
+    let mk = |id| {
+        let mut g = GuestSession::new(
+            Endpoint {
+                id,
+                hub: hub.clone(),
+            },
+            1,
+            "test",
+            rules(),
+        );
+        g.set_rules(sp.clone());
+        g
+    };
+    let mut gs = vec![mk(2), mk(3)];
+    for _ in 0..20 {
+        hub.borrow_mut().advance(10);
+        lobby.poll(|_, p| Some(format!("guest{p}")));
+        for g in gs.iter_mut() {
+            g.poll();
+        }
+    }
+    let st = gs[1].lobby.clone().expect("lobby state");
+    eprintln!("lobby: {st:?}");
+    assert!(st.campaign && st.archon);
+    assert_eq!(st.slots[0].partners.len(), 2);
+    assert!(gs.iter().all(|g| g.player == 1));
+    let mut host = lobby.start(&map, sp.clone(), 2).unwrap();
+    for _ in 0..600 {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        if host.can_tick() {
+            host.tick();
+        }
+        for g in gs.iter_mut() {
+            g.poll();
+            while g.try_tick() {}
+        }
+    }
+    let gmax = gs
+        .iter()
+        .map(|g| g.game.as_ref().unwrap().tick)
+        .max()
+        .unwrap();
+    while host.game.tick < gmax {
+        host.tick();
+    }
+    assert!(host.game.tick > 100);
+    for g in &gs {
+        assert_eq!(g.player, 1);
+        assert_eq!(g.game.as_ref().unwrap().state_hash(), host.game.state_hash());
+    }
+    assert_eq!(host.desyncs, 0);
+}

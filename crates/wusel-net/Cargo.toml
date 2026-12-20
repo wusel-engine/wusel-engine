@@ -1,0 +1,17 @@
+[package]
+name = "wusel-net"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bincode = "1"
+log.workspace = true
+miniz_oxide = "0.9.1"
+wusel-formats = { path = "../wusel-formats" }
+wusel-game = { path = "../wusel-game" }
+serde = { version = "1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+env_logger.workspace = true

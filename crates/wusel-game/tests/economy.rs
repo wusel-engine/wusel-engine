@@ -1,0 +1,1164 @@
+//! Economy scenarios on real campaign maps. Buildings are placed
+//! finished (construction is covered by determinism.rs) and stock is
+//! handed out as map storage piles, so each chain runs quickly.
+
+use wusel_formats::{install, map::MapFile};
+use wusel_game::entity::{Id, Kind, PileRole};
+use wusel_game::game::{Command, Game, PriorityMove};
+use wusel_game::grid::{Pos, Spiral};
+use std::sync::{Arc, OnceLock};
+
+fn rules() -> Arc<wusel_game::rules::Rules> {
+    static R: OnceLock<Arc<wusel_game::rules::Rules>> = OnceLock::new();
+    R.get_or_init(|| {
+        Arc::new(wusel_game::rules::Rules::load(&install::find().unwrap(), false).unwrap())
+    })
+    .clone()
+}
+
+fn game(map: &str) -> Option<Game> {
+    let d = install::find()?;
+    let map = MapFile::open(&d.join(map)).ok()?;
+    Some(Game::from_map(&map, rules()).unwrap())
+}
+
+fn bt(name: &str) -> u16 {
+    rules().names().g(&format!("BUILDING_{name}")) as u16
+}
+
+fn gd(name: &str) -> u8 {
+    rules().names().g(&format!("GOOD_{name}")) as u8
+}
+
+fn run(g: &mut Game, ticks: u32) {
+    for _ in 0..ticks {
+        g.step(&[]);
+    }
+}
+
+fn cmd(g: &mut Game, c: Command) {
+    g.step(&[(1, c)]);
+}
+
+/// Place a finished building of `name` at the first valid site (spiral
+/// around the player's start, up to `radius`) that satisfies `pred`.
+fn place_where(
+    g: &mut Game,
+    player: u8,
+    name: &str,
+    radius: usize,
+    pred: impl Fn(&Game, Pos) -> bool,
+) -> Option<Id> {
+    let t = bt(name);
+    let start = g.players[player as usize - 1].start;
+    let at = Spiral::get()
+        .up_to(radius)
+        .iter()
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .find(|&p| g.check_build(player, t, p).is_some() && pred(g, p))?;
+    g.place_finished_building(player, t, at)
+}
+
+fn place(g: &mut Game, player: u8, name: &str) -> Id {
+    place_where(g, player, name, 40, |_, _| true).unwrap_or_else(|| panic!("no site for {name}"))
+}
+
+/// Hand out `n` units of `good` as storage piles near the player's start.
+fn give(g: &mut Game, player: u8, good: u8, mut n: u32) {
+    let start = g.players[player as usize - 1].start;
+    let sp = Spiral::get();
+    for e in &sp.entries[sp.first(5)..sp.last(25)] {
+        if n == 0 {
+            return;
+        }
+        let p = start.offset(e.dx as i32, e.dy as i32);
+        let i = g.world.idx(p);
+        if g.world.free(p)
+            && g.world.pile[i] == 0
+            && g.world.deco[i] == 0
+            && g.world.flags[i] & 0x7F == 0
+            && g.world.owner[i] == player
+            && g.eco_of(p) != 0
+            && wusel_game::grid::DIRS
+                .iter()
+                .all(|&(dx, dy)| g.world.pile[g.world.idx(p.offset(dx, dy))] == 0)
+        {
+            let k = n.min(8);
+            g.create_pile(p, good, k as u8, PileRole::Storage, 0);
+            n -= k;
+        }
+    }
+    panic!("no room for goods");
+}
+
+fn produced(g: &Game, player: u8, good: u8) -> u32 {
+    g.players[player as usize - 1].produced[good as usize]
+}
+
+/// Run until `cond` holds (checked every 50 ticks); returns the tick count.
+fn run_until(g: &mut Game, max: u32, mut cond: impl FnMut(&Game) -> bool) -> Option<u32> {
+    let mut t = 0;
+    while t < max {
+        run(g, 50);
+        t += 50;
+        if cond(g) {
+            return Some(t);
+        }
+    }
+    None
+}
+
+/// Number of cells within `r` of `p` satisfying `f`.
+fn count_near(g: &Game, p: Pos, r: usize, f: impl Fn(&Game, usize) -> bool) -> usize {
+    Spiral::get()
+        .up_to(r)
+        .iter()
+        .map(|e| p.offset(e.dx as i32, e.dy as i32))
+        .filter(|&c| g.world.inside(c) && f(g, g.world.idx(c)))
+        .count()
+}
+
+/// Cells in the working area of a `name` building at `p` satisfying `f`.
+fn in_area(g: &Game, name: &str, p: Pos, f: impl Fn(&Game, usize) -> bool) -> usize {
+    let info = g.building_info(g.players[0].tribe, bt(name)).unwrap();
+    let c = p.offset(info.working_pos.0 as i32, info.working_pos.1 as i32);
+    count_near(g, c, info.working_area_radius.max(1) as usize, f)
+}
+
+/// Debug line for a building: role, worker activity, piles.
+fn describe(g: &Game, b: Id) -> String {
+    let Some(x) = g.entities.building(b) else {
+        return "gone".into();
+    };
+    let w = g.entities.settler(x.worker).map(|s| {
+        let pos = g.entities.get(x.worker).unwrap().pos;
+        let a = match &s.activity {
+            wusel_game::entity::Activity::Job(r) => {
+                format!("job {} node {} tgt {:?}", r.list, r.node, r.target)
+            }
+            a => format!("{a:?}"),
+        };
+        let occ = s.walker.next.map(|n| {
+            let o = g.world.map_obj[g.world.idx(n)];
+            (
+                n,
+                o,
+                g.world.flags[g.world.idx(n)],
+                g.entities.settler(o).map(|x| format!("{:?}", x.activity)),
+            )
+        });
+        format!(
+            "{a} at {pos:?} walker {:?} next {occ:?} sched {}",
+            s.walker.state,
+            g.sched.is_registered(x.worker)
+        )
+    });
+    let piles: Vec<String> = x
+        .piles
+        .iter()
+        .filter_map(|&p| g.entities.pile(p))
+        .map(|p| {
+            format!(
+                "{:?}:{}={}+{}-{}",
+                p.role, p.good, p.amount, p.coming, p.leaving
+            )
+        })
+        .collect();
+    format!(
+        "type {} role {:?} worker {} inside {} {:?} counter {} piles {:?}",
+        x.btype, x.role, x.worker, x.worker_inside, w, x.counter, piles
+    )
+}
+
+#[test]
+fn storage_area_collects_goods() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let store = place(&mut g, 1, "STORAGEAREA");
+    let cutter = place_where(&mut g, 1, "STONECUTTERHUT", 60, |g, p| {
+        in_area(g, "STONECUTTERHUT", p, |g, i| {
+            g.world.resource[i] >> 4 == 6 && g.world.owner[i] == 1
+        }) >= 2
+    })
+    .expect("stonecutter site near stones");
+    let stone = gd("STONE");
+    // all switches start off: the stone stays at the stonecutter
+    // (the map's own stonecutter works too: count this hut's output)
+    let t = run_until(&mut g, 6000, |g| g.output_total(cutter) >= 3);
+    eprintln!("3 stone after {t:?}: {}", describe(&g, cutter));
+    assert!(t.is_some(), "stonecutter produces");
+    assert!(g.storage_contents(store).iter().all(|s| s.1 == 0));
+    assert_eq!(g.output_total(cutter), 3);
+    cmd(
+        &mut g,
+        Command::SetStorageAccept {
+            id: store,
+            good: stone,
+            on: true,
+        },
+    );
+    let t = run_until(&mut g, 3000, |g| {
+        g.storage_contents(store)
+            .iter()
+            .any(|s| s.0 == stone && s.1 > 0)
+    });
+    eprintln!(
+        "first stone stored after {t:?}: {:?}",
+        g.storage_contents(store)
+    );
+    assert!(t.is_some(), "stone hauled to storage");
+    // the producer keeps at most one unit (hauling starts at 2 available)
+    run(&mut g, 2000);
+    eprintln!(
+        "stonecutter output {}, storage {:?}",
+        g.output_total(cutter),
+        g.storage_contents(store)
+    );
+    assert!(g.output_total(cutter) <= 2);
+    // goods on the ground are hauled too, into a second slot
+    let sword = gd("SWORD");
+    let start = g.players[0].start;
+    g.drop_goods(start, sword, 3);
+    cmd(
+        &mut g,
+        Command::SetStorageAccept {
+            id: store,
+            good: sword,
+            on: true,
+        },
+    );
+    let t = run_until(&mut g, 3000, |g| {
+        g.storage_contents(store)
+            .iter()
+            .filter(|s| s.0 == sword)
+            .map(|s| s.1 as u32)
+            .sum::<u32>()
+            >= 3
+    });
+    eprintln!("swords stored after {t:?}: {:?}", g.storage_contents(store));
+    assert!(t.is_some(), "ground piles hauled to storage");
+    // empty ground piles disappear
+    run(&mut g, 100);
+    let anywhere = g
+        .entities
+        .iter()
+        .filter(|e| e.alive && matches!(&e.kind, Kind::Pile(p) if p.role == PileRole::Anywhere))
+        .count();
+    assert_eq!(anywhere, 0);
+    // switching a good off keeps what is stored (still offered)
+    cmd(
+        &mut g,
+        Command::SetStorageAccept {
+            id: store,
+            good: sword,
+            on: false,
+        },
+    );
+    assert!(
+        g.storage_contents(store)
+            .iter()
+            .any(|s| s.0 == sword && s.1 == 3)
+    );
+}
+
+#[test]
+fn grain_mill_bakery_chain() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let farm = place_where(&mut g, 1, "GRAINFARM", 60, |g, p| {
+        in_area(g, "GRAINFARM", p, |g, i| {
+            g.world.ground[i] >> 4 == 1 && g.world.flags[i] & 0x7F == 0 && g.world.owner[i] == 1
+        }) >= 60
+    })
+    .expect("grain farm site");
+    let mill = place(&mut g, 1, "MILL");
+    let bakery = place(&mut g, 1, "BAKERY");
+    give(&mut g, 1, gd("SCYTHE"), 1);
+    give(&mut g, 1, gd("WATER"), 8);
+    let (grain, flour, bread) = (gd("GRAIN"), gd("FLOUR"), gd("BREAD"));
+    let t = run_until(&mut g, 20_000, |g| produced(g, 1, bread) >= 2);
+    eprintln!(
+        "bread after {t:?}: grain {} flour {} bread {}\n  farm {}\n  mill {}\n  bakery {}",
+        produced(&g, 1, grain),
+        produced(&g, 1, flour),
+        produced(&g, 1, bread),
+        describe(&g, farm),
+        describe(&g, mill),
+        describe(&g, bakery)
+    );
+    let crops = g
+        .entities
+        .iter()
+        .filter(|e| matches!(&e.kind, Kind::Deco(d) if d.obj == 209 || d.obj == 210))
+        .count();
+    eprintln!("growing wheat entities {crops}");
+    assert!(t.is_some(), "bread produced from grain the farm grew");
+}
+
+#[test]
+fn water_works_draw_from_river() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let Some(ww) = place_where(&mut g, 1, "WATERWORKHUT", 74, |g, p| {
+        in_area(g, "WATERWORKHUT", p, |g, i| g.world.ground[i] >> 4 == 6) >= 1
+    }) else {
+        eprintln!("no river in reach on this map");
+        return;
+    };
+    let water = gd("WATER");
+    let t = run_until(&mut g, 6000, |g| produced(g, 1, water) >= 2);
+    eprintln!("water after {t:?}: {}", describe(&g, ww));
+    assert!(t.is_some());
+}
+
+/// Sum of resource amounts of `kind` within 4 cells of `p`.
+fn deposit(g: &Game, p: Pos, kind: u8) -> u32 {
+    Spiral::get()
+        .up_to(5)
+        .iter()
+        .map(|e| p.offset(e.dx as i32, e.dy as i32))
+        .filter(|&c| g.world.inside(c))
+        .map(|c| g.world.resource[g.world.idx(c)])
+        .filter(|r| r >> 4 == kind)
+        .map(|r| (r & 15) as u32)
+        .sum()
+}
+
+/// A mine on a deposit produces while fed; deposits deplete.
+fn mine_test(map: &str, mine: &str, kind: u8, out: &str) {
+    let Some(mut g) = game(map) else {
+        return;
+    };
+    // the richest site near the start
+    let start = g.players[0].start;
+    let best = Spiral::get()
+        .up_to(74)
+        .iter()
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .filter(|&p| g.check_build(1, bt(mine), p).is_some())
+        .map(|p| (deposit(&g, p, kind), p))
+        .max_by_key(|x| (x.0, std::cmp::Reverse((x.1.y, x.1.x))));
+    let Some((_, at)) = best.filter(|b| b.0 >= 30) else {
+        eprintln!("{map}: no {mine} site with a deposit");
+        return;
+    };
+    let m = g.place_finished_building(1, bt(mine), at).unwrap();
+    let at = g.entities.get(m).unwrap().pos;
+    let before = deposit(&g, at, kind);
+    give(&mut g, 1, gd("PICKAXE"), 1);
+    for f in ["BREAD", "FISH", "MEAT"] {
+        give(&mut g, 1, gd(f), 8);
+    }
+    let og = gd(out);
+    let t = run_until(&mut g, 12_000, |g| produced(g, 1, og) >= 4);
+    let after = deposit(&g, at, kind);
+    eprintln!(
+        "{mine}: 4 {out} after {t:?}, deposit {before} -> {after}, productivity {}%\n  {}",
+        g.mine_productivity(m),
+        describe(&g, m)
+    );
+    assert!(t.is_some(), "{mine} produces {out}");
+    assert!(after <= before - 4, "deposit depleted");
+    let b = g.entities.building(m).unwrap();
+    assert!(b.history_len > 0);
+}
+
+#[test]
+fn coal_mine() {
+    mine_test("Map/Campaign/viking01.map", "COALMINE", 1, "COAL");
+}
+
+#[test]
+fn iron_mine() {
+    mine_test("Map/Campaign/viking01.map", "IRONMINE", 2, "IRONORE");
+}
+
+#[test]
+fn stone_mine() {
+    mine_test("Map/Campaign/viking01.map", "STONEMINE", 5, "STONE");
+}
+
+#[test]
+fn gold_mine() {
+    mine_test("Map/Campaign/maya01.map", "GOLDMINE", 3, "GOLDORE");
+}
+
+#[test]
+fn smelter_and_smiths() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let smelt = place(&mut g, 1, "SMELTIRON");
+    let tools = place(&mut g, 1, "TOOLSMITH");
+    let weapons = place(&mut g, 1, "WEAPONSMITH");
+    give(&mut g, 1, gd("HAMMER"), 2);
+    give(&mut g, 1, gd("COAL"), 32);
+    give(&mut g, 1, gd("IRONORE"), 16);
+    let (bar, saw, sword, bow) = (gd("IRONBAR"), gd("SAW"), gd("SWORD"), gd("BOW"));
+    // weapons go to a storage so the smith's piles never fill up
+    let store = place(&mut g, 1, "STORAGEAREA");
+    for w in [sword, bow, gd("ARMOR")] {
+        cmd(
+            &mut g,
+            Command::SetStorageAccept {
+                id: store,
+                good: w,
+                on: true,
+            },
+        );
+    }
+    // no tool orders: the toolsmith idles; the weaponsmith makes swords and bows
+    let t = run_until(&mut g, 15_000, |g| {
+        produced(g, 1, sword) + produced(g, 1, bow) >= 4
+    });
+    eprintln!(
+        "4 weapons after {t:?}: bars {} swords {} bows {}\n  smelter {}\n  toolsmith {}\n  weaponsmith {}",
+        produced(&g, 1, bar),
+        produced(&g, 1, sword),
+        produced(&g, 1, bow),
+        describe(&g, smelt),
+        describe(&g, tools),
+        describe(&g, weapons)
+    );
+    assert!(t.is_some(), "weapons made from smelted iron");
+    assert_eq!(g.output_total(tools), 0, "no tools without orders");
+    let (s, b) = (produced(&g, 1, sword), produced(&g, 1, bow));
+    assert!(
+        s.abs_diff(b) <= 1,
+        "50/50 automatic shares: {s} swords, {b} bows"
+    );
+    // two saws ordered: exactly two are made
+    cmd(
+        &mut g,
+        Command::SetToolOrder {
+            player: 1,
+            good: saw,
+            count: 2,
+        },
+    );
+    give(&mut g, 1, gd("IRONBAR"), 8);
+    let t = run_until(&mut g, 8000, |g| produced(g, 1, saw) >= 2);
+    run(&mut g, 2000);
+    eprintln!("saws after {t:?}: {}", produced(&g, 1, saw));
+    assert_eq!(produced(&g, 1, saw), 2);
+    assert_eq!(g.players[0].tool_orders[saw as usize], 0);
+    // an explicit weapon order beats the automatic shares
+    let armor = gd("ARMOR");
+    cmd(
+        &mut g,
+        Command::SetWeaponOrder {
+            player: 1,
+            good: armor,
+            count: 1,
+        },
+    );
+    let t = run_until(&mut g, 8000, |g| produced(g, 1, armor) >= 1);
+    assert!(t.is_some(), "ordered armor made");
+}
+
+/// A work-up building turns its inputs into its product.
+fn workup(map: &str, building: &str, inputs: &[&str], out: &str) {
+    let Some(mut g) = game(map) else {
+        return;
+    };
+    let b = place(&mut g, 1, building);
+    for i in inputs {
+        give(&mut g, 1, gd(i), 4);
+    }
+    let o = gd(out);
+    let t = run_until(&mut g, 6000, |g| produced(g, 1, o) >= 2);
+    eprintln!("{map} {building}: 2 {out} after {t:?}: {}", describe(&g, b));
+    assert!(t.is_some(), "{building} makes {out}");
+}
+
+#[test]
+fn workup_buildings() {
+    workup(
+        "Map/Campaign/roman01.map",
+        "SMELTGOLD",
+        &["COAL", "GOLDORE"],
+        "GOLDBAR",
+    );
+    workup(
+        "Map/Campaign/roman01.map",
+        "AMMOMAKERHUT",
+        &["STONE"],
+        "AMMO",
+    );
+    workup(
+        "Map/Campaign/maya01.map",
+        "AMMOMAKERHUT",
+        &["COAL", "SULFUR"],
+        "GUNPOWDER",
+    );
+    // the Trojan job list has two empty task nodes (open question 9: no-ops)
+    workup(
+        "Map/Campaign/AO_trojan01.map",
+        "AMMOMAKERHUT",
+        &["SULFUR", "LOG", "COAL"],
+        "EXPLOSIVEARROW",
+    );
+    workup(
+        "Map/Campaign/viking01.map",
+        "SAWMILL",
+        &["LOG", "SAW"],
+        "BOARD",
+    );
+}
+
+#[test]
+fn charcoal_maker_burns_six_logs_per_coal() {
+    let Some(mut g) = game("Map/Campaign/viking01.map") else {
+        return;
+    };
+    let cm = place(&mut g, 1, "CHARCOALMAKER");
+    let log = gd("LOG");
+    let logs = |g: &Game| g.stock(1)[log as usize] + g.count_carrying(1, log);
+    let before = logs(&g);
+    give(&mut g, 1, log, 16);
+    let coal = gd("COAL");
+    let t = run_until(&mut g, 15_000, |g| produced(g, 1, coal) >= 2);
+    let used = before + 16 - logs(&g);
+    eprintln!("2 coal after {t:?}, {used} logs used: {}", describe(&g, cm));
+    assert!(t.is_some(), "charcoal made");
+    // 6 logs per coal (the next cycle may have taken one more)
+    assert!((12..=13).contains(&used), "{used} logs for 2 coal");
+}
+
+#[test]
+fn animal_ranch_and_slaughterhouse() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let ranch = place(&mut g, 1, "ANIMALRANCH");
+    let sl = place(&mut g, 1, "SLAUGHTERHOUSE");
+    give(&mut g, 1, gd("AXE"), 1);
+    give(&mut g, 1, gd("GRAIN"), 24);
+    give(&mut g, 1, gd("WATER"), 24);
+    let (sheep, meat) = (gd("SHEEP"), gd("MEAT"));
+    let t = run_until(&mut g, 20_000, |g| produced(g, 1, meat) >= 1);
+    eprintln!(
+        "meat after {t:?}: sheep {}\n  ranch {}\n  slaughter {}",
+        produced(&g, 1, sheep),
+        describe(&g, ranch),
+        describe(&g, sl)
+    );
+    assert!(t.is_some(), "sheep raised and slaughtered");
+}
+
+#[test]
+fn donkey_ranch_breeds_donkeys() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let ranch = place(&mut g, 1, "DONKEYRANCH");
+    give(&mut g, 1, gd("GRAIN"), 32);
+    give(&mut g, 1, gd("WATER"), 32);
+    let t = run_until(&mut g, 25_000, |g| g.count_settlers(1, 60) >= 1);
+    eprintln!("donkey after {t:?}: {}", describe(&g, ranch));
+    assert!(t.is_some(), "a donkey walked out");
+}
+
+#[test]
+fn temples_give_mana() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let small = place(&mut g, 1, "SMALLTEMPLE");
+    give(&mut g, 1, gd("WINE"), 3);
+    let t = run_until(&mut g, 8000, |g| g.players[0].mana >= 3);
+    eprintln!("3 mana after {t:?}: {}", describe(&g, small));
+    assert!(t.is_some(), "offerings give mana");
+    let before = g.players[0].mana;
+    let big = place(&mut g, 1, "BIGTEMPLE");
+    let per_big = rules().config.int("MAGIC", "ManaPerBigTemple", 8) as u32;
+    assert_eq!(g.players[0].mana, before + per_big);
+    assert_eq!(g.players[0].mana_total, before + per_big);
+    let t = run_until(&mut g, 400, |g| g.count_settlers(1, 45) >= 1);
+    eprintln!("priest after {t:?}: {}", describe(&g, big));
+    assert!(t.is_some(), "the big temple releases a priest");
+}
+
+fn rawness(g: &Game, p: Pos) -> i32 {
+    let h = |q: Pos| g.world.height[g.world.idx(q)] as i32;
+    [((1, 0), (-1, 0)), ((1, 1), (-1, -1)), ((0, 1), (0, -1))]
+        .iter()
+        .map(|&((ax, ay), (bx, by))| (h(p.offset(ax, ay)) - h(p.offset(bx, by))).abs())
+        .max()
+        .unwrap()
+}
+
+/// A farm grows and harvests its crop, the work-up building turns it into
+/// the temple offering.
+fn crop_chain(
+    map: &str,
+    farm: &str,
+    seed_ok: fn(&Game, Pos) -> bool,
+    crop: &str,
+    maker: &str,
+    drink: &str,
+) {
+    let Some(mut g) = game(map) else {
+        return;
+    };
+    let Some(f) = place_where(&mut g, 1, farm, 74, |g, p| {
+        let info = g.building_info(g.players[0].tribe, bt(farm)).unwrap();
+        let c = p.offset(info.working_pos.0 as i32, info.working_pos.1 as i32);
+        Spiral::get()
+            .up_to(info.working_area_radius as usize)
+            .iter()
+            .map(|e| c.offset(e.dx as i32, e.dy as i32))
+            .filter(|&q| {
+                let i = g.world.idx(q);
+                g.world.owner[i] == 1 && g.world.flags[i] & 0x7F == 0 && seed_ok(g, q)
+            })
+            .count()
+            >= 12
+    }) else {
+        eprintln!("{map}: no {farm} site");
+        return;
+    };
+    let m = place(&mut g, 1, maker);
+    give(&mut g, 1, gd("WATER"), 16);
+    let (c, d) = (gd(crop), gd(drink));
+    let t = run_until(&mut g, 25_000, |g| produced(g, 1, d) >= 1);
+    eprintln!(
+        "{map}: {drink} after {t:?}, {crop} {}\n  farm {}\n  maker {}",
+        produced(&g, 1, c),
+        describe(&g, f),
+        describe(&g, m)
+    );
+    assert!(t.is_some(), "{farm} → {maker} chain");
+}
+
+#[test]
+fn maya_agave_tequila() {
+    crop_chain(
+        "Map/Campaign/maya01.map",
+        "AGAVEFARMERHUT",
+        |g, q| g.world.ground[g.world.idx(q)] >> 4 == 4 && rawness(g, q) <= 7,
+        "AGAVE",
+        "TEQUILAMAKERHUT",
+        "TEQUILA",
+    );
+}
+
+#[test]
+fn trojan_sunflower_oil() {
+    crop_chain(
+        "Map/Campaign/AO_trojan01.map",
+        "SUNFLOWERFARMERHUT",
+        |g, q| g.world.ground[g.world.idx(q)] >> 4 == 1 && rawness(g, q) <= 7,
+        "SUNFLOWER",
+        "SUNFLOWEROILMAKERHUT",
+        "SUNFLOWEROIL",
+    );
+}
+
+#[test]
+fn viking_beekeeper_mead() {
+    crop_chain(
+        "Map/Campaign/viking01.map",
+        "BEEKEEPERHUT",
+        |_, _| true,
+        "HONEY",
+        "MEADMAKERHUT",
+        "MEAD",
+    );
+}
+
+#[test]
+fn roman_vineyard() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let ok = |g: &Game, q: Pos| {
+        let i = g.world.idx(q);
+        g.world.ground[i] >> 4 == 1 && rawness(g, q) > 7 && g.world.shade[i] & 15 >= 8
+    };
+    let Some(v) = place_where(&mut g, 1, "VINYARD", 74, |g, p| {
+        in_area(g, "VINYARD", p, |g, i| {
+            let n = g.world.size;
+            let q = Pos::new(i as i32 % n, i as i32 / n);
+            g.world.owner[i] == 1 && g.world.flags[i] & 0x7F == 0 && ok(g, q)
+        }) >= 3
+    }) else {
+        eprintln!("roman01: no vineyard slope");
+        return;
+    };
+    let wine = gd("WINE");
+    let t = run_until(&mut g, 15_000, |g| produced(g, 1, wine) >= 1);
+    eprintln!("wine after {t:?}: {}", describe(&g, v));
+    assert!(t.is_some(), "vines planted and harvested");
+}
+
+#[test]
+fn fisher_catches_and_depletes() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let fishy = |g: &Game, i: usize| {
+        let r = g.world.resource[i];
+        let fam = g.world.ground[i] >> 4;
+        (fam == 0 || fam == 6) && r >> 4 == 0 && r & 15 > 0
+    };
+    // a shore cell of our land within 2 cells of fish, in the working area
+    let shore = |g: &Game, i: usize| {
+        let n = g.world.size;
+        let q = Pos::new(i as i32 % n, i as i32 / n);
+        g.world.owner[i] == 1 && g.world.flags[i] & 1 == 0 && g.fish_cell(q).is_some()
+    };
+    // the map's own fisher hut of player 1, else a new one at the shore
+    let existing = g
+        .entities
+        .iter()
+        .find(|e| {
+            e.owner == 1 && matches!(&e.kind, Kind::Building(b) if b.btype == bt("FISHERHUT"))
+        })
+        .map(|e| e.id);
+    let Some(f) = existing.or_else(|| {
+        place_where(&mut g, 1, "FISHERHUT", 74, |g, p| {
+            in_area(g, "FISHERHUT", p, shore) >= 3
+        })
+    }) else {
+        eprintln!("roman01: no fishing water");
+        return;
+    };
+    let info = g.building_info(0, bt("FISHERHUT")).unwrap();
+    let at = g.entities.get(f).unwrap().pos;
+    let center = at.offset(info.working_pos.0 as i32, info.working_pos.1 as i32);
+    let fish_total = |g: &Game| -> u32 {
+        Spiral::get()
+            .up_to(info.working_area_radius as usize + 2)
+            .iter()
+            .map(|e| center.offset(e.dx as i32, e.dy as i32))
+            .filter(|&c| g.world.inside(c) && fishy(g, g.world.idx(c)))
+            .map(|c| (g.world.resource[g.world.idx(c)] & 15) as u32)
+            .sum()
+    };
+    let before = fish_total(&g);
+    give(&mut g, 1, gd("ROD"), 1);
+    // the map has its own fisher: count this hut's catches
+    let caught = |g: &Game| {
+        g.entities.building(f).map_or(0, |b| {
+            b.piles
+                .iter()
+                .filter_map(|&p| g.entities.pile(p))
+                .map(|p| (p.amount + p.leaving) as u32)
+                .sum::<u32>()
+        })
+    };
+    let t = run_until(&mut g, 12_000, |g| caught(g) >= 3);
+    eprintln!(
+        "3 fish after {t:?}, water fish {before} -> {}: {}",
+        fish_total(&g),
+        describe(&g, f)
+    );
+    assert!(t.is_some(), "fisher catches fish");
+    assert!(fish_total(&g) <= before - 3, "fish removed from the water");
+}
+
+#[test]
+fn strikes_without_beds() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let strikers = |g: &Game| {
+        g.entities
+            .iter()
+            .filter(|e| matches!(&e.kind, Kind::Settler(s) if s.strike))
+            .count()
+    };
+    run(&mut g, 1000); // initial digger/builder conversions
+    assert_eq!(strikers(&g), 0);
+    let carriers = g.count_settlers(1, 1) as u32;
+    g.players[0].beds = carriers - 3;
+    run(&mut g, 32 * 3);
+    eprintln!(
+        "carriers {carriers} -> {}, beds {}, strikers {}",
+        g.count_settlers(1, 1),
+        g.players[0].beds,
+        strikers(&g)
+    );
+    assert_eq!(strikers(&g), 3, "one more striker every 32 ticks");
+    // strikers are never chosen for a job
+    let busy_striker = g
+        .entities
+        .iter()
+        .any(|e| matches!(&e.kind, Kind::Settler(s) if s.strike && !s.is_idle()));
+    assert!(!busy_striker);
+    g.players[0].beds = carriers + 100;
+    run(&mut g, 32 * 4);
+    assert_eq!(strikers(&g), 0);
+}
+
+#[test]
+fn demolish_refunds_half_the_cost() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let b = place(&mut g, 1, "SAWMILL"); // Roman: 4 stone, 3 boards
+    run(&mut g, 10);
+    let ground = |g: &Game, good: u8| -> u32 {
+        g.entities
+            .iter()
+            .filter_map(|e| match &e.kind {
+                Kind::Pile(p) if p.role == PileRole::Anywhere && p.good == good && e.alive => {
+                    Some(p.amount as u32)
+                }
+                _ => None,
+            })
+            .sum()
+    };
+    cmd(&mut g, Command::Demolish { id: b });
+    assert_eq!(ground(&g, gd("STONE")), 2);
+    assert_eq!(ground(&g, gd("BOARD")), 1);
+}
+
+#[test]
+fn specialist_wishes() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    give(&mut g, 1, gd("HAMMER"), 1);
+    run(&mut g, 200);
+    let geologists = |g: &Game| g.count_settlers(1, 49);
+    cmd(
+        &mut g,
+        Command::WantSpecialists {
+            player: 1,
+            stype: 49,
+            delta: 1,
+        },
+    );
+    let t = run_until(&mut g, 3000, |g| geologists(g) == 1);
+    assert!(t.is_some(), "a carrier became a geologist");
+    let t = run_until(&mut g, 600, |g| {
+        g.entities
+            .iter()
+            .any(|e| matches!(&e.kind, Kind::Settler(s) if s.stype == 49 && s.is_idle()))
+    });
+    assert!(t.is_some());
+    cmd(
+        &mut g,
+        Command::WantSpecialists {
+            player: 1,
+            stype: 49,
+            delta: -1,
+        },
+    );
+    run(&mut g, 40);
+    assert_eq!(geologists(&g), 0, "back to carrier");
+    assert_eq!(g.players[0].want_special[3], 0);
+}
+
+/// Place a mine of `name` on the richest deposit near the start.
+fn place_mine(g: &mut Game, name: &str, kind: u8) -> Option<Id> {
+    let start = g.players[0].start;
+    let (_, at) = Spiral::get()
+        .up_to(74)
+        .iter()
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .filter(|&p| g.check_build(1, bt(name), p).is_some())
+        .map(|p| (deposit(g, p, kind), p))
+        .max_by_key(|x| (x.0, std::cmp::Reverse((x.1.y, x.1.x))))?;
+    g.place_finished_building(1, bt(name), at)
+}
+
+#[test]
+fn supply_distribution_shares_bread() {
+    let Some(mut g) = game("Map/Campaign/viking01.map") else {
+        return;
+    };
+    let coal = place_mine(&mut g, "COALMINE", 1).unwrap();
+    let stone = place_mine(&mut g, "STONEMINE", 5).unwrap();
+    give(&mut g, 1, gd("PICKAXE"), 2);
+    give(&mut g, 1, gd("BREAD"), 24);
+    let (ct, st) = (bt("COALMINE") as usize, bt("STONEMINE") as usize);
+    let d0 = (g.players[0].delivered[ct], g.players[0].delivered[st]);
+    let t = run_until(&mut g, 8000, |g| {
+        g.players[0].delivered[ct] + g.players[0].delivered[st] - d0.0 - d0.1 >= 10
+    });
+    let (c, s) = (
+        g.players[0].delivered[ct] - d0.0,
+        g.players[0].delivered[st] - d0.1,
+    );
+    eprintln!(
+        "after {t:?}: coal mine {c}, stone mine {s}\n  {}\n  {}",
+        describe(&g, coal),
+        describe(&g, stone)
+    );
+    assert!(t.is_some());
+    // both are served (the 80: 20 ratio only decides between requests
+    // that meet in the same pass)
+    assert!(c > 0 && s > 0, "{c} : {s}");
+    // weight 0: the stone mine gets nothing more
+    cmd(
+        &mut g,
+        Command::SetSupplyWeight {
+            player: 1,
+            btype: st as u16,
+            good: gd("BREAD"),
+            weight: 0,
+        },
+    );
+    let before = g.players[0].delivered[st];
+    run(&mut g, 4000);
+    assert_eq!(g.players[0].delivered[st], before);
+}
+
+#[test]
+fn ripe_crops_rot() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let mut cells = Vec::new();
+    for e in Spiral::get().up_to(40) {
+        let p = start.offset(e.dx as i32, e.dy as i32);
+        let i = g.world.idx(p);
+        if cells.len() < 200
+            && g.world.free(p)
+            && g.world.deco[i] == 0
+            && g.world.pile[i] == 0
+            && g.world.flags[i] & 0x7F == 0
+            && (p.x + p.y) % 3 == 0
+        {
+            g.world.deco[i] = 209; // a ripe (static) wheat, as placed by a map
+            g.world.deco_stage[i] = 3;
+            cells.push(i);
+        }
+    }
+    let ripe = |g: &Game| {
+        cells
+            .iter()
+            .filter(|&&i| g.world.deco[i] == 209 && g.world.deco_stage[i] == 3)
+            .count()
+    };
+    run(&mut g, 2000); // one full cursor sweep: 12 % rot
+    let left = ripe(&g);
+    eprintln!("ripe wheat {} -> {left}", cells.len());
+    assert!(left < cells.len() * 95 / 100 && left > cells.len() * 75 / 100);
+    run(&mut g, 31 * 32);
+    let gone = cells.iter().filter(|&&i| g.world.deco[i] == 0).count();
+    assert!(gone > 0, "rotten wheat disappears");
+}
+
+#[test]
+fn min_carriers_command() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let n = g.count_settlers(1, 1) as u16;
+    cmd(
+        &mut g,
+        Command::SetMinCarriers {
+            player: 1,
+            count: 2,
+        },
+    );
+    assert_eq!(g.players[0].min_carriers, 5);
+    cmd(
+        &mut g,
+        Command::SetMinCarriers {
+            player: 1,
+            count: 999,
+        },
+    );
+    assert_eq!(g.players[0].min_carriers, n.max(5));
+}
+
+/// A mixed economy (storage, farm chain, mine, smiths) is deterministic
+/// and resumes identically from a snapshot.
+#[test]
+fn economy_deterministic_and_resumable() {
+    let Some(mut a) = game("Map/Campaign/viking01.map") else {
+        return;
+    };
+    let store = place(&mut a, 1, "STORAGEAREA");
+    place(&mut a, 1, "GRAINFARM");
+    place(&mut a, 1, "MILL");
+    place(&mut a, 1, "CHARCOALMAKER");
+    place(&mut a, 1, "WEAPONSMITH");
+    place_mine(&mut a, "COALMINE", 1);
+    give(&mut a, 1, gd("SCYTHE"), 1);
+    give(&mut a, 1, gd("PICKAXE"), 1);
+    give(&mut a, 1, gd("HAMMER"), 1);
+    give(&mut a, 1, gd("BREAD"), 8);
+    give(&mut a, 1, gd("IRONBAR"), 8);
+    give(&mut a, 1, gd("LOG"), 16);
+    for good in ["FLOUR", "COAL", "SWORD", "BOW"] {
+        a.apply(
+            1,
+            &Command::SetStorageAccept {
+                id: store,
+                good: gd(good),
+                on: true,
+            },
+        );
+    }
+    let mut b = a.clone();
+    run(&mut a, 6000);
+    run(&mut b, 3000);
+    let bytes = bincode::serialize(&b).unwrap();
+    let mut c: Game = bincode::deserialize(&bytes).unwrap();
+    c.rebuild_derived(rules());
+    // the incrementally updated tiling equals a fresh one
+    let (ta, tb) = (b.tiling.as_ref().unwrap(), c.tiling.as_ref().unwrap());
+    assert!(ta.tile_of == tb.tile_of && ta.tiles.len() == tb.tiles.len());
+    run(&mut c, 3000);
+    let p = &a.players[0];
+    eprintln!(
+        "produced: flour {} coal {} swords {} bows {}; stored {:?}",
+        p.produced[gd("FLOUR") as usize],
+        p.produced[gd("COAL") as usize],
+        p.produced[gd("SWORD") as usize],
+        p.produced[gd("BOW") as usize],
+        a.storage_contents(store)
+    );
+    assert!(p.produced[gd("COAL") as usize] > 0);
+    assert_eq!(a.state_hash(), c.state_hash());
+}
+
+#[test]
+fn transport_priority_and_supply_defaults() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let p = &g.players[0];
+    let s = |b: &str, good: &str| p.supply.get(&(bt(b), gd(good))).copied();
+    assert_eq!(s("COALMINE", "BREAD"), Some(80));
+    assert_eq!(s("STONEMINE", "BREAD"), Some(20));
+    assert_eq!(s("GOLDMINE", "FISH"), Some(100));
+    assert_eq!(s("IRONMINE", "MEAT"), Some(50));
+    assert_eq!(s("MILL", "GRAIN"), Some(40));
+    assert_eq!(s("WEAPONSMITH", "IRONBAR"), Some(40));
+    assert_eq!(s("SMELTIRON", "COAL"), Some(25));
+    let board = gd("BOARD");
+    let wine = gd("WINE");
+    assert_eq!(g.players[0].transport[0], board);
+    cmd(
+        &mut g,
+        Command::MoveTransportPriority {
+            player: 1,
+            good: wine,
+            to: PriorityMove::Top,
+        },
+    );
+    assert_eq!(g.players[0].transport[0], wine);
+    assert_eq!(g.players[0].transport[1], board);
+    cmd(
+        &mut g,
+        Command::MoveTransportPriority {
+            player: 1,
+            good: wine,
+            to: PriorityMove::Down,
+        },
+    );
+    assert_eq!(&g.players[0].transport[..2], &[board, wine]);
+    cmd(
+        &mut g,
+        Command::MoveTransportPriority {
+            player: 1,
+            good: board,
+            to: PriorityMove::Bottom,
+        },
+    );
+    assert_eq!(*g.players[0].transport.last().unwrap(), board);
+    assert_eq!(g.players[0].transport.len(), 28);
+}
+
+/// Random maps (randmap.rs): every start has its own territory with
+/// trees, quarry rocks and places for a woodcutter and a stonecutter,
+/// and a mountain with coal and iron for mines nearby.
+#[test]
+fn random_map_start_areas() {
+    let Some(d) = wusel_formats::install::find() else { return };
+    let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&d, false).unwrap());
+    for p in [
+        wusel_game::randmap::Params { seed: 4711, size: 320, land: 70, minerals: 10, mirror: 0, players: 2 },
+        wusel_game::randmap::Params { seed: 12, size: 512, land: 30, minerals: 5, mirror: 3, players: 8 },
+    ] {
+        let map = wusel_formats::map::MapFile::parse(wusel_game::randmap::generate(&p)).unwrap();
+        let g = wusel_game::game::Game::from_map(&map, rules.clone()).unwrap();
+        for pl in 1..=p.players as u8 {
+            let s = g.players[pl as usize - 1].start;
+            let (mut trees, mut stones, mut wc, mut sc, mut coal, mut iron) = (0, 0, 0, 0, 0, 0);
+            for e in wusel_game::grid::Spiral::get().up_to(40) {
+                let c = s.offset(e.dx as i32, e.dy as i32);
+                if !g.world.inside(c) {
+                    continue;
+                }
+                let i = g.world.idx(c);
+                let r = g.world.resource[i];
+                let own = g.world.owner[i] == pl;
+                match r >> 4 {
+                    7 if own => trees += 1,
+                    6 if own => stones += 1,
+                    1 => coal += 1,
+                    2 => iron += 1,
+                    _ => {}
+                }
+                if own && g.check_build(pl, 1, c).is_some() {
+                    wc += 1;
+                }
+                if own && g.check_build(pl, 3, c).is_some() {
+                    sc += 1;
+                }
+            }
+            let what = format!("{p:?} player {pl}: trees {trees} stones {stones} woodcutter spots {wc} stonecutter spots {sc} coal {coal} iron {iron}");
+            eprintln!("{what}");
+            assert!(trees >= 20 && stones >= 2 && wc >= 20 && sc >= 20 && coal >= 8 && iron >= 8, "{what}");
+        }
+    }
+}
+
+/// At game start the eco-sector orders up to 5 diggers and 5 builders. The
+/// carriers come from the head of the carrier offer list, which the map's
+/// settlers enter in map order as they are created: the last carriers the
+/// map placed are the first to fetch shovel and hammer, not the first ones
+/// (dark01: a group at the south-east edge of the settlement walks off to
+/// the tool piles).
+#[test]
+fn startup_diggers_and_builders_are_the_last_placed_carriers() {
+    use wusel_game::entity::Activity;
+    let Some(mut g) = game("Map/Campaign/dark01.map") else { return };
+    let want = (g.players[0].want_diggers + g.players[0].want_builders) as usize;
+    assert!(want >= 4, "dark01 orders diggers/builders at start ({want})");
+    let mut carriers: Vec<(u32, Id)> = g
+        .entities
+        .iter()
+        .filter(|e| e.alive && e.owner == 1)
+        .filter_map(|e| match &e.kind {
+            Kind::Settler(s) if s.stype == 1 => Some((e.uid, e.id)),
+            _ => None,
+        })
+        .collect();
+    carriers.sort();
+    let carrier_ids: Vec<Id> = carriers.iter().map(|c| c.1).collect();
+    // two economy passes (every 16 ticks): one digger and one builder each
+    run(&mut g, 33);
+    let converting: Vec<Id> = g
+        .entities
+        .iter()
+        .filter(|e| e.alive && e.owner == 1 && carrier_ids.contains(&e.id))
+        .filter_map(|e| match &e.kind {
+            Kind::Settler(s)
+                if matches!(s.activity, Activity::Convert { profession: 2 | 3, .. })
+                    || s.stype == 2
+                    || s.stype == 3 =>
+            {
+                Some(e.id)
+            }
+            _ => None,
+        })
+        .collect();
+    let last: Vec<Id> = carriers.iter().rev().take(converting.len()).map(|c| c.1).collect();
+    assert!(converting.len() >= 2, "{converting:?}");
+    for c in &converting {
+        assert!(last.contains(c), "converted {converting:?}, last placed carriers {last:?}");
+    }
+}

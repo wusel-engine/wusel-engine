@@ -1,0 +1,235 @@
+name: Release
+
+# Every push to main is a release for every platform.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      code: ${{ steps.v.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: v
+        run: |
+          echo "version=$(.github/scripts/version.sh)" >> "$GITHUB_OUTPUT"
+          echo "code=$(.github/scripts/version.sh code)" >> "$GITHUB_OUTPUT"
+      - run: .github/scripts/release-notes.sh > notes.md && cat notes.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notes
+          path: notes.md
+
+  linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    # an old base, so older distributions run the program too
+    container: debian:bullseye
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+    steps:
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git build-essential cmake pkg-config libasound2-dev libudev-dev
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes
+      - run: curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      - name: Build
+        run: |
+          . "$HOME/.cargo/env"
+          .github/scripts/set-version.sh "$V"
+          export WUSEL_NOTES="$(cat notes.md)"
+          cargo build --release -p wusel-engine -p wusel-tool
+      - name: Package
+        run: |
+          d=wusel-engine-$V-linux-x86_64
+          mkdir -p "$d"
+          cp target/release/wusel-engine target/release/wusel-tool "$d/"
+          cp LICENSE NOTICE.md README.md "$d/"
+          cp assets/fonts/LICENSE "$d/LICENSE-fonts"
+          tar -czf "$d.tar.gz" "$d"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: wusel-engine-*-linux-x86_64.tar.gz
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        shell: bash
+        run: |
+          .github/scripts/set-version.sh "$V"
+          export WUSEL_NOTES="$(cat notes.md)"
+          cargo build --release -p wusel-engine -p wusel-tool
+      - name: Package
+        shell: pwsh
+        run: |
+          $d = "wusel-engine-$env:V-windows-x86_64"
+          New-Item -ItemType Directory -Force $d | Out-Null
+          Copy-Item target/release/wusel-engine.exe, target/release/wusel-tool.exe, LICENSE, NOTICE.md, README.md $d
+          Copy-Item assets/fonts/LICENSE "$d/LICENSE-fonts"
+          Compress-Archive -Path $d -DestinationPath "$d.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: wusel-engine-*-windows-x86_64.zip
+
+  macos:
+    needs: prepare
+    runs-on: macos-14
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Build
+        run: |
+          .github/scripts/set-version.sh "$V"
+          export WUSEL_NOTES="$(cat notes.md)"
+          export MACOSX_DEPLOYMENT_TARGET=11.0
+          cargo build --release -p wusel-engine --target aarch64-apple-darwin
+          cargo build --release -p wusel-engine --target x86_64-apple-darwin
+      - name: Package (universal .app, ad-hoc signed)
+        run: |
+          app="Wusel Engine.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          lipo -create -output "$app/Contents/MacOS/wusel-engine" \
+            target/aarch64-apple-darwin/release/wusel-engine target/x86_64-apple-darwin/release/wusel-engine
+          sed "s/@VERSION@/$V/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+          mkdir icon.iconset
+          for s in 16 32 64 128 256 512; do
+            sips -z $s $s packaging/icon.png --out icon.iconset/icon_${s}x${s}.png >/dev/null
+          done
+          iconutil -c icns icon.iconset -o "$app/Contents/Resources/icon.icns"
+          cp LICENSE NOTICE.md "$app/Contents/Resources/"
+          codesign --force --deep --sign - "$app"
+          ditto -c -k --keepParent "$app" "wusel-engine-$V-macos-universal.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: wusel-engine-*-macos-universal.zip
+
+  android:
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+      CODE: ${{ needs.prepare.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Build
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            export ANDROID_KEYSTORE="$RUNNER_TEMP/release.keystore"
+          fi
+          .github/scripts/set-version.sh "$V"
+          export WUSEL_NOTES="$(cat notes.md)"
+          .github/scripts/build-apk.sh "$V" "$CODE" "wusel-engine-$V-android.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: wusel-engine-*-android.apk
+
+  portmaster:
+    needs: prepare
+    runs-on: ubuntu-22.04-arm
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: notes
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: |
+          .github/scripts/set-version.sh "$V"
+          export WUSEL_NOTES="$(cat notes.md)"
+          cargo build --release -p wusel-engine
+      - name: Package (PortMaster layout)
+        run: |
+          p=stage/wuselengine
+          mkdir -p "$p"
+          cp target/release/wusel-engine "$p/"
+          cp packaging/portmaster/port.json packaging/portmaster/README.md packaging/portmaster/gameinfo.xml "$p/"
+          cp packaging/icon.png "$p/screenshot.png"
+          cp LICENSE NOTICE.md "$p/"
+          cp "packaging/portmaster/Wusel Engine.sh" stage/
+          sed -i "s/@VERSION@/$V/g" "$p/port.json"
+          (cd stage && zip -qr "../wusel-engine-$V-portmaster.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portmaster
+          path: wusel-engine-*-portmaster.zip
+
+  publish:
+    needs: [prepare, linux, windows, macos, android, portmaster]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      V: ${{ needs.prepare.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Release
+        run: |
+          cd dist
+          sha256sum wusel-engine-* > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Wusel Engine $V" --notes-file notes.md \
+            wusel-engine-* SHA256SUMS

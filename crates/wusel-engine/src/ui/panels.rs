@@ -1,0 +1,2381 @@
+//! Panel contents from the game state, and what their controls do.
+//! Controls are found by their tooltip names, by icon
+//! images and by geometry (label below an icon), so the same code serves
+//! all four tribe layouts.
+
+use super::tables;
+use super::{Ui, UiEvent, label_beside, label_right, labels_below};
+use wusel_formats::guidat::Control;
+use wusel_game::entity::{Activity, Kind, PileRole};
+use wusel_game::game::{Command, Game, PriorityMove};
+use wusel_game::ids::{house, settler};
+use std::collections::HashMap;
+
+/// What a count label shows.
+#[derive(Clone)]
+pub(super) enum Bind {
+    Good(u8),
+    Jobs(Vec<u16>),
+    /// "Working carriers": all carriers not on strike (as the original).
+    Working,
+    /// Idle carriers.
+    Free,
+    Strike,
+    Beds,
+}
+
+/// Per-frame numbers about all players.
+#[derive(Default)]
+pub(super) struct Stats {
+    /// (player, settler type) → count.
+    pub(super) settlers: HashMap<(u8, u16), u32>,
+    /// Settler type → count in the economy sector at the screen centre
+    /// (local player; Local/Global switch on Local).
+    pub(super) local: HashMap<u16, u32>,
+    /// Per player index: idle carriers, striking carriers.
+    idle: Vec<u32>,
+    strike: Vec<u32>,
+    /// Per player index: goods in piles by good id.
+    pub(super) goods: Vec<Vec<u32>>,
+    /// Per player index: building material in finished buildings and sites.
+    pub(super) material: Vec<u32>,
+}
+
+/// What the open context panel is about (kept for the click handlers).
+#[derive(Default, Clone)]
+pub(super) struct CtxInfo {
+    pub id: u16,
+    pub container: usize,
+    pub working: bool,
+    pub next: Option<u16>,
+    pub sidebar: Option<usize>,
+    pub accept: u64,
+}
+
+/// Values from the last update that the click handlers need.
+#[derive(Default)]
+pub(super) struct Snap {
+    pub ctx: CtxInfo,
+    pub want: HashMap<u16, i16>,
+    /// Carriers on their way to become one (fetching the tool), per type:
+    /// shown with the wanted ones as "+n" until they are done.
+    pub converting: HashMap<u16, i16>,
+    pub min_carriers: u16,
+    pub tool_orders: Vec<u8>,
+    pub weapon_orders: Vec<u8>,
+    /// Transport priority: good per slot (rank order).
+    pub trp_goods: Vec<u8>,
+    /// Transport priority: default good per slot (rank order).
+    pub trp_default: Vec<u8>,
+    /// Distribution rows: (track id, consumer building type, weight).
+    pub dist_rows: Vec<(u16, u16, u8)>,
+    /// Weapon sliders: (track id, good, percent).
+    pub weapon_rows: Vec<(u16, u8, u8)>,
+    /// Values set by commands not yet executed: (what, value, game tick).
+    pub pending: Vec<(Pend, i32, u32)>,
+    pub tick: u32,
+    /// Selected units: positions, and the wounded ones.
+    pub units_pos: Vec<(u16, wusel_game::grid::Pos)>,
+    pub wounded: Vec<u16>,
+    /// Tower menu: (control, kind 0 sword / 1 bow, index), wishes.
+    pub tower_slots: Vec<(u16, u8, u8)>,
+    pub tower_wish: [u8; 2],
+    /// Selected wheeled vehicles (crush button).
+    pub wheelers: Vec<u16>,
+    /// The selection is a manakopter.
+    pub kopter: bool,
+    /// Workshop: vehicle under construction, order counts.
+    pub workshop_current: Option<u16>,
+    pub workshop_orders: [u8; wusel_game::vehicle::vt::COUNT],
+    /// Vehicle bar rows (radio id, vehicle type); trade bar goods (radio id, good).
+    pub bar_rows: Vec<(u16, u8)>,
+    pub bar_goods: Vec<(u16, u8)>,
+    /// Export orders of the trade building in the panel.
+    pub trade_orders: Vec<u8>,
+    /// Recruitment orders.
+    pub recruit: [u8; 10],
+}
+
+/// A player setting changed by a command in flight.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pend {
+    Tool(u8),
+    Weapon(u8),
+    MinCarriers,
+    Want(u16),
+}
+
+impl Snap {
+    fn get(&self, p: Pend) -> i32 {
+        match p {
+            Pend::Tool(g) => self.tool_orders.get(g as usize).copied().unwrap_or(0) as i32,
+            Pend::Weapon(g) => self.weapon_orders.get(g as usize).copied().unwrap_or(0) as i32,
+            Pend::MinCarriers => self.min_carriers as i32,
+            Pend::Want(t) => self.want.get(&t).copied().unwrap_or(0) as i32,
+        }
+    }
+
+    fn put(&mut self, p: Pend, v: i32) {
+        match p {
+            Pend::Tool(g) => {
+                if let Some(o) = self.tool_orders.get_mut(g as usize) {
+                    *o = v as u8;
+                }
+            }
+            Pend::Weapon(g) => {
+                if let Some(o) = self.weapon_orders.get_mut(g as usize) {
+                    *o = v as u8;
+                }
+            }
+            Pend::MinCarriers => self.min_carriers = v as u16,
+            Pend::Want(t) => {
+                self.want.insert(t, v as i16);
+            }
+        }
+    }
+
+    /// Remember a value the UI just commanded (shown until the game has it).
+    pub fn set(&mut self, p: Pend, v: i32) {
+        self.put(p, v);
+        self.pending.retain(|q| q.0 != p);
+        self.pending.push((p, v, self.tick));
+    }
+
+    /// Overlay commanded values that the game state does not show yet.
+    fn overlay(&mut self) {
+        let tick = self.tick;
+        let pending = std::mem::take(&mut self.pending);
+        for (p, v, t) in pending {
+            if self.get(p) != v && tick < t + 30 {
+                self.put(p, v);
+                self.pending.push((p, v, t));
+            }
+        }
+    }
+}
+
+fn icon32(k: &Control) -> bool {
+    k.kind == 6 && k.width == 32 && k.height == 32
+}
+
+/// Spread `v` for row `i` and rescale the others so all sum to 100.
+fn spread(vals: &[u8], i: usize, v: u8) -> Vec<u8> {
+    let mut out = vals.to_vec();
+    out[i] = v.min(100);
+    let others: Vec<usize> = (0..vals.len()).filter(|&j| j != i).collect();
+    if others.is_empty() {
+        return out;
+    }
+    let rest = 100 - out[i] as i32;
+    let sum: i32 = others.iter().map(|&j| vals[j] as i32).sum();
+    let mut given = 0;
+    for &j in &others {
+        let w = if sum > 0 {
+            vals[j] as i32 * rest / sum
+        } else {
+            rest / others.len() as i32
+        };
+        out[j] = w as u8;
+        given += w;
+    }
+    // rounding remainder to the largest other
+    if let Some(&j) = others.iter().max_by_key(|&&j| out[j]) {
+        out[j] = (out[j] as i32 + rest - given).clamp(0, 100) as u8;
+    }
+    out
+}
+
+/// Control ids of a statistics page (see `Ui::stat_ids`).
+struct StatIds {
+    range: [u16; 3],
+    max: u16,
+    zero: u16,
+    times: [u16; 3],
+    unit: u16,
+    fwd: u16,
+    back: u16,
+    zoom_in: u16,
+    zoom_out: u16,
+    value: u16,
+    modes: &'static [u16],
+}
+
+impl Ui {
+    /// Icon → count-label bindings of the statistics-style pages.
+    pub(super) fn compute_bindings(&self) -> Vec<(usize, u16, Bind)> {
+        let mut out = Vec::new();
+        for c in self.dat.containers.iter().flatten() {
+            if !matches!(c.index, 1 | 27 | 30 | 31 | 32 | 48) {
+                continue;
+            }
+            for k in c.controls.iter().filter(|k| k.kind == 6) {
+                let name = self.tname(k.tooltip);
+                let bind = if name.contains("_GOODS_") {
+                    match self.tip_good.get(&k.tooltip) {
+                        Some(&g) => Bind::Good(g),
+                        None => continue,
+                    }
+                } else if name == "GUI_JOB_CAR_TT" {
+                    Bind::Working
+                } else if name == "GUI_JOB_FREE_TT" {
+                    Bind::Free
+                } else if name == "GUI_STRIKE_NUMBER_TT" {
+                    Bind::Strike
+                } else if name == "GUI_BEDS_START_TT" || name == "GUI_JOB_FREEBEDS_TT" {
+                    Bind::Beds
+                } else if let Some(j) = self.tip_jobs.get(&k.tooltip) {
+                    Bind::Jobs(j.clone())
+                } else if let (true, Some(&g)) = (
+                    matches!(c.index, 30 | 32) && k.tooltip == 0xFFFF,
+                    self.static_good.get(&k.image),
+                ) {
+                    Bind::Good(g)
+                } else {
+                    continue;
+                };
+                let below = labels_below(c, k).into_iter().next();
+                let label = if matches!(bind, Bind::Free) {
+                    label_right(c, k).or(below)
+                } else {
+                    below
+                };
+                if let Some(l) = label {
+                    out.push((c.index, l.id, bind));
+                }
+            }
+        }
+        out
+    }
+
+    pub(super) fn stats(&self, g: &Game, full: bool) -> Stats {
+        let tiling = g.tiling.as_ref();
+        let eco_at = |p| tiling.map_or(0, |t| t.eco(&g.world, p));
+        let sector = if self.sel.local {
+            self.view_center.map_or(0, eco_at)
+        } else {
+            0
+        };
+        let n = g.players.len();
+        let mut s = Stats {
+            idle: vec![0; n],
+            strike: vec![0; n],
+            goods: vec![vec![0; 64]; n],
+            material: vec![0; n],
+            ..Default::default()
+        };
+        for e in g.entities.iter() {
+            if !e.alive || e.owner == 0 || e.owner as usize > n {
+                continue;
+            }
+            let pi = e.owner as usize - 1;
+            match &e.kind {
+                Kind::Settler(st) => {
+                    *s.settlers.entry((e.owner, st.stype)).or_default() += 1;
+                    if sector != 0 && e.owner == self.player && eco_at(e.pos) == sector {
+                        *s.local.entry(st.stype).or_default() += 1;
+                    }
+                    if st.stype == settler::CARRIER {
+                        if st.strike {
+                            s.strike[pi] += 1;
+                        } else if matches!(st.activity, Activity::Idle) && st.carrying == 0 {
+                            s.idle[pi] += 1;
+                        }
+                    }
+                }
+                Kind::Pile(p) => s.goods[pi][p.good as usize % 64] += p.amount as u32,
+                Kind::Building(b) if full => {
+                    let m = match &b.site {
+                        Some(site) => site.consumed.iter().map(|&x| x as u32).sum(),
+                        None => g
+                            .building_info(e.tribe, b.btype)
+                            .map_or(0, |i| (i.boards + i.stone + i.gold).max(0) as u32),
+                    };
+                    s.material[pi] += m;
+                }
+                _ => {}
+            }
+        }
+        s
+    }
+
+    fn count(&self, s: &Stats, p: u8, types: &[u16]) -> u32 {
+        types
+            .iter()
+            .map(|t| s.settlers.get(&(p, *t)).copied().unwrap_or(0))
+            .sum()
+    }
+
+    /// Fill the open panels from the game state (call once per frame).
+    pub fn update(&mut self, g: &Game, player: u8, audio: &crate::audio::Settings) {
+        self.player = player;
+        self.messages_frame();
+        self.extras.clear();
+        self.script.tick = g.tick;
+        self.audio_cur = *audio;
+        self.repeat();
+        let pi = player.saturating_sub(1) as usize;
+        let Some(ps) = g.players.get(pi) else { return };
+        // snapshot for the click handlers
+        self.snap.want.clear();
+        for t in [settler::DIGGER, settler::BUILDER, 46, 47, 48, 49, 50] {
+            let w = match t {
+                settler::DIGGER => ps.want_diggers,
+                settler::BUILDER => ps.want_builders,
+                _ => ps.want_special.get(t as usize - 46).copied().unwrap_or(0),
+            };
+            self.snap.want.insert(t, w);
+        }
+        self.snap.converting.clear();
+        for e in g.entities.iter() {
+            if e.owner != player || !e.alive {
+                continue;
+            }
+            if let wusel_game::entity::Kind::Settler(st) = &e.kind
+                && let wusel_game::entity::Activity::Convert { profession, .. } = st.activity
+            {
+                *self.snap.converting.entry(profession).or_insert(0) += 1;
+            }
+        }
+        self.snap.min_carriers = ps.min_carriers;
+        self.snap.tool_orders = ps.tool_orders.clone();
+        self.snap.weapon_orders = ps.weapon_orders.clone();
+        self.snap.tick = g.tick;
+        self.snap.overlay();
+        self.record_history(g);
+        // context panel
+        self.update_context(g);
+        let open: Vec<usize> = self.open.iter().map(|d| d.container).collect();
+        let full = open.iter().any(|c| matches!(c, 28 | 75 | 76));
+        let stats = self.stats(g, full);
+        // count labels
+        let binds: Vec<(usize, u16, String)> = self
+            .bindings
+            .iter()
+            .filter(|b| open.contains(&b.0))
+            .map(|(c, id, b)| {
+                let n = match b {
+                    Bind::Good(gd) => stats.goods[pi][*gd as usize % 64],
+                    Bind::Jobs(t) if *c == 31 && self.sel.local => t
+                        .iter()
+                        .map(|ty| {
+                            if wusel_game::military::warrior_type(*ty) != 0 {
+                                stats.settlers.get(&(player, *ty)).copied().unwrap_or(0)
+                            } else {
+                                stats.local.get(ty).copied().unwrap_or(0)
+                            }
+                        })
+                        .sum(),
+                    Bind::Jobs(t) => self.count(&stats, player, t),
+                    // "Working carriers": the original counts idle carriers
+                    // too (22 at the start of AllGreen, all standing in the
+                    // castle); striking ones have their own counter.
+                    Bind::Working => self
+                        .count(&stats, player, &[settler::CARRIER])
+                        .saturating_sub(stats.strike[pi]),
+                    Bind::Free => stats.idle[pi],
+                    Bind::Strike => stats.strike[pi],
+                    Bind::Beds => ps.beds,
+                };
+                (*c, *id, n.to_string())
+            })
+            .collect();
+        for (c, id, s) in binds {
+            self.set_text(c, id, s);
+        }
+        if open.contains(&31) {
+            self.fill_beds(g, player, ps.beds);
+        }
+        self.fill_build_counts(g, player, &open);
+        for id in [614, 616, 615, 617] {
+            let on = minimap_bit(id).is_some_and(|b| self.minimap_mask & b != 0);
+            self.set_pressed(0, id, on);
+        }
+        for c in open {
+            match c {
+                30 => self.fill_specialists(g, &stats, player),
+                32 => self.fill_basic(g, player),
+                25 => self.fill_priority(g, &ps.transport),
+                26 => self.fill_distribution(g, &ps.supply),
+                47 => self.fill_tools(),
+                46 => self.fill_weapons(&ps.weapon_pct, ps.auto_weapons),
+                28 | 75 | 76 => self.fill_statistics(c, g, &stats),
+                36..=39 => self.fill_options(c),
+                34 => {
+                    let t = self.text_by_name("GUI_ACAP_EXTRAS_QUIT");
+                    if let Some(k) = self
+                        .container(34)
+                        .and_then(|k| k.controls.iter().find(|k| k.kind == 21))
+                        .map(|k| k.id)
+                    {
+                        self.set_text(34, k, t);
+                    }
+                }
+                33 => self.fill_saves(),
+                58 => self.fill_chat_page(g),
+                35 => self.fill_briefing(),
+                50 => self.fill_storage_bar(),
+                51 => self.fill_vehicle_bar(g),
+                53 => self.fill_trade_bar(g),
+                54 => self.fill_destinations(g),
+                48 => self.fill_recruit(g),
+                55 => self.fill_groups(g),
+                56 => {
+                    if !self.fill_shaman_bar(g) {
+                        self.fill_magic(g);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Settler statistics: total beds under the beds icon and, right of it,
+    /// "(initial free beds/total − initial)", where the difference is what
+    /// residences added.
+    fn fill_beds(&mut self, g: &Game, player: u8, total: u32) {
+        let Some(c) = self.container(31) else { return };
+        let Some(icon) = c
+            .controls
+            .iter()
+            .find(|k| k.kind == 6 && self.tname(k.tooltip) == "GUI_BEDS_START_TT")
+        else {
+            return;
+        };
+        let Some(total_label) = labels_below(c, icon).into_iter().next() else {
+            return;
+        };
+        let Some(right) = label_right(c, &total_label) else { return };
+        let mut extra = 0u32;
+        for e in g.entities.iter() {
+            if let (true, Kind::Building(b)) = (e.alive && e.owner == player, &e.kind) {
+                if b.site.is_none() {
+                    if let Some(i) = g.building_info(e.tribe, b.btype) {
+                        if i.house_kind == wusel_game::ids::house::RESIDENCE {
+                            extra += i.dummy.max(0) as u32;
+                        }
+                    }
+                }
+            }
+        }
+        let extra = extra.min(total);
+        self.set_text(31, right.id, format!("({}/{})", total - extra, extra));
+    }
+
+    /// Build pages: finished count and "+N" construction sites next to every
+    /// building icon, and the boards/stone/gold cost of the hovered building
+    /// (0 0 0 when none is hovered).
+    fn fill_build_counts(&mut self, g: &Game, player: u8, open: &[usize]) {
+        // Local/Global (shared by all pages that have it): pressed image
+        // (green globe) = whole realm, released (red) = economy sector at
+        // the screen centre (sector 0 counts nothing)
+        let local = self.sel.local;
+        for &c in open {
+            let ids: Vec<u16> = self
+                .container(c)
+                .map(|cc| {
+                    cc.controls
+                        .iter()
+                        .filter(|k| self.tname(k.tooltip).ends_with("LOCGLO_TT"))
+                        .map(|k| k.id)
+                        .collect()
+                })
+                .unwrap_or_default();
+            for id in ids {
+                self.set_pressed(c, id, !local);
+            }
+        }
+        let pages: Vec<_> = super::tables::BUILD_COUNTERS
+            .iter()
+            .filter(|(c, _, _)| open.contains(c))
+            .collect();
+        if pages.is_empty() {
+            return;
+        }
+        let tiling = g.tiling.as_ref();
+        let eco_at = |p| tiling.map_or(0, |t| t.eco(&g.world, p));
+        let sector = self.view_center.map_or(0, eco_at);
+        let mut done: HashMap<u16, u32> = HashMap::new();
+        let mut sites: HashMap<u16, u32> = HashMap::new();
+        for e in g.entities.iter() {
+            if !e.alive || e.owner != player {
+                continue;
+            }
+            if local && (sector == 0 || eco_at(e.pos) != sector) {
+                continue;
+            }
+            if let Kind::Building(b) = &e.kind {
+                let m = if b.site.is_some() { &mut sites } else { &mut done };
+                *m.entry(b.btype).or_default() += 1;
+            }
+        }
+        let hovered = self
+            .hover
+            .and_then(|(c, id)| pages.iter().any(|p| p.0 == c).then_some(id))
+            .and_then(|id| self.build_buttons.get(&id).copied());
+        let tribe = self.tribe;
+        let cost = hovered
+            .and_then(|b| {
+                // shipyard and port show the cost of their first oriented variant
+                let b = match b {
+                    31 => 58,
+                    32 => 52,
+                    b => b,
+                };
+                g.building_info(tribe, b)
+            })
+            .map_or([0; 3], |i| [i.boards, i.stone, i.gold].map(|v| v.max(0) as u32));
+        for (c, list, cost_ids) in pages {
+            for &(b, count_id, plus_id) in list.iter() {
+                self.set_text(*c, count_id, done.get(&b).copied().unwrap_or(0).to_string());
+                let n = sites.get(&b).copied().unwrap_or(0);
+                self.set_text(*c, plus_id, format!("+{n}"));
+                self.set_hidden(*c, plus_id, n == 0);
+            }
+            for (id, v) in cost_ids.iter().zip(cost) {
+                self.set_text(*c, *id, v.to_string());
+            }
+        }
+    }
+
+    /// Display name of a building type (build-button tooltip, else the
+    /// symbolic name).
+    pub(super) fn building_name(&self, b: u16) -> String {
+        if let Some(n) = self.building_names.get(&b) {
+            return n.clone();
+        }
+        let sym = wusel_formats::defines::name(wusel_formats::defines::BUILDING_TYPES, b as i32)
+            .unwrap_or("?")
+            .trim_start_matches("BUILDING_");
+        let mut out = String::new();
+        for (i, ch) in sym.chars().enumerate() {
+            out.push(if i == 0 { ch } else { ch.to_ascii_lowercase() });
+        }
+        out
+    }
+
+    // ---- context panels ----
+
+    /// Container for a building.
+    fn context_container(&self, g: &Game, tribe: u8, btype: u16, site: bool) -> usize {
+        if site {
+            return 14;
+        }
+        if btype == 24 {
+            return 22; // barracks
+        }
+        if btype == wusel_game::ids::building::TOOLSMITH {
+            return 21;
+        }
+        if wusel_game::workshop::products(btype).len() > 0 {
+            return 24; // vehicle hall, shipyard
+        }
+        if wusel_game::trade::is_trade_building(btype) {
+            return 17; // market place, port
+        }
+        if wusel_game::dark::is_dark_temple(tribe, btype) {
+            return 15;
+        }
+        let kind = g.building_info(tribe, btype).map_or(-1, |i| i.house_kind);
+        match kind {
+            house::STORAGE => 23,
+            house::MILITARY | house::CASTLE => 16,
+            house::SMALLTEMPLE => 20,
+            house::GATHER | house::MINE | house::FARM => 18,
+            house::WORKUP | house::PRODUCTION | house::WORKSHOP | house::ANIMALRANCH => 19,
+            _ => 15,
+        }
+    }
+
+    fn update_context(&mut self, g: &Game) {
+        if self.context == super::Context::Units {
+            self.update_units(g);
+            return;
+        }
+        let super::Context::Building { id } = self.context else {
+            return;
+        };
+        let Some(e) = g
+            .entities
+            .get(id)
+            .filter(|e| e.alive && e.owner == self.player)
+        else {
+            self.close_context();
+            return;
+        };
+        let Kind::Building(b) = &e.kind else {
+            self.close_context();
+            return;
+        };
+        let c = self.context_container(g, e.tribe, b.btype, b.site.is_some());
+        let (tribe, btype) = (e.tribe, b.btype);
+        if !self.is_open(c) {
+            self.close_slot(6);
+            self.close_slot(3);
+            self.open_container(c);
+        }
+        let Some(cont) = self.container(c).cloned() else {
+            return;
+        };
+        let info = g.building_info(e.tribe, b.btype);
+        // next building of the same type
+        let mut same: Vec<u16> = g
+            .entities
+            .iter()
+            .filter(|x| x.alive && x.owner == self.player)
+            .filter(|x| matches!(&x.kind, Kind::Building(o) if o.btype == b.btype))
+            .map(|x| x.id)
+            .collect();
+        same.sort();
+        let next = same
+            .iter()
+            .find(|&&x| x > id)
+            .or(same.first())
+            .copied()
+            .filter(|&x| x != id);
+        let sidebar = match c {
+            21 => Some(47),
+            19 if b.btype == wusel_game::ids::building::WEAPONSMITH => Some(46),
+            23 => Some(50),
+            22 => Some(48),
+            24 => Some(51),
+            17 => Some(53),
+            _ => None,
+        };
+        self.snap.ctx = CtxInfo {
+            id,
+            container: c,
+            working: b.working,
+            next,
+            sidebar,
+            accept: b.accept,
+        };
+        let name = self.building_name(b.btype);
+        let wa = info.as_ref().is_some_and(|i| i.working_area_radius > 0) || c == 22;
+        // file y of the input/output separator (178×16 image)
+        let sep = cont
+            .controls
+            .iter()
+            .find(|k| k.kind == 6 && k.width == 178 && k.height == 16 && k.y > 200)
+            .map(|k| k.y);
+        let mut inputs: Vec<Control> = Vec::new();
+        let mut outputs: Vec<Control> = Vec::new();
+        for k in cont.controls.iter() {
+            let n = self.tname(k.tooltip);
+            if n == "GUI_CT_DSTROY_TT" {
+                continue;
+            } else if n == "GUI_CT_STPWRK_TT" {
+                self.set_pressed(c, k.id, !b.working);
+            } else if n == "GUI_CT_HIGHPRIORITY_TT" {
+                self.set_pressed(c, k.id, b.priority);
+            } else if n == "GUI_CT_NEXT_TT" {
+                // always enabled in the original
+            } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
+                self.set_disabled(c, k.id, !wa);
+                self.set_pressed(c, k.id, self.work_area == Some(id));
+            } else if n.contains("SDBAR")
+                || n.contains("SBAR")
+                || n == "GUI_CTB_SIDEBAR_TT"
+                || n == "GUI_SV_SIDEBAR_TT"
+            {
+                self.set_hidden(c, k.id, sidebar.is_none());
+                let open = sidebar.is_some_and(|s| self.is_open(s));
+                self.set_pressed(c, k.id, open);
+            } else if n == "GUI_CT_MINEPRODUCTIV_TT" {
+                let mine = info.as_ref().is_some_and(|i| i.house_kind == house::MINE);
+                self.set_hidden(c, k.id, !mine);
+                let len = b.history_len.min(15) as u32;
+                let mask = if len == 0 { 0 } else { (1u32 << len) - 1 };
+                let ok = (b.history as u32 & mask).count_ones();
+                self.set_value(c, k.id, (ok * 100 / 15) as i32);
+            } else if n == "AO_GUI_CTB_SETTLERS_LEFT" {
+                let l = labels_below(&cont, k).into_iter().next();
+                if let Some(l) = l {
+                    self.set_text(c, l.id, b.to_release.to_string());
+                }
+            } else if (n == "GUI_CT_FULL_TT" || n == "GUI_CT_EMPTY_TT") && c != 16 {
+                self.set_disabled(c, k.id, true);
+            } else if k.kind == 4 && k.font == 4 && k.width >= 150 && k.y < 20 {
+                self.set_text(c, k.id, name.clone());
+            } else if k.kind == 6 && k.width == 83 && k.height == 74 {
+                // GUI house picture: military buildings by the local
+                // player's tribe, others by the building's
+                let t = if c == 16 { self.tribe } else { tribe };
+                let col = match t {
+                    1 => 1,
+                    2 => 2,
+                    4 => 3,
+                    3 if b.btype == 18 => 2,
+                    _ => 0,
+                };
+                let img = tables::HOUSE_IMAGES
+                    .iter()
+                    .find(|(ty, _)| *ty == b.btype)
+                    .or_else(|| tables::HOUSE_IMAGES.iter().find(|(ty, _)| *ty == 5))
+                    .map(|(_, v)| if b.site.is_some() { v[col].1 } else { v[col].0 });
+                if let Some(s) = self.ctl(c, k.id) {
+                    match img {
+                        Some(i) => {
+                            s.image = Some((i, 0));
+                            s.pic = None;
+                        }
+                        None => s.pic = Some(b.btype),
+                    }
+                }
+            } else if k.kind == 6 && k.width == 20 && k.height == 45 {
+                // the worker, once he has checked in
+                let present = b.worker != 0
+                    && !matches!(
+                        b.role,
+                        wusel_game::entity::RoleState::NeedWorker
+                            | wusel_game::entity::RoleState::WorkerComing
+                    );
+                self.set_hidden(c, k.id, !present);
+            } else if k.kind == 10 && c == 14 {
+                let v = b
+                    .site
+                    .as_ref()
+                    .map_or(100, |s| (s.work_done * 100 / s.work_total.max(1)) as i32);
+                self.set_value(c, k.id, v);
+            } else if c == 16 && (k.kind == 10 || (k.kind == 0 && k.width == 30 && k.height == 47))
+            {
+                // soldier slots: filled by update_tower
+            } else if k.kind == 10 {
+                self.set_hidden(c, k.id, true);
+            } else if icon32(k) && !n.starts_with("GUI_MANNA") {
+                if sep.is_some_and(|y| k.y > y) || (sep.is_none() && k.y >= 240) {
+                    outputs.push(k.clone());
+                } else {
+                    inputs.push(k.clone());
+                }
+            } else if n == "GUI_MANNA_AMOUNT_TT" {
+                if let Some(l) = labels_below(&cont, k).into_iter().next() {
+                    let mana = g
+                        .players
+                        .get(self.player as usize - 1)
+                        .map_or(0, |p| p.mana);
+                    self.set_text(c, l.id, mana.to_string());
+                }
+            }
+        }
+        // small labels left of the picture: site progress
+        let small: Vec<Control> = cont
+            .controls
+            .iter()
+            .filter(|k| k.kind == 4 && k.x <= 24 && k.y > 40 && k.y < 75)
+            .cloned()
+            .collect();
+        // finished buildings of this type ("%u") and construction sites
+        // ("+N", hidden when 0) — the build menu's counters
+        let (mut done, mut sites) = (0u32, 0u32);
+        for x in g.entities.iter().filter(|x| x.alive && x.owner == self.player) {
+            if let Kind::Building(o) = &x.kind {
+                if o.btype == btype {
+                    if o.site.is_some() {
+                        sites += 1;
+                    } else {
+                        done += 1;
+                    }
+                }
+            }
+        }
+        for k in &small {
+            if k.font == 1 {
+                self.set_text(c, k.id, done.to_string());
+            } else {
+                self.set_text(c, k.id, format!("+{sites}"));
+                self.set_hidden(c, k.id, sites == 0);
+            }
+        }
+        if c == 16 {
+            // military buildings cannot be stopped
+            self.set_hidden(16, 972, true);
+            self.update_tower(g, id);
+        }
+        if c == 22 {
+            // the barracks' output slot (soldiers) is not a pile
+            outputs.clear();
+            for k in cont.controls.iter().filter(|k| icon32(k) && k.y >= 240) {
+                self.set_hidden(c, k.id, true);
+                for l in labels_below(&cont, k) {
+                    self.set_hidden(c, l.id, true);
+                }
+            }
+        }
+        inputs.sort_by_key(|k| (k.y, k.x));
+        outputs.sort_by_key(|k| (k.y, k.x));
+        // goods shown in the slots
+        let mut ins: Vec<(u8, String)> = Vec::new();
+        let mut outs: Vec<(u8, String)> = Vec::new();
+        if let Some(site) = &b.site {
+            // top row: delivered (arrow into the house); bottom row: missing ("!")
+            let goods = [
+                wusel_game::ids::good::BOARD,
+                wusel_game::ids::good::STONE,
+                wusel_game::ids::good::GOLDBAR,
+            ];
+            for m in 0..3 {
+                if site.cost[m] == 0 {
+                    continue;
+                }
+                let here = g.entities.pile(site.piles[m]).map_or(0, |p| p.amount);
+                let missing = site.cost[m].saturating_sub(site.consumed[m] + here);
+                ins.push((goods[m], here.to_string()));
+                outs.push((goods[m], missing.to_string()));
+            }
+            // the bottom row is in reading order right to left in the file
+            outputs.sort_by_key(|k| k.x);
+        } else {
+            for &pid in &b.piles {
+                let Some(p) = g.entities.pile(pid) else {
+                    continue;
+                };
+                if p.good == 0 || (p.role == PileRole::Trade && p.amount == 0 && p.coming == 0) {
+                    continue;
+                }
+                let entry = (p.good, p.amount.to_string());
+                match p.role {
+                    PileRole::Deliver => ins.push(entry),
+                    PileRole::Production | PileRole::Trade => outs.push(entry),
+                    _ => {}
+                }
+            }
+            if c == 23 {
+                // storage: all slots are trade piles
+                ins.clear();
+                outputs = {
+                    let mut all = inputs.clone();
+                    all.extend(outputs);
+                    all.sort_by_key(|k| (k.y, k.x));
+                    all
+                };
+                inputs.clear();
+            }
+        }
+        for (slots, goods) in [(inputs, ins), (outputs, outs)] {
+            for (i, k) in slots.iter().enumerate() {
+                let labels = labels_below(&cont, k);
+                match goods.get(i) {
+                    Some((good, txt)) => {
+                        let img = self
+                            .good_icon
+                            .get(good)
+                            .copied()
+                            .or_else(|| self.good_button.get(good).map(|p| p.0))
+                            .unwrap_or(k.image);
+                        let tip = self.good_name(*good);
+                        if let Some(s) = self.ctl(c, k.id) {
+                            s.hidden = false;
+                            s.image = Some((img, 0));
+                            s.tip = Some(tip);
+                        }
+                        for l in &labels {
+                            self.set_hidden(c, l.id, false);
+                        }
+                        if let Some(l) = labels.first() {
+                            self.set_text(c, l.id, txt.clone());
+                        }
+                    }
+                    None => {
+                        self.set_hidden(c, k.id, true);
+                        for l in &labels {
+                            self.set_hidden(c, l.id, true);
+                        }
+                    }
+                }
+            }
+        }
+        // panels with own parts (after the generic slots)
+        if c == 24 {
+            self.snap.workshop_current = g
+                .workshop(id)
+                .filter(|w| {
+                    g.entities
+                        .get(w.current)
+                        .is_some_and(|x| x.alive && x.uid == w.current_uid)
+                })
+                .map(|w| w.current);
+            self.update_workshop(g, id);
+        }
+        if c == 17 {
+            self.update_trade(g, id);
+        }
+        if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) {
+            self.update_dark_temple(g);
+        }
+    }
+
+    pub(super) fn context_action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
+        let ctx = self.snap.ctx.clone();
+        if ctx.container != c || ctx.id == 0 {
+            return None;
+        }
+        if c == 24 {
+            if let Some(ev) = self.workshop_action(ctx.id, k) {
+                return Some(ev);
+            }
+        }
+        if c == 17 {
+            if let Some(ev) = self.trade_action(ctx.id, k) {
+                return Some(ev);
+            }
+        }
+        let n = self.tname(k.tooltip).to_string();
+        if n == "GUI_CT_DSTROY_TT" {
+            self.commands.push(Command::Demolish { id: ctx.id });
+            self.close_context();
+        } else if n == "GUI_CT_HIGHPRIORITY_TT" {
+            self.commands.push(Command::SitePriority { id: ctx.id });
+        } else if n == "GUI_CT_STPWRK_TT" {
+            let on = !ctx.working;
+            self.commands.push(Command::SetWorking { id: ctx.id, on });
+            self.snap.ctx.working = on;
+            self.set_pressed(c, k.id, !on);
+        } else if c == 16
+            && (n == "GUI_CT_FULL_TT"
+                || n == "GUI_CT_EMPTY_TT"
+                || self.snap.tower_slots.iter().any(|s| s.0 == k.id))
+        {
+            return self.tower_action(ctx.id, k);
+        } else if n == "GUI_CT_NEXT_TT" {
+            if let Some(next) = ctx.next {
+                self.show_building(next);
+            }
+        } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
+            self.work_area = if self.work_area == Some(ctx.id) {
+                None
+            } else {
+                Some(ctx.id)
+            };
+        } else if let Some(side) = ctx.sidebar.filter(|_| k.kind == 3) {
+            if self.is_open(side) {
+                self.close_slot(3);
+            } else {
+                self.open_container(side);
+            }
+        } else {
+            return None;
+        }
+        Some(UiEvent::Clicked)
+    }
+
+    // ---- storage bar (50): accepted goods ----
+
+    fn fill_storage_bar(&mut self) {
+        let Some(cont) = self.container(50).cloned() else {
+            return;
+        };
+        let accept = self.snap.ctx.accept;
+        let storage = self.snap.ctx.container == 23;
+        for k in cont.controls.iter().filter(|k| k.kind == 3) {
+            if let Some(&g) = self.button_good.get(&k.image) {
+                self.set_pressed(50, k.id, storage && accept & (1 << g) != 0);
+                self.set_disabled(50, k.id, !storage);
+            }
+        }
+    }
+
+    // ---- settlers: specialists (30), basic occupations (32) ----
+
+    /// The player's economy sector at the screen centre (0 = none) and its
+    /// settlers by type and goods by id (`GetUserESInMiddleOfTheScreen`).
+    fn centre_sector(&self, g: &Game, player: u8) -> (u32, HashMap<u16, u32>, [u32; 64]) {
+        let tiling = g.tiling.as_ref();
+        let eco_at = |p| tiling.map_or(0, |t| t.eco(&g.world, p));
+        let sector = self
+            .view_center
+            .filter(|&p| g.world.inside(p) && g.world.owner[g.world.idx(p)] == player)
+            .map_or(0, eco_at);
+        let mut settlers: HashMap<u16, u32> = HashMap::new();
+        let mut goods = [0u32; 64];
+        if sector != 0 {
+            for e in g.entities.iter() {
+                if !e.alive || e.owner != player || eco_at(e.pos) != sector {
+                    continue;
+                }
+                match &e.kind {
+                    Kind::Settler(st) => *settlers.entry(st.stype).or_default() += 1,
+                    Kind::Pile(p) => goods[p.good as usize % 64] += p.amount as u32,
+                    _ => {}
+                }
+            }
+        }
+        (sector, settlers, goods)
+    }
+
+    /// Specialists page (container 30), like the original's
+    /// `UpdateGuiDlgSettlerProductionMenu`: counts realm-wide, wishes
+    /// ("+N") and tool stock of the economy sector at the screen centre,
+    /// free carriers = carriers above the minimum there.
+    fn fill_specialists(&mut self, g: &Game, s: &Stats, player: u8) {
+        let Some(cont) = self.container(30).cloned() else {
+            return;
+        };
+        let (sector, settlers, goods) = self.centre_sector(g, player);
+        let looks = sector != 0;
+        let carriers = settlers.get(&settler::CARRIER).copied().unwrap_or(0);
+        let free = if looks {
+            carriers.saturating_sub(self.snap.min_carriers as u32)
+        } else {
+            0
+        };
+        // the original always hides the extra tool icon and its count
+        // under the bottom row (controls 1267/1281, the same in every DAT)
+        self.set_hidden(30, 1267, true);
+        self.set_hidden(30, 1281, true);
+        let tribe = g.players.get(player.saturating_sub(1) as usize).map_or(0, |p| p.tribe);
+        for k in cont.controls.iter() {
+            let n = self.tname(k.tooltip);
+            if n == "GUI_JOB_FREE_TT" {
+                if let Some(l) = label_right(&cont, k) {
+                    self.set_text(30, l.id, free.to_string());
+                }
+                continue;
+            }
+            if Self::step_of(n).is_some() {
+                self.set_disabled(30, k.id, !looks);
+                continue;
+            }
+            if !(k.kind == 3 || k.kind == 2) {
+                continue;
+            }
+            let Some(&t) = self.tip_spec.get(&k.tooltip) else {
+                continue;
+            };
+            let sel = if self.sel.spec == 0 {
+                k.id == 1251
+            } else {
+                t == self.sel.spec
+            };
+            self.set_pressed(30, k.id, sel);
+            let labels = labels_below(&cont, k);
+            let want = if looks {
+                self.snap.want.get(&t).copied().unwrap_or(0)
+            } else {
+                0
+            };
+            if let Some(l) = labels.first() {
+                self.set_text(30, l.id, self.count(s, player, &[t]).to_string());
+            }
+            if let Some(l) = labels.get(1) {
+                // ordered and not done yet: still wanted + on their way
+                let on_way = if looks {
+                    self.snap.converting.get(&t).copied().unwrap_or(0)
+                } else {
+                    0
+                };
+                self.set_text(30, l.id, format!("{:+}", want + on_way));
+            }
+            // the specialist's tool: the icon beside him, its stock below
+            let tool = g.tool_of(tribe, t);
+            if tool > 0 {
+                let have = goods[tool as usize % 64];
+                if let Some(icon) = cont.controls.iter().find(|i| {
+                    i.kind == 6
+                        && matches!(i.image, 437 | 441 | 443)
+                        && (i.y as i32 - k.y as i32).abs() <= 4
+                        && ((i.x as i32 + 16) - (k.x as i32 + 15)).abs() <= 40
+                        && i.id != 1267
+                }) {
+                    let none = match icon.image {
+                        443 => 502,
+                        441 => 501,
+                        _ => 500,
+                    };
+                    if let Some(c) = self.ctl(30, icon.id) {
+                        c.image = (have == 0).then_some((none, 0));
+                    }
+                    if let Some(l) = labels_below(&cont, icon).into_iter().next() {
+                        self.set_text(30, l.id, have.to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Carriers/diggers/builders page (container 32). Like the original
+    /// (`FillFreeCarrier`) everything is about the player's economy sector
+    /// at the screen centre: outside one the numbers are 0 (or hidden) and
+    /// the +/− buttons are disabled.
+    fn fill_basic(&mut self, g: &Game, player: u8) {
+        let Some(cont) = self.container(32).cloned() else {
+            return;
+        };
+        let tiling = g.tiling.as_ref();
+        let eco_at = |p| tiling.map_or(0, |t| t.eco(&g.world, p));
+        let sector = self
+            .view_center
+            .filter(|&p| g.world.inside(p) && g.world.owner[g.world.idx(p)] == player)
+            .map_or(0, eco_at);
+        let looks = sector != 0;
+        let mut settlers: HashMap<u16, u32> = HashMap::new();
+        let mut goods = [0u32; 64];
+        if looks {
+            for e in g.entities.iter() {
+                if !e.alive || e.owner != player || eco_at(e.pos) != sector {
+                    continue;
+                }
+                match &e.kind {
+                    Kind::Settler(st) => *settlers.entry(st.stype).or_default() += 1,
+                    Kind::Pile(p) => goods[p.good as usize % 64] += p.amount as u32,
+                    _ => {}
+                }
+            }
+        }
+        let n_of = |t: u16| settlers.get(&t).copied().unwrap_or(0);
+        let carriers = n_of(settler::CARRIER);
+        let min = if looks { self.snap.min_carriers as u32 } else { 0 };
+        for k in cont.controls.iter() {
+            let n = self.tname(k.tooltip);
+            // the original hides "Zero" when the page opens and never
+            // shows it again
+            if n == "GUI_JB_ZERO_TT" {
+                self.set_hidden(32, k.id, true);
+                continue;
+            }
+            if Self::step_of(n).is_some() {
+                self.set_disabled(32, k.id, !looks);
+                continue;
+            }
+            // hammer/shovel: stock below, crossed-out icon when there is
+            // none (gfx 502 / 500)
+            if k.kind == 6 && matches!(k.image, 443 | 437) {
+                let have = self
+                    .static_good
+                    .get(&k.image)
+                    .map_or(0, |&gd| goods[gd as usize % 64]);
+                let img = match (k.image, have > 0) {
+                    (443, false) => 502,
+                    (437, false) => 500,
+                    (i, _) => i,
+                };
+                if let Some(c) = self.ctl(32, k.id) {
+                    c.image = (img != k.image).then_some((img, 0));
+                }
+                if let Some(l) = labels_below(&cont, k).into_iter().next() {
+                    self.set_text(32, l.id, have.to_string());
+                }
+                continue;
+            }
+            if n == "GUI_JOB_FREE_TT" {
+                // carriers above the minimum
+                if let Some(l) = label_right(&cont, k) {
+                    let free = carriers.saturating_sub(min);
+                    self.set_text(32, l.id, free.to_string());
+                    self.set_hidden(32, l.id, free == 0);
+                }
+                continue;
+            }
+            let which = match n {
+                "GUI_JB_CARR_TT" => 0,
+                "GUI_JB_DIGGR_TT" => 1,
+                "GUI_JB_BUILD_TT" => 2,
+                _ => {
+                    // the plain carrier picture: carriers on its right
+                    if k.kind == 6 && k.tooltip == 0xFFFF && k.width == 30 && k.height == 47 {
+                        if let Some(l) = label_right(&cont, k) {
+                            self.set_text(32, l.id, carriers.to_string());
+                            self.set_hidden(32, l.id, carriers == 0);
+                        }
+                    }
+                    continue;
+                }
+            };
+            self.set_pressed(32, k.id, which == self.sel.basic);
+            if which == 0 {
+                if let Some(l) = label_right(&cont, k) {
+                    self.set_text(32, l.id, min.to_string());
+                    self.set_hidden(32, l.id, min == 0);
+                }
+                continue;
+            }
+            let t = if which == 1 {
+                settler::DIGGER
+            } else {
+                settler::BUILDER
+            };
+            let labels = labels_below(&cont, k);
+            let want = if looks {
+                self.snap.want.get(&t).copied().unwrap_or(0)
+            } else {
+                0
+            };
+            if let Some(l) = labels.first() {
+                self.set_text(32, l.id, n_of(t).to_string());
+            }
+            if let Some(l) = labels.get(1) {
+                // ordered and not done yet: still wanted + on their way
+                let on_way = if looks {
+                    self.snap.converting.get(&t).copied().unwrap_or(0)
+                } else {
+                    0
+                };
+                self.set_text(32, l.id, format!("{:+}", want + on_way));
+            }
+        }
+    }
+
+    /// +/- buttons of pages 30, 32 and the tool/weapon bars: (delta, absolute).
+    pub(super) fn step_of(name: &str) -> Option<(i32, Option<i32>)> {
+        let a = name.strip_suffix("_TT")?;
+        let a = a.rsplit('_').next()?;
+        Some(match a {
+            "ZERO" => (0, Some(0)),
+            "INFIN" => (0, Some(100)),
+            "1MOR" | "1MORE" => (1, None),
+            "5MOR" | "5MORE" => (5, None),
+            "1LESS" => (-1, None),
+            "5LESS" => (-5, None),
+            _ => return None,
+        })
+    }
+
+    pub(super) fn settlers_action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
+        let n = self.tname(k.tooltip).to_string();
+        if c == 30 {
+            if let Some(&t) = self.tip_spec.get(&k.tooltip) {
+                self.sel.spec = t;
+                self.press_radio(30, k.id);
+                return Some(UiEvent::Clicked);
+            }
+        }
+        if c == 29 {
+            // find settler: type buttons store a type, the three mode
+            // buttons search
+            let t = match k.id {
+                1236 => Some(29),
+                1237 => Some(32),
+                1238 => Some(match self.tribe {
+                    1 => 38,
+                    2 => 41,
+                    4 => 61,
+                    _ => 35,
+                }),
+                1239 => Some(44),
+                1240 => Some(50),
+                1241 => Some(49),
+                1242 => Some(46),
+                1243 => Some(47),
+                1244 => Some(48),
+                1248 => Some(45),
+                _ => None,
+            };
+            if let Some(t) = t {
+                self.sel.find = t;
+                self.press_radio(29, k.id);
+                return Some(UiEvent::Clicked);
+            }
+            let mode = match k.id {
+                1245 => 0,
+                1246 => 1,
+                1247 => 2,
+                _ => return Some(UiEvent::Clicked),
+            };
+            return Some(UiEvent::FindSettler(self.sel.find, mode));
+        }
+        if c == 32 {
+            let which = match n.as_str() {
+                "GUI_JB_CARR_TT" => Some(0),
+                "GUI_JB_DIGGR_TT" => Some(1),
+                "GUI_JB_BUILD_TT" => Some(2),
+                _ => None,
+            };
+            if let Some(w) = which {
+                self.sel.basic = w;
+                self.press_radio(32, k.id);
+                return Some(UiEvent::Clicked);
+            }
+        }
+        let (delta, abs) = Self::step_of(&n)?;
+        let player = self.player;
+        let stype = if c == 30 {
+            if self.sel.spec == 0 {
+                return Some(UiEvent::Clicked);
+            }
+            self.sel.spec
+        } else {
+            match self.sel.basic {
+                0 => {
+                    let cur = self.snap.min_carriers as i32;
+                    let count = abs.map_or(cur + delta, |a| if a == 100 { 999 } else { a });
+                    let count = count.clamp(5, 999);
+                    self.commands.push(Command::SetMinCarriers {
+                        player,
+                        count: count as u16,
+                    });
+                    self.snap.set(Pend::MinCarriers, count);
+                    return Some(UiEvent::Clicked);
+                }
+                1 => settler::DIGGER,
+                _ => settler::BUILDER,
+            }
+        };
+        let want = self.snap.want.get(&stype).copied().unwrap_or(0) as i32;
+        let delta = match abs {
+            Some(0) => -want,
+            Some(_) => 0,
+            None => delta,
+        };
+        if delta != 0 {
+            self.commands.push(Command::WantSpecialists {
+                player,
+                stype,
+                delta: delta as i16,
+            });
+            self.snap.set(Pend::Want(stype), want + delta);
+        }
+        Some(UiEvent::Clicked)
+    }
+
+    // ---- production: transport priority (25) ----
+
+    /// Slots in rank order: the file's images show the default order, so a
+    /// slot's rank is the position of its (button-image) good in the
+    /// tribe's default transport order (the tooltips of this page are wrong).
+    fn priority_slots(&mut self, g: &Game) -> Vec<(u16, u8)> {
+        if let Some(v) = &self.trp_slots {
+            return v
+                .iter()
+                .zip(self.snap.trp_default.iter())
+                .map(|(&a, &b)| (a, b))
+                .collect();
+        }
+        let Some(cont) = self.container(25).cloned() else {
+            return Vec::new();
+        };
+        let order = g
+            .rules()
+            .transport_order
+            .get(self.tribe as usize)
+            .cloned()
+            .unwrap_or_default();
+        let slots: Vec<&Control> = cont
+            .controls
+            .iter()
+            .filter(|k| k.kind == 2 && k.width == 32 && k.height == 32)
+            .collect();
+        let mut ranked: Vec<(usize, u16, u8)> = Vec::new();
+        let mut unknown: Vec<&Control> = Vec::new();
+        for k in &slots {
+            match self
+                .button_good
+                .get(&k.image)
+                .and_then(|g| order.iter().position(|o| o == g).map(|r| (r, *g)))
+            {
+                Some((r, gd)) => ranked.push((r, k.id, gd)),
+                None => unknown.push(k),
+            }
+        }
+        // goods of the order without a known icon take the unknown slots
+        let missing: Vec<(usize, u8)> = order
+            .iter()
+            .enumerate()
+            .filter(|(_, gd)| !ranked.iter().any(|r| r.2 == **gd))
+            .map(|(r, &gd)| (r, gd))
+            .collect();
+        for (k, (r, gd)) in unknown.iter().zip(missing) {
+            self.good_button
+                .entry(gd)
+                .or_insert((k.image, k.pressed_image));
+            self.button_good.entry(k.image).or_insert(gd);
+            ranked.push((r, k.id, gd));
+        }
+        ranked.sort();
+        self.trp_slots = Some(ranked.iter().map(|r| r.1).collect());
+        self.snap.trp_default = ranked.iter().map(|r| r.2).collect();
+        ranked.iter().map(|r| (r.1, r.2)).collect()
+    }
+
+    fn fill_priority(&mut self, g: &Game, transport: &[u8]) {
+        let slots = self.priority_slots(g);
+        self.snap.trp_goods.clear();
+        for (i, (id, _)) in slots.iter().enumerate() {
+            match transport.get(i) {
+                Some(&gd) => {
+                    let pair = self.good_button.get(&gd).copied();
+                    let tip = format!("{}. {}", i + 1, self.good_name(gd));
+                    let sel = gd == self.sel.trp_good;
+                    if let Some(s) = self.ctl(25, *id) {
+                        s.hidden = false;
+                        s.image = pair;
+                        s.tip = Some(tip);
+                        s.pressed = sel;
+                    }
+                    self.snap.trp_goods.push(gd);
+                }
+                None => {
+                    self.set_hidden(25, *id, true);
+                    self.snap.trp_goods.push(0);
+                }
+            }
+        }
+    }
+
+    pub(super) fn priority_action(&mut self, k: &Control) -> Option<UiEvent> {
+        let n = self.tname(k.tooltip);
+        let to = match n {
+            "GUI_TRP_HIPRI_TT" => Some(PriorityMove::Top),
+            "GUI_TRP_INPRI_TT" => Some(PriorityMove::Up),
+            "GUI_TRP_DEPRI_TT" => Some(PriorityMove::Down),
+            "GUI_TRP_LOPRI_TT" => Some(PriorityMove::Bottom),
+            _ => None,
+        };
+        if let Some(to) = to {
+            if self.sel.trp_good != 0 {
+                self.commands.push(Command::MoveTransportPriority {
+                    player: self.player,
+                    good: self.sel.trp_good,
+                    to,
+                });
+            }
+            return Some(UiEvent::Clicked);
+        }
+        let slots = self.trp_slots.clone()?;
+        let i = slots.iter().position(|&s| s == k.id)?;
+        self.sel.trp_good = self.snap.trp_goods.get(i).copied().unwrap_or(0);
+        self.press_radio(25, k.id);
+        Some(UiEvent::Clicked)
+    }
+
+    // ---- production: distribution (26) ----
+
+    fn fill_distribution(&mut self, g: &Game, supply: &std::collections::BTreeMap<(u16, u8), u8>) {
+        // only consumers this tribe can build
+        let tribe = self.tribe;
+        let supply: std::collections::BTreeMap<(u16, u8), u8> = supply
+            .iter()
+            .filter(|((b, _), _)| g.building_info(tribe, *b).is_some())
+            .map(|(k, v)| (*k, *v))
+            .collect();
+        let supply = &supply;
+        let Some(cont) = self.container(26).cloned() else {
+            return;
+        };
+        let radios: Vec<(u16, u8)> = cont
+            .controls
+            .iter()
+            .filter(|k| k.kind == 2 && k.width == 32)
+            .filter_map(|k| self.button_good.get(&k.image).map(|&g| (k.id, g)))
+            .filter(|(_, g)| supply.keys().any(|(_, sg)| sg == g))
+            .collect();
+        // goods without distribution for this tribe are disabled
+        for k in cont
+            .controls
+            .iter()
+            .filter(|k| k.kind == 2 && k.width == 32)
+        {
+            let has = radios.iter().any(|r| r.0 == k.id);
+            self.set_disabled(26, k.id, !has);
+        }
+        if !radios.iter().any(|r| r.1 == self.sel.dist_good) {
+            self.sel.dist_good = radios.first().map_or(0, |r| r.1);
+        }
+        for (id, g) in &radios {
+            self.set_pressed(26, *id, *g == self.sel.dist_good);
+        }
+        let consumers: Vec<(u16, u8)> = supply
+            .iter()
+            .filter(|((_, g), _)| *g == self.sel.dist_good)
+            .map(|(&(b, _), &w)| (b, w))
+            .collect();
+        let by_y = |kind: u8, w: u16| {
+            let mut v: Vec<Control> = cont
+                .controls
+                .iter()
+                .filter(|k| k.kind == kind && (w == 0 || k.width == w))
+                .cloned()
+                .collect();
+            v.sort_by_key(|k| k.y);
+            v
+        };
+        let pics = by_y(6, 64);
+        let tracks = by_y(16, 0);
+        let labels = by_y(4, 0);
+        let knobs = by_y(8, 0);
+        self.snap.dist_rows.clear();
+        let dragging = matches!(self.held, Some(super::Held::Slider(26, _)));
+        for i in 0..tracks.len().max(pics.len()) {
+            let row = consumers.get(i).copied();
+            let ids: Vec<u16> = [pics.get(i), tracks.get(i), labels.get(i), knobs.get(i)]
+                .iter()
+                .flatten()
+                .map(|k| k.id)
+                .collect();
+            for id in ids {
+                self.set_hidden(26, id, row.is_none());
+            }
+            let Some((b, w)) = row else { continue };
+            // the building's house-button image, else its sprite
+            let button = super::tables::HOUSE_BUTTONS
+                .iter()
+                .find(|(t, _)| *t == b)
+                .map(|(_, v)| v[(self.tribe as usize).min(4)])
+                .filter(|&i| i > 0);
+            if let Some(p) = pics.get(i) {
+                if let Some(s) = self.ctl(26, p.id) {
+                    match button {
+                        Some(img) => s.image = Some((img, 0)),
+                        None => s.pic = Some(b),
+                    }
+                }
+            }
+            let name = self.building_name(b);
+            if let Some(t) = tracks.get(i) {
+                self.set_value(26, t.id, w as i32);
+                let shown = self.value(26, t.id);
+                // the building's name; while a slider of the page is being
+                // dragged every row shows its percentage instead (the
+                // original's GetGoodSliderVals; release restores the names)
+                if let Some(l) = labels.get(i) {
+                    let text = if dragging { format!("{shown}%") } else { name };
+                    self.set_text(26, l.id, text);
+                }
+                self.snap.dist_rows.push((t.id, b, w));
+            }
+        }
+    }
+
+    // ---- production: tool bar (47) and weapon bar (46) ----
+
+    pub(super) fn order_text(v: u8) -> String {
+        if v >= 100 {
+            "\u{221e}".into()
+        } else {
+            v.to_string()
+        }
+    }
+
+    fn fill_tools(&mut self) {
+        let Some(cont) = self.container(47).cloned() else {
+            return;
+        };
+        let mut first = None;
+        for k in cont.controls.iter().filter(|k| k.kind == 2) {
+            let Some(&g) = self.tip_good.get(&k.tooltip) else {
+                continue;
+            };
+            first.get_or_insert(g);
+            self.set_pressed(47, k.id, g == self.sel.tool);
+            if let Some(l) = label_beside(&cont, k) {
+                let v = self.snap.tool_orders.get(g as usize).copied().unwrap_or(0);
+                self.set_text(47, l.id, Self::order_text(v));
+            }
+        }
+        if self.sel.tool == 0 {
+            self.sel.tool = first.unwrap_or(0);
+        }
+    }
+
+    fn fill_weapons(&mut self, pct: &[u8], auto: bool) {
+        let Some(cont) = self.container(46).cloned() else {
+            return;
+        };
+        let mut weapons: Vec<(Control, u8)> = cont
+            .controls
+            .iter()
+            .filter(|k| k.kind == 2)
+            .filter_map(|k| self.tip_good.get(&k.tooltip).map(|&g| (k.clone(), g)))
+            .collect();
+        weapons.sort_by_key(|w| w.0.y);
+        if self.sel.weapon == 0 {
+            self.sel.weapon = weapons.first().map_or(0, |w| w.1);
+        }
+        for (k, g) in &weapons {
+            self.set_pressed(46, k.id, *g == self.sel.weapon);
+            if let Some(l) = labels_below(&cont, k).first() {
+                let v = self
+                    .snap
+                    .weapon_orders
+                    .get(*g as usize)
+                    .copied()
+                    .unwrap_or(0);
+                self.set_text(46, l.id, Self::order_text(v));
+            }
+        }
+        if let Some(k) = self.by_tip(46, "GUI_CTW_AUTO_TT") {
+            // normal image = tick (on), pressed image = cross (off)
+            self.set_pressed(46, k.id, !auto);
+        }
+        let mut tracks: Vec<Control> = cont
+            .controls
+            .iter()
+            .filter(|k| k.kind == 16)
+            .cloned()
+            .collect();
+        tracks.sort_by_key(|k| k.y);
+        let pct_labels: Vec<Control> = cont
+            .controls
+            .iter()
+            .filter(|k| k.kind == 4 && k.font == 12)
+            .cloned()
+            .collect();
+        self.snap.weapon_rows.clear();
+        for t in &tracks {
+            // the weapon whose icon row contains the track
+            let w = weapons
+                .iter()
+                .find(|(k, _)| t.y >= k.y && t.y < k.y + 40)
+                .map(|w| w.1);
+            let label = pct_labels
+                .iter()
+                .find(|l| l.y < t.y && t.y - l.y <= 25)
+                .map(|l| l.id);
+            let knob = cont
+                .controls
+                .iter()
+                .position(|k| k.id == t.id)
+                .and_then(|i| cont.controls.get(i + 1))
+                .map(|k| k.id);
+            let hide = w.is_none();
+            for id in [Some(t.id), label, knob].into_iter().flatten() {
+                self.set_hidden(46, id, hide);
+            }
+            let Some(g) = w else { continue };
+            let p = pct.get(g as usize).copied().unwrap_or(0);
+            self.set_value(46, t.id, p as i32);
+            let shown = self.value(46, t.id);
+            if let Some(l) = label {
+                self.set_text(46, l, format!("{shown}%"));
+            }
+            self.snap.weapon_rows.push((t.id, g, p));
+        }
+    }
+
+    pub(super) fn bar_action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
+        let n = self.tname(k.tooltip).to_string();
+        let player = self.player;
+        if n == "GUI_CTW_AUTO_TT" {
+            let on = self.pressed(46, k.id);
+            self.commands.push(Command::SetAutoWeapons { player, on });
+            self.set_pressed(46, k.id, !on);
+            return Some(UiEvent::Clicked);
+        }
+        if k.kind == 2 {
+            if let Some(&g) = self.tip_good.get(&k.tooltip) {
+                if c == 47 {
+                    self.sel.tool = g;
+                } else {
+                    self.sel.weapon = g;
+                }
+                self.press_radio(c, k.id);
+                return Some(UiEvent::Clicked);
+            }
+        }
+        let (delta, abs) = Self::step_of(&n)?;
+        let (good, orders) = if c == 47 {
+            (self.sel.tool, &self.snap.tool_orders)
+        } else {
+            (self.sel.weapon, &self.snap.weapon_orders)
+        };
+        if good == 0 {
+            return None;
+        }
+        let cur = orders.get(good as usize).copied().unwrap_or(0) as i32;
+        let count = match abs {
+            Some(a) => a,
+            None if cur >= 100 && delta > 0 => 100,
+            None if cur >= 100 => (99 + delta).max(0),
+            None => (cur + delta).clamp(0, 99),
+        } as u8;
+        let cmd = if c == 47 {
+            Command::SetToolOrder {
+                player,
+                good,
+                count,
+            }
+        } else {
+            Command::SetWeaponOrder {
+                player,
+                good,
+                count,
+            }
+        };
+        self.commands.push(cmd);
+        self.snap.set(
+            if c == 47 {
+                Pend::Tool(good)
+            } else {
+                Pend::Weapon(good)
+            },
+            count as i32,
+        );
+        Some(UiEvent::Clicked)
+    }
+
+    // ---- statistics (28, 75, 76) ----
+
+    /// Control ids of a statistics page: chart, range radios, max / "0"
+    /// labels, time labels right / middle / left, unit label, cursor
+    /// forward / back, zoom in / out; and the player rows (name, toggle,
+    /// value) of pages 28 and 75.
+    fn stat_ids(c: usize) -> Option<(StatIds, Option<[u16; 3]>)> {
+        Some(match c {
+            28 => (
+                StatIds {
+                    range: [1564, 1565, 1566],
+                    max: 1591,
+                    zero: 1592,
+                    times: [1593, 1594, 1595],
+                    unit: 1596,
+                    fwd: 1601,
+                    back: 1602,
+                    zoom_in: 1603,
+                    zoom_out: 1604,
+                    value: 0,
+                    modes: &[1597, 1598, 1599, 1600],
+                },
+                Some([1575, 1567, 1583]),
+            ),
+            75 => (
+                StatIds {
+                    range: [1520, 1521, 1522],
+                    max: 1547,
+                    zero: 1548,
+                    times: [1549, 1550, 1551],
+                    unit: 1552,
+                    fwd: 1553,
+                    back: 1554,
+                    zoom_in: 1559,
+                    zoom_out: 1558,
+                    value: 0,
+                    modes: &[1555, 1556, 1557],
+                },
+                Some([1531, 1523, 1539]),
+            ),
+            76 => (
+                StatIds {
+                    range: [1472, 1473, 1474],
+                    max: 1476,
+                    zero: 1477,
+                    times: [1478, 1479, 1480],
+                    unit: 1481,
+                    fwd: 1482,
+                    back: 1483,
+                    zoom_in: 1494,
+                    zoom_out: 1495,
+                    value: 1475,
+                    modes: &[],
+                },
+                None,
+            ),
+            _ => return None,
+        })
+    }
+
+    /// Chat options page (container 58, UpdateGuiDlgChat): per player its
+    /// name (red for players outside the local alliance), colour icon,
+    /// type icon (human bars / computer) and message filter toggle (only
+    /// for other human players); the All/Allies/Enemies buttons need one.
+    fn fill_chat_page(&mut self, g: &Game) {
+        let n = g.players.len().min(8);
+        let me = self.player;
+        let mut any = false;
+        for i in 0..8u16 {
+            let ids = [570 + i, 579 + i, 590 + i, 598 + i];
+            let exists = (i as usize) < n;
+            for id in ids {
+                self.set_hidden(58, id, !exists);
+            }
+            if !exists {
+                continue;
+            }
+            let p = i as u8 + 1;
+            let name = self.player_name(g, p);
+            self.set_text(58, ids[0], name);
+            let foe = g.alliance(p) != g.alliance(me);
+            if let Some(k) = self.ctl(58, ids[0]) {
+                k.font = Some(if foe { 13 } else { 11 });
+            }
+            if let Some(k) = self.ctl(58, ids[2]) {
+                k.image = Some((505 + (i % 8), 0));
+            }
+            let ai = g.ai.players.get(i as usize).is_some_and(|a| a.level > 0);
+            if let Some(k) = self.ctl(58, ids[3]) {
+                k.image = Some((if ai { 321 } else { 318 }, 0));
+            }
+            let toggle = !ai && p != me;
+            self.set_hidden(58, ids[1], !toggle);
+            any |= toggle;
+        }
+        for id in [587, 588, 589] {
+            self.set_disabled(58, id, !any);
+        }
+    }
+
+    /// Display name of player `p` (1-based) for the statistics rows.
+    fn player_name(&self, g: &Game, p: u8) -> String {
+        let ai = g.ai.players.get(p as usize - 1).is_some_and(|a| a.level > 0);
+        if ai {
+            let n = self.ai_names.get(p as usize - 1).cloned().unwrap_or_default();
+            tr!("sp-ai-slot", name = &n)
+        } else if p == self.player {
+            tr!("sp-player")
+        } else {
+            format!("{} {p}", self.text_by_name("GUI_CAPTION_PLAYER_MAIN"))
+        }
+    }
+
+    /// Statistics pages 28/75/76: the history chart.
+    fn fill_statistics(&mut self, c: usize, g: &Game, _s: &Stats) {
+        let Some((ids, rows)) = Self::stat_ids(c) else {
+            return;
+        };
+        let n = g.players.len();
+        let mode = match c {
+            28 => self.sel.war_mode,
+            75 => self.sel.land_mode,
+            _ => 0,
+        };
+        for (i, &m) in ids.modes.iter().enumerate() {
+            self.set_pressed(c, m, i as u8 == mode);
+        }
+        for (i, &r) in ids.range.iter().enumerate() {
+            self.set_pressed(c, r, i as u8 == self.sel.stat_range);
+        }
+        if c == 76 {
+            if self.sel.stat_good == 0 {
+                self.sel.stat_good = wusel_game::ids::good::LOG;
+            }
+            let cont = self.container(76).cloned();
+            for k in cont.iter().flat_map(|c| c.controls.iter()).filter(|k| k.kind == 2 && k.width == 32) {
+                let g2 = self.tip_good.get(&k.tooltip).copied();
+                self.set_pressed(76, k.id, g2 == Some(self.sel.stat_good));
+            }
+        }
+        // listed players: 1..N, row = id − 1 (goods page: the local player)
+        let shown: Vec<(usize, [u8; 3])> = if rows.is_some() {
+            (0..n.min(8))
+                .filter(|p| self.sel.stat_hidden & (1 << p) == 0)
+                .map(|p| (p, tables::PLAYER_COLORS[p % 8]))
+                .collect()
+        } else {
+            let p = self.player.saturating_sub(1) as usize;
+            vec![(p, tables::PLAYER_COLORS[p % 8])]
+        };
+        if let Some([name0, toggle0, value0]) = rows {
+            for i in 0..8u16 {
+                let exists = (i as usize) < n;
+                for id in [name0 + i, toggle0 + i, value0 + i] {
+                    self.set_hidden(c, id, !exists);
+                }
+                if !exists {
+                    continue;
+                }
+                let name = self.player_name(g, i as u8 + 1);
+                self.set_text(c, name0 + i, name);
+                // toggle images by the player's colour
+                let imgs = [(153, 154), (151, 152), (149, 150), (147, 148), (145, 146), (143, 144), (141, 142), (136, 140)];
+                if let Some(k) = self.ctl(c, toggle0 + i) {
+                    k.image = Some(imgs[i as usize % 8]);
+                }
+                self.set_pressed(c, toggle0 + i, self.sel.stat_hidden & (1 << i) == 0);
+            }
+        }
+        // labels
+        let unit = match (c, mode) {
+            (28, _) | (75, 0) => "%",
+            _ => " ",
+        };
+        self.set_text(c, ids.unit, unit.into());
+        let (left, mid) = match self.sel.stat_range {
+            0 => (self.text_id(925), " ".to_string()),
+            1 => (self.text_id(927), self.text_id(928)),
+            _ => (self.text_id(926), self.text_id(929)),
+        };
+        self.set_text(c, ids.times[2], left);
+        self.set_text(c, ids.times[1], mid);
+        self.set_text(c, ids.times[0], "0".into());
+        // chart
+        let cursor = self.sel.stat_cursor.min(15) as usize;
+        if let Some((graph, at, biggest)) = self.graph(c, mode, &shown, self.sel.stat_max, cursor) {
+            if self.sel.stat_rescale {
+                self.sel.stat_rescale = false;
+                self.sel.stat_max = (biggest as f32).max(10.0);
+            }
+            match rows {
+                Some([_, _, value0]) => {
+                    for ((p, _), v) in shown.iter().zip(&at) {
+                        self.set_text(c, value0 + *p as u16, v.to_string());
+                    }
+                }
+                None => {
+                    if let Some(v) = at.first() {
+                        self.set_text(c, ids.value, v.to_string());
+                    }
+                }
+            }
+            let chart = self
+                .container(c)
+                .and_then(|k| k.controls.iter().find(|k| k.kind == 9).map(|k| k.id));
+            if let Some(st) = chart.and_then(|id| self.ctl(c, id)) {
+                st.graph = Some(graph);
+                st.chart = None;
+            }
+        }
+        self.set_text(c, ids.max, (self.sel.stat_max as i32).to_string());
+        self.set_text(c, ids.zero, "0".into());
+    }
+
+    /// Reset a statistics page when it opens.
+    pub(super) fn open_statistics(&mut self, c: usize) {
+        self.sel.stat_max = 100.0;
+        self.sel.stat_range = 0;
+        self.sel.stat_cursor = 15;
+        self.sel.stat_hidden = 0;
+        match c {
+            28 => self.sel.war_mode = 0,
+            75 => self.sel.land_mode = 0,
+            _ => self.sel.stat_good = wusel_game::ids::good::LOG,
+        }
+        self.sel.stat_rescale = c != 76;
+    }
+
+    pub(super) fn statistics_action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
+        let (ids, rows) = Self::stat_ids(c)?;
+        if let Some(i) = ids.range.iter().position(|&r| r == k.id) {
+            self.sel.stat_range = i as u8;
+            self.sel.stat_cursor = 15;
+            return Some(UiEvent::Clicked);
+        }
+        if let Some(i) = ids.modes.iter().position(|&m| m == k.id) {
+            if c == 28 {
+                self.sel.war_mode = i as u8;
+            } else {
+                self.sel.land_mode = i as u8;
+            }
+            self.sel.stat_rescale = true;
+            return Some(UiEvent::Clicked);
+        }
+        let m = &mut self.sel.stat_max;
+        match k.id {
+            id if id == ids.zoom_in => *m = (*m - *m / 10.0).max(10.0),
+            id if id == ids.zoom_out => *m = (*m + *m / 10.0).min(9999.0),
+            id if id == ids.fwd => self.sel.stat_cursor = (self.sel.stat_cursor + 1).min(15),
+            id if id == ids.back => self.sel.stat_cursor = self.sel.stat_cursor.saturating_sub(1),
+            _ => {
+                if c == 76 && k.kind == 2 {
+                    if let Some(&g) = self.tip_good.get(&k.tooltip) {
+                        self.sel.stat_good = g;
+                        self.sel.stat_rescale = g != wusel_game::ids::good::LOG;
+                    }
+                } else if let Some([_, toggle0, _]) = rows {
+                    if (toggle0..toggle0 + 8).contains(&k.id) {
+                        self.sel.stat_hidden ^= 1 << (k.id - toggle0);
+                        self.sel.stat_rescale = true;
+                    }
+                }
+            }
+        }
+        Some(UiEvent::Clicked)
+    }
+
+    // ---- options (36–39) ----
+
+    fn fill_options(&mut self, c: usize) {
+        let Some(cont) = self.container(c).cloned() else {
+            return;
+        };
+        // captions right of toggles / radios
+        for k in cont
+            .controls
+            .iter()
+            .filter(|k| matches!(k.kind, 1..=3) && k.tooltip != 0xFFFF)
+        {
+            let n = self.tname(k.tooltip).to_string();
+            let caption = tables::OPTION_CAPTIONS
+                .iter()
+                .find(|(t, _)| *t == n)
+                .map(|(_, cap)| self.text_by_name(cap))
+                .unwrap_or_else(|| self.text_id(k.tooltip));
+            if let Some(l) = label_right(&cont, k) {
+                if self
+                    .ctl_ref(c, l.id)
+                    .and_then(|s| s.text.as_ref())
+                    .is_none()
+                {
+                    self.set_text(c, l.id, caption);
+                }
+            }
+        }
+        match c {
+            36 => {
+                // History Edition graphics page: no resolution choice, both
+                // engines fixed to the only (hardware) mode, texture quality
+                // and filtering
+                for (id, text) in [
+                    (1161, 898),
+                    (1162, 1724),
+                    (1177, 903),
+                    (1157, 899),
+                    (1156, 897),
+                    (1158, 900),
+                    (1159, 1724),
+                    (1164, 896),
+                ] {
+                    let t = self.text_id(text);
+                    self.set_text(36, id, t);
+                }
+                for id in [1152, 1153, 1154, 1155, 1165, 1166, 1167, 1163, 1172, 1160, 1170] {
+                    self.set_hidden(36, id, true);
+                }
+                self.set_pressed(36, 1173, true);
+                self.set_pressed(36, 1171, true);
+                if !self.pressed(36, 1168) && !self.pressed(36, 1169) {
+                    self.set_pressed(36, 1169, true);
+                }
+            }
+            37 => {
+                let a = self.audio_cur;
+                let mut tracks: Vec<Control> = cont
+                    .controls
+                    .iter()
+                    .filter(|k| k.kind == 16)
+                    .cloned()
+                    .collect();
+                tracks.sort_by_key(|k| k.y);
+                for (i, t) in tracks.iter().enumerate() {
+                    match i {
+                        0 => self.set_value(37, t.id, a.fx as i32),
+                        1 => self.set_value(37, t.id, a.music as i32),
+                        _ => self.set_disabled(37, t.id, true),
+                    }
+                }
+                // captions: Sound FX, Music,
+                // Voice Chat, microphone / voice volume, own music
+                for (id, text) in [(1220, 921), (1221, 920), (1222, 923), (1231, 919), (1232, 924), (1230, 922)] {
+                    let t = self.text_id(text);
+                    self.set_text(37, id, t);
+                }
+                for (name, on) in [
+                    ("GUI_SND_SNDONF_TT", a.fx > 0),
+                    ("GUI_SND_MUSONF_TT", a.music > 0),
+                    ("GUI_SND_USERSONGS_TT", a.user_mp3),
+                ] {
+                    if let Some(k) = self.by_tip(37, name) {
+                        self.set_pressed(37, k.id, on);
+                    }
+                }
+                if let Some(k) = self.by_tip(37, "GUI_SND_VCHONF_TT") {
+                    self.set_disabled(37, k.id, true);
+                }
+            }
+            38 => {
+                if let Some(k) = self.by_tip(38, "GUI_ETT_TT") {
+                    self.set_pressed(38, k.id, self.ext_tips);
+                }
+                if let Some(k) = self.by_tip(38, "GUI_SHOWMESSAGES_TT") {
+                    self.set_pressed(38, k.id, crate::settings::get().show_messages);
+                }
+                // as the original's game settings page: difficulty title and
+                // level, captions; the scroll-speed slider is usable only
+                // with border scrolling on
+                let level = if crate::settings::get().difficulty != 0 { 891 } else { 889 };
+                for (id, text) in [(1141, 888), (1142, level), (1140, 890), (1147, 894), (1151, 895)] {
+                    let t = self.text_id(text);
+                    self.set_text(38, id, t);
+                }
+                // border scrolling: checkbox + speed slider (track, knob)
+                let st = crate::settings::get();
+                let check = self.by_tip(38, "GUI_SCROLLING_TT").filter(|k| k.kind == 1);
+                if let Some(k) = check {
+                    self.set_pressed(38, k.id, st.border_scroll);
+                }
+                let track = self.container(38).and_then(|c| c.controls.iter().find(|k| k.kind == 16).map(|k| k.id));
+                if let Some(t) = track {
+                    self.set_value(38, t, st.scroll_speed as i32);
+                    self.set_disabled(38, t, !st.border_scroll);
+                    if let Some(knob) = self.by_tip(38, "GUI_SCROLLING_TT").filter(|k| k.kind == 7) {
+                        self.set_disabled(38, knob.id, !st.border_scroll);
+                    }
+                }
+            }
+            39 => {
+                // message filter (Init/UpdateGuiDlgSettingsMessages)
+                for (id, text) in [
+                    (1180, 910), (1181, 915), (1182, 913), (1183, 904), (1184, 918),
+                    (1185, 909), (1186, 908), (1188, 906), (1189, 911), (1190, 912),
+                    (1191, 914), (1192, 916), (1193, 781), (1187, 917),
+                ] {
+                    let t = self.text_id(text);
+                    self.set_text(39, id, t);
+                }
+                let mask = crate::settings::get().msg_mask;
+                for (id, m) in MSG_FILTER {
+                    self.set_pressed(39, id, mask & m != 0);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn options_action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
+        let n = self.tname(k.tooltip).to_string();
+        let mut a = self.audio_cur;
+        match n.as_str() {
+            "GUI_SND_SNDONF_TT" => {
+                if a.fx > 0 {
+                    self.audio_saved.0 = a.fx;
+                    a.fx = 0;
+                } else {
+                    a.fx = self.audio_saved.0.max(10);
+                }
+            }
+            "GUI_SND_MUSONF_TT" => {
+                if a.music > 0 {
+                    self.audio_saved.1 = a.music;
+                    a.music = 0;
+                } else {
+                    a.music = self.audio_saved.1.max(10);
+                }
+            }
+            "GUI_SND_USERSONGS_TT" => a.user_mp3 = !a.user_mp3,
+            "GUI_ETT_TT" => {
+                self.ext_tips = !self.ext_tips;
+                let on = self.ext_tips;
+                crate::settings::update(|s| s.ext_tips = on);
+                return Some(UiEvent::Clicked);
+            }
+            _ if c == 39 && MSG_FILTER.iter().any(|f| f.0 == k.id) => {
+                let m = MSG_FILTER.iter().find(|f| f.0 == k.id).map_or(0, |f| f.1);
+                crate::settings::update(|s| {
+                    if s.msg_mask & m != 0 {
+                        s.msg_mask &= !m;
+                    } else {
+                        s.msg_mask |= m;
+                    }
+                });
+                return Some(UiEvent::Clicked);
+            }
+            "GUI_SCROLLING_TT" if k.kind == 1 => {
+                crate::settings::update(|s| s.border_scroll = !s.border_scroll);
+                return Some(UiEvent::Clicked);
+            }
+            "GUI_SHOWMESSAGES_TT" => {
+                crate::settings::update(|s| s.show_messages = !s.show_messages);
+                return Some(UiEvent::Clicked);
+            }
+            _ => {
+                if k.kind == 2 {
+                    self.press_radio(c, k.id);
+                } else if k.kind == 1 || k.kind == 3 {
+                    let p = self.pressed(c, k.id);
+                    self.set_pressed(c, k.id, !p);
+                }
+                return Some(UiEvent::Clicked);
+            }
+        }
+        self.audio_cur = a;
+        self.audio = Some(a);
+        Some(UiEvent::Clicked)
+    }
+
+    // ---- sliders ----
+
+    pub(super) fn slider_released(&mut self, c: usize, id: u16, v: i32) {
+        let player = self.player;
+        match c {
+            26 => {
+                let rows = self.snap.dist_rows.clone();
+                let Some(i) = rows.iter().position(|r| r.0 == id) else {
+                    return;
+                };
+                let vals: Vec<u8> = rows.iter().map(|r| r.2).collect();
+                let new = spread(&vals, i, v as u8);
+                for (r, w) in rows.iter().zip(new) {
+                    if w != r.2 {
+                        self.commands.push(Command::SetSupplyWeight {
+                            player,
+                            btype: r.1,
+                            good: self.sel.dist_good,
+                            weight: w,
+                        });
+                    }
+                }
+            }
+            46 => {
+                let rows = self.snap.weapon_rows.clone();
+                let Some(i) = rows.iter().position(|r| r.0 == id) else {
+                    return;
+                };
+                let vals: Vec<u8> = rows.iter().map(|r| r.2).collect();
+                let new = spread(&vals, i, v as u8);
+                for (r, p) in rows.iter().zip(new) {
+                    if p != r.2 {
+                        self.commands.push(Command::SetWeaponPercent {
+                            player,
+                            good: r.1,
+                            percent: p,
+                        });
+                    }
+                }
+            }
+            37 => {
+                let Some(cont) = self.container(37) else {
+                    return;
+                };
+                let mut tracks: Vec<&Control> =
+                    cont.controls.iter().filter(|k| k.kind == 16).collect();
+                tracks.sort_by_key(|k| k.y);
+                let i = tracks.iter().position(|k| k.id == id);
+                let mut a = self.audio_cur;
+                match i {
+                    Some(0) => a.fx = v as u8,
+                    Some(1) => a.music = v as u8,
+                    _ => return,
+                }
+                self.audio_cur = a;
+                self.audio = Some(a);
+            }
+            38 => crate::settings::update(|s| s.scroll_speed = v.clamp(0, 100) as u8),
+            _ => {}
+        }
+    }
+
+    // ---- dispatch ----
+
+    /// What a control does when activated.
+    pub(super) fn action(&mut self, c: usize, k: &Control) -> Option<UiEvent> {
+        let name = self.tname(k.tooltip).to_string();
+        if c == 0 {
+            if let Some(bit) = minimap_bit(k.id) {
+                self.minimap_mask ^= bit;
+                return Some(UiEvent::Clicked);
+            }
+            if let Some(&(_, bar, page)) = tables::MAIN_TABS.iter().find(|t| t.0 == name) {
+                self.press_radio(0, k.id);
+                self.context = super::Context::None;
+                self.work_area = None;
+                self.selected_building = None;
+                self.close_slot(3);
+                self.open_bar(bar, page);
+                return Some(UiEvent::PlaceBuilding(None));
+            }
+            return None;
+        }
+        if let Some(&(_, page)) = tables::SUB_TABS.iter().find(|t| t.0 == name) {
+            self.press_radio(c, k.id);
+            self.open_page(page);
+            if (9..=13).contains(&page) {
+                self.selected_building = None;
+                return Some(UiEvent::PlaceBuilding(None));
+            }
+            return Some(UiEvent::Clicked);
+        }
+        if let Some(&b) = self.build_buttons.get(&k.id) {
+            if self.pressed(c, k.id) {
+                self.set_pressed(c, k.id, false);
+                self.selected_building = None;
+            } else {
+                self.press_radio(c, k.id);
+                self.selected_building = Some(b);
+            }
+            return Some(UiEvent::PlaceBuilding(self.selected_building));
+        }
+        let ev = match c {
+            14..=24 => self.context_action(c, k),
+            25 => self.priority_action(k),
+            45 => self.units_action(k),
+            40..=42 => self.vehicles_action(k),
+            44 => self.specialists_action(k),
+            51 => self.vehicle_bar_action(k),
+            53 => self.trade_bar_action(k),
+            55 => self.group_action(k),
+            56 => self.magic_action(k),
+            48 => self.recruit_action(k),
+            29 | 30 | 32 => self.settlers_action(c, k),
+            59..=71 => self.messages_action(c, k),
+            46 | 47 => self.bar_action(c, k),
+            50 => {
+                let g = *self.button_good.get(&k.image)?;
+                let id = self.snap.ctx.id;
+                let on = self.snap.ctx.accept & (1 << g) == 0;
+                self.commands
+                    .push(Command::SetStorageAccept { id, good: g, on });
+                if on {
+                    self.snap.ctx.accept |= 1 << g;
+                } else {
+                    self.snap.ctx.accept &= !(1 << g);
+                }
+                Some(UiEvent::Clicked)
+            }
+            26 if k.kind == 2 => {
+                let g = *self.button_good.get(&k.image)?;
+                self.sel.dist_good = g;
+                Some(UiEvent::Clicked)
+            }
+            28 | 75 | 76 => self.statistics_action(c, k),
+            36..=39 => self.options_action(c, k),
+            34 => match name.as_str() {
+                "GUI_Q_YES_TT" => Some(UiEvent::QuitToMenu),
+                "GUI_Q_NO_TT" => {
+                    self.open_page(33);
+                    Some(UiEvent::Clicked)
+                }
+                _ => None,
+            },
+            33 => self.saves_action(k),
+            _ => None,
+        };
+        if ev.is_some() {
+            return ev;
+        }
+        if self.tname(k.tooltip).ends_with("LOCGLO_TT") {
+            self.sel.local = !self.sel.local;
+            return Some(UiEvent::Clicked);
+        }
+        // generic toggles / radios
+        match k.kind {
+            1 | 3 => {
+                let p = self.pressed(c, k.id);
+                self.set_pressed(c, k.id, !p);
+                Some(UiEvent::Clicked)
+            }
+            2 => {
+                self.press_radio(c, k.id);
+                Some(UiEvent::Clicked)
+            }
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spread;
+
+    #[test]
+    fn spread_keeps_sum() {
+        let v = spread(&[40, 30, 15, 15], 0, 70);
+        assert_eq!(v.iter().map(|&x| x as u32).sum::<u32>(), 100);
+        assert_eq!(v[0], 70);
+        let v = spread(&[100, 0], 0, 50);
+        assert_eq!(v, vec![50, 50]);
+    }
+}
+
+/// Minimap filter button (container 0) → mask bit (UpdateGuiDlgMinimap).
+fn minimap_bit(id: u16) -> Option<u8> {
+    match id {
+        614 => Some(1),
+        616 => Some(2),
+        615 => Some(4),
+        617 => Some(8),
+        _ => None,
+    }
+}
+
+/// Message filter toggles (container 39) → `MsgLevelMask` bits.
+const MSG_FILTER: [(u16, u32); 13] = [
+    (1206, 0x3),
+    (1205, 0x5),
+    (1204, 0x300),
+    (1203, 0x500),
+    (1202, 0x900),
+    (1201, 0x1100),
+    (1199, 0x4100),
+    (1198, 0x30000),
+    (1197, 0x50000),
+    (1196, 0x90000),
+    (1195, 0x500_0000),
+    (1194, 0x900_0000),
+    (1200, 0x300_0000),
+];

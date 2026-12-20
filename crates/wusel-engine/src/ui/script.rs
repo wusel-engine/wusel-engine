@@ -1,0 +1,611 @@
+//! What map scripts show the player: the message log with the
+//! incoming-message icon (container 59), the tutorial window, the clock
+//! (container 74), the win/loss banner (container 72) and the mission
+//! briefing page (container 35). The scene feeds `ScriptOutput`s in;
+//! positions in the window follow the original's.
+
+use super::{Ui, UiEvent};
+use crate::objects::{Sets, SpriteCache};
+use crate::sprite::{Batch, SpriteRef};
+use wusel_game::grid::Pos;
+use std::time::Instant;
+
+/// Time-out of a normal message in decrements (one every 20
+/// frames,`DefaultMessageTimeOut / 2`).
+const MSG_TTL: i32 = 60;
+/// History limit (`MsgHistory` default).
+const MSG_HISTORY: usize = 100;
+
+pub struct Msg {
+    pub text: String,
+    pub pos: Option<Pos>,
+    #[allow(dead_code)]
+    pub at: Instant,
+    #[allow(dead_code)]
+    pub error: bool,
+    /// Icon image (165 text, 168 errors).
+    pub icon: u16,
+    /// Remaining decrements, −1 = permanent.
+    pub ttl: i32,
+    /// Clicked away (still blocks duplicates until it expires).
+    pub hidden: bool,
+}
+
+#[derive(Default)]
+pub struct ScriptUi {
+    pub messages: Vec<Msg>,
+    /// Newest message with a map position that was not looked at yet.
+    pub unread: Option<Pos>,
+    /// Tutorial window lines (main text, second line).
+    pub tutorial: [String; 2],
+    /// Clock: `Some(0)` elapsed time, `Some(s)` countdown to game second s.
+    pub clock: Option<i32>,
+    /// Win/loss banner text.
+    pub banner: Option<String>,
+    /// Mission title and briefing text for the briefing page.
+    pub briefing: Option<(String, String)>,
+    /// Tutorial marker and world cursor cells.
+    pub marker: Option<Pos>,
+    pub world_cursor: Option<Pos>,
+    /// Tutorial control mask: only these control ids react (None = all).
+    pub allowed: Option<Vec<i32>>,
+    /// Tutorial game: the window has a "next" button and sends events.
+    pub tutorial_game: bool,
+    /// Game tick (for the clock).
+    pub tick: u32,
+    /// Message window: index (into the visible messages) of the bottom
+    /// row's message, and per row the visible message index shown there.
+    pub bottom: usize,
+    rows: [Option<usize>; 4],
+    /// The icon blinks (new messages).
+    pub blink: bool,
+    /// Frame counter for blinking and time-outs.
+    frame: u32,
+    /// GUI sounds to play (bell 4 …), drained by the scene.
+    pub sounds: Vec<u16>,
+}
+
+/// Seconds of game time at tick `t` (`Game.Time`).
+pub fn game_seconds(t: u32) -> i64 {
+    (t as f32 * 0.071f32).trunc() as i64
+}
+
+pub fn hms(s: i64) -> String {
+    format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60)
+}
+
+impl Ui {
+    /// Text of a text name, or the name in angle brackets.
+    pub fn text_named(&self, name: &str) -> String {
+        self.texts
+            .as_ref()
+            .and_then(|t| t.by_name(name))
+            .map(str::to_string)
+            .unwrap_or_else(|| format!("<{name}>"))
+    }
+
+    /// Add a normal message (expires) to the message store.
+    pub fn push_message(&mut self, text: String, pos: Option<Pos>, error: bool) {
+        self.push_msg(text, pos, error, false, false);
+    }
+
+    /// A permanent message (script texts, chat): never expires.
+    pub fn push_permanent(&mut self, text: String, pos: Option<Pos>) {
+        self.push_msg(text, pos, false, true, false);
+    }
+
+    /// A forced message (save, win/lose): not dropped as a duplicate and
+    /// pops the message window open.
+    pub fn push_forced(&mut self, text: String) {
+        self.push_msg(text, None, false, false, true);
+    }
+
+    fn push_msg(&mut self, text: String, pos: Option<Pos>, error: bool, permanent: bool, forced: bool) {
+        if text.trim().is_empty() {
+            return;
+        }
+        // duplicates (same text and position as any stored entry) are dropped
+        if !forced && self.script.messages.iter().any(|m| m.text == text && m.pos == pos) {
+            return;
+        }
+        if pos.is_some() {
+            self.script.unread = pos;
+        }
+        if self.script.messages.len() >= MSG_HISTORY {
+            self.script.messages.remove(0);
+        }
+        self.script.messages.push(Msg {
+            text,
+            pos,
+            at: Instant::now(),
+            error,
+            icon: if error { 168 } else { 165 },
+            ttl: if permanent { -1 } else { MSG_TTL },
+            hidden: false,
+        });
+        self.messages_changed(true, forced);
+    }
+
+    /// The store changed: refill the window (scrolled to the newest), blink
+    /// the icon, ring the bell for new messages, pop the window for urgent
+    /// ones.
+    fn messages_changed(&mut self, new: bool, urgent: bool) {
+        let n = self.script.messages.iter().filter(|m| !m.hidden).count();
+        self.script.bottom = n.saturating_sub(1);
+        if self.script.tutorial_game {
+            return;
+        }
+        let open = self.message_window().is_some();
+        // "Show messages" (PopupAllMsgs): every update pops the window open
+        let urgent = urgent || (new && crate::settings::get().show_messages);
+        if urgent && !open {
+            self.open_messages();
+            return;
+        }
+        if n > 0 && !open {
+            self.script.blink = true;
+        }
+        if new {
+            self.script.sounds.push(4);
+        }
+    }
+
+    /// The open message window container, if any.
+    pub(super) fn message_window(&self) -> Option<usize> {
+        self.open.iter().map(|d| d.container).find(|c| (60..=71).contains(c))
+    }
+
+    /// Message window container for the screen width and the extended
+    /// tooltip option.
+    fn message_container(&self) -> usize {
+        let w = self.screen.0;
+        let base = if w < 1024 {
+            60
+        } else if w < 1280 {
+            62
+        } else {
+            64
+        };
+        base + usize::from(!self.ext_tips)
+    }
+
+    /// Put a bottom-anchored container (icon, window) at the screen bottom.
+    fn place_bottom(&mut self, c: usize, x: i32) {
+        let h = self.screen.1 as i32;
+        if let Some(Some(cont)) = self.dat.containers.get_mut(c) {
+            cont.x = x as _;
+            cont.y = (h - cont.height as i32).max(0) as _;
+        }
+    }
+
+    /// Show the message window (replaces the icon).
+    pub(super) fn open_messages(&mut self) {
+        let c = self.message_container();
+        let x = self.container(c).map_or(206, |k| k.x as i32);
+        self.place_bottom(c, x);
+        self.open_container(c);
+        self.script.blink = false;
+        let n = self.script.messages.iter().filter(|m| !m.hidden).count();
+        self.script.bottom = n.saturating_sub(1);
+    }
+
+    /// Close the message window and show the (steady) icon again.
+    pub(super) fn close_messages(&mut self) {
+        if let Some(c) = self.message_window() {
+            self.open.retain(|d| d.container != c);
+        }
+        self.script.blink = false;
+        self.show_message_icon();
+    }
+
+    fn show_message_icon(&mut self) {
+        if self.script.tutorial_game || self.message_window().is_some() {
+            return;
+        }
+        self.place_bottom(59, 209);
+        self.open_container(59);
+    }
+
+    /// Per frame: time-outs (one decrement every 20 frames), the icon and
+    /// its blinking (images 328/329 ↔ 330/331 every 5 frames).
+    pub(super) fn messages_frame(&mut self) {
+        self.script.frame = self.script.frame.wrapping_add(1);
+        if self.script.frame % 20 == 0 {
+            let before = self.script.messages.len();
+            for m in self.script.messages.iter_mut() {
+                if m.ttl > 0 {
+                    m.ttl -= 1;
+                }
+            }
+            self.script.messages.retain(|m| m.ttl != 0);
+            if self.script.messages.len() != before {
+                self.messages_changed(false, false);
+            }
+        }
+        self.show_message_icon();
+        let on = self.script.blink && (self.script.frame / 5) % 2 == 1;
+        if let Some(k) = self.ctl(59, 891) {
+            k.image = on.then_some((330, 331));
+        }
+    }
+
+    /// Clicks in the icon and the message window.
+    pub(super) fn messages_action(&mut self, c: usize, k: &super::Control) -> Option<UiEvent> {
+        let visible = self.script.messages.iter().filter(|m| !m.hidden).count();
+        match (c, k.id) {
+            (59, 891) => self.open_messages(),
+            (_, 968) => self.close_messages(),
+            (_, 966) => self.script.bottom = self.script.bottom.saturating_sub(1),
+            (_, 967) => {
+                self.script.bottom = (self.script.bottom + 1).min(visible.saturating_sub(1))
+            }
+            (_, 958..=961) => {
+                let row = (k.id - 958) as usize;
+                let vi = self.script.rows.get(row).copied().flatten()?;
+                let idx = self
+                    .script
+                    .messages
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, m)| !m.hidden)
+                    .nth(vi)
+                    .map(|(i, _)| i)?;
+                let m = &mut self.script.messages[idx];
+                let pos = m.pos;
+                if m.ttl >= 0 {
+                    m.hidden = true;
+                }
+                if pos == self.script.unread {
+                    self.script.unread = None;
+                }
+                let n = self.script.messages.iter().filter(|m| !m.hidden).count();
+                self.script.bottom = self.script.bottom.min(n.saturating_sub(1));
+                return Some(pos.map_or(UiEvent::Clicked, UiEvent::GoTo));
+            }
+            _ => {}
+        }
+        Some(UiEvent::Clicked)
+    }
+
+    /// Whether a control may be used under the tutorial's control mask.
+    pub(super) fn control_allowed(&self, container: usize, kind: u8, id: u16) -> bool {
+        // the mask is honoured only with the tutorial helper; some
+        // containers, types and ids are never masked
+        const IDS: [u16; 12] = [610, 611, 612, 1021, 1022, 1023, 930, 1070, 1071, 1072, 1711, 1712];
+        !self.script.tutorial_game
+            || matches!(container, 36 | 37 | 57)
+            || matches!(kind, 4 | 6 | 9 | 14 | 15)
+            || IDS.contains(&id)
+            || self
+                .script
+                .allowed
+                .as_ref()
+                .is_none_or(|v| v.contains(&(id as i32)))
+    }
+
+    /// `Tutorial.PressButton(dialog, control)`: act as if clicked.
+    pub fn press_control(&mut self, dialog: i32, control: i32) -> Option<UiEvent> {
+        let c = usize::try_from(dialog).ok()?;
+        let k = self
+            .container(c)?
+            .controls
+            .iter()
+            .find(|k| k.id as i32 == control)?
+            .clone();
+        if !self.is_open(c) {
+            self.open_container(c);
+        }
+        self.action(c, &k)
+    }
+
+    // ---- layout ----
+
+    /// Banner rectangle (container 72): centred right of the panel, y 10.
+    fn banner_rect(&self) -> [f32; 4] {
+        let (w, h) = self
+            .container(72)
+            .map_or((256.0, 50.0), |c| (c.width as f32, c.height as f32));
+        let x = 210.0 + ((self.screen.0 as f32 - 210.0 - w) / 2.0).max(0.0);
+        [x, 10.0, w, h]
+    }
+
+    /// Clock rectangle (container 74): top-right corner.
+    fn clock_rect(&self) -> [f32; 4] {
+        let (w, h) = self
+            .container(74)
+            .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
+        [self.screen.0 as f32 - w - 34.0, 20.0, w, h]
+    }
+
+    /// Tutorial window and its "next" line. The tutorial window
+    /// (containers 66/68/70): right of the side bar at the bottom, 98 px
+    /// high, its width by output width.
+    fn tutorial_rect(&self) -> [f32; 4] {
+        let w = match self.screen.0 {
+            0..1024 => 295.0,
+            1024..1280 => 519.0,
+            _ => 775.0,
+        };
+        [209.0, self.screen.1 as f32 - 98.0, w, 98.0]
+    }
+
+    fn tutorial_shown(&self) -> bool {
+        self.script.tutorial.iter().any(|t| !t.is_empty())
+    }
+
+    /// Overlay under a pixel (consumes the click).
+    pub(super) fn overlay_hit(&self, x: f32, y: f32) -> bool {
+        let inside = |r: [f32; 4]| x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3];
+        (self.tutorial_shown() && inside(self.tutorial_rect()))
+            || (self.script.banner.is_some() && inside(self.banner_rect()))
+    }
+
+    pub(super) fn overlay_click(&mut self, x: f32, y: f32) -> Option<UiEvent> {
+        let inside = |r: [f32; 4]| x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3];
+        if self.script.banner.is_some() && inside(self.banner_rect()) {
+            return Some(UiEvent::EndGame);
+        }
+        if self.tutorial_shown() && inside(self.tutorial_rect()) {
+            // the main text (top 68 px) resets, the second line ("click on
+            // this text or press the space bar") advances
+            if self.script.tutorial_game {
+                let r = self.tutorial_rect();
+                return Some(if y < r[1] + 68.0 {
+                    UiEvent::TutorialReset
+                } else {
+                    UiEvent::TutorialNext
+                });
+            }
+            return Some(UiEvent::Clicked);
+        }
+        None
+    }
+
+    /// Message window rows 958–961 (bottom row = newest shown): each
+    /// message word-wrapped at the row width over consecutive rows, its
+    /// icon on its first row; font 9, 10 while the mouse is over it.
+    pub(super) fn fill_message_rows(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cache: &mut SpriteCache,
+    ) {
+        let Some(c) = self.message_window() else {
+            return;
+        };
+        let Some(cont) = self.container(c).cloned() else {
+            return;
+        };
+        let width = cont
+            .controls
+            .iter()
+            .find(|k| k.id == 958)
+            .map_or(240.0, |k| k.width as f32 - 4.0);
+        let visible: Vec<(String, u16)> = self
+            .script
+            .messages
+            .iter()
+            .filter(|m| !m.hidden)
+            .map(|m| (m.text.clone(), m.icon))
+            .collect();
+        let hovered = match self.hover {
+            Some((hc, id)) if hc == c && (958..=961).contains(&id) => {
+                self.script.rows[(id - 958) as usize]
+            }
+            _ => None,
+        };
+        let mut rows: [Option<(usize, String, Option<u16>)>; 4] = Default::default();
+        let mut r = 4usize;
+        let mut vi = self.script.bottom.min(visible.len().saturating_sub(1));
+        while r > 0 && vi < visible.len() {
+            let (text, icon) = &visible[vi];
+            let lines = self.wrap_lines(device, queue, cache, text, 9, width);
+            let n = lines.len().clamp(1, 4);
+            let first = r as i32 - n as i32;
+            for (li, line) in lines.iter().take(n).enumerate() {
+                let row = first + li as i32;
+                if row >= 0 {
+                    rows[row as usize] = Some((vi, line.clone(), (li == 0).then_some(*icon)));
+                }
+            }
+            if first <= 0 || vi == 0 {
+                break;
+            }
+            r = first as usize;
+            vi -= 1;
+        }
+        for (i, row) in rows.iter().enumerate() {
+            let id = 958 + i as u16;
+            let icon_id = 962 + i as u16;
+            self.script.rows[i] = row.as_ref().map(|r| r.0);
+            match row {
+                Some((vi, text, icon)) => {
+                    self.set_text(c, id, text.clone());
+                    if let Some(k) = self.ctl(c, id) {
+                        k.font = (hovered == Some(*vi)).then_some(10);
+                    }
+                    self.set_hidden(c, icon_id, icon.is_none());
+                    if let (Some(img), Some(k)) = (icon, self.ctl(c, icon_id)) {
+                        k.image = Some((*img, 0));
+                    }
+                }
+                None => {
+                    self.set_text(c, id, String::new());
+                    self.set_hidden(c, icon_id, true);
+                }
+            }
+        }
+        // the chat entry is not used here
+        self.set_hidden(c, 969, true);
+    }
+
+    // ---- briefing page ----
+
+    pub(super) fn fill_briefing(&mut self) {
+        let Some(c) = self.container(35).cloned() else {
+            return;
+        };
+        // as in the original: the title is the text "Briefing", the body
+        // the mission's briefing text
+        let (_, body) = self.script.briefing.clone().unwrap_or_default();
+        let title = self.text_id(880);
+        for k in &c.controls {
+            match k.kind {
+                4 => self.set_text(35, k.id, title.clone()),
+                21 => self.set_text(35, k.id, body.clone()),
+                _ => {}
+            }
+        }
+    }
+
+    // ---- drawing ----
+
+    #[allow(clippy::too_many_arguments)]
+    fn panel_bg(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cache: &mut SpriteCache,
+        sets: &mut Sets,
+        batch: &mut Batch,
+        white: &SpriteRef,
+        container: usize,
+        r: [f32; 4],
+    ) {
+        let bg = self.container(container).map_or(0, |c| c.background);
+        let gfx = sets.get(self.set);
+        match gfx
+            .filter(|_| bg > 0)
+            .and_then(|g| cache.get(device, queue, g, bg as usize, 0))
+        {
+            Some(s) => batch.push(&s, [r[0], r[1]], [255; 4]),
+            None => batch.push_rect(white, r, [30, 24, 16, 220]),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw_script(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cache: &mut SpriteCache,
+        sets: &mut Sets,
+        batch: &mut Batch,
+        white: &SpriteRef,
+    ) {
+        // clock
+        if let Some(target) = self.script.clock {
+            let r = self.clock_rect();
+            let now = game_seconds(self.script.tick);
+            let (text, font) = if target == 0 {
+                (hms(now), 6)
+            } else {
+                let left = (target as i64 - now).max(0);
+                if left < 60 {
+                    (left.to_string(), 13)
+                } else {
+                    (hms(left), 6)
+                }
+            };
+            batch.push_rect(white, r, [0, 0, 0, 160]);
+            self.text.draw(
+                device,
+                queue,
+                &mut cache.atlas,
+                batch,
+                &text,
+                font,
+                r,
+                crate::text::Align::Center,
+                true,
+                false,
+            );
+        }
+        // win/loss banner
+        if let Some(text) = self.script.banner.clone() {
+            let r = self.banner_rect();
+            self.panel_bg(device, queue, cache, sets, batch, white, 72, r);
+            self.text.draw(
+                device,
+                queue,
+                &mut cache.atlas,
+                batch,
+                &text,
+                1,
+                r,
+                crate::text::Align::Center,
+                true,
+                false,
+            );
+        }
+        // tutorial window: a dither over the view, the main text (font 11)
+        // in the top 68 px, the second line (font 14, light blue) below; red
+        // (13) under the mouse; wrapped, cut at the bottom
+        if self.tutorial_shown() {
+            let r = self.tutorial_rect();
+            batch.push_rect(white, r, [0, 0, 0, 128]);
+            let (px, py) = self.pointer;
+            let over = |y0: f32, h: f32| px >= r[0] + 1.0 && px < r[0] + r[2] && py >= y0 && py < y0 + h;
+            for (i, t) in self.script.tutorial.clone().iter().enumerate() {
+                let (y0, h, font) = if i == 0 { (r[1], 68.0, 11) } else { (r[1] + 68.0, 30.0, 14) };
+                let font = if over(y0, h) { 13 } else { font };
+                let lh = crate::text::TextRenderer::line_height(font);
+                let lines = self.wrap_lines(device, queue, cache, t, font, r[2] - 1.0 - 4.0);
+                for (n, l) in lines.iter().enumerate() {
+                    let y = y0 + n as f32 * lh;
+                    if y + lh > y0 + h {
+                        break;
+                    }
+                    self.text.draw(
+                        device,
+                        queue,
+                        &mut cache.atlas,
+                        batch,
+                        l,
+                        font,
+                        [r[0] + 3.0, y, r[2] - 5.0, lh],
+                        crate::text::Align::Left,
+                        false,
+                        false,
+                    );
+                }
+            }
+        }
+    }
+
+    /// Word-wrap `s` at `w` pixels.
+    pub(super) fn wrap_lines(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        cache: &mut SpriteCache,
+        s: &str,
+        font: u8,
+        w: f32,
+    ) -> Vec<String> {
+        let mut lines = Vec::new();
+        for para in s.replace("\r\n", "\n").split('\n') {
+            let mut cur = String::new();
+            for word in para.split(' ') {
+                let cand = if cur.is_empty() {
+                    word.to_string()
+                } else {
+                    format!("{cur} {word}")
+                };
+                if !cur.is_empty()
+                    && self
+                        .text
+                        .width(device, queue, &mut cache.atlas, &cand, font)
+                        > w
+                {
+                    lines.push(std::mem::take(&mut cur));
+                    cur = word.to_string();
+                } else {
+                    cur = cand;
+                }
+            }
+            lines.push(cur);
+        }
+        lines
+    }
+}

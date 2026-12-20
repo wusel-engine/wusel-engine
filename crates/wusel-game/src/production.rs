@@ -1,0 +1,483 @@
+//! Production per building kind: job choice, smiths' products,
+//! mines, ranches, temples.
+
+use crate::entity::{Building, Id, Kind, PileRole, RoleState};
+use crate::game::Game;
+use crate::grid::{Pos, Spiral};
+use crate::ids::{building, good, house, plant, settler};
+use crate::nature::Search;
+use wusel_formats::gamedata::BuildingInfo;
+
+/// What a building in WORK_CHECK does next.
+pub enum Next {
+    /// Start job list `.0` (with an optional target cell).
+    Job(i32, Option<Pos>),
+    /// Nothing to do: check again after n ticks.
+    Wait(u32),
+    /// Skip the job and rest (failed mining attempt).
+    Rest,
+}
+
+/// House kinds whose role employs a worker (others are idle for now).
+pub fn has_worker_role(kind: i32) -> bool {
+    matches!(
+        kind,
+        house::SIMPLE
+            | house::WORKUP
+            | house::ANIMALRANCH
+            | house::PRODUCTION
+            | house::GATHER
+            | house::MINE
+            | house::FARM
+            | house::SMALLTEMPLE
+            | house::WORKSHOP
+    )
+}
+
+/// Default automatic weapon shares: sword 50 %, bow 50 %.
+pub fn default_weapon_pct(_tribe: u8) -> Vec<u8> {
+    let mut v = vec![0; good::COUNT];
+    v[good::SWORD as usize] = 50;
+    v[good::BOW as usize] = 50;
+    v
+}
+
+/// The tribe's special weapon.
+pub fn special_weapon(tribe: u8) -> Option<u8> {
+    match tribe {
+        1 => Some(good::BATTLEAXE),
+        2 => Some(good::BLOWGUN),
+        4 => Some(good::BACKPACKCATAPULT),
+        _ => None,
+    }
+}
+
+/// Mine type → resource kind (high nibble) and food preference.
+pub fn mine_kind(btype: u16) -> Option<(u8, [u8; 3])> {
+    use good::{BREAD, FISH, MEAT};
+    Some(match btype {
+        building::STONEMINE => (0x5, [BREAD, MEAT, FISH]),
+        building::IRONMINE => (0x2, [MEAT, BREAD, FISH]),
+        building::GOLDMINE => (0x3, [FISH, BREAD, MEAT]),
+        building::COALMINE => (0x1, [BREAD, MEAT, FISH]),
+        building::SULFURMINE => (0x4, [MEAT, BREAD, FISH]),
+        _ => return None,
+    })
+}
+
+/// Round robin over `goods` starting after `last`: the first with an
+/// order > 0 (decremented unless 100 = continuous).
+fn select_order(goods: &[u8], last: u8, orders: &mut [u8]) -> Option<u8> {
+    let n = goods.len();
+    let start = goods.iter().position(|&g| g == last).map_or(0, |i| i + 1);
+    for k in 0..n {
+        let g = goods[(start + k) % n];
+        let o = orders.get_mut(g as usize)?;
+        if *o > 0 {
+            if *o != 100 {
+                *o -= 1;
+            }
+            return Some(g);
+        }
+    }
+    None
+}
+
+impl Game {
+    /// Kind-specific start condition and job choice.
+    pub(crate) fn choose_job(&mut self, id: Id, b: &Building, info: &BuildingInfo) -> Next {
+        let piles: Vec<(Id, crate::entity::Pile)> = b
+            .piles
+            .iter()
+            .filter_map(|&p| self.entities.pile(p).map(|x| (p, x.clone())))
+            .collect();
+        let outs: Vec<&crate::entity::Pile> = piles
+            .iter()
+            .map(|p| &p.1)
+            .filter(|p| p.role == PileRole::Production)
+            .collect();
+        let out_full = outs.iter().any(|p| p.amount + p.coming >= 8);
+        let ins_ok = piles
+            .iter()
+            .filter(|p| p.1.role == PileRole::Deliver)
+            .all(|p| p.1.available() >= 1);
+        let Some((tribe, at, owner)) = self.entities.get(id).map(|e| (e.tribe, e.pos, e.owner))
+        else {
+            return Next::Wait(31);
+        };
+        let rules = self.rules();
+        let sinfo = rules.data.settlers[tribe as usize].get(&info.inhabitant);
+        let slists: Vec<i32> = sinfo.map(|s| s.anim_lists.clone()).unwrap_or_default();
+        let searches: Vec<i32> = sinfo.map(|s| s.searches.clone()).unwrap_or_default();
+        let plant_type = sinfo.map_or(-1, |s| s.plant);
+        let blists = &info.anim_lists;
+        let main = blists.first().or(slists.get(1)).copied().unwrap_or(-1);
+        let outdoor = slists.get(1).or(blists.first()).copied().unwrap_or(-1);
+        match info.house_kind {
+            house::WORKUP => {
+                if out_full || !ins_ok {
+                    return Next::Wait(31);
+                }
+                if b.btype == building::CHARCOALMAKER && blists.len() >= 2 {
+                    // five times "fetch log", then once "burn"
+                    let c = b.counter;
+                    self.entities.building_mut(id).unwrap().counter = (c + 1) % 6;
+                    let list = if c < 5 { blists[1] } else { blists[0] };
+                    return Next::Job(list, None);
+                }
+                Next::Job(main, None)
+            }
+            house::PRODUCTION => {
+                let sum: u32 = outs.iter().map(|p| (p.amount + p.coming) as u32).sum();
+                if sum >= 8 || !ins_ok {
+                    return Next::Wait(31);
+                }
+                let goods: Vec<u8> = outs.iter().map(|p| p.good).collect();
+                let product = if b.btype == building::TOOLSMITH {
+                    let p = self.player_mut(owner).unwrap();
+                    select_order(&goods, b.last_product, &mut p.tool_orders)
+                } else {
+                    self.select_weapon(owner, tribe, &goods, b.last_product)
+                };
+                let Some(product) = product else {
+                    return Next::Wait(31);
+                };
+                let bm = self.entities.building_mut(id).unwrap();
+                bm.product = product;
+                bm.last_product = product;
+                Next::Job(main, None)
+            }
+            house::SMALLTEMPLE => {
+                if ins_ok && !piles.is_empty() {
+                    Next::Job(main, None)
+                } else {
+                    Next::Wait(31)
+                }
+            }
+            house::ANIMALRANCH => {
+                if b.btype == building::ANIMALRANCH {
+                    if out_full {
+                        return Next::Wait(31);
+                    }
+                    if b.counter >= 6 {
+                        // the pen is full: one animal goes to the output pile
+                        self.entities.building_mut(id).unwrap().counter -= 1;
+                        if let Some(&(p, ref pl)) =
+                            piles.iter().find(|p| p.1.role == PileRole::Production)
+                        {
+                            let g = pl.good;
+                            if let Some(pm) = self.entities.pile_mut(p) {
+                                pm.amount += 1;
+                            }
+                            self.count_produced(owner, g);
+                        }
+                        return Next::Wait(31);
+                    }
+                }
+                if ins_ok {
+                    Next::Job(main, None)
+                } else {
+                    Next::Wait(31)
+                }
+            }
+            house::GATHER => {
+                if out_full {
+                    return Next::Wait(31);
+                }
+                let sid = searches
+                    .iter()
+                    .copied()
+                    .find(|&x| x > 0)
+                    .unwrap_or(info.search_type);
+                if sid == crate::animals::SEARCH_VENISON {
+                    return self.hunter_next(id, &slists); // animals.rs
+                }
+                let s = Search::from_id(sid);
+                let Some(t) = self.search_area(id, 0, s) else {
+                    return Next::Wait(31);
+                };
+                if s == Search::Fish {
+                    // 33 % no catch; otherwise one fish is taken at once
+                    if self.rng.percent(33) {
+                        return Next::Job(slists.get(2).copied().unwrap_or(outdoor), Some(t));
+                    }
+                    if let Some(c) = self.fish_cell(t) {
+                        let i = self.world.idx(c);
+                        self.world.resource[i] -= 1;
+                    }
+                }
+                Next::Job(outdoor, Some(t))
+            }
+            house::FARM => {
+                let (Some(&harvest), Some(&seed)) = (searches.first(), searches.get(1)) else {
+                    return Next::Wait(31);
+                };
+                if !out_full {
+                    if let Some(t) = self.search_area(id, 0, Search::from_id(harvest)) {
+                        return Next::Job(outdoor, Some(t));
+                    }
+                }
+                if let Some(t) = self.search_area(id, 1, Search::from_id(seed)) {
+                    return Next::Job(slists.get(2).copied().unwrap_or(outdoor), Some(t));
+                }
+                Next::Wait(31)
+            }
+            house::SIMPLE => {
+                if plant_type != plant::TREE {
+                    return Next::Wait(self.healer_update(id)); // healer (military.rs)
+                }
+                let sid = *searches.get(1).unwrap_or(&6);
+                match self.search_area(id, 1, Search::from_id(sid)) {
+                    Some(t) => Next::Job(outdoor, Some(t)),
+                    None => Next::Wait(14),
+                }
+            }
+            house::MINE => {
+                if out_full {
+                    return Next::Wait(31);
+                }
+                let Some((kind, foods)) = mine_kind(b.btype) else {
+                    return Next::Wait(31);
+                };
+                // AI bonuses; level 0 = human
+                let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                let lvl = self.ai_level(owner) as u32;
+                let out_amount: u32 = outs.iter().map(|p| p.amount as u32).sum();
+                let mut credits = b.credits;
+                if credits == 0 {
+                    // eat: favourite food 10 credits, the others 2
+                    for (k, f) in foods.iter().enumerate() {
+                        let pile = piles.iter().find(|p| {
+                            p.1.role == PileRole::Deliver && p.1.good == *f && p.1.available() > 0
+                        });
+                        if let Some(&(pid, _)) = pile {
+                            if let Some(pm) = self.entities.pile_mut(pid) {
+                                pm.amount -= 1;
+                            }
+                            credits = if k == 0 { 10 } else { 2 };
+                            if lvl >= 2 {
+                                credits += if out_amount < 4 { lvl + 3 } else { lvl } as u16;
+                            }
+                            break;
+                        }
+                    }
+                    if credits == 0 && lvl >= 2 && out_amount < 2 {
+                        let (chance, n) = if lvl == 2 { (5, lvl + 3) } else { (25, 10) };
+                        if self.rng.percent(chance) {
+                            credits = n as u16;
+                        }
+                    }
+                    if credits == 0 {
+                        return Next::Wait(31);
+                    }
+                }
+                credits -= 1;
+                let mut ok = false;
+                for _ in 0..lvl.max(1) {
+                    let e = Spiral::get().entries[self.rng.modulo(64) as usize];
+                    let cell = at.offset(e.dx as i32, e.dy as i32);
+                    if !self.world.inside(cell) {
+                        continue;
+                    }
+                    let i = self.world.idx(cell);
+                    let r = self.world.resource[i];
+                    if r >> 4 != kind {
+                        continue;
+                    }
+                    let mut draw = self.rng.modulo(4) as u8;
+                    if lvl >= 2 {
+                        draw = draw.min(3u8.saturating_sub(lvl as u8));
+                    }
+                    if draw < (r & 15) {
+                        // AI deposits never drop below 1
+                        if lvl == 0 || r & 15 > 1 {
+                            self.world.resource[i] = r - 1;
+                        }
+                        ok = true;
+                    }
+                    break;
+                }
+                let bm = self.entities.building_mut(id).unwrap();
+                bm.credits = credits;
+                bm.history = ((bm.history << 1) | ok as u16) & 0x7FFF;
+                bm.history_len = (bm.history_len + 1).min(15);
+                if ok {
+                    Next::Job(main, None)
+                } else {
+                    Next::Rest
+                }
+            }
+            house::WORKSHOP => self.workshop_next(id, b, info), // workshop.rs
+            _ => Next::Wait(31),
+        }
+    }
+
+    /// Weaponsmith product: explicit orders first, else automatic shares.
+    fn select_weapon(&mut self, owner: u8, tribe: u8, goods: &[u8], last: u8) -> Option<u8> {
+        let p = self.player_mut(owner)?;
+        if let Some(g) = select_order(goods, last, &mut p.weapon_orders) {
+            return Some(g);
+        }
+        if !p.auto_weapons {
+            return None;
+        }
+        let special = special_weapon(tribe);
+        let kinds: Vec<u8> = [good::SWORD, good::BOW, good::ARMOR]
+            .into_iter()
+            .chain(special)
+            .collect();
+        let made = |g: u8| p.weapons_made[g as usize] as u64;
+        let total: u64 = kinds.iter().map(|&g| made(g)).sum();
+        for &g in &kinds[..3] {
+            let pct = p.weapon_pct[g as usize] as u64;
+            if pct > 0 && made(g) <= total * pct / 100 && goods.contains(&g) {
+                return Some(g);
+            }
+        }
+        if let Some(s) = special {
+            if p.weapon_pct[s as usize] > 0 && goods.contains(&s) {
+                return Some(s);
+            }
+        }
+        (last != 0).then_some(last)
+    }
+
+    /// Productivity of a mine in percent: successes of the last 15 attempts.
+    pub fn mine_productivity(&self, id: Id) -> u32 {
+        self.entities
+            .building(id)
+            .map_or(0, |b| b.history.count_ones() * 100 / 15)
+    }
+
+    /// Statistics: a good was produced into a production pile.
+    pub fn count_produced(&mut self, owner: u8, g: u8) {
+        if let Some(p) = self.player_mut(owner) {
+            if let Some(c) = p.produced.get_mut(g as usize) {
+                *c += 1;
+            }
+        }
+    }
+
+    /// The worker of `building` checked in after a job (end of every job list).
+    pub(crate) fn job_finished(&mut self, building: Id) {
+        let Some((owner, at)) = self.entities.get(building).map(|e| (e.owner, e.pos)) else {
+            return;
+        };
+        let Some(b) = self.entities.building(building).cloned() else {
+            return;
+        };
+        if b.role != RoleState::Working {
+            return;
+        }
+        let Some(info) = self.building_info(self.tribe_of(owner), b.btype) else {
+            return;
+        };
+        match info.house_kind {
+            house::SMALLTEMPLE => {
+                let m = self
+                    .rules()
+                    .config
+                    .int("MAGIC", "ManaPerDonation", 1)
+                    .clamp(1, 99) as u32;
+                if let Some(p) = self.player_mut(owner) {
+                    p.mana += m;
+                    p.mana_total += m;
+                }
+            }
+            house::ANIMALRANCH if b.btype == building::DONKEYRANCH => {
+                if self.rng.percent(25) {
+                    let flag = at.offset(info.flag.0, info.flag.1);
+                    let free = self.world.inside(flag) && self.world.free(flag);
+                    if b.counter >= 3 && free {
+                        if self.spawn_settler(owner, settler::DONKEY, flag).is_some() {
+                            self.entities.building_mut(building).unwrap().counter -= 1;
+                        }
+                    } else {
+                        self.entities.building_mut(building).unwrap().counter += 1;
+                    }
+                }
+            }
+            house::ANIMALRANCH => {
+                // 77 %: the herd grows (draw > 23 %)
+                if self.rng.next() > 23 * 65536 / 100 {
+                    let bm = self.entities.building_mut(building).unwrap();
+                    bm.counter = (bm.counter + 1).min(6);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Big temple: releases up to 10 priests, one per rest period.
+    pub(crate) fn update_big_temple(&mut self, id: Id, b: &Building, info: &BuildingInfo) {
+        let pd = info.production_delay as u16;
+        match b.role {
+            RoleState::Rest { counter } if counter <= pd => {
+                self.entities.building_mut(id).unwrap().role = RoleState::Rest {
+                    counter: counter + 1,
+                };
+                self.sched.register(id, 14);
+            }
+            RoleState::Rest { .. } => {
+                let Some((owner, at)) = self.entities.get(id).map(|e| (e.owner, e.pos)) else {
+                    return;
+                };
+                let door = at.offset(info.door.0, info.door.1);
+                if b.working
+                    && b.to_release > 0
+                    && self.world.inside(door)
+                    && self.world.free(door)
+                    && self.spawn_settler(owner, settler::PRIEST, door).is_some()
+                {
+                    self.entities.building_mut(id).unwrap().to_release -= 1;
+                }
+                let bm = self.entities.building_mut(id).unwrap();
+                bm.role = RoleState::Rest { counter: 0 };
+                if bm.to_release > 0 {
+                    self.sched.register(id, 14);
+                }
+            }
+            _ => {
+                self.entities.building_mut(id).unwrap().role = RoleState::Rest { counter: pd + 1 };
+                self.sched.register(id, 31);
+            }
+        }
+    }
+
+    /// Number of goods in a building's output piles (smiths: all of them).
+    pub fn output_total(&self, id: Id) -> u32 {
+        self.entities.building(id).map_or(0, |b| {
+            b.piles
+                .iter()
+                .filter_map(|&p| self.entities.pile(p))
+                .filter(|p| p.role == PileRole::Production)
+                .map(|p| p.amount as u32)
+                .sum()
+        })
+    }
+
+    /// Units of `good` a player's settlers are carrying right now.
+    pub fn count_carrying(&self, player: u8, good: u8) -> u32 {
+        self.entities
+            .iter()
+            .filter(|e| {
+                e.owner == player
+                    && e.alive
+                    && matches!(&e.kind, Kind::Settler(s) if s.carrying == good)
+            })
+            .count() as u32
+    }
+
+    /// All goods of a player in piles, per good (statistics).
+    pub fn stock(&self, player: u8) -> Vec<u32> {
+        let mut v = vec![0u32; good::COUNT];
+        for e in self.entities.iter() {
+            if let Kind::Pile(p) = &e.kind {
+                if e.owner == player && e.alive && (p.good as usize) < good::COUNT {
+                    v[p.good as usize] += p.amount as u32;
+                }
+            }
+        }
+        v
+    }
+}

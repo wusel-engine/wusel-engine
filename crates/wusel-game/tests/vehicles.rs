@@ -1,0 +1,984 @@
+//! Vehicles, ships, ferries and trade (vehicle.rs, ferry.rs, workshop.rs,
+//! trade.rs) on real maps from the user's installation.
+
+use wusel_formats::{install, map::MapFile};
+use wusel_game::entity::{Id, Kind, PileRole};
+use wusel_game::game::{Command, Game};
+use wusel_game::grid::{Pos, Spiral};
+use wusel_game::vehicle::vt;
+use std::collections::{BTreeSet, VecDeque};
+use std::sync::{Arc, OnceLock};
+
+fn rules() -> Arc<wusel_game::rules::Rules> {
+    static R: OnceLock<Arc<wusel_game::rules::Rules>> = OnceLock::new();
+    R.get_or_init(|| {
+        Arc::new(wusel_game::rules::Rules::load(&install::find().unwrap(), false).unwrap())
+    })
+    .clone()
+}
+
+fn game(map: &str) -> Option<Game> {
+    let d = install::find()?;
+    let map = MapFile::open(&d.join(map)).ok()?;
+    let mut g = Game::from_map(&map, rules()).unwrap();
+    for (i, mp) in g.mil.players.iter_mut().enumerate() {
+        mp.alliance = i as u8 + 1;
+    }
+    Some(g)
+}
+
+fn bt(name: &str) -> u16 {
+    rules().names().g(&format!("BUILDING_{name}")) as u16
+}
+
+fn gd(name: &str) -> u8 {
+    rules().names().g(&format!("GOOD_{name}")) as u8
+}
+
+fn run(g: &mut Game, ticks: u32) {
+    for _ in 0..ticks {
+        g.step(&[]);
+    }
+}
+
+fn cmd(g: &mut Game, issuer: u8, c: Command) {
+    g.step(&[(issuer, c)]);
+}
+
+fn run_until(g: &mut Game, max: u32, mut cond: impl FnMut(&Game) -> bool) -> Option<u32> {
+    for t in 0..max {
+        g.step(&[]);
+        if cond(g) {
+            return Some(t + 1);
+        }
+    }
+    None
+}
+
+/// Finished building `btype` at the first valid site near `around` (spiral).
+fn place_near(g: &mut Game, player: u8, btype: u16, around: Pos, radius: usize) -> Option<Id> {
+    let at = Spiral::get()
+        .up_to(radius)
+        .iter()
+        .map(|e| around.offset(e.dx as i32, e.dy as i32))
+        .find(|&p| g.check_build(player, btype, p).is_some())?;
+    g.place_finished_building(player, btype, at)
+}
+
+/// Hand out `n` units of `good` as storage piles near `around`.
+fn give(g: &mut Game, player: u8, around: Pos, good: u8, mut n: u32) {
+    let sp = Spiral::get();
+    for e in &sp.entries[sp.first(4)..sp.last(30)] {
+        if n == 0 {
+            return;
+        }
+        let p = around.offset(e.dx as i32, e.dy as i32);
+        if !g.world.inside(p) {
+            continue;
+        }
+        let i = g.world.idx(p);
+        if g.world.free(p)
+            && g.world.pile[i] == 0
+            && g.world.deco[i] == 0
+            && g.world.flags[i] & 0x7F == 0
+            && g.world.owner[i] == player
+            && g.eco_of(p) != 0
+            && wusel_game::grid::DIRS
+                .iter()
+                .all(|&(dx, dy)| g.world.pile[g.world.idx(p.offset(dx, dy))] == 0)
+        {
+            let k = n.min(8);
+            g.create_pile(p, good, k as u8, PileRole::Storage, 0);
+            n -= k;
+        }
+    }
+    panic!("no room for goods");
+}
+
+fn vehicle(g: &Game, id: Id) -> &wusel_game::vehicle::Vehicle {
+    g.entities.vehicle(id).expect("vehicle")
+}
+
+/// Cell where a wheeled vehicle fits, near `p`, in the land sector of `p`.
+fn wheeler_cell(g: &Game, p: Pos) -> Pos {
+    let sector = g.tiling().sector(&g.world, p);
+    Spiral::get()
+        .up_to(25)
+        .iter()
+        .map(|e| p.offset(e.dx as i32, e.dy as i32))
+        .find(|&c| {
+            g.world.inside(c)
+                && g.tiling().sector(&g.world, c) == sector
+                && g.wheeler_fits(c, 0)
+                && g.wheeler_passable(c)
+        })
+        .expect("room for a vehicle")
+}
+
+#[test]
+fn vehicle_hall_builds_war_machine_and_cart() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let hall = place_near(&mut g, 1, bt("VEHICLEHALL"), start, 40).expect("vehicle hall site");
+    let at = g.entities.get(hall).unwrap().pos;
+    give(&mut g, 1, at, gd("BOARD"), 16);
+    give(&mut g, 1, at, gd("IRONBAR"), 8);
+    give(&mut g, 1, at, gd("HAMMER"), 2);
+    cmd(
+        &mut g,
+        1,
+        Command::WorkshopOrder {
+            id: hall,
+            vtype: vt::WARMACHINE,
+            delta: 1,
+        },
+    );
+    cmd(
+        &mut g,
+        1,
+        Command::WorkshopOrder {
+            id: hall,
+            vtype: vt::CART,
+            delta: 1,
+        },
+    );
+    // a foreign player's order is ignored
+    cmd(
+        &mut g,
+        2,
+        Command::WorkshopOrder {
+            id: hall,
+            vtype: vt::CART,
+            delta: 5,
+        },
+    );
+    assert_eq!(g.workshop(hall).unwrap().orders[vt::CART as usize], 1);
+    let t = run_until(&mut g, 20_000, |g| {
+        g.vehicle_amount(1, vt::WARMACHINE, 2) == 1
+    });
+    let t = t.unwrap_or_else(|| {
+        panic!(
+            "no war machine; hall {:?}, vehicles {:?}",
+            g.entities
+                .building(hall)
+                .map(|b| (b.role, b.worker, b.worker_inside)),
+            g.vehicles_of(1)
+                .iter()
+                .map(|&v| (vehicle(&g, v).vtype, vehicle(&g, v).need))
+                .collect::<Vec<_>>()
+        )
+    });
+    eprintln!("war machine ready after {t} ticks");
+    let wm = g
+        .vehicles_of(1)
+        .into_iter()
+        .find(|&v| vehicle(&g, v).vtype == vt::WARMACHINE)
+        .unwrap();
+    // seven cells: centre id and six markers
+    let p = g.entities.get(wm).unwrap().pos;
+    assert_eq!(g.world.map_obj[g.world.idx(p)], wm);
+    for d in 0..6u8 {
+        assert_eq!(g.world.map_obj[g.world.idx(p.step(d))], d as u16 + 1);
+    }
+    let hp = g.entities.get(wm).unwrap().health;
+    assert_eq!(hp, 125, "Roman war machine: 250 (file) / 2");
+    run_until(&mut g, 20_000, |g| g.vehicle_amount(1, vt::CART, 2) == 1).expect("cart built");
+    let st = g.vehicle_stats(1);
+    assert_eq!(st.produced[vt::WARMACHINE as usize], 1);
+    assert_eq!(st.produced[vt::CART as usize], 1);
+    // the war machine drives somewhere when ordered
+    let to = wheeler_cell(&g, p.offset(8, 4));
+    cmd(
+        &mut g,
+        1,
+        Command::MoveVehicles {
+            player: 1,
+            ids: vec![wm],
+            to,
+        },
+    );
+    run_until(&mut g, 2000, |g| {
+        g.entities.get(wm).unwrap().pos.dist(to) <= 2
+    })
+    .expect("war machine reached its goal");
+}
+
+/// A navigable cell near land of `sector` (a landing).
+fn landing_near(g: &Game, around: Pos, sector: u32, r: usize) -> Option<(Pos, Pos)> {
+    for e in Spiral::get().up_to(r) {
+        let f = around.offset(e.dx as i32, e.dy as i32);
+        if !g.world.inside(f) || g.ship_nav(f) == 0 || g.world.map_obj[g.world.idx(f)] != 0 {
+            continue;
+        }
+        let shore = Spiral::get()
+            .up_to(5)
+            .iter()
+            .map(|s| f.offset(s.dx as i32, s.dy as i32))
+            .find(|&c| {
+                g.world.inside(c)
+                    && !g.world.blocked(c)
+                    && !g.is_water(c)
+                    && g.tiling().sector(&g.world, c) == sector
+            });
+        if let Some(s) = shore {
+            return Some((f, s));
+        }
+    }
+    None
+}
+
+/// Breadth-first over navigable water from `from`: the first landing cell
+/// next to land of another land sector than `not`.
+fn other_landing(g: &Game, from: Pos, not: u32) -> Option<(Pos, u32)> {
+    let mut seen = BTreeSet::new();
+    let mut q = VecDeque::new();
+    q.push_back(from);
+    seen.insert(from);
+    while let Some(c) = q.pop_front() {
+        if seen.len() > 400_000 {
+            break;
+        }
+        if c.dist(from) > 30 && g.at_landing(c) {
+            // all walkable land within 14 cells belongs to one other sector
+            let secs: BTreeSet<u32> = Spiral::get()
+                .up_to(14)
+                .iter()
+                .map(|s| c.offset(s.dx as i32, s.dy as i32))
+                .filter(|&l| g.world.inside(l) && !g.world.blocked(l) && !g.is_water(l))
+                .map(|l| g.tiling().sector(&g.world, l))
+                .collect();
+            if secs.len() == 1 && !secs.contains(&not) && !secs.contains(&0) {
+                return Some((c, *secs.iter().next().unwrap()));
+            }
+        }
+        for d in 0..6u8 {
+            let n = c.step(d);
+            if g.ship_nav(n) > 0 && seen.insert(n) {
+                q.push_back(n);
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn ferry_carries_soldiers_across_water() {
+    for map in [
+        "Map/Campaign/viking02.map",
+        "Map/Campaign/roman01.map",
+        "Map/Campaign/MCD2_viking1.map",
+    ] {
+        let Some(mut g) = game(map) else {
+            return;
+        };
+        g.ensure_water();
+        let start = g.players[0].start;
+        let home = g.tiling().sector(&g.world, start);
+        let Some((f, shore)) = landing_near(&g, start, home, 70) else {
+            eprintln!("{map}: no landing near player 1");
+            continue;
+        };
+        let Some((goal, sector)) = other_landing(&g, f, home) else {
+            eprintln!("{map}: no other land reachable by ship");
+            continue;
+        };
+        eprintln!("{map}: ferry {f:?} shore {shore:?} → {goal:?} (sector {home} → {sector})");
+        let ferry = g.add_vehicle(1, vt::FERRY, f, -1).expect("ferry");
+        assert_eq!(vehicle(&g, ferry).vtype, vt::FERRY);
+        let soldiers: Vec<Id> = (0..3)
+            .map(|_| {
+                let p = g.free_cell_near(shore).unwrap();
+                let id = g.spawn_settler(1, 29, p).unwrap();
+                g.make_unit(id);
+                id
+            })
+            .collect();
+        let before = g.count_settlers(1, 29);
+        cmd(
+            &mut g,
+            1,
+            Command::BoardFerry {
+                player: 1,
+                ferry,
+                ids: soldiers.clone(),
+            },
+        );
+        run_until(&mut g, 3000, |g| g.ferry_load(ferry) == 3).expect("all three aboard");
+        assert_eq!(
+            g.count_settlers(1, 29),
+            before,
+            "passengers still count as settlers"
+        );
+        let cargo = g.ferry_cargo_in_area(1, g.entities.get(ferry).unwrap().pos, 5);
+        assert_eq!(cargo[0], 3);
+        assert_eq!(cargo[1], 3, "level-1 swordsmen");
+        for &s in &soldiers {
+            assert!(!g.on_map(s));
+        }
+        cmd(
+            &mut g,
+            1,
+            Command::MoveVehicles {
+                player: 1,
+                ids: vec![ferry],
+                to: goal,
+            },
+        );
+        run_until(&mut g, 30_000, |g| {
+            let p = g.entities.get(ferry).unwrap().pos;
+            p.dist(goal) <= 2 && matches!(vehicle(g, ferry).order, wusel_game::vehicle::Order::None)
+        })
+        .expect("ferry arrived");
+        assert!(g.at_landing(g.entities.get(ferry).unwrap().pos));
+        cmd(&mut g, 1, Command::UnloadFerry { id: ferry });
+        assert_eq!(g.ferry_load(ferry), 0);
+        for &s in &soldiers {
+            assert!(g.on_map(s), "unloaded");
+            let p = g.entities.get(s).unwrap().pos;
+            assert_eq!(g.tiling().sector(&g.world, p), sector, "on the far shore");
+            assert!(g.unit(s).is_some(), "back under military control");
+        }
+        run(&mut g, 100);
+        return;
+    }
+    panic!("no ferry scenario found");
+}
+
+#[test]
+fn shipyard_builds_ferry() {
+    // shipyard: viking02 player 1 has coast near the start
+    let Some(mut g) = game("Map/Campaign/viking02.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let yard = (58..=63)
+        .find_map(|t| place_near(&mut g, 1, t, start, 60))
+        .expect("shipyard site");
+    let at = g.entities.get(yard).unwrap().pos;
+    give(&mut g, 1, at, gd("BOARD"), 8);
+    give(&mut g, 1, at, gd("IRONBAR"), 4);
+    give(&mut g, 1, at, gd("HAMMER"), 1);
+    cmd(
+        &mut g,
+        1,
+        Command::WorkshopOrder {
+            id: yard,
+            vtype: vt::FERRY,
+            delta: 1,
+        },
+    );
+    cmd(
+        &mut g,
+        1,
+        Command::WorkshopOrder {
+            id: yard,
+            vtype: vt::CART,
+            delta: 1,
+        },
+    ); // not a ship: ignored
+    assert_eq!(g.workshop(yard).unwrap().orders[vt::CART as usize], 0);
+    run_until(&mut g, 30_000, |g| g.vehicle_amount(1, vt::FERRY, 2) == 1).unwrap_or_else(|| {
+        panic!(
+            "no ferry; yard {:?}, vehicles {:?}",
+            g.entities
+                .building(yard)
+                .map(|b| (b.role, b.worker, b.worker_inside)),
+            g.vehicles_of(1)
+                .iter()
+                .map(|&v| (vehicle(&g, v).vtype, vehicle(&g, v).need))
+                .collect::<Vec<_>>()
+        )
+    });
+    let ferry = g
+        .vehicles_of(1)
+        .into_iter()
+        .find(|&v| vehicle(&g, v).vtype == vt::FERRY)
+        .unwrap();
+    assert!(
+        g.is_water(g.entities.get(ferry).unwrap().pos),
+        "built in the water"
+    );
+}
+
+#[test]
+fn war_machine_damages_tower_and_vehicles() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    g.ensure_water();
+    // an enemy tower of player 2
+    let tower = g
+        .mil
+        .towers
+        .keys()
+        .copied()
+        .find(|&id| g.entities.get(id).is_some_and(|e| e.alive && e.owner == 2))
+        .expect("player 2 tower");
+    let tp = g.entities.get(tower).unwrap().pos;
+    // a Roman war machine of player 1 at ~12 cells
+    let cell = Spiral::get()
+        .entries
+        .iter()
+        .map(|e| tp.offset(e.dx as i32, e.dy as i32))
+        .filter(|c| (10..=16).contains(&c.dist(tp)))
+        .find(|&c| g.wheeler_fits(c, 0) && g.wheeler_passable(c))
+        .expect("room near the tower");
+    let wm = g.add_vehicle(1, vt::WARMACHINE, cell, -1).unwrap();
+    g.entities.vehicle_mut(wm).unwrap().ammo = 32;
+    let hp0 = g.entities.get(tower).unwrap().health;
+    let mut missiles = 0;
+    let t = run_until(&mut g, 3000, |g| {
+        missiles += g
+            .mil
+            .events
+            .iter()
+            .filter(|e| matches!(e, wusel_game::military::MilEvent::Missile { kind: 8, .. }))
+            .count();
+        g.entities
+            .get(tower)
+            .is_none_or(|e| !e.alive || e.health < hp0)
+    })
+    .expect("tower hit");
+    assert!(missiles >= 1);
+    assert!(vehicle(&g, wm).ammo < 32, "a shot used ammunition");
+    eprintln!(
+        "tower hit after {t} ticks ({hp0} → {:?})",
+        g.entities.get(tower).map(|e| e.health)
+    );
+    // per-shot damage on a building: (S·55+127>>8 − 5) / 2
+    // an enemy war machine nearby is preferred (priority 8 vs 3)
+    let p = g.entities.get(wm).unwrap().pos;
+    let other = Spiral::get()
+        .entries
+        .iter()
+        .map(|e| p.offset(e.dx as i32, e.dy as i32))
+        .filter(|c| (6..=12).contains(&c.dist(p)))
+        .find(|&c| g.wheeler_fits(c, 0) && g.wheeler_passable(c))
+        .unwrap();
+    let enemy = g.add_vehicle(2, vt::WARMACHINE, other, -1).unwrap();
+    let ehp = g.entities.get(enemy).unwrap().health;
+    run_until(&mut g, 2000, |g| {
+        g.entities
+            .get(enemy)
+            .is_none_or(|e| !e.alive || e.health < ehp)
+    })
+    .expect("enemy war machine hit");
+    // soldiers hit war machines too (melee through the marker ring)
+    let hp = g.entities.get(wm).unwrap().health;
+    let sw = {
+        let c = Spiral::get()
+            .entries
+            .iter()
+            .map(|e| p.offset(e.dx as i32, e.dy as i32))
+            .find(|&c| c.dist(p) == 2 && g.world.free(c))
+            .unwrap();
+        let id = g.spawn_settler(2, 29, c).unwrap();
+        g.make_unit(id);
+        id
+    };
+    run_until(&mut g, 2000, |g| {
+        g.entities.get(wm).is_none_or(|e| !e.alive || e.health < hp)
+    })
+    .expect("swordsman damages the war machine");
+    let _ = sw;
+    // destroying an own vehicle
+    if g.entities.get(wm).is_some_and(|e| e.alive) {
+        cmd(&mut g, 1, Command::DestroyVehicle { id: wm });
+        assert!(!g.entities.get(wm).unwrap().alive);
+        let p = g.entities.get(wm).unwrap().pos;
+        assert_eq!(g.world.map_obj[g.world.idx(p)], 0);
+        for d in 0..6u8 {
+            assert!(
+                g.world.map_obj[g.world.idx(p.step(d))] > 6
+                    || g.world.map_obj[g.world.idx(p.step(d))] == 0
+            );
+        }
+    }
+}
+
+#[test]
+fn war_machine_takes_ammo_from_nearby_pile() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let c = wheeler_cell(&g, start.offset(6, 6));
+    let wm = g.add_vehicle(1, vt::WARMACHINE, c, -1).unwrap();
+    assert_eq!(vehicle(&g, wm).ammo, 0);
+    // two units of ammunition right next to it
+    let pc = Spiral::get()
+        .up_to(4)
+        .iter()
+        .map(|e| c.offset(e.dx as i32, e.dy as i32))
+        .find(|&q| q.dist(c) >= 2 && g.world.free(q) && g.world.pile[g.world.idx(q)] == 0)
+        .unwrap();
+    g.create_pile(pc, gd("AMMO"), 2, PileRole::Storage, 0);
+    run(&mut g, 100);
+    assert_eq!(vehicle(&g, wm).ammo, 8, "2 units × 4 shots");
+    // requested ammunition is brought by carriers
+    give(&mut g, 1, start, gd("AMMO"), 4);
+    cmd(&mut g, 1, Command::RequestAmmo { id: wm });
+    run_until(&mut g, 4000, |g| vehicle(g, wm).ammo >= 24).expect("carriers brought ammunition");
+}
+
+#[test]
+fn trade_route_moves_goods_between_market_places() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let a = place_near(&mut g, 1, bt("MARKETPLACE"), start, 40).expect("market A");
+    let ap = g.entities.get(a).unwrap().pos;
+    let b = place_near(&mut g, 1, bt("MARKETPLACE"), ap.offset(14, 10), 40).expect("market B");
+    give(&mut g, 1, ap, gd("BOARD"), 12);
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    cmd(
+        &mut g,
+        1,
+        Command::SetTradeOrder {
+            id: a,
+            good: gd("BOARD"),
+            count: 10,
+        },
+    );
+    assert_eq!(g.trade_target(a), b);
+    // two donkeys wait at market A
+    for _ in 0..2 {
+        let p = g.free_cell_near(ap.offset(-3, 3)).unwrap();
+        g.spawn_settler(1, 60, p);
+    }
+    let imported = |g: &Game| -> u32 {
+        g.trade_state(b).map_or(0, |t| {
+            t.imports
+                .iter()
+                .filter_map(|&p| g.entities.pile(p))
+                .filter(|p| p.good == gd("BOARD"))
+                .map(|p| p.amount as u32)
+                .sum()
+        })
+    };
+    let mut donkey_seen = false;
+    run_until(&mut g, 12_000, |g| {
+        donkey_seen |= g.veh.couriers.iter().any(|(&id, c)| {
+            matches!(c, wusel_game::trade::Courier::Trade { .. })
+                && g.entities.settler(id).is_some_and(|s| s.stype == 60)
+        });
+        imported(g) >= 10
+    })
+    .unwrap_or_else(|| panic!("imported only {}", imported(&g)));
+    assert!(donkey_seen, "≥ 7 units waiting go by donkey");
+    assert_eq!(
+        g.trade_state(a).unwrap().orders[gd("BOARD") as usize],
+        0,
+        "order used up"
+    );
+    // imports are offered to the economy, exports are not
+    let imp = g.trade_state(b).unwrap().imports[0];
+    assert!(
+        g.nearest_offered_pile(
+            g.eco_of(g.entities.get(imp).unwrap().pos),
+            gd("BOARD"),
+            ap,
+            0
+        )
+        .is_some()
+    );
+}
+
+#[test]
+fn transport_ship_carries_goods_between_ports() {
+    for (map, player) in [
+        ("Map/Campaign/viking02.map", 1u8),
+        ("Map/Campaign/MCD2_viking1.map", 2),
+        ("Map/Campaign/MCD2_viking1.map", 6),
+        ("Map/Campaign/roman01.map", 2),
+    ] {
+        let Some(mut g) = game(map) else {
+            return;
+        };
+        g.ensure_water();
+        let start = g.players[player as usize - 1].start;
+        let Some(a) = (52..=57).find_map(|t| place_near(&mut g, player, t, start, 70)) else {
+            continue;
+        };
+        let ap = g.entities.get(a).unwrap().pos;
+        // a second port at least 20 cells away
+        let site = (52..=57).find_map(|t| {
+            Spiral::get()
+                .up_to(70)
+                .iter()
+                .map(|e| start.offset(e.dx as i32, e.dy as i32))
+                .find(|&p| p.dist(ap) >= 20 && g.check_build(player, t, p).is_some())
+                .map(|p| (t, p))
+        });
+        let Some((t, bp)) = site else {
+            eprintln!("{map} p{player}: one port site only");
+            continue;
+        };
+        let b = g.place_finished_building(player, t, bp).unwrap();
+        eprintln!("{map} p{player}: ports at {ap:?} and {bp:?}");
+        give(&mut g, player, ap, gd("STONE"), 8);
+        let dock = g.dock_of(a).unwrap();
+        let ship = g
+            .add_vehicle(player, vt::TRANSPORT, dock, -1)
+            .expect("transport ship");
+        cmd(&mut g, player, Command::SetTradeTarget { id: a, target: b });
+        cmd(
+            &mut g,
+            player,
+            Command::SetTradeOrder {
+                id: a,
+                good: gd("STONE"),
+                count: 6,
+            },
+        );
+        let mut loaded = false;
+        run_until(&mut g, 20_000, |g| {
+            loaded |= !vehicle(g, ship).goods.is_empty();
+            g.trade_state(b).is_some_and(|t| {
+                t.imports
+                    .iter()
+                    .filter_map(|&p| g.entities.pile(p))
+                    .any(|p| p.good == gd("STONE") && p.amount >= 6)
+            })
+        })
+        .unwrap_or_else(|| {
+            panic!(
+                "stone not shipped: ship at {:?} order {:?}, waiting {:?}",
+                g.entities.get(ship).unwrap().pos,
+                vehicle(&g, ship).order,
+                g.storage_contents(a)
+            )
+        });
+        assert!(loaded);
+        return;
+    }
+    eprintln!("no map with two port sites for one player");
+}
+
+/// Deterministic with snapshot resume while vehicles fight, ferry and trade.
+#[test]
+fn vehicles_deterministic_and_resumable() {
+    let Some(mut a) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    a.ensure_water();
+    let start = a.players[0].start;
+    // war machines of both players face each other
+    let c1 = wheeler_cell(&a, start.offset(8, 8));
+    let w1 = a.add_vehicle(1, vt::WARMACHINE, c1, -1).unwrap();
+    a.entities.vehicle_mut(w1).unwrap().ammo = 32;
+    let c2 = Spiral::get()
+        .entries
+        .iter()
+        .map(|e| c1.offset(e.dx as i32, e.dy as i32))
+        .filter(|c| (8..=14).contains(&c.dist(c1)))
+        .find(|&c| a.wheeler_fits(c, 0) && a.wheeler_passable(c))
+        .unwrap();
+    let w2 = a.add_vehicle(2, vt::WARMACHINE, c2, -1).unwrap();
+    a.entities.vehicle_mut(w2).unwrap().ammo = 32;
+    // a vehicle hall producing a cart, a trade route
+    let hall = place_near(&mut a, 1, bt("VEHICLEHALL"), start, 40).unwrap();
+    let m1 = place_near(&mut a, 1, bt("MARKETPLACE"), start.offset(-10, 0), 40).unwrap();
+    let m2 = place_near(&mut a, 1, bt("MARKETPLACE"), start.offset(10, 10), 40).unwrap();
+    give(&mut a, 1, start, gd("BOARD"), 16);
+    give(&mut a, 1, start, gd("IRONBAR"), 4);
+    give(&mut a, 1, start, gd("HAMMER"), 1);
+    let cmds = vec![
+        (
+            5u32,
+            1u8,
+            Command::WorkshopOrder {
+                id: hall,
+                vtype: vt::CART,
+                delta: 1,
+            },
+        ),
+        (6, 1, Command::SetTradeTarget { id: m1, target: m2 }),
+        (
+            7,
+            1,
+            Command::SetTradeOrder {
+                id: m1,
+                good: gd("BOARD"),
+                count: 3,
+            },
+        ),
+        (
+            300,
+            1,
+            Command::MoveVehicles {
+                player: 1,
+                ids: vec![w1],
+                to: c1.offset(3, 0),
+            },
+        ),
+    ];
+    let runner = |g: &mut Game, from: u32, to: u32| {
+        for t in from..to {
+            let c: Vec<(u8, Command)> = cmds
+                .iter()
+                .filter(|c| c.0 == t)
+                .map(|c| (c.1, c.2.clone()))
+                .collect();
+            g.step(&c);
+        }
+    };
+    let mut b = a.clone();
+    runner(&mut a, 0, 3000);
+    runner(&mut b, 0, 1300);
+    let bytes = bincode::serialize(&b).unwrap();
+    let mut c: Game = bincode::deserialize(&bytes).unwrap();
+    c.rebuild_derived(rules());
+    runner(&mut c, 1300, 3000);
+    assert_eq!(a.state_hash(), c.state_hash());
+    let vehicles: Vec<_> = a
+        .entities
+        .iter()
+        .filter(|e| matches!(e.kind, Kind::Vehicle(_)))
+        .map(|e| (e.id, e.owner, vehicle(&a, e.id).vtype, e.alive, e.health))
+        .collect();
+    eprintln!(
+        "p2 tribe {} w1 {w1} w2 {w2} stats {:?} {:?}",
+        a.tribe_of(2),
+        a.vehicle_stats(1),
+        a.vehicle_stats(2)
+    );
+    eprintln!("vehicles at the end: {vehicles:?}");
+}
+
+#[test]
+fn script_vehicle_functions() {
+    // MCD2_viking1 loads ferries with settlers and carts by script
+    let d = match install::find() {
+        Some(d) => d,
+        None => return,
+    };
+    let path = d.join("Map/Campaign/MCD2_viking1.map");
+    let Ok(map) = MapFile::open(&path) else {
+        return;
+    };
+    let mut g = Game::from_map_path(&map, &path, rules()).unwrap();
+    run(&mut g, 400);
+    let ferries = g.vehicle_amount(1, vt::FERRY, 0);
+    eprintln!(
+        "MCD2_viking1: player 1 ferries {ferries}, carts {}, errors {:?}",
+        g.vehicle_amount(1, vt::CART, 0),
+        g.script.errors
+    );
+    let loaded: Vec<u8> = g
+        .vehicles_of(1)
+        .into_iter()
+        .filter(|&v| vehicle(&g, v).vtype == vt::FERRY)
+        .map(|v| g.ferry_load(v))
+        .collect();
+    eprintln!("ferry loads {loaded:?}");
+    if ferries > 0 {
+        assert!(loaded.iter().all(|&l| l <= 15));
+        assert!(loaded.iter().any(|&l| l > 0), "script loaded the ferries");
+    }
+}
+
+#[test]
+fn warships_fight_at_sea() {
+    let Some(mut g) = game("Map/Campaign/viking02.map") else {
+        return;
+    };
+    g.ensure_water();
+    let start = g.players[0].start;
+    // two open-water cells 12 apart
+    let a = Spiral::get()
+        .entries
+        .iter()
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .find(|&c| g.ship_nav(c) == 1 && g.ship_nav(c.offset(12, 0)) == 1)
+        .expect("open water");
+    let b = a.offset(12, 0);
+    let s1 = g.add_vehicle(1, vt::WARSHIP, a, -1).unwrap();
+    let s2 = g.add_vehicle(2, vt::WARSHIP, b, -1).unwrap();
+    assert_eq!(g.entities.get(s1).unwrap().health, 250);
+    for (p, s) in [(1u8, s1), (2, s2)] {
+        if g.tribe_of(p) == 1 {
+            g.players[p as usize - 1].mana = 600;
+        } else {
+            g.entities.vehicle_mut(s).unwrap().ammo = 90;
+        }
+    }
+    let mana0: Vec<u32> = g.players.iter().map(|p| p.mana).collect();
+    run_until(&mut g, 3000, |g| {
+        [s1, s2]
+            .iter()
+            .all(|&s| g.entities.get(s).is_none_or(|e| !e.alive || e.health < 250))
+    })
+    .expect("both warships hit");
+    for (p, s) in [(1u8, s1), (2, s2)] {
+        if g.tribe_of(p) == 1 {
+            assert!(
+                g.players[p as usize - 1].mana < mana0[p as usize - 1],
+                "Viking shots cost mana"
+            );
+        } else {
+            assert!(vehicle(&g, s).ammo < 90);
+        }
+    }
+    // the fight ends with a sunk ship
+    run_until(&mut g, 20_000, |g| {
+        [s1, s2]
+            .iter()
+            .any(|&s| g.entities.get(s).is_none_or(|e| !e.alive))
+    })
+    .expect("a warship sank");
+    let kills: u32 = (1..=2u8)
+        .map(|p| g.vehicle_stats(p).kills.iter().sum::<u32>())
+        .sum();
+    assert_eq!(kills, 1);
+}
+
+/// The ship water map is kept up to date incrementally (only cells whose
+/// ground changed are re-checked): after a game full of roads, levelling and
+/// footprints it equals a fresh full-map rebuild.
+#[test]
+fn water_map_incremental() {
+    let Some(d) = install::find() else { return };
+    let path = d.join("Map/User/CM_Pagodeninsel_Viking.map");
+    let Ok(map) = MapFile::open(&path) else { return };
+    let mut g = Game::from_map_path(&map, &path, rules()).unwrap();
+    assert!(!g.veh.ids.is_empty(), "the map starts with ships");
+    let v0 = g.world.ground_version;
+    run(&mut g, 1500);
+    assert!(g.world.ground_version > v0, "the ground changed");
+    g.ensure_water();
+    let kept = g.veh.water.as_ref().unwrap().nav.clone();
+    g.veh.water = None;
+    g.ensure_water();
+    assert!(kept == g.veh.water.as_ref().unwrap().nav, "incremental water map differs");
+}
+
+/// turns go through the 16 sub-directions, one per tick.
+#[test]
+fn vehicle_turn_sub_directions() {
+    use wusel_game::vehicle::Vehicle;
+    let mut v = Vehicle::new(wusel_game::vehicle::vt::FERRY);
+    v.dir = 0;
+    // E → SE: one intermediate sub-direction, one tick
+    assert_eq!(v.turn_to(1, 100), 1);
+    assert_eq!(v.turn_sub_at(100), Some(1));
+    assert_eq!(v.turn_sub_at(101), None);
+    // SE → SW through south: 3 ticks, subs 3, 4, 5
+    assert_eq!(v.turn_to(2, 200), 3);
+    let subs: Vec<_> = (200..204).map(|t| v.turn_sub_at(t)).collect();
+    assert_eq!(subs, [Some(3), Some(4), Some(5), None]);
+    // SW → SE (δ = −1): counter-clockwise, 5, 4, 3
+    assert_eq!(v.turn_to(1, 300), 3);
+    assert_eq!(v.turn_sub_at(300), Some(5));
+    assert_eq!(v.turn_sub_at(302), Some(3));
+    // E → W (δ = +3): clockwise, 7 ticks
+    v.dir = 0;
+    assert_eq!(v.turn_to(3, 0), 7);
+    assert_eq!(v.turn_sub_at(0), Some(1));
+    // W → E (δ = −3): counter-clockwise from 8 down
+    assert_eq!(v.turn_to(0, 10), 7);
+    assert_eq!(v.turn_sub_at(10), Some(7));
+    assert_eq!(v.turn_to(0, 20), 0);
+}
+
+/// Foundation-cart morph: an ordinary cart on own land is refused while
+/// goods are missing, then morphs, its pioneers, carriers and the 14 goods
+/// come aboard, it may drive and found a settlement.
+#[test]
+fn cart_morphs_into_foundation_cart_and_loads() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let c = wheeler_cell(&g, start.offset(6, 6));
+    let cart = g.add_vehicle(1, vt::CART, c, -1).unwrap();
+    run(&mut g, 20);
+    // count what the start already offers; the check needs 4 boards, 8 stones, 2 hammers
+    let eco = g.eco_of(c);
+    for (good, n) in [("BOARD", 4u32), ("STONE", 8), ("HAMMER", 2)] {
+        let have = g.eco_goods(eco, gd(good));
+        if have < n {
+            give(&mut g, 1, start, gd(good), n - have);
+        }
+    }
+    assert!(g.foundation_morph_check(cart).is_ok(), "{:?}", g.foundation_morph_check(cart));
+    // a foreign player cannot morph it
+    cmd(&mut g, 2, Command::MorphFoundationCart { id: cart });
+    assert!(!vehicle(&g, cart).foundation);
+    let sector = g.tiling().sector(&g.world, c);
+    let cells: Vec<Pos> = Spiral::get()
+        .up_to(20)
+        .iter()
+        .map(|e| start.offset(e.dx as i32 - 6, e.dy as i32 + 2))
+        .filter(|&p| {
+            g.world.inside(p) && g.world.free(p) && g.tiling().sector(&g.world, p) == sector
+        })
+        .take(8)
+        .collect();
+    for p in cells {
+        g.spawn_settler(1, 47, p).expect("pioneer");
+    }
+    cmd(&mut g, 1, Command::MorphFoundationCart { id: cart });
+    assert!(vehicle(&g, cart).foundation);
+    assert!(!g.foundation_loaded(cart));
+    // a move order is parked while loading
+    let to = wheeler_cell(&g, c.offset(10, 0));
+    cmd(&mut g, 1, Command::MoveVehicles { player: 1, ids: vec![cart], to });
+    run(&mut g, 40);
+    assert_eq!(g.entities.get(cart).unwrap().pos, c, "loading cart stays");
+    let t = run_until(&mut g, 6000, |g| g.foundation_loaded(cart)).unwrap_or_else(|| {
+        panic!(
+            "not loaded: cargo {:?}, aboard {}",
+            vehicle(&g, cart).cargo,
+            vehicle(&g, cart).passengers.len()
+        )
+    });
+    eprintln!("foundation cart loaded after {t} ticks");
+    let goods: u32 = vehicle(&g, cart).cargo.iter().map(|c| c.1 as u32).sum();
+    assert_eq!(goods, 14);
+    run_until(&mut g, 3000, |g| g.entities.get(cart).unwrap().pos.dist(to) <= 2)
+        .expect("loaded cart drives to its parked goal");
+    // pioneers and (eventually) the 2 carriers are aboard
+    run_until(&mut g, 2000, |g| vehicle(g, cart).passengers.len() >= 10);
+    assert!(vehicle(&g, cart).passengers.len() >= 8);
+    // founding on own land works too (the land test only counts free own/unowned cells)
+    if g.can_found(cart) {
+        cmd(&mut g, 1, Command::FoundSettlement { id: cart });
+        assert!(g.entities.get(cart).is_none_or(|e| !e.alive));
+    }
+}
+
+/// The morph is refused (with a warning event) while the eco-sector lacks goods.
+#[test]
+fn cart_morph_needs_goods() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let c = wheeler_cell(&g, start.offset(6, 6));
+    let cart = g.add_vehicle(1, vt::CART, c, -1).unwrap();
+    let eco = g.eco_of(c);
+    for (good, n) in [("BOARD", 4u32), ("STONE", 8)] {
+        let have = g.eco_goods(eco, gd(good));
+        if have < n {
+            give(&mut g, 1, start, gd(good), n - have);
+        }
+    }
+    // every hammer of the sector promised elsewhere
+    let hammers: Vec<Id> = g
+        .entities
+        .iter()
+        .filter(|e| matches!(&e.kind, Kind::Pile(p) if p.good == gd("HAMMER")))
+        .map(|e| e.id)
+        .collect();
+    for h in hammers {
+        let p = g.entities.pile_mut(h).unwrap();
+        p.leaving = p.amount;
+    }
+    assert_eq!(g.foundation_morph_check(cart), Err(Some(gd("HAMMER"))));
+    g.step(&[(1, Command::MorphFoundationCart { id: cart })]);
+    assert!(!vehicle(&g, cart).foundation);
+}

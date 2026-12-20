@@ -1,0 +1,394 @@
+//! Military panels: selected units (45), military buildings (16) and the
+//! barracks' recruitment bar (48).
+
+use super::{Context, Ui, UiEvent, label_right, labels_below};
+use wusel_formats::guidat::Control;
+use wusel_game::entity::Kind;
+use wusel_game::game::{Command, Game};
+use wusel_game::military::{TowerOp, warrior_type, wt};
+
+/// Settler type and recruitment slot of a soldier tooltip name such as
+/// `GUI_CTB_WAL2_TT`.
+pub(super) fn soldier_of(tribe: u8, name: &str) -> Option<(u16, u8)> {
+    let a = name.strip_prefix("GUI_CTB_")?.strip_suffix("_TT")?;
+    if a == "SQUAL" {
+        return Some((44, 9));
+    }
+    let (kind, lvl) = a.split_at(a.len().checked_sub(2)?);
+    let lvl: u8 = lvl.strip_prefix('L')?.parse().ok()?;
+    if !(1..=3).contains(&lvl) {
+        return None;
+    }
+    let (base, slot0) = match kind {
+        "WA" => (29, 0),
+        "BOW" => (32, 3),
+        "MED" | "AXW" | "BLO" | "BPCAT" => {
+            let base = match tribe {
+                0 => 35,
+                1 => 38,
+                2 => 41,
+                4 => 61,
+                _ => return None,
+            };
+            (base, 6)
+        }
+        _ => return None,
+    };
+    Some((base + lvl as u16 - 1, slot0 + lvl - 1))
+}
+
+impl Ui {
+    /// Show the selected-units panel (container 45).
+    pub fn show_units(&mut self) {
+        if self.units.is_empty() {
+            return;
+        }
+        self.context = Context::Units;
+        self.work_area = None;
+        self.veh_view = 0;
+        self.shaman_cast = None;
+        self.close_slot(3);
+        self.close_slot(6);
+        self.open_container(45);
+    }
+
+    /// Soldier picture (30×47) for a settler type, from the unit panel.
+    #[allow(dead_code)]
+    fn soldier_icon(&self, stype: u16) -> Option<u16> {
+        let c = self.container(45)?;
+        c.controls
+            .iter()
+            .filter(|k| k.kind == 6)
+            .find(|k| soldier_of(self.tribe, self.tname(k.tooltip)).is_some_and(|s| s.0 == stype))
+            .map(|k| k.image)
+    }
+
+    pub(super) fn update_units(&mut self, g: &Game) {
+        if self.units.is_empty() {
+            self.close_context();
+            return;
+        }
+        let panel = self.selection_panel(g);
+        if !self.is_open(panel) {
+            self.close_slot(6);
+            self.open_container(panel);
+        }
+        if panel != 45 {
+            self.update_selection(g, panel);
+            return;
+        }
+        let Some(cont) = self.container(45).cloned() else {
+            return;
+        };
+        // per settler type: count, health sum, max sum
+        let mut per: std::collections::HashMap<u16, (u32, i64, i64)> = Default::default();
+        self.snap.units_pos.clear();
+        self.snap.wounded.clear();
+        for &id in &self.units {
+            let Some(e) = g.entities.get(id) else {
+                continue;
+            };
+            let Kind::Settler(s) = &e.kind else { continue };
+            let max = g.max_hp(e.tribe, s.stype).max(1) as i64;
+            let hp = (e.health.max(0) as i64).min(max);
+            let x = per.entry(s.stype).or_default();
+            x.0 += 1;
+            x.1 += hp;
+            x.2 += max;
+            self.snap.units_pos.push((id, e.pos));
+            if hp < max {
+                self.snap.wounded.push(id);
+            }
+        }
+        // just the caption, like the original (GuiDlgSoldierContextProc)
+        let title = self.text_by_name("GUI_ACP_CTX_MILITARY");
+        let mp = g.mil.players.get(self.player as usize - 1);
+        for k in &cont.controls {
+            let n = self.tname(k.tooltip).to_string();
+            if k.kind == 4 && k.font == 4 && k.width >= 150 && k.y < 20 {
+                self.set_text(45, k.id, title.clone());
+            } else if k.kind == 6 && k.width == 30 && k.height == 47 {
+                // a soldier kind (or the priest picture without tooltip)
+                let stype = soldier_of(self.tribe, &n).map(|s| s.0).unwrap_or(45);
+                let (count, hp, max) = per.get(&stype).copied().unwrap_or_default();
+                // count and bar are hidden when none (SetSoldierProperties)
+                if let Some(l) = labels_below(&cont, k).first() {
+                    self.set_text(45, l.id, count.to_string());
+                    self.set_hidden(45, l.id, count == 0);
+                }
+                // the health bar right of the picture
+                let bar = cont
+                    .controls
+                    .iter()
+                    .find(|b| {
+                        b.kind == 10
+                            && b.x > k.x
+                            && b.x <= k.x + 45
+                            && (b.y as i32 - k.y as i32).abs() <= 2
+                    })
+                    .map(|b| b.id);
+                if let Some(b) = bar {
+                    self.set_hidden(45, b, count == 0);
+                    self.set_value(45, b, if max > 0 { (hp * 100 / max) as i32 } else { 0 });
+                }
+            } else if n == "GUI_CT_OFFENSIVE_TT" || n == "GUI_CT_DEFENSIVE_TT" {
+                let v = mp.map_or(0, |m| {
+                    if n.contains("OFF") {
+                        m.offence
+                    } else {
+                        m.defence
+                    }
+                });
+                if let Some(l) = label_right(&cont, k) {
+                    self.set_text(45, l.id, format!("{}%", v * 100 / 256));
+                }
+            } else if n == "GUI_CAPTION_GAME_MANA" || n == "GUI_MANNA_AMOUNT_TT" {
+                if let Some(l) = label_right(&cont, k) {
+                    // shamans (Dark Tribe) show their own mana pools
+                    let (shamans, shaman_mana) = self.shamans(g);
+                    let mana = if shamans.is_empty() {
+                        g.players
+                            .get(self.player as usize - 1)
+                            .map_or(0, |p| p.mana) as i32
+                    } else {
+                        shaman_mana
+                    };
+                    self.set_text(45, l.id, mana.to_string());
+                }
+            } else if n == "GUI_CT_PATROL_TT" {
+                self.set_pressed(45, k.id, self.patrol);
+            } else if n == "GUI_CT_SBGROUP_TT" {
+                self.set_pressed(45, k.id, self.is_open(55));
+            } else if n == "GUI_CT_SBMAGIC_TT" {
+                // spells need a priest in the selection
+                let priest = per.contains_key(&wusel_game::military::PRIEST)
+                    || per.contains_key(&wusel_game::dark::SHAMAN);
+                self.set_disabled(45, k.id, !priest);
+                if !priest && self.is_open(56) {
+                    self.close_slot(3);
+                    self.spell = None;
+                }
+                self.set_pressed(45, k.id, self.is_open(56));
+            }
+        }
+    }
+
+    pub(super) fn units_action(&mut self, k: &Control) -> Option<UiEvent> {
+        match self.tname(k.tooltip) {
+            "GUI_CT_SELBAD_TT" => {
+                if !self.snap.wounded.is_empty() {
+                    self.units = self.snap.wounded.clone();
+                }
+            }
+            "GUI_CT_PATROL_TT" => self.patrol = !self.patrol,
+            "GUI_CT_SBGROUP_TT" => self.toggle_sidebar(55),
+            "GUI_CT_SBMAGIC_TT" => self.toggle_sidebar(56),
+            "GUI_CT_STAND_TT" => {
+                // hold position: guard where each unit stands (flag 8)
+                let player = self.player;
+                for &(id, pos) in &self.snap.units_pos {
+                    self.commands.push(Command::MoveUnits {
+                        player,
+                        ids: vec![id],
+                        to: pos,
+                        flags: 8,
+                    });
+                }
+            }
+            _ => return None,
+        }
+        Some(UiEvent::Clicked)
+    }
+
+    // ---- military building (16) ----
+
+    /// Soldier slots of the military building page: the top two rows
+    /// (1001–1010) are the top spots (bowmen), the bottom two (1011–1020)
+    /// the ground spots (swordsmen); per kind the occupants, then soldiers
+    /// on the way (image 159), then wanted ones (158), the rest hidden.
+    /// Bars 979–998 show the occupants' health.
+    pub(super) fn update_tower(&mut self, g: &Game, id: u16) {
+        let tower = g.mil.towers.get(&id);
+        let wish = tower.map_or([0u8; 2], |t| t.wish);
+        // per kind (0 ground/swordsmen, 1 top/bowmen): occupants in spot order
+        let mut inside: [Vec<(u16, i32)>; 2] = [Vec::new(), Vec::new()];
+        let mut coming = [0usize; 2];
+        if let Some(t) = tower {
+            for (i, &sid) in t.slots.iter().enumerate() {
+                if sid == 0 {
+                    continue;
+                }
+                let kind = usize::from(t.top.get(i).copied().unwrap_or(false));
+                if let Some(e) = g.entities.get(sid) {
+                    if let Kind::Settler(s) = &e.kind {
+                        let max = g.max_hp(e.tribe, s.stype);
+                        let hp = if max <= 0 || e.health >= max {
+                            100
+                        } else {
+                            e.health.max(0) * 100 / max
+                        };
+                        inside[kind].push((s.stype, hp));
+                    }
+                }
+            }
+        }
+        let kind_of = |stype: u16| usize::from(warrior_type(stype) == wt::BOW);
+        for (&uid, u) in &g.mil.units {
+            if u.building == id && !u.inside {
+                if let Some(Kind::Settler(s)) = g.entities.get(uid).map(|e| &e.kind) {
+                    coming[kind_of(s.stype)] += 1;
+                }
+            }
+        }
+        self.snap.tower_slots.clear();
+        for (kind, slot0, bar0) in [(1usize, 1001u16, 979u16), (0, 1011, 989)] {
+            let present = inside[kind].len();
+            for i in 0..10usize {
+                let (slot, bar) = (slot0 + i as u16, bar0 + i as u16);
+                let img = if let Some(&(stype, hp)) = inside[kind].get(i) {
+                    self.set_value(16, bar, hp);
+                    Some(soldier_image(self.tribe, stype).unwrap_or(661))
+                } else if i < present + coming[kind] {
+                    Some(159)
+                } else if i < wish[kind] as usize {
+                    Some(158)
+                } else {
+                    None
+                };
+                self.set_hidden(16, slot, img.is_none());
+                self.set_hidden(16, bar, i >= present);
+                if let Some(img) = img {
+                    self.snap.tower_slots.push((slot, kind as u8, i as u8));
+                    if let Some(s) = self.ctl(16, slot) {
+                        s.image = Some((img, img));
+                        s.pressed = false;
+                    }
+                }
+            }
+        }
+        self.snap.tower_wish = wish;
+    }
+
+    pub(super) fn tower_action(&mut self, id: u16, k: &Control) -> Option<UiEvent> {
+        let op = match self.tname(k.tooltip) {
+            "GUI_CT_FULL_TT" => TowerOp::Fill,
+            "GUI_CT_EMPTY_TT" => TowerOp::ReleaseAllButOne,
+            _ => {
+                // a slot click lowers that kind's wish by one
+                let &(_, kind, _) = self.snap.tower_slots.iter().find(|s| s.0 == k.id)?;
+                TowerOp::Less { kind }
+            }
+        };
+        self.commands.push(Command::TowerCommand { id, op });
+        Some(UiEvent::Clicked)
+    }
+
+    // ---- barracks recruitment bar (48) ----
+
+    pub(super) fn fill_recruit(&mut self, g: &Game) {
+        let Some(cont) = self.container(48).cloned() else {
+            return;
+        };
+        let orders = g
+            .mil
+            .players
+            .get(self.player as usize - 1)
+            .map_or([0; 10], |m| m.recruit);
+        self.snap.recruit = orders;
+        let barracks = self.snap.ctx.container == 22;
+        for k in cont.controls.iter().filter(|k| k.kind == 2) {
+            let Some((_, slot)) = soldier_of(self.tribe, self.tname(k.tooltip)) else {
+                continue;
+            };
+            self.set_pressed(48, k.id, slot == self.sel.recruit);
+            self.set_disabled(48, k.id, !barracks);
+            if let Some(l) = labels_below(&cont, k).first() {
+                let v = orders[slot as usize];
+                let t = if v >= 100 {
+                    "\u{221e}".to_string()
+                } else {
+                    v.to_string()
+                };
+                self.set_text(48, l.id, t);
+            }
+        }
+    }
+
+    pub(super) fn recruit_action(&mut self, k: &Control) -> Option<UiEvent> {
+        let n = self.tname(k.tooltip).to_string();
+        if let Some((_, slot)) = soldier_of(self.tribe, &n) {
+            self.sel.recruit = slot;
+            self.press_radio(48, k.id);
+            return Some(UiEvent::Clicked);
+        }
+        let id = self.snap.ctx.id;
+        if self.snap.ctx.container != 22 || id == 0 {
+            return None;
+        }
+        let (delta, abs) = Self::step_of(&n)?;
+        let slot = self.sel.recruit;
+        let cur = self.snap.recruit[slot as usize] as i32;
+        let target = match abs {
+            Some(a) => a,
+            None if cur >= 100 && delta > 0 => 100,
+            None if cur >= 100 => 99 + delta,
+            None => (cur + delta).clamp(0, 99),
+        };
+        if target != cur {
+            self.commands.push(Command::RecruitOrder {
+                id,
+                slot,
+                delta: (target - cur) as i16,
+            });
+            self.snap.recruit[slot as usize] = target as u8;
+        }
+        Some(UiEvent::Clicked)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::soldier_of;
+
+    #[test]
+    fn soldier_tooltips() {
+        assert_eq!(soldier_of(0, "GUI_CTB_WAL1_TT"), Some((29, 0)));
+        assert_eq!(soldier_of(0, "GUI_CTB_BOWL3_TT"), Some((34, 5)));
+        assert_eq!(soldier_of(1, "GUI_CTB_AXWL2_TT"), Some((39, 7)));
+        assert_eq!(soldier_of(4, "GUI_CTB_BPCATL1_TT"), Some((61, 6)));
+        assert_eq!(soldier_of(0, "GUI_CTB_SQUAL_TT"), Some((44, 9)));
+        assert_eq!(soldier_of(0, "GUI_CTB_SIDEBAR_TT"), None);
+    }
+}
+
+/// Occupant image of a soldier type on the military building page, by the
+/// local player's tribe.
+fn soldier_image(tribe: u8, stype: u16) -> Option<u16> {
+    let col = match tribe {
+        0 => 0,
+        1 => 1,
+        2 => 2,
+        4 => 3,
+        _ => return None,
+    };
+    let row: [u16; 4] = match stype {
+        29 => [640, 653, 653, 739],
+        30 => [637, 651, 651, 742],
+        31 => [635, 668, 668, 745],
+        32 => [644, 667, 667, 645],
+        33 => [643, 665, 665, 648],
+        34 => [647, 663, 663, 651],
+        35..=43 | 61..=63 => match crate::ui::military::level_of(stype) {
+            1 => [634, 659, 659, 726],
+            2 => [653, 657, 657, 729],
+            _ => [651, 655, 655, 732],
+        },
+        44 => [649, 661, 661, 690],
+        _ => return None,
+    };
+    Some(row[col])
+}
+
+fn level_of(stype: u16) -> u8 {
+    wusel_game::military::level(stype)
+}
