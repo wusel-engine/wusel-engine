@@ -31,7 +31,7 @@ jobs:
           echo "version=$(.github/scripts/version.sh)" >> "$GITHUB_OUTPUT"
           echo "code=$(.github/scripts/version.sh code)" >> "$GITHUB_OUTPUT"
       - run: .github/scripts/release-notes.sh > notes.md && cat notes.md
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: notes
           path: notes.md
@@ -66,7 +66,7 @@ jobs:
           cp LICENSE NOTICE.md README.md "$d/"
           cp assets/fonts/LICENSE "$d/LICENSE-fonts"
           tar -czf "$d.tar.gz" "$d"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: wusel-engine-*-linux-x86_64.tar.gz
@@ -97,7 +97,7 @@ jobs:
           Copy-Item target/release/wusel-engine.exe, target/release/wusel-tool.exe, LICENSE, NOTICE.md, README.md $d
           Copy-Item assets/fonts/LICENSE "$d/LICENSE-fonts"
           Compress-Archive -Path $d -DestinationPath "$d.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: wusel-engine-*-windows-x86_64.zip
@@ -137,7 +137,7 @@ jobs:
           cp LICENSE NOTICE.md "$app/Contents/Resources/"
           codesign --force --deep --sign - "$app"
           ditto -c -k --keepParent "$app" "wusel-engine-$V-macos-universal.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: macos
           path: wusel-engine-*-macos-universal.zip
@@ -173,7 +173,7 @@ jobs:
           .github/scripts/set-version.sh "$V"
           export WUSEL_NOTES="$(cat notes.md)"
           .github/scripts/build-apk.sh "$V" "$CODE" "wusel-engine-$V-android.apk"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: android
           path: wusel-engine-*-android.apk
@@ -206,7 +206,7 @@ jobs:
           cp "packaging/portmaster/Wusel Engine.sh" stage/
           sed -i "s/@VERSION@/$V/g" "$p/port.json"
           (cd stage && zip -qr "../wusel-engine-$V-portmaster.zip" .)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: portmaster
           path: wusel-engine-*-portmaster.zip
