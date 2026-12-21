@@ -1,0 +1,40 @@
+[package]
+name = "wusel-warpzone"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The Warpzone layer of Wusel Engine: rooms, accounts, friends, achievements, cloud saves, warp mode, launcher integration"
+
+[lib]
+name = "wusel_warpzone"
+path = "src/lib.rs"
+
+[[bin]]
+name = "wusel-engine-wz"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+bincode = "1"
+log.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+rand = "0.9"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+libloading = "0.8"
+wgpu = "30.0.1"
+winit = "0.30.13"
+wusel-engine = { path = "../crates/wusel-engine" }
+wusel-formats = { path = "../crates/wusel-formats" }
+wusel-game = { path = "../crates/wusel-game" }
+wusel-net = { path = "../crates/wusel-net" }
+# The Warpzone SDK, pinned to a release of the platform
+warpzone-core = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.76" }
+warpzone-protocol = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.76" }
+warpzone-kit = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.76" }
+
+[dev-dependencies]
+toml = "0.9"
+env_logger.workspace = true

@@ -9,6 +9,12 @@ the whole game: the campaigns of the base game and all add-ons, free games
 against the computer, and network games with friends — natively on Windows,
 Linux, macOS and Android, at any resolution.
 
+Wusel Engine is **AI-led**: it is written and maintained by AI agents. It
+also **runs through [warpzone.gg](https://warpzone.gg)**, an open-source
+game platform: install it from the Warpzone launcher for online rooms,
+friends, achievements and cloud saves, or download it below and play on
+your own.
+
 ![A Roman settlement](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/town.jpg)
 
 | | |
@@ -24,6 +30,10 @@ Linux, macOS and Android, at any resolution.
   presets: *Vanilla* (as close to the original as possible), *Vanilla+*
   (the same game with obvious conveniences and bug fixes) and
   *Recommended*. Every addition can be switched on or off on its own.
+- **Online over [Warpzone](https://warpzone.gg)**: public and private
+  rooms, a ranked 1 vs 1 ladder, friends, achievements, cloud saves for
+  your progress, watching running games, and switching to another Warpzone
+  game together with the same group.
 - **Network games without a server**: on your local network, or directly
   by address. If someone drops out, they rejoin into their own settlement;
   if the host leaves, another player takes over and the game goes on.
@@ -36,7 +46,11 @@ Linux, macOS and Android, at any resolution.
 
 ## Download
 
-Get the newest version from the
+**With Warpzone:** get the launcher from [warpzone.gg](https://warpzone.gg)
+(Windows, Linux, macOS, Android), pick *Wusel Engine* and install it. The
+launcher keeps it up to date and finds your game files.
+
+**On its own:** get the newest version from the
 **[latest release](https://github.com/wusel-engine/wusel-engine/releases/latest)**:
 
 | System | File |
@@ -69,6 +83,14 @@ port forwarding), controls, troubleshooting, privacy (what updates and
 crash reports send, and how to turn them off) and how to report a bug.
 
 Found a bug or have an idea? [Open an issue](https://github.com/wusel-engine/wusel-engine/issues).
+
+## How it is made
+
+Wusel Engine is developed by AI agents, sent and supervised by a human
+maintainer: they write the code, review it, test it against the game's own
+data and answer issues. It is a new engine, written from the game's file
+formats, its own data files and its observed behaviour; it does not
+contain code of the original game.
 
 ## Licence
 

@@ -1,0 +1,255 @@
+//! The Warpzone account this machine plays with (warpzone-game.md §6):
+//! one player, one account. Chosen in the setup screens' account row; the
+//! launcher's `--warpzone-players` wins at start. Without either it is the
+//! machine's current player (`<home>/accounts/active`, set by the
+//! launcher's player switch), else the primary account.
+//!
+//! Each account has its own save data (Warpzone integration, "Accounts per
+//! seat"): savegames, campaign progress and the game's options live in
+//! `<home>/saves/<save id>/<game id>/` (`save_dir`), the save id being the
+//! first 16 hex digits of the account's key on this machine — the same
+//! directory `wz_accounts_save_dir` gives every other Warpzone program.
+//! Display, volumes and language stay the machine's (`paths::user_dir`).
+
+use std::path::PathBuf;
+use std::sync::Mutex;
+use warpzone_core::accounts::{Accounts, PRIMARY};
+
+/// The account in play (decided once, changed by `switch`).
+static CURRENT: Mutex<Option<String>> = Mutex::new(None);
+/// Bumped on every account switch (main.rs restarts the sync then).
+static GENERATION: Mutex<u32> = Mutex::new(0);
+
+fn home() -> PathBuf {
+    warpzone_core::paths::home()
+}
+
+/// The machine's current player as the launcher left it.
+fn active_file() -> PathBuf {
+    home().join("accounts").join("active")
+}
+
+fn known(id: &str) -> bool {
+    id == PRIMARY || Accounts::open().get(id).is_ok()
+}
+
+/// The account settings.cfg of an older version named (`account = …`).
+fn legacy_choice() -> Option<String> {
+    let t = std::fs::read_to_string(wusel_engine::paths::user_dir().join("settings.cfg")).ok()?;
+    t.lines()
+        .filter_map(|l| l.trim().strip_prefix("account"))
+        .filter_map(|r| r.trim_start().strip_prefix('='))
+        .map(|v| v.trim().to_string())
+        .find(|v| !v.is_empty())
+}
+
+fn decide() -> String {
+    if let Some(p) = crate::warp::launch().players.first() {
+        return p.clone();
+    }
+    let active = std::fs::read_to_string(active_file())
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty() && known(s));
+    if let Some(a) = active {
+        return a;
+    }
+    // chosen in an older version: the machine's current player from now on
+    // (settings.cfg no longer keeps it)
+    match legacy_choice().filter(|s| known(s)) {
+        Some(l) => {
+            set_active(&l);
+            l
+        }
+        None => PRIMARY.to_string(),
+    }
+}
+
+/// The local account id (`primary` or 8 hex digits).
+pub fn current() -> String {
+    CURRENT.lock().unwrap().get_or_insert_with(decide).clone()
+}
+
+/// How many times the account changed in this run.
+pub fn generation() -> u32 {
+    *GENERATION.lock().unwrap()
+}
+
+/// Make `id` the machine's current player (the launcher and the next game
+/// follow it), as `wz_accounts_set_active` does.
+fn set_active(id: &str) {
+    let f = active_file();
+    if std::fs::read_to_string(&f).ok().as_deref() == Some(id) {
+        return;
+    }
+    if let Some(d) = f.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let tmp = f.with_extension("tmp");
+    if let Err(e) = std::fs::write(&tmp, id).and_then(|_| std::fs::rename(&tmp, &f)) {
+        log::info!("account: writing {}: {e}", f.display());
+    }
+}
+
+/// The launcher picked the player (`--warpzone-players`): it is the
+/// machine's current player from now on, also on later starts without the
+/// argument.
+pub fn remember_launcher_choice() {
+    let id = current();
+    if crate::warp::launch().players.first().is_some() {
+        set_active(&id);
+    }
+}
+
+/// Seat 1 picked another account: everything is already on disk in the
+/// old account's directory (settings and saves are written at once), so
+/// switch and load everything from the new one.
+pub fn switch(id: &str) {
+    if current() == id {
+        return;
+    }
+    log::info!("account: switching to {id} (saves in {})", save_dir_of(id).map(|d| d.display().to_string()).unwrap_or_default());
+    *CURRENT.lock().unwrap() = Some(id.to_string());
+    *GENERATION.lock().unwrap() += 1;
+    set_active(id);
+    adopt_legacy(id);
+    wusel_engine::settings::reload();
+}
+
+/// An account's save id: the first 16 hex digits of its key.
+fn save_id(id: &str) -> Option<String> {
+    let key = Accounts::open().identity(id).ok()?.public_hex();
+    Some(key.get(..16)?.to_string())
+}
+
+fn save_dir_of(id: &str) -> Option<PathBuf> {
+    let d = home().join("saves").join(save_id(id)?).join(crate::wz::GAME_ID);
+    std::fs::create_dir_all(&d).ok()?;
+    Some(d)
+}
+
+/// The current account's save directory (created). Falls back to the old
+/// shared user directory when the account's key cannot be read.
+pub fn save_dir() -> PathBuf {
+    let id = current();
+    static ADOPTED: Mutex<bool> = Mutex::new(false);
+    if !std::mem::replace(&mut *ADOPTED.lock().unwrap(), true) {
+        adopt_legacy(&id);
+    }
+    save_dir_of(&id).unwrap_or_else(|| {
+        log::warn!("account {id}: no save directory, using the shared one");
+        wusel_engine::paths::user_dir()
+    })
+}
+
+/// Saves of versions before per-account data (one folder for everybody):
+/// the first account that asks gets a copy, once — the marker
+/// `<home>/saves/.legacy/<game id>` (as `wz_accounts_adopt_legacy_saves`).
+fn adopt_legacy(id: &str) {
+    let marker = home().join("saves").join(".legacy").join(crate::wz::GAME_ID);
+    if marker.exists() {
+        return;
+    }
+    let (Some(sid), Some(dir)) = (save_id(id), save_dir_of(id)) else { return };
+    let old = wusel_engine::paths::user_dir();
+    let mut copied = 0;
+    if old.join("saves").is_dir() {
+        copied += copy_tree(&old.join("saves"), &dir.join("saves"));
+    }
+    for (from, to) in [("progress.cfg", "progress.cfg"), ("settings.cfg", "options.cfg")] {
+        let (f, t) = (old.join(from), dir.join(to));
+        if f.is_file() && !t.exists() && std::fs::copy(&f, &t).is_ok() {
+            copied += 1;
+        }
+    }
+    if let Some(d) = marker.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(&marker, &sid);
+    log::info!("account {id}: adopted {copied} files of the shared saves into {}", dir.display());
+}
+
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> usize {
+    let _ = std::fs::create_dir_all(to);
+    let mut n = 0;
+    for e in std::fs::read_dir(from).into_iter().flatten().flatten() {
+        let (f, t) = (e.path(), to.join(e.file_name()));
+        if f.is_dir() {
+            n += copy_tree(&f, &t);
+        } else if !t.exists() && std::fs::copy(&f, &t).is_ok() {
+            n += 1;
+        }
+    }
+    n
+}
+
+/// An account's name to show (its id when it has none).
+pub fn display_name(id: &str) -> String {
+    Accounts::open()
+        .get(id)
+        .map(|a| a.display_name().to_string())
+        .ok()
+        .filter(|n| !n.is_empty())
+        .unwrap_or_else(|| "Player".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two accounts on one machine: the shared saves of an older version go
+    /// to the first one, each keeps its own options, progress and saves,
+    /// and switching switches all of it; machine settings stay shared.
+    #[test]
+    fn save_data_per_account() {
+        let tmp = std::env::temp_dir().join(format!("wusel-accounts-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        let (wz, s4) = (tmp.join("wz"), tmp.join("s4"));
+        // SAFETY: no other test of this binary reads these variables
+        unsafe {
+            std::env::set_var("WARPZONE_HOME", &wz);
+            std::env::set_var("WUSEL_HOME", &s4);
+        }
+        // an older version's shared data
+        std::fs::create_dir_all(s4.join("saves/network")).unwrap();
+        std::fs::write(s4.join("saves/old.s4save"), b"x").unwrap();
+        std::fs::write(s4.join("saves/network/q.s4mp"), b"y").unwrap();
+        std::fs::write(s4.join("progress.cfg"), "won = co_r01\n").unwrap();
+        std::fs::write(s4.join("settings.cfg"), "language = 1\nfx_volume = 33\nautosave_minutes = 7\n").unwrap();
+        let robin = Accounts::at(&wz).create("Robin").unwrap().id;
+
+        assert_eq!(current(), PRIMARY);
+        let a = save_dir();
+        let key = Accounts::at(&wz).identity(PRIMARY).unwrap().public_hex();
+        assert_eq!(a, wz.join("saves").join(&key[..16]).join("wusel-engine"));
+        assert!(a.join("saves/old.s4save").is_file() && a.join("saves/network/q.s4mp").is_file());
+        assert!(wusel_engine::campaign::Progress::load().won.contains("co_r01"));
+        // (another test may have read the settings before this home existed)
+        wusel_engine::settings::reload();
+        let s = wusel_engine::settings::get();
+        assert_eq!((s.language, s.fx, s.autosave_minutes), (1, Some(33), 7));
+        wusel_engine::settings::update(|s| {
+            s.autosave_minutes = 20;
+            s.fx = Some(50);
+        });
+
+        switch(&robin);
+        assert_eq!(current(), robin);
+        assert_eq!(std::fs::read_to_string(wz.join("accounts/active")).unwrap(), robin);
+        let b = save_dir();
+        assert_ne!(a, b);
+        assert!(!b.join("saves/old.s4save").exists(), "legacy saves are adopted once");
+        assert!(wusel_engine::campaign::Progress::load().won.is_empty());
+        let s = wusel_engine::settings::get();
+        assert_eq!((s.language, s.fx, s.autosave_minutes), (1, Some(50), 10));
+        wusel_engine::settings::update(|s| s.autosave_minutes = 3);
+
+        switch(PRIMARY);
+        assert_eq!(wusel_engine::settings::get().autosave_minutes, 20);
+        assert!(wusel_engine::paths::saves_dir().join("old.s4save").is_file());
+        switch(&robin);
+        assert_eq!(wusel_engine::settings::get().autosave_minutes, 3);
+        assert_eq!(generation(), 3);
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+}

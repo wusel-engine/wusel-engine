@@ -28,14 +28,14 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build -p wusel-engine -p wusel-tool
+      - run: cargo build -p wusel-engine -p wusel-tool -p wusel-warpzone
 
   macos:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build -p wusel-engine
+      - run: cargo build -p wusel-engine -p wusel-warpzone
 
   android:
     runs-on: ubuntu-latest
@@ -49,4 +49,4 @@ jobs:
           export CC_aarch64_linux_android="$TC/aarch64-linux-android26-clang"
           export AR_aarch64_linux_android="$TC/llvm-ar"
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
-          cargo build -p wusel-engine-android --target aarch64-linux-android
+          cargo build -p wusel-engine-android -p wusel-warpzone-android --target aarch64-linux-android

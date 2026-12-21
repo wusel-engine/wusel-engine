@@ -1,6 +1,9 @@
 name: Release
 
-# Every push to main is a release for every platform.
+# Every push to main is a release for every platform: the GitHub release
+# (the standalone game: LAN and direct-IP multiplayer, its own updater) and the
+# same version on warpzone.gg (the game with the Warpzone layer, installed and
+# updated by the Warpzone launcher).
 on:
   push:
     branches: [main]
@@ -59,13 +62,24 @@ jobs:
           . "$HOME/.cargo/env"
           .github/scripts/set-version.sh "$V"
           export WUSEL_NOTES="$(cat notes.md)"
-          cargo build --release -p wusel-engine -p wusel-tool
+          cargo build --release -p wusel-engine -p wusel-tool -p wusel-warpzone
       - name: Package
         run: |
           d=wusel-engine-$V-linux-x86_64
           mkdir -p "$d"
           cp target/release/wusel-engine target/release/wusel-tool "$d/"
           cp LICENSE NOTICE.md README.md "$d/"
+          cp assets/fonts/LICENSE "$d/LICENSE-fonts"
+          tar -czf "$d.tar.gz" "$d"
+      - name: Package (Warpzone)
+        run: |
+          .github/scripts/fetch-libwarpzone.sh x86_64-linux-gnu
+          d=wusel-engine-wz-$V-linux-x86_64
+          mkdir -p "$d/licenses/libwarpzone"
+          cp target/release/wusel-engine-wz "$d/wusel-engine"
+          cp target/release/wusel-tool target/libwarpzone/libwarpzone.so "$d/"
+          cp target/libwarpzone/licenses/* "$d/licenses/libwarpzone/"
+          cp LICENSE NOTICE.md README.md warpzone/NOTICE-libwarpzone.md "$d/"
           cp assets/fonts/LICENSE "$d/LICENSE-fonts"
           tar -czf "$d.tar.gz" "$d"
       - uses: actions/upload-artifact@v7
@@ -90,13 +104,26 @@ jobs:
         run: |
           .github/scripts/set-version.sh "$V"
           export WUSEL_NOTES="$(cat notes.md)"
-          cargo build --release -p wusel-engine -p wusel-tool
+          cargo build --release -p wusel-engine -p wusel-tool -p wusel-warpzone
       - name: Package
         shell: pwsh
         run: |
           $d = "wusel-engine-$env:V-windows-x86_64"
           New-Item -ItemType Directory -Force $d | Out-Null
           Copy-Item target/release/wusel-engine.exe, target/release/wusel-tool.exe, LICENSE, NOTICE.md, README.md $d
+          Copy-Item assets/fonts/LICENSE "$d/LICENSE-fonts"
+          Compress-Archive -Path $d -DestinationPath "$d.zip"
+      - name: Fetch libwarpzone
+        shell: bash
+        run: .github/scripts/fetch-libwarpzone.sh x86_64-windows-gnu
+      - name: Package (Warpzone)
+        shell: pwsh
+        run: |
+          $d = "wusel-engine-wz-$env:V-windows-x86_64"
+          New-Item -ItemType Directory -Force "$d/licenses/libwarpzone" | Out-Null
+          Copy-Item target/release/wusel-engine-wz.exe "$d/wusel-engine.exe"
+          Copy-Item target/release/wusel-tool.exe, target/libwarpzone/warpzone.dll, LICENSE, NOTICE.md, README.md, warpzone/NOTICE-libwarpzone.md $d
+          Copy-Item target/libwarpzone/licenses/* "$d/licenses/libwarpzone/"
           Copy-Item assets/fonts/LICENSE "$d/LICENSE-fonts"
           Compress-Archive -Path $d -DestinationPath "$d.zip"
       - uses: actions/upload-artifact@v7
@@ -122,23 +149,28 @@ jobs:
           .github/scripts/set-version.sh "$V"
           export WUSEL_NOTES="$(cat notes.md)"
           export MACOSX_DEPLOYMENT_TARGET=11.0
-          cargo build --release -p wusel-engine --target aarch64-apple-darwin
-          cargo build --release -p wusel-engine --target x86_64-apple-darwin
+          cargo build --release -p wusel-engine -p wusel-warpzone --target aarch64-apple-darwin
+          cargo build --release -p wusel-engine -p wusel-warpzone --target x86_64-apple-darwin
       - name: Package (universal .app, ad-hoc signed)
         run: |
-          app="Wusel Engine.app"
-          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-          lipo -create -output "$app/Contents/MacOS/wusel-engine" \
-            target/aarch64-apple-darwin/release/wusel-engine target/x86_64-apple-darwin/release/wusel-engine
-          sed "s/@VERSION@/$V/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
           mkdir icon.iconset
           for s in 16 32 64 128 256 512; do
             sips -z $s $s packaging/icon.png --out icon.iconset/icon_${s}x${s}.png >/dev/null
           done
-          iconutil -c icns icon.iconset -o "$app/Contents/Resources/icon.icns"
-          cp LICENSE NOTICE.md "$app/Contents/Resources/"
-          codesign --force --deep --sign - "$app"
-          ditto -c -k --keepParent "$app" "wusel-engine-$V-macos-universal.zip"
+          iconutil -c icns icon.iconset -o icon.icns
+          # bin name in target/, archive name
+          for build in "wusel-engine wusel-engine" "wusel-engine-wz wusel-engine-wz"; do
+            set -- $build
+            rm -rf app && app="app/Wusel Engine.app"
+            mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+            lipo -create -output "$app/Contents/MacOS/wusel-engine" \
+              target/aarch64-apple-darwin/release/$1 target/x86_64-apple-darwin/release/$1
+            sed "s/@VERSION@/$V/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
+            cp icon.icns "$app/Contents/Resources/icon.icns"
+            cp LICENSE NOTICE.md "$app/Contents/Resources/"
+            codesign --force --deep --sign - "$app"
+            ditto -c -k --keepParent "$app" "$2-$V-macos-universal.zip"
+          done
       - uses: actions/upload-artifact@v7
         with:
           name: macos
@@ -175,6 +207,7 @@ jobs:
           .github/scripts/set-version.sh "$V"
           export WUSEL_NOTES="$(cat notes.md)"
           .github/scripts/build-apk.sh "$V" "$CODE" "wusel-engine-$V-android.apk"
+          .github/scripts/build-apk.sh "$V" "$CODE" "wusel-engine-wz-$V-android.apk" warpzone
       - uses: actions/upload-artifact@v7
         with:
           name: android
@@ -241,8 +274,19 @@ jobs:
           if ! ls wusel-engine-*-macos-* >/dev/null 2>&1; then
             printf '\n_No macOS build this time (no build machine was free); the next version has it again._\n' >> notes.md
           fi
+          mkdir -p ../wz-dist && mv wusel-engine-wz-* ../wz-dist/
           sha256sum wusel-engine-* > SHA256SUMS
           cat SHA256SUMS
           gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Wusel Engine $V" --notes-file notes.md \
             wusel-engine-* SHA256SUMS
+      - name: Publish on warpzone.gg
+        env:
+          WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}
+          WARPZONE_SERVER: https://warpzone.gg
+        run: |
+          if [ -z "$WARPZONE_PUBLISH_TOKEN" ]; then
+            echo "no WARPZONE_PUBLISH_TOKEN (a fork): not published on warpzone.gg"
+            exit 0
+          fi
+          .github/scripts/publish-warpzone.sh "$V" dist/notes.md wz-dist

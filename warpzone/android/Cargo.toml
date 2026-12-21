@@ -1,0 +1,21 @@
+[package]
+name = "wusel-warpzone-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The Warpzone build for Android: the game with the Warpzone layer as a NativeActivity library (gg.warpzone.wusel_engine)"
+
+[lib]
+name = "wusel_engine_wz"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+test = false
+doctest = false
+
+[dependencies]
+wusel-engine = { path = "../../crates/wusel-engine" }
+wusel-warpzone = { path = ".." }
+
+[target.'cfg(target_os = "android")'.dependencies]
+winit = { version = "0.30.13", features = ["android-native-activity"] }

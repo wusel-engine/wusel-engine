@@ -117,9 +117,23 @@ patch or a distribution package:
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time
   (empty: none).
 
+`warpzone/` is the one such platform in this repository: the Warpzone layer
+(crate `wusel-warpzone`, binary `wusel-engine-wz`; `warpzone/android/` its
+APK `gg.warpzone.wusel_engine`). It fills `Platform` with Warpzone rooms
+(`wz.rs`, a `Link`), accounts, friends, achievements, cloud saves, warp mode
+and the warp menu, the launcher's arguments and players, replays and
+spectators, and crash reports to Warpzone's feedback API. The Warpzone SDK
+crates come from github.com/warpzone-gg/warpzone at the tag pinned in
+`warpzone/Cargo.toml`; libwarpzone and `wz` of the same release are fetched
+by the release workflow. Its game id is `wusel-engine`, the descriptor
+`packaging/warpzone/wusel-engine.toml`; its texts are in `warpzone/i18n/`.
+Keep engine features out of it: the layer only connects the engine to
+Warpzone, through the same seams any other launcher would use.
+
 ## Commits and releases
 
-Every push to `main` is released for every platform. A commit that changes
+Every push to `main` is released for every platform, on GitHub and on
+warpzone.gg (secret `WARPZONE_PUBLISH_TOKEN`). A commit that changes
 something players notice carries a line for the release notes as a
 trailer, in plain words for players:
 

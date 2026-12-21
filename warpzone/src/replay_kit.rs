@@ -1,0 +1,426 @@
+//! Replays of the Warpzone build: the kit's `.wzreplay` files under
+//! `<wz home>/replays/<game id>/` (the launcher lists and opens them), and the
+//! host's recording streamed to the room's spectators.
+//!
+//! The file name carries what the viewer needs before the first keyframe:
+//! `<start>-<sp|mp><texture set>-<map>.wzreplay` (single player and network
+//! games load different rules). The header's `seed` holds the texture set
+//! too, for spectators, who get the stream without a file name. Each tick's
+//! commands are one input on seat 0 (bincode `Vec<(player, Command)>`).
+
+use anyhow::{Context, Result};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use warpzone_kit::replay::{
+    ReplayGame, ReplayHeader, ReplayOptions, ReplayParent, ReplayParticipant, ReplayPlayer, ReplayReader, ReplaySeat,
+    ReplayWriter, SeatInput,
+};
+use warpzone_kit::spectate::{SPECTATOR_CHANNEL, SpectatorFeed, SpectatorReceiver};
+use wusel_engine::replay::{Entry, Header, KEEP, KEYFRAME_TICKS, Parent, Sim, Source, Store, TICK_RATE, Writer, quick_checksum, tick_bytes};
+use wusel_engine::session::Session;
+use wusel_game::game::{Command, Game, MS_PER_TICK};
+use wusel_game::rules::Rules;
+
+pub const GAME_ID: &str = crate::wz::GAME_ID;
+
+fn dir() -> PathBuf {
+    warpzone_kit::replay::local_dir(GAME_ID)
+}
+
+/// A game being recorded, as the kit's writer sees it.
+struct Recording<'a>(&'a Game);
+
+impl ReplayGame for Recording<'_> {
+    fn snapshot(&self) -> Vec<u8> {
+        bincode::serialize(self.0).expect("serialize game")
+    }
+    fn restore(&mut self, _: &[u8]) -> warpzone_kit::Result<()> {
+        Err(warpzone_kit::Error::Other("a recording does not restore".into()))
+    }
+    fn step(&mut self, _: u64, _: &[SeatInput<'_>]) {}
+    fn checksum(&self) -> u64 {
+        quick_checksum(self.0)
+    }
+}
+
+/// The engine's simulation as the kit's player drives it.
+struct Kit<'a>(&'a mut Sim);
+
+impl ReplayGame for Kit<'_> {
+    fn snapshot(&self) -> Vec<u8> {
+        self.0.snapshot()
+    }
+    fn restore(&mut self, state: &[u8]) -> warpzone_kit::Result<()> {
+        self.0.restore(state).map_err(|e| warpzone_kit::Error::Other(format!("{e:#}")))
+    }
+    fn step(&mut self, _: u64, inputs: &[SeatInput<'_>]) {
+        let mut cmds: Vec<(u8, Command)> = Vec::new();
+        for i in inputs {
+            if let Ok(c) = bincode::deserialize::<Vec<(u8, Command)>>(i.data) {
+                cmds.extend(c);
+            }
+        }
+        self.0.game.step(&cmds);
+    }
+    fn checksum(&self) -> u64 {
+        self.0.checksum()
+    }
+}
+
+fn slug(s: &str) -> String {
+    let s: String = s.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '-' }).take(40).collect();
+    if s.is_empty() { "game".into() } else { s }
+}
+
+/// What the file name says: (started, multiplayer, texture set, map).
+fn parse_name(path: &Path) -> Option<(i64, bool, u32, String)> {
+    let stem = path.file_stem()?.to_str()?;
+    let mut it = stem.splitn(3, '-');
+    let started = it.next()?.parse().ok()?;
+    let kind = it.next()?;
+    let mp = kind.starts_with("mp");
+    let ts = kind.get(2..)?.parse().ok()?;
+    Some((started, mp, ts, it.next().unwrap_or("").to_string()))
+}
+
+fn files() -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == warpzone_kit::replay::EXTENSION))
+        .collect();
+    v.sort_by_key(|p| std::cmp::Reverse(parse_name(p).map_or(0, |n| n.0)));
+    v
+}
+
+/// The kit's files and spectator streams.
+pub struct KitStore;
+
+/// A recording into a kit file (and the spectators' stream).
+pub struct KitWriter {
+    writer: Option<ReplayWriter<std::fs::File>>,
+    path: PathBuf,
+    feed: Option<SpectatorFeed>,
+    streaming: bool,
+    delay_s: u32,
+}
+
+impl Store for KitStore {
+    fn create(&self, h: Header, game: &Game, stream: bool) -> Result<Box<dyn Writer>> {
+        let dir = dir();
+        for old in files().into_iter().skip(KEEP - 1) {
+            let _ = std::fs::remove_file(old);
+        }
+        let header = ReplayHeader {
+            game: GAME_ID.into(),
+            game_version: env!("CARGO_PKG_VERSION").into(),
+            build: env!("CARGO_PKG_VERSION").into(),
+            data_hash: None,
+            lockfile: None,
+            // what a spectator needs before the first keyframe
+            seed: h.texture_set as u64,
+            tick_rate: TICK_RATE,
+            started: h.started,
+            seats: h
+                .seats
+                .iter()
+                .map(|(p, _, bot)| ReplaySeat { seat: *p as u32, team: None, bot: *bot })
+                .chain(std::iter::once(ReplaySeat { seat: 0, team: None, bot: true }))
+                .collect(),
+            participants: h
+                .seats
+                .iter()
+                .filter_map(|(p, n, _)| n.as_ref().map(|n| ReplayParticipant { seat: *p as u32, account: None, name: Some(n.clone()) }))
+                .collect(),
+            parent: h.parent.map(|p| ReplayParent { replay: p.id, tick: p.tick }),
+            ..Default::default()
+        };
+        let kind = if h.multiplayer { "mp" } else { "sp" };
+        let mut path = dir.join(format!("{}-{kind}{}-{}.wzreplay", h.started, h.texture_set, slug(&h.map)));
+        let mut n = 1;
+        while path.exists() {
+            path = dir.join(format!("{}{n}-{kind}{}-{}.wzreplay", h.started, h.texture_set, slug(&h.map)));
+            n += 1;
+        }
+        let options = ReplayOptions { keyframe_ticks: KEYFRAME_TICKS, stream, ..Default::default() };
+        let writer = ReplayWriter::create(&path, header, options, &Recording(game), None)
+            .with_context(|| format!("recording {}", path.display()))?;
+        Ok(Box::new(KitWriter { writer: Some(writer), path, feed: None, streaming: stream, delay_s: 0 }))
+    }
+
+    fn list(&self) -> Vec<Entry> {
+        files()
+            .into_iter()
+            .filter_map(|path| {
+                let (started, multiplayer, _, map) = parse_name(&path)?;
+                let r = ReplayReader::open(&path).ok()?;
+                let h = r.header();
+                let players = h.participants.iter().filter_map(|p| p.name.clone()).collect();
+                let seconds = r.duration_ticks() * MS_PER_TICK as u64 / 1000;
+                (h.game_version == env!("CARGO_PKG_VERSION") && seconds > 0)
+                    .then_some(Entry { path, map, multiplayer, started, players, seconds })
+            })
+            .collect()
+    }
+
+    fn any(&self) -> bool {
+        !files().is_empty()
+    }
+
+    fn open(&self, path: &Path) -> Result<(Header, Box<dyn Source>)> {
+        let (started, multiplayer, texture_set, map) = parse_name(path).context("not a replay of this game")?;
+        let mut reader = ReplayReader::open(path).with_context(|| format!("opening {}", path.display()))?;
+        let id = reader.id().ok();
+        anyhow::ensure!(reader.header().game == GAME_ID, "not a replay of this game");
+        let h = reader.header();
+        let names: std::collections::BTreeMap<u32, String> =
+            h.participants.iter().filter_map(|p| p.name.clone().map(|n| (p.seat, n))).collect();
+        let header = Header {
+            version: h.game_version.clone(),
+            started,
+            multiplayer,
+            texture_set,
+            map,
+            seats: h.seats.iter().filter(|s| s.seat > 0).map(|s| (s.seat as u8, names.get(&s.seat).cloned(), s.bot)).collect(),
+            parent: h.parent.as_ref().map(|p| Parent { id: p.replay.clone(), tick: p.tick }),
+        };
+        Ok((header, Box::new(KitFile { player: ReplayPlayer::new(reader)?, id })))
+    }
+}
+
+impl Writer for KitWriter {
+    fn tick(&mut self, cmds: &[(u8, Command)], game: &Game) -> Result<()> {
+        let w = self.writer.as_mut().context("closed")?;
+        if !cmds.is_empty() {
+            w.input(0, &tick_bytes(cmds))?;
+        }
+        w.end_tick(&Recording(game), None)?;
+        Ok(())
+    }
+
+    fn finish(&mut self) -> Result<u64> {
+        let w = self.writer.take().context("closed")?;
+        Ok(w.finish()?.duration_ticks)
+    }
+
+    fn path(&self) -> &Path {
+        &self.path
+    }
+
+    fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+        self
+    }
+}
+
+impl KitWriter {
+    /// Host: serve the room's spectators (every frame). `events`: their
+    /// comings and goings since the last call; `delay_s`: the room's delay.
+    pub fn serve(&mut self, link: &mut dyn warpzone_kit::spectate::SpectatorLink, events: Vec<warpzone_core::client::Event>, delay_s: u32) {
+        let Some(w) = self.writer.as_mut().filter(|_| self.streaming) else { return };
+        let feed = self.feed.get_or_insert_with(|| SpectatorFeed::new(w.header(), delay_s));
+        for e in &events {
+            feed.on_event(e);
+        }
+        if self.delay_s != delay_s {
+            self.delay_s = delay_s;
+            feed.set_delay_s(delay_s);
+        }
+        feed.push(w.take_stream());
+        feed.pump(w.tick(), link);
+    }
+}
+
+/// Host: give the room's spectators the game, as `rec` records it.
+pub fn serve(link: &mut wusel_net::transport::DynLink, rec: &mut wusel_engine::replay::Recorder) {
+    let Some(t) = link.as_any_mut().downcast_mut::<crate::wz::WzTransport>() else { return };
+    let Some(w) = rec.writer_mut().and_then(|w| w.downcast_mut::<KitWriter>()) else { return };
+    let events = std::mem::take(&mut t.spectator_events);
+    w.serve(&mut t.client, events, t.spectator_delay_s);
+}
+
+/// A kit file being watched.
+struct KitFile {
+    player: ReplayPlayer<std::fs::File>,
+    /// The file's id (its hash), for a game played on from it.
+    id: Option<String>,
+}
+
+impl Source for KitFile {
+    fn first(&mut self, rules: Arc<Rules>) -> Result<Sim> {
+        let first = self.player.reader().keyframe_ticks().first().copied().context("the replay is empty")?;
+        let kf = self.player.reader().keyframe(first)?;
+        let mut sim = Sim::from_state(&kf.state, rules)?;
+        self.player.start(&mut Kit(&mut sim))?;
+        Ok(sim)
+    }
+    fn step(&mut self, sim: &mut Sim) -> Result<bool> {
+        Ok(self.player.step(&mut Kit(sim))?)
+    }
+    fn seek(&mut self, sim: &mut Sim, tick: u64) -> Result<()> {
+        Ok(self.player.seek(&mut Kit(sim), tick)?)
+    }
+    fn tick(&self) -> u64 {
+        self.player.tick()
+    }
+    fn start_tick(&self) -> u64 {
+        self.player.start_tick()
+    }
+    fn end_tick(&self) -> u64 {
+        self.player.end_tick()
+    }
+    fn desyncs(&self) -> usize {
+        self.player.first_desync().map_or(0, |_| 1)
+    }
+    fn id(&self) -> Option<String> {
+        self.id.clone()
+    }
+}
+
+/// A live game watched as a spectator: the host's stream.
+pub struct Live {
+    pub transport: crate::wz::WzTransport,
+    rx: SpectatorReceiver,
+    /// Why the stream ended (the host left, the room closed).
+    pub gone: Option<String>,
+    rules: Option<Arc<Rules>>,
+    timeout: Duration,
+}
+
+impl Live {
+    fn pump_events(&mut self) {
+        use warpzone_core::client::Event;
+        let c = &mut self.transport.client;
+        c.poll();
+        while let Some(e) = c.next_event() {
+            match e {
+                Event::PeerData { channel: SPECTATOR_CHANNEL, data, .. } => {
+                    if let Err(e) = self.rx.receive(&data) {
+                        self.gone = Some(e.to_string());
+                    }
+                }
+                Event::RoomClosed { .. } | Event::Kicked { .. } => self.gone = Some(tr!("watch-ended")),
+                // the host left: the game goes on elsewhere, if at all
+                Event::PeerLeft { .. } if c.peers().is_empty() => self.gone = Some(tr!("watch-ended")),
+                Event::Error { message, .. } => log::warn!("warpzone: {message}"),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// Loads the first keyframe of a stream (the simulation needs a game to
+/// exist before it steps).
+struct Loader<'a> {
+    rules: Arc<Rules>,
+    sim: &'a mut Option<Sim>,
+}
+
+impl ReplayGame for Loader<'_> {
+    fn snapshot(&self) -> Vec<u8> {
+        self.sim.as_ref().map(|s| s.snapshot()).unwrap_or_default()
+    }
+    fn restore(&mut self, state: &[u8]) -> warpzone_kit::Result<()> {
+        let s = Sim::from_state(state, self.rules.clone()).map_err(|e| warpzone_kit::Error::Other(format!("stream state: {e:#}")))?;
+        *self.sim = Some(s);
+        Ok(())
+    }
+    fn step(&mut self, tick: u64, inputs: &[SeatInput<'_>]) {
+        if let Some(s) = self.sim.as_mut() {
+            Kit(s).step(tick, inputs);
+        }
+    }
+    fn checksum(&self) -> u64 {
+        self.sim.as_ref().map_or(0, |s| s.checksum())
+    }
+}
+
+impl Source for Live {
+    fn first(&mut self, rules: Arc<Rules>) -> Result<Sim> {
+        self.rules = Some(rules.clone());
+        let deadline = std::time::Instant::now() + self.timeout;
+        let mut sim = None;
+        while sim.is_none() {
+            anyhow::ensure!(std::time::Instant::now() < deadline, "the game's stream did not arrive");
+            self.pump_events();
+            if let Some(g) = &self.gone {
+                anyhow::bail!("the stream ended: {g}");
+            }
+            self.rx
+                .advance(&mut Loader { rules: rules.clone(), sim: &mut sim }, 1)
+                .map_err(|e| anyhow::anyhow!("stream: {e}"))?;
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(sim.expect("loaded"))
+    }
+    fn step(&mut self, sim: &mut Sim) -> Result<bool> {
+        match self.rx.advance(&mut Kit(sim), 1) {
+            Ok(n) => Ok(n == 1),
+            Err(e) => {
+                self.gone = Some(e.to_string());
+                Err(anyhow::anyhow!("{e}"))
+            }
+        }
+    }
+    fn tick(&self) -> u64 {
+        self.rx.tick().unwrap_or(0)
+    }
+    fn start_tick(&self) -> u64 {
+        0
+    }
+    fn end_tick(&self) -> u64 {
+        self.rx.available_tick().unwrap_or(0)
+    }
+    fn desyncs(&self) -> usize {
+        self.rx.desyncs().len()
+    }
+    fn id(&self) -> Option<String> {
+        None
+    }
+    fn live(&self) -> bool {
+        true
+    }
+    fn pump(&mut self) -> Option<String> {
+        self.pump_events();
+        self.gone.clone()
+    }
+    fn behind(&self) -> u64 {
+        match (self.rx.tick(), self.rx.available_tick()) {
+            (Some(t), Some(a)) => a.saturating_sub(t),
+            _ => 0,
+        }
+    }
+}
+
+/// Watch the room `transport` joined as a spectator: wait for the stream's
+/// header, then (up to `timeout`) its first keyframe. `map`: the room's map.
+pub fn live_viewer(transport: crate::wz::WzTransport, map: String, timeout: Duration) -> Result<(Session, u32)> {
+    let mut live = Live { transport, rx: SpectatorReceiver::new(), gone: None, rules: None, timeout };
+    let deadline = std::time::Instant::now() + timeout;
+    let seed = loop {
+        anyhow::ensure!(std::time::Instant::now() < deadline, "the game's stream did not arrive");
+        live.pump_events();
+        if let Some(g) = &live.gone {
+            anyhow::bail!("the stream ended: {g}");
+        }
+        if let Some(h) = live.rx.header() {
+            anyhow::ensure!(h.game == GAME_ID && h.game_version == env!("CARGO_PKG_VERSION"), "this game runs another version of Wusel Engine");
+            break h.seed as u32;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    let header = Header {
+        version: env!("CARGO_PKG_VERSION").into(),
+        started: 0,
+        multiplayer: true,
+        texture_set: if seed == 0 { 2 } else { seed },
+        map,
+        seats: Vec::new(),
+        parent: None,
+    };
+    let v = wusel_engine::replay::Viewer::with_source(Box::new(live), &header)?;
+    let ts = v.texture_set;
+    Ok((Session::Replay(Box::new(v)), ts))
+}

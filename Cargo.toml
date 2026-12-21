@@ -1,7 +1,7 @@
 [workspace]
 resolver = "2"
-members = ["crates/*", "android"]
-# `android` is built only for aarch64-linux-android
+members = ["crates/*", "android", "warpzone", "warpzone/android"]
+# `android` and `warpzone/android` are built only for aarch64-linux-android
 default-members = ["crates/*"]
 
 [workspace.package]

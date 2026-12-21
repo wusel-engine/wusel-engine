@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material, full screen, dark while loading (Android 12+ shows the icon as splash) -->
+    <style name="Game" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:windowBackground">@color/dark</item>
+        <item name="android:colorBackground">@color/dark</item>
+        <item name="android:windowSplashScreenBackground">@color/dark</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/icon_background</item>
+    </style>
+</resources>

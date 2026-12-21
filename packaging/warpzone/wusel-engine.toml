@@ -1,0 +1,186 @@
+# Wusel Engine on warpzone.gg — the descriptor the release workflow delivers with
+# `wz publish --descriptor` (hosted releases, published next to every GitHub release).
+id = "wusel-engine"
+name = "Wusel Engine"
+tagline = "A new engine for The Settlers IV (History Edition and Gold, with all add-ons) — native on Linux, Windows, macOS and Android, multiplayer over Warpzone."
+description = """
+Wusel Engine plays The Settlers IV from your own copy of the game: the economy, all tribes including the Dark Tribe, the military, the AI, the campaigns and the add-on missions, with saves — natively on Linux, Windows and macOS, no Wine needed, and on Android phones and tablets (preview). Open source (GPL-3.0): https://github.com/wusel-engine/wusel-engine
+
+Multiplayer runs over Warpzone: public games in the room list, private code rooms, a ranked 1 vs 1 ladder and map mods, with reconnect, host migration and automatic repair when a game gets out of sync. Friends: see who plays, host games for your friends only and join theirs from the menu. Every game is recorded as a replay you can watch again or play on from any moment; running games can be watched as a spectator, and 14 achievements wait to be earned. Menus in English, German, French, Spanish, Chinese and Russian. Free-text chat only in private rooms.
+
+Not affiliated with Ubisoft or Blue Byte. You need an installed copy of The Settlers IV (History Edition from Ubisoft Connect or the GOG Gold Edition)."""
+accent = "#b45309"
+motif = "castle"
+tier = 3
+status = "preview"
+steamgriddb = 5248521
+requires = "an installed The Settlers IV — History Edition (Ubisoft Connect) or Gold Edition (GOG)"
+
+[install]
+hosted = true
+prerelease = true
+assets = { linux = "wusel-engine-wz-*-linux-x86_64.tar.gz", deck = "wusel-engine-wz-*-linux-x86_64.tar.gz", windows = "wusel-engine-wz-*-windows-x86_64.zip", macos = "wusel-engine-wz-*-macos-universal.zip", android = "wusel-engine-wz-*-android.apk" }
+
+[launch]
+exec = { linux = "*/wusel-engine", deck = "*/wusel-engine", windows = "*/wusel-engine.exe", macos = "Wusel Engine.app/Contents/MacOS/wusel-engine", android = "gg.warpzone.wusel_engine" }
+join = ["--warpzone-join", "{room}"]
+host = ["--warpzone-host"]
+
+[rooms]
+max_players = 8
+display = [{ key = "map", label = "Map" }]
+
+[[ladder]]
+id = "1v1"
+title = "Ranked 1 vs 1"
+teams = 2
+team_size = 1
+
+[mods]
+categories = [{ id = "map", label = "Maps", description = "Maps (.map files made with the original map editor) to host in multiplayer" }]
+max_size_mb = 50
+contains_code = false
+install = "extract"
+
+# Our own achievements (warpzone/src/achievements.rs; icons in achievements/).
+
+[[achievements]]
+id = "campaign-mission"
+scope = "player"
+icon = "achievements/campaign-mission.png"
+name = { en = "Mission accomplished", de = "Mission erfüllt", fr = "Mission accomplie", es = "Misión cumplida", zh-Hans = "任务完成", ru = "Задание выполнено" }
+description = { en = "Win a campaign mission.", de = "Gewinne eine Kampagnenmission.", fr = "Gagnez une mission de campagne.", es = "Gana una misión de campaña.", zh-Hans = "赢得一个战役任务。", ru = "Выиграйте миссию кампании." }
+
+[[achievements]]
+id = "campaign-complete"
+scope = "player"
+icon = "achievements/campaign-complete.png"
+name = { en = "Chronicler", de = "Chronist", fr = "Chroniqueur", es = "Cronista", zh-Hans = "编年史家", ru = "Летописец" }
+description = { en = "Win the last mission of a campaign.", de = "Gewinne die letzte Mission einer Kampagne.", fr = "Gagnez la dernière mission d'une campagne.", es = "Gana la última misión de una campaña.", zh-Hans = "赢得一个战役的最后一个任务。", ru = "Выиграйте последнюю миссию кампании." }
+
+[[achievements]]
+id = "tutorial-done"
+scope = "player"
+icon = "achievements/tutorial-done.png"
+name = { en = "Apprentice", de = "Lehrling", fr = "Apprenti", es = "Aprendiz", zh-Hans = "学徒", ru = "Ученик" }
+description = { en = "Finish a tutorial.", de = "Schließe ein Tutorial ab.", fr = "Terminez un tutoriel.", es = "Completa un tutorial.", zh-Hans = "完成一个教程。", ru = "Пройдите обучение." }
+
+[[achievements]]
+id = "skirmish-win"
+scope = "player"
+icon = "achievements/skirmish-win.png"
+name = { en = "Lord of the land", de = "Herr des Landes", fr = "Seigneur du pays", es = "Señor de la tierra", zh-Hans = "一方领主", ru = "Владыка земель" }
+description = { en = "Win a free game against computer opponents.", de = "Gewinne ein freies Spiel gegen Computergegner.", fr = "Gagnez une partie libre contre l'ordinateur.", es = "Gana una partida libre contra el ordenador.", zh-Hans = "在自由游戏中战胜电脑对手。", ru = "Выиграйте свободную игру против компьютера." }
+
+[[achievements]]
+id = "skirmish-hard"
+scope = "player"
+icon = "achievements/skirmish-hard.png"
+name = { en = "Against all odds", de = "Allen Widrigkeiten zum Trotz", fr = "Contre toute attente", es = "Contra todo pronóstico", zh-Hans = "逆境制胜", ru = "Вопреки всему" }
+description = { en = "Win a free game against a hard computer opponent.", de = "Gewinne ein freies Spiel gegen einen schweren Computergegner.", fr = "Gagnez une partie libre contre un ordinateur difficile.", es = "Gana una partida libre contra un ordenador difícil.", zh-Hans = "在自由游戏中战胜困难的电脑对手。", ru = "Выиграйте свободную игру против сложного компьютера." }
+
+[[achievements]]
+id = "online-win"
+scope = "player"
+icon = "achievements/online-win.png"
+name = { en = "Champion of the realm", de = "Meister des Reiches", fr = "Champion du royaume", es = "Campeón del reino", zh-Hans = "王国冠军", ru = "Чемпион королевства" }
+description = { en = "Win a multiplayer game.", de = "Gewinne ein Mehrspielerspiel.", fr = "Gagnez une partie multijoueur.", es = "Gana una partida multijugador.", zh-Hans = "赢得一场多人游戏。", ru = "Выиграйте сетевую игру." }
+
+[[achievements]]
+id = "eco-builder"
+scope = "player"
+icon = "achievements/eco-builder.png"
+name = { en = "Master builder", de = "Baumeister", fr = "Maître bâtisseur", es = "Maestro constructor", zh-Hans = "建筑大师", ru = "Зодчий" }
+description = { en = "Have 50 buildings at once.", de = "Besitze 50 Gebäude gleichzeitig.", fr = "Possédez 50 bâtiments à la fois.", es = "Ten 50 edificios a la vez.", zh-Hans = "同时拥有50座建筑。", ru = "Имейте 50 зданий одновременно." }
+
+[[achievements]]
+id = "eco-city"
+scope = "player"
+icon = "achievements/eco-city.png"
+name = { en = "Bustling town", de = "Lebendige Stadt", fr = "Ville animée", es = "Ciudad bulliciosa", zh-Hans = "繁华城镇", ru = "Шумный город" }
+description = { en = "Have 500 settlers at once.", de = "Habe 500 Siedler gleichzeitig.", fr = "Ayez 500 colons à la fois.", es = "Ten 500 colonos a la vez.", zh-Hans = "同时拥有500名移民。", ru = "Имейте 500 поселенцев одновременно." }
+
+[[achievements]]
+id = "eco-gold"
+scope = "player"
+icon = "achievements/eco-gold.png"
+name = { en = "Golden age", de = "Goldenes Zeitalter", fr = "Âge d'or", es = "Edad de oro", zh-Hans = "黄金时代", ru = "Золотой век" }
+description = { en = "Smelt 100 gold bars in one game.", de = "Schmelze 100 Goldbarren in einem Spiel.", fr = "Fondez 100 lingots d'or en une partie.", es = "Funde 100 lingotes de oro en una partida.", zh-Hans = "在一局游戏中熔炼100根金条。", ru = "Выплавьте 100 золотых слитков за игру." }
+
+[[achievements]]
+id = "eco-magic"
+scope = "player"
+icon = "achievements/eco-magic.png"
+name = { en = "Divine favour", de = "Göttliche Gunst", fr = "Faveur divine", es = "Favor divino", zh-Hans = "神之眷顾", ru = "Божья милость" }
+description = { en = "Cast 10 spells in one game.", de = "Wirke 10 Zauber in einem Spiel.", fr = "Lancez 10 sorts en une partie.", es = "Lanza 10 hechizos en una partida.", zh-Hans = "在一局游戏中施放10个法术。", ru = "Сотворите 10 заклинаний за игру." }
+
+[[achievements]]
+id = "mil-first-blood"
+scope = "player"
+icon = "achievements/mil-first-blood.png"
+name = { en = "First blood", de = "Erstes Blut", fr = "Premier sang", es = "Primera sangre", zh-Hans = "首杀", ru = "Первая кровь" }
+description = { en = "Defeat an enemy soldier.", de = "Besiege einen feindlichen Soldaten.", fr = "Vainquez un soldat ennemi.", es = "Derrota a un soldado enemigo.", zh-Hans = "击败一名敌方士兵。", ru = "Победите вражеского солдата." }
+
+[[achievements]]
+id = "mil-warlord"
+scope = "player"
+icon = "achievements/mil-warlord.png"
+name = { en = "Warlord", de = "Kriegsherr", fr = "Seigneur de guerre", es = "Señor de la guerra", zh-Hans = "军阀", ru = "Полководец" }
+description = { en = "Defeat 200 enemy soldiers in one game.", de = "Besiege 200 feindliche Soldaten in einem Spiel.", fr = "Vainquez 200 soldats ennemis en une partie.", es = "Derrota a 200 soldados enemigos en una partida.", zh-Hans = "在一局游戏中击败200名敌方士兵。", ru = "Победите 200 вражеских солдат за игру." }
+
+[[achievements]]
+id = "mil-tower"
+scope = "player"
+icon = "achievements/mil-tower.png"
+name = { en = "Stormer of towers", de = "Turmstürmer", fr = "Preneur de tours", es = "Asaltatorres", zh-Hans = "攻塔者", ru = "Штурмовик башен" }
+description = { en = "Capture an enemy military building.", de = "Erobere ein feindliches Militärgebäude.", fr = "Prenez un bâtiment militaire ennemi.", es = "Conquista un edificio militar enemigo.", zh-Hans = "攻占一座敌方军事建筑。", ru = "Захватите вражеское военное здание." }
+
+[[achievements]]
+id = "mil-army"
+scope = "player"
+icon = "achievements/mil-army.png"
+name = { en = "Standing army", de = "Stehendes Heer", fr = "Armée permanente", es = "Ejército permanente", zh-Hans = "常备军", ru = "Постоянная армия" }
+description = { en = "Have 100 soldiers at once.", de = "Habe 100 Soldaten gleichzeitig.", fr = "Ayez 100 soldats à la fois.", es = "Ten 100 soldados a la vez.", zh-Hans = "同时拥有100名士兵。", ru = "Имейте 100 солдат одновременно." }
+
+[features]
+singleplayer = true
+bots = true
+local_players = 4
+local_modes = ["split"]
+online_players = 8
+online_native = false
+resilient = true
+ladder = true
+leaderboards = "n/a"
+input = ["keyboard", "mouse", "controller", "touch"]
+offline = true
+mods = true
+warp = true
+warp_online = true
+vanilla = true
+view_toggle = "n/a"
+archon = true
+coop_campaign = "stock"
+common_settings = true
+glyphs = true
+accounts_per_seat = true
+sync = ["settings", "progress", "saves"]
+friends = true
+replays = true
+achievements = true
+spectators = true
+replay_resume = true
+translations = ["en", "de", "fr", "es", "zh-Hans", "ru"]
+bot_training = "n/a"
+unsupported_reason = { online_native = "The original plays only by exact simulation lockstep (and the History Edition only over Ubisoft's services); a clean-room engine cannot stay in sync with it.", online_players = "8 players is the original game's limit.", leaderboards = "Rankings come from the 1 vs 1 ladder.", bot_training = "Training bots is out of reach for a full RTS AI." }
+
+[[data]]
+id = "game"
+label = "The Settlers IV game files (History Edition or Gold Edition)"
+description = "An installed copy of The Settlers IV: the History Edition from Ubisoft Connect or the Gold Edition from GOG. Wusel Engine reads its files where they are; nothing is copied."
+files = ["Gfx/0.gfx"]
+# What Wusel Engine reads (Send to my other devices / copy_to copy only this; Warpzone 0.3.28).
+# The HD patch under Plugins/ (5 GB, with a gfx folder of its own) is left out.
+copy = ["Config", "GameData", "Gfx", "Map", "Menu", "Script", "Snd", "Txt", "Video", "VideoEN", "VideoFR", "S4_Main.exe", "game.lib", "gfx.lib", "!Plugins"]
+gog = ["Settlers 4 Gold", "GOG Games/Settlers 4 Gold"]
+buy = [{ label = "Ubisoft Store", url = "https://store.ubisoft.com/" }, { label = "GOG.com", url = "https://www.gog.com/en/game/the_settlers_4_gold_edition" }]
