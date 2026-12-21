@@ -10,8 +10,15 @@ ver=${tag#v}
 name="libwarpzone-$ver-$target"
 dest=target/libwarpzone
 rm -rf "$dest" && mkdir -p "$dest"
-curl -fsSL -o "$dest/$name.tar.gz" "https://github.com/warpzone-gg/warpzone/releases/download/$tag/$name.tar.gz"
-tar -xzf "$dest/$name.tar.gz" -C "$dest"
+base="https://github.com/warpzone-gg/warpzone/releases/download/$tag"
+case $target in
+  *-windows-gnu)
+    curl -fsSL -o "$dest/$name.zip" "$base/$name.zip"
+    unzip -q "$dest/$name.zip" -d "$dest" ;;
+  *)
+    curl -fsSL -o "$dest/$name.tar.gz" "$base/$name.tar.gz"
+    tar -xzf "$dest/$name.tar.gz" -C "$dest" ;;
+esac
 src="$dest/$name"
 [ -d "$src" ] || src="$dest"
 for f in libwarpzone.so warpzone.dll; do
