@@ -10,7 +10,7 @@ use crate::State;
 use crate::animals::Species;
 use crate::geometry::{Dir, MAX_SIZE, Pt, Size};
 use crate::ground::{Ground, Land, Resource, ResourceKind, S2Ground};
-use crate::nature::{Decoration, Granite, Picture};
+use crate::nature::{Decoration, Picture};
 use crate::object::Kind;
 use crate::player::Player;
 use crate::rng::Rng;
@@ -157,7 +157,7 @@ impl State {
                 self.plant_tree(p, kind, 3);
             }
             MapObject::Granite { kind, size } => {
-                self.place(p, Kind::Granite(Granite { kind, size }));
+                self.place_granite(p, kind, size);
             }
             MapObject::Decoration { picture, blocks } => {
                 const STRANDED_SHIP: Picture = Picture { archive: 1, index: 0 };

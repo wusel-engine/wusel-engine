@@ -50,27 +50,31 @@ pub const ECONOMY: [BuildingType; 24] = {
     ]
 };
 
+fn sites(state: &State, player: u8, military: bool) -> usize {
+    let sites = &state.players[usize::from(player)].sites;
+    sites.iter().filter(|&&site| state.site(site).typ.is_military() == military).count()
+}
+
 /// Orders the buildings of a list one after the other.
 #[derive(Clone, Debug)]
 pub struct Economy {
     pub player: u8,
     pub list: Vec<BuildingType>,
+    /// Sites at the same time, military ones not counted.
+    pub sites: usize,
     next: usize,
     /// Those there was no place for.
     pub left_out: Vec<BuildingType>,
 }
 
 impl Economy {
-    /// Sites at the same time.
-    const SITES: usize = 3;
-
     pub fn new(player: u8) -> Self {
-        Self { player, list: ECONOMY.to_vec(), next: 0, left_out: Vec::new() }
+        Self { player, list: ECONOMY.to_vec(), sites: 3, next: 0, left_out: Vec::new() }
     }
 
     /// Call it now and then: orders something as long as there are not many sites.
     pub fn go_on(&mut self, state: &mut State) {
-        while self.next < self.list.len() && state.players[usize::from(self.player)].sites.len() < Self::SITES {
+        while self.next < self.list.len() && sites(state, self.player, false) < self.sites {
             let typ = self.list[self.next];
             self.next += 1;
             if build_near_headquarters(state, self.player, typ).is_none() {
@@ -88,7 +92,7 @@ pub struct Campaign {
 }
 
 impl Campaign {
-    /// Sites at the same time.
+    /// Military sites at the same time.
     const SITES: usize = 2;
     /// Places looked at in one go.
     const PLACES: usize = 40;
@@ -99,7 +103,7 @@ impl Campaign {
     pub fn go_on(self, state: &mut State) {
         self.connect_captured(state);
         // More buildings only where the enemy is still out of reach: they all take soldiers.
-        if !self.attack(state) && state.players[usize::from(self.player)].sites.len() < Self::SITES {
+        if !self.attack(state) && sites(state, self.player, true) < Self::SITES {
             self.advance(state);
         }
     }

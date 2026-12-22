@@ -10,6 +10,7 @@ use wusel_s2::commands::{Command, ShipOrder, TempleMode};
 use wusel_s2::data::{
     BUILDINGS, BuildingType, DISTRIBUTION, GOODS, Good, JOBS, Job, MILITARY_SCALE, Nation, Quality, TOOLS, TRANSPORT_GROUPS,
 };
+use wusel_s2::figures::soldier::Task;
 use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Surface};
 use wusel_s2::notes::{Message, Note};
@@ -233,9 +234,47 @@ impl Player {
         let at = self.thing(state, |k| {
             matches!(k, Kind::Building(b) if b.node.player != number && (b.typ.is_military() || b.typ.is_warehouse()))
         });
-        let can = if SIZE.contains(at) { state.attackers_for(&mut Finder::default(), number, at) } else { 0 };
-        let soldiers = if self.often(60) { can } else { self.dice.rand(20) };
-        Command::Attack { at, soldiers, strong: self.often(50) }
+        let mut finder = Finder::default();
+        let targets = state.attack_targets(&mut finder, number);
+        let at = if targets.is_empty() || self.often(30) { at } else { self.one(&targets).at };
+        // Over land or over sea, as it goes; sometimes the wrong way.
+        let mut can = [0; 2];
+        if SIZE.contains(at) {
+            can = [state.attackers_for(&mut finder, number, at), state.sea_attackers_for(&mut finder, number, at)];
+        }
+        let by_sea = if can[0] == 0 || can[1] == 0 { can[1] > 0 } else { self.often(50) };
+        let by_sea = by_sea != self.often(5);
+        let soldiers = if self.often(60) { can[usize::from(by_sea)] } else { self.dice.rand(20) };
+        let strong = self.often(50);
+        if by_sea { Command::SeaAttack { at, soldiers, strong } } else { Command::Attack { at, soldiers, strong } }
+    }
+
+    /// What a computer player may ask at any time, about any place.
+    fn ask(&mut self, state: &State, finder: &mut Finder) {
+        let (number, at) = (self.number, SIZE.point(self.dice.rand(SIZE.count() as u32) as usize));
+        let (typ, good) = (self.one(&BuildingType::ALL), self.one(&Good::ALL));
+        let places = state.places_for(number, typ, at, 6);
+        assert!(places.iter().all(|&p| state.may_build(number, typ, p).is_ok()));
+        let _ = (state.work_near(typ, number, at), state.has_near(number, typ, at, 9), state.free_land_near(typ, at));
+        let _ = (state.goods_wanted(number, good), state.goods_in_warehouses(number, good));
+        let nodes = state.nodes_for_roads(number);
+        let own = usize::from(number);
+        let flag = Some(self.flag(state)).filter(|&p| SIZE.contains(p)).and_then(|p| state.flag_at(p));
+        if let Some(flag) = flag.filter(|&f| state.node(f).player == number) {
+            for junction in state.junctions(finder, flag, 9, 60) {
+                assert!(junction.route.len() < 2 || nodes[state.world.index(state.pos(junction.flag))]);
+            }
+            let nearest = state.nearest_warehouse(&mut finder.road, number, flag, |_, _| true, true, true, None);
+            assert!(nearest.is_none_or(|(warehouse, _)| state.players[own].warehouses.contains(&warehouse)));
+        }
+        for target in state.attack_targets(finder, number) {
+            assert_eq!(target.by_land.soldiers, state.attackers_for(finder, number, target.at));
+            assert_eq!(target.by_sea.soldiers, state.sea_attackers_for(finder, number, target.at));
+        }
+        for &harbor in &state.players[own].harbors {
+            assert!(state.colonies_from(harbor).iter().all(|&place| state.harbor_place_is_free(place, number)));
+        }
+        let _ = (state.sea_force(finder, number, 1), state.harbor_places_near(at, 10));
     }
 
     fn route(&mut self, state: &mut State, from: Pt, boats: bool) -> Vec<Dir> {
@@ -462,6 +501,9 @@ fn watch(state: &State, seen: &mut Vec<String>) {
 #[derive(Debug, Default)]
 struct War {
     attacks: u32,
+    sea_attacks: u32,
+    /// Soldiers who went ashore.
+    landed: u32,
     fights: u32,
     captured: u32,
     destroyed: u32,
@@ -526,7 +568,7 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>, war: &mut War) -> u32 {
         ..Settings::default()
     };
     let mut setup = nations.map(PlayerSetup::human);
-    if dice.rand(2) == 0 {
+    if dice.rand(if warlike { 4 } else { 2 }) == 0 {
         // Allies who can trade.
         setup[0].team = Some(1);
         setup[1 + dice.rand(2) as usize].team = Some(1);
@@ -573,8 +615,13 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>, war: &mut War) -> u32 {
     // A second game, loaded from the first now and then, gets the same orders.
     let mut twin = state.clone();
     let mut fights = Vec::new();
+    let mut finder = Finder::default();
+    let mut landed = Vec::new();
     for frame in 0..frames {
         for player in &mut players {
+            if frame % 300 == 7 * u32::from(player.number) {
+                player.ask(&state, &mut finder);
+            }
             if player.often(4) {
                 let command = player.order(&mut state);
                 let answer = state.command(player.number, &command);
@@ -587,6 +634,9 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>, war: &mut War) -> u32 {
                 }
                 if let (true, Command::Attack { .. }) = (answer.is_ok(), &command) {
                     war.attacks += 1;
+                }
+                if let (true, Command::SeaAttack { .. }) = (answer.is_ok(), &command) {
+                    war.sea_attacks += 1;
                 }
                 last.push((frame, player.number, command));
                 sound(&state, seed, &last);
@@ -620,6 +670,12 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>, war: &mut War) -> u32 {
             }
         }
         if frame % 20 == 0 {
+            for (id, _) in state.objects() {
+                let ashore = state.mission(id).is_some_and(|m| matches!(&m.task, Task::Attack(a) if a.ship.is_some()));
+                if ashore && !landed.contains(&id) {
+                    landed.push(id);
+                }
+            }
             watch(&state, seen);
             sound(&state, seed, &last);
         }
@@ -629,6 +685,7 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>, war: &mut War) -> u32 {
         }
     }
     war.fights += fights.len() as u32;
+    war.landed += landed.len() as u32;
     println!("seed {seed}: {done} orders carried out, {refused} refused, {} objects", state.objects().count());
     done
 }
@@ -650,7 +707,8 @@ fn plays(part: u64) {
     println!("{war:?}");
     assert!(seen.len() >= 5, "hardly anybody works: {seen:?}");
     // It may happen that nobody has two harbours and a ship in the same sea, but not every time.
-    assert!(done.len() < 8 || seen.iter().any(|s| s == "TransportSailing"), "no ship was needed: {seen:?}");
+    // (A goal can be gone again before the ship sails.)
+    assert!(done.len() < 8 || seen.iter().any(|s| s == "TransportLoading"), "no ship was needed: {seen:?}");
     // Some give up early, but not all of them.
     let enough = done.iter().filter(|&&n| n > frames / 100).count();
     assert!(war.attacks > 0 && war.fights > 0, "nobody fights: {war:?}");

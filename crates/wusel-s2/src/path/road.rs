@@ -49,8 +49,10 @@ pub struct RoadFinder {
     /// By slot of the object.
     nodes: Vec<Option<Node>>,
     /// Unsorted, as in Return to the Roots: the first of the best is taken, and the last
-    /// one moves to its place. That decides between ways of equal length.
-    todo: Vec<ObjId>,
+    /// one moves to its place. That decides between ways of equal length. The estimate of the
+    /// whole way stands next to each, because the search for the best one takes most of the
+    /// time.
+    todo: Vec<(u32, ObjId)>,
     visit: u32,
 }
 
@@ -123,7 +125,7 @@ impl RoadFinder {
 
     fn reach(&mut self, id: ObjId, prev: Option<ObjId>, first: Next, cost: u32, rest: u32) {
         self.nodes[id.slot()] = Some(Node { visited: self.visit, id, prev, first, cost, rest });
-        self.todo.push(id);
+        self.todo.push((cost + rest, id));
     }
 
     fn offer(&mut self, from: ObjId, to: ObjId, by: Next, cost: u32, rest: impl Fn() -> u32) {
@@ -133,6 +135,10 @@ impl RoadFinder {
                     node.cost = cost;
                     node.prev = Some(from);
                     node.first = by;
+                    let estimate = cost + node.rest;
+                    if let Some(waiting) = self.todo.iter_mut().find(|(_, id)| *id == to) {
+                        waiting.0 = estimate;
+                    }
                 }
             }
             _ => self.reach(to, Some(from), by, cost, rest()),
@@ -140,9 +146,8 @@ impl RoadFinder {
     }
 
     fn next(&mut self) -> Option<ObjId> {
-        let estimate = |id: &ObjId| self.nodes[id.slot()].map_or(u32::MAX, |n| n.cost + n.rest);
-        let (best, _) = self.todo.iter().enumerate().min_by_key(|(_, id)| estimate(id))?;
-        Some(self.todo.swap_remove(best))
+        let (best, _) = self.todo.iter().enumerate().min_by_key(|(_, (estimate, _))| *estimate)?;
+        Some(self.todo.swap_remove(best).1)
     }
 
     /// Goes back from the goal to the first step.
