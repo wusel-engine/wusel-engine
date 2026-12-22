@@ -91,11 +91,15 @@ pub(super) fn open(w: &mut World<'_>, id: BuildingId) {
 /// they should not even come.
 pub(crate) fn still_needed(w: &World<'_>, id: BuildingId, stack: u8, good: Good) -> i32 {
     let Some((b, stock)) = state(w, id) else { return -1 };
+    let used = used_for(w, b, stock, stack);
+    if used.is_some_and(|u| u.0 != good) {
+        return 0;
+    }
     let coming: i32 = stock.coming.iter().flatten().filter(|c| c.0 == good).map(|c| c.1 as i32).sum();
     let wanted = if accepts(w, id, good) { MANY } else { 0 } - coming;
-    match used_for(w, b, stock, stack) {
-        Some((used_for, _)) if used_for == good => wanted,
-        Some(_) => 0,
+    match used {
+        Some(_) => wanted,
+        None if wanted == 0 => 0,
         None => {
             // stacks that are begun come first
             let begun = (0..stock.coming.len() as u8).any(|other| {

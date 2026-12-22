@@ -15,7 +15,7 @@
 
 use crate::arena::{BuildingId, Key, MovableId, Slots};
 use crate::building::tower;
-use crate::geo::{Circle, Dir, Pos, rings};
+use crate::geo::{Dir, Pos, rings};
 use crate::kinds::{Arm, Good, HEALTH_UNIT, MovableKind, People};
 use crate::magic::Influence;
 use crate::movable::route::Route;
@@ -311,41 +311,7 @@ impl World<'_> {
         }
     }
 
-    // --- healing: for the healer in the hospital ---
-
-    /// Wounded, and free to go to a hospital.
-    pub fn needs_treatment(&self, id: MovableId) -> bool {
-        self.s.movables.get(id).is_some_and(|m| m.is_wounded() && m.visible && units::obeys(m))
-    }
-
-    /// Whether somebody is on the way to a healer.
-    pub fn goes_to_treatment(&self, id: MovableId) -> bool {
-        self.s.movables.get(id).is_some_and(units::goes_to_healer)
-    }
-
-    /// The one of the player's people around `center` who needs a healer most
-    /// and goes to none yet.
-    pub fn worst_wounded(&self, player: u8, center: Pos, radius: i32) -> Option<MovableId> {
-        let wounded = |p: Pos| {
-            let m = self.movable_at(p).filter(|m| m.player == player)?;
-            (self.needs_treatment(m.id) && !self.goes_to_treatment(m.id)).then_some((m.health, m.id))
-        };
-        Circle::new(center, radius).places().filter_map(wounded).min().map(|(_, id)| id)
-    }
-
-    /// Calls somebody who is wounded to a healer who waits at `place`. New
-    /// orders make them forget it.
-    #[allow(dead_code)] // for the healer of part 2a
-    pub(crate) fn call_to_treatment(&mut self, id: MovableId, place: Pos) -> bool {
-        let called = self.needs_treatment(id) && !self.goes_to_treatment(id);
-        if called {
-            units::send_to_healer(self, id, place);
-        }
-        called
-    }
-
     /// Makes somebody healthy again.
-    #[allow(dead_code)] // for the healer of part 2a
     pub(crate) fn heal(&mut self, id: MovableId) {
         if let Some(m) = self.s.movables.get_mut(id) {
             m.health = m.kind.health();

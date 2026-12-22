@@ -9,11 +9,13 @@ use wusel_formats_s3::map::MapFile;
 use wusel_s3::building::Part;
 use wusel_s3::geo::at;
 use wusel_s3::ground::Standing;
-use wusel_s3::kinds::{BuildingKind, Good, MovableKind, SoldierClass};
+use wusel_s3::kinds::{BuildingKind, Good, MovableKind, People, SoldierClass};
 use wusel_s3::load::{Setup, start};
 use wusel_s3::notify::Notice;
+use wusel_s3::opening::{self, Settlement};
 use wusel_s3::state::State;
-use wusel_s3::{battle, opening};
+use wusel_s3::timer::SLICE;
+use wusel_s3::battle;
 
 fn maps() -> Option<Vec<PathBuf>> {
     let Some(folder) = std::env::var_os(DATA_VARIABLE) else {
@@ -217,4 +219,56 @@ fn a_battle_runs_the_same_twice() {
     let kills: Vec<u32> = a.0.players.iter().map(|p| p.statistics.kills).collect();
     println!("killed {kills:?}, {} towers conquered, {} movables", a.2, a.0.movables.len());
     assert!(kills.iter().sum::<u32>() > 500 && a.2 > 0, "{kills:?}, {} towers conquered", a.2);
+}
+
+const MINUTE: u32 = 60_000 / SLICE;
+
+/// Lets everybody build and work for some minutes.
+fn settle(state: &mut State, settlements: &mut [Settlement], minutes: std::ops::Range<u32>) {
+    for minute in minutes {
+        for tick in 0..MINUTE {
+            if (tick * SLICE).is_multiple_of(Settlement::PERIOD) {
+                settlements.iter_mut().for_each(|s| s.turn(state));
+            }
+            state.step();
+        }
+        check(state, &format!("minute {minute}"));
+    }
+}
+
+/// The four peoples build everything they know. It has to work together, from
+/// the tree to the sword, and go on the same way after loading.
+#[test]
+fn a_whole_economy() {
+    let Some(maps) = maps() else { return };
+    let path = maps.iter().find(|p| p.ends_with("Krakula.map")).expect("a map of the game");
+    let mut setup = Setup::of_map(&MapFile::open(path).unwrap()).unwrap();
+    for (seat, people) in setup.seats.iter_mut().flatten().zip(People::ALL.iter().copied()) {
+        seat.people = people;
+    }
+    let (mut state, _) = start(&MapFile::open(path).unwrap(), &setup).unwrap();
+    let players = state.players.iter().enumerate();
+    let mut settlements: Vec<_> = players.map(|(i, p)| Settlement::new(i as u8, p.people)).collect();
+    settle(&mut state, &mut settlements, 0..30);
+    let (mut loaded, mut others) = (State::load(&state.save()).unwrap(), settlements.clone());
+    std::thread::scope(|s| {
+        s.spawn(|| settle(&mut loaded, &mut others, 30..45));
+        settle(&mut state, &mut settlements, 30..45);
+    });
+    assert_eq!(state.hash(), loaded.hash());
+
+    let made = |goods: &[Good]| -> u32 {
+        let all = state.players.iter().flat_map(|p| goods.iter().map(|g| p.statistics.produced[g.index()]));
+        all.sum()
+    };
+    use Good::*;
+    let raw = [Trunk, Stone, Coal, IronOre, GoldOre, Crop, Water, Fish];
+    for good in raw.into_iter().chain([Plank, Flour, Bread, Pig, Meat, Iron, Gold]) {
+        assert!(made(&[good]) > 0, "no {good:?}");
+    }
+    assert!(made(&Good::TOOLS) > 0, "no tools");
+    assert!(made(&Good::WEAPONS) > 0, "no weapons");
+    for player in &state.players {
+        assert!(player.statistics.produced[Iron.index()] > 5, "{:?}", player.people);
+    }
 }

@@ -123,8 +123,8 @@ pub fn put_down(good: Good) -> Node {
 /// Lets go of whatever is in the hands. A tool or a bucket is just gone.
 pub(super) fn let_go(w: W, id: MovableId) {
     let Some(m) = w.s.movables.get_mut(id) else { return };
-    let pos = m.pos;
-    if let Some(good) = m.carries.take().filter(|g| g.is_droppable()) {
+    let (pos, kind) = (m.pos, m.kind);
+    if let Some(good) = m.carries.take().filter(|&g| g.is_droppable() && !kind.works_with(g)) {
         w.drop_good_near(pos, good);
     }
 }
@@ -328,7 +328,8 @@ pub fn go_to_while(
         test(move |w, id| {
             let Some(to) = to(w, id) else { return false };
             let pos = me(w, id).pos;
-            let path = plan_to(w, id, pos, to);
+            // whoever is there already has no step to go
+            let path = if pos == to { Some(Path::new(Vec::new())) } else { plan_to(w, id, pos, to) };
             let found = path.is_some();
             me_mut(w, id).path = path;
             found

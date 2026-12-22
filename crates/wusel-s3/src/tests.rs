@@ -17,6 +17,8 @@ use crate::player::Player;
 use crate::state::{LoadError, Options, State, World};
 
 mod magic;
+mod specialists;
+mod trades;
 mod war;
 
 const SIZE: i32 = 160;
@@ -85,6 +87,9 @@ fn check(s: &mut State) {
             let p = w.place(t);
             assert_eq!(w.partition(home).expect("a partition for every tile").player, w.g.owner(p), "{p:?}");
             tiles += usize::from(home == NOBODY);
+            if w.g.is_marked(p) {
+                assert!(w.s.movables.iter().any(|m| m.marked == Some(p)), "nobody goes to {p:?}");
+            }
         }
         assert_eq!(w.partition(NOBODY).unwrap().tiles as usize, tiles);
         for (_, o) in w.s.economy.offers.iter() {
@@ -595,7 +600,9 @@ fn varied_land(seed: u64) -> State {
         let p = at(rng.below(SIZE as u32) as i32, rng.below(SIZE as u32) as i32);
         if i % 5 == 0 { land.put_stone(p, 6) } else { land.put_tree(p) };
     }
-    let players = vec![Player::new(People::Roman, 0), Player::new(People::Egyptian, 1)];
+    // all pairs of peoples come up
+    let people = |n: u64| People::ALL[(n % 4) as usize];
+    let players = vec![Player::new(people(seed), 0), Player::new(people(seed + 1 + seed / 4), 1)];
     let mut s = State::new(land, players, Options { players_lose: false, ..Default::default() }, seed);
     s.with(|w| {
         for (player, p) in [(0, at(45, 60)), (1, at(100, 80))] {
@@ -613,6 +620,10 @@ fn varied_land(seed: u64) -> State {
                 .flat_map(|g| std::iter::repeat_n(g, 16))
             {
                 w.drop_good_near(place.plus((0, 14)), good);
+            }
+            // something for every workshop to begin with
+            for good in Good::droppable().iter().flat_map(|&g| std::iter::repeat_n(g, 4)) {
+                w.drop_good_near(place.plus((0, 18)), good);
             }
             for kind in [MovableKind::Bearer; 25].into_iter().chain([MovableKind::Swordsman1; 5]) {
                 let free = |q: &Pos| w.g.standing(*q) == Standing::Nobody && !w.g.is_blocked(*q);
@@ -638,7 +649,7 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
     let building = any(rng, &buildings);
     let good = any(rng, Good::ALL);
     let units: Vec<MovableId> = s.movables.ids::<MovableId>().into_iter().filter(|_| rng.chance(1, 10)).collect();
-    let command = match rng.below(40) {
+    let command = match rng.below(48) {
         0..12 => Command::Build { kind: any(rng, BuildingKind::ALL), at },
         12 => Command::DestroyBuilding { building },
         13..16 => {
@@ -650,7 +661,10 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
         24 => Command::DestroyMovables { movables: units.into_iter().take(2).collect() },
         25..28 => Command::Convert {
             from: any(rng, &[MovableKind::Bearer, MovableKind::Pioneer]),
-            to: any(rng, &[MovableKind::Pioneer, MovableKind::Geologist, MovableKind::Bearer]),
+            to: any(
+                rng,
+                &[MovableKind::Pioneer, MovableKind::Geologist, MovableKind::Thief, MovableKind::Bearer],
+            ),
             count: 2,
             at,
         },
@@ -663,6 +677,7 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
         30..34 => Command::SetStock { at, building: rng.chance(1, 2).then_some(building), good, accept: rng.chance(1, 2) },
         34 => Command::OrderGoods { at, good, amount: rng.below(200) },
         35 => Command::SetProductionShare { at, good, share: rng.below(2000) },
+        36..42 => Command::Work { movables: units, at: rng.chance(3, 4).then(|| place(rng, 80)) },
         _ => Command::SetProfessionLimit {
             at,
             kind: any(rng, MovableKind::ALL),
@@ -673,7 +688,6 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
     (player, command)
 }
 
-/// Ten minutes with about two random commands a second.
 /// After all the orders: with the usual settings, people and goods, every site
 /// that can be reached is finished.
 fn recover(s: &mut State, seed: u64) {
@@ -734,6 +748,18 @@ fn chaos(seed: u64) {
     let mut war = (seed >= 10000).then(|| war::arm(&mut s));
     let mut rng = crate::rng::Rng::new(seed + 100);
     let mut done = 0;
+    // some workshops are there from the beginning
+    for i in 0..60 {
+        let player = i % 2;
+        let around = s.players[player as usize].start;
+        let p = around.plus((rng.range(-30, 30), rng.range(-30, 30)));
+        let kind = BuildingKind::ALL[rng.below(BuildingKind::ALL.len() as u32) as usize];
+        s.with(|w| {
+            if !kind.is_military() && w.can_build(player, kind, p) {
+                w.add_building(player, kind, p, true);
+            }
+        });
+    }
     for second in 0..600 {
         for _ in 0..2 {
             let (player, command) = random_command(&s, &mut rng);
@@ -741,6 +767,12 @@ fn chaos(seed: u64) {
         }
         if let Some(war) = &mut war {
             war.turn(&mut s, &mut rng);
+        }
+        // somebody is hurt
+        let units: Vec<_> = s.movables.iter().filter(|m| m.kind.is_attackable()).map(|m| m.id).collect();
+        let hurt = units.get(rng.below(1 + units.len() as u32) as usize);
+        if let Some(m) = hurt.and_then(|&id| s.movables.get_mut(id)) {
+            m.health = m.health / 2 + 1;
         }
         // towers of others come and go
         if second % 100 == 99 {
@@ -766,7 +798,10 @@ fn chaos(seed: u64) {
         }
     }
     let finished = s.notices.iter().filter(|n| matches!(n, Notice::BuildingFinished { .. })).count();
-    println!("{seed}: {done} commands, {finished} buildings finished, {} movables", s.movables.len());
+    let made = |good: &Good| s.players.iter().map(|p| p.statistics.produced[good.index()]).sum::<u32>();
+    let goods = Good::ALL.iter().filter(|g| made(g) > 0);
+    let made: Vec<_> = goods.map(|g| format!("{} {}", made(g), g.name())).collect();
+    println!("{seed}: {done} commands, {finished} buildings finished, {} movables, {made:?}", s.movables.len());
     if let Some(war) = war {
         war.end(&mut s);
     }

@@ -80,21 +80,23 @@ impl Default for Production {
 }
 
 impl Production {
-    fn draw_order(orders: &mut Shares<Good>, rng: &mut Rng) -> Option<Good> {
-        let good = orders.draw(rng)?;
-        orders.set(good, orders.get(good) - 1);
+    /// Orders are made from the top of the list to its end, as the game's
+    /// manual says; JSettlers draws one of them.
+    fn next_order(orders: &mut Shares<Good>) -> Option<Good> {
+        let (good, amount) = orders.iter().find(|o| o.1 > 0)?;
+        orders.set(good, amount - 1);
         Some(good)
     }
 
     /// The next weapon to make: ordered ones first, then by share.
     pub fn next_weapon(&mut self, rng: &mut Rng) -> Option<Good> {
-        Self::draw_order(&mut self.weapon_orders, rng).or_else(|| self.weapon_shares.draw(rng))
+        Self::next_order(&mut self.weapon_orders).or_else(|| self.weapon_shares.draw(rng))
     }
 
     /// The next ordered tool. Without orders, a smith makes what is missing
     /// (`World::next_missing_tool`) and then goes by share.
-    pub fn next_ordered_tool(&mut self, rng: &mut Rng) -> Option<Good> {
-        Self::draw_order(&mut self.tool_orders, rng)
+    pub fn next_ordered_tool(&mut self) -> Option<Good> {
+        Self::next_order(&mut self.tool_orders)
     }
 
     pub fn next_tool_by_share(&self, rng: &mut Rng) -> Option<Good> {
@@ -363,7 +365,9 @@ mod tests {
         assert_eq!((p.next_weapon(&mut rng), p.next_weapon(&mut rng)), (Some(Good::Spear), Some(Good::Spear)));
         assert_eq!(p.ordered(Good::Spear), 0);
         assert!(p.next_weapon(&mut rng).is_some());
-        assert_eq!((p.next_ordered_tool(&mut rng), p.next_ordered_tool(&mut rng)), (Some(Good::Saw), None));
+        assert!(p.order(Good::Hammer, 2));
+        let made: Vec<_> = std::iter::from_fn(|| p.next_ordered_tool()).collect();
+        assert_eq!(made, [Good::Hammer, Good::Hammer, Good::Saw], "from top to bottom");
         assert_eq!(p.next_tool_by_share(&mut rng), None);
     }
 

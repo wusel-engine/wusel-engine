@@ -14,6 +14,7 @@ use crate::geo::Pos;
 use crate::kinds::{Arm, BuildingKind, Good, MovableKind, Priority};
 use crate::magic::Spell;
 use crate::movable::mage::send_to_cast;
+use crate::movable::specialists;
 use crate::movable::units::{self, Mode};
 use crate::search::Goal;
 use crate::state::World;
@@ -52,6 +53,9 @@ pub enum Command {
     /// Least carriers, or most diggers or bricklayers, in percent of all
     /// workers or as a number.
     SetProfessionLimit { at: Pos, kind: MovableKind, relative: bool, target: i32 },
+    /// Geologists, pioneers and thieves go to a place and work around it;
+    /// `None`: where they are. Any other order ends their work.
+    Work { movables: Vec<MovableId>, at: Option<Pos> },
     /// As `Move`, which is [`Mode::Attack`], in another way.
     MoveAs { movables: Vec<MovableId>, to: Pos, mode: Mode },
     /// Units go there after the places they were sent to before.
@@ -176,6 +180,26 @@ impl World<'_> {
                 let professions = &mut self.own_partition(player, at)?.settings.professions;
                 ok(professions.set_relative(kind, relative) && professions.set(kind, target, false))
             }
+            Command::Work { movables, at } => {
+                if at.is_some_and(|at| !self.g.inside(at)) {
+                    return Err(E::BadPlace);
+                }
+                let mut units = self.own_units(player, movables)?;
+                units.retain(|&id| self.s.movables.get(id).is_some_and(|m| m.kind.is_specialist()));
+                if units.is_empty() {
+                    return Err(E::NoMovable);
+                }
+                if let Some(at) = *at {
+                    self.send_units(&units, at, specialists::send_to_work);
+                    return Ok(());
+                }
+                for id in units {
+                    if let Some(at) = self.s.movables.get(id).map(|m| m.pos) {
+                        specialists::send_to_work(self, id, at);
+                    }
+                }
+                Ok(())
+            }
             Command::MoveAs { movables, to, mode } => {
                 self.order_units(player, movables, *to, |w, id, p| units::send_as(w, id, p, *mode))
             }
@@ -264,19 +288,27 @@ impl World<'_> {
             return Err(E::BadPlace);
         }
         let units = self.own_units(player, movables)?;
-        const FARTHEST: i32 = 100;
-        let places = (0..FARTHEST).flat_map(|r| crate::geo::rings(to, r, r));
-        let mut places = places.filter(|p| (p.x - to.x) % 2 == 0 && (p.y - to.y) % 2 == 0);
-        for id in units {
-            let Some(m) = self.s.movables.get(id) else { continue };
-            let who = m.walker();
-            let place = places.find(|&p| {
-                !who.is_blocked(&*self.g, p) && self.g.connected(who.pos, p, who.ship)
-            });
-            let Some(place) = place else { break };
-            send(self, id, place);
-        }
+        self.send_units(&units, to, send);
         Ok(())
+    }
+
+    /// The same for units that are chosen already. Those who cannot get there
+    /// stay where they are.
+    fn send_units(&mut self, units: &[MovableId], to: Pos, send: impl Fn(&mut Self, MovableId, Pos)) {
+        const FARTHEST: i32 = 100;
+        let mut left = units.to_vec();
+        for p in crate::geo::rings(to, 0, FARTHEST).filter(|p| (p.x - to.x) % 2 == 0 && (p.y - to.y) % 2 == 0) {
+            let can_go = |&id: &MovableId| {
+                let Some(who) = self.s.movables.get(id).map(|m| m.walker()) else { return false };
+                !who.is_blocked(&*self.g, p) && self.g.connected(who.pos, p, who.ship)
+            };
+            if let Some(i) = left.iter().position(can_go) {
+                send(self, left.remove(i), p);
+            }
+            if left.is_empty() {
+                break;
+            }
+        }
     }
 
     fn convert(
@@ -305,6 +337,8 @@ impl World<'_> {
             .iter()
             .filter(|m| m.player == player && m.kind == from)
             .filter(|m| from != Bearer || self.partition_at(m.pos) == home)
+            // a carrier could not live anywhere else
+            .filter(|m| self.g.owner(m.pos) == Some(player))
             .map(|m| (m.pos.square(at), m.id))
             .collect();
         found.sort();

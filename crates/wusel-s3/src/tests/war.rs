@@ -423,27 +423,6 @@ fn weapons_make_soldiers() {
 }
 
 #[test]
-fn the_wounded_are_healed() {
-    let mut s = village();
-    let ids = s.with(|w| people(w, 0, Swordsman1, 3, at(60, 60))).unwrap();
-    s.with(|w| {
-        assert_eq!(w.worst_wounded(0, at(60, 60), 10), None);
-        for (&id, strength) in ids.iter().zip([1000, 60_000, 20_000]) {
-            w.hit_movable(id, Hit { strength, player: 1, from: at(60, 61), by: None });
-        }
-        assert_eq!(w.worst_wounded(0, at(60, 60), 10), Some(ids[1]));
-        assert!(w.call_to_treatment(ids[1], at(70, 70)) && !w.call_to_treatment(ids[1], at(70, 70)));
-        assert_eq!(w.worst_wounded(0, at(60, 60), 10), Some(ids[2]));
-    });
-    assert!(run_until(&mut s, 30, |s| s.movables.get(ids[1]).unwrap().pos == at(70, 70)));
-    s.with(|w| {
-        assert!(w.goes_to_treatment(ids[1]));
-        w.heal(ids[1]);
-        assert!(!w.needs_treatment(ids[1]) && !w.goes_to_treatment(ids[1]));
-    });
-}
-
-#[test]
 fn one_team_wins() {
     let mut s = meadow(|_| Tile::default());
     s.options.players_lose = true;

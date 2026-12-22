@@ -13,7 +13,8 @@
 //! |---|---|---|
 //! | [`residence`] | residences | complete |
 //! | [`stock`] | storage areas | complete |
-//! | [`mine`] | mines | the building; the miner comes with part 2a |
+//! | [`mine`] | mines | complete |
+//! | [`farm`] | pig and donkey farms | complete |
 //! | [`tower`] | towers and castles | complete |
 //! | [`barrack`] | barracks | complete |
 //! | [`temple`] | temples | complete |
@@ -21,16 +22,19 @@
 //! | [`harbor`] | harbours, dockyards | part 2c |
 //!
 //! Buildings in which one worker does all the work need nothing of their own:
-//! see [`crate::movable::trades`].
+//! see [`crate::movable::trades`] and [`crate::movable::crafts`]. Why a
+//! building stands still is found out in [`status`].
 //!
 //! A part is called by `finished` (the building stands), `turn` (its time
 //! has come) and `removed`.
 
 pub mod barrack;
+pub mod farm;
 pub mod harbor;
 pub mod market;
 pub mod mine;
 pub mod residence;
+pub mod status;
 pub mod stock;
 pub mod temple;
 pub mod tower;
@@ -81,6 +85,7 @@ pub enum Part {
     Market(market::Market),
     Harbor(harbor::Harbor),
     Dockyard(harbor::Dockyard),
+    Farm(farm::Farm),
 }
 
 impl Part {
@@ -94,6 +99,7 @@ impl Part {
             K::MarketPlace => Part::Market(Default::default()),
             K::Harbor => Part::Harbor(Default::default()),
             K::Dockyard => Part::Dockyard(Default::default()),
+            K::PigFarm | K::DonkeyFarm => Part::Farm(Default::default()),
             _ if kind.is_mine() => Part::Mine(Default::default()),
             _ if kind.is_military() => Part::Tower(Default::default()),
             _ => Part::None,
@@ -205,7 +211,7 @@ fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
         Part::Temple(_) => temple::finished(w, id),
         Part::Market(_) => market::finished(w, id),
         Part::Harbor(_) => harbor::finished(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Barrack(_) | Part::Dockyard(_) => None,
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) | Part::Dockyard(_) => None,
     }
 }
 
@@ -217,7 +223,7 @@ fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
         Part::Temple(_) => temple::turn(w, id),
         Part::Market(_) => market::turn(w, id),
         Part::Harbor(_) => harbor::turn(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Barrack(_) | Part::Dockyard(_) => None,
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) | Part::Dockyard(_) => None,
     }
 }
 
@@ -230,7 +236,7 @@ fn removed(w: &mut World<'_>, b: &Building) {
         Part::Market(_) => market::removed(w, b),
         Part::Harbor(_) | Part::Dockyard(_) => harbor::removed(w, b),
         Part::Temple(_) => temple::removed(w, b),
-        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Barrack(_) => {}
+        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) => {}
     }
 }
 

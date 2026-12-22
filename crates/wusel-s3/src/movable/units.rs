@@ -7,13 +7,13 @@
 //! Soldiers and specialists: whoever the player sends around.
 //!
 //! Here is what all of them do: they go where they are sent and stand there.
-//! What only one kind does has a tree of its own, chosen in `tree`:
-//! [`super::soldier`], [`super::mage`]. Its state goes into [`Unit`]. The work
-//! of geologists, pioneers and thieves is part 2a.
+//! What only some do has a file of its own, chosen in `tree`:
+//! [`super::soldier`], [`super::mage`], [`super::specialists`]. Their state
+//! goes into [`Unit`].
 
 use super::common::*;
 use super::tree::*;
-use super::{Job, Movable, mage, me, me_mut, route, soldier};
+use super::{Job, Movable, mage, me, me_mut, route, soldier, specialists};
 use crate::arena::MovableId;
 use crate::geo::Pos;
 use crate::kinds::MovableKind;
@@ -50,12 +50,13 @@ pub struct Unit {
     pub goes_to: Option<Pos>,
     /// Where to go after that.
     pub waypoints: [Option<Pos>; WAYPOINTS],
-    /// The order came from a healer.
+    /// A healer called.
     to_healer: bool,
     /// Teams whose bowmen know that this is a thief, by bits.
     uncovered: u32,
     pub soldier: soldier::Soldier,
     pub mage: mage::Mage,
+    pub work: specialists::Work,
     pub(super) follow: Option<route::Follow>,
 }
 
@@ -81,11 +82,16 @@ pub(super) fn unit<'a>(w: &'a mut World<'_>, id: MovableId) -> Option<&'a mut Un
 }
 
 pub(super) fn tree(kind: MovableKind) -> Node {
-    match kind {
-        _ if kind.is_soldier() => soldier::tree(),
-        MovableKind::Mage => mage::tree(),
-        _ => guards(vec![frozen(), take_order(), carry_out_order(), nothing_to_do()]),
+    if kind.is_soldier() {
+        return soldier::tree();
     }
+    if kind == MovableKind::Mage {
+        return mage::tree();
+    }
+    let mut all = vec![frozen(), take_order(), carry_out_order()];
+    all.extend(specialists::work_of(kind));
+    all.push(nothing_to_do());
+    guards(all)
 }
 
 /// The first guard of everyone a spell can freeze.
@@ -108,6 +114,7 @@ pub(super) fn take_order() -> Guard {
             if is_soldier && let Some(to) = unit.goes_to {
                 unit.goes_to = unit.soldier.order(pos, to, unit.mode);
             }
+            specialists::take_order(w, id);
         }),
     )
 }
@@ -144,6 +151,7 @@ pub(crate) fn send_as(w: &mut World<'_>, id: MovableId, to: Pos, mode: Mode) {
         unit.waypoints = Default::default();
         unit.to_healer = false;
         unit.mage.order = None;
+        unit.work.next = None;
     }
 }
 
@@ -161,7 +169,7 @@ pub(crate) fn send_further(w: &mut World<'_>, id: MovableId, to: Pos) -> bool {
     free.map(|p| *p = Some(to)).is_some()
 }
 
-#[allow(dead_code)] // for the healer of part 2a
+/// A healer calls. Nobody stops for a fight on the way.
 pub(crate) fn send_to_healer(w: &mut World<'_>, id: MovableId, place: Pos) {
     send_as(w, id, place, Mode::Walk);
     if let Some(unit) = unit(w, id) {
@@ -169,12 +177,16 @@ pub(crate) fn send_to_healer(w: &mut World<'_>, id: MovableId, place: Pos) {
     }
 }
 
-/// Whether somebody is on the way to a healer.
-pub(crate) fn goes_to_healer(m: &Movable) -> bool {
-    matches!(&m.job, Job::Unit(u) if u.to_healer)
+/// Whether a unit is on the way to where it was sent.
+pub(crate) fn has_order(m: &Movable) -> bool {
+    matches!(&m.job, Job::Unit(u) if u.order.is_some() || u.goes_to.is_some() || u.soldier.forced.is_some())
 }
 
-#[allow(dead_code)] // for the healer of part 2a
+/// On the way to a healer who called. Any other order ends this.
+pub(super) fn seeks_healer(m: &Movable) -> bool {
+    matches!(&m.job, Job::Unit(u) if u.to_healer) && has_order(m)
+}
+
 pub(crate) fn was_healed(m: &mut Movable) {
     if let Job::Unit(u) = &mut m.job {
         (u.to_healer, u.uncovered) = (false, 0);
@@ -222,6 +234,7 @@ pub(super) fn leave(w: &mut World<'_>, id: MovableId) {
     if me(w, id).kind.is_soldier() {
         soldier::leave(w, id);
     }
+    specialists::leave(w, id);
 }
 
 /// Called with every step of somebody who can be attacked, and with
