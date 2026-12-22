@@ -283,7 +283,7 @@ impl Desk {
             Do::More => {
                 if matches!(self.hand.kit, Kit::Ground | Kit::Nature | Kit::Things) {
                     self.close_all();
-                    self.show(Sheet::More);
+                    self.show(Sheet::More(self.small()));
                 }
             }
             Do::Copy | Do::Cut => {
@@ -374,6 +374,8 @@ impl Desk {
             }
 
             Do::Tribe(p) => self.show(Sheet::Tribe(p)),
+            // the page may be older than the map
+            Do::Team(p) | Do::Who(p) | Do::Start(p) | Do::TribeIs(p, _) if p >= players => {}
             Do::TribeIs(p, t) => {
                 self.ed.edit_info("players", |i| i.players[p].tribe = t);
                 self.close_top();
@@ -511,6 +513,7 @@ impl Desk {
             }
             Do::Preset(_) => {
                 if let Some(p) = wusel_mapgen::presets::presets().get(n) {
+                    self.preset = n;
                     self.run(Do::Preset(p.id));
                 }
             }
@@ -572,7 +575,7 @@ impl Desk {
 
     /// Something was chosen from a list.
     fn after_choice(&mut self) {
-        if let Some(Sheet::More) = self.sheets.last()
+        if let Some(Sheet::More(_)) = self.sheets.last()
             && !self.hand.mixing
         {
             self.close_top();

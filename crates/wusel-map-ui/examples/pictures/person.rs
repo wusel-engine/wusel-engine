@@ -128,6 +128,7 @@ impl Person {
             screen,
             language: language.into(),
             folder: folder.into(),
+            autosaves: Some(folder.join("autosave")),
             author: "Anna".into(),
             calm: true,
             ..With::new(skin, FORMAT, canvas)
@@ -154,7 +155,7 @@ impl Person {
     }
 
     /// Until the thread behind the editor has answered.
-    pub fn until(&mut self, mut what: impl FnMut(&Person) -> bool) {
+    pub fn until(&mut self, mut what: impl FnMut(&mut Person) -> bool) {
         for _ in 0..3000 {
             if what(self) {
                 return;

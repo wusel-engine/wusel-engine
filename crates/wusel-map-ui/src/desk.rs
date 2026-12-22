@@ -158,6 +158,8 @@ pub struct Desk {
     make_canvas: MakeCanvas,
     /// How many maps were open before this one.
     pub(crate) maps: usize,
+    /// For random maps: the last one taken from the list.
+    pub(crate) preset: usize,
     pub(crate) canvas: Box<dyn Canvas>,
     format: wgpu::TextureFormat,
     renderer: Option<Renderer>,
@@ -300,6 +302,7 @@ impl Desk {
             input,
             make_canvas: canvas,
             maps: 0,
+            preset: 0,
             canvas: made,
             format,
             renderer: None,
@@ -412,6 +415,11 @@ impl Desk {
 
     pub fn doc(&self) -> &Document {
         self.ed.doc()
+    }
+
+    /// The point of the map under a pixel, by its number in the document's layers.
+    pub fn point(&self, at: (f32, f32)) -> Option<usize> {
+        self.sight().point(at)
     }
 
     /// Whether everything is in a file.

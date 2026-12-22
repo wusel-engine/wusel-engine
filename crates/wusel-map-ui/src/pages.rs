@@ -31,8 +31,8 @@ use wusel_ui::{
 pub(crate) enum Sheet {
     /// The page with everything else, by tab.
     Map(usize),
-    /// Everything there is for the tool in the hand.
-    More,
+    /// Everything there is for the tool in the hand; a page of its own on a small screen.
+    More(bool),
     Layers,
     Symmetry,
     Tribe(usize),
@@ -60,7 +60,7 @@ impl Sheet {
     pub fn id(&self) -> Id {
         id(match self {
             Sheet::Map(_) => "map",
-            Sheet::More => "more",
+            Sheet::More(_) => "more",
             Sheet::Layers => "layers",
             Sheet::Symmetry => "symmetry",
             Sheet::Tribe(_) => "tribe",
@@ -71,7 +71,7 @@ impl Sheet {
 
     /// It is a page of its own and not a sheet.
     pub fn is_page(&self) -> bool {
-        matches!(self, Sheet::Map(_) | Sheet::Random(_))
+        matches!(self, Sheet::Map(_) | Sheet::Random(_) | Sheet::More(true))
     }
 
     /// It shows what only a look at the whole map tells.
@@ -593,7 +593,7 @@ impl Desk {
         let done = self.words.say("map-back");
         let p = match s {
             Sheet::Map(tab) => self.map_page(*tab),
-            Sheet::More => self.more_page(),
+            Sheet::More(page) => self.more_page(*page),
             Sheet::Layers => self.layers_page(),
             Sheet::Symmetry => self.symmetry_page(),
             Sheet::Tribe(p) => self.tribe_page(*p),
@@ -603,8 +603,8 @@ impl Desk {
         p.back(&done)
     }
 
-    fn more_page(&mut self) -> Page {
-        let p = Page::new("more", "behind", &self.words.say(&format!("map-tool-{}", self.hand.kit.key())));
+    fn more_page(&mut self, whole: bool) -> Page {
+        let p = Page::new("more", if whole { "things" } else { "behind" }, &self.words.say(&format!("map-tool-{}", self.hand.kit.key())));
         let search = id("search");
         self.acts.insert(search, Do::More);
         let hint = self.words.say("map-search");
@@ -647,7 +647,7 @@ impl Desk {
             let text = self.words.say("map-nothing-found");
             return p.with("story", Body::Story { title: text.into(), text: "".into(), pic: None });
         }
-        p.with("list", Body::Items(Items { chosen, ..Items::new("all", list) }))
+        p.with(if whole { "main" } else { "list" }, Body::Items(Items { chosen, ..Items::new("all", list) }))
     }
 
     fn layers_page(&mut self) -> Page {
@@ -1033,7 +1033,7 @@ impl Desk {
         let presets = wusel_mapgen::presets::presets();
         self.acts.insert(id("presets"), Do::Preset(""));
         let names = presets.iter().map(|p| self.words.say(&format!("gen-preset-{}", p.id.replace('_', "-"))).into()).collect();
-        let preset = Pick { id: id("presets"), name: self.words.say("map-preset").into(), names, at: 0, help: self.words.say("map-preset-help").into(), tabs: false, key: None };
+        let preset = Pick { id: id("presets"), name: self.words.say("map-preset").into(), names, at: self.preset, help: self.words.say("map-preset-help").into(), tabs: false, key: None };
         let acts = vec![
             Item { rank: Rank::Main, key: Some(Action::Extra), ..self.item("take-map", Some(Sign::Check), Do::TakeMap) },
             Item { rank: Rank::Small, ..self.item("surprise", Some(Sign::Dice), Do::Surprise) },
