@@ -389,13 +389,16 @@ impl State {
         figure.road_pos = 0;
         figure.wander = Wander { way: Some(way as u16), tries, flag: None, warehouse };
         if std::mem::take(&mut figure.waiting) {
-            match figure.walk.paused {
+            let pos = self.pos(id);
+            match self.walk(id).paused {
                 Some((_, length)) => {
-                    let dir = figure.walk.dir;
+                    let dir = self.walk(id).dir;
                     self.start_step(id, dir, length);
                 }
                 None => self.wander(id),
             }
+            // Those behind him would stand there for ever.
+            self.node_available(pos);
         }
     }
 

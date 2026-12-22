@@ -7,15 +7,20 @@ use wusel_s2::State;
 use wusel_s2::animals::Species;
 use wusel_s2::buildings::warehouse::{Item, Orders};
 use wusel_s2::commands::{Command, ShipOrder, TempleMode};
-use wusel_s2::data::{BUILDINGS, BuildingType, DISTRIBUTION, GOODS, Good, JOBS, Job, MILITARY_SCALE, Nation, TOOLS, TRANSPORT_GROUPS};
+use wusel_s2::data::{
+    BUILDINGS, BuildingType, DISTRIBUTION, GOODS, Good, JOBS, Job, MILITARY_SCALE, Nation, Quality, TOOLS, TRANSPORT_GROUPS,
+};
 use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Surface};
 use wusel_s2::object::Kind;
-use wusel_s2::opening::build_near_headquarters;
+use wusel_s2::notes::{Message, Note};
+use wusel_s2::opening::{build_near_headquarters, connect};
 use wusel_s2::pacts::PactKind;
+use wusel_s2::path::Finder;
 use wusel_s2::rng::Rng;
 use wusel_s2::settings::{
-    Exploration, MineBehavior, MineFallback, OnCapture, Options, PlayerSetup, Settings, StartWares, Water,
+    CatapultLimit, DefenderSetting, DemolitionBan, Exploration, MineBehavior, MineFallback, OnCapture, Options,
+    PlayerSetup, RankStrength, Settings, StartWares, Water,
 };
 
 const SIZE: Size = Size { w: 64, h: 64 };
@@ -63,6 +68,10 @@ fn land(dice: &mut Rng) -> S2Ground {
     land
 }
 
+fn on_capture(dice: &mut Rng) -> OnCapture {
+    [OnCapture::Keep, OnCapture::Enable, OnCapture::Disable][dice.rand(3) as usize]
+}
+
 fn options(dice: &mut Rng) -> Options {
     Options {
         refund_quarters: dice.rand(5) as u8,
@@ -103,7 +112,22 @@ fn options(dice: &mut Rng) -> Options {
         auto_flags: dice.rand(2) == 0,
         waterway_length: [0, 3, 5][dice.rand(3) as usize],
         burn_percent: [5, 100, 200][dice.rand(3) as usize],
-        coins_on_capture: OnCapture::Keep,
+        catapults: [CatapultLimit::None, CatapultLimit::Proportional, CatapultLimit::AtMost(3)][dice.rand(3) as usize],
+        max_rank: [4, 4, 2, 0][dice.rand(4) as usize],
+        rank_strength: [RankStrength::Maximum, RankStrength::Medium, RankStrength::Minimum][dice.rand(3) as usize],
+        defenders: [DefenderSetting::Free, DefenderSetting::Fixed, DefenderSetting::LimitsReoccupation]
+            [dice.rand(3) as usize],
+        demolition_ban: [DemolitionBan::Off, DemolitionBan::UnderAttack, DemolitionBan::NearBorder]
+            [dice.rand(3) as usize],
+        coins_on_capture: on_capture(dice),
+        armor_on_capture: on_capture(dice),
+        no_coins_at_first: dice.rand(4) == 0,
+        no_armor_at_first: dice.rand(4) == 0,
+        no_allied_push: dice.rand(2) == 0,
+        battlefield_promotion: dice.rand(2) == 0,
+        border_must_be_reachable: dice.rand(2) == 0,
+        train_single_soldier: dice.rand(2) == 0,
+        stranded_search_halves: [1, 2, 4, 8][dice.rand(4) as usize],
         ..Options::default()
     }
 }
@@ -111,6 +135,8 @@ fn options(dice: &mut Rng) -> Options {
 struct Player {
     number: u8,
     dice: Rng,
+    /// Builds towards the others and attacks whenever it can.
+    warlike: bool,
 }
 
 impl Player {
@@ -148,6 +174,32 @@ impl Player {
     fn building(&mut self, state: &State) -> Pt {
         let number = self.number;
         self.thing(state, |k| matches!(k, Kind::Building(b) if b.node.player == number))
+    }
+
+    /// The place closest to somebody else's land of a few on the own land.
+    fn outpost(&mut self, state: &State) -> Pt {
+        let own = u8::from(self.number) + 1;
+        let own: Vec<Pt> = SIZE.points().filter(|&p| state.world.owner(p) == own).collect();
+        if own.is_empty() {
+            return self.place();
+        }
+        let enemies = PLAYERS.into_iter().enumerate().filter(|&(i, _)| i != usize::from(self.number));
+        let enemies: Vec<Pt> = enemies.map(|(_, hq)| hq).collect();
+        let tries: Vec<Pt> = (0..12).map(|_| self.one(&own)).collect();
+        let good = tries.iter().filter(|&&p| state.quality(p, self.number) >= Quality::Hut);
+        let best = good.min_by_key(|&&p| enemies.iter().map(|&hq| SIZE.distance(p, hq)).min());
+        *best.unwrap_or(&tries[0])
+    }
+
+    /// Mostly something that can be attacked, with as many soldiers as there are, or fewer.
+    fn attack(&mut self, state: &State) -> Command {
+        let number = self.number;
+        let at = self.thing(state, |k| {
+            matches!(k, Kind::Building(b) if b.node.player != number && (b.typ.is_military() || b.typ.is_warehouse()))
+        });
+        let can = if SIZE.contains(at) { state.attackers_for(&mut Finder::default(), number, at) } else { 0 };
+        let soldiers = if self.often(60) { can } else { self.dice.rand(20) };
+        Command::Attack { at, soldiers, strong: self.often(50) }
     }
 
     fn route(&mut self, state: &mut State, from: Pt, boats: bool) -> Vec<Dir> {
@@ -218,27 +270,54 @@ impl Player {
         }
     }
 
-    /// Commands that parts of the game which are still to come will carry out.
+    /// The rest; some of it is for parts of the game which are still to come.
     fn other(&mut self, state: &State) -> Command {
         let at = self.building(state);
-        match self.dice.rand(9) {
+        match self.dice.rand(10) {
             0 => Command::ShipyardMode { at, ships: self.often(50) },
             1 => {
                 let mode =
                     self.one(&[TempleMode::Random, TempleMode::IronOre, TempleMode::Coal, TempleMode::Stones]);
                 Command::TempleMode { at, mode }
             }
-            2 => Command::Attack { at: self.place(), soldiers: self.dice.rand(20), strong: true },
+            2 => self.attack(state),
             3 => Command::TroopLimit { at, rank: self.dice.rand(6) as u8, count: self.dice.rand(12) },
             4 => Command::CoinsAllowed { at, on: self.often(50) },
             5 => Command::Expedition { harbor: at, start: true },
             6 => Command::Ship { ship: self.dice.rand(3), order: ShipOrder::Settle },
             7 => Command::Trade { to: self.place(), item: self.item(), count: self.dice.rand(200) },
+            8 => Command::ArmorAllowed { at, on: self.often(50) },
             _ => Command::ShowAllies { at: self.place() },
         }
     }
 
     fn order(&mut self, state: &mut State) -> Command {
+        if self.warlike {
+            const STRONGHOLDS: [BuildingType; 5] = [
+                BuildingType::Barracks,
+                BuildingType::Guardhouse,
+                BuildingType::Watchtower,
+                BuildingType::Fortress,
+                BuildingType::Catapult,
+            ];
+            // Strongholds first, and later not only nonsense either, or nobody would ever have
+            // soldiers near the others.
+            let opening = state.now() < 4000;
+            match self.dice.rand(100) {
+                0..15 => return Command::Build { building: self.one(&STRONGHOLDS), at: self.outpost(state) },
+                15..60 if !opening => return self.attack(state),
+                60..75 if !opening => {
+                    let at = self.building(state);
+                    return match self.dice.rand(3) {
+                        0 => Command::TroopLimit { at, rank: self.dice.rand(5) as u8, count: self.dice.rand(10) },
+                        1 => Command::CoinsAllowed { at, on: self.often(70) },
+                        _ => Command::ArmorAllowed { at, on: self.often(70) },
+                    };
+                }
+                _ if opening => return Command::ShowAllies { at: self.place() },
+                _ => {}
+            }
+        }
         match self.dice.rand(1000) {
             0..60 => Command::SetFlag { at: self.place() },
             60..90 => Command::DestroyFlag { at: self.flag(state) },
@@ -298,8 +377,22 @@ fn watch(state: &State, seen: &mut Vec<String>) {
     }
 }
 
-/// One match; answers with the number of orders that were carried out.
-fn play(seed: u64, frames: u32, seen: &mut Vec<String>) -> u32 {
+/// What happened in the wars of several matches.
+#[derive(Debug, Default)]
+struct War {
+    attacks: u32,
+    fights: u32,
+    captured: u32,
+    destroyed: u32,
+    shots: u32,
+    defeated: u32,
+}
+
+/// One match; answers with the number of orders that were carried out. Every other match is
+/// one with many soldiers and players who want to use them.
+fn play(seed: u64, frames: u32, seen: &mut Vec<String>, war: &mut War) -> u32 {
+    let warlike = seed % 8 >= 4;
+    let frames = if warlike { frames * 3 } else { frames };
     let mut dice = Rng::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let nations = [Nation::Romans, Nation::Vikings, Nation::Japanese];
     let settings = Settings {
@@ -319,17 +412,32 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>) -> u32 {
             state.spawn_animal(p, [Species::Deer, Species::Sheep, Species::Duck][dice.rand(3) as usize]);
         }
     }
-    let mut players = [0, 1, 2].map(|number| Player { number, dice: Rng::new(seed * 7 + u64::from(number) + 1) });
+    let mut players = [0, 1, 2].map(|number| Player {
+        number,
+        dice: Rng::new(seed * 7 + u64::from(number) + 1),
+        warlike,
+    });
     for number in 0..3 {
         // Something of everything, other things in every match.
         for _ in 0..8 {
             build_near_headquarters(&mut state, number, BuildingType::ALL[dice.rand(BUILDINGS as u32) as usize]);
         }
     }
+    if warlike {
+        for number in 0..3 {
+            let hq = state.building_at(state.players[number].hq.unwrap()).unwrap();
+            let goods = [Good::Boards, Good::Stones, Good::Coins, Good::Armor, Good::Beer, Good::Sword, Good::ShieldRomans];
+            let ranks = [Job::Private, Job::PrivateFirstClass, Job::Sergeant, Job::Officer, Job::General];
+            let mut some = |most| dice.rand(most);
+            state.add_to_stock(hq, &goods.map(|good| (good, some(90))), &ranks.map(|job| (job, some(20))));
+            state.add_to_stock(hq, &[(Good::Boards, 60), (Good::Stones, 60)], &[(Job::Builder, 6), (Job::Private, 15)]);
+        }
+    }
     let mut last = Vec::new();
     let (mut done, mut refused) = (0, 0);
     // A second game, loaded from the first now and then, gets the same orders.
     let mut twin = state.clone();
+    let mut fights = Vec::new();
     for frame in 0..frames {
         for player in &mut players {
             if player.often(4) {
@@ -337,13 +445,34 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>) -> u32 {
                 let answer = state.command(player.number, &command);
                 assert_eq!(answer, twin.command(player.number, &command), "{command:?}");
                 *if answer.is_ok() { &mut done } else { &mut refused } += 1;
+                if let (true, true, &Command::Build { at, .. }) = (player.warlike, answer.is_ok(), &command) {
+                    let flag = SIZE.neighbour(at, Dir::SE);
+                    let reached = connect(&mut state, player.number, flag);
+                    assert_eq!(reached, connect(&mut twin, player.number, flag));
+                }
+                if let (true, Command::Attack { .. }) = (answer.is_ok(), &command) {
+                    war.attacks += 1;
+                }
                 last.push((frame, player.number, command));
                 sound(&state, seed, &last);
             }
         }
         state.step();
         twin.step();
-        state.take_notes();
+        for note in state.take_notes() {
+            match note {
+                Note::Message { message: Message::Captured(_), .. } => war.captured += 1,
+                Note::Message { message: Message::Destroyed(_), .. } => war.destroyed += 1,
+                Note::Message { message: Message::CatapultFires, .. } => war.shots += 1,
+                Note::Defeated { .. } => war.defeated += 1,
+                _ => {}
+            }
+        }
+        for (id, _) in state.objects().filter(|(_, o)| matches!(o.kind, Kind::Fight(_))) {
+            if !fights.contains(&id) {
+                fights.push(id);
+            }
+        }
         if frame % 20 == 0 {
             watch(&state, seen);
             sound(&state, seed, &last);
@@ -353,6 +482,7 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>) -> u32 {
             twin = State::load(&state.save().unwrap()).unwrap();
         }
     }
+    war.fights += fights.len() as u32;
     println!("seed {seed}: {done} orders carried out, {refused} refused, {} objects", state.objects().count());
     done
 }
@@ -366,14 +496,16 @@ fn number(name: &str, usual: u64) -> u64 {
 fn plays(part: u64) {
     let (first, seeds) = (number("WUSEL_S2_FIRST", 1), number("WUSEL_S2_SEEDS", 16));
     let frames = number("WUSEL_S2_FRAMES", 6000) as u32;
-    let (mut done, mut seen) = (Vec::new(), Vec::new());
+    let (mut done, mut seen, mut war) = (Vec::new(), Vec::new(), War::default());
     for seed in (first..first + seeds).filter(|s| s % 4 == part) {
-        done.push(play(seed, frames, &mut seen));
+        done.push(play(seed, frames, &mut seen, &mut war));
     }
     println!("seen: {}", seen.join(", "));
+    println!("{war:?}");
     assert!(seen.len() >= 5, "hardly anybody works: {seen:?}");
     // Some give up early, but not all of them.
     let enough = done.iter().filter(|&&n| n > frames / 100).count();
+    assert!(war.attacks > 0 && war.fights > 0, "nobody fights: {war:?}");
     assert!(enough * 2 >= done.len(), "hardly anything happens: {done:?}");
 }
 

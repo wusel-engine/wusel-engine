@@ -22,6 +22,7 @@ impl State {
         self.check_map(&mut faults);
         self.check_roads(&mut faults);
         self.check_soldiers(&mut faults);
+        self.check_queues(&mut faults);
         self.check_work(&mut faults);
         for player in 0..self.players.len() {
             self.check_lists(player, &mut faults);
@@ -101,6 +102,34 @@ impl State {
         let on_map: usize = self.world.size().points().map(on_map).sum();
         if on_map != pieces {
             faults.push(format!("{on_map} pieces of road on the map, but the roads have {pieces}"));
+        }
+    }
+
+    /// Whoever has stopped on a road stands before a fight, or behind somebody who does.
+    fn check_queues(&self, faults: &mut Vec<String>) {
+        let waits = |id: ObjId| match &self.get(id).kind {
+            Kind::Figure(figure) if figure.waiting => Some(self.world.next(self.pos(id), figure.walk.dir)),
+            _ => None,
+        };
+        for (id, _) in self.objects() {
+            let Some(before) = waits(id) else { continue };
+            let mut nodes = vec![before];
+            let mut i = 0;
+            let blocked = loop {
+                let Some(&p) = nodes.get(i) else { break false };
+                if self.fight_blocks(p) {
+                    break true;
+                }
+                for next in self.world.figures(p).iter().filter_map(|&other| waits(other)) {
+                    if !nodes.contains(&next) {
+                        nodes.push(next);
+                    }
+                }
+                i += 1;
+            };
+            if !blocked {
+                faults.push(format!("{id:?} at {:?} waits for nothing at {before:?}", self.pos(id)));
+            }
         }
     }
 
@@ -354,7 +383,7 @@ impl State {
                 | Act::FightingDefender
         );
         let on_map = self.world.figures(self.pos(id)).contains(&id);
-        if on_map && !waits && self.walk(id).timer.is_none() {
+        if on_map && !waits && !self.fig(id).waiting && self.walk(id).timer.is_none() {
             fault(format!("stands about, but does {:?}", mission.act));
         }
     }
