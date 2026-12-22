@@ -83,3 +83,4 @@ pub use picture::{Picture, preview};
 pub use progress::{CampaignProgress, Damage, Progress, Win};
 pub use scan::{MapList, Request, Stats};
 pub use search::{Filter, SizeClass, SortBy, find, fold};
+pub use texts::MissionTexts;
