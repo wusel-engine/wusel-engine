@@ -10,6 +10,7 @@ use crate::doc::{Document, Game, Layer, Resource, blocked};
 use crate::edit::Editor;
 use crate::grid::Grid;
 use crate::names::{Footprint, ObjectKind, footprint, object_kind};
+use crate::sheet::Sheet;
 use crate::terrain::{BEACH, Kind, MOUNTAIN, kinds};
 use crate::{heights, light, s2};
 
@@ -84,6 +85,21 @@ fn sorted(mut list: Vec<usize>) -> Vec<usize> {
     list.sort_unstable();
     list.dedup();
     list
+}
+
+/// All points at most `reach` steps from the given ones, sorted.
+fn near(grid: &Grid, points: &[usize], reach: i32) -> Vec<usize> {
+    let mut seen = Sheet::new(false, grid.len());
+    let mut out = Vec::new();
+    for &i in points {
+        let p = grid.hex(i);
+        for j in crate::grid::Hex::within(reach).filter_map(|d| grid.at(p + d)) {
+            if !std::mem::replace(&mut seen[j], true) {
+                out.push(j);
+            }
+        }
+    }
+    sorted(out)
 }
 
 impl Editor {
@@ -188,7 +204,7 @@ impl Editor {
             }
             if let Some(rules) = &rules {
                 // whether there is fish depends on the next points as well
-                for i in sorted(points.iter().flat_map(|&i| grid.around(i, 1)).collect()) {
+                for i in near(grid, points, 1) {
                     new.push((Layer::Resource, i, rules.resource(i)));
                 }
             }
@@ -208,7 +224,7 @@ impl Editor {
             let feet = footprints(doc);
             let ground = kinds(doc);
             let reach = reach(&feet);
-            let around = sorted(points.iter().flat_map(|&i| grid.around(i, reach)).collect());
+            let around = near(grid, &points, reach);
             let value = |i: usize| {
                 let old = doc.get(Layer::Blocked, i);
                 let mut keep = old & !(blocked::WALK | blocked::NEAR_OBJECT);
@@ -257,7 +273,7 @@ impl Editor {
         let new: Vec<(usize, u16)> = {
             let (doc, grid) = (self.doc(), self.grid());
             let rules = s2::Rules::new(doc, grid);
-            let around = sorted(points.iter().flat_map(|&i| grid.around(i, 2)).collect());
+            let around = near(grid, &points, 2);
             around.into_iter().map(|i| (i, rules.site(i))).collect()
         };
         for (i, v) in new {
