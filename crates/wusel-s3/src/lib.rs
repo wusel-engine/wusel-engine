@@ -173,6 +173,7 @@
 //! | towers | `FillTower`, `EmptyTower`, `CallSoldier`, `DismissSoldier` |
 //! | mana | `Promote`, `Cast` |
 //! | trade and ships | `SetDock`, `OrderShip`, `OrderTrade`, `SetWaypoint`, `Board`, `Unload` |
+//! | recruits | `SetRecruiting`, `OrderSoldiers` |
 //!
 //! # Who works where
 //!
@@ -235,10 +236,6 @@
 //!   small tower. Not known: health, speed, reach, damage in numbers, and the
 //!   times of work. The goods for them are in [`kinds::Good`], and maps can
 //!   hold the buildings and machines; [`load`] leaves them out.
-//! * The switch of the barracks between recruits by themselves and by order.
-//!   Here, as in JSettlers, there is a soldier for every weapon as long as there
-//!   are carriers without work, even if it is the last one; a player who does
-//!   not want this stops the barracks.
 //!
 //! New variants of `Command` go to the end. When anything saved changes,
 //! [`state::SAVE_VERSION`] rises and [`state::State::load`] converts the old
@@ -321,6 +318,9 @@
 //!   hit while they defend the door.
 //! * Units of one order that go the same long way share it ([`movable::route`]).
 //!   Somebody who cannot get there does not stop the others.
+//! * Soldiers can be ordered one by one ([`building::barrack::Recruits`]), as in
+//!   the original. Without that there is one for every weapon as long as there
+//!   are carriers without work, even if it is the last one.
 //! * An attack is told once per fight ([`notify::Notice::Attacked`]): again
 //!   after half a minute of peace, or when somebody is hit elsewhere.
 //! * A healer does not call anybody who has an order or is wanted by a tower.

@@ -9,7 +9,7 @@
 
 use crate::arena::{BuildingId, MovableId};
 use crate::building::trade::Amount;
-use crate::building::{Building, Part, dock, dockyard, stock, tower, trade};
+use crate::building::{Building, Part, barrack, dock, dockyard, stock, tower, trade};
 use crate::economy::Partition;
 use crate::geo::Pos;
 use crate::kinds::{Arm, BuildingKind, Good, MovableKind, Priority};
@@ -87,6 +87,12 @@ pub enum Command {
     Board { movables: Vec<MovableId>, ferry: MovableId },
     /// Ferries put everybody on land where they are.
     Unload { ferries: Vec<MovableId> },
+    /// Whether every weapon in a barrack gets a soldier, or only as many as
+    /// are ordered.
+    SetRecruiting { automatic: bool },
+    /// So many soldiers of an arm shall come from the barracks, 0 to 99, when
+    /// they do not come by themselves.
+    OrderSoldiers { arm: Arm, count: u8 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -304,6 +310,11 @@ impl World<'_> {
                 let landed: usize = self.own_units(player, ferries)?.into_iter().map(|id| self.unload(id)).sum();
                 if landed == 0 { Err(E::BadPlace) } else { Ok(()) }
             }
+            &Command::SetRecruiting { automatic } => {
+                barrack::set_automatic(self, player, automatic);
+                Ok(())
+            }
+            &Command::OrderSoldiers { arm, count } => ok(barrack::order(self, player, arm, count)),
         }
     }
 

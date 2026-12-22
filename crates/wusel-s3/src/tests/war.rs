@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::building::tower::{Garrison, Place, Tower};
-use crate::kinds::{Arm, HEALTH_UNIT, SoldierClass};
+use crate::kinds::{HEALTH_UNIT, SoldierClass};
 use crate::magic::{Influence, Spell};
 use crate::movable::soldier::Duty;
 use crate::movable::units::Mode;
@@ -615,4 +615,47 @@ fn random_wars_many() {
             s.spawn(move || (0..25).for_each(|i| chaos(11_000 + 8 * i + part)));
         }
     });
+}
+
+#[test]
+fn soldiers_come_by_order() {
+    let mut s = village();
+    s.with(|w| {
+        people(w, 0, Bearer, 8, at(50, 62));
+        w.add_building(0, BuildingKind::Barrack, at(40, 65), true).unwrap();
+        goods(w, at(60, 62), Good::Sword, 3);
+        goods(w, at(61, 62), Good::Bow, 2);
+    });
+    let arms = |s: &State| [Swordsman1, Bowman1].map(|k| count(s, 0, k));
+    let before = arms(&s);
+    let more = |s: &State| [0, 1].map(|i| arms(s)[i] - before[i]);
+    let order = |arm, count| Command::OrderSoldiers { arm, count };
+    s.apply(0, &Command::SetRecruiting { automatic: false }).unwrap();
+    assert_eq!(s.apply(0, &order(Arm::Bowman, 100)), Err(CommandError::BadValue));
+    run(&mut s, 90);
+    assert_eq!(more(&s), [0, 0], "nobody was ordered");
+    // two of three swords; the carrier who is on the way when a save is made comes, too
+    s.apply(0, &order(Arm::Swordsman, 2)).unwrap();
+    run(&mut s, 2);
+    s = State::load(&s.save()).unwrap();
+    assert!(run_until(&mut s, 60, |s| more(s) == [2, 0]), "{:?}", more(&s));
+    run(&mut s, 60);
+    assert_eq!((more(&s), s.players[0].recruits.ordered), ([2, 0], [0; 3]));
+    // an order that is taken back in time
+    s.apply(0, &order(Arm::Bowman, 2)).unwrap();
+    s.apply(0, &order(Arm::Bowman, 0)).unwrap();
+    run(&mut s, 60);
+    assert_eq!(more(&s), [2, 0]);
+    // for more than there are weapons: they come when the weapons do
+    s.apply(0, &order(Arm::Swordsman, 3)).unwrap();
+    assert!(run_until(&mut s, 60, |s| more(s) == [3, 0]));
+    s.with(|w| goods(w, at(60, 62), Good::Sword, 1));
+    assert!(run_until(&mut s, 90, |s| more(s) == [4, 0]));
+    assert_eq!(s.players[0].recruits.ordered, [1, 0, 0]);
+    // everybody again
+    s.apply(0, &Command::SetRecruiting { automatic: true }).unwrap();
+    assert!(run_until(&mut s, 60, |s| more(s) == [4, 2]), "{:?}", more(&s));
+    let is_bearer = |m: &&crate::movable::Movable| crate::movable::bearer::enlists(m).is_some();
+    assert_eq!(s.movables.iter().filter(is_bearer).count(), 0);
+    check(&mut s);
 }

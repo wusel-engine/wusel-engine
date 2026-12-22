@@ -97,6 +97,12 @@ impl World<'_> {
         }
     }
 
+    /// How many a barrack has called who are not on the way yet.
+    pub(crate) fn soldiers_called(&self, barrack: BuildingId, at: Pos) -> usize {
+        let calls = |p: &Partition| p.soldier_calls.iter().filter(|c| c.barrack == barrack).count();
+        self.partition(self.partition_at(at)).map_or(0, calls)
+    }
+
     // --- a partition's turn ---
 
     pub(crate) fn partition_turn(&mut self, home: PartitionId) {

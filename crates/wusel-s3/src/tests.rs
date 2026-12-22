@@ -10,7 +10,7 @@ use crate::economy::NOBODY;
 use crate::fog::View;
 use crate::geo::{Dir, Pos, at};
 use crate::ground::{Crop, Standing};
-use crate::kinds::{Action, BuildingKind, Good, Landscape, MovableKind, Passage, People, Priority, Resource};
+use crate::kinds::{Action, Arm, BuildingKind, Good, Landscape, MovableKind, Passage, People, Priority, Resource};
 use crate::land::{S3Ground, Tile};
 use crate::movable::Job;
 use crate::notify::Notice;
@@ -748,7 +748,7 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
     let units: Vec<MovableId> = s.movables.ids::<MovableId>().into_iter().filter(|_| rng.chance(1, 10)).collect();
     let traders = s.buildings.iter().filter(|b| b.player == player && (b.trade().is_some() || b.ship_site(&s.numbers).is_some()));
     let trader = traders.map(|b| b.id).nth(rng.below(4) as usize).unwrap_or(building);
-    let command = match rng.below(60) {
+    let command = match rng.below(62) {
         48..52 => {
             let amounts = [Amount::Set(5), Amount::Set(0), Amount::Add(8), Amount::Add(-1), Amount::Unlimited];
             let good = any(rng, &[good, Good::Plank, Good::Stone, Good::Trunk]);
@@ -770,6 +770,8 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
             Command::Board { movables: units, ferry: any(rng, &[&ferries[..], &[MovableId(0)]].concat()) }
         }
         59 => Command::Unload { ferries: s.movables.ids() },
+        60 => Command::SetRecruiting { automatic: rng.chance(2, 3) },
+        61 => Command::OrderSoldiers { arm: any(rng, &[Arm::Swordsman, Arm::Pikeman, Arm::Bowman]), count: rng.below(12) as u8 },
         0..12 => Command::Build { kind: any(rng, BuildingKind::ALL), at },
         12 => Command::DestroyBuilding { building },
         13..16 => {

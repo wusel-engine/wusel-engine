@@ -6,6 +6,7 @@
 
 //! What belongs to a player and to no partition.
 
+use crate::building::barrack::Recruits;
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, People};
 use crate::magic::Mana;
@@ -34,6 +35,7 @@ pub struct Player {
     pub start: Pos,
     pub(crate) beds: Beds,
     pub mana: Mana,
+    pub recruits: Recruits,
     pub statistics: Statistics,
 }
 
@@ -50,6 +52,7 @@ impl Player {
             start: Pos::default(),
             beds: Beds::default(),
             mana: Mana::default(),
+            recruits: Recruits::default(),
             statistics: Statistics::default(),
         }
     }
