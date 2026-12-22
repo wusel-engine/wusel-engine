@@ -6,8 +6,10 @@
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;
 use wusel_formats_s3::map::MapFile;
+use wusel_s3::building::Part;
+use wusel_s3::geo::at;
 use wusel_s3::ground::Standing;
-use wusel_s3::kinds::{BuildingKind, Good, MovableKind};
+use wusel_s3::kinds::{BuildingKind, Good, MovableKind, SoldierClass};
 use wusel_s3::load::{Setup, start};
 use wusel_s3::notify::Notice;
 use wusel_s3::state::State;
@@ -54,6 +56,7 @@ fn check(state: &mut State, name: &str) {
 fn load_all(part: usize) {
     let Some(maps) = maps() else { return };
     let (mut movables, mut buildings, mut left_out, mut count) = (0, 0, 0, 0);
+    let (mut soldiers, mut on_map) = (0, 0);
     for path in maps.iter().skip(part).step_by(4) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let map = MapFile::open(path).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -62,6 +65,9 @@ fn load_all(part: usize) {
         movables += state.movables.len();
         buildings += state.buildings.len();
         left_out += left.iter().filter(|l| !matches!(l.0, "tree" | "stone")).count();
+        let (inside, wanted) = garrisons(&map, &state);
+        soldiers += inside;
+        on_map += wanted;
         count += 1;
         check(&mut state, &name);
         for _ in 0..200 {
@@ -76,6 +82,28 @@ fn load_all(part: usize) {
         assert_eq!(state.hash(), loaded.hash(), "{name}: differs after loading");
     }
     println!("{count} maps: {buildings} buildings, {movables} movables, no room for {left_out}");
+    println!("{soldiers} soldiers in towers; {on_map} in the files");
+}
+
+/// Checks that whom the map puts into a tower is there as far as the places go,
+/// and one soldier if the map puts nobody there. Returns how many are inside
+/// and how many of the map there were.
+fn garrisons(map: &MapFile, state: &State) -> (usize, usize) {
+    let (mut inside, mut wanted) = (0, 0);
+    let of_map = map.buildings().unwrap();
+    let sum = |ranks: &[&[u8]]| ranks.iter().flat_map(|r| r.iter()).map(|&n| n as usize).sum::<usize>();
+    for b in state.buildings.iter().filter(|b| b.kind.is_military()) {
+        let Part::Tower(tower) = &b.part else { panic!("{:?}", b.kind) };
+        let places = |class| b.data().garrison.iter().filter(|g| g.class == class).count();
+        let o = of_map.iter().find(|o| at(o.x as i32, o.y as i32) == b.pos);
+        let foot = o.map_or(0, |o| sum(&[&o.swordsmen, &o.pikemen]));
+        let bowmen = o.map_or(0, |o| sum(&[&o.bowmen]));
+        let fit = foot.min(places(SoldierClass::Infantry)) + bowmen.min(places(SoldierClass::Bowman));
+        assert_eq!(tower.soldiers().count(), fit.max(1), "{:?} at {:?}", b.kind, b.pos);
+        inside += fit.max(1);
+        wanted += foot + bowmen;
+    }
+    (inside, wanted)
 }
 
 #[test]

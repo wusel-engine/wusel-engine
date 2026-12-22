@@ -97,6 +97,14 @@ impl Tower {
         self.places.iter().any(|p| p.is_taken())
     }
 
+    /// Everybody inside, the one at the door too.
+    pub fn soldiers(&self) -> impl Iterator<Item = MovableId> {
+        self.places.iter().filter_map(|p| match p {
+            Place::Inside(id) | Place::AtDoor(id) => Some(*id),
+            _ => None,
+        })
+    }
+
     /// Who fights at the door.
     pub fn defender(&self) -> Option<MovableId> {
         self.places.iter().find_map(|p| if let Place::AtDoor(id) = p { Some(*id) } else { None })
