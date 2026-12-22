@@ -2,13 +2,15 @@
 # `wz publish --descriptor` (hosted releases, published next to every GitHub release).
 id = "wusel-engine"
 name = "Wusel Engine"
-tagline = "A new engine for The Settlers IV (History Edition and Gold, with all add-ons) — native on Linux, Windows, macOS and Android, multiplayer over Warpzone."
+tagline = "The Settlers IV with all add-ons on a new open-source engine, growing into The Settlers I–IV and Widelands — native on Linux, Windows, macOS and Android, multiplayer over Warpzone."
 description = """
 Wusel Engine plays The Settlers IV from your own copy of the game: the economy, all tribes including the Dark Tribe, the military, the AI, the campaigns and the add-on missions, with saves — natively on Linux, Windows and macOS, no Wine needed, and on Android phones and tablets (preview). Open source (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
+The engine is growing: The Settlers II and III and the tribes of Widelands are in the works, later to be mixed with each other on one map.
+
 Multiplayer runs over Warpzone: public games in the room list, private code rooms, a ranked 1 vs 1 ladder and map mods, with reconnect, host migration and automatic repair when a game gets out of sync. Friends: see who plays, host games for your friends only and join theirs from the menu. Every game is recorded as a replay you can watch again or play on from any moment; running games can be watched as a spectator, and 14 achievements wait to be earned. Menus in English, German, French, Spanish, Chinese and Russian. Free-text chat only in private rooms.
 
-Not affiliated with Ubisoft or Blue Byte. You need an installed copy of The Settlers IV (History Edition from Ubisoft Connect or the GOG Gold Edition)."""
+Not affiliated with Ubisoft or Blue Byte. You need an installed copy of The Settlers IV (History Edition from Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, or the Gold Edition from GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition)."""
 accent = "#b45309"
 motif = "castle"
 tier = 3
