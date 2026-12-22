@@ -10,12 +10,12 @@
 
 use super::common::*;
 use super::tree::*;
-use super::{Job, me, me_mut, units};
+use super::{Job, Movable, me, me_mut, units};
 use crate::arena::{BuildingId, Key, MovableId};
 use crate::building::barrack;
 use crate::economy::Opening;
 use crate::economy::goods::OfferPriority;
-use crate::geo::Dir;
+use crate::geo::{Dir, Pos};
 use crate::kinds::{Action, MovableKind, People};
 use crate::state::World;
 use serde::{Deserialize, Serialize};
@@ -108,7 +108,7 @@ pub(super) fn tree() -> Node {
                 select(vec![
                     seq(vec![
                         fetch(),
-                        go_to_while(
+                        be_at(
                             |w, id| Some(w.s.economy.requests.get(state(w, id).errand.request()?)?.at),
                             |w, id| state(w, id).errand.request().is_some_and(|r| w.is_request_active(r)),
                         ),
@@ -131,10 +131,20 @@ pub(super) fn tree() -> Node {
     ])
 }
 
+/// Like [`go_to_while`], but whoever stands there already is there. In
+/// JSettlers they give up, are the closest once more and get the same errand
+/// again; when others who want to go there stand around them, for ever.
+fn be_at(
+    to: impl Fn(&World, MovableId) -> Option<Pos> + Copy + Send + Sync + 'static,
+    go_on: impl Fn(&mut World<'_>, MovableId) -> bool + Send + Sync + 'static,
+) -> Node {
+    select(vec![test(move |w, id| to(w, id) == Some(me(w, id).pos)), go_to_while(to, go_on)])
+}
+
 /// Goes to the offer and takes the good.
 fn fetch() -> Node {
     seq(vec![
-        go_to_while(
+        be_at(
             |w, id| Some(w.s.economy.offers.get(state(w, id).errand.offer()?)?.at),
             |w, id| {
                 let errand = state(w, id).errand;
@@ -168,6 +178,14 @@ fn deliver(w: &mut World<'_>, id: MovableId) {
     } else {
         w.delivery_failed(request);
         w.drop_good_near(pos, good);
+    }
+}
+
+/// What a carrier is on the way to become.
+pub(crate) fn learns(m: &Movable) -> Option<Opening> {
+    match &m.job {
+        Job::Bearer(Bearer { errand: Errand::Learn { opening, .. }, .. }) => Some(*opening),
+        _ => None,
     }
 }
 

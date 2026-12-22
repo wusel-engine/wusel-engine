@@ -460,6 +460,19 @@ impl BuildingType {
         self.class() == Class::Military
     }
 
+    /// The land it holds reaches this far, 0 for buildings that hold none.
+    pub fn military_radius(self) -> u32 {
+        match self {
+            Self::Headquarters => HQ_RADIUS,
+            Self::HarborBuilding => HARBOR_RADIUS,
+            Self::Barracks => MILITARY_RADIUS[0],
+            Self::Guardhouse => MILITARY_RADIUS[1],
+            Self::Watchtower => MILITARY_RADIUS[2],
+            Self::Fortress => MILITARY_RADIUS[3],
+            _ => 0,
+        }
+    }
+
     pub fn is_mine(self) -> bool {
         matches!(self, Self::GraniteMine | Self::CoalMine | Self::IronMine | Self::GoldMine)
     }

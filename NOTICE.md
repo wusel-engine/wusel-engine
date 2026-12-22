@@ -46,12 +46,46 @@ are the Liberation fonts, Copyright 2012 Red Hat, Inc.; see
 Project Authors; see `crates/wusel-ui/assets/Bitter-OFL.txt` for the copyright line and the
 licence.
 
+## Noto Sans — SIL Open Font License 1.1
+
+`crates/wusel-skin-living/assets/NotoSans-*.ttf` (one look of the menus; Bitter is there, too)
+is Noto Sans, Copyright 2015 Google LLC; see `crates/wusel-skin-living/assets/NotoSans-OFL.txt`
+and `Bitter-OFL.txt` next to it.
+
+## Rubik — SIL Open Font License 1.1
+
+`crates/wusel-skin-toybox/assets/Rubik-*.ttf` (one look of the menus) is Rubik, by The Rubik
+Project Authors; see `crates/wusel-skin-toybox/assets/Rubik-OFL.txt` for the copyright line and
+the licence.
+
+## Vollkorn, Literata — SIL Open Font License 1.1
+
+`crates/wusel-skin-storybook/assets/` (one look of the menus) has Vollkorn, Copyright 2017 The
+Vollkorn Project Authors (its digits are the font's own lining figures here), and Literata,
+Copyright 2017 The Literata Project Authors; see `Vollkorn-OFL.txt` and `Literata-OFL.txt` there.
+
+## rttr-map-generator — GPL-2.0-or-later
+
+Parts of `crates/wusel-mapgen` (start places, exact shares of land and water, rivers, woods,
+the repairs that make the start places equal) are ported from rttr-map-generator,
+https://github.com/rxhan/rttr-map-generator (commit 913a9ac60e84), Copyright (c) 2026 rxhan,
+used here under version 3 or later of the GNU General Public License (`LICENSE`).
+
+## monogameSettlers — MIT License
+
+Parts of `crates/wusel-mapgen` (`land.rs`, `mountains.rs`) are ported from monogameSettlers,
+https://github.com/meue/monogameSettlers (commit 95df2da3d0d2), under the terms of the MIT
+License printed above.
+
+    Copyright (c) 2026 Marian (meue)
+
 ## Return to the Roots (s25client, libsiedler2) — GPL-2.0-or-later
 
 `crates/wusel-formats-s2` (readers for the Settlers II files and the tables of what is
 where in them), `crates/wusel-view-s2` (`ground.rs`, `ground.wgsl`, `minimap.rs`, `scene.rs`,
 `view.rs`, `s2look/`), `crates/wusel-ui-s2`, `crates/wusel-s2`,
-`crates/wusel-map/src/formats/s2.rs` and `crates/wusel-sound/src/s2.rs` are largely ported from
+`crates/wusel-map/src/formats/s2.rs`, `crates/wusel-sound/src/s2.rs` and parts of
+`crates/wusel-mapgen` (heights and fish) are ported from
 libsiedler2, https://github.com/Return-To-The-Roots/libsiedler2 (commit 62d848dfcfc9), and
 s25client, https://github.com/Return-To-The-Roots/s25client (commit ae98f3f488e6),
 Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org), used here under

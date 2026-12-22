@@ -1189,6 +1189,7 @@ fn add_pile_ex(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
         return none();
     }
     let mut left = cnt as u8;
+    let limit = g.numbers().pile as u8;
     for e in Spiral::get().entries.iter() {
         if left == 0 {
             break;
@@ -1203,8 +1204,8 @@ fn add_pile_ex(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
         let pid = g.world.pile[i];
         if pid != 0 {
             if let Some(pl) = g.entities.pile_mut(pid) {
-                if pl.role == PileRole::Anywhere && pl.good == gd && pl.amount + pl.coming < 8 {
-                    let k = left.min(8 - pl.amount - pl.coming);
+                if pl.role == PileRole::Anywhere && pl.good == gd && pl.has_space(limit) {
+                    let k = left.min(limit - pl.amount - pl.coming);
                     pl.amount += k;
                     left -= k;
                 }
@@ -1220,7 +1221,7 @@ fn add_pile_ex(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
         {
             continue;
         }
-        let k = left.min(8);
+        let k = left.min(limit);
         if g.create_pile(c, gd, k, PileRole::Anywhere, 0).is_some() {
             left -= k;
         }

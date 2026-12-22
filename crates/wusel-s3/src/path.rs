@@ -9,6 +9,7 @@
 
 use crate::geo::{Pos, at, grid_distance};
 use crate::ground::{Ground, Standing};
+use crate::kinds::Passage;
 use serde::{Deserialize, Serialize};
 
 /// Around the walker, tiles somebody stands on cost more.
@@ -83,7 +84,8 @@ impl Walker {
     /// Whether the walker can never go to this place.
     pub fn is_blocked(&self, g: &dyn Ground, p: Pos) -> bool {
         if self.ship {
-            return !g.landscape(p).is_water() || !g.inside(p);
+            // the water under a dock is land
+            return !g.inside(p) || g.passage(p) != Passage::Sea;
         }
         g.is_blocked(p) || (self.own_ground && g.owner(p) != Some(self.player))
     }

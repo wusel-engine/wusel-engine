@@ -1,0 +1,105 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The start page.
+
+use super::named;
+use crate::{menu::Menu, out::Out, world::*};
+use wusel_match::setup::Device;
+use wusel_ui::{node::Sign, page::*, ui::{Event, Ui, What}};
+use wusel_input::action::Action;
+
+/// The sign of what somebody plays with.
+pub(crate) fn device(d: Device) -> Sign {
+    match d {
+        Device::Mouse => Sign::Mouse,
+        Device::Controller => Sign::Pad,
+        Device::Touch => Sign::Touch,
+    }
+}
+
+impl Menu {
+    pub(crate) fn start(&self) -> Page {
+        let (w, can) = (&self.world, &self.world.can);
+        let mut main = Vec::new();
+        if let Some(last) = &w.last {
+            let pic = last.save.as_ref().and_then(|s| self.pic(Picture::Save(s.clone())));
+            let note = Menu::line(&[&last.title, &last.note]);
+            main.push(Item { note: note.into(), pic, ..self.button("continue", "continue", Some(Sign::Right), Rank::Main) });
+        }
+        main.push(self.button("campaigns", "campaigns", Some(Sign::Flag), Rank::Main));
+        main.push(self.button("free", "free", Some(Sign::Globe), Rank::Main));
+        if can.ranked {
+            main.push(self.button("ranked", "ranked", Some(Sign::Star), Rank::Main));
+        }
+        if let Some(i) = main.first_mut() {
+            i.first = true;
+        }
+        let mut people: Vec<Item> = w
+            .people
+            .iter()
+            .map(|p| Item {
+                badge: (p.seat + 1).to_string().into(),
+                sign: Some(device(p.device)),
+                help: self.t("person-help").into(),
+                rank: Rank::Small,
+                ..Item::new(self.id(&format!("person:{}", p.seat)), &p.name)
+            })
+            .collect();
+        if w.can.people > 1 {
+            people.push(self.small("people", "people-add", Some(Sign::Plus)));
+        }
+        let mut more = Vec::new();
+        if can.lan || can.public || can.code {
+            more.push(self.small("online", "online", Some(Sign::Globe)));
+        }
+        more.push(self.small("saves", "saves", None));
+        more.push(self.small("replays", "replays", None));
+        if can.editor {
+            more.push(self.small("editor", "editor", Some(Sign::Plus)));
+        }
+        if can.library {
+            more.push(self.small("library", "library", None));
+        }
+        if can.minds {
+            more.push(self.small("minds", "minds", Some(Sign::Computer)));
+        }
+        more.push(self.small("options", "options", Some(Sign::Gear)));
+        if !w.honours.is_empty() {
+            more.push(self.small("honours", "honours", Some(Sign::Star)));
+        }
+        if let Some((name, help)) = &w.extra {
+            more.push(Item { help: help.as_str().into(), ..named(self.small("extra", "extra", None), name) });
+        }
+        more.push(self.small("credits", "credits", None));
+        if can.quit {
+            more.push(self.small("quit", "quit", Some(Sign::Cross)));
+        }
+        let mut p = Page::new("start", "start", &self.t("name"))
+            .with("main", Body::Items(Items::new("start-main", main)))
+            .with("people", self.small_items("start-people", people));
+        let news = match &w.update {
+            Update::Ready(v) => Some(self.tw("news-update", &[("version", v)])),
+            _ if !w.news.is_empty() => Some(self.tw("news-new", &[("version", &w.version)])),
+            _ => None,
+        };
+        if let Some(n) = news {
+            p = p.with("news", self.small_items("start-news", vec![named(self.small("news", "news", Some(Sign::Star)), &n)]));
+        }
+        p.with("more", self.small_items("start-more", more))
+            .with("help", Body::Explain(2))
+            .hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    pub(crate) fn on_start(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        if e.what != What::Press {
+            return;
+        }
+        match name {
+            "continue" => self.out(Out::Continue),
+            "extra" => self.out(Out::Extra),
+            "quit" => self.back(ui),
+            _ if name.starts_with("person:") => self.open(ui, "people"),
+            _ => _ = self.follow(ui, e, name),
+        }
+    }
+}

@@ -10,6 +10,7 @@
 //! The file is a plain `key = value` list. Unknown keys are ignored, so
 //! older and newer versions can share it.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -57,6 +58,13 @@ pub struct Settings {
     pub last_seen_version: Option<String>,
     /// The first-launch screen (updates, what's new, crash reports) was shown.
     pub first_launch_done: bool,
+    /// The built-in preset of all campaigns: 0 Vanilla, 1 Vanilla+, 2
+    /// Recommended.
+    pub campaign_preset: u8,
+    /// The map of the last free game.
+    pub last_map: Option<PathBuf>,
+    /// Folders of games the player has chosen, by tag (`s2`).
+    pub folders: BTreeMap<String, PathBuf>,
 }
 
 impl Default for Settings {
@@ -83,6 +91,9 @@ impl Default for Settings {
             show_changelog: true,
             last_seen_version: None,
             first_launch_done: false,
+            campaign_preset: crate::options::RECOMMENDED as u8,
+            last_map: None,
+            folders: BTreeMap::new(),
         }
     }
 }
@@ -223,7 +234,13 @@ impl Settings {
                 "show_changelog" => s.show_changelog = flag.unwrap_or(s.show_changelog),
                 "last_seen_version" => s.last_seen_version = clean_version(v),
                 "first_launch_done" => s.first_launch_done = flag.unwrap_or(s.first_launch_done),
-                _ => {}
+                "campaign_preset" => s.campaign_preset = num.map_or(s.campaign_preset, |n| n.clamp(0, 2) as u8),
+                "last_map" => s.last_map = (!v.is_empty()).then(|| v.into()),
+                _ => {
+                    if let Some(tag) = k.strip_prefix("folder_").filter(|_| !v.is_empty()) {
+                        s.folders.insert(tag.into(), v.into());
+                    }
+                }
             }
         }
     }
@@ -272,6 +289,17 @@ impl Settings {
             kv("last_seen_version", v.clone());
         }
         kv("first_launch_done", (self.first_launch_done as u8).to_string());
+        kv("campaign_preset", self.campaign_preset.to_string());
+        // (a line break in a name would be a line of its own here)
+        let line = |p: &PathBuf| p.to_str().filter(|p| !p.contains(['\n', '\r'])).map(str::to_owned);
+        if let Some(v) = self.last_map.as_ref().and_then(line) {
+            kv("last_map", v);
+        }
+        for (tag, folder) in &self.folders {
+            if let Some(v) = line(folder) {
+                kv(&format!("folder_{tag}"), v);
+            }
+        }
         out
     }
 
@@ -524,6 +552,9 @@ mod tests {
             show_changelog: false,
             last_seen_version: Some("0.2.44".into()),
             first_launch_done: true,
+            campaign_preset: 0,
+            last_map: Some("/maps/two words = one.swd".into()),
+            folders: [("s2".to_string(), PathBuf::from("/games/The Settlers II"))].into(),
         };
         assert_eq!(Settings::parse(&s.to_text()), s);
         // the machine's file keeps the preset and the global switches

@@ -41,10 +41,6 @@ pub mod spell {
     pub const SPECIAL: u8 = 7;
 }
 
-/// Lifted-fog spots (oracle spell) are reported as events; this is the
-/// fog-lift duration in ticks.
-pub const ORACLE_TICKS: u32 = 600;
-
 impl Game {
     fn magic_array(&self, name: &str, tribe: u8, k: u8, default: i32) -> i32 {
         let t = TRIBE_NAMES.get(tribe as usize).copied().unwrap_or("Roman");
@@ -360,7 +356,7 @@ impl Game {
                         kind: FutureKind::Damage {
                             id: b,
                             uid,
-                            amount: 300,
+                            amount: self.numbers().hammer_damage,
                             by: owner,
                         },
                     });
@@ -502,7 +498,7 @@ impl Game {
             // Trojan oracle: lift the fog around the target
             (4, spell::SPECIAL) => {
                 self.mil.fog_spots.retain(|s| s.2 > tick);
-                self.mil.fog_spots.push((at, owner, tick + ORACLE_TICKS));
+                self.mil.fog_spots.push((at, owner, tick + self.numbers().oracle_ticks as u32));
             }
             // non-military spells (spells.rs)
             _ => self.cast_civil_spell(owner, tribe, k, at, radius, limit, dur),

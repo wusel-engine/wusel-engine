@@ -628,6 +628,8 @@ pub fn ranked(
         let map_path = &pool[pick as usize % pool.len()];
         let map = HostMap::open(map_path)?;
         let mut lobby = map.lobby(Box::new(t), &me.username)?;
+        // chance has made this player the host: rated matches have the original numbers
+        lobby.setup.changes.clear();
         loop {
             anyhow::ensure!(Instant::now() < deadline, "the opponent did not arrive");
             anyhow::ensure!(!cancelled(), "left the ranked match");
@@ -643,7 +645,7 @@ pub fn ranked(
         let game = map.begin(&lobby.setup)?;
         let texture_set = map.texture_set();
         let mut host = lobby.start(game, texture_set);
-        host.set_options(wusel_engine::options::session_rules());
+        host.set_options(wusel_engine::options::session_rules(&host.game));
         host.name = me.username;
         host.identity = Some(me.id.to_string());
         log::info!("ranked match on {}", map_path.display());

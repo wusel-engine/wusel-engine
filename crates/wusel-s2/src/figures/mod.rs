@@ -18,15 +18,21 @@
 //! | [`Role::Builder`], [`Role::Planner`] | [`builder`], [`planner`]: on building sites |
 //! | [`Role::Worker`] | [`worker`] common part; [`work`] inside, [`outside`], [`hunter`] |
 //! | [`Role::FlagWorker`] | [`flag_worker`]: geologist and scout |
-//! | [`Role::Soldier`] | [`soldier`] (part 2b) |
+//! | [`Role::Soldier`] | [`soldier`], [`attacker`], [`sea_attacker`], [`defender`] |
+//! | [`Role::Trader`] | [`trade`](crate::trade): caravans to the warehouses of allies |
+//!
+//! Shipwrights who build ships are in [`shipwright`].
 
+pub mod attacker;
 pub mod builder;
 pub mod carrier;
+pub mod defender;
 pub mod flag_worker;
 pub mod hunter;
 pub mod outside;
 pub mod planner;
 pub mod shipwright;
+pub mod sea_attacker;
 pub mod soldier;
 pub mod warehouse_worker;
 pub mod work;
@@ -84,6 +90,7 @@ pub enum Role {
     Worker(worker::Worker),
     FlagWorker(flag_worker::FlagWorker),
     Soldier(soldier::Soldier),
+    Trader(Box<crate::trade::Trader>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -103,7 +110,7 @@ pub struct Figure {
     pub wander: Wander,
     /// Soldiers only (add-on leather).
     pub armored: bool,
-    /// Aboard a ship and not on the map (part 2c).
+    /// Aboard a ship and not on the map.
     pub on_ship: bool,
     pub role: Role,
 }
@@ -115,6 +122,14 @@ impl Figure {
             Role::FlagWorker(worker) => worker.sight(self.job),
             Role::Soldier(soldier) => soldier.sight(),
             _ => 0,
+        }
+    }
+
+    /// Does he count when it is worked out what his player sees?
+    pub(crate) fn scouts(&self) -> bool {
+        match &self.role {
+            Role::Soldier(soldier) => soldier.scouts(),
+            _ => self.sight() > 0,
         }
     }
 
@@ -379,13 +394,16 @@ impl State {
         figure.road_pos = 0;
         figure.wander = Wander { way: Some(way as u16), tries, flag: None, warehouse };
         if std::mem::take(&mut figure.waiting) {
-            match figure.walk.paused {
+            let pos = self.pos(id);
+            match self.walk(id).paused {
                 Some((_, length)) => {
-                    let dir = figure.walk.dir;
+                    let dir = self.walk(id).dir;
                     self.start_step(id, dir, length);
                 }
                 None => self.wander(id),
             }
+            // Those behind him would stand there for ever.
+            self.node_available(pos);
         }
     }
 
@@ -551,8 +569,8 @@ impl State {
 
     // In each other's way
 
-    /// Can people on roads enter this node? Part 2b: not while there is a fight on it or an
-    /// attacker waits there; afterwards call [`State::node_available`].
+    /// Can people on roads enter this node? Not while there is a fight on it or an attacker
+    /// waits there; afterwards call [`State::node_available`].
     fn node_is_free(&self, p: Pt) -> bool {
         !self.fight_blocks(p)
     }
@@ -627,6 +645,9 @@ impl State {
         if figure.phase == Phase::GoHome {
             if let Some(goal) = goal {
                 self.warehouse_mut(goal).coming_people.retain(|&f| f != id);
+                if self.is_harbor(goal) {
+                    self.harbor_loses_figure(goal, self.fig(id).job);
+                }
             }
         } else {
             self.role_abrogate(id);
@@ -673,6 +694,8 @@ impl State {
             Role::Worker(_) => self.worker_goal_reached(id),
             Role::FlagWorker(_) => self.flag_worker_goal_reached(id),
             Role::Soldier(_) => self.soldier_goal_reached(id),
+            // His goal is not in `goal`.
+            Role::Trader(_) => self.trader_walked(id),
         }
     }
 
@@ -686,13 +709,14 @@ impl State {
             Role::Worker(_) => self.worker_walked(id),
             Role::FlagWorker(_) => self.flag_worker_walked(id),
             Role::Soldier(_) => self.soldier_walked(id),
+            Role::Trader(_) => self.trader_walked(id),
         }
     }
 
     /// Any event other than a step.
     fn role_event(&mut self, id: ObjId, event: u32) {
         match self.fig(id).role {
-            Role::Passive | Role::WarehouseWorker(_) => {}
+            Role::Passive | Role::WarehouseWorker(_) | Role::Trader(_) => {}
             Role::Carrier(_) => self.carrier_event(id),
             Role::Builder(_) => self.builder_event(id),
             Role::Planner(_) => self.planner_event(id),
@@ -712,6 +736,7 @@ impl State {
             Role::Worker(_) => self.worker_abrogate(id),
             Role::FlagWorker(_) => self.flag_worker_abrogate(id),
             Role::Soldier(_) => self.soldier_abrogate(id),
+            Role::Trader(_) => self.trader_abrogate(id),
         }
     }
 
@@ -726,6 +751,7 @@ impl State {
         match self.fig(id).role {
             Role::Carrier(_) => self.end_carrier(id),
             Role::WarehouseWorker(_) => self.warehouse_worker_loses_ware(id),
+            Role::Soldier(_) => self.end_soldier(id),
             _ => {}
         }
         self.stop_walk_timer(id);

@@ -150,7 +150,7 @@ impl Game {
                         .is_some_and(|o| o.walker.next == Some(pos));
                     if head_on && !self.world.blocked(to) {
                         // head-on: swap places instead of deadlocking
-                        return self.swap_step(id, other, pos, to, d, carrier);
+                        return self.swap_step(id, other, pos, to, d);
                     }
                     if !self.push_aside(other, pos) || !self.world.free(to) {
                         return Walked::Waiting;
@@ -161,14 +161,10 @@ impl Game {
                     self.world.map_obj[fi] = 0;
                 }
                 self.world.map_obj[ti] = id;
-                let ticks = if carrier {
-                    match self.world.move_class(to) {
-                        cost::PAVED => 7,
-                        cost::DUSTY => 8,
-                        _ => 9,
-                    }
-                } else {
-                    9
+                let ticks = match self.world.move_class(to) {
+                    cost::PAVED if carrier => self.numbers().step_road as u8,
+                    cost::DUSTY if carrier => self.numbers().step_path as u8,
+                    _ => self.step_ticks(id),
                 };
                 let loaded = self
                     .entities
@@ -198,13 +194,13 @@ impl Game {
 
     /// Two walkers heading for each other's cell swap (an extension of the
     /// original, which would wait and re-plan).
-    fn swap_step(&mut self, id: Id, other: Id, pos: Pos, to: Pos, d: u8, carrier: bool) -> Walked {
+    fn swap_step(&mut self, id: Id, other: Id, pos: Pos, to: Pos, d: u8) -> Walked {
         let tick = self.tick;
-        let ticks = if carrier { 9 } else { 9 };
         let (fi, ti) = (self.world.idx(pos), self.world.idx(to));
         self.world.map_obj[fi] = other;
         self.world.map_obj[ti] = id;
         for (who, from, at, dir) in [(id, pos, to, d), (other, to, pos, crate::grid::opposite(d))] {
+            let ticks = self.step_ticks(who);
             let e = self.entities.get_mut(who).unwrap();
             e.pos = at;
             if let Kind::Settler(s) = &mut e.kind {
@@ -216,7 +212,13 @@ impl Game {
         }
         self.walk_pose(id);
         self.walk_pose(other);
-        Walked::Stepped(ticks as u32)
+        Walked::Stepped(self.step_ticks(id) as u32)
+    }
+
+    /// Ticks for one field on open ground, outside of a fight.
+    fn step_ticks(&self, id: Id) -> u8 {
+        let stype = self.entities.settler(id).map_or(0, |s| s.stype);
+        self.numbers().step_ticks(stype, false)
     }
 
     /// One step of the idle walker: crowd avoidance, then leaving repelling
@@ -308,17 +310,17 @@ impl Game {
             self.world.map_obj[fi] = 0;
         }
         self.world.map_obj[ti] = id;
-        let tick = self.tick;
+        let (tick, ticks) = (self.tick, self.step_ticks(id));
         let e = self.entities.get_mut(id).unwrap();
         e.pos = c;
         if let Kind::Settler(s) = &mut e.kind {
             s.from = pos;
             s.dir = dir;
             s.step_start = tick;
-            s.step_ticks = 9;
+            s.step_ticks = ticks;
         }
         self.walk_pose(id);
-        Some(9)
+        Some(ticks as u32)
     }
 
     /// Builders who worked rest 2–3 cells away when freed: the first cell
@@ -374,14 +376,14 @@ impl Game {
                     self.world.map_obj[fi] = 0;
                 }
                 self.world.map_obj[ti] = id;
-                let tick = self.tick;
+                let (tick, ticks) = (self.tick, self.step_ticks(id));
                 let e = self.entities.get_mut(id).unwrap();
                 e.pos = c;
                 if let Kind::Settler(s) = &mut e.kind {
                     s.from = pos;
                     s.dir = d;
                     s.step_start = tick;
-                    s.step_ticks = 9;
+                    s.step_ticks = ticks;
                     s.walker.next = None;
                 }
                 self.walk_pose(id);
@@ -677,6 +679,7 @@ impl Game {
 
     /// Put goods on the ground near `at`.
     pub fn drop_goods(&mut self, at: Pos, good: u8, mut n: u8) {
+        let limit = self.numbers().pile as u8;
         let spiral = crate::grid::Spiral::get();
         for (i, e) in spiral.entries.iter().enumerate().take(10_000) {
             if n == 0 {
@@ -688,8 +691,8 @@ impl Game {
             }
             let pid = self.world.pile[self.world.idx(c)];
             if let Some(p) = self.entities.pile_mut(pid) {
-                if p.role == crate::entity::PileRole::Anywhere && p.good == good && p.has_space() {
-                    let k = n.min(8 - p.amount - p.coming);
+                if p.role == crate::entity::PileRole::Anywhere && p.good == good && p.has_space(limit) {
+                    let k = n.min(limit - p.amount - p.coming);
                     p.amount += k;
                     n -= k;
                 }
@@ -706,7 +709,7 @@ impl Game {
                             == 0
                         && self.eco_of(c2) != 0
                     {
-                        let k = n.min(8);
+                        let k = n.min(limit);
                         self.create_pile(c2, good, k, crate::entity::PileRole::Anywhere, 0);
                         n -= k;
                     }
@@ -950,14 +953,17 @@ impl Game {
                     } else {
                         self.output_pile(run.building, g).unwrap_or(0)
                     };
+                    // a carrier brings one, a worker what he made
+                    let n = if carrier { 1 } else { self.output_of(run.building) };
+                    let limit = self.numbers().pile as u8;
                     if let Some(p) = self.entities.pile_mut(dest) {
-                        p.amount = (p.amount + 1).min(8);
+                        p.add(n, limit);
                         if carrier {
                             p.coming = p.coming.saturating_sub(1);
                         }
                     }
                     if !carrier && dest != 0 {
-                        self.count_produced(owner, g);
+                        self.count_produced(owner, g, n);
                     }
                     if carrier {
                         let b = self.entities.pile(dest).map_or(0, |p| p.building);
@@ -988,12 +994,14 @@ impl Game {
                             .map_or(0, |b| b.product),
                         g => g,
                     };
+                    let n = self.output_of(run.building);
+                    let limit = self.numbers().pile as u8;
                     if let Some(p) = self
                         .output_pile(run.building, g)
                         .and_then(|p| self.entities.pile_mut(p))
                     {
-                        p.amount = (p.amount + 1).min(8);
-                        self.count_produced(owner, g);
+                        p.add(n, limit);
+                        self.count_produced(owner, g, n);
                         let weaponsmith = self
                             .entities
                             .building(run.building)
@@ -1003,7 +1011,7 @@ impl Game {
                                 .player_mut(owner)
                                 .and_then(|p| p.weapons_made.get_mut(g as usize))
                             {
-                                *c += 1;
+                                *c += n as u32;
                             }
                         }
                     }

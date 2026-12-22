@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Which keys and buttons do what. The keys are those of the original, with
+//! some more for what it did not have; controllers have one of two layouts.
+//!
+//! The defaults of `wusel-input` have no keys for Settlers II yet, so they are
+//! set here.
+
+use crate::options::PadStyle;
+use wusel_input::action::{Action, Actions, Context, Use};
+use wusel_input::bindings::Bindings;
+use wusel_input::controls::Controls;
+use wusel_input::chord::Chord;
+use wusel_input::defaults::{Game, Profile};
+use wusel_ui_s2::input::Key;
+
+/// Actions only this game has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Own {
+    LastPlace,
+    MainMenu,
+    Names,
+    Productivity,
+    Speed,
+    Keyboard,
+    Music,
+    Quit,
+    Bar,
+    Settings,
+}
+
+const OWN: [(Own, &str, &str); 10] = [
+    (Own::LastPlace, "s2_last_place", "Back to the last place"),
+    (Own::MainMenu, "s2_main_menu", "Main selection"),
+    (Own::Names, "s2_names", "Names of buildings"),
+    (Own::Productivity, "s2_productivity", "Productivity"),
+    (Own::Speed, "s2_speed", "Fast or normal"),
+    (Own::Keyboard, "s2_keyboard", "Help for the keyboard"),
+    (Own::Music, "s2_music", "Music"),
+    (Own::Quit, "s2_quit", "End the game"),
+    (Own::Bar, "s2_bar", "To the buttons below"),
+    (Own::Settings, "s2_settings", "Settings"),
+];
+
+/// What an entry of the table stands for.
+#[derive(Clone, Copy)]
+enum Row {
+    A(Action),
+    O(Own),
+}
+
+/// Keys of the original; more keys; instead of these for a player with only a
+/// keyboard; controller for strategy games; controller as a mouse.
+type Line = (Row, &'static str, &'static str, Option<&'static str>, &'static str, &'static str);
+
+#[rustfmt::skip]
+const TABLE: &[Line] = {
+    use Action::*;
+    use Row::{A, O};
+    &[
+        (A(ScrollUp), "ArrowUp", "", None, "PadRightStickUp", "PadRightStickUp, PadUp"),
+        (A(ScrollDown), "ArrowDown", "", None, "PadRightStickDown", "PadRightStickDown, PadDown"),
+        (A(ScrollLeft), "ArrowLeft", "", None, "PadRightStickLeft", "PadRightStickLeft, PadLeft"),
+        (A(ScrollRight), "ArrowRight", "", None, "PadRightStickRight", "PadRightStickRight, PadRight"),
+        (A(PointerUp), "", "", Some("KeyW"), "PadLeftStickUp", "PadLeftStickUp"),
+        (A(PointerDown), "", "", Some("KeyS"), "PadLeftStickDown", "PadLeftStickDown"),
+        (A(PointerLeft), "", "", Some("KeyA"), "PadLeftStickLeft", "PadLeftStickLeft"),
+        (A(PointerRight), "", "", Some("KeyD"), "PadLeftStickRight", "PadLeftStickRight"),
+        (A(DragMap), "DragRight", "DragMiddle", Some(""), "", ""),
+        (A(ZoomIn), "WheelUp", "", Some("PageUp"), "PadLeftTrigger+PadRightStickUp", "PadRightBumper"),
+        (A(ZoomOut), "WheelDown", "", Some("PageDown"), "PadLeftTrigger+PadRightStickDown", "PadLeftBumper"),
+        (A(ZoomReset), "'z', 'y'", "", None, "PadRightStick", "PadRightStick"),
+        (A(Select), "MouseLeft", "", Some("Space"), "PadSouth, PadRightTrigger", "PadSouth, PadRightTrigger"),
+        (A(Order), "MouseRight", "", Some("KeyE"), "PadWest", "PadEast, PadLeftTrigger"),
+        (A(Cancel), "Escape", "BrowserBack", None, "PadEast", "PadWest"),
+        (A(GameMenu), "F12", "", None, "PadLeftTrigger+PadNorth", "PadMenu"),
+        (A(Pause), "'p'", "Pause", None, "PadLeftTrigger+PadMenu", ""),
+        (A(Faster), "", "NumpadAdd, '+'", None, "PadLeftTrigger+PadUp", ""),
+        (A(Slower), "", "NumpadSubtract, '-'", None, "PadLeftTrigger+PadDown", ""),
+        (A(GoHome), "'h'", "Home", None, "PadDown", ""),
+        (A(Messages), "'n'", "", None, "PadUp", ""),
+        (A(MinimapView), "'l'", "", None, "PadView", ""),
+        (A(BuildingSites), "Space", "", Some("KeyQ"), "PadRight", "PadNorth"),
+        (A(GoodsMenu), "'i'", "", None, "PadLeftTrigger+PadWest", ""),
+        (A(Statistics), "", "F6", None, "PadLeftTrigger+PadView", ""),
+        (A(QuickLoad), "F1", "", None, "", ""),
+        (A(QuickSave), "F2", "", None, "", ""),
+        (A(Chat), "Enter, NumpadEnter", "", None, "", ""),
+        (A(TeamChat), "", "Shift+Enter", None, "", ""),
+        (O(Own::LastPlace), "'b'", "Backspace", None, "PadLeft", ""),
+        (O(Own::MainMenu), "'m'", "", None, "PadNorth", ""),
+        (O(Own::Names), "'c'", "", None, "PadLeftBumper", ""),
+        (O(Own::Productivity), "'s'", "", Some("'o'"), "PadRightBumper", ""),
+        (O(Own::Speed), "'v'", "", None, "", ""),
+        (O(Own::Keyboard), "F8", "", None, "", ""),
+        (O(Own::Music), "F10", "", None, "", ""),
+        (O(Own::Quit), "Alt+'q'", "", None, "", ""),
+        (O(Own::Bar), "", "", None, "PadMenu", ""),
+        (O(Own::Settings), "", "F9", None, "", ""),
+    ]
+};
+
+/// The actions of this game, and the numbers of its own.
+#[derive(Clone)]
+pub struct Keys {
+    pub actions: Actions,
+    /// What the player changed.
+    pub changes: Controls,
+    own: [Action; OWN.len()],
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        let mut actions = Actions::new();
+        let own = OWN.map(|(_, id, label)| actions.add(Context::Match, "s2", id, label, Use::Press));
+        Self { actions, changes: Controls::default(), own }
+    }
+}
+
+impl Keys {
+    pub fn action(&self, own: Own) -> Action {
+        let place = OWN.iter().position(|o| o.0 == own).unwrap_or(0);
+        self.own[place]
+    }
+
+    pub fn own(&self, action: Action) -> Option<Own> {
+        self.own.iter().position(|&a| a == action).map(|i| OWN[i].0)
+    }
+
+    /// It does something in this game.
+    pub fn has(&self, action: Action) -> bool {
+        TABLE.iter().any(|line| match line.0 {
+            Row::A(a) => a == action,
+            Row::O(own) => self.action(own) == action,
+        })
+    }
+
+    /// `extras`: also keys the original does not have. `alone`: for somebody
+    /// who has only the keyboard.
+    pub fn bindings(&self, pad: PadStyle, extras: bool, alone: bool) -> Bindings {
+        let profile = Profile { game: Game::S2, extras, pad, keyboard_alone: alone };
+        let mut bindings = Bindings::new(profile, &self.actions);
+        let all: Vec<Action> =
+            self.actions.list().iter().filter(|i| i.context == Context::Match).map(|i| i.action).collect();
+        for action in all {
+            bindings.set(Context::Match, action, &[]);
+        }
+        for &(row, keys, more, own, strategy, mouse) in TABLE {
+            let action = match row {
+                Row::A(action) => action,
+                Row::O(own) => self.action(own),
+            };
+            let pads = if pad == PadStyle::Strategy { strategy } else { mouse };
+            let keys = own.filter(|_| alone).unwrap_or(keys);
+            let more = if extras { more } else { "" };
+            let chords = [keys, more, pads].into_iter().filter(|list| !list.is_empty());
+            let chords: Vec<Chord> = chords.flat_map(|l| Chord::parse_list(l).unwrap_or_default()).collect();
+            bindings.set(Context::Match, action, &chords);
+        }
+        // F12 is the game's menu here, F1 and F2 load and save.
+        let mut set = |context, action, chords: &str| {
+            bindings.set(context, action, &Chord::parse_list(chords).unwrap_or_default());
+        };
+        set(Context::Global, Action::Screenshot, if extras { "PrintScreen" } else { "" });
+        set(Context::Menu, Action::Details, "PadNorth");
+        set(Context::Menu, Action::Extra, "PadWest");
+        let mut bindings = bindings.as_defaults();
+        self.changes.apply(&mut bindings, &self.actions);
+        bindings
+    }
+
+    /// The key of the interface that does the same.
+    pub fn ui_key(&self, action: Action) -> Option<Key> {
+        Some(match action {
+            Action::Cancel => Key::Back,
+            Action::GameMenu => Key::GameMenu,
+            Action::ZoomReset => Key::Zoom,
+            Action::Pause => Key::Pause,
+            Action::GoHome => Key::Headquarters,
+            Action::Messages => Key::Messages,
+            Action::MinimapView => Key::Map,
+            Action::BuildingSites => Key::Aid,
+            Action::GoodsMenu => Key::Stock,
+            Action::QuickLoad => Key::Load,
+            Action::QuickSave => Key::Save,
+            other => match self.own(other)? {
+                Own::LastPlace => Key::LastPlace,
+                Own::MainMenu => Key::MainMenu,
+                Own::Names => Key::Names,
+                Own::Productivity => Key::Productivity,
+                Own::Speed => Key::Speed,
+                Own::Keyboard => Key::Keyboard,
+                Own::Music => Key::Music,
+                Own::Quit => Key::Quit,
+                Own::Bar => Key::Bar,
+                Own::Settings => return None,
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wusel_input::key::Labels;
+
+    #[test]
+    fn no_key_does_two_things() {
+        let keys = Keys::default();
+        for pad in [PadStyle::Strategy, PadStyle::Mouse] {
+            for extras in [false, true] {
+                for alone in [false, true] {
+                    let bindings = keys.bindings(pad, extras, alone);
+                    assert_eq!(bindings.conflicts(&Labels::default()), [], "{pad:?} {extras} {alone}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_chord_can_be_read() {
+        for line in TABLE {
+            for chords in [line.1, line.2, line.3.unwrap_or(""), line.4, line.5] {
+                assert!(chords.is_empty() || Chord::parse_list(chords).is_some_and(|c| !c.is_empty()), "{chords}");
+            }
+        }
+    }
+
+    /// The original's letters do what the interface says they do.
+    #[test]
+    fn letters_are_the_originals() {
+        let keys = Keys::default();
+        let bindings = keys.bindings(PadStyle::Mouse, false, false);
+        for letter in "phbnlmcsyzvi".chars() {
+            let chord = Chord::parse_list(&format!("'{letter}'")).unwrap()[0];
+            let action = bindings.in_context(Context::Match).find(|(_, _, c)| *c == chord).unwrap().0;
+            assert_eq!(keys.ui_key(action), Key::for_letter(letter), "{letter}");
+        }
+    }
+}

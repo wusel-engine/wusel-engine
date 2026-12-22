@@ -22,17 +22,25 @@ game from the player's own installation.
 | `crates/wusel-script` | The map scripts' Lua dialect |
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing |
+| `crates/wusel-library` | Maps and campaigns of other people, and the data of Widelands, from inside the game: a signed list with previews, credits, licences and links, downloads with checksums, a place on disk. `built-in/` is the list as it was at the release. Nothing of another site is in this repository except small sketches of maps whose authors allow it |
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Settlers IV: `wusel_game::save_layout` |
+| `crates/wusel-options` | The table of all options of all games, presets, their files and texts. Knows no rules and no window |
 | `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
 | `crates/wusel-sound` | Sound of all games: mixer, music (MIDI, CD tracks, MP3), which action makes which sound when |
 | `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
 | `crates/wusel-ui` | Widgets, layout, focus and themes for every screen outside a match: controller, touch and mouse, one to twelve people. A look of the menus is a `Skin` |
+| `crates/wusel-menu` | All pages outside a match for all games (campaigns, free play, network, library, map generator, options), without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back (`wusel-engine/src/home/`). The table in `src/lib.rs` names every page and its parts |
+| `crates/wusel-skin-living` | The look they have unless one chooses another: places on a living map, campaigns as islands, missions as flags along a road. All pictures are drawn in code |
+| `crates/wusel-skin-storybook` | Another look: a picture book of cut paper that stands in the running match. `land.rs` makes paper maps of any land |
+| `crates/wusel-skin-toybox` | A look of these pages: big toy blocks with little settlers on them, over a running match. All pictures are drawn in code. The option `menu` chooses the look (`Look` in `wusel-engine/src/home/mod.rs`) |
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
+| `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
 | `crates/wusel-looks` | Looks: one game's graphics for another game's rules (so far Settlers IV for Settlers II), with the table of what corresponds to what |
 | `crates/wusel-ui-s2` | The original in-game interface of Settlers II, for one player or a split screen. `s2-ui` renders its windows |
+| `crates/wusel-play-s2` | Settlers II to sit down at, one to twelve people at one screen: rules, view, interface and input put together. The client uses it through `wusel-engine/src/table/s2.rs`. `s2-play` plays or films a map without the client |
 | `crates/wusel-ui-s3` | The original in-game interface of Settlers III: side panel with all pages, for one player or a split screen. `s3-ui` renders its pages |
 | `crates/wusel-input` | Keyboard, mice, touch and controllers for up to twelve people: devices, who plays with which, actions and their keys, button pictures. Knows no game |
 | `crates/wusel-engine` | The game client (window, menus, rendering, sound, input) |
@@ -44,7 +52,9 @@ Build with `cargo build`; run `cargo test --workspace` before every pull
 request. Tests that need the game's files skip themselves without them;
 with an installation they run too (`WUSEL_DATA=<game folder>`).
 `wusel-engine <map> --shot out.png --size 1280x720` renders a picture
-without a window.
+without a window; `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine`
+walks through the menu without one (steps: `wusel-engine/src/home/script.rs`;
+`WUSEL_HOME=<folder>` keeps your own settings out of it).
 
 ## Everything beyond the original is an option
 
@@ -64,9 +74,8 @@ new mode — must be:
      fixes of original bugs, so the game still feels the same;
    - *Recommended* (the default): on for non-obtrusive improvements of the
      interface and the picture, but no significant change of the gameplay;
-4. **shared or personal** — declared with `rule(…)` or `local(…)` in
-   `crates/wusel-engine/src/options.rs` and listed in its
-   `shared_or_personal` test:
+4. **shared or personal** — declared with `rule(…)` or `local(…)` in the
+   table and listed in the test `shared_or_personal` of its crate:
    - `rule`: must be the same for every player of a network game, because
      it changes the game itself or would give one player an edge over the
      others (a rule change, a different simulation, a cheat or test tool,
@@ -83,6 +92,44 @@ new mode — must be:
 
 When you add an option, look at the presets again: does each built-in
 preset still match its description?
+
+### Adding an option
+
+1. A line in `crates/wusel-options/src/table.rs`: key, category, kind, the
+   games it does something in, its values in Vanilla, Vanilla+ and Recommended.
+   **The value 0 is the original.** If another game has the same idea already,
+   add your game to that option instead of making a second one.
+2. Its texts in every language: `opt-<key>`, `opt-<key>-desc` and a name for
+   each choice. Say what it does and how the original behaves, for players.
+3. If it is a rule: a line in both directions in
+   `crates/wusel-match/src/options.rs`, which turns options into the types of the
+   rules. The rules themselves know nothing of presets, and the option must be
+   part of the match's state. Anything else the client asks for by key
+   (`options::on("key")`).
+4. `cargo test -p wusel-options -p wusel-match` tells what is missing.
+
+The key and the words of its choices are for ever: people keep and share
+presets. A key that has to change moves into `Opt::old`, a former word into
+`OLD_WORDS`, new choices come last. If the meaning changes, it is a new option.
+A number of a building or unit (costs, health, times) is not an option:
+those are `wusel-stats`, and a preset holds the changed ones too.
+
+## Numbers people can change
+
+A preset can change the numbers of buildings, units and spells. Settlers IV
+lists them in `crates/wusel-game/src/numbers.rs`: one walk over all of them
+both makes the list and applies the changes, so a number in the list always
+takes effect. A new constant that matters for play belongs into `Numbers`
+there and is read with `game.numbers()`; numbers from the game's files are
+read from `game.rules()` of the running match, never from a freshly loaded
+copy, also in the interface.
+
+Names are for ever, since people keep and share presets: `numbers.txt` has all
+that ever were (`WUSEL_WRITE_NUMBERS=1 cargo test -p wusel-game --test numbers`
+adds new ones). Limits keep a match playable at both ends;
+`both_ends_are_playable` tries them all. The changes belong to the match: in
+its `Setup`, its state, savegames and replays (`Match::changes`). Campaign
+missions are played with the original numbers.
 
 ## The simulation is deterministic
 
@@ -151,7 +198,8 @@ Presets, the settings of generated maps and player-made computer players can be 
 so an old one must work in every later version: names instead of positions,
 all values written out, unknown names kept and reported, and a setting that a code
 does not mention behaves as before that setting existed. The rules are in the
-documentation of the crate; `tests` keep codes of old versions.
+documentation of the crate; the tests keep codes of old versions in lists that
+only grow (`crates/wusel-options/tests/codes.txt`).
 
 ## Clean room
 
@@ -171,6 +219,10 @@ patch or a distribution package:
   through the `Platform` trait (`crates/wusel-engine/src/platform.rs`);
   multiplayer services implement `online::Online` and
   `wusel_net::transport::Link`;
+- there are two menus, the pages for all games and the original one of
+  Settlers IV. A platform talks to whichever is open through
+  `Running::front()` (`front.rs`): rooms, questions, savegames that are
+  elsewhere. Accounts are `Platform::accounts` and `use_account`;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time

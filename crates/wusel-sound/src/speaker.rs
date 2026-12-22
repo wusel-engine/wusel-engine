@@ -329,6 +329,32 @@ impl Speaker {
         }
     }
 
+    /// A sound of a game by its number, once. For games that know themselves
+    /// what is heard; `gain` from 0 to 1, `pan` as in [`Speaker::notice`].
+    pub fn sound(&mut self, game: Game, number: u16, gain: f32, pan: f32) {
+        self.load(game);
+        self.collect();
+        if let Some(Shelf::Open(_, bank)) = self.shelves.get(&game)
+            && let Some(sample) = bank.sample(number, &mut self.rng)
+        {
+            let pan = if self.settings.stereo { pan.clamp(0.0, 1.0) } else { 0.5 };
+            self.desk.play(INTERFACE, sample.clone(), gain.clamp(0.0, 1.0), pan, false);
+        }
+    }
+
+    /// The music of a game from one of its pieces on, for a jukebox. (Numbers as
+    /// in [`music::pieces`].)
+    pub fn play_piece(&mut self, game: Game, number: usize) {
+        self.music(game, None);
+        self.jukebox.jump(&mut self.desk, number, 300);
+    }
+
+    /// The number of the piece that is playing.
+    pub fn piece(&self) -> Option<usize> {
+        let (list, _) = self.jukebox.playing()?;
+        Some(self.jukebox.lists()[list].current)
+    }
+
     /// Plays the music of a game: in the menu, or of a people in a match (that matters only
     /// for Settlers III). Goes on if it is playing already.
     pub fn music(&mut self, game: Game, people: Option<People>) {

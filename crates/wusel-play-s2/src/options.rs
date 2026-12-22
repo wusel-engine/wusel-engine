@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What a client lets people choose, apart from the rules, and the values of
+//! the three presets.
+
+pub use wusel_input::defaults::PadStyle;
+pub use wusel_ui_s2::words::Language;
+use wusel_view_s2::look::Group;
+
+/// Whose pictures are drawn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Style {
+    #[default]
+    SettlersTwo,
+    /// Needs the files of Settlers IV; without them, or where it has nothing
+    /// that fits, the pictures of Settlers II are shown.
+    SettlersFour,
+}
+
+/// What moves while the right mouse button is held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drag {
+    /// The view, as in the original: the mouse goes right, so does the view.
+    View,
+    /// The land follows the mouse, as fingers do it.
+    Land,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    /// Conveniences of the windows.
+    pub ui: wusel_ui_s2::Options,
+    pub language: Language,
+    /// Pixels of the screen for one of the interface; nothing: what fits.
+    pub ui_scale: Option<u32>,
+    /// The stone border around large views.
+    pub border: bool,
+
+    /// The pictures of each group, in the order of [`Group::ALL`].
+    pub styles: [Style; Group::ALL.len()],
+    /// Enlarged pictures without visible pixels.
+    pub smooth: bool,
+
+    /// The smallest and largest size of the land, times that of the
+    /// interface. The original knows 1 and 2.
+    pub zoom: (f32, f32),
+    /// Mouse wheel, stick and fingers zoom; otherwise only the original's
+    /// switch between small and large.
+    pub free_zoom: bool,
+    pub drag: Drag,
+    /// The view moves while the pointer is at the edge of the view.
+    pub edge_scroll: bool,
+    /// Pixels of the interface per second for keys, sticks and the edge.
+    pub scroll_speed: f32,
+
+    /// The right mouse button, a controller's second button and a held finger
+    /// begin a road at an own flag and set a flag elsewhere, without a window.
+    pub quick_orders: bool,
+    /// While a road is built, the way to the pointer is shown.
+    pub road_preview: bool,
+    /// Pictures of the buttons in use at the lower edge.
+    pub button_hints: bool,
+    /// Says why an order was refused. The original only ignores it.
+    pub explain_refusals: bool,
+    /// The match waits while somebody who plays alone reads a new page of a
+    /// mission.
+    pub pause_to_read: bool,
+    /// Controllers shake a little.
+    pub rumble: bool,
+    /// How a controller works.
+    pub pad: PadStyle,
+    /// Windows one at a time and as large as the view allows, for people far
+    /// from the screen. Nothing: with several views, small ones, and for
+    /// whoever uses a controller or a finger.
+    pub couch: Option<bool>,
+}
+
+impl Options {
+    /// As the original.
+    pub fn vanilla() -> Self {
+        Self {
+            ui: wusel_ui_s2::Options::vanilla(),
+            language: Language::English,
+            ui_scale: None,
+            border: true,
+            styles: [Style::SettlersTwo; Group::ALL.len()],
+            smooth: false,
+            zoom: (1.0, 2.0),
+            free_zoom: false,
+            drag: Drag::View,
+            edge_scroll: false,
+            scroll_speed: 600.0,
+            quick_orders: false,
+            road_preview: false,
+            button_hints: false,
+            explain_refusals: false,
+            pause_to_read: true,
+            rumble: false,
+            pad: PadStyle::Mouse,
+            couch: None,
+        }
+    }
+
+    /// The original with what is only easier to use.
+    pub fn vanilla_plus() -> Self {
+        Self {
+            ui: wusel_ui_s2::Options::plus(),
+            zoom: (0.5, 3.0),
+            free_zoom: true,
+            quick_orders: true,
+            button_hints: true,
+            explain_refusals: true,
+            rumble: true,
+            pad: PadStyle::Strategy,
+            ..Self::vanilla()
+        }
+    }
+
+    pub fn recommended() -> Self {
+        Self {
+            edge_scroll: true,
+            road_preview: true,
+            zoom: (0.5, 4.0),
+            ..Self::vanilla_plus()
+        }
+    }
+
+    /// All pictures in one style.
+    pub fn with_style(self, style: Style) -> Self {
+        Self { styles: [style; Group::ALL.len()], ..self }
+    }
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self::recommended()
+    }
+}

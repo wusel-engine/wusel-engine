@@ -1,0 +1,8 @@
+# What does not go on the list: because its author or its site does not want it
+# there, or because it is a map of the games themselves that nobody but a
+# person can recognise. No reason has to be given here.
+
+ids = []
+
+# SHA-256 of files, so that a removed map does not come back under a new name
+hashes = []

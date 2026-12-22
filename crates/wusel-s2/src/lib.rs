@@ -44,23 +44,21 @@
 //! | [`flags`], [`roads`], [`wares`] | `noFlag`, `RoadSegment`, `Ware` |
 //! | [`player`], [`economy`], [`pacts`], [`statistics`] | `GamePlayer` |
 //! | [`walking`], [`figures`] | `figures/` |
+//! | [`figures::soldier`], [`figures::attacker`], [`figures::defender`] | `nofActiveSoldier`, `nofPassiveSoldier`, `nofAttacker`, `nofDefender`, `nofAggressiveDefender` |
+//! | [`fights`], [`catapults`] | `noFighting`; `nofCatapultMan`, `CatapultStone` |
 //! | [`buildings`] | `buildings/` |
+//! | [`buildings::military`], [`buildings::siege`] | `nobMilitary`; `nobBaseMilitary`, `GameWorld::Attack` |
+//! | [`ships::sea_attack`], [`figures::sea_attacker`] | `GameWorld::AttackViaSea`; what `nofAttacker` does for it |
+//! | [`ships`], [`buildings::harbor`] | `noShip`, `nobHarborBuilding`, the ships of `GamePlayer` |
+//! | [`trade`] | `nofTradeLeader`, `nofTradeDonkey`, `TradeRoute` |
+//! | [`queries`] | `AIInterface`, and what `AIConstruction` and `AIPlayerJH` look up themselves |
 //! | [`appearance`] | what the `Draw` functions find out about people and buildings |
 //! | [`loader`] | `MapLoader`, `GameLoader` |
 //! | [`campaign`] | `data/RTTR/campaigns/`, `lua/` |
 //!
 //! Objects refer to each other by [`ObjId`]. What an object does is a set of functions of
 //! [`State`], because nearly everything touches something else. An object's events come to
-//! [`State::handle_event`]; at its end [`State::destroy`] tells everybody who has to know.
-//!
-//! # What is not here yet
-//!
-//! Functions with an empty body (or [`Refused::NotYet`](commands::Refused::NotYet)) mark the
-//! places, their files say what belongs there:
-//!
-//! * Soldiers, conquest, coins, catapults: [`buildings::military`], [`figures::soldier`].
-//! * Harbours, ships, expeditions, trade: [`buildings::harbor`]. A shipyard makes boats; in
-//!   the mode for ships its shipwright finds nothing to do ([`figures::shipwright`]).
+//! `State::handle_event`; at its end `State::destroy` tells everybody who has to know.
 //!
 //! # Differences
 //!
@@ -89,9 +87,17 @@
 //! | A new flag in a donkey road | is large at once (looks only) |
 //! | A geologist who cannot get to the place he has reserved | gives it back; there nobody can use the node for the rest of the match |
 //! | Animal, tree or field of somebody whose house is torn down | free for others in every case |
+//! | People behind somebody who stands on the road and then loses his way | go on when he leaves; there they stand until something else happens on that node |
+//! | An attacker who waits and cannot get to the flag when it is his turn | is not asked a second time; there the search for the next one can go on for ever |
+//! | A helper face to face with his enemy where they cannot fight | goes home; there it is not expected to happen |
+//! | Promotion of a soldier with armour after a fight (option) | counted with his new rank; there the numbers of soldiers with armour go wrong |
+//! | Fixed number of defenders (option) | the rules leave the setting as it is; there it is only missing in the window |
 //! | Pulling down exhausted buildings (option) | a rule for all players; there each client orders it for its own |
 //! | Unknown terrain numbers in a map | become land nobody can use; there the map does not load |
 //! | Maps with an odd height | do not load |
+//! | The way of a ship between two points | always the same; there it can change from call to call, or is the stored one between two harbour places |
+//! | Traders at the door of a warehouse that burns down | become ordinary people of their player again and are counted, their goods are lost |
+//! | Somebody waiting in a harbour who joins an expedition or exploration | is counted once in the shown stock |
 //! | Light and shadow of the land | left to the renderer |
 //! | Random numbers | the same generator, but other parts of the program do not use it |
 //!
@@ -129,12 +135,14 @@ pub mod arena;
 pub mod bq;
 pub mod buildings;
 pub mod campaign;
+pub mod catapults;
 mod check;
 pub mod commands;
 pub mod construct;
 pub mod data;
 pub mod economy;
 pub mod event;
+pub mod fights;
 pub mod figures;
 pub mod flags;
 pub mod geometry;
@@ -148,15 +156,18 @@ pub mod pacts;
 pub mod path;
 pub mod pile;
 pub mod player;
+pub mod queries;
 pub mod rng;
 pub mod roads;
 pub mod seas;
 pub mod settings;
+pub mod ships;
 pub mod statistics;
 pub mod table;
 #[cfg(test)]
 mod tests;
 pub mod territory;
+pub mod trade;
 pub mod visibility;
 pub mod walking;
 pub mod wares;
@@ -261,10 +272,14 @@ impl State {
             Kind::Pile(_) => self.pile_event(obj),
             Kind::Animal(_) => self.animal_event(obj, id),
             Kind::Figure(_) => self.figure_event(obj, id),
+            Kind::Ship(_) => self.ship_event(obj, id),
             Kind::Building(_) => self.building_event(obj, id),
             Kind::BurnedWarehouse(_) => self.burned_warehouse_event(obj),
+            Kind::Fight(_) => self.fight_event(obj),
+            Kind::Stone(_) => self.stone_event(obj),
             Kind::Granite(_)
             | Kind::Decoration(_)
+            | Kind::ShipSite(_)
             | Kind::Extension(_)
             | Kind::Flag(_)
             | Kind::Site(_)
@@ -283,8 +298,9 @@ impl State {
             Kind::Building(_) => self.end_building(id),
             Kind::Road(_) => self.end_road(id),
             Kind::Figure(_) => self.end_figure(id),
+            Kind::Ship(_) => self.end_ship(id),
             Kind::Pile(_) => self.end_pile(id),
-            Kind::BurnedWarehouse(_) | Kind::Ware(_) => {}
+            Kind::BurnedWarehouse(_) | Kind::Ware(_) | Kind::Fight(_) | Kind::Stone(_) => {}
             Kind::Animal(_) => {
                 let timer = self.walk_mut(id).timer.take();
                 self.events.remove(&mut { timer });
@@ -297,6 +313,7 @@ impl State {
             | Kind::Sign(..)
             | Kind::Skeleton(_)
             | Kind::Fire(_)
+            | Kind::ShipSite(_)
             | Kind::Extension(_) => self.end_nature(id),
         }
         self.objects.remove(id);

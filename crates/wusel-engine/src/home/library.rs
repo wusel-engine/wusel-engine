@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Maps, campaigns and free game data to download. `wusel-library` knows what
+//! there is and where it comes from; this shows it on the page.
+
+use super::{Home, gather, maps_to_read};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use wusel_input::draw::Image;
+use wusel_library::{Config, Entry, Error, Filter, Index, Installed, Kind, Library, Preview, SortBy, State, Versions, find};
+use wusel_menu::world::{Net, Offer, OfferKind, OfferState};
+use wusel_ui::draw::Pic;
+
+/// Pixels of a picture, at most.
+const PICTURE: (u32, u32) = (480, 360);
+/// A download reports more often than anybody can read.
+const PAUSE: Duration = Duration::from_millis(150);
+
+pub struct Shelf {
+    library: Library,
+    index: Arc<Index>,
+    installed: Arc<Vec<Installed>>,
+    /// Pictures that are still being drawn.
+    drawing: Vec<(Pic, String)>,
+    looked: Instant,
+    /// Something has changed since then.
+    stale: bool,
+}
+
+impl Shelf {
+    pub fn open() -> Self {
+        let mut config = Config::new(&crate::platform::get().save_dir());
+        config.folders = gather::library_folders();
+        Self {
+            library: Library::start(config),
+            index: Arc::default(),
+            installed: Arc::default(),
+            drawing: Vec::new(),
+            looked: Instant::now(),
+            stale: false,
+        }
+    }
+
+    fn state(&self, e: &Entry) -> OfferState {
+        let part = |done: u64, total: u64| OfferState::Loading(done as f32 / total.max(1) as f32);
+        let here = |newer, own| OfferState::Here { map: if e.kind == Kind::Map { self.map(&e.id) } else { None }, newer, own };
+        match self.library.state(&e.id) {
+            State::Unknown | State::Available => OfferState::Away,
+            State::OnlyOnPage | State::Offline => OfferState::Linked,
+            State::Waiting => OfferState::Loading(0.0),
+            State::Loading { done, total } | State::Paused { done, total } => part(done, total),
+            State::Unpacking { .. } | State::Checking => OfferState::Loading(1.0),
+            State::Installed => here(false, false),
+            State::AlreadyThere(_) => here(false, true),
+            State::Update => here(true, false),
+            State::Failed(e) => OfferState::Failed(why(&e)),
+        }
+    }
+
+    fn map(&self, id: &str) -> Option<PathBuf> {
+        let i = self.installed.iter().find(|i| i.entry.id == id)?;
+        Some(i.path(i.maps.first()?))
+    }
+
+    fn offer(&self, e: &Entry) -> Offer {
+        let language = gather::language();
+        let source = self.index.sources.get(&e.source);
+        // what the page says about its number is not known is no licence
+        let licence = Some(&e.licence).filter(|l| !l.is_empty() && *l != "not-stated").cloned();
+        Offer {
+            id: e.id.clone(),
+            kind: match e.kind {
+                Kind::Map => OfferKind::Map,
+                Kind::Campaign => OfferKind::Campaign,
+                Kind::Data | Kind::AddOn => OfferKind::Data,
+            },
+            title: e.title.show(language).into(),
+            authors: e.authors.clone(),
+            tag: e.game.clone(),
+            missions: e.missions.len() as u32,
+            players: e.players,
+            size: (e.width, e.height),
+            text: e.about.show(language).into(),
+            site: source.map_or_else(String::new, |s| s.name.clone()),
+            page: if e.page.is_empty() { source.map_or_else(String::new, |s| s.page.clone()) } else { e.page.clone() },
+            licence,
+            source: e.source_code.clone(),
+            bytes: e.get.as_ref().map_or(0, |g| g.bytes),
+            drawn: self.library.has_preview(&e.id),
+            state: self.state(e),
+        }
+    }
+
+    fn offers(&self) -> Vec<Offer> {
+        let here = |e: &Entry| self.library.is_installed(&e.id);
+        let order = find(&self.index.entries, &Filter::default(), SortBy::Title, false, gather::language(), here);
+        let mut all: Vec<Offer> = order.into_iter().map(|i| self.offer(&self.index.entries[i])).collect();
+        // first what can be played today
+        all.sort_by_key(|o| o.state == OfferState::Linked);
+        all
+    }
+}
+
+/// Why something was not downloaded, in the player's words.
+fn why(e: &Error) -> String {
+    match e {
+        Error::NoConnection { host, .. } => tr!("lib-no-connection", site = host.as_str()),
+        Error::Later { host, .. } => tr!("lib-later", site = host.as_str()),
+        Error::Gone | Error::Refused(_) | Error::Address(_) | Error::OnlyOnPage => tr!("lib-gone"),
+        Error::Changed => tr!("lib-changed"),
+        Error::TooLarge | Error::DiskFull => tr!("lib-disk-full"),
+        Error::ForeignArchive(_) | Error::Encrypted | Error::BrokenArchive(_) | Error::UnsafeArchive(_) => tr!("lib-archive"),
+        Error::NoMap | Error::NotAMap(_) | Error::SavedGame => tr!("lib-no-map"),
+        e => e.to_string(),
+    }
+}
+
+impl Home {
+    pub(super) fn download(&mut self, id: &str) {
+        self.shelf.library.download(id);
+        self.shelf.stale = true;
+    }
+
+    pub(super) fn stop_download(&mut self, id: &str) {
+        self.shelf.library.cancel(id);
+        self.shelf.stale = true;
+    }
+
+    pub(super) fn remove(&mut self, id: &str) {
+        self.shelf.library.remove(id, Versions::All);
+    }
+
+    /// A map or an archive somebody has loaded with a browser, or got from a
+    /// friend.
+    pub fn add_file(&mut self, path: PathBuf) {
+        self.shelf.library.add_file(path);
+    }
+
+    /// What has come from the library. True if the page has to be drawn again.
+    pub(super) fn look_library(&mut self) -> bool {
+        let shelf = &mut self.shelf;
+        shelf.stale |= shelf.library.poll();
+        while let Some(a) = self.shelf.library.take_added() {
+            let name = a.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            match a.result {
+                Ok(_) => self.ui.notify(&tr!("lib-added", name = name.as_str()), 4.0),
+                Err(e) => self.error(&format!("{name}: {}", why(&e))),
+            }
+        }
+        let shelf = &mut self.shelf;
+        if !shelf.stale || shelf.looked.elapsed() < PAUSE {
+            return false;
+        }
+        (shelf.stale, shelf.looked) = (false, Instant::now());
+
+        // pictures that were not ready when the page asked for them
+        for (pic, id) in std::mem::take(&mut shelf.drawing) {
+            self.offered_picture(pic, &id);
+        }
+
+        let shelf = &mut self.shelf;
+        let status = shelf.library.status();
+        let w = &mut self.menu.world;
+        w.library_state = match (status.ready, status.problem) {
+            (false, None) => Net::Busy,
+            (false, Some(e)) => Net::Failed(why(&e)),
+            // (the list we have stays in use)
+            (true, _) => Net::Ready,
+        };
+        let (index, installed) = (shelf.library.index(), shelf.library.installed());
+        let other_list = !Arc::ptr_eq(&index, &shelf.index);
+        let other_files = !Arc::ptr_eq(&installed, &shelf.installed);
+        (shelf.index, shelf.installed) = (index, installed);
+        if other_list || other_files {
+            w.library = shelf.offers();
+            // campaigns of the community stand behind those of the games
+            w.campaigns = gather::campaigns(gather::language());
+            w.campaigns.extend(shelf.library.campaigns(gather::language(), &wusel_match::files::installed()));
+        } else {
+            for o in &mut w.library {
+                if let Some(e) = shelf.library.entry(&o.id) {
+                    o.state = shelf.state(&e);
+                }
+            }
+        }
+        if other_files {
+            w.games = gather::games();
+            self.maps = wusel_catalog::MapList::start(maps_to_read());
+        }
+        true
+    }
+
+    /// The campaigns that are downloaded, after the others were read again.
+    pub(super) fn library_campaigns(&mut self) {
+        let more = self.shelf.library.campaigns(gather::language(), &wusel_match::files::installed());
+        self.menu.world.campaigns.extend(more);
+        self.menu.world.library = self.shelf.offers();
+    }
+
+    pub(super) fn offered_picture(&mut self, pic: Pic, id: &str) {
+        match self.shelf.library.preview(id, PICTURE.0, PICTURE.1) {
+            Preview::Ready(p) => {
+                self.ui.picture(pic, p.width as f32, p.height as f32);
+                self.fresh.push_back((pic, Image { w: p.width, h: p.height, rgba: p.rgba.clone() }));
+            }
+            Preview::Drawing => self.shelf.drawing.push((pic, id.into())),
+            Preview::Missing => {}
+        }
+    }
+}

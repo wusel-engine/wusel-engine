@@ -81,7 +81,7 @@ pub(super) fn tree() -> Node {
 /// The tiles of the site that are not level yet.
 fn tiles<'a>(w: &'a World<'_>, id: MovableId) -> impl Iterator<Item = Pos> + 'a {
     let site = state(w, id).site.and_then(|b| w.s.buildings.get(b));
-    site.into_iter().flat_map(move |b| b.data().area_at(b.pos).filter(move |&p| w.needs_levelling(p, b.height)))
+    site.into_iter().flat_map(move |b| b.data().area_at(b.pos).filter(move |&p| w.read().needs_levelling(p, b.height)))
 }
 
 /// Any of them, so that the diggers spread out.

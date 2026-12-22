@@ -9,8 +9,8 @@ use crate::sprite::{Batch, SpritePipeline};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::GuiDat;
 use std::path::{Path, PathBuf};
-use wusel_match::ai::Computer;
-use wusel_match::setup::{Problem, Setup, Tribe, Wish};
+use crate::rooms::{News, Room, Rooms};
+use wusel_match::setup::{Setup, Tribe, Wish};
 
 pub enum MenuAction {
     /// Start a single-player game (campaign mission, tutorial, free map).
@@ -32,23 +32,6 @@ pub enum MenuAction {
     Display(Option<bool>),
 }
 
-/// What a background connection ends in.
-enum Connected {
-    Lobby(NetLobby),
-    /// A saved network game hosted again: it starts right away.
-    Started(crate::session::Session, u32),
-}
-
-/// A multiplayer lobby in progress.
-enum NetLobby {
-    Host {
-        lobby: Box<wusel_net::lobby::HostLobby<wusel_net::transport::DynLink>>,
-        map: crate::online::HostMap,
-        code: Option<String>,
-    },
-    Guest(Box<wusel_net::lockstep::GuestSession<wusel_net::transport::DynLink>>),
-}
-
 /// A line of the lobby's list: a place of the match and who has it.
 #[derive(Clone)]
 struct Seat {
@@ -59,8 +42,6 @@ struct Seat {
     /// The map decides about the tribe.
     fixed: bool,
     team: u8,
-    /// A computer player's place.
-    computer: bool,
 }
 
 fn seats(s: &Setup) -> Vec<Seat> {
@@ -77,7 +58,6 @@ fn seats(s: &Setup) -> Vec<Seat> {
             tribe: p.tribe.map_or(0, |t| t.number),
             fixed: p.fixed,
             team: p.team,
-            computer: p.computer.is_some(),
         })
         .collect()
 }
@@ -98,7 +78,7 @@ fn s4_tribe(number: u8) -> Wish {
 }
 
 /// Tribe names (our own text; the lobby shows them).
-fn tribe(t: usize) -> String {
+pub(crate) fn tribe(t: usize) -> String {
     tr!(["tribe-romans", "tribe-vikings", "tribe-mayans", "tribe-dark", "tribe-trojans"][t % 5])
 }
 
@@ -269,11 +249,8 @@ pub struct Menu {
     pub status: String,
     view: (u32, u32),
     white: Option<crate::sprite::SpriteRef>,
-    net: Option<NetLobby>,
-    /// Hosting or joining in progress on a background thread (logging in to
-    /// a service and opening/joining a room can take many seconds; the UI
-    /// thread must not wait for it — Android kills an app that does).
-    connecting: Option<std::sync::mpsc::Receiver<anyhow::Result<Connected>>>,
+    /// The lobby, and what goes on in the background.
+    pub rooms: Rooms,
     /// Chat line being typed in the lobby.
     pub chat_line: String,
     /// Single-player screens.
@@ -295,16 +272,6 @@ pub struct Menu {
     replays: Vec<crate::replay::Entry>,
     /// There are replays to watch (the main screen's Replays button).
     has_replays: bool,
-    /// Hosting again with the last settings (`HostAgain`), applied to the
-    /// lobby once it is open; then it starts by itself when everybody is
-    /// in, unless `auto_wait` (the platform starts it, `auto_start_now`).
-    auto_lobby: Option<(HostAgain, bool)>,
-    pub auto_wait: bool,
-    /// Ranked search in progress: cancel flag and progress.
-    ranked: Option<(
-        std::sync::Arc<std::sync::atomic::AtomicBool>,
-        std::sync::mpsc::Receiver<crate::online::RankedStatus>,
-    )>,
     /// Campaign maps: in the host list with the co-op campaign option.
     campaign_maps: Vec<MapEntry>,
     /// The settings screen and whether it was opened from the options.
@@ -313,23 +280,6 @@ pub struct Menu {
     /// Typing a map's name in the map list (`map_search` option).
     map_search: crate::mapsearch::Search,
     first_launch: Option<crate::settings_ui::FirstLaunch>,
-}
-
-/// A network game to host again with its last settings.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct HostAgain {
-    /// The map (absolute, or a random map's name).
-    pub map: Option<PathBuf>,
-    /// Per seat: team, computer player.
-    pub seats: Vec<(u8, Option<Computer>)>,
-    /// Start resources 1..3.
-    pub resources: u8,
-    /// The host's tribe.
-    pub tribe: Option<u8>,
-    /// Humans in the last match (the lobby starts by itself once they are in).
-    pub humans: usize,
-    /// The running match saved when it was left.
-    pub save: Option<PathBuf>,
 }
 
 /// A question to the player with a few answers.
@@ -449,8 +399,7 @@ impl Menu {
             status: String::new(),
             view: (800, 600),
             white: None,
-            net: None,
-            connecting: None,
+            rooms: Rooms::default(),
             chat_line: String::new(),
             sp: crate::spmenu::SpMenu::new(&data),
             audio,
@@ -462,9 +411,6 @@ impl Menu {
             friend_sel: None,
             replays: Vec::new(),
             has_replays: crate::options::on("replays") && crate::replay::any(),
-            auto_lobby: None,
-            auto_wait: false,
-            ranked: None,
             campaign_maps,
             settings: None,
             settings_from_options: false,
@@ -494,156 +440,82 @@ impl Menu {
         }
     }
 
-    /// Host the platform's last network game again (`Platform::host_again`):
-    /// the one left running (its save), else a lobby with its settings
-    /// (computer players included) that starts once the players are in.
-    /// False when there is none (the map list then).
+    /// Host the platform's last network game again. False when there is none
+    /// (the map list then).
     pub fn host_again(&mut self) -> bool {
-        let Some(o) = crate::platform::get().host_again() else {
-            return false;
-        };
-        if let Some(save) = o.save.clone() {
-            log::info!("hosting {} again", save.display());
-            self.host_resume(&save);
+        let again = self.rooms.host_again(self.host_vis);
+        let yes = matches!(again, Ok(true));
+        self.begun(again.map(|_| ()), tr!("mp-connecting"));
+        if yes {
             self.screen = Screen::Join;
-            return true;
         }
-        let Some(map) = o.map.clone() else { return false };
-        log::info!("hosting {} with the last settings", map.display());
-        self.auto_lobby = Some((o, false));
-        let _ = self.host_lobby(&map);
-        self.screen = Screen::Join;
-        true
+        yes
     }
 
-    /// The lobby hosted again: the last settings once, then start when the
-    /// humans of last time are in (or on `start_now`). Returns the started game.
-    fn auto_lobby_step(&mut self, start_now: bool) -> Option<MenuAction> {
-        let Some(NetLobby::Host { lobby, .. }) = self.net.as_mut() else {
-            return None;
-        };
-        let (o, applied) = self.auto_lobby.as_mut()?;
-        if !*applied {
-            *applied = true;
-            lobby.change(|s| {
-                for (player, (team, computer)) in (1..).zip(&o.seats) {
-                    if let Some(p) = s.place_mut(player) {
-                        p.team = (*team).max(1);
-                    }
-                    if s.place(player).is_some() && s.at(player).next().is_none() {
-                        s.set_computer(player, computer.clone());
-                    }
-                }
-                s.goods = o.resources;
-            });
-            if let Some(t) = o.tribe {
-                lobby.wish(s4_tribe(t));
-            }
-        }
-        let seats = seats(&lobby.setup);
-        let humans = seats.iter().filter(|s| !s.computer && !s.names.is_empty()).count();
-        let open = seats.iter().any(|s| s.names.is_empty());
-        let all_in = humans >= o.humans.max(2) || (!open && humans >= 2);
-        if !(start_now || (all_in && !self.auto_wait)) {
-            return None;
-        }
-        let seats: Vec<String> = seats
-            .iter()
-            .map(|s| format!("{}:{}{}", s.player, s.names.join("+"), if s.team > 0 { format!("/t{}", s.team) } else { String::new() }))
-            .collect();
-        self.auto_lobby = None;
-        log::info!("starting the match ({humans} players; {})", seats.join(", "));
-        match self.start_hosted_game() {
-            Ok(a) => Some(a),
-            Err(e) => {
-                self.status = format!("{e:#}");
-                None
-            }
+    /// Something was begun in the background, or could not be.
+    fn begun(&mut self, r: anyhow::Result<()>, status: String) {
+        match r {
+            Ok(()) if self.rooms.busy() => self.status = status,
+            Ok(()) => {}
+            Err(e) => self.status = tr!("mp-could-not-start", error = e.to_string().as_str()),
         }
     }
 
-    /// Start the lobby hosted again now (`auto_wait`).
+    /// Start the lobby hosted again now (`Rooms::auto_wait`).
     pub fn auto_start_now(&mut self) -> Option<MenuAction> {
-        self.auto_wait = false;
-        self.auto_lobby_step(true)
+        let news = self.rooms.start_again()?;
+        self.news(news)
     }
 
-    /// The link of the game this machine hosts in the lobby.
-    pub fn hosted_link(&self) -> Option<&wusel_net::transport::DynLink> {
-        match self.net.as_ref()? {
-            NetLobby::Host { lobby, .. } => Some(&lobby.transport),
-            NetLobby::Guest(_) => None,
-        }
+    /// The first page, and nothing going on.
+    pub fn at_beginning(&self) -> bool {
+        self.screen == Screen::Main && self.question.is_none() && !self.rooms.busy() && !self.in_lobby()
     }
 
     /// In a lobby (hosting or joined).
     pub fn in_lobby(&self) -> bool {
-        self.net.is_some()
+        self.rooms.room.is_some()
     }
 
     /// Hosting or joining failed (the status line says why).
     pub fn connect_failed(&self) -> bool {
-        self.connecting.is_none() && self.net.is_none() && !self.status.is_empty()
+        !self.rooms.busy() && self.rooms.room.is_none() && !self.status.is_empty()
     }
 
     /// Join a room (in the background; the rules load there too).
     pub fn join_room(&mut self, target: crate::online::Target) {
-        self.connect(move || {
-            let g = crate::online::provider().join_lobby(&target, crate::online::rulebook(true)?)?;
-            Ok(Connected::Lobby(NetLobby::Guest(Box::new(g))))
-        });
-        if self.connecting.is_some() {
-            self.status = tr!("mp-joining");
-        }
+        let r = self.rooms.join(target);
+        self.begun(r, tr!("mp-joining"));
     }
 
     /// Watch a room's game as a spectator (in the background).
     pub fn watch_room(&mut self, target: crate::online::Target) {
-        self.connect(move || {
-            let (session, ts) = crate::online::provider().spectate(&target)?;
-            Ok(Connected::Started(session, ts))
-        });
-        if self.connecting.is_some() {
-            self.status = tr!("mp-watching");
-        }
+        let r = self.rooms.watch(target);
+        self.begun(r, tr!("mp-watching"));
     }
 
     /// Play on from a replay with players who join online: host it (in the
     /// background); the game starts paused until they are in.
     pub fn host_replay(&mut self, r: crate::replay::Resumed) {
         self.screen = Screen::Join;
-        self.connect(move || {
-            let (session, ts) = crate::online::provider().host_replay(r)?;
-            Ok(Connected::Started(session, ts))
-        });
+        let r = self.rooms.host_replay(r);
+        self.begun(r, tr!("mp-connecting"));
     }
 
     /// Queue for a ranked 1v1 match (or leave the queue).
     pub fn toggle_ranked(&mut self) {
-        if let Some((cancel, _)) = &self.ranked {
-            cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+        if self.rooms.seeking() {
+            self.rooms.stop_seeking();
             self.status = tr!("mp-ranked-leaving");
-            return;
-        }
-        if self.connecting.is_some() {
-            return;
-        }
-        let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let (tx, rx) = std::sync::mpsc::channel();
-        let c = cancel.clone();
-        self.connect(move || {
-            let (session, ts) = crate::online::provider().ranked(crate::online::rulebook(true)?, c, tx)?;
-            Ok(Connected::Started(session, ts))
-        });
-        if self.connecting.is_some() {
-            self.ranked = Some((cancel, rx));
-            self.status = tr!("mp-ranked-looking");
+        } else if !self.rooms.busy() {
+            let r = self.rooms.seek();
+            self.begun(r, tr!("mp-ranked-looking"));
         }
     }
 
     /// A ranked search is running.
     pub fn in_ranked_queue(&self) -> bool {
-        self.ranked.is_some()
+        self.rooms.seeking()
     }
 
     /// Rooms in the public list (tests).
@@ -843,6 +715,7 @@ impl Menu {
                 start_resources: None,
                 mode: None,
                 views: Vec::new(),
+                changes: crate::options::numbers(wusel_match::GameId::S4),
             })
         })
     }
@@ -900,9 +773,7 @@ impl Menu {
                 true
             }
             _ => {
-                if let Some((c, _)) = &self.ranked {
-                    c.store(true, std::sync::atomic::Ordering::Relaxed);
-                }
+                self.rooms.stop_seeking();
                 self.sp.screen = None;
                 self.screen = Screen::Main;
                 true
@@ -1092,10 +963,8 @@ impl Menu {
             if c == '\r' || c == '\n' {
                 let line = std::mem::take(&mut self.chat_line);
                 if !line.is_empty() {
-                    match &mut self.net {
-                        Some(NetLobby::Host { lobby, .. }) => lobby.say(&line),
-                        Some(NetLobby::Guest(g)) => g.say(&line),
-                        None => {}
+                    if let Some(room) = &mut self.rooms.room {
+                        room.say(&line);
                     }
                 }
             } else if !c.is_control() && self.chat_line.len() < 120 {
@@ -1198,113 +1067,66 @@ impl Menu {
         self.screen = Screen::Maps { host };
     }
 
-    /// Run `f` (connect to the service, open or join a room) on a background
-    /// thread; `update` picks up the lobby when it is ready.
-    fn connect(&mut self, f: impl FnOnce() -> anyhow::Result<Connected> + Send + 'static) {
-        if self.connecting.is_some() {
-            return;
-        }
-        let (tx, rx) = std::sync::mpsc::channel();
-        let spawned = std::thread::Builder::new()
-            .name("net-connect".into())
-            .spawn(move || {
-                let _ = tx.send(f());
-            });
-        match spawned {
-            Ok(_) => {
-                self.connecting = Some(rx);
-                self.status = tr!("mp-connecting");
-            }
-            Err(e) => self.status = tr!("mp-could-not-start", error = e.to_string().as_str()),
-        }
-    }
-
     /// Open a hosting lobby for `map` (in the background).
     pub fn host_lobby(&mut self, map: &Path) -> anyhow::Result<()> {
-        let map = map.to_path_buf();
-        let vis = self.host_vis;
-        self.connect(move || {
-            let (lobby, map) = crate::online::provider().host_lobby(&map, vis)?;
-            Ok(Connected::Lobby(NetLobby::Host { lobby: Box::new(lobby), map, code: None }))
-        });
+        let r = self.rooms.host(map, self.host_vis, |_| {});
+        self.begun(r, tr!("mp-connecting"));
         Ok(())
     }
 
     /// Join a lobby by room code (in the background).
     pub fn join_lobby(&mut self, target: &crate::online::Target) {
-        let target = target.clone();
-        self.connect(move || {
-            let g = crate::online::provider().join_lobby(&target, crate::online::rulebook(true)?)?;
-            Ok(Connected::Lobby(NetLobby::Guest(Box::new(g))))
-        });
+        let r = self.rooms.join(target.clone());
+        self.begun(r, tr!("mp-connecting"));
     }
 
     /// Host a saved network game again (in the background); `update`
     /// returns `Started` once the room is open.
     pub fn host_resume(&mut self, save: &Path) {
-        let save = save.to_path_buf();
-        self.connect(move || {
-            let (session, ts) = crate::online::provider().host_resume(&save, crate::online::rulebook(true)?)?;
-            Ok(Connected::Started(session, ts))
-        });
+        let r = self.rooms.host_save(save);
+        self.begun(r, tr!("mp-connecting"));
     }
 
-    /// The background connection finished: show the lobby or the error, or
-    /// return the game that started.
-    fn poll_connecting(&mut self) -> Option<MenuAction> {
-        let rx = self.connecting.as_ref()?;
-        let r = match rx.try_recv() {
-            Ok(r) => r,
-            Err(std::sync::mpsc::TryRecvError::Empty) => return None,
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                Err(anyhow::anyhow!("connecting failed"))
-            }
-        };
-        self.connecting = None;
-        self.ranked = None;
-        match r {
-            Ok(Connected::Lobby(net)) => {
+    /// Show what has happened, or return the game that started.
+    fn news(&mut self, news: News) -> Option<MenuAction> {
+        use crate::online::{HostVis, RankedStatus};
+        match news {
+            News::Opened => {
                 self.browser = None;
-                self.status = match net {
-                    NetLobby::Host { .. } if crate::online::provider().caps().address => tr!("mp-wait-address"),
-                    NetLobby::Host { .. } => match self.host_vis {
-                        crate::online::HostVis::Public => tr!("mp-wait-public"),
-                        crate::online::HostVis::Friends => tr!("mp-wait-friends"),
-                        crate::online::HostVis::Private => tr!("mp-wait-code"),
-                    },
-                    NetLobby::Guest(_) => tr!("mp-joined"),
+                let host = self.rooms.room.as_ref().is_some_and(|r| r.is_host());
+                self.status = match self.host_vis {
+                    _ if !host => tr!("mp-joined"),
+                    _ if crate::online::provider().caps().address => tr!("mp-wait-address"),
+                    HostVis::Public => tr!("mp-wait-public"),
+                    HostVis::Friends => tr!("mp-wait-friends"),
+                    HostVis::Private => tr!("mp-wait-code"),
                 };
-                self.net = Some(net);
                 self.screen = Screen::Lobby;
-                None
             }
-            Ok(Connected::Started(session, ts)) => {
+            News::Started(session, ts) => {
                 self.status.clear();
-                Some(MenuAction::Started(session, ts))
+                return Some(MenuAction::Started(session, ts));
             }
-            Err(e) => {
-                log::warn!("{e:#}");
-                self.status = format!("{e:#}");
-                None
+            News::Seeking(RankedStatus::Waiting(n)) => self.status = tr!("mp-ranked-waiting", count = n),
+            News::Seeking(RankedStatus::Found) => self.status = tr!("mp-ranked-found"),
+            News::Failed(why) => self.status = why,
+            News::Kicked(why) => {
+                self.status = tr!("mp-kicked", reason = why.as_str());
+                self.screen = Screen::Main;
             }
         }
+        None
     }
 
     /// Network housekeeping every frame; returns `Started` when a game begins.
     pub fn update(&mut self) -> Option<MenuAction> {
-        if let Some((_, rx)) = &self.ranked {
-            while let Ok(st) = rx.try_recv() {
-                self.status = match st {
-                    crate::online::RankedStatus::Waiting(n) => tr!("mp-ranked-waiting", count = n),
-                    crate::online::RankedStatus::Found => tr!("mp-ranked-found"),
-                };
-            }
-        }
-        if let Some(a) = self.poll_connecting() {
-            return Some(a);
+        if let Some(news) = self.rooms.poll()
+            && let Some(started) = self.news(news)
+        {
+            return Some(started);
         }
         // the room list and the friends run while their screens are open
-        if matches!(self.screen, Screen::Join | Screen::Friends) && self.net.is_none() {
+        if matches!(self.screen, Screen::Join | Screen::Friends) && self.rooms.room.is_none() {
             let b = self.browser.get_or_insert_with(|| crate::online::provider().browser());
             b.update();
             if self.room_sel.is_some_and(|i| i >= b.rooms.len()) {
@@ -1319,53 +1141,12 @@ impl Menu {
         } else {
             self.browser = None;
         }
-        match self.net.as_mut()? {
-            NetLobby::Host { lobby, code, .. } => {
-                lobby.poll(|t, p| t.peer_name(p));
-                for e in lobby.transport.take_events() {
-                    if let wusel_net::transport::LinkEvent::Code(c) = e {
-                        log::info!("lobby: code {}", c.as_deref().unwrap_or("-"));
-                        *code = c;
-                    }
-                }
-                self.auto_lobby_step(false)
-            }
-            NetLobby::Guest(g) => {
-                g.poll();
-                // a co-op campaign plays with the single-player rules
-                let campaign = g.lobby.as_ref().is_some_and(|l| l.campaign);
-                if campaign != g.single_player_rules
-                    && let Some(data) = wusel_formats::install::find()
-                {
-                    match wusel_game::rules::Rules::load(&data, !campaign) {
-                        Ok(r) => g.set_rules(std::sync::Arc::new(r)),
-                        Err(e) => log::warn!("rules: {e:#}"),
-                    }
-                }
-                if let Some(r) = &g.kicked {
-                    self.status = tr!("mp-kicked", reason = r.as_str());
-                    self.net = None;
-                    self.screen = Screen::Main;
-                    return None;
-                }
-                if g.game.is_some() {
-                    let ts = g.texture_set as u32;
-                    let Some(NetLobby::Guest(g)) = self.net.take() else {
-                        return None;
-                    };
-                    return Some(MenuAction::Started(crate::session::Session::Guest(g), ts));
-                }
-                None
-            }
-        }
+        None
     }
 
     /// Room code once the host's room is open.
     pub fn lobby_code(&self) -> Option<String> {
-        match self.net.as_ref()? {
-            NetLobby::Host { code, .. } => code.clone(),
-            NetLobby::Guest(_) => None,
-        }
+        self.rooms.room.as_ref()?.code().map(str::to_owned)
     }
 
     /// Named players in the lobby.
@@ -1375,63 +1156,22 @@ impl Menu {
 
     /// Pick my own tribe (as the tribe buttons do).
     pub fn lobby_tribe(&mut self, t: u8) {
-        match &mut self.net {
-            Some(NetLobby::Host { lobby, .. }) => lobby.wish(s4_tribe(t)),
-            Some(NetLobby::Guest(g)) => g.wish(s4_tribe(t)),
-            None => {}
+        if let Some(room) = &mut self.rooms.room {
+            room.wish(s4_tribe(t));
         }
     }
 
     pub fn start_hosted_game(&mut self) -> anyhow::Result<MenuAction> {
-        if let Some(NetLobby::Host { lobby, .. }) = &self.net {
-            let missing: Vec<String> = lobby
-                .setup
-                .problems()
-                .into_iter()
-                .filter_map(|p| match p {
-                    Problem::Files { machine, game } => {
-                        let m = lobby.setup.machines.iter().find(|m| m.number == machine)?;
-                        Some(tr!("lobby-missing-files", name = m.name.as_str(), game = game.title()))
-                    }
-                    _ => None,
-                })
-                .collect();
-            anyhow::ensure!(missing.is_empty(), "{}", missing.join(", "));
-        }
-        let Some(NetLobby::Host { lobby, map, code }) = self.net.take() else {
-            anyhow::bail!("not hosting")
-        };
-        let s = &lobby.setup;
-        let teams: Vec<(u8, Option<Computer>)> = s.places.iter().map(|p| (p.team, p.computer.clone())).collect();
-        let humans = s.players().iter().filter(|&&p| s.at(p).next().is_some()).count();
-        let tribe = s.places.first().and_then(|p| p.tribe).map_or(0, |t| t.number);
-        crate::platform::get().network_game(&map.path, &teams, s.goods, tribe, humans);
-        let game = map.begin(s)?;
-        let texture_set = map.texture_set();
-        let name = lobby.name();
-        let identity = lobby.transport.identity();
-        let mut host = lobby.start(game, texture_set);
-        host.set_options(crate::options::session_rules());
-        host.name = name;
-        host.identity = identity;
-        host.set_room_code(code);
-        Ok(MenuAction::Started(
-            crate::session::Session::Host(Box::new(host)),
-            texture_set as u32,
-        ))
+        let (session, texture_set) = self.rooms.start()?;
+        Ok(MenuAction::Started(session, texture_set))
+    }
+
+    /// Free-text chat runs only in private rooms.
+    fn lobby_chat_allowed(&self) -> bool {
+        self.rooms.room.as_ref().is_some_and(|r| r.may_chat())
     }
 
     /// Lobby: my player number and whether I host.
-    /// Free-text chat runs only in private rooms.
-    fn lobby_chat_allowed(&self) -> bool {
-        use wusel_net::transport::Transport;
-        match &self.net {
-            Some(NetLobby::Host { lobby, .. }) => lobby.transport.chat_allowed(),
-            Some(NetLobby::Guest(g)) => g.transport.chat_allowed(),
-            None => false,
-        }
-    }
-
     fn lobby_view(
         &self,
     ) -> Option<(
@@ -1441,22 +1181,13 @@ impl Menu {
         bool,
         Option<String>,
     )> {
-        match self.net.as_ref()? {
-            NetLobby::Host { lobby, code, .. } => Some((
-                lobby.setup.clone(),
-                lobby.chat.clone(),
-                1,
-                true,
-                code.clone(),
-            )),
-            NetLobby::Guest(g) => Some((
-                g.lobby.clone().unwrap_or_default(),
-                g.chat.clone(),
-                g.player,
-                false,
-                None,
-            )),
-        }
+        let room = self.rooms.room.as_ref()?;
+        let me = match room {
+            Room::Host { .. } => 1,
+            Room::Guest(g) => g.player,
+        };
+        let code = room.code().map(str::to_owned);
+        Some((room.setup().cloned().unwrap_or_default(), room.chat().to_vec(), me, room.is_host(), code))
     }
 
     /// Text buttons of the secondary screens: (what, label, rect in design px).
@@ -1507,7 +1238,7 @@ impl Menu {
                     v.push((Btn::HostVis, label, B1));
                 }
                 if caps.ranked {
-                    v.push((Btn::Ranked, if self.ranked.is_some() { tr!("mp-leave-queue") } else { tr!("mp-ranked") }, B2));
+                    v.push((Btn::Ranked, if self.rooms.seeking() { tr!("mp-leave-queue") } else { tr!("mp-ranked") }, B2));
                 }
                 v.push((Btn::HostGame, tr!("menu-host-game"), [550.0, 380.0, 161.0, 30.0]));
                 v.push((Btn::Join, tr!("mp-join"), B4));
@@ -1521,7 +1252,7 @@ impl Menu {
             }
             Screen::Lobby => {
                 let mut v = vec![(Btn::Leave, tr!("mp-leave"), BACK)];
-                if matches!(self.net, Some(NetLobby::Host { .. })) {
+                if self.rooms.room.as_ref().is_some_and(|r| r.is_host()) {
                     v.push((Btn::StartGame, tr!("mp-start-game"), B4));
                 }
                 v
@@ -1692,7 +1423,7 @@ impl Menu {
             }
             Screen::Lobby => {
                 // host: teams and start resources
-                if let Some(NetLobby::Host { lobby, .. }) = &mut self.net {
+                if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
                     let n = lobby.setup.places.len().max(1) as u8;
                     for player in 1..=lobby.setup.places.len() as u8 {
                         let y = 85.0 + (player - 1) as f32 * 24.0;
@@ -1714,7 +1445,7 @@ impl Menu {
                     }
                 }
                 // a guest picks a seat (shared tribes: also one somebody plays)
-                if let Some(NetLobby::Guest(g)) = &mut self.net {
+                if let Some(Room::Guest(g)) = &mut self.rooms.room {
                     for player in 1..=g.lobby.as_ref().map_or(0, |s| s.places.len()) as u8 {
                         if player != g.player && inside([60.0, 85.0 + (player - 1) as f32 * 24.0, 370.0, 22.0]) {
                             g.wish(Wish::Sit { local: 0, place: Some(player) });
@@ -1724,16 +1455,12 @@ impl Menu {
                 // tribe choice for my own slot
                 for t in 0..5 {
                     if t != 3 && inside([60.0 + t as f32 * 92.0, 330.0, 88.0, 26.0]) {
-                        match &mut self.net {
-                            Some(NetLobby::Host { lobby, .. }) => lobby.wish(s4_tribe(t)),
-                            Some(NetLobby::Guest(g)) => g.wish(s4_tribe(t)),
-                            None => {}
-                        }
+                        self.lobby_tribe(t);
                     }
                 }
                 match self.button_at(dx, dy)? {
                     Btn::Leave => {
-                        self.net = None;
+                        self.rooms.leave();
                         self.screen = Screen::Main;
                         self.status.clear();
                     }
@@ -1804,14 +1531,12 @@ impl Menu {
                 self.audio.gui_click();
                 match b {
                     Btn::HostGame => {
-                        if self.ranked.is_none() {
+                        if !self.rooms.seeking() {
                             self.show_maps(true);
                         }
                     }
                     Btn::Back => {
-                        if let Some((c, _)) = &self.ranked {
-                            c.store(true, std::sync::atomic::Ordering::Relaxed);
-                        }
+                        self.rooms.stop_seeking();
                         self.screen = Screen::Main
                     }
                     Btn::Friends => self.open_friends(),

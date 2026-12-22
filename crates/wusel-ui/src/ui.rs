@@ -21,6 +21,7 @@ use crate::{
 use std::{collections::HashMap, rc::Rc};
 use wusel_input::{
     action::{Action, Context},
+    bindings::Heard,
     draw::Image,
     hints::Hints,
     input::{Input, Out, View},
@@ -266,6 +267,7 @@ pub struct Ui {
     notes: Vec<Note>,
     events: Vec<Event>,
     sounds: Vec<(usize, String)>,
+    heard: Vec<(usize, Heard)>,
     pub work: Work,
     /// No movements, only changes.
     pub calm: bool,
@@ -308,6 +310,7 @@ impl Ui {
             notes: Vec::new(),
             events: Vec::new(),
             sounds: Vec::new(),
+            heard: Vec::new(),
             work: Work::default(),
             calm: false,
             pointers: false,
@@ -387,6 +390,16 @@ impl Ui {
     /// Pictures the renderer has to know: signs, buttons, those of the skin.
     pub fn take_pictures(&mut self) -> Vec<(Pic, Image)> {
         std::mem::take(&mut self.art.fresh)
+    }
+
+    /// The keys people pressed when asked for one (`Input::listen`).
+    pub fn take_heard(&mut self) -> Vec<(usize, Heard)> {
+        std::mem::take(&mut self.heard)
+    }
+
+    /// Who did something last.
+    pub fn last_seat(&self) -> usize {
+        self.last
     }
 
     /// Names of sounds and who made them.
@@ -513,6 +526,13 @@ impl Ui {
         self.layers.retain(|l| l.sheet.is_none() || l.id != id);
         if n != self.layers.len() {
             self.stir();
+        }
+    }
+
+    /// There is no way back from the page that is open now.
+    pub fn forget_below(&mut self) {
+        if let Some(top) = self.layers.iter().rposition(|l| l.sheet.is_none()) {
+            self.layers.drain(..top);
         }
     }
 
@@ -1847,7 +1867,7 @@ impl Ui {
                 self.ready_for(seat);
                 self.act(seat, a);
             }
-            Out::Heard(_) => {}
+            Out::Heard(h) => self.heard.push((seat, *h)),
         }
     }
 

@@ -15,6 +15,8 @@ pub mod crash;
 pub mod cursor;
 pub mod game_flow;
 pub mod hd;
+pub mod front;
+pub mod home;
 pub mod landscape;
 pub mod menu;
 pub mod mil_view;
@@ -27,6 +29,8 @@ pub mod input;
 pub mod netui;
 pub mod notice;
 pub mod options;
+pub mod outside;
+pub mod rooms;
 pub mod settings_ui;
 pub mod objects;
 pub mod painter;
@@ -631,6 +635,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
         start_resources: None,
         mode: None,
         views: Vec::new(),
+        changes: options::numbers(wusel_match::GameId::S4),
     };
     if let Ok(d) = std::env::var("WUSEL_DIFFICULTY") {
         l.difficulty = d.parse().unwrap_or(0);
@@ -670,6 +675,7 @@ fn other_match(args: &Args) -> Result<Option<session::Session>> {
         false => std::time::UNIX_EPOCH.elapsed().map_or(1, |d| d.as_nanos() as u64),
     };
     let me = setup.players().first().copied().unwrap_or(1);
+    setup.options = options::rules(&[game]);
     let game = setup.begin(&map, Some(&args.map), &Default::default(), seed).map_err(text)?;
     Ok(Some(session::Session::local(game, me)))
 }
@@ -747,6 +753,11 @@ pub fn launch_game(
     if let Some(m) = l.mode {
         setup.mode = m;
     }
+    // a campaign mission is played with the original numbers
+    let rules = match wusel_match::setup::is_campaign_map(&l.map) {
+        true => rules,
+        false => wusel_match::changed_rules(&rules, &l.changes),
+    };
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
     game.tweaks = options::tweaks();
     Ok((session::Session::local(game.into(), 1), texture_set))
@@ -785,6 +796,10 @@ pub struct Running {
     /// Local split screen: the further players' views (split.rs).
     pub views: Vec<split::View>,
     pub menu: Option<menu::Menu>,
+    /// The menu for all games, in place of the one of Settlers IV.
+    pub home: Option<home::Home>,
+    /// The campaign mission that runs, and whether it is written down as won.
+    pub mission: Option<(home::Mission, bool)>,
     pub drag: Option<(f64, f64)>,
     pub cursor: (f64, f64),
     pub last_frame: std::time::Instant,
@@ -811,6 +826,8 @@ pub struct Running {
     pub upscale: Option<upscale::Upscale>,
     /// A local game was paused because the app went to the background.
     pub paused_by_suspend: bool,
+    /// The match draws the pointers of its people itself.
+    pointer_hidden: bool,
     /// The on-screen keyboard is requested (a text field has the focus).
     pub ime: bool,
     /// Cut-scenes playing over the menu or before the game.
@@ -896,10 +913,12 @@ impl App {
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
         surface.configure(&gpu.device, &config);
-        let mut other = None;
+        let (mut other, mut pages) = (None, false);
         let (scene, menu) = match self.session.take() {
             Some((session, _)) if table::wanted(&session) => {
-                other = Some(table::Play::new(&gpu, format, session, &title_of(&self.args), Vec::new())?);
+                let mut t = table::Play::new(&gpu, format, session, &title_of(&self.args), Vec::new())?;
+                t.attach();
+                other = Some(t);
                 (None, None)
             }
             Some((session, texture_set)) => {
@@ -928,6 +947,10 @@ impl App {
                 }
                 (Some(scene), None)
             }
+            None if home::window::wanted() => {
+                pages = true;
+                (None, None)
+            }
             None if !data_ready() => (None, None),
             None => {
                 let mut m = menu::Menu::new(&gpu, format)?;
@@ -947,7 +970,7 @@ impl App {
                 (None, Some(m))
             }
         };
-        let notice = if scene.is_none() && menu.is_none() && other.is_none() {
+        let notice = if scene.is_none() && menu.is_none() && other.is_none() && !pages {
             Some(notice::Notice::new(&gpu, format, no_data_text())?)
         } else {
             None
@@ -964,6 +987,8 @@ impl App {
             scene,
             table: other,
             menu,
+            home: None,
+            mission: None,
             views: Vec::new(),
             drag: None,
             cursor: (0.0, 0.0),
@@ -982,6 +1007,7 @@ impl App {
             scale,
             upscale: None,
             paused_by_suspend: false,
+            pointer_hidden: false,
             ime: false,
             video: None,
             #[cfg(not(target_os = "android"))]
@@ -996,6 +1022,12 @@ impl App {
             ext: None,
         });
         let r = self.run.as_mut().unwrap();
+        if pages {
+            home::window::open(r)?;
+            if let (Some(h), Some(i)) = (r.home.as_mut(), &self.args.intent) {
+                h.launch(i);
+            }
+        }
         platform::get().open(r);
         #[cfg(not(target_os = "android"))]
         for _ in 0..r.pad.connected() {
@@ -1003,15 +1035,23 @@ impl App {
         }
         // the start-up videos, on every start as in the original (the
         // "videos" option turns them off)
-        if r.menu.is_some() && self.args.intent.is_none() && !platform::get().hidden(r) {
+        if menu_audio(r).is_some() && self.args.intent.is_none() && !platform::get().hidden(r) {
             if let Some(dir) = wusel_formats::install::find() {
                 r.video = video::Player::of(&dir, &video::STARTUP);
                 if r.video.is_some() {
-                    r.menu.as_mut().unwrap().audio_mut().stop_music();
+                    menu_audio(r).unwrap().stop_music();
                 }
             }
         }
         Ok(())
+    }
+}
+
+/// The sound of the menu that is shown.
+fn menu_audio(r: &mut Running) -> Option<&mut audio::Audio> {
+    match (r.menu.as_mut(), r.home.as_mut()) {
+        (Some(m), _) => Some(m.audio_mut()),
+        (None, h) => h?.audio_mut(),
     }
 }
 
@@ -1084,8 +1124,8 @@ impl App {
     /// (scrolling, Escape, fullscreen) is done here.
     fn poll_pad(&mut self, el: &ActiveEventLoop) {
         let Some(r) = self.run.as_mut() else { return };
-        if r.table.is_some() {
-            return; // it reads the devices itself
+        if r.table.is_some() || r.home.is_some() {
+            return; // they read the devices themselves
         }
         if !r.views.is_empty() && r.scene.is_some() {
             self.poll_pads_split(el);
@@ -1327,6 +1367,9 @@ impl ApplicationHandler for App {
                         if let Some(m) = r.menu.as_mut() {
                             m.mute(false);
                         }
+                        if let Some(h) = r.home.as_mut() {
+                            h.mute(false);
+                        }
                         if let Some(t) = r.table.as_mut() {
                             t.mute(false);
                             if std::mem::take(&mut r.paused_by_suspend) {
@@ -1357,6 +1400,9 @@ impl ApplicationHandler for App {
         if let Some(m) = r.menu.as_mut() {
             m.mute(true);
         }
+        if let Some(h) = r.home.as_mut() {
+            h.mute(true);
+        }
         if let Some(t) = r.table.as_mut() {
             t.mute(true);
             if !t.session.is_multiplayer() && !t.paused() {
@@ -1385,6 +1431,9 @@ impl ApplicationHandler for App {
         // the platform's turn: launcher, online services, switching games
         match platform::get().frame(r, el) {
             Some(platform::Action::Start(session, ts)) => start_scene(r, &self.args, session, ts),
+            Some(platform::Action::Menu(a)) if r.home.is_some() => {
+                home::window::act(r, &self.args, el, home::Act::Platform(a));
+            }
             Some(platform::Action::Menu(a)) if r.menu.is_some() => menu_action(r, &self.args, el, a),
             _ => {}
         }
@@ -1402,12 +1451,17 @@ impl ApplicationHandler for App {
                 r.last_frame = now;
             }
             game_housekeeping(r, el);
+        } else if r.home.is_some() {
+            if now - r.last_frame > std::time::Duration::from_millis(100) {
+                home::window::advance(r, &self.args, el);
+            }
         } else if let Some(menu) = r.menu.as_mut() {
             update_question(menu);
             if let Some(menu::MenuAction::Started(session, ts)) = menu.update() {
                 start_scene(r, &self.args, session, ts);
             }
         }
+        change_menu(r, el);
         #[cfg(not(target_os = "android"))]
         if !self.run.as_ref().is_some_and(|r| platform::get().hidden(r)) {
             self.poll_pad(el);
@@ -1423,8 +1477,11 @@ impl ApplicationHandler for App {
     }
 
     fn device_event(&mut self, _el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
-        if let Some(t) = self.run.as_mut().and_then(|r| r.table.as_mut()) {
+        let Some(r) = self.run.as_mut() else { return };
+        if let Some(t) = r.table.as_mut() {
             t.device_event(id, &event);
+        } else if let Some(h) = r.home.as_mut() {
+            h.device_event(id, &event);
         }
     }
 
@@ -1462,6 +1519,10 @@ impl ApplicationHandler for App {
         }
         if r.table.is_some() {
             table_event(r, el, event);
+            return;
+        }
+        if r.home.is_some() {
+            home::window::event(r, &self.args, el, event);
             return;
         }
         // split screen: pointer events go to the view under the mouse,
@@ -1869,19 +1930,28 @@ impl ApplicationHandler for App {
 }
 
 /// A match of another game takes over the window.
-fn start_table(r: &mut Running, session: session::Session, title: &str, seats: Vec<table::Seat>) {
-    match table::Play::new(&r.gpu, r.format, session, title, seats) {
-        Ok(t) => {
+fn start_table(r: &mut Running, session: session::Session, title: &str) {
+    match table::Play::new(&r.gpu, r.format, session, title, Vec::new()) {
+        Ok(mut t) => {
+            t.attach();
             r.table = Some(t);
-            r.menu = None;
+            (r.menu, r.home) = (None, None);
             r.last_frame = std::time::Instant::now();
         }
         Err(e) => {
             log::warn!("{e:#}");
-            if let Some(m) = r.menu.as_mut() {
-                m.status = format!("{e:#}");
-            }
+            not_started(r, &format!("{e:#}"));
         }
+    }
+}
+
+/// A match could not begin: the menu says why.
+fn not_started(r: &mut Running, why: &str) {
+    if let Some(m) = r.menu.as_mut() {
+        m.status = why.to_owned();
+    }
+    if let Some(h) = r.home.as_mut() {
+        h.error(why);
     }
 }
 
@@ -1930,6 +2000,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             for w in wishes {
                 table_wish(r, el, w);
             }
+            home::window::follow(r);
             let Some(t) = r.table.as_mut() else { return };
             t.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
             r.gpu.queue.present(frame);
@@ -1944,18 +2015,15 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
 fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
     let Some(t) = r.table.as_mut() else { return };
     let result = match wish {
-        table::Out::Save(name) => {
-            let path = savegame::path_for(&name).with_extension(savegame::ext_of(t.session.running()));
-            let name = savegame::display_name(&path);
-            savegame::save(&path, t.session.running(), &t.session.crew_memory(), 0)
-                .map(|()| tr!("game-saved", name = name.as_str()))
-                .map_err(|e| tr!("game-save-failed", error = format!("{e:#}").as_str()))
-        }
+        table::Out::Save(name) => t
+            .save(&name)
+            .map(|path| tr!("game-saved", name = savegame::display_name(&path).as_str()))
+            .map_err(|e| tr!("game-save-failed", error = format!("{e:#}").as_str())),
         table::Out::Load(path) => match online::rulebook(false).and_then(|b| savegame::load(&path, b)) {
             // the screen belongs to the game: another one needs a new table
             Ok(m) if m.game.games() != t.session.running().games() && !t.session.is_multiplayer() => {
                 let me = t.seats.first().and_then(|s| s.player).unwrap_or(1);
-                return start_table(r, session::Session::loaded(m, me), &savegame::display_name(&path), Vec::new());
+                return start_table(r, session::Session::loaded(m, me), &savegame::display_name(&path));
             }
             Ok(m) => match t.replace(m) {
                 true => return,
@@ -1963,11 +2031,26 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             },
             Err(e) => Err(tr!("game-load-failed", error = format!("{e:#}").as_str())),
         },
+        table::Out::Volumes(v) => {
+            return settings::update(|s| (s.fx, s.music) = (Some(v.effects), Some(v.music)));
+        }
         table::Out::Fullscreen => return toggle_fullscreen(r),
+        table::Out::Screenshot => {
+            let path = paths::screenshot();
+            let size = (r.config.width, r.config.height);
+            shot::render_to_png(&r.gpu, r.format, size, &path, |view, w, h| t.render(&r.gpu, view, (w, h)))
+                .map(|()| tr!("screenshot-saved", file = path.display().to_string().as_str()))
+                .map_err(|e| tr!("screenshot-failed", error = format!("{e:#}").as_str()))
+        }
+        table::Out::Pointer { x, y } => {
+            let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+            return;
+        }
         table::Out::Leave => {
             t.session.leave_ranked();
+            let outcome = home::window::outcome(r);
             r.table = None;
-            return back_to_menu(r, el);
+            return show_menu(r, el, None, outcome);
         }
         table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) => return,
     };
@@ -1999,6 +2082,10 @@ pub fn run() -> Result<()> {
     crash::install();
     platform::get().init();
     let args = parse_args()?;
+    home::window::use_folders();
+    if let Ok(script) = std::env::var("WUSEL_PAGES") {
+        return home::script::run(&script, args.size);
+    }
     if let Some(path) = std::env::var_os("WUSEL_MENU_SHOT") {
         // offscreen picture of the main menu (WUSEL_MENU_SCREEN=maps|join for others)
         let gpu = Gpu::new(None, Gpu::instance(None))?;
@@ -2516,7 +2603,7 @@ pub fn run() -> Result<()> {
         }
         let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
         // WUSEL_SOAK=1: place a random building near our start every 3 s
-        let soak = std::env::var_os("WUSEL_SOAK").is_some();
+        let soak = std::env::var_os("WUSEL_SOAK").is_some() && session.running().s4().is_some();
         let mut next_soak = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut soak_seed = (std::process::id() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
         // WUSEL_NET_SAVE=<seconds>:<file>: write a network save then (testing)
@@ -2549,21 +2636,21 @@ pub fn run() -> Result<()> {
             if net_save.as_ref().is_some_and(|(t, _)| now >= *t) {
                 let (_, f) = net_save.take().unwrap();
                 if let Some(roster) = session.roster() {
-                    let g = session.game();
+                    let g = session.running();
                     savegame::save_network(&f, session.running(), &session.crew_memory(), 2, &roster)?;
                     println!(
                         "saved {} at tick {} hash {:016x}",
                         f.display(),
-                        g.tick,
+                        g.tick(),
                         g.state_hash()
                     );
                 }
             }
             if save_at.as_ref().is_some_and(|(t, _)| now >= *t) {
                 let (_, f) = save_at.take().unwrap();
-                let g = session.game();
+                let g = session.running();
                 savegame::save(&f, session.running(), &session.crew_memory(), texture_set)?;
-                println!("saved {} at tick {}", f.display(), g.tick);
+                println!("saved {} at tick {}", f.display(), g.tick());
             }
             if soak && now >= next_soak {
                 next_soak = now + std::time::Duration::from_secs(3);
@@ -2571,8 +2658,8 @@ pub fn run() -> Result<()> {
             }
             if now >= next_log {
                 let status = session.status();
-                let g = session.game();
-                println!("tick {} hash {:016x}{status}", g.tick, g.state_hash());
+                let g = session.running();
+                println!("tick {} hash {:016x}{status}", g.tick(), g.state_hash());
                 next_log = now + std::time::Duration::from_secs(5);
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
@@ -2721,6 +2808,11 @@ fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w:
 /// Leave the game for the main menu (also leaves a network game).
 /// The in-game mouse cursor for the current mode and selection.
 fn update_cursor(r: &mut Running) {
+    let hidden = r.table.as_ref().is_some_and(|t| t.hides_pointer());
+    if hidden != r.pointer_hidden {
+        r.pointer_hidden = hidden;
+        r.window.set_cursor_visible(!hidden);
+    }
     let id = r.scene.as_ref().map(|sc| {
         let scrolling = r.drag.is_some()
             && r.right.is_none_or(|(x, y)| (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs() > 4.0);
@@ -2737,6 +2829,17 @@ fn update_cursor(r: &mut Running) {
     r.cursors.show(&r.window, id);
 }
 
+/// The menu in the place of a match that another one follows at once: nothing
+/// is saved or told, see [`back_to_menu`].
+pub fn drop_to_menu(r: &mut Running) -> Result<()> {
+    (r.scene, r.table, r.mission) = (None, None, None);
+    if home::window::wanted() {
+        return home::window::open(r);
+    }
+    r.menu = Some(menu::Menu::new(&r.gpu, r.format)?);
+    Ok(())
+}
+
 pub fn back_to_menu(r: &mut Running, el: &ActiveEventLoop) {
     back_to_menu_with(r, el, None);
 }
@@ -2750,9 +2853,46 @@ pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<s
         sc.audio.stop_music();
         sc.session.leave_ranked();
     }
+    let outcome = result.as_ref().map(|res| home::window::outcome_s4(r, res));
     r.scene = None;
+    show_menu(r, el, result, outcome);
+}
+
+/// The other main menu, once the player has chosen it in the options and is
+/// back at the beginning.
+fn change_menu(r: &mut Running, el: &ActiveEventLoop) {
+    let other = match (&r.menu, &r.home) {
+        (Some(m), None) => m.at_beginning() && home::window::wanted(),
+        (None, Some(h)) => h.at_beginning() && !home::window::wanted(),
+        _ => false,
+    };
+    if other && r.scene.is_none() && r.exiting.is_none() {
+        (r.menu, r.home) = (None, None);
+        show_menu(r, el, None, None);
+    }
+}
+
+/// The menu, after a match (`result`: of Settlers IV, for its own menu).
+fn show_menu(r: &mut Running, el: &ActiveEventLoop, result: Option<spmenu::GameResult>, outcome: Option<wusel_menu::world::Outcome>) {
     // the host's shared options end with its game
     options::set_session_rules(None);
+    options::set_campaign(None);
+    if home::window::wanted() {
+        let closing = result.as_ref().filter(|r| r.won).and_then(|r| r.campaign).and_then(|(c, i)| video::after_win(c, i));
+        if let Err(e) = home::window::back(r, outcome) {
+            log::error!("{e:#}");
+            return el.exit();
+        }
+        if let (Some(v), Some(dir)) = (closing, wusel_formats::install::find())
+            && let Some(a) = menu_audio(r)
+        {
+            a.stop_music();
+            r.video = video::Player::of(&dir, &[v]);
+        }
+        platform::get().menu_opened(r);
+        return r.window.request_redraw();
+    }
+    r.mission = None;
     match menu::Menu::new(&r.gpu, r.format) {
         Ok(mut m) => {
             m.start_audio();
@@ -2786,6 +2926,8 @@ pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<s
 /// The on-screen keyboard / IME while a text field has the focus.
 fn sync_ime(r: &mut Running) {
     let wants = r.menu.as_ref().is_some_and(|m| m.wants_text())
+        || r.table.as_ref().is_some_and(|t| t.is_typing())
+        || r.home.as_ref().is_some_and(|h| h.is_typing())
         || r.scene.as_ref().is_some_and(|s| s.wants_text());
     if wants != r.ime {
         r.ime = wants;
@@ -2819,6 +2961,8 @@ fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
         back_to_menu(r, el);
         if let Some(m) = r.menu.as_mut() {
             m.host_replay(res);
+        } else if let Some(h) = r.home.as_mut() {
+            h.host_replay(res);
         }
         return true;
     }
@@ -3021,7 +3165,13 @@ fn retry_data(r: &mut Running) -> bool {
     #[cfg(target_os = "android")]
     android::locate_data();
     let mut ok = false;
-    if data_ready() {
+    wusel_match::files::forget();
+    if home::window::wanted() {
+        match home::window::open(r) {
+            Ok(()) => (r.notice, ok) = (None, true),
+            Err(e) => log::error!("menu: {e:#}"),
+        }
+    } else if data_ready() {
         match menu::Menu::new(&r.gpu, r.format) {
             Ok(mut m) => {
                 m.start_audio();
@@ -3120,10 +3270,11 @@ fn video_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
         _ => false,
     };
     let Some(player) = r.video.as_mut() else { return };
-    let audio = match (r.scene.as_mut(), r.menu.as_mut()) {
-        (Some(sc), _) => &mut sc.audio,
-        (None, Some(m)) => m.audio_mut(),
-        (None, None) => {
+    let audio = match (r.scene.as_mut(), r.menu.as_mut(), r.home.as_mut().and_then(|h| h.audio_mut())) {
+        (Some(sc), _, _) => &mut sc.audio,
+        (None, Some(m), _) => m.audio_mut(),
+        (None, None, Some(a)) => a,
+        (None, None, None) => {
             r.video = None;
             return;
         }
@@ -3133,10 +3284,10 @@ fn video_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
     }
     if !player.update(audio) {
         r.video = None;
-        if r.scene.is_none() {
-            if let Some(m) = r.menu.as_mut() {
-                m.audio_mut().menu_music();
-            }
+        if r.scene.is_none()
+            && let Some(a) = menu_audio(r)
+        {
+            a.menu_music();
         }
         r.last_frame = std::time::Instant::now();
         r.window.request_redraw();
@@ -3433,7 +3584,7 @@ fn menu_event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowE
 /// Switch from the menu to a running game.
 fn start_scene(r: &mut Running, args: &Args, session: session::Session, texture_set: u32) {
     if table::wanted(&session) {
-        start_table(r, session, &title_of(args), Vec::new());
+        start_table(r, session, &title_of(args));
         return;
     }
     match Scene::new(&r.gpu, r.format, session, texture_set, None, args.zoom) {
@@ -3445,14 +3596,12 @@ fn start_scene(r: &mut Running, args: &Args, session: session::Session, texture_
                 scene.audio.start();
             }
             r.scene = Some(scene);
-            r.menu = None;
+            (r.menu, r.home) = (None, None);
             r.last_frame = std::time::Instant::now();
         }
         Err(e) => {
             log::warn!("{e:#}");
-            if let Some(m) = r.menu.as_mut() {
-                m.status = format!("{e:#}");
-            }
+            not_started(r, &format!("{e:#}"));
         }
     }
 }

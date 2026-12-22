@@ -132,6 +132,14 @@ impl Controls {
     /// The defaults of a profile with the player's changes.
     pub fn bindings(&self, profile: Profile, actions: &Actions) -> Bindings {
         let mut b = Bindings::new(profile, actions);
+        self.apply(&mut b, actions);
+        b
+    }
+
+    /// The player's changes, for a game that begins with keys of its own
+    /// ([`Bindings::as_defaults`]).
+    pub fn apply(&self, b: &mut Bindings, actions: &Actions) {
+        let profile = b.profile();
         for i in actions.list() {
             let mut chords = Vec::new();
             for slot in [Slot::KeysAndMouse, Slot::Pad] {
@@ -142,7 +150,6 @@ impl Controls {
             }
             b.set(i.context, i.action, &chords);
         }
-        b
     }
 
     /// Remember what the player changed on the editor screen. Changes to

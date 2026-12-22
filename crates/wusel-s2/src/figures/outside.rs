@@ -21,6 +21,7 @@ use crate::nature::{Crop, FieldState, Trace};
 use crate::notes::Note;
 use crate::object::{Blocking, Kind};
 use crate::pile::PileState;
+use crate::queries::WorkNear;
 
 /// Longest way to the place of work, and home again.
 const FAR: u32 = 20;
@@ -75,7 +76,7 @@ impl State {
     }
 
     fn find_work(&mut self, id: ObjId, building: ObjId) -> Option<Pt> {
-        let typ = self.building(building).typ;
+        let (typ, player) = (self.building(building).typ, self.node(building).player);
         let pos = self.pos(id);
         // One ring more than the first with something in it; the stonemason stops at once.
         let more_rings = u32::from(typ != BuildingType::Quarry);
@@ -87,7 +88,7 @@ impl State {
             if last_ring != 0 && ring > last_ring {
                 break;
             }
-            let Some(class) = self.work_class(building, p, true) else { continue };
+            let Some(class) = self.work_class(typ, player, p, || self.goods_available(building)) else { continue };
             if self.way_on_foot(pos, p, FAR, false).is_none() {
                 continue;
             }
@@ -112,10 +113,15 @@ impl State {
             BuildingType::Fishery => self.building_exhausted(building),
             // Another stonemason is at it: that is not the end.
             BuildingType::Quarry if !taken => self.building_exhausted(building),
-            BuildingType::Woodcutter => self.note(Note::NothingToDo { building }),
+            BuildingType::Woodcutter => self.nothing_to_do(building),
             _ => {}
         }
         None
+    }
+
+    pub(super) fn nothing_to_do(&mut self, building: ObjId) {
+        let (player, at) = (self.node(building).player, self.pos(building));
+        self.note(Note::NothingToDo { player, at, building });
     }
 
     fn goes_out(&mut self, id: ObjId, building: ObjId, place: Pt) {
@@ -147,7 +153,7 @@ impl State {
     fn walk_to_work(&mut self, id: ObjId, building: ObjId) {
         let Some(place) = self.worker(id).task.place else { return };
         let pos = self.pos(id);
-        if self.work_class(building, place, false).is_none() {
+        if self.still_work(building, place).is_none() {
             self.gives_up_place(id, building);
         } else if pos == place {
             self.worker_mut(id).state = WorkState::Working;
@@ -192,12 +198,37 @@ impl State {
 
     // The trades
 
-    /// Is there work for this building's worker on a node, and how much is it wanted?
-    /// `before`: he is still at home, where the goods are.
-    fn work_class(&self, building: ObjId, p: Pt, before: bool) -> Option<Class> {
-        let typ = self.building(building).typ;
+    /// He is on his way and has everything with him.
+    fn still_work(&self, building: ObjId, p: Pt) -> Option<Class> {
+        self.work_class(self.building(building).typ, self.node(building).player, p, || true)
+    }
+
+    /// What there is to do for a building of this type at a place, whether it stands there
+    /// or not. Ways are not looked at, so some of it may be out of reach.
+    pub fn work_near(&self, typ: BuildingType, player: u8, at: Pt) -> WorkNear {
+        let mut near = WorkNear::default();
+        if matches!(typ, BuildingType::Hunter | BuildingType::Skinner) {
+            let will_do = if typ == BuildingType::Hunter { Self::can_be_hunted } else { Self::can_be_skinned };
+            near.ready = self.animals_near(at, will_do).count() as u32;
+        } else if self.work_radius(typ) == 0 {
+            near.ready = self.mine_yield(typ, at);
+        } else {
+            for (p, _) in self.world.size().rings(at, self.work_radius(typ)) {
+                match self.work_class(typ, player, p, || true) {
+                    // A forester only plants.
+                    Some(Class::First) if typ != BuildingType::Forester => near.ready += 1,
+                    Some(_) => near.room += 1,
+                    None => {}
+                }
+            }
+        }
+        near
+    }
+
+    /// Is there work for a worker of this trade on a node, and how much is it wanted?
+    /// `has_goods`: does he have what he needs with him? Only asked before he leaves.
+    fn work_class(&self, typ: BuildingType, player: u8, p: Pt, has_goods: impl Fn() -> bool) -> Option<Class> {
         let there = self.object_at(p).map(|id| &self.get(id).kind);
-        let has_goods = || !before || self.goods_available(building);
         let yes = match typ {
             BuildingType::Woodcutter => matches!(there, Some(Kind::Tree(t)) if t.size == 3 && t.kind != PINEAPPLE),
             BuildingType::Quarry => matches!(there, Some(Kind::Granite(_))),
@@ -205,7 +236,7 @@ impl State {
                 let fish = |&n: &Pt| self.world.land.resource(n).has(ResourceKind::Fish);
                 self.world.size().neighbours(p).iter().any(fish) && self.person_node(p)
             }
-            BuildingType::Forester => self.tree_fits(building, p),
+            BuildingType::Forester => self.tree_fits(player, p),
             BuildingType::Farm | BuildingType::Vineyard => {
                 let crop = if typ == BuildingType::Farm { Crop::Corn } else { Crop::Grapes };
                 match there {
@@ -241,7 +272,7 @@ impl State {
             && !self.world.size().neighbours(p).into_iter().any(in_the_way)
     }
 
-    fn tree_fits(&self, building: ObjId, p: Pt) -> bool {
+    fn tree_fits(&self, player: u8, p: Pt) -> bool {
         let size = self.world.size();
         if self.blocking(p) != Blocking::None
             || self.world.stones(p)[0] != 0
@@ -252,7 +283,6 @@ impl State {
         }
         let options = &self.settings.options;
         if options.foresters_avoid_farms && self.field_fits(p) {
-            let player = self.node(building).player;
             let own_farm = |q| {
                 self.building_at(q)
                     .map(|id| self.building(id))
@@ -286,6 +316,7 @@ impl State {
             BuildingType::Woodcutter => {
                 if let Some(tree) = self.object_at(p) {
                     self.fell_tree(tree);
+                    self.note(Note::TreeFelled { player: self.node(building).player, at: p });
                 }
             }
             BuildingType::Farm | BuildingType::Vineyard => {
@@ -360,7 +391,7 @@ impl State {
                     self.work_on_pile(pile);
                 }
                 None => {
-                    if self.work_class(building, p, false).is_some() && self.clear_ground(p) {
+                    if self.still_work(building, p).is_some() && self.clear_ground(p) {
                         self.destroy_at(p);
                         self.new_pile(p);
                         self.update_quality_around(p);
@@ -389,7 +420,7 @@ impl State {
             self.leave_trace(p, trace);
             ware = Some(good);
         } else {
-            self.work_class(building, p, false)?;
+            self.still_work(building, p)?;
             if self.clear_ground(p) {
                 self.destroy_at(p);
                 self.sow_field(p, crop);

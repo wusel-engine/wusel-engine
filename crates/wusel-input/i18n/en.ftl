@@ -1,0 +1,215 @@
+# What a key or a button can do, for the page "Controls" of the menu.
+# "action-" + the id in src/action.rs, with "-" for "." and "_". A name stands
+# beside its keys: at most 28 letters (14 in Chinese), and no two names of one
+# context are the same.
+
+# Everywhere
+action-global-fullscreen = Fullscreen
+action-global-screenshot = Screenshot
+
+# Pages and lists
+action-menu-up = Up
+action-menu-down = Down
+action-menu-left = Left
+action-menu-right = Right
+action-menu-confirm = Confirm
+action-menu-back = Back
+action-menu-previous-tab = Previous tab
+action-menu-next-tab = Next tab
+action-menu-page-up = Page up
+action-menu-page-down = Page down
+action-menu-first = To the top
+action-menu-last = To the bottom
+action-menu-details = Details
+action-menu-extra = Main button of the page
+action-menu-search = Search
+action-menu-list-up = Scroll list up
+action-menu-list-down = Scroll list down
+action-menu-click = Click
+action-menu-right-click = Right click
+
+# Windows used with a pointer
+action-pointing-pointer-up = Pointer up
+action-pointing-pointer-down = Pointer down
+action-pointing-pointer-left = Pointer left
+action-pointing-pointer-right = Pointer right
+action-pointing-click = Click
+action-pointing-right-click = Right click
+action-pointing-back = Back
+action-pointing-list-up = Scroll list up
+action-pointing-list-down = Scroll list down
+
+# Typing
+action-text-done = Finish typing
+action-text-cancel = Cancel typing
+action-text-delete = Delete a letter
+
+# Match: pointer and view
+action-match-pointer-up = Pointer up
+action-match-pointer-down = Pointer down
+action-match-pointer-left = Pointer left
+action-match-pointer-right = Pointer right
+action-match-scroll-up = Move the map up
+action-match-scroll-down = Move the map down
+action-match-scroll-left = Move the map left
+action-match-scroll-right = Move the map right
+action-match-drag-map = Drag the map
+action-match-zoom-in = Zoom in
+action-match-zoom-out = Zoom out
+action-match-zoom-reset = Normal zoom
+
+# Match: orders
+action-match-select = Select, drag for a box
+action-match-select-more = Add to the selection
+action-match-order = Order: go, attack, work
+action-match-order-append = Order: add a waypoint
+action-match-cancel = Cancel, select nothing
+action-match-halt = Stop the selected units
+action-match-select-soldiers = Select soldiers in view
+action-match-next-group = Next group
+action-match-previous-group = Previous group
+action-match-group-1 = Select group 1
+action-match-group-2 = Select group 2
+action-match-group-3 = Select group 3
+action-match-group-4 = Select group 4
+action-match-group-5 = Select group 5
+action-match-group-6 = Select group 6
+action-match-group-7 = Select group 7
+action-match-group-8 = Select group 8
+action-match-group-9 = Select group 9
+action-match-make-group-1 = Make group 1
+action-match-make-group-2 = Make group 2
+action-match-make-group-3 = Make group 3
+action-match-make-group-4 = Make group 4
+action-match-make-group-5 = Make group 5
+action-match-make-group-6 = Make group 6
+action-match-make-group-7 = Make group 7
+action-match-make-group-8 = Make group 8
+action-match-make-group-9 = Make group 9
+
+# Match: panels
+action-match-game-menu = Game menu
+action-match-command-wheel = Command wheel
+action-match-build-menu = Buildings
+action-match-settlers-menu = Settlers
+action-match-goods-menu = Goods
+action-match-military-menu = Military
+action-match-statistics = Statistics
+action-match-previous-tab = Panel: previous page
+action-match-next-tab = Panel: next page
+action-match-details = Details
+action-match-messages = Messages
+action-match-last-message = Go to the last message
+action-match-go-home = Go to the first building
+action-match-minimap-view = Minimap: show or change
+
+# Match: buildings
+action-match-next-of-kind = Next building like this
+action-match-previous-of-kind = Previous building like this
+action-match-stop-work = Stop or start work
+action-match-stop-work-of-kind = Stop or start all like this
+action-match-demolish = Demolish
+action-match-work-area = Set the work area
+action-match-all-work-areas = Show all work areas
+action-match-building-sites = Show where buildings fit
+action-match-repeat-building = Build the same again
+
+# Match: game
+action-match-pause = Pause
+action-match-faster = Faster
+action-match-slower = Slower
+action-match-normal-speed = Normal speed
+action-match-chat = Chat
+action-match-team-chat = Chat with allies
+action-match-ping = Signal: look here
+action-match-ping-attack = Signal: attack here
+action-match-ping-defend = Signal: help here
+action-match-quick-save = Quick save
+action-match-quick-load = Quick load
+action-match-tutorial-next = Continue the tutorial
+
+# Match: only The Settlers II
+action-match-s2-last-place = Back to the last place
+action-match-s2-main-menu = Main selection
+action-match-s2-names = Show building names
+action-match-s2-productivity = Show productivity
+action-match-s2-speed = Fast or normal speed
+action-match-s2-keyboard = Keyboard help
+action-match-s2-music = Music
+action-match-s2-quit = End the game
+action-match-s2-bar = To the buttons below
+action-match-s2-settings = Settings
+
+# Watching a replay
+action-replay-pause = Pause
+action-replay-faster = Faster
+action-replay-slower = Slower
+action-replay-back = Jump back
+action-replay-forward = Jump forward
+action-replay-view = See another player
+
+# Playing on from a replay
+action-takeover-start = Play on from here
+action-takeover-cancel = Cancel
+
+# Map editor: pointer and view
+action-editor-pointer-up = Pointer up
+action-editor-pointer-down = Pointer down
+action-editor-pointer-left = Pointer left
+action-editor-pointer-right = Pointer right
+action-editor-scroll-up = Move the map up
+action-editor-scroll-down = Move the map down
+action-editor-scroll-left = Move the map left
+action-editor-scroll-right = Move the map right
+action-editor-drag-map = Drag the map
+action-editor-zoom-in = Zoom in
+action-editor-zoom-out = Zoom out
+action-editor-zoom-reset = Normal zoom
+
+# Map editor
+action-editor-paint = Paint
+action-editor-erase = Erase or lower
+action-editor-paint-line = Line from the last point
+action-editor-pick = Pick from the map
+action-editor-brush-bigger = Larger brush
+action-editor-brush-smaller = Smaller brush
+action-editor-stronger = Stronger effect
+action-editor-weaker = Weaker effect
+action-editor-tool-wheel = Tool wheel
+action-editor-terrain-wheel = Ground and object wheel
+action-editor-next-tool = Next tool
+action-editor-previous-tool = Previous tool
+action-editor-search = Search ground and objects
+action-editor-undo = Undo
+action-editor-redo = Redo
+action-editor-copy = Copy
+action-editor-cut = Cut
+action-editor-paste = Paste
+action-editor-delete-selected = Delete the selection
+action-editor-select-all = Select all
+action-editor-layers = Layers
+action-editor-check-map = Check the map
+action-editor-try-map = Try the map
+action-editor-save-map = Save the map
+action-editor-open-map = Open a map
+action-editor-cancel = Cancel
+action-editor-menu = Editor menu
+action-editor-tool-1 = Tool 1
+action-editor-tool-2 = Tool 2
+action-editor-tool-3 = Tool 3
+action-editor-tool-4 = Tool 4
+action-editor-tool-5 = Tool 5
+action-editor-tool-6 = Tool 6
+action-editor-tool-7 = Tool 7
+action-editor-tool-8 = Tool 8
+action-editor-tool-9 = Tool 9
+
+# Wheels
+action-radial-up = Point up
+action-radial-down = Point down
+action-radial-left = Point left
+action-radial-right = Point right
+action-radial-choose = Choose
+action-radial-cancel = Cancel
+action-radial-previous-page = Previous page
+action-radial-next-page = Next page

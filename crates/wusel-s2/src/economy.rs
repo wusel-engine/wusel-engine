@@ -12,6 +12,7 @@ use crate::data::{BuildingType, Good, Job, MILITARY_SCALE};
 use crate::geometry::Dir;
 use crate::notes::{Message, Note};
 use crate::object::Kind;
+use crate::path::road::RoadFinder;
 use crate::path::{FAR, Traveller};
 use crate::player::JobWanted;
 use crate::roads::RoadKind;
@@ -36,10 +37,28 @@ impl State {
         goods: bool,
         without: Option<ObjId>,
     ) -> Option<(ObjId, u32)> {
+        let mut finder = std::mem::take(&mut self.finder.road);
+        let found = self.nearest_warehouse(&mut finder, player, place, fits, to_warehouse, goods, without);
+        self.finder.road = finder;
+        found
+    }
+
+    /// The same for somebody who only looks at the state. `place` is a flag or a building.
+    #[allow(clippy::too_many_arguments)]
+    pub fn nearest_warehouse(
+        &self,
+        finder: &mut RoadFinder,
+        player: u8,
+        place: ObjId,
+        fits: impl Fn(&Self, ObjId) -> bool,
+        to_warehouse: bool,
+        goods: bool,
+        without: Option<ObjId>,
+    ) -> Option<(ObjId, u32)> {
         let who = if goods { Traveller::Ware } else { Traveller::Person };
         let from = self.pos(place);
         let mut best: Option<(ObjId, u32)> = None;
-        for warehouse in self.player(player).warehouses.clone() {
+        for &warehouse in &self.player(player).warehouses {
             if !fits(self, warehouse) {
                 continue;
             }
@@ -52,7 +71,7 @@ impl State {
                 continue;
             }
             let (a, b) = if to_warehouse { (place, warehouse) } else { (warehouse, place) };
-            if let Some(way) = self.way_on_roads(a, b, who, limit, without)
+            if let Some(way) = finder.find(self, a, b, who, limit, without)
                 && (way.length < limit || best.is_none())
             {
                 best = Some((warehouse, way.length));
@@ -256,8 +275,7 @@ impl State {
         }
     }
 
-    /// One order for exactly this job at this place less (harbours, part 2c, call it).
-    #[allow(dead_code)]
+    /// One order for exactly this job at this place less.
     pub(crate) fn one_job_not_wanted(&mut self, player: u8, job: Job, place: ObjId) {
         let list = &mut self.player_mut(player).jobs_wanted;
         if let Some(i) = list.iter().position(|j| j.place == place && j.job == job) {
@@ -423,7 +441,8 @@ impl State {
         })
     }
 
-    /// Coins and armour go to military buildings (which rate themselves, part 2b).
+    /// Coins and armour go to military buildings (which rate themselves, see
+    /// [`buildings::military`](crate::buildings::military)).
     fn find_military_client(&mut self, player: u8, ware: ObjId, location: ObjId, coins: bool) -> Option<ObjId> {
         let mut best = None;
         let mut best_points = 0;
@@ -461,8 +480,7 @@ impl State {
 
     // Soldiers
 
-    /// Sends soldiers of the wanted ranks to a building, at most `max` (part 2b calls it).
-    #[allow(dead_code)]
+    /// Sends soldiers of the wanted ranks to a building, at most `max`.
     pub(crate) fn order_troops(&mut self, building: ObjId, mut counts: [u32; 5], mut max: u32) {
         let player = self.node(building).player;
         while max > 0 && counts.iter().sum::<u32>() > 0 {
@@ -525,7 +543,7 @@ impl State {
         }
     }
 
-    /// Draws whether the next attack is met by soldiers from other buildings (part 2b).
+    /// Draws whether the next attack is met by soldiers from other buildings.
     pub fn sends_defender(&mut self, player: u8) -> bool {
         if self.player(player).defenders.is_empty() {
             self.refresh_defenders(player);

@@ -10,6 +10,7 @@ use crate::{
     text::Fonts,
 };
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use wgpu::util::DeviceExt;
 
 const PAGE: u32 = 2048;
@@ -576,18 +577,32 @@ fn decode(c: u8) -> f32 {
     if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
 }
 
+/// The way back is looked up: this is done for every pixel of every picture
+/// when the menu opens.
 fn encode(c: f32) -> u8 {
-    let c = if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
-    (c * 255.0).round() as u8
+    static ALL: LazyLock<Vec<u8>> = LazyLock::new(|| {
+        let code = |c: f32| if c <= 0.0031308 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 };
+        (0..=u16::MAX).map(|n| (code(f32::from(n) / 65535.0) * 255.0).round() as u8).collect()
+    });
+    // (a number that is too large for u16 becomes the largest)
+    ALL[usize::from((c * 65535.0 + 0.5) as u16)]
+}
+
+fn light() -> &'static [f32; 256] {
+    static ALL: LazyLock<[f32; 256]> = LazyLock::new(|| std::array::from_fn(|c| decode(c as u8)));
+    &ALL
 }
 
 fn premultiplied(rgba: &[u8]) -> Vec<u8> {
+    let light = light();
     let mut out = rgba.to_vec();
     for p in out.chunks_exact_mut(4) {
-        if p[3] < 255 {
+        if p[3] == 0 {
+            p.fill(0);
+        } else if p[3] < 255 {
             let a = p[3] as f32 / 255.0;
             for c in &mut p[..3] {
-                *c = encode(decode(*c) * a);
+                *c = encode(light[usize::from(*c)] * a);
             }
         }
     }
@@ -596,7 +611,7 @@ fn premultiplied(rgba: &[u8]) -> Vec<u8> {
 
 /// Half as wide and high.
 fn halved(rgba: &[u8], w: u32, h: u32) -> (Vec<u8>, u32, u32) {
-    let light: Vec<f32> = (0..=255).map(decode).collect();
+    let light = light();
     let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
     let mut out = Vec::with_capacity((nw * nh * 4) as usize);
     for y in 0..nh {
@@ -638,4 +653,31 @@ fn thicker(cover: &[u8], w: usize, h: usize, o: usize) -> Vec<u8> {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours_come_back() {
+        for c in 0..=255 {
+            assert_eq!(encode(decode(c)), c);
+            assert_eq!(light()[usize::from(c)], decode(c));
+        }
+        let all: Vec<u8> = (0..=1000).map(|n| encode(n as f32 / 1000.0)).collect();
+        assert!(all.is_sorted());
+        assert_eq!((encode(-0.1), encode(1.1)), (0, 255));
+    }
+
+    #[test]
+    fn half_a_picture() {
+        let one = [200, 100, 50, 255];
+        assert_eq!(premultiplied(&one), one);
+        assert_eq!(premultiplied(&[200, 100, 50, 0]), [0; 4]);
+        let (half, w, h) = halved(&one.repeat(12), 4, 3);
+        assert_eq!((half, w, h), (one.repeat(2), 2, 1));
+        // half black, half white: as bright as half the light
+        assert_eq!(halved(&[0, 0, 0, 255, 255, 255, 255, 255], 2, 1).0, [188, 188, 188, 255]);
+    }
 }

@@ -6,8 +6,7 @@
 
 //! Seas and places for harbours.
 //!
-//! Worked out once when the map is loaded. Ships, harbours and expeditions (part 2c) only
-//! read this.
+//! Worked out once when the map is loaded. Ships, harbours and expeditions only read this.
 
 use crate::geometry::{Dir, Pt, Size};
 use crate::ground::Use;
@@ -24,6 +23,11 @@ pub enum ShipDir {
     South,
     SouthWest,
     NorthWest,
+}
+
+impl ShipDir {
+    pub const ALL: [Self; 6] =
+        [Self::North, Self::NorthEast, Self::SouthEast, Self::South, Self::SouthWest, Self::NorthWest];
 }
 
 /// Another harbour place that ships can reach.

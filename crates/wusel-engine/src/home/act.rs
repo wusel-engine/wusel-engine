@@ -1,0 +1,574 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the client does when somebody presses something on the pages.
+
+use super::{Act, Home, Mission, Opened, Read, gather, last_setup, say};
+use crate::menu::MenuAction;
+use crate::online::{self, HostMap, Target, friends};
+use crate::options::{self, Scope};
+use crate::platform::ToAccount;
+use crate::rooms::Room;
+use crate::session::Session;
+use crate::{outside, platform, replay, savegame, settings, spmenu, updater};
+use anyhow::{Context, Result};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::channel;
+use wusel_catalog::campaigns::Difficulty;
+use wusel_match::setup::{Device, Machine, MapData, Setup, Wish};
+use wusel_match::{GameId, files};
+use wusel_menu::Out;
+use wusel_menu::world::{Door, Loading, Lobby, Net, Picture};
+use wusel_ui::node::Id;
+use wusel_ui::ui::{Event, What};
+
+/// Frames until the page "loading" can be seen.
+const SHOWN: u8 = 3;
+
+impl Home {
+    pub(super) fn serve(&mut self, out: Out) {
+        match out {
+            // ---- matches ----
+            Out::Continue => {
+                if let Some(id) = self.menu.world.last.as_ref().and_then(|l| l.save.clone()) {
+                    self.load(&id);
+                }
+            }
+            Out::Mission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, true),
+            Out::OpenMission { campaign, mission, difficulty } => self.mission(Mission { campaign, id: mission, difficulty }, false),
+            Out::OpenMap { path, name, .. } => self.read_map(path, name, None, false),
+            Out::Start(setup) => self.start(*setup),
+            Out::Setup(setup) => {
+                if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
+                    lobby.change(|s| *s = *setup);
+                }
+            }
+            Out::Wish(w) => {
+                if let Some(r) = &mut self.rooms.room {
+                    r.wish(w);
+                }
+            }
+            Out::Door(door) => self.door(door),
+            Out::Say(text) => {
+                if let Some(r) = &mut self.rooms.room {
+                    r.say(&text);
+                }
+            }
+
+            // ---- other people's matches ----
+            Out::Look(on) => {
+                self.browser = on.then(|| online::provider().browser());
+                self.menu.world.online.state = if on { Net::Busy } else { Net::Ready };
+            }
+            Out::Join(id) => self.join(Target::Room { id, secret: None }),
+            Out::JoinCode(code) => self.join(Target::Code(code)),
+            Out::Watch(id) => self.watch_room(Target::Room { id, secret: None }),
+            Out::Seek(Some(game)) => {
+                self.menu.world.online.seeking = Some((game, 0));
+                if let Err(e) = self.rooms.seek() {
+                    self.error(&format!("{e:#}"));
+                }
+                self.menu.refresh(&mut self.ui);
+            }
+            Out::Seek(None) => {
+                self.rooms.stop_seeking();
+                self.menu.world.online.seeking = None;
+                self.menu.refresh(&mut self.ui);
+            }
+            Out::AddFriend(name) => self.friend(friends::Op::Add(name)),
+            Out::AnswerFriend { id, yes } => {
+                if let Ok(id) = id.parse() {
+                    self.friend(friends::Op::Answer(id, yes));
+                }
+            }
+            Out::Account(n) => self.account(ToAccount::Number(n)),
+            Out::NewAccount(name) => self.account(ToAccount::New(name)),
+            Out::LinkAccount(code) => self.account(ToAccount::Link(code)),
+            Out::RemoveFriend(name) => self.friend(friends::Op::Remove(name)),
+
+            // ---- savegames and replays ----
+            Out::Load(id) => self.load(&id),
+            Out::HostSave(id) => {
+                let r = self.rooms.host_save(Path::new(&id));
+                self.connecting(r);
+            }
+            Out::FetchSave(id) => self.acts.push(Act::Platform(MenuAction::Download(id))),
+            Out::RenameSave { id, name } => {
+                let r = savegame::rename(Path::new(&id), &name);
+                self.files_changed(r);
+            }
+            Out::DeleteSave(id) => {
+                let r = std::fs::remove_file(&id).with_context(|| id);
+                self.files_changed(r);
+            }
+            Out::RenameReplay { id, name } => {
+                let r = replay::rename(Path::new(&id), &name);
+                self.files_changed(r);
+            }
+            Out::DeleteReplay(id) => {
+                let r = replay::delete(Path::new(&id));
+                self.files_changed(r);
+            }
+            Out::WatchReplay(id) => self.acts.push(Act::Watch(id.into())),
+            Out::KeepReplay { id, keep } => {
+                let r = replay::keep(Path::new(&id), keep);
+                self.files_changed(r);
+            }
+
+            // ---- maps ----
+            Out::Describe(path) => self.describe(path),
+            Out::Generate(r) => self.generate(&r),
+            Out::Surprise(r, kept) => self.surprise(&r, &kept),
+            Out::OtherGame(r, game) => self.other_game(&r, game),
+            Out::CopyRecipe(r) => self.copy_recipe(&r),
+            Out::ReadRecipe(json) => self.read_recipe(&json),
+            Out::OpenGenerated(r) => self.open_generated(&r),
+            Out::Listen { id, pad } => self.listen(&id, pad),
+            Out::Unbind { id, pad } => self.unbind(&id, pad),
+            Out::ResetKey(id) => self.reset_key(&id),
+            Out::ResetKeys(group) => self.reset_keys(group.as_deref()),
+            Out::Download(id) => self.download(&id),
+            Out::StopDownload(id) => self.stop_download(&id),
+            Out::Remove(id) => self.remove(&id),
+            Out::ShowFolder(path) => _ = outside::folder(path.parent().unwrap_or(&path)),
+
+            // ---- options ----
+            Out::Set { key, value } => self.set(&key, value),
+            Out::SavePreset(p) => {
+                match gather::save_preset(&p) {
+                    Ok(own) if own.id == options::active().id => options::set_active(own),
+                    Ok(_) => {}
+                    Err(e) => self.error(&e.to_string()),
+                }
+                self.preset_changed();
+            }
+            Out::DeletePreset(id) => {
+                if let Err(e) = options::store().delete(&id) {
+                    self.error(&e.to_string());
+                }
+            }
+            Out::UsePreset(id) => {
+                if let Some(p) = options::store().load(&id) {
+                    options::set_active(p);
+                }
+                self.preset_changed();
+            }
+            Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
+            Out::Folder { tag, folder } => self.folder(&tag, folder.trim()),
+            Out::Rescan => {
+                files::forget();
+                self.games_changed();
+            }
+
+            // ---- people ----
+            Out::Joining(on) => (self.input.seats.open, self.input.seats.single) = (on, !on && self.menu.world.people.len() < 2),
+            Out::LeaveSeat(seat) => self.leave_seat(seat),
+
+            // ---- the rest ----
+            Out::Answer { id, answer, .. } => self.answered(&id, answer),
+            Out::Web(page) => {
+                if !outside::web(&page) {
+                    self.error(&page);
+                }
+            }
+            Out::Copy(text) => outside::copy(&text),
+            Out::Paste => self.menu.pasted(&mut self.ui, &outside::paste()),
+            Out::RestartNow => {
+                updater::restart_now();
+                self.acts.push(Act::Quit);
+            }
+            Out::NewsSeen => {
+                settings::set_last_seen_version(online::VERSION);
+                self.menu.world.news.clear();
+            }
+            Out::Welcomed => {
+                settings::set_first_launch_done();
+                settings::set_last_seen_version(online::VERSION);
+            }
+            Out::Extra => self.acts.extend(platform::get().main_button_clicked().map(Act::Platform)),
+            Out::StopLoading => {
+                self.close_room();
+                (self.opening, self.starting) = (None, None);
+                self.loaded();
+            }
+            Out::Next => self.next_mission(),
+            Out::Again => self.again(),
+            Out::Quit => self.acts.push(Act::Quit),
+
+            // (these belong to pages and buttons this version does not show,
+            // see `gather::can`)
+            other => log::warn!("nobody does this yet: {other:?}"),
+        }
+    }
+
+    // ---- waiting ----
+
+    /// The page that says what everybody waits for.
+    pub(super) fn loading(&mut self, title: String, picture: Option<Picture>, can_stop: bool) {
+        if self.menu.page() != "loading" {
+            self.before = self.menu.page();
+        }
+        self.menu.world.loading = Loading { title, picture, can_stop, ..Loading::default() };
+        self.menu.open(&mut self.ui, "loading");
+    }
+
+    /// Back to where people were before it.
+    pub(super) fn loaded(&mut self) {
+        if self.menu.page() == "loading" {
+            self.menu.open(&mut self.ui, self.before);
+        }
+        self.menu.world.loading = Loading::default();
+    }
+
+    // ---- maps ----
+
+    fn mission(&mut self, m: Mission, start: bool) {
+        let found = self.menu.world.campaigns.iter().find(|c| c.id == m.campaign).and_then(|c| c.mission(&m.id));
+        let Some((path, title)) = found.and_then(|f| Some((f.path()?.to_owned(), f.title.show(gather::language())))) else {
+            return self.error(&format!("{} {}", m.campaign, m.id));
+        };
+        self.read_map(path, title, Some(m), start);
+    }
+
+    /// Reading a large map takes a moment: somebody else does it.
+    fn read_map(&mut self, path: PathBuf, title: String, mission: Option<Mission>, start: bool) {
+        self.read_map_with(path, title, mission, start, Vec::new());
+    }
+
+    /// `teams`: of each player, if somebody knows better than the file.
+    pub(super) fn read_map_with(&mut self, path: PathBuf, title: String, mission: Option<Mission>, start: bool, teams: Vec<u8>) {
+        if start {
+            let picture = mission.as_ref().map(|m| Picture::Mission(m.campaign.clone(), m.id.clone()));
+            self.loading(title.clone(), picture, true);
+        }
+        let host = platform::get().player_name();
+        let open = move || -> Result<Opened> {
+            let mut map = HostMap::open(&path)?;
+            map.title = title;
+            let mut setup = map.setup(&host)?;
+            if let Some(m) = &mission {
+                let hard = m.difficulty.is_some_and(|d| d != Difficulty::Easy);
+                setup.set_mission(&map.data, &m.campaign, &m.id, hard.into()).map_err(anyhow::Error::msg)?;
+                setup.changes.clear();
+            }
+            if teams.iter().any(|t| *t > 0) {
+                setup.places.iter_mut().zip(teams).for_each(|(p, t)| p.team = t);
+            }
+            Ok(Opened { map, setup, mission, start })
+        };
+        let (tx, rx) = channel();
+        let thread = std::thread::Builder::new().name("map".into());
+        let thread = thread.spawn(move || _ = tx.send(open().map_err(|e| format!("{e:#}"))));
+        match thread {
+            // (an answer to an earlier question comes to nothing)
+            Ok(_) => self.opening = Some(rx),
+            Err(e) => self.error(&e.to_string()),
+        }
+    }
+
+    pub(super) fn map_read(&mut self, read: Result<Opened, String>) {
+        match read {
+            Ok(Opened { map, mut setup, mission, start }) => {
+                if let Some(Room::Host { map: hosted, .. }) = &mut self.rooms.room {
+                    *hosted = map.clone();
+                }
+                if mission.is_none() {
+                    settings::update(|s| s.last_map = Some(map.path.clone()));
+                }
+                (self.map, self.mission) = (Some(map), mission);
+                if !start {
+                    return self.menu.map_opened(&mut self.ui, Ok(setup));
+                }
+                // everybody at this screen plays the player's tribe together
+                for p in &self.menu.world.people {
+                    setup.apply(0, Wish::Join { local: p.seat as u8, name: p.name.clone(), device: p.device });
+                }
+                if setup.people.is_empty() {
+                    let name = platform::get().player_name();
+                    setup.apply(0, Wish::Join { local: 0, name, device: Device::Mouse });
+                }
+                (self.menu.world.setup, self.menu.world.machine) = (None, 0);
+                self.start(setup);
+            }
+            Err(why) => {
+                self.loaded();
+                self.menu.map_opened(&mut self.ui, Err(why));
+            }
+        }
+    }
+
+    fn describe(&mut self, path: PathBuf) {
+        let Some(map) = self.menu.world.maps.iter().find(|m| m.path() == Some(&path)).cloned() else { return };
+        let (tx, rx) = channel();
+        self.reading.push(rx);
+        let work = move || {
+            let d = wusel_catalog::describe(&map, files::folder(GameId::S4).as_deref(), gather::language());
+            _ = tx.send(Read::Described(path, d));
+        };
+        if let Err(e) = std::thread::Builder::new().name("description".into()).spawn(work) {
+            log::warn!("no thread for a description: {e}");
+        }
+    }
+
+    // ---- the match ----
+
+    /// Begin the match as it is arranged, as soon as the page that says so can
+    /// be seen.
+    fn start(&mut self, setup: Setup) {
+        let title = self.map.as_ref().map_or_else(String::new, |m| m.title.clone());
+        let picture = match (&self.mission, &self.map) {
+            (Some(m), _) => Some(Picture::Mission(m.campaign.clone(), m.id.clone())),
+            (None, Some(m)) => Some(Picture::Map(m.path.clone())),
+            _ => None,
+        };
+        self.loading(title, picture, false);
+        self.starting = Some((SHOWN, Box::new(setup)));
+    }
+
+    /// Every frame.
+    pub(super) fn go_on(&mut self) {
+        let Some((frames, _)) = &mut self.starting else { return };
+        if *frames > 0 {
+            *frames -= 1;
+            return;
+        }
+        let Some((_, setup)) = self.starting.take() else { return };
+        options::set_campaign(setup.campaign.then(|| settings::get().campaign_preset.min(2).into()));
+        self.menu.world.setup = Some((*setup).clone());
+        let hosting = matches!(self.rooms.room, Some(Room::Host { .. }));
+        let started = if hosting { self.start_room(*setup) } else { self.start_here(&setup) };
+        match started {
+            Ok((session, texture_set)) => self.begin(session, texture_set),
+            Err(e) => {
+                log::warn!("{e:#}");
+                options::set_campaign(None);
+                self.error(&format!("{e:#}"));
+            }
+        }
+    }
+
+    fn start_room(&mut self, setup: Setup) -> Result<(Session, u32)> {
+        if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
+            lobby.change(|s| *s = setup);
+        }
+        self.rooms.start()
+    }
+
+    fn start_here(&mut self, setup: &Setup) -> Result<(Session, u32)> {
+        let map = self.map.as_ref().context("no map")?;
+        let game = map.begin(setup)?;
+        let me = setup.players_of(0).into_iter().find(|p| *p > 0).unwrap_or(1);
+        platform::get().game_started(launch(setup, map).as_ref());
+        Ok((Session::local(game, me), map.texture_set().into()))
+    }
+
+    fn next_mission(&mut self) {
+        let Some(m) = self.mission.clone() else { return };
+        let Some(c) = self.menu.world.campaigns.iter().find(|c| c.id == m.campaign) else { return };
+        let Some(next) = self.menu.world.progress.next_mission(c).and_then(|n| c.missions.get(n)) else { return };
+        self.mission(Mission { id: next.id.clone(), ..m }, true);
+    }
+
+    /// The same match once more.
+    fn again(&mut self) {
+        if let Some(m) = self.mission.clone() {
+            return self.mission(m, true);
+        }
+        let last = last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let (Some(setup), Some(path)) = (last, settings::get().last_map) else { return };
+        match HostMap::open(&path) {
+            Ok(mut map) => {
+                map.title.clone_from(&setup.map.name);
+                self.map = Some(map);
+                self.start(setup);
+            }
+            Err(e) => self.error(&format!("{e:#}")),
+        }
+    }
+
+    fn load(&mut self, id: &str) {
+        let path = PathBuf::from(id);
+        if path.extension().is_some_and(|e| e == "s4mp") {
+            let r = self.rooms.host_save(&path);
+            return self.connecting(r);
+        }
+        self.acts.push(Act::Load(path));
+    }
+
+    // ---- others ----
+
+    /// Something was begun that takes a while.
+    pub(super) fn connecting(&mut self, r: Result<()>) {
+        match r {
+            Ok(()) => self.loading(tr!("menu-loading"), None, true),
+            Err(e) => {
+                self.menu.world.lobby.state = Net::Failed(format!("{e:#}"));
+                self.error(&format!("{e:#}"));
+            }
+        }
+    }
+
+    pub(super) fn watch_room(&mut self, target: Target) {
+        let r = self.rooms.watch(target);
+        self.connecting(r);
+    }
+
+    pub(crate) fn join(&mut self, target: Target) {
+        self.close_room();
+        let r = self.rooms.join(target);
+        self.connecting(r);
+    }
+
+    fn friend(&mut self, op: friends::Op) {
+        if let Some(b) = &self.browser {
+            b.friend_op(op);
+        }
+    }
+
+    /// Who may come in.
+    fn door(&mut self, door: Door) {
+        self.close_room();
+        if door != Door::Here
+            && let Some(map) = &self.map
+        {
+            let arranged = self.menu.world.setup.clone();
+            let opened = self.rooms.host(&map.path, gather::vis(door), move |s| {
+                let Some(mut a) = arranged else { return };
+                // (the service may know this machine by another name)
+                a.machines.retain(|m: &Machine| m.number != 0);
+                a.machines.splice(0..0, std::mem::take(&mut s.machines));
+                *s = a;
+            });
+            let state = opened.map_or_else(|e| Net::Failed(format!("{e:#}")), |()| Net::Busy);
+            self.menu.world.lobby = Lobby { door, state, ..Lobby::default() };
+        }
+        self.menu.refresh(&mut self.ui);
+    }
+
+    /// Nobody else is here any more, or this machine leaves the others.
+    pub(super) fn close_room(&mut self) {
+        self.rooms.leave();
+        self.shown = None;
+        let w = &mut self.menu.world;
+        w.lobby = Lobby::default();
+        if std::mem::take(&mut w.machine) != 0 {
+            w.setup = None;
+        }
+        if let Some(s) = &mut w.setup {
+            let others: Vec<u32> = s.machines.iter().map(|m| m.number).filter(|n| *n != 0).collect();
+            others.into_iter().for_each(|n| s.remove_machine(n));
+        }
+    }
+
+    // ---- files ----
+
+    fn files_changed(&mut self, r: Result<()>) {
+        if let Err(e) = r {
+            self.error(&format!("{e:#}"));
+        }
+        self.menu.world.replays = gather::replays();
+        self.saves_changed();
+    }
+
+    /// The folder of a game, or none: look for it again.
+    fn folder(&mut self, tag: &str, folder: &str) {
+        let Some(game) = gather::game_of(tag) else { return };
+        if folder.is_empty() {
+            settings::update(|s| _ = s.folders.remove(tag));
+            files::unchoose(game);
+        } else {
+            let folder = PathBuf::from(folder);
+            if !game.is_in(&folder) {
+                return self.error(&tr!("game-folder-wrong", game = game.title(), folder = folder.display().to_string().as_str()));
+            }
+            settings::update(|s| _ = s.folders.insert(tag.into(), folder.clone()));
+            files::choose(game, folder);
+        }
+        self.games_changed();
+    }
+
+    /// Other games are here, or the texts have another language.
+    fn games_changed(&mut self) {
+        let language = gather::language();
+        let w = &mut self.menu.world;
+        (w.language, w.games, w.campaigns, w.numbers) = (language, gather::games(), gather::campaigns(language), gather::numbers());
+        (w.maps, w.maps_done) = (Vec::new(), false);
+        self.maps = wusel_catalog::MapList::start(super::maps_to_read());
+        self.games_for_maps();
+        self.library_campaigns();
+        self.menu.refresh(&mut self.ui);
+    }
+
+    // ---- options ----
+
+    /// A setting of this machine.
+    fn set(&mut self, key: &str, value: i32) {
+        let Some(o) = options::find(key).filter(|o| o.scope == Scope::Global) else { return };
+        if let Err(e) = options::set(key, gather::meant(o, value)) {
+            return self.error(&e.to_string());
+        }
+        match key {
+            "language" => self.speak(),
+            "fullscreen" => self.acts.push(Act::Display),
+            "fx_volume" | "music_volume" => {
+                if let Some(a) = &mut self.audio {
+                    a.set_settings(settings::get().audio(a.settings));
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// In the language that is set now.
+    pub(super) fn speak(&mut self) {
+        crate::tr::sync_language();
+        self.ui.language = crate::tr::language();
+        self.ui.done_word = tr!("page-ok");
+        self.menu.speak(&mut self.ui, say());
+        self.games_changed();
+    }
+
+    /// Another preset counts: so do its numbers, and the window may be
+    /// another.
+    fn preset_changed(&mut self) {
+        let Some(game) = self.map.as_ref().map(HostMap::game) else { return };
+        if self.menu.world.machine == 0
+            && let Some(s) = self.menu.world.setup.as_mut().filter(|s| !s.campaign)
+        {
+            s.set_changes(game, options::numbers(game));
+            if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
+                let s = s.clone();
+                lobby.change(|l| *l = s);
+            }
+        }
+        self.acts.push(Act::Display);
+    }
+
+    // ---- people ----
+
+    fn leave_seat(&mut self, seat: usize) {
+        let mut out = Vec::new();
+        self.input.seats.leave(seat, &mut out);
+        // the pages hear of it like of everything else the seats do
+        for (seat, e) in out {
+            self.menu.event(&mut self.ui, &Event { seat, page: Id::NONE, id: Id::NONE, index: 0, what: What::Seat(e) });
+        }
+    }
+}
+
+/// The match as the platform keeps it, to start it again on another machine.
+/// (Only Settlers IV has that yet.)
+fn launch(setup: &Setup, map: &HostMap) -> Option<spmenu::Launch> {
+    let MapData::S4(_) = &*map.data else { return None };
+    let free = !setup.campaign;
+    let views = setup.players_of(0);
+    Some(spmenu::Launch {
+        map: map.path.clone(),
+        difficulty: setup.difficulty,
+        slots: free.then(|| setup.s4_slots()),
+        tribes: if free { setup.places.iter().map(|p| p.tribe.map_or(0, |t| t.number)).collect() } else { Vec::new() },
+        start_resources: free.then(|| setup.goods.clamp(1, 3)),
+        mode: None,
+        views: views.get(1..).unwrap_or_default().to_vec(),
+        changes: setup.changes_for(GameId::S4).cloned().unwrap_or_default(),
+    })
+}

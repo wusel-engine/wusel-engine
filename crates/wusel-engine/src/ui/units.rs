@@ -478,7 +478,7 @@ impl Ui {
         let title = format!(
             "{} ({load}/{})",
             self.text_or("GUI_CAPTION_SHIP_FERRY", "Ferry"),
-            wusel_game::vehicle::FERRY_CAPACITY
+            g.numbers().ferry_load
         );
         self.title(c, cont, title);
         let mut vlabels: Vec<Control> = cont
@@ -595,7 +595,7 @@ impl Ui {
                 self.set_hidden(c, k.id, !v.foundation);
                 for l in labels_below(cont, k) {
                     self.set_hidden(c, l.id, !v.foundation);
-                    let total = wusel_game::foundation::PIONEERS + wusel_game::foundation::CARRIERS;
+                    let total = g.founding_people();
                     self.set_text(c, l.id, format!("{aboard}/{total}"));
                 }
             } else if n == "GUI_CT_NEXT_TT" || (n == "GUI_CT_UNLOAD_TT" && v.vtype == vt::CART) {
@@ -667,7 +667,7 @@ impl Ui {
             tr!(
                 "ui-kopter-passengers",
                 count = pass,
-                max = 20 // dark::kopter::CAPACITY (private)
+                max = g.numbers().kopter_load
             ),
             tr!("ui-kopter-state", state = &state),
             tr!("ui-kopter-fly"),

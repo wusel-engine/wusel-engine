@@ -1,0 +1,286 @@
+# Big thick pieces that lie on the running match.
+#
+# One job per colour: white is where somebody is, yellow what is chosen, green
+# go or done. All other strong colours mean a game or a player. Ink pieces lie
+# on the world, or in a purple tray when there are many of them.
+#
+# The frames (`picture`) are drawn when the skin is loaded, `pieces.rs`; how
+# large their edges are is set there too, because it depends on the screen.
+# Rim (5), lip and 5 of air at the top are inside a piece's place, so its
+# `pad_y` begins with 10, and its `depth` is the lip less 5.
+
+name = toybox
+
+text.title.fonts = toybox-black, bold, chinese!
+text.title.strong = toybox-black, bold, chinese!
+text.title.size = 60
+text.title.min = 32
+text.title.line = 1.12
+text.head.fonts = toybox-black, bold, chinese!
+text.head.strong = toybox-black, bold, chinese!
+text.head.size = 38
+text.head.min = 25
+text.head.line = 1.15
+text.label.fonts = toybox-bold, bold, chinese!
+text.label.strong = toybox-black, bold, chinese!
+text.label.size = 30
+text.label.min = 23
+text.label.line = 1.2
+text.body.fonts = toybox-bold, bold, chinese!
+text.body.strong = toybox-black, bold, chinese!
+text.body.size = 27
+text.body.min = 23
+text.body.line = 1.34
+text.note.fonts = toybox-bold, bold, chinese!
+text.note.strong = toybox-black, bold, chinese!
+text.note.size = 24
+text.note.min = 22
+text.note.line = 1.25
+text.table.fonts = toybox-bold, bold, chinese!
+text.table.strong = toybox-black, bold, chinese!
+text.table.size = 28
+text.table.min = 23
+text.table.even_digits = true
+
+# what lies on the world without a piece below it
+page.fill = 1b123600
+page.ink = ffffff
+page.note = d8cff0
+page.radius = 40
+page.picture_focus = toy.stone.focus
+page.picture_chosen = toy.stone.chosen
+page.picture_down = toy.stone.focus
+
+# a tray for many things
+panel.fill = 4a3b80
+panel.shadow = 0
+panel.ink = ffffff
+panel.note = d8cff0
+panel.radius = 32
+panel.depth = 5
+panel.depth_color = 3b2c6b
+panel.pad_x = 22
+panel.pad_y = 26
+panel.picture = toy.panel
+
+sheet.fill = 4a3b80
+sheet.shadow = 0
+sheet.ink = ffffff
+sheet.note = d8cff0
+sheet.radius = 36
+sheet.depth = 9
+sheet.depth_color = 8d7bc4
+sheet.pad_x = 34
+sheet.pad_y = 36
+sheet.picture = toy.sheet
+
+# a toy on the start page: its foot is a block, the rest is air
+bar.fill = 1b123600
+bar.shadow = 0
+bar.ink = ffffff
+bar.note = d8cff0
+bar.radius = 38
+bar.pad_x = 0
+bar.pad_y = 0
+bar.picture = toy.toy
+bar.picture_focus = toy.toy.focus
+bar.picture_chosen = toy.toy
+bar.picture_down = toy.toy.down
+
+button.fill = 1b1236
+button.shadow = 0
+button.ink = ffffff
+button.note = d8cff0
+button.radius = 26
+button.depth = 5
+button.depth_color = 3b2c6b
+button.pad_x = 28
+button.pad_y = 12
+button.picture = toy.button
+button.picture_focus = toy.button.focus
+button.picture_chosen = toy.button.chosen
+button.picture_down = toy.button.down
+
+main.fill = 8cf03c
+main.shadow = 0
+main.ink = 1b1236
+main.note = 1b1236
+main.radius = 26
+main.depth = 8
+main.depth_color = 4f9a14
+main.pad_x = 32
+main.pad_y = 16
+main.picture = toy.main
+main.picture_focus = toy.main.focus
+main.picture_chosen = toy.main.chosen
+main.picture_down = toy.main.down
+
+quiet.fill = 1b123600
+quiet.ink = ffffff
+quiet.note = d8cff0
+quiet.radius = 18
+quiet.pad_x = 10
+quiet.pad_y = 4
+
+card.fill = 1b1236
+card.shadow = 0
+card.ink = ffffff
+card.note = d8cff0
+card.radius = 26
+card.depth = 7
+card.depth_color = 3b2c6b
+card.pad_x = 14
+card.pad_y = 19
+card.picture = toy.card
+card.picture_focus = toy.card.focus
+card.picture_chosen = toy.card.chosen
+card.picture_down = toy.card.down
+
+row.fill = 1b1236
+row.shadow = 0
+row.ink = ffffff
+row.note = d8cff0
+row.radius = 20
+row.depth = 1
+row.depth_color = 3b2c6b
+row.pad_x = 26
+row.pad_y = 11
+row.picture = toy.row
+row.picture_focus = toy.row.focus
+row.picture_chosen = toy.row.chosen
+row.picture_down = toy.row.down
+
+field.fill = fff4dc
+field.ink = 1b1236
+field.note = 5c4a7c
+field.line = 5
+field.line_color = 1b1236
+field.radius = 24
+field.pad_x = 20
+
+strip.fill = 1b1236
+strip.ink = ffffff
+strip.note = d8cff0
+strip.radius = 99
+strip.pad_x = 6
+strip.pad_y = 5
+
+tab.fill = 1b123600
+tab.ink = ffffff
+tab.note = d8cff0
+tab.radius = 99
+tab.pad_x = 24
+tab.pad_y = 4
+
+key.fill = 5c4a9c
+key.shadow = 0
+key.ink = ffffff
+key.note = ece6fb
+key.radius = 16
+key.depth = 0
+key.depth_color = 1b1236
+key.pad_x = 14
+key.pad_y = 11
+key.picture = toy.key
+key.picture_focus = toy.key.focus
+key.picture_chosen = toy.key.chosen
+key.picture_down = toy.key.down
+
+bubble.fill = fff4dc
+bubble.shadow = 0
+bubble.ink = 1b1236
+bubble.note = 5c4a7c
+bubble.radius = 24
+bubble.depth = 1
+bubble.depth_color = d3bf95
+bubble.pad_x = 28
+bubble.pad_y = 20
+bubble.picture = toy.bubble
+
+groove.fill = 6a58a8
+groove.radius = 99
+groove.line = 0
+level.fill = 8cf03c
+level.radius = 99
+knob.fill = ffffff
+knob.ink = 1b1236
+knob.line = 5
+knob.line_color = 1b1236
+knob.radius = 99
+rail.fill = 1b1236c0
+rail.radius = 99
+grip.fill = d8cff0
+grip.radius = 99
+
+focus.fill = ffffff
+focus.ink = 1b1236
+focus.note = 4a3b80
+chosen.fill = ffc419
+chosen.ink = 1b1236
+chosen.note = 4a3410
+down.fill = e6e1f2
+down.ink = 1b1236
+down.note = 4a3b80
+
+off = 0.72
+accent = ffc419
+good = 8cf03c
+warn = ff9a5c
+
+# One person: the piece itself says it by turning white (`held` in pages.rs),
+# so the ring has no colour; it is there because without one the sign for
+# "press this" would not be drawn. Several: a ring in the colour of each.
+ring = 6
+ring_gap = 0
+ring_color = ffffff00
+ring_edge = 1b123600
+lift = 5
+confirm_badge = true
+dark_hints = false
+
+seat.1 = e0322b
+seat.2 = 2468f0
+seat.3 = 1b823c
+seat.4 = ffc419
+seat.5 = 8432dc
+seat.6 = ff8a1f
+seat.7 = 22c7db
+seat.8 = ff6faf
+seat.9 = f6f2e8
+seat.10 = 3d3658
+seat.11 = 96542b
+seat.12 = a9db3c
+seat_ink.1 = ffffff
+seat_ink.2 = ffffff
+seat_ink.3 = ffffff
+seat_ink.4 = 1b1236
+seat_ink.5 = ffffff
+seat_ink.6 = 1b1236
+seat_ink.7 = 1b1236
+seat_ink.8 = 1b1236
+seat_ink.9 = 1b1236
+seat_ink.10 = ffffff
+seat_ink.11 = ffffff
+seat_ink.12 = 1b1236
+
+signs = toy.own
+backdrop =
+veil = 00000000
+go = slide
+panels = false
+page_width = 1720
+target = 64
+gap = 12
+bar = 14
+dim = 1b1236a0
+travel = 0.42
+quick = 0.1
+
+# wooden, short, dry
+sound.focus = toybox.tick
+sound.press = toybox.clack
+sound.change = toybox.click
+sound.back = toybox.slide
+sound.key = toybox.tap
+sound.refused = toybox.knock
+sound.note = toybox.bell

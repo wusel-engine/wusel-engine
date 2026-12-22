@@ -1,0 +1,18 @@
+[package]
+name = "wusel-skin-living"
+description = "A look for the menus: places on a map that lives, islands in one sea, flags"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+wusel-input = { path = "../wusel-input", default-features = false }
+wusel-ui = { path = "../wusel-ui", default-features = false }
+
+[dev-dependencies]
+png.workspace = true
+wgpu = "30.0.1"
+wusel-catalog = { path = "../wusel-catalog" }
+wusel-gpu = { path = "../wusel-gpu" }
+wusel-menu = { path = "../wusel-menu" }
+wusel-ui = { path = "../wusel-ui" }

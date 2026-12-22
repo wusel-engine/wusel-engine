@@ -91,7 +91,6 @@ impl World<'_> {
     }
 
     /// A barrack has a weapon and wants somebody to take it. `at` is its door.
-    #[allow(dead_code)] // used by the barrack in part 2b
     pub(crate) fn call_soldier(&mut self, barrack: BuildingId, at: Pos) {
         if let Some(p) = self.partition_mut(at) {
             p.soldier_calls.push_back(SoldierCall { barrack, at });
@@ -260,11 +259,12 @@ impl World<'_> {
 
     /// A carrier could not take up the profession after all.
     pub(crate) fn profession_failed(&mut self, opening: Opening) {
-        if self.s.buildings.get(opening.building).is_some()
-            && let Some(partition) = self.partition_mut(opening.at)
-        {
-            partition.openings.push(opening);
+        let is_needed = self.s.buildings.get(opening.building).is_some();
+        if let Some(partition) = self.partition_mut(opening.at) {
             partition.settings.professions.failed(opening.kind);
+            if is_needed {
+                partition.openings.push(opening);
+            }
         }
     }
 
@@ -291,7 +291,6 @@ impl World<'_> {
     /// The tool that is needed most to fill the openings. The smith who asks
     /// makes it, so nobody else is told about these openings until the next
     /// carrier looks for the tool in vain.
-    #[allow(dead_code)] // used by the toolsmith in part 2a
     pub(crate) fn next_missing_tool(&mut self, p: Pos) -> Option<Good> {
         let mut openings = std::mem::take(&mut self.partition_mut(p)?.openings);
         let mut best = None;
@@ -316,18 +315,27 @@ impl World<'_> {
 
     // --- counting ---
 
+    /// Counts everybody anew. Between two counts the numbers may be wrong,
+    /// when land changes hands while somebody learns.
     pub(crate) fn professions_turn(&mut self) {
         let homes: Vec<PartitionId> = self.s.economy.partitions.ids();
         for &home in &homes {
             if let Some(p) = self.s.economy.partitions.get_mut(home) {
-                p.settings.professions.reset_count();
+                p.settings.professions.forget_people();
             }
         }
         for id in self.s.movables.ids::<MovableId>() {
             let Some(m) = self.s.movables.get(id).filter(|m| !m.kind.is_controllable()) else { continue };
             let (kind, player, home) = (m.kind, m.player, self.partition_at(m.pos));
-            if let Some(p) = self.s.economy.partitions.get_mut(home).filter(|p| p.player == Some(player)) {
+            let learns = bearer::learns(m).map(|o| (o.kind, self.partition_at(o.at)));
+            let partitions = &mut self.s.economy.partitions;
+            if let Some(p) = partitions.get_mut(home).filter(|p| p.player == Some(player)) {
                 p.settings.professions.count(kind);
+            }
+            if let Some((kind, home)) = learns
+                && let Some(p) = partitions.get_mut(home).filter(|p| p.player == Some(player))
+            {
+                p.settings.professions.planned(kind);
             }
         }
         for home in homes {

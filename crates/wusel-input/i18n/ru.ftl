@@ -1,0 +1,215 @@
+# What a key or a button can do, for the page "Controls" of the menu.
+# "action-" + the id in src/action.rs, with "-" for "." and "_". A name stands
+# beside its keys: at most 28 letters (14 in Chinese), and no two names of one
+# context are the same.
+
+# Everywhere
+action-global-fullscreen = Полный экран
+action-global-screenshot = Снимок экрана
+
+# Pages and lists
+action-menu-up = Вверх
+action-menu-down = Вниз
+action-menu-left = Влево
+action-menu-right = Вправо
+action-menu-confirm = Подтвердить
+action-menu-back = Назад
+action-menu-previous-tab = Предыдущая вкладка
+action-menu-next-tab = Следующая вкладка
+action-menu-page-up = Страница вверх
+action-menu-page-down = Страница вниз
+action-menu-first = В начало
+action-menu-last = В конец
+action-menu-details = Подробнее
+action-menu-extra = Главная кнопка страницы
+action-menu-search = Поиск
+action-menu-list-up = Список вверх
+action-menu-list-down = Список вниз
+action-menu-click = Щелчок
+action-menu-right-click = Правый щелчок
+
+# Windows used with a pointer
+action-pointing-pointer-up = Указатель вверх
+action-pointing-pointer-down = Указатель вниз
+action-pointing-pointer-left = Указатель влево
+action-pointing-pointer-right = Указатель вправо
+action-pointing-click = Щелчок
+action-pointing-right-click = Правый щелчок
+action-pointing-back = Назад
+action-pointing-list-up = Список вверх
+action-pointing-list-down = Список вниз
+
+# Typing
+action-text-done = Закончить ввод
+action-text-cancel = Отменить ввод
+action-text-delete = Удалить букву
+
+# Match: pointer and view
+action-match-pointer-up = Указатель вверх
+action-match-pointer-down = Указатель вниз
+action-match-pointer-left = Указатель влево
+action-match-pointer-right = Указатель вправо
+action-match-scroll-up = Карта вверх
+action-match-scroll-down = Карта вниз
+action-match-scroll-left = Карта влево
+action-match-scroll-right = Карта вправо
+action-match-drag-map = Тянуть карту
+action-match-zoom-in = Приблизить
+action-match-zoom-out = Отдалить
+action-match-zoom-reset = Обычный масштаб
+
+# Match: orders
+action-match-select = Выбрать, обвести рамкой
+action-match-select-more = Добавить к выбранным
+action-match-order = Приказ: путь, атака, работа
+action-match-order-append = Приказ: добавить точку пути
+action-match-cancel = Отмена, снять выбор
+action-match-halt = Остановить выбранных
+action-match-select-soldiers = Выбрать солдат на экране
+action-match-next-group = Следующая группа
+action-match-previous-group = Предыдущая группа
+action-match-group-1 = Выбрать группу 1
+action-match-group-2 = Выбрать группу 2
+action-match-group-3 = Выбрать группу 3
+action-match-group-4 = Выбрать группу 4
+action-match-group-5 = Выбрать группу 5
+action-match-group-6 = Выбрать группу 6
+action-match-group-7 = Выбрать группу 7
+action-match-group-8 = Выбрать группу 8
+action-match-group-9 = Выбрать группу 9
+action-match-make-group-1 = Создать группу 1
+action-match-make-group-2 = Создать группу 2
+action-match-make-group-3 = Создать группу 3
+action-match-make-group-4 = Создать группу 4
+action-match-make-group-5 = Создать группу 5
+action-match-make-group-6 = Создать группу 6
+action-match-make-group-7 = Создать группу 7
+action-match-make-group-8 = Создать группу 8
+action-match-make-group-9 = Создать группу 9
+
+# Match: panels
+action-match-game-menu = Меню игры
+action-match-command-wheel = Колесо приказов
+action-match-build-menu = Здания
+action-match-settlers-menu = Поселенцы
+action-match-goods-menu = Товары
+action-match-military-menu = Военное дело
+action-match-statistics = Статистика
+action-match-previous-tab = Панель: предыдущая страница
+action-match-next-tab = Панель: следующая страница
+action-match-details = Подробнее
+action-match-messages = Сообщения
+action-match-last-message = К последнему сообщению
+action-match-go-home = К первому зданию
+action-match-minimap-view = Мини-карта: открыть, сменить
+
+# Match: buildings
+action-match-next-of-kind = Следующее такое же здание
+action-match-previous-of-kind = Предыдущее такое же здание
+action-match-stop-work = Работа: стоп, продолжить
+action-match-stop-work-of-kind = Все такие: стоп, продолжить
+action-match-demolish = Снести
+action-match-work-area = Задать рабочую зону
+action-match-all-work-areas = Показать все рабочие зоны
+action-match-building-sites = Показать места для зданий
+action-match-repeat-building = Построить ещё такое же
+
+# Match: game
+action-match-pause = Пауза
+action-match-faster = Быстрее
+action-match-slower = Медленнее
+action-match-normal-speed = Обычная скорость
+action-match-chat = Чат
+action-match-team-chat = Чат с союзниками
+action-match-ping = Сигнал: смотри сюда
+action-match-ping-attack = Сигнал: атакуй здесь
+action-match-ping-defend = Сигнал: помоги здесь
+action-match-quick-save = Быстрое сохранение
+action-match-quick-load = Быстрая загрузка
+action-match-tutorial-next = Дальше в обучении
+
+# Match: only The Settlers II
+action-match-s2-last-place = Назад к прошлому месту
+action-match-s2-main-menu = Основное меню
+action-match-s2-names = Показать названия зданий
+action-match-s2-productivity = Показать производительность
+action-match-s2-speed = Быстро или обычно
+action-match-s2-keyboard = Справка по клавиатуре
+action-match-s2-music = Музыка
+action-match-s2-quit = Закончить игру
+action-match-s2-bar = К кнопкам внизу
+action-match-s2-settings = Настройки
+
+# Watching a replay
+action-replay-pause = Пауза
+action-replay-faster = Быстрее
+action-replay-slower = Медленнее
+action-replay-back = Перемотать назад
+action-replay-forward = Перемотать вперёд
+action-replay-view = Смотреть за другим игроком
+
+# Playing on from a replay
+action-takeover-start = Играть дальше отсюда
+action-takeover-cancel = Отмена
+
+# Map editor: pointer and view
+action-editor-pointer-up = Указатель вверх
+action-editor-pointer-down = Указатель вниз
+action-editor-pointer-left = Указатель влево
+action-editor-pointer-right = Указатель вправо
+action-editor-scroll-up = Карта вверх
+action-editor-scroll-down = Карта вниз
+action-editor-scroll-left = Карта влево
+action-editor-scroll-right = Карта вправо
+action-editor-drag-map = Тянуть карту
+action-editor-zoom-in = Приблизить
+action-editor-zoom-out = Отдалить
+action-editor-zoom-reset = Обычный масштаб
+
+# Map editor
+action-editor-paint = Рисовать
+action-editor-erase = Стереть или опустить
+action-editor-paint-line = Линия от последней точки
+action-editor-pick = Взять с карты
+action-editor-brush-bigger = Кисть больше
+action-editor-brush-smaller = Кисть меньше
+action-editor-stronger = Эффект сильнее
+action-editor-weaker = Эффект слабее
+action-editor-tool-wheel = Колесо инструментов
+action-editor-terrain-wheel = Колесо земли и объектов
+action-editor-next-tool = Следующий инструмент
+action-editor-previous-tool = Предыдущий инструмент
+action-editor-search = Поиск земли и объектов
+action-editor-undo = Отменить действие
+action-editor-redo = Повторить действие
+action-editor-copy = Копировать
+action-editor-cut = Вырезать
+action-editor-paste = Вставить
+action-editor-delete-selected = Удалить выбранное
+action-editor-select-all = Выбрать всё
+action-editor-layers = Слои
+action-editor-check-map = Проверить карту
+action-editor-try-map = Опробовать карту
+action-editor-save-map = Сохранить карту
+action-editor-open-map = Открыть карту
+action-editor-cancel = Прервать
+action-editor-menu = Меню редактора
+action-editor-tool-1 = Инструмент 1
+action-editor-tool-2 = Инструмент 2
+action-editor-tool-3 = Инструмент 3
+action-editor-tool-4 = Инструмент 4
+action-editor-tool-5 = Инструмент 5
+action-editor-tool-6 = Инструмент 6
+action-editor-tool-7 = Инструмент 7
+action-editor-tool-8 = Инструмент 8
+action-editor-tool-9 = Инструмент 9
+
+# Wheels
+action-radial-up = Направить вверх
+action-radial-down = Направить вниз
+action-radial-left = Направить влево
+action-radial-right = Направить вправо
+action-radial-choose = Выбрать
+action-radial-cancel = Отмена
+action-radial-previous-page = Предыдущая страница
+action-radial-next-page = Следующая страница

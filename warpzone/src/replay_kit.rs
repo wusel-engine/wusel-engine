@@ -110,7 +110,7 @@ pub struct KitWriter {
 impl Store for KitStore {
     fn create(&self, h: Header, game: &Match, stream: bool) -> Result<Box<dyn Writer>> {
         let dir = dir();
-        for old in files().into_iter().skip(KEEP - 1) {
+        for old in files().into_iter().filter(|p| !wusel_engine::replay::is_kept(p)).skip(KEEP - 1) {
             let _ = std::fs::remove_file(old);
         }
         let header = ReplayHeader {

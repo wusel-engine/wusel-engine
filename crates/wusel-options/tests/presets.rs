@@ -1,0 +1,356 @@
+//! Presets as files and as text: old ones, foreign ones, damaged ones.
+
+use serde_json::{Value, json};
+use std::path::PathBuf;
+use wusel_options::text::{Error, from_text};
+use wusel_options::{Changes, Difference, Game, OPTIONS, Preset, Scope, Stat, Store, Unit, find};
+use wusel_share::{Kind, encode};
+
+fn value(p: &Preset, key: &str) -> i32 {
+    p.value(find(key).unwrap())
+}
+
+fn set(p: &mut Preset, key: &str, v: i32) {
+    p.set(find(key).unwrap(), v);
+}
+
+/// A folder of its own for each test, empty.
+struct Folder(Store);
+
+impl Folder {
+    fn new(name: &str) -> Folder {
+        let dir = std::env::temp_dir().join(format!("wusel-presets-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Folder(Store { dir })
+    }
+
+    fn file(&self, id: &str) -> PathBuf {
+        self.0.dir.join(format!("{id}.json"))
+    }
+
+    fn json(&self, id: &str) -> Value {
+        serde_json::from_str(&std::fs::read_to_string(self.file(id)).unwrap()).unwrap()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0.dir);
+    }
+}
+
+#[test]
+fn copy_rename_delete() {
+    let f = Folder::new("store");
+    let s = &f.0;
+    assert_eq!(s.list().len(), 3);
+    let mut p = s.copy(&Preset::builtin(1), "  My game\n").unwrap();
+    assert_eq!((p.name.as_str(), p.id.as_str(), p.custom, p.base), ("My game", "my-my-game", true, 1));
+    assert_eq!(value(&p, "replays"), 0);
+    set(&mut p, "replays", 1);
+    s.save(&p).unwrap();
+    assert_eq!(s.load(&p.id).unwrap(), p);
+    // a second copy of the same name gets its own file
+    let q = s.copy(&p, "My game").unwrap();
+    assert_ne!(q.id, p.id);
+    assert_eq!((value(&q, "replays"), s.list().len()), (1, 5));
+    let r = s.rename(&q.id, "Another").unwrap();
+    assert_eq!((s.load(&q.id).unwrap().name.as_str(), &r.id), ("Another", &q.id));
+    assert!(s.rename("vanilla", "x").is_err());
+    assert!(s.delete("recommended").is_err());
+    assert!(s.delete("../etc").is_err());
+    assert!(s.load("../etc").is_none());
+    s.delete(&q.id).unwrap();
+    assert!(s.load(&q.id).is_none());
+    assert_eq!(s.list().len(), 4);
+}
+
+/// A file of version 0.3, as it lies in many folders: numbers for choices, and
+/// none of the options that came later.
+#[test]
+fn todays_files() {
+    let f = Folder::new("today");
+    let old = r#"{
+  "base": "recommended",
+  "name": "Abends",
+  "values": {
+    "big_selection": 1, "coop_campaign": 1, "debug_build_key": 0, "frame_log": 1, "fullscreen_key": 1, "game_speed": 1,
+    "hd_graphics": 1, "hd_ground": 3, "hd_memory": 2, "map_search": 1, "repeat_build": 2, "replays": 0, "resizable_window": 1,
+    "settler_limit": 2, "shared_tribes": 1, "split_screen": 0, "touch_buttons": 1, "transport_plus": 0
+  }
+}"#;
+    std::fs::write(f.file("my-abends"), old).unwrap();
+    let (p, report) = f.0.read("my-abends").unwrap();
+    assert_eq!((p.name.as_str(), p.base, p.custom), ("Abends", 2, true));
+    let all: Value = serde_json::from_str(old).unwrap();
+    for (key, v) in all["values"].as_object().unwrap() {
+        assert_eq!(value(&p, key), v.as_i64().unwrap() as i32, "{key}");
+    }
+    assert!(report.unknown.is_empty() && report.limited.is_empty());
+    // what is new is as in the preset it was made from
+    assert!(report.missing.contains(&"tool_ordering") && value(&p, "tool_ordering") == 1);
+    f.0.save(&p).unwrap();
+    assert_eq!(f.0.load("my-abends").unwrap(), p);
+    assert_eq!(f.json("my-abends")["values"]["settler_limit"], "quadruple");
+}
+
+#[test]
+fn files_are_forgiven() {
+    let f = Folder::new("odd");
+    let odd = r#"{"name":"Odd","base":"vanilla","values":{"replays":7,"frame_log":-3,"nonsense":1,"language":5,"split_screen":true}}"#;
+    std::fs::write(f.file("odd"), odd).unwrap();
+    std::fs::write(f.file("broken"), "{").unwrap();
+    std::fs::write(f.file("something-else"), r#"{"a":1}"#).unwrap();
+    std::fs::write(f.file("not_an_id"), odd).unwrap();
+    let (p, report) = f.0.read("odd").unwrap();
+    assert_eq!(p.base, 0);
+    assert_eq!(["replays", "frame_log", "split_screen", "fullscreen_key"].map(|k| value(&p, k)), [1, 0, 1, 0]);
+    assert!(!p.values.contains_key("nonsense") && !p.values.contains_key("language"));
+    assert_eq!(report.unknown, ["language", "nonsense"]);
+    assert_eq!(report.limited, [("frame_log".to_owned(), 0), ("replays".to_owned(), 1)]);
+    assert!(f.0.load("broken").is_none());
+    assert_eq!(f.0.list().len(), 4);
+}
+
+/// From a later version: other options, words, games and things around them.
+fn future() -> Value {
+    json!({
+        "name": "Übermorgen", "base": "hardcore", "description": "Zwei\nZeilen", "author": "Somebody", "colour": [1, 2],
+        "values": {
+            "replays": "network-only", "settler_limit": "octuple", "fire_duration": 1000, "endless_fish": true,
+            "moon_phase": "full", "ship_speed": "fast"
+        },
+        "numbers": {
+            "s5": { "castle.cost.stone": 3 },
+            "s4": { "2/woodcutter.cost.boards": 3, "tower.shape": "round", "tower.height": 9_999_999_999u64 },
+            "s2": "all"
+        }
+    })
+}
+
+#[test]
+fn nothing_is_lost() {
+    let text = encode(Kind::Preset, "7.0.1", &future());
+    let (p, report) = from_text(&text).unwrap();
+    assert_eq!(report.engine, "7.0.1");
+    assert_eq!((p.name.as_str(), p.author.as_str(), p.description.as_str()), ("Übermorgen", "Somebody", "Zwei\nZeilen"));
+    let unknown = ["base = hardcore", "moon_phase", "s5", "replays = network-only", "settler_limit = octuple", "s2 = all", "s4: tower.shape = round"];
+    for u in unknown {
+        assert!(report.unknown.iter().any(|x| x == u), "{u}: {:?}", report.unknown);
+    }
+    assert_eq!(report.unknown.len(), unknown.len() + 2, "{:?}", report.unknown); // and the colour, the height
+    assert_eq!(report.limited, [("fire_duration".to_owned(), 400)]);
+    // rules it cannot read are the original's, its own things as in the preset it was made from
+    assert_eq!(["settler_limit", "replays", "fire_duration", "ship_speed", "endless_fish"].map(|k| value(&p, k)), [0, 1, 400, 3, 1]);
+    assert_eq!(p.numbers(Game::S4).0.get("2/woodcutter.cost.boards"), Some(&3));
+
+    // through a file and back into a text: all of it is still there
+    let f = Folder::new("future");
+    let mut p = f.0.add(p).unwrap();
+    assert_eq!(p.id, "my-bermorgen");
+    let holds = |data: &Value| {
+        for (key, v) in future().as_object().unwrap() {
+            match v.as_object() {
+                Some(inner) => inner.iter().for_each(|(k, v)| assert_eq!(&data[key][k], v, "{key}: {k}")),
+                None => assert_eq!(&data[key], v, "{key}"),
+            }
+        }
+    };
+    holds(&f.json(&p.id));
+    let again = f.0.load(&p.id).unwrap();
+    assert_eq!(again, p);
+    holds(&wusel_share::find(&again.to_text("0.3.0")).unwrap().data);
+    let mut copy = f.0.copy(&again, "Copy").unwrap();
+    copy.name = p.name.clone();
+    holds(&wusel_share::find(&copy.to_text("")).unwrap().data);
+
+    // until somebody changes it
+    set(&mut p, "settler_limit", 1);
+    p.set_numbers(Game::S2, Changes([("a.b".to_owned(), 1)].into()));
+    f.0.save(&p).unwrap();
+    let data = f.json(&p.id);
+    assert_eq!((&data["values"]["settler_limit"], &data["values"]["replays"]), (&json!("double"), &json!("network-only")));
+    assert_eq!(data["numbers"]["s2"], json!({ "a.b": 1 }));
+}
+
+/// Every value of every option by its name, there and back.
+#[test]
+fn text_and_back() {
+    for o in OPTIONS.iter().filter(|o| o.in_presets()) {
+        let mut v = o.step(0, 1);
+        loop {
+            let mut p = Preset::own("Ä – 尺寸", 1);
+            p.set(o, v);
+            let (q, report) = from_text(&p.to_text("0.3.0")).unwrap();
+            assert!(report.unknown.is_empty() && report.limited.is_empty() && report.missing.is_empty(), "{}: {report:?}", o.key);
+            assert_eq!((q.value(o), q.name.as_str(), q.base), (v, "Ä – 尺寸", 1), "{}", o.key);
+            assert!(p.differences(&q).is_empty());
+            if v == 0 {
+                break;
+            }
+            v = o.step(v, 1);
+        }
+    }
+}
+
+/// What a code does not mention came later.
+#[test]
+fn missing_entries() {
+    let code = encode(Kind::Preset, "0.1.0", &json!({ "name": "Old", "base": "recommended", "values": { "endless_fish": true } }));
+    let (p, report) = from_text(&code).unwrap();
+    for o in OPTIONS.iter().filter(|o| o.in_presets()) {
+        let expected = match o.scope {
+            _ if o.key == "endless_fish" => 1,
+            Scope::Rule => 0,
+            _ => o.presets[2],
+        };
+        assert_eq!(p.value(o), expected, "{}", o.key);
+    }
+    assert_eq!(report.missing.len(), OPTIONS.iter().filter(|o| o.in_presets()).count() - 1);
+    // and stays so when it is passed on
+    let (again, report) = from_text(&p.to_text("0.3.0")).unwrap();
+    assert!(again.differences(&p).is_empty() && report.missing.is_empty());
+}
+
+#[test]
+fn in_a_chat_and_cut() {
+    let mut p = Preset::own("Friday", 1);
+    set(&mut p, "sea_attacks", 2);
+    let text = p.to_text("0.3.0");
+    let lines: Vec<String> = text.as_bytes().chunks(70).map(|l| format!("> {}\r\n", String::from_utf8_lossy(l))).collect();
+    let (q, _) = from_text(&format!("Hi all, Wusel Engine tonight? ```\n{}``` see you", lines.concat())).unwrap();
+    assert_eq!(value(&q, "sea_attacks"), 2);
+    for part in 1..10 {
+        let cut = &text[..text.len() * part / 10];
+        assert!(matches!(from_text(cut), Err(Error::Code(wusel_share::Error::Cut))), "{cut}");
+    }
+    assert_eq!(from_text("hello"), Err(Error::Code(wusel_share::Error::None)));
+    assert_eq!(from_text(&encode(Kind::Map, "1", &json!({ "seed": 1 }))), Err(Error::NoPreset));
+    for no_preset in [json!(null), json!([1, 2]), json!("text")] {
+        assert_eq!(from_text(&encode(Kind::Preset, "1", &no_preset)), Err(Error::NoPreset));
+    }
+}
+
+#[test]
+fn compare() {
+    let plus = Preset::builtin(1);
+    let mut p = Preset::own("Mine", 1);
+    assert!(p.differences(&plus).is_empty());
+    let has_rules = |p: &Preset| [Game::S2, Game::S3, Game::S4].map(|g| p.has_rules_of(&plus, &[g]));
+    set(&mut p, "replays", 1);
+    assert_eq!(has_rules(&p), [true; 3], "his own business");
+    set(&mut p, "open_map", 1);
+    assert_eq!(has_rules(&p), [false, false, true]);
+    set(&mut p, "open_map", 0);
+    p.set_numbers(Game::S4, Changes([("tower.health".to_owned(), 7)].into()));
+    assert_eq!(has_rules(&p), [true, true, false]);
+    let found: Vec<String> = p
+        .differences(&plus)
+        .iter()
+        .map(|d| match *d {
+            Difference::Option { option, here, there } => format!("{} {here} {there}", option.key),
+            Difference::Number { game, name, here, there } => format!("{game} {name} {here:?} {there:?}"),
+        })
+        .collect();
+    assert_eq!(found, ["replays 1 0", "s4 tower.health Some(7) None"]);
+    p.set_numbers(Game::S4, Changes::default());
+    assert_eq!(p.numbers(Game::S4), &Changes::default());
+    assert_eq!(p.differences(&plus).len(), 1);
+}
+
+#[test]
+fn numbers_are_checked_by_their_game() {
+    let changes = Changes([("tower.health".to_owned(), 7000), ("ladder.length".to_owned(), 2)].into());
+    let mut p = Preset::own("Mine", 0);
+    p.set_numbers(Game::S4, changes.clone());
+    let (q, mut report) = from_text(&p.to_text("1")).unwrap();
+    assert_eq!(q.numbers(Game::S4), &changes);
+    let tower = Stat {
+        name: "tower.health".into(),
+        old: &[],
+        subject: wusel_stats::Subject::Building,
+        of: "TOWER".into(),
+        field: "health".into(),
+        tribe: None,
+        unit: Unit::Points,
+        original: 100,
+        min: 1,
+        max: 1000,
+    };
+    report.check_numbers(&q, Game::S4, &[tower]);
+    assert_eq!(report.unknown, ["s4: ladder.length"]);
+    assert_eq!(report.limited, [("s4: tower.health".to_owned(), 1000)]);
+}
+
+/// A preset with a description, thirty changed options and sixty changed
+/// numbers still fits into one message of Discord.
+#[test]
+fn fits_into_a_message() {
+    let mut p = Preset::own("Friday evening rules", 2);
+    p.description = "Our rules for four players on Friday: long games, no sea attacks, expensive towers.".into();
+    p.author = "Somebody".into();
+    let sizes = |p: &Preset| p.to_text("0.3.700").len();
+    let plain = sizes(&p);
+    for (i, o) in OPTIONS.iter().filter(|o| o.in_presets()).enumerate().filter(|(i, _)| i % 2 == 0).take(30) {
+        let v = (0..=i % 3).fold(p.value(o), |v, _| o.step(v, 1));
+        p.set(o, v);
+    }
+    let options = sizes(&p);
+    let buildings = ["woodcutter", "sawmill", "stonecutter", "forester", "farm", "mill", "bakery", "waterworks", "tower.small", "tower.large"];
+    let fields = ["cost.boards", "cost.stone", "work.time", "health", "radius", "workers"];
+    let names = buildings.iter().enumerate().flat_map(|(b, name)| {
+        fields.iter().enumerate().map(move |(f, field)| (format!("{}/{name}.{field}", b % 3), (b * 37 + f * 101) as i32 % 250))
+    });
+    p.set_numbers(Game::S4, Changes(names.collect()));
+    let numbers = sizes(&p);
+    println!("characters: {plain} as Recommended, {options} with 30 options changed, {numbers} with 60 numbers too");
+    assert!(plain < 1300 && options < 1500 && numbers < 2000, "{plain} {options} {numbers}");
+    let (q, report) = from_text(&p.to_text("0.3.700")).unwrap();
+    assert!(q.differences(&p).is_empty() && report.unknown.is_empty());
+}
+
+/// Codes of all versions, in `codes.txt`, and what they must give for ever.
+#[test]
+fn old_codes() {
+    let mut codes = 0;
+    for part in include_str!("codes.txt").split("\n\n").filter(|p| !p.trim_start().starts_with('#')) {
+        let mut lines = part.lines().filter(|l| !l.trim().is_empty());
+        let Some(code) = lines.next() else { continue };
+        let (p, report) = from_text(code).unwrap_or_else(|e| panic!("{code}: {e}"));
+        assert!(report.missing.iter().all(|k| find(k).is_some()));
+        for line in lines {
+            let (key, expected) = line.split_once(" = ").unwrap_or_else(|| panic!("{line}"));
+            let found = match key.split_once(' ') {
+                None if key == "name" => p.name.clone(),
+                None if key == "base" => wusel_options::BUILTIN[p.base].into(),
+                None if key == "unknown" && report.unknown.is_empty() => "nothing".into(),
+                None if key == "unknown" => report.unknown.join(", "),
+                Some(("numbers", rest)) => {
+                    let (game, name) = rest.split_once(' ').unwrap();
+                    p.numbers(Game::from_name(game).unwrap()).0[name].to_string()
+                }
+                _ => value(&p, key).to_string(),
+            };
+            assert_eq!(found, expected, "{line}\n{code}");
+        }
+        codes += 1;
+    }
+    assert!(codes >= 3, "{codes}");
+}
+
+/// Prints new lines for `codes.txt`:
+/// `cargo test -p wusel-options --test presets -- --ignored --nocapture new_codes`
+#[test]
+#[ignore = "prints codes for codes.txt"]
+fn new_codes() {
+    let engine = env!("CARGO_PKG_VERSION");
+    println!("{}\n", Preset::own("All as recommended", 2).to_text(engine));
+    let mut p = Preset::own("Every kind", 1);
+    for (key, v) in [("endless_fish", 1), ("ship_speed", 3), ("fire_duration", 50), ("woodcutter_range", 9), ("catapult_limit", 3), ("replays", 1)] {
+        set(&mut p, key, v);
+    }
+    p.set_numbers(Game::S4, Changes([("2/woodcutter.cost.boards".to_owned(), 3)].into()));
+    println!("{}\n", p.to_text(engine));
+    println!("{}\n", encode(Kind::Preset, "7.0.1", &future()));
+}

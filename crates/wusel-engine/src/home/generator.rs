@@ -1,0 +1,418 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Random maps. The page shows the settings of `wusel-mapgen`'s own table; a
+//! thread draws the map of the newest recipe while people still turn the
+//! dials.
+
+use super::{Home, gather};
+use crate::tr;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+use wusel_input::draw::Image;
+use wusel_map::doc::Game;
+use wusel_mapgen::settings::{self, Kind, Value};
+use wusel_mapgen::{Generator, Map, Note, Recipe, presets};
+use wusel_match::{GameId, files};
+use wusel_menu::world::{self, Dial, DialKind, Named, Net, Setting, Text};
+use wusel_ui::draw::Pic;
+
+/// Games a map can be written for.
+const GAMES: [(GameId, Game); 2] = [(GameId::S4, Game::S4), (GameId::S2, Game::S2)];
+/// Longer side of the picture.
+const SIDE: usize = 480;
+/// Whoever waits longer sees the land grow.
+const PATIENCE: Duration = Duration::from_millis(700);
+/// Pictures that are kept on the graphics card.
+const PICTURES: usize = 8;
+
+enum Made {
+    Drawn(Image),
+    Ready(Box<Map>),
+    Failed(String),
+}
+
+pub struct Workshop {
+    ask: Sender<(u64, Recipe)>,
+    made: Receiver<(u64, Made)>,
+    /// Number of the newest recipe: answers to older ones come to nothing.
+    newest: u64,
+    recipe: Option<Recipe>,
+    ready: Option<Box<Map>>,
+    /// Somebody wants to play on it as soon as it is ready.
+    wanted: bool,
+    image: Option<Image>,
+    /// Pictures on the graphics card, the oldest first.
+    shown: VecDeque<Pic>,
+}
+
+impl Default for Workshop {
+    fn default() -> Self {
+        let (ask, asked) = channel();
+        let (send, made) = channel();
+        if let Err(e) = std::thread::Builder::new().name("random maps".into()).spawn(move || work(&asked, &send)) {
+            log::error!("no thread for random maps: {e}");
+        }
+        Self { ask, made, newest: 0, recipe: None, ready: None, wanted: false, image: None, shown: VecDeque::new() }
+    }
+}
+
+/// Only the newest recipe counts: between two steps there may be another.
+fn work(asked: &Receiver<(u64, Recipe)>, send: &Sender<(u64, Made)>) {
+    let mut next = None;
+    while let Some((n, recipe)) = next.take().or_else(|| asked.recv().ok()) {
+        let slanted = recipe.game().has_rings();
+        let answer = |m| _ = send.send((n, m));
+        let picture = |g: &Generator| {
+            let p = g.preview(SIDE, slanted, false).with_starts();
+            let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+            answer(Made::Drawn(Image { w: p.width as u32, h: p.height as u32, rgba }));
+        };
+        let newer = || asked.try_iter().last();
+        let mut g = match Generator::new(&recipe) {
+            Ok(g) => g,
+            Err(e) => {
+                answer(Made::Failed(e.to_string()));
+                continue;
+            }
+        };
+        let mut last = Instant::now();
+        let mut more = true;
+        while more && next.is_none() {
+            more = g.step();
+            if !more || last.elapsed() > PATIENCE {
+                picture(&g);
+                last = Instant::now();
+            }
+            next = newer();
+        }
+        if next.is_none() {
+            answer(match g.finish() {
+                Ok(m) => Made::Ready(Box::new(m)),
+                Err(e) => Made::Failed(e.to_string()),
+            });
+        }
+    }
+}
+
+fn game(g: GameId) -> Game {
+    GAMES.iter().find(|x| x.0 == g).map_or(Game::S4, |x| x.1)
+}
+
+fn game_id(g: Game) -> GameId {
+    GAMES.iter().find(|x| x.1 == g).map_or(GameId::S4, |x| x.0)
+}
+
+fn setting(v: &Value) -> Setting {
+    match v {
+        Value::Word(w) => Setting::Name(w.clone()),
+        Value::Number(n) => Setting::Number(*n),
+        Value::Switch(on) => Setting::On(*on),
+    }
+}
+
+/// The generator's recipe from the page's.
+fn recipe(r: &world::Recipe) -> Recipe {
+    let mut out = Recipe::new(game(r.game), &r.seed);
+    if r.version > 0 {
+        out.generator = r.version;
+    }
+    for (id, v) in &r.values {
+        let value = match v {
+            Setting::Name(w) => Value::Word(w.clone()),
+            Setting::Number(n) => Value::Number(*n),
+            Setting::On(on) => Value::Switch(*on),
+        };
+        if let Err(e) = out.set(id, value) {
+            log::info!("random map: {e}");
+        }
+    }
+    out
+}
+
+/// And back.
+fn shown(r: &Recipe) -> world::Recipe {
+    let values = settings::about(r.game()).iter().filter_map(|s| Some((s.id.to_string(), setting(r.get(s.id)?)))).collect();
+    let version = if r.generator == wusel_mapgen::GENERATOR { 0 } else { r.generator };
+    world::Recipe { game: game_id(r.game()), seed: r.seed.clone(), version, values }
+}
+
+/// A text of ours if there is one in the player's language, else the
+/// generator's own.
+fn text(key: &str, english: &str) -> Text {
+    let key = key.replace('_', "-");
+    if tr::has(&key) { Text::Key(key) } else { Text::Is(english.into()) }
+}
+
+/// `mountain_size` → `Mountain size`.
+fn plain(id: &str) -> String {
+    let s = id.replace('_', " ");
+    let mut c = s.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
+}
+
+fn dials(g: Game) -> Vec<Dial> {
+    let one = |s: settings::Setting| Dial {
+        id: s.id.into(),
+        group: format!("gen-group-{}", s.group.name()),
+        name: text(&format!("gen-{}", s.id), &plain(s.id)),
+        help: text(&format!("gen-{}-help", s.id), s.text),
+        kind: match &s.kind {
+            Kind::Switch => DialKind::Switch,
+            Kind::Choice { options, .. } => {
+                DialKind::Choice(options.iter().map(|o| Named { id: o.0.into(), text: text(&format!("gen-{}-{}", s.id, o.0), o.1) }).collect())
+            }
+            Kind::Amount { min, max, step, .. } => DialKind::Amount { from: *min, to: *max, step: *step, unit: " ".into() },
+        },
+        usual: setting(&s.default),
+        kept: s.locked,
+    };
+    settings::about(g).into_iter().map(one).collect()
+}
+
+fn templates(g: Game) -> Vec<(Named, BTreeMap<String, Setting>)> {
+    let one = |p: &presets::Preset| {
+        let values = p.changes(g).into_iter().map(|(id, v)| (id.to_string(), setting(&v))).collect();
+        (Named { id: p.id.into(), text: text(&format!("gen-preset-{}", p.id), p.name) }, values)
+    };
+    presets::presets().iter().map(one).collect()
+}
+
+/// What the page shows before anybody has touched it.
+pub fn world(old: world::Generator) -> world::Generator {
+    let games: Vec<GameId> = GAMES.into_iter().map(|g| g.0).filter(|g| files::folder(*g).is_some()).collect();
+    let Some(first) = games.first() else { return world::Generator::default() };
+    let g = game(*first);
+    // (the page keeps its recipe when the list of games is read again)
+    if old.games == games {
+        return old;
+    }
+    world::Generator { dials: dials(g), presets: templates(g), games, ..old }
+}
+
+/// A line about what the generator changed or does not know.
+fn note(n: &Note, dials: &[Dial]) -> String {
+    let name = |id: &str| match dials.iter().find(|d| d.id == id).map(|d| &d.name) {
+        Some(Text::Key(k)) => tr!(k),
+        Some(Text::Is(s)) => s.clone(),
+        None => plain(id),
+    };
+    match n {
+        Note::UnknownSetting(id) => tr!("gen-note-unknown", name = id.as_str()),
+        Note::UnknownChoice { id, value } => tr!("gen-note-unknown", name = format!("{}: {value}", name(id)).as_str()),
+        Note::Limited { id, now, .. } | Note::Instead { id, now, .. } => tr!("gen-note-instead", name = name(id).as_str(), now = now.as_str()),
+        Note::Newer { .. } | Note::StepGone { .. } => tr!("gen-note-other-version"),
+        Note::Larger { from, to } => tr!("gen-note-larger", from = *from, to = *to),
+        Note::NoRoom(what) | Note::Symmetry(what) => tr!("gen-note-no-room", what = *what),
+        Note::FileHolds { players } => tr!("gen-note-players", n = *players),
+    }
+}
+
+/// Where the map is kept: random maps are files like all others, so that
+/// savegames, replays and the list of maps find them. They have a folder of
+/// their own and can be thrown away together.
+fn write(map: &Map, name: &str) -> anyhow::Result<PathBuf> {
+    let bytes = wusel_map::formats::for_playing(&map.doc)?;
+    let ending = if map.doc.ground() == Game::S2 { "swd" } else { "map" };
+    let name: String = name.chars().map(|c| if c.is_alphanumeric() || " -_".contains(c) { c } else { '_' }).collect();
+    let folder = crate::paths::user_dir().join("maps").join("random");
+    std::fs::create_dir_all(&folder)?;
+    // the same name with other settings is another map
+    let names = std::iter::once(name.trim().to_string()).chain((2..).map(|n| format!("{} ({n})", name.trim())));
+    for n in names {
+        let path = folder.join(format!("{n}.{ending}"));
+        match std::fs::read(&path) {
+            Ok(old) if old == bytes => return Ok(path),
+            Ok(_) => {}
+            Err(_) => {
+                std::fs::write(&path, &bytes)?;
+                return Ok(path);
+            }
+        }
+    }
+    unreachable!("there is always another number")
+}
+
+impl Home {
+    /// Other games are here.
+    pub(super) fn games_for_maps(&mut self) {
+        let w = &mut self.menu.world;
+        (w.generator, w.can.generator) = (world(std::mem::take(&mut w.generator)), gather::can().generator);
+        if let Some(r) = &self.workshop.recipe {
+            self.describe_generator(r.game());
+        }
+    }
+
+    /// The settings are those of this game from now on.
+    fn describe_generator(&mut self, g: Game) {
+        let w = &mut self.menu.world.generator;
+        (w.dials, w.presets) = (dials(g), templates(g));
+    }
+
+    pub(super) fn generate(&mut self, r: &world::Recipe) {
+        let new = recipe(r);
+        let before = self.workshop.recipe.as_ref().map(Recipe::game);
+        if before.map_or(Some(new.game()) != self.menu.world.generator.games.first().map(|g| game(*g)), |b| b != new.game()) {
+            self.describe_generator(new.game());
+        }
+        let w = &mut self.workshop;
+        if w.recipe.as_ref() == Some(&new) && w.ready.is_some() {
+            return;
+        }
+        w.newest += 1;
+        (w.ready, w.wanted) = (None, false);
+        w.recipe = Some(new.clone());
+        self.menu.world.generator.state = match w.ask.send((w.newest, new)) {
+            Ok(()) => Net::Busy,
+            Err(e) => Net::Failed(e.to_string()),
+        };
+        self.menu.refresh(&mut self.ui);
+    }
+
+    pub(super) fn surprise(&mut self, r: &world::Recipe, kept: &BTreeSet<String>) {
+        let mut new = recipe(r);
+        for s in settings::about(new.game()) {
+            new.lock(s.id, kept.contains(s.id));
+        }
+        new.surprise(chance());
+        self.menu.recipe(shown(&new));
+    }
+
+    pub(super) fn other_game(&mut self, r: &world::Recipe, g: GameId) {
+        let mut new = recipe(r);
+        new.set_game(game(g));
+        self.describe_generator(new.game());
+        self.menu.recipe(shown(&new));
+    }
+
+    pub(super) fn copy_recipe(&mut self, r: &world::Recipe) {
+        crate::outside::copy(&recipe(r).code(crate::online::VERSION));
+    }
+
+    pub(super) fn read_recipe(&mut self, json: &serde_json::Value) {
+        let read = Recipe::from_json(json).map_err(|e| e.to_string()).and_then(|(r, notes)| {
+            let there = self.menu.world.generator.games.contains(&game_id(r.game())) && GAMES.iter().any(|g| g.1 == r.game());
+            if !there {
+                return Err(tr!("gen-no-game"));
+            }
+            let dials = dials(r.game());
+            Ok((shown(&r), notes.iter().map(|n| note(n, &dials)).collect()))
+        });
+        self.menu.recipe_read(&mut self.ui, read);
+    }
+
+    /// Play on it, now or as soon as it is ready.
+    pub(super) fn open_generated(&mut self, r: &world::Recipe) {
+        self.generate(r);
+        self.workshop.wanted = true;
+        self.take_generated();
+    }
+
+    fn take_generated(&mut self) {
+        let w = &mut self.workshop;
+        if !w.wanted {
+            return;
+        }
+        let (Some(map), Some(r)) = (&w.ready, &w.recipe) else { return };
+        w.wanted = false;
+        let name = r.name();
+        match write(map, &name) {
+            Ok(path) => {
+                let teams = map.teams.clone();
+                self.read_map_with(path, name, None, false, teams);
+                // it is in the list from now on
+                self.maps = wusel_catalog::MapList::start(super::maps_to_read());
+            }
+            Err(e) => self.menu.map_opened(&mut self.ui, Err(format!("{e:#}"))),
+        }
+    }
+
+    /// What the thread has made. True if the page has to be drawn again.
+    pub(super) fn look_generator(&mut self) -> bool {
+        let mut changed = false;
+        while let Ok((n, made)) = self.workshop.made.try_recv() {
+            if n != self.workshop.newest {
+                continue;
+            }
+            changed = true;
+            let g = &mut self.menu.world.generator;
+            match made {
+                Made::Drawn(i) => {
+                    g.picture += 1;
+                    self.workshop.image = Some(i);
+                }
+                Made::Ready(m) => {
+                    (g.state, g.fairness) = (Net::Ready, Some((100 - m.report.difference).clamp(0, 100) as u8));
+                    let (w, h) = m.doc.size();
+                    let ground = |n: usize| m.report.lands.iter().filter(|l| **l == m.report.lands[n]).count();
+                    let islands = (1..m.report.lands.len()).any(|n| m.report.lands[n] != m.report.lands[0]);
+                    let alone = (0..m.report.lands.len()).all(|n| ground(n) == 1);
+                    let sea = if !islands { "gen-by-land" } else if alone { "gen-by-sea" } else { "gen-by-both" };
+                    g.facts = vec![
+                        (tr!("gen-size-of"), format!("{w} × {h}")),
+                        (tr!("gen-players-on"), m.report.goods.len().to_string()),
+                        (tr!("gen-ways"), tr!(sea)),
+                    ];
+                    let notes: Vec<String> = m.notes.iter().map(|n| note(n, &g.dials)).collect();
+                    g.facts.extend(notes.into_iter().map(|n| (tr!("gen-note"), n)));
+                    self.workshop.ready = Some(m);
+                    self.take_generated();
+                }
+                Made::Failed(why) => {
+                    g.state = Net::Failed(why.clone());
+                    if std::mem::take(&mut self.workshop.wanted) {
+                        self.menu.map_opened(&mut self.ui, Err(why));
+                    }
+                }
+            }
+        }
+        changed
+    }
+
+    /// The newest picture, asked for by the page.
+    pub(super) fn generated_picture(&mut self, pic: Pic) {
+        let Some(i) = self.workshop.image.take() else { return };
+        self.ui.picture(pic, i.w as f32, i.h as f32);
+        self.fresh.push_back((pic, i));
+        self.workshop.shown.push_back(pic);
+        if self.workshop.shown.len() > PICTURES
+            && let Some(old) = self.workshop.shown.pop_front()
+        {
+            self.paint.remove(old);
+        }
+    }
+}
+
+fn chance() -> u64 {
+    std::time::UNIX_EPOCH.elapsed().map_or(1, |t| t.as_nanos() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wusel_mapgen::settings::Group;
+
+    #[test]
+    fn a_recipe_goes_to_the_page_and_back() {
+        for g in [Game::S2, Game::S4] {
+            let mut r = Recipe::new(g, "abc");
+            r.surprise(5);
+            assert_eq!(recipe(&shown(&r)).to_json()["settings"], r.to_json()["settings"]);
+            assert_eq!(recipe(&shown(&r)).seed, r.seed);
+            // all dials have a value of their kind
+            let page = shown(&r);
+            for d in dials(g) {
+                let v = &page.values[&d.id];
+                assert!(matches!((&d.kind, v), (DialKind::Switch, Setting::On(_)) | (DialKind::Choice(_), Setting::Name(_)) | (DialKind::Amount { .. }, Setting::Number(_))), "{}", d.id);
+            }
+        }
+    }
+
+    #[test]
+    fn every_group_has_a_name() {
+        for g in Group::ALL {
+            assert!(tr::has(&format!("gen-group-{}", g.name())), "{}", g.name());
+        }
+    }
+}

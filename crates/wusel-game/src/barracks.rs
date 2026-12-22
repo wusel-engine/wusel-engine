@@ -14,7 +14,6 @@ pub struct RecruitNeed {
     pub class: u8,
     pub level: u8,
     pub weapon: u8,
-    pub gold: u8,
     pub extra: u8,
 }
 
@@ -40,7 +39,6 @@ pub fn recruit_need(tribe: u8, slot: usize) -> Option<RecruitNeed> {
                 class: 0,
                 level: 4,
                 weapon: good::SWORD,
-                gold: 3,
                 extra: good::ARMOR,
             });
         }
@@ -51,7 +49,6 @@ pub fn recruit_need(tribe: u8, slot: usize) -> Option<RecruitNeed> {
         class,
         level: lvl,
         weapon,
-        gold: lvl - 1,
         extra: 0,
     })
 }
@@ -92,7 +89,7 @@ impl Game {
         if let Some(b) = self.entities.building_mut(id) {
             b.worker_inside = true;
         }
-        let delay = 13 + (self.rng.next() & 2);
+        let delay = self.numbers().barracks_ticks as u32 + (self.rng.next() & 2);
         self.sched.register(id, delay);
         if !self.entities.building(id).is_some_and(|b| b.working) {
             return;
@@ -115,10 +112,11 @@ impl Game {
             let Some(need) = recruit_need(tribe, k) else {
                 continue;
             };
-            let ok = self.pile_available(self.barracks_pile(id, need.weapon)) >= 1
+            let cost = self.numbers().recruit(need.stype);
+            let ok = self.pile_available(self.barracks_pile(id, need.weapon)) as i32 >= cost.weapon
                 && (need.extra == 0
-                    || self.pile_available(self.barracks_pile(id, need.extra)) >= 1)
-                && self.pile_available(self.barracks_pile(id, good::GOLDBAR)) >= need.gold;
+                    || self.pile_available(self.barracks_pile(id, need.extra)) as i32 >= cost.armor)
+                && self.pile_available(self.barracks_pile(id, good::GOLDBAR)) as i32 >= cost.gold;
             if !ok {
                 continue;
             }
@@ -146,10 +144,11 @@ impl Game {
             }
         }
         let mut goods = Vec::new();
+        let cost = self.numbers().recruit(need.stype);
         for (g, n) in [
-            (need.weapon, 1),
-            (need.extra, 1),
-            (good::GOLDBAR, need.gold),
+            (need.weapon, cost.weapon as u8),
+            (need.extra, cost.armor as u8),
+            (good::GOLDBAR, cost.gold as u8),
         ] {
             if g == 0 || n == 0 {
                 continue;

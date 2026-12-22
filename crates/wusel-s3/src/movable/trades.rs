@@ -9,11 +9,12 @@
 //! These cycles are written down here and not in the building files, because
 //! JSettlers has them as behaviour trees in its code, too.
 //!
-//! Part 2a adds the trees of the smiths, melters, miners, bakers, donkey and
-//! pig farmers, healers and alchemists, part 2c the one of the dockworkers.
-//! Until then they sit in their buildings.
+//! Those who handle fire, metal and animals are in [`super::crafts`], the healer
+//! is in [`super::healer`], the dockworkers are in [`super::dockworker`].
 
 use super::common::*;
+use super::crafts;
+use super::healer::healer;
 use super::tree::*;
 use super::worker::*;
 use super::{me, me_mut};
@@ -45,18 +46,22 @@ pub(super) fn tree(kind: MovableKind) -> Node {
         K::Brewer => brewer(),
         K::Distiller => distiller(),
         K::MeadBrewer => mead_brewer(),
+        K::Smith => crafts::smith(),
+        K::Melter => crafts::melter(),
+        K::Miner => crafts::miner(),
+        K::Baker => crafts::baker(),
+        K::PigFarmer => crafts::pig_farmer(),
+        K::DonkeyFarmer => crafts::donkey_farmer(),
+        K::Alchemist => crafts::alchemist(),
+        K::Healer => healer(),
+        K::Dockworker => super::dockworker::work(),
         _ => sleep(1000),
     };
     super::worker::tree(work)
 }
 
-/// Waits inside until all conditions hold.
-fn wait_until(conditions: Vec<Node>) -> Node {
-    wait_for(seq(conditions))
-}
-
 /// Goes out to do something. Whatever happens, the worker comes home.
-fn trip(steps: Vec<Node>) -> Node {
+pub(super) fn trip(steps: Vec<Node>) -> Node {
     seq(vec![show(), anyway(seq(steps)), enter_home()])
 }
 
@@ -293,7 +298,7 @@ fn look_up() -> Node {
 fn miller() -> Node {
     let ready = || seq(vec![may_work(), has(Good::Crop), has_room(Good::Flour)]);
     seq(vec![
-        wait_for(ready()),
+        wait_until(vec![ready()]),
         // stays outside as long as there is something to do
         trip(vec![forever(seq(vec![
             ready(),
@@ -340,6 +345,7 @@ fn sound(sound: Sound) -> Node {
     })
 }
 
+/// Five planks for one coal, as in the game's manual; JSettlers takes four.
 fn charcoal_burner() -> Node {
     let ready = || wait_until(vec![may_work(), has_room(Good::Coal)]);
     let fetch = seq(vec![
@@ -354,7 +360,7 @@ fn charcoal_burner() -> Node {
         sleep(1000),
         anyway(seq(vec![
             ready(),
-            times(4, fetch),
+            times(5, fetch),
             sleep(500),
             smoke(5500),
             sleep(5000),

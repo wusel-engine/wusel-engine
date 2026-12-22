@@ -1,0 +1,24 @@
+[package]
+name = "wusel-menu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Content and behaviour of every page outside a match, once for all skins"
+
+[dependencies]
+wusel-catalog = { path = "../wusel-catalog" }
+wusel-formats = { path = "../wusel-formats" }
+wusel-input = { path = "../wusel-input", default-features = false }
+wusel-match = { path = "../wusel-match" }
+wusel-share = { path = "../wusel-share" }
+wusel-stats = { path = "../wusel-stats" }
+wusel-ui = { path = "../wusel-ui", default-features = false }
+log = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[dev-dependencies]
+png = "0.17"
+wgpu = "30.0.1"
+wusel-gpu = { path = "../wusel-gpu" }
+wusel-ui = { path = "../wusel-ui" }

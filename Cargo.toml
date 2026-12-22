@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "android", "warpzone", "warpzone/android"]
+exclude = ["wip"]
 # `android` and `warpzone/android` are built only for aarch64-linux-android
 default-members = ["crates/*"]
 

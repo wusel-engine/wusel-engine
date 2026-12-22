@@ -128,7 +128,7 @@ pub enum Size {
 
 /// The numbers are those of the pictures. Numbers that are missing here
 /// belong to buildings the game does not have.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Building {
     Headquarters = 0,

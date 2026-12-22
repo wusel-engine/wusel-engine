@@ -20,7 +20,7 @@ pub enum Next {
     /// Nowhere: no goal, no way, or already there.
     None,
     Road(Dir),
-    /// Aboard, from a harbour (part 2c).
+    /// Aboard, from a harbour.
     Ship,
 }
 

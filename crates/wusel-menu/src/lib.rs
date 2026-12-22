@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What every page outside a match offers and does: campaigns, free play and
+//! its lobby, maps, online play, options, presets, savegames, replays. Written
+//! once, for all skins. No window, no drawing, no network: the client fills a
+//! [`World`](world::World) with what there is and does what [`Out`] asks for.
+//!
+//! # For skins: pages, slots and ids
+//!
+//! Every page is a [`wusel_ui::page::Page`]. A skin finds its parts by *slot*
+//! and gets the pages by *kind*. This table is the contract: slots and ids are
+//! added, never renamed.
+//!
+//! ## What the slots mean, on every page
+//!
+//! | Slot | Body | Meaning |
+//! |---|---|---|
+//! | `main` | any | what the page is about |
+//! | `list` | `Items` | many things of one kind (0 to thousands): draw *lines* (`skin::item_lines`) or a shelf. `chosen` is what `story` and `act` are about. Pressing chooses, pressing the chosen one does the first of `act` |
+//! | `story` | `Story` | picture and text about what somebody looks at |
+//! | `act` | `Items` | what can be done here. The first is *the* button of the page (`Rank::Main`, key `Extra`) |
+//! | `more` | `Items` | other ways to go, all `Rank::Small` |
+//! | `tabs` | `Pick`, `tabs: true` | parts of the page |
+//! | `game` | `Pick` | which game's things are shown |
+//! | `preset` | `Pick` | Vanilla, Vanilla+, Recommended, own ones |
+//! | `search` | `Search` | |
+//! | `filter` | `Options` | makes `list` shorter |
+//! | `rules` | `Options` | what counts for the match |
+//! | `help` | `Explain` | room for the help of what somebody is at |
+//!
+//! ## Rules for skins
+//!
+//! * **Nothing may be lost.** A slot that has no room gets a button with the id
+//!   [`behind`]`("slot")`: pressing it opens that part as a sheet over the page
+//!   ("Rules…", "Change map" on a phone). [`usual::forgotten`] lists what an
+//!   arrangement leaves out; put it into your tests.
+//! * Wrap a skin with [`usual::Usual`] before `Ui::wear`: pages the skin does
+//!   not arrange get the arrangement of this crate instead of the toolkit's
+//!   (long lists as lines, buttons under their list), and an arrangement that
+//!   forgets something is replaced and reported in the log. So a skin only has
+//!   to do the pages it wants to do differently.
+//! * New slots may come. Draw slots you do not know with `skin::part`, or put
+//!   them `behind` a button.
+//! * An item with the sign `Lock` can still be pressed: it says what is missing
+//!   and how to get it. `locked: true` really cannot be used now; `help` says
+//!   why.
+//! * `badge` is the game: `I`, `II`, `III`, `IV`; `W` for add-ons of Settlers II
+//!   from Widelands.
+//! * Pictures that are missing are asked for through `Ui::take_wanted`;
+//!   [`Menu::picture`] says what each one shows. `color:<n>` (a plain colour)
+//!   comes from [`Menu::take_pictures`]; a skin may draw a flag instead.
+//! * Ids below are texts for `node::id`; `<…>` is filled in, for example
+//!   `campaign:s2:roman`. Ids of rows are stable while the data changes.
+//!
+//! ## Pages
+//!
+//! | Kind | Slots, the most important first | Ids |
+//! |---|---|---|
+//! | `start` | `main`, `people`, `news`, `more`, `help` | `main`: `continue` (picture, only if there is a last game), `campaigns`, `free`, `ranked`. `more`: `online`, `saves`, `replays`, `editor`, `library`, `minds`, `options`, `honours`, `extra`, `credits`, `quit`. `people` (Items, `Small`): `person:<seat>` (badge: the number, sign: the device) and `people` to add somebody. `news` (Items, 0 or 1): `news` |
+//! | `campaigns` | `main`, `game` (tabs), `story`, `preset`, `help` | `main`: `campaign:<id>` with `progress`, badge, `sign: Lock` if files are missing |
+//! | `campaign` | `main`, `story`, `act`, `difficulty`, `preset`, `help` | `main`: `mission:<id>`, `chosen`, `sign: Check` if won, `Lock` if not open yet; `place` on the campaign's picture if it has one (Settlers II's world), then the picture is `story.pic`. `act`: `play`, `together` (with other people) |
+//! | `free` | `people`, `map`, `act`, `rules`, `open`, `door`, `chat`, `say`, `more`, `help`; `story` instead of `people` and `rules` while the map is read | `people` (People, id `places`), rows `place:<n>` with cells: number on the colour, `who:<n>`, `tribe:<n>`, `team:<n>`, state; `watch:<machine>.<n>` for people who only watch. A computer player that cheats says so in the note of its row. `map` (Items, one): `maps` with picture. `act`: `begin` (start, or ready for guests). `rules`: `rules-preset`, `goods`, `level-of-mission`, `shared`, `opt:<key>`. `open` (Pick): who may join. `door` (Items): `code`, `address` to copy. `chat` (Story), `say` (Search): only while others are there. `more`: `generator`, `people`, `online` |
+//! | `maps` | `list`, `story`, `act`, `game` (tabs), `search`, `filter`, `more` | `list`: `map:<path>`. `act`: `take` (play it, or open it in the editor), `edit`, `folder`. `filter`: `filter:<name>`. `more`: `generator`, `library` |
+//! | `library` | `list`, `story`, `act`, `game` (tabs), `search`, `filter` | maps, campaigns and free data of a game to download. `list`: `item:<id>` with `progress` while loading, `sign: Check` if it is here, `Globe` if it can only be had on its own page. `act`: `download`, `play`, `cancel`, `remove`, `page` (the original page). `filter`: `filter:<name>` |
+//! | `generator` | `main` (Options), `game` (tabs), `tabs` (groups), `story` (the map as it will be), `act`, `preset`, `locks` (Options, after the button `locks`), `more`, `help` | `main`: `seed`, `dial:<id>`. `act`: `take`, `surprise`, `reseed`. `locks`: `lock:<id>`. `more`: `locks`, `undo`, `copy`, `paste`, `reset` |
+//! | `online` | `list`, `story`, `act`, `tabs` (games, friends), `code` (Search), `game`, `account`, `more`, `help` | `list`: `room:<id>`, or `friend:<id>`, `request:<id>`. `act`: `join-code` (when something is typed), `join`, `watch`; `accept`, `decline`, `remove`, `add-friend`. `code`: type a code or an address, on the other tab a friend's name. `account` (Items, one): `account`. `more`: `host`, `ranked`, `copy-friend` |
+//! | `ranked` | `main`, `list`, `story`, `game` (tabs), `help` | `main`: `seek` (look for somebody, or stop). `list`: the ladder, `rank:<n>` |
+//! | `saves` | `list`, `story`, `act`, `game` (tabs), `search` | `list`: `save:<id>`, `sign: Globe` if it is elsewhere. `act`: `load`, `host` (network games), `download`, `rename`, `delete` |
+//! | `replays` | `list`, `story`, `act`, `game` (tabs), `search` | `list`: `replay:<id>`. `act`: `watch`, `keep`, `rename`, `delete` |
+//! | `options` | `main` (Options), `tabs` (categories), `search`, `preset`, `game`, `more`, `help`; `story` if a search finds nothing | `main`: `opt:<key>`. `more`: `presets`, `numbers`, `controls`, `files`, `reset` |
+//! | `presets` | `list`, `story`, `act`, `more`, `help` | `list`: `preset:<id>`, `chosen` is what is looked at, `sign: Check` is what counts. `act`: `use`, `copy`, `rename`, `share` (as text), `delete`. `more`: `paste` |
+//! | `numbers` | `main` (Options), `list` (buildings, units …), `game` (tabs), `tribe` (Options), `search`, `filter`, `act`, `help`; `story` if there is nothing | `list`: `subject:<name>` with picture, `sign: Star` if something is changed. `main`: `stat:<name>`. `tribe`: `tribe`. `filter`: `filter:changed`. `act`: `reset-subject`, `reset-all`. "Details" on a number: type it, or take the original |
+//! | `controls` | `main` (Options), `tabs` (where they count), `device`, `search`, `act`, `help`; `story` if a search finds nothing | `main`: `key:<id>`. `act`: `reset` |
+//! | `files` | `main`, `story`, `act`, `help` | `main`: `folder:<game>` (`s1` … `s4`, `wl`): sign `Check` or `Lock`, note: where. `act`: `rescan`, `type` (the folder as text), and for a game that is missing `get` (free data, in the library) and `shop:<n>` |
+//! | `minds` | `list`, `story`, `act`, `more`, `search`, `help` | computer players made by players. `list`: `mind:<id>`. `act`: `edit`, `copy`, `share` (as text), `delete`, or `new` if there are none. `more`: `new`, `paste` |
+//! | `mind` | comes from outside, see [`Insert`] | the editor of one computer player |
+//! | `people` | `people`, `act`, `help` | `people` (People, id `seats`), rows `seat:<n>`, 12 of them, with `color:<n>`, `tribe:<n>`, `team:<n>`, `ready:<seat>`; the number is the place in the match. `act`: `begin`, `leave` |
+//! | `editor` | `main`, `list`, `story`, `act`, `help` | `main`: `new-map`, `generator`, `maps`. `list`: `recent:<path>`. `act`: `open` |
+//! | `new-map` | `main` (Options), `act`, `help`; `story` if there is no game to make a map for | `main`: `new-game`, `new-width`, `new-height`, `new-players`, `new-ground`. `act`: `create` |
+//! | `honours` | `list`, `story` | `list`: `honour:<id>`, `progress`, `sign: Check` |
+//! | `credits` | `list`, `story`, `act` | `list`: `credit:<n>`. `act`: `page` (its page in the browser) |
+//! | `news` | `story`, `act` | `act`: `restart`, `later`, or `ok` |
+//! | `welcome` | `main` (Options), `story`, `act`, `help` | the first start: what the program may do. `main`: `opt:<key>`. `act`: `ok` |
+//! | `loading` | `story`, `bar`, `act` | `bar` (Items, one): `bar` with `progress`. `act`: `stop` |
+//! | `result` | `story`, `people`, `tabs`, `act` | `people` (id `scores`): a table of numbers, rows `score:<n>`. `act`: `next`, `again`, `watch`, `start` |
+//!
+//! A page with nothing to show yet ("no savegames yet") has a `story` that says
+//! so, and sometimes nothing else.
+//!
+//! ## Sheets
+//!
+//! They lie over a page and are arranged like pages: `Skin::arrange` gets them
+//! with these kinds. Leave the plate away, it becomes `Plate::Sheet`.
+//!
+//! | Kind | Slots | Ids |
+//! |---|---|---|
+//! | `choose` | `main` (Items, `chosen`) | a short list next to what was pressed: tribe, team, colour. `choice:<n>` |
+//! | `seat` | `main` (Items: who plays here), `story` (who the computer player is and how it cheats), `cheats` (Options), `level` (Pick), `tribe`, `color` (Items), `team` (Pick), `more`, `help` | everything about one place of a match. `main`: `sit`, `watch`, `nobody`, `closed`, `ai:<id>` (note: "cheats" if it does). `cheats`: `cheat:<name>`, only those that can be switched. `tribe`: `its-tribe:<n>`. `color`: `its-color:<n>`. `more`: `minds` |
+//! | `message` | `story`, `text` (Search, if something is typed), `act` | a question with a few answers, or an error. `answer:<n>`; the first is the harmless one |
+//! | `behind` | the one slot it was asked for, or several | see "Nothing may be lost" |
+//!
+//! ## Pieces for skins
+//!
+//! [`usual::line`] and [`usual::lines`] draw a list with sign, badge and
+//! progress in every row, [`usual::shelf`] a row of cards, [`usual::opens`] and
+//! [`usual::opens_all`] the buttons for what has no room, [`usual::arrange`] a
+//! whole page. [`sample`] has a made-up world with a lot in it and one with
+//! nearly nothing, for a skin's own tests and pictures.
+//!
+//! # For the client
+//!
+//! See [`Menu`].
+#![forbid(unsafe_code)]
+
+mod menu;
+mod out;
+mod pages;
+pub mod sample;
+pub mod thanks;
+pub mod usual;
+pub mod words;
+pub mod world;
+
+pub use menu::{Insert, KINDS, Menu, Question, behind};
+pub use out::Out;

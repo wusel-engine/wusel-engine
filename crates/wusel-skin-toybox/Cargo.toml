@@ -1,0 +1,23 @@
+[package]
+name = "wusel-skin-toybox"
+description = "A look for the menus: big thick pieces with little settlers on them, over a running match"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+wusel-ui = { path = "../wusel-ui", default-features = false }
+wusel-input = { path = "../wusel-input", default-features = false }
+# outlines of letters for the logo and the numbers on the pieces; the toolkit's
+# fonts use the same version
+ttf-parser = "0.25"
+
+[dev-dependencies]
+wusel-ui = { path = "../wusel-ui" }
+wusel-gpu = { path = "../wusel-gpu" }
+wusel-menu = { path = "../wusel-menu" }
+png.workspace = true
+wgpu = "30.0.1"
+
+[[example]]
+name = "pictures"

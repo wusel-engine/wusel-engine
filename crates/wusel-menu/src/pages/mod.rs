@@ -1,0 +1,235 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What is chosen on each page, and the pieces several pages use.
+
+mod campaigns;
+mod editor;
+mod files;
+pub(crate) mod free;
+mod generator;
+mod library;
+pub(crate) mod maps;
+mod minds;
+mod numbers;
+mod online;
+mod options;
+mod people;
+mod presets;
+mod rest;
+mod saves;
+mod sheets;
+mod start;
+
+use crate::{
+    menu::Menu,
+    world::{Net, badge},
+};
+use std::rc::Rc;
+use wusel_catalog::fold;
+use wusel_match::GameId;
+use wusel_ui::{
+    node::Sign,
+    page::{Body, Item, Items, Pick, Rank},
+};
+
+#[derive(Default)]
+pub struct Pages {
+    /// The question about leaving a room has been answered.
+    pub leaving: bool,
+    pub campaigns: List,
+    pub campaign: campaigns::Open,
+    pub free: free::Free,
+    pub maps: maps::Maps,
+    pub library: library::Library,
+    pub generator: generator::Workshop,
+    pub online: online::Online,
+    pub saves: List,
+    pub replays: List,
+    pub options: options::Options,
+    pub presets: List,
+    pub numbers: numbers::Shown,
+    pub controls: options::Controls,
+    pub files: List,
+    pub minds: List,
+    pub editor: editor::Editor,
+    pub honours: List,
+    pub credits: List,
+    /// Table of the statistics after a match.
+    pub table: usize,
+}
+
+/// A list with a search: what is chosen, and what somebody looks at.
+#[derive(Clone, Default)]
+pub struct List {
+    /// `s2`; empty: all games.
+    pub game: String,
+    pub text: String,
+    /// Name of a row, such as `save:12`. Empty or gone: the first.
+    pub chosen: String,
+    /// The row somebody is at now; empty: they are somewhere else.
+    pub seen: String,
+}
+
+const ROWS: [&str; 16] = [
+    "campaign:", "mission:", "map:", "item:", "room:", "friend:", "request:", "save:", "replay:", "preset:", "credit:",
+    "honour:", "recent:", "subject:", "folder:", "mind:",
+];
+
+pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
+
+impl Pages {
+    pub fn is_row(&self, name: &str) -> bool {
+        ROWS.iter().any(|r| name.starts_with(r))
+    }
+
+    pub fn list(&mut self, kind: &str) -> Option<&mut List> {
+        Some(match kind {
+            "campaigns" => &mut self.campaigns,
+            "campaign" => &mut self.campaign.list,
+            "maps" => &mut self.maps.list,
+            "library" => &mut self.library.list,
+            "online" if self.online.tab == 1 => &mut self.online.friends,
+            "online" => &mut self.online.rooms,
+            "saves" => &mut self.saves,
+            "replays" => &mut self.replays,
+            "presets" => &mut self.presets,
+            "files" => &mut self.files,
+            "minds" => &mut self.minds,
+            "numbers" => &mut self.numbers.list,
+            "editor" => &mut self.editor.recent,
+            "honours" => &mut self.honours,
+            "credits" => &mut self.credits,
+            _ => return None,
+        })
+    }
+}
+
+impl Menu {
+    /// Somebody went to `name` on this page. True if the story changes.
+    pub(crate) fn look(&mut self, kind: &str, name: &str) -> bool {
+        let row = if self.at.is_row(name) { name } else { "" };
+        let Some(l) = self.at.list(kind) else { return false };
+        if l.seen == row {
+            return false;
+        }
+        l.seen = row.into();
+        true
+    }
+
+    /// Choose a row. True if it was chosen already: do what the page is for.
+    pub(crate) fn choose_row(&mut self, kind: &str, items: &Items, name: &str) -> bool {
+        let Some(l) = self.at.list(kind).cloned() else { return false };
+        let again = self.chosen_row(items, &l).is_some_and(|c| *c == *name);
+        if let Some(l) = self.at.list(kind) {
+            l.chosen = name.into();
+        }
+        again
+    }
+
+    fn position(&self, items: &Items, name: &str) -> Option<usize> {
+        let id = wusel_ui::node::id(name);
+        items.items.iter().position(|i| i.id == id)
+    }
+
+    /// Number of what is chosen.
+    pub(crate) fn chosen_at(&self, items: &Items, l: &List) -> Option<usize> {
+        self.position(items, &l.chosen).or((!items.items.is_empty()).then_some(0))
+    }
+
+    /// Name of what is chosen.
+    pub(crate) fn chosen_row(&self, items: &Items, l: &List) -> Option<Rc<str>> {
+        self.row_name(items, self.chosen_at(items, l)?)
+    }
+
+    /// Name of what the story is about.
+    pub(crate) fn seen_row(&self, items: &Items, l: &List) -> Option<Rc<str>> {
+        self.row_name(items, self.position(items, &l.seen).or_else(|| self.chosen_at(items, l))?)
+    }
+
+    fn row_name(&self, items: &Items, n: usize) -> Option<Rc<str>> {
+        Some(self.name_of(items.items.get(n)?.id))
+    }
+
+    /// A list that is kept until something other than the focus changes.
+    pub(crate) fn kept(&self, name: &'static str, l: &List, make: impl FnOnce() -> Vec<Item>) -> Items {
+        let kept = self.lists.borrow().get(name).cloned();
+        let mut items = kept.unwrap_or_else(|| {
+            let items = Items::new(name, make());
+            self.lists.borrow_mut().insert(name, items.clone());
+            items
+        });
+        items.chosen = self.chosen_at(&items, l);
+        items
+    }
+
+    /// The games there is something of. Empty tag: all.
+    pub(crate) fn game_tabs(&self, at: &str, there: impl Fn(&str) -> bool) -> (Pick, Vec<&'static str>) {
+        let tags: Vec<&str> = std::iter::once("").chain(TAGS.into_iter().filter(|t| there(t))).collect();
+        let names = tags.iter().map(|t| if t.is_empty() { self.t("all-games") } else { badge(t).to_string() }).collect();
+        let n = tags.iter().position(|t| *t == at).unwrap_or(0);
+        (Pick { tabs: true, ..self.pick("game", "", names, n) }, tags)
+    }
+
+    /// Texts with all these words, however they are written.
+    pub(crate) fn fits(find: &str, texts: &[&str]) -> bool {
+        let find = fold(find);
+        let mut texts = texts.iter().map(|t| fold(t)).collect::<Vec<_>>();
+        texts.retain(|t| !t.is_empty());
+        find.split_whitespace().all(|w| texts.iter().any(|t| t.contains(w)))
+    }
+
+    pub(crate) fn search(&self, name: &str, text: &str, hint: &str) -> Body {
+        Body::Search { id: self.id(name), text: text.into(), hint: self.t(hint).into() }
+    }
+
+    /// Instead of rows that are not there: why, as a story.
+    pub(crate) fn empty(&self, title: &str, text: &str) -> Body {
+        Body::Story { title: self.t(title).into(), text: crate::words::plain(&self.t(text)).into(), pic: None }
+    }
+
+    /// Words for a state that is not "ready".
+    pub(crate) fn state(&self, n: &Net, busy: &str) -> Option<String> {
+        match n {
+            Net::Ready => None,
+            Net::Busy => Some(self.t(busy)),
+            Net::Failed(why) => Some(why.clone()),
+        }
+    }
+
+    pub(crate) fn small_items(&self, id: &str, items: Vec<Item>) -> Body {
+        Body::Items(Items::new(id, items))
+    }
+
+    /// The file is not there: what everything of a missing game looks like.
+    pub(crate) fn lock(mut item: Item) -> Item {
+        item.sign = Some(Sign::Lock);
+        item
+    }
+
+    pub(crate) fn tribe_name(&self, t: wusel_match::setup::Tribe) -> String {
+        self.t(&format!("tribe-{}-{}", crate::world::tag(t.game), t.number))
+    }
+
+    pub(crate) fn badges(games: &[GameId]) -> String {
+        games.iter().map(|g| badge(crate::world::tag(*g))).collect::<Vec<_>>().join(" ")
+    }
+
+    pub(crate) fn size(&self, w: u32, h: u32) -> String {
+        format!("{w} × {h}")
+    }
+
+    /// Parts of a line, without the empty ones.
+    pub(crate) fn line(parts: &[&str]) -> String {
+        parts.iter().filter(|p| !p.is_empty()).copied().collect::<Vec<_>>().join(" · ")
+    }
+}
+
+/// A small button whose name is not a text of ours.
+pub(crate) fn named(item: Item, name: &str) -> Item {
+    Item { name: name.into(), ..item }
+}
+
+pub(crate) fn ranked(mut item: Item, rank: Rank) -> Item {
+    item.rank = rank;
+    item
+}

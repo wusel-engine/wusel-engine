@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Savegames and replays: two lists that work alike.
+
+use super::List;
+use crate::{
+    menu::{Menu, Over, Question, Then},
+    out::Out,
+    words::plain,
+    world::*,
+};
+use wusel_input::action::Action;
+use wusel_match::GameId;
+use wusel_ui::{
+    node::Sign,
+    page::*,
+    ui::{Event, Place, Ui, What},
+};
+
+fn of_game(games: &[GameId], t: &str) -> bool {
+    t.is_empty() || games.iter().any(|g| tag(*g) == t)
+}
+
+impl Menu {
+    fn save_items(&self) -> Items {
+        let l = &self.at.saves;
+        self.kept("save-list", l, || {
+            let shown = |s: &&Save| of_game(&s.games, &l.game) && Menu::fits(&l.text, &[&s.name, &s.map, &s.when]);
+            let make = |s: &Save| {
+                let sign = if s.elsewhere { Some(Sign::Globe) } else if s.network { Some(Sign::Person) } else { None };
+                let map = if s.map == s.name { "" } else { s.map.as_str() };
+                let item = Item {
+                    badge: s.games.first().map_or("", |g| badge(tag(*g))).into(),
+                    note: Menu::line(&[map, &s.when]).into(),
+                    pic: s.picture.then(|| self.pic(Picture::Save(s.id.clone()))).flatten(),
+                    sign,
+                    ..Item::new(self.id(&format!("save:{}", s.id)), &s.name)
+                };
+                match &s.broken {
+                    Some(why) => Menu::lock(Item { help: why.as_str().into(), ..item }),
+                    None => item,
+                }
+            };
+            self.world.saves.iter().filter(shown).map(make).collect()
+        })
+    }
+
+    fn replay_items(&self) -> Items {
+        let l = &self.at.replays;
+        self.kept("replay-list", l, || {
+            let shown = |r: &&Replay| {
+                let mut words = vec![r.name.as_str(), &r.map, &r.when];
+                words.extend(r.players.iter().map(String::as_str));
+                of_game(&r.games, &l.game) && Menu::fits(&l.text, &words)
+            };
+            let make = |r: &Replay| {
+                let map = if r.map == r.name { "" } else { r.map.as_str() };
+                Item {
+                    badge: r.games.first().map_or("", |g| badge(tag(*g))).into(),
+                    note: Menu::line(&[map, &r.when]).into(),
+                    pic: r.picture.then(|| self.pic(Picture::Replay(r.id.clone()))).flatten(),
+                    sign: r.kept.then_some(Sign::Star),
+                    ..Item::new(self.id(&format!("replay:{}", r.id)), &r.name)
+                }
+            };
+            self.world.replays.iter().filter(shown).map(make).collect()
+        })
+    }
+
+    fn save_named(&self, name: &str) -> Option<&Save> {
+        let id = name.strip_prefix("save:")?;
+        self.world.saves.iter().find(|s| s.id == id)
+    }
+
+    fn replay_named(&self, name: &str) -> Option<&Replay> {
+        let id = name.strip_prefix("replay:")?;
+        self.world.replays.iter().find(|r| r.id == id)
+    }
+
+    /// What both pages have in common: all but story and buttons.
+    fn list_page(&self, kind: &str, l: &List, items: &Items, there: impl Fn(&str) -> bool, all: usize) -> Page {
+        let (game, tags) = self.game_tabs(&l.game, there);
+        let mut p = Page::new(kind, kind, &self.t(kind));
+        if all == 0 {
+            return p.with("story", self.empty(&format!("{kind}-none"), &format!("{kind}-none-text")));
+        }
+        if tags.len() > 2 {
+            p = p.with("game", Body::Pick(game));
+        }
+        p = p.with("search", self.search("search", &l.text, "search"));
+        if items.items.is_empty() {
+            return p.with("story", self.empty("no-hits", "no-hits-text")).first("search");
+        }
+        let first = items.chosen.map(|n| items.items[n].id).unwrap_or_default();
+        p.with("list", Body::Items(items.clone())).first(first).hint(Action::Confirm, &self.t("hint-choose")).hint(Action::Search, &self.t("search"))
+    }
+
+    fn games_line(&self, games: &[GameId]) -> String {
+        games.iter().map(|g| self.t(&format!("game-{}", tag(*g)))).collect::<Vec<_>>().join(", ")
+    }
+
+    pub(crate) fn saves(&self) -> Page {
+        let (l, items) = (&self.at.saves, self.save_items());
+        let mut p = self.list_page("saves", l, &items, |t| self.world.saves.iter().any(|s| of_game(&s.games, t)), self.world.saves.len());
+        if let Some(s) = self.seen_row(&items, l).and_then(|n| self.save_named(&n)) {
+            let mut lines = vec![s.map.clone(), self.games_line(&s.games), s.when.clone(), self.tw("played", &[("time", &clock(s.seconds))])];
+            for (on, key) in [(s.auto, "save-auto"), (s.network, "save-network"), (s.elsewhere, "save-elsewhere")] {
+                if on {
+                    lines.push(self.t(key));
+                }
+            }
+            let broken = s.broken.as_ref().map_or(String::new(), |b| format!("*{}*\n\n", plain(b)));
+            let pic = s.picture.then(|| self.pic(Picture::Save(s.id.clone()))).flatten();
+            let text = format!("{broken}{}", plain(&lines.join("\n")));
+            p = p.with("story", Body::Story { title: s.name.as_str().into(), text: text.into(), pic });
+        }
+        if let Some(s) = self.chosen_row(&items, l).and_then(|n| self.save_named(&n)) {
+            let titled = |i: Item| Item { note: s.name.as_str().into(), ..i };
+            let mut act = Vec::new();
+            if s.elsewhere {
+                act.push(titled(self.main("download", "save-fetch", Some(Sign::Down))));
+            } else {
+                let load = titled(self.main("load", "load", Some(Sign::Flag)));
+                act.push(match &s.broken {
+                    Some(why) => Item { locked: true, help: why.as_str().into(), ..load },
+                    None => load,
+                });
+                if s.network && s.broken.is_none() {
+                    act.push(self.small("host", "save-host", Some(Sign::Person)));
+                }
+                act.push(self.small("rename", "rename", None));
+            }
+            act.push(self.small("delete", "delete", Some(Sign::Cross)));
+            p = p.with("act", Body::Items(Items::new("save-act", act)));
+        }
+        p
+    }
+
+    pub(crate) fn replays(&self) -> Page {
+        let (l, items) = (&self.at.replays, self.replay_items());
+        let there = |t: &str| self.world.replays.iter().any(|r| of_game(&r.games, t));
+        let mut p = self.list_page("replays", l, &items, there, self.world.replays.len());
+        if let Some(r) = self.seen_row(&items, l).and_then(|n| self.replay_named(&n)) {
+            let mut lines = vec![r.map.clone(), self.games_line(&r.games), r.when.clone(), self.tw("played", &[("time", &clock(r.seconds))])];
+            if !r.players.is_empty() {
+                lines.push(self.tw("played-by", &[("names", &r.players.join(", "))]));
+            }
+            for (on, key) in [(r.network, "replay-network"), (r.kept, "replay-kept")] {
+                if on {
+                    lines.push(self.t(key));
+                }
+            }
+            let pic = r.picture.then(|| self.pic(Picture::Replay(r.id.clone()))).flatten();
+            p = p.with("story", Body::Story { title: r.name.as_str().into(), text: plain(&lines.join("\n")).into(), pic });
+        }
+        if let Some(r) = self.chosen_row(&items, l).and_then(|n| self.replay_named(&n)) {
+            let act = vec![
+                Item { note: r.name.as_str().into(), ..self.main("watch", "watch-replay", Some(Sign::Right)) },
+                self.small("keep", if r.kept { "replay-let-go" } else { "replay-keep" }, Some(Sign::Star)),
+                self.small("rename", "rename", None),
+                self.small("delete", "delete", Some(Sign::Cross)),
+            ];
+            p = p.with("act", Body::Items(Items::new("replay-act", act)));
+        }
+        p
+    }
+
+    pub(crate) fn on_saves(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        let kind = self.page();
+        let saves = kind == "saves";
+        match (&e.what, name) {
+            (What::Choose(n), "game") => {
+                let w = &self.world;
+                let there = |t: &str| if saves { w.saves.iter().any(|s| of_game(&s.games, t)) } else { w.replays.iter().any(|r| of_game(&r.games, t)) };
+                let (_, tags) = self.game_tabs("", there);
+                let tag = tags.get(*n).copied().unwrap_or("").to_string();
+                if let Some(l) = self.at.list(kind) {
+                    l.game = tag;
+                }
+            }
+            (What::Text(t), "search") => {
+                if let Some(l) = self.at.list(kind) {
+                    l.text = t.clone();
+                }
+            }
+            (What::Press, _) => {
+                let items = if saves { self.save_items() } else { self.replay_items() };
+                let mut what = name;
+                if self.at.is_row(name) {
+                    if !self.choose_row(kind, &items, name) {
+                        return;
+                    }
+                    what = "";
+                }
+                if saves { self.with_save(ui, &items, what) } else { self.with_replay(ui, &items, what) }
+            }
+            _ => {}
+        }
+    }
+
+    fn with_save(&mut self, ui: &mut Ui, items: &Items, what: &str) {
+        let Some(s) = self.chosen_row(items, &self.at.saves).and_then(|n| self.save_named(&n)).cloned() else { return };
+        match what {
+            "" | "load" if !s.elsewhere => match s.broken {
+                Some(why) => self.error(ui, &why),
+                None => self.out(Out::Load(s.id)),
+            },
+            "" | "download" if s.elsewhere => self.out(Out::FetchSave(s.id)),
+            "host" => self.out(Out::HostSave(s.id)),
+            "rename" => self.rename(ui, "save", &s.id, &s.name),
+            "delete" => self.ask_delete(ui, &s.name, Then::Do(vec![Out::DeleteSave(s.id)])),
+            _ => {}
+        }
+    }
+
+    fn with_replay(&mut self, ui: &mut Ui, items: &Items, what: &str) {
+        let Some(r) = self.chosen_row(items, &self.at.replays).and_then(|n| self.replay_named(&n)).cloned() else { return };
+        match what {
+            "" | "watch" => self.out(Out::WatchReplay(r.id)),
+            "keep" => {
+                if let Some(x) = self.world.replays.iter_mut().find(|x| x.id == r.id) {
+                    x.kept = !r.kept;
+                }
+                self.out(Out::KeepReplay { id: r.id, keep: !r.kept });
+            }
+            "rename" => self.rename(ui, "replay", &r.id, &r.name),
+            "delete" => self.ask_delete(ui, &r.name, Then::Do(vec![Out::DeleteReplay(r.id)])),
+            _ => {}
+        }
+    }
+
+    /// Ask for another name.
+    pub(crate) fn rename(&mut self, ui: &mut Ui, kind: &'static str, id: &str, now: &str) {
+        let q = Question { input: Some((now.into(), self.t("new-name"), 60)), ..self.question("rename", "", &["cancel", "rename"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::Rename(kind, id.into())));
+    }
+
+    pub(crate) fn ask_delete(&mut self, ui: &mut Ui, name: &str, then: Then) {
+        let q = Question { text: self.tw("ask-delete", &[("name", name)]), ..self.question("delete", "", &["no", "delete"]) };
+        self.over(ui, None, Place::Center, Over::Ask(q, then));
+    }
+}

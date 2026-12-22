@@ -1,0 +1,88 @@
+# Where maps come from. An entry gets an address for downloading only if
+# permission is "licence" or "yes" and downloads is not false.
+#
+#   licence     its short name, "not-stated", or the words of the site
+#   permission  "licence", "yes", "open" (nobody asked yet, or no answer), "no"
+#   yes_from    for "yes": who said so, when, and where it can be read
+#   question    what is still to be asked
+
+[s25maps]
+name = "Return to the Roots"
+page = "https://github.com/Return-To-The-Roots/s25maps"
+git = "https://github.com/Return-To-The-Roots/s25maps"
+game = "s2"
+id = "rttr"
+hosts = ["raw.githubusercontent.com"]
+licence = "GPL-3.0"
+permission = "licence"
+
+[su-s4]
+name = "Settlers United"
+page = "https://github.com/settlers-united/s4-maps"
+git = "https://github.com/settlers-united/s4-maps"
+game = "s4"
+id = "su"
+hosts = ["raw.githubusercontent.com"]
+licence = "not-stated"
+permission = "open"
+question = "May our game load maps from this repository? Under which licence? Can the list get an author field?"
+
+[su-s3]
+name = "Settlers United"
+page = "https://github.com/settlers-united/s3-maps"
+git = "https://github.com/settlers-united/s3-maps"
+game = "s3"
+id = "su"
+hosts = ["raw.githubusercontent.com"]
+licence = "not-stated"
+permission = "open"
+question = "The same as for su-s4."
+
+[widelands]
+name = "Widelands"
+page = "https://www.widelands.org/"
+hosts = ["github.com", "codeload.github.com", "raw.githubusercontent.com"]
+licence = "GPL-2.0-or-later"
+permission = "licence"
+
+[wl-addons]
+name = "Widelands add-ons"
+page = "https://github.com/widelands/wl_addons_server"
+git = "https://github.com/widelands/wl_addons_server"
+game = "wl"
+id = "addons"
+hosts = ["raw.githubusercontent.com"]
+# Whoever uploads an add-on agrees to the GPL: "version 2" says the manual,
+# "version 2 or any later version" the program of today.
+licence = "GPL-2.0"
+permission = "licence"
+downloads = false
+question = """
+The licence allows it (does "or any later version" count for old add-ons, too?).
+Open: is it fine for the project if another game loads
+add-ons file by file from this repository (never from its add-on server), and
+should such downloads be counted or credited in some way?"""
+
+[siedler-maps]
+name = "siedler-maps.de"
+page = "https://www.siedler-maps.de/"
+hosts = []
+licence = "not-stated"
+permission = "open"
+question = "May players load maps from inside the game? The site's robots.txt closes all downloads to programs."
+
+[rttr-campaigns]
+name = "RttR_Campaigns"
+page = "https://github.com/Spikeone/RttR_Campaigns"
+hosts = []
+licence = "not-stated"
+permission = "open"
+question = "Who made which campaign, and may they be loaded from inside the game?"
+
+[jnsoftware]
+name = "jnsoftware.de"
+page = "http://www.jnsoftware.de/Siedler2/"
+hosts = []
+licence = "not-stated"
+permission = "open"
+question = "May the campaign be loaded from inside the game?"

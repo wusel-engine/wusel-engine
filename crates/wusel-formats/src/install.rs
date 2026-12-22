@@ -7,7 +7,15 @@ fn looks_like_install(p: &Path) -> bool {
     p.join("Gfx").is_dir() && p.join("Map").is_dir()
 }
 
-/// Find the game data directory: `$WUSEL_DATA`, then common install paths
+static CHOSEN: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+
+/// The player has chosen this folder; `None`: look for the game.
+pub fn choose(folder: Option<PathBuf>) {
+    *CHOSEN.lock().unwrap_or_else(|e| e.into_inner()) = folder;
+}
+
+/// Find the game data directory: the one the player has chosen,
+/// `$WUSEL_DATA`, then common install paths
 /// (Ubisoft Connect / GOG, native Windows or inside Wine/Proton prefixes).
 pub fn find() -> Option<PathBuf> {
     let root = find_root()?;
@@ -16,6 +24,10 @@ pub fn find() -> Option<PathBuf> {
 }
 
 fn find_root() -> Option<PathBuf> {
+    let chosen = CHOSEN.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    if let Some(p) = chosen.filter(|p| looks_like_install(p)) {
+        return Some(p);
+    }
     if let Some(p) = std::env::var_os("WUSEL_DATA").map(PathBuf::from) {
         if looks_like_install(&p) {
             return Some(p);

@@ -13,27 +13,36 @@
 //! |---|---|---|
 //! | [`residence`] | residences | complete |
 //! | [`stock`] | storage areas | complete |
-//! | [`mine`] | mines | the building; the miner comes with part 2a |
-//! | [`tower`] | towers and castles | holds land; the garrison comes with part 2b |
-//! | [`barrack`] | barracks | part 2b |
-//! | [`temple`] | temples | part 2b |
-//! | [`market`] | market places | part 2c |
-//! | [`harbor`] | harbours, dockyards | part 2c |
+//! | [`mine`] | mines | complete |
+//! | [`farm`] | pig and donkey farms | complete |
+//! | [`tower`] | towers and castles | complete |
+//! | [`barrack`] | barracks | complete |
+//! | [`temple`] | temples | complete |
+//! | [`market`], [`trade`] | market places | complete |
+//! | [`harbor`], [`trade`], [`dock`] | harbours | complete |
+//! | [`dockyard`], [`dock`] | dockyards | complete |
 //!
 //! Buildings in which one worker does all the work need nothing of their own:
-//! see [`crate::movable::trades`].
+//! see [`crate::movable::trades`] and [`crate::movable::crafts`]. Why a
+//! building stands still is found out in [`status`].
 //!
 //! A part is called by `finished` (the building stands), `turn` (its time
 //! has come) and `removed`.
 
 pub mod barrack;
+pub mod dock;
+pub mod dockyard;
+pub mod farm;
 pub mod harbor;
 pub mod market;
 pub mod mine;
+pub mod piles;
 pub mod residence;
+pub mod status;
 pub mod stock;
 pub mod temple;
 pub mod tower;
+pub mod trade;
 
 use crate::arena::{BuildingId, Key, MovableId};
 use crate::data::{self, BuildingData};
@@ -42,6 +51,7 @@ use crate::geo::{Circle, Dir, Pos, isqrt};
 use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
 use crate::objects::Effect;
+use crate::read::Reader;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -80,7 +90,8 @@ pub enum Part {
     Temple(temple::Temple),
     Market(market::Market),
     Harbor(harbor::Harbor),
-    Dockyard(harbor::Dockyard),
+    Dockyard(dockyard::Dockyard),
+    Farm(farm::Farm),
 }
 
 impl Part {
@@ -94,6 +105,7 @@ impl Part {
             K::MarketPlace => Part::Market(Default::default()),
             K::Harbor => Part::Harbor(Default::default()),
             K::Dockyard => Part::Dockyard(Default::default()),
+            K::PigFarm | K::DonkeyFarm => Part::Farm(Default::default()),
             _ if kind.is_mine() => Part::Mine(Default::default()),
             _ if kind.is_military() => Part::Tower(Default::default()),
             _ => Part::None,
@@ -121,7 +133,7 @@ pub struct Building {
     pub worker: Option<MovableId>,
     /// Middle of the work area.
     pub work_center: Pos,
-    /// The worker found nothing to do for some time.
+    /// The worker found nothing to do for some time, or the mine is empty.
     pub cannot_work: bool,
     /// Something turns or burns.
     pub busy: bool,
@@ -156,7 +168,7 @@ impl Building {
     pub fn is_occupied(&self) -> bool {
         self.is_finished()
             && match &self.part {
-                Part::Tower(t) => t.holds_land,
+                Part::Tower(t) => t.is_manned(),
                 _ => self.worker.is_some() || self.data().worker.is_none(),
             }
     }
@@ -171,7 +183,7 @@ impl Building {
 
     /// The priorities the player can choose.
     pub fn priorities(&self) -> &'static [Priority] {
-        if !self.is_finished() {
+        if !self.is_finished() || self.part.trade().is_some() {
             &[Priority::Low, Priority::High, Priority::Stopped]
         } else if self.data().worker.is_none() {
             &[]
@@ -179,6 +191,15 @@ impl Building {
             &[Priority::Low, Priority::Stopped]
         } else {
             &[Priority::Low, Priority::High, Priority::Stopped]
+        }
+    }
+
+    /// Whether the part fits the building; if not, a saved game was tampered
+    /// with.
+    pub(crate) fn is_sound(&self) -> bool {
+        match &self.part {
+            Part::Tower(t) => t.is_sound(self.data().garrison.len()),
+            _ => true,
         }
     }
 
@@ -193,11 +214,11 @@ fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     match w.s.buildings.get(id)?.part {
         Part::Residence(_) => residence::finished(),
         Part::Tower(_) => tower::finished(w, id),
-        Part::Barrack(_) => barrack::finished(w, id),
         Part::Temple(_) => temple::finished(w, id),
         Part::Market(_) => market::finished(w, id),
         Part::Harbor(_) => harbor::finished(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Dockyard(_) => None,
+        Part::Dockyard(_) => dockyard::finished(w, id),
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) => None,
     }
 }
 
@@ -206,11 +227,11 @@ fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     match w.s.buildings.get(id)?.part {
         Part::Residence(_) => residence::turn(w, id),
         Part::Tower(_) => tower::turn(w, id),
-        Part::Barrack(_) => barrack::turn(w, id),
         Part::Temple(_) => temple::turn(w, id),
         Part::Market(_) => market::turn(w, id),
         Part::Harbor(_) => harbor::turn(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Dockyard(_) => None,
+        Part::Dockyard(_) => dockyard::turn(w, id),
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) => None,
     }
 }
 
@@ -220,23 +241,22 @@ fn removed(w: &mut World<'_>, b: &Building) {
         Part::Residence(r) if b.is_finished() => residence::removed(w, b, r),
         Part::Stock(_) => stock::removed(w, b),
         Part::Tower(t) => tower::removed(w, b, t),
-        Part::Barrack(_) => barrack::removed(w, b),
         Part::Market(_) => market::removed(w, b),
-        Part::Harbor(_) | Part::Dockyard(_) => harbor::removed(w, b),
-        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Temple(_) => {}
+        Part::Harbor(_) => harbor::removed(w, b),
+        Part::Dockyard(_) => dock::removed(w, b),
+        Part::Temple(_) => temple::removed(w, b),
+        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) => {}
     }
 }
 
-impl World<'_> {
-    // --- where to build ---
-
-    pub fn can_build(&self, player: u8, kind: BuildingKind, pos: Pos) -> bool {
+impl<'a> Reader<'a> {
+    pub fn can_build(self, player: u8, kind: BuildingKind, pos: Pos) -> bool {
         self.site_effort(player, kind, pos).is_some()
     }
 
     /// How much there is to dig at a place where the player can build: 0 to
     /// 127. `None`: impossible here.
-    pub fn site_effort(&self, player: u8, kind: BuildingKind, pos: Pos) -> Option<u8> {
+    pub fn site_effort(self, player: u8, kind: BuildingKind, pos: Pos) -> Option<u8> {
         let people = self.s.players.get(player as usize)?.people;
         let data = data::building(people, kind)?;
         let home = self.partition_at(pos.plus(*data.area.first()?));
@@ -270,13 +290,27 @@ impl World<'_> {
     }
 
     /// The closest place to `p` where the player can build.
-    pub fn nearest_site(&self, player: u8, kind: BuildingKind, p: Pos) -> Option<Pos> {
+    pub fn nearest_site(self, player: u8, kind: BuildingKind, p: Pos) -> Option<Pos> {
         const RADIUS: i32 = 3;
         let mut places: Vec<Pos> = Circle::new(p, RADIUS).places().collect();
         places.sort_by_key(|q| p.distance(*q));
         places.into_iter().find(|&q| self.can_build(player, kind, q))
     }
 
+    fn average_height(self, data: &BuildingData, pos: Pos) -> u8 {
+        let sum: u32 = data.area_at(pos).map(|p| self.g.height(p) as u32).sum();
+        (sum / data.area.len().max(1) as u32) as u8
+    }
+
+    /// Whether a digger has something to do here.
+    pub(crate) fn needs_levelling(self, p: Pos, height: u8) -> bool {
+        let flat = [Landscape::Flattened, Landscape::FlattenedDesert];
+        self.g.height(p) != height
+            || (!flat.contains(&self.g.landscape(p)) && flat.iter().any(|&l| self.g.can_change(p, l)))
+    }
+}
+
+impl World<'_> {
     // --- a new building ---
 
     /// Puts a building on the land if nothing is in the way. It is up to the
@@ -302,7 +336,7 @@ impl World<'_> {
             pos,
             phase: Phase::Placed,
             priority: Priority::default(),
-            height: self.average_height(data, pos),
+            height: self.read().average_height(data, pos),
             strokes: 0,
             strokes_left: 0,
             stacks: Vec::new(),
@@ -322,7 +356,7 @@ impl World<'_> {
         if is_finished {
             self.block_area(id);
             if !data.mine {
-                let height = self.average_height(data, pos);
+                let height = self.read().average_height(data, pos);
                 for p in data.area_at(pos) {
                     self.g.level(p, height);
                 }
@@ -338,23 +372,11 @@ impl World<'_> {
         Some(id)
     }
 
-    fn average_height(&self, data: &BuildingData, pos: Pos) -> u8 {
-        let sum: u32 = data.area_at(pos).map(|p| self.g.height(p) as u32).sum();
-        (sum / data.area.len().max(1) as u32) as u8
-    }
-
     fn block_area(&mut self, id: BuildingId) {
         let Some(b) = self.s.buildings.get(id) else { return };
         for p in b.data().blocked_at(b.pos) {
             self.g.set_blocked(p, true, true);
         }
-    }
-
-    /// Whether a digger has something to do here.
-    pub(crate) fn needs_levelling(&self, p: Pos, height: u8) -> bool {
-        let flat = [Landscape::Flattened, Landscape::FlattenedDesert];
-        self.g.height(p) != height
-            || (!flat.contains(&self.g.landscape(p)) && flat.iter().any(|&l| self.g.can_change(p, l)))
     }
 
     // --- a building's turn ---
@@ -377,7 +399,7 @@ impl World<'_> {
             if stopped {
                 return Some(SITE_PERIOD);
             }
-            let height = self.average_height(data, pos);
+            let height = self.read().average_height(data, pos);
             let b = self.s.buildings.get_mut(id)?;
             (b.phase, b.height) = (Phase::Levelling, height);
             if !data.mine {
@@ -386,7 +408,7 @@ impl World<'_> {
         }
         if self.s.buildings.get(id)?.phase == Phase::Levelling {
             let height = self.s.buildings.get(id)?.height;
-            if !data.mine && data.area_at(pos).any(|p| self.needs_levelling(p, height)) {
+            if !data.mine && data.area_at(pos).any(|p| self.read().needs_levelling(p, height)) {
                 return Some(SITE_PERIOD);
             }
             self.block_area(id);
@@ -477,8 +499,11 @@ impl World<'_> {
     /// The building asks for the goods it works with.
     fn open_stacks(&mut self, id: BuildingId) {
         let Some(b) = self.s.buildings.get(id) else { return };
-        if let Part::Stock(_) = b.part {
-            return stock::open(self, id);
+        match b.part {
+            Part::Stock(_) => return stock::open(self, id),
+            Part::Market(_) | Part::Harbor(_) => return piles::open(self, id),
+            Part::Dockyard(_) => return dockyard::open_stacks(self, id),
+            _ => {}
         }
         let (data, pos) = (b.data(), b.pos);
         for stack in &data.wants {
@@ -496,6 +521,14 @@ impl World<'_> {
         let Some(b) = self.s.buildings.get_mut(id) else { return };
         let keys = std::mem::take(&mut b.stacks);
         self.release_stacks(keys);
+    }
+
+    /// What the building wants has changed.
+    fn reopen_stacks(&mut self, id: BuildingId) {
+        self.close_stacks(id);
+        if self.s.buildings.get(id).is_some_and(|b| b.worker.is_some()) {
+            self.open_stacks(id);
+        }
     }
 
     fn release_stacks(&mut self, keys: Vec<Key>) {
@@ -575,7 +608,7 @@ impl World<'_> {
     }
 
     /// Tears a building down. Half of what it was built of is left.
-    pub(crate) fn destroy_building(&mut self, id: BuildingId) {
+    pub(crate) fn destroy_building(&mut self, id: BuildingId, by: Option<u8>) {
         self.smoke(id, 0);
         let Some(b) = self.s.buildings.remove(id) else { return };
         let data = b.data();
@@ -585,7 +618,7 @@ impl World<'_> {
             self.g.set_blocked(p, false, has_goods);
         }
         self.put_effect(b.pos, Effect::Dust, b.player, DUST_TIME);
-        self.notify(Notice::BuildingGone { player: b.player, at: b.pos });
+        self.notify(Notice::BuildingGone { player: b.player, building: id, kind: b.kind, at: b.pos, by });
         self.pay_back(&b);
         removed(self, &b);
         self.release_stacks(b.stacks);

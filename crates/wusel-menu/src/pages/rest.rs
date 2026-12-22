@@ -1,0 +1,236 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Smaller pages: achievements, credits, news, the first start, loading, and
+//! what comes after a match.
+
+use crate::{
+    menu::{Menu, color},
+    out::Out,
+    thanks,
+    words::plain,
+    world::*,
+};
+use wusel_input::action::Action;
+use wusel_ui::{
+    node::{Column, Id, Len, Sign},
+    page::*,
+    ui::{Event, Ui, What},
+};
+
+impl Menu {
+    pub(crate) fn honours(&self) -> Page {
+        let l = &self.at.honours;
+        let items = self.kept("honour-list", l, || {
+            let make = |h: &Honour| Item {
+                note: h.text.as_str().into(),
+                pic: self.pic(Picture::Honour(h.id.clone())),
+                sign: h.done.then_some(Sign::Check),
+                progress: h.progress.filter(|_| !h.done),
+                ..Item::new(self.id(&format!("honour:{}", h.id)), &h.name)
+            };
+            self.world.honours.iter().map(make).collect()
+        });
+        let done = self.world.honours.iter().filter(|h| h.done).count().to_string();
+        let p = Page::new("honours", "honours", &self.t("honours"));
+        if items.items.is_empty() {
+            return p.with("story", self.empty("honours-none", "honours-none-text"));
+        }
+        let all = items.items.len().to_string();
+        let seen = self.seen_row(&items, l).and_then(|n| self.world.honours.iter().find(|h| n.strip_prefix("honour:") == Some(&h.id)));
+        let mut p = p.note(&self.tw("honours-done", &[("done", &done), ("all", &all)])).with("list", Body::Items(items));
+        if let Some(h) = seen {
+            let state = match h.progress {
+                _ if h.done => self.t("honour-done"),
+                Some(part) => format!("{:.0} %", part * 100.0),
+                None => self.t("honour-open"),
+            };
+            let text = format!("{}\n\n{}", plain(&h.text), plain(&state));
+            p = p.with("story", Body::Story { title: h.name.as_str().into(), text: text.into(), pic: self.pic(Picture::Honour(h.id.clone())) });
+        }
+        p
+    }
+
+    /// The projects this engine stands on, what the client adds, and the
+    /// authors of everything that was loaded from the community.
+    fn thanks(&self) -> Vec<(String, Credit)> {
+        let ours = thanks::ALL.iter().map(|(name, key, page)| Credit { name: (*name).into(), text: self.t(key), page: Some((*page).into()) });
+        let ours = ours.chain(self.world.credits.iter().cloned()).enumerate().map(|(n, c)| (format!("credit:{n}"), c));
+        let maps = self.world.library.iter().filter(|o| matches!(o.state, OfferState::Here { .. })).map(|o| {
+            let by = if o.authors.is_empty() { self.t("author-unknown") } else { o.authors.join(", ") };
+            let licence = o.licence.as_ref().map_or_else(|| self.t("licence-none"), |l| self.tw("licence", &[("name", l)]));
+            let source = o.source.as_ref().map(|s| self.tw("source-code", &[("page", s)]));
+            let lines = [o.title.clone(), self.tw("from-site", &[("site", &o.site)]), licence].into_iter().chain(source);
+            (format!("credit:{}", o.id), Credit { name: by, text: lines.collect::<Vec<_>>().join("\n"), page: Some(o.page.clone()) })
+        });
+        ours.chain(maps).collect()
+    }
+
+    pub(crate) fn credits(&self) -> Page {
+        let (l, all) = (&self.at.credits, self.thanks());
+        let items = self.kept("credit-list", l, || {
+            let make = |(id, c): &(String, Credit)| Item {
+                sign: c.page.is_some().then_some(Sign::Globe),
+                ..Item::new(self.id(id), &c.name)
+            };
+            all.iter().map(make).collect()
+        });
+        let of = |row: Option<std::rc::Rc<str>>| all.iter().find(|c| Some(c.0.as_str()) == row.as_deref()).map(|c| &c.1);
+        let mut p = Page::new("credits", "credits", &self.t("credits")).note(&self.t("credits-text")).with("list", Body::Items(items.clone()));
+        if let Some(c) = of(self.seen_row(&items, l)) {
+            let page = c.page.as_ref().map_or(String::new(), |p| format!("\n\n{}", plain(p)));
+            let text = format!("{}{page}", plain(&c.text));
+            p = p.with("story", Body::Story { title: c.name.as_str().into(), text: text.into(), pic: None });
+        }
+        if of(self.chosen_row(&items, l)).is_some_and(|c| c.page.is_some()) {
+            p = p.with("act", Body::Items(Items::new("credit-act", vec![self.main("page", "open-page", Some(Sign::Globe))])));
+        }
+        p
+    }
+
+    pub(crate) fn news(&self) -> Page {
+        let w = &self.world;
+        let mut text = Vec::new();
+        for (version, lines) in &w.news {
+            text.push(format!("*{}*", plain(version)));
+            text.extend(lines.iter().map(|l| format!("• {}", plain(l))));
+            text.push(String::new());
+        }
+        let ready = matches!(w.update, Update::Ready(_));
+        let title = match &w.update {
+            Update::Ready(v) => self.tw("news-update", &[("version", v)]),
+            Update::Loading(part) => self.tw("news-loading", &[("part", &format!("{:.0}", part * 100.0))]),
+            Update::None if w.news.is_empty() => self.t("news-none"),
+            Update::None => self.tw("news-new", &[("version", &w.version)]),
+        };
+        let act = if ready {
+            vec![self.main("restart", "restart", Some(Sign::Check)), self.small("later", "later", None)]
+        } else {
+            vec![self.main("ok", "ok", Some(Sign::Check))]
+        };
+        Page::new("news", "news", &self.t("news"))
+            .with("story", Body::Story { title: title.into(), text: text.join("\n").trim().into(), pic: None })
+            .with("act", Body::Items(Items::new("news-act", act)))
+            .first(if ready { "later" } else { "ok" })
+    }
+
+    pub(crate) fn welcome(&self) -> Page {
+        let of = |k: &String| self.world.options.iter().find(|o| o.key == *k);
+        let entries: Vec<Entry> = self.world.welcome.iter().filter_map(of).map(|o| self.option_entry(o, self.option_value(o))).collect();
+        let mut p = Page::new("welcome", "welcome", &self.t("welcome"));
+        p = p.with("story", Body::Story { title: self.t("welcome-title").into(), text: plain(&self.t("welcome-text")).into(), pic: None });
+        if !entries.is_empty() {
+            p = p.with("main", Body::Options(entries.into()));
+        }
+        p.with("act", Body::Items(Items::new("welcome-act", vec![self.main("ok", "welcome-ok", Some(Sign::Check))]))).with("help", Body::Explain(3)).first("ok")
+    }
+
+    pub(crate) fn loading(&self) -> Page {
+        let l = &self.world.loading;
+        let pic = l.picture.clone().and_then(|p| self.pic(p));
+        let bar = Item { progress: Some(l.part.unwrap_or(0.0).clamp(0.0, 1.0)), rank: Rank::Small, ..Item::new(self.id("bar"), &l.title) };
+        let mut p = Page::new("loading", "loading", &self.t("loading"))
+            .with("story", Body::Story { title: l.title.as_str().into(), text: plain(&l.tip).into(), pic })
+            .with("bar", self.small_items("loading-bar", vec![bar]));
+        if l.can_stop {
+            p = p.with("act", Body::Items(Items::new("loading-act", vec![self.main("stop", "stop-loading", Some(Sign::Cross))])));
+        }
+        p
+    }
+
+    pub(crate) fn result(&self) -> Page {
+        let Some(r) = &self.world.result else {
+            let act = vec![self.main("start", "to-start", None)];
+            return Page::new("result", "result", &self.t("result")).with("act", Body::Items(Items::new("result-act", act)));
+        };
+        let title = self.t(match r.won {
+            Some(true) => "victory",
+            Some(false) => "defeat",
+            None => "result",
+        });
+        let mut p = Page::new("result", "result", &title);
+        let time = self.tw("played", &[("time", &clock(r.seconds))]);
+        p = p.with("story", Body::Story { title: r.title.as_str().into(), text: plain(format!("{time}\n\n{}", r.text).trim()).into(), pic: None });
+        let at = self.at.table.min(r.tables.len().saturating_sub(1));
+        if let Some(t) = r.tables.get(at) {
+            let column = |t: &str, w: Len, least: f32, align: f32, drop: u8| Column { title: t.into(), w, least, align, drop };
+            let mut columns = vec![column("", Len::Units(56.0), 56.0, 0.5, 0), column(&self.t("col-who"), Len::Fill(2.0), 170.0, 0.0, 0)];
+            // the last ones are left out first where there is no room
+            columns.extend(t.columns.iter().enumerate().map(|(n, c)| column(c, Len::Fill(1.0), 120.0, 1.0, n.min(200) as u8)));
+            let row = |(number, name, colour, values): &(u8, String, u8, Vec<String>)| {
+                let mut cells = vec![Cell::Place { number: *number as usize, color: color(*colour) }, Cell::Name(name.as_str().into())];
+                let value = |n: usize| values.get(n).map_or(Cell::Empty, |v| Cell::Number(v.as_str().into()));
+                cells.extend((0..t.columns.len()).map(value));
+                Person { id: self.id(&format!("score:{number}")), seat: None, cells }
+            };
+            p = p.with("people", Body::People(People { id: self.id("scores"), columns, rows: t.rows.iter().map(row).collect() }));
+        }
+        if r.tables.len() > 1 {
+            let names = r.tables.iter().map(|t| t.name.clone()).collect();
+            p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("table", "", names, at) }));
+        }
+        let mut act = Vec::new();
+        let mut add = |on: bool, name: &str, key: &str, sign: Option<Sign>| {
+            if on {
+                act.push(if act.is_empty() { self.main(name, key, sign) } else { self.small(name, key, sign) });
+            }
+        };
+        add(r.next, "next", "next-mission", Some(Sign::Right));
+        add(r.again, "again", "again", None);
+        add(true, "start", "to-start", None);
+        add(r.replay.is_some(), "watch", "watch-replay", None);
+        let first = act.first().map_or(Id::NONE, |i| i.id);
+        p.with("act", Body::Items(Items::new("result-act", act))).first(first).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    pub(crate) fn on_rest(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        let kind = self.page();
+        if let Some(key) = name.strip_prefix("opt:") {
+            let value = self.world.options.iter().find(|o| o.key == key).and_then(|o| self.new_value(o, &e.what));
+            if let Some(v) = value {
+                self.set_option(ui, key, v);
+            }
+            return;
+        }
+        if let (What::Choose(n), "table") = (&e.what, name) {
+            self.at.table = *n;
+            return;
+        }
+        if e.what != What::Press {
+            return;
+        }
+        match (kind, name) {
+            ("credits", _) => {
+                if name.starts_with("credit:") && self.at.credits.chosen != name {
+                    self.at.credits.chosen = name.into();
+                    return;
+                }
+                let all = self.thanks();
+                let c = all.iter().find(|c| c.0 == self.at.credits.chosen).or(all.first());
+                if let Some(page) = c.and_then(|c| c.1.page.clone()) {
+                    self.out(Out::Web(page));
+                }
+            }
+            ("honours", _) => self.at.honours.chosen = name.into(),
+            ("news", "restart") => self.out(Out::RestartNow),
+            ("news", "ok" | "later") => {
+                self.world.news.clear();
+                self.out(Out::NewsSeen);
+                self.back(ui);
+            }
+            ("welcome", "ok") => {
+                self.out(Out::Welcomed);
+                self.open(ui, "start");
+            }
+            ("loading", "stop") => self.out(Out::StopLoading),
+            ("result", "next") => self.out(Out::Next),
+            ("result", "again") => self.out(Out::Again),
+            ("result", "watch") => {
+                if let Some(id) = self.world.result.as_ref().and_then(|r| r.replay.clone()) {
+                    self.out(Out::WatchReplay(id));
+                }
+            }
+            ("result", "start") => self.open(ui, "start"),
+            _ => {}
+        }
+    }
+}

@@ -14,6 +14,7 @@
 //! silent, no input; it loads the warp game (or hosts / joins the online
 //! one), says ready and waits paused until it is told to take over.
 
+use wusel_engine::front::Front;
 use wusel_engine::session::Session;
 use crate::wzlib::{self, Group, GroupState, Order, Out, OutState, Standby};
 use wusel_engine::Running;
@@ -170,16 +171,14 @@ fn poll_standby(r: &mut Running) -> Option<(Session, u32)> {
                 _ => None,
             })
             .or_else(|| {
-                r.menu
-                    .as_ref()
-                    .and_then(|m| m.hosted_link())
-                    .and_then(|l| l.as_any().downcast_ref::<crate::wz::WzTransport>())
-                    .and_then(|t| t.hosted.clone())
+                let mut front = Front::of(&mut r.home, &mut r.menu)?;
+                let link = front.rooms().hosted_link()?;
+                link.as_any().downcast_ref::<crate::wz::WzTransport>()?.hosted.clone()
             });
         if !st.online {
             if r.scene.is_some() {
                 st.ready = true;
-            } else if r.menu.is_some() {
+            } else if Front::of(&mut r.home, &mut r.menu).is_some() {
                 st.sb.fail("no game to load");
                 std::process::exit(0);
             }
@@ -194,20 +193,19 @@ fn poll_standby(r: &mut Running) -> Option<(Session, u32)> {
             } else {
                 st.sb.report("connecting", "");
             }
-        } else if r.scene.is_some() || r.menu.as_ref().is_some_and(|m| m.in_lobby()) {
+        } else if r.scene.is_some() || Front::of(&mut r.home, &mut r.menu).is_some_and(|mut f| f.rooms().room.is_some()) {
             st.ready = true;
         } else if !st.joining {
             if let Some(t) = st.sb.room().as_ref().and_then(target_of) {
                 log::info!("standby: joining {t}");
-                if let Some(m) = r.menu.as_mut() {
-                    m.join_room(t);
+                if let Some(mut f) = Front::of(&mut r.home, &mut r.menu) {
+                    f.join(t);
                     st.joining = true;
                 }
             }
             st.sb.report("connecting", "");
         }
-        if r.menu.as_ref().is_some_and(|m| m.connect_failed()) {
-            let why = r.menu.as_ref().map(|m| m.status.clone()).unwrap_or_default();
+        if let Some(why) = Front::of(&mut r.home, &mut r.menu).and_then(|f| f.failure()) {
             log::warn!("standby: {why}");
             st.sb.fail(&why);
             std::process::exit(0);
@@ -235,11 +233,9 @@ fn poll_standby(r: &mut Running) -> Option<(Session, u32)> {
                 sc.hold = false;
                 sc.audio.start();
             }
-            if let Some(m) = r.menu.as_mut() {
-                m.start_audio();
-                if let Some(wusel_engine::menu::MenuAction::Started(session, ts)) = m.auto_start_now() {
-                    started = Some((session, ts));
-                }
+            if let Some(mut f) = Front::of(&mut r.home, &mut r.menu) {
+                f.wake();
+                started = f.start_now();
             }
             r.window.request_redraw();
         }

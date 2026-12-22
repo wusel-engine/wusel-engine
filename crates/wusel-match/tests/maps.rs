@@ -31,7 +31,7 @@ fn map_of(game: GameId) -> Option<PathBuf> {
     maps.into_iter().find(|p| MapData::open(game, p).is_ok())
 }
 
-fn begin(game: GameId, book: &Rulebook) -> Option<(Match, Setup)> {
+fn begin(game: GameId, book: &Rulebook, options: &[(String, i32)]) -> Option<(Match, Setup)> {
     let path = map_of(game)?;
     let map = MapData::open(game, &path).unwrap();
     let mut s = Setup::for_map(&map, "Test", "Host", files::installed()).unwrap();
@@ -40,6 +40,7 @@ fn begin(game: GameId, book: &Rulebook) -> Option<(Match, Setup)> {
         s.apply(0, Wish::Tribe { local, tribe: Some(Tribe { game, number: 1 + local }) });
     }
     s.apply(0, Wish::Color { local: 0, color: 5 });
+    s.options = options.to_vec();
     assert_eq!((s.players(), s.games(), s.problems()), (vec![1, 2], vec![game], vec![]), "{path:?}");
     println!("{}", path.display());
     Some((s.begin(&map, Some(&path), book, 7).unwrap(), s))
@@ -50,7 +51,7 @@ fn a_match_of_every_game() {
     let s4 = files::folder(GameId::S4).map(|f| std::sync::Arc::new(wusel_game::rules::Rules::load(&f, true).unwrap()));
     let book = Rulebook { s4 };
     for game in GameId::ALL {
-        let Some((mut a, setup)) = begin(game, &book) else { continue };
+        let Some((mut a, setup)) = begin(game, &book, &[]) else { continue };
         assert_eq!(a.games(), [game]);
         assert_eq!(a.players() as usize, setup.places.len());
         let ordered = order(&mut a);
@@ -84,8 +85,7 @@ fn order(m: &mut Match) -> u32 {
         wusel_s2::commands::Command::Build { building: wusel_s2::data::BuildingType::Woodcutter, at: at.unwrap() }.into()
     } else if let Some(g) = m.s3() {
         let kind = wusel_s3::kinds::BuildingKind::Lumberjack;
-        let mut probe = g.clone();
-        let at = probe.with(|w| wusel_s3::opening::best_site(w, 0, kind)).flatten().unwrap();
+        let at = g.read().and_then(|w| wusel_s3::opening::best_site(w, 0, kind)).unwrap();
         wusel_s3::command::Command::Build { kind, at }.into()
     } else {
         wusel_game::game::Command::Wander { player: 1, on: true }.into()
@@ -94,6 +94,33 @@ fn order(m: &mut Match) -> u32 {
     other.step(&[]);
     assert!(m.state_hash() != other.state_hash() && m.state_hash() != before);
     1
+}
+
+/// The host's options are the rules the match begins with, and it can tell
+/// them afterwards.
+#[test]
+fn options_reach_the_rules() {
+    let s4 = files::folder(GameId::S4).map(|f| std::sync::Arc::new(wusel_game::rules::Rules::load(&f, true).unwrap()));
+    let book = Rulebook { s4 };
+    for game in GameId::ALL {
+        let chosen = wusel_options::Preset::builtin(2).rules(&[game.into()]);
+        let mut odd = chosen.clone();
+        for key in ["open_map", "catapult_limit", "woodcutter_range", "no_defeat", "settler_limit"] {
+            if let Some((_, v)) = odd.iter_mut().find(|(k, _)| k == key) {
+                *v = 1;
+            }
+        }
+        for options in [&[][..], &chosen, &odd] {
+            let Some((m, _)) = begin(game, &book, options) else { continue };
+            let own = wusel_match::options::of(&m);
+            assert!(!own.is_empty());
+            for (key, v) in &own {
+                assert_eq!(*v, wusel_options::value_in(options, key), "{game:?}: {key}");
+            }
+            let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+            assert_eq!(wusel_match::options::of(&again), own, "in a savegame");
+        }
+    }
 }
 
 /// A tribe of another game is refused as long as games cannot be mixed.
@@ -105,4 +132,45 @@ fn no_mixes_yet() {
     s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
     s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game: GameId::S4, number: 0 }) });
     assert!(s.begin(&map, None, &Rulebook::default(), 1).err().unwrap().contains("Settlers IV"));
+}
+
+/// All missions of Settlers II begin with their script, some of Settlers III
+/// with their goals, and everybody in them plays the first player.
+#[test]
+fn missions_begin() {
+    let start = |path: &PathBuf, game, campaign: &str, mission: &str| {
+        let map = MapData::open(game, path).unwrap();
+        let mut s = Setup::for_map(&map, mission, "Host", files::installed()).unwrap();
+        for local in 0..2 {
+            s.apply(0, Wish::Join { local, name: format!("P{local}"), device: Device::Mouse });
+        }
+        s.set_mission(&map, campaign, mission, 0).unwrap();
+        assert!(s.people.iter().all(|p| p.place == Some(1)) && s.places.iter().all(|p| p.fixed));
+        let mut m = s.begin(&map, Some(path), &Rulebook::default(), 7).unwrap();
+        for _ in 0..50 {
+            m.step(&[]);
+        }
+        assert_eq!(s.places.len(), m.players() as usize, "{path:?}");
+        m
+    };
+    if let Some(folder) = files::folder(GameId::S2) {
+        for mission in wusel_s2::campaign::missions() {
+            let campaign = wusel_s2::campaign::Campaign::ALL.into_iter().find(|c| c.missions().iter().any(|m| m.id == mission.id));
+            let m = start(&wusel_formats_s2::resolve(&folder, mission.map), GameId::S2, campaign.unwrap().name(), mission.name);
+            assert_eq!(m.s2().unwrap().mission.as_ref().unwrap().id, mission.id);
+        }
+    }
+    if let Some(folder) = files::folder(GameId::S3) {
+        let mut files: Vec<PathBuf> = Vec::new();
+        for place in std::fs::read_dir(folder.join("Map")).unwrap().flatten() {
+            files.extend(std::fs::read_dir(place.path()).into_iter().flatten().flatten().map(|e| e.path()));
+        }
+        files.sort();
+        let single = |p: &&PathBuf| matches!(MapData::open(GameId::S3, p), Ok(MapData::S3(m)) if m.info().is_ok_and(|i| i.single_player));
+        let some: Vec<_> = files.iter().filter(single).step_by(8).collect();
+        assert!(some.len() > 1, "missions of Settlers III");
+        for path in some {
+            assert!(start(path, GameId::S3, "s3:any", "1").s3().is_some());
+        }
+    }
 }

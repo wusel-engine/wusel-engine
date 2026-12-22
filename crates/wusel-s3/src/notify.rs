@@ -5,6 +5,8 @@
 
 use crate::arena::{BuildingId, MovableId};
 use crate::geo::Pos;
+use crate::kinds::{BuildingKind, MovableKind};
+use crate::magic::Spell;
 use crate::state::World;
 
 /// So many wait for somebody to fetch them; the rest is dropped.
@@ -12,14 +14,38 @@ const MOST: usize = 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Notice {
-    /// A worker finds nothing to do in the work area.
+    /// A worker finds nothing to do in the work area, or a mine is empty.
     NoWork { player: u8, building: BuildingId, at: Pos },
     BuildingFinished { player: u8, building: BuildingId, at: Pos },
-    /// Lost or torn down.
-    BuildingGone { player: u8, at: Pos },
-    MovableDied { player: u8, movable: MovableId, at: Pos },
+    /// Torn down by the player, or lost, with the land, to `by`.
+    BuildingGone { player: u8, building: BuildingId, kind: BuildingKind, at: Pos, by: Option<u8> },
+    /// `by`: whose soldiers, tower or priest did it. `None`: the player's own
+    /// order, or there was no place to stand any more.
+    MovableDied { player: u8, movable: MovableId, kind: MovableKind, at: Pos, by: Option<u8> },
+    /// So many tiles of the player belong to `by` now; `at` is one of them.
+    LandLost { player: u8, by: u8, tiles: u32, at: Pos },
     PlayerLost { player: u8 },
+    PlayerWon { player: u8 },
+    ShipFinished { player: u8, movable: MovableId, at: Pos },
+    /// Enemies made a donkey drop its goods.
+    TradeAttacked { player: u8, movable: MovableId, at: Pos },
+    /// The land of a dock belongs to somebody else now.
+    DockLost { player: u8, building: BuildingId, at: Pos },
     Sound { sound: Sound, at: Pos },
+    /// Somebody or a tower of the player was hit by a soldier who stands at
+    /// `at`. Comes with every hit; it is up to the interface to say it only
+    /// now and then.
+    Attacked { player: u8, by: u8, at: Pos },
+    /// The tower was the player's and belongs to `by` now.
+    TowerConquered { building: BuildingId, player: u8, by: u8, at: Pos },
+    /// Only this team is left.
+    TeamWon { team: u8 },
+    /// A priest came out of a big temple.
+    NewPriest { player: u8, movable: MovableId, at: Pos },
+    SpellCast { player: u8, spell: Spell, at: Pos },
+    /// There was not enough mana any more, or the priest `movable` could not
+    /// get close enough to `at`.
+    CastFailed { player: u8, movable: MovableId, spell: Spell, at: Pos },
 }
 
 /// Sounds that do not follow from an animation.

@@ -7,6 +7,7 @@ use std::path::Path;
 
 /// Name → number resolution: the global define table [G] and the small
 /// enum translator [T].
+#[derive(Clone)]
 pub struct Names {
     global: HashMap<&'static str, i32>,
 }
@@ -411,6 +412,7 @@ pub struct VehicleInfo {
 
 pub const TRIBES: usize = 5;
 
+#[derive(Clone)]
 pub struct GameData {
     pub names: Names,
     /// [tribe] → building type → info

@@ -1,0 +1,654 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Free play: a match being arranged, alone or as a room for others.
+
+use super::start::device;
+use crate::{
+    menu::{Menu, Over, color},
+    out::Out,
+    words::plain,
+    world::*,
+};
+use std::path::PathBuf;
+use wusel_catalog::What as Map;
+use wusel_input::{action::Action, device::{KEYBOARD, MOUSE, TOUCH}, seat::SeatEvent};
+use wusel_match::{
+    GameId,
+    ai::{self, Computer},
+    setup::{Device, Place as Start, Problem, Setup, Tribe, Wish},
+};
+use wusel_ui::{
+    node::{Column, Len, Sign},
+    page::*,
+    ui::{Event, Place, Ui, What},
+};
+
+#[derive(Default)]
+pub struct Free {
+    /// The line somebody writes.
+    pub say: String,
+    /// Name of the map that is being read.
+    pub waiting: Option<String>,
+    /// Why there is no map.
+    pub failed: Option<String>,
+    /// What the picture of the map shows.
+    pub shown: Option<Picture>,
+    /// Nobody chose the map: it may change when more people come.
+    pub auto: bool,
+}
+
+/// Somebody took a seat at this screen or left it.
+pub enum Seated {
+    Joined(Device),
+    Left,
+    Other,
+}
+
+impl From<SeatEvent> for Seated {
+    fn from(e: SeatEvent) -> Seated {
+        match e {
+            SeatEvent::Joined(d) if d == MOUSE || d == KEYBOARD => Seated::Joined(Device::Mouse),
+            SeatEvent::Joined(d) if d == TOUCH => Seated::Joined(Device::Touch),
+            SeatEvent::Joined(_) => Seated::Joined(Device::Controller),
+            SeatEvent::Left => Seated::Left,
+            _ => Seated::Other,
+        }
+    }
+}
+
+const DOORS: [(Door, &str); 5] =
+    [(Door::Here, "door-here"), (Door::Lan, "door-lan"), (Door::Friends, "door-friends"), (Door::Public, "door-public"), (Door::Code, "door-code")];
+
+impl Menu {
+    // ---- people at this screen ----
+
+    pub(crate) fn seated(&mut self, seat: usize, what: Seated) {
+        match what {
+            Seated::Joined(device) => {
+                // somebody was made up before anybody touched anything
+                if let Some(p) = self.world.people.iter_mut().find(|p| p.seat == seat) {
+                    p.device = device;
+                    return self.change(|s| {
+                        if let Some(p) = s.people.iter_mut().find(|p| p.machine == 0 && p.local == seat as u8) {
+                            p.device = device;
+                        }
+                    });
+                }
+                let name = self.tw("player-number", &[("n", &(seat + 1).to_string())]);
+                self.world.people.push(Local { seat, name: name.clone(), device });
+                self.world.people.sort_by_key(|p| p.seat);
+                if self.world.setup.is_some() {
+                    self.wish(Wish::Join { local: seat as u8, name, device });
+                    self.make_room(seat as u8);
+                }
+            }
+            Seated::Left => {
+                self.world.people.retain(|p| p.seat != seat);
+                if self.world.setup.is_some() {
+                    self.wish(Wish::Leave { local: seat as u8 });
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// Whoever found no place gets that of a computer player. If there is none
+    /// left and nobody chose the map, a larger one comes.
+    fn make_room(&mut self, local: u8) {
+        let Some(s) = self.world.setup.as_ref().filter(|s| !s.campaign && self.world.host()) else { return };
+        if s.person(0, local).is_none_or(|p| p.place.is_some()) {
+            return;
+        }
+        let computer = |n: &u8| s.place(*n).is_some_and(|p| p.computer.is_some());
+        if let Some(n) = (1..=s.places.len() as u8).rev().find(computer) {
+            return self.change(|s| {
+                s.set_computer(n, None);
+                _ = s.apply(0, Wish::Sit { local, place: Some(n) });
+            });
+        }
+        if self.at.free.auto && self.at.free.waiting.is_none() && !self.others()
+            && let Some(path) = self.map_for_all()
+        {
+            self.take_map(path);
+            self.at.free.auto = true;
+        }
+    }
+
+    /// Everybody at this screen is in the match; without anybody the first
+    /// player is made up.
+    fn join_all(&mut self) {
+        if self.world.people.is_empty() {
+            let name = self.tw("player-number", &[("n", "1")]);
+            self.world.people.push(Local { seat: 0, name, device: Device::Mouse });
+        }
+        for p in self.world.people.clone() {
+            if self.world.setup.as_ref().is_some_and(|s| s.person(self.world.machine, p.seat as u8).is_none()) {
+                self.wish(Wish::Join { local: p.seat as u8, name: p.name, device: p.device });
+            }
+        }
+    }
+
+    /// Something people here want for themselves.
+    pub(crate) fn wish(&mut self, w: Wish) {
+        if !self.world.host() {
+            return self.out(Out::Wish(w));
+        }
+        self.change(|s| _ = s.apply(0, w));
+    }
+
+    /// The host changes the match.
+    pub(crate) fn change(&mut self, f: impl FnOnce(&mut Setup)) {
+        let Some(s) = self.world.setup.as_mut().filter(|_| self.world.machine == 0) else { return };
+        let before = s.clone();
+        f(s);
+        if *s != before {
+            let s = Box::new(s.clone());
+            self.out(Out::Setup(s));
+        }
+    }
+
+    pub(crate) fn others(&self) -> bool {
+        !self.world.host() || self.world.setup.as_ref().is_some_and(|s| s.machines.len() > 1)
+    }
+
+    // ---- the map ----
+
+    pub(crate) fn wait_for_map(&mut self, name: &str) {
+        (self.at.free.waiting, self.at.free.failed) = (Some(name.into()), None);
+    }
+
+    /// Play on this map.
+    pub(crate) fn take_map(&mut self, path: PathBuf) {
+        let Some(m) = self.world.maps.iter().find(|m| m.path() == Some(&path)) else { return };
+        let (game, name) = (m.game, self.cat(&m.name));
+        self.wait_for_map(&name);
+        self.at.free.shown = Some(Picture::Map(path.clone()));
+        self.at.free.auto = false;
+        self.world.last_map = Some(path.clone());
+        self.out(Out::OpenMap { game, path, name });
+    }
+
+    /// A match without a map begins with the last one, or with one that fits.
+    pub(crate) fn first_map(&mut self) {
+        let f = &self.at.free;
+        if !["free", "people"].contains(&self.page()) || self.world.setup.is_some() || f.waiting.is_some() || f.failed.is_some() || !self.world.host() {
+            return;
+        }
+        let people = self.world.people.len() as u8;
+        let last = |l: &&PathBuf| self.world.maps.iter().any(|m| m.path() == Some(l) && m.players >= people);
+        let last = self.world.last_map.as_ref().filter(last).cloned();
+        let known = last.is_some() || self.world.maps_done;
+        match last.or_else(|| self.map_for_all()) {
+            Some(p) if known => {
+                self.take_map(p);
+                self.at.free.auto = true;
+            }
+            None if self.world.maps_done => self.at.free.failed = Some(self.t("free-no-maps")),
+            // the list is still being read
+            _ => {}
+        }
+    }
+
+    /// A small map with places for everybody at this screen.
+    fn map_for_all(&self) -> Option<PathBuf> {
+        let people = self.world.people.len() as u8;
+        let places = people.max(2)..=people.max(4);
+        let fits = |g: GameId, m: &&wusel_catalog::MapEntry| {
+            m.game == g && !m.single_player && places.contains(&m.players) && m.needs.is_none() && matches!(m.what, Map::File(_))
+        };
+        let maps = &self.world.maps;
+        let of = |g: &GameId| maps.iter().filter(|m| fits(*g, m)).min_by_key(|m| (m.extent(), &m.source));
+        [GameId::S4, GameId::S3, GameId::S2].iter().find_map(of)?.path().map(PathBuf::from)
+    }
+
+    /// The map that was asked for is there: a setup made with
+    /// `Setup::for_map` (or `set_campaign`). People, computers and rules stay.
+    pub fn map_opened(&mut self, ui: &mut Ui, map: Result<Setup, String>) {
+        self.at.free.waiting = None;
+        match map {
+            Err(why) => {
+                if self.world.setup.is_none() {
+                    self.at.free.failed = Some(why.clone());
+                }
+                self.error(ui, &why);
+            }
+            Ok(new) => {
+                self.at.free.failed = None;
+                let fresh = self.world.setup.is_none();
+                let setup = match self.world.setup.take() {
+                    Some(mut old) if !old.campaign && !new.campaign => {
+                        let fixed = new.places.iter().map(|p| p.tribe.filter(|_| p.fixed)).collect();
+                        old.set_map(new.map, fixed);
+                        old.goods = new.goods;
+                        for (n, p) in new.places.iter().enumerate() {
+                            old.places[n].team = p.team;
+                            if p.closed {
+                                old.set_closed(n as u8 + 1, true);
+                            }
+                        }
+                        old
+                    }
+                    Some(old) => {
+                        // a mission has places and people of its own
+                        let mut s = Setup { machines: old.machines, shared: new.campaign, ..new };
+                        for p in old.people {
+                            s.apply(p.machine, Wish::Join { local: p.local, name: p.name, device: p.device });
+                        }
+                        s
+                    }
+                    None => new,
+                };
+                self.world.setup = Some(setup);
+                self.join_all();
+                for p in self.world.people.clone() {
+                    self.make_room(p.seat as u8);
+                }
+                let have = self.world.have();
+                let alone = !self.others();
+                self.change(|s| {
+                    if let Some(m) = s.machines.first_mut() {
+                        m.games = have;
+                    }
+                    if alone && !s.campaign && s.players().len() < 2 {
+                        opponents(s);
+                    }
+                });
+                if fresh {
+                    self.set_rules();
+                }
+                if let Some(s) = self.world.setup.clone() {
+                    self.out(Out::Setup(Box::new(s)));
+                }
+            }
+        }
+        self.refresh(ui);
+    }
+
+    /// The options everybody shares, from the host's preset.
+    pub(crate) fn set_rules(&mut self) {
+        let Some(p) = self.world.presets.get(self.world.preset) else { return };
+        let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
+        let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), p.value(o))).collect();
+        self.change(|s| s.options = rules);
+    }
+
+    // ---- the page ----
+
+    fn door_names(&self) -> Vec<(Door, String)> {
+        let can = &self.world.can;
+        let there = |d: Door| match d {
+            Door::Here => true,
+            Door::Lan => can.lan,
+            Door::Friends => can.friends,
+            Door::Public => can.public,
+            Door::Code => can.code,
+        };
+        DOORS.iter().filter(|d| there(d.0)).map(|d| (d.0, self.t(d.1))).collect()
+    }
+
+    /// The person of this machine at a place, the first if there are several.
+    pub(crate) fn own_at(&self, s: &Setup, place: u8) -> Option<u8> {
+        s.at(place).find(|p| p.machine == self.world.machine).map(|p| p.local)
+    }
+
+    /// The one of the original game has no name of its own.
+    pub(crate) fn ai_title(&self, a: &ai::About) -> String {
+        if a.original { self.t("ai-original") } else { a.name.clone() }
+    }
+
+    /// "Anna (hard, cheats)": whoever cheats is marked, also where only the
+    /// host has that computer player.
+    pub(crate) fn computer_name(&self, c: &Computer) -> String {
+        let known = ai::find(c);
+        let about = known.as_ref().map(|a| a.about());
+        let name = about.map_or_else(|| c.name.clone(), |a| self.ai_title(a));
+        let level = match about {
+            Some(a) if a.levels.len() < 2 => None,
+            Some(a) => a.levels.get(usize::from(c.level).saturating_sub(1)).map(|l| self.level_name(l)),
+            None => Some(c.level.to_string()),
+        };
+        let more: Vec<String> = level.into_iter().chain((!c.cheats.is_empty()).then(|| self.t("cheats"))).collect();
+        if more.is_empty() { name } else { format!("{name} ({})", more.join(", ")) }
+    }
+
+    /// One line per cheat, in plain words; empty if there are none.
+    pub(crate) fn cheat_lines(&self, cheats: &[ai::Cheat]) -> Vec<String> {
+        cheats.iter().map(|c| self.t(&format!("cheat-{}", c.name()))).collect()
+    }
+
+    pub(crate) fn level_name(&self, level: &str) -> String {
+        self.known(&format!("ai-level-{level}"), &[]).unwrap_or_else(|| level.into())
+    }
+
+    fn tribe_or_chance(&self, t: Option<Tribe>) -> String {
+        t.map_or_else(|| self.t("by-chance"), |t| self.tribe_name(t))
+    }
+
+    pub(crate) fn team_name(&self, team: u8) -> String {
+        if team == 0 { self.t("team-none") } else { self.tw("team", &[("n", &team.to_string())]) }
+    }
+
+    fn free_row(&self, s: &Setup, n: u8, p: &Start) -> Person {
+        let cell = |name: String, text: String, help: &str| Cell::Press { id: self.id(&name), name: text.into(), help: self.t(help).into() };
+        let (host, own) = (self.world.host(), self.own_at(s, n));
+        let names: Vec<&str> = s.at(n).map(|p| p.name.as_str()).collect();
+        let who = if !names.is_empty() {
+            names.join(" + ")
+        } else if let Some(c) = &p.computer {
+            self.computer_name(c)
+        } else {
+            self.t(if p.closed { "place-closed" } else { "place-open" })
+        };
+        // guests may look at a computer player too: how it cheats is no secret
+        let who = if s.campaign || (!host && p.closed) {
+            Cell::Name(who.into())
+        } else {
+            cell(format!("who:{n}"), who, "who-help")
+        };
+        let mine = own.is_some() || (host && p.computer.is_some() && !s.campaign);
+        let (mut tribe, mut team, mut state) = (Cell::Empty, Cell::Empty, Cell::Empty);
+        if s.taken(n) {
+            let name = self.tribe_or_chance(p.tribe);
+            tribe = if mine && !p.fixed { cell(format!("tribe:{n}"), name, "tribe-help") } else { Cell::Note(name.into()) };
+            let name = self.team_name(p.team);
+            team = if mine && !s.campaign { cell(format!("team:{n}"), name, "team-help") } else { Cell::Note(name.into()) };
+            state = self.state_cell(s, n);
+        }
+        let seat = own.map(usize::from);
+        Person { id: self.id(&format!("place:{n}")), seat, cells: vec![Cell::Place { number: n as usize, color: color(p.color) }, who, tribe, team, state] }
+    }
+
+    /// Ready, or what is missing: of people on other machines only the files
+    /// and whether they are ready matter.
+    fn state_cell(&self, s: &Setup, n: u8) -> Cell {
+        let Some(p) = s.at(n).next() else { return Cell::Sign(Sign::Computer) };
+        let missing: Vec<GameId> = s
+            .problems()
+            .into_iter()
+            .filter_map(|x| match x {
+                Problem::Files { machine, game } if s.at(n).any(|p| p.machine == machine) => Some(game),
+                _ => None,
+            })
+            .collect();
+        if !missing.is_empty() {
+            return Cell::Note(self.tw("lacks", &[("games", &Menu::badges(&missing))]).into());
+        }
+        if s.machines.len() < 2 {
+            return Cell::Sign(device(p.device));
+        }
+        if p.machine == 0 || s.at(n).all(|p| p.ready || p.machine == 0) { Cell::Sign(Sign::Check) } else { Cell::Note("…".into()) }
+    }
+
+    fn free_table(&self, s: &Setup) -> People {
+        let column = |t: &str, w: Len, least: f32, drop: u8| Column {
+            title: if t.is_empty() { "".into() } else { self.t(t).into() },
+            w,
+            least,
+            align: if matches!(w, Len::Units(_)) { 0.5 } else { 0.0 },
+            drop,
+        };
+        let columns = vec![
+            column("", Len::Units(56.0), 56.0, 0),
+            column("col-who", Len::Fill(3.0), 190.0, 0),
+            column("col-tribe", Len::Fill(2.2), 170.0, 0),
+            column("col-team", Len::Fill(1.6), 140.0, 2),
+            column("col-state", Len::Units(140.0), 140.0, 3),
+        ];
+        let mut rows: Vec<Person> = s.places.iter().enumerate().map(|(i, p)| self.free_row(s, i as u8 + 1, p)).collect();
+        for p in s.people.iter().filter(|p| p.place.is_none()) {
+            let id = self.id(&format!("watch:{}.{}", p.machine, p.local));
+            let cells = vec![Cell::Sign(Sign::Person), Cell::Name(p.name.as_str().into()), Cell::Note(self.t("watches").into()), Cell::Empty, Cell::Empty];
+            rows.push(Person { id, seat: None, cells });
+        }
+        People { id: self.id("places"), columns, rows }
+    }
+
+    /// The first thing in the way of the start, in words.
+    pub(crate) fn in_the_way(&self) -> Option<String> {
+        let f = &self.at.free;
+        if let Some(why) = &f.failed {
+            return Some(why.clone());
+        }
+        let Some(s) = self.world.setup.as_ref().filter(|_| f.waiting.is_none()) else { return Some(self.t("map-reading")) };
+        let game = |g: GameId| self.t(&format!("game-{}", tag(g)));
+        Some(match s.problems().first()? {
+            Problem::Empty => self.t("problem-empty"),
+            Problem::NotYet { game: g } => self.tw("problem-not-yet", &[("game", &game(*g))]),
+            Problem::Files { machine, game: g } => {
+                let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
+                self.tw("problem-files", &[("name", name), ("game", &game(*g))])
+            }
+            Problem::Waiting { machine, local } => {
+                let name = s.person(*machine, *local).map_or("?", |p| p.name.as_str());
+                self.tw("problem-waiting", &[("name", name)])
+            }
+        })
+    }
+
+    fn map_item(&self) -> Item {
+        let f = &self.at.free;
+        let help = if self.world.host() { "free-map-help" } else { "host-decides" };
+        let item = Item { help: self.t(help).into(), ..Item::new(self.id("maps"), "") };
+        if let Some(name) = &f.waiting {
+            return Item { note: self.t("map-reading").into(), ..super::named(item, name) };
+        }
+        let Some(s) = &self.world.setup else {
+            return Item { note: f.failed.clone().unwrap_or_default().into(), ..super::named(item, &self.t("map-none")) };
+        };
+        // guests see a picture if they have the same map
+        let here = self.world.maps.iter().find(|m| m.path().is_some() && m.game == s.map.game && self.cat(&m.name) == s.map.name);
+        let shown = f.shown.clone().filter(|_| self.world.host());
+        let pic = shown.or_else(|| Some(Picture::Map(here?.path()?.into()))).and_then(|p| self.pic(p));
+        let size = here.map_or(String::new(), |m| self.size(m.width, m.height));
+        let players = self.tw("map-players", &[("n", &s.places.len().to_string())]);
+        Item {
+            pic,
+            badge: badge(tag(s.map.game)).into(),
+            note: Menu::line(&[&players, &size]).into(),
+            ..super::named(item, &s.map.name)
+        }
+    }
+
+    fn free_rules(&self, s: &Setup) -> Vec<Entry> {
+        let host = self.world.host();
+        let entry = |name: &str, key: &str, value: Value| {
+            let help = self.t(&format!("{key}-help"));
+            let help = if host { help } else { format!("{help} {}", self.t("host-decides")) };
+            Entry { off: !host, ..Entry::new(self.id(name), &self.t(key), &help, value) }
+        };
+        let mut out = Vec::new();
+        if s.campaign {
+            let names = ["easy", "hard"].map(|l| self.level_name(l).into()).to_vec();
+            out.push(entry("level-of-mission", "difficulty", Value::Choice { names, at: s.difficulty.min(1) as usize }));
+        } else {
+            if host && self.world.preset_fixed.is_none() && !self.world.presets.is_empty() {
+                let names = self.world.presets.iter().map(|p| self.preset_name(p).into()).collect();
+                out.push(entry("rules-preset", "rules-word", Value::Choice { names, at: self.world.preset }));
+            }
+            let names = ["goods-few", "goods-medium", "goods-many"].map(|k| self.t(k).into()).to_vec();
+            out.push(entry("goods", "goods", Value::Choice { names, at: (s.goods.clamp(1, 3) - 1) as usize }));
+            if self.world.together() || self.world.people.len() > 1 {
+                out.push(entry("shared", "shared", Value::Switch(s.shared)));
+            }
+        }
+        for o in self.world.options.iter().filter(|o| o.lobby && self.fits_game(o, tag(s.map.game))) {
+            let value = s.options.iter().find(|v| v.0 == o.key).map_or_else(|| self.option_value(o), |v| v.1);
+            out.push(Entry { off: !host || o.off.is_some(), ..self.option_entry(o, value) });
+        }
+        out
+    }
+
+    pub(crate) fn free(&self) -> Page {
+        let w = &self.world;
+        let title = self.t(if w.setup.as_ref().is_some_and(|s| s.campaign) { "free-mission" } else { "free" });
+        let mut p = Page::new("free", "free", &title);
+        if let Some(s) = &w.setup {
+            p = p.with("people", Body::People(self.free_table(s)));
+        } else {
+            let text = self.at.free.failed.clone().unwrap_or_else(|| self.t("map-reading"));
+            p = p.with("story", Body::Story { title: self.t("free").into(), text: plain(&text).into(), pic: None });
+        }
+        p = p.with("map", Body::Items(Items::new("free-map", vec![self.map_item()])));
+        // the button is always there and says what is in the way
+        let way = self.in_the_way();
+        let begin = if w.host() {
+            let item = self.main("begin", "begin", Some(Sign::Flag));
+            // not by accident where several people wait
+            let hold = if w.people.len() > 1 || self.others() { 0.6 } else { 0.0 };
+            Item { hold, note: way.clone().unwrap_or_default().into(), ..item }
+        } else {
+            let ready = w.setup.as_ref().is_some_and(|s| s.people.iter().filter(|p| p.machine == w.machine).all(|p| p.ready));
+            self.main("begin", if ready { "not-ready" } else { "ready" }, (!ready).then_some(Sign::Check))
+        };
+        p = p.with("act", Body::Items(Items::new("free-act", vec![begin])));
+        if let Some(s) = &w.setup {
+            p = p.with("rules", Body::Options(self.free_rules(s).into()));
+        }
+        let doors = self.door_names();
+        if w.host() && doors.len() > 1 {
+            let at = doors.iter().position(|d| d.0 == w.lobby.door).unwrap_or(0);
+            p = p.with("open", Body::Pick(self.pick("open", "door", doors.into_iter().map(|d| d.1).collect(), at)));
+        }
+        if w.together() {
+            let copy = |name: &str, text: &str| Item { note: self.t("press-to-copy").into(), rank: Rank::Small, ..Item::new(self.id(name), text) };
+            let mut door = Vec::new();
+            if let Some(c) = &w.lobby.code {
+                door.push(copy("code", &self.tw("room-code", &[("code", c)])));
+            }
+            if let Some(a) = &w.lobby.address {
+                door.push(copy("address", &self.tw("room-address", &[("address", a)])));
+            }
+            if !door.is_empty() {
+                p = p.with("door", self.small_items("free-door", door));
+            }
+            let lines: Vec<String> = w.lobby.chat.iter().map(|(n, l)| format!("*{}:* {}", plain(n), plain(l))).collect();
+            let text = if lines.is_empty() { plain(&self.t("chat-empty")) } else { lines[lines.len().saturating_sub(50)..].join("\n") };
+            p = p.with("chat", Body::Story { title: self.t("chat").into(), text: text.into(), pic: None });
+            if w.lobby.may_chat {
+                p = p.with("say", self.search("say", &self.at.free.say, "chat-hint"));
+            }
+        }
+        if let Some(s) = self.state(&w.lobby.state, "room-opening").filter(|_| w.together()) {
+            p = p.note(&s);
+        }
+        let mut more = Vec::new();
+        if w.host() && w.can.generator {
+            more.push(self.small("generator", "generator", Some(Sign::Dice)));
+        }
+        if w.can.people > 1 {
+            more.push(self.small("people", "people-here", Some(Sign::Person)));
+        }
+        if !w.together() && (w.can.lan || w.can.public || w.can.code) {
+            more.push(self.small("online", "join-others", Some(Sign::Globe)));
+        }
+        p.with("more", self.small_items("free-more", more))
+            .with("help", Body::Explain(2))
+            .first("begin")
+            .hint(Action::Confirm, &self.t("hint-choose"))
+            .hint(Action::Extra, &self.t(if w.host() { "begin" } else { "ready" }))
+    }
+
+    pub(crate) fn on_free(&mut self, ui: &mut Ui, e: &Event, name: &str, seat: usize) {
+        let host = self.world.host();
+        match (&e.what, name) {
+            (What::Press, "begin") if host => self.begin(ui),
+            (What::Press, "begin") => {
+                let me = self.world.machine;
+                let own: Vec<_> = self.world.setup.iter().flat_map(|s| s.people.iter().filter(|p| p.machine == me).map(|p| (p.local, p.ready))).collect();
+                let on = !own.iter().all(|p| p.1);
+                for (local, _) in own {
+                    self.wish(Wish::Ready { local, on });
+                }
+            }
+            (What::Press, "maps") if host => {
+                self.at.maps.for_editor = false;
+                self.open(ui, "maps");
+            }
+            (What::Press, "code" | "address") => {
+                let l = &self.world.lobby;
+                if let Some(text) = if name == "code" { l.code.clone() } else { l.address.clone() } {
+                    self.copy(ui, text);
+                }
+            }
+            (What::Choose(n), "open") => {
+                if let Some((door, _)) = self.door_names().get(*n) {
+                    self.world.lobby = Lobby { door: *door, ..Lobby::default() };
+                    self.out(Out::Door(*door));
+                }
+            }
+            (What::Text(t), "say") => self.at.free.say = t.clone(),
+            (What::Done, "say") => {
+                let line = std::mem::take(&mut self.at.free.say);
+                if !line.trim().is_empty() {
+                    self.out(Out::Say(line.trim().into()));
+                }
+            }
+            (What::Undone, "say") => self.at.free.say.clear(),
+            (What::Press, _) if name.starts_with("who:") => {
+                if let Ok(n) = name[4..].parse() {
+                    self.over(ui, None, Place::At(e.id), Over::Seat(n));
+                }
+            }
+            (What::Press, _) if name.starts_with("tribe:") || name.starts_with("team:") => {
+                self.over(ui, Some(seat), Place::At(e.id), Over::Choose(name.into(), seat));
+            }
+            (What::Choose(n), "rules-preset") => self.use_preset(*n),
+            (What::Choose(n), "goods") => self.change(|s| s.goods = *n as u8 + 1),
+            (What::Choose(n), "level-of-mission") => self.change(|s| s.difficulty = *n as u8),
+            (What::Switch(on), "shared") => self.change(|s| s.set_shared(*on)),
+            (w, _) if name.starts_with("opt:") => {
+                let key = &name[4..];
+                let Some(o) = self.world.options.iter().find(|o| o.key == key) else { return };
+                // for this match only
+                if let Some(v) = self.new_value(o, w) {
+                    let key = key.to_string();
+                    self.change(|s| match s.options.iter_mut().find(|x| x.0 == key) {
+                        Some(x) => x.1 = v,
+                        None => s.options.push((key, v)),
+                    });
+                }
+            }
+            _ => _ = self.follow(ui, e, name),
+        }
+    }
+
+    pub(crate) fn begin(&mut self, ui: &mut Ui) {
+        if let Some(why) = self.in_the_way() {
+            return ui.notify(&why, 4.0);
+        }
+        let random = self.chance();
+        let Some(mut s) = self.world.setup.clone() else { return };
+        let common = s.common_games();
+        let mut choices: Vec<Tribe> = s.players().iter().flat_map(|n| s.tribes(*n)).filter(|t| common.contains(&t.game)).collect();
+        choices.sort();
+        choices.dedup();
+        s.draw_tribes(&choices, random);
+        self.out(Out::Start(Box::new(s)));
+    }
+
+    pub(crate) fn copy(&mut self, ui: &mut Ui, text: String) {
+        self.out(Out::Copy(text));
+        ui.notify(&self.t("copied"), 2.5);
+    }
+}
+
+/// Somebody to play against: up to three computers at their middle level, on
+/// the weaker side each time, first on the other one.
+fn opponents(s: &mut Setup) {
+    let mut free: Vec<u8> = (1..=s.places.len() as u8).filter(|n| !s.taken(*n) && s.place(*n).is_some_and(|p| !p.closed)).collect();
+    let team = |s: &Setup, n: u8| s.place(n).map_or(0, |p| p.team);
+    let own: Vec<u8> = s.players().iter().map(|n| team(s, *n)).collect();
+    while s.players().len() < 4 {
+        let there = s.players();
+        let side = |n: &u8| match team(s, *n) {
+            0 => (0, false),
+            t => (there.iter().filter(|p| team(s, **p) == t).count(), own.contains(&t)),
+        };
+        let Some(n) = free.iter().copied().min_by_key(side) else { break };
+        free.retain(|x| *x != n);
+        let all = s.computers(n);
+        let Some(first) = all.first().map(|c| c.ai.clone()) else { continue };
+        let levels = all.iter().filter(|c| c.ai == first).count();
+        s.set_computer(n, Some(Computer::new(&first, levels.div_ceil(2) as u8)));
+    }
+}
