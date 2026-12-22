@@ -313,6 +313,25 @@ fn seats_from_a_launcher() {
 }
 
 #[test]
+fn seats_that_are_handed_out() {
+    let mut d = Desk::new(s4());
+    d.input.seats.single = false;
+    let pads: Vec<DeviceId> = (0..3).map(|n| d.plug_pad(n, 0x054c, 0x0ce6, Unit::Port(format!("{n}")))).collect();
+    let name = |d: &Desk, i: usize| d.input.devices.launcher_name(pads[i]);
+    d.input.seats.reserve(&[name(&d, 1), String::new()]);
+    (d.input.seats.strict, d.input.seats.known) = (true, true);
+    // whose device is known sits there without a press
+    assert_eq!(seats(&d.frame()), [(0, SeatEvent::Joined(pads[1]))]);
+    assert_eq!(d.input.seats.device_name(0, &d.input.devices), name(&d, 1));
+    // the other controllers are somebody else's
+    assert_eq!(seats(&d.push(0, B::South)), []);
+    assert_eq!(seats(&d.push(2, B::South)), []);
+    d.input.seats.want(1, &name(&d, 2));
+    assert_eq!(seats(&d.frame()), [(1, SeatEvent::Joined(pads[2]))]);
+    assert_eq!(seats(&d.push(0, B::South)), []);
+}
+
+#[test]
 fn keyboard_and_mouse_split_or_shared() {
     let mut d = Desk::new(s4());
     d.input.seats.single = false;

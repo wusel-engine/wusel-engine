@@ -5,7 +5,6 @@
 
 use super::{Act, Begin, Home, Mission, won};
 use crate::menu::MenuAction;
-use crate::scene::Scene;
 use crate::session::Session;
 use crate::{Args, Running, online, options, platform, replay, savegame, settings, split, spmenu, table, upscale};
 use anyhow::{Context, Result};
@@ -155,28 +154,33 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
 pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     let Begin { session, texture_set, title, map, seats, mission, trial } = b;
     replay::set_trial(trial);
-    if table::wanted(&session) {
+    if table::wanted(&session, &seats) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));
         t.attach();
         r.views.clear();
-        (r.table, r.scene) = (Some(t), None);
+        (r.table, r.scene, r.beside) = (Some(t), None, None);
     } else {
-        // the first view is the first person's, whatever else they do here
-        let network = session.is_multiplayer();
-        let mut scene = Scene::new(&r.gpu, r.format, session, texture_set, None, zoom)?;
-        scene.init_flow(map.as_deref().filter(|_| !network));
+        let split::Screen { mut scene, views, mut beside } =
+            split::Screen::open(&r.gpu, r.format, session, texture_set, map.as_deref(), zoom, &seats, r.scale > 1.0)?;
+        if let Some(b) = &mut beside {
+            b.attach(&mut scene);
+        }
         if platform::get().hidden(r) {
             scene.hold = true;
         } else {
             scene.audio.start();
         }
-        let players: Vec<u8> = seats.iter().filter_map(|s| s.player).skip(1).collect();
-        r.views = match r.scale <= 1.0 {
-            true => split::make_views(&r.gpu, r.format, &scene, &players, zoom),
-            false => Vec::new(),
-        };
-        (r.scene, r.table) = (Some(scene), None);
+        #[cfg(not(target_os = "android"))]
+        {
+            // those who have a view first, as in the window
+            let device = |player: Option<u8>| seats.iter().find(|s| s.player == player).map(|s| s.device.clone()).unwrap_or_default();
+            let mut devices = vec![device(Some(scene.player))];
+            devices.extend(views.iter().map(|v| device(Some(v.scene.player))));
+            devices.extend(beside.iter().flat_map(|b| &b.play.seats).map(|s| s.device.clone()));
+            r.pad.seat(devices);
+        }
+        (r.scene, r.views, r.beside, r.table) = (Some(scene), views, beside, None);
     }
     // a map somebody works on waits until the match is over
     if let Some(b) = r.home.as_mut().and_then(Home::take_bench) {
@@ -227,7 +231,7 @@ fn launch(r: &mut Running, args: &Args, l: &spmenu::Launch) -> Result<()> {
     let (session, texture_set) = crate::launch_game(l, rules)?;
     platform::get().game_started(Some(l));
     let first = session.player();
-    let seat = |player: u8| table::Seat { player: Some(player), name: platform::get().player_name() };
+    let seat = |player: u8| table::Seat { player: Some(player), name: platform::get().player_name(), device: String::new() };
     let seats = std::iter::once(first).chain(l.views.iter().copied()).map(seat).collect();
     begin(r, args.zoom, Begin { session, texture_set, title: savegame::display_name(&l.map), map: Some(l.map.clone()), seats, mission: None, trial: false })
 }

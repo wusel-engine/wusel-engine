@@ -5,7 +5,7 @@
 //! takes it over again.
 
 use crate::{
-    device::{DeviceId, DeviceKind, Event, EventKind, KEYBOARD, MOUSE, MouseButton, PadButton},
+    device::{DeviceId, DeviceInfo, DeviceKind, Event, EventKind, KEYBOARD, MOUSE, MouseButton, PadButton},
     devices::Devices,
     key::Key,
 };
@@ -62,6 +62,11 @@ pub struct Seats {
     pub keyboard_mouse: KeyboardMouse,
     /// How many may play here.
     pub limit: usize,
+    /// Only the devices that a seat was told to want ([`Self::reserve`],
+    /// [`Self::want`]) may sit down: somebody else hands them out.
+    pub strict: bool,
+    /// Nobody has to press a button for a seat that wants their device.
+    pub known: bool,
     /// The view the shared pointer is in.
     pointed: Option<usize>,
 }
@@ -79,6 +84,8 @@ impl Default for Seats {
             hold_to_leave: true,
             keyboard_mouse: KeyboardMouse::Together,
             limit: MAX_SEATS,
+            strict: false,
+            known: false,
             pointed: None,
         }
     }
@@ -173,13 +180,49 @@ impl Seats {
         }
     }
 
-    /// The seat for a device that has none.
-    fn pick(&self, device: DeviceId, devices: &Devices) -> Option<usize> {
-        let name = match devices.launcher_name(device) {
-            // launchers count the mouse as part of the keyboard's player
+    /// The device a reserved seat is for; what it has already stays.
+    pub fn want(&mut self, seat: usize, name: &str) {
+        if let Some(s) = self.seats.get_mut(seat).and_then(Option::as_mut) {
+            s.wanted = name.to_string();
+        }
+    }
+
+    /// With [`Self::known`]: who waits for a device that is here gets it.
+    pub fn seat_known(&mut self, devices: &Devices, out: &mut Vec<(usize, SeatEvent)>) {
+        for seat in 0..self.seats.len() {
+            let Some(s) = self.seats[seat].as_ref().filter(|s| !s.wanted.is_empty() && self.gone(s, devices)) else {
+                continue;
+            };
+            let here = |d: &&DeviceInfo| d.connected && self.owner(d.id).is_none();
+            let wanted = |d: &&DeviceInfo| self.name(d.id, devices) == s.wanted;
+            if let Some(device) = devices.list().filter(here).find(wanted).map(|d| d.id) {
+                self.sit(seat, device, devices, out);
+            }
+        }
+    }
+
+    /// What a player sits here with, for [`Self::reserve`] in another match;
+    /// empty if nobody can tell.
+    pub fn device_name(&self, seat: usize, devices: &Devices) -> String {
+        let own = self.seat(seat).filter(|_| !self.single).and_then(|s| s.last.or(s.devices.first().copied()));
+        own.map(|d| self.name(d, devices)).unwrap_or_default()
+    }
+
+    /// A device's name as launchers write it: they count the mouse as part of
+    /// the keyboard's player.
+    fn name(&self, device: DeviceId, devices: &Devices) -> String {
+        match devices.launcher_name(device) {
             n if n == "mouse" && self.keyboard_mouse != KeyboardMouse::Split => "keyboard".to_string(),
             n => n,
-        };
+        }
+    }
+
+    /// The seat for a device that has none.
+    fn pick(&self, device: DeviceId, devices: &Devices) -> Option<usize> {
+        let name = self.name(device, devices);
+        if self.strict {
+            return self.seats.iter().position(|s| s.as_ref().is_some_and(|s| s.wanted == name));
+        }
         let model = |n: &str| n.split('#').next().unwrap_or_default().to_string();
         let first = |ok: &dyn Fn(&Seat) -> bool| {
             self.seats.iter().position(|s| s.as_ref().is_some_and(|s| s.waiting && self.gone(s, devices) && ok(s)))

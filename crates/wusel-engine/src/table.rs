@@ -10,6 +10,7 @@ use crate::among::Backdrop;
 use crate::gpu::Gpu;
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
+use crate::scene::Scene;
 use crate::session::Session;
 use anyhow::Result;
 use std::collections::BTreeMap;
@@ -63,17 +64,26 @@ pub struct Volumes {
 }
 
 /// Somebody at this screen.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Seat {
     /// Counted from 1; `None`: watches.
     pub player: Option<u8>,
     pub name: String,
+    /// What they play with: `wusel_input::devices::Devices::launcher_name`;
+    /// empty if that is not known.
+    pub device: String,
 }
 
 pub trait Table {
     /// There is a window: sound and controllers are wanted. (Not for pictures
-    /// and tests.)
-    fn attach(&mut self) {}
+    /// and tests.) `others`: people at this screen play another game, so the
+    /// client hands out the devices ([`Table::hand_out`]).
+    fn attach(&mut self, _music: bool, _others: bool) {}
+    /// From now on this device belongs to a seat.
+    fn hand_out(&mut self, _seat: usize, _device: &str) {}
+    /// Only this part of the window (x, y, width and height) is the table's;
+    /// events still come in pixels of the window.
+    fn keep_to(&mut self, _area: [u32; 4]) {}
     fn window_event(&mut self, event: &WindowEvent);
     /// Raw events, for several mice.
     fn device_event(&mut self, _id: DeviceId, _event: &DeviceEvent) {}
@@ -154,7 +164,7 @@ pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match) -> Result<Bo
 
 /// Skipping time may take so long of each frame.
 const SKIPPING: Duration = Duration::from_millis(25);
-const NOBODY: Seat = Seat { player: None, name: String::new() };
+const NOBODY: Seat = Seat { player: None, name: String::new(), device: String::new() };
 
 /// A match with the people at this screen.
 pub struct Play {
@@ -182,33 +192,92 @@ pub struct Play {
     replay: Option<Recorder>,
     /// The tick of the next autosave.
     autosave: Option<u32>,
+    /// What the table was told last.
+    mode: Option<Mode>,
 }
 
-/// The match needs a table instead of the Settlers IV scene.
-pub fn wanted(session: &Session) -> bool {
-    session.running().game_of(session.player()) != GameId::S4
+/// What a table beside the scene of Settlers IV needs of it for a frame.
+pub struct Lead {
+    pub paused: bool,
+    pub speed: f32,
+    /// Milliseconds since the last tick.
+    pub acc: f32,
+    /// The part of the window that is the table's.
+    pub area: [u32; 4],
+}
+
+/// The match needs a table instead of the Settlers IV scene. `seats`: the
+/// people here, as far as they are known.
+pub fn wanted(session: &Session, seats: &[Seat]) -> bool {
+    let m = session.running();
+    let mut players = seats.iter().filter_map(|s| s.player).peekable();
+    match players.peek() {
+        // (with somebody of Settlers IV its scene leads: `split::Beside`)
+        Some(_) => players.all(|p| m.game_of(p) != GameId::S4),
+        None => m.game_of(session.player()) != GameId::S4,
+    }
 }
 
 impl Play {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, session: Session, texture_set: u32, title: &str, seats: Vec<Seat>) -> Result<Self> {
         let seats = if seats.is_empty() { local_seats(&session) } else { seats };
-        let names = names(&session, &seats);
-        let table = open(gpu, format, session.running(), &seats, &names)?;
-        let backdrop = Backdrop::of(format, session.running(), texture_set);
-        let (title, replay, autosave) = (title.to_owned(), None, None);
-        let mut play = Self {
-            session, seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, skip: 0.0, paused: false, said: 0, resyncs: 0, banner: None, title, mission: None, replay,
-            autosave,
-        };
+        let mut play = Self::beside(gpu, format, &session, texture_set, title, seats)?;
+        play.session = session;
         play.tell_mode();
         play.remember();
         play.record();
         Ok(play)
     }
 
+    /// The table of `seats` in a match that somebody else runs, records and
+    /// saves: it only has the session while it is lent to it.
+    pub fn beside(gpu: &Gpu, format: wgpu::TextureFormat, session: &Session, texture_set: u32, title: &str, seats: Vec<Seat>) -> Result<Self> {
+        let names = names(session, &seats);
+        let table = open(gpu, format, session.running(), &seats, &names)?;
+        let backdrop = Backdrop::of(format, session.running(), texture_set);
+        let (title, replay, autosave) = (title.to_owned(), None, None);
+        Ok(Self {
+            session: crate::among::placeholder()?,
+            seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, skip: 0.0, paused: false,
+            said: session.chat().len(),
+            resyncs: session.resyncs(),
+            banner: None, title, mission: None, replay, autosave,
+            mode: None,
+        })
+    }
+
     /// There is a window: sound and controllers.
     pub fn attach(&mut self) {
-        self.table.attach();
+        self.table.attach(true, false);
+    }
+
+    /// The same beside others. `music`: they have none.
+    pub fn attach_beside(&mut self, music: bool) {
+        self.table.attach(music, true);
+    }
+
+    pub fn hand_out(&mut self, seat: usize, device: &str) {
+        self.table.hand_out(seat, device);
+    }
+
+    /// What the savegame remembered of the people here.
+    pub fn recall(&mut self, memory: &[(u8, String)]) {
+        self.table.remember(self.session.running(), memory);
+    }
+
+    /// What a savegame is to remember of them.
+    pub fn memory(&mut self) -> Vec<(u8, String)> {
+        self.table.memory()
+    }
+
+    /// Those of Settlers IV who follow the match tick by tick.
+    pub fn followers(&mut self) -> impl Iterator<Item = (u8, &mut crate::mil_view::MilView)> {
+        self.backdrop.iter_mut().flat_map(Backdrop::followers)
+    }
+
+    /// Pixels of the screen for one of Settlers IV, in the nearest view.
+    pub fn nearest(&self) -> f32 {
+        if self.backdrop.is_some() { Backdrop::nearest(&self.table.views()) } else { 0.0 }
     }
 
     /// If the match comes from a savegame: what that remembered.
@@ -310,6 +379,11 @@ impl Play {
             self.pass(tick);
         }
         self.autosave();
+        self.look_up();
+    }
+
+    /// The host has sent the match anew.
+    fn look_up(&mut self) {
         if self.session.resyncs() != self.resyncs {
             self.resyncs = self.session.resyncs();
             self.table.reset(self.session.running());
@@ -342,6 +416,36 @@ impl Play {
     /// One frame. What is left over in the answer is for the client.
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
         self.advance(dt * 1000.0);
+        let mut left = Vec::new();
+        for out in self.show(dt, size) {
+            match out {
+                Out::Pause(on) => self.pause(on),
+                Out::Speed(speed) if !self.session.is_multiplayer() => {
+                    self.speed = speed.clamp(0.25, 16.0);
+                    self.tell_mode();
+                }
+                Out::Skip(ms) if !self.session.is_multiplayer() => {
+                    self.pause(false);
+                    self.skip += ms;
+                }
+                Out::Speed(_) | Out::Skip(_) => {}
+                other => left.push(other),
+            }
+        }
+        left
+    }
+
+    /// One frame of a match that the scene runs, with its session lent. It has
+    /// to pause and the like as well.
+    pub fn frame_beside(&mut self, dt: f32, size: (u32, u32), lead: Lead) -> Vec<Out> {
+        self.look_up();
+        (self.paused, self.speed, self.acc) = (lead.paused, lead.speed, lead.acc);
+        self.tell_mode();
+        self.table.keep_to(lead.area);
+        self.show(dt, size)
+    }
+
+    fn show(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
         for (who, text) in &self.session.chat()[self.said.min(self.session.chat().len())..] {
             self.table.message(&format!("{who}: {text}"));
         }
@@ -362,16 +466,6 @@ impl Play {
                     }
                 }
                 Out::Say(text) => self.session.say(&text),
-                Out::Pause(on) => self.pause(on),
-                Out::Speed(speed) if !self.session.is_multiplayer() => {
-                    self.speed = speed.clamp(0.25, 16.0);
-                    self.tell_mode();
-                }
-                Out::Skip(ms) if !self.session.is_multiplayer() => {
-                    self.pause(false);
-                    self.skip += ms;
-                }
-                Out::Speed(_) | Out::Skip(_) => {}
                 other => left.push(other),
             }
         }
@@ -379,11 +473,16 @@ impl Play {
     }
 
     pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32)) {
+        self.render_with(gpu, target, size, None);
+    }
+
+    /// `owner`: the scene in the same window, which has begun the picture.
+    pub fn render_with(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), mut owner: Option<&mut Scene>) {
         if let Some(backdrop) = &mut self.backdrop {
             let views = self.table.views();
-            match backdrop.prepare(gpu, &mut self.session, &views, self.acc) {
+            match backdrop.prepare(gpu, &mut self.session, &views, self.acc, owner.as_deref_mut()) {
                 Ok(()) => {
-                    let worlds: Vec<_> = backdrop.worlds(gpu).collect();
+                    let worlds: Vec<_> = backdrop.worlds(gpu, owner.as_deref()).collect();
                     let others: Vec<&dyn Other> = worlds.iter().map(|w| &**w).collect();
                     return self.table.render_among(gpu, target, size, self.session.running(), &others);
                 }
@@ -424,7 +523,9 @@ impl Play {
             network: self.session.is_multiplayer(),
             chat: self.session.chat_allowed(),
         };
-        self.table.mode(mode);
+        if self.mode.replace(mode) != Some(mode) {
+            self.table.mode(mode);
+        }
     }
 
     pub fn mute(&mut self, on: bool) {
@@ -467,8 +568,19 @@ fn names(session: &Session, seats: &[Seat]) -> BTreeMap<u8, String> {
 /// The people a savegame goes on with.
 pub fn seats_of(saved: &savegame::Loaded) -> Vec<Seat> {
     let own = || crate::platform::get().player_name();
-    let seat = |(player, name): (u8, String)| Seat { player: Some(player), name: if name.is_empty() { own() } else { name } };
+    let seat = |(player, name): (u8, String)| Seat { player: Some(player), name: if name.is_empty() { own() } else { name }, device: String::new() };
     saved.people().into_iter().map(seat).collect()
+}
+
+/// The people of this machine: those of the savegame, else as the session
+/// knows them.
+pub fn people(session: &Session) -> Vec<Seat> {
+    let own = || crate::platform::get().player_name();
+    let seat = |(player, name): &(u8, String)| Seat { player: Some(*player), name: if name.is_empty() { own() } else { name.clone() }, device: String::new() };
+    match session {
+        Session::Local { desk, .. } if !desk.people.is_empty() => desk.people.iter().map(seat).collect(),
+        _ => local_seats(session),
+    }
 }
 
 /// The people of this machine, as the session knows them.
@@ -478,6 +590,7 @@ fn local_seats(session: &Session) -> Vec<Seat> {
     let seat = |player: u8| Seat {
         player: (player > 0).then_some(player),
         name: names.get(&player).cloned().unwrap_or_else(|| own.clone()),
+        device: String::new(),
     };
     session.local_players().into_iter().map(seat).collect()
 }

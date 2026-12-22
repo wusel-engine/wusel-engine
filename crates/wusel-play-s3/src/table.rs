@@ -170,6 +170,15 @@ impl Table {
         Ok(())
     }
 
+    /// Who plays with what, by [`Devices::launcher_name`] (empty: not known): they
+    /// need not press a button first.
+    pub fn expect(&mut self, devices: &[String]) {
+        self.input.seats.known = true;
+        for (i, name) in devices.iter().enumerate().take(self.places.len()) {
+            self.input.seats.want(i, name);
+        }
+    }
+
     pub fn seats(&self) -> impl Iterator<Item = &Seat> {
         self.places.iter().map(|p| &p.me.seat)
     }

@@ -13,6 +13,7 @@
 use crate::camera::Camera;
 use crate::gpu::Gpu;
 use crate::landscape;
+use crate::mil_view::MilView;
 use crate::scene::{Parts, Scene};
 use crate::session::Session;
 use crate::table::{Seat, s2 as own};
@@ -70,7 +71,7 @@ impl Guests {
         if m.mixed().is_none() {
             return Ok(None);
         }
-        let nobody = [Seat { player: None, name: String::new() }];
+        let nobody = [Seat::default()];
         let table = own::open(gpu, format, m, &nobody, &BTreeMap::new())?;
         Ok(Some(Self { table, known: None, clock: 0.0 }))
     }
@@ -117,7 +118,7 @@ struct View {
 }
 
 /// A match that takes the real one's place in a scene while that is not needed there.
-fn placeholder() -> Result<Session> {
+pub fn placeholder() -> Result<Session> {
     use wusel_s2::ground::{Land, S2Ground, Surface};
     let land = Land::S2(S2Ground::flat(Size { w: 4, h: 4 }, Surface::MEADOW));
     let somebody = PlayerSetup::human(wusel_s2::data::Nation::Romans);
@@ -132,14 +133,13 @@ impl Backdrop {
         Some(Self { format, texture_set, views: Vec::new() })
     }
 
-    fn new_view(&self, gpu: &Gpu, session: &mut Session, player: Option<u8>) -> Result<View> {
-        let first = self.views.first().map(|v| &v.scene);
+    fn new_view(&self, gpu: &Gpu, session: &mut Session, player: Option<u8>, owner: Option<&Scene>) -> Result<View> {
+        let shared = owner.or(self.views.first().map(|v| &v.scene));
         let number = player.map_or(1, |p| p + 1);
         let game = session.running().s4().context("no match of Settlers IV")?;
-        let parts = Parts::load(gpu, self.format, game, number, self.texture_set, first)?;
+        let parts = Parts::load(gpu, self.format, game, number, self.texture_set, shared)?;
         let real = std::mem::replace(session, placeholder()?);
         let mut scene = Scene::of_parts(parts, real, None, 1.0);
-        scene.player = number;
         scene.watch_only();
         std::mem::swap(session, &mut scene.session);
         Ok(View { scene, player, known: Vec::new() })
@@ -153,47 +153,49 @@ impl Backdrop {
         }
     }
 
-    /// `views`: those of the table. The match is only borrowed.
-    pub fn prepare(&mut self, gpu: &Gpu, session: &mut Session, views: &[WorldView], acc_ms: f32) -> Result<()> {
+    /// The same for who steps the match without this.
+    pub fn followers(&mut self) -> impl Iterator<Item = (u8, &mut MilView)> {
+        self.views.iter_mut().map(|v| (v.scene.player, &mut v.scene.mil))
+    }
+
+    /// Pixels of the screen for one of Settlers IV, in the nearest of the views.
+    pub fn nearest(views: &[WorldView]) -> f32 {
+        views.iter().map(|v| for_s4(&v.camera).zoom).fold(0.0, f32::max)
+    }
+
+    /// `views`: those of the table. The match is only borrowed. `owner`: a scene in the
+    /// same window that has begun the picture; its sprites are used.
+    pub fn prepare(&mut self, gpu: &Gpu, session: &mut Session, views: &[WorldView], acc_ms: f32, mut owner: Option<&mut Scene>) -> Result<()> {
         while self.views.len() < views.len() {
-            let view = self.new_view(gpu, session, views[self.views.len()].player)?;
+            let view = self.new_view(gpu, session, views[self.views.len()].player, owner.as_deref())?;
             self.views.push(view);
         }
-        let cameras: Vec<Camera> = views.iter().map(|v| for_s4(&v.camera)).collect();
-        let nearest = cameras.iter().map(|c| c.zoom).fold(0.0, f32::max);
-        for (i, (at, camera)) in views.iter().zip(cameras).enumerate() {
-            let (first, rest) = self.views.split_at_mut(1);
-            let mut first = Some(&mut first[0].scene).filter(|_| i > 0);
-            let view = if i == 0 { None } else { rest.get_mut(i - 1) };
-            let view = match view {
-                Some(view) => view,
-                None => {
-                    first = None;
-                    &mut self.views[0]
-                }
-            };
+        for (i, at) in views.iter().enumerate() {
+            let (before, rest) = self.views.split_at_mut(i);
+            let view = &mut rest[0];
             view.look(session.running(), at.player);
-            if let Some(first) = &mut first {
-                view.scene.land_pipe.follow(&gpu.device, &first.land_pipe);
-                first.lend_sprites(&mut view.scene);
+            let mut lender = owner.as_deref_mut().or(before.first_mut().map(|v| &mut v.scene));
+            if let Some(lender) = &mut lender {
+                view.scene.land_pipe.follow(&gpu.device, &lender.land_pipe);
+                lender.lend_sprites(&mut view.scene);
             }
             std::mem::swap(session, &mut view.scene.session);
-            view.scene.part_of(camera, acc_ms);
-            if i == 0 {
-                view.scene.begin_frame(gpu, nearest);
+            view.scene.part_of(for_s4(&at.camera), acc_ms);
+            if lender.is_none() {
+                view.scene.begin_frame(gpu, Self::nearest(views));
             }
             view.scene.prepare_in(gpu, at.area);
             std::mem::swap(session, &mut view.scene.session);
-            if let Some(first) = &mut first {
-                first.lend_sprites(&mut view.scene);
+            if let Some(lender) = &mut lender {
+                lender.lend_sprites(&mut view.scene);
             }
         }
         Ok(())
     }
 
     /// The prepared pictures, for each of the table's views.
-    pub fn worlds<'a>(&'a self, gpu: &'a Gpu) -> impl Iterator<Item = Box<dyn Other + 'a>> {
-        let atlas = self.views.first().map(|v| v.scene.atlas());
+    pub fn worlds<'a>(&'a self, gpu: &'a Gpu, owner: Option<&'a Scene>) -> impl Iterator<Item = Box<dyn Other + 'a>> {
+        let atlas = owner.or(self.views.first().map(|v| &v.scene)).map(Scene::atlas);
         self.views.iter().filter_map(move |v| Some(Box::new(v.scene.world(gpu, atlas?)) as Box<dyn Other + 'a>))
     }
 }

@@ -193,7 +193,7 @@ pub enum Problem {
     Files { machine: u32, game: GameId },
     /// This version cannot play a game, or this mix, yet.
     NotYet { game: GameId },
-    /// Two people at one machine whose tribes need the screens of different games.
+    /// Two people at one machine whose games cannot be shown side by side.
     Screens { machine: u32 },
     /// Somebody is not ready.
     Waiting { machine: u32, local: u8 },
@@ -694,7 +694,7 @@ impl Setup {
         for m in &self.machines {
             let game = |n: u8| self.place(n).and_then(|p| p.tribe).map_or(self.map.game, |t| t.game);
             let mut screens = self.people.iter().filter(|p| p.machine == m.number).filter_map(|p| p.place).map(game);
-            if screens.next().is_some_and(|first| screens.any(|other| other != first)) {
+            if screens.next().is_some_and(|first| screens.any(|other| !share_a_screen(first, other))) {
                 v.push(Problem::Screens { machine: m.number });
             }
         }
@@ -944,6 +944,11 @@ pub const S2_NATIONS: [wusel_s2::data::Nation; 4] = {
 pub const S3_PEOPLES: [S3People; 4] = [S3People::Roman, S3People::Egyptian, S3People::Asian, S3People::Amazon];
 
 /// How the buildings of a tribe look in Settlers II: its own nation, or the one most like it.
+/// The window can have the views of both games.
+fn share_a_screen(a: GameId, b: GameId) -> bool {
+    a == b || [a, b].iter().all(|g| matches!(g, GameId::S2 | GameId::S4))
+}
+
 fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
     use wusel_s2::data::Nation::*;
     match (tribe.game, tribe.number) {
@@ -1075,18 +1080,17 @@ mod tests {
         assert_eq!(s.problems(), [Problem::Empty]);
     }
 
-    /// Somebody else plays at the same screen: not two games at once.
+    /// Somebody else plays another game at the same screen.
     #[test]
-    fn one_screen_one_game() {
+    fn two_games_at_one_screen() {
         let mut s = setup(3);
         join(&mut s, 0, 0);
         join(&mut s, 0, 1);
         s.apply(0, Wish::Tribe { local: 0, tribe: Some(S4) });
         assert_eq!(s.problems(), []);
         s.apply(0, Wish::Tribe { local: 1, tribe: Some(S2) });
-        assert_eq!(s.problems(), [Problem::Screens { machine: 0 }]);
-        s.apply(0, Wish::Sit { local: 1, place: None });
         assert_eq!(s.problems(), []);
+        assert!(share_a_screen(GameId::S3, GameId::S3) && !share_a_screen(GameId::S2, GameId::S3));
     }
 
     #[test]

@@ -576,6 +576,9 @@ impl Home {
 /// (Only Settlers IV has that yet.)
 fn launch(setup: &Setup, map: &HostMap) -> Option<spmenu::Launch> {
     let MapData::S4(_) = &*map.data else { return None };
+    if setup.games() != [GameId::S4] {
+        return None;
+    }
     let free = !setup.campaign;
     let views = setup.players_of(0);
     Some(spmenu::Launch {

@@ -34,7 +34,8 @@ impl Session {
 
     /// Go on with a savegame, alone.
     pub fn loaded(saved: Loaded, me: u8) -> Session {
-        Session::Local { game: Box::new(saved.game), pending: Vec::new(), me, crew: saved.crew, desk: saved.desk }
+        let desk = Desk { people: saved.people(), ..saved.desk };
+        Session::Local { game: Box::new(saved.game), pending: Vec::new(), me, crew: saved.crew, desk }
     }
 
     /// Another match in place of the running one. False in a network game.
@@ -139,6 +140,14 @@ impl Session {
         }
     }
 
+    /// The first of this machine's people who plays Settlers IV, else as
+    /// [`Self::player`].
+    pub fn player_of_s4(&self) -> u8 {
+        let m = self.running();
+        let own = |p: &u8| *p > 0 && m.game_of(*p) == wusel_match::GameId::S4;
+        self.local_players().into_iter().find(own).unwrap_or_else(|| self.player())
+    }
+
     /// The players of this machine's people, 0 for who watches.
     pub fn local_players(&self) -> Vec<u8> {
         match self {
@@ -188,7 +197,7 @@ impl Session {
         self.share_options();
         // scripts ask who sits here; not part of the shared state (and lost
         // with every resync snapshot), so set it each time
-        let me = self.player();
+        let me = self.player_of_s4();
         let Some(running) = self.running_mut() else { return };
         running.set_local_player(me);
         let tick_ms = running.tick_ms() as f32;

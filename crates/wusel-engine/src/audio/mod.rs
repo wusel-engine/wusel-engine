@@ -223,6 +223,8 @@ pub struct Audio {
     last_tick: Option<u32>,
     frame_gen: u32,
     music_started: bool,
+    /// Somebody else at this screen has the music.
+    pub no_music: bool,
 }
 
 impl Audio {
@@ -325,6 +327,7 @@ impl Audio {
             last_tick: None,
             frame_gen: 0,
             music_started: false,
+            no_music: false,
         }
     }
 
@@ -549,7 +552,7 @@ impl Audio {
     /// Called once per rendered frame with the interpolated game tick.
     pub fn update(&mut self, game: &Game, view: &View, tick_f: f32) {
         self.drain_events();
-        if !self.music_started && self.sink.active() {
+        if !self.music_started && !self.no_music && self.sink.active() {
             self.start_game_music();
         }
         let new_ticks = match self.last_tick {

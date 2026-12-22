@@ -214,7 +214,15 @@ impl Table for Screen {
         self.table.show_place(x, y);
     }
 
-    fn attach(&mut self) {
+    fn hand_out(&mut self, seat: usize, device: &str) {
+        self.table.hand_out(seat, device);
+    }
+
+    fn keep_to(&mut self, area: [u32; 4]) {
+        self.table.keep_to(area);
+    }
+
+    fn attach(&mut self, music: bool, others: bool) {
         let mut speaker = Speaker::new(Levels::default());
         if let Some(folder) = files::folder(GameId::S2) {
             speaker.open(Game::S2, &folder);
@@ -224,16 +232,18 @@ impl Table for Screen {
         }
         self.speaker = Some(speaker);
         self.levels();
-        if let Some(speaker) = &mut self.speaker {
+        if let Some(speaker) = self.speaker.as_mut().filter(|_| music) {
             speaker.music(Game::S2, None);
         }
         self.table.set_controls(crate::home::controls::read());
         let pads = crate::settings::get().controller;
         self.table.set_devices(wusel_input::devices::Devices::open(wusel_input::devices::Options {
             pads,
-            // a pointer for everybody who has a mouse
-            several_mice: self.people.len() > 1,
+            // a pointer for everybody who has a mouse (Settlers IV cannot)
+            several_mice: self.people.len() > 1 && !others,
         }));
+        let devices: Vec<String> = self.people.iter().map(|s| s.device.clone()).collect();
+        self.table.expect(&devices, others);
     }
 
     fn window_event(&mut self, event: &WindowEvent) {

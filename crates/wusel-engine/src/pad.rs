@@ -68,6 +68,9 @@ pub struct Pad {
     /// The device a launcher seated at each view (`platform::party`):
     /// `pad:<guid>#<n>`, `keyboard`, or none.
     wanted: Vec<Option<String>>,
+    /// Controllers of people who read theirs elsewhere, since the last
+    /// [`Pad::take_handed_out`].
+    handed_out: Vec<(usize, String)>,
 }
 
 /// A controller's device id: `pad:<canonical SDL GUID>#<n>`, `n` counting
@@ -203,12 +206,30 @@ impl Pad {
             dpad: (0, 0),
             slots: Vec::new(),
             wanted: crate::platform::get().party().into_iter().map(|d| Some(d).filter(|d| !d.is_empty())).collect(),
+            handed_out: Vec::new(),
         }
+    }
+
+    /// A new match: who plays with what, the views' people first (empty: not
+    /// known). Nothing known at all: as the launcher's party sits.
+    pub fn seat(&mut self, devices: Vec<String>) {
+        self.slots.clear();
+        self.handed_out.clear();
+        if devices.iter().any(|d| !d.is_empty()) {
+            self.wanted = devices.into_iter().map(|d| Some(d).filter(|d| !d.is_empty())).collect();
+        }
+    }
+
+    /// Controllers that were given to people beside the views: which of these
+    /// people (from 0), and the device.
+    pub fn take_handed_out(&mut self) -> Vec<(usize, String)> {
+        std::mem::take(&mut self.handed_out)
     }
 
     /// Split screen: read every controller; each drives its own view
     /// (`sizes`: the views in pixels; pointer events are in view pixels).
-    pub fn poll_split(&mut self, sizes: &[(u32, u32)]) -> Vec<(usize, Action)> {
+    /// `others`: so many people more get a controller but read it themselves.
+    pub fn poll_split(&mut self, sizes: &[(u32, u32)], others: usize) -> Vec<(usize, Action)> {
         let now = Instant::now();
         let dt = (now - self.last).as_secs_f32().min(0.1);
         self.last = now;
@@ -216,8 +237,9 @@ impl Pad {
         let Some(g) = self.gilrs.as_mut() else {
             return out;
         };
-        if self.slots.len() < sizes.len() {
-            self.slots.resize(sizes.len(), None);
+        let people = sizes.len() + others;
+        if self.slots.len() < people {
+            self.slots.resize(people, None);
         }
         while let Some(ev) = g.next_event() {
             let id = ev.id;
@@ -231,13 +253,16 @@ impl Pad {
                 Some(s) => s,
                 None => {
                     let device = device_id(g, id);
-                    let free: Vec<bool> = self.slots.iter().take(sizes.len()).map(Option::is_none).collect();
+                    let free: Vec<bool> = self.slots.iter().take(people).map(Option::is_none).collect();
                     let Some(v) = pick_view(&self.wanted, &free, &device) else {
                         // every view has its controller: this one is ignored
                         continue;
                     };
                     log::info!("split screen: controller {} ({}) drives view {}", g.gamepad(id).name(), device.0, v + 1);
-                    let size = sizes[v];
+                    if v >= sizes.len() {
+                        self.handed_out.push((v - sizes.len(), device.0.clone()));
+                    }
+                    let size = sizes.get(v).copied().unwrap_or_default();
                     let centre = (size.0 as f64 / 2.0, size.1 as f64 / 2.0);
                     self.slots[v] = Some((id, centre, (0, 0)));
                     v

@@ -28,7 +28,7 @@ use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
-use wusel_input::seat::SeatEvent;
+use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::s4::S4Look;
 use wusel_s2::State;
 use wusel_s2::campaign::HUMAN;
@@ -89,6 +89,8 @@ pub struct Table {
     renderer: Renderer,
     banner: Option<String>,
     size: (u32, u32),
+    /// The part of the window that is theirs: [`Table::keep_to`].
+    area: Option<[u32; 4]>,
     /// Of the running game frame.
     part: f32,
     /// The game frame of the last picture.
@@ -155,6 +157,7 @@ impl Table {
             renderer: Renderer::new(&gpu.device, format, art),
             banner: None,
             size: (640, 480),
+            area: None,
             part: 0.0,
             seen: state.now(),
             muted: false,
@@ -215,6 +218,42 @@ impl Table {
         }
         self.arrange();
         Ok(())
+    }
+
+    /// Who plays with what, by [`Devices::launcher_name`] (empty: not known): they
+    /// need not press a button first. `only`: others at this screen play another
+    /// game, so no further device is taken here unless it is handed out
+    /// ([`Self::hand_out`]); keyboard and mouse serve the view that the pointer
+    /// is in if they are nobody's here.
+    pub fn expect(&mut self, devices: &[String], only: bool) {
+        let count = self.places.len();
+        let seats = &mut self.input.seats;
+        seats.known = true;
+        if only {
+            (seats.single, seats.strict) = (false, true);
+            let owned = devices.iter().any(|d| d == "keyboard");
+            seats.keyboard_mouse = if owned { KeyboardMouse::Together } else { KeyboardMouse::Shared };
+        }
+        if !seats.single {
+            seats.reserve(&vec![String::new(); count]);
+        }
+        for (i, name) in devices.iter().enumerate().take(count) {
+            seats.want(i, name);
+        }
+        for (i, place) in self.places.iter_mut().enumerate() {
+            place.waiting = self.input.seats.is_waiting(i);
+        }
+    }
+
+    /// From now on this device is a seat's.
+    pub fn hand_out(&mut self, seat: usize, device: &str) {
+        self.input.seats.want(seat, device);
+    }
+
+    /// The table is only in this part of the window (x, y, width and height); what is
+    /// around it stays as it is.
+    pub fn keep_to(&mut self, area: [u32; 4]) {
+        self.area = Some(area);
     }
 
     pub fn seats(&self) -> impl Iterator<Item = &Seat> {
@@ -402,10 +441,13 @@ impl Table {
     // --- Every picture ---
 
     fn arrange(&mut self) {
-        let count = self.places.len();
-        let areas = layout::views(count, self.size);
+        let [x, y, w, h] = self.area.unwrap_or([0, 0, self.size.0, self.size.1]);
+        // (somebody else at the screen makes it one that is looked at from afar)
+        let people = self.places.len() + usize::from(self.area.is_some());
+        let areas = layout::views(self.places.len(), (w, h));
         for (place, area) in self.places.iter_mut().zip(areas) {
-            place.place(&self.shared, area, count);
+            let area = layout::Area { x: area.x + x, y: area.y + y, ..area };
+            place.place(&self.shared, area, people);
         }
     }
 
@@ -480,7 +522,7 @@ impl Table {
             self.input_of(state, i, out);
             self.settle(state, i);
         }
-        let only = self.places.len() == 1;
+        let only = self.places.len() == 1 && self.area.is_none();
         for i in 0..self.places.len() {
             let (scroll, zoom) = (self.input.scroll(i), self.input.zoom(i));
             let a = around!(self, state);
@@ -944,7 +986,10 @@ impl Table {
     /// the next round; all others share one.
     fn worlds(&mut self, gpu: &Gpu, target: &wgpu::TextureView, state: &State, now: Now, others: &[&dyn view::Other]) {
         let mut waiting: Vec<usize> = (0..self.places.len()).collect();
-        let mut load = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
+        let mut load = match self.area {
+            Some(_) => wgpu::LoadOp::Load,
+            None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+        };
         loop {
             let mut busy = vec![false; self.shared.viewers.len()];
             let (round, later): (Vec<_>, Vec<_>) =
@@ -1087,7 +1132,7 @@ impl Table {
         let mut above = Painter::new(&a.shared.look);
         overlay::hints(place, a, &self.input, &mut above);
         overlay::texts(place, a, self.banner.as_deref(), &mut above);
-        if self.places.len() > 1 {
+        if self.places.len() > 1 || self.area.is_some() {
             overlay::frame(place, &mut above);
         }
         draws.extend(above.out);

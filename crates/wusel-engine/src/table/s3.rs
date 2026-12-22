@@ -185,7 +185,7 @@ impl Screen {
 }
 
 impl Table for Screen {
-    fn attach(&mut self) {
+    fn attach(&mut self, music: bool, _others: bool) {
         let mut speaker = Speaker::new(Levels::default());
         if let Some(folder) = files::folder(GameId::S3) {
             speaker.open(Game::S3, &folder);
@@ -194,7 +194,7 @@ impl Table for Screen {
         self.speaker = Some(speaker);
         self.levels();
         self.tell_world();
-        if let Some(speaker) = &mut self.speaker {
+        if let Some(speaker) = self.speaker.as_mut().filter(|_| music) {
             speaker.music(Game::S3, self.music);
         }
         self.table.set_controls(crate::home::controls::read());
@@ -204,6 +204,8 @@ impl Table for Screen {
             // a pointer for everybody who has a mouse
             several_mice: self.people.len() > 1,
         }));
+        let devices: Vec<String> = self.people.iter().map(|s| s.device.clone()).collect();
+        self.table.expect(&devices);
     }
 
     fn window_event(&mut self, event: &WindowEvent) {

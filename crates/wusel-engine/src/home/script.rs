@@ -11,6 +11,8 @@
 //! | `until <page>` | at most a minute |
 //! | `door` | wait until others can come in, and print the code |
 //! | `guests <n>` | wait until so many machines are there |
+//! | `join <n>` | person `n` (from 1) sits down at this screen with a controller |
+//! | `as <n>` | what follows is done by this person |
 //! | `shot <file>` | |
 //! | `edit <file>` | a map in the map editor |
 //! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor; places in parts of the window, from 0 to 1 |
@@ -21,15 +23,17 @@
 
 use super::{Act, Home};
 use crate::gpu::Gpu;
-use crate::scene::Scene;
 use crate::session::Session;
+use crate::split::Screen;
 use crate::{online, savegame, shot, table};
 use anyhow::{Context, Result, bail, ensure};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use wusel_match::GameId;
 use wusel_menu::world::Net;
-use wusel_ui::node::id;
+use wusel_input::device::DeviceId;
+use wusel_input::seat::SeatEvent;
+use wusel_ui::node::{Id, id};
 use wusel_ui::ui::{Event, What};
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -37,14 +41,14 @@ const PATIENCE: Duration = Duration::from_secs(60);
 
 /// The match that `play` has shown.
 enum On {
-    Scene(Box<Scene>),
+    Scene(Box<Screen>),
     Table(Box<table::Play>),
 }
 
 impl On {
     fn session(&self) -> &Session {
         match self {
-            On::Scene(s) => &s.session,
+            On::Scene(s) => &s.scene.session,
             On::Table(t) => &t.session,
         }
     }
@@ -56,12 +60,13 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
     let mut h = Home::new(&gpu, format, size, false)?;
     let mut begun = Vec::new();
     let mut played = None;
+    let mut seat = 0;
     for step in script.split(';').map(str::trim).filter(|s| !s.is_empty()) {
         let (what, rest) = step.split_once(' ').unwrap_or((step, ""));
         let rest = rest.trim();
         let (first, second) = rest.split_once(' ').unwrap_or((rest, ""));
         let mut event = |name: &str, what: What| {
-            let e = Event { seat: 0, page: h.menu.top(), id: id(name), index: 0, what };
+            let e = Event { seat, page: h.menu.top(), id: id(name), index: 0, what };
             h.menu.event(&mut h.ui, &e);
         };
         match what {
@@ -69,6 +74,12 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "press" => event(rest, What::Press),
             "close" => event("", What::Back),
             "more" => event(rest, What::More),
+            "as" => seat = rest.parse::<usize>()?.saturating_sub(1),
+            "join" => {
+                let who = rest.parse::<usize>()?.saturating_sub(1);
+                let what = What::Seat(SeatEvent::Joined(DeviceId(100 + who as u32)));
+                h.menu.event(&mut h.ui, &Event { seat: who, page: Id::NONE, id: Id::NONE, index: 0, what });
+            }
             "choose" => event(first, What::Choose(second.parse()?)),
             "type" => {
                 event(first, What::Text(second.into()));
@@ -134,7 +145,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 crate::replay::set_trial(b.trial);
                 println!("begins: {:?}, seats {:?}, mission {:?}", b.title, b.seats, b.mission);
                 let seconds: f32 = first.parse()?;
-                let on = if table::wanted(&b.session) {
+                let on = if table::wanted(&b.session, &b.seats) {
                     let mut t = table::Play::new(&gpu, format, b.session, b.texture_set, &b.title, b.seats)?;
                     t.mission = b.mission.map(|m| (m.campaign, m.id));
                     let end = Instant::now() + Duration::from_secs_f32(seconds);
@@ -147,18 +158,18 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| t.render(&gpu, view, (w, x)))?;
                     On::Table(Box::new(t))
                 } else {
-                    let mut scene = Scene::new(&gpu, format, b.session, b.texture_set, None, 1.0)?;
-                    scene.init_flow(b.map.as_deref());
+                    let mut screen = Screen::open(&gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?;
                     let mut hashes = Hashes::default();
                     for _ in 0..(seconds / FRAME) as u32 {
-                        scene.advance(FRAME * 1000.0);
-                        hashes.print(&scene.session);
-                        if scene.session.is_multiplayer() {
+                        screen.advance(FRAME * 1000.0);
+                        screen.frame(FRAME, size);
+                        hashes.print(&screen.scene.session);
+                        if screen.scene.session.is_multiplayer() {
                             std::thread::sleep(Duration::from_secs_f32(FRAME));
                         }
                     }
-                    shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| scene.render(&gpu, view, w, x))?;
-                    On::Scene(Box::new(scene))
+                    shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| screen.render(&gpu, view, w, x))?;
+                    On::Scene(Box::new(screen))
                 };
                 let m = on.session().running();
                 let computers = (1..=m.players()).filter(|p| m.computer(*p).is_some()).count();
@@ -169,7 +180,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let path = match played.as_mut().context("no match was played")? {
                     On::Table(t) => t.save(rest)?,
                     On::Scene(s) => {
-                        let path = savegame::path_of(rest, s.session.running());
+                        let path = savegame::path_of(rest, s.scene.session.running());
                         s.save(&path)?;
                         path
                     }

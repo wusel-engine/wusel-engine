@@ -203,7 +203,7 @@ fn trial(t: Trial) -> Result<Begin> {
     let m = map.begin(&setup)?;
     let me = setup.players_of(0).into_iter().find(|p| *p > 0).unwrap_or(1);
     platform::get().game_started(None);
-    let seats = vec![table::Seat { player: Some(me), name }];
+    let seats = vec![table::Seat { player: Some(me), name, device: String::new() }];
     Ok(Begin { session: Session::local(m, me), texture_set: map.texture_set().into(), title: t.title, map: Some(path), seats, mission: None, trial: true })
 }
 

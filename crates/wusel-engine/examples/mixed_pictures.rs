@@ -73,7 +73,7 @@ fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
     let session = Session::loaded(saved, player);
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    if wanted(&session) {
+    if wanted(&session, &[]) {
         let mut t = Play::new(&gpu, format, session, texture_set, "pictures", Vec::new())?;
         if let Some(p) = node {
             t.show_place(p.x, p.y);

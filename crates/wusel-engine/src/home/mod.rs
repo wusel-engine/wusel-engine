@@ -620,7 +620,8 @@ impl Home {
         };
         // those with a place first, in the order they sat down
         let people = setup.iter().flat_map(|s| &s.people).filter(|p| p.machine == machine);
-        let seats = people.map(|p| table::Seat { player: p.place, name: p.name.clone() }).collect();
+        let device = |local: u8| self.input.seats.device_name(local.into(), &self.input.devices);
+        let seats = people.map(|p| table::Seat { player: p.place, name: p.name.clone(), device: device(p.local) }).collect();
         let mission = self.mission.take();
         if machine == 0 {
             *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = setup.filter(|s| !s.campaign);

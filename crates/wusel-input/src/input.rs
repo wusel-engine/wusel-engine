@@ -204,6 +204,9 @@ impl Input {
         }
         let mut seats = Vec::new();
         self.seats.update(now, &mut seats);
+        if self.seats.known && !self.seats.single {
+            self.seats.seat_known(&self.devices, &mut seats);
+        }
         self.seat_events(seats, &mut out);
         for seat in 0..self.players.len() {
             self.frame(seat, now, dt, views, &mut out);

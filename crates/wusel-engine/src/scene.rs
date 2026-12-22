@@ -745,6 +745,10 @@ pub struct Scene {
     shown_view: u8,
     /// See [`Scene::watch_only`].
     bare: bool,
+    /// Who plays here, if somebody has said it.
+    pub name: Option<String>,
+    /// The other people at this screen, by player.
+    pub company: Vec<(u8, String)>,
     /// Tells scenes apart (split screen: the views follow one game).
     pub uid: u64,
 }
@@ -777,6 +781,7 @@ impl wusel_view_s2::view::Other for World4<'_> {
 
 /// What takes time to load for a scene. A thread may do it.
 pub struct Parts {
+    player: u8,
     data: std::path::PathBuf,
     texture_set: u32,
     sprites: SpriteCache,
@@ -813,7 +818,7 @@ impl Parts {
         let mil = crate::mil_view::MilView::new(game, player);
         let land = LandscapeMesh::new(&gpu.device, landscape_of(&game.world, mil.fog.as_ref()));
         let land_pipe = LandscapePipeline::new(&gpu.device, &gpu.queue, format, &tex, texture_set);
-        Ok(Self { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir), guests: None })
+        Ok(Self { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir), guests: None })
     }
 
     /// The same for a match that Settlers II may take part in.
@@ -914,15 +919,30 @@ impl Scene {
         zoom: f32,
         shared: Option<&Scene>,
     ) -> Result<Self> {
-        let parts = Parts::of_match(gpu, format, session.running(), session.player(), texture_set, shared)?;
+        let player = session.player();
+        Self::of_player(gpu, format, session, player, texture_set, center, zoom, shared)
+    }
+
+    /// The same for another one of the people here than the session's first.
+    #[allow(clippy::too_many_arguments)]
+    pub fn of_player(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        session: Session,
+        player: u8,
+        texture_set: u32,
+        center: Option<[f32; 2]>,
+        zoom: f32,
+        shared: Option<&Scene>,
+    ) -> Result<Self> {
+        let parts = Parts::of_match(gpu, format, session.running(), player, texture_set, shared)?;
         Ok(Self::of_parts(parts, session, center, zoom))
     }
 
     /// `parts`: made for this session's match and player.
     pub fn of_parts(parts: Parts, session: Session, center: Option<[f32; 2]>, zoom: f32) -> Self {
-        let Parts { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests } = parts;
+        let Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests } = parts;
         let game = session.game();
-        let player = session.player();
         let (w, h) = (game.world.w, game.world.h);
         let c = center.unwrap_or_else(|| {
             game.players
@@ -985,6 +1005,8 @@ impl Scene {
             ext: None,
             shown_view: 0,
             bare: false,
+            name: None,
+            company: Vec::new(),
             uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         if s.session.is_replay() {
@@ -998,8 +1020,8 @@ impl Scene {
     /// The match, and what is loaded so far: for the same scene again.
     pub fn into_parts(self) -> Result<(Session, Parts)> {
         let data = install::find().context("game data not found")?;
-        let Self { session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests, .. } = self;
-        Ok((session, Parts { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests }))
+        let Self { player, session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests, .. } = self;
+        Ok((session, Parts { player, data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests }))
     }
 
     /// Start recording the game (once; again after a resync).
@@ -1023,7 +1045,8 @@ impl Scene {
         }
         let g = self.session.game();
         let mut names = self.session.player_names();
-        names.insert(self.player, crate::platform::get().player_name());
+        names.insert(self.player, self.name.clone().unwrap_or_else(|| crate::platform::get().player_name()));
+        names.extend(self.company.iter().cloned());
         let seats: Vec<crate::replay::SeatInfo> = (1..=g.players.len() as u8)
             .map(|p| {
                 let n = names.get(&p).cloned();
@@ -1149,6 +1172,11 @@ impl Scene {
         self.session.game()
     }
 
+    /// Milliseconds since the last tick of the match.
+    pub fn acc_ms(&self) -> f32 {
+        self.acc_ms
+    }
+
     /// The game's time in ticks, with what has passed since the last one.
     fn tick_f(&self) -> f32 {
         let since = self.session.running().mixed().map_or(0, |m| m.since_s4());
@@ -1173,8 +1201,8 @@ impl Scene {
 
     /// What a savegame remembers of this screen (not one of Settlers IV alone).
     pub fn desk(&self) -> crate::savegame::Desk {
-        let names: std::collections::BTreeMap<_, _> = self.session.player_names().into_iter().collect();
-        let name = names.get(&self.player).cloned().unwrap_or_else(|| crate::platform::get().player_name());
+        let known = || self.session.player_names().remove(&self.player);
+        let name = self.name.clone().or_else(known).unwrap_or_else(|| crate::platform::get().player_name());
         crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(self.player, name)], memory: Vec::new(), mission: None }
     }
 

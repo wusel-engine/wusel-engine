@@ -37,6 +37,8 @@ pub struct Flow {
     pub ended: Option<End>,
     /// `Tutorial.Exit()` or the banner was clicked.
     pub exit: bool,
+    /// The player has lost and knows it, but others at this screen play on.
+    out: bool,
     /// Tick of the next autosave.
     next_autosave: Option<u32>,
 }
@@ -366,10 +368,18 @@ impl Scene {
             return;
         }
         let me = self.player;
+        let m = self.session.running();
         let r = match g.winner() {
             Some(team) => Some(team != 0 && team == g.alliance(me)),
-            None if g.defeated(me) => Some(false),
-            None => None,
+            None if !m.defeated(me) => None,
+            None if self.company.iter().all(|p| m.defeated(p.0)) => Some(false),
+            None => {
+                if !std::mem::replace(&mut self.flow.out, true) {
+                    let text = self.ui.text_named("GUI_SYS_GAME_LOST");
+                    self.ui.push_forced(text);
+                }
+                None
+            }
         };
         if let Some(won) = r {
             self.end(won, None);
