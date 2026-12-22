@@ -37,7 +37,10 @@ fn main() -> Result<()> {
     let [out, at, more @ ..] = args.as_slice() else {
         return Err("usage: look-view OUT.png X,Y [ZOOM] [WxH] [TRIBE] [GROUP]".into());
     };
-    let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).ok_or(format!("{name} is not set"));
+    let folder = |name: &str| {
+        let list = std::env::var_os(name).unwrap_or_default();
+        std::env::split_paths(&list).next().ok_or(format!("{name} is not set"))
+    };
     let (s4, s2) = (folder("WUSEL_DATA")?, folder("WUSEL_DATA_S2")?);
     let at: [f32; 2] = pair(at, ',').ok_or("X,Y are not two numbers")?;
     let (mut zoom, mut size, mut tribe, mut only) = (2.0, [1600, 1000], None, None);

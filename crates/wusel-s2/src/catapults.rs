@@ -12,9 +12,7 @@
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::BuildingType;
 use crate::event::Timer;
-use crate::figures::Role;
 use crate::figures::worker::{WORK, WorkState};
 use crate::geometry::{Dir, Pt};
 use crate::nature::{Decoration, Picture};
@@ -66,16 +64,6 @@ pub struct Stone {
 }
 
 impl State {
-    /// Is he the worker of a catapult who has arrived there?
-    pub(crate) fn is_at_catapult(&self, id: ObjId) -> bool {
-        match &self.fig(id).role {
-            Role::Worker(worker) => {
-                worker.building.is_some_and(|b| self.building(b).typ == BuildingType::Catapult)
-            }
-            _ => false,
-        }
-    }
-
     /// Where a catapult can shoot at the moment.
     fn catapult_targets(&self, catapult: ObjId) -> Vec<Pt> {
         let (pos, player) = (self.pos(catapult), self.node(catapult).player);
@@ -91,9 +79,7 @@ impl State {
     }
 
     /// The man at the catapult has done what he was doing.
-    pub(crate) fn catapult_event(&mut self, id: ObjId) {
-        self.walk_mut(id).timer = None;
-        let Some(catapult) = self.worker(id).building else { return };
+    pub(crate) fn catapult_event(&mut self, id: ObjId, catapult: ObjId) {
         match (self.worker(id).state, self.usual(catapult).shooting) {
             (WorkState::Pause, _) => self.catapult_aims(id, catapult),
             (WorkState::Working, Some(shooting)) if !shooting.done => self.catapult_shoots(id, catapult, shooting),

@@ -11,8 +11,12 @@ use crate::{GameId, Match, Rulebook};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wusel_formats::map::MapFile;
+use wusel_formats_s2::Map as S2Map;
+use wusel_formats_s3::map::{MapFile as S3Map, StartGoods};
 use wusel_game::game::Game;
 use wusel_game::script::{GameSetup, Slot};
+use wusel_s2::settings as s2;
+use wusel_s3::kinds::People as S3People;
 
 /// Most people of one machine: one screen shows no more views.
 pub const MAX_LOCAL: usize = 12;
@@ -116,6 +120,35 @@ pub struct Setup {
     pub options: Vec<(String, i32)>,
 }
 
+/// A map's file, read by its game's reader.
+pub enum MapData {
+    S4(Box<MapFile>),
+    S2(Box<S2Map>),
+    S3(Box<S3Map>),
+}
+
+impl MapData {
+    /// Which game a file is made for tells the catalogue of maps
+    /// (`wusel-catalog`).
+    pub fn open(game: GameId, path: &Path) -> Result<MapData, String> {
+        let text = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
+        Ok(match game {
+            GameId::S4 => MapData::S4(Box::new(MapFile::open(path).map_err(|e| text(&e))?)),
+            GameId::S2 => MapData::S2(Box::new(S2Map::open(path).map_err(|e| text(&e))?)),
+            GameId::S3 => MapData::S3(Box::new(S3Map::open(path).map_err(|e| text(&e))?)),
+            GameId::S1 => return Err(format!("this version cannot play {} yet", game.title())),
+        })
+    }
+
+    pub fn game(&self) -> GameId {
+        match self {
+            MapData::S4(_) => GameId::S4,
+            MapData::S2(_) => GameId::S2,
+            MapData::S3(_) => GameId::S3,
+        }
+    }
+}
+
 /// What a machine asks of the host. It speaks for its own people only.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Wish {
@@ -151,6 +184,39 @@ impl Setup {
         let mut s = Setup { machines: vec![Machine { number: 0, name: name(host), games }], goods: 2, ..Default::default() };
         s.set_map(map, places);
         s
+    }
+
+    /// A setup for any map, with what the map suggests.
+    pub fn for_map(map: &MapData, title: &str, host: &str, games: Vec<GameId>) -> Result<Setup, String> {
+        let about = Map { game: map.game(), name: title.into(), checksum: 0 };
+        match map {
+            MapData::S4(m) => Setup::for_s4(m, title, host, games).map_err(|e| e.to_string()),
+            MapData::S2(m) => {
+                // everybody chooses; the peoples in the file are those of the editor
+                let starts = m.start_positions();
+                let mut s = Setup::new(about, vec![None; starts.len()], host, games);
+                for (p, start) in s.places.iter_mut().zip(starts) {
+                    p.closed = start.is_none();
+                }
+                Ok(s)
+            }
+            MapData::S3(m) => {
+                let players = m.players().map_err(|e| e.to_string())?;
+                let info = m.info().map_err(|e| e.to_string())?;
+                let mission = info.single_player;
+                let people = |p: &wusel_formats_s3::map::Player| {
+                    let number = p.people.and_then(|p| s3_people(p.name()))?;
+                    mission.then_some(Tribe { game: GameId::S3, number })
+                };
+                let mut s = Setup::new(about, players.iter().map(people).collect(), host, games);
+                s.goods = match info.start_goods {
+                    StartGoods::Low => 1,
+                    StartGoods::Medium => 2,
+                    StartGoods::High => 3,
+                };
+                Ok(s)
+            }
+        }
     }
 
     /// A setup for a map of Settlers IV, with the teams and goods it suggests.
@@ -477,13 +543,88 @@ impl Setup {
         self.people.iter().filter(|p| p.machine == machine).map(|p| p.place.unwrap_or(0)).collect()
     }
 
+    /// Begin the match. `path` is the map's file, `seed` the beginning of all
+    /// chance in it (Settlers IV always begins the same way).
+    pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
+        let mut m = match map {
+            MapData::S4(m) => self.begin_s4(m, path, book),
+            MapData::S2(m) => self.begin_s2(m, seed),
+            MapData::S3(m) => self.begin_s3(m, seed),
+        }?;
+        m.set_colors(self.places.iter().map(|p| p.color).collect());
+        Ok(m)
+    }
+
+    /// The tribes' numbers by place, if all of them belong to `game`; 0 for
+    /// places nobody chose anything for.
+    fn numbers(&self, game: GameId) -> Result<Vec<u8>, String> {
+        match self.places.iter().filter_map(|p| p.tribe).find(|t| t.game != game) {
+            Some(t) => Err(format!("this version cannot play {} on a map of {} yet", t.game.title(), game.title())),
+            None => Ok(self.places.iter().map(|p| p.tribe.map_or(0, |t| t.number)).collect()),
+        }
+    }
+
+    fn begin_s2(&self, map: &S2Map, seed: u64) -> Result<Match, String> {
+        let nations = self.numbers(GameId::S2)?;
+        let of_place = |(i, p): (usize, &Place)| s2::PlayerSetup {
+            control: match (self.taken(i as u8 + 1), p.computer) {
+                (false, _) => s2::Control::Nobody,
+                (true, 0) => s2::Control::Human,
+                (true, _) => s2::Control::Computer,
+            },
+            nation: S2_NATIONS[nations[i] as usize % S2_NATIONS.len()],
+            team: p.team.checked_sub(1),
+        };
+        let players: Vec<_> = self.places.iter().enumerate().map(of_place).collect();
+        let mut teams = self.teams();
+        teams = self.players().iter().map(|&n| teams[n as usize - 1]).collect();
+        teams.sort();
+        teams.dedup();
+        let settings = s2::Settings {
+            start_wares: match self.goods {
+                0 | 1 => s2::StartWares::Low,
+                2 => s2::StartWares::Normal,
+                _ => s2::StartWares::Alot,
+            },
+            // nothing to win for somebody alone
+            objective: if teams.len() > 1 { s2::Objective::TotalDomination } else { s2::Objective::None },
+            seed,
+            ..Default::default()
+        };
+        let game = wusel_s2::State::from_map(map, &players, settings).map_err(|e| e.to_string())?;
+        Ok(game.into())
+    }
+
+    fn begin_s3(&self, map: &S3Map, seed: u64) -> Result<Match, String> {
+        use wusel_s3::load;
+        let peoples = self.numbers(GameId::S3)?;
+        let teams = self.teams();
+        let seat = |i: usize| {
+            let people = S3_PEOPLES[peoples[i] as usize % S3_PEOPLES.len()];
+            self.taken(i as u8 + 1).then_some(load::Seat { people, team: teams[i] })
+        };
+        let setup = load::Setup {
+            seats: (0..self.places.len()).map(seat).collect(),
+            options: load::Setup::of_map(map).map_err(|e| e.to_string())?.options,
+            seed,
+            start_goods: Some(match self.goods {
+                0 | 1 => StartGoods::Low,
+                2 => StartGoods::Medium,
+                _ => StartGoods::High,
+            }),
+        };
+        let (game, left_out) = load::start(map, &setup).map_err(|e| e.to_string())?;
+        if !left_out.is_empty() {
+            log::info!("no room for {} things of the map: {left_out:?}", left_out.len());
+        }
+        Ok(game.into())
+    }
+
     /// Begin the match on a map of Settlers IV. `path` is the map's file: a
     /// campaign mission finds its script by it.
     pub fn begin_s4(&self, map: &MapFile, path: Option<&Path>, book: &Rulebook) -> Result<Match, String> {
         let rules = book.s4.clone().ok_or("the files of Settlers IV are missing")?;
-        if let Some(t) = self.places.iter().filter_map(|p| p.tribe).find(|t| t.game != GameId::S4) {
-            return Err(format!("this version cannot play {} yet", t.game.title()));
-        }
+        let tribes = self.numbers(GameId::S4)?;
         let mut setup;
         if self.campaign {
             setup = GameSetup::for_map_path(map, path.ok_or("a campaign mission without its file")?, &rules.game_dir);
@@ -497,7 +638,7 @@ impl Setup {
             }
         } else {
             setup = GameSetup::from_map(map);
-            setup.tribes = self.places.iter().map(|p| p.tribe.map_or(0, |t| t.number)).collect();
+            setup.tribes = tribes;
             setup.start_resources = self.goods.clamp(1, 3);
             let teams = self.teams();
             setup.slots = (1..=self.places.len() as u8)
@@ -526,6 +667,18 @@ impl Setup {
         let mut unused = (1..=u8::MAX).filter(|t| self.places.iter().all(|p| p.team != *t));
         self.places.iter().map(|p| if p.team > 0 { p.team } else { unused.next().unwrap_or(0) }).collect()
     }
+}
+
+/// The peoples of Settlers II and III by the number of their [`Tribe`].
+/// Never change the order.
+pub const S2_NATIONS: [wusel_s2::data::Nation; 4] = {
+    use wusel_s2::data::Nation::*;
+    [Romans, Vikings, Japanese, Africans]
+};
+pub const S3_PEOPLES: [S3People; 4] = [S3People::Roman, S3People::Egyptian, S3People::Asian, S3People::Amazon];
+
+fn s3_people(name: &str) -> Option<u8> {
+    S3_PEOPLES.iter().position(|p| p.name() == name).map(|i| i as u8)
 }
 
 /// Whether `path` is a campaign mission of Settlers IV (in `Map/Campaign`).

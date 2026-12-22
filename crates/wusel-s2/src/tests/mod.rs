@@ -13,6 +13,7 @@ mod paths;
 mod quality;
 mod roads;
 mod stock;
+mod trades;
 mod troops;
 mod war;
 

@@ -1,0 +1,178 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What every player sees and has seen. The fog hides things from the player
+//! only; the rules do not ask it.
+
+use crate::arena::BuildingId;
+use crate::geo::{Circle, Pos};
+use crate::state::World;
+use crate::timer::Task;
+use serde::{Deserialize, Serialize};
+
+/// Every player's view is brought up to date once in this time.
+const PERIOD: u32 = 1000;
+/// JSettlers fades the view out over ten tiles. Here it ends in the middle.
+const MARGIN: i32 = 5;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum View {
+    Unknown,
+    /// Seen before: the land, but not what moves on it.
+    Explored,
+    Visible,
+}
+
+/// One bit per tile.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct Bits(Vec<u64>);
+
+impl Bits {
+    fn new(tiles: usize) -> Self {
+        Bits(vec![0; tiles.div_ceil(64)])
+    }
+
+    fn get(&self, tile: usize) -> bool {
+        self.0.get(tile / 64).is_some_and(|w| w >> (tile % 64) & 1 == 1)
+    }
+
+    fn set(&mut self, tile: usize) {
+        if let Some(w) = self.0.get_mut(tile / 64) {
+            *w |= 1 << (tile % 64);
+        }
+    }
+
+    /// Sets `from` to `to`, both included.
+    fn set_range(&mut self, from: usize, to: usize) {
+        let (first, last) = (from / 64, to / 64);
+        let (begin, end) = (u64::MAX << (from % 64), u64::MAX >> (63 - to % 64));
+        if first == last {
+            self.0[first] |= begin & end;
+        } else {
+            self.0[first] |= begin;
+            self.0[first + 1..last].fill(u64::MAX);
+            self.0[last] |= end;
+        }
+    }
+
+    fn add(&mut self, other: &Bits) {
+        for (a, b) in self.0.iter_mut().zip(&other.0) {
+            *a |= b;
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Fog {
+    /// By player; empty for those who do not play.
+    explored: Vec<Bits>,
+    /// Follows from who stands where, so it is not saved.
+    #[serde(skip)]
+    visible: Vec<Bits>,
+    /// Whose view is next.
+    next: u8,
+}
+
+impl Fog {
+    pub fn new(tiles: usize, playing: &[bool]) -> Self {
+        let bits = || playing.iter().map(|&p| Bits::new(if p { tiles } else { 0 })).collect();
+        Fog { explored: bits(), visible: bits(), next: 0 }
+    }
+
+    pub(crate) fn view(&self, player: u8, tile: usize) -> View {
+        let has = |bits: &Vec<Bits>| bits.get(player as usize).is_some_and(|b| b.get(tile));
+        if has(&self.visible) {
+            View::Visible
+        } else if has(&self.explored) {
+            View::Explored
+        } else {
+            View::Unknown
+        }
+    }
+}
+
+impl World<'_> {
+    /// What `player` sees at `p`.
+    pub fn view(&self, player: u8, p: Pos) -> View {
+        match self.tile(p) {
+            None => View::Unknown,
+            Some(_) if !self.s.options.fog => View::Visible,
+            Some(tile) => self.s.fog.view(player, tile),
+        }
+    }
+
+    pub(crate) fn fog_turn(&mut self) {
+        let count = self.s.players.len().max(1) as u32;
+        let player = self.s.fog.next;
+        self.s.fog.next = (player + 1) % count as u8;
+        self.look_around(player);
+        if let (Some(e), Some(v)) =
+            (self.s.fog.explored.get_mut(player as usize), self.s.fog.visible.get(player as usize))
+        {
+            e.add(v);
+        }
+        self.s.timer.add(Task::Fog, PERIOD / count);
+    }
+
+    /// Finds out anew what a player and the allies see.
+    fn look_around(&mut self, player: u8) {
+        if !self.s.options.fog || !self.s.players.get(player as usize).is_some_and(|p| p.playing) {
+            return;
+        }
+        let mut circles: Vec<Circle> = Vec::new();
+        for id in self.s.buildings.ids::<BuildingId>() {
+            let Some(b) = self.s.buildings.get(id).filter(|b| self.same_team(b.player, player)) else { continue };
+            circles.push(Circle::new(b.pos, b.view_distance()));
+        }
+        let movables = self.s.movables.iter().filter(|m| self.same_team(m.player, player));
+        circles.extend(movables.map(|m| Circle::new(m.pos, m.kind.view_distance())));
+        circles.retain(|c| c.radius > 0);
+        for c in &mut circles {
+            c.radius += MARGIN;
+        }
+        let (width, height) = self.g.size();
+        let mut bits = Bits::new((width * height) as usize);
+        if self.g.inside(Pos::new(-1, -1)) {
+            // the map goes around
+            for tile in circles.into_iter().flat_map(Circle::places).filter_map(|p| self.tile(p)) {
+                bits.set(tile);
+            }
+        } else {
+            for (y, from, to) in circles.into_iter().flat_map(Circle::rows) {
+                let (from, to) = (from.max(0), to.min(width - 1));
+                if (0..height).contains(&y) && from <= to {
+                    bits.set_range((from + y * width) as usize, (to + y * width) as usize);
+                }
+            }
+        }
+        if let Some(visible) = self.s.fog.visible.get_mut(player as usize) {
+            *visible = bits;
+        }
+    }
+
+    /// After loading a game.
+    pub(crate) fn restore_view(&mut self) {
+        let (width, height) = self.g.size();
+        let tiles = (width * height) as usize;
+        self.s.fog.visible =
+            self.s.players.iter().map(|p| Bits::new(if p.playing { tiles } else { 0 })).collect();
+        for player in 0..self.s.players.len() {
+            self.look_around(player as u8);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ranges_of_bits() {
+        for (from, to) in [(0, 0), (3, 60), (63, 64), (10, 200), (64, 127), (128, 255)] {
+            let (mut a, mut b) = (Bits::new(256), Bits::new(256));
+            a.set_range(from, to);
+            (from..=to).for_each(|i| b.set(i));
+            assert_eq!(a, b, "{from} {to}");
+            assert!(a.get(from) && a.get(to) && (to == 255 || !a.get(to + 1)));
+        }
+    }
+}

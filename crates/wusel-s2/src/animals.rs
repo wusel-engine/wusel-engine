@@ -94,7 +94,8 @@ impl State {
         id
     }
 
-    fn animal(&self, id: ObjId) -> &Animal {
+    #[track_caller]
+    pub(crate) fn animal(&self, id: ObjId) -> &Animal {
         match &self.get(id).kind {
             Kind::Animal(animal) => animal,
             _ => panic!("{id:?} is not an animal"),
@@ -223,7 +224,7 @@ impl State {
         animal.walk.timer = Some(timer);
     }
 
-    // For the hunter and the skinner (part 2a)
+    // For the hunter and the skinner
 
     pub fn can_be_hunted(&self, id: ObjId) -> bool {
         let animal = self.animal(id);
@@ -284,6 +285,15 @@ impl State {
 
     pub fn set_skinner(&mut self, id: ObjId, skinner: Option<ObjId>) {
         self.animal_mut(id).skinner = skinner;
+    }
+
+    /// Nobody needs the dead animal any more: takes it off the map.
+    pub(crate) fn remove_carcass(&mut self, id: ObjId) {
+        let animal = self.animal(id);
+        if animal.hunter.is_none() && animal.skinner.is_none() {
+            self.world.remove_figure(self.pos(id), id);
+            self.destroy(id);
+        }
     }
 
     pub fn skinned(&mut self, id: ObjId) {

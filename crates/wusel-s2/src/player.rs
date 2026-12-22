@@ -85,7 +85,7 @@ pub struct Player {
     pub roads: Vec<ObjId>,
     pub wares: Vec<ObjId>,
     pub jobs_wanted: Vec<JobWanted>,
-    /// Geologists and scouts at a flag (part 2a).
+    /// Geologists and scouts at a flag, or on their way there.
     pub flag_workers: Vec<ObjId>,
     /// Part 2c.
     pub ships: Vec<ObjId>,

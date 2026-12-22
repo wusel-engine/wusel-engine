@@ -22,13 +22,15 @@ use wusel_formats_s2::{
 
 /// Files with a wanted extension in formats nobody has described. They count
 /// as "not read" in the output; every other failure fails the test.
-const NOT_READABLE: [(&str, &str); 6] = [
+const NOT_READABLE: [(&str, &str); 8] = [
     ("DRIVERS/AILDRVR.LST", "list of DOS sound drivers, not an archive"),
     ("DATA/REMAP.DAT", "unknown colour table"),
     ("DATA/MASKS/MASKS000.DAT", "unknown format"),
     ("DATA/ANIMDAT/ROM_ANIM.DAT", "unknown animation table"),
     ("SAVE/LAST.DAT", "state of the game program"),
     ("SAVE/RES.DAT", "state of the game program"),
+    ("SAVE/MISSION.DAT", "progress of a player"),
+    ("DATA/TXT/MISS200.WLD", "one edition has a damaged map between the texts"),
 ];
 
 fn roots() -> Vec<PathBuf> {
@@ -50,7 +52,10 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     for e in std::fs::read_dir(dir).unwrap().flatten() {
         let path = e.path();
         if e.file_type().unwrap().is_dir() {
-            walk(&path, out);
+            // the installer's own things
+            if !path.ends_with("__support") {
+                walk(&path, out);
+            }
         } else {
             out.push(path);
         }
@@ -103,6 +108,10 @@ fn archives() {
             }
             if name.starts_with("LOCA/") {
                 return text::open(path).map(drop);
+            }
+            if name.starts_with("DATA/SOUNDDAT/SNG/") {
+                // the music of the first editions, as it is in the archives
+                return Sound::open(path).map(drop);
             }
         }
         let archive = Archive::open(path)?;
@@ -450,7 +459,8 @@ fn content_of_maps() {
         let mut no_start = Vec::new();
         for path in files {
             let name = relative(root, &path);
-            if !name.ends_with(".WLD") && !name.ends_with(".SWD") {
+            let map = name.ends_with(".WLD") || name.ends_with(".SWD");
+            if !map || NOT_READABLE.iter().any(|k| k.0 == name) {
                 continue;
             }
             let m = Map::open(&path).unwrap();

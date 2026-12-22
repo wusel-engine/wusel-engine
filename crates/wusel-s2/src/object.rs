@@ -26,6 +26,7 @@ use crate::geometry::{Dir, Pt};
 use crate::ground::Resource;
 use crate::animals::Animal;
 use crate::nature::{Decoration, Fading, Field, Fire, Granite, Skeleton, Tree};
+use crate::pile::Pile;
 use crate::roads::Road;
 use crate::wares::Ware;
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,8 @@ pub enum Kind {
     /// Skeleton of a settler.
     Skeleton(Skeleton),
     Fire(Fire),
+    /// Where a charburner makes coal (add-on).
+    Pile(Pile),
     /// Large buildings cover three more nodes; this points to the building.
     Extension(ObjId),
     Flag(Box<Flag>),
@@ -132,6 +135,7 @@ impl Object {
             Kind::Granite(_) | Kind::Field(_) | Kind::Fire(_) => Blocking::FlagsAround,
             Kind::Decoration(d) => d.blocking(),
             Kind::Extension(_) => Blocking::Single,
+            Kind::Pile(_) => Blocking::NothingAround,
             Kind::Flag(_) => Blocking::Flag,
             Kind::Site(_) | Kind::Building(_) => Blocking::Building,
             _ => Blocking::None,

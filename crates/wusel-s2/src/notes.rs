@@ -12,6 +12,7 @@
 use crate::arena::ObjId;
 use crate::data::{BuildingType, Good, Job};
 use crate::geometry::Pt;
+use crate::ground::ResourceKind;
 
 /// News for one player.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,6 +41,11 @@ pub enum Message {
     /// Headquarters and harbours cannot be captured.
     Destroyed(BuildingType),
     CatapultFires,
+    /// The metalworks has made all tools that were ordered.
+    ToolsFinished,
+    TowerOccupied,
+    /// A geologist found something for the first time.
+    Found(ResourceKind),
     /// For the messages of the other parts: expeditions and so on.
     Other(&'static str),
 }
@@ -48,7 +54,9 @@ pub enum Message {
 pub enum Sound {
     Hammer,
     Shovel,
-    /// A figure has something to say (yawns, plays): the animation decides which sound fits.
+    /// Somebody begins to work. Which sounds fit, and when, depends on the pictures: see
+    /// [`State::figure_look`](crate::State::figure_look) and
+    /// [`State::building_look`](crate::State::building_look) for how far he is.
     Work(Job),
 }
 
@@ -64,7 +72,10 @@ pub enum Note {
     RoadBuilt { player: u8, at: Pt },
     /// The road could not be built (any more).
     RoadFailed { player: u8, at: Pt },
-    Produced { building: ObjId, good: Good },
+    /// A worker has put something down at his flag.
+    Produced { player: u8, building: ObjId, good: Good },
+    /// A woodcutter or hunter found nothing to do. He goes on looking.
+    NothingToDo { building: ObjId },
     Defeated { player: u8 },
     /// The match is decided. A bit per player who won.
     Won { players: u32 },

@@ -195,7 +195,7 @@ impl War {
     }
 
     /// The next hit is the last one.
-    fn weaken(&mut self, soldier: ObjId) {
+    pub fn weaken(&mut self, soldier: ObjId) {
         self.state.soldier_mut(soldier).hit_points = 1;
     }
 }
@@ -915,6 +915,71 @@ fn roads_go_with_the_land() {
             assert_eq!(war.state.world.road(war.state.pos(flag), dir), crate::world::RoadLook::None);
         }
     }
+}
+
+/// What is to be drawn of a fight at the flag, from the first step to the last breath.
+#[test]
+fn a_fight_can_be_drawn() {
+    use crate::appearance::FightAct;
+    use crate::fights::{BLOW, DYING};
+    let mut war = war();
+    let [own, goal] = [war.tower[0], war.tower[1]];
+    war.station(own, 2, 4);
+    war.station_some(goal, 1, 0, true);
+    let building = war.state.building_look(goal).unwrap();
+    assert_eq!((building.soldiers, building.stopped, building.no_armor), (1, false, false));
+    assert_eq!(building.border, Some(crate::buildings::military::Border::Near));
+    war.attack(0, goal, 1, true).unwrap();
+    let attacker = war.leaving(own)[0];
+    assert!(war.state.figure_look(attacker).unwrap().inside);
+    let flag = war.state.flag_place(goal);
+    war.until(500, |s| fight_at(s, flag));
+    assert_eq!(war.state.building_look(goal).unwrap().soldiers, 0);
+    let fight = war.state.world.figures(flag)[0];
+    let first = war.state.fight_look(fight).unwrap();
+    let [left, right] = first.fighters.map(Option::unwrap);
+    assert_eq!((first.since, first.length), (war.state.now(), BLOW));
+    assert_eq!((left.act, left.player, left.job, left.armored), (FightAct::StepApart, 0, Job::General, false));
+    assert_eq!((right.act, right.player, right.job, right.armored), (FightAct::StepApart, 1, Job::Private, true));
+    let defender = war.defender(goal).unwrap();
+    for soldier in [attacker, defender] {
+        assert!(war.state.figure_look(soldier).unwrap().inside, "the fight is drawn instead");
+    }
+    let (mut parried, mut hits) = (0, 0);
+    let mut last = first.since;
+    loop {
+        run(&mut war.state, 1);
+        let look = war.state.fight_look(fight).unwrap();
+        if look.since == last {
+            continue;
+        }
+        assert_eq!(look.since, last + BLOW);
+        last = look.since;
+        match look.fighters {
+            [Some(left), Some(right)] => {
+                let (rank, other) = if left.act == FightAct::Attack { (4, right.act) } else { (0, left.act) };
+                match other {
+                    FightAct::Parry(way) => {
+                        assert!(way < 3);
+                        parried += 1;
+                    }
+                    FightAct::Hit { by } => {
+                        assert_eq!(by, rank);
+                        hits += 1;
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+            [left, right] => {
+                assert_eq!(left.or(right).unwrap().act, FightAct::Die);
+                assert_eq!(look.length, DYING);
+                break;
+            }
+        }
+    }
+    assert!(hits > u32::from(HIT_POINTS[0]) && parried > 0, "{hits} hits, {parried} parried");
+    run(&mut war.state, DYING);
+    assert!(war.state.fight_look(fight).is_none());
 }
 
 /// An attacker and a helper from the attacked building are about to meet.

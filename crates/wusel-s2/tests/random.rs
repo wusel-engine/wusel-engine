@@ -4,21 +4,25 @@
 //! consistent, and a game saved on the way has to go on like the one it was saved from.
 
 use wusel_s2::State;
+use wusel_s2::animals::Species;
 use wusel_s2::buildings::warehouse::{Item, Orders};
 use wusel_s2::commands::{Command, ShipOrder, TempleMode};
-use wusel_s2::data::{BuildingType, DISTRIBUTION, GOODS, Good, JOBS, Job, MILITARY_SCALE, Nation, TOOLS, TRANSPORT_GROUPS};
+use wusel_s2::data::{BUILDINGS, BuildingType, DISTRIBUTION, GOODS, Good, JOBS, Job, MILITARY_SCALE, Nation, TOOLS, TRANSPORT_GROUPS};
 use wusel_s2::geometry::{Dir, Pt, Size};
-use wusel_s2::ground::{Ground, LEVEL, Land, S2Ground, Surface};
+use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Surface};
 use wusel_s2::object::Kind;
 use wusel_s2::opening::build_near_headquarters;
 use wusel_s2::pacts::PactKind;
 use wusel_s2::rng::Rng;
-use wusel_s2::settings::{Exploration, OnCapture, Options, PlayerSetup, Settings, StartWares, Water};
+use wusel_s2::settings::{
+    Exploration, MineBehavior, MineFallback, OnCapture, Options, PlayerSetup, Settings, StartWares, Water,
+};
 
 const SIZE: Size = Size { w: 64, h: 64 };
 const PLAYERS: [Pt; 3] = [Pt { x: 12, y: 14 }, Pt { x: 32, y: 22 }, Pt { x: 50, y: 50 }];
 
-/// Hills, a mountain and lakes, all by chance.
+/// Hills, mountains and lakes, all by chance. Each headquarters has a small mountain nearby,
+/// and there is something under most nodes.
 fn land(dice: &mut Rng) -> S2Ground {
     let mut land = S2Ground::flat(SIZE, Surface::MEADOW);
     for surface in [Surface::WATER, Surface::MOUNTAIN, Surface::WATER, Surface::DESERT] {
@@ -30,6 +34,25 @@ fn land(dice: &mut Rng) -> S2Ground {
         for p in SIZE.around(center, radius) {
             land.set_around(p, surface);
         }
+    }
+    for hq in PLAYERS {
+        let center = SIZE.wrap(i32::from(hq.x) + 6, i32::from(hq.y) + dice.rand(5) as i32 - 2);
+        land.set_around(center, Surface::MOUNTAIN);
+        for p in SIZE.around(center, 2) {
+            land.set_around(p, Surface::MOUNTAIN);
+        }
+    }
+    const KINDS: [ResourceKind; 6] = [
+        ResourceKind::Iron,
+        ResourceKind::Gold,
+        ResourceKind::Coal,
+        ResourceKind::Granite,
+        ResourceKind::Water,
+        ResourceKind::Fish,
+    ];
+    for p in SIZE.points() {
+        let kind = KINDS[dice.rand(6) as usize];
+        land.set_resource(p, Resource::new(kind, dice.rand(4) as u8));
     }
     for _ in 0..40 {
         let top = SIZE.point(dice.rand(SIZE.count() as u32) as usize);
@@ -44,7 +67,33 @@ fn options(dice: &mut Rng) -> Options {
     Options {
         refund_quarters: dice.rand(5) as u8,
         refund_in_emergency: dice.rand(2) == 0,
-        water: [Water::Inexhaustible, Water::Exhaustible][dice.rand(2) as usize],
+        water: [Water::Inexhaustible, Water::Exhaustible, Water::Everywhere][dice.rand(3) as usize],
+        endless_fish: dice.rand(2) == 0,
+        mines: std::array::from_fn(|_| {
+            [
+                MineBehavior::Default,
+                MineBehavior::SlowExhaustion,
+                MineBehavior::Inexhaustible,
+                MineBehavior::WorksEverywhere,
+            ][dice.rand(4) as usize]
+        }),
+        mine_fallback: [
+            MineFallback::Nothing,
+            MineFallback::Granite25,
+            MineFallback::Granite50,
+            MineFallback::Granite100,
+            MineFallback::LowerGrade,
+        ][dice.rand(5) as usize],
+        idle_metalworks: dice.rand(2) == 0,
+        half_cost_weapons: dice.rand(2) == 0,
+        demolish_exhausted: dice.rand(3) == 0,
+        foresters_avoid_farms: dice.rand(2) == 0,
+        foresters_avoid_harbors: dice.rand(2) == 0,
+        forester_radius: [6, 4, 10][dice.rand(3) as usize],
+        woodcutter_radius: [6, 4, 10][dice.rand(3) as usize],
+        stonemason_radius: [8, 4, 12][dice.rand(3) as usize],
+        trees_per_animal: [20, 5][dice.rand(2) as usize],
+        sign_durability: [1, 10][dice.rand(2) as usize],
         manual_donkey_roads: dice.rand(2) == 0,
         tool_ordering: dice.rand(2) == 0,
         custom_build_order: dice.rand(2) == 0,
@@ -173,8 +222,12 @@ impl Player {
     fn other(&mut self, state: &State) -> Command {
         let at = self.building(state);
         match self.dice.rand(9) {
-            0 => Command::ShipyardMode { at, ships: true },
-            1 => Command::TempleMode { at, mode: TempleMode::Meat },
+            0 => Command::ShipyardMode { at, ships: self.often(50) },
+            1 => {
+                let mode =
+                    self.one(&[TempleMode::Random, TempleMode::IronOre, TempleMode::Coal, TempleMode::Stones]);
+                Command::TempleMode { at, mode }
+            }
             2 => Command::Attack { at: self.place(), soldiers: self.dice.rand(20), strong: true },
             3 => Command::TroopLimit { at, rank: self.dice.rand(6) as u8, count: self.dice.rand(12) },
             4 => Command::CoinsAllowed { at, on: self.often(50) },
@@ -228,8 +281,25 @@ fn sound(state: &State, seed: u64, last: &[(u32, u8, Command)]) {
     assert!(faults.is_empty(), "seed {seed}, frame {}: {faults:#?}\nafter {:#?}", state.now(), &last[from..]);
 }
 
+/// Collects the different things people are seen doing.
+fn watch(state: &State, seen: &mut Vec<String>) {
+    for (id, object) in state.objects() {
+        if let Kind::Figure(_) = object.kind
+            && let Some(doing) = state.figure_look(id).and_then(|look| look.doing)
+        {
+            let act = format!("{:?}", doing.act);
+            if !seen.contains(&act) {
+                seen.push(act);
+            }
+        }
+        if let Kind::Building(_) = object.kind {
+            assert!(state.building_look(id).is_some());
+        }
+    }
+}
+
 /// One match; answers with the number of orders that were carried out.
-fn play(seed: u64, frames: u32) -> u32 {
+fn play(seed: u64, frames: u32, seen: &mut Vec<String>) -> u32 {
     let mut dice = Rng::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let nations = [Nation::Romans, Nation::Vikings, Nation::Japanese];
     let settings = Settings {
@@ -246,12 +316,14 @@ fn play(seed: u64, frames: u32) -> u32 {
         let p = SIZE.point(dice.rand(SIZE.count() as u32) as usize);
         if state.world.object(p).is_none() && !state.world.is_water(p) {
             state.plant_tree(p, dice.rand(9) as u8, dice.rand(4) as u8);
+            state.spawn_animal(p, [Species::Deer, Species::Sheep, Species::Duck][dice.rand(3) as usize]);
         }
     }
     let mut players = [0, 1, 2].map(|number| Player { number, dice: Rng::new(seed * 7 + u64::from(number) + 1) });
     for number in 0..3 {
-        for typ in [BuildingType::Woodcutter, BuildingType::Storehouse, BuildingType::Sawmill] {
-            build_near_headquarters(&mut state, number, typ);
+        // Something of everything, other things in every match.
+        for _ in 0..8 {
+            build_near_headquarters(&mut state, number, BuildingType::ALL[dice.rand(BUILDINGS as u32) as usize]);
         }
     }
     let mut last = Vec::new();
@@ -273,6 +345,7 @@ fn play(seed: u64, frames: u32) -> u32 {
         twin.step();
         state.take_notes();
         if frame % 20 == 0 {
+            watch(&state, seen);
             sound(&state, seed, &last);
         }
         if frame % 500 == 499 {
@@ -292,11 +365,13 @@ fn number(name: &str, usual: u64) -> u64 {
 /// tests takes a quarter.
 fn plays(part: u64) {
     let (first, seeds) = (number("WUSEL_S2_FIRST", 1), number("WUSEL_S2_SEEDS", 16));
-    let frames = number("WUSEL_S2_FRAMES", 4000) as u32;
-    let mut done = Vec::new();
+    let frames = number("WUSEL_S2_FRAMES", 6000) as u32;
+    let (mut done, mut seen) = (Vec::new(), Vec::new());
     for seed in (first..first + seeds).filter(|s| s % 4 == part) {
-        done.push(play(seed, frames));
+        done.push(play(seed, frames, &mut seen));
     }
+    println!("seen: {}", seen.join(", "));
+    assert!(seen.len() >= 5, "hardly anybody works: {seen:?}");
     // Some give up early, but not all of them.
     let enough = done.iter().filter(|&&n| n > frames / 100).count();
     assert!(enough * 2 >= done.len(), "hardly anything happens: {done:?}");

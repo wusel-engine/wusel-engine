@@ -12,7 +12,7 @@
 use super::Role;
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, Good, Job};
+use crate::data::{BuildingType, Good, Job, Tool};
 use crate::geometry::{Dir, Pt};
 use crate::notes::Note;
 use crate::object::Kind;
@@ -40,6 +40,38 @@ pub enum WorkState {
     /// On the way to a tree, a field, …
     ToWorkplace,
     Return,
+    /// Hunter: after the animal.
+    Chasing,
+    ToShootingPlace,
+    WaitingForAnimal,
+    Shooting,
+    ToCadaver,
+    Eviscerating,
+    /// Skinner: to what a hunter has left, and at it.
+    ToCarcass,
+    Skinning,
+}
+
+/// What a worker keeps in mind for his trade.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Task {
+    /// The node outside he works at or is going to. It is reserved. A hunter keeps the place
+    /// he shoots from here, which is not.
+    pub(crate) place: Option<Pt>,
+    /// There is something to take at `place`; otherwise he plants or builds.
+    pub harvest: bool,
+    /// Where a fisher or hunter turns.
+    pub look: Option<Dir>,
+    /// The fisher has something on the hook.
+    pub caught: bool,
+    /// What the charburner brings to the pile.
+    pub load: Option<Good>,
+    /// What a hunter or skinner is after.
+    pub animal: Option<ObjId>,
+    /// The armourer makes swords and shields by turns.
+    pub shield_next: bool,
+    /// What the metalworker is making.
+    pub tool: Option<Tool>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -48,11 +80,29 @@ pub struct Worker {
     pub building: Option<ObjId>,
     /// What he carries, or keeps until the flag has room.
     pub ware: Option<Good>,
+    pub task: Task,
+}
+
+impl Worker {
+    /// He does not belong to a building any more.
+    fn forget(&mut self) {
+        *self = Self { state: WorkState::OnTheWay, building: None, ware: None, task: Task::default() };
+    }
+
+    /// The node this worker has reserved.
+    pub(crate) fn reserves(&self) -> Option<Pt> {
+        self.task.place.filter(|_| matches!(self.state, WorkState::ToWorkplace | WorkState::Working))
+    }
 }
 
 impl State {
     pub(crate) fn new_building_worker(&mut self, job: Job, pos: Pt, player: u8, building: ObjId) -> ObjId {
-        let role = Role::Worker(Worker { state: WorkState::OnTheWay, building: Some(building), ware: None });
+        let role = Role::Worker(Worker {
+            state: WorkState::OnTheWay,
+            building: Some(building),
+            ware: None,
+            task: Task::default(),
+        });
         self.new_figure(job, pos, player, Some(building), role)
     }
 
@@ -72,7 +122,7 @@ impl State {
         }
     }
 
-    pub(super) fn worker_goal_reached(&mut self, id: ObjId) {
+    pub(crate) fn worker_goal_reached(&mut self, id: ObjId) {
         let Some(building) = self.worker(id).building else { return };
         // It stood open until he came.
         self.close_door(building);
@@ -114,7 +164,7 @@ impl State {
             self.recalc_ware_route(ware);
             self.add_ware_to_flag(flag, ware);
             self.count_produced(player, good.counted());
-            self.note(Note::Produced { building, good });
+            self.note(Note::Produced { player, building, good });
             self.worker_mut(id).ware = None;
         }
         self.start_walking(id, Dir::NW);
@@ -131,6 +181,9 @@ impl State {
             self.walk_mut(id).timer = Some(timer);
             self.worker_mut(id).state = WorkState::Pause;
             self.usual_stops_idling(building);
+        } else if self.building(building).typ == BuildingType::Skinner {
+            // Without pigs he may still find something outside.
+            self.pause_again(id, building);
         } else {
             self.worker_mut(id).state = WorkState::WaitForGoods;
             self.usual_starts_idling(building);
@@ -165,7 +218,9 @@ impl State {
     }
 
     pub(super) fn worker_abrogate(&mut self, id: ObjId) {
-        if let Some(building) = self.worker_mut(id).building.take() {
+        let building = self.worker(id).building;
+        self.worker_mut(id).forget();
+        if let Some(building) = building {
             self.usual_worker_lost(building);
         }
     }
@@ -188,8 +243,7 @@ impl State {
         if let Some(Kind::Figure(figure)) = self.objects.get_mut(id).map(|o| &mut o.kind)
             && let Role::Worker(worker) = &mut figure.role
         {
-            worker.state = WorkState::OnTheWay;
-            worker.building = None;
+            worker.forget();
         }
     }
 }

@@ -16,8 +16,8 @@
 //! | [`Role::Carrier`] | [`carrier`]: people, donkeys and boats on roads |
 //! | [`Role::WarehouseWorker`] | [`warehouse_worker`]: between a warehouse and its flag |
 //! | [`Role::Builder`], [`Role::Planner`] | [`builder`], [`planner`]: on building sites |
-//! | [`Role::Worker`] | [`worker`] common part, [`work`] the work itself (part 2a) |
-//! | [`Role::FlagWorker`] | [`flag_worker`]: geologist and scout (part 2a) |
+//! | [`Role::Worker`] | [`worker`] common part; [`work`] inside, [`outside`], [`hunter`] |
+//! | [`Role::FlagWorker`] | [`flag_worker`]: geologist and scout |
 //! | [`Role::Soldier`] | [`soldier`], [`attacker`], [`defender`] |
 
 pub mod attacker;
@@ -25,7 +25,10 @@ pub mod builder;
 pub mod carrier;
 pub mod defender;
 pub mod flag_worker;
+pub mod hunter;
+pub mod outside;
 pub mod planner;
+pub mod shipwright;
 pub mod soldier;
 pub mod warehouse_worker;
 pub mod work;
@@ -703,7 +706,6 @@ impl State {
             Role::Carrier(_) => self.carrier_event(id),
             Role::Builder(_) => self.builder_event(id),
             Role::Planner(_) => self.planner_event(id),
-            Role::Worker(_) if self.is_at_catapult(id) => self.catapult_event(id),
             Role::Worker(_) => self.work_event(id, event),
             Role::FlagWorker(_) => self.flag_worker_event(id, event),
             Role::Soldier(_) => self.soldier_event(id, event),
