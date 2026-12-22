@@ -27,6 +27,7 @@ game from the player's own installation.
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
 | `crates/wusel-looks` | Looks: one game's graphics for another game's rules (so far Settlers IV for Settlers II), with the table of what corresponds to what |
 | `crates/wusel-ui-s2` | The original in-game interface of Settlers II, for one player or a split screen. `s2-ui` renders its windows |
+| `crates/wusel-ui-s3` | The original in-game interface of Settlers III: side panel with all pages, for one player or a split screen. `s3-ui` renders its pages |
 | `crates/wusel-input` | Keyboard, mice, touch and controllers for up to twelve people: devices, who plays with which, actions and their keys, button pictures. Knows no game |
 | `crates/wusel-engine` | The game client (window, menus, rendering, sound, input) |
 | `crates/wusel-tool` | `wusel-tool`: inspect and export the game's files |

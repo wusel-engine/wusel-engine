@@ -33,9 +33,10 @@ graphics file and `.lib` archive layouts) are ported from Settlers.ts by Thomas 
 subset of Noto Sans SC, Copyright 2014-2021 Adobe; see
 `assets/fonts/NotoSansSC-OFL.txt` for the subset's origin and the licence.
 
-## Liberation Sans — SIL Open Font License 1.1
+## Liberation Sans and Serif — SIL Open Font License 1.1
 
-`assets/fonts/LiberationSans-*.ttf` (the menus' and the interface's text)
+`assets/fonts/LiberationSans-*.ttf` (the menus' and the interface's text) and
+`crates/wusel-ui-s3/fonts/LiberationSerif-Regular.ttf` (Settlers III's interface)
 are the Liberation fonts, Copyright 2012 Red Hat, Inc.; see
 `assets/fonts/LICENSE` for the licence.
 
@@ -68,7 +69,8 @@ their header. The data files themselves are not part of this repository.
 `crates/wusel-formats-s3` (readers for the Settlers III files, the tables of what is where
 in them and `data/movables*.txt`) and `crates/wusel-view-s3` (`grid.rs`, `minimap.rs`, `s3look.rs`,
 `things.rs`, `ground.wgsl`, `data/building-places.txt`) and `crates/wusel-s3` (the rules, with
-`data/buildings-*.txt`) and `crates/wusel-map/src/rings.rs` are largely ported from JSettlers,
+`data/buildings-*.txt`), `crates/wusel-ui-s3` (the pages, their places and pictures) and
+`crates/wusel-map/src/rings.rs` are largely ported from JSettlers,
 https://github.com/paulwedeck/settlers-remake (commit 6ad8c4230a4a). Ported files say so
 in their header.
 

@@ -1,0 +1,153 @@
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+// Copyright (c) 2015 - 2018
+// The original is under the MIT License, see LICENSE-JSETTLERS.
+
+//! Pages about goods: stock, tools and weapons, distribution, transport and
+//! production over time.
+
+use super::{CHOSEN, Ctx, Page};
+use crate::{
+    game::{Action, Good, Setting},
+    geom::rect,
+    item::{Act, Item, Kind, button, text, title},
+    kinds::{GOODS, SHARED, TOOLS, WEAPONS, is_made_by, select_text},
+    layout::Sheet,
+    look::Font,
+};
+
+pub fn stock(cx: &Ctx) -> Sheet {
+    let mut s = Sheet::new(cx.t(254));
+    for (r, row) in GOODS.chunks(6).enumerate() {
+        let g = s.group(7, 39 + 36 * r as i32, 144, 36);
+        for (i, &good) in row.iter().enumerate() {
+            let x = 24 * i as i32;
+            g.add(Item::new(rect(x, 0, 24, 24), Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good)));
+            g.add(text(rect(x, 24, 24, 12), cx.game.stock(good).to_string()));
+        }
+    }
+    s
+}
+
+/// Tools and weapons: how many are wanted at once, and how often each is made
+/// otherwise.
+pub fn tools(cx: &Ctx) -> Sheet {
+    let mut s = Sheet::new(cx.t(235));
+    let row = |s: &mut Sheet, y: i32, good: Good| {
+        let g = s.group(7, y, if cx.small { 180 } else { 144 }, 24);
+        let (ordered, share) = cx.game.production(good);
+        let ordered = cx.now(Setting::Ordered(good), ordered as u16);
+        let share = cx.now(Setting::Production(good), share as u16);
+        g.add(Item::new(rect(0, 0, 24, 24), Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good)));
+        g.add(text(rect(25, 4, 24, 16), ordered.to_string()).number(Setting::Ordered(good), ordered));
+        cx.arrows(&mut g.items, (50, 0), cx.good_tip(good), Setting::Ordered(good), ordered, 1);
+        let bar = Kind::Bar { value: share as u8, setting: Setting::Production(good) };
+        let at = rect(if cx.small { 106 } else { 72 }, 4, 72, 16);
+        g.add(Item::new(at, bar).tip(cx.good_tip(good)));
+    };
+    for (i, good) in TOOLS.into_iter().enumerate() {
+        row(&mut s, 23 + 24 * i as i32, good);
+    }
+    s.group(0, 191, 157, 20).add(title(rect(0, 0, 157, 20), cx.t(236)));
+    for (i, good) in WEAPONS.into_iter().enumerate() {
+        row(&mut s, 211 + 24 * i as i32, good);
+    }
+    s
+}
+
+/// Which buildings get how much of a good.
+pub fn shares(cx: &Ctx) -> Sheet {
+    let mut s = Sheet::new(cx.t(249));
+    let goods: Vec<Good> = SHARED.into_iter().filter(|g| !cx.game.shares(*g).is_empty()).collect();
+    let chosen = cx.state.good(Page::Shares).filter(|g| goods.contains(g)).or(goods.first().copied());
+    let count = goods.len().max(1) as i32;
+    let step = (254 / count).min(28);
+    let place = |i: i32| if cx.small { rect(28 * (i % 6), 28 * (i / 6), 24, 24) } else { rect(0, step * i, 24, 24) };
+    let g = s.group(6, 33, if cx.small { 164 } else { 24 }, if cx.small { (count + 5) / 6 * 28 } else { 255 });
+    for (i, &good) in goods.iter().enumerate() {
+        let tip = select_text(good).map_or("", |n| cx.t(n));
+        let b = button(place(i as i32), cx.good_pic(good), tip, Act::Good(good));
+        g.add(b.mark_if(Some(good) == chosen, cx.gui(CHOSEN)));
+    }
+    let Some(good) = chosen else { return s };
+    let now = |(house, share): (_, u8)| (house, cx.now(Setting::Share(good, house), share as u16) as u32);
+    let shares: Vec<_> = cx.game.shares(good).into_iter().map(now).collect();
+    let sum = shares.iter().map(|s| s.1).sum::<u32>().max(1);
+    let step = (254 / shares.len().max(1) as i32).min(44);
+    for (i, &(house, share)) in shares.iter().enumerate() {
+        let g = s.group(38, 32 + step * i as i32, 121, 38);
+        g.column = i == 0;
+        let name = cx.t(house.name(cx.game.people()));
+        g.add(text(rect(0, 0, 121, 17), name).left());
+        g.add(text(rect(3, 20, 37, 16), format!("{}%", (share * 100 + sum / 2) / sum)).left());
+        let setting = Setting::Share(good, house);
+        g.add(Item::new(rect(41, 20, 72, 16), Kind::Bar { value: share as u8, setting }).tip(name));
+    }
+    s
+}
+
+/// Which goods the carriers take first: a chain of goods, winding down the
+/// page. A dot tells whether stores take the good.
+pub fn transport(cx: &Ctx) -> Sheet {
+    const COLUMNS: usize = 6;
+    let mut s = Sheet::new(cx.t(237));
+    let goods = match &cx.state.order {
+        Some((order, _)) => order.clone(),
+        None => cx.game.transport(),
+    };
+    let at = cx.state.good(Page::Transport).and_then(|g| goods.iter().position(|o| *o == g)).unwrap_or(0);
+    let rows = goods.len().div_ceil(COLUMNS).max(1) as i32;
+    let high = (222 / rows).min(44);
+    for (r, row) in goods.chunks(COLUMNS).enumerate() {
+        let g = s.group(7, 23 + high * r as i32, 144, high);
+        for (i, &good) in row.iter().enumerate() {
+            let column = if r % 2 == 0 { i } else { COLUMNS - 1 - i } as i32;
+            let y = i as i32 * (high - 24) / (COLUMNS as i32 - 1);
+            let act = Act::Good(good);
+            let b = button(rect(24 * column, y, 24, 24), cx.good_pic(good), cx.good_tip(good), act);
+            let chosen = r * COLUMNS + i == at;
+            g.add(b.mark_if(chosen, cx.gui(CHOSEN)).dot(cx.dot(cx.game.is_stored(good))));
+        }
+    }
+    let g = s.group(3, 255, 152, 24);
+    let last = goods.len().saturating_sub(1);
+    if let Some(&good) = goods.get(at) {
+        for (x, pic, tip, on) in [(0, 213, 97, true), (24, 216, 98, false)] {
+            let act = Act::Game(Action::SetStored { store: None, good, on });
+            let same = cx.game.is_stored(good) == on;
+            g.add(button(rect(x, 0, 24, 24), cx.gui(pic), cx.t(tip), act).off_if(same));
+        }
+    }
+    let moves = [(219, 99, 0), (225, 100, at.saturating_sub(1)), (228, 101, (at + 1).min(last)), (222, 102, last)];
+    for (i, (pic, tip, to)) in moves.into_iter().enumerate() {
+        let mut order = goods.clone();
+        if at < order.len() {
+            let good = order.remove(at);
+            order.insert(to, good);
+        }
+        let act = Act::Order(order);
+        g.add(button(rect(56 + 24 * i as i32, 0, 24, 24), cx.gui(pic), cx.t(tip), act).off_if(to == at));
+    }
+    s
+}
+
+/// How many of a good were made in the last hour.
+pub fn output(cx: &Ctx) -> Sheet {
+    let mut s = Sheet::new(cx.t(337));
+    let chosen = cx.state.good(Page::Output).unwrap_or(GOODS[0]);
+    let values = cx.game.produced(chosen);
+    s.group(12, 20, 133, 121).add(Item::new(rect(0, 0, 133, 121), Kind::Chart { values }));
+    let g = s.group(7, 144, 144, 144);
+    for (i, good) in GOODS.into_iter().enumerate() {
+        let at = rect(24 * (i as i32 % 6), 24 * (i as i32 / 6), 24, 24);
+        let b = button(at, cx.good_pic(good), cx.good_tip(good), Act::Good(good));
+        g.add(b.mark_if(good == chosen, cx.gui(CHOSEN)).dark_if(!is_made_by(good, cx.game.people())));
+    }
+    s
+}
+
+/// A good with a number below, in the middle of a row of `count`; for the
+/// pages of buildings and ships.
+pub(super) fn counted(cx: &Ctx, good: Good, amount: u32, x: i32) -> [Item; 2] {
+    let pic = Item::new(rect(x, 0, 24, 24), Kind::Pic { pic: cx.good_pic(good) }).tip(cx.good_tip(good));
+    [pic, text(rect(x - 3, 25, 30, 15), amount.to_string()).font(Font::Text)]
+}

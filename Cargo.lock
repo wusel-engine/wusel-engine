@@ -4626,6 +4626,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-ui-s3"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "encoding_rs",
+ "fontdue",
+ "wgpu",
+ "wusel-formats-s3",
+ "wusel-gpu",
+]
+
+[[package]]
 name = "wusel-view-s2"
 version = "0.3.0"
 dependencies = [
