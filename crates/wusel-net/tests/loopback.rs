@@ -9,6 +9,7 @@ fn rules() -> std::sync::Arc<wusel_game::rules::Rules> {
     .clone()
 }
 use wusel_game::game::{Command, Game};
+use wusel_match::setup::MapData;
 use wusel_match::Match;
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::loopback::{Endpoint, Hub};
@@ -208,7 +209,7 @@ fn lobby_then_synchronized_start() {
     // everybody told the host which games they have
     assert!(!st.problems().iter().any(|p| matches!(p, Problem::Files { .. })), "{:?}", st.problems());
     // start
-    let game = lobby.setup.begin_s4(&map, None, &rules().into()).unwrap();
+    let game = lobby.setup.begin(&MapData::S4(Box::new(map)), None, &rules().into(), 0).unwrap();
     let mut host = lobby.start(game, 2);
     for _ in 0..400 {
         hub.borrow_mut().advance(10);
@@ -844,7 +845,7 @@ fn coop_campaign_lobby() {
     assert!(st.campaign && st.shared);
     assert_eq!(st.at(1).count(), 3);
     assert!(gs.iter().all(|g| g.player == 1));
-    let game = lobby.setup.begin_s4(&map, Some(&path), &sp.clone().into()).unwrap();
+    let game = lobby.setup.begin(&MapData::S4(Box::new(map)), Some(&path), &sp.clone().into(), 0).unwrap();
     let mut host = lobby.start(game, 2);
     for _ in 0..600 {
         hub.borrow_mut().advance(10);
@@ -1071,7 +1072,7 @@ fn several_people_at_each_machine() {
         guests.iter_mut().for_each(|g| g.poll());
     }
     assert_eq!(guests[0].players, mine);
-    let game = lobby.setup.begin_s4(&map, None, &rules().into()).unwrap();
+    let game = lobby.setup.begin(&MapData::S4(Box::new(map)), None, &rules().into(), 0).unwrap();
     let mut host = lobby.start(game, 2);
     host.identity = Some("host".into());
     let run = |host: &mut Host<Endpoint>, guests: &mut [GuestSession<Endpoint>], ms: u32| {

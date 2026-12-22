@@ -143,8 +143,9 @@ impl Play {
             return;
         }
         self.autosave = Some(m.tick() + period);
-        let (m, path) = (m.clone(), savegame::path_for("autosave").with_extension(savegame::MATCH_EXT));
-        std::thread::spawn(move || match savegame::save_match(&path, &m) {
+        let (m, crew) = (m.clone(), self.session.crew_memory());
+        let path = savegame::path_for("autosave").with_extension(savegame::MATCH_EXT);
+        std::thread::spawn(move || match savegame::save_match(&path, &m, &crew) {
             Ok(()) => {
                 log::info!("autosaved {}", path.display());
                 crate::platform::get().saved(&path);
@@ -257,10 +258,10 @@ impl Play {
     }
 
     /// Another match in place of the running one (a savegame).
-    pub fn replace(&mut self, m: Match) -> bool {
-        let Session::Local { game, pending, .. } = &mut self.session else { return false };
-        **game = m;
-        pending.clear();
+    pub fn replace(&mut self, saved: savegame::Loaded) -> bool {
+        if !self.session.replace(saved) {
+            return false;
+        }
         self.acc = 0.0;
         self.autosave = None;
         self.record();

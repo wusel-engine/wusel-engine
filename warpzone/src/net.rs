@@ -234,14 +234,8 @@ pub fn host(map_path: &std::path::Path, rules: Arc<Rules>) -> Result<(Session, u
     let players = map.players()?.len().max(1) as u8;
     let mut game = Game::from_map(&map, rules)?;
     game.tweaks = wusel_engine::options::tweaks();
-    // WUSEL_AI_SEATS="3:2,4:1": computer players (seat:level), for testing
-    for seat in std::env::var("WUSEL_AI_SEATS").unwrap_or_default().split(',') {
-        if let Some((p, l)) = seat.split_once(':') {
-            if let (Ok(p), Ok(l)) = (p.trim().parse(), l.trim().parse()) {
-                game.set_ai(p, l);
-            }
-        }
-    }
+    let mut game = wusel_match::Match::from(game);
+    wusel_engine::seat_computers(&mut game);
     let mut t = transport()?;
     login(&mut t)?;
     let name = map_path
@@ -324,7 +318,8 @@ pub fn join(code: &str, rules: Arc<Rules>) -> Result<(Session, u32)> {
 /// Host a saved network game again (`.s4mp`): the players get their seats
 /// back when they join with the new room code; it starts paused.
 pub fn host_resume(path: &std::path::Path, rules: Arc<Rules>) -> Result<(Session, u32)> {
-    let (game, texture_set, roster) = wusel_engine::savegame::load_network(path, rules)?;
+    let (saved, roster) = wusel_engine::savegame::load_network(path, rules)?;
+    let texture_set = saved.texture_set;
     let mut t = transport()?;
     login(&mut t)?;
     let seats = (roster.seats.len() + roster.free.len() + 1) as u32;
@@ -340,7 +335,8 @@ pub fn host_resume(path: &std::path::Path, rules: Arc<Rules>) -> Result<(Session
     });
     let me = t.client.account();
     let id = me.as_ref().map(|a| a.id.to_string());
-    let mut host = Host::resume(Box::new(t) as DynLink, game, &roster, id.as_deref());
+    let mut host = Host::resume(Box::new(t) as DynLink, saved.game, &roster, id.as_deref());
+    host.crew = saved.crew;
     if let Some(me) = me {
         host.name = me.username;
     }
@@ -670,7 +666,7 @@ pub fn ranked(
         meta.insert("map".to_string(), name);
         wz_of(&mut lobby.transport).client.set_metadata(meta);
         wz_of(&mut lobby.transport).client.set_closed(true);
-        let mut game = lobby.setup.begin_s4(&map, None, &rules.into()).map_err(anyhow::Error::msg)?;
+        let mut game = lobby.setup.begin(&wusel_match::setup::MapData::S4(Box::new(map)), None, &rules.into(), 0).map_err(anyhow::Error::msg)?;
         if let Some(g) = game.s4_mut() {
             g.tweaks = wusel_engine::options::tweaks();
         }

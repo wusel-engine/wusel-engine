@@ -10,6 +10,7 @@ pub mod fps;
 pub mod replay;
 pub mod audio;
 pub mod campaign;
+pub mod computers;
 pub mod crash;
 pub mod cursor;
 pub mod game_flow;
@@ -581,7 +582,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
                     return online::provider().host_replay(r);
                 }
                 let ts = r.texture_set;
-                return Ok((session::Session::Local { game: Box::new(r.game), pending: Vec::new(), me: r.me }, ts));
+                return Ok((session::Session::local(r.game, r.me), ts));
             }
         }
         let ts = v.texture_set;
@@ -606,7 +607,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
         return online::provider().host(&args.map, rules);
     }
     if let Some(path) = &args.load {
-        let (game, texture_set) = match savegame::load(path, rules.clone()) {
+        let saved = match savegame::load(path, rules.clone()) {
             Ok(g) => g,
             Err(e) if args.resume => {
                 log::warn!("resuming: {e:#}; starting anew");
@@ -616,14 +617,8 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
             }
             Err(e) => return Err(e),
         };
-        return Ok((
-            session::Session::Local {
-                game: Box::new(game.into()),
-                pending: Vec::new(),
-                me: 1,
-            },
-            texture_set,
-        ));
+        let texture_set = saved.texture_set;
+        return Ok((session::Session::loaded(saved, 1), texture_set));
     }
     if let Some(l) = &args.start_launch {
         platform::get().game_started(Some(l));
@@ -656,7 +651,7 @@ fn other_match(args: &Args) -> Result<Option<session::Session>> {
     use wusel_match::setup::{Device, MapData, Setup, Wish};
     if let Some(path) = &args.load {
         return match savegame::is_match(path) {
-            true => Ok(Some(session::Session::local(savegame::load_match(path)?, 1))),
+            true => Ok(Some(session::Session::loaded(savegame::load_match(path)?, 1))),
             false => Ok(None),
         };
     }
@@ -755,14 +750,16 @@ pub fn launch_game(
     }
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
     game.tweaks = options::tweaks();
-    Ok((
-        session::Session::Local {
-            game: Box::new(game.into()),
-            pending: Vec::new(),
-            me: 1,
-        },
-        texture_set,
-    ))
+    Ok((session::Session::local(game.into(), 1), texture_set))
+}
+
+/// `WUSEL_AI_SEATS="1:2,2:lazy:1"`: computer players for tests, see
+/// [`wusel_match::ai::seats_from_text`].
+pub fn seat_computers(m: &mut wusel_match::Match) {
+    let text = std::env::var("WUSEL_AI_SEATS").unwrap_or_default();
+    for (player, computer) in wusel_match::ai::seats_from_text(&text, m) {
+        m.set_computer(player, Some(computer));
+    }
 }
 
 /// Buildings offered by the debug build key.
@@ -1658,12 +1655,12 @@ impl ApplicationHandler for App {
                     PhysicalKey::Code(KeyCode::KeyH) => r.scene.as_mut().unwrap().stop_vehicles(),
                     PhysicalKey::Code(KeyCode::F9) => {
                         let path = paths::saves_dir().join("quicksave.s4save");
-                        if let Some(game) = r.scene.as_mut().unwrap().session.game_mut() {
-                            match savegame::load(&path, game.rules()) {
-                                Ok((g, _)) => {
-                                    *game = g;
+                        let sc = r.scene.as_mut().unwrap();
+                        if let Some(rules) = sc.session.game_mut().map(|g| g.rules()) {
+                            match savegame::load(&path, rules) {
+                                Ok(saved) => {
+                                    sc.session.replace(saved);
                                     log::info!("loaded {}", path.display());
-                                    let sc = r.scene.as_mut().unwrap();
                                     sc.flow = Default::default();
                                     sc.init_flow(None);
                                 }
@@ -1951,15 +1948,15 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
         table::Out::Save(name) => {
             let path = savegame::path_for(&name).with_extension(savegame::MATCH_EXT);
             let name = savegame::display_name(&path);
-            savegame::save_match(&path, t.session.running())
+            savegame::save_match(&path, t.session.running(), &t.session.crew_memory())
                 .map(|()| tr!("game-saved", name = name.as_str()))
                 .map_err(|e| tr!("game-save-failed", error = format!("{e:#}").as_str()))
         }
         table::Out::Load(path) => match savegame::load_match(&path) {
             // the screen belongs to the game: another one needs a new table
-            Ok(m) if m.games() != t.session.running().games() && !t.session.is_multiplayer() => {
+            Ok(m) if m.game.games() != t.session.running().games() && !t.session.is_multiplayer() => {
                 let me = t.seats.first().and_then(|s| s.player).unwrap_or(1);
-                return start_table(r, session::Session::local(m, me), &savegame::display_name(&path), Vec::new());
+                return start_table(r, session::Session::loaded(m, me), &savegame::display_name(&path), Vec::new());
             }
             Ok(m) => match t.replace(m) {
                 true => return,
@@ -2491,14 +2488,8 @@ pub fn run() -> Result<()> {
         // WUSEL_AI_SEATS="1:2,2:2" (seat:level) in a local game too, and
         // WUSEL_SAVE_AT=<seconds>:<file>: a savegame then (busy late-game saves
         // for frame-time checks on devices: `--load` it there)
-        if let Some(g) = session.game_mut() {
-            for seat in std::env::var("WUSEL_AI_SEATS").unwrap_or_default().split(',') {
-                if let Some((p, l)) = seat.split_once(':') {
-                    if let (Ok(p), Ok(l)) = (p.trim().parse(), l.trim().parse()) {
-                        g.set_ai(p, l);
-                    }
-                }
-            }
+        if let session::Session::Local { game: g, .. } = &mut session {
+            seat_computers(g);
         }
         let mut save_at = std::env::var("WUSEL_SAVE_AT").ok().and_then(|v| {
             let (t, f) = v.split_once(':')?;
@@ -2560,7 +2551,7 @@ pub fn run() -> Result<()> {
                 let (_, f) = net_save.take().unwrap();
                 if let Some(roster) = session.roster() {
                     let g = session.game();
-                    savegame::save_network(&f, g, 2, &roster)?;
+                    savegame::save_network(&f, session.running(), &session.crew_memory(), 2, &roster)?;
                     println!(
                         "saved {} at tick {} hash {:016x}",
                         f.display(),
@@ -2572,7 +2563,7 @@ pub fn run() -> Result<()> {
             if save_at.as_ref().is_some_and(|(t, _)| now >= *t) {
                 let (_, f) = save_at.take().unwrap();
                 let g = session.game();
-                savegame::save(&f, g, texture_set)?;
+                savegame::save(&f, session.running(), &session.crew_memory(), texture_set)?;
                 println!("saved {} at tick {}", f.display(), g.tick);
             }
             if soak && now >= next_soak {
@@ -2833,11 +2824,7 @@ fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
         return true;
     }
     let ts = res.texture_set;
-    let session = session::Session::Local {
-        game: Box::new(res.game),
-        pending: Vec::new(),
-        me: res.me,
-    };
+    let session = session::Session::local(res.game, res.me);
     if let Some(sc) = r.scene.as_mut() {
         sc.audio.stop_music();
     }
@@ -2867,9 +2854,9 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
     if sc.autosave_due() {
         // written in the background (compressing takes a moment)
         let path = savegame::path_for("autosave");
-        let (game, ts) = (sc.game().clone(), sc.texture_set);
+        let (game, crew, ts) = (sc.session.running().clone(), sc.session.crew_memory(), sc.texture_set);
         let local = sc.session.roster().is_none();
-        std::thread::spawn(move || match savegame::save(&path, &game, ts) {
+        std::thread::spawn(move || match savegame::save(&path, &game, &crew, ts) {
             Ok(()) => {
                 log::info!("autosaved {}", path.display());
                 if local {
@@ -2899,7 +2886,7 @@ pub fn quick_save(r: &mut Running) {
     if let Some(roster) = sc.session.roster() {
         // network game: a save any of its players can host again
         let path = savegame::network_dir().join("quicksave.s4mp");
-        match savegame::save_network(&path, sc.game(), sc.texture_set, &roster) {
+        match savegame::save_network(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &roster) {
             Ok(()) => log::info!("saved {}", path.display()),
             Err(e) => log::warn!("save failed: {e:#}"),
         }
@@ -2916,9 +2903,9 @@ pub fn save_as(r: &mut Running, name: &str) {
         // network game: with its seats, resumable by any of its players
         Some(roster) => {
             let p = savegame::network_dir().join(path.with_extension("s4mp").file_name().unwrap());
-            savegame::save_network(&p, sc.game(), sc.texture_set, &roster)
+            savegame::save_network(&p, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &roster)
         }
-        None => savegame::save(&path, sc.game(), sc.texture_set),
+        None => savegame::save(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set),
     };
     let msg = match result {
         Ok(()) => {
@@ -2940,7 +2927,7 @@ pub fn save_as(r: &mut Running, name: &str) {
 /// Replace the running local game by a savegame.
 fn load_into(r: &mut Running, path: &std::path::Path) {
     let Some(sc) = r.scene.as_mut() else { return };
-    let Some(game) = sc.session.game_mut() else {
+    let Some(rules) = sc.session.game_mut().map(|g| g.rules()) else {
         sc.ui.push_message(
             tr!("game-load-network"),
             None,
@@ -2948,9 +2935,9 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
         );
         return;
     };
-    match savegame::load(path, game.rules()) {
-        Ok((g, _)) => {
-            *game = g;
+    match savegame::load(path, rules) {
+        Ok(saved) => {
+            sc.session.replace(saved);
             log::info!("loaded {}", path.display());
             sc.flow = Default::default();
             sc.ui.script = Default::default();
@@ -3262,7 +3249,7 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
                 }
                 menu::MenuAction::Started(..) | menu::MenuAction::Host(_) => unreachable!(),
                 menu::MenuAction::Load(p) => {
-                    let (g, ts) = match savegame::load(p, rules.clone()) {
+                    let g = match savegame::load(p, rules.clone()) {
                         Ok(g) => g,
                         // a game the platform resumes: start anew instead
                         Err(e) => match platform::get().resume_failed() {
@@ -3274,14 +3261,8 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
                             None => return Err(e),
                         },
                     };
-                    (
-                        session::Session::Local {
-                            game: Box::new(g.into()),
-                            pending: Vec::new(),
-                            me: 1,
-                        },
-                        ts,
-                    )
+                    let ts = g.texture_set;
+                    (session::Session::loaded(g, 1), ts)
                 }
                 menu::MenuAction::Exit
                 | menu::MenuAction::Download(_)
@@ -3770,7 +3751,7 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
         Some(ui::UiEvent::FindSettler(t, m)) => scene.find_settlers(t, m),
         Some(ui::UiEvent::SaveAs(name)) => {
             let path = savegame::path_for(&name);
-            match savegame::save(&path, scene.game(), scene.texture_set) {
+            match savegame::save(&path, scene.session.running(), &scene.session.crew_memory(), scene.texture_set) {
                 Ok(()) => scene
                     .ui
                     .push_message(tr!("game-saved", name = name.as_str()), None, false),

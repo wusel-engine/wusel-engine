@@ -135,7 +135,7 @@ pub trait Platform: Send + Sync {
     }
     /// A hosted network game starts: map, seats (team, computer level),
     /// start resources, the host's tribe and the number of humans.
-    fn network_game(&self, _map: &std::path::Path, _seats: &[(u8, u8)], _resources: u8, _tribe: u8, _humans: usize) {}
+    fn network_game(&self, _map: &std::path::Path, _seats: &[(u8, Option<wusel_match::ai::Computer>)], _resources: u8, _tribe: u8, _humans: usize) {}
     /// Who may join a game hosted from the menu, by default.
     fn host_visibility(&self) -> crate::online::HostVis {
         crate::online::HostVis::default()

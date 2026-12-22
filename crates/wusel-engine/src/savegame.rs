@@ -2,9 +2,10 @@
 //! multiplayer uses for resyncs), with the rules hash and texture set.
 
 use anyhow::{Context, Result, bail};
-use wusel_game::game::Game;
 use wusel_game::rules::Rules;
 use std::path::Path;
+use wusel_match::Match;
+use wusel_match::ai::Crew;
 use std::sync::Arc;
 
 /// Files written up to 0.2.22: no format version; their layout is found
@@ -41,13 +42,23 @@ pub fn path_for(name: &str) -> std::path::PathBuf {
 const MATCH_MAGIC: &[u8; 8] = b"WMATCH01";
 pub const MATCH_EXT: &str = "wsave";
 
-/// A match of Settlers II or III. (Settlers IV keeps its own format.)
-pub fn save_match(path: &Path, m: &wusel_match::Match) -> Result<()> {
+/// What a savegame has.
+pub struct Loaded {
+    pub game: Match,
+    /// The computer players, with what they remember.
+    pub crew: Crew,
+    /// Of the ground of Settlers IV (else 0).
+    pub texture_set: u32,
+}
+
+/// A match of Settlers II or III. (Settlers IV keeps its own format.) `crew`:
+/// what its computer players remember ([`Crew::to_bytes`]).
+pub fn save_match(path: &Path, m: &Match, crew: &[u8]) -> Result<()> {
     let mut out = MATCH_MAGIC.to_vec();
     let version = env!("CARGO_PKG_VERSION").as_bytes();
     out.push(version.len() as u8);
     out.extend_from_slice(version);
-    out.extend_from_slice(&wusel_net::msg::compress(&m.to_bytes()));
+    out.extend_from_slice(&wusel_net::msg::compress(&bincode::serialize(&(m.to_bytes(), crew))?));
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -63,15 +74,16 @@ pub fn is_match(path: &Path) -> bool {
     std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut first)).is_ok() && first == *MATCH_MAGIC
 }
 
-pub fn load_match(path: &Path) -> Result<wusel_match::Match> {
+pub fn load_match(path: &Path) -> Result<Loaded> {
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let rest = d.strip_prefix(MATCH_MAGIC).with_context(|| format!("not a savegame: {}", path.display()))?;
     let (&n, rest) = rest.split_first().context("savegame is cut short (an incomplete copy?)")?;
     let (version, body) = rest.split_at_checked(n as usize).context("savegame is cut short (an incomplete copy?)")?;
     let state = wusel_net::msg::decompress(body).context("savegame is damaged")?;
-    let book = wusel_match::Rulebook::default();
-    wusel_match::Match::from_bytes(&state, &book)
-        .map_err(|e| anyhow::anyhow!("{e} (written by version {})", String::from_utf8_lossy(version)))
+    let (state, crew): (Vec<u8>, Vec<u8>) = bincode::deserialize(&state).context("savegame is damaged")?;
+    let game = Match::from_bytes(&state, &wusel_match::Rulebook::default())
+        .map_err(|e| anyhow::anyhow!("{e} (written by version {})", String::from_utf8_lossy(version)))?;
+    Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: 0 })
 }
 
 /// Name shown in the save lists: the file name without extension.
@@ -81,7 +93,9 @@ pub fn display_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-pub fn save(path: &Path, game: &Game, texture_set: u32) -> Result<()> {
+/// The match has to be one of Settlers IV. `crew` as in [`save_match`].
+pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> {
+    let game = m.s4().context("not a match of Settlers IV")?;
     let body = wusel_net::lockstep::game_bytes(game);
     let mut out = Vec::with_capacity(body.len() + 24);
     out.extend_from_slice(MAGIC);
@@ -91,6 +105,10 @@ pub fn save(path: &Path, game: &Game, texture_set: u32) -> Result<()> {
     let version = env!("CARGO_PKG_VERSION").as_bytes();
     out.push(version.len() as u8);
     out.extend_from_slice(version);
+    // since format 5: colours and computer players
+    let players = bincode::serialize(&(m.extras(), crew))?;
+    out.extend_from_slice(&(players.len() as u32).to_le_bytes());
+    out.extend_from_slice(&players);
     out.extend_from_slice(&body);
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
@@ -101,7 +119,7 @@ pub fn save(path: &Path, game: &Game, texture_set: u32) -> Result<()> {
     Ok(())
 }
 
-pub fn load(path: &Path, rules: Arc<Rules>) -> Result<(Game, u32)> {
+pub fn load(path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     if d.len() < 20 || (&d[..8] != MAGIC && &d[..8] != MAGIC_V1) {
         bail!("not a savegame: {}", path.display());
@@ -111,7 +129,7 @@ pub fn load(path: &Path, rules: Arc<Rules>) -> Result<(Game, u32)> {
         log::warn!("savegame was made with different game data (rules hash differs)");
     }
     let texture_set = u32::from_le_bytes(d[16..20].try_into().unwrap());
-    let (format, body) = if &d[..8] == MAGIC {
+    let (format, mut body) = if &d[..8] == MAGIC {
         let format = d.get(20..24).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
         let n = d.get(24).map_or(0, |&n| n as usize);
         let (Some(format), Some(version)) = (format, d.get(25..25 + n)) else {
@@ -129,6 +147,13 @@ pub fn load(path: &Path, rules: Arc<Rules>) -> Result<(Game, u32)> {
         // written up to 0.2.22: any of the old layouts
         (0, &d[20..])
     };
+    let mut players = None;
+    if format >= 5 {
+        let cut = || body.split_first_chunk::<4>().and_then(|(n, r)| r.split_at_checked(u32::from_le_bytes(*n) as usize));
+        let (block, rest) = cut().context("savegame is cut short (an incomplete copy?)")?;
+        players = Some(bincode::deserialize::<(Vec<u8>, Vec<u8>)>(block).context("savegame is damaged")?);
+        body = rest;
+    }
     let mut game = match wusel_net::lockstep::game_from_save(body, format, rules) {
         Ok((game, None)) => game,
         Ok((game, Some(from))) => {
@@ -142,7 +167,13 @@ pub fn load(path: &Path, rules: Arc<Rules>) -> Result<(Game, u32)> {
     };
     // FIRST_TICK_OF_NEW_OR_LOADED_GAME on the next tick.
     game.script_loaded_from_save();
-    Ok((game, texture_set))
+    let mut game = Match::from(game);
+    let mut crew = Crew::default();
+    if let Some((extras, remembered)) = players {
+        game.set_extras(&extras).map_err(anyhow::Error::msg)?;
+        crew = Crew::from_bytes(&remembered);
+    }
+    Ok(Loaded { game, crew, texture_set })
 }
 
 const NET_MAGIC: &[u8; 8] = b"S4MPSV01";
@@ -151,12 +182,13 @@ const NET_MAGIC: &[u8; 8] = b"S4MPSV01";
 /// a normal savegame, so any of its players can host it again.
 pub fn save_network(
     path: &Path,
-    game: &Game,
+    m: &Match,
+    crew: &[u8],
     texture_set: u32,
     roster: &wusel_net::msg::Roster,
 ) -> Result<()> {
     let tmp = path.with_extension("part");
-    save(&tmp, game, texture_set)?;
+    save(&tmp, m, crew, texture_set)?;
     let inner = std::fs::read(&tmp)?;
     let r = bincode::serialize(roster)?;
     let mut out = Vec::with_capacity(inner.len() + r.len() + 12);
@@ -169,7 +201,7 @@ pub fn save_network(
     Ok(())
 }
 
-pub fn load_network(path: &Path, rules: Arc<Rules>) -> Result<(Game, u32, wusel_net::msg::Roster)> {
+pub fn load_network(path: &Path, rules: Arc<Rules>) -> Result<(Loaded, wusel_net::msg::Roster)> {
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     if d.len() < 12 || &d[..8] != NET_MAGIC {
         bail!("not a network savegame: {}", path.display());
@@ -185,8 +217,7 @@ pub fn load_network(path: &Path, rules: Arc<Rules>) -> Result<(Game, u32, wusel_
     std::fs::write(&tmp, &d[12 + n..])?;
     let r = load(&tmp, rules);
     let _ = std::fs::remove_file(&tmp);
-    let (game, ts) = r?;
-    Ok((game, ts, roster))
+    Ok((r?, roster))
 }
 
 /// Folder of network game saves.
@@ -197,6 +228,8 @@ pub fn network_dir() -> std::path::PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_game::game::Game;
+    use wusel_match::ai::Computer;
 
     /// Saves of another layout say which version made them, not "corrupt".
     #[test]
@@ -209,7 +242,7 @@ mod tests {
         let g = Game::from_map(&map, rules.clone()).unwrap();
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
         let path = dir.join("versions.s4save");
-        save(&path, &g, 2).unwrap();
+        save(&path, &g.clone().into(), &[], 2).unwrap();
         let cur = std::fs::read(&path).unwrap();
         let err = |b: &[u8]| {
             std::fs::write(&path, b).unwrap();
@@ -228,7 +261,9 @@ mod tests {
         // an unversioned file of the current layout still loads
         let mut v1 = MAGIC_V1.to_vec();
         v1.extend_from_slice(&cur[8..20]);
-        v1.extend_from_slice(&cur[25 + cur[24] as usize..]);
+        let body = &cur[25 + cur[24] as usize..];
+        let players = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
+        v1.extend_from_slice(&body[4 + players..]);
         std::fs::write(&path, &v1).unwrap();
         assert!(load(&path, rules).is_ok());
     }
@@ -260,14 +295,13 @@ mod tests {
             file.extend_from_slice(&wusel_net::msg::compress(&raw));
             let path = out.join("old-release.s4save");
             std::fs::write(&path, &file).unwrap();
-            let (mut g, _) = load(&path, rules.clone())
-                .unwrap_or_else(|e| panic!("{}: {e:#}", f.display()));
+            let mut g = load(&path, rules.clone()).unwrap_or_else(|e| panic!("{}: {e:#}", f.display())).game;
             for _ in 0..500 {
                 g.step(&[]);
             }
             // and it saves and loads again in the current format
-            save(&path, &g, 2).unwrap();
-            let (h, _) = load(&path, rules.clone()).unwrap();
+            save(&path, &g, &[], 2).unwrap();
+            let h = load(&path, rules.clone()).unwrap().game;
             assert_eq!(g.state_hash(), h.state_hash(), "{}", f.display());
             eprintln!("{}: ok", f.display());
         }
@@ -280,15 +314,19 @@ mod tests {
         };
         let rules = Arc::new(Rules::load(&d, false).unwrap());
         let map = wusel_formats::map::MapFile::open(&d.join("Map/Campaign/roman01.map")).unwrap();
-        let mut g = Game::from_map(&map, rules.clone()).unwrap();
+        let mut g = Match::from(Game::from_map(&map, rules.clone()).unwrap());
+        // what the game's own state does not have
+        let guest = Some(Computer { ai: "somebody's".into(), level: 3 });
+        g.set_computer(2, guest.clone());
+        g.set_colors(vec![5, 3]);
         for _ in 0..200 {
             g.step(&[]);
         }
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
         let path = dir.join("roundtrip.s4save");
-        save(&path, &g, 2).unwrap();
-        let (mut h, ts) = load(&path, rules).unwrap();
-        assert_eq!(ts, 2);
+        save(&path, &g, &Crew::default().to_bytes(), 2).unwrap();
+        let Loaded { game: mut h, texture_set, .. } = load(&path, rules).unwrap();
+        assert_eq!((texture_set, h.computer(2), h.color(1), h.color(2)), (2, guest, 5, 3));
         assert_eq!(g.state_hash(), h.state_hash());
         for _ in 0..200 {
             g.step(&[]);

@@ -113,14 +113,8 @@ impl Online for Lan {
         let players = map.players()?.len().max(1) as u8;
         let mut game = Game::from_map(&map, rules)?;
         game.tweaks = crate::options::tweaks();
-        // WUSEL_AI_SEATS="3:2,4:1": computer players (seat:level), for testing
-        for seat in std::env::var("WUSEL_AI_SEATS").unwrap_or_default().split(',') {
-            if let Some((p, l)) = seat.split_once(':')
-                && let (Ok(p), Ok(l)) = (p.trim().parse(), l.trim().parse())
-            {
-                game.set_ai(p, l);
-            }
-        }
+        let mut game = wusel_match::Match::from(game);
+        crate::seat_computers(&mut game);
         let t = bind(Some(Advert { name: name(), map: map_name, players: 1, game: GameId::S4, max_players: players }))?;
         let mut host = Host::new(Box::new(t) as DynLink, game, 1, (2..=players).collect());
         host.name = name();
@@ -148,10 +142,12 @@ impl Online for Lan {
     }
 
     fn host_resume(&self, path: &Path, rules: Arc<Rules>) -> Result<(Session, u32)> {
-        let (game, texture_set, roster) = crate::savegame::load_network(path, rules)?;
+        let (saved, roster) = crate::savegame::load_network(path, rules)?;
+        let texture_set = saved.texture_set;
         let t = bind(Some(Advert { name: name(), map: String::new(), players: 1, game: GameId::S4, max_players: (roster.seats.len() + 1) as u8 }))?;
         let id = identity();
-        let mut host = Host::resume(Box::new(t) as DynLink, game, &roster, Some(&id));
+        let mut host = Host::resume(Box::new(t) as DynLink, saved.game, &roster, Some(&id));
+        host.crew = saved.crew;
         host.name = name();
         log::info!("resuming {} as player {} (paused until everybody is back, or P)", path.display(), host.player);
         Ok((Session::Host(Box::new(host)), texture_set))

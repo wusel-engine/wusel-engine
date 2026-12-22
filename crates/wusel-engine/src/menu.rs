@@ -9,7 +9,8 @@ use crate::sprite::{Batch, SpritePipeline};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::GuiDat;
 use std::path::{Path, PathBuf};
-use wusel_match::setup::{Problem, Setup, Tribe, Wish};
+use wusel_match::ai::Computer;
+use wusel_match::setup::{MapData, Problem, Setup, Tribe, Wish};
 
 pub enum MenuAction {
     /// Start a single-player game (campaign mission, tutorial, free map).
@@ -61,8 +62,8 @@ struct Seat {
     /// The map decides about the tribe.
     fixed: bool,
     team: u8,
-    /// Computer level (0: people).
-    ai: u8,
+    /// A computer player's place.
+    computer: bool,
 }
 
 fn seats(s: &Setup) -> Vec<Seat> {
@@ -70,27 +71,29 @@ fn seats(s: &Setup) -> Vec<Seat> {
         .zip(&s.places)
         .map(|(player, p)| Seat {
             player,
-            names: match p.computer {
-                0 if p.closed => vec!["—".into()],
-                0 => s.at(player).map(|p| p.name.clone()).collect(),
-                _ if s.campaign => vec!["Computer".into()],
-                l => vec![format!("Computer ({})", ["easy", "normal", "hard"][l as usize - 1])],
+            names: match &p.computer {
+                None if p.closed => vec!["—".into()],
+                None => s.at(player).map(|p| p.name.clone()).collect(),
+                Some(_) if s.campaign => vec![tr!("ai-computer")],
+                Some(c) => vec![crate::computers::name(c)],
             },
             tribe: p.tribe.map_or(0, |t| t.number),
             fixed: p.fixed,
             team: p.team,
-            ai: p.computer,
+            computer: p.computer.is_some(),
         })
         .collect()
 }
 
-/// Host: a click on a place nobody plays: open → computer easy → normal →
-/// hard → open.
+/// Host: a click on a place nobody plays: open → every computer player that
+/// can play here, at all its levels → open.
 fn cycle_computer(s: &mut Setup, player: u8) {
-    let level = s.place(player).map_or(0, |p| p.computer);
-    if !s.campaign && s.at(player).next().is_none() {
-        s.set_computer(player, (level + 1) % 4);
+    if s.campaign || s.at(player).next().is_some() {
+        return;
     }
+    let choices = s.computers(player);
+    let now = s.place(player).and_then(|p| p.computer.as_ref()).and_then(|c| choices.iter().position(|o| o == c));
+    s.set_computer(player, choices.get(now.map_or(0, |i| i + 1)).cloned());
 }
 
 fn s4_tribe(number: u8) -> Wish {
@@ -320,8 +323,8 @@ pub struct Menu {
 pub struct HostAgain {
     /// The map (absolute, or a random map's name).
     pub map: Option<PathBuf>,
-    /// Per seat: team, computer level (0 = a human's seat).
-    pub seats: Vec<(u8, u8)>,
+    /// Per seat: team, computer player.
+    pub seats: Vec<(u8, Option<Computer>)>,
     /// Start resources 1..3.
     pub resources: u8,
     /// The host's tribe.
@@ -526,12 +529,12 @@ impl Menu {
         if !*applied {
             *applied = true;
             lobby.change(|s| {
-                for (player, &(team, ai)) in (1..).zip(&o.seats) {
+                for (player, (team, computer)) in (1..).zip(&o.seats) {
                     if let Some(p) = s.place_mut(player) {
-                        p.team = team.max(1);
+                        p.team = (*team).max(1);
                     }
                     if s.place(player).is_some() && s.at(player).next().is_none() {
-                        s.set_computer(player, ai);
+                        s.set_computer(player, computer.clone());
                     }
                 }
                 s.goods = o.resources;
@@ -541,7 +544,7 @@ impl Menu {
             }
         }
         let seats = seats(&lobby.setup);
-        let humans = seats.iter().filter(|s| s.ai == 0 && !s.names.is_empty()).count();
+        let humans = seats.iter().filter(|s| !s.computer && !s.names.is_empty()).count();
         let open = seats.iter().any(|s| s.names.is_empty());
         let all_in = humans >= o.humans.max(2) || (!open && humans >= 2);
         if !(start_now || (all_in && !self.auto_wait)) {
@@ -549,7 +552,7 @@ impl Menu {
         }
         let seats: Vec<String> = seats
             .iter()
-            .map(|s| format!("{}:{}{}", s.player, if s.ai > 0 { format!("ai{}", s.ai) } else { s.names.join("+") }, if s.team > 0 { format!("/t{}", s.team) } else { String::new() }))
+            .map(|s| format!("{}:{}{}", s.player, s.names.join("+"), if s.team > 0 { format!("/t{}", s.team) } else { String::new() }))
             .collect();
         self.auto_lobby = None;
         log::info!("starting the match ({humans} players; {})", seats.join(", "));
@@ -1425,11 +1428,11 @@ impl Menu {
             wusel_formats::install::find().ok_or_else(|| anyhow::anyhow!("game data not found"))?;
         let s = &lobby.setup;
         let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, !s.campaign)?);
-        let teams: Vec<(u8, u8)> = s.places.iter().map(|p| (p.team, p.computer)).collect();
+        let teams: Vec<(u8, Option<Computer>)> = s.places.iter().map(|p| (p.team, p.computer.clone())).collect();
         let humans = s.players().iter().filter(|&&p| s.at(p).next().is_some()).count();
         let tribe = s.places.first().and_then(|p| p.tribe).map_or(0, |t| t.number);
         crate::platform::get().network_game(&path, &teams, s.goods, tribe, humans);
-        let mut game = s.begin_s4(&map, Some(&path), &rules.into()).map_err(anyhow::Error::msg)?;
+        let mut game = s.begin(&MapData::S4(Box::new(map)), Some(&path), &rules.into(), 0).map_err(anyhow::Error::msg)?;
         if let Some(g) = game.s4_mut() {
             g.tweaks = crate::options::tweaks();
         }
