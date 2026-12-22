@@ -1,6 +1,6 @@
 //! Settlers II and III over the network, on small lands that need no files.
 
-use wusel_match::ai::{self, About, Ai, Brain, Computer, Seat};
+use wusel_match::ai::{self, About, Ai, Brain, Cheat, Computer, Seat};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::loopback::{Endpoint, Hub};
@@ -147,6 +147,8 @@ fn computer_players_run_at_the_host() {
         text: String::new(),
         tribes: ai::tribes_of(&[GameId::S2]),
         levels: vec!["normal".into()],
+        cheats: vec![(1, Cheat::Sight)],
+        choices: vec![],
         original: false,
     }));
     let has_flag = |m: &Match, player: usize| {
@@ -160,7 +162,7 @@ fn computer_players_run_at_the_host() {
     };
     let hub = Hub::new(40);
     let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, s2(), 1, vec![2]);
-    let mut run = |host: &mut Host<Endpoint>, guest: &mut GuestSession<Endpoint>, ticks: u32| {
+    let run = |host: &mut Host<Endpoint>, guest: &mut GuestSession<Endpoint>, ticks: u32| {
         for _ in 0..ticks {
             for _ in 0..5 {
                 hub.borrow_mut().advance(10);
@@ -175,7 +177,7 @@ fn computer_players_run_at_the_host() {
     };
     hub.borrow_mut().join(1, 2);
     let mut guest = GuestSession::new(Endpoint { id: 2, hub: hub.clone() }, 1, "test", Rulebook::default());
-    host.system_command(Order::Computer { player: 1, computer: Some(Computer { ai: "planter".into(), level: 1 }) });
+    host.system_command(Order::Computer { player: 1, computer: Some(Computer::new("planter", 1)) });
     run(&mut host, &mut guest, 300);
     assert_eq!([1, 2].map(|p| has_flag(&host.game, p)), [true, false], "a person plays player 2");
     let theirs = guest.game.as_ref().unwrap();

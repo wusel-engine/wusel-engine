@@ -323,7 +323,7 @@ impl Match {
     /// The computer player on a seat; `None`: people play there, or nobody.
     pub fn computer(&self, player: u8) -> Option<Computer> {
         self.guest_computer(player).cloned().or_else(|| match &self.part {
-            Part::S4(g) if g.ai_level(player) > 0 => Some(Computer { ai: ai::S4_OWN.into(), level: g.ai_level(player) }),
+            Part::S4(g) if g.ai_level(player) > 0 => Some(Computer::new(ai::S4_OWN, g.ai_level(player))),
             _ => None,
         })
     }

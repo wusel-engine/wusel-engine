@@ -129,6 +129,9 @@ Replays need nothing of it.
    What has happened is in `Match::s2_news(after)` and `s3_news(after)`: ask with
    the last tick you have seen.
 2. Register it with `ai::register` where the program starts.
+3. Be honest about **cheats** (`About::cheats`): everything it may that people may
+   not, looking at unseen parts of the map included. The lobby always shows them.
+   Better: respect `Seat::sees_all` and offer `Cheat::Sight` as a choice.
 
 The lobby then offers it for every place whose tribe it can play, at every
 level, and gives it only such tribes. It must be able to sit down in a match
@@ -141,8 +144,8 @@ if the licence allows it: name the project and the authors.
 
 ## Texts to share
 
-Presets and the settings of generated maps can be copied as a line of text
-(`wusel-share`: `WuselPreset1-…`, `WuselMap1-…`). People keep such codes for years,
+Presets, the settings of generated maps and player-made computer players can be copied as a line of text
+(`wusel-share`: `WuselPreset1-…`, `WuselMap1-…`, `WuselAi1-…`). People keep such codes for years,
 so an old one must work in every later version: names instead of positions,
 all values written out, unknown names kept and reported, and a setting that a code
 does not mention behaves as before that setting existed. The rules are in the

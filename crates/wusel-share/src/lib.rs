@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Presets and map recipes as a line of text to paste into a chat:
-//! `WuselPreset1-…`, `WuselMap1-…`.
+//! Presets, recipes of maps and player-made computer players as a line of text
+//! to paste into a chat: `WuselPreset1-…`, `WuselMap1-…`, `WuselAi1-…`.
 //!
 //! The text has a prefix that says what it is, and then in base64 (without
 //! padding: nothing that chats take for formatting) the length and checksum of
@@ -38,16 +38,19 @@ pub enum Kind {
     Preset,
     /// The settings of a generated map.
     Map,
+    /// A computer player somebody made in the game.
+    Ai,
 }
 
 impl Kind {
-    const ALL: [Kind; 2] = [Kind::Preset, Kind::Map];
+    const ALL: [Kind; 3] = [Kind::Preset, Kind::Map, Kind::Ai];
 
     /// The word of the prefix, for ever.
     fn word(self) -> &'static str {
         match self {
             Kind::Preset => "Preset",
             Kind::Map => "Map",
+            Kind::Ai => "Ai",
         }
     }
 }

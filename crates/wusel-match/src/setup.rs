@@ -247,7 +247,7 @@ impl Setup {
             if i > 0 {
                 let computer = of_map.slots.get(i).is_some_and(|s| s.kind != 0);
                 // (how well they play is up to the mission)
-                self.places[i].computer = computer.then(|| Computer { ai: ai::S4_OWN.into(), level: 2 });
+                self.places[i].computer = computer.then(|| Computer::new(ai::S4_OWN, 2));
                 self.places[i].closed = !computer;
             }
         }
@@ -461,17 +461,14 @@ impl Setup {
 
     /// Host: a computer player for this place, or nobody. People who sat
     /// there watch until they choose another place. False if it cannot play
-    /// here; a tribe it does not play is left to chance.
+    /// here or like this ([`Computer::is_possible`]); a tribe it does not play
+    /// is left to chance.
     pub fn set_computer(&mut self, player: u8, computer: Option<Computer>) -> bool {
         let Some(place) = self.place(player) else { return false };
         let mut tribe = place.tribe;
         if let Some(c) = &computer {
-            let Some(ai) = ai::get(&c.ai) else { return false };
-            let about = ai.about();
-            if c.level == 0 || usize::from(c.level) > about.levels.len() {
-                return false;
-            }
-            if tribe.is_some_and(|t| !about.plays(t)) {
+            let Some(ai) = ai::find(c).filter(|_| c.is_possible()) else { return false };
+            if tribe.is_some_and(|t| !ai.about().plays(t)) {
                 if place.fixed {
                     return false;
                 }
@@ -493,7 +490,7 @@ impl Setup {
         let fits = |t: &Tribe| fixed.map_or(t.game == self.map.game, |f| f == *t);
         let mut found = Vec::new();
         for ai in ai::all().iter().map(|a| a.about()).filter(|a| a.tribes.iter().any(fits)) {
-            found.extend((1..=ai.levels.len() as u8).map(|level| Computer { ai: ai.id.clone(), level }));
+            found.extend((1..=ai.levels.len() as u8).map(|level| Computer::new(&ai.id, level)));
         }
         found
     }
@@ -506,7 +503,7 @@ impl Setup {
         if let Some(t) = place.tribe.filter(|_| place.fixed) {
             return vec![t];
         }
-        match place.computer.as_ref().and_then(|c| ai::get(&c.ai)) {
+        match place.computer.as_ref().and_then(ai::find) {
             Some(ai) => ai.about().tribes.iter().copied().filter(|t| t.game == game && game.tribes().contains(&t.number)).collect(),
             None => ai::tribes_of(&[game]),
         }
@@ -809,7 +806,7 @@ mod tests {
     fn computers_and_closed_places() {
         let mut s = setup(3);
         join(&mut s, 0, 0);
-        let own = |level| Some(Computer { ai: ai::S4_OWN.into(), level });
+        let own = |level| Some(Computer::new(ai::S4_OWN, level));
         assert!(s.set_computer(1, own(2)));
         assert_eq!(s.person(0, 0).unwrap().place, None, "the computer took the place");
         assert!(!s.apply(0, Wish::Sit { local: 0, place: Some(1) }));

@@ -336,7 +336,7 @@ mod tests {
         let map = wusel_formats::map::MapFile::open(&d.join("Map/Campaign/roman01.map")).unwrap();
         let mut g = Match::from(Game::from_map(&map, rules.clone()).unwrap());
         // what the game's own state does not have
-        let guest = Some(Computer { ai: "somebody's".into(), level: 3 });
+        let guest = Some(Computer::new("somebody's", 3));
         g.set_computer(2, guest.clone());
         g.set_colors(vec![5, 3]);
         for _ in 0..200 {

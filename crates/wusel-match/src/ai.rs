@@ -43,10 +43,24 @@
 //!     text: "Does nothing at all.".into(),
 //!     tribes: ai::tribes_of(&[GameId::S2]),
 //!     levels: vec!["normal".into()],
+//!     cheats: vec![],
+//!     choices: vec![],
 //!     original: false,
 //! }));
 //! assert!(ai::for_tribe(ai::tribes_of(&[GameId::S2])[0]).iter().any(|a| a.about().id == "lazy"));
 //! ```
+//!
+//! # Cheating
+//!
+//! Whatever a computer player may that people may not is a [`Cheat`], and people see it
+//! wherever they choose or meet that player: [`Computer::cheats`] names all of them, on
+//! every machine. That includes looking at parts of the map its people have never seen.
+//!
+//! # Player-made ones
+//!
+//! [`Computer::recipe`] is the text that makes such a computer player (see [`set_maker`]). It
+//! travels with the seat, so that the next host can go on with it, and is only data: whatever
+//! reads it has to expect anything.
 
 use crate::setup::Tribe;
 use crate::{GameId, Match, Order};
@@ -58,13 +72,96 @@ use std::sync::{Arc, OnceLock, RwLock};
 /// machine runs it, and old savegames contain it.
 pub const S4_OWN: &str = "s4";
 
-/// Which computer player has a seat, and how well it plays.
+/// What a computer player may that people may not.
+/// (Messages and savegames have the position: add new ones at the end.)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum Cheat {
+    /// Knows the whole map, also what its people have never seen.
+    Sight,
+    /// Its mines never run dry, or give more.
+    Mines,
+    /// Its soldiers fight better than a person's would.
+    Strength,
+    /// Gets goods for nothing, again and again.
+    Goods,
+    /// Gets soldiers for nothing, again and again.
+    Soldiers,
+}
+
+impl Cheat {
+    pub const ALL: [Cheat; 5] = [Cheat::Sight, Cheat::Mines, Cheat::Strength, Cheat::Goods, Cheat::Soldiers];
+
+    /// For texts and files, for ever.
+    pub fn name(self) -> &'static str {
+        match self {
+            Cheat::Sight => "sight",
+            Cheat::Mines => "mines",
+            Cheat::Strength => "strength",
+            Cheat::Goods => "goods",
+            Cheat::Soldiers => "soldiers",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Cheat> {
+        Cheat::ALL.into_iter().find(|c| c.name() == name)
+    }
+}
+
+/// Which computer player has a seat, and how it plays. Everything that has to
+/// be shown is in here: other machines may not have that computer player.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Computer {
     /// [`About::id`].
     pub ai: String,
     /// From 1 to the number of [`About::levels`].
     pub level: u8,
+    /// [`About::name`].
+    pub name: String,
+    /// All its cheats, those it always has too. In the order of [`Cheat`].
+    pub cheats: Vec<Cheat>,
+    /// What makes it if somebody made it in the game ([`Ai::recipe`]).
+    pub recipe: String,
+}
+
+/// More is no recipe but an attack.
+pub const MOST_RECIPE: usize = 16 << 10;
+
+impl Computer {
+    /// Without more cheats than it always has.
+    pub fn new(ai: &str, level: u8) -> Computer {
+        let known = get(ai);
+        let about = known.as_ref().map(|a| a.about());
+        Computer {
+            ai: ai.into(),
+            level,
+            name: about.map_or(ai, |a| &a.name).into(),
+            cheats: about.map(|a| a.cheats_at(level)).unwrap_or_default(),
+            recipe: known.as_ref().map(|a| a.recipe()).unwrap_or_default(),
+        }
+    }
+
+    /// Allow it a cheat, or not. Only those in [`About::choices`] can be chosen.
+    pub fn set_cheat(&mut self, cheat: Cheat, on: bool) -> bool {
+        let fits = find(self).is_some_and(|a| a.about().choices.contains(&cheat) && !a.about().cheats_at(self.level).contains(&cheat));
+        if fits {
+            self.cheats.retain(|c| *c != cheat);
+            self.cheats.extend(on.then_some(cheat));
+            self.cheats.sort();
+        }
+        fits
+    }
+
+    /// Whether it exists like this: known here, that level, no cheat hidden
+    /// and none that it cannot have.
+    pub fn is_possible(&self) -> bool {
+        let Some(ai) = find(self) else { return false };
+        let (about, always) = (ai.about(), ai.about().cheats_at(self.level));
+        (1..=about.levels.len()).contains(&usize::from(self.level))
+            && self.recipe.len() <= MOST_RECIPE
+            && self.cheats.is_sorted_by(|a, b| a < b)
+            && always.iter().all(|c| self.cheats.contains(c))
+            && self.cheats.iter().all(|c| always.contains(c) || about.choices.contains(c))
+    }
 }
 
 /// A kind of computer player, as the lobby shows it.
@@ -82,6 +179,10 @@ pub struct About {
     /// Its levels from weak to strong, at least one. The client translates
     /// "easy", "normal" and "hard".
     pub levels: Vec<String>,
+    /// How it always cheats, and from which level on.
+    pub cheats: Vec<(u8, Cheat)>,
+    /// How else people may let it cheat.
+    pub choices: Vec<Cheat>,
     /// It plays like the one of the original game (the Vanilla choice).
     pub original: bool,
 }
@@ -90,6 +191,14 @@ impl About {
     pub fn plays(&self, tribe: Tribe) -> bool {
         self.tribes.contains(&tribe)
     }
+
+    /// The cheats it always has at a level.
+    pub fn cheats_at(&self, level: u8) -> Vec<Cheat> {
+        let mut cheats: Vec<Cheat> = self.cheats.iter().filter(|(from, _)| *from <= level).map(|(_, c)| *c).collect();
+        cheats.sort();
+        cheats.dedup();
+        cheats
+    }
 }
 
 /// The seat a [`Brain`] plays for.
@@ -97,6 +206,8 @@ impl About {
 pub struct Seat {
     pub player: u8,
     pub level: u8,
+    /// It may look at the whole map: [`Cheat::Sight`].
+    pub sees_all: bool,
     /// Different for every match and seat, the same when a match is started
     /// again or loaded.
     pub seed: u64,
@@ -104,6 +215,12 @@ pub struct Seat {
 
 pub trait Ai: Send + Sync {
     fn about(&self) -> &About;
+
+    /// The text from which any machine can make this computer player with
+    /// [`set_maker`]'s function; empty: it is part of the program.
+    fn recipe(&self) -> String {
+        String::new()
+    }
 
     /// Sit down in a match, which may have been running for hours: in place
     /// of somebody who has left, or after the host has changed. `memory` is
@@ -144,7 +261,7 @@ pub fn seats_from_text(text: &str, m: &Match) -> Vec<(u8, Computer)> {
         };
         let level = level.parse().ok()?;
         let fits = get(&ai).is_some_and(|a| a.about().plays(m.tribe(player)) && (1..=a.about().levels.len()).contains(&usize::from(level)));
-        (fits && (1..=m.players()).contains(&player)).then_some((player, Computer { ai, level }))
+        (fits && (1..=m.players()).contains(&player)).then(|| (player, Computer::new(&ai, level)))
     };
     text.split(',').filter_map(one).collect()
 }
@@ -177,6 +294,25 @@ pub fn get(id: &str) -> Option<Arc<dyn Ai>> {
     all().into_iter().find(|a| a.about().id == id)
 }
 
+type Maker = fn(&str) -> Option<Arc<dyn Ai>>;
+static MAKER: OnceLock<Maker> = OnceLock::new();
+
+/// Once, when the program starts: what makes a computer player of a recipe
+/// that came with a match. `None`: the recipe is no good.
+pub fn set_maker(maker: Maker) {
+    let _ = MAKER.set(maker);
+}
+
+/// The computer player of a seat. A recipe counts more than what this machine
+/// knows under the same name.
+pub fn find(computer: &Computer) -> Option<Arc<dyn Ai>> {
+    if computer.recipe.is_empty() {
+        return get(&computer.ai);
+    }
+    (computer.recipe.len() <= MOST_RECIPE).then_some(())?;
+    MAKER.get()?(&computer.recipe).filter(|a| a.about().id == computer.ai)
+}
+
 /// Those that can play this tribe.
 pub fn for_tribe(tribe: Tribe) -> Vec<Arc<dyn Ai>> {
     all().into_iter().filter(|a| a.about().plays(tribe)).collect()
@@ -187,7 +323,7 @@ pub fn for_tribe(tribe: Tribe) -> Vec<Arc<dyn Ai>> {
 pub fn stand_in(tribe: Tribe) -> Option<Computer> {
     let ai = for_tribe(tribe).into_iter().next()?;
     let about = ai.about();
-    Some(Computer { ai: about.id.clone(), level: about.levels.len().div_ceil(2) as u8 })
+    Some(Computer::new(&about.id, about.levels.len().div_ceil(2) as u8))
 }
 
 /// The computer players that this machine runs: all of a match if it is the
@@ -238,8 +374,8 @@ impl Crew {
         let memory = self.kept.memories.remove(&player).filter(|(of, _)| of == computer).map(|(_, bytes)| bytes);
         let of_match = *self.kept.seed.get_or_insert_with(|| m.state_hash());
         let seed = (of_match ^ u64::from(player)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        let seat = Seat { player, level: computer.level, seed };
-        if let Some(ai) = get(&computer.ai) {
+        let seat = Seat { player, level: computer.level, sees_all: computer.cheats.contains(&Cheat::Sight), seed };
+        if let Some(ai) = find(computer) {
             return ai.begin(seat, m, memory.as_deref());
         }
         // The new host after a change may lack the old one's.
@@ -285,6 +421,8 @@ impl S4Own {
             // the Dark Tribe too, where a map has it
             tribes: (0..5).map(|number| Tribe { game: GameId::S4, number }).collect(),
             levels: ["easy", "normal", "hard"].map(String::from).to_vec(),
+            cheats: vec![(1, Cheat::Sight), (1, Cheat::Mines), (2, Cheat::Strength)],
+            choices: Vec::new(),
             original: true,
         })
     }
