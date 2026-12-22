@@ -13,6 +13,7 @@ use crate::economy::Partition;
 use crate::geo::Pos;
 use crate::kinds::{Arm, BuildingKind, Good, MovableKind, Priority};
 use crate::magic::Spell;
+use crate::movable::mage::send_to_cast;
 use crate::movable::units::{self, Mode};
 use crate::search::Goal;
 use crate::state::World;
@@ -203,7 +204,24 @@ impl World<'_> {
                 let mana = &mut self.s.players[player as usize].mana;
                 if mana.promote(arm) { Ok(()) } else { Err(E::NoMana) }
             }
-            &Command::Cast { .. } => Err(E::BadValue),
+            &Command::Cast { mage, spell, at } => {
+                self.own_units(player, &[mage])?;
+                if self.s.movables.get(mage).is_none_or(|m| m.kind != MovableKind::Mage) {
+                    return Err(E::NoMovable);
+                }
+                if !self.g.inside(at) {
+                    return Err(E::BadPlace);
+                }
+                let owner = &self.s.players[player as usize];
+                if !spell.is_known_to(owner.people) {
+                    return Err(E::BadValue);
+                }
+                if !owner.mana.can_pay(spell) {
+                    return Err(E::NoMana);
+                }
+                send_to_cast(self, mage, spell, at);
+                Ok(())
+            }
         }
     }
 

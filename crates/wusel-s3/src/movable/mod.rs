@@ -15,13 +15,14 @@
 //! * [`bearer`], [`digger`], [`bricklayer`]: the people of the partition
 //! * [`worker`]: what all workers of buildings have in common, [`trades`]: the
 //!   work itself
-//! * [`units`]: soldiers and specialists; [`soldier`]
+//! * [`units`]: soldiers and specialists; [`soldier`], [`mage`]
 //! * [`transport`]: donkeys and ships
 
 pub mod bearer;
 pub mod bricklayer;
 pub mod common;
 pub mod digger;
+pub mod mage;
 pub mod soldier;
 pub mod trades;
 pub mod transport;
@@ -271,6 +272,18 @@ impl World<'_> {
         m.idle_time = 700;
         m.flight = Default::default();
         self.enter_map(id);
+    }
+
+    /// By magic a unit changes sides or is somewhere else at once. It forgets
+    /// what it was doing. Nobody may stand at `to`.
+    pub(crate) fn displace(&mut self, id: MovableId, player: u8, to: Pos) {
+        self.leave_map(id);
+        let Some(m) = self.s.movables.get_mut(id) else { return };
+        (m.player, m.pos) = (player, to);
+        let kind = m.kind;
+        // the old side has been told already
+        m.job = Job::new(kind);
+        self.change_kind(id, kind);
     }
 
     /// The movable gives up its place and everything others expect of it.

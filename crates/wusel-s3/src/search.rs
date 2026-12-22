@@ -10,6 +10,8 @@ use crate::arena::MovableId;
 use crate::geo::{Dir, Pos, rings, search_ring};
 use crate::ground::{Crop, Standing};
 use crate::kinds::{Landscape, SoldierClass};
+use crate::magic::Influence;
+use crate::movable::Movable;
 use crate::path::{Path, Walker, sine};
 use crate::state::World;
 use serde::{Deserialize, Serialize};
@@ -109,8 +111,11 @@ impl World<'_> {
             return false;
         }
         match goal {
-            // a spell that makes things grow faster would change the 100 %
-            Goal::Plant(crop) => self.g.plant(goal.thing(p), crop, 100),
+            Goal::Plant(crop) => {
+                let is_quick = |m: &Movable| m.influences.has(Influence::GreenThumb, self.s.now);
+                let time = if self.movable_at(who.pos).is_some_and(is_quick) { 50 } else { 100 };
+                self.g.plant(goal.thing(p), crop, time)
+            }
             Goal::Harvest(crop) => self.g.harvest(goal.thing(p), crop),
             Goal::Sign => {
                 self.put_sign(p);

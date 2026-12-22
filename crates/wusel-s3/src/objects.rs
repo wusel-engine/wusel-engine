@@ -11,6 +11,7 @@ use crate::arena::{Key, Things};
 use crate::economy::goods::OfferPriority;
 use crate::geo::{Dir, Pos, rings};
 use crate::kinds::{Good, Landscape, MAX_RESOURCE, Resource, STACK_SIZE};
+use crate::magic::Spell;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,8 @@ pub enum Effect {
     SmokeWithFire,
     /// An arrow that hit nobody sticks in the ground.
     Arrow(Dir),
+    /// What is seen of a spell, see [`Spell::animation`].
+    Spell(Spell),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

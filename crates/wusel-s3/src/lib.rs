@@ -197,7 +197,9 @@ pub mod path;
 pub mod player;
 pub mod rng;
 pub mod search;
+pub mod spells;
 pub mod state;
+mod terraform;
 pub mod timer;
 pub mod war;
 

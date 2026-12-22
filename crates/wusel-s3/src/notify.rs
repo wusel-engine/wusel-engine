@@ -5,6 +5,7 @@
 
 use crate::arena::{BuildingId, MovableId};
 use crate::geo::Pos;
+use crate::magic::Spell;
 use crate::state::World;
 
 /// So many wait for somebody to fetch them; the rest is dropped.
@@ -28,6 +29,12 @@ pub enum Notice {
     TowerConquered { building: BuildingId, player: u8, by: u8, at: Pos },
     /// Only this team is left.
     TeamWon { team: u8 },
+    /// A priest came out of a big temple.
+    NewPriest { player: u8, movable: MovableId, at: Pos },
+    SpellCast { player: u8, spell: Spell, at: Pos },
+    /// There was not enough mana any more, or the priest `movable` could not
+    /// get close enough to `at`.
+    CastFailed { player: u8, movable: MovableId, spell: Spell, at: Pos },
 }
 
 /// Sounds that do not follow from an animation.

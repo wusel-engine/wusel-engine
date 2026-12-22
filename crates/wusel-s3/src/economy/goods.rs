@@ -164,6 +164,28 @@ impl World<'_> {
         }
     }
 
+    /// By magic a good that lies at `p` for everybody is gone. If somebody was
+    /// on the way to fetch it, they notice. False if there is none.
+    pub(crate) fn take_offered(&mut self, p: Pos, good: Good) -> bool {
+        let e = &self.s.economy;
+        let lists = e.partitions.get(self.partition_at(p)).into_iter().flat_map(|h| h.offers[good.index()].iter());
+        let is_here = |&&k: &&Key| e.offers.get(k).is_some_and(|o| o.at == p && o.amount > 0);
+        let Some(&key) = lists.flatten().find(is_here) else { return false };
+        let offer = e.offers[key];
+        if offer.amount > offer.promised {
+            self.s.economy.offers[key].amount -= 1;
+            if offer.amount == 1 {
+                self.remove_offer(key);
+            }
+        } else {
+            self.remove_offer(key);
+            for _ in 1..offer.amount {
+                self.offer(p, good, offer.priority);
+            }
+        }
+        self.take_good(p, good)
+    }
+
     fn remove_offer(&mut self, key: Key) {
         let e = &mut self.s.economy;
         let Some(o) = e.offers.remove(key) else { return };

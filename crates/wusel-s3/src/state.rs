@@ -270,7 +270,8 @@ impl State {
     /// The same without the land and its owners, for every few steps.
     pub fn quick_hash(&self) -> u64 {
         let e = &self.economy;
-        hash_of(&(self.now, &self.rng, &self.movables, &self.buildings, &e.offers, &e.requests, self.border_changes))
+        let people = (&self.players, &self.movables, &self.buildings, &self.war);
+        hash_of(&(self.now, &self.rng, people, &e.offers, &e.requests, self.border_changes))
     }
 }
 

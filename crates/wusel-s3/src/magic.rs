@@ -116,6 +116,38 @@ impl Spell {
     pub fn is_known_to(self, people: People) -> bool {
         self.data().1.is_none_or(|p| p == people)
     }
+
+    /// The sequence of pictures in the original's file of map objects that
+    /// JSettlers plays where [`crate::objects::Effect::Spell`] is; `None`: it
+    /// shows nothing.
+    pub fn animation(self) -> Option<u16> {
+        use Spell::*;
+        Some(match self {
+            Gifts => 114,
+            IncreaseMorale | MotivateSwordsman => 115,
+            Defeatism | Shield | DestroyArrows | FreezeFoes => 116,
+            Defect => 119,
+            CurseMountain => 120,
+            RemoveGold | Gilding | ConvertFood | MeltStone | SendFoes | CallHelp => 121,
+            Irrigate => 125,
+            RomanEye | AmazonEye => 126,
+            Desertification | DrainMoor | MeltSnow => 127,
+            _ => return None,
+        })
+    }
+
+    /// The number of its sound in the original's sound file, if JSettlers
+    /// plays one.
+    pub fn sound(self) -> Option<u16> {
+        use Spell::*;
+        Some(match self {
+            Gifts => 78,
+            RomanEye | AmazonEye => 80,
+            RemoveGold | Gilding | ConvertFood | MeltStone | Defect => 95,
+            CurseMountain => 100,
+            _ => return None,
+        })
+    }
 }
 
 /// The mana of a player and what it was used for.

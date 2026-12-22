@@ -88,6 +88,9 @@ pub trait Ground {
     fn plant(&mut self, p: Pos, crop: Crop, time: u32) -> bool;
     fn can_harvest(&self, p: Pos, crop: Crop) -> bool;
     fn harvest(&mut self, p: Pos, crop: Crop) -> bool;
+    /// Sets a full-grown tree on fire, which spreads to others and leaves mud;
+    /// false when there is none.
+    fn burn_tree(&mut self, p: Pos) -> bool;
     /// Removes small things that are in the way of the shovel.
     fn clear(&mut self, p: Pos);
 

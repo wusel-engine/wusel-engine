@@ -16,6 +16,7 @@ use crate::notify::Notice;
 use crate::player::Player;
 use crate::state::{LoadError, Options, State, World};
 
+mod magic;
 mod war;
 
 const SIZE: i32 = 160;
@@ -726,15 +727,20 @@ fn recover(s: &mut State, seed: u64) {
     check(s);
 }
 
-/// Ten minutes with about two random commands a second.
+/// Ten minutes with about two random commands a second. From seed 10000 on
+/// there is war.
 fn chaos(seed: u64) {
     let mut s = varied_land(seed);
+    let mut war = (seed >= 10000).then(|| war::arm(&mut s));
     let mut rng = crate::rng::Rng::new(seed + 100);
     let mut done = 0;
     for second in 0..600 {
         for _ in 0..2 {
             let (player, command) = random_command(&s, &mut rng);
             done += usize::from(s.apply(player, &command).is_ok());
+        }
+        if let Some(war) = &mut war {
+            war.turn(&mut s, &mut rng);
         }
         // towers of others come and go
         if second % 100 == 99 {
@@ -750,6 +756,7 @@ fn chaos(seed: u64) {
         run(&mut s, 1);
         if second % 10 == 0 {
             check(&mut s);
+            war::check_garrisons(&s);
         }
         if second % 150 == 60 {
             let mut loaded = State::load(&s.save()).unwrap();
@@ -760,8 +767,10 @@ fn chaos(seed: u64) {
     }
     let finished = s.notices.iter().filter(|n| matches!(n, Notice::BuildingFinished { .. })).count();
     println!("{seed}: {done} commands, {finished} buildings finished, {} movables", s.movables.len());
+    if let Some(war) = war {
+        war.end(&mut s);
+    }
     recover(&mut s, seed);
-    
 }
 
 #[test]

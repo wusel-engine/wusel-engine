@@ -13,7 +13,7 @@
 
 use super::common::*;
 use super::tree::*;
-use super::{Job, Movable, me, me_mut, soldier};
+use super::{Job, Movable, mage, me, me_mut, soldier};
 use crate::arena::MovableId;
 use crate::geo::Pos;
 use crate::kinds::MovableKind;
@@ -55,6 +55,7 @@ pub struct Unit {
     /// Teams whose bowmen know that this is a thief, by bits.
     uncovered: u32,
     pub soldier: soldier::Soldier,
+    pub mage: mage::Mage,
 }
 
 pub(super) fn state<'a>(w: &'a World<'_>, id: MovableId) -> &'a Unit {
@@ -71,7 +72,7 @@ pub(super) fn state_mut<'a>(w: &'a mut World<'_>, id: MovableId) -> &'a mut Unit
     }
 }
 
-fn unit<'a>(w: &'a mut World<'_>, id: MovableId) -> Option<&'a mut Unit> {
+pub(super) fn unit<'a>(w: &'a mut World<'_>, id: MovableId) -> Option<&'a mut Unit> {
     match &mut w.s.movables.get_mut(id)?.job {
         Job::Unit(u) => Some(u),
         _ => None,
@@ -81,6 +82,7 @@ fn unit<'a>(w: &'a mut World<'_>, id: MovableId) -> Option<&'a mut Unit> {
 pub(super) fn tree(kind: MovableKind) -> Node {
     match kind {
         _ if kind.is_soldier() => soldier::tree(),
+        MovableKind::Mage => mage::tree(),
         _ => guards(vec![frozen(), take_order(), carry_out_order(), nothing_to_do()]),
     }
 }
@@ -101,6 +103,7 @@ pub(super) fn take_order() -> Guard {
             let (pos, is_soldier) = (me(w, id).pos, me(w, id).kind.is_soldier());
             let unit = state_mut(w, id);
             unit.goes_to = unit.order.take();
+            unit.mage.spell = unit.mage.order.take();
             if is_soldier && let Some(to) = unit.goes_to {
                 unit.goes_to = unit.soldier.order(pos, to, unit.mode);
             }
@@ -139,6 +142,7 @@ pub(crate) fn send_as(w: &mut World<'_>, id: MovableId, to: Pos, mode: Mode) {
         (unit.order, unit.mode) = (Some(to), mode);
         unit.waypoints = Default::default();
         unit.to_healer = false;
+        unit.mage.order = None;
     }
 }
 
@@ -156,6 +160,7 @@ pub(crate) fn send_further(w: &mut World<'_>, id: MovableId, to: Pos) -> bool {
     free.map(|p| *p = Some(to)).is_some()
 }
 
+#[allow(dead_code)] // for the healer of part 2a
 pub(crate) fn send_to_healer(w: &mut World<'_>, id: MovableId, place: Pos) {
     send_as(w, id, place, Mode::Walk);
     if let Some(unit) = unit(w, id) {
@@ -168,6 +173,7 @@ pub(crate) fn goes_to_healer(m: &Movable) -> bool {
     matches!(&m.job, Job::Unit(u) if u.to_healer)
 }
 
+#[allow(dead_code)] // for the healer of part 2a
 pub(crate) fn was_healed(m: &mut Movable) {
     if let Job::Unit(u) = &mut m.job {
         (u.to_healer, u.uncovered) = (false, 0);

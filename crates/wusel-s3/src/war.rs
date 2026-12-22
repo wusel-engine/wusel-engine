@@ -236,7 +236,8 @@ impl World<'_> {
         let owner = self.g.owner(m.pos);
         let friendly = owner.is_some_and(|o| self.same_team(o, m.player));
         let mut strength = m.kind.strength() * self.combat_strength(m.player, owner == Some(m.player));
-        // who attacks the land of others is afraid, or is not
+        // both work only away from the land of friends: one protects the land
+        // of those who cast it, the other makes up for being far from home
         if !friendly && m.influences.has(Influence::Defeatism, now) {
             strength /= 2;
         }
@@ -331,6 +332,7 @@ impl World<'_> {
 
     /// Calls somebody who is wounded to a healer who waits at `place`. New
     /// orders make them forget it.
+    #[allow(dead_code)] // for the healer of part 2a
     pub(crate) fn call_to_treatment(&mut self, id: MovableId, place: Pos) -> bool {
         let called = self.needs_treatment(id) && !self.goes_to_treatment(id);
         if called {
@@ -340,6 +342,7 @@ impl World<'_> {
     }
 
     /// Makes somebody healthy again.
+    #[allow(dead_code)] // for the healer of part 2a
     pub(crate) fn heal(&mut self, id: MovableId) {
         if let Some(m) = self.s.movables.get_mut(id) {
             m.health = m.kind.health();

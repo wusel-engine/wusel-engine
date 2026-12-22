@@ -5,7 +5,7 @@
 use super::*;
 use crate::building::tower::{Garrison, Place, Tower};
 use crate::kinds::{Arm, HEALTH_UNIT, SoldierClass};
-use crate::magic::Influence;
+use crate::magic::{Influence, Spell};
 use crate::movable::soldier::Duty;
 use crate::movable::units::Mode;
 use crate::objects::{Effect, Object};
@@ -483,4 +483,135 @@ fn saving_in_a_battle_changes_nothing() {
     }
     let kills: u32 = s.players.iter().map(|p| p.statistics.kills).sum();
     assert!(kills > 10, "{kills}");
+}
+
+// --- for the random games ---
+
+/// What a war brought so far.
+#[derive(Debug, Default)]
+pub(super) struct Report {
+    orders: usize,
+    conquered: usize,
+    spells: usize,
+    failed: usize,
+    finished: usize,
+}
+
+/// Everybody gets a barrack with weapons, more carriers, some soldiers,
+/// priests and mana.
+pub(super) fn arm(s: &mut State) -> Report {
+    s.with(|w| {
+        for player in 0..w.s.players.len() as u8 {
+            let start = w.s.players[player as usize].start;
+            w.s.players[player as usize].mana.add(500);
+            let place = crate::geo::rings(start, 0, 40).find(|&p| w.can_build(player, BuildingKind::Barrack, p));
+            w.add_building(player, BuildingKind::Barrack, place.expect("room for a barrack"), true).unwrap();
+            for good in Good::WEAPONS.into_iter().flat_map(|g| [g; 8]) {
+                w.drop_good_near(start.plus((0, 14)), good);
+            }
+            let kinds = [MovableKind::Mage, Bowman1, Pikeman1, MovableKind::Bowman3, Swordsman3, MovableKind::Thief];
+            for kind in [Bearer; 30].into_iter().chain(kinds.into_iter().cycle().take(18)) {
+                let free = |q: &Pos| w.g.standing(*q) == Standing::Nobody && !w.g.is_blocked(*q);
+                let p = crate::geo::rings(start.plus((3, 12)), 0, 30).find(free).unwrap();
+                w.add_movable(kind, player, p);
+            }
+        }
+    });
+    Report::default()
+}
+
+impl Report {
+    /// One random order of each player, once a second.
+    pub fn turn(&mut self, s: &mut State, rng: &mut crate::rng::Rng) {
+        for player in 0..2 {
+            let command = random_command(s, player, rng);
+            self.orders += usize::from(s.apply(player, &command).is_ok());
+        }
+        self.read(s);
+    }
+
+    fn read(&mut self, s: &mut State) {
+        for notice in s.take_notices() {
+            match notice {
+                Notice::TowerConquered { .. } => self.conquered += 1,
+                Notice::SpellCast { .. } => self.spells += 1,
+                Notice::CastFailed { .. } => self.failed += 1,
+                Notice::BuildingFinished { .. } => self.finished += 1,
+                _ => {}
+            }
+        }
+        check_garrisons(s);
+    }
+
+    /// Everybody who could fight is gone, except for those in the towers.
+    pub fn end(mut self, s: &mut State) {
+        self.read(s);
+        let players = [0, 1].map(|p| &s.players[p].statistics);
+        println!("  {self:?}, killed {:?}, recruited {:?}", players.map(|p| p.kills), players.map(|p| p.soldiers));
+        assert!(self.orders > 200 && self.spells > 3 && players.iter().any(|p| p.kills > 0));
+        s.with(|w| {
+            for id in w.s.movables.ids::<MovableId>() {
+                if w.s.movables.get(id).is_some_and(|m| m.kind.is_soldier() && m.visible) {
+                    w.kill(id);
+                }
+            }
+        });
+        check_garrisons(s);
+    }
+}
+
+fn random_command(s: &State, player: u8, rng: &mut crate::rng::Rng) -> Command {
+    fn any<T: Copy>(rng: &mut crate::rng::Rng, list: &[T]) -> T {
+        list[rng.below(list.len() as u32) as usize]
+    }
+    let start = s.players[rng.below(2) as usize].start;
+    let to = start.plus((rng.range(-20, 20), rng.range(-20, 20)));
+    let ids = |fits: fn(MovableKind) -> bool| -> Vec<MovableId> {
+        s.movables.iter().filter(|m| m.player == player && fits(m.kind)).map(|m| m.id).collect()
+    };
+    let movables: Vec<MovableId> = ids(MovableKind::is_soldier).into_iter().filter(|_| rng.chance(1, 4)).collect();
+    // now and then somebody or something that is not there
+    let mut mages = ids(|k| k == MovableKind::Mage);
+    mages.push(MovableId(100_000));
+    let mut towers: Vec<BuildingId> = s.buildings.iter().filter(|b| b.kind.is_military()).map(|b| b.id).collect();
+    towers.push(BuildingId(1));
+    let building = any(rng, &towers);
+    let arm = any(rng, &[Arm::Swordsman, Arm::Pikeman, Arm::Bowman]);
+    match rng.below(20) {
+        0..4 => {
+            Command::MoveAs { movables, to, mode: any(rng, &[Mode::Attack, Mode::Walk, Mode::Patrol, Mode::Stand]) }
+        }
+        4 => Command::MoveFurther { movables, to },
+        5 | 6 => Command::FillTower { building },
+        7 => Command::EmptyTower { building },
+        8..11 => Command::CallSoldier { building, arm },
+        11 | 12 => Command::DismissSoldier { building, arm },
+        13 => Command::Promote { arm },
+        _ => {
+            let people = s.players[player as usize].people;
+            let known: Vec<Spell> = Spell::ALL.iter().copied().filter(|s| s.is_known_to(people)).collect();
+            Command::Cast { mage: any(rng, &mages), spell: any(rng, &known), at: to }
+        }
+    }
+}
+
+#[test]
+fn random_wars_1() {
+    (10_000..10_003).for_each(chaos);
+}
+
+#[test]
+fn random_wars_2() {
+    (10_003..10_006).for_each(chaos);
+}
+
+/// Many more of them, for changes in the rules.
+#[test]
+#[ignore = "takes long"]
+fn random_wars_many() {
+    std::thread::scope(|s| {
+        for part in 0..8 {
+            s.spawn(move || (0..25).for_each(|i| chaos(11_000 + 8 * i + part)));
+        }
+    });
 }

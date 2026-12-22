@@ -229,7 +229,8 @@ fn removed(w: &mut World<'_>, b: &Building) {
         Part::Tower(t) => tower::removed(w, b, t),
         Part::Market(_) => market::removed(w, b),
         Part::Harbor(_) | Part::Dockyard(_) => harbor::removed(w, b),
-        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Barrack(_) | Part::Temple(_) => {}
+        Part::Temple(_) => temple::removed(w, b),
+        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Barrack(_) => {}
     }
 }
 
