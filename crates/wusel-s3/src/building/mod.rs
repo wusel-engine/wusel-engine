@@ -133,7 +133,7 @@ pub struct Building {
     pub worker: Option<MovableId>,
     /// Middle of the work area.
     pub work_center: Pos,
-    /// The worker found nothing to do for some time.
+    /// The worker found nothing to do for some time, or the mine is empty.
     pub cannot_work: bool,
     /// Something turns or burns.
     pub busy: bool,
@@ -311,8 +311,6 @@ impl<'a> Reader<'a> {
 }
 
 impl World<'_> {
-    // --- where to build ---
-
     // --- a new building ---
 
     /// Puts a building on the land if nothing is in the way. It is up to the
@@ -610,7 +608,7 @@ impl World<'_> {
     }
 
     /// Tears a building down. Half of what it was built of is left.
-    pub(crate) fn destroy_building(&mut self, id: BuildingId) {
+    pub(crate) fn destroy_building(&mut self, id: BuildingId, by: Option<u8>) {
         self.smoke(id, 0);
         let Some(b) = self.s.buildings.remove(id) else { return };
         let data = b.data();
@@ -620,7 +618,7 @@ impl World<'_> {
             self.g.set_blocked(p, false, has_goods);
         }
         self.put_effect(b.pos, Effect::Dust, b.player, DUST_TIME);
-        self.notify(Notice::BuildingGone { player: b.player, at: b.pos });
+        self.notify(Notice::BuildingGone { player: b.player, building: id, kind: b.kind, at: b.pos, by });
         self.pay_back(&b);
         removed(self, &b);
         self.release_stacks(b.stacks);

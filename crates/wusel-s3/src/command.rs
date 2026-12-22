@@ -142,7 +142,7 @@ impl World<'_> {
             }
             &Command::DestroyBuilding { building } => {
                 self.own_building(player, building)?;
-                self.destroy_building(building);
+                self.destroy_building(building, None);
                 Ok(())
             }
             &Command::SetPriority { building, priority } => {

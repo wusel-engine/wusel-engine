@@ -350,11 +350,16 @@ impl World<'_> {
     }
 
     pub(crate) fn kill(&mut self, id: MovableId) {
+        self.kill_by(id, None);
+    }
+
+    /// The same; `by` is the player who did it, if somebody did.
+    pub(crate) fn kill_by(&mut self, id: MovableId, by: Option<u8>) {
         let Some(m) = self.s.movables.get(id) else { return };
-        let (pos, player) = (m.pos, m.player);
+        let (pos, player, kind) = (m.pos, m.player, m.kind);
         self.leave_map(id);
         self.put_effect(pos, Effect::Ghost, player, GHOST_TIME);
-        self.notify(Notice::MovableDied { player, movable: id, at: pos });
+        self.notify(Notice::MovableDied { player, movable: id, kind, at: pos, by });
         self.s.movables.remove(id);
     }
 

@@ -9,7 +9,7 @@
 use crate::arena::MovableId;
 use crate::geo::{Dir, Pos, rings, search_ring};
 use crate::ground::{Crop, Standing};
-use crate::kinds::{Landscape, SoldierClass};
+use crate::kinds::{BuildingKind, Landscape, SoldierClass};
 use crate::magic::Influence;
 use crate::movable::Movable;
 use crate::path::{Path, Walker, sine};
@@ -45,6 +45,23 @@ pub enum Goal {
 }
 
 impl Goal {
+    /// What the worker of a building looks for around it. Fields, vines and the
+    /// like stand for harvests to come. `None`: the work is in the house.
+    pub fn of(kind: BuildingKind) -> Option<Goal> {
+        Some(match kind {
+            BuildingKind::Lumberjack => Goal::Harvest(Crop::Tree),
+            BuildingKind::Stonecutter => Goal::Harvest(Crop::Stone),
+            BuildingKind::Fisher => Goal::Shore,
+            BuildingKind::Waterworks => Goal::River,
+            BuildingKind::Farm => Goal::Plant(Crop::Corn),
+            BuildingKind::Winegrower => Goal::Plant(Crop::Wine),
+            BuildingKind::RiceFarm => Goal::Plant(Crop::Rice),
+            BuildingKind::Beekeeping => Goal::Plant(Crop::Hive),
+            BuildingKind::Forester => Goal::Plant(Crop::Tree),
+            _ => return None,
+        })
+    }
+
     /// Where the thing is when the worker stands at `p`.
     pub fn thing(self, p: Pos) -> Pos {
         match self {

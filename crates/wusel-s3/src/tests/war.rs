@@ -287,7 +287,10 @@ fn a_tower_is_conquered() {
     assert!(run_until(&mut s, 60, |s| s.buildings.get(tower).unwrap().player == 0));
     check_garrisons(&s);
     let conquered = |n: &Notice| matches!(n, Notice::TowerConquered { player: 1, by: 0, .. });
-    assert!(s.take_notices().iter().any(conquered));
+    let lost_land = |n: &Notice| matches!(n, Notice::LandLost { player: 1, by: 0, tiles: 1000.., .. });
+    let lost_mill = |n: &Notice| matches!(n, Notice::BuildingGone { building, by: Some(0), .. } if *building == mill);
+    let notices = s.take_notices();
+    assert!(notices.iter().any(conquered) && notices.iter().any(lost_land) && notices.iter().any(lost_mill));
     // with the land everything on it is lost
     s.with(|w| assert_eq!((w.owner(at(118, 80)), w.owner(at(125, 60))), (Some(0), Some(0))));
     assert!(s.buildings.get(mill).is_none() && count(&s, 1, Swordsman1) == 0);

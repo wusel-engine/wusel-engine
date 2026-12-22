@@ -5,6 +5,7 @@
 
 use crate::arena::{BuildingId, MovableId};
 use crate::geo::Pos;
+use crate::kinds::{BuildingKind, MovableKind};
 use crate::magic::Spell;
 use crate::state::World;
 
@@ -13,12 +14,16 @@ const MOST: usize = 1000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Notice {
-    /// A worker finds nothing to do in the work area.
+    /// A worker finds nothing to do in the work area, or a mine is empty.
     NoWork { player: u8, building: BuildingId, at: Pos },
     BuildingFinished { player: u8, building: BuildingId, at: Pos },
-    /// Lost or torn down.
-    BuildingGone { player: u8, at: Pos },
-    MovableDied { player: u8, movable: MovableId, at: Pos },
+    /// Torn down by the player, or lost, with the land, to `by`.
+    BuildingGone { player: u8, building: BuildingId, kind: BuildingKind, at: Pos, by: Option<u8> },
+    /// `by`: whose soldiers, tower or priest did it. `None`: the player's own
+    /// order, or there was no place to stand any more.
+    MovableDied { player: u8, movable: MovableId, kind: MovableKind, at: Pos, by: Option<u8> },
+    /// So many tiles of the player belong to `by` now; `at` is one of them.
+    LandLost { player: u8, by: u8, tiles: u32, at: Pos },
     PlayerLost { player: u8 },
     PlayerWon { player: u8 },
     ShipFinished { player: u8, movable: MovableId, at: Pos },

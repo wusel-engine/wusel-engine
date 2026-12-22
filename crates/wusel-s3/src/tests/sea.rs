@@ -174,6 +174,25 @@ fn a_robbed_donkey_drops_its_goods() {
 }
 
 #[test]
+fn soldiers_rob_donkeys_on_their_way() {
+    let (mut s, market) = market(1);
+    send(&mut s, market, Good::Plank, 2, at(130, 50));
+    let donkey = s.movables.iter().find(|m| m.kind == MovableKind::Donkey).unwrap().id;
+    let robbers = s.with(|w| people(w, 1, MovableKind::Swordsman1, 3, at(110, 60))).unwrap();
+    assert!(run_until(&mut s, 60, |s| s.movables.get(donkey).unwrap().is_attackable()));
+    let is_robbed = |s: &State| s.notices.iter().any(|n| matches!(n, Notice::TradeAttacked { player: 0, .. }));
+    assert!(run_until(&mut s, 120, is_robbed));
+    run(&mut s, 5);
+    check(&mut s);
+    // it lives and carries nothing, and nobody goes after it any more
+    let m = s.movables.get(donkey).unwrap();
+    assert!(cargo::is_free(m) && !m.is_attackable() && m.health == m.kind.health());
+    assert_eq!(all(&s, Good::Plank), 16);
+    assert_eq!(s.players[1].statistics.kills, 0);
+    assert_eq!(s.read().unwrap().idle_soldiers(1).count(), robbers.len());
+}
+
+#[test]
 fn a_market_that_falls_gives_everything_back() {
     let (mut s, market) = market(1);
     act(&mut s, Command::OrderTrade { building: market, good: Good::Plank, amount: Amount::Unlimited });
@@ -521,4 +540,28 @@ fn ships_meet_in_a_narrow_place() {
     check(&mut s);
     let x = |id: &MovableId| s.movables.get(*id).unwrap().pos.x;
     assert!(left.iter().all(|id| x(id) >= 80) && right.iter().all(|id| x(id) < 60), "some are stuck");
+}
+
+#[test]
+fn ships_go_from_place_to_place() {
+    let mut s = strait();
+    let ship = add(&mut s, MovableKind::CargoShip, 1, at(100, 30))[0];
+    act(&mut s, Command::Move { movables: vec![ship], to: at(90, 60) });
+    act(&mut s, Command::MoveFurther { movables: vec![ship], to: at(110, 100) });
+    act(&mut s, Command::MoveFurther { movables: vec![ship], to: at(90, 130) });
+    let is_near = |p: Pos| move |s: &State| s.movables.get(ship).unwrap().pos.distance(p) <= 2;
+    assert!(run_until(&mut s, 120, is_near(at(90, 60))));
+    check_saving(&mut s);
+    assert!(run_until(&mut s, 120, is_near(at(110, 100))));
+    assert!(run_until(&mut s, 120, is_near(at(90, 130))));
+    run(&mut s, 5);
+    assert!(is_near(at(90, 130))(&s));
+    check(&mut s);
+    // soldiers and ships in one order: each goes where it can
+    let soldier = add(&mut s, MovableKind::Swordsman1, 1, at(60, 100))[0];
+    act(&mut s, Command::Move { movables: vec![soldier, ship], to: at(79, 100) });
+    run(&mut s, 60);
+    let x = |id| s.movables.get(id).unwrap().pos;
+    assert!(x(soldier).x < 80 && x(ship).x >= 80, "{:?} {:?}", x(soldier), x(ship));
+    assert!(x(soldier).distance(at(79, 100)) < 6 && x(ship).distance(at(79, 100)) < 6);
 }

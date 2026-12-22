@@ -15,6 +15,7 @@ use super::{NOBODY, Partition};
 use crate::arena::{Key, PartitionId};
 use crate::geo::{Circle, Pos};
 use crate::kinds::{Good, Passage};
+use crate::notify::Notice;
 use crate::state::World;
 use crate::timer::{SLICE, Task};
 use serde::{Deserialize, Serialize};
@@ -171,7 +172,7 @@ impl World<'_> {
                 && self.owner(p) == Some(player)
                 && self.s.buildings.get(id).is_some_and(|b| b.player != player)
             {
-                self.destroy_building(id);
+                self.destroy_building(id, Some(player));
             }
         }
     }
@@ -183,6 +184,8 @@ impl World<'_> {
         let mut changed = Vec::new();
         let mut lost: BTreeMap<PartitionId, Vec<usize>> = BTreeMap::new();
         let mut land: BTreeMap<usize, Pos> = BTreeMap::new();
+        // from whom, how much, and one of the places
+        let mut losers: BTreeMap<u8, (u32, Pos)> = BTreeMap::new();
         for &p in tiles {
             let Some(p) = self.g.wrap(p) else { continue };
             let Some(t) = self.tile(p) else { continue };
@@ -199,6 +202,9 @@ impl World<'_> {
             }
             lost.entry(home).or_default().push(t);
             changed.push(p);
+            if let Some(loser) = owner.filter(|&o| o != player) {
+                losers.entry(loser).or_insert((0, p)).0 += 1;
+            }
             if walkable {
                 land.insert(t, p);
             } else {
@@ -217,6 +223,9 @@ impl World<'_> {
         }
         if !changed.is_empty() {
             self.s.border_changes = self.s.border_changes.wrapping_add(1);
+        }
+        for (loser, (tiles, at)) in losers {
+            self.notify(Notice::LandLost { player: loser, by: player, tiles, at });
         }
         changed
     }
@@ -510,7 +519,7 @@ impl World<'_> {
             if let Some(id) = self.building_at(p)
                 && self.s.buildings.get(id).is_some_and(|b| b.player != player)
             {
-                self.destroy_building(id);
+                self.destroy_building(id, Some(player));
             }
         }
     }

@@ -281,6 +281,29 @@ fn healers_heal() {
 }
 
 #[test]
+fn healers_wait_for_orders_to_end() {
+    use crate::movable::units::Mode;
+    let mut s = village();
+    let (house, one) = s
+        .with(|w| {
+            let house = w.add_building(0, BuildingKind::Hospital, at(60, 70), true).unwrap();
+            people(w, 0, MovableKind::Bearer, 5, at(50, 62));
+            (house, people(w, 0, MovableKind::Swordsman1, 1, at(66, 60))[0])
+        })
+        .unwrap();
+    assert!(run_until(&mut s, 60, |s| s.buildings.get(house).unwrap().worker.is_some()));
+    // back and forth in front of the house for as long as the player wants
+    let to = s.movables.get(one).unwrap().pos.plus((8, 0));
+    s.apply(0, &Command::MoveAs { movables: vec![one], to, mode: Mode::Patrol }).unwrap();
+    s.movables.get_mut(one).unwrap().health = 20_000;
+    run(&mut s, 60);
+    assert_eq!(s.movables.get(one).unwrap().health, 20_000);
+    s.apply(0, &Command::Halt { movables: vec![one] }).unwrap();
+    assert!(run_until(&mut s, 60, |s| s.movables.get(one).unwrap().health == 100_000));
+    check(&mut s);
+}
+
+#[test]
 fn donkeys_grow_and_leave_the_farm() {
     for &kind_of_people in People::ALL {
         let land = S3Ground::new(SIZE, SIZE, 1, |_| Tile::default());
@@ -326,7 +349,7 @@ fn miners_like_their_favourite_food() {
             assert!(w.put_good(p, food));
             assert_eq!(count(w), pieces, "{food:?}");
             w.kill(miner);
-            w.destroy_building(mine);
+            w.destroy_building(mine, None);
         });
     }
 }

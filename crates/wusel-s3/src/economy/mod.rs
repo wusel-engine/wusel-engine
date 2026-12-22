@@ -169,7 +169,7 @@ pub struct Economy {
     pub partitions: Arena<Partition>,
     /// For every player, the partition of the tiles nobody can walk on. It
     /// has no economy and is never joined to others.
-    outside: Vec<PartitionId>,
+    pub(crate) outside: Vec<PartitionId>,
     /// How many towers of the owner protect each tile.
     guards: Vec<u8>,
     pub towers: Vec<Tower>,

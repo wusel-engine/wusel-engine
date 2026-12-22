@@ -5,13 +5,15 @@
 //! a computer player. [`play`] orders a few houses at once, [`Settlement`]
 //! builds a complete economy within an hour.
 
-use crate::arena::MovableId;
+use crate::arena::{BuildingId, MovableId};
+use crate::building::Building;
+use crate::building::trade::{Amount, WAYPOINTS};
 use crate::command::Command;
 use crate::geo::{Dir, Pos, rings};
-use crate::ground::{Crop, Standing};
-use crate::kinds::{BuildingKind, MovableKind, People, Resource};
-use crate::search::Goal;
+use crate::ground::Standing;
+use crate::kinds::{BuildingKind, Good, MovableKind, People};
 use crate::read::Reader;
+use crate::search::Goal;
 use crate::state::State;
 
 /// How far from the start to build. Pioneers go so far, too.
@@ -43,7 +45,7 @@ pub fn play(state: &mut State, player: u8, list: &[BuildingKind]) -> Vec<Option<
 /// Everything from the tree to the sword and the ingot of gold, in an order
 /// that never needs what cannot be made yet. Houses a people does not have are
 /// left out.
-const EVERYTHING: [BuildingKind; 45] = {
+const EVERYTHING: [BuildingKind; 50] = {
     use BuildingKind::*;
     [
         Lumberjack, Sawmill, Stonecutter, Lumberjack, SmallResidence, Farm, MediumResidence, Forester,
@@ -55,8 +57,8 @@ const EVERYTHING: [BuildingKind; 45] = {
         Weaponsmith, GoldMine, GoldMelt, BigResidence, CharcoalBurner, Stock, Waterworks, Farm, Forester,
         // what only some have
         Winegrower, Brewery, RiceFarm, SulfurMine, GemsMine, Beekeeping, Distillery, MeadBrewery, Laboratory,
-        // for trade
-        DonkeyFarm,
+        // for war, magic and trade
+        Barrack, Tower, Temple, DonkeyFarm, MarketPlace, BigTemple,
     ]
 };
 
@@ -92,6 +94,7 @@ impl Settlement {
         if !self.has_pioneers {
             self.send_pioneers(state);
         }
+        self.trade(state);
         let sites = state.buildings.iter().filter(|b| b.player == self.player && !b.is_finished()).count();
         if sites >= Self::MOST_SITES || self.list.is_empty() {
             return;
@@ -102,6 +105,23 @@ impl Settlement {
                 Self::TRIES.. => self.left_out.push(kind),
                 tries => self.list.insert(self.list.len().min(3), (kind, tries)),
             }
+        }
+    }
+
+    /// Market places send planks to the start of the player, again and again,
+    /// so that the donkeys have something to carry.
+    fn trade(&self, state: &mut State) {
+        let is_new = |b: &&Building| {
+            let is_market = b.player == self.player && b.kind == BuildingKind::MarketPlace && b.is_finished();
+            is_market && b.trade().is_some_and(|t| t.destination().is_none())
+        };
+        let markets: Vec<BuildingId> = state.buildings.iter().filter(is_new).map(|b| b.id).collect();
+        let at = state.players.get(self.player as usize).map(|p| p.start);
+        for building in markets {
+            let route = Command::SetWaypoint { building, number: WAYPOINTS as u8 - 1, at };
+            let goods = Command::OrderTrade { building, good: Good::Plank, amount: Amount::Unlimited };
+            // tried again in the next turn if it fails
+            let _ = state.apply(self.player, &route).and_then(|()| state.apply(self.player, &goods));
         }
     }
 
@@ -128,28 +148,12 @@ impl Settlement {
     }
 }
 
-/// What a mine at `p` would find.
-fn resources_below(w: Reader<'_>, data: &crate::data::BuildingData, resource: Resource, p: Pos) -> u32 {
-    data.blocked_at(p).map(|q| w.g.resource(q)).filter(|r| r.0 == resource).map(|r| r.1 as u32).sum()
-}
-
 /// A place close to the start, with little to dig, and with trees or stones
 /// around if they are needed.
 pub fn best_site(w: Reader<'_>, player: u8, kind: BuildingKind) -> Option<Pos> {
     let start = w.s.players.get(player as usize)?.start;
     let data = crate::data::building(w.s.players[player as usize].people, kind)?;
-    let goal = match kind {
-        BuildingKind::Lumberjack => Some(Goal::Harvest(Crop::Tree)),
-        BuildingKind::Stonecutter => Some(Goal::Harvest(Crop::Stone)),
-        BuildingKind::Fisher => Some(Goal::Shore),
-        BuildingKind::Waterworks => Some(Goal::River),
-        BuildingKind::Farm => Some(Goal::Plant(Crop::Corn)),
-        BuildingKind::Winegrower => Some(Goal::Plant(Crop::Wine)),
-        BuildingKind::RiceFarm => Some(Goal::Plant(Crop::Rice)),
-        BuildingKind::Beekeeping => Some(Goal::Plant(Crop::Hive)),
-        BuildingKind::Forester => Some(Goal::Plant(Crop::Tree)),
-        _ => None,
-    };
+    let needs_places = Goal::of(kind).is_some();
     // from here everybody comes
     let home = rings(start, 1, 12).find(|&p| !w.g.is_blocked(p) && w.g.standing(p) == Standing::Nobody)?;
     let mut best: Option<(i32, Pos)> = None;
@@ -158,27 +162,13 @@ pub fn best_site(w: Reader<'_>, player: u8, kind: BuildingKind) -> Option<Pos> {
         if best.is_some() && !data.mine && start.distance(p) > FARTHEST {
             break;
         }
-        let Some(effort) = w.site_effort(player, kind, p) else { continue };
-        if !w.g.connected(home, p.plus(data.door), false) {
+        let Some(site) = w.site(player, kind, p) else { continue };
+        let is_useless = (data.mine && site.resources == 0) || (needs_places && site.work_places == 0);
+        if is_useless || !w.g.connected(home, p.plus(data.door), false) {
             continue;
         }
-        let mut score = -start.distance(p) - 2 * effort as i32;
-        if let Some((resource, _)) = kind.mined() {
-            let found = resources_below(w, data, resource, p);
-            if found == 0 {
-                continue;
-            }
-            score += found.min(400) as i32;
-        }
-        if let Some(goal) = goal {
-            let center = p.plus(data.work_center);
-            let who = crate::path::Walker { pos: p.plus(data.door), player, own_ground: true, ship: false };
-            let places = rings(center, 0, data.work_radius - 1).filter(|&q| w.fits(goal, q, who)).count();
-            if places == 0 {
-                continue;
-            }
-            score += 3 * places.min(20) as i32;
-        }
+        let gain = site.resources.min(400) + 3 * site.work_places.min(20);
+        let score = gain as i32 - start.distance(p) - 2 * site.effort as i32;
         if best.is_none_or(|(s, _)| score > s) {
             best = Some((score, p));
         }

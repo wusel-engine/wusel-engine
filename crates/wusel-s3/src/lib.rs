@@ -42,30 +42,125 @@
 //! |---|---|
 //! | [`state`] | the state, stepping, saving, hashes |
 //! | [`command`] | what players can do, and the checks |
+//! | [`read`] | looking at a game without changing it: for interfaces and computer players |
 //! | [`notify`] | what the outside is told |
 //! | [`timer`] | who has a turn when, always in the same order |
 //! | [`ground`], [`land`] | the land: landscape, height, what grows, resources |
 //! | [`objects`] | stacks of goods, signs, smoke |
 //! | [`economy`] | partitions, borders, goods, work, settings |
 //! | [`building`] | sites and buildings, a module for each special kind |
-//! | [`movable`] | settlers and their behaviour trees |
+//! | [`movable`] | settlers, soldiers, animals and ships, and their behaviour trees |
+//! | [`war`] | who sees and hits whom, strength, arrows |
+//! | [`magic`], [`spells`] | mana, prices, what a spell does to people; what each spell does to the world |
 //! | [`search`], [`path`] | looking for places and ways |
 //! | [`player`], [`fog`] | players, beds, statistics; what they see |
 //! | [`goals`] | missions, who wins and who loses |
 //! | [`kinds`], [`data`] | names and fixed numbers; the buildings of the four peoples, from `data/*.txt` |
-//! | [`load`], [`opening`] | games on original maps; a scripted beginning, or a whole economy |
+//! | [`load`] | games on original maps |
+//! | [`opening`], [`battle`] | a scripted economy and a war without thoughts, for tests and measuring |
 //!
-//! What a renderer needs is public in [`movable::Movable`] (`pos`,
-//! `comes_from()`, `target()`, `dir`, `action`, `progress()`, `carries`,
-//! `health`, `visible`), [`building::Building`] (`phase`, `progress()`,
-//! `busy`, `is_occupied()`, `animals()`), [`objects::Objects`],
-//! [`land::S3Ground`] and [`fog`]. While a smelter is `busy`, the metal glows at
-//! [`data::BuildingData::molten_metal`].
+//! # For a renderer
 //!
-//! An interface asks `World::why_idle` why a building stands still
-//! ([`building::status::Idle`]), `Mine::productivity` how much a mine finds and
-//! `mine::left` what is left under it, [`player::Statistics`] what was made. The
-//! settings of a partition are in [`economy::settings::Settings`].
+//! * [`movable::Movable`]: `pos`, `comes_from()`, `target()`, `dir`, `action`,
+//!   `progress()`, `carries`, `health` of `kind.health()`, `influences`
+//!   (spells that act on somebody). Draw it only if it is `visible` and not
+//!   `aboard`. `transport()`: cargo and passengers of donkeys, cargo ships and
+//!   ferries, and where they go.
+//! * [`building::Building`]: `phase`, `progress()`, `busy`, `is_occupied()`,
+//!   `animals()`, `dock()` with the tiles of its pier, and `ship_site()`: the
+//!   ship a dockyard builds, with its place, direction and progress. While a
+//!   smelter is `busy`, the metal glows at
+//!   [`data::BuildingData::molten_metal`]. Bowmen on a tower are movables that
+//!   are not `visible`: `Tower::places` says who is at which place of
+//!   [`data::BuildingData::garrison`].
+//! * [`war::War::arrows`]: arrows in flight, with `progress(now)`.
+//! * [`objects::Objects`]: goods, signs, and effects that end by themselves:
+//!   dust, ghosts of the dead, arrows in the ground, spells with
+//!   [`magic::Spell::animation`] and [`magic::Spell::sound`].
+//! * [`land::S3Ground`], [`fog`], and [`notify::Notice`] for sounds that do not
+//!   follow from an animation.
+//!
+//! # For an interface
+//!
+//! Questions are methods of [`read::Reader`], which [`state::State::read`]
+//! gives:
+//!
+//! * `site_effort` and `nearest_site` while a building is placed, `dock_site`
+//!   for a dock; `is_work_place` in the work area.
+//! * `why_idle`: why a building stands still ([`building::status::Idle`]);
+//!   `Mine::productivity`: how much a mine finds, `mine::left`: what is left
+//!   under it. [`player::Statistics`]: what was made and who was killed. The
+//!   settings of a partition are in [`economy::settings::Settings`].
+//! * `Building::trade()`: orders and waypoints of a market place or harbour;
+//!   [`building::trade::goods_here`]: what lies there. `ferry_near` finds the
+//!   ferry that soldiers would board.
+//! * `garrison`: how many soldiers of a class are in a tower, on the way and
+//!   wanted, and for how many there is room; `soldiers_near`: who could come.
+//! * `combat_strength` of a player, at home and abroad.
+//! * [`magic::Mana`] in `Player::mana`: `amount`, `price` and `can_pay` of each
+//!   spell, `level`, `promotion_price` and `can_promote` of each arm;
+//!   `Spell::is_known_to` a people, `Spell::radius` of the circle to show;
+//!   `Temple::time_left` until the next priest.
+//! * `goals()`: what is left to do in a mission, with numbers; empty in ordinary
+//!   games. `is_over()`, `Player::won`, `Player::lost`.
+//! * [`state::State::take_notices`]: attacks, losses, finished houses and so on.
+//!
+//! # For a computer player
+//!
+//! It stands outside: it reads the state and gives [`command::Command`]s like
+//! everybody else. `Reader` answers these, too: `sites` with effort, work places
+//! and resources ([`read::Site`]), `count_buildings`, `count_movables`,
+//! `goods_stored` and `goods_offered`, `partitions_of`, `idle_bearers`,
+//! `idle_soldiers`, `enemies_near`, `invaders`, `enemy_towers`. They tell
+//! everything; `view` says what the player would see.
+//!
+//! ```
+//! # use wusel_s3::{geo::at, kinds::People, land::{S3Ground, Tile}, player::Player, state::{Options, State}};
+//! use wusel_s3::command::Command;
+//! use wusel_s3::kinds::BuildingKind;
+//! # let land = S3Ground::new(128, 128, 1, |_| Tile::default());
+//! # let game = State::new(land, vec![Player::new(People::Roman, 0)], Options::default(), 1);
+//!
+//! /// The place with the most trees among the first hundred.
+//! fn next_order(game: &State, player: u8) -> Option<Command> {
+//!     let look = game.read()?;
+//!     let kind = BuildingKind::Lumberjack;
+//!     let sites = look.sites(player, kind, game.players[player as usize].start, 40).take(100);
+//!     let best = sites.max_by_key(|s| 3 * s.work_places as i32 - s.effort as i32)?;
+//!     Some(Command::Build { kind, at: best.at })
+//! }
+//! // no tower, no land
+//! assert_eq!(next_order(&game, 0), None);
+//! ```
+//!
+//! Notices worth waiting for:
+//!
+//! | what happened | [`notify::Notice`] |
+//! |---|---|
+//! | a building is finished | `BuildingFinished`, `ShipFinished`, `NewPriest` |
+//! | nothing is left to cut, catch or dig | `NoWork` |
+//! | a building is gone; `by` tells who took the land | `BuildingGone`, `DockLost` |
+//! | a tower has a new owner | `TowerConquered` |
+//! | land has a new owner | `LandLost` |
+//! | somebody was hit, or died; `by` tells through whom | `Attacked`, `TradeAttacked`, `MovableDied` |
+//! | a spell worked or not | `SpellCast`, `CastFailed` |
+//! | the end | `PlayerLost`, `PlayerWon`, `TeamWon` |
+//!
+//! # Commands
+//!
+//! In the order of the numbers they are saved and sent with, which never
+//! changes. New ones go to the end.
+//!
+//! | for | [`command::Command`] |
+//! |---|---|
+//! | buildings | `Build`, `DestroyBuilding`, `SetPriority`, `SetWorkCenter` |
+//! | units | `Move` (attack), `Halt`, `DestroyMovables`, `Convert` |
+//! | a partition | `SetShare`, `SetGoodPriorities`, `SetStock`, `OrderGoods`, `SetProductionShare`, `SetProfessionLimit` |
+//! | specialists | `Work` |
+//! | soldiers | `MoveAs` (attack, walk, patrol, stand), `MoveFurther` (waypoints) |
+//! | towers | `FillTower`, `EmptyTower`, `CallSoldier`, `DismissSoldier` |
+//! | mana | `Promote`, `Cast` |
+//! | trade and ships | `SetDock`, `OrderShip`, `OrderTrade`, `SetWaypoint`, `Board`, `Unload` |
 //!
 //! # Who works where
 //!
@@ -98,58 +193,43 @@
 //! | Laboratory | alchemist | sulfur, gems | 0 to 5 of iron and gold | Amazons |
 //! | Hospital | healer | | health | all |
 //! | Residences, stocks | | | settlers | all |
-//! | Dockyard | dockworker | planks, iron | part 2c | all |
-//! | Barracks, temples, towers | soldiers, mages | | part 2b | all |
-//! | Market places, harbours | donkeys, ships | | part 2c | all |
+//! | Dockyard | dockworker | planks, iron | ferries, trade ships | all |
+//! | Market places, harbours | donkeys, ships | whatever is ordered | carry it to another place | all |
+//! | Barracks | carriers | a weapon each | swordsmen, pikemen, bowmen | all |
+//! | Temple | | wine, keg, liquor or mead | mana | all |
+//! | Big temple | | | a priest every 5 minutes, up to a limit | all |
+//! | Towers, castles | soldiers | | land | all |
 //!
 //! Geologists, pioneers and thieves work after [`command::Command::Work`]; `Move`
-//! only sends them somewhere. The original game also has a maker of gunpowder
-//! (Asians, from coal and sulfur) and halls that build catapults, ballistas,
-//! cannons and gongs, one for each people. JSettlers has no data for them, so
-//! they are not here either.
+//! only sends them somewhere.
 //!
-//! # What is missing, and where it goes
+//! # What is missing
 //!
-//! Everything below is called already and does nothing, so each part can be
-//! written without touching the others. Saved data goes into the `struct`
-//! named here. A changed tree needs no care: when a game is loaded, everybody
-//! whose tree is another one now begins anew.
+//! JSettlers has no data or rules for these, so they are not here either:
 //!
-//! **Part 2b, war and magic.** Fighting is another guard in
-//! [`movable::units`], as the work of the specialists is
-//! (`specialists::work_of`). Whoever a healer called
-//! (`units::seeks_healer`) goes there without a fight. Enemies take a thief for
-//! a carrier until he gets too close; nothing of that is here yet.
-//! `units::seen` is called whenever somebody who can be
-//! attacked makes a step or appears. [`building::tower`] gets the garrison
-//! (`finished`, `turn`; [`data::BuildingData::garrison`]): the first soldier
-//! inside calls `tower::take_land`, conquerors change `Building::player` and
-//! then call `World::hand_over_tower`. [`building::barrack`] calls
-//! `World::call_soldier` for each weapon; the carrier's way to become a
-//! soldier is complete and ends in `barrack::take_weapon`. Whom to attack says
-//! `Movable::is_attackable()`: donkeys only while they are loaded, and a hit
-//! does not wound them but calls [`movable::cargo::rob`]. Ships cannot be
-//! attacked. Movables with `aboard` stand in no place: do not look for them
-//! at `pos`. A dying ferry takes its passengers along (`World::kill`).
-//! [`building::temple`] makes mana, which belongs into [`player::Player`].
-//! New commands: soldiers of a tower, upgrades, spells.
+//! * **Siege machines.** The manual says: each people builds one kind in a hall
+//!   of its own, and they reduce buildings of enemies to rubble. They move like
+//!   soldiers, but are too large for forests, stones and mountains.
 //!
-//! **Part 2c, trade and ships.** [`movable::transport`] gets the trees of
-//! donkeys and ships (`Transport` holds the cargo; the donkeys of the farms
-//! come out of `farm::feed_donkey`), [`building::market`] and
-//! [`building::harbor`] their stacks (`World::open_stacks`; requests with a
-//! `stock` number take whatever is ordered, as in [`building::stock`]). Ships
-//! find their way with `Walker::ship`. A dock changes `Ground::set_passage`.
-//! The dockworker's tree goes into [`movable::trades`]. New commands: dock,
-//! order a ship, unload, trade, waypoints.
+//!   | people | machine | made of | hall costs planks, stones |
+//!   |---|---|---|---|
+//!   | Romans | catapult: far, not exact | iron, wood, stone | 5, 7 |
+//!   | Egyptians | ballista: destroys less than the cannon; more exact than the catapult in one chapter, less in another | iron, wood, stone | 3, 9 |
+//!   | Asians | cannon: exact, two balls destroy a small tower | iron, coal; needs gunpowder | 9, 3 |
+//!   | Amazons | gong: one bang destroys a building | iron, wood, a little gold | 8, 10 |
 //!
-//! **A computer player** stands outside: it reads the state, uses
-//! `World::site_effort` and [`search`], and gives [`command::Command`]s like
-//! everybody else. [`opening`] is a very small one.
+//!   A gunpowder maker (hut: 5 planks, 3 stones) makes gunpowder from coal and
+//!   sulfur. A whole load of stones from a catapult is often not enough for one
+//!   small tower. Not known: health, speed, reach, damage in numbers, and the
+//!   times of work. The goods for them are in [`kinds::Good`], and maps can
+//!   hold the buildings and machines; [`load`] leaves them out.
+//! * The switch of the barracks between recruits by themselves and by order.
+//!   Here everybody who finds a weapon becomes a soldier.
 //!
 //! New variants of `Command` go to the end. When anything saved changes,
 //! [`state::SAVE_VERSION`] rises and [`state::State::load`] converts the old
-//! layout.
+//! layout. A changed tree needs no care: when a game is loaded, everybody whose
+//! tree is another one now begins anew.
 //!
 //! # Differences from the original game
 //!
@@ -162,8 +242,10 @@
 //! | bees | hives fill at the same speed everywhere | the more trees are around, the better |
 //! | bees | the beekeeper starts at once and comes as often as there is honey | 8 minutes until the first honey, and a pause between harvests |
 //! | bees | a hive only needs a free place | not too close to another hive |
-//! | soldiers in towers on maps | one swordsman for each tower | the map gives swordsmen, bowmen and pikemen |
-//! | missions | the goals of the maps are not known; nobody loses | goals of their own |
+//! | soldiers in towers on maps | those of the map for whom there is a place; about a sixth of all find none | not known; perhaps more places for one class |
+//! | missions | goals that only the text of a mission names (a strength of the soldiers, mana, some buildings of the own) are not in the map; all enemies have to be defeated instead | goals of their own |
+//! | missions | one mission wants the works for war gongs destroyed, which are no building here; their owner has to be defeated | only the works |
+//! | goods that a mission wants stored | goods that lie on the own land for everybody to fetch | not known exactly |
 //! | alchemists | iron and gold are equally likely | mostly gold, now and then iron |
 //! | distillers | rice and coal | the manual says so in one chapter, and rice and water in another |
 //! | weaponsmiths | iron and coal | one chapter of the manual also names wood |
@@ -178,12 +260,17 @@
 //! | miners | the favourite food lasts five times as long as any other (10 and 2 pieces of work) | 10, 4 and 2 |
 //! | charcoal | 5 planks for one coal | 4 |
 //! | ordered tools and weapons | from the top of the list to its end | drawn at random |
+//! | priests | one every 5 minutes | every 10 minutes |
+//! | soldiers | can be told to stand, and have waypoints | neither |
+//! | fear (the spell Defeatism) | weakens soldiers who are away from the land of friends | those who are on it |
+//! | summoned forest | also on foreign land | only on the own |
+//! | ships | cost and carry what the manual says for each people ([`building::dockyard::ship_cost`], [`building::trade::ship_load`], [`movable::ferry::seats`]) | the numbers of the Romans for everybody |
 //!
 //! JSettlers notes that it is not sure of these, and neither are we: a request
 //! whose priority changes goes to the front of the queue (perhaps it should be
 //! the end); a smith who asks for a missing tool clears the wish of everyone
-//! who waits for one, until they look for it again. For part 2b: the gifts a
-//! mage conjures up can be any good there, useful or not.
+//! who waits for one, until they look for it again; the gifts a priest conjures
+//! up can be any good, useful or not.
 //!
 //! # Differences from JSettlers
 //!
@@ -208,6 +295,63 @@
 //!   there is no work only if it can neither sow nor harvest.
 //! * Buildings of a map are placed before goods and trees, so fewer of them
 //!   find no room.
+//! * Whoever comes out of a house does not stand on somebody: one of the two
+//!   steps aside.
+//!
+//! War:
+//!
+//! * A tower calls the nearest free soldier on its island, by distance and not
+//!   by the length of the way, and rests for three seconds when a soldier does
+//!   not come. One soldier always stays; those on the way count, too.
+//! * Bowmen on a tower rest when no enemy is near. Soldiers inside can only be
+//!   hit while they defend the door.
+//! * Units of one order that go the same long way share it ([`movable::route`]).
+//!   Somebody who cannot get there does not stop the others.
+//! * Every hit is told ([`notify::Notice::Attacked`]), not one in a while.
+//! * A healer does not call anybody who has an order or is wanted by a tower.
+//! * Teams win together.
+//!
+//! Magic:
+//!
+//! * What foresters and farmers with a green thumb plant grows twice as fast;
+//!   there, by mistake, half as fast. Rice farmers can have one, too.
+//! * Fish: half of what a place can hold is added.
+//! * People called or sent away by magic stand on free places; there on taken
+//!   ones, by a mistake in the search. The call for help does not curse
+//!   bowmen, too.
+//! * 40 goods are changed or moved, not 41, and only those that lie there for
+//!   everybody. Carriers on the way to them look for others.
+//! * Gifts are one to five stacks of one to eight goods.
+//! * Fire is more likely in the middle than at the edge; there it is the other
+//!   way round.
+//! * Trees and stones do not grow under people.
+//! * Whoever is moved by magic or changes sides forgets all orders.
+//! * A priest who cannot reach the place goes as near as possible, and the
+//!   player is told if that is too far.
+//!
+//! Trade and ships:
+//!
+//! * Free cargo ships can be sent like soldiers, as in the original, and all
+//!   ships have waypoints.
+//! * Soldiers board only ferries of their own player, and a ferry keeps their
+//!   seats while they walk to it.
+//! * A dock that is moved, torn down or stands on lost land gives its tiles
+//!   back to the sea, and whoever stands on it swims ashore. A dock is lost
+//!   when its shore goes to another player ([`notify::Notice::DockLost`]).
+//! * Ships do not sail through docks, and those with nothing to do leave the
+//!   places where others load or a new ship is built.
+//! * Market places and harbours look twice a second whether somebody is needed.
+//!   At most 9999 of a good can be ordered, or no end of them.
+//! * A donkey can be robbed on every journey; there only once in its life.
+//! * The first destination of a route may be set with any waypoint.
+//! * A carrier who already stands at the goods takes them. There this fails,
+//!   and a crowd around the place can wait for ever.
+//! * A mission with goods to store ends when they are there; JSettlers leaves
+//!   that open. Whoever begins without a tower has not lost before all their
+//!   people are gone. The last team wins only if there were several.
+//!
+//! Everything else:
+//!
 //! * A site from which a thief took a good asks for another one; there it waits
 //!   for ever. Goods of allies are not stolen.
 //! * A healer looks for wounded twice a second, not in every turn, and forgets
@@ -243,6 +387,10 @@
 //! | health and strength ([`kinds::HEALTH_UNIT`]) | parts of a point | thousandths |
 //! | productivity of a mine | share | percent |
 //! | progress of an action | 0 to 1 | thousandths, only for drawing |
+//! | combat strength ([`war`]) | logarithm | the same with 12 bits behind the point, then thousandths |
+//! | spells that make strong or weak | factors | percent |
+//! | door of a tower | 0 to 1 | thousandths |
+//! | flight of an arrow | time · distance | the same with a whole root |
 //! | heights and resources of maps ([`load`]) | factor | multiplied first, then divided |
 
 pub mod arena;

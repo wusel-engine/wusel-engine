@@ -8,6 +8,7 @@
 
 use super::Part;
 use crate::arena::BuildingId;
+use crate::notify::Notice;
 use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
@@ -70,9 +71,17 @@ pub(crate) fn dig(w: &mut World<'_>, id: BuildingId) -> bool {
     let (blocked, pos) = (&b.data().blocked, b.pos);
     let place = w.s.rng.below(blocked.len() as u32) as usize;
     let found = blocked.get(place).is_some_and(|&o| w.g.take_resource(pos.plus(o), resource));
-    if let Some(Part::Mine(mine)) = w.s.buildings.get_mut(id).map(|b| &mut b.part) {
+    // the miner goes on, in case a priest makes new ore, but the player should know
+    let is_empty = !found && left(w.read(), id) == 0;
+    let Some(b) = w.s.buildings.get_mut(id) else { return found };
+    let was_empty = std::mem::replace(&mut b.cannot_work, is_empty);
+    if let Part::Mine(mine) = &mut b.part {
         mine.found.insert(0, found);
         mine.found.truncate(COUNTED);
+    }
+    if is_empty && !was_empty {
+        let notice = Notice::NoWork { player: b.player, building: id, at: b.pos };
+        w.notify(notice);
     }
     found
 }

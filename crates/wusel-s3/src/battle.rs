@@ -44,12 +44,9 @@ pub fn march(state: &mut State) {
     for player in 0..state.players.len() as u8 {
         let soldiers = state.movables.iter().filter(|m| m.player == player && m.kind.is_soldier() && units::obeys(m));
         let movables: Vec<MovableId> = soldiers.map(|m| m.id).collect();
-        let team = state.players[player as usize].team;
         let start = state.players[player as usize].start;
-        let towers = state.buildings.iter().filter(|b| b.is_finished() && b.kind.is_military());
-        let foreign = towers.filter(|b| state.players[b.player as usize].team != team);
-        let nearest = foreign.map(|b| (start.distance(b.door()), b.id, b.door())).min();
-        if let (Some((_, _, to)), false) = (nearest, movables.is_empty()) {
+        let nearest = state.read().and_then(|r| r.enemy_towers(player, start).first().map(|b| b.door()));
+        if let (Some(to), false) = (nearest, movables.is_empty()) {
             orders.push((player, Command::Move { movables, to }));
         }
     }

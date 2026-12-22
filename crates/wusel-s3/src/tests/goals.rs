@@ -18,7 +18,7 @@ fn three(goals: Option<Goals>) -> (State, [BuildingId; 3]) {
 }
 
 fn fall(s: &mut State, building: BuildingId) {
-    s.with(|w| w.destroy_building(building));
+    s.with(|w| w.destroy_building(building, None));
     run(s, 6);
 }
 

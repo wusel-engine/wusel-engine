@@ -3,13 +3,13 @@
 //! Runs a map of The Settlers III without a window.
 //!
 //! ```text
-//! s3-sim MAP [--ticks N] [--seed N] [--opening | --economy] [--mixed] [--battle N] [--every N]
+//! s3-sim MAP [--ticks N] [--seed N] [--opening | --economy] [--mixed] [--battle N [--peace N]] [--every N]
 //! ```
 //!
 //! A tick has 25 ms. `--opening` lets every player build the first houses,
 //! `--economy` a complete economy: an hour has 144000 ticks. `--mixed` gives
 //! the players different peoples. `--battle` gives everybody N soldiers who
-//! attack each other all the time. `--every` prints a line and a hash every N
+//! attack each other all the time, after `--peace` N minutes. `--every` prints a line and a hash every N
 //! ticks, for comparing two runs.
 
 use std::collections::BTreeMap;
@@ -34,6 +34,8 @@ struct Arguments {
     seed: u64,
     opening: bool,
     battle: usize,
+    /// Ticks until the battle begins.
+    peace: u32,
     economy: bool,
     mixed: bool,
     every: Option<u32>,
@@ -46,6 +48,7 @@ fn arguments() -> Result<Arguments, String> {
         seed: 1,
         opening: false,
         battle: 0,
+        peace: 0,
         economy: false,
         mixed: false,
         every: None,
@@ -62,6 +65,7 @@ fn arguments() -> Result<Arguments, String> {
             "--every" => result.every = Some(number()?.clamp(1, u32::MAX as u64) as u32),
             "--opening" => result.opening = true,
             "--battle" => result.battle = number()?.min(10_000) as usize,
+            "--peace" => result.peace = number()?.min(1000) as u32 * 60_000 / SLICE,
             "--economy" => result.economy = true,
             "--mixed" => result.mixed = true,
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
@@ -69,7 +73,7 @@ fn arguments() -> Result<Arguments, String> {
         }
     }
     if result.map.as_os_str().is_empty() {
-        return Err("usage: s3-sim MAP [--ticks N] [--seed N] [--opening | --economy] [--mixed] [--battle N] [--every N]".into());
+        return Err("usage: s3-sim MAP [--ticks N] [--seed N] [--opening | --economy] [--mixed] [--battle N [--peace N]] [--every N]".into());
     }
     Ok(result)
 }
@@ -102,21 +106,19 @@ fn run(args: Arguments) -> Result<(), String> {
             println!("player {player} builds {} of {}", places.iter().flatten().count(), places.len());
         }
     }
-    if args.battle > 0 {
-        for player in 0..state.players.len() as u8 {
-            let count = state.with(|w| battle::muster(w, player, args.battle)).unwrap_or(0);
-            println!("player {player} has {count} soldiers more");
-        }
-    }
     let players = if args.economy { state.players.len() } else { 0 };
     let mut settlements: Vec<Settlement> =
         (0..players).map(|i| Settlement::new(i as u8, state.players[i].people)).collect();
     let mut planning = Duration::ZERO;
     let before = Instant::now();
     let mut slowest = (0, before.elapsed());
+    let mut told: BTreeMap<String, u32> = BTreeMap::new();
     for tick in 1..=args.ticks {
         let begin = Instant::now();
-        if args.battle > 0 && tick % MARCH == 1 {
+        if args.battle > 0 && tick == args.peace + 1 {
+            muster(&mut state, args.battle);
+        }
+        if args.battle > 0 && tick > args.peace && tick % MARCH == 1 {
             battle::march(&mut state);
         }
         if (tick * SLICE).is_multiple_of(Settlement::PERIOD) {
@@ -129,7 +131,19 @@ fn run(args: Arguments) -> Result<(), String> {
         if args.every.is_some_and(|n| tick % n == 0) {
             let soldiers = |p| state.movables.iter().filter(|m| m.player == p && m.kind.is_soldier()).count();
             let soldiers: Vec<usize> = (0..state.players.len() as u8).map(soldiers).collect();
-            println!("{tick:>7} {:016x} {} movables, soldiers {soldiers:?}", state.quick_hash(), state.movables.len());
+            let mana: Vec<u32> = state.players.iter().map(|p| p.mana.made).collect();
+            let cargo = state.movables.iter().filter_map(|m| m.transport()).flat_map(|t| &t.cargo);
+            println!(
+                "{tick:>7} {:016x} {} movables, soldiers {soldiers:?}, mana made {mana:?}, {} goods with donkeys",
+                state.quick_hash(),
+                state.movables.len(),
+                cargo.map(|c| c.1 as u32).sum::<u32>(),
+            );
+        }
+        for notice in state.take_notices() {
+            let name = format!("{notice:?}");
+            let name = name.split([' ', '{']).next().unwrap_or_default();
+            *told.entry(name.to_string()).or_default() += 1;
         }
     }
     // looking for places to build is no part of the rules
@@ -139,10 +153,18 @@ fn run(args: Arguments) -> Result<(), String> {
     for (player, s) in settlements.iter().enumerate().filter(|(_, s)| !s.left_out.is_empty()) {
         println!("player {player} found no place for {:?}", s.left_out);
     }
+    println!("told: {told:?}");
     println!("hash {:016x}", state.hash());
     println!("{game:.0} s of the game in {time:.2} s: {:.0} times as fast", game / time.max(1e-9));
     println!("slowest tick: {:.1} ms", slowest.0 as f64 / 1000.0);
     Ok(())
+}
+
+fn muster(state: &mut State, soldiers: usize) {
+    for player in 0..state.players.len() as u8 {
+        let count = state.with(|w| battle::muster(w, player, soldiers)).unwrap_or(0);
+        println!("player {player} has {count} soldiers more");
+    }
 }
 
 fn summary(state: &mut State) {

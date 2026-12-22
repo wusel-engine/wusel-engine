@@ -244,8 +244,6 @@ impl World<'_> {
         }
     }
 
-    // --- strength ---
-
     // --- hits ---
 
     pub(crate) fn hit(&mut self, target: Target, hit: Hit) {
@@ -270,7 +268,7 @@ impl World<'_> {
         units::was_hit(m, team);
         self.notify(Notice::Attacked { player, by: hit.player, at: hit.from });
         if dead {
-            self.kill(id);
+            self.kill_by(id, Some(hit.player));
             if let Some(p) = self.s.players.get_mut(hit.player as usize) {
                 p.statistics.kills += 1;
             }

@@ -19,6 +19,7 @@ use crate::state::{LoadError, Options, State, World};
 
 mod goals;
 mod magic;
+mod reader;
 mod sea;
 mod specialists;
 mod trades;
@@ -312,7 +313,7 @@ fn land_changes_hands() {
         assert_eq!(tiles(w, at(50, 50)), count);
         // without its tower the land stays, but can be claimed
         assert!(!w.claim(at(80, 60), 1));
-        w.destroy_building(other);
+        w.destroy_building(other, None);
         assert_eq!(w.owner(at(100, 60)), Some(1));
         assert!(w.claim(at(100, 60), 0));
         assert_eq!(w.owner(at(100, 60)), Some(0));
@@ -323,7 +324,7 @@ fn land_changes_hands() {
     let before = s.movables.len();
     s.with(|w| {
         let first = w.s.buildings.ids::<BuildingId>()[0];
-        w.destroy_building(first);
+        w.destroy_building(first, None);
         settle(w, 1, at(72, 62));
         assert_eq!(w.owner(at(80, 60)), Some(1));
     });
@@ -608,7 +609,7 @@ fn buildings_fall_on_lost_land() {
         })
         .unwrap();
     run(&mut s, 5);
-    s.with(|w| w.destroy_building(tower));
+    s.with(|w| w.destroy_building(tower, None));
     assert!(s.buildings.get(near).is_some());
     assert!(s.buildings.get(far).is_none(), "the other tower holds this land now");
     check(&mut s);
