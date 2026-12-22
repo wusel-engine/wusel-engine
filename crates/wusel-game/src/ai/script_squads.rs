@@ -87,6 +87,15 @@ impl Game {
             .is_some_and(|v| v.iter().any(|m| m.0 == id))
     }
 
+    pub(crate) fn has_script_units(&self, player: u8) -> bool {
+        self.ai.script.new_units.get(usize::from(player) - 1).is_some_and(|v| !v.is_empty())
+    }
+
+    /// The map's script gives orders to such units.
+    pub(crate) fn script_calls_units(&self) -> bool {
+        self.script.setup.script.as_ref().is_some_and(|text| text.windows(8).any(|w| w == b"NewSquad"))
+    }
+
     /// Script `AI.NewSquad(p, cmd [, x, y])`.
     pub fn ai_new_squad(&mut self, player: u8, cmd: i32, to: Option<Pos>) {
         if player == 0 || player as usize > self.players.len() {

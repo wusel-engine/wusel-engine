@@ -301,6 +301,9 @@ impl MilAi {
     /// (the sector pools): (id, stype, pos).
     fn pool(&self, g: &Game, player: u8, pa: &PlayerAi) -> Vec<(Id, u16, Pos)> {
         let sector = Self::sector(g, pa);
+        // whoever steers it has all of its soldiers, also those a script made; a sturdy one has
+        // them if no script will ever call for them
+        let kept = pa.steer.is_none() && g.has_script_units(player) && !(pa.sturdy(g) && !g.script_calls_units());
         let mut v = Vec::new();
         for (&id, u) in &g.mil.units {
             if !u.free() || u.spell.is_some() {
@@ -319,8 +322,7 @@ impl MilAi {
             if !g.on_map(id)
                 || self.in_squad(id)
                 || self.occupation.iter().any(|o| o.1 == id)
-                // (whoever steers it has all of its soldiers, also those of the start script)
-                || pa.steer.is_none() && g.is_script_new_unit(player, id)
+                || kept && g.is_script_new_unit(player, id)
             {
                 continue;
             }

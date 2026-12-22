@@ -231,6 +231,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         settler_limit: v("settler_limit") as u8,
         big_selection: v("big_selection") != 0,
         make_way: v("make_way") != 0,
+        sturdy_computers: v("sturdy_computers") != 0,
     }
 }
 
@@ -241,6 +242,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("settler_limit", t.settler_limit.into()),
         ("big_selection", t.big_selection.into()),
         ("make_way", t.make_way.into()),
+        ("sturdy_computers", t.sturdy_computers.into()),
     ])
 }
 

@@ -353,6 +353,9 @@ pub struct Tweaks {
     /// People who walk in a ring and wait for each other change places after a
     /// while. (In the original they stand there for ever.)
     pub make_way: bool,
+    /// Computer players that are stuck do something about it (`PlayerAi::sturdy`). (The
+    /// original's then stand still for the rest of the match.)
+    pub sturdy_computers: bool,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).

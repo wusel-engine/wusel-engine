@@ -418,6 +418,8 @@ pub enum Goal {
     Tower {
         target: Pos,
         squares: Vec<(i32, i32)>,
+        /// These are all there are: it may stand where something else is planned.
+        anywhere: bool,
     },
 }
 
@@ -438,6 +440,8 @@ pub struct Search {
     pub reference: Pos,
     pub target: Option<Pos>,
     pub is_last: bool,
+    /// See [`Goal::Tower`].
+    pub anywhere: bool,
     /// Footprint bounding box offsets (min x, min y, max x, max y).
     pub bbox: (i32, i32, i32, i32),
 }
@@ -458,6 +462,8 @@ pub struct PlanJob {
     /// First position for problem 9.
     pub at: Pos,
     pub widened: bool,
+    /// Not even in the wider surroundings: now on all the land (`PlayerAi::sturdy`).
+    pub everywhere: bool,
 }
 
 const JOB_CHAIN: u8 = 0;
@@ -504,6 +510,17 @@ pub struct ExpEv {
     pub requester: u32,
     /// The square the tower that is looked for shall go towards.
     pub aim: Option<(i32, i32)>,
+    /// It has looked for a place at the whole border (`PlayerAi::sturdy`).
+    pub anywhere: bool,
+}
+
+impl ExpEv {
+    /// No tower fits towards the best square: `false` if it was the last one.
+    fn next_best(&mut self) -> bool {
+        let aim = self.aim.take();
+        self.conc.retain(|c| Some(c.0) != aim);
+        !self.conc.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -566,15 +583,16 @@ pub struct EcoAi {
     pub wanted: Option<(u16, u32)>,
     /// Types of `Steer::wants` without a place, and since when.
     pub no_place: Vec<(u16, u32)>,
-    /// Steered only: squares towards which no tower could be placed, and since
-    /// when.
-    pub in_vain: Vec<((i32, i32), u32)>,
-    /// The same: sites whose material comes first.
+    /// Sites whose material comes first (`steer.rs`).
     pub(super) hurried: Vec<super::steer::Hurried>,
-    /// Since when a stonecutter cannot be built because there is no stone left, 0: not so
-    /// (`steer.rs`).
+    /// Since when what would bring new stones (boards) cannot be built because there are none
+    /// left, 0: not so (`steer.rs`).
     pub(super) starved: u32,
 }
+
+/// Fields a tower has to bring to be worth its material, and every which one is counted.
+const NEW_LAND: usize = 150;
+const NEW_LAND_STEP: usize = 7;
 
 const CHECKS_PER_TICK: u32 = 24;
 const CELLS_PER_TICK: u32 = 1024;
@@ -673,7 +691,6 @@ impl EcoAi {
             occupied: pa.census.occupied.clone(),
             wanted: None,
             no_place: Vec::new(),
-            in_vain: Vec::new(),
             hurried: Vec::new(),
             starved: 0,
         };
@@ -1153,6 +1170,8 @@ impl EcoAi {
                         good::BOARD => 112,
                         good::FISH => 0,
                         good::GOLDBAR => 48,
+                        // (there may be coal, but no iron)
+                        good::SWORD | good::IRONBAR if pa.sturdy(g) && pa.census.count(b::COALMINE) > 0 && pa.census.count(b::IRONMINE) == 0 => 32,
                         good::SWORD | good::IRONBAR => 16,
                         good::STONE => 96,
                         gd::SULFUR => 64,
@@ -1187,6 +1206,7 @@ impl EcoAi {
             site: 0,
             requester,
             aim: None,
+            anywhere: false,
         }));
     }
 
@@ -1540,7 +1560,7 @@ impl EcoAi {
             }
         }
         let _ = tribe;
-        if pa.steer.is_some() {
+        if pa.sturdy(g) {
             self.want_buildings(g, player, pa);
         }
     }
@@ -1569,11 +1589,11 @@ impl EcoAi {
             {
                 return true;
             }
-        } else if pa.census.sites() >= super::steer::most_sites(pa) {
+        } else if pa.census.sites() >= super::steer::most_sites(g, pa) && !(pa.sturdy(g) && Self::is_urgent(pa, s.btype)) {
             return false;
         }
         if let Some(t) = prod(s.btype).map(|p| p.tool).filter(|&t| t != 0) {
-            if pa.census.stock(t) == 0 {
+            if pa.census.stock(t) == 0 && !(pa.sturdy(g) && Self::has_jobless(g, player, s.btype)) {
                 // order one tool and wait
                 if pa.census.built(b::TOOLSMITH) > 0 {
                     let cur = g.players[player as usize - 1].tool_orders[t as usize];
@@ -1794,7 +1814,14 @@ impl EcoAi {
                 0
             };
             if x.site == 0 {
-                if pa.steer.is_some() && self.elsewhere(g, x) {
+                let target = x.aim;
+                if x.next_best() {
+                    return (false, false);
+                }
+                if let Some((sx, sy)) = target.filter(|_| pa.sturdy(g) && !x.anywhere) {
+                    // nowhere towards these: then anywhere at the border
+                    x.anywhere = true;
+                    x.pending = Some(self.request(Goal::Tower { target: sq_center(sx, sy), squares: self.border.clone(), anywhere: true }));
                     return (false, false);
                 }
                 if x.requester != 0 {
@@ -1848,10 +1875,12 @@ impl EcoAi {
             .entries
             .iter()
             .any(|(_, e)| matches!(e, Entry::Site(s) if s.btype == b::SMALLTOWER && s.state <= 2))
-            || pa.steer.is_some() && self.enough_towers(pa)
+            || pa.sturdy(g) && self.enough_towers(pa)
         {
             return (true, false);
         }
+        // these five it tries, and no others
+        x.conc.retain(|c| best.iter().any(|b| b.1 == c.0));
         let (_, s, _) = best[0];
         let target = sq_center(s.0, s.1);
         x.aim = Some(s);
@@ -1864,7 +1893,7 @@ impl EcoAi {
         bs.sort();
         bs.truncate(3);
         let squares = bs.into_iter().map(|x| x.1).collect();
-        x.pending = Some(self.request(Goal::Tower { target, squares }));
+        x.pending = Some(self.request(Goal::Tower { target, squares, anywhere: false }));
         (false, false)
     }
 
@@ -1900,11 +1929,9 @@ impl EcoAi {
                 }
             }
         }
-        self.leave_out_vain(g, &mut v);
         if v.is_empty() && pa.blind() {
             // nothing known: into the unknown
             v.extend((0..g.ai.res.h).flat_map(|y| (0..n).map(move |x| (x, y))).filter(|&q| !pa.has_seen(g, q)).map(|q| (q, 1)));
-            self.leave_out_vain(g, &mut v);
         }
         v
     }
@@ -1979,7 +2006,7 @@ impl EcoAi {
                 if bld.site.is_none() {
                     return (false, true);
                 }
-                let allowed = self.permission(g, player, pa, s, key) || pa.steer.is_some() && Self::has_all(g, s.id);
+                let allowed = self.permission(g, player, pa, s, key) || pa.sturdy(g) && Self::has_all(g, s.id);
                 if !allowed && s.state == 4 {
                     g.ai_cmd(
                         player,
@@ -2052,14 +2079,18 @@ impl EcoAi {
                         },
                     );
                 }
-                let forester_near = pa
-                    .census
-                    .buildings
-                    .iter()
-                    .any(|x| x.btype == b::FORESTER && x.pos.dist(c.pos) <= 50)
-                    || self.entries.iter().any(
-                        |(_, e)| matches!(e, Entry::Site(s) if s.btype == b::FORESTER && s.pos.dist(c.pos) <= 50),
-                    );
+                let near = |t: u16| pa.census.buildings.iter().filter(|x| x.btype == t && x.pos.dist(c.pos) <= 50).count();
+                // (those from state 4 on are among the buildings)
+                let planned = |until: u8| {
+                    let is = |e: &Entry| matches!(e, Entry::Site(s) if s.state <= until && s.btype == b::FORESTER && s.pos.dist(c.pos) <= 50);
+                    self.entries.iter().filter(|(_, e)| is(e)).count()
+                };
+                let forester_near = if pa.sturdy(g) {
+                    // one forester does not keep more than two woodcutters going
+                    2 * (near(b::FORESTER) + planned(2)) >= near(b::WOODCUTTER)
+                } else {
+                    near(b::FORESTER) + planned(u8::MAX) > 0
+                };
                 if !forester_near
                     && trees as i32 <= prod(b::WOODCUTTER).unwrap().min_wl
                     && self.count_all(pa, b::FORESTER)
@@ -2206,6 +2237,7 @@ impl EcoAi {
                         squares: Vec::new(),
                         at: pa.base,
                         widened: false,
+                        everywhere: false,
                     }
                 }
                 Goal::Weakest { good: gd_ } => {
@@ -2221,6 +2253,7 @@ impl EcoAi {
                         squares: Vec::new(),
                         at: pa.base,
                         widened: false,
+                        everywhere: false,
                     }
                 }
                 Goal::Near { btype, at } => PlanJob {
@@ -2234,8 +2267,9 @@ impl EcoAi {
                     squares: Vec::new(),
                     at,
                     widened: false,
+                    everywhere: false,
                 },
-                Goal::Tower { target, squares } => PlanJob {
+                Goal::Tower { target, squares, anywhere } => PlanJob {
                     id: req.id,
                     steps: vec![b::SMALLTOWER],
                     step: 0,
@@ -2245,7 +2279,8 @@ impl EcoAi {
                     search: None,
                     squares,
                     at: target,
-                    widened: false,
+                    widened: anywhere,
+                    everywhere: false,
                 },
             };
             if job.steps.is_empty() {
@@ -2271,6 +2306,16 @@ impl EcoAi {
                 job.widened = true;
                 self.job = Some(job);
                 return;
+            }
+            // the only one of its kind may stand anywhere
+            let only = pa.sturdy(g) && job.kind == JOB_NEAR && self.count_all(pa, search.btype) == 0;
+            if only && !self.no_place.iter().any(|x| x.0 == search.btype) {
+                if !job.everywhere {
+                    job.everywhere = true;
+                    self.job = Some(job);
+                    return;
+                }
+                self.no_place.push((search.btype, g.tick));
             }
             self.results.push((job.id, false));
             return;
@@ -2322,7 +2367,8 @@ impl EcoAi {
                         }
                     }
                 }
-                reference = job.at;
+                // the border square nearest to the target
+                reference = job.squares.first().map_or(job.at, |q| sq_center(q.0, q.1));
             }
             JOB_CHAIN if job.step == 0 => {
                 // chain start: all own squares (resource buildings: with resource)
@@ -2366,10 +2412,14 @@ impl EcoAi {
                     v
                 };
                 squares = around(r);
-                if squares.len() < min && !job.widened {
-                    squares = around(r1.max(r));
+                if job.everywhere {
+                    squares = around(g.ai.res.w.max(g.ai.res.h));
+                } else {
+                    if squares.len() < min && !job.widened {
+                        squares = around(r1.max(r));
+                    }
+                    squares.truncate(32);
                 }
-                squares.truncate(32);
                 reference = center;
             }
         }
@@ -2382,6 +2432,7 @@ impl EcoAi {
             reference,
             target: job.target,
             is_last: job.step + 1 == job.steps.len(),
+            anywhere: job.kind == JOB_TOWER && job.widened,
             bbox: bbox_of(g, tribe, btype),
         }
     }
@@ -2430,7 +2481,9 @@ impl EcoAi {
             .collect();
         for (_, e) in &self.entries {
             if let Entry::Site(x) = e {
-                if x.state <= 2 {
+                // (the last place for a tower is not kept for something that may never come)
+                let gives_way = x.state == 1 && s.anywhere;
+                if x.state <= 2 && !gives_way {
                     reserved.push((x.pos, bbox_of(g, tribe, x.btype)));
                 }
             }
@@ -2541,6 +2594,16 @@ impl EcoAi {
                 base - pos.dist(s.reference) as i64 - 25 * d_river
             }
             b::BARRACKS | 40 | b::RES_MEDIUM | b::RES_BIG | b::BIGTEMPLE => 1000 - 80 * level,
+            b::SMALLTOWER if s.anywhere => {
+                // whatever brings new land, also next to another tower
+                let part = Spiral::get().entries.iter().take(g.numbers().territory_entries(t)).step_by(NEW_LAND_STEP);
+                let new = part.map(|e| pos.offset(e.dx as i32, e.dy as i32)).filter(|&p| g.world.inside(p) && {
+                    let i = g.world.idx(p);
+                    g.world.owner[i] == 0 && !crate::world::ground::is_water(g.world.ground[i])
+                });
+                let new = new.count() * NEW_LAND_STEP;
+                if new < NEW_LAND { 0 } else { 10 * new as i64 - 3 * level }
+            }
             b::SMALLTOWER | 47 => {
                 let own_near = g
                     .mil
@@ -2554,8 +2617,13 @@ impl EcoAi {
                             && matches!(&e.kind, Kind::Building(x) if x.btype == t)
                     })
                     .count() as i64;
+                if own_near > 0 {
+                    return 0;
+                }
+                // however far the target is: what counts is whether the place is nearer to it
+                // than the border is
                 let tg = s.target.unwrap_or(pos);
-                1000 - 3 * level - 1000 * own_near - 5 * pos.dist(tg) as i64
+                100_000 - 3 * level - 5 * (pos.dist(tg) - s.reference.dist(tg)) as i64
             }
             t if super::steer::is_extra(t) => 1000 - 10 * level - 2 * pos.dist(s.reference) as i64,
             _ => 0,

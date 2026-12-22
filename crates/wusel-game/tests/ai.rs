@@ -493,6 +493,34 @@ fn steering() {
     assert!(on.ai.players[0].steer.is_none() && on.ai.players[0].seen.is_empty());
 }
 
+/// Little land and few places for towers, few goods to begin with: where the original's computer
+/// players soon stand still, sturdy ones go on.
+#[test]
+fn sturdy_computers_go_on() {
+    let Some(d) = install::find() else { return };
+    let after = |map: &str, sturdy: bool| {
+        let map = MapFile::open(&d.join(format!("Map/Multiplayer/{map}.map"))).unwrap();
+        let mut setup = wusel_game::script::GameSetup::from_map(&map);
+        setup.start_resources = 2;
+        for (n, s) in setup.slots.iter_mut().enumerate() {
+            *s = wusel_game::script::Slot { team: if n < 2 { n as u8 + 1 } else { 0 }, kind: if n < 2 { 2 } else { 0 } };
+        }
+        let mut g = Game::from_map_with(&map, rules(), setup).unwrap();
+        (g.tweaks.make_way, g.tweaks.sturdy_computers) = (sturdy, sturdy);
+        (0..40 * 60_000 / 71).for_each(|_| g.step(&[]));
+        [1, 2].map(|p| (land(&g, p) / 9, finished(&g, p)))
+    };
+    let maps = ["Arena", "Dollar", "Orbit", "Eris"];
+    let (mut original, mut sturdy) = (0, 0);
+    for map in maps {
+        let (a, b) = (after(map, false), after(map, true));
+        eprintln!("{map}: (land, buildings) original {a:?}, sturdy {b:?}");
+        original += a.iter().map(|x| x.0).sum::<usize>();
+        sturdy += b.iter().map(|x| x.0).sum::<usize>();
+    }
+    assert!(sturdy * 10 > original * 13, "land: original {original}, sturdy {sturdy}");
+}
+
 fn off_is_empty(g: &Game) -> bool {
     g.ai.players[0].mil.as_ref().is_none_or(|m| m.off.is_empty())
 }

@@ -77,6 +77,7 @@ fn shared_or_personal() {
         "settler_limit",
         "big_selection",
         "make_way",
+        "sturdy_computers",
         "open_map",
         "peaceful",
         "no_defeat",
