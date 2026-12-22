@@ -8,10 +8,11 @@ use std::time::{Duration, Instant};
 use wusel_s2::State;
 use wusel_s2::animals::Species;
 use wusel_s2::data::{BuildingType, Good, Job, Nation};
-use wusel_s2::geometry::{Pt, Size};
+use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Surface};
 use wusel_s2::object::Kind;
 use wusel_s2::opening::{Campaign, ECONOMY, Economy};
+use wusel_s2::path::Finder;
 use wusel_s2::rng::Rng;
 use wusel_s2::settings::{PlayerSetup, Settings, StartWares};
 
@@ -95,6 +96,38 @@ fn describe(state: &State) -> String {
     )
 }
 
+/// How long the questions of computer players take, on average over all players.
+fn questions(state: &State) {
+    let mut finder = Finder::default();
+    let players: Vec<u8> = (0..state.players.len() as u8).filter(|&i| !state.players[usize::from(i)].defeated).collect();
+    let mut time = |what: &str, ask: &mut dyn FnMut(&mut Finder, u8) -> usize| {
+        let begin = Instant::now();
+        let found: usize = players.iter().map(|&player| ask(&mut finder, player)).sum();
+        let ms = begin.elapsed().as_secs_f64() * 1000.0 / players.len() as f64;
+        println!("    {what}: {ms:.3} ms, {} found", found / players.len());
+    };
+    let hq = |player: u8| state.players[usize::from(player)].hq.unwrap_or(Pt::new(0, 0));
+    time("attack_targets", &mut |finder, player| state.attack_targets(finder, player).len());
+    time("nodes_for_roads", &mut |_, player| state.nodes_for_roads(player).into_iter().filter(|&reached| reached).count());
+    time("goods_wanted, all goods", &mut |_, player| {
+        Good::ALL.into_iter().map(|good| state.goods_wanted(player, good).missing as usize).sum()
+    });
+    time("places_for a farm within 30", &mut |_, player| state.places_for(player, BuildingType::Farm, hq(player), 30).len());
+    time("work_near for a woodcutter", &mut |_, player| {
+        state.work_near(BuildingType::Woodcutter, player, hq(player)).ready as usize
+    });
+    time("a road with flags over 20 nodes", &mut |finder, player| {
+        let from = state.world.next(hq(player), Dir::SE);
+        let far = state.flags_near(player, from, 20).pop().map(|flag| state.pos(flag));
+        far.and_then(|to| state.route_with_flags(finder, from, to, 100)).map_or(0, |route| route.len())
+    });
+    time("nearest_warehouse for 20 flags", &mut |finder, player| {
+        let flags = state.flags_near(player, hq(player), 20).into_iter().rev().take(20);
+        let any = |_: &State, _| true;
+        flags.filter_map(|flag| state.nearest_warehouse(&mut finder.road, player, flag, any, true, false, None)).count()
+    });
+}
+
 /// How long a frame took, and how many roads disappeared in it.
 #[derive(Clone, Copy)]
 struct Frame {
@@ -132,6 +165,7 @@ fn play(count: u16, frames: u32, war: u32) -> (Vec<Frame>, Vec<String>, u64) {
             story.push(describe(&state));
         }
     }
+    questions(&state);
     (all, story, state.hash())
 }
 
