@@ -379,10 +379,13 @@ fn watch(state: &State, seen: &mut Vec<String>) {
     }
 }
 
-/// Before the disorder begins: harbours with goods for expeditions, shipyards and ships.
+/// Before the disorder begins: harbours with goods for expeditions, shipyards and ships. Some
+/// players have a second harbour that wants goods and can only get them by ship.
 fn settle_at_sea(state: &mut State, dice: &mut Rng) {
     for number in 0..3 {
-        build_near_headquarters(state, number, BuildingType::HarborBuilding);
+        for _ in 0..1 + dice.rand(2) {
+            build_near_headquarters(state, number, BuildingType::HarborBuilding);
+        }
         if dice.rand(2) == 0 {
             build_near_headquarters(state, number, BuildingType::Shipyard);
         }
@@ -396,6 +399,17 @@ fn settle_at_sea(state: &mut State, dice: &mut Rng) {
             let count = dice.rand(20);
             let goods = [(Good::Boards, count), (Good::Stones, count), (Good::Wood, count)];
             state.add_to_stock(harbor, &goods, &[(Job::Builder, 2), (Job::Scout, dice.rand(4))]);
+        }
+        if let Some(&harbor) = state.players[usize::from(number)].harbors.get(1) {
+            let at = state.pos(harbor);
+            let flag = state.world.next(at, Dir::SE);
+            for dir in (0..6).map(Dir::from_index).filter(|&dir| dir != Dir::NW) {
+                let _ = state.command(number, &Command::DestroyRoad { flag, dir });
+            }
+            for good in [Good::Boards, Good::Stones] {
+                let orders = Orders { collect: true, ..Orders::default() };
+                state.command(number, &Command::Inventory { at, item: Item::Good(good), orders }).unwrap();
+            }
         }
         for _ in 0..dice.rand(3) {
             let mut point = || SIZE.point(dice.rand(SIZE.count() as u32) as usize);
@@ -501,8 +515,8 @@ fn plays(part: u64) {
     }
     println!("seen: {}", seen.join(", "));
     assert!(seen.len() >= 5, "hardly anybody works: {seen:?}");
-    // In a few matches it may happen that no harbour lives long enough.
-    assert!(done.len() < 20 || seen.iter().any(|s| s == "TransportSailing"), "no ship was needed: {seen:?}");
+    // It may happen that nobody has two harbours and a ship in the same sea, but not every time.
+    assert!(done.len() < 8 || seen.iter().any(|s| s == "TransportSailing"), "no ship was needed: {seen:?}");
     // Some give up early, but not all of them.
     let enough = done.iter().filter(|&&n| n > frames / 100).count();
     assert!(enough * 2 >= done.len(), "hardly anything happens: {done:?}");
