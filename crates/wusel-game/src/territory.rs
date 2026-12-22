@@ -103,6 +103,7 @@ impl Game {
                 changed.push(c);
             }
         }
+        self.mil.land_version = self.mil.land_version.wrapping_add(1);
         self.apply_owner_changes_ex(&changed, &burn, exempt);
     }
 
@@ -116,6 +117,7 @@ impl Game {
         if changed.is_empty() {
             return;
         }
+        self.mil.land_version = self.mil.land_version.wrapping_add(1);
         // piles take the owner of their cell
         for &c in changed {
             let i = self.world.idx(c);

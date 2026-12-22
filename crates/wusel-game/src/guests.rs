@@ -13,7 +13,7 @@
 
 use crate::entity::{Id, Kind};
 use crate::game::Game;
-use crate::grid::Pos;
+use crate::grid::{Pos, Spiral};
 use crate::military::{MilEvent, bt};
 use crate::script::Slot;
 use crate::world::flag;
@@ -142,9 +142,61 @@ impl Game {
         }
     }
 
-    /// A guest has a new military building; nobody is inside yet.
-    pub fn add_guest_tower(&mut self, player: u8, btype: u16, at: Pos) -> Option<Id> {
+    /// Somebody of the other game has cut the tree at `p`.
+    pub fn guest_fells(&mut self, p: Pos) {
+        if !self.world.inside(p) {
+            return;
+        }
+        let i = self.world.idx(p);
+        if !crate::nature::is_tree(self.world.deco[i]) {
+            return;
+        }
+        if self.world.deco_stage[i] >= 3 {
+            self.world.resource[i] = 0;
+            self.world.deco_stage[i] = self.world.deco_stage[i].max(4);
+            self.gather_from(p);
+        } else {
+            // (what makes it grow notices that it is gone)
+            self.world.deco[i] = 0;
+            self.world.flags[i] &= !(flag::BLOCKED | flag::DECO);
+            self.world.deco_version += 1;
+            if let Some(t) = self.tiling.as_mut() {
+                t.update(&self.world, &[p]);
+            }
+        }
+    }
+
+    /// Is there room for a guest's tower with its hotspot at `at`?
+    fn guest_tower_fits(&self, info: &wusel_formats::gamedata::BuildingInfo, at: Pos) -> bool {
+        info.footprint.cells(info.hotspot).all(|(dx, dy)| {
+            let c = at.offset(dx, dy);
+            self.world.inside(c) && !self.world.near_edge(c, 1) && !self.world.flag(c, flag::BUILDING)
+        })
+    }
+
+    /// A guest has a new military building as close to `near` as possible; nobody is inside
+    /// yet.
+    pub fn add_guest_tower(&mut self, player: u8, btype: u16, near: Pos) -> Option<Id> {
+        const REACH: usize = 4;
         debug_assert!(self.is_guest(player) && bt::is_tower(btype));
+        let info = self.building_info(self.tribe_of(player), btype)?;
+        let places = Spiral::get().up_to(REACH).iter().map(|e| near.offset(i32::from(e.dx), i32::from(e.dy)));
+        let at = places.into_iter().find(|&at| self.guest_tower_fits(&info, at))?;
+        let cells: Vec<Pos> = info.footprint.cells(info.hotspot).map(|(dx, dy)| at.offset(dx, dy)).collect();
+        for c in cells {
+            let i = self.world.idx(c);
+            self.guest_fells(c);
+            match self.world.map_obj[i] {
+                0 => {}
+                // Whoever stands there goes a step aside, or he is run over.
+                somebody => {
+                    self.push_aside(somebody, at);
+                    if self.world.map_obj[i] == somebody && self.entities.settler(somebody).is_some() {
+                        self.remove_from_map(somebody);
+                    }
+                }
+            }
+        }
         let id = self.place_finished_building(player, btype, at)?;
         self.ensure_tower(id);
         Some(id)

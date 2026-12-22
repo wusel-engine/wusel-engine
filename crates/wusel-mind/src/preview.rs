@@ -338,7 +338,7 @@ pub fn a_match(settings: &Settings, players: &[Computer], book: &Rulebook) -> Re
 /// Land, buildings and so on of a player.
 pub fn numbers(m: &Match, player: u8) -> Numbers {
     match (m.s4(), m.s2()) {
-        (Some(g), _) => s4_numbers(g, player),
+        (Some(g), _) if m.game_of(player) == GameId::S4 => s4_numbers(g, player),
         (_, Some(g)) if player > 0 && usize::from(player) <= g.players.len() => s2_numbers(g, player - 1),
         _ => Numbers::default(),
     }

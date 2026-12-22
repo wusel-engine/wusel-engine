@@ -506,6 +506,10 @@ pub struct Military {
     pub border: Vec<bool>,
     #[serde(skip)]
     pub events: Vec<MilEvent>,
+    /// Bumped whenever land may have changed hands or lost its tower; for matches with
+    /// guests (derived).
+    #[serde(skip)]
+    pub land_version: u32,
 }
 
 pub const MAX_DOOR_HP: i32 = 50;

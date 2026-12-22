@@ -14,7 +14,7 @@ use super::What;
 use crate::State;
 use crate::arena::ObjId;
 use crate::commands::{Command, Refused};
-use crate::data::{BuildingType, Good, MILITARY_SCALE, RANKS, SIGHT_MILITARY, SOLDIERS, TROOPS};
+use crate::data::{BuildingType, Good, MILITARY_SCALE, RANKS, SOLDIERS, TROOPS};
 use crate::event::Timer;
 use crate::figures::soldier::{Act, Attack, Task};
 use crate::geometry::{Dir, Pt};
@@ -664,6 +664,8 @@ impl State {
         }
 
         self.unregister_building(id, old);
+        // Whoever was sent home from a storehouse nearby may have been ordered again at once.
+        self.cancel_orders(id);
         self.node_mut(id).player = player;
         if self.is_guest(old) && !self.is_guest(player) {
             self.building_of_guest_taken(id);
@@ -671,7 +673,7 @@ impl State {
         self.register_building(id);
         self.capture_flag(self.flag_of(id), player);
         self.recalc_territory(id, Reason::Captured);
-        let sight = self.building(id).military_radius() + SIGHT_MILITARY + 1;
+        let sight = self.military_sight(self.building(id).military_radius()) + 1;
         self.recalc_visibility_around(pos, sight, old, None);
         self.look_for_enemies(id);
         for other in self.world.military_near(pos, 4) {

@@ -8,7 +8,7 @@
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, HARBOR_RADIUS, Nation, SIGHT_LOOKOUT_TOWER, SIGHT_MILITARY, SIGHT_SCOUT, SIGHT_SOLDIER};
+use crate::data::{BuildingType, HARBOR_RADIUS, Nation, SIGHT_LOOKOUT_TOWER, SIGHT_SCOUT, SIGHT_SOLDIER};
 use crate::flags::FlagLook;
 use crate::geometry::{Dir, Pt};
 use crate::object::Kind;
@@ -140,7 +140,7 @@ impl State {
             if building.node.player == player
                 && Some(id) != except
                 && !building.never_occupied()
-                && size.distance(p, self.pos(id)) <= building.military_radius() + SIGHT_MILITARY
+                && size.distance(p, self.pos(id)) <= self.military_sight(building.military_radius())
             {
                 return true;
             }
@@ -148,7 +148,7 @@ impl State {
         for &id in &self.harbor_sites_from_sea {
             if self.node(id).player == player
                 && Some(id) != except
-                && size.distance(p, self.pos(id)) <= HARBOR_RADIUS + SIGHT_MILITARY
+                && size.distance(p, self.pos(id)) <= self.military_sight(HARBOR_RADIUS)
             {
                 return true;
             }

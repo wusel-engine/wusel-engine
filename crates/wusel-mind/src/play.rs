@@ -153,9 +153,9 @@ impl Player {
             mind.remember(&memory.mind);
             body = &memory.body;
         }
-        let body = match m.games().first() {
-            Some(GameId::S4) => Body::S4(RefCell::new(s4::Body::new(seat.player, seat.level, seat.sees_all, body))),
-            Some(GameId::S2) => Body::S2(Box::new(RefCell::new(s2::Body::new(seat, m, body)))),
+        let body = match m.game_of(seat.player) {
+            GameId::S4 => Body::S4(RefCell::new(s4::Body::new(seat.player, seat.level, seat.sees_all, body))),
+            GameId::S2 => Body::S2(Box::new(RefCell::new(s2::Body::new(seat, m, body)))),
             _ => Body::None,
         };
         Player { mind, body, second: None, knocked: None }

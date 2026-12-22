@@ -15,7 +15,7 @@
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, HARBOR_RADIUS, Quality, SIGHT_MILITARY};
+use crate::data::{BuildingType, HARBOR_RADIUS, Quality};
 use crate::geometry::{Dir, Pt, Size};
 use crate::ground::{Foreign, Ground};
 use crate::notes::{Message, Note};
@@ -212,20 +212,20 @@ impl State {
         let player = self.node(building).player;
         let region = self.new_region(building, radius + MARGIN, reason);
         let lost = (reason == Reason::Built).then_some(pos);
-        self.share_out(&region, Some(building), lost);
-
-        let sight = radius + SIGHT_MILITARY;
-        if reason == Reason::Destroyed {
-            self.recalc_visibility_around(pos, sight, player, Some(building));
-        } else {
-            self.make_visible_around(pos, sight, player);
-        }
+        let sight = self.military_sight(radius);
+        self.share_out(&region, Some(building), lost, |state| {
+            if reason == Reason::Destroyed {
+                state.recalc_visibility_around(pos, sight, player, Some(building));
+            } else {
+                state.make_visible_around(pos, sight, player);
+            }
+        });
     }
 
     /// Gives the land of a region to its new owners, with everything that follows from it.
     /// `trigger` is the building it happens for. Who loses land because of a new building at
-    /// `lost` is told.
-    fn share_out(&mut self, region: &Region, trigger: Option<ObjId>, lost: Option<Pt>) {
+    /// `lost` is told. `look` brings up to date what can be seen, before there is any news.
+    fn share_out(&mut self, region: &Region, trigger: Option<ObjId>, lost: Option<Pt>, look: impl FnOnce(&mut Self)) {
         let mut changed = Vec::new();
         let mut growth = vec![0i32; self.players.len()];
         for (i, p) in region.points() {
@@ -267,6 +267,7 @@ impl State {
             }
         }
         self.recalc_border_stones(region);
+        look(self);
         for (i, &change) in growth.iter().enumerate() {
             self.change_stat(i as u8, Stat::Country, change);
             if let Some(pos) = lost
@@ -309,7 +310,7 @@ impl State {
         holders.sort_unstable_by(|a, b| b.cmp(a));
         self.claim_land(&mut region, holders, None);
         self.clean_region(&mut region);
-        self.share_out(&region, None, None);
+        self.share_out(&region, None, None, |_| {});
     }
 
     /// Would pulling this building down change the owner of land one can walk on?

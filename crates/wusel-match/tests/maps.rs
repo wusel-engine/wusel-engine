@@ -123,15 +123,24 @@ fn options_reach_the_rules() {
     }
 }
 
-/// A tribe of another game is refused as long as games cannot be mixed.
+/// Tribes of Settlers II can play on maps of Settlers IV, not yet the other way round.
 #[test]
-fn no_mixes_yet() {
+fn what_can_be_mixed() {
     let Some(path) = map_of(GameId::S2) else { return };
     let map = MapData::open(GameId::S2, &path).unwrap();
     let mut s = Setup::for_map(&map, "Test", "Host", GameId::ALL.to_vec()).unwrap();
     s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
-    s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game: GameId::S4, number: 0 }) });
-    assert!(s.begin(&map, None, &Rulebook::default(), 1).err().unwrap().contains("Settlers IV"));
+    assert!(!s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game: GameId::S4, number: 0 }) }));
+    s.begin(&map, None, &Rulebook::default(), 1).unwrap();
+    let Some(path) = map_of(GameId::S4) else { return };
+    let map = MapData::open(GameId::S4, &path).unwrap();
+    let mut s = Setup::for_map(&map, "Test", "Host", GameId::ALL.to_vec()).unwrap();
+    s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+    if s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game: GameId::S2, number: 0 }) }) {
+        let rules = wusel_game::rules::Rules::load(&files::folder(GameId::S4).unwrap(), true).unwrap();
+        let m = s.begin(&map, Some(&path), &Rulebook { s4: Some(std::sync::Arc::new(rules)) }, 1).unwrap();
+        assert!(m.mixed().is_some());
+    }
 }
 
 /// All missions of Settlers II begin with their script, some of Settlers III

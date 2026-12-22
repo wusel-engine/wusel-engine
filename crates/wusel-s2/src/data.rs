@@ -602,6 +602,9 @@ pub const HQ_RADIUS: u32 = 9;
 pub const TROOPS: [u32; 4] = [2, 3, 6, 9];
 /// How far military buildings see beyond their border.
 pub const SIGHT_MILITARY: u32 = 3;
+/// So much farther in a match with guests: their land may reach farther around a building than
+/// an own barracks sees, and what cannot be seen cannot be attacked.
+pub const SIGHT_GUESTS: u32 = 4;
 pub const SIGHT_LOOKOUT_TOWER: u32 = 20;
 pub const SIGHT_SCOUT: u32 = 3;
 pub const SIGHT_SOLDIER: u32 = 2;

@@ -16,10 +16,10 @@
 use crate::State;
 use crate::arena::ObjId;
 use crate::buildings::What;
-use crate::data::{BuildingType, Job, Quality, RANKS, SOLDIERS};
+use crate::data::{BuildingType, Job, Quality, RANKS, SIGHT_GUESTS, SIGHT_MILITARY, SOLDIERS};
 use crate::figures::Phase;
 use crate::geometry::{Dir, Pt};
-use crate::ground::{Land, Use};
+use crate::ground::{Ground, Land, Use};
 use crate::notes::Note;
 use crate::object::{Blocking, Kind};
 use crate::settings::Control;
@@ -27,9 +27,34 @@ use crate::settings::Control;
 /// Soldiers by rank.
 pub type Troops = [u32; RANKS];
 
+/// What both games have on their land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Nature {
+    Nothing,
+    /// Of any size.
+    Tree,
+    /// So many blocks can be hewn off.
+    Granite(u8),
+    /// Something else of this game.
+    Other,
+}
+
+impl Nature {
+    pub const MOST_BLOCKS: u8 = 6;
+}
+
 impl State {
     pub fn is_guest(&self, player: u8) -> bool {
         self.players[usize::from(player)].control == Control::Guest
+    }
+
+    pub fn has_guests(&self) -> bool {
+        self.players.iter().any(|p| p.control == Control::Guest)
+    }
+
+    /// How far a building sees that holds land up to `radius`.
+    pub(crate) fn military_sight(&self, radius: u32) -> u32 {
+        radius + SIGHT_MILITARY + if self.has_guests() { SIGHT_GUESTS } else { 0 }
     }
 
     /// Things of another game that are now (or no longer) in the way.
@@ -41,6 +66,44 @@ impl State {
         for &(p, _) in changes {
             self.update_quality_around(p);
         }
+    }
+
+    /// Trees and stones stand in both games: what this one has on a node.
+    pub fn nature_at(&self, p: Pt) -> Nature {
+        match self.object_at(p).and_then(|id| self.obj(id)).map(|o| &o.kind) {
+            None => Nature::Nothing,
+            Some(Kind::Tree(_)) => Nature::Tree,
+            Some(Kind::Granite(granite)) => Nature::Granite(granite.size + 1),
+            Some(_) => Nature::Other,
+        }
+    }
+
+    /// The other game has more or fewer trees and stones here now. Answers whether that
+    /// could be done; whatever else stands on the node stays.
+    pub fn set_nature(&mut self, p: Pt, nature: Nature) -> bool {
+        let before = self.nature_at(p);
+        if before == nature {
+            return true;
+        }
+        if before == Nature::Other || self.world.on_road(p) && nature != Nature::Nothing {
+            return false;
+        }
+        self.destroy_at(p);
+        match nature {
+            Nature::Nothing | Nature::Other => {}
+            Nature::Tree => {
+                let trees = self.world.land.trees();
+                // (no dice: a tree of the map is what it is)
+                let kind = trees[(usize::from(p.x) * 7 + usize::from(p.y) * 13) % trees.len()];
+                self.plant_tree(p, kind, 3);
+            }
+            Nature::Granite(blocks) => {
+                self.place_granite(p, ((p.x ^ p.y) & 1) as u8, blocks.clamp(1, Nature::MOST_BLOCKS) - 1);
+            }
+        }
+        self.update_quality_around(p);
+        self.note(Note::NodeChanged { at: p });
+        nature != Nature::Other
     }
 
     /// Where a guest's building can stand that is at `near` in the other game: as close as

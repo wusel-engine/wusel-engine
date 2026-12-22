@@ -11,3 +11,6 @@ serde = { version = "1", features = ["derive"] }
 wusel-ai = { path = "../wusel-ai" }
 wusel-match = { path = "../wusel-match" }
 wusel-s2 = { path = "../wusel-s2" }
+
+[dev-dependencies]
+wusel-game = { path = "../wusel-game" }

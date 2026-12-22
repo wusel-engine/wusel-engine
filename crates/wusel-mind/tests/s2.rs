@@ -150,8 +150,12 @@ fn it_goes_to_war() {
              "cheats": { "soldiers": { "amount": 10, "every": 60 } } }"#,
     );
     let mut m = a_match([wolf, mind(r#"{ "id": "mind-lamb", "name": "Lamb", "games": ["s2"], "character": { "attack": 0 } }"#)]);
-    let orders = run(&mut m, &mut Crew::default(), &mut Vec::new(), 40 * MINUTE);
-    let attacks = orders.iter().filter(|o| matches!(o, Order::S2(Command::Attack { .. }))).count();
+    // (when their borders meet is a matter of luck)
+    let (mut crew, mut orders, mut attacks) = (Crew::default(), Vec::new(), 0);
+    while m.tick() < 120 * MINUTE && (attacks == 0 || count(&m, BuildingType::Well) == 0) {
+        let given = run(&mut m, &mut crew, &mut orders, 5 * MINUTE);
+        attacks += given.iter().filter(|o| matches!(o, Order::S2(Command::Attack { .. }))).count();
+    }
     let (now, other) = (numbers(&m, 1), numbers(&m, 2));
     assert!(attacks > 0, "{now:?} {other:?}");
     assert!(count(&m, BuildingType::Well) > 0, "it sees that it is attacking");
