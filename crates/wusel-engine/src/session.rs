@@ -21,6 +21,11 @@ pub enum Session {
 }
 
 impl Session {
+    /// A match on this machine alone.
+    pub fn local(game: Match, me: u8) -> Session {
+        Session::Local { game: Box::new(game), pending: Vec::new(), me }
+    }
+
     pub fn link_mut(&mut self) -> Option<&mut DynLink> {
         match self {
             Session::Local { .. } | Session::Replay(_) => None,
@@ -68,7 +73,8 @@ impl Session {
         }
     }
 
-    fn running_mut(&mut self) -> Option<&mut Match> {
+    /// To take what the rules tell this machine alone (notes, sounds).
+    pub fn running_mut(&mut self) -> Option<&mut Match> {
         match self {
             Session::Local { game, .. } => Some(game),
             Session::Replay(v) => Some(&mut v.sim.game),
@@ -96,6 +102,16 @@ impl Session {
             Session::Replay(v) => v.view.max(1),
             Session::Host(h) => h.player,
             Session::Guest(g) => g.player,
+        }
+    }
+
+    /// The players of this machine's people, 0 for who watches.
+    pub fn local_players(&self) -> Vec<u8> {
+        match self {
+            Session::Local { me, .. } => vec![*me],
+            Session::Replay(v) => vec![v.view],
+            Session::Host(h) => h.players.clone(),
+            Session::Guest(g) => g.players.clone(),
         }
     }
 
