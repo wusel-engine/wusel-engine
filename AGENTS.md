@@ -12,6 +12,7 @@ game from the player's own installation.
 | `crates/wusel-formats` | Readers for the game's file formats (graphics, maps, saves, sounds, texts, videos) |
 | `crates/wusel-lzhl` | Reads and writes the compressed chunks of Settlers IV maps and savegames |
 | `crates/wusel-formats-s2`, `crates/wusel-formats-s3` | The same for Settlers II and Settlers III; their data tests read whole installations (`WUSEL_DATA_S2`, `WUSEL_DATA_S3`). `s2-inspect` and `s3-inspect` show what is in the files |
+| `crates/wusel-formats-hd` | Reads the community HD graphics some players have in their Settlers IV installation (`Plugins/HDPatch`): data files only, nothing of them is ever copied or shipped. Not drawn yet. `hd-inspect` lists and checks them |
 | `crates/wusel-game` | The simulation: deterministic, no rendering |
 | `crates/wusel-script` | The map scripts' Lua dialect |
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |

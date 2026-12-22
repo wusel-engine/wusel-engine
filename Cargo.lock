@@ -4395,6 +4395,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-formats-hd"
+version = "0.3.0"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "png",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "wusel-formats",
+]
+
+[[package]]
 name = "wusel-formats-s2"
 version = "0.3.0"
 dependencies = [
