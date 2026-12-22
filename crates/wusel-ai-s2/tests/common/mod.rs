@@ -9,9 +9,13 @@ use wusel_match::ai::Crew;
 use wusel_match::{Match, Order};
 use wusel_s2::commands::Command;
 use wusel_s2::data::BuildingType;
+use wusel_s2::statistics::Stat;
 
 /// A minute has so many frames.
 pub const MINUTE: u32 = 1200;
+
+/// Microseconds for all players in a tick, more without optimization.
+pub const THINKING: u128 = if cfg!(debug_assertions) { 20_000 } else { 1000 };
 
 /// A match with everything around it.
 pub struct Table {
@@ -19,6 +23,8 @@ pub struct Table {
     pub crew: Crew,
     pub orders: Vec<(u8, Order)>,
     pub ordered: u32,
+    /// Orders by player and name.
+    pub given: BTreeMap<(u8, String), u32>,
     /// Refused orders by their text.
     pub refused: BTreeMap<String, u32>,
     pub thinking: std::time::Duration,
@@ -31,6 +37,7 @@ impl Table {
             crew: Crew::default(),
             orders: Vec::new(),
             ordered: 0,
+            given: BTreeMap::new(),
             refused: BTreeMap::new(),
             thinking: std::time::Duration::ZERO,
         }
@@ -45,6 +52,7 @@ impl Table {
                 for (player, order) in &self.orders {
                     let Order::S2(command) = order else { panic!("{order:?} in a match of Settlers II") };
                     self.ordered += 1;
+                    *self.given.entry((*player, name(command))).or_default() += 1;
                     if let Err(why) = copy.command(player - 1, command) {
                         *self.refused.entry(format!("{}: {why}", name(command))).or_default() += 1;
                     }
@@ -59,6 +67,15 @@ impl Table {
 
     pub fn refusals(&self) -> u32 {
         self.refused.values().sum()
+    }
+
+    /// How often a player gave an order.
+    pub fn times(&self, player: u8, order: &str) -> u32 {
+        self.given.get(&(player, order.to_owned())).copied().unwrap_or(0)
+    }
+
+    pub fn land(&self, player: u8) -> i32 {
+        self.m.s2().unwrap().players[usize::from(player) - 1].statistics.current[Stat::Country]
     }
 
     /// Finished buildings and sites of a kind.

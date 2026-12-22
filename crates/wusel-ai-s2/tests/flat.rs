@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The computer players on a made-up map: meadows, a wood and a mountain at each
-//! headquarters. No game files needed.
+//! The computer players on a made-up map: meadows, a wood and two mountains at each
+//! headquarters, one with coal and one with granite. No game files needed.
 
 mod common;
 
-use common::{MINUTE, Table};
+use common::{MINUTE, THINKING, Table};
 use std::sync::Once;
-use wusel_match::ai::{Cheat, Computer, Crew};
-use wusel_match::{Match, Rulebook};
+use wusel_ai_s2::aijh::{Mind, Style};
+use wusel_match::ai::{Brain, Cheat, Computer, Crew, Seat};
+use wusel_match::{Match, Order, Rulebook};
 use wusel_s2::State;
+use wusel_s2::commands::Command;
 use wusel_s2::data::{BuildingType as B, Nation};
 use wusel_s2::geometry::{Pt, Size};
 use wusel_s2::ground::{Ground, Land, Resource, ResourceKind, S2Ground, Surface};
@@ -28,27 +30,38 @@ fn computer(level: u8, sight: bool) -> Computer {
 }
 
 fn a_match(seed: u64, computers: [Computer; 2]) -> Table {
-    let mut ground = S2Ground::flat(SIZE, Surface::MEADOW);
-    for hq in HQS {
-        let top = Pt::new(hq.x + 1, hq.y - 9);
-        for p in std::iter::once(top).chain(SIZE.around(top, 3)) {
-            ground.set_around(p, Surface::MOUNTAIN);
-            ground.set_resource(p, Resource::new(ResourceKind::Coal, 7));
+    on_meadows(SIZE, &HQS, seed, &computers)
+}
+
+fn on_meadows(size: Size, hqs: &[Pt], seed: u64, computers: &[Computer]) -> Table {
+    let mut ground = S2Ground::flat(size, Surface::MEADOW);
+    for i in 0..size.count() {
+        // For the wells.
+        ground.set_resource(size.point(i), Resource::new(ResourceKind::Water, 7));
+    }
+    for hq in hqs {
+        for (y, kind) in [(hq.y - 9, ResourceKind::Coal), (hq.y + 10, ResourceKind::Granite)] {
+            let top = Pt::new(hq.x + 1, y);
+            for p in std::iter::once(top).chain(size.around(top, 3)) {
+                ground.set_around(p, Surface::MOUNTAIN);
+                ground.set_resource(p, Resource::new(kind, 7));
+            }
         }
     }
-    let players = [PlayerSetup::human(Nation::Romans), PlayerSetup::human(Nation::Vikings)];
+    let nations = [Nation::Romans, Nation::Vikings].into_iter().cycle();
+    let players: Vec<_> = nations.map(PlayerSetup::human).take(hqs.len()).collect();
     let settings = Settings { seed, exploration: Exploration::FogOfWar, ..Settings::default() };
     let mut state = State::new(Land::S2(ground), &players, settings).unwrap();
-    for hq in HQS {
+    for hq in hqs {
         let wood = Pt::new(hq.x - 6, hq.y + 4);
-        for p in SIZE.around(wood, 3).into_iter().filter(|p| (p.x + p.y) % 2 == 0) {
+        for p in size.around(wood, 3).into_iter().filter(|p| (p.x + p.y) % 2 == 0) {
             state.plant_tree(p, 0, 3);
         }
     }
-    state.start(&HQS.map(Some)).unwrap();
+    state.start(&hqs.iter().copied().map(Some).collect::<Vec<_>>()).unwrap();
     let mut m = Match::from(state);
-    for (i, computer) in computers.into_iter().enumerate() {
-        m.set_computer(i as u8 + 1, Some(computer));
+    for (i, computer) in computers.iter().enumerate() {
+        m.set_computer(i as u8 + 1, Some(computer.clone()));
     }
     Table::new(m)
 }
@@ -111,6 +124,26 @@ fn plays_on_after_loading() {
     }
 }
 
+/// Military buildings bring land, and then there are neighbours.
+#[test]
+fn grows_and_attacks() {
+    let mut t = a_match(6, [computer(4, false), computer(1, false)]);
+    let start = t.land(1);
+    for part in 1..=6 {
+        t.play(10 * MINUTE);
+        let of = |player| (t.land(player), t.buildings(player), t.times(player, "Attack"));
+        eprintln!("{} minutes: land, buildings, attacks {:?} against {:?}", part * 10, of(1), of(2));
+        if t.m.defeated(2) {
+            break;
+        }
+    }
+    eprintln!("{} of {} orders refused: {:?}; {:?}", t.refusals(), t.ordered, t.refused, t.given);
+    assert!(t.land(1) > 2 * start, "{} after {start}", t.land(1));
+    assert!(t.times(1, "Attack") > 0, "the highest level never attacked");
+    assert!(t.m.defeated(2) || t.land(1) > t.land(2), "the beginner is stronger");
+    assert!(t.refusals() * 20 < t.ordered, "{} of {}: {:?}", t.refusals(), t.ordered, t.refused);
+}
+
 /// The beginner shall leave people time.
 #[test]
 fn weaker_levels_build_less() {
@@ -132,4 +165,58 @@ fn leaves_people_alone_when_they_take_over() {
     t.play(20);
     assert!(sites(&t).iter().all(|s| before.contains(s)), "nothing new without a computer player");
     assert!(t.orders.iter().all(|o| o.0 == 2));
+}
+
+/// All of them together get a thousandth of a second, a twentieth of the time there is.
+#[test]
+fn eight_think_fast() {
+    let size = Size { w: 224, h: 128 };
+    let hqs: Vec<Pt> = (0..8).map(|i| Pt::new(28 + i % 4 * 56, 32 + i / 4 * 64)).collect();
+    let mut t = on_meadows(size, &hqs, 1, &vec![computer(4, false); 8]);
+    let frames = 20 * MINUTE;
+    t.play(frames);
+    let average = t.thinking / frames;
+    eprintln!("8 players think {average:?} a tick, {:?} buildings", (1..=8).map(|p| t.buildings(p)).collect::<Vec<_>>());
+    assert!(average.as_micros() < THINKING, "{average:?}");
+}
+
+/// Player-made computer players and scripts let it do the work and decide the rest.
+#[test]
+fn others_can_steer_it() {
+    let mut m = a_match(6, [computer(4, false), computer(1, false)]).m;
+    // It is nobody's seat for the others.
+    m.set_computer(1, None);
+    let mut others = Crew::default();
+    let seat = Seat { player: 1, level: 4, sees_all: false, seed: 9 };
+    let mut mind = Mind::new(seat, &m, None, Style::default());
+    mind.steer.peace = true;
+    mind.steer.buildings = vec![(B::Well, 4), (B::LookoutTower, 1)];
+    let mut attacked = false;
+    let is_attack = |o: &(u8, Order)| matches!(o.1, Order::S2(Command::Attack { .. }));
+    for tick in 0..90 * MINUTE {
+        let mut orders: Vec<_> = mind.think(&m).into_iter().map(|o| (1, o)).collect();
+        assert!(!orders.iter().any(is_attack), "it was told to keep the peace");
+        orders.extend(others.think(&m));
+        m.step(&orders);
+        if tick % MINUTE == 0 {
+            mind.with_view(&m, |mind, view| {
+                if let Some(&target) = mind.targets(view).first() {
+                    attacked = mind.attack(view, target, 50) > 0;
+                }
+            });
+            let orders: Vec<_> = mind.take_orders().into_iter().map(|o| (1, o)).collect();
+            m.step(&orders);
+        }
+        if attacked {
+            break;
+        }
+    }
+    assert!(attacked, "nobody to attack in an hour and a half");
+    let state = m.s2().unwrap();
+    let built = [B::Well, B::LookoutTower].map(|typ| state.count_buildings(0, typ).0);
+    assert!(built[0] >= 4 && built[1] == 1, "it only has {built:?} of them after {} minutes", m.tick() / MINUTE);
+    let wells = mind.with_view(&m, |mind, view| mind.tear_down_some(view, B::Well, 2));
+    assert_eq!(wells, Some(2));
+    let gone = |o: &Order| matches!(o, Order::S2(Command::DestroyBuilding { .. }));
+    assert!(mind.take_orders().iter().any(gone));
 }

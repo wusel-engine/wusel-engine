@@ -16,7 +16,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 use wusel_s2::ObjId;
 use wusel_s2::data::Quality;
-use wusel_s2::geometry::{Dir, Pt};
+use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::object::Blocking;
 use wusel_s2::roads::RoadKind;
 
@@ -148,12 +148,27 @@ impl RoadFinder {
                 } else {
                     state.world.inside_territory(p, Some(view.me() + 1)) && state.road_possible(p, false)
                 };
-                if ok && (steps % 2 == 1 || view.quality(p) != Quality::Nothing) {
+                let flag_fits = || view.quality(p) != Quality::Nothing && self.is_apart(size, here as usize, p);
+                if ok && (steps % 2 == 1 || flag_fits()) {
                     self.nodes[there] = Node { search: self.search, steps, dir: dir as u8 };
                     self.todo.push(there as u32);
                 }
             }
         }
+    }
+
+    /// Is a node apart from every second node on the way to `at`? Flags cannot stand next
+    /// to each other. It also keeps a road from crossing itself, which the rules refuse.
+    fn is_apart(&self, size: Size, mut at: usize, p: Pt) -> bool {
+        let mut place = size.point(at / 2);
+        while self.nodes[at].steps > 0 {
+            place = size.neighbour(place, Dir::from_index(self.nodes[at].dir.into()).opposite());
+            at = size.index(place) * 2 + usize::from(at % 2 == 0);
+            if at % 2 == 0 && size.distance(place, p) < 2 {
+                return false;
+            }
+        }
+        true
     }
 
     /// The way to a flag that the last search has reached.

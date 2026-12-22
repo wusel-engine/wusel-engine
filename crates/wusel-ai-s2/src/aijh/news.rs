@@ -39,6 +39,10 @@ pub enum Event {
     /// Nothing left to dig, hew or hunt for this building.
     NothingLeft(Pt, BuildingType),
     RoadFailed(Pt),
+    ShipBuilt(ObjId),
+    ExpeditionWaits(ObjId),
+    /// An expedition has built its harbour.
+    Colony(Pt),
 }
 
 /// Events in one tick.
@@ -96,6 +100,15 @@ impl Mind {
                         }
                     }
                 }
+                Note::ShipBuilt { player, ship } if *player == self.me => {
+                    self.events.push_back(Event::ShipBuilt(*ship));
+                }
+                Note::ExpeditionWaits { player, ship } if *player == self.me => {
+                    self.events.push_back(Event::ExpeditionWaits(*ship));
+                }
+                Note::ColonyFounded { player, at } if *player == self.me => {
+                    self.events.push_back(Event::Colony(*at));
+                }
                 _ => {}
             }
         }
@@ -140,15 +153,23 @@ impl Mind {
                 Event::LostLand(p) => self.remove_all_unused(v, p),
                 Event::NothingLeft(p, typ) => self.nothing_left(v, p, typ),
                 Event::RoadFailed(p) => self.road_failed(v, p),
+                Event::ShipBuilt(ship) => self.ship_built(v, ship),
+                Event::ExpeditionWaits(ship) => self.guide_expedition(v, ship),
+                Event::Colony(p) => self.want_connection(v.size().neighbour(p, Dir::SE)),
             }
         }
     }
 
     fn finished(&mut self, v: View, p: Pt, typ: BuildingType) {
-        if typ == B::HarborBuilding {
-            self.update_reach(v, p, 8);
-            // A colony needs its roads joined to the new harbour.
-            self.remove_all_unused(v, p);
+        match typ {
+            B::HarborBuilding => {
+                self.update_reach(v, p, 8);
+                // A colony needs its roads joined to the new harbour.
+                self.remove_all_unused(v, p);
+                self.harbor_finished(v, p);
+            }
+            B::Shipyard => self.order(Command::ShipyardMode { at: p, ships: true }),
+            _ => {}
         }
     }
 
@@ -173,9 +194,10 @@ impl Mind {
     fn occupied(&mut self, v: View, p: Pt) {
         self.remove_all_unused(v, p);
         self.update_wanted(v);
-        if !v.own_building(p).is_some_and(|b| b.is_military()) {
+        let Some(id) = v.state().building_at(p).filter(|_| v.own_building(p).is_some_and(|b| b.is_military())) else {
             return;
-        }
+        };
+        self.allow_coins(v, id);
         self.want(B::HarborBuilding, p);
         if self.is_good_for_ships(v, p) {
             self.want(B::Shipyard, p);

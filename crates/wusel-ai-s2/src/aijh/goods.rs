@@ -113,7 +113,8 @@ impl Mind {
             // Only among those between which goods can be carried.
             let ways = flag(first).map(|flag| Distances::from(v, flag));
             self.budget.spend(ways.as_ref().map_or(0, |w| w.looked_at * 6));
-            let joined = |&w: &ObjId| w == first || flag(w).is_some_and(|f| ways.as_ref().is_some_and(|ways| ways.to(f).is_some()));
+            let leads_to = |flag: ObjId| ways.as_ref().is_some_and(|ways| ways.to(flag).is_some());
+            let joined = |&w: &ObjId| w == first || flag(w).is_some_and(leads_to);
             let (group, others): (Vec<_>, Vec<_>) = left.iter().copied().partition(joined);
             let has_enough = |w: ObjId| v.state().warehouse(w).goods(good) > enough;
             let all_have = group.iter().all(|&w| has_enough(w));
@@ -230,8 +231,9 @@ impl Mind {
             || (v.goods(Good::Gold) > 0 && v.goods(Good::Coal) > 0 && !v.workplaces(B::Mint).is_empty());
         let promotes = self.find_upgrade(v).is_some() && gold;
         let sea = v.state().settings.options.sea_attack != SeaAttack::Off;
+        let enough = self.steer.soldiers.is_some_and(|enough| v.soldiers() >= enough);
         let values = [
-            10,
+            if enough { 0 } else { 10 },
             // Without a front the weak ones go out first, that is better for promotions.
             if has_front { 5 } else { 0 },
             4,

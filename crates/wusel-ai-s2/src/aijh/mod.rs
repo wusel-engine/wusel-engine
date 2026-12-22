@@ -17,13 +17,17 @@
 //! | [`build`] | `AIConstruction`, `Jobs` |
 //! | [`roads`] | the road functions of `AIPlayerJH` and `AIConstruction` |
 //! | [`news`] | `AIEvents` and the `Handle…` functions |
+//! | [`army`] | `tryToAttack`, `milUpgradeOptim` and what belongs to them |
+//! | [`sea`] | `trySeaAttack`, `checkExpeditions`, `Handle…` for ships and harbours |
 //! | [`goods`] | the distribution functions, `AdjustSettings` |
 //! | [`upkeep`] | the `Check…` functions |
 //!
 //! # Variants
 //!
-//! Every decision is a function in a [`Style`]: what to build, where, which military building.
-//! A variant is another `Style` with some of them replaced, see [`Aijh::variant`].
+//! Every decision is a function in a [`Style`]: what to build, where, which military building,
+//! whom to attack. A variant is another `Style` with some of them replaced, see
+//! [`Aijh::variant`]. Two are ready: [`army::strongest_target`] by JelteVrijhoef, and
+//! [`Options::relieve_roads`] by tost11.
 //!
 //! # Differences
 //!
@@ -32,18 +36,23 @@
 //! | Sight | without the cheat it knows ore only from the signs of its geologists, whom it sends out itself ([`survey`]), and hopes for fish wherever there is water |
 //! | Levels | "beginner" is new, and weaker than the easy one |
 //! | Roads | one search finds the ways to all flags around; flags are only ordered where there is room for one |
+//! | Can people walk to the animals, stones or fish? | one search for all of them, that does not go far away; there one for each |
 //! | Waiting for an order to be carried out | until its effect is seen, some ticks at most; there until the next network frame |
 //! | Finished, occupied and lost buildings | found by comparing lists, so that nothing is missed after loading |
 //! | Fields of two farms that overlap | stay reserved when one of them is torn down |
+//! | Soldiers of inland buildings | their limits are set once, and lifted when the front comes near; there they are set and lifted again all the time |
+//! | Strength of an enemy building | without the cheat it is guessed from the flags on the roof |
 //! | "No more military sites than buildings plus three" | left out, the condition can never be true |
 //! | What to do when a tree is felled or the border moves | left out, nothing calls it there any more |
 
+pub mod army;
 pub mod build;
 pub mod goods;
 pub mod news;
 pub mod places;
 pub mod plan;
 pub mod roads;
+pub mod sea;
 pub mod steer;
 pub mod survey;
 pub mod upkeep;
@@ -57,6 +66,7 @@ use wusel_ai::chance::Chance;
 use wusel_ai::jobs::Jobs;
 use wusel_ai::ratings::Ratings;
 use wusel_ai::s2::roads::RoadFinder;
+use wusel_ai::s2::walks::Walks;
 use wusel_ai::s2::worth::Worth;
 use wusel_ai::s2::{Known, View};
 use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, tribes_of};
@@ -77,16 +87,35 @@ pub struct Pace {
     pub sites: u32,
     /// Sites of military buildings among them.
     pub military_sites: u32,
+    /// Looks for something to attack this often.
+    pub attack: u32,
     /// Share of the soldiers who may attack, out of 5.
     pub attackers: u8,
+    /// Attacks military buildings only where it is stronger.
+    pub careful: bool,
+    /// With [`army::strongest_target`]: percent of the enemy's strength that it needs.
+    pub margin: u32,
+    /// Has a building where soldiers are promoted, and sends them there.
+    pub promotes: bool,
 }
+
+const HARD: Pace = Pace {
+    build: 200,
+    sites: 40,
+    military_sites: 40,
+    attack: 100,
+    attackers: 5,
+    careful: false,
+    margin: 100,
+    promotes: false,
+};
 
 /// The levels, from weak to strong. The last three are those of Return to the Roots.
 pub const LEVELS: [(&str, Pace); 4] = [
-    ("beginner", Pace { build: 2000, sites: 6, military_sites: 1, attackers: 2 }),
-    ("easy", Pace { build: 1000, sites: 40, military_sites: 40, attackers: 5 }),
-    ("normal", Pace { build: 400, sites: 40, military_sites: 40, attackers: 5 }),
-    ("hard", Pace { build: 200, sites: 40, military_sites: 40, attackers: 5 }),
+    ("beginner", Pace { build: 2000, sites: 6, military_sites: 1, attack: 6000, attackers: 2, margin: 200, ..HARD }),
+    ("easy", Pace { build: 1000, attack: 2500, margin: 150, ..HARD }),
+    ("normal", Pace { build: 400, attack: 750, margin: 120, promotes: true, ..HARD }),
+    ("hard", Pace { careful: true, promotes: true, ..HARD }),
 ];
 
 /// Things that are not in Return to the Roots (yet).
@@ -106,6 +135,8 @@ pub struct Style {
     pub place: fn(&mut Mind, View, BuildingType, Pt) -> Option<Pt>,
     /// Which military building (or catapult) shall be near a place.
     pub military: fn(&mut Mind, View, Pt) -> Option<BuildingType>,
+    /// Whom to attack and with how many soldiers. The targets are all within reach.
+    pub target: fn(&mut Mind, View, &[army::Target]) -> Option<army::Attack>,
     /// What a new road costs, from its length and the way onwards to the next warehouse.
     pub road_cost: fn(new: u32, onwards: u32) -> u32,
     pub options: Options,
@@ -117,6 +148,7 @@ impl Default for Style {
             wanted: plan::wanted,
             place: places::place,
             military: build::military,
+            target: army::first_target,
             // Existing roads are better than new ones.
             road_cost: |new, onwards| 2 * new + onwards,
             options: Options::default(),
@@ -221,6 +253,7 @@ pub struct Mind {
 
     pub(crate) finder: Finder,
     pub(crate) roads: RoadFinder,
+    pub(crate) walks: Walks,
     pub(crate) budget: Budget,
 
     pub(crate) build_jobs: Jobs<build::Build>,
@@ -279,6 +312,7 @@ impl Mind {
             lessons: Vec::new(),
             finder: Finder::default(),
             roads: RoadFinder::default(),
+            walks: Walks::default(),
             budget: Budget::new(WORK),
             build_jobs: Jobs::new(1000),
             connect_jobs: Jobs::new(1000),
@@ -345,8 +379,11 @@ impl Mind {
     pub(crate) fn update_wanted(&mut self, v: View) {
         let mut wanted = std::mem::take(&mut self.wanted);
         (self.style.wanted)(self, v, &mut wanted);
-        for &(typ, count) in &self.steer.buildings {
-            wanted[typ] = wanted[typ].max(count);
+        // Two at a time, and only when the boards for them do not run out.
+        let wood = [BuildingType::Woodcutter, BuildingType::Sawmill];
+        let begun = wood.iter().all(|&typ| v.finished(typ) > 0);
+        for &(typ, count) in self.steer.buildings.iter().filter(|(typ, _)| begun || wood.contains(typ)) {
+            wanted[typ] = wanted[typ].max(count.min(v.finished(typ) + 2));
         }
         self.wanted = wanted;
     }
@@ -378,7 +415,20 @@ impl Mind {
         }
         self.handle_events(v);
         self.run_jobs(v);
+        if !self.steer.peace {
+            if self.is_time(v, self.pace.attack, 17) {
+                self.try_to_attack(v);
+            }
+            // Not both at once.
+            if (now + 41 + u32::from(self.me) * 17).is_multiple_of(self.pace.attack) {
+                self.try_sea_attack(v);
+            }
+        }
+        if self.pace.promotes && self.is_time(v, 73, 17) {
+            self.look_after_promotions(v);
+        }
         if self.is_time(v, 1500, 13) {
+            self.check_expeditions(v);
             self.check_foresters(v);
             self.check_granite_mines(v);
         }

@@ -183,19 +183,22 @@ impl Mind {
         None
     }
 
-    fn walks(&mut self, v: View, from: Pt, to: Pt, max: u32) -> bool {
-        self.budget.spend(200);
-        self.finder.free.on_foot(v.state(), from, to, max, false).is_some()
+    /// Can somebody walk from here to a place that is right?
+    fn walks_to(&mut self, v: View, from: Pt, steps: u32, radius: u32, is_right: impl FnMut(Pt) -> bool) -> bool {
+        let found = self.walks.spread(v, from, steps, radius, is_right);
+        self.budget.spend(std::mem::take(&mut self.walks.looked_at));
+        found
     }
 
     fn walks_to_stones(&mut self, v: View, from: Pt) -> bool {
-        v.size().around(from, 8).any(|p| v.stands(p) == Stands::Granite && self.walks(v, from, p, 20))
+        self.walks_to(v, from, 20, 8, |p| v.stands(p) == Stands::Granite)
     }
 
     fn walks_to_fish(&mut self, v: View, from: Pt) -> bool {
         // Somewhere at the shore next to the fish.
-        v.size().around(from, 5).filter(|&p| v.resource(p).has(ResourceKind::Fish)).any(|p| {
-            v.size().neighbours(p).into_iter().any(|shore| v.state().world.reachable(shore) && self.walks(v, from, shore, 10))
+        let has_fish = |p: Pt| v.distance(from, p) <= 5 && v.resource(p).has(ResourceKind::Fish);
+        self.walks_to(v, from, 10, 6, |p| {
+            v.state().world.reachable(p) && v.size().neighbours(p).into_iter().any(has_fish)
         })
     }
 
@@ -203,8 +206,18 @@ impl Mind {
     fn has_game(&mut self, v: View, around: Pt, enough: usize) -> bool {
         const FAR: u32 = 50;
         const HUNTING: u32 = 19;
+        /// A little farther for the way around a lake.
+        const DETOUR: u32 = 6;
         self.budget.spend(1100);
-        v.game_near(around, HUNTING).filter(|&p| self.walks(v, around, p, FAR)).take(enough).count() == enough
+        let mut game: Vec<Pt> = v.game_near(around, HUNTING).collect();
+        if game.len() < enough {
+            return false;
+        }
+        let spare = game.len() - enough;
+        self.walks_to(v, around, FAR, HUNTING + DETOUR, |p| {
+            game.retain(|&animal| animal != p);
+            game.len() <= spare
+        })
     }
 
     pub fn update_reach(&mut self, v: View, around: Pt, radius: u32) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use super::roads::{Distances, RoadFinder};
+use super::walks::Walks;
 use super::worth::{Worth, worth};
 use super::{Known, Stands, View};
 use wusel_s2::State;
@@ -8,6 +9,7 @@ use wusel_s2::commands::Command;
 use wusel_s2::data::{BuildingType, Good, Job, Nation, Quality};
 use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::ground::{Ground, Land, Resource, ResourceKind, S2Ground, Surface};
+use wusel_s2::path::Finder;
 use wusel_s2::settings::{Exploration, PlayerSetup, Settings};
 
 const HQS: [Pt; 2] = [Pt { x: 16, y: 16 }, Pt { x: 48, y: 16 }];
@@ -86,6 +88,35 @@ fn worth_of_nodes() {
     assert_eq!(worth(View::new(&state, 0, false, &known), Worth::Fish, sea), 0);
 }
 
+/// It finds the same as the path finder of the rules.
+#[test]
+fn walks_where_people_can_walk() {
+    let from = Pt::new(20, 16);
+    // A lake on one side.
+    let state = world(|g| (10..23).for_each(|y| g.set_around(Pt::new(23, y), Surface::WATER)));
+    let known = Known::default();
+    let view = View::new(&state, 0, false, &known);
+    let size = view.size();
+    let (mut walks, mut finder) = (Walks::default(), Finder::default());
+    let mut found = Vec::new();
+    assert!(!walks.spread(view, from, 9, 6, |p| {
+        found.push(p);
+        false
+    }));
+    assert_eq!(walks.looked_at, found.len());
+    let mut both = [0, 0];
+    for p in size.around(from, 6).filter(|&p| state.world.reachable(p)) {
+        let rules = finder.free.on_foot(&state, from, p, 9, false).is_some();
+        assert!(!found.contains(&p) || rules, "{p:?}");
+        // The rules may also go round farther out.
+        let near = finder.free.on_foot(&state, from, p, 6, false).is_some();
+        assert!(!near || found.contains(&p), "{p:?}");
+        both[usize::from(rules)] += 1;
+    }
+    assert!(both[0] > 5 && both[1] > 50, "{both:?}");
+    assert!(walks.spread(view, from, 9, 6, |p| p == Pt::new(18, 16)));
+}
+
 fn site(state: &mut State, at: Pt) -> Pt {
     state.command(0, &Command::Build { building: BuildingType::Woodcutter, at }).unwrap();
     state.world.next(at, Dir::SE)
@@ -117,6 +148,56 @@ fn plans_roads() {
         assert!(roads.to(state.flag_at(flag).unwrap()).unwrap() >= plan.route.len() as u32);
         assert_eq!(roads.looked_at, i + 2);
     }
+}
+
+/// Between trees there is little room for flags, so roads take turns. They still never cross
+/// themselves, and the rules accept every one of them.
+#[test]
+fn roads_between_trees_do_not_cross_themselves() {
+    let known = Known::default();
+    let mut finder = RoadFinder::default();
+    let mut planned = 0;
+    let mut chance = 7_u32;
+    let mut next = |below: u32| {
+        chance = chance.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (chance >> 16) % below
+    };
+    for _ in 0..40 {
+        let mut state = world(|_| ());
+        let around: Vec<Pt> = state.world.size().around(HQS[0], 8).collect();
+        for &p in &around {
+            if next(4) == 0 && state.world.object(p).is_none() {
+                state.plant_tree(p, 0, 3);
+            }
+        }
+        for &p in &around {
+            if next(12) == 0 {
+                // Not everywhere is room for one.
+                let _ = state.command(0, &Command::SetFlag { at: p });
+            }
+        }
+        let view = View::new(&state, 0, false, &known);
+        let size = view.size();
+        for &flag in around.iter().filter(|&&p| view.own_flag(p).is_some()) {
+            let mut goals = Vec::new();
+            finder.spread(view, flag, 40, &[], |to, _| {
+                goals.push(to);
+                false
+            });
+            for to in goals {
+                let route = finder.plan(view, to).unwrap().route;
+                let nodes: Vec<Pt> = (0..=route.len()).map(|n| size.follow(flag, &route[..n])).collect();
+                for (i, a) in nodes.iter().enumerate().step_by(2) {
+                    let apart = |b: &Pt| size.distance(*a, *b) > 1;
+                    assert!(nodes[..nodes.len() - 1].iter().skip(i + 2).step_by(2).all(apart), "{nodes:?}");
+                }
+                let mut copy = state.clone();
+                assert_eq!(copy.command(0, &Command::BuildRoad { from: flag, route, boats: false }), Ok(()), "{nodes:?}");
+                planned += 1;
+            }
+        }
+    }
+    assert!(planned > 500, "{planned}");
 }
 
 #[test]
