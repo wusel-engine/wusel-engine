@@ -52,12 +52,14 @@ const COPY: [f32; 4] = [413.0, 54.0, 112.0, 28.0];
 const RENAME: [f32; 4] = [531.0, 54.0, 112.0, 28.0];
 const DELETE: [f32; 4] = [649.0, 54.0, 116.0, 28.0];
 const SEARCH: [f32; 4] = [115.0, 92.0, 650.0, 26.0];
-const CATS: [f32; 4] = [35.0, 130.0, 170.0, 300.0];
+const CATS: [f32; 4] = [35.0, 130.0, 170.0, 273.0];
 const CAT_ROW: f32 = 32.0;
-const LIST: [f32; 4] = [215.0, 130.0, 550.0, 300.0];
+const LIST: [f32; 4] = [215.0, 130.0, 550.0, 273.0];
 const ROW: f32 = 27.0;
 const VALUE_X: f32 = 560.0;
-const DESC: [f32; 4] = [35.0, 438.0, 730.0, 100.0];
+const DESC: [f32; 4] = [35.0, 411.0, 730.0, 129.0];
+/// The text in it, below the title: six lines (see the test).
+const DESC_TEXT: [f32; 4] = [DESC[0] + 10.0, DESC[1] + 30.0, DESC[2] - 20.0, DESC[3] - 32.0];
 const BACK: [f32; 4] = [610.0, 548.0, 155.0, 30.0];
 
 /// What the pointer is over (the description panel follows it).
@@ -182,17 +184,17 @@ impl SettingsScreen {
     }
 
     /// The description of an option, with whether every player of a
-    /// network game shares it.
-    fn describe(o: &Opt) -> String {
-        let mut text = tr!(&o.desc_key());
+    /// network game shares it. `tr` has the texts.
+    fn describe(o: &Opt, tr: impl Fn(&str) -> String) -> String {
+        let mut text = tr(&o.desc_key());
         // a match keeps the rules it began with
         if o.scope == Scope::Rule && !matches!(o.cat, Category::Multiplayer | Category::Advanced) {
-            text = format!("{text} {}", tr!("opt-next-game"));
+            text = format!("{text} {}", tr("opt-next-game"));
         }
         match o.scope {
             Scope::Global => text,
-            Scope::Local => format!("{text}\n\n{}", tr!("opt-scope-local")),
-            Scope::Rule => format!("{text}\n\n{}", tr!("opt-scope-rule")),
+            Scope::Local => format!("{text}\n{}", tr("opt-scope-local")),
+            Scope::Rule => format!("{text}\n{}", tr("opt-scope-rule")),
         }
     }
 
@@ -591,15 +593,15 @@ impl SettingsScreen {
         p.rect(DESC, [30, 24, 14, 230]);
         let (title, text) = match hover {
             Hover::Preset => (title(&active), options::description(&active)),
-            Hover::Row(i) => (self.heading(rows[i]), Self::describe(rows[i])),
+            Hover::Row(i) => (self.heading(rows[i]), Self::describe(rows[i], |k| tr!(k))),
             Hover::Cat(i) => (tr!(self.cats[i].key()), tr!(&format!("{}-desc", self.cats[i].key()))),
             Hover::None => match rows.get(self.sel) {
-                Some(o) if !searching || !rows.is_empty() => (self.heading(o), Self::describe(o)),
+                Some(o) if !searching || !rows.is_empty() => (self.heading(o), Self::describe(o, |k| tr!(k))),
                 _ => (title(&active), options::description(&active)),
             },
         };
         p.text_fmt(&title, 3, [DESC[0] + 10.0, DESC[1] + 4.0, DESC[2] - 20.0, 24.0], 3, 0);
-        p.text_fmt(&text, 9, [DESC[0] + 10.0, DESC[1] + 30.0, DESC[2] - 20.0, DESC[3] - 32.0], 0, 0);
+        p.text_fmt(&text, 9, DESC_TEXT, 0, 0);
 
         // status and back
         let status = if self.status.is_empty() { tr!("settings-keys") } else { self.status.clone() };
@@ -748,5 +750,36 @@ impl FirstLaunch {
         let hot = inside(FL_CONTINUE, px, py) || self.sel == self.switches.len();
         SettingsScreen::button(p, FL_CONTINUE, &tr!("first-continue"), hot, true);
         p.text_fmt_dim(&tr!("first-later"), 9, [x, FL_CONTINUE[1] - 30.0, w, 22.0], 4, 0, true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::text::TextRenderer;
+
+    /// Text that does not fit is cut without a word, so all of it has to.
+    #[test]
+    fn descriptions_fit() {
+        let font = |b: &[u8]| fontdue::Font::from_bytes(b, fontdue::FontSettings::default()).unwrap();
+        let latin = font(include_bytes!("../../../assets/fonts/LiberationSans-Regular.ttf"));
+        let cjk = font(include_bytes!("../../../assets/fonts/NotoSansSC-Subset.otf"));
+        let size = TextRenderer::line_height(9);
+        let rows = (DESC_TEXT[3] / (size + 1.0)) as usize;
+        for (lang, ftl) in crate::tr::CATALOGS {
+            let mut c = crate::tr::Catalogs::new(lang);
+            c.add(lang, ftl).unwrap();
+            let mut widths = std::collections::HashMap::new();
+            let mut advance = |ch: char| {
+                let f = if latin.lookup_glyph_index(ch) != 0 { &latin } else { &cjk };
+                *widths.entry(ch).or_insert_with(|| f.metrics(ch, size).advance_width)
+            };
+            let options = options::OPTIONS.iter().map(|o| (o.key, SettingsScreen::describe(o, |k| c.text(k))));
+            let presets = options::BUILTIN.iter().map(|&b| (b, c.text(&format!("preset-{b}-desc"))));
+            for (key, text) in options.chain(presets) {
+                let lines = crate::painter::wrap(&text, DESC_TEXT[2], |l| l.chars().map(&mut advance).sum());
+                assert!(lines.len() <= rows, "{lang}: {key} takes {} of {rows} lines", lines.len());
+            }
+        }
     }
 }
