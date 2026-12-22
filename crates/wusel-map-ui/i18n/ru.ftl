@@ -33,7 +33,7 @@ map-tool-things = Здания и поселенцы
 map-tool-things-help = Расставляй здания, поселенцев и товары.
 map-tool-areas = Области
 map-tool-areas-help = Чья это земля и что ещё связано с местом.
-map-tool-select = Копирование
+map-tool-select = Копия
 map-tool-select-help = Выбери часть карты и поставь её в другом месте.
 
 # Buttons over the land
@@ -146,7 +146,7 @@ map-edge-ragged = Неровный
 map-edge-fuzzy = Рассеянный
 map-grow = Переход
 map-grow-help = Между двумя видами земли есть полоса, которая их соединяет. Здесь ты решаешь, кто уступит ей место.
-map-grow-auto = Как подойдёт
+map-grow-auto = Авто
 map-grow-inside = Под кистью
 map-grow-outside = Вокруг кисти
 map-from-start = Высота первого места
@@ -200,7 +200,7 @@ map-turn = Повернуть
 map-turn-help = Поворачивает скопированную часть на шестую оборота.
 map-mirror = Отразить
 map-mirror-help = Отражает скопированную часть.
-map-nothing-selected = Сначала выбери часть карты инструментом «Копирование».
+map-nothing-selected = Сначала выбери часть карты инструментом «Копия».
 map-nothing-copied = Ещё ничего не скопировано.
 map-was-cut = Вырезано
 map-was-copied = Скопировано

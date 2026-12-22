@@ -19,7 +19,7 @@ use wusel_ui::{
 
 /// Width of the panel beside the tools, in units.
 fn panel_width(room: &Room) -> f32 {
-    if room.finger > 90.0 { 560.0f32.min(room.w * 0.45) } else { 372.0 }
+    if room.finger > 90.0 { 560.0f32.min(room.w * 0.45) } else { 430.0f32.min(room.w * 0.4) }
 }
 
 /// How far the picture of a plate reaches around it, as far as it is more than a shadow.
@@ -82,13 +82,23 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         low.push(row(kids).gap(18.0).plate(Plate::Bubble).most(free, 0.0));
     }
     if !page.hints.is_empty() {
-        // as many beside each other as there is room for
-        let beside = (free / 220.0).floor().max(2.0) as usize;
-        let rows = page.hints.chunks(beside).map(|c| row(c.iter().map(|(a, w)| hint(*a, w)).collect()).gap(20.0));
+        // as many beside each other as there is room for: a sign, a gap and so much for each letter
+        let mut rows: Vec<(f32, Vec<Node>)> = Vec::new();
+        for (action, word) in &page.hints {
+            let wide = 100.0 + word.chars().map(|c| if c >= '\u{2e80}' { 30.0 } else { 18.0 }).sum::<f32>();
+            match rows.last_mut() {
+                Some((w, r)) if *w + wide < free - 130.0 => {
+                    *w += wide;
+                    r.push(hint(*action, word));
+                }
+                _ => rows.push((wide, vec![hint(*action, word)])),
+            }
+        }
+        let rows = rows.into_iter().map(|(_, r)| row(r).gap(20.0));
         low.push(column(rows.collect()).gap(2.0).plate(Plate::Bubble).most(free, 0.0));
     }
     if let Some(Body::Options(o)) = page.part("size") {
-        low.extend(o.iter().map(|e| line(e).width(Len::Units(420.0))));
+        low.extend(o.iter().map(|e| line(e).plate(bar_plate(theme)).width(Len::Units(420.0))));
     }
     if !low.is_empty() {
         let side = |w: f32| space().width(Len::Units(w)).height(Len::Units(1.0));
@@ -195,7 +205,7 @@ fn line(e: &Entry) -> Node {
         return note(&e.name);
     }
     let control = match &e.value {
-        Value::Switch(on) => return holds(row(vec![label(&e.name).lines(2).wide(), switch(*on).id(e.id)]), e),
+        Value::Switch(on) => return holds(row(vec![label(&e.name).lines(3).wide(), switch(*on).id(e.id)]), e),
         Value::Press(name) => {
             let n = press(e.id, row(vec![label(&e.name).wide(), note(name).right()])).plate(Plate::Row);
             return n.off(e.off).help(&e.help);
@@ -212,7 +222,9 @@ fn holds(n: Node, e: &Entry) -> Node {
 /// Things around the middle: a controller points at them.
 fn wheel(l: &Items, room: &Room, theme: &Theme) -> Node {
     let plate = if is_solid(theme, Plate::Button) { Plate::Button } else { Plate::Key };
-    let side = (room.h * 0.78).min(760.0);
+    // on a phone the names need the whole height, and more width than that
+    let high = if room.h < 700.0 { room.h - 20.0 } else { (room.h * 0.78).min(760.0) };
+    let wide = high.max(room.w * 0.55).min(high * 1.5);
     let one = |i: &Item, chosen: bool| {
         let mut kids = Vec::new();
         match (i.pic, i.sign) {
@@ -224,5 +236,5 @@ fn wheel(l: &Items, room: &Room, theme: &Theme) -> Node {
         press(i.id, column(kids).gap(0.0)).plate(plate).chosen(chosen).least(150.0, 0.0).most(240.0, 0.0).help(&i.help)
     };
     let kids = l.items.iter().enumerate().map(|(n, i)| (i.place.unwrap_or((0.5, 0.5)), one(i, l.chosen == Some(n)))).collect();
-    places(l.id, kids).width(Len::Units(side)).height(Len::Units(side))
+    places(l.id, kids).width(Len::Units(wide)).height(Len::Units(high))
 }

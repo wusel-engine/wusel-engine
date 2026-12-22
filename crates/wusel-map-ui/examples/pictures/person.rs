@@ -20,7 +20,7 @@ use wusel_map::{
     tools::Tool,
 };
 use wusel_map_ui::{
-    Desk, Out, With,
+    Desk, Out, With, Words,
     canvas::{Canvas, plain::Plain},
 };
 use wusel_menu::usual::Usual;
@@ -89,6 +89,9 @@ pub fn island(game: Game, side: u16) -> Document {
 }
 
 pub struct Person {
+    pub words: Words,
+    /// Seconds from one picture to the next.
+    pub step: f64,
     pub desk: Desk,
     pub now: f64,
     pub screen: Screen,
@@ -133,7 +136,8 @@ impl Person {
             calm: true,
             ..With::new(skin, FORMAT, canvas)
         };
-        let mut p = Person { desk: Desk::new(doc, None, with), now: 0.0, screen, out: Vec::new() };
+        let words = Words::new(language, Rc::new(|_| None));
+        let mut p = Person { words, step: 1.0 / 60.0, desk: Desk::new(doc, None, with), now: 0.0, screen, out: Vec::new() };
         p.wait(0.5);
         p
     }
@@ -143,7 +147,7 @@ impl Person {
     }
 
     pub fn frame(&mut self) {
-        let dt = 1.0 / 60.0;
+        let dt = self.step;
         self.now += dt;
         self.out.extend(self.desk.frame(dt as f32, self.size()));
         let now = self.now;
@@ -151,7 +155,7 @@ impl Person {
     }
 
     pub fn wait(&mut self, seconds: f64) {
-        (0..(seconds * 60.0).ceil() as usize).for_each(|_| self.frame());
+        (0..(seconds / self.step).ceil() as usize).for_each(|_| self.frame());
     }
 
     /// Until the thread behind the editor has answered.
@@ -205,18 +209,57 @@ impl Person {
         self.desk.interface().rect(what.into())
     }
 
-    /// Clicks on something of the interface.
+    /// Clicks on something of the interface; first moves the list it is in, if need be.
     pub fn click(&mut self, what: impl Into<Id>) {
         let what = what.into();
-        let r = self.place_of(what).unwrap_or_else(|| panic!("{what:?} is not there: {:?}", self.texts()));
+        for _ in 0..30 {
+            let r = self.place_of(what).unwrap_or_else(|| panic!("{what:?} is not there: {:?}", self.texts()));
+            let (x, y) = r.center();
+            let panels = self.desk.interface().panels();
+            // what is half behind the edge of a list is not enough
+            let low = self.screen.h * 0.06;
+            if panels.iter().any(|p| p.contains(x, y) && (p.h < low * 4.0 || y < p.bottom() - low)) {
+                break;
+            }
+            let Some(p) = panels.iter().find(|p| (p.x..p.right()).contains(&x)) else { break };
+            self.point(x, p.center().1);
+            self.wheel(if y > p.center().1 { -1.0 } else { 1.0 });
+            self.wait(0.2);
+        }
+        let r = self.place_of(what).unwrap();
         self.press(MouseButton::Left, r.center());
         self.wait(0.3);
     }
 
-    /// Clicks where a word stands.
+    /// Goes to something with the keyboard, wherever it is on a page that can be scrolled, and
+    /// presses it. `index`: which one of a row.
+    pub fn choose(&mut self, what: impl Into<Id>, index: usize) {
+        let what = what.into();
+        self.desk.interface().focus(0, what, index);
+        self.wait(0.4);
+        assert_eq!(self.desk.interface().focused(0).map(|s| s.id), Some(what), "{:?}", self.texts());
+        self.key(Key::Enter);
+        self.wait(0.4);
+    }
+
+    /// Clicks where the text with this key stands.
+    pub fn click_text(&mut self, key: &str) {
+        let word = self.words.say(key);
+        self.click_word(&word);
+    }
+
+    /// Clicks where a word stands; looks for it further down in the list in the middle.
     pub fn click_word(&mut self, word: &str) {
-        let at = self.desk.interface().texts().iter().find(|t| &*t.text == word).map(|t| t.at);
-        let at = at.unwrap_or_else(|| panic!("{word} is not there: {:?}", self.texts()));
+        let find = |p: &mut Self| p.desk.interface().texts().iter().find(|t| &*t.text == word).map(|t| t.at);
+        for _ in 0..20 {
+            if find(self).is_some_and(|r| r.bottom() < self.screen.h * 0.9) {
+                break;
+            }
+            self.point(self.screen.w / 2.0, self.screen.h / 2.0);
+            self.wheel(-1.0);
+            self.wait(0.2);
+        }
+        let at = find(self).unwrap_or_else(|| panic!("{word} is not there: {:?}", self.texts()));
         self.press(MouseButton::Left, at.center());
         self.wait(0.3);
     }

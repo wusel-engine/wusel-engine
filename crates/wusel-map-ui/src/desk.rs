@@ -376,6 +376,8 @@ impl Desk {
         self.changed = Changed { whole: true, ..Changed::default() };
         self.new_size = self.ed.doc().size();
         (self.selection, self.last, self.under, self.pasting) = (Vec::new(), None, None, false);
+        (self.drawer, self.wheel, self.erasing) = (None, None, false);
+        self.alarms.clear();
         self.symmetry = Symmetry::None;
         self.doing = Doing::Nothing;
         self.recent = Recent::default();

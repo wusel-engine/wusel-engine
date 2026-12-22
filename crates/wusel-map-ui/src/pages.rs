@@ -292,7 +292,7 @@ impl Desk {
             let i = Item { pic: Some(pic), place: Some((k, k * part)), help: help.into(), ..Item::new("mini", "") };
             p = p.with("mini", items("minis", vec![i]));
         }
-        if small && self.drawer.is_none() && self.hand.radius() + 1 > 0 && kit.has_brush() {
+        if small && self.drawer.is_none() && self.wheel.is_none() && kit.has_brush() {
             let v = f32::from(self.hand.brush().radius);
             let e = self.entry("size", Do::Set("size"), Value::Slider { v, from: 0.0, to: v.max(24.0), step: 1.0, unit: "".into() });
             p = p.with("size", Body::Options(vec![e].into()));
@@ -689,7 +689,7 @@ impl Desk {
         if without.is_empty() {
             return p;
         }
-        let lines = without.iter().map(|(why, names)| format!("{}: {}", names.join(", "), self.words.say(&format!("map-why-{}", why_key(*why)))));
+        let lines = without.iter().map(|(why, names)| format!("{}\n{}", names.join(" · "), self.words.say(&format!("map-why-{}", why_key(*why)))));
         let text = lines.collect::<Vec<_>>().join("\n\n");
         p.with("story", Body::Story { title: self.words.say("map-symmetry-not").into(), text: text.into(), pic: None })
     }
