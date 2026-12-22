@@ -35,8 +35,10 @@ pub fn campaigns(mut files: Option<&mut Files>, language: Language) -> Vec<Campa
         let title = get(&mut files, "ONGAME", 399 + i).or_else(|| game(title_in(&m)));
         m.title = title.unwrap_or(m.title);
         let file = format!("MISS_{i:03}");
-        m.story = get(&mut files, &file, 0);
-        m.task = get(&mut files, &file, 1);
+        // The last chapter begins with its third page.
+        let first = if i == 10 { 4 } else { 0 };
+        m.story = get(&mut files, &file, first);
+        m.task = get(&mut files, &file, first + 1);
         m.tribe = Some("roman".into());
         chapters.push(m);
     }

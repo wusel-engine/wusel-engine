@@ -3,7 +3,7 @@
 //! game on the local network or type the host's address (`host[:port]`).
 //! Free-text chat is on: these games are among people who know each other.
 
-use crate::online::{Browser, BrowserMsg, Caps, HostVis, Online, RoomEntry, Target, VERSION};
+use crate::online::{Browser, BrowserMsg, Caps, HostMap, HostVis, Online, RoomEntry, Target, VERSION};
 use crate::session::Session;
 use anyhow::{Context, Result, bail};
 use std::net::{SocketAddr, ToSocketAddrs};
@@ -11,10 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
-use wusel_formats::map::MapFile;
-use wusel_game::game::Game;
-use wusel_game::rules::Rules;
-use wusel_match::GameId;
+use wusel_match::Rulebook;
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::DynLink;
@@ -95,38 +92,35 @@ impl Online for Lan {
         Caps { address: true, ..Caps::default() }
     }
 
-    fn host_lobby(&self, map_path: &Path, _vis: HostVis) -> Result<(HostLobby<DynLink>, MapFile, u8)> {
-        let (map, texture_set, map_name) = crate::online::open_for_hosting(map_path)?;
-        let t = bind(Some(Advert { name: name(), map: map_name.clone(), players: 1, game: GameId::S4, max_players: 8 }))?;
-        let lobby = crate::online::lobby(Box::new(t), &map, map_path, &map_name, &name())?;
-        Ok((lobby, map, texture_set))
+    fn host_lobby(&self, map: &Path, _vis: HostVis) -> Result<(HostLobby<DynLink>, HostMap)> {
+        let map = HostMap::open(map)?;
+        let t = bind(Some(Advert { name: name(), map: map.title.clone(), players: 1, game: map.game(), max_players: 8 }))?;
+        let lobby = map.lobby(Box::new(t), &name())?;
+        Ok((lobby, map))
     }
 
-    fn join_lobby(&self, target: &Target, rules: Arc<Rules>) -> Result<GuestSession<DynLink>> {
+    fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>> {
         let t = connect(target)?;
         let host = t.host_peer().context("not connected")?;
-        Ok(GuestSession::new(Box::new(t) as DynLink, host, VERSION, rules))
+        Ok(GuestSession::new(Box::new(t) as DynLink, host, VERSION, book))
     }
 
-    fn host(&self, map_path: &Path, rules: Arc<Rules>) -> Result<(Session, u32)> {
-        let (map, texture_set, map_name) = crate::online::open_for_hosting(map_path)?;
-        let players = map.players()?.len().max(1) as u8;
-        let mut game = Game::from_map(&map, rules)?;
-        game.tweaks = crate::options::tweaks();
-        let mut game = wusel_match::Match::from(game);
-        crate::seat_computers(&mut game);
-        let t = bind(Some(Advert { name: name(), map: map_name, players: 1, game: GameId::S4, max_players: players }))?;
+    fn host(&self, map: &Path) -> Result<(Session, u32)> {
+        let map = HostMap::open(map)?;
+        let game = map.begin_open()?;
+        let players = game.players().max(1);
+        let t = bind(Some(Advert { name: name(), map: map.title.clone(), players: 1, game: map.game(), max_players: players }))?;
         let mut host = Host::new(Box::new(t) as DynLink, game, 1, (2..=players).collect());
         host.name = name();
         host.identity = Some(identity());
-        host.texture_set = texture_set;
-        Ok((Session::Host(Box::new(host)), texture_set as u32))
+        host.texture_set = map.texture_set();
+        Ok((Session::Host(Box::new(host)), u32::from(map.texture_set())))
     }
 
-    fn join(&self, code: &str, rules: Arc<Rules>) -> Result<(Session, u32)> {
+    fn join(&self, code: &str, book: Rulebook) -> Result<(Session, u32)> {
         let t = connect(&Target::Code(code.to_string()))?;
         let host = t.host_peer().context("not connected")?;
-        let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, rules);
+        let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
         let deadline = Instant::now() + Duration::from_secs(60);
         while g.game.is_none() {
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game state");
@@ -141,10 +135,10 @@ impl Online for Lan {
         Ok((Session::Guest(Box::new(g)), ts))
     }
 
-    fn host_resume(&self, path: &Path, rules: Arc<Rules>) -> Result<(Session, u32)> {
-        let (saved, roster) = crate::savegame::load_network(path, rules)?;
+    fn host_resume(&self, path: &Path, book: Rulebook) -> Result<(Session, u32)> {
+        let (saved, roster) = crate::savegame::load_network(path, book)?;
         let texture_set = saved.texture_set;
-        let t = bind(Some(Advert { name: name(), map: String::new(), players: 1, game: GameId::S4, max_players: (roster.seats.len() + 1) as u8 }))?;
+        let t = bind(Some(Advert { name: name(), map: String::new(), players: 1, game: saved.game.games()[0], max_players: (roster.seats.len() + 1) as u8 }))?;
         let id = identity();
         let mut host = Host::resume(Box::new(t) as DynLink, saved.game, &roster, Some(&id));
         host.crew = saved.crew;

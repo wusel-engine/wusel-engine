@@ -4348,6 +4348,7 @@ dependencies = [
  "wusel-formats-s3",
  "wusel-game",
  "wusel-match",
+ "wusel-s2",
 ]
 
 [[package]]
@@ -4613,6 +4614,19 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "wusel-sound"
+version = "0.3.0"
+dependencies = [
+ "cpal",
+ "log",
+ "symphonia",
+ "thiserror 2.0.21",
+ "wusel-formats-s1",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
 ]
 
 [[package]]

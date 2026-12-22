@@ -51,7 +51,7 @@ pub trait Table {
     fn device_event(&mut self, _id: DeviceId, _event: &DeviceEvent) {}
     /// Once per frame, after the match has moved on. `dt`: seconds since the
     /// last one; `part`: how much of the next tick has passed, 0 to 1.
-    fn frame(&mut self, m: &mut Match, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out>;
+    fn frame(&mut self, m: &Match, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out>;
     fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match);
     /// The match was replaced: a savegame, or news from the host.
     fn reset(&mut self, m: &Match);
@@ -144,8 +144,8 @@ impl Play {
         }
         self.autosave = Some(m.tick() + period);
         let (m, crew) = (m.clone(), self.session.crew_memory());
-        let path = savegame::path_for("autosave").with_extension(savegame::MATCH_EXT);
-        std::thread::spawn(move || match savegame::save_match(&path, &m, &crew) {
+        let path = savegame::path_for("autosave").with_extension(savegame::ext_of(&m));
+        std::thread::spawn(move || match savegame::save(&path, &m, &crew, 0) {
             Ok(()) => {
                 log::info!("autosaved {}", path.display());
                 crate::platform::get().saved(&path);

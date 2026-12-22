@@ -4,7 +4,7 @@
 use anyhow::{Context, Result, bail};
 use wusel_game::rules::Rules;
 use std::path::Path;
-use wusel_match::Match;
+use wusel_match::{Match, Rulebook};
 use wusel_match::ai::Crew;
 use std::sync::Arc;
 
@@ -51,9 +51,30 @@ pub struct Loaded {
     pub texture_set: u32,
 }
 
-/// A match of Settlers II or III. (Settlers IV keeps its own format.) `crew`:
-/// what its computer players remember ([`Crew::to_bytes`]).
-pub fn save_match(path: &Path, m: &Match, crew: &[u8]) -> Result<()> {
+/// A match of any game. `crew`: what its computer players remember
+/// ([`Crew::to_bytes`]).
+pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> {
+    match m.s4() {
+        Some(_) => save_s4(path, m, crew, texture_set),
+        None => save_match(path, m, crew),
+    }
+}
+
+/// The savegame of any game. Those of Settlers IV need its rules.
+pub fn load(path: &Path, book: impl Into<Rulebook>) -> Result<Loaded> {
+    match is_match(path) {
+        true => load_match(path),
+        false => load_s4(path, book.into().s4.context("the files of Settlers IV are missing")?),
+    }
+}
+
+/// The ending of a savegame of this match.
+pub fn ext_of(m: &Match) -> &'static str {
+    if m.s4().is_some() { EXT } else { MATCH_EXT }
+}
+
+/// (Settlers IV keeps its own format.)
+fn save_match(path: &Path, m: &Match, crew: &[u8]) -> Result<()> {
     let mut out = MATCH_MAGIC.to_vec();
     let version = env!("CARGO_PKG_VERSION").as_bytes();
     out.push(version.len() as u8);
@@ -74,14 +95,14 @@ pub fn is_match(path: &Path) -> bool {
     std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut first)).is_ok() && first == *MATCH_MAGIC
 }
 
-pub fn load_match(path: &Path) -> Result<Loaded> {
+fn load_match(path: &Path) -> Result<Loaded> {
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     let rest = d.strip_prefix(MATCH_MAGIC).with_context(|| format!("not a savegame: {}", path.display()))?;
     let (&n, rest) = rest.split_first().context("savegame is cut short (an incomplete copy?)")?;
     let (version, body) = rest.split_at_checked(n as usize).context("savegame is cut short (an incomplete copy?)")?;
     let state = wusel_net::msg::decompress(body).context("savegame is damaged")?;
     let (state, crew): (Vec<u8>, Vec<u8>) = bincode::deserialize(&state).context("savegame is damaged")?;
-    let game = Match::from_bytes(&state, &wusel_match::Rulebook::default())
+    let game = Match::from_bytes(&state, &Rulebook::default())
         .map_err(|e| anyhow::anyhow!("{e} (written by version {})", String::from_utf8_lossy(version)))?;
     Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: 0 })
 }
@@ -93,8 +114,7 @@ pub fn display_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// The match has to be one of Settlers IV. `crew` as in [`save_match`].
-pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> {
+fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> {
     let game = m.s4().context("not a match of Settlers IV")?;
     let body = wusel_net::lockstep::game_bytes(game);
     let mut out = Vec::with_capacity(body.len() + 24);
@@ -119,7 +139,7 @@ pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()>
     Ok(())
 }
 
-pub fn load(path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
+fn load_s4(path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     if d.len() < 20 || (&d[..8] != MAGIC && &d[..8] != MAGIC_V1) {
         bail!("not a savegame: {}", path.display());
@@ -201,7 +221,7 @@ pub fn save_network(
     Ok(())
 }
 
-pub fn load_network(path: &Path, rules: Arc<Rules>) -> Result<(Loaded, wusel_net::msg::Roster)> {
+pub fn load_network(path: &Path, book: impl Into<Rulebook>) -> Result<(Loaded, wusel_net::msg::Roster)> {
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     if d.len() < 12 || &d[..8] != NET_MAGIC {
         bail!("not a network savegame: {}", path.display());
@@ -215,7 +235,7 @@ pub fn load_network(path: &Path, rules: Arc<Rules>) -> Result<(Loaded, wusel_net
     };
     let tmp = path.with_extension("part");
     std::fs::write(&tmp, &d[12 + n..])?;
-    let r = load(&tmp, rules);
+    let r = load(&tmp, book);
     let _ = std::fs::remove_file(&tmp);
     Ok((r?, roster))
 }
@@ -316,7 +336,7 @@ mod tests {
         let map = wusel_formats::map::MapFile::open(&d.join("Map/Campaign/roman01.map")).unwrap();
         let mut g = Match::from(Game::from_map(&map, rules.clone()).unwrap());
         // what the game's own state does not have
-        let guest = Some(Computer { ai: "somebody's".into(), level: 3 });
+        let guest = Some(Computer::new("somebody's", 3));
         g.set_computer(2, guest.clone());
         g.set_colors(vec![5, 3]);
         for _ in 0..200 {
@@ -333,6 +353,7 @@ mod tests {
             h.step(&[]);
         }
         assert_eq!(g.state_hash(), h.state_hash());
+        assert!(load(&path, Rulebook::default()).err().unwrap().to_string().contains("Settlers IV"));
         eprintln!(
             "save size {} bytes",
             std::fs::metadata(&path).unwrap().len()

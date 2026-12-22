@@ -21,6 +21,7 @@ impl State {
         self.check_map(&mut faults);
         self.check_roads(&mut faults);
         self.check_work(&mut faults);
+        self.check_mission(&mut faults);
         for player in 0..self.players.len() {
             self.check_lists(player, &mut faults);
             self.check_stock(player as u8, &mut faults);

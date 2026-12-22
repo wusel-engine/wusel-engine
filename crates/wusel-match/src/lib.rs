@@ -17,12 +17,12 @@ pub mod setup;
 use ai::Computer;
 use serde::{Deserialize, Serialize};
 use setup::{S2_NATIONS, S3_PEOPLES, Tribe};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
 use wusel_game::rules::Rules;
-use wusel_s2::{State as S2, commands::Command as S2Command};
-use wusel_s3::{command::Command as S3Command, state::State as S3};
+use wusel_s2::{State as S2, commands::Command as S2Command, notes::Note as S2Note};
+use wusel_s3::{command::Command as S3Command, notify::Notice as S3Note, state::State as S3};
 pub use wusel_stats::Changes;
 
 /// The games, by the number that files and network messages use for them.
@@ -133,6 +133,22 @@ pub struct Match {
     /// The numbers it is played with where they are not the original ones:
     /// fixed when it begins, the same on every machine.
     changes: AllChanges,
+    s2_news: News<S2Note>,
+    s3_news: News<S3Note>,
+}
+
+/// What has happened in the last [`NEWS_TICKS`] ticks, with the tick. Never
+/// saved, never part of the hash.
+type News<T> = VecDeque<(u32, T)>;
+
+/// How long a match remembers its news: about five seconds.
+pub const NEWS_TICKS: u32 = 100;
+
+fn add_news<T>(news: &mut News<T>, tick: u32, more: Vec<T>) {
+    news.extend(more.into_iter().map(|n| (tick, n)));
+    while news.front().is_some_and(|(t, _)| t + NEWS_TICKS <= tick) {
+        news.pop_front();
+    }
 }
 
 /// What belongs to a match besides the state of its games.
@@ -158,7 +174,14 @@ enum Part {
 
 impl From<Part> for Match {
     fn from(part: Part) -> Match {
-        Match { part, colors: Vec::new(), computers: Vec::new(), changes: AllChanges::new() }
+        Match {
+            part,
+            colors: Vec::new(),
+            computers: Vec::new(),
+            changes: AllChanges::new(),
+            s2_news: News::new(),
+            s3_news: News::new(),
+        }
     }
 }
 
@@ -209,9 +232,11 @@ impl Match {
         if let Part::S2(g) = &self.part { Some(g) } else { None }
     }
 
-    /// To take its notes; everything else would be seen by this machine only.
-    pub fn s2_mut(&mut self) -> Option<&mut S2> {
-        if let Part::S2(g) = &mut self.part { Some(g) } else { None }
+    /// What has happened in Settlers II after a tick: for the picture, the
+    /// sound, the messages and the computer players. Only the last
+    /// [`NEWS_TICKS`] ticks are known.
+    pub fn s2_news(&self, after: u32) -> impl Iterator<Item = &S2Note> {
+        self.s2_news.iter().filter(move |(tick, _)| *tick > after).map(|(_, note)| note)
     }
 
     /// The Settlers III part.
@@ -219,9 +244,9 @@ impl Match {
         if let Part::S3(g) = &self.part { Some(g) } else { None }
     }
 
-    /// To take its notices; everything else would be seen by this machine only.
-    pub fn s3_mut(&mut self) -> Option<&mut S3> {
-        if let Part::S3(g) = &mut self.part { Some(g) } else { None }
+    /// The same for Settlers III.
+    pub fn s3_news(&self, after: u32) -> impl Iterator<Item = &S3Note> {
+        self.s3_news.iter().filter(move |(tick, _)| *tick > after).map(|(_, note)| note)
     }
 
     /// The games that take part.
@@ -303,6 +328,7 @@ impl Match {
                     }
                 }
                 g.step();
+                add_news(&mut self.s2_news, g.now(), g.take_notes());
             }
             Part::S3(g) => {
                 for (p, o) in orders {
@@ -315,6 +341,7 @@ impl Match {
                 for _ in 0..S3_STEPS {
                     g.step();
                 }
+                add_news(&mut self.s3_news, g.now / S3_MS, g.take_notices());
             }
         }
     }
@@ -349,7 +376,7 @@ impl Match {
     /// The computer player on a seat; `None`: people play there, or nobody.
     pub fn computer(&self, player: u8) -> Option<Computer> {
         self.guest_computer(player).cloned().or_else(|| match &self.part {
-            Part::S4(g) if g.ai_level(player) > 0 => Some(Computer { ai: ai::S4_OWN.into(), level: g.ai_level(player) }),
+            Part::S4(g) if g.ai_level(player) > 0 => Some(Computer::new(ai::S4_OWN, g.ai_level(player))),
             _ => None,
         })
     }

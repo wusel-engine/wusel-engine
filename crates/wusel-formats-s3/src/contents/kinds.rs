@@ -1,6 +1,6 @@
 // Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
 // Copyright (c) 2015 - 2018
-// The original is under the MIT License, see LICENSE-JSETTLERS.
+// The original is under the MIT License, see NOTICE.md.
 
 //! The kinds of things the tables speak about. `name()` is JSettlers' own
 //! constant name; the settler animation tables use these names.

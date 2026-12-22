@@ -1,6 +1,6 @@
 // Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
 // Copyright (c) 2018
-// The original is under the MIT License, see LICENSE-JSETTLERS.
+// The original is under the MIT License, see NOTICE.md.
 
 //! Which sequence and picture numbers of the Gold Edition sit where in other
 //! editions. Runs of `(gold number, number in that edition, length)`; numbers

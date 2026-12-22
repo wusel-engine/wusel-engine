@@ -1,6 +1,6 @@
 // Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
 // Copyright (c) 2015 - 2018
-// The original is under the MIT License, see LICENSE-JSETTLERS.
+// The original is under the MIT License, see NOTICE.md.
 
 //! The small map: the whole land as a slanted parallelogram, as it lies on
 //! the screen, black where nobody has been. Made without the graphics card.

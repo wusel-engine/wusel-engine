@@ -5,13 +5,11 @@
 
 use wusel_engine::session::Session;
 use anyhow::{Context, Result, bail};
-use wusel_formats::map::MapFile;
-use wusel_game::game::Game;
-use wusel_game::rules::Rules;
+use wusel_match::{GameId, Rulebook};
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::{NetEvent, Transport};
 use crate::wz::WzTransport;
-use wusel_engine::online::{Browser, BrowserMsg, Caps, HostVis, Online, RankedStatus, RoomEntry, Target};
+use wusel_engine::online::{Browser, BrowserMsg, Caps, HostMap, HostVis, Online, RankedStatus, RoomEntry, Target};
 use wusel_net::transport::DynLink;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -99,25 +97,11 @@ fn spectators_for(vis: HostVis) -> (Spectators, u32) {
 /// Open a lobby for `map`: a public room anybody can join from the room
 /// list, a friends-only room, or an unlisted room with a join code. A map from a mod carries the
 /// active mod set's lockfile.
-pub fn host_lobby(
-    map_path: &std::path::Path,
-    vis: HostVis,
-) -> Result<(wusel_net::lobby::HostLobby<DynLink>, MapFile, u8)> {
-    let map = wusel_game::randmap::open_map(map_path).with_context(|| format!("loading {}", map_path.display()))?;
-    let texture_set = if map.general()?.mcd2_textures() {
-        41
-    } else {
-        2
-    };
-    let players = map.players()?.len().max(1) as u32;
+pub fn host_lobby(map_path: &std::path::Path, vis: HostVis) -> Result<(wusel_net::lobby::HostLobby<DynLink>, HostMap)> {
+    let map = HostMap::open(map_path)?;
     let mut t = transport()?;
     login(&mut t)?;
-    let name = map_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut metadata = std::collections::BTreeMap::new();
-    metadata.insert("map".to_string(), name.clone());
+    let metadata = about(&map);
     let lockfile = mod_lockfile_for(map_path);
     if let Some(h) = &lockfile {
         log::info!("hosting a mod map: room runs mod set {h}");
@@ -126,7 +110,6 @@ pub fn host_lobby(
     t.spectator_delay_s = spectator_delay_s;
     // archon mode / co-op campaign: more players than seats (they share);
     // the original's limit of 8 online players
-    let _ = players;
     t.client.host(HostOptions {
         max_players: 8,
         visibility: match vis {
@@ -146,8 +129,19 @@ pub fn host_lobby(
         .account()
         .map(|a| a.username)
         .unwrap_or_else(|| "host".into());
-    let lobby = wusel_engine::online::lobby(Box::new(t), &map, map_path, &name, &me)?;
-    Ok((lobby, map, texture_set))
+    let lobby = map.lobby(Box::new(t), &me)?;
+    Ok((lobby, map))
+}
+
+/// What the room list shows of a match.
+fn about(map: &HostMap) -> std::collections::BTreeMap<String, String> {
+    let game = map.game() as u8;
+    [("map".to_string(), map.title.clone()), ("game".to_string(), game.to_string())].into()
+}
+
+/// Whose map a room plays. (Rooms of older versions do not say it.)
+pub fn game_of(metadata: &std::collections::BTreeMap<String, String>) -> GameId {
+    metadata.get("game").and_then(|g| GameId::from_number(g.parse().ok()?)).unwrap_or_default()
 }
 
 fn start_join(target: &Target, t: &mut WzTransport) {
@@ -167,7 +161,7 @@ fn start_join(target: &Target, t: &mut WzTransport) {
 /// Join a room's lobby (returns once connected to the host). A room that
 /// runs with mods gets its mod set synced (the maps for hosting later; the
 /// game itself comes from the host).
-pub fn join_lobby(target: &Target, rules: Arc<Rules>) -> Result<GuestSession<DynLink>> {
+pub fn join_lobby(target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>> {
     let mut t = transport()?;
     login(&mut t)?;
     start_join(target, &mut t);
@@ -217,33 +211,20 @@ pub fn join_lobby(target: &Target, rules: Arc<Rules>) -> Result<GuestSession<Dyn
         if let Some(p) = host
             && !syncing
         {
-            return Ok(GuestSession::new(Box::new(t) as DynLink, p, VERSION, rules));
+            return Ok(GuestSession::new(Box::new(t) as DynLink, p, VERSION, book));
         }
         std::thread::sleep(Duration::from_millis(10));
     }
 }
 
 /// Host `map` in an unlisted room with a join code.
-pub fn host(map_path: &std::path::Path, rules: Arc<Rules>) -> Result<(Session, u32)> {
-    let map = wusel_game::randmap::open_map(map_path).with_context(|| format!("loading {}", map_path.display()))?;
-    let texture_set = if map.general()?.mcd2_textures() {
-        41
-    } else {
-        2
-    };
-    let players = map.players()?.len().max(1) as u8;
-    let mut game = Game::from_map(&map, rules)?;
-    game.tweaks = wusel_engine::options::tweaks();
-    let mut game = wusel_match::Match::from(game);
-    wusel_engine::seat_computers(&mut game);
+pub fn host(map_path: &std::path::Path) -> Result<(Session, u32)> {
+    let map = HostMap::open(map_path)?;
+    let game = map.begin_open()?;
+    let players = game.players().max(1);
     let mut t = transport()?;
     login(&mut t)?;
-    let name = map_path
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut metadata = std::collections::BTreeMap::new();
-    metadata.insert("map".to_string(), name);
+    let metadata = about(&map);
     t.spectator_delay_s = std::env::var("WUSEL_SPECTATOR_DELAY").ok().and_then(|d| d.parse().ok()).unwrap_or(10);
     t.client.host(HostOptions {
         max_players: players as u32,
@@ -260,12 +241,12 @@ pub fn host(map_path: &std::path::Path, rules: Arc<Rules>) -> Result<(Session, u
         host.name = me.username;
         host.identity = Some(me.id.to_string());
     }
-    host.texture_set = texture_set as u8;
-    Ok((Session::Host(Box::new(host)), texture_set))
+    host.texture_set = map.texture_set();
+    Ok((Session::Host(Box::new(host)), u32::from(map.texture_set())))
 }
 
 /// Join a room by its code and wait for the game state.
-pub fn join(code: &str, rules: Arc<Rules>) -> Result<(Session, u32)> {
+pub fn join(code: &str, book: Rulebook) -> Result<(Session, u32)> {
     let mut t = transport()?;
     login(&mut t)?;
     t.client.join_code(code);
@@ -299,7 +280,7 @@ pub fn join(code: &str, rules: Arc<Rules>) -> Result<(Session, u32)> {
         }
         std::thread::sleep(Duration::from_millis(10));
     };
-    let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, rules);
+    let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
     while g.game.is_none() {
         if Instant::now() > deadline {
             bail!("timed out waiting for the game state");
@@ -317,8 +298,8 @@ pub fn join(code: &str, rules: Arc<Rules>) -> Result<(Session, u32)> {
 
 /// Host a saved network game again (`.s4mp`): the players get their seats
 /// back when they join with the new room code; it starts paused.
-pub fn host_resume(path: &std::path::Path, rules: Arc<Rules>) -> Result<(Session, u32)> {
-    let (saved, roster) = wusel_engine::savegame::load_network(path, rules)?;
+pub fn host_resume(path: &std::path::Path, book: Rulebook) -> Result<(Session, u32)> {
+    let (saved, roster) = wusel_engine::savegame::load_network(path, book)?;
     let texture_set = saved.texture_set;
     let mut t = transport()?;
     login(&mut t)?;
@@ -517,7 +498,7 @@ pub fn browser() -> Browser {
                                     })
                                     .map(|r| RoomEntry {
                                         map: r.metadata.get("map").cloned().unwrap_or_default(),
-                                        game: Default::default(),
+                                        game: game_of(&r.metadata),
                                         id: r.id.clone(),
                                         name: r.name.clone(),
                                         players: r.players,
@@ -589,7 +570,7 @@ pub fn ranked_maps() -> Vec<std::path::PathBuf> {
 /// Queue for a ranked match, wait for it and start the game. `cancel`
 /// leaves the queue; `status` gets progress for the menu.
 pub fn ranked(
-    rules: Arc<Rules>,
+    book: Rulebook,
     cancel: Arc<std::sync::atomic::AtomicBool>,
     status: std::sync::mpsc::Sender<RankedStatus>,
 ) -> Result<(Session, u32)> {
@@ -645,13 +626,8 @@ pub fn ranked(
             .bytes()
             .fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
         let map_path = &pool[pick as usize % pool.len()];
-        let map = wusel_game::randmap::open_map(map_path)?;
-        let texture_set: u8 = if map.general()?.mcd2_textures() { 41 } else { 2 };
-        let name = map_path
-            .file_stem()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let mut lobby = wusel_engine::online::lobby(Box::new(t), &map, map_path, &name, &me.username)?;
+        let map = HostMap::open(map_path)?;
+        let mut lobby = map.lobby(Box::new(t), &me.username)?;
         loop {
             anyhow::ensure!(Instant::now() < deadline, "the opponent did not arrive");
             anyhow::ensure!(!cancelled(), "left the ranked match");
@@ -662,14 +638,10 @@ pub fn ranked(
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        let mut meta = std::collections::BTreeMap::new();
-        meta.insert("map".to_string(), name);
-        wz_of(&mut lobby.transport).client.set_metadata(meta);
+        wz_of(&mut lobby.transport).client.set_metadata(about(&map));
         wz_of(&mut lobby.transport).client.set_closed(true);
-        let mut game = lobby.setup.begin(&wusel_match::setup::MapData::S4(Box::new(map)), None, &rules.into(), 0).map_err(anyhow::Error::msg)?;
-        if let Some(g) = game.s4_mut() {
-            g.tweaks = wusel_engine::options::tweaks();
-        }
+        let game = map.begin(&lobby.setup)?;
+        let texture_set = map.texture_set();
         let mut host = lobby.start(game, texture_set);
         host.set_options(wusel_engine::options::session_rules());
         host.name = me.username;
@@ -701,7 +673,7 @@ pub fn ranked(
             }
             std::thread::sleep(Duration::from_millis(10));
         };
-        let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, rules);
+        let mut g = GuestSession::new(Box::new(t) as DynLink, host, VERSION, book);
         while g.game.is_none() {
             anyhow::ensure!(Instant::now() < deadline, "timed out waiting for the game");
             anyhow::ensure!(g.kicked.is_none(), "the host closed the match");
@@ -733,20 +705,20 @@ impl Online for WarpzoneOnline {
         let full = !wusel_engine::vanilla();
         Caps { visibility: full, friends: full, ranked: full, spectate: true, address: false }
     }
-    fn host_lobby(&self, map: &std::path::Path, vis: HostVis) -> Result<(wusel_net::lobby::HostLobby<DynLink>, MapFile, u8)> {
+    fn host_lobby(&self, map: &std::path::Path, vis: HostVis) -> Result<(wusel_net::lobby::HostLobby<DynLink>, HostMap)> {
         host_lobby(map, vis)
     }
-    fn join_lobby(&self, target: &Target, rules: Arc<Rules>) -> Result<GuestSession<DynLink>> {
-        join_lobby(target, rules)
+    fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>> {
+        join_lobby(target, book)
     }
-    fn host(&self, map: &std::path::Path, rules: Arc<Rules>) -> Result<(Session, u32)> {
-        host(map, rules)
+    fn host(&self, map: &std::path::Path) -> Result<(Session, u32)> {
+        host(map)
     }
-    fn join(&self, code: &str, rules: Arc<Rules>) -> Result<(Session, u32)> {
-        join(&code.to_ascii_uppercase(), rules)
+    fn join(&self, code: &str, book: Rulebook) -> Result<(Session, u32)> {
+        join(&code.to_ascii_uppercase(), book)
     }
-    fn host_resume(&self, path: &std::path::Path, rules: Arc<Rules>) -> Result<(Session, u32)> {
-        host_resume(path, rules)
+    fn host_resume(&self, path: &std::path::Path, book: Rulebook) -> Result<(Session, u32)> {
+        host_resume(path, book)
     }
     fn host_replay(&self, r: wusel_engine::replay::Resumed) -> Result<(Session, u32)> {
         host_replay(r)
@@ -757,8 +729,8 @@ impl Online for WarpzoneOnline {
     fn browser(&self) -> Browser {
         browser()
     }
-    fn ranked(&self, rules: Arc<Rules>, cancel: Arc<std::sync::atomic::AtomicBool>, status: std::sync::mpsc::Sender<RankedStatus>) -> Result<(Session, u32)> {
-        ranked(rules, cancel, status)
+    fn ranked(&self, book: Rulebook, cancel: Arc<std::sync::atomic::AtomicBool>, status: std::sync::mpsc::Sender<RankedStatus>) -> Result<(Session, u32)> {
+        ranked(book, cancel, status)
     }
     fn mod_maps(&self) -> Vec<(String, std::path::PathBuf)> {
         mod_maps()

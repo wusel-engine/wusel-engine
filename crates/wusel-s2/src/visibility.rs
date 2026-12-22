@@ -80,6 +80,7 @@ impl State {
     }
 
     pub(crate) fn make_visible(&mut self, p: Pt, player: u8) {
+        self.mission_sees(p, player);
         let i = self.world.index(p);
         self.world.fog[usize::from(player)][i] = Fog::Visible;
     }
