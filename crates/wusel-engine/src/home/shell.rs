@@ -21,7 +21,7 @@ use wgpu::{TextureFormat, TextureView};
 use wusel_catalog::{MapEntry, What};
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
-use wusel_match::ai::Crew;
+use wusel_match::ai::{Computer, Crew};
 use wusel_match::{GameId, Match};
 
 /// Game minutes the thread plays, so that there is something to see.
@@ -127,7 +127,7 @@ impl Shell {
         let (stop, gpu, format) = (self.stop.clone(), self.gpu.clone(), self.format);
         let mut dice = Dice(online::seed() | 1);
         let work = move || {
-            let ready = begin(&path, &stop).and_then(|(game, ground)| load(&gpu, format, size, game, ground, &mut dice, &stop));
+            let ready = begin(&path, &mut dice, &stop).and_then(|(game, ground)| load(&gpu, format, size, game, ground, &mut dice, &stop));
             _ = send.send(ready.with_context(|| path.display().to_string()));
         };
         match std::thread::Builder::new().name("match behind".into()).spawn(work) {
@@ -230,7 +230,7 @@ fn path(m: &MapEntry) -> Option<&Path> {
 }
 
 /// The match of a map, some minutes old, and the map's ground.
-fn begin(path: &Path, stop: &AtomicBool) -> Result<(Match, u32)> {
+fn begin(path: &Path, dice: &mut Dice, stop: &AtomicBool) -> Result<(Match, u32)> {
     let map = HostMap::open(path)?;
     let texture_set = map.texture_set().into();
     let kept = kept_file(path);
@@ -240,9 +240,16 @@ fn begin(path: &Path, stop: &AtomicBool) -> Result<(Match, u32)> {
     let mut setup = map.setup("")?;
     setup.people.clear();
     for p in 1..=setup.places.len() as u8 {
-        // the best that is there
-        let best = setup.computers(p).pop();
-        setup.set_computer(p, best);
+        // any of them, as good as it can
+        let mut all: Vec<Computer> = Vec::new();
+        for c in setup.computers(p) {
+            match all.last_mut() {
+                Some(l) if l.ai == c.ai => *l = c,
+                _ => all.push(c),
+            }
+        }
+        let one = (!all.is_empty()).then(|| all.swap_remove(dice.roll(all.len())));
+        setup.set_computer(p, one);
     }
     let mut game = map.begin(&setup)?;
     let mut crew = Crew::default();

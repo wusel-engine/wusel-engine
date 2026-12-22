@@ -101,6 +101,7 @@ pub fn main(app: AndroidApp) {
     crate::updater::android_install();
     crate::updater::start();
     crate::home::window::use_folders();
+    crate::home::minds::install();
     let args = match crate::parse_args_from(launch_args.into_iter()) {
         Ok(a) => a,
         Err(e) => {

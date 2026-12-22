@@ -75,8 +75,9 @@ pub trait Insert {
     /// The page as it is now. The menu sets its id, its kind and the way back.
     fn page(&self, world: &World, say: &Say) -> Page;
 
-    /// What somebody did there; `What::Back` comes too, before the page goes.
-    /// `true`: it is done, go back.
+    /// What somebody did there, also in a sheet with a part of the page.
+    /// `What::Back` comes too: the page may have several levels. `true`: it is
+    /// done, go back.
     fn event(&mut self, ui: &mut Ui, world: &mut World, e: &Event) -> bool;
 }
 
@@ -543,6 +544,11 @@ impl Menu {
                     return;
                 }
                 let stays = slot == "search" || slot == "people" || slot == "list";
+                if self.page() == "mind" {
+                    // (the page has buttons that change something in it, too)
+                    self.on_insert(ui, e);
+                    return self.refresh(ui);
+                }
                 if e.what == What::Press && !name.starts_with("opt:") && !stays {
                     self.close(ui, sheet);
                 }
@@ -566,12 +572,8 @@ impl Menu {
         if e.page != id(self.page()) {
             return;
         }
-        if self.page() == "mind"
-            && !name.starts_with("behind:")
-            && let Some(i) = &mut self.insert
-        {
-            let done = i.event(ui, &mut self.world, e);
-            if done || e.what == What::Back || (e.what == What::Press && e.id == BACK) {
+        if self.page() == "mind" && !name.starts_with("behind:") {
+            if self.on_insert(ui, e) {
                 self.back(ui);
             } else if e.what != What::Focus {
                 self.refresh(ui);
@@ -584,6 +586,11 @@ impl Menu {
             What::Press if name.starts_with("behind:") => self.over(ui, None, Place::Center, Over::Behind(name[7..].into())),
             _ => self.on_page(ui, e, &name, e.seat),
         }
+    }
+
+    /// `true`: the page from outside is done.
+    fn on_insert(&mut self, ui: &mut Ui, e: &Event) -> bool {
+        self.insert.as_mut().is_none_or(|i| i.event(ui, &mut self.world, e))
     }
 
     fn on_page(&mut self, ui: &mut Ui, e: &Event, name: &str, seat: usize) {

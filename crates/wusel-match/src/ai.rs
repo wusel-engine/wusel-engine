@@ -385,6 +385,11 @@ pub fn register(ai: impl Ai + 'static) {
     }
 }
 
+/// It cannot be chosen any more; matches it plays in go on.
+pub fn forget(id: &str) {
+    list().write().unwrap_or_else(|e| e.into_inner()).retain(|a| a.about().id != id);
+}
+
 /// In the order in which they were registered.
 pub fn all() -> Vec<Arc<dyn Ai>> {
     list().read().unwrap_or_else(|e| e.into_inner()).clone()

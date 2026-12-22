@@ -4525,6 +4525,8 @@ dependencies = [
  "wusel-mapgen",
  "wusel-match",
  "wusel-menu",
+ "wusel-mind",
+ "wusel-mind-ui",
  "wusel-net",
  "wusel-options",
  "wusel-play-s2",

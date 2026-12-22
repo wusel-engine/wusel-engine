@@ -56,7 +56,7 @@ pub fn can() -> Can {
         quit: true,
         editor: false,
         library: true,
-        minds: false,
+        minds: true,
         generator: files::folder(GameId::S2).is_some() || files::folder(GameId::S4).is_some(),
         lan: caps.address,
         public: caps.visibility,

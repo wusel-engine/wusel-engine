@@ -13,6 +13,7 @@ mod library;
 mod pictures;
 mod platform;
 pub mod script;
+pub mod minds;
 mod shell;
 pub mod window;
 
@@ -118,6 +119,7 @@ pub struct Home {
     workshop: generator::Workshop,
     shelf: library::Shelf,
     shell: shell::Shell,
+    minds: minds::Open,
     keys: controls::Keys,
     opening: Option<Receiver<Result<Opened, String>>>,
     reading: Vec<Receiver<Read>>,
@@ -220,6 +222,7 @@ impl Home {
             last: None,
             saves: gather::saves(&[]),
             replays: gather::replays(),
+            minds: minds::all(),
             update: gather::update(),
             extra: crate::platform::get().main_button(),
             setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
@@ -260,6 +263,7 @@ impl Home {
             workshop: Default::default(),
             shelf: library::Shelf::open(),
             shell: shell::Shell::new(gpu.clone(), format),
+            minds: None,
             keys,
             opening: None,
             reading: Vec::new(),
@@ -467,6 +471,7 @@ impl Home {
         changed |= self.show_room();
         self.ask_again();
         self.look_account();
+        self.look_editor();
         if let Some(b) = &mut self.browser {
             b.update();
             if let Some(note) = b.note.take() {

@@ -131,6 +131,14 @@ impl Home {
             Out::Remove(id) => self.remove(&id),
             Out::ShowFolder(path) => _ = outside::folder(path.parent().unwrap_or(&path)),
 
+            // ---- computer players ----
+            Out::NewMind => self.new_mind(),
+            Out::EditMind(id) => self.edit_mind(&id),
+            Out::CopyMind(id) => self.copy_mind(&id),
+            Out::DeleteMind(id) => self.delete_mind(&id),
+            Out::ReadMind(json) => self.read_mind(json),
+            Out::TakeMind(m) => self.take_mind(*m),
+
             // ---- options ----
             Out::Set { key, value } => self.set(&key, value),
             Out::SavePreset(p) => {

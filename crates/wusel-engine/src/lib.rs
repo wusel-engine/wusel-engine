@@ -2083,6 +2083,7 @@ pub fn run() -> Result<()> {
     platform::get().init();
     let args = parse_args()?;
     home::window::use_folders();
+    home::minds::install();
     if let Ok(script) = std::env::var("WUSEL_PAGES") {
         return home::script::run(&script, args.size);
     }
