@@ -1,0 +1,830 @@
+//! The whole way from simulated devices to what each player does.
+
+use wusel_input::{
+    action::{Action as A, Actions, Context as C, Use},
+    bindings::{Bindings, Clash, Heard, Slot},
+    chord::Chord,
+    defaults::{Game, PadStyle, Profile},
+    device::{
+        DeviceId, EventKind, KEYBOARD, MOUSE, MouseButton, PAD_BUTTONS, PadAxis, PadButton as B, TOUCH, TouchPhase,
+    },
+    devices::{Devices, Found, Handle, PadSettings, Raw, Source, Unit},
+    feel::Rect,
+    hints::Hints,
+    input::{Input, Out, View},
+    key::{Key, Labels},
+    kind::PadKind,
+    mapper::Phase,
+    seat::{KeyboardMouse, SeatEvent},
+};
+
+/// A desk with simulated devices and a clock.
+struct Desk {
+    input: Input,
+    now: f64,
+    views: Vec<View>,
+}
+
+const W: f32 = 400.0;
+const H: f32 = 300.0;
+
+impl Desk {
+    fn new(profile: Profile) -> Desk {
+        let bindings = Bindings::new(profile, &Actions::new());
+        let mut d = Desk { input: Input::new(Devices::simulated(), bindings, false), now: 100.0, views: Vec::new() };
+        d.show(1, &[C::Match, C::Global]);
+        d
+    }
+
+    /// Views in rows of four.
+    fn show(&mut self, n: usize, contexts: &[C]) {
+        self.views = (0..n)
+            .map(|i| View {
+                rect: Rect::new((i % 4) as f32 * W, (i / 4) as f32 * H, W, H),
+                contexts: contexts.to_vec(),
+                targets: Vec::new(),
+            })
+            .collect();
+    }
+
+    fn frame(&mut self) -> Vec<(usize, Out)> {
+        self.now += 1.0 / 60.0;
+        self.input.update(self.now, &self.views)
+    }
+
+    fn wait(&mut self, seconds: f64) -> Vec<(usize, Out)> {
+        let n = (seconds * 60.0).ceil() as usize;
+        (0..n).flat_map(|_| self.frame()).collect()
+    }
+
+    fn plug_pad(&mut self, n: u64, vendor: u16, product: u16, unit: Unit) -> DeviceId {
+        let name = format!("pad {n}");
+        let guid = format!("03000000{:04x}0000{:04x}000000000000", vendor.swap_bytes(), product.swap_bytes());
+        let found = Found { name, vendor, product, unit, rumble: true, guid, order: n as u32, ..Found::default() };
+        self.input.devices.feed(Handle(Source::Fed, n), Raw::Plugged(found));
+        self.input.devices.pads().last().unwrap().id
+    }
+
+    fn plug_mouse(&mut self, n: u64) -> DeviceId {
+        let found = Found { mouse: true, name: format!("mouse {n}"), vendor: 0x46d, product: 0xc077, ..Found::default() };
+        let found = Found { unit: Unit::Port(format!("usb-{n}")), ..found };
+        self.input.devices.feed(Handle(Source::Fed, n), Raw::Plugged(found));
+        self.input.devices.mice().last().unwrap().id
+    }
+
+    fn unplug(&mut self, n: u64) {
+        self.input.devices.feed(Handle(Source::Fed, n), Raw::Unplugged);
+    }
+
+    fn raw(&mut self, n: u64, kind: EventKind) {
+        self.input.devices.feed(Handle(Source::Fed, n), Raw::Event(kind));
+    }
+
+    fn pad(&mut self, n: u64, button: B, down: bool) {
+        self.raw(n, EventKind::Pad { button, down });
+    }
+
+    fn axis(&mut self, n: u64, axis: PadAxis, value: f32) {
+        self.raw(n, EventKind::Axis { axis, value });
+    }
+
+    /// Press and release, with a frame between.
+    fn push(&mut self, n: u64, button: B) -> Vec<(usize, Out)> {
+        self.pad(n, button, true);
+        let mut out = self.frame();
+        self.pad(n, button, false);
+        out.extend(self.frame());
+        out
+    }
+
+    fn key(&mut self, key: Key, down: bool) {
+        self.input.devices.window(KEYBOARD, EventKind::Key { key, ch: key.us_char(), down, repeat: false });
+    }
+
+    fn cursor(&mut self, x: f32, y: f32) {
+        self.input.devices.window(MOUSE, EventKind::Cursor { x, y, dx: 0.0, dy: 0.0 });
+    }
+
+    fn button(&mut self, button: MouseButton, down: bool) {
+        self.input.devices.window(MOUSE, EventKind::Button { button, down });
+    }
+
+    fn finger(&mut self, finger: u64, phase: TouchPhase, x: f32, y: f32) {
+        self.input.devices.window(TOUCH, EventKind::Touch { finger, phase, x, y });
+    }
+}
+
+fn acts(out: &[(usize, Out)]) -> Vec<(usize, A, Phase)> {
+    out.iter().filter_map(|(s, o)| if let Out::Act(a) = o { Some((*s, a.action, a.phase)) } else { None }).collect()
+}
+
+/// Only what began, without the player.
+fn begun(out: &[(usize, Out)]) -> Vec<A> {
+    acts(out).into_iter().filter(|a| a.2 == Phase::Down).map(|a| a.1).collect()
+}
+
+fn seats(out: &[(usize, Out)]) -> Vec<(usize, SeatEvent)> {
+    out.iter().filter_map(|(s, o)| if let Out::Seat(e) = o { Some((*s, *e)) } else { None }).collect()
+}
+
+fn hint_changes(out: &[(usize, Out)]) -> Vec<Hints> {
+    out.iter().filter_map(|(_, o)| if let Out::Hints(h) = o { Some(*h) } else { None }).collect()
+}
+
+fn s4() -> Profile {
+    Profile::new(Game::S4)
+}
+
+// --- many devices, seats ---
+
+/// Twelve controllers of different makers; four of them of one model.
+fn twelve() -> Desk {
+    let mut d = Desk::new(s4());
+    d.input.seats.single = false;
+    d.input.seats.open = true;
+    let ids = [
+        (0x045e, 0x0b13),
+        (0x045e, 0x0b13),
+        (0x045e, 0x0b13),
+        (0x045e, 0x0b13),
+        (0x054c, 0x0ce6),
+        (0x054c, 0x0ce6),
+        (0x054c, 0x09cc),
+        (0x057e, 0x2009),
+        (0x057e, 0x2009),
+        (0x28de, 0x1205),
+        (0x1234, 0x0001),
+        (0x1234, 0x0001),
+    ];
+    for (n, (v, p)) in ids.into_iter().enumerate() {
+        d.plug_pad(n as u64, v, p, Unit::Port(format!("port {n}")));
+    }
+    d
+}
+
+#[test]
+fn twelve_controllers_and_four_mice() {
+    let mut d = twelve();
+    d.input.devices.set_mice_mode(true);
+    let mice: Vec<DeviceId> = (20..24).map(|n| d.plug_mouse(n)).collect();
+    assert_eq!((d.input.devices.pads().count(), d.input.devices.mice().count()), (12, 4));
+
+    // eight controllers join in any order, then the mice
+    let order = [3u64, 0, 11, 7, 5, 1, 9, 4];
+    for (seat, n) in order.into_iter().enumerate() {
+        let id = DeviceId(3 + n as u32);
+        let out = d.push(n, B::Menu);
+        assert_eq!(seats(&out), [(seat, SeatEvent::Joined(id))]);
+        // the press that joins does nothing else
+        assert_eq!(acts(&out), []);
+    }
+    for (i, m) in mice.iter().enumerate() {
+        d.raw(20 + i as u64, EventKind::Button { button: MouseButton::Left, down: true });
+        d.raw(20 + i as u64, EventKind::Button { button: MouseButton::Left, down: false });
+        assert_eq!(seats(&d.frame()), [(8 + i, SeatEvent::Joined(*m))]);
+    }
+    // the house is full
+    assert_eq!(seats(&d.push(2, B::South)), []);
+    assert_eq!(d.input.seats.taken().count(), 12);
+
+    // everybody plays at once, each in their own view
+    d.show(12, &[C::Match, C::Global]);
+    d.frame();
+    let start: Vec<(f32, f32)> = (0..12).map(|s| (d.input.player(s).pointer.x, d.input.player(s).pointer.y)).collect();
+    for n in order {
+        d.axis(n, PadAxis::LeftX, 0.9);
+        d.pad(n, B::South, true);
+    }
+    for m in 20..24 {
+        d.raw(m, EventKind::Motion { dx: 10.0 * (m - 19) as f32, dy: -5.0 });
+        d.raw(m, EventKind::Button { button: MouseButton::Left, down: true });
+    }
+    let out = d.frame();
+    let mut who: Vec<usize> = acts(&out).into_iter().filter(|a| a.1 == A::Select).map(|a| a.0).collect();
+    who.sort();
+    assert_eq!(who, (0..12).collect::<Vec<_>>());
+    for s in 0..12 {
+        let p = &d.input.player(s).pointer;
+        assert!(p.x > start[s].0, "{s}");
+        assert!(d.views[s].rect.contains(p.x, p.y), "{s}");
+    }
+    assert_eq!(d.input.player(11).pointer.x - start[11].0, 40.0);
+    // the keyboard is with the first mouse
+    d.key(Key::KeyP, true);
+    assert_eq!(acts(&d.frame()), [(8, A::Pause, Phase::Down)]);
+}
+
+#[test]
+fn unplugged_controllers_come_back_to_their_seat() {
+    let mut d = twelve();
+    for n in 0..12 {
+        d.push(n, B::Menu);
+    }
+    d.input.seats.open = false;
+    d.show(12, &[C::Match, C::Global]);
+    d.frame();
+    // three of the same model go while they hold something …
+    d.axis(1, PadAxis::RightX, 1.0);
+    d.pad(1, B::South, true);
+    assert_eq!(acts(&d.frame()), [(1, A::Select, Phase::Down), (1, A::ScrollRight, Phase::Down)]);
+    for n in [1, 3, 0] {
+        d.unplug(n);
+    }
+    let out = d.frame();
+    let ups = acts(&out);
+    assert!(ups.contains(&(1, A::Select, Phase::Up)) && d.input.scroll(1) == (0.0, 0.0), "{ups:?}");
+    let lost: Vec<usize> = seats(&out).iter().map(|s| s.0).collect();
+    assert_eq!(lost, [1, 3, 0]);
+    assert!(d.input.seats.is_waiting(3));
+
+    // … and return in another order, with other numbers from the system
+    let back = |d: &mut Desk, n: u64, port: usize| {
+        let found = Found { vendor: 0x045e, product: 0x0b13, unit: Unit::Port(format!("port {port}")), ..Found::default() };
+        d.input.devices.feed(Handle(Source::Fed, n), Raw::Plugged(found));
+        seats(&d.frame())
+    };
+    assert_eq!(back(&mut d, 100, 3), [(3, SeatEvent::Returned(DeviceId(6)))]);
+    assert_eq!(back(&mut d, 101, 1), [(1, SeatEvent::Returned(DeviceId(4)))]);
+    // in another socket: only the one still missing can be meant
+    assert_eq!(back(&mut d, 102, 77), [(0, SeatEvent::Returned(DeviceId(3)))]);
+    assert_eq!(acts(&d.push(102, B::West))[0].0, 0);
+    assert_eq!(d.input.devices.list().count(), 3 + 12);
+}
+
+#[test]
+fn another_controller_takes_a_waiting_seat() {
+    let mut d = Desk::new(s4());
+    d.input.seats.single = false;
+    d.input.seats.open = true;
+    for n in 0..3 {
+        d.plug_pad(n, 0x045e, 0x0b13, Unit::Serial(format!("{n}")));
+    }
+    d.push(0, B::South);
+    d.push(1, B::South);
+    d.input.seats.open = false;
+    // nobody can join a running match
+    assert_eq!(seats(&d.push(2, B::South)), []);
+    d.unplug(0);
+    d.frame();
+    // but help out; a stick or another button is not enough
+    assert_eq!(seats(&d.push(2, B::North)), []);
+    assert_eq!(seats(&d.push(2, B::South)), [(0, SeatEvent::Returned(DeviceId(5)))]);
+    // the first one is free now
+    d.plug_pad(0, 0x045e, 0x0b13, Unit::Serial("0".into()));
+    assert_eq!(seats(&d.push(0, B::South)), []);
+    assert_eq!(d.input.seats.seat_of(DeviceId(3)), None);
+}
+
+#[test]
+fn leaving_by_holding_back() {
+    let mut d = twelve();
+    d.push(0, B::South);
+    d.push(7, B::East);
+    // on a Switch controller the right button is "A": it joins
+    assert_eq!(d.input.seats.seat_of(DeviceId(10)), Some(1));
+    d.push(0, B::East);
+    assert!(d.input.seats.is_taken(0));
+    d.pad(0, B::East, true);
+    d.wait(0.5);
+    let part = d.input.seats.leaving(0, d.now);
+    assert!((0.45..0.6).contains(&part), "{part}");
+    assert_eq!(seats(&d.wait(0.6)), [(0, SeatEvent::Left)]);
+    d.pad(0, B::East, false);
+    d.frame();
+    // the free seat goes to the next one
+    assert_eq!(seats(&d.push(5, B::South)), [(0, SeatEvent::Joined(DeviceId(8)))]);
+}
+
+#[test]
+fn seats_from_a_launcher() {
+    let mut d = Desk::new(s4());
+    d.input.seats.single = false;
+    let pads: Vec<DeviceId> = (0..3).map(|n| d.plug_pad(n, 0x054c, 0x0ce6, Unit::Port(format!("{n}")))).collect();
+    let name = |d: &Desk, i: usize| d.input.devices.launcher_name(pads[i]);
+    assert_eq!(name(&d, 1), "pad:030000004c050000e60c000000000000#1");
+    let names = ["keyboard".to_string(), name(&d, 1), name(&d, 0), String::new()];
+    d.input.seats.reserve(&names);
+    assert_eq!(seats(&d.push(0, B::South)), [(2, SeatEvent::Joined(pads[0]))]);
+    assert_eq!(seats(&d.push(2, B::South)), [(1, SeatEvent::Joined(pads[2]))]);
+    assert_eq!(seats(&d.push(1, B::South)), [(3, SeatEvent::Joined(pads[1]))]);
+    d.button(MouseButton::Left, true);
+    assert_eq!(seats(&d.frame()), [(0, SeatEvent::Joined(MOUSE))]);
+    assert_eq!(d.input.seats.devices(0), [MOUSE, KEYBOARD]);
+}
+
+#[test]
+fn keyboard_and_mouse_split_or_shared() {
+    let mut d = Desk::new(s4());
+    d.input.seats.single = false;
+    d.input.seats.open = true;
+    d.input.seats.keyboard_mouse = KeyboardMouse::Split;
+    d.show(2, &[C::Match]);
+    d.key(Key::Enter, true);
+    d.key(Key::Enter, false);
+    d.button(MouseButton::Left, true);
+    d.button(MouseButton::Left, false);
+    assert_eq!(seats(&d.frame()), [(0, SeatEvent::Joined(KEYBOARD)), (1, SeatEvent::Joined(MOUSE))]);
+    // the keyboard's player gets keys that move a pointer
+    let alone = Profile { keyboard_alone: true, ..s4() };
+    d.input.player_mut(0).bindings = Bindings::new(alone, &Actions::new());
+    let x = d.input.player(0).pointer.x;
+    d.key(Key::KeyD, true);
+    d.wait(0.2);
+    assert!(d.input.player(0).pointer.x > x + 10.0);
+    d.key(Key::KeyD, false);
+    d.key(Key::Space, true);
+    assert_eq!(acts(&d.frame()), [(0, A::Select, Phase::Down)]);
+    d.key(Key::Space, false);
+
+    // shared: whoever's view the pointer is in; a held button keeps it there
+    d.input.seats.keyboard_mouse = KeyboardMouse::Shared;
+    d.input.player_mut(0).bindings = Bindings::new(s4(), &Actions::new());
+    d.cursor(100.0, 100.0);
+    d.key(Key::KeyW, true);
+    assert_eq!(acts(&d.frame()).last(), Some(&(0, A::ScrollUp, Phase::Down)));
+    d.button(MouseButton::Left, true);
+    d.cursor(500.0, 100.0);
+    d.button(MouseButton::Left, false);
+    assert_eq!(acts(&d.frame()), [(0, A::Select, Phase::Down), (0, A::Select, Phase::Up)]);
+    d.cursor(510.0, 100.0);
+    d.key(Key::KeyW, false);
+    d.key(Key::KeyH, true);
+    let out = acts(&d.frame());
+    assert_eq!(out, [(0, A::ScrollUp, Phase::Up), (1, A::Halt, Phase::Down)]);
+}
+
+// --- pictures ---
+
+#[test]
+fn hints_follow_the_device_without_flicker() {
+    let mut d = Desk::new(s4());
+    d.plug_pad(1, 0x054c, 0x0ce6, Unit::Unknown);
+    // plugged in: its buttons show at once
+    assert_eq!(hint_changes(&d.frame()), [Hints::Pad(PadKind::PlayStation5)]);
+    // a shaking mouse changes nothing
+    for i in 0..300 {
+        d.cursor(100.0 + (i % 3) as f32 * 2.0, 100.0);
+        assert_eq!(hint_changes(&d.frame()), []);
+    }
+    // moving it does
+    let mut changes = Vec::new();
+    for i in 0..10 {
+        d.cursor(100.0 + i as f32 * 5.0, 100.0);
+        changes.extend(hint_changes(&d.frame()));
+    }
+    assert_eq!(changes, [Hints::None]);
+    // a worn stick drifts slowly to 0.7 and trembles there
+    for i in 0..600 {
+        let v = (i as f32 / 300.0).min(0.7) + (i % 2) as f32 * 0.02;
+        d.axis(1, PadAxis::LeftX, v);
+        assert_eq!(hint_changes(&d.frame()), [], "{i}");
+    }
+    d.axis(1, PadAxis::LeftX, 0.0);
+    d.frame();
+    // pushed on purpose
+    d.axis(1, PadAxis::LeftX, 0.9);
+    assert_eq!(hint_changes(&d.frame()), [Hints::Pad(PadKind::PlayStation5)]);
+    // the pointer it moves is no mouse, even if the system says so
+    d.axis(1, PadAxis::LeftX, -0.9);
+    let mut n = 0;
+    for _ in 0..60 {
+        for (_, o) in d.frame() {
+            match o {
+                Out::Pointer { x, y, warp } => {
+                    assert!(warp);
+                    d.cursor(x, y);
+                    n += 1;
+                }
+                Out::Hints(h) => panic!("{h:?}"),
+                _ => {}
+            }
+        }
+    }
+    assert!(n > 10);
+    d.axis(1, PadAxis::LeftX, 0.0);
+    // keys, touch, and the player's own choice of pictures
+    d.key(Key::KeyP, true);
+    assert_eq!(hint_changes(&d.frame()), [Hints::Keys]);
+    d.finger(1, TouchPhase::Down, 50.0, 50.0);
+    assert_eq!(hint_changes(&d.frame()), [Hints::None]);
+    let key = d.input.devices.pads().next().unwrap().key.clone();
+    d.input.devices.set_pad_settings(&key, PadSettings { kind: Some(PadKind::Generic), ..PadSettings::default() });
+    d.pad(1, B::South, true);
+    assert_eq!(hint_changes(&d.frame()), [Hints::Pad(PadKind::Generic)]);
+}
+
+#[test]
+fn mouse_and_keyboard_together_do_not_flicker() {
+    let mut d = Desk::new(s4());
+    let mut changes = Vec::new();
+    for i in 0..10 {
+        d.cursor(i as f32 * 5.0, 100.0);
+        d.frame();
+    }
+    for i in 0..600 {
+        d.cursor((i % 300) as f32, 100.0);
+        d.key(Key::KeyW, i % 20 < 10);
+        changes.extend(hint_changes(&d.frame()));
+    }
+    assert_eq!(changes, []);
+    // keyboard alone for a while
+    d.wait(3.0);
+    d.key(Key::KeyP, true);
+    assert_eq!(hint_changes(&d.frame()), [Hints::Keys]);
+}
+
+#[test]
+fn hints_name_the_button_to_press() {
+    let mut d = Desk::new(s4());
+    d.show(1, &[C::Menu]);
+    assert_eq!(d.input.hint(0, C::Menu, A::Confirm), None);
+    d.plug_pad(1, 0x057e, 0x2009, Unit::Unknown);
+    d.frame();
+    let chord = d.input.hint(0, C::Menu, A::Confirm).unwrap();
+    assert_eq!(chord.to_string(), "PadEast");
+    assert_eq!(chord.label(&Labels::default(), PadKind::SwitchPro), "A");
+    assert_eq!(begun(&d.push(1, B::East)), [A::Confirm]);
+    assert_eq!(begun(&d.push(1, B::South)), [A::Back]);
+    // in a match buttons count by their place
+    d.show(1, &[C::Match]);
+    d.frame();
+    assert_eq!(begun(&d.push(1, B::South)), [A::Select]);
+}
+
+// --- actions ---
+
+#[test]
+fn todays_keys_of_settlers_4() {
+    let mut d = Desk::new(Profile::vanilla(Game::S4));
+    let mut one = |key: Key, mods: &[Key]| {
+        for k in mods {
+            d.key(*k, true);
+        }
+        d.key(key, true);
+        d.key(key, false);
+        for k in mods {
+            d.key(*k, false);
+        }
+        begun(&d.frame())
+    };
+    assert_eq!(one(Key::Digit3, &[]), [A::Group(3)]);
+    assert_eq!(one(Key::Digit3, &[Key::ControlLeft]), [A::MakeGroup(3)]);
+    // more modifiers than needed do not matter
+    assert_eq!(one(Key::KeyP, &[Key::ShiftLeft]), [A::Pause]);
+    assert_eq!(one(Key::Equal, &[]), []);
+    assert_eq!(one(Key::NumpadAdd, &[]), [A::Faster]);
+    assert_eq!(one(Key::F11, &[]), [A::Fullscreen]);
+    assert_eq!(one(Key::KeyW, &[]), [A::ScrollUp]);
+    // nothing of the original: no action
+    assert_eq!(one(Key::KeyQ, &[]), []);
+    // the system's own shortcuts
+    assert_eq!(one(Key::KeyP, &[Key::SuperLeft]), []);
+}
+
+#[test]
+fn click_and_drag_share_a_button() {
+    let mut d = Desk::new(s4());
+    d.cursor(100.0, 100.0);
+    d.button(MouseButton::Right, true);
+    d.cursor(102.0, 101.0);
+    d.button(MouseButton::Right, false);
+    assert_eq!(begun(&d.frame()), [A::DragMap, A::Order]);
+    d.button(MouseButton::Right, true);
+    d.cursor(150.0, 101.0);
+    d.button(MouseButton::Right, false);
+    assert_eq!(acts(&d.frame()), [(0, A::DragMap, Phase::Down), (0, A::DragMap, Phase::Up)]);
+    // with Shift it is another order
+    d.key(Key::ShiftLeft, true);
+    d.button(MouseButton::Right, true);
+    d.button(MouseButton::Right, false);
+    assert_eq!(begun(&d.frame()), [A::DragMap, A::OrderAppend]);
+}
+
+#[test]
+fn trigger_as_a_modifier() {
+    let mut d = Desk::new(s4());
+    d.plug_pad(1, 0x045e, 0x0b13, Unit::Unknown);
+    d.frame();
+    assert_eq!(begun(&d.push(1, B::North)), [A::BuildMenu]);
+    d.axis(1, PadAxis::LeftTrigger, 0.8);
+    assert_eq!(begun(&d.push(1, B::North)), [A::Details]);
+    // the right stick zooms instead of moving the map
+    d.axis(1, PadAxis::RightY, -0.95);
+    d.frame();
+    assert!(d.input.zoom(0) > 0.9 && d.input.scroll(0) == (0.0, 0.0));
+    d.axis(1, PadAxis::LeftTrigger, 0.0);
+    d.frame();
+    assert!(d.input.zoom(0) == 0.0 && d.input.scroll(0).1 < -0.9);
+}
+
+#[test]
+fn a_button_with_two_jobs() {
+    // View is bound alone and as a modifier: alone it acts when let go
+    let mut d = Desk::new(s4());
+    d.plug_pad(1, 0x045e, 0x0b13, Unit::Unknown);
+    let chord = Chord::parse("PadView+PadUp").unwrap();
+    d.input.player_mut(0).bindings.set(C::Match, A::QuickSave, &[chord]);
+    d.frame();
+    d.pad(1, B::View, true);
+    assert_eq!(begun(&d.frame()), []);
+    d.pad(1, B::View, false);
+    assert_eq!(begun(&d.frame()), [A::MinimapView]);
+    d.pad(1, B::View, true);
+    d.frame();
+    assert_eq!(begun(&d.push(1, B::Up)), [A::QuickSave]);
+    d.pad(1, B::View, false);
+    assert_eq!(begun(&d.frame()), []);
+    // held for long and let go: changed their mind
+    d.pad(1, B::View, true);
+    d.wait(0.6);
+    d.pad(1, B::View, false);
+    assert_eq!(begun(&d.frame()), []);
+}
+
+#[test]
+fn lists_repeat_and_screens_do_not_leak() {
+    let mut d = Desk::new(s4());
+    d.show(1, &[C::Menu, C::Global]);
+    d.plug_pad(1, 0x045e, 0x0b13, Unit::Unknown);
+    d.frame();
+    d.axis(1, PadAxis::LeftY, 1.0);
+    let out = d.wait(2.0);
+    let steps = acts(&out).into_iter().filter(|a| a.1 == A::Down).count();
+    assert!((14..30).contains(&steps), "{steps}");
+    // the next screen opens with the stick still pushed: it does not walk on
+    d.show(1, &[C::Menu]);
+    let out = d.wait(1.0);
+    assert!(!begun(&out).contains(&A::Down), "{:?}", acts(&out));
+    d.axis(1, PadAxis::LeftY, 0.0);
+    d.frame();
+    d.axis(1, PadAxis::LeftY, 1.0);
+    assert_eq!(begun(&d.frame()), [A::Down]);
+}
+
+#[test]
+fn a_wheel_opens_with_the_button_held() {
+    let mut d = Desk::new(s4());
+    d.plug_pad(1, 0x045e, 0x0b13, Unit::Unknown);
+    d.frame();
+    d.axis(1, PadAxis::RightTrigger, 1.0);
+    assert_eq!(begun(&d.frame()), [A::CommandWheel]);
+    d.show(1, &[C::Radial, C::Match]);
+    d.axis(1, PadAxis::LeftX, 1.0);
+    let (x, y) = (d.input.player(0).pointer.x, d.input.player(0).pointer.y);
+    d.wait(0.2);
+    assert!(d.input.wheel(0).0 > 0.99);
+    // the pointer stays
+    assert_eq!((d.input.player(0).pointer.x, d.input.player(0).pointer.y), (x, y));
+    d.axis(1, PadAxis::RightTrigger, 0.0);
+    assert!(acts(&d.frame()).contains(&(0, A::CommandWheel, Phase::Up)));
+}
+
+#[test]
+fn losing_the_window_lets_go_of_everything() {
+    let mut d = Desk::new(s4());
+    d.plug_pad(1, 0x045e, 0x0b13, Unit::Unknown);
+    d.key(Key::KeyW, true);
+    d.axis(1, PadAxis::RightX, 1.0);
+    d.pad(1, B::South, true);
+    d.frame();
+    d.input.devices.set_focus(false);
+    let out = acts(&d.frame());
+    for a in [A::ScrollUp, A::ScrollRight, A::Select] {
+        assert!(out.contains(&(0, a, Phase::Up)), "{a:?} {out:?}");
+    }
+    // meanwhile nothing arrives
+    d.pad(1, B::West, true);
+    d.axis(1, PadAxis::RightX, 0.5);
+    assert_eq!(d.wait(0.5), []);
+    d.input.devices.set_focus(true);
+    d.frame();
+    assert!(d.input.scroll(0).0 > 0.3);
+}
+
+#[test]
+fn touch_plays_and_paints() {
+    use TouchPhase::*;
+    let mut d = Desk::new(s4());
+    d.finger(1, Down, 100.0, 100.0);
+    d.frame();
+    d.finger(1, Up, 102.0, 100.0);
+    assert_eq!(begun(&d.frame()), [A::Select]);
+    // held still, then lifted
+    d.finger(1, Down, 100.0, 100.0);
+    d.wait(0.6);
+    d.finger(1, Up, 100.0, 100.0);
+    assert_eq!(begun(&d.frame()), [A::Order]);
+    // two fingers apart: zoom and move
+    d.finger(1, Down, 100.0, 100.0);
+    d.finger(2, Down, 200.0, 100.0);
+    d.frame();
+    d.finger(2, Move, 300.0, 100.0);
+    let out = d.frame();
+    assert_eq!(acts(&out), [(0, A::DragMap, Phase::Down), (0, A::ZoomIn, Phase::Step)]);
+    assert_eq!((d.input.player(0).pointer.x, d.input.player(0).pointer.y), (200.0, 100.0));
+    d.finger(1, Up, 0.0, 0.0);
+    d.finger(2, Up, 0.0, 0.0);
+    d.frame();
+    assert!(d.input.player(0).touch.idle());
+    // the editor: one finger paints, two tapping undo, three redo
+    d.show(1, &[C::Editor]);
+    d.input.player_mut(0).touch.mode = wusel_input::touch::Mode::Use;
+    d.frame();
+    d.finger(1, Down, 100.0, 100.0);
+    d.finger(1, Move, 160.0, 100.0);
+    d.finger(1, Up, 160.0, 100.0);
+    assert_eq!(acts(&d.frame()), [(0, A::Paint, Phase::Down), (0, A::Paint, Phase::Up)]);
+    for (fingers, action) in [(2, A::Undo), (3, A::Redo)] {
+        for f in 0..fingers {
+            d.finger(f, Down, 100.0 + 50.0 * f as f32, 100.0);
+        }
+        d.frame();
+        for f in 0..fingers {
+            d.finger(f, Up, 0.0, 0.0);
+        }
+        assert_eq!(begun(&d.frame()), [action]);
+    }
+}
+
+// --- the screen for changing keys ---
+
+#[test]
+fn listening_for_a_new_key() {
+    let mut d = Desk::new(s4());
+    d.show(1, &[C::Menu]);
+    d.plug_pad(1, 0x057e, 0x2009, Unit::Unknown);
+    d.frame();
+    let heard = |out: &[(usize, Out)]| out.iter().find_map(|(_, o)| if let Out::Heard(h) = o { Some(*h) } else { None });
+    let chord = |s: &str| Some(Heard::Chord(Chord::parse(s).unwrap()));
+
+    // Enter began it: its release is not the answer, and ends as usual
+    d.key(Key::Enter, true);
+    d.frame();
+    d.input.listen(0, Slot::KeysAndMouse, C::Match, d.now);
+    d.key(Key::Enter, false);
+    let out = d.frame();
+    assert_eq!((heard(&out), acts(&out)), (None, vec![(0, A::Confirm, Phase::Up)]));
+    d.key(Key::ControlLeft, true);
+    d.key(Key::KeyP, true);
+    let out = d.frame();
+    assert_eq!((heard(&out), begun(&out)), (chord("Ctrl+KeyP"), vec![]));
+    d.key(Key::KeyP, false);
+    d.key(Key::ControlLeft, false);
+    d.frame();
+
+    // a modifier alone, the wheel, a click
+    d.input.listen(0, Slot::KeysAndMouse, C::Match, d.now);
+    d.key(Key::ShiftLeft, true);
+    assert_eq!(heard(&d.frame()), None);
+    d.key(Key::ShiftLeft, false);
+    assert_eq!(heard(&d.frame()), chord("ShiftLeft"));
+    d.input.listen(0, Slot::KeysAndMouse, C::Match, d.now);
+    d.input.devices.window(MOUSE, EventKind::Wheel { dx: 0.0, dy: 1.0 });
+    assert_eq!(heard(&d.frame()), chord("WheelUp"));
+
+    // controller: a combination counts when the first button is let go
+    d.input.listen(0, Slot::Pad, C::Match, d.now);
+    d.pad(1, B::LeftBumper, true);
+    d.pad(1, B::North, true);
+    assert_eq!(heard(&d.frame()), None);
+    d.pad(1, B::North, false);
+    assert_eq!(heard(&d.frame()), chord("PadLeftBumper+PadNorth"));
+    d.pad(1, B::LeftBumper, false);
+    d.frame();
+    // "A" of this controller, in a menu, is what others call "South"
+    d.input.listen(0, Slot::Pad, C::Menu, d.now);
+    d.pad(1, B::East, true);
+    d.pad(1, B::East, false);
+    assert_eq!(heard(&d.frame()), chord("PadSouth"));
+
+    // giving up
+    d.input.listen(0, Slot::Pad, C::Match, d.now);
+    d.key(Key::Escape, true);
+    assert_eq!(heard(&d.frame()), Some(Heard::Cancelled));
+    d.key(Key::Escape, false);
+    d.input.listen(0, Slot::Pad, C::Match, d.now);
+    assert_eq!(heard(&d.wait(10.1)), Some(Heard::Cancelled));
+    // and nothing leaks into the screen behind
+    assert_eq!(acts(&d.wait(0.5)), []);
+}
+
+#[test]
+fn conflicts_per_context() {
+    let actions = Actions::new();
+    let labels = Labels::default();
+    let mut b = Bindings::new(s4(), &actions);
+    let p = Chord::parse("KeyP").unwrap();
+    // the same key in another context is fine; the same context is not
+    b.add(C::Editor, A::Layers, p);
+    assert_eq!(b.conflicts(&labels), []);
+    b.add(C::Match, A::Halt, p);
+    let c = b.conflicts(&labels);
+    assert_eq!(c.len(), 2);
+    assert!(c.iter().any(|c| c.action == A::Halt && c.other == (C::Match, A::Pause) && c.clash == Clash::Same));
+    // general keys count everywhere
+    let f11 = Chord::parse("F11").unwrap();
+    assert_eq!(b.clashes(C::Editor, A::Pick, f11, &labels)[0].other, (C::Global, A::Fullscreen));
+    // by place and by letter: the same key on this keyboard
+    let i = Chord::parse("KeyI").unwrap();
+    assert_eq!(b.clashes(C::Editor, A::SaveMap, i, &labels)[0].other, (C::Editor, A::Pick));
+    // taking it away from the other
+    b.remove(C::Match, A::Halt, p);
+    b.take(C::Match, A::Halt, None, p, &labels);
+    assert_eq!(b.conflicts(&labels), []);
+    assert_eq!(b.chords(C::Match, A::Pause), Chord::parse_list("Pause, PadLeftTrigger+PadMenu").unwrap());
+    // a button that is held for something cannot be a modifier as well
+    let hold = Chord::parse("PadRightTrigger+PadSouth").unwrap();
+    assert_eq!(b.clashes(C::Match, A::QuickSave, hold, &labels)[0].clash, Clash::HeldByOther);
+    // back to normal
+    assert!(b.is_changed(C::Match, A::Pause));
+    b.reset(C::Match, A::Pause);
+    assert!(!b.is_changed(C::Match, A::Pause) && b.is_changed(C::Match, A::Halt));
+    b.reset_all(None);
+    assert!(actions.list().iter().all(|i| !b.is_changed(i.context, i.action)));
+}
+
+#[test]
+fn the_editor_screen_has_all_it_needs() {
+    let mut actions = Actions::new();
+    let mut b = Bindings::new(s4(), &actions);
+    let labels = Labels::default();
+    let name = |i: &wusel_input::action::ActionInfo| if i.id == "match.pause" { "Anhalten".into() } else { i.label.clone() };
+    let find = |b: &Bindings, actions: &Actions, c, s: &str| -> Vec<String> {
+        b.entries(actions, c, s, &labels, PadKind::Xbox, &name).iter().map(|e| e.info.id.clone()).collect()
+    };
+    assert_eq!(find(&b, &actions, None, "").len(), actions.list().len());
+    assert_eq!(find(&b, &actions, None, "anhalt"), ["match.pause"]);
+    assert_eq!(find(&b, &actions, Some(C::Match), "f9"), ["match.quick_load"]);
+    assert!(find(&b, &actions, Some(C::Editor), "undo ctrl+z").contains(&"editor.undo".to_string()));
+    // an action that a game adds is listed and can be bound
+    let bakery = actions.add(C::Match, "build", "build:s2:bakery", "Build: bakery", Use::Press);
+    b.refresh(&actions);
+    assert_eq!(find(&b, &actions, None, "bakery"), ["match.build:s2:bakery"]);
+    b.add(C::Match, bakery, Chord::parse("Ctrl+KeyB").unwrap());
+    let mut d = Desk::new(s4());
+    d.input.player_mut(0).bindings = b;
+    d.key(Key::ControlLeft, true);
+    d.key(Key::KeyB, true);
+    assert_eq!(begun(&d.frame()), [bakery]);
+}
+
+#[test]
+fn controllers_only_as_a_mouse() {
+    let mut d = Desk::new(Profile { pad: PadStyle::Mouse, ..s4() });
+    d.plug_pad(1, 0x045e, 0x028e, Unit::Unknown);
+    d.frame();
+    assert_eq!(begun(&d.push(1, B::South)), [A::Select]);
+    assert_eq!(begun(&d.push(1, B::East)), [A::Order]);
+    // every button does something or nothing, but never panics
+    for b in PAD_BUTTONS {
+        d.push(1, b);
+    }
+}
+
+#[test]
+fn rumble_goes_to_the_controller_in_use() {
+    use wusel_input::{devices::Rumble, feel};
+    let mut d = Desk::new(s4());
+    let pad = d.plug_pad(1, 0x045e, 0x0b13, Unit::Unknown);
+    d.frame();
+    d.input.rumble(0, feel::DONE);
+    assert_eq!(d.input.devices.take_rumbles(), [(pad, feel::DONE)]);
+    // half as strong, then off
+    let key = d.input.devices.get(pad).unwrap().key.clone();
+    d.input.devices.set_pad_settings(&key, PadSettings { rumble: 50, ..PadSettings::default() });
+    d.input.rumble(0, feel::DONE);
+    assert_eq!(d.input.devices.take_rumbles(), [(pad, Rumble { weak: 0.25, ..feel::DONE })]);
+    d.input.devices.set_pad_settings(&key, PadSettings { rumble: 0, ..PadSettings::default() });
+    d.input.rumble(0, feel::ALARM);
+    assert_eq!(d.input.devices.take_rumbles(), []);
+    // whoever plays with the keyboard has nothing in their hands
+    d.input.devices.set_pad_settings(&key, PadSettings::default());
+    d.key(Key::KeyP, true);
+    d.frame();
+    d.input.rumble(0, feel::ALARM);
+    assert_eq!(d.input.devices.take_rumbles(), []);
+}
+
+/// Twelve players pushing everything at once must cost next to nothing.
+#[test]
+fn a_frame_is_cheap() {
+    let mut d = twelve();
+    for n in 0..12 {
+        d.push(n, B::Menu);
+    }
+    d.show(12, &[C::Match, C::Global]);
+    for v in &mut d.views {
+        v.targets = (0..50).map(|i| Rect::new(v.rect.x + 7.0 * i as f32, v.rect.y, 6.0, 6.0)).collect();
+    }
+    for n in 0..12 {
+        for axis in [PadAxis::LeftX, PadAxis::LeftY, PadAxis::RightX, PadAxis::RightY] {
+            d.axis(n, axis, 0.7);
+        }
+    }
+    let start = std::time::Instant::now();
+    d.wait(5.0);
+    let each = start.elapsed().as_secs_f64() / 300.0 * 1000.0;
+    println!("{each:.3} ms per frame");
+    // a generous limit for slow and busy machines
+    assert!(each < 5.0, "{each} ms");
+}

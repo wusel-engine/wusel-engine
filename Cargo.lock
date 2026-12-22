@@ -4407,6 +4407,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-formats-s1"
+version = "0.3.0"
+dependencies = [
+ "png",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "wusel-formats-s2"
 version = "0.3.0"
 dependencies = [
@@ -4419,6 +4427,16 @@ name = "wusel-formats-s3"
 version = "0.3.0"
 dependencies = [
  "png",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "wusel-formats-wl"
+version = "0.3.0"
+dependencies = [
+ "flate2",
+ "png",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -4448,6 +4466,17 @@ dependencies = [
  "png",
  "pollster",
  "wgpu",
+]
+
+[[package]]
+name = "wusel-input"
+version = "0.3.0"
+dependencies = [
+ "gilrs",
+ "log",
+ "png",
+ "winit",
+ "x11rb",
 ]
 
 [[package]]
