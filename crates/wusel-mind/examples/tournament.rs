@@ -2,7 +2,7 @@
 
 //! Minds against each other, everybody against everybody, on the small maps of the preview:
 //!
-//!     cargo run --release -p wusel-mind --example tournament -- [minutes] [maps] [threads] [level] [name …]
+//!     cargo run --release -p wusel-mind --example tournament -- <s4 or s2> [minutes] [maps] [threads] [level] [name …]
 //!
 //! With names only those play. `own` is the computer player of the game itself. Each pair plays
 //! every map twice, with changed places. Whoever is not beaten at the end counts by land,
@@ -12,26 +12,29 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
-use wusel_match::ai::{self, Computer};
 use wusel_match::{GameId, Rulebook, files};
 use wusel_mind::preview::{End, Opponent, Preview, Settings};
-use wusel_mind::recipe::Recipe;
-use wusel_mind::styles;
+use wusel_mind::recipe::{Recipe, game_named};
+use wusel_mind::{play, styles};
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let number = |i: usize, usual: u32| args.get(i).and_then(|a| a.parse().ok()).unwrap_or(usual);
-    let (minutes, maps, threads, level) = (number(0, 40), number(1, 2), number(2, 3), number(3, 2) as u8);
-    let names = args.get(4..).unwrap_or_default();
-    let Some(folder) = files::folder(GameId::S4) else {
-        eprintln!("needs the files of Settlers IV (WUSEL_DATA)");
+    let (minutes, maps, threads, level) = (number(1, 40), number(2, 2), number(3, 3), number(4, 2) as u8);
+    let names = args.get(5..).unwrap_or_default();
+    let game = args.first().and_then(|a| game_named(a)).unwrap_or(GameId::S4);
+    let Some(folder) = files::folder(game) else {
+        eprintln!("needs the files of {}", game.title());
         return;
     };
-    let book: Rulebook = std::sync::Arc::new(wusel_game::rules::Rules::load(&folder, false).unwrap()).into();
-    wusel_mind::play::install();
+    let book: Rulebook = match game {
+        GameId::S4 => std::sync::Arc::new(wusel_game::rules::Rules::load(&folder, false).unwrap()).into(),
+        _ => Rulebook::default(),
+    };
+    play::install();
     // (a style as a recipe of somebody: it needs such an id)
     let recipe = |r: Recipe| Recipe { id: r.id.replace("style-", "mind-"), ..r };
-    let mut all: Vec<Option<Recipe>> = styles::all().into_iter().map(|r| Some(recipe(r))).collect();
+    let mut all: Vec<Option<Recipe>> = styles::of(game).into_iter().map(|s| Some(recipe(s.recipe()))).collect();
     all.push(None);
     let name = |r: &Option<Recipe>| r.as_ref().map_or("own".to_owned(), |r| r.id.replace("mind-", ""));
     all.retain(|r| names.is_empty() || names.contains(&name(r)));
@@ -51,9 +54,9 @@ fn main() {
                 while let Some(&(a, b, seed)) = games.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let opponent = match &all[b] {
                         Some(r) => Opponent::Mind(Box::new(r.clone()), level),
-                        None => Opponent::Computer(Computer::new(ai::S4_OWN, level)),
+                        None => Opponent::Computer(play::usual(game, level)),
                     };
-                    let settings = Settings { level, opponent, minutes, seed, limit: Duration::from_secs(300), ..Settings::default() };
+                    let settings = Settings { game, level, opponent, minutes, seed, limit: Duration::from_secs(300), ..Settings::default() };
                     let r = Preview::start(all[a].clone().unwrap(), settings, book.clone()).wait();
                     let last = r.points.last().map(|p| p.players.clone()).unwrap_or_default();
                     let share = |f: &dyn Fn(usize) -> u32| f64::from(f(0)) / f64::from((f(0) + f(1)).max(1));

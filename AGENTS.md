@@ -204,15 +204,17 @@ panic. All names in it are for ever; one that has to change goes into
 `words::OLD_NAMES`.
 
 - **A new question, action or trait** is a line in `words.rs` with its texts in all
-  languages, and an answer in the module of each game that has it (`s4.rs`). The
+  languages, and an answer in the module of each game that has it (`s4.rs`, `s2.rs`). The
   editor, the reader and the tests follow from the tables.
 - **Eyes say only what the player could know.** Without `Cheat::Sight` that is what
   its people have seen; what nobody can say is `None`, and the rule sleeps.
 - **Hands give orders that a person could give.**
+- **Somebody else does the work.** A mind steers a computer player that knows its game: the
+  one of the rules in Settlers IV, `aijh` in Settlers II.
 - **Another game** implements `mind::Eyes` and `mind::Hands`; `tests/meadow.rs` has
   the smallest ones.
 - `cargo run --release -p wusel-mind --example watch -- rusher 30 own` shows minute by
-  minute what a mind does, `--example tournament` lets all styles play each other.
+  minute what a mind does, `--example tournament -- s4` lets all styles play each other.
   Change a style only with its numbers from there.
 
 ## Texts to share

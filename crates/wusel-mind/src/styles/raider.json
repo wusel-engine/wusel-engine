@@ -8,8 +8,8 @@
       { "what": "coal-mine", "count": 2 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 2 }, { "what": "barracks", "count": 1 }, { "what": "healer", "count": 1 }, { "what": "home", "count": 1 } ] }
   ],
   "rules": [
-    { "name": "Raid", "when": [ { "ask": "soldiers", "is": "min", "than": 20 }, { "ask": "chance", "than": 50 } ], "then": [ { "do": "attack", "of": "easiest", "n": 40 } ], "pause": 3 },
+    { "name": "Raid", "when": [ { "ask": "soldiers", "is": "min", "than": 14 }, { "ask": "chance", "than": 50 } ], "then": [ { "do": "attack", "of": "easiest", "n": 40 } ], "pause": 3 },
     { "name": "Home before it gets dangerous", "when": [ { "ask": "attacking", "is": "yes" }, { "ask": "strength", "is": "below", "than": 70 } ], "then": [ { "do": "retreat" }, { "do": "peace", "minutes": 4 } ], "pause": 4 },
-    { "name": "Finish them", "when": [ { "ask": "strength", "is": "min", "than": 180 }, { "ask": "soldiers", "is": "min", "than": 40 } ], "then": [ { "do": "attack", "of": "weakest", "n": 90 } ], "pause": 3 }
+    { "name": "Finish them", "when": [ { "ask": "strength", "is": "min", "than": 180 }, { "ask": "soldiers", "is": "min", "than": 30 } ], "then": [ { "do": "attack", "of": "weakest", "n": 90 } ], "pause": 3 }
   ]
 }

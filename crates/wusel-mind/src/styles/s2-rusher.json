@@ -1,0 +1,13 @@
+{
+  "games": ["s2"],
+  "character": { "attack": 100, "defence": 5, "expansion": 90, "economy": 35, "risk": 90, "patience": 5 },
+  "plan": [
+    { "key": 1, "name": "To the enemy", "minutes": 25, "want": [
+      { "what": "woodcutter", "count": 4 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 2 }, { "what": "forester", "count": 1 } ] },
+    { "key": 2, "name": "Never stop", "want": [ { "what": "coal-mine", "count": 2 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "brewery", "count": 1 }, { "what": "farm", "count": 3 } ] }
+  ],
+  "rules": [
+    { "name": "All of them", "when": [ { "ask": "soldiers", "is": "min", "than": 10 } ], "then": [ { "do": "attack", "of": "nearest", "n": 100 } ], "pause": 2 },
+    { "name": "Look for them", "when": [ { "ask": "conquered", "is": "below", "than": 1 }, { "ask": "time", "is": "min", "than": 5 } ], "then": [ { "do": "expand", "n": 2 } ], "pause": 5 }
+  ]
+}

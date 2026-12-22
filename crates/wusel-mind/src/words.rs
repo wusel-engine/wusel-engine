@@ -907,7 +907,7 @@ pub enum Whom {
 }
 
 pub static WHOM: [(Whom, &str, Text); 4] = [
-    (Whom::Easiest, "easiest", ["the worst guarded tower", "den am schlechtesten bewachten Turm", "la torre peor vigilada", "la tour la moins gardée", "хуже всего охраняемую башню", "防守最薄弱的塔楼"]),
+    (Whom::Easiest, "easiest", ["the worst guarded tower", "den schwächsten Turm", "la torre peor vigilada", "la tour la moins gardée", "слабейшую башню", "防守最薄弱的塔楼"]),
     (Whom::Weakest, "weakest", ["the weakest enemy", "den schwächsten Gegner", "al enemigo más débil", "l'ennemi le plus faible", "слабейшего врага", "最弱的敌人"]),
     (Whom::Strongest, "strongest", ["the strongest enemy", "den stärksten Gegner", "al enemigo más fuerte", "l'ennemi le plus fort", "сильнейшего врага", "最强的敌人"]),
     (Whom::Nearest, "nearest", ["the nearest enemy", "den nächsten Gegner", "al enemigo más cercano", "l'ennemi le plus proche", "ближайшего врага", "最近的敌人"]),

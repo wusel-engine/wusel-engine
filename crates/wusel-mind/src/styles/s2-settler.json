@@ -1,0 +1,15 @@
+{
+  "games": ["s2"],
+  "character": { "attack": 45, "defence": 30, "expansion": 100, "economy": 80, "risk": 45, "patience": 60 },
+  "plan": [
+    { "key": 1, "name": "Out", "minutes": 18, "want": [
+      { "what": "woodcutter", "count": 5 }, { "what": "forester", "count": 2 }, { "what": "sawmill", "count": 3 }, { "what": "stonecutter", "count": 3 }, { "what": "land", "count": 350 } ] },
+    { "key": 2, "name": "Further", "minutes": 25, "want": [
+      { "what": "farm", "count": 4 }, { "what": "fisher", "count": 2 }, { "what": "storehouse", "count": 1 }, { "what": "coal-mine", "count": 2 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "brewery", "count": 1 }, { "what": "land", "count": 700 } ] },
+    { "key": 3, "name": "Everything", "character": { "attack": 75 }, "want": [ { "what": "weaponsmith", "count": 2 }, { "what": "iron-smelter", "count": 2 }, { "what": "coal-mine", "count": 4 }, { "what": "iron-mine", "count": 2 }, { "what": "farm", "count": 7 } ] }
+  ],
+  "rules": [
+    { "name": "Outposts", "when": [ { "ask": "sites", "is": "below", "than": 6 }, { "ask": "stock", "of": "board", "is": "min", "than": 10 } ], "then": [ { "do": "expand", "n": 2 } ], "pause": 5 },
+    { "name": "Push", "when": [ { "ask": "land-share", "is": "min", "than": 120 }, { "ask": "strength", "is": "min", "than": 110 } ], "then": [ { "do": "attack", "of": "nearest", "n": 70 } ], "pause": 4 }
+  ]
+}

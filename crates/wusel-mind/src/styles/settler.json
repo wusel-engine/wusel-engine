@@ -10,6 +10,6 @@
   ],
   "rules": [
     { "name": "Enough stone for towers", "when": [ { "ask": "stock", "of": "stone", "is": "below", "than": 10 } ], "then": [ { "do": "first", "of": "stone" }, { "do": "build", "of": "stonecutter", "n": 1 } ], "pause": 6 },
-    { "name": "Push", "when": [ { "ask": "soldiers", "is": "min", "than": 60 } ], "then": [ { "do": "attack", "of": "nearest", "n": 70 } ], "pause": 4 }
+    { "name": "Push", "when": [ { "ask": "soldiers", "is": "min", "than": 36 } ], "then": [ { "do": "attack", "of": "nearest", "n": 70 } ], "pause": 4 }
   ]
 }

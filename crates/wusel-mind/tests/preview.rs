@@ -90,3 +90,20 @@ fn it_says_what_is_wrong() {
     let map = Some("no such map".into());
     assert!(matches!(one(Settings { map, ..Settings::default() }, book), Some(End::Failed(_))));
 }
+
+/// Settlers II, with its files.
+#[test]
+fn settlers_ii_too() {
+    if files::folder(GameId::S2).is_none() {
+        eprintln!("skipped: needs the files of Settlers II");
+        return;
+    }
+    let opponent = Opponent::Computer(wusel_mind::play::usual(GameId::S2, 2));
+    let settings = Settings { game: GameId::S2, minutes: 10, opponent, ..Settings::default() };
+    let r = Preview::start(style("s2-builder"), settings, Rulebook::default()).wait();
+    assert_eq!(r.end, Some(End::Played), "{:?}", r.refused);
+    let (first, last) = (&r.points[0].players, &r.points.last().unwrap().players);
+    assert!((0..2).all(|p| last[p].buildings > first[p].buildings + 4), "{first:?} {last:?}");
+    assert!(r.pictures.len() >= 20 && r.pictures[0].pixels != r.pictures.last().unwrap().pixels);
+    eprintln!("10 minutes of Settlers II against somebody in {:.2} s, {} orders refused", r.took.as_secs_f32(), r.refused.len());
+}

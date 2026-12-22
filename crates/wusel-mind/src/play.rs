@@ -4,15 +4,16 @@
 
 use crate::mind::Mind;
 use crate::recipe::Recipe;
-use crate::s4::{Body, S4Eyes, S4Hands};
+use crate::s2::{self, S2Eyes, S2Hands};
+use crate::s4::{self, S4Eyes, S4Hands};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::sync::Arc;
-use wusel_match::ai::{About, Ai, Brain, Cheat, Gift, Seat, tribes_of};
+use wusel_match::ai::{About, Ai, Brain, Cheat, Computer, Gift, Seat, tribes_of};
 use wusel_match::{GameId, Match, Order};
 
 /// Games in which minds can play.
-pub const GAMES: [GameId; 1] = [GameId::S4];
+pub const GAMES: [GameId; 2] = [GameId::S4, GameId::S2];
 
 /// A computer player made of a recipe.
 pub struct Made {
@@ -86,10 +87,29 @@ pub fn make(text: &str) -> Option<Arc<dyn Ai>> {
     Some(Arc::new(Made::with(recipe, text.to_owned())?))
 }
 
+/// The computer player against which others are measured, at a level from 1 to 3: in Settlers IV
+/// that of its rules, in Settlers II the one that does the work for minds.
+pub fn usual(game: GameId, level: u8) -> Computer {
+    match game {
+        GameId::S2 => Computer::new(S2_USUAL, level.clamp(1, 3) + 1),
+        _ => Computer::new(wusel_match::ai::S4_OWN, level),
+    }
+}
+
+const S2_USUAL: &str = "aijh";
+
+/// It need not be registered already.
+pub(crate) fn know_the_usual() {
+    if wusel_match::ai::find(&Computer::new(S2_USUAL, 1)).is_none() {
+        wusel_ai_s2::register();
+    }
+}
+
 /// Once, when the program starts: recipes that come with a match work, and the engine's own
 /// styles can be chosen. (Those of the player are registered as the store reads them.)
 pub fn install() {
     wusel_match::ai::set_maker(make);
+    know_the_usual();
     for style in crate::styles::all() {
         if let Some(made) = Made::built_in(style) {
             wusel_match::ai::register(made);
@@ -103,10 +123,18 @@ struct Memory {
     body: Vec<u8>,
 }
 
+/// What does the work, by game.
+enum Body {
+    S4(RefCell<s4::Body>),
+    S2(Box<RefCell<s2::Body>>),
+    /// Nobody can play this.
+    None,
+}
+
 /// One seat in a running match.
 pub struct Player {
     mind: Mind,
-    body: RefCell<Body>,
+    body: Body,
     second: Option<u32>,
     knocked: Option<u32>,
 }
@@ -125,7 +153,12 @@ impl Player {
             mind.remember(&memory.mind);
             body = &memory.body;
         }
-        Player { mind, body: RefCell::new(Body::new(seat.player, seat.level, seat.sees_all, body)), second: None, knocked: None }
+        let body = match m.games().first() {
+            Some(GameId::S4) => Body::S4(RefCell::new(s4::Body::new(seat.player, seat.level, seat.sees_all, body))),
+            Some(GameId::S2) => Body::S2(Box::new(RefCell::new(s2::Body::new(seat, m, body)))),
+            _ => Body::None,
+        };
+        Player { mind, body, second: None, knocked: None }
     }
 
     pub fn mind(&mut self) -> &mut Mind {
@@ -136,23 +169,41 @@ impl Player {
 impl Brain for Player {
     fn think(&mut self, m: &Match) -> Vec<Order> {
         let now = seconds(m);
-        let Some(game) = m.s4().filter(|_| self.second != Some(now)) else { return Vec::new() };
+        // the mind once a second, the work every tick
+        let new = self.second != Some(now);
         self.second = Some(now);
-        if !self.body.borrow().is_ready(game) {
-            // wake the computer player of the rules; over a network that takes a moment
-            if self.knocked.is_none_or(|t| t + 5 <= now) {
-                self.knocked = Some(now);
-                return vec![self.body.borrow().wake()];
+        match &self.body {
+            Body::S4(body) => {
+                let Some(game) = m.s4().filter(|_| new) else { return Vec::new() };
+                if !body.borrow().is_ready(game) {
+                    // wake the computer player of the rules; over a network that takes a moment
+                    if self.knocked.is_none_or(|t| t + 5 <= now) {
+                        self.knocked = Some(now);
+                        return vec![body.borrow().wake()];
+                    }
+                    return Vec::new();
+                }
+                body.borrow_mut().look(game, now);
+                self.mind.think(now, &mut S4Eyes { game, body }, &mut S4Hands { game, body });
+                body.borrow_mut().take_orders()
             }
-            return Vec::new();
+            Body::S2(body) => {
+                if new {
+                    body.borrow_mut().look(m, now);
+                    self.mind.think(now, &mut S2Eyes { m, body }, &mut S2Hands { m, body });
+                }
+                body.borrow_mut().work(m)
+            }
+            Body::None => Vec::new(),
         }
-        self.body.borrow_mut().look(game, now);
-        let body = &self.body;
-        self.mind.think(now, &mut S4Eyes { game, body }, &mut S4Hands { game, body });
-        self.body.borrow_mut().take_orders()
     }
 
     fn memory(&self) -> Vec<u8> {
-        bincode::serialize(&Memory { mind: self.mind.memory(), body: self.body.borrow().memory() }).unwrap_or_default()
+        let body = match &self.body {
+            Body::S4(b) => b.borrow().memory(),
+            Body::S2(b) => b.borrow().memory(),
+            Body::None => Vec::new(),
+        };
+        bincode::serialize(&Memory { mind: self.mind.memory(), body }).unwrap_or_default()
     }
 }

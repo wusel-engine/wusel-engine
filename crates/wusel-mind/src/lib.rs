@@ -9,7 +9,7 @@
 //! | [`words`] | The vocabulary: every question, action, trait, building, in six languages |
 //! | [`recipe`] | What a mind is made of, as JSON and as text to share |
 //! | [`mind`] | The thinking, and the two traits towards a game: eyes and hands |
-//! | [`s4`] | Eyes and hands in Settlers IV |
+//! | [`s4`], [`s2`] | Eyes and hands in Settlers IV and II |
 //! | [`play`] | The computer player of a match (`wusel_match::ai`) |
 //! | [`styles`] | The engine's own minds, to play against and to start from |
 //! | [`preview`] | A match without a window, at full speed, to see what a mind does |
@@ -35,6 +35,7 @@ pub mod mind;
 pub mod play;
 pub mod preview;
 pub mod recipe;
+pub mod s2;
 pub mod s4;
 pub mod store;
 pub mod styles;

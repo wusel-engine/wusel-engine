@@ -5,12 +5,11 @@
 
 use std::time::{Duration, Instant};
 use wusel_input::draw::Image;
-use wusel_match::Rulebook;
-use wusel_match::ai::{self, Computer};
+use wusel_match::{GameId, Rulebook, files};
 use wusel_mind::mind::Event;
 use wusel_mind::preview::{COLORS, Numbers, Opponent, Preview, Report, Settings};
 use wusel_mind::recipe::Recipe;
-use wusel_mind::styles;
+use wusel_mind::{play, styles};
 use wusel_ui::draw::Pic;
 use wusel_ui::node::id;
 
@@ -21,7 +20,7 @@ pub enum Against {
     Own,
     /// Itself, as it was when the editor was opened.
     Before,
-    /// One of the engine's styles, by its place.
+    /// One of the engine's styles, by its place among those of the game.
     Style(usize),
 }
 
@@ -32,7 +31,7 @@ impl Against {
             0 => Against::Nobody,
             1 => Against::Own,
             2 => Against::Before,
-            n => Against::Style((n - 3).min(styles::STYLES.len() - 1)),
+            n => Against::Style(n - 3),
         }
     }
 
@@ -78,6 +77,8 @@ pub struct Trial {
     pub minutes: u32,
     pub map: u32,
     pub beside: Beside,
+    /// For a recipe with several games: in which it is tried.
+    pub game: Option<GameId>,
     first: Recipe,
     last: Option<Recipe>,
     /// What plays or has played, and beside it an older version.
@@ -102,6 +103,7 @@ impl Trial {
             minutes: 20,
             map: 1,
             beside: Beside::Nothing,
+            game: None,
             played: first.clone(),
             first,
             last: None,
@@ -117,14 +119,19 @@ impl Trial {
 
     /// `false`: the rules of the game are not there.
     pub fn begin(&mut self, recipe: &Recipe, book: Option<&Rulebook>) -> bool {
-        let Some(book) = book.filter(|b| b.s4.is_some()) else { return false };
+        let Some(game) = self.game(recipe, book) else { return false };
+        let book = book.cloned().unwrap_or_default();
         let opponent = match self.against {
             Against::Nobody => Opponent::Nobody,
-            Against::Own => Opponent::Computer(Computer::new(ai::S4_OWN, self.level)),
+            Against::Own => Opponent::Computer(play::usual(game, self.level)),
             Against::Before => Opponent::Mind(Box::new(self.first.clone()), self.level),
-            Against::Style(n) => Opponent::Mind(Box::new(styles::STYLES[n].recipe()), self.level),
+            Against::Style(n) => match styles::of(game).into_iter().nth(n) {
+                Some(s) => Opponent::Mind(Box::new(s.recipe()), self.level),
+                // (it was chosen for another game)
+                None => Opponent::Computer(play::usual(game, self.level)),
+            },
         };
-        let settings = Settings { level: self.level, opponent, minutes: self.minutes, seed: self.map, ..Settings::default() };
+        let settings = Settings { game, level: self.level, opponent, minutes: self.minutes, seed: self.map, ..Settings::default() };
         let older = match self.beside {
             Beside::Nothing => None,
             Beside::LastTry => self.last.clone(),
@@ -136,6 +143,12 @@ impl Trial {
         (self.length, self.alone) = (self.minutes, self.against == Against::Nobody);
         (self.minute, self.drawn, self.seen) = (None, None, Vec::new());
         true
+    }
+
+    /// The game it is tried in: the chosen one, or the first whose files are there.
+    pub fn game(&self, recipe: &Recipe, book: Option<&Rulebook>) -> Option<GameId> {
+        let games = games_here(recipe, book);
+        self.game.filter(|g| games.contains(g)).or(games.first().copied())
     }
 
     pub fn stop(&mut self) {
@@ -249,6 +262,19 @@ impl Trial {
         }
         out
     }
+}
+
+/// Can matches of this game be played here?
+pub fn is_here(game: GameId, book: Option<&Rulebook>) -> bool {
+    match game {
+        GameId::S4 => book.is_some_and(|b| b.s4.is_some()),
+        g => files::folder(g).is_some(),
+    }
+}
+
+/// Games of a recipe in which it can be tried.
+pub fn games_here(recipe: &Recipe, book: Option<&Rulebook>) -> Vec<GameId> {
+    recipe.game_ids().into_iter().filter(|g| play::GAMES.contains(g) && is_here(*g, book)).collect()
 }
 
 pub fn map_pic(run: usize) -> Pic {
@@ -397,10 +423,8 @@ mod tests {
 
     #[test]
     fn choices_go_both_ways() {
-        for n in 0..3 + styles::STYLES.len() {
+        for n in 0..12 {
             assert_eq!(Against::of(n).at(), n);
         }
-        // from a later version
-        assert_eq!(Against::of(99), Against::Style(styles::STYLES.len() - 1));
     }
 }

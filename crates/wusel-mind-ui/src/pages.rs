@@ -168,7 +168,7 @@ impl Editor {
             out.extend(play::GAMES.iter().map(|g| {
                 let name = game_name(*g);
                 let on = self.recipe.games.iter().any(|x| x == name);
-                Entry::new(self.id(&format!("game:{name}")), g.title(), "", Value::Switch(on))
+                Entry::new(self.id(&format!("game:{name}")), g.title(), self.say(&w::GAMES_HELP), Value::Switch(on))
             }));
         }
         out.extend(self.problems_of(None));
@@ -198,20 +198,28 @@ impl Editor {
     fn try_lines(&self) -> Vec<Entry> {
         let t = &self.trial;
         let language = &self.with.language;
-        let styles = styles::STYLES.iter().map(|s| wusel_mind::words::say(&s.name, language).to_owned());
-        let against = [&w::NOBODY, &w::GAMES_OWN, &w::ITSELF_BEFORE].map(|t| self.say(t).to_owned()).into_iter().chain(styles);
+        let games = trial::games_here(&self.recipe, self.with.book.as_ref());
+        let game = t.game(&self.recipe, self.with.book.as_ref());
+        let styles = game.map_or(Vec::new(), styles::of).into_iter().map(|s| wusel_mind::words::say(&s.name, language).to_owned());
+        let against = [&w::NOBODY, &w::GAMES_OWN, &w::ITSELF_BEFORE].map(|t| self.say(t).to_owned()).into_iter().chain(styles).collect::<Vec<_>>();
+        // (a style of another game is not among them)
+        let chosen = Some(t.against.at()).filter(|n| *n < against.len()).unwrap_or(1);
         let beside = Beside::ALL.iter().position(|b| *b == t.beside).unwrap_or(0);
         let mut out = vec![
-            self.line("against", &w::OPPONENT, &w::OPPONENT_HELP, self.choice(against, t.against.at())),
+            self.line("against", &w::OPPONENT, &w::OPPONENT_HELP, self.choice(against, chosen)),
             self.line("level", &w::LEVEL, &w::LEVEL_HELP, self.choice(w::LEVELS.iter().map(|l| self.say(l).to_owned()), t.level.saturating_sub(1).into())),
             self.line("minutes", &w::LENGTH, &w::LENGTH_HELP, self.slider(t.minutes.into(), 5, 90, 5, Unit::Minutes)),
             self.line("map", &w::MAP, &w::MAP_HELP, self.slider(t.map.into(), 1, 20, 1, Unit::Count)),
             self.line("beside", &w::BESIDE, &w::BESIDE_HELP, self.choice(w::BESIDES.iter().map(|l| self.say(l).to_owned()), beside)),
         ];
+        if games.len() > 1 {
+            let at = games.iter().position(|g| Some(*g) == game).unwrap_or(0);
+            out.insert(0, self.line("in", &w::GAME, &w::GAME_HELP, self.choice(games.iter().map(|g| g.title().to_owned()), at)));
+        }
         if !t.reports().is_empty() {
             out.push(self.press("result", &w::RESULT, &w::BEGIN_HELP, ""));
         }
-        if self.with.book.is_none() {
+        if game.is_none() {
             out.push(Entry { off: true, ..self.press("no-files", &w::NO_FILES, &w::NO_FILES, "") });
         }
         out
@@ -482,8 +490,13 @@ impl Editor {
         let one = |name: &str, text: &str, help: &str| (name.to_owned(), text.to_owned(), help.to_owned());
         let (title, all, now): (&Text, Vec<(String, String, String)>, String) = match f {
             For::Style => {
-                let one = |s: &styles::Style| one(s.id, self.say(&s.name), self.say(&s.about));
-                (&w::STYLE, styles::STYLES.iter().map(one).collect(), String::new())
+                // those of its games; it stays a mind for these games
+                let mut all: Vec<&styles::Style> = styles::STYLES.iter().filter(|s| here(&[s.game])).collect();
+                if all.is_empty() {
+                    all.extend(&styles::STYLES);
+                }
+                let name = |s: &styles::Style| if games.len() == 1 { self.say(&s.name).to_owned() } else { format!("{} – {}", self.say(&s.name), s.game.title()) };
+                (&w::STYLE, all.into_iter().map(|s| one(s.id, &name(s), self.say(&s.about))).collect(), String::new())
             }
             For::Want(i) => {
                 let had: Vec<&str> = self.recipe.plan.get(i).map_or(Vec::new(), |s| s.want.iter().map(|x| x.what.as_str()).collect());

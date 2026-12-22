@@ -139,6 +139,14 @@ pub const STYLE_HELP: Text = [
 ];
 pub const CHOOSE: Text = ["Choose", "Auswählen", "Elegir", "Choisir", "Выбрать", "选择"];
 pub const GAMES: Text = ["Plays", "Spielt", "Juega a", "Joue à", "Играет в", "适用游戏"];
+pub const GAMES_HELP: Text = [
+    "It can be chosen in matches of this game, and can want and do what there is in it.",
+    "Er ist in Partien dieses Spiels wählbar und kann wollen und tun, was es darin gibt.",
+    "Se puede elegir en partidas de este juego, y puede querer y hacer lo que hay en él.",
+    "On peut le choisir dans les parties de ce jeu ; il peut vouloir et faire ce qui s'y trouve.",
+    "Его можно выбрать в партиях этой игры; он может хотеть и делать то, что в ней есть.",
+    "可在这款游戏的对局中选用，并能使用其中的内容。",
+];
 pub const UNKNOWN: Text = ["Does not work here", "Geht hier nicht", "No funciona aquí", "Ne marche pas ici", "Здесь не работает", "在此无效"];
 pub const UNKNOWN_HELP: Text = [
     "It is kept for versions and games that know it.",
@@ -176,7 +184,7 @@ pub const STAGE_NAME_HELP: Text = [
     "Только для тебя, чтобы найти. Без имени это номер.",
     "仅供自己辨认。没有名称时显示编号。",
 ];
-pub const STAGE_MINUTES: Text = ["At most", "Höchstens", "Como máximo", "Au plus", "Не дольше", "最长"];
+pub const STAGE_MINUTES: Text = ["At most", "Höchstens", "Máximo", "Au plus", "Не дольше", "最长"];
 pub const STAGE_MINUTES_HELP: Text = [
     "The next stage begins when everything below is there, or after this time. 0: only when everything is there.",
     "Die nächste Phase beginnt, wenn alles unten da ist, oder nach dieser Zeit. 0: erst wenn alles da ist.",
@@ -420,6 +428,15 @@ pub const LENGTH_HELP: Text = [
     "Minutes de la partie, pas de ton temps.",
     "Минуты партии, а не твоего времени.",
     "比赛中的分钟数，而非实际时间。",
+];
+pub const GAME: Text = ["Game", "Spiel", "Juego", "Jeu", "Игра", "游戏"];
+pub const GAME_HELP: Text = [
+    "It can play several games. This is the one it is tried in.",
+    "Er kann mehrere Spiele. In diesem wird er ausprobiert.",
+    "Sabe jugar a varios juegos. En este se prueba.",
+    "Il sait jouer à plusieurs jeux. Il est essayé dans celui-ci.",
+    "Он умеет играть в несколько игр. Проверяется в этой.",
+    "它会玩多款游戏，在这款中试玩。",
 ];
 pub const MAP: Text = ["Map", "Karte", "Mapa", "Carte", "Карта", "地图"];
 pub const MAP_HELP: Text = [

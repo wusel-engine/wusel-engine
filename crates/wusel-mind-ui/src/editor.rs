@@ -108,7 +108,9 @@ impl Editor {
             recipe.name = say(&w::NEW, &with.language).into();
         }
         if recipe.games.is_empty() {
-            recipe.games = play::GAMES.map(|g| wusel_mind::recipe::game_name(g).to_owned()).to_vec();
+            // one is enough to begin with
+            let here = play::GAMES.into_iter().find(|g| crate::trial::is_here(*g, with.book.as_ref()));
+            recipe.games = vec![wusel_mind::recipe::game_name(here.unwrap_or(play::GAMES[0])).into()];
         }
         let problems = recipe.tidy();
         Editor {
@@ -425,6 +427,13 @@ impl Editor {
                 _ = self.change(&format!("{key}:{rest}"), |r| r.set_cheat(c, true, Some(new)));
             }
             (What::Choose(n), "against") => self.trial.against = Against::of(*n),
+            (What::Choose(n), "in") => {
+                self.trial.game = crate::trial::games_here(&self.recipe, self.with.book.as_ref()).get(*n).copied();
+                // the styles are others there
+                if let Against::Style(_) = self.trial.against {
+                    self.trial.against = Against::Own;
+                }
+            }
             (What::Choose(n), "level") => self.trial.level = *n as u8 + 1,
             (What::Choose(n), "beside") => self.trial.beside = Beside::ALL[(*n).min(2)],
             (What::Slide(v), "minutes") => self.trial.minutes = v.round() as u32,

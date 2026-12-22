@@ -4589,6 +4589,8 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
+ "wusel-ai",
+ "wusel-ai-s2",
  "wusel-formats",
  "wusel-game",
  "wusel-match",

@@ -12,9 +12,9 @@ use crate::mind::{Aims, Eyes, Hands, Object, Wish};
 use crate::words::{Act, Ask, GROUND, S4_DRINK, Thing, Trait, Whom, Why};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use wusel_game::ai::mil::sk;
+use wusel_game::ai::mil::{self, sk};
 use wusel_game::ai::steer::{Steer, dial};
-use wusel_game::ai::{PlayerAi, VARS, var};
+use wusel_game::ai::{PlayerAi, VARS, sq_center, sq_of, var};
 use wusel_game::entity::Id;
 use wusel_game::game::{Command, Game, PriorityMove};
 use wusel_game::ids::settler::CARRIER;
@@ -28,6 +28,8 @@ const LATELY: u32 = 10 * 60;
 /// Counting everybody in sight takes a while.
 const LOOK_SECONDS: u32 = 6;
 const EXPAND_SECONDS: u32 = 8 * 60;
+/// Before that everybody has something better to do.
+const SCOUT_FROM: u32 = 4 * 60;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 struct Memory {
@@ -44,6 +46,19 @@ struct Memory {
     /// Small towers it shall have, until when.
     expand: Option<(u16, u32)>,
     torn_down: Vec<u32>,
+    scout: Option<Scout>,
+    /// Where scouts could not go.
+    in_vain: Vec<(i32, i32)>,
+}
+
+/// A soldier who looks for the enemies.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct Scout {
+    id: Id,
+    uid: u32,
+    /// Square he is on his way to, and where he was when somebody last looked.
+    goal: Option<(i32, i32)>,
+    was: (i32, i32),
 }
 
 /// The player's body in the match.
@@ -52,6 +67,10 @@ pub struct Body {
     level: u8,
     sees_all: bool,
     memory: Memory,
+    /// It wants to fight, so it has to know where the others are; and whether it was told to
+    /// attack somebody.
+    curious: bool,
+    told: bool,
     /// What it knows now.
     now: u32,
     looked: u32,
@@ -91,6 +110,8 @@ impl Body {
             level,
             sees_all,
             memory: bincode::deserialize(memory).unwrap_or_default(),
+            curious: false,
+            told: false,
             now: 0,
             looked: 0,
             attackers: 0,
@@ -158,6 +179,56 @@ impl Body {
         if now >= self.looked + LOOK_SECONDS || self.looked == 0 {
             self.looked = now.max(1);
             self.look_at_enemies(g);
+            self.look_around(g);
+        }
+    }
+
+    /// As long as it knows no enemy, one soldier walks through the unknown, first away from
+    /// home. (Whoever sees everything need not look.)
+    fn look_around(&mut self, g: &Game) {
+        let Some(own) = self.own(g).filter(|_| self.curious && !self.sees_all && self.now > SCOUT_FROM) else { return };
+        if !self.land_of_others.is_empty() || !self.memory.seen.is_empty() {
+            self.memory.scout = None;
+            return;
+        }
+        let place = |id: Id, uid: u32| {
+            let u = g.mil.units.get(&id).filter(|u| u.uid == uid && !u.inside && u.building == 0 && u.recruit.is_none())?;
+            let e = g.entities.get(id).filter(|e| e.alive && e.uid == uid && e.owner == self.player)?;
+            Some((e.pos, u.dest))
+        };
+        let scout = self.memory.scout.filter(|s| place(s.id, s.uid).is_some());
+        let someone = || {
+            let all = g.mil.units.iter().filter(|(id, u)| place(**id, u.uid).is_some());
+            // the least valuable one
+            let who = all.filter_map(|(&id, u)| Some((mil::weight(g.entities.settler(id)?.stype), id, u.uid)));
+            who.filter(|w| w.0 > 0).min().map(|(_, id, uid)| Scout { id, uid, goal: None, was: (0, 0) })
+        };
+        let Some(mut scout) = scout.or_else(someone) else { return };
+        let Some((at, dest)) = place(scout.id, scout.uid) else { return };
+        let here = sq_of(at);
+        if let Some(goal) = scout.goal {
+            if own.has_seen(g, goal) {
+                scout.goal = None;
+            } else if scout.was == (at.x, at.y) {
+                self.memory.in_vain.push(goal);
+                scout.goal = None;
+            }
+        }
+        let far = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs().max((a.1 - b.1).abs());
+        if scout.goal.is_none() {
+            let (w, h) = (g.ai.res.w, g.ai.res.h);
+            let home = sq_of(own.base);
+            let unknown = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&q| !own.has_seen(g, q) && !self.memory.in_vain.contains(&q));
+            let can_go = |q: &(i32, i32)| {
+                let p = sq_center(q.0, q.1);
+                g.world.inside(p) && !g.world.blocked(p) && g.eco_of(p) != 0
+            };
+            scout.goal = unknown.filter(can_go).min_by_key(|&q| (2 * far(q, here) - far(q, home), q));
+        }
+        scout.was = (at.x, at.y);
+        self.memory.scout = Some(scout);
+        if let Some(goal) = scout.goal.map(|q| sq_center(q.0, q.1)).filter(|p| dest != Some(*p)) {
+            self.order(Command::MoveUnits { player: self.player, ids: vec![scout.id], to: goal, flags: 0 });
         }
     }
 
@@ -301,9 +372,9 @@ impl Body {
         };
         let target = target.ok_or(Why::NoEnemy)?;
         let squads = mil.squads.iter().filter(|s| s.kind == sk::DEFENCE).count() as i64;
-        let send = squads * share.clamp(1, 100) / 100;
-        // (its rules keep one of six at home, whatever is ordered)
-        if squads < 2 {
+        // (rounded: half of a single one is that one)
+        let send = (squads * share.clamp(1, 100) + 50) / 100;
+        if send < 1 {
             return Err(Why::NoSoldiers);
         }
         self.order(Command::AiAttack { player: self.player, target, squads: send.clamp(1, 250) as u8 });
@@ -328,7 +399,10 @@ impl Body {
 
     fn do_it(&mut self, g: &Game, wish: &Wish) -> Result<(), Why> {
         match (wish.act, wish.of) {
-            (Act::Attack, Object::Enemy(whom)) => self.attack(g, whom, wish.n),
+            (Act::Attack, Object::Enemy(whom)) => {
+                self.told = true;
+                self.attack(g, whom, wish.n)
+            }
             (Act::Retreat, _) => {
                 if !self.own(g).is_some_and(PlayerAi::is_attacking) {
                     return Err(Why::Nothing);
@@ -401,6 +475,8 @@ impl Body {
             (dial::WAR_TIME, scale(economy, 40, 100, 200)),
             (dial::ARMY, scale(patience, 8, 15, 90)),
             (dial::HOME, scale(of(Trait::Defence), 5, 20, 65)),
+            // (every tower takes one: whoever wants to march soon must not man too many)
+            (dial::TROOP, if mode == 0 { 0 } else { scale(attack, 0, 0, 8) }),
         ];
         let tribe = g.tribe_of(self.player);
         let mut wants = Vec::new();
@@ -441,6 +517,7 @@ pub struct S4Hands<'a> {
 impl Hands for S4Hands<'_> {
     fn aim(&mut self, aims: &Aims) {
         let mut body = self.body.borrow_mut();
+        body.curious = body.told || !aims.peace && aims.of(Trait::Attack) >= 20;
         let steer = body.steer(self.game, aims);
         if body.sent.as_ref() != Some(&steer) {
             let (player, level) = (body.player, body.level);

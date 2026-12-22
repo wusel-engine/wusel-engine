@@ -93,7 +93,7 @@ fn everything_has_a_help() {
 }
 
 fn desk() -> Desk {
-    Desk::new("night", "en", Screen::new(1920.0, 1080.0), Recipe::default())
+    Desk::new("night", "en", Screen::new(1920.0, 1080.0), Recipe { games: vec!["s4".into()], ..Recipe::default() })
 }
 
 /// From nothing to a rule that attacks, without a single key.
@@ -135,11 +135,13 @@ fn a_stage_with_a_controller() {
     // the main button of the page
     d.push(B::West);
     assert_eq!(d.editor.recipe().plan.len(), 1);
+    // (as long as nobody has moved it, the first press only shows where the focus is)
+    d.push(B::Down);
     d.go("want-new".into());
     d.push(B::South);
     d.wait(0.3);
-    assert!(d.go("one:sawmill".into()).is_some());
-    eprintln!("{:?}", d.push(B::South));
+    assert!(d.go("one:sawmill".into()).is_some(), "{:?}", d.texts());
+    d.push(B::South);
     d.wait(0.3);
     let want = |d: &Desk| d.editor.recipe().plan[0].want.iter().map(|w| (w.what.clone(), w.count)).collect::<Vec<_>>();
     assert_eq!(want(&d), [("sawmill".to_owned(), 1)], "{:?}", d.texts());

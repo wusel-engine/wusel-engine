@@ -1,0 +1,15 @@
+{
+  "games": ["s2"],
+  "character": { "attack": 15, "defence": 100, "expansion": 35, "economy": 75, "risk": 15, "patience": 90 },
+  "plan": [
+    { "key": 1, "name": "Start", "minutes": 14, "want": [
+      { "what": "woodcutter", "count": 4 }, { "what": "forester", "count": 3 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 3 }, { "what": "land", "count": 180 } ] },
+    { "key": 2, "name": "Walls", "minutes": 25, "want": [
+      { "what": "watchtower", "count": 3 }, { "what": "farm", "count": 4 }, { "what": "fisher", "count": 2 }, { "what": "coal-mine", "count": 2 }, { "what": "iron-mine", "count": 1 }, { "what": "gold-mine", "count": 1 }, { "what": "mint", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "brewery", "count": 1 }, { "what": "land", "count": 260 } ] },
+    { "key": 3, "name": "Fortress", "want": [ { "what": "fortress", "count": 2 }, { "what": "watchtower", "count": 5 }, { "what": "catapult", "count": 2 }, { "what": "weaponsmith", "count": 2 }, { "what": "iron-smelter", "count": 2 }, { "what": "land", "count": 350 } ] }
+  ],
+  "rules": [
+    { "name": "Strike back", "when": [ { "ask": "quiet", "is": "below", "than": 3 }, { "ask": "attackers", "is": "below", "than": 1 }, { "ask": "strength", "is": "min", "than": 120 } ], "then": [ { "do": "attack", "of": "easiest", "n": 50 } ], "pause": 6 },
+    { "name": "In the end it has to win", "when": [ { "ask": "strength", "is": "min", "than": 200 }, { "ask": "time", "is": "min", "than": 50 } ], "then": [ { "do": "attack", "of": "weakest", "n": 60 } ], "pause": 5 }
+  ]
+}

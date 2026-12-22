@@ -30,7 +30,10 @@ use wusel_game::game::Game;
 use wusel_game::{randmap, world::ground};
 use wusel_match::ai::{self, Ai, Brain, Computer, Seat};
 use wusel_match::setup::{Map, MapData, Setup};
-use wusel_match::{GameId, Match, Order, Rulebook};
+use wusel_match::{GameId, Match, Order, Rulebook, files};
+use wusel_s2::State as S2;
+use wusel_s2::data::{BuildingType, SOLDIERS};
+use wusel_s2::statistics::Stat;
 
 #[derive(Clone)]
 pub enum Opponent {
@@ -53,7 +56,7 @@ pub struct Settings {
     pub limit: Duration,
     /// The land and all chance.
     pub seed: u32,
-    /// A map instead of one of [`S4_MAPS`].
+    /// A map instead of one of [`S4_MAPS`] or [`S2_MAPS`].
     pub map: Option<PathBuf>,
 }
 
@@ -246,32 +249,74 @@ impl Drop for Preview {
 /// Small maps that come with Settlers IV, on which a computer player gets on well: number 1, 2 …
 /// (On random ones the computer player of the rules often finds no stones and stays as it is,
 /// which says nothing about a mind.)
-pub const S4_MAPS: [&str; 6] = ["Rush Puppy", "Omega", "Keep Smiling", "CentraPoint", "Dollar", "Barretar"];
+pub const S4_MAPS: [&str; 6] = ["Rush Puppy", "Omega", "Keep Smiling", "Dollar", "Nightmare", "Terror"];
 
-/// The land for a preview.
-fn map_of(settings: &Settings, book: &Rulebook) -> Result<(MapData, Setup), String> {
-    if settings.game != GameId::S4 {
-        return Err(format!("no preview of {} yet", settings.game.title()));
+/// The same for Settlers II, with their folders.
+pub const S2_MAPS: [[&str; 2]; 6] =
+    [["MAPS2", "GREEN.WLD"], ["MAPS4", "KARTE06.WLD"], ["MAPS4", "KARTE10.WLD"], ["MAPS4", "KARTE08.WLD"], ["MAPS2", "JAPAN.WLD"], ["MAPS4", "KARTE04.WLD"]];
+
+/// So many places the smallest match of a preview has.
+const PLACES: usize = 2;
+
+fn numbered<T>(list: &[T], number: u32) -> &T {
+    &list[(number as usize).wrapping_sub(1) % list.len()]
+}
+
+/// A file whatever the case of its letters.
+fn file(mut at: PathBuf, names: &[&str]) -> Option<PathBuf> {
+    for name in names {
+        let entry = std::fs::read_dir(&at).ok()?.flatten().find(|e| e.file_name().eq_ignore_ascii_case(name))?;
+        at = entry.path();
     }
-    let name = S4_MAPS[(settings.seed as usize).wrapping_sub(1) % S4_MAPS.len()];
-    let usual = book.s4.as_ref().map(|r| install::resolve(&r.game_dir.join("Map/Multiplayer").join(format!("{name}.map"))));
-    let map = match settings.map.clone().or(usual.filter(|p| p.is_file())) {
-        Some(path) => MapFile::open(&path).map_err(|e| e.to_string())?,
-        None => {
-            let p = randmap::Params { seed: settings.seed % 1_000_000, size: 256, land: 60, players: 2, ..Default::default() };
-            MapFile::parse(randmap::generate(&p)).map_err(|e| e.to_string())?
+    Some(at)
+}
+
+/// The land for a preview, and its file.
+fn map_of(settings: &Settings, book: &Rulebook) -> Result<(MapData, Setup, Option<PathBuf>), String> {
+    let own = settings.map.clone();
+    let (map, path) = match settings.game {
+        GameId::S4 => {
+            let name = format!("{}.map", numbered(&S4_MAPS, settings.seed));
+            let usual = || Some(install::resolve(&book.s4.as_ref()?.game_dir.join("Map/Multiplayer").join(name))).filter(|p| p.is_file());
+            let path = own.or_else(usual);
+            let map = match &path {
+                Some(path) => MapFile::open(path),
+                None => {
+                    let p = randmap::Params { seed: settings.seed % 1_000_000, size: 256, land: 60, players: 2, ..Default::default() };
+                    MapFile::parse(randmap::generate(&p))
+                }
+            };
+            (MapData::S4(Box::new(map.map_err(|e| e.to_string())?)), path)
         }
+        GameId::S2 => {
+            // (editions differ in the maps they have)
+            let folders = files::folders(GameId::S2);
+            let find = |[folder, name]: [&str; 2]| folders.iter().find_map(|f| file(f.clone(), &["DATA", folder, name]));
+            let there = || S2_MAPS.into_iter().filter_map(find).collect::<Vec<_>>();
+            let path = own.or_else(|| Some(there()).filter(|l| !l.is_empty()).map(|l| numbered(&l, settings.seed).clone()));
+            let path = path.ok_or("there are no maps of Settlers II")?;
+            (MapData::open(GameId::S2, &path)?, Some(path))
+        }
+        other => return Err(format!("no preview of {} yet", other.title())),
     };
-    let mut setup = Setup::for_s4(&map, "Preview", "", vec![GameId::S4]).map_err(|e| e.to_string())?;
-    setup.map = Map { game: GameId::S4, name: "Preview".into(), checksum: 0 };
-    Ok((MapData::S4(Box::new(map)), setup))
+    let mut setup = Setup::for_map(&map, "Preview", "", vec![settings.game])?;
+    setup.map = Map { game: settings.game, name: "Preview".into(), checksum: 0 };
+    Ok((map, setup, path))
 }
 
 /// A match for these players on the first places of a map; the others stay empty. For
 /// previews, tests and tournaments.
 pub fn a_match(settings: &Settings, players: &[Computer], book: &Rulebook) -> Result<Match, String> {
-    let (map, mut setup) = map_of(settings, book)?;
-    for (i, c) in (1u8..).zip(players) {
+    let (map, mut setup, path) = map_of(settings, book)?;
+    let mut free = (1..=setup.places.len() as u8).filter(|&p| !setup.places[usize::from(p) - 1].closed).collect::<Vec<_>>();
+    if free.len() < PLACES.max(players.len()) {
+        return Err(format!("this map has only {} places", free.len()));
+    }
+    let empty = free.split_off(players.len());
+    for (at, (&i, c)) in free.iter().zip(players).enumerate() {
+        if usize::from(i) != at + 1 {
+            return Err(format!("place {} of this map is closed", at + 1));
+        }
         if !setup.set_computer(i, Some(c.clone())) {
             return Err(format!("{} cannot play on place {i}", c.name));
         }
@@ -280,12 +325,83 @@ pub fn a_match(settings: &Settings, players: &[Computer], book: &Rulebook) -> Re
         let number = tribes[(settings.seed as usize) % tribes.len()];
         setup.set_tribe(i, Some(wusel_match::setup::Tribe { game: settings.game, number }));
     }
-    setup.begin(&map, settings.map.as_deref(), book, settings.seed.into())
+    if settings.game != GameId::S4 {
+        // (in Settlers IV whoever is not there has nothing either)
+        for i in empty {
+            setup.set_closed(i, true);
+        }
+    }
+    setup.begin(&map, path.as_deref(), book, settings.seed.into())
 }
 
 /// Land, buildings and so on of a player.
 pub fn numbers(m: &Match, player: u8) -> Numbers {
-    m.s4().map_or(Numbers::default(), |g| s4_numbers(g, player))
+    match (m.s4(), m.s2()) {
+        (Some(g), _) => s4_numbers(g, player),
+        (_, Some(g)) if player > 0 && usize::from(player) <= g.players.len() => s2_numbers(g, player - 1),
+        _ => Numbers::default(),
+    }
+}
+
+fn s2_numbers(g: &S2, player: u8) -> Numbers {
+    let p = &g.players[usize::from(player)];
+    Numbers {
+        land: p.statistics.current[Stat::Country].max(0) as u32,
+        buildings: BuildingType::ALL.into_iter().map(|b| g.count_buildings(player, b).0 as u32).sum(),
+        soldiers: SOLDIERS.iter().map(|&j| p.stock.people[j]).sum(),
+        goods: p.statistics.goods.iter().sum(),
+    }
+}
+
+fn picture(m: &Match, second: u32) -> Option<Picture> {
+    m.s4().map(|g| s4_picture(g, second)).or_else(|| m.s2().map(|g| s2_picture(g, second)))
+}
+
+const WATER: [u8; 3] = [38, 78, 120];
+const LAND: [u8; 3] = [96, 118, 70];
+const HOUSE: [u8; 3] = [250, 250, 245];
+const SITE: [u8; 3] = [170, 170, 160];
+const SOLDIER: [u8; 3] = [20, 20, 25];
+
+/// Ground in the colour of its owner, who counts from 1.
+fn owned(ground: [u8; 3], owner: u8) -> [u8; 3] {
+    let Some(at) = usize::from(owner).checked_sub(1) else { return ground };
+    let o = COLORS[at % COLORS.len()];
+    std::array::from_fn(|k| ((u16::from(ground[k]) + 2 * u16::from(o[k])) / 3) as u8)
+}
+
+fn s2_picture(g: &S2, second: u32) -> Picture {
+    let size = g.world.size();
+    let (w, h) = (usize::from(size.w).max(1), usize::from(size.h).max(1));
+    // nodes are twice as far apart sideways as downwards
+    let width = (2 * w * HEIGHT / h).clamp(HEIGHT / 2, HEIGHT * 3);
+    let mut pixels = Vec::with_capacity(width * HEIGHT * 4);
+    for y in 0..HEIGHT {
+        for x in 0..width {
+            let p = size.point(y * h / HEIGHT * w + x * w / width);
+            let water = g.world.is_water(p);
+            let c = owned(if water { WATER } else { LAND }, if water { 0 } else { g.world.owner(p) });
+            pixels.extend([c[0], c[1], c[2], 255]);
+        }
+    }
+    for (id, o) in g.objects() {
+        use wusel_s2::object::Kind;
+        let c = match &o.kind {
+            Kind::Building(_) => HOUSE,
+            Kind::Site(_) => SITE,
+            Kind::Figure(f) if f.job.rank().is_some() => SOLDIER,
+            _ => continue,
+        };
+        let p = g.pos(id);
+        let (x, y) = (usize::from(p.x) * width / w, usize::from(p.y) * HEIGHT / h);
+        for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+            if x + dx < width && y + dy < HEIGHT {
+                let at = ((y + dy) * width + x + dx) * 4;
+                pixels[at..at + 3].copy_from_slice(&c);
+            }
+        }
+    }
+    Picture { second, width, height: HEIGHT, pixels }
 }
 
 fn s4_numbers(g: &Game, player: u8) -> Numbers {
@@ -300,8 +416,10 @@ fn s4_numbers(g: &Game, player: u8) -> Numbers {
     }
 }
 
+/// Of all pictures.
+const HEIGHT: usize = 160;
+
 fn s4_picture(g: &Game, second: u32) -> Picture {
-    const HEIGHT: usize = 160;
     let (w, h) = (g.world.w.max(1), g.world.h.max(1));
     // every row stands half a cell further to the left than the one above, and is flatter
     let wide = f64::from(w) + f64::from(h) / 2.0;
@@ -319,21 +437,17 @@ fn s4_picture(g: &Game, second: u32) -> Picture {
                 continue;
             }
             let i = (y * w + x) as usize;
-            let mut c = if ground::is_water(g.world.ground[i]) { [38, 78, 120] } else { [96, 118, 70] };
-            let owner = usize::from(g.world.owner[i]);
-            if owner > 0 && !ground::is_water(g.world.ground[i]) {
-                let o = COLORS[(owner - 1) % COLORS.len()];
-                c = std::array::from_fn(|k| ((u16::from(c[k]) + 2 * u16::from(o[k])) / 3) as u8);
-            }
+            let water = ground::is_water(g.world.ground[i]);
+            let c = owned(if water { WATER } else { LAND }, if water { 0 } else { g.world.owner[i] });
             let p = (py * width + px) * 4;
             pixels[p..p + 4].copy_from_slice(&[c[0], c[1], c[2], 255]);
         }
     }
     for e in g.entities.iter().filter(|e| e.alive && e.owner > 0) {
         let c: [u8; 3] = match &e.kind {
-            Kind::Building(b) if b.site.is_none() => [250, 250, 245],
-            Kind::Building(_) => [170, 170, 160],
-            Kind::Settler(s) if wusel_game::ai::mil::weight(s.stype) > 0 => [20, 20, 25],
+            Kind::Building(b) if b.site.is_none() => HOUSE,
+            Kind::Building(_) => SITE,
+            Kind::Settler(s) if wusel_game::ai::mil::weight(s.stype) > 0 => SOLDIER,
             _ => continue,
         };
         let (x, y) = place(e.pos.x, e.pos.y);
@@ -367,10 +481,10 @@ fn run(recipe: &Recipe, settings: &Settings, book: &Rulebook, stop: &AtomicBool,
     let mut mind = Player::new(recipe, Seat::of(1, &seats[0], of_match), &m, None);
     let mut opponent: Option<Box<dyn Brain>> = match (&other, seats.get(1)) {
         (Some(made), Some(c)) => Some(made.begin(Seat::of(2, c, of_match), &m, None)),
-        (None, Some(c)) if m.guest_computer(2).is_some() => ai::find(c).map(|a| a.begin(Seat::of(2, c, of_match), &m, None)),
+        (None, Some(c)) if c.ai != ai::S4_OWN => ai::find(c).map(|a| a.begin(Seat::of(2, c, of_match), &m, None)),
         _ => None,
     };
-    let (mut orders, mut point, mut picture): (Vec<(u8, Order)>, u32, u32) = (Vec::new(), 0, 0);
+    let (mut orders, mut point, mut next_picture): (Vec<(u8, Order)>, u32, u32) = (Vec::new(), 0, 0);
     let mut second;
     let end = loop {
         second = seconds(&m);
@@ -378,10 +492,10 @@ fn run(recipe: &Recipe, settings: &Settings, book: &Rulebook, stop: &AtomicBool,
             point += POINT;
             let _ = tell.send(News::Point(Point { second, players: (1..=count).map(|p| numbers(&m, p)).collect() }));
         }
-        if second >= picture {
-            picture += PICTURE;
-            if let Some(g) = m.s4() {
-                let _ = tell.send(News::Picture(s4_picture(g, second)));
+        if second >= next_picture {
+            next_picture += PICTURE;
+            if let Some(p) = picture(&m, second) {
+                let _ = tell.send(News::Picture(p));
             }
         }
         if stop.load(Ordering::Relaxed) {
@@ -414,17 +528,16 @@ fn run(recipe: &Recipe, settings: &Settings, book: &Rulebook, stop: &AtomicBool,
             let _ = tell.send(News::Events(log));
         }
     };
-    if let Some(g) = m.s4() {
-        let _ = tell.send(News::Picture(s4_picture(g, second)));
-    }
+    let _ = picture(&m, second).map(|p| tell.send(News::Picture(p)));
     Ok((end, second))
 }
 
 /// A match in which these computer players sit, also those whose recipe only `made` knows.
 fn seated(settings: &Settings, seats: &[Computer], made: &[Option<&Made>], book: &Rulebook) -> Result<Match, String> {
     // the lobby's own check needs every one of them to be known to the program, so the seats
-    // are filled with the computer player of the rules first
-    let stand_ins: Vec<Computer> = seats.iter().map(|_| Computer::new(ai::S4_OWN, 2)).collect();
+    // are filled with the usual computer player first
+    crate::play::know_the_usual();
+    let stand_ins: Vec<Computer> = seats.iter().map(|_| crate::play::usual(settings.game, 2)).collect();
     let mut m = a_match(settings, &stand_ins, book)?;
     for (i, c) in (1u8..).zip(seats) {
         let plays = |a: &dyn Ai| a.about().plays(m.tribe(i));

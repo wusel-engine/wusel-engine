@@ -10,6 +10,6 @@
   ],
   "rules": [
     { "name": "Strike back", "when": [ { "ask": "quiet", "is": "below", "than": 2 }, { "ask": "attackers", "is": "below", "than": 1 }, { "ask": "strength", "is": "min", "than": 200 } ], "then": [ { "do": "attack", "of": "easiest", "n": 50 } ], "pause": 8 },
-    { "name": "In the end it has to win", "when": [ { "ask": "soldiers", "is": "min", "than": 120 } ], "then": [ { "do": "attack", "of": "weakest", "n": 60 } ], "pause": 6 }
+    { "name": "In the end it has to win", "when": [ { "ask": "soldiers", "is": "min", "than": 60 } ], "then": [ { "do": "attack", "of": "weakest", "n": 60 } ], "pause": 6 }
   ]
 }
