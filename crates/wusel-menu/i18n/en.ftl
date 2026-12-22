@@ -584,6 +584,7 @@ page-new-ground = Landscape
 page-create = Create
 page-recent-none = No maps of your own yet
 page-recent-none-text = Maps you have worked on appear here.
+page-recent-copy = { $name } (not saved)
 page-editor-no-game = No game to make maps for yet
 
 # After a match, and the rest

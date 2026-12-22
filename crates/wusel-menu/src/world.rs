@@ -568,6 +568,8 @@ pub struct Recent {
     pub name: String,
     pub game: GameId,
     pub when: String,
+    /// Left over from an editor that ended before it was saved.
+    pub is_copy: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

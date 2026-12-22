@@ -54,7 +54,7 @@ pub fn can() -> Can {
     let phone = cfg!(target_os = "android");
     Can {
         quit: true,
-        editor: false,
+        editor: files::installed().iter().any(|g| *g != GameId::S1),
         library: true,
         minds: true,
         generator: files::folder(GameId::S2).is_some() || files::folder(GameId::S4).is_some(),

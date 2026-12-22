@@ -400,6 +400,11 @@ impl Desk {
         self.begin();
     }
 
+    /// The map was made just now and is in no file yet: ask before it is gone.
+    pub fn set_unsaved(&mut self) {
+        self.ed.set_unsaved();
+    }
+
     /// The whole land in the picture, or as much as makes sense.
     pub(crate) fn show_all(&mut self) {
         let [l, t, r, b] = bounds(self.ed.grid(), &self.canvas.measure());
@@ -1138,6 +1143,16 @@ impl Desk {
             self.kept = (state, self.now);
             let path = keep::autosave_path(folder, &self.title());
             self.keeper.ask(Task::Save { doc: Arc::new(self.ed.doc().clone()), path, state, auto: true });
+        }
+    }
+
+    /// A copy at once, because the program ends: whatever is not saved can be found again.
+    pub fn rescue(&mut self) {
+        self.finish();
+        if let Some(folder) = self.autosaves.as_ref().filter(|_| !self.ed.is_saved()) {
+            let path = keep::autosave_path(folder, &self.title());
+            let doc = Arc::new(self.ed.doc().clone());
+            self.keeper.ask(Task::Save { doc, path, state: self.ed.state(), auto: true });
         }
     }
 

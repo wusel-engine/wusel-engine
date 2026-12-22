@@ -568,6 +568,14 @@ impl Setup {
         found
     }
 
+    /// Somebody for this place if nobody has chosen: the first of
+    /// [`Setup::computers`] at the middle level.
+    pub fn usual_computer(&self, player: u8) -> Option<Computer> {
+        let mut all = self.computers(player);
+        let levels = all.iter().filter(|c| c.ai == all[0].ai).count();
+        (levels > 0).then(|| all.swap_remove(levels.div_ceil(2) - 1))
+    }
+
     /// The games whose tribes can take part on this map.
     fn playable(&self) -> &'static [GameId] {
         let all = self.map.game.guests();

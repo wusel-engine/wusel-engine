@@ -118,8 +118,12 @@ impl Home {
 
     /// Something to know, for a moment.
     pub(super) fn notify(&mut self, text: &str) {
-        if !text.is_empty() {
-            self.ui.notify(text, 5.0);
+        if text.is_empty() {
+            return;
+        }
+        match self.desk() {
+            Some(desk) => desk.message(text),
+            None => self.ui.notify(text, 5.0),
         }
     }
 }

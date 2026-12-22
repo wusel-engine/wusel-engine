@@ -34,8 +34,19 @@ fn sides(g: GameId) -> (u32, u32, u32) {
     }
 }
 
-/// Names for ever: they are in `Out::NewMap`.
+/// As in `Land::ALL`. Names for ever: they are in `Out::NewMap`.
 const GROUNDS: [&str; 6] = ["green", "desert", "winter", "swamp", "wasteland", "dark"];
+
+/// What a whole map of the game can be made of, by number: in Settlers II
+/// nobody can walk on a swamp, and only Settlers IV has a Dark Tribe's land.
+fn grounds(g: GameId) -> Vec<usize> {
+    let has = |name: &str| match name {
+        "swamp" => g != GameId::S2,
+        "dark" => g == GameId::S4,
+        _ => true,
+    };
+    (0..GROUNDS.len()).filter(|n| has(GROUNDS[*n])).collect()
+}
 
 impl Menu {
     /// Games the editor can make maps for here.
@@ -49,7 +60,7 @@ impl Menu {
                 badge: badge(tag(r.game)).into(),
                 note: r.when.as_str().into(),
                 pic: self.pic(Picture::Map(r.path.clone())),
-                ..Item::new(self.id(&format!("recent:{}", r.path.display())), &r.name)
+                ..Item::new(self.id(&format!("recent:{}", r.path.display())), &self.recent_name(r))
             };
             self.world.recent.iter().map(make).collect()
         })
@@ -70,11 +81,15 @@ impl Menu {
             p = p.with("list", Body::Items(items));
             if let Some(r) = seen {
                 let text = plain(&format!("{}\n{}", self.t(&format!("game-{}", tag(r.game))), r.when));
-                p = p.with("story", Body::Story { title: r.name.as_str().into(), text: text.into(), pic: self.pic(Picture::Map(r.path.clone())) });
+                p = p.with("story", Body::Story { title: self.recent_name(r).into(), text: text.into(), pic: self.pic(Picture::Map(r.path.clone())) });
             }
             p = p.with("act", Body::Items(Items::new("editor-act", vec![self.main("open", "maps-open", Some(Sign::Check))])));
         }
         p.with("help", Body::Explain(2)).first("new-map")
+    }
+
+    fn recent_name(&self, r: &Recent) -> String {
+        if r.is_copy { self.tw("recent-copy", &[("name", &r.name)]) } else { r.name.clone() }
     }
 
     fn recent_named(&self, name: &str) -> Option<&Recent> {
@@ -92,12 +107,14 @@ impl Menu {
         let side = |v: u32| Value::Slider { v: v.clamp(from, to) as f32, from: from as f32, to: to as f32, step: step as f32, unit: " ".into() };
         let entry = |name: &str, v: Value| Entry::new(self.id(name), &self.t(name), &self.known(&format!("{name}-help"), &[]).unwrap_or_default(), v);
         let names = games.iter().map(|g| self.t(&format!("game-{}", tag(*g))).into()).collect();
+        let grounds = grounds(game);
+        let ground_names = grounds.iter().map(|n| self.cat(&Land::ALL[*n].text()).into()).collect();
         let entries = vec![
             entry("new-game", Value::Choice { names, at: ed.game.min(games.len() - 1) }),
             entry("new-width", side(ed.size.0)),
             entry("new-height", side(ed.size.1)),
             entry("new-players", Value::Slider { v: ed.players as f32, from: 1.0, to: most_players(game) as f32, step: 1.0, unit: " ".into() }),
-            entry("new-ground", Value::Choice { names: Land::ALL.iter().map(|l| self.cat(&l.text()).into()).collect(), at: ed.ground }),
+            entry("new-ground", Value::Choice { names: ground_names, at: grounds.iter().position(|n| *n == ed.ground).unwrap_or(0) }),
         ];
         p.with("main", Body::Options(entries.into()))
             .with("act", Body::Items(Items::new("new-map-act", vec![self.main("create", "create", Some(Sign::Check))])))
@@ -112,7 +129,7 @@ impl Menu {
         let ed = &mut self.at.editor;
         match (&e.what, name) {
             (What::Choose(n), "new-game") => ed.game = *n,
-            (What::Choose(n), "new-ground") => ed.ground = (*n).min(GROUNDS.len() - 1),
+            (What::Choose(n), "new-ground") => ed.ground = game.and_then(|g| grounds(g).get(*n).copied()).unwrap_or(0),
             (What::Slide(v), "new-width") => ed.size.0 = v.round() as u32,
             (What::Slide(v), "new-height") => ed.size.1 = v.round() as u32,
             (What::Slide(v), "new-players") => ed.players = v.round().clamp(1.0, 20.0) as u8,
@@ -120,7 +137,8 @@ impl Menu {
                 let Some(game) = game else { return };
                 let (from, to, _) = sides(game);
                 let (width, height) = (ed.size.0.clamp(from, to), ed.size.1.clamp(from, to));
-                let (players, ground) = (ed.players.min(most_players(game)), GROUNDS[ed.ground].into());
+                let ground = if grounds(game).contains(&ed.ground) { ed.ground } else { 0 };
+                let (players, ground) = (ed.players.min(most_players(game)), GROUNDS[ground].into());
                 self.out(Out::NewMap { game, width, height, players, ground });
             }
             (What::Press, "maps") => {

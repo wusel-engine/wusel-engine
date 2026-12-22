@@ -31,6 +31,7 @@ pub const TICK_RATE: u32 = 1000 / MS_PER_TICK;
 pub const KEYFRAME_TICKS: u64 = TICK_RATE as u64 * 120;
 
 static RECORDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static TRIAL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 /// The replay the next recording plays on from (`Viewer::resumed`).
 static NEXT_PARENT: std::sync::Mutex<Option<Parent>> = std::sync::Mutex::new(None);
 
@@ -39,8 +40,18 @@ pub fn set_recording(on: bool) {
     RECORDING.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// The match that begins only tries a map: nothing of it is kept.
+pub fn set_trial(on: bool) {
+    TRIAL.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn is_trial() -> bool {
+    TRIAL.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn recording() -> bool {
-    (RECORDING.load(std::sync::atomic::Ordering::Relaxed) || std::env::var_os("WUSEL_RECORD").is_some())
+    !is_trial()
+        && (RECORDING.load(std::sync::atomic::Ordering::Relaxed) || std::env::var_os("WUSEL_RECORD").is_some())
         && std::env::var_os("WUSEL_NO_REPLAY").is_none()
 }
 

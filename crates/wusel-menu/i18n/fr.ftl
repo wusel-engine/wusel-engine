@@ -584,6 +584,7 @@ page-new-ground = Paysage
 page-create = Créer
 page-recent-none = Pas encore de cartes à toi
 page-recent-none-text = Les cartes que tu modifies apparaissent ici.
+page-recent-copy = { $name } (non enregistrée)
 page-editor-no-game = Pas encore de jeu pour créer des cartes
 
 # After a match, and the rest

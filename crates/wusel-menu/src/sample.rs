@@ -480,7 +480,7 @@ pub fn full() -> World {
             ..Generator::default()
         },
         minds: (0..5).map(mind).collect(),
-        recent: (0..5).map(|n| Recent { path: format!("/own/{n}.map").into(), name: format!("My map {}", n + 1), game: GAMES[n % 3], when: when(n) }).collect(),
+        recent: (0..5).map(|n| Recent { path: format!("/own/{n}.map").into(), name: format!("My map {}", n + 1), game: GAMES[n % 3], when: when(n), is_copy: n == 3 }).collect(),
         honours: (0..24).map(honour).collect(),
         credits: vec![Credit { name: "Everybody who tested".into(), text: "And told us what was wrong.".into(), page: None }],
         update: Update::Ready("0.3.1".into()),

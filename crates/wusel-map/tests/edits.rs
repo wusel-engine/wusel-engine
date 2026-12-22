@@ -272,3 +272,13 @@ fn tells_what_to_draw() {
     e.undo();
     assert_eq!(e.take_changes().cells, c.cells);
 }
+
+#[test]
+fn a_map_that_is_in_no_file_yet() {
+    let mut e = Editor::new(Document::new(Game::S2, 0, 32, 32).unwrap());
+    assert!(e.is_saved());
+    e.set_unsaved();
+    assert!(!e.is_saved());
+    e.mark_saved(e.state());
+    assert!(e.is_saved());
+}

@@ -259,6 +259,12 @@ impl LandscapeMesh {
         }
     }
 
+    /// Take over these cells: for whoever knows what has changed. Then
+    /// `rebuild` takes the place of `update`.
+    pub fn change(&mut self, cells: impl Iterator<Item = usize>, mut tile: impl FnMut(usize) -> Tile) {
+        take_changes(&mut self.land, self.per_row, cells, &mut tile, &mut self.dirty);
+    }
+
     /// Look at every chunk's cells again when it is next in view.
     pub fn rescan(&mut self) {
         self.scanned.fill(UNSCANNED);
@@ -276,7 +282,7 @@ impl LandscapeMesh {
         let pr = self.per_row;
         let n = self.chunks.len();
         let rows = n as u32 / pr;
-        let visible: Vec<bool> = self.chunks.iter().map(|c| overlaps(c.bounds, rect)).collect();
+        let visible = self.visible(rect);
         let mut near = vec![false; n];
         for i in (0..n).filter(|&i| visible[i]) {
             let (cx, cy) = (i as u32 % pr, i as u32 / pr);
@@ -299,15 +305,30 @@ impl LandscapeMesh {
                 .flat_map(move |y| (cx * CHUNK..((cx + 1) * CHUNK).min(w)).map(move |x| (y * w + x) as usize));
             take_changes(&mut self.land, pr, cells, &mut tile, &mut self.dirty);
         }
-        for i in 0..n {
-            if visible[i] && self.dirty[i] {
+        self.rebuild_these(device, &visible);
+        self.near = near;
+        throttled
+    }
+
+    /// Build the chunks in view (`rect`, world pixels) again whose cells have
+    /// changed.
+    pub fn rebuild(&mut self, device: &wgpu::Device, rect: [f32; 4]) {
+        let visible = self.visible(rect);
+        self.rebuild_these(device, &visible);
+    }
+
+    fn visible(&self, rect: [f32; 4]) -> Vec<bool> {
+        self.chunks.iter().map(|c| overlaps(c.bounds, rect)).collect()
+    }
+
+    fn rebuild_these(&mut self, device: &wgpu::Device, which: &[bool]) {
+        for i in 0..self.chunks.len() {
+            if which[i] && self.dirty[i] {
                 self.dirty[i] = false;
-                let (cx, cy) = (i as u32 % pr, i as u32 / pr);
+                let (cx, cy) = (i as u32 % self.per_row, i as u32 / self.per_row);
                 self.chunks[i] = chunk_mesh(device, &self.land, cx, cy);
             }
         }
-        self.near = near;
-        throttled
     }
 }
 

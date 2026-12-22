@@ -122,6 +122,9 @@ impl Home {
             Out::CopyRecipe(r) => self.copy_recipe(&r),
             Out::ReadRecipe(json) => self.read_recipe(&json),
             Out::OpenGenerated(r) => self.open_generated(&r),
+            Out::EditMap(path) => self.edit_map(path),
+            Out::EditGenerated(r) => self.edit_generated(&r),
+            Out::NewMap { game, width, height, players, ground } => self.new_map(game, (width, height), players, ground),
             Out::Listen { id, pad } => self.listen(&id, pad),
             Out::Unbind { id, pad } => self.unbind(&id, pad),
             Out::ResetKey(id) => self.reset_key(&id),
@@ -195,7 +198,7 @@ impl Home {
             Out::Extra => self.acts.extend(platform::get().main_button_clicked().map(Act::Platform)),
             Out::StopLoading => {
                 self.close_room();
-                (self.opening, self.starting) = (None, None);
+                (self.opening, self.starting, self.drafting) = (None, None, None);
                 self.loaded();
             }
             Out::Next => self.next_mission(),

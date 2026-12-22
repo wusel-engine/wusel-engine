@@ -56,7 +56,10 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
     let Some(home) = r.home.as_mut() else { return };
     home.window_event(&event);
     match event {
-        WindowEvent::CloseRequested => crate::request_exit(r, el),
+        WindowEvent::CloseRequested => {
+            home.rescue();
+            crate::request_exit(r, el);
+        }
         WindowEvent::DroppedFile(path) => home.add_file(path),
         WindowEvent::Resized(s) => {
             r.config.width = s.width.max(1);
@@ -71,7 +74,9 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
             if event.physical_key == PhysicalKey::Code(KeyCode::F11)
                 && event.state == ElementState::Pressed
                 && !event.repeat
-                && options::on("fullscreen_key") =>
+                && options::on("fullscreen_key")
+                // (the map editor has it among its own keys)
+                && !home.at_bench() =>
         {
             crate::toggle_fullscreen(r);
         }
@@ -111,6 +116,18 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
             crate::apply_display(r, settings::get().fullscreen);
             Ok(())
         }
+        Act::Fullscreen => {
+            crate::toggle_fullscreen(r);
+            Ok(())
+        }
+        Act::Screenshot => {
+            screenshot(r);
+            Ok(())
+        }
+        Act::Pointer(x, y) => {
+            _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+            Ok(())
+        }
         Act::Quit | Act::Platform(MenuAction::Exit) => {
             crate::request_exit(r, el);
             Ok(())
@@ -136,7 +153,8 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
 
 /// Into a match, from the pages or from another one.
 pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
-    let Begin { session, texture_set, title, map, seats, mission } = b;
+    let Begin { session, texture_set, title, map, seats, mission, trial } = b;
+    replay::set_trial(trial);
     if table::wanted(&session) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.attach();
@@ -159,6 +177,10 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
         };
         (r.scene, r.table) = (Some(scene), None);
     }
+    // a map somebody works on waits until the match is over
+    if let Some(b) = r.home.as_mut().and_then(Home::take_bench) {
+        r.bench = Some(b);
+    }
     (r.mission, r.home, r.menu) = (mission.map(|m| (m, false)), None, None);
     r.last_frame = std::time::Instant::now();
     Ok(())
@@ -168,7 +190,7 @@ fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
     let v = replay::Viewer::open(path)?;
     let texture_set = v.texture_set;
     let title = savegame::display_name(path);
-    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats: Vec::new(), mission: None })
+    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats: Vec::new(), mission: None, trial: false })
 }
 
 fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
@@ -194,7 +216,7 @@ fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
 pub(super) fn saved(saved: savegame::Loaded, path: &Path) -> Begin {
     let (seats, texture_set) = (table::seats_of(&saved), saved.texture_set);
     let session = Session::loaded(saved, seats[0].player.unwrap_or(1));
-    Begin { session, texture_set, title: savegame::display_name(path), map: None, seats, mission: None }
+    Begin { session, texture_set, title: savegame::display_name(path), map: None, seats, mission: None, trial: false }
 }
 
 /// A match the platform wants, of Settlers IV.
@@ -206,7 +228,7 @@ fn launch(r: &mut Running, args: &Args, l: &spmenu::Launch) -> Result<()> {
     let first = session.player();
     let seat = |player: u8| table::Seat { player: Some(player), name: platform::get().player_name() };
     let seats = std::iter::once(first).chain(l.views.iter().copied()).map(seat).collect();
-    begin(r, args.zoom, Begin { session, texture_set, title: savegame::display_name(&l.map), map: Some(l.map.clone()), seats, mission: None })
+    begin(r, args.zoom, Begin { session, texture_set, title: savegame::display_name(&l.map), map: Some(l.map.clone()), seats, mission: None, trial: false })
 }
 
 /// Which mission a saved match is.
@@ -300,8 +322,23 @@ pub fn back(r: &mut Running, outcome: Option<Outcome>) -> Result<()> {
         won(m, o.seconds as u32);
     }
     open(r)?;
-    if let (Some(home), Some(o)) = (r.home.as_mut(), outcome) {
-        home.result(o, mission.map(|m| m.0));
+    let (bench, Some(home)) = (r.bench.take(), r.home.as_mut()) else { return Ok(()) };
+    match (bench, outcome) {
+        // its map was tried
+        (Some(b), _) => home.put_bench(b),
+        (None, Some(o)) => home.result(o, mission.map(|m| m.0)),
+        _ => {}
     }
     Ok(())
+}
+
+fn screenshot(r: &mut Running) {
+    let Some(h) = r.home.as_mut() else { return };
+    let path = crate::paths::screenshot();
+    let size = (r.config.width, r.config.height);
+    let done = crate::shot::render_to_png(&r.gpu, r.format, size, &path, |view, w, x| h.render(&r.gpu, view, (w, x)));
+    h.notify(&match done {
+        Ok(()) => tr!("screenshot-saved", file = path.display().to_string().as_str()),
+        Err(e) => tr!("screenshot-failed", error = format!("{e:#}").as_str()),
+    });
 }

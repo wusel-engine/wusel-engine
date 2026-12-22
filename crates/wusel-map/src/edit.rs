@@ -486,6 +486,11 @@ impl Editor {
         self.undo.back().map_or(self.base, |s| s.id)
     }
 
+    /// It is in no file yet, though nobody has changed anything.
+    pub fn set_unsaved(&mut self) {
+        self.saved = u64::MAX;
+    }
+
     pub fn is_saved(&self) -> bool {
         self.open.is_none() && self.state() == self.saved
     }

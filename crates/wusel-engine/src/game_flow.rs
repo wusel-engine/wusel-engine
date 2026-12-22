@@ -440,7 +440,7 @@ impl Scene {
             return false;
         }
         let m = crate::settings::get().autosave_minutes;
-        if m == 0 {
+        if m == 0 || crate::replay::is_trial() {
             self.flow.next_autosave = None;
             return false;
         }

@@ -61,11 +61,13 @@ pub fn rim(grid: &Grid, brush: &Brush, radius: u16, at: usize) -> Vec<usize> {
         for a in first..=last {
             let inner = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1)].iter().all(|d| covers(a + d.0, b + d.1));
             if !inner {
-                out.extend(grid.at(p + hex(a, b)));
+                out.extend(grid.at(p + hex(a, b)).map(|i| (i, (b as f32).atan2(a as f32 - b as f32 / 2.0))));
             }
         }
     }
-    out
+    // around it: whoever leaves some of them out leaves them out everywhere
+    out.sort_by(|a, b| a.1.total_cmp(&b.1));
+    out.into_iter().map(|p| p.0).collect()
 }
 
 pub struct Pencil<'a> {

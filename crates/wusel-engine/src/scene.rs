@@ -73,7 +73,7 @@ fn tile_of(w: &World, fog: Option<&wusel_game::fog::Fog>, i: usize) -> Tile {
 
 /// Vehicle gfx: set 30 + tribe (the Dark Tribe has none: Roman set), first
 /// job of each vehicle type (groups 0, 1, 10, 19, 28, 37).
-fn vehicle_set(tribe: u8) -> u32 {
+pub(crate) fn vehicle_set(tribe: u8) -> u32 {
     30 + if tribe == 3 { 0 } else { tribe as u32 }
 }
 
@@ -657,7 +657,7 @@ fn to_screen(cam: &Camera, w: u32, h: u32, p: [f32; 2]) -> [f32; 2] {
 /// fractional position would have different texel columns and rows doubled
 /// every frame as it moves, so walking settlers (most of all a carrier's
 /// striped log) seemed to wobble and stutter.
-fn snap_to_pixels(cam: &Camera, w: u32, h: u32, at: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
+pub(crate) fn snap_to_pixels(cam: &Camera, w: u32, h: u32, at: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
     let o = [at[0] + offset[0], at[1] + offset[1]];
     let s = to_screen(cam, w, h, o);
     let back = |v: f32, c: f32, half: f32| c + (v.round() - half) / cam.zoom;

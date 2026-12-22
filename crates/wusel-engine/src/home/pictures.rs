@@ -44,6 +44,9 @@ impl Default for Pictures {
 }
 
 fn map(path: &Path) -> Option<Image> {
+    if path.extension().is_some_and(|e| e == wusel_map::file::EXTENSION) {
+        return super::bench::picture(path);
+    }
     match wusel_catalog::preview(path, MAP.0, MAP.1) {
         Ok(p) => Some(Image { w: p.width, h: p.height, rgba: p.rgba }),
         Err(e) => {

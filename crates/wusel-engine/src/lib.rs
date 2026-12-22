@@ -806,6 +806,8 @@ pub struct Running {
     pub home: Option<home::Home>,
     /// The campaign mission that runs, and whether it is written down as won.
     pub mission: Option<(home::Mission, bool)>,
+    /// A map somebody works on, while a match tries it.
+    pub bench: Option<Box<home::bench::Bench>>,
     pub drag: Option<(f64, f64)>,
     pub cursor: (f64, f64),
     pub last_frame: std::time::Instant,
@@ -995,6 +997,7 @@ impl App {
             menu,
             home: None,
             mission: None,
+            bench: None,
             views: Vec::new(),
             drag: None,
             cursor: (0.0, 0.0),
@@ -2792,7 +2795,7 @@ fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w:
 /// Leave the game for the main menu (also leaves a network game).
 /// The in-game mouse cursor for the current mode and selection.
 fn update_cursor(r: &mut Running) {
-    let hidden = r.table.as_ref().is_some_and(|t| t.hides_pointer());
+    let hidden = r.table.as_ref().is_some_and(|t| t.hides_pointer()) || r.home.as_ref().is_some_and(|h| h.hides_pointer());
     if hidden != r.pointer_hidden {
         r.pointer_hidden = hidden;
         r.window.set_cursor_visible(!hidden);
@@ -3582,7 +3585,7 @@ fn start_scene(r: &mut Running, args: &Args, session: session::Session, texture_
 /// A match takes over the window, with the screen of the game that its (first)
 /// player plays. No `seats`: as the session says.
 fn show_match(r: &mut Running, session: session::Session, texture_set: u32, title: &str, seats: Vec<table::Seat>, zoom: f32) {
-    let begin = home::Begin { session, texture_set, title: title.to_owned(), map: None, seats, mission: None };
+    let begin = home::Begin { session, texture_set, title: title.to_owned(), map: None, seats, mission: None, trial: false };
     if let Err(e) = home::window::begin(r, zoom, begin) {
         log::warn!("{e:#}");
         not_started(r, &format!("{e:#}"));

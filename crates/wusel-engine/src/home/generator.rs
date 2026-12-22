@@ -42,6 +42,8 @@ pub struct Workshop {
     ready: Option<Box<Map>>,
     /// Somebody wants to play on it as soon as it is ready.
     wanted: bool,
+    /// Not play, but work on it.
+    edits: bool,
     image: Option<Image>,
     /// Pictures on the graphics card, the oldest first.
     shown: VecDeque<Pic>,
@@ -54,7 +56,7 @@ impl Default for Workshop {
         if let Err(e) = std::thread::Builder::new().name("random maps".into()).spawn(move || work(&asked, &send)) {
             log::error!("no thread for random maps: {e}");
         }
-        Self { ask, made, newest: 0, recipe: None, ready: None, wanted: false, image: None, shown: VecDeque::new() }
+        Self { ask, made, newest: 0, recipe: None, ready: None, wanted: false, edits: false, image: None, shown: VecDeque::new() }
     }
 }
 
@@ -305,7 +307,14 @@ impl Home {
     /// Play on it, now or as soon as it is ready.
     pub(super) fn open_generated(&mut self, r: &world::Recipe) {
         self.generate(r);
-        self.workshop.wanted = true;
+        (self.workshop.wanted, self.workshop.edits) = (true, false);
+        self.take_generated();
+    }
+
+    /// The same, but for the map editor.
+    pub(super) fn edit_generated(&mut self, r: &world::Recipe) {
+        self.generate(r);
+        (self.workshop.wanted, self.workshop.edits) = (true, true);
         self.take_generated();
     }
 
@@ -317,6 +326,10 @@ impl Home {
         let (Some(map), Some(r)) = (&w.ready, &w.recipe) else { return };
         w.wanted = false;
         let name = r.name();
+        if w.edits {
+            let doc = map.doc.clone();
+            return self.edit_doc(doc, &name);
+        }
         match write(map, &name) {
             Ok(path) => {
                 let teams = map.teams.clone();

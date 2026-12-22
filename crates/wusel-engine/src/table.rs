@@ -255,7 +255,7 @@ impl Play {
     /// Every few minutes, as the player has set it, when playing alone.
     fn autosave(&mut self) {
         let minutes = crate::settings::get().autosave_minutes;
-        if minutes == 0 || !matches!(self.session, Session::Local { .. }) {
+        if minutes == 0 || crate::replay::is_trial() || !matches!(self.session, Session::Local { .. }) {
             self.autosave = None;
             return;
         }

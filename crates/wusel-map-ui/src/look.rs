@@ -127,7 +127,7 @@ pub fn stocks(game: Game) -> Vec<Stock> {
     let mut all: Vec<Stock> = Vec::new();
     for id in ids {
         let name = names::object(game, id);
-        if NOT_OFFERED.iter().any(|n| name.starts_with(n)) {
+        if NOT_OFFERED.iter().any(|n| name.starts_with(n)) || is_never_seen(&name) {
             continue;
         }
         // a few numbers have a name but mean nothing, and the last stone has nothing left to cut
@@ -166,6 +166,14 @@ pub fn stocks(game: Game) -> Vec<Stock> {
     mixes
 }
 
+/// Settlers IV has names without a picture: ports and shipyards are there
+/// once for each direction of the water, the rest was given up.
+fn is_never_seen(name: &str) -> bool {
+    let Some(name) = name.strip_prefix("s4:") else { return false };
+    let is_dark_tree = || name.strip_prefix("darktree0").is_some_and(|n| matches!(n, "4b" | "5b") || n.starts_with(['6', '7', '8', '9']));
+    ["jungle_tree", "flowerpatch", "gunpowdermakerhut", "shipyard", "port", "landscaper"].contains(&name) || is_dark_tree()
+}
+
 /// The stock an object belongs to.
 pub fn stem(name: &str) -> String {
     let (game, bare) = name.split_once(':').unwrap_or(("", name));
@@ -188,7 +196,7 @@ pub fn things(game: Game, kind: ThingKind) -> Vec<String> {
         return Vec::new();
     }
     let all = (0..200).map(|id| names::thing(game, kind, id));
-    all.filter(|n| !n.contains('#') && !n.ends_with(":none") && !n.ends_with("_max") && !n.ends_with(":max") && !n.contains(":no_")).collect()
+    all.filter(|n| !is_never_seen(n) && !n.contains('#') && !n.ends_with(":none") && !n.ends_with("_max") && !n.ends_with(":max") && !n.contains(":no_")).collect()
 }
 
 /// Animals of Settlers II, by the number in the map (from 1).

@@ -657,9 +657,8 @@ fn opponents(s: &mut Setup) {
         };
         let Some(n) = free.iter().copied().min_by_key(side) else { break };
         free.retain(|x| *x != n);
-        let all = s.computers(n);
-        let Some(first) = all.first().map(|c| c.ai.clone()) else { continue };
-        let levels = all.iter().filter(|c| c.ai == first).count();
-        s.set_computer(n, Some(Computer::new(&first, levels.div_ceil(2) as u8)));
+        if let Some(c) = s.usual_computer(n) {
+            s.set_computer(n, Some(c));
+        }
     }
 }

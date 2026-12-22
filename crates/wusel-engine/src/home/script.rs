@@ -12,6 +12,8 @@
 //! | `door` | wait until others can come in, and print the code |
 //! | `guests <n>` | wait until so many machines are there |
 //! | `shot <file>` | |
+//! | `edit <file>` | a map in the map editor |
+//! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor; places in parts of the window, from 0 to 1 |
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture |
@@ -87,7 +89,21 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             }
             "shot" => {
                 h.take_fresh(&gpu, PATIENCE);
+                // (the desk's small pictures come when they are asked for, and fade in)
+                for _ in 0..if h.at_bench() { 4 } else { 0 } {
+                    shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| h.render(&gpu, view, (w, x)))?;
+                    for _ in 0..8 {
+                        h.frame(FRAME, size);
+                    }
+                }
                 shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| h.render(&gpu, view, (w, x)))?;
+            }
+            "edit" => {
+                h.edit_map(rest.into());
+                frames(&mut h, size, &mut begun, Home::at_bench)?;
+            }
+            "key" | "click" | "point" => {
+                at_desk(&mut h, size, &mut begun, what, rest)?;
             }
             "behind" => {
                 let game = GameId::ALL.into_iter().zip(["s1", "s2", "s3", "s4"]).find(|g| g.1 == rest).map(|g| g.0);
@@ -115,6 +131,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     Some(Act::Load(path)) => super::window::saved(savegame::load(&path, online::rulebook(false)?)?, &path),
                     _ => bail!("something else than a match"),
                 };
+                crate::replay::set_trial(b.trial);
                 println!("begins: {:?}, seats {:?}, mission {:?}", b.title, b.seats, b.mission);
                 let seconds: f32 = first.parse()?;
                 let on = if table::wanted(&b.session) {
@@ -157,6 +174,35 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
         }
         // what a step has begun can be seen
         frames(&mut h, size, &mut begun, |_| true)?;
+    }
+    Ok(())
+}
+
+/// Somebody with a keyboard and a mouse in front of the map editor.
+fn at_desk(h: &mut Home, size: (u32, u32), begun: &mut Vec<Act>, what: &str, rest: &str) -> Result<()> {
+    use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton};
+    let clock = h.clock;
+    let desk = h.desk().context("no map is open")?;
+    let mut events = Vec::new();
+    if what == "key" {
+        let key = wusel_input::key::Key::from_name(rest).with_context(|| format!("no key {rest}"))?;
+        events.extend([true, false].map(|down| (KEYBOARD, EventKind::Key { key, ch: key.us_char(), down, repeat: false })));
+    } else {
+        desk.interface().paint(clock);
+        let (x, y) = match rest.split_once(' ') {
+            Some((x, y)) => (x.parse::<f32>()? * size.0 as f32, y.parse::<f32>()? * size.1 as f32),
+            None => desk.interface().rect(id(rest)).with_context(|| format!("{rest} is not there"))?.center(),
+        };
+        events.push((MOUSE, EventKind::Cursor { x, y, dx: 0.0, dy: 0.0 }));
+        if what == "click" {
+            events.extend([true, false].map(|down| (MOUSE, EventKind::Button { button: MouseButton::Left, down })));
+        }
+    }
+    for (device, kind) in events {
+        if let Some(desk) = h.desk() {
+            desk.input.devices.window(device, kind);
+        }
+        begun.extend(h.frame(FRAME, size).into_iter().filter(|a| matches!(a, Act::Begin(_))));
     }
     Ok(())
 }

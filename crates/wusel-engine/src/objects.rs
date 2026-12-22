@@ -7,7 +7,7 @@ use wusel_formats::defines::{self, MAP_OBJECT_ANIMATION_JOBS, MAP_OBJECT_TYPES};
 use wusel_formats::gfx::GfxFile;
 use std::collections::HashMap;
 
-const OBJECTS_SET: u32 = 5;
+pub(crate) const OBJECTS_SET: u32 = 5;
 
 /// Caches decoded sprites in the atlas, keyed by (set, image, player).
 pub struct SpriteCache {
@@ -171,7 +171,7 @@ fn plant_job(obj: u16, stage: u8) -> Option<usize> {
 }
 
 /// Animation job to show for a placed object of type `obj`.
-fn object_job(gfx: &GfxFile, obj: usize) -> Option<usize> {
+pub(crate) fn object_job(gfx: &GfxFile, obj: usize) -> Option<usize> {
     let name = defines::name(MAP_OBJECT_TYPES, obj as i32)?;
     if let Some(j) = defines::value(MAP_OBJECT_ANIMATION_JOBS, &format!("{name}_GROWNUP")) {
         return Some(j as usize);
@@ -348,6 +348,11 @@ fn wave_at(
     // position; measured against the original, with this port's object
     // anchor (the vertex) that lands at (0, −2) and (−2W, −2)
     Some((w, [(shift + 1.0) * TILE_W, -2.0]))
+}
+
+/// The wave at a cell of a map without fog: its job and anchor shift.
+pub(crate) fn wave_job(x: i32, y: i32, size: [i32; 2], ground: u8) -> Option<(usize, [f32; 2])> {
+    wave_at(x, y, size, ground, |_, _| true).map(|(slot, shift)| (WAVE_JOBS[slot], shift))
 }
 
 /// Animated foam sprites on water, with the fog value of their cell.

@@ -580,6 +580,7 @@ page-new-ground = 地貌
 page-create = 创建
 page-recent-none = 还没有你自己的地图
 page-recent-none-text = 你编辑过的地图会出现在这里。
+page-recent-copy = { $name }（未保存）
 page-editor-no-game = 还没有可以制作地图的游戏
 
 # After a match, and the rest

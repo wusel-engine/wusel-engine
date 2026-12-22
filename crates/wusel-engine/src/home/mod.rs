@@ -6,9 +6,11 @@
 //! somebody presses something ([`act`]).
 
 mod act;
+pub mod bench;
 pub mod controls;
 mod gather;
 mod generator;
+mod ground;
 mod library;
 mod pictures;
 mod platform;
@@ -61,6 +63,10 @@ pub enum Act {
     Display,
     /// What a button of the platform does.
     Platform(crate::menu::MenuAction),
+    Fullscreen,
+    Screenshot,
+    /// Put the system's pointer there.
+    Pointer(f32, f32),
     Quit,
 }
 
@@ -73,6 +79,8 @@ pub struct Begin {
     pub map: Option<PathBuf>,
     pub seats: Vec<table::Seat>,
     pub mission: Option<Mission>,
+    /// Only to try a map: it leaves no replay and no autosaves.
+    pub trial: bool,
 }
 
 /// The mission somebody plays.
@@ -120,6 +128,11 @@ pub struct Home {
     shelf: library::Shelf,
     shell: shell::Shell,
     minds: minds::Open,
+    /// The map editor, if a map is open.
+    bench: Option<Box<bench::Bench>>,
+    drafting: Option<Receiver<Result<bench::Draft, String>>>,
+    gpu: Gpu,
+    format: wgpu::TextureFormat,
     keys: controls::Keys,
     opening: Option<Receiver<Result<Opened, String>>>,
     reading: Vec<Receiver<Read>>,
@@ -223,6 +236,7 @@ impl Home {
             saves: gather::saves(&[]),
             replays: gather::replays(),
             minds: minds::all(),
+            recent: bench::recent(),
             update: gather::update(),
             extra: crate::platform::get().main_button(),
             setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
@@ -264,6 +278,10 @@ impl Home {
             shelf: library::Shelf::open(),
             shell: shell::Shell::new(gpu.clone(), format),
             minds: None,
+            bench: None,
+            drafting: None,
+            gpu: gpu.clone(),
+            format,
             keys,
             opening: None,
             reading: Vec::new(),
@@ -306,7 +324,7 @@ impl Home {
 
     /// The first page, and nothing going on.
     pub fn at_beginning(&self) -> bool {
-        self.menu.page() == "start" && self.question.is_none() && self.opening.is_none() && self.rooms.room.is_none() && !self.rooms.busy()
+        self.menu.page() == "start" && self.bench.is_none() && self.question.is_none() && self.opening.is_none() && self.rooms.room.is_none() && !self.rooms.busy()
     }
 
     /// Straight to a page.
@@ -324,6 +342,9 @@ impl Home {
 
     /// Something did not work.
     pub fn error(&mut self, text: &str) {
+        if let Some(desk) = self.desk() {
+            return desk.message(text);
+        }
         self.loaded();
         self.menu.error(&mut self.ui, text);
     }
@@ -331,6 +352,7 @@ impl Home {
     /// What a launcher or an invitation asked for.
     pub fn launch(&mut self, intent: &crate::menu::LaunchIntent) {
         use crate::menu::LaunchIntent as I;
+        self.leave_bench();
         match intent {
             I::Join(t) => self.join(t.clone()),
             I::Watch(t) => self.watch_room(t.clone()),
@@ -364,11 +386,17 @@ impl Home {
     }
 
     pub fn window_event(&mut self, event: &WindowEvent) {
-        self.input.devices.window_event(event);
+        match self.desk() {
+            Some(desk) => desk.window_event(event),
+            None => self.input.devices.window_event(event),
+        }
     }
 
     pub fn device_event(&mut self, id: DeviceId, event: &DeviceEvent) {
-        self.input.devices.device_event(id, event);
+        match self.desk() {
+            Some(desk) => desk.device_event(id, event),
+            None => self.input.devices.device_event(id, event),
+        }
     }
 
     /// One frame: what people did, what has come from elsewhere, what to do
@@ -382,6 +410,14 @@ impl Home {
         if self.look.is_old(self.ui.screen().unit()) {
             self.look = Look::new(self.ui.screen().unit());
             self.ui.wear(self.look.skin.clone());
+            if let Some(b) = &mut self.bench {
+                b.desk.wear(self.look.skin.clone());
+            }
+        }
+        if self.at_bench() {
+            self.look();
+            self.work(dt);
+            return std::mem::take(&mut self.acts);
         }
         for e in self.ui.run(&mut self.input, self.clock) {
             self.menu.event(&mut self.ui, &e);
@@ -389,6 +425,7 @@ impl Home {
         for (seat, heard) in self.ui.take_heard() {
             self.heard(seat, heard);
         }
+        self.look_bench();
         self.typing = (0..wusel_input::seat::MAX_SEATS).any(|s| self.ui.typing(s).is_some());
         self.look();
         // answers may ask for more
@@ -461,6 +498,7 @@ impl Home {
             let Read::Described(path, d) = r;
             self.menu.described(&mut self.ui, &path, d);
         }
+        self.look_drafts();
         changed |= self.look_generator();
         changed |= self.look_library();
         changed |= self.look_keys();
@@ -571,7 +609,7 @@ impl Home {
         if machine == 0 {
             *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = setup.filter(|s| !s.campaign);
         }
-        self.acts.push(Act::Begin(Box::new(Begin { session, texture_set, title, map, seats, mission })));
+        self.acts.push(Act::Begin(Box::new(Begin { session, texture_set, title, map, seats, mission, trial: false })));
     }
 
     fn take_fresh(&mut self, gpu: &Gpu, time: std::time::Duration) {
@@ -584,6 +622,9 @@ impl Home {
     }
 
     pub fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32)) {
+        if let Some(desk) = self.desk() {
+            return desk.render(gpu, target, size);
+        }
         for (pic, i) in self.ui.take_pictures() {
             self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
         }

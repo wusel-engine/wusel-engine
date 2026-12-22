@@ -588,6 +588,7 @@ page-new-ground = Местность
 page-create = Создать
 page-recent-none = Своих карт пока нет
 page-recent-none-text = Здесь появятся карты, над которыми идёт работа.
+page-recent-copy = { $name } (не сохранено)
 page-editor-no-game = Пока нет игры, для которой делать карты
 
 # After a match, and the rest
