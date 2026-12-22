@@ -614,3 +614,53 @@ fn two_devices() {
     ba.merge(a);
     assert_eq!(ab, ba);
 }
+
+/// A text file of Settlers II: a table of offsets, then the texts.
+fn s2_texts(texts: &[&str]) -> Vec<u8> {
+    let mut data = Vec::new();
+    let mut offsets = Vec::new();
+    for text in texts {
+        offsets.push((texts.len() * 4 + data.len()) as u32);
+        data.extend([text.as_bytes(), &[0]].concat());
+    }
+    let size = (texts.len() * 4 + data.len()) as u32;
+    let mut out = [&[0xE7, 0xFD][..], &(texts.len() as u16).to_le_bytes(), &1u16.to_le_bytes(), &size.to_le_bytes()].concat();
+    out.extend(offsets.iter().flat_map(|o| o.to_le_bytes()));
+    out.extend(data);
+    out
+}
+
+/// The player's language counts more than which copy of the game is in use.
+#[test]
+fn mission_texts_of_several_editions() {
+    let dir = folder("mission-texts");
+    write(&dir, "none/DATA/MAPS/MISS200.WLD", b"");
+    write(&dir, "old/DATA/TXT/MISS_001.GER", &s2_texts(&["Eins", "Zwei", "Drei"]));
+    write(&dir, "new/LOCA/ENG/MISS_001.ENG", &s2_texts(&["One@@@@next", " ", "Three"]));
+    write(&dir, "new/LOCA/FRE/MISS_001.ENG", &s2_texts(&["Un"]));
+    let editions: Vec<_> = ["none", "old", "new"].iter().map(|f| dir.join(f)).collect();
+    let get = |language, number| MissionTexts::new(editions.clone(), language).get("MISS_001", number);
+    assert_eq!(get(Language::English, 0).as_deref(), Some("One\n\nnext"));
+    assert_eq!(get(Language::German, 0).as_deref(), Some("Eins"));
+    assert_eq!(get(Language::French, 0).as_deref(), Some("Un"));
+    assert_eq!(get(Language::French, 2).as_deref(), Some("Three"));
+    assert_eq!(get(Language::English, 1).as_deref(), Some("Zwei"));
+    assert_eq!(get(Language::English, 3), None);
+    assert_eq!(MissionTexts::new(Vec::new(), Language::English).get("ONGAME", 422), None);
+}
+
+/// Every mission of Settlers II in the list has its script, and the other way round.
+#[test]
+fn settlers_2_missions_have_scripts() {
+    let campaigns = campaigns::of(GameId::S2, None, Language::English);
+    let mut count = 0;
+    for campaign in &campaigns {
+        for m in &campaign.missions {
+            let script = wusel_s2::campaign::find(&campaign.id, &m.id);
+            let script = script.unwrap_or_else(|| panic!("{} {} has no script", campaign.id, m.id));
+            assert!(matches!(&m.map, MissionMap::File { name, .. } if name == script.map), "{} {}", campaign.id, m.id);
+            count += 1;
+        }
+    }
+    assert_eq!(count, wusel_s2::campaign::missions().count());
+}

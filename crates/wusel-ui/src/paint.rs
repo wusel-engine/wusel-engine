@@ -1,0 +1,942 @@
+//! From a laid out page to commands.
+
+use crate::{
+    art::Art,
+    draw::{Cmd, Color, List, Pic, Shape, State, WHITE, faded, mixed},
+    geom::{Rect, Sides},
+    node::*,
+    parts,
+    screen::Measures,
+    scroll::Scroll,
+    text::{Fonts, Laid},
+    theme::{Look, Plate, Role, Theme, Tint, ink_on},
+    tree::{Lay, NONE, Tree},
+};
+use std::{collections::HashMap, rc::Rc};
+use wusel_input::action::Action;
+
+/// Somebody is here.
+#[derive(Clone, Copy, Debug)]
+pub struct Here {
+    pub seat: usize,
+    pub id: Id,
+    pub index: usize,
+    /// Since when, and how far that is shown, 0 to 1.
+    pub since: f64,
+    pub t: f32,
+}
+
+/// Something is held down.
+#[derive(Clone, Copy, Debug)]
+pub struct Held {
+    pub id: Id,
+    pub index: usize,
+    /// Of the time it has to be held.
+    pub part: f32,
+}
+
+/// Somebody types here.
+#[derive(Clone, Debug)]
+pub struct Typed {
+    pub seat: usize,
+    pub id: Id,
+    pub text: String,
+    pub caret: usize,
+    /// With the keyboard on the screen.
+    pub board: bool,
+}
+
+#[derive(Clone, Copy)]
+struct Ink {
+    ink: Color,
+    note: Color,
+    /// Text that is too long moves here, since then.
+    since: Option<f64>,
+}
+
+pub struct Painter<'a> {
+    pub th: &'a Theme,
+    pub m: &'a Measures,
+    pub fonts: &'a mut Fonts,
+    pub art: &'a mut Art,
+    pub out: List,
+    /// Comes last: rings and badges lie over their neighbours.
+    late: List,
+    /// And the numbers over all rings.
+    badges: List,
+    pub scrolls: &'a HashMap<Id, Scroll>,
+    /// Which stop of a carousel is in the middle, on its way.
+    pub slides: &'a mut HashMap<Id, f32>,
+    pub here: Vec<Here>,
+    pub held: Vec<Held>,
+    pub typed: Vec<Typed>,
+    /// More than one person: everybody has their colour.
+    pub several: bool,
+    /// Whose button pictures are shown.
+    pub hint_seat: usize,
+    pub now: f64,
+    pub dt: f32,
+    pub calm: bool,
+    /// It has to be painted again although nothing happens.
+    pub again: bool,
+    /// Buttons mean what they mean while typing.
+    pub typing: bool,
+    pub help: Rc<str>,
+    /// There is a place for the help, but it is too long for it.
+    pub unexplained: bool,
+    pub clip: Rect,
+    /// What is painted now can be moved sideways.
+    sideways: bool,
+    /// Every text painted: what, where, how large, whether all of it is seen.
+    pub texts: Vec<Painted>,
+}
+
+/// A text on the screen, for tests.
+#[derive(Clone, Debug)]
+pub struct Painted {
+    pub text: Rc<str>,
+    pub at: Rect,
+    pub size: f32,
+    pub fits: bool,
+}
+
+const MOVE: f32 = 70.0;
+const WAIT: f64 = 1.2;
+
+impl<'a> Painter<'a> {
+    /// With nobody there; the rest can be set.
+    pub fn new(
+        (th, m): (&'a Theme, &'a Measures),
+        fonts: &'a mut Fonts,
+        art: &'a mut Art,
+        scrolls: &'a HashMap<Id, Scroll>,
+        slides: &'a mut HashMap<Id, f32>,
+        now: f64,
+    ) -> Painter<'a> {
+        Painter {
+            th,
+            m,
+            fonts,
+            art,
+            out: List::default(),
+            late: List::default(),
+            badges: List::default(),
+            scrolls,
+            slides,
+            here: Vec::new(),
+            held: Vec::new(),
+            typed: Vec::new(),
+            several: false,
+            hint_seat: 0,
+            now,
+            dt: 0.0,
+            calm: true,
+            again: false,
+            typing: false,
+            help: "".into(),
+            unexplained: false,
+            clip: m.screen,
+            sideways: false,
+            texts: Vec::new(),
+        }
+    }
+
+    pub fn run(&mut self, t: &mut Tree) {
+        let l = self.th.look(Plate::Page);
+        let ink = Ink { ink: l.ink, note: l.note, since: Some(self.now.min(0.0)) };
+        if !t.items.is_empty() {
+            self.item(t, 0, 0.0, 0.0, ink, None);
+        }
+        for l in [std::mem::take(&mut self.late), std::mem::take(&mut self.badges)] {
+            self.out.append(&l);
+        }
+    }
+
+    // ---- boxes ----
+
+    fn tint(base: Color, to: Option<Color>, t: f32) -> Color {
+        match to {
+            Some(c) if base[3] == 0 => faded(c, t),
+            Some(c) => mixed(base, c, t),
+            None => base,
+        }
+    }
+
+    /// The colours of a plate in its state.
+    fn look(&self, p: Plate, focus: f32, chosen: bool, down: bool) -> Look {
+        let mut l = self.th.look(p).clone();
+        let mut apply = |x: &Tint, t: f32| {
+            l.fill = Self::tint(l.fill, x.fill, t);
+            l.fill2 = Self::tint(l.fill2, x.fill, t);
+            l.ink = Self::tint(l.ink, x.ink, t);
+            l.note = Self::tint(l.note, x.note.or(x.ink), t);
+            l.line_color = Self::tint(l.line_color, x.line_color, t);
+        };
+        if chosen {
+            apply(&self.th.chosen, 1.0);
+        }
+        if focus > 0.0 {
+            apply(&self.th.focus, focus);
+        }
+        if down {
+            apply(&self.th.down, 1.0);
+        }
+        l
+    }
+
+    /// A picture frame, if the skin has one that is there.
+    fn frame(&mut self, at: Rect, l: &Look, p: Plate, focus: f32, chosen: bool, down: bool) -> bool {
+        let states = [(down, &l.picture_down, &self.th.down), (focus > 0.5, &l.picture_focus, &self.th.focus), (chosen, &l.picture_chosen, &self.th.chosen)];
+        let (mut name, mut tint) = (&l.picture, WHITE);
+        if let Some((_, own, state)) = states.into_iter().find(|s| s.0) {
+            if own.is_empty() {
+                tint = state.fill.unwrap_or(WHITE);
+            } else {
+                name = own;
+            }
+        }
+        if name.is_empty() {
+            return false;
+        }
+        let pic = id(name);
+        if !self.art.known.contains_key(&pic) {
+            self.art.want(pic);
+            return false;
+        }
+        let bleed = if p == Plate::Page { 0.0 } else { l.shadow * self.m.k };
+        // the shadow is part of the picture and lies outside
+        self.out.cmds.push(Cmd::Nine { pic, at: at.grow(bleed), edge: Sides::all(l.edge), scale: l.edge_scale * self.m.k, tint });
+        true
+    }
+
+    pub fn plate(&mut self, at: Rect, p: Plate, focus: f32, chosen: bool, down: bool) -> Look {
+        let l = self.look(p, focus, chosen, down);
+        if self.frame(at, &l, p, focus, chosen, down) {
+            return l;
+        }
+        let m = self.m;
+        let depth = m.px(l.depth);
+        let body = Rect { h: at.h - depth, ..at };
+        let radius = (l.radius * m.k).min(body.h / 2.0).min(body.w / 2.0);
+        if l.soft > 0.0 {
+            let soft = l.soft * m.k;
+            self.out.shape(Shape { at: body.grow(soft * 0.35), fill: l.fill, fill2: l.fill2, radius: radius + soft, soft, ..Shape::default() });
+            return l;
+        }
+        if l.shadow > 0.0 && l.fill[3] > 200 {
+            let s = l.shadow * m.k;
+            let at = at.shift(0.0, s * 0.35);
+            self.out.shape(Shape { at, fill: l.shadow_color, fill2: l.shadow_color, radius, soft: s, ..Shape::default() });
+        }
+        if depth > 0.0 {
+            self.out.fill(at, radius, l.depth_color);
+        }
+        let line = if l.line > 0.0 { (l.line * m.k).round().max(1.0) } else { 0.0 };
+        self.out.shape(Shape { at: body, fill: l.fill, fill2: l.fill2, radius, line, line_color: l.line_color, soft: 0.0 });
+        l
+    }
+
+    /// The marks of everybody who is at the same thing.
+    fn rings(&mut self, at: Rect, radius: f32, who: &[Here]) {
+        // whoever is out of sight has a number at the edge (`outside`)
+        let seen = at.cut(&self.clip);
+        if who.is_empty() || seen.h < at.h * 0.4 || seen.w < at.w * 0.4 {
+            return;
+        }
+        let m = self.m;
+        // a skin may show the focus by its frames alone, but not whose it is
+        if self.th.ring <= 0.0 && !self.several {
+            return;
+        }
+        let line = if self.th.ring > 0.0 { m.px(self.th.ring) } else { m.px(4.0) }.max(2.0);
+        let edge = (line / 4.0).round().max(1.0);
+        self.late.clip(self.clip.grow(line * 1.5 + m.px(self.th.ring_gap)));
+        let mut out = m.px(self.th.ring_gap);
+        for h in who.iter().take(3) {
+            let color = if self.several { self.th.seats[h.seat % 12] } else { self.th.ring_color };
+            // it closes in from a little outside
+            let r = at.grow(out + line + (1.0 - h.t) * line * 1.5);
+            let round = radius + out + line;
+            if self.th.ring_edge[3] > 0 {
+                self.late.ring(r.grow(edge), round + edge, line + 2.0 * edge, faded(self.th.ring_edge, h.t));
+            }
+            self.late.ring(r, round, line, faded(color, h.t));
+            out += line + edge;
+        }
+        if self.several {
+            self.badges.clip(self.clip.grow(m.px(24.0)));
+            let d = m.px(34.0).max(m.styles[Role::Note as usize].min + m.px(8.0));
+            let mut x = at.right() - d * 0.7;
+            for h in who.iter().rev() {
+                self.seat_badge(Rect::new(x, at.y - d * 0.62, d, d), h.seat);
+                x -= d + 2.0;
+            }
+            self.badges.pop();
+        }
+        if self.th.confirm_badge && who.iter().any(|h| h.seat == self.hint_seat) {
+            let px = m.hint;
+            if let Some((pic, w, h)) = self.art.hint(Action::Confirm, self.typing, px, self.th.dark_hints) {
+                self.late.picture(pic, Rect::new(at.right() - w * 0.75, at.bottom() - h * 0.45, w, h).snapped(), 0.0, WHITE);
+            }
+        }
+        self.late.pop();
+    }
+
+    fn seat_badge(&mut self, at: Rect, seat: usize) {
+        let at = at.snapped();
+        let (c, ink) = (self.th.seats[seat % 12], self.th.seat_inks[seat % 12]);
+        self.badges.fill(at.grow(1.5), at.h, [255, 255, 255, 230]);
+        self.badges.fill(at, at.h, c);
+        let s = self.small(seat + 1);
+        std::mem::swap(&mut self.out, &mut self.badges);
+        self.lay_down(&s, at, 0.5, 0.5, ink, Role::Note);
+        std::mem::swap(&mut self.out, &mut self.badges);
+    }
+
+    fn small(&mut self, n: usize) -> Rc<Laid> {
+        let mut s = self.m.styles[Role::Note as usize];
+        s.size = s.min;
+        s.chain = self.m.styles[Role::Label as usize].chain;
+        self.fonts.lay(&Rc::from(n.to_string()), false, &s, f32::INFINITY, 1)
+    }
+
+    // ---- text ----
+
+    fn lay_down(&mut self, l: &Laid, at: Rect, ax: f32, ay: f32, color: Color, role: Role) {
+        let from = self.out.glyphs.len() as u32;
+        let top = (at.y + (at.h - l.h) * ay).round();
+        for line in &l.lines {
+            let x = (at.x + (at.w - line.w).max(0.0) * ax).round();
+            self.out.glyphs.extend(l.glyphs[line.from..line.to].iter().map(|g| crate::text::Glyph { x: g.x + x, y: g.y + top, ..*g }));
+        }
+        let to = self.out.glyphs.len() as u32;
+        if from == to {
+            return;
+        }
+        let t = &self.th.texts[role as usize];
+        let k = self.m.k * l.size / (t.size * self.m.k).max(1.0);
+        if t.drop > 0.0 && t.drop_color[3] > 0 {
+            let d = (t.drop * k).round().max(1.0);
+            self.out.push(State { dy: d, ..State::default() });
+            self.out.cmds.push(Cmd::Text { glyphs: from..to, color: t.drop_color, outline: (t.outline * k).round() });
+            self.out.pop();
+        }
+        if t.outline > 0.0 {
+            self.out.cmds.push(Cmd::Text { glyphs: from..to, color: t.outline_color, outline: (t.outline * k).round().max(1.0) });
+        }
+        self.out.cmds.push(Cmd::Text { glyphs: from..to, color, outline: 0.0 });
+    }
+
+    /// A text that has been cut into lines, or moves past if it is too long.
+    fn show(&mut self, text: &Rc<str>, l: &Laid, at: Rect, ax: f32, color: Color, role: Role, since: Option<f64>) {
+        let ay = if l.lines.len() <= 1 { 0.5 } else { 0.0 };
+        let fits = l.fits && l.w <= at.w + 0.5;
+        let seen = self.clip.cut(&at);
+        if !seen.is_empty() {
+            let x = at.x + (at.w - l.w).max(0.0) * ax;
+            let all = Rect::new(x, at.y + (at.h - l.h) * ay, l.w.min(at.w), l.h);
+            // above and below it is only scrolled away
+            let whole = self.sideways || (all.x >= self.clip.x - 1.0 && all.right() <= self.clip.right() + 1.0);
+            self.texts.push(Painted { text: text.clone(), at: all.cut(&self.clip), size: l.size, fits: fits && whole });
+        }
+        if l.w <= at.w + 0.5 {
+            return self.lay_down(l, at, ax, ay, color, role);
+        }
+        // one line that is too long
+        self.out.clip(at.grow(1.0));
+        let more = l.w - at.w;
+        let dx = match since {
+            None => 0.0,
+            Some(s) => {
+                self.again = true;
+                let way = (more / (MOVE * self.m.k)) as f64;
+                let t = (self.now - s).rem_euclid(2.0 * WAIT + way);
+                if self.calm {
+                    // no movement: its two ends in turn
+                    if t > WAIT + way / 2.0 { more } else { 0.0 }
+                } else {
+                    ((t - WAIT).max(0.0) as f32 * MOVE * self.m.k).min(more)
+                }
+            }
+        };
+        self.lay_down(l, Rect { x: at.x - dx, w: l.w, ..at }, 0.0, ay, color, role);
+        self.out.pop();
+    }
+
+    /// Any words into a place.
+    fn words(&mut self, s: &Rc<str>, role: Role, at: Rect, ax: f32, color: Color, lines: u16) {
+        let l = self.fonts.lay(s, false, &self.m.styles[role as usize], at.w, lines);
+        self.show(s, &l, at, ax, color, role, None);
+    }
+
+    fn tone(&self, t: Tone, ink: Ink) -> Color {
+        match t {
+            Tone::Ink => ink.ink,
+            Tone::Note => ink.note,
+            Tone::Accent => self.th.accent,
+            Tone::Good => self.th.good,
+            Tone::Warn => self.th.warn,
+            Tone::Seat(n) => self.th.seats[n % 12],
+            Tone::Is(c) => c,
+        }
+    }
+
+    fn sign(&mut self, s: Sign, at: Rect, color: Color) {
+        let px = at.w.min(at.h).round();
+        let own = id(&format!("{}.{}", self.th.signs, parts::sign_name(s)));
+        let at = at.anchor(px, px, 0.5, 0.5).snapped();
+        if self.art.known.contains_key(&own) {
+            return self.out.picture(own, at, 0.0, [255, 255, 255, color[3]]);
+        }
+        let pic = self.art.sign(s, px);
+        self.out.picture(pic, at, 0.0, color);
+    }
+
+    fn picture(&mut self, pic: Pic, at: Rect, fit: Fit, radius: f32, tint: Color) {
+        let Some(&(w, h, since)) = self.art.known.get(&pic) else {
+            // its place is kept
+            self.art.want(pic);
+            let c = faded(self.th.look(Plate::Groove).fill, 0.35);
+            return self.out.fill(at, radius, c);
+        };
+        let t = if self.th.quick > 0.0 { ((self.now - since) as f32 / (2.0 * self.th.quick)).clamp(0.0, 1.0) } else { 1.0 };
+        if t < 1.0 {
+            self.again = true;
+        }
+        let tint = faded(tint, t);
+        let k = (at.w / w.max(1.0), at.h / h.max(1.0));
+        if fit == Fit::Whole {
+            let k = k.0.min(k.1);
+            let r = at.anchor(w * k, h * k, 0.5, 0.5).snapped();
+            return self.out.picture(pic, r, radius, tint);
+        }
+        let k = k.0.max(k.1);
+        let (pw, ph) = ((at.w / (w * k)).min(1.0), (at.h / (h * k)).min(1.0));
+        let part = Rect::new((1.0 - pw) / 2.0, (1.0 - ph) / 2.0, pw, ph);
+        self.out.cmds.push(Cmd::Picture { pic, at, part, radius, tint });
+    }
+
+    // ---- items ----
+
+    fn at(&self, id: Id, index: usize) -> Vec<Here> {
+        self.here.iter().filter(|h| h.id == id && h.index == index && h.t > 0.0).copied().collect()
+    }
+
+    /// `row`: it is a row of this list, not something with an id of its own.
+    fn item(&mut self, t: &mut Tree, i: usize, dx: f32, mut dy: f32, mut ink: Ink, row: Option<(Id, usize)>) {
+        let it = &t.items[i];
+        if it.gone {
+            return;
+        }
+        let rect = it.rect.shift(dx, dy);
+        if !rect.grow(self.m.px(40.0)).overlaps(&self.clip, 0.0) && !it.is_window() {
+            return;
+        }
+        let mark = if row.is_some() { 0 } else { it.mark };
+        let own = matches!(it.node.kind, Kind::Rows(_) | Kind::Carousel { .. });
+        let (mut who, mut held) = (Vec::new(), None);
+        if mark != NONE && !own {
+            let (id, index) = row.unwrap_or((t.items[mark].node.id, 0));
+            who = self.at(id, index);
+            held = self.held.iter().find(|h| h.id == id && h.index == index).copied();
+            ink.since = who.iter().map(|h| h.since).reduce(f64::max);
+        }
+        let focus = who.iter().map(|h| h.t).fold(0.0, f32::max);
+        let faint = it.off && t.items.get(it.parent).is_none_or(|p| !p.off);
+        if faint {
+            self.out.push(State { alpha: self.th.off, ..State::default() });
+        }
+        // up with the focus, down when pressed
+        let depth = it.node.plate.map_or(0.0, |p| self.th.look(p).depth);
+        if held.is_some() {
+            dy += self.m.px(depth / 2.0);
+        } else if focus > 0.0 && it.node.plate.is_some() {
+            dy -= (self.th.lift * self.m.k * focus).round();
+        }
+        let rect = it.rect.shift(dx, dy);
+        let mut radius = self.m.px(8.0);
+        if let Some(p) = it.node.plate {
+            let at = if it.node.bleed { self.bled(rect) } else { rect };
+            let chosen = it.node.chosen;
+            let l = self.plate(at, p, focus, chosen, held.is_some_and(|h| h.part <= 0.0));
+            (ink.ink, ink.note) = (l.ink, l.note);
+            radius = (l.radius * self.m.k).min(rect.h / 2.0);
+        }
+        if let Some(h) = held
+            && h.part > 0.0
+        {
+            let part = Rect { w: rect.w * h.part.min(1.0), ..rect };
+            self.out.push(State { clip: Some(rect), clip_radius: radius, ..State::default() });
+            self.out.fill(part, 0.0, faded(self.th.accent, 0.55));
+            self.out.pop();
+        }
+        self.content(t, i, dx, dy, ink, focus);
+        if faint {
+            self.out.pop();
+        }
+        if !who.is_empty() {
+            let mut body = Rect { h: rect.h - self.m.px(depth), ..rect };
+            if matches!(t.items[i].node.kind, Kind::Field { .. }) {
+                // not around its button picture
+                body = t.items[i].inner().shift(dx, dy);
+            }
+            self.rings(body, radius, &who);
+        }
+    }
+
+    /// Over the rim of the screen where it touches the safe area.
+    fn bled(&self, r: Rect) -> Rect {
+        let (a, s) = (self.m.area, self.m.screen);
+        let x = if r.x <= a.x + 1.0 { s.x } else { r.x };
+        let y = if r.y <= a.y + 1.0 { s.y } else { r.y };
+        let right = if r.right() >= a.right() - 1.0 { s.right() } else { r.right() };
+        let bottom = if r.bottom() >= a.bottom() - 1.0 { s.bottom() } else { r.bottom() };
+        Rect::new(x, y, right - x, bottom - y)
+    }
+
+    fn kids(&mut self, t: &mut Tree, i: usize, dx: f32, dy: f32, ink: Ink) {
+        for k in t.items[i].kids.clone() {
+            self.item(t, k, dx, dy, ink, None);
+        }
+    }
+
+    /// Something in a window: clipped, and the clip is known to what is in it.
+    fn within(&mut self, view: Rect, f: impl FnOnce(&mut Self)) {
+        let before = (self.clip, self.sideways);
+        self.clip = before.0.cut(&view);
+        // rings of the first and last row need a little more
+        self.out.clip(self.clip);
+        f(self);
+        self.out.pop();
+        (self.clip, self.sideways) = before;
+    }
+
+    fn content(&mut self, t: &mut Tree, i: usize, dx: f32, dy: f32, ink: Ink, focus: f32) {
+        let m = self.m;
+        let it = &t.items[i];
+        let inner = it.inner().shift(dx, dy);
+        let kid = it.node.id;
+        let offset = self.scrolls.get(&kid).map_or((0.0, 0.0), |s| (s.at.0.round(), s.at.1.round()));
+        if let (Some(a), false) = (it.node.key, matches!(it.node.kind, Kind::Choice { .. }))
+            && let Some((pic, w, h)) = self.art.hint(a, self.typing, m.hint, self.th.dark_hints)
+        {
+            let slot = Rect::new(inner.right() + m.px(10.0), inner.y, m.hint, inner.h);
+            let k = (slot.w / w).min(1.0);
+            if t.only_sign(i) {
+                let (r, d) = (it.rect.shift(dx, dy), m.hint);
+                let corner = Rect::new(r.right() - d * 0.7, r.bottom() - d * 0.7, d, d);
+                self.late.clip(self.clip);
+                self.late.picture(pic, corner.anchor(w * k, h * k, 0.5, 0.5).snapped(), 0.0, WHITE);
+                self.late.pop();
+            } else {
+                self.out.picture(pic, slot.anchor(w * k, h * k, 0.5, 0.5).snapped(), 0.0, WHITE);
+            }
+        }
+        match &it.node.kind {
+            Kind::Text(x) => {
+                let color = self.tone(x.tone, ink);
+                if let Some(l) = it.laid.clone() {
+                    let (text, align, role) = (x.text.clone(), x.align, x.role);
+                    self.show(&text, &l, inner, align, color, role, ink.since);
+                }
+            }
+            Kind::Picture { pic, fit, tint, radius } => {
+                let (pic, fit, tint, r) = (*pic, *fit, self.tone(*tint, ink), m.px(*radius));
+                self.picture(pic, inner, fit, r, tint);
+            }
+            Kind::Sign(s, tone) => {
+                let (s, c) = (*s, self.tone(*tone, ink));
+                self.sign(s, inner, c);
+            }
+            Kind::Disc { color, text } => {
+                let (c, text) = (*color, text.clone());
+                let d = inner.w.min(inner.h);
+                let at = inner.anchor(d, d, 0.5, 0.5).snapped();
+                // a rim, so that a dark colour stands out from a dark ground
+                let on = ink_on(c);
+                self.out.fill(at.grow(1.5), d, [on[0], on[1], on[2], 130]);
+                self.out.fill(at, d, c);
+                self.words(&text, Role::Label, at, 0.5, on, 1);
+            }
+            Kind::Progress(p) => {
+                let p = p.clamp(0.0, 1.0);
+                let h = inner.h.min(m.px(14.0));
+                let at = inner.anchor(inner.w, h, 0.5, 0.5).snapped();
+                self.groove(at, at.x + at.w * p);
+            }
+            Kind::Switch(on) => {
+                let on = *on;
+                let at = parts::switch(it, m).shift(dx, dy);
+                self.switch(at, on);
+            }
+            Kind::Slider { v, from, to, step, unit } => {
+                let part = if to > from { ((v - from) / (to - from)).clamp(0.0, 1.0) } else { 0.0 };
+                let track = parts::track(it, m).shift(dx, dy);
+                let digits = if step.fract() == 0.0 { 0 } else { 1 };
+                let text: Rc<str> = format!("{v:.digits$}{unit}").into();
+                let numbered = !unit.is_empty();
+                let x = track.x + track.w * part;
+                let d = m.px(38.0);
+                self.groove(track.grow(0.0), x);
+                self.plate(Rect::new(x - d / 2.0, track.center().1 - d / 2.0, d, d).snapped(), Plate::Knob, 0.0, false, false);
+                if numbered {
+                    let w = m.px(104.0);
+                    self.words(&text, Role::Table, Rect::new(inner.right() - w, inner.y, w, inner.h), 1.0, ink.ink, 1);
+                }
+            }
+            Kind::Choice { .. } => self.choice(t, i, dx, dy),
+            Kind::Field { .. } => self.field(t, i, inner, focus),
+            Kind::Keys { chords, pad, waiting } => {
+                let (chords, pad, waiting) = (chords.clone(), *pad, waiting.clone());
+                if let Some(w) = waiting {
+                    return self.words(&w, Role::Body, inner, 1.0, ink.ink, 1);
+                }
+                let mut x = inner.right();
+                for c in chords.iter().rev() {
+                    let (pic, w, h) = self.art.keys(c, pad, m.hint, self.th.dark_hints);
+                    let k = ((x - inner.x) / w).min(1.0);
+                    if k < 0.4 {
+                        break;
+                    }
+                    x -= w * k;
+                    self.out.picture(pic, Rect::new(x, inner.y + (inner.h - h * k) / 2.0, w * k, h * k).snapped(), 0.0, WHITE);
+                    x -= m.px(16.0);
+                }
+                if chords.is_empty() {
+                    self.words(&Rc::from("–"), Role::Body, inner, 1.0, ink.note, 1);
+                }
+            }
+            Kind::Explain { lines } => {
+                let (text, lines) = (self.help.clone(), *lines);
+                if !text.is_empty() {
+                    let l = self.fonts.lay(&text, false, &m.styles[Role::Body as usize], inner.w, lines);
+                    let l = if l.fits { l } else { self.fonts.lay(&text, false, &m.styles[Role::Note as usize], inner.w, lines) };
+                    self.unexplained = !l.fits;
+                    if l.fits {
+                        self.show(&text, &l, inner, 0.0, ink.ink, Role::Body, ink.since);
+                    }
+                }
+            }
+            Kind::Hint { action, text } => {
+                let (a, text, color) = (*action, text.clone(), self.tone(text.tone, ink));
+                if let Some((pic, w, h)) = self.art.hint(a, self.typing, m.hint, self.th.dark_hints) {
+                    let room = crate::tree::hint_room(m) * 1.6 - m.px(10.0);
+                    let k = (room / w).min(1.0);
+                    // next to its word
+                    let x = inner.x + room - w * k;
+                    self.out.picture(pic, Rect::new(x, inner.y + (inner.h - h * k) / 2.0, w * k, h * k).snapped(), 0.0, WHITE);
+                    let at = Rect::new(inner.x + room + m.px(10.0), inner.y, inner.w - room - m.px(10.0), inner.h);
+                    self.words(&text.text, text.role, at, 0.0, color, 1);
+                }
+            }
+            Kind::Scroll { .. } => {
+                let view = it.view.shift(dx, dy);
+                self.within(view, |p| p.kids(t, i, dx - offset.0, dy - offset.1, ink));
+                self.bar(t, i, dx, dy, offset.1);
+                self.outside(t, i, view, offset.1);
+            }
+            Kind::Table(_) => {
+                let view = it.view.shift(dx, dy);
+                let kids = it.kids.clone();
+                self.item(t, kids[0], dx, dy, ink, None);
+                self.within(view, |p| {
+                    for k in &kids[1..] {
+                        p.item(t, *k, dx, dy - offset.1, ink, None);
+                    }
+                });
+                self.bar(t, i, dx, dy, offset.1);
+                self.outside(t, i, view, offset.1);
+            }
+            Kind::Places(p) => {
+                let (pic, view, size) = (p.pic, it.view.shift(dx, dy), it.size);
+                let points: Vec<(f32, f32)> = p.at.clone();
+                let kids = it.kids.clone();
+                self.within(view, |p| {
+                    p.sideways = true;
+                    let whole = Rect::new(view.x - offset.0, view.y - offset.1, size.0, size.1);
+                    if let Some(pic) = pic {
+                        p.picture(pic, whole, Fit::Cover, 0.0, WHITE);
+                    }
+                    // a thread to where it belongs, if it was pushed away
+                    for (k, (u, v)) in kids.iter().zip(points) {
+                        let (x, y) = (whole.x + u * whole.w, whole.y + v * whole.h);
+                        let r = t.items[*k].rect.shift(dx - offset.0, dy - offset.1);
+                        if !r.grow(m.px(4.0)).contains(x, y) {
+                            let d = m.px(14.0);
+                            p.out.fill(Rect::new(x - d / 2.0, y - d / 2.0, d, d), d, p.th.ring_edge);
+                        }
+                    }
+                    p.kids(t, i, dx - offset.0, dy - offset.1, ink);
+                });
+            }
+            Kind::Rows(_) => self.rows(t, i, dx, dy, ink, offset.1),
+            Kind::Carousel { .. } => self.carousel(t, i, inner, ink),
+            Kind::Row { .. } | Kind::Column | Kind::Stack | Kind::Grid { .. } => self.kids(t, i, dx, dy, ink),
+            Kind::Space => {}
+        }
+    }
+
+    // ---- controls ----
+
+    /// A way with its filled part up to `x`.
+    fn groove(&mut self, at: Rect, x: f32) {
+        self.plate(at, Plate::Groove, 0.0, false, false);
+        if x > at.x + 1.0 {
+            self.plate(Rect { w: x - at.x, ..at }, Plate::Level, 0.0, false, false);
+        }
+    }
+
+    fn switch(&mut self, at: Rect, on: bool) {
+        self.plate(at, if on { Plate::Level } else { Plate::Groove }, 0.0, false, false);
+        let rim = self.m.px(4.0);
+        let d = at.h - 2.0 * rim;
+        let x = if on { at.right() - rim - d } else { at.x + rim };
+        let knob = Rect::new(x, at.y + rim, d, d).snapped();
+        let l = self.plate(knob, Plate::Knob, 0.0, false, false);
+        // not by colour alone
+        let s = if on { Sign::Check } else { Sign::Cross };
+        self.sign(s, knob.grow(-d * 0.2), if on { l.ink } else { faded(l.ink, 0.6) });
+    }
+
+    fn choice(&mut self, t: &Tree, i: usize, dx: f32, dy: f32) {
+        let m = self.m;
+        let it = &t.items[i];
+        let Kind::Choice { names, at, tabs, .. } = &it.node.kind else { return };
+        let body = parts::choice_box(it, m).shift(dx, dy);
+        let hints = match (*tabs, it.node.key) {
+            (true, _) => [Some(Action::PreviousTab), Some(Action::NextTab)],
+            (_, k) => [None, k],
+        };
+        for (n, a) in hints.into_iter().enumerate() {
+            if let Some(a) = a
+                && let Some((pic, w, h)) = self.art.hint(a, self.typing, m.hint, self.th.dark_hints)
+            {
+                let k = (m.hint / w).min(1.0);
+                let x = if n == 0 { body.x - m.px(10.0) - w * k } else { body.right() + m.px(10.0) };
+                self.out.picture(pic, Rect::new(x, body.y + (body.h - h * k) / 2.0, w * k, h * k).snapped(), 0.0, WHITE);
+            }
+        }
+        let l = self.plate(body, Plate::Strip, 0.0, false, false);
+        if !it.parts.is_empty() {
+            for (n, name) in names.iter().enumerate() {
+                let r = parts::option(it, self.th, m, n).shift(dx, dy);
+                let l = self.plate(r, Plate::Tab, 0.0, n == *at, false);
+                let pad = m.px(8.0);
+                self.words(name, Role::Label, r.inset(Sides::of(pad, 0.0)), 0.5, l.ink, 1);
+            }
+            return;
+        }
+        let (left, right) = parts::arrows(it, m);
+        let d = m.px(30.0);
+        for (s, r) in [(Sign::Left, left), (Sign::Right, right)] {
+            self.sign(s, r.shift(dx, dy).anchor(d, d, 0.5, 0.5), l.ink);
+        }
+        if let Some(n) = names.get(*at) {
+            let r = Rect::new(left.right(), body.y, right.x - left.right(), body.h);
+            self.words(n, Role::Label, Rect { x: r.x + dx, ..r }, 0.5, l.ink, 1);
+        }
+    }
+
+    fn field(&mut self, t: &Tree, i: usize, inner: Rect, focus: f32) {
+        let m = self.m;
+        let it = &t.items[i];
+        let Kind::Field { text, hint, secret, .. } = &it.node.kind else { return };
+        let l = self.plate(inner, Plate::Field, focus * 0.0, false, false);
+        let pad = m.px(l.pad_x);
+        let typed = self.typed.iter().find(|x| x.id == it.node.id).cloned();
+        let sign = it.node.key == Some(Action::Search);
+        let mut at = inner.inset(Sides::of(pad, 0.0));
+        if sign {
+            let d = m.px(30.0);
+            self.sign(Sign::Search, Rect::new(at.x, at.y, d, at.h).anchor(d, d, 0.5, 0.5), l.note);
+            at = at.inset(Sides { left: d + m.px(10.0), ..Sides::default() });
+        }
+        let shown = |s: &str| if *secret { "•".repeat(s.chars().count()) } else { s.to_string() };
+        let Some(x) = typed else {
+            let empty = text.is_empty();
+            let (s, c): (Rc<str>, Color) = if empty { (hint.clone(), l.note) } else { (shown(text).into(), l.ink) };
+            let laid = self.fonts.lay(&s, false, &m.styles[Role::Body as usize], at.w, 1);
+            return self.show(&s, &laid, at, 0.0, c, Role::Body, None);
+        };
+        if !x.board {
+            let r = parts::board(it, m).shift(inner.x - it.inner().x, inner.y - it.inner().y);
+            let d = m.px(36.0);
+            self.sign(Sign::Keyboard, r.anchor(d, d, 0.5, 0.5), l.note);
+            at.w = (r.x - at.x).max(0.0);
+        }
+        self.typing_in(&shown(&x.text), x.caret, at, l.ink);
+    }
+
+    /// Text with a caret, moved so that the caret is seen.
+    pub fn typing_in(&mut self, text: &str, caret: usize, at: Rect, ink: Color) {
+        let m = self.m;
+        let s = m.styles[Role::Body as usize];
+        let s = crate::text::Style { min: s.size, ..s };
+        let head: String = text.chars().take(caret).collect();
+        // without the last space the width would be wrong
+        let x = self.fonts.width(&head, false, &s);
+        let laid = self.fonts.lay(&Rc::from(text), false, &s, f32::INFINITY, 1);
+        let thick = m.px(3.0).max(2.0);
+        let dx = (x + thick + m.px(6.0) - at.w).max(0.0);
+        self.out.clip(at);
+        self.lay_down(&laid, Rect { x: at.x - dx, w: laid.w, ..at }, 0.0, 0.5, ink, Role::Body);
+        if self.calm || self.now.rem_euclid(1.0) < 0.6 {
+            let h = (s.size * 1.15).round();
+            self.out.fill(Rect::new(at.x - dx + x, at.y + (at.h - h) / 2.0, thick, h).snapped(), 0.0, ink);
+        }
+        self.out.pop();
+        self.again |= !self.calm;
+    }
+
+    // ---- windows ----
+
+    fn bar(&mut self, t: &Tree, i: usize, dx: f32, dy: f32, at: f32) {
+        if let Some((rail, grip)) = parts::bar(&t.items[i], at, self.m) {
+            self.plate(rail.shift(dx, dy).snapped(), Plate::Rail, 0.0, false, false);
+            self.plate(grip.shift(dx, dy).snapped(), Plate::Grip, 0.0, false, false);
+        }
+    }
+
+    /// Where the others are who cannot be seen in this window.
+    fn outside(&mut self, t: &Tree, i: usize, view: Rect, at: f32) {
+        if !self.several {
+            return;
+        }
+        let it = &t.items[i];
+        let (mut up, mut down) = (Vec::new(), Vec::new());
+        for h in &self.here {
+            let y = if h.id == it.node.id {
+                Some((h.index / it.cols.max(1)) as f32 * it.step.1 + it.step.1 / 2.0)
+            } else {
+                t.find(h.id).filter(|j| t.items[*j].window == i).map(|j| t.items[t.items[j].target].rect.center().1 - it.view.y)
+            };
+            match y {
+                Some(y) if y < at => up.push(h.seat),
+                Some(y) if y > at + it.view.h => down.push(h.seat),
+                _ => {}
+            }
+        }
+        let d = self.m.px(34.0).max(self.m.styles[Role::Note as usize].min + self.m.px(8.0));
+        for (list, y) in [(up, view.y), (down, view.bottom() - d)] {
+            for (n, seat) in list.into_iter().enumerate() {
+                self.seat_badge(Rect::new(view.right() - d * (1.6 + n as f32), y, d, d), seat);
+            }
+        }
+    }
+
+    fn rows(&mut self, t: &mut Tree, i: usize, dx: f32, dy: f32, ink: Ink, at: f32) {
+        let it = &t.items[i];
+        let Kind::Rows(r) = &it.node.kind else { return };
+        let (make, count, letters) = (r.row.clone(), r.count, r.letters.clone());
+        let (view, cols, step, list) = (it.view.shift(dx, dy), it.cols.max(1), it.step, it.node.id);
+        let gap = it.node.gap.map_or(self.m.gap, |g| self.m.px(g));
+        let first = ((at - gap) / step.1).max(0.0) as usize * cols;
+        let last = (((at + view.h) / step.1).ceil().max(0.0) as usize * cols).min(count);
+        let mut kept = std::mem::take(&mut t.items[i].rows);
+        if kept.len() > 400 {
+            kept.retain(|n, _| (first..last).contains(n));
+        }
+        self.within(view, |p| {
+            for n in first..last {
+                let tree = kept.entry(n).or_insert_with(|| {
+                    let mut tree = Tree::new(make(n));
+                    let room = Rect::new(0.0, 0.0, step.0 - gap, step.1 - gap);
+                    Lay { t: &mut tree, fonts: p.fonts, th: p.th, m: p.m }.run(room);
+                    tree
+                });
+                let x = view.x + (n % cols) as f32 * step.0;
+                let y = view.y + (n / cols) as f32 * step.1 - at;
+                p.item(tree, 0, x.round(), y.round(), ink, Some((list, n)));
+            }
+        });
+        t.items[i].rows = kept;
+        self.bar(t, i, dx, dy, at);
+        self.outside(t, i, view, at);
+        if letters.len() > 1 {
+            let strip = parts::strip(&t.items[i], self.m).shift(dx, dy);
+            self.letters(strip, &letters, first, last);
+        }
+    }
+
+    /// First letters from top to bottom; those in view are marked.
+    fn letters(&mut self, at: Rect, of: &[(char, usize)], first: usize, last: usize) {
+        let s = self.m.styles[Role::Note as usize];
+        let h = (s.min * 1.25).max(at.h / of.len() as f32);
+        let room = ((at.h / h) as usize).max(1);
+        // not enough room: every second, third … letter
+        let every = of.len().div_ceil(room);
+        let l = self.th.look(Plate::Panel);
+        let (ink, strong) = (l.note, self.th.accent);
+        for (n, group) in of.chunks(every).enumerate() {
+            let end = of.get((n + 1) * every).map_or(usize::MAX, |x| x.1);
+            let here = group[0].1 < last && end > first;
+            let y = at.y + n as f32 * at.h / of.len().div_ceil(every) as f32;
+            let r = Rect::new(at.x, y, at.w, at.h / of.len().div_ceil(every) as f32);
+            let text: Rc<str> = group[0].0.to_string().into();
+            let style = crate::text::Style { size: s.min, ..s };
+            let laid = self.fonts.lay(&text, false, &style, r.w, 1);
+            self.lay_down(&laid, r, 0.5, 0.5, if here { strong } else { ink }, Role::Note);
+        }
+    }
+
+    fn carousel(&mut self, t: &Tree, i: usize, inner: Rect, ink: Ink) {
+        let m = self.m;
+        let it = &t.items[i];
+        let Kind::Carousel { stops, at } = &it.node.kind else { return };
+        let who = self.at(it.node.id, 0);
+        let pos = self.slides.entry(it.node.id).or_insert(*at as f32);
+        let way = *at as f32 - *pos;
+        *pos = if self.calm || way.abs() < 0.004 { *at as f32 } else { *pos + way * (1.0 - (-self.dt * 14.0).exp()) };
+        self.again |= *pos != *at as f32;
+        let pos = *pos;
+        let (left, right) = parts::arrows(it, m);
+        let (left, right) = (left.shift(inner.x - it.inner().x, inner.y - it.inner().y), right.shift(inner.x - it.inner().x, inner.y - it.inner().y));
+        let h = inner.h - m.px(16.0);
+        let w = (h * 1.25).min(inner.w - 2.0 * left.w);
+        let names = m.styles[Role::Label as usize];
+        let notes = m.styles[Role::Note as usize];
+        let (name_h, note_h) = ((names.size * names.line).ceil(), (notes.size * notes.line).ceil());
+        let mut order: Vec<usize> = (0..stops.len()).filter(|n| (*n as f32 - pos).abs() < 3.5).collect();
+        order.sort_by(|a, b| (*b as f32 - pos).abs().total_cmp(&(*a as f32 - pos).abs()));
+        self.within(inner.grow(m.px(12.0)), |p| {
+            for n in order {
+                let off = n as f32 - pos;
+                let k = (1.0 - 0.16 * off.abs()).max(0.55);
+                let card = Rect::new(0.0, 0.0, w, h);
+                // side by side, the smaller ones closer together
+                let (near, far) = (off.abs().min(1.0), (off.abs() - 1.0).max(0.0));
+                let away = near * (w * 0.92 + m.px(14.0)) + far * (w * 0.76 + m.px(14.0));
+                let x = inner.center().0 + away * off.signum() - w * k / 2.0;
+                let y = inner.center().1 - h * k / 2.0;
+                p.out.push(State { scale: k, dx: x.round(), dy: y.round(), alpha: (1.0 - 0.28 * off.abs()).max(0.0), ..State::default() });
+                let front = off.abs() < 0.5;
+                let clip = std::mem::replace(&mut p.clip, card.grow(1e5));
+                let focus = if front { who.iter().map(|h| h.t).fold(0.0, f32::max) } else { 0.0 };
+                let l = p.plate(card, Plate::Card, focus, false, false);
+                let body = card.inset(Sides::of(m.px(l.pad_x), m.px(l.pad_y)));
+                let pic = Rect { h: (body.h - name_h - note_h).max(0.0), ..body };
+                if let Some(x) = stops[n].pic {
+                    p.picture(x, pic, Fit::Cover, 0.0, WHITE);
+                }
+                let texts = p.texts.len();
+                p.words(&stops[n].title, Role::Label, Rect { y: pic.bottom(), h: name_h, ..body }, 0.5, l.ink, 1);
+                p.words(&stops[n].note, Role::Note, Rect { y: pic.bottom() + name_h, h: note_h, ..body }, 0.5, l.note, 1);
+                // in the coordinates of a card that lies behind others
+                p.texts.truncate(texts);
+                p.clip = clip;
+                p.out.pop();
+            }
+        });
+        let d = m.px(44.0);
+        for (s, r, there) in [(Sign::Left, left, *at > 0), (Sign::Right, right, *at + 1 < stops.len())] {
+            let c = r.anchor(d * 1.4, d * 1.4, 0.5, 0.5);
+            if there {
+                let l = self.plate(c, Plate::Button, 0.0, false, false);
+                self.sign(s, c.grow(-d * 0.3), l.ink);
+            }
+        }
+        let _ = ink;
+        let radius = m.px(self.th.look(Plate::Card).radius);
+        self.rings(Rect::new(inner.center().0 - w / 2.0, inner.center().1 - h / 2.0, w, h).snapped(), radius, &who);
+    }
+}

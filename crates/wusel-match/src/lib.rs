@@ -7,16 +7,24 @@
 //! Adding a game: a variant in `Part` and in [`Order`], a number in
 //! [`GameId`], its files in [`Rulebook`], and an arm wherever the compiler asks.
 //! So far one game plays alone; matches between games come later.
+//!
+//! Adding a computer player: see [`ai`].
 
+pub mod ai;
 pub mod files;
+pub mod options;
 pub mod setup;
 
+use ai::Computer;
 use serde::{Deserialize, Serialize};
+use setup::{S2_NATIONS, S3_PEOPLES, Tribe};
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
 use wusel_game::rules::Rules;
-use wusel_s2::{State as S2, commands::Command as S2Command};
-use wusel_s3::{command::Command as S3Command, state::State as S3};
+use wusel_s2::{State as S2, commands::Command as S2Command, notes::Note as S2Note};
+use wusel_s3::{command::Command as S3Command, notify::Notice as S3Note, state::State as S3};
+pub use wusel_stats::Changes;
 
 /// The games, by the number that files and network messages use for them.
 /// Never change a number.
@@ -59,6 +67,9 @@ pub enum Order {
     S4(S4Command),
     S2(S2Command),
     S3(S3Command),
+    /// The game itself only: a computer player takes a seat, or leaves it to
+    /// people.
+    Computer { player: u8, computer: Option<Computer> },
 }
 
 impl From<S4Command> for Order {
@@ -87,9 +98,26 @@ pub struct Rulebook {
     pub s4: Option<Arc<Rules>>,
 }
 
+/// The changed numbers of buildings and units by game, as far as there are any.
+pub type AllChanges = BTreeMap<GameId, Changes>;
+
+/// The rules of Settlers IV with exactly these numbers changed, whatever
+/// `rules` had changed before.
+pub fn changed_rules(rules: &Arc<Rules>, changes: &Changes) -> Arc<Rules> {
+    if rules.changes == *changes { rules.clone() } else { Arc::new(rules.with_changes(changes)) }
+}
+
 impl From<Arc<Rules>> for Rulebook {
     fn from(r: Arc<Rules>) -> Rulebook {
         Rulebook { s4: Some(r) }
+    }
+}
+
+impl Rulebook {
+    /// The rules of Settlers IV for a match with these changes.
+    fn s4_with(&self, changes: Option<&Changes>) -> Result<Arc<Rules>, String> {
+        let rules = self.s4.as_ref().ok_or("the files of Settlers IV are missing")?;
+        Ok(changed_rules(rules, changes.unwrap_or(&Changes::default())))
     }
 }
 
@@ -101,6 +129,41 @@ pub struct Match {
     /// Everybody's colour, a number of [`setup::COLORS`]; empty: by player
     /// number. No rule asks for it.
     colors: Vec<u8>,
+    /// The computer players that give orders like people do, by player.
+    computers: Vec<Option<Computer>>,
+    /// The numbers it is played with where they are not the original ones:
+    /// fixed when it begins, the same on every machine.
+    changes: AllChanges,
+    s2_news: News<S2Note>,
+    s3_news: News<S3Note>,
+}
+
+/// What has happened in the last [`NEWS_TICKS`] ticks, with the tick. Never
+/// saved, never part of the hash.
+type News<T> = VecDeque<(u32, T)>;
+
+/// How long a match remembers its news: about five seconds.
+pub const NEWS_TICKS: u32 = 100;
+
+fn add_news<T>(news: &mut News<T>, tick: u32, more: Vec<T>) {
+    news.extend(more.into_iter().map(|n| (tick, n)));
+    while news.front().is_some_and(|(t, _)| t + NEWS_TICKS <= tick) {
+        news.pop_front();
+    }
+}
+
+/// What belongs to a match besides the state of its games.
+#[derive(Serialize, Deserialize)]
+struct Extras {
+    colors: Vec<u8>,
+    computers: Vec<Option<Computer>>,
+    changes: AllChanges,
+}
+
+impl Extras {
+    fn read(bytes: &[u8]) -> Result<Extras, String> {
+        bincode::deserialize(bytes).map_err(|e| format!("reading the players: {e}"))
+    }
 }
 
 #[derive(Clone)]
@@ -110,21 +173,37 @@ enum Part {
     S3(Box<S3>),
 }
 
+impl From<Part> for Match {
+    fn from(part: Part) -> Match {
+        Match {
+            part,
+            colors: Vec::new(),
+            computers: Vec::new(),
+            changes: AllChanges::new(),
+            s2_news: News::new(),
+            s3_news: News::new(),
+        }
+    }
+}
+
 impl From<Game> for Match {
     fn from(g: Game) -> Match {
-        Match { part: Part::S4(Box::new(g)), colors: Vec::new() }
+        let changes = g.rules().changes.clone();
+        let mut m: Match = Part::S4(Box::new(g)).into();
+        m.note_changes(GameId::S4, changes);
+        m
     }
 }
 
 impl From<S2> for Match {
     fn from(g: S2) -> Match {
-        Match { part: Part::S2(Box::new(g)), colors: Vec::new() }
+        Part::S2(Box::new(g)).into()
     }
 }
 
 impl From<S3> for Match {
     fn from(g: S3) -> Match {
-        Match { part: Part::S3(Box::new(g)), colors: Vec::new() }
+        Part::S3(Box::new(g)).into()
     }
 }
 
@@ -154,9 +233,11 @@ impl Match {
         if let Part::S2(g) = &self.part { Some(g) } else { None }
     }
 
-    /// To take its notes; everything else would be seen by this machine only.
-    pub fn s2_mut(&mut self) -> Option<&mut S2> {
-        if let Part::S2(g) = &mut self.part { Some(g) } else { None }
+    /// What has happened in Settlers II after a tick: for the picture, the
+    /// sound, the messages and the computer players. Only the last
+    /// [`NEWS_TICKS`] ticks are known.
+    pub fn s2_news(&self, after: u32) -> impl Iterator<Item = &S2Note> {
+        self.s2_news.iter().filter(move |(tick, _)| *tick > after).map(|(_, note)| note)
     }
 
     /// The Settlers III part.
@@ -164,9 +245,9 @@ impl Match {
         if let Part::S3(g) = &self.part { Some(g) } else { None }
     }
 
-    /// To take its notices; everything else would be seen by this machine only.
-    pub fn s3_mut(&mut self) -> Option<&mut S3> {
-        if let Part::S3(g) = &mut self.part { Some(g) } else { None }
+    /// The same for Settlers III.
+    pub fn s3_news(&self, after: u32) -> impl Iterator<Item = &S3Note> {
+        self.s3_news.iter().filter(move |(tick, _)| *tick > after).map(|(_, note)| note)
     }
 
     /// The games that take part.
@@ -187,6 +268,21 @@ impl Match {
     /// In the order of the players.
     pub fn set_colors(&mut self, colors: Vec<u8>) {
         self.colors = colors;
+    }
+
+    /// The numbers of a game that are changed in this match, for its whole
+    /// length. (The rules of the running game have them applied already.)
+    pub fn changes(&self, game: GameId) -> &Changes {
+        static NONE: Changes = Changes(BTreeMap::new());
+        self.changes.get(&game).unwrap_or(&NONE)
+    }
+
+    /// Remember which changes the rules of `game` were made with.
+    fn note_changes(&mut self, game: GameId, changes: Changes) {
+        self.changes.remove(&game);
+        if !changes.is_empty() {
+            self.changes.insert(game, changes);
+        }
     }
 
     /// Ticks since the match began.
@@ -211,6 +307,14 @@ impl Match {
     /// rules forbid does nothing, on every machine alike; so do orders for
     /// another game.
     pub fn step(&mut self, orders: &[(u8, Order)]) {
+        for (issuer, order) in orders {
+            match order {
+                Order::Computer { player, computer } if *issuer == 0 => self.set_computer(*player, computer.clone()),
+                // the game's own way to say it
+                Order::S4(S4Command::SetAi { player, .. }) if *issuer == 0 => self.set_guest_computer(*player, None),
+                _ => {}
+            }
+        }
         match &mut self.part {
             Part::S4(g) => {
                 let own = |(p, o): &(u8, Order)| if let Order::S4(c) = o { Some((*p, c.clone())) } else { None };
@@ -225,6 +329,7 @@ impl Match {
                     }
                 }
                 g.step();
+                add_news(&mut self.s2_news, g.now(), g.take_notes());
             }
             Part::S3(g) => {
                 for (p, o) in orders {
@@ -237,6 +342,7 @@ impl Match {
                 for _ in 0..S3_STEPS {
                     g.step();
                 }
+                add_news(&mut self.s3_news, g.now / S3_MS, g.take_notices());
             }
         }
     }
@@ -251,31 +357,71 @@ impl Match {
         n as u8
     }
 
-    /// The computer's level (1–3) if it plays for `player`, else 0.
+    /// What a player plays.
+    pub fn tribe(&self, player: u8) -> Tribe {
+        let at = usize::from(player).wrapping_sub(1);
+        let (game, number) = match &self.part {
+            Part::S4(g) => (GameId::S4, Some(g.tribe_of(player))),
+            Part::S2(g) => {
+                let nation = g.players.get(at).map(|p| p.nation);
+                (GameId::S2, S2_NATIONS.iter().position(|n| Some(*n) == nation).map(|i| i as u8))
+            }
+            Part::S3(g) => {
+                let people = g.players.get(at).map(|p| p.people);
+                (GameId::S3, S3_PEOPLES.iter().position(|n| Some(*n) == people).map(|i| i as u8))
+            }
+        };
+        Tribe { game, number: number.unwrap_or_default() }
+    }
+
+    /// The computer player on a seat; `None`: people play there, or nobody.
+    pub fn computer(&self, player: u8) -> Option<Computer> {
+        self.guest_computer(player).cloned().or_else(|| match &self.part {
+            Part::S4(g) if g.ai_level(player) > 0 => Some(Computer::new(ai::S4_OWN, g.ai_level(player))),
+            _ => None,
+        })
+    }
+
+    /// Its level, 0 for people.
     pub fn ai_level(&self, player: u8) -> u8 {
-        match &self.part {
-            Part::S4(g) => g.ai_level(player),
-            Part::S2(_) | Part::S3(_) => 0,
+        self.computer(player).map_or(0, |c| c.level)
+    }
+
+    /// The computer player on a seat if it is not part of the rules, but
+    /// somebody has to run it (see [`ai::Crew`]).
+    pub fn guest_computer(&self, player: u8) -> Option<&Computer> {
+        self.computers.get(usize::from(player).checked_sub(1)?)?.as_ref()
+    }
+
+    fn set_guest_computer(&mut self, player: u8, computer: Option<Computer>) {
+        let Some(at) = usize::from(player).checked_sub(1).filter(|&at| at < usize::from(self.players())) else { return };
+        if self.computers.len() <= at && computer.is_some() {
+            self.computers.resize(at + 1, None);
+        }
+        if let Some(c) = self.computers.get_mut(at) {
+            *c = computer;
         }
     }
 
-    /// Let the computer play for `player` (level 1–3) or a person (0),
-    /// before the match runs; afterwards it takes an order ([`Match::ai_order`]).
-    pub fn set_ai(&mut self, player: u8, level: u8) {
-        match &mut self.part {
-            Part::S4(g) => g.set_ai(player, level),
-            // their computer players are still to come
-            Part::S2(_) | Part::S3(_) => {}
+    /// Let a computer player have a seat, or give it to people (`None`),
+    /// before the match runs. Afterwards it takes an [`Order::Computer`].
+    pub fn set_computer(&mut self, player: u8, computer: Option<Computer>) {
+        let own = computer.as_ref().filter(|c| c.ai == ai::S4_OWN).map(|c| c.level);
+        if let Part::S4(g) = &mut self.part {
+            g.set_ai(player, own.unwrap_or(0));
         }
+        self.set_guest_computer(player, computer.filter(|_| own.is_none()));
     }
 
-    /// The order that lets the computer play for `player` (level 1–3) or
-    /// gives the seat back to a person (0).
-    pub fn ai_order(&self, player: u8, level: u8) -> Option<Order> {
-        match &self.part {
-            Part::S4(_) => Some(Order::S4(S4Command::SetAi { player, level })),
-            Part::S2(_) | Part::S3(_) => None,
-        }
+    /// The order for a seat whose people are gone: some computer player that
+    /// can plays on. (No order will do if there is none for the tribe.)
+    pub fn computer_takes(&self, player: u8) -> Order {
+        Order::Computer { player, computer: ai::stand_in(self.tribe(player)) }
+    }
+
+    /// The order that gives a seat back to people.
+    pub fn people_take(player: u8) -> Order {
+        Order::Computer { player, computer: None }
     }
 
     pub fn defeated(&self, player: u8) -> bool {
@@ -353,7 +499,7 @@ impl Match {
 
     /// The state for other machines and replays of this very version (for
     /// savegames see the client's `savegame`): the game's number, length and
-    /// state, then the colours.
+    /// state, then colours, computer players and changed numbers.
     pub fn to_bytes(&self) -> Vec<u8> {
         let (id, state) = match &self.part {
             Part::S4(g) => (GameId::S4, bincode::serialize(g).expect("serialize game")),
@@ -363,21 +509,49 @@ impl Match {
         let mut out = vec![id as u8];
         out.extend_from_slice(&(state.len() as u64).to_le_bytes());
         out.extend_from_slice(&state);
-        out.extend_from_slice(&self.colors);
+        out.extend(self.extras());
         out
+    }
+
+    /// Everything but the state of the games: colours, computer players and
+    /// changed numbers. (A savegame of Settlers IV has the game's state in its
+    /// own format.)
+    pub fn extras(&self) -> Vec<u8> {
+        let extras = Extras { colors: self.colors.clone(), computers: self.computers.clone(), changes: self.changes.clone() };
+        bincode::serialize(&extras).expect("serialize extras")
+    }
+
+    /// Give a match whose state was read by itself what [`Match::extras`] had.
+    /// Its rules get the changed numbers.
+    pub fn set_extras(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.add(Extras::read(bytes)?);
+        Ok(())
+    }
+
+    fn add(&mut self, extras: Extras) {
+        (self.colors, self.computers) = (extras.colors, extras.computers);
+        // (nobody relies on the length)
+        self.computers.truncate(usize::from(self.players()));
+        self.changes = extras.changes;
+        self.changes.retain(|_, c| !c.is_empty());
+        let changes = self.changes(GameId::S4).clone();
+        if let Part::S4(g) = &mut self.part {
+            let rules = g.rules();
+            if rules.changes != changes {
+                g.rebuild_derived(changed_rules(&rules, &changes));
+            }
+        }
     }
 
     pub fn from_bytes(b: &[u8], book: &Rulebook) -> Result<Match, String> {
         let (&id, r) = b.split_first().ok_or("the state is empty")?;
         let (len, r) = r.split_first_chunk::<8>().ok_or("the state is cut short")?;
         let len = usize::try_from(u64::from_le_bytes(*len)).map_err(|e| e.to_string())?;
-        let (state, colors) = r.split_at_checked(len).ok_or("the state is cut short")?;
-        if colors.len() > wusel_game::MAX_PLAYERS {
-            return Err("the state has too many colours".into());
-        }
+        let (state, extras) = r.split_at_checked(len).ok_or("the state is cut short")?;
+        let extras = Extras::read(extras)?;
         let mut m: Match = match GameId::from_number(id) {
             Some(GameId::S4) => {
-                let rules = book.s4.clone().ok_or("the files of Settlers IV are missing")?;
+                let rules = book.s4_with(extras.changes.get(&GameId::S4))?;
                 let mut g: Game = bincode::deserialize(state).map_err(|e| format!("reading the state: {e}"))?;
                 g.rebuild_derived(rules);
                 g.into()
@@ -387,7 +561,7 @@ impl Match {
             Some(game) => return Err(format!("this version cannot play {} yet", game.title())),
             None => return Err(format!("the match needs a game this version does not know ({id})")),
         };
-        m.colors = colors.to_vec();
+        m.add(extras);
         Ok(m)
     }
 }

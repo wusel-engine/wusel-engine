@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 /// Pile/role update interval.
 pub const PILE_TICKS: u32 = 31;
 /// Settler limit per player.
-const SETTLER_LIMIT: usize = 2500;
 
 /// Urgency score of a finished building's input pile, reproducing the
 /// original's 32-bit wrap-around.
@@ -102,7 +101,7 @@ impl Game {
         };
         let Kind::Pile(p) = &e.kind else { return };
         let (role, bld, good, space, avail) =
-            (p.role, p.building, p.good, p.has_space(), p.available());
+            (p.role, p.building, p.good, p.has_space(self.numbers().pile as u8), p.available());
         if role == PileRole::Anywhere && p.amount == 0 && p.coming == 0 && p.leaving == 0 {
             self.remove_pile(id);
             return;
@@ -389,7 +388,7 @@ impl Game {
             let Some(pp) = self.entities.pile(pin) else {
                 continue;
             };
-            if !pp.has_space() {
+            if !pp.has_space(self.numbers().pile as u8) {
                 continue;
             }
             let d = bp.dist(self.entities.get(src).unwrap().pos);
@@ -455,7 +454,7 @@ impl Game {
             let Some(pp) = self.entities.pile(pin) else {
                 continue;
             };
-            if !pp.has_space() {
+            if !pp.has_space(self.numbers().pile as u8) {
                 continue;
             }
             let d = bp.dist(self.entities.get(src).unwrap().pos);
@@ -467,7 +466,7 @@ impl Game {
         }
         open.sort_by_key(|&(score, i, _, _)| (std::cmp::Reverse(score), i));
         while !open.is_empty() {
-            open.retain(|&(_, _, _, pin)| self.entities.pile(pin).is_some_and(|p| p.has_space()));
+            open.retain(|&(_, _, _, pin)| self.entities.pile(pin).is_some_and(|p| p.has_space(self.numbers().pile as u8)));
             let left: Vec<Id> = open.iter().map(|x| x.2).collect();
             let allowed = self.choose_consumer(owner, g, &left);
             let pick = open.iter().position(|&(_, _, b, _)| {
@@ -666,11 +665,9 @@ impl Game {
         };
         if info.house_kind == house::RESIDENCE {
             if b.to_release > 0 {
-                let limit = if self.players.len() > 4 {
-                    10000 / self.players.len()
-                } else {
-                    SETTLER_LIMIT
-                } << self.tweaks.settler_limit.min(2);
+                // for more than four players the sum of four
+                let limit = self.numbers().settler_limit as usize * 4 / self.players.len().max(4);
+                let limit = limit << self.tweaks.settler_limit.min(2);
                 if self.settler_total(owner) < limit {
                     let door = at.offset(info.door.0, info.door.1);
                     if let Some(p) = self.free_cell_near(door) {
@@ -679,7 +676,7 @@ impl Game {
                         }
                     }
                 }
-                self.sched.register(id, 57);
+                self.sched.register(id, self.numbers().residence_ticks as u32);
             }
             return;
         }

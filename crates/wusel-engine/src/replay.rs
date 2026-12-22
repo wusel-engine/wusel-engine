@@ -839,9 +839,12 @@ impl Viewer {
             let p = i as u8 + 1;
             let level = game.ai_level(p);
             match c {
-                SeatChoice::Ai if level == 0 => game.set_ai(p, 2),
+                SeatChoice::Ai if level == 0 => {
+                    let computer = wusel_match::ai::stand_in(game.tribe(p));
+                    game.set_computer(p, computer);
+                }
                 SeatChoice::Ai => {}
-                _ if level > 0 => game.set_ai(p, 0),
+                _ if level > 0 => game.set_computer(p, None),
                 _ => {}
             }
             if c == SeatChoice::Open {

@@ -538,8 +538,9 @@ impl Game {
                     })
                     .sum()
             };
-            let d = (5 - count(self, DIGGER)).clamp(0, stock(self, good::SHOVEL));
-            let b = (5 - count(self, BUILDER)).clamp(0, stock(self, good::HAMMER));
+            let (diggers, builders) = (self.numbers().start_diggers as i16, self.numbers().start_builders as i16);
+            let d = (diggers - count(self, DIGGER)).clamp(0, stock(self, good::SHOVEL));
+            let b = (builders - count(self, BUILDER)).clamp(0, stock(self, good::HAMMER));
             self.players[pi].want_diggers = d;
             self.players[pi].want_builders = b;
         }
@@ -571,9 +572,10 @@ impl Game {
 
     /// Initial free beds: 10·⌈carriers/10⌉ + 10.
     fn initial_beds(&mut self) {
+        let start = self.numbers().start_beds as u32;
         for pi in 0..self.players.len() {
             let c = self.count_settlers(pi as u8 + 1, crate::ids::settler::CARRIER) as u32;
-            self.players[pi].beds += c.div_ceil(10) * 10 + 10;
+            self.players[pi].beds += c.div_ceil(10) * 10 + start;
         }
     }
 

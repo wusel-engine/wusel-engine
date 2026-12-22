@@ -7,7 +7,8 @@
 //! people (split screen), several people can play one tribe together, and
 //! people without a place watch.
 
-use crate::{GameId, Match, Rulebook};
+use crate::ai::{self, Computer};
+use crate::{AllChanges, Changes, GameId, Match, Rulebook, options};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wusel_formats::map::MapFile;
@@ -64,8 +65,8 @@ pub struct Place {
     /// Players of the same team are allies; 0: nobody's.
     pub team: u8,
     pub color: u8,
-    /// The computer plays here at this level (1–3); 0: people, if any.
-    pub computer: u8,
+    /// The computer player here; `None`: people, if any.
+    pub computer: Option<Computer>,
     /// Nobody may take it.
     pub closed: bool,
 }
@@ -116,8 +117,12 @@ pub struct Setup {
     pub campaign: bool,
     /// Of a campaign mission: 0 easy, 1 hard.
     pub difficulty: u8,
-    /// The options everybody shares (key, value), from the host's preset.
+    /// The options everybody shares (key, value), from the host's preset: the
+    /// match begins with them ([`crate::options`]).
     pub options: Vec<(String, i32)>,
+    /// The changed numbers of buildings and units, from the host's preset. A
+    /// campaign mission is played with the original ones.
+    pub changes: AllChanges,
 }
 
 /// A map's file, read by its game's reader.
@@ -245,7 +250,8 @@ impl Setup {
             self.places[i].fixed = true;
             if i > 0 {
                 let computer = of_map.slots.get(i).is_some_and(|s| s.kind != 0);
-                self.places[i].computer = if computer { 2 } else { 0 };
+                // (how well they play is up to the mission)
+                self.places[i].computer = computer.then(|| Computer::new(ai::S4_OWN, 2));
                 self.places[i].closed = !computer;
             }
         }
@@ -265,13 +271,18 @@ impl Setup {
                 fixed: false,
                 team: 0,
                 color: i as u8 % COLORS,
-                computer: 0,
+                computer: None,
                 closed: false,
             });
             if p.fixed || fixed.is_some() {
                 p.tribe = fixed;
             }
             p.fixed = fixed.is_some();
+            if let (Some(c), Some(tribe)) = (&p.computer, p.tribe)
+                && !ai::get(&c.ai).is_some_and(|a| a.about().plays(tribe))
+            {
+                p.computer = ai::stand_in(tribe);
+            }
             self.places.push(p);
         }
         let n = self.places.len() as u8;
@@ -312,7 +323,7 @@ impl Setup {
     /// First place without people, computer or lock.
     pub fn free_place(&self) -> Option<u8> {
         (1..=self.places.len() as u8)
-            .find(|&n| self.place(n).is_some_and(|p| !p.closed && p.computer == 0) && self.at(n).next().is_none())
+            .find(|&n| self.place(n).is_some_and(|p| !p.closed && p.computer.is_none()) && self.at(n).next().is_none())
     }
 
     /// Where somebody new sits down: a free place, else (if tribes may be
@@ -329,7 +340,7 @@ impl Setup {
 
     /// Somebody plays here.
     pub fn taken(&self, player: u8) -> bool {
-        self.place(player).is_some_and(|p| !p.closed && (p.computer > 0 || self.at(player).next().is_some()))
+        self.place(player).is_some_and(|p| !p.closed && (p.computer.is_some() || self.at(player).next().is_some()))
     }
 
     /// Players of the match, in order.
@@ -367,7 +378,7 @@ impl Setup {
             Wish::Leave { local } => self.people.retain(|p| (p.machine, p.local) != (machine, local)),
             Wish::Sit { local, place } => {
                 let open = |n: u8| {
-                    self.place(n).is_some_and(|p| !p.closed && p.computer == 0) && (self.shared || self.at(n).next().is_none())
+                    self.place(n).is_some_and(|p| !p.closed && p.computer.is_none()) && (self.shared || self.at(n).next().is_none())
                 };
                 if !self.campaign
                     && place.is_none_or(open)
@@ -452,15 +463,65 @@ impl Setup {
         }
     }
 
-    /// Host: the computer plays here (level 1–3), or nobody (0). People who
-    /// sat there watch until they choose another place.
-    pub fn set_computer(&mut self, player: u8, level: u8) {
-        if let Some(p) = self.place_mut(player) {
-            p.computer = level.min(3);
-            p.closed = false;
-        }
-        if level > 0 {
+    /// Host: a computer player for this place, or nobody. People who sat
+    /// there watch until they choose another place. False if it cannot play
+    /// here or like this ([`Computer::is_possible`]); a tribe it does not play
+    /// is left to chance.
+    pub fn set_computer(&mut self, player: u8, computer: Option<Computer>) -> bool {
+        let Some(place) = self.place(player) else { return false };
+        let mut tribe = place.tribe;
+        if let Some(c) = &computer {
+            let Some(ai) = ai::find(c).filter(|_| c.is_possible()) else { return false };
+            if tribe.is_some_and(|t| !ai.about().plays(t)) {
+                if place.fixed {
+                    return false;
+                }
+                tribe = None;
+            }
             self.clear(player);
+        }
+        if let Some(p) = self.place_mut(player) {
+            (p.computer, p.tribe, p.closed) = (computer, tribe, false);
+        }
+        true
+    }
+
+    /// Who the host can choose for this place, every one at all its levels:
+    /// those that can play the place's tribe, or one of the match's if the
+    /// map leaves it open.
+    pub fn computers(&self, player: u8) -> Vec<Computer> {
+        let fixed = self.place(player).filter(|p| p.fixed).and_then(|p| p.tribe);
+        let fits = |t: &Tribe| fixed.map_or(t.game == self.map.game, |f| f == *t);
+        let mut found = Vec::new();
+        for ai in ai::all().iter().map(|a| a.about()).filter(|a| a.tribes.iter().any(fits)) {
+            found.extend((1..=ai.levels.len() as u8).map(|level| Computer::new(&ai.id, level)));
+        }
+        found
+    }
+
+    /// The tribes to choose from for a place: a computer player offers those
+    /// it can play.
+    pub fn tribes(&self, player: u8) -> Vec<Tribe> {
+        let game = self.map.game;
+        let Some(place) = self.place(player) else { return Vec::new() };
+        if let Some(t) = place.tribe.filter(|_| place.fixed) {
+            return vec![t];
+        }
+        match place.computer.as_ref().and_then(ai::find) {
+            Some(ai) => ai.about().tribes.iter().copied().filter(|t| t.game == game && game.tribes().contains(&t.number)).collect(),
+            None => ai::tribes_of(&[game]),
+        }
+    }
+
+    /// Host: the tribe of a computer player's place; `None`: by chance.
+    pub fn set_tribe(&mut self, player: u8, tribe: Option<Tribe>) -> bool {
+        let fits = tribe.is_none_or(|t| self.tribes(player).contains(&t));
+        match self.place_mut(player) {
+            Some(p) if fits && !p.fixed && p.computer.is_some() => {
+                p.tribe = tribe;
+                true
+            }
+            _ => false,
         }
     }
 
@@ -468,7 +529,7 @@ impl Setup {
     pub fn set_closed(&mut self, player: u8, closed: bool) {
         if let Some(p) = self.place_mut(player) {
             p.closed = closed;
-            p.computer = 0;
+            p.computer = None;
         }
         if closed {
             self.clear(player);
@@ -516,12 +577,16 @@ impl Setup {
     /// Draw the tribes left to chance, from `choices` (those of the games
     /// everybody has). `random` comes from the host, so do the results.
     pub fn draw_tribes(&mut self, choices: &[Tribe], mut random: u64) {
-        if choices.is_empty() {
-            return;
-        }
         for n in self.players() {
+            // a computer player gets one it can play
+            let own = self.tribes(n);
+            let computer = self.places[n as usize - 1].computer.is_some();
+            let mut choices: Vec<Tribe> = choices.iter().copied().filter(|t| !computer || own.contains(t)).collect();
+            if choices.is_empty() && computer {
+                choices = own;
+            }
             let p = &mut self.places[n as usize - 1];
-            if p.tribe.is_none() {
+            if p.tribe.is_none() && !choices.is_empty() {
                 // splitmix64
                 random = random.wrapping_add(0x9e37_79b9_7f4a_7c15);
                 let mut z = random;
@@ -543,15 +608,43 @@ impl Setup {
         self.people.iter().filter(|p| p.machine == machine).map(|p| p.place.unwrap_or(0)).collect()
     }
 
+    /// Host: the changed numbers of a game.
+    pub fn set_changes(&mut self, game: GameId, changes: Changes) {
+        self.changes.remove(&game);
+        if !changes.is_empty() {
+            self.changes.insert(game, changes);
+        }
+    }
+
+    /// The changes that a match of `game` begins with.
+    pub fn changes_for(&self, game: GameId) -> Option<&Changes> {
+        self.changes.get(&game).filter(|_| !self.campaign)
+    }
+
     /// Begin the match. `path` is the map's file, `seed` the beginning of all
     /// chance in it (Settlers IV always begins the same way).
     pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
+        let mut s = self.clone();
+        for i in 0..s.places.len() {
+            // people without a tribe play the first one
+            if s.places[i].computer.is_none() && s.places[i].tribe.is_none() {
+                s.places[i].tribe = s.tribes(i as u8 + 1).first().copied();
+            }
+        }
+        s.draw_tribes(&[], seed);
         let mut m = match map {
-            MapData::S4(m) => self.begin_s4(m, path, book),
-            MapData::S2(m) => self.begin_s2(m, seed),
-            MapData::S3(m) => self.begin_s3(m, seed),
+            MapData::S4(m) => s.begin_s4(m, path, book),
+            MapData::S2(m) => s.begin_s2(m, seed),
+            MapData::S3(m) => s.begin_s3(m, seed),
         }?;
-        m.set_colors(self.places.iter().map(|p| p.color).collect());
+        m.set_colors(s.places.iter().map(|p| p.color).collect());
+        if !s.campaign {
+            for n in s.players() {
+                if let Some(c) = &s.places[n as usize - 1].computer {
+                    m.set_computer(n, Some(c.clone()));
+                }
+            }
+        }
         Ok(m)
     }
 
@@ -567,9 +660,9 @@ impl Setup {
     fn begin_s2(&self, map: &S2Map, seed: u64) -> Result<Match, String> {
         let nations = self.numbers(GameId::S2)?;
         let of_place = |(i, p): (usize, &Place)| s2::PlayerSetup {
-            control: match (self.taken(i as u8 + 1), p.computer) {
+            control: match (self.taken(i as u8 + 1), &p.computer) {
                 (false, _) => s2::Control::Nobody,
-                (true, 0) => s2::Control::Human,
+                (true, None) => s2::Control::Human,
                 (true, _) => s2::Control::Computer,
             },
             nation: S2_NATIONS[nations[i] as usize % S2_NATIONS.len()],
@@ -580,7 +673,7 @@ impl Setup {
         teams = self.players().iter().map(|&n| teams[n as usize - 1]).collect();
         teams.sort();
         teams.dedup();
-        let settings = s2::Settings {
+        let mut settings = s2::Settings {
             start_wares: match self.goods {
                 0 | 1 => s2::StartWares::Low,
                 2 => s2::StartWares::Normal,
@@ -591,6 +684,7 @@ impl Setup {
             seed,
             ..Default::default()
         };
+        options::apply_s2(&self.options, &mut settings);
         let game = wusel_s2::State::from_map(map, &players, settings).map_err(|e| e.to_string())?;
         Ok(game.into())
     }
@@ -603,9 +697,11 @@ impl Setup {
             let people = S3_PEOPLES[peoples[i] as usize % S3_PEOPLES.len()];
             self.taken(i as u8 + 1).then_some(load::Seat { people, team: teams[i] })
         };
+        let mut rules = load::Setup::of_map(map).map_err(|e| e.to_string())?.options;
+        options::apply_s3(&self.options, &mut rules);
         let setup = load::Setup {
             seats: (0..self.places.len()).map(seat).collect(),
-            options: load::Setup::of_map(map).map_err(|e| e.to_string())?.options,
+            options: rules,
             seed,
             start_goods: Some(match self.goods {
                 0 | 1 => StartGoods::Low,
@@ -622,8 +718,8 @@ impl Setup {
 
     /// Begin the match on a map of Settlers IV. `path` is the map's file: a
     /// campaign mission finds its script by it.
-    pub fn begin_s4(&self, map: &MapFile, path: Option<&Path>, book: &Rulebook) -> Result<Match, String> {
-        let rules = book.s4.clone().ok_or("the files of Settlers IV are missing")?;
+    fn begin_s4(&self, map: &MapFile, path: Option<&Path>, book: &Rulebook) -> Result<Match, String> {
+        let rules = book.s4_with(self.changes_for(GameId::S4))?;
         let tribes = self.numbers(GameId::S4)?;
         let mut setup;
         if self.campaign {
@@ -642,23 +738,16 @@ impl Setup {
             setup.start_resources = self.goods.clamp(1, 3);
             let teams = self.teams();
             setup.slots = (1..=self.places.len() as u8)
-                .map(|n| match (self.taken(n), self.places[n as usize - 1].computer) {
+                .map(|n| match (self.taken(n), &self.places[n as usize - 1].computer) {
                     // empty places are closed: no settlement nobody plays
                     (false, _) => Slot { team: 0, kind: 0 },
-                    (true, 0) => Slot { team: teams[n as usize - 1], kind: 1 },
+                    (true, None) => Slot { team: teams[n as usize - 1], kind: 1 },
                     (true, _) => Slot { team: teams[n as usize - 1], kind: 2 },
                 })
                 .collect();
         }
         let mut game = Game::from_map_with(map, rules, setup).map_err(|e| e.to_string())?;
-        if !self.campaign {
-            for n in self.players() {
-                let level = self.places[n as usize - 1].computer;
-                if level > 0 {
-                    game.set_ai(n, level);
-                }
-            }
-        }
+        game.tweaks = options::s4(&self.options);
         Ok(game.into())
     }
 
@@ -738,7 +827,8 @@ mod tests {
     fn computers_and_closed_places() {
         let mut s = setup(3);
         join(&mut s, 0, 0);
-        s.set_computer(1, 2);
+        let own = |level| Some(Computer::new(ai::S4_OWN, level));
+        assert!(s.set_computer(1, own(2)));
         assert_eq!(s.person(0, 0).unwrap().place, None, "the computer took the place");
         assert!(!s.apply(0, Wish::Sit { local: 0, place: Some(1) }));
         s.set_closed(2, true);
@@ -798,8 +888,9 @@ mod tests {
     #[test]
     fn chance_is_the_same_everywhere() {
         let mut a = setup(20);
-        for n in 1..=20 {
-            a.set_computer(n, 1);
+        for n in 0..20 {
+            a.add_machine(n, "Somebody");
+            assert!(join(&mut a, n, 0));
         }
         a.places[4].tribe = Some(S2);
         let mut b = a.clone();

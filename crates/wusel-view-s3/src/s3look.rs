@@ -1,6 +1,6 @@
 // Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
 // Copyright (c) 2015 - 2018
-// The original is under the MIT License, see LICENSE-JSETTLERS.
+// The original is under the MIT License, see NOTICE.md.
 
 //! The look of The Settlers III, with the pictures of the user's own copy.
 //! Which picture shows what, and the speed of the animations, come from

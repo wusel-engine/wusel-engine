@@ -1,6 +1,6 @@
 # Copyright (c) 2015 - 2018
 # Converted from the building files of JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
-# The original is under the MIT License, see LICENSE-JSETTLERS.
+# The original is under the MIT License, see NOTICE.md.
 #
 # Places at the buildings that belong to their pictures.
 #   people kind    then, for this building:

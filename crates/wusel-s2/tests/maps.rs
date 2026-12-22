@@ -12,7 +12,7 @@ use wusel_s2::data::{BuildingType, Good, Job, Nation, Quality};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::notes::{Message, Note};
 use wusel_s2::object::{Blocking, Kind};
-use wusel_s2::opening::{Campaign, Economy, build_near_headquarters};
+use wusel_s2::opening::{Economy, Invasion, build_near_headquarters};
 use wusel_s2::settings::{Control, Exploration, Objective, PlayerSetup, Settings};
 
 fn roots() -> Vec<PathBuf> {
@@ -304,7 +304,7 @@ fn war(map: &Map, reload: bool) -> War {
         let people: Vec<_> = ranks.into_iter().zip(soldiers).chain([(Job::Builder, 5), (Job::Helper, 50)]).collect();
         state.add_to_stock(hq, &[(Good::Boards, 200), (Good::Stones, 200), (Good::Coins, 20)], &people);
     }
-    let sides = [Campaign { player: 0, enemy: 1 }, Campaign { player: 1, enemy: 0 }];
+    let sides = [Invasion { player: 0, enemy: 1 }, Invasion { player: 1, enemy: 0 }];
     let mut war = War::default();
     let mut known = std::collections::BTreeSet::new();
     let mut in_fights = 0;

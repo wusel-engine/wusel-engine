@@ -28,16 +28,6 @@ pub fn is_specialist(stype: u16) -> bool {
     (SABOTEUR..=GARDENER).contains(&stype)
 }
 
-/// Geologist: probes per order, area radius around the ordered cell.
-pub const GEO_PROBES: u16 = 16;
-pub const GEO_RADIUS: usize = 5;
-/// Pioneer / gardener work radius around the ordered cell.
-pub const WORK_RADIUS: usize = 6;
-/// Thief: spiral entries searched for a pile.
-pub const THIEF_SEARCH: usize = 80;
-/// Saboteur: building search radius and decision period.
-pub const SABOTEUR_RADIUS: usize = 21;
-pub const SABOTEUR_PERIOD: u32 = 45;
 /// Geologist sign objects: none, then three sizes each.
 pub const SIGN_NONE: u16 = 193;
 pub const SIGN_LAST: u16 = 208;
@@ -425,7 +415,7 @@ impl Game {
 
     // ------------------------------------------------------- geologist
 
-    /// Geologist: probes up to `GEO_PROBES` cells around the ordered cell
+    /// Geologist: probes some cells (16) around the ordered cell
     /// and marks the cell one row above each probe with a resource sign.
     fn update_geologist(&mut self, id: Id, sp: Spec) {
         let tick = self.tick;
@@ -437,10 +427,10 @@ impl Game {
                 }
             }
             Phase::Decide => {
-                if sp.done >= GEO_PROBES {
+                if sp.done as i32 >= self.numbers().geologist_probes {
                     return self.spec_finish(id);
                 }
-                let area = Spiral::get().up_to(GEO_RADIUS).len() as u32;
+                let area = Spiral::get().up_to(self.numbers().geologist_radius as usize).len() as u32;
                 let mut found = None;
                 for _ in 0..12 {
                     let e = Spiral::get().entries[self.rng.modulo(area) as usize];
@@ -561,8 +551,10 @@ impl Game {
                 }
             }
             Phase::Decide => {
+                let n = self.numbers();
+                let radius = if stype == PIONEER { n.pioneer_radius } else { n.gardener_radius };
                 let found = Spiral::get()
-                    .up_to(WORK_RADIUS)
+                    .up_to(radius as usize)
                     .iter()
                     .map(|e| sp.order.offset(e.dx as i32, e.dy as i32))
                     .find(|&c| {
@@ -827,7 +819,7 @@ impl Game {
         }
     }
 
-    /// First pile in the first 80 spiral entries around the thief on
+    /// First pile near the thief (the first 80 spiral entries) on
     /// non-allied land (or a ground pile on his own land) that can still
     /// give a unit.
     fn thief_find_pile(&self, id: Id, owner: u8) -> Option<Id> {
@@ -835,7 +827,7 @@ impl Game {
         Spiral::get()
             .entries
             .iter()
-            .take(THIEF_SEARCH)
+            .take(self.numbers().thief_entries())
             .map(|e| pos.offset(e.dx as i32, e.dy as i32))
             .filter(|c| self.world.inside(*c))
             .find_map(|c| {
@@ -856,6 +848,7 @@ impl Game {
     /// Saboteur.
     fn update_saboteur(&mut self, id: Id, sp: Spec) {
         let tick = self.tick;
+        let pause = self.numbers().saboteur_ticks as u32;
         match sp.phase {
             Phase::GoOrder => {
                 if self.walk_to_order(id, &sp, "") {
@@ -876,8 +869,8 @@ impl Game {
                 }
                 None => {
                     self.entities.settler_mut(id).unwrap().anim = 0;
-                    self.set_phase(id, Phase::Decide, tick + SABOTEUR_PERIOD);
-                    self.sched.register(id, SABOTEUR_PERIOD);
+                    self.set_phase(id, Phase::Decide, tick + pause);
+                    self.sched.register(id, pause);
                 }
             },
             Phase::GoWork => {
@@ -906,8 +899,8 @@ impl Game {
                         self.set_phase(id, Phase::Work { step: 0 }, tick + t);
                         self.sched.register(id, t);
                     } else {
-                        self.set_phase(id, Phase::Decide, tick + SABOTEUR_PERIOD);
-                        self.sched.register(id, SABOTEUR_PERIOD);
+                        self.set_phase(id, Phase::Decide, tick + pause);
+                        self.sched.register(id, pause);
                     }
                 }
             }
@@ -917,7 +910,7 @@ impl Game {
                 if let Some(s) = self.specialists.units.get_mut(&id) {
                     s.done = s.done.saturating_add(1);
                 }
-                let next = sp.until.max(tick) + SABOTEUR_PERIOD;
+                let next = sp.until.max(tick) + pause;
                 self.set_phase(id, Phase::Decide, next);
                 self.sched.register(id, next - tick);
             }
@@ -930,8 +923,9 @@ impl Game {
     fn saboteur_target(&self, id: Id) -> Option<(Id, Pos)> {
         let e = self.entities.get(id)?;
         let (pos, owner) = (e.pos, e.owner);
+        let radius = self.numbers().saboteur_radius;
         let b = Spiral::get()
-            .up_to(SABOTEUR_RADIUS)
+            .up_to(radius as usize)
             .iter()
             .map(|s| pos.offset(s.dx as i32, s.dy as i32))
             .filter(|c| self.world.inside(*c))
@@ -942,7 +936,7 @@ impl Game {
                         && b.tribe != DARK_TRIBE
                         && matches!(b.kind, Kind::Building(_))
                         && self.enemies(owner, b.owner)
-                        && b.pos.dist(pos) <= SABOTEUR_RADIUS as i32
+                        && b.pos.dist(pos) <= radius
                 })
             })?;
         let be = self.entities.get(b)?;

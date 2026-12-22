@@ -327,6 +327,7 @@ impl Game {
             })
             .take(limit)
             .collect();
+        let limit = self.numbers().pile as u8;
         for m in mines {
             let piles = self
                 .entities
@@ -337,7 +338,7 @@ impl Game {
                     if pl.role == PileRole::Deliver
                         && matches!(pl.good, good::BREAD | good::FISH | good::MEAT)
                     {
-                        pl.amount = 8u8.saturating_sub(pl.coming).max(pl.amount);
+                        pl.amount = limit.saturating_sub(pl.coming).max(pl.amount);
                     }
                 }
             }

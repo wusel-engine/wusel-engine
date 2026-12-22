@@ -12,6 +12,7 @@ use crate::sprite::SpriteRef;
 use wusel_formats::guidat::{Container, GuiDat};
 use wusel_formats::map::MapFile;
 use wusel_game::script::Slot;
+use wusel_match::{Changes, GameId};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -60,6 +61,8 @@ pub struct Launch {
     /// Local split screen: the players of the further views (empty: one
     /// view; player 1 again: one tribe together).
     pub views: Vec<u8>,
+    /// Changed numbers of buildings and units (never for campaign missions).
+    pub changes: Changes,
 }
 
 /// A map for a quick free game (`SpMenu::quick_maps`).
@@ -1498,6 +1501,7 @@ impl SpMenu {
             start_resources: Some(map.resources),
             mode: Some(1),
             views: Vec::new(),
+            changes: crate::options::numbers(GameId::S4),
         })
     }
 
@@ -1554,6 +1558,7 @@ impl SpMenu {
             start_resources: Some(self.free.resources),
             mode: Some(self.free.mode),
             views,
+            changes: crate::options::numbers(GameId::S4),
         })
     }
 
@@ -2158,6 +2163,7 @@ impl SpMenu {
                     start_resources: None,
                     mode: None,
                     views: Vec::new(),
+                    changes: Changes::default(),
                 }));
             }
             Sp::Briefing { campaign, mission } => {
@@ -2178,6 +2184,7 @@ impl SpMenu {
                         start_resources: None,
                         mode: None,
                         views: Vec::new(),
+                        changes: Changes::default(),
                     }));
                 } else if id == b.toggle {
                     self.tips = !self.tips;

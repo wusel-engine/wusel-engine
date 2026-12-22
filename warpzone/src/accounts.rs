@@ -202,15 +202,26 @@ mod tests {
     /// and switching switches all of it; machine settings stay shared.
     #[test]
     fn save_data_per_account() {
+        const HOMES: &str = "WUSEL_TEST_HOMES";
+        let Some(tmp) = std::env::var_os(HOMES).map(std::path::PathBuf::from) else {
+            // Settings and homes belong to the whole process, and other tests
+            // read them too: this one runs in a process of its own.
+            let tmp = std::env::temp_dir().join(format!("wusel-accounts-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&tmp);
+            let run = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["accounts::tests::save_data_per_account", "--exact", "--nocapture"])
+                .env(HOMES, &tmp)
+                .env("WARPZONE_HOME", tmp.join("wz"))
+                .env("WUSEL_HOME", tmp.join("s4"))
+                .output()
+                .unwrap();
+            let _ = std::fs::remove_dir_all(&tmp);
+            let text = String::from_utf8_lossy(&run.stdout) + String::from_utf8_lossy(&run.stderr);
+            assert!(run.status.success() && text.contains("1 passed"), "{text}");
+            return;
+        };
         crate::test_platform();
-        let tmp = std::env::temp_dir().join(format!("wusel-accounts-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&tmp);
         let (wz, s4) = (tmp.join("wz"), tmp.join("s4"));
-        // SAFETY: no other test of this binary reads these variables
-        unsafe {
-            std::env::set_var("WARPZONE_HOME", &wz);
-            std::env::set_var("WUSEL_HOME", &s4);
-        }
         // an older version's shared data
         std::fs::create_dir_all(s4.join("saves/network")).unwrap();
         std::fs::write(s4.join("saves/old.s4save"), b"x").unwrap();
@@ -225,7 +236,6 @@ mod tests {
         assert_eq!(a, wz.join("saves").join(&key[..16]).join("wusel-engine"));
         assert!(a.join("saves/old.s4save").is_file() && a.join("saves/network/q.s4mp").is_file());
         assert!(wusel_engine::campaign::Progress::load().won.contains("co_r01"));
-        // (another test may have read the settings before this home existed)
         wusel_engine::settings::reload();
         let s = wusel_engine::settings::get();
         assert_eq!((s.language, s.fx, s.autosave_minutes), (1, Some(33), 7));

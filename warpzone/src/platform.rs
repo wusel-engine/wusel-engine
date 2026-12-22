@@ -11,6 +11,7 @@ use wusel_engine::scene::Scene;
 use wusel_engine::session::Session;
 use wusel_engine::{Running, spmenu};
 use wusel_game::game::Command;
+use wusel_match::ai::Computer;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
@@ -415,7 +416,7 @@ pub fn keep_for_warp(sc: &Scene) {
         return;
     }
     let path = wusel_engine::savegame::path_for(warp::LAST_GAME);
-    match wusel_engine::savegame::save(&path, sc.game(), sc.texture_set) {
+    match wusel_engine::savegame::save(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set) {
         Ok(()) => {
             warp::record_save(&path);
             cloud::saved(&path);
@@ -629,7 +630,7 @@ impl Platform for Warpzone {
         o
     }
 
-    fn network_game(&self, map: &Path, seats: &[(u8, u8)], resources: u8, tribe: u8, humans: usize) {
+    fn network_game(&self, map: &Path, seats: &[(u8, Option<Computer>)], resources: u8, tribe: u8, humans: usize) {
         warp::record_online(map, seats, resources, tribe, humans);
     }
 

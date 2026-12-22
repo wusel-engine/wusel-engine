@@ -10,6 +10,7 @@
 //! (`LAST_GAME`) so there is always something to resume.
 
 use wusel_engine::spmenu::Launch;
+use wusel_match::ai::{Computer, S4_OWN};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -280,6 +281,7 @@ fn launch_json(l: &Launch) -> Value {
         "tribes": l.tribes,
         "start_resources": l.start_resources,
         "mode": l.mode,
+        "changes": l.changes,
     })
 }
 
@@ -307,6 +309,7 @@ fn launch_from_json(v: &Value, data: &Path) -> Option<Launch> {
         start_resources: get("start_resources").as_u64().map(|n| n as u8),
         mode: get("mode").as_u64().map(|n| n as u8),
         views: Vec::new(),
+        changes: serde_json::from_value(get("changes")).unwrap_or_default(),
     })
 }
 
@@ -383,15 +386,15 @@ fn set_online(f: impl FnOnce(&mut Value)) {
     store(&s);
 }
 
-/// The host started an online match: map, seats (team, computer level),
+/// The host started an online match: map, seats (team, computer player),
 /// start resources, its own tribe, how many humans.
-pub fn record_online(map: &Path, seats: &[(u8, u8)], resources: u8, tribe: u8, humans: usize) {
+pub fn record_online(map: &Path, seats: &[(u8, Option<Computer>)], resources: u8, tribe: u8, humans: usize) {
     let data = wusel_formats::install::find();
     let map = map_ref(map, data.as_deref());
     set_online(|o| {
         *o = json!({
             "map": map,
-            "seats": seats,
+            "seats": seats.iter().map(seat_to_json).collect::<Vec<_>>(),
             "resources": resources,
             "tribe": tribe,
             "humans": humans,
@@ -431,14 +434,30 @@ fn first_online() -> Online {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.subsec_nanos() % 1_000_000);
     let p = wusel_game::randmap::Params { seed, size: 512, players: 4, ..Default::default() };
+    let computer = Some(Computer::new(S4_OWN, 2));
     Online {
         map: Some(PathBuf::from(wusel_game::randmap::name_of(&p))),
-        seats: vec![(1, 0), (1, 0), (2, 2), (2, 2)],
+        seats: vec![(1, None), (1, None), (2, computer.clone()), (2, computer)],
         resources: 2,
         tribe: None,
         humans: 2,
         save: None,
     }
+}
+
+/// `[team, level, "id"]`; level 0 for people. Up to 0.4 there was no id: the
+/// only computer player was the one of Settlers IV.
+fn seat_to_json((team, computer): &(u8, Option<Computer>)) -> Value {
+    match computer {
+        Some(c) => json!([team, c.level, c.ai]),
+        None => json!([team, 0]),
+    }
+}
+
+fn seat_from_json(v: &Value) -> (u8, Option<Computer>) {
+    let number = |i: usize| v[i].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(0);
+    let ai = v[2].as_str().unwrap_or(S4_OWN).to_owned();
+    (number(0), (number(1) > 0).then(|| Computer::new(&ai, number(1))))
 }
 
 fn online_from_json(o: &Value, data: Option<&Path>) -> Option<Online> {
@@ -458,7 +477,7 @@ fn online_from_json(o: &Value, data: Option<&Path>) -> Option<Online> {
     }
     Some(Online {
         map,
-        seats: serde_json::from_value(o["seats"].clone()).unwrap_or_default(),
+        seats: o["seats"].as_array().map(|s| s.iter().map(seat_from_json).collect()).unwrap_or_default(),
         resources: o["resources"].as_u64().unwrap_or(2) as u8,
         tribe: o["tribe"].as_u64().map(|t| t as u8),
         humans: o["humans"].as_u64().unwrap_or(2) as usize,
@@ -560,7 +579,10 @@ mod tests {
         let o = json!({"map": "Map/User/a.map", "seats": [[1, 0], [2, 0], [2, 3]], "resources": 3, "tribe": 1, "humans": 2, "save": null});
         let on = online_from_json(&o, Some(Path::new("/g"))).unwrap();
         assert_eq!(on.map.as_deref(), Some(Path::new("/g/Map/User/a.map")));
-        assert_eq!(on.seats, vec![(1, 0), (2, 0), (2, 3)]);
+        let hard = Computer::new(S4_OWN, 3);
+        assert_eq!(on.seats, vec![(1, None), (2, None), (2, Some(hard))]);
+        let other = (1, Some(Computer::new("other", 1)));
+        assert_eq!(seat_from_json(&seat_to_json(&other)), other);
         assert_eq!((on.resources, on.tribe, on.humans, on.save), (3, Some(1), 2, None));
         assert!(online_from_json(&Value::Null, None).is_none());
     }
@@ -580,6 +602,7 @@ mod tests {
             start_resources: Some(3),
             mode: Some(1),
             views: Vec::new(),
+            changes: wusel_match::Changes([("woodcutter.cost.boards".to_owned(), 3)].into()),
         };
         let mut v = launch_json(&l);
         v["map"] = json!(map_ref(&map, Some(&data)));
@@ -587,6 +610,7 @@ mod tests {
         let back = launch_from_json(&v, &data).unwrap();
         assert_eq!(back.map, map);
         assert_eq!(back.tribes, vec![2]);
+        assert_eq!(back.changes, l.changes);
         assert_eq!(back.slots.unwrap()[0].kind, 1);
         assert_eq!((back.difficulty, back.start_resources, back.mode), (1, Some(3), Some(1)));
         std::fs::remove_dir_all(&data).ok();

@@ -1,0 +1,108 @@
+// Everything the interface shows is a rectangle: a shape with round corners,
+// a rim and a soft edge, a piece of a picture, or a letter.
+
+struct Globals {
+    size: vec2f,
+    // 1: the target turns linear colours into sRGB itself
+    srgb: f32,
+    pad: f32,
+};
+
+@group(0) @binding(0) var<uniform> g: Globals;
+@group(1) @binding(0) var tex: texture_2d<f32>;
+@group(1) @binding(1) var smp: sampler;
+
+struct Quad {
+    @location(0) at: vec4f,
+    @location(1) uv: vec4f,
+    @location(2) clip: vec4f,
+    // radius, rim, softness, radius of the clip
+    @location(3) form: vec4f,
+    @location(4) fill: vec4f,
+    @location(5) fill2: vec4f,
+    @location(6) rim: vec4f,
+    // 0 shape, 1 picture, 2 letter
+    @location(7) kind: u32,
+};
+
+struct Out {
+    @builtin(position) pos: vec4f,
+    @location(0) p: vec2f,
+    @location(1) uv: vec2f,
+    @location(2) @interpolate(flat) at: vec4f,
+    @location(3) @interpolate(flat) clip: vec4f,
+    @location(4) @interpolate(flat) form: vec4f,
+    @location(5) @interpolate(flat) fill: vec4f,
+    @location(6) @interpolate(flat) fill2: vec4f,
+    @location(7) @interpolate(flat) rim: vec4f,
+    @location(8) @interpolate(flat) kind: u32,
+};
+
+@vertex
+fn vs(@builtin(vertex_index) i: u32, q: Quad) -> Out {
+    let corner = vec2f(f32(i & 1u), f32(i >> 1u));
+    // room for the soft edge; letters are exactly their pixels
+    let grow = select(q.form.z + 1.0, 0.0, q.kind == 2u);
+    let p = q.at.xy - grow + corner * (q.at.zw + 2.0 * grow);
+    let t = (p - q.at.xy) / max(q.at.zw, vec2f(0.001));
+    var o: Out;
+    o.pos = vec4f(p.x / g.size.x * 2.0 - 1.0, 1.0 - p.y / g.size.y * 2.0, 0.0, 1.0);
+    o.p = p;
+    o.uv = q.uv.xy + t * q.uv.zw;
+    o.at = q.at;
+    o.clip = q.clip;
+    o.form = q.form;
+    o.fill = q.fill;
+    o.fill2 = q.fill2;
+    o.rim = q.rim;
+    o.kind = q.kind;
+    return o;
+}
+
+// Distance to the edge of a rectangle with round corners, inside negative.
+fn edge(p: vec2f, r: vec4f, radius: f32) -> f32 {
+    let half = r.zw * 0.5;
+    let c = min(radius, min(half.x, half.y));
+    let d = abs(p - r.xy - half) - half + c;
+    return length(max(d, vec2f(0.0))) + min(max(d.x, d.y), 0.0) - c;
+}
+
+fn linear(c: vec3f) -> vec3f {
+    return select(pow((c + 0.055) / 1.055, vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
+}
+
+fn encoded(c: vec3f) -> vec3f {
+    return select(1.055 * pow(c, vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
+}
+
+@fragment
+fn fs(v: Out) -> @location(0) vec4f {
+    let texel = textureSample(tex, smp, v.uv);
+    var c: vec4f;
+    if v.kind == 2u {
+        // light letters on dark look bolder than dark ones on light
+        let light = dot(v.fill.rgb, vec3f(0.3, 0.6, 0.1));
+        let a = pow(texel.a, mix(0.68, 1.05, light)) * v.fill.a;
+        c = vec4f(linear(v.fill.rgb) * a, a);
+    } else {
+        let d = edge(v.p, v.at, v.form.x);
+        let inside = select(clamp(0.5 - d, 0.0, 1.0), smoothstep(v.form.z, -v.form.z, d), v.form.z > 0.0);
+        if v.kind == 1u {
+            c = texel * vec4f(linear(v.fill.rgb) * v.fill.a, v.fill.a) * inside;
+        } else {
+            let t = clamp((v.p.y - v.at.y) / max(v.at.w, 1.0), 0.0, 1.0);
+            let f = mix(v.fill, v.fill2, t);
+            c = vec4f(linear(f.rgb) * f.a, f.a);
+            if v.form.y > 0.0 {
+                let on = clamp(d + v.form.y + 0.5, 0.0, 1.0) * v.rim.a;
+                c = c * (1.0 - on) + vec4f(linear(v.rim.rgb) * on, on);
+            }
+            c *= inside;
+        }
+    }
+    c *= clamp(0.5 - edge(v.p, v.clip, v.form.w), 0.0, 1.0);
+    if g.srgb < 0.5 && c.a > 0.0 {
+        c = vec4f(encoded(c.rgb / c.a) * c.a, c.a);
+    }
+    return c;
+}

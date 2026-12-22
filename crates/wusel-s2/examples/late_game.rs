@@ -11,7 +11,7 @@ use wusel_s2::data::{BuildingType, Good, Job, Nation};
 use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Surface};
 use wusel_s2::object::Kind;
-use wusel_s2::opening::{Campaign, ECONOMY, Economy};
+use wusel_s2::opening::{ECONOMY, Economy, Invasion};
 use wusel_s2::path::Finder;
 use wusel_s2::rng::Rng;
 use wusel_s2::settings::{PlayerSetup, Settings, StartWares};
@@ -159,7 +159,7 @@ fn play(count: u16, frames: u32, war: u32) -> (Vec<Frame>, Vec<String>, u64) {
             // One after the other: looking for places takes its time.
             let player = (frame / 100 % u32::from(count)) as u8;
             economies[usize::from(player)].go_on(&mut state);
-            Campaign { player, enemy: (player + 1) % count as u8 }.go_on(&mut state);
+            Invasion { player, enemy: (player + 1) % count as u8 }.go_on(&mut state);
         }
         if frame % (frames / 10).max(1) == 0 {
             story.push(describe(&state));

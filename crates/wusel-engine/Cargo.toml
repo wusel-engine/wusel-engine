@@ -21,6 +21,7 @@ wusel-game = { path = "../wusel-game" }
 wusel-gpu = { path = "../wusel-gpu" }
 wusel-match = { path = "../wusel-match" }
 wusel-net = { path = "../wusel-net" }
+wusel-options = { path = "../wusel-options" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hex = "0.4"

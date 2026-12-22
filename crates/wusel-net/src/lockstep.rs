@@ -4,6 +4,7 @@ use crate::msg::{Joiner, Msg, PART, PROTOCOL, Roster, compress, decompress, enco
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
+use wusel_match::ai::Crew;
 use wusel_match::setup::{Setup, Wish};
 use wusel_match::{Match, Order, Rulebook};
 use std::collections::BTreeMap;
@@ -111,6 +112,8 @@ fn distinct(players: &[u8]) -> Vec<u8> {
 pub struct Host<T: Transport> {
     pub transport: T,
     pub game: Match,
+    /// The computer players.
+    pub crew: Crew,
     /// The first player at this machine.
     pub player: u8,
     /// Player number of each person at this machine (split screen; 0:
@@ -226,6 +229,7 @@ impl<T: Transport> Host<T> {
             paused: 0,
             name: "host".into(),
             identity: None,
+            crew: Crew::default(),
             last_desync: None,
             waiting_for_seats: false,
             last_step: Vec::new(),
@@ -285,7 +289,7 @@ impl<T: Transport> Host<T> {
         let old = roster.host_identity.as_ref().and_then(|id| h.seats.get(id)).cloned();
         for p in distinct(&old.unwrap_or_else(|| vec![roster.host])) {
             if !h.players.contains(&p) && !roster.members.iter().any(|m| m.1 == p) {
-                h.pending.extend(h.game.ai_order(p, 2).map(|o| (0, o)));
+                h.pending.push((0, h.game.computer_takes(p)));
                 if roster.host_identity.is_none() {
                     h.free_slots.push(p);
                 }
@@ -566,7 +570,7 @@ impl<T: Transport> Host<T> {
             for p in distinct(&mine) {
                 if self.occupants(p) == 0 {
                     // the computer played for them meanwhile
-                    self.pending.extend(self.game.ai_order(p, 0).map(|o| (0, o)));
+                    self.pending.push((0, Match::people_take(p)));
                 } else if !self.archon {
                     mine.iter_mut().filter(|q| **q == p).for_each(|q| *q = 0);
                 }
@@ -580,7 +584,7 @@ impl<T: Transport> Host<T> {
         let p = match self.free_slots.pop() {
             // a free seat the computer may have played until now
             Some(p) => {
-                self.pending.extend(self.game.ai_order(p, 0).map(|o| (0, o)));
+                self.pending.push((0, Match::people_take(p)));
                 p
             }
             // archon mode: join the seat with the fewest players
@@ -644,7 +648,7 @@ impl<T: Transport> Host<T> {
                             self.free_slots.push(p);
                         }
                         log::info!("player {p} left; the computer plays for them");
-                        self.pending.extend(self.game.ai_order(p, 2).map(|o| (0, o)));
+                        self.pending.push((0, self.game.computer_takes(p)));
                     }
                     self.broadcast_roster();
                 }
@@ -804,6 +808,8 @@ impl<T: Transport> Host<T> {
         let cmds = self.bundles.get(&t).cloned().unwrap_or_default();
         self.game.step(&cmds);
         self.last_step = cmds;
+        // the computer players run here only; their orders go to everybody
+        self.pending.extend(self.crew.think(&self.game));
         if t % HASH_INTERVAL == 0 {
             self.hashes
                 .insert(t, (self.game.state_hash(), self.game.part_hashes()));

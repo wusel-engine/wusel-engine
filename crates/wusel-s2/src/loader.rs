@@ -32,6 +32,8 @@ pub enum LoadError {
     Players(usize),
     #[error("the map has no start position for player {0}")]
     NoStart(usize),
+    #[error("this is not the map of the mission")]
+    OtherMap,
 }
 
 impl State {
@@ -55,6 +57,7 @@ impl State {
             objects: Default::default(),
             harbor_sites_from_sea: Vec::new(),
             decided: false,
+            mission: None,
             notes: Vec::new(),
             finder: Default::default(),
         };
@@ -101,6 +104,18 @@ impl State {
 
     /// Loads a map of the original game or of its editor and starts the match.
     pub fn from_map(map: &Map, players: &[PlayerSetup], settings: Settings) -> Result<Self, LoadError> {
+        let places: Vec<_> =
+            map.start_positions().into_iter().map(|p| p.map(|(x, y)| Pt::new(x, y))).collect();
+        Self::from_map_at(map, &places, players, settings)
+    }
+
+    /// The same with other places for the headquarters than the map has.
+    pub(crate) fn from_map_at(
+        map: &Map,
+        places: &[Option<Pt>],
+        players: &[PlayerSetup],
+        settings: Settings,
+    ) -> Result<Self, LoadError> {
         let landscape = map.landscape()?;
         let (w, h) = (map.header.width, map.header.height);
         if !(2..=MAX_SIZE).contains(&w) || !(2..=MAX_SIZE).contains(&h) || h % 2 != 0 {
@@ -142,9 +157,7 @@ impl State {
             }
         }
         state.world.find_seas(&harbors);
-        let places: Vec<_> =
-            map.start_positions().into_iter().map(|p| p.map(|(x, y)| Pt::new(x, y))).collect();
-        state.start(&places)?;
+        state.start(places)?;
         Ok(state)
     }
 

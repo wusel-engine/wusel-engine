@@ -4348,6 +4348,7 @@ dependencies = [
  "wusel-formats-s3",
  "wusel-game",
  "wusel-match",
+ "wusel-s2",
 ]
 
 [[package]]
@@ -4389,6 +4390,7 @@ dependencies = [
  "wusel-gpu",
  "wusel-match",
  "wusel-net",
+ "wusel-options",
  "zip 2.6.1",
 ]
 
@@ -4472,6 +4474,7 @@ dependencies = [
  "wusel-formats",
  "wusel-layout",
  "wusel-script",
+ "wusel-stats",
 ]
 
 [[package]]
@@ -4554,8 +4557,10 @@ dependencies = [
  "wusel-formats-s2",
  "wusel-formats-s3",
  "wusel-game",
+ "wusel-options",
  "wusel-s2",
  "wusel-s3",
+ "wusel-stats",
 ]
 
 [[package]]
@@ -4573,6 +4578,15 @@ dependencies = [
  "wusel-match",
  "wusel-s2",
  "wusel-s3",
+]
+
+[[package]]
+name = "wusel-options"
+version = "0.3.0"
+dependencies = [
+ "serde_json",
+ "wusel-share",
+ "wusel-stats",
 ]
 
 [[package]]
@@ -4605,6 +4619,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-share"
+version = "0.3.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "wusel-sound"
+version = "0.3.0"
+dependencies = [
+ "cpal",
+ "log",
+ "symphonia",
+ "thiserror 2.0.21",
+ "wusel-formats-s1",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+]
+
+[[package]]
+name = "wusel-stats"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "wusel-tool"
 version = "0.3.0"
 dependencies = [
@@ -4613,6 +4657,18 @@ dependencies = [
  "log",
  "png",
  "wusel-formats",
+]
+
+[[package]]
+name = "wusel-ui"
+version = "0.3.0"
+dependencies = [
+ "bytemuck",
+ "fontdue",
+ "png",
+ "wgpu",
+ "wusel-gpu",
+ "wusel-input",
 ]
 
 [[package]]

@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Presets as data: files in the player's folder, and a line of text for a chat
+//! (`WuselPreset1-…`, see `wusel_share`). Both hold the same:
+//!
+//! ```json
+//! {
+//!   "name": "My rules", "description": "…", "author": "…", "base": "vanilla-plus",
+//!   "values": { "endless_fish": true, "ship_speed": "fast", "fire_duration": 50 },
+//!   "numbers": { "s4": { "2/woodcutter.cost.boards": 3 } }
+//! }
+//! ```
+//!
+//! Everything goes by name. All values are written, with words for choices and
+//! `original` for amounts nobody changed; older versions wrote numbers of
+//! choices, which stay readable. What this version does not understand it keeps
+//! and writes again, until the player gives that option another value.
+
+use crate::preset::{BUILTIN, Preset, RECOMMENDED, clean_description, clean_name};
+use crate::table::OLD_WORDS;
+use crate::{Changes, Game, Kind, OPTIONS, Opt, Scope, Stat, find_in};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+
+/// The word for the value 0.
+const ORIGINAL: &str = "original";
+
+/// What could not be read, as it was.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Kept {
+    /// Beside `values` and `numbers`.
+    pub other: Map<String, Value>,
+    /// Unknown options, and values of known ones this version does not have.
+    pub values: Map<String, Value>,
+    /// By game: numbers that are not numbers.
+    pub numbers: Map<String, Value>,
+}
+
+/// What reading a preset has to tell people. Empty lists: everything is as it
+/// was meant.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Report {
+    /// The version of the engine that wrote it; empty for files.
+    pub engine: String,
+    /// Not known here: options (`key`, or `key = value` if only the value is
+    /// unknown), games, changed numbers (`s4: name`). They do nothing.
+    pub unknown: Vec<String>,
+    /// Values beyond the limits of this version, with the one that is used.
+    pub limited: Vec<(String, i32)>,
+    /// Options the writer did not know yet.
+    pub missing: Vec<&'static str>,
+}
+
+impl Report {
+    /// Adds what a game's rules say about its changed numbers.
+    pub fn check_numbers(&mut self, preset: &Preset, game: Game, stats: &[Stat]) {
+        let found = preset.numbers(game).report(stats);
+        self.unknown.extend(found.unknown.iter().map(|n| format!("{}: {n}", game.name())));
+        self.limited.extend(found.limited.into_iter().map(|(n, v)| (format!("{}: {n}", game.name()), v)));
+    }
+}
+
+/// Why a text gives no preset.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Error {
+    Code(wusel_share::Error),
+    /// A code for something else.
+    NoPreset,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Error::Code(e) => e.fmt(f),
+            Error::NoPreset => f.write_str("this code is not a preset"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// The value of an option nobody wrote down.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Missing {
+    /// As in the preset it was made from: a player's own file follows the
+    /// engine.
+    AsBase,
+    /// Rules as if the option did not exist, so that a code means the same game
+    /// for ever; the rest as in the preset it was made from.
+    AsBefore,
+}
+
+impl Preset {
+    /// A line of text with everything in it. `engine`: the version of the
+    /// engine, for the reader's report.
+    pub fn to_text(&self, engine: &str) -> String {
+        wusel_share::encode(wusel_share::Kind::Preset, engine, &self.to_data())
+    }
+
+    pub(crate) fn to_data(&self) -> Value {
+        let mut values: Map<String, Value> =
+            OPTIONS.iter().filter(|o| o.in_presets()).map(|o| (o.key.to_owned(), write(o, self.value(o)))).collect();
+        values.extend(self.kept.values.clone());
+        let mut numbers = Map::new();
+        for (game, changes) in self.numbers.iter().filter(|(_, c)| !c.is_empty()) {
+            numbers.insert(game.clone(), json!(changes));
+        }
+        for (game, odd) in &self.kept.numbers {
+            match (numbers.get_mut(game), odd) {
+                (Some(Value::Object(all)), Value::Object(odd)) => {
+                    for (name, v) in odd {
+                        // the player's own change is stronger
+                        all.entry(name.clone()).or_insert_with(|| v.clone());
+                    }
+                }
+                (Some(_), _) => {}
+                (None, _) => {
+                    numbers.insert(game.clone(), odd.clone());
+                }
+            }
+        }
+        let mut all = Map::new();
+        all.insert("name".into(), self.name.clone().into());
+        all.insert("base".into(), BUILTIN[self.base.min(RECOMMENDED)].into());
+        for (key, text) in [("description", &self.description), ("author", &self.author)] {
+            if !text.is_empty() {
+                all.insert(key.into(), text.clone().into());
+            }
+        }
+        all.insert("values".into(), values.into());
+        if !numbers.is_empty() {
+            all.insert("numbers".into(), numbers.into());
+        }
+        all.extend(self.kept.other.clone());
+        all.into()
+    }
+
+    pub(crate) fn to_json(&self) -> String {
+        serde_json::to_string_pretty(&self.to_data()).unwrap_or_default()
+    }
+
+    /// A file of the player's folder.
+    pub(crate) fn from_json(id: &str, json: &str) -> Option<(Preset, Report)> {
+        let data: Value = serde_json::from_str(json).ok()?;
+        data.get("name")?.as_str()?;
+        let (mut p, report) = read(OPTIONS, &data, Missing::AsBase)?;
+        if p.name.is_empty() {
+            p.name = id.into();
+        }
+        p.id = id.into();
+        Some((p, report))
+    }
+}
+
+/// The preset in a text, whatever stands around it. It has no file yet:
+/// [`crate::Store::add`].
+pub fn from_text(text: &str) -> Result<(Preset, Report), Error> {
+    let shared = wusel_share::find(text).map_err(Error::Code)?;
+    if shared.kind != wusel_share::Kind::Preset {
+        return Err(Error::NoPreset);
+    }
+    let (preset, report) = read(OPTIONS, &shared.data, Missing::AsBefore).ok_or(Error::NoPreset)?;
+    Ok((preset, Report { engine: shared.engine, ..report }))
+}
+
+/// `None` if that is no preset at all.
+pub(crate) fn read(table: &'static [Opt], data: &Value, missing: Missing) -> Option<(Preset, Report)> {
+    let data = data.as_object()?;
+    let mut report = Report::default();
+    let mut kept = Kept::default();
+    let mut p = Preset::own("", RECOMMENDED);
+    let mut values = None;
+    let mut numbers = None;
+    for (key, v) in data {
+        match (key.as_str(), v) {
+            ("name", Value::String(s)) => p.name = clean_name(s),
+            ("author", Value::String(s)) => p.author = clean_name(s),
+            ("description", Value::String(s)) => p.description = clean_description(s),
+            ("base", Value::String(s)) if BUILTIN.contains(&s.as_str()) => {
+                p.base = BUILTIN.iter().position(|b| b == s).unwrap_or(RECOMMENDED);
+            }
+            ("values", Value::Object(all)) => values = Some(all),
+            ("numbers", Value::Object(all)) => numbers = Some(all),
+            _ => {
+                report.unknown.push(entry(key, v));
+                kept.other.insert(key.clone(), v.clone());
+            }
+        }
+    }
+
+    for (key, v) in values.into_iter().flatten() {
+        let Some(o) = find_in(table, key).filter(|o| o.in_presets()) else {
+            report.unknown.push(key.clone());
+            kept.values.insert(key.clone(), v.clone());
+            continue;
+        };
+        if o.key != key && values.is_some_and(|all| all.contains_key(o.key)) {
+            continue; // it is there with its present key too
+        }
+        let (value, exact) = match understand(o, v) {
+            Some(found) => found,
+            None => {
+                report.unknown.push(entry(o.key, v));
+                kept.values.insert(o.key.into(), v.clone());
+                continue;
+            }
+        };
+        if !exact {
+            report.limited.push((o.key.into(), value));
+            kept.values.insert(o.key.into(), v.clone());
+        }
+        p.values.insert(o.key.into(), value);
+    }
+    for o in table.iter().filter(|o| o.in_presets()) {
+        if p.values.contains_key(o.key) {
+            continue;
+        }
+        if !kept.values.contains_key(o.key) {
+            report.missing.push(o.key);
+        }
+        let before = missing == Missing::AsBefore && o.scope == Scope::Rule;
+        p.values.insert(o.key.into(), if before { 0 } else { o.presets[p.base] });
+    }
+
+    for (game, v) in numbers.into_iter().flatten() {
+        let Some(all) = v.as_object() else {
+            report.unknown.push(entry(game, v));
+            kept.numbers.insert(game.clone(), v.clone());
+            continue;
+        };
+        if Game::from_name(game).is_none() {
+            report.unknown.push(game.clone());
+        }
+        let mut changes = BTreeMap::new();
+        let mut odd = Map::new();
+        for (name, v) in all {
+            match v.as_i64().and_then(|v| i32::try_from(v).ok()) {
+                Some(v) => {
+                    changes.insert(name.clone(), v);
+                }
+                None => {
+                    report.unknown.push(format!("{game}: {}", entry(name, v)));
+                    odd.insert(name.clone(), v.clone());
+                }
+            }
+        }
+        if !changes.is_empty() {
+            p.numbers.insert(game.clone(), Changes(changes));
+        }
+        if !odd.is_empty() || all.is_empty() {
+            kept.numbers.insert(game.clone(), odd.into());
+        }
+    }
+    p.kept = kept;
+    Some((p, report))
+}
+
+/// `key = value` for a report, short enough to show.
+fn entry(key: &str, v: &Value) -> String {
+    let text = v.as_str().map_or_else(|| v.to_string(), str::to_owned);
+    let short: String = text.chars().take(40).collect();
+    format!("{key} = {short}{}", if short.len() < text.len() { "…" } else { "" })
+}
+
+fn write(o: &Opt, v: i32) -> Value {
+    let v = o.clean(v);
+    match o.kind {
+        Kind::Switch => (v != 0).into(),
+        Kind::Choice(words) => words[v as usize].0.into(),
+        Kind::Amount(a) if v == 0 && a.original != 0 => ORIGINAL.into(),
+        Kind::Amount(_) | Kind::Volume | Kind::Language => v.into(),
+    }
+}
+
+/// The value, and whether it is just what was written. `None`: not a value this
+/// version has.
+fn understand(o: &Opt, v: &Value) -> Option<(i32, bool)> {
+    if let Some(word) = v.as_str() {
+        if word == ORIGINAL {
+            return Some((0, true));
+        }
+        let Kind::Choice(words) = o.kind else { return None };
+        let now = OLD_WORDS.iter().find(|(key, old, _)| *key == o.key && *old == word).map_or(word, |w| w.2);
+        return words.iter().position(|w| w.0 == now).map(|i| (i as i32, true));
+    }
+    let n = v.as_bool().map(i64::from).or_else(|| v.as_i64())?;
+    let n = n.clamp(i32::MIN.into(), i32::MAX.into()) as i32;
+    let value = o.clean(n);
+    let exact = value == n || matches!(o.kind, Kind::Amount(a) if n == a.original);
+    Some((value, exact))
+}

@@ -2,7 +2,7 @@
 
 //! Puts up buildings with roads, for tests and tools. This is no computer player: it takes
 //! the first place near the headquarters that works, and goes through a fixed list
-//! ([`Economy`]) or towards one enemy ([`Campaign`]).
+//! ([`Economy`]) or towards one enemy ([`Invasion`]).
 
 use crate::State;
 use crate::arena::ObjId;
@@ -86,12 +86,12 @@ impl Economy {
 
 /// Puts up military buildings towards another player and attacks him with everybody there is.
 #[derive(Clone, Copy, Debug)]
-pub struct Campaign {
+pub struct Invasion {
     pub player: u8,
     pub enemy: u8,
 }
 
-impl Campaign {
+impl Invasion {
     /// Military sites at the same time.
     const SITES: usize = 2;
     /// Places looked at in one go.

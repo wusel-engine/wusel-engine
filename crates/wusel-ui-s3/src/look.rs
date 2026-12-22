@@ -1,6 +1,6 @@
 // Places of the panel's parts ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
 // Copyright (c) 2015 - 2018
-// The original is under the MIT License, see LICENSE-JSETTLERS.
+// The original is under the MIT License, see NOTICE.md.
 
 //! What the interface has to know about pictures, letters and texts to lay
 //! itself out: sizes, but no pixels. [`crate::art`] fills it from the game's

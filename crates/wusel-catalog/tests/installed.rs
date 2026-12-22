@@ -243,3 +243,25 @@ fn descriptions() {
         assert!(found > 40);
     }
 }
+
+/// The briefing in the list is the page a mission of Settlers II begins with.
+#[test]
+fn settlers_2_missions_begin_as_the_list_says() {
+    for (game, folder) in games() {
+        if game != GameId::S2 || !has_texts(game, &folder) {
+            continue;
+        }
+        for language in [Language::English, Language::German, Language::French] {
+            let mut texts = MissionTexts::new(vec![folder.clone()], language);
+            for m in campaigns::of(game, Some(&folder), language).iter().flat_map(|c| &c.missions) {
+                let Some(script) = wusel_s2::campaign::find("s2:roman", &m.id) else { continue };
+                let first = &script.events[0];
+                let file = format!("MISS_{:03}", script.id.number);
+                let mut get = |n| texts.get(&file, n).map(Text::Game);
+                let page = first.text.and_then(&mut get);
+                assert!(page.is_some() && m.story == page, "{folder:?} {language:?} {}: {page:?}", m.id);
+                assert_eq!(m.task, first.text.and_then(|n| get(n + 1)), "{folder:?} {language:?} {}", m.id);
+            }
+        }
+    }
+}

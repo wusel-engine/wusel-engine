@@ -54,6 +54,7 @@
 //! | [`queries`] | `AIInterface`, and what `AIConstruction` and `AIPlayerJH` look up themselves |
 //! | [`appearance`] | what the `Draw` functions find out about people and buildings |
 //! | [`loader`] | `MapLoader`, `GameLoader` |
+//! | [`campaign`] | `data/RTTR/campaigns/`, `lua/` |
 //!
 //! Objects refer to each other by [`ObjId`]. What an object does is a set of functions of
 //! [`State`], because nearly everything touches something else. An object's events come to
@@ -73,7 +74,7 @@
 //!
 //! | What | Here |
 //! |---|---|
-//! | Map scripts (Lua), their restricted areas and forbidden buildings | not there; [`Player::forbidden`](player::Player::forbidden) can be set by the caller |
+//! | Map scripts (Lua) and their restricted areas | not there; the missions of the campaigns are written in Rust ([`campaign`]), other callers can set [`Player::forbidden`](player::Player::forbidden) |
 //! | The Babylonians | not there, the original has four nations |
 //! | The economy mode (an objective with a time limit) | not there |
 //! | Options that only show something (hit points, military aid, building radius, statistics) | not there, they are the client's business |
@@ -99,12 +100,41 @@
 //! | Somebody waiting in a harbour who joins an expedition or exploration | is counted once in the shown stock |
 //! | Light and shadow of the land | left to the renderer |
 //! | Random numbers | the same generator, but other parts of the program do not use it |
+//!
+//! In the campaigns, to the original. Its scripts were read as data; what the program does with
+//! them was not looked at, so some lines are open questions:
+//!
+//! | What | Here |
+//! |---|---|
+//! | A condition that is true before its event waits for it (iron found before the hint asks for it) | counts; not known for the original |
+//! | Which player may build what | one list for everybody, and a discovery opens a building for everybody: the scripts name no player |
+//! | Treaties of computer players with the human player | kept in [`Seat::friends`](campaign::Seat::friends) without effect; what they mean is not known |
+//! | The last numbers of the events (perhaps sounds) and of the places (0 or 1) | not used |
+//! | Editions that differ (chapters 1 and 9) | all are played like the latest one |
+//! | Houses that stand at the start | have a road to the headquarters, so that people move in |
+//! | Continents of the Mission CD: players, goods, treaties | as in Return to the Roots, the game has no scripts for them |
+//! | The preset Vanilla | with [`border_must_be_reachable`](settings::Options::border_must_be_reachable), as in all missions of Return to the Roots |
+//!
+//! In the campaigns, to Return to the Roots, always because the game's own scripts say so:
+//!
+//! | What | Here |
+//! |---|---|
+//! | Headquarters in chapters 1, 4, 6, 7 and 9 | where the script has them, not the map; the map of chapter 7 has none for the third player |
+//! | Chapter 1 | barracks stay allowed; the geologists are there from the start; a finished barracks is enough; coins and a farm are noticed whenever they come |
+//! | Chapters 2, 7 and 10 | houses of the computer players stand from the start; there they are ordered to build them |
+//! | Chapter 3 | two animals are other ones or elsewhere |
+//! | Chapter 5 | the second player has no wood, the third one no boats |
+//! | Chapter 6 | the computer players are no allies |
+//! | Chapters 8 and 9 | the computer players may build harbours and shipyards |
+//! | First contact | also when land grows to a place that was seen before |
+//! | A continent is won | as soon as nobody else owns land, not at the next point of the statistics |
 
 pub mod animals;
 pub mod appearance;
 pub mod arena;
 pub mod bq;
 pub mod buildings;
+pub mod campaign;
 pub mod catapults;
 mod check;
 pub mod commands;
@@ -171,6 +201,8 @@ pub struct State {
     pub(crate) harbor_sites_from_sea: Vec<ObjId>,
     /// The objective is reached.
     pub decided: bool,
+    /// Only in a campaign.
+    pub mission: Option<campaign::Progress>,
     #[serde(skip)]
     pub(crate) notes: Vec<Note>,
     #[serde(skip)]
@@ -212,6 +244,7 @@ impl State {
         if in_the_game(self) < before {
             self.check_objective();
         }
+        self.mission_step();
     }
 
     /// Everything there is, in no useful order; what stands where is in [`State::world`].

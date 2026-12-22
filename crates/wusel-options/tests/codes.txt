@@ -1,0 +1,40 @@
+# Preset codes people have shared, and what each must give for ever.
+#
+# This file only grows: never change or remove a code. A block is the code,
+# then lines of `<what> = <value>`: name, base, unknown (what this version does
+# not know), an option, or `numbers <game> <name>`. Blocks are separated by an
+# empty line. New codes: see `new_codes` in presets.rs.
+
+WuselPreset1-pwIAAPtTZ0JtVEtu6zAMvErhdVEE6K67dxKBkWhbiCwKFFU3r+jdS9mJnLjeGPAMSZHDz3fnQKD7+O7OkLH76BgtTRNGh6577SJMFfwXwgvkl2fuE0LBXF2hCJk+wKB/PYSMrxpNJGDvMTiTmCYST3Fj/WAyBrQrKlwqWLwaEzvkO2QhSWF0BngiRTtiP/gIoXvgLPmY95xAKkFM8JOXHTcCnwvH+sotHTsiJDPrh+JWgiUIZvIR98GJkrEwJfBDS97huQxmLeGC1xbEYV/14l0MhxMFn0eDXyOULCro5lGpKow5Q6xufd89wYx9iepwUpSivmaYwG2J44Q8YLTXZtmIJNdWUiQZfRw0tmYYMGfTa0ab8VcKxLC8mC0V2ZXQe0bjymqxo4hRa2LDEAc85rKBT/LO9NrafFdxT9ZWEW806ziaQIOGrDNXw5UQsmXEuMq+Gg7VLiesst4Q0sY4TJT9vpCFOujzoNl7wSNqdEbZNHpbiZrDHaRF726CtCKTto2vW76jH0YtsSpzeY7ptQdqLhBm4kur2bPqf5BCQJDxYYb1RV0pYDvePSev8wJ81QWJwhSe/SMZCMHr/qSSm09F66oZEJ0GztLiK7Ms2iFTpxw2hJK2o0pwBxKC1VEMDajlmyyMcZDxOTFW2xHOKsZ5uQXbXDNqHFmXTH3y6HtZHFKAaxNMJ8j/X/xnHx3Nd1zF0dwF7CW3pcpYrxQfnYmss6fiCPszttj6ZLrP1ZOxXoKHXXg/nSoWB03i7/HLSfti1qFtgYUiTpDrdv/dGRUK6tE1WUfV/zkmQhTWu1nX+RZRqNhRtRJZbtoNZHDYEqlRcyIWk0J5sEHMJqkqOv4T7MZmBl3PGa4mHLRuxhDMYrHDdXzbqzORs5rW0Xn4+anHaFjMu9Pb+9up+/kF
+name = All as recommended
+base = recommended
+unknown = nothing
+hd_graphics = 2
+transport_plus = 1
+settler_limit = 0
+tool_ordering = 1
+sign_duration = 300
+peaceful = 0
+
+WuselPreset1-zgIAACWI+7NtVcFu2zAM/ZXB5y4r1u2w3PcdAm3RthBZFEiqaVb030c5je24uQTII0U9PT7S740Hheb43rQg2BybV0ghRvieY5HmqUkwVfTvK/Ll2ykkX7EytchSD8mv+vvzx5nId0UV+dCR6KElYG8ZLx8fT1YyFpzToSi5PsJg/3qIgk92rWrEPmD0LjNNpIHSGg2DE4zY3aMlWDaxR16wDrIWRu+AJzK4IQ5DSBCbTayjkGQfU8glqothCmqxlwqOwG3htK0/ImR3th9KK/uOILopJNxXJcqugylDGFbeHtsyuCv7E142eI/Jz5Jui3icKAYZHb6NUETRb07UUBXFtZDqsb5v7mDGvli3js+GUrLbHBP4lTlOyAOm7rJkLoGsl+VNiXQMabDaxjCiiOuNUXNULjX3LUdimC+UjoruXtAHRufLNaM5/jYyPTHaU9gxpAF36Z8xcfBKwbveerky3kdrj4g3cTavukiDFa1GqwVLjNIxYrrqfWU91DzJWPX8RMg64jGThP0T5tCDDg/GPyg+Co3eWTSPoZOlMzNGs84rMlm7+LLSHcMw2hOrNKf7ksG0t3SFeCY+yY13YBP+AYOIoOPGvJNZVxC4Wzo3BfMJ8MVGIilTvD+fyEGMwSYml9rtzzIVrtPlQM0GLLqNzLP1MFLtDStC2dphjBYgI3TmwbgA9f1OlDENOt4zY8sdoTU12nn+1/YzWh29TpedkTH0Oh/IES6LYmah8G8+f7ZlRucbbuoYd4XutPZMsK4mXjbDhoaY+Uwd5dDiSsHuzDdjNT1IvV9sAWxG4K6IDZYR+br1JFtz3NW4K6iUcAKps/11dEwtsBXinZhfw5dVokTxujDrMN9KKpVuNMVU5512VcIKeVxTrKxkYnXzB2HJQRSXTRsbggl27jmDTekZLi4+aOAZY3Rzxg43Fy+3rp+T21v/1A+JlZuzmufDy+G5+fgP
+name = Every kind
+base = vanilla-plus
+unknown = nothing
+endless_fish = 1
+ship_speed = 3
+fire_duration = 50
+woodcutter_range = 9
+catapult_limit = 3
+replays = 1
+idle_metalworks = 1
+tool_ordering = 0
+numbers s4 2/woodcutter.cost.boards = 3
+
+WuselPreset1-EAEAAKVG+BU9UEFOwzAQ/MueQ0gLCJFvcCugyLG3tYXjtbxroqrqT/gNH2PdCHzzzHhmPBdwRgyMFzBVPBUY4ZUWnMmdoYPZMCriTXGWCipiKVJV1duu23904JBtCVkCJdUdVgzv6YAhYlJtMkt7/fM9Y1monDawLnrllsh7ZU2MivJjA/b3K5GzVQRLb4mln0mjVfzQgdCqqMdw8gLjy//5Y9ib3OIK1eTgqp5PzdMaloibGwsllTxclf0yseKtBiYXkXk6BvYwSqnYwTEUnFwtZvvZbhiGDhaiNGW/bXKst+IFczRn9YGEslL5vKMU23SMorllimEJ2hfISs2xTcg+5Ikzoms2Wg9aH0yn0MrBcz/0O7j+Ag
+name = Übermorgen
+endless_fish = 1
+fire_duration = 400
+ship_speed = 3
+replays = 1
+settler_limit = 0
+numbers s4 2/woodcutter.cost.boards = 3

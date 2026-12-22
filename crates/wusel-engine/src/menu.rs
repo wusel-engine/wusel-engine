@@ -9,6 +9,7 @@ use crate::sprite::{Batch, SpritePipeline};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::GuiDat;
 use std::path::{Path, PathBuf};
+use wusel_match::ai::Computer;
 use wusel_match::setup::{Problem, Setup, Tribe, Wish};
 
 pub enum MenuAction {
@@ -42,11 +43,8 @@ enum Connected {
 enum NetLobby {
     Host {
         lobby: Box<wusel_net::lobby::HostLobby<wusel_net::transport::DynLink>>,
-        map: wusel_formats::map::MapFile,
-        texture_set: u8,
+        map: crate::online::HostMap,
         code: Option<String>,
-        /// The map file (the platform records it).
-        path: PathBuf,
     },
     Guest(Box<wusel_net::lockstep::GuestSession<wusel_net::transport::DynLink>>),
 }
@@ -61,8 +59,8 @@ struct Seat {
     /// The map decides about the tribe.
     fixed: bool,
     team: u8,
-    /// Computer level (0: people).
-    ai: u8,
+    /// A computer player's place.
+    computer: bool,
 }
 
 fn seats(s: &Setup) -> Vec<Seat> {
@@ -70,27 +68,29 @@ fn seats(s: &Setup) -> Vec<Seat> {
         .zip(&s.places)
         .map(|(player, p)| Seat {
             player,
-            names: match p.computer {
-                0 if p.closed => vec!["—".into()],
-                0 => s.at(player).map(|p| p.name.clone()).collect(),
-                _ if s.campaign => vec!["Computer".into()],
-                l => vec![format!("Computer ({})", ["easy", "normal", "hard"][l as usize - 1])],
+            names: match &p.computer {
+                None if p.closed => vec!["—".into()],
+                None => s.at(player).map(|p| p.name.clone()).collect(),
+                Some(_) if s.campaign => vec![tr!("ai-computer")],
+                Some(c) => vec![crate::computers::name(c)],
             },
             tribe: p.tribe.map_or(0, |t| t.number),
             fixed: p.fixed,
             team: p.team,
-            ai: p.computer,
+            computer: p.computer.is_some(),
         })
         .collect()
 }
 
-/// Host: a click on a place nobody plays: open → computer easy → normal →
-/// hard → open.
+/// Host: a click on a place nobody plays: open → every computer player that
+/// can play here, at all its levels → open.
 fn cycle_computer(s: &mut Setup, player: u8) {
-    let level = s.place(player).map_or(0, |p| p.computer);
-    if !s.campaign && s.at(player).next().is_none() {
-        s.set_computer(player, (level + 1) % 4);
+    if s.campaign || s.at(player).next().is_some() {
+        return;
     }
+    let choices = s.computers(player);
+    let now = s.place(player).and_then(|p| p.computer.as_ref()).and_then(|c| choices.iter().position(|o| o == c));
+    s.set_computer(player, choices.get(now.map_or(0, |i| i + 1)).cloned());
 }
 
 fn s4_tribe(number: u8) -> Wish {
@@ -320,8 +320,8 @@ pub struct Menu {
 pub struct HostAgain {
     /// The map (absolute, or a random map's name).
     pub map: Option<PathBuf>,
-    /// Per seat: team, computer level (0 = a human's seat).
-    pub seats: Vec<(u8, u8)>,
+    /// Per seat: team, computer player.
+    pub seats: Vec<(u8, Option<Computer>)>,
     /// Start resources 1..3.
     pub resources: u8,
     /// The host's tribe.
@@ -526,12 +526,12 @@ impl Menu {
         if !*applied {
             *applied = true;
             lobby.change(|s| {
-                for (player, &(team, ai)) in (1..).zip(&o.seats) {
+                for (player, (team, computer)) in (1..).zip(&o.seats) {
                     if let Some(p) = s.place_mut(player) {
-                        p.team = team.max(1);
+                        p.team = (*team).max(1);
                     }
                     if s.place(player).is_some() && s.at(player).next().is_none() {
-                        s.set_computer(player, ai);
+                        s.set_computer(player, computer.clone());
                     }
                 }
                 s.goods = o.resources;
@@ -541,7 +541,7 @@ impl Menu {
             }
         }
         let seats = seats(&lobby.setup);
-        let humans = seats.iter().filter(|s| s.ai == 0 && !s.names.is_empty()).count();
+        let humans = seats.iter().filter(|s| !s.computer && !s.names.is_empty()).count();
         let open = seats.iter().any(|s| s.names.is_empty());
         let all_in = humans >= o.humans.max(2) || (!open && humans >= 2);
         if !(start_now || (all_in && !self.auto_wait)) {
@@ -549,7 +549,7 @@ impl Menu {
         }
         let seats: Vec<String> = seats
             .iter()
-            .map(|s| format!("{}:{}{}", s.player, if s.ai > 0 { format!("ai{}", s.ai) } else { s.names.join("+") }, if s.team > 0 { format!("/t{}", s.team) } else { String::new() }))
+            .map(|s| format!("{}:{}{}", s.player, s.names.join("+"), if s.team > 0 { format!("/t{}", s.team) } else { String::new() }))
             .collect();
         self.auto_lobby = None;
         log::info!("starting the match ({humans} players; {})", seats.join(", "));
@@ -589,10 +589,7 @@ impl Menu {
     /// Join a room (in the background; the rules load there too).
     pub fn join_room(&mut self, target: crate::online::Target) {
         self.connect(move || {
-            let data = wusel_formats::install::find()
-                .ok_or_else(|| anyhow::anyhow!("game data not found"))?;
-            let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, true)?);
-            let g = crate::online::provider().join_lobby(&target, rules)?;
+            let g = crate::online::provider().join_lobby(&target, crate::online::rulebook(true)?)?;
             Ok(Connected::Lobby(NetLobby::Guest(Box::new(g))))
         });
         if self.connecting.is_some() {
@@ -635,10 +632,7 @@ impl Menu {
         let (tx, rx) = std::sync::mpsc::channel();
         let c = cancel.clone();
         self.connect(move || {
-            let data = wusel_formats::install::find()
-                .ok_or_else(|| anyhow::anyhow!("game data not found"))?;
-            let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, true)?);
-            let (session, ts) = crate::online::provider().ranked(rules, c, tx)?;
+            let (session, ts) = crate::online::provider().ranked(crate::online::rulebook(true)?, c, tx)?;
             Ok(Connected::Started(session, ts))
         });
         if self.connecting.is_some() {
@@ -849,6 +843,7 @@ impl Menu {
                 start_resources: None,
                 mode: None,
                 views: Vec::new(),
+                changes: crate::options::numbers(wusel_match::GameId::S4),
             })
         })
     }
@@ -1230,30 +1225,19 @@ impl Menu {
         let map = map.to_path_buf();
         let vis = self.host_vis;
         self.connect(move || {
-            let (lobby, mapfile, ts) = crate::online::provider().host_lobby(&map, vis)?;
-            Ok(Connected::Lobby(NetLobby::Host {
-                lobby: Box::new(lobby),
-                map: mapfile,
-                texture_set: ts,
-                code: None,
-                path: map,
-            }))
+            let (lobby, map) = crate::online::provider().host_lobby(&map, vis)?;
+            Ok(Connected::Lobby(NetLobby::Host { lobby: Box::new(lobby), map, code: None }))
         });
         Ok(())
     }
 
     /// Join a lobby by room code (in the background).
-    pub fn join_lobby(
-        &mut self,
-        target: &crate::online::Target,
-        rules: std::sync::Arc<wusel_game::rules::Rules>,
-    ) -> anyhow::Result<()> {
+    pub fn join_lobby(&mut self, target: &crate::online::Target) {
         let target = target.clone();
         self.connect(move || {
-            let g = crate::online::provider().join_lobby(&target, rules)?;
+            let g = crate::online::provider().join_lobby(&target, crate::online::rulebook(true)?)?;
             Ok(Connected::Lobby(NetLobby::Guest(Box::new(g))))
         });
-        Ok(())
     }
 
     /// Host a saved network game again (in the background); `update`
@@ -1261,10 +1245,7 @@ impl Menu {
     pub fn host_resume(&mut self, save: &Path) {
         let save = save.to_path_buf();
         self.connect(move || {
-            let data = wusel_formats::install::find()
-                .ok_or_else(|| anyhow::anyhow!("game data not found"))?;
-            let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, true)?);
-            let (session, ts) = crate::online::provider().host_resume(&save, rules)?;
+            let (session, ts) = crate::online::provider().host_resume(&save, crate::online::rulebook(true)?)?;
             Ok(Connected::Started(session, ts))
         });
     }
@@ -1418,25 +1399,20 @@ impl Menu {
                 .collect();
             anyhow::ensure!(missing.is_empty(), "{}", missing.join(", "));
         }
-        let Some(NetLobby::Host { lobby, map, texture_set, code, path }) = self.net.take() else {
+        let Some(NetLobby::Host { lobby, map, code }) = self.net.take() else {
             anyhow::bail!("not hosting")
         };
-        let data =
-            wusel_formats::install::find().ok_or_else(|| anyhow::anyhow!("game data not found"))?;
         let s = &lobby.setup;
-        let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, !s.campaign)?);
-        let teams: Vec<(u8, u8)> = s.places.iter().map(|p| (p.team, p.computer)).collect();
+        let teams: Vec<(u8, Option<Computer>)> = s.places.iter().map(|p| (p.team, p.computer.clone())).collect();
         let humans = s.players().iter().filter(|&&p| s.at(p).next().is_some()).count();
         let tribe = s.places.first().and_then(|p| p.tribe).map_or(0, |t| t.number);
-        crate::platform::get().network_game(&path, &teams, s.goods, tribe, humans);
-        let mut game = s.begin_s4(&map, Some(&path), &rules.into()).map_err(anyhow::Error::msg)?;
-        if let Some(g) = game.s4_mut() {
-            g.tweaks = crate::options::tweaks();
-        }
+        crate::platform::get().network_game(&map.path, &teams, s.goods, tribe, humans);
+        let game = map.begin(s)?;
+        let texture_set = map.texture_set();
         let name = lobby.name();
         let identity = lobby.transport.identity();
         let mut host = lobby.start(game, texture_set);
-        host.set_options(crate::options::session_rules());
+        host.set_options(crate::options::session_rules(&host.game));
         host.name = name;
         host.identity = identity;
         host.set_room_code(code);

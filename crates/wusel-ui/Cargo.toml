@@ -1,0 +1,25 @@
+[package]
+name = "wusel-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Widgets for every screen outside a match: controller, touch and mouse, one to twelve people"
+
+[features]
+default = ["gpu"]
+# draws the commands with wgpu; without it the crate only makes them
+gpu = ["dep:wgpu", "dep:bytemuck"]
+
+[dependencies]
+wusel-input = { path = "../wusel-input", default-features = false }
+fontdue = "0.9.4"
+wgpu = { version = "30.0.1", optional = true }
+bytemuck = { version = "1.25.2", features = ["derive"], optional = true }
+
+[dev-dependencies]
+wusel-gpu = { path = "../wusel-gpu" }
+png.workspace = true
+
+[[example]]
+name = "pages"
+required-features = ["gpu"]

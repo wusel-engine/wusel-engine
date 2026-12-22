@@ -385,9 +385,11 @@ fn host_migration() {
         })
         .collect();
     let (mut last, mut acc) = (Instant::now(), 0);
-    let end = Instant::now() + Duration::from_secs(5);
-    let mut asked = false;
-    while Instant::now() < end {
+    // until both are in the game and know the line, and a little longer: slow
+    // machines get time
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut asked = None;
+    while Instant::now() < end && !asked.is_some_and(|t: Instant| t.elapsed() > Duration::from_secs(2)) {
         host.poll();
         for g in guests.iter_mut() {
             g.poll();
@@ -396,10 +398,10 @@ fn host_migration() {
         for g in guests.iter_mut() {
             while g.try_tick() {}
         }
-        if !asked && guests.iter().all(|g| g.game.is_some()) {
+        if asked.is_none() && guests.iter().enumerate().all(|(i, g)| g.game.is_some() && g.migration_turn() == i) {
             let p = guests[1].player;
             guests[1].command(Command::Wander { player: p, on: true });
-            asked = true;
+            asked = Some(Instant::now());
         }
         sleep_ms(2);
     }
@@ -415,9 +417,9 @@ fn host_migration() {
     let mut new_host: Option<Host<UdpTransport>> = None;
     let mut a = Some(a);
     let (mut last, mut acc) = (Instant::now(), 0);
-    let end = Instant::now() + Duration::from_secs(10);
-    let mut wander_off = false;
-    while Instant::now() < end {
+    let end = Instant::now() + Duration::from_secs(60);
+    let mut wander_off = None;
+    while Instant::now() < end && !wander_off.is_some_and(|t: Instant| t.elapsed() > Duration::from_secs(2)) {
         if let Some(g) = a.as_mut() {
             g.poll();
             while g.try_tick() {}
@@ -442,9 +444,9 @@ fn host_migration() {
         if let Some(h) = new_host.as_mut() {
             h.poll();
             tick_host(h, &mut last, &mut acc);
-            if !wander_off && !b.host_lost && h.guest_players().len() == 1 {
+            if wander_off.is_none() && !b.host_lost && h.guest_players().len() == 1 {
                 b.command(Command::Wander { player: pb, on: false });
-                wander_off = true;
+                wander_off = Some(Instant::now());
             }
         }
         sleep_ms(2);

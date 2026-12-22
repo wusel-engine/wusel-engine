@@ -329,7 +329,7 @@ pub fn keep_scene(sc: &wusel_engine::scene::Scene) {
                 return;
             }
             let path = wusel_engine::savegame::network_dir().join(ONLINE_SAVE);
-            match wusel_engine::savegame::save_network(&path, sc.game(), sc.texture_set, &roster) {
+            match wusel_engine::savegame::save_network(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &roster) {
                 Ok(()) => {
                     log::info!("warp: online match kept in {}", path.display());
                     crate::warp::record_online_save(&path);

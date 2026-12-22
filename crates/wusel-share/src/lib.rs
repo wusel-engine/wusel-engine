@@ -1,0 +1,271 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Presets, recipes of maps and player-made computer players as a line of text
+//! to paste into a chat: `WuselPreset1-…`, `WuselMap1-…`, `WuselAi1-…`.
+//!
+//! The text has a prefix that says what it is, and then in base64 (without
+//! padding: nothing that chats take for formatting) the length and checksum of
+//! what follows, and compressed JSON.
+//!
+//! This crate knows nothing about the content. These rules keep old codes
+//! working while the engine changes. Follow them in whatever is shared:
+//!
+//! - Everything goes by name, never by position or number of a choice.
+//! - Write every value that matters, defaults too: a default may change.
+//! - Reading never fails because of a name this version does not know. Keep it,
+//!   and tell the player.
+//! - What a code does not mention came later: take the value that behaves as if
+//!   it did not exist, not today's default.
+//! - A name that has to change stays readable (a table of old names).
+//!
+//! ```
+//! use serde_json::json;
+//! use wusel_share::{Kind, encode, find};
+//!
+//! let text = encode(Kind::Map, "0.3.700", &json!({ "seed": "otter", "size": 256 }));
+//! assert!(text.starts_with("WuselMap1-"));
+//! let found = find(&format!("try this: `{text}` it is great")).unwrap();
+//! assert_eq!((found.kind, found.data["size"].as_u64()), (Kind::Map, Some(256)));
+//! ```
+
+use serde::Serialize;
+use serde_json::{Value, json};
+
+/// What a text is about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// All rules and options, changed numbers of buildings and units too.
+    Preset,
+    /// The settings of a generated map.
+    Map,
+    /// A computer player somebody made in the game.
+    Ai,
+}
+
+impl Kind {
+    const ALL: [Kind; 3] = [Kind::Preset, Kind::Map, Kind::Ai];
+
+    /// The word of the prefix, for ever.
+    fn word(self) -> &'static str {
+        match self {
+            Kind::Preset => "Preset",
+            Kind::Map => "Map",
+            Kind::Ai => "Ai",
+        }
+    }
+}
+
+/// Of the packing, not of the content: raise it only if [`find`] could not
+/// unpack the new one.
+const VERSION: u32 = 1;
+const NAME: &str = "Wusel";
+const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+/// Far more than anybody has settings.
+const MOST: usize = 4 << 20;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Shared {
+    pub kind: Kind,
+    /// Version of the engine that wrote it, to show it.
+    pub engine: String,
+    pub data: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    /// No code in the text.
+    None,
+    /// The end is missing (a chat's limit, a bad selection).
+    Cut,
+    Damaged,
+    /// For a later version of the engine.
+    Newer,
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(match self {
+            Error::None => "there is no code in this text",
+            Error::Cut => "the end of the code is missing",
+            Error::Damaged => "the code is damaged",
+            Error::Newer => "the code needs a newer version of the engine",
+        })
+    }
+}
+
+impl std::error::Error for Error {}
+
+pub fn encode(kind: Kind, engine: &str, data: &impl Serialize) -> String {
+    // what cannot be written as JSON is a mistake in the program, not in the data
+    let data = serde_json::to_value(data).expect("settings are plain data");
+    let packed = miniz_oxide::deflate::compress_to_vec(json!({ "engine": engine, "data": data }).to_string().as_bytes(), 10);
+    let mut bytes = (packed.len() as u32).to_le_bytes().to_vec();
+    bytes.extend(crc32(&packed).to_le_bytes());
+    bytes.extend(packed);
+    format!("{NAME}{}{VERSION}-{}", kind.word(), base64(&bytes))
+}
+
+/// The first code in a text, whatever stands around it. Line breaks and
+/// quote marks inside do not matter.
+pub fn find(text: &str) -> Result<Shared, Error> {
+    let mut problem = Error::None;
+    for (at, _) in text.match_indices(NAME) {
+        match read(&text[at + NAME.len()..]) {
+            Err(Error::None) => {}
+            // perhaps a good one follows
+            Err(e) => problem = e,
+            found => return found,
+        }
+    }
+    Err(problem)
+}
+
+/// Whether a text holds a code, right or wrong: cheap enough for every look at
+/// the clipboard.
+pub fn seems_shared(text: &str) -> bool {
+    text.len() <= MOST && find(text) != Err(Error::None)
+}
+
+fn read(rest: &str) -> Result<Shared, Error> {
+    let (head, body) = rest.split_once('-').ok_or(Error::None)?;
+    let digits = head.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    let word = &head[..head.len() - digits.len()];
+    let version: u32 = digits.parse().map_err(|_| Error::None)?;
+    if word.is_empty() || word.len() > 20 {
+        return Err(Error::None);
+    }
+    let kind = Kind::ALL.into_iter().find(|k| k.word() == word).filter(|_| version <= VERSION).ok_or(Error::Newer)?;
+
+    let mut letters = body
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '>' | '\u{200b}' | '\u{feff}'))
+        .map_while(|c| LETTERS.iter().position(|&l| char::from(l) == c).map(|v| v as u8));
+    let mut take = |bytes: usize| {
+        let wanted = (bytes * 4).div_ceil(3);
+        let letters: Vec<u8> = letters.by_ref().take(wanted).collect();
+        if letters.len() == wanted { Ok(from_base64(&letters, bytes)) } else { Err(Error::Cut) }
+    };
+    // 9 bytes are 12 letters: length, checksum and the first byte
+    let head = take(9)?;
+    let number = |at: usize| u32::from_le_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    let (len, sum) = (number(0) as usize, number(4));
+    if len == 0 || len > MOST {
+        return Err(Error::Damaged);
+    }
+    let mut packed = vec![head[8]];
+    packed.extend(take(len - 1)?);
+    if crc32(&packed) != sum {
+        return Err(Error::Damaged);
+    }
+    let json = miniz_oxide::inflate::decompress_to_vec_with_limit(&packed, MOST).map_err(|_| Error::Damaged)?;
+    let mut all: Value = serde_json::from_slice(&json).map_err(|_| Error::Damaged)?;
+    let engine = all["engine"].as_str().unwrap_or_default().to_owned();
+    let data = all.get_mut("data").map(Value::take).ok_or(Error::Damaged)?;
+    Ok(Shared { kind, engine, data })
+}
+
+fn base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for b in bytes.chunks(3) {
+        let n = b.iter().fold(0u32, |n, &b| n << 8 | u32::from(b)) << (8 * (3 - b.len()));
+        for i in 0..=b.len() {
+            out.push(char::from(LETTERS[(n >> (18 - 6 * i) & 63) as usize]));
+        }
+    }
+    out
+}
+
+fn from_base64(letters: &[u8], bytes: usize) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes + 2);
+    for l in letters.chunks(4) {
+        let n = l.iter().fold(0u32, |n, &l| n << 6 | u32::from(l)) << (6 * (4 - l.len()));
+        out.extend_from_slice(&n.to_be_bytes()[1..]);
+    }
+    out.truncate(bytes);
+    out
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = !0;
+    for &b in bytes {
+        crc ^= u32::from(b);
+        for _ in 0..8 {
+            crc = crc >> 1 ^ (0xedb8_8320 & (crc & 1).wrapping_neg());
+        }
+    }
+    !crc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// From the first version. It has to stay readable for ever.
+    const FIRST: &str = "WuselMap1-NQAAAPnkN+mrVkpJLElUsqpWKk5NTVGyUsovKUktUtJRKs6sSlWyMjI1q9VRSs1Lz8wD8pQM9Iz1DJRqAQ";
+
+    fn sample(n: usize) -> Value {
+        json!({ "name": "Größe – 尺寸", "values": (0..n).map(|i| i * i % 97).collect::<Vec<_>>() })
+    }
+
+    #[test]
+    fn there_and_back() {
+        for n in 0..40 {
+            for kind in Kind::ALL {
+                let text = encode(kind, "0.3.1", &sample(n));
+                assert_eq!(find(&text), Ok(Shared { kind, engine: "0.3.1".into(), data: sample(n) }));
+            }
+        }
+    }
+
+    #[test]
+    fn in_a_chat() {
+        let text = encode(Kind::Preset, "1", &sample(300));
+        assert!(text.starts_with("WuselPreset1-") && text.chars().all(|c| c.is_ascii_alphanumeric() || "+/-".contains(c)));
+        // broken into quoted lines, followed at once by more words
+        let lines: Vec<String> = text.as_bytes().chunks(60).map(|l| format!("> {}\r\n", String::from_utf8_lossy(l))).collect();
+        let message = format!("Wusel Engine is fun, WuselBla-bla: ```\n{}``` have fun", lines.concat());
+        assert_eq!(find(&message).unwrap().data, sample(300));
+        assert_eq!(find(&format!("{text} and more words")).unwrap().data, sample(300));
+        assert!(seems_shared(&message));
+        // the second is good
+        assert_eq!(find(&format!("{} {text}", &text[..40])).map(|s| s.kind), Ok(Kind::Preset));
+    }
+
+    #[test]
+    fn what_is_wrong_is_said() {
+        let text = encode(Kind::Map, "1", &sample(300));
+        assert_eq!(find("hello Wusel, Wusel1-abc and WuselMap-1"), Err(Error::None));
+        for cut in 11..text.len() {
+            assert_eq!(find(&text[..cut]), Err(Error::Cut), "{cut}");
+        }
+        for at in (10..text.len() - 1).step_by(7) {
+            let mut t = text.clone().into_bytes();
+            t[at] = if t[at] == b'A' { b'B' } else { b'A' };
+            assert!(find(&String::from_utf8(t).unwrap()).is_err(), "{at}");
+        }
+        assert_eq!(find(&text.replace("Map1", "Map2")), Err(Error::Newer));
+        assert_eq!(find(&text.replace("Map1", "Castle1")), Err(Error::Newer));
+    }
+
+    #[test]
+    fn a_bomb_stays_small() {
+        let huge = " ".repeat(MOST + 1) + "{}";
+        let packed = miniz_oxide::deflate::compress_to_vec(huge.as_bytes(), 6);
+        let mut bytes = (packed.len() as u32).to_le_bytes().to_vec();
+        bytes.extend(crc32(&packed).to_le_bytes());
+        bytes.extend(packed);
+        assert_eq!(find(&format!("WuselMap1-{}", base64(&bytes))), Err(Error::Damaged));
+    }
+
+    #[test]
+    fn the_first_code_still_works() {
+        let s = find(FIRST).unwrap();
+        assert_eq!((s.kind, s.engine.as_str(), &s.data), (Kind::Map, "0.3.0", &json!({ "seed": "otter", "size": 256 })));
+    }
+
+    #[test]
+    fn known_checksum() {
+        assert_eq!(crc32(b"123456789"), 0xcbf4_3926);
+        assert_eq!(base64(b"Wusel"), "V3VzZWw");
+    }
+}

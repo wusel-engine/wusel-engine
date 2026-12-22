@@ -14,7 +14,7 @@ use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Surface};
 use wusel_s2::notes::{Message, Note};
 use wusel_s2::object::Kind;
-use wusel_s2::opening::{Campaign, Economy, build_near_headquarters, connect};
+use wusel_s2::opening::{Economy, Invasion, build_near_headquarters, connect};
 use wusel_s2::path::Finder;
 use wusel_s2::rng::Rng;
 use wusel_s2::seas::ShipDir;
@@ -221,7 +221,7 @@ struct Story {
 fn play(frames: u32, reload: Option<u32>) -> Story {
     let mut state = begin();
     let mut economies = [0, 1, 2, 3].map(Economy::new);
-    let campaigns = [Campaign { player: 0, enemy: 2 }, Campaign { player: 2, enemy: 0 }];
+    let invasions = [Invasion { player: 0, enemy: 2 }, Invasion { player: 2, enemy: 0 }];
     let mut story = Story { goods: vec![BTreeSet::new(); 4], ..Story::default() };
     let (mut fights, mut landed) = (BTreeSet::new(), BTreeSet::new());
     for frame in 1..=frames {
@@ -251,8 +251,8 @@ fn play(frames: u32, reload: Option<u32>) -> Story {
                 trade(&mut state);
             }
             if frame > 12_000 {
-                for campaign in campaigns {
-                    campaign.go_on(&mut state);
+                for invasion in invasions {
+                    invasion.go_on(&mut state);
                 }
             }
             let faults = state.check();

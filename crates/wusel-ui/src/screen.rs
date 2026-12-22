@@ -1,0 +1,151 @@
+//! From the screen to the size of things.
+
+use crate::{
+    geom::{Rect, Sides},
+    text::{Fonts, Style},
+    theme::Theme,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Screen {
+    /// Pixels.
+    pub w: f32,
+    pub h: f32,
+    /// Pixels at the edges where nothing important may be: the camera of a
+    /// phone, the rim some televisions cut off.
+    pub safe: Sides,
+    /// Pixels per millimetre, 0 if nobody knows.
+    pub mm: f32,
+    /// It can be touched: whatever is touched is at least 9 mm large.
+    pub touch: bool,
+    /// The player's own choice, 1 to 2.
+    pub zoom: f32,
+}
+
+/// A finger needs this much, in millimetres.
+pub const FINGER: f32 = 9.0;
+/// Text on a phone is at least this large, in millimetres (the size, not the
+/// height of the letters).
+const PHONE_TEXT: f32 = 2.2;
+/// No text is smaller than this at 720 lines, whatever the theme says.
+pub const SMALLEST: f32 = 18.0;
+
+impl Screen {
+    pub fn new(w: f32, h: f32) -> Screen {
+        Screen { w, h, safe: Sides::default(), mm: 0.0, touch: false, zoom: 1.0 }
+    }
+
+    /// A television: some cut off the picture's edge.
+    pub fn tv(self) -> Screen {
+        Screen { safe: Sides::of(self.w * 0.035, self.h * 0.035), ..self }
+    }
+
+    /// Something to hold in both hands.
+    pub fn touched(self, mm: f32) -> Screen {
+        Screen { touch: true, mm, ..self }
+    }
+
+    pub fn zoomed(self, zoom: f32) -> Screen {
+        Screen { zoom: zoom.clamp(1.0, 2.0), ..self }
+    }
+
+    /// Pixels per unit. Large screens show the same larger; small ones show
+    /// less instead of making it as small as themselves.
+    pub fn unit(&self) -> f32 {
+        let part = (self.w / 1920.0).min(self.h / 1080.0).max(0.1);
+        let mut k = if part < 1.0 { part.powf(0.55) } else { part };
+        if self.touch && self.mm > 0.0 {
+            k = k.max(self.mm * PHONE_TEXT / 26.0);
+        }
+        // with less than this no page has room for anything
+        let most = (self.w / 780.0).min(self.h / 430.0).max(0.3);
+        (k * self.zoom).min(most.max(k))
+    }
+
+    pub fn area(&self) -> Rect {
+        Rect::new(0.0, 0.0, self.w, self.h).inset(self.safe)
+    }
+}
+
+/// What a page has to know about the screen to choose what to show.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Room {
+    /// Units inside the safe area.
+    pub w: f32,
+    pub h: f32,
+    pub touch: bool,
+    /// What a finger needs, 0 without touch.
+    pub finger: f32,
+}
+
+/// All sizes in pixels.
+#[derive(Clone, Debug)]
+pub struct Measures {
+    pub k: f32,
+    /// By `Role`.
+    pub styles: [Style; 6],
+    /// Least height of whatever can be pressed …
+    pub target: f32,
+    /// … and least width.
+    pub finger: f32,
+    pub gap: f32,
+    pub bar: f32,
+    /// Button pictures.
+    pub hint: f32,
+    pub area: Rect,
+    pub screen: Rect,
+}
+
+impl Measures {
+    pub fn new(s: &Screen, t: &Theme, fonts: &mut Fonts) -> Measures {
+        let k = s.unit();
+        // also while the screen is small and nothing is enlarged
+        let least = (SMALLEST * (s.h / 720.0).min(s.w / 1280.0).max(1.0)).ceil();
+        let styles = std::array::from_fn(|i| {
+            let x = &t.texts[i];
+            let min = (x.min * k).round().max(least);
+            Style {
+                chain: fonts.chain(&x.fonts),
+                strong: fonts.chain(&x.strong),
+                size: (x.size * k).round().max(min),
+                min,
+                line: x.line,
+                gap: x.gap,
+                even_digits: x.even_digits,
+            }
+        });
+        let finger = if s.touch && s.mm > 0.0 { (FINGER * s.mm).ceil() } else { 0.0 };
+        Measures {
+            k,
+            styles,
+            target: (t.target * k).round().max(finger),
+            finger: (44.0 * k).round().max(finger),
+            gap: (t.gap * k).round(),
+            bar: (t.bar * k).round().max(4.0),
+            hint: (42.0 * k).round(),
+            area: s.area(),
+            screen: Rect::new(0.0, 0.0, s.w, s.h),
+        }
+    }
+
+    pub fn px(&self, units: f32) -> f32 {
+        (units * self.k).round()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn small_screens_are_not_just_scaled_down() {
+        assert_eq!(Screen::new(1920.0, 1080.0).unit(), 1.0);
+        assert_eq!(Screen::new(3840.0, 2160.0).unit(), 2.0);
+        let k = Screen::new(1280.0, 720.0).unit();
+        assert!((0.79..0.81).contains(&k), "{k}");
+        // a phone of 6.7 inches
+        let phone = Screen::new(2400.0, 1080.0).touched(15.5);
+        assert!((1.3..1.5).contains(&phone.unit()), "{}", phone.unit());
+        assert!(phone.zoomed(2.0).unit() > phone.unit() * 1.4);
+    }
+}

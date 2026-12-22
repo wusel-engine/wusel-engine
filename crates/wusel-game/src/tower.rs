@@ -186,7 +186,7 @@ impl Game {
         let max_door = self.door_max_hp();
         // repair
         let max_hp = self.mil.towers[&id].max_hp;
-        if self.entities.get(id).unwrap().health < max_hp && self.rng.percent(33) {
+        if self.entities.get(id).unwrap().health < max_hp && self.rng.percent(self.numbers().tower_repair as u32) {
             self.entities.get_mut(id).unwrap().health += 1;
         }
         // door: regenerate, or re-create if missing
@@ -755,6 +755,7 @@ impl Game {
             let tp = self.entities.get(t).unwrap().pos;
             let dir = crate::grid::direction_of(tp.x - door.x, tp.y - door.y);
             let (p, f) = self.part_frames(tribe, part, dir);
+            let f = self.numbers().attack_ticks(stype, f);
             if let Some(s) = self.entities.settler_mut(g) {
                 s.anim = p;
                 s.anim_start = tick;
@@ -915,6 +916,7 @@ impl Game {
                         let tp = self.entities.get(t).unwrap().pos;
                         let dir = crate::grid::direction_of(tp.x - at.x, tp.y - at.y);
                         let (_, f) = self.part_frames(tribe, &part, dir);
+                        let f = self.numbers().attack_ticks(stype, f);
                         sh.until = tick + f;
                         sh.next = sh.until;
                         sh.target = t;
@@ -941,20 +943,21 @@ impl Game {
         }
     }
 
-    /// First enemy in spiral order within 20 cells standing on own or
+    /// First enemy in spiral order within range (20 cells) standing on own or
     /// neutral land.
     fn tower_bow_target(&self, at: Pos, owner: u8) -> Option<Id> {
         if !self.enemy_near(at, owner) {
             return None;
         }
-        // the nearest enemy manakopter within 20 first
-        if let Some(k) = self.kopter_near(at, owner, 20) {
+        let range = self.numbers().tower_range;
+        // the nearest enemy manakopter first
+        if let Some(k) = self.kopter_near(at, owner, range) {
             return Some(k);
         }
         let me = self.alliance(owner);
-        Spiral::get().up_to(20).iter().find_map(|s| {
+        Spiral::get().up_to(range as usize).iter().find_map(|s| {
             let (dx, dy) = (s.dx as i32, s.dy as i32);
-            if crate::grid::hex_dist(dx, dy) > 20 {
+            if crate::grid::hex_dist(dx, dy) > range {
                 return None;
             }
             let c = at.offset(dx, dy);

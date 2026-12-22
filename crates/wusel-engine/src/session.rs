@@ -2,6 +2,8 @@
 //! (lockstep over a network link, crates/wusel-net).
 
 use wusel_game::game::Game;
+use crate::savegame::Loaded;
+use wusel_match::ai::Crew;
 use wusel_match::{Match, Order};
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::{DynLink, LinkEvent};
@@ -12,6 +14,8 @@ pub enum Session {
         pending: Vec<(u8, Order)>,
         /// The player who sits here (1 unless played on from a replay).
         me: u8,
+        /// The computer players.
+        crew: Crew,
     },
     Host(Box<Host<DynLink>>),
     Guest(Box<GuestSession<DynLink>>),
@@ -23,7 +27,30 @@ pub enum Session {
 impl Session {
     /// A match on this machine alone.
     pub fn local(game: Match, me: u8) -> Session {
-        Session::Local { game: Box::new(game), pending: Vec::new(), me }
+        Session::Local { game: Box::new(game), pending: Vec::new(), me, crew: Crew::default() }
+    }
+
+    /// Go on with a savegame, alone.
+    pub fn loaded(saved: Loaded, me: u8) -> Session {
+        Session::Local { game: Box::new(saved.game), pending: Vec::new(), me, crew: saved.crew }
+    }
+
+    /// Another match in place of the running one. False in a network game.
+    pub fn replace(&mut self, saved: Loaded) -> bool {
+        let Session::Local { game, pending, crew, .. } = self else { return false };
+        **game = saved.game;
+        *crew = saved.crew;
+        pending.clear();
+        true
+    }
+
+    /// What the computer players running here remember, for a savegame.
+    pub fn crew_memory(&self) -> Vec<u8> {
+        match self {
+            Session::Local { crew, .. } => crew.to_bytes(),
+            Session::Host(h) => h.crew.to_bytes(),
+            Session::Guest(_) | Session::Replay(_) => Crew::default().to_bytes(),
+        }
     }
 
     pub fn link_mut(&mut self) -> Option<&mut DynLink> {
@@ -160,12 +187,13 @@ impl Session {
         let tick_ms = running.tick_ms() as f32;
         match self {
             Session::Replay(v) => v.advance(ms, acc, on_tick),
-            Session::Local { game, pending, .. } => {
+            Session::Local { game, pending, crew, .. } => {
                 while *acc >= tick_ms {
                     *acc -= tick_ms;
                     let cmds = std::mem::take(pending);
                     game.step(&cmds);
                     on_tick(game, &cmds);
+                    pending.extend(crew.think(game));
                 }
             }
             Session::Host(h) => {
@@ -244,7 +272,7 @@ impl Session {
             Session::Local { .. } | Session::Replay(_) => crate::options::set_session_rules(None),
             Session::Host(h) => {
                 if h.options.is_none() {
-                    h.set_options(crate::options::session_rules());
+                    h.set_options(crate::options::session_rules(&h.game));
                 }
                 crate::options::set_session_rules(h.options.as_deref());
             }
@@ -258,11 +286,7 @@ impl Session {
         let Some(game) = g.game.clone() else { return };
         let old = std::mem::replace(
             self,
-            Session::Local {
-                game: Box::new(game),
-                pending: Vec::new(),
-                me: 1,
-            },
+            Session::local(game, 1),
         );
         let Session::Guest(g) = old else { return };
         match Host::from_guest(*g) {

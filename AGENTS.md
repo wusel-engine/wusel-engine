@@ -21,6 +21,11 @@ game from the player's own installation.
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing |
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Settlers IV: `wusel_game::save_layout` |
+| `crates/wusel-options` | The table of all options of all games, presets, their files and texts. Knows no rules and no window |
+| `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
+| `crates/wusel-sound` | Sound of all games: mixer, music (MIDI, CD tracks, MP3), which action makes which sound when |
+| `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
+| `crates/wusel-ui` | Widgets, layout, focus and themes for every screen outside a match: controller, touch and mouse, one to twelve people. A look of the menus is a `Skin` |
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
@@ -58,9 +63,8 @@ new mode — must be:
      fixes of original bugs, so the game still feels the same;
    - *Recommended* (the default): on for non-obtrusive improvements of the
      interface and the picture, but no significant change of the gameplay;
-4. **shared or personal** — declared with `rule(…)` or `local(…)` in
-   `crates/wusel-engine/src/options.rs` and listed in its
-   `shared_or_personal` test:
+4. **shared or personal** — declared with `rule(…)` or `local(…)` in the
+   table and listed in the test `shared_or_personal` of its crate:
    - `rule`: must be the same for every player of a network game, because
      it changes the game itself or would give one player an edge over the
      others (a rule change, a different simulation, a cheat or test tool,
@@ -77,6 +81,44 @@ new mode — must be:
 
 When you add an option, look at the presets again: does each built-in
 preset still match its description?
+
+### Adding an option
+
+1. A line in `crates/wusel-options/src/table.rs`: key, category, kind, the
+   games it does something in, its values in Vanilla, Vanilla+ and Recommended.
+   **The value 0 is the original.** If another game has the same idea already,
+   add your game to that option instead of making a second one.
+2. Its texts in every language: `opt-<key>`, `opt-<key>-desc` and a name for
+   each choice. Say what it does and how the original behaves, for players.
+3. If it is a rule: a line in both directions in
+   `crates/wusel-match/src/options.rs`, which turns options into the types of the
+   rules. The rules themselves know nothing of presets, and the option must be
+   part of the match's state. Anything else the client asks for by key
+   (`options::on("key")`).
+4. `cargo test -p wusel-options -p wusel-match` tells what is missing.
+
+The key and the words of its choices are for ever: people keep and share
+presets. A key that has to change moves into `Opt::old`, a former word into
+`OLD_WORDS`, new choices come last. If the meaning changes, it is a new option.
+A number of a building or unit (costs, health, times) is not an option:
+those are `wusel-stats`, and a preset holds the changed ones too.
+
+## Numbers people can change
+
+A preset can change the numbers of buildings, units and spells. Settlers IV
+lists them in `crates/wusel-game/src/numbers.rs`: one walk over all of them
+both makes the list and applies the changes, so a number in the list always
+takes effect. A new constant that matters for play belongs into `Numbers`
+there and is read with `game.numbers()`; numbers from the game's files are
+read from `game.rules()` of the running match, never from a freshly loaded
+copy, also in the interface.
+
+Names are for ever, since people keep and share presets: `numbers.txt` has all
+that ever were (`WUSEL_WRITE_NUMBERS=1 cargo test -p wusel-game --test numbers`
+adds new ones). Limits keep a match playable at both ends;
+`both_ends_are_playable` tries them all. The changes belong to the match: in
+its `Setup`, its state, savegames and replays (`Match::changes`). Campaign
+missions are played with the original numbers.
 
 ## The simulation is deterministic
 
@@ -109,6 +151,44 @@ save_format` keeps the state of the current version in a local folder
 there and plays it on. These files contain map data: keep them local, never
 commit them. The same rule holds for the head of network savegames
 (`wusel_net::msg::Roster`).
+
+## Adding a computer player
+
+A computer player is a player: it looks at the match and gives the orders a
+person could give. It runs on the host's machine only and its orders travel
+like everybody's, so it may use floating point, threads, scripts or other
+programs without any risk for the lockstep, and nobody else needs to have it.
+Replays need nothing of it.
+
+1. Write a crate that depends on `wusel-match` and implement two traits from
+   `wusel_match::ai`: `Ai` (its `About`: id, name, author, **the tribes it can
+   play**, its levels) and `Brain` (`think(&Match) -> Vec<Order>`, called after
+   every tick).
+   What has happened is in `Match::s2_news(after)` and `s3_news(after)`: ask with
+   the last tick you have seen.
+2. Register it with `ai::register` where the program starts.
+3. Be honest about **cheats** (`About::cheats`): everything it may that people may
+   not, looking at unseen parts of the map included. The lobby always shows them.
+   Better: respect `Seat::sees_all` and offer `Cheat::Sight` as a choice.
+
+The lobby then offers it for every place whose tribe it can play, at every
+level, and gives it only such tribes. It must be able to sit down in a match
+that has been running for hours: it also plays for people who leave, and after
+the host has changed. `Brain::memory` is kept in savegames. An id is for ever.
+
+`crates/wusel-match/tests/ai.rs` has a complete small one. To try yours without
+the lobby: `WUSEL_AI_SEATS="2:<id>:<level>"`. Ports of existing ones are welcome
+if the licence allows it: name the project and the authors.
+
+## Texts to share
+
+Presets, the settings of generated maps and player-made computer players can be copied as a line of text
+(`wusel-share`: `WuselPreset1-…`, `WuselMap1-…`, `WuselAi1-…`). People keep such codes for years,
+so an old one must work in every later version: names instead of positions,
+all values written out, unknown names kept and reported, and a setting that a code
+does not mention behaves as before that setting existed. The rules are in the
+documentation of the crate; the tests keep codes of old versions in lists that
+only grow (`crates/wusel-options/tests/codes.txt`).
 
 ## Clean room
 

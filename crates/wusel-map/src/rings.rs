@@ -1,6 +1,6 @@
 // Copyright (c) 2015 - 2018
 // Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
-// The original is under the MIT License, see LICENSE-JSETTLERS.
+// The original is under the MIT License, see NOTICE.md.
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Painting the ground of Settlers III and IV.

@@ -1,0 +1,180 @@
+//! What a page looks like as a plain list of commands, for any renderer.
+
+use crate::{
+    geom::{Rect, Sides},
+    node::Id,
+    text::Glyph,
+};
+use std::ops::Range;
+
+/// Straight sRGB with alpha.
+pub type Color = [u8; 4];
+
+/// A picture by name; the renderer knows its pixels.
+pub type Pic = Id;
+
+pub const WHITE: Color = [255, 255, 255, 255];
+pub const CLEAR: Color = [0, 0, 0, 0];
+
+pub fn faded(c: Color, a: f32) -> Color {
+    [c[0], c[1], c[2], (c[3] as f32 * a.clamp(0.0, 1.0)).round() as u8]
+}
+
+pub fn mixed(a: Color, b: Color, t: f32) -> Color {
+    std::array::from_fn(|i| (a[i] as f32 + (b[i] as f32 - a[i] as f32) * t.clamp(0.0, 1.0)).round() as u8)
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Shape {
+    pub at: Rect,
+    /// At the top and at the bottom.
+    pub fill: Color,
+    pub fill2: Color,
+    pub radius: f32,
+    /// The rim, to the inside.
+    pub line: f32,
+    pub line_color: Color,
+    /// The edge fades over this many pixels to both sides: shadows, mist.
+    pub soft: f32,
+}
+
+/// Counts for everything until the matching `Pop`, on top of what counts
+/// already.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct State {
+    /// Scaled around the origin first, then moved.
+    pub scale: f32,
+    pub dx: f32,
+    pub dy: f32,
+    pub alpha: f32,
+    /// In the coordinates inside this state.
+    pub clip: Option<Rect>,
+    pub clip_radius: f32,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        State { scale: 1.0, dx: 0.0, dy: 0.0, alpha: 1.0, clip: None, clip_radius: 0.0 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cmd {
+    Shape(Shape),
+    /// Glyphs of the list. With `outline` they are drawn that much thicker.
+    Text { glyphs: Range<u32>, color: Color, outline: f32 },
+    /// `part`: of the picture, 0 to 1.
+    Picture { pic: Pic, at: Rect, part: Rect, radius: f32, tint: Color },
+    /// Corners keep their size, edges and middle are stretched. `edge` in
+    /// pixels of the picture, drawn `scale` times as large.
+    Nine { pic: Pic, at: Rect, edge: Sides, scale: f32, tint: Color },
+    Push(State),
+    Pop,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct List {
+    pub cmds: Vec<Cmd>,
+    pub glyphs: Vec<Glyph>,
+}
+
+/// Everything that counts for one command.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flat {
+    pub scale: f32,
+    pub dx: f32,
+    pub dy: f32,
+    pub alpha: f32,
+    pub clip: Rect,
+    pub clip_radius: f32,
+}
+
+impl Flat {
+    pub fn rect(&self, r: Rect) -> Rect {
+        Rect::new(r.x * self.scale + self.dx, r.y * self.scale + self.dy, r.w * self.scale, r.h * self.scale)
+    }
+}
+
+const ALL: Rect = Rect::new(-1e6, -1e6, 2e6, 2e6);
+
+impl List {
+    pub fn clear(&mut self) {
+        self.cmds.clear();
+        self.glyphs.clear();
+    }
+
+    pub fn shape(&mut self, s: Shape) {
+        let seen = s.fill[3] > 0 || s.fill2[3] > 0 || (s.line > 0.0 && s.line_color[3] > 0);
+        if seen && !s.at.is_empty() {
+            self.cmds.push(Cmd::Shape(s));
+        }
+    }
+
+    pub fn fill(&mut self, at: Rect, radius: f32, color: Color) {
+        self.shape(Shape { at, fill: color, fill2: color, radius, ..Shape::default() });
+    }
+
+    pub fn ring(&mut self, at: Rect, radius: f32, line: f32, color: Color) {
+        self.shape(Shape { at, radius, line, line_color: color, ..Shape::default() });
+    }
+
+    pub fn picture(&mut self, pic: Pic, at: Rect, radius: f32, tint: Color) {
+        self.cmds.push(Cmd::Picture { pic, at, part: Rect::new(0.0, 0.0, 1.0, 1.0), radius, tint });
+    }
+
+    pub fn push(&mut self, s: State) {
+        self.cmds.push(Cmd::Push(s));
+    }
+
+    pub fn pop(&mut self) {
+        self.cmds.push(Cmd::Pop);
+    }
+
+    pub fn clip(&mut self, r: Rect) {
+        self.push(State { clip: Some(r), ..State::default() });
+    }
+
+    /// Everything of another list, after this.
+    pub fn append(&mut self, o: &List) {
+        let base = self.glyphs.len() as u32;
+        self.glyphs.extend_from_slice(&o.glyphs);
+        self.cmds.extend(o.cmds.iter().map(|c| match c {
+            Cmd::Text { glyphs, color, outline } => {
+                Cmd::Text { glyphs: glyphs.start + base..glyphs.end + base, color: *color, outline: *outline }
+            }
+            c => c.clone(),
+        }));
+    }
+
+    /// Every command that draws, with what counts for it.
+    pub fn each(&self, mut f: impl FnMut(&Cmd, &Flat)) {
+        let mut stack = vec![Flat { scale: 1.0, dx: 0.0, dy: 0.0, alpha: 1.0, clip: ALL, clip_radius: 0.0 }];
+        for c in &self.cmds {
+            let top = stack[stack.len() - 1];
+            match c {
+                Cmd::Push(s) => {
+                    let mut n = Flat {
+                        scale: top.scale * s.scale,
+                        dx: top.dx + s.dx * top.scale,
+                        dy: top.dy + s.dy * top.scale,
+                        alpha: top.alpha * s.alpha,
+                        ..top
+                    };
+                    if let Some(c) = s.clip {
+                        let new = n.rect(c);
+                        // a round corner inside a round corner: the new one wins
+                        n.clip = top.clip.cut(&new);
+                        n.clip_radius = if n.clip == new || s.clip_radius > 0.0 { s.clip_radius * n.scale } else { top.clip_radius };
+                    }
+                    stack.push(n);
+                }
+                Cmd::Pop => {
+                    if stack.len() > 1 {
+                        stack.pop();
+                    }
+                }
+                c => f(c, &top),
+            }
+        }
+    }
+}

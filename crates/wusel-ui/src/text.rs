@@ -1,0 +1,471 @@
+//! Fonts and lines of text: a chain of fonts per character, wrapping,
+//! shrinking to a minimum, emphasis, digits of one width.
+//!
+//! Sizes are whole pixels, so that a glyph is drawn once and used again.
+
+use fontdue::{Font, FontSettings};
+use std::{borrow::Cow, cell::OnceCell, collections::HashMap, rc::Rc};
+
+/// One character at its place. `y` is the baseline.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Glyph {
+    pub face: u16,
+    pub index: u16,
+    pub size: u16,
+    pub x: f32,
+    pub y: f32,
+    /// Belongs to an emphasised part.
+    pub strong: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Line {
+    pub from: usize,
+    pub to: usize,
+    pub w: f32,
+}
+
+/// Text cut into lines; every line begins at x 0.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Laid {
+    pub glyphs: Vec<Glyph>,
+    pub lines: Vec<Line>,
+    pub w: f32,
+    pub h: f32,
+    pub line_h: f32,
+    pub size: f32,
+    /// Everything is visible and no word was cut.
+    pub fits: bool,
+}
+
+/// How a text is set, in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Style {
+    pub chain: u16,
+    pub strong: u16,
+    pub size: f32,
+    pub min: f32,
+    /// Distance of the lines, as a part of the size.
+    pub line: f32,
+    /// Added between letters, as a part of the size.
+    pub gap: f32,
+    /// All digits get the same width.
+    pub even_digits: bool,
+}
+
+#[derive(Clone)]
+struct Face {
+    name: String,
+    bytes: Cow<'static, [u8]>,
+    /// Read on first use: a Chinese font takes a while.
+    font: Rc<OnceCell<Option<Font>>>,
+}
+
+#[derive(Clone)]
+struct Chain {
+    names: String,
+    /// The font, and whether it has to be made bolder.
+    faces: Vec<(u16, bool)>,
+    cap: f32,
+    digit: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Info {
+    face: u16,
+    index: u16,
+    /// Per pixel of size, `scale` included.
+    advance: f32,
+    scale: f32,
+    fake_bold: bool,
+}
+
+struct Unit {
+    ch: char,
+    info: Info,
+    strong: bool,
+    advance: f32,
+}
+
+type Key = (Rc<str>, bool, [u32; 6], u32, u32, u16);
+
+/// All fonts, and what has been measured with them.
+#[derive(Clone, Default)]
+pub struct Fonts {
+    faces: Vec<Face>,
+    chains: Vec<Chain>,
+    infos: HashMap<(u16, char), Info>,
+    laid: HashMap<Key, Rc<Laid>>,
+}
+
+/// Characters that may be followed by a new line without a space.
+fn ideograph(c: char) -> bool {
+    matches!(c as u32, 0x2e80..=0x9fff | 0xac00..=0xd7af | 0xf900..=0xfaff | 0xff00..=0xffef)
+}
+
+/// Never at the beginning of a line.
+fn closes(c: char) -> bool {
+    "，。！？、；：）》」』】〕”’…—·～,.!?;:)]}%»›".contains(c)
+}
+
+/// Never at the end of a line.
+fn opens(c: char) -> bool {
+    "（《「『【〔“‘([{«‹¿¡".contains(c)
+}
+
+/// A line may end between these two.
+fn breaks(a: char, b: char) -> bool {
+    if a == '\u{ad}' || a == '\u{200b}' {
+        return true;
+    }
+    if matches!(a, '-' | '–' | '/' | '+') && b.is_alphabetic() {
+        return true;
+    }
+    (ideograph(a) || ideograph(b)) && !closes(b) && !opens(a)
+}
+
+impl Fonts {
+    pub fn add(&mut self, name: &str, bytes: impl Into<Cow<'static, [u8]>>) {
+        self.faces.push(Face { name: name.into(), bytes: bytes.into(), font: Rc::default() });
+        self.chains.clear();
+        self.infos.clear();
+        self.laid.clear();
+    }
+
+    pub fn has(&self, name: &str) -> bool {
+        self.faces.iter().any(|f| f.name == name)
+    }
+
+    pub fn font(&self, face: u16) -> Option<&Font> {
+        let f = self.faces.get(face as usize)?;
+        f.font.get_or_init(|| Font::from_bytes(&f.bytes[..], FontSettings::default()).ok()).as_ref()
+    }
+
+    /// Fonts by name, separated by commas; a character comes from the first
+    /// that has it. An exclamation mark behind a name: draw it bolder, for
+    /// fonts that have no bold cut of their own.
+    pub fn chain(&mut self, names: &str) -> u16 {
+        if let Some(i) = self.chains.iter().position(|c| c.names == names) {
+            return i as u16;
+        }
+        let mut faces = Vec::new();
+        for n in names.split(',').map(str::trim) {
+            let (n, bold) = n.strip_suffix('!').map_or((n, false), |n| (n, true));
+            if let Some(i) = self.faces.iter().position(|f| f.name == n) {
+                faces.push((i as u16, bold));
+            }
+        }
+        if faces.is_empty() && !self.faces.is_empty() {
+            faces.push((0, false));
+        }
+        let first = faces.first().and_then(|f| self.font(f.0));
+        let cap = first.map_or(0.7, cap_height);
+        let digit = first.map_or(0.5, |f| ('0'..='9').map(|c| f.metrics(c, 100.0).advance_width / 100.0).fold(0.0, f32::max));
+        self.chains.push(Chain { names: names.into(), faces, cap, digit });
+        self.chains.len() as u16 - 1
+    }
+
+    /// Height of capital letters, as a part of the size.
+    pub fn cap(&self, chain: u16) -> f32 {
+        self.chains.get(chain as usize).map_or(0.7, |c| c.cap)
+    }
+
+    fn info(&mut self, chain: u16, c: char) -> Info {
+        if let Some(i) = self.infos.get(&(chain, c)) {
+            return *i;
+        }
+        let ch = &self.chains[chain as usize];
+        let has = |f: &(u16, bool)| self.font(f.0).is_some_and(|x| x.lookup_glyph_index(c) != 0);
+        let (face, fake_bold) = ch.faces.iter().find(|f| has(f)).or(ch.faces.first()).copied().unwrap_or((0, false));
+        let info = match self.font(face) {
+            Some(f) => {
+                let index = f.lookup_glyph_index(c);
+                // letters of another font get the height of the first one's
+                let scale = if Some(face) == ch.faces.first().map(|f| f.0) {
+                    1.0
+                } else if ideograph(c) {
+                    let h = f.metrics('国', 100.0).height as f32 / 100.0;
+                    if h > 0.0 { (ch.cap * 1.22 / h).clamp(0.85, 1.15) } else { 1.0 }
+                } else {
+                    (ch.cap / cap_height(f)).clamp(0.8, 1.2)
+                };
+                let advance = f.metrics_indexed(index, 100.0).advance_width / 100.0 * scale;
+                Info { face, index, advance, scale, fake_bold }
+            }
+            None => Info { face, index: 0, advance: 0.5, scale: 1.0, fake_bold: false },
+        };
+        self.infos.insert((chain, c), info);
+        info
+    }
+
+    fn units(&mut self, text: &str, rich: bool, s: &Style) -> Vec<Unit> {
+        let mut out: Vec<Unit> = Vec::with_capacity(text.len());
+        let (mut strong, mut escaped) = (false, false);
+        let digit = self.chains.get(s.chain as usize).map_or(0.5, |c| c.digit);
+        for ch in text.chars() {
+            if rich && !escaped {
+                match ch {
+                    '*' => {
+                        strong = !strong;
+                        continue;
+                    }
+                    '\\' => {
+                        escaped = true;
+                        continue;
+                    }
+                    _ => {}
+                }
+            }
+            escaped = false;
+            let ch = if ch == '\t' { ' ' } else { ch };
+            let info = self.info(if strong { s.strong } else { s.chain }, ch);
+            let mut advance = if matches!(ch, '\u{ad}' | '\u{200b}' | '\n') { 0.0 } else { info.advance + s.gap };
+            if s.even_digits && ch.is_ascii_digit() {
+                advance = digit;
+            } else if let Some(before) = out.last_mut()
+                && before.info.face == info.face
+                && !(s.even_digits && before.ch.is_ascii_digit())
+                && let Some(k) = self.font(info.face).and_then(|f| f.horizontal_kern_indexed(before.info.index, info.index, 100.0))
+            {
+                before.advance += k / 100.0;
+            }
+            out.push(Unit { ch, info, strong, advance });
+        }
+        out
+    }
+
+    /// The width of a text in one line, at its full size.
+    pub fn width(&mut self, text: &str, rich: bool, s: &Style) -> f32 {
+        let part = |l: &str, me: &mut Fonts| me.units(l, rich, s).iter().map(|u| u.advance).sum::<f32>() * s.size;
+        text.split('\n').map(|l| part(l, self)).fold(0.0, f32::max).ceil()
+    }
+
+    /// The width of the longest word at full size.
+    pub fn word(&mut self, text: &str, rich: bool, s: &Style) -> f32 {
+        let units = self.units(text, rich, s);
+        let (mut most, mut now) = (0.0f32, 0.0);
+        for i in 0..units.len() {
+            if units[i].ch.is_whitespace() {
+                now = 0.0;
+                continue;
+            }
+            now += units[i].advance;
+            most = most.max(now);
+            if units.get(i + 1).is_some_and(|n| breaks(units[i].ch, n.ch)) {
+                now = 0.0;
+            }
+        }
+        (most * s.size).ceil()
+    }
+
+    /// Cut into at most `most` lines (0: any number) of width `w`, smaller
+    /// down to the minimum if needed.
+    pub fn lay(&mut self, text: &Rc<str>, rich: bool, s: &Style, w: f32, most: u16) -> Rc<Laid> {
+        let bits = [
+            s.chain as u32 | (s.strong as u32) << 16,
+            s.size.to_bits(),
+            s.min.to_bits(),
+            s.line.to_bits(),
+            s.gap.to_bits(),
+            s.even_digits as u32,
+        ];
+        let key = (text.clone(), rich, bits, (w.min(1e6) * 4.0) as u32, 0, most);
+        if let Some(l) = self.laid.get(&key) {
+            return l.clone();
+        }
+        if self.laid.len() > 4000 {
+            self.laid.clear();
+        }
+        let units = self.units(text, rich, s);
+        let mut size = s.size.round().max(1.0);
+        let min = s.min.round().clamp(1.0, size);
+        let (mut lines, mut whole) = cut(&units, w / size);
+        let fits = |lines: &[(usize, usize, f32)], whole| whole && (most == 0 || lines.len() <= most as usize);
+        while !fits(&lines, whole) && size > min {
+            size -= 1.0;
+            (lines, whole) = cut(&units, w / size);
+        }
+        let ok = fits(&lines, whole);
+        if most == 1 && !ok {
+            // one line stays one line, however long
+            (lines, _) = cut(&units, f32::INFINITY);
+        }
+        if most > 0 {
+            lines.truncate(most as usize);
+        }
+        let laid = Rc::new(self.set(&units, &lines, s, size, ok));
+        self.laid.insert(key, laid.clone());
+        laid
+    }
+
+    fn set(&self, units: &[Unit], lines: &[(usize, usize, f32)], s: &Style, size: f32, fits: bool) -> Laid {
+        let line_h = (size * s.line).ceil();
+        let cap = self.cap(s.chain);
+        let digit = self.chains.get(s.chain as usize).map_or(0.5, |c| c.digit);
+        let mut out = Laid { line_h, size, fits, h: line_h * lines.len() as f32, ..Laid::default() };
+        for (n, &(from, to, w)) in lines.iter().enumerate() {
+            // capitals stand in the middle of the line
+            let y = (n as f32 * line_h + (line_h + cap * size) / 2.0).round();
+            let (mut x, first) = (0.0, out.glyphs.len());
+            for u in &units[from..to] {
+                let mut at = x;
+                if s.even_digits && u.ch.is_ascii_digit() {
+                    at += (digit - u.info.advance).max(0.0) / 2.0 * size;
+                }
+                if !u.ch.is_whitespace() && !matches!(u.ch, '\u{ad}' | '\u{200b}') {
+                    let g = Glyph {
+                        face: u.info.face,
+                        index: u.info.index,
+                        size: (size * u.info.scale).round() as u16,
+                        x: at,
+                        y,
+                        strong: u.strong,
+                    };
+                    out.glyphs.push(g);
+                    if u.info.fake_bold {
+                        out.glyphs.push(Glyph { x: at + (size / 26.0).max(0.75), ..g });
+                    }
+                }
+                x += u.advance * size;
+            }
+            let w = w * size;
+            out.lines.push(Line { from: first, to: out.glyphs.len(), w });
+            out.w = out.w.max(w);
+        }
+        out
+    }
+
+    /// How many texts are kept (for tests).
+    pub fn kept(&self) -> usize {
+        self.laid.len()
+    }
+}
+
+fn cap_height(f: &Font) -> f32 {
+    let h = f.metrics('H', 200.0).height as f32 / 200.0;
+    if h > 0.0 { h } else { 0.7 }
+}
+
+/// Lines as (from, to, width) for a width given in parts of the size, and
+/// whether no word had to be cut.
+fn cut(units: &[Unit], w: f32) -> (Vec<(usize, usize, f32)>, bool) {
+    let mut lines = Vec::new();
+    let mut whole = true;
+    let (mut from, mut i, mut x) = (0, 0, 0.0);
+    // the last place where the line may end: its end, the next begin, width
+    let mut chance: Option<(usize, usize, f32)> = None;
+    while i < units.len() {
+        let u = &units[i];
+        if u.ch == '\n' {
+            lines.push((from, i, x));
+            (from, i, x, chance) = (i + 1, i + 1, 0.0, None);
+            continue;
+        }
+        if u.ch.is_whitespace() && u.ch != '\u{a0}' && u.ch != '\u{202f}' {
+            // spaces at the end of a line hang over
+            chance = Some((i, i + 1, x));
+            x += u.advance;
+            i += 1;
+            continue;
+        }
+        if x + u.advance > w + 0.001 && i > from {
+            match chance.take() {
+                Some((end, next, wide)) => {
+                    lines.push((from, end, wide));
+                    from = next;
+                }
+                None => {
+                    whole = false;
+                    lines.push((from, i, x));
+                    from = i;
+                }
+            }
+            x = units[from..i].iter().map(|u| u.advance).sum();
+            continue;
+        }
+        x += u.advance;
+        i += 1;
+        if units.get(i).is_some_and(|n| breaks(u.ch, n.ch)) {
+            chance = Some((i, i, x));
+        }
+    }
+    if from < units.len() || lines.is_empty() {
+        lines.push((from, units.len(), x));
+    }
+    whole &= lines.iter().all(|l| l.2 <= w + 0.01);
+    (lines, whole)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fonts() -> (Fonts, Style) {
+        let mut f = Fonts::default();
+        let read = |n: &str| std::fs::read(format!("{}/../../assets/fonts/{n}", env!("CARGO_MANIFEST_DIR"))).unwrap();
+        f.add("regular", read("LiberationSans-Regular.ttf"));
+        f.add("bold", read("LiberationSans-Bold.ttf"));
+        f.add("chinese", read("NotoSansSC-Subset.otf"));
+        let (chain, strong) = (f.chain("regular, chinese"), f.chain("bold, chinese!"));
+        (f, Style { chain, strong, size: 30.0, min: 20.0, line: 1.3, gap: 0.0, even_digits: false })
+    }
+
+    /// What stands in every line.
+    fn lines(f: &mut Fonts, s: &Style, text: &str, w: f32) -> Vec<String> {
+        let units = f.units(text, false, s);
+        let (lines, _) = cut(&units, w / s.size);
+        lines.iter().map(|l| units[l.0..l.1].iter().map(|u| u.ch).collect()).collect()
+    }
+
+    #[test]
+    fn lines_end_between_words() {
+        let (mut f, s) = fonts();
+        let text = "Three ships cross the sea,\nand nobody knows what waits there";
+        for w in [150.0, 200.0, 333.0, 500.0, 2000.0] {
+            let all = lines(&mut f, &s, text, w);
+            assert_eq!(all.join(" "), text.replace('\n', " "), "{w}");
+            for l in &all {
+                assert!(f.width(l, false, &s) <= w + 1.0, "{w}: {l}");
+            }
+        }
+        assert_eq!(lines(&mut f, &s, text, 2000.0).len(), 2);
+    }
+
+    #[test]
+    fn chinese_marks_stay_with_their_word() {
+        let (mut f, s) = fonts();
+        let text = "漫长的冬天过后，议会派出三艘船（很大）横渡大海。新的海岸有丰富的木材和石料。";
+        for w in 90..400 {
+            let all = lines(&mut f, &s, text, w as f32);
+            assert_eq!(all.concat(), text);
+            for l in &all {
+                assert!(!l.starts_with(closes) && !l.ends_with(opens), "{w}: {l}");
+            }
+        }
+    }
+
+    #[test]
+    fn smaller_before_it_is_cut() {
+        let (mut f, s) = fonts();
+        let text: Rc<str> = "Wirtschaftssimulation".into();
+        let whole = f.width(&text, false, &s);
+        let full = f.lay(&text, false, &s, whole + 1.0, 1);
+        assert!(full.fits && full.size == 30.0);
+        let small = f.lay(&text, false, &s, whole * 0.8, 1);
+        assert!(small.fits && small.size < 30.0 && small.size >= 20.0 && small.w <= whole * 0.8 + 0.5);
+        let cut = f.lay(&text, false, &s, whole * 0.4, 1);
+        assert!(!cut.fits && cut.size == 20.0 && cut.lines.len() == 1);
+    }
+
+    #[test]
+    fn numbers_stand_in_columns() {
+        let (mut f, s) = fonts();
+        let s = Style { even_digits: true, ..s };
+        assert_eq!(f.width("1111", false, &s), f.width("8888", false, &s));
+        // every character is found in one of the fonts
+        for text in ["Wusel", "Поселенцы", "定居者", "Älä ñandú çà"] {
+            let l = f.lay(&text.into(), false, &s, 2000.0, 1);
+            assert!(l.glyphs.iter().all(|g| g.index != 0), "{text}");
+        }
+    }
+}

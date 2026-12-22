@@ -79,15 +79,14 @@ impl S2Texts {
 
     /// Text `entry` of `file` (`ONGAME`, `MISS_001`).
     pub fn get(&mut self, at: &mut Files, file: &str, entry: usize) -> Option<String> {
-        for language in self.order.clone() {
-            let found = self.in_language(at, language, file).get(entry).cloned().flatten();
-            // Coordinates of a window can stand in front of a text; menus do
-            // not have them. A text of blanks is a gap.
-            if let Some(t) = found.map(|t| tidy(&t)).filter(|t| !t.is_empty()) {
-                return Some(t);
-            }
-        }
-        None
+        self.order.clone().into_iter().find_map(|language| self.only_in(at, language, file, entry))
+    }
+
+    fn only_in(&mut self, at: &mut Files, language: Language, file: &str, entry: usize) -> Option<String> {
+        let found = self.in_language(at, language, file).get(entry).cloned().flatten();
+        // Coordinates of a window can stand in front of a text; menus do
+        // not have them. A text of blanks is a gap.
+        found.map(|t| tidy(&t)).filter(|t| !t.is_empty())
     }
 
     fn in_language(&mut self, at: &mut Files, language: Language, file: &str) -> &[Option<String>] {
@@ -118,6 +117,40 @@ impl S2Texts {
             }
         }
         out
+    }
+}
+
+/// The texts a mission of Settlers II shows during a match: the diary of the
+/// Romans (`MISS_001` to `MISS_010`) and what is said in every match
+/// (`ONGAME`). The rules name them by file and number, see
+/// `wusel_s2::campaign::TextId`.
+///
+/// ```no_run
+/// use wusel_catalog::{Language, MissionTexts};
+/// use wusel_match::{GameId, files};
+///
+/// let mut texts = MissionTexts::new(files::folders(GameId::S2), Language::German);
+/// let briefing = texts.get("MISS_001", 0);
+/// ```
+pub struct MissionTexts {
+    editions: Vec<(Files, S2Texts)>,
+    order: Vec<Language>,
+}
+
+impl MissionTexts {
+    /// `folders`: all copies of the game, the one in use first. Some have no
+    /// texts, others not in every language.
+    pub fn new(folders: Vec<PathBuf>, language: Language) -> Self {
+        let editions = folders.iter().map(|f| (Files::new(f), S2Texts::new(language))).collect();
+        MissionTexts { editions, order: order(language) }
+    }
+
+    /// In the player's language if any edition has it, else in English or German.
+    pub fn get(&mut self, file: &str, number: u16) -> Option<String> {
+        let editions = &mut self.editions;
+        self.order.iter().find_map(|&language| {
+            editions.iter_mut().find_map(|(files, texts)| texts.only_in(files, language, file, number.into()))
+        })
     }
 }
 
