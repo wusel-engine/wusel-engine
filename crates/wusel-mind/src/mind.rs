@@ -459,11 +459,18 @@ impl Mind {
                     Some(w) => w.1 = w.1.max(*n),
                     None => wants.push((*b, *n)),
                 },
-                Goal::Soldiers(n) => aims.soldiers = aims.soldiers.or(Some(*n)),
-                Goal::Land(n) => aims.land = aims.land.or(Some(*n)),
+                Goal::Soldiers(_) | Goal::Land(_) => {}
             }
         }
         aims.wants = wants;
+        // these say when it is enough: later stages want more, or say so themselves
+        for goal in stages.last().iter().flat_map(|s| &s.goals) {
+            match goal {
+                Goal::Building(..) => {}
+                Goal::Soldiers(n) => aims.soldiers = Some(*n),
+                Goal::Land(n) => aims.land = Some(*n),
+            }
+        }
         aims
     }
 }
@@ -611,7 +618,7 @@ mod tests {
         w.run(&mut m, 120, 225);
         assert_eq!(m.stage(), Some(2));
         w.run(&mut m, 225, 245);
-        assert_eq!((m.stage(), w.aims.soldiers, w.aims.land), (Some(3), Some(30), Some(300)), "its time is up");
+        assert_eq!((m.stage(), w.aims.soldiers, w.aims.land), (Some(3), None, Some(300)), "its time is up");
         w.run(&mut m, 245, 900);
         assert_eq!(m.stage(), Some(3), "the last one never ends");
         let log: Vec<Event> = m.take_log().into_iter().map(|e| e.1).collect();

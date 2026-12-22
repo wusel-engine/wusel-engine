@@ -99,7 +99,8 @@ pub struct Stage {
     /// Traits that are different in this stage.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub character: BTreeMap<String, i64>,
-    /// The most important first. What earlier stages wanted stays wanted, after these.
+    /// The most important first. Buildings that earlier stages wanted stay wanted, after these;
+    /// goals that say when it is enough (soldiers, land) end with their stage.
     #[serde(default)]
     pub want: Vec<Want>,
     #[serde(flatten)]

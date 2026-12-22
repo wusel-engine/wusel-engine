@@ -1099,12 +1099,12 @@ pub static GOALS: [(&str, Unit, i64, i64, i64, Text, Text); 2] = [
         200,
         ["Land", "Land", "Tierra", "Terres", "Земля", "领土"],
         [
-            "Grow fast until it has so much land, in percent of the start; then slowly.",
-            "Schnell wachsen, bis sie so viel Land hat (in Prozent vom Anfang), danach langsam.",
-            "Crecer rápido hasta tener tanta tierra, en porcentaje del inicio; luego despacio.",
-            "S'étendre vite jusqu'à avoir tant de terres, en pourcentage du début ; puis lentement.",
-            "Быстро расти, пока не будет столько земли (в процентах от начала), затем медленно.",
-            "快速扩张到这么多领土（相对开局的百分比），之后放缓。",
+            "Grow fast until it has so much land, in percent of the start; after that hardly at all.",
+            "Schnell wachsen, bis sie so viel Land hat (in Prozent vom Anfang), danach kaum noch.",
+            "Crecer rápido hasta tener tanta tierra, en porcentaje del inicio; después, apenas.",
+            "S'étendre vite jusqu'à avoir tant de terres, en pourcentage du début ; ensuite presque plus.",
+            "Быстро расти, пока не будет столько земли (в процентах от начала), затем почти не расти.",
+            "快速扩张到这么多领土（相对开局的百分比），之后几乎不再扩张。",
         ],
     ),
 ];

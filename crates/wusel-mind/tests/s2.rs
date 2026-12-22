@@ -138,3 +138,21 @@ fn every_style_builds() {
         }
     });
 }
+
+/// Whoever is told to attack does, as soon as there is somebody within reach.
+#[test]
+fn it_goes_to_war() {
+    let wolf = mind(
+        r#"{ "id": "mind-wolf", "name": "Wolf", "games": ["s2"], "character": { "expansion": 100 },
+             "rules": [ { "when": [{ "ask": "time", "is": "min", "than": 1 }], "then": [{ "do": "attack", "of": "nearest", "n": 100 }], "pause": 3 },
+                        { "when": [{ "ask": "attacking", "is": "yes" }], "then": [{ "do": "build", "of": "well", "n": 1 }], "times": 1 },
+                        { "when": [{ "ask": "time", "is": "min", "than": 1 }], "then": [{ "do": "expand", "n": 2 }], "pause": 2 } ],
+             "cheats": { "soldiers": { "amount": 10, "every": 60 } } }"#,
+    );
+    let mut m = a_match([wolf, mind(r#"{ "id": "mind-lamb", "name": "Lamb", "games": ["s2"], "character": { "attack": 0 } }"#)]);
+    let orders = run(&mut m, &mut Crew::default(), &mut Vec::new(), 40 * MINUTE);
+    let attacks = orders.iter().filter(|o| matches!(o, Order::S2(Command::Attack { .. }))).count();
+    let (now, other) = (numbers(&m, 1), numbers(&m, 2));
+    assert!(attacks > 0, "{now:?} {other:?}");
+    assert!(count(&m, BuildingType::Well) > 0, "it sees that it is attacking");
+}

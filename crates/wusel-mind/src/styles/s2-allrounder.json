@@ -3,7 +3,7 @@
   "character": { "attack": 55, "defence": 40, "expansion": 60, "economy": 60, "risk": 50, "patience": 50 },
   "plan": [
     { "key": 1, "name": "Start", "minutes": 12, "want": [
-      { "what": "woodcutter", "count": 4 }, { "what": "forester", "count": 2 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 2 }, { "what": "land", "count": 200 } ] },
+      { "what": "woodcutter", "count": 4 }, { "what": "forester", "count": 2 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 2 }, { "what": "land", "count": 300 } ] },
     { "key": 2, "name": "Food and iron", "minutes": 20, "want": [
       { "what": "fisher", "count": 2 }, { "what": "farm", "count": 3 }, { "what": "coal-mine", "count": 2 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "brewery", "count": 1 } ] },
     { "key": 3, "name": "War", "want": [ { "what": "weaponsmith", "count": 2 }, { "what": "iron-smelter", "count": 2 }, { "what": "farm", "count": 5 }, { "what": "mint", "count": 1 } ] }

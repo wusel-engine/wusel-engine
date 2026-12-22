@@ -7,7 +7,7 @@
 //! What a person could not know is asked through [`View`] only.
 
 use crate::mind::{Aims, Eyes, Hands, Object, Wish};
-use crate::words::{Act, Ask, GROUND, Thing, Trait, Two, Why};
+use crate::words::{Act, Ask, GROUND, Thing, Trait, Two, Whom, Why};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -16,10 +16,14 @@ use wusel_ai_s2::aijh::build::PLANTS;
 use wusel_ai_s2::aijh::{LEVELS, Mind as Worker, Pace, Style};
 use wusel_match::ai::{Brain, Seat};
 use wusel_match::{Match, Order};
+use wusel_s2::ObjId;
 use wusel_s2::commands::Command;
 use wusel_s2::data::{BuildingType, Good, Job, SOLDIERS, TRANSPORT_GROUP, TRANSPORT_GROUPS};
 use wusel_s2::ground::ResourceKind;
 use wusel_s2::object::Kind;
+use wusel_s2::path::Finder;
+use wusel_s2::queries::Target;
+use wusel_s2::statistics::Stat;
 
 /// "In the last ten minutes".
 const LATELY: u32 = 10 * 60;
@@ -87,7 +91,7 @@ impl Body {
                 memory.land_at_start = v.land();
             }
             look_at_towers(memory, v, now);
-            let stands_here = |(id, o): (wusel_s2::ObjId, &wusel_s2::object::Object)| {
+            let stands_here = |(id, o): (ObjId, &wusel_s2::object::Object)| {
                 let Kind::Figure(f) = &o.kind else { return false };
                 let at = v.state().pos(id);
                 f.job.rank().is_some() && v.is_enemy(f.player) && v.is_own(at) && v.sees(at)
@@ -157,8 +161,35 @@ impl Body {
         self.worker.steer.peace = peace || soldiers.unwrap_or(0) < army;
     }
 
+    /// Soldiers against one building, as a player sends them from its window.
+    fn attack(&mut self, m: &Match, whom: Whom, share: i64) -> Result<(), Why> {
+        let send = |worker: &mut Worker, v: View| {
+            let state = v.state();
+            let targets = state.attack_targets(&mut Finder::default(), v.me());
+            let targets = || targets.iter().filter(|t| t.by_land.soldiers > 0);
+            let army_of = |t: &Target| (strength(v, t.owner), t.owner);
+            let near = |t: &Target| v.military().chain(v.warehouses()).map(|id| v.distance(state.pos(id), t.at)).min();
+            let owner = match whom {
+                Whom::Easiest => None,
+                Whom::Weakest => targets().min_by_key(|t| army_of(t)),
+                Whom::Strongest => targets().max_by_key(|t| army_of(t)),
+                Whom::Nearest => targets().min_by_key(|t| (near(t), t.owner)),
+            };
+            let chosen = targets().filter(|t| owner.is_none_or(|o| o.owner == t.owner));
+            let Some(target) = chosen.min_by_key(|t| (guards(v, t), std::cmp::Reverse(t.by_land.soldiers), v.size().index(t.at))) else {
+                let knows = (0..state.players.len() as u8).any(|p| v.is_enemy(p) && army(v, p).is_some());
+                return Err(if knows { Why::NoSoldiers } else { Why::NoEnemy });
+            };
+            let soldiers = (target.by_land.soldiers * share.clamp(1, 100) as u32).div_ceil(100);
+            worker.order(Command::Attack { at: target.at, soldiers, strong: true });
+            Ok(())
+        };
+        self.worker.with_view(m, send).unwrap_or(Err(Why::NoSoldiers))
+    }
+
     fn do_it(&mut self, m: &Match, wish: &Wish) -> Result<(), Why> {
         match (wish.act, wish.of) {
+            (Act::Attack, Object::Enemy(whom)) => self.attack(m, whom, wish.n),
             (Act::Expand, _) => {
                 let has = (self.memory.towers.len() + self.memory.begun.len()) as u32;
                 if self.memory.expand.is_some_and(|e| e.0 > has && e.1 > self.now) {
@@ -208,7 +239,7 @@ fn first(now: &[u8], good: Good) -> Option<[u8; TRANSPORT_GROUPS]> {
 fn look_at_towers(memory: &mut Memory, v: View, now: u32) {
     let number = |id| v.size().index(v.state().pos(id)) as u32;
     let towers: BTreeSet<u32> = v.military().map(number).collect();
-    let military = |id: &wusel_s2::ObjId| v.state().site(*id).typ.is_military();
+    let military = |id: &ObjId| v.state().site(*id).typ.is_military();
     let sites: BTreeSet<u32> = v.sites().filter(military).map(number).collect();
     // at the very beginning everything is there already
     if now > 60 {
@@ -226,6 +257,11 @@ fn look_at_towers(memory: &mut Memory, v: View, now: u32) {
     }
 }
 
+/// Strength of an army as the statistics show it to everybody.
+fn strength(v: View, player: u8) -> u32 {
+    v.state().players[usize::from(player)].statistics.current[Stat::Military].max(0) as u32
+}
+
 /// Soldiers of an enemy: all of them for those who see everything, else what fits into the
 /// buildings that it has seen.
 fn army(v: View, player: u8) -> Option<u32> {
@@ -238,6 +274,24 @@ fn army(v: View, player: u8) -> Option<u32> {
     (seen > 0).then_some(seen)
 }
 
+/// Soldiers in a building of somebody else. There is a flag on the roof for each of them, but
+/// not for more than four: then it can only guess.
+fn guards(v: View, target: &Target) -> u32 {
+    match target.inside.soldiers {
+        4.. if !v.sees_all() => (4 + troops_of(target.typ)).div_ceil(2).max(4),
+        n => n,
+    }
+}
+
+/// Its soldiers are on their way to an enemy, or fight there.
+fn is_attacking(v: View) -> bool {
+    let state = v.state();
+    let is_mine = |id: &ObjId| matches!(state.obj(*id).map(|o| &o.kind), Some(Kind::Figure(f)) if f.player == v.me());
+    let is_attacked = |id: &ObjId| state.building(*id).garrison.attackers.iter().any(is_mine);
+    let others = (0..state.players.len() as u8).filter(|&p| v.is_enemy(p));
+    others.map(|p| &state.players[usize::from(p)]).any(|p| p.military.iter().chain(&p.warehouses).any(is_attacked))
+}
+
 fn answer(memory: &Memory, now: u32, attackers: i64, v: View, ask: Ask, of: Option<&'static Thing>) -> Option<i64> {
     let percent = |a: u32, b: u32| (b > 0).then(|| (i64::from(a) * 100 / i64::from(b)).min(10_000));
     let enemies = || (0..v.state().players.len() as u8).filter(|&p| v.is_enemy(p) && !v.state().players[usize::from(p)].defeated);
@@ -245,7 +299,7 @@ fn answer(memory: &Memory, now: u32, attackers: i64, v: View, ask: Ask, of: Opti
     Some(match ask {
         Ask::Soldiers => v.soldiers().into(),
         Ask::EnemySoldiers => strongest()?.into(),
-        Ask::Strength => percent(v.soldiers(), strongest()?)?,
+        Ask::Strength => percent(strength(v, v.me()), enemies().map(|p| strength(v, p)).max()?)?,
         Ask::Attackers => attackers,
         Ask::Quiet => i64::from(now.saturating_sub(memory.last_fight) / 60),
         Ask::Lost => memory.lost.len() as i64,
@@ -260,8 +314,9 @@ fn answer(memory: &Memory, now: u32, attackers: i64, v: View, ask: Ask, of: Opti
         Ask::Ground => in_the_ground(v, of?)?,
         Ask::Idle => v.people_in_stock(Job::Helper).into(),
         Ask::Enemies => enemies().count() as i64,
+        Ask::Attacking => is_attacking(v).into(),
         // the mind knows some of these itself; there is no mana here
-        Ask::Attacking | Ask::Mana | Ask::Time | Ask::StageTime | Ask::Stage | Ask::Chance => return None,
+        Ask::Mana | Ask::Time | Ask::StageTime | Ask::Stage | Ask::Chance => return None,
     })
 }
 

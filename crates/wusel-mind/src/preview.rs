@@ -86,7 +86,8 @@ pub struct Numbers {
     /// Finished ones.
     pub buildings: u32,
     pub soldiers: u32,
-    /// Produced since the beginning.
+    /// Produced since the beginning. (In Settlers II only a preview knows that; for others it
+    /// is what its statistics remember, about a quarter of an hour.)
     pub goods: u32,
 }
 
@@ -349,7 +350,33 @@ fn s2_numbers(g: &S2, player: u8) -> Numbers {
         land: p.statistics.current[Stat::Country].max(0) as u32,
         buildings: BuildingType::ALL.into_iter().map(|b| g.count_buildings(player, b).0 as u32).sum(),
         soldiers: SOLDIERS.iter().map(|&j| p.stock.people[j]).sum(),
-        goods: p.statistics.goods.iter().sum(),
+        goods: p.statistics.goods.iter().sum::<u32>() + p.statistics.curves[0].goods.iter().flatten().sum::<u32>(),
+    }
+}
+
+/// Settlers II only keeps the goods of the last quarter of an hour: whoever looks at every step
+/// can add them up. For each player what was made before, and what the statistics hold now.
+#[derive(Default)]
+struct GoodsMade(Vec<(u32, u32)>);
+
+impl GoodsMade {
+    fn look(&mut self, m: &Match) {
+        let Some(g) = m.s2() else { return };
+        self.0.resize(g.players.len(), (0, 0));
+        for (made, p) in self.0.iter_mut().zip(&g.players) {
+            let now = p.statistics.goods.iter().sum();
+            // the last ones go into the curves, and it begins again
+            if now < made.1 {
+                made.0 += p.statistics.curves[0].goods.back().map_or(made.1, |l| l.iter().sum());
+            }
+            made.1 = now;
+        }
+    }
+
+    fn numbers(&self, m: &Match, player: u8) -> Numbers {
+        let n = numbers(m, player);
+        let made = usize::from(player).checked_sub(1).and_then(|p| self.0.get(p));
+        Numbers { goods: made.map_or(n.goods, |x| x.0 + x.1), ..n }
     }
 }
 
@@ -485,12 +512,13 @@ fn run(recipe: &Recipe, settings: &Settings, book: &Rulebook, stop: &AtomicBool,
         _ => None,
     };
     let (mut orders, mut point, mut next_picture): (Vec<(u8, Order)>, u32, u32) = (Vec::new(), 0, 0);
+    let mut goods = GoodsMade::default();
     let mut second;
     let end = loop {
         second = seconds(&m);
         if second >= point {
             point += POINT;
-            let _ = tell.send(News::Point(Point { second, players: (1..=count).map(|p| numbers(&m, p)).collect() }));
+            let _ = tell.send(News::Point(Point { second, players: (1..=count).map(|p| goods.numbers(&m, p)).collect() }));
         }
         if second >= next_picture {
             next_picture += PICTURE;
@@ -515,6 +543,7 @@ fn run(recipe: &Recipe, settings: &Settings, book: &Rulebook, stop: &AtomicBool,
         }
         let before = m.tick();
         m.step(&orders);
+        goods.look(&m);
         for r in m.refused(before).filter(|r| r.player == 1) {
             let _ = tell.send(News::Refused(second, format!("{:?}: {:?}", r.order, r.why)));
         }
