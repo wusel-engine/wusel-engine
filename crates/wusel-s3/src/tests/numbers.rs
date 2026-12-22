@@ -76,8 +76,9 @@ fn the_peoples_differ_only_in_what_the_list_says() {
                 let of = |list: &[crate::data::GoodStack]| list.iter().filter_map(|s| s.good).collect::<BTreeSet<_>>();
                 (of(&d.wants), of(&d.gives))
             };
-            // the priests drink different things, and the meals have an order
-            if !kind.is_mine() && !matches!(kind, BuildingKind::Temple | BuildingKind::BigTemple) {
+            // the priests drink different things, the meals have an order, and
+            // every people builds another machine
+            if !kind.is_mine() && !matches!(kind, BuildingKind::Temple | BuildingKind::BigTemple | BuildingKind::MachineHall) {
                 assert_eq!(goods(a), goods(b), "{kind:?}");
             }
         }

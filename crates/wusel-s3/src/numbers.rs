@@ -67,6 +67,8 @@ pub struct House {
     pub territory: i32,
     /// Health of a new door, in [`HEALTH_UNIT`]s.
     pub door: i32,
+    /// What machines of war have to break, in [`HEALTH_UNIT`]s.
+    pub health: i32,
 }
 
 /// The numbers of a kind of settler or ship.
@@ -86,6 +88,30 @@ pub struct Person {
     pub range_min: i32,
     /// The range from the top of a tower.
     pub range_tower: i32,
+}
+
+/// The numbers of a machine of war besides those of a [`Person`], whose
+/// `damage` is that to buildings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Machine {
+    /// What one is made of, and the time that takes.
+    pub cost: [(Good, u8); 3],
+    pub time: u32,
+    /// The same for ammunition, and the pieces that are made at once.
+    pub ammo_cost: [(Good, u8); 2],
+    pub ammo_time: u32,
+    pub ammo_output: u8,
+    /// Most pieces a hall keeps, and most a machine has with it.
+    pub ammo_store: u8,
+    pub load: u8,
+    /// Strength against people, in health points, up to `radius` around the
+    /// place that is hit.
+    pub damage_people: i32,
+    pub radius: i32,
+    /// A shot over the whole range may go wrong by so much.
+    pub scatter: i32,
+    /// Milliseconds a shot flies over a tile.
+    pub flight: u32,
 }
 
 /// The numbers of a spell. What it has no use for stays at zero.
@@ -133,6 +159,8 @@ pub struct Numbers {
     houses: Vec<House>,
     people: Vec<Person>,
     spells: Vec<Magic>,
+    /// Those of [`MovableKind::machine_of`].
+    machines: [Machine; 4],
     tribes: [Tribe; 4],
     /// By [`StartGoods`].
     start: [Start; 3],
@@ -259,6 +287,16 @@ impl Numbers {
         &self.spells[spell as usize]
     }
 
+    /// The machine a people builds.
+    pub fn machine(&self, people: People) -> &Machine {
+        &self.machines[people.index()]
+    }
+
+    /// The same by the machine's kind; `None` for everybody else.
+    pub fn machine_kind(&self, kind: MovableKind) -> Option<&Machine> {
+        People::ALL.iter().position(|&p| MovableKind::machine_of(p) == kind).map(|i| &self.machines[i])
+    }
+
     pub fn start(&self, goods: StartGoods) -> &Start {
         &self.start[goods as usize]
     }
@@ -330,6 +368,7 @@ impl Numbers {
             houses: BuildingKind::ALL.iter().map(|&kind| usual_house(kind)).collect(),
             people: MovableKind::ALL.iter().map(|&kind| usual_person(kind)).collect(),
             spells: Spell::ALL.iter().map(|&spell| usual_spell(spell)).collect(),
+            machines: [People::Roman, People::Egyptian, People::Asian, People::Amazon].map(usual_machine),
             tribes: [People::Roman, People::Egyptian, People::Asian, People::Amazon].map(usual_tribe),
             start: [StartGoods::Low, StartGoods::Medium, StartGoods::High].map(|goods| {
                 let (goods, people) = usual_start(goods);
@@ -373,7 +412,9 @@ impl Numbers {
     fn settle(&mut self) {
         for p in self.people.iter_mut().filter(|p| p.range > 0) {
             p.range = p.range.max(p.range_min + 1);
-            p.range_tower = p.range_tower.max(p.range_min + 1);
+            if p.range_tower > 0 {
+                p.range_tower = p.range_tower.max(p.range_min + 1);
+            }
         }
     }
 }
@@ -413,6 +454,8 @@ fn usual_house(kind: BuildingKind) -> House {
         K::Laboratory => (3000, 3000, 0),
         K::Hospital => (3000, 1000, 0),
         K::Dockyard => (3000, 4500, 0),
+        K::MachineHall => (3000, 0, 0),
+        K::PowderMaker => (3000, 5000, 0),
         K::Temple => (0, 30_000, 0),
         // from priest to priest
         K::BigTemple => (300_000, 0, 0),
@@ -421,7 +464,7 @@ fn usual_house(kind: BuildingKind) -> House {
         _ => (data.mine_work.as_ref().map_or(0, |m| m.interval * 1000), 0, 0),
     };
     let mut input = [None; 3];
-    if data.worker.is_some() && !data.mine && !matches!(kind, K::Dockyard | K::CharcoalBurner) {
+    if data.worker.is_some() && !data.mine && !matches!(kind, K::Dockyard | K::CharcoalBurner | K::MachineHall) {
         for (input, good) in input.iter_mut().zip(data.wants.iter().filter_map(|s| s.good)) {
             *input = Some((good, 1));
         }
@@ -438,6 +481,13 @@ fn usual_house(kind: BuildingKind) -> House {
         residents: residence::room(kind),
         territory: if is_tower { tower::RADIUS } else { 0 },
         door: if is_tower { 50 * HEALTH_UNIT } else { 0 },
+        health: HEALTH_UNIT
+            * match kind {
+                K::LookoutTower => 50,
+                K::BigTower => 200,
+                K::Castle => 400,
+                _ => 100,
+            },
     }
 }
 
@@ -446,17 +496,65 @@ fn usual_person(kind: MovableKind) -> Person {
         Some(Arm::Swordsman) => (1000, 1, 0, 1),
         Some(Arm::Pikeman) => (1000, 2, 0, 2),
         Some(Arm::Bowman) => (1200, 15, 7, 25),
-        None => (0, 0, 0, 0),
+        None => match kind {
+            MovableKind::Catapult => (6000, 35, 8, 0),
+            MovableKind::Ballista => (4000, 25, 5, 0),
+            MovableKind::Cannon => (5000, 30, 5, 0),
+            MovableKind::Gong => (8000, 10, 0, 0),
+            _ => (0, 0, 0, 0),
+        },
+    };
+    // half the strength it takes to break a small tower for a cannon, less for
+    // the two that throw, and enough for everything from a gong
+    let damage = match kind {
+        MovableKind::Catapult => 15,
+        MovableKind::Ballista => 30,
+        MovableKind::Cannon => 50,
+        MovableKind::Gong => 1000,
+        _ => kind.strength(),
     };
     Person {
         step: kind.step_time(),
         sight: kind.view_distance(),
         health: kind.health(),
-        damage: kind.strength(),
+        damage,
         attack_time,
         range,
         range_min,
         range_tower,
+    }
+}
+
+/// The manual of the game tells what the machines are made of and how they
+/// differ, but has no numbers: these are chosen to fit what it says.
+fn usual_machine(people: People) -> Machine {
+    let none = (Good::Iron, 0);
+    let (cost, ammo_cost) = match people {
+        People::Roman => ([(Good::Iron, 2), (Good::Plank, 4), (Good::Stone, 2)], [(Good::Stone, 1), none]),
+        People::Egyptian => {
+            ([(Good::Iron, 3), (Good::Plank, 4), (Good::Stone, 1)], [(Good::Iron, 1), (Good::Plank, 1)])
+        }
+        People::Asian => ([(Good::Iron, 6), (Good::Coal, 3), none], [(Good::Iron, 1), (Good::GunPowder, 1)]),
+        People::Amazon => ([(Good::Iron, 3), (Good::Plank, 4), (Good::Gold, 1)], [(Good::Gold, 1), none]),
+    };
+    let (ammo_output, load, damage_people, radius, scatter, flight) = match people {
+        People::Roman => (2, 8, 60, 1, 7, 60),
+        People::Egyptian => (3, 8, 100, 0, 2, 25),
+        People::Asian => (2, 6, 80, 1, 0, 20),
+        People::Amazon => (1, 3, 40, 3, 0, 5),
+    };
+    Machine {
+        cost,
+        time: 60_000,
+        ammo_cost,
+        ammo_time: 10_000,
+        ammo_output,
+        ammo_store: 24,
+        load,
+        damage_people,
+        radius,
+        scatter,
+        flight,
     }
 }
 
@@ -714,6 +812,7 @@ fn building(w: &mut Walk, n: &mut Numbers, kind: BuildingKind) {
         w.fields(&whose, "territory", &mut house.territory, (5, 80));
         w.health(&whose, "door", &mut house.door, (1, 10_000));
     }
+    w.health(&whose, "health", &mut house.health, (1, 10_000));
     if house.sight > 0 {
         w.fields(&whose, "sight", &mut house.sight, (1, 100));
     }
@@ -825,6 +924,9 @@ fn person(w: &mut Walk, n: &mut Numbers, kind: MovableKind) {
             w.fields(&whose, "range.tower", &mut p.range_tower, (1, 40));
         }
     }
+    if let Some(i) = People::ALL.iter().position(|&people| MovableKind::machine_of(people) == kind) {
+        machine(w, &whose, p, &mut n.machines[i]);
+    }
     match kind {
         MovableKind::Bricklayer => w.time(&whose, "time", &mut n.builder_time, (1200, 240_000)),
         MovableKind::Digger => w.time(&whose, "time", &mut n.digger_time, (100, 20_000)),
@@ -852,6 +954,30 @@ fn person(w: &mut Walk, n: &mut Numbers, kind: MovableKind) {
         }
         _ => {}
     }
+}
+
+fn machine(w: &mut Walk, whose: &Whose, p: &mut Person, m: &mut Machine) {
+    w.points(whose, "damage", &mut p.damage, (0, 10_000));
+    w.time(whose, "attack.time", &mut p.attack_time, (200, 60_000));
+    w.fields(whose, "range", &mut p.range, (1, 60));
+    w.fields(whose, "range.min", &mut p.range_min, (0, 30));
+    // the stacks at the hall hold no more
+    let limits = (0, STACK_SIZE as i32);
+    for (good, amount) in m.cost.iter_mut().filter(|c| c.1 > 0) {
+        w.pieces(whose, &format!("cost.{}", good_word(*good)), amount, limits);
+    }
+    w.time(whose, "time", &mut m.time, (1000, 3_600_000));
+    for (good, amount) in m.ammo_cost.iter_mut().filter(|c| c.1 > 0) {
+        w.pieces(whose, &format!("ammo.cost.{}", good_word(*good)), amount, limits);
+    }
+    w.time(whose, "ammo.time", &mut m.ammo_time, WORK);
+    w.pieces(whose, "ammo.output", &mut m.ammo_output, (1, 100));
+    w.pieces(whose, "ammo.store", &mut m.ammo_store, (1, 250));
+    w.pieces(whose, "load", &mut m.load, (1, 250));
+    w.points(whose, "damage.people", &mut m.damage_people, (0, 10_000));
+    w.fields(whose, "damage.radius", &mut m.radius, (0, 10));
+    w.fields(whose, "scatter", &mut m.scatter, (0, 20));
+    w.time(whose, "shot.step", &mut m.flight, (0, 200));
 }
 
 fn ship(w: &mut Walk, whose: &Whose, tribe: &mut Tribe, is_ferry: bool) {

@@ -303,7 +303,7 @@ impl World<'_> {
 
     /// Soldiers and specialists.
     fn units_near(&self, c: Cast, center: Pos, fits: impl Fn(&Self, &Movable) -> bool) -> Vec<MovableId> {
-        self.people_near(c, center, |w, m| units::is_unit(m) && w.is_target(m) && fits(w, m))
+        self.people_near(c, center, |w, m| units::is_person(m) && w.is_target(m) && fits(w, m))
     }
 
     fn influence(&mut self, people: Vec<MovableId>, spell: Spell) {

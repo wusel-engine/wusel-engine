@@ -67,12 +67,16 @@ pub enum Notice {
     /// Told to both.
     AllianceMade { player: u8, with: u8 },
     AllianceEnded { player: u8, by: u8 },
+    /// A machine of war stands in front of its hall.
+    MachineFinished { player: u8, movable: MovableId, at: Pos },
 }
 
 /// Sounds that do not follow from an animation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sound {
     Slaughter,
+    /// A machine of war of this kind shoots.
+    Fires(MovableKind),
 }
 
 impl World<'_> {

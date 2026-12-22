@@ -56,6 +56,8 @@ pub(super) fn tree(kind: MovableKind) -> Node {
         K::Alchemist => crafts::alchemist(),
         K::Healer => healer(),
         K::Dockworker => super::dockworker::work(),
+        K::PowderMaker => powder_maker(),
+        K::MachineBuilder => super::machine_builder::work(),
         _ => sleep(1000),
     };
     super::worker::tree(work)
@@ -399,6 +401,24 @@ fn cook(goods: [(Good, Dir); 2], product: Good, dir: Option<Dir>) -> Node {
 
 fn brewer() -> Node {
     cook([(Good::Water, NorthEast), (Good::Crop, NorthEast)], Good::Keg, Some(NorthWest))
+}
+
+/// Carries coal and sulfur in and mixes them. JSettlers has no such trade.
+fn powder_maker() -> Node {
+    let bring_in = |good| seq(vec![show(), get(good, None), enter_home(), hold(None), sleep(500)]);
+    seq(vec![
+        rest(),
+        wait_until(vec![may_work(), has(Good::Coal), has(Good::Sulfur), has_room(Good::GunPowder)]),
+        hold(None),
+        trip(vec![
+            bring_in(Good::Coal),
+            bring_in(Good::Sulfur),
+            sleep_for(time_of(|h| h.time)),
+            hold(Some(Good::GunPowder)),
+            show(),
+            bring_out(Good::GunPowder, None),
+        ]),
+    ])
 }
 
 fn distiller() -> Node {

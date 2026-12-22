@@ -15,10 +15,10 @@
 //! * [`bearer`], [`digger`], [`bricklayer`]: the people of the partition
 //! * [`worker`]: what all workers of buildings have in common, [`trades`]: the
 //!   work itself, [`crafts`]: smiths, miners, bakers and breeders, [`healer`],
-//!   [`dockworker`]: who builds the ships
+//!   [`dockworker`]: who builds the ships, [`machine_builder`]
 //! * [`units`]: soldiers and specialists; [`soldier`], [`mage`],
-//!   [`specialists`]: what geologists, pioneers and thieves do; [`route`]: how
-//!   all of them find long ways
+//!   [`specialists`]: what geologists, pioneers and thieves do; [`machine`]:
+//!   machines of war; [`route`]: how all of them find long ways
 //! * [`transport`]: donkeys and ships; [`cargo`]: those with goods, [`ferry`]:
 //!   those with people
 
@@ -31,6 +31,8 @@ pub mod digger;
 pub mod dockworker;
 pub mod ferry;
 pub mod healer;
+pub mod machine;
+pub mod machine_builder;
 pub mod mage;
 pub mod route;
 pub mod soldier;
@@ -187,6 +189,7 @@ impl Movable {
             player: self.player,
             own_ground: self.kind.needs_own_ground(),
             ship: self.kind.is_ship(),
+            large: self.kind.is_machine(),
         }
     }
 }

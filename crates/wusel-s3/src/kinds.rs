@@ -183,6 +183,13 @@ named! {
     Distiller = "DISTILLER",
     Alchemist = "ALCHEMIST",
     MeadBrewer = "MEAD_BREWER",
+    PowderMaker = "POWDER_MAKER",
+    /// Builds the machines of war in their hall.
+    MachineBuilder = "MACHINE_BUILDER",
+    Catapult = "CATAPULT",
+    Ballista = "BALLISTA",
+    Cannon = "CANNON",
+    Gong = "GONG",
 }
 
 /// The three arms of soldiers.
@@ -205,7 +212,7 @@ impl MovableKind {
     /// and cannot be ordered about.
     pub fn needs_own_ground(self) -> bool {
         let i = self.index();
-        i <= Self::Digger.index() || i >= Self::Brewer.index()
+        i <= Self::Digger.index() || (Self::Brewer.index()..Self::Catapult.index()).contains(&i)
     }
 
     pub fn is_controllable(self) -> bool {
@@ -221,7 +228,22 @@ impl MovableKind {
         matches!(self, Self::Ferry | Self::CargoShip)
     }
 
-    /// Soldiers and specialists may be hit; workers and ships not.
+    /// Catapults, ballistas, cannons and gongs.
+    pub fn is_machine(self) -> bool {
+        self.index() >= Self::Catapult.index()
+    }
+
+    /// The machine a people builds.
+    pub fn machine_of(people: People) -> Self {
+        match people {
+            People::Roman => Self::Catapult,
+            People::Egyptian => Self::Ballista,
+            People::Asian => Self::Cannon,
+            People::Amazon => Self::Gong,
+        }
+    }
+
+    /// Soldiers, specialists and machines may be hit; workers and ships not.
     pub fn is_attackable(self) -> bool {
         self.is_controllable() && !self.is_ship()
     }
@@ -230,7 +252,7 @@ impl MovableKind {
     pub fn tool(self) -> Option<Good> {
         use MovableKind::*;
         Some(match self {
-            Smith | Dockworker | Bricklayer => Good::Hammer,
+            Smith | Dockworker | Bricklayer | MachineBuilder => Good::Hammer,
             Lumberjack | Slaughterer => Good::Axe,
             Stonecutter | Miner => Good::Pick,
             Sawmiller => Good::Saw,
@@ -293,6 +315,7 @@ impl MovableKind {
             Some(Arm::Pikeman) => 375,
             Some(Arm::Bowman) => 450,
             None if self == Self::Mage => 525,
+            None if self.is_machine() => 600,
             None => 450,
         }
     }
@@ -302,6 +325,7 @@ impl MovableKind {
         let points = match self.arm() {
             Some(Arm::Swordsman | Arm::Bowman) => [100, 120, 150][self.level() as usize],
             Some(Arm::Pikeman) => [200, 240, 300][self.level() as usize],
+            None if self.is_machine() => 300,
             None => 100,
         };
         points * HEALTH_UNIT
@@ -321,6 +345,7 @@ impl MovableKind {
         match self {
             Self::Donkey => 0,
             Self::Thief => 14,
+            _ if self.is_machine() => 12,
             _ => 8,
         }
     }
@@ -376,6 +401,9 @@ named! {
     Distillery = "DISTILLERY",
     Laboratory = "LABORATORY",
     MeadBrewery = "MEAD_BREWERY",
+    /// Every people builds its machine of war here.
+    MachineHall = "MACHINE_HALL",
+    PowderMaker = "POWDER_MAKER",
 }
 
 impl BuildingKind {

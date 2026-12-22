@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;
-use wusel_formats_s3::map::{MapFile, StartGoods, types};
+use wusel_formats_s3::map::{MapFile, StartGoods};
 use wusel_s3::battle;
 use wusel_s3::building::Part;
 use wusel_s3::building::trade::Amount;
@@ -293,12 +293,11 @@ fn mission_has_goals(name: &str, map: &MapFile) {
     let conditions = map.win_conditions().unwrap().unwrap_or_default();
     let goals = load::goals(map).unwrap();
     let count = |n: Option<usize>| n.unwrap_or(0);
-    // one mission is about a building the rules do not have yet
-    let targets = conditions.destroy.unwrap_or_default();
-    let strange = targets.iter().filter(|t| types::building(t.1).is_none()).count();
-    assert_eq!(strange, usize::from(name.ends_with("G06.MAP")), "{name}");
-    assert_eq!(goals.destroy.len(), targets.len() - strange, "{name}");
-    assert_eq!(goals.defeat.len(), count(conditions.defeat.map(|l| l.len())) + strange, "{name}");
+    assert_eq!(goals.destroy.len(), count(conditions.destroy.map(|l| l.len())), "{name}");
+    // one mission is about the works for gongs
+    let halls = goals.destroy.iter().filter(|t| t.1 == BuildingKind::MachineHall).count();
+    assert_eq!(halls, usize::from(name.ends_with("G06.MAP")), "{name}");
+    assert_eq!(goals.defeat.len(), count(conditions.defeat.map(|l| l.len())), "{name}");
     assert_eq!(goals.store.len(), count(conditions.produce.map(|l| l.len())), "{name}");
     let mut setup = Setup::of_map(map).unwrap();
     // what can be seen takes time to find out and does not matter here

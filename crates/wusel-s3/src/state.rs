@@ -424,6 +424,7 @@ impl World<'_> {
                 Task::Fog => self.fog_turn(),
                 Task::Players => self.players_turn(),
                 Task::Arrow(arrow) => self.arrow_lands(arrow),
+                Task::Shot(shot) => self.shot_lands(shot),
             }
         }
     }

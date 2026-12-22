@@ -37,7 +37,7 @@ fn land_for(kind: BuildingKind, p: Pos) -> Tile {
 
 /// A village of one people with the building, a store for its products, all
 /// tools and carriers. Returns the building and the store.
-fn workshop(people_: People, kind: BuildingKind) -> (State, BuildingId, BuildingId) {
+pub(super) fn workshop(people_: People, kind: BuildingKind) -> (State, BuildingId, BuildingId) {
     let mut land = S3Ground::new(SIZE, SIZE, 1, |p| land_for(kind, p));
     for i in 0..12 {
         let p = at(58 + 3 * i, 82);
@@ -100,7 +100,7 @@ fn stored(s: &mut State, store: BuildingId, goods: &[Good]) -> u32 {
 
 /// Saves, loads and goes on with the loaded game; both must have the same
 /// future.
-fn save_and_load(s: &mut State, name: &str) {
+pub(super) fn save_and_load(s: &mut State, name: &str) {
     let mut loaded = State::load(&s.save()).unwrap();
     run(s, 3);
     run(&mut loaded, 3);

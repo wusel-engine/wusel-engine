@@ -22,6 +22,7 @@ use crate::movable::route::Route;
 use crate::movable::{Movable, cargo, soldier, units};
 use crate::objects::Effect;
 use crate::read::Reader;
+use crate::siege::Shot;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -78,6 +79,8 @@ pub struct War {
     pub(crate) lookouts: Vec<(Pos, MovableId)>,
     /// Long ways of armies.
     pub(crate) routes: Slots<Route>,
+    /// Those of machines of war.
+    pub shots: Slots<Shot>,
 }
 
 /// Where to look for enemies.

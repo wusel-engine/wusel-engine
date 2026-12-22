@@ -13,7 +13,7 @@
 
 use super::common::*;
 use super::tree::*;
-use super::{Job, Movable, mage, me, me_mut, route, soldier, specialists};
+use super::{Job, Movable, machine, mage, me, me_mut, route, soldier, specialists};
 use crate::arena::MovableId;
 use crate::geo::Pos;
 use crate::kinds::MovableKind;
@@ -58,6 +58,7 @@ pub struct Unit {
     pub mage: mage::Mage,
     pub work: specialists::Work,
     pub(super) follow: Option<route::Follow>,
+    pub machine: machine::Machine,
 }
 
 pub(super) fn state<'a>(w: &'a World<'_>, id: MovableId) -> &'a Unit {
@@ -88,6 +89,9 @@ pub(super) fn tree(kind: MovableKind) -> Node {
     if kind == MovableKind::Mage {
         return mage::tree();
     }
+    if kind.is_machine() {
+        return machine::tree();
+    }
     let mut all = vec![frozen(), take_order(), carry_out_order()];
     all.extend(specialists::work_of(kind));
     all.push(nothing_to_do());
@@ -111,6 +115,7 @@ pub(super) fn take_order() -> Guard {
             let unit = state_mut(w, id);
             unit.goes_to = unit.order.take();
             unit.mage.spell = unit.mage.order.take();
+            unit.machine.collects = None;
             if is_soldier && let Some(to) = unit.goes_to {
                 unit.goes_to = unit.soldier.order(pos, to, unit.mode);
             }
@@ -151,6 +156,7 @@ pub(crate) fn send_as(w: &mut World<'_>, id: MovableId, to: Pos, mode: Mode) {
         unit.waypoints = Default::default();
         unit.to_healer = false;
         unit.mage.order = None;
+        unit.machine.collects = None;
         unit.work.next = None;
     }
 }
@@ -177,15 +183,15 @@ pub(crate) fn send_to_healer(w: &mut World<'_>, id: MovableId, place: Pos) {
     }
 }
 
-/// Soldiers, priests and specialists; donkeys are none.
-pub(crate) fn is_unit(m: &Movable) -> bool {
-    matches!(m.job, Job::Unit(_))
+/// Soldiers, priests and specialists; donkeys and machines are none.
+pub(crate) fn is_person(m: &Movable) -> bool {
+    matches!(m.job, Job::Unit(_)) && !m.kind.is_machine()
 }
 
 /// Whether a unit still has something to do that the player ordered.
 pub(crate) fn has_order(m: &Movable) -> bool {
     let Job::Unit(u) = &m.job else { return false };
-    u.order.is_some() || u.goes_to.is_some() || u.soldier.has_order() || u.mage.has_order() || u.work.has_order()
+    u.order.is_some() || u.goes_to.is_some() || u.soldier.has_order() || u.mage.has_order() || u.work.has_order() || u.machine.collects.is_some()
 }
 
 /// On the way to a healer who called. Any other order ends this.
@@ -217,9 +223,9 @@ pub(crate) fn obeys(m: &Movable) -> bool {
     !matches!(&m.job, Job::Unit(u) if u.soldier.duty != soldier::Duty::Free)
 }
 
-/// Whether somebody was told to stay in place.
+/// Whether somebody was told to stay in place. Machines always do.
 pub(super) fn stands(m: &Movable) -> bool {
-    matches!(&m.job, Job::Unit(u) if u.soldier.stands)
+    matches!(&m.job, Job::Unit(u) if u.soldier.stands) || m.kind.is_machine()
 }
 
 /// Whether somebody is in a tower.
@@ -230,8 +236,9 @@ pub(super) fn is_inside(m: &Movable) -> bool {
 
 pub(super) fn forget_orders(w: &mut World<'_>, id: MovableId) {
     if let Some(unit) = unit(w, id) {
-        let soldier = unit.soldier;
-        *unit = Unit { uncovered: unit.uncovered, soldier, ..Default::default() };
+        let (soldier, machine) = (unit.soldier, unit.machine);
+        *unit = Unit { uncovered: unit.uncovered, soldier, machine, ..Default::default() };
+        unit.machine.collects = None;
         unit.soldier.clear();
     }
 }

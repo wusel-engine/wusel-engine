@@ -76,7 +76,7 @@ impl Reader<'_> {
             let Some(s) = all.get_mut(m.player as usize) else { continue };
             if m.kind.is_soldier() {
                 s.soldiers += 1;
-            } else if !m.kind.is_ship() && !m.kind.is_trader() {
+            } else if !m.kind.is_ship() && !m.kind.is_trader() && !m.kind.is_machine() {
                 s.settlers += 1;
             }
         }

@@ -24,6 +24,7 @@ mod magic;
 mod numbers;
 mod reader;
 mod sea;
+mod siege;
 mod specialists;
 mod trades;
 mod war;
@@ -748,7 +749,19 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
     let units: Vec<MovableId> = s.movables.ids::<MovableId>().into_iter().filter(|_| rng.chance(1, 10)).collect();
     let traders = s.buildings.iter().filter(|b| b.player == player && (b.trade().is_some() || b.ship_site(&s.numbers).is_some()));
     let trader = traders.map(|b| b.id).nth(rng.below(4) as usize).unwrap_or(building);
-    let command = match rng.below(62) {
+    let command = match rng.below(66) {
+        62..64 => {
+            let halls: Vec<_> = s.buildings.iter().filter(|b| b.machine_hall().is_some()).map(|b| b.id).collect();
+            let building = any(rng, &[&halls[..], &[building]].concat());
+            Command::SetHall { building, machine: rng.chance(2, 3), ammunition: rng.chance(2, 3) }
+        }
+        64 => Command::LoadMachines { movables: units },
+        65 => {
+            // at what the other one has
+            let targets: Vec<Pos> = s.buildings.iter().filter(|b| b.player != player).map(|b| b.pos).collect();
+            let machines = s.movables.iter().filter(|m| m.kind.is_machine() && m.player == player).map(|m| m.id);
+            Command::Move { movables: machines.collect(), to: any(rng, &[&targets[..], &[at]].concat()) }
+        }
         48..52 => {
             let amounts = [Amount::Set(5), Amount::Set(0), Amount::Add(8), Amount::Add(-1), Amount::Unlimited];
             let good = any(rng, &[good, Good::Plank, Good::Stone, Good::Trunk]);

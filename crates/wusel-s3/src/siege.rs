@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the machines of war shoot, and what it does: it hurts whoever stands
+//! where it lands, friend or enemy, and breaks buildings of enemies. What the
+//! machines do themselves is in [`crate::movable::machine`], how they are made
+//! in [`crate::building::machine_hall`]. JSettlers has none of this.
+
+use crate::arena::{BuildingId, Key, MovableId};
+use crate::building::Building;
+use crate::geo::{Pos, rings};
+use crate::kinds::{Good, HEALTH_UNIT, MovableKind};
+use crate::notify::{Notice, Sound};
+use crate::numbers::Numbers;
+use crate::objects::Effect;
+use crate::state::World;
+use crate::timer::Task;
+use crate::war::Hit;
+use serde::{Deserialize, Serialize};
+
+/// How long the dust of a hit is seen.
+const DUST_TIME: u32 = 600;
+
+/// A stone, a bolt or a ball in the air, or the sound of a gong.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shot {
+    pub machine: MovableKind,
+    pub player: u8,
+    pub from: Pos,
+    pub to: Pos,
+    /// Milliseconds since the start of the game.
+    pub since: u32,
+    pub lands: u32,
+}
+
+impl Shot {
+    /// How far it has flown, in thousandths.
+    pub fn progress(&self, now: u32) -> u32 {
+        let time = self.lands.saturating_sub(self.since).max(1);
+        (now.saturating_sub(self.since) as u64 * 1000 / time as u64).min(1000) as u32
+    }
+
+    /// What flies; nothing is seen of a gong's sound.
+    pub fn good(&self) -> Option<Good> {
+        ammunition(self.machine)
+    }
+}
+
+/// The picture of a machine's ammunition.
+pub fn ammunition(machine: MovableKind) -> Option<Good> {
+    Some(match machine {
+        MovableKind::Catapult => Good::CatapultAmmo,
+        MovableKind::Ballista => Good::BallistaAmmo,
+        MovableKind::Cannon => Good::CannonAmmo,
+        _ => return None,
+    })
+}
+
+impl Building {
+    /// How much of it still stands, in thousandths.
+    pub fn soundness(&self, numbers: &Numbers) -> u32 {
+        let whole = numbers.house(self.kind).health.max(1) as i64;
+        ((whole - self.damage as i64) * 1000 / whole).clamp(0, 1000) as u32
+    }
+}
+
+impl World<'_> {
+    /// A machine shoots at a place. It may go wrong, the more the farther it
+    /// is.
+    pub(crate) fn launch(&mut self, id: MovableId, at: Pos) {
+        let Some(m) = self.s.movables.get(id) else { return };
+        let (machine, player, from) = (m.kind, m.player, m.pos);
+        let Some(&numbers) = self.s.numbers.machine_kind(machine) else { return };
+        let (distance, range) = (from.distance(at), self.s.numbers.person(machine).range.max(1));
+        let wrong = (numbers.scatter * distance + range / 2) / range;
+        let aside = (self.s.rng.range(-wrong, wrong), self.s.rng.range(-wrong, wrong));
+        let to = Some(at.plus(aside)).filter(|&p| self.g.inside(p)).unwrap_or(at);
+        let (now, time) = (self.s.now, numbers.flight * from.distance(to) as u32);
+        let key = self.s.war.shots.add(Shot { machine, player, from, to, since: now, lands: now + time });
+        self.s.timer.add(Task::Shot(key), time);
+        self.notify(Notice::Sound { sound: Sound::Fires(machine), at: from });
+    }
+
+    pub(crate) fn shot_lands(&mut self, key: Key) {
+        let Some(shot) = self.s.war.shots.remove(key) else { return };
+        let Shot { machine, player, from, to, .. } = shot;
+        let Some(&numbers) = self.s.numbers.machine_kind(machine) else { return };
+        self.put_effect(to, Effect::Dust, player, DUST_TIME);
+        let hurt = rings(to, 0, numbers.radius).filter_map(|p| self.movable_at(p)).filter(|m| self.is_target(m));
+        let hurt: Vec<MovableId> = hurt.map(|m| m.id).collect();
+        for id in hurt {
+            self.hit_movable(id, Hit { strength: numbers.damage_people * HEALTH_UNIT, player, from, by: None });
+        }
+        if let Some(building) = self.building_at(to) {
+            let strength = self.s.numbers.person(machine).damage * HEALTH_UNIT;
+            self.break_building(building, Hit { strength, player, from, by: None });
+        }
+    }
+
+    /// Breaks a part of a building, unless it belongs to a friend. In the end
+    /// it falls down, and whoever is inside has to go.
+    fn break_building(&mut self, id: BuildingId, hit: Hit) {
+        let Some(b) = self.s.buildings.get(id) else { return };
+        let (owner, kind) = (b.player, b.kind);
+        if self.same_team(owner, hit.player) {
+            return;
+        }
+        self.notify_hit(owner, hit.player, hit.from);
+        let whole = self.s.numbers.house(kind).health;
+        let Some(b) = self.s.buildings.get_mut(id) else { return };
+        b.damage = b.damage.saturating_add(hit.strength);
+        if b.damage >= whole {
+            self.destroy_building(id, Some(hit.player));
+        }
+    }
+}

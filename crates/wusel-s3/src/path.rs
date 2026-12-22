@@ -9,7 +9,7 @@
 
 use crate::geo::{Pos, at, grid_distance};
 use crate::ground::{Ground, Standing};
-use crate::kinds::Passage;
+use crate::kinds::{Landscape, Passage};
 use serde::{Deserialize, Serialize};
 
 /// Around the walker, tiles somebody stands on cost more.
@@ -78,6 +78,9 @@ pub struct Walker {
     /// May not leave the land of its player.
     pub own_ground: bool,
     pub ship: bool,
+    /// Too large for mountains and for places right beside trees, stones and
+    /// houses.
+    pub large: bool,
 }
 
 impl Walker {
@@ -87,9 +90,25 @@ impl Walker {
             // the water under a dock is land
             return !g.inside(p) || g.passage(p) != Passage::Sea;
         }
-        g.is_blocked(p) || (self.own_ground && g.owner(p) != Some(self.player))
+        g.is_blocked(p) || (self.own_ground && g.owner(p) != Some(self.player)) || (self.large && is_narrow(g, p))
+    }
+
+    /// Whoever stands where they may not be can leave over other such places,
+    /// but what is large does not go through trees and houses then.
+    fn may_leave_over(&self, g: &dyn Ground, p: Pos) -> bool {
+        !self.large || !g.is_blocked(p)
     }
 }
+
+fn is_narrow(g: &dyn Ground, p: Pos) -> bool {
+    use Landscape::{Gravel, Mountain, MountainBorder, SnowBorderOuter};
+    matches!(g.landscape(p), Mountain | MountainBorder | Gravel | SnowBorderOuter)
+        || p.neighbours().into_iter().any(|q| g.inside(q) && g.is_blocked(q))
+}
+
+/// A large walker who found no way over so many tiles gives up: what connects
+/// people may be too narrow for it, and nothing tells that before.
+const MOST_TILES: u32 = 100_000;
 
 /// Finds ways. Only holds working memory, nothing of the game's state.
 #[derive(Clone, Debug, Default)]
@@ -132,6 +151,7 @@ impl PathFinder {
         let (start, goal) = (index(from), index(to));
         // someone who stands in a blocked place may leave it over blocked tiles
         let start_blocked = walker.is_blocked(g, from);
+        let mut left = if walker.large { MOST_TILES } else { u32::MAX };
         self.nodes[start as usize] = Node { turn: self.turn, closed: false, cost: 0, parent: start };
         let mut current = bucket(0, from);
         self.buckets[current].push((start, 0));
@@ -149,11 +169,15 @@ impl PathFinder {
             if tile == goal {
                 return Some(self.trace(goal, start, place));
             }
+            left = left.checked_sub(1)?;
             let here = place(tile);
             let here_blocked = start_blocked && walker.is_blocked(g, here);
             let near = grid_distance(here.x as i32 - walker.pos.x as i32, here.y as i32 - walker.pos.y as i32) <= NEAR;
             for next in here.neighbours() {
-                if !g.inside(next) || (walker.is_blocked(g, next) && !here_blocked) {
+                if !g.inside(next) {
+                    continue;
+                }
+                if walker.is_blocked(g, next) && !(here_blocked && walker.may_leave_over(g, next)) {
                     continue;
                 }
                 let i = index(next) as usize;
@@ -199,7 +223,7 @@ mod tests {
     use crate::land::{S3Ground, Tile};
 
     fn walker(pos: Pos) -> Walker {
-        Walker { pos, player: 0, own_ground: false, ship: false }
+        Walker { pos, player: 0, own_ground: false, ship: false, large: false }
     }
 
     fn check(land: &S3Ground, from: Pos, path: &Path) {
@@ -242,6 +266,34 @@ mod tests {
         let (inside, outside) = (at(20, 20), at(30, 30));
         assert!(finder.find(&land, walker(inside), inside, outside).is_some());
         assert!(finder.find(&land, walker(outside), outside, inside).is_none());
+    }
+
+    #[test]
+    fn what_is_large_needs_room() {
+        let mut land = S3Ground::new(60, 60, 1, |p| {
+            let landscape = if p.x >= 50 { Landscape::Mountain } else { Landscape::Grass };
+            Tile { landscape, ..Tile::default() }
+        });
+        // a wall with a hole of one tile
+        for y in (0..60).filter(|&y| y != 30) {
+            land.set_blocked(at(25, y), true, true);
+        }
+        let (a, b) = (at(10, 30), at(40, 30));
+        let mut finder = PathFinder::default();
+        let large = |pos| Walker { large: true, ..walker(pos) };
+        assert!(finder.find(&land, walker(a), a, b).is_some());
+        assert_eq!(finder.find(&land, large(a), a, b), None);
+        assert_eq!(finder.find(&land, large(b), b, at(55, 30)), None);
+        for y in 28..33 {
+            land.set_blocked(at(25, y), false, false);
+        }
+        let path = finder.find(&land, large(a), a, b).unwrap();
+        assert!(path.rest().iter().all(|&p| !large(p).is_blocked(&land, p)));
+        // it gets away from a wall, but not through it
+        let beside = at(26, 10);
+        assert!(large(beside).is_blocked(&land, beside));
+        let path = finder.find(&land, large(beside), beside, b).unwrap();
+        check(&land, beside, &path);
     }
 
     #[test]

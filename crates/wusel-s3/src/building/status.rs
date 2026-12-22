@@ -26,7 +26,8 @@ pub enum Idle {
     /// Nothing to cut, to catch or to plant in the work area. Farmers say so,
     /// too, while everything they planted still grows.
     NothingFound,
-    /// A smith without orders. See [`crate::economy::settings::Production`].
+    /// A smith without orders, see [`crate::economy::settings::Production`],
+    /// or a hall for machines without any.
     NoOrders,
     /// The animals have to grow first.
     Growing,
@@ -59,6 +60,14 @@ impl<'a> Reader<'a> {
 
     fn what_is_missing(self, b: &Building) -> Option<Idle> {
         let data = b.data();
+        if b.machine_hall().is_some() {
+            let Some(needs) = b.hall_needs(&self.s.numbers) else { return Some(Idle::NoOrders) };
+            let there = |good| {
+                let stack = data.wants.iter().find(|s| s.good == Some(good));
+                stack.map_or(0, |s| self.stack_size(b.pos.plus(s.at), good))
+            };
+            return Some(Idle::NoGoods(needs.into_iter().filter(|n| there(n.0) < n.1).map(|n| n.0).collect()));
+        }
         let missing = |stack: &crate::data::GoodStack| {
             stack.good.filter(|&good| {
                 let there = self.stacks_at(b.pos.plus(stack.at)).filter(|s| s.0 == good).map(|s| s.1).max();

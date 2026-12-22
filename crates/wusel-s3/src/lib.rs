@@ -149,7 +149,7 @@
 //!
 //! | what happened | [`notify::Notice`] |
 //! |---|---|
-//! | a building is finished | `BuildingFinished`, `ShipFinished`, `NewPriest` |
+//! | something is finished | `BuildingFinished`, `ShipFinished`, `MachineFinished`, `NewPriest` |
 //! | nothing is left to cut, catch or dig | `NoWork` |
 //! | a building is gone; `by` tells who took the land | `BuildingGone`, `DockLost` |
 //! | a tower has a new owner | `TowerConquered` |
@@ -176,6 +176,7 @@
 //! | trade and ships | `SetDock`, `OrderShip`, `OrderTrade`, `SetWaypoint`, `Board`, `Unload` |
 //! | recruits | `SetRecruiting`, `OrderSoldiers` |
 //! | other players | `SetAlly` |
+//! | machines of war | `SetHall`, `LoadMachines` |
 //!
 //! # Who works where
 //!
@@ -214,30 +215,33 @@
 //! | Temple | | wine, keg, liquor or mead | mana | all |
 //! | Big temple | | | 8 mana at once, a priest every 5 minutes | all |
 //! | Towers, castles | soldiers | | land | all |
+//! | Hall for machines | machine builder | iron and other goods | a machine of war, ammunition | all, each its own machine |
+//! | Powder maker | powder maker | coal, sulfur | gunpowder | Asians |
 //!
 //! Geologists, pioneers and thieves work after [`command::Command::Work`]; `Move`
 //! only sends them somewhere.
 //!
-//! # What is missing
+//! # Machines of war
 //!
-//! JSettlers has no data or rules for these, so they are not here either:
+//! JSettlers has none. The manual of the game says: each people builds one kind
+//! in a hall of its own, and they reduce buildings of enemies to rubble. They
+//! move like soldiers, but are too large for forests, stones and mountains.
 //!
-//! * **Siege machines.** The manual says: each people builds one kind in a hall
-//!   of its own, and they reduce buildings of enemies to rubble. They move like
-//!   soldiers, but are too large for forests, stones and mountains.
+//! | people | machine | made of | hall costs planks, stones |
+//! |---|---|---|---|
+//! | Romans | catapult: far, not exact; a whole load is often not enough for a small tower | iron, wood, stone | 5, 7 |
+//! | Egyptians | ballista: destroys less than the cannon; more exact than the catapult in one chapter, less in another | iron, wood, stone | 3, 9 |
+//! | Asians | cannon: exact, two balls destroy a small tower | iron, coal; needs gunpowder | 9, 3 |
+//! | Amazons | gong: one bang destroys a building | iron, wood, a little gold | 8, 10 |
 //!
-//!   | people | machine | made of | hall costs planks, stones |
-//!   |---|---|---|---|
-//!   | Romans | catapult: far, not exact | iron, wood, stone | 5, 7 |
-//!   | Egyptians | ballista: destroys less than the cannon; more exact than the catapult in one chapter, less in another | iron, wood, stone | 3, 9 |
-//!   | Asians | cannon: exact, two balls destroy a small tower | iron, coal; needs gunpowder | 9, 3 |
-//!   | Amazons | gong: one bang destroys a building | iron, wood, a little gold | 8, 10 |
+//! [`siege`] and [`movable::machine`] follow that. Health, speed, reach, damage,
+//! times, the amounts of goods, what ammunition is made of and that a gong
+//! needs gold for every bang are not in the manual: they are chosen, and all
+//! of them can be changed ([`numbers::Machine`]). Whoever works in a hall is
+//! not known either. The ground plans of the halls are those of buildings with
+//! pictures of the same size.
 //!
-//!   A gunpowder maker (hut: 5 planks, 3 stones) makes gunpowder from coal and
-//!   sulfur. A whole load of stones from a catapult is often not enough for one
-//!   small tower. Not known: health, speed, reach, damage in numbers, and the
-//!   times of work. The goods for them are in [`kinds::Good`], and maps can
-//!   hold the buildings and machines; [`load`] leaves them out.
+//! # When something is added
 //!
 //! New variants of `Command` go to the end. When anything saved changes,
 //! [`state::SAVE_VERSION`] rises and [`state::State::load`] converts the old
@@ -257,7 +261,6 @@
 //! | bees | a hive only needs a free place | not too close to another hive |
 //! | soldiers in towers on maps | those of the map for whom there is a place; about a sixth of all find none | not known; perhaps more places for one class |
 //! | missions | goals that only the text of a mission names (a strength of the soldiers, mana, some buildings of the own) are not in the map; all enemies have to be defeated instead | goals of their own |
-//! | missions | one mission wants the works for war gongs destroyed, which are no building here; their owner has to be defeated | only the works |
 //! | goods that a mission wants stored | goods that lie on the own land for everybody to fetch | not known exactly |
 //! | alchemists | iron and gold are equally likely | mostly gold, now and then iron |
 //! | distillers | rice and coal | the manual says so in one chapter, and rice and water in another |
@@ -326,6 +329,9 @@
 //! * An attack is told once per fight ([`notify::Notice::Attacked`]): again
 //!   after half a minute of peace, or when somebody is hit elsewhere.
 //! * A healer does not call anybody who has an order or is wanted by a tower.
+//! * Machines of war shoot at buildings the player has seen, the nearest first,
+//!   and at people when no building is in reach. Buildings are not mended.
+//!   Spells and healers have no effect on machines.
 //! * Teams win together. If [`state::Options::treaties`] is on, players can
 //!   also make and end alliances during the match (`SetAlly`).
 //!
@@ -439,6 +445,7 @@ pub mod read;
 pub mod rng;
 pub mod rows;
 pub mod search;
+pub mod siege;
 pub mod spells;
 pub mod state;
 mod terraform;

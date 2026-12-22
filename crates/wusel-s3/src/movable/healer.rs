@@ -11,7 +11,7 @@ use super::common::*;
 use super::crafts::Craft;
 use super::tree::*;
 use super::worker::*;
-use super::{Job, Movable, me, units};
+use super::{Movable, me, units};
 use crate::arena::MovableId;
 use crate::geo::{Circle, Dir, Pos};
 use crate::kinds::Action::Action1;
@@ -62,7 +62,7 @@ fn heal_spot(w: &World<'_>, id: MovableId) -> Option<Pos> {
 }
 
 fn needs_treatment(m: &Movable, numbers: &Numbers) -> bool {
-    matches!(m.job, Job::Unit(_)) && m.is_wounded(numbers) && units::obeys(m)
+    units::is_person(m) && m.is_wounded(numbers) && units::obeys(m)
 }
 
 /// Calls the weakest of the wounded in the work area, unless somebody is on

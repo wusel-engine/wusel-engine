@@ -21,6 +21,7 @@
 //! | [`market`], [`trade`] | market places | complete |
 //! | [`harbor`], [`trade`], [`dock`] | harbours | complete |
 //! | [`dockyard`], [`dock`] | dockyards | complete |
+//! | [`machine_hall`] | halls for machines of war | not in JSettlers |
 //!
 //! Buildings in which one worker does all the work need nothing of their own:
 //! see [`crate::movable::trades`] and [`crate::movable::crafts`]. Why a
@@ -34,6 +35,7 @@ pub mod dock;
 pub mod dockyard;
 pub mod farm;
 pub mod harbor;
+pub mod machine_hall;
 pub mod market;
 pub mod mine;
 pub mod piles;
@@ -89,6 +91,7 @@ pub enum Part {
     Harbor(harbor::Harbor),
     Dockyard(dockyard::Dockyard),
     Farm(farm::Farm),
+    MachineHall(machine_hall::MachineHall),
 }
 
 impl Part {
@@ -103,6 +106,7 @@ impl Part {
             K::Harbor => Part::Harbor(Default::default()),
             K::Dockyard => Part::Dockyard(Default::default()),
             K::PigFarm | K::DonkeyFarm => Part::Farm(Default::default()),
+            K::MachineHall => Part::MachineHall(Default::default()),
             _ if kind.is_mine() => Part::Mine(Default::default()),
             _ if kind.is_military() => Part::Tower(Default::default()),
             _ => Part::None,
@@ -135,6 +139,9 @@ pub struct Building {
     /// Something turns or burns.
     pub busy: bool,
     pub part: Part,
+    /// What machines of war broke of it, in [`crate::kinds::HEALTH_UNIT`]s. It
+    /// falls down when this reaches [`crate::numbers::House::health`].
+    pub damage: i32,
 }
 
 impl Building {
@@ -215,7 +222,7 @@ fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
         Part::Market(_) => market::finished(w, id),
         Part::Harbor(_) => harbor::finished(w, id),
         Part::Dockyard(_) => dockyard::finished(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) => None,
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) | Part::MachineHall(_) => None,
     }
 }
 
@@ -228,7 +235,7 @@ fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
         Part::Market(_) => market::turn(w, id),
         Part::Harbor(_) => harbor::turn(w, id),
         Part::Dockyard(_) => dockyard::turn(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) => None,
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) | Part::MachineHall(_) => None,
     }
 }
 
@@ -242,7 +249,7 @@ fn removed(w: &mut World<'_>, b: &Building) {
         Part::Harbor(_) => harbor::removed(w, b),
         Part::Dockyard(_) => dock::removed(w, b),
         Part::Temple(_) => temple::removed(w, b),
-        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) => {}
+        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) | Part::MachineHall(_) => {}
     }
 }
 
@@ -346,6 +353,7 @@ impl World<'_> {
             cannot_work: false,
             busy: false,
             part,
+            damage: 0,
         });
         for p in data.area_at(pos) {
             self.g.set_protected(p, true);
@@ -506,6 +514,7 @@ impl World<'_> {
             Part::Stock(_) => return stock::open(self, id),
             Part::Market(_) | Part::Harbor(_) => return piles::open(self, id),
             Part::Dockyard(_) => return dockyard::open_stacks(self, id),
+            Part::MachineHall(_) => return machine_hall::open_stacks(self, id),
             _ => {}
         }
         let (data, pos) = (b.data(), b.pos);

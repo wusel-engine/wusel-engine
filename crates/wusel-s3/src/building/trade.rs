@@ -293,7 +293,7 @@ fn store(w: &mut World<'_>, id: BuildingId, waypoints: [Option<Pos>; WAYPOINTS])
 /// The place closest to `to` that donkeys or ships can reach.
 fn waypoint_near(w: &World<'_>, b: &Building, to: Pos, is_destination: bool) -> Option<Pos> {
     let start = b.loading_place()?;
-    let who = Walker { pos: start, player: b.player, own_ground: false, ship: b.by_sea() };
+    let who = Walker { pos: start, player: b.player, own_ground: false, ship: b.by_sea(), large: false };
     let is_reached = |p: &Pos| !who.is_blocked(&*w.g, *p) && w.g.connected(start, *p, who.ship);
     let has_coast = |p: &Pos| rings(*p, 1, COAST_RADIUS).any(|q| w.g.passage(q) == Passage::Land);
     w.g.inside(to).then_some(())?;

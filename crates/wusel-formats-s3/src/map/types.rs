@@ -7,6 +7,14 @@
 
 use crate::contents::{Building, Good, Settler};
 
+/// Buildings and settlers JSettlers has no names for: where catapults,
+/// ballistas, cannons and gongs are built, where gunpowder is made and by whom,
+/// and a machine of war.
+pub const MACHINE_HALLS: [u8; 4] = [31, 47, 48, 50];
+pub const POWDER_WORKS: u8 = 40;
+pub const POWDER_WORKER: u8 = 27;
+pub const MACHINE: u8 = 41;
+
 /// Building types. All temples of a size share one type here: their number
 /// tells the people, but so does the player.
 pub fn building(id: u8) -> Option<Building> {
@@ -41,7 +49,7 @@ pub fn building(id: u8) -> Option<Building> {
         28 => Building::BigLivinghouse,
         29 => Building::Sulfurmine,
         30 => Building::Waterworks,
-        // 31: catapult works
+        // 31: see MACHINE_HALLS
         32 => Building::Dockyard,
         33 => Building::Harbor,
         34 => Building::MarketPlace,
@@ -50,17 +58,16 @@ pub fn building(id: u8) -> Option<Building> {
         37 => Building::Gemsmine,
         38 => Building::Brewery,
         39 => Building::CharcoalBurner,
-        // 40: gunpowder works
+        // 40: see POWDER_WORKS
         41 => Building::BigTemple,
         42 => Building::Temple,
         43 => Building::BigTemple,
         44 => Building::Temple,
         45 => Building::BigTemple,
         46 => Building::Temple,
-        // 47: ballista works
-        // 48: cannon works
+        // 47, 48: see MACHINE_HALLS
         49 => Building::DonkeyFarm,
-        // 50: great gong
+        // 50: see MACHINE_HALLS
         51 => Building::Beekeeping,
         52 => Building::MeadBrewery,
         53 => Building::Laboratory,
@@ -100,7 +107,7 @@ pub fn settler(id: u8) -> Option<Settler> {
         24 => Settler::CharcoalBurner,
         25 => Settler::Distiller,
         26 => Settler::Brewer,
-        // 27: gunpowder maker
+        // 27: see POWDER_WORKER
         28 => Settler::PigFarmer,
         29 => Settler::Winegrower,
         30 => Settler::BowmanL2,
@@ -114,7 +121,7 @@ pub fn settler(id: u8) -> Option<Settler> {
         38 => Settler::RiceFarmer,
         39 => Settler::Donkey,
         40 => Settler::Pioneer,
-        // 41: catapult
+        // 41: see MACHINE
         // 42: unknown
         43 => Settler::CargoShip,
         44 => Settler::Ferry,

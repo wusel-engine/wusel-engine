@@ -167,14 +167,14 @@ fn s2_entry(s: &Stat) -> Option<usize> {
 /// neither goods nor settlers.
 fn s3_entry(s: &Stat) -> Option<usize> {
     #[rustfmt::skip]
-    const BUILDINGS: [(&str, usize); 44] = [
+    const BUILDINGS: [(&str, usize); 45] = [
         ("stock", 1), ("lumberjack", 2), ("stonecutter", 3), ("sawmill", 4), ("forester", 5), ("lookouttower", 6), ("coalmine", 7),
         ("goldmine", 8), ("ironmine", 9), ("goldmelt", 10), ("ironmelt", 11), ("toolsmith", 12), ("weaponsmith", 13), ("winegrower", 14),
         ("tower", 15), ("bigtower", 16), ("mill", 17), ("castle", 18), ("barrack", 19), ("baker", 20), ("slaughterhouse", 21),
         ("distillery", 22), ("pigfarm", 23), ("farm", 24), ("fisher", 25), ("smalllivinghouse", 26), ("mediumlivinghouse", 27),
         ("biglivinghouse", 28), ("sulfurmine", 29), ("waterworks", 30), ("dockyard", 32), ("harbor", 33), ("marketplace", 34),
-        ("hospital", 35), ("ricefarm", 36), ("gemsmine", 37), ("brewery", 38), ("charcoalburner", 39), ("bigtemple", 43), ("temple", 44),
-        ("donkeyfarm", 49), ("beekeeping", 351), ("meadbrewery", 352), ("laboratory", 353),
+        ("hospital", 35), ("ricefarm", 36), ("gemsmine", 37), ("brewery", 38), ("charcoalburner", 39), ("powdermaker", 40),
+        ("bigtemple", 43), ("temple", 44), ("donkeyfarm", 49), ("beekeeping", 351), ("meadbrewery", 352), ("laboratory", 353),
     ];
     #[rustfmt::skip]
     const SPELLS: [(&str, usize); 29] = [

@@ -73,7 +73,7 @@ impl<'a> Reader<'a> {
             below.filter(|r| r.0 == resource).map(|r| r.1 as u32).sum()
         });
         let work_places = Goal::of(kind).map_or(0, |goal| {
-            let who = Walker { pos: at.plus(data.door), player, own_ground: true, ship: false };
+            let who = Walker { pos: at.plus(data.door), player, own_ground: true, ship: false, large: false };
             let around = rings(at.plus(data.work_center), 0, self.s.numbers.house(kind).radius - 1);
             around.filter(|&p| self.fits(goal, p, who)).count() as u32
         });

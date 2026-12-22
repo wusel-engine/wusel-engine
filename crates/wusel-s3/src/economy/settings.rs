@@ -42,12 +42,18 @@ impl<T: Copy + PartialEq> Shares<T> {
 
     /// Chooses at random by weight; `None` when all weights are zero.
     pub fn draw(&self, rng: &mut Rng) -> Option<T> {
-        let sum = self.0.iter().map(|s| s.1).sum();
+        self.draw_of(rng, |_| true)
+    }
+
+    /// The same among those that `takes_part`.
+    pub fn draw_of(&self, rng: &mut Rng, takes_part: impl Fn(T) -> bool) -> Option<T> {
+        let shares = || self.0.iter().filter(|s| takes_part(s.0));
+        let sum = shares().map(|s| s.1).sum();
         if sum == 0 {
             return None;
         }
         let mut at = rng.below(sum);
-        for &(what, share) in &self.0 {
+        for &(what, share) in shares() {
             if at < share {
                 return Some(what);
             }
