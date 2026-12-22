@@ -5,6 +5,12 @@
 # Needs WARPZONE_PUBLISH_TOKEN (this game's publish token) and WARPZONE_SERVER.
 set -euo pipefail
 version=$1 notes=$2 dir=$3
+# warpzone.gg may still be behind its access gate (every API path redirects to
+# /unlock): then there is nothing to publish to yet, and the release goes on
+if curl -sS -o /dev/null -w '%{redirect_url}' "$WARPZONE_SERVER/api/v1/info" | grep -q '/unlock'; then
+  echo "::warning::$WARPZONE_SERVER is not open yet (access gate): not published there"
+  exit 0
+fi
 tag=$(sed -n 's/^warpzone-core = .*tag = "\(v[^"]*\)".*/\1/p' warpzone/Cargo.toml)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
