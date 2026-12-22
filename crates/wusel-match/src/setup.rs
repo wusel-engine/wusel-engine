@@ -699,10 +699,12 @@ impl Setup {
             let people = S3_PEOPLES[peoples[i] as usize % S3_PEOPLES.len()];
             self.taken(i as u8 + 1).then_some(load::Seat { people, team: teams[i] })
         };
-        let mut rules = load::Setup::of_map(map).map_err(|e| e.to_string())?.options;
+        let of_map = load::Setup::of_map(map).map_err(|e| e.to_string())?;
+        let mut rules = of_map.options;
         options::apply_s3(&self.options, &mut rules);
         let setup = load::Setup {
             seats: (0..self.places.len()).map(seat).collect(),
+            mission: of_map.mission,
             options: rules,
             seed,
             start_goods: Some(match self.goods {
