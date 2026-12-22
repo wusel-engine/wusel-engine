@@ -59,6 +59,11 @@ version 3 or later of the GNU General Public License (`LICENSE`). Ported files s
 their header. The missions in `crates/wusel-s2/src/campaign/` come from its campaign
 scripts by CrazyL, Spikeone, ArthurMurray47 and Michael Ott.
 
+The computer player `aijh` in `crates/wusel-ai-s2/src/aijh/` and parts of
+`crates/wusel-ai/src/s2/` are ported from the "AIJH" of the same s25client. The relief for
+crowded roads in it (`roads.rs`) is by tost11, https://github.com/tost11/s25client (commit
+cd6bbc867102), under the same licence.
+
 `crates/wusel-map/src/s2.rs` is ported from s25edit,
 https://github.com/Return-To-The-Roots/s25edit (commit 611d49a02578), GPL-3.0-or-later, by
 the same authors.
