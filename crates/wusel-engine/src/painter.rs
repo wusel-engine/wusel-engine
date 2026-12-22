@@ -72,6 +72,45 @@ pub fn hit(c: &Container, st: &HashMap<u16, MCtl>, x: f32, y: f32) -> Option<u16
         .map(|k| k.id)
 }
 
+/// Break `s` into lines no wider than `w`, as `width` measures them: at spaces,
+/// and between the characters of Chinese and Japanese, which have none.
+pub fn wrap(s: &str, w: f32, mut width: impl FnMut(&str) -> f32) -> Vec<String> {
+    let mut lines = Vec::new();
+    for para in s.replace("\r\n", "\n").split('\n') {
+        let mut cur = String::new();
+        for word in para.split(' ') {
+            for (i, piece) in pieces(word).into_iter().enumerate() {
+                let space = if i == 0 && !cur.is_empty() { " " } else { "" };
+                let cand = format!("{cur}{space}{piece}");
+                if !cur.is_empty() && width(&cand) > w {
+                    lines.push(std::mem::replace(&mut cur, piece.to_string()));
+                } else {
+                    cur = cand;
+                }
+            }
+        }
+        lines.push(cur);
+    }
+    lines
+}
+
+/// Where a line may end inside a word. (Not before a closing mark, nor after an
+/// opening one.)
+fn pieces(word: &str) -> Vec<&str> {
+    let wide = |c: char| matches!(c, '\u{2e80}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}');
+    let mut cuts = vec![0];
+    let mut before = None;
+    for (i, c) in word.char_indices() {
+        let may_end = |b: char| (wide(b) || wide(c)) && !"（《“「『".contains(b) && !"。，、：；！？）》”」』".contains(c);
+        if before.is_some_and(may_end) {
+            cuts.push(i);
+        }
+        before = Some(c);
+    }
+    cuts.push(word.len());
+    cuts.windows(2).map(|c| &word[c[0]..c[1]]).collect()
+}
+
 impl Painter<'_> {
     pub fn at(&self, x: f32, y: f32) -> [f32; 2] {
         [self.ox + x * self.k, y * self.k]
@@ -147,25 +186,7 @@ impl Painter<'_> {
 
     /// Break `s` into lines no wider than `w` design pixels.
     pub fn wrap(&mut self, s: &str, font: u8, w: f32) -> Vec<String> {
-        let mut lines = Vec::new();
-        for para in s.replace("\r\n", "\n").split('\n') {
-            let mut cur = String::new();
-            for word in para.split(' ') {
-                let cand = if cur.is_empty() {
-                    word.to_string()
-                } else {
-                    format!("{cur} {word}")
-                };
-                if !cur.is_empty() && self.width(&cand, font) > w {
-                    lines.push(std::mem::take(&mut cur));
-                    cur = word.to_string();
-                } else {
-                    cur = cand;
-                }
-            }
-            lines.push(cur);
-        }
-        lines
+        wrap(s, w, |line| self.width(line, font))
     }
 
     /// One line of text in a design rectangle.
@@ -308,5 +329,20 @@ impl Painter<'_> {
             let dim = st.get(&k.id).is_some_and(|s| s.disabled);
             self.text_fmt_dim(&t, font, r, fmt, 0, dim);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_end_where_they_may() {
+        let of = |s: &str, w: usize| wrap(s, w as f32, |l| l.chars().count() as f32);
+        assert_eq!(of("one two  three\nfour", 7), ["one two", "three", "four"]);
+        assert_eq!(of("unbreakable x", 4), ["unbreakable", "x"]);
+        assert_eq!(of("在原版中，水井会“枯竭”。", 4), ["在原版", "中，水井", "会“枯", "竭”。"]);
+        assert_eq!(of("按 Shift 连续", 7), ["按 Shift", "连续"]);
+        assert_eq!(of("", 5), [""]);
     }
 }

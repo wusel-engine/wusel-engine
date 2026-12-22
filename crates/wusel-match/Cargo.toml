@@ -11,6 +11,7 @@ serde = { version = "1", features = ["derive"] }
 log.workspace = true
 wusel-formats = { path = "../wusel-formats" }
 wusel-game = { path = "../wusel-game" }
+wusel-options = { path = "../wusel-options" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
 wusel-s2 = { path = "../wusel-s2" }

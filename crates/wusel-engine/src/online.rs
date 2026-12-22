@@ -318,11 +318,9 @@ impl HostMap {
 
     /// Begin the match as the lobby has set it up.
     pub fn begin(&self, setup: &Setup) -> Result<Match> {
-        let mut m = setup.begin(&self.data, Some(&self.path), &rulebook(!setup.campaign)?, seed()).map_err(anyhow::Error::msg)?;
-        if let Some(g) = m.s4_mut() {
-            g.tweaks = crate::options::tweaks();
-        }
-        Ok(m)
+        // the options as they are now, not when the lobby was opened
+        let setup = Setup { options: crate::options::rules(&[self.game()]), ..setup.clone() };
+        setup.begin(&self.data, Some(&self.path), &rulebook(!setup.campaign)?, seed()).map_err(anyhow::Error::msg)
     }
 
     /// Begin without a lobby: every start position waits for somebody.

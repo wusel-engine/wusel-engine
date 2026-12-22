@@ -8,7 +8,7 @@
 //! people without a place watch.
 
 use crate::ai::{self, Computer};
-use crate::{AllChanges, Changes, GameId, Match, Rulebook};
+use crate::{AllChanges, Changes, GameId, Match, Rulebook, options};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wusel_formats::map::MapFile;
@@ -117,7 +117,8 @@ pub struct Setup {
     pub campaign: bool,
     /// Of a campaign mission: 0 easy, 1 hard.
     pub difficulty: u8,
-    /// The options everybody shares (key, value), from the host's preset.
+    /// The options everybody shares (key, value), from the host's preset: the
+    /// match begins with them ([`crate::options`]).
     pub options: Vec<(String, i32)>,
     /// The changed numbers of buildings and units, from the host's preset. A
     /// campaign mission is played with the original ones.
@@ -672,7 +673,7 @@ impl Setup {
         teams = self.players().iter().map(|&n| teams[n as usize - 1]).collect();
         teams.sort();
         teams.dedup();
-        let settings = s2::Settings {
+        let mut settings = s2::Settings {
             start_wares: match self.goods {
                 0 | 1 => s2::StartWares::Low,
                 2 => s2::StartWares::Normal,
@@ -683,6 +684,7 @@ impl Setup {
             seed,
             ..Default::default()
         };
+        options::apply_s2(&self.options, &mut settings);
         let game = wusel_s2::State::from_map(map, &players, settings).map_err(|e| e.to_string())?;
         Ok(game.into())
     }
@@ -695,9 +697,11 @@ impl Setup {
             let people = S3_PEOPLES[peoples[i] as usize % S3_PEOPLES.len()];
             self.taken(i as u8 + 1).then_some(load::Seat { people, team: teams[i] })
         };
+        let mut rules = load::Setup::of_map(map).map_err(|e| e.to_string())?.options;
+        options::apply_s3(&self.options, &mut rules);
         let setup = load::Setup {
             seats: (0..self.places.len()).map(seat).collect(),
-            options: load::Setup::of_map(map).map_err(|e| e.to_string())?.options,
+            options: rules,
             seed,
             start_goods: Some(match self.goods {
                 0 | 1 => StartGoods::Low,
@@ -742,7 +746,8 @@ impl Setup {
                 })
                 .collect();
         }
-        let game = Game::from_map_with(map, rules, setup).map_err(|e| e.to_string())?;
+        let mut game = Game::from_map_with(map, rules, setup).map_err(|e| e.to_string())?;
+        game.tweaks = options::s4(&self.options);
         Ok(game.into())
     }
 
