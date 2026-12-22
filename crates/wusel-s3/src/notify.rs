@@ -62,6 +62,11 @@ pub enum Notice {
     /// There was not enough mana any more, or the priest `movable` could not
     /// get close enough to `at`.
     CastFailed { player: u8, movable: MovableId, spell: Spell, at: Pos },
+    /// `by` would like to be an ally of the player.
+    AllianceOffered { player: u8, by: u8 },
+    /// Told to both.
+    AllianceMade { player: u8, with: u8 },
+    AllianceEnded { player: u8, by: u8 },
 }
 
 /// Sounds that do not follow from an animation.

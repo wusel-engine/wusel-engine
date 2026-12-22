@@ -156,6 +156,7 @@
 //! | land has a new owner | `LandLost` |
 //! | a fight begins, or somebody died; `by` tells through whom | `Attacked`, `TradeAttacked`, `MovableDied` |
 //! | a spell worked or not | `SpellCast`, `CastFailed` |
+//! | alliances | `AllianceOffered`, `AllianceMade`, `AllianceEnded` |
 //! | the end | `PlayerLost`, `PlayerWon`, `TeamWon` |
 //!
 //! # Commands
@@ -174,6 +175,7 @@
 //! | mana | `Promote`, `Cast` |
 //! | trade and ships | `SetDock`, `OrderShip`, `OrderTrade`, `SetWaypoint`, `Board`, `Unload` |
 //! | recruits | `SetRecruiting`, `OrderSoldiers` |
+//! | other players | `SetAlly` |
 //!
 //! # Who works where
 //!
@@ -324,7 +326,8 @@
 //! * An attack is told once per fight ([`notify::Notice::Attacked`]): again
 //!   after half a minute of peace, or when somebody is hit elsewhere.
 //! * A healer does not call anybody who has an order or is wanted by a tower.
-//! * Teams win together.
+//! * Teams win together. If [`state::Options::treaties`] is on, players can
+//!   also make and end alliances during the match (`SetAlly`).
 //!
 //! Magic:
 //!
@@ -408,6 +411,7 @@
 //! | flight of an arrow | time · distance | the same with a whole root |
 //! | heights and resources of maps ([`load`]) | factor | multiplied first, then divided |
 
+mod alliances;
 pub mod arena;
 pub mod battle;
 pub mod building;

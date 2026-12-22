@@ -93,6 +93,9 @@ pub enum Command {
     /// So many soldiers of an arm shall come from the barracks, 0 to 99, when
     /// they do not come by themselves.
     OrderSoldiers { arm: Arm, count: u8 },
+    /// Offers an alliance to another player, or accepts theirs; `on: false`
+    /// ends it, or takes the offer back.
+    SetAlly { player: u8, on: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -315,6 +318,7 @@ impl World<'_> {
                 Ok(())
             }
             &Command::OrderSoldiers { arm, count } => ok(barrack::order(self, player, arm, count)),
+            &Command::SetAlly { player: other, on } => ok(self.set_ally(player, other, on)),
         }
     }
 

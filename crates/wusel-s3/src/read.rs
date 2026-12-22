@@ -159,6 +159,7 @@ ask_reader! {
     movable_at(p: Pos) -> Option<&Movable>;
     owner(p: Pos) -> Option<u8>;
     same_team(a: u8, b: u8) -> bool;
+    offers_alliance(player: u8, to: u8) -> bool;
     partition_at(p: Pos) -> PartitionId;
     partition(id: PartitionId) -> Option<&Partition>;
     goods_offered(home: PartitionId, good: Good) -> u32;

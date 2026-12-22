@@ -6,6 +6,7 @@
 
 //! What belongs to a player and to no partition.
 
+use crate::alliances::Treaties;
 use crate::building::barrack::Recruits;
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, People};
@@ -21,7 +22,10 @@ pub const MAX_PLAYERS: usize = 20;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Player {
     pub people: People,
+    /// The team at the beginning. Whether two are allies now says
+    /// [`Reader::same_team`].
     pub team: u8,
+    pub(crate) treaties: Treaties,
     /// Plays The Settlers III. False for players of other games of the match
     /// and for places nobody took.
     pub playing: bool,
@@ -44,6 +48,7 @@ impl Player {
         Player {
             people,
             team,
+            treaties: Treaties::default(),
             playing: true,
             lost: false,
             settled: false,
@@ -121,11 +126,6 @@ impl Default for Statistics {
 }
 
 impl<'a> Reader<'a> {
-    pub fn same_team(self, a: u8, b: u8) -> bool {
-        let team = |p: u8| self.s.players.get(p as usize).map(|p| p.team);
-        a == b || (team(a).is_some() && team(a) == team(b))
-    }
-
     /// Finished buildings of a kind.
     pub fn count_buildings(self, player: u8, kind: BuildingKind) -> usize {
         self.s.buildings.iter().filter(|b| b.player == player && b.kind == kind && b.is_finished()).count()

@@ -241,6 +241,8 @@ impl World<'_> {
 
     pub(crate) fn hit(&mut self, target: Target, hit: Hit) {
         match target {
+            // there may be peace since the arm went up
+            Target::Movable(id) if self.s.movables.get(id).is_some_and(|m| self.same_team(m.player, hit.player)) => {}
             Target::Movable(id) => self.hit_movable(id, hit),
             Target::Tower(id) => tower::hit(self, id, hit),
         }

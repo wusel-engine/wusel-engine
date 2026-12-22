@@ -461,8 +461,8 @@ pub(crate) fn can_be_hit(b: &Building) -> bool {
 pub(crate) fn hit(w: &mut World<'_>, id: BuildingId, hit: Hit) {
     let Some((b, t)) = tower(w.s, id) else { return };
     let (player, door) = (b.player, b.door());
-    if player == hit.player {
-        return; // the tower was conquered while the arm came down
+    if w.same_team(player, hit.player) {
+        return; // the tower was conquered while the arm came down, or there is peace
     }
     let defender = t.defender();
     if t.door > 0 {

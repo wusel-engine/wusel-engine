@@ -49,11 +49,13 @@ pub struct Options {
     /// the match: then the match has to decide. Missions have [`Goals`]
     /// instead.
     pub last_team_wins: bool,
+    /// Players may make alliances and end them, also those of their team.
+    pub treaties: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true, last_team_wins: true }
+        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false }
     }
 }
 

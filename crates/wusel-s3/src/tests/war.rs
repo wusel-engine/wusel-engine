@@ -499,6 +499,7 @@ pub(super) struct Report {
 /// Everybody gets a barrack with weapons, more carriers, some soldiers,
 /// priests and mana.
 pub(super) fn arm(s: &mut State) -> Report {
+    s.options.treaties = true;
     s.with(|w| {
         for player in 0..w.s.players.len() as u8 {
             let start = w.s.players[player as usize].start;
@@ -578,7 +579,9 @@ fn random_command(s: &State, player: u8, rng: &mut crate::rng::Rng) -> Command {
     towers.push(BuildingId(1));
     let building = any(rng, &towers);
     let arm = any(rng, &[Arm::Swordsman, Arm::Pikeman, Arm::Bowman]);
-    match rng.below(20) {
+    match rng.below(21) {
+        // mostly war
+        20 => Command::SetAlly { player: 1 - player, on: rng.chance(1, 4) },
         0..4 => {
             Command::MoveAs { movables, to, mode: any(rng, &[Mode::Attack, Mode::Walk, Mode::Patrol, Mode::Stand]) }
         }
@@ -658,4 +661,79 @@ fn soldiers_come_by_order() {
     let is_bearer = |m: &&crate::movable::Movable| crate::movable::bearer::enlists(m).is_some();
     assert_eq!(s.movables.iter().filter(is_bearer).count(), 0);
     check(&mut s);
+}
+
+/// Soldiers of allies stand next to each other in peace; when the alliance
+/// ends they fight, and when it is made again they stop.
+#[test]
+fn alliances_are_made_and_ended() {
+    let ally = |player, on| Command::SetAlly { player, on };
+    let mut s = meadow(|_| Tile::default());
+    assert!(s.apply(0, &ally(1, true)).is_err(), "not in this match");
+    s.options.treaties = true;
+    let refused = [ally(0, true), ally(1, false), ally(7, true)];
+    assert!(refused.iter().all(|c| s.apply(0, c).is_err()));
+    s.with(|w| {
+        people(w, 0, Swordsman3, 10, at(60, 60));
+        people(w, 1, Swordsman1, 10, at(80, 64));
+    });
+    s.apply(0, &ally(1, true)).unwrap();
+    assert!(s.apply(0, &ally(1, true)).is_err(), "once is enough");
+    assert!(!s.read().unwrap().same_team(0, 1));
+    s.apply(1, &ally(0, true)).unwrap();
+    assert!(s.read().unwrap().same_team(0, 1) && s.read().unwrap().same_team(1, 0));
+    run(&mut s, 60);
+    let left = |s: &State| (count(s, 0, Swordsman3), count(s, 1, Swordsman1));
+    assert_eq!(left(&s), (10, 10));
+    // they share what they see
+    assert_eq!(s.read().unwrap().view(0, at(90, 66)), View::Visible);
+    let news: Vec<_> = s.take_notices();
+    let expected = [
+        Notice::AllianceOffered { player: 1, by: 0 },
+        Notice::AllianceMade { player: 0, with: 1 },
+        Notice::AllianceMade { player: 1, with: 0 },
+    ];
+    assert_eq!(news, expected);
+    s = State::load(&s.save()).unwrap();
+    s.apply(1, &ally(0, false)).unwrap();
+    assert!(run_until(&mut s, 60, |s| left(s).1 < 8), "{:?}", left(&s));
+    s.apply(1, &ally(0, true)).unwrap();
+    s.apply(0, &ally(1, true)).unwrap();
+    let now = left(&s);
+    run(&mut s, 30);
+    assert_eq!(left(&s), now, "peace");
+    assert!(s.movables.iter().all(|m| !is_alert(&s, m.id)));
+    check(&mut s);
+}
+
+/// The allies of an ally are no allies, and a team can break up.
+#[test]
+fn an_alliance_is_between_two() {
+    let players = [0, 0, 1, 2].map(|team| Player::new(People::Roman, team)).to_vec();
+    let options = Options { players_lose: false, treaties: true, ..Default::default() };
+    let mut s = State::new(S3Ground::new(SIZE, SIZE, 1, |_| Tile::default()), players, options, 7);
+    let friends = |s: &State| {
+        let r = s.read().unwrap();
+        let pairs = (0..4).flat_map(|a| (a + 1..4).map(move |b| (a, b)));
+        pairs.filter(|&(a, b)| r.same_team(a, b)).collect::<Vec<_>>()
+    };
+    assert_eq!(friends(&s), [(0, 1)]);
+    let mut ally = |a: u8, b: u8, on| s.apply(a, &Command::SetAlly { player: b, on }).unwrap();
+    ally(1, 2, true);
+    ally(2, 1, true);
+    ally(3, 2, true);
+    ally(3, 2, false);
+    ally(2, 3, true);
+    assert_eq!(friends(&s), [(0, 1), (1, 2)]);
+    // 3 is out: 0 and 2 are still enemies, so nobody has won
+    s.players[3].lost = true;
+    run(&mut s, 3);
+    assert!(s.players.iter().all(|p| !p.won));
+    s.apply(0, &Command::SetAlly { player: 1, on: false }).unwrap();
+    s.apply(0, &Command::SetAlly { player: 2, on: true }).unwrap();
+    s.apply(2, &Command::SetAlly { player: 0, on: true }).unwrap();
+    assert_eq!(friends(&s), [(0, 2), (1, 2)]);
+    s.players[1].lost = true;
+    run(&mut s, 3);
+    assert_eq!(s.players.iter().map(|p| p.won).collect::<Vec<_>>(), [true, false, true, false]);
 }

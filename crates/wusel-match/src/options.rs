@@ -215,11 +215,12 @@ pub fn of_s2(settings: &S2Settings) -> Values {
 pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.fog &= value_in(values, "open_map") == 0;
     options.players_lose &= value_in(values, "no_defeat") == 0;
+    options.treaties = value_in(values, "treaties") != 0;
 }
 
 /// The options a match of Settlers III was begun with.
 pub fn of_s3(o: &S3Options) -> Values {
-    values([("open_map", (!o.fog).into()), ("no_defeat", (!o.players_lose).into())])
+    values([("open_map", (!o.fog).into()), ("no_defeat", (!o.players_lose).into()), ("treaties", o.treaties.into())])
 }
 
 /// The rules of Settlers IV with these options.
