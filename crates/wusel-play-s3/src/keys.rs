@@ -1,0 +1,328 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Which keys and buttons do what. The keys are those of the original, with
+//! some more for what it did not have; controllers have one of two layouts.
+//!
+//! The defaults of `wusel-input` have no keys for Settlers III yet, so they are
+//! set here.
+
+use crate::options::PadStyle;
+use wusel_input::action::{Action, Actions, Context, Use};
+use wusel_input::bindings::Bindings;
+use wusel_input::chord::Chord;
+use wusel_input::controls::Controls;
+use wusel_input::defaults::{Game, Profile};
+use wusel_ui_s3::input::{Key, Mods};
+
+/// Actions only this game has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Own {
+    /// Selects all of the same kind near the one that is clicked,
+    SelectKind,
+    /// or everybody.
+    SelectNear,
+    /// Go there without fighting on the way.
+    Straight,
+    /// There and back again; specialists work there.
+    Patrol,
+    Wounded,
+    /// The selected ones become the first group that is free.
+    KeepGroup,
+    LastPlace,
+    /// To the panel, and back to the map.
+    Bar,
+    Louder,
+    Quieter,
+    Settings,
+    /// The panel as at the original's three sizes of the screen.
+    Panel(u8),
+    /// A page: main tab and tab.
+    Page(u8, u8),
+}
+
+const OWN: [(Own, &str, &str, Use); 26] = [
+    (Own::SelectKind, "s3_select_kind", "Select all of a kind", Use::Hold),
+    (Own::SelectNear, "s3_select_near", "Select everybody nearby", Use::Hold),
+    (Own::Straight, "s3_straight", "Go there without fighting", Use::Press),
+    (Own::Patrol, "s3_patrol", "Patrol, or work there", Use::Press),
+    (Own::Wounded, "s3_wounded", "Only the wounded ones", Use::Press),
+    (Own::KeepGroup, "s3_keep_group", "Make a new group", Use::Press),
+    (Own::LastPlace, "s3_last_place", "Back to the last place", Use::Press),
+    (Own::Bar, "s3_bar", "To the panel and back", Use::Press),
+    (Own::Louder, "s3_louder", "Louder", Use::Press),
+    (Own::Quieter, "s3_quieter", "Quieter", Use::Press),
+    (Own::Settings, "s3_settings", "Settings", Use::Press),
+    (Own::Panel(0), "s3_panel_small", "Small panel", Use::Press),
+    (Own::Panel(1), "s3_panel_medium", "Medium panel", Use::Press),
+    (Own::Panel(2), "s3_panel_large", "Large panel", Use::Press),
+    (Own::Page(0, 0), "s3_build_resources", "Buildings: raw materials", Use::Press),
+    (Own::Page(0, 1), "s3_build_food", "Buildings: food", Use::Press),
+    (Own::Page(0, 2), "s3_build_military", "Buildings: military", Use::Press),
+    (Own::Page(0, 3), "s3_build_others", "Buildings: others", Use::Press),
+    (Own::Page(1, 0), "s3_stock", "Goods in stock", Use::Press),
+    (Own::Page(1, 1), "s3_tools", "Tools and weapons", Use::Press),
+    (Own::Page(1, 2), "s3_shares", "Distribution of goods", Use::Press),
+    (Own::Page(1, 3), "s3_transport", "Order of transport", Use::Press),
+    (Own::Page(2, 0), "s3_population", "Settlers", Use::Press),
+    (Own::Page(2, 1), "s3_professions", "Professions", Use::Press),
+    (Own::Page(2, 2), "s3_soldiers", "Soldiers", Use::Press),
+    (Own::Page(2, 3), "s3_production", "Production", Use::Press),
+];
+
+/// What an entry of the table stands for.
+#[derive(Clone, Copy)]
+enum Row {
+    A(Action),
+    O(Own),
+}
+
+/// Keys of the original; more keys; instead of these for a player with only a
+/// keyboard; controller for strategy games; controller as a mouse.
+type Line = (Row, &'static str, &'static str, Option<&'static str>, &'static str, &'static str);
+
+#[rustfmt::skip]
+const TABLE: &[Line] = {
+    use Action::*;
+    use Row::{A, O};
+    &[
+        (A(ScrollUp), "ArrowUp", "", None, "PadRightStickUp", "PadRightStickUp, PadUp"),
+        (A(ScrollDown), "ArrowDown", "", None, "PadRightStickDown", "PadRightStickDown, PadDown"),
+        (A(ScrollLeft), "ArrowLeft", "", None, "PadRightStickLeft", "PadRightStickLeft, PadLeft"),
+        (A(ScrollRight), "ArrowRight", "", None, "PadRightStickRight", "PadRightStickRight, PadRight"),
+        (A(PointerUp), "", "", Some("KeyW"), "PadLeftStickUp", "PadLeftStickUp"),
+        (A(PointerDown), "", "", Some("KeyS"), "PadLeftStickDown", "PadLeftStickDown"),
+        (A(PointerLeft), "", "", Some("KeyA"), "PadLeftStickLeft", "PadLeftStickLeft"),
+        (A(PointerRight), "", "", Some("KeyD"), "PadLeftStickRight", "PadLeftStickRight"),
+        (A(DragMap), "DragRight", "DragMiddle", Some(""), "", ""),
+        // The wheel turns lists of the panel, too.
+        (A(ZoomIn), "WheelUp", "", Some("PageUp"), "PadLeftTrigger+PadRightStickUp", "PadRightBumper"),
+        (A(ZoomOut), "WheelDown", "", Some("PageDown"), "PadLeftTrigger+PadRightStickDown", "PadLeftBumper"),
+        (A(ZoomReset), "", "NumpadDivide", None, "PadRightStick", "PadRightStick"),
+        (A(Select), "MouseLeft", "", Some("Space"), "PadSouth", "PadSouth, PadRightTrigger"),
+        (A(SelectMore), "Shift+MouseLeft", "", Some("Shift+Space"), "PadLeftTrigger+PadSouth", ""),
+        (O(Own::SelectKind), "Alt+MouseLeft", "", Some("Alt+Space"), "PadRightTrigger+PadSouth", ""),
+        (O(Own::SelectNear), "Ctrl+MouseLeft", "", Some("Ctrl+Space"), "PadRightTrigger+PadNorth", ""),
+        (A(Order), "MouseRight", "", Some("KeyE"), "PadWest", "PadEast, PadLeftTrigger"),
+        (A(OrderAppend), "Shift+MouseRight", "", Some("Shift+KeyE"), "PadLeftTrigger+PadWest", ""),
+        (O(Own::Straight), "Ctrl+MouseRight", "", Some("Ctrl+KeyE"), "PadRightTrigger+PadWest", ""),
+        (O(Own::Patrol), "Alt+MouseRight", "", Some("Alt+KeyE"), "PadRightTrigger+PadEast", ""),
+        (A(Cancel), "Escape", "BrowserBack", None, "PadEast", "PadWest"),
+        (A(Halt), "", "'h'", None, "PadLeftTrigger+PadEast", ""),
+        (A(SelectSoldiers), "", "Ctrl+'a'", None, "PadLeftBumper", ""),
+        (O(Own::Wounded), "Tab", "", None, "PadRightTrigger+PadLeftBumper", ""),
+        (A(NextOfKind), "", "'n'", None, "PadRightBumper", ""),
+        (A(NextGroup), "", "", None, "PadRight", ""),
+        (A(PreviousGroup), "", "", None, "PadLeft", ""),
+        (O(Own::KeepGroup), "", "'g'", None, "PadRightTrigger+PadRight", ""),
+        (A(BuildMenu), "", "", None, "PadNorth", "PadNorth"),
+        (O(Own::Bar), "", "F4", None, "PadMenu", "PadMenu"),
+        (A(GameMenu), "", "F10", None, "PadLeftTrigger+PadNorth", ""),
+        (A(MinimapView), "", "'m'", None, "PadView", "PadView"),
+        (A(LastMessage), "", "Backspace", None, "PadUp", ""),
+        (A(GoHome), "", "Home", None, "PadDown", ""),
+        (O(Own::LastPlace), "", "'b'", None, "PadRightTrigger+PadDown", ""),
+        (A(WorkArea), "", "'k'", None, "PadRightTrigger+PadUp", ""),
+        (A(StopWork), "", "'o'", None, "", ""),
+        (A(Demolish), "", "Delete", None, "", ""),
+        (A(Pause), "'p'", "Pause", None, "PadLeftTrigger+PadMenu", ""),
+        (A(Faster), "", "Ctrl+NumpadAdd, Ctrl+'+'", None, "PadLeftTrigger+PadUp", ""),
+        (A(Slower), "", "Ctrl+NumpadSubtract, Ctrl+'-'", None, "PadLeftTrigger+PadDown", ""),
+        (O(Own::Louder), "'+', NumpadAdd", "", None, "", ""),
+        (O(Own::Quieter), "'-', NumpadSubtract", "", None, "", ""),
+        (A(Chat), "F5, Enter, NumpadEnter", "", None, "", ""),
+        (A(TeamChat), "F6", "Shift+Enter", None, "", ""),
+        (A(QuickSave), "", "Ctrl+'s'", None, "", ""),
+        (O(Own::Settings), "", "F11", None, "", ""),
+        (O(Own::Panel(0)), "F1", "", None, "", ""),
+        (O(Own::Panel(1)), "F2", "", None, "", ""),
+        (O(Own::Panel(2)), "F3", "", None, "", ""),
+        // Whoever has no mouse needs these letters for the pointer.
+        (O(Own::Page(0, 0)), "'q'", "", Some(""), "", ""),
+        (O(Own::Page(0, 1)), "'w'", "", Some(""), "", ""),
+        (O(Own::Page(0, 2)), "'e'", "", Some(""), "", ""),
+        (O(Own::Page(0, 3)), "'r'", "", Some(""), "", ""),
+        (O(Own::Page(1, 0)), "'a'", "", Some(""), "", ""),
+        (O(Own::Page(1, 1)), "'s'", "", Some(""), "", ""),
+        (O(Own::Page(1, 2)), "'d'", "", Some(""), "", ""),
+        (O(Own::Page(1, 3)), "'f'", "", Some(""), "", ""),
+        (O(Own::Page(2, 0)), "'z', 'y'", "", Some("'z'"), "", ""),
+        (O(Own::Page(2, 1)), "'x'", "", None, "", ""),
+        (O(Own::Page(2, 2)), "'c'", "", None, "", ""),
+        (O(Own::Page(2, 3)), "'v'", "", None, "", ""),
+    ]
+};
+
+/// The actions of this game, and the numbers of its own.
+#[derive(Clone)]
+pub struct Keys {
+    pub actions: Actions,
+    /// What the player changed.
+    pub changes: Controls,
+    own: [Action; OWN.len()],
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        let mut actions = Actions::new();
+        let own = OWN.map(|(_, id, label, usage)| actions.add(Context::Match, "s3", id, label, usage));
+        Self { actions, changes: Controls::default(), own }
+    }
+}
+
+impl Keys {
+    pub fn action(&self, own: Own) -> Action {
+        let place = OWN.iter().position(|o| o.0 == own).unwrap_or(0);
+        self.own[place]
+    }
+
+    pub fn own(&self, action: Action) -> Option<Own> {
+        self.own.iter().position(|&a| a == action).map(|i| OWN[i].0)
+    }
+
+    /// It does something in this game.
+    pub fn has(&self, action: Action) -> bool {
+        matches!(action, Action::Group(1..=9) | Action::MakeGroup(1..=9))
+            || TABLE.iter().any(|line| match line.0 {
+                Row::A(a) => a == action,
+                Row::O(own) => self.action(own) == action,
+            })
+    }
+
+    /// `more`: also keys the original does not have. `alone`: for somebody who
+    /// has only the keyboard.
+    pub fn bindings(&self, pad: PadStyle, more: bool, alone: bool) -> Bindings {
+        let profile = Profile { game: Game::S3, extras: more, pad, keyboard_alone: alone };
+        let mut bindings = Bindings::new(profile, &self.actions);
+        let all: Vec<Action> =
+            self.actions.list().iter().filter(|i| i.context == Context::Match).map(|i| i.action).collect();
+        for action in all {
+            bindings.set(Context::Match, action, &[]);
+        }
+        let read = |list: &str| if list.is_empty() { Vec::new() } else { Chord::parse_list(list).unwrap_or_default() };
+        for &(row, keys, extra, own, strategy, mouse) in TABLE {
+            let action = match row {
+                Row::A(action) => action,
+                Row::O(own) => self.action(own),
+            };
+            let pads = if pad == PadStyle::Strategy { strategy } else { mouse };
+            let keys = own.filter(|_| alone).unwrap_or(keys);
+            let extra = if more { extra } else { "" };
+            let chords: Vec<Chord> = [keys, extra, pads].into_iter().flat_map(read).collect();
+            bindings.set(Context::Match, action, &chords);
+        }
+        for n in 1..=9 {
+            bindings.set(Context::Match, Action::Group(n), &read(&format!("Digit{n}")));
+            let more = if more { format!(", Ctrl+Digit{n}") } else { String::new() };
+            bindings.set(Context::Match, Action::MakeGroup(n), &read(&format!("Alt+Digit{n}{more}")));
+        }
+        let mut set = |context, action, chords: &str| bindings.set(context, action, &read(chords));
+        set(Context::Global, Action::Screenshot, if more { "PrintScreen, F12" } else { "" });
+        set(Context::Global, Action::Fullscreen, if more { "Alt+Enter" } else { "" });
+        // While a page is open in a small view.
+        set(Context::Menu, Action::Details, "PadNorth");
+        set(Context::Menu, Action::Extra, "PadWest");
+        let mut bindings = bindings.as_defaults();
+        self.changes.apply(&mut bindings, &self.actions);
+        bindings
+    }
+
+    /// The key of the interface that does the same.
+    pub fn ui_key(&self, action: Action) -> Option<Key> {
+        Some(match action {
+            Action::Cancel => Key::Back,
+            Action::Pause => Key::Pause,
+            Action::Chat => Key::ChatAll,
+            Action::TeamChat => Key::ChatAllies,
+            Action::Group(n) => Key::Group(n),
+            other => match self.own(other)? {
+                Own::Wounded => Key::Wounded,
+                Own::Bar => Key::Bar,
+                Own::Louder => Key::Louder,
+                Own::Quieter => Key::Quieter,
+                Own::Panel(n) => Key::PanelSize(n),
+                _ => return None,
+            },
+        })
+    }
+
+    /// What a click means besides pointing: the button, and the keys that would
+    /// be held for it in the original. `true`: the left one.
+    pub fn click(&self, action: Action) -> Option<(bool, Mods)> {
+        let none = Mods::default();
+        let (shift, ctrl, alt) =
+            (Mods { shift: true, ..none }, Mods { ctrl: true, ..none }, Mods { alt: true, ..none });
+        Some(match action {
+            Action::Select | Action::Click => (true, none),
+            Action::SelectMore => (true, shift),
+            Action::Order | Action::RightClick => (false, none),
+            Action::OrderAppend => (false, shift),
+            other => match self.own(other)? {
+                Own::SelectKind => (true, alt),
+                Own::SelectNear => (true, ctrl),
+                Own::Straight => (false, ctrl),
+                Own::Patrol => (false, alt),
+                _ => return None,
+            },
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wusel_input::key::Labels;
+    use wusel_ui_s3::input::tab_for_letter;
+
+    #[test]
+    fn no_key_does_two_things() {
+        let keys = Keys::default();
+        for pad in [PadStyle::Strategy, PadStyle::Mouse] {
+            for more in [false, true] {
+                for alone in [false, true] {
+                    let bindings = keys.bindings(pad, more, alone);
+                    assert_eq!(bindings.conflicts(&Labels::default()), [], "{pad:?} {more} {alone}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_chord_can_be_read() {
+        for line in TABLE {
+            for chords in [line.1, line.2, line.3.unwrap_or(""), line.4, line.5] {
+                assert!(chords.is_empty() || Chord::parse_list(chords).is_some_and(|c| !c.is_empty()), "{chords}");
+            }
+        }
+    }
+
+    #[test]
+    fn own_actions_have_their_numbers() {
+        let keys = Keys::default();
+        for (own, ..) in OWN {
+            assert_eq!(keys.own(keys.action(own)), Some(own));
+        }
+    }
+
+    /// The original's letters do what the interface says they do.
+    #[test]
+    fn letters_are_the_originals() {
+        let keys = Keys::default();
+        let bindings = keys.bindings(PadStyle::Mouse, false, false);
+        let action = |text: &str| {
+            let chord = Chord::parse_list(text).unwrap()[0];
+            bindings.in_context(Context::Match).find(|(_, _, c)| *c == chord).unwrap().0
+        };
+        for letter in "qwerasdfzyxcv".chars() {
+            let (main, tab) = tab_for_letter(letter).unwrap();
+            assert_eq!(keys.own(action(&format!("'{letter}'"))), Some(Own::Page(main as u8, tab as u8)), "{letter}");
+        }
+        for letter in "p+-".chars() {
+            assert_eq!(keys.ui_key(action(&format!("'{letter}'"))), Key::for_letter(letter), "{letter}");
+        }
+        for n in [1u8, 2, 3, 5, 6] {
+            assert_eq!(keys.ui_key(action(&format!("F{n}"))), Key::for_function_key(n), "F{n}");
+        }
+        assert_eq!(keys.ui_key(action("Tab")), Key::for_letter('\t'));
+        assert_eq!(keys.ui_key(action("Digit4")), Key::for_letter('4'));
+    }
+}

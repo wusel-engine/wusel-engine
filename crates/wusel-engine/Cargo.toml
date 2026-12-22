@@ -28,6 +28,7 @@ wusel-map = { path = "../wusel-map" }
 wusel-mapgen = { path = "../wusel-mapgen" }
 wusel-menu = { path = "../wusel-menu" }
 wusel-play-s2 = { path = "../wusel-play-s2" }
+wusel-play-s3 = { path = "../wusel-play-s3" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-skin-living = { path = "../wusel-skin-living" }
 wusel-skin-storybook = { path = "../wusel-skin-storybook" }
@@ -35,6 +36,7 @@ wusel-skin-toybox = { path = "../wusel-skin-toybox" }
 wusel-sound = { path = "../wusel-sound" }
 wusel-ui = { path = "../wusel-ui" }
 wusel-ui-s2 = { path = "../wusel-ui-s2" }
+wusel-ui-s3 = { path = "../wusel-ui-s3" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hex = "0.4"

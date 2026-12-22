@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What all seats of a table use together: messages and numbers of the
+//! players, what each of them sees, pictures, words.
+
+use crate::answers::{ClientInfo, Minis};
+use crate::census::{Census, Tally};
+use crate::eyes::{Crowd, Eyes};
+use crate::keys::Keys;
+use crate::letters::Letters;
+use crate::options::Options;
+use crate::terrain::Terrain;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::Arc;
+use wusel_formats_s3::contents::{Building, Direction, Good, People, Settler};
+use wusel_formats_s3::picture::Picture;
+use wusel_input::chord::Chord;
+use wusel_input::kind::PadKind;
+use wusel_s3::state::State;
+use wusel_view_s3::look::*;
+use wusel_view_s3::scene::PlayerView;
+use wusel_view_s3::View;
+
+/// One of the players of a match, also of those at other screens.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Who {
+    pub name: String,
+    pub color: [u8; 3],
+    /// No computer player.
+    pub human: bool,
+    /// Has left the match.
+    pub gone: bool,
+}
+
+/// How the client lets time pass, for what the interface shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Mode {
+    pub paused: bool,
+    /// Times the normal speed.
+    pub speed: f32,
+    /// With other machines: nobody can load, or change the speed alone.
+    pub network: bool,
+    /// Somebody else can read what is written here.
+    pub chat: bool,
+}
+
+impl Default for Mode {
+    fn default() -> Self {
+        Self { paused: false, speed: 1.0, network: false, chat: false }
+    }
+}
+
+/// What belongs to a player and not to the seat: two people can play one
+/// player.
+#[derive(Default)]
+pub struct Desk {
+    pub letters: Letters,
+    pub tally: Tally,
+}
+
+/// The pictures of what one player, or somebody who watches, can see.
+pub struct Viewer {
+    pub player: Option<u8>,
+    pub eyes: Eyes,
+    pub view: View,
+    pub minis: Minis,
+    /// The seat whose picture is in the view: things can only be found under
+    /// its pointer.
+    pub shows: Option<usize>,
+}
+
+/// A look that several views use.
+struct Lent(Rc<dyn Look>);
+
+impl Look for Lent {
+    fn name(&self) -> &str {
+        self.0.name()
+    }
+    fn image(&self, picture: PictureId) -> Option<Image> {
+        self.0.image(picture)
+    }
+    fn native_zoom(&self) -> f32 {
+        self.0.native_zoom()
+    }
+    fn building(&self, what: &BuildingInfo, at: Moment, out: &mut Parts) -> bool {
+        self.0.building(what, at, out)
+    }
+    fn places(&self, kind: Building, people: People) -> Option<&BuildingPlaces> {
+        self.0.places(kind, people)
+    }
+    fn guard(&self, kind: Settler, people: People, right: bool, out: &mut Parts) -> bool {
+        self.0.guard(kind, people, right, out)
+    }
+    fn bowl(&self, people: People, fill: f32, out: &mut Parts) -> bool {
+        self.0.bowl(people, fill, out)
+    }
+    fn flag(&self, kind: FlagKind, people: People, at: Moment, out: &mut Parts) -> bool {
+        self.0.flag(kind, people, at, out)
+    }
+    fn border_post(&self, people: People, out: &mut Parts) -> bool {
+        self.0.border_post(people, out)
+    }
+    fn dock(&self, out: &mut Parts) -> bool {
+        self.0.dock(out)
+    }
+    fn settler(&self, what: &SettlerInfo, out: &mut Parts) -> bool {
+        self.0.settler(what, out)
+    }
+    fn ship(&self, what: &ShipInfo, layer: ShipLayer, out: &mut Parts) -> bool {
+        self.0.ship(what, layer, out)
+    }
+    fn ship_site(&self, what: &ShipInfo, progress: f32, out: &mut Parts) -> bool {
+        self.0.ship_site(what, progress, out)
+    }
+    fn stack(&self, good: Good, count: u8, out: &mut Parts) -> bool {
+        self.0.stack(good, count, out)
+    }
+    fn nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> bool {
+        self.0.nature(what, at, out)
+    }
+    fn shot(&self, what: ShotKind, to: Direction, progress: f32, out: &mut Parts) -> bool {
+        self.0.shot(what, to, progress, out)
+    }
+    fn effect(&self, what: EffectInfo, progress: f32, out: &mut Parts) -> bool {
+        self.0.effect(what, progress, out)
+    }
+    fn mark(&self, what: MarkInfo, out: &mut Parts) -> bool {
+        self.0.mark(what, out)
+    }
+    fn ground(&self) -> Option<Ground> {
+        self.0.ground()
+    }
+    fn ground_part(&self, what: &GroundTriangle) -> Option<GroundPart> {
+        self.0.ground_part(what)
+    }
+}
+
+pub struct Shared {
+    pub who: Vec<Who>,
+    /// One per player.
+    pub desks: Vec<Desk>,
+    /// The messages of somebody who watches.
+    pub nobody: Letters,
+    pub terrain: Terrain,
+    pub viewers: Vec<Viewer>,
+    /// Everybody on the map, and how many there are of each kind, in the
+    /// present state.
+    pub crowd: Crowd,
+    pub census: Census,
+    look3: Rc<dyn Look>,
+    colors: Vec<PlayerView>,
+    /// Points of the map.
+    size: (i32, i32),
+    format: wgpu::TextureFormat,
+    pub client: ClientInfo,
+    pub options: Options,
+    pub keys: Keys,
+    pub look: Arc<wusel_ui_s3::look::Look>,
+    pub mode: Mode,
+    /// Seconds since the table was made.
+    pub clock: f64,
+    /// Pictures of buttons, by chord, kind of controller and height.
+    pub buttons: RefCell<HashMap<(Chord, Option<PadKind>, u32), Arc<Picture>>>,
+}
+
+pub struct Setup {
+    pub who: Vec<Who>,
+    pub look3: Rc<dyn Look>,
+    pub format: wgpu::TextureFormat,
+    pub options: Options,
+    pub look: Arc<wusel_ui_s3::look::Look>,
+}
+
+impl Shared {
+    pub fn new(state: &State, parts: Setup) -> Self {
+        let Setup { who, look3, format, options, look } = parts;
+        let mut shared = Self {
+            who,
+            desks: Vec::new(),
+            nobody: Letters::default(),
+            terrain: Terrain::new(state),
+            viewers: Vec::new(),
+            crowd: Crowd::default(),
+            census: Census::default(),
+            look3,
+            colors: Vec::new(),
+            size: (0, 0),
+            format,
+            client: ClientInfo::default(),
+            options,
+            keys: Keys::default(),
+            look,
+            mode: Mode::default(),
+            clock: 0.0,
+            buttons: RefCell::default(),
+        };
+        shared.begin(state);
+        shared
+    }
+
+    /// Whether the state belongs to the match that was shown until now, as far
+    /// as pictures are concerned: the same map and the same peoples.
+    pub fn is_same_match(&self, state: &State) -> bool {
+        let people = state.players.iter().map(|p| crate::names::people(p.people));
+        state.size() == self.size && people.eq(self.colors.iter().map(|c| c.people))
+    }
+
+    /// Another match: nothing of the last one stays.
+    pub fn begin(&mut self, state: &State) {
+        // Every player has a name, also one nobody told about.
+        for i in self.who.len()..state.players.len() {
+            let color = wusel_formats_s3::contents::ui::player_color(i as u8);
+            self.who.push(Who { name: format!("{}", i + 1), color, human: false, gone: false });
+        }
+        self.size = state.size();
+        let people = state.players.iter().map(|p| crate::names::people(p.people));
+        self.colors = self.who.iter().zip(people).map(|(w, people)| PlayerView { color: w.color, people }).collect();
+        self.viewers.clear();
+        self.terrain = Terrain::new(state);
+        self.desks.clear();
+        self.census = Census::default();
+        self.set_desks(state);
+        self.count(state);
+    }
+
+    /// One desk for each player of the state.
+    pub fn set_desks(&mut self, state: &State) {
+        self.desks.resize_with(state.players.len(), Default::default);
+        let language = Some(self.options.language);
+        self.desks.iter_mut().for_each(|d| d.letters.language = language);
+        self.nobody.language = language;
+    }
+
+    /// Looks at everybody once for all seats, after the state has changed.
+    pub fn count(&mut self, state: &State) {
+        self.crowd.gather(state);
+        self.census.take(state);
+        for (desk, player) in self.desks.iter_mut().zip(&state.players) {
+            desk.tally.update(state.now, &player.statistics.produced);
+        }
+    }
+
+    /// The eyes of a player, or of nobody, made when needed. Players' own ones
+    /// are kept when somebody leaves: they may come back.
+    pub fn viewer(
+        &mut self,
+        (device, queue): (&wgpu::Device, &wgpu::Queue),
+        state: &State,
+        player: Option<u8>,
+    ) -> anyhow::Result<usize> {
+        if let Some(i) = self.viewers.iter().position(|v| v.player == player) {
+            return Ok(i);
+        }
+        let looks = Looks::new(vec![Box::new(Lent(self.look3.clone()))]);
+        let view = View::new(device, queue, self.format, looks)?;
+        let eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
+        self.viewers.push(Viewer { player, eyes, view, minis: Minis::default(), shows: None });
+        Ok(self.viewers.len() - 1)
+    }
+
+    pub fn letters(&self, player: Option<u8>) -> &Letters {
+        player.and_then(|p| self.desks.get(p as usize)).map_or(&self.nobody, |d| &d.letters)
+    }
+}

@@ -1,0 +1,307 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The Settlers III at this screen: what `wusel-play-s3` shows and asks for,
+//! put together with the client's match, settings, savegames and sound.
+//! Players count from 1 in a match, from 0 there.
+
+use super::{Mode, Out, Seat, Table, Volumes};
+use crate::gpu::Gpu;
+use crate::options::on;
+use crate::savegame;
+use anyhow::{Context, Result};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_match::{GameId, Match, Order, Why, files};
+use wusel_play_s3::options::{Drag, Language, PadStyle};
+use wusel_play_s3::{self as s3, Who};
+use wusel_sound::Game;
+use wusel_sound::music::People;
+use wusel_sound::speaker::{Settings as Levels, Speaker, World};
+use wusel_ui_s3::game::{Hearers, Save};
+
+/// This match, for the speaker.
+const HERE: u32 = 1;
+
+pub struct Screen {
+    table: s3::Table,
+    /// Only with a window; pictures and tests are silent.
+    speaker: Option<Speaker>,
+    people: Vec<Seat>,
+    /// Whose music is played: the people of the first one here.
+    music: Option<People>,
+    /// The tick whose news were shown last.
+    seen: u32,
+    /// The savegames in the game's own window, and their files.
+    files: Vec<PathBuf>,
+    /// [`savegame::written`] when they were read.
+    written: u32,
+    /// Seconds until the volumes are looked at again: other screens can
+    /// change them.
+    levels_in: f32,
+    paused: bool,
+}
+
+impl Screen {
+    pub fn new(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        m: &Match,
+        seats: &[Seat],
+        names: &BTreeMap<u8, String>,
+    ) -> Result<Self> {
+        let state = m.s3().context("no match of Settlers III")?;
+        let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
+        let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
+        let people = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
+        let at_screen: Vec<s3::Seat> = seats.iter().map(people).collect();
+        let first = at_screen.iter().find_map(|s| s.player).unwrap_or(0);
+        let music = state.players.get(usize::from(first)).map(|p| s3::names::people(p.people));
+        let table = s3::Table::new(gpu, format, &folder, state, who, at_screen, options())?;
+        let mut screen = Self {
+            table,
+            speaker: None,
+            people: seats.to_vec(),
+            music,
+            seen: m.tick(),
+            files: Vec::new(),
+            written: savegame::written(),
+            levels_in: 0.0,
+            paused: false,
+        };
+        screen.list_saves();
+        Ok(screen)
+    }
+
+    /// The matches of this game that can be loaded, the newest first.
+    fn list_saves(&mut self) {
+        let ours = savegame::list_matches().into_iter().filter(|(_, h, _)| h.game == Some(GameId::S3));
+        let shown = |(path, head, date): (PathBuf, savegame::Head, String)| {
+            let save = Save { name: savegame::display_name(&path), map: head.map, date };
+            (path, save)
+        };
+        (self.files, self.table.client().saves) = ours.map(shown).unzip();
+    }
+
+    /// The volumes of the settings, for the speaker and the game's own window.
+    fn levels(&mut self) {
+        self.levels_in = 1.0;
+        let now = crate::settings::get().audio(Default::default());
+        let client = self.table.client();
+        (client.effects, client.music) = (now.fx, now.music);
+        let Some(speaker) = &mut self.speaker else { return };
+        let levels = Levels { master: now.master, effects: now.fx, music: now.music, ..Default::default() };
+        if speaker.settings() != levels {
+            speaker.set_settings(levels);
+        }
+    }
+
+    /// `None`: done here.
+    fn translate(&mut self, out: s3::Out) -> Option<Out> {
+        Some(match out {
+            s3::Out::Order { player, command } => Out::Order(player + 1, Order::S3(command)),
+            s3::Out::Say { seat, text, to } => {
+                if to != Hearers::All {
+                    // everybody would read it
+                    self.table.message(&tr!("chat-no-team"));
+                    return None;
+                }
+                // several people at one screen have one line to the others
+                match self.people.get(seat).filter(|_| self.people.len() > 1) {
+                    Some(who) => Out::Say(format!("{}: {text}", who.name)),
+                    None => Out::Say(text),
+                }
+            }
+            s3::Out::Pause(on) => Out::Pause(on),
+            s3::Out::Speed(speed) => Out::Speed(speed),
+            s3::Out::Save(name) => Out::Save(name.unwrap_or_default()),
+            s3::Out::Load(name) => {
+                let list = &self.table.client().saves;
+                Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
+            }
+            s3::Out::Settings => Out::Settings,
+            s3::Out::Fullscreen => Out::Fullscreen,
+            s3::Out::Screenshot => Out::Screenshot,
+            s3::Out::Leave => Out::Leave,
+            s3::Out::Pointer { x, y } => Out::Pointer { x, y },
+            s3::Out::Volumes { effects, music } => {
+                self.levels_in = 0.0;
+                Out::Volumes(Volumes { effects, music })
+            }
+            s3::Out::Sound { seat, notice } => {
+                // from the side where this person's view is
+                let n = self.people.len().max(1);
+                let pan = if n == 1 { 0.5 } else { (seat as f32 + 0.5) / n as f32 };
+                if let Some(speaker) = &mut self.speaker {
+                    speaker.notice(Game::S3, notice, pan);
+                }
+                return None;
+            }
+            s3::Out::KeepWatching => return None,
+            s3::Out::Seat { seat, event } => {
+                log::info!("seat {}: {event:?}", seat + 1);
+                return None;
+            }
+        })
+    }
+
+    fn tell_world(&mut self) {
+        if let Some(speaker) = &mut self.speaker {
+            speaker.world(HERE, World { sounds: Game::S3, size: [0.0; 2], volume: 1.0, paused: self.paused });
+        }
+    }
+}
+
+impl Table for Screen {
+    fn attach(&mut self) {
+        let mut speaker = Speaker::new(Levels::default());
+        if let Some(folder) = files::folder(GameId::S3) {
+            speaker.open(Game::S3, &folder);
+            speaker.load(Game::S3);
+        }
+        self.speaker = Some(speaker);
+        self.levels();
+        self.tell_world();
+        if let Some(speaker) = &mut self.speaker {
+            speaker.music(Game::S3, self.music);
+        }
+        self.table.set_controls(crate::home::controls::read());
+        let pads = crate::settings::get().controller;
+        self.table.set_devices(wusel_input::devices::Devices::open(wusel_input::devices::Options {
+            pads,
+            // a pointer for everybody who has a mouse
+            several_mice: self.people.len() > 1,
+        }));
+    }
+
+    fn window_event(&mut self, event: &WindowEvent) {
+        self.table.window_event(event);
+    }
+
+    fn device_event(&mut self, id: DeviceId, event: &DeviceEvent) {
+        self.table.device_event(id, event);
+    }
+
+    fn frame(&mut self, m: &Match, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out> {
+        let Some(state) = m.s3() else { return Vec::new() };
+        if savegame::written() != self.written {
+            self.written = savegame::written();
+            self.list_saves();
+        }
+        for r in m.refused(self.seen) {
+            if let (Order::S3(command), Why::S3(why)) = (&r.order, r.why) {
+                self.table.refused(r.player - 1, command, why);
+            }
+        }
+        let wanted = self.table.frame(state, m.s3_news(self.seen), dt, part, size);
+        self.seen = m.tick();
+        let out = wanted.into_iter().filter_map(|o| self.translate(o)).collect();
+        self.levels_in -= dt;
+        if self.levels_in <= 0.0 {
+            self.levels();
+        }
+        out
+    }
+
+    fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match) {
+        let Some(state) = m.s3() else { return };
+        self.table.render(gpu, target, size, state);
+        if let Some(speaker) = &mut self.speaker {
+            let now = self.table.heard(HERE);
+            speaker.update(&now.views, &now.heard);
+        }
+    }
+
+    fn reset(&mut self, m: &Match) {
+        self.seen = m.tick();
+        if let Some(state) = m.s3() {
+            self.table.reset(state);
+        }
+    }
+
+    fn mode(&mut self, Mode { paused, speed, network, chat }: Mode) {
+        self.table.mode(s3::Mode { paused, speed, network, chat });
+        self.paused = paused;
+        self.tell_world();
+    }
+
+    fn message(&mut self, text: &str) {
+        self.table.message(text);
+    }
+
+    fn banner(&mut self, text: Option<&str>) {
+        self.table.banner(text);
+    }
+
+    fn mute(&mut self, on: bool) {
+        self.table.mute(on);
+        if let Some(speaker) = &mut self.speaker {
+            speaker.mute(on);
+        }
+    }
+
+    fn hides_pointer(&self) -> bool {
+        self.table.hides_pointer()
+    }
+
+    fn is_typing(&self) -> bool {
+        self.table.is_typing()
+    }
+
+    /// The messages of the people at this screen, by player.
+    fn memory(&mut self) -> Vec<(u8, String)> {
+        self.table.memory().into_iter().map(|(p, text)| (p + 1, text)).collect()
+    }
+
+    fn remember(&mut self, m: &Match, memory: &[(u8, String)]) {
+        let memory: Vec<_> = memory.iter().filter_map(|(p, text)| Some((p.checked_sub(1)?, text.clone()))).collect();
+        self.seen = m.tick();
+        if let Some(state) = m.s3() {
+            self.table.remember(state, &memory);
+        }
+    }
+}
+
+fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
+    let computer = m.computer(player);
+    let name = match (&computer, names.get(&player)) {
+        (Some(c), _) => crate::computers::name(c),
+        (None, Some(name)) => name.clone(),
+        (None, None) => tr!("player-number", n = player.to_string().as_str()),
+    };
+    let color = PLAYER_COLORS[m.color(player) as usize % PLAYER_COLORS.len()];
+    Who { name, color, human: computer.is_none(), gone: false }
+}
+
+/// The language of the texts; what the game does not have is English.
+fn language() -> Language {
+    match crate::tr::language().as_str() {
+        "de" => Language::German,
+        "fr" => Language::French,
+        "es" => Language::Spanish,
+        _ => Language::English,
+    }
+}
+
+/// What the active preset says about the picture and the interface.
+fn options() -> s3::Options {
+    let free = on("free_zoom");
+    s3::Options {
+        ui: if on("window_comfort") { wusel_ui_s3::Options::plus() } else { wusel_ui_s3::Options::vanilla() },
+        language: language(),
+        zoom: if free { (0.25, 4.0) } else { (1.0, 1.0) },
+        free_zoom: free,
+        drag: if on("drag_land") { Drag::Land } else { Drag::View },
+        // (the original does, too, and has a switch for it in its own window)
+        edge_scroll: true,
+        scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,
+        more_keys: on("more_keys"),
+        placement_preview: on("placement_preview"),
+        button_hints: on("button_hints"),
+        explain_refusals: on("explain_refusals"),
+        rumble: on("rumble"),
+        pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        ..s3::Options::vanilla()
+    }
+}

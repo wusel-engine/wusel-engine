@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the client has to do, as plain values.
+
+use wusel_input::seat::SeatEvent;
+use wusel_s3::command::Command;
+use wusel_sound::Notice;
+use wusel_ui_s3::game::Hearers;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    /// `player` counts from 0, as in the state.
+    Order { player: u8, command: Command },
+    /// Chat. The seat's name is that of its [`crate::Seat`].
+    Say { seat: usize, text: String, to: Hearers },
+    Pause(bool),
+    /// Times the normal speed.
+    Speed(f32),
+    /// The name the player chose; nothing: the client finds one.
+    Save(Option<String>),
+    /// One of the names in [`crate::ClientInfo::saves`].
+    Load(String),
+    /// Open the client's own settings.
+    Settings,
+    Fullscreen,
+    Screenshot,
+    /// End the match, or this machine's part in it.
+    Leave,
+    /// The player lost or won and watches on.
+    KeepWatching,
+    /// Something of the interface to be heard once: for `Speaker::notice`.
+    /// What is to be heard on the map comes from [`crate::Table::heard`].
+    Sound { seat: usize, notice: Notice },
+    /// The player changed volumes: 0 to 100.
+    Volumes { effects: u8, music: u8 },
+    /// Put the system's pointer here, in pixels of the window.
+    Pointer { x: f32, y: f32 },
+    /// Somebody joined or left, or a controller is gone or back.
+    Seat { seat: usize, event: SeatEvent },
+}

@@ -4,6 +4,7 @@
 //! files, in a [`Play`]. (Settlers IV has its own, older [`crate::scene`].)
 
 mod s2;
+mod s3;
 
 use crate::gpu::Gpu;
 use crate::replay::{Recorder, SeatInfo};
@@ -108,6 +109,7 @@ fn open(
 ) -> Result<Box<dyn Table>> {
     match m.games().first() {
         Some(GameId::S2) => Ok(Box::new(s2::Screen::new(gpu, format, m, seats, names)?)),
+        Some(GameId::S3) => Ok(Box::new(s3::Screen::new(gpu, format, m, seats, names)?)),
         game => anyhow::bail!("{} has no screen yet", game.copied().unwrap_or_default().title()),
     }
 }

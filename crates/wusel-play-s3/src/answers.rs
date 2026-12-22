@@ -1,0 +1,542 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the pages of the interface ask: [`Game`], answered from the state.
+
+use crate::census::{Counts, Tally};
+use crate::eyes::{Crowd, Eyes};
+use crate::letters::Letters;
+use crate::names;
+use crate::orders;
+use crate::selection::Selection;
+use crate::shared::{Mode, Who};
+use std::cell::RefCell;
+use std::sync::Arc;
+use wusel_formats_s3::contents::{Good, People, Settler};
+use wusel_formats_s3::picture::Picture;
+use wusel_s3::building::{Building, Part, Phase, stock, tower, trade};
+use wusel_s3::data;
+use wusel_s3::geo::{Pos, rings};
+use wusel_s3::kinds::{Good as Ware, MovableKind, Passage, SoldierClass};
+use wusel_s3::magic::Spell;
+use wusel_s3::movable::Movable;
+use wusel_s3::read::Reader;
+use wusel_s3::state::State;
+use wusel_ui_s3::game as ui;
+use wusel_ui_s3::kinds::{Arm, House, Miracle};
+use wusel_view_s3::minimap::{self, Territory};
+
+/// Small maps that were drawn, so that they are not drawn for every picture.
+#[derive(Default)]
+pub struct Minis {
+    list: RefCell<Vec<Mini>>,
+}
+
+struct Mini {
+    show: ui::MapShow,
+    size: (u32, u32),
+    /// Milliseconds of the game.
+    drawn: u32,
+    /// The last picture that used it.
+    used: u32,
+    image: Arc<Picture>,
+}
+
+/// Milliseconds of the game until a small map is drawn again: people move all
+/// the time.
+const MINI_AGE: u32 = 1000;
+/// Small maps of different sizes and layers that are kept.
+const MINIS: usize = 6;
+
+impl Minis {
+    pub fn forget(&self) {
+        self.list.borrow_mut().clear();
+    }
+
+    fn get(&self, state: &State, eyes: &Eyes, crowd: &Crowd, show: ui::MapShow, size: (u32, u32)) -> Arc<Picture> {
+        let mut list = self.list.borrow_mut();
+        let now = state.now;
+        if let Some(mini) = list.iter_mut().find(|m| (m.show, m.size) == (show, size)) {
+            mini.used = now;
+            if (mini.drawn..mini.drawn + MINI_AGE).contains(&now) {
+                return mini.image.clone();
+            }
+        }
+        let before = list.len();
+        list.retain(|m| (m.show, m.size) != (show, size));
+        let is_new = list.len() == before;
+        while list.len() >= MINIS {
+            let oldest = list.iter().enumerate().min_by_key(|(_, m)| m.used).map_or(0, |(i, _)| i);
+            list.swap_remove(oldest);
+        }
+        let options = minimap::Options {
+            territory: match show.land {
+                ui::Land::Players => Territory::Areas,
+                ui::Land::Simple => Territory::Hidden,
+                ui::Land::Landscape => Territory::Borders,
+            },
+            buildings: show.buildings,
+            settlers: show.settlers != ui::Dots::None,
+            only_soldiers: show.settlers == ui::Dots::Soldiers,
+            viewer: eyes.player.unwrap_or(wusel_view_s3::scene::NOBODY),
+        };
+        let drawn = minimap::draw(&eyes.whole_map(state, crowd), options, size.0, size.1);
+        let image = Arc::new(Picture {
+            width: drawn.width,
+            height: drawn.height,
+            offset_x: 0,
+            offset_y: 0,
+            rgba: drawn.rgba,
+        });
+        // Not all people's maps are due in the same picture.
+        let early = eyes.player.map_or(0, |p| p as u32 * 130 % MINI_AGE);
+        let drawn = if is_new { now.saturating_sub(early) } else { now };
+        list.push(Mini { show, size, drawn, used: now, image: image.clone() });
+        image
+    }
+}
+
+/// What the client tells about itself, for the pages about saving, sound and
+/// the match.
+#[derive(Clone, Debug)]
+pub struct ClientInfo {
+    pub saves: Vec<ui::Save>,
+    /// 0 to 100.
+    pub effects: u8,
+    pub music: u8,
+    pub can_save: bool,
+    /// Seconds until the match ends, if it has a limit.
+    pub left: Option<u32>,
+}
+
+impl Default for ClientInfo {
+    fn default() -> Self {
+        Self { saves: Vec::new(), effects: 80, music: 60, can_save: true, left: None }
+    }
+}
+
+/// What a person has set in the game's own settings.
+#[derive(Clone, Copy, Debug)]
+pub struct Own {
+    /// 0 to 9: 9 only shows the most important messages.
+    pub messages: u8,
+    /// 0 to 100.
+    pub scroll_speed: u8,
+    pub edge_scroll: bool,
+    pub hears: ui::Hearers,
+    /// Bits: whom the person writes to with "individual setup".
+    pub marked: u32,
+}
+
+/// One seat's view of the running match.
+pub struct Answers<'a> {
+    pub state: &'a State,
+    /// Nothing: somebody who watches.
+    pub player: Option<u8>,
+    pub who: &'a [Who],
+    pub counts: Option<&'a Counts>,
+    pub tally: Option<&'a Tally>,
+    pub letters: &'a Letters,
+    pub chat: &'a [ui::ChatLine],
+    pub eyes: &'a Eyes,
+    pub crowd: &'a Crowd,
+    pub minis: &'a Minis,
+    pub client: &'a ClientInfo,
+    pub mode: Mode,
+    pub own: Own,
+    pub selection: &'a Selection,
+    /// A place on the part of the player's land the pages are about.
+    pub home: Pos,
+    /// What the view shows in land pixels: left, top, right, bottom.
+    pub area: [f32; 4],
+}
+
+impl<'a> Answers<'a> {
+    /// Whose pages these are; for somebody who watches, the first player's.
+    fn me_or_first(&self) -> u8 {
+        self.player.unwrap_or(0)
+    }
+
+    fn own_player(&self) -> Option<&'a wusel_s3::player::Player> {
+        self.state.players.get(self.me_or_first() as usize)
+    }
+
+    fn reader(&self) -> Option<Reader<'a>> {
+        self.state.read()
+    }
+
+    fn settings(&self) -> Option<&'a wusel_s3::economy::settings::Settings> {
+        let reader = self.reader()?;
+        Some(&reader.partition(reader.partition_at(self.home))?.settings)
+    }
+
+    fn stock_of(&self, good: Ware) -> u32 {
+        self.reader().map_or(0, |r| r.goods_offered(r.partition_at(self.home), good))
+    }
+
+    fn house_info(&self, b: &Building) -> ui::HouseInfo {
+        let data = b.data();
+        ui::HouseInfo {
+            id: b.id.0 as u64,
+            house: names::house(b.kind),
+            people: names::people(b.people),
+            work: orders::work(b.priority),
+            can_stop: b.priorities().contains(&wusel_s3::kinds::Priority::Stopped),
+            has_area: b.is_finished() && data.work_radius > 0 && !b.kind.is_military(),
+            goods: self.goods_of(b),
+            inside: self.inside(b),
+        }
+    }
+
+    /// What lies in front of a building or is still to be brought to a site.
+    fn goods_of(&self, b: &Building) -> Vec<(Good, u32)> {
+        let mut result: Vec<(Good, u32)> = Vec::new();
+        let mut add = |good: Ware, count: u32| {
+            let good = names::good(good);
+            match result.iter_mut().find(|r| r.0 == good) {
+                Some(r) => r.1 += count,
+                None => result.push((good, count)),
+            }
+        };
+        if !b.is_finished() {
+            for request in b.requests().filter_map(|key| self.state.economy.requests.get(key)) {
+                add(request.good, request.missing.unwrap_or(0) as u32);
+            }
+            result.retain(|r| r.1 > 0);
+            return result;
+        }
+        let Some(reader) = self.reader() else { return result };
+        let data = b.data();
+        for stack in data.wants.iter().chain(&data.gives) {
+            if let Some(good) = stack.good {
+                add(good, reader.stack_size(b.pos.plus(stack.at), good) as u32);
+            }
+        }
+        result
+    }
+
+    fn inside(&self, b: &Building) -> ui::Inside {
+        if !b.is_finished() {
+            let levelled = matches!(b.phase, Phase::Placed | Phase::Levelling).then(|| self.levelled(b));
+            return ui::Inside::Site { levelled };
+        }
+        match &b.part {
+            Part::Mine(mine) => ui::Inside::Mine { findings: mine.productivity().min(100) as u8 },
+            Part::Tower(_) => ui::Inside::Soldiers(self.garrison(b)),
+            Part::Stock(_) => {
+                let takes = Ware::droppable().iter().copied();
+                let reader = self.reader();
+                let takes = takes.filter(|&g| reader.is_some_and(|r| stock::accepts(r, b.id, g)));
+                ui::Inside::Store { takes: takes.map(names::good).collect() }
+            }
+            Part::Market(_) | Part::Harbor(_) => {
+                let Some(trade) = b.trade() else { return ui::Inside::Plain };
+                let amount = |n: u32| if n == trade::UNLIMITED { ui::UNLIMITED } else { n.min(999) as u16 };
+                ui::Inside::Trade(ui::Trade {
+                    by_sea: matches!(b.part, Part::Harbor(_)),
+                    goods: trade.orders.iter().map(|&(g, n)| (names::good(g), amount(n))).collect(),
+                    places: trade.waypoints.map(|w| w.is_some()),
+                    has_dock: b.dock().is_some(),
+                })
+            }
+            Part::Dockyard(yard) => {
+                let making = yard.order.map(|kind| match kind {
+                    MovableKind::CargoShip => ui::Product::TradeShip,
+                    _ => ui::Product::TransportShip,
+                });
+                ui::Inside::Shipyard(ui::Shipyard { has_dock: yard.dock.is_some(), making })
+            }
+            _ => ui::Inside::Plain,
+        }
+    }
+
+    /// Percent of a building site that is even already.
+    fn levelled(&self, b: &Building) -> u8 {
+        let Some(land) = self.state.land() else { return 0 };
+        use wusel_s3::ground::Ground;
+        let all = b.data().area.len().max(1);
+        let even = b.data().area_at(b.pos).filter(|&p| land.height(p) == b.height).count();
+        (even * 100 / all) as u8
+    }
+
+    fn garrison(&self, b: &Building) -> ui::Garrison {
+        let Part::Tower(t) = &b.part else { return ui::Garrison::default() };
+        let mut result = ui::Garrison::default();
+        for (place, about) in t.places.iter().zip(&b.data().garrison) {
+            let kind = |id| self.state.movables.get(id).map(|m: &Movable| names::settler(m.kind));
+            let shown = match *place {
+                tower::Place::Empty => ui::Place::Empty,
+                tower::Place::Wanted(_) | tower::Place::Coming(..) => ui::Place::Called,
+                tower::Place::Inside(id) | tower::Place::AtDoor(id) => {
+                    kind(id).map_or(ui::Place::Empty, ui::Place::Taken)
+                }
+            };
+            match about.class {
+                SoldierClass::Bowman => result.bowmen.push(shown),
+                SoldierClass::Infantry => result.infantry.push(shown),
+            }
+        }
+        result.count = names::ARMS.map(|arm| orders::garrison_count(self.state, b.id, arm));
+        result
+    }
+
+    fn ship_info(&self, m: &Movable) -> ui::ShipInfo {
+        let mut people: Vec<(Settler, u32)> = Vec::new();
+        let mut goods: Vec<(Good, u32)> = Vec::new();
+        if let Some(t) = m.transport() {
+            for kind in t.passengers.iter().filter_map(|&id| self.state.movables.get(id)).map(|m| names::settler(m.kind)) {
+                match people.iter_mut().find(|p| p.0 == kind) {
+                    Some(p) => p.1 += 1,
+                    None => people.push((kind, 1)),
+                }
+            }
+            goods.extend(t.cargo.iter().map(|&(g, n)| (names::good(g), n as u32)));
+        }
+        ui::ShipInfo {
+            id: m.id.0 as u64,
+            trade: m.kind == MovableKind::CargoShip,
+            can_unload: !people.is_empty() && is_at_coast(self.state, m.pos),
+            people,
+            goods,
+        }
+    }
+
+    fn is_ally(&self, other: u8) -> bool {
+        self.player.is_some_and(|me| me == other || self.reader().is_some_and(|r| r.same_team(me, other)))
+    }
+
+    fn score(&self, player: u8, counts: &Counts) -> [u32; 9] {
+        let Some(p) = self.state.players.get(player as usize) else { return [0; 9] };
+        let made = |goods: &[Ware]| goods.iter().map(|g| p.statistics.produced.get(g.index()).copied().unwrap_or(0)).sum();
+        let settlers = counts.civilians + counts.soldiers;
+        let buildings = counts.all_buildings();
+        let food: u32 = made(&[Ware::Bread, Ware::Meat, Ware::Fish]);
+        let mines: u32 = made(&[Ware::Coal, Ware::IronOre, Ware::GoldOre, Ware::Gems, Ware::Sulfur]);
+        let gold: u32 = made(&[Ware::Gold]);
+        let manna = p.mana.amount;
+        let (soldiers, battles) = (p.statistics.soldiers, p.statistics.kills);
+        let sum = [settlers, buildings * 5, food, mines, gold * 5, manna, soldiers * 2, battles * 2];
+        [sum.iter().sum(), settlers, buildings, food, mines, gold, manna, soldiers, battles]
+    }
+}
+
+/// Whether a ship can set people ashore here. The rules ask for a free place;
+/// for the button land is enough.
+fn is_at_coast(state: &State, ship: Pos) -> bool {
+    use wusel_s3::ground::Ground;
+    let is_land = |land: &wusel_s3::land::S3Ground, p| land.inside(p) && land.passage(p) == Passage::Land;
+    state.land().is_some_and(|land| rings(ship, 2, 8).any(|p| is_land(land, p)))
+}
+
+/// The middle of the mage's page: how far the manna goes.
+fn percent(have: u32, price: u32) -> u8 {
+    (have as u64 * 100 / price.max(1) as u64).min(100) as u8
+}
+
+impl ui::Game for Answers<'_> {
+    fn people(&self) -> People {
+        self.own_player().map_or(People::Roman, |p| names::people(p.people))
+    }
+
+    fn me(&self) -> u8 {
+        self.me_or_first()
+    }
+
+    fn players(&self) -> Vec<ui::Player> {
+        let all = self.state.players.iter().enumerate().filter(|(_, p)| p.playing);
+        all.map(|(i, p)| {
+            let who = &self.who[i.min(self.who.len().saturating_sub(1))];
+            ui::Player {
+                number: i as u8,
+                name: who.name.clone(),
+                people: names::people(p.people),
+                color: who.color,
+                team: p.team,
+                human: who.human,
+                gone: p.lost || who.gone,
+                hears: self.own.marked >> (i as u32 % 32) & 1 != 0,
+                ally: self.is_ally(i as u8),
+                offers: false,
+            }
+        })
+        .collect()
+    }
+
+    fn status(&self) -> ui::Status {
+        ui::Status {
+            paused: self.mode.paused,
+            alone: false,
+            can_save: self.client.can_save,
+            time: self.state.now / 1000,
+            left: self.client.left,
+        }
+    }
+
+    fn map_size(&self) -> (u16, u16) {
+        let (w, h) = self.state.size();
+        (w.max(0) as u16, h.max(0) as u16)
+    }
+
+    fn minimap(&self, show: ui::MapShow, width: u32, height: u32) -> Option<ui::Minimap> {
+        if width == 0 || height == 0 {
+            return None;
+        }
+        let image = self.minis.get(self.state, self.eyes, self.crowd, show, (width, height));
+        let [x, y, w, h] = minimap::frame(&self.eyes.scene.land, self.area, width, height);
+        let part = |v: f32, all: u32| (v / all as f32).clamp(0.0, 1.0);
+        let view = [part(x, width), part(y, height), part(x + w, width), part(y + h, height)];
+        Some(ui::Minimap { image, view })
+    }
+
+    fn can_build(&self, house: House) -> bool {
+        let people = self.own_player().map(|p| p.people);
+        match (people, names::rules_house(house)) {
+            (Some(people), Some(kind)) => self.player.is_some() && data::building(people, kind).is_some(),
+            _ => false,
+        }
+    }
+
+    fn count(&self, house: House) -> (u32, u32) {
+        let kind = names::rules_house(house);
+        self.counts.zip(kind).map_or((0, 0), |(c, kind)| c.buildings(kind))
+    }
+
+    fn stock(&self, good: Good) -> u32 {
+        names::rules_good(good).map_or(0, |g| self.stock_of(g))
+    }
+
+    fn is_stored(&self, good: Good) -> bool {
+        let good = names::rules_good(good);
+        good.zip(self.settings()).is_some_and(|(g, s)| s.stock.get(g.index()).copied().unwrap_or(false))
+    }
+
+    fn shares(&self, good: Good) -> Vec<(House, u8)> {
+        let shares = names::rules_good(good).zip(self.settings()).and_then(|(g, s)| s.distribution(g));
+        let shares = shares.into_iter().flat_map(|s| s.iter());
+        shares.map(|(kind, share)| (names::house(kind), share.min(100) as u8)).collect()
+    }
+
+    fn transport(&self) -> Vec<Good> {
+        let order = self.settings().map_or(&Ware::DEFAULT_PRIORITIES[..], |s| &s.priorities);
+        order.iter().copied().map(names::good).collect()
+    }
+
+    fn production(&self, good: Good) -> (u8, u8) {
+        let Some((good, settings)) = names::rules_good(good).zip(self.settings()) else { return (0, 0) };
+        let p = &settings.production;
+        let share = p.weapon_shares.get(good) + p.tool_shares.get(good);
+        (p.ordered(good).min(99) as u8, share.min(100) as u8)
+    }
+
+    fn produced(&self, good: Good) -> Vec<u32> {
+        let Some((good, player)) = names::rules_good(good).zip(self.own_player()) else { return Vec::new() };
+        self.tally.map_or(Vec::new(), |t| t.of(good, &player.statistics.produced))
+    }
+
+    fn settlers(&self, kind: Settler) -> u32 {
+        self.counts.zip(names::rules_settler(kind)).map_or(0, |(c, kind)| c.settlers(kind))
+    }
+
+    fn beds(&self) -> ui::Beds {
+        let beds = self.own_player().map_or(0, |p| p.beds().0);
+        let (civilians, soldiers) = self.counts.map_or((0, 0), |c| (c.civilians, c.soldiers));
+        ui::Beds { beds, civilians, soldiers }
+    }
+
+    fn professions(&self) -> ui::Professions {
+        let Some(p) = self.settings().map(|s| &s.professions) else { return ui::Professions::default() };
+        let of = |l: &wusel_s3::economy::settings::Limit| l.target.clamp(0, 100) as u8;
+        ui::Professions { carriers: of(&p.bearers), diggers: of(&p.diggers), builders: of(&p.bricklayers) }
+    }
+
+    fn army(&self) -> ui::Army {
+        let Some(player) = self.own_player() else { return ui::Army::default() };
+        let mana = &player.mana;
+        let free = self.reader().and_then(|r| r.partition(r.partition_at(self.home))).map_or(0, |p| p.idle_bearers());
+        ui::Army {
+            offensive: self.counts.map_or(0, |c| c.strength.min(255) as u8),
+            levels: names::ARMS.map(|a| mana.level(a)),
+            can_promote: names::ARMS.map(|a| mana.can_promote(a)),
+            // The rules do it at once.
+            promoting: None,
+            promotion: mana.promotion_price().map_or(0, |price| percent(mana.amount, price)),
+            weapons: Arm::ALL.map(|a| self.stock(a.weapon()).min(999) as u16),
+            ordered: [0; 3],
+            automatic: true,
+            free: free as u32,
+        }
+    }
+
+    fn manna(&self, miracle: Miracle) -> u8 {
+        let spell: Option<Spell> = names::spell(miracle);
+        self.own_player().zip(spell).map_or(0, |(p, s)| percent(p.mana.amount, p.mana.price(s)))
+    }
+
+    fn selection(&self) -> ui::Selection {
+        if let Some(b) = self.selection.building().and_then(|id| self.state.buildings.get(id)) {
+            return ui::Selection::House(Box::new(self.house_info(b)));
+        }
+        let all: Vec<&Movable> =
+            self.selection.movables().iter().filter_map(|&id| self.state.movables.get(id)).collect();
+        match all[..] {
+            [] => ui::Selection::Nothing,
+            [ship, ..] if ship.kind.is_ship() => ui::Selection::Ship(Box::new(self.ship_info(ship))),
+            _ => {
+                let mut list: Vec<ui::Picked> = Vec::new();
+                for m in all {
+                    let (kind, hurt) = (names::settler(m.kind), m.is_wounded() as u32);
+                    match list.iter_mut().find(|p| p.kind == kind) {
+                        Some(p) => (p.count, p.wounded) = (p.count + 1, p.wounded + hurt),
+                        None => list.push(ui::Picked { kind, count: 1, wounded: hurt }),
+                    }
+                }
+                list.sort_by_key(|p| p.kind as usize);
+                ui::Selection::Settlers(list)
+            }
+        }
+    }
+
+    fn selection_number(&self) -> u32 {
+        self.selection.number()
+    }
+
+    fn messages(&self) -> Vec<ui::Message> {
+        self.letters.messages(self.own.messages)
+    }
+
+    fn chat(&self) -> Vec<ui::ChatLine> {
+        self.chat.to_vec()
+    }
+
+    fn saves(&self) -> Vec<ui::Save> {
+        self.client.saves.clone()
+    }
+
+    fn settings(&self) -> ui::Settings {
+        ui::Settings {
+            effects: self.client.effects,
+            music: self.client.music,
+            messages: self.own.messages,
+            scroll_speed: self.own.scroll_speed,
+            edge_scroll: self.own.edge_scroll,
+            hears: self.own.hears,
+        }
+    }
+
+    fn end(&self) -> Option<ui::End> {
+        let me = self.state.players.get(self.player? as usize)?;
+        let outcome = match (me.won, me.lost) {
+            (true, _) => ui::Outcome::Won,
+            (_, true) => ui::Outcome::Lost,
+            _ => return None,
+        };
+        let mut census = crate::census::Census::default();
+        census.take(self.state);
+        let rows = self.state.players.iter().enumerate().filter(|(_, p)| p.playing);
+        let rows = rows.filter_map(|(i, _)| {
+            let who = self.who.get(i)?;
+            let values = self.score(i as u8, census.of(i as u8)?);
+            Some(ui::Score { name: who.name.clone(), color: who.color, values })
+        });
+        Some(ui::End { outcome, rows: rows.collect() })
+    }
+}

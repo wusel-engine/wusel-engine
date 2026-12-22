@@ -4510,6 +4510,7 @@ dependencies = [
  "wusel-net",
  "wusel-options",
  "wusel-play-s2",
+ "wusel-play-s3",
  "wusel-s2",
  "wusel-skin-living",
  "wusel-skin-storybook",
@@ -4517,6 +4518,7 @@ dependencies = [
  "wusel-sound",
  "wusel-ui",
  "wusel-ui-s2",
+ "wusel-ui-s3",
  "zip 2.6.1",
 ]
 
@@ -4784,6 +4786,26 @@ dependencies = [
  "wusel-s2",
  "wusel-ui-s2",
  "wusel-view-s2",
+]
+
+[[package]]
+name = "wusel-play-s3"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "png",
+ "serde",
+ "serde_json",
+ "wgpu",
+ "winit",
+ "wusel-formats-s3",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-s3",
+ "wusel-sound",
+ "wusel-ui-s3",
+ "wusel-view-s3",
 ]
 
 [[package]]

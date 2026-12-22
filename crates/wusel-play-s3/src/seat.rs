@@ -1,0 +1,887 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! One person at the screen: their part of the window, their pages, what they
+//! have selected, what their keys, controller or fingers do.
+
+use crate::answers::{Answers, Own};
+use crate::camera::{Eye, land_scale};
+use crate::keys::Own as Mine;
+use crate::layout::Area;
+use crate::marks::SiteMarks;
+use crate::names;
+use crate::options::{Drag, PadStyle};
+use crate::out::Out;
+use crate::selection::{Class, GROUPS, Selection, middle, near};
+use crate::shared::Shared;
+use crate::sounds::Listened;
+use wusel_input::action::{Action as Do, Context};
+use wusel_input::hints::Hints;
+use wusel_input::mapper::{Act as Input, Phase};
+use wusel_s3::arena::{BuildingId, MovableId};
+use wusel_s3::geo::{Pos, rings};
+use wusel_s3::movable::Movable;
+use wusel_s3::state::State;
+use wusel_ui_s3::game::{Action, ChatLine, Hearers, Pick, Spot, Task, Work, Words};
+use wusel_ui_s3::input::{Button, Event, Key, Mods, Way};
+use wusel_ui_s3::item::{Act, Item, Kind, row_height};
+use wusel_ui_s3::look::Size;
+use wusel_ui_s3::pages::{Mode as Aim, Page};
+use wusel_ui_s3::{Seat as Screen, Ui};
+use wusel_view_s3::scene::{Land, VISIBLE};
+use wusel_view_s3::Thing;
+
+/// Somebody at this screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seat {
+    /// Number in the state, from 0; two seats may have the same. Nothing:
+    /// they watch and see everything.
+    pub player: Option<u8>,
+    pub name: String,
+}
+
+/// What is moved with a held button or finger.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Held {
+    /// The map. `origin`: where the pointer goes back to.
+    Map { last: (f32, f32), origin: (f32, f32), land: bool },
+    /// Something in a page.
+    Page(Button),
+    /// A list, by a finger.
+    List { y: f32 },
+}
+
+/// Seconds a line of text stays.
+const LINE: f64 = 8.0;
+const LINES: usize = 6;
+/// Pixels at the edge of a view that move it.
+const EDGE: f32 = 3.0;
+/// Points around somebody that count as nearby.
+const NEARBY: i32 = 30;
+/// So near to somebody a finger or a stick has to point, in pixels of the
+/// land at the original's size.
+const ROUGHLY: f32 = 22.0;
+/// Seconds the mark stays where units were sent.
+pub const SENT: f64 = 1.0;
+
+/// What the pages of a seat ask about.
+pub struct Person {
+    pub seat: Seat,
+    pub viewer: usize,
+    pub eye: Eye,
+    pub selection: Selection,
+    pub own: Own,
+    pub chat: Vec<ChatLine>,
+    /// When the lines go, in seconds of the clock.
+    until: Vec<f64>,
+    /// A place on the part of the own land the pages are about: the one in the
+    /// middle of the view, or the last one that was.
+    pub home: Pos,
+}
+
+impl Person {
+    pub fn answers<'a>(&'a self, shared: &'a Shared, state: &'a State) -> Answers<'a> {
+        let viewer = &shared.viewers[self.viewer];
+        let player = self.player(state);
+        let number = player.unwrap_or(0);
+        Answers {
+            state,
+            player,
+            who: &shared.who,
+            counts: shared.census.of(number),
+            tally: shared.desks.get(number as usize).map(|d| &d.tally),
+            letters: shared.letters(player),
+            chat: &self.chat,
+            eyes: &viewer.eyes,
+            crowd: &shared.crowd,
+            minis: &viewer.minis,
+            client: &shared.client,
+            mode: shared.mode,
+            own: self.own,
+            selection: &self.selection,
+            home: self.home,
+            area: self.eye.area(),
+        }
+    }
+
+    pub fn player(&self, state: &State) -> Option<u8> {
+        self.seat.player.filter(|&p| (p as usize) < state.players.len())
+    }
+
+    fn find_home(&mut self, state: &State) {
+        let (Some(reader), Some(player)) = (state.read(), self.player(state)) else { return };
+        let (x, y) = self.eye.middle();
+        let middle = Pos::new(x as i32, y as i32);
+        if reader.owner(middle) == Some(player) {
+            self.home = middle;
+        }
+        if reader.owner(self.home) == Some(player) {
+            return;
+        }
+        let Some((id, part)) = reader.partitions_of(player).max_by_key(|(_, p)| p.tiles) else { return };
+        let inside = rings(part.middle(), 0, 60).find(|&p| reader.partition_at(p) == id);
+        self.home = inside.unwrap_or(self.home);
+    }
+}
+
+pub struct Place {
+    pub me: Person,
+    pub ui: Ui,
+    pub area: Area,
+    /// Pixels of the window.
+    pub pointer: (f32, f32),
+    /// The mouse has left the window: nobody wants to go on to the edge.
+    pub outside: bool,
+    pub hints: Hints,
+    pub touch: bool,
+    /// Has a keyboard but no mouse.
+    pub alone: bool,
+    /// Their controller is gone.
+    pub lost: bool,
+    /// Nobody has sat down here yet.
+    pub waiting: bool,
+    /// Which of the seats this is.
+    pub number: usize,
+    /// What the interface was last fitted to.
+    sized: Option<(Area, Screen, Option<u32>)>,
+    held: Option<Held>,
+    /// Where the left button went down, in land pixels, and whether a frame is
+    /// drawn from there. The view may move meanwhile.
+    corner: ([f32; 2], bool),
+    /// The group that was chosen last with "next group".
+    group: u8,
+    /// Where the player began.
+    start: (u16, u16),
+    /// To be done by the table, in this order.
+    pub todo: Vec<Action>,
+    pub out: Vec<Out>,
+    /// Where the system's pointer should be.
+    pub warp: Option<(f32, f32)>,
+    /// Where units were sent, and when.
+    pub sent: Vec<((u16, u16), f64)>,
+    /// Places for the building that is being placed.
+    pub sites: SiteMarks,
+    /// What is to be heard in the view.
+    pub listened: Listened,
+    /// A page was opened with the pointer; whoever has a controller goes on
+    /// with its buttons.
+    focus: bool,
+}
+
+/// What a seat's functions need besides the seat.
+#[derive(Clone, Copy)]
+pub struct Around<'a> {
+    pub shared: &'a Shared,
+    pub state: &'a State,
+    pub can_warp: bool,
+}
+
+/// Where a player's settlement began, or what is left of it.
+fn start_of(state: &State, player: u8) -> Option<Pos> {
+    let own = state.buildings.iter().filter(|b| b.player == player);
+    own.min_by_key(|b| (!b.kind.is_military(), b.id)).map(|b| b.pos)
+}
+
+impl Place {
+    pub fn new(shared: &Shared, state: &State, seat: Seat, viewer: usize, index: usize) -> Self {
+        let (width, height) = state.size();
+        let first = seat.player.and_then(|p| start_of(state, p));
+        let first = first.or_else(|| (0..state.players.len() as u8).find_map(|p| start_of(state, p)));
+        let home = first.unwrap_or(Pos::new(width / 2, height / 2));
+        let start = names::point(home);
+        let start = (start.x, start.y);
+        let map = (width.max(1) as u32, height.max(1) as u32);
+        let options = &shared.options;
+        let own = Own {
+            messages: 0,
+            scroll_speed: options.scroll_speed,
+            edge_scroll: options.edge_scroll,
+            hears: Hearers::All,
+            marked: 0,
+        };
+        Self {
+            me: Person {
+                seat,
+                viewer,
+                eye: Eye::new(map, start),
+                selection: Selection::default(),
+                own,
+                chat: Vec::new(),
+                until: Vec::new(),
+                home,
+            },
+            ui: Ui::new(shared.look.clone(), options.ui, 640, 480, Screen::Desk),
+            area: Area { x: 0, y: 0, w: 640, h: 480 },
+            // In no view, so that it begins in the middle of its own.
+            pointer: (-1.0, -1.0),
+            outside: false,
+            hints: Hints::None,
+            touch: false,
+            alone: false,
+            lost: false,
+            waiting: index > 0,
+            number: index,
+            sized: None,
+            held: None,
+            corner: ([0.0; 2], false),
+            group: 0,
+            start,
+            todo: Vec::new(),
+            out: Vec::new(),
+            warp: None,
+            sent: Vec::new(),
+            sites: SiteMarks::default(),
+            listened: Listened::default(),
+            focus: false,
+        }
+    }
+
+    pub fn land<'a>(&self, shared: &'a Shared) -> &'a Land {
+        &shared.viewers[self.me.viewer].eyes.scene.land
+    }
+
+    /// The whole view for the map, and pages one at a time and large.
+    fn is_couch(&self, shared: &Shared, views: usize) -> bool {
+        let far = views > 1 || self.touch || matches!(self.hints, Hints::Pad(_));
+        shared.options.couch.unwrap_or(far)
+    }
+
+    pub fn place(&mut self, shared: &Shared, area: Area, views: usize) {
+        let couch = self.is_couch(shared, views);
+        let screen = if couch { Screen::Couch } else { Screen::Desk };
+        let scale = shared.options.ui_scale;
+        let is_new = self.sized.replace((area, screen, scale)) != Some((area, screen, scale));
+        if is_new {
+            self.area = area;
+            self.ui.resize(area.w, area.h, screen, scale);
+        }
+        // The panel has sizes of its own that the player can change.
+        self.me.eye.fit(area, self.ui.panel_width(), land_scale(area.size(), self.ui.is_small()));
+        if is_new && !area.contains(self.pointer.0, self.pointer.1) {
+            self.pointer = (area.x as f32 + area.w as f32 / 2.0, area.y as f32 + area.h as f32 / 2.0);
+        }
+    }
+
+    /// The pointer in pixels of the view.
+    pub fn local(&self) -> [f32; 2] {
+        [self.pointer.0 - self.area.x as f32, self.pointer.1 - self.area.y as f32]
+    }
+
+    /// The point of the map at a place of the interface.
+    pub fn point(&self, shared: &Shared, at: Spot) -> Option<(u16, u16)> {
+        match at {
+            Spot::Map(p) => Some((p.x, p.y)),
+            Spot::View { x, y } => {
+                let at = self.me.eye.to_land([x as f32 + 0.5, y as f32 + 0.5]);
+                shared.viewers[self.me.viewer].eyes.pick(at)
+            }
+        }
+    }
+
+    /// Where a point of the map is, in pixels of the view.
+    pub fn screen(&self, shared: &Shared, p: Pos) -> [f32; 2] {
+        let (x, y) = p.xy();
+        self.me.eye.to_view(self.land(shared).heights().place(x, y))
+    }
+
+    fn in_view(&self, shared: &Shared, p: Pos) -> bool {
+        let [x, y] = self.screen(shared, p);
+        x >= self.ui.panel_width() as f32 && x < self.area.w as f32 && y >= 0.0 && y < self.area.h as f32
+    }
+
+    /// A line of text that goes away again. `from`: who wrote it.
+    pub fn say(&mut self, clock: f64, from: Option<u8>, text: Words) {
+        if let Some(old) = self.me.chat.iter().position(|l| from.is_none() && l.from == from && l.text == text) {
+            self.me.chat.remove(old);
+            self.me.until.remove(old);
+        }
+        self.me.chat.push(ChatLine { from, text });
+        self.me.until.push(clock + LINE);
+        if self.me.chat.len() > LINES {
+            self.me.chat.remove(0);
+            self.me.until.remove(0);
+        }
+    }
+
+    // --- Input ---
+
+    /// Pages are walked through with buttons.
+    fn steps(&self, shared: &Shared) -> bool {
+        match self.hints {
+            Hints::Pad(_) => shared.options.pad == PadStyle::Strategy,
+            Hints::Keys => self.alone,
+            Hints::None => false,
+        }
+    }
+
+    /// What this seat's keys mean at the moment.
+    pub fn contexts(&self, shared: &Shared) -> Vec<Context> {
+        let steps = self.steps(shared);
+        if self.ui.is_typing() && !(steps && self.ui.page() == Some(Page::Letters)) {
+            return vec![Context::Text, Context::Pointing, Context::Global];
+        }
+        if steps && self.ui.wants_keys() {
+            vec![Context::Menu, Context::Match, Context::Global]
+        } else {
+            vec![Context::Match, Context::Global]
+        }
+    }
+
+    /// Gives something to the interface. `true`: it was for the interface.
+    pub fn feed(&mut self, a: Around, event: Event) -> bool {
+        let game = self.me.answers(a.shared, a.state);
+        let reply = self.ui.event(&game, event);
+        self.todo.extend(reply.actions);
+        reply.taken
+    }
+
+    fn move_pointer(&mut self, a: Around) {
+        let [x, y] = self.local();
+        self.feed(a, Event::Moved { x, y });
+    }
+
+    pub fn pointer_moved(&mut self, a: Around, x: f32, y: f32) {
+        self.pointer = (x, y);
+        match &mut self.held {
+            Some(Held::Map { last, land, .. }) => {
+                let by = [x - last.0, y - last.1];
+                *last = (x, y);
+                let fast = 1.0 + self.me.own.scroll_speed as f32 / 50.0;
+                self.me.eye.scroll(if *land { by.map(|v| -v) } else { by.map(|v| v * fast) });
+            }
+            Some(Held::List { y: last }) => {
+                let row = (row_height(&self.ui.look, Size::Small) * self.ui.scale() as i32) as f32;
+                let rows = ((y - *last) / row).trunc();
+                *last += rows * row;
+                for _ in 0..rows.abs() as u32 {
+                    self.feed(a, Event::Wheel(rows.signum() as i32));
+                }
+                return;
+            }
+            _ => {}
+        }
+        self.move_pointer(a);
+    }
+
+    /// At the end of a frame the mouse goes back to where it began to move
+    /// the view.
+    pub fn end_frame(&mut self, a: Around) {
+        if let Some(Held::Map { last, origin, land: false }) = &mut self.held
+            && a.can_warp
+            && *last != *origin
+        {
+            *last = *origin;
+            self.pointer = *origin;
+            self.warp = Some(*origin);
+        }
+    }
+
+    pub fn act(&mut self, a: Around, input: Input) {
+        match input.context {
+            Context::Text => self.act_text(a, input),
+            Context::Menu => self.act_menu(a, input),
+            Context::Global if input.phase == Phase::Down => match input.action {
+                Do::Fullscreen => self.out.push(Out::Fullscreen),
+                Do::Screenshot => self.out.push(Out::Screenshot),
+                _ => {}
+            },
+            _ => self.act_world(a, input),
+        }
+    }
+
+    fn act_text(&mut self, a: Around, input: Input) {
+        let key = match input.action {
+            _ if input.phase == Phase::Up => return,
+            Do::Confirm => Key::Confirm,
+            Do::Cancel | Do::Back => Key::Back,
+            Do::DeleteLetter => Key::Erase,
+            _ => return,
+        };
+        self.feed(a, Event::Key(key));
+    }
+
+    pub fn typed(&mut self, a: Around, text: &str) {
+        for c in text.chars() {
+            self.feed(a, Event::Letter(c));
+        }
+    }
+
+    /// Buttons walk through the pages.
+    fn act_menu(&mut self, a: Around, input: Input) {
+        let way = match input.action {
+            Do::Click | Do::RightClick => return self.act_world(a, input),
+            Do::Up => Way::Up,
+            Do::Down => Way::Down,
+            Do::Left => Way::Left,
+            Do::Right => Way::Right,
+            Do::ListUp | Do::ListDown if input.phase == Phase::Step => return self.act_world(a, input),
+            Do::ListUp => Way::Up,
+            Do::ListDown => Way::Down,
+            _ => {
+                let key = match input.action {
+                    Do::Confirm => Key::Confirm,
+                    Do::Back => Key::Back,
+                    Do::PreviousTab => Key::Previous,
+                    Do::NextTab => Key::Next,
+                    Do::Extra => Key::Erase,
+                    _ => return,
+                };
+                if input.phase == Phase::Down {
+                    self.feed(a, Event::Key(key));
+                }
+                return;
+            }
+        };
+        if matches!(input.phase, Phase::Down | Phase::Repeat) {
+            self.feed(a, Event::Focus(way));
+        }
+    }
+
+    /// A click, with the keys that would be held for it in the original.
+    fn click(&mut self, a: Around, left: bool, mods: Mods, phase: Phase) {
+        let before = self.ui.page();
+        match (left, phase) {
+            (true, Phase::Down) => {
+                self.held = None;
+                // A finger has not moved the pointer there before.
+                self.move_pointer(a);
+                self.corner = (self.me.eye.to_land(self.local()), self.ui.mode().is_none() && !self.item(a).0);
+                self.feed(a, Event::Held(mods));
+                self.feed(a, Event::Pressed(Button::Left));
+            }
+            (true, Phase::Up) => {
+                self.corner.1 = false;
+                self.feed(a, Event::Released(Button::Left));
+                self.feed(a, Event::Held(Mods::default()));
+            }
+            (false, Phase::Down) => {
+                self.move_pointer(a);
+                self.feed(a, Event::Held(mods));
+                self.feed(a, Event::Pressed(Button::Right));
+                self.feed(a, Event::Released(Button::Right));
+                self.feed(a, Event::Held(Mods::default()));
+            }
+            _ => return,
+        }
+        self.focus |= self.ui.page() != before;
+    }
+
+    fn act_world(&mut self, a: Around, input: Input) {
+        if let Some((left, mods)) = a.shared.keys.click(input.action) {
+            return self.click(a, left, mods, input.phase);
+        }
+        let (down, up) = (input.phase == Phase::Down, input.phase == Phase::Up);
+        match input.action {
+            Do::DragMap if down => self.begin_drag(a),
+            Do::DragMap if up => {
+                if let Some(Held::Page(button)) = self.held.take() {
+                    self.feed(a, Event::Released(button));
+                }
+            }
+            Do::ZoomIn | Do::ZoomOut | Do::ListUp | Do::ListDown => {
+                let more = matches!(input.action, Do::ZoomIn | Do::ListUp);
+                let list = matches!(input.action, Do::ListUp | Do::ListDown);
+                self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
+            }
+            _ if !down => {}
+            Do::ZoomReset if a.shared.options.free_zoom => self.me.eye.zoom_to(1.0, self.local()),
+            Do::Halt => self.todo.push(Action::Do(Task::HoldPosition)),
+            Do::SelectSoldiers => self.choose_soldiers(a),
+            Do::NextOfKind => self.choose_next(a),
+            Do::NextGroup => self.next_group(a, 1),
+            Do::PreviousGroup => self.next_group(a, GROUPS as u8 - 1),
+            Do::MakeGroup(n) => self.todo.push(Action::SetGroup(n)),
+            Do::BuildMenu => self.show(Page::Build(0)),
+            Do::GameMenu => self.show(Page::System),
+            Do::MinimapView if self.ui.is_small() => self.show(Page::Map),
+            Do::LastMessage => {
+                if let Some((id, at)) = a.shared.letters(self.me.player(a.state)).last_place() {
+                    self.todo.extend([Action::GoTo(Spot::Map(at)), Action::ReadMessage(id)]);
+                }
+            }
+            Do::GoHome => self.me.eye.jump(self.start),
+            Do::WorkArea => self.choose_area(a),
+            Do::StopWork => self.stop_work(a),
+            Do::Demolish if !self.me.selection.is_empty() => self.show(Page::Crush),
+            Do::Faster | Do::Slower if !a.shared.mode.network => {
+                self.out.push(Out::Speed(speed(a.shared.mode.speed, input.action == Do::Faster)));
+            }
+            Do::QuickSave if a.shared.client.can_save => self.out.push(Out::Save(None)),
+            Do::Chat | Do::TeamChat if !a.shared.mode.chat => {}
+            Do::Cancel if self.touch || matches!(self.hints, Hints::Pad(_)) => self.leave_one(a),
+            action => match a.shared.keys.own(action) {
+                Some(Mine::Settings) => self.out.push(Out::Settings),
+                Some(Mine::LastPlace) => self.me.eye.back(),
+                Some(Mine::KeepGroup) => self.keep_group(),
+                Some(Mine::Page(main, tab)) => {
+                    if let Some(&page) = Page::TABS.get(main as usize).and_then(|t| t.get(tab as usize)) {
+                        self.show(page);
+                    }
+                }
+                _ => {
+                    if let Some(key) = a.shared.keys.ui_key(action) {
+                        self.feed(a, Event::Key(key));
+                        self.focus = key != Key::Back;
+                    }
+                }
+            },
+        }
+    }
+
+    pub fn show(&mut self, page: Page) {
+        self.ui.show(page);
+        self.focus = true;
+    }
+
+    /// A step back for somebody without a keyboard. The question whether to
+    /// quit is in the menu; nobody wants it after one press too many.
+    fn leave_one(&mut self, a: Around) {
+        let is_open = self.ui.is_small() && self.ui.page().is_some() || self.ui.wants_keys();
+        if is_open || self.ui.mode().is_some() || self.ui.is_typing() {
+            self.feed(a, Event::Key(Key::Back));
+        } else {
+            self.me.selection.clear();
+        }
+    }
+
+    fn wheel(&mut self, a: Around, input: Input, way: f32, list: bool) {
+        // Held keys and sticks zoom in `glide`.
+        if input.phase != Phase::Step || self.feed(a, Event::Wheel(way as i32)) || list {
+            return;
+        }
+        if a.shared.options.free_zoom {
+            self.me.eye.zoom_by(&a.shared.options, 1.15f32.powf(way * input.amount.abs()), self.local());
+        }
+    }
+
+    /// Moves and zooms the view while keys or sticks are held.
+    pub fn glide(&mut self, a: Around, scroll: (f32, f32), zoom: f32, dt: f32, only: bool) {
+        let options = &a.shared.options;
+        let (mut x, mut y) = scroll;
+        let mouse = self.hints == Hints::None && !self.touch;
+        let [px, py] = self.local();
+        // A frame grows beyond the view, with any device and in any view: who
+        // holds a button of a controller has no thumb left for the other stick.
+        let [cx, cy] = self.first_corner();
+        let framing = self.corner.1 && (px - cx).hypot(py - cy) > 4.0 * EDGE;
+        if self.me.own.edge_scroll && (framing || only && mouse && !self.outside) && self.held.is_none() {
+            let edge = |at: f32, size: u32| (at >= size as f32 - EDGE) as i8 - (at < EDGE) as i8;
+            x += edge(px, self.area.w) as f32;
+            y += edge(py, self.area.h) as f32;
+        }
+        if (x, y) != (0.0, 0.0) {
+            let way = (300.0 + 14.0 * self.me.own.scroll_speed as f32) * self.ui.scale() as f32 * dt;
+            self.me.eye.scroll([x.clamp(-1.0, 1.0) * way, y.clamp(-1.0, 1.0) * way]);
+            // The pointer is over another part of the land now.
+            self.move_pointer(a);
+        }
+        if zoom != 0.0 && options.free_zoom {
+            self.me.eye.zoom_by(options, (zoom * dt * 1.5).exp(), self.local());
+        }
+        if self.corner.1 && ((x, y) != (0.0, 0.0) || zoom != 0.0) {
+            self.keep_corner(a);
+        }
+    }
+
+    /// The frame around units stays where it began on the land. The interface
+    /// draws it on the screen, so it begins there again, at most at the edge.
+    fn keep_corner(&mut self, a: Around) {
+        let [x, y] = self.first_corner();
+        let left = self.ui.panel_width() as f32 + 1.0;
+        let (right, bottom) = (self.area.w as f32 - 1.0, self.area.h as f32 - 1.0);
+        let (x, y) = (x.clamp(left.min(right), right), y.clamp(0.0, bottom.max(0.0)));
+        if self.item_at(a, [x, y]).0 {
+            // Below something of the interface: it stays as it was drawn.
+            return;
+        }
+        self.feed(a, Event::Moved { x, y });
+        self.feed(a, Event::Pressed(Button::Left));
+        self.move_pointer(a);
+    }
+
+    /// Where the frame around units began, in pixels of the view as it is now.
+    pub fn first_corner(&self) -> [f32; 2] {
+        self.me.eye.to_view(self.corner.0)
+    }
+
+    /// The control below the pointer, and whether a page is there at all.
+    fn item(&self, a: Around) -> (bool, Option<Item>) {
+        self.item_at(a, self.local())
+    }
+
+    /// The same for another place of the view.
+    fn item_at(&self, a: Around, at: [f32; 2]) -> (bool, Option<Item>) {
+        let shown = self.ui.shown(&self.me.answers(a.shared, a.state));
+        let scale = self.ui.scale() as f32;
+        let [x, y] = at.map(|v| (v / scale) as i32);
+        let item = shown.items.iter().rev().find(|i| i.at.contains(x, y) && i.is_live()).cloned();
+        let page = at[0] < self.ui.panel_width() as f32 || shown.window.is_some_and(|w| w.contains(x, y));
+        (page || item.is_some(), item)
+    }
+
+    fn begin_drag(&mut self, a: Around) {
+        self.move_pointer(a);
+        let (over, item) = self.item(a);
+        self.held = match item {
+            _ if !over => {
+                let land = self.touch || a.shared.options.drag == Drag::Land;
+                Some(Held::Map { last: self.pointer, origin: self.pointer, land })
+            }
+            Some(Item { kind: Kind::List { .. }, .. }) if self.touch => Some(Held::List { y: self.pointer.1 }),
+            _ if self.touch => {
+                self.feed(a, Event::Pressed(Button::Left));
+                Some(Held::Page(Button::Left))
+            }
+            _ => None,
+        };
+    }
+
+    /// Presses a control of the page that is open. `false`: there is none.
+    fn press_act(&mut self, a: Around, wanted: impl Fn(&Act) -> bool) -> bool {
+        let shown = self.ui.shown(&self.me.answers(a.shared, a.state));
+        let Some(item) = shown.items.iter().find(|i| i.is_live() && wanted(&i.act)) else { return false };
+        let (x, y) = item.at.center();
+        let k = self.ui.scale() as f32;
+        self.feed(a, Event::Moved { x: (x as f32 + 0.5) * k, y: (y as f32 + 0.5) * k });
+        self.feed(a, Event::Pressed(Button::Left));
+        self.feed(a, Event::Released(Button::Left));
+        self.move_pointer(a);
+        true
+    }
+
+    /// Chooses a building to place, by its button in the building menus.
+    /// `false`: this people does not have it.
+    pub fn choose_house(&mut self, a: Around, house: wusel_ui_s3::kinds::House) -> bool {
+        for menu in 0..4 {
+            self.ui.show(Page::Build(menu));
+            // In small views a menu may be folded into several pages.
+            for _ in 0..8 {
+                if self.press_act(a, |act| *act == Act::Mode(Aim::Build(house))) {
+                    return true;
+                }
+                if !self.ui.is_small() || self.ui.page() != Some(Page::Build(menu)) {
+                    break;
+                }
+                self.feed(a, Event::Key(Key::Next));
+            }
+        }
+        self.ui.close_all();
+        false
+    }
+
+    /// After all input of a frame: a controller goes on inside a page that was
+    /// opened with the pointer.
+    pub fn settle_focus(&mut self, a: Around) {
+        let steps = self.contexts(a.shared).first() == Some(&Context::Menu);
+        if std::mem::take(&mut self.focus) && steps {
+            self.feed(a, Event::Focus(Way::Down));
+        }
+    }
+
+    pub fn tick(&mut self, a: Around) {
+        let clock = a.shared.clock;
+        self.me.selection.refresh(a.state, self.me.seat.player);
+        self.me.find_home(a.state);
+        let gone = self.me.until.iter().take_while(|&&t| t <= clock).count();
+        self.me.until.drain(..gone);
+        self.me.chat.drain(..gone);
+        self.sent.retain(|s| s.1 + SENT > clock);
+        let game = self.me.answers(a.shared, a.state);
+        let actions = self.ui.tick(&game, (clock * 1000.0) as u64);
+        self.todo.extend(actions);
+    }
+
+    // --- Selecting ---
+
+    /// Units the player can order about.
+    fn is_own(&self, m: &Movable) -> bool {
+        Some(m.player) == self.me.seat.player && Class::of(m.kind).is_some() && m.visible && m.aboard.is_none()
+    }
+
+    fn own<'a>(&'a self, state: &'a State) -> impl Iterator<Item = &'a Movable> {
+        state.movables.iter().filter(|m| self.is_own(m))
+    }
+
+    /// Selects what is between two corners, or below the pointer if they are
+    /// the same. The view must show the picture of this seat.
+    pub fn select(&mut self, a: Around, from: [f32; 2], to: [f32; 2], how: Pick) {
+        let Some(player) = self.me.player(a.state) else { return };
+        if from != to {
+            let within = |i: usize, v: f32| (from[i].min(to[i])..=from[i].max(to[i])).contains(&v);
+            let inside = |m: &&Movable| {
+                // A little above the feet: where one expects somebody.
+                let [x, y] = self.screen(a.shared, m.pos);
+                within(0, x) && within(1, y - 8.0 * self.me.eye.enlargement())
+            };
+            let ids = self.own(a.state).filter(inside).map(|m| m.id).collect();
+            self.me.selection.choose(a.state, ids, how == Pick::Add);
+            return;
+        }
+        let Some(id) = self.unit_at(a, to) else {
+            let building = a.shared.viewers[self.me.viewer].view.building_at(to).map(BuildingId);
+            let own = building.filter(|&id| a.state.buildings.get(id).is_some_and(|b| b.player == player));
+            match own {
+                Some(id) => self.me.selection.choose_building(id),
+                None if how == Pick::Add => {}
+                None => self.me.selection.clear(),
+            }
+            return;
+        };
+        let ids = match how {
+            Pick::Only => vec![id],
+            Pick::Add if self.me.selection.has_movable(id) => {
+                let rest = self.me.selection.movables().iter().copied().filter(|&m| m != id).collect();
+                return self.me.selection.choose(a.state, rest, false);
+            }
+            Pick::Add => return self.me.selection.choose(a.state, vec![id], true),
+            Pick::SameKind => near(a.state, player, id, NEARBY, true),
+            Pick::AllNear => near(a.state, player, id, NEARBY, false),
+        };
+        self.me.selection.choose(a.state, ids, false);
+    }
+
+    /// The own unit below a place of the view. Fingers and sticks need not hit
+    /// it exactly.
+    fn unit_at(&self, a: Around, at: [f32; 2]) -> Option<MovableId> {
+        let find = |id: u32| a.state.movables.get(MovableId(id)).filter(|m| self.is_own(m)).map(|m| m.id);
+        let is_own = |t: &Thing| matches!(t, Thing::Settler(id) | Thing::Ship(id) if find(*id).is_some());
+        let view = &a.shared.viewers[self.me.viewer].view;
+        if let Some(Thing::Settler(id) | Thing::Ship(id)) = view.thing_at(at, is_own) {
+            return find(id);
+        }
+        let reach = if self.touch || matches!(self.hints, Hints::Pad(_)) { ROUGHLY } else { ROUGHLY / 3.0 };
+        let reach = reach * self.me.eye.enlargement().max(1.0);
+        let away = |m: &Movable| {
+            let [x, y] = self.screen(a.shared, m.pos);
+            ((x - at[0]).powi(2) + (y - 9.0 * self.me.eye.enlargement() - at[1]).powi(2)).sqrt()
+        };
+        let near = self.own(a.state).map(|m| (away(m), m.id)).filter(|n| n.0 <= reach);
+        let nearest = near.min_by(|a, b| a.0.total_cmp(&b.0));
+        // A house that is hit is meant, not somebody beside it.
+        nearest.filter(|_| view.building_at(at).is_none()).map(|n| n.1)
+    }
+
+    /// All soldiers in the view; if these are selected already, all there are.
+    fn choose_soldiers(&mut self, a: Around) {
+        let soldiers = |all: bool| -> Vec<MovableId> {
+            let own = self.own(a.state).filter(|m| m.kind.is_soldier());
+            own.filter(|m| all || self.in_view(a.shared, m.pos)).map(|m| m.id).collect()
+        };
+        let mut ids = soldiers(false);
+        if ids.is_empty() || ids == self.me.selection.movables() {
+            ids = soldiers(true);
+        }
+        self.me.selection.choose(a.state, ids, false);
+    }
+
+    /// The next one like the one that is selected, wherever it is.
+    fn choose_next(&mut self, a: Around) {
+        if let Some(id) = self.me.selection.building() {
+            self.todo.push(Action::NextBuilding(id.0 as u64));
+            return;
+        }
+        let Some(first) = self.me.selection.movables().first().and_then(|&id| a.state.movables.get(id)) else { return };
+        let ids: Vec<MovableId> = self.own(a.state).filter(|m| m.kind == first.kind).map(|m| m.id).collect();
+        let next = ids.iter().copied().filter(|&id| id > first.id).min().or_else(|| ids.iter().copied().min());
+        self.choose_and_go(a, next);
+    }
+
+    pub fn choose_and_go(&mut self, a: Around, id: Option<MovableId>) {
+        let Some(m) = id.and_then(|id| a.state.movables.get(id)) else { return };
+        self.me.selection.choose(a.state, vec![m.id], false);
+        let at = names::point(m.pos);
+        self.me.eye.jump((at.x, at.y));
+    }
+
+    pub fn choose_group(&mut self, a: Around, number: u8, go: bool) {
+        let ids = self.me.selection.group(number).to_vec();
+        if ids.is_empty() {
+            return;
+        }
+        self.group = number;
+        let there = middle(a.state, &ids).filter(|_| go).map(names::point);
+        self.me.selection.choose(a.state, ids, false);
+        if let Some(at) = there {
+            self.me.eye.jump((at.x, at.y));
+        }
+    }
+
+    /// `by`: how many further, going round.
+    fn next_group(&mut self, a: Around, by: u8) {
+        let mut number = self.group.max(1);
+        for _ in 0..GROUPS {
+            number = (number - 1 + by) % GROUPS as u8 + 1;
+            if !self.me.selection.group(number).is_empty() {
+                return self.choose_group(a, number, true);
+            }
+        }
+    }
+
+    /// The selected ones become the first group that is free.
+    fn keep_group(&mut self) {
+        let free = (1..=GROUPS as u8).find(|&n| self.me.selection.group(n).is_empty());
+        let number = free.unwrap_or(GROUPS as u8);
+        self.group = number;
+        self.todo.push(Action::SetGroup(number));
+    }
+
+    /// Chooses the work area of the selected building, by the button on its
+    /// page.
+    fn choose_area(&mut self, a: Around) {
+        if self.me.selection.building().is_none() {
+            return;
+        }
+        if self.ui.page() != Some(Page::Selected) {
+            self.ui.show(Page::Selected);
+        }
+        if !self.press_act(a, |act| matches!(act, Act::Mode(Aim::WorkArea(_)))) && self.ui.is_small() {
+            self.ui.close();
+        }
+    }
+
+    fn stop_work(&mut self, a: Around) {
+        let building = self.me.selection.building().and_then(|id| a.state.buildings.get(id));
+        let Some(b) = building.filter(|b| b.priorities().contains(&wusel_s3::kinds::Priority::Stopped)) else { return };
+        let stopped = b.priority == wusel_s3::kinds::Priority::Stopped;
+        let work = if stopped { Work::Normal } else { Work::Stopped };
+        self.todo.push(Action::SetWork { building: b.id.0 as u64, work });
+    }
+
+    /// Units of a kind for the pages about specialists.
+    pub fn choose_kind(&mut self, a: Around, kind: wusel_s3::kinds::MovableKind, reach: wusel_ui_s3::game::Reach) {
+        use wusel_ui_s3::game::Reach;
+        let all = self.own(a.state).filter(|m| m.kind == kind || m.kind.arm().is_some() && m.kind.arm() == kind.arm());
+        match reach {
+            Reach::All => {
+                let ids = all.map(|m| m.id).collect();
+                self.me.selection.choose(a.state, ids, false);
+            }
+            Reach::Visible => {
+                let ids = all.filter(|m| self.in_view(a.shared, m.pos)).map(|m| m.id).collect();
+                self.me.selection.choose(a.state, ids, false);
+            }
+            Reach::One => {
+                let ids: Vec<MovableId> = all.map(|m| m.id).collect();
+                let last = self.me.selection.movables().first().copied();
+                let next = ids.iter().copied().filter(|&id| Some(id) > last).min();
+                self.choose_and_go(a, next.or_else(|| ids.iter().copied().min()));
+            }
+        }
+    }
+
+    /// Whether the player sees a place in their view, for sounds.
+    pub fn sees(&self, shared: &Shared, p: Pos) -> bool {
+        let (x, y) = p.xy();
+        self.land(shared).fog(x, y) >= VISIBLE
+    }
+}
+
+const SPEEDS: [f32; 7] = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0];
+
+/// The next speed.
+pub fn speed(now: f32, faster: bool) -> f32 {
+    let next = match faster {
+        true => SPEEDS.into_iter().find(|&s| s > now * 1.01),
+        false => SPEEDS.into_iter().rev().find(|&s| s < now * 0.99),
+    };
+    next.unwrap_or(now)
+}

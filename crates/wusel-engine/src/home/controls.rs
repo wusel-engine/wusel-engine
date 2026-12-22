@@ -65,6 +65,17 @@ impl Set {
         Self { tag: "s2", group: "keys-s2", bindings, actions: keys.actions, lines }
     }
 
+    fn s3(changes: &Controls) -> Self {
+        use wusel_play_s3::options::PadStyle;
+        let mut keys = wusel_play_s3::keys::Keys::default();
+        keys.changes = changes.clone();
+        let on = |key: &str| options::value(key) != 0;
+        let pad = if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse };
+        let bindings = keys.bindings(pad, on("more_keys"), false);
+        let lines = keys.actions.list().iter().filter(|i| i.context == Context::Match && keys.has(i.action)).cloned().collect();
+        Self { tag: "s3", group: "keys-s3", bindings, actions: keys.actions, lines }
+    }
+
     fn control(&self, info: &ActionInfo, labels: &Labels, pad: PadKind) -> Control {
         let all = self.bindings.chords(info.context, info.action);
         let of = |slot| all.iter().filter(|c| Slot::of(c) == slot).map(|c| icon::icons(c, labels, &|_| None)).collect();
@@ -112,6 +123,9 @@ impl Keys {
         self.sets = vec![Set::pages(&self.changes)];
         if files::folder(GameId::S2).is_some() {
             self.sets.push(Set::s2(&self.changes));
+        }
+        if files::folder(GameId::S3).is_some() {
+            self.sets.push(Set::s3(&self.changes));
         }
     }
 

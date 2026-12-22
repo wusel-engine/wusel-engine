@@ -112,6 +112,8 @@ fn shared_or_personal() {
         "window_comfort",
         "quick_orders",
         "road_preview",
+        "placement_preview",
+        "more_keys",
         "explain_refusals",
         "edge_scroll",
         "drag_land",

@@ -10,6 +10,15 @@ use wusel_input::action::Actions;
 const S2: [&str; 10] =
     ["last_place", "main_menu", "names", "productivity", "speed", "keyboard", "music", "quit", "bar", "settings"];
 
+/// The same of The Settlers III, from `wusel-play-s3`.
+const S3: [&str; 26] = [
+    "select_kind", "select_near", "straight", "patrol", "wounded", "keep_group",
+    "last_place", "bar", "louder", "quieter", "settings", "panel_small",
+    "panel_medium", "panel_large", "build_resources", "build_food", "build_military", "build_others",
+    "stock", "tools", "shares", "transport", "population", "professions",
+    "soldiers", "production",
+];
+
 /// Letters a name may have beside its keys. A Chinese one is as wide as two.
 const NAME: usize = 28;
 
@@ -30,9 +39,12 @@ fn wanted() -> BTreeMap<String, String> {
         // two actions with one key would show the same text
         assert!(out.insert(i.text_key(), list.to_string()).is_none(), "{} stands for two things", i.text_key());
     }
-    for id in S2 {
-        let key = format!("action-match-s2-{}", id.replace('_', "-"));
-        assert!(out.insert(key, "match".into()).is_none(), "{id}");
+    for (game, ids) in [("s2", &S2[..]), ("s3", &S3[..])] {
+        for id in ids {
+            let key = format!("action-match-{game}-{}", id.replace('_', "-"));
+            // each game has a list of its own
+            assert!(out.insert(key, format!("match {game}")).is_none(), "{id}");
+        }
     }
     out
 }
@@ -82,11 +94,17 @@ fn names_are_short() {
 fn no_two_actions_of_a_list_have_the_same_name() {
     let wanted = wanted();
     let mut twice = Vec::new();
-    for (language, file) in TEXTS {
+    for ((language, file), game) in TEXTS.iter().flat_map(|t| ["s2", "s3"].map(|g| (t, g))) {
         let mut names = BTreeMap::new();
         for (key, text) in lines(file) {
-            if let Some(other) = names.insert((wanted.get(key), text.to_lowercase()), key) {
-                twice.push(format!("{language}: {other} and {key}: {text}"));
+            let Some(list) = wanted.get(key) else { continue };
+            let list = match list.split_once(' ') {
+                Some((_, other)) if other != game => continue,
+                Some((all, _)) => all,
+                None => list,
+            };
+            if let Some(other) = names.insert((list, text.to_lowercase()), key) {
+                twice.push(format!("{language}, {game}: {other} and {key}: {text}"));
             }
         }
     }
