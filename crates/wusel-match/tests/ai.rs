@@ -249,7 +249,8 @@ fn make(recipe: &str) -> Option<Arc<dyn Ai>> {
 fn a_recipe_travels_with_the_seat() {
     ai::set_maker(make);
     let ai = make("Anna:2").unwrap();
-    let anna = Computer { ai: "made-Anna".into(), level: 1, name: "Anna".into(), cheats: vec![], recipe: ai.recipe() };
+    let anna = Computer::of(&*ai, 1);
+    assert_eq!((anna.ai.as_str(), anna.name.as_str(), anna.level, anna.recipe.as_str()), ("made-Anna", "Anna", 1, "Anna:2"));
     assert!(anna.is_possible());
     for bad in ["Anna", "Anna:x", "Berta:2"] {
         assert!(!Computer { recipe: bad.into(), ..anna.clone() }.is_possible(), "{bad}");
