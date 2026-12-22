@@ -77,7 +77,7 @@ fn plays(mission: &Mission) {
         });
         assert_eq!(first, second, "{name}");
         assert_eq!(state.diary(), loaded.diary(), "{name}");
-        // Nobody has soldiers who leave the house yet, so nobody has won or lost.
+        // Nobody attacks and nobody builds towards the gate, so nobody has won or lost.
         assert_eq!(state.mission.as_ref().unwrap().outcome, Outcome::Open, "{name}");
         let events: Vec<_> = state.mission.as_ref().unwrap().history.iter().map(|&(id, frame)| (id, frame)).collect();
         println!("{name}: events {events:?}, {} left out", economies[0].left_out.len());
