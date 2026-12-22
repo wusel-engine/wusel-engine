@@ -225,6 +225,7 @@ action-match-s3-last-place = К прошлому месту
 action-match-s3-bar = К панели и обратно
 action-match-s3-louder = Громче
 action-match-s3-quieter = Тише
+action-match-s3-skip-minute = На минуту вперёд
 action-match-s3-settings = Настройки
 action-match-s3-panel-small = Малая панель
 action-match-s3-panel-medium = Средняя панель

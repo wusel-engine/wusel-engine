@@ -125,7 +125,7 @@ impl Desk<'_> {
             Action::Do(task) => self.task(*task),
             Action::Unload(id) => one(Command::Unload { ferries: vec![MovableId(*id as u32)] }),
             Action::Set(setting, value) => self.set(*setting, *value),
-            // The rules have no minutes to skip, and promote at once.
+            // The rules promote at once.
             _ => Vec::new(),
         }
     }

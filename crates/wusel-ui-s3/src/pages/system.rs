@@ -95,10 +95,15 @@ pub fn players(cx: &Ctx) -> Sheet {
     s
 }
 
-/// Players' colours that are too dark for the dark cloth are drawn lighter.
+/// Players' colours that are too dark for the dark cloth are drawn lighter: blue needs more of it
+/// than red, which looks brighter to people.
 pub fn readable(c: Color) -> Color {
-    let sum: u32 = c.iter().map(|v| *v as u32).sum();
-    if sum >= 330 { c } else { c.map(|v| (v as u32 + (330 - sum) / 3 + 20).min(255) as u8) }
+    let light = |c: Color| {
+        let part = |v: u8| (v as f32 / 255.0).powf(2.2);
+        0.2126 * part(c[0]) + 0.7152 * part(c[1]) + 0.0722 * part(c[2])
+    };
+    let mixed = (0..=20u32).map(|white| c.map(|v| (v as u32 + (255 - v as u32) * white / 20) as u8));
+    mixed.into_iter().find(|c| light(*c) >= 0.22).unwrap_or(c)
 }
 
 pub fn system(cx: &Ctx) -> Sheet {

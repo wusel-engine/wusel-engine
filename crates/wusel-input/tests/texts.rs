@@ -11,9 +11,9 @@ const S2: [&str; 10] =
     ["last_place", "main_menu", "names", "productivity", "speed", "keyboard", "music", "quit", "bar", "settings"];
 
 /// The same of The Settlers III, from `wusel-play-s3`.
-const S3: [&str; 26] = [
+const S3: [&str; 27] = [
     "select_kind", "select_near", "straight", "patrol", "wounded", "keep_group",
-    "last_place", "bar", "louder", "quieter", "settings", "panel_small",
+    "last_place", "bar", "louder", "quieter", "skip_minute", "settings", "panel_small",
     "panel_medium", "panel_large", "build_resources", "build_food", "build_military", "build_others",
     "stock", "tools", "shares", "transport", "population", "professions",
     "soldiers", "production",

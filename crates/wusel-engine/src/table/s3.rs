@@ -145,6 +145,7 @@ impl Screen {
             }
             s3::Out::Pause(on) => Out::Pause(on),
             s3::Out::Speed(speed) => Out::Speed(speed),
+            s3::Out::SkipMinute => Out::Skip(60_000.0),
             s3::Out::Save(name) => Out::Save(name.unwrap_or_default()),
             s3::Out::Load(name) => {
                 let list = &self.table.client().saves;

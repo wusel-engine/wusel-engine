@@ -6,8 +6,9 @@
 use std::path::PathBuf;
 use wusel_formats_s3::contents::ui::player_color;
 use wusel_gpu::Gpu;
-use wusel_input::device::{EventKind, MOUSE, MouseButton, PadAxis, PadButton, TOUCH, TouchPhase};
+use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton, PadAxis, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Found, Handle, Raw, Source, Unit};
+use wusel_input::key::Key;
 use wusel_play_s3::table::FRAME_MS;
 use wusel_play_s3::{Options, Out, Seat, Table, Who};
 use wusel_s3::command::Command;
@@ -180,6 +181,16 @@ impl Desk {
             self.mouse((from.0 + (to.0 - from.0) * part, from.1 + (to.1 - from.1) * part));
         }
         self.button(MouseButton::Left, false);
+    }
+
+    // --- Keyboard ---
+
+    /// A key without a letter.
+    pub fn key(&mut self, key: Key) {
+        for down in [true, false] {
+            self.table.input.devices.window(KEYBOARD, EventKind::Key { key, ch: None, down, repeat: false });
+            self.frame();
+        }
     }
 
     // --- Fingers ---

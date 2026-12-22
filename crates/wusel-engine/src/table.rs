@@ -14,6 +14,7 @@ use crate::session::Session;
 use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_play_s2::table::WorldView;
@@ -39,6 +40,8 @@ pub enum Out {
     Pause(bool),
     /// Times normal.
     Speed(f32),
+    /// So many milliseconds of the match as fast as possible.
+    Skip(f32),
     Save(String),
     Load(PathBuf),
     /// The client's own settings screen.
@@ -149,6 +152,8 @@ pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match) -> Result<Bo
     }
 }
 
+/// Skipping time may take so long of each frame.
+const SKIPPING: Duration = Duration::from_millis(25);
 const NOBODY: Seat = Seat { player: None, name: String::new() };
 
 /// A match with the people at this screen.
@@ -163,6 +168,8 @@ pub struct Play {
     /// Milliseconds since the last tick.
     acc: f32,
     speed: f32,
+    /// Milliseconds of the match that are to pass as fast as possible.
+    skip: f32,
     paused: bool,
     /// Chat lines shown so far.
     said: usize,
@@ -190,7 +197,7 @@ impl Play {
         let backdrop = Backdrop::of(format, session.running(), texture_set);
         let (title, replay, autosave) = (title.to_owned(), None, None);
         let mut play = Self {
-            session, seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, paused: false, said: 0, resyncs: 0, banner: None, title, mission: None, replay,
+            session, seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, skip: 0.0, paused: false, said: 0, resyncs: 0, banner: None, title, mission: None, replay,
             autosave,
         };
         play.tell_mode();
@@ -295,7 +302,21 @@ impl Play {
 
     /// The match alone, while nothing is drawn.
     pub fn advance(&mut self, ms: f32) {
-        let ms = if self.paused { 0.0 } else { ms * self.speed };
+        let until = Instant::now() + SKIPPING;
+        self.pass(if self.paused { 0.0 } else { ms * self.speed });
+        let tick = self.session.running().tick_ms() as f32;
+        while self.skip > 0.0 && Instant::now() < until {
+            self.skip -= tick;
+            self.pass(tick);
+        }
+        self.autosave();
+        if self.session.resyncs() != self.resyncs {
+            self.resyncs = self.session.resyncs();
+            self.table.reset(self.session.running());
+        }
+    }
+
+    fn pass(&mut self, ms: f32) {
         let (rec, backdrop) = (&mut self.replay, &mut self.backdrop);
         self.session.advance_with(ms, &mut self.acc, |m, orders| {
             if let Some(b) = backdrop {
@@ -307,11 +328,6 @@ impl Play {
         });
         if let Some(r) = &mut self.replay {
             self.session.serve_spectators(r);
-        }
-        self.autosave();
-        if self.session.resyncs() != self.resyncs {
-            self.resyncs = self.session.resyncs();
-            self.table.reset(self.session.running());
         }
     }
 
@@ -351,7 +367,11 @@ impl Play {
                     self.speed = speed.clamp(0.25, 16.0);
                     self.tell_mode();
                 }
-                Out::Speed(_) => {}
+                Out::Skip(ms) if !self.session.is_multiplayer() => {
+                    self.pause(false);
+                    self.skip += ms;
+                }
+                Out::Speed(_) | Out::Skip(_) => {}
                 other => left.push(other),
             }
         }
@@ -392,7 +412,7 @@ impl Play {
                 self.session.toggle_pause();
             }
         } else {
-            self.paused = on;
+            (self.paused, self.skip) = (on, if on { 0.0 } else { self.skip });
         }
         self.tell_mode();
     }

@@ -225,6 +225,7 @@ action-match-s3-last-place = Volver al último lugar
 action-match-s3-bar = Al panel y de vuelta
 action-match-s3-louder = Más alto
 action-match-s3-quieter = Más bajo
+action-match-s3-skip-minute = Avanzar un minuto
 action-match-s3-settings = Ajustes
 action-match-s3-panel-small = Panel pequeño
 action-match-s3-panel-medium = Panel mediano

@@ -585,6 +585,9 @@ impl Table {
     /// Something for the rules.
     fn order(&mut self, state: &State, i: usize, action: Action) {
         use Action::*;
+        if action == SkipMinute {
+            return self.out.push(Out::SkipMinute);
+        }
         let Some(player) = self.places[i].me.player(state) else { return };
         let language = self.shared.options.language;
         let at = match &action {
@@ -634,7 +637,7 @@ impl Table {
         if commands.is_empty() {
             let word = match action {
                 Miracle { .. } => Word::NoPriest,
-                CancelPromotion | SkipMinute => Word::NotInRules,
+                CancelPromotion => Word::NotInRules,
                 _ => return,
             };
             return self.refuse(i, word.get(language));

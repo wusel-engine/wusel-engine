@@ -225,6 +225,7 @@ action-match-s3-last-place = Retour au dernier endroit
 action-match-s3-bar = Vers le panneau et retour
 action-match-s3-louder = Plus fort
 action-match-s3-quieter = Moins fort
+action-match-s3-skip-minute = Avancer d’une minute
 action-match-s3-settings = Réglages
 action-match-s3-panel-small = Petit panneau
 action-match-s3-panel-medium = Panneau moyen

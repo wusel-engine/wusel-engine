@@ -2038,7 +2038,7 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             r.table = None;
             return show_menu(r, el, None, outcome);
         }
-        table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) => return,
+        table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
     };
     match result {
         Ok(text) => t.message(&text),

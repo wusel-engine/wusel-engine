@@ -16,6 +16,8 @@ pub enum Out {
     Pause(bool),
     /// Times the normal speed.
     Speed(f32),
+    /// The next minute at once. Only when nobody else plays along.
+    SkipMinute,
     /// The name the player chose; nothing: the client finds one.
     Save(Option<String>),
     /// One of the names in [`crate::ClientInfo::saves`].

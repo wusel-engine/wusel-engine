@@ -7,8 +7,8 @@ mod common;
 
 use common::*;
 use wusel_input::device::{MouseButton, PadButton, TouchPhase};
-use wusel_play_s3::Options;
-use wusel_play_s3::trial;
+use wusel_input::key::Key;
+use wusel_play_s3::{Mode as Time, Options, Out, trial};
 use wusel_s3::arena::MovableId;
 use wusel_s3::command::Command;
 use wusel_s3::geo::{Pos, rings};
@@ -366,4 +366,15 @@ fn a_specialist_works() {
     let task = Act::Game(wusel_ui_s3::game::Action::Do(wusel_ui_s3::game::Task::TakeLand));
     desk.click(desk.at_control(0, |a| *a == task));
     assert!(desk.orders.contains(&(0, Command::Work { movables: vec![who], at: None })), "{:?}", desk.orders);
+}
+
+/// Whoever plays alone can skip a minute.
+#[test]
+fn a_minute_ahead() {
+    let Some(mut desk) = desk(&[Some(0)], Options::vanilla(), (1280, 900)) else { return };
+    for network in [true, false] {
+        desk.table.mode(Time { network, ..Time::default() });
+        desk.key(Key::F9);
+        assert_eq!(desk.outs.contains(&Out::SkipMinute), !network, "{:?}", desk.outs);
+    }
 }

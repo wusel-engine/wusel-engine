@@ -225,6 +225,7 @@ action-match-s3-last-place = 回到上一个地点
 action-match-s3-bar = 切换到面板或返回
 action-match-s3-louder = 提高音量
 action-match-s3-quieter = 降低音量
+action-match-s3-skip-minute = 快进一分钟
 action-match-s3-settings = 设置
 action-match-s3-panel-small = 小面板
 action-match-s3-panel-medium = 中面板

@@ -33,6 +33,8 @@ pub enum Own {
     Bar,
     Louder,
     Quieter,
+    /// The next minute at once.
+    SkipMinute,
     Settings,
     /// The panel as at the original's three sizes of the screen.
     Panel(u8),
@@ -40,7 +42,7 @@ pub enum Own {
     Page(u8, u8),
 }
 
-const OWN: [(Own, &str, &str, Use); 26] = [
+const OWN: [(Own, &str, &str, Use); 27] = [
     (Own::SelectKind, "s3_select_kind", "Select all of a kind", Use::Hold),
     (Own::SelectNear, "s3_select_near", "Select everybody nearby", Use::Hold),
     (Own::Straight, "s3_straight", "Go there without fighting", Use::Press),
@@ -51,6 +53,7 @@ const OWN: [(Own, &str, &str, Use); 26] = [
     (Own::Bar, "s3_bar", "To the panel and back", Use::Press),
     (Own::Louder, "s3_louder", "Louder", Use::Press),
     (Own::Quieter, "s3_quieter", "Quieter", Use::Press),
+    (Own::SkipMinute, "s3_skip_minute", "One minute ahead", Use::Press),
     (Own::Settings, "s3_settings", "Settings", Use::Press),
     (Own::Panel(0), "s3_panel_small", "Small panel", Use::Press),
     (Own::Panel(1), "s3_panel_medium", "Medium panel", Use::Press),
@@ -132,6 +135,7 @@ const TABLE: &[Line] = {
         (A(Chat), "F5, Enter, NumpadEnter", "", None, "", ""),
         (A(TeamChat), "F6", "Shift+Enter", None, "", ""),
         (A(QuickSave), "", "Ctrl+'s'", None, "", ""),
+        (O(Own::SkipMinute), "F9", "", None, "PadRightTrigger+PadMenu", ""),
         (O(Own::Settings), "", "F11", None, "", ""),
         (O(Own::Panel(0)), "F1", "", None, "", ""),
         (O(Own::Panel(1)), "F2", "", None, "", ""),
@@ -238,6 +242,7 @@ impl Keys {
                 Own::Wounded => Key::Wounded,
                 Own::Bar => Key::Bar,
                 Own::Louder => Key::Louder,
+                Own::SkipMinute => Key::SkipMinute,
                 Own::Quieter => Key::Quieter,
                 Own::Panel(n) => Key::PanelSize(n),
                 _ => return None,

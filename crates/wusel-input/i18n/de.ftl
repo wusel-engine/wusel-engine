@@ -225,6 +225,7 @@ action-match-s3-last-place = Zurück zum letzten Ort
 action-match-s3-bar = Zur Leiste und zurück
 action-match-s3-louder = Lauter
 action-match-s3-quieter = Leiser
+action-match-s3-skip-minute = Eine Minute weiter
 action-match-s3-settings = Einstellungen
 action-match-s3-panel-small = Kleine Leiste
 action-match-s3-panel-medium = Mittlere Leiste

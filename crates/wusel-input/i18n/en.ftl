@@ -225,6 +225,7 @@ action-match-s3-last-place = Back to the last place
 action-match-s3-bar = To the panel and back
 action-match-s3-louder = Louder
 action-match-s3-quieter = Quieter
+action-match-s3-skip-minute = One minute ahead
 action-match-s3-settings = Settings
 action-match-s3-panel-small = Small panel
 action-match-s3-panel-medium = Medium panel

@@ -364,7 +364,7 @@ impl ui::Game for Answers<'_> {
     fn status(&self) -> ui::Status {
         ui::Status {
             paused: self.mode.paused,
-            alone: false,
+            alone: !self.mode.network,
             can_save: self.client.can_save,
             time: self.state.now / 1000,
             left: self.client.left,
