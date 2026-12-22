@@ -127,6 +127,8 @@ pub const LEVELS: [Level; 4] = [
     },
 ];
 
+pub(crate) const EASY: &Level = &LEVELS[1];
+
 /// Where it does better than the original. Without any of them it plays like that one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fixes {
@@ -149,8 +151,8 @@ pub struct Fixes {
     pub measured_building: bool,
     /// Lumberjacks and stonecutters come before houses, where most trees are, and one more of
     /// them whenever planks or stones run out. Looks for what keeps its smiths from making
-    /// weapons, see [`shortage`], and builds or orders that first; temples wait. The original
-    /// goes through its list, whatever happens.
+    /// weapons, see [`shortage`], and builds or orders that first; temples wait. Strong players
+    /// begin with what an easy one builds. The original goes through its list, whatever happens.
     pub quick_start: bool,
     /// Sends the nearest soldiers to where some are needed, not the farthest.
     pub nearest_first: bool,

@@ -5,7 +5,7 @@
 //! The original goes through its list, whatever happens in the meantime. When its miners have
 //! nothing to eat, or when all picks are gone before the first mine, it never gets any weapons.
 
-use super::{Mind, Scene};
+use super::{EASY, Mind, Scene};
 use std::collections::BTreeMap;
 use wusel_s3::building::Building;
 use wusel_s3::building::status::Idle;
@@ -17,6 +17,7 @@ use wusel_s3::state::State;
 
 /// With so many planks to spare there is enough for everything.
 const PLENTY: u32 = 12;
+const FISHERS_AT_ONCE: u32 = 3;
 /// Where nobody has caught a fish for so long there are none.
 const IN_VAIN: u32 = 240_000;
 
@@ -34,7 +35,9 @@ impl Mind {
     /// Whether more of a kind are needed, or something that those there are wait for.
     fn look_for_cause(&self, s: &Scene, kind: BuildingKind, kinds: &mut Vec<BuildingKind>) {
         let (c, r) = (s.census, s.v.reader());
-        if c.all[kind] > c.finished[kind] || kinds.contains(&kind) {
+        // a mine needs what several fishers catch
+        let sites = c.all[kind] - c.finished[kind];
+        if sites >= if kind == Fisher { FISHERS_AT_ONCE } else { 1 } || kinds.contains(&kind) {
             return;
         }
         let mut lacks = Vec::new();
@@ -51,6 +54,8 @@ impl Mind {
         if lacks.is_empty() {
             let most = match kind {
                 _ if self.level().like_enemies => 1,
+                // many smiths only when there is iron for them
+                Weaponsmith if c.finished[IronMelt] <= c.all[kind] => EASY.smiths.of(self.counts[kind]),
                 Weaponsmith => self.level().smiths.of(self.counts[kind]),
                 _ => self.counts[kind].max(2),
             };
@@ -82,7 +87,17 @@ impl Mind {
             GoldMine | GemsMine => is_short,
             _ => false,
         };
-        self.fixes.quick_start && (is_waste || is_for_mana && is_short && c.offered(Good::Plank) < PLENTY)
+        let is_too_early = is_for_mana && is_short && c.offered(Good::Plank) < PLENTY;
+        self.fixes.quick_start && (is_waste || is_too_early || self.is_idle(s, kind))
+    }
+
+    /// Half of those there are have nothing to work on, so another one would not help.
+    fn is_idle(&self, s: &Scene, kind: BuildingKind) -> bool {
+        let r = s.v.reader();
+        let waits = |b: &&Building| matches!(r.why_idle(b.id), Some(Idle::NoGoods(_) | Idle::NothingFound));
+        let idle = s.census.of(kind).filter(|b| b.is_finished()).filter(waits).count() as u32;
+        matches!(kind, Lumberjack | Sawmill | Stonecutter | Mill | Baker | IronMelt | Weaponsmith)
+            && 2 * idle > s.census.finished[kind]
     }
 
     /// The miners of coal or iron have nothing to eat.

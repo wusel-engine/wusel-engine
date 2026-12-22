@@ -10,7 +10,7 @@
 //! still missing is built next. It begins with what gives planks and stones. Then weapons, food
 //! and more building material follow, mixed so that all three are complete at the same time.
 
-use super::Level;
+use super::{EASY, Level};
 use super::plan::{PerKind, mana_building};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -36,6 +36,7 @@ impl Goods {
 }
 
 /// What the list depends on.
+#[derive(Clone, Copy)]
 pub struct Situation<'a> {
     pub people: People,
     pub level: &'a Level,
@@ -61,7 +62,29 @@ struct List<'a> {
 
 /// The buildings to have, the most urgent first, and how many stonecutters are left when the
 /// first stones are used up.
+///
+/// With `quick_start` a strong player begins like an easy one, and what only a strong one has
+/// follows when all that is there. All of it at once would cost it an hour: the material goes into
+/// workshops that have nothing to do, and food and iron come later than those of the easy player.
 pub fn buildings(s: &Situation) -> (Vec<BuildingKind>, u32) {
+    let (own, stonecutters) = whole_list(s);
+    if !s.quick_start || s.level.smiths.of(100) <= EASY.smiths.of(100) {
+        return (own, stonecutters);
+    }
+    let mut list = whole_list(&Situation { level: EASY, ..*s }).0;
+    let mut first = PerKind::default();
+    list.iter().for_each(|&kind| first[kind] += 1);
+    let mut count = PerKind::default();
+    for kind in own {
+        count[kind] += 1;
+        if count[kind] > first[kind] {
+            list.push(kind);
+        }
+    }
+    (list, stonecutters)
+}
+
+fn whole_list(s: &Situation) -> (Vec<BuildingKind>, u32) {
     let mut list = List { s, items: Vec::new(), count: PerKind::default() };
     list.push(Tower);
     list.first_buildings();
@@ -158,7 +181,7 @@ impl List<'_> {
         let (people, is_asian) = (self.s.people, self.s.people == People::Asian);
         if self.s.quick_start {
             self.add_all(&[LJ, SC, Sawmill, LJ, SC, LJ, FO, HOUSE, LJ]);
-            self.add_all(&[Fisher, CoalMine, IronMine, IronMelt, Toolsmith, Farm]);
+            self.add_all(&[Fisher, CoalMine, IronMine, IronMelt, Toolsmith, Fisher, Farm, Fisher]);
         }
         match self.s.goods {
             Goods::High if people == People::Egyptian => {
