@@ -28,7 +28,7 @@ fn parts(cell: &str) -> Option<(&str, u8)> {
 impl Menu {
     /// Tribes for a place; `None`: by chance.
     fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Option<Tribe>> {
-        std::iter::once(None).chain(s.tribes(n).into_iter().map(Some)).collect()
+        std::iter::once(None).chain(s.all_tribes(n).into_iter().map(Some)).collect()
     }
 
     fn team_choices(s: &Setup) -> Vec<u8> {
@@ -121,7 +121,7 @@ impl Menu {
         }
         match self.own_at(s, n) {
             Some(local) => self.wish(Wish::Tribe { local, tribe }),
-            None => self.change(|s| _ = s.set_tribe(n, tribe)),
+            None => self.change(|s| _ = s.give_tribe(n, tribe)),
         }
     }
 
@@ -297,7 +297,7 @@ impl Menu {
                     let tribe = self.tribe_choices(s, n).get(t).copied().flatten();
                     let here = tribe.is_none_or(|t| self.world.installed(tag(t.game)));
                     if here {
-                        self.change(|s| _ = s.set_tribe(n, tribe));
+                        self.change(|s| _ = s.give_tribe(n, tribe));
                     }
                 }
                 return false;

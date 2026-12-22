@@ -225,6 +225,11 @@ impl Menu {
         self.stack.last().copied().unwrap_or("")
     }
 
+    /// What an event has to name to reach what lies on top: a sheet, or else the page.
+    pub fn top(&self) -> Id {
+        self.sheets.last().map_or_else(|| id(self.page()), |s| s.id)
+    }
+
     /// Go to a page. One that is open already is gone back to.
     pub fn open(&mut self, ui: &mut Ui, kind: &str) {
         let Some(kind) = KINDS.into_iter().find(|k| *k == kind) else { return };

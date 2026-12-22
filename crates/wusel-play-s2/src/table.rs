@@ -4,7 +4,7 @@
 
 use crate::answers::ClientInfo;
 use crate::doing::{Act, Now};
-use crate::eyes;
+use crate::eyes::{self, Among};
 use crate::keys::Keys;
 use crate::layout;
 use crate::letters::{self, Words};
@@ -60,6 +60,18 @@ pub struct Beside {
     pub terrain: Terrain,
     /// All players of the match, in the state's order.
     pub who: Vec<Who>,
+    /// In a match with another game: that one's land. See [`Table::set_among`].
+    pub among: Option<Among>,
+}
+
+/// A seat's view of the world.
+#[derive(Clone, Copy, Debug)]
+pub struct WorldView {
+    /// x, y, width and height in the window.
+    pub area: [u32; 4],
+    /// In pixels of the land.
+    pub camera: Camera,
+    pub player: Option<u8>,
 }
 
 /// What the functions of a seat need. A macro because the borrow must not take
@@ -100,7 +112,7 @@ impl Table {
         seats: Vec<Seat>,
         options: Options,
     ) -> anyhow::Result<Self> {
-        let Beside { terrain, mut who } = world;
+        let Beside { terrain, mut who, among } = world;
         let mut options = options;
         let size = state.world.size();
         anyhow::ensure!(terrain.triangles.len() == size.count(), "the terrain is that of another map");
@@ -134,7 +146,8 @@ impl Table {
         let extras = options.quick_orders;
         let mut input = Input::new(Devices::simulated(), keys.bindings(options.pad, extras, false), false);
         input.actions = keys.actions.clone();
-        let shared = Shared::new(state, Setup { who, looks, colors, terrain, format, options, keys, look, texts });
+        let setup = Setup { who, looks, colors, terrain, format, options, keys, look, texts, among };
+        let shared = Shared::new(state, setup);
         let mut table = Self {
             shared,
             places: Vec::new(),
@@ -316,7 +329,14 @@ impl Table {
         let land = place.land(&self.shared);
         let of = |p: &wusel_s2::player::Player| [&p.warehouses, &p.military].into_iter().chain(p.usual.iter()).flatten().copied().collect::<Vec<_>>();
         let all = state.players.iter().flat_map(of);
-        all.map(|id| state.pos(id)).map(|p| land.place(p.x as i32, p.y as i32)).collect()
+        all.map(|id| state.pos(id)).map(|p| land.home(p.x, p.y)).map(|(x, y)| land.place(x, y)).collect()
+    }
+
+    /// Shows the first seat a place of the land.
+    pub fn show_place(&mut self, x: u16, y: u16) {
+        let Some(place) = self.places.first_mut() else { return };
+        let land = place.land(&self.shared);
+        place.eye.look_at(land, (x, y));
     }
 
     /// From now on the first seat's view is all there is, without an interface,
@@ -325,9 +345,58 @@ impl Table {
     pub fn show_land(&mut self, center: [f32; 2], zoom: f32) {
         self.shared.bare = true;
         let Some(place) = self.places.first_mut() else { return };
-        let size = place.land(&self.shared).size();
-        place.eye.center = [0, 1].map(|i| center[i].rem_euclid(size[i].max(1.0)));
+        // (another game around it has its own ideas of where the land ends)
+        let alone = self.shared.among.is_none();
+        place.eye.center = if alone { place.land(&self.shared).keep(center) } else { center };
         place.eye.zoom = zoom / place.ui.scale() as f32;
+    }
+
+    // --- A match with another game, on its land ---
+
+    /// What there is to know of the other game's land has changed.
+    pub fn set_among(&mut self, state: &State, among: Among) {
+        for viewer in &mut self.shared.viewers {
+            viewer.eyes.set_among(state, among.clone());
+        }
+        self.shared.among = Some(among);
+    }
+
+    /// Where the seats' views are in the window, and what they show: for
+    /// [`Self::render_among`].
+    pub fn views(&self) -> Vec<WorldView> {
+        let one = |p: &Place| WorldView {
+            area: [p.area.x, p.area.y, p.area.w, p.area.h],
+            camera: p.eye.camera(p.ui.scale()),
+            player: self.shared.viewers[p.viewer].player,
+        };
+        self.places.iter().map(one).collect()
+    }
+
+    /// Like [`Self::render`]; `others`: for each view the other game's part of the picture.
+    pub fn render_among(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+        state: &State,
+        others: &[&dyn view::Other],
+    ) {
+        self.render_with(gpu, target, size, state, others);
+    }
+
+    /// The first half of a picture of [`Self::show_land`], for a render pass of the other game.
+    pub fn prepare_land(&mut self, gpu: &Gpu, size: (u32, u32), state: &State) {
+        if size != self.size {
+            self.size = (size.0.max(1), size.1.max(1));
+            self.arrange();
+        }
+        let now = Now::new(state, self.part);
+        self.world(gpu, state, now, 0);
+    }
+
+    /// The second half: paints into the pass's viewport.
+    pub fn paint_land(&self, pass: &mut wgpu::RenderPass, other: &dyn view::Other) {
+        self.shared.viewers[self.places[0].viewer].view.paint_among(pass, other);
     }
 
     // --- Every picture ---
@@ -830,12 +899,23 @@ impl Table {
     /// Draws everything. `target` is the whole window of the size given to
     /// [`Self::frame`]; it is cleared first.
     pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), state: &State) {
+        self.render_with(gpu, target, size, state, &[]);
+    }
+
+    fn render_with(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+        state: &State,
+        others: &[&dyn view::Other],
+    ) {
         if size != self.size {
             self.size = (size.0.max(1), size.1.max(1));
             self.arrange();
         }
         let now = Now::new(state, self.part);
-        self.worlds(gpu, target, state, now);
+        self.worlds(gpu, target, state, now, others);
         if self.shared.bare {
             return;
         }
@@ -862,7 +942,7 @@ impl Table {
     /// The worlds of all seats' views. A view on the graphics card can hold one
     /// picture until it is sent, so people who play the same player wait for
     /// the next round; all others share one.
-    fn worlds(&mut self, gpu: &Gpu, target: &wgpu::TextureView, state: &State, now: Now) {
+    fn worlds(&mut self, gpu: &Gpu, target: &wgpu::TextureView, state: &State, now: Now, others: &[&dyn view::Other]) {
         let mut waiting: Vec<usize> = (0..self.places.len()).collect();
         let mut load = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
         loop {
@@ -878,7 +958,8 @@ impl Table {
                 for &i in &round {
                     let place = &self.places[i];
                     let crate::layout::Area { x, y, w, h } = place.area;
-                    paint(&mut pass, &self.shared.viewers[place.viewer], [x, y, w, h], self.size);
+                    let other = others.get(i).copied();
+                    paint(&mut pass, &self.shared.viewers[place.viewer], [x, y, w, h], self.size, other);
                 }
             }
             gpu.queue.submit([encoder.finish()]);
@@ -934,7 +1015,7 @@ impl Table {
         viewer.view.smooth = self.shared.options.smooth || camera.zoom.fract() != 0.0;
         viewer.view.prepare(gpu, (w, h), &viewer.eyes.scene, &camera);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        paint(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), viewer, at.area, self.size);
+        paint(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), viewer, at.area, self.size, None);
         gpu.queue.submit([encoder.finish()]);
     }
 
@@ -1146,7 +1227,13 @@ fn pass<'a>(
 }
 
 /// Draws what a viewer's view has prepared into a part of the target.
-fn paint(pass: &mut wgpu::RenderPass, viewer: &crate::shared::Viewer, [x, y, w, h]: [u32; 4], whole: (u32, u32)) {
+fn paint(
+    pass: &mut wgpu::RenderPass,
+    viewer: &crate::shared::Viewer,
+    [x, y, w, h]: [u32; 4],
+    whole: (u32, u32),
+    other: Option<&dyn view::Other>,
+) {
     // A window can be partly outside while the screen changes its size.
     let (right, bottom) = ((x + w).min(whole.0), (y + h).min(whole.1));
     if x >= right || y >= bottom || w == 0 || h == 0 {
@@ -1154,5 +1241,8 @@ fn paint(pass: &mut wgpu::RenderPass, viewer: &crate::shared::Viewer, [x, y, w, 
     }
     pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
     pass.set_scissor_rect(x, y, right - x, bottom - y);
-    viewer.view.paint(pass);
+    match other {
+        Some(other) => viewer.view.paint_among(pass, other),
+        None => viewer.view.paint(pass),
+    }
 }

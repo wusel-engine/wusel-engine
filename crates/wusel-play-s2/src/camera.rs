@@ -22,8 +22,8 @@ pub struct Eye {
 
 impl Eye {
     pub fn new(land: &Land, node: (u16, u16)) -> Self {
-        let center = land.place(node.0 as i32, node.1 as i32);
-        Self { center, zoom: 1.0, large: false, before: Vec::new() }
+        let (x, y) = land.home(node.0, node.1);
+        Self { center: land.place(x, y), zoom: 1.0, large: false, before: Vec::new() }
     }
 
     /// `scale`: pixels of the screen for one of the interface.
@@ -39,8 +39,7 @@ impl Eye {
     }
 
     fn wrap(&mut self, land: &Land) {
-        let size = land.size();
-        self.center = [0, 1].map(|i| self.center[i].rem_euclid(size[i].max(1.0)));
+        self.center = land.keep(self.center);
     }
 
     /// Shows a node in the middle.
@@ -54,7 +53,8 @@ impl Eye {
 
     /// The same without a way back, for holding the button on the small map.
     pub fn look_at(&mut self, land: &Land, (x, y): (u16, u16)) {
-        self.center = land.place(x as i32, y as i32);
+        let (x, y) = land.home(x, y);
+        self.center = land.place(x, y);
         self.wrap(land);
     }
 

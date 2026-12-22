@@ -484,14 +484,14 @@ impl Sprites {
         queue.write_buffer(&self.buffer, 0, data);
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass) {
-        if self.list.is_empty() {
+    pub fn draw(&self, pass: &mut wgpu::RenderPass, pictures: std::ops::Range<u32>) {
+        if pictures.is_empty() {
             return;
         }
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.bind, &[]);
         pass.set_vertex_buffer(0, self.buffer.slice(..));
-        pass.draw(0..4, 0..self.list.len() as u32);
+        pass.draw(0..4, pictures);
     }
 
     /// Bytes on the graphics card, for statistics.

@@ -6,7 +6,7 @@
 //! | Step | |
 //! |---|---|
 //! | `open <page>` | go there |
-//! | `press <id>`, `more <id>`, `choose <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu` |
+//! | `press <id>`, `close`, `more <id>`, `choose <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu`; it reaches what lies on top, `close` closes that |
 //! | `wait <seconds>` | |
 //! | `until <page>` | at most a minute |
 //! | `door` | wait until others can come in, and print the code |
@@ -14,11 +14,14 @@
 //! | `shot <file>` | |
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
-//! | `play <seconds> <file>` | wait for the match, let it run, take a picture |
+//! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture |
+//! | `save <name>` | what `play` has shown |
 
 use super::{Act, Home};
 use crate::gpu::Gpu;
-use crate::{shot, table};
+use crate::scene::Scene;
+use crate::session::Session;
+use crate::{online, savegame, shot, table};
 use anyhow::{Context, Result, bail, ensure};
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -30,22 +33,39 @@ use wusel_ui::ui::{Event, What};
 const FRAME: f32 = 1.0 / 60.0;
 const PATIENCE: Duration = Duration::from_secs(60);
 
+/// The match that `play` has shown.
+enum On {
+    Scene(Box<Scene>),
+    Table(Box<table::Play>),
+}
+
+impl On {
+    fn session(&self) -> &Session {
+        match self {
+            On::Scene(s) => &s.session,
+            On::Table(t) => &t.session,
+        }
+    }
+}
+
 pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let mut h = Home::new(&gpu, format, size, false)?;
     let mut begun = Vec::new();
+    let mut played = None;
     for step in script.split(';').map(str::trim).filter(|s| !s.is_empty()) {
         let (what, rest) = step.split_once(' ').unwrap_or((step, ""));
         let rest = rest.trim();
         let (first, second) = rest.split_once(' ').unwrap_or((rest, ""));
         let mut event = |name: &str, what: What| {
-            let e = Event { seat: 0, page: id(h.menu.page()), id: id(name), index: 0, what };
+            let e = Event { seat: 0, page: h.menu.top(), id: id(name), index: 0, what };
             h.menu.event(&mut h.ui, &e);
         };
         match what {
             "open" => h.open(rest),
             "press" => event(rest, What::Press),
+            "close" => event("", What::Back),
             "more" => event(rest, What::More),
             "choose" => event(first, What::Choose(second.parse()?)),
             "type" => {
@@ -90,24 +110,48 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         std::thread::sleep(Duration::from_millis(5));
                     }
                 }
-                let Some(Act::Begin(b)) = begun.pop() else { bail!("something else than a match") };
+                let b = match begun.pop() {
+                    Some(Act::Begin(b)) => *b,
+                    Some(Act::Load(path)) => super::window::saved(savegame::load(&path, online::rulebook(false)?)?, &path),
+                    _ => bail!("something else than a match"),
+                };
                 println!("begins: {:?}, seats {:?}, mission {:?}", b.title, b.seats, b.mission);
-                if !table::wanted(&b.session) {
-                    let mut scene = crate::scene::Scene::new(&gpu, format, b.session, b.texture_set, None, 1.0)?;
+                let seconds: f32 = first.parse()?;
+                let on = if table::wanted(&b.session) {
+                    let mut t = table::Play::new(&gpu, format, b.session, b.texture_set, &b.title, b.seats)?;
+                    let end = Instant::now() + Duration::from_secs_f32(seconds);
+                    while Instant::now() < end {
+                        t.frame(FRAME, size);
+                        std::thread::sleep(Duration::from_secs_f32(FRAME));
+                    }
+                    shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| t.render(&gpu, view, (w, x)))?;
+                    On::Table(Box::new(t))
+                } else {
+                    let mut scene = Scene::new(&gpu, format, b.session, b.texture_set, None, 1.0)?;
                     scene.init_flow(b.map.as_deref());
-                    println!("players {}, title {:?}", scene.session.running().players(), scene.flow.info.title);
+                    for _ in 0..(seconds / FRAME) as u32 {
+                        scene.advance(FRAME * 1000.0);
+                    }
                     shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| scene.render(&gpu, view, w, x))?;
-                    continue;
-                }
-                let mut t = table::Play::new(&gpu, format, b.session, &b.title, b.seats)?;
-                let end = Instant::now() + Duration::from_secs_f32(first.parse()?);
-                while Instant::now() < end {
-                    t.frame(FRAME, size);
-                    std::thread::sleep(Duration::from_secs_f32(FRAME));
-                }
-                let m = t.session.running();
-                println!("tick {}, players {}, computers {}", m.tick(), m.players(), (1..=m.players()).filter(|p| m.computer(*p).is_some()).count());
-                shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| t.render(&gpu, view, (w, x)))?;
+                    On::Scene(Box::new(scene))
+                };
+                let m = on.session().running();
+                let computers = (1..=m.players()).filter(|p| m.computer(*p).is_some()).count();
+                println!("tick {}, players {}, computers {computers}, player {}", m.tick(), m.players(), on.session().player());
+                played = Some(on);
+            }
+            "save" => {
+                let path = match played.as_mut().context("no match was played")? {
+                    On::Table(t) => t.save(rest)?,
+                    On::Scene(s) => {
+                        let path = savegame::path_of(rest, s.session.running());
+                        s.save(&path)?;
+                        path
+                    }
+                };
+                println!("saved: {}", path.display());
+                // (in a window the pages are made anew after a match)
+                h.menu.world.saves = super::gather::saves(&[]);
             }
             _ => bail!("no such step: {step}"),
         }
@@ -156,7 +200,7 @@ fn frames(h: &mut Home, size: (u32, u32), begun: &mut Vec<Act>, done: impl Fn(&H
     let mut still = 0;
     while still < 40 && begun.is_empty() {
         ensure!(started.elapsed() < PATIENCE, "page {}: nothing comes of it", h.menu.page());
-        begun.extend(h.frame(FRAME, size).into_iter().filter(|a| matches!(a, Act::Begin(_))));
+        begun.extend(h.frame(FRAME, size).into_iter().filter(|a| matches!(a, Act::Begin(_) | Act::Load(_))));
         let clock = h.clock;
         h.ui.paint(clock);
         still = if still > 0 || done(h) { still + 1 } else { 0 };

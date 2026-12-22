@@ -277,6 +277,14 @@ impl Batch {
         self.items.clear();
     }
 
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
     /// Queue `s` with its anchor at world position `at`.
     pub fn push(&mut self, s: &SpriteRef, at: [f32; 2], tint: [u8; 4]) {
         self.push_scaled(s, at, 1.0, tint);
@@ -451,8 +459,13 @@ impl SpritePipeline {
     }
 
     pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>, atlas: &Atlas, batch: &Batch) {
+        self.draw_some(pass, atlas, batch, 0..batch.len());
+    }
+
+    /// Only some of the sprites, when something else is to be drawn between them.
+    pub fn draw_some(&self, pass: &mut wgpu::RenderPass<'_>, atlas: &Atlas, batch: &Batch, which: std::ops::Range<usize>) {
         let Some(buf) = &self.instances else { return };
-        if batch.items.is_empty() {
+        if which.is_empty() {
             return;
         }
         pass.set_pipeline(&self.pipeline);
@@ -461,10 +474,11 @@ impl SpritePipeline {
         if let Some(f) = &atlas.fine {
             pass.set_bind_group(2, f.bind(), &[]);
         }
-        for (page, range) in runs(batch.items.iter().map(|i| i.0)) {
+        let first = which.start as u32;
+        for (page, range) in runs(batch.items[which].iter().map(|i| i.0)) {
             let Some(page) = atlas.pages.get(page as usize) else { continue };
             pass.set_bind_group(1, &page.bind, &[]);
-            pass.draw(0..4, range);
+            pass.draw(0..4, range.start + first..range.end + first);
         }
     }
 }

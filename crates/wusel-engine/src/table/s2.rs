@@ -5,6 +5,7 @@
 //! count from 1 in a match, from 0 there.
 
 use super::{Land, Mode, Out, Seat, Table, Volumes};
+use crate::among;
 use crate::gpu::Gpu;
 use crate::options::{on, value};
 use crate::savegame::{self, Head};
@@ -15,12 +16,14 @@ use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::MissionTexts;
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{GameId, Match, Order, Why, files};
+use wusel_play_s2::eyes::Among;
 use wusel_play_s2::options::{Drag, Language, PadStyle, Style};
-use wusel_play_s2::table::{self as play, Beside, Files};
+use wusel_play_s2::table::{self as play, Beside, Files, WorldView};
 use wusel_play_s2::terrain::Terrain;
 use wusel_play_s2::{self as s2, Who, letters::Letters};
 use wusel_sound::speaker::{Settings as Levels, Speaker};
 use wusel_sound::{Game, music};
+use wusel_view_s2::view::Other;
 use wusel_ui_s2::game::{Save, Sound as Sliders};
 
 pub struct Screen {
@@ -37,10 +40,12 @@ pub struct Screen {
     /// Seconds until the volumes are looked at again: other screens can
     /// change them.
     levels_in: f32,
+    /// In a match with Settlers IV: the version of its land.
+    land: Option<u64>,
 }
 
 /// The table alone.
-pub(super) fn open(
+pub(crate) fn open(
     gpu: &Gpu,
     format: wgpu::TextureFormat,
     m: &Match,
@@ -58,9 +63,10 @@ pub(super) fn open(
         Some(triangles) => Terrain { landscape, triangles: triangles.to_vec() },
         None => Terrain::guess(state, landscape),
     };
+    let among = m.mixed().map(|mixed| Among { lift: among::lift(mixed), seen: None });
     let people = |s: &Seat| s2::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
     let at_screen = seats.iter().map(people).collect();
-    play::Table::new(gpu, format, &files, state, Beside { terrain, who }, at_screen, options)
+    play::Table::new(gpu, format, &files, state, Beside { terrain, who, among }, at_screen, options)
 }
 
 impl Land for play::Table {
@@ -103,6 +109,7 @@ impl Screen {
             files: Vec::new(),
             written: savegame::written(),
             levels_in: 0.0,
+            land: m.mixed().map(|mixed| mixed.s4.world.ground_version),
         };
         screen.list_saves();
         Ok(screen)
@@ -110,7 +117,7 @@ impl Screen {
 
     /// The matches of this game that can be loaded, the newest first.
     fn list_saves(&mut self) {
-        let ours = savegame::list_matches().into_iter().filter(|(_, h, _)| h.game == Some(GameId::S2));
+        let ours = savegame::list_matches().into_iter().filter(|(_, h, _)| h.has(GameId::S2));
         let shown = |(path, head, date): (PathBuf, Head, String)| {
             let save = Save { name: savegame::display_name(&path), map: head.map, date, time: head.seconds };
             (path, save)
@@ -203,6 +210,10 @@ impl Screen {
 }
 
 impl Table for Screen {
+    fn show_place(&mut self, x: u16, y: u16) {
+        self.table.show_place(x, y);
+    }
+
     fn attach(&mut self) {
         let mut speaker = Speaker::new(Levels::default());
         if let Some(folder) = files::folder(GameId::S2) {
@@ -239,6 +250,12 @@ impl Table for Screen {
             self.written = savegame::written();
             self.list_saves();
         }
+        if let Some(mixed) = m.mixed()
+            && self.land != Some(mixed.s4.world.ground_version)
+        {
+            self.land = Some(mixed.s4.world.ground_version);
+            self.table.set_among(state, Among { lift: among::lift(mixed), seen: None });
+        }
         for r in m.refused(self.seen) {
             if let (Order::S2(command), Why::S2(why)) = (&r.order, r.why) {
                 self.table.refused(r.player - 1, command, why);
@@ -260,6 +277,16 @@ impl Table for Screen {
     fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match) {
         if let Some(state) = m.s2() {
             self.table.render(gpu, target, size, state);
+        }
+    }
+
+    fn views(&self) -> Vec<WorldView> {
+        self.table.views()
+    }
+
+    fn render_among(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match, others: &[&dyn Other]) {
+        if let Some(state) = m.s2() {
+            self.table.render_among(gpu, target, size, state, others);
         }
     }
 

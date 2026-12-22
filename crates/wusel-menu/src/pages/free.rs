@@ -320,8 +320,15 @@ impl Menu {
         self.known(&format!("ai-level-{level}"), &[]).unwrap_or_else(|| level.into())
     }
 
-    fn tribe_or_chance(&self, t: Option<Tribe>) -> String {
-        t.map_or_else(|| self.t("by-chance"), |t| self.tribe_name(t))
+    /// What somebody plays at place `n`, with the game where there is a choice
+    /// between several: most of them have Romans.
+    pub(crate) fn tribe_at(&self, s: &Setup, n: u8) -> String {
+        let Some(t) = s.place(n).and_then(|p| p.tribe) else { return self.t("by-chance") };
+        let name = self.tribe_name(t);
+        match s.all_tribes(n).iter().any(|o| o.game != t.game) {
+            true => format!("{} {name}", crate::world::badge(crate::world::tag(t.game))),
+            false => name,
+        }
     }
 
     pub(crate) fn team_name(&self, team: u8) -> String {
@@ -348,7 +355,7 @@ impl Menu {
         let mine = own.is_some() || (host && p.computer.is_some() && !s.campaign);
         let (mut tribe, mut team, mut state) = (Cell::Empty, Cell::Empty, Cell::Empty);
         if s.taken(n) {
-            let name = self.tribe_or_chance(p.tribe);
+            let name = self.tribe_at(s, n);
             tribe = if mine && !p.fixed { cell(format!("tribe:{n}"), name, "tribe-help") } else { Cell::Note(name.into()) };
             let name = self.team_name(p.team);
             team = if mine && !s.campaign { cell(format!("team:{n}"), name, "team-help") } else { Cell::Note(name.into()) };
@@ -417,6 +424,10 @@ impl Menu {
             Problem::Files { machine, game: g } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
                 self.tw("problem-files", &[("name", name), ("game", &game(*g))])
+            }
+            Problem::Screens { machine } => {
+                let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
+                self.tw("problem-screens", &[("name", name)])
             }
             Problem::Waiting { machine, local } => {
                 let name = s.person(*machine, *local).map_or("?", |p| p.name.as_str());

@@ -230,7 +230,7 @@ pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
     for (path, head, date) in savegame::list_matches() {
         let name = savegame::display_name(&path);
         let auto = auto(&name);
-        let save = Save { id: id(&path), name, map: head.map, games: head.game.into_iter().collect(), when: date, seconds: head.seconds.into(), auto, ..Save::default() };
+        let save = Save { id: id(&path), name, games: head.games(), map: head.map, when: date, seconds: head.seconds.into(), auto, ..Save::default() };
         all.push((when(&path), save));
     }
     for f in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten() {

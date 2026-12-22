@@ -1,0 +1,100 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Pictures of a match between tribes of Settlers II and Settlers IV, without a window.
+//!
+//! ```text
+//! mixed_pictures make <map> <seat,seat…> <minutes> <savegame>
+//! mixed_pictures shot <savegame> <player> <picture.png> [WxH] [zoom] [x,y]
+//! ```
+//!
+//! A seat is `s2:0` or `s4:1` (game and tribe); computer players sit there. The picture is the
+//! screen of that player, around cell x,y of the map.
+
+use anyhow::{Context, Result, bail, ensure};
+use std::path::Path;
+use std::sync::Arc;
+use wusel_engine::gpu::Gpu;
+use wusel_engine::scene::Scene;
+use wusel_engine::session::Session;
+use wusel_engine::table::{Play, wanted};
+use wusel_engine::{landscape, savegame, shot};
+use wusel_match::ai::{Computer, Crew, stand_in};
+use wusel_match::setup::{MapData, Setup, Tribe};
+use wusel_match::{GameId, Rulebook, files};
+
+fn seat(text: &str) -> Result<(Tribe, Computer)> {
+    let (game, number) = text.split_once(':').context("a seat is s2:0 or s4:0")?;
+    let game = if game == "s2" { GameId::S2 } else { GameId::S4 };
+    let tribe = Tribe { game, number: number.parse()? };
+    let computer = if game == GameId::S2 { Some(Computer::new("aijh", 2)) } else { stand_in(tribe) };
+    Ok((tribe, computer.context("no computer player")?))
+}
+
+fn book() -> Result<Rulebook> {
+    let folder = files::folder(GameId::S4).context("no files of Settlers IV")?;
+    Ok(Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true)?)) })
+}
+
+fn make(map: &str, seats: &str, minutes: u32, to: &Path) -> Result<()> {
+    let path = Path::new(map);
+    let data = MapData::open(GameId::S4, path).map_err(anyhow::Error::msg)?;
+    let mut setup = Setup::for_map(&data, map, "pictures", vec![GameId::S2, GameId::S4]).map_err(anyhow::Error::msg)?;
+    let mut seats = seats.split(',').map(seat).collect::<Result<Vec<_>>>()?.into_iter();
+    for (n, place) in (1..).zip(&mut setup.places) {
+        place.team = n;
+        match seats.next() {
+            Some((tribe, computer)) => (place.tribe, place.computer, place.closed) = (Some(tribe), Some(computer), false),
+            None => (place.computer, place.closed) = (None, true),
+        }
+    }
+    let mut m = setup.begin(&data, Some(path), &book()?, 1).map_err(anyhow::Error::msg)?;
+    let (mut crew, mut orders) = (Crew::default(), Vec::new());
+    while m.tick() < minutes * 60_000 / m.tick_ms() {
+        m.step(&orders);
+        orders = crew.think(&m);
+    }
+    savegame::save(to, &m, &crew.to_bytes(), 2)
+}
+
+fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
+    let pair = |i: usize, by: char| -> Option<(u32, u32)> {
+        let (a, b) = rest.get(i)?.split_once(by)?;
+        Some((a.parse().ok()?, b.parse().ok()?))
+    };
+    let size = pair(0, 'x').unwrap_or((1280, 800));
+    let zoom: f32 = rest.get(1).map_or(Ok(1.0), |z| z.parse())?;
+    let saved = savegame::load(from, book()?)?;
+    let texture_set = saved.texture_set;
+    ensure!(saved.game.mixed().is_some(), "only one game is played here");
+    let starts: Vec<_> = saved.game.s4().into_iter().flat_map(|g| g.players.iter().map(|p| (p.start.x, p.start.y))).collect();
+    println!("start positions {starts:?}");
+    // a cell of Settlers IV, or the node that lies on it
+    let node = pair(2, ',').and_then(|(x, y)| Some(saved.game.mixed()?.grid().node(wusel_game::grid::Pos::new(x as i32, y as i32))));
+    let session = Session::loaded(saved, player);
+    let gpu = Gpu::new(None, Gpu::instance(None))?;
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    if wanted(&session) {
+        let mut t = Play::new(&gpu, format, session, texture_set, "pictures", Vec::new())?;
+        if let Some(p) = node {
+            t.show_place(p.x, p.y);
+        }
+        t.frame(0.0, size);
+        return shot::render_to_png(&gpu, format, size, to, |view, w, h| t.render(&gpu, view, (w, h)));
+    }
+    let mut scene = Scene::new(&gpu, format, session, texture_set, None, zoom)?;
+    if let Some((x, y)) = pair(2, ',') {
+        scene.camera.center = landscape::point_pos(x, y, 0);
+    }
+    shot::render_to_png(&gpu, format, size, to, |view, w, h| scene.render(&gpu, view, w, h))
+}
+
+fn main() -> Result<()> {
+    env_logger::init();
+    wusel_mind::play::install();
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match &args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["make", map, seats, minutes, to] => make(map, seats, minutes.parse()?, Path::new(to)),
+        ["shot", from, player, to, ..] => picture(Path::new(from), player.parse()?, Path::new(to), &args[4..]),
+        _ => bail!("mixed_pictures make … or shot …"),
+    }
+}

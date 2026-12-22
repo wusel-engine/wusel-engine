@@ -27,7 +27,8 @@ struct Frame {
     // 2: `indexes`, with light by multiplying.
     indexed: u32,
     road_scale: f32,
-    pad: f32,
+    // 1: nothing beyond the edges, and those to the left and right lean.
+    leaning: u32,
 }
 
 struct Terrain {
@@ -50,7 +51,8 @@ struct Tables {
 
 @group(0) @binding(0) var<uniform> frame: Frame;
 @group(0) @binding(1) var<uniform> tables: Tables;
-// Two texels per node: height, light, fog, roads; the two terrains.
+// Two texels per node: height, light, fog, roads; the two terrains and how far the node is
+// lifted, in 16ths of a land pixel.
 @group(0) @binding(2) var nodes: texture_2d<u32>;
 // The texture picture: palette numbers, or colours with a layer per step.
 @group(0) @binding(3) var indexes: texture_2d<u32>;
@@ -109,7 +111,9 @@ struct Corner {
 fn corner(n: vec2<i32>) -> Corner {
     let i = info(n);
     var c: Corner;
-    c.at = flat_place(n) - vec2(0.0, f32(i.x) * 5.0);
+    let w = wrap(n);
+    let lift = textureLoad(nodes, vec2(w.x * 2 + 1, w.y), 0).zw;
+    c.at = flat_place(n) - vec2(0.0, f32(lift.x + lift.y * 256u) / 16.0);
     c.light = vec2(f32(i.y), f32(i.z) * 0.5);
     return c;
 }
@@ -226,7 +230,9 @@ fn road(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     let dir = vertex / 6u;
     let kinds = info(node).w;
     let kind = array(kinds % 5u, kinds / 5u % 5u, kinds / 25u)[dir];
-    if kind == 0u {
+    let column = node.x + (node.y + 1) / 2;
+    let beyond = node.y < 0 || node.y >= frame.map.y || column < 0 || column >= frame.map.x;
+    if kind == 0u || (frame.leaning == 1u && beyond) {
         return nothing();
     }
     let strip = tables.roads[kind - 1u];

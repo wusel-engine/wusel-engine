@@ -8,6 +8,7 @@ pub mod android;
 pub mod tr;
 pub mod fps;
 pub mod replay;
+mod among;
 pub mod audio;
 pub mod campaign;
 pub mod computers;
@@ -621,7 +622,8 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
             Err(e) => return Err(e),
         };
         let texture_set = saved.texture_set;
-        return Ok((session::Session::loaded(saved, 1), texture_set));
+        let me = saved.people()[0].0;
+        return Ok((session::Session::loaded(saved, me), texture_set));
     }
     if let Some(l) = &args.start_launch {
         platform::get().game_started(Some(l));
@@ -655,7 +657,11 @@ fn other_match(args: &Args) -> Result<Option<session::Session>> {
     use wusel_match::setup::{Device, MapData, Setup, Wish};
     if let Some(path) = &args.load {
         return match savegame::is_match(path) {
-            true => Ok(Some(session::Session::loaded(savegame::load(path, wusel_match::Rulebook::default())?, 1))),
+            true => {
+                let saved = savegame::load(path, online::rulebook(false)?)?;
+                let me = saved.people()[0].0;
+                Ok(Some(session::Session::loaded(saved, me)))
+            }
             false => Ok(None),
         };
     }
@@ -915,8 +921,8 @@ impl App {
         surface.configure(&gpu.device, &config);
         let (mut other, mut pages) = (None, false);
         let (scene, menu) = match self.session.take() {
-            Some((session, _)) if table::wanted(&session) => {
-                let mut t = table::Play::new(&gpu, format, session, &title_of(&self.args), Vec::new())?;
+            Some((session, texture_set)) if table::wanted(&session) => {
+                let mut t = table::Play::new(&gpu, format, session, texture_set, &title_of(&self.args), Vec::new())?;
                 t.attach();
                 other = Some(t);
                 (None, None)
@@ -1714,19 +1720,8 @@ impl ApplicationHandler for App {
                     // H: selected vehicles stop and drop their orders
                     PhysicalKey::Code(KeyCode::KeyH) => r.scene.as_mut().unwrap().stop_vehicles(),
                     PhysicalKey::Code(KeyCode::F9) => {
-                        let path = paths::saves_dir().join("quicksave.s4save");
-                        let sc = r.scene.as_mut().unwrap();
-                        if let Some(rules) = sc.session.game_mut().map(|g| g.rules()) {
-                            match savegame::load(&path, rules) {
-                                Ok(saved) => {
-                                    sc.session.replace(saved);
-                                    log::info!("loaded {}", path.display());
-                                    sc.flow = Default::default();
-                                    sc.init_flow(None);
-                                }
-                                Err(e) => log::warn!("load failed: {e:#}"),
-                            }
-                        }
+                        load_into(r, &savegame::latest("quicksave"));
+                        return;
                     }
                     PhysicalKey::Code(KeyCode::KeyB) if options::on("debug_build_key") => {
                         let next = r.building.map_or(0, |i| (i + 1) % DEBUG_BUILDINGS.len());
@@ -1929,22 +1924,6 @@ impl ApplicationHandler for App {
     }
 }
 
-/// A match of another game takes over the window.
-fn start_table(r: &mut Running, session: session::Session, title: &str) {
-    match table::Play::new(&r.gpu, r.format, session, title, Vec::new()) {
-        Ok(mut t) => {
-            t.attach();
-            r.table = Some(t);
-            (r.menu, r.home) = (None, None);
-            r.last_frame = std::time::Instant::now();
-        }
-        Err(e) => {
-            log::warn!("{e:#}");
-            not_started(r, &format!("{e:#}"));
-        }
-    }
-}
-
 /// A match could not begin: the menu says why.
 fn not_started(r: &mut Running, why: &str) {
     if let Some(m) = r.menu.as_mut() {
@@ -2021,9 +2000,13 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             .map_err(|e| tr!("game-save-failed", error = format!("{e:#}").as_str())),
         table::Out::Load(path) => match online::rulebook(false).and_then(|b| savegame::load(&path, b)) {
             // the screen belongs to the game: another one needs a new table
-            Ok(m) if m.game.games() != t.session.running().games() && !t.session.is_multiplayer() => {
-                let me = t.seats.first().and_then(|s| s.player).unwrap_or(1);
-                return start_table(r, session::Session::loaded(m, me), &savegame::display_name(&path));
+            Ok(m)
+                if (m.game.games() != t.session.running().games() || m.game.mixed().is_some())
+                    && !t.session.is_multiplayer() =>
+            {
+                let (seats, texture_set) = (table::seats_of(&m), m.texture_set);
+                let me = seats[0].player.unwrap_or(1);
+                return show_match(r, session::Session::loaded(m, me), texture_set, &savegame::display_name(&path), seats, 1.0);
             }
             Ok(m) => match t.replace(m) {
                 true => return,
@@ -2274,7 +2257,7 @@ pub fn run() -> Result<()> {
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let (session, texture_set) = make_session(&args)?;
         if table::wanted(&session) {
-            let mut t = table::Play::new(&gpu, format, session, &title_of(&args), Vec::new())?;
+            let mut t = table::Play::new(&gpu, format, session, texture_set, &title_of(&args), Vec::new())?;
             t.run_ticks(args.ticks);
             t.frame(0.0, args.size);
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| t.render(&gpu, view, (w, h)));
@@ -2997,10 +2980,11 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
     };
     if sc.autosave_due() {
         // written in the background (compressing takes a moment)
-        let path = savegame::path_for("autosave");
+        let path = savegame::path_of("autosave", sc.session.running());
         let (game, crew, ts) = (sc.session.running().clone(), sc.session.crew_memory(), sc.texture_set);
         let local = sc.session.roster().is_none();
-        std::thread::spawn(move || match savegame::save(&path, &game, &crew, ts) {
+        let desk = sc.desk();
+        std::thread::spawn(move || match savegame::save_with(&path, &game, &crew, ts, &desk) {
             Ok(()) => {
                 log::info!("autosaved {}", path.display());
                 if local {
@@ -3042,14 +3026,14 @@ pub fn quick_save(r: &mut Running) {
 /// Save the running game under a name (save page, quick save).
 pub fn save_as(r: &mut Running, name: &str) {
     let Some(sc) = r.scene.as_mut() else { return };
-    let path = savegame::path_for(name);
+    let path = savegame::path_of(name, sc.session.running());
     let result = match sc.session.roster() {
         // network game: with its seats, resumable by any of its players
         Some(roster) => {
             let p = savegame::network_dir().join(path.with_extension("s4mp").file_name().unwrap());
             savegame::save_network(&p, sc.session.running(), &sc.session.crew_memory(), sc.texture_set, &roster)
         }
-        None => savegame::save(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set),
+        None => sc.save(&path),
     };
     let msg = match result {
         Ok(()) => {
@@ -3080,6 +3064,13 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
         return;
     };
     match savegame::load(path, rules) {
+        // with another game the match may need another screen
+        Ok(saved) if saved.game.only_s4().is_none() || sc.session.running().mixed().is_some() => {
+            let (seats, zoom, texture_set) = (table::seats_of(&saved), sc.camera.zoom, saved.texture_set);
+            let me = seats[0].player.unwrap_or(1);
+            log::info!("loaded {}", path.display());
+            show_match(r, session::Session::loaded(saved, me), texture_set, &savegame::display_name(path), seats, zoom);
+        }
         Ok(saved) => {
             sc.session.replace(saved);
             log::info!("loaded {}", path.display());
@@ -3409,7 +3400,8 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
                         },
                     };
                     let ts = g.texture_set;
-                    (session::Session::loaded(g, 1), ts)
+                    let me = g.people()[0].0;
+                    (session::Session::loaded(g, me), ts)
                 }
                 menu::MenuAction::Exit
                 | menu::MenuAction::Download(_)
@@ -3584,26 +3576,16 @@ fn menu_event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowE
 
 /// Switch from the menu to a running game.
 fn start_scene(r: &mut Running, args: &Args, session: session::Session, texture_set: u32) {
-    if table::wanted(&session) {
-        start_table(r, session, &title_of(args));
-        return;
-    }
-    match Scene::new(&r.gpu, r.format, session, texture_set, None, args.zoom) {
-        Ok(mut scene) => {
-            scene.init_flow(None);
-            if platform::get().hidden(r) {
-                scene.hold = true;
-            } else {
-                scene.audio.start();
-            }
-            r.scene = Some(scene);
-            (r.menu, r.home) = (None, None);
-            r.last_frame = std::time::Instant::now();
-        }
-        Err(e) => {
-            log::warn!("{e:#}");
-            not_started(r, &format!("{e:#}"));
-        }
+    show_match(r, session, texture_set, &title_of(args), Vec::new(), args.zoom);
+}
+
+/// A match takes over the window, with the screen of the game that its (first)
+/// player plays. No `seats`: as the session says.
+fn show_match(r: &mut Running, session: session::Session, texture_set: u32, title: &str, seats: Vec<table::Seat>, zoom: f32) {
+    let begin = home::Begin { session, texture_set, title: title.to_owned(), map: None, seats, mission: None };
+    if let Err(e) = home::window::begin(r, zoom, begin) {
+        log::warn!("{e:#}");
+        not_started(r, &format!("{e:#}"));
     }
 }
 
@@ -3893,8 +3875,8 @@ fn debug_ui_event(scene: &mut Scene, ev: Option<ui::UiEvent>) {
         Some(ui::UiEvent::GoTo(p)) => scene.center_on(p),
         Some(ui::UiEvent::FindSettler(t, m)) => scene.find_settlers(t, m),
         Some(ui::UiEvent::SaveAs(name)) => {
-            let path = savegame::path_for(&name);
-            match savegame::save(&path, scene.session.running(), &scene.session.crew_memory(), scene.texture_set) {
+            let path = savegame::path_of(&name, scene.session.running());
+            match scene.save(&path) {
                 Ok(()) => scene
                     .ui
                     .push_message(tr!("game-saved", name = name.as_str()), None, false),

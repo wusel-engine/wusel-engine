@@ -19,7 +19,6 @@ use crate::doing::{self, Act, Now};
 use crate::names;
 use crate::terrain::Terrain;
 use wusel_formats_s2::content::MapPicture;
-use wusel_formats_s2::terrain::TRIANGLE_WIDTH;
 use wusel_gpu::Camera;
 use wusel_s2::State;
 use wusel_s2::animals::{Animal, AnimalState};
@@ -38,8 +37,17 @@ use wusel_s2::object::{Kind, Walk};
 use wusel_s2::visibility::{Fog as Knows, Seen};
 use wusel_s2::world::RoadLook;
 use wusel_view_s2::look::*;
-use wusel_view_s2::scene::{Fog, Land, Player, RoadKind, Scene, Thing, Way, What};
+use wusel_view_s2::scene::{Edges, Fog, Land, Player, RoadKind, Scene, Thing, Way, What};
 use wusel_view_s2::view::Window;
+
+/// In a match with another game, on its land.
+#[derive(Clone, Debug, Default)]
+pub struct Among {
+    /// Land pixels by which each node is lifted.
+    pub lift: Vec<f32>,
+    /// The nodes that can be seen, if it is the other game's fog that counts.
+    pub seen: Option<Vec<bool>>,
+}
 
 /// The whole land is compared with the state in so many game frames.
 const SLICES: usize = 20;
@@ -54,6 +62,8 @@ pub struct Eyes {
     stones: Vec<(Pt, Stone)>,
     /// Goes up when something changed that the small map shows.
     pub changes: u32,
+    /// Then trees, stones and what guests own are left out: the other game draws them.
+    among: Option<Among>,
 }
 
 impl Eyes {
@@ -65,9 +75,34 @@ impl Eyes {
         }
         let scene =
             Scene { land, players, things: Vec::new(), shots: Vec::new(), marks: Vec::new(), time: 0 };
-        let mut eyes = Self { player, scene, slice: 0, stones: Vec::new(), changes: 0 };
+        let mut eyes = Self { player, scene, slice: 0, stones: Vec::new(), changes: 0, among: None };
         eyes.look_everywhere(state);
         eyes
+    }
+
+    /// The match is one with another game, and this is new of it.
+    pub fn set_among(&mut self, state: &State, among: Among) {
+        self.scene.land.edges = Edges::Leaning;
+        self.scene.land.lift.clone_from(&among.lift);
+        let Some(old) = self.among.replace(among) else { return self.look_everywhere(state) };
+        let seen = |a: &Option<Among>, i: usize| a.as_ref()?.seen.as_ref()?.get(i).copied();
+        let old = Some(old);
+        for (i, p) in state.world.size().points().enumerate() {
+            if seen(&old, i) != seen(&self.among, i) {
+                self.node(state, p);
+            }
+        }
+    }
+
+    /// Does the other game draw this?
+    fn drawn_by_other(&self, state: &State, kind: &Kind) -> bool {
+        self.among.is_some()
+            && match kind {
+                Kind::Tree(_) | Kind::Granite(_) => true,
+                Kind::Building(b) => state.is_guest(b.node.player),
+                Kind::Flag(f) => state.is_guest(f.node.player),
+                _ => false,
+            }
     }
 
     /// Reads the whole land anew.
@@ -125,6 +160,10 @@ impl Eyes {
     }
 
     fn knows<'a>(&self, state: &'a State, p: Pt) -> &'a Knows {
+        if let Some(seen) = self.among.as_ref().and_then(|a| a.seen.as_ref()) {
+            let sees = seen.get(state.world.index(p)).copied().unwrap_or(false);
+            return if sees { &Knows::Visible } else { &Knows::Unseen };
+        }
         match self.player {
             Some(player) => state.fog_with_allies(p, player),
             None => &Knows::Visible,
@@ -140,6 +179,9 @@ impl Eyes {
                 (Fog::Visible, state.world.owner(p), state.world.stones(p), state.world.roads(p))
             }
         };
+        // (the other game has border stones for its own players)
+        let others = |owner: u8| self.among.is_some() && owner != 0 && state.is_guest(owner - 1);
+        let stones = stones.map(|s| if others(s) { 0 } else { s });
         let land = &mut self.scene.land;
         // The rules list the pieces of road in the view's order: east, south
         // east, south west.
@@ -208,13 +250,19 @@ impl Eyes {
         match self.knows(state, p) {
             Knows::Unseen => {}
             Knows::Remembered(memory) => {
-                if let Some(seen) = memory.object {
+                let others = |seen: &Seen| match seen {
+                    Seen::Tree { .. } | Seen::Granite { .. } => true,
+                    Seen::Flag { player, .. } => state.is_guest(*player),
+                    _ => memory.owner != 0 && state.is_guest(memory.owner - 1),
+                };
+                if let Some(seen) = memory.object.filter(|s| self.among.is_none() || !others(s)) {
                     self.remembered(p, memory.owner, seen);
                 }
             }
             Knows::Visible => {
                 if let Some(id) = state.object_at(p)
                     && let Some(object) = state.obj(id)
+                    && !self.drawn_by_other(state, &object.kind)
                 {
                     self.object(state, now, p, id, &object.kind);
                 }
@@ -291,10 +339,7 @@ pub fn nodes(land: &Land, window: &Window) -> impl Iterator<Item = Pt> + use<> {
 
 /// The middle of the land the camera shows, kept on the map.
 pub fn wrap_camera(land: &Land, camera: &mut Camera) {
-    let size = land.size();
-    for (c, size) in camera.center.iter_mut().zip(size) {
-        *c = c.rem_euclid(size.max(TRIANGLE_WIDTH as f32));
-    }
+    camera.center = land.keep(camera.center);
 }
 
 pub fn road(look: RoadLook) -> Option<RoadKind> {

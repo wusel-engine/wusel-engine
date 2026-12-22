@@ -411,8 +411,8 @@ pub fn keep_for_warp(sc: &Scene) {
     if wusel_engine::vanilla() || sc.session.roster().is_some() || sc.finished() || sc.flow.ended.is_some() {
         return;
     }
-    let path = wusel_engine::savegame::path_for(warp::LAST_GAME);
-    match wusel_engine::savegame::save(&path, sc.session.running(), &sc.session.crew_memory(), sc.texture_set) {
+    let path = wusel_engine::savegame::path_of(warp::LAST_GAME, sc.session.running());
+    match sc.save(&path) {
         Ok(()) => {
             warp::record_save(&path);
             cloud::saved(&path);

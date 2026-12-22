@@ -64,6 +64,21 @@ pub struct Land {
     /// south-west: player number + 1, 0 for none; from [`Land::set_stones`].
     pub stones: Vec<[u8; 4]>,
     pub fog: Vec<Fog>,
+    /// By how many land pixels each node is lifted; empty: by its height. Another game's land
+    /// has finer steps.
+    pub lift: Vec<f32>,
+    pub edges: Edges,
+}
+
+/// What is beyond the edges of the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Edges {
+    /// The map goes on at its other side.
+    #[default]
+    Joined,
+    /// Nothing. The left and right edges lean to the left as they do on maps of Settlers III
+    /// and IV: every second row begins half a node farther left than the one above.
+    Leaning,
 }
 
 impl Land {
@@ -81,6 +96,8 @@ impl Land {
             owners: vec![0; nodes],
             stones: vec![[0; 4]; nodes],
             fog: vec![Fog::Visible; nodes],
+            lift: Vec::new(),
+            edges: Edges::Joined,
         }
     }
 
@@ -119,7 +136,52 @@ impl Land {
     /// Place of a node in land pixels; goes on beyond the edges.
     pub fn place(&self, x: i32, y: i32) -> [f32; 2] {
         let [px, py] = flat(x, y);
-        [px as f32, (py - self.height_at(x, y) * HEIGHT_STEP) as f32]
+        let (nx, ny) = self.wrap(x, y);
+        [px as f32, py as f32 - self.lift_of(self.index(nx, ny))]
+    }
+
+    /// How far a node is lifted, in land pixels.
+    pub fn lift_of(&self, node: usize) -> f32 {
+        self.lift.get(node).copied().unwrap_or(self.heights[node] as f32 * HEIGHT_STEP as f32)
+    }
+
+    pub(crate) fn highest(&self) -> f32 {
+        match self.lift.is_empty() {
+            true => self.heights.iter().copied().max().unwrap_or(0) as f32 * HEIGHT_STEP as f32,
+            false => self.lift.iter().copied().fold(0.0, f32::max),
+        }
+    }
+
+    /// Where a node of the map lies between the edges.
+    pub fn home(&self, x: u16, y: u16) -> (i32, i32) {
+        let (x, y) = (x as i32, y as i32);
+        match self.edges {
+            Edges::Joined => (x, y),
+            Edges::Leaning => ((x + (y + 1) / 2).rem_euclid(self.width.max(1) as i32) - (y + 1) / 2, y),
+        }
+    }
+
+    /// The middle of a view, kept on the map.
+    pub fn keep(&self, [x, y]: [f32; 2]) -> [f32; 2] {
+        let [w, h] = self.size().map(|s| s.max(1.0));
+        match self.edges {
+            Edges::Joined => [x.rem_euclid(w), y.rem_euclid(h)],
+            Edges::Leaning => {
+                let y = y.clamp(0.0, h);
+                let left = -y * (TRIANGLE_WIDTH / 2) as f32 / TRIANGLE_HEIGHT as f32;
+                [x.clamp(left, left + w), y]
+            }
+        }
+    }
+
+    /// Is there anything at this place, which may lie beyond the edges?
+    pub fn holds(&self, x: i32, y: i32) -> bool {
+        match self.edges {
+            Edges::Joined => true,
+            Edges::Leaning => {
+                (0..self.height as i32).contains(&y) && (0..self.width as i32).contains(&(x + (y + 1) / 2))
+            }
+        }
     }
 
     /// The way from a node to its neighbour in land pixels.

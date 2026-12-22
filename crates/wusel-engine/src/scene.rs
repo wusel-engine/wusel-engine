@@ -5,6 +5,7 @@ use crate::gpu::Gpu;
 use crate::landscape::{self, LandscapeMesh, LandscapePipeline};
 use crate::objects::{self, Sets, SpriteCache};
 use crate::session::Session;
+use wusel_view_s2::view::Other as _;
 use crate::sprite::{Batch, SpritePipeline, SpriteRef};
 use anyhow::{Context, Result};
 use wusel_formats::install;
@@ -13,6 +14,7 @@ use wusel_game::entity::Kind;
 use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
+use wusel_match::Match;
 
 /// Where a building's composite takes its worker's settler patch.
 struct WorkerSlot {
@@ -679,6 +681,10 @@ pub struct Scene {
     sprite_pipe: SpritePipeline,
     world_version: u64,
     batch: Batch,
+    /// The row of cells that each of its sprites belongs to, `u32::MAX`: above everything.
+    rows: Vec<u32>,
+    /// What there is of Settlers II in a match with it.
+    guests: Option<crate::among::Guests>,
     /// Milliseconds of game time not yet simulated.
     acc_ms: f32,
     /// Local player.
@@ -743,6 +749,32 @@ pub struct Scene {
     pub uid: u64,
 }
 
+/// The world of a scene, to be drawn in one pass with things of another game.
+pub(crate) struct World4<'a> {
+    scene: &'a Scene,
+    gpu: &'a Gpu,
+    atlas: &'a crate::sprite::Atlas,
+}
+
+impl wusel_view_s2::view::Other for World4<'_> {
+    fn land(&self, pass: &mut wgpu::RenderPass) {
+        let s = self.scene;
+        let (w, h) = s.view;
+        s.land_pipe.draw(&self.gpu.queue, pass, &s.land, s.camera.matrix(w, h), s.land_rect(w, h));
+    }
+
+    /// Rows are those of nodes.
+    fn things(&self, pass: &mut wgpu::RenderPass, after: Option<i32>, upto: Option<i32>) {
+        let s = self.scene;
+        let end = |row: i32| {
+            let cells = (wusel_match::mixed::CELLS * row + 1).max(0) as u32;
+            s.rows.partition_point(|&r| r <= cells)
+        };
+        let which = after.map_or(0, end)..upto.map_or(s.batch.len(), end);
+        s.sprite_pipe.draw_some(pass, self.atlas, &s.batch, which);
+    }
+}
+
 /// What takes time to load for a scene. A thread may do it.
 pub struct Parts {
     data: std::path::PathBuf,
@@ -755,6 +787,7 @@ pub struct Parts {
     land: LandscapeMesh,
     land_pipe: LandscapePipeline,
     sets: Sets,
+    guests: Option<crate::among::Guests>,
 }
 
 impl Parts {
@@ -780,7 +813,14 @@ impl Parts {
         let mil = crate::mil_view::MilView::new(game, player);
         let land = LandscapeMesh::new(&gpu.device, landscape_of(&game.world, mil.fog.as_ref()));
         let land_pipe = LandscapePipeline::new(&gpu.device, &gpu.queue, format, &tex, texture_set);
-        Ok(Self { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir) })
+        Ok(Self { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir), guests: None })
+    }
+
+    /// The same for a match that Settlers II may take part in.
+    pub fn of_match(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, player: u8, texture_set: u32, shared: Option<&Scene>) -> Result<Self> {
+        let game = m.s4().context("no match of Settlers IV")?;
+        let parts = Self::load(gpu, format, game, player, texture_set, shared)?;
+        Ok(Self { guests: crate::among::Guests::of(gpu, format, m)?, ..parts })
     }
 }
 
@@ -874,13 +914,13 @@ impl Scene {
         zoom: f32,
         shared: Option<&Scene>,
     ) -> Result<Self> {
-        let parts = Parts::load(gpu, format, session.game(), session.player(), texture_set, shared)?;
+        let parts = Parts::of_match(gpu, format, session.running(), session.player(), texture_set, shared)?;
         Ok(Self::of_parts(parts, session, center, zoom))
     }
 
     /// `parts`: made for this session's match and player.
     pub fn of_parts(parts: Parts, session: Session, center: Option<[f32; 2]>, zoom: f32) -> Self {
-        let Parts { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets } = parts;
+        let Parts { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests } = parts;
         let game = session.game();
         let player = session.player();
         let (w, h) = (game.world.w, game.world.h);
@@ -908,6 +948,8 @@ impl Scene {
             tree_falls: Default::default(),
             sprite_pipe,
             batch: Batch::default(),
+            rows: Vec::new(),
+            guests,
             acc_ms: 0.0,
             player,
             texture_set,
@@ -956,8 +998,8 @@ impl Scene {
     /// The match, and what is loaded so far: for the same scene again.
     pub fn into_parts(self) -> Result<(Session, Parts)> {
         let data = install::find().context("game data not found")?;
-        let Self { session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, .. } = self;
-        Ok((session, Parts { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets }))
+        let Self { session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests, .. } = self;
+        Ok((session, Parts { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, guests }))
     }
 
     /// Start recording the game (once; again after a resync).
@@ -1107,6 +1149,12 @@ impl Scene {
         self.session.game()
     }
 
+    /// The game's time in ticks, with what has passed since the last one.
+    fn tick_f(&self) -> f32 {
+        let since = self.session.running().mixed().map_or(0, |m| m.since_s4());
+        self.game().tick as f32 + (since as f32 + self.acc_ms) / MS_PER_TICK as f32
+    }
+
     /// A system/debug command (local games only).
     pub fn command(&mut self, c: Command) {
         self.session.command(0, c);
@@ -1121,6 +1169,19 @@ impl Scene {
     /// The game is paused (locally, or a network game by anybody).
     pub fn paused(&self) -> bool {
         self.net.paused(&self.session) || self.session.paused_by() != 0
+    }
+
+    /// What a savegame remembers of this screen (not one of Settlers IV alone).
+    pub fn desk(&self) -> crate::savegame::Desk {
+        let names: std::collections::BTreeMap<_, _> = self.session.player_names().into_iter().collect();
+        let name = names.get(&self.player).cloned().unwrap_or_else(|| crate::platform::get().player_name());
+        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(self.player, name)], memory: Vec::new() }
+    }
+
+    /// Write a savegame of a match that is played alone.
+    pub fn save(&self, path: &std::path::Path) -> Result<()> {
+        let (m, crew) = (self.session.running(), self.session.crew_memory());
+        crate::savegame::save_with(path, m, &crew, self.texture_set, &self.desk())
     }
 
     /// Advance the simulation by `ms` of wall-clock time.
@@ -1379,7 +1440,7 @@ impl Scene {
 
     fn dynamic(&mut self, gpu: &Gpu) -> Vec<Draw> {
         let g = self.session.game();
-        let tick_f = g.tick as f32 + self.acc_ms / MS_PER_TICK as f32;
+        let tick_f = self.tick_f();
         let w = &g.world;
         let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         let mut out = Vec::new();
@@ -1409,6 +1470,8 @@ impl Scene {
                 continue;
             };
             match &e.kind {
+                // Settlers II has its own picture of it
+                Kind::Building(_) if g.is_guest(e.owner) => {}
                 Kind::Settler(s) if s.stype == wusel_game::dark::MANAKOPTER => {
                     kopter_draws(
                         &mut self.sprites,
@@ -1747,7 +1810,7 @@ impl Scene {
             let x0 = xmin(y);
             for x in x0.max(0)..(x0 + cols).min(w.w) {
                 let p = Pos::new(x, y);
-                if !g.border_stone(p) {
+                if !g.border_stone(p) || g.is_guest(w.owner[w.idx(p)]) {
                     continue;
                 }
                 let Some(tint) = fog_tint_at(self.mil.fog_at(p), false) else {
@@ -1776,7 +1839,7 @@ impl Scene {
     fn effects(&mut self, gpu: &Gpu, out: &mut Vec<Draw>) {
         let white = self.white(gpu);
         let g = self.session.game();
-        let tick_f = g.tick as f32 + self.acc_ms / MS_PER_TICK as f32;
+        let tick_f = self.tick_f();
         let w = &g.world;
         let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         for m in &self.mil.missiles {
@@ -1934,7 +1997,7 @@ impl Scene {
     /// Health bars over the selected units.
     fn selection_marks(&mut self, gpu: &Gpu) {
         let g = self.session.game();
-        let tick_f = g.tick as f32 + self.acc_ms / MS_PER_TICK as f32;
+        let tick_f = self.tick_f();
         let w = &g.world;
         let hpos = |p: Pos| landscape::point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         // (anchor, selection frame, spell icon, health icon)
@@ -2054,7 +2117,7 @@ impl Scene {
         let g = self.session.game();
         let e = g.entities.get(id)?;
         let world = &g.world;
-        let tick_f = g.tick as f32 + self.acc_ms / MS_PER_TICK as f32;
+        let tick_f = self.tick_f();
         if let Kind::Vehicle(v) = &e.kind {
             let (p, _) = vehicle_at(g, e.pos, v, tick_f);
             let lift = if wusel_game::vehicle::is_ship(v.vtype) {
@@ -2540,12 +2603,67 @@ impl Scene {
     /// Draw into `rect` (x, y, w, h) of the target: one view of a split
     /// screen; `clear`: the first view clears the whole target.
     pub fn render_in(&mut self, gpu: &Gpu, target: &wgpu::TextureView, rect: [u32; 4], clear: bool) {
+        self.prepare_in(gpu, rect);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("main"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if clear {
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            let (w, h) = (rect[2].max(1), rect[3].max(1));
+            pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
+            pass.set_scissor_rect(rect[0], rect[1], w, h);
+            let world = self.world(gpu, &self.sprites.atlas);
+            match &self.guests {
+                Some(guests) => guests.paint(&mut pass, &world),
+                None => {
+                    world.land(&mut pass);
+                    world.things(&mut pass, None, None);
+                }
+            }
+            self.ui_pipe
+                .draw(&mut pass, &self.sprites.atlas, &self.ui_batch);
+        }
+        gpu.queue.submit([enc.finish()]);
+        crate::fps::lap(6);
+    }
+
+    /// What [`Self::prepare_in`] has prepared, without the interface.
+    pub(crate) fn world<'a>(&'a self, gpu: &'a Gpu, atlas: &'a crate::sprite::Atlas) -> World4<'a> {
+        World4 { scene: self, gpu, atlas }
+    }
+
+    /// The sprites' atlas, for a view that borrows them.
+    pub(crate) fn atlas(&self) -> &crate::sprite::Atlas {
+        &self.sprites.atlas
+    }
+
+    /// The same moment as in another game's picture, which this is a part of.
+    pub(crate) fn part_of(&mut self, camera: Camera, acc_ms: f32) {
+        (self.camera, self.acc_ms) = (camera, acc_ms);
+    }
+
+    /// Everything of a picture that needs no render pass.
+    pub(crate) fn prepare_in(&mut self, gpu: &Gpu, rect: [u32; 4]) {
         let (w, h) = (rect[2].max(1), rect[3].max(1));
         crate::fps::begin();
         self.refresh_world(gpu, self.land_rect(w, h));
         self.view = (w, h);
         self.scan_markers(1500);
-        let tick_f = self.session.game().tick as f32 + self.acc_ms / MS_PER_TICK as f32;
+        let tick_f = self.tick_f();
         let audio_view = crate::audio::View::new(&self.camera, w, h);
         self.audio.update(self.session.game(), &audio_view, tick_f);
         // "A … has been completed." (GUI_MSG_*)
@@ -2668,6 +2786,7 @@ impl Scene {
             }
         });
         self.batch.clear();
+        self.rows.clear();
         for d in &draws {
             let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.drawn_offset());
             if d.fraction >= 1.0 {
@@ -2675,8 +2794,13 @@ impl Scene {
             } else {
                 self.batch.push_bottom(&d.sprite, at, d.fraction, d.tint);
             }
+            self.rows.resize(self.batch.len(), if d.order.0 == u32::MAX { u32::MAX } else { d.order.0 / 4 });
         }
         self.selection_marks(gpu);
+        self.rows.resize(self.batch.len(), u32::MAX);
+        if let Some(guests) = &mut self.guests {
+            guests.prepare(gpu, self.session.running(), &self.camera, (w, h), self.mil.fog.as_ref(), self.acc_ms);
+        }
         self.sprites.finer = false;
         self.sprite_pipe
             .prepare(&gpu.device, &gpu.queue, &self.batch, view);
@@ -2693,37 +2817,6 @@ impl Scene {
         self.ui_pipe
             .prepare(&gpu.device, &gpu.queue, &self.ui_batch, ui_view);
         crate::fps::lap(5);
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("main"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: if clear {
-                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
-                        } else {
-                            wgpu::LoadOp::Load
-                        },
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
-            pass.set_scissor_rect(rect[0], rect[1], w, h);
-            let visible = self.land_rect(w, h);
-            self.land_pipe
-                .draw(&gpu.queue, &mut pass, &self.land, view, visible);
-            self.sprite_pipe
-                .draw(&mut pass, &self.sprites.atlas, &self.batch);
-            self.ui_pipe
-                .draw(&mut pass, &self.sprites.atlas, &self.ui_batch);
-        }
-        gpu.queue.submit([enc.finish()]);
-        crate::fps::lap(6);
     }
 
     /// Everything above the land: the game's interface, marks, messages.

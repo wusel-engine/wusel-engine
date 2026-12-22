@@ -220,6 +220,10 @@ impl MilView {
 
     /// After every simulated tick.
     pub fn on_tick(&mut self, g: &Game, player: u8) {
+        if g.tick == self.last_tick {
+            // (its ticks are longer than those of a match with another game)
+            return;
+        }
         if g.tick < self.last_tick
             || self
                 .fog

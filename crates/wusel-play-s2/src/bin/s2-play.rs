@@ -344,7 +344,7 @@ impl Play {
             name: format!("Player {}", i + 1),
         });
         let files = Files { s2: a.data.clone(), s4: a.data4.clone() };
-        let beside = Beside { terrain, who };
+        let beside = Beside { terrain, who, among: None };
         let table = Table::new(gpu, format, &files, &game.state, beside, seats.collect(), a.options.clone())?;
         Ok(Self { game, table })
     }

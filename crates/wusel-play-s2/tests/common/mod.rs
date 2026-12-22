@@ -126,7 +126,7 @@ impl Desk {
         let terrain = Terrain::guess(&state, Landscape::Greenland);
         let colors = [[16, 96, 255], [230, 30, 30], [240, 220, 40], [40, 200, 100]];
         let who = |i: usize| Who { name: format!("P{i}"), color: colors[i % 4], portrait: None, ping: None };
-        let beside = Beside { terrain, who: (0..state.players.len()).map(who).collect() };
+        let beside = Beside { terrain, who: (0..state.players.len()).map(who).collect(), among: None };
         let seat = |(i, &player): (usize, &Option<u8>)| Seat { player, name: format!("S{i}") };
         let seats = seats.iter().enumerate().map(seat).collect();
         let files = Files { s2, s4 };

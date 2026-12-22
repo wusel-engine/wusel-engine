@@ -36,7 +36,7 @@ impl Menu {
         let (mut tribe, mut colour, mut team, mut disc) = (Cell::Empty, Cell::Empty, Cell::Empty, n as u8);
         if let Some((x, a)) = at {
             disc = a.color;
-            let name = a.tribe.map_or_else(|| self.t("by-chance"), |t| self.tribe_name(t));
+            let name = self.world.setup.as_ref().map_or_else(String::new, |s| self.tribe_at(s, x));
             tribe = if a.fixed { Cell::Note(name.into()) } else { cell(format!("tribe:{x}"), name, "tribe-help") };
             colour = cell(format!("color:{x}"), self.t(&format!("color-{}", a.color)), "color-help");
             let name = if a.team == 0 { self.t("team-none") } else { self.tw("team", &[("n", &a.team.to_string())]) };

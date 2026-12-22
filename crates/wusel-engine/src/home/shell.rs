@@ -343,7 +343,7 @@ fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground:
         return Ok(Ready { what: Made::Other(Box::new(other)), places });
     };
     let places = choose(homes(s4))?;
-    let parts = Parts::load(gpu, format, s4, PLAYER, ground, None)?;
+    let parts = Parts::of_match(gpu, format, &game, PLAYER, ground, None)?;
     let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom(GameId::S4, size));
     scene.watch_only();
     tour(&places, &mut |center| {
@@ -373,6 +373,8 @@ fn begin(path: &Path, dice: &mut Dice, stop: &AtomicBool) -> Result<(Match, u32)
     }
     let mut setup = map.setup("")?;
     setup.people.clear();
+    // now and then tribes of two games on one map
+    let mixed = map.game().guests().iter().filter(|g| setup.common_games().contains(g)).count() > 1 && dice.roll(3) == 0;
     for p in 1..=setup.places.len() as u8 {
         // any of them, as good as it can
         let mut all: Vec<Computer> = Vec::new();
@@ -384,6 +386,11 @@ fn begin(path: &Path, dice: &mut Dice, stop: &AtomicBool) -> Result<(Match, u32)
         }
         let one = (!all.is_empty()).then(|| all.swap_remove(dice.roll(all.len())));
         setup.set_computer(p, one);
+        let mut tribes = setup.all_tribes(p);
+        tribes.retain(|t| if mixed { setup.common_games().contains(&t.game) } else { t.game == map.game() });
+        if !tribes.is_empty() {
+            setup.give_tribe(p, Some(tribes.swap_remove(dice.roll(tribes.len()))));
+        }
     }
     let mut game = map.begin(&setup)?;
     let mut crew = Crew::default();

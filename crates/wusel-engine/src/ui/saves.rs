@@ -38,6 +38,15 @@ impl Ui {
     /// Re-read the save directory (after saving/deleting, on opening).
     pub fn refresh_saves(&mut self) {
         self.saves.list = crate::spmenu::list_saves();
+        // and those of matches with another game
+        for (path, head, date) in crate::savegame::list_matches() {
+            if head.has(wusel_match::GameId::S4) {
+                let modified = std::fs::metadata(&path).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+                let name = crate::savegame::display_name(&path);
+                self.saves.list.push(crate::spmenu::SaveEntry { cloud: None, name, date, path, modified });
+            }
+        }
+        self.saves.list.sort_by_key(|s| std::cmp::Reverse(s.modified));
         self.saves.loaded = true;
         if self.saves.sel.is_some_and(|i| i >= self.saves.list.len()) {
             self.saves.sel = None;

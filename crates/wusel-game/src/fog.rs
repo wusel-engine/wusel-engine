@@ -36,6 +36,9 @@ pub struct Fog {
     rwm: bool,
     #[serde(skip)]
     rwm_cycles: u32,
+    /// Somebody else fills it: [`Fog::given`].
+    #[serde(skip)]
+    given: bool,
 }
 
 impl Fog {
@@ -55,6 +58,7 @@ impl Fog {
             rwm_request: false,
             rwm: false,
             rwm_cycles: 0,
+            given: false,
         };
         f.compute_static(g);
         f.dynamic.clone_from(&f.stat);
@@ -68,6 +72,40 @@ impl Fog {
         f.previous.clone_from(&f.shown);
         f.dynamic.clone_from(&f.stat);
         f
+    }
+
+    /// Fog of another game's player, who sees by other rules: nothing at first, then what
+    /// [`Fog::set`] says.
+    pub fn given(g: &Game, player: u8) -> Fog {
+        let none = || vec![7; g.world.cells()];
+        Fog {
+            player,
+            allies_reveal: false,
+            w: g.world.w,
+            h: g.world.h,
+            stat: Vec::new(),
+            dynamic: Vec::new(),
+            shown: none(),
+            previous: none(),
+            phase: 0,
+            version: 0,
+            rwm_request: false,
+            rwm: false,
+            rwm_cycles: 0,
+            given: true,
+        }
+    }
+
+    pub fn set(&mut self, p: Pos, value: u8) {
+        if p.x < 0 || p.y < 0 || p.x >= self.w || p.y >= self.h {
+            return;
+        }
+        let i = (p.y * self.w + p.x) as usize;
+        self.previous[i] = self.shown[i];
+        if self.shown[i] != value {
+            self.shown[i] = value;
+            self.version += 1;
+        }
     }
 
     fn sees_for_us(&self, g: &Game, owner: u8) -> bool {
@@ -212,6 +250,9 @@ impl Fog {
 
     /// One tick of the 40-tick fog cycle: 32 reveal slices, then 8 display bands.
     pub fn update(&mut self, g: &Game) {
+        if self.given {
+            return;
+        }
         if (g.world.w, g.world.h) != (self.w, self.h) {
             *self = Fog::new(g, self.player);
             return;

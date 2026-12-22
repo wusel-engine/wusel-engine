@@ -103,7 +103,7 @@ pub fn advance(r: &mut Running, args: &Args, el: &ActiveEventLoop) {
 
 pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
     let done = match a {
-        Act::Begin(b) => begin(r, args, *b),
+        Act::Begin(b) => begin(r, args.zoom, *b),
         Act::Watch(path) | Act::Platform(MenuAction::Watch(path)) => watch(r, args, &path),
         Act::Load(path) | Act::Platform(MenuAction::Load(path)) => load(r, args, &path),
         Act::Platform(MenuAction::Launch(l)) => launch(r, args, &l),
@@ -134,25 +134,30 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
     }
 }
 
-/// From the pages into a match.
-fn begin(r: &mut Running, args: &Args, b: Begin) -> Result<()> {
+/// Into a match, from the pages or from another one.
+pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     let Begin { session, texture_set, title, map, seats, mission } = b;
     if table::wanted(&session) {
-        let mut t = table::Play::new(&r.gpu, r.format, session, &title, seats)?;
+        let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
         t.attach();
-        r.table = Some(t);
+        r.views.clear();
+        (r.table, r.scene) = (Some(t), None);
     } else {
         // the first view is the first person's, whatever else they do here
         let network = session.is_multiplayer();
-        let mut scene = Scene::new(&r.gpu, r.format, session, texture_set, None, args.zoom)?;
+        let mut scene = Scene::new(&r.gpu, r.format, session, texture_set, None, zoom)?;
         scene.init_flow(map.as_deref().filter(|_| !network));
-        scene.audio.start();
+        if platform::get().hidden(r) {
+            scene.hold = true;
+        } else {
+            scene.audio.start();
+        }
         let players: Vec<u8> = seats.iter().filter_map(|s| s.player).skip(1).collect();
         r.views = match r.scale <= 1.0 {
-            true => split::make_views(&r.gpu, r.format, &scene, &players, args.zoom),
+            true => split::make_views(&r.gpu, r.format, &scene, &players, zoom),
             false => Vec::new(),
         };
-        r.scene = Some(scene);
+        (r.scene, r.table) = (Some(scene), None);
     }
     (r.mission, r.home, r.menu) = (mission.map(|m| (m, false)), None, None);
     r.last_frame = std::time::Instant::now();
@@ -163,7 +168,7 @@ fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
     let v = replay::Viewer::open(path)?;
     let texture_set = v.texture_set;
     let title = savegame::display_name(path);
-    begin(r, args, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats: Vec::new(), mission: None })
+    begin(r, args.zoom, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats: Vec::new(), mission: None })
 }
 
 fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
@@ -182,9 +187,14 @@ fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
     if saved.game.s2().is_some_and(|g| g.mission.is_some()) || saved.game.s4().is_some_and(|g| g.script.setup.campaign) {
         options::set_campaign(Some(settings::get().campaign_preset.min(2).into()));
     }
-    let texture_set = saved.texture_set;
-    let title = savegame::display_name(path);
-    begin(r, args, Begin { session: Session::loaded(saved, 1), texture_set, title, map: None, seats: Vec::new(), mission })
+    begin(r, args.zoom, Begin { mission, ..self::saved(saved, path) })
+}
+
+/// A savegame goes on, with the people who played it.
+pub(super) fn saved(saved: savegame::Loaded, path: &Path) -> Begin {
+    let (seats, texture_set) = (table::seats_of(&saved), saved.texture_set);
+    let session = Session::loaded(saved, seats[0].player.unwrap_or(1));
+    Begin { session, texture_set, title: savegame::display_name(path), map: None, seats, mission: None }
 }
 
 /// A match the platform wants, of Settlers IV.
@@ -196,7 +206,7 @@ fn launch(r: &mut Running, args: &Args, l: &spmenu::Launch) -> Result<()> {
     let first = session.player();
     let seat = |player: u8| table::Seat { player: Some(player), name: platform::get().player_name() };
     let seats = std::iter::once(first).chain(l.views.iter().copied()).map(seat).collect();
-    begin(r, args, Begin { session, texture_set, title: savegame::display_name(&l.map), map: Some(l.map.clone()), seats, mission: None })
+    begin(r, args.zoom, Begin { session, texture_set, title: savegame::display_name(&l.map), map: Some(l.map.clone()), seats, mission: None })
 }
 
 /// Which mission a saved match is.

@@ -12,7 +12,7 @@
 //! bytes, and only visible nodes are drawn.
 
 use crate::look::{Area, Ground, GroundPixels, Mapping};
-use crate::scene::{Land, RoadKind, neighbour};
+use crate::scene::{Edges, Land, RoadKind, neighbour};
 use crate::view::Window;
 use bytemuck::{Pod, Zeroable};
 use wusel_formats_s2::bob::Direction;
@@ -32,7 +32,7 @@ struct Frame {
     srgb: u32,
     indexed: u32,
     road_scale: f32,
-    pad: f32,
+    leaning: u32,
 }
 
 #[repr(C)]
@@ -76,6 +76,9 @@ struct Nodes {
     bind: wgpu::BindGroup,
 }
 
+/// So many parts of a land pixel tell the shader how far a node is lifted.
+const LIFT_PARTS: f32 = 16.0;
+
 /// What the shader needs to know of a node.
 fn node_data(land: &Land, x: u16, y: u16) -> [u8; 8] {
     let i = land.index(x, y);
@@ -107,7 +110,8 @@ fn node_data(land: &Land, x: u16, y: u16) -> [u8; 8] {
             code = code * 5 + texture;
         }
     }
-    [land.heights[i], land.light[i].min(128), land.fog[i] as u8, code, t1 & 63, t2 & 63, 0, 0]
+    let [low, high] = ((land.lift_of(i) * LIFT_PARTS).round() as u16).to_le_bytes();
+    [land.heights[i], land.light[i].min(128), land.fog[i] as u8, code, t1 & 63, t2 & 63, low, high]
 }
 
 fn rect(a: Area) -> [f32; 4] {
@@ -446,17 +450,19 @@ impl GroundRenderer {
             srgb: self.srgb as u32,
             indexed: self.indexed,
             road_scale: self.ground.road_width / 6.0,
-            pad: 0.0,
+            leaning: (land.edges == Edges::Leaning) as u32,
         };
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
     }
 
-    pub fn draw(&self, pass: &mut wgpu::RenderPass, window: &Window) {
+    /// `only_roads`: for the land of another game.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass, window: &Window, only_roads: bool) {
         let Some(nodes) = &self.nodes else { return };
         pass.set_bind_group(0, &nodes.bind, &[]);
         let instances = window.columns * window.rows;
         // All seams over all terrains, all roads over all seams.
-        for (pipeline, vertices) in [(&self.land, 6), (&self.edge, 9), (&self.road, 18)] {
+        let steps = [(&self.land, 6), (&self.edge, 9), (&self.road, 18)];
+        for &(pipeline, vertices) in &steps[if only_roads { 2 } else { 0 }..] {
             pass.set_pipeline(pipeline);
             pass.draw(0..vertices, 0..instances);
         }

@@ -4,7 +4,7 @@
 //! players, what each of them sees, pictures, words.
 
 use crate::answers::{Answers, ClientInfo, Minis};
-use crate::eyes::Eyes;
+use crate::eyes::{Among, Eyes};
 use crate::keys::Keys;
 use crate::letters::Letters;
 use crate::mission::{Book, Texts};
@@ -161,6 +161,8 @@ pub struct Shared {
     pub mode: Mode,
     /// Nobody plays here, only the land is to be seen.
     pub bare: bool,
+    /// In a match with another game.
+    pub among: Option<Among>,
     /// Seconds since the table was made.
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
@@ -177,11 +179,12 @@ pub struct Setup {
     pub keys: Keys,
     pub look: Arc<wusel_ui_s2::look::Look>,
     pub texts: Texts,
+    pub among: Option<Among>,
 }
 
 impl Shared {
     pub fn new(state: &State, parts: Setup) -> Self {
-        let Setup { who, looks, colors, terrain, format, options, keys, look, texts } = parts;
+        let Setup { who, looks, colors, terrain, format, options, keys, look, texts, among } = parts;
         let mut book = Book::new(texts, options.language);
         book.read(state);
         Self {
@@ -201,6 +204,7 @@ impl Shared {
             look,
             mode: Mode::default(),
             bare: false,
+            among,
             clock: 0.0,
             buttons: RefCell::default(),
         }
@@ -219,7 +223,10 @@ impl Shared {
         }
         let mut view = View::new(gpu, self.format, looks)?;
         view.smooth = self.options.smooth;
-        let eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
+        let mut eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
+        if let Some(among) = &self.among {
+            eyes.set_among(state, among.clone());
+        }
         self.viewers.push(Viewer { player, eyes, view, minis: Minis::default() });
         Ok(self.viewers.len() - 1)
     }

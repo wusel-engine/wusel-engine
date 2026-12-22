@@ -53,12 +53,28 @@ pub struct Loaded {
     pub desk: Desk,
 }
 
+impl Loaded {
+    /// Who goes on at the screen, by player: the people who saved the match,
+    /// or where that is not known the first place somebody has to play.
+    pub fn people(&self) -> Vec<(u8, String)> {
+        let free = |p: &u8| self.game.plays(*p) && self.game.computer(*p).is_none();
+        let known: Vec<_> = self.desk.people.iter().filter(|p| free(&p.0)).cloned().collect();
+        if !known.is_empty() {
+            return known;
+        }
+        let first = (1..=self.game.players()).filter(free).min_by_key(|p| self.game.defeated(*p));
+        vec![(first.unwrap_or(1), String::new())]
+    }
+}
+
 /// What a savegame has besides the match and its computer players; not in
 /// those of Settlers IV.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Desk {
     /// Name of the map, for the lists.
     pub map: String,
+    /// The people at the screen, by player.
+    pub people: Vec<(u8, String)>,
     /// What the screen remembers of the people at it, by player
     /// ([`crate::table::Table::memory`]).
     pub memory: Vec<(u8, String)>,
@@ -73,6 +89,22 @@ pub struct Head {
     pub map: String,
     /// Played time.
     pub seconds: u32,
+    /// The other games on the same map, and the ground of Settlers IV if that is one of them.
+    pub with: Vec<GameId>,
+    pub texture_set: u32,
+    /// The people who played at the screen, by player.
+    pub people: Vec<(u8, String)>,
+}
+
+impl Head {
+    /// In the order of their numbers.
+    pub fn games(&self) -> Vec<GameId> {
+        GameId::ALL.into_iter().filter(|g| self.has(*g)).collect()
+    }
+
+    pub fn has(&self, game: GameId) -> bool {
+        self.game == Some(game) || self.with.contains(&game)
+    }
 }
 
 /// Counts the savegames this program has written: lists of them are read again
@@ -90,9 +122,9 @@ pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()>
 }
 
 pub fn save_with(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
-    match m.s4() {
+    match m.only_s4() {
         Some(_) => save_s4(path, m, crew, texture_set),
-        None => save_match(path, m, crew, desk),
+        None => save_match(path, m, crew, texture_set, desk),
     }?;
     WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Ok(())
@@ -100,25 +132,42 @@ pub fn save_with(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &D
 
 /// The savegame of any game. Those of Settlers IV need its rules.
 pub fn load(path: &Path, book: impl Into<Rulebook>) -> Result<Loaded> {
+    let book = book.into();
     match is_match(path) {
-        true => load_match(path),
-        false => load_s4(path, book.into().s4.context("the files of Settlers IV are missing")?),
+        true => load_match(path, &book),
+        false => load_s4(path, book.s4.context("the files of Settlers IV are missing")?),
     }
 }
 
 /// The ending of a savegame of this match.
 pub fn ext_of(m: &Match) -> &'static str {
-    if m.s4().is_some() { EXT } else { MATCH_EXT }
+    if m.only_s4().is_some() { EXT } else { MATCH_EXT }
+}
+
+/// Save slot path for a match.
+pub fn path_of(name: &str, m: &Match) -> std::path::PathBuf {
+    path_for(name).with_extension(ext_of(m))
+}
+
+/// The newest savegame of a name, whatever game it is of.
+pub fn latest(name: &str) -> std::path::PathBuf {
+    let own = path_for(name);
+    let other = own.with_extension(MATCH_EXT);
+    let written = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    if written(&other) > written(&own) { other } else { own }
 }
 
 /// (Settlers IV keeps its own format.)
-fn save_match(path: &Path, m: &Match, crew: &[u8], desk: &Desk) -> Result<()> {
+fn save_match(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk) -> Result<()> {
     let mut out = MATCH_MAGIC.to_vec();
     let version = env!("CARGO_PKG_VERSION").as_bytes();
     out.push(version.len() as u8);
     out.extend_from_slice(version);
     let seconds = (m.tick() as u64 * m.tick_ms() as u64 / 1000) as u32;
-    let head = Head { game: m.games().first().copied(), map: desk.map.clone(), seconds };
+    let games = m.games();
+    let with = games[1..].to_vec();
+    let (map, people) = (desk.map.clone(), desk.people.clone());
+    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people };
     let head = serde_json::to_vec(&head)?;
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(&head);
@@ -169,16 +218,16 @@ pub fn list_matches() -> Vec<(std::path::PathBuf, Head, String)> {
     found.into_iter().map(|(when, p, head)| (p, head, crate::spmenu::format_time(when))).collect()
 }
 
-fn load_match(path: &Path) -> Result<Loaded> {
+fn load_match(path: &Path, book: &Rulebook) -> Result<Loaded> {
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
     anyhow::ensure!(d.starts_with(MATCH_MAGIC), "not a savegame: {}", path.display());
     let (head, version, at) = head_of(&d).context("savegame is cut short (an incomplete copy?)")?;
     let state = wusel_net::msg::decompress(&d[at..]).context("savegame is damaged")?;
     let (state, crew, memory): (Vec<u8>, Vec<u8>, Vec<(u8, String)>) =
         bincode::deserialize(&state).context("savegame is damaged")?;
-    let game = Match::from_bytes(&state, &Rulebook::default())
+    let game = Match::from_bytes(&state, book)
         .map_err(|e| anyhow::anyhow!("{e} (written by version {version})"))?;
-    Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: 0, desk: Desk { map: head.map, memory } })
+    Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk: Desk { map: head.map, people: head.people, memory } })
 }
 
 /// Another name for a savegame; it stays in its folder.
@@ -202,7 +251,7 @@ pub fn display_name(path: &Path) -> String {
 }
 
 fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> {
-    let game = m.s4().context("not a match of Settlers IV")?;
+    let game = m.only_s4().context("not a match of Settlers IV")?;
     let body = wusel_net::lockstep::game_bytes(game);
     let mut out = Vec::with_capacity(body.len() + 24);
     out.extend_from_slice(MAGIC);
@@ -501,7 +550,8 @@ mod tests {
         for _ in 0..200 {
             m.step(&[]);
         }
-        let desk = Desk { map: "Test".into(), memory: vec![(1, "a letter\n".into())] };
+        let people = vec![(1, "Ann".to_owned())];
+        let desk = Desk { map: "Test".into(), people: people.clone(), memory: vec![(1, "a letter\n".into())] };
         let path = std::env::temp_dir().join(format!("wusel-{}-test.wsave", std::process::id()));
         save_with(&path, &m, &Crew::default().to_bytes(), 0, &desk).unwrap();
         let data = std::fs::read(&path).unwrap();
@@ -511,8 +561,9 @@ mod tests {
         assert!(m.scenery().triangles(nodes).is_some());
         assert_eq!(back.game.scenery().triangles(nodes), m.scenery().triangles(nodes));
         assert_eq!(back.game.scenery().landscape(), m.scenery().landscape());
+        assert_eq!(back.people(), people);
         assert_eq!((back.game.state_hash(), back.desk), (m.state_hash(), desk));
-        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10 };
+        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, ..Default::default() };
         let (found, _, start) = head_of(&data).unwrap();
         assert_eq!(found, head);
         // cut short anywhere in the head: an error, no panic

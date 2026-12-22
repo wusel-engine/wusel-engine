@@ -14,7 +14,7 @@ use crate::scene::*;
 use crate::sprites::{Draw, Sprites};
 use wusel_formats_s2::content::{Building, Nation};
 use wusel_formats_s2::palette::shades_of;
-use wusel_formats_s2::terrain::{HEIGHT_STEP, TRIANGLE_HEIGHT, TRIANGLE_WIDTH};
+use wusel_formats_s2::terrain::{TRIANGLE_HEIGHT, TRIANGLE_WIDTH};
 use wusel_gpu::{Camera, Gpu};
 
 /// Pictures reach this far (land pixels) around their node.
@@ -76,7 +76,7 @@ impl Lens {
     }
 
     fn window(&self, land: &Land, margin: [i32; 3]) -> Window {
-        let highest = land.heights.iter().copied().max().unwrap_or(0) as i32 * HEIGHT_STEP;
+        let highest = land.highest().ceil() as i32;
         let [side, above, below] = margin;
         let start = self.to_land([0.0; 2]).map(|v| v.floor() as i32);
         let end = self.to_land(self.size).map(|v| v.ceil() as i32);
@@ -106,7 +106,9 @@ pub fn pick_node(land: &Land, camera: &Camera, size: (u32, u32), at: [f32; 2]) -
     for y in near.y..near.y + near.rows as i32 {
         for x in near.x..near.x + near.columns as i32 {
             let q = land.place(x, y);
-            let distance = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+            // (beyond the edges only if there is nothing else)
+            let far = if land.holds(x, y) { 0.0 } else { 1e12 };
+            let distance = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + far;
             if distance < best.0 {
                 best = (distance, land.wrap(x, y));
             }
@@ -174,6 +176,18 @@ pub struct View {
     parts: Parts,
     by_node: ByNode,
     window: Window,
+    /// The visible rows, and how many pictures there are up to the end of each.
+    rows: Vec<(i32, u32)>,
+}
+
+/// Another game's land and things in the same picture. This one's rows are painted between
+/// them, from back to front.
+pub trait Other {
+    /// The land, below everything.
+    fn land(&self, pass: &mut wgpu::RenderPass);
+    /// What stands in front of the nodes of row `after`, up to those of row `upto`. `None`:
+    /// from the first and to the last one.
+    fn things(&self, pass: &mut wgpu::RenderPass, after: Option<i32>, upto: Option<i32>);
 }
 
 /// What most drawing functions need.
@@ -225,6 +239,7 @@ impl View {
             parts: Parts::default(),
             by_node: ByNode::default(),
             window: Window { x: 0, y: 0, columns: 0, rows: 0 },
+            rows: Vec::new(),
         })
     }
 
@@ -294,6 +309,7 @@ impl View {
         let window = lens.window(land, [REACH_SIDE, REACH_DOWN, REACH_UP]);
         // Whoever is between two rows is drawn after the upper one.
         let mut later: Vec<(usize, [f32; 2])> = Vec::new();
+        self.rows.clear();
         for y in window.y..window.y + window.rows as i32 {
             for x in window.x..window.x + window.columns as i32 {
                 self.node(&canvas, x, y, &mut later);
@@ -301,9 +317,10 @@ impl View {
             for (thing, place) in later.drain(..) {
                 self.thing(&canvas, thing, place);
             }
+            self.rows.push((y, self.sprites.len() as u32));
         }
         for mark in &scene.marks {
-            for (x, y) in window.copies(land, mark.x, mark.y) {
+            for (x, y) in window.copies(land, mark.x, mark.y).filter(|&(x, y)| land.holds(x, y)) {
                 let mut at = land.place(x, y);
                 if let Some(d) = mark.toward {
                     at = add(at, land.way(x, y, d).map(|v| (v / 2.0).trunc()));
@@ -321,8 +338,26 @@ impl View {
     /// The second half of [`Self::draw`]: draws into a pass of the size given
     /// to [`Self::prepare`].
     pub fn paint(&self, pass: &mut wgpu::RenderPass) {
-        self.ground.draw(pass, &self.window);
-        self.sprites.draw(pass);
+        self.ground.draw(pass, &self.window, false);
+        self.sprites.draw(pass, 0..self.sprites.len() as u32);
+    }
+
+    /// Like [`Self::paint`], on the land of another game and among its things. Of the own land
+    /// only the roads are painted.
+    pub fn paint_among(&self, pass: &mut wgpu::RenderPass, other: &dyn Other) {
+        other.land(pass);
+        self.ground.draw(pass, &self.window, true);
+        let (mut done, mut last) = (0, None);
+        // (rows without pictures of their own cost no switch)
+        for &(row, end) in self.rows.iter().filter(|r| r.1 > 0) {
+            if end > done {
+                other.things(pass, last, Some(row));
+                self.sprites.draw(pass, done..end);
+                (done, last) = (end, Some(row));
+            }
+        }
+        other.things(pass, last, None);
+        self.sprites.draw(pass, done..self.sprites.len() as u32);
     }
 
     /// The uppermost thing at a pixel of the target, as its number in
@@ -339,7 +374,7 @@ impl View {
         let land = &scene.land;
         let (nx, ny) = land.wrap(x, y);
         let node = land.index(nx, ny);
-        if land.fog[node] == Fog::Unseen {
+        if land.fog[node] == Fog::Unseen || !land.holds(x, y) {
             return;
         }
         let place = land.place(x, y);

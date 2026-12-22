@@ -30,7 +30,7 @@ impl Menu {
                 let sign = if s.elsewhere { Some(Sign::Globe) } else if s.network { Some(Sign::Person) } else { None };
                 let map = if s.map == s.name { "" } else { s.map.as_str() };
                 let item = Item {
-                    badge: s.games.first().map_or("", |g| badge(tag(*g))).into(),
+                    badge: Menu::badges(&s.games).into(),
                     note: Menu::line(&[map, &s.when]).into(),
                     pic: s.picture.then(|| self.pic(Picture::Save(s.id.clone()))).flatten(),
                     sign,
@@ -56,7 +56,7 @@ impl Menu {
             let make = |r: &Replay| {
                 let map = if r.map == r.name { "" } else { r.map.as_str() };
                 Item {
-                    badge: r.games.first().map_or("", |g| badge(tag(*g))).into(),
+                    badge: Menu::badges(&r.games).into(),
                     note: Menu::line(&[map, &r.when]).into(),
                     pic: r.picture.then(|| self.pic(Picture::Replay(r.id.clone()))).flatten(),
                     sign: r.kept.then_some(Sign::Star),
