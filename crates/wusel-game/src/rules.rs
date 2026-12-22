@@ -11,6 +11,7 @@ pub const TRIBES: usize = 5;
 /// Settler animation job parts per tribe (SIV_MAX_JOB).
 pub const JOB_PARTS: usize = 367;
 
+#[derive(Clone)]
 pub struct Rules {
     pub data: GameData,
     pub config: Config,
@@ -27,9 +28,15 @@ pub struct Rules {
     /// Loaded with the multiplayer settler values (network games; a
     /// co-op campaign mission plays with the single-player ones).
     pub multiplayer: bool,
+    /// What the files do not have, originals or changed.
+    pub numbers: crate::numbers::Numbers,
+    /// The changes these rules were made with ([`Rules::with_changes`]).
+    pub changes: wusel_stats::Changes,
+    /// The rules without them, if they differ.
+    pub(crate) original: Option<std::sync::Arc<Rules>>,
 }
 
-fn fnv(h: &mut u64, bytes: &[u8]) {
+pub(crate) fn fnv(h: &mut u64, bytes: &[u8]) {
     for &b in bytes {
         *h ^= b as u64;
         *h = h.wrapping_mul(0x0000_0100_0000_01b3);
@@ -206,6 +213,9 @@ impl Rules {
             hash,
             game_dir: game_dir.to_path_buf(),
             start_resources_script,
+            numbers: Default::default(),
+            changes: Default::default(),
+            original: None,
         })
     }
 

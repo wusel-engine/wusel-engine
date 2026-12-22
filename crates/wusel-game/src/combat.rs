@@ -7,7 +7,7 @@ use crate::game::Game;
 use crate::grid::{DIRS, Pos, Spiral, direction_of, hex_ring};
 use crate::job::Walked;
 use crate::military::{
-    Class, DARK_TRIBE, DOOR_TYPE, MilEvent, Mode, class_of, fight_part, level, props, tf,
+    Class, DARK_TRIBE, DOOR_TYPE, MilEvent, Mode, class_of, fight_part, level, tf,
     warrior_type,
 };
 use crate::walk::{State, wflag};
@@ -112,13 +112,8 @@ impl Game {
         }
         let r = self.walk_step(id);
         if let Walked::Stepped(_) = r {
-            // swordsmen walk one cell per 7 ticks, other soldiers 9
             let stype = self.entities.settler(id).map_or(0, |s| s.stype);
-            let t = if warrior_type(stype) == crate::military::wt::SWORD {
-                7
-            } else {
-                9
-            };
+            let t = self.numbers().step_ticks(stype, true);
             let s = self.entities.settler_mut(id).unwrap();
             s.step_ticks = t;
             s.displacement = 5;
@@ -220,7 +215,7 @@ impl Game {
                             return;
                         }
                         let mut t = self.scan(id, c);
-                        if t.is_none() && props(c).first > 1 {
+                        if t.is_none() && self.reach(id).first > 1 {
                             if let Some(g) = self.evade_scan(id, c) {
                                 evade = Some(g);
                             }
@@ -414,8 +409,14 @@ impl Game {
             return false;
         }
         let d = e.pos.dist(self.entity_pos(t));
-        let p = props(c);
+        let p = self.reach(id);
         d >= p.first && d <= p.last
+    }
+
+    /// How far fighter `id` hits and looks.
+    fn reach(&self, id: Id) -> crate::numbers::Reach {
+        let stype = self.entities.settler(id).map_or(0, |s| s.stype);
+        self.numbers().reach[(stype as usize).min(crate::numbers::SETTLERS - 1)]
     }
 
     fn heal_charges(&self, id: Id) -> u8 {
@@ -487,7 +488,7 @@ impl Game {
                 self.adjacent_check(pos, owner, c)
             }
             Class::Bo | Class::B | Class::C | Class::A => {
-                let p = props(c);
+                let p = self.reach(id);
                 let t = self.ranged_check(pos, owner, c, p.first, p.last);
                 if c == Class::Bo {
                     // the nearest enemy manakopter closer than ring `last`
@@ -566,19 +567,19 @@ impl Game {
         best.map(|b| b.1)
     }
 
-    /// Aggro scan: first valid target from ring first+1 to `scan`.
+    /// Aggro scan: first valid target from ring first+1 to `sight`.
     fn scan(&self, id: Id, c: Class) -> Option<Id> {
         let e = self.entities.get(id)?;
         let (pos, owner) = (e.pos, e.owner);
-        let p = props(c);
+        let p = self.reach(id);
         if c == Class::Bo {
-            // an enemy manakopter closer than ring `scan` always wins
-            if let Some(k) = self.kopter_near(pos, owner, p.scan - 1) {
+            // an enemy manakopter closer than his sight always wins
+            if let Some(k) = self.kopter_near(pos, owner, p.sight - 1) {
                 return Some(k);
             }
         }
         let medic = c == Class::M && self.heal_charges(id) > 0;
-        for &(dx, dy) in rings().range(p.first + 1, p.scan) {
+        for &(dx, dy) in rings().range(p.first + 1, p.sight) {
             let o = self.occupant(pos.offset(dx, dy));
             if o < 7 {
                 continue;
@@ -594,7 +595,7 @@ impl Game {
     fn evade_scan(&mut self, id: Id, c: Class) -> Option<Pos> {
         let e = self.entities.get(id)?;
         let (pos, owner) = (e.pos, e.owner);
-        let p = props(c);
+        let p = self.reach(id);
         let mut found = None;
         for &(dx, dy) in rings().range(1, p.first - 1) {
             let o = self.occupant(pos.offset(dx, dy));
@@ -635,6 +636,7 @@ impl Game {
             direction_of(tp.x - pos.x, tp.y - pos.y)
         };
         let (part, f) = self.part_frames(tribe, fight_part(stype, heal), dir);
+        let f = self.numbers().attack_ticks(stype, f);
         let s = self.entities.settler_mut(id).unwrap();
         s.anim = part;
         s.anim_start = tick;
@@ -710,9 +712,10 @@ impl Game {
         match class_of(stype) {
             Some(Class::C) => {
                 // backpack catapult splash
-                let pct = [55, 65, 75][(level(stype).clamp(1, 3) - 1) as usize];
+                let n = self.numbers();
+                let pct = n.splash[(level(stype).clamp(1, 3) - 1) as usize];
                 let victims: Vec<(Id, i32)> = Spiral::get()
-                    .up_to(4)
+                    .up_to(n.splash_radius as usize)
                     .iter()
                     .map(|s| tpos.offset(s.dx as i32, s.dy as i32))
                     .filter_map(|c| {
@@ -739,9 +742,11 @@ impl Game {
                 };
                 let frozen = self.unit(t).is_some_and(|u| u.frozen_until > tick);
                 if ok && !frozen && self.target_alive(t, tuid) {
-                    let pct = [55, 65, 75][(level(stype).clamp(1, 3) - 1) as usize];
+                    let n = self.numbers();
+                    let pct = n.freeze[(level(stype).clamp(1, 3) - 1) as usize] as u32;
+                    let least = n.freeze_ticks as u32;
                     if self.rng.percent(pct) {
-                        let dur = 20 + (self.rng.next() & 15);
+                        let dur = least + (self.rng.next() & 15);
                         if let Some(u) = self.unit_mut(t) {
                             u.frozen_until = tick + dur;
                         }

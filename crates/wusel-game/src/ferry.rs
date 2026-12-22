@@ -8,7 +8,7 @@ use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::military::{is_unit, warrior_type};
 use crate::trade::Courier;
-use crate::vehicle::{BOARD_DIST, FERRY_CAPACITY, Order, WHEELER_LOAD, is_wheeler, vt};
+use crate::vehicle::{BOARD_DIST, Order, WHEELER_LOAD, is_wheeler, vt};
 
 /// Give up a boarding walk after this many ticks.
 pub(crate) const BOARD_TIMEOUT: u32 = 3000;
@@ -172,7 +172,7 @@ impl Game {
             if sp.dist(fp) > BOARD_DIST {
                 continue;
             }
-            if !cart && self.ferry_load(ferry) + 1 > FERRY_CAPACITY {
+            if !cart && self.ferry_load(ferry) + 1 > self.numbers().ferry_load as u8 {
                 self.courier_released(id);
                 continue;
             }
@@ -229,7 +229,7 @@ impl Game {
             self.entities.get(id).unwrap().pos,
             self.entities.get(ferry).unwrap().pos,
         );
-        if pos.dist(fpos) > BOARD_DIST + 2 || self.ferry_load(ferry) + WHEELER_LOAD > FERRY_CAPACITY
+        if pos.dist(fpos) > BOARD_DIST + 2 || self.ferry_load(ferry) + WHEELER_LOAD > self.numbers().ferry_load as u8
         {
             return;
         }
@@ -372,7 +372,7 @@ impl Game {
         let tribe = self.tribe_of(owner);
         let mut added = 0;
         for _ in 0..n.max(1) {
-            if self.ferry_load(ferry) + 1 > FERRY_CAPACITY {
+            if self.ferry_load(ferry) + 1 > self.numbers().ferry_load as u8 {
                 break;
             }
             let mut s = crate::entity::Settler::new(stype);
@@ -410,7 +410,7 @@ impl Game {
         if !self.is_ferry(ferry) || !is_wheeler(vtype) {
             return None;
         }
-        if self.ferry_load(ferry) + WHEELER_LOAD > FERRY_CAPACITY {
+        if self.ferry_load(ferry) + WHEELER_LOAD > self.numbers().ferry_load as u8 {
             return None;
         }
         let (owner, fpos) = {

@@ -18,11 +18,6 @@ use crate::vehicle::{Order, VehEvent, is_wheeler, vt};
 use crate::walk::wflag;
 use serde::{Deserialize, Serialize};
 
-/// Units a donkey carries.
-pub const DONKEY_LOAD: u8 = 8;
-/// Units a cart carries.
-pub const CART_LOAD: u8 = 16;
-
 /// Trade state of a market place or port.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TradeBuilding {
@@ -239,7 +234,7 @@ impl Game {
                 && self
                     .entities
                     .pile(p)
-                    .is_some_and(|x| x.role == PileRole::Trade && x.good == g && x.has_space())
+                    .is_some_and(|x| x.role == PileRole::Trade && x.good == g && x.has_space(self.numbers().pile as u8))
         })
     }
 
@@ -332,7 +327,7 @@ impl Game {
             let has = slots.iter().any(|&p| {
                 self.entities
                     .pile(p)
-                    .is_some_and(|s| s.good == g && s.has_space())
+                    .is_some_and(|s| s.good == g && s.has_space(self.numbers().pile as u8))
             });
             if !has {
                 let Some(&free) = slots.iter().find(|&&p| self.slot_is_free(p)) else {
@@ -427,7 +422,8 @@ impl Game {
                     })
                     .min_by_key(|&id| (self.entities.get(id).unwrap().pos.dist(dock), id));
                 let Some(ship) = ship else { return };
-                if n < total.min(16) {
+                let load = self.numbers().ship_load as u32;
+                if n < total.min(if load > 0 { load.min(16) } else { 16 }) {
                     return; // the ship waits for a load
                 }
                 let piles = self
@@ -435,7 +431,7 @@ impl Game {
                     .config
                     .int("Vehicle", "TransportShipMaxPiles", 8)
                     .clamp(1, 64) as u32;
-                let res = self.reserve_exports(b, piles * 8);
+                let res = self.reserve_exports(b, if load > 0 { load } else { piles * 8 });
                 let v = self.entities.vehicle_mut(ship).unwrap();
                 v.order = Order::Trade(Run {
                     from: b,
@@ -462,7 +458,8 @@ impl Game {
                 return;
             }
             let eco = self.entity_eco(b);
-            if total >= CART_LOAD as u32 {
+            let (cart_load, donkey_load) = (self.numbers().cart_load as u32, self.numbers().donkey_load as u8);
+            if total >= cart_load {
                 let cart = self
                     .vehicles_of(owner)
                     .into_iter()
@@ -479,10 +476,10 @@ impl Game {
                     })
                     .min_by_key(|&id| (self.entities.get(id).unwrap().pos.dist(sflag), id));
                 if let Some(cart) = cart {
-                    if n < total.min(CART_LOAD as u32) {
+                    if n < total.min(cart_load) {
                         return; // the cart waits for a full load
                     }
-                    let res = self.reserve_exports(b, CART_LOAD as u32);
+                    let res = self.reserve_exports(b, cart_load);
                     let at = self.vehicle_goal_near(vt::CART, sflag);
                     let v = self.entities.vehicle_mut(cart).unwrap();
                     v.order = Order::Trade(Run {
@@ -502,13 +499,13 @@ impl Game {
             let carrier = self.nearest_free(owner, eco, settler::CARRIER, sflag);
             let (bearer, cap) = match (donkey, carrier) {
                 (Some(d), _) if total >= 7 => {
-                    if n < total.min(DONKEY_LOAD as u32) {
+                    if n < total.min(donkey_load as u32) {
                         return; // the donkey waits for its load
                     }
-                    (d, DONKEY_LOAD)
+                    (d, donkey_load)
                 }
                 (_, Some(c)) => (c, 1),
-                (Some(d), None) => (d, DONKEY_LOAD),
+                (Some(d), None) => (d, donkey_load),
                 (None, None) => return,
             };
             let res = self.reserve_exports(b, cap as u32);
@@ -595,7 +592,7 @@ impl Game {
                             && self
                                 .entities
                                 .pile(p)
-                                .is_some_and(|s| s.good == g && s.has_space())
+                                .is_some_and(|s| s.good == g && s.has_space(self.numbers().pile as u8))
                     })
                     .or_else(|| {
                         slots.iter().copied().find(|&p| {
@@ -610,9 +607,10 @@ impl Game {
                     self.drop_goods(at, g, n);
                     break;
                 };
+                let limit = self.numbers().pile as u8;
                 let s = self.entities.pile_mut(slot).unwrap();
                 s.good = g;
-                let k = n.min(8 - s.amount - s.coming);
+                let k = n.min(limit.saturating_sub(s.amount + s.coming));
                 s.amount += k;
                 n -= k;
                 if let Some(t) = self.trade_entry(to) {
@@ -698,9 +696,10 @@ impl Game {
         let Some(g) = Self::ammo_good(tribe) else {
             return;
         };
-        let max = self.max_ammo(id) as i32;
-        let have = v.ammo as i32 + v.ammo_coming as i32 * crate::vehicle::SHOTS_PER_GOOD as i32;
-        let need = (max - have) / crate::vehicle::SHOTS_PER_GOOD as i32;
+        let max = self.max_ammo(id);
+        let shots = self.numbers().shots_per_good(max) as i32;
+        let have = v.ammo as i32 + v.ammo_coming as i32 * shots;
+        let need = (max as i32 - have) / shots;
         // the eco-sector of the vehicle, or of the nearest own land
         let eco = crate::grid::Spiral::get()
             .up_to(30)
@@ -914,8 +913,9 @@ impl Game {
                             g.foundation_good_arrived(vehicle, good);
                         } else {
                             let max = g.max_ammo(vehicle);
+                            let shots = g.numbers().shots_per_good(max);
                             let v = g.entities.vehicle_mut(vehicle).unwrap();
-                            v.ammo = (v.ammo + crate::vehicle::SHOTS_PER_GOOD).min(max.max(v.ammo));
+                            v.ammo = (v.ammo + shots).min(max.max(v.ammo));
                             v.ammo_coming = v.ammo_coming.saturating_sub(1);
                         }
                         g.veh.couriers.remove(&id);

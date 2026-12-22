@@ -9,11 +9,6 @@ use crate::entity::{Activity, Id, Kind, Settler};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 
-/// Ticks per cell of flight (our choice).
-const FLY_TICKS: u32 = 5;
-/// Passengers per manakopter (our choice; the AI loads a shaman group of
-/// 3 plus an escort cut to `DTMaxSoldiersPerTaskForce`, HE 16).
-pub const CAPACITY: usize = 20;
 /// Units board when they stand this close to the landed manakopter.
 const BOARD_DIST: i32 = 2;
 
@@ -136,9 +131,12 @@ impl Game {
 
     /// A unit / slave enters the manakopter (leaves the map).
     fn kopter_enter(&mut self, kopter: Id, id: Id) {
+        // (our choice; the AI loads a shaman group of 3 plus an escort cut to
+        // `DTMaxSoldiersPerTaskForce`, HE 16)
+        let load = self.numbers().kopter_load as usize;
         if self
             .kopter_rec(kopter)
-            .is_none_or(|k| k.passengers.len() >= CAPACITY)
+            .is_none_or(|k| k.passengers.len() >= load)
         {
             return;
         }
@@ -259,7 +257,8 @@ impl Game {
                 self.sched.register(id, 1);
                 return;
             }
-            // one cell per FLY_TICKS straight toward the destination
+            // cell by cell straight toward the destination
+            let ticks = self.numbers().kopter_step as u32;
             let d = (0..6u8)
                 .min_by_key(|&d| (pos.step(d).dist(dest), d))
                 .unwrap_or(0);
@@ -271,13 +270,13 @@ impl Game {
                     s.dir = d;
                     s.from = pos;
                     s.step_start = tick;
-                    s.step_ticks = FLY_TICKS as u8;
+                    s.step_ticks = ticks as u8;
                 }
             } else {
                 self.dark.kopters.get_mut(&id).unwrap().dest = None;
             }
             self.dark.kopters.get_mut(&id).unwrap().landed = false;
-            self.sched.register(id, FLY_TICKS);
+            self.sched.register(id, ticks);
             return;
         }
         // landed

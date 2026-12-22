@@ -5,30 +5,10 @@
 use crate::entity::{Activity, Id, Kind};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos, Spiral};
-use crate::military::{bt, warrior_type};
+use crate::military::warrior_type;
 use crate::walk::wflag;
 use crate::world::{flag, ground};
 use std::collections::BTreeSet;
-
-/// Spiral entries 1..=N claimed by an occupied building.
-pub fn influence_entries(btype: u16) -> usize {
-    match btype {
-        bt::SMALL_TOWER => 3499,
-        bt::BIG_TOWER => 3999,
-        bt::CASTLE => 4999,
-        _ => 0,
-    }
-}
-
-/// Maximum hex distance of the claim.
-pub fn influence_reach(btype: u16) -> i32 {
-    match btype {
-        bt::SMALL_TOWER => 37,
-        bt::BIG_TOWER => 40,
-        bt::CASTLE => 44,
-        _ => 0,
-    }
-}
 
 impl Game {
     /// `SetOwner` at a building position. `exempt`: a building that is out
@@ -64,7 +44,7 @@ impl Game {
             if p.x < bx0 || p.x > bx1 || p.y < by0 || p.y > by1 {
                 continue;
             }
-            if p.dist(at) <= influence_reach(b.btype) + 50 {
+            if p.dist(at) <= self.numbers().territory_reach(b.btype) + 50 {
                 bs.push((p, e.owner, b.btype));
             }
         }
@@ -83,7 +63,7 @@ impl Game {
                 imax[a] = 255;
                 best[a] = owner;
             }
-            for e in &sp.entries[1..=influence_entries(btype)] {
+            for e in &sp.entries[1..=self.numbers().territory_entries(btype)] {
                 let c = p.offset(e.dx as i32, e.dy as i32);
                 let Some(a) = area(c) else { continue };
                 let v = (inf[a * n + o] as u32 + 50 - e.ring as u32).min(254) as u8;
@@ -97,7 +77,9 @@ impl Game {
         // 3. resolution in spiral order around (x, y)
         let mut changed = Vec::new();
         let mut burn = Vec::new();
-        for e in &sp.entries[..=sp.last(40)] {
+        // (every claim's rings; the original's castle has 40)
+        let rings = self.numbers().territory.iter().fold(40, |a, &r| a.max(r));
+        for e in &sp.entries[..=sp.last(rings as usize)] {
             let c = at.offset(e.dx as i32, e.dy as i32);
             let Some(a) = area(c) else { continue };
             let i = self.world.idx(c);

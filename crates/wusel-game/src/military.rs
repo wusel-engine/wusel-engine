@@ -160,9 +160,6 @@ pub struct ClassProps {
     pub requires: u8,
     /// Bit `wt` set = warrior type excluded.
     pub excluded: u16,
-    pub first: i32,
-    pub last: i32,
-    pub scan: i32,
     /// Priority per target warrior type 0..14.
     pub prio: [u8; 15],
 }
@@ -190,65 +187,41 @@ pub fn props(c: Class) -> ClassProps {
         Class::Sw => ClassProps {
             requires: MELEE,
             excluded: bits(&[0, 1, 10, 11, 12]),
-            first: 1,
-            last: 1,
-            scan: 13,
             prio: P_SW,
         },
         Class::Bo => ClassProps {
             requires: RANGED,
             excluded: bits(&[0, 1, 12, 13]),
-            first: 4,
-            last: 13,
-            scan: 15,
             prio: P_BO,
         },
         Class::SL => ClassProps {
             requires: MELEE,
             excluded: bits(&[0, 1, 10, 11, 12, 13]),
-            first: 1,
-            last: 1,
-            scan: 13,
             prio: P_SL,
         },
         Class::M => ClassProps {
             requires: MELEE | VISIBLE,
             excluded: bits(&[0, 1, 8, 9, 10, 11, 12, 13]),
-            first: 1,
-            last: 1,
-            scan: 13,
             prio: P_M,
         },
         Class::A => ClassProps {
             requires: MELEE,
             excluded: bits(&[0, 1, 10, 11, 12, 13]),
-            first: 1,
-            last: 2,
-            scan: 13,
             prio: P_SW,
         },
         Class::B => ClassProps {
             requires: RANGED | VISIBLE,
             excluded: bits(&[0, 1, 8, 9, 10, 11, 12, 13]),
-            first: 3,
-            last: 8,
-            scan: 13,
             prio: P_BC,
         },
         Class::C => ClassProps {
             requires: RANGED | VISIBLE,
             excluded: bits(&[0, 1, 8, 9, 10, 11, 12, 13]),
-            first: 4,
-            last: 10,
-            scan: 15,
             prio: P_BC,
         },
         Class::S | Class::Sab => ClassProps {
             requires: VISIBLE,
             excluded: !1u16,
-            first: 1,
-            last: 3,
-            scan: 10,
             prio: P_CIV,
         },
     }
@@ -641,7 +614,7 @@ impl Game {
             return self.door_max_hp();
         }
         self.settler_values(tribe, stype)
-            .map_or(100, |s| s.health.clamp(1, 255))
+            .map_or(100, |s| s.health.clamp(1, 2000))
     }
 
     pub fn door_max_hp(&self) -> i32 {
