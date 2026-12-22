@@ -1,0 +1,926 @@
+// Copyright (c) 2015 - 2018
+//
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+
+//! The land of a Settlers III map: surface, resources, trees, stones and
+//! crops, and who owns and stands on every tile.
+
+use crate::arena::{Key, MovableId, Things};
+use crate::geo::{Dir, Pos, at, rings};
+use crate::ground::{Crop, Ground, Standing};
+use crate::kinds::{Landscape, MAX_RESOURCE, Passage, Resource};
+use crate::rng::Rng;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+const BLOCKED: u8 = 1;
+const PROTECTED: u8 = 2;
+const MARKED: u8 = 4;
+
+/// Steps on one tile until it becomes a path, times [`TREAD`].
+const PATH_LIMIT: i8 = 20;
+const TREAD: i8 = 3;
+/// A path turns back into grass when its counter falls below this.
+const GROWN_OVER: i8 = -30;
+/// Marks a tile somebody levels: it does not grow over.
+const LEVELLED: i8 = i8::MAX;
+
+/// Milliseconds between two looks at the growing things.
+const GROWTH_PERIOD: u32 = 100;
+/// Milliseconds between two countdowns of the paths.
+const PATH_PERIOD: u32 = 1500;
+
+const MAX_STONES: u8 = 12;
+
+/// How long a thing stays in each stage, in seconds.
+struct Growth {
+    grow: u32,
+    /// Ripe until it dies by itself; 0: for ever.
+    ripe: u32,
+    /// Dead until it is gone.
+    dead: u32,
+}
+
+const TREE: Growth = Growth { grow: 420, ripe: 0, dead: 120 };
+const CORN: Growth = Growth { grow: 600, ripe: 180, dead: 120 };
+const WINE: Growth = Growth { grow: 540, ripe: 180, dead: 120 };
+const RICE: Growth = Growth { grow: 660, ripe: 180, dead: 120 };
+const STONE_REST: u32 = 400;
+const HIVE_EMPTY: (i32, i32) = (90, 180);
+const HIVE_FILLING: (i32, i32) = (110, 180);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum NatureKind {
+    Tree,
+    /// Stone to cut; blocks the tiles around it.
+    Stone,
+    /// What is left of a stone.
+    StoneRest,
+    Corn,
+    Wine,
+    Rice,
+    Hive,
+    /// Only to look at: the object number of the map file.
+    Decoration(u8),
+    Waves,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Stage {
+    /// Hives only: the bees are away.
+    Empty,
+    Growing,
+    Ripe,
+    Dead,
+}
+
+/// Something that grows or lies on the land.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Nature {
+    pub kind: NatureKind,
+    pub stage: Stage,
+    /// When this stage began, and how long it takes (0: does not end).
+    pub since: u32,
+    pub duration: u32,
+    /// Stones: pieces left.
+    pub left: u8,
+}
+
+const STONE_TILES: [(i32, i32); 7] = [(-1, -1), (0, -1), (-1, 0), (0, 0), (0, 1), (1, 0), (1, 1)];
+
+impl Nature {
+    /// How far the stage has gone, 0 to 1000, for drawing.
+    pub fn progress(&self, now: u32) -> u32 {
+        match self.duration {
+            0 => 0,
+            d => (now.saturating_sub(self.since) as u64 * 1000 / d as u64).min(1000) as u32,
+        }
+    }
+
+    fn blocks(&self) -> &'static [(i32, i32)] {
+        match self.kind {
+            NatureKind::Tree => &[(0, 0)],
+            NatureKind::Stone => &STONE_TILES,
+            _ => &[],
+        }
+    }
+
+    /// Goes away when the ground is levelled.
+    fn is_small(&self) -> bool {
+        match self.kind {
+            NatureKind::Corn | NatureKind::Wine | NatureKind::StoneRest | NatureKind::Decoration(_) => true,
+            NatureKind::Tree => self.stage == Stage::Dead,
+            _ => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+enum Change {
+    NextStage,
+    Remove,
+}
+
+/// One tile of a new land.
+#[derive(Clone, Copy, Debug)]
+pub struct Tile {
+    pub landscape: Landscape,
+    pub height: u8,
+    pub resource: Resource,
+    pub amount: u8,
+}
+
+impl Default for Tile {
+    fn default() -> Self {
+        Tile { landscape: Landscape::Grass, height: 0, resource: Resource::Nothing, amount: 0 }
+    }
+}
+
+/// The land of a Settlers III map. It does not go around.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct S3Ground {
+    width: i32,
+    height: i32,
+    heights: Vec<u8>,
+    landscapes: Vec<Landscape8>,
+    flags: Vec<u8>,
+    /// How trodden a tile is.
+    trodden: Vec<i8>,
+    /// Paths that may grow over.
+    paths: Vec<Pos>,
+    resources: Vec<Resource8>,
+    amounts: Vec<u8>,
+    /// Island (above 0) or water (below 0) of every tile; 0: neither.
+    regions: Vec<i32>,
+    /// Islands and waters that have become one: number → the number now used.
+    joined: BTreeMap<i32, i32>,
+    next_island: i32,
+    next_water: i32,
+    owners: Vec<u8>,
+    standing: Vec<u32>,
+    nature: Things<Nature>,
+    /// When something changes: (time, order of planning).
+    changes: BTreeMap<(u32, u32), (Key, Change)>,
+    planned: u32,
+    rng: Rng,
+    now: u32,
+}
+
+/// Enums stored as one byte per tile.
+type Landscape8 = u8;
+type Resource8 = u8;
+
+/// Set in `standing` for units of other games.
+const OTHER: u32 = 1 << 31;
+
+impl S3Ground {
+    pub fn new(width: i32, height: i32, seed: u64, tile: impl Fn(Pos) -> Tile) -> Self {
+        let count = (width * height) as usize;
+        let tiles: Vec<Tile> =
+            (0..height).flat_map(|y| (0..width).map(move |x| at(x, y))).map(tile).collect();
+        let mut land = S3Ground {
+            width,
+            height,
+            heights: tiles.iter().map(|t| t.height).collect(),
+            landscapes: tiles.iter().map(|t| t.landscape as u8).collect(),
+            flags: tiles.iter().map(|t| if t.landscape.is_blocking() { BLOCKED | PROTECTED } else { 0 }).collect(),
+            trodden: vec![0; count],
+            paths: Vec::new(),
+            resources: tiles.iter().map(|t| t.resource as u8).collect(),
+            amounts: tiles.iter().map(|t| t.amount.min(MAX_RESOURCE)).collect(),
+            regions: vec![0; count],
+            joined: BTreeMap::new(),
+            next_island: 1,
+            next_water: -1,
+            owners: vec![0; count],
+            standing: vec![0; count],
+            nature: Things::new(count),
+            changes: BTreeMap::new(),
+            planned: 0,
+            rng: Rng::new(seed),
+            now: 0,
+        };
+        land.paths = land.places().filter(|&p| land.landscape(p) == Landscape::Flattened).collect();
+        let passages: Vec<Passage> = tiles.iter().map(|t| t.landscape.passage()).collect();
+        land.find_regions(&passages, Passage::Land);
+        land.find_regions(&passages, Passage::Sea);
+        land
+    }
+
+    fn index(&self, p: Pos) -> Option<usize> {
+        let (x, y) = p.xy();
+        ((0..self.width).contains(&x) && (0..self.height).contains(&y)).then(|| (x + y * self.width) as usize)
+    }
+
+    fn position(&self, tile: usize) -> Pos {
+        at(tile as i32 % self.width, tile as i32 / self.width)
+    }
+
+    /// Whether the sizes of a loaded land fit together.
+    pub(crate) fn is_sound(&self) -> bool {
+        let count = self.width.max(0) as usize * self.height.max(0) as usize;
+        let bytes = [&self.heights, &self.landscapes, &self.flags, &self.resources, &self.amounts, &self.owners];
+        bytes.iter().all(|b| b.len() == count)
+            && [self.trodden.len(), self.regions.len(), self.standing.len(), self.nature.tiles()] == [count; 4]
+    }
+
+    /// Every place, row by row.
+    pub fn places(&self) -> impl Iterator<Item = Pos> + use<> {
+        let (w, h) = (self.width, self.height);
+        (0..h).flat_map(move |y| (0..w).map(move |x| at(x, y)))
+    }
+
+    // --- nature ---
+
+    /// What grows or lies on a place, for drawing.
+    pub fn nature(&self, p: Pos) -> impl Iterator<Item = &Nature> {
+        self.index(p).into_iter().flat_map(|i| self.nature.at(i))
+    }
+
+    /// Everything that grows or lies on the land.
+    pub fn all_nature(&self) -> impl Iterator<Item = (Pos, &Nature)> {
+        self.nature.iter().map(|(tile, n)| (self.position(tile), n))
+    }
+
+    fn has(&self, p: Pos, fits: impl Fn(&Nature) -> bool) -> bool {
+        self.nature(p).any(fits)
+    }
+
+    /// Puts something on the land; false if there is no room for it.
+    fn put(&mut self, p: Pos, nature: Nature) -> Option<Key> {
+        let tile = self.index(p)?;
+        let room = |&o: &(i32, i32)| self.inside(p.plus(o)) && !self.is_protected(p.plus(o));
+        if !nature.blocks().iter().all(room) {
+            return None;
+        }
+        let key = self.nature.add(tile, nature);
+        for &o in nature.blocks() {
+            self.set_blocked(p.plus(o), true, true);
+        }
+        match nature.kind {
+            NatureKind::Corn => rings(p, 0, 1).for_each(|q| self.set_landscape(q, Landscape::Earth)),
+            NatureKind::Wine => self.set_landscape(p, Landscape::Earth),
+            _ => {}
+        }
+        Some(key)
+    }
+
+    fn remove(&mut self, key: Key) {
+        let Some((tile, nature)) = self.nature.remove(key) else { return };
+        let p = self.position(tile);
+        for &o in nature.blocks() {
+            self.set_blocked(p.plus(o), false, false);
+        }
+        match nature.kind {
+            NatureKind::Corn => {
+                for q in rings(p, 0, 1) {
+                    if !rings(q, 0, 1).any(|r| self.has(r, |n| n.kind == NatureKind::Corn)) {
+                        self.set_landscape(q, Landscape::Grass);
+                    }
+                }
+            }
+            NatureKind::Wine => self.set_landscape(p, Landscape::Grass),
+            _ => {}
+        }
+    }
+
+    fn plan(&mut self, key: Key, after: u32, change: Change) {
+        self.planned += 1;
+        self.changes.insert((self.now + after, self.planned), (key, change));
+    }
+
+    fn change(&mut self, key: Key, change: Change) {
+        if let Change::Remove = change {
+            return self.remove(key);
+        }
+        let now = self.now;
+        let Some(nature) = self.nature.get_mut(key) else { return };
+        let ripe = match nature.kind {
+            NatureKind::Corn => CORN.ripe,
+            NatureKind::Wine => WINE.ripe,
+            NatureKind::Rice => RICE.ripe,
+            _ => 0,
+        };
+        let (stage, duration) = match nature.stage {
+            Stage::Empty => {
+                // the time was planned together with this change
+                (Stage::Growing, nature.left as u32 * 1000)
+            }
+            Stage::Growing => (Stage::Ripe, ripe * 1000),
+            Stage::Ripe if nature.kind != NatureKind::Hive => (Stage::Dead, 120_000),
+            stage => (stage, nature.duration),
+        };
+        if stage != nature.stage {
+            *nature = Nature { stage, duration, since: now, ..*nature };
+        }
+    }
+
+    /// Places a full-grown tree if there is room, as on the original maps.
+    pub fn put_tree(&mut self, p: Pos) -> bool {
+        let tree = Nature { kind: NatureKind::Tree, stage: Stage::Ripe, since: 0, duration: 0, left: 0 };
+        self.can_plant(p, Crop::Tree) && self.put(p, tree).is_some()
+    }
+
+    /// Places a stone with `left` pieces to cut.
+    pub fn put_stone(&mut self, p: Pos, left: u8) -> bool {
+        let left = left.min(MAX_STONES);
+        let kind = if left == 0 { NatureKind::StoneRest } else { NatureKind::Stone };
+        let duration = if left == 0 { STONE_REST * 1000 } else { 0 };
+        let key = self.put(p, Nature { kind, stage: Stage::Ripe, since: self.now, duration, left });
+        if let (0, Some(key)) = (left, key) {
+            self.plan(key, duration, Change::Remove);
+        }
+        key.is_some()
+    }
+
+    pub fn put_decoration(&mut self, p: Pos, number: u8) {
+        let kind = NatureKind::Decoration(number);
+        self.put(p, Nature { kind, stage: Stage::Ripe, since: 0, duration: 0, left: 0 });
+    }
+
+    /// Waves to be drawn on open water.
+    pub fn put_waves(&mut self) {
+        let water = |land: &Self, p: Pos| land.index(p).is_some() && land.landscape(p).is_water();
+        for p in self.places() {
+            let (x, y) = p.xy();
+            if (x + y / 2) % 4 == 0 && y % 4 == 0 && p.neighbours().all(|n| water(self, n)) {
+                self.put(p, Nature { kind: NatureKind::Waves, stage: Stage::Ripe, since: 0, duration: 0, left: 0 });
+            }
+        }
+    }
+
+    fn plant_growing(&mut self, p: Pos, kind: NatureKind, growth: Growth, time: u32) -> bool {
+        let grow = growth.grow * 10 * time;
+        let nature = Nature { kind, stage: Stage::Growing, since: self.now, duration: grow, left: 0 };
+        let Some(key) = self.put(p, nature) else { return false };
+        self.plan(key, grow, Change::NextStage);
+        if growth.ripe > 0 {
+            self.plan(key, grow + growth.ripe * 1000, Change::NextStage);
+            self.plan(key, grow + (growth.ripe + growth.dead) * 1000, Change::Remove);
+        }
+        true
+    }
+
+    fn start_hive(&mut self, key: Key, time: u32) {
+        let empty = self.rng.range(HIVE_EMPTY.0, HIVE_EMPTY.1) as u32 * 10 * time;
+        let filling = self.rng.range(HIVE_FILLING.0, HIVE_FILLING.1) as u32;
+        let since = self.now;
+        if let Some(hive) = self.nature.get_mut(key) {
+            // a hive has no pieces; the field keeps the time of the next stage
+            *hive = Nature { stage: Stage::Empty, since, duration: empty, left: filling as u8, ..*hive };
+        }
+        self.plan(key, empty, Change::NextStage);
+        self.plan(key, empty + filling * 1000, Change::NextStage);
+    }
+
+    fn is_area_of(&self, p: Pos, radius: i32, allowed: &[Landscape]) -> bool {
+        rings(p, 0, radius).all(|q| self.inside(q) && allowed.contains(&self.landscape(q)))
+    }
+
+    /// Vines grow in rows along slopes: across the slope there must be none.
+    fn wine_fits(&self, p: Pos) -> bool {
+        let is_wine = |n: &Nature| n.kind == NatureKind::Wine;
+        if self.has(p, is_wine) || !self.is_area_of(p, 1, &[Landscape::Grass, Landscape::Earth]) {
+            return false;
+        }
+        let height = self.height(p);
+        let slope = Dir::ALL.into_iter().find(|&d| self.height(p.step(d)).abs_diff(height) >= 2);
+        slope.is_some_and(|d| !self.has(p.step(d), is_wine) && !self.has(p.step(d.opposite()), is_wine))
+    }
+
+    fn hive_fits(&self, p: Pos) -> bool {
+        let is_hive = |n: &Nature| n.kind == NatureKind::Hive;
+        let is_tree = |n: &Nature| n.kind == NatureKind::Tree && n.stage == Stage::Ripe;
+        if self.has(p, is_hive) || !self.is_area_of(p, 1, &[Landscape::Grass]) {
+            return false;
+        }
+        // one hive per tree
+        let tree = p.neighbours().find(|&n| self.has(n, is_tree));
+        tree.is_some_and(|t| !t.neighbours().any(|n| self.has(n, is_hive)))
+    }
+
+    fn find_crop(&self, p: Pos, crop: Crop) -> Option<Key> {
+        let kind = match crop {
+            Crop::Tree => NatureKind::Tree,
+            Crop::Stone => NatureKind::Stone,
+            Crop::Corn => NatureKind::Corn,
+            Crop::Wine => NatureKind::Wine,
+            Crop::Rice => NatureKind::Rice,
+            Crop::Hive => NatureKind::Hive,
+        };
+        self.nature.find(self.index(p)?, |n| n.kind == kind && n.stage == Stage::Ripe)
+    }
+
+    // --- islands and waters ---
+
+    fn region(&self, p: Pos) -> i32 {
+        let region = self.index(p).map_or(0, |i| self.regions[i]);
+        self.joined.get(&region).copied().unwrap_or(region)
+    }
+
+    /// Numbers the connected areas of one kind anew.
+    fn find_regions(&mut self, passages: &[Passage], kind: Passage) {
+        let sign = if kind == Passage::Land { 1 } else { -1 };
+        let mut number = 0;
+        let mut open = Vec::new();
+        let mut seen = vec![false; passages.len()];
+        for start in 0..passages.len() {
+            if seen[start] || passages[start] != kind {
+                continue;
+            }
+            number += sign;
+            seen[start] = true;
+            open.push(start);
+            while let Some(i) = open.pop() {
+                self.regions[i] = number;
+                for n in self.position(i).neighbours() {
+                    if let Some(n) = self.index(n)
+                        && !seen[n]
+                        && passages[n] == kind
+                    {
+                        seen[n] = true;
+                        open.push(n);
+                    }
+                }
+            }
+        }
+        self.joined.retain(|region, _| region.signum() != sign);
+        if sign > 0 { self.next_island = number + 1 } else { self.next_water = number - 1 }
+    }
+
+    fn change_passage(&mut self, p: Pos, to: Passage) {
+        let from = self.passage(p);
+        let Some(tile) = self.index(p) else { return };
+        if from == to {
+            return;
+        }
+        if to == Passage::Blocked {
+            self.regions[tile] = 0;
+        } else {
+            let sign = if to == Passage::Land { 1 } else { -1 };
+            let mut around: Vec<i32> =
+                p.neighbours().map(|n| self.region(n)).filter(|r| r.signum() == sign).collect();
+            around.dedup();
+            match around.first().copied() {
+                None => {
+                    let next = if sign > 0 { &mut self.next_island } else { &mut self.next_water };
+                    self.regions[tile] = *next;
+                    *next += sign;
+                }
+                Some(first) => {
+                    self.regions[tile] = first;
+                    for other in around.into_iter().filter(|&r| r != first) {
+                        for target in self.joined.values_mut().filter(|t| **t == other) {
+                            *target = first;
+                        }
+                        self.joined.insert(other, first);
+                    }
+                }
+            }
+        }
+        // the change may have cut an area in two
+        if from != Passage::Blocked {
+            let passages: Vec<Passage> = self.places().map(|p| self.passage(p)).collect();
+            self.find_regions(&passages, from);
+        }
+    }
+
+    // --- paths ---
+
+    /// Lets a path grow over a little; true when it is done with.
+    fn grow_over(&mut self, p: Pos) -> bool {
+        let Some(tile) = self.index(p) else { return true };
+        if self.is_protected(p) || self.trodden[tile] == LEVELLED {
+            return true;
+        }
+        self.trodden[tile] -= 1;
+        if self.trodden[tile] > GROWN_OVER {
+            return false;
+        }
+        self.trodden[tile] = 0;
+        self.set_landscape(p, Landscape::Grass);
+        true
+    }
+
+    /// Levelled ground that is free again begins to grow over.
+    fn unprotected(&mut self, p: Pos) {
+        if let Some(tile) = self.index(p)
+            && matches!(self.landscape(p), Landscape::Flattened | Landscape::FlattenedDesert)
+        {
+            self.trodden[tile] = 40 + self.rng.below(80) as i8;
+            self.paths.push(p);
+        }
+    }
+
+    fn set_flag(&mut self, p: Pos, flag: u8, on: bool) {
+        if let Some(i) = self.index(p) {
+            if on { self.flags[i] |= flag } else { self.flags[i] &= !flag }
+        }
+    }
+
+    /// Tiles outside the map are blocked and protected.
+    fn flag(&self, p: Pos, flag: u8) -> bool {
+        self.index(p).map_or(flag != MARKED, |i| self.flags[i] & flag != 0)
+    }
+}
+
+impl Ground for S3Ground {
+    fn size(&self) -> (i32, i32) {
+        (self.width, self.height)
+    }
+
+    fn wrap(&self, p: Pos) -> Option<Pos> {
+        self.index(p).map(|_| p)
+    }
+
+    fn height(&self, p: Pos) -> u8 {
+        self.index(p).map_or(0, |i| self.heights[i])
+    }
+
+    fn landscape(&self, p: Pos) -> Landscape {
+        self.index(p).and_then(|i| Landscape::from_index(self.landscapes[i] as usize)).unwrap_or(Landscape::Snow)
+    }
+
+    fn can_change(&self, p: Pos, to: Landscape) -> bool {
+        p.neighbours().all(|n| !self.inside(n) || self.landscape(n).neighbours().contains(&to))
+    }
+
+    fn set_landscape(&mut self, p: Pos, to: Landscape) {
+        let Some(tile) = self.index(p) else { return };
+        let from = self.landscape(p);
+        if from == to || !self.can_change(p, to) {
+            return;
+        }
+        if to.is_blocking() || from.is_blocking() {
+            self.set_blocked(p, to.is_blocking(), to.is_blocking());
+        }
+        if to == Landscape::Flattened {
+            self.paths.push(p);
+        }
+        self.landscapes[tile] = to as u8;
+        self.change_passage(p, to.passage());
+    }
+
+    fn level(&mut self, p: Pos, height: u8) {
+        let Some(tile) = self.index(p) else { return };
+        let now = &mut self.heights[tile];
+        *now = if *now < height { *now + 1 } else { now.saturating_sub(1).max(height) };
+        let flat =
+            if self.can_change(p, Landscape::Flattened) { Landscape::Flattened } else { Landscape::FlattenedDesert };
+        self.set_landscape(p, flat);
+        self.trodden[tile] = LEVELLED;
+    }
+
+    fn tread(&mut self, p: Pos) {
+        let Some(tile) = self.index(p) else { return };
+        if self.trodden[tile] < 100 {
+            self.trodden[tile] += TREAD;
+            if self.trodden[tile] > PATH_LIMIT && self.is_area_of(p, 1, &[Landscape::Grass, Landscape::Flattened]) {
+                self.set_landscape(p, Landscape::Flattened);
+            }
+        }
+    }
+
+    fn is_blocked(&self, p: Pos) -> bool {
+        self.flag(p, BLOCKED)
+    }
+
+    fn is_protected(&self, p: Pos) -> bool {
+        self.flag(p, PROTECTED)
+    }
+
+    fn set_blocked(&mut self, p: Pos, blocked: bool, protected: bool) {
+        let was_protected = self.is_protected(p);
+        self.set_flag(p, BLOCKED, blocked);
+        self.set_flag(p, PROTECTED, protected);
+        if was_protected && !protected {
+            self.unprotected(p);
+        }
+    }
+
+    fn set_protected(&mut self, p: Pos, protected: bool) {
+        self.set_flag(p, PROTECTED, protected);
+        if !protected {
+            self.unprotected(p);
+        }
+    }
+
+    fn is_marked(&self, p: Pos) -> bool {
+        self.flag(p, MARKED)
+    }
+
+    fn set_marked(&mut self, p: Pos, marked: bool) {
+        self.set_flag(p, MARKED, marked);
+    }
+
+    fn passage(&self, p: Pos) -> Passage {
+        match self.index(p).map_or(0, |i| self.regions[i].signum()) {
+            1 => Passage::Land,
+            -1 => Passage::Sea,
+            _ => Passage::Blocked,
+        }
+    }
+
+    fn set_passage(&mut self, p: Pos, passage: Passage) {
+        self.change_passage(p, passage);
+    }
+
+    fn connected(&self, a: Pos, b: Pos, by_sea: bool) -> bool {
+        let region = self.region(a);
+        region.signum() == if by_sea { -1 } else { 1 } && region == self.region(b)
+    }
+
+    fn resource(&self, p: Pos) -> (Resource, u8) {
+        let Some(i) = self.index(p) else { return (Resource::Nothing, 0) };
+        (Resource::from_index(self.resources[i] as usize).unwrap_or(Resource::Nothing), self.amounts[i])
+    }
+
+    fn set_resource(&mut self, p: Pos, resource: Resource, amount: u8) {
+        if let Some(i) = self.index(p) {
+            self.resources[i] = resource as u8;
+            self.amounts[i] = amount.min(MAX_RESOURCE);
+        }
+    }
+
+    fn take_resource(&mut self, p: Pos, resource: Resource) -> bool {
+        let (kind, amount) = self.resource(p);
+        let there = kind == resource && amount > 0;
+        if there {
+            self.set_resource(p, kind, amount - 1);
+        }
+        there
+    }
+
+    fn can_plant(&self, p: Pos, crop: Crop) -> bool {
+        if self.is_protected(p) {
+            return false;
+        }
+        match crop {
+            Crop::Tree => self.landscape(p).is_grass() && !p.neighbours().any(|n| self.is_blocked(n)),
+            Crop::Stone => STONE_TILES.iter().all(|&o| !self.is_protected(p.plus(o))),
+            Crop::Corn => {
+                let is_corn = |n: &Nature| n.kind == NatureKind::Corn && n.stage != Stage::Dead;
+                !p.neighbours().any(|n| self.is_protected(n))
+                    && !rings(p, 0, 1).any(|n| self.has(n, is_corn))
+                    && self.is_area_of(p, 2, &[Landscape::Grass, Landscape::Earth])
+            }
+            Crop::Wine => self.wine_fits(p),
+            Crop::Rice => self.landscape(p).is_moor() && !self.has(p, |n| n.kind == NatureKind::Rice),
+            Crop::Hive => self.hive_fits(p),
+        }
+    }
+
+    fn plant(&mut self, p: Pos, crop: Crop, time: u32) -> bool {
+        match crop {
+            Crop::Tree => self.plant_growing(p, NatureKind::Tree, TREE, time),
+            Crop::Corn => self.plant_growing(p, NatureKind::Corn, CORN, time),
+            Crop::Wine => self.plant_growing(p, NatureKind::Wine, WINE, time),
+            Crop::Rice => self.plant_growing(p, NatureKind::Rice, RICE, time),
+            Crop::Stone => {
+                let left = self.rng.range(1, MAX_STONES as i32) as u8;
+                self.put_stone(p, left)
+            }
+            Crop::Hive => {
+                let hive = Nature { kind: NatureKind::Hive, stage: Stage::Empty, since: 0, duration: 0, left: 0 };
+                let key = self.put(p, hive);
+                key.inspect(|&key| self.start_hive(key, time)).is_some()
+            }
+        }
+    }
+
+    fn can_harvest(&self, p: Pos, crop: Crop) -> bool {
+        self.find_crop(p, crop).is_some()
+    }
+
+    fn harvest(&mut self, p: Pos, crop: Crop) -> bool {
+        let Some(key) = self.find_crop(p, crop) else { return false };
+        let now = self.now;
+        let dead = match crop {
+            Crop::Tree => TREE.dead,
+            Crop::Corn => CORN.dead,
+            Crop::Wine => WINE.dead,
+            Crop::Rice => RICE.dead,
+            Crop::Hive => {
+                self.start_hive(key, 100);
+                return true;
+            }
+            Crop::Stone => {
+                let left = self.nature.get_mut(key).map_or(0, |stone| {
+                    stone.left = stone.left.saturating_sub(1);
+                    stone.left
+                });
+                if left == 0 {
+                    self.remove(key);
+                    self.put_stone(p, 0);
+                }
+                return true;
+            }
+        };
+        if let Some(n) = self.nature.get_mut(key) {
+            *n = Nature { stage: Stage::Dead, since: now, duration: dead * 1000, ..*n };
+        }
+        self.plan(key, dead * 1000, Change::Remove);
+        true
+    }
+
+    fn clear(&mut self, p: Pos) {
+        let Some(tile) = self.index(p) else { return };
+        while let Some(key) = self.nature.find(tile, Nature::is_small) {
+            self.nature.remove(key);
+        }
+    }
+
+    fn owner(&self, p: Pos) -> Option<u8> {
+        self.index(p).and_then(|i| self.owners[i].checked_sub(1))
+    }
+
+    fn set_owner(&mut self, p: Pos, owner: Option<u8>) {
+        if let Some(i) = self.index(p) {
+            self.owners[i] = owner.map_or(0, |o| o + 1);
+        }
+    }
+
+    fn standing(&self, p: Pos) -> Standing {
+        match self.index(p).map_or(0, |i| self.standing[i]) {
+            0 => Standing::Nobody,
+            n if n & OTHER != 0 => Standing::Other(n & !OTHER),
+            n => Standing::Own(MovableId(n - 1)),
+        }
+    }
+
+    fn set_standing(&mut self, p: Pos, who: Standing) {
+        if let Some(i) = self.index(p) {
+            self.standing[i] = match who {
+                Standing::Nobody => 0,
+                Standing::Own(id) => id.0 + 1,
+                Standing::Other(n) => n | OTHER,
+            };
+        }
+    }
+
+    fn tick(&mut self, now: u32) {
+        self.now = now;
+        if now.is_multiple_of(GROWTH_PERIOD) {
+            while let Some(first) = self.changes.first_entry()
+                && first.key().0 < now
+            {
+                let (key, change) = first.remove();
+                self.change(key, change);
+            }
+        }
+        if now.is_multiple_of(PATH_PERIOD) {
+            let mut paths = std::mem::take(&mut self.paths);
+            paths.retain(|&p| !self.grow_over(p));
+            // changes of the landscape may have added new ones
+            paths.append(&mut self.paths);
+            self.paths = paths;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use Landscape::*;
+
+    fn meadow() -> S3Ground {
+        S3Ground::new(40, 40, 1, |_| Tile { height: 10, ..Tile::default() })
+    }
+
+    fn run(land: &mut S3Ground, seconds: u32) {
+        let end = land.now + seconds * 1000;
+        while land.now < end {
+            land.tick(land.now + 25);
+        }
+    }
+
+    fn stage(land: &S3Ground, p: Pos) -> Option<Stage> {
+        land.nature(p).next().map(|n| n.stage)
+    }
+
+    #[test]
+    fn trees_grow_and_are_cut() {
+        let mut land = meadow();
+        let p = at(10, 10);
+        assert!(land.can_plant(p, Crop::Tree) && land.plant(p, Crop::Tree, 100));
+        assert!(land.is_blocked(p) && !land.can_harvest(p, Crop::Tree));
+        assert!(!land.can_plant(at(11, 10), Crop::Tree), "trees need room");
+        run(&mut land, 419);
+        assert_eq!(stage(&land, p), Some(Stage::Growing));
+        run(&mut land, 2);
+        assert!(land.harvest(p, Crop::Tree) && !land.can_harvest(p, Crop::Tree));
+        run(&mut land, 121);
+        assert!(stage(&land, p).is_none() && !land.is_blocked(p));
+    }
+
+    #[test]
+    fn corn_makes_earth_and_gives_it_back() {
+        let mut land = meadow();
+        let p = at(10, 10);
+        assert!(land.plant(p, Crop::Corn, 100));
+        assert_eq!(land.landscape(at(11, 11)), Earth);
+        run(&mut land, 601);
+        assert!(land.harvest(p, Crop::Corn));
+        run(&mut land, 119);
+        assert_eq!(stage(&land, p), Some(Stage::Dead));
+        run(&mut land, 3);
+        assert_eq!((stage(&land, p), land.landscape(at(11, 11))), (None, Grass));
+        // left alone it dies and goes away too
+        land.plant(p, Crop::Corn, 50);
+        run(&mut land, 302);
+        assert_eq!(stage(&land, p), Some(Stage::Ripe));
+        run(&mut land, 180);
+        assert_eq!(stage(&land, p), Some(Stage::Dead));
+        run(&mut land, 120);
+        assert_eq!(stage(&land, p), None);
+    }
+
+    #[test]
+    fn stones_run_out() {
+        let mut land = meadow();
+        let p = at(20, 20);
+        assert!(land.put_stone(p, 2));
+        assert!(land.is_blocked(at(21, 21)));
+        assert!(land.harvest(p, Crop::Stone) && land.harvest(p, Crop::Stone));
+        assert!(!land.harvest(p, Crop::Stone) && !land.is_blocked(at(21, 21)));
+        assert_eq!(land.nature(p).next().unwrap().kind, NatureKind::StoneRest);
+        run(&mut land, 401);
+        assert_eq!(land.nature(p).count(), 0);
+    }
+
+    #[test]
+    fn hives_fill_again_and_again() {
+        let mut land = meadow();
+        land.put_tree(at(10, 10));
+        let p = at(11, 11);
+        assert!(land.can_plant(p, Crop::Hive) && !land.can_plant(at(20, 20), Crop::Hive));
+        assert!(land.plant(p, Crop::Hive, 100));
+        assert!(!land.can_plant(at(10, 11), Crop::Hive), "one hive per tree");
+        for _ in 0..3 {
+            assert_eq!(stage(&land, p), Some(Stage::Empty));
+            run(&mut land, 361);
+            assert!(land.harvest(p, Crop::Hive));
+        }
+    }
+
+    #[test]
+    fn feet_make_paths_that_grow_over() {
+        let mut land = meadow();
+        let p = at(5, 5);
+        for _ in 0..7 {
+            land.tread(p);
+        }
+        assert_eq!(land.landscape(p), Flattened);
+        run(&mut land, 90);
+        assert_eq!(land.landscape(p), Grass);
+        assert!(land.paths.is_empty());
+    }
+
+    #[test]
+    fn levelling() {
+        let mut land = meadow();
+        let p = at(5, 5);
+        land.set_protected(p, true);
+        for _ in 0..3 {
+            land.level(p, 12);
+        }
+        assert_eq!((land.height(p), land.landscape(p)), (12, Flattened));
+        land.level(p, 0);
+        assert_eq!(land.height(p), 11);
+        run(&mut land, 600);
+        assert_eq!(land.landscape(p), Flattened, "stays while something stands on it");
+        land.set_protected(p, false);
+        run(&mut land, 600);
+        assert_eq!(land.landscape(p), Grass);
+    }
+
+    #[test]
+    fn islands_join_and_part() {
+        // a river of water between two meadows
+        let mut land = S3Ground::new(20, 20, 1, |p| Tile {
+            landscape: if p.y == 10 { Water1 } else if (9..=11).contains(&p.y) { Sand } else { Grass },
+            ..Tile::default()
+        });
+        let (a, b, ford) = (at(5, 3), at(5, 15), at(5, 10));
+        assert!(!land.connected(a, b, false) && land.connected(at(0, 10), at(19, 10), true));
+        assert!(land.is_blocked(ford));
+        land.set_passage(ford, Passage::Land);
+        assert!(land.connected(a, b, false) && !land.connected(at(0, 10), at(19, 10), true));
+        land.set_passage(ford, Passage::Sea);
+        assert!(!land.connected(a, b, false) && land.connected(at(0, 10), at(19, 10), true));
+    }
+
+    #[test]
+    fn outside_is_nothing() {
+        let mut land = meadow();
+        let p = at(-1, 3);
+        assert!(land.is_blocked(p) && land.is_protected(p) && !land.is_marked(p));
+        land.level(p, 3);
+        land.tread(p);
+        land.set_standing(p, Standing::Own(MovableId(1)));
+        assert_eq!((land.standing(p), land.owner(p)), (Standing::Nobody, None));
+        assert!(!land.plant(p, Crop::Tree, 100));
+    }
+}

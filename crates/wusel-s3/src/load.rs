@@ -1,0 +1,340 @@
+// Copyright (c) 2015 - 2018
+//
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+
+//! New games on the maps of The Settlers III.
+//!
+//! [`start`] does everything. Where the land is shared with other games, the
+//! two steps are used alone: [`land`] makes the ground out of a map, and
+//! [`populate`] puts buildings, goods and settlers on whatever ground the
+//! world has.
+
+use crate::building::{Part, stock, tower};
+use crate::data;
+use crate::geo::{Pos, at, rings};
+use crate::ground::{Ground, Standing};
+use crate::kinds::{BuildingKind, Good, Landscape, MovableKind, People, Resource};
+use crate::land::{S3Ground, Tile};
+use crate::player::{MAX_PLAYERS, Player};
+use crate::state::{Options, State, World};
+use std::collections::BTreeSet;
+use wusel_formats_s3::map::types::{self, MapObject};
+use wusel_formats_s3::map::{MapFile, StartGoods};
+
+/// Who sits on a place of the map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Seat {
+    pub people: People,
+    pub team: u8,
+}
+
+/// How to start on a map.
+#[derive(Clone, Debug, Default)]
+pub struct Setup {
+    /// By player number of the map; `None`: nobody plays there.
+    pub seats: Vec<Option<Seat>>,
+    pub options: Options,
+    pub seed: u64,
+    /// `None`: as the map says.
+    pub start_goods: Option<StartGoods>,
+}
+
+impl Setup {
+    /// Everybody plays the people the map gives them, all against all. The
+    /// goals of missions are not part of these rules.
+    pub fn of_map(map: &MapFile) -> Result<Setup, wusel_formats_s3::Error> {
+        let seat = |(i, p): (usize, wusel_formats_s3::map::Player)| {
+            let people = p.people.and_then(|p| People::from_name(p.name())).unwrap_or(People::Roman);
+            Some(Seat { people, team: i as u8 })
+        };
+        let seats = map.players()?.into_iter().take(MAX_PLAYERS).enumerate().map(seat).collect();
+        let options = Options { players_lose: !map.info()?.single_player, ..Default::default() };
+        Ok(Setup { seats, options, ..Default::default() })
+    }
+}
+
+/// Things of the map there was no room for, by name.
+pub type LeftOut = Vec<(&'static str, Pos)>;
+
+/// Starts a game on a map.
+pub fn start(map: &MapFile, setup: &Setup) -> Result<(State, LeftOut), wusel_formats_s3::Error> {
+    let (ground, mut left_out) = land(map, setup)?;
+    let mut state = State::new(ground, players(map, setup)?, setup.options, setup.seed);
+    let placed = state.with(|w| populate(w, map, setup)).unwrap_or(Ok(Vec::new()))?;
+    left_out.extend(placed);
+    Ok((state, left_out))
+}
+
+/// The players of a map, for [`State::on_shared`].
+pub fn players(map: &MapFile, setup: &Setup) -> Result<Vec<Player>, wusel_formats_s3::Error> {
+    let players = map.players()?;
+    let player = |(i, p): (usize, &wusel_formats_s3::map::Player)| {
+        let seat = setup.seats.get(i).copied().flatten();
+        let mut player = Player::new(seat.map_or(People::Roman, |s| s.people), seat.map_or(i as u8, |s| s.team));
+        player.playing = seat.is_some();
+        player.start = at(p.start_x.min(i16::MAX as u32) as i32, p.start_y.min(i16::MAX as u32) as i32);
+        player
+    };
+    Ok(players.iter().take(MAX_PLAYERS).enumerate().map(player).collect())
+}
+
+/// The land of a map with its trees and stones, but without anything that
+/// belongs to somebody.
+pub fn land(map: &MapFile, setup: &Setup) -> Result<(S3Ground, LeftOut), wusel_formats_s3::Error> {
+    let area = map.area()?;
+    let size = area.size as i32;
+    let tile = |p: Pos| {
+        let Some(t) = area.tile(p.x as u32, p.y as u32) else { return Tile::default() };
+        let landscape = t.landscape_type().and_then(|l| Landscape::from_name(l.name())).unwrap_or(Landscape::Grass);
+        let resource = types::Resource::from_map_id(t.resource).filter(|_| t.resource_amount > 0);
+        let resource = resource.map_or(Resource::Nothing, resource_kind);
+        // heights go up to 127 and amounts to 50 here, both rounded
+        let height = (t.height as u32 * 254 + 225) / 450;
+        let amount = (t.resource_amount as u32 * 254 + 15) / 30;
+        let amount = if resource == Resource::Nothing { 0 } else { amount.min(255) as u8 };
+        Tile { landscape, height: height.min(127) as u8, resource, amount }
+    };
+    let mut ground = S3Ground::new(size, size, setup.seed ^ 0x5333, tile);
+    ground.put_waves();
+
+    // buildings come first, so nothing may grow where they will stand
+    let mut taken = BTreeSet::new();
+    for (player, kind, pos) in buildings(map, setup)? {
+        let people = setup.seats.get(player as usize).copied().flatten().map(|s| s.people);
+        if let Some(b) = people.and_then(|p| data::building(p, kind)) {
+            taken.extend(b.area_at(pos));
+        }
+    }
+    let mut left_out = Vec::new();
+    let mut decorations = Vec::new();
+    for p in ground.places() {
+        let Some(object) = area.tile(p.x as u32, p.y as u32).and_then(|t| types::map_object(t.object)) else {
+            continue;
+        };
+        let is_free = |ground: &S3Ground| rings(p, 0, 1).all(|q| !taken.contains(&q)) && !ground.is_protected(p);
+        match object {
+            MapObject::Tree => {
+                if taken.contains(&p) || !ground.put_tree(p) {
+                    left_out.push(("tree", p));
+                }
+            }
+            MapObject::CuttableStone(left) => {
+                if !is_free(&ground) || !ground.put_stone(p, left) {
+                    left_out.push(("stone", p));
+                }
+            }
+            MapObject::Decoration(..) => {
+                let number = area.tile(p.x as u32, p.y as u32).map_or(0, |t| t.object);
+                decorations.push((p, number));
+            }
+        }
+    }
+    for (p, number) in decorations {
+        if !taken.contains(&p) && !ground.is_protected(p) {
+            ground.put_decoration(p, number);
+        }
+    }
+    Ok((ground, left_out))
+}
+
+fn resource_kind(r: types::Resource) -> Resource {
+    match r {
+        types::Resource::Fish => Resource::Fish,
+        types::Resource::Coal => Resource::Coal,
+        types::Resource::IronOre => Resource::IronOre,
+        types::Resource::GoldOre => Resource::GoldOre,
+        types::Resource::Gems => Resource::Gemstone,
+        types::Resource::Sulfur => Resource::Brimstone,
+    }
+}
+
+/// The buildings of those who play.
+fn buildings(map: &MapFile, setup: &Setup) -> Result<Vec<(u8, BuildingKind, Pos)>, wusel_formats_s3::Error> {
+    let plays = |player: u8| setup.seats.get(player as usize).copied().flatten().is_some();
+    let building = |b: &wusel_formats_s3::map::MapBuilding| {
+        let kind = types::building(b.kind).and_then(|k| BuildingKind::from_name(k.name()))?;
+        plays(b.player).then_some((b.player, kind, at(b.x as i32, b.y as i32)))
+    };
+    Ok(map.buildings()?.iter().filter_map(building).collect())
+}
+
+/// Puts everything that belongs to the players on the ground.
+pub fn populate(w: &mut World<'_>, map: &MapFile, setup: &Setup) -> Result<LeftOut, wusel_formats_s3::Error> {
+    let mut left_out = Vec::new();
+    let buildings = buildings(map, setup)?;
+    let settlers: Vec<(u8, MovableKind, Pos)> = map
+        .settlers()?
+        .iter()
+        .filter(|s| setup.seats.get(s.player as usize).copied().flatten().is_some())
+        .filter_map(|s| {
+            let kind = types::settler(s.kind).and_then(|k| MovableKind::from_name(k.name()))?;
+            Some((s.player, kind, at(s.x as i32, s.y as i32)))
+        })
+        .collect();
+    if map.buildings()?.is_empty() && map.settlers()?.is_empty() {
+        let goods = match setup.start_goods {
+            Some(goods) => goods,
+            None => map.info()?.start_goods,
+        };
+        for player in 0..w.s.players.len() as u8 {
+            if w.s.players[player as usize].playing {
+                left_out.extend(start_with_tower(w, player, goods));
+            }
+        }
+    }
+    // towers first: they take the land the rest needs
+    for &(player, kind, pos) in buildings.iter().filter(|b| b.1.is_military()) {
+        place_building(w, player, kind, pos, &mut left_out);
+    }
+    let mut others: Vec<_> = buildings.iter().filter(|b| !b.1.is_military()).collect();
+    others.sort_by_key(|(_, _, pos)| (pos.y, pos.x));
+    for &&(player, kind, pos) in &others {
+        place_building(w, player, kind, pos, &mut left_out);
+    }
+    // JSettlers goes row by row, and goods lying in a storage area keep it from
+    // being built
+    for stack in map.stacks()? {
+        let pos = at(stack.x as i32, stack.y as i32);
+        let good = types::good(stack.kind).and_then(|g| Good::from_name(g.name())).filter(|g| g.is_droppable());
+        let Some(good) = good else { continue };
+        if !place_goods(w, pos, good, stack.count) {
+            left_out.push((good.name(), pos));
+        }
+    }
+    for id in w.s.buildings.ids() {
+        for &good in Good::droppable() {
+            stock::update_offers(w, id, good);
+        }
+    }
+    for (player, kind, pos) in settlers {
+        if !place_movable(w, player, kind, pos) {
+            left_out.push((kind.name(), pos));
+        }
+    }
+    Ok(left_out)
+}
+
+fn place_building(w: &mut World<'_>, player: u8, kind: BuildingKind, pos: Pos, left_out: &mut LeftOut) {
+    let Some(id) = w.add_building(player, kind, pos, true) else {
+        return left_out.push((kind.name(), pos));
+    };
+    let Some(b) = w.s.buildings.get(id) else { return };
+    if let Part::Tower(_) = b.part {
+        let door = b.door();
+        tower::take_land(w, id);
+        // part 2b sends this one inside
+        place_movable(w, player, MovableKind::Swordsman1, door);
+    }
+}
+
+fn place_goods(w: &mut World<'_>, p: Pos, good: Good, amount: u8) -> bool {
+    if !w.g.inside(p) || w.g.is_blocked(p) {
+        return false;
+    }
+    (0..amount).all(|_| w.has_room(p) && w.drop_good(p, good))
+}
+
+fn place_movable(w: &mut World<'_>, player: u8, kind: MovableKind, p: Pos) -> bool {
+    let passes = w.g.passage(p);
+    let fits = passes == if kind.is_ship() { crate::kinds::Passage::Sea } else { crate::kinds::Passage::Land };
+    let is_free = w.g.inside(p) && fits && w.g.standing(p) == Standing::Nobody;
+    if is_free {
+        w.add_movable(kind, player, p);
+    }
+    is_free
+}
+
+/// Goods and people of a player who begins with nothing but a tower.
+fn start_goods(goods: StartGoods) -> (&'static [(Good, u8)], &'static [(MovableKind, u8)]) {
+    use Good::*;
+    use MovableKind::{Bearer, Bowman1, Donkey, Miner, Pikeman1, Smith, Swordsman1};
+    match goods {
+        StartGoods::Low => (
+            &[
+                (Plank, 6), (Plank, 6), (Stone, 6), (Stone, 6), (Blade, 5), (Hammer, 6), (Axe, 3), (Pick, 2),
+                (Saw, 1),
+            ],
+            &[(Miner, 2), (Smith, 1), (Bowman1, 1), (Pikeman1, 1), (Swordsman1, 6), (Bearer, 16)],
+        ),
+        StartGoods::Medium => (
+            &[
+                (Plank, 7), (Plank, 6), (Plank, 6), (Plank, 6), (Stone, 7), (Stone, 6), (Stone, 6), (Stone, 6),
+                (Coal, 8), (Coal, 7), (IronOre, 5), (Fish, 3), (Bread, 7), (Meat, 5), (Blade, 5), (Blade, 5),
+                (Hammer, 8), (Hammer, 7), (Axe, 6), (Pick, 4), (Saw, 2), (Scythe, 1), (FishingRod, 1),
+            ],
+            &[
+                (Miner, 4), (Smith, 2), (Bowman1, 2), (Pikeman1, 2), (Swordsman1, 10), (Bearer, 32), (Donkey, 4),
+            ],
+        ),
+        StartGoods::High => (
+            &[
+                (Plank, 8), (Plank, 8), (Plank, 7), (Plank, 7), (Stone, 8), (Stone, 8), (Stone, 8), (Stone, 7),
+                (Coal, 7), (Coal, 7), (Coal, 6), (Coal, 6), (IronOre, 6), (IronOre, 6), (Fish, 7), (Bread, 8),
+                (Bread, 7), (Meat, 8), (Blade, 8), (Blade, 7), (Hammer, 7), (Hammer, 6), (Hammer, 6),
+                (Hammer, 6), (Axe, 8), (Pick, 5), (Saw, 3), (Scythe, 3), (FishingRod, 2),
+            ],
+            &[
+                (Miner, 6), (Smith, 3), (Bowman1, 4), (Pikeman1, 4), (Swordsman1, 12), (Bearer, 50), (Donkey, 6),
+            ],
+        ),
+    }
+}
+
+/// A tower at the player's start, with goods and people in a spiral around
+/// it.
+pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> LeftOut {
+    let mut left_out = Vec::new();
+    let start = w.s.players[player as usize].start;
+    place_building(w, player, BuildingKind::Tower, start, &mut left_out);
+    let (goods, people) = start_goods(goods);
+    let mut places = spiral().map(|o| start.plus(o));
+    let mut free = |w: &World<'_>| {
+        places.find(|&p| {
+            !w.g.is_blocked(p) && !w.g.is_protected(p) && w.g.inside(p) && w.g.standing(p) == Standing::Nobody
+        })
+    };
+    for &(good, amount) in goods {
+        let done = free(w).is_some_and(|p| place_goods(w, p, good, amount));
+        if !done {
+            left_out.push((good.name(), start));
+        }
+    }
+    let people = people.iter().flat_map(|&(kind, count)| std::iter::repeat_n(kind, count as usize));
+    for kind in people {
+        let done = free(w).is_some_and(|p| place_movable(w, player, kind, p));
+        if !done {
+            left_out.push((kind.name(), start));
+        }
+    }
+    left_out
+}
+
+/// Offsets around the middle of the start, square by square.
+fn spiral() -> impl Iterator<Item = (i32, i32)> {
+    const LARGEST: i32 = 40;
+    let next = |&(x, y): &(i32, i32)| {
+        let side = x.abs().max(y.abs());
+        Some(match () {
+            _ if x == side && y > -side => (x, y - 1),
+            _ if x == -side && y <= side => (x, y + 1),
+            _ if x < side && y == side => (x + 1, y),
+            _ => (x - 1, y),
+        })
+    };
+    std::iter::successors(Some((-3, 3)), next).skip(1).take_while(|&(x, y)| x.abs().max(y.abs()) <= LARGEST)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_spiral_visits_every_place_once() {
+        let places: Vec<_> = spiral().collect();
+        let once: BTreeSet<_> = places.iter().collect();
+        assert_eq!(once.len(), places.len());
+        assert_eq!(places.len(), 81 * 81 - 7 * 7);
+    }
+}

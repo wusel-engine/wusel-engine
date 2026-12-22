@@ -1,0 +1,630 @@
+// Copyright (c) 2015 - 2018
+//
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+
+//! Buildings, from the site to the ruin.
+//!
+//! All buildings share [`Building`]; what only one kind has is in its
+//! [`Part`], with a module for each:
+//!
+//! | module | buildings | state |
+//! |---|---|---|
+//! | [`residence`] | residences | complete |
+//! | [`stock`] | storage areas | complete |
+//! | [`mine`] | mines | the building; the miner comes with part 2a |
+//! | [`tower`] | towers and castles | holds land; the garrison comes with part 2b |
+//! | [`barrack`] | barracks | part 2b |
+//! | [`temple`] | temples | part 2b |
+//! | [`market`] | market places | part 2c |
+//! | [`harbor`] | harbours, dockyards | part 2c |
+//!
+//! Buildings in which one worker does all the work need nothing of their own:
+//! see [`crate::movable::trades`].
+//!
+//! A part is called by `finished` (the building stands), `turn` (its time
+//! has come) and `removed`.
+
+pub mod barrack;
+pub mod harbor;
+pub mod market;
+pub mod mine;
+pub mod residence;
+pub mod stock;
+pub mod temple;
+pub mod tower;
+
+use crate::arena::{BuildingId, Key, MovableId};
+use crate::data::{self, BuildingData};
+use crate::economy::goods::NewRequest;
+use crate::geo::{Circle, Dir, Pos, isqrt};
+use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
+use crate::notify::Notice;
+use crate::objects::Effect;
+use crate::state::World;
+use crate::timer::Task;
+use serde::{Deserialize, Serialize};
+
+/// How often a site looks whether it goes on.
+const SITE_PERIOD: u32 = 1000;
+/// Strokes of the hammer for each plank or stone.
+const STROKES: u32 = 12;
+const TILES_PER_DIGGER: usize = 15;
+const DUST_TIME: u32 = 1200;
+/// A building sees this far without its worker.
+const EMPTY_VIEW: i32 = 5;
+/// How far the work area may be away, in work radii.
+const FARTHEST_WORK: i32 = 4;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Phase {
+    /// Nothing happened yet.
+    Placed,
+    Levelling,
+    /// The ground is ready, but there is nothing to build with.
+    WaitingForGoods,
+    Bricklaying,
+    Finished,
+}
+
+/// What only some buildings have.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Part {
+    None,
+    Residence(residence::Residence),
+    Stock(stock::Stock),
+    Mine(mine::Mine),
+    Tower(tower::Tower),
+    Barrack(barrack::Barrack),
+    Temple(temple::Temple),
+    Market(market::Market),
+    Harbor(harbor::Harbor),
+    Dockyard(harbor::Dockyard),
+}
+
+impl Part {
+    pub(crate) fn new(kind: BuildingKind) -> Self {
+        use BuildingKind as K;
+        match kind {
+            K::SmallResidence | K::MediumResidence | K::BigResidence => Part::Residence(Default::default()),
+            K::Stock => Part::Stock(Default::default()),
+            K::Barrack => Part::Barrack(Default::default()),
+            K::Temple | K::BigTemple => Part::Temple(Default::default()),
+            K::MarketPlace => Part::Market(Default::default()),
+            K::Harbor => Part::Harbor(Default::default()),
+            K::Dockyard => Part::Dockyard(Default::default()),
+            _ if kind.is_mine() => Part::Mine(Default::default()),
+            _ if kind.is_military() => Part::Tower(Default::default()),
+            _ => Part::None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Building {
+    pub id: BuildingId,
+    pub kind: BuildingKind,
+    pub people: People,
+    pub player: u8,
+    pub pos: Pos,
+    pub phase: Phase,
+    pub priority: Priority,
+    /// The ground is levelled to this height.
+    pub height: u8,
+    /// Strokes of the hammer so far.
+    strokes: u32,
+    /// Strokes left of the plank or stone in use.
+    strokes_left: u32,
+    /// The stacks the building waits for, in the order of its data.
+    pub(crate) stacks: Vec<Key>,
+    pub worker: Option<MovableId>,
+    /// Middle of the work area.
+    pub work_center: Pos,
+    /// The worker found nothing to do for some time.
+    pub cannot_work: bool,
+    /// Something turns or burns.
+    pub busy: bool,
+    pub part: Part,
+}
+
+impl Building {
+    /// The fixed data of its kind.
+    pub fn data(&self) -> &'static BuildingData {
+        // checked when it is built and when a game is loaded
+        data::building(self.people, self.kind).expect("only buildings the people have are built")
+    }
+
+    pub fn door(&self) -> Pos {
+        self.pos.plus(self.data().door)
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.phase == Phase::Finished
+    }
+
+    /// Progress of the construction in thousandths.
+    pub fn progress(&self) -> u32 {
+        if self.is_finished() {
+            return 1000;
+        }
+        let all = STROKES * self.data().build_amount();
+        (self.strokes * 1000).checked_div(all).map_or(0, |p| p.min(999))
+    }
+
+    /// Somebody works or lives here, so it flies its flag.
+    pub fn is_occupied(&self) -> bool {
+        self.is_finished()
+            && match &self.part {
+                Part::Tower(t) => t.holds_land,
+                _ => self.worker.is_some() || self.data().worker.is_none(),
+            }
+    }
+
+    pub fn view_distance(&self) -> i32 {
+        match self.phase {
+            Phase::Finished if self.is_occupied() || self.data().worker.is_none() => self.data().view_distance,
+            Phase::Finished => EMPTY_VIEW,
+            _ => 0,
+        }
+    }
+
+    /// The priorities the player can choose.
+    pub fn priorities(&self) -> &'static [Priority] {
+        if !self.is_finished() {
+            &[Priority::Low, Priority::High, Priority::Stopped]
+        } else if self.data().worker.is_none() {
+            &[]
+        } else if self.data().wants.is_empty() {
+            &[Priority::Low, Priority::Stopped]
+        } else {
+            &[Priority::Low, Priority::High, Priority::Stopped]
+        }
+    }
+
+    /// The places where it waits for goods.
+    pub fn requests(&self) -> impl Iterator<Item = Key> + use<> {
+        self.stacks.clone().into_iter()
+    }
+}
+
+/// The building stands. Returns when it wants its first turn, if any.
+fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
+    match w.s.buildings.get(id)?.part {
+        Part::Residence(_) => residence::finished(),
+        Part::Tower(_) => tower::finished(w, id),
+        Part::Barrack(_) => barrack::finished(w, id),
+        Part::Temple(_) => temple::finished(w, id),
+        Part::Market(_) => market::finished(w, id),
+        Part::Harbor(_) => harbor::finished(w, id),
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Dockyard(_) => None,
+    }
+}
+
+/// A turn of a finished building. Returns when it wants the next one.
+fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
+    match w.s.buildings.get(id)?.part {
+        Part::Residence(_) => residence::turn(w, id),
+        Part::Tower(_) => tower::turn(w, id),
+        Part::Barrack(_) => barrack::turn(w, id),
+        Part::Temple(_) => temple::turn(w, id),
+        Part::Market(_) => market::turn(w, id),
+        Part::Harbor(_) => harbor::turn(w, id),
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Dockyard(_) => None,
+    }
+}
+
+/// The building is gone, but its stacks are still there.
+fn removed(w: &mut World<'_>, b: &Building) {
+    match &b.part {
+        Part::Residence(r) if b.is_finished() => residence::removed(w, b, r),
+        Part::Stock(_) => stock::removed(w, b),
+        Part::Tower(t) => tower::removed(w, b, t),
+        Part::Barrack(_) => barrack::removed(w, b),
+        Part::Market(_) => market::removed(w, b),
+        Part::Harbor(_) | Part::Dockyard(_) => harbor::removed(w, b),
+        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Temple(_) => {}
+    }
+}
+
+impl World<'_> {
+    // --- where to build ---
+
+    pub fn can_build(&self, player: u8, kind: BuildingKind, pos: Pos) -> bool {
+        self.site_effort(player, kind, pos).is_some()
+    }
+
+    /// How much there is to dig at a place where the player can build: 0 to
+    /// 127. `None`: impossible here.
+    pub fn site_effort(&self, player: u8, kind: BuildingKind, pos: Pos) -> Option<u8> {
+        let people = self.s.players.get(player as usize)?.people;
+        let data = data::building(people, kind)?;
+        let home = self.partition_at(pos.plus(*data.area.first()?));
+        if self.partition(home)?.player != Some(player) {
+            return None;
+        }
+        let fits = |&o: &(i32, i32)| {
+            let p = pos.plus(o);
+            self.g.inside(p)
+                && !self.g.is_protected(p)
+                && self.partition_at(p) == home
+                && data.allowed_ground(o).contains(&self.g.landscape(p))
+        };
+        let around = |&o: &(i32, i32)| {
+            let p = pos.plus(o);
+            !self.g.inside(p) || data.ground.contains(&self.g.landscape(p))
+        };
+        if !data.area.iter().all(fits) || !data.border.iter().all(around) {
+            return None;
+        }
+        if data.mine {
+            return Some(0);
+        }
+        let heights: Vec<i64> = data.area_at(pos).map(|p| self.g.height(p) as i64).collect();
+        let count = heights.len() as i64;
+        let average = heights.iter().sum::<i64>() / count;
+        let difference: i64 = heights.iter().map(|h| (h - average).abs()).sum();
+        // 2.5 · difference^1.5 / tiles
+        let effort = isqrt(25 * difference.pow(3) / 4) / count;
+        u8::try_from(effort).ok().filter(|&e| e <= 127)
+    }
+
+    /// The closest place to `p` where the player can build.
+    pub fn nearest_site(&self, player: u8, kind: BuildingKind, p: Pos) -> Option<Pos> {
+        const RADIUS: i32 = 3;
+        let mut places: Vec<Pos> = Circle::new(p, RADIUS).places().collect();
+        places.sort_by_key(|q| p.distance(*q));
+        places.into_iter().find(|&q| self.can_build(player, kind, q))
+    }
+
+    // --- a new building ---
+
+    /// Puts a building on the land if nothing is in the way. It is up to the
+    /// caller to look whether the player may build here.
+    pub(crate) fn add_building(
+        &mut self,
+        player: u8,
+        kind: BuildingKind,
+        pos: Pos,
+        is_finished: bool,
+    ) -> Option<BuildingId> {
+        let people = self.s.players.get(player as usize)?.people;
+        let data = data::building(people, kind)?;
+        if data.area_at(pos).any(|p| !self.g.inside(p) || self.g.is_protected(p) || self.g.is_blocked(p)) {
+            return None;
+        }
+        let id = BuildingId(self.s.buildings.next());
+        self.s.buildings.add(Building {
+            id,
+            kind,
+            people,
+            player,
+            pos,
+            phase: Phase::Placed,
+            priority: Priority::default(),
+            height: self.average_height(data, pos),
+            strokes: 0,
+            strokes_left: 0,
+            stacks: Vec::new(),
+            worker: None,
+            work_center: pos.plus(data.work_center),
+            cannot_work: false,
+            busy: false,
+            part: Part::new(kind),
+        });
+        for p in data.area_at(pos) {
+            self.g.set_protected(p, true);
+            self.set_building_at(p, Some(id));
+            if data.mine {
+                self.remove_signs(p);
+            }
+        }
+        if is_finished {
+            self.block_area(id);
+            if !data.mine {
+                let height = self.average_height(data, pos);
+                for p in data.area_at(pos) {
+                    self.g.level(p, height);
+                }
+            }
+            self.finish(id);
+        } else {
+            for stack in &data.build {
+                let (at, amount) = (pos.plus(stack.at), Some(stack.amount as u16));
+                self.add_stack(id, NewStack { at, good: stack.good, amount, stock: None });
+            }
+            self.s.timer.add(Task::Building(id), SITE_PERIOD);
+        }
+        Some(id)
+    }
+
+    fn average_height(&self, data: &BuildingData, pos: Pos) -> u8 {
+        let sum: u32 = data.area_at(pos).map(|p| self.g.height(p) as u32).sum();
+        (sum / data.area.len().max(1) as u32) as u8
+    }
+
+    fn block_area(&mut self, id: BuildingId) {
+        let Some(b) = self.s.buildings.get(id) else { return };
+        for p in b.data().blocked_at(b.pos) {
+            self.g.set_blocked(p, true, true);
+        }
+    }
+
+    /// Whether a digger has something to do here.
+    pub(crate) fn needs_levelling(&self, p: Pos, height: u8) -> bool {
+        let flat = [Landscape::Flattened, Landscape::FlattenedDesert];
+        self.g.height(p) != height
+            || (!flat.contains(&self.g.landscape(p)) && flat.iter().any(|&l| self.g.can_change(p, l)))
+    }
+
+    // --- a building's turn ---
+
+    pub(crate) fn building_turn(&mut self, id: BuildingId) {
+        let Some(b) = self.s.buildings.get(id) else { return };
+        let delay = if b.is_finished() { turn(self, id) } else { self.site_turn(id) };
+        if let Some(delay) = delay {
+            self.s.timer.add(Task::Building(id), delay);
+        }
+    }
+
+    /// Building goes on by itself up to the point where bricklayers come.
+    fn site_turn(&mut self, id: BuildingId) -> Option<u32> {
+        let (data, pos, stopped) = {
+            let b = self.s.buildings.get(id)?;
+            (b.data(), b.pos, b.priority == Priority::Stopped)
+        };
+        if self.s.buildings.get(id)?.phase == Phase::Placed {
+            if stopped {
+                return Some(SITE_PERIOD);
+            }
+            let height = self.average_height(data, pos);
+            let b = self.s.buildings.get_mut(id)?;
+            (b.phase, b.height) = (Phase::Levelling, height);
+            if !data.mine {
+                self.call_diggers(id, pos, data.area.len().div_ceil(TILES_PER_DIGGER) as u8);
+            }
+        }
+        if self.s.buildings.get(id)?.phase == Phase::Levelling {
+            let height = self.s.buildings.get(id)?.height;
+            if !data.mine && data.area_at(pos).any(|p| self.needs_levelling(p, height)) {
+                return Some(SITE_PERIOD);
+            }
+            self.block_area(id);
+            self.s.buildings.get_mut(id)?.phase = Phase::WaitingForGoods;
+        }
+        let has_goods = self.s.buildings.get(id)?.strokes_left > 0 || self.full_stack(id).is_some();
+        if stopped || !has_goods {
+            return Some(SITE_PERIOD);
+        }
+        self.s.buildings.get_mut(id)?.phase = Phase::Bricklaying;
+        for stand in &data.bricklayers {
+            self.call_bricklayer(id, pos, pos.plus(stand.at), stand.dir);
+        }
+        None
+    }
+
+    /// A stack of the building with something on it.
+    fn full_stack(&self, id: BuildingId) -> Option<Key> {
+        let full = |&k: &Key| self.s.economy.requests.get(k).is_some_and(|r| self.has_good(r.at, r.good));
+        self.s.buildings.get(id)?.stacks.iter().copied().find(full)
+    }
+
+    /// A bricklayer strikes once; false when there is nothing to do any more.
+    pub(crate) fn lay_brick(&mut self, id: BuildingId) -> bool {
+        let Some(b) = self.s.buildings.get_mut(id).filter(|b| b.phase == Phase::Bricklaying) else { return false };
+        b.strokes_left = b.strokes_left.saturating_sub(1);
+        b.strokes += 1;
+        if b.strokes_left > 0 {
+            return true;
+        }
+        let used = self.full_stack(id).is_some_and(|key| self.use_good(key));
+        let Some(b) = self.s.buildings.get_mut(id) else { return false };
+        if used {
+            b.strokes_left = STROKES;
+            return true;
+        }
+        let requests = &self.s.economy.requests;
+        if b.stacks.iter().all(|&k| requests.get(k).is_none_or(|r| r.missing == Some(0))) {
+            let (player, at) = (b.player, b.pos);
+            self.finish(id);
+            self.notify(Notice::BuildingFinished { player, building: id, at });
+        } else {
+            b.phase = Phase::WaitingForGoods;
+            self.s.timer.add(Task::Building(id), SITE_PERIOD);
+        }
+        false
+    }
+
+    pub(crate) fn digger_failed(&mut self, id: BuildingId) {
+        if let Some(b) = self.s.buildings.get(id).filter(|b| b.phase == Phase::Levelling) {
+            self.call_diggers(id, b.pos, 1);
+        }
+    }
+
+    pub(crate) fn bricklayer_failed(&mut self, id: BuildingId, stand: Pos, dir: Dir) {
+        if let Some(b) = self.s.buildings.get(id).filter(|b| b.phase == Phase::Bricklaying) {
+            self.call_bricklayer(id, b.pos, stand, dir);
+        }
+    }
+
+    fn finish(&mut self, id: BuildingId) {
+        self.close_stacks(id);
+        let Some(b) = self.s.buildings.get_mut(id) else { return };
+        b.phase = Phase::Finished;
+        b.priority = Priority::default();
+        let (door, worker) = (b.door(), b.data().worker);
+        match worker {
+            Some(worker) => self.call_worker(id, door, worker),
+            None => self.open_stacks(id),
+        }
+        if let Some(delay) = finished(self, id) {
+            self.s.timer.add(Task::Building(id), delay);
+        }
+    }
+
+    // --- stacks ---
+
+    fn add_stack(&mut self, id: BuildingId, stack: NewStack) {
+        let Some(b) = self.s.buildings.get(id) else { return };
+        let NewStack { at, good, amount, stock } = stack;
+        let request = NewRequest { at, good, building: id, kind: b.kind, priority: b.priority, amount, stock };
+        let key = self.request(request);
+        if let Some(b) = self.s.buildings.get_mut(id) {
+            b.stacks.push(key);
+        }
+    }
+
+    /// The building asks for the goods it works with.
+    fn open_stacks(&mut self, id: BuildingId) {
+        let Some(b) = self.s.buildings.get(id) else { return };
+        if let Part::Stock(_) = b.part {
+            return stock::open(self, id);
+        }
+        let (data, pos) = (b.data(), b.pos);
+        for stack in &data.wants {
+            if let Some(good) = stack.good {
+                let at = pos.plus(stack.at);
+                // what the last worker left
+                self.withdraw_offers(at, good);
+                self.add_stack(id, NewStack { at, good, amount: None, stock: None });
+            }
+        }
+    }
+
+    /// The building wants nothing any more. What is left is for everybody.
+    fn close_stacks(&mut self, id: BuildingId) {
+        let Some(b) = self.s.buildings.get_mut(id) else { return };
+        let keys = std::mem::take(&mut b.stacks);
+        self.release_stacks(keys);
+    }
+
+    fn release_stacks(&mut self, keys: Vec<Key>) {
+        for key in keys {
+            let Some(r) = self.s.economy.requests.get(key).copied() else { continue };
+            self.drop_request(key);
+            if r.stock.is_none() {
+                self.offer_rest(r.at, r.good);
+            }
+        }
+    }
+
+    // --- workers ---
+
+    pub(crate) fn worker_comes(&mut self, id: BuildingId, worker: MovableId) {
+        let Some(b) = self.s.buildings.get_mut(id) else { return };
+        b.worker = Some(worker);
+        self.open_stacks(id);
+    }
+
+    pub(crate) fn worker_leaves(&mut self, id: BuildingId, worker: MovableId) {
+        let Some(b) = self.s.buildings.get_mut(id).filter(|b| b.worker == Some(worker)) else { return };
+        b.worker = None;
+        b.busy = false;
+        let (door, kind) = (b.door(), b.data().worker);
+        self.close_stacks(id);
+        if let Some(kind) = kind {
+            self.call_worker(id, door, kind);
+        }
+    }
+
+    /// Smoke rises from the building for some time; 0 ends it.
+    pub(crate) fn smoke(&mut self, id: BuildingId, time: u32) {
+        let Some(b) = self.s.buildings.get(id) else { return };
+        let (at, player) = (b.pos.plus(b.data().smoke), b.player);
+        let effect = if b.data().smoke_with_fire { Effect::SmokeWithFire } else { Effect::Smoke };
+        self.remove_effect(at, effect);
+        if time > 0 {
+            self.put_effect(at, effect, player, time);
+        }
+    }
+
+    // --- orders ---
+
+    pub(crate) fn set_building_priority(&mut self, id: BuildingId, priority: Priority) -> bool {
+        let Some(b) = self.s.buildings.get_mut(id) else { return false };
+        if !b.priorities().contains(&priority) {
+            return false;
+        }
+        b.priority = priority;
+        if priority == Priority::Stopped {
+            match b.phase {
+                // it has a turn in any case
+                Phase::Levelling => b.phase = Phase::Placed,
+                Phase::Bricklaying => {
+                    b.phase = Phase::WaitingForGoods;
+                    self.s.timer.add(Task::Building(id), SITE_PERIOD);
+                }
+                _ => {}
+            }
+        }
+        for key in b.requests() {
+            self.set_request_priority(key, priority);
+        }
+        true
+    }
+
+    /// Moves the work area; false when it is too far away.
+    pub(crate) fn set_work_center(&mut self, id: BuildingId, center: Pos) -> bool {
+        let Some(b) = self.s.buildings.get_mut(id) else { return false };
+        if b.pos.distance(center) >= FARTHEST_WORK * b.data().work_radius {
+            return false;
+        }
+        b.work_center = center;
+        b.cannot_work = false;
+        true
+    }
+
+    /// Tears a building down. Half of what it was built of is left.
+    pub(crate) fn destroy_building(&mut self, id: BuildingId) {
+        self.smoke(id, 0);
+        let Some(b) = self.s.buildings.remove(id) else { return };
+        let data = b.data();
+        for p in data.area_at(b.pos) {
+            self.set_building_at(p, None);
+            let has_goods = self.stacks_at(p).next().is_some();
+            self.g.set_blocked(p, false, has_goods);
+        }
+        self.put_effect(b.pos, Effect::Dust, b.player, DUST_TIME);
+        self.notify(Notice::BuildingGone { player: b.player, at: b.pos });
+        self.pay_back(&b);
+        removed(self, &b);
+        self.release_stacks(b.stacks);
+    }
+
+    fn pay_back(&mut self, b: &Building) {
+        let places: Vec<Pos> = b.data().blocked_at(b.pos).collect();
+        let mut place = 0;
+        let put = |w: &mut Self, place: usize, good, amount: u8| {
+            let Some(&p) = places.get(place % places.len().max(1)) else { return };
+            for _ in 0..amount {
+                w.drop_good(p, good);
+            }
+        };
+        if b.is_finished() {
+            for stack in &b.data().build {
+                let mut left = stack.amount / 2;
+                while left > 0 {
+                    let amount = left.min(STACK_SIZE);
+                    put(self, place, stack.good, amount);
+                    left -= amount;
+                    place += 4;
+                }
+            }
+        } else {
+            for &key in &b.stacks {
+                place += 4;
+                let Some(r) = self.s.economy.requests.get(key).copied() else { continue };
+                put(self, place, r.good, (r.used / 2).min(STACK_SIZE as u16) as u8);
+            }
+        }
+    }
+}
+
+struct NewStack {
+    at: Pos,
+    good: crate::kinds::Good,
+    /// `None`: as many as there is room for, for ever.
+    amount: Option<u16>,
+    /// Number of the stack in a stock.
+    stock: Option<u8>,
+}

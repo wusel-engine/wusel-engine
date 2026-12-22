@@ -1,0 +1,953 @@
+# Copyright (c) 2015 - 2020
+# Converted from the building files of JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+# SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+#
+# The buildings of one people. All places are relative to the building's
+# position, as "x,y". See src/data.rs for the words.
+#   tiles     the protected area; "~" = may be walked on (not blocked)
+#   build     construction stack: place, good, number needed
+#   wants     stack of goods the finished building asks for
+#   gives     stack of goods it produces
+
+building STONECUTTER
+worker STONECUTTER
+work_radius 20
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 2,3 3,1 2,0 1,0 1,-1 0,-1 -1,-2 -2,-2 -1,-1 -2,-1 -2,0 -1,0 0,0 1,1
+tiles 0,1 -1,1 0,2 3,0 2,-1 1,-2 0,-2 3,3 3,2 2,1 2,2 -1,2 -2,1 -3,-3~
+tiles -2,-3~ -1,-3~ 4,1~ 4,2~ 4,3~ 3,4~ 4,4~ -3,0~ 0,3~ 1,4~ 2,4~ -3,-1~ -3,-2~ 4,0~
+tiles 3,-1~ 2,-2~ 0,-3~ 1,-3~ 1,3~ 1,2~ -2,2~ -1,3~ -3,1~
+door 1,2
+flag -1,-2
+build 2,4 PLANK 2
+build 4,4 STONE 3
+gives 1,4 STONE
+bricklayer 1,3 NORTH_EAST
+bricklayer -2,2 NORTH_EAST
+bricklayer 4,3 NORTH_WEST
+bricklayer 4,4 NORTH_WEST
+build_marks 3,0 3,3 -2,-1 -1,-2 -1,2
+
+building FORESTER
+worker FORESTER
+work_radius 18
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -3,-1 -3,-2 -2,-2 -1,-2 0,-2 -2,-1 -1,-1 0,-1 1,-1 -2,0 -1,0 0,0 1,0 -1,1
+tiles 0,1 2,3 0,2 1,2 2,2 2,0 3,1 2,1 1,1 3,2 3,3 4,2 4,1 3,0
+tiles 2,-1 1,-2 1,4 0,3 -1,2 -2,1 -3,0 -2,2 -1,4 0,4 1,3 -1,3 -2,3 0,-3~
+tiles 4,4~ 3,4~ 2,4~ -4,-2~ -4,-3~ -4,-1~ -3,-3~ -2,-3~ -1,-3~ 1,-3~ 2,-2~ 3,-1~ 4,0~ 5,2~
+tiles 5,1~ 5,3~ 5,4~ -4,0~ -3,1~ -3,2~ -2,4~ 0,5~ 1,5~ 2,5~ -1,5~ 4,3~ -3,3~
+door 4,3
+flag 2,0
+build 1,5 STONE 1
+build 3,4 PLANK 3
+bricklayer 3,4 NORTH_EAST
+bricklayer -1,5 NORTH_EAST
+bricklayer 2,5 NORTH_WEST
+bricklayer 2,4 NORTH_WEST
+build_marks -3,-1 0,4 1,4 4,2 4,1 -2,-2 1,-2
+
+building LUMBERJACK
+worker LUMBERJACK
+work_radius 30
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -3,-1 -3,-2 -3,-3 -2,-3 -1,-2 0,-1 1,0 -1,-3 0,-2 1,-1 3,1 3,2 2,1 -2,-1
+tiles -2,-2 -1,-1 0,0 1,1 2,2 3,3 2,3 1,2 0,1 -1,0 -2,0 0,2 1,3 2,0
+tiles -1,1 -1,2~ 0,3~ 1,4~ 2,4~ 3,4~ 4,4~ 4,3~ 4,2~ 4,1~ 3,0~ 2,-1~ 1,-2~ 0,-3~
+tiles -1,-4~ -2,-4~ -3,-4~ -4,-4~ -4,-3~ -4,-2~ -4,-1~ -3,0~ -2,1~ 3,5~ 4,5~ 2,5~ 1,5~ 0,4~
+door 0,3
+flag -2,-2
+build 4,5 PLANK 3
+build 4,3 STONE 1
+gives 0,4 TRUNK
+bricklayer -1,2 NORTH_EAST
+bricklayer 0,3 NORTH_EAST
+bricklayer 4,3 NORTH_WEST
+bricklayer 3,4 NORTH_WEST
+build_marks -3,-1 1,3 3,3 3,1 -1,-3
+
+building SAWMILL
+worker SAWMILLER
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 4,4 4,1 3,1 2,0 1,0 1,-1 -1,-2 3,0 0,-2 0,-1 2,1 3,2 3,3 3,4
+tiles 1,3 0,2 0,3 2,3 2,2 1,1 1,2 0,0 0,1 -1,-1 -1,0 -1,1 -1,2 -2,1
+tiles -2,0 -2,-1 -2,-2 2,-1 1,-2 -3,-1 -3,-2 -3,0 4,2 1,4 2,4 5,4~ 5,5~ 4,5~
+tiles 2,5~ 1,5~ 0,4~ -1,3~ -2,2~ -3,1~ -3,-3~ 0,-3~ 1,-3~ 2,-2~ 3,-1~ 4,0~ 5,1~ 5,2~
+tiles 3,5~ 5,3~ -2,-3~ -1,-3~ -4,-3~ -4,-2~ -4,-1~ -4,0~ 4,3~ 2,6~ 3,6~
+door 4,3
+flag 1,-2
+build 2,6 PLANK 4
+build 0,4 STONE 3
+wants -2,2 TRUNK
+gives 5,5 PLANK
+bricklayer -1,3 NORTH_EAST
+bricklayer 0,4 NORTH_EAST
+bricklayer -2,2 NORTH_EAST
+bricklayer 5,3 NORTH_WEST
+build_marks 1,4 4,2 -2,1 -3,-2 0,-2
+saw 3,5 NORTH_WEST
+
+building COALMINE
+worker MINER
+view_distance 5
+mine
+ground MOUNTAIN MOUNTAINBORDER MOUNTAINBORDEROUTER GRASS EARTH FLATTENED
+tiles 1,2 2,1 2,0 1,1 1,0 1,-1 0,-2 0,-1 0,0 0,1 -2,0 -1,0 -2,-1 -2,-3
+tiles -2,-2 -1,-1 -1,-2 -1,-3 0,2 -1,1 3,1 3,0 2,-1 1,-2 3,2 2,2 -1,2~ 2,3~
+tiles 0,-3~ -3,-4~ -2,-4~ -3,-3~ -3,0~ 1,3~ 1,4~ -3,-1~ -3,-2~ -2,1~ -1,-4~ 1,-3~ 2,-2~ 3,-1~
+tiles 4,0~ 4,1~ 4,2~ 3,3~ 4,3~ 0,3~ -2,2~ -1,3~ 0,4~
+door -1,2
+flag -2,-1
+build 2,3 PLANK 4
+build 4,3 STONE 1
+wants 1,3 FISH
+wants 3,3 BREAD
+wants 4,2 MEAT
+gives 0,4 COAL
+bricklayer -2,1 NORTH_EAST
+bricklayer 0,3 NORTH_EAST
+bricklayer 4,2 NORTH_WEST
+bricklayer 4,3 NORTH_WEST
+build_marks -2,-4 0,2 3,2 1,-2 -2,-2
+mine_work 3 SOUTH_WEST BREAD MEAT FISH
+
+building IRONMINE
+worker MINER
+view_distance 5
+mine
+ground MOUNTAIN MOUNTAINBORDER MOUNTAINBORDEROUTER GRASS EARTH FLATTENED
+tiles 1,3 0,-2 2,3 1,2 1,1 0,0 -1,-1 -1,0 -1,1 0,1 -2,0 -2,-1 -2,-2 2,2
+tiles 2,1 2,0 1,-1 1,0 0,-1 -1,-2 0,2 3,2 3,1 3,4~ 2,4~ 1,4~ 0,3~ -2,1~
+tiles -3,0~ -3,-1~ -3,-2~ -3,-3~ 0,-3~ 1,-2~ 2,-1~ 3,0~ -1,2~ -2,-3~ -1,-3~ 4,4~ 4,3~ 4,2~
+tiles 3,3~ 4,5~ 5,5~ 5,4~ 4,1~
+door 3,3
+flag 1,-1
+build 1,4 STONE 1
+build 3,4 PLANK 4
+wants -2,1 FISH
+wants 0,3 BREAD
+wants 2,4 MEAT
+gives 5,5 IRONORE
+bricklayer -1,2 NORTH_EAST
+bricklayer 0,3 NORTH_EAST
+bricklayer 4,3 NORTH_WEST
+bricklayer 4,4 NORTH_WEST
+build_marks -2,0 3,1 3,3 -2,-2 0,-2
+mine_work 3 SOUTH_EAST MEAT BREAD FISH
+
+building GOLDMINE
+worker MINER
+view_distance 5
+mine
+ground MOUNTAIN MOUNTAINBORDER MOUNTAINBORDEROUTER GRASS EARTH FLATTENED
+tiles -2,0 -2,-1 -1,-1 -2,-2 -1,1 -1,0 -1,-2 0,-2 0,-1 0,0 0,1 0,2 1,3 1,2
+tiles 1,1 1,0 1,-1 2,0 2,1 -2,1 -1,2 0,3 3,1 2,2 2,3 3,3 3,2~ 2,4~
+tiles 1,4~ -3,0~ -3,-1~ -3,-2~ -3,-3~ -2,-3~ 0,-3~ 1,-2~ 2,-1~ 3,0~ 4,1~ 4,2~ 4,3~ 0,4~
+tiles -1,3~ -3,1~ -2,2~ -1,-3~ 3,4~ 4,4~ 5,4~ 5,3~
+door 3,2
+flag 1,0
+build 0,4 STONE 3
+build 2,4 PLANK 5
+wants -1,3 FISH
+wants 1,4 MEAT
+wants 3,4 BREAD
+gives 5,4 GOLDORE
+bricklayer -2,2 NORTH_EAST
+bricklayer -1,3 NORTH_EAST
+bricklayer 4,4 NORTH_WEST
+bricklayer 4,3 NORTH_WEST
+build_marks -2,1 0,3 1,-1 3,3
+mine_work 3 SOUTH_EAST FISH BREAD MEAT
+
+building GOLDMELT
+worker MELTER
+work_radius 0
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 2,0 1,0 1,1 0,0 0,-1 0,-2 1,-1 2,-1 1,-2 0,-3 -1,-4 -2,-5 -3,-5 -3,-4
+tiles -3,-3 -3,-2 -3,-1 -3,0 -2,1 -1,2 0,3 1,3 1,2 0,1 0,2 -1,-3 -2,-4 -2,-3
+tiles -1,-2 -2,-2 -1,-1 -2,-1 -1,0 -2,0 -1,1 0,4 -1,3 -4,0 -4,-1 -4,-2 -4,-3 -4,-5
+tiles -4,-4 3,2 2,1 2,2 3,3 3,1 3,0 4,2 4,1 -4,1 -3,1 -2,3 -2,2 2,3~
+tiles -3,-6~ -2,-6~ -1,-5~ 0,-4~ 1,-3~ 2,-2~ 2,4~ 1,4~ -4,-6~ -1,4~ 0,5~ 1,5~ 2,5~ 3,5~
+tiles 3,4~ 3,-1~ -5,0~ -5,-2~ -5,-1~ -5,-3~ -5,-4~ -5,-5~ -5,-6~ 4,0~ 5,2~ 5,1~ 5,3~ 4,3~
+tiles 4,4~ -2,4~ -3,3~ -4,2~ -5,1~ -3,2~
+door 4,3
+flag 3,0
+build 2,5 PLANK 4
+build 0,5 STONE 5
+wants 2,3 GOLDORE
+wants -4,2 COAL
+gives 5,3 GOLD
+bricklayer -3,2 NORTH_EAST
+bricklayer -2,3 NORTH_EAST
+bricklayer 2,3 NORTH_WEST
+bricklayer 5,3 NORTH_WEST
+build_marks -3,1 -3,-5 -2,-5 2,-1 3,3
+smoke -4,-4
+molten_metal 0,0
+melt_input -3,2 NORTH_EAST GOLDORE
+melt_output 1,5 NORTH_WEST GOLD
+
+building IRONMELT
+worker MELTER
+work_radius 0
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -3,1 -1,3 0,4 1,4 2,4 2,2 2,1 2,-2 3,-1 -2,1 -1,2 0,3 -2,0 -3,0
+tiles -3,-1 -1,1 0,2 1,3 1,2 1,1 1,0 1,-1 1,-2 1,-3 0,1 0,0 0,-1 0,-2
+tiles 0,-3 0,-4 -1,0 -1,-1 -1,-2 -1,-3 -1,-4 -2,-1 -2,-2 -2,-3 -2,-4 -2,-5 -2,-6 -3,-2
+tiles -3,-3 -1,-5 3,1 2,0 2,-1 2,3 3,0 -2,2~ -3,-4~ -3,-5~ -3,-6~ -3,-7~ -2,-7~ 0,-5~
+tiles -1,-6~ 2,-3~ 1,-4~ 3,-2~ 4,-1~ 4,0~ 4,1~ 4,2~ 3,2~ 4,3~ 3,3~ 4,4~ 3,4~ 0,5~
+tiles 1,5~ 2,5~ 3,5~ 4,5~ -1,4~ -2,3~ -3,2~ -4,1~ -4,0~ -4,-1~ -4,-2~ -4,-3~ -4,-4~ -4,-5~
+tiles 1,6~ 5,2~ 5,3~ 5,4~ 5,5~ 5,6~ 3,6~ 2,6~ 4,6~
+door 4,1
+flag 2,-2
+build 2,6 PLANK 4
+build 4,6 STONE 5
+wants -2,3 COAL
+wants 3,3 IRONORE
+gives 5,3 IRON
+bricklayer -1,4 NORTH_EAST
+bricklayer -3,2 NORTH_EAST
+bricklayer 3,2 NORTH_WEST
+bricklayer 3,4 NORTH_WEST
+bricklayer 3,3 NORTH_WEST
+build_marks -3,1 3,-1 -2,-6 -1,-5 0,4
+smoke -3,-3
+molten_metal 0,0
+melt_input -2,2 NORTH_EAST IRONORE
+melt_output 2,5 NORTH_WEST IRON
+
+building TOOLSMITH
+worker SMITH
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 2,2 1,1 0,0 1,2 0,1 -1,0 -3,-1 -2,-1 -2,0 -2,1 -3,0 -4,-1 -3,-2 -2,-2
+tiles -1,-1 1,0 2,1 3,0 2,-1 1,-1 1,-2 0,-2 0,-1 -1,-2 -3,-3 -2,-3 -1,-3 0,-3
+tiles -2,-4 -3,-4 -1,-4 -3,-5 -4,-2 -4,-3 2,0 3,1 4,2 4,3 3,2 3,-1 2,-2 1,-3
+tiles 0,-4 -4,-4 -4,-5 4,0 5,1 4,1 1,4 0,4 0,3 -1,-5~ -2,-5~ -3,-6~ -4,-6~ -5,-2~
+tiles -5,-1~ -4,0~ -5,-3~ -2,2~ -1,3~ 0,2~ 1,3~ 2,3~ 3,3~ -5,-4~ 2,4~ 3,4~ 4,4~ -1,2~
+tiles -1,1~ -3,1~ -3,2~ -5,-5~ -5,-6~ 0,-5~ 1,-4~ 2,-3~ 3,-2~ 4,-1~ 5,0~ 6,1~ 6,2~ 5,2~
+tiles 5,3~ 5,4~ -4,1~ 1,5~ 2,5~ 0,5~ -1,4~ -2,3~
+door 5,3
+flag 2,-1
+build 3,4 PLANK 4
+build 5,4 STONE 4
+wants -4,1 COAL
+wants 2,3 IRON
+bricklayer -3,1 NORTH_EAST
+bricklayer -2,2 NORTH_EAST
+bricklayer 0,2 NORTH_EAST
+bricklayer 5,3 NORTH_WEST
+bricklayer 5,2 NORTH_WEST
+build_marks -4,-1 4,3 5,1 -2,-4 -2,1 2,5
+smoke 0,5 fire
+smith_drop 5,4
+oven -3,1 NORTH_EAST
+anvil 0,5 NORTH_EAST
+
+building WEAPONSMITH
+worker SMITH
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -1,-1 -2,-1 -3,-2 -3,-1 -3,0 -3,1 -2,-2 -2,-3 -2,-4 -1,-4 -1,-3 -1,-2 0,-1 0,-2
+tiles 0,-3 1,-1 1,-2 2,-1 3,-1 2,0 1,0 -2,0 -2,1 1,1 2,1 3,1 2,2 2,-2
+tiles 4,0 -1,0 0,1 0,0 1,2 3,0 1,-3 -1,-5 0,-4 -2,-5 -3,-4 -3,-5 -3,-3 3,2
+tiles 3,3 4,3 4,2 1,4 -1,1 0,3 0,4 -1,2 -2,2~ -3,2~ -4,1~ -4,0~ -4,-1~ -4,-2~
+tiles -4,-3~ 3,-2~ 2,-3~ 4,-1~ 5,0~ 5,1~ 2,3~ 1,3~ -1,3~ 3,4~ 4,4~ 2,4~ 5,2~ -2,3~
+tiles 0,2~ 1,-4~ 0,-5~ -1,-6~ -2,-6~ -3,-6~ -4,-4~ -4,-6~ -4,-5~ 5,3~ 5,5~ 4,5~ 3,5~ 4,1~
+tiles 5,4~ -1,4~ 0,5~ 1,5~ 2,5~
+door 4,1
+flag 3,-1
+build 3,5 PLANK 5
+build 5,5 STONE 3
+wants -3,2 COAL
+wants 2,4 IRON
+bricklayer 1,3 NORTH_EAST
+bricklayer 2,4 NORTH_EAST
+bricklayer 5,3 NORTH_WEST
+bricklayer 5,4 NORTH_WEST
+bricklayer 5,2 NORTH_WEST
+build_marks -3,1 3,-1 -1,-4 -3,-2 4,4 4,3 4,0 -2,1 -3,-4
+smoke 0,5 fire
+smith_drop 5,4
+oven -2,2 NORTH_EAST
+anvil 0,5 NORTH_EAST
+
+building FARM
+worker FARMER
+work_radius 6
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -3,2 -3,1 -3,0 -4,-3 -4,-2 -3,-1 -3,-2 -2,-2 -3,-3 -4,-4 -2,-4 -1,-3 1,-1 2,-1
+tiles 3,0 5,2 6,3 4,1 5,1 4,0 6,4 6,5 5,6 6,6 5,5 4,4 5,4 5,3
+tiles 4,3 4,2 3,2 3,1 2,0 2,1 3,3 3,4 4,5 2,3 2,2 1,0 1,1 1,2
+tiles 1,3 1,4 0,-2 0,-1 0,0 0,1 0,2 0,3 0,4 1,5 -1,-2 -1,-1 -1,0 -1,1
+tiles -1,2 -1,3 -2,-1 -2,0 -2,1 -2,2 -2,-3 -3,-4 -4,1 -4,0 -4,-1 6,2 2,4 2,5
+tiles 3,5 -3,3~ -2,4~ -1,5~ -1,4~ 0,6~ 1,6~ 2,6~ 4,6~ 3,6~ 5,7~ 6,8~ 6,7~ 7,8~
+tiles 7,7~ 7,6~ 7,5~ 7,4~ 5,0~ 4,-1~ 3,-2~ 3,-1~ 2,-2~ 1,-2~ 0,-3~ -1,-4~ -2,-5~ -5,-5~
+tiles -5,-4~ -5,-3~ -5,-1~ -5,-2~ 0,5~ 7,3~ 6,1~ -4,2~ -5,0~ -5,1~ -4,-5~ -3,-5~ 7,2~ -2,3~
+door -2,3
+flag -4,-1
+build 1,6 PLANK 6
+build -1,5 STONE 6
+gives 3,6 CROP
+bricklayer -3,3 NORTH_EAST
+bricklayer -2,4 NORTH_EAST
+bricklayer -1,5 NORTH_EAST
+bricklayer 3,6 NORTH_WEST
+bricklayer 7,7 NORTH_WEST
+bricklayer 7,6 NORTH_WEST
+bricklayer 7,5 NORTH_WEST
+build_marks -3,2 0,4 3,0 -3,-5 6,3 5,6 2,5 -4,-5
+work_center 2,10
+
+building PIG_FARM
+worker PIG_FARMER
+work_radius 0
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 2,5 2,4 3,5 4,5 5,3 4,4 5,2 4,3 4,2 5,1 4,1 4,0 3,-1 1,-2
+tiles 1,-1 1,0 0,0 0,-1 0,-2 0,-3 -1,-4 -2,-5 -2,-4 -2,-3 -2,-2 -3,-3 -3,-4 -3,-2
+tiles -3,-1 -3,0 -3,1 -2,-1 -2,0 -2,1 -1,-3 -1,-2 -1,-1 -1,0 0,-4 -1,1 0,2 2,-1
+tiles 3,0 3,4 0,3 -3,-5 5,4 5,5 5,6 -4,0 -4,-2 -4,-3 -4,-4 2,-2 1,-3 -1,-5
+tiles 1,-4 2,-3 -4,-1 -1,2 0,1 3,6~ 4,6~ 4,-1~ 3,-2~ -2,-6~ -3,-6~ -4,-5~ -3,2~ 2,6~
+tiles 5,7~ -1,4~ -1,3~ -2,2~ -2,3~ 0,4~ 1,5~ 1,4~ 1,3~ 1,2~ 1,1~ 3,3~ 2,3~ -4,-6~
+tiles 5,0~ 6,1~ 6,2~ 6,3~ 6,4~ 6,5~ 6,6~ 6,7~ -5,-5~ -5,-3~ -5,-2~ -5,-1~ -5,0~ -4,1~
+tiles -5,-4~ 3,-3~ 2,-4~ 1,-5~ -1,-6~ 0,-5~ 3,1~ 2,2~ 2,1~ 2,0~ 3,2~
+door 1,1
+flag -1,-2
+build 3,6 PLANK 7
+build 5,7 STONE 2
+wants -4,1 CROP
+wants 1,5 WATER
+gives 4,6 PIG
+bricklayer -3,2 NORTH_EAST
+bricklayer -1,3 NORTH_EAST
+bricklayer 2,3 NORTH_WEST
+bricklayer 2,2 NORTH_WEST
+build_marks 5,1 0,3 1,-3 -2,-5 -3,0 5,6 -4,0
+pig_feed 2,2
+animals 2,0 2,1 3,1 3,2
+
+building MILL
+worker MILLER
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 1,1 1,2 0,1 0,2 -2,0 -2,-1 -1,-1 -1,-2 0,-1 1,-1 1,0 0,-2 0,0 -1,0
+tiles -2,-2 2,2 2,1 2,0 1,3 2,3 3,1 3,2 3,3 -1,1~ -3,-1~ -2,1~ -1,2~ 0,3~
+tiles 1,4~ 2,-1~ 1,-2~ 0,-3~ -1,-3~ -2,-3~ -3,-2~ -3,-3~ -3,0~ 3,0~ 4,1~ 4,3~ 3,5~ 2,5~
+tiles 4,5~ 4,4~ 4,2~ 3,4~ 2,4~
+door -1,1
+flag -2,-1
+build 4,4 PLANK 5
+build 1,4 STONE 2
+wants 4,4 CROP
+gives 2,5 FLOUR
+bricklayer -1,2 NORTH_EAST
+bricklayer 1,4 NORTH_EAST
+bricklayer 4,4 NORTH_WEST
+bricklayer 4,3 NORTH_WEST
+build_marks -2,0 -1,-2 -2,-1 -2,-2 1,3 3,3 3,1 2,0
+
+building WATERWORKS
+worker WATERWORKER
+work_radius 20
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -2,0 -2,-1 -2,-2 -1,0 -1,-1 0,2 0,1 1,2 1,1 2,2 2,0 1,-1 1,0 0,-1
+tiles 0,0 -1,-2 2,1 3,2 3,1 0,-2 1,3 2,3 3,3 -2,1 3,0 2,-1 1,-2 -1,1
+tiles 0,3 3,4~ 4,2~ 4,3~ 4,4~ 4,5~ 3,5~ 2,5~ 0,4~ -1,3~ -2,2~ -3,0~ -3,-1~ -3,-2~
+tiles -3,-3~ -1,-3~ 0,-3~ 4,1~ -2,-3~ 1,5~ 1,4~ 2,4~ -3,1~ 1,-3~ 2,-2~ 3,-1~ 4,0~ -1,2~
+door -1,2
+flag -2,-2
+build 1,5 PLANK 4
+build 3,5 STONE 2
+gives 4,5 WATER
+bricklayer -1,2 NORTH_EAST
+bricklayer 0,3 NORTH_EAST
+bricklayer 3,4 NORTH_WEST
+bricklayer 4,2 NORTH_WEST
+build_marks -2,1 3,2 1,3 3,0 -2,-4 -2,-5 -2,-2
+
+building SLAUGHTERHOUSE
+worker SLAUGHTERER
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -3,0 -3,-1 -3,-2 -3,-3 -2,-3 -1,-3 0,-2 1,-1 -2,-4 -3,-4 -1,-2 0,-1 1,0 0,0
+tiles 1,1 -1,-1 -2,-2 -2,-1 -1,0 0,1 1,2 -2,0 -1,1 0,2 1,3 -2,1 0,3 2,0
+tiles 2,1 2,2 2,3 2,4 3,3 3,2 3,1 4,2 4,1 3,5 3,4 4,5 4,4 4,3
+tiles 3,0 2,-1 1,-2 -2,2~ -1,3~ 0,4~ 1,4~ -3,1~ -4,0~ -4,-1~ -4,-2~ -4,-3~ -4,-4~ -4,-5~
+tiles -3,-5~ -2,-5~ -1,-4~ 0,-3~ 2,5~ 1,5~ -4,1~ -3,2~ -2,3~ -1,4~ -1,2~ 2,-2~ 1,-3~ 3,-1~
+tiles 5,1~ 4,0~ 5,2~ 5,4~ 5,3~ 5,5~ 5,6~ 3,6~ 4,6~
+door -1,2
+flag -3,-1
+build 0,4 PLANK 5
+build 2,5 STONE 3
+wants -3,2 PIG
+gives 1,5 MEAT
+bricklayer -2,2 NORTH_EAST
+bricklayer -1,3 NORTH_EAST
+bricklayer 5,6 NORTH_WEST
+bricklayer 5,4 NORTH_WEST
+build_marks -3,0 -2,-4 4,1 4,2 2,4 -3,-4
+
+building BAKER
+worker BAKER
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -2,-3 -2,-2 -2,-1 -2,0 -1,1 -1,0 -1,-1 -1,-2 -1,-3 0,-2 0,-1 0,0 0,1 0,2
+tiles 1,3 1,2 1,1 1,0 1,-1 2,0 2,1 2,2 3,1 3,2 0,3 -2,1 -3,0 -3,-1
+tiles -3,-2 -3,-3 4,1~ 4,2~ 4,3~ 4,4~ 2,4~ 1,4~ -1,2~ -3,-4~ -2,-4~ -1,-4~ 0,-3~ 1,-2~
+tiles 2,-1~ 3,0~ 3,4~ 2,5~ 3,5~ 4,5~ -2,2~ -1,3~ 0,4~ 1,5~ -3,1~ -4,-1~ -4,-2~ -4,-3~
+tiles -4,-4~ -4,0~ 2,3~ 3,3~
+door -1,2
+flag -3,-2
+build 1,4 PLANK 5
+build 4,5 STONE 2
+wants 1,5 FLOUR
+wants 3,5 WATER
+gives 2,3 BREAD
+bricklayer -2,2 NORTH_EAST
+bricklayer 0,4 NORTH_EAST
+bricklayer 4,3 NORTH_WEST
+bricklayer 4,2 NORTH_WEST
+bricklayer 3,3 NORTH_WEST
+build_marks 3,3 1,4 -3,-4 3,1 3,2 -3,0
+smoke 2,0
+oven 4,4 NORTH_EAST
+
+building FISHER
+worker FISHERMAN
+work_radius 30
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -1,1 -1,0 -1,-1 -1,-2 0,-2 1,-1 2,2 1,1 1,0 0,-1 0,0 0,1 1,2 2,3
+tiles 2,0 2,1 -2,-1 -2,-2 -2,0 3,1 3,2 2,4~ 3,4~ 3,3~ -1,-3~ 0,-3~ 2,-1~ 3,0~
+tiles 1,-2~ 0,2~ 1,3~ -2,-3~ -3,-3~ -3,-2~ -3,-1~ -2,1~ -1,2~ -3,0~ 4,3~ 4,2~ 4,1~
+door 0,2
+flag -2,-2
+build -1,2 PLANK 5
+build 1,3 STONE 1
+gives 3,4 FISH
+bricklayer 0,2 NORTH_EAST
+bricklayer 1,3 NORTH_EAST
+bricklayer 3,3 NORTH_WEST
+bricklayer 4,3 NORTH_WEST
+build_marks -1,-2 2,0 2,3 -2,0
+
+building DONKEY_FARM
+worker DONKEY_FARMER
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -2,-3 -2,-2 -2,-1 -2,0 -1,1 -1,0 -1,-1 -1,-2 -1,-3 0,-2 0,-1 0,0 0,1 0,2
+tiles 1,3 1,2 1,1 1,0 1,-1 2,0 2,1 3,1 3,2 4,3 4,2 4,1 3,0 2,-1
+tiles 1,-2 -3,0 -3,-1 -3,-2 -3,-3 -3,-4 -2,-4 -4,-1 -4,-2 -3,1 -4,0 4,4 4,5 0,-3
+tiles -4,-3 -4,-4 2,4~ 1,4~ 0,3~ 3,4~ 3,5~ 2,3~ 2,2~ 3,3~ -1,-4~ -2,-5~ -4,-5~ -3,-5~
+tiles -5,-4~ -5,-2~ -5,-1~ -4,1~ -3,2~ -2,2~ -2,3~ -1,3~ 0,4~ 1,-3~ 2,-2~ 4,0~ 3,-1~ -1,4~
+tiles -5,0~ -5,-3~ 5,5~ 5,4~ 5,3~ 5,1~ 5,2~ 5,6~ 4,6~ -5,-5~ 0,-4~ -1,2~ -2,1~
+door -2,1
+flag -4,-4
+build 4,6 STONE 3
+build 2,4 PLANK 7
+wants -4,1 CROP
+wants 0,4 WATER
+bricklayer -4,1 NORTH_EAST
+bricklayer -3,2 NORTH_EAST
+bricklayer -2,3 NORTH_EAST
+bricklayer 2,3 NORTH_WEST
+bricklayer 2,2 NORTH_WEST
+build_marks -4,0 -2,-4 4,1 4,4 -4,-1
+donkey_feed 2,3 NORTH_EAST
+donkey_feed 3,4 NORTH_EAST
+animals 2,2 3,3
+
+building SMALL_LIVINGHOUSE
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 2,4 2,3 3,3 3,1 3,0 3,2 2,0 2,-1 1,-2 1,-1 0,-1 0,-2 0,0 0,1
+tiles -1,0 -1,1 -1,2 1,0 1,1 2,1 2,2 1,2 1,3 0,3 1,4 1,5 0,2 -2,0
+tiles -1,-1 -1,-2 -1,-3 -2,-1 0,-3 -1,-4 -2,1 -2,2 -1,3 2,5~ 3,5~ 4,5~ 3,4~ 4,4~
+tiles 4,3~ 4,2~ 5,4~ 5,3~ 5,2~ 4,1~ 4,0~ 3,-1~ 2,-2~ 1,-3~ 0,4~ -2,-2~ -2,-3~ -2,-4~
+tiles -1,-5~ 0,-4~ -2,-5~ -3,-1~ -3,-2~ -3,0~ -3,1~ -3,2~ -1,4~ -2,3~ 0,5~ 1,6~ 2,6~ 3,6~
+door 0,4
+flag 0,5
+build 3,6 PLANK 4
+build 4,5 STONE 2
+bricklayer -1,4 NORTH_EAST
+bricklayer 1,6 NORTH_EAST
+bricklayer 3,5 NORTH_WEST
+bricklayer 3,4 NORTH_WEST
+bricklayer 4,3 NORTH_WEST
+build_marks -2,2 3,0 1,5 2,-1
+
+building MEDIUM_LIVINGHOUSE
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 3,2 3,3 3,4 2,4 1,3 1,2 2,3 2,2 2,1 1,1 1,0 2,-1 3,0 3,-1
+tiles 4,-1 2,-2 1,-3 -1,2 -1,1 -1,0 -1,-1 -1,-2 -1,-3 -1,-4 0,-3 1,-2 1,-1 3,-2
+tiles 2,-3 1,-4 0,-4 -1,-5 0,-2 0,-1 0,0 0,1 3,1 2,0 4,1 4,0 -4,1 -4,-1
+tiles -4,0 -3,-1 -3,-2 -3,-3 -3,-4 -3,-5 -2,-5 -2,-4 -2,-3 -2,-2 -2,-1 -2,1 -3,0 -2,0
+tiles -3,1 -2,2 -1,3 0,4 1,5 1,4 0,3 0,2 -3,2 -2,3 0,5 3,5~ 3,6~ 2,6~
+tiles 2,5~ -1,-6~ 0,-5~ 1,-5~ 2,-4~ 3,-3~ 4,-2~ -2,-6~ 4,3~ 4,4~ 4,5~ 4,2~ 5,2~ 5,1~
+tiles 5,0~ 5,-1~ -1,4~ 1,6~ 0,6~ -1,5~ -2,4~ -4,2~ -5,1~ -5,0~ -5,-1~ -5,-2~ -4,-2~ -4,-3~
+tiles -4,-4~ -4,-5~ -4,-6~ -3,-6~ -3,3~
+door -1,4
+flag -1,5
+build 0,6 PLANK 8
+build 2,6 STONE 5
+bricklayer -1,3 NORTH_EAST
+bricklayer 4,4 NORTH_WEST
+bricklayer -3,3 NORTH_EAST
+bricklayer -1,5 NORTH_EAST
+bricklayer -2,4 NORTH_EAST
+bricklayer 4,2 NORTH_WEST
+bricklayer 4,3 NORTH_WEST
+bricklayer 3,5 NORTH_WEST
+build_marks 3,5 4,-1 4,0 -3,2 -4,0 -2,-5
+
+building BIG_LIVINGHOUSE
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 0,3 1,4 2,5 2,4 3,4 4,3 4,2 4,1 5,1 5,0 4,0 3,0 1,0 0,0
+tiles -1,0 -2,0 -3,0 -2,1 -1,1 0,1 1,1 2,1 3,1 3,2 3,3 2,2 2,3 1,3
+tiles 1,2 0,2 -4,-1 -4,-2 -3,-1 -3,-2 -2,-1 -4,-3 -3,-3 -2,-2 -1,-1 -3,-4 -2,-5 -3,-5
+tiles -3,-6 -2,-3 -1,-2 0,-1 2,0 1,-1 0,-2 -1,-3 -2,-4 -1,-4 0,-3 1,-2 2,-1 3,-1
+tiles 2,-2 1,-3 0,-4 -1,-5 -2,-6 -3,-7 -2,-7 -1,-6 0,-5 1,-4 2,-3 3,-2 4,-1 4,-2
+tiles 3,-3 2,-4 1,-5 0,-6 -1,-7 3,5 -5,-1 -5,-2 -5,-3 -5,-4 -4,-4 -4,-5 -4,-6 -4,-7
+tiles -4,1 -4,0 -2,2 3,6 -1,2 -1,3 0,4~ 1,5~ 2,6~ 4,6~ 5,4~ 6,2~ 6,1~ 5,-1~
+tiles 4,-3~ 3,-4~ 2,-5~ 1,-6~ 0,-7~ -1,-8~ -2,-8~ -3,-8~ -4,-8~ 5,3~ 6,0~ 5,-2~ -6,-1~ -5,0~
+tiles -3,1~ -3,2~ -4,2~ -5,1~ -6,-3~ -6,-2~ -6,-4~ -6,-5~ -5,-5~ -5,-6~ -5,-7~ -5,-8~ 5,2~ 4,5~
+tiles 4,4~ 3,7~ 4,7~ -2,3~ -3,3~ -1,4~ -2,4~
+door -3,1
+flag -3,3
+build -2,4 PLANK 8
+build -4,2 PLANK 8
+build 0,4 PLANK 2
+build 2,6 STONE 8
+build 4,7 STONE 1
+bricklayer -3,2 NORTH_EAST
+bricklayer -2,3 NORTH_EAST
+bricklayer -1,4 NORTH_EAST
+bricklayer 1,5 NORTH_EAST
+bricklayer 4,5 NORTH_WEST
+bricklayer 4,4 NORTH_WEST
+bricklayer 5,3 NORTH_WEST
+bricklayer 5,2 NORTH_WEST
+build_marks 3,6 -5,-2 -4,-7 4,-1
+
+building LOOKOUT_TOWER
+view_distance 50
+ground GRASS EARTH FLATTENED
+tiles 1,0 0,-1 -1,-1 -1,0 -1,1 0,2 0,1 0,0 1,1 2,2 2,3 1,2 2,0 1,-1
+tiles -1,-2 0,-2 -2,0 -2,-1 -2,-2 1,3~ 2,4~ 3,4~ 3,3~ 3,2~ 3,1~ -2,1~ -1,2~ 0,3~
+tiles 1,4~ 1,-2~ 2,-1~ 3,0~ -1,-3~ 0,-3~ -2,-3~ 2,1~ -3,-2~ -3,-3~ -3,-1~ -3,0~ 4,4~ 4,3~
+tiles 4,2~ 4,1~ 4,5~ 3,5~ 2,5~
+door 2,1
+flag 4,3
+build 1,4 STONE 2
+build 3,4 PLANK 2
+bricklayer -1,2 NORTH_EAST
+bricklayer 1,3 NORTH_EAST
+bricklayer 3,3 NORTH_WEST
+bricklayer 3,2 NORTH_WEST
+build_marks -1,1 2,3 -1,-1 2,0
+
+building TOWER
+view_distance 38
+ground GRASS EARTH FLATTENED
+tiles -1,0 0,1 2,0 1,-1 0,-2 -1,-1 -1,-2 0,-1 1,1 1,0 0,0 -2,-1 -2,-2 -1,-3
+tiles -2,-3 1,-2 0,-3 2,1~ 2,-1~ 3,0~ 3,1~ 3,2~ 3,3~ 2,3~ 1,3~ 0,2~ -1,1~ -2,0~
+tiles -2,-4~ -3,-1~ -3,-2~ -3,-3~ -3,-4~ -1,-4~ 1,-3~ 2,-2~ 0,-4~ 2,2~ 1,2~
+door 2,1
+flag 3,2
+build 1,3 PLANK 3
+build 3,3 STONE 3
+bricklayer 0,2 NORTH_EAST
+bricklayer -2,0 NORTH_EAST
+bricklayer 2,1 NORTH_WEST
+bricklayer 2,2 NORTH_WEST
+build_marks 2,2 1,2 -1,0 2,-1 0,-3 -2,-3
+garrison INFANTRY 3,2 -28,18 left
+garrison BOWMAN -3,-6 -7,60 right
+garrison BOWMAN -2,-6 13,60 right
+
+building BIG_TOWER
+view_distance 40
+ground GRASS EARTH FLATTENED
+tiles -1,0 1,0 -2,-1 0,-1 -1,-1 1,-1 2,0 1,-2 0,-2 -1,-2 -2,-2 -3,-2 -3,-3 -2,-3
+tiles -1,-3 0,-3 2,1 1,1 0,1 0,0 2,2 1,2 0,2 -2,0 -3,-1 -1,-4 -2,-4 -3,-4
+tiles -4,-3~ -1,1~ -4,-1~ -4,-2~ -2,1~ -3,0~ -1,2~ 0,3~ 2,3~ 1,3~ 3,3~ 3,2~ 3,1~ 3,0~
+tiles 2,-2~ 2,-1~ -4,-4~ -4,-5~ -3,-5~ -2,-5~ -1,-5~ 1,-3~ 0,-4~
+door -1,1
+flag -1,2
+build 1,3 PLANK 3
+build 3,3 STONE 5
+bricklayer -3,0 NORTH_EAST
+bricklayer -1,2 NORTH_EAST
+bricklayer 3,2 NORTH_WEST
+bricklayer 3,1 NORTH_WEST
+build_marks -3,0 0,3 2,-1 -3,-5
+garrison INFANTRY 1,1 -7,12 left
+garrison INFANTRY 2,0 14,20 right
+garrison INFANTRY -3,-7 2,77 right
+garrison BOWMAN -5,-10 -5,93 right
+garrison BOWMAN -4,-6 -20,41 right
+garrison BOWMAN -3,-6 0,36 right
+
+building CASTLE
+view_distance 40
+ground GRASS EARTH FLATTENED
+tiles -1,-1 0,0 0,1 2,3 1,2 1,3 1,4 0,3 0,2 -1,1 -1,2 -2,2 -2,1 -1,0
+tiles -2,-1 -2,0 -3,-1 -3,-2 -2,-2 -1,-2 0,-1 1,1 1,0 2,2 2,1 1,-1 0,-3 0,-2
+tiles 1,-2 2,-1 2,0 3,1 3,0 4,2 4,1 3,2 3,3 3,4 4,3 4,4 5,4 5,5
+tiles 4,5 3,5 2,4 2,5 3,6 4,7 5,6 4,6 5,7 6,7 6,6 5,1 5,0 4,0
+tiles 4,-1 3,-1 3,-2 2,-2 -2,-4 -2,-3 -4,0 -3,1 -3,0 -4,-1 -4,-2 -4,-3 -5,-1 -6,-2
+tiles -5,-2 -6,-3 -5,-3 5,3 5,2 4,-2 3,-3 2,-3 1,-3 0,-4 -1,-3 -1,-4 -1,-5 -3,-5
+tiles -3,-4 -3,-3 -4,-4 -4,-6 -4,-5 -5,-4 -6,-4 -5,-5 -3,-6 -2,-5 -2,-6 -5,0 -4,1 -6,-1
+tiles -3,2~ -2,3~ 0,5~ 1,6~ 0,4~ 1,5~ 2,6~ 3,7~ 4,8~ 5,8~ 6,8~ 7,8~ 7,7~ 6,5~
+tiles 6,2~ 6,4~ 6,3~ 7,6~ -1,3~ -1,4~ -7,-2~ -7,-3~ -7,-4~ -7,-5~ -6,-5~ -6,-6~ -5,-7~ -4,-7~
+tiles -3,-7~ -2,-7~ 5,-1~ 6,0~ 6,1~ 5,-2~ 4,-3~ 3,-4~ 1,-4~ -1,-6~ 0,-5~ 1,-5~ 2,-4~ -5,-6~
+tiles -3,3~ -1,5~ -2,4~ 0,6~ 1,7~ 2,7~ 2,8~ 3,8~ -7,-1~ -6,0~ -5,1~ -4,2~
+door 0,4
+flag 0,6
+build -3,3 STONE 8
+build -5,1 STONE 1
+build 0,6 PLANK 8
+build 2,8 PLANK 1
+bricklayer -2,3 NORTH_EAST
+bricklayer -4,1 NORTH_EAST
+bricklayer 0,4 NORTH_EAST
+bricklayer 2,6 NORTH_EAST
+bricklayer 6,4 NORTH_WEST
+bricklayer 6,2 NORTH_WEST
+bricklayer 6,1 NORTH_WEST
+bricklayer 7,7 NORTH_WEST
+build_marks -3,-7 4,7 6,7 6,5 5,3 5,0 2,-3 -4,-6 -5,-3 -5,-1 5,1
+garrison INFANTRY -5,1 -82,25 left
+garrison INFANTRY 3,5 0,-31 left
+garrison INFANTRY 5,5 28,-32 right
+garrison INFANTRY 4,-1 60,22 right
+garrison INFANTRY -3,-2 -45,30 left
+garrison INFANTRY -2,-1 -30,26 left
+garrison BOWMAN -7,-7 -59,57 right
+garrison BOWMAN 1,-1 22,3 right
+garrison BOWMAN 0,-6 18,70 right
+garrison BOWMAN -3,-8 48,50 right
+
+building HOSPITAL
+worker HEALER
+work_radius 20
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -2,-2 -2,-1 -2,0 -1,1 -1,0 -1,-1 -1,-2 0,-2 0,-1 0,0 0,1 1,3 1,2 1,1
+tiles 1,0 1,-1 2,0 2,1 2,2 2,3 3,3 3,2 4,2~ 4,3~ 2,4~ 1,4~ 0,3~ -1,2~
+tiles -2,1~ -3,0~ 2,5~ 3,4~ 4,4~ 1,-2~ 3,0~ 2,-1~ 0,-3~ -3,-4~ -3,-2~ -3,-3~ -3,-1~ -2,-4~
+tiles -1,-4~ -2,-3~ -1,-3~ 3,1~ 0,2~ 0,4~
+door 0,2
+flag -3,-4
+build 1,4 PLANK 5
+build -1,2 STONE 2
+bricklayer -2,1 NORTH_EAST
+bricklayer 1,4 NORTH_EAST
+bricklayer 3,4 NORTH_WEST
+bricklayer 4,2 NORTH_WEST
+build_marks -3,-5 -3,0 2,5 4,2 -2,-4
+heal 0,4
+
+building BARRACK
+work_radius 6
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 0,0 1,1 1,2 0,1 -1,0 -2,-1 -2,-2 -1,-2 -1,-3 0,-3 1,-3 2,-2 3,-1 4,0
+tiles 4,2 4,1 -1,-1 0,-1 0,-2 1,-2 1,-1 1,0 2,-1 -2,-3 0,-4 -1,-4 -2,-4 -2,-5
+tiles -1,-5 3,0 3,1 0,3 0,2 -1,2 -1,1 -2,1 -2,0 -3,-1 -3,0 -3,-2 -3,-5 -4,-2
+tiles -3,-4 -4,-1 3,3 3,2 4,3 4,4 -3,-3 2,1~ 2,2~ 2,3~ 1,3~ 1,-4~ 2,-3~ 3,-2~
+tiles 5,2~ 5,3~ -1,-6~ 0,-5~ -3,1~ -2,2~ -1,3~ 0,4~ 1,4~ 2,4~ 3,4~ 5,4~ 5,0~ 5,1~
+tiles 4,-1~ -4,0~ -4,-3~ -3,-6~ -2,-6~ -4,-6~ -4,-5~ -4,-4~ -5,-2~ -5,-1~ -5,-3~ 2,0~ 4,5~ 5,5~
+door 2,0
+flag 2,4
+build 0,4 STONE 4
+build 2,4 PLANK 6
+wants 3,4 SWORD
+wants 5,4 BOW
+wants 5,2 SPEAR
+bricklayer 2,1 NORTH_WEST
+bricklayer -3,1 NORTH_EAST
+bricklayer -2,2 NORTH_EAST
+bricklayer -1,3 NORTH_EAST
+bricklayer 2,3 NORTH_WEST
+build_marks -1,-5 4,0 4,1 -2,-5 0,3 -3,-1
+work_center -1,3
+
+building DOCKYARD
+worker DOCKWORKER
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 0,0 -2,1 -1,1 -1,2 0,2 0,1 1,1 2,2 2,1 1,-1 1,0 0,-1 0,-2 -1,0
+tiles -1,-1 -1,-2 -1,-3 -2,0 -2,-1 -2,-2 -2,-3 -2,-4 2,-1 1,-2 0,-3 1,3 0,3 2,0
+tiles 3,1 3,2 3,0 1,2 2,3 -3,0~ -3,-1~ -3,-2~ -3,-3~ -3,-4~ -3,-5~ -2,-5~ -1,-4~ 2,4~
+tiles 3,4~ 0,-4~ 1,-3~ 2,-2~ -3,1~ 3,-1~ 1,4~ 0,4~ 1,6~ 2,5~ 1,5~ 2,6~ 3,5~ 3,6~
+tiles -1,4~ 0,5~ -3,2~ -2,3~ -1,3~ -2,2~ 4,0~ 4,1~ 4,2~ 4,3~ 4,4~ 4,5~ 4,6~ 3,3~
+door 3,3
+flag 2,1
+build 1,6 PLANK 3
+build 3,6 STONE 5
+wants -1,3 PLANK
+wants 2,5 IRON
+bricklayer 3,3 NORTH_WEST
+bricklayer 0,4 NORTH_EAST
+bricklayer 1,5 NORTH_EAST
+bricklayer 3,4 NORTH_WEST
+bricklayer 4,3 NORTH_WEST
+build_marks -2,1 2,-1 0,3 2,3 3,0 -1,-3
+
+building HARBOR
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 0,0 -1,0 0,1 1,1 1,0 2,-1 0,-3 -1,-3 -2,-3 -2,-2 -2,-1 -1,-1 0,-1 0,-2
+tiles 1,-1 1,-2 -1,-2 -1,-4 -2,-4 3,4 2,4 1,3 0,2 -1,1 -2,0 1,2 3,3 3,2
+tiles 2,1 2,0 3,1 4,2 3,0 2,2 2,3 3,-1~ 4,3~ 4,4~ 0,3~ 1,4~ -1,2~ -2,1~
+tiles -3,-1~ -3,-2~ -3,-3~ -3,-4~ -3,-5~ -2,-5~ -1,-5~ -3,0~ 2,-2~ 0,-4~ 1,-3~ 4,1~ 4,0~ 5,2~
+tiles 5,3~ 5,5~ 5,6~ 4,5~ 2,5~ 3,5~ 4,6~ 3,6~ 5,4~ -2,2~ -1,3~ 0,4~ 1,5~ 2,6~
+tiles 3,7~ 4,7~ 5,7~ 6,7~ 6,6~ 6,4~ 6,5~ 6,3~
+door 4,4
+flag 6,6
+build 4,7 PLANK 3
+build 6,7 STONE 3
+wants 4,6 NO_MATERIAL
+wants 6,6 NO_MATERIAL
+wants 6,4 NO_MATERIAL
+wants -2,2 NO_MATERIAL
+wants 1,5 NO_MATERIAL
+wants 3,7 NO_MATERIAL
+bricklayer -1,2 NORTH_EAST
+bricklayer 1,4 NORTH_EAST
+bricklayer 4,5 NORTH_WEST
+bricklayer 5,3 NORTH_WEST
+build_marks -2,-1 -1,-4 2,4 3,4 3,0
+
+building STOCK
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -3,-4 -2,-4 -1,-4 -2,-3 -1,-3 1,-3 2,-2 3,-1 4,1 4,2 4,3 2,3 1,3 -1,3
+tiles -1,2 -2,2 -3,1 -2,1 -4,-2 -4,-1 2,4 3,4 -3,-1 -3,-2 -4,-3 3,-2 1,-4 2,-3
+tiles 5,3 5,2 5,4 -5,-5~ -5,-4~ -5,-3~ -5,-2~ -4,-5~ -4,-4~ -4,0~ -3,-5~ -3,0~ -2,-5~ -2,-2~
+tiles -2,-1~ -2,0~ -1,-5~ -1,-2~ -1,-1~ -1,0~ -1,1~ -1,4~ 0,-5~ 0,-4~ 0,-3~ 0,-2~ 0,-1~ 0,0~
+tiles 0,1~ 0,2~ 0,3~ 0,4~ 1,-2~ 1,-1~ 1,0~ 1,1~ 1,2~ 1,4~ 2,-1~ 2,0~ 2,1~ 2,2~
+tiles 3,0~ 3,1~ 3,2~ 3,3~ 4,0~ 4,4~ -4,1~ 5,1~ 4,-1~ -5,-1~ -3,2~ -2,3~ 1,5~ 2,5~
+tiles 4,5~ 3,5~ -3,-3~ 3,-3~ 2,-4~ 1,-5~ 6,2~ 6,3~ 6,4~ 5,5~ 6,5~ 4,-2~
+door 0,4
+flag 0,0
+build -1,0 PLANK 2
+build 1,0 STONE 2
+wants -2,-2 NO_MATERIAL
+wants 0,-2 NO_MATERIAL
+wants 2,0 NO_MATERIAL
+wants -2,0 NO_MATERIAL
+wants 0,2 NO_MATERIAL
+wants 2,2 NO_MATERIAL
+bricklayer 1,4 NORTH_EAST
+bricklayer -1,-1 NORTH_EAST
+bricklayer 6,4 NORTH_WEST
+bricklayer -2,0 NORTH_WEST
+build_marks -3,1 -1,3 -4,-3 -1,-4 -3,-4 3,4 5,2 2,-2
+
+building TEMPLE
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -1,0 0,1 2,2 2,0 1,-1 0,-1 1,1 1,0 1,2 0,0 -1,-1 -2,-1 -2,0 -2,1
+tiles -1,3 -1,2 -1,1 0,4 0,2 1,3 0,3 1,4 1,5 2,5 2,6 2,4 2,3 3,5
+tiles 4,5 3,4 4,3 3,3 4,4 3,2 2,1 3,1 4,2 3,6 0,5 -2,2 -1,4 4,6
+tiles 2,-1~ 3,0~ 4,1~ 5,3~ 5,7~ 4,7~ 3,7~ 2,7~ 1,6~ 0,6~ -1,5~ -3,1~ -3,0~ -3,-1~
+tiles -3,-2~ -2,-2~ 0,-2~ 1,-2~ -1,-2~ -3,2~ 5,2~ -2,3~ -2,4~ -3,3~ 1,7~ 2,8~ 3,8~ 4,8~
+tiles 5,8~ 5,6~ 5,5~ 5,4~ -1,6~ 0,7~ 1,8~
+door 4,6
+flag 0,7
+build 0,6 PLANK 7
+build 4,8 STONE 6
+wants 2,8 MEAD
+bricklayer -1,5 NORTH_EAST
+bricklayer 0,6 NORTH_EAST
+bricklayer 1,7 NORTH_EAST
+bricklayer 5,6 NORTH_WEST
+bricklayer 5,4 NORTH_WEST
+build_marks -2,-1 -2,2 4,2 1,-1 5,6 5,4 0,6
+
+building BIG_TEMPLE
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles 0,0 -1,-5 0,-4 1,-3 2,-3 3,-2 4,1 4,0 3,-1 2,-2 3,0 1,-2 2,-1 0,-3
+tiles -2,-5 -1,-4 -2,-4 -3,-3 -3,-2 -2,-3 -2,-2 -1,-2 -1,-3 1,-1 0,-2 0,-1 1,0 2,0
+tiles 3,1 4,2 4,3 3,2 2,1 1,1 2,2 3,3 2,3 1,2 0,1 -1,0 -1,-1 -2,-1
+tiles -2,0 -3,-1 -1,1 -3,-4 4,-1 -4,-2 -4,-3 -4,-4 -4,-5 -3,-5 0,2 1,3 0,5~ -1,4~
+tiles -1,5~ 0,6~ 1,6~ 1,7~ -4,-1~ -5,0~ -4,1~ -3,2~ 3,7~ 2,7~ -4,-6~ -3,-6~ -1,-6~ 0,-5~
+tiles 1,-5~ 2,-4~ -5,-2~ -2,4~ -3,3~ 4,7~ 3,4~ 4,4~ 4,5~ 4,6~ 3,-3~ 4,-2~ 5,-1~ 5,0~
+tiles 5,1~ 5,2~ 5,3~ 5,4~ 1,-4~ -2,-6~ -5,-6~ -5,-5~ -5,-4~ -5,-3~ -5,1~ -4,2~ -5,-1~ -1,3~
+tiles -1,2~ 0,3~ -2,3~ -4,0~ -3,1~ -3,0~ -2,2~ -2,1~ 1,5~ 0,4~ 2,5~ 2,6~ 3,6~ 3,5~
+tiles 2,4~ 1,4~
+door -1,2
+flag -1,4
+build 0,6 STONE 8
+build -2,4 STONE 3
+build 2,6 PLANK 8
+build 4,6 PLANK 5
+bricklayer -2,1 NORTH_EAST
+bricklayer -1,2 NORTH_EAST
+bricklayer 0,3 NORTH_EAST
+bricklayer 4,4 NORTH_WEST
+bricklayer 5,3 NORTH_WEST
+bricklayer 5,2 NORTH_WEST
+build_marks 4,2 4,-1 -1,-5 2,6 -1,5 -2,4 -4,-4
+
+building MARKET_PLACE
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -1,0 -1,-1 0,-1 0,0 1,0 -1,-2 -2,-2 -2,-3 -1,-3 0,-2 2,4~ 1,4~ -1,2~ -2,1~
+tiles -3,-1~ -3,-2~ -3,-3~ -3,-4~ -2,-4~ -1,-4~ 0,-3~ 1,-2~ 2,-1~ 3,0~ 3,4~ 3,2~ -3,0~ 1,3~
+tiles 0,2~ 0,3~ -1,1~ -2,0~ -2,-1~ 1,-1~ 2,0~ 3,1~ 3,3~ 2,3~ 2,2~ 2,1~ 1,2~ -4,-4~
+tiles -4,-3~ -4,-2~ -4,-1~ 2,-2~ 1,-3~ 0,-4~ -4,-5~ -2,-5~ -3,-5~ -1,-5~ 3,-1~ 0,1~ 1,1~
+door 2,3
+flag 0,3
+build 1,4 PLANK 3
+build 3,4 STONE 1
+wants -3,0 NO_MATERIAL
+wants -1,1 NO_MATERIAL
+wants 1,2 NO_MATERIAL
+wants 2,1 NO_MATERIAL
+wants 1,-2 NO_MATERIAL
+wants -3,-2 NO_MATERIAL
+bricklayer -1,1 NORTH_EAST
+bricklayer -2,0 NORTH_EAST
+bricklayer 2,2 NORTH_WEST
+bricklayer 2,1 NORTH_WEST
+build_marks 3,0 2,3 0,3 -3,0 -4,-4 0,-4
+
+building SULFURMINE
+worker MINER
+view_distance 5
+mine
+ground MOUNTAIN MOUNTAINBORDER MOUNTAINBORDEROUTER GRASS EARTH FLATTENED
+tiles 2,2 2,0 1,-1 1,0 1,1 1,2 0,1 0,0 0,-1 0,-2 -2,-2 -1,-2 -1,-1 -2,-1
+tiles -1,0 -1,1 -2,0 -2,-3 3,2~ 1,3~ 2,3~ 2,-1~ 0,-3~ 1,-2~ -1,-4~ -3,-1~ -3,-2~ -3,-3~
+tiles 3,3~ 3,4~ 2,4~ -3,0~ 3,0~ 3,1~ -2,1~ -1,2~ 0,3~ 2,1~ -1,-3~ -2,-4~ -3,-4~ -3,-5~
+tiles 0,2~
+door 2,1
+flag 0,-1
+build 2,4 PLANK 3
+build 3,4 STONE 2
+wants 0,3 HONEY
+wants 1,3 BREAD
+gives 3,2 SULFUR
+bricklayer -2,1 NORTH_EAST
+bricklayer 0,2 NORTH_EAST
+bricklayer 3,2 NORTH_WEST
+bricklayer 3,3 NORTH_WEST
+bricklayer -1,2 NORTH_EAST
+build_marks -3,0 2,4 3,0 -2,-5 -3,-3 0,-3 3,2
+mine_work 3 SOUTH_EAST HONEY BREAD
+
+building GEMSMINE
+worker MINER
+view_distance 5
+mine
+ground MOUNTAIN MOUNTAINBORDER MOUNTAINBORDEROUTER GRASS EARTH FLATTENED
+tiles 2,2 2,0 1,-1 1,0 1,1 1,2 0,1 0,0 0,-1 0,-2 -2,-2 -1,-2 -1,-1 -2,-1
+tiles -1,0 -2,0 -2,1 0,2 2,1 -1,1 3,2~ 1,3~ 2,3~ 2,-1~ 0,-3~ 1,-2~ -1,-4~ -3,-1~
+tiles -3,-2~ -3,-3~ 3,3~ 3,4~ 2,4~ -3,0~ 3,0~ 3,1~ -1,2~ -1,-3~ -2,-4~ -3,-4~ -2,-3~ -3,1~
+tiles -2,2~ -1,3~ 1,4~ 0,3~ 0,4~
+door -1,2
+flag -4,-4
+build 2,4 PLANK 3
+build 3,4 STONE 2
+wants 0,3 FISH
+wants 1,3 MEAT
+wants 2,3 BREAD
+gives -1,3 GEMS
+bricklayer -2,2 NORTH_EAST
+bricklayer 3,2 NORTH_WEST
+bricklayer -1,2 NORTH_EAST
+bricklayer 0,3 NORTH_EAST
+bricklayer 1,3 NORTH_EAST
+bricklayer 2,3 NORTH_EAST
+bricklayer 3,3 NORTH_WEST
+bricklayer 3,1 NORTH_WEST
+build_marks 2,4 3,0 -2,-5 -3,-3 0,-3 3,2 -3,1
+mine_work 3 SOUTH_WEST FISH MEAT BREAD
+
+building BEEKEEPING
+worker BEEKEEPER
+work_radius 10
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -2,-3 -2,-2 -2,-1 -2,0 -1,1 -1,0 -1,-1 -1,-2 -1,-3 0,-2 0,-1 0,0 0,1 1,3
+tiles 1,2 1,1 1,0 1,-1 2,0 2,1 2,2 2,3 0,4 0,3 0,2 -2,1 -2,2 -3,0
+tiles -3,1 -3,-1 -3,-2 -3,-3 4,1 4,2 2,-1 1,-2 0,-3 -2,-4 -3,-4 3,0 3,-1 2,-2
+tiles 3,1 3,2 1,-3 -1,2 4,3~ 4,4~ 2,4~ 1,4~ 3,4~ 2,5~ 3,5~ 4,5~ -1,3~ 1,5~
+tiles 5,3~ 3,3~ 0,5~ -1,4~ -3,2~ -4,1~ -4,0~ -4,-1~ -4,-2~ -4,-4~ -4,-3~ -4,-5~ -3,-5~ -2,-5~
+tiles 2,-3~ 3,-2~ 4,0~ 5,2~ 5,4~ 1,6~ 2,6~ -2,3~ -3,3~ -2,4~ -1,5~ 0,6~ 4,-1~ 5,1~
+tiles 1,-4~ 0,-4~ -1,-4~ 0,-5~ -1,-5~
+door -1,3
+flag -3,-2
+build -2,4 PLANK 6
+build 1,6 STONE 1
+gives 4,5 HONEY
+bricklayer -3,2 NORTH_EAST
+bricklayer -1,4 NORTH_EAST
+bricklayer 1,4 NORTH_EAST
+bricklayer 2,4 NORTH_WEST
+bricklayer 3,4 NORTH_WEST
+bricklayer 3,3 NORTH_WEST
+build_marks 3,3 1,5 -4,1 -3,-4 4,1 1,-3
+
+building LABORATORY
+worker ALCHEMIST
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -3,-1 -2,-2 -3,-3 -1,-3 1,-1 2,1 2,2 1,0 1,1 1,2 0,-2 0,-1 0,0 0,1
+tiles 0,2 -1,-2 -1,-1 -1,0 -1,1 -2,-1 -2,0 -2,1 -2,-3 2,0 0,3 -3,-2 -1,2 -1,3
+tiles 0,4 3,3 3,1 2,4~ 1,-2~ 1,3~ 2,3~ 2,-1~ 3,0~ -2,2~ -3,1~ -4,-1~ -4,-2~ -4,-3~
+tiles -4,-4~ -3,-4~ -2,-4~ -1,-4~ 0,-3~ 1,4~ -3,0~ -1,4~ -2,3~ 0,5~ 1,5~ 4,4~ 3,4~ 4,3~
+tiles 4,2~ 4,1~ 3,2~
+door 3,2
+flag 2,0
+build 1,5 PLANK 5
+build 2,4 STONE 1
+wants -3,1 SULFUR
+wants 2,4 GEMS
+gives 4,4 IRON
+gives 4,2 GOLD
+bricklayer -2,2 NORTH_EAST
+bricklayer 1,3 NORTH_EAST
+bricklayer 2,3 NORTH_WEST
+bricklayer 4,3 NORTH_WEST
+build_marks -3,0 3,4 4,3 3,0 0,-3 -4,-3 0,5
+oven 0,5 NORTH_EAST
+
+building MEAD_BREWERY
+worker MEAD_BREWER
+view_distance 5
+ground GRASS EARTH FLATTENED
+tiles -3,0 -3,-1 -2,-2 -3,-3 -1,-3 1,-1 2,1 1,0 1,1 1,2 0,-2 0,-1 0,0 0,1
+tiles -1,-2 -1,-1 -1,0 -1,1 -2,-1 -2,0 -2,1 -2,-3 2,0 -3,-2 3,2 3,1 4,2 4,1
+tiles 3,0 2,-1 1,-2 4,0 3,-1 2,3 2,2 -3,1 -1,2~ 2,4~ 1,3~ 3,4~ 0,4~ -1,3~
+tiles -4,-1~ -4,-2~ -4,-3~ -3,-4~ -2,-4~ -1,-4~ 0,-3~ 1,4~ -2,2~ -4,-4~ 4,3~ 5,3~ 5,2~ 5,1~
+tiles 5,0~ 4,-1~ 2,-2~ 3,-2~ 1,-3~ 3,3~ 0,3~ 0,2~ -4,0~ -4,1~ -3,2~
+door 0,2
+flag -2,-2
+build -1,3 STONE 4
+build 5,3 PLANK 6
+wants 5,3 WATER
+wants 0,4 HONEY
+gives 3,4 MEAD
+bricklayer -1,2 NORTH_EAST
+bricklayer 0,2 NORTH_EAST
+bricklayer 3,3 NORTH_WEST
+bricklayer 4,3 NORTH_WEST
+bricklayer 5,2 NORTH_WEST
+build_marks 4,0 -2,-4 -4,-2 -4,-1 -2,2 2,4 3,3
+oven -3,2 NORTH_EAST

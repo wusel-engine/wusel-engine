@@ -1,0 +1,436 @@
+// Copyright (c) 2015 - 2018
+//
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+
+//! Everything that moves: settlers, animals, ships.
+//!
+//! There is one [`Movable`] for all of them. What is special about a
+//! profession is in its [`Job`] and in its behaviour tree, which is chosen by
+//! [`tree_of`]:
+//!
+//! * [`tree`]: how trees work
+//! * [`common`]: walking, carrying, idling; the pieces all trees are made of
+//! * [`bearer`], [`digger`], [`bricklayer`]: the people of the partition
+//! * [`worker`]: what all workers of buildings have in common, [`trades`]: the
+//!   work itself
+//! * [`units`]: soldiers and specialists
+//! * [`transport`]: donkeys and ships
+
+pub mod bearer;
+pub mod bricklayer;
+pub mod common;
+pub mod digger;
+pub mod trades;
+pub mod transport;
+pub mod tree;
+pub mod units;
+pub mod worker;
+
+use crate::arena::MovableId;
+use crate::geo::{Dir, Pos};
+use crate::ground::Standing;
+use crate::kinds::{Action, Good, MovableKind};
+use crate::notify::Notice;
+use crate::objects::Effect;
+use crate::path::{Path, Walker};
+use crate::state::World;
+use crate::timer::Task;
+use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
+use tree::{Memory, Node, Status};
+
+/// Shortest time between two turns of a movable.
+const PERIOD: u32 = 58;
+/// How often a tree may be run in one turn.
+const ROUNDS: u32 = 3;
+/// How long a ghost is seen.
+const GHOST_TIME: u32 = 1000;
+
+/// What only one kind of profession has to remember.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Job {
+    Bearer(bearer::Bearer),
+    Digger(digger::Digger),
+    Bricklayer(bricklayer::Bricklayer),
+    /// Everyone who works in a building.
+    Worker(worker::Worker),
+    /// Soldiers and specialists: whoever the player can send around.
+    Unit(units::Unit),
+    Transport(transport::Transport),
+}
+
+impl Job {
+    fn new(kind: MovableKind) -> Self {
+        match kind {
+            MovableKind::Bearer => Job::Bearer(Default::default()),
+            MovableKind::Digger => Job::Digger(Default::default()),
+            MovableKind::Bricklayer => Job::Bricklayer(Default::default()),
+            MovableKind::Donkey | MovableKind::WhiteflaggedDonkey | MovableKind::Ferry | MovableKind::CargoShip => {
+                Job::Transport(Default::default())
+            }
+            _ if kind.is_controllable() => Job::Unit(Default::default()),
+            _ => Job::Worker(Default::default()),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Movable {
+    pub id: MovableId,
+    pub kind: MovableKind,
+    pub player: u8,
+    /// Where it stands, or, while it walks, the place it walks to.
+    pub pos: Pos,
+    pub dir: Dir,
+    /// In [`crate::kinds::HEALTH_UNIT`]s.
+    pub health: i32,
+    /// False inside of a building. Then nobody stands at `pos`.
+    pub visible: bool,
+    pub carries: Option<Good>,
+    pub action: Action,
+    /// When the action began and how long it takes, in milliseconds.
+    pub action_since: u32,
+    pub action_time: u32,
+    /// Changes with every step.
+    pub right_step: bool,
+    pub job: Job,
+    /// Changes when the movable changes its profession.
+    pub(crate) serial: u32,
+    /// Changes when the next turn is planned anew.
+    turn: u32,
+    pub(crate) memory: Memory,
+    pub(crate) path: Option<Path>,
+    /// Somebody wants to pass; set only while they push.
+    pushed_from: Option<Pos>,
+    steps_aside: bool,
+    /// Somebody needs the place.
+    must_leave: bool,
+    /// Idle settlers look around after this time.
+    idle_time: u32,
+    drifts_to: Dir,
+    /// The place where it will work, marked for others.
+    pub(crate) marked: Option<Pos>,
+    flight: common::Flight,
+    /// Its tree runs right now.
+    #[serde(skip)]
+    runs: bool,
+}
+
+impl Movable {
+    /// How far the current action is, in thousandths.
+    pub fn progress(&self, now: u32) -> u32 {
+        if self.action_time == 0 {
+            return 1000;
+        }
+        (now.saturating_sub(self.action_since) as u64 * 1000 / self.action_time as u64).min(1000) as u32
+    }
+
+    /// The place it is coming from while it walks.
+    pub fn comes_from(&self) -> Pos {
+        if self.action == Action::Walking { self.pos.step(self.dir.opposite()) } else { self.pos }
+    }
+
+    /// Where it is going.
+    pub fn target(&self) -> Option<Pos> {
+        self.path.as_ref()?.target()
+    }
+
+    /// Stands around and neither goes anywhere nor works.
+    fn is_idle(&self) -> bool {
+        use Action::*;
+        self.path.is_none() && !matches!(self.action, Walking | Action1 | Action2 | Action3 | BendDown | RaiseUp)
+    }
+
+    pub fn is_wounded(&self) -> bool {
+        self.health < self.kind.health()
+    }
+
+    /// The building somebody works in.
+    pub fn workplace(&self) -> Option<crate::arena::BuildingId> {
+        match &self.job {
+            Job::Worker(w) => w.building,
+            _ => None,
+        }
+    }
+
+    /// Whether the job belongs to the kind, as it does unless a saved game was
+    /// tampered with.
+    pub(crate) fn is_sound(&self) -> bool {
+        std::mem::discriminant(&self.job) == std::mem::discriminant(&Job::new(self.kind))
+    }
+
+    pub(crate) fn walker(&self) -> Walker {
+        Walker {
+            pos: self.pos,
+            player: self.player,
+            own_ground: self.kind.needs_own_ground(),
+            ship: self.kind.is_ship(),
+        }
+    }
+}
+
+fn make_tree(kind: MovableKind) -> Node {
+    use MovableKind as K;
+    match kind {
+        K::Bearer => bearer::tree(),
+        K::Digger => digger::tree(),
+        K::Bricklayer => bricklayer::tree(),
+        K::Donkey | K::WhiteflaggedDonkey | K::Ferry | K::CargoShip => transport::tree(kind),
+        _ if kind.is_controllable() => units::tree(kind),
+        _ => trades::tree(kind),
+    }
+}
+
+/// The behaviour of a kind of movable.
+pub fn tree_of(kind: MovableKind) -> &'static Node {
+    static TREES: [OnceLock<Node>; MovableKind::COUNT] = [const { OnceLock::new() }; MovableKind::COUNT];
+    TREES[kind.index()].get_or_init(|| make_tree(kind).root())
+}
+
+/// Changes when the trees of this version are not those of the version that
+/// saved a game.
+pub fn tree_shapes() -> Vec<u64> {
+    MovableKind::ALL.iter().map(|&k| tree_of(k).shape()).collect()
+}
+
+impl World<'_> {
+    /// A new movable enters the game.
+    pub(crate) fn add_movable(&mut self, kind: MovableKind, player: u8, pos: Pos) -> MovableId {
+        let id = MovableId(self.s.movables.next());
+        let dir = Dir::ALL[self.s.rng.below(6) as usize];
+        let mut m = Movable {
+            id,
+            kind,
+            player,
+            pos,
+            dir,
+            health: kind.health(),
+            visible: true,
+            carries: None,
+            action: Action::None,
+            action_since: 0,
+            action_time: 0,
+            right_step: false,
+            job: Job::new(kind),
+            serial: 0,
+            turn: 0,
+            memory: Memory::default(),
+            path: None,
+            pushed_from: None,
+            steps_aside: false,
+            must_leave: false,
+            idle_time: 700,
+            drifts_to: dir,
+            marked: None,
+            flight: Default::default(),
+            runs: false,
+        };
+        if let Job::Bearer(b) = &mut m.job {
+            // whoever comes into the game as a carrier brings a bed along
+            b.has_bed = true;
+            self.s.players[player as usize].beds.add_with_owner();
+        }
+        self.s.movables.add(m);
+        self.enter_map(id);
+        id
+    }
+
+    fn enter_map(&mut self, id: MovableId) {
+        let Some(m) = self.s.movables.get_mut(id) else { return };
+        m.turn += 1;
+        let (pos, turn) = (m.pos, m.turn);
+        self.stand(id, pos, true);
+        self.s.timer.add(Task::Movable(id, turn), PERIOD);
+    }
+
+    /// The movable takes up another profession. It keeps its number.
+    pub(crate) fn change_kind(&mut self, id: MovableId, kind: MovableKind) {
+        self.leave_map(id);
+        let Some(m) = self.s.movables.get_mut(id) else { return };
+        // the health stays the same in proportion
+        m.health = (m.health as i64 * kind.health() as i64 / m.kind.health() as i64) as i32;
+        if m.kind != kind {
+            m.carries = None;
+        }
+        m.kind = kind;
+        m.serial += 1;
+        m.visible = true;
+        m.action = Action::None;
+        m.job = Job::new(kind);
+        m.memory = Memory::default();
+        m.path = None;
+        m.steps_aside = false;
+        m.must_leave = false;
+        m.idle_time = 700;
+        m.flight = Default::default();
+        self.enter_map(id);
+    }
+
+    /// The movable gives up its place and everything others expect of it.
+    fn leave_map(&mut self, id: MovableId) {
+        let Some(m) = self.s.movables.get_mut(id) else { return };
+        let (pos, marked, job) = (m.pos, m.marked.take(), m.job.clone());
+        self.unstand(id, pos);
+        if let Some(p) = marked {
+            self.g.set_marked(p, false);
+        }
+        match job {
+            Job::Bearer(_) => bearer::leave(self, id),
+            Job::Digger(_) => digger::leave(self, id),
+            Job::Bricklayer(_) => bricklayer::leave(self, id),
+            Job::Worker(_) => worker::leave(self, id),
+            Job::Unit(_) => units::leave(self, id),
+            Job::Transport(_) => transport::leave(self, id),
+        }
+    }
+
+    pub(crate) fn kill(&mut self, id: MovableId) {
+        let Some(m) = self.s.movables.get(id) else { return };
+        let (pos, player) = (m.pos, m.player);
+        self.leave_map(id);
+        self.put_effect(pos, Effect::Ghost, player, GHOST_TIME);
+        self.notify(Notice::MovableDied { player, movable: id, at: pos });
+        self.s.movables.remove(id);
+    }
+
+    /// The movable stands at `p` from now on. `appears`: it was not next to it
+    /// before, so everyone around should have a look.
+    fn stand(&mut self, id: MovableId, p: Pos, appears: bool) {
+        self.g.set_standing(p, Standing::Own(id));
+        let Some(kind) = self.s.movables.get(id).map(|m| m.kind) else { return };
+        if kind == MovableKind::Bearer {
+            self.g.tread(p);
+        }
+        if kind.is_attackable() {
+            units::seen(self, id, appears);
+        }
+    }
+
+    fn unstand(&mut self, id: MovableId, p: Pos) {
+        if self.g.standing(p) == Standing::Own(id) {
+            self.g.set_standing(p, Standing::Nobody);
+        }
+    }
+
+    pub(crate) fn set_visible(&mut self, id: MovableId, visible: bool) {
+        let Some(m) = self.s.movables.get_mut(id) else { return };
+        if m.visible == visible {
+            return;
+        }
+        m.visible = visible;
+        let pos = m.pos;
+        if visible { self.stand(id, pos, true) } else { self.unstand(id, pos) }
+    }
+
+    pub fn movable_at(&self, p: Pos) -> Option<&Movable> {
+        match self.g.standing(p) {
+            Standing::Own(id) => self.s.movables.get(id),
+            _ => None,
+        }
+    }
+
+    // --- turns ---
+
+    pub(crate) fn movable_turn(&mut self, id: MovableId, turn: u32) {
+        if self.s.movables.get(id).is_none_or(|m| m.turn != turn) {
+            return;
+        }
+        let mut delay = 0;
+        for _ in 0..ROUNDS {
+            let (status, wish) = self.run_tree(id);
+            delay = wish;
+            if status == Status::Gone {
+                return; // the new profession has its own turns
+            }
+            if status != Status::Done {
+                break;
+            }
+        }
+        if let Some(m) = self.s.movables.get_mut(id) {
+            m.must_leave = false;
+            self.s.timer.add(Task::Movable(id, turn), delay.max(PERIOD));
+        }
+    }
+
+    /// Runs the tree once and returns the time it wants to sleep.
+    fn run_tree(&mut self, id: MovableId) -> (Status, u32) {
+        let Some(m) = self.s.movables.get_mut(id) else { return (Status::Gone, 0) };
+        let mut memory = std::mem::take(&mut m.memory);
+        memory.delay = 0;
+        m.runs = true;
+        let status = tree::run(tree_of(m.kind), self, id, &mut memory);
+        let delay = memory.delay;
+        if let Some(m) = self.s.movables.get_mut(id) {
+            m.runs = false;
+            if status != Status::Gone {
+                m.memory = memory;
+            }
+        }
+        (status, delay)
+    }
+
+    /// Somebody at `from` wants to go where this movable stands. Of two who
+    /// both go somewhere the younger one gives way. Whoever is idle always
+    /// does; in JSettlers an old idler in a narrow place stops everyone.
+    fn push(&mut self, id: MovableId, by: MovableId, from: Pos) {
+        let Some(m) = self.s.movables.get_mut(id) else { return };
+        if m.runs || (id <= by && !m.is_idle()) {
+            return;
+        }
+        m.pushed_from = Some(from);
+        let before = m.pos;
+        let (status, delay) = self.run_tree(id);
+        let Some(m) = self.s.movables.get_mut(id) else { return };
+        m.pushed_from = None;
+        if status != Status::Gone && m.pos != before {
+            // it walks now, so its next turn is when the step is done
+            m.turn += 1;
+            let turn = m.turn;
+            self.s.timer.add(Task::Movable(id, turn), delay.max(PERIOD));
+        }
+    }
+
+    /// Asks whoever stands here to go somewhere else, if there is nothing
+    /// more important to do.
+    pub(crate) fn ask_to_leave(&mut self, id: MovableId) {
+        let Some(m) = self.s.movables.get_mut(id) else { return };
+        let busy = match &m.job {
+            Job::Worker(w) => !w.waits,
+            _ => false,
+        };
+        m.must_leave |= !busy;
+    }
+
+    /// After loading a game of a version with other trees: everybody begins
+    /// anew with what they are doing.
+    pub(crate) fn restart_trees(&mut self, saved: &[u64]) {
+        let now = tree_shapes();
+        for id in self.s.movables.ids::<MovableId>() {
+            let Some(m) = self.s.movables.get_mut(id) else { continue };
+            if saved.get(m.kind.index()) == now.get(m.kind.index()) {
+                continue;
+            }
+            m.memory = Memory::default();
+            m.path = None;
+            m.action = Action::None;
+            m.turn += 1;
+            let (turn, marked) = (m.turn, m.marked.take());
+            if let Some(p) = marked {
+                self.g.set_marked(p, false);
+            }
+            self.set_visible(id, true);
+            self.s.timer.add(Task::Movable(id, turn), PERIOD);
+        }
+    }
+}
+
+/// Used by the pieces of the trees: the movable that runs the tree is there.
+fn me<'a>(w: &'a World<'_>, id: MovableId) -> &'a Movable {
+    w.s.movables.get(id).expect("trees are run for movables that are there")
+}
+
+fn me_mut<'a>(w: &'a mut World<'_>, id: MovableId) -> &'a mut Movable {
+    w.s.movables.get_mut(id).expect("trees are run for movables that are there")
+}
