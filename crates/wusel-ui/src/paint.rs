@@ -755,7 +755,14 @@ impl<'a> Painter<'a> {
         let Some(x) = typed else {
             let empty = text.is_empty();
             let (s, c): (Rc<str>, Color) = if empty { (hint.clone(), l.note) } else { (shown(text).into(), l.ink) };
-            let laid = self.fonts.lay(&s, false, &m.styles[Role::Body as usize], at.w, 1);
+            let style = &m.styles[Role::Body as usize];
+            let laid = self.fonts.lay(&s, false, style, at.w, 1);
+            if laid.fits || empty {
+                return self.show(&s, &laid, at, 0.0, c, Role::Body, None);
+            }
+            // people write what they like: its beginning, the rest is there while they type
+            let s = self.beginning(&s, style, at.w);
+            let laid = self.fonts.lay(&s, false, style, at.w, 1);
             return self.show(&s, &laid, at, 0.0, c, Role::Body, None);
         };
         if !x.board {
@@ -765,6 +772,22 @@ impl<'a> Painter<'a> {
             at.w = (r.x - at.x).max(0.0);
         }
         self.typing_in(&shown(&x.text), x.caret, at, l.ink);
+    }
+
+    /// As much of a text as there is room for, and "…".
+    fn beginning(&mut self, text: &str, style: &crate::text::Style, w: f32) -> Rc<str> {
+        let line = text.lines().next().unwrap_or("");
+        let letters: Vec<char> = line.chars().collect();
+        let all = self.fonts.width(line, false, style).max(1.0);
+        let mut n = letters.len().min((letters.len() as f32 * w / all) as usize + 2);
+        loop {
+            let head: String = letters[..n].iter().collect();
+            let head = format!("{}…", head.trim_end());
+            if n == 0 || self.fonts.width(&head, false, style) <= w {
+                return head.into();
+            }
+            n -= 1;
+        }
     }
 
     /// Text with a caret, moved so that the caret is seen.

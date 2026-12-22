@@ -273,6 +273,8 @@ pub struct Ui {
     pub calm: bool,
     /// Draw a pointer for each mouse.
     pub pointers: bool,
+    /// The same for whoever moves a pointer with a controller or with keys.
+    pub pad_pointers: bool,
     /// The system shows a keyboard for fingers.
     pub system_keyboard: bool,
     /// For the keyboard on the screen, as `de`; and the word on its last key.
@@ -314,6 +316,7 @@ impl Ui {
             work: Work::default(),
             calm: false,
             pointers: false,
+            pad_pointers: false,
             system_keyboard: false,
             language: "en".into(),
             done_word: "OK".into(),
@@ -564,7 +567,7 @@ impl Ui {
 
     /// The application has to draw what is behind the page.
     pub fn live(&self) -> bool {
-        let live = |l: &Layer| self.backdrop(l) == Backdrop::Live;
+        let live = |l: &Layer| !matches!(self.backdrop(l), Backdrop::Picture(_));
         self.layers.iter().rev().find(|l| l.sheet.is_none()).is_none_or(live) || self.leaving.as_ref().is_some_and(|l| live(&l.0))
     }
 
@@ -625,6 +628,28 @@ impl Ui {
     /// Where something is on the screen now, on whatever lies uppermost.
     pub fn rect(&self, id: Id) -> Option<Rect> {
         (0..self.layers.len()).rev().filter(|l| self.is_seen(*l)).find_map(|l| Some(self.target(l, self.layers[l].tree.find(id)?)))
+    }
+
+    /// Where something of the interface is: plates and whatever can be used, the outermost only.
+    /// Beside them lies what the application draws there (`Backdrop::Clear`). A sheet for
+    /// everybody covers everything.
+    pub fn panels(&self) -> Vec<Rect> {
+        let mut out: Vec<Rect> = Vec::new();
+        for l in (0..self.layers.len()).filter(|l| self.is_seen(*l)) {
+            if self.layers[l].sheet.is_some() && self.layers[l].owner.is_none() {
+                return vec![self.m.screen];
+            }
+            for (i, it) in self.layers[l].tree.items.iter().enumerate() {
+                if !it.gone && (it.node.plate.is_some() || it.can_focus()) {
+                    let (dx, dy) = self.shift(l, i);
+                    let r = it.rect.shift(dx, dy).cut(&self.seen_in(l, i));
+                    if r.w > 0.0 && r.h > 0.0 && !out.iter().any(|o| o.cut(&r) == r) {
+                        out.push(r);
+                    }
+                }
+            }
+        }
+        out
     }
 
     /// The page or sheet a person acts on.
@@ -1353,7 +1378,7 @@ impl Ui {
     fn pointed(&mut self, seat: usize, x: f32, y: f32) {
         let before = self.seats[seat].pointer;
         self.seats[seat].pointer = (x, y);
-        if self.pointers {
+        if self.pointers || self.pad_pointers {
             self.fresh = true;
         }
         let Some(l) = self.layer_of(seat) else { return };
@@ -2255,8 +2280,10 @@ impl Ui {
                 self.art.want(pic);
             }
         }
-        let veil = self.th.veil;
-        self.out.fill(screen, 0.0, veil);
+        if *b != Backdrop::Clear {
+            let veil = self.th.veil;
+            self.out.fill(screen, 0.0, veil);
+        }
         self.out.pop();
     }
 
@@ -2286,7 +2313,9 @@ impl Ui {
         } else if let Some(b) = &new {
             self.behind(b, 1.0);
         }
-        self.page_plate();
+        if new != Some(Backdrop::Clear) {
+            self.page_plate();
+        }
         for l in base.unwrap_or(0)..self.layers.len() {
             let sheet = self.layers[l].sheet.is_some();
             let mut state = State::default();
@@ -2355,11 +2384,16 @@ impl Ui {
             );
             y += used + self.m.gap;
         }
-        if self.pointers {
+        if self.pointers || self.pad_pointers {
             let d = self.m.px(44.0);
             for seat in 0..MAX_SEATS {
                 let s = &self.seats[seat];
-                if s.used && s.mode == Mode::Mouse && !s.finger {
+                let own = match s.mode {
+                    Mode::Mouse => self.pointers,
+                    Mode::Pad | Mode::Keys => self.pad_pointers,
+                    Mode::Touch => false,
+                };
+                if s.used && own && !s.finger {
                     let (x, y) = s.pointer;
                     let pic = self.art.sign(Sign::Pointer, d);
                     let tint = if self.several() { self.th.seats[seat] } else { WHITE };

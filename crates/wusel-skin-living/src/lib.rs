@@ -139,6 +139,10 @@ impl Skin for Living {
     }
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        // bars over a land that is worked on: the usual ones, in this look
+        if &*page.kind == "land" {
+            return None;
+        }
         Some(pages::arrange(page, room, &self.theme))
     }
 

@@ -68,6 +68,11 @@ pub struct Touch {
     /// Up to this many pixels a finger at rest may move.
     slop: f32,
     pub mode: Mode,
+    /// Panels over the map: a finger that comes down in one of them (left, top, right, bottom)
+    /// uses the menu there.
+    pub panels: Vec<[f32; 4]>,
+    /// This gesture began in a panel.
+    in_panel: bool,
     ignored: Vec<u64>,
 }
 
@@ -85,6 +90,8 @@ impl Default for Touch {
             contexts: Vec::new(),
             slop: 24.0,
             mode: Mode::MoveMap,
+            panels: Vec::new(),
+            in_panel: false,
             ignored: Vec::new(),
         }
     }
@@ -118,6 +125,9 @@ impl Touch {
     /// The context that gestures act in, of those that have any.
     fn place(&self) -> Option<Context> {
         use Context as C;
+        if self.in_panel {
+            return Some(C::Menu);
+        }
         self.contexts.iter().copied().find(|c| matches!(c, C::Radial | C::Menu | C::Pointing | C::Match | C::Editor))
     }
 
@@ -206,6 +216,7 @@ impl Touch {
         self.most = self.most.max(self.fingers.len());
         if self.fingers.len() == 1 {
             self.most = 1;
+            self.in_panel = self.panels.iter().any(|p| (p[0]..p[2]).contains(&x) && (p[1]..p[3]).contains(&y));
             self.state = State::Waiting;
             self.start = (x, y);
             self.middle = (x, y);

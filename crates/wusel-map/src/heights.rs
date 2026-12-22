@@ -9,6 +9,7 @@
 
 use crate::doc::{Document, Game, Layer};
 use crate::grid::Grid;
+use crate::sheet::Sheet;
 use std::collections::VecDeque;
 
 /// Largest difference between neighbours and largest height.
@@ -50,7 +51,7 @@ pub fn settle(doc: &Document, grid: &Grid, wanted: &[(usize, i32)]) -> Vec<(usiz
     // lower one wins. `most` is the largest height a point can have plus 1,
     // 0 = not known yet.
     let highest = wanted.iter().map(|w| w.1).max().unwrap_or(0);
-    let mut most = vec![0u16; grid.len()];
+    let mut most = Sheet::new(0u16, grid.len());
     let mut queue: VecDeque<usize> = VecDeque::new();
     let reach = highest / slope + 1;
     for i in water_near(grid, &wanted, reach, pinned) {
@@ -108,7 +109,7 @@ fn water_near(
     reach: i32,
     pinned: impl Fn(usize) -> bool,
 ) -> Vec<usize> {
-    let mut seen = vec![false; grid.len()];
+    let mut seen = Sheet::new(false, grid.len());
     let mut front: Vec<usize> = wanted.iter().map(|w| w.0).collect();
     for &i in &front {
         seen[i] = true;

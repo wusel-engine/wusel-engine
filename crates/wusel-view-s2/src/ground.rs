@@ -296,16 +296,20 @@ impl GroundRenderer {
         &self.ground
     }
 
-    /// Sends what changed since the last call. Returns the number of rows sent.
-    fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, land: &Land) -> usize {
+    /// Sends what changed since the last call, if `rows` are given only in
+    /// these. Returns the number of rows sent.
+    pub fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, land: &Land, rows: Option<&[u16]>) -> usize {
         let (width, height) = (land.width, land.height);
         let known = |n: &Nodes| (n.width, n.height) == (width, height);
+        let mut rows = rows;
         if !self.nodes.as_ref().is_some_and(known) {
             self.nodes = Some(self.new_map(device, queue, land));
+            rows = None;
         }
         let Some(nodes) = &mut self.nodes else { return 0 };
         let mut sent = 0;
-        for y in 0..height {
+        let all = rows.map_or(0..height, |_| 0..0);
+        for y in all.chain(rows.unwrap_or_default().iter().copied().filter(|y| *y < height)) {
             let start = y as usize * width as usize;
             let mut first = None;
             let mut last = 0;
@@ -423,11 +427,10 @@ impl GroundRenderer {
         data
     }
 
-    /// Before the render pass. `center` in land pixels.
-    #[allow(clippy::too_many_arguments)]
+    /// Before the render pass, after [`Self::update`]. `center` in land
+    /// pixels.
     pub fn prepare(
         &mut self,
-        device: &wgpu::Device,
         queue: &wgpu::Queue,
         land: &Land,
         window: &Window,
@@ -435,7 +438,6 @@ impl GroundRenderer {
         smooth: bool,
         time: u32,
     ) {
-        self.update(device, queue, land);
         let length = self.ground.length.max(1);
         let step = (time % length) as u64 * self.steps as u64 / length as u64;
         let frame = Frame {

@@ -115,6 +115,35 @@ pub enum Object {
     Unknown { kind: u8, index: u8 },
 }
 
+impl Object {
+    /// From the bytes of [`Layer::ObjectType`] and [`Layer::ObjectIndex`].
+    pub fn read(kind: u8, index: u8) -> Option<Self> {
+        let unknown = Self::Unknown { kind, index };
+        Some(match (kind, index) {
+            (0, _) => return None,
+            (0x80, 0..=6) => Self::Headquarters { player: index },
+            (0xC4..=0xC6, _) => {
+                let tree = (kind - 0xC4) * 4 + (index >> 6);
+                let phase = index & 0x0F;
+                if index & 0x30 != 0x30 || phase > 0xD || tree > 8 {
+                    return Some(unknown);
+                }
+                Self::Tree { kind: tree, phase }
+            }
+            (0xCC | 0xCD, 1..=6) => Self::Granite {
+                kind: kind - 0xCC,
+                size: index - 1,
+            },
+            // 0xC9 was written by the random map generator by mistake
+            (0xC8 | 0xC9, _) => match decoration(index) {
+                Some((picture, blocks)) => Self::Decoration { picture, blocks },
+                None => unknown,
+            },
+            _ => unknown,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Map {
     pub header: Header,
@@ -301,31 +330,7 @@ impl Map {
     }
 
     pub fn object(&self, x: u16, y: u16) -> Option<Object> {
-        let kind = self.at(Layer::ObjectType, x, y);
-        let index = self.at(Layer::ObjectIndex, x, y);
-        let unknown = Object::Unknown { kind, index };
-        Some(match (kind, index) {
-            (0, _) => return None,
-            (0x80, 0..=6) => Object::Headquarters { player: index },
-            (0xC4..=0xC6, _) => {
-                let tree = (kind - 0xC4) * 4 + (index >> 6);
-                let phase = index & 0x0F;
-                if index & 0x30 != 0x30 || phase > 0xD || tree > 8 {
-                    return Some(unknown);
-                }
-                Object::Tree { kind: tree, phase }
-            }
-            (0xCC | 0xCD, 1..=6) => Object::Granite {
-                kind: kind - 0xCC,
-                size: index - 1,
-            },
-            // 0xC9 was written by the random map generator by mistake
-            (0xC8 | 0xC9, _) => match decoration(index) {
-                Some((picture, blocks)) => Object::Decoration { picture, blocks },
-                None => unknown,
-            },
-            _ => unknown,
-        })
+        Object::read(self.at(Layer::ObjectType, x, y), self.at(Layer::ObjectIndex, x, y))
     }
 
     /// Start positions by player number, from the objects on the map; the

@@ -77,6 +77,11 @@ impl Brush {
         Brush { radius, ..Brush::default() }
     }
 
+    /// Whether a place belongs to a dab around (0, 0).
+    pub fn covers(&self, p: Hex) -> bool {
+        self.measure(p).is_some()
+    }
+
     /// Steps from the middle in sixteenths, for a point of the shape.
     fn measure(&self, p: Hex) -> Option<i32> {
         let r = self.radius.min(MAX_RADIUS) as i32;
@@ -131,7 +136,7 @@ impl Brush {
             strongest(&mut raw);
         }
         let spot = |(at, weight): (usize, u8)| {
-            let first = images.of(grid, at).into_iter().map(|p| p.0).min().unwrap_or(at);
+            let first = if images.parts() > 1 { images.of(grid, at).into_iter().map(|p| p.0).min().unwrap_or(at) } else { at };
             let noise = noise(seed, first);
             if (noise >> 16) % 100 >= self.density as u32 {
                 return None;

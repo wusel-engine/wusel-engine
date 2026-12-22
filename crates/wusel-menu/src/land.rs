@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The page over a land that is being worked on (kind `land`, the map editor): bars and small
+//! panels along the edges, and as much of the land free as possible. Nothing here fills the
+//! screen, so that whatever is not under a plate belongs to the land.
+//!
+//! Slots: `tools` (signs, one below the other), beside them a panel with `drawer` (more tools),
+//! `kind` (small pictures to choose from), `set` (settings) and `act` (buttons), whichever there
+//! are; `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
+//! slider within reach of a thumb), `say` (a line at the lower edge), `wheel` (things around the
+//! middle of the screen, each with its place).
+
+use wusel_ui::{
+    node::*,
+    page::*,
+    screen::Room,
+    theme::{Plate, Role, Theme},
+};
+
+/// Width of the panel beside the tools, in units.
+fn panel_width(room: &Room) -> f32 {
+    if room.finger > 90.0 { 560.0f32.min(room.w * 0.45) } else { 430.0f32.min(room.w * 0.4) }
+}
+
+/// How far the picture of a plate reaches around it, as far as it is more than a shadow.
+fn reach(theme: &Theme, p: Plate) -> f32 {
+    let l = theme.look(p);
+    if l.picture.is_empty() { 0.0 } else { (l.shadow * 0.4).min(26.0) }
+}
+
+/// In some looks a plate is hardly there, because on a page there is paper below. Over the land
+/// something else has to take its place.
+fn is_solid(theme: &Theme, p: Plate) -> bool {
+    let l = theme.look(p);
+    l.fill[3] > 60 || (!l.picture.is_empty() && p != Plate::Button)
+}
+
+fn bar_plate(theme: &Theme) -> Plate {
+    if is_solid(theme, Plate::Strip) || is_solid(theme, Plate::Tab) { Plate::Strip } else { Plate::Bubble }
+}
+
+pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
+    let rim = if room.h < 640.0 { 6.0 } else { 14.0 };
+    let mut layers = Vec::new();
+
+    let high = room.h - 2.0 * rim;
+    let gap = 8.0 + reach(theme, Plate::Sheet);
+    // how much of the lower edge is taken at the left and at the right
+    let mut taken = (0.0, 0.0);
+    let mut left = Vec::new();
+    if let Some(Body::Items(l)) = page.part("tools") {
+        taken.0 += button_side(room).0 + 20.0;
+        left.push(column(vec![bar(l, false, room, theme)]).align(Align::Start, Align::Start).own(Align::Start));
+    }
+    if let Some(n) = panel(page, room, high - 2.0 * theme.look(Plate::Sheet).pad_y) {
+        taken.0 += panel_width(room) + 2.0 * gap;
+        left.push(n.own(Align::Start));
+    }
+    layers.push(row(left).gap(gap).align(Align::Start, Align::Start).anchor(0.0, 0.0));
+
+    if let Some(Body::Items(l)) = page.part("quick") {
+        layers.push(bar(l, true, room, theme).anchor(1.0, 0.0));
+    }
+    if let Some(Body::Items(l)) = page.part("mini") {
+        let pictures = l.items.iter().filter_map(|i| {
+            let (w, h) = i.place.unwrap_or((1.0, 0.6));
+            taken.1 = w + 40.0;
+            Some(press(i.id, column(vec![picture(i.pic?, w, h)])).plate(Plate::Card).pad(-4.0, -4.0).help(&i.help))
+        });
+        layers.push(column(pictures.collect()).anchor(1.0, 1.0));
+    }
+    let free = room.w - 2.0 * rim - taken.0 - taken.1;
+    let mut low = Vec::new();
+    if let Some(Body::Story { title, text, .. }) = page.part("say") {
+        let mut kids = Vec::new();
+        if !title.is_empty() {
+            kids.push(label(title));
+        }
+        if !text.is_empty() {
+            kids.push(note(text).lines(2));
+        }
+        low.push(row(kids).gap(18.0).plate(Plate::Bubble).most(free, 0.0));
+    }
+    if !page.hints.is_empty() {
+        // as many beside each other as there is room for: a sign, a gap and so much for each letter
+        let mut rows: Vec<(f32, Vec<Node>)> = Vec::new();
+        for (action, word) in &page.hints {
+            let wide = 100.0 + word.chars().map(|c| if c >= '\u{2e80}' { 30.0 } else { 18.0 }).sum::<f32>();
+            match rows.last_mut() {
+                Some((w, r)) if *w + wide < free - 130.0 => {
+                    *w += wide;
+                    r.push(hint(*action, word));
+                }
+                _ => rows.push((wide, vec![hint(*action, word)])),
+            }
+        }
+        let rows = rows.into_iter().map(|(_, r)| row(r).gap(20.0));
+        low.push(column(rows.collect()).gap(2.0).plate(Plate::Bubble).most(free, 0.0));
+    }
+    if let Some(Body::Options(o)) = page.part("size") {
+        low.extend(o.iter().map(|e| line(e).plate(bar_plate(theme)).width(Len::Units(420.0))));
+    }
+    if !low.is_empty() {
+        let side = |w: f32| space().width(Len::Units(w)).height(Len::Units(1.0));
+        let middle = column(low).gap(8.0).align(Align::Center, Align::End).wide();
+        layers.push(row(vec![side(taken.0), middle, side(taken.1)]).align(Align::Start, Align::End).wide().anchor(0.5, 1.0));
+    }
+    if let Some(Body::Items(l)) = page.part("wheel") {
+        layers.push(wheel(l, room, theme).anchor(0.5, 0.5));
+    }
+    stack(layers).fill().pad(rim, rim)
+}
+
+/// Least size of a button of the bars.
+fn button_side(room: &Room) -> (f32, f32) {
+    if room.finger > 90.0 { (room.finger + 6.0, room.finger + 6.0) } else { (58.0, 0.0) }
+}
+
+/// Buttons with a sign only; what they are called is their help.
+fn sign_button(i: &Item, chosen: bool, room: &Room) -> Node {
+    let size = if room.finger > 90.0 { 52.0 } else { 38.0 };
+    let (w, h) = button_side(room);
+    let mut kids = Vec::new();
+    match (i.pic, i.sign) {
+        (Some(p), _) => kids.push(picture(p, size, size)),
+        (None, Some(s)) => kids.push(sign(s, size)),
+        (None, None) => kids.push(label(&i.name)),
+    }
+    let mut n = press(i.id, row(kids).align(Align::Center, Align::Center)).plate(Plate::Tab).least(w, h).chosen(chosen).pad(-4.0, 0.0);
+    (n.key, n.off, n.hold) = (i.key, i.locked, i.hold);
+    n.help(if i.help.is_empty() { &i.name } else { &i.help })
+}
+
+fn bar(l: &Items, across: bool, room: &Room, theme: &Theme) -> Node {
+    let all = l.items.iter().enumerate().map(|(n, i)| sign_button(i, l.chosen == Some(n), room)).collect();
+    let n = if across { row(all) } else { column(all) };
+    let plate = bar_plate(theme);
+    let n = Node { id: l.id, ..n }.gap(4.0).plate(plate);
+    if plate == Plate::Bubble { n.pad(-6.0, -4.0) } else { n }
+}
+
+fn panel(page: &Page, room: &Room, high: f32) -> Option<Node> {
+    let mut kids = Vec::new();
+    for p in &page.parts {
+        match (&p.body, p.slot) {
+            (Body::Items(l), "drawer") => {
+                let one = |(n, i): (usize, &Item)| named(i, l.chosen == Some(n));
+                kids.push(grid(panel_width(room) / 2.3, 2, l.items.iter().enumerate().map(one).collect()).gap(6.0));
+            }
+            (Body::Items(l), "kind") => kids.push(tiles(l, room)),
+            (Body::Options(o), "set") => kids.extend(o.iter().map(line)),
+            (Body::Items(l), "act") => {
+                kids.push(grid(150.0, 2, l.items.iter().map(|i| named(i, false)).collect()).gap(6.0));
+            }
+            _ => {}
+        }
+    }
+    if kids.is_empty() {
+        return None;
+    }
+    let mut names = vec![label(&page.title).role(Role::Head)];
+    if !page.note.is_empty() {
+        names.push(note(&page.note).lines(2));
+    }
+    let mut out = vec![column(names).gap(0.0)];
+    // the list moves, its name stays
+    out.push(scroll(page.id.at(2), column(kids).gap(8.0)).height(Len::Fit).most(0.0, high - 74.0));
+    Some(column(out).gap(8.0).width(Len::Units(panel_width(room))).plate(Plate::Sheet))
+}
+
+/// Small pictures side by side; names below each other if there are no pictures.
+fn tiles(l: &Items, room: &Room) -> Node {
+    if l.items.iter().all(|i| i.pic.is_none()) {
+        let one = |(n, i): (usize, &Item)| named(i, l.chosen == Some(n));
+        let n = grid(panel_width(room) / 2.3, 2, l.items.iter().enumerate().map(one).collect()).gap(6.0);
+        return Node { id: l.id, ..n };
+    }
+    let side = if room.finger > 90.0 { 84.0 } else { 52.0 };
+    let one = |(n, i): (usize, &Item)| {
+        let inside = match (i.pic, i.sign) {
+            (Some(p), _) => picture(p, side, side * 0.72),
+            (None, Some(s)) => sign(s, side * 0.72),
+            (None, None) => label(&i.name),
+        };
+        let mut n = press(i.id, column(vec![inside]).align(Align::Center, Align::Center)).plate(Plate::Tab).pad(-8.0, -4.0).chosen(l.chosen == Some(n));
+        n.off = i.locked;
+        n.help(if i.help.is_empty() { &i.name } else { &i.help })
+    };
+    let n = grid(side + 8.0, 6, l.items.iter().enumerate().map(one).collect()).gap(4.0);
+    Node { id: l.id, ..n }
+}
+
+/// A sign with its name.
+fn named(i: &Item, chosen: bool) -> Node {
+    let mut kids: Vec<Node> = i.sign.map(|s| sign(s, 28.0)).into_iter().collect();
+    kids.push(label(&i.name).wide());
+    let mut n = press(i.id, row(kids).gap(8.0)).plate(Plate::Row).chosen(chosen);
+    (n.off, n.hold) = (i.locked, i.hold);
+    n.help(&i.help)
+}
+
+/// A setting in little width: the name above what it is set with.
+fn line(e: &Entry) -> Node {
+    if let Value::Head = e.value {
+        return note(&e.name);
+    }
+    let control = match &e.value {
+        Value::Switch(on) => return holds(row(vec![label(&e.name).lines(3).wide(), switch(*on).id(e.id)]), e),
+        Value::Press(name) => {
+            let n = press(e.id, row(vec![label(&e.name).wide(), note(name).right()])).plate(Plate::Row);
+            return n.off(e.off).help(&e.help);
+        }
+        v => wusel_ui::skin::control(v).id(e.id).wide(),
+    };
+    holds(column(vec![note(&e.name), control]).gap(0.0), e)
+}
+
+fn holds(n: Node, e: &Entry) -> Node {
+    Node { holds: true, ..n }.plate(Plate::Row).off(e.off).help(&e.help)
+}
+
+/// Things around the middle: a controller points at them.
+fn wheel(l: &Items, room: &Room, theme: &Theme) -> Node {
+    let plate = if is_solid(theme, Plate::Button) { Plate::Button } else { Plate::Key };
+    // on a phone the names need the whole height, and more width than that
+    let high = if room.h < 700.0 { room.h - 20.0 } else { (room.h * 0.78).min(760.0) };
+    let wide = high.max(room.w * 0.55).min(high * 1.5);
+    let one = |i: &Item, chosen: bool| {
+        let mut kids = Vec::new();
+        match (i.pic, i.sign) {
+            (Some(p), _) => kids.push(picture(p, 64.0, 46.0).own(Align::Center)),
+            (None, Some(s)) => kids.push(sign(s, 44.0).own(Align::Center)),
+            _ => {}
+        }
+        kids.push(label(&i.name).lines(2).centered());
+        press(i.id, column(kids).gap(0.0)).plate(plate).chosen(chosen).least(150.0, 0.0).most(240.0, 0.0).help(&i.help)
+    };
+    let kids = l.items.iter().enumerate().map(|(n, i)| (i.place.unwrap_or((0.5, 0.5)), one(i, l.chosen == Some(n)))).collect();
+    places(l.id, kids).width(Len::Units(wide)).height(Len::Units(high))
+}

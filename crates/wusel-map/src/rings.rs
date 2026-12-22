@@ -16,6 +16,7 @@
 
 use crate::doc::Game;
 use crate::grid::Grid;
+use crate::sheet::Sheet;
 use crate::terrain::{DEEP, GRASS, Kind, RIVER, Steps, Table};
 
 /// Marks a set of terrains that something is known about.
@@ -214,7 +215,7 @@ impl<'a> Work<'a> {
     }
 
     fn paint(&mut self, cells: &[usize], t: usize, grow: Grow) {
-        let mut inside = vec![false; self.ground.len()];
+        let mut inside = Sheet::new(false, self.ground.len());
         let mut cells: Vec<usize> = cells.to_vec();
         cells.sort_unstable();
         cells.dedup();
@@ -259,9 +260,9 @@ impl<'a> Work<'a> {
     }
 
     /// Sets the points to what is nearest to `t` without changing any other.
-    fn inside(&mut self, cells: &[usize], inside: &[bool], t: usize) {
+    fn inside(&mut self, cells: &[usize], inside: &Sheet<bool>, t: usize) {
         let mut start = Vec::new();
-        let mut seen = vec![false; self.ground.len()];
+        let mut seen = Sheet::new(false, self.ground.len());
         for &i in cells {
             for j in self.grid.neighbours(i).filter(|&j| !inside[j]) {
                 if !std::mem::replace(&mut seen[j], true) {
@@ -272,8 +273,8 @@ impl<'a> Work<'a> {
         // Where the map has grass right at the water the points around are
         // closer to each other than the tree says. There, and only there,
         // the same is allowed for the new ones.
-        let mut loose = vec![false; self.ground.len()];
-        let mut possible = Vec::new();
+        let mut loose = Sheet::new(false, self.ground.len());
+        let mut possible = Sheet::new(0, 0);
         for wide in 1..=self.table.terrains.len() as i32 {
             let clash;
             (possible, _, clash) = self.spread(&start, |i| loose[i], |i| !inside[i], |_, _| false);
@@ -321,11 +322,11 @@ impl<'a> Work<'a> {
         loose: impl Fn(usize) -> bool,
         fixed: impl Fn(usize) -> bool,
         done: impl Fn(usize, u64) -> bool,
-    ) -> (Vec<u64>, Vec<usize>, Vec<usize>) {
+    ) -> (Sheet<u64>, Vec<usize>, Vec<usize>) {
         let everything = u64::MAX >> (64 - self.table.terrains.len());
-        // 0 stands for "everything", so most of the memory is never touched
-        let mut possible = vec![0u64; self.ground.len()];
-        let mut incoming = vec![0u64; self.ground.len()];
+        // 0 stands for "everything"
+        let mut possible = Sheet::new(0u64, self.ground.len());
+        let mut incoming = Sheet::new(0u64, self.ground.len());
         let (mut seen, mut clash) = (Vec::new(), Vec::new());
         let mut front: Vec<usize> = Vec::new();
         for &(i, t) in start {
@@ -339,9 +340,10 @@ impl<'a> Work<'a> {
         while !front.is_empty() {
             for &i in &front {
                 let tree = self.table.tree.widen(possible[i]);
-                let banks = self.table.banks.widen(possible[i]);
+                // hardly ever needed
+                let banks = std::cell::LazyCell::new(|| self.table.banks.widen(possible[i]));
                 for j in self.grid.neighbours(i).filter(|&j| !fixed(j)) {
-                    let near = if loose(i) || loose(j) { banks } else { tree };
+                    let near = if loose(i) || loose(j) { *banks } else { tree };
                     if near == everything {
                         continue;
                     }
@@ -378,8 +380,8 @@ impl<'a> Work<'a> {
 
     /// The points of each connected part of the brush that are farthest from
     /// its rim.
-    fn deepest(&self, cells: &[usize], inside: &[bool]) -> Vec<usize> {
-        let mut depth = vec![0u32; self.ground.len()];
+    fn deepest(&self, cells: &[usize], inside: &Sheet<bool>) -> Vec<usize> {
+        let mut depth = Sheet::new(0u32, self.ground.len());
         let mut queue: Vec<usize> = Vec::new();
         for &i in cells {
             let rim = self.grid.neighbours(i).any(|j| !inside[j]) || self.grid.on_border(i);
@@ -404,7 +406,7 @@ impl<'a> Work<'a> {
             }
         }
         let mut out = Vec::new();
-        let mut seen = vec![false; self.ground.len()];
+        let mut seen = Sheet::new(false, self.ground.len());
         for &start in cells {
             if seen[start] {
                 continue;

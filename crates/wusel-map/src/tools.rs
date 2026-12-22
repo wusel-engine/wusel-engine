@@ -7,6 +7,7 @@ use crate::doc::{Game, Layer, Player, Resource, Thing};
 use crate::edit::Editor;
 use crate::grid::Hex;
 use crate::rings::{self, Grow};
+use crate::sheet::Sheet;
 use crate::terrain::{Kind, Table, kinds, layer_of};
 use crate::{Error, Result, heights, s2, tidy};
 
@@ -202,7 +203,7 @@ impl Editor {
     /// and all six around a point that has none of these.
     fn triangles_under(&self, points: &[usize]) -> Vec<(usize, bool)> {
         let grid = self.grid();
-        let mut inside = vec![false; grid.len()];
+        let mut inside = Sheet::new(false, grid.len());
         for &i in points {
             inside[i] = true;
         }

@@ -1,0 +1,584 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! People at work: with a mouse, with fingers and with a controller, on a small island.
+
+#[path = "../examples/pictures/person.rs"]
+#[allow(dead_code)]
+mod person;
+
+use person::{Person, island, screens, terrain};
+use std::path::PathBuf;
+use wusel_input::{
+    device::{MouseButton, PadAxis, PadButton, TouchPhase},
+    key::Key,
+};
+use wusel_map::{
+    doc::{Game, Layer},
+    edit::Editor,
+};
+use wusel_map_ui::Out;
+use wusel_ui::node::id;
+
+/// A folder of its own for each test, empty at first.
+/// An empty folder for the maps of a test. It stays until the next time, for whoever wants to look.
+fn folder(name: &str) -> PathBuf {
+    let f = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("map-editor-{name}"));
+    _ = std::fs::remove_dir_all(&f);
+    std::fs::create_dir_all(&f).unwrap();
+    f
+}
+
+fn mouse(name: &str, game: Game) -> Person {
+    Person::new("living", "en", screens()[1].1, island(game, 64), &folder(name))
+}
+
+fn count(p: &Person, layer: Layer, is: impl Fn(u16) -> bool) -> usize {
+    p.desk.doc().layer(layer).iter().filter(|v| is(**v)).count()
+}
+
+#[test]
+fn paint_and_undo() {
+    let mut p = mouse("paint", Game::S4);
+    let before = p.desk.doc().clone();
+    let snow = terrain(Game::S4, "snow");
+    assert_eq!(count(&p, Layer::Ground, |v| v == snow), 0);
+    p.click(id("kind:7"));
+    let (a, b) = (p.land(-0.1, 0.0), p.land(0.1, 0.05));
+    p.drag(MouseButton::Left, a, b);
+    let painted = count(&p, Layer::Ground, |v| v == snow);
+    assert!(painted > 20, "{painted} points of snow, {:?}", p.texts());
+    assert!(!p.desk.is_saved());
+    let after = p.desk.doc().clone();
+    p.ctrl(Key::KeyZ);
+    assert_eq!(p.desk.doc().layer(Layer::Ground), before.layer(Layer::Ground));
+    p.ctrl(Key::KeyY);
+    assert_eq!(p.desk.doc().layer(Layer::Ground), after.layer(Layer::Ground));
+    // the buttons do the same
+    p.click(id("undo"));
+    assert_eq!(count(&p, Layer::Ground, |v| v == snow), 0);
+}
+
+#[test]
+fn hills_and_trees() {
+    for game in [Game::S2, Game::S3, Game::S4] {
+        let mut p = mouse(&format!("hills-{}", game.prefix()), game);
+        p.key(Key::Digit2);
+        let at = p.land(0.0, 0.0);
+        let sum = |p: &Person| p.desk.doc().layer(Layer::Height).iter().map(|h| u64::from(*h)).sum::<u64>();
+        let flat = sum(&p);
+        p.point(at.0, at.1);
+        p.button(MouseButton::Left, true);
+        p.wait(1.0);
+        p.button(MouseButton::Left, false);
+        let high = sum(&p);
+        assert!(high > flat, "{game:?}");
+        p.press(MouseButton::Right, at);
+        assert!(sum(&p) < high, "{game:?}: the other button lowers");
+        p.key(Key::Digit3);
+        let at = p.land(0.1, 0.1);
+        p.drag(MouseButton::Left, at, (at.0 + 60.0, at.1));
+        let trees = count(&p, Layer::Object, |v| v != 0);
+        assert!(trees > 3, "{game:?}: {trees} trees");
+        p.drag(MouseButton::Right, at, (at.0 + 60.0, at.1));
+        assert!(count(&p, Layer::Object, |v| v != 0) < trees, "{game:?}");
+    }
+}
+
+#[test]
+fn save_open_and_try() {
+    let folder = folder("save");
+    let mut p = Person::new("toybox", "en", screens()[1].1, island(Game::S4, 64), &folder);
+    p.key(Key::Digit5);
+    p.press(MouseButton::Left, p.land(0.0, 0.0));
+    assert!(p.desk.doc().info().players[0].start.is_some());
+    p.ctrl(Key::KeyS);
+    p.until(|p| p.out.iter().any(|o| matches!(o, Out::Saved(_))));
+    assert!(p.desk.is_saved());
+    let path = folder.join("Island.wuselmap");
+    let again = wusel_map::file::load(&path).unwrap();
+    assert_eq!(again.layer(Layer::Ground), p.desk.doc().layer(Layer::Ground));
+    assert_eq!(again.info(), p.desk.doc().info());
+    // another map with the same name does not write over it
+    p.desk.open(island(Game::S4, 96), None);
+    p.key(Key::F5);
+    p.until(|p| p.out.iter().any(|o| matches!(o, Out::Try(_))));
+    let Some(Out::Try(t)) = p.out.iter().find(|o| matches!(o, Out::Try(_))) else { unreachable!() };
+    assert_eq!((t.game, &*t.title), (Game::S4, "Island"));
+    let read = wusel_map::formats::read(t.file.clone()).unwrap();
+    assert_eq!(read.size(), (96, 96));
+    p.click(id("save"));
+    p.until(|p| p.out.iter().filter(|o| matches!(o, Out::Saved(_))).count() == 2);
+    assert_eq!(wusel_map::file::load(&path).unwrap().size(), (64, 64));
+    assert_eq!(wusel_map::file::load(&folder.join("Island 2.wuselmap")).unwrap().size(), (96, 96));
+}
+
+fn walk(name: &str, game: Game, side: u16) -> Person {
+    Person::new("storybook", "en", screens()[1].1, island(game, side), &folder(name))
+}
+
+/// The editor's menu, one of its tabs.
+fn tab(p: &mut Person, name: &str) {
+    p.key(Key::Escape);
+    p.click_word(name);
+}
+
+fn ground(p: &Person, at: (f32, f32)) -> u16 {
+    p.desk.doc().get(Layer::Ground, p.desk.point(at).unwrap())
+}
+
+#[test]
+fn mixes() {
+    let mut p = walk("mixes", Game::S4, 64);
+    let grass = terrain(Game::S4, "grass");
+    p.click(id("mixing"));
+    p.click(id("kind:4"));
+    let (a, b) = (p.land(-0.15, 0.0), p.land(0.15, 0.0));
+    // an edge without holes
+    let edge = p.place_of(id("edge")).unwrap();
+    p.press(MouseButton::Left, (edge.right() - 20.0, edge.center().1));
+    assert!(p.reads("Scattered") || p.reads("Clean"), "{:?}", p.texts());
+    for _ in 0..4 {
+        p.hold(Key::NumpadAdd, true);
+        p.hold(Key::NumpadAdd, false);
+    }
+    p.drag(MouseButton::Left, a, b);
+    let new = count(&p, Layer::Ground, |v| v != grass && v != 0);
+    assert!(new > 30, "{new}: {:?}", p.texts());
+    // one of the two goes out of the hand again, but never the last one
+    p.click(id("kind:4"));
+    let before = p.desk.doc().clone();
+    p.drag(MouseButton::Left, a, b);
+    assert!(count(&p, Layer::Ground, |v| v != grass && v != 0) < new);
+    p.key(Key::Digit3);
+    assert_ne!(before.layer(Layer::Ground), p.desk.doc().layer(Layer::Ground));
+}
+
+#[test]
+fn both_sides_at_once() {
+    for game in [Game::S2, Game::S4] {
+        let mut p = walk(&format!("symmetry-{}", game.prefix()), game, 64);
+        p.click(id("symmetry"));
+        p.click_word("Half turn");
+        p.key(Key::Digit2);
+        let at = p.land(0.2, 0.1);
+        p.press(MouseButton::Left, at);
+        let doc = p.desk.doc();
+        let grid = doc.grid();
+        let images = grid.symmetry(wusel_map::grid::Symmetry::HalfTurn).unwrap();
+        let raised: Vec<usize> = (0..doc.cells()).filter(|i| doc.get(Layer::Height, *i) != island(game, 64).get(Layer::Height, *i)).collect();
+        assert!(raised.len() >= 6, "{game:?}: {raised:?}");
+        for i in &raised {
+            let land = wusel_map::terrain::Table::of(game);
+            for (other, _) in images.of(&grid, *i) {
+                // the island is not quite in the middle, and the sea stays flat
+                if land.is_some() && doc.is_water(other) {
+                    continue;
+                }
+                assert_eq!(doc.get(Layer::Height, *i), doc.get(Layer::Height, other), "{game:?}: {:?}", grid.xy(*i));
+            }
+        }
+        p.click(id("symmetry"));
+        assert!(p.reads("Not possible on this map") || game == Game::S4, "{:?}", p.texts());
+    }
+}
+
+#[test]
+fn pick_copy_turn_and_paste() {
+    let mut p = walk("paste", Game::S4, 96);
+    let (snow, grass) = (terrain(Game::S4, "snow"), terrain(Game::S4, "grass"));
+    p.click(id("kind:7"));
+    let at = p.land(-0.2, 0.0);
+    p.press(MouseButton::Left, at);
+    assert_eq!(ground(&p, at), snow);
+    let blob = count(&p, Layer::Ground, |v| v == snow);
+    // the picker takes grass, and then snow again
+    let free = p.land(0.25, 0.1);
+    p.point(free.0, free.1);
+    p.key(Key::KeyI);
+    p.press(MouseButton::Left, at);
+    assert_eq!(count(&p, Layer::Ground, |v| v == snow), 0);
+    p.ctrl(Key::KeyZ);
+    p.point(at.0, at.1);
+    p.key(Key::KeyI);
+    let there = p.land(0.0, -0.12);
+    p.press(MouseButton::Left, there);
+    assert_eq!(ground(&p, there), snow);
+    p.ctrl(Key::KeyZ);
+
+    p.key(Key::Digit8);
+    p.drag(MouseButton::Left, (at.0 - 60.0, at.1 - 60.0), (at.0 + 60.0, at.1 + 60.0));
+    p.ctrl(Key::KeyC);
+    p.ctrl(Key::KeyV);
+    assert_eq!(ground(&p, free), grass);
+    // the wheel with Shift turns what is to be put down
+    p.hold(Key::ShiftLeft, true);
+    p.wheel(1.0);
+    p.hold(Key::ShiftLeft, false);
+    p.press(MouseButton::Left, free);
+    assert_ne!(ground(&p, free), grass);
+    let two = count(&p, Layer::Ground, |v| v == snow);
+    assert!((blob * 3 / 2..=blob * 5 / 2).contains(&two), "{blob} and {two}");
+    // Esc ends the putting down, then forgets the selection
+    p.key(Key::Escape);
+    p.press(MouseButton::Left, p.land(0.2, -0.2));
+    assert_eq!(count(&p, Layer::Ground, |v| v == snow), two);
+    p.drag(MouseButton::Left, (at.0 - 60.0, at.1 - 60.0), (at.0 + 60.0, at.1 + 60.0));
+    p.ctrl(Key::KeyX);
+    assert!(count(&p, Layer::Ground, |v| v == snow) <= two);
+    p.key(Key::Delete);
+}
+
+#[test]
+fn players_with_tribe_and_team() {
+    let mut p = walk("players", Game::S4, 96);
+    tab(&mut p, "Players");
+    let players = p.desk.doc().info().players.len();
+    p.click(id("add-player"));
+    assert_eq!(p.desk.doc().info().players.len(), players + 1);
+    p.click(id("tribe:0"));
+    p.click_word("Mayans");
+    assert_eq!(p.desk.doc().info().players[0].tribe, "s4:maya");
+    p.click(id("team:0"));
+    p.click(id("who:1"));
+    let places = p.desk.doc().info().setups[0].places.clone();
+    assert_eq!((places[0].0, places[1].1), (2, 1), "{places:?}");
+    p.click(id("start:1"));
+    let at = p.land(0.1, 0.1);
+    p.press(MouseButton::Left, at);
+    let start = p.desk.doc().info().players[1].start.unwrap();
+    assert_eq!(p.desk.doc().grid().index(start.0, start.1), p.desk.point(at));
+    // the start is taken along
+    let to = p.land(-0.1, 0.0);
+    p.drag(MouseButton::Left, at, to);
+    let start = p.desk.doc().info().players[1].start.unwrap();
+    assert_eq!(p.desk.doc().grid().index(start.0, start.1), p.desk.point(to));
+    tab(&mut p, "Players");
+    p.click(id("remove-player"));
+    assert_eq!(p.desk.doc().info().players.len(), players);
+}
+
+#[test]
+fn layers_and_checks() {
+    let mut p = walk("checks", Game::S4, 96);
+    p.key(Key::KeyL);
+    for key in ["resources", "blocked", "sites", "slopes", "lands", "reach", "owners"] {
+        p.click(id(&format!("show-{key}")));
+    }
+    p.key(Key::Escape);
+    p.key(Key::Digit5);
+    p.press(MouseButton::Left, p.land(0.0, 0.0));
+    // a building on a hill, and one that belongs to nobody who plays
+    tab(&mut p, "Check");
+    p.until(|p| !p.reads("Looking at the map"));
+    p.wait(0.2);
+    assert!(!p.reads("Looking at the map"), "{:?}", p.texts());
+    assert!(p.reads("No trees") && p.reads("Player 2 has no start"), "{:?}", p.texts());
+    p.click_word("No stones");
+    assert!(!p.reads("Put it down with the tool"), "{:?}", p.texts());
+    p.click_word("Fairness");
+    p.until(|p| !p.reads("Looking at the map"));
+    p.wait(0.2);
+    assert!(!p.reads("Looking at the map"), "{:?}", p.texts());
+}
+
+/// What the editor can repair it does, and it shows where the trouble is.
+#[test]
+fn repairs() {
+    let mut doc = Editor::new(island(Game::S4, 96));
+    let water = doc.grid().index(1, 1).unwrap();
+    let middle = doc.grid().index(48, 48).unwrap();
+    doc.begin("test");
+    let tree = doc.name("s4:tree01a").unwrap();
+    doc.set(Layer::Object, water, tree);
+    doc.set(Layer::Height, middle, 200);
+    doc.commit();
+    let mut p = Person::new("living", "en", screens()[1].1, doc.doc().clone(), &folder("repairs"));
+    tab(&mut p, "Check");
+    p.until(|p| !p.reads("Looking at the map"));
+    p.wait(0.3);
+    p.click_word("Too steep");
+    assert!(p.has("repair") && p.has("show-place"), "{:?}", p.texts());
+    p.click(id("repair"));
+    p.until(|p| !p.reads("Too steep"));
+    assert!(p.desk.doc().get(Layer::Height, middle) < 200);
+    p.click_word("Plants where they cannot stand");
+    p.click(id("show-place"));
+    assert!(p.has("tool-ground"), "back over the land: {:?}", p.texts());
+}
+
+#[test]
+fn the_whole_map() {
+    for game in [Game::S2, Game::S4] {
+        let mut p = walk(&format!("whole-{}", game.prefix()), game, 64);
+        p.key(Key::Digit2);
+        p.press(MouseButton::Left, p.land(0.2, 0.1));
+        let hill = p.desk.doc().clone();
+        tab(&mut p, "Size");
+        p.click_word("By half a turn");
+        assert_ne!(hill.layer(Layer::Height), p.desk.doc().layer(Layer::Height), "{game:?}");
+        p.ctrl(Key::KeyZ);
+        assert_eq!(hill.layer(Layer::Height), p.desk.doc().layer(Layer::Height));
+        tab(&mut p, "Size");
+        p.desk.interface().focus(0, id("width"), 0);
+        (0..4).for_each(|_| p.key(Key::ArrowRight));
+        p.click(id("resize"));
+        let (w, h) = p.desk.doc().size();
+        assert!(w > 64 && h == 64, "{w} × {h}");
+        p.ctrl(Key::KeyZ);
+        assert_eq!(p.desk.doc().size(), (64, 64));
+        assert_eq!(hill.layer(Layer::Height), p.desk.doc().layer(Layer::Height));
+    }
+}
+
+#[test]
+fn a_random_map() {
+    let mut p = walk("random", Game::S4, 64);
+    tab(&mut p, "File");
+    p.click(id("random"));
+    p.until(|p| !p.reads("The land is being made"));
+    p.click(id("take-map"));
+    p.until(|p| p.desk.doc().size().0 > 64);
+    p.wait(0.3);
+    assert!(p.has("tool-ground"), "back over the land: {:?}", p.texts());
+    assert!(p.desk.doc().info().players.iter().all(|p| p.start.is_some()));
+    p.ctrl(Key::KeyZ);
+    assert_eq!(p.desk.doc().size(), (64, 64));
+}
+
+#[test]
+fn names_and_texts() {
+    let mut p = walk("texts", Game::S4, 64);
+    tab(&mut p, "Map");
+    p.click(id("title"));
+    (0..6).for_each(|_| p.key(Key::Backspace));
+    p.write("Two rivers");
+    p.key(Key::Enter);
+    assert_eq!(p.desk.doc().info().title, "Two rivers");
+    // a text of several lines stays one, and can get more of them
+    assert!(p.texts().iter().any(|t| t.starts_with("A quiet island") && t.ends_with('…')), "{:?}", p.texts());
+    p.click(id("description"));
+    p.key(Key::End);
+    p.write("¶Cross the ford.");
+    p.click(id("author"));
+    let info = p.desk.doc().info().clone();
+    let [text] = &info.texts[..] else { panic!("{:?}", info.texts) };
+    assert_eq!((&*text.language, text.text.lines().count()), ("*", 4), "{text:?}");
+    assert!(text.text.ends_with("first?\nCross the ford."), "{text:?}");
+    p.key(Key::Escape);
+    p.key(Key::Escape);
+    assert!(p.has("tool-ground"), "{:?}", p.texts());
+}
+
+#[test]
+fn a_crash_loses_a_minute_at_most() {
+    let folder = folder("crash");
+    let mut p = Person::new("living", "en", screens()[1].1, island(Game::S4, 64), &folder);
+    p.key(Key::Digit2);
+    p.press(MouseButton::Left, p.land(0.0, 0.0));
+    let doc = p.desk.doc().clone();
+    let kept = || std::fs::read_dir(folder.join("autosave")).map(|d| d.flatten().map(|e| e.path()).collect::<Vec<_>>()).unwrap_or_default();
+    for _ in 0..60 {
+        assert!(p.now < 62.0, "no copy after a minute");
+        p.wait(1.0);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        if !kept().is_empty() {
+            break;
+        }
+    }
+    let all = kept();
+    assert_eq!(all.len(), 1, "{all:?}");
+    p.until(|_| wusel_map::file::load(&all[0]).is_ok_and(|d| d.layer(Layer::Height) == doc.layer(Layer::Height)));
+    assert!(!p.desk.is_saved(), "that is not the player's file");
+}
+
+// ---- fingers ----
+
+fn heights(p: &Person) -> u64 {
+    p.desk.doc().layer(Layer::Height).iter().map(|h| u64::from(*h)).sum()
+}
+
+#[test]
+fn fingers_on_a_phone() {
+    for look in ["living", "storybook", "toybox"] {
+        let mut p = Person::new(look, "en", screens()[2].1, island(Game::S4, 96), &folder(&format!("fingers-{look}")));
+        let grass = terrain(Game::S4, "grass");
+        let of_grass = |p: &Person| count(p, Layer::Ground, |v| v == grass);
+        // the tools are in a drawer, the settings of the chosen one follow
+        p.tap_on(id("tools"));
+        p.tap_on(id("tool-ground"));
+        assert!(p.has("kind:4"), "{look}: {:?}", p.texts());
+        p.tap_on(id("kind:4"));
+        let before = of_grass(&p);
+        // the first touch beside the drawer paints at once, and the drawer goes away
+        p.finger(1, TouchPhase::Down, p.land(0.2, -0.1));
+        for n in 1..=10 {
+            p.finger(1, TouchPhase::Move, p.land(0.2 + 0.02 * n as f32, -0.1));
+        }
+        p.finger(1, TouchPhase::Up, p.land(0.4, -0.1));
+        p.wait(0.3);
+        let painted = of_grass(&p);
+        assert!(painted < before, "{look}: {before} {painted}");
+        assert!(!p.has("kind:4"), "{look}: the drawer is still open");
+
+        // two fingers move and zoom, and paint nothing
+        let (a, b) = (p.land(0.1, 0.0), p.land(0.3, 0.0));
+        let middle = p.desk.point(p.land(0.0, 0.0));
+        p.finger(1, TouchPhase::Down, a);
+        p.finger(2, TouchPhase::Down, b);
+        for n in 1..=10 {
+            p.finger(1, TouchPhase::Move, (a.0 - 20.0 * n as f32, a.1 + 6.0 * n as f32));
+            p.finger(2, TouchPhase::Move, (b.0 + 20.0 * n as f32, b.1 + 6.0 * n as f32));
+        }
+        p.finger(1, TouchPhase::Up, a);
+        p.finger(2, TouchPhase::Up, b);
+        p.wait(0.3);
+        assert_eq!(of_grass(&p), painted, "{look}");
+        assert_ne!(p.desk.point(p.land(0.0, 0.0)), middle, "{look}");
+
+        // two fingers for a moment undo, three do it again
+        for n in 1..=2 {
+            p.finger(n, TouchPhase::Down, p.land(0.1 * n as f32, 0.0));
+        }
+        for n in 1..=2 {
+            p.finger(n, TouchPhase::Up, p.land(0.1 * n as f32, 0.0));
+        }
+        p.wait(0.2);
+        assert_eq!(of_grass(&p), before, "{look}");
+
+        // the rubber: hills go down
+        p.tap_on(id("tools"));
+        p.tap_on(id("tool-height"));
+        p.tap(p.land(0.2, 0.1));
+        let high = heights(&p);
+        p.tap(p.land(0.2, 0.1));
+        assert!(heights(&p) > high, "{look}");
+        let high = heights(&p);
+        p.tap_on(id("eraser"));
+        p.tap(p.land(0.2, 0.1));
+        assert!(heights(&p) < high, "{look}");
+        // everything else is behind one button
+        p.tap_on(id("menu"));
+        p.wait(0.5);
+        assert!(p.reads("Fairness") || p.reads("File"), "{look}: {:?}", p.texts());
+    }
+}
+
+#[test]
+fn a_long_press_takes_from_the_map() {
+    let mut p = Person::new("toybox", "en", screens()[2].1, island(Game::S4, 96), &folder("long"));
+    let rock = terrain(Game::S4, "mountain");
+    p.tap_on(id("tools"));
+    p.tap_on(id("tool-ground"));
+    p.tap_on(id("more"));
+    p.wait(0.5);
+    let at = p.desk.interface().texts().iter().find(|t| &*t.text == "Mountain").map(|t| t.at.center());
+    let texts = p.texts();
+    p.tap(at.unwrap_or_else(|| panic!("{texts:?}")));
+    let (here, there) = (p.land(0.0, 0.0), p.land(0.25, 0.0));
+    p.tap(here);
+    assert!(count(&p, Layer::Ground, |v| v == rock) > 0, "{:?}", p.texts());
+    // away from the rock the grass
+    p.finger(1, TouchPhase::Down, there);
+    p.wait(0.8);
+    p.finger(1, TouchPhase::Up, there);
+    p.wait(0.2);
+    p.tap(here);
+    assert_eq!(count(&p, Layer::Ground, |v| v == rock), 0);
+}
+
+// ---- a controller ----
+
+#[test]
+fn a_controller_alone() {
+    for look in ["living", "toybox"] {
+        let mut p = Person::new(look, "en", screens()[1].1, island(Game::S4, 96), &folder(&format!("pad-{look}")));
+        assert!(!p.reads("Tools"), "{look}: hints without a controller");
+        p.plug_pad();
+        p.push(PadButton::Right);
+        p.wait(0.3);
+        assert!(p.reads("Tools"), "{look}: {:?}", p.texts());
+        // the ground from its wheel
+        p.stick(PadAxis::LeftTrigger, 1.0);
+        p.stick(PadAxis::RightTrigger, 1.0);
+        p.wait(0.2);
+        p.stick(PadAxis::LeftX, -0.9);
+        p.wait(0.3);
+        p.stick(PadAxis::LeftX, 0.0);
+        p.stick(PadAxis::RightTrigger, 0.0);
+        p.stick(PadAxis::LeftTrigger, 0.0);
+        p.wait(0.3);
+        // paint while the cursor moves
+        let before = p.desk.doc().clone();
+        p.pad(PadButton::South, true);
+        p.stick(PadAxis::LeftX, 0.7);
+        p.wait(0.2);
+        p.stick(PadAxis::LeftX, 0.0);
+        p.pad(PadButton::South, false);
+        p.wait(0.2);
+        assert_ne!(before.layer(Layer::Ground), p.desk.doc().layer(Layer::Ground), "{look}");
+        // the wheel of the tools: up is the first, the next to the right
+        p.stick(PadAxis::RightTrigger, 1.0);
+        p.wait(0.2);
+        p.stick(PadAxis::LeftX, 0.7);
+        p.stick(PadAxis::LeftY, -0.7);
+        p.wait(0.3);
+        p.stick(PadAxis::RightTrigger, 0.0);
+        p.stick(PadAxis::LeftX, 0.0);
+        p.stick(PadAxis::LeftY, 0.0);
+        p.wait(0.3);
+        assert!(p.reads("Hills"), "{look}: {:?}", p.texts());
+        // away from what was painted, that may be water
+        p.stick(PadAxis::LeftY, 0.8);
+        p.wait(0.3);
+        p.stick(PadAxis::LeftY, 0.0);
+        let flat = heights(&p);
+        p.push(PadButton::South);
+        assert!(heights(&p) > flat, "{look}: {flat}");
+        // the menu and back
+        p.push(PadButton::Menu);
+        p.wait(0.5);
+        assert!(p.reads("Fairness"), "{look}: {:?}", p.texts());
+        p.push(PadButton::East);
+        p.wait(0.5);
+        assert!(!p.reads("Fairness"), "{look}: {:?}", p.texts());
+        // whoever takes the mouse again sees no buttons of a controller
+        p.point(900.0, 500.0);
+        p.point(910.0, 510.0);
+        p.wait(0.3);
+        assert!(!p.reads("Tools"), "{look}: {:?}", p.texts());
+    }
+}
+
+/// The small things that end something.
+#[test]
+fn ways_out() {
+    let mut p = walk("out", Game::S4, 96);
+    p.click(id("symmetry"));
+    assert!(p.reads("Half turn"));
+    // beside a sheet
+    p.press(MouseButton::Left, p.land(0.8, 0.4));
+    p.wait(0.4);
+    assert!(!p.reads("Half turn"), "{:?}", p.texts());
+    assert!(p.desk.is_saved(), "that click painted something");
+    p.click(id("layers"));
+    p.key(Key::Escape);
+    p.wait(0.4);
+    // Esc in the middle of a stroke takes it back
+    let before = p.desk.doc().clone();
+    p.key(Key::Digit2);
+    p.point(960.0, 540.0);
+    p.button(MouseButton::Left, true);
+    p.wait(0.5);
+    p.key(Key::Escape);
+    p.button(MouseButton::Left, false);
+    assert_eq!(before.full_layer(Layer::Height), p.desk.doc().full_layer(Layer::Height));
+    // leaving asks when there is something to lose
+    p.press(MouseButton::Left, p.land(0.0, 0.0));
+    assert!(!p.desk.is_saved(), "{:?}", p.texts());
+    tab(&mut p, "File");
+    p.click(id("leave"));
+    assert!(!p.out.iter().any(|o| matches!(o, Out::Leave)));
+    p.click(id("save-and-leave"));
+    p.until(|p| p.out.iter().any(|o| matches!(o, Out::Leave)));
+    assert!(p.out.iter().any(|o| matches!(o, Out::Saved(_))) && p.desk.is_saved());
+}
