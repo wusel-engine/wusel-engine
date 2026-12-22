@@ -16,7 +16,7 @@ pub use wusel_formats_s2::{
 pub type Color = [u8; 3];
 
 /// A node of the map.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, serde::Serialize, serde::Deserialize)]
 pub struct Point {
     pub x: u16,
     pub y: u16,
@@ -430,7 +430,7 @@ impl Merchandise {
     ];
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub enum MessageKind {
     Military,
     Geologist,
@@ -442,7 +442,8 @@ impl MessageKind {
     pub const ALL: [Self; 4] = [Self::Military, Self::Geologist, Self::Economy, Self::Other];
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// (Savegames have it with these names: do not change them.)
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Message {
     pub id: u32,
     pub kind: MessageKind,
@@ -452,8 +453,9 @@ pub struct Message {
     pub at: Option<Point>,
 }
 
-/// The interface has the game's own words for all of these.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The interface has the game's own words for all of these. (Savegames have
+/// them with these names: do not change them.)
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum News {
     Occupied(Building),
     LookoutOccupied,

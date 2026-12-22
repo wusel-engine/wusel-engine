@@ -1,0 +1,52 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the client has to do, as plain values.
+
+use wusel_input::seat::SeatEvent;
+use wusel_s2::commands::Command;
+use wusel_ui_s2::game::Sound as SoundSettings;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    /// `player` counts from 0, as in the state.
+    Order { player: u8, command: Command },
+    /// Chat. The seat's name is that of its [`crate::Seat`].
+    Say { seat: usize, text: String, team: bool },
+    Pause(bool),
+    /// Times the normal speed.
+    Speed(f32),
+    /// The name the player typed.
+    Save(String),
+    /// One of the names in [`crate::ClientInfo::saves`].
+    Load(String),
+    /// Open the client's own settings.
+    Settings,
+    Fullscreen,
+    Screenshot,
+    /// End the match, or this machine's part in it.
+    Leave,
+    Sound(Heard),
+    /// The player changed volumes, or switched sounds or music on or off.
+    SoundSettings(SoundSettings),
+    /// Play this piece of music; nothing: stop.
+    Track(Option<usize>),
+    /// Put the system's pointer here, in pixels of the window.
+    Pointer { x: f32, y: f32 },
+    /// Somebody joined or left, or a controller is gone or back.
+    Seat { seat: usize, event: SeatEvent },
+}
+
+/// Something to be heard once.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Heard {
+    /// Entry of `wusel_formats_s2::content::SOUND_ARCHIVE`.
+    pub sound: usize,
+    /// Node it comes from; nothing: from the interface.
+    pub at: Option<(u16, u16)>,
+    /// The seat whose view it is in or whose interface makes it.
+    pub seat: usize,
+    /// 0 to 1.
+    pub volume: f32,
+    /// -1 left to 1 right, on the whole screen.
+    pub pan: f32,
+}

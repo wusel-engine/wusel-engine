@@ -83,8 +83,10 @@ fn shared_or_personal() {
         "shared_tribes",
         "coop_campaign",
         "debug_build_key",
+        "treaties",
     ];
-    // game speed: single player only
+    // looks and handling of Settlers II: only what one player sees and how they give
+    // orders the original allows as well; game speed: single player only
     let local = [
         "resizable_window",
         "fullscreen_key",
@@ -98,6 +100,23 @@ fn shared_or_personal() {
         "game_speed",
         "split_screen",
         "frame_log",
+        "look_buildings",
+        "look_settlers",
+        "look_goods",
+        "look_nature",
+        "look_ground",
+        "smooth_pixels",
+        "free_zoom",
+        "window_comfort",
+        "quick_orders",
+        "road_preview",
+        "explain_refusals",
+        "edge_scroll",
+        "drag_land",
+        "pad_strategy",
+        "button_hints",
+        "rumble",
+        "stereo_effects",
     ];
     for o in OPTIONS.iter().filter(|o| o.in_presets()) {
         let want = if matches!(o.cat, Category::Economy | Category::Military) || rule.contains(&o.key) {

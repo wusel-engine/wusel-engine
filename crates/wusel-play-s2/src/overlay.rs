@@ -1,0 +1,234 @@
+// Copyright (C) 2005 - 2021 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! What is written over the world and the windows: names of buildings,
+//! messages, chat, pictures of buttons.
+
+use crate::names;
+use crate::seat::{Around, Place};
+use crate::words::Word;
+use std::sync::Arc;
+use wusel_formats_s2::Image;
+use wusel_input::action::{Action as Do, Context};
+use wusel_input::chord::Chord;
+use wusel_input::hints::Hints;
+use wusel_input::icon::{self, Theme};
+use wusel_input::input::Input;
+use wusel_input::key::Labels;
+use wusel_input::kind::PadKind;
+use wusel_s2::buildings::What;
+use wusel_s2::data::BuildingType;
+use wusel_s2::geometry::Pt;
+use wusel_s2::object::Kind;
+use wusel_ui_s2::geom::{Rect, rect};
+use wusel_ui_s2::look::Font;
+use wusel_ui_s2::paint::{Align, GREEN, GREY, ORANGE, Painter, RED, WHITE, YELLOW, ink};
+use wusel_view_s2::view::Window;
+
+/// Names and productivity of the player's buildings, below the windows.
+pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
+    let Some(player) = place.seat.player.filter(|_| place.names || place.productivity) else { return };
+    let (state, look) = (a.state, a.shared.look.clone());
+    let language = a.shared.options.language;
+    let land = place.land(a.shared);
+    let scale = place.ui.scale() as f32;
+    let camera = place.eye.camera(place.ui.scale());
+    let size = [place.area.w as f32, place.area.h as f32];
+    for y in window.y..window.y + window.rows as i32 {
+        for x in window.x..window.x + window.columns as i32 {
+            let (nx, ny) = land.wrap(x, y);
+            let object = state.object_at(Pt::new(nx, ny)).and_then(|id| Some((id, state.obj(id)?)));
+            let Some((id, object)) = object else { continue };
+            let (typ, line) = match &object.kind {
+                Kind::Site(s) if s.node.player == player => (s.typ, Some((site(state, s), GREY))),
+                Kind::Building(b) if b.node.player == player => {
+                    let line = match &b.what {
+                        What::Military(m) => {
+                            let n = m.troops.len();
+                            let word = if n == 1 { Word::Soldier } else { Word::Soldiers };
+                            let text = format!("({n} {})", word.get(language));
+                            Some((text, if n == 0 { RED } else { YELLOW }))
+                        }
+                        What::Usual(_) if matches!(b.typ, BuildingType::Catapult | BuildingType::LookoutTower) => None,
+                        What::Usual(_) => state.building_look(id).map(|look| {
+                            let percent = look.productivity.unwrap_or(0);
+                            if !look.staffed {
+                                (Word::Empty.get(language).to_string(), GREY)
+                            } else if look.stopped {
+                                (Word::Stopped.get(language).to_string(), RED)
+                            } else {
+                                let color = match percent {
+                                    60.. => GREEN,
+                                    30.. => YELLOW,
+                                    20.. => ORANGE,
+                                    _ => RED,
+                                };
+                                (format!("{percent} %"), color)
+                            }
+                        }),
+                        What::Warehouse(_) => None,
+                    };
+                    (b.typ, line)
+                }
+                _ => continue,
+            };
+            let at = land.place(x, y);
+            let [x, y] = [0, 1].map(|i| {
+                let screen = (at[i] - camera.center[i]) * camera.zoom + size[i] / 2.0;
+                (screen / scale) as i32
+            });
+            // Above the house, as in the original.
+            let mut y = y - (22.0 * place.eye.zoom) as i32;
+            if place.names {
+                let grey = matches!(object.kind, Kind::Site(_));
+                let color = if grey { GREY } else { YELLOW };
+                p.text(Font::Small, look.texts.building(names::building_shown(typ)), x, y, Align::Center, ink(color));
+                y += look.height(Font::Small) + 1;
+            }
+            if let Some((text, color)) = line.filter(|_| place.productivity) {
+                p.text(Font::Small, &text, x, y, Align::Center, ink(color));
+            }
+        }
+    }
+}
+
+fn site(_: &wusel_s2::State, site: &wusel_s2::buildings::Site) -> String {
+    let info = site.typ.info();
+    let all = (info.boards + info.stones) as u32 * wusel_s2::figures::builder::STEPS_PER_WARE as u32;
+    format!("({} %)", site.progress as u32 * 100 / all.max(1))
+}
+
+/// Text on a dark strip in the middle.
+fn strip(p: &mut Painter, text: &str, y: i32, width: i32, font: Font) -> i32 {
+    let (look, high) = (p.look, p.look.height(font));
+    let mut at = y;
+    for line in look.wrap(font, text, width * 9 / 10) {
+        let w = look.width(font, &line);
+        p.shade(rect((width - w) / 2 - 6, at - 2, w + 12, high + 4), 150);
+        p.text(font, &line, width / 2, at, Align::Center, ink(WHITE));
+        at += high + 4;
+    }
+    at
+}
+
+/// Messages, the chat being typed, the state of the seat. Above everything.
+pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
+    let (width, height) = place.ui.size();
+    let language = a.shared.options.language;
+    let top = if place.ui.is_small() { 6 } else { 20 };
+    let mut y = top;
+    if let Some(text) = banner {
+        y = strip(p, text, y, width, Font::Medium) + 2;
+    }
+    if a.shared.mode.paused && banner.is_none() {
+        y = strip(p, Word::Paused.get(language), y, width, Font::Large) + 2;
+    }
+    let high = p.look.height(Font::Medium) + 3;
+    for line in &place.lines {
+        for text in p.look.wrap(Font::Medium, &line.text, width - 40) {
+            p.text(Font::Medium, &text, width / 2, y, Align::Center, ink(WHITE));
+            y += high;
+        }
+    }
+    let state = match (place.lost, place.waiting) {
+        (true, _) => Some(Word::LostDevice),
+        (_, true) => Some(Word::PressToPlay),
+        _ => None,
+    };
+    if let Some(word) = state {
+        let text = format!("{}: {}", place.seat.name, word.get(language));
+        strip(p, &text, height / 2 - high, width, Font::Large);
+    }
+    if let Some(typing) = &place.typing {
+        let to = if typing.team { Word::TeamChat } else { Word::Chat };
+        let y = height - if place.ui.is_small() { 48 } else { 64 };
+        let w = (width - 40).min(560);
+        let area = rect((width - w) / 2, y, w, p.look.height(Font::Medium) + 8);
+        p.shade(area, 190);
+        let to = to.get(language);
+        p.text(Font::Medium, to, area.x + 5, y + 4, Align::Left, ink(YELLOW));
+        let x = area.x + 10 + p.look.width(Font::Medium, to);
+        // The end of a long text is seen.
+        let mut text = format!("{}_", typing.text);
+        while p.look.width(Font::Medium, &text) > area.right() - x - 5 && !text.is_empty() {
+            text.remove(0);
+        }
+        p.text(Font::Medium, &text, x, y + 4, Align::Left, ink(WHITE));
+    }
+}
+
+/// A thin line around one of several views.
+pub fn frame(place: &Place, p: &mut Painter) {
+    let (w, h) = place.ui.size();
+    for side in [rect(0, 0, w, 1), rect(0, h - 1, w, 1), rect(0, 0, 1, h), rect(w - 1, 0, 1, h)] {
+        p.shade(side, 200);
+    }
+}
+
+/// Height of the button pictures in the interface's pixels.
+const BUTTON: i32 = 14;
+
+/// The buttons that do something now, left and right of the bar.
+pub fn hints(place: &Place, a: Around, input: &Input, p: &mut Painter) {
+    if !a.shared.options.button_hints || place.typing.is_some() || !matches!(place.hints, Hints::Pad(_)) {
+        return;
+    }
+    let menu = place.contexts(a.shared).first() == Some(&Context::Menu);
+    let bar = a.shared.keys.action(crate::keys::Own::Bar);
+    let quick = a.shared.options.quick_orders;
+    let list: Vec<(Context, Do, Word)> = if menu {
+        vec![
+            (Context::Menu, Do::Confirm, Word::Choose),
+            (Context::Menu, Do::Back, Word::Back),
+            (Context::Menu, Do::NextTab, Word::Tabs),
+        ]
+    } else if place.ui.road().is_some() {
+        vec![(Context::Match, Do::Select, Word::Choose), (Context::Match, Do::Cancel, Word::Giveup)]
+    } else {
+        let mut list = vec![(Context::Match, Do::Select, Word::Choose)];
+        list.extend(quick.then_some((Context::Match, Do::Order, Word::Road)));
+        list.push((Context::Match, bar, Word::Bar));
+        list.push((Context::Match, Do::BuildingSites, Word::Aid));
+        list
+    };
+    let game = a.shared.answers(a.state, place.viewpoint(a.shared));
+    let windows: Vec<Rect> = place.ui.shown(&game).iter().map(|w| w.at).collect();
+    let (width, height) = place.ui.size();
+    let scale = place.ui.scale();
+    let kind = match place.hints {
+        Hints::Pad(kind) => Some(kind),
+        _ => None,
+    };
+    for (i, (context, action, word)) in list.into_iter().enumerate() {
+        let Some(chord) = input.hint(place.number, context, action) else { continue };
+        let image = button(a, chord, kind, BUTTON as u32 * scale, input.devices.labels());
+        let (w, h) = (image.width as i32 / scale as i32, image.height as i32 / scale as i32);
+        let text = word.get(a.shared.options.language);
+        let whole = w + 4 + p.look.width(Font::Small, text);
+        // Two at the left, two at the right.
+        let y = height - 4 - (BUTTON + 3) * (2 - i as i32 % 2);
+        let x = if i < 2 { 6 } else { width - whole - 6 };
+        let area = rect(x - 3, y - 1, whole + 6, h + 2);
+        if windows.iter().any(|w| w.overlaps(area)) {
+            continue;
+        }
+        p.shade(area, 110);
+        p.picture(image, rect(x, y, w, h));
+        let below = (h - p.look.height(Font::Small)) / 2;
+        p.text(Font::Small, text, x + w + 4, y + below, Align::Left, ink(WHITE));
+    }
+}
+
+/// The picture of a chord, drawn once.
+fn button(a: Around, chord: Chord, kind: Option<PadKind>, height: u32, labels: &Labels) -> Arc<Image> {
+    let mut known = a.shared.buttons.borrow_mut();
+    let make = || {
+        let icons = icon::icons(&chord, labels, &|_| None);
+        let row = icon::render_row(&icons, kind.unwrap_or_default(), height, Theme::Dark);
+        Arc::new(Image { width: row.w, height: row.h, origin_x: 0, origin_y: 0, rgba: row.rgba })
+    };
+    known.entry((chord, kind, height)).or_insert_with(make).clone()
+}

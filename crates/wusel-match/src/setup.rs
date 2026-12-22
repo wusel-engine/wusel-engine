@@ -8,7 +8,7 @@
 //! people without a place watch.
 
 use crate::ai::{self, Computer};
-use crate::{AllChanges, Changes, GameId, Match, Rulebook, options};
+use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, options};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wusel_formats::map::MapFile;
@@ -686,7 +686,9 @@ impl Setup {
         };
         options::apply_s2(&self.options, &mut settings);
         let game = wusel_s2::State::from_map(map, &players, settings).map_err(|e| e.to_string())?;
-        Ok(game.into())
+        let mut m = Match::from(game);
+        m.scenery = Scenery::of(map).map_err(|e| e.to_string())?;
+        Ok(m)
     }
 
     fn begin_s3(&self, map: &S3Map, seed: u64) -> Result<Match, String> {

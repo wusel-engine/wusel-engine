@@ -1,0 +1,359 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The Settlers II at this screen: what `wusel-play-s2` shows and asks for, put
+//! together with the client's match, settings, savegames and sound. Players
+//! count from 1 in a match, from 0 there.
+
+use super::{Mode, Out, Seat, Table, Volumes};
+use crate::gpu::Gpu;
+use crate::options::{on, value};
+use crate::savegame::{self, Head};
+use anyhow::{Context, Result};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_catalog::MissionTexts;
+use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_match::{GameId, Match, Order, Why, files};
+use wusel_play_s2::options::{Drag, Language, PadStyle, Style};
+use wusel_play_s2::table::{self as play, Beside, Files};
+use wusel_play_s2::terrain::Terrain;
+use wusel_play_s2::{self as s2, Who, letters::Letters};
+use wusel_sound::speaker::{Settings as Levels, Speaker};
+use wusel_sound::{Game, music};
+use wusel_ui_s2::game::{Save, Sound as Sliders};
+
+pub struct Screen {
+    table: play::Table,
+    /// Only with a window; pictures and tests are silent.
+    speaker: Option<Speaker>,
+    people: Vec<Seat>,
+    /// The tick whose news were shown last.
+    seen: u32,
+    /// The savegames in the game's own window, and their files.
+    files: Vec<PathBuf>,
+    /// [`savegame::written`] when they were read.
+    written: u32,
+    /// Seconds until the volumes are looked at again: other screens can
+    /// change them.
+    levels_in: f32,
+}
+
+impl Screen {
+    pub fn new(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        m: &Match,
+        seats: &[Seat],
+        names: &BTreeMap<u8, String>,
+    ) -> Result<Self> {
+        let state = m.s2().context("no match of Settlers II")?;
+        let own = files::folder(GameId::S2).context("the files of Settlers II are missing")?;
+        let options = options(state);
+        let four = options.styles.contains(&Style::SettlersFour);
+        let files = Files { s2: own, s4: files::folder(GameId::S4).filter(|_| four) };
+        let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
+        let landscape = m.scenery().landscape();
+        let terrain = match m.scenery().triangles(state.world.size().count()) {
+            Some(triangles) => Terrain { landscape, triangles: triangles.to_vec() },
+            None => Terrain::guess(state, landscape),
+        };
+        let people = |s: &Seat| s2::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
+        let at_screen = seats.iter().map(people).collect();
+        let mut table = play::Table::new(gpu, format, &files, state, Beside { terrain, who }, at_screen, options)?;
+        // another edition may have the texts in the player's language
+        let mut texts = MissionTexts::new(files::folders(GameId::S2), catalog_language());
+        table.mission_texts(state, Box::new(move |id| texts.get(&id.file(), id.number)));
+        let mut screen = Self {
+            table,
+            speaker: None,
+            people: seats.to_vec(),
+            seen: m.tick(),
+            files: Vec::new(),
+            written: savegame::written(),
+            levels_in: 0.0,
+        };
+        screen.list_saves();
+        Ok(screen)
+    }
+
+    /// The matches of this game that can be loaded, the newest first.
+    fn list_saves(&mut self) {
+        let ours = savegame::list_matches().into_iter().filter(|(_, h, _)| h.game == Some(GameId::S2));
+        let shown = |(path, head, date): (PathBuf, Head, String)| {
+            let save = Save { name: savegame::display_name(&path), map: head.map, date, time: head.seconds };
+            (path, save)
+        };
+        (self.files, self.table.client().saves) = ours.map(shown).unzip();
+    }
+
+    /// The volumes of the settings, for the speaker and the game's own window.
+    fn levels(&mut self) {
+        self.levels_in = 1.0;
+        let Some(speaker) = &mut self.speaker else { return };
+        let now = crate::settings::get().audio(Default::default());
+        let levels = Levels {
+            master: now.master,
+            effects: now.fx,
+            music: now.music,
+            stereo: on("stereo_effects"),
+            ..Default::default()
+        };
+        if speaker.settings() != levels {
+            speaker.set_settings(levels);
+        }
+        let old = self.table.client().sound;
+        let volume = |new: u8, old: u8| if new > 0 { new } else { old.max(10) };
+        self.table.client().sound = Sliders {
+            effects: now.fx > 0,
+            effect_volume: volume(now.fx, old.effect_volume),
+            music: now.music > 0,
+            music_volume: volume(now.music, old.music_volume),
+        };
+        self.table.client().track = speaker.piece();
+    }
+
+    /// `None`: done here.
+    fn translate(&mut self, out: s2::Out) -> Option<Out> {
+        Some(match out {
+            s2::Out::Order { player, command } => Out::Order(player + 1, Order::S2(command)),
+            s2::Out::Say { seat, text, team } => {
+                if team {
+                    // everybody would read it
+                    self.table.message(&tr!("chat-no-team"));
+                    return None;
+                }
+                // several people at one screen have one line to the others
+                match self.people.get(seat).filter(|_| self.people.len() > 1) {
+                    Some(who) => Out::Say(format!("{}: {text}", who.name)),
+                    None => Out::Say(text),
+                }
+            }
+            s2::Out::Pause(on) => Out::Pause(on),
+            s2::Out::Speed(speed) => Out::Speed(speed),
+            s2::Out::Save(name) => Out::Save(name),
+            s2::Out::Load(name) => {
+                let list = &self.table.client().saves;
+                Out::Load(self.files.get(list.iter().position(|s| s.name == name)?)?.clone())
+            }
+            s2::Out::Settings => Out::Settings,
+            s2::Out::Fullscreen => Out::Fullscreen,
+            s2::Out::Screenshot => Out::Screenshot,
+            s2::Out::Leave => Out::Leave,
+            s2::Out::Pointer { x, y } => Out::Pointer { x, y },
+            s2::Out::SoundSettings(s) => {
+                self.levels_in = 0.0;
+                Out::Volumes(Volumes {
+                    effects: if s.effects { s.effect_volume.max(1) } else { 0 },
+                    music: if s.music { s.music_volume.max(1) } else { 0 },
+                })
+            }
+            s2::Out::Track(piece) => {
+                if let Some(speaker) = &mut self.speaker {
+                    match piece {
+                        Some(n) => speaker.play_piece(Game::S2, n),
+                        None => speaker.stop_music(500),
+                    }
+                }
+                return None;
+            }
+            s2::Out::Sound(h) => {
+                if let Some(speaker) = &mut self.speaker {
+                    speaker.sound(Game::S2, h.sound as u16, h.volume, (h.pan + 1.0) / 2.0);
+                }
+                return None;
+            }
+            s2::Out::Seat { seat, event } => {
+                log::info!("seat {}: {event:?}", seat + 1);
+                return None;
+            }
+        })
+    }
+}
+
+impl Table for Screen {
+    fn attach(&mut self) {
+        let mut speaker = Speaker::new(Levels::default());
+        if let Some(folder) = files::folder(GameId::S2) {
+            speaker.open(Game::S2, &folder);
+            speaker.load(Game::S2);
+            let pieces = music::s2(&folder, Default::default(), Default::default());
+            self.table.client().tracks = pieces.iter().map(|p| p.name()).collect();
+        }
+        self.speaker = Some(speaker);
+        self.levels();
+        if let Some(speaker) = &mut self.speaker {
+            speaker.music(Game::S2, None);
+        }
+        let pads = crate::settings::get().controller;
+        self.table.set_devices(wusel_input::devices::Devices::open(wusel_input::devices::Options {
+            pads,
+            // a pointer for everybody who has a mouse
+            several_mice: self.people.len() > 1,
+        }));
+    }
+
+    fn window_event(&mut self, event: &WindowEvent) {
+        self.table.window_event(event);
+    }
+
+    fn device_event(&mut self, id: DeviceId, event: &DeviceEvent) {
+        self.table.device_event(id, event);
+    }
+
+    fn frame(&mut self, m: &Match, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out> {
+        let Some(state) = m.s2() else { return Vec::new() };
+        if savegame::written() != self.written {
+            self.written = savegame::written();
+            self.list_saves();
+        }
+        for r in m.refused(self.seen) {
+            if let (Order::S2(command), Why::S2(why)) = (&r.order, r.why) {
+                self.table.refused(r.player - 1, command, why);
+            }
+        }
+        let wanted = self.table.frame(state, m.s2_news(self.seen), dt, part, size);
+        self.seen = m.tick();
+        let out = wanted.into_iter().filter_map(|o| self.translate(o)).collect();
+        self.levels_in -= dt;
+        if self.levels_in <= 0.0 {
+            self.levels();
+        }
+        if let Some(speaker) = &mut self.speaker {
+            speaker.update(&[], &[]);
+        }
+        out
+    }
+
+    fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match) {
+        if let Some(state) = m.s2() {
+            self.table.render(gpu, target, size, state);
+        }
+    }
+
+    fn reset(&mut self, m: &Match) {
+        self.seen = m.tick();
+        if let Some(state) = m.s2() {
+            self.table.reset(state);
+        }
+    }
+
+    fn mode(&mut self, Mode { paused, speed, network, chat }: Mode) {
+        self.table.mode(s2::Mode { paused, speed, network, chat });
+    }
+
+    fn message(&mut self, text: &str) {
+        self.table.message(text);
+    }
+
+    fn banner(&mut self, text: Option<&str>) {
+        self.table.banner(text);
+    }
+
+    fn mute(&mut self, on: bool) {
+        self.table.mute(on);
+        if let Some(speaker) = &mut self.speaker {
+            speaker.mute(on);
+        }
+    }
+
+    fn hides_pointer(&self) -> bool {
+        self.table.hides_pointer()
+    }
+
+    fn is_typing(&self) -> bool {
+        self.table.is_typing()
+    }
+
+    /// The letters of the people at this screen, by player.
+    fn memory(&mut self) -> Vec<(u8, String)> {
+        let mut players: Vec<u8> = self.people.iter().filter_map(|s| s.player).collect();
+        players.sort();
+        players.dedup();
+        players.into_iter().filter_map(|p| Some((p, self.table.letters(p - 1)?.to_text()))).collect()
+    }
+
+    fn remember(&mut self, m: &Match, memory: &[(u8, String)]) {
+        for (player, text) in memory {
+            if let Some(letters) = player.checked_sub(1).and_then(|p| self.table.letters(p)) {
+                letters.restore(Letters::from_text(text));
+            }
+        }
+        self.reset(m);
+    }
+}
+
+fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
+    let computer = m.computer(player);
+    let name = match (&computer, names.get(&player)) {
+        (Some(c), _) => crate::computers::name(c),
+        (None, Some(name)) => name.clone(),
+        (None, None) => tr!("player-number", n = player.to_string().as_str()),
+    };
+    let color = PLAYER_COLORS[m.color(player) as usize % PLAYER_COLORS.len()];
+    // each tribe of the original has three computer opponents with a face
+    let portrait = computer.map(|_| (player - 1) % 12);
+    Who { name, color, portrait, ping: None }
+}
+
+/// Settlers II knows three languages.
+fn language() -> Language {
+    match crate::tr::language().as_str() {
+        "de" => Language::German,
+        "fr" => Language::French,
+        _ => Language::English,
+    }
+}
+
+fn catalog_language() -> wusel_catalog::Language {
+    use wusel_catalog::Language as L;
+    match crate::tr::language().as_str() {
+        "de" => L::German,
+        "fr" => L::French,
+        "es" => L::Spanish,
+        "ru" => L::Russian,
+        "zh-Hans" => L::Chinese,
+        _ => L::English,
+    }
+}
+
+/// What the active preset says about the picture and the interface.
+fn options(state: &wusel_s2::State) -> s2::Options {
+    let comfort = on("window_comfort");
+    let rules = &state.settings.options;
+    let ui = if comfort { wusel_ui_s2::Options::plus() } else { wusel_ui_s2::Options::vanilla() };
+    let style = |key: &str| if value(key) == 1 { Style::SettlersFour } else { Style::SettlersTwo };
+    s2::Options {
+        // what the rules allow has its buttons
+        ui: wusel_ui_s2::Options {
+            order_tools: rules.tool_ordering,
+            harbor_soldiers: rules.sea_attack != wusel_s2::settings::SeaAttack::Off,
+            diplomacy: !state.settings.locked_teams,
+            ..ui
+        },
+        language: language(),
+        // in the order of `wusel_view_s2::look::Group::ALL`; marks belong to
+        // the interface
+        styles: [
+            style("look_buildings"),
+            style("look_settlers"),
+            style("look_goods"),
+            style("look_nature"),
+            style("look_ground"),
+            Style::SettlersTwo,
+        ],
+        smooth: on("smooth_pixels"),
+        zoom: if on("free_zoom") { (0.5, 4.0) } else { (1.0, 2.0) },
+        free_zoom: on("free_zoom"),
+        drag: if on("drag_land") { Drag::Land } else { Drag::View },
+        edge_scroll: on("edge_scroll"),
+        scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
+        quick_orders: on("quick_orders"),
+        road_preview: on("road_preview"),
+        button_hints: on("button_hints"),
+        explain_refusals: on("explain_refusals"),
+        rumble: on("rumble"),
+        pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
+        ..s2::Options::vanilla()
+    }
+}

@@ -50,6 +50,9 @@ const MINES: Kind = Kind::Choice(&[
 /// What captured military buildings do with coins or armour.
 const CAPTURED: Kind = Kind::Choice(&[ORIGINAL, ("on", "opt-captured-on"), ("off", "opt-captured-off")]);
 
+/// Whose pictures are drawn. (Other games will follow here.)
+const LOOK: Kind = Kind::Choice(&[ORIGINAL, ("s4", "opt-look-s4")]);
+
 /// Every option, in the order of the settings screen.
 pub const OPTIONS: &[Opt] = &[
     global("language", Kind::Language),
@@ -81,6 +84,13 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 1],
     ),
+    local("look_buildings", C::Display, &[S2], LOOK, [0, 0, 0]),
+    local("look_settlers", C::Display, &[S2], LOOK, [0, 0, 0]),
+    local("look_goods", C::Display, &[S2], LOOK, [0, 0, 0]),
+    local("look_nature", C::Display, &[S2], LOOK, [0, 0, 0]),
+    local("look_ground", C::Display, &[S2], LOOK, [0, 0, 0]),
+    local("smooth_pixels", C::Display, &[S2], Kind::Switch, [0, 0, 0]),
+    local("free_zoom", C::Display, &[S2], Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
@@ -91,6 +101,16 @@ pub const OPTIONS: &[Opt] = &[
         [0, 1, 1],
     ),
     local("map_search", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    local("window_comfort", C::Interface, &[S2], Kind::Switch, [0, 1, 1]),
+    local("quick_orders", C::Interface, &[S2], Kind::Switch, [0, 1, 1]),
+    local("road_preview", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
+    local("explain_refusals", C::Interface, &[S2], Kind::Switch, [0, 1, 1]),
+    local("edge_scroll", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
+    local("drag_land", C::Interface, &[S2], Kind::Switch, [0, 0, 0]),
+    local("pad_strategy", C::Interface, &[S2], Kind::Switch, [0, 1, 1]),
+    local("button_hints", C::Interface, &[S2], Kind::Switch, [0, 1, 1]),
+    local("rumble", C::Interface, &[S2], Kind::Switch, [0, 1, 1]),
+    local("stereo_effects", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     rule("transport_plus", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule(
         "settler_limit",
@@ -108,6 +128,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
     rule("peaceful", C::Gameplay, &[S2], Kind::Switch, [0, 0, 0]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    rule("treaties", C::Gameplay, &[S2], Kind::Switch, [0, 0, 0]),
     rule("fire_duration", C::Gameplay, &[S2], amount(Unit::Percent, 100, (5, 400), 25), [0, 0, 0]),
     // goods and raw materials
     rule("demolition_refund", C::Economy, &[S2], amount(Unit::Percent, 0, (0, 100), 25), [0, 0, 0]),

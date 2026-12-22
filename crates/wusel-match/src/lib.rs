@@ -21,6 +21,7 @@ use setup::{S2_NATIONS, S3_PEOPLES, Tribe};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
+use wusel_formats_s2::terrain::Landscape;
 use wusel_game::rules::Rules;
 use wusel_s2::{State as S2, commands::Command as S2Command, notes::Note as S2Note};
 use wusel_s3::{command::Command as S3Command, notify::Notice as S3Note, state::State as S3};
@@ -134,8 +135,74 @@ pub struct Match {
     /// The numbers it is played with where they are not the original ones:
     /// fixed when it begins, the same on every machine.
     changes: AllChanges,
+    /// How the land looks, where the rules do not know it.
+    scenery: Scenery,
     s2_news: News<S2Note>,
     s3_news: News<S3Note>,
+    refused: News<Refusal>,
+}
+
+/// An order that the rules of Settlers II or III did not allow.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Refusal {
+    pub player: u8,
+    pub order: Order,
+    pub why: Why,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Why {
+    S2(wusel_s2::commands::Refused),
+    S3(wusel_s3::command::CommandError),
+}
+
+/// The pictures of the ground that a map of Settlers II has chosen. Its rules
+/// only know what can be done there, so this lies next to them: fixed when the
+/// match begins, saved with it, never part of the hash. Empty for the other
+/// games, whose rules know it.
+#[derive(Clone, Default, Serialize, Deserialize)]
+pub struct Scenery {
+    landscape: u8,
+    /// The two triangles of each node, row by row. Shared, because matches are
+    /// copied often.
+    #[serde(serialize_with = "shared::write", deserialize_with = "shared::read")]
+    triangles: Arc<Vec<[u8; 2]>>,
+}
+
+impl Scenery {
+    fn of(map: &wusel_formats_s2::Map) -> wusel_formats_s2::Result<Scenery> {
+        let landscape = map.landscape()?;
+        let (width, height) = (map.header.width, map.header.height);
+        let nodes = (0..height).flat_map(|y| (0..width).map(move |x| (x, y)));
+        let triangles = Arc::new(nodes.map(|(x, y)| map.terrains(x, y).into()).collect());
+        let landscape = LANDSCAPES.iter().position(|&l| l == landscape).unwrap_or(0) as u8;
+        Ok(Scenery { landscape, triangles })
+    }
+
+    pub fn landscape(&self) -> Landscape {
+        LANDSCAPES[usize::from(self.landscape) % LANDSCAPES.len()]
+    }
+
+    /// For a map with this many nodes; `None` if there is nothing about it.
+    pub fn triangles(&self, nodes: usize) -> Option<&[[u8; 2]]> {
+        (nodes > 0 && self.triangles.len() == nodes).then_some(&self.triangles[..])
+    }
+}
+
+/// By the number in files; never change the order.
+const LANDSCAPES: [Landscape; 3] = [Landscape::Greenland, Landscape::Wasteland, Landscape::Winterworld];
+
+mod shared {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use std::sync::Arc;
+
+    pub fn write<S: Serializer>(v: &Arc<Vec<[u8; 2]>>, s: S) -> Result<S::Ok, S::Error> {
+        v.as_ref().serialize(s)
+    }
+
+    pub fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<Vec<[u8; 2]>>, D::Error> {
+        Vec::deserialize(d).map(Arc::new)
+    }
 }
 
 /// What has happened in the last [`NEWS_TICKS`] ticks, with the tick. Never
@@ -158,6 +225,7 @@ struct Extras {
     colors: Vec<u8>,
     computers: Vec<Option<Computer>>,
     changes: AllChanges,
+    scenery: Scenery,
 }
 
 impl Extras {
@@ -180,8 +248,10 @@ impl From<Part> for Match {
             colors: Vec::new(),
             computers: Vec::new(),
             changes: AllChanges::new(),
+            scenery: Scenery::default(),
             s2_news: News::new(),
             s3_news: News::new(),
+            refused: News::new(),
         }
     }
 }
@@ -250,6 +320,16 @@ impl Match {
         self.s3_news.iter().filter(move |(tick, _)| *tick > after).map(|(_, note)| note)
     }
 
+    /// Orders that the rules of Settlers II and III refused after a tick, as far
+    /// back as [`NEWS_TICKS`].
+    pub fn refused(&self, after: u32) -> impl Iterator<Item = &Refusal> {
+        self.refused.iter().filter(move |(tick, _)| *tick > after).map(|(_, r)| r)
+    }
+
+    pub fn scenery(&self) -> &Scenery {
+        &self.scenery
+    }
+
     /// The games that take part.
     pub fn games(&self) -> Vec<GameId> {
         vec![match &self.part {
@@ -307,6 +387,7 @@ impl Match {
     /// rules forbid does nothing, on every machine alike; so do orders for
     /// another game.
     pub fn step(&mut self, orders: &[(u8, Order)]) {
+        let mut refused = Vec::new();
         for (issuer, order) in orders {
             match order {
                 Order::Computer { player, computer } if *issuer == 0 => self.set_computer(*player, computer.clone()),
@@ -326,6 +407,7 @@ impl Match {
                         && let Err(why) = g.command(player, c)
                     {
                         log::debug!("player {p}: {c:?}: {why:?}");
+                        refused.push(Refusal { player: *p, order: o.clone(), why: Why::S2(why) });
                     }
                 }
                 g.step();
@@ -337,6 +419,7 @@ impl Match {
                         && let Err(why) = g.apply(player, c)
                     {
                         log::debug!("player {p}: {c:?}: {why:?}");
+                        refused.push(Refusal { player: *p, order: o.clone(), why: Why::S3(why) });
                     }
                 }
                 for _ in 0..S3_STEPS {
@@ -345,6 +428,8 @@ impl Match {
                 add_news(&mut self.s3_news, g.now / S3_MS, g.take_notices());
             }
         }
+        let tick = self.tick();
+        add_news(&mut self.refused, tick, refused);
     }
 
     /// Number of players (tribes, not people).
@@ -499,7 +584,7 @@ impl Match {
 
     /// The state for other machines and replays of this very version (for
     /// savegames see the client's `savegame`): the game's number, length and
-    /// state, then colours, computer players and changed numbers.
+    /// state, then [`Match::extras`].
     pub fn to_bytes(&self) -> Vec<u8> {
         let (id, state) = match &self.part {
             Part::S4(g) => (GameId::S4, bincode::serialize(g).expect("serialize game")),
@@ -513,11 +598,16 @@ impl Match {
         out
     }
 
-    /// Everything but the state of the games: colours, computer players and
-    /// changed numbers. (A savegame of Settlers IV has the game's state in its
+    /// Everything but the state of the games: colours, computer players,
+    /// changed numbers and the look of the land. (A savegame of Settlers IV has the game's state in its
     /// own format.)
     pub fn extras(&self) -> Vec<u8> {
-        let extras = Extras { colors: self.colors.clone(), computers: self.computers.clone(), changes: self.changes.clone() };
+        let extras = Extras {
+            colors: self.colors.clone(),
+            computers: self.computers.clone(),
+            changes: self.changes.clone(),
+            scenery: self.scenery.clone(),
+        };
         bincode::serialize(&extras).expect("serialize extras")
     }
 
@@ -530,6 +620,7 @@ impl Match {
 
     fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
+        self.scenery = extras.scenery;
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
         self.changes = extras.changes;

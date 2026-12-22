@@ -3,11 +3,15 @@
 //! [`Table`]. The client keeps the window, the match, the network and the
 //! files, in a [`Play`]. (Settlers IV has its own, older [`crate::scene`].)
 
+mod s2;
+
 use crate::gpu::Gpu;
 use crate::replay::{Recorder, SeatInfo};
-use crate::savegame;
+use crate::savegame::{self, Desk};
 use crate::session::Session;
 use anyhow::Result;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 
@@ -18,6 +22,8 @@ pub struct Mode {
     pub speed: f32,
     /// Others play along: no saving over it, no speed.
     pub network: bool,
+    /// Free text is allowed in this game, and somebody can read it.
+    pub chat: bool,
 }
 
 /// What the people at this screen want from the client.
@@ -30,11 +36,23 @@ pub enum Out {
     /// Times normal.
     Speed(f32),
     Save(String),
-    Load(std::path::PathBuf),
+    Load(PathBuf),
     /// The client's own settings screen.
     Settings,
+    /// The player changed them in the game's own window.
+    Volumes(Volumes),
     Fullscreen,
+    Screenshot,
+    /// Put the system's pointer here, in pixels of the window.
+    Pointer { x: f32, y: f32 },
     Leave,
+}
+
+/// 0 (off) to 100.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Volumes {
+    pub effects: u8,
+    pub music: u8,
 }
 
 /// Somebody at this screen.
@@ -46,6 +64,9 @@ pub struct Seat {
 }
 
 pub trait Table {
+    /// There is a window: sound and controllers are wanted. (Not for pictures
+    /// and tests.)
+    fn attach(&mut self) {}
     fn window_event(&mut self, event: &WindowEvent);
     /// Raw events, for several mice.
     fn device_event(&mut self, _id: DeviceId, _event: &DeviceEvent) {}
@@ -61,13 +82,34 @@ pub trait Table {
     /// A line that stays until it is taken away: waiting for a player.
     fn banner(&mut self, text: Option<&str>);
     fn mute(&mut self, on: bool);
+    /// It draws the pointers of the people itself.
+    fn hides_pointer(&self) -> bool {
+        false
+    }
+    /// Somebody writes: a phone shows its keyboard.
+    fn is_typing(&self) -> bool {
+        false
+    }
+    /// What it remembers of the people here and is worth keeping in a savegame,
+    /// by player; text that later versions can still read.
+    fn memory(&mut self) -> Vec<(u8, String)> {
+        Vec::new()
+    }
+    fn remember(&mut self, _m: &Match, _memory: &[(u8, String)]) {}
 }
 
 /// The tables this version has.
-fn open(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, seats: &[Seat]) -> Result<Box<dyn Table>> {
-    let _ = (gpu, format, seats);
-    let game = m.games().first().copied().unwrap_or_default();
-    anyhow::bail!("{} has no screen yet", game.title())
+fn open(
+    gpu: &Gpu,
+    format: wgpu::TextureFormat,
+    m: &Match,
+    seats: &[Seat],
+    names: &BTreeMap<u8, String>,
+) -> Result<Box<dyn Table>> {
+    match m.games().first() {
+        Some(GameId::S2) => Ok(Box::new(s2::Screen::new(gpu, format, m, seats, names)?)),
+        game => anyhow::bail!("{} has no screen yet", game.copied().unwrap_or_default().title()),
+    }
 }
 
 /// A match with the people at this screen.
@@ -83,7 +125,7 @@ pub struct Play {
     said: usize,
     resyncs: u32,
     banner: Option<String>,
-    /// Name of the map or savegame, for the replay.
+    /// Name of the map, for the replay and savegames.
     title: String,
     replay: Option<Recorder>,
     /// The tick of the next autosave.
@@ -98,15 +140,52 @@ pub fn wanted(session: &Session) -> bool {
 impl Play {
     pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, session: Session, title: &str, seats: Vec<Seat>) -> Result<Self> {
         let seats = if seats.is_empty() { local_seats(&session) } else { seats };
-        let mut table = open(gpu, format, session.running(), &seats)?;
-        table.mode(Mode { paused: false, speed: 1.0, network: session.is_multiplayer() });
+        let names = names(&session, &seats);
+        let table = open(gpu, format, session.running(), &seats, &names)?;
         let (title, replay, autosave) = (title.to_owned(), None, None);
         let mut play = Self {
             session, seats, table, acc: 0.0, speed: 1.0, paused: false, said: 0, resyncs: 0, banner: None, title, replay,
             autosave,
         };
+        play.tell_mode();
+        play.remember();
         play.record();
         Ok(play)
+    }
+
+    /// There is a window: sound and controllers.
+    pub fn attach(&mut self) {
+        self.table.attach();
+    }
+
+    /// If the match comes from a savegame: what that remembered.
+    fn remember(&mut self) {
+        let desk = self.session.take_desk();
+        if !desk.map.is_empty() {
+            self.title = desk.map.clone();
+        }
+        self.table.remember(self.session.running(), &desk.memory);
+    }
+
+    fn desk(&mut self) -> Desk {
+        Desk { map: self.title.clone(), memory: self.table.memory() }
+    }
+
+    /// Write a savegame. That of a network game can be hosted again by
+    /// everybody in it.
+    pub fn save(&mut self, name: &str) -> Result<PathBuf> {
+        let (desk, crew) = (self.desk(), self.session.crew_memory());
+        let m = self.session.running();
+        let path = savegame::path_for(name).with_extension(savegame::ext_of(m));
+        let Some(roster) = self.session.roster() else {
+            savegame::save_with(&path, m, &crew, 0, &desk)?;
+            crate::platform::get().saved(&path);
+            return Ok(path);
+        };
+        let file = path.with_extension("s4mp");
+        let path = savegame::network_dir().join(file.file_name().unwrap_or_default());
+        savegame::save_network_with(&path, m, &crew, 0, &desk, &roster)?;
+        Ok(path)
     }
 
     /// Start the replay of this match, if it is to have one.
@@ -118,8 +197,7 @@ impl Play {
         if self.session.is_replay() || !crate::replay::recording() || !wanted {
             return;
         }
-        let mut names = self.session.player_names();
-        names.extend(self.seats.iter().filter_map(|s| Some((s.player?, s.name.clone()))));
+        let names = names(&self.session, &self.seats);
         let seat = |player: u8| (player, names.get(&player).cloned(), !names.contains_key(&player));
         let seats: Vec<SeatInfo> = (1..=self.session.running().players()).map(seat).collect();
         let network = self.session.is_multiplayer();
@@ -144,8 +222,9 @@ impl Play {
         }
         self.autosave = Some(m.tick() + period);
         let (m, crew) = (m.clone(), self.session.crew_memory());
+        let desk = self.desk();
         let path = savegame::path_for("autosave").with_extension(savegame::ext_of(&m));
-        std::thread::spawn(move || match savegame::save(&path, &m, &crew, 0) {
+        std::thread::spawn(move || match savegame::save_with(&path, &m, &crew, 0, &desk) {
             Ok(()) => {
                 log::info!("autosaved {}", path.display());
                 crate::platform::get().saved(&path);
@@ -201,7 +280,7 @@ impl Play {
             self.table.banner(banner.as_deref());
             self.banner = banner;
         }
-        let Some(m) = self.session.running_mut() else { return Vec::new() };
+        let m = self.session.running();
         let part = (self.acc / m.tick_ms() as f32).clamp(0.0, 1.0);
         let mut left = Vec::new();
         for out in self.table.frame(m, dt, part, size) {
@@ -245,12 +324,25 @@ impl Play {
     }
 
     fn tell_mode(&mut self) {
-        let mode = Mode { paused: self.paused(), speed: self.speed, network: self.session.is_multiplayer() };
+        let mode = Mode {
+            paused: self.paused(),
+            speed: self.speed,
+            network: self.session.is_multiplayer(),
+            chat: self.session.chat_allowed(),
+        };
         self.table.mode(mode);
     }
 
     pub fn mute(&mut self, on: bool) {
         self.table.mute(on);
+    }
+
+    pub fn hides_pointer(&self) -> bool {
+        self.table.hides_pointer()
+    }
+
+    pub fn is_typing(&self) -> bool {
+        self.table.is_typing()
     }
 
     pub fn message(&mut self, text: &str) {
@@ -264,10 +356,18 @@ impl Play {
         }
         self.acc = 0.0;
         self.autosave = None;
-        self.record();
         self.table.reset(self.session.running());
+        self.remember();
+        self.record();
         true
     }
+}
+
+/// The people of the match by player, as far as they are known.
+fn names(session: &Session, seats: &[Seat]) -> BTreeMap<u8, String> {
+    let mut names: BTreeMap<u8, String> = session.player_names().into_iter().collect();
+    names.extend(seats.iter().filter_map(|s| Some((s.player?, s.name.clone()))));
+    names
 }
 
 /// The people of this machine, as the session knows them.

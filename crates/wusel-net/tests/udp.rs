@@ -346,10 +346,12 @@ fn lockstep_game_with_loss_and_reconnect() {
     proxy.cut = false;
     run(&mut host, &mut guests, &mut proxy, 60_000, &|h, g| !g[1].host_lost && h.game.ai_level(bob) == 0);
     run(&mut host, &mut guests, &mut proxy, 1000, &|_, _| false);
+    // every wait detaches here (`stall_detach`): on a busy machine catching up takes a while
+    run(&mut host, &mut guests, &mut proxy, 60_000, &|h, _| h.lagging().is_empty());
     assert!(!guests[1].host_lost, "bob is back");
     assert_eq!(guests[1].player, bob, "bob got his seat back");
     assert_eq!(host.game.ai_level(bob), 0, "bob plays again");
-    assert!(host.lagging().is_empty());
+    assert!(host.lagging().is_empty(), "bob caught up");
     settle_and_compare(&mut host, &mut guests, &mut || proxy.pump());
     assert_eq!(host.desyncs, 0);
     assert!(host.game.tick() > 100);

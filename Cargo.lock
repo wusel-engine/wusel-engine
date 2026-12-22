@@ -4386,11 +4386,17 @@ dependencies = [
  "wusel-catalog",
  "wusel-formats",
  "wusel-formats-hd",
+ "wusel-formats-s2",
  "wusel-game",
  "wusel-gpu",
+ "wusel-input",
  "wusel-match",
  "wusel-net",
  "wusel-options",
+ "wusel-play-s2",
+ "wusel-s2",
+ "wusel-sound",
+ "wusel-ui-s2",
  "zip 2.6.1",
 ]
 
@@ -4439,6 +4445,7 @@ name = "wusel-formats-s2"
 version = "0.3.0"
 dependencies = [
  "png",
+ "serde",
  "thiserror 2.0.21",
 ]
 
@@ -4508,6 +4515,27 @@ dependencies = [
  "bincode",
  "serde-reflection",
  "serde_json",
+]
+
+[[package]]
+name = "wusel-library"
+version = "0.3.0"
+dependencies = [
+ "base64 0.23.1",
+ "flate2",
+ "log",
+ "png",
+ "ring",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+ "ureq",
+ "wusel-catalog",
+ "wusel-formats",
+ "wusel-formats-s2",
+ "wusel-match",
+ "zip 2.6.1",
 ]
 
 [[package]]
@@ -4587,6 +4615,26 @@ dependencies = [
  "serde_json",
  "wusel-share",
  "wusel-stats",
+]
+
+[[package]]
+name = "wusel-play-s2"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "log",
+ "png",
+ "serde",
+ "serde_json",
+ "wgpu",
+ "winit",
+ "wusel-formats-s2",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-looks",
+ "wusel-s2",
+ "wusel-ui-s2",
+ "wusel-view-s2",
 ]
 
 [[package]]
@@ -4676,6 +4724,7 @@ name = "wusel-ui-s2"
 version = "0.3.0"
 dependencies = [
  "anyhow",
+ "serde",
  "wgpu",
  "wusel-formats-s2",
  "wusel-gpu",
