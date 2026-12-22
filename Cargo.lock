@@ -4392,6 +4392,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-formats-s2"
+version = "0.3.0"
+dependencies = [
+ "png",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "wusel-formats-s3"
+version = "0.3.0"
+dependencies = [
+ "png",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "wusel-game"
 version = "0.3.0"
 dependencies = [

@@ -1,0 +1,19 @@
+[package]
+name = "wusel-formats-s3"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Readers for the original Settlers III data file formats"
+
+[features]
+default = ["inspect"]
+# The `s3-inspect` program (needs a PNG writer).
+inspect = ["dep:png"]
+
+[dependencies]
+thiserror.workspace = true
+png = { workspace = true, optional = true }
+
+[[bin]]
+name = "s3-inspect"
+required-features = ["inspect"]

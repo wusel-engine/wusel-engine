@@ -39,3 +39,42 @@ subset of Noto Sans SC, Copyright 2014-2021 Adobe; see
 `assets/fonts/LiberationSans-*.ttf` (the menus' and the interface's text)
 are the Liberation fonts, Copyright 2012 Red Hat, Inc.; see
 `assets/fonts/LICENSE` for the licence.
+
+## Return to the Roots (s25client, libsiedler2) — GPL-2.0-or-later
+
+`crates/wusel-formats-s2` (readers for the Settlers II files and the tables of what is
+where in them) is largely ported from
+libsiedler2, https://github.com/Return-To-The-Roots/libsiedler2 (commit 62d848dfcfc9), and
+s25client, https://github.com/Return-To-The-Roots/s25client (commit ae98f3f488e6),
+Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org), used here under
+version 3 or later of the GNU General Public License (`LICENSE`). Ported files say so in
+their header.
+
+## JSettlers — MIT License
+
+`crates/wusel-formats-s3` (readers for the Settlers III files, the tables of what is where
+in them and `data/movables*.txt`) is largely ported from JSettlers,
+https://github.com/paulwedeck/settlers-remake (commit 6ad8c4230a4a). Ported files say so
+in their header.
+
+    The MIT License (MIT)
+
+    Copyright (c) 2015
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in all
+    copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+    SOFTWARE.
