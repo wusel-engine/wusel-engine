@@ -325,7 +325,8 @@ impl OptKind {
 pub struct Numbers {
     pub tag: String,
     pub stats: Vec<Stat>,
-    pub tribes: Vec<(u8, String)>,
+    /// Their numbers, see [`wusel_match::setup::Tribe`].
+    pub tribes: Vec<u8>,
     /// What a subject is called, by [`Stat::of`], or by `building:Woodcutter`
     /// where a building and a unit have the same name. Without one the name
     /// itself is shown in a readable way.

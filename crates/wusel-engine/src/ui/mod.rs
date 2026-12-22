@@ -12,7 +12,7 @@ mod panels;
 mod saves;
 pub mod script;
 mod sidebars;
-mod tables;
+pub(crate) mod tables;
 mod units;
 mod vehicles;
 

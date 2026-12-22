@@ -315,7 +315,9 @@ impl Setup {
     }
 
     /// Another map: people keep their places as far as there are any, with
-    /// tribe, team and colour.
+    /// tribe, team and colour. Computer players who cannot play it, or whose
+    /// tribe was left to chance and who play another game, make room for one
+    /// of the map's game.
     pub fn set_map(&mut self, map: Map, places: Vec<Option<Tribe>>) {
         self.map = map;
         (self.campaign, self.mission) = (false, None);
@@ -329,14 +331,20 @@ impl Setup {
                 computer: None,
                 closed: false,
             });
-            if p.fixed || fixed.is_some() {
+            if p.fixed || fixed.is_some() || p.tribe.is_some_and(|t| !self.playable().contains(&t.game)) {
                 p.tribe = fixed;
             }
             p.fixed = fixed.is_some();
-            if let (Some(c), Some(tribe)) = (&p.computer, p.tribe)
-                && !ai::get(&c.ai).is_some_and(|a| a.about().plays(tribe))
-            {
-                p.computer = ai::stand_in(tribe);
+            if let Some(old) = &p.computer {
+                let of_map = |t: &Tribe| t.game == self.map.game;
+                let can = ai::find(old).is_some_and(|a| match p.tribe {
+                    Some(tribe) => a.about().plays(tribe),
+                    None => a.about().tribes.iter().any(of_map),
+                });
+                if !can {
+                    let tribe = p.tribe.or_else(|| ai::tribes_of(&[self.map.game]).into_iter().next());
+                    p.computer = tribe.and_then(ai::stand_in).map(|new| as_strong(old, &new));
+                }
             }
             self.places.push(p);
         }
@@ -587,10 +595,8 @@ impl Setup {
         }
         let Some(p) = self.place(player).filter(|_| self.all_tribes(player).iter().any(|t| Some(*t) == tribe)) else { return false };
         let (Some(old), Some(new)) = (&p.computer, tribe.and_then(ai::stand_in)) else { return false };
-        // about as strong as the one before
-        let levels = |c: &Computer| ai::find(c).map_or(1, |a| a.about().levels.len()).max(1);
-        let level = (usize::from(old.level) * levels(&new)).div_ceil(levels(old));
-        self.set_computer(player, Some(Computer::new(&new.ai, level as u8))) && self.set_tribe(player, tribe)
+        let new = as_strong(old, &new);
+        self.set_computer(player, Some(new)) && self.set_tribe(player, tribe)
     }
 
     /// The tribes to choose from for a place, those of the map's game first: a
@@ -924,6 +930,13 @@ fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
         (GameId::S4, 2 | 3) => Africans,
         _ => Romans,
     }
+}
+
+/// `new` at the level that is about as strong as `old`.
+fn as_strong(old: &Computer, new: &Computer) -> Computer {
+    let levels = |c: &Computer| ai::find(c).map_or(1, |a| a.about().levels.len()).max(1);
+    let level = (usize::from(old.level) * levels(new)).div_ceil(levels(old));
+    Computer::new(&new.ai, level as u8)
 }
 
 /// The tribe of Settlers IV that is most like another game's.

@@ -196,24 +196,35 @@ pub fn campaigns(language: Language) -> Vec<Campaign> {
     all
 }
 
-/// The numbers that can be changed.
-pub fn numbers() -> Vec<Numbers> {
-    let Some(folder) = files::folder(GameId::S4) else { return Vec::new() };
-    let rules = match wusel_game::rules::Rules::load(&folder, false) {
-        Ok(r) => r,
-        Err(e) => {
-            log::warn!("no numbers of Settlers IV: {e:#}");
-            return Vec::new();
+/// The numbers that can be changed, of all games that are here.
+pub fn numbers(language: Language) -> Vec<Numbers> {
+    use wusel_match::{Rulebook, stats};
+    let mut book = Rulebook::default();
+    let mut all = Vec::new();
+    // people who have several games most likely want the newest first
+    for game in GameId::ALL.into_iter().rev() {
+        let folders = files::folders(game);
+        let Some(folder) = folders.first() else { continue };
+        if game == GameId::S4 {
+            match wusel_game::rules::Rules::load(folder, false) {
+                Ok(r) => book.s4 = Some(r.into()),
+                Err(e) => log::warn!("no numbers of Settlers IV: {e:#}"),
+            }
         }
-    };
-    vec![Numbers {
-        tag: "s4".into(),
-        stats: wusel_game::numbers::stats(&rules),
-        tribes: (0..5).map(|n| (n, crate::menu::tribe(n.into()))).collect(),
-        titles: Default::default(),
-        fields: Default::default(),
-        helps: Default::default(),
-    }]
+        let stats = stats::stats(game, &book);
+        if stats.is_empty() {
+            continue;
+        }
+        let words = wusel_catalog::numbers::words(game, &stats, &folders, language);
+        let mut titles = words.titles;
+        if game == GameId::S4 {
+            // (its files name them on the buttons of its interface)
+            titles.extend(crate::ui::tables::titles(folder));
+        }
+        let tribes: std::collections::BTreeSet<u8> = stats.iter().filter_map(|s| s.tribe).collect();
+        all.push(Numbers { tag: tag(game).into(), stats, tribes: tribes.into_iter().collect(), titles, fields: words.fields, helps: words.helps });
+    }
+    all
 }
 
 // ---- savegames and replays ----

@@ -217,7 +217,7 @@ impl Home {
             progress: progress(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
             options: gather::options(),
-            numbers: gather::numbers(),
+            numbers: gather::numbers(language),
             generator: generator::world(Default::default()),
             last: None,
             saves: gather::saves(&[]),

@@ -223,7 +223,7 @@ fn built_in() -> Vec<Preset> {
 }
 
 fn numbers(game: GameId, subjects: usize) -> Numbers {
-    let tribes: Vec<(u8, String)> = game.tribes().iter().zip(["Romans", "Vikings", "Mayans", "Trojans"]).map(|(n, t)| (*n, t.into())).collect();
+    let tribes = game.tribes().to_vec();
     const NAMES: [&str; 10] = ["Woodcutter", "Forester", "Sawmill", "Stonecutter", "Fisher", "Hunter", "Watchtower", "Castle", "Smithy", "Mill"];
     let mut stats = Vec::new();
     let mut titles = HashMap::new();
@@ -231,7 +231,7 @@ fn numbers(game: GameId, subjects: usize) -> Numbers {
         let (of, subject) = if n % 3 == 2 { (format!("SETTLER_{n}"), Subject::Unit) } else { (format!("BUILDING_{n}"), Subject::Building) };
         titles.insert(of.clone(), format!("{}{}", NAMES[n % 10], if n < 10 { String::new() } else { format!(" {}", n / 10 + 1) }));
         let mut add = |field: &str, unit: Unit, original: i32, min: i32, max: i32, by_tribe: bool| {
-            let of_tribe: Vec<Option<u8>> = if by_tribe { tribes.iter().map(|t| Some(t.0)).collect() } else { vec![None] };
+            let of_tribe: Vec<Option<u8>> = if by_tribe { tribes.iter().map(|t| Some(*t)).collect() } else { vec![None] };
             for t in of_tribe {
                 let original = original + t.map_or(0, |t| i32::from(t) % 2);
                 stats.push(Stat { name: format!("s{n}.{field}"), old: &[], subject, of: of.clone(), field: field.into(), tribe: t, unit, original, min, max });

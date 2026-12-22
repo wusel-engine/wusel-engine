@@ -182,6 +182,28 @@ fn the_lobby_offers_what_fits() {
     assert_eq!((s.places[0].computer.clone(), s.places[2].computer.clone()), (None, Some(woodman(1))));
 }
 
+/// Nobody sits there who cannot play: a computer player follows the map into
+/// another game.
+#[test]
+fn a_map_of_another_game() {
+    register();
+    let map = |game| Map { game, name: "Test".into(), checksum: 0 };
+    let mut s = Setup::new(map(GameId::S4), vec![None; 3], "Host", vec![GameId::S4, GameId::S2]);
+    let own = |level| Some(Computer::new(ai::S4_OWN, level));
+    assert!(s.set_computer(2, own(1)) && s.set_computer(3, own(3)));
+    s.set_map(map(GameId::S2), vec![None; 3]);
+    let levels = |s: &Setup| s.places.iter().map(|p| p.computer.as_ref().map(|c| (c.ai.clone(), c.level))).collect::<Vec<_>>();
+    let seat = |ai: &str, level| Some((ai.to_string(), level));
+    assert_eq!(levels(&s), [None, seat("woodman", 1), seat("woodman", 3)], "about as strong");
+    // both could play on this map, but nobody asked for a mixed match ...
+    assert!(s.set_tribe(3, Some(tribe(1))));
+    s.set_map(map(GameId::S4), vec![None; 3]);
+    // ... except on the last place
+    assert_eq!(levels(&s), [None, seat(ai::S4_OWN, 1), seat("woodman", 3)]);
+    s.set_map(map(GameId::S3), vec![None; 3]);
+    assert_eq!((levels(&s), s.places[2].tribe), (vec![None; 3], None), "nobody here plays that game");
+}
+
 #[test]
 fn seats_as_text() {
     register();

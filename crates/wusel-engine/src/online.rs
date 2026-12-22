@@ -316,7 +316,9 @@ impl HostMap {
             }
         }
         if !setup.campaign {
-            setup.set_changes(self.game(), crate::options::numbers(self.game()));
+            for &game in self.game().guests() {
+                setup.set_changes(game, crate::options::numbers(game));
+            }
         }
         Ok(setup)
     }

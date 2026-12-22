@@ -898,20 +898,14 @@ impl Viewer {
     }
 }
 
-/// `YYYY-MM-DD HH:MM` (UTC) of a Unix time.
+/// `YYYY-MM-DD HH:MM` of a Unix time, where the player lives.
 pub fn date(t: i64) -> String {
-    let (days, secs) = (t.div_euclid(86400), t.rem_euclid(86400));
-    // civil from days (Howard Hinnant's algorithm)
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + if m <= 2 { 1 } else { 0 };
-    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}", secs / 3600, secs / 60 % 60)
+    date_in(t, jiff::tz::TimeZone::system())
+}
+
+fn date_in(t: i64, zone: jiff::tz::TimeZone) -> String {
+    let time = jiff::Timestamp::from_second(t).unwrap_or_default().to_zoned_datetime(zone);
+    time.strftime("%Y-%m-%d %H:%M").to_string()
 }
 
 /// `m:ss` or `h:mm:ss`.
@@ -935,7 +929,7 @@ mod tests {
         assert_eq!(slug("Römer & Co"), "R-mer---Co");
         assert_eq!(clock(3725), "1:02:05");
         assert_eq!(clock(65), "1:05");
-        assert_eq!(date(1763550000), "2025-11-19 11:00");
+        assert_eq!(date_in(1763550000, jiff::tz::TimeZone::UTC), "2025-11-19 11:00");
     }
 
     /// Record a game with commands, play it back: the same state, tick for tick.

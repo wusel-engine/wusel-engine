@@ -315,6 +315,34 @@ pub fn jobs_of_tooltip(name: &str, names: &wusel_formats::gamedata::Names) -> Op
     Some(settler_types(list, names))
 }
 
+/// What the game's texts call its buildings, settlers and goods, by their
+/// symbolic names. Buttons that differ from tribe to tribe give one name with
+/// all their words.
+pub fn titles(game_dir: &std::path::Path) -> std::collections::HashMap<String, String> {
+    let (texts, names) = crate::settings::load_texts(game_dir);
+    let mut found: std::collections::HashMap<String, Vec<String>> = Default::default();
+    let Some(texts) = texts else { return Default::default() };
+    for (id, name) in names.iter().enumerate() {
+        let text = texts.get(id).trim();
+        if text.is_empty() || text.starts_with('<') {
+            continue;
+        }
+        let listed = |prefixes: &[&str], kind: &str, all: &[(&str, &[&str])]| -> Vec<String> {
+            let list = abbr(name, prefixes).and_then(|a| all.iter().find(|(x, _)| *x == a)).map_or(&[][..], |l| l.1);
+            list.iter().map(|n| format!("{kind}_{n}")).collect()
+        };
+        let good = abbr(name, GOOD_PREFIXES).and_then(|a| GOOD_ABBR.iter().find(|(x, _)| *x == a)).map(|g| format!("GOOD_{}", g.1));
+        let of = [listed(&["GUI_BB_"], "BUILDING", BUILD_BUTTONS), listed(&["GUI_JOB_", "AO_GUI_JOB_"], "SETTLER", JOB_ABBR)].concat();
+        for key in of.into_iter().chain(good) {
+            let words = found.entry(key).or_default();
+            if !words.iter().any(|w| w == text) {
+                words.push(text.to_string());
+            }
+        }
+    }
+    found.into_iter().map(|(key, words)| (key, words.join(" / "))).collect()
+}
+
 pub fn settler_types(list: &[&str], names: &wusel_formats::gamedata::Names) -> Vec<u16> {
     list.iter()
         .map(|s| names.g(&format!("SETTLER_{s}")))

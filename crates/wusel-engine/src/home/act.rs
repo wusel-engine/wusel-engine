@@ -498,7 +498,7 @@ impl Home {
     fn games_changed(&mut self) {
         let language = gather::language();
         let w = &mut self.menu.world;
-        (w.language, w.games, w.campaigns, w.numbers) = (language, gather::games(), gather::campaigns(language), gather::numbers());
+        (w.language, w.games, w.campaigns, w.numbers) = (language, gather::games(), gather::campaigns(language), gather::numbers(language));
         (w.maps, w.maps_done) = (Vec::new(), false);
         self.maps = wusel_catalog::MapList::start(super::maps_to_read());
         self.games_for_maps();
@@ -542,7 +542,9 @@ impl Home {
         if self.menu.world.machine == 0
             && let Some(s) = self.menu.world.setup.as_mut().filter(|s| !s.campaign)
         {
-            s.set_changes(game, options::numbers(game));
+            for &game in game.guests() {
+                s.set_changes(game, options::numbers(game));
+            }
             if let Some(Room::Host { lobby, .. }) = &mut self.rooms.room {
                 let s = s.clone();
                 lobby.change(|l| *l = s);

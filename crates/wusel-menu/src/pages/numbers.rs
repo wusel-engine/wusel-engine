@@ -129,7 +129,11 @@ impl Menu {
 
     /// The tribe that is chosen.
     fn tribe_chosen(&self, n: &Numbers) -> Option<u8> {
-        self.at.numbers.tribe.checked_sub(1).and_then(|t| n.tribes.get(t)).map(|t| t.0)
+        self.at.numbers.tribe.checked_sub(1).and_then(|t| n.tribes.get(t)).copied()
+    }
+
+    fn name_in(&self, n: &Numbers, tribe: u8) -> String {
+        self.t(&format!("tribe-{}-{tribe}", n.tag))
     }
 
     fn row_of(s: &Stat) -> String {
@@ -194,7 +198,7 @@ impl Menu {
                 Value::Slider { v: v as f32 / per, from: from as f32 / per, to: to as f32 / per, step: step as f32 / per, unit: unit.into() }
             }
         };
-        let of_tribe = |t: Option<u8>| t.and_then(|t| n.tribes.iter().find(|x| x.0 == t)).map_or(String::new(), |t| t.1.clone());
+        let of_tribe = |t: Option<u8>| t.map_or(String::new(), |t| self.name_in(n, t));
         let same = l.stats.iter().all(|x| x.original == s.original);
         let original = if same {
             self.number_text(s, s.original)
@@ -252,7 +256,7 @@ impl Menu {
         }
         if n.tribes.len() > 1 {
             // a line that opens, not all names next to each other
-            let names = std::iter::once(self.t("all-tribes")).chain(n.tribes.iter().map(|t| t.1.clone())).map(Into::into).collect();
+            let names = std::iter::once(self.t("all-tribes")).chain(n.tribes.iter().map(|t| self.name_in(n, *t))).map(Into::into).collect();
             let value = Value::Choice { names, at: shown.tribe };
             let entry = Entry::new(self.id("tribe"), &self.t("col-tribe"), &self.t("numbers-tribe-help"), value);
             p = p.with("tribe", Body::Options(vec![entry].into()));
