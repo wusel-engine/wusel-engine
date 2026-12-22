@@ -42,7 +42,7 @@ pub mod units;
 pub mod worker;
 
 use crate::arena::MovableId;
-use crate::geo::{Dir, Pos};
+use crate::geo::{Dir, Pos, rings};
 use crate::ground::Standing;
 use crate::kinds::{Action, Good, MovableKind};
 use crate::magic::Influences;
@@ -260,9 +260,29 @@ impl World<'_> {
     fn enter_map(&mut self, id: MovableId) {
         let Some(m) = self.s.movables.get_mut(id) else { return };
         m.turn += 1;
-        let (pos, turn) = (m.pos, m.turn);
-        self.stand(id, pos, true);
+        let turn = m.turn;
+        self.appear(id);
         self.s.timer.add(Task::Movable(id, turn), PERIOD);
+    }
+
+    /// The movable comes out of nowhere or out of a house. If somebody else
+    /// stands there, it stands next to them.
+    fn appear(&mut self, id: MovableId) {
+        const FARTHEST: i32 = 100;
+        let Some(m) = self.s.movables.get(id) else { return };
+        let (pos, who) = (m.pos, m.walker());
+        let is_taken = |p: Pos| !matches!(self.g.standing(p), Standing::Nobody) && self.g.standing(p) != Standing::Own(id);
+        let mut place = pos;
+        if is_taken(pos) {
+            let is_free = |p: &Pos| self.g.inside(*p) && !is_taken(*p) && !who.is_blocked(&*self.g, *p);
+            let near = rings(pos, 1, FARTHEST).find(|p| is_free(p) && self.g.connected(pos, *p, who.ship));
+            // the house stands on the old land of somebody who has lost it
+            place = near.or_else(|| rings(pos, 1, FARTHEST).find(is_free)).unwrap_or(pos);
+        }
+        if let Some(m) = self.s.movables.get_mut(id).filter(|_| place != pos) {
+            (m.pos, m.path) = (place, None);
+        }
+        self.stand(id, place, true);
     }
 
     /// The movable takes up another profession. It keeps its number.
@@ -355,7 +375,7 @@ impl World<'_> {
         }
         m.visible = visible;
         let pos = m.pos;
-        if visible { self.stand(id, pos, true) } else { self.unstand(id, pos) }
+        if visible { self.appear(id) } else { self.unstand(id, pos) }
     }
 
     pub fn movable_at(&self, p: Pos) -> Option<&Movable> {

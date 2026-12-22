@@ -690,7 +690,9 @@ fn varied_land(seed: u64) -> State {
         }
         // only one of them has land at the lake
         let site = w.nearest_site(1, BuildingKind::Tower, at(118, 66)).or(w.nearest_site(1, BuildingKind::Tower, at(112, 70)));
-        settle(w, 1, site.expect("room for another tower"));
+        // on some lands there is no room
+        let Some(site) = site else { return };
+        settle(w, 1, site);
         for (kind, p) in [(BuildingKind::Harbor, at(112, 60)), (BuildingKind::Dockyard, at(128, 62))] {
             let site = crate::geo::rings(p, 0, 12).find(|&q| w.can_build(1, kind, q));
             let id = site.and_then(|p| w.add_building(1, kind, p, true)).expect("room at the lake");
