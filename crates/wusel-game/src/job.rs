@@ -622,7 +622,7 @@ impl Game {
         }
     }
 
-    fn job_failed(&mut self, id: Id, run: &JobRun) {
+    pub(crate) fn job_failed(&mut self, id: Id, run: &JobRun) {
         if let (Some(t), true) = (run.target, run.reserved) {
             self.release_work_cell(t);
         }

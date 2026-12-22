@@ -896,6 +896,49 @@ impl Game {
         }
     }
 
+    /// A site that is stopped lets everybody go who works for it or brings it something;
+    /// what has been levelled, built and brought stays.
+    pub(crate) fn stop_site(&mut self, id: Id) {
+        let Some(site) = self.entities.building_mut(id).and_then(|b| {
+            b.priority &= b.site.is_none();
+            b.site.as_mut()
+        }) else {
+            return;
+        };
+        let diggers = std::mem::take(&mut site.diggers);
+        let builders = std::mem::take(&mut site.builders);
+        let (dig, piles) = (site.dig.clone(), site.piles);
+        for (c, _) in dig {
+            let i = self.world.idx(c);
+            self.world.flags[i] &= !flag::WORK;
+        }
+        for d in diggers {
+            self.release_settler(d);
+        }
+        for (_, b) in builders {
+            let worked = matches!(self.entities.settler(b).map(|s| &s.activity), Some(Activity::Build { until, .. }) if *until != 0);
+            self.release_settler(b);
+            if worked {
+                self.builder_rest(b);
+            }
+        }
+        let bringing: Vec<(Id, crate::entity::JobRun)> = self
+            .entities
+            .iter()
+            .filter(|e| e.alive)
+            .filter_map(|e| match &e.kind {
+                Kind::Settler(s) => match &s.activity {
+                    Activity::Job(run) if run.return_to.is_some() && run.dest != 0 && piles.contains(&run.dest) => Some((e.id, run.clone())),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        for (carrier, run) in bringing {
+            self.job_failed(carrier, &run);
+        }
+    }
+
     pub fn demolish(&mut self, id: Id, by_player: bool) {
         let Some(e) = self.entities.get(id) else {
             return;

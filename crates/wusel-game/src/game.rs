@@ -808,6 +808,7 @@ impl Game {
                     for r in &mut self.requests {
                         r.retain(|&b| b != id);
                     }
+                    self.stop_site(id);
                 }
             }
             Command::WantSpecialists {

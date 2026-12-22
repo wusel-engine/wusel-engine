@@ -1160,3 +1160,40 @@ fn startup_diggers_and_builders_are_the_last_placed_carriers() {
         assert!(last.contains(c), "converted {converting:?}, last placed carriers {last:?}");
     }
 }
+
+/// Whoever works at a site goes when it is stopped, whatever is on its way there is left to
+/// others, and it goes on where it was.
+#[test]
+fn a_stopped_site_lets_its_people_go() {
+    let Some(mut g) = game("Map/Multiplayer/Arena.map") else { return };
+    let t = bt("SAWMILL");
+    let start = g.players[0].start;
+    let at = Spiral::get().up_to(40).iter().map(|e| start.offset(e.dx as i32, e.dy as i32)).find(|&p| g.check_build(1, t, p).is_some()).unwrap();
+    cmd(&mut g, Command::Build { player: 1, btype: t, at });
+    let id = g.world.map_obj[g.world.idx(at)];
+    let site = |g: &Game| g.entities.building(id).unwrap().site.clone();
+    let coming = |g: &Game| site(g).unwrap().piles.iter().filter_map(|p| g.entities.pile(*p)).map(|p| u32::from(p.coming)).sum::<u32>();
+    let at_work = |g: &Game| {
+        let of_site = |a: &wusel_game::entity::Activity| {
+            use wusel_game::entity::Activity::{Build, Dig};
+            matches!(a, Dig { site, .. } | Build { site, .. } if *site == id)
+        };
+        g.entities.iter().filter(|e| e.alive && matches!(&e.kind, Kind::Settler(s) if of_site(&s.activity))).count()
+    };
+    let stops = |g: &mut Game, what: &str| {
+        assert!(at_work(g) > 0, "nobody works: {what}");
+        let done = site(g).unwrap();
+        cmd(g, Command::SetWorking { id, on: false });
+        let s = site(g).unwrap();
+        assert_eq!((s.diggers.len(), s.builders.len(), at_work(g), coming(g)), (0, 0, 0, 0), "{what}");
+        run(g, 700);
+        let s = site(g).unwrap();
+        assert_eq!((s.level_left, s.work_done, at_work(g)), (done.level_left, done.work_done, 0), "{what}");
+        cmd(g, Command::SetWorking { id, on: true });
+    };
+    run_until(&mut g, 4000, |g| site(g).is_some_and(|s| s.diggers.len() > 1 && coming(g) > 0)).expect("diggers and goods");
+    stops(&mut g, "while the ground is levelled");
+    run_until(&mut g, 9000, |g| site(g).is_some_and(|s| !s.builders.is_empty() && s.work_done > 0)).expect("builders");
+    stops(&mut g, "while it is built");
+    run_until(&mut g, 9000, |g| site(g).is_none()).expect("it is finished after all");
+}
