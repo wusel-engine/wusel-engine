@@ -10,10 +10,10 @@ use wusel_s2::State;
 use wusel_s2::commands::Command;
 use wusel_s2::data::{BuildingType, Good, Job, Nation, Quality};
 use wusel_s2::geometry::{Dir, Pt};
-use wusel_s2::notes::Note;
+use wusel_s2::notes::{Message, Note};
 use wusel_s2::object::{Blocking, Kind};
-use wusel_s2::opening::{Economy, build_near_headquarters};
-use wusel_s2::settings::{Control, Exploration, PlayerSetup, Settings};
+use wusel_s2::opening::{Economy, Invasion, build_near_headquarters};
+use wusel_s2::settings::{Control, Exploration, Objective, PlayerSetup, Settings};
 
 fn roots() -> Vec<PathBuf> {
     let Some(var) = std::env::var_os("WUSEL_DATA_S2") else {
@@ -21,6 +21,18 @@ fn roots() -> Vec<PathBuf> {
         return Vec::new();
     };
     std::env::split_paths(&var).collect()
+}
+
+/// One of the maps by its place in the game's folder. The editions name some of them
+/// differently.
+fn map(names: &[&str]) -> Option<Map> {
+    let roots = roots();
+    let mut paths = roots.iter().flat_map(|root| names.iter().map(|name| wusel_formats_s2::resolve(root, name)));
+    let path = paths.find(|path| path.is_file());
+    if path.is_none() {
+        eprintln!("skipped: no {names:?}");
+    }
+    path.map(|path| Map::open(&path).expect("a map of the game"))
 }
 
 fn find_maps(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -168,8 +180,7 @@ fn quality_is_the_same_as_in_the_original() {
 /// roads, and two runs are the same to the last bit.
 #[test]
 fn an_opening_runs_twice_the_same() {
-    let Some(root) = roots().into_iter().next() else { return };
-    let map = Map::open(&wusel_formats_s2::resolve(&root, "DATA/MAPS/MISS200.WLD")).unwrap();
+    let Some(map) = map(&["DATA/MAPS/MISS200.WLD"]) else { return };
     let order = [
         BuildingType::Woodcutter,
         BuildingType::Forester,
@@ -241,11 +252,7 @@ fn economy(map: &Map, reload: Option<u32>) -> (Vec<u64>, Vec<Vec<Good>>) {
 
 #[test]
 fn an_economy_makes_everything() {
-    // the German editions name it differently
-    let places = ["DATA/MAPS3/AKARTE07.WLD", "DATA/MAPS3/OMAP07.WLD"];
-    let mut paths = roots().into_iter().flat_map(|root| places.map(|p| wusel_formats_s2::resolve(&root, p)));
-    let Some(path) = paths.find(|p| p.is_file()) else { return };
-    let map = &Map::open(&path).unwrap();
+    let Some(map) = &map(&["DATA/MAPS3/AKARTE07.WLD", "DATA/MAPS3/OMAP07.WLD"]) else { return };
     let [first, second, reloaded] = std::thread::scope(|scope| {
         [None, None, Some(7001)].map(|n| scope.spawn(move || economy(map, n))).map(|run| run.join().unwrap())
     });
@@ -270,6 +277,82 @@ fn an_economy_makes_everything() {
     ] {
         assert!(count(&made, good) >= least, "{} {good:?}", count(&made, good));
     }
+}
+
+/// What came of a war.
+#[derive(Debug, Default, PartialEq)]
+struct War {
+    hashes: Vec<u64>,
+    fights: usize,
+    /// By player.
+    captured: [u32; 2],
+    defeated: Option<u8>,
+    won: u32,
+    frames: u32,
+}
+
+/// Two players with full stores build towards each other and attack until one has nothing
+/// left. `reload`: saved and loaded again every now and then, above all during fights.
+fn war(map: &Map, reload: bool) -> War {
+    let players = [Nation::Romans, Nation::Vikings].map(PlayerSetup::human);
+    let settings = Settings { objective: Objective::TotalDomination, ..Settings::default() };
+    let mut state = State::from_map(map, &players, settings).unwrap();
+    // The first has more and better soldiers.
+    for (player, soldiers) in [[60, 30, 20], [50, 15, 0]].into_iter().enumerate() {
+        let hq = state.building_at(state.players[player].hq.unwrap()).unwrap();
+        let ranks = [Job::Private, Job::Sergeant, Job::General];
+        let people: Vec<_> = ranks.into_iter().zip(soldiers).chain([(Job::Builder, 5), (Job::Helper, 50)]).collect();
+        state.add_to_stock(hq, &[(Good::Boards, 200), (Good::Stones, 200), (Good::Coins, 20)], &people);
+    }
+    let sides = [Invasion { player: 0, enemy: 1 }, Invasion { player: 1, enemy: 0 }];
+    let mut war = War::default();
+    let mut known = std::collections::BTreeSet::new();
+    let mut in_fights = 0;
+    while war.won == 0 && state.now() < 100_000 {
+        state.step();
+        let frame = state.now();
+        for note in state.take_notes() {
+            match note {
+                Note::Message { player, message: Message::Captured(_), .. } => war.captured[usize::from(player)] += 1,
+                Note::Defeated { player } => war.defeated = Some(player),
+                Note::Won { players } => war.won = players,
+                _ => {}
+            }
+        }
+        let fighting = |state: &State| state.objects().any(|(_, o)| matches!(o.kind, Kind::Fight(_)));
+        known.extend(state.objects().filter(|(_, o)| matches!(o.kind, Kind::Fight(_))).map(|(id, _)| id));
+        if frame % 200 == 0 {
+            for side in sides {
+                side.go_on(&mut state);
+            }
+            sound(&state, "the war");
+        }
+        if frame % 1000 == 0 {
+            war.hashes.push(state.hash());
+        }
+        if reload && (frame % 1009 == 0 || frame % 97 == 0 && fighting(&state)) {
+            in_fights += u32::from(fighting(&state));
+            state = State::load(&state.save().unwrap()).unwrap();
+        }
+    }
+    sound(&state, "after the war");
+    war.fights = known.len();
+    war.frames = state.now();
+    println!("{} fights, {:?} captured, {} frames, loaded in {in_fights} fights", war.fights, war.captured, war.frames);
+    assert!(!reload || in_fights >= 20);
+    war
+}
+
+#[test]
+fn a_war_has_a_winner() {
+    let Some(map) = &map(&["DATA/MAPS4/KARTE02.WLD", "DATA/MAPS4/MAP02.WLD"]) else { return };
+    let [first, second, reloaded] = std::thread::scope(|scope| {
+        [false, false, true].map(|reload| scope.spawn(move || war(map, reload))).map(|run| run.join().unwrap())
+    });
+    assert_eq!(first, second, "two runs");
+    assert_eq!(first, reloaded, "saved and loaded on the way");
+    assert_eq!((first.defeated, first.won), (Some(1), 1), "{first:?}");
+    assert!(first.fights >= 20 && first.captured[0] >= 2, "{first:?}");
 }
 
 /// Saving and loading in the middle does not change what comes.

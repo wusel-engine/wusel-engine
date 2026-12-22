@@ -224,7 +224,7 @@ impl State {
         self.update_quality_around(p);
     }
 
-    /// Could people walk from one node to another if nothing stood in the way?
+    /// Could people walk from one node to another if only rocks stood in the way?
     pub fn land_connects(&mut self, from: Pt, to: Pt, max: u32) -> bool {
         let mut finder: FreeFinder = std::mem::take(&mut self.finder.free);
         let found = finder.land_connects(self, from, to, max);

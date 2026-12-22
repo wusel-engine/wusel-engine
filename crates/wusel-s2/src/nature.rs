@@ -285,6 +285,11 @@ impl State {
 
     // Granite
 
+    /// `kind` is one of the two looks, `size` 0 to 5.
+    pub fn place_granite(&mut self, p: Pt, kind: u8, size: u8) -> ObjId {
+        self.place(p, Kind::Granite(Granite { kind, size }))
+    }
+
     /// Breaks a block off; what to do with the last one is up to the caller.
     pub fn hew_granite(&mut self, id: ObjId) {
         if let Kind::Granite(granite) = &mut self.get_mut(id).kind {

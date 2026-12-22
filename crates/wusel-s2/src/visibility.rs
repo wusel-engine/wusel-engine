@@ -8,7 +8,7 @@
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, HARBOR_RADIUS, Nation, SIGHT_LOOKOUT_TOWER, SIGHT_MILITARY, SIGHT_SCOUT};
+use crate::data::{BuildingType, HARBOR_RADIUS, Nation, SIGHT_LOOKOUT_TOWER, SIGHT_MILITARY, SIGHT_SCOUT, SIGHT_SOLDIER};
 use crate::flags::FlagLook;
 use crate::geometry::{Dir, Pt};
 use crate::object::Kind;
@@ -171,15 +171,16 @@ impl State {
     /// Is there a scout or a soldier on `p` who sees `distance` nodes far?
     fn scouted_from(&self, p: Pt, player: u8, distance: u32) -> bool {
         self.world.figures(p).iter().any(|&id| match &self.get(id).kind {
-            Kind::Figure(f) => f.player == player && f.sight() > 0 && distance <= f.sight(),
-            // Part 2b: fights with a soldier of the player, up to SIGHT_SOLDIER.
+            Kind::Figure(f) => f.player == player && f.scouts() && distance <= f.sight(),
+            Kind::Fight(fight) => distance <= SIGHT_SOLDIER && self.fights_here(fight, player),
             _ => false,
         })
     }
 
-    /// Part 2c: ships see SIGHT_SHIP far, on an expedition SIGHT_EXPLORATION_SHIP.
-    fn seen_by_ship(&self, _p: Pt, _player: u8) -> bool {
-        false
+    fn seen_by_ship(&self, p: Pt, player: u8) -> bool {
+        let size = self.world.size();
+        let ships = &self.players[usize::from(player)].ships;
+        ships.iter().any(|&ship| size.distance(p, self.pos(ship)) <= self.ship(ship).sight())
     }
 
     /// Someone who sees `radius` nodes far has made a step in direction `dir` and now stands

@@ -67,7 +67,7 @@ fn run(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
         size.w,
         size.h,
         players.len(),
-        state.world.seas.count(),
+        state.world.seas.harbors.len(),
         begin.elapsed().as_millis()
     );
     let mut economies: Vec<Economy> = (0..players.len() as u8).map(Economy::new).collect();

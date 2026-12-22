@@ -12,7 +12,6 @@ use crate::animals::AnimalState;
 use crate::arena::ObjId;
 use crate::data::Good;
 use crate::geometry::{Dir, Pt};
-use crate::notes::Note;
 use crate::object::Kind;
 
 /// How far around the house they look for animals, and how long the way there may be.
@@ -44,7 +43,7 @@ impl State {
                     self.follow_animal(id, building, animal, WorkState::Chasing);
                 }
                 None => {
-                    self.note(Note::NothingToDo { building });
+                    self.nothing_to_do(building);
                     self.pause_again(id, building);
                 }
             },
@@ -190,16 +189,23 @@ impl State {
     /// One of the animals around that will do and can be reached.
     fn choose_animal(&mut self, id: ObjId, will_do: fn(&Self, ObjId) -> bool) -> Option<ObjId> {
         let pos = self.pos(id);
-        let mut found = Vec::new();
-        for p in std::iter::once(pos).chain(self.world.size().around(pos, ANIMAL_RADIUS)) {
-            // Only the first on each node is looked at.
-            let is_animal = |&&f: &&ObjId| matches!(self.get(f).kind, Kind::Animal(_));
-            let Some(&animal) = self.world.figures(p).iter().find(is_animal) else { continue };
-            if will_do(self, animal) && (p == pos || self.way_on_foot(pos, p, FAR, false).is_some()) {
-                found.push(animal);
-            }
-        }
+        let mut found: Vec<ObjId> = self.animals_near(pos, will_do).collect();
+        found.retain(|&animal| {
+            let p = self.pos(animal);
+            p == pos || self.way_on_foot(pos, p, FAR, false).is_some()
+        });
         if found.is_empty() { None } else { Some(found[self.rng.rand(found.len() as u32) as usize]) }
+    }
+
+    pub(super) fn animals_near(
+        &self,
+        at: Pt,
+        will_do: fn(&Self, ObjId) -> bool,
+    ) -> impl Iterator<Item = ObjId> + '_ {
+        let nodes = std::iter::once(at).chain(self.world.size().around(at, ANIMAL_RADIUS));
+        // Only the first on each node is looked at.
+        let first = |p| self.world.figures(p).iter().find(|&&f| matches!(self.get(f).kind, Kind::Animal(_)));
+        nodes.filter_map(first).copied().filter(move |&animal| will_do(self, animal))
     }
 
     fn follow_animal(&mut self, id: ObjId, building: ObjId, animal: ObjId, state: WorkState) {

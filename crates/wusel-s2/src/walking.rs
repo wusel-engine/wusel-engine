@@ -19,6 +19,7 @@ impl Object {
         match &self.kind {
             Kind::Figure(f) => Some(&f.walk),
             Kind::Animal(a) => Some(&a.walk),
+            Kind::Ship(s) => Some(&s.walk),
             _ => None,
         }
     }
