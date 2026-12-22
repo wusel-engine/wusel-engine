@@ -77,6 +77,7 @@
 //! | `people` | `people`, `act`, `help` | `people` (People, id `seats`), rows `seat:<n>`, 12 of them, with `color:<n>`, `tribe:<n>`, `team:<n>`, `ready:<seat>`; the number is the place in the match. `act`: `begin`, `leave` |
 //! | `editor` | `main`, `list`, `story`, `act`, `help` | `main`: `new-map`, `generator`, `maps`. `list`: `recent:<path>`. `act`: `open` |
 //! | `new-map` | `main` (Options), `act`, `help`; `story` if there is no game to make a map for | `main`: `new-game`, `new-width`, `new-height`, `new-players`, `new-ground`. `act`: `create` |
+//! | `land` | `tools`, `drawer`, `kind`, `set`, `act`, `quick`, `mini`, `size`, `say`, `wheel` | comes from outside: bars over the land of the map editor, see [`land`]. A skin that has none of its own answers `None` |
 //! | `honours` | `list`, `story` | `list`: `honour:<id>`, `progress`, `sign: Check` |
 //! | `credits` | `list`, `story`, `act` | `list`: `credit:<n>`. `act`: `page` (its page in the browser) |
 //! | `news` | `story`, `act` | `act`: `restart`, `later`, or `ok` |
@@ -112,6 +113,7 @@
 //! See [`Menu`].
 #![forbid(unsafe_code)]
 
+pub mod land;
 mod menu;
 mod out;
 mod pages;

@@ -1,0 +1,499 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The tool in somebody's hand: what is chosen in the bar and its settings.
+
+use crate::look::{self, Stock};
+use std::rc::Rc;
+use wusel_map::{
+    brush::{Brush, Edge, MAX_RADIUS, Shape},
+    doc::{Document, Game, Resource, ThingKind},
+    rings::Grow,
+    select::What,
+    tools::{Amount, Tool, height_limits, most},
+};
+use wusel_ui::node::Sign;
+
+/// The tools of the bar. The numbers 1 to 8 choose them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kit {
+    Ground,
+    Height,
+    Nature,
+    Resources,
+    Starts,
+    Things,
+    Areas,
+    Select,
+}
+
+impl Kit {
+    pub const ALL: [Kit; 8] = [Kit::Ground, Kit::Height, Kit::Nature, Kit::Resources, Kit::Starts, Kit::Things, Kit::Areas, Kit::Select];
+
+    /// For texts: `map-tool-<key>`.
+    pub fn key(self) -> &'static str {
+        ["ground", "height", "nature", "resources", "starts", "things", "areas", "select"][self as usize]
+    }
+
+    pub fn sign(self) -> Sign {
+        [Sign::Brush, Sign::Mountain, Sign::Tree, Sign::Gem, Sign::Flag, Sign::House, Sign::Area, Sign::Frame][self as usize]
+    }
+
+    /// The tools a map of this game has a use for.
+    pub fn of(game: Game) -> Vec<Kit> {
+        Kit::ALL.into_iter().filter(|k| *k != Kit::Things || matches!(game, Game::S3 | Game::S4)).collect()
+    }
+
+    /// It works with a brush that has a size.
+    pub fn has_brush(self) -> bool {
+        !matches!(self, Kit::Starts | Kit::Select)
+    }
+}
+
+/// What a tool for heights does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heights {
+    Raise,
+    Level,
+    Flatten,
+    Smooth,
+    Rough,
+    Site,
+}
+
+pub const HEIGHTS: [Heights; 6] = [Heights::Raise, Heights::Level, Heights::Smooth, Heights::Flatten, Heights::Rough, Heights::Site];
+
+/// What a tool for areas does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Areas {
+    Owner,
+    Dark,
+    Harbour,
+    Animals,
+}
+
+pub fn areas(game: Game) -> &'static [Areas] {
+    match game {
+        Game::S2 | Game::Widelands => &[Areas::Animals, Areas::Harbour],
+        Game::S4 => &[Areas::Owner, Areas::Dark],
+        _ => &[Areas::Owner],
+    }
+}
+
+/// One line of the panel beside the tools. Its texts are `map-<key>`, `map-<key>-help` and for a
+/// choice `map-<key>-<option>`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Setting {
+    pub key: &'static str,
+    pub value: Value,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Value {
+    Switch(bool),
+    Choice(Vec<&'static str>, usize),
+    /// Value, from, to, step, unit.
+    Slider(i32, i32, i32, i32, &'static str),
+}
+
+pub struct Hand {
+    pub kit: Kit,
+    /// By tool: each remembers its own.
+    pub brushes: [Brush; 8],
+    /// Terrains with their shares, the first is the one chosen last.
+    pub ground: Vec<(u16, u32)>,
+    pub grow: Grow,
+    /// Several grounds or things at once: choosing one adds it, or takes it away again.
+    pub mixing: bool,
+    /// The whole area of the same ground instead of what is under the brush.
+    pub flood: bool,
+    pub heights: Heights,
+    pub step: i32,
+    pub level: i32,
+    /// "Level" takes the height where the stroke begins.
+    pub from_start: bool,
+    /// Stocks with their shares.
+    pub nature: Vec<(Rc<Stock>, u32)>,
+    pub spacing: u8,
+    pub fitting: bool,
+    pub replace: bool,
+    pub resource: Resource,
+    pub amount: i32,
+    pub add: bool,
+    /// From 0.
+    pub player: usize,
+    pub kind: usize,
+    /// By kind: `s4:bakery`.
+    pub things: [String; 4],
+    pub count: u8,
+    pub areas: Areas,
+    /// Whose land and whose things, from 1; 0 nobody.
+    pub owner: u8,
+    /// From 1.
+    pub animal: u8,
+    pub what: What,
+    pub turns: u8,
+    pub mirrored: bool,
+    /// Heights of what is put down follow the ground there.
+    pub follow: bool,
+}
+
+const SHAPES: [(Shape, &str); 3] = [(Shape::Circle, "circle"), (Shape::Hexagon, "hexagon"), (Shape::Square, "square")];
+const EDGES: [(Edge, &str); 3] = [(Edge::Sharp, "sharp"), (Edge::Ragged, "ragged"), (Edge::Fuzzy, "fuzzy")];
+const GROWS: [(Grow, &str); 3] = [(Grow::Auto, "auto"), (Grow::Inside, "inside"), (Grow::Outside, "outside")];
+
+fn at<T: PartialEq + Copy>(list: &[(T, &'static str)], v: T) -> Value {
+    Value::Choice(list.iter().map(|x| x.1).collect(), list.iter().position(|x| x.0 == v).unwrap_or(0))
+}
+
+/// The slider goes to here; larger brushes with the keys.
+const USUAL_RADIUS: i32 = 40;
+
+impl Hand {
+    pub fn new(doc: &Document) -> Hand {
+        let brush = |r: u16, edge: Edge, density: u8| Brush { radius: r, edge, density, ..Brush::default() };
+        let mut hand = Hand {
+            kit: Kit::Ground,
+            brushes: [
+                brush(3, Edge::Ragged, 100),
+                brush(4, Edge::Sharp, 100),
+                brush(4, Edge::Sharp, 40),
+                brush(3, Edge::Sharp, 100),
+                brush(0, Edge::Sharp, 100),
+                brush(0, Edge::Sharp, 100),
+                brush(4, Edge::Sharp, 100),
+                brush(0, Edge::Sharp, 100),
+            ],
+            ground: Vec::new(),
+            grow: Grow::Auto,
+            mixing: false,
+            flood: false,
+            heights: Heights::Raise,
+            step: 2,
+            level: 20,
+            from_start: true,
+            nature: Vec::new(),
+            spacing: 2,
+            fitting: true,
+            replace: false,
+            resource: Resource::Coal,
+            amount: 8,
+            add: false,
+            player: 0,
+            kind: 0,
+            things: Default::default(),
+            count: 1,
+            areas: Areas::Owner,
+            owner: 1,
+            animal: 1,
+            what: What::ALL,
+            turns: 0,
+            mirrored: false,
+            follow: true,
+        };
+        hand.fit(doc);
+        hand
+    }
+
+    /// Another map: what it does not have is not in the hand any more.
+    pub fn fit(&mut self, doc: &Document) {
+        let game = doc.ground();
+        let grounds = look::grounds(doc);
+        self.ground.retain(|g| grounds.iter().any(|x| x.id == g.0));
+        if self.ground.is_empty() {
+            self.ground.extend(grounds.iter().find(|g| game != Game::S2 || g.name.starts_with("meadow")).or(grounds.first()).map(|g| (g.id, 1)));
+        }
+        self.nature.retain(|n| n.0.mix.iter().all(|m| Game::of(&m.0) == Some(game)));
+        if self.nature.is_empty() {
+            self.nature.extend(look::stocks(game).into_iter().next().map(|s| (Rc::new(s), 1)));
+        }
+        if !look::resources(game).contains(&self.resource) {
+            self.resource = Resource::Coal;
+        }
+        self.amount = self.amount.clamp(1, most(game, self.resource));
+        for (n, (kind, _)) in look::KINDS.iter().enumerate() {
+            if Game::of(&self.things[n]) != Some(game) {
+                self.things[n] = look::things(game, *kind).into_iter().next().unwrap_or_default();
+            }
+        }
+        if !areas(game).contains(&self.areas) {
+            self.areas = areas(game)[0];
+        }
+        if !Kit::of(game).contains(&self.kit) {
+            self.kit = Kit::Ground;
+        }
+        self.kind = self.kind.min(look::kinds(game).end.saturating_sub(1));
+        self.level = self.level.clamp(0, height_limits(game).top);
+        let players = doc.info().players.len();
+        self.player = self.player.min(players.saturating_sub(1));
+        self.owner = self.owner.min(players as u8);
+    }
+
+    pub fn take_ground(&mut self, id: u16) {
+        choose(&mut self.ground, id, self.mixing, |a, b| a == b);
+    }
+
+    pub fn take_stock(&mut self, s: Rc<Stock>) {
+        choose(&mut self.nature, s, self.mixing, |a, b| a.name == b.name);
+    }
+
+    /// The share of what was chosen last in a mix, 1 to 10.
+    pub fn share(&self) -> u32 {
+        match self.kit {
+            Kit::Nature => self.nature.first().map_or(1, |n| n.1),
+            _ => self.ground.first().map_or(1, |g| g.1),
+        }
+    }
+
+    pub fn set_share(&mut self, n: u32) {
+        let n = n.clamp(1, 10);
+        match self.kit {
+            Kit::Nature => self.nature.iter_mut().take(1).for_each(|x| x.1 = n),
+            _ => self.ground.iter_mut().take(1).for_each(|x| x.1 = n),
+        }
+    }
+
+    pub fn brush(&self) -> &Brush {
+        &self.brushes[self.kit as usize]
+    }
+
+    pub fn brush_mut(&mut self) -> &mut Brush {
+        &mut self.brushes[self.kit as usize]
+    }
+
+    /// The size of what a click changes: one point for tools without a brush.
+    pub fn radius(&self) -> u16 {
+        let single = !self.kit.has_brush() || (self.kit == Kit::Height && self.heights == Heights::Site) || (self.flood && matches!(self.kit, Kit::Ground | Kit::Nature));
+        if single { 0 } else { self.brush().radius }
+    }
+
+    /// The tool for a stroke. `other`: the opposite of it, for the other button. `None`: this one
+    /// does not work with strokes.
+    pub fn tool(&self, doc: &Document, other: bool) -> Option<Tool> {
+        Some(match self.kit {
+            Kit::Ground if self.ground.is_empty() => return None,
+            Kit::Ground => {
+                let mix = if other { vec![(self.opposite(doc), 1)] } else { self.ground.clone() };
+                Tool::Ground { mix, grow: self.grow }
+            }
+            Kit::Height => match (self.heights, other) {
+                (Heights::Raise, false) => Tool::Raise(self.step),
+                (_, true) if self.heights != Heights::Smooth => Tool::Raise(-self.step),
+                (Heights::Level, _) => Tool::Level(self.level),
+                (Heights::Flatten, _) => Tool::Flatten,
+                (Heights::Smooth, false) => Tool::Smooth,
+                (Heights::Rough, _) | (Heights::Smooth, true) => Tool::Rough(-self.step, self.step),
+                (Heights::Site, _) => Tool::Site(3),
+                (Heights::Raise, true) => Tool::Raise(-self.step),
+            },
+            Kit::Nature if other => Tool::EraseObjects,
+            Kit::Nature if self.nature.is_empty() => return None,
+            Kit::Nature => {
+                let all = self.nature.iter().flat_map(|(s, share)| s.mix.iter().map(move |m| (m.0.clone(), m.1 * share)));
+                Tool::Objects { mix: all.collect(), spacing: self.spacing, fitting: self.fitting, replace: self.replace }
+            }
+            Kit::Resources if other => Tool::Resource(None, Amount::Set(0)),
+            Kit::Resources => Tool::Resource(Some(self.resource), if self.add { Amount::Add(self.amount) } else { Amount::Set(self.amount) }),
+            Kit::Areas => match self.areas {
+                Areas::Owner => Tool::Owner(if other { 0 } else { self.owner }),
+                Areas::Dark => Tool::Dark(!other),
+                Areas::Harbour => Tool::Harbour(!other),
+                Areas::Animals => Tool::Animal(if other { 0 } else { self.animal }),
+            },
+            Kit::Starts | Kit::Things | Kit::Select => return None,
+        })
+    }
+
+    /// What the other button paints: grass, or water where grass is in the hand.
+    fn opposite(&self, doc: &Document) -> u16 {
+        let all = look::grounds(doc);
+        let find = |names: &[&str]| all.iter().find(|g| names.iter().any(|n| g.name.starts_with(n))).map(|g| g.id);
+        let green = find(&["grass", "meadow 1", "pasture 1", "tundra 1", "taiga"]).unwrap_or(0);
+        if self.ground.first().is_some_and(|g| g.0 == green) { find(&["water"]).unwrap_or(green) } else { green }
+    }
+
+    /// Whether a stroke goes on by itself while the pointer rests.
+    pub fn repeats(&self) -> bool {
+        match self.kit {
+            Kit::Height => !matches!(self.heights, Heights::Site | Heights::Level | Heights::Flatten),
+            Kit::Resources => self.add,
+            _ => false,
+        }
+    }
+
+    pub fn thing_kind(&self) -> ThingKind {
+        look::KINDS[self.kind.min(3)].0
+    }
+
+    // ---- settings ----
+
+    pub fn settings(&self, doc: &Document) -> Vec<Setting> {
+        let game = doc.ground();
+        let mut out = Vec::new();
+        let mut add = |key, value| out.push(Setting { key, value });
+        let b = self.brush();
+        let radius = |b: &Brush| Value::Slider(b.radius.into(), 0, USUAL_RADIUS.max(b.radius.into()), 1, "");
+        let percent = |v: u8| Value::Slider(v.into(), 5, 100, 5, " %");
+        match self.kit {
+            Kit::Ground => {
+                add("flood", Value::Switch(self.flood));
+                if !self.flood {
+                    add("size", radius(b));
+                    add("shape", at(&SHAPES, b.shape));
+                    add("edge", at(&EDGES, b.edge));
+                }
+                if game.has_rings() {
+                    add("grow", at(&GROWS, self.grow));
+                }
+            }
+            Kit::Height => {
+                if self.heights != Heights::Site {
+                    add("size", radius(b));
+                    add("shape", at(&SHAPES, b.shape));
+                }
+                if self.heights == Heights::Level {
+                    add("from-start", Value::Switch(self.from_start));
+                    if !self.from_start {
+                        add("level", Value::Slider(self.level, 0, height_limits(game).top, 1, ""));
+                    }
+                } else if matches!(self.heights, Heights::Raise | Heights::Rough) {
+                    add("step", Value::Slider(self.step, 1, 12, 1, ""));
+                }
+            }
+            Kit::Nature => {
+                add("flood", Value::Switch(self.flood));
+                if !self.flood {
+                    add("size", radius(b));
+                    add("shape", at(&SHAPES, b.shape));
+                }
+                add("density", percent(b.density));
+                add("spacing", Value::Slider(self.spacing.into(), 1, 8, 1, ""));
+                add("fitting", Value::Switch(self.fitting));
+                add("replace", Value::Switch(self.replace));
+            }
+            Kit::Resources => {
+                add("size", radius(b));
+                add("shape", at(&SHAPES, b.shape));
+                add("amount", Value::Slider(self.amount, 1, most(game, self.resource), 1, ""));
+                add("add", Value::Switch(self.add));
+                add("density", percent(b.density));
+            }
+            Kit::Starts => {}
+            Kit::Things => {
+                if self.thing_kind() == ThingKind::Goods {
+                    add("count", Value::Slider(self.count.into(), 1, 16, 1, ""));
+                }
+                add("size", radius(b));
+            }
+            Kit::Areas => {
+                add("size", radius(b));
+                add("shape", at(&SHAPES, b.shape));
+            }
+            Kit::Select => {
+                let w = &self.what;
+                for (key, on) in [("what-ground", w.ground), ("what-heights", w.heights), ("what-objects", w.objects), ("what-resources", w.resources)] {
+                    add(key, Value::Switch(on));
+                }
+                if matches!(game, Game::S3 | Game::S4) {
+                    add("what-things", Value::Switch(w.things));
+                }
+                add("follow", Value::Switch(self.follow));
+            }
+        }
+        out
+    }
+
+    /// Takes a new value of a setting; `false`: there is none of this name.
+    pub fn set(&mut self, doc: &Document, key: &str, value: f32) -> bool {
+        let (n, on) = (value.round() as i32, value > 0.5);
+        let index = n.max(0) as usize;
+        match key {
+            "flood" => self.flood = on,
+            "size" => self.brush_mut().radius = n.clamp(0, MAX_RADIUS.into()) as u16,
+            "shape" => self.brush_mut().shape = SHAPES[index.min(2)].0,
+            "edge" => self.brush_mut().edge = EDGES[index.min(2)].0,
+            "grow" => self.grow = GROWS[index.min(2)].0,
+            "from-start" => self.from_start = on,
+            "level" => self.level = n,
+            "step" => self.step = n.clamp(1, 12),
+            "density" => self.brush_mut().density = n.clamp(1, 100) as u8,
+            "spacing" => self.spacing = n.clamp(0, 20) as u8,
+            "fitting" => self.fitting = on,
+            "replace" => self.replace = on,
+            "amount" => self.amount = n.clamp(1, most(doc.ground(), self.resource)),
+            "add" => self.add = on,
+            "count" => self.count = n.clamp(1, 255) as u8,
+            "what-ground" => self.what.ground = on,
+            "what-heights" => self.what.heights = on,
+            "what-objects" => self.what.objects = on,
+            "what-resources" => (self.what.resources, self.what.owner) = (on, on),
+            "what-things" => self.what.things = on,
+            "follow" => self.follow = on,
+            _ => return false,
+        }
+        true
+    }
+
+    /// Larger or smaller brush: small ones by one point, large ones faster.
+    pub fn resize(&mut self, steps: i32) {
+        let r = i32::from(self.brush().radius);
+        let by = (r / 8).max(1);
+        self.brush_mut().radius = (r + steps * by).clamp(0, MAX_RADIUS.into()) as u16;
+    }
+
+    /// Stronger or weaker: whatever that is for this tool.
+    pub fn strengthen(&mut self, doc: &Document, steps: i32) {
+        match self.kit {
+            Kit::Height => self.step = (self.step + steps).clamp(1, 12),
+            Kit::Resources => self.amount = (self.amount + steps).clamp(1, most(doc.ground(), self.resource)),
+            _ => self.brush_mut().density = (i32::from(self.brush().density) + steps * 10).clamp(5, 100) as u8,
+        }
+    }
+}
+
+/// Chooses one thing, or with `mixing` one more. What is in the mix already goes out of it, but
+/// something always stays.
+fn choose<T>(list: &mut Vec<(T, u32)>, new: T, mixing: bool, same: impl Fn(&T, &T) -> bool) {
+    if !mixing {
+        *list = vec![(new, 1)];
+    } else if let Some(n) = list.iter().position(|x| same(&x.0, &new)) {
+        if list.len() > 1 {
+            list.remove(n);
+        }
+    } else {
+        list.insert(0, (new, 5));
+    }
+}
+
+pub fn height_key(h: Heights) -> &'static str {
+    match h {
+        Heights::Raise => "raise",
+        Heights::Level => "level",
+        Heights::Flatten => "flatten",
+        Heights::Smooth => "smooth",
+        Heights::Rough => "rough",
+        Heights::Site => "site",
+    }
+}
+
+pub fn area_key(a: Areas) -> &'static str {
+    match a {
+        Areas::Owner => "owner",
+        Areas::Dark => "dark",
+        Areas::Harbour => "harbour",
+        Areas::Animals => "animals",
+    }
+}
+
+/// What a resource is called in the texts: `map-resource-<key>`.
+pub fn resource_key(r: Resource) -> &'static str {
+    match r {
+        Resource::Fish => "fish",
+        Resource::Coal => "coal",
+        Resource::Iron => "iron",
+        Resource::Gold => "gold",
+        Resource::Stone => "stone",
+        Resource::Sulfur => "sulfur",
+        Resource::Gems => "gems",
+        Resource::Water => "water",
+    }
+}

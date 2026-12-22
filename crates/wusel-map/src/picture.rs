@@ -26,7 +26,7 @@ pub enum Layout {
 }
 
 /// Colours by terrain number; grey for terrains nobody knows.
-fn colours(doc: &Document) -> Vec<[u8; 3]> {
+pub fn colours(doc: &Document) -> Vec<[u8; 3]> {
     use wusel_formats_s2::terrain::Landscape;
     let mut out = vec![[128; 3]; 256];
     match doc.ground() {

@@ -202,6 +202,10 @@ impl Skin for Storybook {
     }
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+        // bars over a land that is worked on: the usual ones, in this look
+        if &*page.kind == "land" {
+            return None;
+        }
         let make = book::Maker::new(page, room, &self.marks);
         let own = match &*page.kind {
             "choose" | "seat" | "message" | "behind" => return Some(book::sheet(page, room)),

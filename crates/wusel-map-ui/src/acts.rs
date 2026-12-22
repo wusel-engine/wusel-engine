@@ -1,0 +1,691 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What happens when something on a page is pressed or a key says the same.
+
+use crate::{
+    desk::{Desk, Drawer, Out},
+    hand::{Areas, Heights, Kit},
+    keep,
+    look::{self, Stock},
+    marks::Show,
+    pages::{self, Ask, Sheet},
+};
+use std::rc::Rc;
+use wusel_map::{
+    check::Fix,
+    doc::{Document, Layer, Player, Resource, Setup, StartGoods, Text, TextKind, Thing, ThingKind, slot},
+    edit::Editor,
+    grid::{Symmetry, hex},
+    names,
+    select,
+    whole,
+};
+use wusel_ui::{
+    page::BACK,
+    ui::{Event, What},
+};
+
+/// What an item or a line of a page does.
+#[derive(Clone, Debug)]
+pub(crate) enum Do {
+    // over the land
+    Kit(Kit),
+    Heights(Heights),
+    Areas(Areas),
+    Kind(usize),
+    Drawer(Drawer),
+    Eraser,
+    Undo,
+    Redo,
+    Set(&'static str),
+    Mixing,
+    Share,
+    Ground(u16),
+    Stock(Rc<Stock>),
+    Resource(Resource),
+    Player(usize),
+    AddPlayer,
+    Thing(String),
+    Animal(u8),
+    /// From 0: nobody.
+    Owner(u8),
+    OwnerChoice,
+    /// The list of everything there is for this tool.
+    More,
+    // selected
+    Copy,
+    Cut,
+    Paste,
+    Delete,
+    SelectAll,
+    SelectNone,
+    Turn(i32),
+    Mirror,
+    // sheets and pages
+    Menu,
+    Tab(usize),
+    Tabs,
+    Layers,
+    Show(Show),
+    Symmetry,
+    Mirrored(Symmetry),
+    Close,
+    // the map
+    Try,
+    Save,
+    Export,
+    ExportNow,
+    Open,
+    OpenNow,
+    Leave,
+    SaveAndLeave,
+    LeaveNow,
+    Title,
+    Author,
+    TextLanguage,
+    Description,
+    Tips,
+    Mode,
+    Goods,
+    // players
+    Tribe(usize),
+    TribeIs(usize, String),
+    Team(usize),
+    Who(usize),
+    Start(usize),
+    RemovePlayer,
+    // checks
+    Problem(usize),
+    Look(usize),
+    Fix(Fix),
+    FixAll,
+    // the whole map
+    Width,
+    Height,
+    Resize,
+    Turned(Symmetry),
+    Symmetric(Symmetry),
+    Centre,
+    // a random map
+    Random,
+    Dial(&'static str),
+    Seed,
+    Preset(&'static str),
+    Surprise,
+    TakeMap,
+    Group,
+}
+
+/// The text in a language; empty if there is none.
+pub(crate) fn text_of(doc: &Document, kind: TextKind, language: &str) -> String {
+    doc.info().texts.iter().find(|t| t.kind == kind && t.language == language).map(|t| t.text.clone()).unwrap_or_default()
+}
+
+/// The first choice of teams, with a place for every player.
+fn setup(ed: &mut Editor, f: impl FnOnce(&mut Setup)) {
+    ed.edit_info("players", |i| {
+        if i.setups.is_empty() {
+            i.setups.push(Setup::default());
+        }
+        let n = i.players.len();
+        let s = &mut i.setups[0];
+        for p in s.places.len()..n {
+            s.places.push((p as u8 + 1, slot::OPEN));
+        }
+        f(s);
+    });
+}
+
+impl Desk {
+    /// An event of a page.
+    pub(crate) fn happened(&mut self, e: &Event) {
+        if e.what == What::Back || (e.id == BACK && e.what == What::Press) {
+            return self.close_top();
+        }
+        let Some(d) = self.acts.get(&e.id).cloned() else {
+            if let What::Act(a) = e.what {
+                self.key_on_page(a);
+            }
+            return;
+        };
+        match &e.what {
+            What::Press => self.run(d),
+            What::Choose(n) => self.set(d, *n as f32),
+            What::Switch(on) => self.set(d, f32::from(u8::from(*on))),
+            What::Slide(v) => self.set(d, *v),
+            What::Text(t) => {
+                if let Do::More = d {
+                    self.fresh |= self.search != *t;
+                }
+                self.search = t.clone();
+            }
+            What::Done => {
+                let text = std::mem::take(&mut self.search);
+                self.typed(d, text);
+            }
+            What::Undone => self.search.clear(),
+            What::Act(a) => self.key_on_page(*a),
+            _ => {}
+        }
+    }
+
+    /// Keys that mean the same on a page as over the land.
+    fn key_on_page(&mut self, a: wusel_input::action::Action) {
+        use wusel_input::action::Action as A;
+        match a {
+            A::Fullscreen => self.out.push(Out::Fullscreen),
+            A::Screenshot => self.out.push(Out::Screenshot),
+            _ => {}
+        }
+    }
+
+    // ---- pages ----
+
+    pub(crate) fn show(&mut self, s: Sheet) {
+        self.finish();
+        self.drawer = None;
+        self.search.clear();
+        if let Some(old) = self.sheets.iter().position(|o| o.id() == s.id()) {
+            // it is there already: the same page with something else on it
+            self.sheets.truncate(old + 1);
+            self.sheets[old] = s;
+        } else {
+            let page = self.sheet_page(&s);
+            match s.is_page() {
+                true => {
+                    self.sheets.retain(|s| s.is_page());
+                    self.ui.open(page);
+                }
+                false => self.ui.open_sheet(s.id(), page, None, wusel_ui::ui::Place::Center),
+            }
+            self.sheets.push(s);
+        }
+        self.fresh = true;
+    }
+
+    pub(crate) fn close_top(&mut self) {
+        self.search.clear();
+        if self.sheets.pop().is_some() {
+            self.ui.back();
+        }
+        self.leaving = false;
+        self.fresh = true;
+    }
+
+    pub(crate) fn close_all(&mut self) {
+        while !self.sheets.is_empty() {
+            self.close_top();
+        }
+    }
+
+    // ---- doing ----
+
+    pub(crate) fn run(&mut self, d: Do) {
+        self.fresh = true;
+        let players = self.ed.doc().info().players.len();
+        match d {
+            Do::Kit(k) => {
+                if self.hand.kit == k && self.drawer.is_none() {
+                    // once more: the panel is in the way
+                    self.panel = !self.panel;
+                } else {
+                    self.choose_kit(k);
+                    self.panel = true;
+                }
+                self.drawer = self.small().then_some(Drawer::Settings).filter(|_| self.drawer.is_some());
+            }
+            Do::Drawer(w) => self.drawer = if self.drawer == Some(w) { None } else { Some(w) },
+            Do::Heights(h) => self.hand.heights = h,
+            Do::Areas(a) => self.hand.areas = a,
+            Do::Kind(k) => self.hand.kind = k,
+            Do::Eraser => self.erasing = !self.erasing,
+            Do::Undo => {
+                self.finish();
+                self.undo(false);
+            }
+            Do::Redo => {
+                self.finish();
+                self.undo(true);
+            }
+            Do::Set(_) | Do::Share | Do::OwnerChoice => {}
+            Do::Mixing => self.hand.mixing = !self.hand.mixing,
+            Do::Ground(id) => {
+                self.erasing = false;
+                self.hand.take_ground(id);
+                remember(&mut self.recent.grounds, id);
+                self.after_choice();
+            }
+            Do::Stock(s) => {
+                self.erasing = false;
+                self.hand.take_stock(s.clone());
+                remember(&mut self.recent.stocks, s);
+                self.after_choice();
+            }
+            Do::Resource(r) => {
+                self.erasing = false;
+                self.hand.resource = r;
+                self.hand.amount = self.hand.amount.min(wusel_map::tools::most(self.ed.doc().ground(), r));
+            }
+            Do::Player(n) => self.hand.player = n,
+            Do::AddPlayer => {
+                if players < wusel_map::doc::MAX_PLAYERS {
+                    self.ed.edit_info("players", |i| i.players.push(Player::default()));
+                    self.hand.player = players;
+                }
+            }
+            Do::Thing(name) => {
+                self.hand.things[self.hand.kind.min(3)] = name.clone();
+                remember(&mut self.recent.things, name);
+                self.after_choice();
+            }
+            Do::Animal(n) => self.hand.animal = n,
+            Do::Owner(n) => self.hand.owner = n,
+            Do::More => {
+                if matches!(self.hand.kit, Kit::Ground | Kit::Nature | Kit::Things) {
+                    self.close_all();
+                    self.show(Sheet::More);
+                }
+            }
+            Do::Copy | Do::Cut => {
+                let cut = matches!(d, Do::Cut);
+                if self.selection.is_empty() {
+                    return self.tell("map-nothing-selected");
+                }
+                let middle = self.middle_of(&self.selection);
+                self.clip = Some(if cut { self.ed.cut(&self.selection, middle) } else { select::copy(self.ed.doc(), &self.selection, middle) });
+                (self.hand.turns, self.hand.mirrored) = (0, false);
+                self.tell(if cut { "map-was-cut" } else { "map-was-copied" });
+            }
+            Do::Paste => {
+                if self.clip.is_none() {
+                    return self.tell("map-nothing-copied");
+                }
+                self.finish();
+                self.hand.kit = Kit::Select;
+                self.pasting = !self.pasting;
+                self.drawer = None;
+            }
+            Do::Delete => {
+                if self.selection.is_empty() {
+                    return self.tell("map-nothing-selected");
+                }
+                let cells = std::mem::take(&mut self.selection);
+                self.ed.clear(&cells);
+                self.selection = cells;
+            }
+            Do::SelectAll => {
+                self.choose_kit(Kit::Select);
+                self.selection = (0..self.ed.doc().cells()).collect();
+            }
+            Do::SelectNone => {
+                self.selection.clear();
+                self.pasting = false;
+            }
+            Do::Turn(by) => self.turn_clip(by),
+            Do::Mirror => self.hand.mirrored = !self.hand.mirrored,
+
+            Do::Menu => self.show(Sheet::Map(self.sheets.iter().find_map(|s| if let Sheet::Map(t) = s { Some(*t) } else { None }).unwrap_or(pages::FILE))),
+            Do::Tab(t) => self.show(Sheet::Map(t)),
+            Do::Layers => self.show(Sheet::Layers),
+            Do::Show(s) => match self.shows.iter().position(|x| *x == s) {
+                Some(n) => _ = self.shows.remove(n),
+                None => self.shows.push(s),
+            },
+            Do::Symmetry => self.show(Sheet::Symmetry),
+            Do::Mirrored(s) => match self.ed.set_symmetry(s) {
+                Ok(()) => {
+                    self.symmetry = s;
+                    self.close_top();
+                }
+                Err(e) => log::debug!("no such symmetry here: {e}"),
+            },
+            Do::Close => self.close_top(),
+
+            Do::Try => {
+                if !keep::can_try(self.ed.doc().ground()) {
+                    return self.tell("map-no-try-here");
+                }
+                self.try_it();
+            }
+            Do::Save => self.save(),
+            Do::Export => {
+                if self.study.losses.is_empty() { self.run(Do::ExportNow) } else { self.show(Sheet::Ask(Ask::Export)) }
+            }
+            Do::ExportNow => {
+                if let Some(Sheet::Ask(_)) = self.sheets.last() {
+                    self.close_top();
+                }
+                if let Some(f) = wusel_map::formats::Format::for_game(self.ed.doc().ground()) {
+                    let path = self.exported.clone().unwrap_or_else(|| keep::free_path(&self.folder, &self.title(), f.extension()));
+                    self.export(path);
+                }
+            }
+            Do::Open if !self.ed.is_saved() => self.show(Sheet::Ask(Ask::Open)),
+            Do::Open | Do::OpenNow => {
+                self.close_all();
+                self.out.push(Out::Open);
+            }
+            Do::Leave if !self.ed.is_saved() => self.show(Sheet::Ask(Ask::Leave)),
+            Do::Leave | Do::LeaveNow => self.out.push(Out::Leave),
+            Do::SaveAndLeave => {
+                self.close_all();
+                self.leaving = true;
+                self.save();
+            }
+
+            Do::Tribe(p) => self.show(Sheet::Tribe(p)),
+            Do::TribeIs(p, t) => {
+                self.ed.edit_info("players", |i| i.players[p].tribe = t);
+                self.close_top();
+            }
+            Do::Team(p) => setup(&mut self.ed, |s| {
+                let most = s.places.len().min(8) as u8;
+                s.places[p].0 = if s.places[p].0 >= most { 0 } else { s.places[p].0 + 1 };
+            }),
+            Do::Who(p) => setup(&mut self.ed, |s| s.places[p].1 = (s.places[p].1 + 1) % 3),
+            Do::Start(p) => {
+                let at = self.ed.doc().info().players[p].start.and_then(|(x, y)| self.ed.grid().index(x, y));
+                self.close_all();
+                self.choose_kit(Kit::Starts);
+                self.hand.player = p;
+                if let Some(i) = at {
+                    self.alarm(&[i]);
+                }
+            }
+            Do::RemovePlayer if players > 1 => {
+                self.ed.edit_info("players", |i| {
+                    i.players.pop();
+                    let n = i.players.len();
+                    i.setups.iter_mut().for_each(|s| s.places.truncate(n));
+                });
+                let doc = self.ed.doc();
+                self.hand.fit(doc);
+            }
+
+            Do::Problem(n) => {
+                self.problem = n;
+            }
+            Do::Look(n) => {
+                let g = *self.ed.grid();
+                let places: Vec<usize> = self.study.problems.get(n).map(|p| p.places.iter().filter_map(|(x, y)| g.index(*x, *y)).collect()).unwrap_or_default();
+                self.close_all();
+                self.alarm(&places);
+            }
+            Do::Fix(f) => {
+                self.finish();
+                self.ed.repair(f);
+                self.problem = 0;
+            }
+            Do::FixAll => {
+                self.finish();
+                let mut all: Vec<Fix> = self.study.problems.iter().filter_map(|p| p.fix).collect();
+                all.sort();
+                all.dedup();
+                all.into_iter().for_each(|f| self.ed.repair(f));
+                self.problem = 0;
+            }
+
+            Do::Resize => {
+                let (w, h) = self.new_size;
+                let doc = self.ed.doc();
+                let (ow, oh) = doc.size();
+                // the old land stays in the middle
+                let (dx, dy) = ((i32::from(w) - i32::from(ow)) / 2, (i32::from(h) - i32::from(oh)) / 2 / 2 * 2);
+                let by = if doc.ground().has_triangles() { hex(dx + dy / 2, dy) } else { hex(dx, dy) };
+                let fill = self.hand.ground.first().map_or(0, |g| g.0);
+                let done = whole::resize(doc, w, h, by, fill);
+                self.replaced("resize", done);
+            }
+            Do::Turned(s) => {
+                let done = whole::transform(self.ed.doc(), s);
+                self.replaced("turn", done);
+            }
+            Do::Symmetric(s) => {
+                let done = whole::make_symmetric(self.ed.doc(), s);
+                self.replaced("symmetric", done);
+            }
+            Do::Centre => {
+                let at = self.sight().nearest((self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0));
+                let by = whole::to_middle(self.ed.doc(), at);
+                let done = Ok(whole::shift(self.ed.doc(), by));
+                self.replaced("shift", done);
+                self.show_all();
+            }
+
+            Do::Random => {
+                if self.recipe.is_none() {
+                    let seed = wusel_mapgen::recipe::words(self.chance());
+                    self.recipe = Some(Box::new(wusel_mapgen::Recipe::new(self.ed.doc().ground(), &seed)));
+                }
+                self.show(Sheet::Random(0));
+                self.make(true);
+            }
+            Do::Preset(id) => {
+                let seed = self.recipe.as_ref().map(|r| r.seed.clone()).unwrap_or_default();
+                if let Some(p) = wusel_mapgen::presets::presets().iter().find(|p| p.id == id) {
+                    self.recipe = Some(Box::new(p.recipe(self.ed.doc().ground(), &seed)));
+                }
+                self.make(true);
+            }
+            Do::Surprise => {
+                let chance = self.chance();
+                if let Some(r) = &mut self.recipe {
+                    r.seed = wusel_mapgen::recipe::words(chance);
+                }
+                self.make(true);
+            }
+            Do::TakeMap => self.make(false),
+            _ => {}
+        }
+    }
+
+    fn chance(&self) -> u64 {
+        let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        clock ^ (self.now * 1e6) as u64
+    }
+
+    /// A choice with a value: a slider, a switch, one of several.
+    fn set(&mut self, d: Do, v: f32) {
+        self.fresh = true;
+        let n = v.round().max(0.0) as usize;
+        match d {
+            Do::Set(key) => {
+                let doc = self.ed.doc();
+                self.hand.set(doc, key, v);
+            }
+            Do::Mixing => self.hand.mixing = v > 0.5,
+            Do::Share => self.hand.set_share(n as u32),
+            Do::OwnerChoice => self.hand.owner = n as u8,
+            Do::Tabs => self.show(Sheet::Map(n)),
+            Do::Show(_) | Do::Eraser => self.run(d),
+            Do::Width => self.new_size.0 = v as u16,
+            Do::Height => self.new_size.1 = v as u16,
+            Do::TextLanguage => self.texts_in = n,
+            Do::Mode => {
+                use wusel_map::doc::Mode;
+                self.ed.edit_info("settings", |i| i.mode = [Mode::Conflict, Mode::Mission, Mode::Cooperation][n.min(2)]);
+            }
+            Do::Goods => {
+                let all = [StartGoods::Default, StartGoods::Few, StartGoods::Medium, StartGoods::Many];
+                self.ed.edit_info("settings", |i| i.start_goods = all[n.min(3)]);
+            }
+            Do::Preset(_) => {
+                if let Some(p) = wusel_mapgen::presets::presets().get(n) {
+                    self.run(Do::Preset(p.id));
+                }
+            }
+            Do::Group => self.show(Sheet::Random(n)),
+            Do::Dial(id) => {
+                let Some(r) = &mut self.recipe else { return };
+                let Some(s) = wusel_mapgen::settings::about(r.game()).into_iter().find(|s| s.id == id) else { return };
+                use wusel_mapgen::settings::{Kind, Value};
+                let value = match &s.kind {
+                    Kind::Choice { options, .. } => options.get(n).map(|o| Value::Word(o.0.to_string())),
+                    Kind::Amount { .. } => Some(Value::Number(v.round() as i32)),
+                    Kind::Switch => Some(Value::Switch(v > 0.5)),
+                };
+                if let Some(Err(e)) = value.map(|v| r.set(id, v)) {
+                    log::warn!("random map: {e}");
+                }
+                self.make(true);
+            }
+            _ => {}
+        }
+    }
+
+    /// Somebody has finished typing.
+    fn typed(&mut self, d: Do, text: String) {
+        self.fresh = true;
+        let text = text.trim().to_string();
+        let kind = if let Do::Tips = d { TextKind::Tips } else { TextKind::Description };
+        match d {
+            Do::Title => self.ed.edit_info("settings", |i| i.title = text),
+            Do::Author => self.ed.edit_info("settings", |i| i.author = text),
+            Do::Description | Do::Tips => {
+                let language = pages::text_language(self.texts_in).to_string();
+                self.ed.edit_info("texts", |i| {
+                    i.texts.retain(|t| (t.kind, &*t.language) != (kind, &*language));
+                    if !text.is_empty() {
+                        i.texts.push(Text { kind, language, text });
+                    }
+                });
+            }
+            Do::Seed => {
+                if let Some(r) = &mut self.recipe {
+                    r.seed = text;
+                }
+                self.make(true);
+            }
+            // the search stays
+            Do::More => self.search = text,
+            _ => {}
+        }
+    }
+
+    fn undo(&mut self, forward: bool) {
+        if forward { self.ed.redo() } else { self.ed.undo() };
+        let doc = self.ed.doc();
+        self.hand.fit(doc);
+        let cells = doc.cells();
+        self.selection.retain(|i| *i < cells);
+    }
+
+    /// Something was chosen from a list.
+    fn after_choice(&mut self) {
+        if let Some(Sheet::More) = self.sheets.last()
+            && !self.hand.mixing
+        {
+            self.close_top();
+        }
+    }
+
+    pub(crate) fn replaced(&mut self, what: &str, done: wusel_map::Result<Document>) {
+        self.finish();
+        match done {
+            Ok(doc) => {
+                self.ed.replace(what, doc);
+                self.selection.clear();
+                self.new_size = self.ed.doc().size();
+                let doc = self.ed.doc();
+                self.hand.fit(doc);
+                self.close_all();
+                self.show_all();
+            }
+            Err(e) => self.worked(Err(e)),
+        }
+    }
+
+    /// The random map is ready: it takes the place of this one, and can be undone.
+    pub(crate) fn take_map(&mut self, doc: Document) {
+        self.replaced("random", Ok(doc));
+    }
+
+    fn middle_of(&self, cells: &[usize]) -> usize {
+        // the point nearest to the middle of the box
+        let g = self.ed.grid();
+        let Some(first) = cells.first() else { return 0 };
+        let ways: Vec<_> = cells.iter().map(|i| g.way(*first, *i)).collect();
+        let half = |v: &dyn Fn(&wusel_map::grid::Hex) -> i32| {
+            let (low, high) = ways.iter().fold((i32::MAX, i32::MIN), |m, w| (m.0.min(v(w)), m.1.max(v(w))));
+            (low + high).div_euclid(2)
+        };
+        let b = half(&|w| w.b);
+        let across = half(&|w| 2 * w.a - w.b);
+        g.at(g.hex(*first) + hex((across + b).div_euclid(2), b)).unwrap_or(*first)
+    }
+
+    // ---- on the land ----
+
+    /// Takes into the hand what lies under the pointer.
+    pub(crate) fn pick(&mut self) {
+        let Some(at) = self.under() else { return };
+        self.fresh = true;
+        let doc = self.ed.doc();
+        let game = doc.ground();
+        if self.hand.kit == Kit::Height {
+            self.hand.level = doc.get(Layer::Height, at).into();
+            self.hand.from_start = false;
+            self.hand.heights = Heights::Level;
+            return;
+        }
+        if self.hand.kit == Kit::Resources {
+            if let Some((r, n)) = Resource::read(doc.get(Layer::Resource, at)).filter(|r| r.1 > 0) {
+                (self.hand.resource, self.hand.amount) = (r, n.into());
+            }
+            return;
+        }
+        let g = *self.ed.grid();
+        let far = |t: &Thing| g.index(t.x, t.y).map(|i| g.distance(at, i)).filter(|d| *d <= 2);
+        let thing = doc.things().iter().filter_map(|t| Some((far(t)?, t))).min_by_key(|t| t.0).map(|t| t.1.clone());
+        if let Some(t) = thing.filter(|t| t.kind != ThingKind::Animal) {
+            let name = doc.names().get(t.name).to_string();
+            self.hand.kit = Kit::Things;
+            self.hand.kind = look::KINDS.iter().position(|k| k.0 == t.kind).unwrap_or(0);
+            (self.hand.owner, self.hand.count) = (t.owner, t.amount.clamp(1, 255) as u8);
+            return self.run(Do::Thing(name));
+        }
+        if let Some(p) = self.start_near(at, 3) {
+            self.hand.kit = Kit::Starts;
+            self.hand.player = p;
+            return;
+        }
+        let object = doc.object(at).to_string();
+        if !object.is_empty() {
+            let stem = look::stem(&object);
+            if let Some(s) = look::stocks(game).into_iter().find(|s| s.name == stem) {
+                self.hand.kit = Kit::Nature;
+                self.hand.mixing = false;
+                return self.run(Do::Stock(Rc::new(s)));
+            }
+        }
+        let id = look::meant(game, doc.get(Layer::Ground, at));
+        if look::grounds(doc).iter().any(|g| g.id == id) {
+            self.hand.kit = Kit::Ground;
+            self.hand.mixing = false;
+            self.run(Do::Ground(id));
+        }
+    }
+
+    pub(crate) fn place_thing(&mut self, at: usize) {
+        let kind = self.hand.thing_kind();
+        let name = self.hand.things[self.hand.kind.min(3)].clone();
+        let (x, y) = self.ed.grid().xy(at);
+        let game = self.ed.doc().ground();
+        if name.is_empty() || names::thing_number(game, kind, &name).is_none() {
+            return;
+        }
+        let amount = if kind == ThingKind::Goods { self.hand.count.into() } else { 1 };
+        let owner = if kind == ThingKind::Goods { 0 } else { self.hand.owner };
+        let thing = Thing { kind, name: 0, x, y, owner, amount, garrison: Vec::new(), marks: 0 };
+        let done = self.ed.place_thing(&name, thing);
+        self.worked(done);
+        remember(&mut self.recent.things, name);
+    }
+}
+
+/// The newest first, each once, not too many.
+fn remember<T: PartialEq>(list: &mut Vec<T>, new: T) {
+    list.retain(|x| *x != new);
+    list.insert(0, new);
+    list.truncate(12);
+}

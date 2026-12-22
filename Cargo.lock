@@ -4717,6 +4717,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-map-ui"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "log",
+ "png",
+ "wgpu",
+ "winit",
+ "wusel-formats",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-map",
+ "wusel-mapgen",
+ "wusel-menu",
+ "wusel-skin-living",
+ "wusel-skin-storybook",
+ "wusel-skin-toybox",
+ "wusel-ui",
+ "wusel-view-s2",
+ "wusel-view-s3",
+]
+
+[[package]]
 name = "wusel-mapgen"
 version = "0.3.0"
 dependencies = [

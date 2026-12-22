@@ -77,6 +77,11 @@ impl Brush {
         Brush { radius, ..Brush::default() }
     }
 
+    /// Whether a place belongs to a dab around (0, 0).
+    pub fn covers(&self, p: Hex) -> bool {
+        self.measure(p).is_some()
+    }
+
     /// Steps from the middle in sixteenths, for a point of the shape.
     fn measure(&self, p: Hex) -> Option<i32> {
         let r = self.radius.min(MAX_RADIUS) as i32;

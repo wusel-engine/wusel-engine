@@ -65,6 +65,8 @@ impl Go {
 pub enum Backdrop {
     /// What the application draws there: a running match, a map.
     Live,
+    /// The same, but it is what the page is about: neither veil nor ground of the skin over it.
+    Clear,
     /// A picture of the skin, or of the application.
     Picture(String),
 }

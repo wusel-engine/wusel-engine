@@ -42,6 +42,9 @@ impl Skin for Usual {
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {
+        if &*page.kind == "land" {
+            return Backdrop::Clear;
+        }
         self.0.backdrop(page)
     }
 
@@ -313,6 +316,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     match &*page.kind {
         "choose" | "seat" | "message" | "behind" => return sheet(page, room),
         "start" => return start(page, room, theme),
+        "land" => return crate::land::arrange(page, room, theme),
         _ => {}
     }
     let mut parts = Parts(page.parts.iter().collect());

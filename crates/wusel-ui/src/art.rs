@@ -24,7 +24,7 @@ pub struct HintSet {
 }
 
 /// Actions a page can show.
-const KEYS: [Action; 13] = [
+const KEYS: [Action; 22] = [
     Action::Confirm,
     Action::Back,
     Action::PreviousTab,
@@ -38,7 +38,19 @@ const KEYS: [Action; 13] = [
     Action::Search,
     Action::Cancel,
     Action::DeleteLetter,
+    // of the map editor, see `EDITOR`
+    Action::Paint,
+    Action::Erase,
+    Action::Pick,
+    Action::ToolWheel,
+    Action::TerrainWheel,
+    Action::BrushBigger,
+    Action::Undo,
+    Action::GameMenu,
+    Action::PaintLine,
 ];
+/// From here on they are actions over a map that is worked on.
+const EDITOR: usize = 13;
 
 impl HintSet {
     /// Of a person who uses keys or a controller now.
@@ -51,6 +63,7 @@ impl HintSet {
         let mut icons = BTreeMap::new();
         for (typing, context) in [(false, Context::Menu), (true, Context::Text)] {
             for (n, a) in KEYS.into_iter().enumerate() {
+                let context = if n >= EDITOR { Context::Editor } else { context };
                 if let Some(c) = input.hint(seat, context, a) {
                     icons.insert((typing, n), icon::icons(&c, input.devices.labels(), &|_| None));
                 }
@@ -247,6 +260,95 @@ fn sign(s: Sign, px: u32) -> Image {
             for i in (0..10).step_by(2) {
                 c.fill(&Shape::Poly(vec![at(i), at(i + 1), (8.0 * k, 8.5 * k), at(i + 9)]), ink);
             }
+        }
+        Sign::Brush => {
+            line(&mut c, &[(13.4, 2.2), (7.8, 8.6)], 2.2);
+            c.fill(&disc(5.6, 10.8, 2.9), ink);
+            line(&mut c, &[(5.4, 11.6), (2.4, 13.8)], 2.4);
+        }
+        Sign::Mountain => {
+            let hill = |p: [(f32, f32); 3]| Shape::Poly(p.iter().map(|p| (p.0 * k, p.1 * k)).collect());
+            c.fill(&hill([(6.0, 3.0), (11.4, 13.4), (0.8, 13.4)]), ink);
+            c.fill(&hill([(11.4, 6.6), (15.4, 13.4), (8.0, 13.4)]), ink);
+        }
+        Sign::Tree => {
+            let part = |y: f32, h: f32, w: f32| Shape::Poly([(8.0, y), (8.0 + w, y + h), (8.0 - w, y + h)].iter().map(|p| (p.0 * k, p.1 * k)).collect());
+            c.fill(&part(1.4, 5.6, 3.6), ink);
+            c.fill(&part(5.0, 6.6, 5.2), ink);
+            line(&mut c, &[(8.0, 11.0), (8.0, 14.4)], 2.2);
+        }
+        Sign::Gem => {
+            line(&mut c, &[(4.6, 3.4), (11.4, 3.4), (14.4, 7.0), (8.0, 14.0), (1.6, 7.0), (4.6, 3.4)], 1.5);
+            line(&mut c, &[(1.6, 7.0), (14.4, 7.0)], 1.2);
+            line(&mut c, &[(5.8, 7.0), (8.0, 13.6), (10.2, 7.0), (8.0, 3.4), (5.8, 7.0)], 1.0);
+        }
+        Sign::House => {
+            line(&mut c, &[(1.8, 8.2), (8.0, 2.4), (14.2, 8.2)], 2.0);
+            line(&mut c, &[(3.8, 8.0), (3.8, 13.6), (12.2, 13.6), (12.2, 8.0)], 1.8);
+            c.fill(&square(6.8, 9.2, 2.6, 4.6, 0.3), ink);
+        }
+        Sign::Area => {
+            line(&mut c, &[(4.6, 2.6), (12.4, 3.4), (14.0, 9.2), (9.4, 13.6), (2.8, 11.4), (2.0, 5.8), (4.6, 2.6)], 1.6);
+            c.fill(&disc(8.0, 8.0, 2.0), ink);
+        }
+        Sign::Frame => {
+            for (a, b) in [(2.0, 5.0), (6.6, 9.6), (11.0, 14.0)] {
+                for at in [2.4, 13.6] {
+                    line(&mut c, &[(a, at), (b, at)], 1.6);
+                    line(&mut c, &[(at, a), (at, b)], 1.6);
+                }
+            }
+        }
+        Sign::Undo | Sign::Redo => {
+            let side = |x: f32| if s == Sign::Undo { x } else { 16.0 - x };
+            let p = [(3.0, 6.2), (9.6, 6.2), (12.6, 7.4), (13.6, 9.8), (12.6, 12.2), (9.6, 13.2), (5.4, 13.2)];
+            line(&mut c, &p.map(|p| (side(p.0), p.1)), 1.9);
+            line(&mut c, &[(6.2, 2.6), (2.6, 6.2), (6.2, 9.8)].map(|p| (side(p.0), p.1)), 1.9);
+        }
+        Sign::Layers => {
+            line(&mut c, &[(8.0, 2.0), (14.2, 5.2), (8.0, 8.4), (1.8, 5.2), (8.0, 2.0)], 1.5);
+            line(&mut c, &[(1.8, 8.2), (8.0, 11.4), (14.2, 8.2)], 1.5);
+            line(&mut c, &[(1.8, 11.0), (8.0, 14.2), (14.2, 11.0)], 1.5);
+        }
+        Sign::Play => c.fill(&Shape::Poly([(4.0, 2.2), (13.6, 8.0), (4.0, 13.8)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink),
+        Sign::Menu => [4.0, 8.0, 12.0].iter().for_each(|y| line(&mut c, &[(2.8, *y), (13.2, *y)], 2.0)),
+        Sign::Save => {
+            line(&mut c, &[(2.4, 2.4), (11.0, 2.4), (13.6, 5.0), (13.6, 13.6), (2.4, 13.6), (2.4, 2.4)], 1.6);
+            c.fill(&square(4.8, 8.4, 6.4, 5.0, 0.4), ink);
+            c.fill(&square(5.2, 2.6, 4.6, 3.0, 0.3), ink);
+        }
+        Sign::Rubber => {
+            line(&mut c, &[(9.6, 2.4), (13.8, 6.6), (7.2, 13.2), (4.6, 13.2), (2.2, 10.8), (2.2, 9.8), (9.6, 2.4)], 1.5);
+            line(&mut c, &[(5.8, 6.2), (10.0, 10.4)], 1.5);
+            line(&mut c, &[(7.0, 13.6), (14.0, 13.6)], 1.4);
+        }
+        Sign::Dropper => {
+            line(&mut c, &[(13.2, 2.8), (10.4, 5.6)], 3.4);
+            line(&mut c, &[(7.6, 4.2), (11.8, 8.4)], 1.8);
+            line(&mut c, &[(8.8, 5.8), (3.6, 11.0), (2.6, 13.4), (5.0, 12.4), (10.2, 7.2)], 1.4);
+        }
+        Sign::Move => {
+            line(&mut c, &[(8.0, 2.4), (8.0, 13.6)], 1.6);
+            line(&mut c, &[(2.4, 8.0), (13.6, 8.0)], 1.6);
+            for p in [[(6.0, 4.0), (8.0, 1.8), (10.0, 4.0)], [(6.0, 12.0), (8.0, 14.2), (10.0, 12.0)], [(4.0, 6.0), (1.8, 8.0), (4.0, 10.0)], [(12.0, 6.0), (14.2, 8.0), (12.0, 10.0)]] {
+                line(&mut c, &p, 1.6);
+            }
+        }
+        Sign::Mirror => {
+            for (a, b) in [(1.6, 4.0), (6.8, 9.2), (12.0, 14.4)] {
+                line(&mut c, &[(8.0, a), (8.0, b)], 1.3);
+            }
+            c.fill(&Shape::Poly([(6.0, 4.0), (6.0, 12.0), (1.4, 12.0)].iter().map(|p| (p.0 * k, p.1 * k)).collect()), ink);
+            line(&mut c, &[(10.4, 4.6), (10.4, 11.6), (14.0, 11.6), (10.4, 4.6)], 1.2);
+        }
+        Sign::Turn => {
+            let at = |i: usize| {
+                let (sin, cos) = (i as f32 * std::f32::consts::PI / 8.0).sin_cos();
+                (8.0 + sin * 5.2, 8.4 - cos * 5.2)
+            };
+            let p: Vec<(f32, f32)> = (2..=14).map(at).collect();
+            line(&mut c, &p, 1.9);
+            line(&mut c, &[(8.4, 5.0), (12.0, 4.6), (12.2, 1.2)], 1.8);
         }
     }
     c.image()

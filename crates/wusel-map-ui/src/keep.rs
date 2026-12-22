@@ -1,0 +1,325 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What takes longer than a picture: saving, checking the whole map, making random maps. All of
+//! it happens in one thread, on a copy of the map, while people go on painting.
+
+use std::{
+    collections::VecDeque,
+    path::{Path, PathBuf},
+    sync::{
+        Arc,
+        mpsc::{Receiver, Sender, TryRecvError, channel},
+    },
+    thread::JoinHandle,
+};
+use wusel_input::draw::Image;
+use wusel_map::{
+    check::{self, Problem},
+    doc::{Document, Game},
+    fair::{self, Fairness},
+    file,
+    formats::{self, Loss},
+    heights, land,
+};
+use wusel_mapgen::{Generator, Recipe};
+
+/// What is known about a map after looking at all of it.
+#[derive(Default)]
+pub struct Study {
+    /// Of the map it is about, see `Editor::state`.
+    pub state: u64,
+    pub problems: Vec<Problem>,
+    pub fair: Option<Fairness>,
+    /// By point: the number of the connected land, 1 is the largest.
+    pub lands: Vec<u32>,
+    pub sizes: Vec<usize>,
+    /// By point: whose start is nearest on foot, from 1; 0 nobody's.
+    pub near: Vec<u8>,
+    pub steep: Vec<usize>,
+    /// What the game's own file would lose.
+    pub losses: Vec<Loss>,
+}
+
+pub enum Task {
+    /// The map as the working file. `state`: which one it is. `auto`: nobody asked for it.
+    Save { doc: Arc<Document>, path: PathBuf, state: u64, auto: bool },
+    /// The map in the format of its game.
+    Export { doc: Arc<Document>, path: PathBuf },
+    Study { doc: Arc<Document>, state: u64 },
+    /// The map as a file for a match.
+    Try { doc: Arc<Document> },
+    /// A random map; `picture`: only show what it would be.
+    Make { recipe: Box<Recipe>, picture: bool, number: u64 },
+}
+
+pub enum Done {
+    Saved { path: PathBuf, state: u64, auto: bool },
+    Exported(PathBuf),
+    /// Writing did not work: what the system says.
+    Failed { path: PathBuf, why: String, auto: bool },
+    Study(Box<Study>),
+    /// Name and file.
+    Try(Vec<u8>),
+    NoTry(String),
+    Drawn { image: Image, number: u64 },
+    Made { doc: Box<Document>, number: u64 },
+    NotMade { why: String, number: u64 },
+}
+
+pub struct Keeper {
+    tasks: Option<Sender<Task>>,
+    done: Receiver<Done>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Default for Keeper {
+    fn default() -> Self {
+        let (tasks, asked) = channel();
+        let (send, done) = channel();
+        let thread = std::thread::Builder::new().name("map editor".into()).spawn(move || work(&asked, &send));
+        let thread = thread.map_err(|e| log::error!("no thread for the map editor: {e}")).ok();
+        Keeper { tasks: Some(tasks), done, thread }
+    }
+}
+
+impl Keeper {
+    pub fn ask(&self, t: Task) {
+        // without a thread nothing would ever be saved: then it takes a moment, but it happens
+        if let Some(Err(e)) = self.tasks.as_ref().map(|s| s.send(t)) {
+            log::error!("the map editor's thread is gone");
+            if let Task::Save { doc, path, .. } = e.0
+                && let Err(e) = write(&doc, &path)
+            {
+                log::error!("{}: {e}", path.display());
+            }
+        }
+    }
+
+    pub fn take(&self) -> Option<Done> {
+        self.done.try_recv().ok()
+    }
+}
+
+impl Drop for Keeper {
+    /// What was to be saved is saved.
+    fn drop(&mut self) {
+        self.tasks = None;
+        if let Some(t) = self.thread.take() {
+            _ = t.join();
+        }
+    }
+}
+
+fn write(doc: &Document, path: &Path) -> wusel_map::Result<()> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    file::save(doc, path)
+}
+
+fn work(asked: &Receiver<Task>, send: &Sender<Done>) {
+    let mut waiting: VecDeque<Task> = VecDeque::new();
+    let mut open = true;
+    loop {
+        // everything that has come in the meantime
+        loop {
+            match asked.try_recv() {
+                Ok(t) => waiting.push_back(t),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    open = false;
+                    break;
+                }
+            }
+        }
+        if !open {
+            // nobody listens any more: only files count
+            waiting.retain(|t| matches!(t, Task::Save { .. } | Task::Export { .. }));
+        }
+        // of studies and random maps only the newest counts
+        let newest = |f: fn(&Task) -> bool| waiting.iter().rposition(f);
+        let (study, make) = (newest(|t| matches!(t, Task::Study { .. })), newest(|t| matches!(t, Task::Make { .. })));
+        let mut n = 0;
+        waiting.retain(|t| {
+            n += 1;
+            match t {
+                Task::Study { .. } => Some(n - 1) == study,
+                Task::Make { .. } => Some(n - 1) == make,
+                _ => true,
+            }
+        });
+        let Some(task) = waiting.pop_front() else {
+            match open.then(|| asked.recv()) {
+                Some(Ok(t)) => waiting.push_back(t),
+                _ => return,
+            }
+            continue;
+        };
+        let answer = match task {
+            Task::Save { doc, path, state, auto } => match write(&doc, &path) {
+                Ok(()) => Done::Saved { path, state, auto },
+                Err(e) => Done::Failed { path, why: e.to_string(), auto },
+            },
+            Task::Export { doc, path } => match export(&doc, &path) {
+                Ok(()) => Done::Exported(path),
+                Err(e) => Done::Failed { path, why: e.to_string(), auto: false },
+            },
+            Task::Study { doc, state } => Done::Study(Box::new(study_of(&doc, state))),
+            Task::Try { doc } => match formats::for_playing(&doc) {
+                Ok(bytes) => Done::Try(bytes),
+                Err(e) => Done::NoTry(e.to_string()),
+            },
+            Task::Make { recipe, picture, number } => make_map(&recipe, picture, number),
+        };
+        if send.send(answer).is_err() {
+            open = false;
+        }
+    }
+}
+
+fn export(doc: &Document, path: &Path) -> wusel_map::Result<()> {
+    let format = formats::Format::for_game(doc.ground()).ok_or_else(|| wusel_map::Error::Invalid("this game has no map files that can be written".into()))?;
+    let bytes = formats::write(doc, format)?;
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    file::save_bytes(&bytes, path)
+}
+
+pub fn study_of(doc: &Document, state: u64) -> Study {
+    let grid = doc.grid();
+    let lands = land::Lands::of(doc);
+    let free = land::free(doc);
+    let mut best = vec![land::FAR; grid.len()];
+    let mut near = vec![0u8; grid.len()];
+    for (n, p) in doc.info().players.iter().enumerate() {
+        let Some(at) = p.start.and_then(|(x, y)| grid.index(x, y)) else { continue };
+        let way = land::steps(&grid, &free, at, fair::REACH);
+        for (i, d) in way.into_iter().enumerate() {
+            if d < best[i] {
+                (best[i], near[i]) = (d, n as u8 + 1);
+            }
+        }
+    }
+    let losses = formats::Format::for_game(doc.ground()).map_or(Vec::new(), |f| formats::losses(doc, f));
+    Study {
+        state,
+        problems: check::check(doc),
+        fair: fair::fairness(doc),
+        lands: lands.number,
+        sizes: lands.sizes,
+        near,
+        steep: heights::too_steep(doc),
+        losses,
+    }
+}
+
+fn make_map(recipe: &Recipe, picture: bool, number: u64) -> Done {
+    let failed = |e: wusel_mapgen::Error| Done::NotMade { why: e.to_string(), number };
+    let mut g = match Generator::new(recipe) {
+        Ok(g) => g,
+        Err(e) => return failed(e),
+    };
+    while g.step() {}
+    if picture {
+        let p = g.preview(420, recipe.game().has_rings(), false).with_starts();
+        let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], if c == [0; 3] { 0 } else { 255 }]).collect();
+        return Done::Drawn { image: Image { w: p.width as u32, h: p.height as u32, rgba }, number };
+    }
+    match g.finish() {
+        Ok(m) => Done::Made { doc: Box::new(m.doc), number },
+        Err(e) => failed(e),
+    }
+}
+
+// ---- files ----
+
+/// A name for a file: nothing a system could take for something else.
+pub fn file_name(title: &str) -> String {
+    let good = |c: char| if c.is_alphanumeric() || " -_()'".contains(c) { c } else { '_' };
+    let name: String = title.trim().chars().map(good).take(80).collect();
+    let name = name.trim().trim_matches('.').to_string();
+    if name.is_empty() { "map".into() } else { name }
+}
+
+/// So many older copies of a map are kept next to the newest.
+const COPIES: usize = 3;
+
+/// Where the next copy that nobody asked for goes, after the older ones have moved on.
+/// A file for a map that has none yet: no other map is written over.
+pub fn free_path(folder: &Path, title: &str, extension: &str) -> PathBuf {
+    let name = file_name(title);
+    let path = |n: u32| folder.join(if n == 1 { format!("{name}.{extension}") } else { format!("{name} {n}.{extension}") });
+    (1..1000).map(path).find(|p| !p.exists()).unwrap_or_else(|| path(1000))
+}
+
+pub fn autosave_path(folder: &Path, title: &str) -> PathBuf {
+    let name = |n: usize| folder.join(format!("{}~{n}.{}", file_name(title), file::EXTENSION));
+    for n in (1..COPIES).rev() {
+        _ = std::fs::rename(name(n), name(n + 1));
+    }
+    name(1)
+}
+
+/// The copies that are left in the folder, the newest first: after a crash the client can offer
+/// them.
+pub fn rescued(folder: &Path) -> Vec<PathBuf> {
+    let mut all: Vec<(std::time::SystemTime, PathBuf)> = std::fs::read_dir(folder)
+        .into_iter()
+        .flatten()
+        .filter_map(|e| {
+            let e = e.ok()?;
+            let path = e.path();
+            let ours = path.extension().is_some_and(|x| x == file::EXTENSION) && path.file_stem()?.to_string_lossy().contains('~');
+            ours.then_some((e.metadata().ok()?.modified().ok()?, path))
+        })
+        .collect();
+    all.sort_by(|a, b| b.cmp(a));
+    all.into_iter().map(|a| a.1).collect()
+}
+
+/// All copies of a map that is saved now.
+pub fn forget_copies(folder: &Path, title: &str) {
+    for n in 1..=COPIES {
+        _ = std::fs::remove_file(folder.join(format!("{}~{n}.{}", file_name(title), file::EXTENSION)));
+    }
+}
+
+/// Whether a map of this game can be tried in a match: its files can be written.
+pub fn can_try(game: Game) -> bool {
+    formats::Format::for_game(game).is_some_and(|f| f.can_write())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_files() {
+        assert_eq!(file_name("My map: 1/2"), "My map_ 1_2");
+        assert_eq!(file_name(" .. "), "__");
+        assert_eq!(file_name(""), "map");
+        assert_eq!(file_name("Зима"), "Зима");
+    }
+
+    #[test]
+    fn what_was_to_be_saved_is_saved_when_the_editor_goes() {
+        let folder = std::env::temp_dir().join(format!("wusel-map-ui-keep-{}", std::process::id()));
+        let doc = Arc::new(Document::new(Game::S4, 0, 64, 64).unwrap());
+        let keeper = Keeper::default();
+        for n in 0..5 {
+            keeper.ask(Task::Study { doc: doc.clone(), state: n });
+        }
+        let first = autosave_path(&folder, "Test");
+        keeper.ask(Task::Save { doc: doc.clone(), path: first.clone(), state: 1, auto: true });
+        drop(keeper);
+        assert_eq!(file::load(&first).unwrap(), *doc);
+        let second = autosave_path(&folder, "Test");
+        assert_eq!(first, second);
+        assert_eq!(rescued(&folder).len(), 1, "the older one has moved on");
+        assert!(!first.exists());
+        forget_copies(&folder, "Test");
+        assert!(rescued(&folder).is_empty());
+        _ = std::fs::remove_dir_all(&folder);
+    }
+}

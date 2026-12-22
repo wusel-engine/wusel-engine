@@ -121,10 +121,29 @@ pub enum Sign {
     Flag,
     Star,
     Pointer,
+    // of the map editor
+    Brush,
+    Mountain,
+    Tree,
+    Gem,
+    House,
+    Area,
+    Frame,
+    Undo,
+    Redo,
+    Layers,
+    Play,
+    Menu,
+    Save,
+    Rubber,
+    Dropper,
+    Move,
+    Mirror,
+    Turn,
 }
 
 /// With their names in a skin (`sign.check`).
-pub const SIGNS: [(Sign, &str); 24] = [
+pub const SIGNS: [(Sign, &str); 42] = [
     (Sign::Left, "left"),
     (Sign::Right, "right"),
     (Sign::Up, "up"),
@@ -149,6 +168,24 @@ pub const SIGNS: [(Sign, &str); 24] = [
     (Sign::Flag, "flag"),
     (Sign::Star, "star"),
     (Sign::Pointer, "pointer"),
+    (Sign::Brush, "brush"),
+    (Sign::Mountain, "mountain"),
+    (Sign::Tree, "tree"),
+    (Sign::Gem, "gem"),
+    (Sign::House, "house"),
+    (Sign::Area, "area"),
+    (Sign::Frame, "frame"),
+    (Sign::Undo, "undo"),
+    (Sign::Redo, "redo"),
+    (Sign::Layers, "layers"),
+    (Sign::Play, "play"),
+    (Sign::Menu, "menu"),
+    (Sign::Save, "save"),
+    (Sign::Rubber, "rubber"),
+    (Sign::Dropper, "dropper"),
+    (Sign::Move, "move"),
+    (Sign::Mirror, "mirror"),
+    (Sign::Turn, "turn"),
 ];
 
 #[derive(Clone, Debug, PartialEq)]

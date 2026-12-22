@@ -1,0 +1,1422 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The open map in front of one person: devices in, pictures out.
+
+use crate::{
+    acts::Do,
+    canvas::{
+        Canvas, Moment,
+        dots::{Dot, Dots, Form},
+        pass,
+    },
+    eye::{Eye, Sight, bounds},
+    hand::{Hand, Heights, Kit},
+    keep::{self, Done, Keeper, Study, Task},
+    look::{Stock, owner_color},
+    marks::{Pencil, Show},
+    pages::Sheet,
+    words::{Names, Words},
+};
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    rc::Rc,
+    sync::Arc,
+};
+use wusel_gpu::Gpu;
+use wusel_input::{
+    action::{Action, Actions, Context},
+    controls::Controls,
+    defaults::{self, Profile},
+    devices::Devices,
+    draw::Image,
+    feel::{self, Radial, Rect},
+    hints::Hints,
+    input::{self, Input, View},
+    mapper::{Act, Phase},
+    touch,
+};
+use wusel_map::{
+    brush::{self, Brush},
+    doc::{Document, Game, Layer},
+    edit::{Changed, Editor},
+    grid::Symmetry,
+    select::{self, Clip, Paste},
+    tools::Tool,
+};
+use wusel_ui::{
+    draw::Pic,
+    node::Id,
+    render::Renderer,
+    screen::Screen,
+    skin::Skin,
+    text::Fonts,
+    ui::{self, Ui},
+};
+
+/// Draws the land of a map; called again for another game or landscape.
+pub type MakeCanvas = Box<dyn FnMut(&Document) -> Box<dyn Canvas>>;
+
+/// What the program around the editor brings.
+pub struct With {
+    /// Wrapped in `wusel_menu::usual::Usual`, as for the menu.
+    pub skin: Rc<dyn Skin>,
+    pub fonts: Fonts,
+    /// Safe edges, millimetres, touch and the player's zoom; the size comes with every frame.
+    pub screen: Screen,
+    /// `en`, `de` … as in [`crate::TEXTS`].
+    pub language: String,
+    /// Names of buildings, settlers and goods in this language; `None`: the editor makes a word
+    /// of the name itself.
+    pub names: Names,
+    /// Of the pictures `render` draws into.
+    pub format: wgpu::TextureFormat,
+    pub canvas: MakeCanvas,
+    /// Where maps are saved that have no file yet.
+    pub folder: PathBuf,
+    /// Where copies go that nobody asked for; `None`: there are none.
+    pub autosaves: Option<PathBuf>,
+    /// Name of the player, for new maps.
+    pub author: String,
+    /// What people have changed about their keys.
+    pub controls: Controls,
+    pub profile: Profile,
+    /// No movements, only changes.
+    pub calm: bool,
+}
+
+impl With {
+    pub fn new(skin: Rc<dyn Skin>, format: wgpu::TextureFormat, canvas: impl FnMut(&Document) -> Box<dyn Canvas> + 'static) -> With {
+        With {
+            skin,
+            fonts: Fonts::default(),
+            screen: Screen::new(1280.0, 720.0),
+            language: "en".into(),
+            names: Rc::new(|_| None),
+            format,
+            canvas: Box::new(canvas),
+            folder: PathBuf::from("."),
+            autosaves: None,
+            author: String::new(),
+            controls: Controls::default(),
+            profile: Profile::new(defaults::Game::S4),
+            calm: false,
+        }
+    }
+}
+
+/// A map to try in a match.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Trial {
+    /// The map in the format of its game.
+    pub file: Vec<u8>,
+    pub game: Game,
+    pub title: String,
+    /// Which player's start is nearest to what is seen, from 0: the best place for whoever tries.
+    pub player: usize,
+}
+
+/// What the program has to do.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    /// Back to the menu. The map is saved, or the person has said that it need not be.
+    Leave,
+    Try(Trial),
+    /// The working file has been written.
+    Saved(PathBuf),
+    /// The map as a file for the game itself.
+    Exported(PathBuf),
+    /// Show the maps, and give the chosen one to [`Desk::open`].
+    Open,
+    Fullscreen,
+    Screenshot,
+    /// Put the pointer of the system there.
+    Pointer { x: f32, y: f32 },
+    /// A sound of the skin, by name.
+    Sound(String),
+}
+
+/// What the button that is held does.
+pub(crate) enum Doing {
+    Nothing,
+    /// The press belongs to the interface.
+    Panel,
+    /// Painting.
+    Stroke { tool: Tool, brush: Brush, last: usize, seed: u64, next: f64 },
+    /// A box from this point.
+    Box(usize),
+    Start(usize),
+    Mini,
+}
+
+pub struct Desk {
+    pub(crate) ed: Editor,
+    pub(crate) hand: Hand,
+    pub(crate) words: Words,
+    pub(crate) ui: Ui,
+    pub input: Input,
+    make_canvas: MakeCanvas,
+    pub(crate) canvas: Box<dyn Canvas>,
+    format: wgpu::TextureFormat,
+    renderer: Option<Renderer>,
+    dots: Option<Dots>,
+    /// The same for what lies over the interface.
+    over: Option<Dots>,
+    /// Since the last picture, and since the last small map.
+    changed: Changed,
+    mini_old: bool,
+    pub(crate) mini: Option<Pic>,
+    mini_at: f64,
+    highest: u16,
+
+    pub(crate) file: Option<PathBuf>,
+    /// The file for the game itself, once there is one.
+    pub(crate) exported: Option<PathBuf>,
+    pub(crate) folder: PathBuf,
+    autosaves: Option<PathBuf>,
+    pub(crate) author: String,
+    controls: Controls,
+    profile: Profile,
+    keeper: Keeper,
+    /// The state of the map in the newest copy, and when that was.
+    kept: (u64, f64),
+    /// Leave as soon as it is saved.
+    pub(crate) leaving: bool,
+    pub(crate) study: Study,
+    /// The state a study has been asked for.
+    asked: u64,
+
+    pub(crate) middle: (f32, f32),
+    pub(crate) zoom: f32,
+    pub(crate) size: (u32, u32),
+    screen: Screen,
+    pub(crate) now: f64,
+    pub(crate) pointer: (f32, f32),
+    /// The pointer has left the window.
+    outside: bool,
+    grab: Option<(f32, f32)>,
+    pub(crate) doing: Doing,
+    /// Where the last stroke ended, for a line from there.
+    pub(crate) last: Option<usize>,
+    hints: Hints,
+    pub(crate) wheel: Option<(Wheel, Radial)>,
+    pub(crate) erasing: bool,
+
+    pub(crate) shows: Vec<Show>,
+    pub(crate) symmetry: Symmetry,
+    pub(crate) selection: Vec<usize>,
+    pub(crate) clip: Option<Clip>,
+    pub(crate) pasting: bool,
+    pub(crate) alarms: Vec<usize>,
+    alarm_until: f64,
+
+    // the interface
+    pub(crate) fresh: bool,
+    pub(crate) panel: bool,
+    /// On a small screen: the open drawer.
+    pub(crate) drawer: Option<Drawer>,
+    pub(crate) sheets: Vec<Sheet>,
+    pub(crate) acts: HashMap<Id, Do>,
+    pub(crate) pics: HashMap<Pic, Small>,
+    images: Vec<(Pic, Image)>,
+    /// Somebody else has painted the interface since the last picture.
+    stale: bool,
+    /// What the interface knows already, with its size.
+    given: HashMap<Pic, (u32, u32)>,
+    pub(crate) search: String,
+    pub(crate) texts_in: usize,
+    pub(crate) new_size: (u16, u16),
+    pub(crate) recipe: Option<Box<wusel_mapgen::Recipe>>,
+    pub(crate) made: Made,
+    pub(crate) recent: Recent,
+    /// Of the list of problems: the one that is looked at.
+    pub(crate) problem: usize,
+    panels: Vec<wusel_ui::geom::Rect>,
+    under: Option<usize>,
+    pub(crate) out: Vec<Out>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Wheel {
+    Tools,
+    Kinds,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Drawer {
+    Tools,
+    Settings,
+}
+
+/// The random map that is being made.
+#[derive(Default)]
+pub(crate) struct Made {
+    pub number: u64,
+    pub picture: Option<Pic>,
+    pub waits: bool,
+    pub why: String,
+}
+
+/// What was used last, for the panel.
+#[derive(Default)]
+pub(crate) struct Recent {
+    pub grounds: Vec<u16>,
+    pub stocks: Vec<Rc<Stock>>,
+    pub things: Vec<String>,
+}
+
+/// A small picture that is made when a page first shows it.
+#[derive(Clone, Debug)]
+pub(crate) enum Small {
+    Patch([u8; 3]),
+    Coin([u8; 3]),
+    /// Natural things: name of the picture, and what kind it is.
+    Growth(String, wusel_map::names::ObjectKind),
+    Thing(String),
+}
+
+/// Seconds between copies that nobody asked for.
+const AUTOSAVE: f64 = 45.0;
+
+impl Desk {
+    /// `file`: where the map comes from, if from the editor's own file.
+    pub fn new(doc: Document, file: Option<PathBuf>, with: With) -> Desk {
+        let With { skin, fonts, screen, language, names, format, mut canvas, folder, autosaves, author, controls, profile, calm } = with;
+        let bindings = controls.bindings(profile, &Actions::new());
+        let mut input = Input::new(Devices::simulated(), bindings, screen.touch);
+        input.seats.single = true;
+        input.player_mut(0).touch.mode = touch::Mode::Use;
+        let mut ui = Ui::new(skin, fonts, screen);
+        ui.language = language.clone();
+        (ui.calm, ui.pointers, ui.pad_pointers) = (calm, true, true);
+        let made = canvas(&doc);
+        let mut desk = Desk {
+            hand: Hand::new(&doc),
+            ed: Editor::new(doc),
+            words: Words::new(&language, names),
+            ui,
+            input,
+            make_canvas: canvas,
+            canvas: made,
+            format,
+            renderer: None,
+            dots: None,
+            over: None,
+            changed: Changed { whole: true, ..Changed::default() },
+            mini_old: true,
+            mini: None,
+            mini_at: f64::NEG_INFINITY,
+            highest: 0,
+            file,
+            exported: None,
+            folder,
+            autosaves,
+            author,
+            controls,
+            profile,
+            keeper: Keeper::default(),
+            kept: (0, 0.0),
+            leaving: false,
+            study: Study { state: u64::MAX, ..Study::default() },
+            asked: u64::MAX,
+            middle: (0.0, 0.0),
+            zoom: 1.0,
+            size: (screen.w as u32, screen.h as u32),
+            screen,
+            now: 0.0,
+            pointer: (screen.w / 2.0, screen.h / 2.0),
+            outside: false,
+            grab: None,
+            doing: Doing::Nothing,
+            last: None,
+            hints: Hints::None,
+            wheel: None,
+            erasing: false,
+            shows: Vec::new(),
+            symmetry: Symmetry::None,
+            selection: Vec::new(),
+            clip: None,
+            pasting: false,
+            alarms: Vec::new(),
+            alarm_until: 0.0,
+            fresh: true,
+            panel: true,
+            drawer: None,
+            sheets: Vec::new(),
+            acts: HashMap::new(),
+            pics: HashMap::new(),
+            images: Vec::new(),
+            stale: false,
+            given: HashMap::new(),
+            search: String::new(),
+            texts_in: 0,
+            new_size: (0, 0),
+            recipe: None,
+            made: Made::default(),
+            recent: Recent::default(),
+            problem: 0,
+            panels: Vec::new(),
+            under: None,
+            out: Vec::new(),
+        };
+        desk.begin();
+        desk
+    }
+
+    /// Everything that depends on which map it is.
+    fn begin(&mut self) {
+        self.ui.done_word = self.words.say("map-done");
+        self.kept = (self.ed.state(), self.now);
+        self.changed = Changed { whole: true, ..Changed::default() };
+        self.new_size = self.ed.doc().size();
+        (self.selection, self.last, self.under, self.pasting) = (Vec::new(), None, None, false);
+        self.symmetry = Symmetry::None;
+        self.doing = Doing::Nothing;
+        self.recent = Recent::default();
+        self.highest = self.ed.doc().layer(Layer::Height).iter().copied().max().unwrap_or(0);
+        self.show_all();
+        self.fresh = true;
+        let page = self.land_page();
+        if self.ui.page().is_none() { self.ui.open(page) } else { self.ui.set("land", page) }
+    }
+
+    /// Another map in the same window. The map before is gone: ask first (`is_saved`).
+    pub fn open(&mut self, doc: Document, file: Option<PathBuf>) {
+        self.close_all();
+        self.canvas = (self.make_canvas)(&doc);
+        self.hand.fit(&doc);
+        self.ed = Editor::new(doc);
+        (self.file, self.exported) = (file, None);
+        self.begin();
+    }
+
+    /// The whole land in the picture, or as much as makes sense.
+    pub(crate) fn show_all(&mut self) {
+        let [l, t, r, b] = bounds(self.ed.grid(), &self.canvas.measure());
+        self.middle = ((l + r) / 2.0, (t + b) / 2.0);
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        self.zoom = self.limit((w / (r - l)).min(h / (b - t)).max(0.3));
+    }
+
+    fn limit(&self, zoom: f32) -> f32 {
+        let z = self.canvas.zoom();
+        zoom.clamp(*z.start(), *z.end())
+    }
+
+    // ---- what the program tells ----
+
+    pub fn doc(&self) -> &Document {
+        self.ed.doc()
+    }
+
+    /// Whether everything is in a file.
+    pub fn is_saved(&self) -> bool {
+        self.ed.is_saved()
+    }
+
+    pub fn set_controls(&mut self, controls: Controls) {
+        self.input.player_mut(0).bindings = controls.bindings(self.profile, &Actions::new());
+        self.controls = controls;
+    }
+
+    pub fn set_devices(&mut self, devices: Devices) {
+        self.input.devices = devices;
+    }
+
+    pub fn take_devices(&mut self) -> Devices {
+        std::mem::take(&mut self.input.devices)
+    }
+
+    /// Other safe edges, touch, or the player's zoom.
+    pub fn set_screen(&mut self, screen: Screen) {
+        self.screen = screen;
+        self.fresh = true;
+    }
+
+    pub fn wear(&mut self, skin: Rc<dyn Skin>) {
+        self.ui.wear(skin);
+        self.fresh = true;
+    }
+
+    pub fn speak(&mut self, language: &str, names: Names) {
+        self.words = Words::new(language, names);
+        self.ui.language = language.into();
+        self.ui.done_word = self.words.say("map-done");
+        self.fresh = true;
+    }
+
+    /// Something to read for a few seconds.
+    pub fn message(&mut self, text: &str) {
+        self.ui.notify(text, 4.0);
+    }
+
+    pub(crate) fn tell(&mut self, key: &str) {
+        let text = self.words.say(key);
+        self.message(&text);
+    }
+
+    pub fn window_event(&mut self, event: &winit::event::WindowEvent) {
+        use winit::event::WindowEvent as E;
+        match event {
+            E::CursorLeft { .. } | E::Focused(false) => self.outside = true,
+            E::CursorMoved { .. } => self.outside = false,
+            _ => {}
+        }
+        self.input.devices.window_event(event);
+    }
+
+    pub fn device_event(&mut self, id: winit::event::DeviceId, event: &winit::event::DeviceEvent) {
+        self.input.devices.device_event(id, event);
+    }
+
+    /// Text goes to the editor: the program's own keys have to wait.
+    pub fn is_typing(&self) -> bool {
+        self.ui.typing(0).is_some()
+    }
+
+    /// The editor draws the pointer itself, in the look of the menu.
+    pub fn hides_pointer(&self) -> bool {
+        !self.outside
+    }
+
+    // ---- places ----
+
+    pub(crate) fn sight(&self) -> Sight<'_> {
+        let eye = Eye { middle: self.middle, zoom: self.zoom, size: self.size };
+        Sight { doc: self.ed.doc(), grid: *self.ed.grid(), measure: self.canvas.measure(), eye, highest: self.highest }
+    }
+
+    /// The point under the pointer, if the land is there.
+    pub(crate) fn under(&self) -> Option<usize> {
+        (!self.outside && !self.on_panel()).then(|| self.sight().point(self.pointer)).flatten()
+    }
+
+    /// The pointer is over a part of the interface.
+    pub(crate) fn on_panel(&self) -> bool {
+        self.panels.iter().any(|p| p.contains(self.pointer.0, self.pointer.1))
+    }
+
+    /// Put a point into the middle of the picture.
+    pub(crate) fn go_to(&mut self, i: usize) {
+        let g = *self.ed.grid();
+        if i < g.len() {
+            self.middle = self.canvas.measure().flat(g.hex(i));
+            self.zoom = self.zoom.max(self.limit(1.0).min(24.0 / self.canvas.measure().across));
+        }
+    }
+
+    pub(crate) fn alarm(&mut self, places: &[usize]) {
+        self.alarms = places.iter().copied().take(200).collect();
+        self.alarm_until = self.now + 12.0;
+        if let Some(i) = places.first() {
+            self.go_to(*i);
+        }
+    }
+
+    /// A small screen, or fingers: one drawer at a time instead of a panel.
+    pub(crate) fn small(&self) -> bool {
+        let r = self.ui.room();
+        r.h < 680.0 || r.w < 1100.0 || r.finger > 90.0
+    }
+
+    fn view(&mut self, size: (u32, u32)) {
+        let size = (size.0.max(1), size.1.max(1));
+        let screen = Screen { w: size.0 as f32, h: size.1 as f32, ..self.screen };
+        if screen != self.ui.screen() {
+            let first = self.now < 0.2;
+            self.size = size;
+            self.ui.set_screen(screen);
+            self.fresh = true;
+            if first {
+                self.show_all();
+            }
+        }
+    }
+
+    // ---- every picture ----
+
+    /// Takes in what happened since the last picture. `size`: of the window, in pixels.
+    pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
+        self.now += f64::from(dt.clamp(0.0, 1.0));
+        self.view(size);
+        self.answers();
+        self.panels = self.ui.panels();
+        self.take_input(dt.clamp(0.0, 0.1));
+        self.go_on();
+        self.follow_changes();
+        self.keep_safe();
+        self.renew();
+        let sounds = self.ui.take_sounds();
+        self.out.extend(sounds.into_iter().map(|s| Out::Sound(s.1)));
+        std::mem::take(&mut self.out)
+    }
+
+    fn contexts(&self) -> Vec<Context> {
+        if self.wheel.is_some() {
+            vec![Context::Radial, Context::Editor, Context::Global]
+        } else if !self.sheets.is_empty() || self.is_typing() {
+            self.ui.contexts(0)
+        } else {
+            vec![Context::Editor, Context::Global]
+        }
+    }
+
+    fn take_input(&mut self, dt: f32) {
+        let view = View {
+            rect: Rect::new(0.0, 0.0, self.size.0 as f32, self.size.1 as f32),
+            contexts: self.contexts(),
+            targets: self.panels.iter().filter(|p| p.w * p.h < self.size.0 as f32 * self.size.1 as f32 * 0.5).map(|p| (*p).into()).collect(),
+        };
+        let touch = &mut self.input.player_mut(0).touch;
+        touch.mode = if self.erasing { touch::Mode::Erase } else { touch::Mode::Use };
+        touch.panels = self.panels.iter().map(|p| [p.x, p.y, p.right(), p.bottom()]).collect();
+        let out = self.input.update(self.now, &[view]);
+        self.ui.sense(&self.input);
+        for (_, o) in out.into_iter().filter(|o| o.0 == 0) {
+            self.take(&o);
+        }
+        if self.wheel.is_some() {
+            self.point_wheel();
+        } else {
+            self.glide(dt);
+        }
+        for e in self.ui.tick(self.now) {
+            self.event(&e);
+        }
+    }
+
+    fn take(&mut self, o: &input::Out) {
+        match o {
+            input::Out::Pointer { x, y, warp } => {
+                (self.pointer, self.outside) = ((*x, *y), false);
+                if *warp {
+                    self.out.push(Out::Pointer { x: *x, y: *y });
+                }
+                if let Some(g) = self.grab {
+                    self.middle.0 -= (x - g.0) / self.zoom;
+                    self.middle.1 -= (y - g.1) / self.zoom;
+                    self.grab = Some((*x, *y));
+                    self.stay();
+                }
+                if let Doing::Mini = self.doing {
+                    self.look_at_mini();
+                }
+                if !matches!(self.doing, Doing::Stroke { .. } | Doing::Box(_) | Doing::Start(_)) {
+                    self.ui.take(0, o);
+                }
+            }
+            input::Out::Act(a) if a.context == Context::Editor => self.act(a),
+            input::Out::Act(a) if a.context == Context::Radial => self.act_wheel(a),
+            input::Out::Act(a) if a.context == Context::Global => match (a.action, a.phase) {
+                (Action::Fullscreen, Phase::Down) => self.out.push(Out::Fullscreen),
+                (Action::Screenshot, Phase::Down) => self.out.push(Out::Screenshot),
+                _ => {}
+            },
+            input::Out::Hints(h) => {
+                self.hints = *h;
+                self.fresh = true;
+                self.ui.take(0, o);
+            }
+            _ => self.ui.take(0, o),
+        }
+    }
+
+    pub(crate) fn uses_pad(&self) -> bool {
+        matches!(self.hints, Hints::Pad(_))
+    }
+
+    fn rumble(&mut self, r: wusel_input::devices::Rumble) {
+        self.input.rumble(0, r);
+    }
+
+    /// The same press for the interface: whatever paints on the land clicks on a panel.
+    fn click(&mut self, action: Action, phase: Phase, amount: f32) {
+        self.ui.take(0, &input::Out::Act(Act { context: Context::Menu, action, phase, amount }));
+    }
+
+    fn act(&mut self, a: &Act) {
+        use Action as A;
+        let down = a.phase == Phase::Down;
+        let again = matches!(a.phase, Phase::Down | Phase::Repeat | Phase::Step);
+        let steps = if a.phase == Phase::Step { a.amount.round().max(1.0) as i32 } else { 1 };
+        match a.action {
+            A::Paint | A::Erase if down => {
+                if self.on_panel() {
+                    let mini = self.ui.rect(wusel_ui::node::id("mini"));
+                    if a.action == A::Paint && mini.is_some_and(|r| r.contains(self.pointer.0, self.pointer.1)) {
+                        self.doing = Doing::Mini;
+                        return self.look_at_mini();
+                    }
+                    if a.action == A::Paint {
+                        self.doing = Doing::Panel;
+                    }
+                    return self.click(if a.action == A::Paint { A::Click } else { A::RightClick }, Phase::Down, 1.0);
+                }
+                self.finish();
+                // a drawer over the land goes away by itself
+                if self.drawer.take().is_some() {
+                    self.fresh = true;
+                }
+                let other = (a.action == A::Erase) != (self.erasing && !matches!(self.input.player(0).touch.mode, touch::Mode::Erase));
+                self.press(other);
+            }
+            A::Paint | A::Erase if a.phase == Phase::Up => {
+                if let Doing::Panel = self.doing {
+                    self.doing = Doing::Nothing;
+                    return self.click(A::Click, Phase::Up, 0.0);
+                }
+                self.release();
+            }
+            A::PaintLine if down => self.line(),
+            A::DragMap => self.grab = down.then_some(self.pointer),
+            A::ZoomIn | A::ZoomOut if a.phase == Phase::Step => {
+                if self.on_panel() {
+                    return self.click(if a.action == A::ZoomIn { A::ListUp } else { A::ListDown }, Phase::Step, a.amount);
+                }
+                self.zoom_by(if a.action == A::ZoomIn { a.amount } else { -a.amount }, self.pointer);
+            }
+            A::ZoomReset if down => self.zoom = self.limit(1.0),
+            A::Pick if down && !self.on_panel() => self.pick(),
+            A::BrushBigger | A::BrushSmaller if again => {
+                let by = if a.action == A::BrushBigger { steps } else { -steps };
+                if self.pasting { self.turn_clip(by) } else { self.hand.resize(by) }
+                self.fresh = true;
+            }
+            A::Stronger | A::Weaker if again => {
+                let by = if a.action == A::Stronger { steps } else { -steps };
+                let doc = self.ed.doc();
+                self.hand.strengthen(doc, by);
+                self.fresh = true;
+            }
+            A::ToolWheel | A::TerrainWheel if down => {
+                self.finish();
+                self.open_wheel(if a.action == A::ToolWheel { Wheel::Tools } else { Wheel::Kinds });
+            }
+            A::ToolWheel | A::TerrainWheel if a.phase == Phase::Up => self.close_wheel(true),
+            A::NextTool | A::PreviousTool if down => {
+                let all = Kit::of(self.ed.doc().ground());
+                let n = all.iter().position(|k| *k == self.hand.kit).unwrap_or(0);
+                let by = if a.action == A::NextTool { 1 } else { all.len() - 1 };
+                self.choose_kit(all[(n + by) % all.len()]);
+            }
+            A::Tool(n) if down => {
+                let all = Kit::of(self.ed.doc().ground());
+                if let Some(k) = all.get(usize::from(n).wrapping_sub(1)) {
+                    self.choose_kit(*k);
+                }
+            }
+            A::Undo if again => self.run(Do::Undo),
+            A::Redo if again => self.run(Do::Redo),
+            A::Search if down => self.run(Do::More),
+            A::Copy if down => self.run(Do::Copy),
+            A::Cut if down => self.run(Do::Cut),
+            A::Paste if down => self.run(Do::Paste),
+            A::DeleteSelected if down => self.run(Do::Delete),
+            A::SelectAll if down => self.run(Do::SelectAll),
+            A::Layers if down => self.run(Do::Layers),
+            A::CheckMap if down => self.run(Do::Tab(crate::pages::CHECK)),
+            A::TryMap if down => self.run(Do::Try),
+            A::SaveMap if down => self.run(Do::Save),
+            A::OpenMap if down => self.run(Do::Open),
+            A::GameMenu if down => self.run(Do::Menu),
+            A::Cancel if down => self.cancel(),
+            _ => {}
+        }
+    }
+
+    /// Esc: end the smallest thing that is going on.
+    fn cancel(&mut self) {
+        if !matches!(self.doing, Doing::Nothing | Doing::Panel) {
+            self.ed.abort();
+            self.doing = Doing::Nothing;
+        } else if self.drawer.take().is_some() || std::mem::take(&mut self.pasting) {
+        } else if !self.selection.is_empty() {
+            self.selection.clear();
+        } else {
+            self.run(Do::Menu);
+        }
+        self.fresh = true;
+    }
+
+    // ---- the view ----
+
+    fn zoom_by(&mut self, steps: f32, at: (f32, f32)) {
+        let before = self.sight().eye.to_land(at);
+        self.zoom = self.limit(self.zoom * 1.15f32.powf(steps));
+        let after = self.sight().eye.to_land(at);
+        self.middle.0 += before.0 - after.0;
+        self.middle.1 += before.1 - after.1;
+        self.stay();
+    }
+
+    fn glide(&mut self, dt: f32) {
+        if !self.sheets.is_empty() || self.is_typing() {
+            return;
+        }
+        let (mut x, mut y) = self.input.scroll(0);
+        let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        // the pointer at the edge of the screen, but not a finger and not on its way to a panel
+        let free = !self.outside && !self.screen.touch && !self.uses_pad() && self.input.player(0).touch.idle();
+        if free && !self.on_panel() && self.now > 1.0 {
+            let (px, py) = self.pointer;
+            x += f32::from(u8::from(px >= w - 2.0)) - f32::from(u8::from(px <= 1.0));
+            y += f32::from(u8::from(py >= h - 2.0)) - f32::from(u8::from(py <= 1.0));
+        }
+        if x != 0.0 || y != 0.0 {
+            let speed = h.max(600.0) * 0.9 * dt / self.zoom;
+            self.middle.0 += x.clamp(-1.0, 1.0) * speed;
+            self.middle.1 += y.clamp(-1.0, 1.0) * speed;
+            self.stay();
+        }
+        let z = self.input.zoom(0);
+        if z != 0.0 {
+            self.zoom_by(z * dt * 9.0, self.pointer);
+        }
+    }
+
+    /// The land cannot be lost out of sight; one without an edge begins again.
+    fn stay(&mut self) {
+        let m = self.canvas.measure();
+        let g = *self.ed.grid();
+        let [l, t, r, b] = bounds(&g, &m);
+        if g.wraps {
+            self.middle = (self.middle.0.rem_euclid(r - l), self.middle.1.rem_euclid(b - t));
+        } else {
+            self.middle = (self.middle.0.clamp(l, r), self.middle.1.clamp(t, b));
+        }
+    }
+
+    /// Where the small map is pressed goes into the middle.
+    fn look_at_mini(&mut self) {
+        let Some(r) = self.ui.rect(wusel_ui::node::id("mini")) else { return };
+        let part = |v: f32, from: f32, size: f32| ((v - from) / size.max(1.0)).clamp(0.0, 1.0);
+        let (x, y) = (part(self.pointer.0, r.x, r.w), part(self.pointer.1, r.y, r.h));
+        let [l, t, right, b] = bounds(self.ed.grid(), &self.canvas.measure());
+        self.middle = (l + (right - l) * x, t + (b - t) * y);
+        self.stay();
+    }
+
+    // ---- painting ----
+
+    fn seed(&self) -> u64 {
+        (self.now * 1000.0) as u64 ^ self.ed.state().wrapping_mul(0x9E37_79B9)
+    }
+
+    /// The button goes down on the land.
+    fn press(&mut self, other: bool) {
+        let Some(at) = self.sight().point(self.pointer) else { return };
+        if self.pasting {
+            return if other { self.cancel() } else { self.put_down(at) };
+        }
+        let kit = self.hand.kit;
+        match kit {
+            Kit::Starts => {
+                let near = self.start_near(at, 4);
+                if other {
+                    if let Some(p) = near {
+                        self.ed.edit_info("start", |i| i.players[p].start = None);
+                    }
+                    return;
+                }
+                if let Some(p) = near {
+                    self.hand.player = p;
+                }
+                self.doing = Doing::Start(self.hand.player);
+                self.fresh = true;
+            }
+            Kit::Things if other => self.ed.erase_things(at, i32::from(self.hand.brush().radius)),
+            Kit::Things => self.place_thing(at),
+            Kit::Select if other => {
+                self.selection.clear();
+                self.fresh = true;
+            }
+            Kit::Select => {
+                self.selection = vec![at];
+                self.doing = Doing::Box(at);
+            }
+            _ => {
+                if kit == Kit::Height && self.hand.heights == Heights::Level && self.hand.from_start {
+                    self.hand.level = self.ed.doc().get(Layer::Height, at).into();
+                }
+                let Some(tool) = self.hand.tool(self.ed.doc(), other) else { return };
+                let seed = self.seed();
+                if self.hand.flood && matches!(kit, Kit::Ground | Kit::Nature) {
+                    let doc = self.ed.doc();
+                    let ground = doc.get(Layer::Ground, at);
+                    let cells = brush::flood(self.ed.grid(), at, |i| doc.get(Layer::Ground, i) == ground);
+                    let density = if kit == Kit::Nature { self.hand.brush().density } else { 100 };
+                    let done = self.ed.fill(&tool, &cells, density, seed);
+                    return self.worked(done);
+                }
+                let brush = Brush { radius: self.hand.radius(), ..*self.hand.brush() };
+                self.ed.begin(tool.label());
+                let done = self.ed.stroke(&tool, &brush, at, at, seed);
+                self.worked(done);
+                self.last = Some(at);
+                self.doing = Doing::Stroke { tool, brush, last: at, seed, next: self.now + 0.25 };
+            }
+        }
+    }
+
+    pub(crate) fn worked(&mut self, done: wusel_map::Result<()>) {
+        if let Err(e) = done {
+            log::warn!("map editor: {e}");
+            self.tell("map-cannot");
+            self.rumble(feel::REFUSED);
+        }
+    }
+
+    /// While the button is held.
+    fn go_on(&mut self) {
+        let under = self.sight().point(self.pointer);
+        match &mut self.doing {
+            Doing::Stroke { tool, brush, last, seed, next } => {
+                let Some(at) = under else { return };
+                let from = *last;
+                if self.hand.repeats() {
+                    // what adds up works by the clock, or it would depend on how fast somebody
+                    // moves and how many pictures there are in a second
+                    if self.now < *next {
+                        return;
+                    }
+                    *next = self.now + 0.12;
+                } else if at == from {
+                    return;
+                }
+                *last = at;
+                self.last = Some(at);
+                let (tool, brush, seed) = (tool.clone(), *brush, *seed);
+                let done = self.ed.stroke(&tool, &brush, from, at, seed);
+                self.worked(done);
+            }
+            Doing::Box(from) => {
+                let from = *from;
+                let to = self.sight().nearest(self.pointer);
+                self.selection = select::rectangle(self.ed.grid(), from, to);
+            }
+            _ => {}
+        }
+    }
+
+    /// The button goes up.
+    fn release(&mut self) {
+        match std::mem::replace(&mut self.doing, Doing::Nothing) {
+            Doing::Stroke { .. } => _ = self.ed.commit(),
+            Doing::Box(from) => {
+                let to = self.sight().nearest(self.pointer);
+                self.selection = select::rectangle(self.ed.grid(), from, to);
+                self.fresh = true;
+            }
+            Doing::Start(p) => {
+                let Some(at) = self.sight().point(self.pointer) else { return };
+                let done = self.ed.place_start(p, at);
+                self.worked(done);
+                self.rumble(feel::DONE);
+                if self.ed.doc().ground().has_rings() && wusel_map::check::start_fits(self.ed.doc(), at) == Some(false) {
+                    self.tell("map-start-bad");
+                }
+                // the next one that has no place yet
+                let players = &self.ed.doc().info().players;
+                self.hand.player = players.iter().position(|p| p.start.is_none()).unwrap_or(p);
+                self.fresh = true;
+            }
+            _ => {}
+        }
+    }
+
+    /// Whatever is going on ends as it is.
+    pub(crate) fn finish(&mut self) {
+        self.release();
+        self.grab = None;
+        while self.ed.is_open() {
+            self.ed.commit();
+        }
+    }
+
+    fn line(&mut self) {
+        let (Some(at), false) = (self.under(), self.pasting) else { return };
+        self.finish();
+        let from = self.last.unwrap_or(at);
+        if let Some(tool) = self.hand.tool(self.ed.doc(), false) {
+            let brush = Brush { radius: self.hand.radius(), ..*self.hand.brush() };
+            let seed = self.seed();
+            let done = self.ed.stroke(&tool, &brush, from, at, seed);
+            self.worked(done);
+        }
+        self.last = Some(at);
+    }
+
+    pub(crate) fn start_near(&self, at: usize, reach: i32) -> Option<usize> {
+        let g = self.ed.grid();
+        let all = self.ed.doc().info().players.iter().enumerate();
+        let far = all.filter_map(|(n, p)| Some((g.distance(at, p.start.and_then(|(x, y)| g.index(x, y))?), n)));
+        far.filter(|d| d.0 <= reach).min().map(|d| d.1)
+    }
+
+    pub(crate) fn how(&self) -> Paste {
+        let h = &self.hand;
+        Paste { what: h.what, turns: h.turns, mirrored: h.mirrored, follow: h.follow }
+    }
+
+    fn put_down(&mut self, at: usize) {
+        if let Some(c) = self.clip.take() {
+            let done = self.ed.paste(&c, at, &self.how());
+            self.clip = Some(c);
+            self.worked(done);
+            self.rumble(feel::DONE);
+        }
+    }
+
+    pub(crate) fn turn_clip(&mut self, by: i32) {
+        self.hand.turns = (i32::from(self.hand.turns) + by).rem_euclid(6) as u8;
+        self.fresh = true;
+    }
+
+    // ---- wheels ----
+
+    fn wheel_len(&mut self, w: Wheel) -> usize {
+        match w {
+            Wheel::Tools => Kit::of(self.ed.doc().ground()).len(),
+            Wheel::Kinds => self.kinds(10).len().max(1),
+        }
+    }
+
+    fn open_wheel(&mut self, w: Wheel) {
+        let n = self.wheel_len(w);
+        self.wheel = Some((w, Radial::new(n, 1)));
+        self.fresh = true;
+    }
+
+    fn point_wheel(&mut self) {
+        let (x, y) = self.input.wheel(0);
+        // with a mouse the wheel is around the middle of the screen
+        let (dx, dy) = (self.pointer.0 - self.size.0 as f32 / 2.0, self.pointer.1 - self.size.1 as f32 / 2.0);
+        let reach = self.size.1 as f32 * 0.3;
+        let mouse = !self.uses_pad() && dx.hypot(dy) > reach * 0.3;
+        let (x, y) = if x == 0.0 && y == 0.0 && mouse { (dx / reach, dy / reach) } else { (x, y) };
+        if let Some((_, r)) = &mut self.wheel {
+            let before = r.chosen();
+            if r.point(x, y, self.now) != before {
+                self.fresh = true;
+                self.rumble(feel::TICK);
+            }
+        }
+    }
+
+    fn act_wheel(&mut self, a: &Act) {
+        match (a.action, a.phase) {
+            (Action::Confirm, Phase::Down) => self.close_wheel(true),
+            (Action::Cancel, Phase::Down) => self.close_wheel(false),
+            _ => {}
+        }
+    }
+
+    fn close_wheel(&mut self, take: bool) {
+        let Some((w, r)) = self.wheel.take() else { return };
+        self.fresh = true;
+        if let (true, Some((_, n))) = (take, r.chosen()) {
+            match w {
+                Wheel::Tools => {
+                    if let Some(k) = Kit::of(self.ed.doc().ground()).get(n) {
+                        self.choose_kit(*k);
+                    }
+                }
+                Wheel::Kinds => {
+                    if let Some(d) = self.kinds(10).get(n).map(|i| i.1.clone()) {
+                        self.run(d);
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn choose_kit(&mut self, k: Kit) {
+        self.finish();
+        self.hand.kit = k;
+        self.pasting = false;
+        self.fresh = true;
+        self.rumble(feel::TICK);
+    }
+
+    // ---- what follows ----
+
+    fn follow_changes(&mut self) {
+        let c = self.ed.take_changes();
+        if !c.is_empty() {
+            if c.has(Layer::Height) {
+                self.highest = self.ed.doc().layer(Layer::Height).iter().copied().max().unwrap_or(0);
+            }
+            if c.info || c.things || c.whole {
+                self.fresh = true;
+            }
+            if c.whole {
+                self.symmetry = self.ed.images().symmetry;
+                self.stay();
+            }
+            self.mini_old = true;
+            self.add_changes(c);
+        }
+        let quiet = matches!(self.doing, Doing::Nothing | Doing::Panel) && !self.ed.is_open();
+        if self.mini_old && self.now - self.mini_at > 0.4 && (quiet || self.ed.doc().cells() < 300_000) {
+            (self.mini_old, self.mini_at) = (false, self.now);
+            self.draw_mini();
+        }
+        // the page tells what lies under the pointer
+        let under = self.under();
+        if under != self.under {
+            self.under = under;
+            self.fresh |= !self.small();
+        }
+        let state = self.ed.state();
+        let wanted = self.shows.iter().any(|s| s.is_studied()) || self.sheets.iter().any(|s| s.is_studied());
+        if wanted && quiet && self.study.state != state && self.asked != state {
+            self.asked = state;
+            self.keeper.ask(Task::Study { doc: Arc::new(self.ed.doc().clone()), state });
+        }
+    }
+
+    fn add_changes(&mut self, c: Changed) {
+        let all = &mut self.changed;
+        all.whole |= c.whole;
+        (all.layers, all.things, all.info) = (all.layers | c.layers, all.things | c.things, all.info | c.info);
+        if all.cells.is_empty() {
+            all.cells = c.cells;
+        } else {
+            all.cells.extend(c.cells);
+            all.cells.sort_unstable();
+            all.cells.dedup();
+        }
+    }
+
+    fn draw_mini(&mut self) {
+        use wusel_map::picture::{Layout, render};
+        let p = render(self.ed.doc(), 260, Layout::Slanted);
+        let slanted = !self.ed.doc().ground().has_triangles();
+        // beside a leaning map there is nothing
+        let clear = |c: &[u8]| if slanted && c == [0; 3] { 0 } else { 255 };
+        let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], clear(c)]).collect();
+        let image = Image { w: p.width as u32, h: p.height as u32, rgba };
+        let pic = wusel_ui::node::id("mini picture");
+        self.fresh |= self.mini.is_none();
+        self.mini = Some(pic);
+        self.give(pic, image);
+    }
+
+    pub(crate) fn give(&mut self, pic: Pic, image: Image) {
+        // a picture that is new to the interface fades in: not the small map after every stroke
+        let size = (image.w, image.h);
+        if self.given.insert(pic, size) != Some(size) {
+            self.ui.picture(pic, image.w as f32, image.h as f32);
+        }
+        self.images.push((pic, image));
+    }
+
+    /// A copy of the map every now and then, in case something goes wrong.
+    fn keep_safe(&mut self) {
+        let Some(folder) = &self.autosaves else { return };
+        let state = self.ed.state();
+        let still = matches!(self.doing, Doing::Nothing | Doing::Panel) && !self.ed.is_open();
+        if self.ed.is_saved() || state == self.kept.0 {
+            // the time runs from the first change
+            self.kept.1 = self.now;
+        } else if still && self.now - self.kept.1 >= AUTOSAVE {
+            self.kept = (state, self.now);
+            let path = keep::autosave_path(folder, &self.title());
+            self.keeper.ask(Task::Save { doc: Arc::new(self.ed.doc().clone()), path, state, auto: true });
+        }
+    }
+
+    pub(crate) fn title(&self) -> String {
+        let t = &self.ed.doc().info().title;
+        if t.trim().is_empty() { self.words.say("map-unnamed") } else { t.clone() }
+    }
+
+    pub(crate) fn save(&mut self) {
+        self.finish();
+        if self.ed.doc().info().author.is_empty() && !self.author.is_empty() {
+            let author = self.author.clone();
+            self.ed.edit_info("settings", |i| i.author = author);
+        }
+        let path = match &self.file {
+            Some(f) if f.extension().is_some_and(|e| e == wusel_map::file::EXTENSION) => f.clone(),
+            _ => keep::free_path(&self.folder, &self.title(), wusel_map::file::EXTENSION),
+        };
+        let doc = Arc::new(self.ed.doc().clone());
+        self.keeper.ask(Task::Save { doc, path, state: self.ed.state(), auto: false });
+    }
+
+    pub(crate) fn export(&mut self, path: PathBuf) {
+        self.keeper.ask(Task::Export { doc: Arc::new(self.ed.doc().clone()), path });
+    }
+
+    pub(crate) fn try_it(&mut self) {
+        self.finish();
+        self.keeper.ask(Task::Try { doc: Arc::new(self.ed.doc().clone()) });
+    }
+
+    /// Asks for the picture of the random map, or for the map itself.
+    pub(crate) fn make(&mut self, picture: bool) {
+        if let Some(r) = &self.recipe {
+            self.made.number += 1;
+            self.made.waits = true;
+            self.keeper.ask(Task::Make { recipe: r.clone(), picture, number: self.made.number });
+        }
+    }
+
+    /// What the thread has finished.
+    fn answers(&mut self) {
+        while let Some(d) = self.keeper.take() {
+            self.fresh = true;
+            match d {
+                Done::Saved { path, state, auto: false } => {
+                    self.ed.mark_saved(state);
+                    if let Some(folder) = &self.autosaves {
+                        keep::forget_copies(folder, &self.title());
+                    }
+                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    let text = self.words.fill("map-saved", &[("file", &name)]);
+                    self.file = Some(path.clone());
+                    self.out.push(Out::Saved(path));
+                    if std::mem::take(&mut self.leaving) {
+                        self.out.push(Out::Leave);
+                    } else {
+                        self.message(&text);
+                    }
+                }
+                Done::Saved { path, .. } => log::debug!("a copy of the map: {}", path.display()),
+                Done::Exported(path) => {
+                    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    let text = self.words.fill("map-saved", &[("file", &name)]);
+                    self.message(&text);
+                    self.exported = Some(path.clone());
+                    self.out.push(Out::Exported(path));
+                }
+                Done::Failed { path, why, auto } => {
+                    log::error!("{}: {why}", path.display());
+                    self.leaving = false;
+                    if !auto {
+                        let text = self.words.fill("map-not-saved", &[("why", &why)]);
+                        self.message(&text);
+                    }
+                }
+                Done::Study(s) => {
+                    if s.state == self.ed.state() {
+                        self.study = *s;
+                    } else {
+                        // changed in the meantime: once more
+                        self.asked = u64::MAX;
+                    }
+                }
+                Done::Try(file) => {
+                    let trial = Trial { file, game: self.ed.doc().ground(), title: self.title(), player: self.nearest_start() };
+                    self.out.push(Out::Try(trial));
+                }
+                Done::NoTry(why) => {
+                    log::warn!("the map cannot be tried: {why}");
+                    let text = self.words.fill("map-no-try", &[("why", &why)]);
+                    self.message(&text);
+                }
+                Done::Drawn { image, number } => {
+                    if number == self.made.number {
+                        let pic = wusel_ui::node::id("random map").at(number as usize);
+                        self.made.picture = Some(pic);
+                        (self.made.waits, self.made.why) = (false, String::new());
+                        self.give(pic, image);
+                    }
+                }
+                Done::Made { doc, number } => {
+                    if number == self.made.number {
+                        self.made.waits = false;
+                        self.take_map(*doc);
+                    }
+                }
+                Done::NotMade { why, number } => {
+                    if number == self.made.number {
+                        (self.made.waits, self.made.why) = (false, why);
+                    }
+                }
+            }
+        }
+    }
+
+    fn nearest_start(&self) -> usize {
+        let at = self.sight().nearest((self.size.0 as f32 / 2.0, self.size.1 as f32 / 2.0));
+        self.start_near(at, i32::MAX).unwrap_or(0)
+    }
+
+    // ---- drawing ----
+
+    /// New pages if anything on them has changed.
+    fn renew(&mut self) {
+        if !std::mem::take(&mut self.fresh) {
+            return;
+        }
+        self.acts.clear();
+        let page = self.land_page();
+        self.ui.set("land", page);
+        for s in self.sheets.clone() {
+            let page = self.sheet_page(&s);
+            self.ui.set(s.id(), page);
+        }
+        self.ui.system_keyboard = false;
+    }
+
+    fn marks(&self) -> Pencil<'_> {
+        let thin = (self.ui.measures().k * 1.4).max(1.0);
+        let mut p = Pencil { sight: self.sight(), thin, out: Vec::new() };
+        for s in &self.shows {
+            p.layer(*s, &self.study);
+        }
+        if !self.selection.is_empty() && self.hand.kit == Kit::Select {
+            p.cells(&self.selection, [255, 255, 255, 80]);
+        }
+        let grid = *self.ed.grid();
+        let faded = self.hand.kit != Kit::Starts;
+        let dragged = if let Doing::Start(n) = self.doing { Some(n) } else { None };
+        for (n, player) in self.ed.doc().info().players.iter().enumerate() {
+            if let Some(i) = player.start.and_then(|(x, y)| grid.index(x, y)).filter(|_| dragged != Some(n)) {
+                p.start(p.sight.screen(p.sight.copy(i)), n, faded);
+            }
+        }
+        if self.now < self.alarm_until {
+            for i in &self.alarms {
+                p.alarm(p.sight.screen(p.sight.copy(*i)), self.now);
+            }
+        }
+        let busy = !matches!(self.doing, Doing::Nothing | Doing::Panel | Doing::Mini);
+        let under = if busy { p.sight.point(self.pointer) } else { self.under().filter(|_| self.sheets.is_empty() && self.wheel.is_none()) };
+        // after a finger has gone there is nothing under it
+        let seen = !self.input.player(0).touch.idle() || !self.screen.touch || self.uses_pad();
+        let Some(at) = under.filter(|_| seen && self.grab.is_none()) else { return p };
+        if self.pasting {
+            if let Some(c) = &self.clip {
+                p.cells(&self.ed.paste_cells(c, at, &self.how()), [255, 255, 255, 110]);
+            }
+            return p;
+        }
+        match self.hand.kit {
+            Kit::Starts => {
+                let images = self.ed.images();
+                let (parts, me) = (images.parts(), self.hand.player);
+                for (n, (j, _)) in images.of(&grid, at).into_iter().enumerate() {
+                    let who = if n == 0 { me } else { me / parts * parts + (me % parts + n) % parts };
+                    p.start(p.sight.screen(p.sight.copy(j)), who, true);
+                }
+            }
+            Kit::Select => p.dot(p.sight.screen(p.sight.copy(at)), thin * 2.0, [255, 255, 255, 255]),
+            _ => {
+                let color = if self.erasing { [255, 150, 130, 255] } else { [255, 255, 255, 255] };
+                p.brush(&self.hand, self.ed.images(), at, color);
+            }
+        }
+        p
+    }
+
+    /// Draws the land and everything over it.
+    pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32)) {
+        self.view(size);
+        let changed = std::mem::take(&mut self.changed);
+        if !changed.is_empty() {
+            self.canvas.show(self.ed.doc(), &changed);
+        }
+        let eye = self.sight().eye;
+        self.canvas.draw(gpu, target, &Moment { doc: self.ed.doc(), eye, time: self.now });
+
+        let marks = self.marks().out;
+        let dots = self.dots.get_or_insert_with(|| Dots::new(gpu, self.format));
+        dots.prepare(gpu, self.size, &marks);
+
+        self.pictures();
+        let (d, q) = (&gpu.device, &gpu.queue);
+        let first = self.renderer.is_none();
+        let renderer = self.renderer.get_or_insert_with(|| Renderer::new(d, self.format));
+        let mut new = first;
+        for (pic, i) in self.images.drain(..).chain(self.ui.take_pictures()) {
+            renderer.set(d, q, pic, i.w, i.h, &i.rgba);
+            new = true;
+        }
+        let frame = self.ui.paint(self.now);
+        if new || frame.changed || std::mem::take(&mut self.stale) {
+            let list = frame.list.clone();
+            renderer.prepare(d, q, self.size, &list, self.ui.fonts());
+        }
+        let marks = self.mini_marks();
+        let over = self.over.get_or_insert_with(|| Dots::new(gpu, self.format));
+        over.prepare(gpu, self.size, &marks);
+
+        let mut encoder = d.create_command_encoder(&Default::default());
+        {
+            let mut p = pass(&mut encoder, target, false);
+            if let Some(dots) = &self.dots {
+                dots.draw(&mut p);
+            }
+            if let Some(r) = &self.renderer {
+                r.draw(&mut p);
+            }
+            if let Some(over) = &self.over {
+                over.draw(&mut p);
+            }
+        }
+        q.submit([encoder.finish()]);
+    }
+
+    /// On the small map: a frame around what is seen, and the starts.
+    fn mini_marks(&self) -> Vec<Dot> {
+        let mut out = Vec::new();
+        let covered = !self.sheets.is_empty() || self.wheel.is_some();
+        let Some(r) = self.ui.rect(wusel_ui::node::id("mini")).filter(|_| !covered) else { return out };
+        let m = self.canvas.measure();
+        let [l, t, right, b] = bounds(self.ed.grid(), &m);
+        let place = |x: f32, y: f32| (r.x + (x - l) / (right - l) * r.w, r.y + (y - t) / (b - t) * r.h);
+        let inside = |p: (f32, f32)| (p.0.clamp(r.x, r.right()), p.1.clamp(r.y, r.bottom()));
+        let k = self.ui.measures().k;
+        for (n, player) in self.ed.doc().info().players.iter().enumerate() {
+            if let Some(i) = player.start.and_then(|(x, y)| self.ed.grid().index(x, y)) {
+                let (x, y) = m.flat(self.ed.grid().hex(i));
+                // a row that begins again on the other side
+                let x = if self.ed.grid().wraps { l + (x - l).rem_euclid(right - l) } else { x };
+                let [red, green, blue] = owner_color(n as u8 + 1);
+                out.push(Dot::new(Form::Disc, place(x, y), (4.0 * k, 4.0 * k), [10, 10, 10, 255]));
+                out.push(Dot::new(Form::Disc, place(x, y), (3.0 * k, 3.0 * k), [red, green, blue, 255]));
+            }
+        }
+        let eye = self.sight().eye;
+        let (a, c) = (eye.to_land((0.0, 0.0)), eye.to_land((self.size.0 as f32, self.size.1 as f32)));
+        let ((x0, y0), (x1, y1)) = (inside(place(a.0, a.1)), inside(place(c.0, c.1)));
+        let (mx, my) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        for (thick, color) in [(1.6 * k, [0, 0, 0, 140]), (0.8 * k, [255, 255, 255, 255])] {
+            for y in [y0, y1] {
+                out.push(Dot::new(Form::Square, (mx, y), ((x1 - x0) / 2.0 + thick, thick), color));
+            }
+            for x in [x0, x1] {
+                out.push(Dot::new(Form::Square, (x, my), (thick, (y1 - y0) / 2.0 + thick), color));
+            }
+        }
+        out
+    }
+
+    /// Makes the small pictures a page has asked for.
+    fn pictures(&mut self) {
+        for pic in self.ui.take_wanted() {
+            let Some(s) = self.pics.get(&pic).cloned() else { continue };
+            use crate::look;
+            let image = match s {
+                Small::Patch(c) => look::patch(c),
+                Small::Coin(c) => look::coin(c),
+                Small::Growth(name, kind) => self.canvas.picture(&name).unwrap_or_else(|| look::growth(&name, kind)),
+                Small::Thing(name) => self.canvas.picture(&name).unwrap_or_else(|| look::coin([150; 3])),
+            };
+            self.give(pic, image);
+        }
+    }
+
+    /// For tests and pictures: the interface as it was painted last.
+    pub fn interface(&mut self) -> &mut Ui {
+        self.stale = true;
+        &mut self.ui
+    }
+
+    fn event(&mut self, e: &ui::Event) {
+        self.happened(e);
+    }
+}
