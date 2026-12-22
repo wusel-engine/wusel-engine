@@ -405,6 +405,7 @@ ai-with-level = {$name} ({$level})
 ai-level-easy = easy
 ai-level-normal = normal
 ai-level-hard = hard
+ai-cheats = cheats
 tribe-romans = Romans
 tribe-vikings = Vikings
 tribe-mayans = Mayans
