@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The computer players on a made-up map: at each start a wood, stones, a mountain and the
+//! sea. No game files needed.
+
+mod common;
+
+use common::{MINUTE, Table, computer};
+use wusel_formats_s3::map::StartGoods;
+use wusel_match::ai::{Computer, Crew};
+use wusel_match::{Match, Rulebook};
+use wusel_s3::geo::Pos;
+use wusel_s3::ground::Crop;
+use wusel_s3::kinds::BuildingKind::{self, *};
+use wusel_s3::kinds::{Good, Landscape, People, Resource};
+use wusel_s3::land::{S3Ground, Tile};
+use wusel_s3::load;
+use wusel_s3::player::Player;
+use wusel_s3::state::{Options, State};
+
+const STARTS: [Pos; 2] = [Pos { x: 60, y: 60 }, Pos { x: 180, y: 60 }];
+
+fn a_match(seed: u64, peoples: [People; 2], computers: [Computer; 2]) -> Table {
+    let land = S3Ground::new(240, 120, seed, |p| {
+        let (x, y) = (p.x % 120, p.y);
+        let resource = if x < 60 { Resource::Coal } else { Resource::IronOre };
+        match y {
+            ..34 if (40..80).contains(&x) => Tile { landscape: Landscape::Mountain, resource, amount: 90, height: 0 },
+            90.. => Tile { landscape: Landscape::Water1, resource: Resource::Fish, amount: 20, height: 0 },
+            88.. => Tile { landscape: Landscape::Sand, ..Tile::default() },
+            _ => Tile::default(),
+        }
+    });
+    let mut players: Vec<Player> = (0..).zip(peoples).map(|(team, people)| Player::new(people, team)).collect();
+    players.iter_mut().zip(STARTS).for_each(|(player, start)| player.start = start);
+    let mut state = State::new(land, players, Options::default(), seed);
+    state.with(|w| {
+        for (player, start) in (0..).zip(STARTS) {
+            load::start_with_tower(w, player, StartGoods::Medium);
+            for i in 0..80 {
+                let p = start.plus((-24 + i % 10 * 2, 10 + i / 10 * 2));
+                if w.g.can_plant(p, Crop::Tree) {
+                    w.g.plant(p, Crop::Tree, 0);
+                }
+            }
+            for i in 0..16 {
+                let p = start.plus((16 + i % 4 * 3, 8 + i / 4 * 3));
+                if w.g.can_plant(p, Crop::Stone) {
+                    w.g.plant(p, Crop::Stone, 0);
+                }
+            }
+        }
+    });
+    let mut m = Match::from(state);
+    for (i, computer) in (1..).zip(computers) {
+        m.set_computer(i, Some(computer));
+    }
+    Table::new(m)
+}
+
+fn jsettlers(level: u8, sight: bool) -> Computer {
+    computer("jsettlers", level, sight)
+}
+
+fn has(t: &Table, player: u8, kinds: &[BuildingKind]) {
+    for &kind in kinds {
+        assert!(t.count(player, kind).0 > 0, "player {player} has no {kind:?}");
+    }
+}
+
+#[test]
+fn builds_an_economy_with_few_mistakes() {
+    let mut t = a_match(1, [People::Roman, People::Egyptian], [jsettlers(4, false), jsettlers(4, true)]);
+    t.play(25 * MINUTE);
+    for player in [1, 2] {
+        // the few stones may be used up, and their cutters gone
+        has(&t, player, &[Lumberjack, Sawmill, Forester, Fisher, MediumResidence]);
+        for good in [Good::Trunk, Good::Plank, Good::Stone, Good::Fish] {
+            assert!(t.made(player, &[good]) > 0, "player {player} made no {good:?}");
+        }
+    }
+    assert!(t.refusals() * 50 < t.ordered, "{} of {}: {:?}", t.refusals(), t.ordered, t.refused);
+}
+
+/// Who may not see everything has to send geologists.
+#[test]
+fn finds_ore_without_the_cheat() {
+    let mut t = a_match(2, [People::Asian, People::Amazon], [jsettlers(4, false), jsettlers(3, false)]);
+    t.play(25 * MINUTE);
+    for player in [1, 2] {
+        let mines = [CoalMine, IronMine].map(|mine| t.count(player, mine)).map(|(done, sites)| done + sites);
+        assert!(mines.iter().sum::<usize>() > 0, "player {player} never found any ore");
+    }
+}
+
+#[test]
+fn same_seed_same_match() {
+    let hash = |seed| {
+        let peoples = [People::Roman, People::Amazon];
+        let mut t = a_match(seed, peoples, [jsettlers(4, false), jsettlers(2, true)]);
+        t.play(8 * MINUTE);
+        t.m.state_hash()
+    };
+    let first = hash(7);
+    assert_eq!(first, hash(7));
+    assert_ne!(first, hash(8));
+}
+
+/// Saved in the middle of its work it goes on exactly as if nothing had happened. When its
+/// memory is damaged, it goes on with what it finds.
+#[test]
+fn plays_on_after_loading() {
+    let mut t = a_match(3, [People::Asian, People::Roman], [jsettlers(4, false), jsettlers(4, true)]);
+    // not a round number: one of them is thinking
+    t.play(6 * MINUTE + 7);
+    let before = t.buildings(1);
+    let (state, memory) = (t.m.to_bytes(), t.crew.to_bytes());
+    // orders that were given but not carried out yet belong to the saved game, too
+    let orders = t.orders.clone();
+    t.play(6 * MINUTE);
+    let load = |memory: &[u8]| {
+        let mut again = Table::new(Match::from_bytes(&state, &Rulebook::default()).unwrap());
+        again.crew = Crew::from_bytes(memory);
+        again.orders = orders.clone();
+        again.play(6 * MINUTE);
+        again
+    };
+    assert_eq!(load(&memory).m.state_hash(), t.m.state_hash());
+    for damaged in [[&memory[..memory.len() / 2], &[0xff; 40]].concat(), Vec::new()] {
+        let again = load(&damaged);
+        let after = again.buildings(1);
+        assert!(after > before, "{before} buildings before, {after} after");
+        assert!(again.refusals() * 20 < again.ordered.max(20), "{:?} of {}", again.refused, again.ordered);
+    }
+}
+
+/// The weakest leaves people time: it builds less, and never more than they have.
+#[test]
+fn weaker_levels_build_less() {
+    let mut t = a_match(4, [People::Roman; 2], [jsettlers(1, true), jsettlers(4, true)]);
+    t.play(20 * MINUTE);
+    let (weak, strong) = (t.buildings(1), t.buildings(2));
+    assert!(weak >= 5 && weak < strong, "{weak} against {strong}");
+}
+
+/// Each repair can be switched off, and without them it still builds.
+#[test]
+fn the_original_plays_too() {
+    let mut t = a_match(5, [People::Roman; 2], [jsettlers(4, true), computer("original", 4, true)]);
+    t.play(15 * MINUTE);
+    for player in [1, 2] {
+        has(&t, player, &[Lumberjack, Sawmill, Stonecutter]);
+    }
+    let towers = |player| t.count(player, Tower);
+    assert!(towers(1).0 > towers(2).0, "{:?} and {:?} towers", towers(1), towers(2));
+}
+
+/// Whoever takes over a seat plays alone from then on.
+#[test]
+fn leaves_people_alone_when_they_take_over() {
+    let mut t = a_match(6, [People::Roman; 2], [jsettlers(4, false), jsettlers(4, false)]);
+    t.play(2 * MINUTE);
+    t.m.set_computer(1, None);
+    for _ in 0..MINUTE {
+        t.play(1);
+        assert!(t.orders.iter().all(|order| order.0 == 2));
+    }
+    assert!(t.m.guest_computer(2).is_some());
+}

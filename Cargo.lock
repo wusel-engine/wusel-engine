@@ -4338,7 +4338,9 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 name = "wusel-ai"
 version = "0.3.0"
 dependencies = [
+ "serde",
  "wusel-s2",
+ "wusel-s3",
 ]
 
 [[package]]
@@ -4350,6 +4352,18 @@ dependencies = [
  "wusel-ai",
  "wusel-match",
  "wusel-s2",
+]
+
+[[package]]
+name = "wusel-ai-s3"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "serde",
+ "wusel-ai",
+ "wusel-formats-s3",
+ "wusel-match",
+ "wusel-s3",
 ]
 
 [[package]]
