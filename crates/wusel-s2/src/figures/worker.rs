@@ -42,17 +42,30 @@ pub enum WorkState {
     Return,
 }
 
+/// What a worker keeps in mind for his trade.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Task {
+    /// The node outside he works at or is going to. It is reserved.
+    pub(crate) place: Option<Pt>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Worker {
     pub state: WorkState,
     pub building: Option<ObjId>,
     /// What he carries, or keeps until the flag has room.
     pub ware: Option<Good>,
+    pub task: Task,
 }
 
 impl State {
     pub(crate) fn new_building_worker(&mut self, job: Job, pos: Pt, player: u8, building: ObjId) -> ObjId {
-        let role = Role::Worker(Worker { state: WorkState::OnTheWay, building: Some(building), ware: None });
+        let role = Role::Worker(Worker {
+            state: WorkState::OnTheWay,
+            building: Some(building),
+            ware: None,
+            task: Task::default(),
+        });
         self.new_figure(job, pos, player, Some(building), role)
     }
 

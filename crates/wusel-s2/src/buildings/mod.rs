@@ -12,7 +12,7 @@
 //!
 //! | Variant | Buildings | File |
 //! |---|---|---|
-//! | [`What::Warehouse`] | headquarters, storehouse, harbour | [`warehouse`]; [`harbor`] (part 2c) |
+//! | [`What::Warehouse`] | headquarters, storehouse, harbour | [`warehouse`]; [`harbor`] |
 //! | [`What::Usual`] | everything with one worker | [`usual`]; the work itself in [`figures::work`](crate::figures::work) (part 2a) |
 //! | [`What::Military`] | barracks to fortress | [`military`] (part 2b) |
 //!
@@ -316,6 +316,9 @@ impl State {
 
     /// The ware does not come.
     pub(crate) fn building_lost_ware(&mut self, building: ObjId, ware: ObjId) {
+        if self.is_harbor(building) {
+            self.harbor_loses_ware(building, ware);
+        }
         match &mut self.get_mut(building).kind {
             Kind::Site(_) => self.site_lost_ware(building, ware),
             Kind::Building(b) => match &mut b.what {
@@ -329,6 +332,9 @@ impl State {
 
     /// The ware is here. It becomes a number and stops being an object.
     pub(crate) fn building_gets_ware(&mut self, building: ObjId, ware: ObjId) {
+        if self.is_harbor(building) && self.harbor_gets_ware(building, ware) {
+            return;
+        }
         match &self.get(building).kind {
             Kind::Site(_) => self.site_gets_ware(building, ware),
             Kind::Building(b) => match &b.what {

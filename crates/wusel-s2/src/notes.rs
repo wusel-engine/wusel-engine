@@ -10,6 +10,7 @@
 //! shows the game takes them with [`State::take_notes`](crate::State::take_notes).
 
 use crate::arena::ObjId;
+use crate::buildings::warehouse::Item;
 use crate::data::{BuildingType, Good, Job};
 use crate::geometry::Pt;
 
@@ -30,6 +31,15 @@ pub enum Message {
     PactOffered { by: u8, kind: crate::pacts::PactKind, id: u32, frames: Option<u32> },
     PactCancelRequest { by: u8, kind: crate::pacts::PactKind },
     LocationFromAlly { by: u8 },
+    /// A new ship swims.
+    ShipReady { ship: ObjId },
+    /// Everything is aboard: the ship waits for orders.
+    ExpeditionReady { ship: ObjId },
+    ExpeditionArrived { ship: ObjId },
+    /// A ship has seen land of an enemy.
+    EnemyLand,
+    /// A caravan has arrived with goods or people of an ally.
+    Caravan { from: u8, item: Item, count: u32 },
     /// For the messages of the other parts: exhausted mines, attacks, expeditions and so on.
     Other(&'static str),
 }
@@ -55,6 +65,11 @@ pub enum Note {
     /// The road could not be built (any more).
     RoadFailed { player: u8, at: Pt },
     Produced { building: ObjId, good: Good },
+    /// The ship of an expedition has nothing to do until its player says something.
+    ExpeditionWaits { player: u8, ship: ObjId },
+    /// An expedition has gone ashore and begins to build a harbour.
+    ColonyFounded { player: u8, at: Pt },
+    ShipBuilt { player: u8, ship: ObjId },
     Defeated { player: u8 },
     /// The match is decided. A bit per player who won.
     Won { players: u32 },

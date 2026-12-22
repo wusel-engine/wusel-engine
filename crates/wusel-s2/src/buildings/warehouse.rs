@@ -86,7 +86,7 @@ pub struct Warehouse {
     pub reserve: [u32; RANKS],
     pub reserve_armored: [u32; RANKS],
     pub reserve_wanted: [u32; RANKS],
-    /// Part 2c.
+    /// Only used by harbours.
     pub harbor: super::harbor::Harbor,
 }
 
@@ -134,18 +134,18 @@ impl Warehouse {
             }
     }
 
-    fn change_goods(&mut self, good: Good, change: i32) {
+    pub(crate) fn change_goods(&mut self, good: Good, change: i32) {
         self.visual.change_goods(good, change);
         self.real.change_goods(good, change);
     }
 
-    fn change_people(&mut self, job: Job, change: i32) {
+    pub(crate) fn change_people(&mut self, job: Job, change: i32) {
         self.visual.change_people(job, change);
         self.real.change_people(job, change);
     }
 
     /// Takes a soldier's armour out of the real stock if there is any.
-    fn take_armor(&mut self, job: Job) -> bool {
+    pub(crate) fn take_armor(&mut self, job: Job) -> bool {
         match job.rank() {
             Some(rank) if self.real.armored[rank] > 0 => {
                 self.real.armored[rank] -= 1;
@@ -162,7 +162,7 @@ impl Warehouse {
 }
 
 /// Counts somebody who comes or goes.
-fn count_figure(stock: &mut Stock, job: Job, armored: bool, change: i32) {
+pub(crate) fn count_figure(stock: &mut Stock, job: Job, armored: bool, change: i32) {
     if job == Job::BoatCarrier {
         stock.change_people(Job::Helper, change);
         stock.change_goods(Good::Boat, change);
@@ -205,6 +205,9 @@ impl State {
             BuildingType::HarborBuilding => {
                 self.world.add_military(self.pos(id), id);
                 self.recalc_territory(id, Reason::Built);
+                for rank in 0..=usize::from(self.settings.options.max_rank) {
+                    self.set_reserve(id, rank, 1);
+                }
             }
             _ => {}
         }
@@ -217,8 +220,11 @@ impl State {
 
     pub(super) fn end_warehouse(&mut self, id: ObjId) {
         let (p, player, typ) = (self.pos(id), self.node(id).player, self.building(id).typ);
+        if typ == BuildingType::HarborBuilding {
+            self.end_harbor(id);
+        }
         for figure in std::mem::take(&mut self.warehouse_mut(id).coming_people) {
-            if self.pos(figure) == p {
+            if self.pos(figure) == p && !self.fig(figure).on_ship {
                 // Just coming out of the door.
                 let figure_data = self.fig_mut(figure);
                 figure_data.goal = None;
@@ -298,7 +304,7 @@ impl State {
     }
 
     /// Makes a helper learn a job.
-    fn recruit_worker(&mut self, id: ObjId, job: Job) -> bool {
+    pub(super) fn recruit_worker(&mut self, id: ObjId, job: Job) -> bool {
         if !self.warehouse(id).can_recruit(job) {
             return false;
         }
@@ -454,6 +460,9 @@ impl State {
     /// Somebody comes in and is only a number from now on. `visual` is off for people who
     /// never left.
     pub(crate) fn warehouse_takes_figure(&mut self, id: ObjId, figure: ObjId, visual: bool) {
+        if self.is_harbor(id) && self.harbor_takes_figure(id, figure, visual) {
+            return;
+        }
         let data = self.fig(figure);
         let (job, armored) = (data.job, data.armored);
         if !data.belongs_to_warehouse() {
@@ -474,9 +483,8 @@ impl State {
 
     /// Somebody in the queue at the door does not go after all.
     pub(crate) fn warehouse_keeps_figure(&mut self, id: ObjId, figure: ObjId) {
-        let queue = &mut self.building_mut(id).garrison.leaving;
-        if let Some(i) = queue.iter().position(|&f| f == figure) {
-            queue.remove(i);
+        if !self.figure_leaves_ship_queue(id, figure) {
+            self.building_mut(id).garrison.leaving.retain(|&f| f != figure);
         }
         self.warehouse_takes_figure(id, figure, false);
     }
@@ -509,15 +517,28 @@ impl State {
 
     /// Puts goods and people into a warehouse from nowhere, as at the start.
     pub fn add_to_stock(&mut self, id: ObjId, goods: &[(Good, u32)], people: &[(Job, u32)]) {
+        self.fill_stock(id, goods, people, true);
+    }
+
+    /// The same for what is the player's already, but was no object.
+    pub(crate) fn unload_into_stock(&mut self, id: ObjId, goods: &[(Good, u32)], people: &[(Job, u32)]) {
+        self.fill_stock(id, goods, people, false);
+    }
+
+    fn fill_stock(&mut self, id: ObjId, goods: &[(Good, u32)], people: &[(Job, u32)], new: bool) {
         let player = self.node(id).player;
         for &(good, count) in goods.iter().filter(|&&(_, count)| count > 0) {
             self.warehouse_mut(id).change_goods(good, count as i32);
-            self.player_mut(player).change_goods(good, count as i32);
+            if new {
+                self.player_mut(player).change_goods(good, count as i32);
+            }
             self.good_arrived(id, good.counted());
         }
         for &(job, count) in people.iter().filter(|&&(_, count)| count > 0) {
             self.warehouse_mut(id).change_people(job, count as i32);
-            self.player_mut(player).change_people(job, count as i32);
+            if new {
+                self.player_mut(player).change_people(job, count as i32);
+            }
             self.people_arrived(id, job);
         }
     }
@@ -566,6 +587,9 @@ impl State {
             let (job, armored) = (data.job, data.armored);
             if !data.belongs_to_warehouse() {
                 count_figure(&mut self.warehouse_mut(id).visual, job, armored, -1);
+            }
+            if let Some(good) = self.trader_load(figure) {
+                self.warehouse_mut(id).visual.change_goods(good, -1);
             }
         } else {
             let flag = self.flag_of(id);

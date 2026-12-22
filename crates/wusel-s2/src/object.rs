@@ -19,12 +19,14 @@ use crate::arena::ObjId;
 use crate::buildings::{Building, BurnedWarehouse, Site};
 use crate::event::Timer;
 use crate::figures::Figure;
+use crate::figures::shipwright::ShipSite;
 use crate::flags::Flag;
 use crate::geometry::{Dir, Pt};
 use crate::ground::Resource;
 use crate::animals::Animal;
 use crate::nature::{Decoration, Fading, Field, Fire, Granite, Skeleton, Tree};
 use crate::roads::Road;
+use crate::ships::Ship;
 use crate::wares::Ware;
 use serde::{Deserialize, Serialize};
 
@@ -69,6 +71,8 @@ pub enum Kind {
     /// Skeleton of a settler.
     Skeleton(Skeleton),
     Fire(Fire),
+    /// A ship that is being built.
+    ShipSite(ShipSite),
     /// Large buildings cover three more nodes; this points to the building.
     Extension(ObjId),
     Flag(Box<Flag>),
@@ -77,6 +81,7 @@ pub enum Kind {
     // Among the figures of a node
     Figure(Box<Figure>),
     Animal(Box<Animal>),
+    Ship(Box<Ship>),
     /// Lets the people out of a burning warehouse, unseen.
     BurnedWarehouse(Box<BurnedWarehouse>),
     // Nowhere on the map
@@ -127,7 +132,7 @@ impl Object {
             Kind::Decoration(d) => d.blocking(),
             Kind::Extension(_) => Blocking::Single,
             Kind::Flag(_) => Blocking::Flag,
-            Kind::Site(_) | Kind::Building(_) => Blocking::Building,
+            Kind::Site(_) | Kind::Building(_) | Kind::ShipSite(_) => Blocking::Building,
             _ => Blocking::None,
         }
     }
@@ -154,6 +159,7 @@ impl Object {
         match &mut self.kind {
             Kind::Figure(f) => Some(&mut f.walk),
             Kind::Animal(a) => Some(&mut a.walk),
+            Kind::Ship(s) => Some(&mut s.walk),
             _ => None,
         }
     }

@@ -63,6 +63,12 @@ impl State {
         Ok(state)
     }
 
+    /// Sets the places for harbours on a land that does not come from a map file. Those
+    /// without a coast are left out. Only before [`State::start`].
+    pub fn set_harbors(&mut self, places: &[Pt]) {
+        self.world.find_seas(places);
+    }
+
     /// Puts up the headquarters, one place per player, and prepares the land. After this
     /// the match runs.
     pub fn start(&mut self, places: &[Option<Pt>]) -> Result<(), LoadError> {

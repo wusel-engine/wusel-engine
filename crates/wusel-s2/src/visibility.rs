@@ -176,9 +176,10 @@ impl State {
         })
     }
 
-    /// Part 2c: ships see SIGHT_SHIP far, on an expedition SIGHT_EXPLORATION_SHIP.
-    fn seen_by_ship(&self, _p: Pt, _player: u8) -> bool {
-        false
+    fn seen_by_ship(&self, p: Pt, player: u8) -> bool {
+        let size = self.world.size();
+        let ships = &self.players[usize::from(player)].ships;
+        ships.iter().any(|&ship| size.distance(p, self.pos(ship)) <= self.ship(ship).sight())
     }
 
     /// Someone who sees `radius` nodes far has made a step in direction `dir` and now stands

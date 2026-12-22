@@ -117,11 +117,13 @@ pub mod rng;
 pub mod roads;
 pub mod seas;
 pub mod settings;
+pub mod ships;
 pub mod statistics;
 pub mod table;
 #[cfg(test)]
 mod tests;
 pub mod territory;
+pub mod trade;
 pub mod visibility;
 pub mod walking;
 pub mod wares;
@@ -222,10 +224,12 @@ impl State {
             Kind::Fire(_) => self.fire_event(obj),
             Kind::Animal(_) => self.animal_event(obj, id),
             Kind::Figure(_) => self.figure_event(obj, id),
+            Kind::Ship(_) => self.ship_event(obj, id),
             Kind::Building(_) => self.building_event(obj, id),
             Kind::BurnedWarehouse(_) => self.burned_warehouse_event(obj),
             Kind::Granite(_)
             | Kind::Decoration(_)
+            | Kind::ShipSite(_)
             | Kind::Extension(_)
             | Kind::Flag(_)
             | Kind::Site(_)
@@ -244,6 +248,7 @@ impl State {
             Kind::Building(_) => self.end_building(id),
             Kind::Road(_) => self.end_road(id),
             Kind::Figure(_) => self.end_figure(id),
+            Kind::Ship(_) => self.end_ship(id),
             Kind::BurnedWarehouse(_) | Kind::Ware(_) => {}
             Kind::Animal(_) => {
                 let timer = self.walk_mut(id).timer.take();
@@ -257,6 +262,7 @@ impl State {
             | Kind::Sign(..)
             | Kind::Skeleton(_)
             | Kind::Fire(_)
+            | Kind::ShipSite(_)
             | Kind::Extension(_) => self.end_nature(id),
         }
         self.objects.remove(id);

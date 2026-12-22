@@ -256,8 +256,7 @@ impl State {
         }
     }
 
-    /// One order for exactly this job at this place less (harbours, part 2c, call it).
-    #[allow(dead_code)]
+    /// One order for exactly this job at this place less.
     pub(crate) fn one_job_not_wanted(&mut self, player: u8, job: Job, place: ObjId) {
         let list = &mut self.player_mut(player).jobs_wanted;
         if let Some(i) = list.iter().position(|j| j.place == place && j.job == job) {
