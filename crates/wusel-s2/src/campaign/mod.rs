@@ -11,7 +11,7 @@
 //! at the start, which kinds of buildings wait for a discovery, and the [`Event`]s. They come
 //! from the campaign scripts of Return to the Roots; where these differ from the game's own
 //! mission files (`DATA/MISSIONS/MIS_000?.RTX`), the game is followed, and a test compares
-//! both. How far a match has come is its [`Progress`], a part of the [`State`].
+//! both. How far a match has come is its [`Progress`], a part of the [`State`](crate::State).
 //!
 //! ```no_run
 //! use wusel_s2::campaign::{self, Outcome, Preset};

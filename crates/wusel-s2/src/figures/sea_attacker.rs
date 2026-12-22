@@ -16,7 +16,7 @@
 //! | [`Act::TravelsHome`] | from the harbour home like other people |
 //!
 //! While he has a ship it must be told when he does not come back
-//! ([`State::ship_not_needed`]). The other side, harbours and ships, is in
+//! (`State::ship_not_needed`). The other side, harbours and ships, is in
 //! [`sea_attack`](crate::ships::sea_attack).
 
 use super::Phase;

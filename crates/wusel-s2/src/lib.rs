@@ -58,7 +58,7 @@
 //!
 //! Objects refer to each other by [`ObjId`]. What an object does is a set of functions of
 //! [`State`], because nearly everything touches something else. An object's events come to
-//! [`State::handle_event`]; at its end [`State::destroy`] tells everybody who has to know.
+//! `State::handle_event`; at its end `State::destroy` tells everybody who has to know.
 //!
 //! # Differences
 //!

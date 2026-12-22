@@ -13,8 +13,8 @@
 //! 1. who can go, and through which harbour: [`State::landing_places`],
 //!    [`State::sea_attack_sources`], [`State::sea_attackers_for`], and the order itself,
 //! 2. the queue in the harbour. Its soldiers defend the harbour if nobody else is left,
-//! 3. the voyage. The ship counts who is ashore: [`State::attacker_comes_aboard`] or
-//!    [`State::attacker_stays_ashore`] is called once for everybody.
+//! 3. the voyage. The ship counts who is ashore: `State::attacker_comes_aboard` or
+//!    `State::attacker_stays_ashore` is called once for everybody.
 
 use super::{Ship, ShipState};
 use crate::State;

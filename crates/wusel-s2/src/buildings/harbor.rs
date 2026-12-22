@@ -9,7 +9,7 @@
 //! * a waiting room for goods and people whose way goes on by ship,
 //! * the place where expeditions and explorations are prepared.
 //!
-//! Whatever needs a ship calls one; when it lies at the harbour [`State::ship_arrived`]
+//! Whatever needs a ship calls one; when it lies at the harbour `State::ship_arrived`
 //! decides what it does. Ships are in [`ships`](crate::ships), the seas and distances
 //! between harbour places in [`seas`](crate::seas).
 //!

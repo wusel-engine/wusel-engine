@@ -7,7 +7,7 @@
 //! Catapults and the stones they throw at military buildings.
 //!
 //! The man at the catapult is a usual worker as far as coming, waiting for stones and
-//! leaving go. When his pause is over, [`State::catapult_event`] does the rest: look for a
+//! leaving go. When his pause is over, `State::catapult_event` does the rest: look for a
 //! target, turn, shoot, turn back.
 
 use crate::State;

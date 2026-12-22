@@ -11,8 +11,8 @@
 //! place roads lead to), [`Walk`] for everything that moves.
 //!
 //! Adding a kind: a variant here, its [`Object::blocking`], its events in
-//! [`State::handle_event`](crate::State::handle_event) and its end in
-//! [`State::destroy`](crate::State::destroy).
+//! `State::handle_event` and its end in
+//! `State::destroy`.
 
 use crate::State;
 use crate::arena::ObjId;
