@@ -12,6 +12,7 @@ use wusel_play_s3::{Mode, Out, Seat, trial};
 use wusel_s3::command::Command;
 use wusel_s3::kinds::{BuildingKind, MovableKind, People};
 use wusel_s3::state::{Options as Rules, State};
+use wusel_ui_s3::game::{Game as _, Selection};
 use wusel_ui_s3::pages::Page;
 use wusel_view_s3::scene::{EXPLORED, UNEXPLORED};
 
@@ -206,6 +207,30 @@ fn units() {
         desk.wait(0.2);
         assert!(!desk.table.place(0).me.selection.is_empty());
         desk.draw(&format!("units-{i}"));
+    }
+}
+
+/// Machines of war have a page of their own, and with soldiers around only those are chosen.
+#[test]
+fn machines() {
+    let mut state = settlement(2, 40);
+    let army = state.movables.iter().filter(|m| m.player == 0 && m.visible && m.kind.is_soldier()).map(|m| m.id);
+    let army: Vec<_> = army.take(3).collect();
+    assert_eq!(army.len(), 3);
+    for &id in &army[..2] {
+        state.movables.get_mut(id).unwrap().kind = MovableKind::Catapult;
+    }
+    let Some(mut desk) = desk(state, &[Some(0)], Options::recommended(), (1024, 768)) else { return };
+    for (n, is_own) in [(2, true), (3, false)] {
+        let state = desk.state.clone();
+        desk.table.place_mut(0).me.selection.choose(&state, army[..n].to_vec(), false);
+        desk.table.place_mut(0).show(Page::Selected);
+        // The rules must not go on: these two still think like soldiers.
+        desk.frame();
+        let selection = desk.table.place(0).me.answers(desk.table.shared(), &desk.state).selection();
+        assert_eq!(matches!(selection, Selection::Machines { count: 2, ammo: 0 }), is_own, "{selection:?}");
+        assert_eq!(matches!(&selection, Selection::Settlers(s) if s[0].count == 1), !is_own, "{selection:?}");
+        desk.draw(&format!("machines-{n}"));
     }
 }
 

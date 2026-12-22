@@ -16,6 +16,7 @@ pub const GROUPS: usize = 9;
 pub enum Class {
     Priests,
     Specialists,
+    Machines,
     Soldiers,
     Ships,
 }
@@ -26,6 +27,7 @@ impl Class {
         Some(match kind {
             MovableKind::Mage => Self::Priests,
             _ if kind.is_soldier() => Self::Soldiers,
+            _ if kind.is_machine() => Self::Machines,
             _ if kind.is_specialist() => Self::Specialists,
             _ if kind.is_ship() => Self::Ships,
             _ => return None,

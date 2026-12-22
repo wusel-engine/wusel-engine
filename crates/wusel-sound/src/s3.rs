@@ -36,10 +36,15 @@ pub enum Event {
     Gift,
     Curse,
     Eyes,
+    /// A machine of war shoots.
+    Catapult,
+    Ballista,
+    Cannon,
+    Gong,
 }
 
 impl Event {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 12] = [
         Self::Slaughter,
         Self::BuildingCollapses,
         Self::SettlerDies,
@@ -48,6 +53,10 @@ impl Event {
         Self::Gift,
         Self::Curse,
         Self::Eyes,
+        Self::Catapult,
+        Self::Ballista,
+        Self::Cannon,
+        Self::Gong,
     ];
 
     pub fn sound(self) -> Sound {
@@ -60,6 +69,10 @@ impl Event {
             Self::Gift => 78,
             Self::Curse => 100,
             Self::Eyes => 80,
+            Self::Catapult => 84,
+            Self::Ballista => 85,
+            Self::Cannon => 86,
+            Self::Gong => 111,
         })
     }
 }
@@ -178,7 +191,7 @@ mod tests {
         assert_eq!(lumberjack(Action::Action1), Some((0.8, Sound::full(0))));
         assert_eq!(lumberjack(Action::Action2), Some((0.8, Sound::full(36))));
         assert_eq!(lumberjack(Action::Walking), None);
-        assert_eq!(numbers().len(), 42);
+        assert_eq!(numbers().len(), 46);
     }
 
     #[test]

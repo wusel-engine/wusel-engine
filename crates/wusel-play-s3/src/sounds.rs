@@ -8,6 +8,7 @@ use wusel_formats_s3::contents::{Building, Landscape};
 use wusel_s3::magic::Spell;
 use wusel_s3::notify::{Notice, Sound};
 use wusel_s3::geo::Pos;
+use wusel_s3::kinds::MovableKind;
 use wusel_sound::ear::{self, Nature};
 use wusel_sound::s3::{Doing, Event};
 use wusel_sound::speaker::{Heard, What};
@@ -104,7 +105,18 @@ pub fn event(notice: &Notice) -> Option<(Pos, Event)> {
         // Whoever dies in a fight; the others leave without a word.
         Notice::MovableDied { at, by: Some(_), .. } => (at, Event::SettlerDies),
         Notice::Sound { sound: Sound::Slaughter, at } => (at, Event::Slaughter),
+        Notice::Sound { sound: Sound::Fires(machine), at } => (at, shot(machine)?),
         Notice::SpellCast { spell, at, .. } => (at, spell_event(spell)?),
+        _ => return None,
+    })
+}
+
+fn shot(machine: MovableKind) -> Option<Event> {
+    Some(match machine {
+        MovableKind::Catapult => Event::Catapult,
+        MovableKind::Ballista => Event::Ballista,
+        MovableKind::Cannon => Event::Cannon,
+        MovableKind::Gong => Event::Gong,
         _ => return None,
     })
 }

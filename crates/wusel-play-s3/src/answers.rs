@@ -480,6 +480,10 @@ impl ui::Game for Answers<'_> {
         match all[..] {
             [] => ui::Selection::Nothing,
             [ship, ..] if ship.kind.is_ship() => ui::Selection::Ship(Box::new(self.ship_info(ship))),
+            _ if all.iter().all(|m| m.kind.is_machine()) => {
+                let ammo = all.iter().filter_map(|m| m.ammo()).map(u32::from).sum();
+                ui::Selection::Machines { count: all.len() as u32, ammo }
+            }
             _ => {
                 let mut list: Vec<ui::Picked> = Vec::new();
                 for m in all {
