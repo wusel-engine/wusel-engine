@@ -153,6 +153,9 @@ impl Game {
                         return self.swap_step(id, other, pos, to, d);
                     }
                     if !self.push_aside(other, pos) || !self.world.free(to) {
+                        if !self.world.blocked(to) && self.ai_in_a_jam(id, other) {
+                            return self.swap_step(id, other, pos, to, d);
+                        }
                         return Walked::Waiting;
                     }
                 }

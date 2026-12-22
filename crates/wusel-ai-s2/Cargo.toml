@@ -1,0 +1,13 @@
+[package]
+name = "wusel-ai-s2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Computer players for The Settlers II"
+
+[dependencies]
+bincode = "1"
+serde = { version = "1", features = ["derive"] }
+wusel-ai = { path = "../wusel-ai" }
+wusel-match = { path = "../wusel-match" }
+wusel-s2 = { path = "../wusel-s2" }

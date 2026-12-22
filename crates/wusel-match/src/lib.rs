@@ -15,11 +15,12 @@ pub mod files;
 pub mod options;
 pub mod setup;
 
-use ai::Computer;
+use ai::{Cheat, Computer};
 use serde::{Deserialize, Serialize};
 use setup::{S2_NATIONS, S3_PEOPLES, Tribe};
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
+use wusel_game::ai::steer::dial;
 use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
 use wusel_formats_s2::terrain::Landscape;
 use wusel_game::rules::Rules;
@@ -398,7 +399,8 @@ impl Match {
         }
         match &mut self.part {
             Part::S4(g) => {
-                let own = |(p, o): &(u8, Order)| if let Order::S4(c) = o { Some((*p, c.clone())) } else { None };
+                let computers = &self.computers;
+                let own = |(p, o): &(u8, Order)| if let Order::S4(c) = o { Some((*p, allowed(computers, c)?)) } else { None };
                 g.step(&orders.iter().filter_map(own).collect::<Vec<_>>());
             }
             Part::S2(g) => {
@@ -430,6 +432,30 @@ impl Match {
         }
         let tick = self.tick();
         add_news(&mut self.refused, tick, refused);
+        self.give_gifts(tick);
+    }
+
+    /// What computer players get for nothing. It depends on nothing but the state of the match,
+    /// so it goes on when the host changes.
+    fn give_gifts(&mut self, tick: u32) {
+        let ms = self.tick_ms();
+        let seats = (0u8..).zip(&self.computers);
+        let due: Vec<(u8, ai::Gift)> = seats.flat_map(|(i, c)| c.iter().flat_map(move |c| c.gifts_at(tick, ms).map(move |g| (i, g)))).collect();
+        for (i, gift) in due {
+            let n = gift.amount;
+            match (&mut self.part, gift.cheat) {
+                (Part::S4(g), Cheat::Goods) => g.gift_goods(i + 1, n),
+                (Part::S4(g), Cheat::Soldiers) => g.gift_soldiers(i + 1, n),
+                (Part::S4(g), Cheat::Settlers) => g.gift_settlers(i + 1, n),
+                (Part::S2(g), Cheat::Goods) => g.gift_goods(i, n),
+                (Part::S2(g), Cheat::Soldiers) => g.gift_soldiers(i, n),
+                (Part::S2(g), Cheat::Settlers) => g.gift_settlers(i, n),
+                (Part::S3(g), Cheat::Goods) => g.gift_goods(i, n),
+                (Part::S3(g), Cheat::Soldiers) => g.gift_soldiers(i, n),
+                (Part::S3(g), Cheat::Settlers) => g.gift_settlers(i, n),
+                (_, Cheat::Sight | Cheat::Mines | Cheat::Strength) => {}
+            }
+        }
     }
 
     /// Number of players (tribes, not people).
@@ -462,7 +488,11 @@ impl Match {
     /// The computer player on a seat; `None`: people play there, or nobody.
     pub fn computer(&self, player: u8) -> Option<Computer> {
         self.guest_computer(player).cloned().or_else(|| match &self.part {
-            Part::S4(g) if g.ai_level(player) > 0 => Some(Computer::new(ai::S4_OWN, g.ai_level(player))),
+            Part::S4(g) if g.ai_level(player) > 0 => {
+                let level = g.ai_level(player);
+                let chosen = self.seat(player).filter(|c| c.level == level).cloned();
+                Some(chosen.unwrap_or_else(|| Computer::new(ai::S4_OWN, level)))
+            }
             _ => None,
         })
     }
@@ -475,6 +505,11 @@ impl Match {
     /// The computer player on a seat if it is not part of the rules, but
     /// somebody has to run it (see [`ai::Crew`]).
     pub fn guest_computer(&self, player: u8) -> Option<&Computer> {
+        self.seat(player).filter(|c| c.ai != ai::S4_OWN)
+    }
+
+    /// What was chosen for a seat, if it is more than the rules know themselves.
+    fn seat(&self, player: u8) -> Option<&Computer> {
         self.computers.get(usize::from(player).checked_sub(1)?)?.as_ref()
     }
 
@@ -495,7 +530,8 @@ impl Match {
         if let Part::S4(g) = &mut self.part {
             g.set_ai(player, own.unwrap_or(0));
         }
-        self.set_guest_computer(player, computer.filter(|_| own.is_none()));
+        // (the rules know their own by its level; only the match knows about gifts)
+        self.set_guest_computer(player, computer.filter(|c| own.is_none() || !c.gifts.is_empty()));
     }
 
     /// The order for a seat whose people are gone: some computer player that
@@ -655,6 +691,28 @@ impl Match {
         m.add(extras);
         Ok(m)
     }
+}
+
+/// An order for Settlers IV as the match lets it pass. How a computer player from outside may
+/// steer the one of the rules depends on the cheats that its seat shows to everybody, not on
+/// what its host says.
+fn allowed(computers: &[Option<Computer>], c: &S4Command) -> Option<S4Command> {
+    let seat = |player: u8| computers.get(usize::from(player).checked_sub(1)?)?.as_ref().filter(|c| c.ai != ai::S4_OWN);
+    let mut c = c.clone();
+    match &mut c {
+        S4Command::SteerAi { player, steer, .. } => {
+            let has = &seat(*player)?.cheats;
+            let without = [(Cheat::Mines, dial::FAIR_MINES), (Cheat::Strength, dial::FAIR_STRENGTH), (Cheat::Sight, dial::FAIR_SIGHT)];
+            let fair = without.iter().filter(|(cheat, _)| !has.contains(cheat)).map(|(_, f)| f).sum();
+            steer.dials.retain(|d| d.0 != dial::FAIR);
+            steer.dials.insert(0, (dial::FAIR, fair));
+        }
+        S4Command::AiAttack { player, .. } => {
+            seat(*player)?;
+        }
+        _ => {}
+    }
+    Some(c)
 }
 
 fn fnv(mut h: u64, bytes: &[u8]) -> u64 {

@@ -243,7 +243,7 @@ impl Game {
                 };
                 // AI bonuses; level 0 = human
                 let owner = self.entities.get(id).map_or(0, |e| e.owner);
-                let lvl = self.ai_level(owner) as u32;
+                let lvl = self.ai_bonus_level(owner, crate::ai::steer::dial::FAIR_MINES) as u32;
                 let out_amount: u32 = outs.iter().map(|p| p.amount as u32).sum();
                 let mut credits = b.credits;
                 if credits == 0 {

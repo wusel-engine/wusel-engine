@@ -15,6 +15,7 @@ pub mod ferry;
 pub mod foundation;
 pub mod fog;
 pub mod game;
+pub mod gift;
 pub mod grid;
 pub mod ids;
 pub mod job;

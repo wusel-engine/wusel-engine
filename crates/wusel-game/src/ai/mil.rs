@@ -222,7 +222,7 @@ impl MilAi {
                 pa.base = b;
             }
         }
-        self.lost_towers(g, player);
+        self.lost_towers(g, player, pa);
         // task forces: each squad about every 8 ticks
         for i in 0..self.squads.len() {
             if self.squads[i].next_visit <= now {
@@ -319,7 +319,8 @@ impl MilAi {
             if !g.on_map(id)
                 || self.in_squad(id)
                 || self.occupation.iter().any(|o| o.1 == id)
-                || g.is_script_new_unit(player, id)
+                // (whoever steers it has all of its soldiers, also those of the start script)
+                || pa.steer.is_none() && g.is_script_new_unit(player, id)
             {
                 continue;
             }
@@ -411,7 +412,7 @@ impl MilAi {
     }
 
     /// Event 3: an own tower changed owner → counter-attack.
-    fn lost_towers(&mut self, g: &mut Game, player: u8) {
+    fn lost_towers(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
         let now = own_towers(g, player);
         let mut lost = None;
         for &(id, uid) in &self.own_towers {
@@ -433,7 +434,7 @@ impl MilAi {
                     influence: i64::MAX / 2,
                 },
             );
-            if self.attack.state == 0 && self.send_squads(g, player, 10, id) {
+            if self.attack.state == 0 && self.send_squads(g, player, pa, 10, id, false) {
                 self.attack.state = 1;
                 self.attack.target = id;
                 self.attack.target_uid = uid;
@@ -603,6 +604,7 @@ impl MilAi {
             .filter(|&id| {
                 Self::ensign(g, id).is_some_and(|f| g.tiling().sector(&g.world, f) == sector)
             })
+            .filter(|&id| g.entities.get(id).is_some_and(|e| pa.has_seen(g, super::sq_of(e.pos))))
             .collect();
         if enemy_towers.is_empty() {
             return (0, 1);
@@ -1194,7 +1196,7 @@ impl MilAi {
                     let partial = r2 < pct(pa.var(var::ATTACK_CHANCE_PARTIAL) as u32);
                     if (partial || mode > 1) && self.find_target(g, player, pa, partial) {
                         let limit = if partial { 1 } else { 0 };
-                        if self.send_squads(g, player, limit, self.attack.target) {
+                        if self.send_squads(g, player, pa, limit, self.attack.target, false) {
                             self.attack.state = 1;
                             self.attacks += 1;
                             return (0, 0);
@@ -1290,7 +1292,8 @@ impl MilAi {
                         (e.alive
                             && e.uid == t.uid
                             && g.enemies(player, e.owner)
-                            && (target == 0 || e.owner == target))
+                            && (target == 0 || e.owner == target)
+                            && pa.has_seen(g, super::sq_of(e.pos)))
                             .then_some((e.pos.dist(pa.base), id, e.uid, e.pos, e.owner))
                     })
                     .min()
@@ -1303,7 +1306,7 @@ impl MilAi {
         self.attack.target_uid = uid;
         self.attack.target_pos = pos;
         self.attack.against = if target == 0 { 0 } else { owner };
-        if self.send_squads(g, player, n.max(1) as i32, id) {
+        if self.send_squads(g, player, pa, n.max(1) as i32, id, pa.steer.is_some()) {
             self.attack.state = 1;
             self.attacks += 1;
         }
@@ -1317,7 +1320,7 @@ impl MilAi {
                 .cloned()
                 .unwrap_or_default();
         let fighters = ev.swordsmen + ev.bowmen + ev.specialists + ev.leaders;
-        if fighters < 15 {
+        if fighters < pa.dial(super::steer::dial::ARMY).unwrap_or(15) {
             return false;
         }
         let threshold = if partial {
@@ -1336,10 +1339,13 @@ impl MilAi {
             if self.attack.against != 0 && o.owner != self.attack.against {
                 continue;
             }
-            let ef =
+            let ef = if pa.blind() {
+                g.ai_fighters_in_sight(player, o.owner)
+            } else {
                 g.ai.eval
                     .get(o.owner as usize - 1)
-                    .map_or(0, |e| e.fighters);
+                    .map_or(0, |e| e.fighters)
+            };
             if 100 * ev.fighters / threshold <= ef {
                 excluded.push(o.owner);
                 continue;
@@ -1355,8 +1361,9 @@ impl MilAi {
         false
     }
 
-    /// SendSquads: defence squads with swordsmen become attack squads.
-    fn send_squads(&mut self, g: &mut Game, player: u8, limit: i32, target: Id) -> bool {
+    /// SendSquads: defence squads with swordsmen become attack squads. `all`: as many as were
+    /// ordered, even if nobody stays at home.
+    fn send_squads(&mut self, g: &mut Game, player: u8, pa: &PlayerAi, limit: i32, target: Id, all: bool) -> bool {
         let mut cands: Vec<(usize, usize)> = self
             .squads
             .iter()
@@ -1367,11 +1374,15 @@ impl MilAi {
             .collect();
         cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         let n = self.squads.iter().filter(|s| s.kind == sk::DEFENCE).count() as i32;
-        let mut count = n - n / 5 - 1;
+        let home = pa.dial(super::steer::dial::HOME).unwrap_or(20);
+        let mut count = n - n * home / 100 - 1;
         if limit > 0 {
             count = count.min(limit);
         } else if limit < 0 {
             count = count.min(n + limit);
+        }
+        if all {
+            count = limit.min(n);
         }
         count = count.min(50);
         if count <= 0 || cands.is_empty() {
@@ -1465,7 +1476,7 @@ impl MilAi {
         }
     }
 
-    fn all_home(&mut self, g: &mut Game, _player: u8) {
+    pub(super) fn all_home(&mut self, g: &mut Game, _player: u8) {
         for s in &mut self.squads {
             if s.kind == sk::ATTACK {
                 s.kind = sk::HOME;

@@ -67,6 +67,7 @@ use crate::{GameId, Match, Order};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock, RwLock};
+use wusel_game::game::Command as S4Command;
 
 /// The computer player of Settlers IV. It is part of that game's rules: every
 /// machine runs it, and old savegames contain it.
@@ -86,10 +87,14 @@ pub enum Cheat {
     Goods,
     /// Gets soldiers for nothing, again and again.
     Soldiers,
+    /// Gets settlers (in Settlers II helpers) for nothing, again and again.
+    Settlers,
 }
 
 impl Cheat {
-    pub const ALL: [Cheat; 5] = [Cheat::Sight, Cheat::Mines, Cheat::Strength, Cheat::Goods, Cheat::Soldiers];
+    pub const ALL: [Cheat; 6] = [Cheat::Sight, Cheat::Mines, Cheat::Strength, Cheat::Goods, Cheat::Soldiers, Cheat::Settlers];
+    /// Those that the match itself carries out, for any computer player of any game: see [`Gift`].
+    pub const GIFTS: [Cheat; 3] = [Cheat::Goods, Cheat::Soldiers, Cheat::Settlers];
 
     /// For texts and files, for ever.
     pub fn name(self) -> &'static str {
@@ -99,11 +104,53 @@ impl Cheat {
             Cheat::Strength => "strength",
             Cheat::Goods => "goods",
             Cheat::Soldiers => "soldiers",
+            Cheat::Settlers => "settlers",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Cheat> {
         Cheat::ALL.into_iter().find(|c| c.name() == name)
+    }
+}
+
+/// What a computer player with one of [`Cheat::GIFTS`] gets, and how often. [`Match::step`]
+/// gives it on every machine alike, whoever is the host.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gift {
+    pub cheat: Cheat,
+    pub amount: u16,
+    /// Between two times, in seconds of the match at normal speed.
+    pub seconds: u16,
+}
+
+impl Gift {
+    pub const SECONDS: (u16, u16) = (30, 3600);
+
+    /// Most at a time.
+    pub fn most(cheat: Cheat) -> u16 {
+        match cheat {
+            Cheat::Goods => 100,
+            Cheat::Settlers => 50,
+            Cheat::Soldiers => 20,
+            _ => 0,
+        }
+    }
+
+    /// What it is if nobody says anything else. `None`: this cheat is no gift.
+    pub fn usual(cheat: Cheat) -> Option<Gift> {
+        let (amount, seconds) = match cheat {
+            Cheat::Goods => (12, 120),
+            Cheat::Soldiers => (2, 180),
+            Cheat::Settlers => (5, 180),
+            _ => return None,
+        };
+        Some(Gift { cheat, amount, seconds })
+    }
+
+    /// Inside what is allowed.
+    pub fn limited(self) -> Gift {
+        let (least, most) = Gift::SECONDS;
+        Gift { amount: self.amount.clamp(1, Gift::most(self.cheat).max(1)), seconds: self.seconds.clamp(least, most), ..self }
     }
 }
 
@@ -121,6 +168,8 @@ pub struct Computer {
     pub cheats: Vec<Cheat>,
     /// What makes it if somebody made it in the game ([`Ai::recipe`]).
     pub recipe: String,
+    /// One for each of its cheats that is a gift, in the same order.
+    pub gifts: Vec<Gift>,
 }
 
 /// More is no recipe but an attack.
@@ -130,25 +179,53 @@ impl Computer {
     /// Without more cheats than it always has.
     pub fn new(ai: &str, level: u8) -> Computer {
         let known = get(ai);
-        let about = known.as_ref().map(|a| a.about());
-        Computer {
-            ai: ai.into(),
-            level,
-            name: about.map_or(ai, |a| &a.name).into(),
-            cheats: about.map(|a| a.cheats_at(level)).unwrap_or_default(),
-            recipe: known.as_ref().map(|a| a.recipe()).unwrap_or_default(),
+        let mut computer = Computer::bare(ai, level);
+        if let Some(ai) = known {
+            computer.name.clone_from(&ai.about().name);
+            computer.recipe = ai.recipe();
+            computer.cheats = ai.about().cheats_at(level);
+            computer.wrap_gifts(&*ai);
         }
+        computer
+    }
+
+    /// One of which no more is known.
+    fn bare(ai: &str, level: u8) -> Computer {
+        Computer { ai: ai.into(), level, name: ai.into(), cheats: Vec::new(), recipe: String::new(), gifts: Vec::new() }
+    }
+
+    /// The seat for a computer player that is not registered: one that somebody has just made.
+    pub fn of(ai: &dyn Ai, level: u8) -> Computer {
+        let about = ai.about();
+        let mut computer = Computer { name: about.name.clone(), recipe: ai.recipe(), cheats: about.cheats_at(level), ..Computer::bare(&about.id, level) };
+        computer.wrap_gifts(ai);
+        computer
+    }
+
+    /// A gift for every cheat that is one: those it has, else what `ai` wants, else the usual.
+    fn wrap_gifts(&mut self, ai: &dyn Ai) {
+        let old = std::mem::take(&mut self.gifts);
+        let wanted = ai.gifts();
+        let of = |c: Cheat| old.iter().chain(&wanted).find(|g| g.cheat == c).copied().or_else(|| Gift::usual(c));
+        self.gifts = self.cheats.iter().filter_map(|&c| Gift::usual(c).and_then(|_| of(c)).map(Gift::limited)).collect();
+    }
+
+    /// Change how much it gets and how often. It has to have the cheat.
+    pub fn set_gift(&mut self, gift: Gift) -> bool {
+        let old = self.gifts.iter_mut().find(|g| g.cheat == gift.cheat && gift == gift.limited());
+        old.map(|g| *g = gift).is_some()
     }
 
     /// Allow it a cheat, or not. Only those in [`About::choices`] can be chosen.
     pub fn set_cheat(&mut self, cheat: Cheat, on: bool) -> bool {
-        let fits = find(self).is_some_and(|a| a.about().choices.contains(&cheat) && !a.about().cheats_at(self.level).contains(&cheat));
-        if fits {
+        let ai = find(self).filter(|a| a.about().choices.contains(&cheat) && !a.about().cheats_at(self.level).contains(&cheat));
+        if let Some(ai) = &ai {
             self.cheats.retain(|c| *c != cheat);
             self.cheats.extend(on.then_some(cheat));
             self.cheats.sort();
+            self.wrap_gifts(&**ai);
         }
-        fits
+        ai.is_some()
     }
 
     /// Whether it exists like this: known here, that level, no cheat hidden
@@ -161,6 +238,15 @@ impl Computer {
             && self.cheats.is_sorted_by(|a, b| a < b)
             && always.iter().all(|c| self.cheats.contains(c))
             && self.cheats.iter().all(|c| always.contains(c) || about.choices.contains(c))
+            && self.gifts.iter().all(|g| *g == g.limited())
+            && self.gifts.iter().map(|g| g.cheat).eq(self.cheats.iter().copied().filter(|&c| Gift::usual(c).is_some()))
+    }
+
+    /// The gifts of this tick. What `cheats` does not name is never given, and never more than
+    /// allowed: the seat may come from another machine.
+    pub(crate) fn gifts_at(&self, tick: u32, tick_ms: u32) -> impl Iterator<Item = Gift> {
+        let due = move |g: &Gift| tick > 0 && tick % (u32::from(g.seconds) * 1000 / tick_ms.max(1)).max(1) == 0;
+        self.gifts.iter().filter(|g| self.cheats.contains(&g.cheat)).map(|g| g.limited()).filter(due)
     }
 }
 
@@ -181,7 +267,8 @@ pub struct About {
     pub levels: Vec<String>,
     /// How it always cheats, and from which level on.
     pub cheats: Vec<(u8, Cheat)>,
-    /// How else people may let it cheat.
+    /// How else people may let it cheat. [`Cheat::GIFTS`] need nothing of the computer player
+    /// and are good for each.
     pub choices: Vec<Cheat>,
     /// It plays like the one of the original game (the Vanilla choice).
     pub original: bool,
@@ -213,6 +300,14 @@ pub struct Seat {
     pub seed: u64,
 }
 
+impl Seat {
+    /// `of_match`: a number that all seats of a match share.
+    pub fn of(player: u8, computer: &Computer, of_match: u64) -> Seat {
+        let seed = (of_match ^ u64::from(player)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        Seat { player, level: computer.level, sees_all: computer.cheats.contains(&Cheat::Sight), seed }
+    }
+}
+
 pub trait Ai: Send + Sync {
     fn about(&self) -> &About;
 
@@ -220,6 +315,11 @@ pub trait Ai: Send + Sync {
     /// [`set_maker`]'s function; empty: it is part of the program.
     fn recipe(&self) -> String {
         String::new()
+    }
+
+    /// What it gets if it has a cheat of [`Cheat::GIFTS`], where that is not the usual.
+    fn gifts(&self) -> Vec<Gift> {
+        Vec::new()
     }
 
     /// Sit down in a match, which may have been running for hours: in place
@@ -363,7 +463,7 @@ impl Crew {
                 self.seats.insert(player, (computer.clone(), brain));
             }
             if let Some((_, brain)) = self.seats.get_mut(&player) {
-                orders.extend(brain.think(m).into_iter().map(|o| (player, o)));
+                orders.extend(brain.think(m).into_iter().map(|o| (issuer(player, &o), o)));
             }
         }
         self.kept.orders.clone_from(&orders);
@@ -373,8 +473,7 @@ impl Crew {
     fn sit_down(&mut self, player: u8, computer: &Computer, m: &Match) -> Box<dyn Brain> {
         let memory = self.kept.memories.remove(&player).filter(|(of, _)| of == computer).map(|(_, bytes)| bytes);
         let of_match = *self.kept.seed.get_or_insert_with(|| m.state_hash());
-        let seed = (of_match ^ u64::from(player)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
-        let seat = Seat { player, level: computer.level, sees_all: computer.cheats.contains(&Cheat::Sight), seed };
+        let seat = Seat::of(player, computer, of_match);
         if let Some(ai) = find(computer) {
             return ai.begin(seat, m, memory.as_deref());
         }
@@ -400,6 +499,15 @@ impl Crew {
     }
 }
 
+/// Who gives an order of a brain: its player. Only the game itself can steer the computer player
+/// that is part of the rules; a brain may for its own seat.
+pub fn issuer(seat: u8, order: &Order) -> u8 {
+    match order {
+        Order::S4(S4Command::SteerAi { player, .. } | S4Command::AiAttack { player, .. }) if *player == seat => 0,
+        _ => seat,
+    }
+}
+
 /// Plays nothing: nobody here can play the tribe.
 struct Asleep;
 
@@ -422,7 +530,7 @@ impl S4Own {
             tribes: (0..5).map(|number| Tribe { game: GameId::S4, number }).collect(),
             levels: ["easy", "normal", "hard"].map(String::from).to_vec(),
             cheats: vec![(1, Cheat::Sight), (1, Cheat::Mines), (2, Cheat::Strength)],
-            choices: Vec::new(),
+            choices: Cheat::GIFTS.to_vec(),
             original: true,
         })
     }

@@ -1,0 +1,15 @@
+{
+  "games": ["s2"],
+  "character": { "attack": 30, "defence": 55, "expansion": 65, "economy": 95, "risk": 35, "patience": 80 },
+  "plan": [
+    { "key": 1, "name": "Wood and stone", "minutes": 14, "want": [
+      { "what": "woodcutter", "count": 6 }, { "what": "forester", "count": 3 }, { "what": "sawmill", "count": 3 }, { "what": "stonecutter", "count": 3 }, { "what": "land", "count": 350 } ] },
+    { "key": 2, "name": "Food and ore", "minutes": 25, "want": [
+      { "what": "farm", "count": 6 }, { "what": "fisher", "count": 3 }, { "what": "well", "count": 2 }, { "what": "mill", "count": 1 }, { "what": "bakery", "count": 1 }, { "what": "ranch", "count": 1 }, { "what": "slaughterhouse", "count": 1 }, { "what": "coal-mine", "count": 3 }, { "what": "iron-mine", "count": 2 }, { "what": "iron-smelter", "count": 2 }, { "what": "toolsmith", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "brewery", "count": 1 } ] },
+    { "key": 3, "name": "Harvest", "character": { "attack": 85 }, "want": [ { "what": "weaponsmith", "count": 3 }, { "what": "iron-smelter", "count": 3 }, { "what": "coal-mine", "count": 4 }, { "what": "iron-mine", "count": 3 }, { "what": "gold-mine", "count": 1 }, { "what": "mint", "count": 1 }, { "what": "brewery", "count": 2 }, { "what": "farm", "count": 8 } ] }
+  ],
+  "rules": [
+    { "name": "The big army", "when": [ { "ask": "strength", "is": "min", "than": 160 }, { "ask": "soldiers", "is": "min", "than": 60 } ], "then": [ { "do": "attack", "of": "weakest", "n": 80 } ], "pause": 4 },
+    { "name": "Boards are short", "when": [ { "ask": "stock", "of": "board", "is": "below", "than": 10 }, { "ask": "time", "is": "min", "than": 5 } ], "then": [ { "do": "first", "of": "board" } ], "pause": 6 }
+  ]
+}

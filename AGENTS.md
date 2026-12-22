@@ -16,12 +16,15 @@ game from the player's own installation.
 | `crates/wusel-formats-wl` | Reads the data files of Widelands (tribes, world, add-ons, maps, pictures) with an evaluator for the part of Lua they use. The tests that need the original files take them from `WUSEL_DATA_WL` (its `data` folder). `wl-inspect` shows what is in them |
 | `crates/wusel-game` | The simulation: deterministic, no rendering |
 | `crates/wusel-s2` | The rules of Settlers II, ported from Return to the Roots: one serializable `State`, stepped by game frames. `s2-sim` runs maps without a window |
+| `crates/wusel-ai` | Tools for computer players: resource maps, site search, road planning, jobs, a budget per tick, and for Settlers II a `View` of the match that knows what the player may see |
+| `crates/wusel-ai-s2` | Computer players for Settlers II. `aijh` is the one of Return to the Roots. `cargo run --release -p wusel-ai-s2 --example arena` plays matches and tournaments without a window |
 | `crates/wusel-s3` | The rules of Settlers III, ported from JSettlers, in the same way: one `State`, stepped every 25 ms. `s3-sim` runs maps without a window |
 | `crates/wusel-script` | The map scripts' Lua dialect |
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing |
 | `crates/wusel-library` | Maps and campaigns of other people, and the data of Widelands, from inside the game: a signed list with previews, credits, licences and links, downloads with checksums, a place on disk. `built-in/` is the list as it was at the release. Nothing of another site is in this repository except small sketches of maps whose authors allow it |
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Settlers IV: `wusel_game::save_layout` |
+| `crates/wusel-mind`, `-ui` | Computer players that people make in the game: recipes, the thinking, a quick preview; and the page to edit them |
 | `crates/wusel-options` | The table of all options of all games, presets, their files and texts. Knows no rules and no window |
 | `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
 | `crates/wusel-sound` | Sound of all games: mixer, music (MIDI, CD tracks, MP3), which action makes which sound when |
@@ -189,6 +192,40 @@ the host has changed. `Brain::memory` is kept in savegames. An id is for ever.
 `crates/wusel-match/tests/ai.rs` has a complete small one. To try yours without
 the lobby: `WUSEL_AI_SEATS="2:<id>:<level>"`. Ports of existing ones are welcome
 if the licence allows it: name the project and the authors.
+
+Cheats that give something (`Cheat::GIFTS`: goods, soldiers, settlers) need no
+code in a computer player: `Computer::gifts` says how much and how often,
+`Match::step` gives it on every machine alike, and each game has one function
+for it (`gift.rs`). They can be chosen for every computer player. A new kind goes
+at the end of the enum.
+
+The computer player that belongs to the rules of Settlers IV can be steered:
+`Command::SteerAi` sets its variables and levers for one player, `AiAttack` sends
+its squads. Only the computer players of the host may give these orders
+(`ai::issuer`), and the match itself limits them to what the seat shows. Without
+such an order nothing is different from before.
+
+## Computer players that people make
+
+`crates/wusel-mind` plays recipes: a character, a plan and "when … then …" rules,
+made in the game (`crates/wusel-mind-ui`) and shared as text. A recipe is data
+from strangers: reading one ends inside its limits or with an error, never with a
+panic. All names in it are for ever; one that has to change goes into
+`words::OLD_NAMES`.
+
+- **A new question, action or trait** is a line in `words.rs` with its texts in all
+  languages, and an answer in the module of each game that has it (`s4.rs`, `s2.rs`). The
+  editor, the reader and the tests follow from the tables.
+- **Eyes say only what the player could know.** Without `Cheat::Sight` that is what
+  its people have seen; what nobody can say is `None`, and the rule sleeps.
+- **Hands give orders that a person could give.**
+- **Somebody else does the work.** A mind steers a computer player that knows its game: the
+  one of the rules in Settlers IV, `aijh` in Settlers II.
+- **Another game** implements `mind::Eyes` and `mind::Hands`; `tests/meadow.rs` has
+  the smallest ones.
+- `cargo run --release -p wusel-mind --example watch -- rusher 30 own` shows minute by
+  minute what a mind does, `--example tournament -- s4` lets all styles play each other.
+  Change a style only with its numbers from there.
 
 ## Texts to share
 

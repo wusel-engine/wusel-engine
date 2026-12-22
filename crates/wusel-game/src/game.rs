@@ -140,6 +140,13 @@ pub enum Command {
     /// Turn an ordinary cart into a foundation cart that orders its pioneers,
     /// carriers and goods.
     MorphFoundationCart { id: Id },
+    /// The computer player of the rules plays for `player` the way somebody
+    /// outside wants (host only, `ai/steer.rs`). It starts if it does not play
+    /// yet; `level` 1..3 as for `SetAi`.
+    SteerAi { player: u8, level: u8, steer: crate::ai::steer::Steer },
+    /// It attacks at once with up to `squads` squads, whatever it thinks of
+    /// it (`target` 0: any enemy); 0 squads: it breaks off (host only).
+    AiAttack { player: u8, target: u8, squads: u8 },
 }
 
 /// Transport priority edits.
@@ -215,7 +222,9 @@ impl Command {
             | Command::DarkShamanCast { shaman: id, .. } => g.entities.get(id).map(|e| e.owner),
             Command::SetAlliance { .. }
             | Command::SetFightingStrength { .. }
-            | Command::SetAi { .. } => None,
+            | Command::SetAi { .. }
+            | Command::SteerAi { .. }
+            | Command::AiAttack { .. } => None,
             Command::CastSpell { priest: id, .. }
             | Command::TowerCommand { id, .. }
             | Command::RecruitOrder { id, .. } => g.entities.get(id).map(|e| e.owner),
@@ -914,6 +923,8 @@ impl Game {
             | Command::SetAlliance { .. }
             | Command::SetFightingStrength { .. } => self.apply_military(cmd),
             Command::SetAi { player, level } => self.set_ai(player, level),
+            Command::SteerAi { player, level, ref steer } => self.steer_ai(player, level, steer),
+            Command::AiAttack { player, target, squads } => self.ai_attack_order(player, target, squads),
             Command::MoveSpecialists {
                 player,
                 ref ids,

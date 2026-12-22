@@ -146,6 +146,7 @@ pub mod fights;
 pub mod figures;
 pub mod flags;
 pub mod geometry;
+pub mod gift;
 pub mod ground;
 pub mod loader;
 pub mod nature;

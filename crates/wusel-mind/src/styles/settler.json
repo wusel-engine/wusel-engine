@@ -1,0 +1,15 @@
+{
+  "games": ["s4"],
+  "character": { "attack": 50, "defence": 40, "expansion": 100, "economy": 70, "risk": 45, "patience": 60, "magic": 40 },
+  "plan": [
+    { "key": 1, "name": "Out", "minutes": 10, "want": [
+      { "what": "woodcutter", "count": 5 }, { "what": "sawmill", "count": 2 }, { "what": "stonecutter", "count": 5 }, { "what": "forester", "count": 2 }, { "what": "land", "count": 300 } ] },
+    { "key": 2, "name": "Further", "minutes": 12, "want": [
+      { "what": "coal-mine", "count": 2 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 }, { "what": "home", "count": 2 }, { "what": "land", "count": 500 } ] },
+    { "key": 3, "name": "Everything", "character": { "attack": 70 }, "want": [ { "what": "weaponsmith", "count": 3 }, { "what": "iron-smelter", "count": 2 }, { "what": "coal-mine", "count": 4 }, { "what": "iron-mine", "count": 3 } ] }
+  ],
+  "rules": [
+    { "name": "Enough stone for towers", "when": [ { "ask": "stock", "of": "stone", "is": "below", "than": 10 } ], "then": [ { "do": "first", "of": "stone" }, { "do": "build", "of": "stonecutter", "n": 1 } ], "pause": 6 },
+    { "name": "Push", "when": [ { "ask": "soldiers", "is": "min", "than": 36 } ], "then": [ { "do": "attack", "of": "nearest", "n": 70 } ], "pause": 4 }
+  ]
+}
