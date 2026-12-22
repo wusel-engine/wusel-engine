@@ -245,3 +245,28 @@ fn settlers_four_look() {
     let mut desk = Desk::with(common::gpu().unwrap(), folder, Some(s4), state, &[Some(0)], options, (1280, 720));
     assert_ne!(plain, desk.draw("s4"));
 }
+
+/// A match behind other pages: the land around some building, and nothing
+/// that belongs to a player.
+#[test]
+fn only_the_land() {
+    let size = (900, 600);
+    let Some(mut desk) = desk(settlement(3000), &[None], Options::recommended(), size) else { return };
+    let with = desk.draw("watched");
+    let sights = desk.table.sights(&desk.state);
+    assert!(sights.len() >= HOMES.len(), "{sights:?}");
+    let home = desk.state.pos(desk.state.players[1].warehouses[0]);
+    let land = desk.table.place(0).land(desk.table.shared());
+    let (at, whole) = (land.place(home.x as i32, home.y as i32), land.size());
+    assert!(sights.contains(&at));
+    for (center, zoom) in [(at, 1.5), ([at[0] + whole[0], at[1] - whole[1]], 2.0)] {
+        desk.table.show_land(center, zoom);
+        desk.wait(0.2);
+        let (x, y) = desk.table.screen(0, home);
+        assert!((x - 450.0).abs() < 1.0 && (y - 300.0).abs() < 1.0, "{x} {y}");
+    }
+    let without = desk.draw("land");
+    // the bar at the bottom is gone
+    let bar = [400, 560, 100, 30];
+    assert_ne!(cut(&with, size.0, bar), cut(&without, size.0, bar));
+}

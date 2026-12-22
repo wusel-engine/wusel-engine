@@ -12,7 +12,6 @@ use crate::options::Options;
 use crate::terrain::Terrain;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 use wusel_formats_s3::contents::{Building, Direction, Good, People, Settler};
 use wusel_formats_s3::picture::Picture;
@@ -72,7 +71,7 @@ pub struct Viewer {
 }
 
 /// A look that several views use.
-struct Lent(Rc<dyn Look>);
+struct Lent(Arc<dyn Look>);
 
 impl Look for Lent {
     fn name(&self) -> &str {
@@ -149,7 +148,7 @@ pub struct Shared {
     /// present state.
     pub crowd: Crowd,
     pub census: Census,
-    look3: Rc<dyn Look>,
+    look3: Arc<dyn Look>,
     colors: Vec<PlayerView>,
     /// Points of the map.
     size: (i32, i32),
@@ -159,6 +158,8 @@ pub struct Shared {
     pub keys: Keys,
     pub look: Arc<wusel_ui_s3::look::Look>,
     pub mode: Mode,
+    /// Nobody plays here, only the land is to be seen.
+    pub bare: bool,
     /// Seconds since the table was made.
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
@@ -167,7 +168,7 @@ pub struct Shared {
 
 pub struct Setup {
     pub who: Vec<Who>,
-    pub look3: Rc<dyn Look>,
+    pub look3: Arc<dyn Look>,
     pub format: wgpu::TextureFormat,
     pub options: Options,
     pub look: Arc<wusel_ui_s3::look::Look>,
@@ -193,6 +194,7 @@ impl Shared {
             keys: Keys::default(),
             look,
             mode: Mode::default(),
+            bare: false,
             clock: 0.0,
             buttons: RefCell::default(),
         };

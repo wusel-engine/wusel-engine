@@ -9,7 +9,8 @@
 
 use crate::{grid, look::*};
 use anyhow::{Context, Result, anyhow, bail};
-use std::{cell::RefCell, collections::HashMap, path::Path};
+use std::sync::{Mutex, MutexGuard};
+use std::{collections::HashMap, path::Path};
 use wusel_formats_s3::{
     contents::{
         self, Action, Building, Direction, Good, Landscape, People, PictureRef, Settler, landscape,
@@ -65,9 +66,14 @@ pub struct S3Look {
     graphics: Graphics,
     places: HashMap<(People, Building), Places>,
     /// Number of frames of a sequence, 0: does not exist.
-    frames: RefCell<HashMap<(u8, u16), u16>>,
+    frames: Mutex<HashMap<(u8, u16), u16>>,
     /// The animation of the people and the Romans' one.
-    animations: RefCell<HashMap<SettlerKey, [Animation; 2]>>,
+    animations: Mutex<HashMap<SettlerKey, [Animation; 2]>>,
+}
+
+/// Nothing in them can be half done.
+fn open<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 type SettlerKey = (People, Settler, Action, Good, Direction);
@@ -88,8 +94,8 @@ impl S3Look {
         Ok(Self {
             graphics,
             places: read_places(PLACES)?,
-            frames: RefCell::default(),
-            animations: RefCell::default(),
+            frames: Mutex::default(),
+            animations: Mutex::default(),
         })
     }
 
@@ -98,7 +104,7 @@ impl S3Look {
     }
 
     fn frames(&self, file: u8, sequence: u16) -> u16 {
-        *self.frames.borrow_mut().entry((file, sequence)).or_insert_with(|| {
+        *open(&self.frames).entry((file, sequence)).or_insert_with(|| {
             let count = self.graphics.file(file).and_then(|f| Ok(f.frame_count(sequence as usize)?));
             count.unwrap_or(0).min(u16::MAX as usize) as u16
         })
@@ -119,7 +125,7 @@ impl S3Look {
     /// A settler's picture; the Romans' one if the people has none.
     fn settler_picture(&self, key: SettlerKey, progress: f32) -> PictureRef {
         let (people, kind, action, good, direction) = key;
-        let [own, roman] = *self.animations.borrow_mut().entry(key).or_insert_with(|| {
+        let [own, roman] = *open(&self.animations).entry(key).or_insert_with(|| {
             [people, People::Roman].map(|p| settlers::animation(p, kind, action, good, direction))
         });
         let picture = own.at(progress);

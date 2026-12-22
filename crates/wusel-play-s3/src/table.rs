@@ -18,7 +18,6 @@ use crate::sounds::{self, Listening};
 use crate::words::{self, Word};
 use anyhow::Context as _;
 use std::path::Path;
-use std::rc::Rc;
 use std::sync::Arc;
 use wusel_gpu::Gpu;
 use wusel_input::action::Context;
@@ -28,6 +27,7 @@ use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
 use wusel_input::seat::SeatEvent;
 use wusel_s3::arena::MovableId;
+use wusel_s3::building::Phase;
 use wusel_s3::command::{Command, CommandError};
 use wusel_s3::geo::Pos;
 use wusel_s3::kinds::BuildingKind;
@@ -90,7 +90,7 @@ impl Table {
         options: Options,
     ) -> anyhow::Result<Self> {
         anyhow::ensure!(state.land().is_some(), "a state without its land cannot be shown");
-        let look3: Rc<dyn Look> = Rc::new(S3Look::open(folder).context("graphics of Settlers III")?);
+        let look3: Arc<dyn Look> = Arc::new(S3Look::open(folder).context("graphics of Settlers III")?);
         let art = Art::open(folder).context("interface of Settlers III")?;
         let fonts = Fonts::built_in();
         let look = Arc::new(art.look(options.language, fonts.clone())?);
@@ -322,6 +322,27 @@ impl Table {
     /// shows its keyboard.
     pub fn is_typing(&self) -> bool {
         self.places.iter().any(|p| p.contexts(&self.shared).contains(&Context::Text))
+    }
+
+    // --- A match that nobody plays here ---
+
+    /// The places where finished buildings stand, in pixels of the land.
+    pub fn sights(&self, state: &State) -> Vec<[f32; 2]> {
+        let Some(place) = self.places.first() else { return Vec::new() };
+        let heights = place.land(&self.shared).heights();
+        let finished = state.buildings.iter().filter(|b| b.phase == Phase::Finished);
+        finished.map(|b| b.pos.xy()).map(|(x, y)| heights.place(x, y)).collect()
+    }
+
+    /// From now on the first seat's view is all there is, without an interface,
+    /// around a place in pixels of the land; `zoom`: pixels of the screen for
+    /// one of these. To be told before [`Self::frame`].
+    pub fn show_land(&mut self, center: [f32; 2], zoom: f32) {
+        self.shared.bare = true;
+        self.events.clear();
+        if let Some(place) = self.places.first_mut() {
+            (place.me.eye.center, place.me.eye.zoom) = (center, zoom);
+        }
     }
 
     // --- Every picture ---
@@ -761,6 +782,9 @@ impl Table {
             self.arrange();
         }
         self.worlds(gpu, target, state);
+        if self.shared.bare {
+            return;
+        }
         self.renderer.begin();
         for i in 0..self.places.len() {
             self.interface(gpu, state, i);

@@ -11,37 +11,90 @@ use crate::gpu::Gpu;
 use crate::online::{self, HostMap};
 use crate::scene::{Parts, Scene};
 use crate::session::Session;
+use crate::table::{Land, open_land};
 use crate::{landscape, options, paths};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
+use std::time::Instant;
 use wgpu::{TextureFormat, TextureView};
 use wusel_catalog::{MapEntry, What};
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
-use wusel_match::ai::{Computer, Crew};
+use wusel_match::ai::{self, Computer, Crew};
 use wusel_match::{GameId, Match};
 
 /// Game minutes the thread plays, so that there is something to see.
-const BEFORE: u32 = 14;
+fn before(game: GameId) -> u32 {
+    match game {
+        // its settlers take their time
+        GameId::S2 => 25,
+        _ => 14,
+    }
+}
+
 /// Seconds at one place and to fade out or in, and places of one map.
 const PLACE: f64 = 24.0;
 const FADE: f64 = 1.2;
-const PLACES: usize = 8;
+const PLACES: usize = 5;
+/// The next match is prepared while so many places of this one are left. (Two
+/// at once are much for a phone.)
+const AHEAD: usize = if cfg!(target_os = "android") { 0 } else { 2 };
 /// How fast the view glides, in points of the land's picture per second.
 const GLIDE: f32 = 14.0;
 /// Matches kept on the disk, and how many maps are tried before giving up.
-const KEPT: usize = 6;
+const KEPT: usize = 9;
 const TRIES: u32 = 3;
 /// Whose tribe the scene is made for.
 const PLAYER: u8 = 1;
 
 struct Ready {
-    game: Match,
-    parts: Parts,
+    what: Made,
     places: Vec<Place>,
+}
+
+/// What the thread has made of a match.
+enum Made {
+    Four(Box<(Match, Parts)>),
+    Other(Box<Other>),
+}
+
+/// A match on the screen: Settlers IV has its own scene.
+enum Stage {
+    Four(Box<Scene>),
+    Other(Box<Other>),
+}
+
+struct Other {
+    game: Match,
+    crew: Crew,
+    land: Box<dyn Land>,
+    /// Milliseconds since the last tick, and seconds since the last picture.
+    acc: f32,
+    dt: f32,
+}
+
+impl Other {
+    fn go_on(&mut self, dt: f32) {
+        let tick = self.game.tick_ms() as f32;
+        self.dt += dt;
+        // after a pause of the machine it does not have to catch up
+        self.acc = (self.acc + dt * 1000.0).min(4.0 * tick);
+        while self.acc >= tick {
+            self.acc -= tick;
+            let orders = self.crew.think(&self.game);
+            self.game.step(&orders);
+        }
+    }
+
+    fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32), center: [f32; 2]) {
+        let part = self.acc / self.game.tick_ms() as f32;
+        let zoom = zoom(self.game.games().first().copied().unwrap_or_default(), size);
+        self.land.look(&self.game, center, zoom, std::mem::take(&mut self.dt), part, size);
+        self.land.render(gpu, target, size, &self.game);
+    }
 }
 
 /// Where the view begins, and how it glides.
@@ -69,12 +122,18 @@ pub(super) struct Shell {
     /// The thread shall end.
     stop: Arc<AtomicBool>,
     show: Option<Show>,
+    /// The next one, while the last places of this one are to be seen.
+    next: Option<Ready>,
+    /// The game of the match that was prepared last.
+    last: Option<GameId>,
+    /// Only this game, for pictures and tests.
+    only: Option<GameId>,
     failed: u32,
     dice: Dice,
 }
 
 struct Show {
-    scene: Box<Scene>,
+    stage: Stage,
     /// This one and those to come.
     places: Vec<Place>,
     /// Seconds since this one came into view.
@@ -89,45 +148,78 @@ impl Drop for Shell {
 
 impl Shell {
     pub fn new(gpu: Gpu, format: TextureFormat) -> Self {
-        Self { gpu, format, coming: None, stop: Default::default(), show: None, failed: 0, dice: Dice(online::seed() | 1) }
+        Self { gpu, format, coming: None, stop: Default::default(), show: None, next: None, last: None, only: None, failed: 0, dice: Dice(online::seed() | 1) }
     }
 
     /// Time goes on. `maps`: what can be shown on a screen of `size`, once it
     /// is known.
     pub fn go_on(&mut self, dt: f32, maps: &[MapEntry], done: bool, size: (u32, u32)) {
+        if let Some(r) = self.coming.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.coming = None;
+            match r {
+                Ok(r) => (self.next, self.failed) = (Some(r), 0),
+                Err(e) => {
+                    log::info!("no match behind the pages: {e:#}");
+                    self.failed += 1;
+                }
+            }
+        }
         if let Some(s) = &mut self.show {
-            s.scene.go_on_alone(dt * 1000.0);
+            match &mut s.stage {
+                Stage::Four(scene) => scene.go_on_alone(dt * 1000.0),
+                Stage::Other(other) => other.go_on(dt),
+            }
             s.seconds += f64::from(dt);
             if s.seconds > PLACE {
                 s.seconds = 0.0;
                 s.places.pop();
             }
-            match s.places.last() {
-                Some(p) => s.scene.camera.center = p.after(s.seconds),
-                None => self.show = None,
+            if s.places.is_empty() {
+                self.show = None;
             }
         }
-        if self.show.is_none() && self.coming.is_none() && done && self.failed < TRIES {
+        if self.show.is_none() {
+            self.show = self.next.take().map(Show::of);
+        }
+        let left = self.show.as_ref().map_or(0, |s| s.places.len());
+        if left <= AHEAD && self.next.is_none() && self.coming.is_none() && done && self.failed < TRIES {
             self.prepare(maps, size);
         }
     }
 
     /// Another map, in the background.
     fn prepare(&mut self, maps: &[MapEntry], size: (u32, u32)) {
+        // every game in turn, as far as there is somebody who can play it
+        let played: Vec<GameId> = ai::all().iter().flat_map(|a| a.about().tribes.iter().map(|t| t.game).collect::<Vec<_>>()).collect();
         let good = |m: &&MapEntry| {
-            m.game == GameId::S4 && (2..=8).contains(&m.players) && !m.single_player && !m.coop && !m.own && m.width <= 640
+            let one = (2..=8).contains(&m.players) && !m.single_player && !m.coop && !m.own && m.width <= 640;
+            one && played.contains(&m.game) && path(m).is_some()
         };
-        let all: Vec<&Path> = maps.iter().filter(good).filter_map(path).collect();
-        if all.is_empty() {
+        let good: Vec<&MapEntry> = maps.iter().filter(good).filter(|m| self.only.is_none_or(|g| g == m.game)).collect();
+        let mut games: Vec<GameId> = good.iter().map(|m| m.game).collect();
+        games.sort();
+        games.dedup();
+        if games.len() > 1 {
+            games.retain(|&g| Some(g) != self.last);
+        }
+        if games.is_empty() {
             self.failed = TRIES;
             return;
         }
+        let game = games[self.dice.roll(games.len())];
+        self.last = Some(game);
+        let all: Vec<&Path> = good.into_iter().filter(|m| m.game == game).filter_map(path).collect();
         let path = all[self.dice.roll(all.len())].to_path_buf();
         let (send, coming) = channel();
         let (stop, gpu, format) = (self.stop.clone(), self.gpu.clone(), self.format);
         let mut dice = Dice(online::seed() | 1);
         let work = move || {
-            let ready = begin(&path, &mut dice, &stop).and_then(|(game, ground)| load(&gpu, format, size, game, ground, &mut dice, &stop));
+            let begun = Instant::now();
+            let ready = begin(&path, &mut dice, &stop).and_then(|(game, ground)| {
+                log::info!("behind the pages: {} after {:.1} s", path.display(), begun.elapsed().as_secs_f32());
+                load(&gpu, format, size, game, ground, &mut dice, &stop)
+            });
+            log::info!("ready after {:.1} s", begun.elapsed().as_secs_f32());
             _ = send.send(ready.with_context(|| path.display().to_string()));
         };
         match std::thread::Builder::new().name("match behind".into()).spawn(work) {
@@ -138,25 +230,28 @@ impl Shell {
 
     /// Draw it. False: there is nothing yet.
     pub fn render(&mut self, target: &TextureView, size: (u32, u32)) -> bool {
-        if let Some(r) = self.coming.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.coming = None;
-            match r {
-                Ok(r) => {
-                    let mut scene = Scene::of_parts(r.parts, Session::local(r.game, PLAYER), None, 1.0);
-                    scene.watch_only();
-                    self.show = Some(Show { scene: Box::new(scene), places: r.places, seconds: 0.0 });
-                    self.failed = 0;
-                }
-                Err(e) => {
-                    log::info!("no match behind the pages: {e:#}");
-                    self.failed += 1;
-                }
-            }
-        }
         let Some(s) = &mut self.show else { return false };
-        s.scene.camera.zoom = zoom(size);
-        s.scene.render(&self.gpu, target, size.0, size.1);
+        let Some(center) = s.places.last().map(|p| p.after(s.seconds)) else { return false };
+        match &mut s.stage {
+            Stage::Four(scene) => {
+                (scene.camera.center, scene.camera.zoom) = (center, zoom(GameId::S4, size));
+                scene.render(&self.gpu, target, size.0, size.1);
+            }
+            Stage::Other(other) => other.render(&self.gpu, target, size, center),
+        }
         true
+    }
+
+    /// For pictures and tests: nothing but this game from now on.
+    pub fn only(&mut self, game: GameId) {
+        // (the old one tells its thread to end)
+        *self = Self::new(self.gpu.clone(), self.format);
+        self.only = Some(game);
+    }
+
+    /// Something is to be seen, neither fading in nor out.
+    pub fn is_seen(&self) -> bool {
+        self.light() >= 1.0
     }
 
     /// How much of the match is to be seen, 0 to 1.
@@ -166,17 +261,31 @@ impl Shell {
     }
 }
 
-/// As much of the land on every screen.
-fn zoom(size: (u32, u32)) -> f32 {
-    (size.1 as f32 / 900.0).clamp(0.75, 3.0)
+impl Show {
+    fn of(r: Ready) -> Self {
+        let stage = match r.what {
+            Made::Four(made) => {
+                let (game, parts) = *made;
+                let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, 1.0);
+                scene.watch_only();
+                Stage::Four(Box::new(scene))
+            }
+            Made::Other(other) => Stage::Other(other),
+        };
+        Self { stage, places: r.places, seconds: 0.0 }
+    }
+}
+
+/// As much of the land on every screen. The older games' pictures are smaller.
+fn zoom(game: GameId, size: (u32, u32)) -> f32 {
+    let height = if game == GameId::S4 { 900.0 } else { 700.0 };
+    (size.1 as f32 / height).clamp(0.75, 3.0)
 }
 
 impl Place {
     /// Over some building.
-    fn of(game: &Game, dice: &mut Dice) -> Option<Self> {
-        let homes: Vec<_> = game.entities.iter().filter(|e| e.alive && e.owner > 0 && matches!(e.kind, Kind::Building(_))).map(|e| e.pos).collect();
-        let &p = homes.get(dice.roll(homes.len()))?;
-        let at = landscape::point_pos(p.x as u32, p.y as u32, game.world.height[game.world.idx(p)]);
+    fn of(homes: &[[f32; 2]], dice: &mut Dice) -> Option<Self> {
+        let &at = homes.get(dice.roll(homes.len()))?;
         let turn = dice.roll(6) as f32 * std::f32::consts::TAU / 6.0 + 0.4;
         let way = [turn.cos() * GLIDE, turn.sin() * GLIDE * 0.6];
         // the building is in the middle halfway
@@ -189,15 +298,15 @@ impl Place {
     }
 }
 
+/// The buildings of a match of Settlers IV, in pixels of the land.
+fn homes(game: &Game) -> Vec<[f32; 2]> {
+    let all = game.entities.iter().filter(|e| e.alive && e.owner > 0 && matches!(e.kind, Kind::Building(_)));
+    all.map(|e| landscape::point_pos(e.pos.x as u32, e.pos.y as u32, game.world.height[game.world.idx(e.pos)])).collect()
+}
+
 /// Everything that takes time: the ground, the interface, and the pictures of
 /// all that is to be seen at the places the view will go to.
 fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground: u32, dice: &mut Dice, stop: &AtomicBool) -> Result<Ready> {
-    let s4 = game.s4().context("not a match of Settlers IV")?;
-    let places: Vec<Place> = (0..PLACES).filter_map(|_| Place::of(s4, dice)).collect();
-    anyhow::ensure!(!places.is_empty(), "nothing to be seen");
-    let parts = Parts::load(gpu, format, s4, PLAYER, ground, None)?;
-    let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom(size));
-    scene.watch_only();
     let target = gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("match behind"),
         size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
@@ -209,17 +318,42 @@ fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground:
         view_formats: &[],
     });
     let view = target.create_view(&Default::default());
-    for p in &places {
-        for part in [0.0, 0.5, 1.0] {
-            anyhow::ensure!(!stop.load(Ordering::Relaxed), "the pages are gone");
-            scene.camera.center = p.after(PLACE * part);
-            scene.render(gpu, &view, size.0, size.1);
-            scene.go_on_alone(400.0);
+    let mut choose = |homes: Vec<[f32; 2]>| -> Result<Vec<Place>> {
+        let places: Vec<Place> = (0..PLACES).filter_map(|_| Place::of(&homes, dice)).collect();
+        anyhow::ensure!(!places.is_empty(), "nothing to be seen");
+        Ok(places)
+    };
+    let tour = |places: &[Place], draw: &mut dyn FnMut([f32; 2])| -> Result<()> {
+        for p in places {
+            for part in [0.0, 0.5, 1.0] {
+                anyhow::ensure!(!stop.load(Ordering::Relaxed), "the pages are gone");
+                draw(p.after(PLACE * part));
+            }
         }
-    }
+        Ok(())
+    };
+    let Some(s4) = game.s4() else {
+        let land = open_land(gpu, format, &game)?;
+        let places = choose(land.sights(&game))?;
+        let mut other = Other { game, crew: Crew::default(), land, acc: 0.0, dt: 0.0 };
+        tour(&places, &mut |center| {
+            other.render(gpu, &view, size, center);
+            other.go_on(0.4);
+        })?;
+        return Ok(Ready { what: Made::Other(Box::new(other)), places });
+    };
+    let places = choose(homes(s4))?;
+    let parts = Parts::load(gpu, format, s4, PLAYER, ground, None)?;
+    let mut scene = Scene::of_parts(parts, Session::local(game, PLAYER), None, zoom(GameId::S4, size));
+    scene.watch_only();
+    tour(&places, &mut |center| {
+        scene.camera.center = center;
+        scene.render(gpu, &view, size.0, size.1);
+        scene.go_on_alone(400.0);
+    })?;
     let (session, parts) = scene.into_parts()?;
     let Session::Local { game, .. } = session else { anyhow::bail!("not a local match") };
-    Ok(Ready { game: *game, parts, places })
+    Ok(Ready { what: Made::Four(Box::new((*game, parts))), places })
 }
 
 fn path(m: &MapEntry) -> Option<&Path> {
@@ -233,7 +367,7 @@ fn path(m: &MapEntry) -> Option<&Path> {
 fn begin(path: &Path, dice: &mut Dice, stop: &AtomicBool) -> Result<(Match, u32)> {
     let map = HostMap::open(path)?;
     let texture_set = map.texture_set().into();
-    let kept = kept_file(path);
+    let kept = kept_file(path, map.game());
     if let Some(game) = std::fs::read(&kept).ok().and_then(|b| read(&b)) {
         return Ok((game, texture_set));
     }
@@ -253,7 +387,7 @@ fn begin(path: &Path, dice: &mut Dice, stop: &AtomicBool) -> Result<(Match, u32)
     }
     let mut game = map.begin(&setup)?;
     let mut crew = Crew::default();
-    for _ in 0..BEFORE * 60_000 / game.tick_ms().max(1) {
+    for _ in 0..before(map.game()) * 60_000 / game.tick_ms().max(1) {
         anyhow::ensure!(!stop.load(Ordering::Relaxed), "the pages are gone");
         let orders = crew.think(&game);
         game.step(&orders);
@@ -267,12 +401,12 @@ fn folder() -> PathBuf {
 }
 
 /// Where the match of this map is kept: of this version, with these rules.
-fn kept_file(path: &Path) -> PathBuf {
+fn kept_file(path: &Path, game: GameId) -> PathBuf {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
     path.hash(&mut h);
     std::fs::metadata(path).map(|m| m.len()).unwrap_or_default().hash(&mut h);
-    options::rules(&[GameId::S4]).hash(&mut h);
+    options::rules(&[game]).hash(&mut h);
     online::VERSION.hash(&mut h);
     folder().join(format!("{:016x}.match", h.finish()))
 }

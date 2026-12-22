@@ -12,6 +12,7 @@
 //! | `door` | wait until others can come in, and print the code |
 //! | `guests <n>` | wait until so many machines are there |
 //! | `shot <file>` | |
+//! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match, let it run, take a picture |
 
@@ -21,6 +22,7 @@ use crate::{shot, table};
 use anyhow::{Context, Result, bail, ensure};
 use std::path::Path;
 use std::time::{Duration, Instant};
+use wusel_match::GameId;
 use wusel_menu::world::Net;
 use wusel_ui::node::id;
 use wusel_ui::ui::{Event, What};
@@ -66,6 +68,17 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
             "shot" => {
                 h.take_fresh(&gpu, PATIENCE);
                 shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| h.render(&gpu, view, (w, x)))?;
+            }
+            "behind" => {
+                let game = GameId::ALL.into_iter().zip(["s1", "s2", "s3", "s4"]).find(|g| g.1 == rest).map(|g| g.0);
+                h.shell.only(game.with_context(|| format!("no game {rest}"))?);
+                let mut left = PATIENCE.as_secs_f32() / FRAME * 4.0;
+                while !h.shell.is_seen() {
+                    h.frame(FRAME, size);
+                    std::thread::sleep(Duration::from_secs_f32(FRAME));
+                    left -= 1.0;
+                    ensure!(left > 0.0, "no match behind the pages");
+                }
             }
             "times" => times(&mut h, &gpu, format, size, rest.parse()?)?,
             "play" => {

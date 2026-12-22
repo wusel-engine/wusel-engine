@@ -342,3 +342,28 @@ fn languages() {
         before = pixels;
     }
 }
+
+/// A match behind other pages: the land around some building, and nothing
+/// that belongs to a player.
+#[test]
+fn only_the_land() {
+    let size = (900, 600);
+    let Some(mut desk) = desk(settlement(6, 0), &[None], Options::recommended(), size) else { return };
+    let with = desk.draw("watched");
+    let sights = desk.table.sights(&desk.state);
+    assert!(!sights.is_empty());
+    // one that is not at the edge of the map: the view ends there
+    let inside = |p: &wusel_s3::geo::Pos| (60..SIZE.0 - 60).contains(&p.xy().0) && (50..SIZE.1 - 50).contains(&p.xy().1);
+    let home = desk.state.buildings.iter().filter(|b| b.phase == wusel_s3::building::Phase::Finished).map(|b| b.pos).find(inside).unwrap();
+    let (x, y) = home.xy();
+    let at = desk.table.place(0).land(desk.table.shared()).heights().place(x, y);
+    assert!(sights.contains(&at));
+    desk.table.show_land(at, 1.5);
+    desk.wait(0.2);
+    let (x, y) = desk.table.screen(0, home);
+    assert!((x - 450.0).abs() < 1.0 && (y - 300.0).abs() < 1.0, "{x} {y}");
+    let without = desk.draw("land");
+    // the panel at the left is gone
+    let panel = [10, 200, 60, 60];
+    assert_ne!(cut(&with, size.0, panel), cut(&without, size.0, panel));
+}

@@ -17,7 +17,7 @@ use wusel_ui_s2::words::Language;
 use crate::words::Word;
 
 /// Finds a text of the game. `None`: no edition here has it.
-pub type Texts = Box<dyn FnMut(TextId) -> Option<String>>;
+pub type Texts = Box<dyn FnMut(TextId) -> Option<String> + Send>;
 
 /// Portraits in the interface's archive: the soldier who tells what happens,
 /// and the old man who keeps the diary.

@@ -13,7 +13,6 @@ use crate::orders::Wishes;
 use crate::terrain::Terrain;
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::Arc;
 use wusel_formats_s2::Image;
 use wusel_formats_s2::content::{Building, Good, Nation};
@@ -74,7 +73,7 @@ pub struct Viewer {
 }
 
 /// A look that several views use.
-struct Lent(Rc<dyn Look>);
+struct Lent(Arc<dyn Look>);
 
 impl Look for Lent {
     fn name(&self) -> &str {
@@ -149,7 +148,7 @@ pub struct Shared {
     pub nobody: Letters,
     pub viewers: Vec<Viewer>,
     /// The looks in the order Settlers II, Settlers IV.
-    looks: Vec<Rc<dyn Look>>,
+    looks: Vec<Arc<dyn Look>>,
     colors: Vec<Player>,
     terrain: Terrain,
     format: wgpu::TextureFormat,
@@ -160,6 +159,8 @@ pub struct Shared {
     pub keys: Keys,
     pub look: Arc<wusel_ui_s2::look::Look>,
     pub mode: Mode,
+    /// Nobody plays here, only the land is to be seen.
+    pub bare: bool,
     /// Seconds since the table was made.
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
@@ -168,7 +169,7 @@ pub struct Shared {
 
 pub struct Setup {
     pub who: Vec<Who>,
-    pub looks: Vec<Rc<dyn Look>>,
+    pub looks: Vec<Arc<dyn Look>>,
     pub colors: Vec<Player>,
     pub terrain: Terrain,
     pub format: wgpu::TextureFormat,
@@ -199,6 +200,7 @@ impl Shared {
             keys,
             look,
             mode: Mode::default(),
+            bare: false,
             clock: 0.0,
             buttons: RefCell::default(),
         }
@@ -210,7 +212,7 @@ impl Shared {
         if let Some(i) = self.viewers.iter().position(|v| v.player == player) {
             return Ok(i);
         }
-        let lent = |look: &Rc<dyn Look>| Box::new(Lent(look.clone())) as Box<dyn Look>;
+        let lent = |look: &Arc<dyn Look>| Box::new(Lent(look.clone())) as Box<dyn Look>;
         let mut looks = Looks::new(self.looks.iter().map(lent).collect());
         for (group, style) in Group::ALL.into_iter().zip(self.options.styles) {
             looks.prefer(group, style as usize);

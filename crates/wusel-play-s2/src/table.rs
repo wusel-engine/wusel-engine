@@ -21,7 +21,6 @@ use crate::terrain::Terrain;
 use crate::words::{self, Word};
 use anyhow::Context as _;
 use std::path::PathBuf;
-use std::rc::Rc;
 use std::sync::Arc;
 use wusel_formats_s2::content::sound;
 use wusel_gpu::{Camera, Gpu};
@@ -113,10 +112,10 @@ impl Table {
         let s2look = S2Look::open(&files.s2, landscape).context("graphics of Settlers II")?;
         let nations: Vec<_> = state.players.iter().map(|p| names::nation(p.nation)).collect();
         let colors = who.iter().zip(&nations).map(|(w, &nation)| shades(&s2look, nation, w.color)).collect();
-        let mut looks: Vec<Rc<dyn Look>> = vec![Rc::new(s2look)];
+        let mut looks: Vec<Arc<dyn Look>> = vec![Arc::new(s2look)];
         if let Some(root) = &files.s4 {
             match S4Look::open(root, landscape, None) {
-                Ok(look) => looks.push(Rc::new(look)),
+                Ok(look) => looks.push(Arc::new(look)),
                 Err(error) => log::warn!("no graphics of Settlers IV: {error:#}"),
             }
         }
@@ -307,6 +306,28 @@ impl Table {
     /// shows its keyboard.
     pub fn is_typing(&self) -> bool {
         self.places.iter().any(|p| p.contexts(&self.shared).contains(&input_context::TEXT))
+    }
+
+    // --- A match that nobody plays here ---
+
+    /// The places where buildings stand, in pixels of the land.
+    pub fn sights(&self, state: &State) -> Vec<[f32; 2]> {
+        let Some(place) = self.places.first() else { return Vec::new() };
+        let land = place.land(&self.shared);
+        let of = |p: &wusel_s2::player::Player| [&p.warehouses, &p.military].into_iter().chain(p.usual.iter()).flatten().copied().collect::<Vec<_>>();
+        let all = state.players.iter().flat_map(of);
+        all.map(|id| state.pos(id)).map(|p| land.place(p.x as i32, p.y as i32)).collect()
+    }
+
+    /// From now on the first seat's view is all there is, without an interface,
+    /// around a place in pixels of the land; `zoom`: pixels of the screen for
+    /// one of these. To be told before [`Self::frame`].
+    pub fn show_land(&mut self, center: [f32; 2], zoom: f32) {
+        self.shared.bare = true;
+        let Some(place) = self.places.first_mut() else { return };
+        let size = place.land(&self.shared).size();
+        place.eye.center = [0, 1].map(|i| center[i].rem_euclid(size[i].max(1.0)));
+        place.eye.zoom = zoom / place.ui.scale() as f32;
     }
 
     // --- Every picture ---
@@ -815,6 +836,9 @@ impl Table {
         }
         let now = Now::new(state, self.part);
         self.worlds(gpu, target, state, now);
+        if self.shared.bare {
+            return;
+        }
         self.renderer.begin();
         for i in 0..self.places.len() {
             self.interface(gpu, state, i);
@@ -934,6 +958,9 @@ impl Table {
         let place = &self.places[i];
         let land = place.land(&self.shared);
         let mut marks = Vec::new();
+        if self.shared.bare {
+            return marks;
+        }
         if let Some(player) = place.seat.player.filter(|_| place.aid) {
             for p in eyes::nodes(land, window) {
                 if let Some(site) = names::site_mark(state.quality(p, player)) {

@@ -635,7 +635,7 @@ pub struct Ground {
 
 /// See the module's documentation. A look is made for one landscape, since most
 /// games have winter pictures of their buildings.
-pub trait Look {
+pub trait Look: Send + Sync {
     /// For messages and settings.
     fn name(&self) -> &str;
 

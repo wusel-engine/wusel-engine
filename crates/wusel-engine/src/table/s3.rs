@@ -4,7 +4,7 @@
 //! put together with the client's match, settings, savegames and sound.
 //! Players count from 1 in a match, from 0 there.
 
-use super::{Mode, Out, Seat, Table, Volumes};
+use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::gpu::Gpu;
 use crate::options::on;
 use crate::savegame;
@@ -43,6 +43,40 @@ pub struct Screen {
     paused: bool,
 }
 
+/// The table alone.
+pub(super) fn open(
+    gpu: &Gpu,
+    format: wgpu::TextureFormat,
+    m: &Match,
+    seats: &[Seat],
+    names: &BTreeMap<u8, String>,
+) -> Result<s3::Table> {
+    let state = m.s3().context("no match of Settlers III")?;
+    let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
+    let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
+    let people = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
+    s3::Table::new(gpu, format, &folder, state, who, seats.iter().map(people).collect(), options())
+}
+
+impl Land for s3::Table {
+    fn sights(&self, m: &Match) -> Vec<[f32; 2]> {
+        m.s3().map(|state| self.sights(state)).unwrap_or_default()
+    }
+
+    fn look(&mut self, m: &Match, center: [f32; 2], zoom: f32, dt: f32, part: f32, size: (u32, u32)) {
+        if let Some(state) = m.s3() {
+            self.show_land(center, zoom);
+            self.frame(state, [], dt, part, size);
+        }
+    }
+
+    fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match) {
+        if let Some(state) = m.s3() {
+            self.render(gpu, target, size, state);
+        }
+    }
+}
+
 impl Screen {
     pub fn new(
         gpu: &Gpu,
@@ -51,14 +85,10 @@ impl Screen {
         seats: &[Seat],
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
+        let table = open(gpu, format, m, seats, names)?;
+        let first = seats.iter().find_map(|s| s.player).unwrap_or(1);
         let state = m.s3().context("no match of Settlers III")?;
-        let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
-        let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
-        let people = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
-        let at_screen: Vec<s3::Seat> = seats.iter().map(people).collect();
-        let first = at_screen.iter().find_map(|s| s.player).unwrap_or(0);
-        let music = state.players.get(usize::from(first)).map(|p| s3::names::people(p.people));
-        let table = s3::Table::new(gpu, format, &folder, state, who, at_screen, options())?;
+        let music = state.players.get(usize::from(first) - 1).map(|p| s3::names::people(p.people));
         let mut screen = Self {
             table,
             speaker: None,

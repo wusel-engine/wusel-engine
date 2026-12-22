@@ -4,7 +4,7 @@
 //! together with the client's match, settings, savegames and sound. Players
 //! count from 1 in a match, from 0 there.
 
-use super::{Mode, Out, Seat, Table, Volumes};
+use super::{Land, Mode, Out, Seat, Table, Volumes};
 use crate::gpu::Gpu;
 use crate::options::{on, value};
 use crate::savegame::{self, Head};
@@ -39,6 +39,49 @@ pub struct Screen {
     levels_in: f32,
 }
 
+/// The table alone.
+pub(super) fn open(
+    gpu: &Gpu,
+    format: wgpu::TextureFormat,
+    m: &Match,
+    seats: &[Seat],
+    names: &BTreeMap<u8, String>,
+) -> Result<play::Table> {
+    let state = m.s2().context("no match of Settlers II")?;
+    let own = files::folder(GameId::S2).context("the files of Settlers II are missing")?;
+    let options = options(state);
+    let four = options.styles.contains(&Style::SettlersFour);
+    let files = Files { s2: own, s4: files::folder(GameId::S4).filter(|_| four) };
+    let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
+    let landscape = m.scenery().landscape();
+    let terrain = match m.scenery().triangles(state.world.size().count()) {
+        Some(triangles) => Terrain { landscape, triangles: triangles.to_vec() },
+        None => Terrain::guess(state, landscape),
+    };
+    let people = |s: &Seat| s2::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
+    let at_screen = seats.iter().map(people).collect();
+    play::Table::new(gpu, format, &files, state, Beside { terrain, who }, at_screen, options)
+}
+
+impl Land for play::Table {
+    fn sights(&self, m: &Match) -> Vec<[f32; 2]> {
+        m.s2().map(|state| self.sights(state)).unwrap_or_default()
+    }
+
+    fn look(&mut self, m: &Match, center: [f32; 2], zoom: f32, dt: f32, part: f32, size: (u32, u32)) {
+        if let Some(state) = m.s2() {
+            self.show_land(center, zoom);
+            self.frame(state, [], dt, part, size);
+        }
+    }
+
+    fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match) {
+        if let Some(state) = m.s2() {
+            self.render(gpu, target, size, state);
+        }
+    }
+}
+
 impl Screen {
     pub fn new(
         gpu: &Gpu,
@@ -47,20 +90,8 @@ impl Screen {
         seats: &[Seat],
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
+        let mut table = open(gpu, format, m, seats, names)?;
         let state = m.s2().context("no match of Settlers II")?;
-        let own = files::folder(GameId::S2).context("the files of Settlers II are missing")?;
-        let options = options(state);
-        let four = options.styles.contains(&Style::SettlersFour);
-        let files = Files { s2: own, s4: files::folder(GameId::S4).filter(|_| four) };
-        let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
-        let landscape = m.scenery().landscape();
-        let terrain = match m.scenery().triangles(state.world.size().count()) {
-            Some(triangles) => Terrain { landscape, triangles: triangles.to_vec() },
-            None => Terrain::guess(state, landscape),
-        };
-        let people = |s: &Seat| s2::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
-        let at_screen = seats.iter().map(people).collect();
-        let mut table = play::Table::new(gpu, format, &files, state, Beside { terrain, who }, at_screen, options)?;
         // another edition may have the texts in the player's language
         let mut texts = MissionTexts::new(files::folders(GameId::S2), catalog_language());
         table.mission_texts(state, Box::new(move |id| texts.get(&id.file(), id.number)));

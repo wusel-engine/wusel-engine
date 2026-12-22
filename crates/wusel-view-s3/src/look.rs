@@ -497,7 +497,7 @@ pub struct GroundPart {
 }
 
 /// See the module's documentation.
-pub trait Look {
+pub trait Look: Send + Sync {
     /// For messages and settings.
     fn name(&self) -> &str;
 

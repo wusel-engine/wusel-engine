@@ -255,7 +255,11 @@ impl Place {
             self.ui.resize(area.w, area.h, screen, scale);
         }
         // The panel has sizes of its own that the player can change.
-        self.me.eye.fit(area, self.ui.panel_width(), land_scale(area.size(), self.ui.is_small()));
+        let (covered, scale) = match shared.bare {
+            true => (0, 1),
+            false => (self.ui.panel_width(), land_scale(area.size(), self.ui.is_small())),
+        };
+        self.me.eye.fit(area, covered, scale);
         if is_new && !area.contains(self.pointer.0, self.pointer.1) {
             self.pointer = (area.x as f32 + area.w as f32 / 2.0, area.y as f32 + area.h as f32 / 2.0);
         }
