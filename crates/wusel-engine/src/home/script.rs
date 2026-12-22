@@ -16,7 +16,7 @@
 //! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor; places in parts of the window, from 0 to 1 |
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
-//! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture |
+//! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
 //! | `save <name>` | what `play` has shown |
 
 use super::{Act, Home};
@@ -138,8 +138,10 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     let mut t = table::Play::new(&gpu, format, b.session, b.texture_set, &b.title, b.seats)?;
                     t.mission = b.mission.map(|m| (m.campaign, m.id));
                     let end = Instant::now() + Duration::from_secs_f32(seconds);
+                    let mut hashes = Hashes::default();
                     while Instant::now() < end {
                         t.frame(FRAME, size);
+                        hashes.print(&t.session);
                         std::thread::sleep(Duration::from_secs_f32(FRAME));
                     }
                     shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| t.render(&gpu, view, (w, x)))?;
@@ -147,8 +149,13 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 } else {
                     let mut scene = Scene::new(&gpu, format, b.session, b.texture_set, None, 1.0)?;
                     scene.init_flow(b.map.as_deref());
+                    let mut hashes = Hashes::default();
                     for _ in 0..(seconds / FRAME) as u32 {
                         scene.advance(FRAME * 1000.0);
+                        hashes.print(&scene.session);
+                        if scene.session.is_multiplayer() {
+                            std::thread::sleep(Duration::from_secs_f32(FRAME));
+                        }
                     }
                     shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| scene.render(&gpu, view, w, x))?;
                     On::Scene(Box::new(scene))
@@ -177,6 +184,23 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
         frames(&mut h, size, &mut begun, |_| true)?;
     }
     Ok(())
+}
+
+/// `WUSEL_HASH_EVERY=<ticks>`: the state at those ticks, to compare the machines of a match.
+#[derive(Default)]
+struct Hashes {
+    last: u32,
+}
+
+impl Hashes {
+    fn print(&mut self, session: &Session) {
+        let every: u32 = std::env::var("WUSEL_HASH_EVERY").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let m = session.running();
+        if every > 0 && m.tick() != self.last && m.tick() % every == 0 {
+            println!("at tick {}: {:016x}", m.tick(), m.state_hash());
+        }
+        self.last = m.tick();
+    }
 }
 
 /// Somebody with a keyboard and a mouse in front of the map editor.

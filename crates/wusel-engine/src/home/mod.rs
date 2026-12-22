@@ -153,6 +153,8 @@ pub struct Home {
     signing: Option<Receiver<Result<(), String>>>,
     /// The chat lines and the set-up of the room shown last.
     shown: Option<(Setup, usize)>,
+    /// In a room of somebody else whose set-up has not come yet.
+    arriving: bool,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -296,6 +298,7 @@ impl Home {
             remote_saves: Vec::new(),
             signing: None,
             shown: None,
+            arriving: false,
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
@@ -506,7 +509,10 @@ impl Home {
             self.news(news);
             changed = true;
         }
-        changed |= self.show_room();
+        if self.show_room() {
+            changed = true;
+            self.arrived();
+        }
         self.ask_again();
         self.look_account();
         self.look_editor();
@@ -552,15 +558,23 @@ impl Home {
         true
     }
 
+    /// The set-up of the room is there: go to its page.
+    fn arrived(&mut self) {
+        if std::mem::take(&mut self.arriving) && self.menu.page() != "free" {
+            self.open("free");
+        }
+    }
+
     fn news(&mut self, news: News) {
         let lobby = &mut self.menu.world.lobby;
         match news {
             News::Opened => {
                 lobby.state = Net::Ready;
                 self.shown = None;
-                self.show_room();
-                if self.menu.page() != "free" {
-                    self.open("free");
+                // (the page would open a map of our own if there was no set-up)
+                self.arriving = true;
+                if self.show_room() {
+                    self.arrived();
                 }
             }
             News::Started(session, texture_set) => {
@@ -577,16 +591,18 @@ impl Home {
                 }
             }
             News::Failed(why) => {
+                self.arriving = false;
                 (lobby.state, lobby.door) = (Net::Failed(why.clone()), Door::Here);
                 self.menu.world.online.seeking = None;
                 self.error(&why);
             }
             News::Kicked(why) => {
+                self.arriving = false;
                 *lobby = Default::default();
                 (self.menu.world.setup, self.menu.world.machine) = (None, 0);
                 self.shown = None;
                 self.menu.home(&mut self.ui);
-                self.error(&tr!("mp-kicked", reason = why.as_str()));
+                self.error(&if why.contains("is full") { tr!("mp-full") } else { tr!("mp-kicked", reason = why.as_str()) });
             }
         }
     }

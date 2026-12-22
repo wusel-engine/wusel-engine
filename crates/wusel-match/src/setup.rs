@@ -258,11 +258,12 @@ impl Setup {
     }
 
     /// Make it a mission of a campaign: the people play the first player
-    /// together, the others are the mission's own. `difficulty`: 0 easy, 1 hard.
+    /// together, the others are the mission's own. `difficulty`: 0 easy, 1 hard;
+    /// in Settlers II and III the computer players are a level better then.
     pub fn set_mission(&mut self, map: &MapData, campaign: &str, mission: &str, difficulty: u8) -> Result<(), String> {
         let others = |game| move |i: usize, number: u8| -> (Tribe, Option<Computer>) {
             let tribe = Tribe { game, number };
-            (tribe, (i > 0).then(|| ai::stand_in(tribe)).flatten())
+            (tribe, (i > 0).then(|| ai::opponent(tribe, difficulty)).flatten())
         };
         let players: Vec<_> = match map {
             MapData::S4(m) => {
@@ -401,6 +402,20 @@ impl Setup {
         })
     }
 
+    /// Whoever comes wants to play: with no place left, the first computer
+    /// player goes. The place keeps its tribe if people can play it.
+    fn computer_makes_room(&mut self) -> Option<u8> {
+        let can_go = |p: &Place| {
+            let playable = p.tribe.is_none_or(|t| t.game.tribes().contains(&t.number));
+            !p.closed && p.computer.is_some() && (playable || !p.fixed)
+        };
+        let at = self.places.iter().position(can_go)?;
+        let p = &mut self.places[at];
+        p.computer = None;
+        p.tribe = p.tribe.filter(|t| t.game.tribes().contains(&t.number));
+        Some(at as u8 + 1)
+    }
+
     /// Somebody plays here.
     pub fn taken(&self, player: u8) -> bool {
         self.place(player).is_some_and(|p| !p.closed && (p.computer.is_some() || self.at(player).next().is_some()))
@@ -434,7 +449,7 @@ impl Setup {
         match wish {
             Wish::Join { local, name: n, device } => {
                 if (local as usize) < MAX_LOCAL && self.person(machine, local).is_none() {
-                    let place = self.place_for_new();
+                    let place = self.place_for_new().or_else(|| self.computer_makes_room());
                     self.people.push(Person { machine, local, name: name(&n), device, place, ready: false });
                     self.people.sort_by_key(|p| (p.machine, p.local));
                 }
@@ -991,6 +1006,31 @@ mod tests {
 
     fn join(s: &mut Setup, machine: u32, local: u8) -> bool {
         s.apply(machine, Wish::Join { local, name: format!("P{machine}.{local}"), device: Device::Controller })
+    }
+
+    #[test]
+    fn computers_make_room_for_people() {
+        let mut s = setup(3);
+        for n in 2..=3 {
+            assert!(s.set_computer(n, Some(Computer::new(ai::S4_OWN, 2))));
+        }
+        s.places[1].tribe = Some(Tribe { game: GameId::S4, number: 3 });
+        s.add_machine(1, "Other");
+        assert!(join(&mut s, 0, 0) && join(&mut s, 1, 0));
+        assert_eq!(s.players_of(1), [2]);
+        let place = s.place(2).unwrap();
+        assert!(place.computer.is_none() && place.tribe.is_none(), "people do not play the Dark Tribe");
+        assert!(s.place(3).unwrap().computer.is_some());
+        // who has gone leaves the place to the next one
+        s.remove_machine(1);
+        assert_eq!((s.free_place(), s.players()), (Some(2), vec![1, 3]));
+        // where a tribe may be shared nobody has to go
+        s.set_shared(true);
+        s.add_machine(2, "Third");
+        assert!(join(&mut s, 2, 0) && join(&mut s, 2, 1));
+        assert_eq!(s.players_of(2), [2, 1]);
+        s.set_shared(false);
+        assert!(s.place(3).unwrap().computer.is_some());
     }
 
     #[test]

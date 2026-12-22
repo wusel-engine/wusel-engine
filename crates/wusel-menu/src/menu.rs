@@ -252,10 +252,11 @@ impl Menu {
             ui.set(*under, page);
         }
         self.stack.push(kind);
-        // nobody goes back to those, also when nothing was before them
-        let first = ["loading", "welcome"].contains(&self.stack[0]) && self.stack.len() == 2;
+        // nobody goes back to those, also when nothing was before them, and nowhere from the start
+        let first = kind == "start" || ["loading", "welcome"].contains(&self.stack[0]) && self.stack.len() == 2;
         if first {
-            self.stack.remove(0);
+            let before: Vec<_> = self.stack.drain(..self.stack.len() - 1).collect();
+            before.into_iter().for_each(|k| self.gone(k));
         }
         self.lists.borrow_mut().clear();
         self.arrive(kind);

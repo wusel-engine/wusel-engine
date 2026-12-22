@@ -44,6 +44,7 @@ mp-wait-friends = Esperando jugadores — tus amigos ven la partida en su lista
 mp-wait-code = Esperando jugadores — dales el código de sala
 mp-connecting = Conectando…
 mp-could-not-start = No se pudo iniciar: { $error }
+mp-full = Esta partida está llena.
 mp-kicked = Expulsado: { $reason }
 mp-ranked = Clasificatoria 1v1
 mp-leave-queue = Salir de la cola

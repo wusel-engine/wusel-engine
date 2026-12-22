@@ -277,6 +277,10 @@ impl Home {
     }
 
     pub(super) fn map_read(&mut self, read: Result<Opened, String>) {
+        if self.rooms.room.as_ref().is_some_and(|r| !r.is_host()) {
+            // asked for before we went to somebody else, who chooses the map
+            return;
+        }
         match read {
             Ok(Opened { map, mut setup, mission, start }) => {
                 if let Some(Room::Host { map: hosted, .. }) = &mut self.rooms.room {

@@ -43,6 +43,7 @@ mp-wait-friends = Waiting for players — your friends see the game in their lis
 mp-wait-code = Waiting for players — give them the room code
 mp-connecting = Connecting…
 mp-could-not-start = Could not start: { $error }
+mp-full = This match is full.
 mp-kicked = Kicked: { $reason }
 mp-ranked = Ranked 1v1
 mp-leave-queue = Leave queue

@@ -612,11 +612,12 @@ fn questions_out_of_date() {
     assert_eq!(d.at("answer:0"), None);
 }
 
-/// Nobody goes back to the first questions, or to the page before a match.
+/// Nobody goes back from the start: not to the first questions, the page before a match, or one
+/// that a launcher has opened.
 #[test]
 fn the_first_page_is_the_first() {
     let mut d = Desk::new("paper", "en", HD, sample::full());
-    for before in ["welcome", "loading"] {
+    for before in ["welcome", "loading", "online"] {
         d.menu = wusel_menu::Menu::new(sample::full(), sample::say("en"));
         d.ui.forget_below();
         d.menu.open(&mut d.ui, before);

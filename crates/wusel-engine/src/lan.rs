@@ -95,8 +95,7 @@ impl Online for Lan {
     fn host_lobby(&self, map: &Path, _vis: HostVis) -> Result<(HostLobby<DynLink>, HostMap)> {
         let map = HostMap::open(map)?;
         let setup = map.setup(&name())?;
-        // (several people may share a tribe)
-        let most = setup.places.len().clamp(8, 255) as u8;
+        let most = setup.places.len().min(255) as u8;
         let t = bind(Some(Advert { name: name(), map: map.title.clone(), players: 1, game: map.game(), max_players: most }))?;
         let lobby = HostLobby::new(Box::new(t) as DynLink, setup);
         Ok((lobby, map))

@@ -43,6 +43,7 @@ mp-wait-friends = 等待玩家加入，你的好友能在列表中看到该游�
 mp-wait-code = 等待玩家加入，请把房间码告诉他们
 mp-connecting = 正在连接…
 mp-could-not-start = 无法启动：{ $error }
+mp-full = 这局已满。
 mp-kicked = 已被踢出：{ $reason }
 mp-ranked = 排位 1v1
 mp-leave-queue = 离开队列

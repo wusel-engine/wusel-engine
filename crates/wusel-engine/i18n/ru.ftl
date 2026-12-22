@@ -43,6 +43,7 @@ mp-wait-friends = Ждём игроков — друзья видят игру �
 mp-wait-code = Ждём игроков — сообщи им код комнаты
 mp-connecting = Подключение…
 mp-could-not-start = Не удалось начать: { $error }
+mp-full = В этой игре нет мест.
 mp-kicked = Исключён: { $reason }
 mp-ranked = Рейтинг 1 на 1
 mp-leave-queue = Выйти из очереди

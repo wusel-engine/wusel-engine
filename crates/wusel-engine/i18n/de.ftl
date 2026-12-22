@@ -43,6 +43,7 @@ mp-wait-friends = Warte auf Spieler — deine Freunde sehen das Spiel in ihrer L
 mp-wait-code = Warte auf Spieler — gib ihnen den Raumcode
 mp-connecting = Verbinde…
 mp-could-not-start = Start nicht möglich: { $error }
+mp-full = Diese Partie ist voll.
 mp-kicked = Rausgeworfen: { $reason }
 mp-ranked = Rangliste 1 gegen 1
 mp-leave-queue = Warteschlange verlassen
