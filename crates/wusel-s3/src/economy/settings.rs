@@ -1,0 +1,404 @@
+// Copyright (c) 2015 - 2018
+//
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+
+//! What a player can set for the economy of one partition. Shares are in
+//! percent, so that no fractions are needed.
+
+use crate::data;
+use crate::kinds::{BuildingKind, Good, MovableKind, People};
+use crate::rng::Rng;
+use serde::{Deserialize, Serialize};
+
+/// Most tools or weapons that can be ordered at once.
+pub const MAX_ORDER: u32 = 99;
+/// Largest share that can be set.
+pub const MAX_SHARE: u32 = 1000;
+
+/// Weights for a random choice.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Shares<T>(Vec<(T, u32)>);
+
+impl<T: Copy + PartialEq> Shares<T> {
+    pub fn new(shares: impl IntoIterator<Item = (T, u32)>) -> Self {
+        Shares(shares.into_iter().collect())
+    }
+
+    pub fn get(&self, what: T) -> u32 {
+        self.0.iter().find(|s| s.0 == what).map_or(0, |s| s.1)
+    }
+
+    /// False when there is no such share.
+    pub fn set(&mut self, what: T, share: u32) -> bool {
+        let found = self.0.iter_mut().find(|s| s.0 == what);
+        found.map(|s| s.1 = share).is_some()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = (T, u32)> {
+        self.0.iter().copied()
+    }
+
+    /// Chooses at random by weight; `None` when all weights are zero.
+    pub fn draw(&self, rng: &mut Rng) -> Option<T> {
+        let sum = self.0.iter().map(|s| s.1).sum();
+        if sum == 0 {
+            return None;
+        }
+        let mut at = rng.below(sum);
+        for &(what, share) in &self.0 {
+            if at < share {
+                return Some(what);
+            }
+            at -= share;
+        }
+        None
+    }
+}
+
+/// What the smiths make.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Production {
+    pub weapon_shares: Shares<Good>,
+    pub tool_shares: Shares<Good>,
+    /// Ordered numbers; made before anything else.
+    pub weapon_orders: Shares<Good>,
+    pub tool_orders: Shares<Good>,
+}
+
+impl Default for Production {
+    fn default() -> Self {
+        let none = |goods: &[Good]| Shares::new(goods.iter().map(|&g| (g, 0)));
+        Production {
+            weapon_shares: Shares::new([(Good::Bow, 70), (Good::Spear, 30), (Good::Sword, 100)]),
+            tool_shares: none(&Good::TOOLS),
+            weapon_orders: none(&Good::WEAPONS),
+            tool_orders: none(&Good::TOOLS),
+        }
+    }
+}
+
+impl Production {
+    fn draw_order(orders: &mut Shares<Good>, rng: &mut Rng) -> Option<Good> {
+        let good = orders.draw(rng)?;
+        orders.set(good, orders.get(good) - 1);
+        Some(good)
+    }
+
+    /// The next weapon to make: ordered ones first, then by share.
+    pub fn next_weapon(&mut self, rng: &mut Rng) -> Option<Good> {
+        Self::draw_order(&mut self.weapon_orders, rng).or_else(|| self.weapon_shares.draw(rng))
+    }
+
+    /// The next ordered tool. Without orders, a smith makes what is missing
+    /// (`World::next_missing_tool`) and then goes by share.
+    pub fn next_ordered_tool(&mut self, rng: &mut Rng) -> Option<Good> {
+        Self::draw_order(&mut self.tool_orders, rng)
+    }
+
+    pub fn next_tool_by_share(&self, rng: &mut Rng) -> Option<Good> {
+        self.tool_shares.draw(rng)
+    }
+
+    /// Orders `amount` of a tool or weapon; false for other goods.
+    pub fn order(&mut self, good: Good, amount: u32) -> bool {
+        let amount = amount.min(MAX_ORDER);
+        self.weapon_orders.set(good, amount) || self.tool_orders.set(good, amount)
+    }
+
+    pub fn ordered(&self, good: Good) -> u32 {
+        self.weapon_orders.get(good) + self.tool_orders.get(good)
+    }
+
+    pub fn set_share(&mut self, good: Good, share: u32) -> bool {
+        let share = share.min(MAX_SHARE);
+        self.weapon_shares.set(good, share) || self.tool_shares.set(good, share)
+    }
+}
+
+/// How many people of a profession there may (or must) be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limit {
+    /// The target is a share of all workers in percent, not a number.
+    pub relative: bool,
+    pub target: i32,
+    /// People counted last time, with those who changed since.
+    pub count: i32,
+    /// On the way to become one (or, for carriers, to stop being one).
+    planned: i32,
+}
+
+impl Limit {
+    fn percent(target: i32) -> Self {
+        Limit { relative: true, target, count: 0, planned: 0 }
+    }
+
+    /// People still wanted, in hundredths.
+    fn missing(&self, workers: i32) -> i32 {
+        let target = if self.relative { self.target * workers } else { self.target * 100 };
+        target - 100 * (self.count + self.planned)
+    }
+}
+
+/// Who may take up which profession.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Professions {
+    /// Everyone who works for the partition.
+    pub workers: i32,
+    /// At least so many carriers are left.
+    pub bearers: Limit,
+    /// At most so many.
+    pub diggers: Limit,
+    pub bricklayers: Limit,
+}
+
+impl Default for Professions {
+    fn default() -> Self {
+        Professions {
+            workers: 0,
+            bearers: Limit::percent(10),
+            diggers: Limit::percent(25),
+            bricklayers: Limit::percent(25),
+        }
+    }
+}
+
+impl Professions {
+    pub fn limit(&self, kind: MovableKind) -> Option<&Limit> {
+        Some(match kind {
+            MovableKind::Bearer => &self.bearers,
+            MovableKind::Digger => &self.diggers,
+            MovableKind::Bricklayer => &self.bricklayers,
+            _ => return None,
+        })
+    }
+
+    fn limit_mut(&mut self, kind: MovableKind) -> Option<&mut Limit> {
+        Some(match kind {
+            MovableKind::Bearer => &mut self.bearers,
+            MovableKind::Digger => &mut self.diggers,
+            MovableKind::Bricklayer => &mut self.bricklayers,
+            _ => return None,
+        })
+    }
+
+    /// Whether a carrier may become a `kind`.
+    pub fn allows(&self, kind: MovableKind) -> bool {
+        if self.bearers.missing(self.workers) > -100 {
+            return false;
+        }
+        match kind {
+            MovableKind::Digger => self.diggers.missing(self.workers) >= 100,
+            MovableKind::Bricklayer => self.bricklayers.missing(self.workers) >= 100,
+            _ => true,
+        }
+    }
+
+    /// People of the profession beyond the limit.
+    pub fn too_many(&self, kind: MovableKind) -> i32 {
+        // JSettlers counts up to a fraction, so it rounds up
+        self.limit(kind).map_or(0, |l| (99 - l.missing(self.workers)).div_euclid(100).max(0))
+    }
+
+    fn plan(&mut self, kind: MovableKind, by: i32) {
+        self.bearers.planned -= by;
+        if let Some(l) = self.limit_mut(kind) {
+            l.planned += by;
+        }
+    }
+
+    /// A carrier is on the way to become a `kind`.
+    pub fn planned(&mut self, kind: MovableKind) {
+        self.plan(kind, 1);
+    }
+
+    pub fn failed(&mut self, kind: MovableKind) {
+        self.plan(kind, -1);
+    }
+
+    pub fn done(&mut self, kind: MovableKind) {
+        self.plan(kind, -1);
+        self.changed(MovableKind::Bearer, kind);
+    }
+
+    /// Somebody changed the profession at once.
+    pub fn changed(&mut self, from: MovableKind, to: MovableKind) {
+        if let Some(l) = self.limit_mut(from) {
+            l.count -= 1;
+        }
+        if let Some(l) = self.limit_mut(to) {
+            l.count += 1;
+        }
+    }
+
+    /// Adds the people of a partition that was joined to this one.
+    pub(super) fn join(&mut self, other: &Professions) {
+        self.workers += other.workers;
+        let others = [other.bearers, other.diggers, other.bricklayers];
+        for (l, o) in [&mut self.bearers, &mut self.diggers, &mut self.bricklayers].into_iter().zip(others) {
+            l.count += o.count;
+            l.planned += o.planned;
+        }
+    }
+
+    /// Nobody is counted and nobody is on the way, but the limits stay.
+    pub(super) fn forget_people(&mut self) {
+        self.reset_count();
+        for l in [&mut self.bearers, &mut self.diggers, &mut self.bricklayers] {
+            l.planned = 0;
+        }
+    }
+
+    pub fn reset_count(&mut self) {
+        self.workers = 0;
+        for l in [&mut self.bearers, &mut self.diggers, &mut self.bricklayers] {
+            l.count = 0;
+        }
+    }
+
+    pub fn count(&mut self, kind: MovableKind) {
+        self.workers += 1;
+        if let Some(l) = self.limit_mut(kind) {
+            l.count += 1;
+        }
+    }
+
+    /// Sets a limit, or changes it by `value`; false for professions without.
+    pub fn set(&mut self, kind: MovableKind, value: i32, change: bool) -> bool {
+        let Some(l) = self.limit_mut(kind) else { return false };
+        let target = if change { l.target.saturating_add(value) } else { value };
+        l.target = target.clamp(0, if l.relative { 100 } else { 10_000 });
+        true
+    }
+
+    /// Counts the limit in percent or in people from now on.
+    pub fn set_relative(&mut self, kind: MovableKind, relative: bool) -> bool {
+        let workers = self.workers;
+        let Some(l) = self.limit_mut(kind) else { return false };
+        if l.relative != relative {
+            l.target = match relative {
+                true if workers > 0 => (l.target * 100 / workers).min(100),
+                true => 0,
+                false => l.target * workers / 100,
+            };
+            l.relative = relative;
+        }
+        true
+    }
+}
+
+/// Buildings that take any good and are served without a share.
+pub const STORES: [BuildingKind; 3] = [BuildingKind::Stock, BuildingKind::Harbor, BuildingKind::MarketPlace];
+
+/// Everything that can be set for a partition.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settings {
+    /// All goods, the most urgent first.
+    pub priorities: Vec<Good>,
+    /// Which buildings get how much of the goods with a distribution.
+    distribution: Vec<(Good, Shares<BuildingKind>)>,
+    pub production: Production,
+    /// Goods the stocks take if they are not told otherwise.
+    pub stock: Vec<bool>,
+    pub professions: Professions,
+}
+
+impl Settings {
+    pub fn new(people: People) -> Self {
+        let distributed = Good::droppable().iter().copied().filter(|g| g.has_distribution());
+        let in_stock = |g: Good| g == Good::Gold || (g == Good::Gems && people == People::Egyptian);
+        Settings {
+            priorities: Good::DEFAULT_PRIORITIES.to_vec(),
+            distribution: distributed
+                .map(|g| (g, Shares::new(data::users_of(people, g).map(|k| (k, 100)))))
+                .collect(),
+            production: Production::default(),
+            stock: Good::droppable().iter().map(|&g| in_stock(g)).collect(),
+            professions: Professions::default(),
+        }
+    }
+
+    /// The shares of a good; `None` when it goes to whoever asks first.
+    pub fn distribution(&self, good: Good) -> Option<&Shares<BuildingKind>> {
+        self.distribution.iter().find(|d| d.0 == good).map(|d| &d.1)
+    }
+
+    pub fn set_share(&mut self, good: Good, building: BuildingKind, share: u32) -> bool {
+        let found = self.distribution.iter_mut().find(|d| d.0 == good);
+        found.is_some_and(|d| d.1.set(building, share.min(MAX_SHARE)))
+    }
+
+    /// Sets the order of the goods; false when not every good is there once.
+    pub fn set_priorities(&mut self, order: &[Good]) -> bool {
+        let mut sorted = order.to_vec();
+        sorted.sort();
+        if sorted != Good::droppable() {
+            return false;
+        }
+        self.priorities = order.to_vec();
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn draws_by_weight() {
+        let mut rng = Rng::new(3);
+        let shares = Shares::new([('a', 0), ('b', 300), ('c', 100)]);
+        let draws: Vec<_> = (0..4000).filter_map(|_| shares.draw(&mut rng)).collect();
+        let b = draws.iter().filter(|&&d| d == 'b').count();
+        assert!(!draws.contains(&'a') && (2850..3150).contains(&b), "{b}");
+        assert_eq!(Shares::new([('a', 0)]).draw(&mut rng), None);
+    }
+
+    #[test]
+    fn orders_come_first() {
+        let mut rng = Rng::new(3);
+        let mut p = Production::default();
+        assert!(p.order(Good::Spear, 2) && p.order(Good::Saw, 1) && !p.order(Good::Fish, 1));
+        assert_eq!((p.next_weapon(&mut rng), p.next_weapon(&mut rng)), (Some(Good::Spear), Some(Good::Spear)));
+        assert_eq!(p.ordered(Good::Spear), 0);
+        assert!(p.next_weapon(&mut rng).is_some());
+        assert_eq!((p.next_ordered_tool(&mut rng), p.next_ordered_tool(&mut rng)), (Some(Good::Saw), None));
+        assert_eq!(p.next_tool_by_share(&mut rng), None);
+    }
+
+    #[test]
+    fn professions_keep_their_limits() {
+        let mut p = Professions::default();
+        assert!(!p.allows(MovableKind::Digger));
+        for _ in 0..20 {
+            p.count(MovableKind::Bearer);
+        }
+        // a quarter of 20 may dig, two must stay carriers
+        for _ in 0..5 {
+            assert!(p.allows(MovableKind::Digger));
+            p.planned(MovableKind::Digger);
+        }
+        assert!(!p.allows(MovableKind::Digger) && p.allows(MovableKind::Farmer));
+        p.done(MovableKind::Digger);
+        p.failed(MovableKind::Digger);
+        assert!(p.allows(MovableKind::Digger));
+        assert_eq!(p.too_many(MovableKind::Digger), 0);
+        p.set(MovableKind::Digger, 0, false);
+        assert_eq!(p.too_many(MovableKind::Digger), 4);
+        p.set_relative(MovableKind::Bearer, false);
+        assert_eq!(p.bearers.target, 2);
+    }
+
+    #[test]
+    fn priorities_must_be_complete() {
+        let mut s = Settings::new(People::Roman);
+        let mut order = s.priorities.clone();
+        order.reverse();
+        assert!(s.set_priorities(&order));
+        order[0] = order[1];
+        assert!(!s.set_priorities(&order));
+        assert!(s.set_share(Good::Coal, BuildingKind::IronMelt, 20));
+        assert!(!s.set_share(Good::Coal, BuildingKind::Farm, 20));
+    }
+}

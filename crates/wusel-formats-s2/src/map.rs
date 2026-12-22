@@ -217,10 +217,11 @@ impl Map {
             }
             let mut data = r.bytes(len)?.to_vec();
             if n == 0 && header.extra_word && nodes > 2 {
-                // Here the first layer is two bytes short instead.
+                // Here the first layer lacks its first two bytes instead.
                 r.seek(r.pos() - 2);
-                let last = data[nodes - 3];
-                data[nodes - 2..].fill(last);
+                data.rotate_right(2);
+                let next = data[2];
+                data[..2].fill(next);
             }
             layers.push(Some(data));
         }
@@ -403,13 +404,14 @@ mod tests {
             f.extend([1, 0, 8, 0, 0, 0]);
             let mut data = [n; 8];
             match n {
+                0 => data = [9, 9, 9, 1, 2, 3, 4, 5],
                 2 => data[1] = 0x45,
                 4 => data = [0, 0x3D, 0x30, 6, 0x35, 0x36, 1, 9],
                 5 => data = [0x80, 0xC4, 0xC6, 0xCD, 0xC8, 0xC8, 0, 0x77],
                 11 => data = [0x21, 0x47, 0x49, 0x57, 0x59, 0x87, 0, 0x40],
                 _ => {}
             }
-            f.extend(&data[..if extra_word && n == 0 { 6 } else { 8 }]);
+            f.extend(&data[if extra_word && n == 0 { 2 } else { 0 }..]);
         }
         f.extend([2, 3, 0, 1, 0, 0xFF]);
         f
@@ -426,7 +428,7 @@ mod tests {
             let area = Area { kind: 2, x: 1, y: 1, size: 8 };
             assert_eq!(h.areas, [area]);
             assert_eq!(m.landscape().unwrap(), Landscape::Wasteland);
-            assert_eq!(m.layer(Layer::Height), Some(&[0; 8][..]));
+            assert_eq!(m.layer(Layer::Height), Some(&[9, 9, 9, 1, 2, 3, 4, 5][..]));
             assert!(m.layer(Layer::Roads).is_none());
             assert_eq!(m.at(Layer::Lakes, 3, 1), 13);
             assert_eq!(m.at(Layer::Lakes, 4, 1), 0);

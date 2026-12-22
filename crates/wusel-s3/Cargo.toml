@@ -1,0 +1,14 @@
+[package]
+name = "wusel-s3"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The Settlers III: rules and simulation, without graphics"
+publish = false
+
+# A workspace of its own until it moves to `crates/`.
+[dependencies]
+wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
+serde = { version = "1", features = ["derive"] }
+bincode = "1"
+thiserror.workspace = true

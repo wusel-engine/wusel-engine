@@ -13,7 +13,7 @@
 //! | Variant | Buildings | File |
 //! |---|---|---|
 //! | [`What::Warehouse`] | headquarters, storehouse, harbour | [`warehouse`]; [`harbor`] |
-//! | [`What::Usual`] | everything with one worker | [`usual`]; the work itself in [`figures::work`](crate::figures::work) (part 2a) |
+//! | [`What::Usual`] | everything with one worker | [`usual`]; the work itself in [`figures::work`](crate::figures::work) |
 //! | [`What::Military`] | barracks to fortress | [`military`] (part 2b) |
 //!
 //! The functions that ask for the variant are at the end of this file.

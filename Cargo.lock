@@ -4335,6 +4335,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
+name = "wusel-catalog"
+version = "0.3.0"
+dependencies = [
+ "encoding_rs",
+ "log",
+ "png",
+ "serde",
+ "serde_json",
+ "wusel-formats",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+ "wusel-game",
+ "wusel-match",
+]
+
+[[package]]
 name = "wusel-engine"
 version = "0.3.0"
 dependencies = [
@@ -4367,6 +4383,7 @@ dependencies = [
  "wgpu",
  "winit",
  "wusel-formats",
+ "wusel-formats-hd",
  "wusel-game",
  "wusel-gpu",
  "wusel-match",
@@ -4525,6 +4542,26 @@ dependencies = [
  "wusel-formats",
  "wusel-game",
  "wusel-match",
+]
+
+[[package]]
+name = "wusel-s2"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "serde",
+ "thiserror 2.0.21",
+ "wusel-formats-s2",
+]
+
+[[package]]
+name = "wusel-s3"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "serde",
+ "thiserror 2.0.21",
+ "wusel-formats-s3",
 ]
 
 [[package]]

@@ -25,9 +25,8 @@ const WAY: u32 = 15;
 const LONG_WAY: u32 = 20;
 const HAMMERING: u32 = 70;
 
-/// How much there is to see of a hull: frame, planks and deck.
-const PARTS: [u8; 3] = [4, 2, 3];
-pub const STEPS: u8 = PARTS[0] + PARTS[1] + PARTS[2];
+/// So many steps of work can be seen. After one more the ship swims.
+pub const STEPS: u8 = 9;
 
 /// A ship that is being built. It stands on the shore, not on the water.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -38,15 +37,10 @@ pub struct ShipSite {
 }
 
 impl ShipSite {
-    /// How far frame, planks and deck are, in percent. Planks and deck are drawn over what
-    /// was there before; the frame is not seen any more once the deck begins.
-    pub fn parts(&self) -> [u8; 3] {
-        let mut left = self.progress;
-        PARTS.map(|part| {
-            let done = left.min(part);
-            left -= done;
-            (u32::from(done) * 100 / u32::from(part)) as u8
-        })
+    /// How much there is to see, in percent. Frame, planks and deck take 4, 2 and 3 parts of
+    /// the work; each is drawn over what was there before.
+    pub fn percent(&self) -> u8 {
+        (u32::from(self.progress.min(STEPS)) * 100 / u32::from(STEPS)) as u8
     }
 }
 

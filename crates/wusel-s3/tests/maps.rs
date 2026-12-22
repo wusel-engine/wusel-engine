@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Tests on the real maps. They need the game: `WUSEL_DATA_S3` names its
+//! folder. Without it they are skipped.
+
+use std::path::{Path, PathBuf};
+use wusel_formats_s3::DATA_VARIABLE;
+use wusel_formats_s3::map::MapFile;
+use wusel_s3::ground::Standing;
+use wusel_s3::kinds::{BuildingKind, Good, MovableKind};
+use wusel_s3::load::{Setup, start};
+use wusel_s3::opening;
+use wusel_s3::state::State;
+
+fn maps() -> Option<Vec<PathBuf>> {
+    let Some(folder) = std::env::var_os(DATA_VARIABLE) else {
+        eprintln!("skipped: {DATA_VARIABLE} is not set");
+        return None;
+    };
+    let mut maps = Vec::new();
+    collect(Path::new(&folder), &mut maps);
+    maps.sort();
+    assert!(!maps.is_empty(), "no maps in the folder {DATA_VARIABLE} names");
+    Some(maps)
+}
+
+fn collect(folder: &Path, maps: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, maps);
+        } else if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")) {
+            maps.push(path);
+        }
+    }
+}
+
+fn check(state: &mut State, name: &str) {
+    state.with(|w| {
+        for m in w.s.movables.iter().filter(|m| m.visible) {
+            assert_eq!(w.g.standing(m.pos), Standing::Own(m.id), "{name}: {:?} at {:?}", m.kind, m.pos);
+        }
+        for (_, o) in w.s.economy.offers.iter() {
+            assert!(o.promised <= o.amount && w.has_good(o.at, o.good), "{name}: {o:?}");
+        }
+        for b in w.s.buildings.iter() {
+            assert_eq!(w.building_at(b.pos), Some(b.id), "{name}");
+        }
+    });
+}
+
+/// Loads every fourth map, lets it run for a while, saves and loads it.
+fn load_all(part: usize) {
+    let Some(maps) = maps() else { return };
+    let (mut movables, mut buildings, mut left_out, mut count) = (0, 0, 0, 0);
+    for path in maps.iter().skip(part).step_by(4) {
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let map = MapFile::open(path).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let setup = Setup::of_map(&map).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let (mut state, left) = start(&map, &setup).unwrap_or_else(|e| panic!("{name}: {e}"));
+        movables += state.movables.len();
+        buildings += state.buildings.len();
+        left_out += left.iter().filter(|l| !matches!(l.0, "tree" | "stone")).count();
+        count += 1;
+        check(&mut state, &name);
+        for _ in 0..200 {
+            state.step();
+        }
+        check(&mut state, &name);
+        let mut loaded = State::load(&state.save()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        for _ in 0..40 {
+            state.step();
+            loaded.step();
+        }
+        assert_eq!(state.hash(), loaded.hash(), "{name}: differs after loading");
+    }
+    println!("{count} maps: {buildings} buildings, {movables} movables, no room for {left_out}");
+}
+
+#[test]
+fn every_map_loads_1() {
+    load_all(0);
+}
+
+#[test]
+fn every_map_loads_2() {
+    load_all(1);
+}
+
+#[test]
+fn every_map_loads_3() {
+    load_all(2);
+}
+
+#[test]
+fn every_map_loads_4() {
+    load_all(3);
+}
+
+/// Twenty minutes with the first houses on a map for several players.
+fn play(path: &Path, seed: u64) -> (State, Vec<u64>) {
+    let map = MapFile::open(path).unwrap();
+    let mut setup = Setup::of_map(&map).unwrap();
+    setup.seed = seed;
+    let (mut state, _) = start(&map, &setup).unwrap();
+    let count = state.players.len() as u8;
+    for player in 0..count {
+        let places = opening::play(&mut state, player, &opening::FIRST);
+        assert!(places.iter().all(|p| p.is_some()), "player {player}: {places:?}");
+    }
+    let mut hashes = Vec::new();
+    for minute in 0..20 {
+        for _ in 0..60 * 40 {
+            state.step();
+        }
+        check(&mut state, &format!("minute {minute}"));
+        hashes.push(state.hash());
+    }
+    (state, hashes)
+}
+
+#[test]
+fn an_opening_runs_the_same_twice() {
+    let Some(maps) = maps() else { return };
+    let path = maps.iter().find(|p| p.ends_with("448-4-Utopia.map")).expect("a map of the game");
+    let (a, b) = std::thread::scope(|s| {
+        let other = s.spawn(|| play(path, 5));
+        (play(path, 5), other.join().unwrap())
+    });
+    assert_eq!(a.1, b.1);
+    let (mut state, _) = a;
+    for player in 0..state.players.len() as u8 {
+        let count = |s: &mut State, kind| s.with(|w| w.count_buildings(player, kind)).unwrap();
+        for kind in opening::FIRST {
+            let wanted = opening::FIRST.iter().filter(|&&k| k == kind).count();
+            assert_eq!(count(&mut state, kind), wanted, "player {player}: {kind:?}");
+        }
+        assert_eq!(count(&mut state, BuildingKind::Tower), 1);
+        let made = |good: Good| state.players[player as usize].statistics.produced[good.index()];
+        assert!(made(Good::Trunk) > 5 && made(Good::Plank) > 5 && made(Good::Stone) > 5, "player {player}");
+        let workers = |s: &mut State, kind| s.with(|w| w.count_movables(player, kind)).unwrap();
+        assert_eq!(workers(&mut state, MovableKind::Lumberjack), 2);
+        assert_eq!(workers(&mut state, MovableKind::Sawmiller), 1);
+    }
+}

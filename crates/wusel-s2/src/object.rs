@@ -25,6 +25,7 @@ use crate::geometry::{Dir, Pt};
 use crate::ground::Resource;
 use crate::animals::Animal;
 use crate::nature::{Decoration, Fading, Field, Fire, Granite, Skeleton, Tree};
+use crate::pile::Pile;
 use crate::roads::Road;
 use crate::ships::Ship;
 use crate::wares::Ware;
@@ -73,6 +74,8 @@ pub enum Kind {
     Fire(Fire),
     /// A ship that is being built.
     ShipSite(ShipSite),
+    /// Where a charburner makes coal (add-on).
+    Pile(Pile),
     /// Large buildings cover three more nodes; this points to the building.
     Extension(ObjId),
     Flag(Box<Flag>),
@@ -131,6 +134,7 @@ impl Object {
             Kind::Granite(_) | Kind::Field(_) | Kind::Fire(_) => Blocking::FlagsAround,
             Kind::Decoration(d) => d.blocking(),
             Kind::Extension(_) => Blocking::Single,
+            Kind::Pile(_) => Blocking::NothingAround,
             Kind::Flag(_) => Blocking::Flag,
             Kind::Site(_) | Kind::Building(_) | Kind::ShipSite(_) => Blocking::Building,
             _ => Blocking::None,

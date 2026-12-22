@@ -113,9 +113,11 @@ pub struct Ship {
     pub wares: Vec<ObjId>,
 }
 
-/// What a ship looks like; the direction is in its [`Walk`].
+/// What a ship looks like. Where it is and how far its step has got is in its [`Walk`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShipLook {
+    pub player: u8,
+    pub dir: Dir,
     /// Sails set. Otherwise it lies at anchor.
     pub sailing: bool,
     /// Cargo on deck.
@@ -159,7 +161,13 @@ impl Ship {
             S::AttackReturning => (true, !self.figures.is_empty() || !self.wares.is_empty()),
             _ => (false, false),
         };
-        ShipLook { sailing, loaded, expedition: self.on_expedition() && !self.lost }
+        ShipLook {
+            player: self.player,
+            dir: self.walk.dir,
+            sailing,
+            loaded,
+            expedition: self.on_expedition() && !self.lost,
+        }
     }
 }
 

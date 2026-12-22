@@ -22,6 +22,7 @@ impl State {
         self.check_map(&mut faults);
         self.check_roads(&mut faults);
         self.check_ships(&mut faults);
+        self.check_work(&mut faults);
         for player in 0..self.players.len() {
             self.check_lists(player, &mut faults);
             self.check_stock(player as u8, &mut faults);
@@ -160,6 +161,73 @@ impl State {
         }
         if let Some(&id) = aboard.iter().find(|&&id| !self.exists(id) || on_map(id)) {
             faults.push(format!("{id:?} is aboard a ship and somewhere else"));
+        }
+    }
+
+    /// Everybody at work belongs to one place, animal and node outside, and these know him.
+    fn check_work(&self, faults: &mut Vec<String>) {
+        let mut reserved = vec![0u32; self.world.size().count()];
+        for (id, object) in self.objects() {
+            let figure = match &object.kind {
+                Kind::Figure(figure) => figure,
+                Kind::Building(b) => {
+                    if let What::Usual(usual) = &b.what
+                        && let Some(worker) = usual.worker
+                        && !matches!(self.obj(worker).map(|o| &o.kind), Some(Kind::Figure(f))
+                            if matches!(&f.role, Role::Worker(w) if w.building == Some(id)))
+                    {
+                        faults.push(format!("{worker:?} does not work in {:?} {id:?}", b.typ));
+                    }
+                    continue;
+                }
+                Kind::Animal(animal) => {
+                    for who in [animal.hunter, animal.skinner].into_iter().flatten() {
+                        let after_it = matches!(self.obj(who).map(|o| &o.kind), Some(Kind::Figure(f))
+                            if matches!(&f.role, Role::Worker(w) if w.task.animal == Some(id)));
+                        if !after_it {
+                            faults.push(format!("nobody {who:?} is after the animal {id:?}"));
+                        }
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            let place = match &figure.role {
+                Role::Worker(worker) => {
+                    if let Some(building) = worker.building {
+                        let known = matches!(self.obj(building).map(|o| &o.kind), Some(Kind::Building(b))
+                            if matches!(&b.what, What::Usual(u) if u.worker == Some(id)));
+                        if !known {
+                            faults.push(format!("{building:?} does not know its worker {id:?}"));
+                        }
+                    }
+                    if let Some(animal) = worker.task.animal {
+                        let known = matches!(self.obj(animal).map(|o| &o.kind), Some(Kind::Animal(a))
+                            if a.hunter == Some(id) || a.skinner == Some(id));
+                        if !known {
+                            faults.push(format!("the animal {animal:?} does not know {id:?}"));
+                        }
+                    }
+                    worker.reserves()
+                }
+                Role::FlagWorker(worker) => {
+                    let listed = self.player(figure.player).flag_workers.contains(&id);
+                    if listed != worker.flag.is_some() || worker.flag.is_some_and(|flag| !self.is_flag(flag)) {
+                        faults.push(format!("{id:?} works at {:?}, listed: {listed}", worker.flag));
+                    }
+                    worker.reserves()
+                }
+                _ => None,
+            };
+            if let Some(p) = place {
+                reserved[self.world.index(p)] += 1;
+            }
+        }
+        for p in self.world.size().points() {
+            let by = reserved[self.world.index(p)];
+            if by != u32::from(self.world.reserved(p)) {
+                faults.push(format!("{p:?} is reserved {by} times, the map says {}", self.world.reserved(p)));
+            }
         }
     }
 

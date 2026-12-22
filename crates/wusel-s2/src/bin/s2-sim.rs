@@ -1,27 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Runs a map without a window: `s2-sim <map file> [frames] [--players n] [--check n]`.
-//! Every player orders a few buildings at the start. Prints what has become of them, the
-//! hash of the state, and how long a game frame takes.
+//! Every player builds up an economy near his headquarters, building by building. Prints what
+//! has become of it and what was produced, the hash of the state, and how long a game frame
+//! takes.
 
+use std::collections::BTreeMap;
 use std::process::ExitCode;
 use std::time::Instant;
 use wusel_s2::State;
 use wusel_s2::data::{BuildingType, Good, Job, Nation};
+use wusel_s2::notes::{Message, Note};
 use wusel_s2::object::Kind;
-use wusel_s2::opening::build_near_headquarters;
+use wusel_s2::opening::Economy;
 use wusel_s2::settings::{PlayerSetup, Settings};
 
-const ORDER: [BuildingType; 8] = [
-    BuildingType::Woodcutter,
-    BuildingType::Forester,
-    BuildingType::Sawmill,
-    BuildingType::Quarry,
-    BuildingType::Woodcutter,
-    BuildingType::Storehouse,
-    BuildingType::Well,
-    BuildingType::Farm,
-];
+/// How often the players look whether they can order something.
+const LOOK: u32 = 200;
 
 struct Options {
     map: String,
@@ -75,13 +70,9 @@ fn run(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
         state.world.seas.count(),
         begin.elapsed().as_millis()
     );
-    for player in 0..players.len() as u8 {
-        for typ in ORDER {
-            if build_near_headquarters(&mut state, player, typ).is_none() {
-                println!("player {player}: no place for {typ:?}");
-            }
-        }
-    }
+    let mut economies: Vec<Economy> = (0..players.len() as u8).map(Economy::new).collect();
+    let mut produced = vec![BTreeMap::<Good, u32>::new(); players.len()];
+    let mut news = vec![BTreeMap::<String, u32>::new(); players.len()];
 
     let begin = Instant::now();
     let mut slowest = 0;
@@ -90,6 +81,22 @@ fn run(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
         let frame = Instant::now();
         state.step();
         slowest = slowest.max(frame.elapsed().as_micros());
+        if state.now() % LOOK == 1 {
+            for economy in &mut economies {
+                economy.go_on(&mut state);
+            }
+        }
+        for note in state.take_notes() {
+            match note {
+                Note::Produced { player, good, .. } => {
+                    *produced[usize::from(player)].entry(good.counted()).or_default() += 1;
+                }
+                Note::Message { player, message, .. } if !matches!(message, Message::BuildingFinished(_)) => {
+                    *news[usize::from(player)].entry(format!("{message:?}")).or_default() += 1;
+                }
+                _ => {}
+            }
+        }
         if options.check.is_some_and(|n| n > 0 && state.now().is_multiple_of(n)) {
             let check = Instant::now();
             let faults = state.check();
@@ -117,6 +124,15 @@ fn run(options: &Options) -> Result<(), Box<dyn std::error::Error>> {
             player.stock.goods[Good::Stones],
             player.stock.people[Job::Helper],
         );
+        let list = |counts: &BTreeMap<String, u32>| {
+            counts.iter().map(|(what, n)| format!("{n} {what}")).collect::<Vec<_>>().join(", ")
+        };
+        let goods = produced[i].iter().map(|(good, &n)| (format!("{good:?}"), n)).collect();
+        println!("    produced: {}", list(&goods));
+        println!("    news: {}", list(&news[i]));
+        if !economies[i].left_out.is_empty() {
+            println!("    no place for {:?}", economies[i].left_out);
+        }
     }
     let count = |test: fn(&Kind) -> bool| state.objects().filter(|(_, o)| test(&o.kind)).count();
     println!(
