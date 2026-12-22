@@ -594,18 +594,17 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
     if let Some(s) = other_match(args)? {
         return Ok((s, 0));
     }
-    let data = install::find().context("game data not found; set WUSEL_DATA")?;
-    let multiplayer = args.host || args.join.is_some();
-    let rules = Arc::new(wusel_game::rules::Rules::load(&data, multiplayer)?);
     if let Some(code) = &args.join {
-        return online::provider().join(code, rules);
+        return online::provider().join(code, online::rulebook(true)?);
     }
     if args.host {
         if args.map.extension().is_some_and(|e| e == "s4mp") {
-            return online::provider().host_resume(&args.map, rules);
+            return online::provider().host_resume(&args.map, online::rulebook(true)?);
         }
-        return online::provider().host(&args.map, rules);
+        return online::provider().host(&args.map);
     }
+    let data = install::find().context("game data not found; set WUSEL_DATA")?;
+    let rules = Arc::new(wusel_game::rules::Rules::load(&data, false)?);
     if let Some(path) = &args.load {
         let saved = match savegame::load(path, rules.clone()) {
             Ok(g) => g,
@@ -651,7 +650,7 @@ fn other_match(args: &Args) -> Result<Option<session::Session>> {
     use wusel_match::setup::{Device, MapData, Setup, Wish};
     if let Some(path) = &args.load {
         return match savegame::is_match(path) {
-            true => Ok(Some(session::Session::loaded(savegame::load_match(path)?, 1))),
+            true => Ok(Some(session::Session::loaded(savegame::load(path, wusel_match::Rulebook::default())?, 1))),
             false => Ok(None),
         };
     }
@@ -1946,13 +1945,13 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
     let Some(t) = r.table.as_mut() else { return };
     let result = match wish {
         table::Out::Save(name) => {
-            let path = savegame::path_for(&name).with_extension(savegame::MATCH_EXT);
+            let path = savegame::path_for(&name).with_extension(savegame::ext_of(t.session.running()));
             let name = savegame::display_name(&path);
-            savegame::save_match(&path, t.session.running(), &t.session.crew_memory())
+            savegame::save(&path, t.session.running(), &t.session.crew_memory(), 0)
                 .map(|()| tr!("game-saved", name = name.as_str()))
                 .map_err(|e| tr!("game-save-failed", error = format!("{e:#}").as_str()))
         }
-        table::Out::Load(path) => match savegame::load_match(&path) {
+        table::Out::Load(path) => match online::rulebook(false).and_then(|b| savegame::load(&path, b)) {
             // the screen belongs to the game: another one needs a new table
             Ok(m) if m.game.games() != t.session.running().games() && !t.session.is_multiplayer() => {
                 let me = t.seats.first().and_then(|s| s.player).unwrap_or(1);
@@ -3220,6 +3219,10 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
                 menu.host_resume(&p);
                 return;
             }
+            menu::MenuAction::Join(target) => {
+                menu.join_lobby(&target);
+                return;
+            }
             menu::MenuAction::Host(p) => {
                 if let Err(e) = menu.host_lobby(&p) {
                     log::warn!("{e:#}");
@@ -3232,22 +3235,14 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
         menu.status = tr!("menu-loading");
         let result = (|| -> Result<(session::Session, u32)> {
             let data = install::find().context("game data not found")?;
-            let mp = !matches!(
-                action,
-                menu::MenuAction::Launch(_) | menu::MenuAction::Load(_)
-            );
-            let rules = Arc::new(wusel_game::rules::Rules::load(&data, mp)?);
+            let rules = Arc::new(wusel_game::rules::Rules::load(&data, false)?);
             Ok(match &action {
                 menu::MenuAction::Launch(l) => {
                     let started = launch_game(l, rules)?;
                     platform::get().game_started(Some(l));
                     started
                 }
-                menu::MenuAction::Join(code) => {
-                    menu.join_lobby(code, rules)?;
-                    return Err(anyhow::anyhow!("__lobby__"));
-                }
-                menu::MenuAction::Started(..) | menu::MenuAction::Host(_) => unreachable!(),
+                menu::MenuAction::Started(..) | menu::MenuAction::Host(_) | menu::MenuAction::Join(_) => unreachable!(),
                 menu::MenuAction::Load(p) => {
                     let g = match savegame::load(p, rules.clone()) {
                         Ok(g) => g,
@@ -3290,7 +3285,6 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
                 r.menu = None;
                 r.last_frame = std::time::Instant::now();
             }
-            Err(e) if e.to_string() == "__lobby__" => {}
             Err(e) => {
                 log::warn!("{e:#}");
                 menu.status = format!("{e:#}");
@@ -3627,8 +3621,7 @@ fn lobby_script(
         let code = cmd
             .strip_prefix("lobby-join:")
             .context("lobby-host:<map> or lobby-join:<code>")?;
-        let data = install::find().context("game data not found")?;
-        m.join_lobby(&online::Target::Code(code.into()), Arc::new(wusel_game::rules::Rules::load(&data, true)?))?;
+        m.join_lobby(&online::Target::Code(code.into()));
         let t = std::time::Instant::now();
         wait(m, "lobby", &|m| {
             m.lobby_players() >= 2 && t.elapsed().as_millis() > 300

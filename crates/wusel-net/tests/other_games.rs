@@ -1,5 +1,6 @@
 //! Settlers II and III over the network, on small lands that need no files.
 
+use wusel_match::ai::{self, About, Ai, Brain, Computer, Seat};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::loopback::{Endpoint, Hub};
@@ -113,4 +114,83 @@ fn over_the_network() {
         let ordered = quiet.state_hash() != host.game.state_hash();
         assert!(ordered || game == GameId::S3, "{game:?}: nobody followed the orders");
     }
+}
+
+/// Sets one flag, once: a computer player that needs nothing but the match.
+struct Planter(About);
+struct PlanterBrain(u8);
+
+impl Ai for Planter {
+    fn about(&self) -> &About {
+        &self.0
+    }
+    fn begin(&self, seat: Seat, _m: &Match, _memory: Option<&[u8]>) -> Box<dyn Brain> {
+        Box::new(PlanterBrain(seat.player))
+    }
+}
+
+impl Brain for PlanterBrain {
+    fn think(&mut self, m: &Match) -> Vec<Order> {
+        let orders = s2_orders();
+        if m.tick() % 100 == 50 { vec![orders[usize::from(self.0) - 1].clone()] } else { Vec::new() }
+    }
+}
+
+/// Only the host has the computer player. It plays from the start, takes the
+/// seat of somebody who leaves, and gives it back.
+#[test]
+fn computer_players_run_at_the_host() {
+    ai::register(Planter(About {
+        id: "planter".into(),
+        name: "Planter".into(),
+        author: "Test".into(),
+        text: String::new(),
+        tribes: ai::tribes_of(&[GameId::S2]),
+        levels: vec!["normal".into()],
+        original: false,
+    }));
+    let has_flag = |m: &Match, player: usize| {
+        let wusel_s2::commands::Command::SetFlag { at } = (match &s2_orders()[player - 1] {
+            Order::S2(c) => c.clone(),
+            _ => unreachable!(),
+        }) else {
+            unreachable!()
+        };
+        m.s2().unwrap().flag_at(at).is_some()
+    };
+    let hub = Hub::new(40);
+    let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, s2(), 1, vec![2]);
+    let mut run = |host: &mut Host<Endpoint>, guest: &mut GuestSession<Endpoint>, ticks: u32| {
+        for _ in 0..ticks {
+            for _ in 0..5 {
+                hub.borrow_mut().advance(10);
+                host.poll();
+                guest.poll();
+            }
+            if host.can_tick() {
+                host.tick();
+            }
+            while guest.try_tick() {}
+        }
+    };
+    hub.borrow_mut().join(1, 2);
+    let mut guest = GuestSession::new(Endpoint { id: 2, hub: hub.clone() }, 1, "test", Rulebook::default());
+    host.system_command(Order::Computer { player: 1, computer: Some(Computer { ai: "planter".into(), level: 1 }) });
+    run(&mut host, &mut guest, 300);
+    assert_eq!([1, 2].map(|p| has_flag(&host.game, p)), [true, false], "a person plays player 2");
+    let theirs = guest.game.as_ref().unwrap();
+    assert!(has_flag(theirs, 1));
+    assert_eq!(theirs.computer(1), host.game.computer(1), "everybody knows who plays");
+    assert_eq!((host.desyncs, guest.resyncs), (0, 1));
+
+    hub.borrow_mut().drop_link(1, 2);
+    run(&mut host, &mut guest, 300);
+    assert_eq!(host.game.computer(2).map(|c| c.ai), Some("planter".into()));
+    assert!(has_flag(&host.game, 2));
+
+    hub.borrow_mut().join(1, 3);
+    let mut again = GuestSession::new(Endpoint { id: 3, hub: hub.clone() }, 1, "test", Rulebook::default());
+    run(&mut host, &mut again, 300);
+    assert_eq!((again.player, host.game.computer(2)), (2, None));
+    assert_eq!((host.desyncs, again.resyncs), (0, 1));
 }

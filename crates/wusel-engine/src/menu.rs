@@ -10,7 +10,7 @@ use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::GuiDat;
 use std::path::{Path, PathBuf};
 use wusel_match::ai::Computer;
-use wusel_match::setup::{MapData, Problem, Setup, Tribe, Wish};
+use wusel_match::setup::{Problem, Setup, Tribe, Wish};
 
 pub enum MenuAction {
     /// Start a single-player game (campaign mission, tutorial, free map).
@@ -43,11 +43,8 @@ enum Connected {
 enum NetLobby {
     Host {
         lobby: Box<wusel_net::lobby::HostLobby<wusel_net::transport::DynLink>>,
-        map: wusel_formats::map::MapFile,
-        texture_set: u8,
+        map: crate::online::HostMap,
         code: Option<String>,
-        /// The map file (the platform records it).
-        path: PathBuf,
     },
     Guest(Box<wusel_net::lockstep::GuestSession<wusel_net::transport::DynLink>>),
 }
@@ -592,10 +589,7 @@ impl Menu {
     /// Join a room (in the background; the rules load there too).
     pub fn join_room(&mut self, target: crate::online::Target) {
         self.connect(move || {
-            let data = wusel_formats::install::find()
-                .ok_or_else(|| anyhow::anyhow!("game data not found"))?;
-            let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, true)?);
-            let g = crate::online::provider().join_lobby(&target, rules)?;
+            let g = crate::online::provider().join_lobby(&target, crate::online::rulebook(true)?)?;
             Ok(Connected::Lobby(NetLobby::Guest(Box::new(g))))
         });
         if self.connecting.is_some() {
@@ -638,10 +632,7 @@ impl Menu {
         let (tx, rx) = std::sync::mpsc::channel();
         let c = cancel.clone();
         self.connect(move || {
-            let data = wusel_formats::install::find()
-                .ok_or_else(|| anyhow::anyhow!("game data not found"))?;
-            let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, true)?);
-            let (session, ts) = crate::online::provider().ranked(rules, c, tx)?;
+            let (session, ts) = crate::online::provider().ranked(crate::online::rulebook(true)?, c, tx)?;
             Ok(Connected::Started(session, ts))
         });
         if self.connecting.is_some() {
@@ -1233,30 +1224,19 @@ impl Menu {
         let map = map.to_path_buf();
         let vis = self.host_vis;
         self.connect(move || {
-            let (lobby, mapfile, ts) = crate::online::provider().host_lobby(&map, vis)?;
-            Ok(Connected::Lobby(NetLobby::Host {
-                lobby: Box::new(lobby),
-                map: mapfile,
-                texture_set: ts,
-                code: None,
-                path: map,
-            }))
+            let (lobby, map) = crate::online::provider().host_lobby(&map, vis)?;
+            Ok(Connected::Lobby(NetLobby::Host { lobby: Box::new(lobby), map, code: None }))
         });
         Ok(())
     }
 
     /// Join a lobby by room code (in the background).
-    pub fn join_lobby(
-        &mut self,
-        target: &crate::online::Target,
-        rules: std::sync::Arc<wusel_game::rules::Rules>,
-    ) -> anyhow::Result<()> {
+    pub fn join_lobby(&mut self, target: &crate::online::Target) {
         let target = target.clone();
         self.connect(move || {
-            let g = crate::online::provider().join_lobby(&target, rules)?;
+            let g = crate::online::provider().join_lobby(&target, crate::online::rulebook(true)?)?;
             Ok(Connected::Lobby(NetLobby::Guest(Box::new(g))))
         });
-        Ok(())
     }
 
     /// Host a saved network game again (in the background); `update`
@@ -1264,10 +1244,7 @@ impl Menu {
     pub fn host_resume(&mut self, save: &Path) {
         let save = save.to_path_buf();
         self.connect(move || {
-            let data = wusel_formats::install::find()
-                .ok_or_else(|| anyhow::anyhow!("game data not found"))?;
-            let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, true)?);
-            let (session, ts) = crate::online::provider().host_resume(&save, rules)?;
+            let (session, ts) = crate::online::provider().host_resume(&save, crate::online::rulebook(true)?)?;
             Ok(Connected::Started(session, ts))
         });
     }
@@ -1421,21 +1398,16 @@ impl Menu {
                 .collect();
             anyhow::ensure!(missing.is_empty(), "{}", missing.join(", "));
         }
-        let Some(NetLobby::Host { lobby, map, texture_set, code, path }) = self.net.take() else {
+        let Some(NetLobby::Host { lobby, map, code }) = self.net.take() else {
             anyhow::bail!("not hosting")
         };
-        let data =
-            wusel_formats::install::find().ok_or_else(|| anyhow::anyhow!("game data not found"))?;
         let s = &lobby.setup;
-        let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, !s.campaign)?);
         let teams: Vec<(u8, Option<Computer>)> = s.places.iter().map(|p| (p.team, p.computer.clone())).collect();
         let humans = s.players().iter().filter(|&&p| s.at(p).next().is_some()).count();
         let tribe = s.places.first().and_then(|p| p.tribe).map_or(0, |t| t.number);
-        crate::platform::get().network_game(&path, &teams, s.goods, tribe, humans);
-        let mut game = s.begin(&MapData::S4(Box::new(map)), Some(&path), &rules.into(), 0).map_err(anyhow::Error::msg)?;
-        if let Some(g) = game.s4_mut() {
-            g.tweaks = crate::options::tweaks();
-        }
+        crate::platform::get().network_game(&map.path, &teams, s.goods, tribe, humans);
+        let game = map.begin(s)?;
+        let texture_set = map.texture_set();
         let name = lobby.name();
         let identity = lobby.transport.identity();
         let mut host = lobby.start(game, texture_set);
