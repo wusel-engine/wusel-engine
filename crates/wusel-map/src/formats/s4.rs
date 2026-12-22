@@ -405,7 +405,7 @@ fn part(doc: &Document, part: u32, number: u16) -> Option<(i32, Vec<u8>)> {
     let info = &doc.info;
     let players = info.players.len().min(MOST_PLAYERS);
     let of = |k: &[ThingKind]| doc.things.iter().filter(|t| k.contains(&t.kind)).collect::<Vec<&Thing>>();
-    let was_there = doc.original.version == 0 || doc.original.parts.iter().any(|p| p.kind == part);
+    let was_there = doc.original.parts.iter().any(|p| p.kind == part);
     let number_of = |t: &Thing| {
         let name = doc.names.get(t.name);
         names::thing_number(Game::S4, t.kind, name).filter(|&n| n <= 255)
@@ -540,7 +540,8 @@ fn part(doc: &Document, part: u32, number: u16) -> Option<(i32, Vec<u8>)> {
             0
         }
     };
-    // empty lists only where the file had them, and in new maps
+    // Empty lists only where the file had them. A map with a list of settlers
+    // or buildings gives nobody the usual ones at the start.
     let list = matches!(part, kind::SETTLERS | kind::BUILDINGS | kind::STACKS);
     (!(list && param == 0) || was_there).then_some((param, out))
 }

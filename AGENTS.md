@@ -28,6 +28,7 @@ game from the player's own installation.
 | `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
 | `crates/wusel-ui` | Widgets, layout, focus and themes for every screen outside a match: controller, touch and mouse, one to twelve people. A look of the menus is a `Skin` |
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
+| `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |

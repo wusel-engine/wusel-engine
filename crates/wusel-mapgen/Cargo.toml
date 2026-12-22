@@ -1,0 +1,16 @@
+[package]
+name = "wusel-mapgen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Random maps for all games, with many settings"
+
+[[bin]]
+name = "wusel-mapgen"
+path = "src/bin/wusel-mapgen.rs"
+
+[dependencies]
+serde_json = "1"
+thiserror = "2"
+wusel-map = { path = "../wusel-map" }
+wusel-share = { path = "../wusel-share" }
