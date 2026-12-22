@@ -15,13 +15,6 @@ use crate::kinds::{BuildingKind, MovableKind};
 use crate::state::{State, World};
 use serde::{Deserialize, Serialize};
 
-/// A pig is fat after this time.
-const PIG_GROWS: u32 = 60_000;
-/// Between two meals of a donkey.
-const DONKEY_DIGESTS: u32 = 60_000;
-/// After so many meals a donkey is grown.
-const DONKEY_MEALS: u8 = 4;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Animal {
     /// Since when it is here.
@@ -83,7 +76,7 @@ fn put(w: &mut World<'_>, id: BuildingId, place: usize, animal: Option<Animal>) 
 /// The place of a pig that can be slaughtered.
 pub(crate) fn grown_pig(s: &State, id: BuildingId) -> Option<u8> {
     let (farm, places) = farm(s, id)?;
-    let is_grown = |a: &Animal| s.now.saturating_sub(a.since) > PIG_GROWS;
+    let is_grown = |a: &Animal| s.now.saturating_sub(a.since) > s.numbers.pig_growth;
     (0..places).find(|&i| farm.get(i).is_some_and(is_grown)).map(|i| i as u8)
 }
 
@@ -106,15 +99,15 @@ pub(crate) fn take_pig(w: &mut World<'_>, id: BuildingId, place: u8) {
 /// Feeds the first donkey that is hungry, or begins with a new one. False when
 /// all of them have eaten. A grown donkey leaves the farm.
 pub(crate) fn feed_donkey(w: &mut World<'_>, id: BuildingId) -> bool {
-    let now = w.s.now;
+    let (now, digests) = (w.s.now, w.s.numbers.donkey_growth);
     let Some((farm, places)) = farm(w.s, id) else { return false };
-    let is_hungry = |a: &Animal| now.saturating_sub(a.fed) >= DONKEY_DIGESTS;
+    let is_hungry = |a: &Animal| now.saturating_sub(a.fed) >= digests;
     let Some(place) = (0..places).find(|&i| farm.get(i).is_none_or(is_hungry)) else { return false };
     let animal = match farm.get(place) {
-        Some(a) => Animal { fed: now, meals: a.meals + 1, ..*a },
+        Some(a) => Animal { fed: now, meals: a.meals.saturating_add(1), ..*a },
         None => Animal { since: now, fed: now, meals: 0 },
     };
-    if animal.meals < DONKEY_MEALS {
+    if animal.meals < w.s.numbers.donkey_meals {
         put(w, id, place, Some(animal));
         return true;
     }

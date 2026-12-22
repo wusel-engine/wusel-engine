@@ -13,18 +13,13 @@ use crate::arena::BuildingId;
 use crate::ground::Standing;
 use crate::kinds::{BuildingKind, MovableKind};
 use crate::notify::Notice;
+use crate::numbers::Numbers;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
 /// Nothing to sacrifice: look again after this time.
 const WAIT: u32 = 1500;
-const SACRIFICE_TIME: u32 = 30_000;
-/// The gods are pleased with a big temple and give so much mana.
-const TEMPLE_MANA: u32 = 8;
 const FIRST_PRIEST: u32 = 2000;
-/// As the manual says; in JSettlers it is twice as long.
-const PRIEST_TIME: u32 = 300_000;
-const MOST_PRIESTS: u8 = 100;
 /// Somebody stands at the door.
 const RETRY: u32 = 100;
 /// No turn is farther away than this.
@@ -34,14 +29,15 @@ const LONGEST: u32 = 30_000;
 pub struct Temple {
     /// Priests who came out of a big temple so far.
     pub priests: u8,
-    /// When the next one comes.
+    /// When the next one comes. A small temple goes on at this time after an
+    /// offering that takes very long.
     pub next_priest: u32,
 }
 
 impl Temple {
     /// Milliseconds until the next priest comes; `None` if there will be none.
-    pub fn time_left(&self, now: u32) -> Option<u32> {
-        (self.priests < MOST_PRIESTS).then(|| self.next_priest.saturating_sub(now))
+    pub fn time_left(&self, now: u32, numbers: &Numbers) -> Option<u32> {
+        (self.priests < numbers.priests).then(|| self.next_priest.saturating_sub(now))
     }
 }
 
@@ -54,10 +50,11 @@ pub(super) fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     if let Part::Temple(t) = &mut b.part {
         t.next_priest = now + FIRST_PRIEST;
     }
+    // the gods are pleased with a big temple, but nobody gets mana by building one
+    // out of the ruins of another
     let mana = &mut w.s.players[b.player as usize].mana;
-    // nobody gets mana by building one temple out of the ruins of another
     if !mana.temple_lost {
-        mana.add(TEMPLE_MANA);
+        mana.add(w.s.numbers.temple_mana);
     }
     Some(FIRST_PRIEST)
 }
@@ -68,18 +65,29 @@ pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
         return next_priest(w, id);
     }
     let (player, stack) = (b.player, b.requests().next());
+    if let Part::Temple(temple) = &b.part
+        && temple.next_priest > w.s.now
+    {
+        return Some((temple.next_priest - w.s.now).min(LONGEST));
+    }
     if !stack.is_some_and(|key| w.use_good(key)) {
         return Some(WAIT);
     }
-    w.s.players[player as usize].mana.add(1);
-    Some(SACRIFICE_TIME)
+    w.s.players[player as usize].mana.add(w.s.numbers.offering_mana);
+    let time = w.s.numbers.house(BuildingKind::Temple).time;
+    if time > LONGEST
+        && let Some(Part::Temple(temple)) = w.s.buildings.get_mut(id).map(|b| &mut b.part)
+    {
+        temple.next_priest = w.s.now + time;
+    }
+    Some(time.min(LONGEST))
 }
 
 fn next_priest(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     let now = w.s.now;
     let b = w.s.buildings.get(id)?;
     let Part::Temple(temple) = &b.part else { return None };
-    let left = temple.time_left(now)?;
+    let left = temple.time_left(now, &w.s.numbers)?;
     if left > 0 {
         return Some(left.min(LONGEST));
     }
@@ -93,11 +101,12 @@ fn next_priest(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     let priest = w.add_movable(MovableKind::Mage, player, door);
     w.ask_to_leave(priest);
     w.notify(Notice::NewPriest { player, movable: priest, at: door });
+    let pause = w.s.numbers.house(BuildingKind::BigTemple).pause;
     if let Some(Part::Temple(temple)) = w.s.buildings.get_mut(id).map(|b| &mut b.part) {
         temple.priests += 1;
-        temple.next_priest = now + PRIEST_TIME;
+        temple.next_priest = now + pause;
     }
-    Some(LONGEST)
+    Some(pause.min(LONGEST))
 }
 
 pub(super) fn removed(w: &mut World<'_>, b: &Building) {

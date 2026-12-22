@@ -29,7 +29,8 @@ const ENTRANCE_RADIUS: i32 = 6;
 /// Where passengers are put on land.
 const LANDING_RADII: (i32, i32) = (2, 8);
 
-/// How many units fit on a ferry. JSettlers has 7 for everybody; these are
+/// How many units usually fit on a ferry; a game asks
+/// [`crate::numbers::Numbers::seats`]. JSettlers has 7 for everybody; these are
 /// the numbers of the original manual.
 pub fn seats(people: People) -> usize {
     match people {
@@ -108,7 +109,7 @@ pub(crate) fn expect_no_more(w: &mut World<'_>, units: &[MovableId]) {
 
 impl<'a> Reader<'a> {
     fn seats(self, player: u8) -> usize {
-        self.s.players.get(player as usize).map_or(0, |p| seats(p.people))
+        self.s.players.get(player as usize).map_or(0, |p| self.s.numbers.seats(p.people))
     }
 
     /// The player's ferry a click at `p` means.

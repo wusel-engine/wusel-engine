@@ -132,7 +132,8 @@ impl Building {
     }
 }
 
-/// What a donkey can carry: stacks and goods on each.
+/// What a donkey usually carries: stacks and goods on each. A game asks
+/// [`crate::numbers::Numbers::trade_load`].
 pub const DONKEY_LOAD: (usize, u8) = (2, 1);
 
 /// The same for trade ships, which differ between the peoples.
@@ -162,7 +163,7 @@ fn traders_needed(w: &World<'_>, b: &Building) -> usize {
     if !b.may_trade() || b.loading_place().is_none() {
         return 0;
     }
-    let (stacks, size) = if b.by_sea() { ship_load(b.people) } else { DONKEY_LOAD };
+    let (stacks, size) = w.s.numbers.trade_load(b.people, b.by_sea());
     let loads: u32 = goods_here(w.read(), b).iter().map(|g| g.1.div_ceil(size as u32)).sum();
     (loads as usize).div_ceil(stacks)
 }
@@ -200,7 +201,7 @@ pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
 /// A trader of `kind` takes as much as it can carry from the stacks.
 pub(crate) fn load(w: &mut World<'_>, id: BuildingId, kind: MovableKind) -> Vec<(Good, u8)> {
     let Some(b) = w.s.buildings.get(id).filter(|b| b.may_trade()) else { return Vec::new() };
-    let (stacks, size) = if kind.is_ship() { ship_load(b.people) } else { DONKEY_LOAD };
+    let (stacks, size) = w.s.numbers.trade_load(b.people, kind.is_ship());
     let places: Vec<Pos> = piles::places(b).collect();
     let mut cargo = Vec::new();
     for _ in 0..stacks {

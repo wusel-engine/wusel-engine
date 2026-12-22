@@ -257,8 +257,9 @@ impl World<'_> {
                 ok(tower::send_out(self, building, arm))
             }
             &Command::Promote { arm } => {
+                let numbers = &self.s.numbers;
                 let mana = &mut self.s.players[player as usize].mana;
-                if mana.promote(arm) { Ok(()) } else { Err(E::NoMana) }
+                if mana.promote(arm, numbers) { Ok(()) } else { Err(E::NoMana) }
             }
             &Command::Cast { mage, spell, at } => {
                 self.own_units(player, &[mage])?;
@@ -272,7 +273,7 @@ impl World<'_> {
                 if !spell.is_known_to(owner.people) {
                     return Err(E::BadValue);
                 }
-                if !owner.mana.can_pay(spell) {
+                if !owner.mana.can_pay(spell, &self.s.numbers) {
                     return Err(E::NoMana);
                 }
                 ferry::expect_no_more(self, &[mage]);

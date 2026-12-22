@@ -17,7 +17,7 @@ use crate::arena::{BuildingId, MovableId};
 use crate::data::GarrisonPlace;
 use crate::geo::{Pos, rings};
 use crate::ground::Standing;
-use crate::kinds::{Arm, HEALTH_UNIT, SoldierClass};
+use crate::kinds::{Arm, SoldierClass};
 use crate::movable::soldier;
 use crate::notify::Notice;
 use crate::objects::Effect;
@@ -26,16 +26,18 @@ use crate::state::{State, World};
 use crate::war::{Hit, Target};
 use serde::{Deserialize, Serialize};
 
-/// All towers hold the same area.
+/// How far the land of a tower reaches, and from where it calls soldiers. These
+/// are the usual numbers; a game has its own ones in
+/// [`crate::state::State::numbers`].
 pub const RADIUS: i32 = 40;
-/// Soldiers up to here come when a tower calls.
 pub const CALL_RADIUS: i32 = 100;
 const PERIOD: u32 = 500;
-/// A new door is strong; one that was broken grows to a fiftieth of that.
-const NEW_DOOR: i32 = 50 * HEALTH_UNIT;
-const WHOLE_DOOR: i32 = HEALTH_UNIT;
-const MENDED_DOOR: i32 = HEALTH_UNIT / 10;
-const DOOR_GROWS: i32 = HEALTH_UNIT / 100;
+/// A new door is strong. One that was broken is mended to the second number and
+/// grows by the third with every turn, up to the first. They are parts of the
+/// health of a new door.
+const WHOLE: i32 = 50;
+const MENDED: i32 = 500;
+const GROWS: i32 = 5000;
 /// A tower waits so long when a soldier it called did not come.
 const PAUSE: u32 = 3000;
 const GHOST_TIME: u32 = 1000;
@@ -81,10 +83,10 @@ impl Place {
 pub struct Tower {
     /// Somebody was inside, so the land belongs to the owner.
     pub holds_land: bool,
-    /// In the order of [`crate::data::BuildingData::garrison`]; none before
-    /// the tower is finished.
+    /// In the order of [`crate::numbers::Numbers::garrison`]; none before the
+    /// tower is finished.
     pub places: Vec<Place>,
-    /// Health of the door in [`HEALTH_UNIT`]s; 0: broken.
+    /// Health of the door in [`crate::kinds::HEALTH_UNIT`]s; 0: broken.
     pub door: i32,
     /// Those who shall leave, the first one next.
     leaving: Vec<MovableId>,
@@ -142,8 +144,23 @@ pub struct Garrison {
     pub places: u8,
 }
 
-fn garrison(b: &Building) -> &'static [GarrisonPlace] {
-    &b.data().garrison
+fn garrison<'a>(s: &'a State, b: &Building) -> &'a [GarrisonPlace] {
+    s.numbers.garrison(b.people, b.kind)
+}
+
+/// A tower together with its places, to change it.
+fn with_garrison<'a>(s: &'a mut State, id: BuildingId) -> Option<(&'a mut Tower, &'a [GarrisonPlace])> {
+    let b = s.buildings.get_mut(id)?;
+    let garrison = s.numbers.garrison(b.people, b.kind);
+    match &mut b.part {
+        Part::Tower(t) => Some((t, garrison)),
+        _ => None,
+    }
+}
+
+/// A part of the health of a new door.
+fn part_of_door(s: &State, id: BuildingId, part: i32) -> i32 {
+    s.buildings.get(id).map_or(0, |b| (s.numbers.house(b.kind).door / part).max(1))
 }
 
 fn tower_mut<'a>(w: &'a mut World<'_>, id: BuildingId) -> Option<&'a mut Tower> {
@@ -162,11 +179,11 @@ fn tower<'a>(s: &'a State, id: BuildingId) -> Option<(&'a Building, &'a Tower)> 
 }
 
 pub(super) fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
-    let b = w.s.buildings.get_mut(id)?;
-    let (door, garrison) = (b.door(), garrison(b));
-    let Part::Tower(t) = &mut b.part else { return None };
+    let b = w.s.buildings.get(id)?;
+    let (door, health) = (b.door(), w.s.numbers.house(b.kind).door);
+    let (t, garrison) = with_garrison(w.s, id)?;
     t.places = vec![Place::Empty; garrison.len()];
-    t.door = NEW_DOOR;
+    t.door = health;
     t.want(garrison, Wish::Class(SoldierClass::Infantry));
     w.s.war.towers.push((door, id));
     // not all towers of a map at the same time
@@ -174,9 +191,10 @@ pub(super) fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
 }
 
 pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
+    let (whole, grows) = (part_of_door(w.s, id, WHOLE), part_of_door(w.s, id, GROWS));
     let t = tower_mut(w, id)?;
-    if t.door > 0 && t.door < WHOLE_DOOR {
-        t.door = (t.door + DOOR_GROWS).min(WHOLE_DOOR);
+    if t.door > 0 && t.door < whole {
+        t.door = (t.door + grows).min(whole);
     }
     let_out(w, id);
     call_soldier(w, id);
@@ -187,10 +205,11 @@ pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
 pub(crate) fn take_land(w: &mut World<'_>, id: BuildingId) {
     let Some(b) = w.s.buildings.get_mut(id) else { return };
     let (player, at, ground) = (b.player, b.pos, b.data().area_at(b.pos).collect());
+    let radius = w.s.numbers.house(b.kind).territory;
     if let Part::Tower(tower) = &mut b.part
         && !std::mem::replace(&mut tower.holds_land, true)
     {
-        w.add_tower(player, at, RADIUS, ground);
+        w.add_tower(player, at, radius, ground);
     }
 }
 
@@ -240,7 +259,7 @@ fn call_soldier(w: &mut World<'_>, id: BuildingId) {
     let candidates = w.s.movables.iter().filter(|m| m.player == player).filter_map(|m| {
         let wish = fits(m.kind.arm()?)?;
         let distance = m.pos.distance(door);
-        (distance <= CALL_RADIUS && soldier::is_free(w.s, m.id) && w.g.connected(m.pos, door, false))
+        (distance <= w.s.numbers.call_radius && soldier::is_free(w.s, m.id) && w.g.connected(m.pos, door, false))
             .then_some((distance, m.id, wish))
     });
     let Some((_, soldier, wish)) = candidates.min_by_key(|c| (c.0, c.1)) else { return };
@@ -269,7 +288,7 @@ pub(crate) fn soldier_failed(w: &mut World<'_>, id: BuildingId, soldier: Movable
 /// Where a bowman on the tower looks out.
 pub(crate) fn lookout(w: &World<'_>, id: BuildingId, soldier: MovableId) -> Option<Pos> {
     let (b, t) = tower(w.s, id)?;
-    let place = garrison(b).get(t.place_of(soldier)?)?;
+    let place = garrison(w.s, b).get(t.place_of(soldier)?)?;
     // his place is high up; this is where he seems to be on the ground
     Some(b.pos.plus(place.at).plus((3, 6)))
 }
@@ -287,7 +306,7 @@ pub(crate) fn enter(w: &mut World<'_>, id: BuildingId, soldier: MovableId) -> bo
 /// Puts a soldier on the place the tower has for it.
 fn settle_in(w: &mut World<'_>, id: BuildingId, soldier: MovableId) {
     let Some((b, t)) = tower(w.s, id) else { return };
-    let Some(place) = t.place_of(soldier).and_then(|p| garrison(b).get(p)) else { return };
+    let Some(&place) = t.place_of(soldier).and_then(|p| garrison(w.s, b).get(p)) else { return };
     let at = b.pos.plus(place.at);
     soldier::go_inside(w, soldier, id, at);
     if place.class == SoldierClass::Bowman
@@ -306,7 +325,7 @@ pub(crate) fn station(w: &mut World<'_>, id: BuildingId, kind: crate::kinds::Mov
     let is_open = |p: &Place| matches!(p, Place::Empty | Place::Wanted(_));
     // a wanted place first
     let mut open: Vec<usize> =
-        (0..t.places.len()).filter(|&i| is_open(&t.places[i]) && garrison(b)[i].class == class).collect();
+        (0..t.places.len()).filter(|&i| is_open(&t.places[i]) && garrison(w.s, b)[i].class == class).collect();
     open.sort_by_key(|&i| t.places[i] == Place::Empty);
     let place = *open.first()?;
     let at = free_place(w, at)?;
@@ -348,9 +367,7 @@ fn let_out(w: &mut World<'_>, id: BuildingId) {
 /// wanted.
 pub(crate) fn soldier_gone(w: &mut World<'_>, id: BuildingId, soldier: MovableId) {
     w.s.war.lookouts.retain(|l| l.1 != soldier);
-    let Some(b) = w.s.buildings.get_mut(id) else { return };
-    let garrison = garrison(b);
-    let Part::Tower(t) = &mut b.part else { return };
+    let Some((t, garrison)) = with_garrison(w.s, id) else { return };
     if let Some(i) = t.place_of(soldier) {
         t.places[i] = Place::Wanted(Wish::Class(garrison[i].class));
     }
@@ -360,9 +377,7 @@ pub(crate) fn soldier_gone(w: &mut World<'_>, id: BuildingId, soldier: MovableId
 
 /// All places are to be filled.
 pub(crate) fn fill(w: &mut World<'_>, id: BuildingId) {
-    let Some(b) = w.s.buildings.get_mut(id) else { return };
-    let garrison = garrison(b);
-    let Part::Tower(t) = &mut b.part else { return };
+    let Some((t, garrison)) = with_garrison(w.s, id) else { return };
     t.leaving.clear();
     for (place, data) in t.places.iter_mut().zip(garrison) {
         if *place == Place::Empty {
@@ -373,9 +388,7 @@ pub(crate) fn fill(w: &mut World<'_>, id: BuildingId) {
 
 /// One more soldier is wanted.
 pub(crate) fn want(w: &mut World<'_>, id: BuildingId, arm: Arm) -> bool {
-    let Some(b) = w.s.buildings.get_mut(id) else { return false };
-    let garrison = garrison(b);
-    let Part::Tower(t) = &mut b.part else { return false };
+    let Some((t, garrison)) = with_garrison(w.s, id) else { return false };
     t.want(garrison, Wish::Arm(arm))
 }
 
@@ -477,7 +490,7 @@ fn next_defender(w: &mut World<'_>, id: BuildingId, hit: Hit) {
     let Some((b, t)) = tower(w.s, id) else { return };
     let door = b.door();
     let inside = |(i, p): (usize, &Place)| match p {
-        Place::Inside(soldier) => Some((garrison(b)[i].class == SoldierClass::Bowman, i, *soldier)),
+        Place::Inside(soldier) => Some((garrison(w.s, b)[i].class == SoldierClass::Bowman, i, *soldier)),
         _ => None,
     };
     let Some((_, place, soldier)) = t.places.iter().enumerate().filter_map(inside).min_by_key(|x| (x.0, x.1)) else {
@@ -492,8 +505,9 @@ fn next_defender(w: &mut World<'_>, id: BuildingId, hit: Hit) {
 
 /// Nobody attacks any more: the defender goes back, and the door is mended.
 pub(crate) fn defended(w: &mut World<'_>, id: BuildingId, soldier: MovableId) {
+    let mended = part_of_door(w.s, id, MENDED);
     let Some(t) = tower_mut(w, id) else { return };
-    t.door = MENDED_DOOR;
+    t.door = mended;
     if let Some(place) = t.place_of(soldier) {
         t.places[place] = Place::Inside(soldier);
         settle_in(w, id, soldier);
@@ -504,14 +518,15 @@ pub(crate) fn defended(w: &mut World<'_>, id: BuildingId, soldier: MovableId) {
 /// land. The conqueror goes inside.
 fn conquer(w: &mut World<'_>, id: BuildingId, hit: Hit) {
     let Some(b) = w.s.buildings.get_mut(id) else { return };
-    let (at, loser, garrison) = (b.pos, b.player, garrison(b));
+    let (at, loser) = (b.pos, b.player);
     // before the land changes hands: buildings of the loser are destroyed
     b.player = hit.player;
-    let Part::Tower(t) = &mut b.part else { return };
+    let mended = part_of_door(w.s, id, MENDED);
+    let Some((t, garrison)) = with_garrison(w.s, id) else { return };
     let coming: Vec<MovableId> = t.places.iter().filter_map(|p| p.soldier()).collect();
     t.places.fill(Place::Empty);
     t.leaving.clear();
-    t.door = MENDED_DOOR;
+    t.door = mended;
     let wish = Wish::Class(SoldierClass::Infantry);
     t.want(garrison, wish);
     let holds_land = t.holds_land;
@@ -538,7 +553,7 @@ impl<'a> Reader<'a> {
     pub fn garrison(self, id: BuildingId, class: SoldierClass) -> Garrison {
         let mut result = Garrison::default();
         let Some((b, t)) = tower(self.s, id) else { return result };
-        for (place, _) in t.places.iter().zip(garrison(b)).filter(|(_, g)| g.class == class) {
+        for (place, _) in t.places.iter().zip(garrison(self.s, b)).filter(|(_, g)| g.class == class) {
             result.places += 1;
             match place {
                 Place::Empty => {}
@@ -555,7 +570,7 @@ impl<'a> Reader<'a> {
         let Some((b, _)) = tower(self.s, id) else { return 0 };
         let door = b.door();
         let is_near = |m: &&crate::movable::Movable| {
-            m.player == b.player && m.kind.arm() == Some(arm) && m.pos.distance(door) <= CALL_RADIUS
+            m.player == b.player && m.kind.arm() == Some(arm) && m.pos.distance(door) <= self.s.numbers.call_radius
         };
         self.s.movables.iter().filter(is_near).filter(|m| soldier::is_free(self.s, m.id)).count()
     }

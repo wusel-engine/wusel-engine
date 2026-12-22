@@ -40,20 +40,21 @@ const FIRE_RADIUS: i32 = 6;
 const MUD_RADIUS: i32 = 3;
 
 /// How long a thing stays in each stage, in seconds.
-struct Growth {
-    grow: u32,
+pub(crate) struct Growth {
+    pub(crate) grow: u32,
     /// Ripe until it dies by itself; 0: for ever.
     ripe: u32,
     /// Dead until it is gone.
     dead: u32,
 }
 
-const TREE: Growth = Growth { grow: 420, ripe: 0, dead: 120 };
-const CORN: Growth = Growth { grow: 600, ripe: 180, dead: 120 };
-const WINE: Growth = Growth { grow: 540, ripe: 180, dead: 120 };
-const RICE: Growth = Growth { grow: 660, ripe: 180, dead: 120 };
+// how long things usually grow; a game passes its own times to `plant`
+pub(crate) const TREE: Growth = Growth { grow: 420, ripe: 0, dead: 120 };
+pub(crate) const CORN: Growth = Growth { grow: 600, ripe: 180, dead: 120 };
+pub(crate) const WINE: Growth = Growth { grow: 540, ripe: 180, dead: 120 };
+pub(crate) const RICE: Growth = Growth { grow: 660, ripe: 180, dead: 120 };
 const STONE_REST: u32 = 400;
-const HIVE_EMPTY: (i32, i32) = (90, 180);
+pub(crate) const HIVE_EMPTY: (i32, i32) = (90, 180);
 const HIVE_FILLING: (i32, i32) = (110, 180);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

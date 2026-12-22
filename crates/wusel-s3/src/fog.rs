@@ -140,11 +140,11 @@ impl World<'_> {
         let mut circles: Vec<Circle> = Vec::new();
         for id in self.s.buildings.ids::<BuildingId>() {
             let Some(b) = self.s.buildings.get(id).filter(|b| self.same_team(b.player, player)) else { continue };
-            circles.push(Circle::new(b.pos, b.view_distance()));
+            circles.push(Circle::new(b.pos, b.view_distance(&self.s.numbers)));
         }
         let on_map = self.s.movables.iter().filter(|m| m.aboard.is_none());
         let movables = on_map.filter(|m| self.same_team(m.player, player));
-        circles.extend(movables.map(|m| Circle::new(m.pos, m.kind.view_distance())));
+        circles.extend(movables.map(|m| Circle::new(m.pos, self.s.numbers.person(m.kind).sight)));
         let eyes = || self.s.fog.eyes.iter().filter(|e| self.same_team(e.player, player));
         circles.extend(eyes().filter_map(|e| e.circle));
         let sees_all = eyes().any(|e| e.circle.is_none());

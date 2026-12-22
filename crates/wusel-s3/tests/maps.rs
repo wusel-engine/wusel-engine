@@ -361,7 +361,7 @@ fn goods_travel_by_ship() {
     }
     act(s, Command::OrderShip { building: yard, ship: MovableKind::CargoShip });
     let ship = |s: &State| s.movables.iter().find(|m| m.kind == MovableKind::CargoShip).map(|m| m.id);
-    assert!(minutes(s, 5, |s| s.buildings.get(yard).unwrap().ship_site().is_some()), "nobody works at the ship");
+    assert!(minutes(s, 5, |s| s.buildings.get(yard).unwrap().ship_site(s.numbers()).is_some()), "nobody works at the ship");
     assert!(minutes(s, 20, |s| ship(s).is_some()), "the ship is not ready");
     println!("ship after {} s", s.now / 1000);
     s.with(|w| assert!(w.dock_site(harbor, w.s.buildings.get(harbor).unwrap().dock().unwrap().at).is_none()));

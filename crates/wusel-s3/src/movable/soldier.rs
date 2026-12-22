@@ -17,21 +17,15 @@ use crate::building::tower;
 use crate::geo::{Dir, Pos};
 use crate::ground::Standing;
 use crate::kinds::{Action, Arm};
-use crate::magic::Influence;
+use crate::magic::{Influence, Spell};
+use crate::numbers::Person;
 use crate::path::Path;
 use crate::state::{State, World};
-use crate::war::{Hit, Look, SIGHT, TOWER_SIGHT, Target};
+use crate::war::{Hit, Look, Target};
 use serde::{Deserialize, Serialize};
 
-/// Bowmen cannot shoot at anybody closer than this.
-const TOO_CLOSE: i32 = 7;
-const BOWMAN_REACH: i32 = 15;
-const BOWMAN_REACH_FROM_TOWER: i32 = 25;
-const PIKEMAN_REACH: i32 = 2;
-/// Of foot soldiers at the door of their tower.
+/// Foot soldiers at the door of their tower hit at least so far.
 const REACH_AT_DOOR: i32 = 2;
-const STRIKE_TIME: u32 = 1000;
-const SHOT_TIME: u32 = 1200;
 /// Who follows an enemy looks around again after so many steps.
 const FOLLOW: i32 = 2;
 
@@ -301,7 +295,7 @@ fn shoot_from_tower() -> Guard {
                 seq(vec![
                     act(|w, id| {
                         // somebody may still come closer
-                        let look = Look { min: 0, max: TOWER_SIGHT, ..look(w, id) };
+                        let look = Look { min: 0, max: w.s.numbers.tower_sight, ..look(w, id) };
                         let alert = w.nearest_enemy(look).is_some();
                         soldier_mut(w, id).alert = alert;
                     }),
@@ -318,6 +312,11 @@ fn shoot_from_tower() -> Guard {
 
 fn is_bowman(w: &World, id: MovableId) -> bool {
     me(w, id).kind.arm() == Some(Arm::Bowman)
+}
+
+/// The numbers of a soldier's kind.
+fn numbers<'a>(w: &'a World<'_>, id: MovableId) -> &'a Person {
+    w.s.numbers.person(me(w, id).kind)
 }
 
 /// Tells a soldier to look around for enemies.
@@ -338,13 +337,13 @@ fn look(w: &World, id: MovableId) -> Look {
     };
     let at_door = is_at_door(w, id);
     let max = match (bowman, at_door || s.stands) {
-        (true, true) => BOWMAN_REACH,
-        (true, false) if is_inside(w, id) => BOWMAN_REACH_FROM_TOWER,
-        (true, false) => SIGHT,
+        (true, true) => numbers(w, id).range,
+        (true, false) if is_inside(w, id) => numbers(w, id).range_tower,
+        (true, false) => w.s.numbers.soldier_sight,
         (false, true) => reach(w, id, false),
-        (false, false) => TOWER_SIGHT,
+        (false, false) => w.s.numbers.tower_sight,
     };
-    let min = if bowman { TOO_CLOSE } else { 0 };
+    let min = if bowman { numbers(w, id).range_min } else { 0 };
     Look { player: m.player, from, min, max, bowman, towers: !at_door }
 }
 
@@ -359,16 +358,16 @@ fn too_close(w: &mut World, id: MovableId) -> Option<Pos> {
     if !is_bowman(w, id) {
         return None;
     }
-    let look = Look { min: 0, max: TOO_CLOSE, ..look(w, id) };
+    let look = Look { min: 0, max: numbers(w, id).range_min, ..look(w, id) };
     let enemy = w.nearest_enemy(look)?;
     w.place_of(enemy, look.player)
 }
 
 /// How far a foot soldier can hit.
 fn reach(w: &World, id: MovableId, is_tower: bool) -> i32 {
-    match me(w, id).kind.arm() {
-        _ if is_at_door(w, id) => REACH_AT_DOOR,
-        Some(Arm::Pikeman) if !is_tower => PIKEMAN_REACH,
+    match numbers(w, id).range {
+        range if is_at_door(w, id) => range.max(REACH_AT_DOOR),
+        range if !is_tower => range,
         _ => 1,
     }
 }
@@ -382,8 +381,9 @@ fn can_hit(w: &World, id: MovableId) -> bool {
     let Some(place) = enemy_place(w, id) else { return false };
     let distance = me(w, id).pos.distance(place);
     if is_bowman(w, id) {
-        let farthest = if is_inside(w, id) { BOWMAN_REACH_FROM_TOWER } else { BOWMAN_REACH };
-        return (TOO_CLOSE..=farthest).contains(&distance);
+        let numbers = numbers(w, id);
+        let farthest = if is_inside(w, id) { numbers.range_tower } else { numbers.range };
+        return (numbers.range_min..=farthest).contains(&distance);
     }
     distance <= reach(w, id, matches!(soldier(w, id).enemy, Some(Target::Tower(_))))
 }
@@ -395,12 +395,11 @@ fn hit_of(w: &World, id: MovableId) -> Hit {
 
 fn attack() -> Node {
     let strike_time = |w: &mut World, id: MovableId| {
-        let m = me(w, id);
-        match m.kind.arm() {
-            Some(Arm::Bowman) => SHOT_TIME,
-            _ if m.influences.has(Influence::Motivated, w.s.now) => STRIKE_TIME / 2,
-            _ => STRIKE_TIME,
+        let time = numbers(w, id).attack_time;
+        if !is_bowman(w, id) && me(w, id).influences.has(Influence::Motivated, w.s.now) {
+            return time * w.s.numbers.spell(Spell::MotivateSwordsman).attack_time / 100;
         }
+        time
     };
     seq(vec![
         test(|w, id| can_hit(w, id)),
@@ -443,7 +442,7 @@ fn fight() -> Guard {
             seq(vec![
                 test(|w, id| !soldier(w, id).stands && too_close(w, id).is_some()),
                 anyway(step_if_open(|w, id| {
-                    let look = Look { min: 0, max: TOO_CLOSE, ..look(w, id) };
+                    let look = Look { min: 0, max: numbers(w, id).range_min, ..look(w, id) };
                     let enemy = w.nearest_enemy(look).and_then(|e| w.place_of(e, look.player));
                     let pos = me(w, id).pos;
                     enemy.map_or(me(w, id).dir, |p| Dir::towards(p, pos))
@@ -452,7 +451,7 @@ fn fight() -> Guard {
             // whoever stands waits until they come closer
             seq(vec![
                 test(|w, id| {
-                    let look = Look { min: 0, max: SIGHT, towers: false, ..look(w, id) };
+                    let look = Look { min: 0, max: w.s.numbers.soldier_sight, towers: false, ..look(w, id) };
                     soldier(w, id).stands && w.nearest_enemy(look).is_some()
                 }),
                 sleep(200),

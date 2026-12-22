@@ -365,7 +365,7 @@ impl Eyes {
             let at = names::point(b.pos);
             let known = land.fog(at.x as i32, at.y as i32) > UNEXPLORED;
             if sees(at.x, at.y) || all && known {
-                self.known.insert(b.id.0, still(b));
+                self.known.insert(b.id.0, still(state, b));
             }
         }
     }
@@ -481,7 +481,7 @@ impl Eyes {
                     scene.docks.push(DockView { x: p.x, y: p.y, player: b.player });
                 }
             }
-            if let Some(site) = b.ship_site() {
+            if let Some(site) = b.ship_site(state.numbers()) {
                 let p = names::point(site.at);
                 scene.ship_sites.push(ShipSiteView {
                     x: p.x,
@@ -513,7 +513,7 @@ impl Eyes {
             if !visible.contains(at.x as i32, at.y as i32) || scene.land.fog(at.x as i32, at.y as i32) < VISIBLE {
                 continue;
             }
-            let mut view = still(b);
+            let mut view = still(state, b);
             view.selected = selection.has_building(b.id);
             let data = b.data();
             if matches!(b.phase, Phase::Placed | Phase::Levelling) {
@@ -591,7 +591,7 @@ impl Eyes {
             view.progress = progress(m, now);
             view.right_step = m.right_step;
             view.selected = selected;
-            view.health = health(m);
+            view.health = health(state, m);
             let time = state.now;
             for (influence, spell) in Influence::ALL.into_iter().zip(Spell::ALL) {
                 if m.influences.has(influence, time) {
@@ -619,7 +619,7 @@ impl Eyes {
             scene.settlers.push(SettlerView::new(id, at.x, at.y, kind, shown::People::Roman, m.player));
         }
         for b in state.buildings.iter().filter(|b| self.sees(b.pos)) {
-            scene.buildings.push(still(b));
+            scene.buildings.push(still(state, b));
         }
         let hidden = self.known.values().filter(|b| land.fog(b.x as i32, b.y as i32) == EXPLORED);
         scene.buildings.extend(hidden.cloned());
@@ -637,17 +637,17 @@ fn covers(outer: &Visible, inner: &Visible) -> bool {
 }
 
 /// A building as far as it does not move.
-fn still(b: &Building) -> BuildingView {
+fn still(state: &State, b: &Building) -> BuildingView {
     let at = names::point(b.pos);
     let mut view = BuildingView::new(b.id.0, at.x, at.y, names::building(b.kind), names::people(b.people), b.player);
-    view.progress = b.progress() as f32 / 1000.0;
+    view.progress = b.progress(state.numbers()) as f32 / 1000.0;
     view.working = b.busy;
     view.flag = b.is_occupied();
     view
 }
 
-pub fn health(m: &Movable) -> f32 {
-    (m.health.max(0) as f32 / m.kind.health().max(HEALTH_UNIT) as f32).min(1.0)
+pub fn health(state: &State, m: &Movable) -> f32 {
+    (m.health.max(0) as f32 / state.numbers().person(m.kind).health.max(HEALTH_UNIT) as f32).min(1.0)
 }
 
 fn progress(m: &Movable, now: Now) -> f32 {
@@ -671,7 +671,7 @@ fn ship(state: &State, m: &Movable, people: shown::People, selected: bool, now: 
         passengers: passengers.filter_map(|&id| kind(id)).take(7).collect(),
         cargo: transport.map_or(Vec::new(), |t| t.cargo.iter().map(|&(g, n)| (names::good(g), n)).collect()),
         selected,
-        health: health(m),
+        health: health(state, m),
     }
 }
 

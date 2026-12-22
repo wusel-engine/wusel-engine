@@ -58,7 +58,7 @@ pub(super) fn tree() -> Node {
                                     test(|w, id| state(w, id).target == Some(me(w, id).pos)),
                                     go_to(|w, id| state(w, id).target),
                                 ]),
-                                play(Action::Action1, 1000),
+                                play_for(Action::Action1, |w, _| w.s.numbers.digger_time),
                                 act(level),
                             ]),
                         ),

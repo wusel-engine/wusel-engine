@@ -15,7 +15,7 @@ fn look<T>(s: &State, f: impl FnOnce(crate::read::Reader<'_>) -> T) -> T {
 
 #[test]
 fn looking_and_ruling_say_the_same() {
-    let mut s = varied_land(3);
+    let mut s = varied_land(3, &Changes::default());
     let start = s.players[0].start;
     let ask = |s: &State| -> Vec<Option<u8>> {
         look(s, |r| rings(start, 0, 20).map(|p| r.site_effort(0, BuildingKind::Farm, p)).collect())

@@ -72,7 +72,7 @@ impl<'a> Reader<'a> {
         });
         let work_places = Goal::of(kind).map_or(0, |goal| {
             let who = Walker { pos: at.plus(data.door), player, own_ground: true, ship: false };
-            let around = rings(at.plus(data.work_center), 0, data.work_radius - 1);
+            let around = rings(at.plus(data.work_center), 0, self.s.numbers.house(kind).radius - 1);
             around.filter(|&p| self.fits(goal, p, who)).count() as u32
         });
         Some(Site { at, effort, work_places, resources })

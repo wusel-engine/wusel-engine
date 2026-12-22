@@ -20,10 +20,12 @@ use crate::ground::{Ground, Standing};
 use crate::kinds::{Arm, BuildingKind, Good, Landscape, MovableKind, People, Resource};
 use crate::land::{S3Ground, Tile};
 use crate::player::{MAX_PLAYERS, Player};
+use crate::numbers::Start;
 use crate::state::{Options, State, World};
 use std::collections::{BTreeMap, BTreeSet};
 use wusel_formats_s3::map::types::{self, MapObject};
 use wusel_formats_s3::map::{MapFile, StartGoods, TeamSetup};
+use wusel_stats::Changes;
 
 /// Who sits on a place of the map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +46,9 @@ pub struct Setup {
     /// Play the mission of the map, if it is one. Without it the last team
     /// wins.
     pub mission: bool,
+    /// The numbers of buildings and units that differ from the usual ones; see
+    /// [`crate::numbers::stats`].
+    pub numbers: Changes,
 }
 
 impl Setup {
@@ -108,6 +113,7 @@ pub type LeftOut = Vec<(&'static str, Pos)>;
 pub fn start(map: &MapFile, setup: &Setup) -> Result<(State, LeftOut), wusel_formats_s3::Error> {
     let (ground, mut left_out) = land(map, setup)?;
     let mut state = State::new(ground, players(map, setup)?, setup.options, setup.seed);
+    state.set_numbers(&setup.numbers);
     let placed = state.with(|w| populate(w, map, setup)).unwrap_or(Ok(Vec::new()))?;
     left_out.extend(placed);
     Ok((state, left_out))
@@ -325,8 +331,9 @@ fn place_movable(w: &mut World<'_>, player: u8, kind: MovableKind, p: Pos) -> bo
     is_free
 }
 
-/// Goods and people of a player who begins with nothing but a tower.
-fn start_goods(goods: StartGoods) -> (&'static [(Good, u8)], &'static [(MovableKind, u8)]) {
+/// Goods and people of a player who begins with nothing but a tower, as usual. A
+/// game has its own list: [`crate::numbers::Numbers::start`].
+pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static [(MovableKind, u8)]) {
     use Good::*;
     use MovableKind::{Bearer, Bowman1, Donkey, Miner, Pikeman1, Smith, Swordsman1};
     match goods {
@@ -369,14 +376,14 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
     if let Some(id) = place_building(w, player, BuildingKind::Tower, start, &mut left_out) {
         man_tower(w, id, &[], &mut left_out);
     }
-    let (goods, people) = start_goods(goods);
+    let Start { goods, people } = w.s.numbers.start(goods).clone();
     let mut places = spiral().map(|o| start.plus(o));
     let mut free = |w: &World<'_>| {
         places.find(|&p| {
             !w.g.is_blocked(p) && !w.g.is_protected(p) && w.g.inside(p) && w.g.standing(p) == Standing::Nobody
         })
     };
-    for &(good, amount) in goods {
+    for (good, amount) in goods {
         let done = free(w).is_some_and(|p| place_goods(w, p, good, amount));
         if !done {
             left_out.push((good.name(), start));

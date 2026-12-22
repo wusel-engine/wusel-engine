@@ -62,23 +62,31 @@
 //! # For a renderer
 //!
 //! * [`movable::Movable`]: `pos`, `comes_from()`, `target()`, `dir`, `action`,
-//!   `progress()`, `carries`, `health` of `kind.health()`, `influences`
+//!   `progress()`, `carries`, `health` of `numbers().person(kind).health`, `influences`
 //!   (spells that act on somebody). Draw it only if it is `visible` and not
 //!   `aboard`. `transport()`: cargo and passengers of donkeys, cargo ships and
 //!   ferries, and where they go.
-//! * [`building::Building`]: `phase`, `progress()`, `busy`, `is_occupied()`,
+//! * [`building::Building`]: `phase`, `progress(numbers)`, `busy`, `is_occupied()`,
 //!   `animals()`, `dock()` with the tiles of its pier, and `ship_site()`: the
 //!   ship a dockyard builds, with its place, direction and progress. While a
 //!   smelter is `busy`, the metal glows at
 //!   [`data::BuildingData::molten_metal`]. Bowmen on a tower are movables that
 //!   are not `visible`: `Tower::places` says who is at which place of
-//!   [`data::BuildingData::garrison`].
+//!   [`numbers::Numbers::garrison`].
 //! * [`war::War::arrows`]: arrows in flight, with `progress(now)`.
 //! * [`objects::Objects`]: goods, signs, and effects that end by themselves:
 //!   dust, ghosts of the dead, arrows in the ground, spells with
 //!   [`magic::Spell::animation`] and [`magic::Spell::sound`].
 //! * [`land::S3Ground`], [`fog`], and [`notify::Notice`] for sounds that do not
 //!   follow from an animation.
+//!
+//! # Numbers people can change
+//!
+//! What a building costs, how long somebody works, what a swordsman endures: a
+//! game has all such numbers in one table, [`state::State::numbers`], and
+//! begins with the changes in [`load::Setup::numbers`]. [`numbers::stats`]
+//! lists them. What [`data`] and [`kinds`] say about the same things are the
+//! usual numbers: good for a picture in a menu, wrong for a running game.
 //!
 //! # For an interface
 //!
@@ -266,7 +274,7 @@
 //! | soldiers | can be told to stand, and have waypoints | neither |
 //! | fear (the spell Defeatism) | weakens soldiers who are away from the land of friends | those who are on it |
 //! | summoned forest | also on foreign land | only on the own |
-//! | ships | cost and carry what the manual says for each people ([`building::dockyard::ship_cost`], [`building::trade::ship_load`], [`movable::ferry::seats`]) | the numbers of the Romans for everybody |
+//! | ships | cost and carry what the manual says for each people ([`numbers::Numbers`]) | the numbers of the Romans for everybody |
 //!
 //! JSettlers notes that it is not sure of these, and neither are we: a request
 //! whose priority changes goes to the front of the queue (perhaps it should be
@@ -412,6 +420,7 @@ pub mod load;
 pub mod magic;
 pub mod movable;
 pub mod notify;
+pub mod numbers;
 pub mod objects;
 pub mod opening;
 pub mod path;

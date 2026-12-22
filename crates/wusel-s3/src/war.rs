@@ -17,7 +17,7 @@ use crate::arena::{BuildingId, Key, MovableId, Slots};
 use crate::building::tower;
 use crate::geo::{Dir, Pos, rings};
 use crate::kinds::{Arm, Good, HEALTH_UNIT, MovableKind, People};
-use crate::magic::Influence;
+use crate::magic::{Influence, Spell};
 use crate::movable::route::Route;
 use crate::movable::{Movable, cargo, soldier, units};
 use crate::notify::Notice;
@@ -27,17 +27,8 @@ use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
 
-/// Soldiers see enemies up to here.
-pub const SIGHT: i32 = 30;
-/// Doors of towers are seen up to here, and by foot soldiers also everybody
-/// else.
-pub const TOWER_SIGHT: i32 = 40;
-/// Flight time of an arrow for each tile, in milliseconds.
-const ARROW_TIME: i64 = 11;
 /// An arrow that hit nobody lies around for one to two of these.
 const ARROW_REST: u32 = 60_000;
-/// Strength on the own land is never below this, in thousandths.
-const HOME_STRENGTH: i32 = 1000;
 
 /// Somebody or something a soldier can attack.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -144,7 +135,7 @@ impl<'a> Reader<'a> {
         // log2(moral + start) / 9
         let sum = moral.min(1_000_000) * 100 + START[players - 1];
         let abroad = log2_of_hundredths(sum) * 1000 / (9 * 4096);
-        if on_own_land { abroad.max(HOME_STRENGTH) } else { abroad }
+        if on_own_land { abroad.max(10 * self.s.numbers.home_strength) } else { abroad }
     }
 
     /// The strength of one hit of a soldier here and now, in [`HEALTH_UNIT`]s.
@@ -152,19 +143,22 @@ impl<'a> Reader<'a> {
         let now = self.s.now;
         let owner = self.g.owner(m.pos);
         let friendly = owner.is_some_and(|o| self.same_team(o, m.player));
-        let mut strength = m.kind.strength() * self.combat_strength(m.player, owner == Some(m.player));
+        let numbers = &self.s.numbers;
+        let percent = |spell: Spell| numbers.spell(spell).percent as i64;
+        let strength = numbers.person(m.kind).damage as i64;
+        let mut strength = strength * self.combat_strength(m.player, owner == Some(m.player)) as i64;
         // both work only away from the land of friends: one protects the land
         // of those who cast it, the other makes up for being far from home
         if !friendly && m.influences.has(Influence::Defeatism, now) {
-            strength /= 2;
+            strength = strength * percent(Spell::Defeatism) / 100;
         }
         if !friendly && m.influences.has(Influence::Morale, now) {
-            strength *= 2;
+            strength = strength * percent(Spell::IncreaseMorale) / 100;
         }
         if m.influences.has(Influence::Motivated, now) {
-            strength = strength * 133 / 100;
+            strength = strength * percent(Spell::MotivateSwordsman) / 100;
         }
-        strength
+        strength.min(i32::MAX as i64) as i32
     }
 }
 
@@ -182,7 +176,7 @@ impl World<'_> {
         let (at, player, kind) = (m.pos, m.player, m.kind);
         // whoever walks comes into view at the edge
         let ring = |sight: i32| if appears { (1, sight) } else { (sight - 1, sight - 1) };
-        let (min, max) = ring(SIGHT);
+        let (min, max) = ring(self.s.numbers.soldier_sight);
         let mut found = false;
         for p in rings(at, min, max) {
             let Some(enemy) = self.enemy_at(p, player).map(|m| m.id) else { continue };
@@ -191,7 +185,7 @@ impl World<'_> {
                 soldier::alert(self, id);
             }
         }
-        let (min, max) = ring(TOWER_SIGHT);
+        let (min, max) = ring(self.s.numbers.tower_sight);
         let in_view = |p: Pos| (min..=max).contains(&p.distance(at));
         let is_enemy_tower = |&(door, tower): &(Pos, BuildingId)| {
             in_view(door) && self.s.buildings.get(tower).is_some_and(|b| !self.same_team(b.player, player))
@@ -260,9 +254,10 @@ impl World<'_> {
         }
         let now = self.s.now;
         let team = self.s.players.get(hit.player as usize).map_or(0, |p| p.team);
+        let shield = self.s.numbers.spell(Spell::Shield).percent as i32;
         let Some(m) = self.s.movables.get_mut(id) else { return };
         let shielded = m.influences.has(Influence::Shielded, now);
-        let strength = if shielded { hit.strength / 100 * 66 } else { hit.strength };
+        let strength = if shielded { hit.strength / 100 * shield } else { hit.strength };
         m.health = m.health.saturating_sub(strength);
         let (player, dead) = (m.player, m.health <= 0);
         units::was_hit(m, team);
@@ -280,8 +275,10 @@ impl World<'_> {
     /// Shoots an arrow at a place. Whoever stands there when it arrives is
     /// hit, whether friend or enemy.
     pub(crate) fn shoot(&mut self, to: Pos, hit: Hit) {
-        // √ of 11² times the square of the distance
-        let time = crate::geo::isqrt(ARROW_TIME * ARROW_TIME * hit.from.square(to) as i64) as u32;
+        // the root of the square of the time for a tile times the square of the
+        // distance
+        let tile = self.s.numbers.arrow_time as i64;
+        let time = crate::geo::isqrt(tile * tile * hit.from.square(to) as i64) as u32;
         let now = self.s.now;
         let arrow = Arrow {
             player: hit.player,
@@ -308,8 +305,9 @@ impl World<'_> {
 
     /// Makes somebody healthy again.
     pub(crate) fn heal(&mut self, id: MovableId) {
+        let Some(health) = self.s.movables.get(id).map(|m| self.s.numbers.person(m.kind).health) else { return };
         if let Some(m) = self.s.movables.get_mut(id) {
-            m.health = m.kind.health();
+            m.health = health;
             units::was_healed(m);
         }
     }

@@ -8,6 +8,7 @@
 //! from foreign land.
 
 use super::tree::*;
+use super::worker::{pieces_in, pieces_out};
 use super::{Movable, me, me_mut};
 use crate::arena::MovableId;
 use crate::geo::{Dir, Pos, grid_distance};
@@ -103,7 +104,9 @@ pub fn take_what(
             let pos = me(w, id).pos;
             let good = good(w, id);
             if from_stack && let Some(good) = good {
-                w.take_good(pos, good);
+                for _ in 0..pieces_in(w, id, good) {
+                    w.take_good(pos, good);
+                }
             }
             me_mut(w, id).carries = good;
         })),
@@ -117,6 +120,11 @@ pub fn put_down(good: Good) -> Node {
         m.carries = None;
         let pos = m.pos;
         w.drop_good(pos, good);
+        for _ in 1..pieces_out(w, id) {
+            if !w.drop_good(pos, good) {
+                w.drop_good_near(pos, good);
+            }
+        }
     }))
 }
 
@@ -219,6 +227,10 @@ fn clear_way(w: W, id: MovableId) -> Status {
             2 => {
                 if let Standing::Own(other) = standing {
                     w.push(other, id, pos);
+                    // it may have been an enemy who struck in this moment
+                    if w.s.movables.get(id).is_none() {
+                        return Status::Failed;
+                    }
                 }
             }
             _ => {}
@@ -278,7 +290,7 @@ fn single_step(to: impl Fn(&World, MovableId) -> Option<Pos> + Send + Sync + 'st
             w.stand(id, to, false);
             true
         }),
-        play_for(Action::Walking, |w, id| me(w, id).kind.step_time()),
+        play_for(Action::Walking, |w, id| w.s.numbers.person(me(w, id).kind).step),
     ])
 }
 

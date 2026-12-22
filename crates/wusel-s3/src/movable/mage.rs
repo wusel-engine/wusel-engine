@@ -15,11 +15,8 @@ use crate::arena::MovableId;
 use crate::geo::{Pos, rings};
 use crate::kinds::Action;
 use crate::magic::Spell;
-use crate::spells::REACH;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
-
-const CAST_TIME: u32 = 1000;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mage {
@@ -56,12 +53,12 @@ pub(crate) fn send_to_cast(w: &mut World<'_>, id: MovableId, spell: Spell, at: P
 fn is_too_far(w: &World, id: MovableId) -> bool {
     let unit = state(w, id);
     let needs_presence = unit.mage.spell.is_some_and(|s| s.needs_presence());
-    needs_presence && unit.goes_to.is_some_and(|to| to.distance(me(w, id).pos) > REACH)
+    needs_presence && unit.goes_to.is_some_and(|to| to.distance(me(w, id).pos) > w.s.numbers.mage_range)
 }
 
 fn can_pay(w: &World, id: MovableId) -> bool {
     let mana = &w.s.players[me(w, id).player as usize].mana;
-    state(w, id).mage.spell.is_some_and(|s| mana.can_pay(s))
+    state(w, id).mage.spell.is_some_and(|s| mana.can_pay(s, &w.s.numbers))
 }
 
 /// The nearest place to the target where a priest can stand: moor, snow and
@@ -69,7 +66,7 @@ fn can_pay(w: &World, id: MovableId) -> bool {
 fn place_to_cast(w: &World, id: MovableId) -> Option<Pos> {
     let who = me(w, id).walker();
     let can_stand = |p: &Pos| !who.is_blocked(&*w.g, *p) && w.g.connected(who.pos, *p, false);
-    rings(state(w, id).goes_to?, 0, REACH).find(can_stand)
+    rings(state(w, id).goes_to?, 0, w.s.numbers.mage_range).find(can_stand)
 }
 
 fn cast_spell() -> Guard {
@@ -80,7 +77,7 @@ fn cast_spell() -> Guard {
                 test(|w, id| is_too_far(w, id)),
                 go_to_while(place_to_cast, |w, id| is_too_far(w, id) && can_pay(w, id)),
             ])),
-            anyway(seq(vec![test(cast), play(Action::Action1, CAST_TIME)])),
+            anyway(seq(vec![test(cast), play_for(Action::Action1, |w, _| w.s.numbers.mage_time)])),
             act(|w, id| {
                 state_mut(w, id).mage.spell = None;
                 units::next_waypoint(w, id);

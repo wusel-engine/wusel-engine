@@ -139,7 +139,7 @@ impl Selection {
 
     /// Only the wounded ones stay selected, if there are any.
     pub fn choose_wounded(&mut self, state: &State) {
-        let wounded = |id: &MovableId| state.movables.get(*id).is_some_and(|m| m.is_wounded());
+        let wounded = |id: &MovableId| state.movables.get(*id).is_some_and(|m| m.is_wounded(state.numbers()));
         let ids: Vec<MovableId> = self.movables.iter().copied().filter(wounded).collect();
         if !ids.is_empty() {
             self.choose(state, ids, false);

@@ -17,7 +17,7 @@ pub enum Idle {
     /// Nobody took up the work yet. `tool`: there is none of this tool, so
     /// nobody can.
     NoWorker { worker: MovableKind, tool: Option<Good> },
-    /// Nothing of these goods is there; all of them are needed.
+    /// Too little of these goods is there; all of them are needed.
     NoGoods(Vec<Good>),
     /// The miner needs one of these.
     Hungry(Vec<Good>),
@@ -60,10 +60,14 @@ impl<'a> Reader<'a> {
     fn what_is_missing(self, b: &Building) -> Option<Idle> {
         let data = b.data();
         let missing = |stack: &crate::data::GoodStack| {
-            stack.good.filter(|&good| !self.has_good(b.pos.plus(stack.at), good))
+            stack.good.filter(|&good| {
+                let there = self.stacks_at(b.pos.plus(stack.at)).filter(|s| s.0 == good).map(|s| s.1).max();
+                there.unwrap_or(0) < self.s.numbers.input(b.kind, good)
+            })
         };
         let missing: Vec<Good> = data.wants.iter().filter_map(missing).collect();
-        let full = |at: Pos| !self.has_room(at);
+        let pieces = self.s.numbers.house(b.kind).output.max(1);
+        let full = |at: Pos| self.room(at) < pieces;
         if let Part::Mine(_) = b.part {
             let product = data.gives.iter().find(|s| full(b.pos.plus(s.at))).and_then(|s| s.good);
             return Some(match product {
@@ -73,8 +77,8 @@ impl<'a> Reader<'a> {
         }
         // a pig that is ready needs only room, no food
         let is_ready = b.kind != BuildingKind::PigFarm || farm::grown_pig(self.s, b.id).is_some();
-        let full = data.gives.iter().find(|s| full(b.pos.plus(s.at))).and_then(|s| s.good);
-        Some(match (full, b.kind) {
+        let gives = data.gives.iter().find(|s| full(b.pos.plus(s.at))).and_then(|s| s.good);
+        Some(match (gives, b.kind) {
             (Some(product), _) if is_ready => Idle::NoRoom(product),
             _ if !missing.is_empty() => Idle::NoGoods(missing),
             (_, BuildingKind::PigFarm | BuildingKind::DonkeyFarm) => Idle::Growing,
@@ -82,7 +86,7 @@ impl<'a> Reader<'a> {
             (_, BuildingKind::Toolsmith | BuildingKind::Weaponsmith) => {
                 // they put everything down at one place
                 let drop = b.pos.plus(data.smith_drop);
-                let product = self.stacks_at(drop).next().filter(|_| !self.has_room(drop));
+                let product = self.stacks_at(drop).next().filter(|_| full(drop));
                 product.map_or(Idle::NoOrders, |p| Idle::NoRoom(p.0))
             }
             _ => Idle::NothingFound,

@@ -24,6 +24,7 @@ use crate::ground::Crop;
 use crate::kinds::Action::{Action1, Action2, Action3};
 use crate::kinds::{Good, MovableKind, Resource};
 use crate::notify::{Notice, Sound};
+use crate::numbers::{CUTTING_STROKES, FELLING_STROKES, House, SAWING_STROKES};
 use crate::search::Goal;
 use crate::state::World;
 
@@ -65,31 +66,33 @@ pub(super) fn trip(steps: Vec<Node>) -> Node {
     seq(vec![show(), anyway(seq(steps)), enter_home()])
 }
 
-fn swing(times_: u32, time: u32) -> Node {
-    times(times_, play(Action1, time))
+fn swing(strokes: u32, time: fn(&House) -> u32) -> Node {
+    times(strokes, play_for(Action1, time_of(time)))
 }
 
 fn forester() -> Node {
     let goal = Goal::Plant(Crop::Tree);
     seq(vec![
-        sleep(4000),
+        rest(),
         hold(Some(Good::Tree)),
         wait_until(vec![may_work(), search(Choice::Any, goal)]),
-        trip(vec![follow_path(), look(NorthWest), play(Action1, 3000), hold(None), fulfil(goal)]),
+        trip(vec![follow_path(), look(NorthWest), play_for(Action1, time_of(|h| h.time)), hold(None), fulfil(goal)]),
     ])
 }
 
 fn lumberjack() -> Node {
+    // half of the strokes for the tree, the rest for its branches
+    let swing = |strokes| swing(strokes, |h| h.time / FELLING_STROKES);
     let goal = Goal::Harvest(Crop::Tree);
     seq(vec![
-        sleep(3000),
+        rest(),
         wait_until(vec![may_work(), has_room(Good::Trunk), search(Choice::Nearest, goal)]),
         trip(vec![
             mark_target(seq(vec![
                 follow_path(),
                 select(vec![
-                    seq(vec![step_to(East), look(NorthWest), swing(6, 1000), step_to(West)]),
-                    seq(vec![look(NorthWest), swing(6, 1000)]),
+                    seq(vec![step_to(East), look(NorthWest), swing(6), step_to(West)]),
+                    seq(vec![look(NorthWest), swing(6)]),
                 ]),
             ])),
             fulfil(goal),
@@ -98,10 +101,10 @@ fn lumberjack() -> Node {
                 step_to(SouthEast),
                 step_to(NorthEast),
                 look(NorthWest),
-                swing(3, 1000),
+                swing(3),
                 step_to(NorthEast),
                 look(NorthWest),
-                swing(3, 1000),
+                swing(3),
                 step_to(SouthWest),
                 look(NorthWest),
                 take(Good::Trunk, false),
@@ -114,13 +117,13 @@ fn lumberjack() -> Node {
 
 fn waterworker() -> Node {
     seq(vec![
-        sleep(3000),
+        rest(),
         wait_until(vec![may_work(), has_room(Good::Water), search(Choice::Any, Goal::River)]),
         hold(Some(Good::EmptyBucket)),
         trip(vec![
             follow_path(),
             look_at(Goal::River),
-            play(Action1, 1000),
+            play_for(Action1, time_of(|h| h.time)),
             hold(Some(Good::Water)),
             bring_out(Good::Water, None),
         ]),
@@ -133,13 +136,13 @@ fn look_at(goal: Goal) -> Node {
 
 fn fisherman() -> Node {
     seq(vec![
-        sleep(3000),
+        rest(),
         wait_until(vec![may_work(), has_room(Good::Fish), search(Choice::Any, Goal::Shore)]),
         hold(None),
         trip(vec![
             follow_path(),
             look_at(Goal::Shore),
-            play(Action1, 1500),
+            play_for(Action1, time_of(|h| h.time)),
             select(vec![
                 test(|w, id| {
                     let m = me(w, id);
@@ -157,11 +160,11 @@ fn fisherman() -> Node {
 fn stonecutter() -> Node {
     let goal = Goal::Harvest(Crop::Stone);
     seq(vec![
-        sleep(3000),
+        rest(),
         wait_until(vec![may_work(), has_room(Good::Stone), search(Choice::Nearest, goal)]),
         hold(None),
         trip(vec![
-            mark_target(seq(vec![follow_path(), look(SouthWest), swing(6, 750)])),
+            mark_target(seq(vec![follow_path(), look(SouthWest), swing(CUTTING_STROKES, |h| h.time / CUTTING_STROKES)])),
             fulfil(goal),
             take(Good::Stone, false),
             bring_out(Good::Stone, None),
@@ -184,7 +187,7 @@ fn grow(crop: Crop, product: Good, harvest: Vec<Node>, plant: Vec<Node>) -> Node
                 nothing_found(1000),
             ]),
             enter_home(),
-            sleep(8000),
+            rest(),
         ])),
     ])
 }
@@ -197,8 +200,8 @@ fn work_at(goal: Goal, work: Vec<Node>) -> Node {
 }
 
 /// The same work into four directions.
-fn all_around(dirs: [Dir; 4], action: crate::kinds::Action, time: u32) -> Vec<Node> {
-    dirs.into_iter().flat_map(|d| [look(d), play(action, time)]).collect()
+fn all_around(dirs: [Dir; 4], action: crate::kinds::Action, time: fn(&House) -> u32) -> Vec<Node> {
+    dirs.into_iter().flat_map(|d| [look(d), play_for(action, time_of(time))]).collect()
 }
 
 fn winegrower() -> Node {
@@ -207,7 +210,7 @@ fn winegrower() -> Node {
         show(),
         work_at(Goal::Harvest(Crop::Wine), vec![look(NorthWest), take(Good::Basket, false)]),
         enter_home(),
-        sleep(3000),
+        sleep_for(time_of(|h| h.time)),
         hold(Some(Good::Wine)),
         show(),
         bring_out(Good::Wine, Some(NorthEast)),
@@ -215,7 +218,7 @@ fn winegrower() -> Node {
     let plant = vec![
         hold(Some(Good::Plant)),
         show(),
-        work_at(Goal::Plant(Crop::Wine), vec![look(SouthWest), play(Action1, 4000)]),
+        work_at(Goal::Plant(Crop::Wine), vec![look(SouthWest), play_for(Action1, time_of(|h| h.plant_time))]),
         hold(None),
     ];
     grow(Crop::Wine, Good::Wine, harvest, plant)
@@ -227,7 +230,7 @@ fn farmer() -> Node {
         hold(Some(Good::Scythe)),
         work_at(
             Goal::Harvest(Crop::Corn),
-            all_around([SouthWest, NorthWest, NorthEast, SouthEast], Action1, 1000),
+            all_around([SouthWest, NorthWest, NorthEast, SouthEast], Action1, |h| h.time / 4),
         ),
         look(NorthEast),
         hold(None),
@@ -237,7 +240,7 @@ fn farmer() -> Node {
     let plant = vec![
         show(),
         hold(Some(Good::Plant)),
-        work_at(Goal::Plant(Crop::Corn), all_around([NorthEast, SouthEast, SouthWest, NorthWest], Action2, 1400)),
+        work_at(Goal::Plant(Crop::Corn), all_around([NorthEast, SouthEast, SouthWest, NorthWest], Action2, |h| h.plant_time / 4)),
         hold(None),
     ];
     grow(Crop::Corn, Good::Crop, harvest, plant)
@@ -247,13 +250,13 @@ fn rice_farmer() -> Node {
     let harvest = vec![
         hold(None),
         show(),
-        work_at(Goal::Harvest(Crop::Rice), vec![hold(Some(Good::Rice)), play(Action1, 3000)]),
+        work_at(Goal::Harvest(Crop::Rice), vec![hold(Some(Good::Rice)), play_for(Action1, time_of(|h| h.time))]),
         bring_out(Good::Rice, None),
     ];
     let plant = vec![
         hold(Some(Good::Plant)),
         show(),
-        work_at(Goal::Plant(Crop::Rice), vec![look(NorthWest), play(Action1, 3000)]),
+        work_at(Goal::Plant(Crop::Rice), vec![look(NorthWest), play_for(Action1, time_of(|h| h.plant_time))]),
         hold(None),
     ];
     grow(Crop::Rice, Good::Rice, harvest, plant)
@@ -263,13 +266,13 @@ fn beekeeper() -> Node {
     let harvest = vec![
         show(),
         hold(Some(Good::EmptyBucket)),
-        work_at(Goal::Harvest(Crop::Hive), vec![play(Action1, 1400), hold(Some(Good::Honey))]),
+        work_at(Goal::Harvest(Crop::Hive), vec![play_for(Action1, time_of(|h| h.time)), hold(Some(Good::Honey))]),
         bring_out(Good::Honey, None),
     ];
     let plant = vec![
         show(),
         hold(Some(Good::Plant)),
-        work_at(Goal::Plant(Crop::Hive), vec![play(Action1, 1400)]),
+        work_at(Goal::Plant(Crop::Hive), vec![play_for(Action1, time_of(|h| h.plant_time))]),
         hold(None),
     ];
     grow(Crop::Hive, Good::Honey, harvest, plant)
@@ -277,13 +280,13 @@ fn beekeeper() -> Node {
 
 fn sawmiller() -> Node {
     seq(vec![
-        sleep(1000),
+        rest(),
         wait_until(vec![may_work(), has(Good::Trunk), has_room(Good::Plank)]),
         hold(None),
         trip(vec![
             get(Good::Trunk, Some(NorthEast)),
             go_to_stand(|b| b.data().saw),
-            swing(5, 900),
+            swing(SAWING_STROKES, |h| h.time / SAWING_STROKES),
             hold(Some(Good::Plank)),
             bring_out(Good::Plank, Some(NorthEast)),
         ]),
@@ -308,7 +311,7 @@ fn miller() -> Node {
             enter_home(),
             sleep(1000),
             busy(true),
-            sleep(5000),
+            sleep_for(time_of(|h| h.time)),
             busy(false),
             sleep(1000),
             hold(Some(Good::Flour)),
@@ -323,14 +326,14 @@ fn miller() -> Node {
 
 fn slaughterer() -> Node {
     seq(vec![
-        sleep(4000),
+        rest(),
         wait_until(vec![may_work(), has(Good::Pig), has_room(Good::Meat)]),
         trip(vec![
             get(Good::Pig, Some(NorthEast)),
             enter_home(),
             sleep(1000),
             sound(Sound::Slaughter),
-            sleep(4700),
+            sleep_for(time_of(|h| h.time)),
             hold(Some(Good::Meat)),
             show(),
             bring_out(Good::Meat, Some(NorthWest)),
@@ -357,15 +360,15 @@ fn charcoal_burner() -> Node {
         sleep(500),
     ]);
     seq(vec![
-        sleep(1000),
+        rest(),
         anyway(seq(vec![
             ready(),
-            times(5, fetch),
+            times_by(|w, _| w.s.numbers.charcoal_boards, fetch),
             sleep(500),
-            smoke(5500),
-            sleep(5000),
+            smoke(time_of(|h| h.time + 500)),
+            sleep_for(time_of(|h| h.time)),
             play(Action1, 500),
-            smoke(0),
+            no_smoke(),
             hold(Some(Good::Coal)),
             ready(),
             show(),
@@ -376,17 +379,17 @@ fn charcoal_burner() -> Node {
 }
 
 /// Brings two goods to the oven and waits inside.
-fn cook(pause: u32, goods: [(Good, Dir); 2], time: u32, product: Good, dir: Option<Dir>) -> Node {
+fn cook(goods: [(Good, Dir); 2], product: Good, dir: Option<Dir>) -> Node {
     let [(first, first_dir), (second, second_dir)] = goods;
     seq(vec![
-        sleep(pause),
+        rest(),
         wait_until(vec![may_work(), has(first), has(second), has_room(product)]),
         hold(None),
         trip(vec![
             put_into_oven(first, first_dir),
             put_into_oven(second, second_dir),
             enter_home(),
-            sleep(time),
+            sleep_for(time_of(|h| h.time)),
             hold(Some(product)),
             show(),
             bring_out(product, dir),
@@ -395,13 +398,13 @@ fn cook(pause: u32, goods: [(Good, Dir); 2], time: u32, product: Good, dir: Opti
 }
 
 fn brewer() -> Node {
-    cook(1000, [(Good::Water, NorthEast), (Good::Crop, NorthEast)], 5000, Good::Keg, Some(NorthWest))
+    cook([(Good::Water, NorthEast), (Good::Crop, NorthEast)], Good::Keg, Some(NorthWest))
 }
 
 fn distiller() -> Node {
-    cook(3000, [(Good::Coal, NorthWest), (Good::Rice, NorthWest)], 5000, Good::Liquor, Some(NorthEast))
+    cook([(Good::Coal, NorthWest), (Good::Rice, NorthWest)], Good::Liquor, Some(NorthEast))
 }
 
 fn mead_brewer() -> Node {
-    cook(3000, [(Good::Water, NorthWest), (Good::Honey, NorthEast)], 3000, Good::Mead, None)
+    cook([(Good::Water, NorthWest), (Good::Honey, NorthEast)], Good::Mead, None)
 }

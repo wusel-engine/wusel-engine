@@ -39,8 +39,9 @@ pub(super) fn check_garrisons(s: &State) {
     let mut inside = 0;
     for b in s.buildings.iter() {
         let Part::Tower(t) = &b.part else { continue };
-        assert!(t.places.is_empty() || t.places.len() == b.data().garrison.len());
-        for (place, data) in t.places.iter().zip(&b.data().garrison) {
+        let garrison = s.numbers.garrison(b.people, b.kind);
+        assert!(t.places.is_empty() || t.places.len() == garrison.len());
+        for (place, data) in t.places.iter().zip(garrison) {
             let Some(id) = place.soldier() else { continue };
             let m = s.movables.get(id).unwrap_or_else(|| panic!("{place:?} is dead"));
             assert_eq!((m.player, m.kind.soldier_class()), (b.player, Some(data.class)), "{place:?}");
@@ -53,7 +54,7 @@ pub(super) fn check_garrisons(s: &State) {
             assert_eq!(m.visible, matches!(place, Place::Coming(..)));
             inside += 1;
         }
-        let bowmen = t.places.iter().zip(&b.data().garrison);
+        let bowmen = t.places.iter().zip(garrison);
         for (place, _) in bowmen.filter(|(_, g)| g.class == SoldierClass::Bowman) {
             if let Place::Inside(id) = place {
                 assert_eq!(s.war.lookouts.iter().filter(|l| l.1 == *id).count(), 1);
@@ -215,7 +216,7 @@ fn arrows_fly_and_hit_a_place() {
         })
         .unwrap();
     run(&mut s, 5);
-    assert!(!s.movables.get(thief).unwrap().is_wounded());
+    assert!(!s.movables.get(thief).unwrap().is_wounded(&s.numbers));
     s.with(|w| {
         w.hit_movable(thief, Hit { strength: 1, player: 0, from: at(70, 61), by: None });
         w.seen(thief, true);
@@ -260,10 +261,10 @@ fn gold_makes_strong() {
         let id = w.add_movable(Swordsman1, 0, at(65, 60));
         let mut m = w.s.movables.get(id).unwrap().clone();
         assert_eq!(w.hit_strength(&m), 10_000);
-        m.influences.begin(Influence::Morale, 0);
-        m.influences.begin(Influence::Defeatism, 0);
+        m.influences.begin(Influence::Morale, 0, 9000);
+        m.influences.begin(Influence::Defeatism, 0, 9000);
         assert_eq!(w.hit_strength(&m), 10_000, "both work abroad");
-        m.influences.begin(Influence::Motivated, 0);
+        m.influences.begin(Influence::Motivated, 0, 9000);
         assert_eq!(w.hit_strength(&m), 13_300);
     });
 }
@@ -503,7 +504,9 @@ pub(super) fn arm(s: &mut State) -> Report {
             let start = w.s.players[player as usize].start;
             w.s.players[player as usize].mana.add(500);
             let place = crate::geo::rings(start, 0, 40).find(|&p| w.can_build(player, BuildingKind::Barrack, p));
-            w.add_building(player, BuildingKind::Barrack, place.expect("room for a barrack"), true).unwrap();
+            // with other numbers there may be too little land
+            assert!(place.is_some() || !w.s.numbers.changes().is_empty(), "room for a barrack");
+            place.map(|p| w.add_building(player, BuildingKind::Barrack, p, true).unwrap());
             for good in Good::WEAPONS.into_iter().flat_map(|g| [g; 8]) {
                 w.drop_good_near(start.plus((0, 14)), good);
             }
