@@ -1,0 +1,697 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What there is, as plain data: the client fills it and changes it whenever
+//! something happened, then calls [`Menu::refresh`](crate::Menu::refresh).
+//! Nothing here is read from disk or network by this crate.
+//!
+//! Texts that players or services wrote are taken as they are; everything else
+//! is a key for the text function ([`crate::words`]).
+
+use serde_json::{Map, Value};
+use std::{collections::BTreeMap, collections::HashMap, path::PathBuf};
+use wusel_catalog::{Campaign, Language, MapEntry, Progress};
+use wusel_input::{icon::Icon, kind::PadKind};
+use wusel_match::{
+    GameId,
+    ai::Cheat,
+    setup::{Device, Setup, Tribe},
+};
+use wusel_stats::{Changes, Stat, Subject};
+
+#[derive(Default)]
+pub struct World {
+    pub version: String,
+    /// Of the texts in the catalogue.
+    pub language: Language,
+    pub can: Can,
+    pub games: Vec<GameFiles>,
+
+    pub campaigns: Vec<Campaign>,
+    pub progress: Progress,
+    /// The one preset of all campaigns: 0 Vanilla, 1 Vanilla+, 2 Recommended.
+    pub campaign_preset: usize,
+
+    /// From `wusel_catalog::MapList`, in any order.
+    pub maps: Vec<MapEntry>,
+    /// All folders are read.
+    pub maps_done: bool,
+    /// The map a new match begins with.
+    pub last_map: Option<PathBuf>,
+
+    /// The match that is being arranged, alone or with others. The menu
+    /// changes it for the host; for a guest the client puts in what the host
+    /// sends.
+    pub setup: Option<Setup>,
+    /// This machine's number in the setup; 0: it is the host, or alone.
+    pub machine: u32,
+    pub lobby: Lobby,
+
+    /// Whoever pressed a button here.
+    pub people: Vec<Local>,
+
+    pub last: Option<Last>,
+    /// The newest first.
+    pub saves: Vec<Save>,
+    pub replays: Vec<Replay>,
+
+    pub options: Vec<Opt>,
+    /// The three built in come first.
+    pub presets: Vec<Preset>,
+    pub preset: usize,
+    /// Somebody else decides (a launcher, a running network game): the preset
+    /// cannot be changed. The text says why.
+    pub preset_fixed: Option<String>,
+    pub numbers: Vec<Numbers>,
+    pub controls: Vec<Control>,
+    pub pad: PadKind,
+    /// Control (id) that waits for a key.
+    pub listening: Option<String>,
+
+    pub online: Online,
+    pub library: Vec<Offer>,
+    pub library_state: Net,
+    /// Computer players people here have made or taken from others.
+    pub minds: Vec<Mind>,
+    pub generator: Generator,
+    pub recent: Vec<Recent>,
+    pub honours: Vec<Honour>,
+    pub credits: Vec<Credit>,
+    pub update: Update,
+    /// What is new since the player was last here: version, lines.
+    pub news: Vec<(String, Vec<String>)>,
+    /// Keys of the options that the page `welcome` asks about: what the program
+    /// may do by itself.
+    pub welcome: Vec<String>,
+    /// A button of the platform on the start page: name and help.
+    pub extra: Option<(String, String)>,
+
+    pub loading: Loading,
+    pub result: Option<Outcome>,
+}
+
+/// What this build can do here. What it cannot is not shown.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Can {
+    pub quit: bool,
+    pub editor: bool,
+    pub library: bool,
+    /// Making computer players.
+    pub minds: bool,
+    pub generator: bool,
+    /// Matches in the local network and by address.
+    pub lan: bool,
+    /// A service that lists matches.
+    pub public: bool,
+    pub friends: bool,
+    /// Join with a code.
+    pub code: bool,
+    pub ranked: bool,
+    pub watch: bool,
+    /// The system has a window to choose a folder.
+    pub folders: bool,
+    /// Most people at this screen.
+    pub people: usize,
+}
+
+impl Default for Can {
+    fn default() -> Can {
+        Can {
+            quit: true,
+            editor: true,
+            library: true,
+            minds: false,
+            generator: true,
+            lan: true,
+            public: false,
+            friends: false,
+            code: false,
+            ranked: false,
+            watch: false,
+            folders: true,
+            people: 12,
+        }
+    }
+}
+
+/// Where the files of a game are.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GameFiles {
+    /// `s1` to `s4`, `wl`.
+    pub tag: String,
+    /// "History Edition", if somebody knows.
+    pub edition: String,
+    pub folder: Option<PathBuf>,
+    /// What is not as it should be, ready to read.
+    pub problem: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Local {
+    pub seat: usize,
+    pub name: String,
+    pub device: Device,
+}
+
+/// The game "Continue" goes on with.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Last {
+    /// Campaign or map.
+    pub title: String,
+    /// Mission, time, date.
+    pub note: String,
+    /// Id of the save with the picture.
+    pub save: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Save {
+    /// Unique, stays the same.
+    pub id: String,
+    pub name: String,
+    pub map: String,
+    pub games: Vec<GameId>,
+    /// Date and time as people here write them.
+    pub when: String,
+    pub seconds: u64,
+    pub auto: bool,
+    /// Of a network game: it can be hosted again.
+    pub network: bool,
+    /// On another machine of the player's.
+    pub elsewhere: bool,
+    /// Why it cannot be loaded.
+    pub broken: Option<String>,
+    /// There is a picture of it.
+    pub picture: bool,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Replay {
+    pub id: String,
+    pub name: String,
+    pub map: String,
+    pub games: Vec<GameId>,
+    pub when: String,
+    pub seconds: u64,
+    pub network: bool,
+    pub players: Vec<String>,
+    /// Never deleted to make room.
+    pub kept: bool,
+    pub picture: bool,
+}
+
+/// Who may join a match.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Door {
+    #[default]
+    Here,
+    /// Everybody in the local network, and whoever knows the address.
+    Lan,
+    Friends,
+    Public,
+    /// Only with its code.
+    Code,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lobby {
+    pub door: Door,
+    pub state: Net,
+    pub code: Option<String>,
+    pub address: Option<String>,
+    /// Name and line, the newest last.
+    pub chat: Vec<(String, String)>,
+    pub may_chat: bool,
+}
+
+/// How far something with a network behind it is.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Net {
+    #[default]
+    Ready,
+    Busy,
+    Failed(String),
+}
+
+/// An option. Its name is the text `opt-<key>`, its help `opt-<key>-desc`
+/// (`_` in keys becomes `-`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opt {
+    pub key: String,
+    /// Text key of the category (`optcat-sound`); categories appear in the
+    /// order in which they come first.
+    pub category: String,
+    /// Empty: all games.
+    pub games: Vec<GameId>,
+    pub kind: OptKind,
+    /// In the three built-in presets. `None`: a setting of this machine that
+    /// belongs to no preset; then `value` counts.
+    pub presets: Option<[i32; 3]>,
+    pub value: i32,
+    /// The same for everybody in a match: the host's counts.
+    pub rule: bool,
+    /// The lobby shows it too.
+    pub lobby: bool,
+    /// Counts from the next start.
+    pub restart: bool,
+    /// Why nobody can change it now.
+    pub off: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum OptKind {
+    Switch,
+    Choice(Vec<Named>),
+    Amount { from: i32, to: i32, step: i32, unit: String },
+}
+
+/// A name for ever and what people read: a text key, or ready text.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Named {
+    pub id: String,
+    pub text: Text,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Text {
+    Key(String),
+    Is(String),
+}
+
+impl Named {
+    pub fn key(id: &str, key: &str) -> Named {
+        Named { id: id.into(), text: Text::Key(key.into()) }
+    }
+
+    pub fn is(id: &str, text: &str) -> Named {
+        Named { id: id.into(), text: Text::Is(text.into()) }
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Preset {
+    /// `vanilla`, `vanilla-plus`, `recommended`, or anything unique.
+    pub id: String,
+    /// Built-in ones have the texts `preset-<id>` and `preset-<id>-desc`.
+    pub name: String,
+    pub built_in: bool,
+    /// 0 to 2: what counts for options it does not name.
+    pub base: usize,
+    pub values: BTreeMap<String, i32>,
+    /// By game (`s2`).
+    pub numbers: BTreeMap<String, Changes>,
+    /// From a pasted text of another version: kept and passed on.
+    pub unknown: Map<String, Value>,
+}
+
+impl Preset {
+    pub fn value(&self, o: &Opt) -> i32 {
+        let base = o.presets.map_or(o.value, |p| p[self.base.min(2)]);
+        self.values.get(&o.key).map_or(base, |v| o.kind.limit(*v))
+    }
+}
+
+impl OptKind {
+    pub fn limit(&self, v: i32) -> i32 {
+        match self {
+            OptKind::Switch => v.clamp(0, 1),
+            OptKind::Choice(c) => v.clamp(0, c.len().saturating_sub(1) as i32),
+            OptKind::Amount { from, to, .. } => v.clamp(*from, (*to).max(*from)),
+        }
+    }
+}
+
+/// The numbers of one game's buildings and units.
+#[derive(Clone, Debug, Default)]
+pub struct Numbers {
+    pub tag: String,
+    pub stats: Vec<Stat>,
+    pub tribes: Vec<(u8, String)>,
+    /// What a subject is called, by [`Stat::of`]. Without one the name itself
+    /// is shown in a readable way.
+    pub titles: HashMap<String, String>,
+    /// The same for [`Stat::field`], such as `cost.boards`. Else the text
+    /// `stat-cost-boards`.
+    pub fields: HashMap<String, String>,
+}
+
+/// Something a key or button does.
+#[derive(Clone, Debug, Default)]
+pub struct Control {
+    pub id: String,
+    /// Text key of the context.
+    pub group: String,
+    pub name: String,
+    pub keys: Vec<Vec<Icon>>,
+    pub buttons: Vec<Vec<Icon>>,
+    pub changed: bool,
+    /// What else has the same key, ready to read.
+    pub clash: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Online {
+    pub state: Net,
+    pub rooms: Vec<Room>,
+    pub friends: Vec<Friend>,
+    /// Id and name.
+    pub incoming: Vec<(String, String)>,
+    pub outgoing: Vec<(String, String)>,
+    pub friend_code: Option<String>,
+    pub account: Option<Account>,
+    pub ladders: Vec<Ladder>,
+    /// Looking for somebody to play a rated match: how many do.
+    pub seeking: Option<(GameId, u32)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Room {
+    pub id: String,
+    pub name: String,
+    pub map: String,
+    /// All games whose files are needed, the map's first.
+    pub games: Vec<GameId>,
+    pub players: u32,
+    pub most: u32,
+    pub version: String,
+    pub lan: bool,
+    pub friends: bool,
+    pub modded: bool,
+    pub watchable: bool,
+    pub running: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Friend {
+    pub id: String,
+    pub name: String,
+    pub state: Presence,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Presence {
+    Offline,
+    Online,
+    /// Plays something else.
+    Elsewhere(String),
+    Here,
+    /// In a match one may join.
+    In(Room),
+}
+
+/// Who is signed in at a service.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Account {
+    pub names: Vec<String>,
+    pub at: usize,
+    /// Saves and progress are the same on all machines.
+    pub sync: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ladder {
+    pub game: GameId,
+    /// Place and rating of the player.
+    pub own: Option<(u32, i32)>,
+    pub rows: Vec<Rung>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rung {
+    pub name: String,
+    pub rating: i32,
+    pub won: u32,
+    pub played: u32,
+}
+
+/// Something to load: a map or campaign of the community, or the files of a
+/// free game.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Offer {
+    pub id: String,
+    pub kind: OfferKind,
+    pub title: String,
+    pub authors: Vec<String>,
+    /// `s1` to `s4`, `wl`.
+    pub tag: String,
+    /// Of a campaign.
+    pub missions: u32,
+    pub players: u8,
+    pub size: (u32, u32),
+    pub text: String,
+    /// Name of the site, and the page of this map there.
+    pub site: String,
+    pub page: String,
+    pub licence: Option<String>,
+    /// Where the source of it is, if the licence wants that said.
+    pub source: Option<String>,
+    pub bytes: u64,
+    /// There is a picture of it.
+    pub drawn: bool,
+    pub state: OfferState,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum OfferKind {
+    #[default]
+    Map,
+    Campaign,
+    /// Tribes, worlds, graphics of a free game such as Widelands, or an
+    /// add-on for it.
+    Data,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum OfferState {
+    #[default]
+    Away,
+    /// Nobody has allowed us to load it: only its page can be opened.
+    Linked,
+    Loading(f32),
+    /// Its map file; other things have none. `own`: files of the player that
+    /// were found on this machine and are not ours to remove.
+    Here { map: Option<PathBuf>, newer: bool, own: bool },
+    Failed(String),
+}
+
+/// A computer player that somebody made in the game: numbers, a plan and
+/// rules, no program.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Mind {
+    /// [`wusel_match::ai::About::id`].
+    pub id: String,
+    pub name: String,
+    pub author: String,
+    pub text: String,
+    pub tribes: Vec<Tribe>,
+    /// How it always cheats, and from which level on.
+    pub cheats: Vec<(u8, Cheat)>,
+    /// Made here: it can be changed. Others can be copied.
+    pub own: bool,
+    /// What goes into a shared text (`wusel_share::Kind::Ai`).
+    pub recipe: Value,
+}
+
+/// The random map generator, described by itself.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Generator {
+    /// Games there can be random maps for.
+    pub games: Vec<GameId>,
+    /// The settings of the game of the newest recipe.
+    pub dials: Vec<Dial>,
+    /// Ready-made settings for that game, only what differs from the usual
+    /// values.
+    pub presets: Vec<(Named, BTreeMap<String, Setting>)>,
+    pub state: Net,
+    /// Counts up with every new picture.
+    pub picture: u64,
+    /// What came out: name and value, ready to read.
+    pub facts: Vec<(String, String)>,
+    /// How equal the start places are, 0 to 100.
+    pub fairness: Option<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Dial {
+    pub id: String,
+    /// Text key of the group.
+    pub group: String,
+    pub name: Text,
+    pub help: Text,
+    pub kind: DialKind,
+    pub usual: Setting,
+    /// "Surprise me" leaves it alone until somebody says otherwise.
+    pub kept: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum DialKind {
+    Switch,
+    Choice(Vec<Named>),
+    Amount { from: i32, to: i32, step: i32, unit: String },
+}
+
+/// Choices by name: codes must work in later versions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Setting {
+    On(bool),
+    Number(i32),
+    Name(String),
+}
+
+/// What a random map is made from. How it becomes a text to share is the
+/// generator's business.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Recipe {
+    pub game: GameId,
+    pub seed: String,
+    /// Of the generator it was made with, 0 = the newest: a shared map stays
+    /// the same map.
+    pub version: u32,
+    /// All settings of the game, also those with their usual value.
+    pub values: BTreeMap<String, Setting>,
+}
+
+impl Default for Recipe {
+    fn default() -> Self {
+        Recipe { game: GameId::S4, seed: String::new(), version: 0, values: BTreeMap::new() }
+    }
+}
+
+/// A map in the editor.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recent {
+    pub path: PathBuf,
+    pub name: String,
+    pub game: GameId,
+    pub when: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Honour {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+    pub done: bool,
+    pub progress: Option<f32>,
+}
+
+/// Somebody to thank, besides those this crate knows
+/// ([`crate::thanks::ALL`]) and the authors of loaded maps.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Credit {
+    pub name: String,
+    pub text: String,
+    pub page: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Update {
+    #[default]
+    None,
+    Loading(f32),
+    /// This version starts next time.
+    Ready(String),
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Loading {
+    pub title: String,
+    pub tip: String,
+    /// What the picture shows.
+    pub picture: Option<Picture>,
+    pub part: Option<f32>,
+    pub can_stop: bool,
+}
+
+/// After a match.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Outcome {
+    /// `None`: watched, or left.
+    pub won: Option<bool>,
+    pub title: String,
+    pub text: String,
+    pub seconds: u64,
+    pub tables: Vec<Score>,
+    /// The campaign goes on.
+    pub next: bool,
+    pub again: bool,
+    /// Id of its replay.
+    pub replay: Option<String>,
+}
+
+/// A table of numbers: buildings, settlers, soldiers …
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Score {
+    pub name: String,
+    pub columns: Vec<String>,
+    /// Player number, name, colour (`PLAYER_COLORS`), values.
+    pub rows: Vec<(u8, String, u8, Vec<String>)>,
+}
+
+/// What a picture shows. The client makes it (and says so with
+/// `Ui::picture`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Picture {
+    Campaign(String),
+    /// Campaign, mission.
+    Mission(String, String),
+    Map(PathBuf),
+    /// `Offer::id`.
+    Offer(String),
+    Save(String),
+    Replay(String),
+    /// Game (`s2`), what kind of thing, name in the rules ([`Stat::of`]).
+    Subject(String, Subject, String),
+    Tribe(Tribe),
+    /// The map of the generator, `Generator::picture`.
+    Generated(u64),
+    Honour(String),
+    /// `s2`
+    Game(String),
+}
+
+pub fn tag(g: GameId) -> &'static str {
+    match g {
+        GameId::S1 => "s1",
+        GameId::S2 => "s2",
+        GameId::S3 => "s3",
+        GameId::S4 => "s4",
+    }
+}
+
+pub fn badge(tag: &str) -> &'static str {
+    match tag {
+        "s1" => "I",
+        "s2" => "II",
+        "s3" => "III",
+        "s4" => "IV",
+        "wl" => "W",
+        _ => "",
+    }
+}
+
+/// `1:02:03`, `4:05`.
+pub fn clock(seconds: u64) -> String {
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if h > 0 { format!("{h}:{m:02}:{s:02}") } else { format!("{m}:{s:02}") }
+}
+
+impl World {
+    pub fn installed(&self, tag: &str) -> bool {
+        self.games.iter().any(|g| g.tag == tag && g.folder.is_some())
+    }
+
+    /// The games whose files are here.
+    pub fn have(&self) -> Vec<GameId> {
+        GameId::ALL.into_iter().filter(|g| self.installed(tag(*g))).collect()
+    }
+
+    pub fn host(&self) -> bool {
+        self.machine == 0
+    }
+
+    /// Others take part, or may.
+    pub fn together(&self) -> bool {
+        self.machine != 0 || self.lobby.door != Door::Here
+    }
+}

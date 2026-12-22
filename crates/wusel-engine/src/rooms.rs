@@ -142,6 +142,14 @@ impl Rooms {
         self.connecting.is_some()
     }
 
+    /// The link of the room this machine hosts.
+    pub fn hosted_link(&self) -> Option<&DynLink> {
+        match self.room.as_ref()? {
+            Room::Host { lobby, .. } => Some(&lobby.transport),
+            Room::Guest(_) => None,
+        }
+    }
+
     pub fn seeking(&self) -> bool {
         self.ranked.is_some()
     }

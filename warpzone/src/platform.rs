@@ -5,7 +5,7 @@ use crate::{accounts, achievements, cloud, online_warp, warp, warpmenu};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use wusel_engine::input::{Hints, PadButton, PadFamily, PadNav};
-use wusel_engine::menu::{self, Choice, MenuAction, Question, QuestionKey};
+use wusel_engine::menu::{Choice, MenuAction, Question, QuestionKey};
 use wusel_engine::platform::{AccountApplied, AccountRow, Action, CrashReport, Defaults, Platform, Start, Win};
 use wusel_engine::scene::Scene;
 use wusel_engine::session::Session;
@@ -197,8 +197,8 @@ fn follow_account(r: &mut Running) {
     if st.cloud.take().is_some() {
         st.cloud = cloud::Cloud::start();
     }
-    if let Some(m) = r.menu.as_mut() {
-        m.sp.cloud_saves.clear();
+    if let Some(mut f) = r.front() {
+        f.set_remote_saves(Vec::new());
     }
     log::info!("account: now {}, sync restarted", accounts::current());
 }
@@ -207,19 +207,19 @@ fn follow_account(r: &mut Running) {
 fn poll_cloud(r: &mut Running, el: &ActiveEventLoop) {
     let Some(c) = state!(r).cloud.as_mut() else { return };
     c.poll();
-    if let Some(m) = r.menu.as_mut() {
-        if let Some(a) = m.take_answer("sync") {
+    if let Some(mut f) = wusel_engine::front::Front::of(&mut r.home, &mut r.menu) {
+        if let Some(a) = f.take_answer("sync") {
             c.answer(answer_of(a));
             c.poll();
         }
         // the sync's own question only: others (the engine's) stay
         match c.prompt().map(question) {
-            Some(q) if m.question.as_ref() != Some(&q) => {
-                m.set_question(Some(q));
+            Some(q) if f.question() != Some(&q) => {
+                f.ask(Some(q));
                 r.window.request_redraw();
             }
-            None if m.question.as_ref().is_some_and(|q| q.id == "sync") => {
-                m.set_question(None);
+            None if f.question().is_some_and(|q| q.id == "sync") => {
+                f.ask(None);
                 r.window.request_redraw();
             }
             _ => {}
@@ -358,8 +358,8 @@ fn warp_outcome(r: &mut Running, el: &ActiveEventLoop, o: warpmenu::Outcome) {
         }
         Outcome::FullSetup => {
             wusel_engine::back_to_menu(r, el);
-            if let Some(m) = r.menu.as_mut() {
-                m.open_single(spmenu::Sp::LocalType);
+            if let Some(mut f) = r.front() {
+                f.arrange();
             }
         }
         Outcome::NewGame(l) => warp_new_game(r, el, l),
@@ -396,14 +396,10 @@ fn warp_new_game(r: &mut Running, el: &ActiveEventLoop, l: spmenu::Launch) {
     if let Some(sc) = r.scene.as_mut() {
         sc.audio.stop_music();
     }
-    r.scene = None;
-    match menu::Menu::new(&r.gpu, r.format) {
-        Ok(m) => r.menu = Some(m),
-        Err(e) => {
-            log::error!("{e:#}");
-            el.exit();
-            return;
-        }
+    if let Err(e) = wusel_engine::drop_to_menu(r) {
+        log::error!("{e:#}");
+        el.exit();
+        return;
     }
     log::info!("warp menu: new game on {}", l.map.display());
     state!(r).pending = Some(Action::Menu(MenuAction::Launch(l)));
@@ -606,6 +602,14 @@ impl Platform for Warpzone {
         accounts::display_name(&accounts::current())
     }
 
+    fn accounts(&self) -> Option<wusel_engine::platform::Accounts> {
+        accounts::on_this_machine()
+    }
+
+    fn use_account(&self, to: wusel_engine::platform::ToAccount) -> anyhow::Result<()> {
+        accounts::sign_in(to)
+    }
+
     fn main_button(&self) -> Option<(String, String)> {
         warp::ready().then(|| (tr!("menu-warp"), tr!("menu-warp-tip")))
     }
@@ -654,9 +658,9 @@ impl Platform for Warpzone {
 
     fn open(&self, r: &mut Running) {
         let standby = self.standby.lock().unwrap().0.take();
-        if let Some(m) = r.menu.as_mut() {
+        if let Some(mut f) = r.front() {
             // standby: the warp lobby starts on the take-over
-            m.rooms.auto_wait = standby.is_some();
+            f.rooms().auto_wait = standby.is_some();
         }
         r.ext = Some(Box::new(State {
             cloud: cloud::Cloud::start(),
@@ -692,7 +696,7 @@ impl Platform for Warpzone {
         follow_account(r);
         poll_cloud(r, el);
         // a cloud savegame arrived: load it like a local one
-        if r.menu.is_some() {
+        if r.front().is_some() {
             if let Some(p) = state!(r).cloud.as_mut().and_then(|c| c.take_download()) {
                 return Some(Action::Menu(MenuAction::Load(p)));
             }
@@ -700,11 +704,9 @@ impl Platform for Warpzone {
             if now - st.cloud_list_at > std::time::Duration::from_secs(2) {
                 st.cloud_list_at = now;
                 let saves = st.cloud.as_ref().map(|c| c.cloud_saves());
-                if let (Some(saves), Some(m)) = (saves, r.menu.as_mut()) {
-                    m.sp.cloud_saves = saves
-                        .into_iter()
-                        .map(|s| wusel_engine::platform::RemoteSave { name: s.name, title: s.title, updated_at: s.updated_at })
-                        .collect();
+                if let (Some(saves), Some(mut f)) = (saves, r.front()) {
+                    let remote = |s: warpzone_kit::sync::SaveInfo| wusel_engine::platform::RemoteSave { name: s.name, title: s.title, updated_at: s.updated_at };
+                    f.set_remote_saves(saves.into_iter().map(remote).collect());
                 }
             }
         }

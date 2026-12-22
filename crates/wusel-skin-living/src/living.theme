@@ -1,0 +1,257 @@
+# The living map: ink on morning mist, light words on calm sea, flags.
+# The sizes of the corners of its frames stand next to the brush (lib.rs).
+name = living map
+# names of our own pages; pages of others are laid on a bank of mist
+panels = true
+page_width = 1640
+go = flight
+travel = 0.42
+quick = 0.11
+veil = 00000000
+dim = 06263c96
+dark_hints = true
+target = 64
+gap = 14
+bar = 10
+# the flags say where somebody is; with several people the toolkit draws
+# ropes in their colours
+ring = 0
+ring_gap = 1
+ring_edge = 2a1c10a0
+ring_color = b9281b
+lift = 0
+off = 0.6
+accent = 8a4210
+good = 2f6f2c
+warn = a8400c
+
+text.title.fonts = living-names, chinese!
+text.title.strong = living-names, chinese!
+text.title.size = 68
+text.title.min = 38
+text.title.line = 1.12
+text.title.gap = -0.006
+text.head.fonts = living-names, chinese!
+text.head.strong = living-names, chinese!
+text.head.size = 38
+text.head.min = 27
+text.head.line = 1.16
+text.label.fonts = living-names, chinese!
+text.label.strong = living-names, chinese!
+text.label.size = 28
+text.label.min = 23
+text.label.line = 1.2
+text.body.fonts = living-text, chinese
+text.body.strong = living-bold, chinese!
+text.body.size = 28
+text.body.min = 23
+text.body.line = 1.3
+text.note.fonts = living-text, chinese
+text.note.strong = living-bold, chinese!
+text.note.size = 25
+text.note.min = 22
+text.note.line = 1.24
+text.table.fonts = living-text, chinese
+text.table.strong = living-bold, chinese!
+text.table.size = 28
+text.table.min = 23
+text.table.even_digits = true
+
+page.fill = 00000000
+page.ink = 2a1c10
+page.note = 59432d
+
+panel.fill = fbf4e2f4
+panel.ink = 2a1c10
+panel.note = 59432d
+panel.picture = living.patch
+panel.pad_x = 30
+panel.pad_y = 18
+panel.radius = 30
+
+sheet.fill = fbf4e2
+sheet.ink = 2a1c10
+sheet.note = 59432d
+sheet.picture = living.bank
+sheet.pad_x = 38
+sheet.pad_y = 30
+sheet.radius = 30
+
+# a place on the map: mist, a pole, and the settler with the flag
+bar.fill = fbf4e2f4
+bar.ink = 2a1c10
+bar.note = 59432d
+bar.picture = living.place
+bar.picture_focus = living.place.here
+bar.picture_down = living.place.here
+bar.pad_x = 72
+bar.pad_y = 12
+bar.radius = 30
+
+button.fill = 00000000
+button.ink = 2a1c10
+button.note = 59432d
+button.picture = living.button
+button.picture_focus = living.button.here
+button.picture_chosen = living.button.chosen
+button.picture_down = living.button.down
+button.pad_x = 44
+button.pad_y = 6
+button.radius = 12
+
+main.fill = b9281b
+main.ink = fff6df
+main.note = ffe9c0
+main.picture = living.sail
+main.picture_focus = living.sail.here
+main.picture_chosen = living.sail
+main.picture_down = living.sail.down
+main.pad_x = 46
+main.pad_y = 8
+main.radius = 6
+
+quiet.fill = 00000000
+quiet.ink = 2a1c10
+quiet.note = 59432d
+quiet.picture_focus = living.word
+quiet.picture_chosen = living.tab
+quiet.picture_down = living.word.down
+quiet.pad_x = 14
+quiet.pad_y = 6
+quiet.radius = 10
+
+card.fill = 00000000
+card.ink = 2a1c10
+card.note = 59432d
+card.picture_focus = living.landed
+card.picture_down = living.landed.down
+card.pad_x = 4
+card.pad_y = 4
+card.radius = 40
+
+row.fill = 00000000
+row.ink = 2a1c10
+row.note = 59432d
+row.picture = living.row
+row.picture_focus = living.row.here
+row.picture_chosen = living.row.chosen
+row.picture_down = living.row.down
+row.pad_x = 44
+row.pad_y = 6
+row.radius = 12
+
+field.fill = fffaec
+field.ink = 2a1c10
+field.note = 6b5238
+field.picture = living.slip
+field.pad_x = 18
+field.radius = 9
+
+strip.fill = 00000000
+strip.ink = 2a1c10
+strip.note = 59432d
+strip.pad_x = 2
+strip.pad_y = 2
+strip.radius = 9
+
+tab.fill = 00000000
+tab.ink = 59432d
+tab.note = 59432d
+tab.picture_focus = living.word
+tab.picture_chosen = living.tab
+tab.picture_down = living.word.down
+tab.pad_x = 20
+tab.pad_y = 6
+tab.radius = 10
+
+key.fill = fffaec
+key.ink = 2a1c10
+key.note = 6b5238
+key.picture = living.slip
+key.picture_focus = living.slip.here
+key.picture_chosen = living.slip.here
+key.picture_down = living.slip.here
+key.pad_x = 10
+key.radius = 9
+
+bubble.fill = fffaec
+bubble.ink = 2a1c10
+bubble.note = 59432d
+bubble.picture = living.slip.high
+bubble.pad_x = 22
+bubble.pad_y = 12
+bubble.radius = 9
+
+groove.fill = cdb68a
+groove.line = 3
+groove.line_color = 2a1c10
+groove.radius = 99
+level.fill = 4f9440
+level.line = 3
+level.line_color = 2a1c10
+level.radius = 99
+knob.fill = e6ac38
+knob.ink = 2a1c10
+knob.picture = living.knob
+knob.edge = 47
+knob.edge_scale = 0.5
+knob.radius = 99
+rail.fill = 2a1c1024
+rail.radius = 99
+grip.fill = a8713a
+grip.line = 2
+grip.line_color = 2a1c10
+grip.radius = 99
+
+focus.fill = none
+focus.ink = 2a1c10
+focus.note = 4a3520
+chosen.fill = none
+chosen.ink = 2a1c10
+chosen.note = 4a3520
+down.fill = none
+down.ink = 2a1c10
+down.note = 4a3520
+
+seat.1 = c93224
+seat.2 = 2459a8
+seat.3 = 2c7536
+seat.4 = e0b02c
+seat.5 = 75409a
+seat.6 = d8743a
+seat.7 = 1f9aa8
+seat.8 = e070a8
+seat.9 = 75491f
+seat.10 = 98c232
+seat.11 = ece4cf
+seat.12 = 3a3531
+seat_ink.1 = fff6df
+seat_ink.2 = fff6df
+seat_ink.3 = fff6df
+seat_ink.4 = 2a1c10
+seat_ink.5 = fff6df
+seat_ink.6 = 2a1c10
+seat_ink.7 = 1a120a
+seat_ink.8 = 2a1c10
+seat_ink.9 = fff6df
+seat_ink.10 = 2a1c10
+seat_ink.11 = 2a1c10
+seat_ink.12 = fff6df
+
+sound.focus = living.cloth
+sound.press = living.plant
+sound.change = living.peg
+sound.back = living.sail
+sound.key = living.tick
+sound.refused = living.dull
+sound.note = living.horn
+
+# stops on a road have pictures of their own; behind them is only light
+page.picture_focus = living.stop.here
+page.picture_chosen = living.stop.chosen
+page.picture_down = living.stop.here
+page.pad_x = 0
+page.pad_y = 0
+# sunlight around controls and banners
+strip.picture_focus = living.lit
+strip.picture_down = living.lit.down

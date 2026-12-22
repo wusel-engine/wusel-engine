@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the client has to do.
+
+use crate::world::{Door, Mind, Preset, Recipe};
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use wusel_catalog::campaigns::Difficulty;
+use wusel_match::{
+    GameId,
+    setup::{Setup, Wish},
+};
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    // ---- matches ----
+    /// Go on with `World::last`.
+    Continue,
+    Mission { campaign: String, mission: String, difficulty: Option<Difficulty> },
+    /// Read this map and answer with `Menu::map_opened`.
+    OpenMap { game: GameId, path: PathBuf, name: String },
+    /// The same with a campaign's mission, to play it with others
+    /// (`Setup::set_campaign`).
+    OpenMission { campaign: String, mission: String, difficulty: Option<Difficulty> },
+    /// The same with the map of the generator.
+    OpenGenerated(Recipe),
+    /// Begin. All tribes are drawn; `Setup::begin` can take it as it is.
+    Start(Box<Setup>),
+    /// The host changed the match: tell the guests, and keep it for next time.
+    Setup(Box<Setup>),
+    /// A guest wants something: send it to the host.
+    Wish(Wish),
+    /// Who may join from now on; `Here`: close the room, or leave the host's.
+    Door(Door),
+    Say(String),
+    // ---- other people's matches ----
+    /// Look for rooms and friends while `true`.
+    Look(bool),
+    /// Id of a room. When it worked, fill `World::setup` and `machine` and
+    /// call `Menu::open(ui, "free")`; else `Menu::error`.
+    Join(String),
+    /// A code or an address.
+    JoinCode(String),
+    Watch(String),
+    /// A rated match; `None`: stop looking.
+    Seek(Option<GameId>),
+    /// A name or friend code.
+    AddFriend(String),
+    AnswerFriend { id: String, yes: bool },
+    RemoveFriend(String),
+    /// Number in `Account::names`.
+    Account(usize),
+    /// A new account with this name, or the code of one on another machine.
+    NewAccount(String),
+    LinkAccount(String),
+    // ---- savegames and replays ----
+    Load(String),
+    /// Host a saved network game: its players get their places back.
+    HostSave(String),
+    FetchSave(String),
+    RenameSave { id: String, name: String },
+    DeleteSave(String),
+    WatchReplay(String),
+    KeepReplay { id: String, keep: bool },
+    RenameReplay { id: String, name: String },
+    DeleteReplay(String),
+    // ---- maps ----
+    /// Read the description of a map and answer with `Menu::described`.
+    Describe(PathBuf),
+    ShowFolder(PathBuf),
+    Download(String),
+    StopDownload(String),
+    Remove(String),
+    /// Make a preview; the state goes to `World::generator`. Comes after every
+    /// change: only the newest counts.
+    Generate(Recipe),
+    /// Other settings by chance, except those kept (by id): answer with
+    /// `Menu::recipe`.
+    Surprise(Recipe, BTreeSet<String>),
+    /// The same map for another game, as far as it can be: answer with
+    /// `Menu::recipe`.
+    OtherGame(Recipe, GameId),
+    /// Into the clipboard, as a text to share.
+    CopyRecipe(Recipe),
+    /// Somebody pasted such a text: read it and answer with
+    /// `Menu::recipe_read`.
+    ReadRecipe(serde_json::Value),
+    EditMap(PathBuf),
+    EditGenerated(Recipe),
+    NewMap { game: GameId, width: u32, height: u32, players: u8, ground: String },
+    // ---- computer players made here ----
+    /// Open the editor for a new one, or for this one: answer with
+    /// `Menu::insert`.
+    NewMind,
+    EditMind(String),
+    CopyMind(String),
+    DeleteMind(String),
+    /// Somebody pasted the text of one: read it and answer with
+    /// `Menu::mind_read`.
+    ReadMind(serde_json::Value),
+    /// Keep it.
+    TakeMind(Box<Mind>),
+    // ---- options ----
+    /// A setting of this machine (`Opt::presets` is `None`). `World` has the
+    /// new value already.
+    Set { key: String, value: i32 },
+    /// Write it. `World` has it already.
+    SavePreset(Box<Preset>),
+    DeletePreset(String),
+    /// It counts from now on.
+    UsePreset(String),
+    CampaignPreset(usize),
+    /// Wait for a key or button and bind it to this control; put its id into
+    /// `World::listening` meanwhile.
+    Listen { id: String, pad: bool },
+    /// Take all keys or buttons away.
+    Unbind { id: String, pad: bool },
+    ResetKey(String),
+    /// Of one group, or all.
+    ResetKeys(Option<String>),
+    /// Show the system's window for folders (`s2`, `wl` …).
+    ChooseFolder(String),
+    /// The player typed one; empty: look for it again.
+    Folder { tag: String, folder: String },
+    Rescan,
+    // ---- people ----
+    /// Whoever presses a button takes a seat of their own while `true`
+    /// (`Seats::open` and not `single`).
+    Joining(bool),
+    LeaveSeat(usize),
+    // ---- the rest ----
+    /// Open it in the browser.
+    Web(String),
+    Copy(String),
+    /// Read the clipboard and answer with `Menu::pasted`.
+    Paste,
+    /// The answer to a question of the client's (`Menu::ask`).
+    Answer { id: String, answer: usize, text: String },
+    RestartNow,
+    /// The player has seen what is new.
+    NewsSeen,
+    Welcomed,
+    Extra,
+    StopLoading,
+    /// After a match.
+    Next,
+    Again,
+    Quit,
+}

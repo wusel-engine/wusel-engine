@@ -46,6 +46,24 @@ are the Liberation fonts, Copyright 2012 Red Hat, Inc.; see
 Project Authors; see `crates/wusel-ui/assets/Bitter-OFL.txt` for the copyright line and the
 licence.
 
+## Noto Sans — SIL Open Font License 1.1
+
+`crates/wusel-skin-living/assets/NotoSans-*.ttf` (one look of the menus; Bitter is there, too)
+is Noto Sans, Copyright 2015 Google LLC; see `crates/wusel-skin-living/assets/NotoSans-OFL.txt`
+and `Bitter-OFL.txt` next to it.
+
+## Rubik — SIL Open Font License 1.1
+
+`crates/wusel-skin-toybox/assets/Rubik-*.ttf` (one look of the menus) is Rubik, by The Rubik
+Project Authors; see `crates/wusel-skin-toybox/assets/Rubik-OFL.txt` for the copyright line and
+the licence.
+
+## Vollkorn, Literata — SIL Open Font License 1.1
+
+`crates/wusel-skin-storybook/assets/` (one look of the menus) has Vollkorn, Copyright 2017 The
+Vollkorn Project Authors (its digits are the font's own lining figures here), and Literata,
+Copyright 2017 The Literata Project Authors; see `Vollkorn-OFL.txt` and `Literata-OFL.txt` there.
+
 ## rttr-map-generator — GPL-2.0-or-later
 
 Parts of `crates/wusel-mapgen` (start places, exact shares of land and water, rivers, woods,

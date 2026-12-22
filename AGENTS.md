@@ -27,6 +27,10 @@ game from the player's own installation.
 | `crates/wusel-sound` | Sound of all games: mixer, music (MIDI, CD tracks, MP3), which action makes which sound when |
 | `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
 | `crates/wusel-ui` | Widgets, layout, focus and themes for every screen outside a match: controller, touch and mouse, one to twelve people. A look of the menus is a `Skin` |
+| `crates/wusel-menu` | All pages outside a match for all games (campaigns, free play, network, library, map generator, options), without a window, a file or a network: the client puts what there is into a `World` and carries out the `Out`s it gets back (`wusel-engine/src/home/`). The table in `src/lib.rs` names every page and its parts |
+| `crates/wusel-skin-living` | The look they have unless one chooses another: places on a living map, campaigns as islands, missions as flags along a road. All pictures are drawn in code |
+| `crates/wusel-skin-storybook` | Another look: a picture book of cut paper that stands in the running match. `land.rs` makes paper maps of any land |
+| `crates/wusel-skin-toybox` | A look of these pages: big toy blocks with little settlers on them, over a running match. All pictures are drawn in code. The option `menu` chooses the look (`Look` in `wusel-engine/src/home/mod.rs`) |
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
 | `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
@@ -46,7 +50,9 @@ Build with `cargo build`; run `cargo test --workspace` before every pull
 request. Tests that need the game's files skip themselves without them;
 with an installation they run too (`WUSEL_DATA=<game folder>`).
 `wusel-engine <map> --shot out.png --size 1280x720` renders a picture
-without a window.
+without a window; `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine`
+walks through the menu without one (steps: `wusel-engine/src/home/script.rs`;
+`WUSEL_HOME=<folder>` keeps your own settings out of it).
 
 ## Everything beyond the original is an option
 
@@ -211,6 +217,10 @@ patch or a distribution package:
   through the `Platform` trait (`crates/wusel-engine/src/platform.rs`);
   multiplayer services implement `online::Online` and
   `wusel_net::transport::Link`;
+- there are two menus, the pages for all games and the original one of
+  Settlers IV. A platform talks to whichever is open through
+  `Running::front()` (`front.rs`): rooms, questions, savegames that are
+  elsewhere. Accounts are `Platform::accounts` and `use_account`;
 - a package that updates the engine itself builds it with
   `WUSEL_UPDATES=off` (or its platform answers `manages_updates`);
 - crash reports go to the address in `WUSEL_CRASH_URL` at build time

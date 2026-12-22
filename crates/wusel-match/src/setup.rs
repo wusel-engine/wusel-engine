@@ -774,7 +774,7 @@ impl Setup {
         let mut setup;
         if self.campaign {
             setup = GameSetup::for_map_path(map, path.ok_or("a campaign mission without its file")?, &rules.game_dir);
-            setup.campaign = true;
+            setup.campaign = !setup.tutorial;
             setup.difficulty = self.difficulty;
             if self.difficulty > 0 {
                 // hard computer players are kind 3 (as in single player)
@@ -783,22 +783,29 @@ impl Setup {
                 }
             }
         } else {
-            setup = GameSetup::from_map(map);
+            // (some maps have their script in a file of its own)
+            setup = match path {
+                Some(p) => GameSetup::for_map_path(map, p, &rules.game_dir),
+                None => GameSetup::from_map(map),
+            };
             setup.tribes = tribes;
             setup.start_resources = self.goods.clamp(1, 3);
-            let teams = self.teams();
-            setup.slots = (1..=self.places.len() as u8)
-                .map(|n| match (self.taken(n), &self.places[n as usize - 1].computer) {
-                    // empty places are closed: no settlement nobody plays
-                    (false, _) => Slot { team: 0, kind: 0 },
-                    (true, None) => Slot { team: teams[n as usize - 1], kind: 1 },
-                    (true, _) => Slot { team: teams[n as usize - 1], kind: 2 },
-                })
-                .collect();
+            setup.slots = self.s4_slots();
         }
         let mut game = Game::from_map_with(map, rules, setup).map_err(|e| e.to_string())?;
         game.tweaks = options::s4(&self.options);
         Ok(game.into())
+    }
+
+    /// The places as Settlers IV has them.
+    pub fn s4_slots(&self) -> Vec<Slot> {
+        let slot = |(n, team): (u8, u8)| match (self.taken(n), &self.places[n as usize - 1].computer) {
+            // empty places are closed: no settlement nobody plays
+            (false, _) => Slot { team: 0, kind: 0 },
+            (true, None) => Slot { team, kind: 1 },
+            (true, _) => Slot { team, kind: 2 },
+        };
+        (1..).zip(self.teams()).map(slot).collect()
     }
 
     /// The teams by place, with a number of its own for everybody without one.

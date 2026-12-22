@@ -111,6 +111,18 @@ pub trait Platform: Send + Sync {
     fn party(&self) -> Vec<String> {
         Vec::new()
     }
+    /// The accounts on this machine, if the platform has some: the pages show
+    /// who is signed in and change it with `use_account`. (The original main
+    /// menu has the `account_row` instead.)
+    fn accounts(&self) -> Option<Accounts> {
+        None
+    }
+    /// Sign in with another account: the player's folder (`save_dir`), name and
+    /// settings are those of that one afterwards. This may ask a server; it is
+    /// called on a thread of its own.
+    fn use_account(&self, _to: ToAccount) -> anyhow::Result<()> {
+        Ok(())
+    }
     /// The account row of the set-up screens (`at`: a compact row there,
     /// the label above it), if the platform has accounts.
     fn account_row(&self, _at: Option<[f32; 4]>) -> Option<Box<dyn AccountRow>> {
@@ -119,6 +131,11 @@ pub trait Platform: Send + Sync {
     /// The local player's name (seat lists, network games).
     fn player_name(&self) -> String {
         crate::settings::player_name()
+    }
+    /// This platform's own screens (accounts, questions about savegames) work
+    /// with the menu for all games. Without it there is the one of Settlers IV.
+    fn menu_for_all_games(&self) -> bool {
+        true
     }
     /// A button of the platform's on the main screen: (label, tooltip).
     fn main_button(&self) -> Option<(String, String)> {
@@ -215,6 +232,25 @@ pub trait Platform: Send + Sync {
     fn menu_opened(&self, _r: &mut Running) {}
     /// The window closes.
     fn shutdown(&self) {}
+}
+
+/// The accounts on this machine.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Accounts {
+    pub names: Vec<String>,
+    /// The one that is signed in.
+    pub at: usize,
+    /// Savegames and progress are the same on all machines.
+    pub sync: bool,
+}
+
+pub enum ToAccount {
+    /// In `Accounts::names`.
+    Number(usize),
+    /// A new one with this name.
+    New(String),
+    /// The one behind a code that another machine shows.
+    Link(String),
 }
 
 /// The player's account on a platform with accounts: a row in the game

@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Texts by key. The client has its own way to translate; this crate has the
+//! texts of its pages (`i18n/*.ftl`, simple Fluent: one line per text, `{ $name }` for what is filled in; all keys begin with `page-`)
+//! and asks the client first.
+//!
+//! Other texts it asks the client for: `opt-<key>`, `opt-<key>-desc` and the
+//! categories of [`Opt`](crate::world::Opt), names of choices, the groups of
+//! controls, and whatever the generator's settings name. They live with what
+//! they describe.
+
+use std::rc::Rc;
+
+/// Key, and what to fill in: name and value. `None`: no such text.
+pub type Say = Rc<dyn Fn(&str, &[(&str, &str)]) -> Option<String>>;
+
+pub const ENGLISH: &str = include_str!("../i18n/en.ftl");
+pub const GERMAN: &str = include_str!("../i18n/de.ftl");
+
+pub const OTHERS: [(&str, &str); 4] = [
+    ("es", include_str!("../i18n/es.ftl")),
+    ("fr", include_str!("../i18n/fr.ftl")),
+    ("ru", include_str!("../i18n/ru.ftl")),
+    ("zh-Hans", include_str!("../i18n/zh-Hans.ftl")),
+];
+
+/// All texts of a file.
+pub fn lines(file: &str) -> impl Iterator<Item = (&str, &str)> {
+    file.lines().filter(|l| !l.starts_with(['#', ' '])).filter_map(|l| l.split_once(" = "))
+}
+
+/// The keys every language needs.
+pub fn keys() -> Vec<&'static str> {
+    lines(ENGLISH).map(|l| l.0).filter(|k| base(k).is_none()).collect()
+}
+
+/// A text of such a file, filled in.
+pub fn find(file: &str, key: &str, with: &[(&str, &str)]) -> Option<String> {
+    let text = lines(file).find(|l| l.0 == key)?.1;
+    Some(fill(text, with))
+}
+
+pub fn fill(text: &str, with: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    // in one go: what was filled in is not looked at again
+    while let Some((before, after)) = rest.split_once("{ $") {
+        out.push_str(before);
+        let Some((name, after)) = after.split_once(" }") else {
+            out.push_str("{ $");
+            rest = after;
+            continue;
+        };
+        out.push_str(with.iter().find(|w| w.0 == name).map_or("", |w| w.1));
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A text function made from the files of this crate, for tests and examples.
+/// Fast enough for them only: it searches from the beginning every time.
+pub fn of_file(file: &'static str) -> Say {
+    let all: std::collections::HashMap<&str, &str> = lines(file).collect();
+    let language = if file == GERMAN { "de" } else { "en" };
+    Rc::new(move |key, with| {
+        let one = numbered(language, key, with);
+        one.and_then(|k| all.get(k.as_str())).or_else(|| all.get(key)).map(|t| fill(t, with))
+    })
+}
+
+/// Which form of a word a language uses with a number: `one`, `few`, or
+/// nothing for the usual form. A text that changes with `{ $n }` has more
+/// lines, `page-maps-count-one`, and only those that language needs.
+pub fn form(language: &str, n: u64) -> Option<&'static str> {
+    match (language, n % 10, n % 100) {
+        ("ru", 1, h) if h != 11 => Some("one"),
+        ("ru", 2..=4, h) if !(12..=14).contains(&h) => Some("few"),
+        ("ru", ..) | ("zh-Hans", ..) => None,
+        ("fr", ..) if n < 2 => Some("one"),
+        _ if n == 1 => Some("one"),
+        _ => None,
+    }
+}
+
+/// The key of the form that fits the number in `with`.
+pub fn numbered(language: &str, key: &str, with: &[(&str, &str)]) -> Option<String> {
+    let n = with.iter().find(|w| w.0 == "n")?.1.parse().ok()?;
+    Some(format!("{key}-{}", form(language, n)?))
+}
+
+/// The text of this key it is a form of.
+fn base(key: &str) -> Option<&str> {
+    let base = key.strip_suffix("-one").or_else(|| key.strip_suffix("-few"))?;
+    lines(ENGLISH).any(|(k, t)| k == base && t.contains("{ $n }")).then_some(base)
+}
+
+/// Text for `node::rich` and `Body::Story` that shows exactly as it is.
+pub fn plain(s: &str) -> String {
+    s.replace('\\', "\\\\").replace('*', "\\*")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn filling_in() {
+        assert_eq!(fill("{ $a } of { $b }", &[("a", "{ $b }"), ("b", "2")]), "{ $b } of 2");
+        assert_eq!(fill("{ $x", &[]), "{ $x");
+        assert_eq!(plain("a*b\\"), "a\\*b\\\\");
+    }
+
+    #[test]
+    fn one_map_and_two_maps() {
+        let say = of_file(ENGLISH);
+        assert_eq!(say("page-maps-count", &[("n", "1")]).unwrap(), "1 map");
+        assert_eq!(say("page-maps-count", &[("n", "21")]).unwrap(), "21 maps");
+        let forms = [1, 2, 5, 11, 12, 21, 22, 101, 112].map(|n| form("ru", n));
+        let (one, few) = (Some("one"), Some("few"));
+        assert_eq!(forms, [one, few, None, None, None, one, few, one, None]);
+    }
+
+    #[test]
+    fn both_languages_have_all_texts() {
+        let of = |f| lines(f).map(|(k, t)| (k, t.matches("{ $").count())).collect::<Vec<_>>();
+        assert_eq!(of(ENGLISH), of(GERMAN));
+        let mut keys = keys();
+        let n = keys.len();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), n, "a key twice");
+        for (language, file) in OTHERS {
+            let cheats = |f| lines(f).map(|l| l.0).filter(|k| k.starts_with("page-cheat")).collect::<Vec<_>>();
+            assert_eq!(cheats(file), cheats(ENGLISH), "{language}");
+            let have: std::collections::HashSet<&str> = lines(file).map(|l| l.0).collect();
+            let missing: Vec<_> = keys.iter().filter(|k| !have.contains(*k)).collect();
+            assert!(missing.is_empty(), "{language}: {missing:?}");
+            assert!(have.iter().all(|k| keys.contains(&base(k).unwrap_or(k))), "{language}");
+        }
+    }
+}

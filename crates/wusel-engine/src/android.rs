@@ -100,6 +100,7 @@ pub fn main(app: AndroidApp) {
     // a downloaded update goes to the system installer; then look for the next
     crate::updater::android_install();
     crate::updater::start();
+    crate::home::window::use_folders();
     let args = match crate::parse_args_from(launch_args.into_iter()) {
         Ok(a) => a,
         Err(e) => {
@@ -310,6 +311,35 @@ pub fn open_all_files_settings() {
         )?;
         Ok(())
     });
+}
+
+/// A web page in the browser.
+pub fn open_web(url: &str) -> bool {
+    let opened = with_activity(|env, activity| {
+        let action = env.new_string("android.intent.action.VIEW")?;
+        let url = env.new_string(url)?;
+        let uri = env
+            .call_static_method(
+                jni::jni_str!("android/net/Uri"),
+                jni::jni_str!("parse"),
+                jni::jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                &[JValue::Object(&url)],
+            )?
+            .l()?;
+        let intent = env.new_object(
+            jni::jni_str!("android/content/Intent"),
+            jni::jni_sig!("(Ljava/lang/String;Landroid/net/Uri;)V"),
+            &[JValue::Object(&action), JValue::Object(&uri)],
+        )?;
+        env.call_method(
+            activity,
+            jni::jni_str!("startActivity"),
+            jni::jni_sig!("(Landroid/content/Intent;)V"),
+            &[JValue::Object(&intent)],
+        )?;
+        Ok(())
+    });
+    opened.is_some()
 }
 
 /// Android 11+ and the player has not allowed "All files access" yet.

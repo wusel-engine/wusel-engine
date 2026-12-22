@@ -4503,12 +4503,17 @@ dependencies = [
  "wusel-gpu",
  "wusel-input",
  "wusel-library",
+ "wusel-map",
+ "wusel-mapgen",
  "wusel-match",
  "wusel-menu",
  "wusel-net",
  "wusel-options",
  "wusel-play-s2",
  "wusel-s2",
+ "wusel-skin-living",
+ "wusel-skin-storybook",
+ "wusel-skin-toybox",
  "wusel-sound",
  "wusel-ui",
  "wusel-ui-s2",
@@ -4721,10 +4726,13 @@ name = "wusel-menu"
 version = "0.3.0"
 dependencies = [
  "log",
+ "png",
  "serde",
  "serde_json",
+ "wgpu",
  "wusel-catalog",
  "wusel-formats",
+ "wusel-gpu",
  "wusel-input",
  "wusel-match",
  "wusel-share",
@@ -4814,6 +4822,44 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "wusel-skin-living"
+version = "0.3.0"
+dependencies = [
+ "png",
+ "wgpu",
+ "wusel-catalog",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-menu",
+ "wusel-ui",
+]
+
+[[package]]
+name = "wusel-skin-storybook"
+version = "0.3.0"
+dependencies = [
+ "png",
+ "wgpu",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-menu",
+ "wusel-ui",
+]
+
+[[package]]
+name = "wusel-skin-toybox"
+version = "0.3.0"
+dependencies = [
+ "png",
+ "ttf-parser",
+ "wgpu",
+ "wusel-gpu",
+ "wusel-input",
+ "wusel-menu",
+ "wusel-ui",
 ]
 
 [[package]]

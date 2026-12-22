@@ -259,8 +259,9 @@ pub mod friends {
 }
 
 /// A map somebody hosts, of any game.
+#[derive(Clone)]
 pub struct HostMap {
-    pub data: MapData,
+    pub data: Arc<MapData>,
     pub path: PathBuf,
     /// The name the match is listed under.
     pub title: String,
@@ -277,8 +278,16 @@ impl HostMap {
             }
             _ => MapData::open(game, path).map_err(anyhow::Error::msg)?,
         };
-        let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-        Ok(HostMap { data, path: path.to_path_buf(), title })
+        // the maps of Settlers II know their name, the files are just numbered
+        let own = match &data {
+            MapData::S2(m) => m.header.title.trim(),
+            _ => "",
+        };
+        let title = match own {
+            "" => path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
+            own => own.to_string(),
+        };
+        Ok(HostMap { data: Arc::new(data), path: path.to_path_buf(), title })
     }
 
     pub fn game(&self) -> GameId {
@@ -287,7 +296,7 @@ impl HostMap {
 
     /// Of the ground of Settlers IV (else 0).
     pub fn texture_set(&self) -> u8 {
-        match &self.data {
+        match &*self.data {
             MapData::S4(m) if m.general().is_ok_and(|g| g.mcd2_textures()) => 41,
             MapData::S4(_) => 2,
             _ => 0,
@@ -298,7 +307,7 @@ impl HostMap {
     /// campaign mission is played together by everybody.
     pub fn setup(&self, host: &str) -> Result<Setup> {
         let mut setup = Setup::for_map(&self.data, &self.title, host, wusel_match::files::installed()).map_err(anyhow::Error::msg)?;
-        if let MapData::S4(map) = &self.data {
+        if let MapData::S4(map) = &*self.data {
             for p in &mut setup.places {
                 p.tribe.get_or_insert(Tribe { game: GameId::S4, number: 0 });
             }
@@ -316,16 +325,20 @@ impl HostMap {
         Ok(HostLobby::new(link, self.setup(host)?))
     }
 
-    /// Begin the match as the lobby has set it up.
+    /// Begin the match as it is arranged.
     pub fn begin(&self, setup: &Setup) -> Result<Match> {
-        // the options as they are now, not when the lobby was opened
-        let setup = Setup { options: crate::options::rules(&[self.game()]), ..setup.clone() };
+        let mut setup = setup.clone();
+        // those of this match, else the preset's as they are now; campaigns
+        // have one preset for all their missions
+        if setup.options.is_empty() || setup.campaign {
+            setup.options = crate::options::rules(&[self.game()]);
+        }
         setup.begin(&self.data, Some(&self.path), &rulebook(!setup.campaign)?, seed()).map_err(anyhow::Error::msg)
     }
 
     /// Begin without a lobby: every start position waits for somebody.
     pub fn begin_open(&self) -> Result<Match> {
-        let mut m = match &self.data {
+        let mut m = match &*self.data {
             MapData::S4(map) => {
                 let rules = rulebook(true)?.s4.context("the files of Settlers IV are missing")?;
                 let rules = match is_campaign_map(&self.path) {

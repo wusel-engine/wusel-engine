@@ -9,6 +9,7 @@
 use crate::options::PadStyle;
 use wusel_input::action::{Action, Actions, Context, Use};
 use wusel_input::bindings::Bindings;
+use wusel_input::controls::Controls;
 use wusel_input::chord::Chord;
 use wusel_input::defaults::{Game, Profile};
 use wusel_ui_s2::input::Key;
@@ -103,6 +104,8 @@ const TABLE: &[Line] = {
 #[derive(Clone)]
 pub struct Keys {
     pub actions: Actions,
+    /// What the player changed.
+    pub changes: Controls,
     own: [Action; OWN.len()],
 }
 
@@ -110,7 +113,7 @@ impl Default for Keys {
     fn default() -> Self {
         let mut actions = Actions::new();
         let own = OWN.map(|(_, id, label)| actions.add(Context::Match, "s2", id, label, Use::Press));
-        Self { actions, own }
+        Self { actions, changes: Controls::default(), own }
     }
 }
 
@@ -122,6 +125,14 @@ impl Keys {
 
     pub fn own(&self, action: Action) -> Option<Own> {
         self.own.iter().position(|&a| a == action).map(|i| OWN[i].0)
+    }
+
+    /// It does something in this game.
+    pub fn has(&self, action: Action) -> bool {
+        TABLE.iter().any(|line| match line.0 {
+            Row::A(a) => a == action,
+            Row::O(own) => self.action(own) == action,
+        })
     }
 
     /// `extras`: also keys the original does not have. `alone`: for somebody
@@ -153,6 +164,8 @@ impl Keys {
         set(Context::Global, Action::Screenshot, if extras { "PrintScreen" } else { "" });
         set(Context::Menu, Action::Details, "PadNorth");
         set(Context::Menu, Action::Extra, "PadWest");
+        let mut bindings = bindings.as_defaults();
+        self.changes.apply(&mut bindings, &self.actions);
         bindings
     }
 

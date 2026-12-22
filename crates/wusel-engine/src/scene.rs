@@ -737,8 +737,51 @@ pub struct Scene {
     pub ext: Option<Box<dyn std::any::Any>>,
     /// Replay viewer / spectator: whose view is shown (0: the whole map).
     shown_view: u8,
+    /// See [`Scene::watch_only`].
+    bare: bool,
     /// Tells scenes apart (split screen: the views follow one game).
     pub uid: u64,
+}
+
+/// What takes time to load for a scene. A thread may do it.
+pub struct Parts {
+    data: std::path::PathBuf,
+    texture_set: u32,
+    sprites: SpriteCache,
+    sprite_pipe: SpritePipeline,
+    ui_pipe: SpritePipeline,
+    ui: crate::ui::Ui,
+    mil: crate::mil_view::MilView,
+    land: LandscapeMesh,
+    land_pipe: LandscapePipeline,
+    sets: Sets,
+}
+
+impl Parts {
+    pub fn load(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        game: &Game,
+        player: u8,
+        texture_set: u32,
+        shared: Option<&Scene>,
+    ) -> Result<Self> {
+        let data = install::find().context("game data not found")?;
+        let gfx_dir = data.join("Gfx");
+        let tex = wusel_formats::landtex::LandTextures::open(&gfx_dir, texture_set, true)?;
+        let sprites = match shared {
+            Some(_) => SpriteCache::new(&gpu.device),
+            None => SpriteCache::with_hd(gpu, &gfx_dir),
+        };
+        let atlas = &shared.map_or(&sprites, |s| &s.sprites).atlas;
+        let sprite_pipe = SpritePipeline::new(&gpu.device, format, atlas);
+        let ui_pipe = SpritePipeline::new(&gpu.device, format, atlas);
+        let ui = crate::ui::Ui::new(&data, game.tribe_of(player), game.rules().names())?;
+        let mil = crate::mil_view::MilView::new(game, player);
+        let land = LandscapeMesh::new(&gpu.device, landscape_of(&game.world, mil.fog.as_ref()));
+        let land_pipe = LandscapePipeline::new(&gpu.device, &gpu.queue, format, &tex, texture_set);
+        Ok(Self { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets: Sets::new(&gfx_dir) })
+    }
 }
 
 /// A menu of the platform's drawn over the game.
@@ -831,9 +874,13 @@ impl Scene {
         zoom: f32,
         shared: Option<&Scene>,
     ) -> Result<Self> {
-        let data = install::find().context("game data not found")?;
-        let gfx_dir = data.join("Gfx");
-        let tex = wusel_formats::landtex::LandTextures::open(&gfx_dir, texture_set, true)?;
+        let parts = Parts::load(gpu, format, session.game(), session.player(), texture_set, shared)?;
+        Ok(Self::of_parts(parts, session, center, zoom))
+    }
+
+    /// `parts`: made for this session's match and player.
+    pub fn of_parts(parts: Parts, session: Session, center: Option<[f32; 2]>, zoom: f32) -> Self {
+        let Parts { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets } = parts;
         let game = session.game();
         let player = session.player();
         let (w, h) = (game.world.w, game.world.h);
@@ -848,26 +895,16 @@ impl Scene {
         let cp = Pos::new(c[0] as i32, c[1] as i32);
         let h = if game.world.inside(cp) { game.world.height[game.world.idx(cp)] } else { 0 };
         let center = landscape::point_pos(c[0] as u32, c[1] as u32, h);
-        let sprites = match shared {
-            Some(_) => SpriteCache::new(&gpu.device),
-            None => SpriteCache::with_hd(gpu, &gfx_dir),
-        };
-        let atlas = &shared.map_or(&sprites, |s| &s.sprites).atlas;
-        let sprite_pipe = SpritePipeline::new(&gpu.device, format, atlas);
-        let ui_pipe = SpritePipeline::new(&gpu.device, format, atlas);
-        let ui = crate::ui::Ui::new(&data, game.tribe_of(player), game.rules().names())?;
-        let mil = crate::mil_view::MilView::new(game, player);
-        let land = LandscapeMesh::new(&gpu.device, landscape_of(&game.world, mil.fog.as_ref()));
         let minimap = crate::minimap::Minimap::new();
         let audio = crate::audio::Audio::new(&data, game.tribe_of(player));
-        Ok(Self {
+        let mut s = Self {
             land,
-            land_pipe: LandscapePipeline::new(&gpu.device, &gpu.queue, format, &tex, texture_set),
+            land_pipe,
             camera: Camera { center, zoom },
             world_version: u64::MAX,
             session,
             sprites,
-            sets: Sets::new(&gfx_dir),
+            sets,
             tree_falls: Default::default(),
             sprite_pipe,
             batch: Batch::default(),
@@ -905,16 +942,22 @@ impl Scene {
             rec_resyncs: 0,
             ext: None,
             shown_view: 0,
+            bare: false,
             uid: NEXT_SCENE.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
-        })
-        .map(|mut s: Scene| {
-            if s.session.is_replay() {
-                // a replay shows the whole map
-                s.mil.fog_on = false;
-                s.mil.fog = None;
-            }
-            s
-        })
+        };
+        if s.session.is_replay() {
+            // a replay shows the whole map
+            s.mil.fog_on = false;
+            s.mil.fog = None;
+        }
+        s
+    }
+
+    /// The match, and what is loaded so far: for the same scene again.
+    pub fn into_parts(self) -> Result<(Session, Parts)> {
+        let data = install::find().context("game data not found")?;
+        let Self { session, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets, .. } = self;
+        Ok((session, Parts { data, texture_set, sprites, sprite_pipe, ui_pipe, ui, mil, land, land_pipe, sets }))
     }
 
     /// Start recording the game (once; again after a resync).
@@ -1117,6 +1160,27 @@ impl Scene {
         }
         self.after_advance();
         self.net.autosave(&self.session, self.texture_set);
+    }
+
+    /// Nobody plays this match, it is only looked at: the whole map, without
+    /// the interface.
+    pub fn watch_only(&mut self) {
+        self.bare = true;
+        self.mil.fog_on = false;
+        self.mil.fog = None;
+        self.world_version = u64::MAX;
+    }
+
+    /// Such a match goes on, and nothing else happens: no recording, no
+    /// savegame, no achievement, no end.
+    pub fn go_on_alone(&mut self, ms: f32) {
+        let (mil, player) = (&mut self.mil, self.player);
+        self.session.advance_with(ms, &mut self.acc_ms, |m, _| {
+            if let Some(g) = m.s4() {
+                mil.on_tick(g, player);
+            }
+        });
+        self.session.take_script_output();
     }
 
     /// How many times as fast as normal the game runs: only a single-player
@@ -2617,6 +2681,53 @@ impl Scene {
         self.sprite_pipe
             .prepare(&gpu.device, &gpu.queue, &self.batch, view);
         crate::fps::lap(3);
+        self.ui_batch.clear();
+        if !self.bare {
+            self.interface(gpu, w, h);
+        }
+        let ui_view = Camera {
+            center: [w as f32 / 2.0, h as f32 / 2.0],
+            zoom: 1.0,
+        }
+        .matrix(w, h);
+        self.ui_pipe
+            .prepare(&gpu.device, &gpu.queue, &self.ui_batch, ui_view);
+        crate::fps::lap(5);
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("main"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if clear {
+                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
+            pass.set_scissor_rect(rect[0], rect[1], w, h);
+            let visible = self.land_rect(w, h);
+            self.land_pipe
+                .draw(&gpu.queue, &mut pass, &self.land, view, visible);
+            self.sprite_pipe
+                .draw(&mut pass, &self.sprites.atlas, &self.batch);
+            self.ui_pipe
+                .draw(&mut pass, &self.sprites.atlas, &self.ui_batch);
+        }
+        gpu.queue.submit([enc.finish()]);
+        crate::fps::lap(6);
+    }
+
+    /// Everything above the land: the game's interface, marks, messages.
+    fn interface(&mut self, gpu: &Gpu, w: u32, h: u32) {
         self.ui.screen = (w, h);
         self.ui_frame();
         // interface in window pixels; the minimap goes under the frame
@@ -2798,45 +2909,6 @@ impl Scene {
                 h,
             );
         }
-        let ui_view = Camera {
-            center: [w as f32 / 2.0, h as f32 / 2.0],
-            zoom: 1.0,
-        }
-        .matrix(w, h);
-        self.ui_pipe
-            .prepare(&gpu.device, &gpu.queue, &self.ui_batch, ui_view);
-        crate::fps::lap(5);
-        let mut enc = gpu.device.create_command_encoder(&Default::default());
-        {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("main"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: if clear {
-                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
-                        } else {
-                            wgpu::LoadOp::Load
-                        },
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
-            pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
-            pass.set_scissor_rect(rect[0], rect[1], w, h);
-            let visible = self.land_rect(w, h);
-            self.land_pipe
-                .draw(&gpu.queue, &mut pass, &self.land, view, visible);
-            self.sprite_pipe
-                .draw(&mut pass, &self.sprites.atlas, &self.batch);
-            self.ui_pipe
-                .draw(&mut pass, &self.sprites.atlas, &self.ui_batch);
-        }
-        gpu.queue.submit([enc.finish()]);
-        crate::fps::lap(6);
     }
 }
 

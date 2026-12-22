@@ -1,0 +1,215 @@
+# What a key or a button can do, for the page "Controls" of the menu.
+# "action-" + the id in src/action.rs, with "-" for "." and "_". A name stands
+# beside its keys: at most 28 letters (14 in Chinese), and no two names of one
+# context are the same.
+
+# Everywhere
+action-global-fullscreen = Pantalla completa
+action-global-screenshot = Captura de pantalla
+
+# Pages and lists
+action-menu-up = Arriba
+action-menu-down = Abajo
+action-menu-left = Izquierda
+action-menu-right = Derecha
+action-menu-confirm = Confirmar
+action-menu-back = Atrás
+action-menu-previous-tab = Pestaña anterior
+action-menu-next-tab = Pestaña siguiente
+action-menu-page-up = Página arriba
+action-menu-page-down = Página abajo
+action-menu-first = Ir al principio
+action-menu-last = Ir al final
+action-menu-details = Detalles
+action-menu-extra = Botón principal de la página
+action-menu-search = Buscar
+action-menu-list-up = Lista hacia arriba
+action-menu-list-down = Lista hacia abajo
+action-menu-click = Clic
+action-menu-right-click = Clic derecho
+
+# Windows used with a pointer
+action-pointing-pointer-up = Puntero arriba
+action-pointing-pointer-down = Puntero abajo
+action-pointing-pointer-left = Puntero a la izquierda
+action-pointing-pointer-right = Puntero a la derecha
+action-pointing-click = Clic
+action-pointing-right-click = Clic derecho
+action-pointing-back = Atrás
+action-pointing-list-up = Lista hacia arriba
+action-pointing-list-down = Lista hacia abajo
+
+# Typing
+action-text-done = Terminar de escribir
+action-text-cancel = Cancelar la escritura
+action-text-delete = Borrar una letra
+
+# Match: pointer and view
+action-match-pointer-up = Puntero arriba
+action-match-pointer-down = Puntero abajo
+action-match-pointer-left = Puntero a la izquierda
+action-match-pointer-right = Puntero a la derecha
+action-match-scroll-up = Mapa hacia arriba
+action-match-scroll-down = Mapa hacia abajo
+action-match-scroll-left = Mapa a la izquierda
+action-match-scroll-right = Mapa a la derecha
+action-match-drag-map = Arrastrar el mapa
+action-match-zoom-in = Acercar
+action-match-zoom-out = Alejar
+action-match-zoom-reset = Zoom normal
+
+# Match: orders
+action-match-select = Elegir, trazar un marco
+action-match-select-more = Añadir a la selección
+action-match-order = Orden: ir, atacar, trabajar
+action-match-order-append = Orden: añadir punto de paso
+action-match-cancel = Cancelar, no elegir nada
+action-match-halt = Parar las unidades elegidas
+action-match-select-soldiers = Elegir soldados a la vista
+action-match-next-group = Grupo siguiente
+action-match-previous-group = Grupo anterior
+action-match-group-1 = Elegir el grupo 1
+action-match-group-2 = Elegir el grupo 2
+action-match-group-3 = Elegir el grupo 3
+action-match-group-4 = Elegir el grupo 4
+action-match-group-5 = Elegir el grupo 5
+action-match-group-6 = Elegir el grupo 6
+action-match-group-7 = Elegir el grupo 7
+action-match-group-8 = Elegir el grupo 8
+action-match-group-9 = Elegir el grupo 9
+action-match-make-group-1 = Formar el grupo 1
+action-match-make-group-2 = Formar el grupo 2
+action-match-make-group-3 = Formar el grupo 3
+action-match-make-group-4 = Formar el grupo 4
+action-match-make-group-5 = Formar el grupo 5
+action-match-make-group-6 = Formar el grupo 6
+action-match-make-group-7 = Formar el grupo 7
+action-match-make-group-8 = Formar el grupo 8
+action-match-make-group-9 = Formar el grupo 9
+
+# Match: panels
+action-match-game-menu = Menú del juego
+action-match-command-wheel = Rueda de órdenes
+action-match-build-menu = Edificios
+action-match-settlers-menu = Colonos
+action-match-goods-menu = Mercancías
+action-match-military-menu = Ejército
+action-match-statistics = Estadísticas
+action-match-previous-tab = Panel: página anterior
+action-match-next-tab = Panel: página siguiente
+action-match-details = Detalles
+action-match-messages = Mensajes
+action-match-last-message = Ir al último mensaje
+action-match-go-home = Ir al primer edificio
+action-match-minimap-view = Minimapa: ver o cambiar
+
+# Match: buildings
+action-match-next-of-kind = Edificio igual siguiente
+action-match-previous-of-kind = Edificio igual anterior
+action-match-stop-work = Trabajo: parar o seguir
+action-match-stop-work-of-kind = Mismo tipo: parar o seguir
+action-match-demolish = Derribar
+action-match-work-area = Fijar el área de trabajo
+action-match-all-work-areas = Todas las áreas de trabajo
+action-match-building-sites = Ver dónde se puede construir
+action-match-repeat-building = Construir otro igual
+
+# Match: game
+action-match-pause = Pausa
+action-match-faster = Más rápido
+action-match-slower = Más lento
+action-match-normal-speed = Velocidad normal
+action-match-chat = Chat
+action-match-team-chat = Chat con aliados
+action-match-ping = Señal: mira aquí
+action-match-ping-attack = Señal: ataca aquí
+action-match-ping-defend = Señal: ayuda aquí
+action-match-quick-save = Guardado rápido
+action-match-quick-load = Carga rápida
+action-match-tutorial-next = Seguir con el tutorial
+
+# Match: only The Settlers II
+action-match-s2-last-place = Volver al último lugar
+action-match-s2-main-menu = Selección principal
+action-match-s2-names = Ver nombres de edificios
+action-match-s2-productivity = Ver la productividad
+action-match-s2-speed = Velocidad rápida o normal
+action-match-s2-keyboard = Ayuda del teclado
+action-match-s2-music = Música
+action-match-s2-quit = Terminar la partida
+action-match-s2-bar = Ir a los botones de abajo
+action-match-s2-settings = Opciones
+
+# Watching a replay
+action-replay-pause = Pausa
+action-replay-faster = Más rápido
+action-replay-slower = Más lento
+action-replay-back = Saltar atrás
+action-replay-forward = Saltar adelante
+action-replay-view = Ver a otro jugador
+
+# Playing on from a replay
+action-takeover-start = Seguir jugando desde aquí
+action-takeover-cancel = Cancelar
+
+# Map editor: pointer and view
+action-editor-pointer-up = Puntero arriba
+action-editor-pointer-down = Puntero abajo
+action-editor-pointer-left = Puntero a la izquierda
+action-editor-pointer-right = Puntero a la derecha
+action-editor-scroll-up = Mapa hacia arriba
+action-editor-scroll-down = Mapa hacia abajo
+action-editor-scroll-left = Mapa a la izquierda
+action-editor-scroll-right = Mapa a la derecha
+action-editor-drag-map = Arrastrar el mapa
+action-editor-zoom-in = Acercar
+action-editor-zoom-out = Alejar
+action-editor-zoom-reset = Zoom normal
+
+# Map editor
+action-editor-paint = Pintar
+action-editor-erase = Borrar o bajar
+action-editor-paint-line = Línea desde el último punto
+action-editor-pick = Tomar del mapa
+action-editor-brush-bigger = Pincel más grande
+action-editor-brush-smaller = Pincel más pequeño
+action-editor-stronger = Efecto más fuerte
+action-editor-weaker = Efecto más débil
+action-editor-tool-wheel = Rueda de herramientas
+action-editor-terrain-wheel = Rueda de suelos y objetos
+action-editor-next-tool = Herramienta siguiente
+action-editor-previous-tool = Herramienta anterior
+action-editor-search = Buscar suelos y objetos
+action-editor-undo = Deshacer
+action-editor-redo = Rehacer
+action-editor-copy = Copiar
+action-editor-cut = Cortar
+action-editor-paste = Pegar
+action-editor-delete-selected = Borrar la selección
+action-editor-select-all = Seleccionar todo
+action-editor-layers = Capas
+action-editor-check-map = Comprobar el mapa
+action-editor-try-map = Probar el mapa
+action-editor-save-map = Guardar el mapa
+action-editor-open-map = Abrir un mapa
+action-editor-cancel = Cancelar
+action-editor-menu = Menú del editor
+action-editor-tool-1 = Herramienta 1
+action-editor-tool-2 = Herramienta 2
+action-editor-tool-3 = Herramienta 3
+action-editor-tool-4 = Herramienta 4
+action-editor-tool-5 = Herramienta 5
+action-editor-tool-6 = Herramienta 6
+action-editor-tool-7 = Herramienta 7
+action-editor-tool-8 = Herramienta 8
+action-editor-tool-9 = Herramienta 9
+
+# Wheels
+action-radial-up = Apuntar arriba
+action-radial-down = Apuntar abajo
+action-radial-left = Apuntar a la izquierda
+action-radial-right = Apuntar a la derecha
+action-radial-choose = Elegir
+action-radial-cancel = Cancelar
+action-radial-previous-page = Página anterior
+action-radial-next-page = Página siguiente

@@ -116,6 +116,47 @@ impl Header {
     }
 }
 
+/// A file next to a replay says that it is never deleted to make room.
+fn keeper(replay: &Path) -> PathBuf {
+    replay.with_extension("keep")
+}
+
+pub fn is_kept(replay: &Path) -> bool {
+    keeper(replay).is_file()
+}
+
+pub fn keep(replay: &Path, on: bool) -> Result<()> {
+    let file = keeper(replay);
+    match on {
+        true => std::fs::write(&file, "")?,
+        false if file.exists() => std::fs::remove_file(&file)?,
+        false => {}
+    }
+    Ok(())
+}
+
+pub fn delete(replay: &Path) -> Result<()> {
+    std::fs::remove_file(replay).with_context(|| replay.display().to_string())?;
+    keep(replay, false)
+}
+
+/// Replays are named after the map; the beginning of the file's name (when,
+/// which kind) stays.
+pub fn rename(replay: &Path, name: &str) -> Result<()> {
+    let old = replay.file_stem().and_then(|s| s.to_str()).context("a replay without a name")?;
+    let head = old.splitn(3, '-').take(2).collect::<Vec<_>>().join("-");
+    let extension = replay.extension().and_then(|e| e.to_str()).unwrap_or(EXTENSION);
+    let new = replay.with_file_name(format!("{head}-{}.{extension}", slug(name)));
+    if new == replay {
+        return Ok(());
+    }
+    anyhow::ensure!(!new.exists(), "{} is there already", new.display());
+    let kept = is_kept(replay);
+    std::fs::rename(replay, &new)?;
+    keep(replay, false)?;
+    keep(&new, kept)
+}
+
 /// A replay on this machine, for the list.
 #[derive(Clone, Debug)]
 pub struct Entry {
@@ -318,7 +359,7 @@ impl FileStore {
 
     /// Keep the newest `KEEP - 1` replays (one is about to be written).
     fn prune(&self) {
-        for old in self.files().into_iter().skip(KEEP - 1) {
+        for old in self.files().into_iter().filter(|p| !is_kept(p)).skip(KEEP - 1) {
             let _ = std::fs::remove_file(old);
         }
     }

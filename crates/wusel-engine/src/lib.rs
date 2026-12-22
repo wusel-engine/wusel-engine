@@ -15,6 +15,8 @@ pub mod crash;
 pub mod cursor;
 pub mod game_flow;
 pub mod hd;
+pub mod front;
+pub mod home;
 pub mod landscape;
 pub mod menu;
 pub mod mil_view;
@@ -27,6 +29,7 @@ pub mod input;
 pub mod netui;
 pub mod notice;
 pub mod options;
+pub mod outside;
 pub mod rooms;
 pub mod settings_ui;
 pub mod objects;
@@ -793,6 +796,10 @@ pub struct Running {
     /// Local split screen: the further players' views (split.rs).
     pub views: Vec<split::View>,
     pub menu: Option<menu::Menu>,
+    /// The menu for all games, in place of the one of Settlers IV.
+    pub home: Option<home::Home>,
+    /// The campaign mission that runs, and whether it is written down as won.
+    pub mission: Option<(home::Mission, bool)>,
     pub drag: Option<(f64, f64)>,
     pub cursor: (f64, f64),
     pub last_frame: std::time::Instant,
@@ -906,7 +913,7 @@ impl App {
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
         surface.configure(&gpu.device, &config);
-        let mut other = None;
+        let (mut other, mut pages) = (None, false);
         let (scene, menu) = match self.session.take() {
             Some((session, _)) if table::wanted(&session) => {
                 let mut t = table::Play::new(&gpu, format, session, &title_of(&self.args), Vec::new())?;
@@ -940,6 +947,10 @@ impl App {
                 }
                 (Some(scene), None)
             }
+            None if home::window::wanted() => {
+                pages = true;
+                (None, None)
+            }
             None if !data_ready() => (None, None),
             None => {
                 let mut m = menu::Menu::new(&gpu, format)?;
@@ -959,7 +970,7 @@ impl App {
                 (None, Some(m))
             }
         };
-        let notice = if scene.is_none() && menu.is_none() && other.is_none() {
+        let notice = if scene.is_none() && menu.is_none() && other.is_none() && !pages {
             Some(notice::Notice::new(&gpu, format, no_data_text())?)
         } else {
             None
@@ -976,6 +987,8 @@ impl App {
             scene,
             table: other,
             menu,
+            home: None,
+            mission: None,
             views: Vec::new(),
             drag: None,
             cursor: (0.0, 0.0),
@@ -1009,6 +1022,12 @@ impl App {
             ext: None,
         });
         let r = self.run.as_mut().unwrap();
+        if pages {
+            home::window::open(r)?;
+            if let (Some(h), Some(i)) = (r.home.as_mut(), &self.args.intent) {
+                h.launch(i);
+            }
+        }
         platform::get().open(r);
         #[cfg(not(target_os = "android"))]
         for _ in 0..r.pad.connected() {
@@ -1016,15 +1035,23 @@ impl App {
         }
         // the start-up videos, on every start as in the original (the
         // "videos" option turns them off)
-        if r.menu.is_some() && self.args.intent.is_none() && !platform::get().hidden(r) {
+        if menu_audio(r).is_some() && self.args.intent.is_none() && !platform::get().hidden(r) {
             if let Some(dir) = wusel_formats::install::find() {
                 r.video = video::Player::of(&dir, &video::STARTUP);
                 if r.video.is_some() {
-                    r.menu.as_mut().unwrap().audio_mut().stop_music();
+                    menu_audio(r).unwrap().stop_music();
                 }
             }
         }
         Ok(())
+    }
+}
+
+/// The sound of the menu that is shown.
+fn menu_audio(r: &mut Running) -> Option<&mut audio::Audio> {
+    match (r.menu.as_mut(), r.home.as_mut()) {
+        (Some(m), _) => Some(m.audio_mut()),
+        (None, h) => h?.audio_mut(),
     }
 }
 
@@ -1097,8 +1124,8 @@ impl App {
     /// (scrolling, Escape, fullscreen) is done here.
     fn poll_pad(&mut self, el: &ActiveEventLoop) {
         let Some(r) = self.run.as_mut() else { return };
-        if r.table.is_some() {
-            return; // it reads the devices itself
+        if r.table.is_some() || r.home.is_some() {
+            return; // they read the devices themselves
         }
         if !r.views.is_empty() && r.scene.is_some() {
             self.poll_pads_split(el);
@@ -1340,6 +1367,9 @@ impl ApplicationHandler for App {
                         if let Some(m) = r.menu.as_mut() {
                             m.mute(false);
                         }
+                        if let Some(h) = r.home.as_mut() {
+                            h.mute(false);
+                        }
                         if let Some(t) = r.table.as_mut() {
                             t.mute(false);
                             if std::mem::take(&mut r.paused_by_suspend) {
@@ -1370,6 +1400,9 @@ impl ApplicationHandler for App {
         if let Some(m) = r.menu.as_mut() {
             m.mute(true);
         }
+        if let Some(h) = r.home.as_mut() {
+            h.mute(true);
+        }
         if let Some(t) = r.table.as_mut() {
             t.mute(true);
             if !t.session.is_multiplayer() && !t.paused() {
@@ -1398,6 +1431,9 @@ impl ApplicationHandler for App {
         // the platform's turn: launcher, online services, switching games
         match platform::get().frame(r, el) {
             Some(platform::Action::Start(session, ts)) => start_scene(r, &self.args, session, ts),
+            Some(platform::Action::Menu(a)) if r.home.is_some() => {
+                home::window::act(r, &self.args, el, home::Act::Platform(a));
+            }
             Some(platform::Action::Menu(a)) if r.menu.is_some() => menu_action(r, &self.args, el, a),
             _ => {}
         }
@@ -1415,12 +1451,17 @@ impl ApplicationHandler for App {
                 r.last_frame = now;
             }
             game_housekeeping(r, el);
+        } else if r.home.is_some() {
+            if now - r.last_frame > std::time::Duration::from_millis(100) {
+                home::window::advance(r, &self.args, el);
+            }
         } else if let Some(menu) = r.menu.as_mut() {
             update_question(menu);
             if let Some(menu::MenuAction::Started(session, ts)) = menu.update() {
                 start_scene(r, &self.args, session, ts);
             }
         }
+        change_menu(r, el);
         #[cfg(not(target_os = "android"))]
         if !self.run.as_ref().is_some_and(|r| platform::get().hidden(r)) {
             self.poll_pad(el);
@@ -1436,8 +1477,11 @@ impl ApplicationHandler for App {
     }
 
     fn device_event(&mut self, _el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
-        if let Some(t) = self.run.as_mut().and_then(|r| r.table.as_mut()) {
+        let Some(r) = self.run.as_mut() else { return };
+        if let Some(t) = r.table.as_mut() {
             t.device_event(id, &event);
+        } else if let Some(h) = r.home.as_mut() {
+            h.device_event(id, &event);
         }
     }
 
@@ -1475,6 +1519,10 @@ impl ApplicationHandler for App {
         }
         if r.table.is_some() {
             table_event(r, el, event);
+            return;
+        }
+        if r.home.is_some() {
+            home::window::event(r, &self.args, el, event);
             return;
         }
         // split screen: pointer events go to the view under the mouse,
@@ -1887,15 +1935,23 @@ fn start_table(r: &mut Running, session: session::Session, title: &str) {
         Ok(mut t) => {
             t.attach();
             r.table = Some(t);
-            r.menu = None;
+            (r.menu, r.home) = (None, None);
             r.last_frame = std::time::Instant::now();
         }
         Err(e) => {
             log::warn!("{e:#}");
-            if let Some(m) = r.menu.as_mut() {
-                m.status = format!("{e:#}");
-            }
+            not_started(r, &format!("{e:#}"));
         }
+    }
+}
+
+/// A match could not begin: the menu says why.
+fn not_started(r: &mut Running, why: &str) {
+    if let Some(m) = r.menu.as_mut() {
+        m.status = why.to_owned();
+    }
+    if let Some(h) = r.home.as_mut() {
+        h.error(why);
     }
 }
 
@@ -1944,6 +2000,7 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
             for w in wishes {
                 table_wish(r, el, w);
             }
+            home::window::follow(r);
             let Some(t) = r.table.as_mut() else { return };
             t.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
             r.gpu.queue.present(frame);
@@ -1991,8 +2048,9 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
         }
         table::Out::Leave => {
             t.session.leave_ranked();
+            let outcome = home::window::outcome(r);
             r.table = None;
-            return back_to_menu(r, el);
+            return show_menu(r, el, None, outcome);
         }
         table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) => return,
     };
@@ -2024,6 +2082,10 @@ pub fn run() -> Result<()> {
     crash::install();
     platform::get().init();
     let args = parse_args()?;
+    home::window::use_folders();
+    if let Ok(script) = std::env::var("WUSEL_PAGES") {
+        return home::script::run(&script, args.size);
+    }
     if let Some(path) = std::env::var_os("WUSEL_MENU_SHOT") {
         // offscreen picture of the main menu (WUSEL_MENU_SCREEN=maps|join for others)
         let gpu = Gpu::new(None, Gpu::instance(None))?;
@@ -2767,6 +2829,17 @@ fn update_cursor(r: &mut Running) {
     r.cursors.show(&r.window, id);
 }
 
+/// The menu in the place of a match that another one follows at once: nothing
+/// is saved or told, see [`back_to_menu`].
+pub fn drop_to_menu(r: &mut Running) -> Result<()> {
+    (r.scene, r.table, r.mission) = (None, None, None);
+    if home::window::wanted() {
+        return home::window::open(r);
+    }
+    r.menu = Some(menu::Menu::new(&r.gpu, r.format)?);
+    Ok(())
+}
+
 pub fn back_to_menu(r: &mut Running, el: &ActiveEventLoop) {
     back_to_menu_with(r, el, None);
 }
@@ -2780,9 +2853,46 @@ pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<s
         sc.audio.stop_music();
         sc.session.leave_ranked();
     }
+    let outcome = result.as_ref().map(|res| home::window::outcome_s4(r, res));
     r.scene = None;
+    show_menu(r, el, result, outcome);
+}
+
+/// The other main menu, once the player has chosen it in the options and is
+/// back at the beginning.
+fn change_menu(r: &mut Running, el: &ActiveEventLoop) {
+    let other = match (&r.menu, &r.home) {
+        (Some(m), None) => m.at_beginning() && home::window::wanted(),
+        (None, Some(h)) => h.at_beginning() && !home::window::wanted(),
+        _ => false,
+    };
+    if other && r.scene.is_none() && r.exiting.is_none() {
+        (r.menu, r.home) = (None, None);
+        show_menu(r, el, None, None);
+    }
+}
+
+/// The menu, after a match (`result`: of Settlers IV, for its own menu).
+fn show_menu(r: &mut Running, el: &ActiveEventLoop, result: Option<spmenu::GameResult>, outcome: Option<wusel_menu::world::Outcome>) {
     // the host's shared options end with its game
     options::set_session_rules(None);
+    options::set_campaign(None);
+    if home::window::wanted() {
+        let closing = result.as_ref().filter(|r| r.won).and_then(|r| r.campaign).and_then(|(c, i)| video::after_win(c, i));
+        if let Err(e) = home::window::back(r, outcome) {
+            log::error!("{e:#}");
+            return el.exit();
+        }
+        if let (Some(v), Some(dir)) = (closing, wusel_formats::install::find())
+            && let Some(a) = menu_audio(r)
+        {
+            a.stop_music();
+            r.video = video::Player::of(&dir, &[v]);
+        }
+        platform::get().menu_opened(r);
+        return r.window.request_redraw();
+    }
+    r.mission = None;
     match menu::Menu::new(&r.gpu, r.format) {
         Ok(mut m) => {
             m.start_audio();
@@ -2817,6 +2927,7 @@ pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<s
 fn sync_ime(r: &mut Running) {
     let wants = r.menu.as_ref().is_some_and(|m| m.wants_text())
         || r.table.as_ref().is_some_and(|t| t.is_typing())
+        || r.home.as_ref().is_some_and(|h| h.is_typing())
         || r.scene.as_ref().is_some_and(|s| s.wants_text());
     if wants != r.ime {
         r.ime = wants;
@@ -2850,6 +2961,8 @@ fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
         back_to_menu(r, el);
         if let Some(m) = r.menu.as_mut() {
             m.host_replay(res);
+        } else if let Some(h) = r.home.as_mut() {
+            h.host_replay(res);
         }
         return true;
     }
@@ -3052,7 +3165,13 @@ fn retry_data(r: &mut Running) -> bool {
     #[cfg(target_os = "android")]
     android::locate_data();
     let mut ok = false;
-    if data_ready() {
+    wusel_match::files::forget();
+    if home::window::wanted() {
+        match home::window::open(r) {
+            Ok(()) => (r.notice, ok) = (None, true),
+            Err(e) => log::error!("menu: {e:#}"),
+        }
+    } else if data_ready() {
         match menu::Menu::new(&r.gpu, r.format) {
             Ok(mut m) => {
                 m.start_audio();
@@ -3151,10 +3270,11 @@ fn video_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
         _ => false,
     };
     let Some(player) = r.video.as_mut() else { return };
-    let audio = match (r.scene.as_mut(), r.menu.as_mut()) {
-        (Some(sc), _) => &mut sc.audio,
-        (None, Some(m)) => m.audio_mut(),
-        (None, None) => {
+    let audio = match (r.scene.as_mut(), r.menu.as_mut(), r.home.as_mut().and_then(|h| h.audio_mut())) {
+        (Some(sc), _, _) => &mut sc.audio,
+        (None, Some(m), _) => m.audio_mut(),
+        (None, None, Some(a)) => a,
+        (None, None, None) => {
             r.video = None;
             return;
         }
@@ -3164,10 +3284,10 @@ fn video_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
     }
     if !player.update(audio) {
         r.video = None;
-        if r.scene.is_none() {
-            if let Some(m) = r.menu.as_mut() {
-                m.audio_mut().menu_music();
-            }
+        if r.scene.is_none()
+            && let Some(a) = menu_audio(r)
+        {
+            a.menu_music();
         }
         r.last_frame = std::time::Instant::now();
         r.window.request_redraw();
@@ -3476,14 +3596,12 @@ fn start_scene(r: &mut Running, args: &Args, session: session::Session, texture_
                 scene.audio.start();
             }
             r.scene = Some(scene);
-            r.menu = None;
+            (r.menu, r.home) = (None, None);
             r.last_frame = std::time::Instant::now();
         }
         Err(e) => {
             log::warn!("{e:#}");
-            if let Some(m) = r.menu.as_mut() {
-                m.status = format!("{e:#}");
-            }
+            not_started(r, &format!("{e:#}"));
         }
     }
 }

@@ -157,6 +157,16 @@ impl Table {
 
     // --- What the client tells ---
 
+    /// The keys the players have changed.
+    pub fn set_controls(&mut self, changes: wusel_input::controls::Controls) {
+        self.shared.keys.changes = changes;
+        let options = &self.shared.options;
+        for (i, place) in self.places.iter().enumerate() {
+            let bindings = self.shared.keys.bindings(options.pad, options.quick_orders, place.alone);
+            self.input.player_mut(i).bindings = bindings;
+        }
+    }
+
     /// The devices of this computer: `Devices::open(..)`. Until then only the
     /// window's events count.
     pub fn set_devices(&mut self, devices: Devices) {

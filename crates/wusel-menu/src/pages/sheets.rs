@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What lies over a page: short lists, one place of a match, answers.
+
+use super::named;
+use crate::{
+    menu::{Menu, Question, Then},
+    out::Out,
+    words::plain,
+    world::*,
+};
+use wusel_match::{
+    ai::{self, Cheat, Computer},
+    setup::{COLORS, Setup, Tribe, Wish},
+};
+use wusel_ui::{
+    node::{Sign, id},
+    page::*,
+    ui::{Event, Ui, What},
+};
+
+/// `tribe:3` → `tribe`, 3.
+fn parts(cell: &str) -> Option<(&str, u8)> {
+    let (what, n) = cell.split_once(':')?;
+    Some((what, n.parse().ok()?))
+}
+
+impl Menu {
+    /// Tribes for a place; `None`: by chance.
+    fn tribe_choices(&self, s: &Setup, n: u8) -> Vec<Option<Tribe>> {
+        std::iter::once(None).chain(s.tribes(n).into_iter().map(Some)).collect()
+    }
+
+    fn team_choices(s: &Setup) -> Vec<u8> {
+        (0..=(s.places.len() as u8).min(8)).collect()
+    }
+
+    fn tribe_items(&self, s: &Setup, n: u8, name: &str) -> Items {
+        let now = s.place(n).and_then(|p| p.tribe);
+        let all = self.tribe_choices(s, n);
+        let make = |(i, t): (usize, &Option<Tribe>)| {
+            let item = Item { rank: Rank::Small, ..Item::new(self.id(&format!("{name}:{i}")), "") };
+            match t {
+                None => Item { sign: Some(Sign::Dice), ..named(item, &self.t("by-chance")) },
+                Some(t) => {
+                    let game = tag(t.game);
+                    let item = Item { badge: badge(game).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &self.tribe_name(*t)) };
+                    if self.world.installed(game) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
+                }
+            }
+        };
+        let items = all.iter().enumerate().map(make).collect();
+        Items { chosen: all.iter().position(|t| *t == now), ..Items::new(name, items) }
+    }
+
+    fn color_items(&self, s: &Setup, n: u8, name: &str) -> Items {
+        let make = |c: u8| {
+            // a colour somebody plays with stays theirs
+            let theirs = (1..=s.places.len() as u8).any(|o| o != n && s.places[o as usize - 1].color == c && s.at(o).next().is_some());
+            let item = Item { rank: Rank::Small, pic: Some(id(&format!("color:{c}"))), ..Item::new(self.id(&format!("{name}:{c}")), &self.t(&format!("color-{c}"))) };
+            if theirs { Item { locked: true, help: self.t("color-taken").into(), ..item } } else { item }
+        };
+        Items { chosen: s.place(n).map(|p| p.color as usize), ..Items::new(name, (0..COLORS).map(make).collect()) }
+    }
+
+    /// A short list next to a cell.
+    pub(crate) fn choose(&self, cell: &str, _seat: usize) -> Option<Page> {
+        let s = self.world.setup.as_ref()?;
+        let (what, n) = parts(cell)?;
+        s.place(n)?;
+        let (title, items) = match what {
+            "tribe" => ("col-tribe", self.tribe_items(s, n, "choice")),
+            "color" => ("col-color", self.color_items(s, n, "choice")),
+            "team" => {
+                let now = s.place(n)?.team;
+                let teams = Menu::team_choices(s);
+                let make = |t: &u8| Item { rank: Rank::Small, ..Item::new(self.id(&format!("choice:{t}")), &self.team_name(*t)) };
+                let items = teams.iter().map(make).collect();
+                ("col-team", Items { chosen: teams.iter().position(|t| *t == now), ..Items::new("choice", items) })
+            }
+            _ => return None,
+        };
+        let first = items.chosen.and_then(|c| items.items.get(c)).map(|i| i.id).unwrap_or_default();
+        Some(Page::new("choose", "choose", &self.t(title)).with("main", Body::Items(items)).first(first))
+    }
+
+    pub(crate) fn chosen(&mut self, ui: &mut Ui, cell: &str, _seat: usize, choice: usize) {
+        let Some((what, n)) = parts(cell) else { return };
+        match what {
+            "tribe" => self.set_tribe(ui, n, choice),
+            "team" => self.set_team(n, choice as u8),
+            "color" => self.set_color(n, choice as u8),
+            _ => {}
+        }
+    }
+
+    fn set_team(&mut self, n: u8, team: u8) {
+        match self.world.setup.as_ref().and_then(|s| self.own_at(s, n)) {
+            Some(local) => self.wish(Wish::Team { local, team }),
+            None => self.change(|s| {
+                if let Some(p) = s.place_mut(n) {
+                    p.team = team;
+                }
+            }),
+        }
+    }
+
+    fn set_color(&mut self, n: u8, color: u8) {
+        match self.world.setup.as_ref().and_then(|s| self.own_at(s, n)) {
+            Some(local) => self.wish(Wish::Color { local, color }),
+            None => self.change(|s| _ = s.set_color(n, color)),
+        }
+    }
+
+    fn set_tribe(&mut self, ui: &mut Ui, n: u8, choice: usize) {
+        let Some(s) = &self.world.setup else { return };
+        let Some(tribe) = self.tribe_choices(s, n).get(choice).copied() else { return };
+        if let Some(t) = tribe.filter(|t| !self.world.installed(tag(t.game))) {
+            let text = format!("{}\n\n{}", self.tw("campaign-no-game", &[("game", &self.t(&format!("game-{}", tag(t.game))))]), self.t("files-how"));
+            return self.no_files(ui, &self.tribe_name(t), text);
+        }
+        match self.own_at(s, n) {
+            Some(local) => self.wish(Wish::Tribe { local, tribe }),
+            None => self.change(|s| _ = s.set_tribe(n, tribe)),
+        }
+    }
+
+    // ---- one place ----
+
+    /// Everything about one place of the match: who plays here and how.
+    pub(crate) fn place_sheet(&self, n: u8) -> Option<Page> {
+        let s = self.world.setup.as_ref()?;
+        let p = s.place(n)?;
+        let (host, own) = (self.world.host(), self.own_at(s, n));
+        let people = s.at(n).next().is_some();
+        let mut main = Vec::new();
+        let mut chosen = None;
+        let free = !p.closed && p.computer.is_none() && (s.shared || !people);
+        if own.is_none() && (free || host) && !s.campaign {
+            main.push(self.small("sit", "place-sit", Some(Sign::Person)));
+        }
+        if own.is_some() && self.world.together() {
+            main.push(self.small("watch", "place-watch", None));
+        }
+        if host && own.is_none() {
+            let mut last = String::new();
+            for c in s.computers(n) {
+                if c.ai == last {
+                    continue;
+                }
+                last.clone_from(&c.ai);
+                let Some(ai) = ai::get(&c.ai) else { continue };
+                let about = ai.about();
+                if p.computer.as_ref().is_some_and(|x| x.ai == c.ai) {
+                    chosen = Some(main.len());
+                }
+                let name = self.ai_title(about);
+                let by = if about.author.is_empty() { String::new() } else { self.tw("by", &[("name", &about.author)]) };
+                // whoever cheats is marked in the list already
+                let cheats = self.cheat_lines(&c.cheats);
+                let by = Menu::line(&[&by, &if cheats.is_empty() { String::new() } else { self.t("cheats") }]);
+                let help = Menu::line(&[&self.ai_text(about), &cheats.join(", ")]);
+                let sign = Some(Sign::Computer);
+                main.push(Item { sign, note: by.into(), help: help.into(), rank: Rank::Small, ..Item::new(self.id(&format!("ai:{}", c.ai)), &name) });
+            }
+            if !people {
+                if p.computer.is_none() {
+                    chosen = Some(main.len() + p.closed as usize);
+                }
+                main.push(self.small("nobody", "place-nobody", None));
+                main.push(self.small("closed", "place-close", Some(Sign::Lock)));
+            }
+        }
+        let first = chosen.map(|c| main[c].id).unwrap_or_default();
+        let title = self.tw("place", &[("n", &n.to_string())]);
+        let mut page = Page::new("seat", "seat", &title);
+        if !main.is_empty() {
+            page = page.with("main", Body::Items(Items { chosen, ..Items::new("seat-who", main) }));
+        }
+        if let Some(c) = &p.computer {
+            page = page.with("story", self.computer_story(c));
+        }
+        if let (Some(c), true) = (&p.computer, host)
+            && let Some(ai) = ai::find(c)
+        {
+            let about = ai.about();
+            let always = about.cheats_at(c.level);
+            let choice = |x: &&Cheat| !always.contains(x);
+            let switch = |x: &Cheat| {
+                let (id, name) = (self.id(&format!("cheat:{}", x.name())), self.t(&format!("cheat-{}", x.name())));
+                Entry::new(id, &name, &self.t("cheat-help"), Value::Switch(c.cheats.contains(x)))
+            };
+            let entries: Vec<Entry> = about.choices.iter().filter(choice).map(switch).collect();
+            if !entries.is_empty() {
+                page = page.with("cheats", Body::Options(entries.into()));
+            }
+            let levels = &about.levels;
+            if levels.len() > 1 {
+                let names = levels.iter().map(|l| self.level_name(l)).collect();
+                page = page.with("level", Body::Pick(self.pick("level", "level", names, usize::from(c.level).saturating_sub(1))));
+            }
+            if !p.fixed {
+                page = page.with("tribe", Body::Items(self.tribe_items(s, n, "its-tribe")));
+            }
+        }
+        if own.is_some() || (host && p.computer.is_some()) {
+            page = page.with("color", Body::Items(self.color_items(s, n, "its-color")));
+            // the table has no room for the teams on every screen
+            if !s.campaign {
+                let names = Menu::team_choices(s).into_iter().map(|t| self.team_name(t)).collect();
+                page = page.with("team", Body::Pick(self.pick("its-team", "col-team", names, p.team.into())));
+            }
+        }
+        if host && own.is_none() && !s.campaign && self.world.can.minds {
+            page = page.with("more", self.small_items("seat-more", vec![self.small("minds", "minds-own", Some(Sign::Plus))]));
+        }
+        Some(page.with("help", Body::Explain(2)).first(first))
+    }
+
+    fn ai_text(&self, a: &ai::About) -> String {
+        self.known(&format!("ai-{}-text", a.id), &[]).unwrap_or_else(|| a.text.clone())
+    }
+
+    /// Who the computer player of a place is and how it cheats: from the place
+    /// itself, guests may not have that one.
+    fn computer_story(&self, c: &Computer) -> Body {
+        let known = ai::find(c);
+        let about = known.as_ref().map(|a| a.about());
+        let mut text = Vec::new();
+        if let Some(a) = about {
+            if !a.author.is_empty() {
+                text.push(plain(&self.tw("by", &[("name", &a.author)])));
+            }
+            text.push(plain(&self.ai_text(a)));
+        }
+        text.push(self.cheat_text(&c.cheats));
+        text.retain(|t| !t.is_empty());
+        Body::Story { title: self.computer_name(c).into(), text: text.join("\n\n").into(), pic: None }
+    }
+
+    /// True: that was all, the sheet can go.
+    pub(crate) fn on_place(&mut self, n: u8, e: &Event, name: &str) -> bool {
+        let Some(s) = &self.world.setup else { return true };
+        let own = self.own_at(s, n);
+        match (&e.what, name) {
+            (What::Choose(l), "level") => {
+                if let Some(old) = s.place(n).and_then(|p| p.computer.clone()) {
+                    let mut new = Computer::new(&old.ai, *l as u8 + 1);
+                    // what people allowed it stays allowed
+                    let before = ai::find(&old).map(|a| a.about().cheats_at(old.level)).unwrap_or_default();
+                    old.cheats.iter().filter(|c| !before.contains(c)).for_each(|c| _ = new.set_cheat(*c, true));
+                    self.change(|s| _ = s.set_computer(n, Some(new)));
+                }
+                return false;
+            }
+            (What::Choose(t), "its-team") => {
+                self.set_team(n, *t as u8);
+                return false;
+            }
+            (What::Switch(on), _) => {
+                if let Some(cheat) = name.strip_prefix("cheat:").and_then(Cheat::from_name)
+                    && let Some(mut c) = s.place(n).and_then(|p| p.computer.clone())
+                    && c.set_cheat(cheat, *on)
+                {
+                    self.change(|s| _ = s.set_computer(n, Some(c)));
+                }
+                return false;
+            }
+            (What::Press, "sit") => {
+                // whoever pressed sits down here
+                let local = if self.world.people.iter().any(|p| p.seat == e.seat) { e.seat as u8 } else { 0 };
+                if self.world.host() {
+                    self.change(|s| {
+                        s.set_closed(n, false);
+                        s.set_computer(n, None);
+                    });
+                }
+                self.wish(Wish::Sit { local, place: Some(n) });
+            }
+            (What::Press, "watch") => {
+                if let Some(local) = own {
+                    self.wish(Wish::Sit { local, place: None });
+                }
+            }
+            (What::Press, "nobody") => self.change(|s| _ = s.set_computer(n, None)),
+            (What::Press, "closed") => self.change(|s| s.set_closed(n, true)),
+            (What::Press, _) => {
+                if let Some(ai) = name.strip_prefix("ai:") {
+                    let levels = s.computers(n).iter().filter(|c| c.ai == ai).count();
+                    let old = s.place(n).and_then(|p| p.computer.as_ref()).map(|c| c.level).filter(|l| usize::from(*l) <= levels);
+                    let level = old.unwrap_or(levels.div_ceil(2) as u8);
+                    let ai = ai.to_string();
+                    self.change(|s| _ = s.set_computer(n, Some(Computer::new(&ai, level))));
+                } else if let Some(c) = name.strip_prefix("its-color:").and_then(|c| c.parse().ok()) {
+                    self.set_color(n, c);
+                } else if let Some(t) = name.strip_prefix("its-tribe:").and_then(|t| t.parse::<usize>().ok()) {
+                    let tribe = self.tribe_choices(s, n).get(t).copied().flatten();
+                    let here = tribe.is_none_or(|t| self.world.installed(tag(t.game)));
+                    if here {
+                        self.change(|s| _ = s.set_tribe(n, tribe));
+                    }
+                }
+                return false;
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    // ---- answers ----
+
+    pub(crate) fn answered(&mut self, ui: &mut Ui, q: Question, then: Then, answer: usize) {
+        let text = q.input.map(|i| i.0).unwrap_or_default();
+        if then == Then::Client {
+            return self.out(Out::Answer { id: q.id, answer, text });
+        }
+        if answer == 0 {
+            return;
+        }
+        let typed = text.trim().to_string();
+        match then {
+            Then::Client | Then::Nothing => {}
+            Then::Do(all) => all.into_iter().for_each(|o| self.out(o)),
+            Then::Open(kind) => self.open(ui, kind),
+            Then::Leave => {
+                self.at.leaving = true;
+                self.out(Out::Door(Door::Here));
+                (self.world.lobby, self.world.machine, self.world.setup) = (Lobby::default(), 0, None);
+                self.back(ui);
+            }
+            Then::Rename(..) if typed.is_empty() => {}
+            Then::Rename("save", id) => self.out(Out::RenameSave { id, name: typed }),
+            Then::Rename("replay", id) => self.out(Out::RenameReplay { id, name: typed }),
+            Then::Rename(_, id) => self.rename_preset(&id, typed),
+            Then::DeletePreset(id) => self.delete_preset(&id),
+            Then::TakePreset(p) => self.take_preset(ui, *p),
+            Then::TakeRecipe(r) => self.recipe(r),
+            Then::TakeMind(m, row) => {
+                self.out(Out::TakeMind(m));
+                self.at.minds.chosen = row;
+                self.open(ui, "minds");
+            }
+            Then::Number(name) => self.typed_number(ui, &name, (answer == 2).then_some(typed.as_str())),
+            Then::Option(key) => self.reset_option(&key),
+            Then::Control(id) if answer == 1 => self.out(Out::ResetKey(id)),
+            Then::Control(id) => self.out(Out::Unbind { id, pad: self.at.controls.pad }),
+            Then::Folder(tag) => self.out(Out::Folder { tag, folder: typed }),
+            Then::ResetNumbers => self.reset_numbers(ui, None),
+            Then::Account if typed.is_empty() => {}
+            Then::Account if answer == 1 => self.out(Out::NewAccount(typed)),
+            Then::Account => self.out(Out::LinkAccount(typed)),
+        }
+    }
+}

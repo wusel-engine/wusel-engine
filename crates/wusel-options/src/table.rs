@@ -63,6 +63,20 @@ pub const OPTIONS: &[Opt] = &[
     global("auto_updates", Kind::Switch),
     global("show_changelog", Kind::Switch),
     global("crash_reports", Kind::Switch),
+    // whose main menu: with the original one only Settlers IV can be started
+    local(
+        "menu",
+        C::Interface,
+        ALL,
+        Kind::Choice(&[
+            ORIGINAL,
+            ("living", "opt-menu-living"),
+            ("storybook", "opt-menu-storybook"),
+            ("toybox", "opt-menu-toybox"),
+        ]),
+        [0, 1, 1],
+    ),
+    local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local("fullscreen_key", C::Display, ALL, Kind::Switch, [0, 1, 1]),
     local(

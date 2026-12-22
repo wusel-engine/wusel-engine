@@ -11,9 +11,12 @@
 //! directory `wz_accounts_save_dir` gives every other Warpzone program.
 //! Display, volumes and language stay the machine's (`paths::user_dir`).
 
+use anyhow::Context;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use warpzone_core::accounts::{Accounts, PRIMARY};
+use warpzone_kit::accounts::AccountStore;
+use warpzone_kit::core_store::HomeAccounts;
 
 /// The account in play (decided once, changed by `switch`).
 static CURRENT: Mutex<Option<String>> = Mutex::new(None);
@@ -114,6 +117,33 @@ pub fn switch(id: &str) {
     set_active(id);
     adopt_legacy(id);
     wusel_engine::settings::reload();
+}
+
+/// All accounts on this machine, and the one in play; the original game's
+/// rules know none.
+pub fn on_this_machine() -> Option<wusel_engine::platform::Accounts> {
+    if wusel_engine::vanilla() {
+        return None;
+    }
+    let (all, now) = (HomeAccounts::open().accounts(), current());
+    let names = all.iter().map(|a| if a.name.is_empty() { display_name(&a.id) } else { a.name.clone() }).collect();
+    let at = all.iter().position(|a| a.id == now)?;
+    Some(wusel_engine::platform::Accounts { names, at, sync: crate::cloud::is_on() })
+}
+
+/// Another account plays from now on. A code asks the server.
+pub fn sign_in(to: wusel_engine::platform::ToAccount) -> anyhow::Result<()> {
+    use wusel_engine::platform::ToAccount as To;
+    let mut store = HomeAccounts::open();
+    let a = match to {
+        To::Number(n) => store.accounts().into_iter().nth(n).context("no such account")?,
+        To::New(name) => store.create(name.trim())?,
+        To::Link(code) => store.link(code.trim())?,
+    };
+    store.touch(&a.id);
+    switch(&a.id);
+    crate::wz::set_account(Some(a.id));
+    Ok(())
 }
 
 /// An account's save id: the first 16 hex digits of its key.

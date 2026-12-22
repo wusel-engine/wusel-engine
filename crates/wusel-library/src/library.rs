@@ -328,6 +328,11 @@ impl Library {
         self.picture(id, 0, width, height)
     }
 
+    /// Whether there is anything to make a preview from.
+    pub fn has_preview(&self, id: &str) -> bool {
+        self.shared.lock().picture_source(id, 0).is_some()
+    }
+
     /// 0: the preview; from 1: one of [`Entry::pictures`].
     pub fn picture(&self, id: &str, number: usize, width: u32, height: u32) -> Preview {
         let mut inner = self.shared.lock();

@@ -11,7 +11,8 @@ use std::sync::Mutex;
 use wusel_formats::install;
 
 impl GameId {
-    fn variable(self) -> &'static str {
+    /// The environment variable that names its folder.
+    pub fn variable(self) -> &'static str {
         match self {
             GameId::S4 => "WUSEL_DATA",
             GameId::S1 => "WUSEL_DATA_S1",
@@ -113,7 +114,19 @@ pub fn folders(game: GameId) -> Vec<PathBuf> {
 
 /// Use this copy of `game` from now on, if the game is really in it.
 pub fn choose(game: GameId, folder: PathBuf) {
+    if game == GameId::S4 {
+        // much of its code asks there
+        install::choose(Some(folder.clone()));
+    }
     SEARCH.lock().unwrap().chosen.insert(game, folder);
+}
+
+/// Use the first copy found again.
+pub fn unchoose(game: GameId) {
+    if game == GameId::S4 {
+        install::choose(None);
+    }
+    SEARCH.lock().unwrap().chosen.remove(&game);
 }
 
 /// All games found.

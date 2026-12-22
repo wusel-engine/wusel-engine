@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The pages without a window, for tests and pictures:
+//! `WUSEL_PAGES="open campaigns; shot a.png; press campaign:s2:roman; …"`.
+//!
+//! | Step | |
+//! |---|---|
+//! | `open <page>` | go there |
+//! | `press <id>`, `more <id>`, `choose <id> <n>`, `type <id> <text>` | the ids are those in the table of `wusel-menu` |
+//! | `wait <seconds>` | |
+//! | `until <page>` | at most a minute |
+//! | `door` | wait until others can come in, and print the code |
+//! | `guests <n>` | wait until so many machines are there |
+//! | `shot <file>` | |
+//! | `times <seconds>` | draw as in a window, and print how long the frames take |
+//! | `play <seconds> <file>` | wait for the match, let it run, take a picture |
+
+use super::{Act, Home};
+use crate::gpu::Gpu;
+use crate::{shot, table};
+use anyhow::{Context, Result, bail, ensure};
+use std::path::Path;
+use std::time::{Duration, Instant};
+use wusel_menu::world::Net;
+use wusel_ui::node::id;
+use wusel_ui::ui::{Event, What};
+
+const FRAME: f32 = 1.0 / 60.0;
+const PATIENCE: Duration = Duration::from_secs(60);
+
+pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
+    let gpu = Gpu::new(None, Gpu::instance(None))?;
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let mut h = Home::new(&gpu, format, size, false)?;
+    let mut begun = Vec::new();
+    for step in script.split(';').map(str::trim).filter(|s| !s.is_empty()) {
+        let (what, rest) = step.split_once(' ').unwrap_or((step, ""));
+        let rest = rest.trim();
+        let (first, second) = rest.split_once(' ').unwrap_or((rest, ""));
+        let mut event = |name: &str, what: What| {
+            let e = Event { seat: 0, page: id(h.menu.page()), id: id(name), index: 0, what };
+            h.menu.event(&mut h.ui, &e);
+        };
+        match what {
+            "open" => h.open(rest),
+            "press" => event(rest, What::Press),
+            "more" => event(rest, What::More),
+            "choose" => event(first, What::Choose(second.parse()?)),
+            "type" => {
+                event(first, What::Text(second.into()));
+                event(first, What::Done);
+            }
+            "wait" => {
+                let end = Instant::now() + Duration::from_secs_f32(rest.parse()?);
+                frames(&mut h, size, &mut begun, |_| Instant::now() >= end)?;
+            }
+            "until" => frames(&mut h, size, &mut begun, |h| h.menu.page() == rest)?,
+            "door" => {
+                frames(&mut h, size, &mut begun, |h| h.menu.world.lobby.state != Net::Busy && h.shown.is_some())?;
+                println!("open: {:?}", h.menu.world.lobby.address.as_ref().or(h.menu.world.lobby.code.as_ref()));
+            }
+            "guests" => {
+                let n: usize = rest.parse()?;
+                frames(&mut h, size, &mut begun, |h| h.menu.world.setup.as_ref().is_some_and(|s| s.machines.len() > n))?;
+            }
+            "shot" => {
+                h.take_fresh(&gpu, PATIENCE);
+                shot::render_to_png(&gpu, format, size, Path::new(rest), |view, w, x| h.render(&gpu, view, (w, x)))?;
+            }
+            "times" => times(&mut h, &gpu, format, size, rest.parse()?)?,
+            "play" => {
+                if begun.is_empty() {
+                    let started = Instant::now();
+                    while begun.is_empty() {
+                        ensure!(started.elapsed() < PATIENCE, "no match on page {}: {:?}", h.menu.page(), h.menu.world.lobby);
+                        begun = h.frame(FRAME, size);
+                        std::thread::sleep(Duration::from_millis(5));
+                    }
+                }
+                let Some(Act::Begin(b)) = begun.pop() else { bail!("something else than a match") };
+                println!("begins: {:?}, seats {:?}, mission {:?}", b.title, b.seats, b.mission);
+                if !table::wanted(&b.session) {
+                    let mut scene = crate::scene::Scene::new(&gpu, format, b.session, b.texture_set, None, 1.0)?;
+                    scene.init_flow(b.map.as_deref());
+                    println!("players {}, title {:?}", scene.session.running().players(), scene.flow.info.title);
+                    shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| scene.render(&gpu, view, w, x))?;
+                    continue;
+                }
+                let mut t = table::Play::new(&gpu, format, b.session, &b.title, b.seats)?;
+                let end = Instant::now() + Duration::from_secs_f32(first.parse()?);
+                while Instant::now() < end {
+                    t.frame(FRAME, size);
+                    std::thread::sleep(Duration::from_secs_f32(FRAME));
+                }
+                let m = t.session.running();
+                println!("tick {}, players {}, computers {}", m.tick(), m.players(), (1..=m.players()).filter(|p| m.computer(*p).is_some()).count());
+                shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| t.render(&gpu, view, (w, x)))?;
+            }
+            _ => bail!("no such step: {step}"),
+        }
+        // what a step has begun can be seen
+        frames(&mut h, size, &mut begun, |_| true)?;
+    }
+    Ok(())
+}
+
+/// What a window would have to wait for, without the card's own work.
+fn times(h: &mut Home, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), seconds: f32) -> Result<()> {
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("times"),
+        size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        view_formats: &[],
+    });
+    let view = texture.create_view(&Default::default());
+    let begin = Instant::now();
+    let mut all = Vec::new();
+    while begin.elapsed().as_secs_f32() < seconds {
+        let at = Instant::now();
+        h.frame(FRAME, size);
+        h.render(gpu, &view, size);
+        all.push((at.elapsed().as_secs_f32() * 1000.0, begin.elapsed().as_secs_f32()));
+        gpu.device.poll(wgpu::PollType::wait_indefinitely())?;
+        std::thread::sleep(Duration::from_secs_f32(FRAME).saturating_sub(at.elapsed()));
+    }
+    all.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let part = |n: usize| all[(all.len() * n / 100).min(all.len() - 1)].0;
+    println!("{} frames: middle {:.1} ms, 95 % below {:.1} ms", all.len(), part(50), part(95));
+    for (ms, at) in all.iter().rev().take(5) {
+        println!("  {ms:.1} ms after {at:.2} s");
+    }
+    Ok(())
+}
+
+/// Go on until something is as it should be, and then until the page stands
+/// still.
+fn frames(h: &mut Home, size: (u32, u32), begun: &mut Vec<Act>, done: impl Fn(&Home) -> bool) -> Result<()> {
+    let started = Instant::now();
+    let mut still = 0;
+    while still < 40 && begun.is_empty() {
+        ensure!(started.elapsed() < PATIENCE, "page {}: nothing comes of it", h.menu.page());
+        begun.extend(h.frame(FRAME, size).into_iter().filter(|a| matches!(a, Act::Begin(_))));
+        let clock = h.clock;
+        h.ui.paint(clock);
+        still = if still > 0 || done(h) { still + 1 } else { 0 };
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    done(h).then_some(()).or(begun.first().map(|_| ())).context("it did not stay so")
+}

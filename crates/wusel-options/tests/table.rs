@@ -88,6 +88,8 @@ fn shared_or_personal() {
     // looks and handling of Settlers II: only what one player sees and how they give
     // orders the original allows as well; game speed: single player only
     let local = [
+        "menu",
+        "menu_match",
         "resizable_window",
         "fullscreen_key",
         "hd_graphics",

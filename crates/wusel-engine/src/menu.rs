@@ -467,12 +467,9 @@ impl Menu {
         self.news(news)
     }
 
-    /// The link of the game this machine hosts in the lobby.
-    pub fn hosted_link(&self) -> Option<&wusel_net::transport::DynLink> {
-        match self.rooms.room.as_ref()? {
-            Room::Host { lobby, .. } => Some(&lobby.transport),
-            Room::Guest(_) => None,
-        }
+    /// The first page, and nothing going on.
+    pub fn at_beginning(&self) -> bool {
+        self.screen == Screen::Main && self.question.is_none() && !self.rooms.busy() && !self.in_lobby()
     }
 
     /// In a lobby (hosting or joined).

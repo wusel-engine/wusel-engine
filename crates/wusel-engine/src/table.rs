@@ -307,6 +307,11 @@ impl Play {
         self.table.render(gpu, target, size, self.session.running());
     }
 
+    /// The name of the map or mission.
+    pub fn title(&self) -> &str {
+        &self.title
+    }
+
     pub fn paused(&self) -> bool {
         self.paused || self.session.paused_by() != 0
     }

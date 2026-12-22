@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The pages in the window: their events and frames, from there into a match
+//! and back.
+
+use super::{Act, Begin, Home, Mission, won};
+use crate::menu::MenuAction;
+use crate::scene::Scene;
+use crate::session::Session;
+use crate::{Args, Running, online, options, platform, replay, savegame, settings, split, spmenu, table, upscale};
+use anyhow::{Context, Result};
+use std::path::Path;
+use std::sync::Arc;
+use winit::event::{ElementState, WindowEvent};
+use winit::event_loop::ActiveEventLoop;
+use winit::keyboard::{KeyCode, PhysicalKey};
+use wusel_match::{GameId, Match, files};
+use wusel_menu::world::{Outcome, Score};
+
+/// These pages, not the menu of Settlers IV.
+pub fn wanted() -> bool {
+    if !platform::get().menu_for_all_games() {
+        return false;
+    }
+    if cfg!(target_os = "android") && files::installed().is_empty() {
+        // the app has to be allowed to see the files first
+        return false;
+    }
+    options::value("menu") != 0 || files::folder(GameId::S4).is_none()
+}
+
+/// The folders of the games as the player has chosen them. Once, at start.
+pub fn use_folders() {
+    for (tag, folder) in settings::get().folders {
+        match super::gather::game_of(&tag) {
+            // whoever starts the program with another folder means it
+            Some(game) if std::env::var_os(game.variable()).is_some_and(|v| !v.is_empty()) => {}
+            Some(game) if game.is_in(&folder) => files::choose(game, folder),
+            _ => log::warn!("{tag} is not in {} any more", folder.display()),
+        }
+    }
+}
+
+/// Show the pages, from the beginning.
+pub fn open(r: &mut Running) -> Result<()> {
+    options::set_campaign(None);
+    let size = (r.config.width, r.config.height);
+    // (the platform gets its state after the first window is there)
+    let hidden = platform::get().hidden(r) || (r.ext.is_none() && platform::get().start_hidden());
+    r.home = Some(Home::new(&r.gpu, r.format, size, !hidden)?);
+    r.last_frame = std::time::Instant::now();
+    Ok(())
+}
+
+pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEvent) {
+    let Some(home) = r.home.as_mut() else { return };
+    home.window_event(&event);
+    match event {
+        WindowEvent::CloseRequested => crate::request_exit(r, el),
+        WindowEvent::DroppedFile(path) => home.add_file(path),
+        WindowEvent::Resized(s) => {
+            r.config.width = s.width.max(1);
+            r.config.height = s.height.max(1);
+            r.touch.set_screen(s.height);
+            r.scale = upscale::factor(s.height);
+            if let Some(sf) = &r.surface {
+                sf.configure(&r.gpu.device, &r.config);
+            }
+        }
+        WindowEvent::KeyboardInput { event, .. }
+            if event.physical_key == PhysicalKey::Code(KeyCode::F11)
+                && event.state == ElementState::Pressed
+                && !event.repeat
+                && options::on("fullscreen_key") =>
+        {
+            crate::toggle_fullscreen(r);
+        }
+        WindowEvent::RedrawRequested => {
+            let Some(frame) = crate::next_frame(r) else { return };
+            let size = (r.config.width, r.config.height);
+            advance(r, args, el);
+            // (a match has begun: the next frame is its own)
+            let Some(home) = r.home.as_mut() else { return r.window.request_redraw() };
+            home.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
+            r.gpu.queue.present(frame);
+            r.window.request_redraw();
+        }
+        _ => r.window.request_redraw(),
+    }
+}
+
+/// One step of the pages; also without a picture of them (a hidden window
+/// must not leave others in a lobby waiting).
+pub fn advance(r: &mut Running, args: &Args, el: &ActiveEventLoop) {
+    let now = std::time::Instant::now();
+    let dt = (now - r.last_frame).as_secs_f32().min(1.0);
+    r.last_frame = now;
+    let Some(home) = r.home.as_mut() else { return };
+    for a in home.frame(dt, (r.config.width, r.config.height)) {
+        act(r, args, el, a);
+    }
+}
+
+pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
+    let done = match a {
+        Act::Begin(b) => begin(r, args, *b),
+        Act::Watch(path) | Act::Platform(MenuAction::Watch(path)) => watch(r, args, &path),
+        Act::Load(path) | Act::Platform(MenuAction::Load(path)) => load(r, args, &path),
+        Act::Platform(MenuAction::Launch(l)) => launch(r, args, &l),
+        Act::Display => {
+            crate::apply_display(r, settings::get().fullscreen);
+            Ok(())
+        }
+        Act::Quit | Act::Platform(MenuAction::Exit) => {
+            crate::request_exit(r, el);
+            Ok(())
+        }
+        // a savegame of the player's from another machine: load it once here
+        Act::Platform(MenuAction::Download(name)) => {
+            let status = platform::get().download_save(r, &name);
+            if let Some(h) = r.home.as_mut() {
+                h.notify(&status);
+            }
+            Ok(())
+        }
+        Act::Platform(_) => Ok(()),
+    };
+    if let Err(e) = done {
+        log::warn!("{e:#}");
+        options::set_campaign(None);
+        if let Some(h) = r.home.as_mut() {
+            h.error(&format!("{e:#}"));
+        }
+    }
+}
+
+/// From the pages into a match.
+fn begin(r: &mut Running, args: &Args, b: Begin) -> Result<()> {
+    let Begin { session, texture_set, title, map, seats, mission } = b;
+    if table::wanted(&session) {
+        let mut t = table::Play::new(&r.gpu, r.format, session, &title, seats)?;
+        t.attach();
+        r.table = Some(t);
+    } else {
+        // the first view is the first person's, whatever else they do here
+        let network = session.is_multiplayer();
+        let mut scene = Scene::new(&r.gpu, r.format, session, texture_set, None, args.zoom)?;
+        scene.init_flow(map.as_deref().filter(|_| !network));
+        scene.audio.start();
+        let players: Vec<u8> = seats.iter().filter_map(|s| s.player).skip(1).collect();
+        r.views = match r.scale <= 1.0 {
+            true => split::make_views(&r.gpu, r.format, &scene, &players, args.zoom),
+            false => Vec::new(),
+        };
+        r.scene = Some(scene);
+    }
+    (r.mission, r.home, r.menu) = (mission.map(|m| (m, false)), None, None);
+    r.last_frame = std::time::Instant::now();
+    Ok(())
+}
+
+fn watch(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
+    let v = replay::Viewer::open(path)?;
+    let texture_set = v.texture_set;
+    let title = savegame::display_name(path);
+    begin(r, args, Begin { session: Session::Replay(Box::new(v)), texture_set, title, map: None, seats: Vec::new(), mission: None })
+}
+
+fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
+    let saved = match savegame::load(path, online::rulebook(false)?) {
+        Ok(s) => s,
+        // a game the platform resumes: start anew instead
+        Err(e) => match platform::get().resume_failed() {
+            Some(l) => {
+                log::warn!("resuming: {e:#}; starting anew");
+                return launch(r, args, &l);
+            }
+            None => return Err(e),
+        },
+    };
+    let mission = r.home.as_ref().and_then(|h| mission_of(h, &saved.game));
+    if saved.game.s2().is_some_and(|g| g.mission.is_some()) || saved.game.s4().is_some_and(|g| g.script.setup.campaign) {
+        options::set_campaign(Some(settings::get().campaign_preset.min(2).into()));
+    }
+    let texture_set = saved.texture_set;
+    let title = savegame::display_name(path);
+    begin(r, args, Begin { session: Session::loaded(saved, 1), texture_set, title, map: None, seats: Vec::new(), mission })
+}
+
+/// A match the platform wants, of Settlers IV.
+fn launch(r: &mut Running, args: &Args, l: &spmenu::Launch) -> Result<()> {
+    let folder = files::folder(GameId::S4).context("the files of Settlers IV are missing")?;
+    let rules = Arc::new(wusel_game::rules::Rules::load(&folder, false)?);
+    let (session, texture_set) = crate::launch_game(l, rules)?;
+    platform::get().game_started(Some(l));
+    let first = session.player();
+    let seat = |player: u8| table::Seat { player: Some(player), name: platform::get().player_name() };
+    let seats = std::iter::once(first).chain(l.views.iter().copied()).map(seat).collect();
+    begin(r, args, Begin { session, texture_set, title: savegame::display_name(&l.map), map: Some(l.map.clone()), seats, mission: None })
+}
+
+/// Which mission a saved match is.
+fn mission_of(h: &Home, m: &Match) -> Option<Mission> {
+    let all = || h.menu.world.campaigns.iter().flat_map(|c| c.missions.iter().map(move |m| (c, m)));
+    let (c, m) = if let Some(g) = m.s2() {
+        let id = g.mission.as_ref()?.id;
+        all().find(|(c, m)| wusel_s2::campaign::find(&c.id, &m.id).is_some_and(|f| f.id == id))?
+    } else {
+        let setup = &m.s4()?.script.setup;
+        if !setup.campaign && !setup.tutorial {
+            return None;
+        }
+        // their scripts are named after the maps
+        let name = Path::new(&setup.script_name).file_stem()?;
+        all().find(|(c, m)| c.game == GameId::S4 && m.path().and_then(Path::file_stem).is_some_and(|s| s.eq_ignore_ascii_case(name)))?
+    };
+    let difficulty = h.menu.world.progress.campaigns.get(&c.id).and_then(|p| p.difficulty);
+    Some(Mission { campaign: c.id.clone(), id: m.id.clone(), difficulty })
+}
+
+/// How the match has ended for a player, if it has.
+fn ended(m: &Match, player: u8) -> Option<bool> {
+    use wusel_s2::campaign::Outcome as O;
+    match m.s2().and_then(|g| g.mission.as_ref()).map(|m| m.outcome) {
+        Some(O::Won) => return Some(true),
+        Some(O::Lost) => return Some(false),
+        Some(O::Open) => return m.defeated(player).then_some(false),
+        None => {}
+    }
+    if m.defeated(player) {
+        return Some(false);
+    }
+    // (the others: those who had something to lose at all)
+    let mut others = (1..=m.players()).filter(|p| *p != player && m.computer(*p).is_some()).peekable();
+    (others.peek().is_some() && others.all(|p| m.defeated(p))).then_some(true)
+}
+
+fn seconds(m: &Match) -> u64 {
+    u64::from(m.tick()) * u64::from(m.tick_ms()) / 1000
+}
+
+/// While a match of another game runs: a won mission is written down at once.
+pub fn follow(r: &mut Running) {
+    if let (Some((mission, written @ false)), Some(t)) = (&mut r.mission, &r.table) {
+        let m = t.session.running();
+        let player = t.seats.first().and_then(|s| s.player).unwrap_or(1);
+        if ended(m, player) == Some(true) {
+            *written = true;
+            won(mission, seconds(m) as u32);
+        }
+    }
+}
+
+/// What the pages tell about the match that is left: nothing, if it has not
+/// come to an end.
+pub fn outcome(r: &Running) -> Option<Outcome> {
+    let t = r.table.as_ref()?;
+    let m = t.session.running();
+    let player = t.seats.first().and_then(|s| s.player)?;
+    let won = ended(m, player).filter(|_| !t.session.is_replay())?;
+    Some(Outcome { won: Some(won), title: t.title().into(), seconds: seconds(m), again: !t.session.is_multiplayer(), ..Outcome::default() })
+}
+
+/// The same from Settlers IV.
+pub fn outcome_s4(r: &Running, res: &spmenu::GameResult) -> Outcome {
+    let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
+    let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
+    // (the time stands above the table)
+    let stats = || res.stats.iter().skip(1);
+    let me = r.scene.as_ref().map_or(1, |s| s.player);
+    let color = r.scene.as_ref().map_or(0, |s| s.session.running().color(me));
+    let row = (me, platform::get().player_name(), color, stats().map(|s| s.1.clone()).collect());
+    Outcome {
+        won: Some(res.won),
+        title: res.title.clone(),
+        text: res.message.clone().unwrap_or_default(),
+        seconds: seconds.max(0) as u64,
+        tables: vec![Score { name: res.title.clone(), columns: stats().map(|s| s.0.clone()).collect(), rows: vec![row] }],
+        again: !network,
+        ..Outcome::default()
+    }
+}
+
+/// From a match back to the pages.
+pub fn back(r: &mut Running, outcome: Option<Outcome>) -> Result<()> {
+    let mission = r.mission.take();
+    if let (Some((m, false)), Some(o)) = (&mission, &outcome)
+        && o.won == Some(true)
+    {
+        won(m, o.seconds as u32);
+    }
+    open(r)?;
+    if let (Some(home), Some(o)) = (r.home.as_mut(), outcome) {
+        home.result(o, mission.map(|m| m.0));
+    }
+    Ok(())
+}

@@ -137,7 +137,10 @@ fn ensure_loaded() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let mut c = shared().write().unwrap_or_else(|e| e.into_inner());
-        for (lang, ftl) in CATALOGS.into_iter().chain(crate::platform::get().catalogs()) {
+        use wusel_menu::words;
+        let pages = [("en", words::ENGLISH), ("de", words::GERMAN)].into_iter().chain(words::OTHERS);
+        let pages = pages.chain(wusel_mapgen::TEXTS).chain(wusel_input::TEXTS);
+        for (lang, ftl) in CATALOGS.into_iter().chain(pages).chain(crate::platform::get().catalogs()) {
             if let Err(e) = c.add(lang, ftl) {
                 log::warn!("i18n {e}");
             }
@@ -160,6 +163,12 @@ pub fn sync_language() {
 pub fn language() -> String {
     ensure_loaded();
     shared().read().unwrap_or_else(|e| e.into_inner()).active.clone()
+}
+
+/// There is such a text.
+pub fn has(key: &str) -> bool {
+    ensure_loaded();
+    shared().read().unwrap_or_else(|e| e.into_inner()).has(key)
 }
 
 /// The text of `key` in the current language.

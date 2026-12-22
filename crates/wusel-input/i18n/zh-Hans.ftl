@@ -1,0 +1,215 @@
+# What a key or a button can do, for the page "Controls" of the menu.
+# "action-" + the id in src/action.rs, with "-" for "." and "_". A name stands
+# beside its keys: at most 28 letters (14 in Chinese), and no two names of one
+# context are the same.
+
+# Everywhere
+action-global-fullscreen = 全屏
+action-global-screenshot = 截图
+
+# Pages and lists
+action-menu-up = 上
+action-menu-down = 下
+action-menu-left = 左
+action-menu-right = 右
+action-menu-confirm = 确认
+action-menu-back = 返回
+action-menu-previous-tab = 上一个标签
+action-menu-next-tab = 下一个标签
+action-menu-page-up = 向上翻页
+action-menu-page-down = 向下翻页
+action-menu-first = 到顶部
+action-menu-last = 到底部
+action-menu-details = 详情
+action-menu-extra = 页面主按钮
+action-menu-search = 搜索
+action-menu-list-up = 列表向上滚动
+action-menu-list-down = 列表向下滚动
+action-menu-click = 点击
+action-menu-right-click = 右键点击
+
+# Windows used with a pointer
+action-pointing-pointer-up = 指针上移
+action-pointing-pointer-down = 指针下移
+action-pointing-pointer-left = 指针左移
+action-pointing-pointer-right = 指针右移
+action-pointing-click = 点击
+action-pointing-right-click = 右键点击
+action-pointing-back = 返回
+action-pointing-list-up = 列表向上滚动
+action-pointing-list-down = 列表向下滚动
+
+# Typing
+action-text-done = 完成输入
+action-text-cancel = 取消输入
+action-text-delete = 删除一个字
+
+# Match: pointer and view
+action-match-pointer-up = 指针上移
+action-match-pointer-down = 指针下移
+action-match-pointer-left = 指针左移
+action-match-pointer-right = 指针右移
+action-match-scroll-up = 地图上移
+action-match-scroll-down = 地图下移
+action-match-scroll-left = 地图左移
+action-match-scroll-right = 地图右移
+action-match-drag-map = 拖动地图
+action-match-zoom-in = 放大
+action-match-zoom-out = 缩小
+action-match-zoom-reset = 标准缩放
+
+# Match: orders
+action-match-select = 选择，拖动框选
+action-match-select-more = 加入所选
+action-match-order = 命令：移动、攻击、工作
+action-match-order-append = 命令：添加路径点
+action-match-cancel = 取消，清除选择
+action-match-halt = 停下所选单位
+action-match-select-soldiers = 选择视野内的士兵
+action-match-next-group = 下一个编队
+action-match-previous-group = 上一个编队
+action-match-group-1 = 选择编队 1
+action-match-group-2 = 选择编队 2
+action-match-group-3 = 选择编队 3
+action-match-group-4 = 选择编队 4
+action-match-group-5 = 选择编队 5
+action-match-group-6 = 选择编队 6
+action-match-group-7 = 选择编队 7
+action-match-group-8 = 选择编队 8
+action-match-group-9 = 选择编队 9
+action-match-make-group-1 = 组成编队 1
+action-match-make-group-2 = 组成编队 2
+action-match-make-group-3 = 组成编队 3
+action-match-make-group-4 = 组成编队 4
+action-match-make-group-5 = 组成编队 5
+action-match-make-group-6 = 组成编队 6
+action-match-make-group-7 = 组成编队 7
+action-match-make-group-8 = 组成编队 8
+action-match-make-group-9 = 组成编队 9
+
+# Match: panels
+action-match-game-menu = 游戏菜单
+action-match-command-wheel = 命令轮盘
+action-match-build-menu = 建筑
+action-match-settlers-menu = 居民
+action-match-goods-menu = 货物
+action-match-military-menu = 军事
+action-match-statistics = 统计
+action-match-previous-tab = 面板：上一页
+action-match-next-tab = 面板：下一页
+action-match-details = 详情
+action-match-messages = 消息
+action-match-last-message = 前往最近的消息
+action-match-go-home = 前往第一座建筑
+action-match-minimap-view = 小地图：显示或切换
+
+# Match: buildings
+action-match-next-of-kind = 下一座同类建筑
+action-match-previous-of-kind = 上一座同类建筑
+action-match-stop-work = 停止或继续工作
+action-match-stop-work-of-kind = 同类全部停止或继续
+action-match-demolish = 拆除
+action-match-work-area = 设定工作范围
+action-match-all-work-areas = 显示所有工作范围
+action-match-building-sites = 显示可建造的地点
+action-match-repeat-building = 再建一座同样的
+
+# Match: game
+action-match-pause = 暂停
+action-match-faster = 加速
+action-match-slower = 减速
+action-match-normal-speed = 正常速度
+action-match-chat = 聊天
+action-match-team-chat = 与盟友聊天
+action-match-ping = 信号：看这里
+action-match-ping-attack = 信号：进攻这里
+action-match-ping-defend = 信号：支援这里
+action-match-quick-save = 快速存档
+action-match-quick-load = 快速读档
+action-match-tutorial-next = 继续教程
+
+# Match: only The Settlers II
+action-match-s2-last-place = 回到上一个地点
+action-match-s2-main-menu = 主选择窗口
+action-match-s2-names = 显示建筑名称
+action-match-s2-productivity = 显示生产效率
+action-match-s2-speed = 快速或正常速度
+action-match-s2-keyboard = 键盘帮助
+action-match-s2-music = 音乐
+action-match-s2-quit = 结束游戏
+action-match-s2-bar = 转到下方按钮
+action-match-s2-settings = 选项
+
+# Watching a replay
+action-replay-pause = 暂停
+action-replay-faster = 加速
+action-replay-slower = 减速
+action-replay-back = 后退
+action-replay-forward = 前进
+action-replay-view = 查看其他玩家
+
+# Playing on from a replay
+action-takeover-start = 从此继续
+action-takeover-cancel = 取消
+
+# Map editor: pointer and view
+action-editor-pointer-up = 指针上移
+action-editor-pointer-down = 指针下移
+action-editor-pointer-left = 指针左移
+action-editor-pointer-right = 指针右移
+action-editor-scroll-up = 地图上移
+action-editor-scroll-down = 地图下移
+action-editor-scroll-left = 地图左移
+action-editor-scroll-right = 地图右移
+action-editor-drag-map = 拖动地图
+action-editor-zoom-in = 放大
+action-editor-zoom-out = 缩小
+action-editor-zoom-reset = 标准缩放
+
+# Map editor
+action-editor-paint = 绘制
+action-editor-erase = 擦除或降低
+action-editor-paint-line = 从上一点画线
+action-editor-pick = 从地图拾取
+action-editor-brush-bigger = 加大画笔
+action-editor-brush-smaller = 减小画笔
+action-editor-stronger = 增强效果
+action-editor-weaker = 减弱效果
+action-editor-tool-wheel = 工具轮盘
+action-editor-terrain-wheel = 地面与物体轮盘
+action-editor-next-tool = 下一个工具
+action-editor-previous-tool = 上一个工具
+action-editor-search = 搜索地面与物体
+action-editor-undo = 撤销
+action-editor-redo = 重做
+action-editor-copy = 复制
+action-editor-cut = 剪切
+action-editor-paste = 粘贴
+action-editor-delete-selected = 删除所选
+action-editor-select-all = 全选
+action-editor-layers = 图层
+action-editor-check-map = 检查地图
+action-editor-try-map = 试玩地图
+action-editor-save-map = 保存地图
+action-editor-open-map = 打开地图
+action-editor-cancel = 取消
+action-editor-menu = 编辑器菜单
+action-editor-tool-1 = 工具 1
+action-editor-tool-2 = 工具 2
+action-editor-tool-3 = 工具 3
+action-editor-tool-4 = 工具 4
+action-editor-tool-5 = 工具 5
+action-editor-tool-6 = 工具 6
+action-editor-tool-7 = 工具 7
+action-editor-tool-8 = 工具 8
+action-editor-tool-9 = 工具 9
+
+# Wheels
+action-radial-up = 指向上方
+action-radial-down = 指向下方
+action-radial-left = 指向左方
+action-radial-right = 指向右方
+action-radial-choose = 选择
+action-radial-cancel = 取消
+action-radial-previous-page = 上一页
+action-radial-next-page = 下一页

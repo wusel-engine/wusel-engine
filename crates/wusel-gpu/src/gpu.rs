@@ -2,6 +2,7 @@
 
 use anyhow::{Context, Result};
 
+#[derive(Clone)]
 pub struct Gpu {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,

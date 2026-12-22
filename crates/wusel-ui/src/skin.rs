@@ -23,7 +23,7 @@
 //! ```
 
 use crate::{
-    draw::State,
+    draw::{List, State},
     geom::Rect,
     node::*,
     page::*,
@@ -91,6 +91,13 @@ pub trait Skin {
     /// `back`: on the way back.
     fn motion(&self, go: Go, t: f32, leaving: bool, back: bool, screen: Rect) -> State {
         motion(go, t, leaving, back, screen)
+    }
+
+    /// What moves by itself on this look: called with the list `Ui::paint` has
+    /// made, on a copy of it. `calm`: as `Ui::calm`, nothing moves. The answer:
+    /// seconds until this has to be done again even if nobody does anything.
+    fn alive(&self, _list: &mut List, _now: f64, _calm: bool) -> f64 {
+        f64::INFINITY
     }
 
     /// Names as in `TextLook::fonts`, and the files.

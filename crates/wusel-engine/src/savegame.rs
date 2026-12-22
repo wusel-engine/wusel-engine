@@ -181,6 +181,19 @@ fn load_match(path: &Path) -> Result<Loaded> {
     Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: 0, desk: Desk { map: head.map, memory } })
 }
 
+/// Another name for a savegame; it stays in its folder.
+pub fn rename(path: &Path, name: &str) -> Result<()> {
+    let mut new = path.with_file_name(path_for(name).file_name().unwrap_or_default());
+    if let Some(e) = path.extension() {
+        new.set_extension(e);
+    }
+    if new == path {
+        return Ok(());
+    }
+    anyhow::ensure!(!new.exists(), tr!("save-exists", name = display_name(&new).as_str()));
+    std::fs::rename(path, &new).with_context(|| path.display().to_string())
+}
+
 /// Name shown in the save lists: the file name without extension.
 pub fn display_name(path: &Path) -> String {
     path.file_stem()

@@ -86,6 +86,8 @@ type Session = Option<Vec<(String, i32)>>;
 struct Active {
     preset: Preset,
     session: Session,
+    /// A campaign mission runs: the built-in preset of all campaigns.
+    campaign: Option<usize>,
 }
 
 static ACTIVE: RwLock<Option<Active>> = RwLock::new(None);
@@ -97,7 +99,7 @@ fn with_active<T>(f: impl FnOnce(&Active) -> T) -> T {
     let id = crate::settings::get().preset;
     let preset = store().load(&id).unwrap_or_else(|| Preset::builtin(RECOMMENDED));
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let a = w.get_or_insert(Active { preset, session: None });
+    let a = w.get_or_insert(Active { preset, session: None, campaign: None });
     f(a)
 }
 
@@ -114,7 +116,28 @@ pub fn forced_vanilla() -> bool {
 
 /// The preset whose values apply now.
 pub fn effective() -> Preset {
-    if forced_vanilla() { Preset::builtin(VANILLA) } else { active() }
+    if forced_vanilla() { Preset::builtin(VANILLA) } else { with_active(|a| applied(a).into_owned()) }
+}
+
+fn applied(a: &Active) -> std::borrow::Cow<'_, Preset> {
+    use std::borrow::Cow;
+    a.campaign.map_or(Cow::Borrowed(&a.preset), |n| Cow::Owned(Preset::builtin(n)))
+}
+
+/// A mission of a campaign begins (`Some`: the preset of all campaigns), or
+/// it is over.
+pub fn set_campaign(preset: Option<usize>) {
+    if with_active(|a| a.campaign == preset) {
+        return;
+    }
+    if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        a.campaign = preset;
+    }
+}
+
+/// A campaign mission runs: its preset stays as it is.
+pub fn campaign() -> bool {
+    with_active(|a| a.campaign.is_some())
 }
 
 /// The value of an option `o` in `preset`, with the host's rules of a
@@ -139,7 +162,11 @@ pub fn value(key: &str) -> i32 {
     if forced_vanilla() {
         return o.presets[VANILLA];
     }
-    with_active(|a| resolve(o, &a.preset, &a.session))
+    with_active(|a| match a.campaign {
+        // (asked many times per frame: no preset is made for it)
+        Some(n) if a.session.is_none() => o.presets[n.min(2)],
+        _ => resolve(o, &applied(a), &a.session),
+    })
 }
 
 /// The option `key` is on (not 0).
@@ -151,8 +178,8 @@ pub fn on(key: &str) -> bool {
 pub fn set_active(p: Preset) {
     crate::settings::update(|s| s.preset = p.id.clone());
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let session = w.take().and_then(|a| a.session);
-    *w = Some(Active { preset: p, session });
+    let (session, campaign) = w.take().map_or((None, None), |a| (a.session, a.campaign));
+    *w = Some(Active { preset: p, session, campaign });
 }
 
 /// Change an option. A preset option changes the active preset; a

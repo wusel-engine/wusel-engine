@@ -1,0 +1,293 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Random maps. The generator describes its settings ([`Dial`]); this page
+//! only shows them.
+
+use crate::{
+    menu::{Menu, Over, Question, Then},
+    out::Out,
+    words::plain,
+    world::*,
+};
+use std::collections::{BTreeMap, BTreeSet};
+use wusel_ui::{
+    node::Sign,
+    page::*,
+    ui::{Event, Place, Ui, What},
+};
+
+#[derive(Default)]
+pub struct Workshop {
+    pub group: usize,
+    pub recipe: Recipe,
+    /// Settings that "surprise me" leaves alone although it usually does not,
+    /// or the other way round.
+    pub locks: BTreeSet<String>,
+    pub undo: Vec<Recipe>,
+    /// The sheet with the locks is asked for.
+    pub locking: bool,
+    /// Opened from the editor.
+    pub for_editor: bool,
+}
+
+const SYLLABLES: [&str; 24] = [
+    "al", "bo", "dan", "el", "fi", "gor", "hu", "il", "ka", "lo", "mir", "na", "ol", "pe", "ru", "sel", "ta", "ul", "ven", "wu", "yr",
+    "zo", "tha", "bri",
+];
+
+impl Menu {
+    /// Easier to read out than a number.
+    fn new_seed(&mut self) -> String {
+        let mut n = self.chance();
+        let mut out = String::new();
+        for _ in 0..4 {
+            out.push_str(SYLLABLES[(n % 24) as usize]);
+            n /= 24;
+        }
+        format!("{out}{}", n % 100)
+    }
+
+    fn groups(&self) -> Vec<&str> {
+        let mut all: Vec<&str> = Vec::new();
+        for d in &self.world.generator.dials {
+            if !all.contains(&d.group.as_str()) {
+                all.push(&d.group);
+            }
+        }
+        all
+    }
+
+    fn setting(&self, d: &Dial) -> Setting {
+        self.at.generator.recipe.values.get(&d.id).cloned().unwrap_or_else(|| d.usual.clone())
+    }
+
+    /// First visit: a seed, and the usual values.
+    pub(crate) fn start_generator(&mut self) {
+        let Some(game) = self.world.generator.games.first().copied() else { return };
+        if self.at.generator.recipe.seed.is_empty() {
+            let seed = self.new_seed();
+            self.at.generator.recipe = Recipe { game, seed, version: 0, values: self.usual_values() };
+            self.generate();
+        }
+    }
+
+    fn usual_values(&self) -> BTreeMap<String, Setting> {
+        self.world.generator.dials.iter().map(|d| (d.id.clone(), d.usual.clone())).collect()
+    }
+
+    fn is_kept(&self, d: &Dial) -> bool {
+        d.kept != self.at.generator.locks.contains(&d.id)
+    }
+
+    fn generate(&mut self) {
+        let r = self.at.generator.recipe.clone();
+        self.out(Out::Generate(r));
+    }
+
+    fn change_recipe(&mut self, f: impl FnOnce(&mut Recipe)) {
+        let mut r = self.at.generator.recipe.clone();
+        f(&mut r);
+        self.recipe(r);
+    }
+
+    /// Another recipe, chosen by the client. It is asked for a picture of it.
+    pub fn recipe(&mut self, r: Recipe) {
+        let g = &mut self.at.generator;
+        if g.recipe != r {
+            g.undo.push(std::mem::replace(&mut g.recipe, r));
+            if g.undo.len() > 100 {
+                g.undo.remove(0);
+            }
+            self.generate();
+        }
+    }
+
+    fn dial_entry(&self, d: &Dial) -> Entry {
+        let now = self.setting(d);
+        let value = match (&d.kind, &now) {
+            (DialKind::Switch, s) => Value::Switch(*s == Setting::On(true)),
+            (DialKind::Choice(all), s) => {
+                let at = all.iter().position(|c| matches!(s, Setting::Name(n) if *n == c.id)).unwrap_or(0);
+                Value::Choice { names: all.iter().map(|c| self.text(&c.text).into()).collect(), at }
+            }
+            (DialKind::Amount { from, to, step, unit }, s) => {
+                let v = if let Setting::Number(n) = s { *n } else { *from };
+                Value::Slider { v: v as f32, from: *from as f32, to: *to as f32, step: *step as f32, unit: unit.as_str().into() }
+            }
+        };
+        let mut name = self.text(&d.name);
+        if self.is_kept(d) {
+            name = self.tw("dial-kept", &[("name", &name)]);
+        }
+        Entry { changed: now != d.usual, ..Entry::new(self.id(&format!("dial:{}", d.id)), &name, &self.text(&d.help), value) }
+    }
+
+    pub(crate) fn generator(&self) -> Page {
+        let (g, w) = (&self.at.generator, &self.world.generator);
+        let mut p = Page::new("generator", "generator", &self.t("generator"));
+        if w.dials.is_empty() {
+            return p.with("story", self.empty("generator-none", "generator-none-text"));
+        }
+        let groups = self.groups();
+        let at = g.group.min(groups.len().saturating_sub(1));
+        let names = groups.iter().map(|k| self.theirs(k)).collect();
+        p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) }));
+        if w.games.len() > 1 {
+            let at = w.games.iter().position(|x| *x == g.recipe.game).unwrap_or(0);
+            let names = w.games.iter().map(|x| badge(tag(*x)).to_string()).collect();
+            p = p.with("game", Body::Pick(Pick { tabs: true, ..self.pick("game", "", names, at) }));
+        }
+        let seed = Value::Text { text: g.recipe.seed.as_str().into(), hint: self.t("seed-hint").into(), most: 24 };
+        let mut entries = vec![Entry::new(self.id("seed"), &self.t("seed"), &self.t("seed-help"), seed)];
+        entries.extend(w.dials.iter().filter(|d| Some(&d.group.as_str()) == groups.get(at)).map(|d| self.dial_entry(d)));
+        p = p.with("main", Body::Options(entries.into()));
+        let mut lines = Vec::new();
+        if let Some(s) = self.state(&w.state, "generating") {
+            lines.push(s);
+        }
+        lines.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
+        if let Some(f) = w.fairness {
+            lines.push(self.tw("fairness", &[("part", &f.to_string())]));
+        }
+        let pic = (w.picture > 0).then(|| self.pic(Picture::Generated(w.picture))).flatten();
+        p = p.with("story", Body::Story { title: g.recipe.seed.as_str().into(), text: plain(&lines.join("\n")).into(), pic });
+        let take = if g.for_editor { "generator-edit" } else { "generator-take" };
+        let act = vec![
+            self.main("take", take, Some(Sign::Check)),
+            self.small("surprise", "surprise", Some(Sign::Dice)),
+            self.small("reseed", "reseed", Some(Sign::Dice)),
+        ];
+        p = p.with("act", Body::Items(Items::new("generator-act", act)));
+        if !w.presets.is_empty() {
+            // which one it is, or that it is none
+            let same = |v: &BTreeMap<String, Setting>| w.dials.iter().all(|d| self.setting(d) == *v.get(&d.id).unwrap_or(&d.usual));
+            let at = w.presets.iter().position(|(_, v)| same(v));
+            let mut names: Vec<String> = w.presets.iter().map(|(n, _)| self.text(&n.text)).collect();
+            if at.is_none() {
+                names.push(self.t("own-settings"));
+            }
+            let at = at.unwrap_or(names.len() - 1);
+            p = p.with("preset", Body::Pick(self.pick("recipe", "template", names, at)));
+        }
+        let locks = w.dials.iter().map(|d| {
+            Entry::new(self.id(&format!("lock:{}", d.id)), &self.text(&d.name), &self.t("lock-help"), Value::Switch(self.is_kept(d)))
+        });
+        if g.locking {
+            p = p.with("locks", Body::Options(locks.collect::<Vec<_>>().into()));
+        }
+        let mut more = vec![self.small("locks", "locks", Some(Sign::Lock))];
+        if !g.undo.is_empty() {
+            more.push(self.small("undo", "undo", Some(Sign::Left)));
+        }
+        more.push(self.small("copy", "copy-text", None));
+        more.push(self.small("paste", "paste-text", None));
+        more.push(self.small("reset", "reset", None));
+        p.with("more", self.small_items("generator-more", more)).with("help", Body::Explain(2)).first("take")
+    }
+
+    pub(crate) fn on_generator(&mut self, ui: &mut Ui, e: &Event, name: &str) {
+        let of = |prefix: &str| name.strip_prefix(prefix).map(String::from);
+        match (&e.what, name) {
+            (What::Choose(n), "group") => self.at.generator.group = *n,
+            (What::Choose(n), "recipe") => {
+                if let Some((_, v)) = self.world.generator.presets.get(*n).cloned() {
+                    let mut values = self.usual_values();
+                    values.extend(v);
+                    self.change_recipe(|r| (r.values, r.version) = (values, 0));
+                }
+            }
+            (What::Choose(n), "game") => {
+                let r = self.at.generator.recipe.clone();
+                if let Some(game) = self.world.generator.games.get(*n).copied().filter(|x| *x != r.game) {
+                    self.at.generator.group = 0;
+                    self.out(Out::OtherGame(r, game));
+                }
+            }
+            (What::Text(t), "seed") => {
+                let t = t.trim().to_string();
+                self.change_recipe(|r| r.seed = t);
+            }
+            (What::Press, "take") => {
+                let r = self.at.generator.recipe.clone();
+                if self.at.generator.for_editor {
+                    return self.out(Out::EditGenerated(r));
+                }
+                self.at.free.shown = Some(Picture::Generated(self.world.generator.picture));
+                let name = self.tw("map-generated", &[("seed", &r.seed)]);
+                self.wait_for_map(&name);
+                self.out(Out::OpenGenerated(r));
+                self.open(ui, "free");
+            }
+            (What::Press, "surprise") => {
+                let kept = self.world.generator.dials.iter().filter(|d| self.is_kept(d)).map(|d| d.id.clone()).collect();
+                self.out(Out::Surprise(self.at.generator.recipe.clone(), kept));
+            }
+            (What::Press, "reseed") => {
+                let seed = self.new_seed();
+                self.change_recipe(|r| (r.seed, r.version) = (seed, 0));
+            }
+            (What::Press, "locks") => {
+                self.at.generator.locking = true;
+                self.over(ui, None, Place::Center, Over::Behind("locks".into()));
+            }
+            (What::Press, "undo") => {
+                if let Some(r) = self.at.generator.undo.pop() {
+                    self.at.generator.recipe = r;
+                    self.generate();
+                }
+            }
+            (What::Press, "reset") => {
+                let values = self.usual_values();
+                self.change_recipe(|r| (r.values, r.version) = (values, 0));
+            }
+            (What::Press, "copy") => {
+                let r = self.at.generator.recipe.clone();
+                self.out(Out::CopyRecipe(r));
+                ui.notify(&self.t("copied"), 2.5);
+            }
+            (What::Press, "paste") => self.out(Out::Paste),
+            (What::Switch(on), _) if name.starts_with("lock:") => self.keep_dial(&name[5..], *on),
+            // "details" on a setting: keep it
+            (What::More, _) if name.starts_with("dial:") => {
+                let on = self.world.generator.dials.iter().find(|d| d.id == name[5..]).is_some_and(|d| !self.is_kept(d));
+                self.keep_dial(&name[5..], on);
+            }
+            (w, _) => {
+                let Some(id) = of("dial:") else { return };
+                let Some(d) = self.world.generator.dials.iter().find(|d| d.id == id) else { return };
+                let value = match (&d.kind, w) {
+                    (DialKind::Switch, What::Switch(on)) => Setting::On(*on),
+                    (DialKind::Choice(all), What::Choose(n)) => match all.get(*n) {
+                        Some(c) => Setting::Name(c.id.clone()),
+                        None => return,
+                    },
+                    (DialKind::Amount { from, to, .. }, What::Slide(v)) => Setting::Number((v.round() as i32).clamp(*from, *to)),
+                    _ => return,
+                };
+                self.change_recipe(|r| _ = r.values.insert(id, value));
+            }
+        }
+    }
+
+    fn keep_dial(&mut self, id: &str, on: bool) {
+        let Some(d) = self.world.generator.dials.iter().find(|d| d.id == id) else { return };
+        let l = &mut self.at.generator.locks;
+        if on != d.kept { _ = l.insert(id.into()) } else { _ = l.remove(id) }
+    }
+
+    /// What was in a pasted text (`Out::ReadRecipe`): shown before it is taken.
+    /// `notes`: what this version changed or does not know, a line for each.
+    pub fn recipe_read(&mut self, ui: &mut Ui, read: Result<(Recipe, Vec<String>), String>) {
+        let (r, notes) = match read {
+            Ok(r) => r,
+            Err(why) => return self.error(ui, &why),
+        };
+        let mut lines = vec![self.t(&format!("game-{}", tag(r.game))), self.tw("paste-seed", &[("seed", &r.seed)])];
+        lines.extend(notes);
+        let q = Question { text: lines.join("\n"), ..self.question("paste-map", "", &["cancel", "paste-take"]) };
+        if self.page() != "generator" {
+            self.open(ui, "generator");
+        }
+        self.over(ui, None, Place::Center, Over::Ask(q, Then::TakeRecipe(r)));
+    }
+}

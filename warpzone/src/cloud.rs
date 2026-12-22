@@ -14,6 +14,7 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use warpzone_kit::sync::{Answer, FlowEvent, LocalSave, Prompt, SaveInfo, SyncFlow};
 
 /// Savegames written since the last offer (`saved`): offered for upload
@@ -67,6 +68,13 @@ pub struct Cloud {
     downloaded: Option<PathBuf>,
 }
 
+static ON: AtomicBool = AtomicBool::new(false);
+
+/// The account in play has its savegames and progress on all machines.
+pub fn is_on() -> bool {
+    ON.load(Ordering::Relaxed)
+}
+
 fn enabled() -> bool {
     // vanilla mode: no sync prompts (the original has no accounts)
     !crate::warp::vanilla()
@@ -77,6 +85,12 @@ fn enabled() -> bool {
 impl Cloud {
     /// Start fetching the current account's sync data.
     pub fn start() -> Option<Cloud> {
+        let cloud = Self::fetch();
+        ON.store(cloud.is_some(), Ordering::Relaxed);
+        cloud
+    }
+
+    fn fetch() -> Option<Cloud> {
         if !enabled() {
             return None;
         }

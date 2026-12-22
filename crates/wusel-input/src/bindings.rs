@@ -123,6 +123,14 @@ impl Bindings {
         self.rows.iter_mut().find(|r| r.context == c && r.action == a)
     }
 
+    /// What is set now is what this game begins with: `reset` leads back here.
+    pub fn as_defaults(mut self) -> Bindings {
+        for r in &mut self.rows {
+            r.defaults.clone_from(&r.chords);
+        }
+        self
+    }
+
     pub fn chords(&self, c: Context, a: Action) -> &[Chord] {
         self.row(c, a).map_or(&[], |r| &r.chords)
     }

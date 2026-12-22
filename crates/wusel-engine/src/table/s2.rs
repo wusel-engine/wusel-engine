@@ -185,6 +185,7 @@ impl Table for Screen {
         if let Some(speaker) = &mut self.speaker {
             speaker.music(Game::S2, None);
         }
+        self.table.set_controls(crate::home::controls::read());
         let pads = crate::settings::get().controller;
         self.table.set_devices(wusel_input::devices::Devices::open(wusel_input::devices::Options {
             pads,

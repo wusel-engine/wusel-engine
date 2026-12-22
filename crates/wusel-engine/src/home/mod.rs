@@ -1,0 +1,648 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What people see outside a match: the pages of `wusel-menu`, one interface
+//! for all games, with whatever skin the player likes. The pages know what they
+//! offer; here is what they show ([`gather`]) and what the client does when
+//! somebody presses something ([`act`]).
+
+mod act;
+pub mod controls;
+mod gather;
+mod generator;
+mod library;
+mod pictures;
+mod platform;
+pub mod script;
+mod shell;
+pub mod window;
+
+use crate::gpu::Gpu;
+use crate::online::{self, Browser, HostMap};
+use crate::rooms::{News, Rooms};
+use crate::session::Session;
+use crate::{audio, options, settings, table, whatsnew};
+use anyhow::Result;
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::Receiver;
+use std::sync::{Mutex, OnceLock};
+use wgpu::TextureView;
+use winit::event::{DeviceEvent, DeviceId, WindowEvent};
+use wusel_catalog::campaigns::Difficulty;
+use wusel_catalog::{Description, MapList, Progress, Request};
+use wusel_input::devices::Devices;
+use wusel_input::draw::Image;
+use wusel_input::input::Input;
+use wusel_match::GameId;
+use wusel_match::setup::{Device, Setup};
+use wusel_menu::usual::Usual;
+use wusel_menu::world::{Door, Local, Net, Outcome, Picture, World};
+use wusel_menu::{Menu, words::Say};
+use wusel_skin_living::Living;
+use wusel_skin_storybook::Storybook;
+use wusel_skin_toybox::Toybox;
+use wusel_ui::draw::{List, Pic};
+use wusel_ui::geom::Rect;
+use wusel_ui::render::Renderer;
+use wusel_ui::screen::Screen;
+use wusel_ui::skin::{Plain, Skin};
+use wusel_ui::text::Fonts;
+use wusel_ui::ui::Ui;
+
+/// What the pages want from the client around them.
+pub enum Act {
+    /// The match begins: the pages go.
+    Begin(Box<Begin>),
+    Watch(PathBuf),
+    /// A savegame that somebody plays alone.
+    Load(PathBuf),
+    /// The settings changed the window.
+    Display,
+    /// What a button of the platform does.
+    Platform(crate::menu::MenuAction),
+    Quit,
+}
+
+/// A match that begins, and who plays it here.
+pub struct Begin {
+    pub session: Session,
+    /// Of Settlers IV.
+    pub texture_set: u32,
+    pub title: String,
+    pub map: Option<PathBuf>,
+    pub seats: Vec<table::Seat>,
+    pub mission: Option<Mission>,
+}
+
+/// The mission somebody plays.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Mission {
+    pub campaign: String,
+    pub id: String,
+    pub difficulty: Option<Difficulty>,
+}
+
+/// What was read in the background.
+enum Read {
+    Described(PathBuf, Option<Description>),
+}
+
+/// A map, and the match it suggests. A mission of a campaign starts at once if
+/// nobody else shall join.
+struct Opened {
+    map: HostMap,
+    setup: Setup,
+    mission: Option<Mission>,
+    start: bool,
+}
+
+pub struct Home {
+    pub menu: Menu,
+    ui: Ui,
+    look: Look,
+    input: Input,
+    paint: Renderer,
+    pictures: pictures::Pictures,
+    /// Those that are made, for the renderer.
+    fresh: std::collections::VecDeque<(Pic, Image)>,
+    /// The menu music and clicks of Settlers IV.
+    audio: Option<audio::Audio>,
+    maps: MapList,
+    pub rooms: Rooms,
+    /// Rooms and friends, while somebody looks at them.
+    browser: Option<Browser>,
+    /// The map of the match being arranged.
+    map: Option<HostMap>,
+    mission: Option<Mission>,
+    /// The map being read, and descriptions of others.
+    workshop: generator::Workshop,
+    shelf: library::Shelf,
+    shell: shell::Shell,
+    keys: controls::Keys,
+    opening: Option<Receiver<Result<Opened, String>>>,
+    reading: Vec<Receiver<Read>>,
+    /// The match begins in so many frames.
+    starting: Option<(u8, Box<Setup>)>,
+    /// The page before "loading".
+    before: &'static str,
+    acts: Vec<Act>,
+    clock: f64,
+    size: (u32, u32),
+    typing: bool,
+    /// What the platform asks, and the last answer.
+    question: Option<crate::menu::Question>,
+    answer: Option<(&'static str, u8)>,
+    /// The player's savegames elsewhere.
+    remote_saves: Vec<crate::platform::RemoteSave>,
+    /// Another account signs in.
+    signing: Option<Receiver<Result<(), String>>>,
+    /// The chat lines and the set-up of the room shown last.
+    shown: Option<(Setup, usize)>,
+}
+
+/// The texts of the pages come from this client's catalogues, which have those
+/// of `wusel-menu`, too.
+fn say() -> Say {
+    Rc::new(|key, with| {
+        let args: Vec<_> = with.iter().map(|(k, v)| (*k, crate::tr::Arg::from(*v))).collect();
+        let form = wusel_menu::words::numbered(&crate::tr::language(), key, with).filter(|k| crate::tr::has(k));
+        let key = form.as_deref().unwrap_or(key);
+        crate::tr::has(key).then(|| crate::tr::format(key, &args))
+    })
+}
+
+/// Everything that is drawn like this has the same fonts.
+fn fonts() -> Fonts {
+    let mut f = Fonts::default();
+    f.add("regular", include_bytes!("../../../../assets/fonts/LiberationSans-Regular.ttf").to_vec());
+    f.add("bold", include_bytes!("../../../../assets/fonts/LiberationSans-Bold.ttf").to_vec());
+    f.add("chinese", include_bytes!("../../../../assets/fonts/NotoSansSC-Subset.otf").to_vec());
+    f
+}
+
+/// The look the player has chosen, made for a screen with so many pixels per
+/// unit.
+struct Look {
+    chosen: i32,
+    unit: f32,
+    skin: Rc<dyn Skin>,
+}
+
+impl Look {
+    fn new(unit: f32) -> Self {
+        let chosen = options::value("menu");
+        let skin: Rc<dyn Skin> = match chosen {
+            1 => Rc::new(Living::new()),
+            2 => Rc::new(Storybook::new(unit)),
+            3 => Rc::new(Toybox::new("Wusel Engine", unit)),
+            _ => {
+                let night = include_str!("../../../wusel-ui/examples/pages/night.theme");
+                Rc::new(Plain::read(night, Vec::new()).expect("our own theme"))
+            }
+        };
+        Self { chosen, unit, skin: Rc::new(Usual(skin)) }
+    }
+
+    /// Another one is wanted, or its pictures are too coarse or too fine now.
+    fn is_old(&self, unit: f32) -> bool {
+        let chosen = options::value("menu");
+        (chosen != self.chosen && chosen != 0) || !(0.8..1.25).contains(&(unit / self.unit))
+    }
+}
+
+fn screen((w, h): (u32, u32)) -> Screen {
+    Screen { touch: cfg!(target_os = "android"), ..Screen::new(w as f32, h as f32) }
+}
+
+/// The match somebody has arranged, kept for the next time while the program
+/// runs.
+fn last_setup() -> &'static Mutex<Option<Setup>> {
+    static LAST: OnceLock<Mutex<Option<Setup>>> = OnceLock::new();
+    LAST.get_or_init(Default::default)
+}
+
+impl Home {
+    /// `window`: there is one, with devices and sound. Else it is a test or a
+    /// picture.
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), window: bool) -> Result<Self> {
+        let language = gather::language();
+        let mut world = World {
+            version: online::VERSION.into(),
+            language,
+            can: gather::can(),
+            games: gather::games(),
+            campaigns: gather::campaigns(language),
+            progress: progress(),
+            campaign_preset: settings::get().campaign_preset.min(2) as usize,
+            options: gather::options(),
+            numbers: gather::numbers(),
+            generator: generator::world(Default::default()),
+            last: None,
+            saves: gather::saves(&[]),
+            replays: gather::replays(),
+            update: gather::update(),
+            extra: crate::platform::get().main_button(),
+            setup: last_setup().lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            ..World::default()
+        };
+        world.last = gather::last(&world.saves);
+        world.online.account = gather::account();
+        (world.presets, world.preset) = gather::presets();
+        let name = crate::platform::get().player_name();
+        world.people = vec![Local { seat: 0, name, device: Device::Mouse }];
+        if settings::changelog_on() {
+            let seen = settings::last_seen_version();
+            world.news = whatsnew::pending(seen.as_deref()).into_iter().map(|(v, t)| (v, whatsnew::plain(&t))).collect();
+        }
+        world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
+        world.last_map = world.setup.as_ref().and(settings::get().last_map.clone());
+
+        let keys = controls::Keys::new();
+        let bindings = controls::of_pages(&keys.changes);
+        let look = Look::new(screen(size).unit());
+        let mut ui = Ui::new(look.skin.clone(), fonts(), screen(size));
+        ui.language = crate::tr::language();
+        ui.done_word = tr!("page-ok");
+        let mut home = Self {
+            menu: Menu::new(world, say()),
+            ui,
+            look,
+            input: Input::new(Devices::simulated(), bindings, cfg!(target_os = "android")),
+            paint: Renderer::new(&gpu.device, format),
+            pictures: Default::default(),
+            fresh: Default::default(),
+            audio: None,
+            maps: MapList::start(maps_to_read()),
+            rooms: Rooms::default(),
+            browser: None,
+            map: None,
+            mission: None,
+            workshop: Default::default(),
+            shelf: library::Shelf::open(),
+            shell: shell::Shell::new(gpu.clone(), format),
+            keys,
+            opening: None,
+            reading: Vec::new(),
+            starting: None,
+            before: "start",
+            acts: Vec::new(),
+            clock: 0.0,
+            size,
+            typing: false,
+            question: None,
+            answer: None,
+            remote_saves: Vec::new(),
+            signing: None,
+            shown: None,
+        };
+        for (pic, i) in home.menu.take_pictures() {
+            home.ui.picture(pic, i.w as f32, i.h as f32);
+            home.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
+        }
+        home.menu.open(&mut home.ui, if settings::first_launch_done() { "start" } else { "welcome" });
+        if window {
+            home.wake();
+        }
+        Ok(home)
+    }
+
+    /// The window is to be seen: with sound and controllers from now on.
+    pub fn wake(&mut self) {
+        self.input.devices.set_pads(settings::get().controller);
+        if self.audio.is_none()
+            && let Some(folder) = wusel_match::files::folder(GameId::S4)
+        {
+            let mut a = audio::Audio::new(&folder, 0);
+            a.set_settings(settings::get().audio(a.settings));
+            a.start();
+            a.menu_music();
+            self.audio = Some(a);
+        }
+    }
+
+    /// The first page, and nothing going on.
+    pub fn at_beginning(&self) -> bool {
+        self.menu.page() == "start" && self.question.is_none() && self.opening.is_none() && self.rooms.room.is_none() && !self.rooms.busy()
+    }
+
+    /// Straight to a page.
+    pub fn open(&mut self, page: &str) {
+        self.menu.open(&mut self.ui, page);
+    }
+
+    /// A match has ended.
+    pub fn result(&mut self, outcome: Outcome, mission: Option<Mission>) {
+        self.menu.world.progress = progress();
+        self.mission = mission;
+        self.menu.world.result = Some(outcome);
+        self.open("result");
+    }
+
+    /// Something did not work.
+    pub fn error(&mut self, text: &str) {
+        self.loaded();
+        self.menu.error(&mut self.ui, text);
+    }
+
+    /// What a launcher or an invitation asked for.
+    pub fn launch(&mut self, intent: &crate::menu::LaunchIntent) {
+        use crate::menu::LaunchIntent as I;
+        match intent {
+            I::Join(t) => self.join(t.clone()),
+            I::Watch(t) => self.watch_room(t.clone()),
+            I::Host => match self.rooms.host_again(crate::platform::get().host_visibility()) {
+                Ok(true) => self.connecting(Ok(())),
+                Ok(false) => self.open("free"),
+                Err(e) => self.error(&format!("{e:#}")),
+            },
+        }
+    }
+
+    /// Play on from a replay, with players who join.
+    pub fn host_replay(&mut self, r: crate::replay::Resumed) {
+        let begun = self.rooms.host_replay(r);
+        self.connecting(begun);
+    }
+
+    pub fn audio_mut(&mut self) -> Option<&mut audio::Audio> {
+        self.audio.as_mut()
+    }
+
+    pub fn mute(&mut self, on: bool) {
+        if let Some(a) = &mut self.audio {
+            a.mute(on);
+        }
+    }
+
+    /// Somebody writes: a phone shows its keyboard.
+    pub fn is_typing(&self) -> bool {
+        self.typing
+    }
+
+    pub fn window_event(&mut self, event: &WindowEvent) {
+        self.input.devices.window_event(event);
+    }
+
+    pub fn device_event(&mut self, id: DeviceId, event: &DeviceEvent) {
+        self.input.devices.device_event(id, event);
+    }
+
+    /// One frame: what people did, what has come from elsewhere, what to do
+    /// about both.
+    pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Act> {
+        self.clock += f64::from(dt);
+        if size != self.size {
+            self.size = size;
+            self.ui.set_screen(screen(size));
+        }
+        if self.look.is_old(self.ui.screen().unit()) {
+            self.look = Look::new(self.ui.screen().unit());
+            self.ui.wear(self.look.skin.clone());
+        }
+        for e in self.ui.run(&mut self.input, self.clock) {
+            self.menu.event(&mut self.ui, &e);
+        }
+        for (seat, heard) in self.ui.take_heard() {
+            self.heard(seat, heard);
+        }
+        self.typing = (0..wusel_input::seat::MAX_SEATS).any(|s| self.ui.typing(s).is_some());
+        self.look();
+        // answers may ask for more
+        for _ in 0..8 {
+            let all = self.menu.take();
+            if all.is_empty() {
+                break;
+            }
+            for out in all {
+                self.serve(out);
+            }
+        }
+        self.go_on();
+        if self.shows_match() {
+            self.shell.go_on(dt, &self.menu.world.maps, self.maps.done, self.size);
+        }
+        for pic in self.ui.take_wanted() {
+            match self.menu.picture(pic) {
+                Some(Picture::Generated(_)) => self.generated_picture(pic),
+                Some(Picture::Offer(id)) => self.offered_picture(pic, &id),
+                Some(what) => self.pictures.want(pic, &what, &self.menu.world.campaigns),
+                None => {}
+            }
+        }
+        if !self.ui.take_sounds().is_empty()
+            && let Some(a) = &mut self.audio
+        {
+            a.gui_click();
+        }
+        std::mem::take(&mut self.acts)
+    }
+
+    /// The look leaves room for a match behind the pages, and the player wants
+    /// one. (Not while another one begins: that needs all there is.)
+    fn shows_match(&self) -> bool {
+        options::on("menu_match") && self.ui.live() && self.starting.is_none()
+    }
+
+    /// What has come from the threads and the network.
+    fn look(&mut self) {
+        let mut changed = false;
+        for (pic, i) in self.pictures.take() {
+            self.ui.picture(pic, i.w as f32, i.h as f32);
+            self.fresh.push_back((pic, i));
+        }
+        if self.maps.poll() {
+            let w = &mut self.menu.world;
+            // (when they are read again, the old list stays until the new one is
+            // complete)
+            if self.maps.done || w.maps.len() < self.maps.maps.len() {
+                w.maps.clone_from(&self.maps.maps);
+                gather::lacking(&mut w.maps, &w.campaigns);
+                w.maps_done = self.maps.done;
+                changed = true;
+            }
+        }
+        if let Some(m) = self.opening.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.opening = None;
+            self.map_read(m);
+        }
+        let mut read = Vec::new();
+        self.reading.retain(|r| match r.try_recv() {
+            Ok(x) => {
+                read.push(x);
+                false
+            }
+            Err(e) => e == std::sync::mpsc::TryRecvError::Empty,
+        });
+        for r in read {
+            let Read::Described(path, d) = r;
+            self.menu.described(&mut self.ui, &path, d);
+        }
+        changed |= self.look_generator();
+        changed |= self.look_library();
+        changed |= self.look_keys();
+        while let Some(news) = self.rooms.poll() {
+            self.news(news);
+            changed = true;
+        }
+        changed |= self.show_room();
+        self.ask_again();
+        self.look_account();
+        if let Some(b) = &mut self.browser {
+            b.update();
+            if let Some(note) = b.note.take() {
+                self.ui.notify(&note, 5.0);
+            }
+            let mut online = self.menu.world.online.clone();
+            gather::rooms(b, &mut online);
+            if online != self.menu.world.online {
+                self.menu.world.online = online;
+                changed = true;
+            }
+        }
+        let update = gather::update();
+        if update != self.menu.world.update {
+            self.menu.world.update = update;
+            changed = true;
+        }
+        if changed {
+            self.menu.refresh(&mut self.ui);
+        }
+    }
+
+    /// The set-up and the chat of the room, if they are not on the page yet.
+    fn show_room(&mut self) -> bool {
+        let Some(room) = &self.rooms.room else { return false };
+        let Some(setup) = room.setup() else { return false };
+        let code = room.code().map(str::to_owned);
+        let known = self.shown.as_ref().is_some_and(|(s, n)| s == setup && *n == room.chat().len());
+        let w = &mut self.menu.world;
+        if known && (w.lobby.code == code || w.lobby.address == code) {
+            return false;
+        }
+        self.shown = Some((setup.clone(), room.chat().len()));
+        (w.setup, w.machine) = (Some(setup.clone()), room.machine());
+        (w.lobby.chat, w.lobby.may_chat) = (room.chat().to_vec(), room.may_chat());
+        match online::provider().caps().address {
+            true => w.lobby.address = code,
+            false => w.lobby.code = code,
+        }
+        true
+    }
+
+    fn news(&mut self, news: News) {
+        let lobby = &mut self.menu.world.lobby;
+        match news {
+            News::Opened => {
+                lobby.state = Net::Ready;
+                self.shown = None;
+                self.show_room();
+                if self.menu.page() != "free" {
+                    self.open("free");
+                }
+            }
+            News::Started(session, texture_set) => {
+                self.begin(session, texture_set);
+            }
+            News::Seeking(status) => {
+                use crate::online::RankedStatus;
+                let n = match status {
+                    RankedStatus::Waiting(n) => n,
+                    RankedStatus::Found => 2,
+                };
+                if let Some(s) = &mut self.menu.world.online.seeking {
+                    s.1 = n;
+                }
+            }
+            News::Failed(why) => {
+                (lobby.state, lobby.door) = (Net::Failed(why.clone()), Door::Here);
+                self.menu.world.online.seeking = None;
+                self.error(&why);
+            }
+            News::Kicked(why) => {
+                *lobby = Default::default();
+                (self.menu.world.setup, self.menu.world.machine) = (None, 0);
+                self.shown = None;
+                self.menu.home(&mut self.ui);
+                self.error(&tr!("mp-kicked", reason = why.as_str()));
+            }
+        }
+    }
+
+    /// Give the match to the client.
+    fn begin(&mut self, session: Session, texture_set: u32) {
+        let machine = self.menu.world.machine;
+        let setup = self.menu.world.setup.clone();
+        // (a guest may still have a map of their own from before)
+        let own = self.map.take().filter(|_| machine == 0);
+        let (title, map) = match (own, &setup) {
+            (Some(m), _) => (m.title, Some(m.path)),
+            (None, Some(s)) => (s.map.name.clone(), None),
+            _ => Default::default(),
+        };
+        // those with a place first, in the order they sat down
+        let people = setup.iter().flat_map(|s| &s.people).filter(|p| p.machine == machine);
+        let seats = people.map(|p| table::Seat { player: p.place, name: p.name.clone() }).collect();
+        let mission = self.mission.take();
+        if machine == 0 {
+            *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = setup.filter(|s| !s.campaign);
+        }
+        self.acts.push(Act::Begin(Box::new(Begin { session, texture_set, title, map, seats, mission })));
+    }
+
+    fn take_fresh(&mut self, gpu: &Gpu, time: std::time::Duration) {
+        let begun = std::time::Instant::now();
+        while begun.elapsed() < time
+            && let Some((pic, i)) = self.fresh.pop_front()
+        {
+            self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
+        }
+    }
+
+    pub fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32)) {
+        for (pic, i) in self.ui.take_pictures() {
+            self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
+        }
+        // the others appear one after the other: a page with many of them
+        // shall not stop the picture
+        self.take_fresh(gpu, UPLOAD);
+        let mut list = List::default();
+        let behind = self.shows_match() && self.shell.render(target, size);
+        if behind {
+            // it comes out of the dark and goes back there
+            let [r, g, b] = [25, 38, 48]; // `BEHIND` on the screen
+            let dark = ((1.0 - self.shell.light()) * 255.0) as u8;
+            list.fill(Rect::new(0.0, 0.0, size.0 as f32, size.1 as f32), 0.0, [r, g, b, dark]);
+        }
+        let mut page = self.ui.paint(self.clock).list.clone();
+        self.look.skin.alive(&mut page, self.clock, self.ui.calm);
+        list.append(&page);
+        self.paint.prepare(&gpu.device, &gpu.queue, size, &list, self.ui.fonts());
+        let [r, g, b, a] = BEHIND;
+        let load = if behind { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }) };
+        let mut enc = gpu.device.create_command_encoder(&Default::default());
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("pages"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+            })],
+            ..Default::default()
+        });
+        self.paint.draw(&mut pass);
+        drop(pass);
+        gpu.queue.submit([enc.finish()]);
+    }
+}
+
+/// The part of a frame in which pictures go to the card.
+const UPLOAD: std::time::Duration = std::time::Duration::from_millis(4);
+
+/// Where a skin draws nothing.
+const BEHIND: [f64; 4] = [0.01, 0.02, 0.03, 1.0];
+
+fn maps_to_read() -> Request {
+    let mut own_folders = gather::own_maps();
+    own_folders.push(gather::library_folders().maps);
+    Request { own_folders, cache: Some(crate::paths::user_dir().join("cache")), ..Request::new(gather::language()) }
+}
+
+/// The missions won so far, also those the older menu of Settlers IV knows.
+pub fn progress() -> Progress {
+    let (progress, damage) = Progress::open(&crate::platform::get().save_dir());
+    if let Some(d) = damage {
+        log::warn!("campaign progress: {d:?}");
+    }
+    progress
+}
+
+/// The player won a mission.
+pub fn won(mission: &Mission, seconds: u32) {
+    let now = std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_secs());
+    let mut all = progress();
+    all.won(&mission.campaign, &mission.id, wusel_catalog::Win::new(mission.difficulty, Some(now), Some(seconds)));
+    if let Err(e) = all.save(&crate::platform::get().save_dir()) {
+        log::warn!("campaign progress: {e}");
+    }
+}

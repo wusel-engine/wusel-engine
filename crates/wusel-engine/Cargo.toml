@@ -23,9 +23,17 @@ wusel-match = { path = "../wusel-match" }
 wusel-net = { path = "../wusel-net" }
 wusel-options = { path = "../wusel-options" }
 wusel-input = { path = "../wusel-input" }
+wusel-library = { path = "../wusel-library" }
+wusel-map = { path = "../wusel-map" }
+wusel-mapgen = { path = "../wusel-mapgen" }
+wusel-menu = { path = "../wusel-menu" }
 wusel-play-s2 = { path = "../wusel-play-s2" }
 wusel-s2 = { path = "../wusel-s2" }
+wusel-skin-living = { path = "../wusel-skin-living" }
+wusel-skin-storybook = { path = "../wusel-skin-storybook" }
+wusel-skin-toybox = { path = "../wusel-skin-toybox" }
 wusel-sound = { path = "../wusel-sound" }
+wusel-ui = { path = "../wusel-ui" }
 wusel-ui-s2 = { path = "../wusel-ui-s2" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -51,6 +59,7 @@ ndk-context = "0.1.1"
 # controllers (Steam Deck & co.); Android has its own input
 [target.'cfg(not(target_os = "android"))'.dependencies]
 gilrs = "0.11"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
 
 [dev-dependencies]
 wusel-formats-s2 = { path = "../wusel-formats-s2" }

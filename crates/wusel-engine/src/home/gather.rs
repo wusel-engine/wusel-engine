@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the pages show: games, options, presets, savegames, replays, rooms.
+//! Everything here only reads.
+
+use crate::online::{self, Browser, HostVis};
+use crate::options::{self, Kind, Scope};
+use crate::platform::RemoteSave;
+use crate::{replay, savegame, settings, spmenu, updater};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use wusel_catalog::{Campaign, Language, MapEntry};
+use wusel_library::widelands;
+use wusel_match::{GameId, files};
+use wusel_menu::world::*;
+use wusel_options::{Game, Unit};
+
+/// Presets are numbered like this everywhere.
+pub const TAGS: [&str; 5] = ["s1", "s2", "s3", "s4", "wl"];
+
+pub fn game_of(tag: &str) -> Option<GameId> {
+    GameId::ALL.into_iter().find(|g| wusel_menu::world::tag(*g) == tag)
+}
+
+/// The language of the texts in the games' own files.
+pub fn language() -> Language {
+    Language::from_number(settings::language().0).unwrap_or(Language::English)
+}
+
+/// Which add-ons the maps need: only those that are not there, by their names.
+pub fn lacking(maps: &mut [MapEntry], campaigns: &[Campaign]) {
+    // an add-on is there if the maps of its first campaign are
+    let of = |need: &str| {
+        let id = match need {
+            "s3:amazons" => "s3:amazon",
+            "s4:add-on" => "s4:trojan",
+            "s4:new-world" => "s4:md2_roman",
+            _ => return None,
+        };
+        let c = campaigns.iter().find(|c| c.id == id)?;
+        let there = c.missions.iter().any(|m| m.path().is_some_and(Path::exists));
+        (!there).then(|| c.pack.as_ref().unwrap_or(&c.title).show(language()))
+    };
+    let mut names = HashMap::new();
+    for m in maps {
+        if let Some(need) = m.needs.take() {
+            m.needs = names.entry(need).or_insert_with_key(|n| of(n)).clone();
+        }
+    }
+}
+
+pub fn can() -> Can {
+    let caps = online::provider().caps();
+    let phone = cfg!(target_os = "android");
+    Can {
+        quit: true,
+        editor: false,
+        library: true,
+        minds: false,
+        generator: files::folder(GameId::S2).is_some() || files::folder(GameId::S4).is_some(),
+        lan: caps.address,
+        public: caps.visibility,
+        friends: caps.friends,
+        code: !caps.address,
+        ranked: caps.ranked,
+        watch: caps.spectate,
+        folders: false,
+        people: if phone { 1 } else { wusel_match::setup::MAX_LOCAL },
+    }
+}
+
+pub fn games() -> Vec<GameFiles> {
+    let of = |tag: &str| {
+        let folder = match game_of(tag) {
+            Some(g) => files::folder(g),
+            None => widelands::find(&library_folders()).into_iter().next().map(|d| d.folder),
+        };
+        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem: None }
+    };
+    TAGS.map(of).into()
+}
+
+/// Where downloaded maps and data of free games are.
+pub fn library_folders() -> wusel_library::store::Folders {
+    wusel_library::store::Folders {
+        maps: crate::platform::get().save_dir().join("library"),
+        data: crate::paths::user_dir().join("data"),
+    }
+}
+
+/// The shops' files next to the game tell where it comes from.
+fn edition(folder: &Path) -> String {
+    let here = |names: &[&str]| names.iter().any(|n| folder.join(n).exists());
+    let gog = std::fs::read_dir(folder).into_iter().flatten().flatten().any(|e| e.file_name().to_string_lossy().starts_with("goggame-"));
+    match () {
+        _ if gog => "GOG",
+        _ if here(&["uplay_install.manifest", "uplay_install.state", "Exe/S4_MainR.pdb", "S4_MainR.pdb"]) => "History Edition",
+        _ => "",
+    }
+    .into()
+}
+
+// ---- options and presets ----
+
+/// Numbers of the options as the pages show them: an amount shows itself where
+/// the table has 0 for "the original", volumes are percent.
+fn shown(o: &options::Opt, v: i32) -> i32 {
+    match o.kind {
+        Kind::Volume => v * 10,
+        Kind::Amount(a) if v == 0 => a.original,
+        _ => v,
+    }
+}
+
+/// And back.
+pub fn meant(o: &options::Opt, v: i32) -> i32 {
+    match o.kind {
+        Kind::Volume => (v + 5) / 10,
+        Kind::Amount(a) if v == a.original => 0,
+        _ => v,
+    }
+}
+
+pub fn options() -> Vec<Opt> {
+    let locked = options::host_rules();
+    let one = |o: &options::Opt| Opt {
+        key: o.key.into(),
+        category: o.cat.key().into(),
+        games: o.games.iter().filter_map(|g| game_of(g.name())).collect(),
+        kind: match o.kind {
+            Kind::Switch => OptKind::Switch,
+            Kind::Choice(words) => OptKind::Choice(words.iter().map(|w| Named::key(w.0, w.1)).collect()),
+            Kind::Language => OptKind::Choice(settings::LANGUAGES.iter().map(|l| Named::is(l.1, l.1)).collect()),
+            Kind::Volume => OptKind::Amount { from: 0, to: 100, step: 10, unit: "%".into() },
+            Kind::Amount(a) => OptKind::Amount {
+                from: a.min.min(a.original),
+                to: a.max.max(a.original),
+                step: a.step,
+                unit: if a.unit == Unit::Percent { "%".into() } else { " ".into() },
+            },
+        },
+        presets: o.in_presets().then(|| o.presets.map(|v| shown(o, v))),
+        value: shown(o, options::value(o.key)),
+        rule: o.scope == Scope::Rule,
+        lobby: o.scope == Scope::Rule,
+        restart: false,
+        off: (locked && o.scope == Scope::Rule).then(|| tr!("opt-host-rules")),
+    };
+    options::OPTIONS.iter().filter(|o| options::offered(o)).map(one).collect()
+}
+
+pub fn preset(p: &options::Preset) -> Preset {
+    let value = |(k, v): (&String, &i32)| (k.clone(), options::find(k).map_or(*v, |o| shown(o, *v)));
+    Preset {
+        id: p.id.clone(),
+        name: if p.custom { p.name.clone() } else { String::new() },
+        built_in: !p.custom,
+        base: p.base,
+        values: p.values.iter().map(value).collect(),
+        numbers: Game::ALL.iter().map(|g| (g.name().to_string(), p.numbers(*g).clone())).filter(|(_, c)| !c.is_empty()).collect(),
+        unknown: Default::default(),
+    }
+}
+
+/// The three built in, the player's own, and which one counts.
+pub fn presets() -> (Vec<Preset>, usize) {
+    let all = options::store().list();
+    let active = options::effective().id;
+    let at = all.iter().position(|p| p.id == active).unwrap_or(options::RECOMMENDED);
+    (all.iter().map(preset).collect(), at)
+}
+
+/// Write what the page made of a preset. What the file had that this version
+/// does not know stays in it.
+pub fn save_preset(p: &Preset) -> std::io::Result<options::Preset> {
+    let store = options::store();
+    let mut own = store.load(&p.id).unwrap_or_else(|| {
+        let mut new = options::Preset::own(&p.name, p.base);
+        new.id.clone_from(&p.id);
+        new
+    });
+    (own.name, own.base) = (options::clean_name(&p.name), p.base.min(2));
+    let value = |(k, v): (&String, &i32)| (k.clone(), options::find(k).map_or(*v, |o| o.clean(meant(o, *v))));
+    own.values = p.values.iter().map(value).collect();
+    for g in Game::ALL {
+        own.set_numbers(g, p.numbers.get(g.name()).cloned().unwrap_or_default());
+    }
+    store.save(&own)?;
+    Ok(own)
+}
+
+/// All campaigns; those of a game that cannot be played yet stand at the end.
+pub fn campaigns(language: Language) -> Vec<Campaign> {
+    let mut all = wusel_catalog::campaigns::all(language);
+    all.sort_by_key(|c| !c.game.playable());
+    all
+}
+
+/// The numbers that can be changed.
+pub fn numbers() -> Vec<Numbers> {
+    let Some(folder) = files::folder(GameId::S4) else { return Vec::new() };
+    let rules = match wusel_game::rules::Rules::load(&folder, false) {
+        Ok(r) => r,
+        Err(e) => {
+            log::warn!("no numbers of Settlers IV: {e:#}");
+            return Vec::new();
+        }
+    };
+    vec![Numbers {
+        tag: "s4".into(),
+        stats: wusel_game::numbers::stats(&rules),
+        tribes: (0..5).map(|n| (n, crate::menu::tribe(n.into()))).collect(),
+        titles: Default::default(),
+        fields: Default::default(),
+    }]
+}
+
+// ---- savegames and replays ----
+
+/// `elsewhere`: those of the player's that are not on this machine.
+pub fn saves(elsewhere: &[RemoteSave]) -> Vec<Save> {
+    let id = |p: &Path| p.to_string_lossy().into_owned();
+    let when = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).unwrap_or(std::time::UNIX_EPOCH);
+    let auto = |name: &str| name.starts_with("autosave");
+    let mut all: Vec<(std::time::SystemTime, Save)> = Vec::new();
+    for s in spmenu::list_saves() {
+        let auto = auto(&s.name);
+        all.push((s.modified, Save { id: id(&s.path), name: s.name, games: vec![GameId::S4], when: s.date, auto, ..Save::default() }));
+    }
+    for (path, head, date) in savegame::list_matches() {
+        let name = savegame::display_name(&path);
+        let auto = auto(&name);
+        let save = Save { id: id(&path), name, map: head.map, games: head.game.into_iter().collect(), when: date, seconds: head.seconds.into(), auto, ..Save::default() };
+        all.push((when(&path), save));
+    }
+    for f in std::fs::read_dir(savegame::network_dir()).into_iter().flatten().flatten() {
+        let path = f.path();
+        if path.extension().is_some_and(|e| e == "s4mp") {
+            let at = when(&path);
+            let secs = at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            let name = savegame::display_name(&path);
+            all.push((at, Save { id: id(&path), auto: auto(&name), name, when: replay::date(secs as i64), network: true, ..Save::default() }));
+        }
+    }
+    for s in elsewhere {
+        let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(s.updated_at.max(0) as u64);
+        let when = replay::date(s.updated_at);
+        all.push((at, Save { id: s.name.clone(), name: s.title.clone(), when, elsewhere: true, ..Save::default() }));
+    }
+    all.sort_by_key(|s| std::cmp::Reverse(s.0));
+    all.into_iter().map(|s| s.1).collect()
+}
+
+/// What "Continue" goes on with: the newest savegame that is here.
+pub fn last(saves: &[Save]) -> Option<Last> {
+    let s = saves.iter().find(|s| !s.elsewhere)?;
+    let title = if s.map.is_empty() { s.name.clone() } else { s.map.clone() };
+    Some(Last { title, note: s.when.clone(), save: Some(s.id.clone()) })
+}
+
+pub fn replays() -> Vec<Replay> {
+    let one = |e: replay::Entry| Replay {
+        name: e.map.clone(),
+        map: e.map,
+        games: Vec::new(),
+        when: replay::date(e.started),
+        seconds: e.seconds,
+        network: e.multiplayer,
+        players: e.players,
+        kept: replay::is_kept(&e.path),
+        id: e.path.to_string_lossy().into_owned(),
+        picture: false,
+    };
+    replay::list().into_iter().map(one).collect()
+}
+
+// ---- others ----
+
+pub fn vis(door: Door) -> HostVis {
+    match door {
+        Door::Friends => HostVis::Friends,
+        Door::Public => HostVis::Public,
+        _ => HostVis::Private,
+    }
+}
+
+/// The rooms and friends as they are now.
+pub fn rooms(b: &Browser, to: &mut Online) {
+    let lan = online::provider().caps().address;
+    let room = |r: &online::RoomEntry| Room {
+        id: r.id.clone(),
+        name: r.name.clone(),
+        map: r.map.clone(),
+        games: vec![r.game],
+        players: r.players,
+        most: r.max_players,
+        version: r.version.clone(),
+        lan,
+        friends: r.friends,
+        modded: r.modded,
+        watchable: r.watchable,
+        running: false,
+    };
+    to.rooms = b.rooms.iter().map(room).collect();
+    to.state = match &b.error {
+        Some(e) => Net::Failed(e.clone()),
+        None if !b.loaded => Net::Busy,
+        None => Net::Ready,
+    };
+    let Some(f) = &b.friends else { return };
+    let friend = |f: &online::friends::Friend| Friend {
+        id: f.name.clone(),
+        name: f.name.clone(),
+        state: match (&f.room, &f.other_game) {
+            (Some(r), _) => Presence::In(Room {
+                id: r.id.clone(),
+                name: f.name.clone(),
+                map: r.map.clone(),
+                players: r.players,
+                most: r.max_players,
+                version: r.version.clone(),
+                friends: true,
+                ..Room::default()
+            }),
+            (None, Some(other)) => Presence::Elsewhere(other.clone()),
+            _ if f.in_this_game => Presence::Here,
+            _ if f.online => Presence::Online,
+            _ => Presence::Offline,
+        },
+    };
+    let request = |r: &(i64, String)| (r.0.to_string(), r.1.clone());
+    to.friends = f.friends.iter().map(friend).collect();
+    to.incoming = f.incoming.iter().map(request).collect();
+    to.outgoing = f.outgoing.iter().map(request).collect();
+    to.friend_code = f.code.clone();
+}
+
+pub fn update() -> Update {
+    match updater::status() {
+        updater::Status::Ready(v) => Update::Ready(v),
+        _ => Update::None,
+    }
+}
+
+/// Who is signed in at the platform's service.
+pub fn account() -> Option<Account> {
+    let a = crate::platform::get().accounts()?;
+    Some(Account { names: a.names, at: a.at, sync: a.sync })
+}
+
+/// Folders with the player's own maps.
+pub fn own_maps() -> Vec<PathBuf> {
+    vec![crate::paths::user_dir().join("maps")]
+}
