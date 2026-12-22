@@ -72,6 +72,7 @@ lobby-coop-campaign = Campaña cooperativa: un pueblo juntos
 lobby-difficulty = Dificultad: { $level }
 lobby-diff-easy = fácil
 lobby-diff-hard = difícil
+lobby-missing-files = A { $name } le faltan los archivos de { $game }
 split-off = Pantalla: un jugador
 split-n = Pantalla dividida: { $n } jugadores
 split-shared = Jugadores: un pueblo juntos

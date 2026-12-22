@@ -4,6 +4,7 @@ use crate::msg::{Joiner, Msg, PART, PROTOCOL, Roster, compress, decompress, enco
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
+use wusel_match::setup::{Setup, Wish};
 use wusel_match::{Match, Order, Rulebook};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -53,7 +54,8 @@ pub fn game_from_save(
 }
 
 struct Guest {
-    player: u8,
+    /// Player number of each person there (0: watches).
+    players: Vec<u8>,
     /// Connection number (the roster's `members`).
     member: u32,
     identity: Option<String>,
@@ -68,9 +70,9 @@ struct Guest {
 }
 
 impl Guest {
-    fn new(player: u8, member: u32, identity: Option<String>, tick: u32) -> Self {
+    fn new(players: Vec<u8>, member: u32, identity: Option<String>, tick: u32) -> Self {
         Guest {
-            player,
+            players,
             member,
             identity,
             progress: tick,
@@ -78,6 +80,11 @@ impl Guest {
             last_advance: Instant::now(),
             detached: false,
         }
+    }
+
+    /// The first player (0: everybody there watches).
+    fn player(&self) -> u8 {
+        first(&self.players)
     }
 
     fn advanced(&mut self, tick: u32) {
@@ -88,15 +95,32 @@ impl Guest {
     }
 }
 
+/// The first player among a machine's people, of whom some may watch (0).
+fn first(players: &[u8]) -> u8 {
+    players.iter().copied().find(|&p| p > 0).unwrap_or(0)
+}
+
+/// Every player among a machine's people once.
+fn distinct(players: &[u8]) -> Vec<u8> {
+    let mut v: Vec<u8> = players.iter().copied().filter(|&p| p > 0).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
 pub struct Host<T: Transport> {
     pub transport: T,
     pub game: Match,
+    /// The first player at this machine.
     pub player: u8,
+    /// Player number of each person at this machine (split screen; 0:
+    /// watches).
+    pub players: Vec<u8>,
     guests: BTreeMap<PeerId, Guest>,
     free_slots: Vec<u8>,
-    /// Player number of every identity that has played, so a player who
-    /// reconnects gets their own settlement back.
-    seats: BTreeMap<String, u8>,
+    /// Player numbers of every identity that has played, so that whoever
+    /// reconnects gets their own settlements back.
+    seats: BTreeMap<String, Vec<u8>>,
     pending: Bundle,
     bundles: BTreeMap<u32, Bundle>,
     /// Next tick a bundle will be created for.
@@ -144,6 +168,16 @@ pub struct Host<T: Transport> {
     joiner: Joiner,
 }
 
+/// Who has which seats, the old host included.
+fn seats_of(r: &Roster) -> BTreeMap<String, Vec<u8>> {
+    let mut seats: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    let host = r.host_identity.iter().map(|id| (r.host, id.clone()));
+    for (p, id) in host.chain(r.seats.iter().cloned()) {
+        seats.entry(id).or_default().push(p);
+    }
+    seats
+}
+
 /// A random game token (not part of the simulation).
 fn new_token() -> u64 {
     use std::hash::{BuildHasher, Hasher};
@@ -159,12 +193,19 @@ fn new_token() -> u64 {
 impl<T: Transport> Host<T> {
     /// `slots`: player numbers available to joining guests, in order.
     pub fn new(transport: T, game: impl Into<Match>, player: u8, slots: Vec<u8>) -> Self {
+        Host::with_players(transport, game, vec![player], slots)
+    }
+
+    /// Like [`Host::new`] with several people at this machine: the player
+    /// number of each (0: watches).
+    pub fn with_players(transport: T, game: impl Into<Match>, players: Vec<u8>, slots: Vec<u8>) -> Self {
         let game = game.into();
         let next = game.tick() + 1;
         Host {
             transport,
             game,
-            player,
+            player: first(&players),
+            players,
             guests: BTreeMap::new(),
             free_slots: slots.into_iter().rev().collect(),
             seats: BTreeMap::new(),
@@ -227,18 +268,29 @@ impl<T: Transport> Host<T> {
             .members
             .iter()
             .find(|m| m.0 == g.member)
-            .map(|m| m.2.clone());
-        let mut h = Host::new(g.transport, game, g.player, Vec::new());
+            .map(|m| m.2.clone())
+            .filter(|id| !id.is_empty())
+            .or_else(|| roster.seats.iter().find(|s| s.0 == g.player).map(|s| s.1.clone()));
+        let mut h = Host::with_players(g.transport, game, g.players, Vec::new());
+        h.player = g.player;
         h.free_slots = free;
-        h.seats = roster
-            .seats
-            .iter()
-            .filter(|s| match &mine {
-                Some(id) => &s.1 != id,
-                None => s.0 != g.player,
-            })
-            .map(|(p, i)| (i.clone(), *p))
-            .collect();
+        h.seats = seats_of(&roster);
+        match &mine {
+            Some(id) => {
+                h.seats.remove(id);
+            }
+            None => h.seats.retain(|_, p| !p.contains(&g.player)),
+        }
+        // the computer plays for the old host, unless somebody shares the seat
+        let old = roster.host_identity.as_ref().and_then(|id| h.seats.get(id)).cloned();
+        for p in distinct(&old.unwrap_or_else(|| vec![roster.host])) {
+            if !h.players.contains(&p) && !roster.members.iter().any(|m| m.1 == p) {
+                h.pending.push((0, h.game.ai_order(p, 2)));
+                if roster.host_identity.is_none() {
+                    h.free_slots.push(p);
+                }
+            }
+        }
         h.archon = roster.archon;
         // the game goes on with the options it started with
         h.options = g.options;
@@ -247,13 +299,7 @@ impl<T: Transport> Host<T> {
         h.token = roster.token;
         h.texture_set = roster.texture_set;
         h.chat = g.chat;
-        h.identity = mine.or_else(|| {
-            roster
-                .seats
-                .iter()
-                .find(|s| s.0 == g.player)
-                .map(|s| s.1.clone())
-        });
+        h.identity = mine;
         Some(h)
     }
 
@@ -262,57 +308,56 @@ impl<T: Transport> Host<T> {
     /// `me`, else the old host's), and the game starts paused until the
     /// players are back.
     pub fn resume(transport: T, game: impl Into<Match>, roster: &Roster, me: Option<&str>) -> Self {
-        let mut seats: Vec<(u8, String)> = roster.seats.clone();
-        if let Some(id) = &roster.host_identity {
-            seats.push((roster.host, id.clone()));
+        let mut seats = seats_of(roster);
+        let mine = me.and_then(|m| seats.remove(m));
+        if mine.is_none() {
+            // somebody else takes the old host's place
+            seats.retain(|_, p| !p.contains(&roster.host));
         }
-        let player = me
-            .and_then(|m| seats.iter().find(|s| s.1 == m).map(|s| s.0))
-            .unwrap_or(roster.host);
-        let mut h = Host::new(transport, game, player, Vec::new());
-        h.seats = seats
-            .into_iter()
-            .filter(|s| match me {
-                Some(m) if s.1 == m => false,
-                Some(_) => true,
-                None => s.0 != player,
-            })
-            .map(|(p, i)| (i, p))
-            .collect();
+        let players = mine.unwrap_or_else(|| vec![roster.host]);
+        let mut h = Host::with_players(transport, game, players, Vec::new());
+        h.seats = seats;
         h.archon = roster.archon;
         h.identity = me.map(str::to_string);
         h.texture_set = roster.texture_set;
-        h.paused = player;
+        h.paused = h.player.max(1);
         h.waiting_for_seats = !h.seats.is_empty();
         h
     }
 
     /// Seats of a resumed game: (players back, players expected).
     pub fn seats_back(&self) -> (usize, usize) {
+        let playing = |v: &[u8]| v.iter().filter(|&&p| p > 0).count();
         let back = self
             .seats
             .iter()
-            .filter(|(id, p)| {
+            .filter(|(id, players)| {
                 self.guests.values().any(|g| match &g.identity {
                     Some(i) => i == *id,
-                    None => g.player == **p,
+                    None => players.contains(&g.player()),
                 })
             })
-            .count();
-        (back, self.seats.len().max(self.open_seats))
+            .map(|(_, players)| playing(players))
+            .sum();
+        let all: usize = self.seats.values().map(|p| playing(p)).sum();
+        (back, all.max(self.open_seats))
     }
 
     pub fn roster(&self) -> Roster {
+        // our first player is `host`; further ones have their seats like
+        // everybody else
+        let own = self.players.iter().position(|&p| p == self.player).map_or(0, |i| i + 1);
+        let further = self.players.get(own..).unwrap_or_default().iter();
         let mut seats: Vec<(u8, String)> =
-            self.seats.iter().map(|(i, p)| (*p, i.clone())).collect();
-        seats.sort();
-        let mut connected: Vec<u8> = self.guests.values().map(|g| g.player).collect();
-        connected.sort_unstable();
-        connected.dedup();
+            self.identity.iter().flat_map(|id| further.clone().map(|&p| (p, id.clone()))).collect();
+        seats.extend(self.seats.iter().flat_map(|(id, players)| players.iter().map(|&p| (p, id.clone()))));
+        seats.retain(|s| s.0 > 0);
+        let connected = distinct(&self.guests.values().flat_map(|g| g.players.clone()).collect::<Vec<_>>());
         let mut members: Vec<(u32, u8, String)> = self
             .guests
             .values()
-            .map(|g| (g.member, g.player, g.identity.clone().unwrap_or_default()))
+            .flat_map(|g| g.players.iter().map(|&p| (g.member, p, g.identity.clone().unwrap_or_default())))
+            .filter(|m| m.1 > 0)
             .collect();
         members.sort_by_key(|m| m.0);
         Roster {
@@ -329,10 +374,10 @@ impl<T: Transport> Host<T> {
         }
     }
 
-    /// Players (host and connected guests) on seat `player`.
+    /// People (at this machine and connected guests') on seat `player`.
     pub fn occupants(&self, player: u8) -> usize {
-        (player == self.player) as usize
-            + self.guests.values().filter(|g| g.player == player).count()
+        let at = |v: &[u8]| v.iter().filter(|&&p| p == player).count();
+        at(&self.players) + self.guests.values().map(|g| at(&g.players)).sum::<usize>()
     }
 
     fn broadcast_roster(&mut self) {
@@ -388,7 +433,12 @@ impl<T: Transport> Host<T> {
     }
 
     pub fn command(&mut self, cmd: impl Into<Order>) {
-        self.pending.push((self.player, cmd.into()));
+        self.command_as(self.player, cmd);
+    }
+
+    /// A command of one of the players at this machine.
+    pub fn command_as(&mut self, player: u8, cmd: impl Into<Order>) {
+        self.pending.push((player, cmd.into()));
     }
 
     /// A command of the game itself (issuer 0), e.g. a computer player's
@@ -397,8 +447,14 @@ impl<T: Transport> Host<T> {
         self.pending.push((0, cmd.into()));
     }
 
+    /// The players at other machines.
     pub fn guest_players(&self) -> Vec<(PeerId, u8)> {
-        self.guests.iter().map(|(p, g)| (*p, g.player)).collect()
+        self.guests.iter().flat_map(|(&peer, g)| distinct(&g.players).into_iter().map(move |p| (peer, p))).collect()
+    }
+
+    /// Turn a peer away.
+    pub fn refuse(&mut self, peer: PeerId, reason: &str) {
+        self.send(peer, &Msg::Kicked { reason: reason.into() });
     }
 
     fn send(&mut self, peer: PeerId, m: &Msg) {
@@ -458,27 +514,27 @@ impl<T: Transport> Host<T> {
         self.resyncs += 1;
     }
 
-    /// Register a guest that joined in the lobby (sends its player number
-    /// and the initial state).
-    pub fn add_guest(&mut self, peer: PeerId, player: u8) {
+    /// Register a guest that joined in the lobby, with the player number of
+    /// each person there (sends them and the initial state).
+    pub fn add_guest(&mut self, peer: PeerId, players: Vec<u8>) {
         if let Some(id) = self.transport.peer_identity(peer) {
-            self.seats.insert(id, player);
+            self.seats.insert(id, players.clone());
         }
-        self.free_slots.retain(|&p| p != player);
-        self.seat_guest(peer, player);
+        self.free_slots.retain(|p| !players.contains(p));
+        self.seat_guest(peer, players);
     }
 
-    fn seat_guest(&mut self, peer: PeerId, player: u8) {
+    fn seat_guest(&mut self, peer: PeerId, players: Vec<u8>) {
         let member = self.next_member;
         self.next_member += 1;
         let identity = self.transport.peer_identity(peer);
         self.guests
-            .insert(peer, Guest::new(player, member, identity, self.game.tick()));
+            .insert(peer, Guest::new(players.clone(), member, identity, self.game.tick()));
         let texture_set = self.texture_set;
         self.send(
             peer,
             &Msg::Welcome {
-                player,
+                players,
                 texture_set,
                 member,
             },
@@ -503,47 +559,44 @@ impl<T: Transport> Host<T> {
         }
     }
 
-    /// Seat for a connecting peer: its old one if it played before.
-    fn seat_for(&mut self, peer: PeerId) -> Option<u8> {
+    /// Seats for a connecting peer: its old ones if it played before.
+    fn seats_for(&mut self, peer: PeerId) -> Option<Vec<u8>> {
         let id = self.transport.peer_identity(peer);
-        if let Some(&p) = id.as_ref().and_then(|i| self.seats.get(i)) {
-            if self.archon && self.occupants(p) > 0 {
-                // a partner plays the seat on: no computer to switch off
-                log::info!("player {p} reconnected (shared seat)");
-                return Some(p);
+        if let Some(mut mine) = id.as_ref().and_then(|i| self.seats.get(i)).cloned() {
+            for p in distinct(&mine) {
+                if self.occupants(p) == 0 {
+                    // the computer played for them meanwhile
+                    self.pending.push((0, self.game.ai_order(p, 0)));
+                } else if !self.archon {
+                    mine.iter_mut().filter(|q| **q == p).for_each(|q| *q = 0);
+                }
+                // else a partner plays the seat on: no computer to switch off
             }
-            if !self.guests.values().any(|g| g.player == p) {
-                log::info!("player {p} reconnected");
-                // the computer played for them meanwhile
-                self.pending.push((
-                    0,
-                    self.game.ai_order(p, 0),
-                ));
-                return Some(p);
+            if first(&mine) > 0 {
+                log::info!("players {mine:?} reconnected");
+                return Some(mine);
             }
         }
-        let Some(p) = self.free_slots.pop() else {
+        let p = match self.free_slots.pop() {
+            // a free seat the computer may have played until now
+            Some(p) => {
+                self.pending.push((0, self.game.ai_order(p, 0)));
+                p
+            }
             // archon mode: join the seat with the fewest players
-            if !self.archon {
-                return None;
+            None if self.archon => {
+                let mut humans = self.players.clone();
+                humans.extend(self.guests.values().flat_map(|g| g.players.iter()));
+                let p = distinct(&humans).into_iter().min_by_key(|&p| (self.occupants(p), p))?;
+                log::info!("the game is full: sharing seat {p}");
+                p
             }
-            let mut humans: Vec<u8> = self.guests.values().map(|g| g.player).collect();
-            humans.push(self.player);
-            humans.sort_unstable();
-            humans.dedup();
-            let p = humans.into_iter().min_by_key(|&p| (self.occupants(p), p))?;
-            log::info!("the game is full: sharing seat {p}");
-            if let Some(i) = id {
-                self.seats.insert(i, p);
-            }
-            return Some(p);
+            None => return None,
         };
         if let Some(i) = id {
-            self.seats.insert(i, p);
+            self.seats.insert(i, vec![p]);
         }
-        // a free seat the computer may have played until now
-        self.pending.push((0, self.game.ai_order(p, 0)));
-        Some(p)
+        Some(vec![p])
     }
 
     /// Guests the game is waiting for, with how long they have stalled.
@@ -554,7 +607,7 @@ impl<T: Transport> Host<T> {
         self.guests
             .values()
             .filter(|g| !g.detached && self.game.tick() >= g.progress + MAX_LEAD)
-            .map(|g| (g.player, g.last_advance.elapsed()))
+            .map(|g| (g.player(), g.last_advance.elapsed()))
             .collect()
     }
 
@@ -563,7 +616,7 @@ impl<T: Transport> Host<T> {
         self.guests
             .values()
             .filter(|g| g.detached)
-            .map(|g| g.player)
+            .map(Guest::player)
             .collect()
     }
 
@@ -572,54 +625,42 @@ impl<T: Transport> Host<T> {
         for ev in self.transport.poll() {
             match ev {
                 NetEvent::PeerJoined(peer) => {
-                    let Some(player) = self.seat_for(peer) else {
-                        self.send(
-                            peer,
-                            &Msg::Kicked {
-                                reason: "game is full".into(),
-                            },
-                        );
-                        continue;
-                    };
-                    self.seat_guest(peer, player);
+                    match self.seats_for(peer) {
+                        Some(players) => self.seat_guest(peer, players),
+                        None => self.refuse(peer, "game is full"),
+                    }
                 }
                 NetEvent::PeerLeft(peer) => {
                     self.joiner.forget(peer);
-                    if let Some(g) = self.guests.remove(&peer) {
-                        if self.occupants(g.player) > 0 {
+                    let Some(g) = self.guests.remove(&peer) else { continue };
+                    for p in distinct(&g.players) {
+                        if self.occupants(p) > 0 {
                             // archon: the seat's other players play on
-                            log::info!("a player of seat {} left; the others play on", g.player);
-                            self.broadcast_roster();
+                            log::info!("somebody of seat {p} left; the others play on");
                             continue;
                         }
                         // a seat with an identity stays reserved for a reconnect
-                        if !self.seats.values().any(|&p| p == g.player) {
-                            self.free_slots.push(g.player);
+                        if !self.seats.values().any(|v| v.contains(&p)) {
+                            self.free_slots.push(p);
                         }
-                        log::info!("player {} left; the computer plays for them", g.player);
-                        self.pending.push((
-                            0,
-                            self.game.ai_order(g.player, 2),
-                        ));
-                        self.broadcast_roster();
+                        log::info!("player {p} left; the computer plays for them");
+                        self.pending.push((0, self.game.ai_order(p, 2)));
                     }
+                    self.broadcast_roster();
                 }
                 NetEvent::Data { peer, data } => {
                     let Some(m) = self.joiner.push(peer, &data) else { continue };
-                    let Some(player) = self.guests.get(&peer).map(|g| g.player) else {
+                    let Some(players) = self.guests.get(&peer).map(|g| g.players.clone()) else {
                         continue;
                     };
+                    let player = first(&players);
                     match m {
                         Msg::Hello { protocol, .. } if protocol != PROTOCOL => {
-                            self.send(
-                                peer,
-                                &Msg::Kicked {
-                                    reason: format!("protocol {protocol} != {PROTOCOL}"),
-                                },
-                            );
+                            self.refuse(peer, &format!("protocol {protocol} != {PROTOCOL}"));
                         }
+                        // everybody speaks for their own players only
                         Msg::Commands { cmds } => {
-                            self.pending.extend(cmds.into_iter().map(|c| (player, c)))
+                            self.pending.extend(cmds.into_iter().filter(|c| c.0 > 0 && players.contains(&c.0)))
                         }
                         Msg::Chat { text, .. } if self.transport.chat_allowed() => {
                             let from = self
@@ -661,11 +702,11 @@ impl<T: Transport> Host<T> {
             {
                 log::warn!(
                     "player {} is not responding; continuing without waiting",
-                    g.player
+                    g.player()
                 );
                 g.detached = true;
             } else if g.detached && g.progress + MAX_LEAD / 2 >= now {
-                log::info!("player {} caught up", g.player);
+                log::info!("player {} caught up", g.player());
                 g.detached = false;
             }
         }
@@ -683,7 +724,7 @@ impl<T: Transport> Host<T> {
                 continue;
             };
             if *mine != hash && !resync.contains(&peer) {
-                let player = self.guests.get(&peer).map_or(0, |g| g.player);
+                let player = self.guests.get(&peer).map_or(0, Guest::player);
                 let differ: Vec<&str> = my_parts
                     .iter()
                     .zip(&parts)
@@ -781,7 +822,10 @@ pub struct GuestSession<T: Transport> {
     rules: Rulebook,
     pub host: PeerId,
     pub game: Option<Match>,
+    /// The first player at this machine.
     pub player: u8,
+    /// Player number of each person at this machine (0: watches).
+    pub players: Vec<u8>,
     /// Our connection number in the host's roster.
     pub member: u32,
     /// Rules loaded with the single-player settler values (a co-op
@@ -792,8 +836,10 @@ pub struct GuestSession<T: Transport> {
     pub kicked: Option<String>,
     pub resyncs: u32,
     pub texture_set: u8,
-    /// Lobby state and chat before (and during) the game.
-    pub lobby: Option<crate::msg::LobbyState>,
+    /// The match as arranged before it started, and our machine's number
+    /// in it.
+    pub lobby: Option<Setup>,
+    pub machine: u32,
     pub chat: Vec<(String, String)>,
     /// The link to the host is down; the next peer to join is taken as the
     /// host again (after the client rejoined the room), and the link counts
@@ -814,21 +860,14 @@ pub struct GuestSession<T: Transport> {
 }
 
 impl<T: Transport> GuestSession<T> {
-    pub fn new(mut transport: T, host: PeerId, game_version: &str, rules: impl Into<Rulebook>) -> Self {
-        transport.send(
-            host,
-            true,
-            &encode(&Msg::Hello {
-                protocol: PROTOCOL,
-                game_version: game_version.into(),
-            }),
-        );
-        GuestSession {
+    pub fn new(transport: T, host: PeerId, game_version: &str, rules: impl Into<Rulebook>) -> Self {
+        let mut g = GuestSession {
             transport,
             rules: rules.into(),
             host,
             game: None,
             player: 0,
+            players: Vec::new(),
             member: 0,
             single_player_rules: false,
             bundles: BTreeMap::new(),
@@ -837,6 +876,7 @@ impl<T: Transport> GuestSession<T> {
             resyncs: 0,
             texture_set: 2,
             lobby: None,
+            machine: 0,
             chat: Vec::new(),
             host_lost: false,
             game_version: game_version.into(),
@@ -845,7 +885,9 @@ impl<T: Transport> GuestSession<T> {
             last_step: Vec::new(),
             options: None,
             joiner: Joiner::default(),
-        }
+        };
+        g.hello();
+        g
     }
 
     /// Ask the host to pause or resume the game.
@@ -868,11 +910,10 @@ impl<T: Transport> GuestSession<T> {
     pub fn migration_turn(&self) -> usize {
         let Some(r) = &self.roster else { return usize::MAX };
         if !r.members.is_empty() {
-            return r
-                .members
-                .iter()
-                .position(|m| m.0 == self.member)
-                .unwrap_or(usize::MAX);
+            // a member with several players is in the list several times
+            let mut members: Vec<u32> = r.members.iter().map(|m| m.0).collect();
+            members.dedup();
+            return members.iter().position(|&m| m == self.member).unwrap_or(usize::MAX);
         }
         r.connected
             .iter()
@@ -887,30 +928,30 @@ impl<T: Transport> GuestSession<T> {
         self.rules = rules.into();
     }
 
-    /// Lobby: move to seat `player` (archon: share it).
-    pub fn set_seat(&mut self, player: u8) {
-        self.transport
-            .send(self.host, true, &encode(&Msg::SetSeat { player }));
-    }
-
-    fn hello(&mut self) {
-        let m = encode(&Msg::Hello {
-            protocol: PROTOCOL,
-            game_version: self.game_version.clone(),
-        });
-        self.transport.send(self.host, true, &m);
-    }
-
-    pub fn command(&mut self, cmd: impl Into<Order>) {
-        for f in frames(&Msg::Commands { cmds: vec![cmd.into()] }) {
+    fn send(&mut self, m: &Msg) {
+        for f in frames(m) {
             self.transport.send(self.host, true, &f);
         }
     }
 
-    /// Lobby: choose my tribe.
-    pub fn set_tribe(&mut self, tribe: u8) {
-        self.transport
-            .send(self.host, true, &encode(&Msg::SetTribe { tribe }));
+    /// Greet the host and tell it which games' files are here.
+    fn hello(&mut self) {
+        self.send(&Msg::Hello { protocol: PROTOCOL, game_version: self.game_version.clone() });
+        self.wish(Wish::Files { games: wusel_match::files::installed() });
+    }
+
+    /// Before the match: what a person at this machine wants.
+    pub fn wish(&mut self, wish: Wish) {
+        self.send(&Msg::Wish(wish));
+    }
+
+    pub fn command(&mut self, cmd: impl Into<Order>) {
+        self.command_as(self.player, cmd);
+    }
+
+    /// A command of one of the players at this machine.
+    pub fn command_as(&mut self, player: u8, cmd: impl Into<Order>) {
+        self.send(&Msg::Commands { cmds: vec![(player, cmd.into())] });
     }
 
     /// Lobby/game chat.
@@ -953,11 +994,12 @@ impl<T: Transport> GuestSession<T> {
             let Some(m) = self.joiner.push(self.host, &data) else { continue };
             match m {
                 Msg::Welcome {
-                    player,
+                    players,
                     texture_set,
                     member,
                 } => {
-                    self.player = player;
+                    self.player = first(&players);
+                    self.players = players;
                     self.member = member;
                     self.texture_set = texture_set;
                     // a (new) host: only its own bundles count from here on
@@ -995,7 +1037,12 @@ impl<T: Transport> GuestSession<T> {
                     }
                 }
                 Msg::Kicked { reason } => self.kicked = Some(reason),
-                Msg::Lobby(l) => self.lobby = Some(l),
+                Msg::Lobby { machine, setup } => {
+                    self.machine = machine;
+                    self.players = setup.players_of(machine);
+                    self.player = first(&self.players);
+                    self.lobby = Some(setup);
+                }
                 Msg::Roster(r) => self.roster = Some(r),
                 Msg::Pause { by, .. } => self.paused = by,
                 Msg::Options { values } => self.options = Some(values),

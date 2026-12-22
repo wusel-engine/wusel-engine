@@ -101,6 +101,7 @@ fn handshake_data_and_discovery() {
     host.set_advert(Some(Advert {
         name: name.clone(),
         map: "Marathon".into(),
+        game: wusel_match::GameId::S4,
         players: 1,
         max_players: 4,
     }));

@@ -104,6 +104,9 @@ impl Session {
         match self {
             Session::Local { pending, .. } => pending.push((issuer, cmd.into())),
             Session::Replay(_) => {}
+            // split screen: a player of this machine; else its first one
+            Session::Host(h) if h.players.contains(&issuer) => h.command_as(issuer, cmd),
+            Session::Guest(g) if g.players.contains(&issuer) => g.command_as(issuer, cmd),
             Session::Host(h) => h.command(cmd),
             Session::Guest(g) => g.command(cmd),
         }
@@ -303,9 +306,9 @@ impl Session {
                 }
             }
             Session::Guest(g) => {
-                for s in g.lobby.iter().flat_map(|l| l.slots.iter()) {
-                    if !s.name.is_empty() && s.ai == 0 {
-                        out.insert(s.player, s.name.clone());
+                for p in g.lobby.iter().flat_map(|s| &s.people) {
+                    if let Some(at) = p.place {
+                        out.entry(at).or_insert_with(|| p.name.clone());
                     }
                 }
                 if let (Some(r), Some(n)) = (g.roster.as_ref(), g.transport.peer_name(g.host)) {

@@ -65,6 +65,8 @@ pub struct RoomEntry {
     pub id: String,
     pub name: String,
     pub map: String,
+    /// Whose map it is.
+    pub game: wusel_match::GameId,
     pub players: u32,
     pub max_players: u32,
     pub version: String,
@@ -253,6 +255,20 @@ pub mod friends {
         /// Our friend code (others add us with it).
         pub code: Option<String>,
     }
+}
+
+/// A lobby on `link` for a map of Settlers IV; `host` is this player's name.
+/// A campaign mission is played together by everybody.
+pub fn lobby(link: DynLink, map: &MapFile, path: &Path, title: &str, host: &str) -> Result<HostLobby<DynLink>> {
+    use wusel_match::setup::{Setup, Tribe, is_campaign_map};
+    let mut setup = Setup::for_s4(map, title, host, wusel_match::files::installed())?;
+    for p in &mut setup.places {
+        p.tribe.get_or_insert(Tribe { game: wusel_match::GameId::S4, number: 0 });
+    }
+    if is_campaign_map(path) {
+        setup.set_campaign(map);
+    }
+    Ok(HostLobby::new(link, setup))
 }
 
 /// A map opened for hosting: the file, its texture set and the name the

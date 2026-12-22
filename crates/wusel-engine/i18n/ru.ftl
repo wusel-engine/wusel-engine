@@ -71,6 +71,7 @@ lobby-coop-campaign = Кооп-кампания: один народ вмест�
 lobby-difficulty = Сложность: { $level }
 lobby-diff-easy = легко
 lobby-diff-hard = сложно
+lobby-missing-files = У { $name } нет файлов { $game }
 split-off = Экран: один игрок
 split-n = Разделённый экран: { $n } игрока
 split-shared = Игроки: один народ вместе

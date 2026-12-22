@@ -27,6 +27,7 @@ fn main() -> anyhow::Result<()> {
             t.set_advert(Some(Advert {
                 name: "udp duel".into(),
                 map: args[2].clone(),
+                game: wusel_match::GameId::S4,
                 players: 1,
                 max_players: 2,
             }));

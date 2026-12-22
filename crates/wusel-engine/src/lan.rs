@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use wusel_formats::map::MapFile;
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
+use wusel_match::GameId;
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::DynLink;
@@ -96,12 +97,8 @@ impl Online for Lan {
 
     fn host_lobby(&self, map_path: &Path, _vis: HostVis) -> Result<(HostLobby<DynLink>, MapFile, u8)> {
         let (map, texture_set, map_name) = crate::online::open_for_hosting(map_path)?;
-        let t = bind(Some(Advert { name: name(), map: map_name.clone(), players: 1, max_players: 8 }))?;
-        let mut lobby = HostLobby::new(Box::new(t) as DynLink, &map, &map_name, &name())?;
-        if HostLobby::<DynLink>::is_campaign_map(map_path) {
-            // co-op campaign: everybody plays the player's tribe
-            lobby.set_campaign(&map, map_path);
-        }
+        let t = bind(Some(Advert { name: name(), map: map_name.clone(), players: 1, game: GameId::S4, max_players: 8 }))?;
+        let lobby = crate::online::lobby(Box::new(t), &map, map_path, &map_name, &name())?;
         Ok((lobby, map, texture_set))
     }
 
@@ -124,7 +121,7 @@ impl Online for Lan {
                 game.set_ai(p, l);
             }
         }
-        let t = bind(Some(Advert { name: name(), map: map_name, players: 1, max_players: players }))?;
+        let t = bind(Some(Advert { name: name(), map: map_name, players: 1, game: GameId::S4, max_players: players }))?;
         let mut host = Host::new(Box::new(t) as DynLink, game, 1, (2..=players).collect());
         host.name = name();
         host.identity = Some(identity());
@@ -152,7 +149,7 @@ impl Online for Lan {
 
     fn host_resume(&self, path: &Path, rules: Arc<Rules>) -> Result<(Session, u32)> {
         let (game, texture_set, roster) = crate::savegame::load_network(path, rules)?;
-        let t = bind(Some(Advert { name: name(), map: String::new(), players: 1, max_players: (roster.seats.len() + 1) as u8 }))?;
+        let t = bind(Some(Advert { name: name(), map: String::new(), players: 1, game: GameId::S4, max_players: (roster.seats.len() + 1) as u8 }))?;
         let id = identity();
         let mut host = Host::resume(Box::new(t) as DynLink, game, &roster, Some(&id));
         host.name = name();
@@ -193,6 +190,7 @@ impl Online for Lan {
                             id: g.addr.to_string(),
                             name: g.advert.name.clone(),
                             map: g.advert.map.clone(),
+                            game: g.advert.game,
                             players: g.advert.players as u32,
                             max_players: g.advert.max_players as u32,
                             version: if g.compatible() { VERSION.to_string() } else { g.version.clone() },

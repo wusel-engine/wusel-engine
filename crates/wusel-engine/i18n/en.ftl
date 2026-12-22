@@ -71,6 +71,7 @@ lobby-coop-campaign = Co-op campaign: one tribe together
 lobby-difficulty = Difficulty: { $level }
 lobby-diff-easy = easy
 lobby-diff-hard = hard
+lobby-missing-files = { $name } does not have the files of { $game }
 split-off = Screen: one player
 split-n = Split screen: { $n } players
 split-shared = Split players: one tribe together

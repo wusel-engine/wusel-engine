@@ -9,6 +9,7 @@ use crate::sprite::{Batch, SpritePipeline};
 use crate::text::{Align, TextRenderer};
 use wusel_formats::guidat::GuiDat;
 use std::path::{Path, PathBuf};
+use wusel_match::setup::{Problem, Setup, Tribe, Wish};
 
 pub enum MenuAction {
     /// Start a single-player game (campaign mission, tutorial, free map).
@@ -48,6 +49,52 @@ enum NetLobby {
         path: PathBuf,
     },
     Guest(Box<wusel_net::lockstep::GuestSession<wusel_net::transport::DynLink>>),
+}
+
+/// A line of the lobby's list: a place of the match and who has it.
+#[derive(Clone)]
+struct Seat {
+    player: u8,
+    /// Everybody who plays here; the computer's name; empty: nobody yet.
+    names: Vec<String>,
+    tribe: u8,
+    /// The map decides about the tribe.
+    fixed: bool,
+    team: u8,
+    /// Computer level (0: people).
+    ai: u8,
+}
+
+fn seats(s: &Setup) -> Vec<Seat> {
+    (1..)
+        .zip(&s.places)
+        .map(|(player, p)| Seat {
+            player,
+            names: match p.computer {
+                0 if p.closed => vec!["—".into()],
+                0 => s.at(player).map(|p| p.name.clone()).collect(),
+                _ if s.campaign => vec!["Computer".into()],
+                l => vec![format!("Computer ({})", ["easy", "normal", "hard"][l as usize - 1])],
+            },
+            tribe: p.tribe.map_or(0, |t| t.number),
+            fixed: p.fixed,
+            team: p.team,
+            ai: p.computer,
+        })
+        .collect()
+}
+
+/// Host: a click on a place nobody plays: open → computer easy → normal →
+/// hard → open.
+fn cycle_computer(s: &mut Setup, player: u8) {
+    let level = s.place(player).map_or(0, |p| p.computer);
+    if !s.campaign && s.at(player).next().is_none() {
+        s.set_computer(player, (level + 1) % 4);
+    }
+}
+
+fn s4_tribe(number: u8) -> Wish {
+    Wish::Tribe { local: 0, tribe: Some(Tribe { game: wusel_match::GameId::S4, number }) }
 }
 
 /// Tribe names (our own text; the lobby shows them).
@@ -478,36 +525,31 @@ impl Menu {
         let (o, applied) = self.auto_lobby.as_mut()?;
         if !*applied {
             *applied = true;
-            for (i, &(team, ai)) in o.seats.iter().enumerate() {
-                let p = i as u8 + 1;
-                if lobby.state.slots.iter().all(|s| s.player != p) {
-                    continue;
-                }
-                lobby.set_team(p, team.max(1));
-                for _ in 0..4 {
-                    let slot = lobby.state.slots.iter().find(|s| s.player == p);
-                    if slot.is_none_or(|s| s.ai == ai || (s.ai == 0 && !s.name.is_empty())) {
-                        break;
+            lobby.change(|s| {
+                for (player, &(team, ai)) in (1..).zip(&o.seats) {
+                    if let Some(p) = s.place_mut(player) {
+                        p.team = team.max(1);
                     }
-                    lobby.cycle_ai(p);
+                    if s.place(player).is_some() && s.at(player).next().is_none() {
+                        s.set_computer(player, ai);
+                    }
                 }
-            }
-            lobby.set_resources(o.resources);
+                s.goods = o.resources;
+            });
             if let Some(t) = o.tribe {
-                lobby.set_tribe(1, t);
+                lobby.wish(s4_tribe(t));
             }
         }
-        let humans = lobby.state.slots.iter().filter(|s| s.ai == 0 && !s.name.is_empty()).count();
-        let open = lobby.state.slots.iter().any(|s| s.name.is_empty());
+        let seats = seats(&lobby.setup);
+        let humans = seats.iter().filter(|s| s.ai == 0 && !s.names.is_empty()).count();
+        let open = seats.iter().any(|s| s.names.is_empty());
         let all_in = humans >= o.humans.max(2) || (!open && humans >= 2);
         if !(start_now || (all_in && !self.auto_wait)) {
             return None;
         }
-        let seats: Vec<String> = lobby
-            .state
-            .slots
+        let seats: Vec<String> = seats
             .iter()
-            .map(|s| format!("{}:{}{}", s.player, if s.ai > 0 { format!("ai{}", s.ai) } else { s.name.clone() }, if s.team > 0 { format!("/t{}", s.team) } else { String::new() }))
+            .map(|s| format!("{}:{}{}", s.player, if s.ai > 0 { format!("ai{}", s.ai) } else { s.names.join("+") }, if s.team > 0 { format!("/t{}", s.team) } else { String::new() }))
             .collect();
         self.auto_lobby = None;
         log::info!("starting the match ({humans} players; {})", seats.join(", "));
@@ -1348,42 +1390,52 @@ impl Menu {
 
     /// Named players in the lobby.
     pub fn lobby_players(&self) -> usize {
-        self.lobby_view().map_or(0, |v| {
-            v.0.slots.iter().filter(|s| !s.name.is_empty()).count()
-        })
+        self.lobby_view().map_or(0, |v| v.0.players().len())
     }
 
     /// Pick my own tribe (as the tribe buttons do).
     pub fn lobby_tribe(&mut self, t: u8) {
         match &mut self.net {
-            Some(NetLobby::Host { lobby, .. }) => lobby.set_tribe(1, t),
-            Some(NetLobby::Guest(g)) => g.set_tribe(t),
+            Some(NetLobby::Host { lobby, .. }) => lobby.wish(s4_tribe(t)),
+            Some(NetLobby::Guest(g)) => g.wish(s4_tribe(t)),
             None => {}
         }
     }
 
     pub fn start_hosted_game(&mut self) -> anyhow::Result<MenuAction> {
-        let Some(NetLobby::Host {
-            mut lobby,
-            map,
-            texture_set,
-            code,
-            path,
-        }) = self.net.take()
-        else {
+        if let Some(NetLobby::Host { lobby, .. }) = &self.net {
+            let missing: Vec<String> = lobby
+                .setup
+                .problems()
+                .into_iter()
+                .filter_map(|p| match p {
+                    Problem::Files { machine, game } => {
+                        let m = lobby.setup.machines.iter().find(|m| m.number == machine)?;
+                        Some(tr!("lobby-missing-files", name = m.name.as_str(), game = game.title()))
+                    }
+                    _ => None,
+                })
+                .collect();
+            anyhow::ensure!(missing.is_empty(), "{}", missing.join(", "));
+        }
+        let Some(NetLobby::Host { lobby, map, texture_set, code, path }) = self.net.take() else {
             anyhow::bail!("not hosting")
         };
         let data =
             wusel_formats::install::find().ok_or_else(|| anyhow::anyhow!("game data not found"))?;
-        let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, !lobby.state.campaign)?);
-        let seats: Vec<(u8, u8)> = lobby.state.slots.iter().map(|s| (s.team, s.ai)).collect();
-        let humans = lobby.state.slots.iter().filter(|s| s.ai == 0 && !s.name.is_empty()).count();
-        let tribe = lobby.state.slots.first().map_or(0, |s| s.tribe);
-        crate::platform::get().network_game(&path, &seats, lobby.state.resources, tribe, humans);
-        let name = lobby.host_name.clone();
+        let s = &lobby.setup;
+        let rules = std::sync::Arc::new(wusel_game::rules::Rules::load(&data, !s.campaign)?);
+        let teams: Vec<(u8, u8)> = s.places.iter().map(|p| (p.team, p.computer)).collect();
+        let humans = s.players().iter().filter(|&&p| s.at(p).next().is_some()).count();
+        let tribe = s.places.first().and_then(|p| p.tribe).map_or(0, |t| t.number);
+        crate::platform::get().network_game(&path, &teams, s.goods, tribe, humans);
+        let mut game = s.begin_s4(&map, Some(&path), &rules.into()).map_err(anyhow::Error::msg)?;
+        if let Some(g) = game.s4_mut() {
+            g.tweaks = crate::options::tweaks();
+        }
+        let name = lobby.name();
         let identity = lobby.transport.identity();
-        lobby.tweaks = crate::options::tweaks();
-        let mut host = lobby.start(&map, rules, texture_set)?;
+        let mut host = lobby.start(game, texture_set);
         host.set_options(crate::options::session_rules());
         host.name = name;
         host.identity = identity;
@@ -1408,7 +1460,7 @@ impl Menu {
     fn lobby_view(
         &self,
     ) -> Option<(
-        wusel_net::msg::LobbyState,
+        Setup,
         Vec<(String, String)>,
         u8,
         bool,
@@ -1416,7 +1468,7 @@ impl Menu {
     )> {
         match self.net.as_ref()? {
             NetLobby::Host { lobby, code, .. } => Some((
-                lobby.state.clone(),
+                lobby.setup.clone(),
                 lobby.chat.clone(),
                 1,
                 true,
@@ -1666,40 +1718,31 @@ impl Menu {
             Screen::Lobby => {
                 // host: teams and start resources
                 if let Some(NetLobby::Host { lobby, .. }) = &mut self.net {
-                    let n = lobby.state.slots.len() as u8;
-                    for (row, slot) in lobby.state.slots.clone().iter().enumerate() {
-                        if inside([440.0, 85.0 + row as f32 * 24.0, 80.0, 22.0]) {
-                            lobby.set_team(slot.player, slot.team % n.max(1) + 1);
-                        } else if slot.player != 1
-                            && inside([60.0, 85.0 + row as f32 * 24.0, 370.0, 22.0])
-                        {
-                            lobby.cycle_ai(slot.player);
+                    let n = lobby.setup.places.len().max(1) as u8;
+                    for player in 1..=lobby.setup.places.len() as u8 {
+                        let y = 85.0 + (player - 1) as f32 * 24.0;
+                        if inside([440.0, y, 80.0, 22.0]) {
+                            lobby.change(|s| s.places[player as usize - 1].team = s.places[player as usize - 1].team % n + 1);
+                        } else if inside([60.0, y, 370.0, 22.0]) {
+                            lobby.change(|s| cycle_computer(s, player));
                         }
                     }
                     if inside([60.0, 295.0, 220.0, 22.0]) {
-                        if lobby.state.campaign {
-                            let d = lobby.state.difficulty;
-                            lobby.set_difficulty(1 - d.min(1));
-                        } else {
-                            let r = lobby.state.resources;
-                            lobby.set_resources(r % 3 + 1);
-                        }
+                        lobby.change(|s| match s.campaign {
+                            true => s.difficulty = 1 - s.difficulty.min(1),
+                            false => s.goods = s.goods % 3 + 1,
+                        });
                     } else if inside([290.0, 295.0, 230.0, 22.0])
-                        && (lobby.state.archon || crate::options::on("shared_tribes"))
+                        && (lobby.setup.shared || crate::options::on("shared_tribes"))
                     {
-                        let a = lobby.state.archon;
-                        lobby.set_archon(!a);
+                        lobby.change(|s| s.set_shared(!s.shared));
                     }
                 }
-                // a guest picks a seat (archon mode: also one somebody plays)
+                // a guest picks a seat (shared tribes: also one somebody plays)
                 if let Some(NetLobby::Guest(g)) = &mut self.net {
-                    let slots = g.lobby.as_ref().map(|l| l.slots.clone()).unwrap_or_default();
-                    for (row, slot) in slots.iter().enumerate() {
-                        if slot.player != g.player
-                            && slot.ai == 0
-                            && inside([60.0, 85.0 + row as f32 * 24.0, 370.0, 22.0])
-                        {
-                            g.set_seat(slot.player);
+                    for player in 1..=g.lobby.as_ref().map_or(0, |s| s.places.len()) as u8 {
+                        if player != g.player && inside([60.0, 85.0 + (player - 1) as f32 * 24.0, 370.0, 22.0]) {
+                            g.wish(Wish::Sit { local: 0, place: Some(player) });
                         }
                     }
                 }
@@ -1707,8 +1750,8 @@ impl Menu {
                 for t in 0..5 {
                     if t != 3 && inside([60.0 + t as f32 * 92.0, 330.0, 88.0, 26.0]) {
                         match &mut self.net {
-                            Some(NetLobby::Host { lobby, .. }) => lobby.set_tribe(1, t as u8),
-                            Some(NetLobby::Guest(g)) => g.set_tribe(t as u8),
+                            Some(NetLobby::Host { lobby, .. }) => lobby.wish(s4_tribe(t)),
+                            Some(NetLobby::Guest(g)) => g.wish(s4_tribe(t)),
                             None => {}
                         }
                     }
@@ -2060,10 +2103,10 @@ impl Menu {
                     let p = at(60.0, 45.0);
                     let address = crate::online::provider().caps().address;
                     let title = match (&code, host) {
-                        (Some(c), true) if address => tr!("lobby-title-address", map = st.map.as_str(), address = c.as_str()),
-                        (Some(c), true) => tr!("lobby-title-code", map = st.map.as_str(), code = c.as_str()),
-                        (None, true) => tr!("lobby-title-opening", map = st.map.as_str()),
-                        _ => st.map.clone(),
+                        (Some(c), true) if address => tr!("lobby-title-address", map = st.map.name.as_str(), address = c.as_str()),
+                        (Some(c), true) => tr!("lobby-title-code", map = st.map.name.as_str(), code = c.as_str()),
+                        (None, true) => tr!("lobby-title-opening", map = st.map.name.as_str()),
+                        _ => st.map.name.clone(),
                     };
                     texts.push((
                         title,
@@ -2072,18 +2115,12 @@ impl Menu {
                         Align::Left,
                         true,
                     ));
-                    for (row, slot) in st.slots.iter().enumerate() {
+                    for (row, slot) in seats(&st).iter().enumerate() {
                         let p = at(60.0, 85.0 + row as f32 * 24.0);
-                        let who = if slot.name.is_empty() {
+                        let who = if slot.names.is_empty() {
                             if host { tr!("lobby-open-host") } else { tr!("lobby-open") }
-                        } else if slot.partners.is_empty() {
-                            slot.name.clone()
                         } else {
-                            // archon: everybody on this seat
-                            std::iter::once(slot.name.as_str())
-                                .chain(slot.partners.iter().map(String::as_str))
-                                .collect::<Vec<_>>()
-                                .join(" + ")
+                            slot.names.join(" + ")
                         };
                         let font = if slot.player == me { 12 } else { 9 };
                         let line = format!(
@@ -2119,7 +2156,7 @@ impl Menu {
                         tr!(
                             "lobby-resources",
                             amount = tr!(["lobby-res-few", "lobby-res-medium", "lobby-res-many"]
-                                [(st.resources.clamp(1, 3) - 1) as usize])
+                                [(st.goods.clamp(1, 3) - 1) as usize])
                             .as_str()
                         )
                     };
@@ -2132,13 +2169,13 @@ impl Menu {
                     ));
                     let p = at(290.0, 295.0);
                     // the host offers shared tribes with the option on
-                    let archon_offered = st.campaign || st.archon || !host || crate::options::on("shared_tribes");
+                    let archon_offered = st.campaign || st.shared || !host || crate::options::on("shared_tribes");
                     texts.push((
                         if !archon_offered {
                             String::new()
                         } else if st.campaign {
                             tr!("lobby-coop-campaign")
-                        } else if st.archon {
+                        } else if st.shared {
                             tr!("lobby-archon-on")
                         } else {
                             tr!("lobby-archon-off")
@@ -2148,11 +2185,7 @@ impl Menu {
                         Align::Left,
                         true,
                     ));
-                    let mine_fixed = st
-                        .slots
-                        .iter()
-                        .find(|s| s.player == me)
-                        .is_some_and(|s| s.fixed);
+                    let mine_fixed = st.place(me).is_some_and(|p| p.fixed);
                     if !mine_fixed {
                         for t in 0..5 {
                             if t == 3 {

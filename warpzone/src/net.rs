@@ -146,11 +146,7 @@ pub fn host_lobby(
         .account()
         .map(|a| a.username)
         .unwrap_or_else(|| "host".into());
-    let mut lobby = wusel_net::lobby::HostLobby::new(Box::new(t) as DynLink, &map, &name, &me)?;
-    if wusel_net::lobby::HostLobby::<DynLink>::is_campaign_map(map_path) {
-        // co-op campaign: everybody plays the player's tribe
-        lobby.set_campaign(&map, map_path);
-    }
+    let lobby = wusel_engine::online::lobby(Box::new(t), &map, map_path, &name, &me)?;
     Ok((lobby, map, texture_set))
 }
 
@@ -525,6 +521,7 @@ pub fn browser() -> Browser {
                                     })
                                     .map(|r| RoomEntry {
                                         map: r.metadata.get("map").cloned().unwrap_or_default(),
+                                        game: Default::default(),
                                         id: r.id.clone(),
                                         name: r.name.clone(),
                                         players: r.players,
@@ -658,13 +655,13 @@ pub fn ranked(
             .file_stem()
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let mut lobby = wusel_net::lobby::HostLobby::new(Box::new(t) as DynLink, &map, &name, &me.username)?;
+        let mut lobby = wusel_engine::online::lobby(Box::new(t), &map, map_path, &name, &me.username)?;
         loop {
             anyhow::ensure!(Instant::now() < deadline, "the opponent did not arrive");
             anyhow::ensure!(!cancelled(), "left the ranked match");
             lobby.poll(|t, p| t.peer_name(p));
             wz_of(&mut lobby.transport).lobby_events.clear();
-            if lobby.state.slots.iter().filter(|s| !s.name.is_empty()).count() >= 2 {
+            if lobby.setup.players().len() >= 2 {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -673,8 +670,11 @@ pub fn ranked(
         meta.insert("map".to_string(), name);
         wz_of(&mut lobby.transport).client.set_metadata(meta);
         wz_of(&mut lobby.transport).client.set_closed(true);
-        lobby.tweaks = wusel_engine::options::tweaks();
-        let mut host = lobby.start(&map, rules, texture_set)?;
+        let mut game = lobby.setup.begin_s4(&map, None, &rules.into()).map_err(anyhow::Error::msg)?;
+        if let Some(g) = game.s4_mut() {
+            g.tweaks = wusel_engine::options::tweaks();
+        }
+        let mut host = lobby.start(game, texture_set);
         host.set_options(wusel_engine::options::session_rules());
         host.name = me.username;
         host.identity = Some(me.id.to_string());

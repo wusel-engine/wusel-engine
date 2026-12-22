@@ -71,6 +71,7 @@ lobby-coop-campaign = 合作战役：共同指挥一个种族
 lobby-difficulty = 难度：{ $level }
 lobby-diff-easy = 简单
 lobby-diff-hard = 困难
+lobby-missing-files = { $name } 缺少 { $game } 的文件
 split-off = 画面：一名玩家
 split-n = 分屏：{ $n } 名玩家
 split-shared = 分屏玩家：共同指挥一个种族

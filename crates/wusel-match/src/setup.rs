@@ -7,8 +7,12 @@
 //! people (split screen), several people can play one tribe together, and
 //! people without a place watch.
 
-use crate::GameId;
+use crate::{GameId, Match, Rulebook};
 use serde::{Deserialize, Serialize};
+use std::path::Path;
+use wusel_formats::map::MapFile;
+use wusel_game::game::Game;
+use wusel_game::script::{GameSetup, Slot};
 
 /// Most people of one machine: one screen shows no more views.
 pub const MAX_LOCAL: usize = 12;
@@ -24,8 +28,21 @@ pub struct Tribe {
     pub number: u8,
 }
 
-/// The map to play. Every machine finds it by name among its own files; the
-/// checksum tells whether it is the same one.
+impl GameId {
+    /// The numbers of the tribes people can choose.
+    pub fn tribes(self) -> &'static [u8] {
+        match self {
+            GameId::S1 => &[0],
+            GameId::S2 | GameId::S3 => &[0, 1, 2, 3],
+            // 3 is the Dark Tribe
+            GameId::S4 => &[0, 1, 2, 4],
+        }
+    }
+}
+
+/// The map to play. Only the host needs its file: everybody else gets the
+/// whole match when it starts. The checksum tells whether a file of that name
+/// is the same map (for a picture of it).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct Map {
     pub game: GameId,
@@ -56,8 +73,6 @@ pub struct Machine {
     pub name: String,
     /// The games whose files it has.
     pub games: Vec<GameId>,
-    /// It has the map.
-    pub map: bool,
 }
 
 /// How somebody plays (shown next to the name).
@@ -88,6 +103,15 @@ pub struct Setup {
     pub places: Vec<Place>,
     pub machines: Vec<Machine>,
     pub people: Vec<Person>,
+    /// Goods at the start: 1 few, 2 medium, 3 many (maps that leave it open).
+    pub goods: u8,
+    /// Several people may play one tribe together.
+    pub shared: bool,
+    /// A campaign mission: everybody plays the player's tribe, the others are
+    /// the mission's own.
+    pub campaign: bool,
+    /// Of a campaign mission: 0 easy, 1 hard.
+    pub difficulty: u8,
     /// The options everybody shares (key, value), from the host's preset.
     pub options: Vec<(String, i32)>,
 }
@@ -103,8 +127,8 @@ pub enum Wish {
     Tribe { local: u8, tribe: Option<Tribe> },
     Team { local: u8, team: u8 },
     Color { local: u8, color: u8 },
-    /// The machine's files changed (a game or the map arrived).
-    Files { games: Vec<GameId>, map: bool },
+    /// The games whose files the machine has.
+    Files { games: Vec<GameId> },
 }
 
 /// Why the match cannot start.
@@ -114,8 +138,6 @@ pub enum Problem {
     Empty,
     /// This machine lacks the files of a game that is needed.
     Files { machine: u32, game: GameId },
-    /// This machine does not have the map.
-    Map { machine: u32 },
     /// This version cannot play a game, or this mix, yet.
     NotYet { game: GameId },
     /// Somebody is not ready.
@@ -126,15 +148,49 @@ impl Setup {
     /// A setup for `map` with a place for each start position (its tribe if
     /// the map decides about that), and the host's machine.
     pub fn new(map: Map, places: Vec<Option<Tribe>>, host: &str, games: Vec<GameId>) -> Setup {
-        let mut s = Setup { machines: vec![Machine { number: 0, name: name(host), games, map: true }], ..Default::default() };
+        let mut s = Setup { machines: vec![Machine { number: 0, name: name(host), games }], goods: 2, ..Default::default() };
         s.set_map(map, places);
         s
+    }
+
+    /// A setup for a map of Settlers IV, with the teams and goods it suggests.
+    pub fn for_s4(map: &MapFile, title: &str, host: &str, games: Vec<GameId>) -> wusel_formats::Result<Setup> {
+        let of_map = GameSetup::from_map(map);
+        let players = map.players()?;
+        let tribes = players.iter().map(|p| {
+            let number = u8::try_from(p.tribe).ok().filter(|&t| t <= 4)?;
+            Some(Tribe { game: GameId::S4, number })
+        });
+        let mut s = Setup::new(Map { game: GameId::S4, name: title.into(), checksum: 0 }, tribes.collect(), host, games);
+        for (p, slot) in s.places.iter_mut().zip(&of_map.slots) {
+            p.team = slot.team;
+        }
+        s.goods = of_map.start_resources.clamp(1, 3);
+        Ok(s)
+    }
+
+    /// Make it a campaign mission of Settlers IV: the people play the first
+    /// tribe together, the mission's own players stay as they are.
+    pub fn set_campaign(&mut self, map: &MapFile) {
+        let of_map = GameSetup::from_map(map);
+        self.campaign = true;
+        self.shared = true;
+        for i in 0..self.places.len() {
+            self.places[i].fixed = true;
+            if i > 0 {
+                let computer = of_map.slots.get(i).is_some_and(|s| s.kind != 0);
+                self.places[i].computer = if computer { 2 } else { 0 };
+                self.places[i].closed = !computer;
+            }
+        }
+        for p in &mut self.people {
+            p.place = Some(1);
+        }
     }
 
     /// Another map: people keep their places as far as there are any, with
     /// tribe, team and colour.
     pub fn set_map(&mut self, map: Map, places: Vec<Option<Tribe>>) {
-        let same = map == self.map;
         self.map = map;
         let old = std::mem::take(&mut self.places);
         for (i, fixed) in places.into_iter().take(wusel_game::MAX_PLAYERS).enumerate() {
@@ -159,14 +215,9 @@ impl Setup {
                 p.place = None;
             }
         }
-        if !same {
-            for m in self.machines.iter_mut().filter(|m| m.number != 0) {
-                m.map = false;
-            }
-        }
         for i in 0..self.people.len() {
             if self.people[i].place.is_none() {
-                self.people[i].place = self.free_place();
+                self.people[i].place = self.place_for_new();
             }
         }
     }
@@ -198,6 +249,18 @@ impl Setup {
             .find(|&n| self.place(n).is_some_and(|p| !p.closed && p.computer == 0) && self.at(n).next().is_none())
     }
 
+    /// Where somebody new sits down: a free place, else (if tribes may be
+    /// shared) with the fewest people.
+    fn place_for_new(&self) -> Option<u8> {
+        if self.campaign {
+            return Some(1);
+        }
+        self.free_place().or_else(|| {
+            let open = (1..=self.places.len() as u8).filter(|&n| self.shared && self.at(n).next().is_some());
+            open.min_by_key(|&n| (self.at(n).count(), n))
+        })
+    }
+
     /// Somebody plays here.
     pub fn taken(&self, player: u8) -> bool {
         self.place(player).is_some_and(|p| !p.closed && (p.computer > 0 || self.at(player).next().is_some()))
@@ -211,7 +274,7 @@ impl Setup {
     /// A machine arrives. Its people follow with [`Wish::Join`].
     pub fn add_machine(&mut self, number: u32, machine: &str) {
         if !self.machines.iter().any(|m| m.number == number) {
-            self.machines.push(Machine { number, name: name(machine), games: Vec::new(), map: false });
+            self.machines.push(Machine { number, name: name(machine), games: Vec::new() });
         }
     }
 
@@ -230,15 +293,18 @@ impl Setup {
         match wish {
             Wish::Join { local, name: n, device } => {
                 if (local as usize) < MAX_LOCAL && self.person(machine, local).is_none() {
-                    let place = self.free_place();
+                    let place = self.place_for_new();
                     self.people.push(Person { machine, local, name: name(&n), device, place, ready: false });
                     self.people.sort_by_key(|p| (p.machine, p.local));
                 }
             }
             Wish::Leave { local } => self.people.retain(|p| (p.machine, p.local) != (machine, local)),
             Wish::Sit { local, place } => {
-                let open = |n: u8| self.place(n).is_some_and(|p| !p.closed && p.computer == 0);
-                if place.is_none_or(open)
+                let open = |n: u8| {
+                    self.place(n).is_some_and(|p| !p.closed && p.computer == 0) && (self.shared || self.at(n).next().is_none())
+                };
+                if !self.campaign
+                    && place.is_none_or(open)
                     && let Some(p) = self.person_mut(machine, local)
                     && p.place != place
                 {
@@ -254,6 +320,7 @@ impl Setup {
             Wish::Tribe { local, tribe } => {
                 if let Some(p) = self.own_place(machine, local)
                     && !p.fixed
+                    && tribe.is_none_or(|t| t.game.tribes().contains(&t.number))
                 {
                     p.tribe = tribe;
                 }
@@ -270,12 +337,11 @@ impl Setup {
                     self.set_color(player, color);
                 }
             }
-            Wish::Files { mut games, map } => {
+            Wish::Files { mut games } => {
                 games.sort();
                 games.dedup();
                 if let Some(m) = self.machines.iter_mut().find(|m| m.number == machine) {
                     m.games = games;
-                    m.map = map;
                 }
             }
         }
@@ -302,6 +368,22 @@ impl Setup {
         }
         self.places[player as usize - 1].color = color;
         true
+    }
+
+    /// Host: whether several people may play one tribe. Without it, only the
+    /// first of them keeps the place.
+    pub fn set_shared(&mut self, on: bool) {
+        self.shared = on || self.campaign;
+        if self.shared {
+            return;
+        }
+        for i in 0..self.people.len() {
+            let at = self.people[i].place;
+            if at.is_some() && self.people[..i].iter().any(|p| p.place == at) {
+                self.people[i].place = self.free_place();
+                self.people[i].ready = false;
+            }
+        }
     }
 
     /// Host: the computer plays here (level 1–3), or nobody (0). People who
@@ -355,9 +437,6 @@ impl Setup {
         v.extend(games.iter().filter(|g| !g.playable()).map(|&game| Problem::NotYet { game }));
         for m in &self.machines {
             v.extend(games.iter().filter(|g| !m.games.contains(g)).map(|&game| Problem::Files { machine: m.number, game }));
-            if !m.map {
-                v.push(Problem::Map { machine: m.number });
-            }
         }
         v.extend(
             self.people
@@ -391,6 +470,67 @@ impl Setup {
     pub fn common_games(&self) -> Vec<GameId> {
         GameId::ALL.into_iter().filter(|g| self.machines.iter().all(|m| m.games.contains(g))).collect()
     }
+
+    /// The player number of each of a machine's people in their order there
+    /// (0: watches).
+    pub fn players_of(&self, machine: u32) -> Vec<u8> {
+        self.people.iter().filter(|p| p.machine == machine).map(|p| p.place.unwrap_or(0)).collect()
+    }
+
+    /// Begin the match on a map of Settlers IV. `path` is the map's file: a
+    /// campaign mission finds its script by it.
+    pub fn begin_s4(&self, map: &MapFile, path: Option<&Path>, book: &Rulebook) -> Result<Match, String> {
+        let rules = book.s4.clone().ok_or("the files of Settlers IV are missing")?;
+        if let Some(t) = self.places.iter().filter_map(|p| p.tribe).find(|t| t.game != GameId::S4) {
+            return Err(format!("this version cannot play {} yet", t.game.title()));
+        }
+        let mut setup;
+        if self.campaign {
+            setup = GameSetup::for_map_path(map, path.ok_or("a campaign mission without its file")?, &rules.game_dir);
+            setup.campaign = true;
+            setup.difficulty = self.difficulty;
+            if self.difficulty > 0 {
+                // hard computer players are kind 3 (as in single player)
+                for s in setup.slots.iter_mut().filter(|s| s.kind == 2) {
+                    s.kind = 3;
+                }
+            }
+        } else {
+            setup = GameSetup::from_map(map);
+            setup.tribes = self.places.iter().map(|p| p.tribe.map_or(0, |t| t.number)).collect();
+            setup.start_resources = self.goods.clamp(1, 3);
+            let teams = self.teams();
+            setup.slots = (1..=self.places.len() as u8)
+                .map(|n| match (self.taken(n), self.places[n as usize - 1].computer) {
+                    // empty places are closed: no settlement nobody plays
+                    (false, _) => Slot { team: 0, kind: 0 },
+                    (true, 0) => Slot { team: teams[n as usize - 1], kind: 1 },
+                    (true, _) => Slot { team: teams[n as usize - 1], kind: 2 },
+                })
+                .collect();
+        }
+        let mut game = Game::from_map_with(map, rules, setup).map_err(|e| e.to_string())?;
+        if !self.campaign {
+            for n in self.players() {
+                let level = self.places[n as usize - 1].computer;
+                if level > 0 {
+                    game.set_ai(n, level);
+                }
+            }
+        }
+        Ok(game.into())
+    }
+
+    /// The teams by place, with a number of its own for everybody without one.
+    fn teams(&self) -> Vec<u8> {
+        let mut unused = (1..=u8::MAX).filter(|t| self.places.iter().all(|p| p.team != *t));
+        self.places.iter().map(|p| if p.team > 0 { p.team } else { unused.next().unwrap_or(0) }).collect()
+    }
+}
+
+/// Whether `path` is a campaign mission of Settlers IV (in `Map/Campaign`).
+pub fn is_campaign_map(path: &Path) -> bool {
+    path.parent().and_then(|p| p.file_name()).is_some_and(|n| n.eq_ignore_ascii_case("campaign"))
 }
 
 fn name(s: &str) -> String {
@@ -424,10 +564,17 @@ mod tests {
         let places: Vec<_> = s.people.iter().map(|p| p.place).collect();
         assert_eq!(places, [Some(1), Some(2), Some(3), None], "the fourth person watches");
         // two people, one tribe
+        assert!(!s.apply(1, Wish::Sit { local: 1, place: Some(3) }), "tribes are not shared");
+        s.set_shared(true);
         assert!(s.apply(1, Wish::Sit { local: 1, place: Some(3) }));
         assert_eq!(s.at(3).count(), 2);
+        assert_eq!(s.players_of(1), [3, 3]);
         assert!(s.apply(1, Wish::Tribe { local: 1, tribe: Some(S2) }));
         assert_eq!(s.place(3).unwrap().tribe, Some(S2));
+        let dark = Tribe { game: GameId::S4, number: 3 };
+        assert!(!s.apply(1, Wish::Tribe { local: 1, tribe: Some(dark) }), "not for people");
+        s.set_shared(false);
+        assert_eq!(s.players_of(1), [3, 0], "one of them has to go");
         assert!(!s.apply(1, Wish::Sit { local: 1, place: Some(4) }), "no such place");
         s.remove_machine(1);
         assert_eq!(s.players(), [1, 2]);
@@ -455,22 +602,31 @@ mod tests {
         s.apply(0, Wish::Tribe { local: 0, tribe: Some(S4) });
         assert_eq!(s.problems(), []);
         s.add_machine(5, "Other");
-        s.apply(5, Wish::Files { games: vec![GameId::S4, GameId::S4], map: false });
+        s.apply(5, Wish::Files { games: vec![GameId::S4, GameId::S4] });
         assert_eq!(s.common_games(), [GameId::S4]);
         join(&mut s, 5, 0);
         s.apply(5, Wish::Tribe { local: 0, tribe: Some(S2) });
         assert_eq!(s.games(), [GameId::S4, GameId::S2]);
         let p = s.problems();
         assert!(p.contains(&Problem::Files { machine: 5, game: GameId::S2 }), "{p:?}");
-        assert!(p.contains(&Problem::Map { machine: 5 }), "{p:?}");
         assert!(p.contains(&Problem::Waiting { machine: 5, local: 0 }), "{p:?}");
-        // another map: nobody is known to have it
-        s.apply(5, Wish::Files { games: GameId::ALL.to_vec(), map: true });
-        assert!(!s.problems().iter().any(|p| matches!(p, Problem::Map { .. })));
+        s.apply(5, Wish::Files { games: GameId::ALL.to_vec() });
+        assert!(!s.problems().iter().any(|p| matches!(p, Problem::Files { .. })));
         s.set_map(Map { name: "Other".into(), ..s.map.clone() }, vec![Some(S4)]);
-        assert!(s.problems().contains(&Problem::Map { machine: 5 }));
         assert_eq!(s.person(5, 0).unwrap().place, None, "one place only");
         assert!(!s.apply(0, Wish::Tribe { local: 0, tribe: Some(S2) }), "the map decides");
+    }
+
+    #[test]
+    fn a_newcomer_shares_the_emptiest_tribe() {
+        let mut s = setup(2);
+        s.set_shared(true);
+        for local in 0..4 {
+            join(&mut s, 0, local);
+        }
+        assert_eq!(s.players_of(0), [1, 2, 1, 2]);
+        s.places[0].team = 2;
+        assert_eq!(s.teams(), [2, 1], "nobody's team is a team of its own");
     }
 
     #[test]

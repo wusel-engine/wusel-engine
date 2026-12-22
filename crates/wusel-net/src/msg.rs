@@ -2,6 +2,7 @@
 
 use crate::transport::MAX_DATAGRAM;
 use wusel_match::Order;
+use wusel_match::setup::{Setup, Wish};
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL: u32 = 11;
@@ -13,8 +14,10 @@ pub enum Msg {
         protocol: u32,
         game_version: String,
     },
+    /// Orders with the players who give them: a machine may have several
+    /// (split screen), and speaks only for its own.
     Commands {
-        cmds: Vec<Order>,
+        cmds: Vec<(u8, Order)>,
     },
     Hash {
         tick: u32,
@@ -28,10 +31,11 @@ pub enum Msg {
     },
     // host → guest
     Welcome {
-        player: u8,
+        /// Player number of each person at the guest's machine (0: watches).
+        players: Vec<u8>,
         texture_set: u8,
         /// This connection's number in the roster's `members` (several
-        /// players can share a seat: archon mode).
+        /// people can share a seat).
         member: u32,
     },
     /// Commands (with their issuing player) to run at `tick`.
@@ -55,22 +59,19 @@ pub enum Msg {
         reason: String,
     },
     // lobby (before the game starts)
-    /// Guest → host: my tribe choice (0..4).
-    SetTribe {
-        tribe: u8,
-    },
-    /// Guest → host: move me to seat `player` (archon mode: also a seat
-    /// another human already plays, whose tribe we then share).
-    SetSeat {
-        player: u8,
-    },
+    /// Guest → host: what a person at our machine wants.
+    Wish(Wish),
     /// Either way: a chat line (host relays guests' lines to everybody).
     Chat {
         from: String,
         text: String,
     },
-    /// Host → guests: the lobby as it is now.
-    Lobby(LobbyState),
+    /// Host → guest: the match as arranged so far, and the guest's machine
+    /// number in it.
+    Lobby {
+        machine: u32,
+        setup: Setup,
+    },
     /// Host → guests (in game): who plays which seat, so the guests can
     /// carry on with a new host if this one goes away.
     Roster(Roster),
@@ -113,9 +114,9 @@ pub struct Roster {
     pub free: Vec<u8>,
     pub room_code: Option<String>,
     pub texture_set: u8,
-    /// Connected guests in order: (member number, player, identity). A
-    /// seat may have several (archon mode), so a host migration goes by
-    /// member, not by player.
+    /// People at connected guests in order: (member number, player,
+    /// identity). A seat may have several people and a guest several players,
+    /// so a host migration goes by member, not by player.
     pub members: Vec<(u32, u8, String)>,
     /// Players who join a full game share a seat with somebody.
     pub archon: bool,
@@ -225,39 +226,6 @@ pub fn decompress(data: &[u8]) -> Option<Vec<u8>> {
     miniz_oxide::inflate::decompress_to_vec(data).ok()
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-pub struct LobbyState {
-    pub map: String,
-    pub slots: Vec<LobbySlot>,
-    /// Start resources on maps without settlers: 1 few, 2 medium, 3 many.
-    pub resources: u8,
-    /// Archon mode: several players may share a seat (one tribe, each
-    /// with their own view and selection).
-    pub archon: bool,
-    /// A campaign mission played together: everybody shares seat 1, the
-    /// other seats are the mission's own computer players.
-    pub campaign: bool,
-    /// Campaign difficulty: 0 easy, 1 hard.
-    pub difficulty: u8,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-pub struct LobbySlot {
-    /// Player number 1..8.
-    pub player: u8,
-    /// Who takes it ("" = free).
-    pub name: String,
-    pub tribe: u8,
-    /// The map fixes this slot's tribe.
-    pub fixed: bool,
-    /// Team (alliance) 1..N, chosen by the host.
-    pub team: u8,
-    /// Computer player level (0 = none/human, 1 easy, 2 normal, 3 hard).
-    pub ai: u8,
-    /// Further players sharing this seat (archon mode).
-    pub partners: Vec<String>,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,7 +268,7 @@ mod part_tests {
     fn large_messages_travel_in_parts() {
         let ids: Vec<u16> = (0..2500).collect();
         let m = Msg::Commands {
-            cmds: vec![Order::S4(wusel_game::game::Command::MoveUnits { player: 1, ids, to: wusel_game::grid::Pos::new(3, 4), flags: 0 })],
+            cmds: vec![(1, Order::S4(wusel_game::game::Command::MoveUnits { player: 1, ids, to: wusel_game::grid::Pos::new(3, 4), flags: 0 }))],
         };
         let f = frames(&m);
         assert!(f.len() > 1);

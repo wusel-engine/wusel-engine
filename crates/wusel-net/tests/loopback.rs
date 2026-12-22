@@ -148,20 +148,20 @@ fn three_players_stay_in_sync_and_recover_from_desync() {
 
 #[test]
 fn lobby_then_synchronized_start() {
+    use wusel_match::GameId;
+    use wusel_match::setup::{Problem, Setup, Tribe, Wish};
     use wusel_net::lobby::HostLobby;
     let Some(d) = install::find() else { return };
     let map = MapFile::open(&d.join("Map/Multiplayer/Alien.map")).unwrap();
     let hub = Hub::new(30);
+    let setup = Setup::for_s4(&map, "Marathon", "host", vec![GameId::S4]).unwrap();
     let mut lobby = HostLobby::new(
         Endpoint {
             id: 1,
             hub: hub.clone(),
         },
-        &map,
-        "Marathon",
-        "host",
-    )
-    .unwrap();
+        setup,
+    );
     hub.borrow_mut().join(1, 2);
     hub.borrow_mut().join(1, 3);
     let mut guests = vec![
@@ -195,16 +195,21 @@ fn lobby_then_synchronized_start() {
     };
     pump(&mut lobby, &mut guests);
     // guest 2 picks Vikings (if its slot's tribe is open), says hello
-    guests[0].set_tribe(1);
+    let vikings = Tribe { game: GameId::S4, number: 1 };
+    guests[0].wish(Wish::Tribe { local: 0, tribe: Some(vikings) });
     guests[0].say("hi");
     pump(&mut lobby, &mut guests);
     let st = guests[1].lobby.clone().expect("lobby state");
     eprintln!("lobby: {:?}", st);
-    assert_eq!(st.slots.iter().filter(|s| !s.name.is_empty()).count(), 3);
+    assert_eq!(st.players(), [1, 2, 3]);
     assert_eq!(guests[1].chat.last().map(|c| c.1.as_str()), Some("hi"));
-    let viking_slot = st.slots.iter().find(|s| s.name == "guest2").unwrap();
+    let viking = guests[0].player;
+    assert_eq!(st.at(viking).next().unwrap().name, "guest2");
+    // everybody told the host which games they have
+    assert!(!st.problems().iter().any(|p| matches!(p, Problem::Files { .. })), "{:?}", st.problems());
     // start
-    let mut host = lobby.start(&map, rules(), 2).unwrap();
+    let game = lobby.setup.begin_s4(&map, None, &rules().into()).unwrap();
+    let mut host = lobby.start(game, 2);
     for _ in 0..400 {
         hub.borrow_mut().advance(10);
         host.poll();
@@ -229,8 +234,8 @@ fn lobby_then_synchronized_start() {
         assert_eq!(gg.tick(), host.game.tick());
         assert_eq!(gg.state_hash(), host.game.state_hash());
     }
-    if !viking_slot.fixed {
-        assert_eq!(host.game.s4().unwrap().tribe_of(viking_slot.player), 1);
+    if !st.place(viking).unwrap().fixed {
+        assert_eq!(host.game.s4().unwrap().tribe_of(viking), 1);
     }
     // the empty seat is closed: no start settlement for it
     let settlers = |p: u8| {
@@ -242,18 +247,12 @@ fn lobby_then_synchronized_start() {
             .filter(|e| e.owner == p && matches!(e.kind, wusel_game::entity::Kind::Settler(_)))
             .count()
     };
-    let open: Vec<u8> = st
-        .slots
-        .iter()
-        .filter(|s| s.name.is_empty())
-        .map(|s| s.player)
-        .collect();
     eprintln!(
         "settlers per player: {:?}",
         (1..=4).map(settlers).collect::<Vec<_>>()
     );
     for p in 1..=4u8 {
-        assert_eq!(settlers(p) == 0, open.contains(&p), "player {p}");
+        assert_eq!(settlers(p) > 0, st.taken(p), "player {p}");
     }
     eprintln!("started together, tick {}", host.game.tick());
 }
@@ -800,24 +799,23 @@ fn archon_shared_seats_and_migration() {
 /// mission's computer players and script run as in single player.
 #[test]
 fn coop_campaign_lobby() {
+    use wusel_match::setup::{Setup, is_campaign_map};
     use wusel_net::lobby::HostLobby;
     let Some(d) = install::find() else { return };
     let path = d.join("Map/Campaign/AO_roman1.map");
     let map = MapFile::open(&path).unwrap();
-    assert!(HostLobby::<Endpoint>::is_campaign_map(&path));
+    assert!(is_campaign_map(&path));
     let sp = std::sync::Arc::new(wusel_game::rules::Rules::load(&d, false).unwrap());
     let hub = Hub::new(30);
+    let mut setup = Setup::for_s4(&map, "AO_roman1", "host", Vec::new()).unwrap();
+    setup.set_campaign(&map);
     let mut lobby = HostLobby::new(
         Endpoint {
             id: 1,
             hub: hub.clone(),
         },
-        &map,
-        "AO_roman1",
-        "host",
-    )
-    .unwrap();
-    lobby.set_campaign(&map, &path);
+        setup,
+    );
     hub.borrow_mut().join_as(1, 2, "alice");
     hub.borrow_mut().join_as(1, 3, "bob");
     let mk = |id| {
@@ -843,10 +841,11 @@ fn coop_campaign_lobby() {
     }
     let st = gs[1].lobby.clone().expect("lobby state");
     eprintln!("lobby: {st:?}");
-    assert!(st.campaign && st.archon);
-    assert_eq!(st.slots[0].partners.len(), 2);
+    assert!(st.campaign && st.shared);
+    assert_eq!(st.at(1).count(), 3);
     assert!(gs.iter().all(|g| g.player == 1));
-    let mut host = lobby.start(&map, sp.clone(), 2).unwrap();
+    let game = lobby.setup.begin_s4(&map, Some(&path), &sp.clone().into()).unwrap();
+    let mut host = lobby.start(game, 2);
     for _ in 0..600 {
         hub.borrow_mut().advance(10);
         host.poll();
@@ -1026,4 +1025,107 @@ fn twelve_people() {
         assert_eq!(g.resyncs, 1, "only the first state");
     }
     assert_eq!(host.desyncs, 0);
+}
+
+/// Two people at each of two machines, everybody with a tribe of their own:
+/// a machine gives orders for its own players only, gets all of them back
+/// after a lost connection, and can take the match over.
+#[test]
+fn several_people_at_each_machine() {
+    use wusel_match::GameId;
+    use wusel_match::setup::{Device, Setup, Wish};
+    use wusel_net::lobby::HostLobby;
+    use wusel_net::transport::Transport;
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let hub = Hub::new(30);
+    let end = |id| Endpoint { id, hub: hub.clone() };
+    let join = |local: u8| Wish::Join { local, name: format!("Person {local}"), device: Device::Controller };
+    let mut lobby = HostLobby::new(end(1), Setup::for_s4(&map, "Marathon", "host", vec![GameId::S4]).unwrap());
+    lobby.wish(join(1));
+    let mut guests = Vec::new();
+    for (id, name) in [(2, "alice"), (3, "bob")] {
+        hub.borrow_mut().join_as(1, id, name);
+        guests.push(GuestSession::new(end(id), 1, "test", rules()));
+        if name == "alice" {
+            guests[0].wish(join(1));
+        }
+        for _ in 0..20 {
+            hub.borrow_mut().advance(10);
+            lobby.poll(|t, p| t.peer_identity(p));
+            guests.iter_mut().for_each(|g| g.poll());
+        }
+    }
+    let mut mine = guests[0].players.clone();
+    let bobs = guests[1].players.clone();
+    assert_eq!(lobby.setup.players(), [1, 2, 3, 4, 5]);
+    assert_eq!((lobby.setup.players_of(0), mine.len(), bobs.len()), (vec![1, 2], 2, 1));
+    // they swap: the order of the people counts, not that of the players
+    guests[0].wish(Wish::Sit { local: 1, place: None });
+    guests[0].wish(Wish::Sit { local: 0, place: Some(mine[1]) });
+    guests[0].wish(Wish::Sit { local: 1, place: Some(mine[0]) });
+    mine.reverse();
+    for _ in 0..20 {
+        hub.borrow_mut().advance(10);
+        lobby.poll(|t, p| t.peer_identity(p));
+        guests.iter_mut().for_each(|g| g.poll());
+    }
+    assert_eq!(guests[0].players, mine);
+    let game = lobby.setup.begin_s4(&map, None, &rules().into()).unwrap();
+    let mut host = lobby.start(game, 2);
+    host.identity = Some("host".into());
+    let run = |host: &mut Host<Endpoint>, guests: &mut [GuestSession<Endpoint>], ms: u32| {
+        for _ in 0..ms / 10 {
+            hub.borrow_mut().advance(10);
+            host.poll();
+            if host.can_tick() {
+                host.tick();
+            }
+            for g in guests.iter_mut() {
+                g.poll();
+                while g.try_tick() {}
+            }
+        }
+    };
+    run(&mut host, &mut guests, 300);
+    assert_eq!((host.players.clone(), guests[0].players.clone()), (vec![1, 2], mine.clone()));
+    assert_eq!(host.guest_players().len(), 3);
+    // orders of every person; bob also tries one for alice
+    let wander = |player| wusel_game::game::Command::Wander { player, on: true };
+    let on = |m: &wusel_match::Match, player: u8| {
+        m.s4().unwrap().entities.iter().any(|e| e.owner == player && matches!(&e.kind, wusel_game::entity::Kind::Settler(s) if s.wander))
+    };
+    guests[1].command_as(mine[0], wander(mine[0]));
+    run(&mut host, &mut guests, 1000);
+    assert!(!on(&host.game, mine[0]), "nobody orders other people's settlers about");
+    host.command_as(2, wander(2));
+    guests[0].command_as(mine[1], wander(mine[1]));
+    run(&mut host, &mut guests, 1000);
+    assert!(on(&host.game, 2) && on(&host.game, mine[1]) && !on(&host.game, mine[0]));
+    // alice's machine loses the connection: the computer plays both, then
+    // both are theirs again
+    hub.borrow_mut().drop_link(1, 2);
+    run(&mut host, &mut guests, 500);
+    assert!(mine.iter().all(|&p| host.game.ai_level(p) == 2));
+    hub.borrow_mut().join_as(1, 12, "alice");
+    guests[0] = GuestSession::new(end(12), 1, "test", rules());
+    run(&mut host, &mut guests, 1000);
+    assert_eq!(guests[0].players, mine);
+    assert!(mine.iter().all(|&p| host.game.ai_level(p) == 0));
+    assert_eq!(host.desyncs, 0);
+    // the host goes away: bob, now first in line, carries on
+    let roster = guests[1].roster.clone().unwrap();
+    assert_eq!((guests[1].migration_turn(), guests[0].migration_turn()), (0, 1), "{roster:?}");
+    drop(host);
+    let mut host = Host::from_guest(guests.remove(1)).unwrap();
+    assert_eq!(host.players, bobs);
+    for _ in 0..10 {
+        host.tick();
+    }
+    assert_eq!([1, 2].map(|p| host.game.ai_level(p)), [2, 2], "the computer plays for the old host");
+    assert!(host.has_seat("host") && host.has_seat("alice") && !host.has_seat("bob"));
+    // a saved match gives everybody their players back
+    let saved = Host::resume(end(9), host.game.clone(), &roster, Some("alice"));
+    assert_eq!((saved.player, saved.players.clone()), (mine[0], mine));
+    assert_eq!(saved.seats_back(), (0, 3));
 }

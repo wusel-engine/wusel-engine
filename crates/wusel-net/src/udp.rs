@@ -392,6 +392,8 @@ pub struct Advert {
     /// Game (or host player) name.
     pub name: String,
     pub map: String,
+    /// Whose map it is.
+    pub game: wusel_match::GameId,
     pub players: u8,
     pub max_players: u8,
 }
