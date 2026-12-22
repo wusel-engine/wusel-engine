@@ -5,7 +5,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
 
 //! Harbours. **Part 2c fills this in**: ships in ships.rs next to it, expeditions,
-//! exploration, sea attacks (with 2b).
+//! exploration, attacks over sea. What attackers who came by ship do differently has its places
+//! in [`attacker`](crate::figures::attacker) and [`siege`](crate::buildings::siege).
 //!
 //! A harbour is a warehouse that holds land. The rest of the game asks the questions below;
 //! until part 2c the answer is always that there are no ships. The seas and the distances

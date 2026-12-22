@@ -24,7 +24,7 @@ pub enum Stat {
     /// Gold coins; counted by the mint.
     Gold,
     Productivity,
-    /// Beaten enemies (part 2b).
+    /// Beaten enemies: soldiers who lost a fight.
     Vanquished,
     Tournament,
 }

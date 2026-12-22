@@ -12,6 +12,7 @@ use super::*;
 use crate::buildings::military::Border;
 use crate::data::{Good, Job, MILITARY_SCALE, RANKS, SOLDIERS};
 use crate::figures::soldier::Act;
+use crate::nature::{Decoration, Picture};
 use crate::notes::{Message, Note};
 use crate::object::Kind;
 use crate::pacts::PactKind;
@@ -546,4 +547,104 @@ fn armor_may_save_from_a_stone() {
         }
     }
     assert!(saved >= 1);
+}
+
+/// Who owns the land does not depend on the order in which the buildings were taken.
+#[test]
+fn land_of_five_buildings() {
+    for order in [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 1, 0], [2, 0, 1]] {
+        let mut war = world(30, 10, 2);
+        let first = right(war.hq[0], 2);
+        let places = [first, plus(&war.state, first, 5, 4), plus(&war.state, first, 5, -4)];
+        let mut built = [None; 3];
+        for i in order {
+            built[i] = Some(war.build(u8::from(i > 0), BuildingType::Barracks, places[i]));
+        }
+        // The first one last, or the others would burn.
+        for id in built.into_iter().rev().flatten() {
+            war.station(id, 1, 0);
+        }
+        let state = &war.state;
+        let headquarters = war.hq.iter().map(|&p| state.building_at(p).unwrap());
+        let all: Vec<ObjId> = built.into_iter().flatten().chain(headquarters).collect();
+        assert!(all.iter().all(|&id| state.exists(id)));
+        let size = state.world.size();
+        for p in size.points() {
+            let near = |&&id: &&ObjId| size.distance(p, state.pos(id)) <= state.building(id).military_radius();
+            let owners: Vec<u8> = all.iter().filter(near).map(|&id| state.node(id).player + 1).collect();
+            let owner = state.world.owner(p);
+            assert!(if owners.is_empty() { owner == 0 } else { owners.contains(&owner) }, "{order:?} {p:?}: {owner}");
+        }
+    }
+}
+
+/// An enemy who can only be reached by a long way does not hide one who is close.
+#[test]
+fn a_far_enemy_does_not_hide_a_near_one() {
+    let (mut state, _) = two_players(60, 60);
+    state.settings.options.border_must_be_reachable = true;
+    let size = state.world.size();
+    let Land::S2(land) = &mut state.world.land;
+    for p in size.points().filter(|p| p.x > 0 && p.y > 0) {
+        let coast = p.x < 10 || p.x > 50 || p.y < 10 || p.y > 50;
+        let wall = (28..=32).contains(&p.x) && p.y > 20;
+        let moat = p.x > 12 && p.x < 48 && p.y > 20 && p.y < 25;
+        if coast || wall || moat {
+            land.set_surfaces(p, Surface::WATER, Surface::WATER);
+        }
+    }
+    put(&mut state, 1, BuildingType::Watchtower, Pt::new(35, 30));
+    let near = put(&mut state, 1, BuildingType::Watchtower, Pt::new(35, 15));
+    let own = put(&mut state, 0, BuildingType::Watchtower, Pt::new(25, 15));
+    assert_eq!([own, near].map(|id| state.military(id).border), [Border::Near; 2]);
+}
+
+/// Only things nobody can climb over separate two countries.
+#[test]
+fn rocks_in_a_pass() {
+    let mut state = meadow(20, 12, 1);
+    let (from, to) = (Pt::new(2, 6), Pt::new(10, 6));
+    let size = state.world.size();
+    let pass = |p: Pt| p.y == from.y && (from.x..=to.x).contains(&p.x);
+    let Land::S2(land) = &mut state.world.land;
+    for p in size.points().filter(|&p| !pass(p)) {
+        land.set_surfaces(p, Surface::WATER, Surface::WATER);
+    }
+    assert!(state.land_connects(from, to, 8));
+    for (rock, passes) in [(0, true), (1, false)] {
+        for x in from.x + 1..to.x {
+            let picture = Picture { archive: 0, index: 0 };
+            state.destroy_at(Pt::new(x, from.y));
+            state.place(Pt::new(x, from.y), Kind::Decoration(Decoration { picture, size: rock }));
+        }
+        assert_eq!(state.land_connects(from, to, 8), passes, "size {rock}");
+    }
+}
+
+#[test]
+fn an_armored_soldier_comes_into_a_warehouse() {
+    const SERGEANT: usize = 2;
+    for reserve in [0, 1] {
+        let (mut state, hq) = one_player(20, 20);
+        let id = state.building_at(hq).unwrap();
+        for rank in 0..RANKS as u8 {
+            order(&mut state, Command::Reserve { at: hq, rank, count: reserve }).unwrap();
+        }
+        let soldier = state.new_soldier(Job::Sergeant, hq, 0, id);
+        state.fig_mut(soldier).armored = true;
+        state.player_mut(0).change_people(Job::Sergeant, 1);
+        state.player_mut(0).stock.armored[SERGEANT] += 1;
+        state.warehouse_takes_figure(id, soldier, true);
+        let counts = |state: &State| {
+            let w = state.warehouse(id);
+            let stock = [&w.real, &w.visual].map(|s| (s.people[Job::Sergeant], s.armored[SERGEANT]));
+            assert_eq!([&w.real, &w.visual].map(|s| s.goods[Good::Armor]), [0; 2]);
+            (stock, (w.reserve[SERGEANT], w.reserve_armored[SERGEANT]))
+        };
+        let (inside, kept) = if reserve == 0 { (1, 0) } else { (0, 1) };
+        assert_eq!(counts(&state), ([(inside, inside); 2], (kept, kept)));
+        // The reserve is given up.
+        order(&mut state, Command::Reserve { at: hq, rank: SERGEANT as u8, count: 0 }).unwrap();
+        assert_eq!(counts(&state), ([(1, 1); 2], (0, 0)));
+    }
 }

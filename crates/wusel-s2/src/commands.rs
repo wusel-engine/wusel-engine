@@ -10,9 +10,9 @@
 //! A command that cannot be carried out (any more) changes nothing and answers with
 //! [`Refused`]. The values come from the network and are checked here.
 //!
-//! The commands of the other parts are listed already, with their data, so that replays and
-//! the network format do not change when they are filled in: see [`State::military_command`]
-//! (part 2b) and [`State::sea_command`] (part 2c).
+//! The commands of the part still to come are listed already, with their data, so that
+//! replays and the network format do not change when they are filled in: see
+//! [`State::sea_command`] (part 2c). Those for soldiers are in [`State::military_command`].
 
 use crate::State;
 use crate::arena::ObjId;
@@ -109,7 +109,7 @@ pub enum Command {
     /// What a temple makes from wine and food (option `wine`).
     TempleMode { at: Pt, mode: TempleMode },
 
-    // Part 2b
+    // Soldiers
     /// In the order of [`MILITARY_SCALE`].
     Military { values: [u8; MILITARY_SCALE.len()] },
     Attack { at: Pt, soldiers: u32, strong: bool },

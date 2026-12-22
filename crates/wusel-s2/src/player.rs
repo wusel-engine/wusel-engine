@@ -101,7 +101,7 @@ pub struct Player {
     pub transport: Table<u8, GOODS>,
     /// Recruiting, defence, defenders, attackers, and occupation from inland to the border.
     pub military_settings: [u8; MILITARY_SCALE.len()],
-    /// Defenders sent or not, drawn at random and used up from the end (part 2b).
+    /// Defenders sent or not, drawn at random and used up from the end.
     pub(crate) defenders: Vec<bool>,
     /// Priority per tool, 0 to 10.
     pub tools: [u8; TOOLS],

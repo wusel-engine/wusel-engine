@@ -423,7 +423,8 @@ impl State {
         })
     }
 
-    /// Coins and armour go to military buildings (which rate themselves, part 2b).
+    /// Coins and armour go to military buildings (which rate themselves, see
+    /// [`buildings::military`](crate::buildings::military)).
     fn find_military_client(&mut self, player: u8, ware: ObjId, location: ObjId, coins: bool) -> Option<ObjId> {
         let mut best = None;
         let mut best_points = 0;
@@ -524,7 +525,7 @@ impl State {
         }
     }
 
-    /// Draws whether the next attack is met by soldiers from other buildings (part 2b).
+    /// Draws whether the next attack is met by soldiers from other buildings.
     pub fn sends_defender(&mut self, player: u8) -> bool {
         if self.player(player).defenders.is_empty() {
             self.refresh_defenders(player);

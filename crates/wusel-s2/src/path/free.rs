@@ -9,6 +9,7 @@
 
 use crate::State;
 use crate::geometry::{Dir, Pt};
+use crate::object::{Blocking, Kind};
 
 #[derive(Clone, Copy, Default)]
 struct Node {
@@ -186,10 +187,15 @@ impl FreeFinder {
         self.find(state, from, to, max, Dir::W, node_ok, |_, _| true)
     }
 
-    /// Is there any way over land, whatever stands there?
+    /// Is there any way over land? Rocks and ruins stay for ever, but whatever else stands in
+    /// the way may be gone one day.
     pub fn land_connects(&mut self, state: &State, from: Pt, to: Pt, max: u32) -> bool {
+        let rock = |p| {
+            let object = state.object_at(p).and_then(|id| state.obj(id));
+            object.is_some_and(|o| matches!(&o.kind, Kind::Decoration(d) if d.blocking() != Blocking::None))
+        };
         let safe = |p, d| !state.world.beside(p, d).iter().any(|s| s.allows == crate::ground::Use::Danger);
-        self.find(state, from, to, max, Dir::W, |p| state.world.reachable(p), safe).is_some()
+        self.find(state, from, to, max, Dir::W, |p| !rock(p) && state.world.reachable(p), safe).is_some()
     }
 
     /// Can a route found earlier still be walked, from step `done` on, starting at `p`?
