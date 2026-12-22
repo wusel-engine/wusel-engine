@@ -14,14 +14,27 @@
 //! * [`common`]: walking, carrying, idling; the pieces all trees are made of
 //! * [`bearer`], [`digger`], [`bricklayer`]: the people of the partition
 //! * [`worker`]: what all workers of buildings have in common, [`trades`]: the
-//!   work itself
-//! * [`units`]: soldiers and specialists
-//! * [`transport`]: donkeys and ships
+//!   work itself, [`crafts`]: smiths, miners, bakers and breeders, [`healer`],
+//!   [`dockworker`]: who builds the ships
+//! * [`units`]: soldiers and specialists; [`soldier`], [`mage`],
+//!   [`specialists`]: what geologists, pioneers and thieves do; [`route`]: how
+//!   all of them find long ways
+//! * [`transport`]: donkeys and ships; [`cargo`]: those with goods, [`ferry`]:
+//!   those with people
 
 pub mod bearer;
 pub mod bricklayer;
+pub mod cargo;
 pub mod common;
+pub mod crafts;
 pub mod digger;
+pub mod dockworker;
+pub mod ferry;
+pub mod healer;
+pub mod mage;
+pub mod route;
+pub mod soldier;
+pub mod specialists;
 pub mod trades;
 pub mod transport;
 pub mod tree;
@@ -29,12 +42,14 @@ pub mod units;
 pub mod worker;
 
 use crate::arena::MovableId;
-use crate::geo::{Dir, Pos};
+use crate::geo::{Dir, Pos, rings};
 use crate::ground::Standing;
 use crate::kinds::{Action, Good, MovableKind};
+use crate::magic::Influences;
 use crate::notify::Notice;
 use crate::objects::Effect;
 use crate::path::{Path, Walker};
+use crate::read::Reader;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -113,6 +128,10 @@ pub struct Movable {
     /// The place where it will work, marked for others.
     pub(crate) marked: Option<Pos>,
     flight: common::Flight,
+    /// The spells it is under.
+    pub influences: Influences,
+    /// The ferry it is on. Then it is in no place and has no turns.
+    pub aboard: Option<MovableId>,
     /// Its tree runs right now.
     #[serde(skip)]
     runs: bool,
@@ -195,6 +214,15 @@ pub fn tree_shapes() -> Vec<u64> {
     MovableKind::ALL.iter().map(|&k| tree_of(k).shape()).collect()
 }
 
+impl<'a> Reader<'a> {
+    pub fn movable_at(self, p: Pos) -> Option<&'a Movable> {
+        match self.g.standing(p) {
+            Standing::Own(id) => self.s.movables.get(id),
+            _ => None,
+        }
+    }
+}
+
 impl World<'_> {
     /// A new movable enters the game.
     pub(crate) fn add_movable(&mut self, kind: MovableKind, player: u8, pos: Pos) -> MovableId {
@@ -225,6 +253,8 @@ impl World<'_> {
             drifts_to: dir,
             marked: None,
             flight: Default::default(),
+            influences: Default::default(),
+            aboard: None,
             runs: false,
         };
         if let Job::Bearer(b) = &mut m.job {
@@ -240,9 +270,29 @@ impl World<'_> {
     fn enter_map(&mut self, id: MovableId) {
         let Some(m) = self.s.movables.get_mut(id) else { return };
         m.turn += 1;
-        let (pos, turn) = (m.pos, m.turn);
-        self.stand(id, pos, true);
+        let turn = m.turn;
+        self.appear(id);
         self.s.timer.add(Task::Movable(id, turn), PERIOD);
+    }
+
+    /// The movable comes out of nowhere or out of a house. If somebody else
+    /// stands there, it stands next to them.
+    fn appear(&mut self, id: MovableId) {
+        const FARTHEST: i32 = 100;
+        let Some(m) = self.s.movables.get(id) else { return };
+        let (pos, who) = (m.pos, m.walker());
+        let is_taken = |p: Pos| !matches!(self.g.standing(p), Standing::Nobody) && self.g.standing(p) != Standing::Own(id);
+        let mut place = pos;
+        if is_taken(pos) {
+            let is_free = |p: &Pos| self.g.inside(*p) && !is_taken(*p) && !who.is_blocked(&*self.g, *p);
+            let near = rings(pos, 1, FARTHEST).find(|p| is_free(p) && self.g.connected(pos, *p, who.ship));
+            // the house stands on the old land of somebody who has lost it
+            place = near.or_else(|| rings(pos, 1, FARTHEST).find(is_free)).unwrap_or(pos);
+        }
+        if let Some(m) = self.s.movables.get_mut(id).filter(|_| place != pos) {
+            (m.pos, m.path) = (place, None);
+        }
+        self.stand(id, place, true);
     }
 
     /// The movable takes up another profession. It keeps its number.
@@ -268,8 +318,21 @@ impl World<'_> {
         self.enter_map(id);
     }
 
+    /// By magic a unit changes sides or is somewhere else at once. It forgets
+    /// what it was doing. Nobody may stand at `to`.
+    pub(crate) fn displace(&mut self, id: MovableId, player: u8, to: Pos) {
+        self.leave_map(id);
+        let Some(m) = self.s.movables.get_mut(id) else { return };
+        (m.player, m.pos) = (player, to);
+        let kind = m.kind;
+        // the old side has been told already
+        m.job = Job::new(kind);
+        self.change_kind(id, kind);
+    }
+
     /// The movable gives up its place and everything others expect of it.
     fn leave_map(&mut self, id: MovableId) {
+        ferry::forget_passenger(self, id);
         let Some(m) = self.s.movables.get_mut(id) else { return };
         let (pos, marked, job) = (m.pos, m.marked.take(), m.job.clone());
         self.unstand(id, pos);
@@ -287,11 +350,16 @@ impl World<'_> {
     }
 
     pub(crate) fn kill(&mut self, id: MovableId) {
+        self.kill_by(id, None);
+    }
+
+    /// The same; `by` is the player who did it, if somebody did.
+    pub(crate) fn kill_by(&mut self, id: MovableId, by: Option<u8>) {
         let Some(m) = self.s.movables.get(id) else { return };
-        let (pos, player) = (m.pos, m.player);
+        let (pos, player, kind) = (m.pos, m.player, m.kind);
         self.leave_map(id);
         self.put_effect(pos, Effect::Ghost, player, GHOST_TIME);
-        self.notify(Notice::MovableDied { player, movable: id, at: pos });
+        self.notify(Notice::MovableDied { player, movable: id, kind, at: pos, by });
         self.s.movables.remove(id);
     }
 
@@ -299,11 +367,12 @@ impl World<'_> {
     /// before, so everyone around should have a look.
     fn stand(&mut self, id: MovableId, p: Pos, appears: bool) {
         self.g.set_standing(p, Standing::Own(id));
-        let Some(kind) = self.s.movables.get(id).map(|m| m.kind) else { return };
-        if kind == MovableKind::Bearer {
+        let Some(m) = self.s.movables.get(id) else { return };
+        let is_attackable = m.is_attackable();
+        if m.kind == MovableKind::Bearer {
             self.g.tread(p);
         }
-        if kind.is_attackable() {
+        if is_attackable {
             units::seen(self, id, appears);
         }
     }
@@ -321,14 +390,7 @@ impl World<'_> {
         }
         m.visible = visible;
         let pos = m.pos;
-        if visible { self.stand(id, pos, true) } else { self.unstand(id, pos) }
-    }
-
-    pub fn movable_at(&self, p: Pos) -> Option<&Movable> {
-        match self.g.standing(p) {
-            Standing::Own(id) => self.s.movables.get(id),
-            _ => None,
-        }
+        if visible { self.appear(id) } else { self.unstand(id, pos) }
     }
 
     // --- turns ---
@@ -409,7 +471,7 @@ impl World<'_> {
         let now = tree_shapes();
         for id in self.s.movables.ids::<MovableId>() {
             let Some(m) = self.s.movables.get_mut(id) else { continue };
-            if saved.get(m.kind.index()) == now.get(m.kind.index()) {
+            if saved.get(m.kind.index()) == now.get(m.kind.index()) || m.aboard.is_some() {
                 continue;
             }
             m.memory = Memory::default();
@@ -417,10 +479,13 @@ impl World<'_> {
             m.action = Action::None;
             m.turn += 1;
             let (turn, marked) = (m.turn, m.marked.take());
+            let hidden = units::is_inside(m);
             if let Some(p) = marked {
                 self.g.set_marked(p, false);
             }
-            self.set_visible(id, true);
+            if !hidden {
+                self.set_visible(id, true);
+            }
             self.s.timer.add(Task::Movable(id, turn), PERIOD);
         }
     }

@@ -516,7 +516,7 @@ fn run(recipe: &Recipe, settings: &Settings, book: &Rulebook, stop: &AtomicBool,
         let before = m.tick();
         m.step(&orders);
         for r in m.refused(before).filter(|r| r.player == 1) {
-            let _ = tell.send(News::Refused(second, format!("{:?}: {}", r.order, r.why)));
+            let _ = tell.send(News::Refused(second, format!("{:?}: {:?}", r.order, r.why)));
         }
         orders.clear();
         orders.extend(mind.think(&m).into_iter().map(|o| (ai::issuer(1, &o), o)));

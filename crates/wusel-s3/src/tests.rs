@@ -3,6 +3,7 @@
 //! Small worlds built in code.
 
 use crate::arena::{BuildingId, Key, MovableId, PartitionId};
+use crate::building::trade::Amount;
 use crate::building::{Part, Phase, stock, tower};
 use crate::command::{Command, CommandError};
 use crate::economy::NOBODY;
@@ -15,6 +16,14 @@ use crate::movable::Job;
 use crate::notify::Notice;
 use crate::player::Player;
 use crate::state::{LoadError, Options, State, World};
+
+mod goals;
+mod magic;
+mod reader;
+mod sea;
+mod specialists;
+mod trades;
+mod war;
 
 const SIZE: i32 = 160;
 
@@ -33,7 +42,7 @@ fn village() -> State {
 
 fn settle(w: &mut World<'_>, player: u8, p: Pos) -> BuildingId {
     let id = w.add_building(player, BuildingKind::Tower, p, true).expect("room for a tower");
-    tower::take_land(w, id);
+    tower::station(w, id, MovableKind::Swordsman1).expect("a place for a soldier");
     id
 }
 
@@ -82,6 +91,9 @@ fn check(s: &mut State) {
             let p = w.place(t);
             assert_eq!(w.partition(home).expect("a partition for every tile").player, w.g.owner(p), "{p:?}");
             tiles += usize::from(home == NOBODY);
+            if w.g.is_marked(p) {
+                assert!(w.s.movables.iter().any(|m| m.marked == Some(p)), "nobody goes to {p:?}");
+            }
         }
         assert_eq!(w.partition(NOBODY).unwrap().tiles as usize, tiles);
         for (_, o) in w.s.economy.offers.iter() {
@@ -99,6 +111,7 @@ fn check(s: &mut State) {
                 }
             }
         }
+        check_transport(w);
         for (key, left) in promised {
             assert_eq!(left, 0, "{:?}", w.s.economy.offers.get(key));
         }
@@ -106,6 +119,46 @@ fn check(s: &mut State) {
             assert_eq!(left, 0, "{:?}", w.s.economy.requests.get(key));
         }
     });
+}
+
+/// Trade, docks and ships: whatever is counted twice must be the same.
+fn check_transport(w: &World<'_>) {
+    for b in w.s.buildings.iter() {
+        if let Some(dock) = b.dock() {
+            for p in dock.pier() {
+                assert_eq!(w.g.passage(p), Passage::Land, "{:?} {p:?}", b.kind);
+            }
+        }
+        let Some(trade) = b.trade() else { continue };
+        for &good in Good::droppable() {
+            let requests = b.requests().filter_map(|k| w.s.economy.requests.get(k)).filter(|r| r.good == good);
+            let coming: u32 = requests.map(|r| r.coming as u32).sum();
+            assert_eq!(if b.is_finished() { trade.coming(good) } else { coming }, coming, "{good:?} for {:?}", b.kind);
+        }
+        for &id in &trade.traders {
+            let trip = w.s.movables.get(id).and_then(|m| m.transport()?.trip.as_ref());
+            assert!(trip.is_some_and(|t| t.building == b.id && !t.loaded), "{id:?} is not on the way");
+        }
+    }
+    for m in w.s.movables.iter() {
+        if let Some(ship) = m.aboard {
+            let ship = w.s.movables.get(ship).and_then(|m| m.transport()).expect("the ship is there");
+            assert!(!m.visible && ship.passengers.contains(&m.id));
+        }
+        if m.kind.is_ship() {
+            assert_eq!(w.g.passage(m.pos), Passage::Sea, "{:?} at {:?}", m.kind, m.pos);
+        }
+        let Some(t) = m.transport() else { continue };
+        for &p in &t.passengers {
+            assert_eq!(w.s.movables.get(p).expect("the passenger is there").aboard, Some(m.id));
+        }
+        if let Some(trip) = t.trip.as_ref().filter(|t| !t.loaded)
+            && let Some(b) = w.s.buildings.get(trip.building)
+        {
+            assert!(b.trade().unwrap().traders.contains(&m.id), "nobody waits for {:?}", m.id);
+        }
+        assert!(t.cargo.is_empty() || t.trip.as_ref().is_some_and(|t| t.loaded));
+    }
 }
 
 #[test]
@@ -201,7 +254,24 @@ fn a_house_is_built_and_settlers_come_out() {
 
 /// People who gave their beds back when they took up a profession.
 fn professions(s: &State) -> u32 {
-    s.movables.iter().filter(|m| m.kind != MovableKind::Bearer).count() as u32
+    s.movables.iter().filter(|m| m.kind != MovableKind::Bearer && !m.kind.is_soldier()).count() as u32
+}
+
+/// People who were to dig for a house that is gone can dig elsewhere.
+#[test]
+fn lost_sites_do_not_use_up_the_diggers() {
+    let (mut s, mut site) = building_site(BuildingKind::Sawmill);
+    let (kind, at) = (BuildingKind::Sawmill, s.buildings.get(site).unwrap().pos);
+    let learns = |s: &State| s.movables.iter().any(|m| crate::movable::bearer::learns(m).is_some());
+    for i in 0..8 {
+        assert!(run_until(&mut s, 60, learns), "{i}: nobody learns any more");
+        s.apply(0, &Command::DestroyBuilding { building: site }).unwrap();
+        run(&mut s, 5);
+        s.apply(0, &Command::Build { kind, at }).unwrap();
+        site = s.with(|w| w.building_at(at)).flatten().unwrap();
+    }
+    assert!(run_until(&mut s, 600, |s| s.buildings.get(site).unwrap().is_finished()));
+    check(&mut s);
 }
 
 #[test]
@@ -260,7 +330,7 @@ fn land_changes_hands() {
         assert_eq!(tiles(w, at(50, 50)), count);
         // without its tower the land stays, but can be claimed
         assert!(!w.claim(at(80, 60), 1));
-        w.destroy_building(other);
+        w.destroy_building(other, None);
         assert_eq!(w.owner(at(100, 60)), Some(1));
         assert!(w.claim(at(100, 60), 0));
         assert_eq!(w.owner(at(100, 60)), Some(0));
@@ -271,7 +341,7 @@ fn land_changes_hands() {
     let before = s.movables.len();
     s.with(|w| {
         let first = w.s.buildings.ids::<BuildingId>()[0];
-        w.destroy_building(first);
+        w.destroy_building(first, None);
         settle(w, 1, at(72, 62));
         assert_eq!(w.owner(at(80, 60)), Some(1));
     });
@@ -366,7 +436,7 @@ fn a_stock_keeps_what_it_may() {
     s.apply(0, &Command::SetStock { at: at(45, 68), building: None, good: Good::Gold, accept: false }).unwrap();
     run(&mut s, 60);
     assert_eq!(inside(&mut s, Good::Stone).iter().sum::<u8>(), 3);
-    s.with(|w| assert!(stock::accepts(w, id, Good::Stone) && !stock::accepts(w, id, Good::Gold)));
+    s.with(|w| assert!(stock::accepts(w.read(), id, Good::Stone) && !stock::accepts(w.read(), id, Good::Gold)));
     // goods go on to those who need them
     s.with(|w| w.add_building(0, BuildingKind::Lumberjack, at(60, 72), false).unwrap());
     run(&mut s, 60);
@@ -488,7 +558,7 @@ fn mines_eat_and_dig() {
     s.with(|w| {
         w.take_tiles(0, &(50..90).flat_map(|y| (50..90).map(move |x| at(x, y))).collect::<Vec<_>>());
         let id = w.add_building(0, BuildingKind::CoalMine, at(70, 70), true).unwrap();
-        let before = crate::building::mine::left(w, id);
+        let before = crate::building::mine::left(w.read(), id);
         assert!(before > 10);
         let mut found = 0;
         for i in 0..10 {
@@ -497,7 +567,7 @@ fn mines_eat_and_dig() {
         }
         assert!(!crate::building::mine::eat(w, id), "hungry after ten pieces of work");
         assert!(found > 0);
-        assert_eq!(crate::building::mine::left(w, id), before - found);
+        assert_eq!(crate::building::mine::left(w.read(), id), before - found);
         match &w.s.buildings.get(id).unwrap().part {
             Part::Mine(m) => assert!(m.productivity() > 0),
             part => panic!("{part:?}"),
@@ -556,7 +626,7 @@ fn buildings_fall_on_lost_land() {
         })
         .unwrap();
     run(&mut s, 5);
-    s.with(|w| w.destroy_building(tower));
+    s.with(|w| w.destroy_building(tower, None));
     assert!(s.buildings.get(near).is_some());
     assert!(s.buildings.get(far).is_none(), "the other tower holds this land now");
     check(&mut s);
@@ -592,7 +662,9 @@ fn varied_land(seed: u64) -> State {
         let p = at(rng.below(SIZE as u32) as i32, rng.below(SIZE as u32) as i32);
         if i % 5 == 0 { land.put_stone(p, 6) } else { land.put_tree(p) };
     }
-    let players = vec![Player::new(People::Roman, 0), Player::new(People::Egyptian, 1)];
+    // all pairs of peoples come up
+    let people = |n: u64| People::ALL[(n % 4) as usize];
+    let players = vec![Player::new(people(seed), 0), Player::new(people(seed + 1 + seed / 4), 1)];
     let mut s = State::new(land, players, Options { players_lose: false, ..Default::default() }, seed);
     s.with(|w| {
         for (player, p) in [(0, at(45, 60)), (1, at(100, 80))] {
@@ -611,14 +683,46 @@ fn varied_land(seed: u64) -> State {
             {
                 w.drop_good_near(place.plus((0, 14)), good);
             }
+            // something for every workshop to begin with
+            for good in Good::droppable().iter().flat_map(|&g| std::iter::repeat_n(g, 4)) {
+                w.drop_good_near(place.plus((0, 18)), good);
+            }
             for kind in [MovableKind::Bearer; 25].into_iter().chain([MovableKind::Swordsman1; 5]) {
                 let free = |q: &Pos| w.g.standing(*q) == Standing::Nobody && !w.g.is_blocked(*q);
                 let q = crate::geo::rings(place.plus((3, 12)), 0, 20).find(free).unwrap();
                 w.add_movable(kind, player, q);
             }
+            for _ in 0..3 {
+                let free = |q: &Pos| w.g.standing(*q) == Standing::Nobody && !w.g.is_blocked(*q);
+                let q = crate::geo::rings(place, 5, 30).find(free).unwrap();
+                w.add_movable(MovableKind::Donkey, player, q);
+            }
+            for kind in [MovableKind::Ferry, MovableKind::CargoShip, MovableKind::CargoShip] {
+                let q = at(112 + w.s.rng.below(26) as i32, 22 + w.s.rng.below(26) as i32);
+                if w.g.standing(q) == Standing::Nobody {
+                    w.add_movable(kind, player, q);
+                }
+            }
+            let market = w.nearest_site(player, BuildingKind::MarketPlace, place.plus((-12, 0)));
+            market.map(|p| w.add_building(player, BuildingKind::MarketPlace, p, true));
+        }
+        // only one of them has land at the lake
+        let site = w.nearest_site(1, BuildingKind::Tower, at(118, 66)).or(w.nearest_site(1, BuildingKind::Tower, at(112, 70)));
+        // on some lands there is no room
+        let Some(site) = site else { return };
+        settle(w, 1, site);
+        for (kind, p) in [(BuildingKind::Harbor, at(112, 60)), (BuildingKind::Dockyard, at(128, 62))] {
+            let site = crate::geo::rings(p, 0, 12).find(|&q| w.can_build(1, kind, q));
+            let id = site.and_then(|p| w.add_building(1, kind, p, true)).expect("room at the lake");
+            w.apply(1, &Command::SetDock { building: id, at: at(p.x as i32, 48) }).unwrap();
         }
     });
     s
+}
+
+/// A place in the lake.
+fn in_the_lake(rng: &mut crate::rng::Rng) -> Pos {
+    at(rng.range(110, 139), rng.range(20, 49))
 }
 
 fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
@@ -635,7 +739,30 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
     let building = any(rng, &buildings);
     let good = any(rng, Good::ALL);
     let units: Vec<MovableId> = s.movables.ids::<MovableId>().into_iter().filter(|_| rng.chance(1, 10)).collect();
-    let command = match rng.below(40) {
+    let traders = s.buildings.iter().filter(|b| b.player == player && (b.trade().is_some() || b.ship_site().is_some()));
+    let trader = traders.map(|b| b.id).nth(rng.below(4) as usize).unwrap_or(building);
+    let command = match rng.below(60) {
+        48..52 => {
+            let amounts = [Amount::Set(5), Amount::Set(0), Amount::Add(8), Amount::Add(-1), Amount::Unlimited];
+            let good = any(rng, &[good, Good::Plank, Good::Stone, Good::Trunk]);
+            Command::OrderTrade { building: trader, good, amount: any(rng, &amounts) }
+        }
+        52..54 => {
+            let to = rng.chance(9, 10).then(|| place(rng, 70));
+            Command::SetWaypoint { building: trader, number: rng.below(5) as u8, at: to }
+        }
+        54 => Command::SetDock { building: trader, at: in_the_lake(rng) },
+        55 => {
+            let yards = s.buildings.iter().filter(|b| b.kind == BuildingKind::Dockyard);
+            let ship = any(rng, &[MovableKind::Ferry, MovableKind::CargoShip]);
+            Command::OrderShip { building: yards.map(|b| b.id).last().unwrap_or(building), ship }
+        }
+        56 => Command::Move { movables: units, to: in_the_lake(rng) },
+        57..59 => {
+            let ferries: Vec<_> = s.movables.iter().filter(|m| m.kind == MovableKind::Ferry).map(|m| m.id).collect();
+            Command::Board { movables: units, ferry: any(rng, &[&ferries[..], &[MovableId(0)]].concat()) }
+        }
+        59 => Command::Unload { ferries: s.movables.ids() },
         0..12 => Command::Build { kind: any(rng, BuildingKind::ALL), at },
         12 => Command::DestroyBuilding { building },
         13..16 => {
@@ -647,7 +774,10 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
         24 => Command::DestroyMovables { movables: units.into_iter().take(2).collect() },
         25..28 => Command::Convert {
             from: any(rng, &[MovableKind::Bearer, MovableKind::Pioneer]),
-            to: any(rng, &[MovableKind::Pioneer, MovableKind::Geologist, MovableKind::Bearer]),
+            to: any(
+                rng,
+                &[MovableKind::Pioneer, MovableKind::Geologist, MovableKind::Thief, MovableKind::Bearer],
+            ),
             count: 2,
             at,
         },
@@ -660,6 +790,7 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
         30..34 => Command::SetStock { at, building: rng.chance(1, 2).then_some(building), good, accept: rng.chance(1, 2) },
         34 => Command::OrderGoods { at, good, amount: rng.below(200) },
         35 => Command::SetProductionShare { at, good, share: rng.below(2000) },
+        36..42 => Command::Work { movables: units, at: rng.chance(3, 4).then(|| place(rng, 80)) },
         _ => Command::SetProfessionLimit {
             at,
             kind: any(rng, MovableKind::ALL),
@@ -670,14 +801,22 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
     (player, command)
 }
 
-/// Ten minutes with about two random commands a second.
 /// After all the orders: with the usual settings, people and goods, every site
 /// that can be reached is finished.
 fn recover(s: &mut State, seed: u64) {
+    // they would make soldiers of all the carriers
+    s.with(|w| {
+        let barracks = w.s.buildings.iter().filter(|b| b.kind == BuildingKind::Barrack).map(|b| b.id);
+        barracks.collect::<Vec<_>>().into_iter().for_each(|id| w.destroy_building(id, None));
+    });
     let sites: Vec<BuildingId> = s.buildings.iter().filter(|b| !b.is_finished()).map(|b| b.id).collect();
     s.with(|w| {
         for id in w.s.buildings.ids::<BuildingId>() {
             w.set_building_priority(id, Priority::Low);
+            // markets would send away what is needed for the sites
+            if let Some(trade) = w.s.buildings.get_mut(id).and_then(|b| b.part.trade_mut()) {
+                trade.orders.clear();
+            }
         }
         for home in w.s.economy.partitions.ids::<PartitionId>() {
             let settings = &mut w.s.economy.partitions.get_mut(home).unwrap().settings;
@@ -698,7 +837,7 @@ fn recover(s: &mut State, seed: u64) {
                     && w.g.passage(*q) == Passage::Land
             };
             let free: Vec<Pos> = crate::geo::rings(p, 0, 25).filter(is_free).collect();
-            for good in [Good::Plank, Good::Plank, Good::Stone, Good::Stone, Good::Hammer, Good::Blade] {
+            for good in [Good::Plank, Good::Plank, Good::Stone, Good::Stone, Good::Stone, Good::Hammer, Good::Blade] {
                 let place = free.iter().find(|&&q| w.stacks_at(q).next().is_none() && !w.g.is_protected(q));
                 (0..8).for_each(|_| assert!(place.is_some_and(|&q| w.drop_good(q, good))));
             }
@@ -718,21 +857,51 @@ fn recover(s: &mut State, seed: u64) {
     if !run_until(s, 1200, |s| left(s) == 0) {
         for b in s.buildings.iter().filter(|b| !b.is_finished()) {
             println!("{:?} at {:?} of {}: {:?}", b.kind, b.pos, b.player, b.phase);
+            let r = s.read().unwrap();
+            let home = r.partition(r.partition_at(b.door())).unwrap();
+            let idle = [&home.bearers, &home.diggers, &home.bricklayers].map(|l| l.len());
+            println!("  {idle:?} without work, {:?}, {} openings", home.settings.professions, home.openings().len());
+            for r in b.requests().filter_map(|k| s.economy.requests.get(k)) {
+                println!("  {r:?}");
+            }
         }
         panic!("{seed}: {} of {} sites are left", left(s), sites.len());
     }
     check(s);
 }
 
-/// Ten minutes with about two random commands a second.
+/// Ten minutes with about two random commands a second. From seed 10000 on
+/// there is war.
 fn chaos(seed: u64) {
     let mut s = varied_land(seed);
+    let mut war = (seed >= 10000).then(|| war::arm(&mut s));
     let mut rng = crate::rng::Rng::new(seed + 100);
-    let mut done = 0;
+    let (mut done, mut journeys, mut aboard) = (0, 0, 0);
+    // some workshops are there from the beginning
+    for i in 0..60 {
+        let player = i % 2;
+        let around = s.players[player as usize].start;
+        let p = around.plus((rng.range(-30, 30), rng.range(-30, 30)));
+        let kind = BuildingKind::ALL[rng.below(BuildingKind::ALL.len() as u32) as usize];
+        s.with(|w| {
+            if !kind.is_military() && w.can_build(player, kind, p) {
+                w.add_building(player, kind, p, true);
+            }
+        });
+    }
     for second in 0..600 {
         for _ in 0..2 {
             let (player, command) = random_command(&s, &mut rng);
             done += usize::from(s.apply(player, &command).is_ok());
+        }
+        if let Some(war) = &mut war {
+            war.turn(&mut s, &mut rng);
+        }
+        // somebody is hurt
+        let units: Vec<_> = s.movables.iter().filter(|m| m.kind.is_attackable()).map(|m| m.id).collect();
+        let hurt = units.get(rng.below(1 + units.len() as u32) as usize);
+        if let Some(m) = hurt.and_then(|&id| s.movables.get_mut(id)) {
+            m.health = m.health / 2 + 1;
         }
         // towers of others come and go
         if second % 100 == 99 {
@@ -746,8 +915,11 @@ fn chaos(seed: u64) {
             });
         }
         run(&mut s, 1);
+        journeys += s.movables.iter().filter(|m| m.transport().is_some_and(|t| !t.cargo.is_empty())).count();
+        aboard = aboard.max(s.movables.iter().filter(|m| m.aboard.is_some()).count());
         if second % 10 == 0 {
             check(&mut s);
+            war::check_garrisons(&s);
         }
         if second % 150 == 60 {
             let mut loaded = State::load(&s.save()).unwrap();
@@ -757,9 +929,18 @@ fn chaos(seed: u64) {
         }
     }
     let finished = s.notices.iter().filter(|n| matches!(n, Notice::BuildingFinished { .. })).count();
-    println!("{seed}: {done} commands, {finished} buildings finished, {} movables", s.movables.len());
+    let made = |good: &Good| s.players.iter().map(|p| p.statistics.produced[good.index()]).sum::<u32>();
+    let goods = Good::ALL.iter().filter(|g| made(g) > 0);
+    let made: Vec<_> = goods.map(|g| format!("{} {}", made(g), g.name())).collect();
+    let ships = s.notices.iter().filter(|n| matches!(n, Notice::ShipFinished { .. })).count();
+    println!(
+        "{seed}: {done} commands, {finished} buildings and {ships} ships finished, {journeys} journeys, {aboard} on board, {} movables, {made:?}",
+        s.movables.len()
+    );
+    if let Some(war) = war {
+        war.end(&mut s);
+    }
     recover(&mut s, seed);
-    
 }
 
 #[test]
@@ -781,6 +962,9 @@ fn random_commands_3() {
 #[test]
 #[ignore = "takes long"]
 fn random_commands_many() {
+    if let Some(seed) = std::env::var("SEED").ok().and_then(|s| s.parse().ok()) {
+        return chaos(seed);
+    }
     std::thread::scope(|s| {
         for part in 0..8 {
             s.spawn(move || (0..25).for_each(|i| chaos(1000 + 8 * i + part)));

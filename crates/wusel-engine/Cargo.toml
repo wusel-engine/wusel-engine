@@ -22,6 +22,11 @@ wusel-gpu = { path = "../wusel-gpu" }
 wusel-match = { path = "../wusel-match" }
 wusel-net = { path = "../wusel-net" }
 wusel-options = { path = "../wusel-options" }
+wusel-input = { path = "../wusel-input" }
+wusel-play-s2 = { path = "../wusel-play-s2" }
+wusel-s2 = { path = "../wusel-s2" }
+wusel-sound = { path = "../wusel-sound" }
+wusel-ui-s2 = { path = "../wusel-ui-s2" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 hex = "0.4"
@@ -48,5 +53,6 @@ ndk-context = "0.1.1"
 gilrs = "0.11"
 
 [dev-dependencies]
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
 fontdue = "0.9.4"
 toml = "0.9"

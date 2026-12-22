@@ -1,0 +1,38 @@
+# What a person knows better than a program. One table per entry, with any
+# field of an entry; it replaces what was imported (tags are added).
+#
+#   ["s2/rttr/zima"]
+#   authors = ["Marco", "Spike(one)"]
+#
+# hidden = ids that are on the list, but shown only to those who ask for
+# everything: titles not everybody wants to read, or maps for testing.
+
+hidden = [
+  "s3/su/10er_gangbang",
+  "s3/su/12er_gangbang",
+  "s3/su/12er_gaygang",
+  "s3/su/12er_popo_arsch_nf",
+  "s3/su/14er_gangbang",
+  "s3/su/16er_gangbang",
+  "s3/su/16er_gaygang",
+  "s3/su/2er_gangbang",
+  "s3/su/2er_gaygang",
+  "s3/su/4er_gangbang",
+  "s3/su/4er_gaygang",
+  "s3/su/6er_gangbang",
+  "s3/su/6er_gaygang",
+  "s3/su/8er_gaygang",
+  "s3/su/8er_popo_arsch_nf",
+  "s3/su/am_arsch_die_raeuber_8er",
+  "s4/su/b01-feldmarsch-8er",
+  "s4/su/t01-agavetest",
+  "s4/su/t01-defeatthewaves",
+  "s4/su/t01-grainfarmtest4",
+  "s4/su/t01-honeytest",
+  "s4/su/t01-sunflowertest2",
+  "s4/su/t01-thewoodsunittesterv5",
+  "s4/su/t01-trainyoureco_1_1",
+  "s4/su/t01-unit-tester",
+  "s4/su/t01-unit-tester-metzel",
+  "s4/su/t01-winetest",
+]

@@ -9,4 +9,5 @@ description = "The in-game interface of The Settlers II: windows, controls, inpu
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-gpu = { path = "../wusel-gpu" }
 anyhow.workspace = true
+serde = { version = "1", features = ["derive"] }
 wgpu = "30.0.1"

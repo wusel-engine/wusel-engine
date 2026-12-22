@@ -2,7 +2,7 @@
 //! (lockstep over a network link, crates/wusel-net).
 
 use wusel_game::game::Game;
-use crate::savegame::Loaded;
+use crate::savegame::{Desk, Loaded};
 use wusel_match::ai::Crew;
 use wusel_match::{Match, Order};
 use wusel_net::lockstep::{GuestSession, Host};
@@ -16,6 +16,8 @@ pub enum Session {
         me: u8,
         /// The computer players.
         crew: Crew,
+        /// What the savegame had for the screen, until that takes it.
+        desk: Desk,
     },
     Host(Box<Host<DynLink>>),
     Guest(Box<GuestSession<DynLink>>),
@@ -27,21 +29,26 @@ pub enum Session {
 impl Session {
     /// A match on this machine alone.
     pub fn local(game: Match, me: u8) -> Session {
-        Session::Local { game: Box::new(game), pending: Vec::new(), me, crew: Crew::default() }
+        Session::Local { game: Box::new(game), pending: Vec::new(), me, crew: Crew::default(), desk: Desk::default() }
     }
 
     /// Go on with a savegame, alone.
     pub fn loaded(saved: Loaded, me: u8) -> Session {
-        Session::Local { game: Box::new(saved.game), pending: Vec::new(), me, crew: saved.crew }
+        Session::Local { game: Box::new(saved.game), pending: Vec::new(), me, crew: saved.crew, desk: saved.desk }
     }
 
     /// Another match in place of the running one. False in a network game.
     pub fn replace(&mut self, saved: Loaded) -> bool {
-        let Session::Local { game, pending, crew, .. } = self else { return false };
+        let Session::Local { game, pending, crew, desk, .. } = self else { return false };
         **game = saved.game;
-        *crew = saved.crew;
+        (*crew, *desk) = (saved.crew, saved.desk);
         pending.clear();
         true
+    }
+
+    /// What the savegame remembered for the screen of the match, once.
+    pub fn take_desk(&mut self) -> Desk {
+        if let Session::Local { desk, .. } = self { std::mem::take(desk) } else { Desk::default() }
     }
 
     /// What the computer players running here remember, for a savegame.

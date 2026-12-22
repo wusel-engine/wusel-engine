@@ -1,0 +1,693 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! One person at the screen: their part of the window, their windows, what
+//! their keys, controller or fingers do.
+
+use crate::camera::Eye;
+use crate::layout::Area;
+use crate::names;
+use crate::options::{Drag, PadStyle};
+use crate::out::Out;
+use crate::shared::{Shared, Viewpoint};
+use std::collections::{HashMap, VecDeque};
+use wusel_input::action::{Action as Do, Context};
+use wusel_input::hints::Hints;
+use wusel_input::mapper::{Act as Input, Phase};
+use wusel_s2::State;
+use wusel_s2::arena::ObjId;
+use wusel_ui_s2::game::{Action, Game, Point, Road};
+use wusel_ui_s2::input::{Button, Event, Key, Way};
+use wusel_ui_s2::item::{Act, Item, Kind, row_height};
+use wusel_ui_s2::window::Window;
+use wusel_ui_s2::{Seat as Screen, Ui};
+use wusel_view_s2::scene::Land;
+use wusel_view_s2::view;
+
+/// Somebody at this screen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Seat {
+    /// Number in the state, from 0; two seats may have the same. Nothing:
+    /// they watch and see everything.
+    pub player: Option<u8>,
+    pub name: String,
+}
+
+/// An observation window's part of the world.
+pub struct World {
+    pub eye: Eye,
+    pub follow: Option<ObjId>,
+}
+
+/// What is moved with a held button or finger.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Held {
+    /// The map. `origin`: where the pointer goes back to.
+    Map { last: (f32, f32), origin: (f32, f32), land: bool },
+    /// Something in a window.
+    Window(Button),
+    /// A list, by a finger.
+    List { y: f32 },
+}
+
+/// A line of text that goes away again.
+pub struct Line {
+    pub text: String,
+    pub until: f64,
+}
+
+/// Seconds a line stays.
+const LINE: f64 = 6.0;
+const LINES: usize = 4;
+/// Seconds until a road that was ordered is no longer shown if the rules do
+/// not answer.
+const ROAD_SENT: f64 = 3.0;
+/// Pixels at the edge of a view that move it.
+const EDGE: f32 = 3.0;
+const CHAT_LENGTH: usize = 160;
+
+pub struct Typing {
+    pub text: String,
+    pub team: bool,
+}
+
+pub struct Place {
+    pub seat: Seat,
+    pub viewer: usize,
+    pub ui: Ui,
+    pub eye: Eye,
+    pub area: Area,
+    /// Pixels of the window.
+    pub pointer: (f32, f32),
+    /// The mouse has left the window: nobody wants to go on to the edge.
+    pub outside: bool,
+    pub aid: bool,
+    pub names: bool,
+    pub productivity: bool,
+    pub lines: Vec<Line>,
+    pub typing: Option<Typing>,
+    pub worlds: HashMap<u32, World>,
+    /// Ordered, but not built yet.
+    pub sent: Option<(Road, f64)>,
+    pub hints: Hints,
+    pub touch: bool,
+    /// Has a keyboard but no mouse.
+    pub alone: bool,
+    /// Their controller is gone.
+    pub lost: bool,
+    /// Nobody has sat down here yet.
+    pub waiting: bool,
+    /// Which of the seats this is.
+    pub number: usize,
+    /// What the interface was last fitted to.
+    sized: Option<(Area, Screen, u32)>,
+    held: Option<Held>,
+    /// The point whose window was open last, for new observation windows.
+    chosen: Option<Point>,
+    /// To be done by the table, in this order.
+    pub todo: Vec<Action>,
+    pub out: Vec<Out>,
+    /// Where the system's pointer should be.
+    pub warp: Option<(f32, f32)>,
+    /// Pages of the mission's diary they have not read yet; the first one is in
+    /// the window if `reading`.
+    pub pages: VecDeque<usize>,
+    pub reading: bool,
+    /// A window was opened with the pointer; whoever has a controller goes on
+    /// with its buttons.
+    focus: bool,
+}
+
+/// What a seat's functions need besides the seat.
+#[derive(Clone, Copy)]
+pub struct Around<'a> {
+    pub shared: &'a Shared,
+    pub state: &'a State,
+    pub can_warp: bool,
+}
+
+impl Place {
+    pub fn new(shared: &Shared, state: &State, seat: Seat, viewer: usize, index: usize) -> Self {
+        let land = &shared.viewers[viewer].eyes.scene.land;
+        let home = |p: u8| state.players.get(p as usize).and_then(|p| p.hq);
+        let size = state.world.size();
+        let first = seat.player.and_then(home).or_else(|| (0..state.players.len() as u8).find_map(home));
+        let start = first.map_or((size.w / 2, size.h / 2), |p| (p.x, p.y));
+        let mut ui = Ui::new(shared.look.clone(), shared.options.ui, 640, 480, Screen::Desk);
+        ui.border = shared.options.border;
+        Self {
+            seat,
+            viewer,
+            ui,
+            eye: Eye::new(land, start),
+            area: Area { x: 0, y: 0, w: 640, h: 480 },
+            // In no view, so that it begins in the middle of its own.
+            pointer: (-1.0, -1.0),
+            outside: false,
+            aid: false,
+            names: false,
+            productivity: false,
+            lines: Vec::new(),
+            typing: None,
+            worlds: HashMap::new(),
+            sent: None,
+            hints: Hints::None,
+            touch: false,
+            alone: false,
+            lost: false,
+            waiting: index > 0,
+            number: index,
+            sized: None,
+            held: None,
+            chosen: None,
+            todo: Vec::new(),
+            out: Vec::new(),
+            warp: None,
+            pages: VecDeque::new(),
+            reading: false,
+            focus: false,
+        }
+    }
+
+    pub fn land<'a>(&self, shared: &'a Shared) -> &'a Land {
+        &shared.viewers[self.viewer].eyes.scene.land
+    }
+
+    pub fn viewpoint(&self, shared: &Shared) -> Viewpoint {
+        let ((x, y), view) = self.eye.frame(self.land(shared), self.ui.scale(), self.area.size());
+        Viewpoint { player: self.seat.player, viewer: self.viewer, center: Point { x, y }, view, page: self.pages.front().copied() }
+    }
+
+    /// Windows one at a time and large.
+    fn is_couch(&self, shared: &Shared, views: usize) -> bool {
+        let far = views > 1 || self.touch || matches!(self.hints, Hints::Pad(_));
+        shared.options.couch.unwrap_or(far)
+    }
+
+    pub fn place(&mut self, shared: &Shared, area: Area, views: usize) {
+        let screen = if self.is_couch(shared, views) { Screen::Couch } else { Screen::Desk };
+        let scale = shared.options.ui_scale.unwrap_or_else(|| Ui::best_scale(area.w, area.h, screen)).max(1);
+        if self.sized.replace((area, screen, scale)) == Some((area, screen, scale)) {
+            return;
+        }
+        self.area = area;
+        self.ui.resize(area.w, area.h, screen, Some(scale));
+        if !area.contains(self.pointer.0, self.pointer.1) {
+            self.pointer = (area.x as f32 + area.w as f32 / 2.0, area.y as f32 + area.h as f32 / 2.0);
+        }
+    }
+
+    /// The pointer in pixels of the view.
+    pub fn local(&self) -> [f32; 2] {
+        [self.pointer.0 - self.area.x as f32, self.pointer.1 - self.area.y as f32]
+    }
+
+    /// The node below the pointer.
+    pub fn node(&self, shared: &Shared) -> Point {
+        let camera = self.eye.camera(self.ui.scale());
+        let (x, y) = view::pick_node(self.land(shared), &camera, self.area.size(), self.local());
+        Point { x, y }
+    }
+
+    pub fn say(&mut self, clock: f64, text: impl Into<String>) {
+        let text = text.into();
+        self.lines.retain(|l| l.text != text);
+        self.lines.push(Line { text, until: clock + LINE });
+        if self.lines.len() > LINES {
+            self.lines.remove(0);
+        }
+    }
+
+    // --- Input ---
+
+    /// What this seat's keys mean at the moment.
+    pub fn contexts(&self, shared: &Shared) -> Vec<Context> {
+        let pad = matches!(self.hints, Hints::Pad(_));
+        let naming = self.ui.windows().last() == Some(&Window::Save) && !pad && !self.touch;
+        if self.typing.is_some() || naming {
+            return vec![Context::Text, Context::Pointing, Context::Global];
+        }
+        let steps = match self.hints {
+            Hints::Pad(_) => shared.options.pad == PadStyle::Strategy,
+            Hints::Keys => self.alone,
+            Hints::None => false,
+        };
+        if steps && self.ui.wants_keys() {
+            vec![Context::Menu, Context::Match, Context::Global]
+        } else {
+            vec![Context::Match, Context::Global]
+        }
+    }
+
+    /// Gives something to the interface. `true`: it was for the interface.
+    pub fn feed(&mut self, a: Around, event: Event) -> bool {
+        self.chosen = self.ui.chosen_point().or(self.chosen);
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        let reply = self.ui.event(&game, event);
+        self.todo.extend(reply.actions);
+        reply.taken
+    }
+
+    fn move_pointer(&mut self, a: Around) {
+        let [x, y] = self.local();
+        self.feed(a, Event::Moved { x, y });
+    }
+
+    pub fn pointer_moved(&mut self, a: Around, x: f32, y: f32) {
+        self.pointer = (x, y);
+        match &mut self.held {
+            Some(Held::Map { last, land, .. }) => {
+                let by = [x - last.0, y - last.1];
+                *last = (x, y);
+                // The original moves the view twice as far as the mouse.
+                let by = if *land { by.map(|v| -v) } else { by.map(|v| v * 2.0) };
+                let scale = self.ui.scale();
+                self.eye.scroll(&a.shared.viewers[self.viewer].eyes.scene.land, scale, by);
+            }
+            Some(Held::List { y: last }) => {
+                let row = (row_height(&self.ui.look) * self.ui.scale() as i32) as f32;
+                let rows = ((y - *last) / row).trunc();
+                *last += rows * row;
+                for _ in 0..rows.abs() as u32 / 3 + (rows != 0.0) as u32 {
+                    self.feed(a, Event::Wheel(rows.signum() as i32));
+                }
+                return;
+            }
+            _ => {}
+        }
+        self.move_pointer(a);
+    }
+
+    /// At the end of a frame the mouse goes back to where it began to move
+    /// the view.
+    pub fn end_frame(&mut self, a: Around) {
+        if let Some(Held::Map { last, origin, land: false }) = &mut self.held
+            && a.can_warp
+            && *last != *origin
+        {
+            *last = *origin;
+            self.pointer = *origin;
+            self.warp = Some(*origin);
+        }
+    }
+
+    pub fn act(&mut self, a: Around, input: Input) {
+        match input.context {
+            Context::Text => self.act_text(a, input),
+            Context::Menu => self.act_menu(a, input),
+            Context::Global if input.phase == Phase::Down => match input.action {
+                Do::Fullscreen => self.out.push(Out::Fullscreen),
+                Do::Screenshot => self.out.push(Out::Screenshot),
+                _ => {}
+            },
+            _ => self.act_world(a, input),
+        }
+    }
+
+    fn act_text(&mut self, a: Around, input: Input) {
+        if input.phase == Phase::Up {
+            return;
+        }
+        let Some(typing) = &mut self.typing else {
+            let key = match input.action {
+                Do::Confirm => Key::Confirm,
+                Do::Cancel | Do::Back => Key::Back,
+                Do::DeleteLetter => Key::Erase,
+                _ => return,
+            };
+            self.feed(a, Event::Key(key));
+            return;
+        };
+        match input.action {
+            Do::Confirm => {
+                if let Some(typing) = self.typing.take()
+                    && !typing.text.trim().is_empty()
+                {
+                    let seat = self.number;
+                    self.out.push(Out::Say { seat, text: typing.text.trim().to_string(), team: typing.team });
+                }
+            }
+            Do::Cancel | Do::Back => self.typing = None,
+            Do::DeleteLetter => _ = typing.text.pop(),
+            _ => {}
+        }
+    }
+
+    pub fn typed(&mut self, a: Around, text: &str) {
+        match &mut self.typing {
+            Some(typing) => {
+                let room = CHAT_LENGTH.saturating_sub(typing.text.chars().count());
+                typing.text.extend(text.chars().take(room));
+            }
+            None => {
+                for c in text.chars() {
+                    self.feed(a, Event::Letter(c));
+                }
+            }
+        }
+    }
+
+    /// Buttons walk through the windows.
+    fn act_menu(&mut self, a: Around, input: Input) {
+        let way = match input.action {
+            Do::Click | Do::RightClick => return self.act_world(a, input),
+            Do::Up => Way::Up,
+            Do::Down => Way::Down,
+            Do::Left => Way::Left,
+            Do::Right => Way::Right,
+            Do::ListUp | Do::ListDown if input.phase == Phase::Step => return self.act_world(a, input),
+            Do::ListUp => Way::Up,
+            Do::ListDown => Way::Down,
+            _ => {
+                let key = match input.action {
+                    Do::Confirm => Key::Confirm,
+                    Do::Back => Key::Back,
+                    Do::PreviousTab => Key::Previous,
+                    Do::NextTab => Key::Next,
+                    Do::Extra => Key::Erase,
+                    _ => return,
+                };
+                if input.phase == Phase::Down {
+                    self.feed(a, Event::Key(key));
+                }
+                return;
+            }
+        };
+        if matches!(input.phase, Phase::Down | Phase::Repeat) {
+            self.feed(a, Event::Focus(way));
+        }
+    }
+
+    fn act_world(&mut self, a: Around, input: Input) {
+        let (down, up) = (input.phase == Phase::Down, input.phase == Phase::Up);
+        match input.action {
+            Do::Select | Do::Click if down => {
+                self.held = None;
+                // A finger has not moved the pointer there before.
+                self.move_pointer(a);
+                let before = self.ui.windows().len();
+                if !self.feed(a, Event::Pressed(Button::Left)) {
+                    self.press_world(a);
+                }
+                self.focus |= self.ui.windows().len() != before;
+            }
+            Do::Select | Do::Click if up => {
+                self.feed(a, Event::Released(Button::Left));
+                self.focus = true;
+            }
+            Do::Order | Do::RightClick if down => {
+                self.move_pointer(a);
+                let taken = self.feed(a, Event::Pressed(Button::Right));
+                self.feed(a, Event::Released(Button::Right));
+                if !taken && a.shared.options.quick_orders {
+                    self.quick_order(a);
+                }
+            }
+            Do::DragMap if down => self.begin_drag(a),
+            Do::DragMap if up => {
+                if let Some(Held::Window(button)) = self.held.take() {
+                    self.feed(a, Event::Released(button));
+                }
+            }
+            Do::ZoomIn | Do::ZoomOut | Do::ListUp | Do::ListDown => {
+                let more = matches!(input.action, Do::ZoomIn | Do::ListUp);
+                let list = matches!(input.action, Do::ListUp | Do::ListDown);
+                self.wheel(a, input, if more { 1.0 } else { -1.0 }, list);
+            }
+            Do::Chat | Do::TeamChat if down && a.shared.mode.chat => {
+                self.typing = Some(Typing { text: String::new(), team: input.action == Do::TeamChat });
+            }
+            Do::Statistics if down => self.open(a, Window::Statistics),
+            Do::Faster | Do::Slower if down && !a.shared.mode.network => {
+                self.out.push(Out::Speed(speed(a.shared.mode.speed, input.action == Do::Faster)));
+            }
+            action if down => {
+                if a.shared.keys.own(action) == Some(crate::keys::Own::Settings) {
+                    self.out.push(Out::Settings);
+                } else if let Some(key) = a.shared.keys.ui_key(action) {
+                    let taken = self.feed(a, Event::Key(key));
+                    // Escape with nothing to close.
+                    let keys = !matches!(self.hints, Hints::Pad(_)) && a.shared.options.quick_orders;
+                    if key == Key::Back && !taken && keys {
+                        self.open(a, Window::GameMenu);
+                    }
+                    self.focus = key != Key::Back;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn open(&mut self, a: Around, window: Window) {
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        self.ui.toggle(&game, window);
+        self.focus = true;
+    }
+
+    fn wheel(&mut self, a: Around, input: Input, way: f32, list: bool) {
+        match input.phase {
+            Phase::Step => {
+                if self.feed(a, Event::Wheel(way as i32)) || list {
+                    return;
+                }
+                if a.shared.options.free_zoom {
+                    self.zoom(a.shared, 1.15f32.powf(way * input.amount.abs()));
+                }
+            }
+            // A button that is not the wheel; held ones zoom in `glide`.
+            Phase::Down if !a.shared.options.free_zoom && self.eye.is_large() != (way > 0.0) => {
+                self.eye.toggle_zoom(self.land(a.shared), self.ui.scale());
+            }
+            _ => {}
+        }
+    }
+
+    fn zoom(&mut self, shared: &Shared, by: f32) {
+        let (low, high) = shared.options.zoom;
+        let zoom = (self.eye.zoom * by).clamp(low, high);
+        let [x, y] = self.local();
+        let at = [x - self.area.w as f32 / 2.0, y - self.area.h as f32 / 2.0];
+        let scale = self.ui.scale();
+        self.eye.zoom_to(self.land(shared), scale, zoom, at);
+    }
+
+    /// Moves and zooms the view while keys or sticks are held.
+    pub fn glide(&mut self, a: Around, scroll: (f32, f32), zoom: f32, dt: f32, only: bool) {
+        let options = &a.shared.options;
+        let (mut x, mut y) = scroll;
+        let mouse = self.hints == Hints::None && !self.touch;
+        if options.edge_scroll && only && mouse && !self.outside && self.held.is_none() && !a.shared.mode.paused {
+            let [px, py] = self.local();
+            let edge = |at: f32, size: u32| (at >= size as f32 - EDGE) as i8 - (at < EDGE) as i8;
+            x += edge(px, self.area.w) as f32;
+            y += edge(py, self.area.h) as f32;
+        }
+        let scale = self.ui.scale();
+        if (x, y) != (0.0, 0.0) {
+            let way = options.scroll_speed * scale as f32 * dt;
+            let land = self.land(a.shared);
+            self.eye.scroll(land, scale, [x.clamp(-1.0, 1.0) * way, y.clamp(-1.0, 1.0) * way]);
+        }
+        if zoom != 0.0 && options.free_zoom {
+            self.zoom(a.shared, (zoom * dt * 1.5).exp());
+        }
+    }
+
+    /// The item of the topmost window at the pointer.
+    fn item(&self, a: Around) -> Option<Item> {
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        let scale = self.ui.scale() as f32;
+        let [x, y] = self.local().map(|v| (v / scale) as i32);
+        let shown = self.ui.shown(&game);
+        let window = shown.iter().rev().find(|w| w.at.contains(x, y))?;
+        let (x, y) = (x - window.at.x, y - window.at.y);
+        let mut items = window.placed.items.iter().rev();
+        items.find(|i| i.at.contains(x, y) && (i.is_live() || is_large(&i.kind))).cloned()
+    }
+
+    fn begin_drag(&mut self, a: Around) {
+        self.move_pointer(a);
+        let over = self.over_window(a);
+        let world = |i: &Item| matches!(i.kind, Kind::World { .. });
+        self.held = if over {
+            match self.item(a) {
+                Some(item) if world(&item) => {
+                    self.feed(a, Event::Pressed(Button::Right));
+                    Some(Held::Window(Button::Right))
+                }
+                Some(Item { kind: Kind::List { .. } | Kind::Page { .. }, .. }) if self.touch => {
+                    Some(Held::List { y: self.pointer.1 })
+                }
+                _ if self.touch => {
+                    self.feed(a, Event::Pressed(Button::Left));
+                    Some(Held::Window(Button::Left))
+                }
+                _ => None,
+            }
+        } else {
+            let land = self.touch || a.shared.options.drag == Drag::Land;
+            Some(Held::Map { last: self.pointer, origin: self.pointer, land })
+        };
+    }
+
+    fn over_window(&self, a: Around) -> bool {
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        let scale = self.ui.scale() as f32;
+        let [x, y] = self.local().map(|v| (v / scale) as i32);
+        self.ui.shown(&game).iter().any(|w| w.at.contains(x, y))
+    }
+
+    fn press_world(&mut self, a: Around) {
+        self.press_point(a, self.node(a.shared));
+    }
+
+    pub fn press_point(&mut self, a: Around, at: Point) {
+        self.chosen = Some(at);
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        let actions = self.ui.press_point(&game, at);
+        self.todo.extend(actions);
+        self.focus = true;
+    }
+
+    /// A road from an own flag, or a new flag, without a window.
+    fn quick_order(&mut self, a: Around) {
+        if self.seat.player.is_none() {
+            return;
+        }
+        if self.ui.road().is_some() {
+            self.feed(a, Event::Key(Key::Back));
+            return;
+        }
+        let at = self.node(a.shared);
+        let node = a.shared.answers(a.state, self.viewpoint(a.shared)).node(at);
+        if node.flag.is_some() {
+            self.start_road(a, at);
+        } else if node.free_for_flag {
+            self.todo.push(Action::SetFlag(at));
+        } else {
+            self.press_point(a, at);
+        }
+    }
+
+    /// The interface begins a road only from its window, so that is opened and
+    /// its button pressed.
+    pub fn start_road(&mut self, a: Around, at: Point) {
+        self.ui.close_all();
+        self.press_point(a, at);
+        if !self.press_act(a, |act| matches!(act, Act::StartRoad { water: false, .. })) {
+            self.ui.close_all();
+        }
+        self.focus = false;
+    }
+
+    /// Presses a control of the topmost window. `false`: there is none.
+    pub fn press_act(&mut self, a: Around, wanted: impl Fn(&Act) -> bool) -> bool {
+        let center = {
+            let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+            let shown = self.ui.shown(&game);
+            let find = |w: &wusel_ui_s2::Shown| {
+                let item = w.placed.items.iter().find(|i| i.is_live() && wanted(&i.act))?;
+                Some(item.at.moved(w.at.x, w.at.y).center())
+            };
+            shown.last().and_then(find)
+        };
+        let Some((x, y)) = center else { return false };
+        let k = self.ui.scale() as f32;
+        self.feed(a, Event::Moved { x: (x as f32 + 0.5) * k, y: (y as f32 + 0.5) * k });
+        self.feed(a, Event::Pressed(Button::Left));
+        self.feed(a, Event::Released(Button::Left));
+        self.move_pointer(a);
+        true
+    }
+
+    /// After all input of a frame: a controller goes on inside a window that
+    /// was opened with the pointer.
+    pub fn settle_focus(&mut self, a: Around) {
+        let steps = self.contexts(a.shared).first() == Some(&Context::Menu);
+        if std::mem::take(&mut self.focus) && steps {
+            self.move_pointer(a);
+            self.feed(a, Event::Focus(Way::Down));
+        }
+    }
+
+    /// Observation windows that were opened or closed.
+    pub fn update_worlds(&mut self, shared: &Shared) {
+        let windows = self.ui.windows();
+        self.worlds.retain(|n, _| windows.contains(&Window::World(*n)));
+        for window in windows {
+            let Window::World(n) = window else { continue };
+            if self.worlds.contains_key(&n) {
+                continue;
+            }
+            let mut eye = self.eye.clone();
+            eye.zoom = 1.0;
+            if let Some(at) = self.chosen {
+                eye.look_at(self.land(shared), (at.x, at.y));
+            }
+            self.worlds.insert(n, World { eye, follow: None });
+        }
+    }
+
+    /// New pages of the diary, one after the other: the window opens for the
+    /// first, and closing it leads to the next.
+    pub fn turn_pages(&mut self, a: Around) {
+        let is_open = |ui: &Ui| ui.windows().contains(&Window::Mission);
+        if self.reading && !is_open(&self.ui) {
+            self.pages.pop_front();
+            self.reading = false;
+        }
+        if !self.reading && !self.pages.is_empty() {
+            if !is_open(&self.ui) {
+                self.open(a, Window::Mission);
+            }
+            self.reading = true;
+        }
+    }
+
+    pub fn tick(&mut self, a: Around) {
+        let now = (a.shared.clock * 1000.0) as u64;
+        let game = a.shared.answers(a.state, self.viewpoint(a.shared));
+        let actions = self.ui.tick(&game, now);
+        self.todo.extend(actions);
+        self.lines.retain(|l| l.until > a.shared.clock);
+        if self.sent.as_ref().is_some_and(|s| s.1 <= a.shared.clock) {
+            self.sent = None;
+        }
+    }
+
+    pub fn road_sent(&mut self, road: Road, clock: f64) {
+        self.sent = Some((road, clock + ROAD_SENT));
+    }
+
+    /// How much of the way over this node is still free, for marks.
+    pub fn next_steps(&self, a: Around, road: &Road) -> Vec<(wusel_ui_s2::game::Direction, bool)> {
+        use wusel_s2::geometry::Dir;
+        let (Some(player), Some(&last)) = (self.seat.player, road.points.last()) else { return Vec::new() };
+        let state = a.state;
+        let p = names::rules_point(last);
+        let free = |d: Dir| {
+            let q = state.world.next(p, d);
+            if road.points.contains(&names::point(q)) || !state.world.inside_territory(q, Some(player + 1)) {
+                return None;
+            }
+            let flag = state.flag_at(q).is_some_and(|f| state.node(f).player == player);
+            (flag || state.road_possible(q, road.water)).then_some((names::direction(d), flag))
+        };
+        Dir::ALL.into_iter().filter_map(free).collect()
+    }
+}
+
+/// Controls that a finger scrolls.
+fn is_large(kind: &Kind) -> bool {
+    matches!(kind, Kind::List { .. } | Kind::Page { .. } | Kind::World { .. } | Kind::Map { .. })
+}
+
+const SPEEDS: [f32; 7] = [0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0];
+
+/// The next speed.
+pub fn speed(now: f32, faster: bool) -> f32 {
+    let next = match faster {
+        true => SPEEDS.into_iter().find(|&s| s > now * 1.01),
+        false => SPEEDS.into_iter().rev().find(|&s| s < now * 0.99),
+    };
+    next.unwrap_or(now)
+}

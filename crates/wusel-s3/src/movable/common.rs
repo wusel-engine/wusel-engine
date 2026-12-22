@@ -123,8 +123,8 @@ pub fn put_down(good: Good) -> Node {
 /// Lets go of whatever is in the hands. A tool or a bucket is just gone.
 pub(super) fn let_go(w: W, id: MovableId) {
     let Some(m) = w.s.movables.get_mut(id) else { return };
-    let pos = m.pos;
-    if let Some(good) = m.carries.take().filter(|g| g.is_droppable()) {
+    let (pos, kind) = (m.pos, m.kind);
+    if let Some(good) = m.carries.take().filter(|&g| g.is_droppable() && !kind.works_with(g)) {
         w.drop_good_near(pos, good);
     }
 }
@@ -229,6 +229,9 @@ fn clear_way(w: W, id: MovableId) -> Status {
 
 /// Goes one step to the side if the way can go on from there.
 fn walk_around(w: W, id: MovableId) {
+    if super::soldier::dodge(w, id) {
+        return;
+    }
     let m = me(w, id);
     let Some(after_next) = m.path.as_ref().and_then(|p| p.ahead(1)) else { return };
     let who = m.walker();
@@ -325,7 +328,8 @@ pub fn go_to_while(
         test(move |w, id| {
             let Some(to) = to(w, id) else { return false };
             let pos = me(w, id).pos;
-            let path = plan_to(w, id, pos, to);
+            // whoever is there already has no step to go
+            let path = if pos == to { Some(Path::new(Vec::new())) } else { plan_to(w, id, pos, to) };
             let found = path.is_some();
             me_mut(w, id).path = path;
             found
@@ -347,7 +351,7 @@ pub fn step_to(dir: Dir) -> Node {
 }
 
 /// One step in a direction if the walker may go there and nobody is there.
-fn step_if_open(dir: impl Fn(&World, MovableId) -> Dir + Send + Sync + 'static) -> Node {
+pub(super) fn step_if_open(dir: impl Fn(&World, MovableId) -> Dir + Send + Sync + 'static) -> Node {
     seq(vec![
         test(move |w, id| {
             let to = me(w, id).pos.step(dir(w, id));
@@ -389,14 +393,16 @@ pub fn mark(place: impl Fn(&World, MovableId) -> Option<Pos> + Send + Sync + 'st
 
 // --- nothing to do ---
 
-fn is_free(w: &World, p: Pos) -> bool {
-    w.g.inside(p) && !w.g.is_blocked(p) && w.g.standing(p) == Standing::Nobody
+fn is_free(w: &World, id: MovableId, p: Pos) -> bool {
+    // on foreign land everybody may look for the way home
+    let blocked = if me(w, id).kind.is_ship() { me(w, id).walker().is_blocked(&*w.g, p) } else { w.g.is_blocked(p) };
+    w.g.inside(p) && !blocked && w.g.standing(p) == Standing::Nobody
 }
 
 fn turn_to_free_place(w: W, id: MovableId) -> bool {
     let start = w.s.rng.below(8) as i32;
     let pos = me(w, id).pos;
-    let dir = (0..6).map(|i| Dir::NorthEast.turned(start + i)).find(|&d| is_free(w, pos.step(d)));
+    let dir = (0..6).map(|i| Dir::NorthEast.turned(start + i)).find(|&d| is_free(w, id, pos.step(d)));
     if let Some(dir) = dir {
         me_mut(w, id).dir = dir;
     }
@@ -472,6 +478,9 @@ pub fn idle_with(rest: Node) -> Node {
 
 /// Whether it is too crowded here, and where to go then.
 fn drift(w: W, id: MovableId) -> bool {
+    if super::units::stands(me(w, id)) {
+        return false;
+    }
     let (dx, dy) = w.away_from_crowd(me(w, id).pos);
     let turn = w.s.rng.range(-2, 2);
     let m = me_mut(w, id);
@@ -589,7 +598,7 @@ fn wander() -> Node {
             seq(vec![
                 test(|w, id| {
                     let m = me(w, id);
-                    is_free(w, m.pos.step(m.dir))
+                    is_free(w, id, m.pos.step(m.dir))
                 }),
                 single_step(|w, id| {
                     let m = me(w, id);

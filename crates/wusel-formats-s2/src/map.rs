@@ -92,7 +92,7 @@ pub struct ExtraAnimal {
     pub y: u16,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Resource {
     Water,
     Fish,

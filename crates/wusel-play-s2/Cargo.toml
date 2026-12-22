@@ -1,0 +1,26 @@
+[package]
+name = "wusel-play-s2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The Settlers II to play: rules, view, interface and input put together"
+
+[[bin]]
+name = "s2-play"
+path = "src/bin/s2-play.rs"
+
+[dependencies]
+anyhow.workspace = true
+log.workspace = true
+png.workspace = true
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wgpu = "30.0.1"
+winit = "0.30.13"
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
+wusel-gpu = { path = "../wusel-gpu" }
+wusel-input = { path = "../wusel-input" }
+wusel-looks = { path = "../wusel-looks" }
+wusel-s2 = { path = "../wusel-s2" }
+wusel-ui-s2 = { path = "../wusel-ui-s2" }
+wusel-view-s2 = { path = "../wusel-view-s2" }

@@ -30,7 +30,7 @@ use std::path::Path;
 pub mod part {
     pub const MAP_INFO: u16 = 1;
     pub const PLAYERS: u16 = 2;
-    /// Several parts, numbered; contents not known to JSettlers.
+    /// Several parts, numbered. JSettlers does not know what is in them.
     pub const TEAMS: u16 = 3;
     pub const PREVIEW: u16 = 4;
     pub const AREA: u16 = 6;
@@ -166,6 +166,29 @@ pub struct MapStack {
     /// See [`types::good`].
     pub kind: u8,
     pub count: u8,
+}
+
+/// One way to divide the players of a map into teams. Every map has at least
+/// one, and maps for several players often have more to choose from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamSetup {
+    /// For example "North vs. South"; may be empty.
+    pub name: String,
+    pub places: Vec<TeamPlace>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TeamPlace {
+    pub team: u8,
+    pub player: PlayerKind,
+}
+
+/// Who may take the place of a player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlayerKind {
+    Anybody,
+    Human,
+    Computer,
 }
 
 /// What the player (number 0) has to do. Every group that is `Some` must be
@@ -504,6 +527,35 @@ impl MapFile {
         }))
     }
 
+    /// The team setups of the map in the order of their numbers. Found out by
+    /// comparing the maps of the game: 33 bytes for the name, then two bytes
+    /// for each player.
+    pub fn team_setups(&self) -> Result<Vec<TeamSetup>> {
+        let mut parts: Vec<&Part> = self
+            .parts
+            .iter()
+            .filter(|p| p.kind == part::TEAMS)
+            .collect();
+        parts.sort_by_key(|p| p.number);
+        let setup = |part: &Part| {
+            let data = self.part_data(part);
+            let r = &mut Reader::new(&data);
+            let name = text(r.bytes(33)?);
+            let mut places = Vec::new();
+            while r.remaining() > 0 {
+                let (team, player) = (r.u8()?, r.u8()?);
+                let player = match player {
+                    1 => PlayerKind::Human,
+                    2 => PlayerKind::Computer,
+                    _ => PlayerKind::Anybody,
+                };
+                places.push(TeamPlace { team, player });
+            }
+            Ok(TeamSetup { name, places })
+        };
+        parts.into_iter().map(setup).collect()
+    }
+
     /// Story and task of the map.
     pub fn quest_text(&self) -> Option<String> {
         self.section(part::QUEST_TEXT).map(|d| text(&d))
@@ -572,6 +624,9 @@ mod tests {
         win[42..48].copy_from_slice(&[1, 1, 7, 0, 9, 1]);
         win[68..71].copy_from_slice(&[1, 120, 0]);
         win[109..113].copy_from_slice(&[1, 0x2c, 1, 10]);
+        let mut teams = b"1 on 1".to_vec();
+        teams.resize(33, 0);
+        teams.extend([0, 1, 1, 2]);
         build(
             11,
             &[
@@ -584,6 +639,7 @@ mod tests {
                 (part::BUILDINGS, buildings),
                 (part::STACKS, stacks),
                 (part::WIN_CONDITIONS, win),
+                (part::TEAMS, teams),
                 (part::QUEST_TEXT, b"Gr\xfc\xdfe.\0junk".to_vec()),
             ],
         )
@@ -600,6 +656,7 @@ mod tests {
             m.settlers().err(),
             m.stacks().err(),
             m.win_conditions().err(),
+            m.team_setups().err(),
         ]
         .into_iter()
         .flatten()
@@ -610,7 +667,7 @@ mod tests {
     fn whole_map() {
         let m = MapFile::parse(sample()).unwrap();
         assert!(m.checksum_ok);
-        assert_eq!((m.version, m.parts.len()), (MapVersion::Amazons, 10));
+        assert_eq!((m.version, m.parts.len()), (MapVersion::Amazons, 11));
         let info = m.info().unwrap();
         assert!(info.single_player);
         assert_eq!((info.player_count, info.start_goods), (2, StartGoods::High));
@@ -643,6 +700,13 @@ mod tests {
         assert_eq!(w.conquer, Some(vec![(7, 265)]));
         assert_eq!(w.survive, Some(vec![(0, 120)]));
         assert_eq!(w.produce, Some(vec![(10, 300)]));
+        let teams = &m.team_setups().unwrap()[0];
+        assert_eq!(teams.name, "1 on 1");
+        let place = |team, player| TeamPlace { team, player };
+        assert_eq!(
+            teams.places,
+            [place(0, PlayerKind::Human), place(1, PlayerKind::Computer)]
+        );
         assert_eq!(m.quest_text().unwrap(), "Grüße.");
         assert_eq!(m.quest_tip(), None);
     }

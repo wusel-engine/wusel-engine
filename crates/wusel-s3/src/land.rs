@@ -8,7 +8,7 @@
 //! crops, and who owns and stands on every tile.
 
 use crate::arena::{Key, MovableId, Things};
-use crate::geo::{Dir, Pos, at, rings};
+use crate::geo::{Circle, Dir, Pos, at, rings};
 use crate::ground::{Crop, Ground, Standing};
 use crate::kinds::{Landscape, MAX_RESOURCE, Passage, Resource};
 use crate::rng::Rng;
@@ -33,6 +33,11 @@ const GROWTH_PERIOD: u32 = 100;
 const PATH_PERIOD: u32 = 1500;
 
 const MAX_STONES: u8 = 12;
+
+/// A tree burns so long. Twice before that the fire spreads.
+const FIRE_TIME: u32 = 6000;
+const FIRE_RADIUS: i32 = 6;
+const MUD_RADIUS: i32 = 3;
 
 /// How long a thing stays in each stage, in seconds.
 struct Growth {
@@ -65,6 +70,7 @@ pub enum NatureKind {
     /// Only to look at: the object number of the map file.
     Decoration(u8),
     Waves,
+    BurningTree,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -101,7 +107,7 @@ impl Nature {
 
     fn blocks(&self) -> &'static [(i32, i32)] {
         match self.kind {
-            NatureKind::Tree => &[(0, 0)],
+            NatureKind::Tree | NatureKind::BurningTree => &[(0, 0)],
             NatureKind::Stone => &STONE_TILES,
             _ => &[],
         }
@@ -121,6 +127,8 @@ impl Nature {
 enum Change {
     NextStage,
     Remove,
+    /// A fire sets others around it on fire.
+    Spread,
 }
 
 /// One tile of a new land.
@@ -262,6 +270,11 @@ impl S3Ground {
         match nature.kind {
             NatureKind::Corn => rings(p, 0, 1).for_each(|q| self.set_landscape(q, Landscape::Earth)),
             NatureKind::Wine => self.set_landscape(p, Landscape::Earth),
+            NatureKind::BurningTree => {
+                for mud in [Landscape::MudBorderOuter, Landscape::MudBorder, Landscape::Mud] {
+                    Circle::new(p, MUD_RADIUS).places().for_each(|q| self.set_landscape(q, mud));
+                }
+            }
             _ => {}
         }
         Some(key)
@@ -294,6 +307,9 @@ impl S3Ground {
     fn change(&mut self, key: Key, change: Change) {
         if let Change::Remove = change {
             return self.remove(key);
+        }
+        if let Change::Spread = change {
+            return self.spread_fire(key);
         }
         let now = self.now;
         let Some(nature) = self.nature.get_mut(key) else { return };
@@ -373,6 +389,20 @@ impl S3Ground {
         }
         self.plan(key, empty, Change::NextStage);
         self.plan(key, empty + filling * 1000, Change::NextStage);
+    }
+
+    /// The closer a tree is to the fire, the more likely it burns, too.
+    fn spread_fire(&mut self, key: Key) {
+        let Some(p) = self.nature.tile_of(key).map(|t| self.position(t)) else { return };
+        for q in Circle::new(p, FIRE_RADIUS).places() {
+            if self.can_harvest(q, Crop::Tree) {
+                // 60 % next to it, 30 % at the edge
+                let chance = 60 - 30 * p.distance(q).min(FIRE_RADIUS) / FIRE_RADIUS;
+                if self.rng.chance(chance as u32, 100) {
+                    self.burn_tree(q);
+                }
+            }
+        }
     }
 
     fn is_area_of(&self, p: Pos, radius: i32, allowed: &[Landscape]) -> bool {
@@ -722,6 +752,19 @@ impl Ground for S3Ground {
             *n = Nature { stage: Stage::Dead, since: now, duration: dead * 1000, ..*n };
         }
         self.plan(key, dead * 1000, Change::Remove);
+        true
+    }
+
+    fn burn_tree(&mut self, p: Pos) -> bool {
+        let Some(tree) = self.find_crop(p, Crop::Tree) else { return false };
+        self.remove(tree);
+        let kind = NatureKind::BurningTree;
+        let fire = Nature { kind, stage: Stage::Ripe, since: self.now, duration: FIRE_TIME, left: 0 };
+        if let Some(key) = self.put(p, fire) {
+            self.plan(key, FIRE_TIME / 3, Change::Spread);
+            self.plan(key, FIRE_TIME * 2 / 3, Change::Spread);
+            self.plan(key, FIRE_TIME, Change::Remove);
+        }
         true
     }
 

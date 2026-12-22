@@ -9,8 +9,11 @@
 use crate::arena::MovableId;
 use crate::geo::{Dir, Pos, rings, search_ring};
 use crate::ground::{Crop, Standing};
-use crate::kinds::{Landscape, SoldierClass};
+use crate::kinds::{BuildingKind, Landscape, SoldierClass};
+use crate::magic::Influence;
+use crate::movable::Movable;
 use crate::path::{Path, Walker, sine};
+use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -37,9 +40,28 @@ pub enum Goal {
     Soldier(SoldierClass),
     /// Somebody of another team.
     Enemy,
+    /// Goods a thief can take.
+    ForeignGood,
 }
 
 impl Goal {
+    /// What the worker of a building looks for around it. Fields, vines and the
+    /// like stand for harvests to come. `None`: the work is in the house.
+    pub fn of(kind: BuildingKind) -> Option<Goal> {
+        Some(match kind {
+            BuildingKind::Lumberjack => Goal::Harvest(Crop::Tree),
+            BuildingKind::Stonecutter => Goal::Harvest(Crop::Stone),
+            BuildingKind::Fisher => Goal::Shore,
+            BuildingKind::Waterworks => Goal::River,
+            BuildingKind::Farm => Goal::Plant(Crop::Corn),
+            BuildingKind::Winegrower => Goal::Plant(Crop::Wine),
+            BuildingKind::RiceFarm => Goal::Plant(Crop::Rice),
+            BuildingKind::Beekeeping => Goal::Plant(Crop::Hive),
+            BuildingKind::Forester => Goal::Plant(Crop::Tree),
+            _ => return None,
+        })
+    }
+
     /// Where the thing is when the worker stands at `p`.
     pub fn thing(self, p: Pos) -> Pos {
         match self {
@@ -54,13 +76,13 @@ impl Goal {
 /// Tries of a search in an area.
 const TRIES: u32 = 100;
 
-impl World<'_> {
-    fn owns(&self, player: u8, p: Pos) -> bool {
+impl<'a> Reader<'a> {
+    fn owns(self, player: u8, p: Pos) -> bool {
         self.g.owner(p) == Some(player)
     }
 
     /// Whether the place `p` is what `who` is looking for.
-    pub fn fits(&self, goal: Goal, p: Pos, who: Walker) -> bool {
+    pub fn fits(self, goal: Goal, p: Pos, who: Walker) -> bool {
         if !self.g.inside(p) {
             return false;
         }
@@ -82,7 +104,7 @@ impl World<'_> {
             Goal::Shore => {
                 mine(p) && p.neighbours().any(|n| self.g.inside(n) && self.g.landscape(n) == Landscape::Water1)
             }
-            Goal::FreePlace => !who.is_blocked(&*self.g, p) && self.g.standing(p) == Standing::Nobody,
+            Goal::FreePlace => !who.is_blocked(self.g, p) && self.g.standing(p) == Standing::Nobody,
             Goal::OpenPlace => {
                 !self.g.is_protected(p)
                     && !self.g.is_blocked(p)
@@ -100,17 +122,23 @@ impl World<'_> {
                 .movable_at(p)
                 .is_some_and(|m| m.player == who.player && m.kind.soldier_class() == Some(class)),
             Goal::Enemy => self.movable_at(p).is_some_and(|m| !self.same_team(m.player, who.player)),
+            Goal::ForeignGood => self.can_steal(p, who.player),
         }
     }
+}
 
+impl World<'_> {
     /// Does what the worker came for: plants, cuts, puts a sign.
     pub(crate) fn fulfil(&mut self, goal: Goal, p: Pos, who: Walker) -> bool {
         if !self.fits(goal, p, who) {
             return false;
         }
         match goal {
-            // a spell that makes things grow faster would change the 100 %
-            Goal::Plant(crop) => self.g.plant(goal.thing(p), crop, 100),
+            Goal::Plant(crop) => {
+                let is_quick = |m: &Movable| m.influences.has(Influence::GreenThumb, self.s.now);
+                let time = if self.movable_at(who.pos).is_some_and(is_quick) { 50 } else { 100 };
+                self.g.plant(goal.thing(p), crop, time)
+            }
             Goal::Harvest(crop) => self.g.harvest(goal.thing(p), crop),
             Goal::Sign => {
                 self.put_sign(p);
@@ -132,9 +160,13 @@ impl World<'_> {
         }
         let places = std::iter::once(center).chain((1..radius).flat_map(|r| search_ring(center, r)));
         for p in places {
-            if self.fits(goal, p, who)
-                && let Some(path) = self.find_path(who, who.pos, p)
-            {
+            if !self.fits(goal, p, who) {
+                continue;
+            }
+            if p == who.pos {
+                return Some(Path::new(Vec::new()));
+            }
+            if let Some(path) = self.find_path(who, who.pos, p) {
                 return Some(path);
             }
         }

@@ -17,6 +17,7 @@ use crate::data;
 use crate::economy::Economy;
 use crate::fog::Fog;
 use crate::geo::Pos;
+use crate::goals::{self, Goals};
 use crate::ground::Ground;
 use crate::kinds::MovableKind;
 use crate::land::S3Ground;
@@ -26,7 +27,9 @@ use crate::objects::Objects;
 use crate::path::PathFinder;
 use crate::player::{MAX_PLAYERS, Player};
 use crate::rng::Rng;
+use crate::read::Reader;
 use crate::timer::{SLICE, Task, Timer};
+use crate::war::War;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 
@@ -37,14 +40,17 @@ pub const MAX_SIZE: i32 = 2048;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Options {
     pub fog: bool,
-    /// Players without a finished tower or castle lose. Missions have goals of
-    /// their own instead.
+    /// Players without a finished tower or castle lose.
     pub players_lose: bool,
+    /// The last team that is left wins. Off when players of other games are in
+    /// the match: then the match has to decide. Missions have [`Goals`]
+    /// instead.
+    pub last_team_wins: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true }
+        Options { fog: true, players_lose: true, last_team_wins: true }
     }
 }
 
@@ -58,10 +64,13 @@ pub struct State {
     pub(crate) rng: Rng,
     pub(crate) timer: Timer,
     pub players: Vec<Player>,
+    /// What has to be done in a mission; `None` in ordinary games.
+    pub goals: Option<Goals>,
     pub movables: Arena<Movable>,
     pub buildings: Arena<Building>,
     pub objects: Objects,
     pub economy: Economy,
+    pub war: War,
     pub(crate) fog: Fog,
     /// Changes when land changes hands, so that borders are drawn anew.
     pub border_changes: u32,
@@ -124,10 +133,12 @@ impl State {
             rng: Rng::new(seed),
             timer,
             players,
+            goals: None,
             movables: Arena::default(),
             buildings: Arena::default(),
             objects: Objects::new(tiles),
             economy: Economy::new(tiles, &peoples),
+            war: War::default(),
             fog: Fog::new(tiles, &playing),
             border_changes: 0,
             trees: movable::tree_shapes(),
@@ -238,6 +249,9 @@ impl State {
         if self.players.len() > MAX_PLAYERS || !self.economy.is_sound(tiles, self.players.len()) {
             return Err("economy");
         }
+        if self.goals.as_ref().is_some_and(|g| !goals::are_sound(g, self.players.len())) {
+            return Err("goals");
+        }
         if self.objects.things.tiles() != tiles {
             return Err("objects");
         }
@@ -250,7 +264,7 @@ impl State {
         }
         for b in self.buildings.iter() {
             let is_there = self.buildings.get(b.id).is_some_and(|n| std::ptr::eq(b, n));
-            let is_sound = data::building(b.people, b.kind).is_some() && b.part.fits(b.kind);
+            let is_sound = data::building(b.people, b.kind).is_some() && b.part.fits(b.kind) && b.is_sound();
             if !is_there || !is_player(b.player) || !is_sound {
                 return Err("building");
             }
@@ -267,7 +281,8 @@ impl State {
     /// The same without the land and its owners, for every few steps.
     pub fn quick_hash(&self) -> u64 {
         let e = &self.economy;
-        hash_of(&(self.now, &self.rng, &self.movables, &self.buildings, &e.offers, &e.requests, self.border_changes))
+        let people = (&self.players, &self.movables, &self.buildings, &self.war);
+        hash_of(&(self.now, &self.rng, people, &e.offers, &e.requests, self.border_changes))
     }
 }
 
@@ -339,10 +354,35 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
+
 /// A state and its land: here are the rules.
 pub struct World<'a> {
     pub s: &'a mut State,
     pub g: &'a mut dyn Ground,
+}
+
+impl<'a> Reader<'a> {
+    /// Number of the tile of a place; `None` outside of the map.
+    pub fn tile(self, p: Pos) -> Option<usize> {
+        let (x, y) = self.g.wrap(p)?.xy();
+        let (width, height) = self.s.size;
+        ((0..width).contains(&x) && (0..height).contains(&y)).then(|| (x + y * width) as usize)
+    }
+
+    /// The place of a tile.
+    pub fn place(self, tile: usize) -> Pos {
+        let width = self.s.size.0;
+        crate::geo::at(tile as i32 % width, tile as i32 / width)
+    }
+
+    pub fn building_at(self, p: Pos) -> Option<BuildingId> {
+        self.s.sites.get(self.tile(p)?).filter(|&&n| n > 0).map(|n| BuildingId(n - 1))
+    }
+
+    /// Movables of a kind.
+    pub fn count_movables(self, player: u8, kind: MovableKind) -> usize {
+        self.s.movables.iter().filter(|m| m.player == player && m.kind == kind).count()
+    }
 }
 
 impl World<'_> {
@@ -356,27 +396,10 @@ impl World<'_> {
                 Task::Professions => self.professions_turn(),
                 Task::Objects => self.objects_turn(),
                 Task::Fog => self.fog_turn(),
-                Task::Players if self.s.options.players_lose => self.players_turn(),
-                Task::Players => {}
+                Task::Players => self.players_turn(),
+                Task::Arrow(arrow) => self.arrow_lands(arrow),
             }
         }
-    }
-
-    /// Number of the tile of a place; `None` outside of the map.
-    pub fn tile(&self, p: Pos) -> Option<usize> {
-        let (x, y) = self.g.wrap(p)?.xy();
-        let (width, height) = self.s.size;
-        ((0..width).contains(&x) && (0..height).contains(&y)).then(|| (x + y * width) as usize)
-    }
-
-    /// The place of a tile.
-    pub fn place(&self, tile: usize) -> Pos {
-        let width = self.s.size.0;
-        crate::geo::at(tile as i32 % width, tile as i32 / width)
-    }
-
-    pub fn building_at(&self, p: Pos) -> Option<BuildingId> {
-        self.s.sites.get(self.tile(p)?).filter(|&&n| n > 0).map(|n| BuildingId(n - 1))
     }
 
     pub(crate) fn set_building_at(&mut self, p: Pos, building: Option<BuildingId>) {
@@ -400,11 +423,6 @@ impl World<'_> {
             self.restart_trees(&saved);
         }
         self.restore_view();
-    }
-
-    /// Movables of a kind.
-    pub fn count_movables(&self, player: u8, kind: MovableKind) -> usize {
-        self.s.movables.iter().filter(|m| m.player == player && m.kind == kind).count()
     }
 }
 

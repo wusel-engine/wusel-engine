@@ -1,0 +1,368 @@
+// Copyright (c) 2015 - 2020
+//
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+
+//! What the spells do. Prices and how long influences last are in
+//! [`crate::magic`]; the priest who casts them is [`crate::movable::mage`].
+//!
+//! Spells work on a circle around their target. If there are more people or
+//! goods than a spell can move, it takes those next to the priest. A spell
+//! that finds nothing to do costs its mana all the same.
+
+use crate::arena::MovableId;
+use crate::geo::{Circle, Pos, rings};
+use crate::ground::{Crop, Standing};
+use crate::kinds::{Arm, Good, Landscape, MAX_RESOURCE, MovableKind, Resource, STACK_SIZE};
+use crate::magic::{Influence, Spell};
+use crate::movable::{Movable, units};
+use crate::notify::Notice;
+use crate::objects::Effect;
+use crate::search::Goal;
+use crate::state::World;
+use crate::terraform;
+
+/// How close to the target a priest must be, for most spells.
+pub const REACH: i32 = 10;
+/// Radius around the target in which people and goods are concerned.
+pub const AREA: i32 = 10;
+
+const MOST_GOODS: u32 = 40;
+const MOST_PEOPLE: usize = 20;
+const MOST_DEFECTORS: usize = 10;
+const MOST_TREES: usize = 5;
+const MOST_GIFTS: u32 = 5;
+/// Landscapes change in this radius.
+const LAND: i32 = 7;
+/// One of so many places gets a stone, so that people can still pass.
+const STONE_DISTANCE: usize = 10;
+/// How long somebody sees through the fog.
+const EYE_TIME: u32 = 6000;
+const EFFECT_TIME: u32 = 2000;
+const GIFT_TIME: u32 = 1000;
+
+impl Spell {
+    /// Radius of the circle around the target, for showing it. The eye that
+    /// sees everything has none.
+    pub fn radius(self) -> Option<i32> {
+        Some(match self {
+            Spell::AmazonEye => return None,
+            Spell::Gifts => 3,
+            Spell::CurseMountain | Spell::SummonFish => 5,
+            Spell::Irrigate | Spell::Desertification | Spell::DrainMoor | Spell::MeltSnow => LAND,
+            Spell::SummonForest => LAND,
+            _ => AREA,
+        })
+    }
+}
+
+/// Who casts a spell where.
+#[derive(Clone, Copy)]
+struct Cast {
+    mage: MovableId,
+    player: u8,
+    from: Pos,
+    at: Pos,
+}
+
+impl World<'_> {
+    /// A priest casts a spell, if they are close enough and there is mana.
+    pub(crate) fn cast(&mut self, mage: MovableId, spell: Spell, at: Pos) -> bool {
+        let Some((player, from)) = self.s.movables.get(mage).map(|m| (m.player, m.pos)) else { return false };
+        let is_near = !spell.needs_presence() || from.distance(at) <= REACH;
+        if !is_near || !self.s.players[player as usize].mana.pay(spell) {
+            self.notify(Notice::CastFailed { player, movable: mage, spell, at });
+            return false;
+        }
+        let places = self.work_wonder(Cast { mage, player, from, at }, spell);
+        let time = if spell == Spell::Gifts { GIFT_TIME } else { EFFECT_TIME };
+        for p in places {
+            self.put_effect(p, Effect::Spell(spell), player, time);
+        }
+        self.notify(Notice::SpellCast { player, spell, at });
+        true
+    }
+
+    /// Returns where something is to be seen.
+    fn work_wonder(&mut self, c: Cast, spell: Spell) -> Vec<Pos> {
+        let Cast { player, from, at, .. } = c;
+        let foe = |w: &Self, m: &Movable| !w.same_team(m.player, player);
+        let friend = |w: &Self, m: &Movable| w.same_team(m.player, player);
+        let soldier = |m: &Movable| m.kind.is_soldier();
+        let bowman = |m: &Movable| m.kind.arm() == Some(Arm::Bowman);
+        match spell {
+            // --- goods ---
+            Spell::SendGoods => self.move_goods(c, from, at, |_, _| true),
+            Spell::CallGoods => self.move_goods(c, at, from, |w, p| w.is_land_of_team(p, player)),
+            Spell::RemoveGold => return self.convert_goods(c, Good::Gold, Good::Stone),
+            Spell::Gilding => return self.convert_goods(c, Good::Iron, Good::Gold),
+            Spell::ConvertFood => return self.convert_goods(c, Good::Fish, Good::Meat),
+            Spell::MeltStone => return self.convert_goods(c, Good::Stone, Good::Iron),
+            Spell::Gifts => return self.make_gifts(c),
+
+            // --- people ---
+            Spell::GreenThumb => {
+                use MovableKind::{Farmer, Forester, RiceFarmer, Winegrower};
+                let plants = |_: &Self, m: &Movable| matches!(m.kind, Farmer | Forester | RiceFarmer | Winegrower);
+                let one = self.people_near(c, at, 1, plants);
+                self.influence(one, Influence::GreenThumb);
+            }
+            Spell::Defeatism => {
+                let them = self.units_near(c, at, |w, m| foe(w, m) && soldier(m));
+                self.influence(them, Influence::Defeatism);
+            }
+            Spell::IncreaseMorale => {
+                let them = self.units_near(c, at, |w, m| friend(w, m) && soldier(m));
+                self.influence(them, Influence::Morale);
+            }
+            Spell::MotivateSwordsman => {
+                let sword = |m: &Movable| m.kind.arm() == Some(Arm::Swordsman);
+                let them = self.units_near(c, at, |w, m| friend(w, m) && sword(m));
+                self.influence(them, Influence::Motivated);
+            }
+            Spell::Shield => {
+                let them = self.units_near(c, at, friend);
+                self.influence(them, Influence::Shielded);
+            }
+            Spell::DestroyArrows => {
+                let them = self.units_near(c, at, |w, m| foe(w, m) && bowman(m));
+                self.influence(them, Influence::NoArrows);
+            }
+            Spell::FreezeFoes => {
+                let them = self.units_near(c, at, foe);
+                self.influence(them, Influence::Frozen);
+            }
+            Spell::SendFoes => {
+                let them = self.units_near(c, from, foe);
+                return self.displace_all(c, them, at);
+            }
+            Spell::CallHelp => {
+                let them = self.units_near(c, at, |w, m| friend(w, m) && m.id != c.mage);
+                return self.displace_all(c, them, from);
+            }
+            Spell::CurseBowman => {
+                let them = self.units_near(c, at, |w, m| foe(w, m) && bowman(m));
+                return self.for_each(them, |w, id| w.change_kind(id, MovableKind::Pioneer));
+            }
+            Spell::Defect => {
+                let mut them = self.units_near(c, at, foe);
+                them.truncate(MOST_DEFECTORS);
+                return self.for_each(them, |w, id| {
+                    if let Some(p) = w.s.movables.get(id).map(|m| m.pos) {
+                        w.displace(id, player, p);
+                    }
+                });
+            }
+
+            // --- the land ---
+            Spell::Irrigate => {
+                use Landscape::*;
+                let flat = |l| matches!(l, FlattenedDesert | SharpFlattenedDesert);
+                let desert = |l| flat(l) || matches!(l, Desert | DesertBorder | DesertBorderOuter);
+                self.change_land(at, desert, Grass, flat, Flattened);
+            }
+            Spell::Desertification => {
+                use Landscape::*;
+                self.change_land(at, Landscape::is_grass, Desert, |l| l == Flattened, FlattenedDesert);
+            }
+            Spell::DrainMoor => {
+                self.change_land(at, Landscape::is_moor, Landscape::Grass, |_| false, Landscape::Grass);
+            }
+            Spell::MeltSnow => {
+                let snow = |l| matches!(l, Landscape::Snow | Landscape::SnowBorder | Landscape::SnowBorderOuter);
+                self.change_land(at, snow, Landscape::Mountain, |_| false, Landscape::Mountain);
+            }
+            Spell::CurseMountain => {
+                for p in self.circle(at, 5) {
+                    if self.g.landscape(p) == Landscape::Mountain && !self.is_land_of_team(p, player) {
+                        let (resource, amount) = self.g.resource(p);
+                        self.g.set_resource(p, resource, amount / 2);
+                    }
+                }
+            }
+            Spell::SummonFish => {
+                let mut places = self.circle(at, 5);
+                places.retain(|&p| self.g.landscape(p) == Landscape::Water1);
+                for &p in &places {
+                    let fish = if let (Resource::Fish, amount) = self.g.resource(p) { amount } else { 0 };
+                    self.g.set_resource(p, Resource::Fish, (fish + MAX_RESOURCE / 2).min(MAX_RESOURCE));
+                }
+                return places;
+            }
+            Spell::BurnForest => {
+                let trees = self.circle_from(at, AREA, from);
+                return trees.into_iter().filter(|&p| self.g.burn_tree(p)).take(MOST_TREES).collect();
+            }
+            Spell::SummonStone => {
+                let places = self.circle(at, AREA).into_iter().step_by(STONE_DISTANCE);
+                let is_free = |w: &Self, p| {
+                    w.g.can_plant(p, Crop::Stone) && rings(p, 0, 1).all(|q| w.g.standing(q) == Standing::Nobody)
+                };
+                return places.filter(|&p| is_free(self, p) && self.g.plant(p, Crop::Stone, 100)).collect();
+            }
+            Spell::SummonForest => {
+                let is_free = |w: &Self, p: Pos| {
+                    w.g.can_plant(p, Crop::Tree)
+                        && !p.neighbours().any(|n| w.g.is_protected(n))
+                        && w.g.standing(p) == Standing::Nobody
+                };
+                let places = self.circle(at, LAND).into_iter();
+                return places.filter(|&p| is_free(self, p) && self.g.plant(p, Crop::Tree, 100)).collect();
+            }
+
+            // --- the fog ---
+            Spell::RomanEye => self.s.fog.open_eye(player, Some(Circle::new(at, AREA)), self.s.now + EYE_TIME),
+            Spell::AmazonEye => {
+                self.s.fog.open_eye(player, None, self.s.now + EYE_TIME);
+                return vec![from];
+            }
+        }
+        vec![at]
+    }
+
+    fn is_land_of_team(&self, p: Pos, player: u8) -> bool {
+        self.g.owner(p).is_some_and(|o| self.same_team(o, player))
+    }
+
+    /// The places of a circle that are on the map, row by row.
+    fn circle(&self, center: Pos, radius: i32) -> Vec<Pos> {
+        Circle::new(center, radius).places().filter_map(|p| self.g.wrap(p)).collect()
+    }
+
+    /// The same, those next to `from` first.
+    fn circle_from(&self, center: Pos, radius: i32, from: Pos) -> Vec<Pos> {
+        let mut places = self.circle(center, radius);
+        places.sort_by_key(|p| p.distance(from));
+        places
+    }
+
+    // --- goods ---
+
+    /// Moves what everybody may fetch around `source` to `target`.
+    fn move_goods(&mut self, c: Cast, source: Pos, target: Pos, fits: impl Fn(&Self, Pos) -> bool) {
+        let mut left = MOST_GOODS;
+        for p in self.circle_from(source, AREA, c.from) {
+            if !fits(self, p) {
+                continue;
+            }
+            for good in self.stacks_at(p).map(|s| s.0).collect::<Vec<_>>() {
+                while left > 0 && self.take_offered(p, good) {
+                    left -= 1;
+                    self.drop_good_near(target, good);
+                }
+            }
+        }
+    }
+
+    fn convert_goods(&mut self, c: Cast, from: Good, to: Good) -> Vec<Pos> {
+        let mut left = MOST_GOODS;
+        let mut places = Vec::new();
+        for p in self.circle_from(c.at, AREA, c.from) {
+            let before = left;
+            while left > 0 && self.take_offered(p, from) {
+                left -= 1;
+            }
+            for _ in left..before {
+                self.drop_good_near(p, to);
+            }
+            if left < before {
+                places.push(p);
+            }
+        }
+        places
+    }
+
+    fn make_gifts(&mut self, c: Cast) -> Vec<Pos> {
+        let mut free = self.circle(c.at, 3);
+        free.retain(|&p| {
+            let is_open = !self.g.is_blocked(p) && !self.g.is_protected(p);
+            is_open && (self.g.owner(p).is_none() || self.is_land_of_team(p, c.player))
+        });
+        let mut places = Vec::new();
+        for _ in 0..1 + self.s.rng.below(MOST_GIFTS) {
+            if free.is_empty() {
+                break;
+            }
+            let p = free.remove(self.s.rng.below(free.len() as u32) as usize);
+            let good = Good::droppable()[self.s.rng.below(Good::DROPPABLE as u32) as usize];
+            for _ in 0..1 + self.s.rng.below(STACK_SIZE as u32) {
+                self.drop_good(p, good);
+            }
+            places.push(p);
+        }
+        places
+    }
+
+    // --- people ---
+
+    fn people_near(
+        &self,
+        c: Cast,
+        center: Pos,
+        most: usize,
+        fits: impl Fn(&Self, &Movable) -> bool,
+    ) -> Vec<MovableId> {
+        let places = self.circle_from(center, AREA, c.from).into_iter();
+        let people = places.filter_map(|p| self.movable_at(p)).filter(|m| fits(self, m));
+        people.map(|m| m.id).take(most).collect()
+    }
+
+    /// Soldiers and specialists.
+    fn units_near(&self, c: Cast, center: Pos, fits: impl Fn(&Self, &Movable) -> bool) -> Vec<MovableId> {
+        self.people_near(c, center, MOST_PEOPLE, |w, m| units::is_unit(m) && w.is_target(m) && fits(w, m))
+    }
+
+    fn influence(&mut self, people: Vec<MovableId>, influence: Influence) {
+        let now = self.s.now;
+        for id in people {
+            if let Some(m) = self.s.movables.get_mut(id) {
+                m.influences.begin(influence, now);
+            }
+        }
+    }
+
+    /// Returns where they are.
+    fn for_each(&mut self, people: Vec<MovableId>, change: impl Fn(&mut Self, MovableId)) -> Vec<Pos> {
+        let mut places = Vec::new();
+        for id in people {
+            change(self, id);
+            places.extend(self.s.movables.get(id).map(|m| m.pos));
+        }
+        places
+    }
+
+    /// Everybody is around `to` at once, as far as there is room. Returns
+    /// where they were.
+    fn displace_all(&mut self, c: Cast, people: Vec<MovableId>, to: Pos) -> Vec<Pos> {
+        let Some(who) = self.s.movables.get(c.mage).map(|m| m.walker()) else { return Vec::new() };
+        let mut free = self.circle_from(to, AREA, c.from);
+        free.retain(|&p| self.fits(Goal::OpenPlace, p, who));
+        let mut places = Vec::new();
+        for (id, p) in people.into_iter().zip(free) {
+            let Some((player, from)) = self.s.movables.get(id).map(|m| (m.player, m.pos)) else { continue };
+            places.push(from);
+            self.displace(id, player, p);
+        }
+        places
+    }
+
+    // --- the land ---
+
+    /// Changes the places whose landscape is `old`; those which are `flat`
+    /// are flat in the end, too.
+    fn change_land(
+        &mut self,
+        at: Pos,
+        old: impl Fn(Landscape) -> bool,
+        new: Landscape,
+        flat: impl Fn(Landscape) -> bool,
+        new_flat: Landscape,
+    ) {
+        let mut places = self.circle(at, LAND);
+        places.retain(|&p| old(self.g.landscape(p)));
+        let flat: Vec<Pos> = places.iter().copied().filter(|&p| flat(self.g.landscape(p))).collect();
+        terraform::fill(self.g, new, &places);
+        terraform::fill(self.g, new_flat, &flat);
+    }
+}

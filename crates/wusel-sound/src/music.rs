@@ -330,6 +330,20 @@ impl Jukebox {
         }
     }
 
+    /// Fades over to another title of the first list.
+    pub fn jump(&mut self, desk: &mut Desk, title: usize, ms: u32) {
+        let silent = self.current.is_none();
+        if self.lists.first().is_none_or(|l| title >= l.titles.len()) {
+            return;
+        }
+        self.stop(desk, ms);
+        self.failed = 0;
+        self.lists[0].current = title;
+        if let Some(stream) = self.title(desk, 0, 0.0, silent).filter(|_| !silent) {
+            desk.stream_gain(stream, self.level(), ms);
+        }
+    }
+
     /// Fades out and remembers the position.
     pub fn stop(&mut self, desk: &mut Desk, ms: u32) {
         if let Some(p) = self.current.take() {

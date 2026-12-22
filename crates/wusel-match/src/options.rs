@@ -83,6 +83,8 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
     if on("open_map") {
         settings.exploration = Exploration::Disabled;
     }
+    // the original has no treaties
+    settings.locked_teams = !on("treaties");
     let old = S2Options::default();
     settings.options = S2Options {
         refund_quarters: (v("demolition_refund") / 25) as u8,
@@ -155,6 +157,7 @@ pub fn of_s2(settings: &S2Settings) -> Values {
     let [granite, coal, iron, gold] = o.mines.map(|m| at(&MINES, &m));
     values([
         ("open_map", i32::from(settings.exploration == Exploration::Disabled)),
+        ("treaties", (!settings.locked_teams).into()),
         ("demolition_refund", i32::from(o.refund_quarters) * 25),
         ("emergency_refund", o.refund_in_emergency.into()),
         ("well_water", at(&WATER, &o.water)),
@@ -294,7 +297,7 @@ mod tests {
     #[test]
     fn vanilla_is_the_original() {
         let vanilla = Preset::builtin(0).rules(&Game::ALL);
-        assert_eq!(s2(&vanilla), S2Settings::default());
+        assert_eq!(s2(&vanilla), S2Settings { locked_teams: true, ..Default::default() });
         assert_eq!(s3(&vanilla), S3Options::default());
         assert_eq!(s4(&vanilla), Tweaks::default());
         let recommended = s2(&Preset::builtin(2).rules(&[Game::S2])).options;

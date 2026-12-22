@@ -1,0 +1,611 @@
+// Copyright (C) 2005 - 2021 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! What one player sees of the state, as a [`Scene`] the view draws.
+//!
+//! The land stays from picture to picture and is compared with the state a
+//! part at a time: what is near the views in every game frame, the whole map
+//! about once a second. Things (houses, trees, people) are put together anew
+//! for every picture, but only those near the view.
+//!
+//! Nothing here depends on the notes of the rules, so a state that was
+//! replaced shows up correctly after [`Eyes::look_everywhere`].
+
+use crate::doing::{self, Act, Now};
+use crate::names;
+use crate::terrain::Terrain;
+use wusel_formats_s2::content::MapPicture;
+use wusel_formats_s2::terrain::TRIANGLE_WIDTH;
+use wusel_gpu::Camera;
+use wusel_s2::State;
+use wusel_s2::animals::{Animal, AnimalState};
+use wusel_s2::arena::ObjId;
+use wusel_s2::buildings::military::Border;
+use wusel_s2::buildings::{Building, Site, What as Inside};
+use wusel_s2::figures::builder::BuilderState;
+use wusel_s2::figures::carrier::CarrierState;
+use wusel_s2::figures::{Figure, Phase, Role};
+use wusel_s2::flags::{Flag, FlagLook};
+use wusel_s2::geometry::Pt;
+use wusel_s2::nature::{Crop, FieldState, Trace, TreeState};
+use wusel_s2::object::{Kind, Walk};
+use wusel_s2::visibility::{Fog as Knows, Seen};
+use wusel_s2::world::RoadLook;
+use wusel_view_s2::look::*;
+use wusel_view_s2::scene::{Fog, Land, Player, RoadKind, Scene, Thing, Way, What};
+use wusel_view_s2::view::Window;
+
+/// The whole land is compared with the state in so many game frames.
+const SLICES: usize = 20;
+
+pub struct Eyes {
+    /// Whose eyes; nobody's see everything.
+    pub player: Option<u8>,
+    pub scene: Scene,
+    /// The next slice of the land.
+    slice: usize,
+    /// Goes up when something changed that the small map shows.
+    pub changes: u32,
+}
+
+impl Eyes {
+    pub fn new(state: &State, terrain: &Terrain, players: Vec<Player>, player: Option<u8>) -> Self {
+        let size = state.world.size();
+        let mut land = Land::new(terrain.landscape, size.w, size.h, 0);
+        for (to, from) in land.terrains.iter_mut().zip(&terrain.triangles) {
+            *to = *from;
+        }
+        let scene =
+            Scene { land, players, things: Vec::new(), shots: Vec::new(), marks: Vec::new(), time: 0 };
+        let mut eyes = Self { player, scene, slice: 0, changes: 0 };
+        eyes.look_everywhere(state);
+        eyes
+    }
+
+    /// Reads the whole land anew.
+    pub fn look_everywhere(&mut self, state: &State) {
+        for p in state.world.size().points() {
+            let i = state.world.index(p);
+            self.scene.land.heights[i] = state.world.height(p);
+            self.node(state, p);
+        }
+        self.scene.land.shade_all();
+        self.changes = self.changes.wrapping_add(1);
+    }
+
+    /// Once per game frame: the next slice of the land and everything in the
+    /// windows.
+    pub fn look(&mut self, state: &State, windows: &[Window]) {
+        let size = state.world.size();
+        let count = size.count();
+        let part = count.div_ceil(SLICES);
+        let start = self.slice * part;
+        for i in start.min(count)..(start + part).min(count) {
+            self.compare(state, size.point(i));
+        }
+        self.slice = (self.slice + 1) % SLICES;
+        for window in windows {
+            for p in nodes(&self.scene.land, window) {
+                self.compare(state, p);
+            }
+        }
+    }
+
+    fn compare(&mut self, state: &State, p: Pt) {
+        let height = state.world.height(p);
+        let i = state.world.index(p);
+        if self.scene.land.heights[i] != height {
+            self.scene.land.heights[i] = height;
+            self.scene.land.shade_around(p.x, p.y);
+        }
+        self.node(state, p);
+    }
+
+    fn knows<'a>(&self, state: &'a State, p: Pt) -> &'a Knows {
+        match self.player {
+            Some(player) => state.fog_with_allies(p, player),
+            None => &Knows::Visible,
+        }
+    }
+
+    fn node(&mut self, state: &State, p: Pt) {
+        let i = state.world.index(p);
+        let (fog, owner, stones, roads) = match self.knows(state, p) {
+            Knows::Unseen => (Fog::Unseen, 0, [0; 4], [RoadLook::None; 3]),
+            Knows::Remembered(m) => (Fog::Seen, m.owner, m.stones, m.roads),
+            Knows::Visible => {
+                (Fog::Visible, state.world.owner(p), state.world.stones(p), state.world.roads(p))
+            }
+        };
+        let land = &mut self.scene.land;
+        // The rules list the pieces of road in the view's order: east, south
+        // east, south west.
+        let roads = roads.map(road);
+        if land.fog[i] != fog || land.owners[i] != owner || land.roads[i] != roads {
+            self.changes = self.changes.wrapping_add(1);
+        }
+        land.fog[i] = fog;
+        land.owners[i] = owner;
+        land.stones[i] = stones;
+        land.roads[i] = roads;
+    }
+
+    /// The things of the nodes in a window, for a picture at `now`.
+    pub fn show(&mut self, state: &State, now: Now, window: &Window) {
+        self.scene.time = now.ms();
+        self.scene.things.clear();
+        for p in nodes(&self.scene.land, window) {
+            self.things_at(state, now, p);
+        }
+    }
+
+    /// The whole map with its trees, stones and houses, for the small map.
+    pub fn whole_map(&self, state: &State) -> Scene {
+        let mut things = Vec::new();
+        let mut add = |p: Pt, what| things.push(Thing { x: p.x, y: p.y, player: 0, what });
+        for p in state.world.size().points() {
+            let seen = match self.knows(state, p) {
+                Knows::Unseen => None,
+                Knows::Remembered(memory) => memory.object,
+                Knows::Visible => {
+                    let object = state.object_at(p).and_then(|id| state.obj(id));
+                    match object.map(|o| &o.kind) {
+                        Some(Kind::Tree(t)) => Some(Seen::Tree { kind: t.kind, size: t.size }),
+                        Some(Kind::Granite(g)) => Some(Seen::Granite { kind: g.kind, size: g.size }),
+                        Some(Kind::Building(b)) => {
+                            Some(Seen::Building { typ: b.typ, nation: b.nation })
+                        }
+                        _ => None,
+                    }
+                }
+            };
+            match seen {
+                Some(Seen::Tree { kind, size }) => add(p, What::Nature(tree(kind, size), None)),
+                Some(Seen::Granite { kind, size }) => {
+                    add(p, What::Nature(NatureInfo::Granite { kind, size }, None))
+                }
+                Some(Seen::Building { typ, nation }) => {
+                    let info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+                    add(p, What::Building(info))
+                }
+                Some(Seen::Site { .. } | Seen::Flag { .. }) | None => {}
+            }
+        }
+        let (land, players) = (self.scene.land.clone(), self.scene.players.clone());
+        Scene { land, players, things, shots: Vec::new(), marks: Vec::new(), time: 0 }
+    }
+
+    fn things_at(&mut self, state: &State, now: Now, p: Pt) {
+        match self.knows(state, p) {
+            Knows::Unseen => {}
+            Knows::Remembered(memory) => {
+                if let Some(seen) = memory.object {
+                    self.remembered(p, memory.owner, seen);
+                }
+            }
+            Knows::Visible => {
+                if let Some(id) = state.object_at(p)
+                    && let Some(object) = state.obj(id)
+                {
+                    self.object(state, now, p, id, &object.kind);
+                }
+                for &id in state.world.figures(p) {
+                    let Some(object) = state.obj(id) else { continue };
+                    if let Some((player, what)) = moving(state, now, id, &object.kind) {
+                        self.scene.things.push(Thing { x: p.x, y: p.y, player, what });
+                    }
+                }
+            }
+        }
+    }
+
+    fn way_to_flag(&self, p: Pt) -> [f32; 2] {
+        self.scene.land.way(p.x as i32, p.y as i32, Direction::SouthEast)
+    }
+
+    fn object(&mut self, state: &State, now: Now, p: Pt, id: ObjId, kind: &Kind) {
+        let flag = self.way_to_flag(p);
+        if let Some((player, what)) = standing(state, now, id, kind, flag) {
+            self.scene.things.push(Thing { x: p.x, y: p.y, player, what });
+        }
+    }
+
+    fn remembered(&mut self, p: Pt, owner: u8, seen: Seen) {
+        let what = match seen {
+            Seen::Building { typ, nation } => {
+                let mut info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+                info.flag = self.way_to_flag(p);
+                What::Building(info)
+            }
+            Seen::Site { typ, nation, built } => {
+                let mut info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+                info.flag = self.way_to_flag(p);
+                info.stage = match built {
+                    Some(steps) => construction(typ, steps, 0, 0),
+                    None => Stage::Levelling,
+                };
+                What::Building(info)
+            }
+            Seen::Flag { player, look, .. } => {
+                let what = What::Flag { kind: flag_kind(look), goods: [None; 8] };
+                self.scene.things.push(Thing { x: p.x, y: p.y, player, what });
+                return;
+            }
+            Seen::Tree { kind, size } => What::Nature(tree(kind, size), None),
+            Seen::Granite { kind, size } => What::Nature(NatureInfo::Granite { kind, size }, None),
+        };
+        let player = owner.saturating_sub(1);
+        self.scene.things.push(Thing { x: p.x, y: p.y, player, what });
+    }
+}
+
+/// The nodes of a window, each once: a view may be wider than the map.
+pub fn nodes(land: &Land, window: &Window) -> impl Iterator<Item = Pt> + use<> {
+    let (width, height) = (land.width.max(1) as i32, land.height.max(1) as i32);
+    let columns = (window.columns as i32).min(width);
+    let rows = (window.rows as i32).min(height);
+    let (x0, y0) = (window.x, window.y);
+    (y0..y0 + rows).flat_map(move |y| {
+        (x0..x0 + columns).map(move |x| Pt {
+            x: x.rem_euclid(width) as u16,
+            y: y.rem_euclid(height) as u16,
+        })
+    })
+}
+
+/// The middle of the land the camera shows, kept on the map.
+pub fn wrap_camera(land: &Land, camera: &mut Camera) {
+    let size = land.size();
+    for (c, size) in camera.center.iter_mut().zip(size) {
+        *c = c.rem_euclid(size.max(TRIANGLE_WIDTH as f32));
+    }
+}
+
+pub fn road(look: RoadLook) -> Option<RoadKind> {
+    match look {
+        RoadLook::None => None,
+        RoadLook::Normal => Some(RoadKind::Normal),
+        RoadLook::Donkey => Some(RoadKind::Upgraded),
+        RoadLook::Boat => Some(RoadKind::Boat),
+    }
+}
+
+fn flag_kind(look: FlagLook) -> FlagKind {
+    match look {
+        FlagLook::Normal => FlagKind::Normal,
+        FlagLook::Large => FlagKind::Large,
+        FlagLook::Water => FlagKind::Water,
+    }
+}
+
+fn tree(kind: u8, size: u8) -> NatureInfo {
+    let phase = if size >= 3 { TreePhase::Grown } else { TreePhase::Young { size, growing: None } };
+    NatureInfo::Tree { kind, phase }
+}
+
+/// How high the scaffolding and the walls are after so many strokes. The boards
+/// make the first, the stones the second; without stones it is half and half.
+fn construction(typ: wusel_s2::data::BuildingType, strokes: u8, boards: u8, stones: u8) -> Stage {
+    let info = typ.info();
+    let per_ware = wusel_s2::figures::builder::STEPS_PER_WARE as u32;
+    let (first, second) = match info.stones as u32 {
+        0 => (info.boards as u32 * per_ware / 2, info.boards as u32 * per_ware / 2),
+        stones => (info.boards as u32 * per_ware, stones * per_ware),
+    };
+    let strokes = strokes as u32;
+    let percent = |done: u32, of: u32| (done.min(of) * 100 / of.max(1)) as u8;
+    Stage::Construction {
+        boards,
+        stones,
+        frame: percent(strokes, first),
+        walls: percent(strokes.saturating_sub(first), second),
+    }
+}
+
+fn site(state: &State, site: &Site, flag: [f32; 2]) -> BuildingInfo {
+    let nation = state.players[site.node.player as usize].nation;
+    let mut info = BuildingInfo::new(names::building_shown(site.typ), names::nation(nation));
+    info.flag = flag;
+    info.stage = match site.planing {
+        true => Stage::Levelling,
+        false => construction(site.typ, site.progress, site.boards, site.stones),
+    };
+    info
+}
+
+/// Milliseconds of one round of a work whose length is not known.
+const WORK_ROUND: u32 = 13_600;
+
+fn building(state: &State, now: Now, id: ObjId, b: &Building, flag: [f32; 2]) -> BuildingInfo {
+    let look = state.building_look(id);
+    let mut info = BuildingInfo::new(names::building_shown(b.typ), names::nation(b.nation));
+    info.flag = flag;
+    if let Some(look) = look {
+        info.door_open = look.door_open;
+        info.staffed = look.staffed;
+        info.stopped = look.stopped;
+        info.productivity = look.productivity.unwrap_or(0).min(100) as u8;
+        // Mills and mines also run while somebody is on his way out.
+        info.work = look.work.map(|work| now.progress(work.since, work.length));
+        if info.work.is_none() && look.working {
+            info.work = Some(Progress::new(now.ms() % WORK_ROUND, WORK_ROUND));
+        }
+    }
+    if let Inside::Military(military) = &b.what {
+        info.soldiers = military.troops.len().min(255) as u8;
+        info.border = (!military.never_occupied).then_some(match military.border {
+            Border::Far => BorderDistance::Far,
+            Border::Mid => BorderDistance::Middle,
+            Border::Harbor => BorderDistance::Harbor,
+            Border::Near => BorderDistance::Near,
+        });
+    }
+    info
+}
+
+fn flag(state: &State, flag: &Flag) -> What {
+    let mut goods = [None; 8];
+    for (to, &ware) in goods.iter_mut().zip(&flag.wares) {
+        if let Some(Kind::Ware(ware)) = state.obj(ware).map(|o| &o.kind) {
+            *to = Some(names::good_shown(ware.good));
+        }
+    }
+    What::Flag { kind: flag_kind(flag.look), goods }
+}
+
+/// Stump of a felled tree.
+const STUMP: usize = 531;
+/// The first of the two kinds of grain, cut.
+const CUT_FIELD: usize = 536;
+
+/// What stands on a node, and whose it is. Nothing for what is not to be seen:
+/// the wings of a castle.
+pub fn standing(
+    state: &State,
+    now: Now,
+    id: ObjId,
+    kind: &Kind,
+    to_flag: [f32; 2],
+) -> Option<(u8, What)> {
+    let nature = |info| Some((0, What::Nature(info, None)));
+    match kind {
+        Kind::Tree(t) => nature(NatureInfo::Tree {
+            kind: t.kind,
+            phase: match t.state {
+                TreeState::Falling => TreePhase::Falling(now.timer(t.timer)),
+                TreeState::Fallen => TreePhase::Lying,
+                TreeState::Growing => {
+                    TreePhase::Young { size: t.size, growing: Some(now.timer(t.timer)) }
+                }
+                TreeState::Waiting => TreePhase::Young { size: t.size, growing: None },
+                TreeState::Grown | TreeState::AboutToFall => return nature(tree(t.kind, t.size)),
+            },
+        }),
+        Kind::Granite(g) => nature(NatureInfo::Granite { kind: g.kind, size: g.size }),
+        Kind::Field(f) => {
+            // Vines have no picture in the original's files.
+            debug_assert!(matches!(f.crop, Crop::Corn | Crop::Grapes));
+            let (kind, size) = (f.kind, f.size);
+            nature(match f.state {
+                FieldState::Withering => {
+                    NatureInfo::GrainWithering { kind, size, progress: now.timer(f.timer) }
+                }
+                FieldState::Growing => {
+                    NatureInfo::Grain { kind, size, growing: Some(now.timer(f.timer)) }
+                }
+                FieldState::Waiting | FieldState::Ripe => {
+                    NatureInfo::Grain { kind, size, growing: None }
+                }
+            })
+        }
+        Kind::Decoration(d) => {
+            let index = d.picture.index as usize;
+            nature(NatureInfo::Decoration(match d.picture.archive {
+                0 => MapPicture::Map(index),
+                n => MapPicture::Mission { file: n as usize - 1, index },
+            }))
+        }
+        Kind::Fading(f) => nature(match f.trace {
+            Trace::CutCorn | Trace::CutGrapes => {
+                let kind = id_number(id) as usize % 2;
+                NatureInfo::Decoration(MapPicture::Map(CUT_FIELD + kind * 5))
+            }
+            Trace::Stump | Trace::Ashes | Trace::Sign => {
+                NatureInfo::Decoration(MapPicture::Map(STUMP))
+            }
+        }),
+        // An add-on without a picture in the original's files.
+        Kind::Pile(_) => nature(NatureInfo::Decoration(MapPicture::Map(STUMP))),
+        Kind::Sign(fading, resource) => nature(NatureInfo::Sign {
+            // The view knows the amounts of the map, 0 to 7.
+            found: names::resource(resource.kind).map(|kind| (kind, resource.amount.min(7))),
+            fading: fading.fading.then(|| now.timer(fading.timer)),
+        }),
+        Kind::Skeleton(s) => nature(NatureInfo::Skeleton { kind: s.old as u8 }),
+        Kind::Fire(f) => {
+            Some((0, What::Fire(FireInfo { large: f.big, progress: now.timer(f.timer) })))
+        }
+        Kind::Flag(f) => Some((f.node.player, flag(state, f))),
+        Kind::Site(s) => Some((s.node.player, What::Building(site(state, s, to_flag)))),
+        Kind::Building(b) => {
+            Some((b.node.player, What::Building(building(state, now, id, b, to_flag))))
+        }
+        Kind::Extension(_)
+        | Kind::Figure(_)
+        | Kind::Animal(_)
+        | Kind::BurnedWarehouse(_)
+        | Kind::Road(_)
+        | Kind::Ware(_) => None,
+    }
+}
+
+/// People and animals on a node or on the way from it to the next. Nothing for
+/// those who are in a building.
+pub fn moving(state: &State, now: Now, id: ObjId, kind: &Kind) -> Option<(u8, What)> {
+    match kind {
+        Kind::Figure(f) => {
+            person(state, now, id, f).map(|(info, way)| (f.player, What::Settler(info, way)))
+        }
+        Kind::Animal(a) => {
+            let (info, way) = animal(now, a);
+            Some((0, What::Nature(info, way)))
+        }
+        _ => None,
+    }
+}
+
+/// How far a step has got; `None`: stands on its node.
+fn step(now: Now, walk: &Walk) -> Option<f32> {
+    if walk.moving {
+        return Some(now.timer(walk.timer).fraction());
+    }
+    walk.paused.map(|(done, length)| (done as f32 / length.max(1) as f32).min(1.0))
+}
+
+/// Where somebody is on the land, in its pixels. Nothing: they are gone or in a
+/// building.
+pub fn whereabouts(state: &State, land: &Land, now: Now, id: ObjId) -> Option<[f32; 2]> {
+    let look = state.figure_look(id).filter(|l| !l.inside)?;
+    let object = state.obj(id)?;
+    let Kind::Figure(f) = &object.kind else { return None };
+    let (x, y) = (object.pos.x as i32, object.pos.y as i32);
+    let at = land.place(x, y);
+    let way = land.way(x, y, names::direction(look.dir));
+    let done = step(now, &f.walk).unwrap_or(0.0);
+    Some([0, 1].map(|i| at[i] + way[i] * done))
+}
+
+/// Any number that stays the same as long as the thing exists.
+pub fn id_number(id: ObjId) -> u32 {
+    id.number.wrapping_mul(0x9e37_79b1).rotate_left(9)
+}
+
+/// Which way a builder hammers: at the left or right wall, or kneeling.
+pub fn side(builder: &wusel_s2::figures::builder::Builder) -> i8 {
+    match builder.offset.0 {
+        ..-5 => -1,
+        6.. => 1,
+        _ => 0,
+    }
+}
+
+fn person(state: &State, now: Now, id: ObjId, f: &Figure) -> Option<(SettlerInfo, Option<Way>)> {
+    use wusel_s2::data::Job;
+    let look = state.figure_look(id)?;
+    // Builders work on the node of their site, everybody else at home is inside.
+    if look.inside {
+        return None;
+    }
+    let person = match look.job {
+        Job::Helper => Person::Carrier {
+            fat: match &f.role {
+                Role::Carrier(c) => c.fat,
+                Role::WarehouseWorker(w) => w.fat,
+                _ => false,
+            },
+        },
+        Job::PackDonkey => Person::Donkey,
+        Job::BoatCarrier => Person::Boat,
+        job => Person::Worker(names::job_shown(job)),
+    };
+    let nation = state.players[f.player as usize].nation;
+    let mut info = SettlerInfo {
+        person,
+        nation: names::nation(nation),
+        carrying: look.carries.map(names::good_shown),
+        direction: names::direction(look.dir),
+        pose: Pose::Stand,
+    };
+    if let Some(t) = step(now, &f.walk) {
+        if f.walk.moving {
+            info.pose = Pose::Walk { cycle: 0.0 };
+        }
+        return Some((info, Some(Way::ToNext(t))));
+    }
+    if let (Role::Builder(b), Phase::Job) = (&f.role, f.phase) {
+        let progress = now.timer(f.walk.timer);
+        let at = |(x, y): (i16, i16)| [x as f32, y as f32];
+        let (from, to) = (at(b.offset), at(b.next_offset));
+        match b.state {
+            BuilderState::Waiting | BuilderState::Walking => {
+                let t = progress.fraction();
+                // Twelve steps of eight that make a cycle.
+                info.pose = Pose::Walk { cycle: t * 1.5 };
+                let place = [0, 1].map(|i| from[i] + (to[i] - from[i]) * t);
+                return Some((info, Some(Way::FromDoor(place))));
+            }
+            BuilderState::Hammering => {
+                info.pose = Pose::Work(Work::Build { side: side(b) }, progress);
+                return Some((info, Some(Way::FromDoor(from))));
+            }
+            BuilderState::OnTheWay => {}
+        }
+    }
+    if let Some(doing) = look.doing {
+        let progress = now.progress(doing.since, doing.length);
+        if doing.act == Act::Craft {
+            return None;
+        }
+        if let Some(work) = doing::work(doing.act, 0) {
+            info.pose = Pose::Work(work, progress);
+        }
+        return Some((info, None));
+    }
+    if let Role::Carrier(c) = &f.role
+        && c.state == CarrierState::WaitForWare
+        && f.phase == Phase::Job
+        && let Person::Carrier { fat } = person
+        && let Some(idle) = idle(now, c.idle_since, id_number(id), fat)
+    {
+        info.pose = idle;
+    }
+    Some((info, None))
+}
+
+/// Pictures in the small animations of thin and fat carriers, 150 ms each.
+const IDLE: [&[u32]; 2] = [&[11, 10, 35, 10, 20], &[9, 12, 12, 13]];
+const IDLE_PICTURE: u32 = 150;
+/// Frames until the next one: these, and up to as many more.
+const IDLE_WAIT: u32 = 200;
+
+/// A carrier who waits for work yawns, reads the paper and so on every now and
+/// then. The original draws lots for it; here it follows from the time and who
+/// he is, so nothing has to be kept.
+fn idle(now: Now, since: u32, who: u32, fat: bool) -> Option<Pose> {
+    let kinds = IDLE[fat as usize];
+    let waited = now.frame.saturating_sub(since);
+    // Each round: a pause, then one animation, both chosen by its number.
+    let longest = 35 * IDLE_PICTURE / doing::FRAME;
+    let round = 2 * IDLE_WAIT + longest;
+    let number = waited / round;
+    let mix = (who ^ number.wrapping_mul(0x9e37_79b1)).wrapping_mul(0x85eb_ca6b).rotate_left(15);
+    let start = IDLE_WAIT + mix % IDLE_WAIT;
+    let kind = (mix >> 16) % kinds.len() as u32;
+    let length = kinds[kind as usize] * IDLE_PICTURE;
+    let within = (waited % round).checked_sub(start)? * doing::FRAME
+        + (now.part * doing::FRAME as f32) as u32;
+    (within < length).then(|| Pose::Idle { number: kind, progress: Progress::new(within, length) })
+}
+
+fn animal(now: Now, a: &Animal) -> (NatureInfo, Option<Way>) {
+    let info = |pose, fading| NatureInfo::Animal {
+        species: names::species(a.species),
+        direction: names::direction(a.walk.dir),
+        pose,
+        fading,
+    };
+    match a.state {
+        AnimalState::Dead => (info(AnimalPose::Dead, None), None),
+        AnimalState::Fading => (info(AnimalPose::Dead, Some(now.timer(a.walk.timer))), None),
+        AnimalState::Walking
+        | AnimalState::Resting
+        | AnimalState::LastSteps
+        | AnimalState::WaitingForHunter => match step(now, &a.walk) {
+            Some(t) => (info(AnimalPose::Walk { cycle: 0.0 }, None), Some(Way::ToNext(t))),
+            None => (info(AnimalPose::Stand, None), None),
+        },
+    }
+}

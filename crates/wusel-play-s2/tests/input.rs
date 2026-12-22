@@ -1,0 +1,186 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! People at the table, by their devices only: a woodcutter with a road, by
+//! mouse, by touch and by controller.
+
+mod common;
+
+use common::*;
+use wusel_input::device::{MouseButton, PadButton, TouchPhase};
+use wusel_play_s2::names;
+use wusel_play_s2::options::Options;
+use wusel_s2::commands::Command;
+use wusel_s2::data::BuildingType;
+use wusel_s2::geometry::{Dir, Pt};
+use wusel_s2::object::Kind;
+use wusel_ui_s2::game::{Action, Building, Point};
+use wusel_ui_s2::item::Act;
+use wusel_ui_s2::window::Window;
+
+fn builds_woodcutter(act: &Act) -> bool {
+    match act {
+        Act::Game(Action::Build(_, building)) => *building == Building::Woodcutter,
+        Act::All(all) => all.iter().any(builds_woodcutter),
+        _ => false,
+    }
+}
+
+fn starts_road(act: &Act) -> bool {
+    matches!(act, Act::StartRoad { water: false, .. })
+}
+
+/// The site is there, and the road to it brings the builder.
+fn check(desk: &mut Desk, at: Pt, home_flag: Pt) {
+    let flag = desk.state.world.next(at, Dir::SE);
+    let build = Command::Build { building: BuildingType::Woodcutter, at };
+    assert_eq!(desk.orders[0], (0, build));
+    let Some((0, Command::BuildRoad { from, route, boats: false })) = desk.orders.get(1) else {
+        panic!("no road: {:?}", desk.orders);
+    };
+    let end = route.iter().fold(*from, |p, &d| desk.state.world.next(p, d));
+    assert_eq!((*from, end), (flag, home_flag));
+    assert!(desk.table.place(0).ui.road().is_none());
+    for _ in 0..240 {
+        desk.wait(1.0);
+        let object = desk.state.object_at(at).and_then(|id| desk.state.obj(id));
+        if matches!(object.map(|o| &o.kind), Some(Kind::Building(_))) {
+            return;
+        }
+    }
+    panic!("the woodcutter was not finished");
+}
+
+fn desk(seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Option<(Desk, Pt, Pt)> {
+    let folder = folders().into_iter().next()?;
+    let state = meadow();
+    let at = free_place(&state, 0, BuildingType::Woodcutter, 5);
+    let home_flag = state.world.next(HOMES[0], Dir::SE);
+    Some((Desk::new(gpu()?, folder, state, seats, options, size), at, home_flag))
+}
+
+#[test]
+fn by_mouse() {
+    for options in [Options::vanilla(), Options::vanilla_plus(), Options::recommended()] {
+        let Some((mut desk, at, home_flag)) = desk(&[Some(0)], options, (1280, 720)) else { return };
+        desk.click(desk.at_node(0, at));
+        assert_eq!(desk.table.place(0).ui.windows(), [Window::Node(names::point(at))]);
+        // The largest houses are shown first, the huts are on their own page.
+        desk.click(desk.at_control(0, |a| *a == Act::Sub(0)));
+        desk.click(desk.at_control(0, builds_woodcutter));
+        desk.wait(0.2);
+        assert!(desk.table.place(0).ui.windows().is_empty());
+        let flag = desk.state.world.next(at, Dir::SE);
+        desk.click(desk.at_node(0, flag));
+        desk.click(desk.at_control(0, starts_road));
+        assert!(desk.table.place(0).ui.road().is_some());
+        desk.click(desk.at_node(0, home_flag));
+        check(&mut desk, at, home_flag);
+        assert!(!desk.sounds.is_empty());
+    }
+}
+
+/// A flag, and a road from flag to flag, with the right button alone.
+#[test]
+fn quick_orders_by_mouse() {
+    let Some((mut desk, at, home_flag)) = desk(&[Some(0)], Options::recommended(), (1280, 720)) else { return };
+    desk.mouse(desk.at_node(0, at));
+    for down in [true, false] {
+        desk.button(MouseButton::Right, down);
+    }
+    desk.wait(0.1);
+    assert_eq!(desk.orders, [(0, Command::SetFlag { at })]);
+    for down in [true, false] {
+        desk.button(MouseButton::Right, down);
+    }
+    assert!(desk.table.place(0).ui.road().is_some());
+    desk.click(desk.at_node(0, home_flag));
+    assert!(matches!(&desk.orders[1], (0, Command::BuildRoad { from, .. }) if *from == at));
+}
+
+#[test]
+fn by_touch() {
+    let Some((mut desk, at, home_flag)) = desk(&[Some(0)], Options::recommended(), (2400, 1080)) else { return };
+    // The first touch tells that there is no pointer.
+    desk.finger(1, TouchPhase::Down, (5.0, 5.0));
+    desk.finger(1, TouchPhase::Cancel, (5.0, 5.0));
+    desk.tap(desk.at_node(0, at));
+    desk.tap(desk.at_control(0, |a| *a == Act::Sub(0)));
+    desk.tap(desk.at_control(0, builds_woodcutter));
+    let flag = desk.state.world.next(at, Dir::SE);
+    desk.tap(desk.at_node(0, flag));
+    desk.tap(desk.at_control(0, starts_road));
+    desk.tap(desk.at_node(0, home_flag));
+    check(&mut desk, at, home_flag);
+
+    // One finger moves the map, two make it larger.
+    let before = desk.at_node(0, at);
+    desk.finger(1, TouchPhase::Down, (1200.0, 500.0));
+    (1..=20).for_each(|i| desk.finger(1, TouchPhase::Move, (1200.0 + 10.0 * i as f32, 500.0)));
+    desk.finger(1, TouchPhase::Up, (1400.0, 500.0));
+    let after = desk.at_node(0, at);
+    assert!((after.0 - before.0 - 200.0).abs() < 40.0 && (after.1 - before.1).abs() < 2.0, "{before:?} {after:?}");
+    let zoom = desk.table.place(0).eye.zoom;
+    desk.finger(1, TouchPhase::Down, (1100.0, 500.0));
+    desk.finger(2, TouchPhase::Down, (1300.0, 500.0));
+    for i in 1..=30 {
+        desk.finger(1, TouchPhase::Move, (1100.0 - 10.0 * i as f32, 500.0));
+        desk.finger(2, TouchPhase::Move, (1300.0 + 10.0 * i as f32, 500.0));
+    }
+    desk.finger(1, TouchPhase::Up, (800.0, 500.0));
+    desk.finger(2, TouchPhase::Up, (1600.0, 500.0));
+    assert!(desk.table.place(0).eye.zoom > zoom * 1.5, "{zoom} {}", desk.table.place(0).eye.zoom);
+}
+
+#[test]
+fn by_controller() {
+    let Some((mut desk, at, home_flag)) = desk(&[Some(0)], Options::recommended(), (1280, 720)) else { return };
+    desk.plug(1);
+    desk.steer(0, 1, at);
+    desk.press(1, PadButton::South);
+    desk.wait(0.1);
+    assert_eq!(desk.table.place(0).ui.windows(), [Window::Node(names::point(at))]);
+    // The choice begins at the farm. Left to the pages and the huts; the
+    // hunter's is below, the first of that row is the woodcutter's.
+    use PadButton::{Down, Left, South};
+    for button in [Left, Left, Left, South, Down, Left, Left, Left, Left, South] {
+        desk.press(1, button);
+    }
+    desk.wait(0.2);
+    let flag = desk.state.world.next(at, Dir::SE);
+    desk.steer(0, 1, flag);
+    desk.press(1, PadButton::West);
+    assert!(desk.table.place(0).ui.road().is_some());
+    desk.steer(0, 1, home_flag);
+    desk.press(1, PadButton::South);
+    check(&mut desk, at, home_flag);
+}
+
+/// Two people play one player, a third has their own; each has a pointer.
+#[test]
+fn several_people() {
+    let Some((mut desk, at, _)) = desk(&[Some(0), Some(0), Some(1)], Options::recommended(), (1920, 1080)) else {
+        return;
+    };
+    for n in 1..=3 {
+        desk.plug(n);
+        assert!(desk.table.place(n as usize - 1).waiting);
+        desk.press(n, PadButton::South);
+        assert!(!desk.table.place(n as usize - 1).waiting);
+    }
+    desk.wait(0.1);
+    desk.steer(1, 2, at);
+    desk.press(2, PadButton::South);
+    desk.steer(2, 3, HOMES[1]);
+    desk.press(3, PadButton::South);
+    let windows = |desk: &Desk, seat: usize| desk.table.place(seat).ui.windows();
+    assert_eq!(windows(&desk, 0), []);
+    assert_eq!(windows(&desk, 1), [Window::Node(names::point(at))]);
+    assert_eq!(windows(&desk, 2), [Window::House(Point { x: HOMES[1].x, y: HOMES[1].y })]);
+    // One controller's battery is empty: the match waits, the others stay.
+    desk.unplug(2);
+    assert!(desk.table.place(1).lost);
+    assert!(desk.outs.iter().any(|o| matches!(o, wusel_play_s2::Out::Pause(true))));
+    desk.draw("several");
+    desk.plug(2);
+    assert!(!desk.table.place(1).lost);
+}

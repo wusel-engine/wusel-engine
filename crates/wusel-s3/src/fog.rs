@@ -5,6 +5,7 @@
 
 use crate::arena::BuildingId;
 use crate::geo::{Circle, Pos};
+use crate::read::Reader;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -70,12 +71,26 @@ pub struct Fog {
     visible: Vec<Bits>,
     /// Whose view is next.
     next: u8,
+    eyes: Vec<Eye>,
+}
+
+/// A spell lets a team see something for some time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Eye {
+    player: u8,
+    /// The whole map if there is none.
+    circle: Option<Circle>,
+    until: u32,
 }
 
 impl Fog {
     pub fn new(tiles: usize, playing: &[bool]) -> Self {
         let bits = || playing.iter().map(|&p| Bits::new(if p { tiles } else { 0 })).collect();
-        Fog { explored: bits(), visible: bits(), next: 0 }
+        Fog { explored: bits(), visible: bits(), next: 0, eyes: Vec::new() }
+    }
+
+    pub(crate) fn open_eye(&mut self, player: u8, circle: Option<Circle>, until: u32) {
+        self.eyes.push(Eye { player, circle, until });
     }
 
     pub(crate) fn view(&self, player: u8, tile: usize) -> View {
@@ -90,19 +105,23 @@ impl Fog {
     }
 }
 
-impl World<'_> {
+impl Reader<'_> {
     /// What `player` sees at `p`.
-    pub fn view(&self, player: u8, p: Pos) -> View {
+    pub fn view(self, player: u8, p: Pos) -> View {
         match self.tile(p) {
             None => View::Unknown,
             Some(_) if !self.s.options.fog => View::Visible,
+            Some(_) if self.s.players.get(player as usize).is_some_and(|p| p.sees_all) => View::Visible,
             Some(tile) => self.s.fog.view(player, tile),
         }
     }
+}
 
+impl World<'_> {
     pub(crate) fn fog_turn(&mut self) {
         let count = self.s.players.len().max(1) as u32;
-        let player = self.s.fog.next;
+        let (player, now) = (self.s.fog.next, self.s.now);
+        self.s.fog.eyes.retain(|e| e.until > now);
         self.s.fog.next = (player + 1) % count as u8;
         self.look_around(player);
         if let (Some(e), Some(v)) =
@@ -123,15 +142,21 @@ impl World<'_> {
             let Some(b) = self.s.buildings.get(id).filter(|b| self.same_team(b.player, player)) else { continue };
             circles.push(Circle::new(b.pos, b.view_distance()));
         }
-        let movables = self.s.movables.iter().filter(|m| self.same_team(m.player, player));
+        let on_map = self.s.movables.iter().filter(|m| m.aboard.is_none());
+        let movables = on_map.filter(|m| self.same_team(m.player, player));
         circles.extend(movables.map(|m| Circle::new(m.pos, m.kind.view_distance())));
+        let eyes = || self.s.fog.eyes.iter().filter(|e| self.same_team(e.player, player));
+        circles.extend(eyes().filter_map(|e| e.circle));
+        let sees_all = eyes().any(|e| e.circle.is_none());
         circles.retain(|c| c.radius > 0);
         for c in &mut circles {
             c.radius += MARGIN;
         }
         let (width, height) = self.g.size();
         let mut bits = Bits::new((width * height) as usize);
-        if self.g.inside(Pos::new(-1, -1)) {
+        if sees_all {
+            bits.0.fill(u64::MAX);
+        } else if self.g.inside(Pos::new(-1, -1)) {
             // the map goes around
             for tile in circles.into_iter().flat_map(Circle::places).filter_map(|p| self.tile(p)) {
                 bits.set(tile);

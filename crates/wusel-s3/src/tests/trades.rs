@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Every trade of every people: the building stands, gets what it needs, and
+//! its product comes to where it is wanted.
+
+use super::*;
+use crate::building::status::Idle;
+use crate::data::building;
+
+/// A place for the building under test, and one for a storage area that wants
+/// what it makes.
+const WORK: Pos = Pos { x: 68, y: 72 };
+const STORE: Pos = Pos { x: 45, y: 68 };
+
+/// Land that has what the building needs around [`WORK`].
+fn land_for(kind: BuildingKind, p: Pos) -> Tile {
+    let (x, y) = p.xy();
+    let near = p.distance(WORK) < 14;
+    let grass = Tile::default();
+    if let Some((resource, _)) = kind.mined() {
+        let landscape = if near { Landscape::Mountain } else { Landscape::Grass };
+        return Tile { landscape, resource, amount: 40, ..grass };
+    }
+    match kind {
+        BuildingKind::Waterworks if (78..80).contains(&x) => Tile { landscape: Landscape::River1, ..grass },
+        BuildingKind::Fisher if x >= 82 => {
+            Tile { landscape: Landscape::Water1, resource: Resource::Fish, amount: 40, ..grass }
+        }
+        BuildingKind::Fisher if x >= 80 => Tile { landscape: Landscape::Sand, ..grass },
+        BuildingKind::RiceFarm if (8..14).contains(&p.distance(WORK)) => {
+            Tile { landscape: Landscape::MoorBorderOuter, ..grass }
+        }
+        BuildingKind::Winegrower => Tile { height: (2 * y).min(200) as u8, ..grass },
+        _ => grass,
+    }
+}
+
+/// A village of one people with the building, a store for its products, all
+/// tools and carriers. Returns the building and the store.
+fn workshop(people_: People, kind: BuildingKind) -> (State, BuildingId, BuildingId) {
+    let mut land = S3Ground::new(SIZE, SIZE, 1, |p| land_for(kind, p));
+    for i in 0..12 {
+        let p = at(58 + 3 * i, 82);
+        match kind {
+            BuildingKind::Lumberjack | BuildingKind::Beekeeping => assert!(land.put_tree(p)),
+            BuildingKind::Stonecutter => assert!(land.put_stone(p, 5)),
+            _ => {}
+        }
+    }
+    let players = vec![Player::new(people_, 0), Player::new(People::Asian, 1)];
+    let mut s = State::new(land, players, Options { players_lose: false, ..Default::default() }, 3);
+    let (work, store) = s
+        .with(|w| {
+            settle(w, 0, at(50, 50));
+            let work = w.nearest_site(0, kind, WORK).unwrap_or(WORK);
+            let work = w.add_building(0, kind, work, true).unwrap_or_else(|| panic!("{kind:?}: no room"));
+            let store = w.add_building(0, BuildingKind::Stock, STORE, true).expect("room for a store");
+            let data = w.s.buildings.get(work).unwrap().data();
+            if let Some(tool) = data.worker.unwrap().tool() {
+                goods(w, at(56, 58), tool, 1);
+            }
+            people(w, 0, MovableKind::Bearer, 12, at(52, 60));
+            for good in products(people_, kind) {
+                w.apply(0, &Command::SetStock { at: STORE, building: Some(store), good, accept: true }).unwrap();
+            }
+            (work, store)
+        })
+        .unwrap();
+    (s, work, store)
+}
+
+fn supply(s: &mut State, people: People, kind: BuildingKind) {
+    s.with(|w| {
+        for (i, stack) in building(people, kind).unwrap().wants.iter().enumerate() {
+            // enough for two pieces of charcoal
+            for row in 0..2 {
+                goods(w, at(50 + 2 * i as i32, 62 + 2 * row), stack.good.unwrap(), 8);
+            }
+        }
+    });
+}
+
+fn products(people: People, kind: BuildingKind) -> Vec<Good> {
+    match kind {
+        BuildingKind::Toolsmith => Good::TOOLS.to_vec(),
+        BuildingKind::Weaponsmith => Good::WEAPONS.to_vec(),
+        _ => building(people, kind).unwrap().gives.iter().filter_map(|s| s.good).collect(),
+    }
+}
+
+/// Goods that lie in the store.
+fn stored(s: &mut State, store: BuildingId, goods: &[Good]) -> u32 {
+    s.with(|w| {
+        let b = w.s.buildings.get(store).unwrap();
+        let places = b.data().wants.iter().map(|x| b.pos.plus(x.at));
+        places.flat_map(|p| goods.iter().map(move |&g| (p, g))).map(|(p, g)| w.stack_size(p, g) as u32).sum()
+    })
+    .unwrap()
+}
+
+/// Saves, loads and goes on with the loaded game; both must have the same
+/// future.
+fn save_and_load(s: &mut State, name: &str) {
+    let mut loaded = State::load(&s.save()).unwrap();
+    run(s, 3);
+    run(&mut loaded, 3);
+    assert_eq!(loaded.hash(), s.hash(), "{name}: differs after loading");
+    *s = loaded;
+}
+
+/// The buildings whose worker gives goods.
+fn workshops(people: People) -> impl Iterator<Item = BuildingKind> {
+    let all = BuildingKind::ALL.iter().copied();
+    all.filter(move |&kind| {
+        building(people, kind).is_some_and(|b| {
+            let smith = matches!(kind, BuildingKind::Toolsmith | BuildingKind::Weaponsmith);
+            b.worker.is_some() && (smith || !b.gives.is_empty())
+        })
+    })
+}
+
+fn try_workshop(people: People, kind: BuildingKind) {
+    let name = format!("{} {}", people.name(), kind.name());
+    let (mut s, work, store) = workshop(people, kind);
+    let has_worker = |s: &State| s.buildings.get(work).unwrap().worker.is_some();
+    let why = |s: &mut State| s.with(|w| w.why_idle(work)).unwrap();
+    assert!(matches!(why(&mut s), Some(Idle::NoWorker { tool: None, .. })), "{name}");
+    assert!(run_until(&mut s, 60, has_worker), "{name}: nobody takes up the work");
+    if kind == BuildingKind::Toolsmith {
+        s.apply(0, &Command::OrderGoods { at: STORE, good: Good::Scythe, amount: 1 }).unwrap();
+        s.apply(0, &Command::OrderGoods { at: STORE, good: Good::Axe, amount: 1 }).unwrap();
+    }
+    if !building(people, kind).unwrap().wants.is_empty() && !kind.is_mine() {
+        run(&mut s, 30);
+        assert!(matches!(why(&mut s), Some(Idle::NoGoods(_))), "{name}: {:?}", why(&mut s));
+    }
+    supply(&mut s, people, kind);
+    let made = products(people, kind);
+    let limit = 1200;
+    let mut second = 0;
+    while stored(&mut s, store, &made) < 2 {
+        run(&mut s, 1);
+        second += 1;
+        if second % 7 == 0 && second < 200 {
+            save_and_load(&mut s, &name);
+        }
+        if second % 10 == 0 {
+            check(&mut s);
+        }
+        if second == limit {
+            let b = s.buildings.get(work).unwrap().clone();
+            let worker = b.worker.and_then(|w| s.movables.get(w)).cloned();
+            panic!("{name}: nothing after {limit} s: {:?} {b:?} {worker:?}", why(&mut s));
+        }
+    }
+    let produced: Vec<_> = made.iter().map(|g| (g.name(), s.players[0].statistics.produced[g.index()])).collect();
+    println!("{name:<28} 2 delivered after {second:>4} s, {produced:?}");
+    if kind == BuildingKind::Toolsmith {
+        assert_eq!(s.players[0].statistics.produced[Good::Axe.index()], 1, "{name}");
+        assert_eq!(s.players[0].statistics.produced[Good::Scythe.index()], 1, "{name}");
+        run(&mut s, 30);
+        assert_eq!(why(&mut s), Some(Idle::NoOrders), "{name}");
+    }
+    // stopped, everybody finishes what they do and then rests
+    s.apply(0, &Command::SetPriority { building: work, priority: Priority::Stopped }).unwrap();
+    assert_eq!(why(&mut s), Some(Idle::Stopped), "{name}");
+    run(&mut s, 60);
+    let before = s.players[0].statistics.produced.clone();
+    run(&mut s, 60);
+    assert_eq!(s.players[0].statistics.produced, before, "{name} works although it is stopped");
+    // nothing goes wrong when the house is torn down in the middle of work
+    s.apply(0, &Command::SetPriority { building: work, priority: Priority::Low }).unwrap();
+    run(&mut s, 11);
+    s.apply(0, &Command::DestroyBuilding { building: work }).unwrap();
+    // whoever rests notices it only after the rest
+    run(&mut s, 10);
+    check(&mut s);
+    assert!(s.movables.iter().all(|m| m.workplace() != Some(work)), "{name}");
+}
+
+#[test]
+fn every_roman_trade_works() {
+    workshops(People::Roman).for_each(|kind| try_workshop(People::Roman, kind));
+}
+
+#[test]
+fn every_egyptian_trade_works() {
+    workshops(People::Egyptian).for_each(|kind| try_workshop(People::Egyptian, kind));
+}
+
+#[test]
+fn every_asian_trade_works() {
+    workshops(People::Asian).for_each(|kind| try_workshop(People::Asian, kind));
+}
+
+#[test]
+fn every_amazon_trade_works() {
+    workshops(People::Amazon).for_each(|kind| try_workshop(People::Amazon, kind));
+}

@@ -27,6 +27,7 @@ pub mod input;
 pub mod netui;
 pub mod notice;
 pub mod options;
+pub mod rooms;
 pub mod settings_ui;
 pub mod objects;
 pub mod painter;
@@ -818,6 +819,8 @@ pub struct Running {
     pub upscale: Option<upscale::Upscale>,
     /// A local game was paused because the app went to the background.
     pub paused_by_suspend: bool,
+    /// The match draws the pointers of its people itself.
+    pointer_hidden: bool,
     /// The on-screen keyboard is requested (a text field has the focus).
     pub ime: bool,
     /// Cut-scenes playing over the menu or before the game.
@@ -906,7 +909,9 @@ impl App {
         let mut other = None;
         let (scene, menu) = match self.session.take() {
             Some((session, _)) if table::wanted(&session) => {
-                other = Some(table::Play::new(&gpu, format, session, &title_of(&self.args), Vec::new())?);
+                let mut t = table::Play::new(&gpu, format, session, &title_of(&self.args), Vec::new())?;
+                t.attach();
+                other = Some(t);
                 (None, None)
             }
             Some((session, texture_set)) => {
@@ -989,6 +994,7 @@ impl App {
             scale,
             upscale: None,
             paused_by_suspend: false,
+            pointer_hidden: false,
             ime: false,
             video: None,
             #[cfg(not(target_os = "android"))]
@@ -1876,9 +1882,10 @@ impl ApplicationHandler for App {
 }
 
 /// A match of another game takes over the window.
-fn start_table(r: &mut Running, session: session::Session, title: &str, seats: Vec<table::Seat>) {
-    match table::Play::new(&r.gpu, r.format, session, title, seats) {
-        Ok(t) => {
+fn start_table(r: &mut Running, session: session::Session, title: &str) {
+    match table::Play::new(&r.gpu, r.format, session, title, Vec::new()) {
+        Ok(mut t) => {
+            t.attach();
             r.table = Some(t);
             r.menu = None;
             r.last_frame = std::time::Instant::now();
@@ -1951,18 +1958,15 @@ fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
 fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
     let Some(t) = r.table.as_mut() else { return };
     let result = match wish {
-        table::Out::Save(name) => {
-            let path = savegame::path_for(&name).with_extension(savegame::ext_of(t.session.running()));
-            let name = savegame::display_name(&path);
-            savegame::save(&path, t.session.running(), &t.session.crew_memory(), 0)
-                .map(|()| tr!("game-saved", name = name.as_str()))
-                .map_err(|e| tr!("game-save-failed", error = format!("{e:#}").as_str()))
-        }
+        table::Out::Save(name) => t
+            .save(&name)
+            .map(|path| tr!("game-saved", name = savegame::display_name(&path).as_str()))
+            .map_err(|e| tr!("game-save-failed", error = format!("{e:#}").as_str())),
         table::Out::Load(path) => match online::rulebook(false).and_then(|b| savegame::load(&path, b)) {
             // the screen belongs to the game: another one needs a new table
             Ok(m) if m.game.games() != t.session.running().games() && !t.session.is_multiplayer() => {
                 let me = t.seats.first().and_then(|s| s.player).unwrap_or(1);
-                return start_table(r, session::Session::loaded(m, me), &savegame::display_name(&path), Vec::new());
+                return start_table(r, session::Session::loaded(m, me), &savegame::display_name(&path));
             }
             Ok(m) => match t.replace(m) {
                 true => return,
@@ -1970,7 +1974,21 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             },
             Err(e) => Err(tr!("game-load-failed", error = format!("{e:#}").as_str())),
         },
+        table::Out::Volumes(v) => {
+            return settings::update(|s| (s.fx, s.music) = (Some(v.effects), Some(v.music)));
+        }
         table::Out::Fullscreen => return toggle_fullscreen(r),
+        table::Out::Screenshot => {
+            let path = paths::screenshot();
+            let size = (r.config.width, r.config.height);
+            shot::render_to_png(&r.gpu, r.format, size, &path, |view, w, h| t.render(&r.gpu, view, (w, h)))
+                .map(|()| tr!("screenshot-saved", file = path.display().to_string().as_str()))
+                .map_err(|e| tr!("screenshot-failed", error = format!("{e:#}").as_str()))
+        }
+        table::Out::Pointer { x, y } => {
+            let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+            return;
+        }
         table::Out::Leave => {
             t.session.leave_ranked();
             r.table = None;
@@ -2728,6 +2746,11 @@ fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w:
 /// Leave the game for the main menu (also leaves a network game).
 /// The in-game mouse cursor for the current mode and selection.
 fn update_cursor(r: &mut Running) {
+    let hidden = r.table.as_ref().is_some_and(|t| t.hides_pointer());
+    if hidden != r.pointer_hidden {
+        r.pointer_hidden = hidden;
+        r.window.set_cursor_visible(!hidden);
+    }
     let id = r.scene.as_ref().map(|sc| {
         let scrolling = r.drag.is_some()
             && r.right.is_none_or(|(x, y)| (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs() > 4.0);
@@ -2793,6 +2816,7 @@ pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<s
 /// The on-screen keyboard / IME while a text field has the focus.
 fn sync_ime(r: &mut Running) {
     let wants = r.menu.as_ref().is_some_and(|m| m.wants_text())
+        || r.table.as_ref().is_some_and(|t| t.is_typing())
         || r.scene.as_ref().is_some_and(|s| s.wants_text());
     if wants != r.ime {
         r.ime = wants;
@@ -3440,7 +3464,7 @@ fn menu_event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowE
 /// Switch from the menu to a running game.
 fn start_scene(r: &mut Running, args: &Args, session: session::Session, texture_set: u32) {
     if table::wanted(&session) {
-        start_table(r, session, &title_of(args), Vec::new());
+        start_table(r, session, &title_of(args));
         return;
     }
     match Scene::new(&r.gpu, r.format, session, texture_set, None, args.zoom) {

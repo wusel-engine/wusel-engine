@@ -221,7 +221,7 @@ fn refused_orders_can_be_seen() {
     m.step(&[(2, Command::SetFlag { at: Pt::new(12, 16) }.into()), (1, Command::SetFlag { at: Pt::new(14, 16) }.into())]);
     let refused: Vec<_> = m.refused(0).cloned().collect();
     assert_eq!(refused.len(), 1);
-    assert!(refused[0].player == 2 && !refused[0].why.is_empty());
+    assert!(refused[0].player == 2 && matches!(refused[0].why, wusel_match::Why::S2(_)));
     for _ in 0..wusel_match::NEWS_TICKS {
         m.step(&[]);
     }

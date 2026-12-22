@@ -4,15 +4,18 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later AND MIT
 
-//! Mines. Part 2a adds the miner, whose tree calls `eat` and `dig`.
+//! Mines. The work of the miner is in [`crate::movable::crafts`].
 
 use super::Part;
 use crate::arena::BuildingId;
+use crate::notify::Notice;
+use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
-/// Pieces of work a miner can do after each kind of food, best food first.
-const MEALS: [u8; 3] = [10, 4, 2];
+/// Pieces of work a miner can do after the favourite food, and after any
+/// other: five times as many, says the game's manual. (JSettlers: 10, 4, 2.)
+const MEALS: [u8; 3] = [10, 2, 2];
 /// The productivity is counted over so many pieces of work.
 const COUNTED: usize = 12;
 
@@ -38,7 +41,6 @@ impl Mine {
 }
 
 /// Whether the miner has eaten enough for one more piece of work.
-#[allow(dead_code)] // used by the miner in part 2a
 pub(crate) fn eat(w: &mut World<'_>, id: BuildingId) -> bool {
     let Some(b) = w.s.buildings.get(id) else { return false };
     let Part::Mine(Mine { meals, .. }) = b.part else { return false };
@@ -63,22 +65,29 @@ pub(crate) fn eat(w: &mut World<'_>, id: BuildingId) -> bool {
 }
 
 /// Looks for the resource at any place under the mine and takes one unit.
-#[allow(dead_code)] // used by the miner in part 2a
 pub(crate) fn dig(w: &mut World<'_>, id: BuildingId) -> bool {
     let Some(b) = w.s.buildings.get(id) else { return false };
     let Some((resource, _)) = b.kind.mined() else { return false };
     let (blocked, pos) = (&b.data().blocked, b.pos);
     let place = w.s.rng.below(blocked.len() as u32) as usize;
     let found = blocked.get(place).is_some_and(|&o| w.g.take_resource(pos.plus(o), resource));
-    if let Some(Part::Mine(mine)) = w.s.buildings.get_mut(id).map(|b| &mut b.part) {
+    // the miner goes on, in case a priest makes new ore, but the player should know
+    let is_empty = !found && left(w.read(), id) == 0;
+    let Some(b) = w.s.buildings.get_mut(id) else { return found };
+    let was_empty = std::mem::replace(&mut b.cannot_work, is_empty);
+    if let Part::Mine(mine) = &mut b.part {
         mine.found.insert(0, found);
         mine.found.truncate(COUNTED);
+    }
+    if is_empty && !was_empty {
+        let notice = Notice::NoWork { player: b.player, building: id, at: b.pos };
+        w.notify(notice);
     }
     found
 }
 
 /// What is left under the mine.
-pub fn left(w: &World<'_>, id: BuildingId) -> u32 {
+pub fn left(w: Reader<'_>, id: BuildingId) -> u32 {
     let Some(b) = w.s.buildings.get(id) else { return 0 };
     let Some((resource, _)) = b.kind.mined() else { return 0 };
     b.data().blocked_at(b.pos).map(|p| w.g.resource(p)).filter(|r| r.0 == resource).map(|r| r.1 as u32).sum()
