@@ -249,20 +249,32 @@ jobs:
   publish:
     needs: [prepare, linux, windows, macos, android, portmaster]
     # GitHub sometimes has no macOS runner for a long time (the job is then
-    # cancelled): the other platforms are released anyway, macOS comes with
-    # the next version. A failed macOS build still stops the release.
+    # given up, and `needs` reports that as a failure): the other platforms are
+    # released anyway, macOS comes with the next version. A macOS build that
+    # ran and failed still stops the release (first step).
     if: >-
       ${{ always() && needs.prepare.result == 'success' && needs.linux.result == 'success'
       && needs.windows.result == 'success' && needs.android.result == 'success'
-      && needs.portmaster.result == 'success'
-      && (needs.macos.result == 'success' || needs.macos.result == 'cancelled') }}
+      && needs.portmaster.result == 'success' && needs.macos.result != 'skipped' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     env:
       V: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
+      - name: macOS built, or never got a runner
+        if: needs.macos.result != 'success'
+        run: |
+          # a job that never got a runner has no steps; one that ran and failed has
+          steps=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
+            --jq '[.jobs[] | select(.name == "macos") | .steps | length] | add // 0')
+          if [ "$steps" != 0 ]; then
+            echo "the macOS build ran and failed: no release"
+            exit 1
+          fi
+          echo "no macOS runner was free: releasing without macOS"
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
