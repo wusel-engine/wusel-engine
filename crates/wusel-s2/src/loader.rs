@@ -102,6 +102,7 @@ impl State {
         }
         let size = Size { w, h };
         let mut land = S2Ground::flat(size, crate::ground::Surface::MEADOW);
+        land.set_landscape(landscape);
         let mut harbors = Vec::new();
         for p in size.points() {
             let (below, lower_right) = map.terrains(p.x, p.y);

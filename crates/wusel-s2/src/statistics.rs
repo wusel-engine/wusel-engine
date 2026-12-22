@@ -21,7 +21,7 @@ pub enum Stat {
     Inhabitants,
     Merchandise,
     Military,
-    /// Gold coins; counted by the mint (part 2a).
+    /// Gold coins; counted by the mint.
     Gold,
     Productivity,
     /// Beaten enemies (part 2b).

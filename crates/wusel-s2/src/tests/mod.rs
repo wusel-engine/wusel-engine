@@ -13,6 +13,7 @@ mod paths;
 mod quality;
 mod roads;
 mod stock;
+mod trades;
 
 use crate::State;
 use crate::arena::ObjId;
