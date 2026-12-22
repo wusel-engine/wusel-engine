@@ -2,7 +2,7 @@
 //! data; everything is read from the user's installation at runtime.
 //!
 //! The format knowledge comes from JSettlers (MIT License, see
-//! `LICENSE-JSETTLERS`), an open-source remake.
+//! `NOTICE.md`), an open-source remake.
 //!
 //! ```no_run
 //! use std::path::Path;

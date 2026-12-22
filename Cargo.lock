@@ -4614,6 +4614,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-sound"
+version = "0.3.0"
+dependencies = [
+ "cpal",
+ "log",
+ "symphonia",
+ "thiserror 2.0.21",
+ "wusel-formats-s1",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+]
+
+[[package]]
 name = "wusel-stats"
 version = "0.3.0"
 dependencies = [

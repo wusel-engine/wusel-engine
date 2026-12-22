@@ -50,8 +50,8 @@ licence.
 
 `crates/wusel-formats-s2` (readers for the Settlers II files and the tables of what is
 where in them), `crates/wusel-view-s2` (`ground.rs`, `ground.wgsl`, `minimap.rs`, `scene.rs`,
-`view.rs`, `s2look/`), `crates/wusel-ui-s2`, `crates/wusel-s2` and
-`crates/wusel-map/src/formats/s2.rs` are largely ported from
+`view.rs`, `s2look/`), `crates/wusel-ui-s2`, `crates/wusel-s2`,
+`crates/wusel-map/src/formats/s2.rs` and `crates/wusel-sound/src/s2.rs` are largely ported from
 libsiedler2, https://github.com/Return-To-The-Roots/libsiedler2 (commit 62d848dfcfc9), and
 s25client, https://github.com/Return-To-The-Roots/s25client (commit ae98f3f488e6),
 Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org), used here under
@@ -75,8 +75,8 @@ their header. The data files themselves are not part of this repository.
 `crates/wusel-formats-s3` (readers for the Settlers III files, the tables of what is where
 in them and `data/movables*.txt`) and `crates/wusel-view-s3` (`grid.rs`, `minimap.rs`, `s3look.rs`,
 `things.rs`, `ground.wgsl`, `data/building-places.txt`) and `crates/wusel-s3` (the rules, with
-`data/buildings-*.txt`), `crates/wusel-ui-s3` (the pages, their places and pictures) and
-`crates/wusel-map/src/rings.rs` are largely ported from JSettlers,
+`data/buildings-*.txt`), `crates/wusel-ui-s3` (the pages, their places and pictures),
+`crates/wusel-sound/src/s3.rs` and `crates/wusel-map/src/rings.rs` are largely ported from JSettlers,
 https://github.com/paulwedeck/settlers-remake (commit 6ad8c4230a4a). Ported files say so
 in their header.
 

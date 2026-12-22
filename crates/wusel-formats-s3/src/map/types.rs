@@ -1,6 +1,6 @@
 // Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
 // Copyright (c) 2015 - 2018
-// The original is under the MIT License, see LICENSE-JSETTLERS.
+// The original is under the MIT License, see NOTICE.md.
 
 //! What the numbers in map files mean. `None` = unknown to JSettlers, or
 //! known but without a counterpart in its tables (then named in a comment).

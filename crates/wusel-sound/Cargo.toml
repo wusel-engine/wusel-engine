@@ -1,0 +1,15 @@
+[package]
+name = "wusel-sound"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Sound of all games: mixer, music, synthesizers for MIDI, what is heard when"
+
+[dependencies]
+wusel-formats-s1 = { path = "../wusel-formats-s1" }
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
+wusel-formats-s3 = { path = "../wusel-formats-s3" }
+cpal = "0.18.2"
+log.workspace = true
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "id3v2", "id3v1"] }
+thiserror.workspace = true
