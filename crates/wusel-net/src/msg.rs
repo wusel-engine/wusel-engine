@@ -5,7 +5,7 @@ use wusel_match::Order;
 use wusel_match::setup::{Setup, Wish};
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 11;
+pub const PROTOCOL: u32 = 12;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum Msg {

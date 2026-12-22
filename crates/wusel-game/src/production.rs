@@ -96,7 +96,8 @@ impl Game {
             .map(|p| &p.1)
             .filter(|p| p.role == PileRole::Production)
             .collect();
-        let out_full = outs.iter().any(|p| p.amount + p.coming >= 8);
+        let limit = self.numbers().pile as u32;
+        let out_full = outs.iter().any(|p| !p.has_space(limit as u8));
         let ins_ok = piles
             .iter()
             .filter(|p| p.1.role == PileRole::Deliver)
@@ -129,7 +130,7 @@ impl Game {
             }
             house::PRODUCTION => {
                 let sum: u32 = outs.iter().map(|p| (p.amount + p.coming) as u32).sum();
-                if sum >= 8 || !ins_ok {
+                if sum >= limit || !ins_ok {
                     return Next::Wait(31);
                 }
                 let goods: Vec<u8> = outs.iter().map(|p| p.good).collect();
@@ -166,10 +167,11 @@ impl Game {
                             piles.iter().find(|p| p.1.role == PileRole::Production)
                         {
                             let g = pl.good;
+                            let n = self.numbers().output(b.btype);
                             if let Some(pm) = self.entities.pile_mut(p) {
-                                pm.amount += 1;
+                                pm.add(n, limit as u8);
                             }
-                            self.count_produced(owner, g);
+                            self.count_produced(owner, g, n);
                         }
                         return Next::Wait(31);
                     }
@@ -198,7 +200,7 @@ impl Game {
                 };
                 if s == Search::Fish {
                     // 33 % no catch; otherwise one fish is taken at once
-                    if self.rng.percent(33) {
+                    if self.rng.percent(self.numbers().fisher_miss as u32) {
                         return Next::Job(slists.get(2).copied().unwrap_or(outdoor), Some(t));
                     }
                     if let Some(c) = self.fish_cell(t) {
@@ -254,7 +256,8 @@ impl Game {
                             if let Some(pm) = self.entities.pile_mut(pid) {
                                 pm.amount -= 1;
                             }
-                            credits = if k == 0 { 10 } else { 2 };
+                            let n = self.numbers();
+                            credits = if k == 0 { n.meal_favourite } else { n.meal_other } as u16;
                             if lvl >= 2 {
                                 credits += if out_amount < 4 { lvl + 3 } else { lvl } as u16;
                             }
@@ -349,11 +352,16 @@ impl Game {
             .map_or(0, |b| b.history.count_ones() * 100 / 15)
     }
 
-    /// Statistics: a good was produced into a production pile.
-    pub fn count_produced(&mut self, owner: u8, g: u8) {
+    /// Pieces the worker of `building` puts down at once.
+    pub(crate) fn output_of(&self, building: Id) -> u8 {
+        self.entities.building(building).map_or(1, |b| self.numbers().output(b.btype))
+    }
+
+    /// Statistics: `n` pieces of a good were produced into a production pile.
+    pub fn count_produced(&mut self, owner: u8, g: u8, n: u8) {
         if let Some(p) = self.player_mut(owner) {
             if let Some(c) = p.produced.get_mut(g as usize) {
-                *c += 1;
+                *c += n as u32;
             }
         }
     }
@@ -385,7 +393,7 @@ impl Game {
                 }
             }
             house::ANIMALRANCH if b.btype == building::DONKEYRANCH => {
-                if self.rng.percent(25) {
+                if self.rng.percent(self.numbers().donkey_chance as u32) {
                     let flag = at.offset(info.flag.0, info.flag.1);
                     let free = self.world.inside(flag) && self.world.free(flag);
                     if b.counter >= 3 && free {

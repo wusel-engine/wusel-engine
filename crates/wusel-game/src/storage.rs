@@ -36,7 +36,7 @@ impl Game {
             let held = b.piles.iter().copied().find(|&p| {
                 !self.slot_free(p)
                     && self.entities.pile(p).is_some_and(|s| {
-                        s.role == PileRole::Trade && s.good == good && s.amount + s.coming < 8
+                        s.role == PileRole::Trade && s.good == good && s.has_space(self.numbers().pile as u8)
                     })
             });
             let Some(slot) = held.or_else(|| b.piles.iter().copied().find(|&p| self.slot_free(p)))

@@ -51,7 +51,7 @@ pub trait Table {
     fn device_event(&mut self, _id: DeviceId, _event: &DeviceEvent) {}
     /// Once per frame, after the match has moved on. `dt`: seconds since the
     /// last one; `part`: how much of the next tick has passed, 0 to 1.
-    fn frame(&mut self, m: &mut Match, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out>;
+    fn frame(&mut self, m: &Match, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out>;
     fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match);
     /// The match was replaced: a savegame, or news from the host.
     fn reset(&mut self, m: &Match);

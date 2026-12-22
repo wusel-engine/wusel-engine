@@ -14,10 +14,6 @@ use crate::world::flag;
 
 /// Update period of Dark Tribe buildings (the temple: every 31 ticks).
 const UPDATE: u32 = 31;
-/// Mana the player needs before the temple produces anything.
-const TEMPLE_MIN_MANA: u32 = 10;
-/// Damage of the temple's strike.
-const STRIKE_DAMAGE: i32 = 255;
 
 impl Game {
     /// Scheduler entry for Dark Tribe buildings; false = not one of them.
@@ -99,7 +95,7 @@ impl Game {
         let Some(mana) = self.players.get(owner as usize - 1).map(|p| p.mana) else {
             return;
         };
-        if mana < TEMPLE_MIN_MANA {
+        if mana < self.numbers().temple_min_mana as u32 {
             return;
         }
         let need_farmers = self.farmers_needed(owner);
@@ -241,7 +237,7 @@ impl Game {
                 kind: FutureKind::Damage {
                     id: o,
                     uid,
-                    amount: STRIKE_DAMAGE,
+                    amount: self.numbers().strike_damage,
                     by: owner,
                 },
             });

@@ -10,7 +10,6 @@ use wusel_formats::defines::{self, MAP_OBJECT_TYPES};
 pub const RES_STONE: u8 = 0x60;
 pub const RES_WOOD: u8 = 0x70;
 const DECO_TICKS: u32 = 31;
-const TREE_STAGE_UPDATES: u16 = 40;
 
 pub fn object_name(obj: u16) -> &'static str {
     defines::name(MAP_OBJECT_TYPES, obj as i32).unwrap_or("")
@@ -475,7 +474,7 @@ impl Game {
         let mut remove = false;
         match d.stage {
             0..=2 => {
-                if d.timer >= TREE_STAGE_UPDATES {
+                if d.timer as i32 >= self.numbers().tree_stage {
                     d.stage += 1;
                     d.timer = 0;
                     if d.stage == 3 {

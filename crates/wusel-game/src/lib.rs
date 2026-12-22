@@ -22,6 +22,7 @@ pub mod job;
 pub mod magic;
 pub mod military;
 pub mod nature;
+pub mod numbers;
 pub mod orders;
 pub mod path;
 pub mod production;

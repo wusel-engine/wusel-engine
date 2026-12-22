@@ -85,26 +85,15 @@ impl Vehicle {
     }
 }
 
-/// Seats of a ferry; a settler takes one, a wheeled vehicle five (from the
+/// Seats of a ferry a wheeled vehicle takes, a settler takes one (from the
 /// shipped scripts' loads).
-pub const FERRY_CAPACITY: u8 = 15;
 pub const WHEELER_LOAD: u8 = 5;
 /// Boarding distance between a passenger on the shore and the ferry.
 pub const BOARD_DIST: i32 = 6;
 /// A ship can land passengers when walkable land is within this ring.
 pub const LANDING_RING: usize = 5;
-/// Each unit of the ammunition good gives four shots.
-pub const SHOTS_PER_GOOD: u16 = 4;
 /// Ticks between a vehicle's periodic updates (ammunition, repair).
 pub const PERIODIC: u32 = 40;
-/// Ticks per cell (`WalkSteps` default unknown,q5).
-pub fn walk_ticks(t: u8) -> u8 {
-    match t {
-        vt::WARMACHINE => 14,
-        vt::CART => 11,
-        _ => 8,
-    }
-}
 
 /// What a vehicle is doing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -937,7 +926,7 @@ impl Game {
         self.lift_vehicle(id, pos, wheeler);
         self.place_vehicle(id, to, wheeler);
         let tick = self.tick;
-        let ticks = walk_ticks(v.vtype);
+        let ticks = self.numbers().vehicle_step[v.vtype as usize % 6] as u8;
         let e = self.entities.get_mut(id).unwrap();
         e.pos = to;
         let turn = if let Kind::Vehicle(vm) = &mut e.kind {
@@ -1112,8 +1101,9 @@ impl Game {
             return;
         };
         let max_ammo = self.max_ammo(id);
+        let shots = self.numbers().shots_per_good(max_ammo);
         let mut ammo = v.ammo;
-        if ammo + SHOTS_PER_GOOD > max_ammo {
+        if ammo + shots > max_ammo {
             return;
         }
         let piles: Vec<Id> = if is_ship(v.vtype) {
@@ -1150,7 +1140,7 @@ impl Game {
             if !ok {
                 continue;
             }
-            while ammo + SHOTS_PER_GOOD <= max_ammo {
+            while ammo + shots <= max_ammo {
                 let Some(pl) = self.entities.pile_mut(p) else {
                     break;
                 };
@@ -1158,7 +1148,7 @@ impl Game {
                     break;
                 }
                 pl.amount -= 1;
-                ammo += SHOTS_PER_GOOD;
+                ammo += shots;
             }
             self.release_slot_if_empty(p);
         }
@@ -1182,11 +1172,18 @@ impl Game {
         Some(if warship { ship } else { machine }[(w - 8) as usize])
     }
 
+    /// How far a war machine or a warship hits (20).
+    fn vehicle_range(&self, vtype: u8) -> i32 {
+        self.numbers().vehicle_range[vtype as usize % 6]
+    }
+
     /// Full target scan within 31 cells: (target, score, distance).
     fn vehicle_scan(&self, id: Id) -> Option<(Id, u32, i32)> {
         let e = self.entities.get(id)?;
         let (owner, pos) = (e.owner, e.pos);
-        let warship = self.entities.vehicle(id)?.vtype == vt::WARSHIP;
+        let vtype = self.entities.vehicle(id)?.vtype;
+        let warship = vtype == vt::WARSHIP;
+        let range = self.vehicle_range(vtype);
         let sp = Spiral::get();
         let mut best: Option<(Id, u32, i32)> = None;
         for se in &sp.entries[sp.first(1)..=sp.last(31)] {
@@ -1202,7 +1199,7 @@ impl Game {
                 continue;
             };
             let dist = se.ring as i32;
-            let score = p as u32 + if dist <= 20 { 10 } else { 0 };
+            let score = p as u32 + if dist <= range { 10 } else { 0 };
             // release quirk: higher score *or* smaller distance replaces
             if best.is_none_or(|b| score > b.1 || dist < b.2) {
                 best = Some((o, score, dist));
@@ -1216,10 +1213,8 @@ impl Game {
         let Some(e) = self.entities.get(id) else {
             return (0, 0);
         };
-        let warship = self
-            .entities
-            .vehicle(id)
-            .is_some_and(|v| v.vtype == vt::WARSHIP);
+        let vtype = self.entities.vehicle(id).map_or(0, |v| v.vtype);
+        let (warship, range) = (vtype == vt::WARSHIP, self.vehicle_range(vtype));
         if !self.target_alive(t, uid) {
             return (0, 0);
         }
@@ -1227,7 +1222,7 @@ impl Game {
             return (0, 0);
         };
         let d = self.entities.get(t).unwrap().pos.dist(e.pos);
-        (p as u32 + if d <= 20 { 10 } else { 0 }, d)
+        (p as u32 + if d <= range { 10 } else { 0 }, d)
     }
 
     /// Targeting and firing: (hold position, walk goal, wait).
@@ -1249,7 +1244,7 @@ impl Game {
                     .entities
                     .vehicle(target)
                     .is_some_and(|t| t.vtype == vt::WARMACHINE);
-                let range = 20 + wm as i32;
+                let range = self.vehicle_range(v.vtype) + wm as i32;
                 if (1..=range).contains(&d) {
                     if has_ammo && can_fire {
                         self.vehicle_fire(id, target);

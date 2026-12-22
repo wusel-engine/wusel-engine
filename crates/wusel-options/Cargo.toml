@@ -1,0 +1,11 @@
+[package]
+name = "wusel-options"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The options of all games and the presets that hold a value for each"
+
+[dependencies]
+serde_json = "1"
+wusel-share = { path = "../wusel-share" }
+wusel-stats = { path = "../wusel-stats" }

@@ -281,6 +281,7 @@ fn launch_json(l: &Launch) -> Value {
         "tribes": l.tribes,
         "start_resources": l.start_resources,
         "mode": l.mode,
+        "changes": l.changes,
     })
 }
 
@@ -308,6 +309,7 @@ fn launch_from_json(v: &Value, data: &Path) -> Option<Launch> {
         start_resources: get("start_resources").as_u64().map(|n| n as u8),
         mode: get("mode").as_u64().map(|n| n as u8),
         views: Vec::new(),
+        changes: serde_json::from_value(get("changes")).unwrap_or_default(),
     })
 }
 
@@ -600,6 +602,7 @@ mod tests {
             start_resources: Some(3),
             mode: Some(1),
             views: Vec::new(),
+            changes: wusel_match::Changes([("woodcutter.cost.boards".to_owned(), 3)].into()),
         };
         let mut v = launch_json(&l);
         v["map"] = json!(map_ref(&map, Some(&data)));
@@ -607,6 +610,7 @@ mod tests {
         let back = launch_from_json(&v, &data).unwrap();
         assert_eq!(back.map, map);
         assert_eq!(back.tribes, vec![2]);
+        assert_eq!(back.changes, l.changes);
         assert_eq!(back.slots.unwrap()[0].kind, 1);
         assert_eq!((back.difficulty, back.start_resources, back.mode), (1, Some(3), Some(1)));
         std::fs::remove_dir_all(&data).ok();

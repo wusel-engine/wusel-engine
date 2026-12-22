@@ -14,7 +14,7 @@ pub enum Value {
 }
 
 /// Sections (upper-cased) → variables. Later loads override earlier ones.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Config {
     pub sections: HashMap<String, HashMap<String, Value>>,
 }

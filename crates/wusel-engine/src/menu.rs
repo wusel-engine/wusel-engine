@@ -843,6 +843,7 @@ impl Menu {
                 start_resources: None,
                 mode: None,
                 views: Vec::new(),
+                changes: crate::options::numbers(wusel_match::GameId::S4),
             })
         })
     }
@@ -1411,7 +1412,7 @@ impl Menu {
         let name = lobby.name();
         let identity = lobby.transport.identity();
         let mut host = lobby.start(game, texture_set);
-        host.set_options(crate::options::session_rules());
+        host.set_options(crate::options::session_rules(&host.game));
         host.name = name;
         host.identity = identity;
         host.set_room_code(code);

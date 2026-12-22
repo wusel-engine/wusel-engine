@@ -631,6 +631,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
         start_resources: None,
         mode: None,
         views: Vec::new(),
+        changes: options::numbers(wusel_match::GameId::S4),
     };
     if let Ok(d) = std::env::var("WUSEL_DIFFICULTY") {
         l.difficulty = d.parse().unwrap_or(0);
@@ -670,6 +671,7 @@ fn other_match(args: &Args) -> Result<Option<session::Session>> {
         false => std::time::UNIX_EPOCH.elapsed().map_or(1, |d| d.as_nanos() as u64),
     };
     let me = setup.players().first().copied().unwrap_or(1);
+    setup.options = options::rules(&[game]);
     let game = setup.begin(&map, Some(&args.map), &Default::default(), seed).map_err(text)?;
     Ok(Some(session::Session::local(game, me)))
 }
@@ -747,6 +749,11 @@ pub fn launch_game(
     if let Some(m) = l.mode {
         setup.mode = m;
     }
+    // a campaign mission is played with the original numbers
+    let rules = match wusel_match::setup::is_campaign_map(&l.map) {
+        true => rules,
+        false => wusel_match::changed_rules(&rules, &l.changes),
+    };
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
     game.tweaks = options::tweaks();
     Ok((session::Session::local(game.into(), 1), texture_set))
@@ -2516,7 +2523,7 @@ pub fn run() -> Result<()> {
         }
         let end = std::time::Instant::now() + std::time::Duration::from_secs(secs);
         // WUSEL_SOAK=1: place a random building near our start every 3 s
-        let soak = std::env::var_os("WUSEL_SOAK").is_some();
+        let soak = std::env::var_os("WUSEL_SOAK").is_some() && session.running().s4().is_some();
         let mut next_soak = std::time::Instant::now() + std::time::Duration::from_secs(5);
         let mut soak_seed = (std::process::id() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
         // WUSEL_NET_SAVE=<seconds>:<file>: write a network save then (testing)
@@ -2549,21 +2556,21 @@ pub fn run() -> Result<()> {
             if net_save.as_ref().is_some_and(|(t, _)| now >= *t) {
                 let (_, f) = net_save.take().unwrap();
                 if let Some(roster) = session.roster() {
-                    let g = session.game();
+                    let g = session.running();
                     savegame::save_network(&f, session.running(), &session.crew_memory(), 2, &roster)?;
                     println!(
                         "saved {} at tick {} hash {:016x}",
                         f.display(),
-                        g.tick,
+                        g.tick(),
                         g.state_hash()
                     );
                 }
             }
             if save_at.as_ref().is_some_and(|(t, _)| now >= *t) {
                 let (_, f) = save_at.take().unwrap();
-                let g = session.game();
+                let g = session.running();
                 savegame::save(&f, session.running(), &session.crew_memory(), texture_set)?;
-                println!("saved {} at tick {}", f.display(), g.tick);
+                println!("saved {} at tick {}", f.display(), g.tick());
             }
             if soak && now >= next_soak {
                 next_soak = now + std::time::Duration::from_secs(3);
@@ -2571,8 +2578,8 @@ pub fn run() -> Result<()> {
             }
             if now >= next_log {
                 let status = session.status();
-                let g = session.game();
-                println!("tick {} hash {:016x}{status}", g.tick, g.state_hash());
+                let g = session.running();
+                println!("tick {} hash {:016x}{status}", g.tick(), g.state_hash());
                 next_log = now + std::time::Duration::from_secs(5);
             }
             std::thread::sleep(std::time::Duration::from_millis(5));
