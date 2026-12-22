@@ -106,7 +106,7 @@
 //! | Buildings behind the fog | as they were last seen | the same; after loading a savegame as they are now |
 //! | Buildings that cannot stand somewhere | the order does nothing | the nearest place at most three points away, else a sound |
 //! | War machines | exist | not in the rules yet, their buttons say so |
-//! | Recruiting on order, alliances, "+1 minute" | exist | not in the rules yet, their buttons say so |
+//! | "+1 minute" | exists | not in the rules yet, its button says so |
 //! | Statistics after the match | curves | sums; the rules keep no history |
 //!
 //! With [`Options::vanilla`] everything that makes playing easier is off; what

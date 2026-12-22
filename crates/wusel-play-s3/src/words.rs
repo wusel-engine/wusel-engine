@@ -33,6 +33,11 @@ pub enum Word {
     CastFailed,
     DockLost,
     TeamWon,
+    /// `{}`: the other player.
+    AllianceOffered,
+    AllianceMade,
+    AllianceEnded,
+    MachineReady,
     // Why nothing happens
     NoPriest,
     NotInRules,
@@ -40,7 +45,7 @@ pub enum Word {
 }
 
 impl Word {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 23] = [
         Self::Choose,
         Self::Send,
         Self::Back,
@@ -57,6 +62,10 @@ impl Word {
         Self::CastFailed,
         Self::DockLost,
         Self::TeamWon,
+        Self::AllianceOffered,
+        Self::AllianceMade,
+        Self::AllianceEnded,
+        Self::MachineReady,
         Self::NoPriest,
         Self::NotInRules,
         Self::NoRoomHere,
@@ -118,6 +127,30 @@ impl Word {
                 "Das Spiel ist entschieden. Gewonnen:|The match is decided. Won by:|La partita è decisa. Vince:|\
                  Partie gagnée par :|Mecz rozstrzygnięty. Wygrywa:|La partida está decidida. Gana:|\
                  승부가 결정되었습니다. 승자:|勝敗が決まりました。勝者："
+            }
+            AllianceOffered => {
+                "{} bietet Euch ein Bündnis an.|{} offers you an alliance.|\
+                 {} vi offre un'alleanza.|{} vous propose une alliance.|\
+                 {} proponuje sojusz.|{} te ofrece una alianza.|\
+                 {} 님이 동맹을 제안합니다.|{}が同盟を申し出ています。"
+            }
+            AllianceMade => {
+                "Ihr seid jetzt mit {} verbündet.|You are now allied with {}.|\
+                 Ora siete alleati con {}.|Vous êtes maintenant alliés avec {}.|\
+                 Jesteście teraz w sojuszu z {}.|Ahora sois aliados de {}.|\
+                 이제 {} 님과 동맹입니다.|{}と同盟を結びました。"
+            }
+            AllianceEnded => {
+                "{} hat das Bündnis mit Euch beendet.|{} has ended the alliance with you.|\
+                 {} ha rotto l'alleanza con voi.|{} a rompu l'alliance avec vous.|\
+                 {} zrywa sojusz z wami.|{} ha roto la alianza contigo.|\
+                 {} 님이 동맹을 끝냈습니다.|{}が同盟を破棄しました。"
+            }
+            MachineReady => {
+                "Eine Kriegsmaschine ist fertig.|A machine of war is finished.|\
+                 Una macchina da guerra è pronta.|Une machine de guerre est prête.|\
+                 Machina wojenna jest gotowa.|Una máquina de guerra está lista.|\
+                 전쟁 병기가 완성되었습니다.|攻城兵器が完成しました。"
             }
             NoPriest => {
                 "Dafür braucht es einen Priester.|A priest is needed for this.|Serve un sacerdote.|\

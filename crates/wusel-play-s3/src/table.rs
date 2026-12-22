@@ -36,7 +36,7 @@ use wusel_s3::state::State;
 use wusel_sound::ear;
 use wusel_sound::s3::Event as SoundEvent;
 use wusel_ui_s3::art::Art;
-use wusel_ui_s3::game::{Action, Click, Go as How, Hearers, Setting, Spot, Task, Words};
+use wusel_ui_s3::game::{Action, Click, Go as How, Hearers, Setting, Spot, Words};
 use wusel_ui_s3::gpu::Renderer;
 use wusel_ui_s3::look::{Fonts, Size};
 use wusel_ui_s3::pages::{Mode as Aim, Page};
@@ -634,8 +634,7 @@ impl Table {
         if commands.is_empty() {
             let word = match action {
                 Miracle { .. } => Word::NoPriest,
-                CancelPromotion | RecruitAutomatically(_) | SetAlly { .. } | SkipMinute => Word::NotInRules,
-                Set(Setting::Recruit(_), _) | Do(Task::CollectAmmunition) => Word::NotInRules,
+                CancelPromotion | SkipMinute => Word::NotInRules,
                 _ => return,
             };
             return self.refuse(i, word.get(language));

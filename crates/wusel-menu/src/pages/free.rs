@@ -317,7 +317,7 @@ impl Menu {
     }
 
     pub(crate) fn level_name(&self, level: &str) -> String {
-        self.known(&format!("ai-level-{level}"), &[]).unwrap_or_else(|| level.into())
+        self.known(&format!("ai-level-{}", level.replace(' ', "-")), &[]).unwrap_or_else(|| level.into())
     }
 
     /// What somebody plays at place `n`, with the game where there is a choice

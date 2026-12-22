@@ -23,8 +23,9 @@ use wusel_ui_s3::words::Language;
 
 /// Older messages are thrown away.
 const MOST: usize = 100;
-/// An attack is one message, not one for every stroke: until nothing happened
-/// there for so many milliseconds.
+/// An attack on traders is one message, not one for every stroke: until
+/// nothing happened there for so many milliseconds. The rules themselves call
+/// out only the beginning of any other fight.
 const ATTACK: u32 = 30_000;
 /// So far around counts as the same fight.
 const FIGHT: i32 = 30;
@@ -62,6 +63,10 @@ pub enum News {
     Lost,
     Won,
     PlayerLost { name: String },
+    AllianceOffered { name: String },
+    AllianceMade { name: String },
+    AllianceEnded { name: String },
+    MachineReady,
 }
 
 impl News {
@@ -71,6 +76,8 @@ impl News {
         use News::*;
         match self {
             Lost | Won => (Topic::General, 9),
+            AllianceOffered { .. } | AllianceMade { .. } | AllianceEnded { .. } => (Topic::General, 9),
+            MachineReady => (Topic::Battle, 5),
             Attacked | BuildingAttacked | BuildingCaptured | BuildingDestroyed => (Topic::Battle, 9),
             LandLost { .. } | Captured | PlayerLost { .. } => (Topic::Battle, 8),
             ShipAttacked | DonkeyAttacked | ShipLost => (Topic::Trade, 8),
@@ -86,6 +93,7 @@ impl News {
     /// Numbers of the game's own texts, where it has one.
     fn words(&self, language: Language) -> Words {
         let plain = |word: Word| Words::Plain(word.get(language).to_string());
+        let about = |word: Word, name: &str| Words::Plain(word.get(language).replace("{}", name));
         let number = match self {
             News::Attacked => 194,
             News::BuildingAttacked => 195,
@@ -128,6 +136,10 @@ impl News {
             News::DockLost => return plain(Word::DockLost),
             News::NewPriest => return plain(Word::NewPriest),
             News::CastFailed => return plain(Word::CastFailed),
+            News::MachineReady => return plain(Word::MachineReady),
+            News::AllianceOffered { name } => return about(Word::AllianceOffered, name),
+            News::AllianceMade { name } => return about(Word::AllianceMade, name),
+            News::AllianceEnded { name } => return about(Word::AllianceEnded, name),
             News::Lost => 275,
             News::Won => 277,
             News::PlayerLost { name } => return Words::Game(276, vec![name.clone()]),
@@ -157,7 +169,7 @@ pub struct Letters {
     next: u32,
     /// For the words of [`Self::messages`].
     pub language: Option<Language>,
-    /// Place and time of the last stroke of each fight.
+    /// Place and time of the last stroke of each attack on traders.
     fights: Vec<(Pos, u32)>,
     empty: Vec<Empty>,
     /// When was looked last.
@@ -229,7 +241,7 @@ impl Letters {
         }
     }
 
-    /// Whether this is a fight nobody was told about yet.
+    /// Whether this is an attack on traders nobody was told about yet.
     fn is_new_fight(&mut self, now: u32, at: Pos) -> bool {
         self.fights.retain(|f| now.saturating_sub(f.1) < ATTACK);
         match self.fights.iter_mut().find(|f| f.0.distance(at) <= FIGHT) {
@@ -248,11 +260,9 @@ impl Letters {
     pub fn take(&mut self, state: &State, me: u8, names: &[String], notice: &Notice) -> bool {
         let now = state.now;
         let allies = |a: u8, b: u8| state.read().is_some_and(|r| r.same_team(a, b));
+        let name = |player: u8| names.get(player as usize).cloned().unwrap_or_default();
         let (news, at) = match *notice {
             Notice::Attacked { player, at, .. } if player == me => {
-                if !self.is_new_fight(now, at) {
-                    return false;
-                }
                 let is_building = state.read().is_some_and(|r| {
                     wusel_s3::geo::rings(at, 0, 2).any(|p| r.building_at(p).is_some())
                 });
@@ -288,9 +298,12 @@ impl Letters {
             Notice::PlayerWon { player } if player == me => (News::Won, None),
             Notice::PlayerLost { player } if player == me => (News::Lost, None),
             Notice::PlayerLost { player } => {
-                let name = names.get(player as usize).cloned().unwrap_or_default();
-                (News::PlayerLost { name }, None)
+                (News::PlayerLost { name: name(player) }, None)
             }
+            Notice::AllianceOffered { player, by } if player == me => (News::AllianceOffered { name: name(by) }, None),
+            Notice::AllianceMade { player, with } if player == me => (News::AllianceMade { name: name(with) }, None),
+            Notice::AllianceEnded { player, by } if player == me => (News::AllianceEnded { name: name(by) }, None),
+            Notice::MachineFinished { player, at, .. } if player == me => (News::MachineReady, Some(at)),
             _ => return false,
         };
         self.write(now, news, at);

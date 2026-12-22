@@ -103,7 +103,7 @@ fn an_older_state() {
 #[test]
 fn memory() {
     let options = Options::recommended();
-    let Some(mut desk) = desk(settlement(1, 60), &[Some(0), Some(1)], options.clone(), (1600, 450)) else { return };
+    let Some(mut desk) = desk(settlement(0, 60), &[Some(0), Some(1)], options.clone(), (1600, 450)) else { return };
     let mut builders = trial::Builders::default();
     builders.is_war = true;
     let letters = |desk: &Desk, player: usize| desk.table.shared().desks[player].letters.list().to_vec();

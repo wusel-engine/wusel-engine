@@ -187,7 +187,7 @@ pub struct View {
     by_node: ByNode,
     window: Window,
     /// The visible rows, and how many pictures there are up to the end of each.
-    rows: Vec<(i32, u32)>,
+    row_ends: Vec<(i32, u32)>,
 }
 
 /// Another game's land and things in the same picture. This one's rows are painted between
@@ -250,7 +250,7 @@ impl View {
             parts: Parts::default(),
             by_node: ByNode::default(),
             window: Window { x: 0, y: 0, columns: 0, rows: 0 },
-            rows: Vec::new(),
+            row_ends: Vec::new(),
         })
     }
 
@@ -321,7 +321,7 @@ impl View {
         let window = lens.window(land, [REACH_SIDE, REACH_DOWN, REACH_UP]);
         // Whoever is between two rows is drawn after the upper one.
         let mut later: Vec<(usize, [f32; 2])> = Vec::new();
-        self.rows.clear();
+        self.row_ends.clear();
         for y in window.y..window.y + window.rows as i32 {
             for x in window.x..window.x + window.columns as i32 {
                 self.node(&canvas, x, y, &mut later);
@@ -329,7 +329,7 @@ impl View {
             for (thing, place) in later.drain(..) {
                 self.thing(&canvas, thing, place);
             }
-            self.rows.push((y, self.sprites.len() as u32));
+            self.row_ends.push((y, self.sprites.len() as u32));
         }
         for mark in &scene.marks {
             for (x, y) in window.copies(land, mark.x, mark.y).filter(|&(x, y)| land.holds(x, y)) {
@@ -361,7 +361,7 @@ impl View {
         self.ground.draw(pass, &self.window, true);
         let (mut done, mut last) = (0, None);
         // (rows without pictures of their own cost no switch)
-        for &(row, end) in self.rows.iter().filter(|r| r.1 > 0) {
+        for &(row, end) in self.row_ends.iter().filter(|r| r.1 > 0) {
             if end > done {
                 other.things(pass, last, Some(row));
                 self.sprites.draw(pass, done..end);

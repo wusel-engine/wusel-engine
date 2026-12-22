@@ -27,9 +27,12 @@ pub fn title(about: &About) -> String {
 
 pub fn level(name: &str) -> String {
     match name {
+        "beginner" => tr!("ai-level-beginner"),
+        "very easy" => tr!("ai-level-very-easy"),
         "easy" => tr!("ai-level-easy"),
         "normal" => tr!("ai-level-normal"),
         "hard" => tr!("ai-level-hard"),
+        "very hard" => tr!("ai-level-very-hard"),
         own => own.to_owned(),
     }
 }

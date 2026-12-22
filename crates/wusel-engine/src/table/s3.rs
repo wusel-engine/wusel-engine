@@ -55,7 +55,7 @@ pub(super) fn open(
     let folder = files::folder(GameId::S3).context("the files of Settlers III are missing")?;
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let people = |s: &Seat| s3::Seat { player: s.player.map(|p| p - 1), name: s.name.clone() };
-    s3::Table::new(gpu, format, &folder, state, who, seats.iter().map(people).collect(), options())
+    s3::Table::new(gpu, format, &folder, state, who, seats.iter().map(people).collect(), options(state.options.treaties))
 }
 
 impl Land for s3::Table {
@@ -314,11 +314,13 @@ fn language() -> Language {
     }
 }
 
-/// What the active preset says about the picture and the interface.
-fn options() -> s3::Options {
+/// What the active preset says about the picture and the interface. `treaties`:
+/// the match lets people make alliances.
+fn options(treaties: bool) -> s3::Options {
     let free = on("free_zoom");
+    let ui = if on("window_comfort") { wusel_ui_s3::Options::plus() } else { wusel_ui_s3::Options::vanilla() };
     s3::Options {
-        ui: if on("window_comfort") { wusel_ui_s3::Options::plus() } else { wusel_ui_s3::Options::vanilla() },
+        ui: wusel_ui_s3::Options { diplomacy: treaties, ..ui },
         language: language(),
         zoom: if free { (0.25, 4.0) } else { (1.0, 1.0) },
         free_zoom: free,

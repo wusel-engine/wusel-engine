@@ -263,7 +263,7 @@ fn buttons_do_what_they_say() {
     let convert = |from, to, count| Action::Convert { from, to, count };
     let kind = |kind, reach| Action::SelectKind { kind, reach };
     let work = |work| Action::SetWork { building: 7, work };
-    let make = |product| Action::Make { building: 7, product };
+    let make = |product, on| Action::Make { building: 7, product, on };
     let table: Vec<(&str, Vec<(&str, Action)>)> = vec![
         ("workshop", vec![("Text 85", work(Work::Stopped)), ("Text 86", work(Work::Normal))]),
         ("site", vec![
@@ -299,8 +299,8 @@ fn buttons_do_what_they_say() {
             ("Text 155", trade(UNLIMITED)),
             ("Text 154", trade(0)),
         ]),
-        ("shipyard", vec![("Text 161", make(None)), ("Text 167", make(Some(Product::TradeShip))), ("Text 168", make(Some(Product::TransportShip)))]),
-        ("hall", vec![("Text 161", make(None)), ("Text 165", make(Some(Product::Ammunition))), ("Text 162", make(Some(Product::Machine)))]),
+        ("shipyard", vec![("Text 161", make(Product::TransportShip, false)), ("Text 167", make(Product::TradeShip, true)), ("Text 168", make(Product::TransportShip, true))]),
+        ("hall", vec![("Text 161", make(Product::Machine, false)), ("Text 165", make(Product::Ammunition, true)), ("Text 162", make(Product::Machine, true))]),
         ("transport", vec![
             ("Text 98", Action::SetStored { store: None, good: Good::Plank, on: false }),
             ("Text 97", Action::SetStored { store: None, good: Good::Plank, on: true }),

@@ -117,6 +117,7 @@ their header. The data files themselves are not part of this repository.
 in them and `data/movables*.txt`) and `crates/wusel-view-s3` (`grid.rs`, `minimap.rs`, `s3look.rs`,
 `things.rs`, `ground.wgsl`, `data/building-places.txt`) and `crates/wusel-s3` (the rules, with
 `data/buildings-*.txt`), `crates/wusel-ui-s3` (the pages, their places and pictures),
+`crates/wusel-ai-s3` (its computer player), `crates/wusel-ai/src/s3/places.rs`,
 `crates/wusel-sound/src/s3.rs` and `crates/wusel-map/src/rings.rs` are largely ported from JSettlers,
 https://github.com/paulwedeck/settlers-remake (commit 6ad8c4230a4a). Ported files say so
 in their header.

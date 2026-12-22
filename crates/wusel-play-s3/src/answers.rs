@@ -244,6 +244,7 @@ impl<'a> Answers<'a> {
                 });
                 ui::Inside::Shipyard(ui::Shipyard { has_dock: yard.dock.is_some(), making })
             }
+            Part::MachineHall(hall) => ui::Inside::Machines { machine: hall.machine, ammo: hall.ammunition },
             _ => ui::Inside::Plain,
         }
     }
@@ -354,7 +355,7 @@ impl ui::Game for Answers<'_> {
                 gone: p.lost || who.gone,
                 hears: self.own.marked >> (i as u32 % 32) & 1 != 0,
                 ally: self.is_ally(i as u8),
-                offers: false,
+                offers: self.reader().is_some_and(|r| r.offers_alliance(i as u8, self.me_or_first())),
             }
         })
         .collect()
@@ -459,8 +460,8 @@ impl ui::Game for Answers<'_> {
             promoting: None,
             promotion: mana.promotion_price(self.state.numbers()).map_or(0, |price| percent(mana.amount, price)),
             weapons: Arm::ALL.map(|a| self.stock(a.weapon()).min(999) as u16),
-            ordered: [0; 3],
-            automatic: true,
+            ordered: names::ARMS.map(|a| player.recruits.ordered[a as usize]),
+            automatic: player.recruits.automatic,
             free: free as u32,
         }
     }

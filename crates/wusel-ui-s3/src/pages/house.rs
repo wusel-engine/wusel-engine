@@ -160,7 +160,7 @@ fn products(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, choices: [Choice; 2], can: b
     for (i, (pics, on, tip, product)) in choices.into_iter().enumerate() {
         let i = i as i32;
         let at = if cx.small { rect(50 * i, 0, 48, 32) } else { rect(0, 34 * i, 48, 32) };
-        let act = Act::Game(Action::Make { building: h.id, product: (!on).then_some(product) });
+        let act = Act::Game(Action::Make { building: h.id, product, on: !on });
         let pic = cx.pic(if on { pics.active } else { pics.normal });
         g.add(button(at, pic, cx.t(if on { 161 } else { tip }), act).off_if(!can));
     }

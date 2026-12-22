@@ -94,13 +94,26 @@ impl Desk<'_> {
                 }
                 _ => Vec::new(),
             },
-            Action::Make { building, product } => {
-                let ship = match product {
-                    Some(Product::TransportShip) => MovableKind::Ferry,
-                    Some(Product::TradeShip) => MovableKind::CargoShip,
-                    _ => return Vec::new(),
-                };
-                one(Command::OrderShip { building: building_id(*building), ship })
+            Action::Make { building, product, on } => {
+                let building = building_id(*building);
+                let ship = |ship| if *on { one(Command::OrderShip { building, ship }) } else { Vec::new() };
+                let hall = || self.state.buildings.get(building).and_then(|b| b.machine_hall());
+                match product {
+                    Product::TransportShip => ship(MovableKind::Ferry),
+                    Product::TradeShip => ship(MovableKind::CargoShip),
+                    Product::Machine => hall().map_or(Vec::new(), |h| {
+                        one(Command::SetHall { building, machine: *on, ammunition: h.ammunition })
+                    }),
+                    Product::Ammunition => hall().map_or(Vec::new(), |h| {
+                        one(Command::SetHall { building, machine: h.machine, ammunition: *on })
+                    }),
+                }
+            }
+            Action::RecruitAutomatically(on) => one(Command::SetRecruiting { automatic: *on }),
+            // Whoever offers a second time takes the offer back.
+            Action::SetAlly { player, on } => {
+                let offered = self.state.read().is_some_and(|r| r.offers_alliance(self.player, *player));
+                one(Command::SetAlly { player: *player, on: *on && !offered })
             }
             Action::PlaceDock { building, .. } => {
                 at.map_or(Vec::new(), |at| one(Command::SetDock { building: building_id(*building), at }))
@@ -112,8 +125,7 @@ impl Desk<'_> {
             Action::Do(task) => self.task(*task),
             Action::Unload(id) => one(Command::Unload { ferries: vec![MovableId(*id as u32)] }),
             Action::Set(setting, value) => self.set(*setting, *value),
-            // The rules do not have these: alliances in a running match,
-            // machines of war, soldiers one by one, minutes to skip.
+            // The rules have no minutes to skip, and promote at once.
             _ => Vec::new(),
         }
     }
@@ -211,7 +223,7 @@ impl Desk<'_> {
             Task::FindResources => of(MovableKind::Geologist),
             Task::StealGoods => of(MovableKind::Thief),
             Task::HoldPosition => vec![Command::Halt { movables }],
-            Task::CollectAmmunition => Vec::new(),
+            Task::CollectAmmunition => vec![Command::LoadMachines { movables }],
         }
     }
 
@@ -231,6 +243,7 @@ impl Desk<'_> {
                 Some(good) => Command::OrderGoods { at, good, amount: value as u32 },
                 None => return Vec::new(),
             },
+            Setting::Recruit(arm) => Command::OrderSoldiers { arm: names::arm(arm), count: value.min(99) as u8 },
             Setting::Carriers => limit(MovableKind::Bearer),
             Setting::Diggers => limit(MovableKind::Digger),
             Setting::Builders => limit(MovableKind::Bricklayer),

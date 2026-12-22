@@ -271,11 +271,10 @@ impl Demo {
                     h.work = *work;
                 }
             }
-            Action::Make { product, .. } => match self.info().map(|h| &mut h.inside) {
-                Some(Inside::Shipyard(y)) => y.making = *product,
-                Some(Inside::Machines { machine, ammo }) => {
-                    (*machine, *ammo) = (*product == Some(Product::Machine), *product == Some(Product::Ammunition));
-                }
+            Action::Make { product, on, .. } => match self.info().map(|h| &mut h.inside) {
+                Some(Inside::Shipyard(y)) => y.making = on.then_some(*product),
+                Some(Inside::Machines { machine, .. }) if *product == Product::Machine => *machine = *on,
+                Some(Inside::Machines { ammo, .. }) => *ammo = *on,
                 _ => {}
             },
             Action::Promote(arm) => self.army.promoting = Some(*arm),

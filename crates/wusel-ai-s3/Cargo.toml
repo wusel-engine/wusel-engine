@@ -1,0 +1,16 @@
+[package]
+name = "wusel-ai-s3"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Computer players for The Settlers III"
+
+[dependencies]
+bincode = "1"
+serde = { version = "1", features = ["derive"] }
+wusel-ai = { path = "../wusel-ai" }
+wusel-match = { path = "../wusel-match" }
+wusel-s3 = { path = "../wusel-s3" }
+
+[dev-dependencies]
+wusel-formats-s3 = { path = "../wusel-formats-s3" }

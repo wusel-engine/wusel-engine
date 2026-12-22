@@ -26,6 +26,7 @@ use wusel_ui::{
 /// work, and the player's own ones can be chosen.
 pub fn install() {
     play::install();
+    wusel_ai_s3::register();
     let (good, damaged) = store().all();
     for k in good {
         register(k.recipe);

@@ -524,7 +524,8 @@ pub enum Action {
     CancelPromotion,
     RecruitAutomatically(bool),
     Miracle { miracle: Miracle, at: Spot },
-    Make { building: Id, product: Option<Product> },
+    /// `on`: begin with it, otherwise stop it.
+    Make { building: Id, product: Product, on: bool },
     PlaceDock { building: Id, at: Spot },
     /// `number`: 0 to 2 on the way, 3 the end of the route.
     SetTradePlace { building: Id, number: u8, at: Spot },
