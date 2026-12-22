@@ -66,6 +66,13 @@ pub struct Request {
     pub(super) home: Option<PartitionId>,
 }
 
+impl Request {
+    /// Everything it asked for has come.
+    fn is_finished(&self) -> bool {
+        self.stock.is_none() && self.coming == 0 && self.missing == Some(0)
+    }
+}
+
 /// The waiting requests for one good in a partition.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Queues {
@@ -238,9 +245,18 @@ impl World<'_> {
         let NewRequest { at, good, building, kind, priority, amount, stock } = request;
         let home = self.partition_at(at);
         let e = &mut self.s.economy;
-        let request =
-            Request { at, good, building, kind, priority, missing: amount, coming: 0, used: 0, stock, home: Some(home) };
-        let key = e.requests.add(request);
+        let key = e.requests.add(Request {
+            at,
+            good,
+            building,
+            kind,
+            priority,
+            missing: amount,
+            coming: 0,
+            used: 0,
+            stock,
+            home: Some(home),
+        });
         if let Some(partition) = e.partitions.get_mut(home) {
             let list = partition.requests[good.index()].list(priority, kind);
             // as in JSettlers: everything but the usual priority jumps the queue
@@ -375,6 +391,7 @@ impl World<'_> {
         None
     }
 
+    /// The first request in a queue that takes one more good.
     fn next_in_queue(&mut self, home: PartitionId, good: Good, list: usize, group: usize) -> Option<Key> {
         let partition = self.s.economy.partitions.get(home)?;
         let queues = &partition.requests[good.index()];
@@ -384,29 +401,34 @@ impl World<'_> {
         {
             return None;
         }
-        for _ in 0..queues.lists[list].len() {
-            let key = *self.s.economy.partitions.get(home)?.requests[good.index()].lists[list].front()?;
-            let request = self.s.economy.requests.get(key).copied();
-            let finished = request.is_none_or(|r| r.stock.is_none() && r.coming == 0 && r.missing == Some(0));
-            let takes_more = request.is_some_and(|r| self.takes_more(&r));
-            let again_and_again = request.is_some_and(|r| r.missing.is_none());
-            let e = &mut self.s.economy;
-            let queue = &mut e.partitions.get_mut(home)?.requests[good.index()].lists[list];
-            if finished {
-                queue.pop_front();
+        let e = &self.s.economy;
+        let (mut finished, mut passed, mut found) = (Vec::new(), 0, None);
+        for &key in &queues.lists[list] {
+            let Some(r) = e.requests.get(key).filter(|r| !r.is_finished()) else {
+                finished.push(key);
+                continue;
+            };
+            if self.takes_more(r) {
+                found = Some(key);
+                // who always wants more goes to the back, too
+                passed += r.missing.is_none() as usize;
+                break;
+            }
+            passed += 1;
+        }
+        let e = &mut self.s.economy;
+        let queue = &mut e.partitions.get_mut(home)?.requests[good.index()].lists[list];
+        if !finished.is_empty() {
+            queue.retain(|k| !finished.contains(k));
+            for key in finished {
                 if let Some(r) = e.requests.get_mut(key) {
                     r.home = None;
                 }
-                continue;
-            }
-            if !takes_more || again_and_again {
-                queue.rotate_left(1);
-            }
-            if takes_more {
-                return Some(key);
             }
         }
-        None
+        // those that take nothing now wait behind the others
+        queue.rotate_left(passed);
+        found
     }
 }
 
