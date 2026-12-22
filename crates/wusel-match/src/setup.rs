@@ -731,7 +731,10 @@ impl Setup {
             Some((campaign, mission)) if self.campaign => {
                 wusel_s2::campaign::start_with(map, s2_mission(campaign, mission)?, settings.options, seed)
             }
-            _ => wusel_s2::State::from_map(map, &players, settings),
+            _ => {
+                let changes = self.changes_for(GameId::S2).cloned().unwrap_or_default();
+                wusel_s2::State::from_map_with(map, &players, settings, &changes)
+            }
         };
         let game = game.map_err(|e| e.to_string())?;
         let mut m = Match::from(game);
@@ -751,6 +754,7 @@ impl Setup {
         let mut setup = load::Setup::of_map(map).map_err(|e| e.to_string())?;
         options::apply_s3(&self.options, &mut setup.options);
         (setup.seed, setup.mission) = (seed, self.campaign);
+        setup.numbers = self.changes_for(GameId::S3).cloned().unwrap_or_default();
         if !self.campaign {
             setup.seats = (0..self.places.len()).map(seat).collect();
             setup.start_goods = Some(match self.goods {

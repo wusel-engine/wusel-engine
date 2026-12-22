@@ -14,6 +14,7 @@ pub mod ai;
 pub mod files;
 pub mod options;
 pub mod setup;
+pub mod stats;
 
 use ai::{Cheat, Computer};
 use serde::{Deserialize, Serialize};
@@ -268,13 +269,19 @@ impl From<Game> for Match {
 
 impl From<S2> for Match {
     fn from(g: S2) -> Match {
-        Part::S2(Box::new(g)).into()
+        let changes = g.numbers().changes().clone();
+        let mut m: Match = Part::S2(Box::new(g)).into();
+        m.note_changes(GameId::S2, changes);
+        m
     }
 }
 
 impl From<S3> for Match {
     fn from(g: S3) -> Match {
-        Part::S3(Box::new(g)).into()
+        let changes = g.numbers().changes().clone();
+        let mut m: Match = Part::S3(Box::new(g)).into();
+        m.note_changes(GameId::S3, changes);
+        m
     }
 }
 
@@ -661,11 +668,22 @@ impl Match {
         self.computers.truncate(usize::from(self.players()));
         self.changes = extras.changes;
         self.changes.retain(|_, c| !c.is_empty());
-        let changes = self.changes(GameId::S4).clone();
-        if let Part::S4(g) = &mut self.part {
-            let rules = g.rules();
-            if rules.changes != changes {
-                g.rebuild_derived(changed_rules(&rules, &changes));
+        match &mut self.part {
+            Part::S4(g) => {
+                let (rules, usual) = (g.rules(), Changes::default());
+                let changes = self.changes.get(&GameId::S4).unwrap_or(&usual);
+                if rules.changes != *changes {
+                    g.rebuild_derived(changed_rules(&rules, changes));
+                }
+            }
+            // these states know their changes themselves
+            Part::S2(g) => {
+                let changes = g.numbers().changes().clone();
+                self.note_changes(GameId::S2, changes);
+            }
+            Part::S3(g) => {
+                let changes = g.numbers().changes().clone();
+                self.note_changes(GameId::S3, changes);
             }
         }
     }
