@@ -12,6 +12,7 @@ use wusel_s2::commands::Command;
 use wusel_s2::data::{BuildingType, Nation};
 use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::ground::{Land, S2Ground, Surface};
+use wusel_s2::notes::Note;
 use wusel_s2::settings::{PlayerSetup, Settings};
 
 const HQS: [Pt; 2] = [Pt { x: 16, y: 16 }, Pt { x: 48, y: 16 }];
@@ -103,6 +104,8 @@ fn it_plays_with_orders_like_people() {
     let (mut crew, mut orders) = (Crew::default(), Vec::new());
     run(&mut m, &mut crew, &mut orders, 40);
     assert_eq!((sites(&m, 1), sites(&m, 2)), (0, 1), "the second one is ordered, but not there yet");
+    let roads = |m: &Match, after| m.s2_news(after).filter(|n| matches!(n, Note::RoadBuilt { player: 1, .. })).count();
+    assert_eq!((roads(&m, 0), roads(&m, 21), roads(&m, 40)), (1, 0, 0), "whoever asks learns what has happened since");
 
     // a savegame: the choice is in the match, the memory beside it
     let (state, memory) = (m.to_bytes(), crew.to_bytes());
@@ -114,6 +117,8 @@ fn it_plays_with_orders_like_people() {
     run(&mut again, &mut its_crew, &mut Vec::new(), 100);
     run(&mut m, &mut crew, &mut orders, 100);
     assert_eq!((sites(&m, 2), sites(&again, 2)), (3, 3), "the order that waited is not lost");
+    run(&mut m, &mut crew, &mut orders, wusel_match::NEWS_TICKS);
+    assert_eq!(roads(&m, 0), 0, "and forgets it again");
 }
 
 #[test]

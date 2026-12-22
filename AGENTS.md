@@ -22,6 +22,7 @@ game from the player's own installation.
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing |
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Settlers IV: `wusel_game::save_layout` |
 | `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
+| `crates/wusel-sound` | Sound of all games: mixer, music (MIDI, CD tracks, MP3), which action makes which sound when |
 | `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
 | `crates/wusel-ui` | Widgets, layout, focus and themes for every screen outside a match: controller, touch and mouse, one to twelve people. A look of the menus is a `Skin` |
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
@@ -125,6 +126,8 @@ Replays need nothing of it.
    `wusel_match::ai`: `Ai` (its `About`: id, name, author, **the tribes it can
    play**, its levels) and `Brain` (`think(&Match) -> Vec<Order>`, called after
    every tick).
+   What has happened is in `Match::s2_news(after)` and `s3_news(after)`: ask with
+   the last tick you have seen.
 2. Register it with `ai::register` where the program starts.
 
 The lobby then offers it for every place whose tribe it can play, at every

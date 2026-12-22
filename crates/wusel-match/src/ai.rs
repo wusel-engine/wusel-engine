@@ -97,7 +97,8 @@ impl About {
 pub struct Seat {
     pub player: u8,
     pub level: u8,
-    /// Different for every seat of a match, the same when it is started again.
+    /// Different for every match and seat, the same when a match is started
+    /// again or loaded.
     pub seed: u64,
 }
 
@@ -114,7 +115,8 @@ pub trait Ai: Send + Sync {
 pub trait Brain: Send {
     /// Called after every tick, 14 to 20 times a second: spread out what takes
     /// long. The orders count as the player's own; the rules check them as
-    /// they check everybody's.
+    /// they check everybody's. What has happened: [`Match::s2_news`],
+    /// [`Match::s3_news`].
     fn think(&mut self, m: &Match) -> Vec<Order>;
 
     /// What it wants to find again when a savegame is loaded. It has to do
@@ -203,6 +205,8 @@ struct Kept {
     memories: BTreeMap<u8, (Computer, Vec<u8>)>,
     /// The orders of the last tick, which have not run yet.
     orders: Vec<(u8, Order)>,
+    /// Of the match, from its state when the first of them sat down.
+    seed: Option<u64>,
 }
 
 impl Crew {
@@ -232,7 +236,9 @@ impl Crew {
 
     fn sit_down(&mut self, player: u8, computer: &Computer, m: &Match) -> Box<dyn Brain> {
         let memory = self.kept.memories.remove(&player).filter(|(of, _)| of == computer).map(|(_, bytes)| bytes);
-        let seat = Seat { player, level: computer.level, seed: 0x9e37_79b9_7f4a_7c15 * (u64::from(player) + 1) };
+        let of_match = *self.kept.seed.get_or_insert_with(|| m.state_hash());
+        let seed = (of_match ^ u64::from(player)).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        let seat = Seat { player, level: computer.level, seed };
         if let Some(ai) = get(&computer.ai) {
             return ai.begin(seat, m, memory.as_deref());
         }
