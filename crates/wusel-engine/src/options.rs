@@ -581,6 +581,13 @@ pub fn tweaks() -> wusel_game::game::Tweaks {
     }
 }
 
+/// The changed numbers of a game's buildings and units a new match begins
+/// with, from the active preset: single player and the set-up of a lobby ask
+/// here. (No preset has any yet.)
+pub fn numbers(_game: wusel_match::GameId) -> wusel_match::Changes {
+    wusel_match::Changes::default()
+}
+
 /// The values of the `Scope::Rule` options a host sends with the session
 /// start (those of its effective preset).
 pub fn session_rules() -> Vec<(String, i32)> {

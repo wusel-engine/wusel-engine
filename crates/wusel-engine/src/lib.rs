@@ -631,6 +631,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
         start_resources: None,
         mode: None,
         views: Vec::new(),
+        changes: options::numbers(wusel_match::GameId::S4),
     };
     if let Ok(d) = std::env::var("WUSEL_DIFFICULTY") {
         l.difficulty = d.parse().unwrap_or(0);
@@ -747,6 +748,11 @@ pub fn launch_game(
     if let Some(m) = l.mode {
         setup.mode = m;
     }
+    // a campaign mission is played with the original numbers
+    let rules = match wusel_match::setup::is_campaign_map(&l.map) {
+        true => rules,
+        false => wusel_match::changed_rules(&rules, &l.changes),
+    };
     let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
     game.tweaks = options::tweaks();
     Ok((session::Session::local(game.into(), 1), texture_set))
