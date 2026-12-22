@@ -177,9 +177,15 @@ pub(crate) fn send_to_healer(w: &mut World<'_>, id: MovableId, place: Pos) {
     }
 }
 
-/// Whether a unit is on the way to where it was sent.
+/// Soldiers, priests and specialists; donkeys are none.
+pub(crate) fn is_unit(m: &Movable) -> bool {
+    matches!(m.job, Job::Unit(_))
+}
+
+/// Whether a unit still has something to do that the player ordered.
 pub(crate) fn has_order(m: &Movable) -> bool {
-    matches!(&m.job, Job::Unit(u) if u.order.is_some() || u.goes_to.is_some() || u.soldier.forced.is_some())
+    let Job::Unit(u) = &m.job else { return false };
+    u.order.is_some() || u.goes_to.is_some() || u.soldier.has_order() || u.mage.has_order() || u.work.has_order()
 }
 
 /// On the way to a healer who called. Any other order ends this.

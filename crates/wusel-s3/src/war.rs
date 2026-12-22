@@ -19,7 +19,7 @@ use crate::geo::{Dir, Pos, rings};
 use crate::kinds::{Arm, Good, HEALTH_UNIT, MovableKind, People};
 use crate::magic::Influence;
 use crate::movable::route::Route;
-use crate::movable::{Job, Movable, soldier, units};
+use crate::movable::{Movable, cargo, soldier, units};
 use crate::notify::Notice;
 use crate::objects::Effect;
 use crate::state::World;
@@ -85,8 +85,6 @@ pub struct War {
     pub(crate) towers: Vec<(Pos, BuildingId)>,
     /// Bowmen on towers and the places they look out from.
     pub(crate) lookouts: Vec<(Pos, MovableId)>,
-    /// The team that is left.
-    pub winner: Option<u8>,
     /// Long ways of armies.
     pub(crate) routes: Slots<Route>,
 }
@@ -130,8 +128,7 @@ impl World<'_> {
 
     /// Whether this is somebody soldiers attack.
     pub fn is_target(&self, m: &Movable) -> bool {
-        // JSettlers' donkeys can be robbed while they trade; ships never
-        m.visible && m.kind.is_attackable() && matches!(m.job, Job::Unit(_))
+        m.visible && m.is_attackable()
     }
 
     fn enemy_at(&self, p: Pos, player: u8) -> Option<&Movable> {
@@ -263,6 +260,10 @@ impl World<'_> {
     }
 
     pub(crate) fn hit_movable(&mut self, id: MovableId, hit: Hit) {
+        if self.s.movables.get(id).is_some_and(|m| m.transport().is_some()) {
+            cargo::rob(self, id);
+            return;
+        }
         let now = self.s.now;
         let team = self.s.players.get(hit.player as usize).map_or(0, |p| p.team);
         let Some(m) = self.s.movables.get_mut(id) else { return };

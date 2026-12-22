@@ -209,7 +209,12 @@ impl MovableKind {
     }
 
     pub fn is_controllable(self) -> bool {
-        !self.needs_own_ground() && self != Self::CargoShip
+        !self.needs_own_ground()
+    }
+
+    /// Fetches goods from market places or harbours.
+    pub fn is_trader(self) -> bool {
+        matches!(self, Self::Donkey | Self::WhiteflaggedDonkey | Self::CargoShip)
     }
 
     pub fn is_ship(self) -> bool {
@@ -218,7 +223,7 @@ impl MovableKind {
 
     /// Soldiers and specialists may be hit; workers and ships not.
     pub fn is_attackable(self) -> bool {
-        self.is_controllable() && self != Self::Ferry
+        self.is_controllable() && !self.is_ship()
     }
 
     /// The tool a carrier needs to take up this work.
@@ -612,6 +617,7 @@ mod tests {
         assert_eq!(MovableKind::Pikeman3.level(), 2);
         assert_eq!(MovableKind::soldier(Arm::Bowman, 1), MovableKind::Bowman2);
         assert!(MovableKind::Alchemist.needs_own_ground() && !MovableKind::Thief.needs_own_ground());
-        assert!(!MovableKind::CargoShip.is_controllable() && MovableKind::Ferry.is_controllable());
+        assert!(MovableKind::CargoShip.is_controllable() && !MovableKind::CargoShip.is_attackable());
+        assert!(MovableKind::Donkey.is_attackable() && MovableKind::Donkey.is_trader());
     }
 }

@@ -78,6 +78,10 @@ impl Default for Soldier {
 }
 
 impl Soldier {
+    pub(super) fn has_order(&self) -> bool {
+        self.forced.is_some() || self.patrol.is_some()
+    }
+
     /// Forgets all orders.
     pub(super) fn clear(&mut self) {
         (self.forced, self.patrol, self.stands) = (None, None, false);

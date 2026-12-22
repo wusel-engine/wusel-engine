@@ -8,14 +8,15 @@
 //! is checked before anything is changed.
 
 use crate::arena::{BuildingId, MovableId};
-use crate::building::{Building, Part, stock, tower};
+use crate::building::trade::Amount;
+use crate::building::{Building, Part, dock, dockyard, stock, tower, trade};
 use crate::economy::Partition;
 use crate::geo::Pos;
 use crate::kinds::{Arm, BuildingKind, Good, MovableKind, Priority};
 use crate::magic::Spell;
 use crate::movable::mage::send_to_cast;
-use crate::movable::specialists;
 use crate::movable::units::{self, Mode};
+use crate::movable::{ferry, specialists, transport};
 use crate::search::Goal;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
@@ -71,6 +72,20 @@ pub enum Command {
     Promote { arm: Arm },
     /// A priest goes to `at`, if the spell needs that, and casts it.
     Cast { mage: MovableId, spell: Spell, at: Pos },
+    /// Puts the dock of a harbour or dockyard on the shore near `at`, which
+    /// must be water.
+    SetDock { building: BuildingId, at: Pos },
+    /// A dockyard with a dock builds a ferry or trade ship.
+    OrderShip { building: BuildingId, ship: MovableKind },
+    /// Goods a market place or harbour sends to its destination.
+    OrderTrade { building: BuildingId, good: Good, amount: Amount },
+    /// Where they go: waypoint 0 to 2, or 3 for the destination. `None`
+    /// removes it. A new destination clears the waypoints.
+    SetWaypoint { building: BuildingId, number: u8, at: Option<Pos> },
+    /// Units go on board of a ferry.
+    Board { movables: Vec<MovableId>, ferry: MovableId },
+    /// Ferries put everybody on land where they are.
+    Unload { ferries: Vec<MovableId> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -93,6 +108,8 @@ pub enum CommandError {
     BadValue,
     #[error("there is not enough mana")]
     NoMana,
+    #[error("there is no room left")]
+    NoRoom,
 }
 
 use CommandError as E;
@@ -128,13 +145,15 @@ impl World<'_> {
                 Ok(())
             }
             Command::Move { movables, to } => {
-                self.order_units(player, movables, *to, |w, id, p| units::send(w, id, p))
+                self.order_units(player, movables, *to, |w, id, p| w.send(id, p, Mode::Attack))
             }
             Command::Halt { movables } => {
-                for id in self.own_units(player, movables)? {
+                let units = self.units_to_send(player, movables)?;
+                ferry::expect_no_more(self, &units);
+                for id in units {
                     if let Some(at) = self.s.movables.get(id).map(|m| m.pos) {
                         // soldiers forget the enemies they were sent to
-                        units::send_as(self, id, at, Mode::Walk);
+                        self.send(id, at, Mode::Walk);
                     }
                 }
                 Ok(())
@@ -185,6 +204,7 @@ impl World<'_> {
                     return Err(E::BadPlace);
                 }
                 let mut units = self.own_units(player, movables)?;
+                ferry::expect_no_more(self, &units);
                 units.retain(|&id| self.s.movables.get(id).is_some_and(|m| m.kind.is_specialist()));
                 if units.is_empty() {
                     return Err(E::NoMovable);
@@ -201,10 +221,10 @@ impl World<'_> {
                 Ok(())
             }
             Command::MoveAs { movables, to, mode } => {
-                self.order_units(player, movables, *to, |w, id, p| units::send_as(w, id, p, *mode))
+                self.order_units(player, movables, *to, |w, id, p| w.send(id, p, *mode))
             }
             Command::MoveFurther { movables, to } => self.order_units(player, movables, *to, |w, id, p| {
-                units::send_further(w, id, p);
+                w.send_further(id, p);
             }),
             &Command::FillTower { building } => {
                 self.own_tower(player, building)?;
@@ -243,8 +263,33 @@ impl World<'_> {
                 if !owner.mana.can_pay(spell) {
                     return Err(E::NoMana);
                 }
+                ferry::expect_no_more(self, &[mage]);
                 send_to_cast(self, mage, spell, at);
                 Ok(())
+            }
+            &Command::SetDock { building, at } => {
+                self.own_building(player, building)?;
+                dock::place(self, building, at)
+            }
+            &Command::OrderShip { building, ship } => {
+                self.own_building(player, building)?;
+                dockyard::order(self, building, ship)
+            }
+            &Command::OrderTrade { building, good, amount } => {
+                self.own_building(player, building)?;
+                trade::order(self, building, good, amount)
+            }
+            &Command::SetWaypoint { building, number, at } => {
+                self.own_building(player, building)?;
+                trade::set_waypoint(self, building, number as usize, at)
+            }
+            Command::Board { movables, ferry } => {
+                let units = self.own_units(player, movables)?;
+                self.board(player, &units, *ferry)
+            }
+            Command::Unload { ferries } => {
+                let landed: usize = self.own_units(player, ferries)?.into_iter().map(|id| self.unload(id)).sum();
+                if landed == 0 { Err(E::BadPlace) } else { Ok(()) }
             }
         }
     }
@@ -276,6 +321,31 @@ impl World<'_> {
         if units.is_empty() { Err(E::NoMovable) } else { Ok(units) }
     }
 
+    /// The same without those who do not go where the player wants.
+    fn units_to_send(&self, player: u8, movables: &[MovableId]) -> Result<Vec<MovableId>, CommandError> {
+        let mut units = self.own_units(player, movables)?;
+        units.retain(|&id| {
+            self.s.movables.get(id).is_some_and(|m| m.transport().is_none() || transport::can_be_sent(m))
+        });
+        if units.is_empty() { Err(E::NoMovable) } else { Ok(units) }
+    }
+
+    fn send(&mut self, id: MovableId, to: Pos, mode: Mode) {
+        if self.s.movables.get(id).is_some_and(|m| m.kind.is_ship()) {
+            transport::send(self, id, to);
+        } else {
+            units::send_as(self, id, to, mode);
+        }
+    }
+
+    fn send_further(&mut self, id: MovableId, to: Pos) {
+        if self.s.movables.get(id).is_some_and(|m| m.kind.is_ship()) {
+            transport::send_further(self, id, to);
+        } else {
+            units::send_further(self, id, to);
+        }
+    }
+
     /// Everyone gets a place of their own, on every other tile around `to`.
     fn order_units(
         &mut self,
@@ -287,14 +357,15 @@ impl World<'_> {
         if !self.g.inside(to) {
             return Err(E::BadPlace);
         }
-        let units = self.own_units(player, movables)?;
+        let units = self.units_to_send(player, movables)?;
+        ferry::expect_no_more(self, &units);
         self.send_units(&units, to, send);
         Ok(())
     }
 
     /// The same for units that are chosen already. Those who cannot get there
     /// stay where they are.
-    fn send_units(&mut self, units: &[MovableId], to: Pos, send: impl Fn(&mut Self, MovableId, Pos)) {
+    pub(crate) fn send_units(&mut self, units: &[MovableId], to: Pos, send: impl Fn(&mut Self, MovableId, Pos)) {
         const FARTHEST: i32 = 100;
         let mut left = units.to_vec();
         for p in crate::geo::rings(to, 0, FARTHEST).filter(|p| (p.x - to.x) % 2 == 0 && (p.y - to.y) % 2 == 0) {
@@ -335,7 +406,7 @@ impl World<'_> {
             .s
             .movables
             .iter()
-            .filter(|m| m.player == player && m.kind == from)
+            .filter(|m| m.player == player && m.kind == from && m.aboard.is_none())
             .filter(|m| from != Bearer || self.partition_at(m.pos) == home)
             // a carrier could not live anywhere else
             .filter(|m| self.g.owner(m.pos) == Some(player))

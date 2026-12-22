@@ -50,7 +50,8 @@
 //! | [`building`] | sites and buildings, a module for each special kind |
 //! | [`movable`] | settlers and their behaviour trees |
 //! | [`search`], [`path`] | looking for places and ways |
-//! | [`player`], [`fog`] | players, beds, statistics, who has lost; what they see |
+//! | [`player`], [`fog`] | players, beds, statistics; what they see |
+//! | [`goals`] | missions, who wins and who loses |
 //! | [`kinds`], [`data`] | names and fixed numbers; the buildings of the four peoples, from `data/*.txt` |
 //! | [`load`], [`opening`] | games on original maps; a scripted beginning, or a whole economy |
 //!
@@ -125,7 +126,11 @@
 //! inside calls `tower::take_land`, conquerors change `Building::player` and
 //! then call `World::hand_over_tower`. [`building::barrack`] calls
 //! `World::call_soldier` for each weapon; the carrier's way to become a
-//! soldier is complete and ends in `barrack::take_weapon`.
+//! soldier is complete and ends in `barrack::take_weapon`. Whom to attack says
+//! `Movable::is_attackable()`: donkeys only while they are loaded, and a hit
+//! does not wound them but calls [`movable::cargo::rob`]. Ships cannot be
+//! attacked. Movables with `aboard` stand in no place: do not look for them
+//! at `pos`. A dying ferry takes its passengers along (`World::kill`).
 //! [`building::temple`] makes mana, which belongs into [`player::Player`].
 //! New commands: soldiers of a tower, upgrades, spells.
 //!
@@ -248,6 +253,7 @@ pub mod data;
 pub mod economy;
 pub mod fog;
 pub mod geo;
+pub mod goals;
 pub mod ground;
 pub mod kinds;
 pub mod land;

@@ -16,7 +16,7 @@ use crate::geo::{Circle, Pos, rings};
 use crate::ground::{Crop, Standing};
 use crate::kinds::{Arm, Good, Landscape, MAX_RESOURCE, MovableKind, Resource, STACK_SIZE};
 use crate::magic::{Influence, Spell};
-use crate::movable::Movable;
+use crate::movable::{Movable, units};
 use crate::notify::Notice;
 use crate::objects::Effect;
 use crate::search::Goal;
@@ -310,7 +310,7 @@ impl World<'_> {
 
     /// Soldiers and specialists.
     fn units_near(&self, c: Cast, center: Pos, fits: impl Fn(&Self, &Movable) -> bool) -> Vec<MovableId> {
-        self.people_near(c, center, MOST_PEOPLE, |w, m| w.is_target(m) && fits(w, m))
+        self.people_near(c, center, MOST_PEOPLE, |w, m| units::is_unit(m) && w.is_target(m) && fits(w, m))
     }
 
     fn influence(&mut self, people: Vec<MovableId>, influence: Influence) {

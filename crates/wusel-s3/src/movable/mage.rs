@@ -29,6 +29,12 @@ pub struct Mage {
     pub spell: Option<Spell>,
 }
 
+impl Mage {
+    pub(super) fn has_order(&self) -> bool {
+        self.order.is_some() || self.spell.is_some()
+    }
+}
+
 pub(super) fn tree() -> Node {
     guards(vec![
         units::frozen(),

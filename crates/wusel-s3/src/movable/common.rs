@@ -393,14 +393,16 @@ pub fn mark(place: impl Fn(&World, MovableId) -> Option<Pos> + Send + Sync + 'st
 
 // --- nothing to do ---
 
-fn is_free(w: &World, p: Pos) -> bool {
-    w.g.inside(p) && !w.g.is_blocked(p) && w.g.standing(p) == Standing::Nobody
+fn is_free(w: &World, id: MovableId, p: Pos) -> bool {
+    // on foreign land everybody may look for the way home
+    let blocked = if me(w, id).kind.is_ship() { me(w, id).walker().is_blocked(&*w.g, p) } else { w.g.is_blocked(p) };
+    w.g.inside(p) && !blocked && w.g.standing(p) == Standing::Nobody
 }
 
 fn turn_to_free_place(w: W, id: MovableId) -> bool {
     let start = w.s.rng.below(8) as i32;
     let pos = me(w, id).pos;
-    let dir = (0..6).map(|i| Dir::NorthEast.turned(start + i)).find(|&d| is_free(w, pos.step(d)));
+    let dir = (0..6).map(|i| Dir::NorthEast.turned(start + i)).find(|&d| is_free(w, id, pos.step(d)));
     if let Some(dir) = dir {
         me_mut(w, id).dir = dir;
     }
@@ -596,7 +598,7 @@ fn wander() -> Node {
             seq(vec![
                 test(|w, id| {
                     let m = me(w, id);
-                    is_free(w, m.pos.step(m.dir))
+                    is_free(w, id, m.pos.step(m.dir))
                 }),
                 single_step(|w, id| {
                     let m = me(w, id);

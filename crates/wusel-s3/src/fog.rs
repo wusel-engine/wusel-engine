@@ -110,6 +110,7 @@ impl World<'_> {
         match self.tile(p) {
             None => View::Unknown,
             Some(_) if !self.s.options.fog => View::Visible,
+            Some(_) if self.s.players.get(player as usize).is_some_and(|p| p.sees_all) => View::Visible,
             Some(tile) => self.s.fog.view(player, tile),
         }
     }
@@ -138,7 +139,8 @@ impl World<'_> {
             let Some(b) = self.s.buildings.get(id).filter(|b| self.same_team(b.player, player)) else { continue };
             circles.push(Circle::new(b.pos, b.view_distance()));
         }
-        let movables = self.s.movables.iter().filter(|m| self.same_team(m.player, player));
+        let on_map = self.s.movables.iter().filter(|m| m.aboard.is_none());
+        let movables = on_map.filter(|m| self.same_team(m.player, player));
         circles.extend(movables.map(|m| Circle::new(m.pos, m.kind.view_distance())));
         let eyes = || self.s.fog.eyes.iter().filter(|e| self.same_team(e.player, player));
         circles.extend(eyes().filter_map(|e| e.circle));

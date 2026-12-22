@@ -10,8 +10,7 @@
 //! JSettlers has them as behaviour trees in its code, too.
 //!
 //! Those who handle fire, metal and animals are in [`super::crafts`], the healer
-//! is in [`super::healer`]. Part 2c adds the tree of the dockworkers; until then
-//! they sit in their buildings.
+//! is in [`super::healer`], the dockworkers are in [`super::dockworker`].
 
 use super::common::*;
 use super::crafts;
@@ -55,6 +54,7 @@ pub(super) fn tree(kind: MovableKind) -> Node {
         K::DonkeyFarmer => crafts::donkey_farmer(),
         K::Alchemist => crafts::alchemist(),
         K::Healer => healer(),
+        K::Dockworker => super::dockworker::work(),
         _ => sleep(1000),
     };
     super::worker::tree(work)

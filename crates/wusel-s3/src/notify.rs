@@ -20,6 +20,12 @@ pub enum Notice {
     BuildingGone { player: u8, at: Pos },
     MovableDied { player: u8, movable: MovableId, at: Pos },
     PlayerLost { player: u8 },
+    PlayerWon { player: u8 },
+    ShipFinished { player: u8, movable: MovableId, at: Pos },
+    /// Enemies made a donkey drop its goods.
+    TradeAttacked { player: u8, movable: MovableId, at: Pos },
+    /// The land of a dock belongs to somebody else now.
+    DockLost { player: u8, building: BuildingId, at: Pos },
     Sound { sound: Sound, at: Pos },
     /// Somebody or a tower of the player was hit by a soldier who stands at
     /// `at`. Comes with every hit; it is up to the interface to say it only

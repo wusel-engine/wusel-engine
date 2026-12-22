@@ -423,22 +423,6 @@ fn weapons_make_soldiers() {
 }
 
 #[test]
-fn one_team_wins() {
-    let mut s = meadow(|_| Tile::default());
-    s.options.players_lose = true;
-    let ids = s.with(|w| [settle(w, 0, at(50, 50)), settle(w, 1, at(110, 60))]).unwrap();
-    run(&mut s, 6);
-    assert_eq!(s.war.winner, None);
-    s.with(|w| w.destroy_building(ids[0]));
-    run(&mut s, 6);
-    assert!(s.players[0].lost && !s.players[1].lost);
-    assert_eq!(s.war.winner, Some(1));
-    let won = s.take_notices().iter().filter(|n| matches!(n, Notice::TeamWon { team: 1 })).count();
-    assert_eq!(won, 1);
-    assert!(s.apply(0, &Command::Promote { arm: Arm::Bowman }).is_err());
-}
-
-#[test]
 fn saving_in_a_battle_changes_nothing() {
     let (mut s, [_, tower]) = two_towers();
     s.with(|w| {

@@ -14,17 +14,22 @@
 //! * [`common`]: walking, carrying, idling; the pieces all trees are made of
 //! * [`bearer`], [`digger`], [`bricklayer`]: the people of the partition
 //! * [`worker`]: what all workers of buildings have in common, [`trades`]: the
-//!   work itself, [`crafts`]: smiths, miners, bakers and breeders, [`healer`]
+//!   work itself, [`crafts`]: smiths, miners, bakers and breeders, [`healer`],
+//!   [`dockworker`]: who builds the ships
 //! * [`units`]: soldiers and specialists; [`soldier`], [`mage`],
 //!   [`specialists`]: what geologists, pioneers and thieves do; [`route`]: how
 //!   all of them find long ways
-//! * [`transport`]: donkeys and ships
+//! * [`transport`]: donkeys and ships; [`cargo`]: those with goods, [`ferry`]:
+//!   those with people
 
 pub mod bearer;
 pub mod bricklayer;
+pub mod cargo;
 pub mod common;
 pub mod crafts;
 pub mod digger;
+pub mod dockworker;
+pub mod ferry;
 pub mod healer;
 pub mod mage;
 pub mod route;
@@ -124,6 +129,8 @@ pub struct Movable {
     flight: common::Flight,
     /// The spells it is under.
     pub influences: Influences,
+    /// The ferry it is on. Then it is in no place and has no turns.
+    pub aboard: Option<MovableId>,
     /// Its tree runs right now.
     #[serde(skip)]
     runs: bool,
@@ -237,6 +244,7 @@ impl World<'_> {
             marked: None,
             flight: Default::default(),
             influences: Default::default(),
+            aboard: None,
             runs: false,
         };
         if let Job::Bearer(b) = &mut m.job {
@@ -294,6 +302,7 @@ impl World<'_> {
 
     /// The movable gives up its place and everything others expect of it.
     fn leave_map(&mut self, id: MovableId) {
+        ferry::forget_passenger(self, id);
         let Some(m) = self.s.movables.get_mut(id) else { return };
         let (pos, marked, job) = (m.pos, m.marked.take(), m.job.clone());
         self.unstand(id, pos);
@@ -323,11 +332,12 @@ impl World<'_> {
     /// before, so everyone around should have a look.
     fn stand(&mut self, id: MovableId, p: Pos, appears: bool) {
         self.g.set_standing(p, Standing::Own(id));
-        let Some(kind) = self.s.movables.get(id).map(|m| m.kind) else { return };
-        if kind == MovableKind::Bearer {
+        let Some(m) = self.s.movables.get(id) else { return };
+        let is_attackable = m.is_attackable();
+        if m.kind == MovableKind::Bearer {
             self.g.tread(p);
         }
-        if kind.is_attackable() {
+        if is_attackable {
             units::seen(self, id, appears);
         }
     }
@@ -433,7 +443,7 @@ impl World<'_> {
         let now = tree_shapes();
         for id in self.s.movables.ids::<MovableId>() {
             let Some(m) = self.s.movables.get_mut(id) else { continue };
-            if saved.get(m.kind.index()) == now.get(m.kind.index()) {
+            if saved.get(m.kind.index()) == now.get(m.kind.index()) || m.aboard.is_some() {
                 continue;
             }
             m.memory = Memory::default();

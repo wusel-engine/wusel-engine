@@ -46,6 +46,12 @@ pub struct Work {
     pub now: Option<Task>,
 }
 
+impl Work {
+    pub(super) fn has_order(&self) -> bool {
+        self.next.is_some() || self.now.is_some()
+    }
+}
+
 impl MovableKind {
     /// Can be sent to work somewhere.
     pub fn is_specialist(self) -> bool {
