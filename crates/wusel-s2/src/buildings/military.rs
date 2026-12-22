@@ -18,8 +18,9 @@ use crate::data::{BuildingType, Good, MILITARY_SCALE, RANKS, SIGHT_MILITARY, SOL
 use crate::event::Timer;
 use crate::figures::soldier::{Act, Attack, Task};
 use crate::geometry::{Dir, Pt};
-use crate::notes::Message;
+use crate::notes::{Message, Note};
 use crate::path::Finder;
+use crate::queries::Wanted;
 use crate::settings::{DefenderSetting, DemolitionBan, OnCapture, SeaAttack};
 use crate::territory::Reason;
 use serde::{Deserialize, Serialize};
@@ -529,7 +530,7 @@ impl State {
         self.attacking_buildings(player, goal).into_iter().map(|b| self.soldiers_for_attack(finder, b, at)).sum()
     }
 
-    fn attacking_buildings(&self, player: u8, goal: ObjId) -> Vec<ObjId> {
+    pub(crate) fn attacking_buildings(&self, player: u8, goal: ObjId) -> Vec<ObjId> {
         let mut near = self.world.military_near(self.pos(goal), 3);
         near.retain(|&b| self.node(b).player == player && self.is_military(b));
         near
@@ -582,7 +583,7 @@ impl State {
     pub(crate) fn look_for_enemies_except(&mut self, id: ObjId, except: Option<ObjId>) {
         let (pos, player, radius) = (self.pos(id), self.node(id).player, self.building(id).military_radius());
         let reach = |troops: u32| ATTACK_DISTANCE + troops - 1;
-        self.military_mut(id).border = Border::Far;
+        let before = std::mem::take(&mut self.military_mut(id).border);
         for other in self.world.military_near(pos, 3) {
             let owner = self.node(other).player;
             if Some(other) == except || owner == player || !self.can_attack(owner, player) {
@@ -617,16 +618,25 @@ impl State {
         {
             self.military_mut(id).border = Border::Harbor;
         }
+        self.border_was(id, before);
         self.regulate_troops(id);
     }
 
     /// Somebody has built nearby.
     fn enemy_near(&mut self, id: ObjId, border: Border) {
         let own = &mut self.military_mut(id).border;
+        let before = *own;
         if border == Border::Near || (border == Border::Mid && *own == Border::Far) {
             *own = border;
         }
+        self.border_was(id, before);
         self.regulate_troops(id);
+    }
+
+    fn border_was(&mut self, id: ObjId, before: Border) {
+        if self.military(id).border != before {
+            self.note(Note::BorderChanged { player: self.node(id).player, building: id });
+        }
     }
 
     // Changing hands
@@ -809,6 +819,18 @@ impl State {
     }
 
     // Coins and armour
+
+    /// For [`State::goods_wanted_by`](crate::State::goods_wanted_by).
+    pub(crate) fn military_wants(&self, id: ObjId, good: Good) -> Wanted {
+        let military = self.military(id);
+        let (has, coming, wants) = match good {
+            Good::Coins => (military.coins, military.ordered_coins.len() as u32, self.wants_coins(id)),
+            Good::Armor => (military.armor, military.ordered_armor.len() as u32, self.wants_armor(id)),
+            _ => return Wanted::default(),
+        };
+        let missing = if wants { self.max_coins(id).saturating_sub(has + coming) } else { 0 };
+        Wanted { missing, coming }
+    }
 
     fn wants_coins(&self, id: ObjId) -> bool {
         let military = self.military(id);

@@ -183,8 +183,7 @@ impl FreeFinder {
 
     /// A way for a new road; the ends are not checked.
     pub fn for_road(&mut self, state: &State, from: Pt, to: Pt, boats: bool, max: u32) -> Option<Vec<Dir>> {
-        let node_ok = |p| state.world.inside_territory(p, None) && state.road_possible(p, boats);
-        self.find(state, from, to, max, Dir::W, node_ok, |_, _| true)
+        self.find(state, from, to, max, Dir::W, |p| state.road_node(p, boats), |_, _| true)
     }
 
     /// Is there any way over land? Rocks and ruins stay for ever, but whatever else stands in

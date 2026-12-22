@@ -13,6 +13,7 @@ use crate::commands::TempleMode;
 use crate::data::{BuildingType, Good};
 use crate::event::Timer;
 use crate::notes::Message;
+use crate::queries::Wanted;
 use serde::{Deserialize, Serialize};
 
 const ORDER: u32 = 0;
@@ -88,6 +89,14 @@ impl State {
     fn known_goods(&self, id: ObjId, i: usize) -> u32 {
         let usual = self.usual(id);
         u32::from(usual.goods[i]) + usual.ordered[i].len() as u32
+    }
+
+    /// For [`State::goods_wanted_by`](crate::State::goods_wanted_by).
+    pub(crate) fn usual_wants(&self, id: ObjId, good: Good) -> Wanted {
+        let Some(i) = self.good_index(id, good) else { return Wanted::default() };
+        let coming = self.usual(id).ordered[i].len() as u32;
+        let space = if self.usual(id).stopped { 0 } else { u32::from(self.building(id).typ.info().space) };
+        Wanted { missing: space.saturating_sub(self.known_goods(id, i)), coming }
     }
 
     pub(super) fn usual_built(&mut self, id: ObjId) {

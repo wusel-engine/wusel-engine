@@ -180,7 +180,7 @@ impl State {
     }
 
     /// Between two harbour places over the best sea.
-    fn shortest_voyage(&self, from: usize, to: usize) -> Option<u32> {
+    pub fn shortest_voyage(&self, from: usize, to: usize) -> Option<u32> {
         if from == to {
             return Some(0);
         }

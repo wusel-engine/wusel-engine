@@ -15,6 +15,7 @@ use crate::figures::soldier::{Act, Task};
 use crate::nature::Granite;
 use crate::object::Kind;
 use crate::path::Finder;
+use crate::queries::Force;
 use crate::settings::SeaAttack;
 use crate::ships::ShipState;
 use crate::visibility::{Fog, Memory};
@@ -199,6 +200,14 @@ fn what_can_be_attacked_across_the_sea() {
     for at in [hq0, hq1, near, harbor] {
         assert_eq!(shores.can_send(at), (0, 5), "{at:?}");
     }
+    // What a computer player is told: three generals and two privates can go.
+    let (state, mut finder) = (&shores.war.state, Finder::default());
+    let force = Force { soldiers: 5, strength: 3 * 7 + 2 * 3 };
+    let targets = state.attack_targets(&mut finder, 2);
+    assert_eq!(targets.len(), 4);
+    assert!(targets.iter().all(|t| (t.by_land, t.by_sea) == (Force::default(), force)));
+    assert_eq!(state.sea_force(&mut finder, 2, 1), force);
+    assert_eq!(state.sea_force(&mut finder, 0, 1), Force::default(), "no harbour");
     shores.sends(hq0, 1);
     shores.sends(hq1, 1);
     shores.sends(near, 1);

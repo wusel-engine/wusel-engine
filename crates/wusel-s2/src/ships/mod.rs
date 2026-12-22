@@ -608,11 +608,15 @@ impl State {
         if ship.state != ShipState::ExpeditionWaiting {
             return None;
         }
-        let origin = self.world.seas.harbors.get(ship.goal?)?;
-        let routes = origin.routes[dir as usize].iter().map(|route| usize::from(route.to));
-        routes
-            .into_iter()
-            .find(|&to| self.world.seas.lies_at(to, ship.sea) && self.harbor_place_is_free(to, ship.player))
+        self.free_place_towards(ship.goal?, ship.sea, dir, ship.player)
+    }
+
+    /// The nearest place in a direction from another place where the player could found a
+    /// harbour.
+    pub fn free_place_towards(&self, from: usize, sea: u16, dir: ShipDir, player: u8) -> Option<usize> {
+        let origin = self.world.seas.harbors.get(from)?;
+        let mut places = origin.routes[dir as usize].iter().map(|route| usize::from(route.to));
+        places.find(|&to| self.world.seas.lies_at(to, sea) && self.harbor_place_is_free(to, player))
     }
 
     /// Could the waiting expedition found a harbour where it is?

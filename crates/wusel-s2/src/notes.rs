@@ -8,11 +8,27 @@
 //!
 //! Notes never influence the game. They are not saved and not part of the hash; whoever
 //! shows the game takes them with [`State::take_notes`](crate::State::take_notes).
+//!
+//! A computer player reacts to notes as well. What Return to the Roots tells its own:
+//!
+//! | There | Here |
+//! |---|---|
+//! | building constructed, destroyed | [`Note::BuildingFinished`], [`Note::BuildingDestroyed`] |
+//! | captured, conquered | [`Message::Occupied`] (new), [`Message::Captured`] (from somebody else) |
+//! | lost | [`Message::Lost`]; headquarters and harbours: [`Message::Destroyed`] |
+//! | lost land | [`Message::LostLand`] |
+//! | border changed | [`Note::BorderChanged`]; there it is never sent |
+//! | no more resources | [`Message::Exhausted`], [`Note::NothingToDo`] |
+//! | resource found | [`Message::Found`] |
+//! | tree chopped | [`Note::TreeFelled`]; there it is never sent |
+//! | road constructed, failed | [`Note::RoadBuilt`], [`Note::RoadFailed`] |
+//! | ship constructed | [`Note::ShipBuilt`] |
+//! | expedition waiting, colony founded | [`Note::ExpeditionWaits`], [`Note::ColonyFounded`] |
 
 use crate::arena::ObjId;
 use crate::buildings::warehouse::Item;
 use crate::data::{BuildingType, Good, Job};
-use crate::geometry::Pt;
+use crate::geometry::{Dir, Pt};
 use crate::ground::ResourceKind;
 
 /// News for one player.
@@ -79,13 +95,23 @@ pub enum Note {
     /// Something was put up, finished or torn down on the node.
     NodeChanged { at: Pt },
     FlagChanged { at: Pt },
-    RoadBuilt { player: u8, at: Pt },
-    /// The road could not be built (any more).
-    RoadFailed { player: u8, at: Pt },
+    /// It begins at the flag `at` and leaves it to `dir`.
+    RoadBuilt { player: u8, at: Pt, dir: Dir },
+    /// The road could not be built (any more). No `dir`: the order had no route.
+    RoadFailed { player: u8, at: Pt, dir: Option<Dir> },
+    /// Any building; for warehouses there is a message too.
+    BuildingFinished { player: u8, at: Pt, building: BuildingType },
+    /// A building or site is gone, whoever did it. Its roads are gone already.
+    BuildingDestroyed { player: u8, at: Pt, building: BuildingType },
+    /// An enemy is nearer to a military building than before, or farther away. See
+    /// [`Military::border`](crate::buildings::military::Military::border).
+    BorderChanged { player: u8, building: ObjId },
     /// A worker has put something down at his flag.
     Produced { player: u8, building: ObjId, good: Good },
+    /// A woodcutter begins to fell the tree. The player is his.
+    TreeFelled { player: u8, at: Pt },
     /// A woodcutter or hunter found nothing to do. He goes on looking.
-    NothingToDo { building: ObjId },
+    NothingToDo { player: u8, at: Pt, building: ObjId },
     /// The ship of an expedition has nothing to do until its player says something.
     ExpeditionWaits { player: u8, ship: ObjId },
     /// An expedition has gone ashore and begins to build a harbour.
@@ -94,4 +120,30 @@ pub enum Note {
     Defeated { player: u8 },
     /// The match is decided. A bit per player who won.
     Won { players: u32 },
+}
+
+impl Note {
+    /// Whom it concerns. Nobody in particular: changes on the map, sounds, the end.
+    pub fn player(&self) -> Option<u8> {
+        match *self {
+            Self::Message { player, .. }
+            | Self::RoadBuilt { player, .. }
+            | Self::RoadFailed { player, .. }
+            | Self::BuildingFinished { player, .. }
+            | Self::BuildingDestroyed { player, .. }
+            | Self::BorderChanged { player, .. }
+            | Self::Produced { player, .. }
+            | Self::TreeFelled { player, .. }
+            | Self::NothingToDo { player, .. }
+            | Self::ExpeditionWaits { player, .. }
+            | Self::ColonyFounded { player, .. }
+            | Self::ShipBuilt { player, .. }
+            | Self::Defeated { player } => Some(player),
+            Self::Sound { .. }
+            | Self::LandChanged { .. }
+            | Self::NodeChanged { .. }
+            | Self::FlagChanged { .. }
+            | Self::Won { .. } => None,
+        }
+    }
 }

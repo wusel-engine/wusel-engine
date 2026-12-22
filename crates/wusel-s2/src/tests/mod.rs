@@ -12,6 +12,7 @@ mod borders;
 mod colony;
 mod paths;
 mod quality;
+mod queries;
 mod roads;
 mod sea;
 mod sea_war;

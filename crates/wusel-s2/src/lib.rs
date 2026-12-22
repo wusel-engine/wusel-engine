@@ -51,6 +51,7 @@
 //! | [`ships::sea_attack`], [`figures::sea_attacker`] | `GameWorld::AttackViaSea`; what `nofAttacker` does for it |
 //! | [`ships`], [`buildings::harbor`] | `noShip`, `nobHarborBuilding`, the ships of `GamePlayer` |
 //! | [`trade`] | `nofTradeLeader`, `nofTradeDonkey`, `TradeRoute` |
+//! | [`queries`] | `AIInterface`, and what `AIConstruction` and `AIPlayerJH` look up themselves |
 //! | [`appearance`] | what the `Draw` functions find out about people and buildings |
 //! | [`loader`] | `MapLoader`, `GameLoader` |
 //!
@@ -125,6 +126,7 @@ pub mod pacts;
 pub mod path;
 pub mod pile;
 pub mod player;
+pub mod queries;
 pub mod rng;
 pub mod roads;
 pub mod seas;

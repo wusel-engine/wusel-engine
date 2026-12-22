@@ -12,6 +12,7 @@ use crate::data::{BuildingType, Good, Job, MILITARY_SCALE};
 use crate::geometry::Dir;
 use crate::notes::{Message, Note};
 use crate::object::Kind;
+use crate::path::road::RoadFinder;
 use crate::path::{FAR, Traveller};
 use crate::player::JobWanted;
 use crate::roads::RoadKind;
@@ -36,10 +37,28 @@ impl State {
         goods: bool,
         without: Option<ObjId>,
     ) -> Option<(ObjId, u32)> {
+        let mut finder = std::mem::take(&mut self.finder.road);
+        let found = self.nearest_warehouse(&mut finder, player, place, fits, to_warehouse, goods, without);
+        self.finder.road = finder;
+        found
+    }
+
+    /// The same for somebody who only looks at the state. `place` is a flag or a building.
+    #[allow(clippy::too_many_arguments)]
+    pub fn nearest_warehouse(
+        &self,
+        finder: &mut RoadFinder,
+        player: u8,
+        place: ObjId,
+        fits: impl Fn(&Self, ObjId) -> bool,
+        to_warehouse: bool,
+        goods: bool,
+        without: Option<ObjId>,
+    ) -> Option<(ObjId, u32)> {
         let who = if goods { Traveller::Ware } else { Traveller::Person };
         let from = self.pos(place);
         let mut best: Option<(ObjId, u32)> = None;
-        for warehouse in self.player(player).warehouses.clone() {
+        for &warehouse in &self.player(player).warehouses {
             if !fits(self, warehouse) {
                 continue;
             }
@@ -52,7 +71,7 @@ impl State {
                 continue;
             }
             let (a, b) = if to_warehouse { (place, warehouse) } else { (warehouse, place) };
-            if let Some(way) = self.way_on_roads(a, b, who, limit, without)
+            if let Some(way) = finder.find(self, a, b, who, limit, without)
                 && (way.length < limit || best.is_none())
             {
                 best = Some((warehouse, way.length));

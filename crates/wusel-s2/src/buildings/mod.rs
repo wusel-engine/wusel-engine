@@ -29,7 +29,7 @@ pub mod warehouse;
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, Good, HARBOR_RADIUS, HQ_RADIUS, Job, MILITARY_RADIUS, Nation, Quality};
+use crate::data::{BuildingType, Good, Job, Nation, Quality};
 use crate::geometry::{Dir, Pt};
 use crate::notes::{Message, Note};
 use crate::object::{Kind, RoadNode};
@@ -96,15 +96,7 @@ impl Building {
 
     /// The land it holds reaches this far.
     pub fn military_radius(&self) -> u32 {
-        match self.typ {
-            BuildingType::Headquarters => HQ_RADIUS,
-            BuildingType::HarborBuilding => HARBOR_RADIUS,
-            BuildingType::Barracks => MILITARY_RADIUS[0],
-            BuildingType::Guardhouse => MILITARY_RADIUS[1],
-            BuildingType::Watchtower => MILITARY_RADIUS[2],
-            BuildingType::Fortress => MILITARY_RADIUS[3],
-            _ => 0,
-        }
+        self.typ.military_radius()
     }
 
     pub fn holds_land(&self) -> bool {
@@ -218,6 +210,7 @@ impl State {
         self.unplace(site);
         self.objects.remove(site);
         let building = self.new_building(typ, p, player, nation);
+        self.note(Note::BuildingFinished { player, at: p, building: typ });
         if typ.is_warehouse() {
             self.message(player, Message::BuildingFinished(typ), Some(p));
             self.world.remove_figure(p, builder);
@@ -247,7 +240,9 @@ impl State {
 
     fn disconnect_building(&mut self, id: ObjId, typ: BuildingType) {
         self.destroy_all_roads(id);
-        self.note(Note::NodeChanged { at: self.pos(id) });
+        let (player, at) = (self.node(id).player, self.pos(id));
+        self.note(Note::BuildingDestroyed { player, at, building: typ });
+        self.note(Note::NodeChanged { at });
         if typ.is_large() {
             for dir in WINGS {
                 let p = self.world.next(self.pos(id), dir);

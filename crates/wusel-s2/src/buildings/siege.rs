@@ -40,7 +40,7 @@ impl State {
     }
 
     /// Is there anybody inside who can fight?
-    pub(crate) fn defenders_available(&self, id: ObjId) -> bool {
+    pub fn defenders_available(&self, id: ObjId) -> bool {
         match &self.building(id).what {
             What::Military(military) => !military.troops.is_empty(),
             What::Warehouse(warehouse) => {
@@ -48,6 +48,10 @@ impl State {
             }
             What::Usual(_) => false,
         }
+    }
+
+    pub fn is_under_attack(&self, id: ObjId) -> bool {
+        !self.building(id).garrison.attackers.is_empty()
     }
 
     /// Soldiers to be seen by the flags on the roof: those inside and those just leaving.
