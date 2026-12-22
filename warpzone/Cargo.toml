@@ -29,6 +29,7 @@ winit = "0.30.13"
 wusel-engine = { path = "../crates/wusel-engine" }
 wusel-formats = { path = "../crates/wusel-formats" }
 wusel-game = { path = "../crates/wusel-game" }
+wusel-match = { path = "../crates/wusel-match" }
 wusel-net = { path = "../crates/wusel-net" }
 # The Warpzone SDK, pinned to a release of the platform
 warpzone-core = { git = "https://github.com/warpzone-gg/warpzone", tag = "v0.3.80" }

@@ -4369,6 +4369,7 @@ dependencies = [
  "wusel-formats",
  "wusel-game",
  "wusel-gpu",
+ "wusel-match",
  "wusel-net",
  "zip 2.6.1",
 ]
@@ -4437,6 +4438,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-match"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "serde",
+ "wusel-formats",
+ "wusel-game",
+]
+
+[[package]]
 name = "wusel-net"
 version = "0.3.0"
 dependencies = [
@@ -4448,6 +4459,7 @@ dependencies = [
  "serde",
  "wusel-formats",
  "wusel-game",
+ "wusel-match",
 ]
 
 [[package]]
@@ -4493,6 +4505,7 @@ dependencies = [
  "wusel-engine",
  "wusel-formats",
  "wusel-game",
+ "wusel-match",
  "wusel-net",
 ]
 

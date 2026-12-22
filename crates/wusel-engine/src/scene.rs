@@ -936,7 +936,7 @@ impl Scene {
             .and_then(|m| m.file_stem())
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| self.flow.info.title.clone());
-        match crate::replay::Recorder::start(g, g.rules().multiplayer, self.texture_set, &map, &seats, stream) {
+        match crate::replay::Recorder::start(self.session.running(), g.rules().multiplayer, self.texture_set, &map, &seats, stream) {
             Ok(r) => self.replay_rec = Some(r),
             Err(e) => log::warn!("no replay: {e:#}"),
         }
@@ -1083,13 +1083,15 @@ impl Scene {
         let ms = if self.hold { 0.0 } else { ms * self.game_speed() as f32 };
         self.ensure_recording();
         let (mil, player, rec) = (&mut self.mil, self.player, &mut self.replay_rec);
-        self.session.advance_with(ms, &mut self.acc_ms, |g, cmds| {
-            mil.on_tick(g, player);
-            for (p, m) in views.iter_mut() {
-                m.on_tick(g, *p);
+        self.session.advance_with(ms, &mut self.acc_ms, |m, cmds| {
+            if let Some(g) = m.s4() {
+                mil.on_tick(g, player);
+                for (p, mil) in views.iter_mut() {
+                    mil.on_tick(g, *p);
+                }
             }
             if let Some(r) = rec.as_mut() {
-                r.tick(cmds, g);
+                r.tick(cmds, m);
             }
         });
         if let Some(r) = self.replay_rec.as_mut() {

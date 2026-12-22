@@ -54,7 +54,7 @@ pub fn view_at(n: usize, w: u32, h: u32, x: f64, y: f64) -> usize {
 /// A stand-in session for a view that does not hold the game right now.
 fn stand_in(game: &wusel_game::game::Game, me: u8) -> Session {
     Session::Local {
-        game: Box::new(game.clone()),
+        game: Box::new(game.clone().into()),
         pending: Vec::new(),
         me,
     }

@@ -95,10 +95,10 @@ fn main() -> anyhow::Result<()> {
                 while acc >= MS_PER_TICK && host.can_tick() {
                     acc -= MS_PER_TICK;
                     host.tick();
-                    if host.game.tick % HASH_INTERVAL == 0 {
+                    if host.game.tick() % HASH_INTERVAL == 0 {
                         println!(
                             "tick {} hash {:016x} delay {} desyncs {}",
-                            host.game.tick,
+                            host.game.tick(),
                             host.game.state_hash(),
                             host.delay,
                             host.desyncs
@@ -146,10 +146,10 @@ fn main() -> anyhow::Result<()> {
                 }
                 while g.try_tick() {
                     let gm = g.game.as_ref().unwrap();
-                    if gm.tick % HASH_INTERVAL == 0 {
+                    if gm.tick() % HASH_INTERVAL == 0 {
                         println!(
                             "tick {} hash {:016x} (player {})",
-                            gm.tick,
+                            gm.tick(),
                             gm.state_hash(),
                             g.player
                         );

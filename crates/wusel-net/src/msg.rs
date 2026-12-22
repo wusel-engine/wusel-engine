@@ -1,10 +1,10 @@
 //! Wire messages and fragmentation of large payloads into datagrams.
 
 use crate::transport::MAX_DATAGRAM;
-use wusel_game::game::Command;
+use wusel_match::Order;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 10;
+pub const PROTOCOL: u32 = 11;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum Msg {
@@ -14,12 +14,12 @@ pub enum Msg {
         game_version: String,
     },
     Commands {
-        cmds: Vec<Command>,
+        cmds: Vec<Order>,
     },
     Hash {
         tick: u32,
         hash: u64,
-        /// Hashes of the state's parts (see `lockstep::HASH_PARTS`), to
+        /// Hashes of the state's parts (see `Match::part_hashes`), to
         /// tell where a desync started.
         parts: Vec<u64>,
     },
@@ -37,7 +37,7 @@ pub enum Msg {
     /// Commands (with their issuing player) to run at `tick`.
     Bundle {
         tick: u32,
-        cmds: Vec<(u8, Command)>,
+        cmds: Vec<(u8, Order)>,
     },
     /// A full game state follows in fragments; resume after `tick`.
     SnapshotBegin {
@@ -300,7 +300,7 @@ mod part_tests {
     fn large_messages_travel_in_parts() {
         let ids: Vec<u16> = (0..2500).collect();
         let m = Msg::Commands {
-            cmds: vec![Command::MoveUnits { player: 1, ids, to: wusel_game::grid::Pos::new(3, 4), flags: 0 }],
+            cmds: vec![Order::S4(wusel_game::game::Command::MoveUnits { player: 1, ids, to: wusel_game::grid::Pos::new(3, 4), flags: 0 })],
         };
         let f = frames(&m);
         assert!(f.len() > 1);

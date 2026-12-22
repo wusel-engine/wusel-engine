@@ -13,6 +13,7 @@ game from the player's own installation.
 | `crates/wusel-formats-s2`, `crates/wusel-formats-s3` | The same for Settlers II and Settlers III; their data tests read whole installations (`WUSEL_DATA_S2`, `WUSEL_DATA_S3`). `s2-inspect` and `s3-inspect` show what is in the files |
 | `crates/wusel-game` | The simulation: deterministic, no rendering |
 | `crates/wusel-script` | The map scripts' Lua dialect |
+| `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-engine` | The game client (window, menus, rendering, sound, input) |

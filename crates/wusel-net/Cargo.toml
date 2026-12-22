@@ -11,6 +11,7 @@ log.workspace = true
 miniz_oxide = "0.9.1"
 wusel-formats = { path = "../wusel-formats" }
 wusel-game = { path = "../wusel-game" }
+wusel-match = { path = "../wusel-match" }
 serde = { version = "1.0.229", features = ["derive"] }
 
 [dev-dependencies]

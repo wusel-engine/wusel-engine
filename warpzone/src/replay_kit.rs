@@ -10,17 +10,16 @@
 
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::time::Duration;
 use warpzone_kit::replay::{
     ReplayGame, ReplayHeader, ReplayOptions, ReplayParent, ReplayParticipant, ReplayPlayer, ReplayReader, ReplaySeat,
     ReplayWriter, SeatInput,
 };
 use warpzone_kit::spectate::{SPECTATOR_CHANNEL, SpectatorFeed, SpectatorReceiver};
-use wusel_engine::replay::{Entry, Header, KEEP, KEYFRAME_TICKS, Parent, Sim, Source, Store, TICK_RATE, Writer, quick_checksum, tick_bytes};
+use wusel_engine::replay::{Entry, Header, KEEP, KEYFRAME_TICKS, Parent, Sim, Source, Store, TICK_RATE, Writer, tick_bytes};
 use wusel_engine::session::Session;
-use wusel_game::game::{Command, Game, MS_PER_TICK};
-use wusel_game::rules::Rules;
+use wusel_game::game::MS_PER_TICK;
+use wusel_match::{Match, Order, Rulebook};
 
 pub const GAME_ID: &str = crate::wz::GAME_ID;
 
@@ -29,18 +28,18 @@ fn dir() -> PathBuf {
 }
 
 /// A game being recorded, as the kit's writer sees it.
-struct Recording<'a>(&'a Game);
+struct Recording<'a>(&'a Match);
 
 impl ReplayGame for Recording<'_> {
     fn snapshot(&self) -> Vec<u8> {
-        bincode::serialize(self.0).expect("serialize game")
+        self.0.to_bytes()
     }
     fn restore(&mut self, _: &[u8]) -> warpzone_kit::Result<()> {
         Err(warpzone_kit::Error::Other("a recording does not restore".into()))
     }
     fn step(&mut self, _: u64, _: &[SeatInput<'_>]) {}
     fn checksum(&self) -> u64 {
-        quick_checksum(self.0)
+        self.0.quick_hash()
     }
 }
 
@@ -55,9 +54,9 @@ impl ReplayGame for Kit<'_> {
         self.0.restore(state).map_err(|e| warpzone_kit::Error::Other(format!("{e:#}")))
     }
     fn step(&mut self, _: u64, inputs: &[SeatInput<'_>]) {
-        let mut cmds: Vec<(u8, Command)> = Vec::new();
+        let mut cmds: Vec<(u8, Order)> = Vec::new();
         for i in inputs {
-            if let Ok(c) = bincode::deserialize::<Vec<(u8, Command)>>(i.data) {
+            if let Ok(c) = bincode::deserialize::<Vec<(u8, Order)>>(i.data) {
                 cmds.extend(c);
             }
         }
@@ -109,7 +108,7 @@ pub struct KitWriter {
 }
 
 impl Store for KitStore {
-    fn create(&self, h: Header, game: &Game, stream: bool) -> Result<Box<dyn Writer>> {
+    fn create(&self, h: Header, game: &Match, stream: bool) -> Result<Box<dyn Writer>> {
         let dir = dir();
         for old in files().into_iter().skip(KEEP - 1) {
             let _ = std::fs::remove_file(old);
@@ -192,7 +191,7 @@ impl Store for KitStore {
 }
 
 impl Writer for KitWriter {
-    fn tick(&mut self, cmds: &[(u8, Command)], game: &Game) -> Result<()> {
+    fn tick(&mut self, cmds: &[(u8, Order)], game: &Match) -> Result<()> {
         let w = self.writer.as_mut().context("closed")?;
         if !cmds.is_empty() {
             w.input(0, &tick_bytes(cmds))?;
@@ -249,7 +248,7 @@ struct KitFile {
 }
 
 impl Source for KitFile {
-    fn first(&mut self, rules: Arc<Rules>) -> Result<Sim> {
+    fn first(&mut self, rules: Rulebook) -> Result<Sim> {
         let first = self.player.reader().keyframe_ticks().first().copied().context("the replay is empty")?;
         let kf = self.player.reader().keyframe(first)?;
         let mut sim = Sim::from_state(&kf.state, rules)?;
@@ -285,7 +284,7 @@ pub struct Live {
     rx: SpectatorReceiver,
     /// Why the stream ended (the host left, the room closed).
     pub gone: Option<String>,
-    rules: Option<Arc<Rules>>,
+    rules: Option<Rulebook>,
     timeout: Duration,
 }
 
@@ -314,7 +313,7 @@ impl Live {
 /// Loads the first keyframe of a stream (the simulation needs a game to
 /// exist before it steps).
 struct Loader<'a> {
-    rules: Arc<Rules>,
+    rules: Rulebook,
     sim: &'a mut Option<Sim>,
 }
 
@@ -338,7 +337,7 @@ impl ReplayGame for Loader<'_> {
 }
 
 impl Source for Live {
-    fn first(&mut self, rules: Arc<Rules>) -> Result<Sim> {
+    fn first(&mut self, rules: Rulebook) -> Result<Sim> {
         self.rules = Some(rules.clone());
         let deadline = std::time::Instant::now() + self.timeout;
         let mut sim = None;

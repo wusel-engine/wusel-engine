@@ -1,14 +1,15 @@
 //! Who drives the simulation: a local game, a multiplayer host or a guest
 //! (lockstep over a network link, crates/wusel-net).
 
-use wusel_game::game::{Command, Game, MS_PER_TICK};
+use wusel_game::game::Game;
+use wusel_match::{Match, Order};
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::{DynLink, LinkEvent};
 
 pub enum Session {
     Local {
-        game: Box<Game>,
-        pending: Vec<(u8, Command)>,
+        game: Box<Match>,
+        pending: Vec<(u8, Order)>,
         /// The player who sits here (1 unless played on from a replay).
         me: u8,
     },
@@ -57,7 +58,8 @@ impl Session {
         }
     }
 
-    pub fn game(&self) -> &Game {
+    /// The match being played or watched.
+    pub fn running(&self) -> &Match {
         match self {
             Session::Local { game, .. } => game,
             Session::Replay(v) => &v.sim.game,
@@ -66,11 +68,24 @@ impl Session {
         }
     }
 
+    fn running_mut(&mut self) -> Option<&mut Match> {
+        match self {
+            Session::Local { game, .. } => Some(game),
+            Session::Replay(v) => Some(&mut v.sim.game),
+            Session::Host(h) => Some(&mut h.game),
+            Session::Guest(g) => g.game.as_mut(),
+        }
+    }
+
+    /// The match's Settlers IV part, for that game's own view and interface.
+    pub fn game(&self) -> &Game {
+        self.running().s4().expect("Settlers IV takes part")
+    }
+
     /// Only for local games (debug placements, offscreen tests).
     pub fn game_mut(&mut self) -> Option<&mut Game> {
         match self {
-            Session::Local { game, .. } => Some(game),
-            Session::Replay(_) => None,
+            Session::Local { game, .. } => game.s4_mut(),
             _ => None,
         }
     }
@@ -85,9 +100,9 @@ impl Session {
     }
 
     /// Issue a command as player `issuer` (0 = debug/system, local only).
-    pub fn command(&mut self, issuer: u8, cmd: Command) {
+    pub fn command(&mut self, issuer: u8, cmd: impl Into<Order>) {
         match self {
-            Session::Local { pending, .. } => pending.push((issuer, cmd)),
+            Session::Local { pending, .. } => pending.push((issuer, cmd.into())),
             Session::Replay(_) => {}
             Session::Host(h) => h.command(cmd),
             Session::Guest(g) => g.command(cmd),
@@ -96,7 +111,8 @@ impl Session {
 
     /// A command of the game itself (issuer 0: computer control, alliances),
     /// which only a single-player game or the host may give.
-    pub fn system_command(&mut self, cmd: Command) {
+    pub fn system_command(&mut self, cmd: impl Into<Order>) {
+        let cmd = cmd.into();
         match self {
             Session::Local { pending, .. } => pending.push((0, cmd)),
             Session::Replay(_) => {}
@@ -114,27 +130,20 @@ impl Session {
     /// Like `advance`, calling `on_tick` after every simulated tick with the
     /// commands it ran (client state that follows the game tick by tick:
     /// fog, cosmetic events, the replay recording).
-    pub fn advance_with(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Game, &[(u8, Command)])) {
+    pub fn advance_with(&mut self, ms: f32, acc: &mut f32, mut on_tick: impl FnMut(&Match, &[(u8, Order)])) {
         *acc += ms.min(1000.0);
         self.share_options();
         // scripts ask who sits here; not part of the shared state (and lost
         // with every resync snapshot), so set it each time
-        match self {
-            Session::Local { game, me, .. } => game.script.local_player = *me,
-            Session::Replay(v) => v.sim.game.script.local_player = v.view.max(1),
-            Session::Host(h) => h.game.script.local_player = h.player,
-            Session::Guest(g) => {
-                let p = g.player;
-                if let Some(game) = g.game.as_mut() {
-                    game.script.local_player = p;
-                }
-            }
-        }
+        let me = self.player();
+        let Some(running) = self.running_mut() else { return };
+        running.set_local_player(me);
+        let tick_ms = running.tick_ms() as f32;
         match self {
             Session::Replay(v) => v.advance(ms, acc, on_tick),
             Session::Local { game, pending, .. } => {
-                while *acc >= MS_PER_TICK as f32 {
-                    *acc -= MS_PER_TICK as f32;
+                while *acc >= tick_ms {
+                    *acc -= tick_ms;
                     let cmds = std::mem::take(pending);
                     game.step(&cmds);
                     on_tick(game, &cmds);
@@ -158,12 +167,12 @@ impl Session {
                         }
                     }
                 }
-                while *acc >= MS_PER_TICK as f32 {
+                while *acc >= tick_ms {
                     if !h.can_tick() {
-                        *acc = MS_PER_TICK as f32 - 1.0;
+                        *acc = tick_ms - 1.0;
                         break;
                     }
-                    *acc -= MS_PER_TICK as f32;
+                    *acc -= tick_ms;
                     h.tick();
                     on_tick(&h.game, &h.last_step);
                 }
@@ -189,7 +198,7 @@ impl Session {
                 }
                 // run at the nominal rate; catch up quickly when far behind
                 let ready = g.ready_ticks();
-                let mut budget = (*acc / MS_PER_TICK as f32) as u32;
+                let mut budget = (*acc / tick_ms) as u32;
                 if ready > 8 {
                     budget = budget.max(ready - 4);
                 }
@@ -200,9 +209,9 @@ impl Session {
                         on_tick(game, &g.last_step);
                     }
                 }
-                *acc -= ran.min((*acc / MS_PER_TICK as f32) as u32) as f32 * MS_PER_TICK as f32;
+                *acc -= ran.min((*acc / tick_ms) as u32) as f32 * tick_ms;
                 if g.ready_ticks() == 0 {
-                    *acc = acc.min(MS_PER_TICK as f32 - 1.0);
+                    *acc = acc.min(tick_ms - 1.0);
                 }
             }
         }
@@ -273,13 +282,9 @@ impl Session {
 
     /// Take what the map script posted for the client (`ScriptOutput`s).
     pub fn take_script_output(&mut self) -> Vec<wusel_game::script::ScriptOutput> {
-        let g = match self {
-            Session::Local { game, .. } => Some(&mut **game),
-            Session::Replay(v) => Some(&mut v.sim.game),
-            Session::Host(h) => Some(&mut h.game),
-            Session::Guest(g) => g.game.as_mut(),
-        };
-        g.map(|g| std::mem::take(&mut g.script.outbox))
+        self.running_mut()
+            .and_then(|m| m.s4_mut())
+            .map(|g| std::mem::take(&mut g.script.outbox))
             .unwrap_or_default()
     }
 

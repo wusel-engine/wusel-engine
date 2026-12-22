@@ -9,6 +9,7 @@ fn rules() -> std::sync::Arc<wusel_game::rules::Rules> {
     .clone()
 }
 use wusel_game::game::{Command, Game};
+use wusel_match::Match;
 use wusel_net::lockstep::{GuestSession, Host};
 use wusel_net::transport::loopback::{Endpoint, Hub};
 
@@ -85,7 +86,7 @@ fn three_players_stay_in_sync_and_recover_from_desync() {
             });
         }
         if ms == 20_000 && !corrupted {
-            if let Some(g) = &mut guests[0].game {
+            if let Some(g) = guests[0].game.as_mut().and_then(|g| g.s4_mut()) {
                 g.rng.state ^= 0xdead_beef; // simulate a desync
                 corrupted = true;
             }
@@ -103,13 +104,13 @@ fn three_players_stay_in_sync_and_recover_from_desync() {
     // bring the host up to the guests (they may run up to `delay` ticks ahead)
     let gmax = guests
         .iter()
-        .map(|g| g.game.as_ref().unwrap().tick)
+        .map(|g| g.game.as_ref().unwrap().tick())
         .max()
         .unwrap();
-    while host.game.tick < gmax {
+    while host.game.tick() < gmax {
         host.tick();
     }
-    let ht = host.game.tick;
+    let ht = host.game.tick();
     eprintln!(
         "host tick {ht}, delay {}, resyncs {}, desyncs {}",
         host.delay, host.resyncs, host.desyncs
@@ -123,9 +124,9 @@ fn three_players_stay_in_sync_and_recover_from_desync() {
         let gg = g.game.as_ref().expect("guest has a game");
         eprintln!(
             "guest {i}: player {}, tick {}, resyncs {}",
-            g.player, gg.tick, g.resyncs
+            g.player, gg.tick(), g.resyncs
         );
-        assert_eq!(gg.tick, ht);
+        assert_eq!(gg.tick(), ht);
         assert_eq!(gg.state_hash(), host.game.state_hash(), "guest {i} differs");
     }
     // join snapshot + the desync recovery
@@ -134,6 +135,8 @@ fn three_players_stay_in_sync_and_recover_from_desync() {
     // player 1's settlers wander although guest 3 tried to switch them off
     let wandering = host
         .game
+        .s4()
+        .unwrap()
         .entities
         .iter()
         .filter(|e| {
@@ -215,23 +218,25 @@ fn lobby_then_synchronized_start() {
     }
     let gmax = guests
         .iter()
-        .map(|g| g.game.as_ref().unwrap().tick)
+        .map(|g| g.game.as_ref().unwrap().tick())
         .max()
         .unwrap();
-    while host.game.tick < gmax {
+    while host.game.tick() < gmax {
         host.tick();
     }
     for g in &guests {
         let gg = g.game.as_ref().unwrap();
-        assert_eq!(gg.tick, host.game.tick);
+        assert_eq!(gg.tick(), host.game.tick());
         assert_eq!(gg.state_hash(), host.game.state_hash());
     }
     if !viking_slot.fixed {
-        assert_eq!(host.game.tribe_of(viking_slot.player), 1);
+        assert_eq!(host.game.s4().unwrap().tribe_of(viking_slot.player), 1);
     }
     // the empty seat is closed: no start settlement for it
     let settlers = |p: u8| {
         host.game
+            .s4()
+            .unwrap()
             .entities
             .iter()
             .filter(|e| e.owner == p && matches!(e.kind, wusel_game::entity::Kind::Settler(_)))
@@ -250,7 +255,7 @@ fn lobby_then_synchronized_start() {
     for p in 1..=4u8 {
         assert_eq!(settlers(p) == 0, open.contains(&p), "player {p}");
     }
-    eprintln!("started together, tick {}", host.game.tick);
+    eprintln!("started together, tick {}", host.game.tick());
 }
 
 /// A guest whose link dies is not waited for forever; when it reconnects
@@ -307,15 +312,15 @@ fn stalled_guest_detaches_and_reconnects_to_its_seat() {
         };
     step(&mut host, &mut guests, 5_000);
     let bob = guests[1].player;
-    let t_cut = host.game.tick;
+    let t_cut = host.game.tick();
     // bob's network goes dark: the host must not stall
     hub.borrow_mut().cut.insert(3);
     step(&mut host, &mut guests, 10_000);
     assert_eq!(host.lagging(), vec![bob]);
     assert!(
-        host.game.tick > t_cut + 100,
+        host.game.tick() > t_cut + 100,
         "host stalled at {}",
-        host.game.tick
+        host.game.tick()
     );
     // the transport times the link out; bob rejoins under a new peer id
     hub.borrow_mut().drop_link(1, 3);
@@ -345,19 +350,19 @@ fn stalled_guest_detaches_and_reconnects_to_its_seat() {
     }
     let gmax = guests
         .iter()
-        .map(|g| g.game.as_ref().unwrap().tick)
+        .map(|g| g.game.as_ref().unwrap().tick())
         .max()
         .unwrap();
-    while host.game.tick < gmax {
+    while host.game.tick() < gmax {
         host.tick();
     }
     for (i, g) in guests.iter().enumerate() {
         let gg = g.game.as_ref().unwrap();
         eprintln!(
             "guest {i}: player {} tick {} resyncs {}",
-            g.player, gg.tick, g.resyncs
+            g.player, gg.tick(), g.resyncs
         );
-        assert_eq!(gg.tick, host.game.tick);
+        assert_eq!(gg.tick(), host.game.tick());
         assert_eq!(gg.state_hash(), host.game.state_hash(), "guest {i} differs");
     }
     assert_eq!(host.desyncs, 0);
@@ -452,17 +457,17 @@ fn host_migration() {
         b.poll();
         while b.try_tick() {}
     }
-    let bt = b.game.as_ref().unwrap().tick;
-    while h2.game.tick < bt {
+    let bt = b.game.as_ref().unwrap().tick();
+    while h2.game.tick() < bt {
         h2.tick();
     }
     eprintln!(
         "new host tick {}, bob tick {bt}, bob resyncs {}",
-        h2.game.tick, b.resyncs
+        h2.game.tick(), b.resyncs
     );
     assert_eq!(b.game.as_ref().unwrap().state_hash(), h2.game.state_hash());
     assert_eq!(h2.desyncs, 0);
-    assert!(h2.game.tick > 120);
+    assert!(h2.game.tick() > 120);
 }
 
 /// In-game chat is relayed by the host; a pause stops everybody and resumes.
@@ -527,13 +532,13 @@ fn chat_and_pause() {
     run(&mut host, &mut gs, 500);
     assert_eq!(host.paused, 3);
     assert!(gs.iter().all(|g| g.paused == 3));
-    let t = host.game.tick;
+    let t = host.game.tick();
     run(&mut host, &mut gs, 3000);
-    assert_eq!(host.game.tick, t, "paused");
+    assert_eq!(host.game.tick(), t, "paused");
     gs[0].request_pause(false);
     run(&mut host, &mut gs, 1000);
     assert_eq!(host.paused, 0);
-    assert!(host.game.tick > t + 5);
+    assert!(host.game.tick() > t + 5);
     // a public room carries no free-text chat
     hub.borrow_mut().public = true;
     gs[0].say("spam");
@@ -585,14 +590,14 @@ fn resume_saved_game() {
         while a.try_tick() {}
     }
     // "save": the game state and the roster
-    let saved = wusel_net::lockstep::game_bytes(&host.game);
+    let saved = host.game.to_bytes();
     let roster = host.roster();
     drop(host);
     drop(a);
     // alice resumes it; the old host and a stranger connect
     let hub = Hub::new(20);
-    let g = wusel_net::lockstep::game_from_bytes(&saved, rules()).unwrap();
-    let t0 = g.tick;
+    let g = Match::from_bytes(&saved, &rules().into()).unwrap();
+    let t0 = g.tick();
     let mut h = Host::resume(
         Endpoint {
             id: 10,
@@ -650,10 +655,10 @@ fn resume_saved_game() {
         while old.try_tick() {}
     }
     let og = old.game.as_ref().unwrap();
-    while h.game.tick < og.tick {
+    while h.game.tick() < og.tick() {
         h.tick();
     }
-    assert!(og.tick > t0 + 50);
+    assert!(og.tick() > t0 + 50);
     assert_eq!(og.state_hash(), h.game.state_hash());
 }
 
@@ -725,7 +730,7 @@ fn archon_shared_seats_and_migration() {
             })
             .count()
     };
-    assert!(wandering(&host.game, 1) > 0, "a partner's command counts");
+    assert!(wandering(host.game.s4().unwrap(), 1) > 0, "a partner's command counts");
     let turns: Vec<usize> = gs.iter().map(|g| g.migration_turn()).collect();
     assert_eq!(turns, vec![0, 1, 2]);
     // the host vanishes: alice (first member) takes over
@@ -778,17 +783,17 @@ fn archon_shared_seats_and_migration() {
     assert_eq!(rest[1].player, 2, "carol kept her seat with alice");
     let gmax = rest
         .iter()
-        .map(|g| g.game.as_ref().unwrap().tick)
+        .map(|g| g.game.as_ref().unwrap().tick())
         .max()
         .unwrap();
-    while h2.game.tick < gmax {
+    while h2.game.tick() < gmax {
         h2.tick();
     }
     for g in &rest {
         assert_eq!(g.game.as_ref().unwrap().state_hash(), h2.game.state_hash());
     }
     assert_eq!(h2.desyncs, 0);
-    assert!(wandering(&h2.game, 2) > 0);
+    assert!(wandering(h2.game.s4().unwrap(), 2) > 0);
 }
 
 /// A campaign mission played together: every guest joins seat 1, the
@@ -855,13 +860,13 @@ fn coop_campaign_lobby() {
     }
     let gmax = gs
         .iter()
-        .map(|g| g.game.as_ref().unwrap().tick)
+        .map(|g| g.game.as_ref().unwrap().tick())
         .max()
         .unwrap();
-    while host.game.tick < gmax {
+    while host.game.tick() < gmax {
         host.tick();
     }
-    assert!(host.game.tick > 100);
+    assert!(host.game.tick() > 100);
     for g in &gs {
         assert_eq!(g.player, 1);
         assert_eq!(g.game.as_ref().unwrap().state_hash(), host.game.state_hash());
@@ -944,8 +949,8 @@ fn orders_larger_than_a_datagram() {
         guest.poll();
         while guest.try_tick() {}
     }
-    let gt = guest.game.as_ref().unwrap().tick;
-    while host.game.tick < gt {
+    let gt = guest.game.as_ref().unwrap().tick();
+    while host.game.tick() < gt {
         host.tick();
     }
     assert!(gt > 100);

@@ -613,7 +613,7 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
         };
         return Ok((
             session::Session::Local {
-                game: Box::new(game),
+                game: Box::new(game.into()),
                 pending: Vec::new(),
                 me: 1,
             },
@@ -717,7 +717,7 @@ pub fn launch_game(
     game.tweaks = options::tweaks();
     Ok((
         session::Session::Local {
-            game: Box::new(game),
+            game: Box::new(game.into()),
             pending: Vec::new(),
             me: 1,
         },
@@ -2296,7 +2296,7 @@ pub fn run() -> Result<()> {
         });
         // WUSEL_RECORD=1: record (and, hosting, serve spectators) like the window does
         let mut rec = (replay::recording() && !session.is_replay())
-            .then(|| replay::Recorder::start(session.game(), session.is_multiplayer(), texture_set, "headless", &[], session.is_host()))
+            .then(|| replay::Recorder::start(session.running(), session.is_multiplayer(), texture_set, "headless", &[], session.is_host()))
             .and_then(|r| r.map_err(|e| log::warn!("no replay: {e:#}")).ok());
         // WUSEL_HASH_EVERY=<ticks>: print the state hash at those ticks (hosts,
         // guests and spectators compare)
@@ -2335,8 +2335,8 @@ pub fn run() -> Result<()> {
                 if let Some(r) = rec.as_mut() {
                     r.tick(cmds, g);
                 }
-                if hash_every > 0 && g.tick % hash_every == 0 {
-                    println!("at tick {} hash {:016x}", g.tick, g.state_hash());
+                if hash_every > 0 && g.tick() % hash_every == 0 {
+                    println!("at tick {} hash {:016x}", g.tick(), g.state_hash());
                 }
             });
             if let Some(r) = rec.as_mut() {
@@ -3063,7 +3063,7 @@ fn menu_action(r: &mut Running, args: &Args, el: &ActiveEventLoop, action: menu:
                     };
                     (
                         session::Session::Local {
-                            game: Box::new(g),
+                            game: Box::new(g.into()),
                             pending: Vec::new(),
                             me: 1,
                         },

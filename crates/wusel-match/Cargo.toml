@@ -1,0 +1,14 @@
+[package]
+name = "wusel-match"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "A match: the rules of every game that takes part, stepped together"
+
+[dependencies]
+bincode = "1"
+serde = { version = "1", features = ["derive"] }
+wusel-game = { path = "../wusel-game" }
+
+[dev-dependencies]
+wusel-formats = { path = "../wusel-formats" }

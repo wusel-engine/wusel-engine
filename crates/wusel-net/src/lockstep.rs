@@ -2,8 +2,9 @@
 
 use crate::msg::{Joiner, Msg, PART, PROTOCOL, Roster, compress, decompress, encode, frames};
 use crate::transport::{NetEvent, PeerId, Transport};
-use wusel_game::game::{Command, Game, MS_PER_TICK};
+use wusel_game::game::Game;
 use wusel_game::rules::Rules;
+use wusel_match::{Match, Order, Rulebook};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,52 +20,11 @@ pub const MAX_DELAY: u32 = 28;
 /// without waiting for it, and it rejoins the pace once it has caught up.
 pub const STALL_DETACH: Duration = Duration::from_secs(20);
 
-type Bundle = Vec<(u8, Command)>;
+type Bundle = Vec<(u8, Order)>;
 
-/// Parts of the game state hashed separately for desync reports.
-pub const HASH_PARTS: [&str; 8] = [
-    "rng",
-    "world",
-    "entities",
-    "scheduler",
-    "players",
-    "requests",
-    "script",
-    "military",
-];
-
-fn fnv(bytes: &[u8]) -> u64 {
-    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
-    for &b in bytes {
-        h ^= b as u64;
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
-}
-
-/// Hashes of the parts of `g` named in [`HASH_PARTS`].
-pub fn hash_parts(g: &Game) -> Vec<u64> {
-    let h = |v: Result<Vec<u8>, bincode::Error>| fnv(&v.unwrap_or_default());
-    vec![
-        h(bincode::serialize(&g.rng)),
-        h(bincode::serialize(&g.world)),
-        h(bincode::serialize(&g.entities)),
-        h(bincode::serialize(&g.sched)),
-        h(bincode::serialize(&g.players)),
-        h(bincode::serialize(&g.requests)),
-        h(bincode::serialize(&g.script)),
-        h(bincode::serialize(&g.mil)),
-    ]
-}
-
+/// A Settlers IV state as savegames store it.
 pub fn game_bytes(g: &Game) -> Vec<u8> {
     compress(&bincode::serialize(g).expect("serialize game"))
-}
-
-pub fn game_from_bytes(b: &[u8], rules: Arc<Rules>) -> Option<Game> {
-    let mut g: Game = bincode::deserialize(&decompress(b)?).ok()?;
-    g.rebuild_derived(rules);
-    Some(g)
 }
 
 /// A savegame's state written in layout `format` (0 = by a version that did
@@ -130,7 +90,7 @@ impl Guest {
 
 pub struct Host<T: Transport> {
     pub transport: T,
-    pub game: Game,
+    pub game: Match,
     pub player: u8,
     guests: BTreeMap<PeerId, Guest>,
     free_slots: Vec<u8>,
@@ -142,7 +102,7 @@ pub struct Host<T: Transport> {
     /// Next tick a bundle will be created for.
     next_bundle: u32,
     pub delay: u32,
-    hashes: BTreeMap<u32, (u64, Vec<u64>)>,
+    hashes: BTreeMap<u32, (u64, Vec<(&'static str, u64)>)>,
     snapshot_id: u32,
     pub resyncs: u32,
     /// Guest hashes for ticks the host has not reached yet.
@@ -169,7 +129,7 @@ pub struct Host<T: Transport> {
     /// A resumed game waits (paused) until every seat is back.
     pub waiting_for_seats: bool,
     /// The commands of the tick that ran last (replays record them).
-    pub last_step: Vec<(u8, Command)>,
+    pub last_step: Vec<(u8, Order)>,
     /// Open seats a game played on from a replay waits for (paused) before
     /// it runs; 0 otherwise.
     open_seats: usize,
@@ -198,8 +158,9 @@ fn new_token() -> u64 {
 
 impl<T: Transport> Host<T> {
     /// `slots`: player numbers available to joining guests, in order.
-    pub fn new(transport: T, game: Game, player: u8, slots: Vec<u8>) -> Self {
-        let next = game.tick + 1;
+    pub fn new(transport: T, game: impl Into<Match>, player: u8, slots: Vec<u8>) -> Self {
+        let game = game.into();
+        let next = game.tick() + 1;
         Host {
             transport,
             game,
@@ -238,7 +199,7 @@ impl<T: Transport> Host<T> {
     /// A game played on from a replay: `open` are the seats for players who
     /// join with the room code; it starts paused and runs once they are all
     /// in (or when the host resumes it).
-    pub fn from_replay(transport: T, game: Game, player: u8, open: Vec<u8>, texture_set: u8) -> Self {
+    pub fn from_replay(transport: T, game: impl Into<Match>, player: u8, open: Vec<u8>, texture_set: u8) -> Self {
         let mut h = Host::new(transport, game, player, open.clone());
         h.texture_set = texture_set;
         h.open_seats = open.len();
@@ -257,7 +218,7 @@ impl<T: Transport> Host<T> {
             .bundles
             .keys()
             .next_back()
-            .map_or(game.tick, |&t| t.max(game.tick))
+            .map_or(game.tick(), |&t| t.max(game.tick()))
             + 1;
         let mut free = roster.free.clone();
         free.sort_unstable_by(|a, b| b.cmp(a));
@@ -300,7 +261,7 @@ impl<T: Transport> Host<T> {
     /// reserved for its player (by identity), we take our own seat (found by
     /// `me`, else the old host's), and the game starts paused until the
     /// players are back.
-    pub fn resume(transport: T, game: Game, roster: &Roster, me: Option<&str>) -> Self {
+    pub fn resume(transport: T, game: impl Into<Match>, roster: &Roster, me: Option<&str>) -> Self {
         let mut seats: Vec<(u8, String)> = roster.seats.clone();
         if let Some(id) = &roster.host_identity {
             seats.push((roster.host, id.clone()));
@@ -426,14 +387,14 @@ impl<T: Transport> Host<T> {
         self.seats.contains_key(identity)
     }
 
-    pub fn command(&mut self, cmd: Command) {
-        self.pending.push((self.player, cmd));
+    pub fn command(&mut self, cmd: impl Into<Order>) {
+        self.pending.push((self.player, cmd.into()));
     }
 
     /// A command of the game itself (issuer 0), e.g. a computer player's
     /// level from a menu of the host's.
-    pub fn system_command(&mut self, cmd: Command) {
-        self.pending.push((0, cmd));
+    pub fn system_command(&mut self, cmd: impl Into<Order>) {
+        self.pending.push((0, cmd.into()));
     }
 
     pub fn guest_players(&self) -> Vec<(PeerId, u8)> {
@@ -457,14 +418,14 @@ impl<T: Transport> Host<T> {
     }
 
     fn send_snapshot(&mut self, peer: PeerId) {
-        let data = game_bytes(&self.game);
+        let data = compress(&self.game.to_bytes());
         self.snapshot_id += 1;
         let id = self.snapshot_id;
         let parts = data.len().div_ceil(PART) as u32;
         self.send(
             peer,
             &Msg::SnapshotBegin {
-                tick: self.game.tick,
+                tick: self.game.tick(),
                 id,
                 parts,
                 size: data.len() as u32,
@@ -483,7 +444,7 @@ impl<T: Transport> Host<T> {
         // bundles already created after the snapshot tick must reach the guest again
         let resend: Vec<(u32, Bundle)> = self
             .bundles
-            .range(self.game.tick + 1..)
+            .range(self.game.tick() + 1..)
             .map(|(t, b)| (*t, b.clone()))
             .collect();
         for (tick, cmds) in resend {
@@ -491,7 +452,7 @@ impl<T: Transport> Host<T> {
         }
         if let Some(g) = self.guests.get_mut(&peer) {
             g.resyncs += 1;
-            g.progress = self.game.tick;
+            g.progress = self.game.tick();
             g.last_advance = Instant::now();
         }
         self.resyncs += 1;
@@ -512,7 +473,7 @@ impl<T: Transport> Host<T> {
         self.next_member += 1;
         let identity = self.transport.peer_identity(peer);
         self.guests
-            .insert(peer, Guest::new(player, member, identity, self.game.tick));
+            .insert(peer, Guest::new(player, member, identity, self.game.tick()));
         let texture_set = self.texture_set;
         self.send(
             peer,
@@ -556,10 +517,7 @@ impl<T: Transport> Host<T> {
                 // the computer played for them meanwhile
                 self.pending.push((
                     0,
-                    Command::SetAi {
-                        player: p,
-                        level: 0,
-                    },
+                    self.game.ai_order(p, 0),
                 ));
                 return Some(p);
             }
@@ -584,7 +542,7 @@ impl<T: Transport> Host<T> {
             self.seats.insert(i, p);
         }
         // a free seat the computer may have played until now
-        self.pending.push((0, Command::SetAi { player: p, level: 0 }));
+        self.pending.push((0, self.game.ai_order(p, 0)));
         Some(p)
     }
 
@@ -595,7 +553,7 @@ impl<T: Transport> Host<T> {
         }
         self.guests
             .values()
-            .filter(|g| !g.detached && self.game.tick >= g.progress + MAX_LEAD)
+            .filter(|g| !g.detached && self.game.tick() >= g.progress + MAX_LEAD)
             .map(|g| (g.player, g.last_advance.elapsed()))
             .collect()
     }
@@ -641,10 +599,7 @@ impl<T: Transport> Host<T> {
                         log::info!("player {} left; the computer plays for them", g.player);
                         self.pending.push((
                             0,
-                            Command::SetAi {
-                                player: g.player,
-                                level: 2,
-                            },
+                            self.game.ai_order(g.player, 2),
                         ));
                         self.broadcast_roster();
                     }
@@ -698,7 +653,7 @@ impl<T: Transport> Host<T> {
     /// Stop waiting for a guest that stalls; wait for it again once it is
     /// close behind.
     fn update_detached(&mut self) {
-        let now = self.game.tick;
+        let now = self.game.tick();
         for g in self.guests.values_mut() {
             if !g.detached
                 && now >= g.progress + MAX_LEAD
@@ -718,7 +673,7 @@ impl<T: Transport> Host<T> {
 
     /// Compare guest hashes with ours once we have reached their tick.
     fn check_hashes(&mut self) {
-        let now = self.game.tick;
+        let now = self.game.tick();
         let (due, later): (Vec<_>, Vec<_>) =
             self.pending_hashes.drain(..).partition(|h| h.1 <= now);
         self.pending_hashes = later;
@@ -729,11 +684,11 @@ impl<T: Transport> Host<T> {
             };
             if *mine != hash && !resync.contains(&peer) {
                 let player = self.guests.get(&peer).map_or(0, |g| g.player);
-                let differ: Vec<&str> = HASH_PARTS
+                let differ: Vec<&str> = my_parts
                     .iter()
-                    .zip(my_parts.iter().zip(&parts))
-                    .filter(|(_, (a, b))| a != b)
-                    .map(|(n, _)| *n)
+                    .zip(&parts)
+                    .filter(|(a, b)| a.1 != **b)
+                    .map(|(a, _)| a.0)
                     .collect();
                 let what = if differ.is_empty() {
                     "other state".to_string()
@@ -761,14 +716,15 @@ impl<T: Transport> Host<T> {
             .filter_map(|p| self.transport.rtt_ms(*p))
             .max()
             .unwrap_or(0);
+        let ms = self.game.tick_ms();
         // a bundle must reach the guest (half RTT) before its tick comes up, plus margin
         let need =
-            ((worst / 2 + MS_PER_TICK).div_ceil(MS_PER_TICK) + 1).clamp(MIN_DELAY, MAX_DELAY);
+            ((worst / 2 + ms).div_ceil(ms) + 1).clamp(MIN_DELAY, MAX_DELAY);
         // up at once (or guests stall); down one tick every 2 s, so jitter
         // does not make it swing
         if need > self.delay {
             self.delay = need;
-        } else if need < self.delay && self.game.tick % 28 == 0 {
+        } else if need < self.delay && self.game.tick() % 28 == 0 {
             self.delay -= 1;
         }
     }
@@ -781,14 +737,14 @@ impl<T: Transport> Host<T> {
             .filter(|g| !g.detached)
             .map(|g| g.progress)
             .min()
-            .unwrap_or(self.game.tick);
-        self.paused == 0 && self.game.tick < slowest + MAX_LEAD
+            .unwrap_or(self.game.tick());
+        self.paused == 0 && self.game.tick() < slowest + MAX_LEAD
     }
 
     /// Run one tick (call every 71 ms when `can_tick`).
     pub fn tick(&mut self) {
         self.update_delay();
-        let target = self.game.tick + 1 + self.delay;
+        let target = self.game.tick() + 1 + self.delay;
         while self.next_bundle <= target {
             let t = self.next_bundle;
             let cmds = if t == target {
@@ -803,13 +759,13 @@ impl<T: Transport> Host<T> {
             self.bundles.insert(t, cmds);
             self.next_bundle += 1;
         }
-        let t = self.game.tick + 1;
+        let t = self.game.tick() + 1;
         let cmds = self.bundles.get(&t).cloned().unwrap_or_default();
         self.game.step(&cmds);
         self.last_step = cmds;
         if t % HASH_INTERVAL == 0 {
             self.hashes
-                .insert(t, (self.game.state_hash(), hash_parts(&self.game)));
+                .insert(t, (self.game.state_hash(), self.game.part_hashes()));
             // keep a few seconds of history
             let old = t.saturating_sub(HASH_INTERVAL * 32);
             self.hashes.retain(|&k, _| k >= old);
@@ -822,9 +778,9 @@ impl<T: Transport> Host<T> {
 
 pub struct GuestSession<T: Transport> {
     pub transport: T,
-    rules: Arc<Rules>,
+    rules: Rulebook,
     pub host: PeerId,
-    pub game: Option<Game>,
+    pub game: Option<Match>,
     pub player: u8,
     /// Our connection number in the host's roster.
     pub member: u32,
@@ -849,7 +805,7 @@ pub struct GuestSession<T: Transport> {
     /// Paused by this player (0 = running).
     pub paused: u8,
     /// The commands of the tick that ran last (replays record them).
-    pub last_step: Vec<(u8, Command)>,
+    pub last_step: Vec<(u8, Order)>,
     /// The host's values of the options every player must share
     /// (`Msg::Options`; `None` until they arrive).
     pub options: Option<Vec<(String, i32)>>,
@@ -858,7 +814,7 @@ pub struct GuestSession<T: Transport> {
 }
 
 impl<T: Transport> GuestSession<T> {
-    pub fn new(mut transport: T, host: PeerId, game_version: &str, rules: Arc<Rules>) -> Self {
+    pub fn new(mut transport: T, host: PeerId, game_version: &str, rules: impl Into<Rulebook>) -> Self {
         transport.send(
             host,
             true,
@@ -869,7 +825,7 @@ impl<T: Transport> GuestSession<T> {
         );
         GuestSession {
             transport,
-            rules,
+            rules: rules.into(),
             host,
             game: None,
             player: 0,
@@ -928,7 +884,7 @@ impl<T: Transport> GuestSession<T> {
     /// co-op campaign plays with the single-player ones).
     pub fn set_rules(&mut self, rules: Arc<Rules>) {
         self.single_player_rules = !rules.multiplayer;
-        self.rules = rules;
+        self.rules = rules.into();
     }
 
     /// Lobby: move to seat `player` (archon: share it).
@@ -945,8 +901,8 @@ impl<T: Transport> GuestSession<T> {
         self.transport.send(self.host, true, &m);
     }
 
-    pub fn command(&mut self, cmd: Command) {
-        for f in frames(&Msg::Commands { cmds: vec![cmd] }) {
+    pub fn command(&mut self, cmd: impl Into<Order>) {
+        for f in frames(&Msg::Commands { cmds: vec![cmd.into()] }) {
             self.transport.send(self.host, true, &f);
         }
     }
@@ -1024,11 +980,15 @@ impl<T: Transport> GuestSession<T> {
                                     parts.iter().flatten().flatten().copied().collect();
                                 let tick = *tick;
                                 self.snapshot = None;
-                                if let Some(g) = game_from_bytes(&bytes, self.rules.clone()) {
-                                    debug_assert_eq!(g.tick, tick);
-                                    self.bundles.retain(|&k, _| k > tick);
-                                    self.game = Some(g);
-                                    self.resyncs += 1;
+                                let state = decompress(&bytes).ok_or("damaged data".to_string());
+                                match state.and_then(|b| Match::from_bytes(&b, &self.rules)) {
+                                    Ok(g) => {
+                                        debug_assert_eq!(g.tick(), tick);
+                                        self.bundles.retain(|&k, _| k > tick);
+                                        self.game = Some(g);
+                                        self.resyncs += 1;
+                                    }
+                                    Err(e) => log::warn!("the host's game state: {e}"),
                                 }
                             }
                         }
@@ -1051,7 +1011,7 @@ impl<T: Transport> GuestSession<T> {
     pub fn ready_ticks(&self) -> u32 {
         let Some(g) = &self.game else { return 0 };
         let mut n = 0;
-        while self.bundles.contains_key(&(g.tick + 1 + n)) {
+        while self.bundles.contains_key(&(g.tick() + 1 + n)) {
             n += 1;
         }
         n
@@ -1062,7 +1022,7 @@ impl<T: Transport> GuestSession<T> {
         let Some(g) = &mut self.game else {
             return false;
         };
-        let t = g.tick + 1;
+        let t = g.tick() + 1;
         let Some(cmds) = self.bundles.remove(&t) else {
             return false;
         };
@@ -1076,7 +1036,7 @@ impl<T: Transport> GuestSession<T> {
                 &encode(&Msg::Hash {
                     tick: t,
                     hash,
-                    parts: hash_parts(g),
+                    parts: g.part_hashes().into_iter().map(|p| p.1).collect(),
                 }),
             );
         } else if t % 8 == 0 {

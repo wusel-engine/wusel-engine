@@ -56,13 +56,13 @@ fn main() -> anyhow::Result<()> {
                 }
                 acc += last.elapsed().as_millis() as u32;
                 last = Instant::now();
-                while acc >= MS_PER_TICK && host.can_tick() && host.game.tick < ticks {
+                while acc >= MS_PER_TICK && host.can_tick() && host.game.tick() < ticks {
                     acc -= MS_PER_TICK;
                     host.tick();
-                    if host.game.tick % HASH_INTERVAL == 0 {
+                    if host.game.tick() % HASH_INTERVAL == 0 {
                         println!(
                             "tick {} hash {:016x} delay {} rtt {:?}",
-                            host.game.tick,
+                            host.game.tick(),
                             host.game.state_hash(),
                             host.delay,
                             host.guest_players()
@@ -71,7 +71,7 @@ fn main() -> anyhow::Result<()> {
                         );
                     }
                 }
-                if host.game.tick >= ticks {
+                if host.game.tick() >= ticks {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(5));
@@ -84,7 +84,7 @@ fn main() -> anyhow::Result<()> {
             }
             println!(
                 "final tick {} hash {:016x} desyncs {} resyncs {}",
-                host.game.tick,
+                host.game.tick(),
                 host.game.state_hash(),
                 host.desyncs,
                 host.resyncs
@@ -98,7 +98,7 @@ fn main() -> anyhow::Result<()> {
             let mut g = GuestSession::new(t, host_peer, "udp_duel", rules()?);
             let mut asked = false;
             let deadline = Instant::now() + Duration::from_secs(ticks as u64 * MS_PER_TICK as u64 / 1000 + 60);
-            while g.game.as_ref().is_none_or(|gm| gm.tick < ticks) && Instant::now() < deadline {
+            while g.game.as_ref().is_none_or(|gm| gm.tick() < ticks) && Instant::now() < deadline {
                 g.poll();
                 if let Some(r) = &g.kicked {
                     anyhow::bail!("kicked: {r}");
@@ -111,12 +111,12 @@ fn main() -> anyhow::Result<()> {
                     });
                     asked = true;
                 }
-                while g.game.as_ref().is_some_and(|gm| gm.tick < ticks) && g.try_tick() {
+                while g.game.as_ref().is_some_and(|gm| gm.tick() < ticks) && g.try_tick() {
                     let gm = g.game.as_ref().unwrap();
-                    if gm.tick % HASH_INTERVAL == 0 {
+                    if gm.tick() % HASH_INTERVAL == 0 {
                         println!(
                             "tick {} hash {:016x} (player {})",
-                            gm.tick,
+                            gm.tick(),
                             gm.state_hash(),
                             g.player
                         );
@@ -127,7 +127,7 @@ fn main() -> anyhow::Result<()> {
             let gm = g.game.as_ref().expect("got a game");
             println!(
                 "final tick {} hash {:016x} resyncs {}",
-                gm.tick,
+                gm.tick(),
                 gm.state_hash(),
                 g.resyncs
             );

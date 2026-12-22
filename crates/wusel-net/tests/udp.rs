@@ -238,8 +238,8 @@ fn settle_and_compare(host: &mut Host<UdpTransport>, guests: &mut [GuestSession<
             g.poll();
             while g.try_tick() {}
         }
-        let ticks: Vec<Option<u32>> = guests.iter().map(|g| g.game.as_ref().map(|gg| gg.tick)).collect();
-        let same = ticks.iter().all(|t| t.is_some() && *t == ticks[0]) && ticks[0] >= Some(host.game.tick);
+        let ticks: Vec<Option<u32>> = guests.iter().map(|g| g.game.as_ref().map(|gg| gg.tick())).collect();
+        let same = ticks.iter().all(|t| t.is_some() && *t == ticks[0]) && ticks[0] >= Some(host.game.tick());
         if same && last == Some(ticks.clone()) {
             stable += 1;
         } else {
@@ -250,10 +250,10 @@ fn settle_and_compare(host: &mut Host<UdpTransport>, guests: &mut [GuestSession<
     }
     let gmax = guests
         .iter()
-        .map(|g| g.game.as_ref().unwrap().tick)
+        .map(|g| g.game.as_ref().unwrap().tick())
         .max()
         .unwrap();
-    while host.game.tick < gmax {
+    while host.game.tick() < gmax {
         host.tick();
     }
     for (i, g) in guests.iter().enumerate() {
@@ -261,14 +261,14 @@ fn settle_and_compare(host: &mut Host<UdpTransport>, guests: &mut [GuestSession<
         eprintln!(
             "guest {i}: player {}, tick {}, resyncs {}, hash {:016x}",
             g.player,
-            gg.tick,
+            gg.tick(),
             g.resyncs,
             gg.state_hash()
         );
-        assert_eq!(gg.tick, host.game.tick);
+        assert_eq!(gg.tick(), host.game.tick());
         assert_eq!(gg.state_hash(), host.game.state_hash(), "guest {i} differs");
     }
-    eprintln!("host: tick {}, hash {:016x}", host.game.tick, host.game.state_hash());
+    eprintln!("host: tick {}, hash {:016x}", host.game.tick(), host.game.state_hash());
 }
 
 /// Host + two guests play a lockstep game; one guest sits behind a lossy
@@ -333,15 +333,15 @@ fn lockstep_game_with_loss_and_reconnect() {
     host.command(Command::Wander { player: 1, on: true });
     run(&mut host, &mut guests, &mut proxy, 4000, &|_, _| false);
     let bob = guests[1].player;
-    let t_cut = host.game.tick;
+    let t_cut = host.game.tick();
     eprintln!("cutting bob (player {bob}) at tick {t_cut}");
     proxy.cut = true;
     run(&mut host, &mut guests, &mut proxy, 60_000, &|h, g| {
-        g[1].host_lost && h.game.ai_level(bob) == 2 && h.game.tick > t_cut + 20
+        g[1].host_lost && h.game.ai_level(bob) == 2 && h.game.tick() > t_cut + 20
     });
     assert!(guests[1].host_lost, "bob noticed");
     assert_eq!(host.game.ai_level(bob), 2, "the computer plays for bob");
-    assert!(host.game.tick > t_cut + 20, "host stalled at {}", host.game.tick);
+    assert!(host.game.tick() > t_cut + 20, "host stalled at {}", host.game.tick());
     proxy.cut = false;
     run(&mut host, &mut guests, &mut proxy, 60_000, &|h, g| !g[1].host_lost && h.game.ai_level(bob) == 0);
     run(&mut host, &mut guests, &mut proxy, 1000, &|_, _| false);
@@ -351,7 +351,7 @@ fn lockstep_game_with_loss_and_reconnect() {
     assert!(host.lagging().is_empty());
     settle_and_compare(&mut host, &mut guests, &mut || proxy.pump());
     assert_eq!(host.desyncs, 0);
-    assert!(host.game.tick > 100);
+    assert!(host.game.tick() > 100);
 }
 
 /// The host goes away; the first guest in line continues the game as its
