@@ -22,7 +22,7 @@ use crate::ground::Ground;
 use crate::kinds::MovableKind;
 use crate::land::S3Ground;
 use crate::movable::{self, Movable};
-use crate::notify::Notice;
+use crate::notify::{Fight, Notice};
 use crate::numbers::Numbers;
 use crate::objects::Objects;
 use crate::path::PathFinder;
@@ -82,6 +82,8 @@ pub struct State {
     land: Option<S3Ground>,
     /// The numbers of buildings and units.
     pub(crate) numbers: Numbers,
+    /// Fights going on, so that each is told once.
+    pub(crate) fights: Vec<Fight>,
 
     // what follows from the rest or is of no importance for the game
     #[serde(skip)]
@@ -148,6 +150,7 @@ impl State {
             trees: movable::tree_shapes(),
             land: None,
             numbers: Numbers::default(),
+            fights: Vec::new(),
             notices: Vec::new(),
             finder: PathFinder::default(),
             sites: vec![0; tiles],

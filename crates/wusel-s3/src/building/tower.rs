@@ -472,7 +472,7 @@ pub(crate) fn hit(w: &mut World<'_>, id: BuildingId, hit: Hit) {
             w.put_effect(door, Effect::Ghost, player, GHOST_TIME);
             next_defender(w, id, hit);
         }
-        w.notify(Notice::Attacked { player, by: hit.player, at: hit.from });
+        w.notify_hit(player, hit.player, hit.from);
     } else if let Some(defender) = defender {
         // the same as for everybody else, with the message
         w.hit(Target::Movable(defender), hit);

@@ -20,7 +20,6 @@ use crate::kinds::{Arm, Good, HEALTH_UNIT, MovableKind, People};
 use crate::magic::{Influence, Spell};
 use crate::movable::route::Route;
 use crate::movable::{Movable, cargo, soldier, units};
-use crate::notify::Notice;
 use crate::objects::Effect;
 use crate::read::Reader;
 use crate::state::World;
@@ -261,7 +260,7 @@ impl World<'_> {
         m.health = m.health.saturating_sub(strength);
         let (player, dead) = (m.player, m.health <= 0);
         units::was_hit(m, team);
-        self.notify(Notice::Attacked { player, by: hit.player, at: hit.from });
+        self.notify_hit(player, hit.player, hit.from);
         if dead {
             self.kill_by(id, Some(hit.player));
             if let Some(p) = self.s.players.get_mut(hit.player as usize) {

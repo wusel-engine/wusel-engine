@@ -150,7 +150,7 @@
 //! | a building is gone; `by` tells who took the land | `BuildingGone`, `DockLost` |
 //! | a tower has a new owner | `TowerConquered` |
 //! | land has a new owner | `LandLost` |
-//! | somebody was hit, or died; `by` tells through whom | `Attacked`, `TradeAttacked`, `MovableDied` |
+//! | a fight begins, or somebody died; `by` tells through whom | `Attacked`, `TradeAttacked`, `MovableDied` |
 //! | a spell worked or not | `SpellCast`, `CastFailed` |
 //! | the end | `PlayerLost`, `PlayerWon`, `TeamWon` |
 //!
@@ -317,7 +317,8 @@
 //!   hit while they defend the door.
 //! * Units of one order that go the same long way share it ([`movable::route`]).
 //!   Somebody who cannot get there does not stop the others.
-//! * Every hit is told ([`notify::Notice::Attacked`]), not one in a while.
+//! * An attack is told once per fight ([`notify::Notice::Attacked`]): again
+//!   after half a minute of peace, or when somebody is hit elsewhere.
 //! * A healer does not call anybody who has an order or is wanted by a tower.
 //! * Teams win together.
 //!
