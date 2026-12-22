@@ -219,6 +219,13 @@ pub fn tweaks() -> wusel_game::game::Tweaks {
     wusel_match::options::s4(&rules(&[GameId::S4]))
 }
 
+/// The changed numbers of a game's buildings and units a new match begins
+/// with, from the active preset: single player and the set-up of a lobby ask
+/// here.
+pub fn numbers(game: GameId) -> wusel_match::Changes {
+    effective().numbers(game.into()).clone()
+}
+
 /// What the host of a running match tells its guests: the rules the match was
 /// begun with (a savegame may be older than the preset), and what else its
 /// players share.

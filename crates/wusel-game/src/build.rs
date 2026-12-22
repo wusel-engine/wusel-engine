@@ -9,10 +9,8 @@ use crate::world::{cost, flag, ground};
 use wusel_formats::gamedata::BuildingInfo;
 
 /// Levelling slots per player.
-pub const MAX_LEVELLING_SITES: u16 = 30;
 /// Site update interval.
 const SITE_TICKS: u32 = 15;
-const WORK_PER_UNIT: u32 = 200;
 
 /// Result of a placement check.
 pub struct BuildCheck {
@@ -335,8 +333,9 @@ impl Game {
         let check = self.check_build(player, btype, at)?;
         let levels = check.cost > 1 && !is_mine(&info);
         if levels {
+            let max_sites = self.numbers().levelling_sites as u16;
             let p = self.player_mut(player)?;
-            if p.levelling_sites >= MAX_LEVELLING_SITES {
+            if p.levelling_sites >= max_sites {
                 return None;
             }
             p.levelling_sites += 1;
@@ -369,7 +368,7 @@ impl Game {
             max_diggers: ((level_total + 16) / 32 + 1).min(8) as u8,
             diggers: Vec::new(),
             builders: Vec::new(),
-            work_total: WORK_PER_UNIT * cost.iter().map(|&c| c as u32).sum::<u32>(),
+            work_total: self.numbers().work_per_unit as u32 * cost.iter().map(|&c| c as u32).sum::<u32>(),
             work_done: 0,
             consumed: [0; 3],
             cost,
@@ -601,6 +600,7 @@ impl Game {
             [needs(0), needs(1)]
         };
         let goods = [good::BOARD, good::STONE, good::GOLDBAR];
+        let limit = self.numbers().pile as u8;
         for k in 0..3 {
             if site.cost[k] == 0 || site.piles[k] == 0 {
                 continue;
@@ -612,7 +612,7 @@ impl Game {
                 continue;
             }
             let need = site.cost[k].saturating_sub(site.consumed[k]);
-            if p.amount + p.coming < need.min(8) {
+            if p.amount + p.coming < need.min(limit) {
                 self.requests[goods[k] as usize].push(id);
             }
         }
@@ -715,7 +715,7 @@ impl Game {
             return false;
         };
         let units: u32 = site.consumed.iter().map(|&c| c as u32).sum();
-        if site.work_done >= WORK_PER_UNIT * units {
+        if site.work_done >= self.numbers().work_per_unit as u32 * units {
             // take the next unit: boards, stone, gold
             let mut took = false;
             for k in 0..3 {
@@ -861,7 +861,7 @@ impl Game {
                 beds = cap as u32;
             }
             house::BIGTEMPLE => {
-                b.to_release = 10;
+                b.to_release = rules.numbers.priests as u16;
                 b.role = RoleState::WorkCheck;
                 mana = rules
                     .config

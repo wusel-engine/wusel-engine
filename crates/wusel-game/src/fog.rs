@@ -161,7 +161,7 @@ impl Fog {
                     if s.stype == 48 { 25 } else { 15 }
                 }
                 Kind::Building(b) if b.site.is_none() => match b.btype {
-                    bt::LOOKOUT => 45,
+                    bt::LOOKOUT => g.numbers().lookout_sight,
                     bt::SMALL_TOWER | bt::BIG_TOWER | bt::CASTLE => {
                         if !g.mil.towers.get(&e.id).is_some_and(|t| t.occupied) {
                             continue;

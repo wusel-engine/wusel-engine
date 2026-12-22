@@ -4474,6 +4474,7 @@ dependencies = [
  "wusel-formats",
  "wusel-layout",
  "wusel-script",
+ "wusel-stats",
 ]
 
 [[package]]
@@ -4559,6 +4560,7 @@ dependencies = [
  "wusel-options",
  "wusel-s2",
  "wusel-s3",
+ "wusel-stats",
 ]
 
 [[package]]

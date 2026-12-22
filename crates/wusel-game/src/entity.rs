@@ -298,8 +298,14 @@ impl Pile {
         self.amount.saturating_sub(self.leaving)
     }
 
-    pub fn has_space(&self) -> bool {
-        self.amount + self.coming < 8
+    /// There is room for one more; `limit`: the places of a pile.
+    pub fn has_space(&self, limit: u8) -> bool {
+        self.amount + self.coming < limit
+    }
+
+    /// Put `n` more down, as far as there is room.
+    pub fn add(&mut self, n: u8, limit: u8) {
+        self.amount = self.amount.saturating_add(n).min(limit.max(self.amount));
     }
 }
 

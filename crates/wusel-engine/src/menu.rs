@@ -843,6 +843,7 @@ impl Menu {
                 start_resources: None,
                 mode: None,
                 views: Vec::new(),
+                changes: crate::options::numbers(wusel_match::GameId::S4),
             })
         })
     }

@@ -125,7 +125,7 @@ fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> 
     let version = env!("CARGO_PKG_VERSION").as_bytes();
     out.push(version.len() as u8);
     out.extend_from_slice(version);
-    // since format 5: colours and computer players
+    // since format 5: colours, computer players and changed numbers
     let players = bincode::serialize(&(m.extras(), crew))?;
     out.extend_from_slice(&(players.len() as u32).to_le_bytes());
     out.extend_from_slice(&players);
@@ -145,9 +145,6 @@ fn load_s4(path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
         bail!("not a savegame: {}", path.display());
     }
     let hash = u64::from_le_bytes(d[8..16].try_into().unwrap());
-    if hash != rules.hash {
-        log::warn!("savegame was made with different game data (rules hash differs)");
-    }
     let texture_set = u32::from_le_bytes(d[16..20].try_into().unwrap());
     let (format, mut body) = if &d[..8] == MAGIC {
         let format = d.get(20..24).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
@@ -174,6 +171,8 @@ fn load_s4(path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
         players = Some(bincode::deserialize::<(Vec<u8>, Vec<u8>)>(block).context("savegame is damaged")?);
         body = rest;
     }
+    // the rules may be those of a running match; this one has its own changes
+    let rules = wusel_match::changed_rules(&rules, &Default::default());
     let mut game = match wusel_net::lockstep::game_from_save(body, format, rules) {
         Ok((game, None)) => game,
         Ok((game, Some(from))) => {
@@ -192,6 +191,10 @@ fn load_s4(path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
     if let Some((extras, remembered)) = players {
         game.set_extras(&extras).map_err(anyhow::Error::msg)?;
         crew = Crew::from_bytes(&remembered);
+    }
+    // (only now it has the numbers that were changed for this match)
+    if game.s4().is_some_and(|g| g.rules().hash != hash) {
+        log::warn!("savegame was made with different game data (rules hash differs)");
     }
     Ok(Loaded { game, crew, texture_set })
 }
@@ -286,6 +289,33 @@ mod tests {
         v1.extend_from_slice(&body[4 + players..]);
         std::fs::write(&path, &v1).unwrap();
         assert!(load(&path, rules).is_ok());
+    }
+
+    /// The changed numbers of a match are in its savegame, whatever the rules
+    /// it is loaded with had changed.
+    #[test]
+    fn changed_numbers_are_saved() {
+        let Some(d) = wusel_formats::install::find() else {
+            return;
+        };
+        let rules = Arc::new(Rules::load(&d, false).unwrap());
+        let map = wusel_formats::map::MapFile::open(&d.join("Map/Campaign/roman01.map")).unwrap();
+        let some = |boards| wusel_match::Changes([("woodcutter.cost.boards".to_owned(), boards)].into());
+        let changed = wusel_match::changed_rules(&rules, &some(9));
+        let other = wusel_match::changed_rules(&rules, &some(3));
+        let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
+        let path = dir.join("numbers.s4save");
+        for (begun, boards) in [(&changed, 9), (&rules, 2)] {
+            let g = Match::from(Game::from_map(&map, begun.clone()).unwrap());
+            save(&path, &g, &[], 2).unwrap();
+            for with in [&rules, &other] {
+                let mut h = load(&path, with.clone()).unwrap().game;
+                let r = h.s4().unwrap().rules();
+                assert_eq!((r.hash, r.data.buildings[0][&1].boards), (begun.hash, boards));
+                assert_eq!(h.changes(wusel_match::GameId::S4), g.changes(wusel_match::GameId::S4));
+                h.step(&[]);
+            }
+        }
     }
 
     /// States written by older releases (`<version>[-f<format>]-<map>.bin` in

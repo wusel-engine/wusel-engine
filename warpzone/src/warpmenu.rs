@@ -232,6 +232,7 @@ impl ModePage {
             start_resources: Some(self.resources),
             mode: Some(self.mode),
             views: Vec::new(),
+            changes: wusel_engine::options::numbers(wusel_match::GameId::S4),
         })
     }
 }
@@ -1021,6 +1022,7 @@ mod tests {
             start_resources: Some(3),
             mode: Some(1),
             views: Vec::new(),
+            changes: Default::default(),
         };
         let mut p = ModePage::new(maps, Some(&last));
         assert_eq!((p.map, p.opponents, p.hard, p.tribe, p.resources), (1, 2, false, 1, 3));

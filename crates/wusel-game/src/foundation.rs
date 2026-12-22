@@ -11,16 +11,9 @@ use crate::grid::{Pos, Spiral};
 use crate::trade::Courier;
 use crate::vehicle::vt;
 
-/// `[FoundationCart]` defaults.
-pub const PIONEERS: u16 = 8;
-pub const CARRIERS: u16 = 2;
-pub const CARGO: [(u8, u8); 3] = [(7, 4), (32, 8), (18, 2)];
-pub const RECYCLED_BOARDS: u8 = 5;
 /// Land test: free own/unowned cells needed within radius 3.
 pub const MIN_CELLS: usize = 28;
 const SETTLER_PIONEER: u16 = 47;
-/// Goods a cart needs before it may walk (4 + 8 + 2).
-pub const GOODS_NEEDED: u32 = 14;
 /// Loading carts order settlers and goods every 16 ticks.
 pub const LOAD_PERIOD: u32 = 16;
 
@@ -31,6 +24,11 @@ impl Game {
             .is_some_and(|v| v.vtype == vt::CART && v.foundation)
     }
 
+    /// People a founding cart takes along (10).
+    pub fn founding_people(&self) -> u16 {
+        (self.numbers().founding_pioneers + self.numbers().founding_carriers) as u16
+    }
+
     /// Script creation: fully loaded, 10 pioneers aboard.
     pub(crate) fn make_foundation_cart(&mut self, id: Id) {
         let Some(e) = self.entities.get(id) else {
@@ -38,7 +36,7 @@ impl Game {
         };
         let (owner, tribe, pos, cart_uid) = (e.owner, e.tribe, e.pos, e.uid);
         let mut aboard = Vec::new();
-        for _ in 0..PIONEERS + CARRIERS {
+        for _ in 0..self.founding_people() {
             let mut s = crate::entity::Settler::new(SETTLER_PIONEER);
             s.from = pos;
             s.visible = false;
@@ -57,9 +55,10 @@ impl Game {
             );
             aboard.push((p, uid));
         }
+        let cargo = self.numbers().founding_goods();
         if let Some(v) = self.entities.vehicle_mut(id) {
             v.foundation = true;
-            v.cargo = CARGO.to_vec();
+            v.cargo = cargo.to_vec();
             v.passengers = aboard;
         }
     }
@@ -79,13 +78,14 @@ impl Game {
         })
     }
 
-    /// May walk (`CanWalk`): ≥ 8 pioneers aboard and all 14 goods.
+    /// May walk (`CanWalk`): the pioneers (8) and all goods (14) are aboard.
     pub fn foundation_loaded(&self, id: Id) -> bool {
         let Some(v) = self.entities.vehicle(id) else {
             return false;
         };
         let goods: u32 = v.cargo.iter().map(|c| c.1 as u32).sum();
-        v.foundation && goods >= GOODS_NEEDED && self.aboard_of(id, SETTLER_PIONEER) >= PIONEERS
+        let needed: u32 = self.numbers().founding_goods().iter().map(|c| c.1 as u32).sum();
+        v.foundation && goods >= needed && self.aboard_of(id, SETTLER_PIONEER) >= self.numbers().founding_pioneers as u16
     }
 
     /// A living foundation cart that still loads (boarding target).
@@ -114,7 +114,7 @@ impl Game {
         if eco == 0 {
             return Err(None);
         }
-        for &(good, n) in &CARGO {
+        for (good, n) in self.numbers().founding_goods() {
             if self.eco_goods(eco, good) < n as u32 {
                 return Err(Some(good));
             }
@@ -158,13 +158,14 @@ impl Game {
             self.vehicle_trade_cancel(id);
         }
         self.stop_vehicle(id);
+        let cargo = self.numbers().founding_goods();
         if let Some(v) = self.entities.vehicle_mut(id) {
             v.order = crate::vehicle::Order::None;
             v.path.clear();
             v.path_goal = None;
             v.foundation = true;
             v.passengers.clear();
-            v.cargo = CARGO.iter().map(|&(g, _)| (g, 0)).collect();
+            v.cargo = cargo.map(|(g, _)| (g, 0)).to_vec();
         }
         self.sched.register(id, LOAD_PERIOD);
     }
@@ -227,7 +228,7 @@ impl Game {
             );
             g.start_activity(s, crate::entity::Activity::Courier);
         };
-        let missing = PIONEERS
+        let missing = (self.numbers().founding_pioneers as u16)
             .saturating_sub(self.aboard_of(id, SETTLER_PIONEER) + self.boarding_to(id, SETTLER_PIONEER));
         if missing > 0 {
             let mut free: Vec<(i32, Id)> = self
@@ -248,7 +249,7 @@ impl Game {
         if eco == 0 {
             return;
         }
-        let missing = CARRIERS.saturating_sub(
+        let missing = (self.numbers().founding_carriers as u16).saturating_sub(
             self.aboard_of(id, crate::ids::settler::CARRIER) + self.boarding_to(id, crate::ids::settler::CARRIER),
         );
         for _ in 0..missing {
@@ -257,7 +258,7 @@ impl Game {
             };
             board(self, c);
         }
-        for &(good, need) in &CARGO {
+        for (good, need) in self.numbers().founding_goods() {
             let have = self
                 .entities
                 .vehicle(id)
@@ -326,7 +327,7 @@ impl Game {
         self.unload_foundation(id);
         let pos = self.entities.get(id).unwrap().pos;
         self.destroy_vehicle(id, 0);
-        self.drop_goods(pos, 7, RECYCLED_BOARDS);
+        self.drop_goods(pos, 7, self.numbers().founding_recycled as u8);
     }
 
     /// Settlers out two cells behind the cart, cargo as piles (steps

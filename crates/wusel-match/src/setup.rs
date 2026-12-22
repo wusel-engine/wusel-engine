@@ -8,7 +8,7 @@
 //! people without a place watch.
 
 use crate::ai::{self, Computer};
-use crate::{GameId, Match, Rulebook, options};
+use crate::{AllChanges, Changes, GameId, Match, Rulebook, options};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wusel_formats::map::MapFile;
@@ -120,6 +120,9 @@ pub struct Setup {
     /// The options everybody shares (key, value), from the host's preset: the
     /// match begins with them ([`crate::options`]).
     pub options: Vec<(String, i32)>,
+    /// The changed numbers of buildings and units, from the host's preset. A
+    /// campaign mission is played with the original ones.
+    pub changes: AllChanges,
 }
 
 /// A map's file, read by its game's reader.
@@ -605,6 +608,19 @@ impl Setup {
         self.people.iter().filter(|p| p.machine == machine).map(|p| p.place.unwrap_or(0)).collect()
     }
 
+    /// Host: the changed numbers of a game.
+    pub fn set_changes(&mut self, game: GameId, changes: Changes) {
+        self.changes.remove(&game);
+        if !changes.is_empty() {
+            self.changes.insert(game, changes);
+        }
+    }
+
+    /// The changes that a match of `game` begins with.
+    pub fn changes_for(&self, game: GameId) -> Option<&Changes> {
+        self.changes.get(&game).filter(|_| !self.campaign)
+    }
+
     /// Begin the match. `path` is the map's file, `seed` the beginning of all
     /// chance in it (Settlers IV always begins the same way).
     pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
@@ -703,7 +719,7 @@ impl Setup {
     /// Begin the match on a map of Settlers IV. `path` is the map's file: a
     /// campaign mission finds its script by it.
     fn begin_s4(&self, map: &MapFile, path: Option<&Path>, book: &Rulebook) -> Result<Match, String> {
-        let rules = book.s4.clone().ok_or("the files of Settlers IV are missing")?;
+        let rules = book.s4_with(self.changes_for(GameId::S4))?;
         let tribes = self.numbers(GameId::S4)?;
         let mut setup;
         if self.campaign {

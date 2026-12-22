@@ -103,6 +103,23 @@ presets. A key that has to change moves into `Opt::old`, a former word into
 A number of a building or unit (costs, health, times) is not an option:
 those are `wusel-stats`, and a preset holds the changed ones too.
 
+## Numbers people can change
+
+A preset can change the numbers of buildings, units and spells. Settlers IV
+lists them in `crates/wusel-game/src/numbers.rs`: one walk over all of them
+both makes the list and applies the changes, so a number in the list always
+takes effect. A new constant that matters for play belongs into `Numbers`
+there and is read with `game.numbers()`; numbers from the game's files are
+read from `game.rules()` of the running match, never from a freshly loaded
+copy, also in the interface.
+
+Names are for ever, since people keep and share presets: `numbers.txt` has all
+that ever were (`WUSEL_WRITE_NUMBERS=1 cargo test -p wusel-game --test numbers`
+adds new ones). Limits keep a match playable at both ends;
+`both_ends_are_playable` tries them all. The changes belong to the match: in
+its `Setup`, its state, savegames and replays (`Match::changes`). Campaign
+missions are played with the original numbers.
+
 ## The simulation is deterministic
 
 Every machine of a network game runs the same simulation from the same

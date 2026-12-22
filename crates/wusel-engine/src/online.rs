@@ -306,6 +306,9 @@ impl HostMap {
                 setup.set_campaign(map);
             }
         }
+        if !setup.campaign {
+            setup.set_changes(self.game(), crate::options::numbers(self.game()));
+        }
         Ok(setup)
     }
 
@@ -325,6 +328,10 @@ impl HostMap {
         let mut m = match &self.data {
             MapData::S4(map) => {
                 let rules = rulebook(true)?.s4.context("the files of Settlers IV are missing")?;
+                let rules = match is_campaign_map(&self.path) {
+                    true => rules,
+                    false => wusel_match::changed_rules(&rules, &crate::options::numbers(GameId::S4)),
+                };
                 let mut g = wusel_game::game::Game::from_map(map, rules)?;
                 g.tweaks = crate::options::tweaks();
                 g.into()

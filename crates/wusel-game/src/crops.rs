@@ -10,12 +10,9 @@ use crate::ids::{object, plant};
 use crate::world::{cost, flag};
 
 const DECO_TICKS: u32 = 31;
-/// Updates per crop growth stage.
-const CROP_STAGE_UPDATES: u16 = 30;
 /// Updates a cut or rotten crop stays before it disappears.
 const CROP_REMAINS_UPDATES: u16 = 30;
-/// Growth points per hive phase, updates a full hive lasts.
-const HIVE_PHASE_POINTS: u16 = 20;
+/// Updates a full hive lasts.
 const HIVE_FULL_UPDATES: u16 = 406;
 
 pub const STAGE_RIPE: u8 = 3;
@@ -217,7 +214,7 @@ impl Game {
         if d.obj == object::HIVE {
             if d.stage < STAGE_RIPE {
                 d.timer += if self.flowers_near(p) { 3 } else { 1 };
-                if d.timer >= HIVE_PHASE_POINTS {
+                if d.timer as i32 >= self.numbers().hive_stage {
                     d.stage += 1;
                     d.timer = 0;
                 }
@@ -232,7 +229,7 @@ impl Game {
             d.timer += 1;
             match d.stage {
                 0..=2 => {
-                    if d.timer >= CROP_STAGE_UPDATES {
+                    if d.timer as i32 >= self.numbers().crop_stage {
                         d.stage += 1;
                         d.timer = 0;
                         // ripe crops become static objects

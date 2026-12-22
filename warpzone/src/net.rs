@@ -628,6 +628,8 @@ pub fn ranked(
         let map_path = &pool[pick as usize % pool.len()];
         let map = HostMap::open(map_path)?;
         let mut lobby = map.lobby(Box::new(t), &me.username)?;
+        // chance has made this player the host: rated matches have the original numbers
+        lobby.setup.changes.clear();
         loop {
             anyhow::ensure!(Instant::now() < deadline, "the opponent did not arrive");
             anyhow::ensure!(!cancelled(), "left the ranked match");
