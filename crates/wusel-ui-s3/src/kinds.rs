@@ -8,16 +8,9 @@
 
 use wusel_formats_s3::contents::{self, Building, Good, People, PictureRef, Settler, ui};
 
-/// A kind of building. The tables of `wusel-formats-s3` lack two of the
-/// original's.
+/// A kind of building.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum House {
-    Known(Building),
-    /// Catapults, ballistas, cannons or gongs are made here.
-    MachineHall,
-    /// Gunpowder is made here (Asians).
-    PowderMaker,
-}
+pub struct House(pub Building);
 
 const fn pic(file: u8, index: u16) -> PictureRef {
     PictureRef::gui(file, index)
@@ -26,52 +19,29 @@ const fn pic(file: u8, index: u16) -> PictureRef {
 impl House {
     /// Whether the people has it.
     pub fn is_of(self, people: People) -> bool {
-        match self {
-            House::Known(b) => contents::building(people, b).is_some(),
-            House::MachineHall => true,
-            House::PowderMaker => people == People::Asian,
-        }
+        contents::building(people, self.0).is_some()
     }
 
     /// The button in the building menus.
     pub fn icon(self, people: People) -> PictureRef {
-        match (self, people) {
+        match (self.0, people) {
             // These two are mixed up in JSettlers' table.
-            (House::Known(Building::Hospital), People::Egyptian) => pic(24, 87),
-            (House::Known(Building::Dockyard), People::Egyptian) => pic(24, 84),
-            (House::Known(b), _) => {
-                contents::building(people, b).map_or(ui::PLACE_DOCK, |b| b.icon)
-            }
-            (House::MachineHall, _) => [pic(14, 96), pic(24, 99), pic(34, 111), pic(44, 102)][people as usize],
-            (House::PowderMaker, _) => pic(34, 105),
+            (Building::Hospital, People::Egyptian) => pic(24, 87),
+            (Building::Dockyard, People::Egyptian) => pic(24, 84),
+            (b, _) => contents::building(people, b).map_or(ui::PLACE_DOCK, |b| b.icon),
         }
     }
 
     /// The finished building as it stands on the map, back to front.
     pub fn pictures(self, people: People) -> Vec<PictureRef> {
-        let one = |file, sequence| vec![PictureRef::settler(file, sequence, 0)];
-        match self {
-            House::Known(b) => contents::building(people, b).map_or(Vec::new(), |b| b.finished.to_vec()),
-            House::MachineHall => match people {
-                People::Roman => one(13, 27),
-                People::Egyptian => one(23, 31),
-                People::Asian => one(33, 34),
-                People::Amazon => one(43, 32),
-            },
-            House::PowderMaker => one(33, 28),
-        }
+        contents::building(people, self.0).map_or(Vec::new(), |b| b.finished.to_vec())
     }
 
     /// Number of the name in the texts.
     pub fn name(self, people: People) -> u16 {
         use Building::*;
         let by_people = |names: [u16; 4]| names[people as usize];
-        let building = match self {
-            House::Known(b) => b,
-            House::MachineHall => return by_people([31, 47, 48, 350]),
-            House::PowderMaker => return 40,
-        };
-        match building {
+        match self.0 {
             Stock => 1,
             Lumberjack => 2,
             Stonecutter => 3,
@@ -116,6 +86,8 @@ impl House {
             Beekeeping => 351,
             MeadBrewery => 352,
             Laboratory => 353,
+            MachineHall => by_people([31, 47, 48, 350]),
+            PowderMaker => 40,
         }
     }
 
@@ -127,7 +99,7 @@ impl House {
 }
 
 const fn k(b: Building) -> House {
-    House::Known(b)
+    House(b)
 }
 
 /// The four building menus: resources, food, military, others. The order is
@@ -146,7 +118,7 @@ const MENUS: [&[House]; 4] = [
         k(Building::Toolsmith),
         k(Building::CharcoalBurner),
         k(Building::Sulfurmine),
-        House::PowderMaker,
+        House(Building::PowderMaker),
         k(Building::Gemsmine),
     ],
     &[
@@ -172,7 +144,7 @@ const MENUS: [&[House]; 4] = [
         k(Building::LookoutTower),
         k(Building::Weaponsmith),
         k(Building::Barrack),
-        House::MachineHall,
+        House(Building::MachineHall),
         k(Building::Dockyard),
         k(Building::Hospital),
     ],
@@ -397,7 +369,7 @@ mod tests {
                 seen.extend(menu);
             }
             // Everything the people has is in one of the menus.
-            let known = Building::ALL.iter().map(|b| House::Known(*b)).filter(|h| h.is_of(people));
+            let known = Building::ALL.iter().map(|b| House(*b)).filter(|h| h.is_of(people));
             known.for_each(|h| assert!(seen.contains(&h), "{people:?} {h:?}"));
             let icons: HashSet<_> = seen.iter().map(|h| h.icon(people)).collect();
             assert_eq!(icons.len(), seen.len(), "{people:?}: two buildings with one picture");

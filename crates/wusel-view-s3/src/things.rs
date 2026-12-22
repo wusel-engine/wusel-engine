@@ -199,9 +199,12 @@ impl Collector<'_> {
                 self.at_building(b, look, &spot, at);
             }
         }
+        let above = Spot { layer: Layer::Top, light: 1.0, ..spot };
         if b.selected {
-            let spot = Spot { layer: Layer::Top, light: 1.0, ..spot };
-            self.add(Group::Marks, &spot, None, |l, o| l.mark(MarkInfo::SelectedBuilding, o));
+            self.add(Group::Marks, &above, None, |l, o| l.mark(MarkInfo::SelectedBuilding, o));
+        }
+        if b.soundness < 1.0 {
+            self.add(Group::Marks, &above, None, |l, o| l.mark(MarkInfo::Health(b.soundness), o));
         }
     }
 

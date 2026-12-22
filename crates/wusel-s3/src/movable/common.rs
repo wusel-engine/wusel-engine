@@ -13,7 +13,7 @@ use super::{Movable, me, me_mut};
 use crate::arena::MovableId;
 use crate::geo::{Dir, Pos, grid_distance};
 use crate::ground::Standing;
-use crate::kinds::{Action, Good};
+use crate::kinds::{Action, Good, MovableKind};
 use crate::path::{NEAR, Path};
 use crate::search::Goal;
 use crate::state::World;
@@ -62,19 +62,40 @@ pub fn play(action: Action, time: u32) -> Node {
 }
 
 pub fn play_for(action: Action, time: impl Fn(W, MovableId) -> u32 + Send + Sync + 'static) -> Node {
+    playing(action, time, vec![sleep_for(|w, id| me(w, id).action_time)])
+}
+
+/// Does something in the middle of an action, when a `part` of it is over, in
+/// hundredths.
+pub fn play_and(
+    action: Action,
+    time: impl Fn(W, MovableId) -> u32 + Send + Sync + 'static,
+    part: impl Fn(MovableKind) -> u32 + Copy + Send + Sync + 'static,
+    what: impl Fn(&mut World<'_>, MovableId) + Send + Sync + 'static,
+) -> Node {
+    let first = move |m: &Movable| m.action_time * part(m.kind).min(100) / 100;
+    let until = sleep_for(move |w, id| first(me(w, id)));
+    let rest = sleep_for(move |w, id| me(w, id).action_time - first(me(w, id)));
+    playing(action, time, vec![until, act(what), rest])
+}
+
+fn playing(
+    action: Action,
+    time: impl Fn(W, MovableId) -> u32 + Send + Sync + 'static,
+    mut meanwhile: Vec<Node>,
+) -> Node {
+    let begin = act(move |w, id| {
+        let time = time(w, id);
+        start_action(w, id, action, time);
+    });
+    meanwhile.insert(0, begin);
     after(
         |w, id| {
             if let Some(m) = w.s.movables.get_mut(id) {
                 m.action = Action::None;
             }
         },
-        seq(vec![
-            act(move |w, id| {
-                let time = time(w, id);
-                start_action(w, id, action, time);
-            }),
-            sleep_for(|w, id| me(w, id).action_time),
-        ]),
+        seq(meanwhile),
     )
 }
 

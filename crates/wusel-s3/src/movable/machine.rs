@@ -20,7 +20,7 @@ use crate::building::{Building, machine_hall};
 use crate::fog::View;
 use crate::geo::{Dir, Pos, rings};
 use crate::ground::Standing;
-use crate::kinds::{Action, BuildingKind};
+use crate::kinds::{Action, BuildingKind, MovableKind};
 use crate::state::World;
 use crate::war::{Look, Target};
 use serde::{Deserialize, Serialize};
@@ -94,8 +94,7 @@ fn shoot() -> Guard {
         has_target,
         anyway(seq(vec![
             look_to(|w, id| target_place(w, id).map(|p| Dir::towards(me(w, id).pos, p))),
-            play_for(Action::Action1, |w, id| w.s.numbers.person(me(w, id).kind).attack_time),
-            act(|w, id| {
+            play_and(Action::Action1, |w, id| w.s.numbers.person(me(w, id).kind).attack_time, release, |w, id| {
                 if let Some(at) = target_place(w, id) {
                     machine_mut(w, id).ammo -= 1;
                     w.launch(id, at);
@@ -103,6 +102,17 @@ fn shoot() -> Guard {
             }),
         ])),
     )
+}
+
+/// When the shot leaves the machine, in hundredths of the time for it; the
+/// rest is spent on loading the next one. This is how the pictures show it.
+fn release(kind: MovableKind) -> u32 {
+    match kind {
+        MovableKind::Catapult => 6,
+        MovableKind::Ballista => 10,
+        MovableKind::Cannon => 40,
+        _ => 25,
+    }
 }
 
 /// Where the target is, if it is still there, an enemy's and in reach.

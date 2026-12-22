@@ -71,7 +71,7 @@ pub fn scenes() -> Vec<(&'static str, Page, &'static str)> {
 }
 
 const fn k(b: Building) -> House {
-    House::Known(b)
+    House(b)
 }
 
 impl Demo {
@@ -153,7 +153,7 @@ impl Demo {
             people: self.people,
             work: Work::Normal,
             can_stop: matches!(inside, Inside::Plain | Inside::Site { .. } | Inside::Mine { .. }),
-            has_area: matches!(house, House::Known(Building::Farm | Building::Forester | Building::Lumberjack)),
+            has_area: matches!(house, House(Building::Farm | Building::Forester | Building::Lumberjack)),
             goods: goods.to_vec(),
             inside,
         }))
@@ -205,7 +205,7 @@ impl Demo {
             }
             "hall" => {
                 let goods = [(Good::Plank, 2), (Good::Iron, 1), (Good::Coal, 1)];
-                self.house(House::MachineHall, Inside::Machines { machine: true, ammo: false }, &goods)
+                self.house(House(Building::MachineHall), Inside::Machines { machine: true, ammo: false }, &goods)
             }
             "soldiers" => picked(&[
                 (S::SwordsmanL1, 12, 2),

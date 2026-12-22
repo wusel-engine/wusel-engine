@@ -29,6 +29,7 @@ pub fn scene(what: &str, people: &str) -> Result<(SceneData, (i32, i32))> {
         "nature" => nature(&mut scene),
         "ships" => ships(&mut scene, people),
         "marks" => marks(&mut scene, people),
+        "machines" => machines(&mut scene),
         other => bail!("unknown gallery {other:?}"),
     };
     Ok((scene, middle))
@@ -121,6 +122,33 @@ fn work(scene: &mut SceneData, people: People) -> (i32, i32) {
         }
     }
     let (x, y) = point(40, 34);
+    (x as i32, y as i32)
+}
+
+/// The machines of war of all peoples: on their way, shooting, their shots,
+/// and the halls that make them.
+fn machines(scene: &mut SceneData) -> (i32, i32) {
+    let all = [Settler::Catapult, Settler::Ballista, Settler::Cannon, Settler::Gong];
+    for (m, (&people, kind)) in People::ALL.iter().zip(all).enumerate() {
+        let down = m * 20;
+        for (d, &direction) in Direction::ALL.iter().enumerate() {
+            for (row, action) in [Action::Walking, Action::Action1].into_iter().enumerate() {
+                let id = put(scene, 5 + d * 6, down + row * 8, kind, people);
+                let s = &mut scene.settlers[id];
+                (s.direction, s.action, s.progress) = (direction, action, d as f32 / 6.0);
+            }
+        }
+        for i in 0..6 {
+            let (from, to) = (point(44, down + 8), point(68, down + 8));
+            let (kind, progress) = (ShotKind::Of(kind), i as f32 / 5.0);
+            scene.shots.push(ShotView { from, to, kind, direction: Direction::East, progress });
+        }
+        let (x, y) = point(80, down + 6);
+        let mut hall = BuildingView::new(m as u32, x, y, Building::MachineHall, people, m as u8);
+        hall.soundness = 1.0 - m as f32 * 0.3;
+        scene.buildings.push(hall);
+    }
+    let (x, y) = point(46, 36);
     (x as i32, y as i32)
 }
 
@@ -251,7 +279,7 @@ fn marks(scene: &mut SceneData, people: People) -> (i32, i32) {
         let (x, y) = point(32 + i * 3, 48);
         scene.marks.move_targets.push((x, y, i as f32 / 8.0));
         let (from, to) = (point(4, 60), point(28, 60));
-        let kind = if i % 2 == 0 { ShotKind::Arrow } else { ShotKind::Ball(Good::CannonAmmo) };
+        let kind = if i % 2 == 0 { ShotKind::Arrow } else { ShotKind::Of(Settler::Ballista) };
         let progress = i as f32 / 7.0;
         scene.shots.push(ShotView { from, to, kind, direction: Direction::East, progress });
         let effects = [

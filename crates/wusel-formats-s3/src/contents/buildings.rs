@@ -72,6 +72,11 @@ pub fn molten_metal_sequence(people: People, gold: bool) -> (u8, u16) {
     (people.file(3), if gold { gold_seq } else { iron_seq })
 }
 
+/// JSettlers does not have the halls for machines of war and the powder
+/// maker's house; the third picture of a hall is its front, before a machine
+/// that comes out. The files give the Amazons that of the Romans' hall, so it
+/// is left out.
+///
 /// JSettlers names a third picture for the Amazons' small temple (43, 35, 2),
 /// which the files do not have; it is left out.
 #[rustfmt::skip]
@@ -112,6 +117,7 @@ pub static BUILDINGS: &[BuildingPictures] = &[
     b(People::Roman, Building::Temple, g(14, 102), &[s(13, 31, 0), s(13, 31, 2)], &[s(13, 31, 1)]),
     b(People::Roman, Building::BigTemple, g(14, 105), &[s(13, 32, 0)], &[s(13, 32, 1)]),
     b(People::Roman, Building::MarketPlace, g(14, 99), &[s(13, 28, 0), s(13, 28, 1)], &[s(13, 28, 2), s(13, 28, 3)]),
+    b(People::Roman, Building::MachineHall, g(14, 96), &[s(13, 27, 0), s(13, 27, 2)], &[s(13, 27, 1)]),
     b(People::Egyptian, Building::Stonecutter, g(24, 42), &[s(23, 3, 0)], &[s(23, 3, 1)]),
     b(People::Egyptian, Building::Forester, g(24, 3), &[s(23, 7, 0)], &[s(23, 7, 1)]),
     b(People::Egyptian, Building::Lumberjack, g(24, 0), &[s(23, 0, 0)], &[s(23, 0, 1)]),
@@ -148,6 +154,7 @@ pub static BUILDINGS: &[BuildingPictures] = &[
     b(People::Egyptian, Building::MarketPlace, g(24, 93), &[s(23, 28, 0), s(23, 28, 1)], &[s(23, 28, 2), s(23, 28, 3)]),
     b(People::Egyptian, Building::Gemsmine, g(24, 96), &[s(23, 30, 0)], &[s(23, 30, 1)]),
     b(People::Egyptian, Building::Brewery, g(24, 90), &[s(23, 34, 0)], &[s(23, 34, 1)]),
+    b(People::Egyptian, Building::MachineHall, g(24, 99), &[s(23, 31, 0), s(23, 31, 2)], &[s(23, 31, 1)]),
     b(People::Asian, Building::Stonecutter, g(34, 45), &[s(33, 2, 0)], &[s(33, 2, 1)]),
     b(People::Asian, Building::Forester, g(34, 3), &[s(33, 36, 0)], &[s(33, 36, 1)]),
     b(People::Asian, Building::Lumberjack, g(34, 0), &[s(33, 37, 0)], &[s(33, 37, 1)]),
@@ -185,6 +192,8 @@ pub static BUILDINGS: &[BuildingPictures] = &[
     b(People::Asian, Building::Sulfurmine, g(34, 51), &[s(33, 23, 0)], &[s(33, 23, 1)]),
     b(People::Asian, Building::RiceFarm, g(34, 102), &[s(33, 29, 0)], &[s(33, 29, 1)]),
     b(People::Asian, Building::Distillery, g(34, 96), &[s(33, 22, 0)], &[s(33, 22, 1)]),
+    b(People::Asian, Building::MachineHall, g(34, 111), &[s(33, 34, 0), s(33, 34, 2)], &[s(33, 34, 1)]),
+    b(People::Asian, Building::PowderMaker, g(34, 105), &[s(33, 28, 0)], &[s(33, 28, 1)]),
     b(People::Amazon, Building::Stonecutter, g(44, 48), &[s(43, 8, 0)], &[s(43, 8, 1)]),
     b(People::Amazon, Building::Forester, g(44, 3), &[s(43, 12, 0)], &[s(43, 12, 1)]),
     b(People::Amazon, Building::Lumberjack, g(44, 0), &[s(43, 5, 0)], &[s(43, 5, 1)]),
@@ -224,4 +233,5 @@ pub static BUILDINGS: &[BuildingPictures] = &[
     b(People::Amazon, Building::Beekeeping, g(44, 117), &[s(43, 3, 0)], &[s(43, 3, 1)]),
     b(People::Amazon, Building::Laboratory, g(44, 87), &[s(43, 0, 0)], &[s(43, 0, 1)]),
     b(People::Amazon, Building::MeadBrewery, g(44, 96), &[s(43, 4, 0)], &[s(43, 4, 1)]),
+    b(People::Amazon, Building::MachineHall, g(44, 102), &[s(43, 32, 0)], &[s(43, 32, 1)]),
 ];

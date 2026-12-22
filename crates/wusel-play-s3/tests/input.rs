@@ -19,7 +19,7 @@ use wusel_ui_s3::item::Act;
 use wusel_ui_s3::kinds::House;
 use wusel_ui_s3::pages::{Mode as Aim, Page};
 
-const LUMBERJACK: House = House::Known(wusel_formats_s3::contents::Building::Lumberjack);
+const LUMBERJACK: House = House(wusel_formats_s3::contents::Building::Lumberjack);
 
 fn meadow() -> State {
     trial::meadow((160, 128), &[People::Roman, People::Egyptian], Rules::default())

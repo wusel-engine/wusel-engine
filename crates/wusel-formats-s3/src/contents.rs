@@ -25,6 +25,7 @@ mod buildings;
 mod goods;
 mod kinds;
 pub mod landscape;
+pub mod machines;
 pub mod objects;
 pub mod settlers;
 pub mod sounds;

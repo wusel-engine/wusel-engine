@@ -406,8 +406,8 @@ pub enum EffectInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ShotKind {
     Arrow,
-    /// Ammunition of a cannon, ballista or catapult.
-    Ball(Good),
+    /// The stone, bolt or ball of a catapult, ballista or cannon.
+    Of(Settler),
 }
 
 /// What a priest has done to a settler.

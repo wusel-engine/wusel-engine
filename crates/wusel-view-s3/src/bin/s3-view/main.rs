@@ -16,7 +16,7 @@ const HELP: &str = "\
 s3-view [options] --shot OUT.png
   --data DIR         the installation (else WUSEL_DATA_S3)
   --map FILE         a map; instead of it:
-  --gallery WHAT     buildings, construction, settlers, work, goods, nature, ships, marks
+  --gallery WHAT     buildings, construction, settlers, work, goods, nature, ships, marks, machines
   --people NAME      for galleries: roman, egyptian, asian, amazon
   --center X,Y       point of the map in the middle of the picture
   --zoom Z           1 = original size

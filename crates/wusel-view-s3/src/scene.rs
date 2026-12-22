@@ -202,6 +202,8 @@ pub struct BuildingView {
     pub bowl: Option<f32>,
     pub guards: Vec<GuardView>,
     pub selected: bool,
+    /// How much of it still stands, 0 to 1: machines of war break it.
+    pub soundness: f32,
 }
 
 impl BuildingView {
@@ -222,6 +224,7 @@ impl BuildingView {
             bowl: None,
             guards: Vec::new(),
             selected: false,
+            soundness: 1.0,
         }
     }
 }

@@ -14,7 +14,7 @@ use std::{collections::HashMap, path::Path};
 use wusel_formats_s3::{
     contents::{
         self, Action, Building, Direction, Good, Landscape, People, PictureRef, Settler, landscape,
-        objects, settlers, settlers::Animation, ui,
+        machines, objects, settlers, settlers::Animation, ui,
     },
     graphics::Graphics,
     map::types::Resource,
@@ -27,6 +27,9 @@ const FRAME_TIME: u32 = 100;
 const SMOKE_HEIGHT: f32 = 60.0;
 /// Arrows fly at the height of the bow, and in an arc.
 const SHOT_HEIGHT: f32 = 20.0;
+/// Stones leave a catapult above its arm and fly high.
+const STONE_HEIGHT: f32 = 45.0;
+const STONE_ARC: f32 = 280.0;
 /// Marks above a settler's feet.
 const SELECTION_HEIGHT: f32 = 20.0;
 const HEALTH_HEIGHT: f32 = 38.0;
@@ -412,6 +415,11 @@ impl Look for S3Look {
     fn settler(&self, what: &SettlerInfo, out: &mut Parts) -> bool {
         let key = (what.people, what.kind, what.action, what.good, what.direction);
         both(out, self.settler_picture(key, what.progress));
+        if matches!(what.action, Action::NoAction | Action::Walking)
+            && let Some(wheels) = machines::wheels(what.kind, what.direction, what.progress)
+        {
+            out.push(id(wheels));
+        }
         true
     }
 
@@ -541,13 +549,16 @@ impl Look for S3Look {
                 let frame = (progress.clamp(0.0, 1.0) * 2.0).round() as u16;
                 PictureRef::settler(objects::FILE, objects::ARROWS[arrow(to)], frame)
             }
-            ShotKind::Ball(good) => match good.stack_sequence() {
-                Some(sequence) => PictureRef::settler(objects::FILE, sequence, to as u16),
+            ShotKind::Of(machine) => match machines::shot(machine, to, progress) {
+                Some(picture) => picture,
                 None => return false,
             },
         };
         let p = progress.clamp(0.0, 1.0);
-        let height = SHOT_HEIGHT + SHOT_HEIGHT * p * (1.0 - p);
+        let height = match what {
+            ShotKind::Of(Settler::Catapult) => STONE_HEIGHT * (1.0 - p) + STONE_ARC * p * (1.0 - p),
+            _ => SHOT_HEIGHT + SHOT_HEIGHT * p * (1.0 - p),
+        };
         both(out, picture);
         for part in &mut out.list {
             part.at(0.0, -height);

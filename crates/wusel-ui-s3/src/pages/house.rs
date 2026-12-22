@@ -81,8 +81,8 @@ fn buttons(cx: &Ctx, s: &mut Sheet, h: &HouseInfo) {
         }
     }
     let smith = match h.house {
-        House::Known(Building::Toolsmith) => Some(Good::Hammer),
-        House::Known(Building::Weaponsmith) => Some(Good::Sword),
+        House(Building::Toolsmith) => Some(Good::Hammer),
+        House(Building::Weaponsmith) => Some(Good::Sword),
         _ => None,
     };
     if h.has_area {

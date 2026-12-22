@@ -6,10 +6,10 @@
 //! constant name; the settler animation tables use these names.
 
 macro_rules! named_enum {
-    ($(#[$m:meta])* $t:ident { $($v:ident = $n:literal,)* }) => {
+    ($(#[$m:meta])* $t:ident { $($(#[$d:meta])* $v:ident = $n:literal,)* }) => {
         $(#[$m])*
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-        pub enum $t { $($v,)* }
+        pub enum $t { $($(#[$d])* $v,)* }
 
         impl $t {
             pub const ALL: &'static [$t] = &[$($t::$v,)*];
@@ -95,6 +95,11 @@ named_enum! {
         Distillery = "DISTILLERY",
         Laboratory = "LABORATORY",
         MeadBrewery = "MEAD_BREWERY",
+        // JSettlers does not have these.
+        /// Catapults, ballistas, cannons or gongs are made here.
+        MachineHall = "MACHINE_HALL",
+        /// Gunpowder is made here (Asians).
+        PowderMaker = "POWDER_MAKER",
     }
 }
 
@@ -146,6 +151,24 @@ named_enum! {
         Distiller = "DISTILLER",
         Alchemist = "ALCHEMIST",
         MeadBrewer = "MEAD_BREWER",
+        // JSettlers does not have these.
+        PowderMaker = "POWDER_MAKER",
+        MachineBuilder = "MACHINE_BUILDER",
+        /// The Romans' machine of war.
+        Catapult = "CATAPULT",
+        /// The Egyptians'.
+        Ballista = "BALLISTA",
+        /// The Asians'.
+        Cannon = "CANNON",
+        /// The Amazons'.
+        Gong = "GONG",
+    }
+}
+
+impl Settler {
+    /// Catapults, ballistas, cannons and gongs.
+    pub fn is_machine(self) -> bool {
+        matches!(self, Settler::Catapult | Settler::Ballista | Settler::Cannon | Settler::Gong)
     }
 }
 

@@ -384,16 +384,21 @@ impl Eyes {
         let scene = &mut self.scene;
         scene.shots.clear();
         scene.effects.clear();
-        for (_, arrow) in state.war.arrows.iter() {
-            let (from, to) = (names::point(arrow.from), names::point(arrow.to));
+        let arrows = state.war.arrows.iter().map(|(_, a)| (ShotKind::Arrow, a.from, a.to, a.since, a.lands));
+        let shots = state.war.shots.iter();
+        // Nothing is seen of the sound of a gong.
+        let shots = shots.filter(|(_, s)| s.good().is_some());
+        let shots = shots.map(|(_, s)| (ShotKind::Of(names::settler(s.machine)), s.from, s.to, s.since, s.lands));
+        for (kind, start, goal, since, lands) in arrows.chain(shots) {
+            let (from, to) = (names::point(start), names::point(goal));
             let near = |x: u16, y: u16| frame.far.contains(x as i32, y as i32);
             if near(from.x, from.y) || near(to.x, to.y) {
                 scene.shots.push(ShotView {
                     from: (from.x, from.y),
                     to: (to.x, to.y),
-                    kind: ShotKind::Arrow,
-                    direction: names::direction(Dir::towards(arrow.from, arrow.to)),
-                    progress: now.share(arrow.since, arrow.lands.saturating_sub(arrow.since)),
+                    kind,
+                    direction: names::direction(Dir::towards(start, goal)),
+                    progress: now.share(since, lands.saturating_sub(since)),
                 });
             }
         }
@@ -643,6 +648,7 @@ fn still(state: &State, b: &Building) -> BuildingView {
     view.progress = b.progress(state.numbers()) as f32 / 1000.0;
     view.working = b.busy;
     view.flag = b.is_occupied();
+    view.soundness = b.soundness(state.numbers()) as f32 / 1000.0;
     view
 }
 
