@@ -17,11 +17,13 @@ pub mod setup;
 use ai::Computer;
 use serde::{Deserialize, Serialize};
 use setup::{S2_NATIONS, S3_PEOPLES, Tribe};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
 use wusel_game::rules::Rules;
 use wusel_s2::{State as S2, commands::Command as S2Command};
 use wusel_s3::{command::Command as S3Command, state::State as S3};
+pub use wusel_stats::Changes;
 
 /// The games, by the number that files and network messages use for them.
 /// Never change a number.
@@ -95,9 +97,26 @@ pub struct Rulebook {
     pub s4: Option<Arc<Rules>>,
 }
 
+/// The changed numbers of buildings and units by game, as far as there are any.
+pub type AllChanges = BTreeMap<GameId, Changes>;
+
+/// The rules of Settlers IV with exactly these numbers changed, whatever
+/// `rules` had changed before.
+pub fn changed_rules(rules: &Arc<Rules>, changes: &Changes) -> Arc<Rules> {
+    if rules.changes == *changes { rules.clone() } else { Arc::new(rules.with_changes(changes)) }
+}
+
 impl From<Arc<Rules>> for Rulebook {
     fn from(r: Arc<Rules>) -> Rulebook {
         Rulebook { s4: Some(r) }
+    }
+}
+
+impl Rulebook {
+    /// The rules of Settlers IV for a match with these changes.
+    fn s4_with(&self, changes: Option<&Changes>) -> Result<Arc<Rules>, String> {
+        let rules = self.s4.as_ref().ok_or("the files of Settlers IV are missing")?;
+        Ok(changed_rules(rules, changes.unwrap_or(&Changes::default())))
     }
 }
 
@@ -111,6 +130,9 @@ pub struct Match {
     colors: Vec<u8>,
     /// The computer players that give orders like people do, by player.
     computers: Vec<Option<Computer>>,
+    /// The numbers it is played with where they are not the original ones:
+    /// fixed when it begins, the same on every machine.
+    changes: AllChanges,
 }
 
 /// What belongs to a match besides the state of its games.
@@ -118,6 +140,13 @@ pub struct Match {
 struct Extras {
     colors: Vec<u8>,
     computers: Vec<Option<Computer>>,
+    changes: AllChanges,
+}
+
+impl Extras {
+    fn read(bytes: &[u8]) -> Result<Extras, String> {
+        bincode::deserialize(bytes).map_err(|e| format!("reading the players: {e}"))
+    }
 }
 
 #[derive(Clone)]
@@ -129,13 +158,16 @@ enum Part {
 
 impl From<Part> for Match {
     fn from(part: Part) -> Match {
-        Match { part, colors: Vec::new(), computers: Vec::new() }
+        Match { part, colors: Vec::new(), computers: Vec::new(), changes: AllChanges::new() }
     }
 }
 
 impl From<Game> for Match {
     fn from(g: Game) -> Match {
-        Part::S4(Box::new(g)).into()
+        let changes = g.rules().changes.clone();
+        let mut m: Match = Part::S4(Box::new(g)).into();
+        m.note_changes(GameId::S4, changes);
+        m
     }
 }
 
@@ -210,6 +242,21 @@ impl Match {
     /// In the order of the players.
     pub fn set_colors(&mut self, colors: Vec<u8>) {
         self.colors = colors;
+    }
+
+    /// The numbers of a game that are changed in this match, for its whole
+    /// length. (The rules of the running game have them applied already.)
+    pub fn changes(&self, game: GameId) -> &Changes {
+        static NONE: Changes = Changes(BTreeMap::new());
+        self.changes.get(&game).unwrap_or(&NONE)
+    }
+
+    /// Remember which changes the rules of `game` were made with.
+    fn note_changes(&mut self, game: GameId, changes: Changes) {
+        self.changes.remove(&game);
+        if !changes.is_empty() {
+            self.changes.insert(game, changes);
+        }
     }
 
     /// Ticks since the match began.
@@ -424,7 +471,7 @@ impl Match {
 
     /// The state for other machines and replays of this very version (for
     /// savegames see the client's `savegame`): the game's number, length and
-    /// state, then colours and computer players.
+    /// state, then colours, computer players and changed numbers.
     pub fn to_bytes(&self) -> Vec<u8> {
         let (id, state) = match &self.part {
             Part::S4(g) => (GameId::S4, bincode::serialize(g).expect("serialize game")),
@@ -438,19 +485,32 @@ impl Match {
         out
     }
 
-    /// Everything but the state of the games: colours and computer players.
-    /// (A savegame of Settlers IV has the game's state in its own format.)
+    /// Everything but the state of the games: colours, computer players and
+    /// changed numbers. (A savegame of Settlers IV has the game's state in its
+    /// own format.)
     pub fn extras(&self) -> Vec<u8> {
-        let extras = Extras { colors: self.colors.clone(), computers: self.computers.clone() };
+        let extras = Extras { colors: self.colors.clone(), computers: self.computers.clone(), changes: self.changes.clone() };
         bincode::serialize(&extras).expect("serialize extras")
     }
 
+    /// Give a match whose state was read by itself what [`Match::extras`] had.
+    /// Its rules get the changed numbers.
     pub fn set_extras(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let extras: Extras = bincode::deserialize(bytes).map_err(|e| format!("reading the players: {e}"))?;
+        self.add(Extras::read(bytes)?);
+        Ok(())
+    }
+
+    fn add(&mut self, extras: Extras) {
         (self.colors, self.computers) = (extras.colors, extras.computers);
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
-        Ok(())
+        if let Part::S4(g) = &mut self.part {
+            let (rules, changes) = (g.rules(), extras.changes.get(&GameId::S4).cloned().unwrap_or_default());
+            if rules.changes != changes {
+                g.rebuild_derived(changed_rules(&rules, &changes));
+            }
+            self.note_changes(GameId::S4, changes);
+        }
     }
 
     pub fn from_bytes(b: &[u8], book: &Rulebook) -> Result<Match, String> {
@@ -458,9 +518,10 @@ impl Match {
         let (len, r) = r.split_first_chunk::<8>().ok_or("the state is cut short")?;
         let len = usize::try_from(u64::from_le_bytes(*len)).map_err(|e| e.to_string())?;
         let (state, extras) = r.split_at_checked(len).ok_or("the state is cut short")?;
+        let extras = Extras::read(extras)?;
         let mut m: Match = match GameId::from_number(id) {
             Some(GameId::S4) => {
-                let rules = book.s4.clone().ok_or("the files of Settlers IV are missing")?;
+                let rules = book.s4_with(extras.changes.get(&GameId::S4))?;
                 let mut g: Game = bincode::deserialize(state).map_err(|e| format!("reading the state: {e}"))?;
                 g.rebuild_derived(rules);
                 g.into()
@@ -470,7 +531,7 @@ impl Match {
             Some(game) => return Err(format!("this version cannot play {} yet", game.title())),
             None => return Err(format!("the match needs a game this version does not know ({id})")),
         };
-        m.set_extras(extras)?;
+        m.add(extras);
         Ok(m)
     }
 }
