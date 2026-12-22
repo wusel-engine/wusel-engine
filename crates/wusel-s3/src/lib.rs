@@ -54,7 +54,7 @@
 //! | [`magic`], [`spells`] | mana, prices, what a spell does to people; what each spell does to the world |
 //! | [`search`], [`path`] | looking for places and ways |
 //! | [`player`], [`fog`] | players, beds, statistics; what they see |
-//! | [`rows`] | what is new on the land and in the fog |
+//! | [`history`], [`rows`] | the curves after a match; what is new on the land and in the fog |
 //! | [`goals`] | missions, who wins and who loses |
 //! | [`kinds`], [`data`] | names and fixed numbers; the buildings of the four peoples, from `data/*.txt` |
 //! | [`load`] | games on original maps |
@@ -100,7 +100,8 @@
 //!   for a dock; `is_work_place` in the work area.
 //! * `why_idle`: why a building stands still ([`building::status::Idle`]);
 //!   `Mine::productivity`: how much a mine finds, `mine::left`: what is left
-//!   under it. [`player::Statistics`]: what was made and who was killed. The
+//!   under it. [`player::Statistics`]: what was made and who was killed;
+//!   [`state::State::history`]: how everybody was doing every minute. The
 //!   settings of a partition are in [`economy::settings::Settings`].
 //! * `Building::trade()`: orders and waypoints of a market place or harbour;
 //!   [`building::trade::goods_here`]: what lies there. `ferry_near` finds the
@@ -418,6 +419,7 @@ pub mod geo;
 pub mod gift;
 pub mod goals;
 pub mod ground;
+pub mod history;
 pub mod kinds;
 pub mod land;
 pub mod load;

@@ -19,6 +19,7 @@ use crate::fog::Fog;
 use crate::geo::Pos;
 use crate::goals::{self, Goals};
 use crate::ground::Ground;
+use crate::history::History;
 use crate::kinds::MovableKind;
 use crate::land::S3Ground;
 use crate::movable::{self, Movable};
@@ -84,6 +85,7 @@ pub struct State {
     pub(crate) numbers: Numbers,
     /// Fights going on, so that each is told once.
     pub(crate) fights: Vec<Fight>,
+    pub(crate) history: History,
 
     // what follows from the rest or is of no importance for the game
     #[serde(skip)]
@@ -151,6 +153,7 @@ impl State {
             land: None,
             numbers: Numbers::default(),
             fights: Vec::new(),
+            history: History::default(),
             notices: Vec::new(),
             finder: PathFinder::default(),
             sites: vec![0; tiles],
@@ -407,6 +410,7 @@ impl<'a> Reader<'a> {
 
 impl World<'_> {
     fn step(&mut self) {
+        self.write_history();
         self.s.now += SLICE;
         for task in self.s.timer.next() {
             match task {

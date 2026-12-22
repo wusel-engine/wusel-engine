@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What the rules keep for those who look at a game: fights that are told
-//! once, and what is new on the land and in the fog.
+//! once, the history, and what is new on the land and in the fog.
 
 use super::*;
 use crate::fog::View;
 use crate::ground::Ground;
+use crate::history::{PERIOD, Sample};
 use crate::notify::FIGHT_ENDS;
-use MovableKind::Swordsman1;
+use MovableKind::{Swordsman1, Swordsman3};
 
 fn told(s: &mut State) -> Vec<(u8, u8)> {
     let attack = |n: Notice| match n {
@@ -49,6 +50,23 @@ fn a_fight_is_told_once() {
         hit(s, at(100, 60));
         assert_eq!(told(s), [(0, 1)], "after half a minute of peace it is a new one");
     }
+}
+
+#[test]
+fn the_history_has_a_sample_every_minute() {
+    let mut s = village();
+    s.with(|w| people(w, 0, Swordsman3, 4, at(60, 60)));
+    let begin = s.read().unwrap().sample(0);
+    run(&mut s, 3 * PERIOD / 1000 - 1);
+    assert_eq!(s.history(0).len(), 3);
+    assert_eq!(s.history(0)[0], begin);
+    assert!(begin.soldiers >= 4 && begin.land > 100 && begin.buildings == 1);
+    s.step();
+    let now = s.read().unwrap().sample(0);
+    run(&mut s, 1);
+    assert_eq!((s.history(0).len(), s.history(9).len()), (4, 0));
+    assert_eq!(State::load(&s.save()).unwrap().history(0), s.history(0));
+    assert_ne!(now, Sample::default());
 }
 
 /// A view that looks only at what the counters tell has the same picture as

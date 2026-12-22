@@ -20,6 +20,7 @@ use crate::goals::Goal as Aim;
 use crate::ground::Ground;
 use crate::kinds::{Arm, BuildingKind, Good, MovableKind, SoldierClass};
 use crate::movable::{Job, Movable, soldier, units};
+use crate::history::Sample;
 use crate::objects::Object;
 use crate::rows::Rows;
 use crate::path::Walker;
@@ -180,6 +181,7 @@ ask_reader! {
     can_steal(p: Pos, player: u8) -> bool;
     view(player: u8, p: Pos) -> View;
     view_changed(player: u8) -> &Rows;
+    sample(player: u8) -> Sample;
     is_target(m: &Movable) -> bool;
     combat_strength(player: u8, on_own_land: bool) -> i32;
     hit_strength(m: &Movable) -> i32;
