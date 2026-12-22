@@ -881,7 +881,7 @@ impl State {
 }
 
 #[rustfmt::skip]
-fn start_stock(wares: StartWares) -> (&'static [(Good, u32)], &'static [(Job, u32)]) {
+pub(crate) fn start_stock(wares: StartWares) -> (&'static [(Good, u32)], &'static [(Job, u32)]) {
     use Good as G;
     use Job as J;
     match wares {

@@ -251,7 +251,8 @@ impl State {
                     faults.push(format!("ware {id:?} ({:?}) knows {place:?}, which is gone", ware.state));
                 }
             }
-            if !self.players.iter().any(|p| p.wares.contains(&id)) {
+            // Whoever is on the list of the dead goes at the end of the frame.
+            if !self.players.iter().any(|p| p.wares.contains(&id)) && !self.events.kill.contains(&id) {
                 faults.push(format!("ware {id:?} belongs to nobody"));
             }
         }

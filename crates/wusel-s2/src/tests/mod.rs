@@ -12,7 +12,9 @@ mod borders;
 mod paths;
 mod quality;
 mod roads;
+mod sea;
 mod stock;
+mod trade;
 mod trades;
 
 use crate::State;
