@@ -190,7 +190,7 @@ impl State {
 
     // The worker
 
-    pub(super) fn usual_gets_worker(&mut self, id: ObjId, worker: ObjId) {
+    pub(crate) fn usual_gets_worker(&mut self, id: ObjId, worker: ObjId) {
         self.usual_mut(id).worker = Some(worker);
         if !self.uses(id).is_empty() {
             self.usual_orders(id);

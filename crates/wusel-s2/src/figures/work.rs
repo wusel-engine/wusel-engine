@@ -403,6 +403,13 @@ impl State {
         place
     }
 
+    /// How much a mine at this place could dig, in the usual case one ware for each.
+    pub fn mine_yield(&self, typ: BuildingType, at: Pt) -> u32 {
+        let Some((kind, ..)) = mine(typ) else { return 0 };
+        let near = std::iter::once(at).chain(self.world.size().around(at, DIGGING));
+        near.map(|p| self.world.land.resource(p)).filter(|r| r.has(kind)).map(|r| u32::from(r.amount)).sum()
+    }
+
     fn can_dig(&mut self, building: ObjId, kind: ResourceKind) -> bool {
         self.dig_place(building, kind).is_some()
     }

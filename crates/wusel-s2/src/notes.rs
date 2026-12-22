@@ -62,7 +62,8 @@ pub enum Note {
     RoadBuilt { player: u8, at: Pt },
     /// The road could not be built (any more).
     RoadFailed { player: u8, at: Pt },
-    Produced { building: ObjId, good: Good },
+    /// A worker has put something down at his flag.
+    Produced { player: u8, building: ObjId, good: Good },
     /// A woodcutter or hunter found nothing to do. He goes on looking.
     NothingToDo { building: ObjId },
     Defeated { player: u8 },

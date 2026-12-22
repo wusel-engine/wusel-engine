@@ -122,7 +122,7 @@ impl State {
         }
     }
 
-    pub(super) fn worker_goal_reached(&mut self, id: ObjId) {
+    pub(crate) fn worker_goal_reached(&mut self, id: ObjId) {
         let Some(building) = self.worker(id).building else { return };
         // It stood open until he came.
         self.close_door(building);
@@ -164,7 +164,7 @@ impl State {
             self.recalc_ware_route(ware);
             self.add_ware_to_flag(flag, ware);
             self.count_produced(player, good.counted());
-            self.note(Note::Produced { building, good });
+            self.note(Note::Produced { player, building, good });
             self.worker_mut(id).ware = None;
         }
         self.start_walking(id, Dir::NW);

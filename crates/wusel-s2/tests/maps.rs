@@ -8,10 +8,11 @@ use wusel_formats_s2::Map;
 use wusel_formats_s2::map::Layer;
 use wusel_s2::State;
 use wusel_s2::commands::Command;
-use wusel_s2::data::{BuildingType, Job, Nation, Quality};
+use wusel_s2::data::{BuildingType, Good, Job, Nation, Quality};
 use wusel_s2::geometry::{Dir, Pt};
+use wusel_s2::notes::Note;
 use wusel_s2::object::{Blocking, Kind};
-use wusel_s2::opening::build_near_headquarters;
+use wusel_s2::opening::{Economy, build_near_headquarters};
 use wusel_s2::settings::{Control, Exploration, PlayerSetup, Settings};
 
 fn root() -> Option<PathBuf> {
@@ -197,6 +198,68 @@ fn an_opening_runs_twice_the_same() {
     assert_eq!(first, second);
     let idle = |job| state.objects().filter(|(_, o)| matches!(&o.kind, Kind::Figure(f) if f.job == job)).count();
     assert_eq!(idle(Job::Builder), 0, "the builders are home again");
+}
+
+/// An hour of three players with everything from the woodcutter to the mint, on a map with ore
+/// next to the headquarters. Answers with the hashes on the way and the goods they made.
+/// `reload`: saved and loaded again every so many frames.
+fn economy(map: &Map, reload: Option<u32>) -> (Vec<u64>, Vec<Vec<Good>>) {
+    let players = [Nation::Romans, Nation::Vikings, Nation::Japanese].map(PlayerSetup::human);
+    let mut state = State::from_map(map, &players, Settings::default()).unwrap();
+    let mut economies = [0, 1, 2].map(Economy::new);
+    let mut hashes = Vec::new();
+    let mut made = vec![Vec::new(); players.len()];
+    for frame in 1..=60_000 {
+        state.step();
+        for note in state.take_notes() {
+            if let Note::Produced { player, good, .. } = note {
+                made[usize::from(player)].push(good.counted());
+            }
+        }
+        if frame % 200 == 0 {
+            for economy in &mut economies {
+                economy.go_on(&mut state);
+            }
+            sound(&state, "the economy");
+        }
+        if frame % 5000 == 0 {
+            hashes.push(state.hash());
+        }
+        if reload.is_some_and(|n| frame % n == 0) {
+            state = State::load(&state.save().unwrap()).unwrap();
+        }
+    }
+    (hashes, made)
+}
+
+#[test]
+fn an_economy_makes_everything() {
+    let Some(root) = root() else { return };
+    let map = &Map::open(&wusel_formats_s2::resolve(&root, "DATA/MAPS3/AKARTE07.WLD")).unwrap();
+    let [first, second, reloaded] = std::thread::scope(|scope| {
+        [None, None, Some(7001)].map(|n| scope.spawn(move || economy(map, n))).map(|run| run.join().unwrap())
+    });
+    assert_eq!(first, second, "two runs");
+    assert_eq!(first, reloaded, "saved and loaded on the way");
+    use Good as G;
+    let count = |made: &[Good], good| made.iter().filter(|&&g| g == good).count();
+    // What everybody has room for, and what the three have made together.
+    for (player, made) in first.1.iter().enumerate() {
+        for good in [G::Wood, G::Boards, G::Water] {
+            assert!(count(made, good) >= 40, "player {player}: {} {good:?}", count(made, good));
+        }
+    }
+    let made = first.1.concat();
+    let tools = made.iter().filter(|g| g.is_tool() && **g != G::Boat).count();
+    let goods = Good::ALL.into_iter().filter(|&g| count(&made, g) > 0);
+    println!("{tools} tools; {}", goods.map(|g| format!("{} {g:?}", count(&made, g))).collect::<Vec<_>>().join(", "));
+    assert!(tools >= 3, "{tools} tools");
+    for (good, least) in [
+        (G::Sword, 5), (G::ShieldRomans, 5), (G::Beer, 8), (G::Coins, 5), (G::Iron, 15), (G::IronOre, 10), (G::Coal, 15),
+        (G::Gold, 5), (G::Grain, 20), (G::Flour, 5), (G::Bread, 5), (G::Meat, 20),
+    ] {
+        assert!(count(&made, good) >= least, "{} {good:?}", count(&made, good));
+    }
 }
 
 /// Saving and loading in the middle does not change what comes.
