@@ -10,7 +10,7 @@
 
 use super::common::*;
 use super::tree::*;
-use super::{Job, me, me_mut, units};
+use super::{Job, Movable, me, me_mut, units};
 use crate::arena::{BuildingId, Key, MovableId};
 use crate::building::barrack;
 use crate::economy::Opening;
@@ -178,6 +178,14 @@ fn deliver(w: &mut World<'_>, id: MovableId) {
     } else {
         w.delivery_failed(request);
         w.drop_good_near(pos, good);
+    }
+}
+
+/// What a carrier is on the way to become.
+pub(crate) fn learns(m: &Movable) -> Option<Opening> {
+    match &m.job {
+        Job::Bearer(Bearer { errand: Errand::Learn { opening, .. }, .. }) => Some(*opening),
+        _ => None,
     }
 }
 

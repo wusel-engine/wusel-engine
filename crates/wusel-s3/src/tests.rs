@@ -257,6 +257,23 @@ fn professions(s: &State) -> u32 {
     s.movables.iter().filter(|m| m.kind != MovableKind::Bearer && !m.kind.is_soldier()).count() as u32
 }
 
+/// People who were to dig for a house that is gone can dig elsewhere.
+#[test]
+fn lost_sites_do_not_use_up_the_diggers() {
+    let (mut s, mut site) = building_site(BuildingKind::Sawmill);
+    let (kind, at) = (BuildingKind::Sawmill, s.buildings.get(site).unwrap().pos);
+    let learns = |s: &State| s.movables.iter().any(|m| crate::movable::bearer::learns(m).is_some());
+    for i in 0..8 {
+        assert!(run_until(&mut s, 60, learns), "{i}: nobody learns any more");
+        s.apply(0, &Command::DestroyBuilding { building: site }).unwrap();
+        run(&mut s, 5);
+        s.apply(0, &Command::Build { kind, at }).unwrap();
+        site = s.with(|w| w.building_at(at)).flatten().unwrap();
+    }
+    assert!(run_until(&mut s, 600, |s| s.buildings.get(site).unwrap().is_finished()));
+    check(&mut s);
+}
+
 #[test]
 fn a_sawmill_works() {
     let (mut s, mill) = building_site(BuildingKind::Sawmill);
@@ -787,6 +804,11 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
 /// After all the orders: with the usual settings, people and goods, every site
 /// that can be reached is finished.
 fn recover(s: &mut State, seed: u64) {
+    // they would make soldiers of all the carriers
+    s.with(|w| {
+        let barracks = w.s.buildings.iter().filter(|b| b.kind == BuildingKind::Barrack).map(|b| b.id);
+        barracks.collect::<Vec<_>>().into_iter().for_each(|id| w.destroy_building(id, None));
+    });
     let sites: Vec<BuildingId> = s.buildings.iter().filter(|b| !b.is_finished()).map(|b| b.id).collect();
     s.with(|w| {
         for id in w.s.buildings.ids::<BuildingId>() {
@@ -835,6 +857,10 @@ fn recover(s: &mut State, seed: u64) {
     if !run_until(s, 1200, |s| left(s) == 0) {
         for b in s.buildings.iter().filter(|b| !b.is_finished()) {
             println!("{:?} at {:?} of {}: {:?}", b.kind, b.pos, b.player, b.phase);
+            let r = s.read().unwrap();
+            let home = r.partition(r.partition_at(b.door())).unwrap();
+            let idle = [&home.bearers, &home.diggers, &home.bricklayers].map(|l| l.len());
+            println!("  {idle:?} without work, {:?}, {} openings", home.settings.professions, home.openings().len());
             for r in b.requests().filter_map(|k| s.economy.requests.get(k)) {
                 println!("  {r:?}");
             }

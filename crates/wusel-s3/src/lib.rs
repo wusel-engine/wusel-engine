@@ -197,7 +197,7 @@
 //! | Market places, harbours | donkeys, ships | whatever is ordered | carry it to another place | all |
 //! | Barracks | carriers | a weapon each | swordsmen, pikemen, bowmen | all |
 //! | Temple | | wine, keg, liquor or mead | mana | all |
-//! | Big temple | | | a priest every 5 minutes, up to a limit | all |
+//! | Big temple | | | 8 mana at once, a priest every 5 minutes | all |
 //! | Towers, castles | soldiers | | land | all |
 //!
 //! Geologists, pioneers and thieves work after [`command::Command::Work`]; `Move`
@@ -224,7 +224,9 @@
 //!   times of work. The goods for them are in [`kinds::Good`], and maps can
 //!   hold the buildings and machines; [`load`] leaves them out.
 //! * The switch of the barracks between recruits by themselves and by order.
-//!   Here everybody who finds a weapon becomes a soldier.
+//!   Here, as in JSettlers, there is a soldier for every weapon as long as there
+//!   are carriers without work, even if it is the last one; a player who does
+//!   not want this stops the barracks.
 //!
 //! New variants of `Command` go to the end. When anything saved changes,
 //! [`state::SAVE_VERSION`] rises and [`state::State::load`] converts the old

@@ -252,7 +252,7 @@ impl Professions {
         }
     }
 
-    pub fn reset_count(&mut self) {
+    fn reset_count(&mut self) {
         self.workers = 0;
         for l in [&mut self.bearers, &mut self.diggers, &mut self.bricklayers] {
             l.count = 0;
