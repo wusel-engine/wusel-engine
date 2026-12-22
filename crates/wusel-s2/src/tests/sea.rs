@@ -864,7 +864,7 @@ fn a_ship_goes_to_the_place_next_door() {
 
     let ship = state.players[0].ships[0];
     let dir_to = |s: &State, to: usize| {
-        let all = [ShipDir::North, ShipDir::NorthEast, ShipDir::SouthEast, ShipDir::South, ShipDir::SouthWest, ShipDir::NorthWest];
+        let all = ShipDir::ALL;
         all.into_iter().find(|&dir| s.next_harbor_place(ship, dir) == Some(to)).expect("a direction")
     };
     expedition(&mut state, harbor, true).unwrap();

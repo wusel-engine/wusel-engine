@@ -9,6 +9,7 @@
 //! in `tests/`.
 
 mod borders;
+mod colony;
 mod paths;
 mod quality;
 mod roads;
