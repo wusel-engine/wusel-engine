@@ -14,7 +14,9 @@ base="https://github.com/warpzone-gg/warpzone/releases/download/$tag"
 case $target in
   *-windows-gnu)
     curl -fsSL -o "$dest/$name.zip" "$base/$name.zip"
-    unzip -q "$dest/$name.zip" -d "$dest" ;;
+    # no unzip in the Windows runner's Git Bash; Python is everywhere
+    py=$(command -v python3 || command -v python)
+    "$py" -m zipfile -e "$dest/$name.zip" "$dest" ;;
   *)
     curl -fsSL -o "$dest/$name.tar.gz" "$base/$name.tar.gz"
     tar -xzf "$dest/$name.tar.gz" -C "$dest" ;;
