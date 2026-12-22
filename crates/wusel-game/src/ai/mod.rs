@@ -7,12 +7,14 @@
 //! * `mod.rs`: player AIs, script variables, difficulty, tick entry, the AI
 //!   resource map, the per-player census.
 //! * `eco.rs`: economic AI: schedule, managers, planner, sites.
+//! * `steer.rs`: orders to a computer player from outside.
 //! * `mil.rs`: military AI: evaluations, squads, recruitment, attack,
 //!   priests.
 
 pub mod eco;
 pub mod mil;
 pub mod script_squads;
+pub mod steer;
 
 use crate::entity::{Id, Kind, PileRole};
 use crate::game::{Command, Game};
@@ -89,6 +91,10 @@ pub struct PlayerAi {
     pub census: Census,
     pub eco: Option<eco::EcoAi>,
     pub mil: Option<mil::MilAi>,
+    /// How somebody wants it to play (`Command::SteerAi`).
+    pub steer: Option<steer::Steer>,
+    /// Squares its people have seen; only kept if it may know no others.
+    pub seen: Vec<bool>,
 }
 
 impl PlayerAi {
@@ -103,6 +109,9 @@ impl PlayerAi {
     pub fn var(&self, i: usize) -> i32 {
         if self.level == 0 {
             return 0;
+        }
+        if let Some(s) = self.steer.as_ref().and_then(|s| s.vars.iter().find(|v| usize::from(v.0) == i)) {
+            return s.1;
         }
         self.vars
             .get(i)
@@ -290,6 +299,8 @@ impl Game {
             p.level = 0;
             p.eco = None;
             p.mil = None;
+            p.steer = None;
+            p.seen = Vec::new();
             return;
         }
         let was = self.ai.players[i].level;
@@ -361,6 +372,23 @@ impl Game {
         self.ai.players[i] = pa;
     }
 
+    /// `Command::AiAttack`.
+    pub(crate) fn ai_attack_order(&mut self, player: u8, target: u8, squads: u8) {
+        if player == 0 {
+            return;
+        }
+        if squads > 0 {
+            return self.ai_attack_now(player, target, squads.into());
+        }
+        let i = usize::from(player) - 1;
+        if let Some(mut m) = self.ai.players.get_mut(i).and_then(|p| p.mil.take()) {
+            if m.attack.state != 0 {
+                m.all_home(self, player);
+            }
+            self.ai.players[i].mil = Some(m);
+        }
+    }
+
     /// Script `AI.SetFlagBits` / `AI.ClearFlagBits`.
     pub fn ai_flag_bits(&mut self, player: u8, set: u32, clear: u32) {
         let n = self.players.len();
@@ -406,6 +434,9 @@ impl Game {
                     .unwrap_or(false)
             {
                 continue;
+            }
+            if self.tick % 64 == i as u32 && self.ai.players[i].blind() {
+                self.ai_look_around(player);
             }
             let mut pa = std::mem::take(&mut self.ai.players[i]);
             if pa.census.dirty || (self.tick + 2 * i as u32) % 16 == 0 {

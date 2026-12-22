@@ -447,3 +447,52 @@ fn diag_ai_economy() {
     }
 }
 
+
+/// A steered AI: other wishes change what it does, and without its advantages it knows only
+/// what its people have seen.
+#[test]
+fn steering() {
+    use wusel_game::ai::steer::{Steer, dial};
+    let Some(g) = game(RUSH) else { return };
+    let steer = |fair: i32, wants: &[(u16, u16)]| Command::SteerAi {
+        player: 1,
+        level: 2,
+        steer: Steer { vars: vec![(0, 0), (200, 5)], dials: vec![(dial::FAIR, fair), (dial::SITES, 999), (77, 1)], wants: wants.to_vec() },
+    };
+    let run = |command: Command, ticks: u32| {
+        let mut g = g.clone();
+        g.step(&[(1, Command::SteerAi { player: 1, level: 3, steer: Steer::default() }), (1, Command::AiAttack { player: 1, target: 0, squads: 5 })]);
+        assert_eq!(g.ai_level(1), 0, "a player may not");
+        g.step(&[(0, command)]);
+        for _ in 0..ticks {
+            g.step(&[]);
+        }
+        g
+    };
+    let own = run(Command::SetAi { player: 1, level: 2 }, 6000);
+    // big tower and healer: the AI never builds them by itself
+    let told = run(steer(0, &[(47, 1), (27, 1), (9999, 3)]), 6000);
+    let has = |g: &Game, t: u16| g.ai.players[0].census.count(t);
+    assert_eq!((has(&own, 47), has(&own, 27)), (0, 0));
+    assert!(has(&told, 47) + has(&told, 27) >= 1, "it does what it is told");
+    let s = told.ai.players[0].steer.clone().unwrap();
+    assert_eq!((s.vars, s.dials, s.wants), (vec![(0, 0)], vec![(dial::FAIR, 0), (dial::SITES, 40)], vec![(47, 1), (27, 1)]), "inside the limits");
+
+    let blind = run(steer(7, &[]), 3000);
+    let ai = &blind.ai.players[0];
+    let seen = ai.seen.iter().filter(|s| **s).count();
+    assert!(ai.blind() && seen > 4 && seen < ai.seen.len() * 3 / 4, "{seen} of {}", ai.seen.len());
+    let off = &ai.mil.as_ref().unwrap().off;
+    assert!(off.values().all(|o| ai.has_seen(&blind, wusel_game::ai::sq_of(o.pos))), "it aims at what nobody has seen");
+    let (mut on, mut same) = (blind.clone(), blind);
+    on.step(&[(0, Command::AiAttack { player: 1, target: 0, squads: 5 })]);
+    same.step(&[]);
+    assert_eq!(on.ai.players[0].is_attacking(), !off_is_empty(&same), "an attack needs somebody it knows");
+    // the seat goes back to people
+    on.step(&[(0, Command::SetAi { player: 1, level: 0 })]);
+    assert!(on.ai.players[0].steer.is_none() && on.ai.players[0].seen.is_empty());
+}
+
+fn off_is_empty(g: &Game) -> bool {
+    g.ai.players[0].mil.as_ref().is_none_or(|m| m.off.is_empty())
+}

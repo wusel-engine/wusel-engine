@@ -184,6 +184,7 @@ pub mod data;
 pub mod economy;
 pub mod fog;
 pub mod geo;
+pub mod gift;
 pub mod ground;
 pub mod kinds;
 pub mod land;

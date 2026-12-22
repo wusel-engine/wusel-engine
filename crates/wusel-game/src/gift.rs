@@ -1,0 +1,108 @@
+//! Goods and people for nothing: what a computer player may be allowed as a
+//! cheat (`wusel_match::ai::Cheat`). The match gives them on every machine
+//! alike. They appear beside the player's first building; what finds no room
+//! is lost.
+
+use crate::entity::{Kind, PileRole};
+use crate::game::Game;
+use crate::grid::{Pos, Spiral};
+use crate::ids::{good, settler};
+use crate::military::DARK_TRIBE;
+use crate::world::{flag, ground};
+
+/// What comes in turn: mostly what buildings are made of.
+const GOODS: [u8; 12] = [
+    good::BOARD,
+    good::STONE,
+    good::BOARD,
+    good::FISH,
+    good::STONE,
+    good::BOARD,
+    good::IRONBAR,
+    good::COAL,
+    good::BREAD,
+    good::STONE,
+    good::BOARD,
+    good::MEAT,
+];
+/// Swordsman and bowman of the first level.
+const SOLDIERS: [u16; 3] = [29, 29, 32];
+/// As far as things are put, in rings of cells.
+const FAR: usize = 24;
+
+impl Game {
+    /// Different things at different times, the same on every machine.
+    fn gift_turn(&self) -> usize {
+        (self.tick / 14) as usize
+    }
+
+    /// Where gifts arrive; `None`: the player has nothing left.
+    fn gift_place(&self, player: u8) -> Option<Pos> {
+        if player == 0 || usize::from(player) > self.players.len() || self.defeated(player) {
+            return None;
+        }
+        let first = || self.entities.iter().find(|e| e.alive && e.owner == player && matches!(&e.kind, Kind::Building(b) if b.site.is_none()));
+        self.ai_pick_base(player).or_else(|| first().map(|e| e.pos))
+    }
+
+    pub fn gift_goods(&mut self, player: u8, amount: u16) {
+        let Some(at) = self.gift_place(player) else { return };
+        // (the Dark Tribe builds without any)
+        if self.tribe_of(player) == DARK_TRIBE {
+            return;
+        }
+        let turn = self.gift_turn();
+        for n in 0..usize::from(amount) {
+            self.put_gift(player, at, GOODS[(turn + n) % GOODS.len()]);
+        }
+    }
+
+    fn put_gift(&mut self, player: u8, at: Pos, good: u8) {
+        for e in Spiral::get().up_to(FAR) {
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            if !self.world.inside(c) || self.world.owner_at(c) != player {
+                continue;
+            }
+            let i = self.world.idx(c);
+            if let Some(pile) = self.entities.pile_mut(self.world.pile[i]) {
+                if pile.role == PileRole::Anywhere && pile.good == good && pile.amount + pile.coming < 8 {
+                    pile.amount += 1;
+                    return;
+                }
+                continue;
+            }
+            let closed = flag::BLOCKED | flag::BUILDING | flag::DIG | flag::WORK | flag::REPELLING;
+            let free = self.world.deco[i] == 0 && self.world.map_obj[i] == 0 && self.world.flags[i] & closed == 0;
+            // every third cell: people have to get through
+            if free && (c.x + c.y) % 3 == 0 && !ground::is_water(self.world.ground[i]) {
+                self.create_pile(c, good, 1, PileRole::Anywhere, 0);
+                return;
+            }
+        }
+    }
+
+    pub fn gift_soldiers(&mut self, player: u8, amount: u16) {
+        let turn = self.gift_turn();
+        for n in 0..usize::from(amount) {
+            let Some(id) = self.gift_person(player, SOLDIERS[(turn + n) % SOLDIERS.len()]) else { return };
+            self.make_unit(id);
+        }
+    }
+
+    pub fn gift_settlers(&mut self, player: u8, amount: u16) {
+        for _ in 0..amount {
+            if self.gift_person(player, settler::CARRIER).is_none() {
+                return;
+            }
+        }
+    }
+
+    fn gift_person(&mut self, player: u8, kind: u16) -> Option<crate::entity::Id> {
+        let at = self.gift_place(player)?;
+        if self.settler_total(player) >= self.settler_limit() {
+            return None;
+        }
+        let cell = self.free_cell_near(at)?;
+        self.spawn_settler(player, kind, cell)
+    }
+}

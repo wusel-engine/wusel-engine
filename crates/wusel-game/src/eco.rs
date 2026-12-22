@@ -650,11 +650,17 @@ impl Game {
     }
 
     /// Settlers a player owns (all types, soldiers included).
-    fn settler_total(&self, player: u8) -> usize {
+    pub(crate) fn settler_total(&self, player: u8) -> usize {
         self.entities
             .iter()
             .filter(|e| e.owner == player && e.alive && matches!(e.kind, Kind::Settler(_)))
             .count()
+    }
+
+    /// Settlers a player can have.
+    pub(crate) fn settler_limit(&self) -> usize {
+        let limit = if self.players.len() > 4 { 10000 / self.players.len() } else { SETTLER_LIMIT };
+        limit << self.tweaks.settler_limit.min(2)
     }
 
     /// Building roles of finished buildings.
@@ -666,12 +672,7 @@ impl Game {
         };
         if info.house_kind == house::RESIDENCE {
             if b.to_release > 0 {
-                let limit = if self.players.len() > 4 {
-                    10000 / self.players.len()
-                } else {
-                    SETTLER_LIMIT
-                } << self.tweaks.settler_limit.min(2);
-                if self.settler_total(owner) < limit {
+                if self.settler_total(owner) < self.settler_limit() {
                     let door = at.offset(info.door.0, info.door.1);
                     if let Some(p) = self.free_cell_near(door) {
                         if self.spawn_settler(owner, settler::CARRIER, p).is_some() {

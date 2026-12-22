@@ -743,7 +743,7 @@ impl Game {
                 t = 256;
             } else {
                 // bonus material: AI at difficulty ≥ 2 counts all material
-                let b = if self.ai_level(p as u8) >= 2 {
+                let b = if self.ai_bonus_level(p as u8, crate::ai::steer::dial::FAIR_STRENGTH) >= 2 {
                     mat[p]
                 } else {
                     2 * eye[p]

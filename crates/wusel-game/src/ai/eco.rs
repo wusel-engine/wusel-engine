@@ -3,6 +3,7 @@
 //! turns "produce good G" / "build T near P" into reserved building sites
 //! (site search spread over many ticks).
 
+use super::steer::dial;
 use super::{PlayerAi, SQ, sq_center, sq_of};
 use crate::entity::{Id, Kind};
 use crate::game::Command;
@@ -559,6 +560,10 @@ pub struct EcoAi {
     pub eco: u32,
     /// Occupied towers seen so far (event 10 detection).
     pub occupied: Vec<(Id, u32)>,
+    /// The building of `Steer::wants` a place is looked for: type, request.
+    pub wanted: Option<(u16, u32)>,
+    /// Types of `Steer::wants` without a place, and since when.
+    pub no_place: Vec<(u16, u32)>,
 }
 
 const CHECKS_PER_TICK: u32 = 24;
@@ -656,6 +661,8 @@ impl EcoAi {
             border: Vec::new(),
             eco: g.eco_of(pa.base),
             occupied: pa.census.occupied.clone(),
+            wanted: None,
+            no_place: Vec::new(),
         };
         ai.add(Entry::People {
             pending: None,
@@ -727,14 +734,14 @@ impl EcoAi {
         k
     }
 
-    fn request(&mut self, goal: Goal) -> u32 {
+    pub(super) fn request(&mut self, goal: Goal) -> u32 {
         let id = self.next_key;
         self.next_key += 1;
         self.requests.push_back(PlanReq { id, goal });
         id
     }
 
-    fn take_result(&mut self, id: u32) -> Option<bool> {
+    pub(super) fn take_result(&mut self, id: u32) -> Option<bool> {
         let i = self.results.iter().position(|r| r.0 == id)?;
         Some(self.results.remove(i).1)
     }
@@ -747,8 +754,13 @@ impl EcoAi {
             .count()
     }
 
+    /// Sites that are planned, but not placed yet.
+    pub(super) fn unplaced(&self) -> usize {
+        self.entries.iter().filter(|(_, e)| matches!(e, Entry::Site(s) if s.state <= 2)).count()
+    }
+
     /// Planned, under construction or built.
-    fn count_all(&self, pa: &PlayerAi, btype: u16) -> usize {
+    pub(super) fn count_all(&self, pa: &PlayerAi, btype: u16) -> usize {
         pa.census.count(btype) + self.planned(btype)
     }
 
@@ -764,7 +776,7 @@ impl EcoAi {
             .any(|x| x.btype == btype && (x.built || x.progress > p))
     }
 
-    fn mean_pos(pa: &PlayerAi, btype: u16) -> Option<Pos> {
+    pub(super) fn mean_pos(pa: &PlayerAi, btype: u16) -> Option<Pos> {
         let v: Vec<Pos> = pa
             .census
             .buildings
@@ -908,7 +920,10 @@ impl EcoAi {
 
     /// Debit level of a good.
     fn target(&self, g: &Game, pa: &PlayerAi, tribe: u8, good_: u8) -> i32 {
-        let t = g.tick;
+        let t = match pa.dial(dial::WAR_TIME) {
+            Some(p) => (u64::from(g.tick) * 100 / p as u64).min(u32::MAX.into()) as u32,
+            None => g.tick,
+        };
         let two_two = Self::working(pa, b::SAWMILL) >= 2 && Self::working(pa, b::STONECUTTER) >= 2;
         let (drink_good, drink_b) = drink(tribe);
         let barracks = Self::working(pa, b::BARRACKS) > 0;
@@ -974,7 +989,10 @@ impl EcoAi {
             }
             _ => {}
         }
-        v
+        match pa.dial(dial::WAR_GOODS) {
+            Some(p) if !matches!(good_, good::STONE | good::BOARD) => v * p / 100,
+            _ => v,
+        }
     }
 
     /// Effective capacity of a building type's slot (one cluster per
@@ -1139,14 +1157,14 @@ impl EcoAi {
 
     /// An expansion event exists or a tower site is planned or running
     /// (then no new expansion starts).
-    fn expansion_running(&self) -> bool {
+    pub(super) fn expansion_running(&self) -> bool {
         self.entries.iter().any(|(_, e)| {
             matches!(e, Entry::Expand(_))
                 || matches!(e, Entry::Site(s) if s.btype == b::SMALLTOWER && s.state != 3)
         })
     }
 
-    fn start_expansion(&mut self, code: i32, requester: u32) {
+    pub(super) fn start_expansion(&mut self, code: i32, requester: u32) {
         self.add(Entry::Expand(ExpEv {
             code,
             radius: 0,
@@ -1508,6 +1526,9 @@ impl EcoAi {
             }
         }
         let _ = tribe;
+        if pa.steer.is_some() {
+            self.want_buildings(g, player, pa);
+        }
     }
 
     /// Permission for a site. `key` = the site event.
@@ -1534,7 +1555,7 @@ impl EcoAi {
             {
                 return true;
             }
-        } else if pa.census.sites() >= 15 {
+        } else if pa.census.sites() >= pa.dial(dial::SITES).unwrap_or(15) as usize {
             return false;
         }
         if let Some(t) = prod(s.btype).map(|p| p.tool).filter(|&t| t != 0) {
@@ -1556,7 +1577,7 @@ impl EcoAi {
                 return false;
             }
         }
-        Self::prerequisite(pa, s.btype)
+        Self::is_wanted(pa, s.btype) || Self::prerequisite(pa, s.btype)
     }
 
     /// People manager.
@@ -1678,9 +1699,10 @@ impl EcoAi {
                     })
             })
             .collect();
-        let start = *act % 500 == 0;
+        let wait = pa.dial(dial::EXPAND).map_or(500, |p| (5 * p as u32).max(20));
+        let start = *act % wait == 0;
         // the cycle index advances during the last 10 activations of the wait
-        if *act % 500 >= 490 {
+        if *act % wait >= wait - 10 {
             *cycle = (*cycle + 1) % 5;
         }
         *act += 1;
@@ -1767,7 +1789,7 @@ impl EcoAi {
         }
         if !x.computed {
             x.computed = true;
-            x.conc = self.concentrations(g, player, x.code);
+            x.conc = self.concentrations(g, player, pa, x.code);
             if x.conc.is_empty() {
                 if x.requester != 0 {
                     self.exp_results.push((x.requester, false));
@@ -1828,14 +1850,14 @@ impl EcoAi {
     }
 
     /// Resource concentrations outside own territory.
-    fn concentrations(&self, g: &Game, player: u8, code: i32) -> Vec<((i32, i32), u32)> {
+    fn concentrations(&self, g: &Game, player: u8, pa: &PlayerAi, code: i32) -> Vec<((i32, i32), u32)> {
         let n = g.ai.res.w;
         let p = player as usize;
         let mut v = Vec::new();
         for sy in 0..g.ai.res.h {
             for sx in 0..n {
                 let s = &g.ai.res.sq[(sy * n + sx) as usize];
-                if s.owner[p] > 0 {
+                if s.owner[p] > 0 || !pa.has_seen(g, (sx, sy)) {
                     continue;
                 }
                 // foreign land of other players is not expansion space
@@ -1858,6 +1880,10 @@ impl EcoAi {
                     v.push(((sx, sy), a));
                 }
             }
+        }
+        if v.is_empty() && pa.blind() {
+            // nothing known: into the unknown
+            v.extend((0..g.ai.res.h).flat_map(|y| (0..n).map(move |x| (x, y))).filter(|&q| !pa.has_seen(g, q)).map(|q| (q, 1)));
         }
         v
     }
@@ -2510,6 +2536,7 @@ impl EcoAi {
                 let tg = s.target.unwrap_or(pos);
                 1000 - 3 * level - 1000 * own_near - 5 * pos.dist(tg) as i64
             }
+            t if super::steer::is_extra(t) => 1000 - 10 * level - 2 * pos.dist(s.reference) as i64,
             _ => 0,
         }
     }
