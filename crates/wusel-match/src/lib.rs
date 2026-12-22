@@ -531,12 +531,14 @@ impl Match {
         (self.colors, self.computers) = (extras.colors, extras.computers);
         // (nobody relies on the length)
         self.computers.truncate(usize::from(self.players()));
+        self.changes = extras.changes;
+        self.changes.retain(|_, c| !c.is_empty());
+        let changes = self.changes(GameId::S4).clone();
         if let Part::S4(g) = &mut self.part {
-            let (rules, changes) = (g.rules(), extras.changes.get(&GameId::S4).cloned().unwrap_or_default());
+            let rules = g.rules();
             if rules.changes != changes {
                 g.rebuild_derived(changed_rules(&rules, &changes));
             }
-            self.note_changes(GameId::S4, changes);
         }
     }
 

@@ -59,7 +59,7 @@ fn run(m: &mut Match, ticks: u32) -> Vec<Vec<(u8, Order)>> {
     (0..ticks).map(one).collect()
 }
 
-fn boards(m: &Match, tribe: u8) -> u8 {
+fn boards(m: &Match, tribe: u8) -> i32 {
     m.s4().unwrap().building_info(tribe, 1).unwrap().boards
 }
 
@@ -75,7 +75,7 @@ fn a_match_keeps_its_changes() {
     // everybody in the lobby gets the setup as bytes
     let s: Setup = bincode::deserialize(&bincode::serialize(&s).unwrap()).unwrap();
     let mut a = s.begin(&map, None, &book, 1).unwrap();
-    assert_eq!((boards(&a, 0), boards(&a, 1), boards(&plain, 1)), (1, 7, 2));
+    assert_eq!((boards(&a, 0), boards(&a, 1), boards(&plain, 1)), (1, 7, 3));
     assert_eq!(a.changes(GameId::S4), &changes(), "also those this version does not know");
     run(&mut a, 400);
 
@@ -109,7 +109,7 @@ fn a_match_keeps_its_changes() {
 
     // a match without changes read with the book of one with changes
     let mut b = Match::from_bytes(&plain.to_bytes(), &others).unwrap();
-    assert_eq!((boards(&b, 1), b.s4().unwrap().rules().hash), (2, rules.hash));
+    assert_eq!((boards(&b, 1), b.s4().unwrap().rules().hash), (3, rules.hash));
     assert!(b.changes(GameId::S4).is_empty());
     run(&mut plain, 200);
     run(&mut b, 200);

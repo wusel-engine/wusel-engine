@@ -34,7 +34,7 @@ fn changed(list: &[(&str, i32)]) -> Changes {
 }
 
 fn changes() -> Changes {
-    changed(&[("woodcutter.cost.boards", 7), ("1/woodcutter.cost.boards", 3), ("workers.step", 8 * 71), ("settlers.pause", 71)])
+    changed(&[("woodcutter.cost.boards", 7), ("1/woodcutter.cost.boards", 3), ("workers.step", 8 * 71), ("settlers.pause", 10 * 71)])
 }
 
 fn guest(hub: &Net, id: u32, host: u32, rules: &Arc<Rules>) -> GuestSession<Endpoint> {

@@ -53,6 +53,10 @@ fn names_are_for_ever() {
     for (name, tribes) in &now {
         assert!(tribes.len() == 1 || !tribes.contains("-"), "{name}: for all and for single tribes");
     }
+    // network games have other values, but the same names
+    let network = Rules::load(&rules.game_dir, true).unwrap();
+    let names = |list: &[Stat]| list.iter().map(|s| (s.name.clone(), s.tribe)).collect::<Vec<_>>();
+    assert_eq!(names(&stats(&network)), names(&list));
     // one name, one kind of number
     let mut units = BTreeMap::new();
     for s in &list {
@@ -348,20 +352,23 @@ fn buildings_and_goods() {
             assert_eq!(r.data.buildings[tribe][&t].gold, 4);
         }
     }
-    // (a new game for each: there is not much room at the start)
-    let fresh = || island(r.clone(), &[0, 1], 7);
-    let mut g = fresh();
-    let tower = house(&mut g, 1, 47).unwrap();
+    // Each in a game of its own, on some island that has room for it. Returns
+    // beds and mana from before, too.
+    let with = |btype: u16| {
+        let found = (1..30).find_map(|seed| {
+            let mut g = island(r.clone(), &[0, 1], seed);
+            let (beds, mana) = (g.players[0].beds, g.players[0].mana);
+            house(&mut g, 1, btype).map(|id| (g, id, beds, mana))
+        });
+        found.unwrap_or_else(|| panic!("no room for building {btype}"))
+    };
+    let (mut g, tower, ..) = with(47);
     g.ensure_tower(tower);
     let t = &g.mil.towers[&tower];
     assert_eq!((t.top.iter().filter(|&&t| !t).count(), t.top.iter().filter(|&&t| t).count(), t.max_hp), (5, 1, 40));
-    let mut g = fresh();
-    let mana = g.players[0].mana;
-    let temple = house(&mut g, 1, 44).unwrap();
+    let (g, temple, _, mana) = with(44);
     assert_eq!((g.entities.building(temple).unwrap().to_release, g.players[0].mana - mana), (1, 77));
-    let mut g = fresh();
-    let beds = g.players[0].beds;
-    let home = house(&mut g, 1, 40).unwrap();
+    let (mut g, home, beds, _) = with(40);
     assert_eq!((g.entities.building(home).unwrap().to_release, g.players[0].beds - beds), (17, 17));
     let start = g.players[0].start;
     let at = near(&g, start, 30, |g, c| g.check_build(1, 1, c).is_some()).unwrap();
