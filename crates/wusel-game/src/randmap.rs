@@ -892,11 +892,11 @@ pub fn generate(p: &Params) -> Vec<u8> {
     let mut landscape = vec![0u8; cells * 4];
     for i in 0..cells {
         let (x, y) = g.xy(i);
-        // precomputed lighting: brighter towards a lower row below
-        let b = 8 + (2 * (h(x, y) - h(x, y + 1)) + (h(x - 1, y) - h(x + 1, y))) / 3;
+        // precomputed lighting, as in the game's own maps
+        let b = 8 + (h(x, y - 1) - h(x, y + 1)).div_euclid(2);
         landscape[i * 4] = height[i].clamp(0, 225) as u8;
         landscape[i * 4 + 1] = terrain[i];
-        landscape[i * 4 + 2] = b.clamp(1, 15) as u8;
+        landscape[i * 4 + 2] = b.clamp(0, 15) as u8;
         landscape[i * 4 + 3] = 0x40;
     }
     let players = starts.len();
