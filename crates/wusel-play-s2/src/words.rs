@@ -94,7 +94,6 @@ pub fn refused(why: Refused, language: Language) -> &'static str {
         ],
         Refused::Value => ["This is not possible.", "Das geht nicht.", "Ce n'est pas possible."],
         Refused::NobodyFree => ["Nobody can come.", "Es kann niemand kommen.", "Personne ne peut venir."],
-        Refused::NotYet => ["This does not work yet.", "Das geht noch nicht.", "Pas encore possible."],
     };
     match language {
         Language::English => en,

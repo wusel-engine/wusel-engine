@@ -21,6 +21,7 @@ fn pictures(job: Job, act: Act) -> u32 {
         Act::Harvest | Act::Sow | Act::PickGrapes => 88,
         Act::Plant | Act::PlantVine => 36,
         Act::Hammer => 28,
+        Act::BuildShip => 42,
         Act::Level | Act::BuildPile | Act::UncoverPile | Act::TakeCoal => 69,
         Act::Dig => 84,
         Act::Cheer => 16,
@@ -58,6 +59,8 @@ fn sound_of(job: Job, act: Act, n: u32, side: i8) -> Option<usize> {
         Act::Level | Act::BuildPile | Act::UncoverPile | Act::TakeCoal => {
             when(matches!(n, 5 | 46 | 60), sound::SHOVEL).or(when(n == 20 || n == 28, sound::BUTCHER))
         }
+        Act::BuildShip => when(matches!(n, 1 | 5 | 9 | 23 | 27), sound::HAMMER)
+            .or(when(matches!(n, 12 | 20), sound::HAMMER_KNEELING)),
         Act::Dig => match n {
             14 | 36 | 58 => Some(sound::STONEMASON),
             4 | 20 | 26 | 42 | 48 | 64 | 70 | 76 | 82 => Some(81),
