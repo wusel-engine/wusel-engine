@@ -13,6 +13,8 @@ mod paths;
 mod quality;
 mod roads;
 mod stock;
+mod troops;
+mod war;
 
 use crate::State;
 use crate::arena::ObjId;

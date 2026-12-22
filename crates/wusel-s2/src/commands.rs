@@ -27,6 +27,7 @@ use crate::notes::Message;
 use crate::object::Kind;
 use crate::pacts::PactKind;
 use crate::seas::ShipDir;
+use crate::settings::DefenderSetting;
 use crate::table::Table;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -258,9 +259,13 @@ impl State {
                 self.production_command(player, command)
             }
             C::Military { values } => {
+                const DEFENDERS: usize = 2;
+                let fixed = self.settings.options.defenders == DefenderSetting::Fixed;
                 let settings = &mut self.player_mut(player).military_settings;
-                for ((setting, value), most) in settings.iter_mut().zip(values).zip(MILITARY_SCALE) {
-                    *setting = (*value).min(most);
+                for (i, (setting, value)) in settings.iter_mut().zip(values).enumerate() {
+                    if i != DEFENDERS || !fixed {
+                        *setting = (*value).min(MILITARY_SCALE[i]);
+                    }
                 }
                 self.regulate_all_troops(player);
                 self.refresh_defenders(player);
