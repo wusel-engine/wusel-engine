@@ -319,7 +319,8 @@ impl MilAi {
             if !g.on_map(id)
                 || self.in_squad(id)
                 || self.occupation.iter().any(|o| o.1 == id)
-                || g.is_script_new_unit(player, id)
+                // (whoever steers it has all of its soldiers, also those of the start script)
+                || pa.steer.is_none() && g.is_script_new_unit(player, id)
             {
                 continue;
             }
@@ -433,7 +434,7 @@ impl MilAi {
                     influence: i64::MAX / 2,
                 },
             );
-            if self.attack.state == 0 && self.send_squads(g, player, pa, 10, id) {
+            if self.attack.state == 0 && self.send_squads(g, player, pa, 10, id, false) {
                 self.attack.state = 1;
                 self.attack.target = id;
                 self.attack.target_uid = uid;
@@ -1195,7 +1196,7 @@ impl MilAi {
                     let partial = r2 < pct(pa.var(var::ATTACK_CHANCE_PARTIAL) as u32);
                     if (partial || mode > 1) && self.find_target(g, player, pa, partial) {
                         let limit = if partial { 1 } else { 0 };
-                        if self.send_squads(g, player, pa, limit, self.attack.target) {
+                        if self.send_squads(g, player, pa, limit, self.attack.target, false) {
                             self.attack.state = 1;
                             self.attacks += 1;
                             return (0, 0);
@@ -1305,7 +1306,7 @@ impl MilAi {
         self.attack.target_uid = uid;
         self.attack.target_pos = pos;
         self.attack.against = if target == 0 { 0 } else { owner };
-        if self.send_squads(g, player, pa, n.max(1) as i32, id) {
+        if self.send_squads(g, player, pa, n.max(1) as i32, id, pa.steer.is_some()) {
             self.attack.state = 1;
             self.attacks += 1;
         }
@@ -1360,8 +1361,9 @@ impl MilAi {
         false
     }
 
-    /// SendSquads: defence squads with swordsmen become attack squads.
-    fn send_squads(&mut self, g: &mut Game, player: u8, pa: &PlayerAi, limit: i32, target: Id) -> bool {
+    /// SendSquads: defence squads with swordsmen become attack squads. `all`: as many as were
+    /// ordered, even if nobody stays at home.
+    fn send_squads(&mut self, g: &mut Game, player: u8, pa: &PlayerAi, limit: i32, target: Id, all: bool) -> bool {
         let mut cands: Vec<(usize, usize)> = self
             .squads
             .iter()
@@ -1378,6 +1380,9 @@ impl MilAi {
             count = count.min(limit);
         } else if limit < 0 {
             count = count.min(n + limit);
+        }
+        if all {
+            count = limit.min(n);
         }
         count = count.min(50);
         if count <= 0 || cands.is_empty() {

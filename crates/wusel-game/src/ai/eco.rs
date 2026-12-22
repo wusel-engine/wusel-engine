@@ -569,6 +569,11 @@ pub struct EcoAi {
     /// Steered only: squares towards which no tower could be placed, and since
     /// when.
     pub in_vain: Vec<((i32, i32), u32)>,
+    /// The same: sites whose material comes first.
+    pub(super) hurried: Vec<super::steer::Hurried>,
+    /// Since when a stonecutter cannot be built because there is no stone left, 0: not so
+    /// (`steer.rs`).
+    pub(super) starved: u32,
 }
 
 const CHECKS_PER_TICK: u32 = 24;
@@ -669,6 +674,8 @@ impl EcoAi {
             wanted: None,
             no_place: Vec::new(),
             in_vain: Vec::new(),
+            hurried: Vec::new(),
+            starved: 0,
         };
         ai.add(Entry::People {
             pending: None,
@@ -1562,7 +1569,7 @@ impl EcoAi {
             {
                 return true;
             }
-        } else if pa.census.sites() >= pa.dial(dial::SITES).unwrap_or(15) as usize {
+        } else if pa.census.sites() >= super::steer::most_sites(pa) {
             return false;
         }
         if let Some(t) = prod(s.btype).map(|p| p.tool).filter(|&t| t != 0) {
@@ -1841,6 +1848,7 @@ impl EcoAi {
             .entries
             .iter()
             .any(|(_, e)| matches!(e, Entry::Site(s) if s.btype == b::SMALLTOWER && s.state <= 2))
+            || pa.steer.is_some() && self.enough_towers(pa)
         {
             return (true, false);
         }
@@ -1971,7 +1979,7 @@ impl EcoAi {
                 if bld.site.is_none() {
                     return (false, true);
                 }
-                let allowed = self.permission(g, player, pa, s, key);
+                let allowed = self.permission(g, player, pa, s, key) || pa.steer.is_some() && Self::has_all(g, s.id);
                 if !allowed && s.state == 4 {
                     g.ai_cmd(
                         player,
