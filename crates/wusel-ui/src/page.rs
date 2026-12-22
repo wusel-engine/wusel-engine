@@ -1,0 +1,225 @@
+//! What a page offers, without a word about where it stands or how it looks:
+//! that is the skin's part (`skin`). Written once and shared by all skins.
+//!
+//! The ids are the behaviour: whatever a skin makes of an [`Item`] or an
+//! [`Entry`], the event that comes back names it.
+
+use crate::{
+    draw::Pic,
+    node::{Column, Id, Node, Sign},
+    screen::Room,
+};
+use std::rc::Rc;
+use wusel_input::{action::Action, icon::Icon, kind::PadKind};
+
+#[derive(Clone, Default)]
+pub struct Page {
+    pub id: Id,
+    /// What a skin knows it by: `start`, `campaigns`, `options` …
+    pub kind: Rc<str>,
+    pub title: Rc<str>,
+    pub note: Rc<str>,
+    /// The most important first.
+    pub parts: Vec<Part>,
+    /// Word for "back" if there is a way back (the button has the id `BACK`).
+    pub back: Option<Rc<str>>,
+    /// What buttons of a controller do here.
+    pub hints: Vec<(Action, Rc<str>)>,
+    /// Where the focus begins, if no item says so.
+    pub first: Id,
+}
+
+/// The id of the button that leads back.
+pub const BACK: Id = crate::node::id("back");
+
+#[derive(Clone)]
+pub struct Part {
+    /// What a skin knows it by: `main`, `more`, `rules`, `story` …
+    pub slot: &'static str,
+    pub body: Body,
+}
+
+#[derive(Clone)]
+pub enum Body {
+    Items(Items),
+    Pick(Pick),
+    Options(Rc<[Entry]>),
+    Search { id: Id, text: Rc<str>, hint: Rc<str> },
+    People(People),
+    Story { title: Rc<str>, text: Rc<str>, pic: Option<Pic> },
+    /// Room for the help of what somebody is at, in lines.
+    Explain(u16),
+    /// Anything else, ready made.
+    Own(Rc<dyn Fn(&Room) -> Node>),
+}
+
+/// Things to choose from: areas of the menu, campaigns, missions, maps.
+#[derive(Clone)]
+pub struct Items {
+    /// Of the list as a whole.
+    pub id: Id,
+    pub items: Rc<[Item]>,
+    pub chosen: Option<usize>,
+    /// They are sorted by name.
+    pub sorted: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Rank {
+    /// One of the few things the page is there for.
+    Main,
+    #[default]
+    Normal,
+    /// Also there.
+    Small,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Item {
+    pub id: Id,
+    pub name: Rc<str>,
+    pub note: Rc<str>,
+    pub help: Rc<str>,
+    pub pic: Option<Pic>,
+    pub sign: Option<Sign>,
+    /// A few letters in a corner, such as the number of the game.
+    pub badge: Rc<str>,
+    pub progress: Option<f32>,
+    /// On a map or picture, 0 to 1.
+    pub place: Option<(f32, f32)>,
+    pub locked: bool,
+    pub first: bool,
+    pub key: Option<Action>,
+    /// Seconds to hold "confirm".
+    pub hold: f32,
+    pub rank: Rank,
+}
+
+/// One of a few: parts of the page, a preset, a difficulty.
+#[derive(Clone)]
+pub struct Pick {
+    pub id: Id,
+    pub name: Rc<str>,
+    pub names: Vec<Rc<str>>,
+    pub at: usize,
+    pub help: Rc<str>,
+    /// Decides what the rest of the page shows ("next tab").
+    pub tabs: bool,
+    pub key: Option<Action>,
+}
+
+/// A line of the options.
+#[derive(Clone)]
+pub struct Entry {
+    pub id: Id,
+    pub name: Rc<str>,
+    pub help: Rc<str>,
+    pub value: Value,
+    /// Not as the preset says.
+    pub changed: bool,
+    /// Visible, but nobody can change it now.
+    pub off: bool,
+}
+
+#[derive(Clone)]
+pub enum Value {
+    Switch(bool),
+    Choice { names: Vec<Rc<str>>, at: usize },
+    Slider { v: f32, from: f32, to: f32, step: f32, unit: Rc<str> },
+    /// Keys and buttons that do something; `waiting`: "press a key".
+    Keys { chords: Vec<Vec<Icon>>, pad: PadKind, waiting: Option<Rc<str>> },
+    Text { text: Rc<str>, hint: Rc<str>, most: usize },
+    /// Something to press, with what is written on it.
+    Press(Rc<str>),
+    /// Not a setting but the heading of those below.
+    Head,
+}
+
+#[derive(Clone)]
+pub struct People {
+    pub id: Id,
+    pub columns: Vec<Column>,
+    pub rows: Vec<Person>,
+}
+
+#[derive(Clone)]
+pub struct Person {
+    pub id: Id,
+    /// Whose place at this screen it is.
+    pub seat: Option<usize>,
+    pub cells: Vec<Cell>,
+}
+
+#[derive(Clone)]
+pub enum Cell {
+    Empty,
+    Name(Rc<str>),
+    Note(Rc<str>),
+    Number(Rc<str>),
+    Sign(Sign),
+    /// A coloured plate with a number, the seat's or another colour.
+    Place { number: usize, color: crate::draw::Color },
+    /// Opens a list or goes to the next: the application decides.
+    Press { id: Id, name: Rc<str>, help: Rc<str> },
+}
+
+impl Page {
+    pub fn new(id: impl Into<Id>, kind: &str, title: &str) -> Page {
+        Page { id: id.into(), kind: kind.into(), title: title.into(), ..Page::default() }
+    }
+
+    pub fn with(mut self, slot: &'static str, body: Body) -> Page {
+        self.parts.push(Part { slot, body });
+        self
+    }
+
+    pub fn note(mut self, s: &str) -> Page {
+        self.note = s.into();
+        self
+    }
+
+    pub fn back(mut self, word: &str) -> Page {
+        self.back = Some(word.into());
+        self
+    }
+
+    pub fn hint(mut self, a: Action, word: &str) -> Page {
+        self.hints.push((a, word.into()));
+        self
+    }
+
+    pub fn first(mut self, id: impl Into<Id>) -> Page {
+        self.first = id.into();
+        self
+    }
+
+    pub fn part(&self, slot: &str) -> Option<&Body> {
+        self.parts.iter().find(|p| p.slot == slot).map(|p| &p.body)
+    }
+
+    /// The item of this name.
+    pub fn item(&self, id: Id) -> Option<&Item> {
+        self.parts.iter().find_map(|p| match &p.body {
+            Body::Items(l) => l.items.iter().find(|i| i.id == id),
+            _ => None,
+        })
+    }
+}
+
+impl Item {
+    pub fn new(id: impl Into<Id>, name: &str) -> Item {
+        Item { id: id.into(), name: name.into(), ..Item::default() }
+    }
+}
+
+impl Items {
+    pub fn new(id: impl Into<Id>, items: Vec<Item>) -> Items {
+        Items { id: id.into(), items: items.into(), chosen: None, sorted: false }
+    }
+}
+
+impl Entry {
+    pub fn new(id: impl Into<Id>, name: &str, help: &str, value: Value) -> Entry {
+        Entry { id: id.into(), name: name.into(), help: help.into(), value, changed: false, off: false }
+    }
+}

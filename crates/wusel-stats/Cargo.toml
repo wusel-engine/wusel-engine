@@ -1,0 +1,12 @@
+[package]
+name = "wusel-stats"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The numbers of buildings and units that people can change, as plain data"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"

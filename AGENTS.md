@@ -21,6 +21,9 @@ game from the player's own installation.
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing |
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Settlers IV: `wusel_game::save_layout` |
+| `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
+| `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
+| `crates/wusel-ui` | Widgets, layout, focus and themes for every screen outside a match: controller, touch and mouse, one to twelve people. A look of the menus is a `Skin` |
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
@@ -109,6 +112,38 @@ save_format` keeps the state of the current version in a local folder
 there and plays it on. These files contain map data: keep them local, never
 commit them. The same rule holds for the head of network savegames
 (`wusel_net::msg::Roster`).
+
+## Adding a computer player
+
+A computer player is a player: it looks at the match and gives the orders a
+person could give. It runs on the host's machine only and its orders travel
+like everybody's, so it may use floating point, threads, scripts or other
+programs without any risk for the lockstep, and nobody else needs to have it.
+Replays need nothing of it.
+
+1. Write a crate that depends on `wusel-match` and implement two traits from
+   `wusel_match::ai`: `Ai` (its `About`: id, name, author, **the tribes it can
+   play**, its levels) and `Brain` (`think(&Match) -> Vec<Order>`, called after
+   every tick).
+2. Register it with `ai::register` where the program starts.
+
+The lobby then offers it for every place whose tribe it can play, at every
+level, and gives it only such tribes. It must be able to sit down in a match
+that has been running for hours: it also plays for people who leave, and after
+the host has changed. `Brain::memory` is kept in savegames. An id is for ever.
+
+`crates/wusel-match/tests/ai.rs` has a complete small one. To try yours without
+the lobby: `WUSEL_AI_SEATS="2:<id>:<level>"`. Ports of existing ones are welcome
+if the licence allows it: name the project and the authors.
+
+## Texts to share
+
+Presets and the settings of generated maps can be copied as a line of text
+(`wusel-share`: `WuselPreset1-…`, `WuselMap1-…`). People keep such codes for years,
+so an old one must work in every later version: names instead of positions,
+all values written out, unknown names kept and reported, and a setting that a code
+does not mention behaves as before that setting existed. The rules are in the
+documentation of the crate; `tests` keep codes of old versions.
 
 ## Clean room
 

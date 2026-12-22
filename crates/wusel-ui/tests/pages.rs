@@ -1,0 +1,607 @@
+//! The example pages in every language, size and skin, checked by what the
+//! toolkit itself knows about them; and their behaviour, played with
+//! simulated controllers, mice and fingers.
+
+#[path = "../examples/pages/app.rs"]
+mod app;
+#[path = "../examples/pages/desk.rs"]
+#[allow(dead_code)]
+mod desk;
+#[path = "../examples/pages/paper.rs"]
+mod paper;
+#[path = "../examples/pages/pictures.rs"]
+mod pictures;
+#[path = "../examples/pages/words.rs"]
+mod words;
+
+use app::KINDS;
+use desk::{Desk, SKINS, screens, skin};
+use wusel_input::{
+    device::{PadAxis, PadButton as B, TouchPhase},
+    key::Key,
+};
+use wusel_ui::{
+    node::{Id, id},
+    screen::Screen,
+    ui::{Event, What},
+};
+
+const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0 };
+
+/// One size per thread: every page, skin and language.
+fn everywhere(check: impl Fn(&str, &str, &str, Screen) -> Vec<String> + Sync) {
+    let wrong: Vec<String> = std::thread::scope(|s| {
+        let check = &check;
+        let all: Vec<_> = screens()
+            .into_iter()
+            .map(|(name, screen)| {
+                s.spawn(move || {
+                    let mut out = Vec::new();
+                    for skin in SKINS {
+                        for language in words::LANGUAGES {
+                            for kind in KINDS {
+                                let found = check(skin, language, kind, screen);
+                                out.extend(found.into_iter().map(|p| format!("{kind} {skin} {name} {language}: {p}")));
+                            }
+                        }
+                    }
+                    out
+                })
+            })
+            .collect();
+        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.iter().take(60).cloned().collect::<Vec<_>>().join("\n"));
+}
+
+/// No text is cut or on top of another, nothing sticks out, everything is
+/// large enough, with and without button pictures.
+#[test]
+fn nothing_is_cut_or_covered() {
+    everywhere(|skin, language, kind, screen| {
+        let mut d = Desk::new(skin, language, screen);
+        d.plug_pad(1, 0x045e, 0x0b13);
+        d.show(kind);
+        let mut out = d.ui.problems();
+        d.push(1, B::Down);
+        d.wait(0.5);
+        out.extend(d.ui.problems());
+        for t in d.ui.texts() {
+            let least = 18.0 * (screen.h / 720.0).min(screen.w / 1280.0).max(1.0);
+            if t.size + 0.5 < least {
+                out.push(format!("small text: {:?} {}", t.text, t.size));
+            }
+        }
+        if kind == "options" {
+            d.push(1, B::North);
+            d.wait(0.3);
+            out.extend(d.ui.problems().into_iter().map(|p| format!("dialog: {p}")));
+            d.push(1, B::East);
+            d.push(1, B::LeftStick);
+            d.wait(0.3);
+            assert!(d.ui.is_open(id("keyboard").at(0)));
+            out.extend(d.ui.problems().into_iter().map(|p| format!("keyboard: {p}")));
+        }
+        out
+    });
+}
+
+/// The help of every option, in every part of the settings.
+#[test]
+fn every_help_fits() {
+    everywhere(|skin, language, kind, screen| {
+        let mut out = Vec::new();
+        if kind != "options" {
+            return out;
+        }
+        for tab in 0..7 {
+            let mut d = Desk::new(skin, language, screen);
+            d.plug_pad(1, 0x045e, 0x0b13);
+            d.app.tab = tab;
+            d.show(kind);
+            d.push(1, B::Down);
+            let page = d.app.page(kind);
+            let Some(wusel_ui::page::Body::Options(all)) = page.part("main") else { continue };
+            for e in all.iter().filter(|e| !e.off) {
+                d.ui.focus(0, e.id, 0);
+                d.wait(0.2);
+                out.extend(d.ui.problems());
+                // or next to it, after a while
+                d.now += 1.0;
+                d.wait(0.05);
+                out.extend(d.ui.problems());
+                if !d.ui.explained(&e.help) {
+                    out.push(format!("no help is shown for {}", e.name));
+                }
+            }
+        }
+        out.dedup();
+        out
+    });
+}
+
+#[test]
+fn everything_can_be_reached_with_a_stick() {
+    everywhere(|skin, language, kind, screen| {
+        if !["de", "zh-Hans"].contains(&language) {
+            return Vec::new();
+        }
+        let mut d = Desk::new(skin, language, screen);
+        d.show(kind);
+        d.ui.unreachable(0).into_iter().map(|(a, b)| format!("no way from {a:?} to {b:?}")).collect()
+    });
+}
+
+/// Button pictures come and go with the device; nothing moves.
+#[test]
+fn hints_do_not_move_anything() {
+    everywhere(|skin, language, kind, screen| {
+        if language != "de" {
+            return Vec::new();
+        }
+        let mut d = Desk::new(skin, language, screen);
+        d.plug_pad(1, 0x045e, 0x0b13);
+        d.show(kind);
+        let places = |d: &Desk| d.ui.texts().iter().map(|t| (t.text.clone(), t.at)).collect::<Vec<_>>();
+        let (before, laid) = (places(&d), d.ui.work.laid);
+        // the first push only shows where they are
+        d.push(1, B::Down);
+        d.wait(0.3);
+        let with = places(&d);
+        let moved = before.iter().filter(|b| !with.contains(b)).map(|b| format!("moved: {b:?}"));
+        let mut out: Vec<String> = moved.collect();
+        if d.ui.work.laid > laid {
+            out.push(format!("laid out {} times for it", d.ui.work.laid - laid));
+        }
+        out
+    });
+}
+
+/// What each event was, without where the focus went.
+fn did(events: &[Event]) -> Vec<(usize, Id, What)> {
+    events.iter().filter(|e| e.what != What::Focus).map(|e| (e.seat, e.id, e.what.clone())).collect()
+}
+
+#[test]
+fn a_controller_goes_through_the_pages() {
+    let mut d = Desk::new("night", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.wait(0.2);
+    assert_eq!(d.ui.focused(0).unwrap().id, id("go-on"));
+    // the first push only shows where one is
+    d.push(1, B::Down);
+    assert_eq!(d.ui.focused(0).unwrap().id, id("go-on"));
+    d.push(1, B::Down);
+    assert_eq!(d.ui.focused(0).unwrap().id, id("campaigns"));
+    d.push(1, B::South);
+    assert_eq!(d.ui.page(), id("campaigns"));
+    assert_eq!(d.ui.flight().unwrap().to.as_ref(), "campaigns");
+    d.wait(1.0);
+    assert!(d.ui.flight().is_none());
+    // the page begins at the campaign that was played last
+    let s = d.ui.focused(0).unwrap();
+    assert_eq!((s.id, s.index), (id("campaign list"), 12));
+    // next game: the campaign is not there any more, somebody stays in the list
+    d.push(1, B::RightBumper);
+    assert_eq!(d.app.game, 1);
+    assert_eq!(d.ui.focused(0).unwrap().id, id("campaign list"));
+    d.push(1, B::East);
+    d.wait(1.0);
+    // back where they came from
+    assert_eq!((d.ui.page(), d.ui.focused(0).unwrap().id), (id("start"), id("campaigns")));
+}
+
+#[test]
+fn settings_change_with_every_device() {
+    let mut d = Desk::new("paper", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show("options");
+    // a mouse: the switch, the arrow of a choice, the slider
+    let (x, y) = d.at("opt-fullscreen");
+    assert_eq!(did(&d.click(x, y)), [(0, id("opt-fullscreen"), What::Switch(false))]);
+    let (x, y) = d.at("opt-music-volume");
+    d.cursor(x + 200.0, y);
+    let slid = did(&d.button(true));
+    assert!(matches!(slid[..], [(0, _, What::Slide(_))]), "{slid:?}");
+    d.button(false);
+    // a controller, left and right
+    d.push(1, B::Up);
+    d.ui.focus(0, "opt-fx-volume", 0);
+    assert_eq!(did(&d.push(1, B::Right)), [(0, id("opt-fx-volume"), What::Slide(75.0))]);
+    d.push(1, B::Up);
+    d.push(1, B::Up);
+    assert_eq!(d.ui.focused(0).unwrap().id, id("opt-language"));
+    assert_eq!(did(&d.push(1, B::Right)), [(0, id("opt-language"), What::Choose(1))]);
+    // the choice of parts is bookmarks here, "next tab" still works
+    d.push(1, B::RightBumper);
+    assert_eq!(d.app.tab, 1);
+    let (x, y) = d.at(id("tabs").at(3));
+    d.click(x, y);
+    assert_eq!(d.app.tab, 3);
+    // the preset, from everywhere
+    d.push(1, B::West);
+    assert_eq!(d.app.preset, 0);
+    // and the keyboard
+    d.key(Key::ArrowDown);
+    d.key(Key::Escape);
+    d.wait(1.0);
+    assert_eq!(d.ui.page(), id("start"));
+}
+
+#[test]
+fn twelve_people_at_one_page() {
+    let mut d = Desk::new("night", "de", HD);
+    (d.input.seats.single, d.input.seats.open) = (false, true);
+    for n in 0..12 {
+        d.plug_pad(n, 0x045e, 0x0b13);
+    }
+    d.frame();
+    for n in 0..12 {
+        d.push(n, B::South);
+    }
+    assert_eq!(d.ui.joined().count(), 12);
+    d.show("people");
+    // everybody begins at their own place; the first push shows it
+    for n in 0..12u64 {
+        for _ in 0..n % 3 + 1 {
+            d.push(n, B::Down);
+        }
+        if n % 2 == 1 {
+            d.push(n, B::Right);
+        }
+    }
+    // nobody moved anybody else
+    let mut all: Vec<Id> = (0..12).map(|s| d.ui.focused(s).unwrap().id).collect();
+    let column = |s: usize| if s % 2 == 1 { "team" } else { "tribe" };
+    for (s, x) in all.iter().enumerate() {
+        assert_eq!(*x, id(column(s)).at(s + s % 3), "seat {s}");
+    }
+    // two press in the same frame
+    d.pad(2, B::South, true);
+    d.pad(4, B::South, true);
+    let events = did(&d.frame());
+    assert_eq!(events, [(2, id("tribe").at(4), What::Press), (4, id("tribe").at(5), What::Press)]);
+    assert_eq!(d.app.tribes[..6], [0, 1, 2, 3, 0, 1]);
+    // one leaves, the others stay
+    d.ui.leave(3);
+    all.remove(3);
+    assert_eq!((0..12).filter(|s| *s != 3).map(|s| d.ui.focused(s).unwrap().id).collect::<Vec<_>>(), all);
+}
+
+#[test]
+fn holding_starts_and_letting_go_does_not() {
+    let mut d = Desk::new("paper", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show("people");
+    let pressed = |e: &[Event]| did(e).iter().any(|e| e.1 == id("begin") && e.2 == What::Press);
+    d.pad(1, B::West, true);
+    let mut e = d.wait(0.5);
+    d.pad(1, B::West, false);
+    e.extend(d.wait(1.0));
+    assert!(!pressed(&e));
+    d.pad(1, B::West, true);
+    let e = d.wait(1.0);
+    assert_eq!(did(&e).len(), 1, "once: {e:?}");
+    assert!(pressed(&e));
+    d.pad(1, B::West, false);
+    // a mouse on the button itself
+    let (x, y) = d.at("begin");
+    d.cursor(x, y);
+    d.button(true);
+    assert!(pressed(&d.wait(1.0)));
+    d.button(false);
+}
+
+#[test]
+fn typing_with_a_controller_and_with_keys() {
+    let mut d = Desk::new("night", "de", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show("options");
+    d.push(1, B::LeftStick);
+    assert_eq!(d.ui.typing(0).as_deref(), Some(""));
+    let board = id("keyboard").at(0);
+    assert!(d.ui.is_open(board));
+    // begins at "g"; the first letter is a capital
+    d.push(1, B::South);
+    d.push(1, B::Left);
+    d.push(1, B::Left);
+    d.push(1, B::South);
+    assert_eq!(d.app.search, "Gd");
+    d.push(1, B::West);
+    d.push(1, B::West);
+    assert_eq!(d.app.search, "");
+    // keys at the same time
+    d.key(Key::KeyH);
+    d.key(Key::KeyD);
+    assert_eq!(d.app.search, "hd");
+    assert!(d.ui.rect(id("opt-hd-graphics")).is_some(), "the hits are there while typing");
+    d.push(1, B::Menu);
+    assert!(!d.ui.is_open(board) && d.ui.typing(0).is_none());
+    assert_eq!(d.app.search, "hd");
+    // "cancel" brings back what was there
+    d.push(1, B::LeftStick);
+    d.push(1, B::South);
+    assert_eq!(d.app.search, "hdg");
+    d.push(1, B::East);
+    assert_eq!(d.app.search, "hd");
+}
+
+#[test]
+fn a_finger_scrolls_flicks_and_holds() {
+    let phone = screens().into_iter().find(|s| s.0 == "phone").unwrap().1;
+    let mut d = Desk::new("night", "de", phone);
+    d.show("campaigns");
+    let (x, y) = (1200.0, 800.0);
+    let top = |d: &Desk| d.ui.texts().iter().find(|t| &*t.text == "Bonusmission").map_or(1e9, |t| t.at.y);
+    d.finger(TouchPhase::Down, x, y);
+    for i in 1..8 {
+        d.finger(TouchPhase::Move, x, y - 40.0 * i as f32);
+    }
+    let lifted = {
+        d.finger(TouchPhase::Up, x, y - 280.0);
+        top(&d)
+    };
+    assert_eq!(d.ui.page(), id("campaigns"), "a drag presses nothing");
+    let e = d.wait(1.5);
+    assert!(did(&e).is_empty());
+    assert!(top(&d) < lifted || lifted == 1e9, "it goes on moving");
+    // a tap presses, a long touch asks for more
+    d.ui.back();
+    d.wait(1.0);
+    let (x, y) = d.at("campaigns");
+    d.finger(TouchPhase::Down, x, y);
+    let mut e = d.wait(0.8);
+    e.extend(d.finger(TouchPhase::Up, x, y));
+    e.extend(d.wait(0.2));
+    assert!(did(&e).iter().any(|e| e.2 == What::More), "{e:?}");
+    d.ui.close("more");
+    d.finger(TouchPhase::Down, x, y);
+    d.frame();
+    d.finger(TouchPhase::Up, x, y);
+    d.wait(1.0);
+    assert_eq!(d.ui.page(), id("campaigns"));
+}
+
+/// 3000 rows: letters, pages, the end, and the strip.
+#[test]
+fn a_long_list() {
+    let mut d = Desk::new("night", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show("maps");
+    d.push(1, B::Up);
+    d.ui.focus(0, "map list", 0);
+    d.push(1, B::RightTrigger);
+    // from "Amazon" and "Asian" to "Bonus"
+    assert_eq!(d.ui.focused(0).unwrap().index, 300);
+    d.push(1, B::LeftTrigger);
+    assert_eq!(d.ui.focused(0).unwrap().index, 0);
+    d.key(Key::End);
+    assert_eq!(d.ui.focused(0).unwrap().index, 2999);
+    d.wait(1.0);
+    let last = |d: &Desk| d.ui.texts().iter().any(|t| t.text.ends_with(" 150"));
+    assert!(last(&d));
+    // held down it stops at the end and does not leave the list
+    d.pad(1, B::Down, true);
+    d.wait(1.0);
+    d.pad(1, B::Down, false);
+    assert_eq!(d.ui.focused(0).unwrap().id, id("map list"));
+    // a mouse on the strip, at its top
+    let r = d.ui.rect(id("map list")).unwrap();
+    d.click(r.right() - 10.0, r.y + 8.0);
+    d.wait(1.0);
+    assert!(d.ui.texts().iter().any(|t| &*t.text == "Amazon campaign 1"));
+    // and the wheel
+    d.cursor(r.x + 60.0, r.y + 60.0);
+    d.input.devices.window(wusel_input::device::MOUSE, wusel_input::device::EventKind::Wheel { dx: 0.0, dy: -3.0 });
+    d.wait(1.0);
+    assert!(!d.ui.texts().iter().any(|t| &*t.text == "Amazon campaign 1"));
+}
+
+#[test]
+fn another_skin_at_any_time() {
+    let mut d = Desk::new("paper", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show("options");
+    d.push(1, B::Down);
+    d.ui.focus(0, "opt-auto-updates", 0);
+    d.wait(0.3);
+    let before = d.at("opt-auto-updates");
+    for name in ["night", "paper", "night"] {
+        d.ui.wear(skin(name));
+        d.wait(0.3);
+        assert_eq!(d.ui.theme().name, name);
+        // the same page, the same place, and it still works
+        assert_eq!((d.ui.page(), d.ui.focused(0).unwrap().id), (id("options"), id("opt-auto-updates")));
+        assert_eq!(did(&d.push(1, B::South)).len(), 1);
+        assert!(d.ui.problems().is_empty(), "{:?}", d.ui.problems());
+    }
+    assert_ne!(before, d.at("opt-auto-updates"), "it is arranged differently");
+    // in the middle of typing and of a change of pages
+    d.push(1, B::LeftStick);
+    d.push(1, B::South);
+    d.ui.wear(skin("paper"));
+    d.frame();
+    assert_eq!(d.ui.typing(0).as_deref(), Some("G"));
+    d.push(1, B::Menu);
+    d.push(1, B::East);
+    d.ui.wear(skin("night"));
+    d.wait(1.0);
+    assert_eq!(d.ui.page(), id("start"));
+}
+
+/// Nothing happens: nothing is arranged, laid out or painted again.
+#[test]
+fn a_page_at_rest_costs_nothing() {
+    for name in SKINS {
+        for kind in KINDS {
+            let mut d = Desk::new(name, "en", HD);
+            d.plug_pad(1, 0x045e, 0x0b13);
+            d.show(kind);
+            d.push(1, B::Down);
+            d.wait(2.0);
+            let before = d.ui.work;
+            for _ in 0..60 {
+                d.frame();
+            }
+            assert_eq!(d.ui.work, before, "{name} {kind}");
+            // a push paints but does not lay out; the campaigns show another
+            // story then
+            d.push(1, B::Down);
+            assert!(d.ui.work.painted > before.painted);
+            assert!(d.ui.work.laid == before.laid || kind == "campaigns", "{name} {kind}");
+        }
+    }
+}
+
+/// The stick for lists moves the page; the focus follows with the next push.
+#[test]
+fn the_other_stick_scrolls() {
+    let mut d = Desk::new("night", "en", HD);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    d.show("campaigns");
+    d.push(1, B::Up);
+    for _ in 0..4 {
+        d.push(1, B::Up);
+    }
+    d.wait(0.5);
+    let before = d.ui.focused(0).unwrap();
+    d.axis(1, PadAxis::RightY, -1.0);
+    d.wait(1.5);
+    d.axis(1, PadAxis::RightY, 0.0);
+    d.wait(0.5);
+    assert_eq!(d.ui.focused(0), Some(before));
+    d.push(1, B::Down);
+    let after = d.ui.focused(0).unwrap();
+    assert!(after.index != before.index, "{before:?} {after:?}");
+}
+
+/// Everything new, laid out and painted: what the first frame of a page and
+/// a change of its content cost. The fastest of many runs counts, because
+/// other programs only ever make it slower.
+#[test]
+fn a_new_page_is_quick() {
+    for name in SKINS {
+        for kind in ["people", "options", "campaigns", "maps"] {
+            let mut d = Desk::new(name, "en", HD);
+            d.plug_pad(1, 0x045e, 0x0b13);
+            d.show(kind);
+            d.push(1, B::Down);
+            d.wait(1.0);
+            let page = d.app.page(kind);
+            let work = d.ui.work;
+            let mut times: Vec<f64> = (0..200)
+                .map(|_| {
+                    let page = page.clone();
+                    d.now += 1.0 / 60.0;
+                    let begin = std::time::Instant::now();
+                    d.ui.set(kind, page);
+                    d.ui.tick(d.now);
+                    d.ui.paint(d.now);
+                    begin.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            assert!(d.ui.work.laid >= work.laid + 200 && d.ui.work.painted >= work.painted + 200, "{name} {kind}: nothing measured");
+            times.sort_by(f64::total_cmp);
+            println!("{name} {kind}: {} texts, fastest {:.3} ms, middle {:.3} ms", d.ui.texts().len(), times[0], times[100]);
+            assert!(cfg!(debug_assertions) || times[0] < 1.0, "{name} {kind}: {:.2} ms", times[0]);
+        }
+    }
+}
+
+/// Without movement a page is there at once, and nothing asks for more
+/// frames.
+#[test]
+fn calm_means_no_movement() {
+    for name in SKINS {
+        let mut d = Desk::new(name, "en", HD);
+        d.plug_pad(1, 0x045e, 0x0b13);
+        d.wait(0.5);
+        let page = d.app.page("options");
+        d.ui.open(page.clone());
+        assert!(d.ui.flight().is_some());
+        d.wait(1.0);
+        d.ui.back();
+        d.wait(1.0);
+        assert!(d.ui.flight().is_none());
+        d.ui.calm = true;
+        d.ui.open(page);
+        d.frame();
+        assert!(d.ui.flight().is_none(), "{name}");
+        assert!(!d.ui.paint(d.now + 1.0 / 60.0).again, "{name}");
+    }
+}
+
+/// Options as a big program has them, all in one list.
+#[test]
+fn a_hundred_and_fifty_options() {
+    use wusel_ui::page::{Body, Entry, Value};
+    for name in SKINS {
+        for screen in [HD, Screen::new(1280.0, 720.0)] {
+            let mut d = Desk::new(name, "de", screen);
+            d.plug_pad(1, 0x045e, 0x0b13);
+            d.show("options");
+            let mut page = d.app.page("options");
+            let make = |n: usize| {
+                let value = match n % 4 {
+                    0 => Value::Switch(n % 8 == 0),
+                    1 => Value::Choice { names: vec!["Niedrig".into(), "Mittel".into(), "Hoch".into()], at: n % 3 },
+                    2 => Value::Slider { v: n as f32 % 100.0, from: 0.0, to: 100.0, step: 5.0, unit: " %".into() },
+                    _ => Value::Press("Ändern".into()),
+                };
+                Entry::new(id("many").at(n), &format!("Einstellung mit Namen {n}"), "Was sie bewirkt.", value)
+            };
+            let all: Vec<Entry> = (0..150).map(make).collect();
+            for p in &mut page.parts {
+                if p.slot == "main" {
+                    p.body = Body::Options(all.clone().into());
+                }
+            }
+            d.ui.set("options", page.clone());
+            d.wait(0.5);
+            assert_eq!(d.ui.problems(), Vec::<String>::new(), "{name}");
+            // one after the other with the stick
+            d.ui.focus(0, id("many").at(0), 0);
+            d.push(1, B::Down);
+            for _ in 0..200 {
+                d.push(1, B::Down);
+            }
+            assert_eq!(d.ui.focused(0).map(|s| s.id), Some(id("many").at(149)), "{name}");
+            d.wait(1.0);
+            assert_eq!(d.ui.problems(), Vec::<String>::new(), "{name}");
+            let mut times: Vec<f64> = (0..100)
+                .map(|_| {
+                    let page = page.clone();
+                    d.now += 1.0 / 60.0;
+                    let begin = std::time::Instant::now();
+                    d.ui.set("options", page);
+                    d.ui.tick(d.now);
+                    d.ui.paint(d.now);
+                    begin.elapsed().as_secs_f64() * 1000.0
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            println!("{name}: 150 options, fastest {:.3} ms, middle {:.3} ms", times[0], times[50]);
+            assert!(cfg!(debug_assertions) || times[0] < 2.0, "{name}: {:.2} ms", times[0]);
+        }
+    }
+}
+
+/// The fonts have every character of the example pages.
+#[test]
+fn no_character_is_missing() {
+    for language in words::LANGUAGES {
+        for kind in KINDS {
+            for tab in 0..if kind == "options" { 7 } else { 1 } {
+                let mut d = Desk::new("paper", language, HD);
+                d.app.tab = tab;
+                d.show(kind);
+                for t in d.ui.texts() {
+                    for c in t.text.chars().filter(|c| !c.is_whitespace() && !c.is_control()) {
+                        let found = (0..4).any(|f| d.ui.fonts().font(f).is_some_and(|f| f.lookup_glyph_index(c) != 0));
+                        assert!(found, "{language} {kind}: {c:?} in {:?}", t.text);
+                    }
+                }
+            }
+        }
+    }
+}

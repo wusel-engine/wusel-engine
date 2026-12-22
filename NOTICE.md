@@ -40,6 +40,12 @@ subset of Noto Sans SC, Copyright 2014-2021 Adobe; see
 are the Liberation fonts, Copyright 2012 Red Hat, Inc.; see
 `assets/fonts/LICENSE` for the licence.
 
+## Bitter — SIL Open Font License 1.1
+
+`crates/wusel-ui/assets/Bitter-ExtraBold.ttf` (titles of the menus) is Bitter, by The Bitter
+Project Authors; see `crates/wusel-ui/assets/Bitter-OFL.txt` for the copyright line and the
+licence.
+
 ## Return to the Roots (s25client, libsiedler2) — GPL-2.0-or-later
 
 `crates/wusel-formats-s2` (readers for the Settlers II files and the tables of what is

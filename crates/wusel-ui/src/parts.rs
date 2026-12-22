@@ -1,0 +1,129 @@
+//! Where the parts of a control are, for painting and for clicking alike.
+//! Everything is relative to the item's own place.
+
+use crate::{
+    geom::Rect,
+    node::{Kind, Sign},
+    screen::Measures,
+    theme::{Plate, Theme},
+    tree::{Item, hint_room},
+};
+
+/// A part of a control under a pointer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Whole,
+    /// The arrows of a choice or carousel.
+    Less,
+    More,
+    /// One of the options that lie side by side.
+    Option(usize),
+    /// Of a slider.
+    Track,
+    /// The sign in a text field that opens the keyboard.
+    Board,
+}
+
+/// A choice without the button pictures at its ends.
+pub fn choice_box(it: &Item, m: &Measures) -> Rect {
+    let tabs = matches!(it.node.kind, Kind::Choice { tabs: true, .. });
+    let left = if tabs { hint_room(m) } else { 0.0 };
+    let right = if tabs || it.node.key.is_some() { hint_room(m) } else { 0.0 };
+    let r = it.inner();
+    Rect::new(r.x + left, r.y, (r.w - left - right).max(0.0), r.h)
+}
+
+/// Its arrows while only one option is visible.
+pub fn arrows(it: &Item, m: &Measures) -> (Rect, Rect) {
+    let b = match it.node.kind {
+        Kind::Choice { .. } => choice_box(it, m),
+        _ => it.inner(),
+    };
+    let w = m.finger.max(m.px(48.0)).min(b.w / 3.0);
+    (Rect { w, ..b }, Rect::new(b.right() - w, b.y, w, b.h))
+}
+
+/// The options side by side, if they are.
+pub fn option(it: &Item, th: &Theme, m: &Measures, n: usize) -> Rect {
+    let b = choice_box(it, m);
+    let pad = m.px(th.look(Plate::Strip).pad_y);
+    let (x, to) = (it.parts[n], it.parts[n + 1]);
+    Rect::new(x, b.y + pad, to - x, b.h - 2.0 * pad)
+}
+
+pub fn switch(it: &Item, m: &Measures) -> Rect {
+    let r = it.inner();
+    let (w, h) = (m.px(84.0).min(r.w), m.px(44.0).min(r.h));
+    // at the right end, under those of the other rows
+    r.anchor(w, h, 1.0, 0.5).snapped()
+}
+
+/// The way the knob goes, from its middle to its middle.
+pub fn track(it: &Item, m: &Measures) -> Rect {
+    let r = it.inner();
+    let number = match &it.node.kind {
+        Kind::Slider { unit, .. } if !unit.is_empty() => m.px(110.0),
+        _ => 0.0,
+    };
+    let (knob, h) = (m.px(38.0), m.px(14.0));
+    Rect::new(r.x + knob / 2.0, r.y + (r.h - h) / 2.0, (r.w - number - knob).max(1.0), h).snapped()
+}
+
+/// The keyboard sign at the end of a text field.
+pub fn board(it: &Item, m: &Measures) -> Rect {
+    let r = it.inner();
+    let w = m.finger.max(m.px(56.0)).min(r.w / 3.0);
+    Rect::new(r.right() - w, r.y, w, r.h)
+}
+
+/// The strip with first letters next to a list.
+pub fn strip(it: &Item, m: &Measures) -> Rect {
+    let r = it.inner();
+    let w = m.finger.max(m.px(48.0));
+    Rect::new(r.right() - w, r.y, w, r.h)
+}
+
+/// The way of a scroll bar and its handle; `None`: everything is visible.
+pub fn bar(it: &Item, at: f32, m: &Measures) -> Option<(Rect, Rect)> {
+    if it.size.1 <= it.view.h + 0.5 || matches!(it.node.kind, Kind::Scroll { across: true } | Kind::Places(_)) {
+        return None;
+    }
+    let x = match it.node.kind {
+        Kind::Rows(_) => it.view.right() + m.px(8.0),
+        _ => it.view.right() - m.bar,
+    };
+    let rail = Rect::new(x, it.view.y, m.bar, it.view.h);
+    let h = (rail.h * it.view.h / it.size.1).max(m.px(48.0)).min(rail.h);
+    let y = rail.y + (rail.h - h) * (at / (it.size.1 - it.view.h)).clamp(0.0, 1.0);
+    Some((rail, Rect { y, h, ..rail }))
+}
+
+/// What of an item is under a point.
+pub fn under(it: &Item, th: &Theme, m: &Measures, x: f32, y: f32) -> Part {
+    match &it.node.kind {
+        Kind::Choice { .. } if !it.parts.is_empty() => {
+            (0..it.parts.len() - 1).find(|n| option(it, th, m, *n).contains(x, y)).map_or(Part::Whole, Part::Option)
+        }
+        Kind::Choice { .. } | Kind::Carousel { .. } => {
+            let (l, r) = arrows(it, m);
+            if x < l.right() && x >= l.x {
+                Part::Less
+            } else if x >= r.x && x < r.right() {
+                Part::More
+            } else {
+                Part::Whole
+            }
+        }
+        Kind::Slider { .. } => {
+            let t = track(it, m).grow(m.px(24.0));
+            if x >= t.x && x < t.right() { Part::Track } else { Part::Whole }
+        }
+        Kind::Field { .. } if board(it, m).contains(x, y) => Part::Board,
+        _ => Part::Whole,
+    }
+}
+
+/// The sign for a person's device or place.
+pub fn sign_name(s: Sign) -> &'static str {
+    crate::node::SIGNS.iter().find(|n| n.0 == s).map_or("", |n| n.1)
+}

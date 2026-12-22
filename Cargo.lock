@@ -4605,6 +4605,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-share"
+version = "0.3.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "wusel-stats"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "wusel-tool"
 version = "0.3.0"
 dependencies = [
@@ -4613,6 +4630,18 @@ dependencies = [
  "log",
  "png",
  "wusel-formats",
+]
+
+[[package]]
+name = "wusel-ui"
+version = "0.3.0"
+dependencies = [
+ "bytemuck",
+ "fontdue",
+ "png",
+ "wgpu",
+ "wusel-gpu",
+ "wusel-input",
 ]
 
 [[package]]

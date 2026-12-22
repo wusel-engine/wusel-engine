@@ -1,0 +1,776 @@
+//! A page as a tree of plain data. The application makes a new tree whenever
+//! what it shows has changed; focus, scrolling and typing are kept by `Ui`
+//! under the ids.
+//!
+//! ```
+//! use wusel_ui::node::*;
+//! let sound = 0.8;
+//! let page = column(vec![
+//!     title("Options"),
+//!     setting("music", "Music", slider(sound, 0.0, 1.0, 0.05)).help("How loud the music is."),
+//!     button("done", "Done"),
+//! ]);
+//! assert_eq!(page.kids.len(), 3);
+//! ```
+
+use crate::{
+    draw::{Color, Pic},
+    geom::Sides,
+    theme::{Plate, Role},
+};
+use std::rc::Rc;
+use wusel_input::{action::Action, icon::Icon, kind::PadKind};
+
+/// The name of a thing, as a number.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Id(pub u64);
+
+pub const fn id(name: &str) -> Id {
+    let (b, mut h, mut i) = (name.as_bytes(), 0xcbf2_9ce4_8422_2325u64, 0);
+    while i < b.len() {
+        h = (h ^ b[i] as u64).wrapping_mul(0x100_0000_01b3);
+        i += 1;
+    }
+    Id(h)
+}
+
+impl Id {
+    pub const NONE: Id = Id(0);
+
+    /// The n-th thing of this name.
+    pub const fn at(self, n: usize) -> Id {
+        let h = (self.0 ^ (n as u64).wrapping_add(0x9e37_79b9_7f4a_7c15)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        Id(h ^ (h >> 31))
+    }
+
+    pub fn is_none(self) -> bool {
+        self == Id::NONE
+    }
+}
+
+impl From<&str> for Id {
+    fn from(s: &str) -> Id {
+        id(s)
+    }
+}
+
+/// A width or height.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Len {
+    /// As much as what is inside needs.
+    #[default]
+    Fit,
+    Units(f32),
+    /// A share of what the others leave.
+    Fill(f32),
+    /// A part of what there is.
+    Part(f32),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Align {
+    Start,
+    Center,
+    End,
+    /// Across: as large as the container. Along: as `Start`.
+    Stretch,
+    /// Along: the first at the beginning, the last at the end.
+    Between,
+}
+
+/// The colour of a text or sign.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Tone {
+    /// What the box it stands in says.
+    #[default]
+    Ink,
+    Note,
+    Accent,
+    Good,
+    Warn,
+    /// A person's colour.
+    Seat(usize),
+    Is(Color),
+}
+
+/// Small pictures every theme needs; drawn by the toolkit itself in the
+/// colour of the text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Sign {
+    Left,
+    Right,
+    Up,
+    Down,
+    Check,
+    Cross,
+    Plus,
+    Search,
+    Keyboard,
+    Delete,
+    Shift,
+    Space,
+    Lock,
+    Gear,
+    Person,
+    Computer,
+    Pad,
+    Mouse,
+    Touch,
+    Globe,
+    Dice,
+    Flag,
+    Star,
+    Pointer,
+}
+
+/// With their names in a skin (`sign.check`).
+pub const SIGNS: [(Sign, &str); 24] = [
+    (Sign::Left, "left"),
+    (Sign::Right, "right"),
+    (Sign::Up, "up"),
+    (Sign::Down, "down"),
+    (Sign::Check, "check"),
+    (Sign::Cross, "cross"),
+    (Sign::Plus, "plus"),
+    (Sign::Search, "search"),
+    (Sign::Keyboard, "keyboard"),
+    (Sign::Delete, "delete"),
+    (Sign::Shift, "shift"),
+    (Sign::Space, "space"),
+    (Sign::Lock, "lock"),
+    (Sign::Gear, "gear"),
+    (Sign::Person, "person"),
+    (Sign::Computer, "computer"),
+    (Sign::Pad, "pad"),
+    (Sign::Mouse, "mouse"),
+    (Sign::Touch, "touch"),
+    (Sign::Globe, "globe"),
+    (Sign::Dice, "dice"),
+    (Sign::Flag, "flag"),
+    (Sign::Star, "star"),
+    (Sign::Pointer, "pointer"),
+];
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Text {
+    pub text: Rc<str>,
+    /// `*like this*` is emphasised; `\*` is a star.
+    pub rich: bool,
+    pub role: Role,
+    pub tone: Tone,
+    /// 0 left, 0.5 in the middle, 1 right.
+    pub align: f32,
+    /// At most so many lines, 0: as many as needed. What still does not fit
+    /// at the smallest size moves past.
+    pub lines: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    /// Cut off what is too much.
+    Cover,
+    Whole,
+}
+
+/// A window on thousands of rows. Rows and cards are made when they come
+/// into view.
+#[derive(Clone)]
+pub struct Rows {
+    pub count: usize,
+    pub row: Rc<dyn Fn(usize) -> Node>,
+    /// Height of a row in units; at least a finger's width where there is
+    /// touch.
+    pub row_h: f32,
+    /// Cards next to each other: none narrower than this. 0: one per row.
+    pub card_w: f32,
+    /// First letters and where they begin (`letters`): a strip at the side,
+    /// and "page down" goes to the next letter.
+    pub letters: Rc<[(char, usize)]>,
+    pub chosen: Option<usize>,
+    /// The name of each row, if it has one: it stands in the events.
+    pub ids: Rc<[Id]>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Column {
+    pub title: Rc<str>,
+    pub w: Len,
+    /// Units.
+    pub least: f32,
+    pub align: f32,
+    /// Columns with the highest number are left out first when there is not
+    /// enough room; 0: always there.
+    pub drop: u8,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stop {
+    pub pic: Option<Pic>,
+    pub title: Rc<str>,
+    pub note: Rc<str>,
+}
+
+/// Free places on a large picture or on whatever is behind the page.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Places {
+    pub pic: Option<Pic>,
+    /// Size of the whole in units; `None`: as large as the window on it.
+    pub size: Option<(f32, f32)>,
+    /// Of each child: where on the whole (0 to 1) …
+    pub at: Vec<(f32, f32)>,
+    /// … and which point of the child lies there.
+    pub pin: (f32, f32),
+    /// Push children apart that would cover each other.
+    pub spread: bool,
+}
+
+#[derive(Clone)]
+pub enum Kind {
+    /// `turns`: becomes a column where its children do not fit.
+    Row { turns: bool },
+    Column,
+    /// On top of each other, each at its `anchor`.
+    Stack,
+    /// As many columns as fit, none narrower than `least`, at most `most`.
+    Grid { least: f32, most: usize },
+    /// A window that moves over its only child.
+    Scroll { across: bool },
+    Text(Text),
+    Picture { pic: Pic, fit: Fit, tint: Tone, radius: f32 },
+    Sign(Sign, Tone),
+    Space,
+    Progress(f32),
+    /// A coloured disc with a few letters.
+    Disc { color: Color, text: Rc<str> },
+    Switch(bool),
+    Slider { v: f32, from: f32, to: f32, step: f32, unit: Rc<str> },
+    /// One of several. `open`: all lie side by side if there is room. `tabs`:
+    /// "next tab" works from everywhere on the page.
+    Choice { names: Vec<Rc<str>>, at: usize, open: bool, tabs: bool },
+    Field { text: Rc<str>, hint: Rc<str>, most: usize, secret: bool },
+    Rows(Rows),
+    Carousel { stops: Vec<Stop>, at: usize },
+    /// The first child is the row of titles, the others are rows.
+    Table(Vec<Column>),
+    Places(Places),
+    /// The help of what the last person is at.
+    Explain { lines: u16 },
+    /// Pictures of keys or buttons that are bound to something. `waiting`:
+    /// the next key is the answer.
+    Keys { chords: Vec<Vec<Icon>>, pad: PadKind, waiting: Option<Rc<str>> },
+    /// A button picture with a word, while such pictures are shown.
+    Hint { action: Action, text: Text },
+}
+
+impl std::fmt::Debug for Kind {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        let s = match self {
+            Kind::Row { .. } => "Row",
+            Kind::Column => "Column",
+            Kind::Stack => "Stack",
+            Kind::Grid { .. } => "Grid",
+            Kind::Scroll { .. } => "Scroll",
+            Kind::Text(t) => return write!(f, "Text({:?})", t.text),
+            Kind::Picture { .. } => "Picture",
+            Kind::Sign(s, _) => return write!(f, "Sign({s:?})"),
+            Kind::Space => "Space",
+            Kind::Progress(_) => "Progress",
+            Kind::Disc { .. } => "Disc",
+            Kind::Switch(_) => "Switch",
+            Kind::Slider { .. } => "Slider",
+            Kind::Choice { .. } => "Choice",
+            Kind::Field { .. } => "Field",
+            Kind::Rows(_) => "Rows",
+            Kind::Carousel { .. } => "Carousel",
+            Kind::Table(_) => "Table",
+            Kind::Places(_) => "Places",
+            Kind::Explain { .. } => "Explain",
+            Kind::Keys { .. } => "Keys",
+            Kind::Hint { .. } => "Hint",
+        };
+        f.write_str(s)
+    }
+}
+
+/// See `Node::picks`: the event is that of a choice with this id.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Picks {
+    pub id: Id,
+    pub n: usize,
+    /// "Next tab" goes to the next one.
+    pub tabs: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Node {
+    pub id: Id,
+    pub kind: Kind,
+    pub w: Len,
+    pub h: Len,
+    /// In units; 0 for `most`: no limit.
+    pub least_w: f32,
+    pub least_h: f32,
+    pub most_w: f32,
+    pub most_h: f32,
+    /// Added to the padding of the plate.
+    pub pad: Sides,
+    /// Between children; `None`: the theme's.
+    pub gap: Option<f32>,
+    /// Of the children across the direction …
+    pub align: Align,
+    /// … and along it.
+    pub justify: Align,
+    /// Of this one, instead of the container's `align`.
+    pub own: Option<Align>,
+    /// In a `Stack`: 0 left or top to 1 right or bottom.
+    pub anchor: (f32, f32),
+    pub plate: Option<Plate>,
+    /// Can be focused and pressed. Controls are by themselves.
+    pub press: bool,
+    /// The control inside is focused, clicked and marked as a whole.
+    pub holds: bool,
+    /// Seconds "confirm" must be held.
+    pub hold: f32,
+    /// This action presses it from everywhere on the page.
+    pub key: Option<Action>,
+    /// Pressing it chooses an option of a choice that is not here as such.
+    pub picks: Option<Picks>,
+    pub chosen: bool,
+    /// Visible, but nobody can use it.
+    pub off: bool,
+    /// Only this person can focus what is inside.
+    pub owner: Option<usize>,
+    /// Where the focus begins.
+    pub first: bool,
+    /// Where this person begins.
+    pub seat: Option<usize>,
+    /// In a row that has not enough room this is left out.
+    pub spare: bool,
+    /// Moving stays inside while there is something in that direction, and
+    /// who comes back finds what they left.
+    pub group: bool,
+    /// At the end of a group: go on at its other end.
+    pub wraps: bool,
+    pub help: Rc<str>,
+    /// Its box reaches the edge of the screen, over the safe area.
+    pub bleed: bool,
+    pub kids: Vec<Node>,
+}
+
+impl Node {
+    pub fn new(kind: Kind) -> Node {
+        Node {
+            id: Id::NONE,
+            kind,
+            w: Len::Fit,
+            h: Len::Fit,
+            least_w: 0.0,
+            least_h: 0.0,
+            most_w: 0.0,
+            most_h: 0.0,
+            pad: Sides::default(),
+            gap: None,
+            align: Align::Stretch,
+            justify: Align::Start,
+            own: None,
+            anchor: (0.0, 0.0),
+            plate: None,
+            press: false,
+            holds: false,
+            hold: 0.0,
+            key: None,
+            picks: None,
+            chosen: false,
+            off: false,
+            owner: None,
+            first: false,
+            seat: None,
+            spare: false,
+            group: false,
+            wraps: false,
+            help: "".into(),
+            bleed: false,
+            kids: Vec::new(),
+        }
+    }
+
+    pub fn id(mut self, id: impl Into<Id>) -> Node {
+        self.id = id.into();
+        self
+    }
+
+    pub fn width(mut self, w: Len) -> Node {
+        self.w = w;
+        self
+    }
+
+    pub fn height(mut self, h: Len) -> Node {
+        self.h = h;
+        self
+    }
+
+    /// Take all the room in both directions.
+    pub fn fill(self) -> Node {
+        self.width(Len::Fill(1.0)).height(Len::Fill(1.0))
+    }
+
+    /// Take the rest of the row.
+    pub fn wide(self) -> Node {
+        self.width(Len::Fill(1.0))
+    }
+
+    pub fn tall(self) -> Node {
+        self.height(Len::Fill(1.0))
+    }
+
+    /// Smallest size in units.
+    pub fn least(mut self, w: f32, h: f32) -> Node {
+        (self.least_w, self.least_h) = (w, h);
+        self
+    }
+
+    /// Largest size in units, 0: any.
+    pub fn most(mut self, w: f32, h: f32) -> Node {
+        (self.most_w, self.most_h) = (w, h);
+        self
+    }
+
+    pub fn pad(mut self, x: f32, y: f32) -> Node {
+        self.pad = Sides::of(x, y);
+        self
+    }
+
+    pub fn gap(mut self, g: f32) -> Node {
+        self.gap = Some(g);
+        self
+    }
+
+    pub fn align(mut self, across: Align, along: Align) -> Node {
+        (self.align, self.justify) = (across, along);
+        self
+    }
+
+    pub fn own(mut self, a: Align) -> Node {
+        self.own = Some(a);
+        self
+    }
+
+    pub fn anchor(mut self, x: f32, y: f32) -> Node {
+        self.anchor = (x, y);
+        self
+    }
+
+    pub fn plate(mut self, p: Plate) -> Node {
+        self.plate = Some(p);
+        self
+    }
+
+    pub fn help(mut self, s: &str) -> Node {
+        self.help = s.into();
+        self
+    }
+
+    pub fn hold(mut self, seconds: f32) -> Node {
+        self.hold = seconds;
+        self
+    }
+
+    pub fn key(mut self, a: Action) -> Node {
+        self.key = Some(a);
+        self
+    }
+
+    /// Pressing it chooses option `n` of the choice `id`.
+    pub fn picks(mut self, id: Id, n: usize, tabs: bool) -> Node {
+        self.picks = Some(Picks { id, n, tabs });
+        self
+    }
+
+    pub fn chosen(mut self, on: bool) -> Node {
+        self.chosen = on;
+        self
+    }
+
+    pub fn off(mut self, off: bool) -> Node {
+        self.off = off;
+        self
+    }
+
+    pub fn owner(mut self, seat: usize) -> Node {
+        self.owner = Some(seat);
+        self
+    }
+
+    pub fn begins(mut self, seat: Option<usize>) -> Node {
+        self.seat = seat;
+        self
+    }
+
+    pub fn spare(mut self) -> Node {
+        self.spare = true;
+        self
+    }
+
+    pub fn first(mut self) -> Node {
+        self.first = true;
+        self
+    }
+
+    pub fn group(mut self) -> Node {
+        self.group = true;
+        self
+    }
+
+    pub fn wraps(mut self) -> Node {
+        (self.group, self.wraps) = (true, true);
+        self
+    }
+
+    pub fn bleed(mut self) -> Node {
+        self.bleed = true;
+        self
+    }
+
+    // of texts; anything else is left alone
+
+    pub fn role(mut self, r: Role) -> Node {
+        if let Kind::Text(t) | Kind::Hint { text: t, .. } = &mut self.kind {
+            t.role = r;
+        }
+        self
+    }
+
+    pub fn tone(mut self, t: Tone) -> Node {
+        match &mut self.kind {
+            Kind::Text(x) => x.tone = t,
+            Kind::Sign(_, x) | Kind::Picture { tint: x, .. } => *x = t,
+            _ => {}
+        }
+        self
+    }
+
+    pub fn centered(mut self) -> Node {
+        if let Kind::Text(t) = &mut self.kind {
+            t.align = 0.5;
+        }
+        self
+    }
+
+    pub fn right(mut self) -> Node {
+        if let Kind::Text(t) = &mut self.kind {
+            t.align = 1.0;
+        }
+        self
+    }
+
+    pub fn lines(mut self, n: u16) -> Node {
+        if let Kind::Text(t) = &mut self.kind {
+            t.lines = n;
+        }
+        self
+    }
+}
+
+pub fn row(kids: Vec<Node>) -> Node {
+    Node { kids, align: Align::Center, ..Node::new(Kind::Row { turns: false }) }
+}
+
+/// A row that becomes a column where it is too narrow.
+pub fn turning(kids: Vec<Node>) -> Node {
+    Node { kids, align: Align::Center, ..Node::new(Kind::Row { turns: true }) }
+}
+
+pub fn column(kids: Vec<Node>) -> Node {
+    Node { kids, ..Node::new(Kind::Column) }
+}
+
+pub fn stack(kids: Vec<Node>) -> Node {
+    Node { kids, ..Node::new(Kind::Stack) }
+}
+
+pub fn grid(least: f32, most: usize, kids: Vec<Node>) -> Node {
+    Node { kids, ..Node::new(Kind::Grid { least, most }) }
+}
+
+pub fn scroll(id: impl Into<Id>, kid: Node) -> Node {
+    Node { kids: vec![kid], ..Node::new(Kind::Scroll { across: false }).id(id).fill() }
+}
+
+pub fn space() -> Node {
+    Node::new(Kind::Space).fill()
+}
+
+fn words(s: &str, role: Role) -> Text {
+    Text { text: s.into(), rich: false, role, tone: Tone::Ink, align: 0.0, lines: 1 }
+}
+
+/// Text of any length.
+pub fn text(s: &str) -> Node {
+    Node::new(Kind::Text(Text { lines: 0, ..words(s, Role::Body) }))
+}
+
+/// Text of any length with `*emphasis*`. Never with what somebody typed.
+pub fn rich(s: &str) -> Node {
+    Node::new(Kind::Text(Text { lines: 0, rich: true, ..words(s, Role::Body) }))
+}
+
+pub fn note(s: &str) -> Node {
+    Node::new(Kind::Text(Text { tone: Tone::Note, ..words(s, Role::Note) }))
+}
+
+/// One line that is a name.
+pub fn label(s: &str) -> Node {
+    Node::new(Kind::Text(words(s, Role::Label)))
+}
+
+pub fn head(s: &str) -> Node {
+    Node::new(Kind::Text(words(s, Role::Head)))
+}
+
+pub fn title(s: &str) -> Node {
+    Node::new(Kind::Text(words(s, Role::Title)))
+}
+
+pub fn number(s: &str) -> Node {
+    Node::new(Kind::Text(Text { align: 1.0, ..words(s, Role::Table) }))
+}
+
+pub fn picture(pic: impl Into<Pic>, w: f32, h: f32) -> Node {
+    let kind = Kind::Picture { pic: pic.into(), fit: Fit::Cover, tint: Tone::Is([255; 4]), radius: 0.0 };
+    Node::new(kind).width(Len::Units(w)).height(Len::Units(h))
+}
+
+/// A person's number on their colour, `node::disc(color, number)`.
+pub fn disc(color: Color, number: usize) -> Node {
+    let n = Node::new(Kind::Disc { color, text: number.to_string().into() });
+    n.width(Len::Units(44.0)).height(Len::Units(44.0))
+}
+
+pub fn sign(s: Sign, size: f32) -> Node {
+    Node::new(Kind::Sign(s, Tone::Ink)).width(Len::Units(size)).height(Len::Units(size))
+}
+
+pub fn progress(part: f32) -> Node {
+    Node::new(Kind::Progress(part))
+}
+
+/// Anything as a button.
+pub fn press(id: impl Into<Id>, n: Node) -> Node {
+    Node { press: true, ..n }.id(id)
+}
+
+pub fn button(id: impl Into<Id>, name: &str) -> Node {
+    let n = row(vec![label(name).centered().wide()]);
+    press(id, n).plate(Plate::Button)
+}
+
+/// `help` says what it does: it is its only name.
+pub fn icon_button(id: impl Into<Id>, s: Sign, help: &str) -> Node {
+    let n = row(vec![sign(s, 36.0)]).align(Align::Center, Align::Center).least(64.0, 0.0);
+    press(id, n).plate(Plate::Button).help(help)
+}
+
+pub fn switch(on: bool) -> Node {
+    Node::new(Kind::Switch(on))
+}
+
+pub fn slider(v: f32, from: f32, to: f32, step: f32) -> Node {
+    Node::new(Kind::Slider { v, from, to, step, unit: "".into() })
+}
+
+/// A slider that also writes its value, as in "80 %".
+pub fn slider_in(unit: &str, v: f32, from: f32, to: f32, step: f32) -> Node {
+    Node::new(Kind::Slider { v, from, to, step, unit: unit.into() })
+}
+
+fn choose(names: &[&str], at: usize, open: bool, tabs: bool) -> Node {
+    let names: Vec<Rc<str>> = names.iter().map(|n| Rc::from(*n)).collect();
+    let at = at.min(names.len().saturating_sub(1));
+    Node::new(Kind::Choice { names, at, open, tabs })
+}
+
+/// One of several with an arrow on both sides.
+pub fn choice(names: &[&str], at: usize) -> Node {
+    choose(names, at, false, false)
+}
+
+/// The same with all options side by side where there is room.
+pub fn options(names: &[&str], at: usize) -> Node {
+    choose(names, at, true, false)
+}
+
+/// The parts of a page.
+pub fn tabs(id: impl Into<Id>, names: &[&str], at: usize) -> Node {
+    choose(names, at, true, true).id(id)
+}
+
+pub fn field(text: &str, hint: &str, most: usize) -> Node {
+    Node::new(Kind::Field { text: text.into(), hint: hint.into(), most, secret: false })
+}
+
+/// A line with a name on the left and a control on the right.
+pub fn setting(id: impl Into<Id>, name: &str, control: Node) -> Node {
+    let id = id.into();
+    let n = row(vec![label(name).lines(2).wide(), control.id(id)]);
+    Node { holds: true, ..n }.plate(Plate::Row).gap(24.0)
+}
+
+pub fn rows(id: impl Into<Id>, count: usize, row_h: f32, row: impl Fn(usize) -> Node + 'static) -> Node {
+    let rows = Rows { count, row: Rc::new(row), row_h, card_w: 0.0, letters: Rc::from([]), chosen: None, ids: Rc::from([]) };
+    Node::new(Kind::Rows(rows)).id(id).fill()
+}
+
+/// A grid of cards in a window.
+pub fn cards(id: impl Into<Id>, count: usize, card_w: f32, card_h: f32, card: impl Fn(usize) -> Node + 'static) -> Node {
+    let mut n = rows(id, count, card_h, card);
+    if let Kind::Rows(r) = &mut n.kind {
+        r.card_w = card_w;
+    }
+    n
+}
+
+/// The first letters of sorted names, for `Rows::letters`.
+pub fn letters<'a>(names: impl Iterator<Item = &'a str>) -> Rc<[(char, usize)]> {
+    let mut out: Vec<(char, usize)> = Vec::new();
+    for (i, n) in names.enumerate() {
+        let c = n.chars().next().and_then(|c| c.to_uppercase().next()).unwrap_or('#');
+        let c = if c.is_alphabetic() { c } else { '#' };
+        if out.last().is_none_or(|l| l.0 != c) {
+            out.push((c, i));
+        }
+    }
+    out.into()
+}
+
+pub fn carousel(id: impl Into<Id>, stops: Vec<Stop>, at: usize) -> Node {
+    let at = at.min(stops.len().saturating_sub(1));
+    Node::new(Kind::Carousel { stops, at }).id(id)
+}
+
+pub fn table(id: impl Into<Id>, columns: Vec<Column>, body: Vec<Node>) -> Node {
+    let titles = columns.iter().map(|c| {
+        let mut n = note(&c.title);
+        if let Kind::Text(t) = &mut n.kind {
+            t.align = c.align;
+        }
+        n
+    });
+    let mut kids = vec![row(titles.collect())];
+    kids.extend(body);
+    Node { kids, ..Node::new(Kind::Table(columns)).id(id).fill() }
+}
+
+/// Free places without a picture of their own.
+pub fn places(id: impl Into<Id>, kids: Vec<((f32, f32), Node)>) -> Node {
+    let (at, kids) = kids.into_iter().unzip();
+    let p = Places { pic: None, size: None, at, pin: (0.5, 0.5), spread: true };
+    Node { kids, ..Node::new(Kind::Places(p)).id(id).fill() }
+}
+
+pub fn explain(lines: u16) -> Node {
+    Node::new(Kind::Explain { lines })
+}
+
+pub fn hint(action: Action, name: &str) -> Node {
+    Node::new(Kind::Hint { action, text: words(name, Role::Body) })
+}

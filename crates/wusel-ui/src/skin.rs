@@ -1,0 +1,495 @@
+//! A skin: how pages look, how they are arranged and how they change.
+//!
+//! It **has to** define a [`Theme`] (which may be read from a text file).
+//! Everything else has a default: the arrangement of each kind of page, what
+//! is behind it, transitions, fonts and pictures of its own.
+//!
+//! ```
+//! use wusel_ui::{node::*, page::*, screen::Room, skin::*, theme::*};
+//!
+//! struct Shelf(Theme);
+//! impl Skin for Shelf {
+//!     fn theme(&self) -> &Theme {
+//!         &self.0
+//!     }
+//!     /// Only the start page is different.
+//!     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
+//!         let Some(Body::Items(l)) = page.part("main") else { return None };
+//!         (&*page.kind == "start").then(|| {
+//!             column(vec![title(&page.title), row(l.items.iter().map(|i| item_button(i, room)).collect())])
+//!         })
+//!     }
+//! }
+//! ```
+
+use crate::{
+    draw::State,
+    geom::Rect,
+    node::*,
+    page::*,
+    screen::Room,
+    theme::{Plate, Role, Theme},
+};
+use std::{borrow::Cow, rc::Rc};
+use wusel_input::{action::Action, draw::Image};
+
+/// How one page follows another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Go {
+    Cut,
+    Fade,
+    /// The new page comes from the right, on the way back from the left.
+    Slide,
+    /// It comes from below.
+    Rise,
+    /// Pages fade while whatever is behind them moves (`Ui::flight`).
+    Flight,
+    /// The skin's own, by number: see `Skin::motion`.
+    Own(u8),
+}
+
+impl Go {
+    pub fn from_name(s: &str) -> Go {
+        match s {
+            "cut" => Go::Cut,
+            "fade" => Go::Fade,
+            "rise" => Go::Rise,
+            "flight" => Go::Flight,
+            _ => Go::Slide,
+        }
+    }
+}
+
+/// What is behind a page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Backdrop {
+    /// What the application draws there: a running match, a map.
+    Live,
+    /// A picture of the skin, or of the application.
+    Picture(String),
+}
+
+pub trait Skin {
+    fn theme(&self) -> &Theme;
+
+    /// Its own arrangement of a page; `None`: the usual one ([`standard`]).
+    fn arrange(&self, _page: &Page, _room: &Room) -> Option<Node> {
+        None
+    }
+
+    fn backdrop(&self, _page: &Page) -> Backdrop {
+        let b = &self.theme().backdrop;
+        if b.is_empty() { Backdrop::Live } else { Backdrop::Picture(b.clone()) }
+    }
+
+    /// From one kind of page to another.
+    fn go(&self, _from: &str, _to: &str) -> Go {
+        Go::from_name(&self.theme().go)
+    }
+
+    /// Where a page is during a change. `t` 0 to 1; `leaving`: the old page;
+    /// `back`: on the way back.
+    fn motion(&self, go: Go, t: f32, leaving: bool, back: bool, screen: Rect) -> State {
+        motion(go, t, leaving, back, screen)
+    }
+
+    /// Names as in `TextLook::fonts`, and the files.
+    fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
+        Vec::new()
+    }
+
+    /// Frames, signs and backgrounds by name.
+    fn pictures(&self) -> Vec<(String, Image)> {
+        Vec::new()
+    }
+}
+
+/// A skin that is only data: a theme and pictures.
+#[derive(Default)]
+pub struct Plain {
+    pub theme: Theme,
+    pub pictures: Vec<(String, Image)>,
+}
+
+impl Plain {
+    /// From a theme file. What it does not name stays as in `Theme::default`.
+    pub fn read(file: &str, pictures: Vec<(String, Image)>) -> Result<Plain, String> {
+        let mut theme = Theme::default();
+        theme.read(file)?;
+        Ok(Plain { theme, pictures })
+    }
+}
+
+impl Skin for Plain {
+    fn theme(&self) -> &Theme {
+        &self.theme
+    }
+
+    fn pictures(&self) -> Vec<(String, Image)> {
+        self.pictures.clone()
+    }
+}
+
+/// The movements every skin can use.
+pub fn motion(go: Go, t: f32, leaving: bool, back: bool, screen: Rect) -> State {
+    let s = State::default();
+    // fast at first: the new page is there at once and comes to rest softly
+    let e = 1.0 - (1.0 - t).powi(3);
+    let side = if back { -1.0 } else { 1.0 };
+    match (go, leaving) {
+        (Go::Cut, _) => State { alpha: if leaving { 0.0 } else { 1.0 }, ..s },
+        (Go::Fade | Go::Own(_), true) => State { alpha: 1.0 - e, ..s },
+        (Go::Fade | Go::Own(_), false) => State { alpha: e, ..s },
+        (Go::Slide, true) => State { dx: -side * screen.w * 0.25 * e, alpha: 1.0 - e, ..s },
+        (Go::Slide, false) => State { dx: side * screen.w * (1.0 - e), ..s },
+        (Go::Rise, true) if back => State { dy: screen.h * e, ..s },
+        (Go::Rise, true) => State { alpha: 1.0 - e, ..s },
+        (Go::Rise, false) if back => State { alpha: e, ..s },
+        (Go::Rise, false) => State { dy: screen.h * (1.0 - e), ..s },
+        // first one is gone, then the other comes
+        (Go::Flight, true) => State { alpha: (1.0 - t * 2.5).max(0.0), ..s },
+        (Go::Flight, false) => State { alpha: (t * 2.0 - 1.0).max(0.0), ..s },
+    }
+}
+
+// ---- the usual arrangement, in parts that skins can use as well ----
+
+/// Any page: a head, what it is about, and a foot.
+pub fn standard(page: &Page, room: &Room, theme: &Theme) -> Node {
+    let mut top = Vec::new();
+    let mut body = Vec::new();
+    let mut foot = Vec::new();
+    let mut under = Vec::new();
+    let low = room.h < 820.0;
+    let mut large = 0;
+    let mut story = None;
+    for p in &page.parts {
+        match &p.body {
+            // without it the help appears next to what it is about
+            Body::Explain(_) if low => {}
+            Body::Explain(n) => foot.push(explain(*n).wide()),
+            Body::Pick(k) if k.tabs => body.push(pick(k)),
+            Body::Pick(k) => top.push(pick(k)),
+            Body::Story { .. } => story = Some(part(&p.body, room)),
+            Body::Search { .. } => top.push(part(&p.body, room)),
+            // buttons under what they belong to
+            Body::Items(l) if l.items.iter().all(|i| i.rank != Rank::Normal) => {
+                let all = l.items.iter().map(|i| item_button(i, room).least(300.0, 0.0)).collect();
+                // or above, where every line counts
+                (if low { &mut top } else { &mut under }).push(turning(all).align(Align::Center, Align::End));
+            }
+            b => {
+                large += matches!(b, Body::Items(_)) as i32;
+                body.push(part(b, room));
+            }
+        }
+    }
+    // a page of buttons only is a menu at the side
+    if large == 0 && page.parts.iter().all(|p| matches!(p.body, Body::Items(_) | Body::Explain(_))) {
+        return menu(page, room, theme);
+    }
+    let head = heading(page, top);
+    foot.extend(hints(page));
+    // beside the rest, or only on a page of its own
+    if let Some(s) = story {
+        if room.w >= 1250.0 || body.is_empty() {
+            let side = scroll("story", s).width(Len::Fill(1.0));
+            body = vec![row(vec![column(body).width(Len::Fill(2.2)).tall(), side.tall()]).gap(36.0).fill()];
+        }
+    }
+    body.extend(under);
+    let mut kids = vec![head, column(body).fill()];
+    if !foot.is_empty() {
+        kids.push(turning(foot).gap(32.0));
+    }
+    let all = column(kids).fill();
+    let all = if theme.panels { all.plate(Plate::Panel) } else { all };
+    column(vec![all.most(theme.page_width, 0.0)]).align(Align::Center, Align::Start).fill().pad(24.0, 20.0)
+}
+
+/// Title, note and the way back on the left, and what is set for the whole
+/// page on the right.
+pub fn heading(page: &Page, right: Vec<Node>) -> Node {
+    let mut kids = Vec::new();
+    if let Some(word) = &page.back {
+        kids.push(icon_button(BACK, Sign::Left, word).key(Action::Back));
+    }
+    let mut names = vec![title(&page.title)];
+    if !page.note.is_empty() {
+        names.push(note(&page.note));
+    }
+    kids.push(column(names).gap(0.0).wide());
+    let left = row(kids).gap(20.0).wide();
+    if right.is_empty() {
+        return left;
+    }
+    turning(vec![left, turning(right).gap(20.0)]).gap(24.0)
+}
+
+/// The button pictures at the foot of a page.
+pub fn hints(page: &Page) -> Option<Node> {
+    if page.hints.is_empty() {
+        return None;
+    }
+    Some(row(page.hints.iter().map(|(a, w)| hint(*a, w)).collect()).gap(28.0))
+}
+
+/// A start page as a column of buttons over whatever is behind.
+fn menu(page: &Page, room: &Room, theme: &Theme) -> Node {
+    let mut kids = vec![heading(page, Vec::new())];
+    let mut foot: Vec<Node> = Vec::new();
+    for p in &page.parts {
+        match &p.body {
+            Body::Items(l) => {
+                let (small, main): (Vec<&Item>, Vec<&Item>) = l.items.iter().partition(|i| i.rank == Rank::Small);
+                kids.extend(main.into_iter().map(|i| item_button(i, room)));
+                if !small.is_empty() {
+                    kids.push(grid(230.0, 4, small.into_iter().map(|i| item_button(i, room)).collect()));
+                }
+            }
+            Body::Explain(n) => foot.push(explain(*n)),
+            _ => {}
+        }
+    }
+    let rim = if theme.panels { 2.0 * theme.look(Plate::Panel).pad_y } else { 0.0 };
+    let list = scroll(page.id.at(1), column(kids)).height(Len::Fit).most(0.0, room.h - 32.0 - rim);
+    let list = column(vec![list]).width(Len::Units(760.0f32.min(room.w - 40.0)));
+    let list = if theme.panels { list.plate(Plate::Panel) } else { list };
+    foot.extend(hints(page));
+    let mut layers = vec![list.anchor(0.0, 0.5)];
+    if !foot.is_empty() && room.w > 1400.0 {
+        layers.push(column(foot).plate(Plate::Bubble).anchor(1.0, 1.0));
+    }
+    stack(layers).fill().pad(40.0, 16.0)
+}
+
+pub fn part(b: &Body, room: &Room) -> Node {
+    match b {
+        Body::Items(l) => item_cards(l, room),
+        Body::Pick(k) => pick(k),
+        Body::Options(o) => options_list(o, room),
+        Body::Search { id, text, hint } => field(text, hint, 40).id(*id).key(Action::Search).least(300.0, 0.0),
+        Body::People(p) => people(p),
+        Body::Story { title: t, text: x, pic } => {
+            let mut kids = Vec::new();
+            kids.extend(pic.map(|p| picture(p, 420.0, 200.0).wide()));
+            kids.push(head(t));
+            kids.push(rich(x));
+            column(kids)
+        }
+        Body::Explain(n) => explain(*n),
+        Body::Own(f) => f(room),
+    }
+}
+
+pub fn pick(k: &Pick) -> Node {
+    let names: Vec<&str> = k.names.iter().map(|n| &**n).collect();
+    if k.tabs {
+        return tabs(k.id, &names, k.at).help(&k.help);
+    }
+    let mut control = options(&names, k.at).id(k.id).help(&k.help);
+    control.key = k.key;
+    if k.name.is_empty() {
+        return control;
+    }
+    row(vec![label(&k.name), control]).gap(16.0)
+}
+
+/// A question over the page, for `Ui::open_sheet`. The first button is where
+/// the focus begins: let it be the harmless one.
+pub fn dialog(name: &str, says: &str, buttons: Vec<Node>) -> Node {
+    let mut buttons: Vec<Node> = buttons.into_iter().map(|b| b.wide()).collect();
+    if let Some(b) = buttons.first_mut() {
+        b.first = true;
+    }
+    let text = scroll("dialog text", rich(says)).height(Len::Fit).most(0.0, 460.0);
+    column(vec![head(name), text, turning(buttons).gap(16.0)]).gap(22.0).least(560.0, 0.0).most(820.0, 0.0)
+}
+
+/// The options of a pick as things of their own, for skins that show them as
+/// bookmarks, signs, toys. The events are those of [`pick`].
+pub fn pick_items(k: &Pick, make: impl Fn(usize, &str) -> Node) -> Vec<Node> {
+    let one = |(n, name): (usize, &Rc<str>)| {
+        let node = press(k.id.at(n), make(n, name)).plate(Plate::Tab).picks(k.id, n, k.tabs).chosen(n == k.at);
+        node.help(&k.help)
+    };
+    k.names.iter().enumerate().map(one).collect()
+}
+
+/// An item as a button with its name, note and sign.
+pub fn item_button(i: &Item, _room: &Room) -> Node {
+    let mut kids = Vec::new();
+    if let Some(p) = i.pic {
+        kids.push(picture(p, 96.0, 64.0));
+    }
+    if let Some(s) = if i.locked { Some(Sign::Lock) } else { i.sign } {
+        kids.push(sign(s, if i.rank == Rank::Small { 30.0 } else { 44.0 }));
+    }
+    let name = label(&i.name).role(if i.rank == Rank::Main { Role::Head } else { Role::Label });
+    let mut names = vec![name];
+    if !i.note.is_empty() {
+        names.push(note(&i.note));
+    }
+    kids.push(column(names).gap(0.0).wide());
+    let mut n = press(i.id, row(kids)).plate(if i.rank == Rank::Main { Plate::Main } else { Plate::Button });
+    if i.rank == Rank::Main {
+        n = n.least(0.0, 96.0);
+    }
+    (n.key, n.hold, n.first, n.off) = (i.key, i.hold, i.first, i.locked);
+    n.help(&i.help)
+}
+
+/// An item as a card with a picture.
+pub fn item_card(i: &Item, chosen: bool) -> Node {
+    let mut over = Vec::new();
+    match i.pic {
+        Some(p) => over.push(picture(p, 1.0, 1.0).fill()),
+        None => over.push(space()),
+    }
+    if !i.badge.is_empty() {
+        over.push(row(vec![label(&i.badge).centered()]).plate(Plate::Bubble).anchor(0.0, 0.0));
+    }
+    if i.locked {
+        over.push(sign(Sign::Lock, 56.0).tone(Tone::Is([255; 4])).anchor(0.5, 0.5));
+    }
+    // room for two lines, so that all pictures are equally high
+    let mut kids = vec![stack(over).fill(), label(&i.name).lines(2).centered().height(Len::Units(72.0))];
+    kids.push(match i.progress {
+        Some(p) => progress(p).wide(),
+        None => note(&i.note).centered(),
+    });
+    let mut n = press(i.id, column(kids).gap(6.0)).plate(Plate::Card).chosen(chosen).fill();
+    (n.hold, n.first, n.off) = (i.hold, i.first, i.locked);
+    n.help(if i.help.is_empty() { &i.note } else { &i.help })
+}
+
+pub fn item_cards(l: &Items, room: &Room) -> Node {
+    let (items, chosen) = (l.items.clone(), l.chosen);
+    let w = if room.w < 1000.0 { 220.0 } else { 260.0 };
+    let n = cards(l.id, items.len(), w, 268.0, move |i| item_card(&items[i], chosen == Some(i)));
+    named(n, l)
+}
+
+/// An item as one line, for long lists.
+pub fn item_line(i: &Item, chosen: bool) -> Node {
+    let mut kids = Vec::new();
+    if !i.badge.is_empty() {
+        kids.push(label(&i.badge).tone(Tone::Accent).width(Len::Units(44.0)));
+    }
+    if let Some(p) = i.pic {
+        kids.push(picture(p, 78.0, 48.0).spare());
+    }
+    kids.push(label(&i.name).wide());
+    if !i.note.is_empty() {
+        kids.push(note(&i.note).right().spare());
+    }
+    if i.locked {
+        kids.push(sign(Sign::Lock, 32.0));
+    }
+    let mut n = press(i.id, row(kids)).plate(Plate::Row).chosen(chosen);
+    (n.hold, n.off) = (i.hold, i.locked);
+    n.help(&i.help)
+}
+
+pub fn item_lines(l: &Items) -> Node {
+    let (items, chosen) = (l.items.clone(), l.chosen);
+    let mut n = rows(l.id, items.len(), 64.0, move |i| item_line(&items[i], chosen == Some(i))).gap(6.0);
+    if l.sorted
+        && let Kind::Rows(r) = &mut n.kind
+    {
+        r.letters = letters(l.items.iter().map(|i| &*i.name));
+    }
+    named(n, l)
+}
+
+fn named(mut n: Node, l: &Items) -> Node {
+    if let Kind::Rows(r) = &mut n.kind {
+        r.ids = l.items.iter().map(|i| i.id).collect();
+        r.chosen = l.chosen;
+    }
+    n
+}
+
+/// Items at their places on a map or picture. `size`: of the whole in units,
+/// `None`: as large as there is room.
+pub fn item_places(l: &Items, pic: Option<crate::draw::Pic>, size: Option<(f32, f32)>, make: impl Fn(&Item) -> Node) -> Node {
+    let kids = l.items.iter().map(|i| (i.place.unwrap_or((0.5, 0.5)), make(i))).collect();
+    let mut n = places(l.id, kids);
+    if let Kind::Places(p) = &mut n.kind {
+        (p.pic, p.size) = (pic, size);
+    }
+    n
+}
+
+/// The control of an entry.
+pub fn control(v: &Value) -> Node {
+    match v {
+        Value::Switch(on) => switch(*on),
+        Value::Choice { names, at } => Node::new(Kind::Choice { names: names.clone(), at: *at, open: false, tabs: false }),
+        Value::Slider { v, from, to, step, unit } => slider_in(unit, *v, *from, *to, *step),
+        Value::Keys { chords, pad, waiting } => {
+            Node::new(Kind::Keys { chords: chords.clone(), pad: *pad, waiting: waiting.clone() })
+        }
+        Value::Text { text, hint, most } => field(text, hint, *most),
+        Value::Press(name) => label(name).right(),
+        Value::Head => space(),
+    }
+}
+
+/// A line of the options. Under each other they all end at the same edge.
+pub fn entry(e: &Entry) -> Node {
+    if let Value::Head = e.value {
+        return head(&e.name);
+    }
+    let mut kids = vec![label(&e.name).lines(2).wide()];
+    if e.changed {
+        kids.push(sign(Sign::Star, 26.0).tone(Tone::Accent));
+    }
+    let n = if let Value::Press(_) = e.value {
+        kids.push(control(&e.value));
+        press(e.id, row(kids))
+    } else {
+        let c = control(&e.value).id(e.id);
+        // choices are equally wide, so that their arrows stand in line
+        let c = if let Value::Choice { .. } = e.value { c.least(400.0, 0.0) } else { c };
+        kids.push(c);
+        // under the name where there is no room beside it
+        Node { holds: true, ..turning(kids) }
+    };
+    n.plate(Plate::Row).gap(20.0).off(e.off).help(&e.help)
+}
+
+pub fn options_list(all: &Rc<[Entry]>, _room: &Room) -> Node {
+    scroll("options", column(all.iter().map(entry).collect()).gap(6.0))
+}
+
+pub fn people(p: &People) -> Node {
+    let rows = p.rows.iter().map(|r| {
+        let mut mine = r.seat;
+        let cells = r.cells.iter().zip(&p.columns).map(|(c, column)| {
+            let mut n = cell(c);
+            if let Kind::Text(t) = &mut n.kind {
+                t.align = column.align;
+            }
+            // everybody begins at their own place
+            if n.press { n.begins(mine.take()) } else { n }
+        });
+        // what can be pressed fills its row
+        let mut n = row(cells.collect()).plate(Plate::Row).pad(0.0, -6.0);
+        n.id = r.id;
+        n
+    });
+    table(p.id, p.columns.clone(), rows.collect())
+}
+
+fn cell(c: &Cell) -> Node {
+    match c {
+        Cell::Empty => space().height(Len::Fit),
+        Cell::Name(s) => label(s),
+        Cell::Note(s) => note(s),
+        Cell::Number(s) => number(s),
+        Cell::Sign(s) => sign(*s, 34.0),
+        Cell::Place { number, color } => disc(*color, *number),
+        Cell::Press { id, name, help } => press(*id, row(vec![label(name).wide()])).plate(Plate::Quiet).help(help),
+    }
+}
