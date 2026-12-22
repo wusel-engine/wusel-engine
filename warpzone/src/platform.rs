@@ -619,7 +619,7 @@ impl Platform for Warpzone {
         }
     }
 
-    fn host_again(&self) -> Option<menu::HostAgain> {
+    fn host_again(&self) -> Option<wusel_engine::rooms::HostAgain> {
         if !warp::launch().warp {
             return None;
         }
@@ -656,7 +656,7 @@ impl Platform for Warpzone {
         let standby = self.standby.lock().unwrap().0.take();
         if let Some(m) = r.menu.as_mut() {
             // standby: the warp lobby starts on the take-over
-            m.auto_wait = standby.is_some();
+            m.rooms.auto_wait = standby.is_some();
         }
         r.ext = Some(Box::new(State {
             cloud: cloud::Cloud::start(),

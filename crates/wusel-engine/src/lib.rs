@@ -27,6 +27,7 @@ pub mod input;
 pub mod netui;
 pub mod notice;
 pub mod options;
+pub mod rooms;
 pub mod settings_ui;
 pub mod objects;
 pub mod painter;

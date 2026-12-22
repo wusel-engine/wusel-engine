@@ -130,7 +130,7 @@ pub trait Platform: Send + Sync {
     }
     /// The network game to host again with its last settings, when a
     /// launcher asks to host.
-    fn host_again(&self) -> Option<menu::HostAgain> {
+    fn host_again(&self) -> Option<crate::rooms::HostAgain> {
         None
     }
     /// A hosted network game starts: map, seats (team, computer level),

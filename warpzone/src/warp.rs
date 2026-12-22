@@ -359,7 +359,7 @@ pub fn record_new(l: &Launch) {
 /// The online match warp mode starts (`--warpzone-warp --warpzone-host`,
 /// or a switch into this game that this machine hosts): the save to host again,
 /// else a new lobby with the last online settings.
-pub type Online = wusel_engine::menu::HostAgain;
+pub type Online = wusel_engine::rooms::HostAgain;
 
 fn state_or_empty() -> WarpState {
     load().unwrap_or_else(|| WarpState {
