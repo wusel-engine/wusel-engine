@@ -23,7 +23,8 @@ pub enum Idle {
     Hungry(Vec<Good>),
     /// The stack of the product is full.
     NoRoom(Good),
-    /// Nothing to cut, to catch or to plant in the work area.
+    /// Nothing to cut, to catch or to plant in the work area. Farmers say so,
+    /// too, while everything they planted still grows.
     NothingFound,
     /// A smith without orders. See [`crate::economy::settings::Production`].
     NoOrders,
@@ -79,14 +80,12 @@ impl World<'_> {
             (_, BuildingKind::PigFarm | BuildingKind::DonkeyFarm) => Idle::Growing,
             (_, BuildingKind::Hospital) => Idle::NoPatients,
             (_, BuildingKind::Toolsmith | BuildingKind::Weaponsmith) => {
-                if full_drop(self, b) { Idle::NoRoom(Good::Iron) } else { Idle::NoOrders }
+                // they put everything down at one place
+                let drop = b.pos.plus(data.smith_drop);
+                let product = self.stacks_at(drop).next().filter(|_| !self.has_room(drop));
+                product.map_or(Idle::NoOrders, |p| Idle::NoRoom(p.0))
             }
             _ => Idle::NothingFound,
         })
     }
-}
-
-/// Smiths put everything down at one place.
-fn full_drop(w: &World<'_>, b: &Building) -> bool {
-    !w.has_room(b.pos.plus(b.data().smith_drop))
 }

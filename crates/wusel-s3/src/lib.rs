@@ -52,7 +52,7 @@
 //! | [`search`], [`path`] | looking for places and ways |
 //! | [`player`], [`fog`] | players, beds, statistics, who has lost; what they see |
 //! | [`kinds`], [`data`] | names and fixed numbers; the buildings of the four peoples, from `data/*.txt` |
-//! | [`load`], [`opening`] | games on original maps; a scripted beginning |
+//! | [`load`], [`opening`] | games on original maps; a scripted beginning, or a whole economy |
 //!
 //! What a renderer needs is public in [`movable::Movable`] (`pos`,
 //! `comes_from()`, `target()`, `dir`, `action`, `progress()`, `carries`,
