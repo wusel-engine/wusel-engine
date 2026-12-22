@@ -3,17 +3,27 @@
 //! Matches between computer players, without a window: to see how one does, and to compare.
 //!
 //! ```text
-//! arena play <map> <seat,seat…> [--minutes 30] [--seed 1] [--every 5] [--csv file]
+//! arena play <map> <seat,seat…> [--minutes 30] [--seed 1] [--every 5] [--csv file] [--list 1]
+//! arena maps <map…>
 //! arena tournament <map…> --seats <seat,seat…> [--minutes 60] [--seeds 2] [--jobs 2]
 //! ```
 //!
 //! A seat is `aijh:4`: the computer player's id and its level; `aijh:4:sight` may see the
-//! whole map. `play` prints how everybody does every few minutes. A tournament lets every
-//! two of the seats meet on every map with every seed, twice, so that both have each start
-//! position; each match is a process of its own.
+//! whole map. `play` prints how everybody does every few minutes, with `--list` also all
+//! buildings and orders. `maps` tells how many can play there and whether there are places
+//! for harbours. A tournament lets every two of the seats meet on every map with every seed,
+//! twice, so that both have each start position; each match is a process of its own. Another
+//! seed means other start positions too, if the map has more than two. `--options
+//! sea_attacks=1,highest_rank=4` changes options of the match, for `play` and `tournament`.
+//! The same words play the same match again.
+//!
+//! Besides those of the game there are variants of `aijh` to compare: `aijh-targets` attacks
+//! where it is stronger by the most, `aijh-roads` relieves crowded roads.
 //!
 //! The end is defeat or the time limit. Then somebody has won who has half as much land
-//! again as the other one; everything else is a draw.
+//! again as the other one; everything else is a draw. The start position often decides more
+//! than the player. So the table shows a second number that needs fewer matches: the share
+//! of the land that a player had, both matches of a pair taken together.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -21,14 +31,17 @@ use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
-use wusel_match::ai::{Cheat, Computer, Crew};
+use wusel_ai_s2::aijh::{Aijh, Options, Style, army};
+use wusel_match::ai::{self, Ai, Cheat, Computer, Crew};
 use wusel_match::setup::{MapData, Setup};
 use wusel_match::{GameId, Match, Order, Rulebook};
-use wusel_s2::commands::Refused;
+use wusel_s2::commands::{Command as S2Command, Refused};
 use wusel_s2::data::BuildingType;
 use wusel_s2::statistics::Stat;
 
 const FRAMES: u32 = 20 * 60;
+/// It looks closer at times longer than this.
+const SLOW: Duration = Duration::from_millis(2);
 
 /// The words that are no options, and the options.
 struct Args {
@@ -49,6 +62,10 @@ impl Args {
         args
     }
 
+    fn text(&self, name: &str) -> &str {
+        self.options.get(name).map_or("", String::as_str)
+    }
+
     fn number(&self, name: &str, usual: u32) -> u32 {
         self.options.get(name).and_then(|v| v.parse().ok()).unwrap_or(usual)
     }
@@ -64,25 +81,43 @@ fn computer(text: &str) -> Result<Computer, String> {
     if computer.is_possible() { Ok(computer) } else { Err(format!("there is no computer player {text}")) }
 }
 
-fn begin(map: &str, seats: &[Computer], seed: u32) -> Result<Match, String> {
+/// `--options key=1,key=2`: options of the match.
+fn options(text: &str) -> Result<Vec<(String, i32)>, String> {
+    let one = |part: &str| {
+        let (key, value) = part.split_once('=')?;
+        Some((key.to_owned(), value.parse().ok()?))
+    };
+    text.split(',').filter(|p| !p.is_empty()).map(|p| one(p).ok_or_else(|| format!("{p} is no option=number"))).collect()
+}
+
+fn begin(map: &str, seats: &[Computer], seed: u32, options: &[(String, i32)]) -> Result<Match, String> {
     let path = Path::new(map);
     let data = MapData::open(GameId::S2, path)?;
     let mut setup = Setup::for_map(&data, map, "arena", vec![GameId::S2])?;
-    let mut free = 0;
-    for (i, place) in setup.places.iter_mut().enumerate() {
-        place.computer = None;
-        if !place.closed && free < seats.len() {
-            place.tribe = Some(wusel_match::setup::Tribe { game: GameId::S2, number: (i % 4) as u8 });
-            place.computer = Some(seats[free].clone());
-            free += 1;
-        } else {
-            place.closed = true;
-        }
+    let free: Vec<usize> = (0..setup.places.len()).filter(|&i| !setup.places[i].closed).collect();
+    if free.len() < seats.len() {
+        return Err(format!("{map} has room for {} players only", free.len()));
     }
-    if free < seats.len() {
-        return Err(format!("{map} has room for {free} players only"));
+    for place in &mut setup.places {
+        (place.computer, place.closed) = (None, true);
     }
-    setup.begin(&data, Some(path), &Rulebook::default(), seed.into())
+    let first = seed.wrapping_sub(1) as usize % free.len();
+    let mut taken: Vec<usize> = free.iter().cycle().skip(first).take(seats.len()).copied().collect();
+    taken.sort_unstable();
+    for (&i, seat) in taken.iter().zip(seats) {
+        let place = &mut setup.places[i];
+        place.closed = false;
+        place.tribe = Some(wusel_match::setup::Tribe { game: GameId::S2, number: (i % 4) as u8 });
+        place.computer = Some(seat.clone());
+    }
+    setup.options.retain(|(key, _)| options.iter().all(|o| o.0 != *key));
+    setup.options.extend_from_slice(options);
+    let m = setup.begin(&data, Some(path), &Rulebook::default(), seed.into())?;
+    let set = wusel_match::options::of(&m);
+    match options.iter().find(|o| !set.contains(o)) {
+        Some((key, value)) => Err(format!("Settlers II has no option {key} with the value {value}")),
+        None => Ok(m),
+    }
 }
 
 /// How often the rules said no, by reason and order. The orders are tried on a copy, for a
@@ -92,6 +127,10 @@ struct Refusals {
     orders: BTreeMap<u8, u32>,
     refused: BTreeMap<u8, u32>,
     kinds: BTreeMap<String, u32>,
+    /// All orders by name.
+    names: BTreeMap<String, u32>,
+    /// Attacks by land and sea.
+    attacks: BTreeMap<u8, u32>,
 }
 
 impl Refusals {
@@ -99,19 +138,33 @@ impl Refusals {
         let Some(mut state) = m.s2().filter(|_| !orders.is_empty()).cloned() else { return };
         for (player, order) in orders {
             let Order::S2(command) = order else { continue };
+            if matches!(command, S2Command::Attack { .. } | S2Command::SeaAttack { .. }) {
+                *self.attacks.entry(*player).or_default() += 1;
+            }
             *self.orders.entry(*player).or_default() += 1;
+            *self.names.entry(name(command)).or_default() += 1;
             if let Err(why) = state.command(player - 1, command) {
                 self.add(*player, command, why);
             }
         }
     }
 
-    fn add(&mut self, player: u8, command: &wusel_s2::commands::Command, why: Refused) {
+    fn add(&mut self, player: u8, command: &S2Command, why: Refused) {
         *self.refused.entry(player).or_default() += 1;
-        let text = format!("{command:?}");
-        let name = text.split([' ', '{', '(']).next().unwrap_or_default();
-        *self.kinds.entry(format!("{name}: {why}")).or_default() += 1;
+        *self.kinds.entry(format!("{}: {why}", name(command))).or_default() += 1;
     }
+}
+
+/// Time this thread has had the processor, where the system tells. The clock also counts the
+/// time that other programs took.
+fn processor_time() -> Option<Duration> {
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
+    text.split(' ').next()?.parse().ok().map(Duration::from_nanos)
+}
+
+fn name(command: &S2Command) -> String {
+    let text = format!("{command:?}");
+    text.split([' ', '{', '(']).next().unwrap_or_default().to_owned()
 }
 
 /// How a player does.
@@ -122,6 +175,8 @@ struct Standing {
     military: usize,
     sites: usize,
     soldiers: u32,
+    /// Soldiers of others.
+    beaten: i32,
     defeated: bool,
 }
 
@@ -134,8 +189,21 @@ fn standing(m: &Match, player: u8) -> Standing {
         military: p.military.len(),
         sites: p.sites.len(),
         soldiers: wusel_s2::data::SOLDIERS.iter().map(|&j| p.stock.people[j]).sum(),
+        beaten: p.statistics.current[Stat::Vanquished],
         defeated: p.defeated,
     }
+}
+
+fn maps(maps: &[String]) -> Result<(), String> {
+    println!("players  width height harbour places, joined by sea");
+    for map in maps {
+        let m = begin(map, &[], 1, &[])?;
+        let Some(world) = m.s2().map(|s| &s.world) else { continue };
+        let (size, places) = (world.size(), &world.seas.harbors);
+        let joined = places.iter().filter(|p| p.routes.iter().any(|r| !r.is_empty())).count();
+        println!("{:7} {:6} {:6} {:14} {joined:14}  {map}", m.players(), size.w, size.h, places.len());
+    }
+    Ok(())
 }
 
 fn play(args: &Args) -> Result<(), String> {
@@ -144,14 +212,15 @@ fn play(args: &Args) -> Result<(), String> {
     let minutes = args.number("minutes", 30);
     let every = args.number("every", 5).max(1);
     let check = args.number("check", 1) != 0;
-    let mut m = begin(map, &seats, args.number("seed", 1))?;
+    let options = options(args.text("options"))?;
+    let mut m = begin(map, &seats, args.number("seed", 1), &options)?;
     let players: Vec<u8> = (1..=m.players()).filter(|&p| m.guest_computer(p).is_some()).collect();
     let mut crew = Crew::default();
     let mut orders = Vec::new();
     let mut refusals = Refusals::default();
     let (mut thinking, mut longest, mut playing) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
-    let mut csv = String::from("minute,player,land,buildings,military,sites,soldiers\n");
-    println!("minute player   land buildings military sites soldiers");
+    let mut csv = String::from("minute,player,land,buildings,military,sites,soldiers,attacks,beaten\n");
+    println!("minute player   land buildings military sites soldiers attacks beaten");
     let mut end = "time";
     for tick in 0..minutes * FRAMES {
         if check {
@@ -159,9 +228,15 @@ fn play(args: &Args) -> Result<(), String> {
         }
         let start = Instant::now();
         m.step(&orders);
+        let processor = processor_time().filter(|_| check);
         let stepped = Instant::now();
         orders = crew.think(&m);
-        let thought = stepped.elapsed();
+        let mut thought = stepped.elapsed();
+        if thought > SLOW
+            && let (Some(before), Some(after)) = (processor, processor_time())
+        {
+            thought = thought.min(after - before);
+        }
         playing += stepped - start;
         thinking += thought;
         longest = longest.max(thought);
@@ -170,11 +245,16 @@ fn play(args: &Args) -> Result<(), String> {
             for &p in &players {
                 let s = standing(&m, p);
                 let minute = (tick + 1) / FRAMES;
+                let attacks = refusals.attacks.get(&p).copied().unwrap_or(0);
                 println!(
-                    "{minute:6} {p:6} {:6} {:9} {:8} {:5} {:8}",
-                    s.land, s.buildings, s.military, s.sites, s.soldiers
+                    "{minute:6} {p:6} {:6} {:9} {:8} {:5} {:8} {attacks:7} {:6}",
+                    s.land, s.buildings, s.military, s.sites, s.soldiers, s.beaten
                 );
-                let _ = writeln!(csv, "{minute},{p},{},{},{},{},{}", s.land, s.buildings, s.military, s.sites, s.soldiers);
+                let _ = writeln!(
+                    csv,
+                    "{minute},{p},{},{},{},{},{},{attacks},{}",
+                    s.land, s.buildings, s.military, s.sites, s.soldiers, s.beaten
+                );
             }
         }
         if over {
@@ -191,6 +271,7 @@ fn play(args: &Args) -> Result<(), String> {
     if args.options.contains_key("list")
         && let Some(state) = m.s2()
     {
+        println!("orders: {:?}", refusals.names);
         for &p in &players {
             let count = |b| (b, state.count_buildings(p - 1, b));
             let all: Vec<_> = BuildingType::ALL.into_iter().map(count).filter(|(_, n)| *n != (0, 0)).collect();
@@ -218,10 +299,10 @@ fn play(args: &Args) -> Result<(), String> {
 }
 
 /// Land at the end by seat, 0 for the defeated, and whether time ran out.
-fn run(map: &str, seats: [&str; 2], minutes: u32, seed: u32) -> Result<([f64; 2], bool), String> {
+fn run(map: &str, seats: [&str; 2], minutes: u32, seed: u32, options: &str) -> Result<([f64; 2], bool), String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let out = Command::new(me)
-        .args(["play", map, &seats.join(","), "--check", "0"])
+        .args(["play", map, &seats.join(","), "--check", "0", "--options", options])
         .args(["--minutes", &minutes.to_string(), "--seed", &seed.to_string(), "--every", "1000"])
         .output()
         .map_err(|e| e.to_string())?;
@@ -247,6 +328,19 @@ fn points([a, b]: [f64; 2]) -> f64 {
     } else {
         0.5
     }
+}
+
+/// Part of the land that somebody has.
+fn share([a, b]: [f64; 2]) -> f64 {
+    if a + b > 0.0 { a / (a + b) } else { 0.5 }
+}
+
+/// Mean and how sure that is (95 %).
+fn mean(values: &[f64]) -> (f64, f64) {
+    let n = values.len().max(1) as f64;
+    let mean = values.iter().sum::<f64>() / n;
+    let spread = values.iter().map(|v| (v - mean).powi(2)).sum::<f64>() / (n - 1.0).max(1.0);
+    (mean, 1.96 * (spread / n).sqrt())
 }
 
 /// How strong each is, as an Elo number around 0, and how sure that is (95 %). Every two
@@ -283,6 +377,14 @@ fn ratings(players: usize, games: &[(usize, usize, f64)]) -> Vec<(f64, f64)> {
     strength.iter().zip(&information).map(|(s, i)| (s * ELO, 1.96 * ELO / f64::sqrt(*i))).collect()
 }
 
+struct Played<'a> {
+    of: (&'a String, u32),
+    a: usize,
+    b: usize,
+    land: [f64; 2],
+    timeout: bool,
+}
+
 fn tournament(args: &Args) -> Result<(), String> {
     let maps = &args.words[1..];
     let seats: Vec<&str> = args.options.get("seats").map(|s| s.split(',').collect()).unwrap_or_default();
@@ -292,6 +394,7 @@ fn tournament(args: &Args) -> Result<(), String> {
     for seat in &seats {
         computer(seat)?;
     }
+    options(args.text("options"))?;
     let minutes = args.number("minutes", 60);
     let mut todo = Vec::new();
     for map in maps {
@@ -311,12 +414,14 @@ fn tournament(args: &Args) -> Result<(), String> {
             scope.spawn(|| {
                 loop {
                     let Some((map, seed, a, b)) = todo.lock().unwrap_or_else(|e| e.into_inner()).pop() else { break };
-                    let result = run(map, [seats[a], seats[b]], minutes, seed);
+                    let result = run(map, [seats[a], seats[b]], minutes, seed, args.text("options"));
                     let name = Path::new(map).file_stem().unwrap_or_default().to_string_lossy();
                     match result {
                         Ok((land, timeout)) => {
-                            println!("{name} seed {seed}: {} {:.0} : {:.0} {}{}", seats[a], land[0], land[1], seats[b], if timeout { "" } else { " (defeat)" });
-                            done.lock().unwrap_or_else(|e| e.into_inner()).push((a, b, points(land), timeout));
+                            let end = if timeout { "" } else { " (defeat)" };
+                            let [first, second] = [seats[a], seats[b]];
+                            println!("{name} seed {seed}: {first} {:.0} : {:.0} {second}{end}", land[0], land[1]);
+                            done.lock().unwrap_or_else(|e| e.into_inner()).push(Played { of: (map, seed), a, b, land, timeout });
                         }
                         Err(why) => println!("{name} seed {seed}: {} against {} failed: {why}", seats[a], seats[b]),
                     }
@@ -325,28 +430,56 @@ fn tournament(args: &Args) -> Result<(), String> {
         }
     });
     let done = done.into_inner().unwrap_or_default();
-    let games: Vec<_> = done.iter().map(|&(a, b, won, _)| (a, b, won)).collect();
+    let games: Vec<_> = done.iter().map(|g| (g.a, g.b, points(g.land))).collect();
+    // Land of the first in both matches of a pair.
+    let mut pairs: BTreeMap<(&String, u32, usize, usize), Vec<f64>> = BTreeMap::new();
+    for g in &done {
+        let (first, second) = (g.a.min(g.b), g.a.max(g.b));
+        let of_first = if g.a == first { share(g.land) } else { 1.0 - share(g.land) };
+        pairs.entry((g.of.0, g.of.1, first, second)).or_default().push(of_first);
+    }
+    let pairs: Vec<_> = pairs.iter().filter(|(_, v)| v.len() == 2).map(|(k, v)| (k.2, k.3, (v[0] + v[1]) / 2.0)).collect();
     let rated = ratings(seats.len(), &games);
     let mut order: Vec<usize> = (0..seats.len()).collect();
     order.sort_by(|&a, &b| rated[b].0.total_cmp(&rated[a].0));
-    println!("\n{:20} {:>5} {:>5} {:>6} {:>13}", "", "won", "drawn", "lost", "Elo (95 %)");
+    println!("\n{:20} {:>5} {:>5} {:>6} {:>13} {:>16}", "", "won", "drawn", "lost", "Elo (95 %)", "land (95 %)");
     for p in order {
         let of = |won: f64| {
             games.iter().filter(|&&(a, b, w)| (a == p && w == won) || (b == p && w == 1.0 - won)).count()
         };
-        println!("{:20} {:5} {:5} {:6} {:+6.0} ± {:4.0}", seats[p], of(1.0), of(0.5), of(0.0), rated[p].0, rated[p].1);
+        let land = |&(a, b, share): &(usize, usize, f64)| match p {
+            _ if a == p => Some(100.0 * share),
+            _ if b == p => Some(100.0 - 100.0 * share),
+            _ => None,
+        };
+        let (land, sure) = mean(&pairs.iter().filter_map(land).collect::<Vec<_>>());
+        println!(
+            "{:20} {:5} {:5} {:6} {:+6.0} ± {:4.0} {land:6.1} ± {sure:4.1} %",
+            seats[p], of(1.0), of(0.5), of(0.0), rated[p].0, rated[p].1
+        );
     }
-    println!("{} matches, {} ended by the clock. Ranges that overlap say nothing about who is better.", done.len(), done.iter().filter(|d| d.3).count());
+    println!("{} matches, {} ended by the clock. Ranges that overlap say nothing about who is better.", done.len(), done.iter().filter(|g| g.timeout).count());
     Ok(())
 }
 
-fn main() -> ExitCode {
+fn register() {
     wusel_ai_s2::register();
+    let variant = |id: &str, style| {
+        let about = ai::About { id: id.into(), ..Aijh::new().about().clone() };
+        ai::register(Aijh::variant(about, style));
+    };
+    variant("aijh-targets", Style { target: army::strongest_target, ..Style::default() });
+    variant("aijh-roads", Style { options: Options { relieve_roads: true }, ..Style::default() });
+}
+
+fn main() -> ExitCode {
+    register();
     let args = Args::new();
     let result = match args.words.first().map(String::as_str) {
         Some("play") => play(&args),
         Some("tournament") => tournament(&args),
-        _ => Err("arena play … or arena tournament …, see the top of examples/arena.rs".into()),
+        Some("maps") => maps(&args.words[1..]),
+        _ => Err("arena play …, maps … or tournament …, see the top of examples/arena.rs".into()),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,

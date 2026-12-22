@@ -10,6 +10,7 @@
 
 pub mod known;
 pub mod roads;
+pub mod walks;
 pub mod worth;
 
 use crate::grid::Grid;
@@ -330,8 +331,46 @@ impl<'a> View<'a> {
         near
     }
 
+    /// Can the player attack this building now?
+    pub fn is_attackable(self, building: ObjId) -> bool {
+        self.state.is_attackable(building, self.me)
+    }
+
+    /// A headquarters or harbour with nobody to defend it. Everybody sees that from the
+    /// flags on its roof.
+    pub fn is_empty_warehouse(self, building: ObjId) -> bool {
+        self.state.is_warehouse(building) && !self.state.defenders_available(building)
+    }
+
+    /// Soldiers in a building that holds land, a guess if it belongs to somebody else: there
+    /// is a flag on the roof for each soldier, four at most.
+    pub fn soldiers_in(self, building: ObjId) -> u32 {
+        const FLAGS: u32 = 4;
+        let node = self.state.node(building);
+        let inside = self.state.soldiers_inside(building);
+        if self.sees_all || node.player == self.me || inside < FLAGS {
+            return inside;
+        }
+        (FLAGS + troops_of(self.state.building(building).typ)).div_ceil(2)
+    }
+
+    /// All soldiers of a player, wherever they are. Only for those who see everything.
+    pub fn soldiers_of(self, player: u8) -> u32 {
+        debug_assert!(self.sees_all || player == self.me);
+        let people = &self.state.players[usize::from(player)].stock.people;
+        SOLDIERS.iter().map(|&job| people[job]).sum()
+    }
+
+    /// Soldiers of somebody else in all buildings that are in sight.
+    pub fn soldiers_seen(self, player: u8) -> u32 {
+        let owner = &self.state.players[usize::from(player)];
+        let all = owner.military.iter().chain(&owner.warehouses).copied();
+        all.filter(|&id| self.sees(self.state.pos(id))).map(|id| self.soldiers_in(id)).sum()
+    }
+
     /// Hit points of the soldiers in a building that holds land. Who does not see everything
-    /// can only guess with others: it is full of soldiers of the middle rank.
+    /// can only guess with others, see [`View::soldiers_in`], and takes them all for soldiers
+    /// of the middle rank.
     pub fn strength_of(self, building: ObjId) -> u32 {
         let state = self.state;
         let b = state.building(building);
@@ -348,7 +387,7 @@ impl<'a> View<'a> {
                 (0..RANKS).map(|rank| count(rank) * u32::from(HIT_POINTS[rank])).sum()
             };
         }
-        troops_of(b.typ) * u32::from(HIT_POINTS[RANKS / 2])
+        self.soldiers_in(building) * u32::from(HIT_POINTS[RANKS / 2])
     }
 
     /// The soldiers in all buildings up to a distance.
@@ -363,6 +402,39 @@ impl<'a> View<'a> {
             }
         }
         strength
+    }
+
+    /// Strength of anybody's army, as the statistics show it to everybody.
+    pub fn army_of(self, player: u8) -> u32 {
+        self.state.players[usize::from(player)].statistics.current[Stat::Military].max(0) as u32
+    }
+
+    /// Players who can be attacked and are still in the match.
+    pub fn enemies(self) -> impl Iterator<Item = u8> + 'a {
+        let state = self.state;
+        (0..state.players.len() as u8).filter(move |&p| self.is_enemy(p) && !state.players[usize::from(p)].defeated)
+    }
+
+    /// Enemies on the own land who want to take a building.
+    pub fn attackers(self) -> u32 {
+        let state = self.state;
+        let is_here = |a: &&ObjId| state.obj(**a).is_some_and(|o| self.is_own(o.pos));
+        let of = |id: ObjId| state.building(id).garrison.attackers.iter().filter(is_here).count();
+        self.military().chain(self.warehouses()).map(|id| of(id) as u32).sum()
+    }
+
+    /// Are own soldiers on their way to an enemy, or fighting there?
+    pub fn is_attacking(self) -> bool {
+        let state = self.state;
+        let is_mine = |a: &ObjId| match state.obj(*a).map(|o| &o.kind) {
+            Some(Kind::Figure(figure)) => figure.player == self.me,
+            _ => false,
+        };
+        let mine = |id: &ObjId| state.building(*id).garrison.attackers.iter().any(is_mine);
+        self.enemies().any(|p| {
+            let enemy = &state.players[usize::from(p)];
+            enemy.military.iter().chain(&enemy.warehouses).any(mine)
+        })
     }
 
     /// Is a military building at the front (or at a sea from where somebody could come)?

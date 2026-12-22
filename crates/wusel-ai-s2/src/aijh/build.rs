@@ -18,7 +18,7 @@ use wusel_s2::settings::SeaAttack;
 
 use BuildingType as B;
 
-/// Everything it builds around warehouses. The first [`GATHERERS`] of them also around
+/// Everything it builds around warehouses. The first `GATHERERS` of them also around
 /// military buildings.
 pub const PLANTS: [BuildingType; 24] = [
     B::HarborBuilding, B::Shipyard, B::Sawmill, B::Forester, B::Farm, B::Fishery, B::Woodcutter, B::Quarry,
@@ -334,7 +334,8 @@ impl Mind {
                 self.want_military(v, center);
             }
         }
-        if let Some(center) = self.chance.pick(military).map(place) {
+        if let Some(building) = self.chance.pick(military) {
+            let center = place(building);
             self.update_reach(v, center, 15);
             for typ in &PLANTS[..GATHERERS] {
                 if self.is_wanted(v, *typ) {
@@ -344,6 +345,22 @@ impl Mind {
                 }
             }
             self.want_military(v, center);
+            self.tear_down_useless(v, building);
+        }
+        self.plan_what_others_want(v);
+    }
+
+    /// Buildings that it would not think of itself.
+    fn plan_what_others_want(&mut self, v: View) {
+        for (typ, count) in self.steer.buildings.clone() {
+            let there = self.counts.all(typ) + self.ordered(typ);
+            if PLANTS.contains(&typ) || there >= count.min(v.finished(typ) + 2) {
+                continue;
+            }
+            let homes: Vec<ObjId> = v.warehouses().chain(v.military()).collect();
+            if let Some(home) = self.chance.pick(&homes) {
+                self.want(typ, v.state().pos(home));
+            }
         }
     }
 
@@ -400,7 +417,8 @@ pub fn military(mind: &mut Mind, v: View, around: Pt) -> Option<BuildingType> {
     if (few_soldiers || mind.chance.one_in(3)) && (v.goods(Good::Stones) > 6 || quarry) && v.is_allowed(B::Guardhouse) {
         typ = B::Guardhouse;
     }
-    let from_sea = v.state().settings.options.sea_attack != SeaAttack::Off && mind.is_harbor_place_near(v, around, 19, false);
+    let from_sea = v.state().settings.options.sea_attack != SeaAttack::Off
+        && mind.is_harbor_place_near(v, around, 19, false);
     if from_sea && !mind.chance.one_in(10) {
         return Some(if v.is_allowed(B::Watchtower) { B::Watchtower } else { largest });
     }
