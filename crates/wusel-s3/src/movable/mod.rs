@@ -15,13 +15,14 @@
 //! * [`bearer`], [`digger`], [`bricklayer`]: the people of the partition
 //! * [`worker`]: what all workers of buildings have in common, [`trades`]: the
 //!   work itself
-//! * [`units`]: soldiers and specialists
+//! * [`units`]: soldiers and specialists; [`soldier`]
 //! * [`transport`]: donkeys and ships
 
 pub mod bearer;
 pub mod bricklayer;
 pub mod common;
 pub mod digger;
+pub mod soldier;
 pub mod trades;
 pub mod transport;
 pub mod tree;
@@ -32,6 +33,7 @@ use crate::arena::MovableId;
 use crate::geo::{Dir, Pos};
 use crate::ground::Standing;
 use crate::kinds::{Action, Good, MovableKind};
+use crate::magic::Influences;
 use crate::notify::Notice;
 use crate::objects::Effect;
 use crate::path::{Path, Walker};
@@ -113,6 +115,8 @@ pub struct Movable {
     /// The place where it will work, marked for others.
     pub(crate) marked: Option<Pos>,
     flight: common::Flight,
+    /// The spells it is under.
+    pub influences: Influences,
     /// Its tree runs right now.
     #[serde(skip)]
     runs: bool,
@@ -225,6 +229,7 @@ impl World<'_> {
             drifts_to: dir,
             marked: None,
             flight: Default::default(),
+            influences: Default::default(),
             runs: false,
         };
         if let Job::Bearer(b) = &mut m.job {
@@ -417,10 +422,13 @@ impl World<'_> {
             m.action = Action::None;
             m.turn += 1;
             let (turn, marked) = (m.turn, m.marked.take());
+            let hidden = units::is_inside(m);
             if let Some(p) = marked {
                 self.g.set_marked(p, false);
             }
-            self.set_visible(id, true);
+            if !hidden {
+                self.set_visible(id, true);
+            }
             self.s.timer.add(Task::Movable(id, turn), PERIOD);
         }
     }

@@ -14,9 +14,9 @@
 //! | [`residence`] | residences | complete |
 //! | [`stock`] | storage areas | complete |
 //! | [`mine`] | mines | the building; the miner comes with part 2a |
-//! | [`tower`] | towers and castles | holds land; the garrison comes with part 2b |
-//! | [`barrack`] | barracks | part 2b |
-//! | [`temple`] | temples | part 2b |
+//! | [`tower`] | towers and castles | complete |
+//! | [`barrack`] | barracks | complete |
+//! | [`temple`] | temples | complete |
 //! | [`market`] | market places | part 2c |
 //! | [`harbor`] | harbours, dockyards | part 2c |
 //!
@@ -156,7 +156,7 @@ impl Building {
     pub fn is_occupied(&self) -> bool {
         self.is_finished()
             && match &self.part {
-                Part::Tower(t) => t.holds_land,
+                Part::Tower(t) => t.is_manned(),
                 _ => self.worker.is_some() || self.data().worker.is_none(),
             }
     }
@@ -182,6 +182,15 @@ impl Building {
         }
     }
 
+    /// Whether the part fits the building; if not, a saved game was tampered
+    /// with.
+    pub(crate) fn is_sound(&self) -> bool {
+        match &self.part {
+            Part::Tower(t) => t.is_sound(self.data().garrison.len()),
+            _ => true,
+        }
+    }
+
     /// The places where it waits for goods.
     pub fn requests(&self) -> impl Iterator<Item = Key> + use<> {
         self.stacks.clone().into_iter()
@@ -193,11 +202,10 @@ fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     match w.s.buildings.get(id)?.part {
         Part::Residence(_) => residence::finished(),
         Part::Tower(_) => tower::finished(w, id),
-        Part::Barrack(_) => barrack::finished(w, id),
         Part::Temple(_) => temple::finished(w, id),
         Part::Market(_) => market::finished(w, id),
         Part::Harbor(_) => harbor::finished(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Dockyard(_) => None,
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Barrack(_) | Part::Dockyard(_) => None,
     }
 }
 
@@ -206,11 +214,10 @@ fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     match w.s.buildings.get(id)?.part {
         Part::Residence(_) => residence::turn(w, id),
         Part::Tower(_) => tower::turn(w, id),
-        Part::Barrack(_) => barrack::turn(w, id),
         Part::Temple(_) => temple::turn(w, id),
         Part::Market(_) => market::turn(w, id),
         Part::Harbor(_) => harbor::turn(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Dockyard(_) => None,
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Barrack(_) | Part::Dockyard(_) => None,
     }
 }
 
@@ -220,10 +227,9 @@ fn removed(w: &mut World<'_>, b: &Building) {
         Part::Residence(r) if b.is_finished() => residence::removed(w, b, r),
         Part::Stock(_) => stock::removed(w, b),
         Part::Tower(t) => tower::removed(w, b, t),
-        Part::Barrack(_) => barrack::removed(w, b),
         Part::Market(_) => market::removed(w, b),
         Part::Harbor(_) | Part::Dockyard(_) => harbor::removed(w, b),
-        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Temple(_) => {}
+        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Barrack(_) | Part::Temple(_) => {}
     }
 }
 

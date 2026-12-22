@@ -11,7 +11,7 @@
 use super::Partition;
 use super::settings::STORES;
 use crate::arena::{BuildingId, Key, PartitionId};
-use crate::building::stock;
+use crate::building::{barrack, stock};
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, Priority, STACK_SIZE};
 use crate::state::World;
@@ -339,6 +339,9 @@ impl World<'_> {
         let r = *r;
         if let Some(stack) = r.stock {
             stock::received(self, r.building, stack, r.good);
+        }
+        if r.kind == BuildingKind::Barrack && r.missing.is_none() {
+            barrack::weapon_arrived(self, r.building);
         }
     }
 

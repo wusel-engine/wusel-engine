@@ -9,6 +9,7 @@
 use crate::building::Building;
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, People};
+use crate::magic::Mana;
 use crate::notify::Notice;
 use crate::state::World;
 use crate::timer::Task;
@@ -32,6 +33,7 @@ pub struct Player {
     /// Where the player began.
     pub start: Pos,
     pub(crate) beds: Beds,
+    pub mana: Mana,
     pub statistics: Statistics,
 }
 
@@ -44,6 +46,7 @@ impl Player {
             lost: false,
             start: Pos::default(),
             beds: Beds::default(),
+            mana: Mana::default(),
             statistics: Statistics::default(),
         }
     }
@@ -130,7 +133,22 @@ impl World<'_> {
                 self.notify(Notice::PlayerLost { player: i as u8 });
             }
         }
+        self.find_winner();
         self.s.timer.add(Task::Players, PERIOD);
+    }
+
+    /// If only one team is left, it has won.
+    fn find_winner(&mut self) {
+        let teams = |lost_too: bool| {
+            let playing = self.s.players.iter().filter(|p| p.playing && (lost_too || !p.lost));
+            playing.map(|p| p.team).collect::<std::collections::BTreeSet<u8>>()
+        };
+        let left = teams(false);
+        // whoever plays alone has nobody to win against
+        if let (Some(&team), 1, None, 2..) = (left.first(), left.len(), self.s.war.winner, teams(true).len()) {
+            self.s.war.winner = Some(team);
+            self.notify(Notice::TeamWon { team });
+        }
     }
 
     /// Finished buildings of a kind.

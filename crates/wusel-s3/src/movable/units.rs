@@ -6,81 +6,219 @@
 
 //! Soldiers and specialists: whoever the player sends around.
 //!
-//! In this part they go where they are sent and stand there. Part 2b puts the
-//! fighting of soldiers between the guard for orders and the one for doing
-//! nothing, part 2a the work of geologists, pioneers and thieves. A new kind of
-//! behaviour gets its own function, chosen in `tree`, and its state goes
-//! into [`Unit`].
+//! Here is what all of them do: they go where they are sent and stand there.
+//! What only one kind does has a tree of its own, chosen in `tree`:
+//! [`super::soldier`], [`super::mage`]. Its state goes into [`Unit`]. The work
+//! of geologists, pioneers and thieves is part 2a.
 
 use super::common::*;
 use super::tree::*;
-use super::{Job, me, me_mut};
+use super::{Job, Movable, me, me_mut, soldier};
 use crate::arena::MovableId;
 use crate::geo::Pos;
 use crate::kinds::MovableKind;
+use crate::magic::Influence;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
+
+/// Most places units go to one after the other.
+pub const WAYPOINTS: usize = 4;
+
+/// How soldiers carry out an order to go somewhere. For everybody else it
+/// makes no difference.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Mode {
+    /// They attack enemies on the way.
+    #[default]
+    Attack,
+    /// They look at nobody until they are there.
+    Walk,
+    /// They go back and forth and attack whoever they see.
+    Patrol,
+    /// They go there and stay: they fight only with those they can reach
+    /// from their place.
+    Stand,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Unit {
     /// A new order: go there.
     pub order: Option<Pos>,
+    /// How to carry it out.
+    pub mode: Mode,
     /// The order that is carried out.
     pub goes_to: Option<Pos>,
+    /// Where to go after that.
+    pub waypoints: [Option<Pos>; WAYPOINTS],
+    /// The order came from a healer.
+    to_healer: bool,
+    /// Teams whose bowmen know that this is a thief, by bits.
+    uncovered: u32,
+    pub soldier: soldier::Soldier,
 }
 
-fn state<'a>(w: &'a World<'_>, id: MovableId) -> &'a Unit {
+pub(super) fn state<'a>(w: &'a World<'_>, id: MovableId) -> &'a Unit {
     match &me(w, id).job {
         Job::Unit(u) => u,
         _ => unreachable!("only units run this tree"),
     }
 }
 
-fn state_mut<'a>(w: &'a mut World<'_>, id: MovableId) -> &'a mut Unit {
+pub(super) fn state_mut<'a>(w: &'a mut World<'_>, id: MovableId) -> &'a mut Unit {
     match &mut me_mut(w, id).job {
         Job::Unit(u) => u,
         _ => unreachable!("only units run this tree"),
     }
 }
 
-pub(super) fn tree(_kind: MovableKind) -> Node {
-    guards(vec![take_order(), carry_out_order(), nothing_to_do()])
+fn unit<'a>(w: &'a mut World<'_>, id: MovableId) -> Option<&'a mut Unit> {
+    match &mut w.s.movables.get_mut(id)?.job {
+        Job::Unit(u) => Some(u),
+        _ => None,
+    }
+}
+
+pub(super) fn tree(kind: MovableKind) -> Node {
+    match kind {
+        _ if kind.is_soldier() => soldier::tree(),
+        _ => guards(vec![frozen(), take_order(), carry_out_order(), nothing_to_do()]),
+    }
+}
+
+/// The first guard of everyone a spell can freeze.
+pub(super) fn frozen() -> Guard {
+    guard(
+        |w, id| me(w, id).influences.has(Influence::Frozen, w.s.now),
+        sleep_for(|w, id| me(w, id).influences.left(Influence::Frozen, w.s.now)),
+    )
 }
 
 /// A new order interrupts everything.
-fn take_order() -> Guard {
+pub(super) fn take_order() -> Guard {
     guard(
         |w, id| state(w, id).order.is_some(),
         act(|w, id| {
+            let (pos, is_soldier) = (me(w, id).pos, me(w, id).kind.is_soldier());
             let unit = state_mut(w, id);
             unit.goes_to = unit.order.take();
+            if is_soldier && let Some(to) = unit.goes_to {
+                unit.goes_to = unit.soldier.order(pos, to, unit.mode);
+            }
         }),
     )
 }
 
-fn carry_out_order() -> Guard {
+pub(super) fn carry_out_order() -> Guard {
     guard(
         |w, id| state(w, id).goes_to.is_some(),
-        after(
-            |w, id| {
-                if let Some(Job::Unit(unit)) = w.s.movables.get_mut(id).map(|m| &mut m.job) {
-                    unit.goes_to = None;
-                }
-            },
-            go_to(|w, id| state(w, id).goes_to),
-        ),
+        seq(vec![
+            // whoever is interrupted goes on later
+            anyway(go_to(|w, id| state(w, id).goes_to)),
+            act(next_waypoint),
+        ]),
     )
 }
 
-/// Orders a unit to go somewhere.
+/// The unit is where it should be and goes on to the next place, if any.
+pub(super) fn next_waypoint(w: &mut World<'_>, id: MovableId) {
+    let unit = state_mut(w, id);
+    unit.goes_to = unit.waypoints[0].take();
+    unit.waypoints.rotate_left(1);
+}
+
+/// Orders a unit to go somewhere. Soldiers of a tower do not listen.
 pub(crate) fn send(w: &mut World<'_>, id: MovableId, to: Pos) {
-    if let Some(Job::Unit(unit)) = w.s.movables.get_mut(id).map(|m| &mut m.job) {
-        unit.order = Some(to);
+    send_as(w, id, to, Mode::Attack);
+}
+
+pub(crate) fn send_as(w: &mut World<'_>, id: MovableId, to: Pos, mode: Mode) {
+    if !w.s.movables.get(id).is_some_and(obeys) {
+        return;
+    }
+    if let Some(unit) = unit(w, id) {
+        (unit.order, unit.mode) = (Some(to), mode);
+        unit.waypoints = Default::default();
+        unit.to_healer = false;
     }
 }
 
-pub(super) fn leave(_w: &mut World<'_>, _id: MovableId) {}
+/// One more place to go to after the others; false when there are too many.
+pub(crate) fn send_further(w: &mut World<'_>, id: MovableId, to: Pos) -> bool {
+    if !w.s.movables.get(id).is_some_and(obeys) {
+        return false;
+    }
+    let Some(unit) = unit(w, id) else { return false };
+    if unit.order.is_none() && unit.goes_to.is_none() && unit.soldier.forced.is_none() {
+        send(w, id, to);
+        return true;
+    }
+    let free = unit.waypoints.iter_mut().find(|p| p.is_none());
+    free.map(|p| *p = Some(to)).is_some()
+}
+
+pub(crate) fn send_to_healer(w: &mut World<'_>, id: MovableId, place: Pos) {
+    send_as(w, id, place, Mode::Walk);
+    if let Some(unit) = unit(w, id) {
+        unit.to_healer = true;
+    }
+}
+
+/// Whether somebody is on the way to a healer.
+pub(crate) fn goes_to_healer(m: &Movable) -> bool {
+    matches!(&m.job, Job::Unit(u) if u.to_healer)
+}
+
+pub(crate) fn was_healed(m: &mut Movable) {
+    if let Job::Unit(u) = &mut m.job {
+        (u.to_healer, u.uncovered) = (false, 0);
+    }
+}
+
+/// Somebody of `team` hit this unit.
+pub(crate) fn was_hit(m: &mut Movable, team: u8) {
+    if let Job::Unit(u) = &mut m.job {
+        u.soldier.alert = true;
+        u.uncovered |= 1u32.checked_shl(team as u32).unwrap_or(0);
+    }
+}
+
+/// Whether bowmen of `team` shoot at this thief.
+pub(crate) fn is_uncovered(m: &Movable, team: u8) -> bool {
+    matches!(&m.job, Job::Unit(u) if u.uncovered & 1u32.checked_shl(team as u32).unwrap_or(0) != 0)
+}
+
+/// Whether the player can give orders: soldiers of a tower take none.
+pub(crate) fn obeys(m: &Movable) -> bool {
+    !matches!(&m.job, Job::Unit(u) if u.soldier.duty != soldier::Duty::Free)
+}
+
+/// Whether somebody was told to stay in place.
+pub(super) fn stands(m: &Movable) -> bool {
+    matches!(&m.job, Job::Unit(u) if u.soldier.stands)
+}
+
+/// Whether somebody is in a tower.
+pub(super) fn is_inside(m: &Movable) -> bool {
+    use soldier::Duty::{AtDoor, Inside};
+    matches!(&m.job, Job::Unit(u) if matches!(u.soldier.duty, Inside(_) | AtDoor(_)))
+}
+
+pub(super) fn forget_orders(w: &mut World<'_>, id: MovableId) {
+    if let Some(unit) = unit(w, id) {
+        let soldier = unit.soldier;
+        *unit = Unit { uncovered: unit.uncovered, soldier, ..Default::default() };
+        unit.soldier.clear();
+    }
+}
+
+pub(super) fn leave(w: &mut World<'_>, id: MovableId) {
+    if me(w, id).kind.is_soldier() {
+        soldier::leave(w, id);
+    }
+}
 
 /// Called with every step of somebody who can be attacked, and with
-/// `appears` when they come out of nowhere. Part 2b tells the enemies nearby.
-pub(super) fn seen(_w: &mut World<'_>, _id: MovableId, _appears: bool) {}
+/// `appears` when they come out of nowhere.
+pub(super) fn seen(w: &mut World<'_>, id: MovableId, appears: bool) {
+    w.seen(id, appears);
+}

@@ -27,6 +27,7 @@ use crate::path::PathFinder;
 use crate::player::{MAX_PLAYERS, Player};
 use crate::rng::Rng;
 use crate::timer::{SLICE, Task, Timer};
+use crate::war::War;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
 
@@ -62,6 +63,7 @@ pub struct State {
     pub buildings: Arena<Building>,
     pub objects: Objects,
     pub economy: Economy,
+    pub war: War,
     pub(crate) fog: Fog,
     /// Changes when land changes hands, so that borders are drawn anew.
     pub border_changes: u32,
@@ -128,6 +130,7 @@ impl State {
             buildings: Arena::default(),
             objects: Objects::new(tiles),
             economy: Economy::new(tiles, &peoples),
+            war: War::default(),
             fog: Fog::new(tiles, &playing),
             border_changes: 0,
             trees: movable::tree_shapes(),
@@ -250,7 +253,7 @@ impl State {
         }
         for b in self.buildings.iter() {
             let is_there = self.buildings.get(b.id).is_some_and(|n| std::ptr::eq(b, n));
-            let is_sound = data::building(b.people, b.kind).is_some() && b.part.fits(b.kind);
+            let is_sound = data::building(b.people, b.kind).is_some() && b.part.fits(b.kind) && b.is_sound();
             if !is_there || !is_player(b.player) || !is_sound {
                 return Err("building");
             }
@@ -358,6 +361,7 @@ impl World<'_> {
                 Task::Fog => self.fog_turn(),
                 Task::Players if self.s.options.players_lose => self.players_turn(),
                 Task::Players => {}
+                Task::Arrow(arrow) => self.arrow_lands(arrow),
             }
         }
     }

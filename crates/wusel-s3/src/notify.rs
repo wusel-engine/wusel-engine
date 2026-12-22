@@ -20,6 +20,14 @@ pub enum Notice {
     MovableDied { player: u8, movable: MovableId, at: Pos },
     PlayerLost { player: u8 },
     Sound { sound: Sound, at: Pos },
+    /// Somebody or a tower of the player was hit by a soldier who stands at
+    /// `at`. Comes with every hit; it is up to the interface to say it only
+    /// now and then.
+    Attacked { player: u8, by: u8, at: Pos },
+    /// The tower was the player's and belongs to `by` now.
+    TowerConquered { building: BuildingId, player: u8, by: u8, at: Pos },
+    /// Only this team is left.
+    TeamWon { team: u8 },
 }
 
 /// Sounds that do not follow from an animation.

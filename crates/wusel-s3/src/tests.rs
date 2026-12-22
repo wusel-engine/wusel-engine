@@ -16,6 +16,8 @@ use crate::notify::Notice;
 use crate::player::Player;
 use crate::state::{LoadError, Options, State, World};
 
+mod war;
+
 const SIZE: i32 = 160;
 
 fn meadow(tile: impl Fn(Pos) -> Tile) -> State {
@@ -33,7 +35,7 @@ fn village() -> State {
 
 fn settle(w: &mut World<'_>, player: u8, p: Pos) -> BuildingId {
     let id = w.add_building(player, BuildingKind::Tower, p, true).expect("room for a tower");
-    tower::take_land(w, id);
+    tower::station(w, id, MovableKind::Swordsman1).expect("a place for a soldier");
     id
 }
 
@@ -201,7 +203,7 @@ fn a_house_is_built_and_settlers_come_out() {
 
 /// People who gave their beds back when they took up a profession.
 fn professions(s: &State) -> u32 {
-    s.movables.iter().filter(|m| m.kind != MovableKind::Bearer).count() as u32
+    s.movables.iter().filter(|m| m.kind != MovableKind::Bearer && !m.kind.is_soldier()).count() as u32
 }
 
 #[test]

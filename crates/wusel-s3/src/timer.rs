@@ -7,7 +7,7 @@
 //! Whose turn is it? Everything that does something now and then has an
 //! entry here. Entries of one slice are handled in the order they were made.
 
-use crate::arena::{BuildingId, MovableId, PartitionId};
+use crate::arena::{BuildingId, Key, MovableId, PartitionId};
 use serde::{Deserialize, Serialize};
 
 /// Length of one step of the simulation in milliseconds.
@@ -28,6 +28,8 @@ pub enum Task {
     Fog,
     /// Who has lost?
     Players,
+    /// An arrow reaches its target.
+    Arrow(Key),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

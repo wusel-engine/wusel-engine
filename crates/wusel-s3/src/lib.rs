@@ -188,6 +188,7 @@ pub mod ground;
 pub mod kinds;
 pub mod land;
 pub mod load;
+pub mod magic;
 pub mod movable;
 pub mod notify;
 pub mod objects;
@@ -198,6 +199,7 @@ pub mod rng;
 pub mod search;
 pub mod state;
 pub mod timer;
+pub mod war;
 
 #[cfg(test)]
 mod tests;

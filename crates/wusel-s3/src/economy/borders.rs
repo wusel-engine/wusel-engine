@@ -105,7 +105,6 @@ impl World<'_> {
 
     /// The tower was conquered. The building must belong to the new player
     /// already, or it is destroyed like everything else of the loser here.
-    #[allow(dead_code)] // used by the towers in part 2b
     pub(crate) fn hand_over_tower(&mut self, at: Pos, player: u8) {
         let Some(tower) = self.take_down(at) else { return };
         let ground: BTreeSet<Pos> = tower.ground.iter().copied().collect();

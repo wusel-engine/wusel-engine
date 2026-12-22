@@ -91,7 +91,6 @@ impl World<'_> {
     }
 
     /// A barrack has a weapon and wants somebody to take it. `at` is its door.
-    #[allow(dead_code)] // used by the barrack in part 2b
     pub(crate) fn call_soldier(&mut self, barrack: BuildingId, at: Pos) {
         if let Some(p) = self.partition_mut(at) {
             p.soldier_calls.push_back(SoldierCall { barrack, at });

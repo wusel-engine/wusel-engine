@@ -9,7 +9,7 @@
 
 use crate::arena::{Key, Things};
 use crate::economy::goods::OfferPriority;
-use crate::geo::{Pos, rings};
+use crate::geo::{Dir, Pos, rings};
 use crate::kinds::{Good, Landscape, MAX_RESOURCE, Resource, STACK_SIZE};
 use crate::state::World;
 use crate::timer::Task;
@@ -48,6 +48,8 @@ pub enum Effect {
     Ghost,
     Smoke,
     SmokeWithFire,
+    /// An arrow that hit nobody sticks in the ground.
+    Arrow(Dir),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

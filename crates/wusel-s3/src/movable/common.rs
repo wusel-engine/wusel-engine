@@ -229,6 +229,9 @@ fn clear_way(w: W, id: MovableId) -> Status {
 
 /// Goes one step to the side if the way can go on from there.
 fn walk_around(w: W, id: MovableId) {
+    if super::soldier::dodge(w, id) {
+        return;
+    }
     let m = me(w, id);
     let Some(after_next) = m.path.as_ref().and_then(|p| p.ahead(1)) else { return };
     let who = m.walker();
@@ -347,7 +350,7 @@ pub fn step_to(dir: Dir) -> Node {
 }
 
 /// One step in a direction if the walker may go there and nobody is there.
-fn step_if_open(dir: impl Fn(&World, MovableId) -> Dir + Send + Sync + 'static) -> Node {
+pub(super) fn step_if_open(dir: impl Fn(&World, MovableId) -> Dir + Send + Sync + 'static) -> Node {
     seq(vec![
         test(move |w, id| {
             let to = me(w, id).pos.step(dir(w, id));
@@ -472,6 +475,9 @@ pub fn idle_with(rest: Node) -> Node {
 
 /// Whether it is too crowded here, and where to go then.
 fn drift(w: W, id: MovableId) -> bool {
+    if super::units::stands(me(w, id)) {
+        return false;
+    }
     let (dx, dy) = w.away_from_crowd(me(w, id).pos);
     let turn = w.s.rng.range(-2, 2);
     let m = me_mut(w, id);
