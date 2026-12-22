@@ -2,9 +2,8 @@
 
 ## Settlers.ts — MIT License
 
-Parts of `crates/wusel-formats` (ARA stream cipher, map checksum, LZ+Huffman
-decompressor, map container, graphics file and `.lib` archive layouts) are ported from
-Settlers.ts by Thomas Zeugner, https://github.com/tomsoftware/Settlers.ts
+Parts of `crates/wusel-formats` (ARA stream cipher, map checksum, map container,
+graphics file and `.lib` archive layouts) are ported from Settlers.ts by Thomas Zeugner, https://github.com/tomsoftware/Settlers.ts
 
     MIT License
 

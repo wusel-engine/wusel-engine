@@ -1,0 +1,12 @@
+[package]
+name = "wusel-lzhl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Reads and writes the compressed chunks of Settlers IV maps and savegames"
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+wusel-formats = { path = "../wusel-formats" }

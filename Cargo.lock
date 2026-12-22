@@ -4391,6 +4391,7 @@ dependencies = [
  "roxmltree",
  "thiserror 2.0.21",
  "winreg",
+ "wusel-lzhl",
 ]
 
 [[package]]
@@ -4435,6 +4436,14 @@ dependencies = [
  "png",
  "pollster",
  "wgpu",
+]
+
+[[package]]
+name = "wusel-lzhl"
+version = "0.3.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "wusel-formats",
 ]
 
 [[package]]
