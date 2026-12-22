@@ -272,7 +272,7 @@ impl Session {
             Session::Local { .. } | Session::Replay(_) => crate::options::set_session_rules(None),
             Session::Host(h) => {
                 if h.options.is_none() {
-                    h.set_options(crate::options::session_rules());
+                    h.set_options(crate::options::session_rules(&h.game));
                 }
                 crate::options::set_session_rules(h.options.as_deref());
             }

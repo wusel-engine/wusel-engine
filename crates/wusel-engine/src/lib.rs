@@ -670,6 +670,7 @@ fn other_match(args: &Args) -> Result<Option<session::Session>> {
         false => std::time::UNIX_EPOCH.elapsed().map_or(1, |d| d.as_nanos() as u64),
     };
     let me = setup.players().first().copied().unwrap_or(1);
+    setup.options = options::rules(&[game]);
     let game = setup.begin(&map, Some(&args.map), &Default::default(), seed).map_err(text)?;
     Ok(Some(session::Session::local(game, me)))
 }

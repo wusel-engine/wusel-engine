@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Presets: a value for every option, changed numbers of buildings and units,
+//! a name.
+
+use crate::text::Kept;
+use crate::{Changes, Game, OPTIONS, Opt, Scope};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The built-in presets, by the name files know them by.
+pub const BUILTIN: [&str; 3] = ["vanilla", "vanilla-plus", "recommended"];
+pub const VANILLA: usize = 0;
+pub const VANILLA_PLUS: usize = 1;
+pub const RECOMMENDED: usize = 2;
+/// The preset of a new installation.
+pub const DEFAULT: &str = BUILTIN[RECOMMENDED];
+
+/// Characters of a preset's name and of its author's.
+const NAME: usize = 32;
+/// Characters of a description.
+const DESCRIPTION: usize = 500;
+
+/// A preset: built in (`custom` false) or the player's own.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Preset {
+    /// Its name as a file, or of a built-in one.
+    pub id: String,
+    /// The player's name for it; empty for built-in ones (the client has their
+    /// names in every language).
+    pub name: String,
+    pub description: String,
+    /// Only if somebody wants to be named: it goes along when the preset is
+    /// shared.
+    pub author: String,
+    pub custom: bool,
+    /// The built-in preset it was made from (a number of [`BUILTIN`]).
+    pub base: usize,
+    /// By key. What is not there is as in `base`.
+    pub values: BTreeMap<String, i32>,
+    /// By the name of the game, so that those of unknown games stay.
+    pub(crate) numbers: BTreeMap<String, Changes>,
+    /// What this version could not read, to write it again.
+    pub(crate) kept: Kept,
+}
+
+/// Something that differs between two presets.
+#[derive(Clone, Copy)]
+pub enum Difference<'a> {
+    Option { option: &'static Opt, here: i32, there: i32 },
+    /// A number of a building or unit, by the names of the game and the number;
+    /// `None`: the original.
+    Number { game: &'a str, name: &'a str, here: Option<i32>, there: Option<i32> },
+}
+
+static NO_CHANGES: Changes = Changes(BTreeMap::new());
+
+impl Preset {
+    pub fn builtin(i: usize) -> Preset {
+        let i = i.min(RECOMMENDED);
+        Preset { id: BUILTIN[i].into(), custom: false, ..Preset::own("", i) }
+    }
+
+    pub fn by_id(id: &str) -> Option<Preset> {
+        BUILTIN.iter().position(|b| *b == id).map(Preset::builtin)
+    }
+
+    /// A new one that begins like a built-in one. [`crate::Store::add`] gives it
+    /// its file.
+    pub fn own(name: &str, base: usize) -> Preset {
+        Preset {
+            id: String::new(),
+            name: clean_name(name),
+            description: String::new(),
+            author: String::new(),
+            custom: true,
+            base: base.min(RECOMMENDED),
+            values: BTreeMap::new(),
+            numbers: BTreeMap::new(),
+            kept: Kept::default(),
+        }
+    }
+
+    /// The value of an option ([`Scope::Global`] ones are not in presets).
+    pub fn value(&self, o: &Opt) -> i32 {
+        match self.values.get(o.key) {
+            Some(&v) if self.custom => o.clean(v),
+            _ => o.presets[self.base.min(RECOMMENDED)],
+        }
+    }
+
+    pub fn set(&mut self, o: &Opt, v: i32) {
+        if o.in_presets() {
+            self.values.insert(o.key.into(), o.clean(v));
+            self.kept.values.remove(o.key);
+        }
+    }
+
+    /// The changed numbers of buildings and units of a game, for the beginning
+    /// of a match.
+    pub fn numbers(&self, game: Game) -> &Changes {
+        self.numbers.get(game.name()).filter(|_| self.custom).unwrap_or(&NO_CHANGES)
+    }
+
+    pub fn set_numbers(&mut self, game: Game, changes: Changes) {
+        if changes.is_empty() {
+            self.numbers.remove(game.name());
+        } else {
+            self.numbers.insert(game.name().into(), changes);
+        }
+    }
+
+    /// The options every player of a match shares, for a match of these games:
+    /// what a host sends and the rules begin with.
+    pub fn rules(&self, games: &[Game]) -> Vec<(String, i32)> {
+        rules_for(games).map(|o| (o.key.into(), self.value(o))).collect()
+    }
+
+    /// Everything that is not the same in `other`, options first.
+    pub fn differences<'a>(&'a self, other: &'a Preset) -> Vec<Difference<'a>> {
+        let mut all: Vec<Difference> = OPTIONS
+            .iter()
+            .filter(|o| o.in_presets() && self.value(o) != other.value(o))
+            .map(|option| Difference::Option { option, here: self.value(option), there: other.value(option) })
+            .collect();
+        for game in self.numbers.keys().chain(other.numbers.keys()).collect::<BTreeSet<_>>() {
+            let of = |p: &'a Preset| p.numbers.get(game).unwrap_or(&NO_CHANGES);
+            let (a, b) = (of(self), of(other));
+            for name in a.0.keys().chain(b.0.keys()).collect::<BTreeSet<_>>() {
+                let (here, there) = (a.0.get(name).copied(), b.0.get(name).copied());
+                if here != there {
+                    all.push(Difference::Number { game, name, here, there });
+                }
+            }
+        }
+        all
+    }
+
+    /// Is a match of these games the same with the rules of `other`? With a
+    /// built-in one: "is this still Vanilla+?"
+    pub fn has_rules_of(&self, other: &Preset, games: &[Game]) -> bool {
+        rules_for(games).all(|o| self.value(o) == other.value(o)) && games.iter().all(|&g| self.numbers(g) == other.numbers(g))
+    }
+}
+
+fn rules_for(games: &[Game]) -> impl Iterator<Item = &'static Opt> {
+    OPTIONS.iter().filter(move |o| o.scope == Scope::Rule && o.fits(games))
+}
+
+/// A preset's name as typed: printable, not too long.
+pub fn clean_name(s: &str) -> String {
+    cut(s.chars().filter(|c| !c.is_control()), NAME)
+}
+
+/// The same for a description, which may have several lines.
+pub fn clean_description(s: &str) -> String {
+    cut(s.chars().filter(|c| *c == '\n' || !c.is_control()), DESCRIPTION)
+}
+
+fn cut(chars: impl Iterator<Item = char>, most: usize) -> String {
+    chars.take(most).collect::<String>().trim().to_string()
+}

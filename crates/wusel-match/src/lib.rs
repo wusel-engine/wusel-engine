@@ -12,6 +12,7 @@
 
 pub mod ai;
 pub mod files;
+pub mod options;
 pub mod setup;
 
 use ai::Computer;
