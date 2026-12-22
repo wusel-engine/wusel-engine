@@ -1,0 +1,242 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The maps of the original game. `WUSEL_DATA_S2` names the folder of the game; without it
+//! these tests do nothing.
+
+use std::path::{Path, PathBuf};
+use wusel_formats_s2::Map;
+use wusel_formats_s2::map::Layer;
+use wusel_s2::State;
+use wusel_s2::commands::Command;
+use wusel_s2::data::{BuildingType, Job, Nation, Quality};
+use wusel_s2::geometry::{Dir, Pt};
+use wusel_s2::object::{Blocking, Kind};
+use wusel_s2::opening::build_near_headquarters;
+use wusel_s2::settings::{Control, Exploration, PlayerSetup, Settings};
+
+fn root() -> Option<PathBuf> {
+    let root = std::env::var_os("WUSEL_DATA_S2").map(PathBuf::from);
+    if root.is_none() {
+        eprintln!("skipped: WUSEL_DATA_S2 is not set");
+    }
+    root
+}
+
+fn find_maps(folder: &Path, found: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(folder) else { return };
+    for path in entries.flatten().map(|e| e.path()) {
+        let map = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("swd") || e.eq_ignore_ascii_case("wld"));
+        if path.is_dir() {
+            find_maps(&path, found);
+        } else if map {
+            found.push(path);
+        }
+    }
+}
+
+/// All maps that can be read; every `of`th from `part` on, so that tests can share the work.
+fn maps(part: usize, of: usize) -> Vec<(String, Map)> {
+    let mut found = Vec::new();
+    if let Some(root) = root() {
+        find_maps(&root, &mut found);
+        assert!(!found.is_empty(), "no maps in {root:?}");
+    }
+    found.sort();
+    let share = found.into_iter().skip(part).step_by(of);
+    share.map(|path| (path.display().to_string(), Map::open(&path).expect("a map of the game"))).collect()
+}
+
+fn everybody(map: &Map) -> Vec<PlayerSetup> {
+    let nations = [Nation::Africans, Nation::Japanese, Nation::Romans, Nation::Vikings];
+    (0..map.start_positions().len()).map(|i| PlayerSetup::human(nations[i % 4])).collect()
+}
+
+#[track_caller]
+fn sound(state: &State, what: &str) {
+    let faults = state.check();
+    assert!(faults.is_empty(), "{what}, frame {}:\n{}", state.now(), faults.join("\n"));
+}
+
+/// Every map loads with all its players and runs for a while.
+fn all_load(part: usize) {
+    for (name, map) in maps(part, 3) {
+        let settings = Settings { seed: part as u64 + 1, exploration: Exploration::FogOfWarExplored, ..Default::default() };
+        let mut state = State::from_map(&map, &everybody(&map), settings).unwrap_or_else(|e| panic!("{name}: {e}"));
+        sound(&state, &name);
+        for player in 0..state.players.len() as u8 {
+            for typ in [BuildingType::Woodcutter, BuildingType::Quarry, BuildingType::Farm] {
+                build_near_headquarters(&mut state, player, typ);
+            }
+        }
+        for _ in 0..2000 {
+            state.step();
+        }
+        sound(&state, &name);
+    }
+}
+
+#[test]
+fn all_maps_load_1() {
+    all_load(0);
+}
+
+#[test]
+fn all_maps_load_2() {
+    all_load(1);
+}
+
+#[test]
+fn all_maps_load_3() {
+    all_load(2);
+}
+
+/// One map of the Gold Edition has its headers two bytes too late, over the first two heights.
+/// The reader takes two bytes away at the end of the heights instead, which moves all of them
+/// by two nodes; the later edition of the game has the file in order. This puts the headers
+/// where they belong.
+fn repaired(path: &str) -> Option<Map> {
+    const HEADERS: usize = 2342;
+    let mut data = std::fs::read(path).ok()?;
+    if data.get(HEADERS..HEADERS + 4)? != [0, 0, 0x11, 0x27] {
+        return None;
+    }
+    data.copy_within(HEADERS + 2..HEADERS + 28, HEADERS);
+    Map::parse(&data).ok()
+}
+
+/// The map files hold the building quality as the original editor worked it out. Ours is the
+/// same but for three known reasons, all of them taken over from Return to the Roots.
+#[test]
+fn quality_is_the_same_as_in_the_original() {
+    /// Water with rocks in it: the editor keeps buildings and flags away from it.
+    const REEF: u8 = 19;
+    /// A decoration that gets in the way in the editor only.
+    const ROCK: (u8, u8) = (0xC8, 0x2B);
+    let (mut nodes, mut other) = (0u32, 0u32);
+    for (name, map) in maps(0, 1) {
+        let map = repaired(&name).unwrap_or(map);
+        // Nobody plays, so the land is as it was in the editor.
+        let nobody = PlayerSetup { control: Control::Nobody, ..PlayerSetup::human(Nation::Romans) };
+        let state = State::from_map(&map, &[nobody], Settings::default()).unwrap();
+        let size = state.world.size();
+        let touches = |p: Pt, terrain: u8| {
+            let [w, nw, ne, ..] = size.neighbours(p);
+            let at = |p: Pt| map.terrains(p.x, p.y);
+            [at(p).0, at(p).1, at(w).1, at(nw).0, at(nw).1, at(ne).0].contains(&terrain)
+        };
+        let is_rock = |p: Pt| (map.at(Layer::ObjectType, p.x, p.y), map.at(Layer::ObjectIndex, p.x, p.y)) == ROCK;
+        for p in size.points() {
+            let original = match map.at(Layer::BuildingQuality, p.x, p.y) & 7 {
+                0 => Quality::Nothing,
+                1 => Quality::Flag,
+                2 => Quality::Hut,
+                3 => Quality::House,
+                4 => Quality::Castle,
+                _ => Quality::Mine,
+            };
+            let ours = match state.calc_quality(p) {
+                Quality::Harbor => Quality::Castle,
+                quality => quality,
+            };
+            nodes += 1;
+            if ours == original {
+                continue;
+            }
+            other += 1;
+            let around = size.neighbours(p);
+            let flag = around[Dir::SE as usize];
+            let beside_decoration = (original, ours) == (Quality::Castle, Quality::House)
+                && around[..3].iter().any(|&n| state.blocking(n) == Blocking::Single);
+            let near_reef = touches(p, REEF) || touches(flag, REEF);
+            let near_rock = is_rock(p) || is_rock(flag);
+            assert!(beside_decoration || near_reef || near_rock, "{name}: {p:?} is {ours:?}, was {original:?}");
+        }
+    }
+    println!("{other} of {nodes} nodes differ");
+    assert!(other * 500 <= nodes);
+}
+
+/// A scripted opening on the first map: the sites are supplied from the headquarters over
+/// roads, and two runs are the same to the last bit.
+#[test]
+fn an_opening_runs_twice_the_same() {
+    let Some(root) = root() else { return };
+    let map = Map::open(&wusel_formats_s2::resolve(&root, "DATA/MAPS/MISS200.WLD")).unwrap();
+    let order = [
+        BuildingType::Woodcutter,
+        BuildingType::Forester,
+        BuildingType::Sawmill,
+        BuildingType::Woodcutter,
+        BuildingType::Storehouse,
+    ];
+    let play = || {
+        let mut state = State::from_map(&map, &everybody(&map), Settings::default()).unwrap();
+        let sites = order.map(|typ| build_near_headquarters(&mut state, 0, typ).expect("room for a building"));
+        let mut hashes = Vec::new();
+        for frame in 1..=20_000 {
+            state.step();
+            if frame % 500 == 0 {
+                sound(&state, "the opening");
+                hashes.push(state.hash());
+            }
+            if frame == 12_000 {
+                // One building goes again, together with its flag and road.
+                let _ = state.command(0, &Command::DestroyBuilding { at: sites[3] });
+            }
+        }
+        for (typ, at) in order.into_iter().zip(sites).filter(|&(_, at)| at != sites[3]) {
+            let id = state.building_at(at).unwrap_or_else(|| panic!("{typ:?} was not finished"));
+            assert_eq!(state.building(id).typ, typ);
+            assert!(typ.is_warehouse() || state.building(id).has_worker(), "nobody works in the {typ:?}");
+        }
+        assert!(state.building_at(sites[3]).is_none());
+        (hashes, state)
+    };
+    let (first, state) = play();
+    let (second, _) = play();
+    assert_eq!(first, second);
+    let idle = |job| state.objects().filter(|(_, o)| matches!(&o.kind, Kind::Figure(f) if f.job == job)).count();
+    assert_eq!(idle(Job::Builder), 0, "the builders are home again");
+}
+
+/// Saving and loading in the middle does not change what comes.
+#[test]
+fn a_saved_match_goes_on_the_same() {
+    for (name, map) in maps(1, 12) {
+        let mut state = State::from_map(&map, &everybody(&map), Settings::default()).unwrap();
+        for player in 0..state.players.len() as u8 {
+            build_near_headquarters(&mut state, player, BuildingType::Sawmill);
+            build_near_headquarters(&mut state, player, BuildingType::Farm);
+        }
+        for round in 0..4 {
+            for _ in 0..777 {
+                state.step();
+            }
+            let saved = state.save().unwrap();
+            let mut loaded = State::load(&saved).unwrap();
+            assert_eq!(loaded.hash(), state.hash(), "{name}");
+            for _ in 0..500 {
+                state.step();
+                loaded.step();
+            }
+            assert_eq!(loaded.hash(), state.hash(), "{name}: round {round}");
+            state = loaded;
+        }
+    }
+}
+
+/// The start positions can be drawn by lot; everybody gets another one, none is lost.
+#[test]
+fn start_positions_can_be_mixed() {
+    for (name, map) in maps(2, 9) {
+        let play = |random_start| {
+            let settings = Settings { random_start, ..Settings::default() };
+            let state = State::from_map(&map, &everybody(&map), settings).unwrap();
+            state.players.iter().map(|p| p.hq.unwrap()).collect::<Vec<Pt>>()
+        };
+        let (mut fixed, mut mixed) = (play(false), play(true));
+        fixed.sort_by_key(|p| (p.y, p.x));
+        mixed.sort_by_key(|p| (p.y, p.x));
+        assert_eq!(fixed, mixed, "{name}");
+    }
+}

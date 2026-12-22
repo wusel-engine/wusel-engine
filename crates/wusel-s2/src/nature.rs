@@ -1,0 +1,467 @@
+// Copyright (C) 2005 - 2021 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! Things in nature that do not move: trees, granite, fields, decorations, fire.
+
+use crate::State;
+use crate::arena::ObjId;
+use crate::data::BuildingType;
+use crate::event::Timer;
+use crate::geometry::{Dir, Pt};
+use crate::ground::{Resource, ResourceKind};
+use crate::object::{Blocking, Kind};
+use serde::{Deserialize, Serialize};
+use wusel_formats_s2::content::MapPicture;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TreeState {
+    Grown,
+    /// Between two spurts of growth.
+    Waiting,
+    Growing,
+    /// Felled, but still standing.
+    AboutToFall,
+    Falling,
+    Fallen,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Tree {
+    /// 0 to 8; 3 to 5 are palms, pineapples and the like, which bring no animals.
+    pub kind: u8,
+    /// 3 is full size.
+    pub size: u8,
+    pub state: TreeState,
+    pub timer: Option<Timer>,
+    animals: Option<Timer>,
+}
+
+const TREE_WAIT: u32 = 835;
+const TREE_GROW: u32 = 15;
+const TREE_ANIMAL: u32 = 3;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Granite {
+    pub kind: u8,
+    /// 5 to 0; the last block goes with 0.
+    pub size: u8,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Crop {
+    Corn,
+    Grapes,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FieldState {
+    Waiting,
+    Growing,
+    Ripe,
+    Withering,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Field {
+    pub crop: Crop,
+    /// One of two looks.
+    pub kind: u8,
+    /// 3 is ripe.
+    pub size: u8,
+    pub state: FieldState,
+    pub timer: Option<Timer>,
+}
+
+const FIELD_WAIT: u32 = 1100;
+const FIELD_GROW: u32 = 16;
+
+/// How a decoration of the map looks, as numbered by the map file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Picture {
+    /// 0 for the pictures of the landscape, `n + 1` for `MIS<n>BOBS`.
+    pub archive: u8,
+    pub index: u16,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Decoration {
+    pub picture: Picture,
+    /// 0 is in nobody's way, 1 blocks the node, 2 also the three nodes to the upper left.
+    pub size: u8,
+}
+
+impl Decoration {
+    pub fn blocking(&self) -> Blocking {
+        if self.size == 0 { Blocking::None } else { Blocking::Single }
+    }
+}
+
+/// What a fading thing looks like.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Trace {
+    Stump,
+    CutCorn,
+    CutGrapes,
+    Sign,
+    /// What is left of a burned charcoal pile.
+    Ashes,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Fading {
+    pub trace: Trace,
+    /// In its last frames it fades out.
+    pub fading: bool,
+    pub timer: Option<Timer>,
+}
+
+const FADE: u32 = 30;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Skeleton {
+    /// Decayed to bones.
+    pub old: bool,
+    pub timer: Option<Timer>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Fire {
+    /// Of a large building (or a mine).
+    pub big: bool,
+    pub timer: Option<Timer>,
+}
+
+const FIRE_FRAMES: u32 = 3700;
+
+impl From<MapPicture> for Picture {
+    fn from(picture: MapPicture) -> Self {
+        match picture {
+            MapPicture::Map(index) => Self { archive: 0, index: index as u16 },
+            MapPicture::Mission { file, index } => Self { archive: file as u8 + 1, index: index as u16 },
+        }
+    }
+}
+
+impl State {
+    /// Creates something that stands on a node. The node must be empty.
+    pub(crate) fn place(&mut self, p: Pt, kind: Kind) -> ObjId {
+        debug_assert!(self.world.object(p).is_none());
+        let id = self.add(p, kind);
+        self.world.set_object(p, Some(id));
+        id
+    }
+
+    /// Takes something off its node (if it still stands there) without destroying it.
+    pub(crate) fn unplace(&mut self, id: ObjId) {
+        let p = self.pos(id);
+        if self.world.object(p) == Some(id) {
+            self.world.set_object(p, None);
+        }
+    }
+
+    /// The node and its neighbours.
+    pub(crate) fn update_quality_near(&mut self, p: Pt) {
+        self.update_quality(p);
+        for n in self.world.size().neighbours(p) {
+            self.update_quality(n);
+        }
+    }
+
+    // Trees
+
+    /// `size` 0 for a sapling, 3 for a grown tree.
+    pub fn plant_tree(&mut self, p: Pt, kind: u8, size: u8) -> ObjId {
+        let id = self.place(p, Kind::Tree(Tree { kind, size, state: TreeState::Grown, timer: None, animals: None }));
+        let mut timer = None;
+        if size == 0 {
+            timer = Some(self.events.add(id, TREE_WAIT, 0));
+        }
+        let chance = u32::from(self.settings.options.trees_per_animal);
+        let mut animals = None;
+        if !(3..=5).contains(&kind) && self.rng.rand(chance) == 0 {
+            animals = Some(self.next_tree_animal(id));
+        }
+        if let Some(tree) = self.tree_mut(id) {
+            if timer.is_some() {
+                tree.state = TreeState::Waiting;
+            }
+            tree.timer = timer;
+            tree.animals = animals;
+        }
+        id
+    }
+
+    fn next_tree_animal(&mut self, id: ObjId) -> Timer {
+        let wait = 6000 + self.rng.rand(2000);
+        self.events.add(id, wait, TREE_ANIMAL)
+    }
+
+    pub(crate) fn tree_mut(&mut self, id: ObjId) -> Option<&mut Tree> {
+        match &mut self.get_mut(id).kind {
+            Kind::Tree(tree) => Some(tree),
+            _ => None,
+        }
+    }
+
+    fn set_tree(&mut self, id: ObjId, state: TreeState, wait: u32) {
+        let timer = Some(self.events.add(id, wait, 0));
+        if let Some(tree) = self.tree_mut(id) {
+            tree.state = state;
+            tree.timer = timer;
+        }
+    }
+
+    pub(crate) fn tree_event(&mut self, id: ObjId, event: u32) {
+        let pos = self.pos(id);
+        if event == TREE_ANIMAL {
+            self.spawn_wild_animal(pos);
+            let next = self.next_tree_animal(id);
+            if let Some(tree) = self.tree_mut(id) {
+                tree.animals = Some(next);
+            }
+            return;
+        }
+        let Some(tree) = self.tree_mut(id) else { return };
+        tree.timer = None;
+        match tree.state {
+            TreeState::Grown => {}
+            TreeState::Waiting => self.set_tree(id, TreeState::Growing, TREE_GROW),
+            TreeState::Growing => {
+                tree.size += 1;
+                if tree.size == 3 {
+                    tree.state = TreeState::Grown;
+                } else {
+                    self.set_tree(id, TreeState::Waiting, TREE_WAIT);
+                }
+            }
+            TreeState::AboutToFall => self.set_tree(id, TreeState::Falling, 15),
+            TreeState::Falling => self.set_tree(id, TreeState::Fallen, 28),
+            TreeState::Fallen => {
+                self.events.kill.push_back(id);
+                self.world.set_object(pos, None);
+                // A headquarters may have been put next to the tree meanwhile; then its
+                // extension takes the place.
+                let hq = [Dir::E, Dir::SE, Dir::SW].iter().find_map(|&d| {
+                    let near = self.building_at(self.world.next(pos, d))?;
+                    (self.building(near).typ == BuildingType::Headquarters).then_some(near)
+                });
+                if let Some(hq) = hq {
+                    self.place(pos, Kind::Extension(hq));
+                } else {
+                    self.leave_trace(pos, Trace::Stump);
+                    self.update_quality_near(pos);
+                }
+            }
+        }
+    }
+
+    /// The woodcutter has done his work.
+    pub fn fell_tree(&mut self, id: ObjId) {
+        self.set_tree(id, TreeState::AboutToFall, 105);
+    }
+
+    /// The woodcutter was interrupted.
+    pub fn spare_tree(&mut self, id: ObjId) {
+        let Some(tree) = self.tree_mut(id) else { return };
+        if tree.state == TreeState::AboutToFall {
+            let mut timer = tree.timer.take();
+            self.events.remove(&mut timer);
+        }
+    }
+
+    // Granite
+
+    /// Breaks a block off; what to do with the last one is up to the caller.
+    pub fn hew_granite(&mut self, id: ObjId) {
+        if let Kind::Granite(granite) = &mut self.get_mut(id).kind {
+            granite.size = granite.size.saturating_sub(1);
+        }
+    }
+
+    // Fields
+
+    pub fn sow_field(&mut self, p: Pt, crop: Crop) -> ObjId {
+        let kind = self.rng.rand(2) as u8;
+        let id = self.place(p, Kind::Field(Field { crop, kind, size: 0, state: FieldState::Waiting, timer: None }));
+        self.set_field(id, FieldState::Waiting, FIELD_WAIT);
+        id
+    }
+
+    fn field_mut(&mut self, id: ObjId) -> Option<&mut Field> {
+        match &mut self.get_mut(id).kind {
+            Kind::Field(field) => Some(field),
+            _ => None,
+        }
+    }
+
+    fn set_field(&mut self, id: ObjId, state: FieldState, wait: u32) {
+        let timer = Some(self.events.add(id, wait, 0));
+        if let Some(field) = self.field_mut(id) {
+            field.state = state;
+            field.timer = timer;
+        }
+    }
+
+    fn field_is_ripe(&mut self, id: ObjId) {
+        let wait = 3000 + self.rng.rand(1000);
+        self.set_field(id, FieldState::Ripe, wait);
+    }
+
+    pub(crate) fn field_event(&mut self, id: ObjId) {
+        let Some(field) = self.field_mut(id) else { return };
+        field.timer = None;
+        match field.state {
+            FieldState::Waiting => self.set_field(id, FieldState::Growing, FIELD_GROW),
+            FieldState::Growing => {
+                field.size += 1;
+                if field.size == 3 {
+                    self.field_is_ripe(id);
+                } else {
+                    self.set_field(id, FieldState::Waiting, FIELD_WAIT);
+                }
+            }
+            FieldState::Ripe => self.set_field(id, FieldState::Withering, 20),
+            FieldState::Withering => {
+                self.unplace(id);
+                self.events.kill.push_back(id);
+            }
+        }
+    }
+
+    /// While somebody works on it a field does not wither.
+    pub fn begin_harvest(&mut self, id: ObjId) {
+        let Some(field) = self.field_mut(id) else { return };
+        field.state = FieldState::Ripe;
+        let mut timer = field.timer.take();
+        self.events.remove(&mut timer);
+    }
+
+    pub fn abort_harvest(&mut self, id: ObjId) {
+        self.field_is_ripe(id);
+    }
+
+    // Things that fade away
+
+    pub(crate) fn leave_trace(&mut self, p: Pt, trace: Trace) -> ObjId {
+        self.fading(p, trace, 4000, 1000, None)
+    }
+
+    /// A geologist puts up a sign.
+    pub fn put_sign(&mut self, p: Pt, resource: Resource) -> ObjId {
+        let life = 8500 * u32::from(self.settings.options.sign_durability);
+        let found = if resource.amount == 0 { Resource::NOTHING } else { resource };
+        debug_assert!(found.kind != ResourceKind::Fish);
+        self.fading(p, Trace::Sign, life, 500, Some(found))
+    }
+
+    fn fading(&mut self, p: Pt, trace: Trace, life: u32, more: u32, sign: Option<Resource>) -> ObjId {
+        let wait = life + self.rng.rand(more);
+        let thing = Fading { trace, fading: false, timer: None };
+        let id = self.place(p, match sign {
+            Some(resource) => Kind::Sign(thing, resource),
+            None => Kind::Fading(thing),
+        });
+        let timer = Some(self.events.add(id, wait, 0));
+        self.set_fading_timer(id, false, timer);
+        id
+    }
+
+    fn set_fading_timer(&mut self, id: ObjId, fading: bool, timer: Option<Timer>) {
+        if let Kind::Fading(thing) | Kind::Sign(thing, _) = &mut self.get_mut(id).kind {
+            thing.fading = fading;
+            thing.timer = timer;
+        }
+    }
+
+    pub(crate) fn fading_event(&mut self, id: ObjId) {
+        let (Kind::Fading(thing) | Kind::Sign(thing, _)) = &self.get(id).kind else { return };
+        if thing.fading {
+            self.set_fading_timer(id, true, None);
+            self.unplace(id);
+            self.events.kill.push_back(id);
+        } else {
+            let timer = Some(self.events.add(id, FADE, 1));
+            self.set_fading_timer(id, true, timer);
+        }
+    }
+
+    pub(crate) fn leave_skeleton(&mut self, p: Pt) -> ObjId {
+        let id = self.place(p, Kind::Skeleton(Skeleton { old: false, timer: None }));
+        let wait = 15_000 + self.rng.rand(10_000);
+        self.set_skeleton(id, false, wait);
+        id
+    }
+
+    fn set_skeleton(&mut self, id: ObjId, old: bool, wait: u32) {
+        let timer = Some(self.events.add(id, wait, 0));
+        if let Kind::Skeleton(skeleton) = &mut self.get_mut(id).kind {
+            *skeleton = Skeleton { old, timer };
+        }
+    }
+
+    pub(crate) fn skeleton_event(&mut self, id: ObjId) {
+        let Kind::Skeleton(skeleton) = &mut self.get_mut(id).kind else { return };
+        skeleton.timer = None;
+        if skeleton.old {
+            self.unplace(id);
+            self.events.kill.push_back(id);
+        } else {
+            let wait = 10_000 + self.rng.rand(10_000);
+            self.set_skeleton(id, true, wait);
+        }
+    }
+
+    pub(crate) fn start_fire(&mut self, p: Pt, big: bool) -> ObjId {
+        let id = self.place(p, Kind::Fire(Fire { big, timer: None }));
+        let burn = FIRE_FRAMES * u32::from(self.settings.options.burn_percent) / 100;
+        let timer = Some(self.events.add(id, burn.max(1), 0));
+        if let Kind::Fire(fire) = &mut self.get_mut(id).kind {
+            fire.timer = timer;
+        }
+        id
+    }
+
+    pub(crate) fn fire_event(&mut self, id: ObjId) {
+        if let Kind::Fire(fire) = &mut self.get_mut(id).kind {
+            fire.timer = None;
+        }
+        self.unplace(id);
+        self.events.kill.push_back(id);
+    }
+
+    /// The end of anything in this file (called by [`State::destroy`]).
+    pub(crate) fn end_nature(&mut self, id: ObjId) {
+        let pos = self.pos(id);
+        let mut timers = [None, None];
+        let mut free_ground = false;
+        match &mut self.get_mut(id).kind {
+            Kind::Tree(t) => timers = [t.timer.take(), t.animals.take()],
+            Kind::Field(f) => {
+                timers[0] = f.timer.take();
+                free_ground = true;
+            }
+            Kind::Fading(f) | Kind::Sign(f, _) => timers[0] = f.timer.take(),
+            Kind::Skeleton(s) => timers[0] = s.timer.take(),
+            Kind::Fire(f) => {
+                timers[0] = f.timer.take();
+                free_ground = true;
+            }
+            Kind::Decoration(d) if d.size == 2 => {
+                for dir in [Dir::W, Dir::NW, Dir::NE] {
+                    self.destroy_at(self.world.next(pos, dir));
+                }
+            }
+            _ => {}
+        }
+        for timer in &mut timers {
+            self.events.remove(timer);
+        }
+        self.unplace(id);
+        if free_ground {
+            self.update_quality_near(pos);
+        }
+    }
+}

@@ -1,0 +1,303 @@
+// Copyright (C) 2005 - 2021 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! Roads between flags, and the short piece from a flag to its building.
+//!
+//! A road knows its two ends, its way and its carriers. The flags know their roads by
+//! direction ([`RoadNode::routes`](crate::object::RoadNode)), the map knows how each piece
+//! looks.
+
+use crate::State;
+use crate::arena::ObjId;
+use crate::figures::carrier::{CarrierKind, CarrierState};
+use crate::geometry::{Dir, Pt};
+use crate::object::Kind;
+use crate::world::RoadLook;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum RoadKind {
+    Normal,
+    /// Busy enough for a donkey.
+    Donkey,
+    /// Over water, with a boat.
+    Water,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Road {
+    pub kind: RoadKind,
+    /// Start and end. The end is a building for the piece in front of a door, otherwise
+    /// both are flags.
+    pub ends: [ObjId; 2],
+    /// From the first end to the second.
+    pub route: Vec<Dir>,
+    /// A person (or a boat) and a donkey.
+    pub carriers: [Option<ObjId>; 2],
+}
+
+impl Road {
+    pub fn len(&self) -> usize {
+        self.route.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.route.is_empty()
+    }
+
+    /// Direction of step `i`, counted from the second end when `back`.
+    pub fn step(&self, back: bool, i: usize) -> Dir {
+        if back { self.route[self.route.len() - 1 - i].opposite() } else { self.route[i] }
+    }
+
+    /// The direction in which the road leaves an end.
+    pub fn dir_at(&self, second_end: bool) -> Dir {
+        self.step(second_end, 0)
+    }
+}
+
+impl State {
+    /// Creates the road between two nodes. The pieces on the map are set by the caller.
+    pub(crate) fn new_road(&mut self, kind: RoadKind, ends: [ObjId; 2], route: Vec<Dir>) -> ObjId {
+        let (first, last) = (route[0], route[route.len() - 1]);
+        let pos = self.pos(ends[0]);
+        let id = self.add(pos, Kind::Road(Box::new(Road { kind, ends, route, carriers: [None; 2] })));
+        self.node_mut(ends[0]).routes[first as usize] = Some(id);
+        self.node_mut(ends[1]).routes[last.opposite() as usize] = Some(id);
+        id
+    }
+
+    /// Follows a road from a node on it to its flag; answers with the direction from the
+    /// flag back. With several roads the first direction counts.
+    pub fn road_flag(&self, mut p: Pt, mut came_from: Option<Dir>) -> Option<(ObjId, Dir)> {
+        // A road cannot be longer than the map has nodes; this ends broken rings.
+        for _ in 0..self.world.size().count() {
+            let dir = Dir::ALL
+                .into_iter()
+                .find(|&d| Some(d) != came_from && self.world.road(p, d) != RoadLook::None)?;
+            p = self.world.next(p, dir);
+            if let Some(flag) = self.flag_at(p) {
+                return Some((flag, dir.opposite()));
+            }
+            came_from = Some(dir.opposite());
+        }
+        None
+    }
+
+    /// Tears down the road that starts at a node in a direction.
+    pub(crate) fn destroy_road_from(&mut self, node: ObjId, dir: Dir) {
+        let Some(id) = self.node(node).routes[dir as usize] else { return };
+        let road = self.road(id);
+        let ends = road.ends;
+        let mut p = self.pos(ends[0]);
+        for step in road.route.clone() {
+            self.world.set_road(p, step, RoadLook::None);
+            self.update_quality_for_road(p);
+            p = self.world.next(p, step);
+        }
+        for end in ends {
+            for route in &mut self.node_mut(end).routes {
+                if *route == Some(id) {
+                    *route = None;
+                }
+            }
+        }
+        self.destroy(id);
+        let player = self.node(node).player;
+        self.road_destroyed(player);
+    }
+
+    pub(crate) fn destroy_all_roads(&mut self, node: ObjId) {
+        for dir in Dir::ALL {
+            self.destroy_road_from(node, dir);
+        }
+    }
+
+    /// Called by [`State::destroy`]: sends everybody away who used the road.
+    pub(crate) fn end_road(&mut self, id: ObjId) {
+        let road = self.road(id);
+        let (ends, route, carriers) = (road.ends, road.route.clone(), road.carriers);
+        if self.is_flag(ends[1]) {
+            let player = self.node(ends[0]).player;
+            self.delete_road(player, id);
+        }
+        for carrier in carriers.into_iter().flatten() {
+            self.carrier_lost_road(carrier);
+        }
+        let mut p = self.pos(ends[0]);
+        for i in 0..=route.len() {
+            for figure in self.world.figures(p).to_vec() {
+                if self.is_figure_on_road(figure, id) {
+                    self.abrogate(figure);
+                    self.start_wandering(figure, None);
+                }
+            }
+            self.node_available(p);
+            if let Some(&dir) = route.get(i) {
+                p = self.world.next(p, dir);
+            }
+        }
+        self.road_mut(id).route.clear();
+    }
+
+    fn is_figure_on_road(&self, figure: ObjId, road: ObjId) -> bool {
+        matches!(self.obj(figure).map(|o| &o.kind), Some(Kind::Figure(f)) if f.road == Some(road))
+    }
+
+    /// Puts a flag into a road: the first part keeps its id, the second one becomes a new
+    /// road.
+    pub(crate) fn split_road(&mut self, id: ObjId, flag: ObjId) {
+        let at = self.pos(flag);
+        let road = self.road(id);
+        let (kind, [first, last], old_route) = (road.kind, road.ends, road.route.clone());
+        let mut length = 0;
+        let mut p = self.pos(first);
+        while length < old_route.len() && p != at {
+            p = self.world.next(p, old_route[length]);
+            length += 1;
+        }
+        debug_assert!(length > 0 && length < old_route.len());
+
+        // The ends take over the new road when it is created.
+        let second = self.new_road(kind, [flag, last], old_route[length..].to_vec());
+        if kind == RoadKind::Donkey {
+            self.enlarge_flag(flag);
+        }
+        let road = self.road_mut(id);
+        road.route.truncate(length);
+        road.ends[1] = flag;
+        let back = road.dir_at(true);
+        self.node_mut(flag).routes[back as usize] = Some(id);
+
+        // People on the second part.
+        let mut p = self.pos(first);
+        for i in 0..=old_route.len() {
+            for figure in self.world.figures(p).to_vec() {
+                if self.is_figure_on_road(figure, id) {
+                    self.correct_split(figure, second);
+                }
+            }
+            if let Some(&dir) = old_route.get(i) {
+                p = self.world.next(p, dir);
+            }
+        }
+        let player = self.node(first).player;
+        self.add_road(player, second);
+        for i in 0..2 {
+            match self.road(id).carriers[i] {
+                Some(carrier) => self.carrier_road_split(carrier, id, second),
+                None if i == 0 => self.find_carrier_for_road(second),
+                None => {}
+            }
+        }
+    }
+
+    /// Is there something to carry at an end of the road? `at_once` is set when the carrier
+    /// stands at the flag already.
+    pub(crate) fn are_ware_jobs(&self, id: ObjId, second_end: bool, kind: CarrierKind, at_once: bool) -> bool {
+        let road = self.road(id);
+        let jobs = self.wares_for_road(road.ends[usize::from(second_end)], road.dir_at(second_end));
+        if jobs == 1
+            && !at_once
+            && let [Some(person), Some(donkey)] = road.carriers
+        {
+            // Leave a single ware to the other carrier if he is on his way there anyway.
+            let other = if kind == CarrierKind::Donkey { person } else { donkey };
+            match self.carrier_state(other) {
+                CarrierState::Fetch | CarrierState::Carry | CarrierState::WaitForSpace | CarrierState::ComeBack => {
+                    if self.fig(other).road_back != second_end {
+                        return false;
+                    }
+                }
+                CarrierState::CarryToBuilding | CarrierState::LeaveBuilding => {
+                    // The entrance he is on starts at the flag of one of our ends.
+                    let entrance = self.fig(other).road.map(|r| self.road(r).ends[0]);
+                    if entrance == Some(road.ends[usize::from(second_end)]) {
+                        return false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        jobs > 0
+    }
+
+    /// A ware at `from` wants to be carried along this road.
+    pub(crate) fn add_ware_job(&mut self, id: ObjId, from: ObjId) {
+        let road = self.road(id);
+        let (end, short) = (road.ends[1], road.route.len() == 1);
+        if short {
+            if self.is_warehouse(end) {
+                self.fetch_ware(end);
+            } else {
+                debug_assert!(self.is_flag(end), "a ware waits in front of a building nobody comes out of");
+            }
+        }
+        let first = self.rng.rand(2) as usize;
+        for i in 0..2 {
+            if let Some(carrier) = self.road(id).carriers[(i + first) % 2]
+                && self.carrier_add_ware_job(carrier, from)
+            {
+                break;
+            }
+        }
+    }
+
+    pub(crate) fn ware_job_removed(&mut self, id: ObjId, except: Option<ObjId>) {
+        for carrier in self.road(id).carriers.into_iter().flatten() {
+            if Some(carrier) != except {
+                self.carrier_remove_ware_job(carrier);
+            }
+        }
+    }
+
+    /// Makes a donkey road.
+    pub(crate) fn upgrade_road(&mut self, id: ObjId) {
+        let road = self.road_mut(id);
+        if road.kind != RoadKind::Normal {
+            return;
+        }
+        road.kind = RoadKind::Donkey;
+        let (ends, route) = (road.ends, road.route.clone());
+        let mut p = self.pos(ends[0]);
+        for dir in route {
+            self.world.set_road(p, dir, RoadLook::Donkey);
+            p = self.world.next(p, dir);
+        }
+        self.enlarge_flag(ends[0]);
+        self.enlarge_flag(ends[1]);
+        self.try_get_donkey(id);
+    }
+
+    pub fn road_needs_donkey(&self, id: ObjId) -> bool {
+        let road = self.road(id);
+        road.kind == RoadKind::Donkey && road.carriers[0].is_some() && road.carriers[1].is_none()
+    }
+
+    pub(crate) fn try_get_donkey(&mut self, id: ObjId) {
+        if self.road_needs_donkey(id) {
+            let donkey = self.order_donkey(id);
+            self.road_mut(id).carriers[1] = donkey;
+        }
+    }
+
+    /// A carrier gives up his work.
+    pub(crate) fn carrier_quits_road(&mut self, id: ObjId, kind: CarrierKind) {
+        if kind == CarrierKind::Donkey {
+            self.road_mut(id).carriers[1] = None;
+            let donkey = self.order_donkey(id);
+            self.road_mut(id).carriers[1] = donkey;
+        } else {
+            self.road_mut(id).carriers[0] = None;
+            self.find_carrier_for_road(id);
+        }
+    }
+
+    pub fn other_end(&self, id: ObjId, node: ObjId) -> ObjId {
+        let ends = self.road(id).ends;
+        if ends[1] == node { ends[0] } else { ends[1] }
+    }
+}

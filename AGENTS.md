@@ -15,6 +15,7 @@ game from the player's own installation.
 | `crates/wusel-formats-hd` | Reads the community HD graphics some players have in their Settlers IV installation (`Plugins/HDPatch`): data files only, nothing of them is ever copied or shipped. Not drawn yet. `hd-inspect` lists and checks them |
 | `crates/wusel-formats-wl` | Reads the data files of Widelands (tribes, world, add-ons, maps, pictures) with an evaluator for the part of Lua they use. The tests that need the original files take them from `WUSEL_DATA_WL` (its `data` folder). `wl-inspect` shows what is in them |
 | `crates/wusel-game` | The simulation: deterministic, no rendering |
+| `crates/wusel-s2` | The rules of Settlers II, ported from Return to the Roots: one serializable `State`, stepped by game frames. `s2-sim` runs maps without a window |
 | `crates/wusel-script` | The map scripts' Lua dialect |
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |

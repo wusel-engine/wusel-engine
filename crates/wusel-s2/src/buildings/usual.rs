@@ -1,0 +1,316 @@
+// Copyright (C) 2005 - 2021 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! Buildings with one worker: goods in store, orders for more, productivity.
+
+use super::What;
+use crate::State;
+use crate::arena::ObjId;
+use crate::data::{BuildingType, Good};
+use crate::event::Timer;
+use crate::notes::Message;
+use serde::{Deserialize, Serialize};
+
+const ORDER: u32 = 0;
+const PRODUCTIVITY: u32 = 1;
+const ORDER_WAIT: u32 = 210;
+/// Length of a period for the productivity; the average goes over this one and those before.
+const PERIOD: u32 = 400;
+const PERIODS: usize = 6;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Usual {
+    /// Also while he is on his way, see [`Building::has_worker`](super::Building::has_worker).
+    pub worker: Option<ObjId>,
+    /// The worker has arrived.
+    pub(crate) occupied: bool,
+    /// Production is switched off.
+    pub stopped: bool,
+    /// Somebody is at work inside: smoke, noise, turning wheels.
+    pub working: bool,
+    /// Goods in store, in the order of `info().goods`.
+    pub goods: [u8; 3],
+    ordered: [Vec<ObjId>; 3],
+    /// The good that is looked for next.
+    next_order: usize,
+    /// Percent.
+    pub productivity: u16,
+    last: [u16; PERIODS],
+    /// Frames without work in this period, and since when there is none.
+    idle: u32,
+    idle_since: Option<u32>,
+    order_timer: Option<Timer>,
+    productivity_timer: Option<Timer>,
+    /// Nothing left to dig, fish or hew here.
+    pub exhausted: bool,
+}
+
+impl State {
+    #[track_caller]
+    pub fn usual(&self, id: ObjId) -> &Usual {
+        match &self.building(id).what {
+            What::Usual(usual) => usual,
+            _ => panic!("{id:?} is a warehouse or a military building"),
+        }
+    }
+
+    #[track_caller]
+    pub(crate) fn usual_mut(&mut self, id: ObjId) -> &mut Usual {
+        match &mut self.building_mut(id).what {
+            What::Usual(usual) => usual,
+            _ => panic!("{id:?} is a warehouse or a military building"),
+        }
+    }
+
+    fn uses(&self, id: ObjId) -> &'static [Good] {
+        self.building(id).typ.info().goods
+    }
+
+    /// Which of the goods the building uses is this?
+    fn good_index(&self, id: ObjId, good: Good) -> Option<usize> {
+        self.uses(id).iter().position(|&g| g == good)
+    }
+
+    /// Goods in store and on the way.
+    fn known_goods(&self, id: ObjId, i: usize) -> u32 {
+        let usual = self.usual(id);
+        u32::from(usual.goods[i]) + usual.ordered[i].len() as u32
+    }
+
+    pub(super) fn usual_built(&mut self, id: ObjId) {
+        // It stays open until somebody comes.
+        self.open_door(id);
+        let (typ, player) = (self.building(id).typ, self.node(id).player);
+        let others = &self.player(player).usual[typ];
+        let sum: u32 = others.iter().map(|&b| u32::from(self.productivity(b))).sum();
+        let average = sum.checked_div(others.len() as u32).unwrap_or(0) as u16;
+        let usual = self.usual_mut(id);
+        usual.productivity = average / 2;
+        usual.last = [average / 2; PERIODS];
+    }
+
+    pub(super) fn end_usual(&mut self, id: ObjId) {
+        let player = self.node(id).player;
+        match self.usual_mut(id).worker.take() {
+            Some(worker) => self.worker_lost_work(worker),
+            None => self.job_not_wanted(player, id, false),
+        }
+        for ware in std::mem::take(&mut self.usual_mut(id).ordered).into_iter().flatten() {
+            self.ware_not_needed(ware);
+        }
+        let usual = self.usual_mut(id);
+        let goods = usual.goods;
+        let timers = [usual.order_timer.take(), usual.productivity_timer.take()];
+        for mut timer in timers {
+            self.events.remove(&mut timer);
+        }
+        for (&good, count) in self.uses(id).iter().zip(goods) {
+            self.player_mut(player).change_goods(good, -i32::from(count));
+        }
+    }
+
+    pub(super) fn usual_event(&mut self, id: ObjId, event: u32) {
+        match event {
+            ORDER => self.usual_orders(id),
+            PRODUCTIVITY => {
+                let now = self.idle_percent(id);
+                let timer = self.events.add(id, PERIOD, PRODUCTIVITY);
+                let usual = self.usual_mut(id);
+                usual.productivity_timer = Some(timer);
+                usual.productivity = (usual.last.iter().sum::<u16>() + now) / (PERIODS as u16 + 1);
+                usual.last.rotate_right(1);
+                usual.last[0] = now;
+            }
+            _ => {}
+        }
+    }
+
+    /// Orders one of the goods, another one each time.
+    fn usual_orders(&mut self, id: ObjId) {
+        if !self.usual(id).stopped {
+            let (uses, player) = (self.uses(id), self.node(id).player);
+            let i = self.usual(id).next_order;
+            if self.known_goods(id, i) < u32::from(self.building(id).typ.info().space) {
+                self.order_ware(player, uses[i], id);
+            }
+            self.usual_mut(id).next_order = (i + 1) % uses.len();
+        }
+        self.usual_mut(id).order_timer = Some(self.events.add(id, ORDER_WAIT, ORDER));
+    }
+
+    pub(super) fn usual_takes_ware(&mut self, id: ObjId, ware: ObjId) {
+        if let Some(i) = self.good_index(id, self.ware(ware).good) {
+            self.usual_mut(id).ordered[i].push(ware);
+        }
+    }
+
+    pub(super) fn usual_lost_ware(&mut self, id: ObjId, ware: ObjId) {
+        for list in &mut self.usual_mut(id).ordered {
+            list.retain(|&w| w != ware);
+        }
+    }
+
+    pub(super) fn usual_gets_ware(&mut self, id: ObjId, ware: ObjId) {
+        if let Some(i) = self.good_index(id, self.ware(ware).good) {
+            let usual = self.usual_mut(id);
+            usual.goods[i] += 1;
+            usual.ordered[i].retain(|&w| w != ware);
+        }
+        let player = self.node(id).player;
+        self.remove_ware_of(player, ware);
+        if let Some(worker) = self.usual(id).worker {
+            self.worker_got_goods(worker);
+        }
+    }
+
+    pub(super) fn usual_distribution_points(&self, id: ObjId, good: Good) -> u32 {
+        const BASE: u32 = 10_000;
+        const PER_WARE: u32 = 30;
+        let Some(i) = self.good_index(id, good).filter(|_| !self.usual(id).stopped) else { return 0 };
+        let known = self.known_goods(id, i);
+        if known == u32::from(self.building(id).typ.info().space) { 0 } else { BASE - known * PER_WARE }
+    }
+
+    // The worker
+
+    pub(super) fn usual_gets_worker(&mut self, id: ObjId, worker: ObjId) {
+        self.usual_mut(id).worker = Some(worker);
+        if !self.uses(id).is_empty() {
+            self.usual_orders(id);
+        }
+    }
+
+    pub(crate) fn usual_worker_arrived(&mut self, id: ObjId) {
+        let timer = self.events.add(id, PERIOD, PRODUCTIVITY);
+        let usual = self.usual_mut(id);
+        usual.occupied = true;
+        usual.productivity_timer = Some(timer);
+    }
+
+    /// He does not come, or leaves: the building needs somebody else.
+    pub(crate) fn usual_worker_lost(&mut self, id: ObjId) {
+        if std::mem::take(&mut self.usual_mut(id).occupied) {
+            self.open_door(id);
+        }
+        let usual = self.usual_mut(id);
+        usual.worker = None;
+        let timers = [usual.productivity_timer.take(), usual.order_timer.take()];
+        for mut timer in timers {
+            self.events.remove(&mut timer);
+        }
+        let player = self.node(id).player;
+        if let Some(job) = self.building(id).typ.info().job {
+            self.want_worker(player, job, id);
+        }
+    }
+
+    // For the work (part 2a)
+
+    /// Are there goods for one step of work?
+    pub fn goods_available(&self, id: ObjId) -> bool {
+        let info = self.building(id).typ.info();
+        let goods = &self.usual(id).goods[..info.goods.len()];
+        if info.one_of_each { goods.iter().all(|&n| n > 0) } else { goods.iter().any(|&n| n > 0) }
+    }
+
+    /// Uses up one of each good, or one of what there is most of, and orders more.
+    pub fn consume_goods(&mut self, id: ObjId) {
+        let info = self.building(id).typ.info();
+        let player = self.node(id).player;
+        let goods = self.usual(id).goods;
+        let used = if info.one_of_each {
+            0..info.goods.len()
+        } else {
+            // The first of the largest.
+            let mut best = 0;
+            for i in 1..info.goods.len() {
+                if goods[i] > goods[best] {
+                    best = i;
+                }
+            }
+            best..best + 1
+        };
+        for i in used {
+            let Some(left) = goods[i].checked_sub(1) else {
+                debug_assert!(false, "work without goods");
+                continue;
+            };
+            self.usual_mut(id).goods[i] = left;
+            self.player_mut(player).change_goods(info.goods[i], -1);
+            if left < 2 {
+                self.order_ware(player, info.goods[i], id);
+            }
+        }
+    }
+
+    pub(crate) fn set_production(&mut self, id: ObjId, on: bool) {
+        if self.usual(id).stopped == !on {
+            return;
+        }
+        self.usual_mut(id).stopped = !on;
+        if let Some(worker) = self.usual(id).worker {
+            if on {
+                self.worker_got_goods(worker);
+            } else {
+                self.worker_stops(worker);
+            }
+        }
+    }
+
+    /// Nothing is left around the building. Tells the player once; the option
+    /// `demolish_exhausted` pulls it down (the caller does it at the end of his step).
+    pub fn building_exhausted(&mut self, id: ObjId) -> bool {
+        let (typ, player, p) = (self.building(id).typ, self.node(id).player, self.pos(id));
+        let usual = self.usual_mut(id);
+        if std::mem::replace(&mut usual.exhausted, true) {
+            return false;
+        }
+        usual.productivity = 0;
+        usual.last = [0; PERIODS];
+        let known = matches!(typ, BuildingType::Well | BuildingType::Quarry | BuildingType::Fishery) || typ.is_mine();
+        if known {
+            self.message(player, Message::Exhausted(typ), Some(p));
+        }
+        known && self.settings.options.demolish_exhausted
+    }
+
+    // Productivity
+
+    /// Percent of the last periods. Part 2a: with the option
+    /// [`MineBehavior::SlowExhaustion`](crate::settings::MineBehavior) less in poor mines.
+    pub fn productivity(&self, id: ObjId) -> u16 {
+        self.usual(id).productivity
+    }
+
+    /// The worker has nothing to do from now on.
+    pub(crate) fn usual_starts_idling(&mut self, id: ObjId) {
+        let now = self.events.now();
+        self.usual_mut(id).idle_since.get_or_insert(now);
+    }
+
+    pub(crate) fn usual_stops_idling(&mut self, id: ObjId) {
+        let now = self.events.now();
+        let usual = self.usual_mut(id);
+        if let Some(since) = usual.idle_since.take() {
+            usual.idle += now - since;
+        }
+    }
+
+    /// Productivity of the period that ends now.
+    fn idle_percent(&mut self, id: ObjId) -> u16 {
+        let now = self.events.now();
+        let usual = self.usual_mut(id);
+        if usual.exhausted {
+            return 0;
+        }
+        if let Some(since) = &mut usual.idle_since {
+            usual.idle += now - *since;
+            *since = now;
+        }
+        let idle = std::mem::take(&mut usual.idle).min(PERIOD);
+        ((PERIOD - idle) * 100 / PERIOD) as u16
+    }
+}

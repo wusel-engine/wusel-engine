@@ -1,0 +1,207 @@
+// Copyright (C) 2005 - 2021 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! Curves for the statistics window, and who has won.
+
+use crate::State;
+use crate::data::{BuildingType, Good, Product, SOLDIERS};
+use crate::notes::Note;
+use crate::settings::Objective;
+use crate::table::{Key, Table};
+use serde::{Deserialize, Serialize};
+use std::collections::VecDeque;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Stat {
+    Country,
+    Buildings,
+    Inhabitants,
+    Merchandise,
+    Military,
+    /// Gold coins; counted by the mint (part 2a).
+    Gold,
+    Productivity,
+    /// Beaten enemies (part 2b).
+    Vanquished,
+    Tournament,
+}
+
+pub const STATS: usize = 9;
+
+impl Key for Stat {
+    fn key(self) -> usize {
+        self as usize
+    }
+}
+
+/// Kinds of goods in the statistics of merchandise.
+pub const GOOD_GROUPS: usize = 14;
+
+/// The curve a good belongs to.
+pub fn good_group(good: Good) -> Option<usize> {
+    Some(match good {
+        Good::Wood => 0,
+        Good::Boards => 1,
+        Good::Stones => 2,
+        Good::Fish | Good::Bread | Good::Meat => 3,
+        Good::Water => 4,
+        Good::Beer => 5,
+        Good::Coal => 6,
+        Good::IronOre => 7,
+        Good::Gold => 8,
+        Good::Iron => 9,
+        Good::Coins => 10,
+        Good::Boat => 13,
+        Good::Sword
+        | Good::ShieldRomans
+        | Good::ShieldVikings
+        | Good::ShieldAfricans
+        | Good::ShieldJapanese => 12,
+        tool if tool.is_tool() => 11,
+        _ => return None,
+    })
+}
+
+/// Points per curve.
+const STEPS: usize = 30;
+
+/// The last 30 points at one interval, the newest at the end.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Curves {
+    pub values: VecDeque<[i32; STATS]>,
+    pub goods: VecDeque<[u32; GOOD_GROUPS]>,
+    counter: u8,
+}
+
+impl Curves {
+    fn push(&mut self, values: [i32; STATS], goods: [u32; GOOD_GROUPS]) {
+        if self.values.len() == STEPS {
+            self.values.pop_front();
+            self.goods.pop_front();
+        }
+        self.values.push_back(values);
+        self.goods.push_back(goods);
+        self.counter += 1;
+    }
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Statistics {
+    pub current: Table<i32, STATS>,
+    /// Goods produced since the last step.
+    pub goods: [u32; GOOD_GROUPS],
+    /// A point every 30 seconds, 2 minutes, 8 minutes and 32 minutes: windows of a quarter
+    /// of an hour, one, four and sixteen hours.
+    pub curves: [Curves; 4],
+}
+
+/// Frames between two points of the finest curve.
+pub(crate) const STATISTICS_INTERVAL: u32 = 600;
+
+impl State {
+    pub(crate) fn change_stat(&mut self, player: u8, stat: Stat, change: i32) {
+        self.players[usize::from(player)].statistics.current[stat] += change;
+    }
+
+    /// Counts a produced good.
+    pub fn count_produced(&mut self, player: u8, good: Good) {
+        if let Some(group) = good_group(good) {
+            self.players[usize::from(player)].statistics.goods[group] += 1;
+        }
+    }
+
+    pub(crate) fn statistics_step(&mut self) {
+        for player in 0..self.players.len() {
+            let productivity = self.average_productivity(player as u8);
+            let p = &mut self.players[player];
+            let people = |i: usize| p.stock.people[SOLDIERS[i]] as i32 * (i as i32 + 1);
+            let military = (0..SOLDIERS.len()).map(people).sum();
+            let now = &mut p.statistics.current;
+            now[Stat::Merchandise] = p.stock.goods.iter().sum::<u32>() as i32;
+            now[Stat::Inhabitants] = p.stock.people.iter().sum::<u32>() as i32;
+            now[Stat::Military] = military;
+            now[Stat::Productivity] = productivity as i32;
+            now[Stat::Tournament] = military + 3 * now[Stat::Vanquished];
+            let values = now.0;
+            let goods = std::mem::take(&mut p.statistics.goods);
+            p.statistics.curves[0].push(values, goods);
+            for coarse in 1..4 {
+                let (fine, rest) = p.statistics.curves.split_at_mut(coarse);
+                let fine = &mut fine[coarse - 1];
+                if fine.counter == 4 {
+                    fine.counter = 0;
+                    let mut sum = [0; GOOD_GROUPS];
+                    for step in fine.goods.iter().rev().take(4) {
+                        for (total, n) in sum.iter_mut().zip(step) {
+                            *total += n;
+                        }
+                    }
+                    rest[0].push(values, sum);
+                }
+            }
+        }
+        self.check_objective();
+    }
+
+    /// Average of all buildings that produce something, in percent.
+    fn average_productivity(&self, player: u8) -> u32 {
+        let own = &self.players[usize::from(player)];
+        let mut sum = 0;
+        let mut count = 0;
+        for &typ in BuildingType::ALL.iter().filter(|t| t.info().product != Product::Nothing) {
+            for &id in &own.usual[typ] {
+                sum += u32::from(self.productivity(id));
+                count += 1;
+            }
+        }
+        if count == 0 { 0 } else { sum / count }
+    }
+
+    pub(crate) fn check_objective(&mut self) {
+        let (Objective::ConquerThreeQuarters | Objective::TotalDomination) = self.settings.objective else {
+            return;
+        };
+        if self.decided {
+            return;
+        }
+        let land = |p: usize| match self.players[p].defeated {
+            true => 0,
+            false => self.players[p].statistics.current[Stat::Country].max(0) as u32,
+        };
+        let count = self.players.len();
+        let (mut best, mut most, mut best_team, mut team_most, mut total) = (0, 0, 0u32, 0, 0);
+        for i in (0..count).filter(|&i| !self.players[i].defeated) {
+            let points = land(i);
+            if points > most {
+                (best, most) = (i, points);
+            }
+            total += points;
+            if self.settings.locked_teams {
+                let mut team = 1 << i;
+                let mut sum = points;
+                for j in (0..count).filter(|&j| j != i && self.is_ally(i as u8, j as u8)) {
+                    team |= 1 << j;
+                    sum += land(j);
+                }
+                if sum > team_most {
+                    (best_team, team_most) = (team, sum);
+                }
+            }
+        }
+        if total == 0 {
+            return;
+        }
+        let needed = |points: u32| match self.settings.objective {
+            Objective::ConquerThreeQuarters => points * 4 >= total * 3,
+            _ => points == total,
+        };
+        if needed(most) || needed(team_most) {
+            let players = if best_team != 0 { best_team } else { 1 << best };
+            self.decided = true;
+            self.note(Note::Won { players });
+        }
+    }
+}

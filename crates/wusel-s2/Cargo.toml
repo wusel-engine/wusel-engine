@@ -1,0 +1,12 @@
+[package]
+name = "wusel-s2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The rules of The Settlers II as a deterministic simulation"
+
+[dependencies]
+bincode = "1"
+serde = { version = "1", features = ["derive"] }
+thiserror.workspace = true
+wusel-formats-s2 = { path = "../wusel-formats-s2" }

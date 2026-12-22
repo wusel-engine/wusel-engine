@@ -43,7 +43,7 @@ are the Liberation fonts, Copyright 2012 Red Hat, Inc.; see
 
 `crates/wusel-formats-s2` (readers for the Settlers II files and the tables of what is
 where in them), `crates/wusel-view-s2` (`ground.rs`, `ground.wgsl`, `minimap.rs`, `scene.rs`,
-`view.rs`, `s2look/`) and `crates/wusel-ui-s2` are largely ported from
+`view.rs`, `s2look/`), `crates/wusel-ui-s2` and `crates/wusel-s2` are largely ported from
 libsiedler2, https://github.com/Return-To-The-Roots/libsiedler2 (commit 62d848dfcfc9), and
 s25client, https://github.com/Return-To-The-Roots/s25client (commit ae98f3f488e6),
 Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org), used here under
