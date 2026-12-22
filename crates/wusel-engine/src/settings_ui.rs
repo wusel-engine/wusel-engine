@@ -6,10 +6,13 @@
 //! hits) on the right, and the description of the option or preset under
 //! the pointer or selected. Typing goes into the search box (or the name
 //! being typed); arrows move and change, Enter changes, Esc steps back.
+//! Only what does something in one of the installed games is shown.
 
-use crate::options::{self, CATEGORIES, Category, Opt, Preset, Scope, Store};
+use crate::options::{self, CATEGORIES, Category, Opt, Preset, Scope, Store, title};
 use crate::painter::{Painter, inside};
 use crate::text::Align;
+use wusel_match::GameId;
+use wusel_options::Game;
 
 /// What the menu has to apply after a change.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,6 +71,8 @@ enum Hover {
 
 pub struct SettingsScreen {
     presets: Vec<Preset>,
+    /// The categories that have options here.
+    cats: Vec<Category>,
     cat: usize,
     /// Selected row of the list.
     sel: usize,
@@ -82,6 +87,8 @@ pub struct SettingsScreen {
     pointer: (f32, f32),
     pub status: String,
     store: Store,
+    /// The installed games: only their options are shown.
+    games: Vec<Game>,
 }
 
 impl Default for SettingsScreen {
@@ -92,9 +99,12 @@ impl Default for SettingsScreen {
 
 impl SettingsScreen {
     pub fn new() -> Self {
-        let store = Store::user();
+        let store = options::store();
+        let games: Vec<Game> = wusel_match::files::installed().into_iter().map(Game::from).collect();
+        let has_options = |c: &Category| wusel_options::list(&games, Some(*c)).any(options::offered);
         SettingsScreen {
             presets: store.list(),
+            cats: CATEGORIES.into_iter().filter(has_options).collect(),
             cat: 1,
             sel: 0,
             scroll: 0,
@@ -105,12 +115,13 @@ impl SettingsScreen {
             pointer: (0.0, 0.0),
             status: String::new(),
             store,
+            games,
         }
     }
 
     /// Open on the given category (`WUSEL_MENU_SCREEN=settings:<n>`).
     pub fn open_category(&mut self, c: usize) {
-        self.cat = c.min(CATEGORIES.len() - 1);
+        self.cat = c.min(self.cats.len() - 1);
         self.sel = 0;
         self.scroll = 0;
     }
@@ -130,15 +141,17 @@ impl SettingsScreen {
 
     fn rows(&self) -> Vec<&'static Opt> {
         if !self.search.trim().is_empty() {
-            return options::search(&self.search, |k| tr!(k));
+            let mut hits = wusel_options::search(&self.search, &self.games, |k| tr!(k));
+            hits.retain(|o| options::offered(o));
+            return hits;
         }
-        let c = CATEGORIES[self.cat];
-        options::OPTIONS.iter().filter(|o| o.cat == c && o.offered()).collect()
+        let c = self.cats[self.cat];
+        wusel_options::list(&self.games, Some(c)).filter(|o| options::offered(o)).collect()
     }
 
     fn list_top(&self) -> f32 {
         // the general settings carry a note that presets leave them alone
-        if self.search.trim().is_empty() && CATEGORIES[self.cat] == Category::General {
+        if self.search.trim().is_empty() && self.cats[self.cat] == Category::General {
             LIST[1] + 26.0
         } else {
             LIST[1]
@@ -158,10 +171,24 @@ impl SettingsScreen {
         }
     }
 
+    /// The name of an option, and for which games it is unless it is for all.
+    fn heading(&self, o: &Opt) -> String {
+        let name = tr!(&o.name_key());
+        if self.games.len() == 1 || o.games.len() == Game::ALL.len() {
+            return name;
+        }
+        let games = GameId::ALL.into_iter().filter(|&g| o.games.contains(&g.into())).map(GameId::title);
+        format!("{name} · {}", games.collect::<Vec<_>>().join(", "))
+    }
+
     /// The description of an option, with whether every player of a
     /// network game shares it.
     fn describe(o: &Opt) -> String {
-        let text = tr!(&o.desc_key());
+        let mut text = tr!(&o.desc_key());
+        // a match keeps the rules it began with
+        if o.scope == Scope::Rule && !matches!(o.cat, Category::Multiplayer | Category::Advanced) {
+            text = format!("{text} {}", tr!("opt-next-game"));
+        }
         match o.scope {
             Scope::Global => text,
             Scope::Local => format!("{text}\n\n{}", tr!("opt-scope-local")),
@@ -179,9 +206,8 @@ impl SettingsScreen {
             self.status = tr!("settings-host-rules");
             return Effect::None;
         }
-        let n = o.max() + 1;
         let was = options::active().id;
-        let v = (Self::value(o) + dir).rem_euclid(n);
+        let v = options::step(o, Self::value(o), dir);
         if let Err(e) = options::set(o.key, v) {
             self.status = tr!("settings-save-failed", error = e.to_string().as_str());
             return Effect::None;
@@ -189,7 +215,7 @@ impl SettingsScreen {
         let now = options::active();
         if now.id != was {
             // a built-in preset was edited: its copy is active now
-            self.status = tr!("settings-copied", name = now.title().as_str());
+            self.status = tr!("settings-copied", name = title(&now).as_str());
             self.presets = self.store.list();
         }
         match o.key {
@@ -216,7 +242,7 @@ impl SettingsScreen {
         let n = self.presets.len() as i32;
         let i = (self.preset_index() as i32 + dir).rem_euclid(n.max(1)) as usize;
         if let Some(p) = self.presets.get(i).cloned() {
-            self.status = tr!("settings-preset-chosen", name = p.title().as_str());
+            self.status = tr!("settings-preset-chosen", name = title(&p).as_str());
             options::set_active(p);
         }
         Effect::Display
@@ -224,9 +250,9 @@ impl SettingsScreen {
 
     fn copy_preset(&mut self) {
         let cur = options::active();
-        match self.store.copy(&cur, &tr!("preset-copy-name", name = cur.title().as_str())) {
+        match self.store.copy(&cur, &tr!("preset-copy-name", name = title(&cur).as_str())) {
             Ok(p) => {
-                self.status = tr!("settings-copied", name = p.title().as_str());
+                self.status = tr!("settings-copied", name = title(&p).as_str());
                 options::set_active(p);
                 self.presets = self.store.list();
             }
@@ -277,7 +303,7 @@ impl SettingsScreen {
         }
         // back to the built-in preset it came from
         let base = Preset::builtin(cur.base);
-        self.status = tr!("settings-deleted", name = cur.name.as_str(), base = base.title().as_str());
+        self.status = tr!("settings-deleted", name = cur.name.as_str(), base = title(&base).as_str());
         options::set_active(base);
         self.presets = self.store.list();
         Effect::Display
@@ -294,7 +320,7 @@ impl SettingsScreen {
         }
         if inside(CATS, x, y) {
             let i = ((y - CATS[1]) / CAT_ROW) as usize;
-            if i < CATEGORIES.len() {
+            if i < self.cats.len() {
                 return Hover::Cat(i);
             }
         }
@@ -383,9 +409,9 @@ impl SettingsScreen {
             Key::Home => self.sel = 0,
             Key::End => self.sel = n.saturating_sub(1),
             Key::PageUp | Key::PageDown | Key::Tab => {
-                let d = if k == Key::PageUp { CATEGORIES.len() - 1 } else { 1 };
+                let d = if k == Key::PageUp { self.cats.len() - 1 } else { 1 };
                 self.search.clear();
-                self.open_category((self.cat + d) % CATEGORIES.len());
+                self.open_category((self.cat + d) % self.cats.len());
             }
             Key::Left | Key::Right => {
                 if let Some(o) = self.rows().get(self.sel).copied() {
@@ -471,8 +497,8 @@ impl SettingsScreen {
         p.rect(PRESET_BOX, [30, 24, 14, 240]);
         let name = match &self.renaming {
             Some(n) => format!("{n}_"),
-            None if forced => tr!("settings-preset-launcher", name = active.title().as_str()),
-            None => active.title(),
+            None if forced => tr!("settings-preset-launcher", name = title(&active).as_str()),
+            None => title(&active),
         };
         let r = [PREV[0] + PREV[2], PRESET_BOX[1], NEXT[0] - PREV[0] - PREV[2], PRESET_BOX[3]];
         p.text_fmt_dim(&name, 3, r, 4, 0, forced);
@@ -510,7 +536,7 @@ impl SettingsScreen {
         let searching = !self.search.trim().is_empty();
         let hover = self.hover();
         p.rect([CATS[0] - 5.0, CATS[1] - 4.0, CATS[2] + 5.0, CATS[3] + 4.0], [20, 16, 10, 200]);
-        for (i, c) in CATEGORIES.iter().enumerate() {
+        for (i, c) in self.cats.iter().enumerate() {
             let r = [CATS[0], CATS[1] + i as f32 * CAT_ROW, CATS[2] - 5.0, CAT_ROW - 4.0];
             let on = !searching && i == self.cat;
             if on {
@@ -524,7 +550,7 @@ impl SettingsScreen {
         // options
         let rows = self.rows();
         p.rect([LIST[0] - 5.0, LIST[1] - 4.0, LIST[2] + 5.0, LIST[3] + 4.0], [20, 16, 10, 200]);
-        if !searching && CATEGORIES[self.cat] == Category::General {
+        if !searching && self.cats[self.cat] == Category::General {
             p.text_fmt(&tr!("settings-general-note"), 12, [LIST[0] + 6.0, LIST[1], LIST[2] - 12.0, 22.0], 3, 0);
         }
         if searching && rows.is_empty() {
@@ -550,7 +576,7 @@ impl SettingsScreen {
             p.text_fmt_dim(&label, 9, [r[0] + 10.0, y, VALUE_X - r[0] - 20.0, ROW - 2.0], 3, 0, fixed);
             let v = Self::value(o);
             let val = [VALUE_X, y, LIST[0] + LIST[2] - VALUE_X - 10.0, ROW - 2.0];
-            p.text_fmt_dim(&format!("‹ {} ›", o.label(v)), 3, val, 4, 0, fixed);
+            p.text_fmt_dim(&format!("‹ {} ›", options::label(o, v)), 3, val, 4, 0, fixed);
         }
         let total = rows.len();
         if total > self.visible() {
@@ -564,12 +590,12 @@ impl SettingsScreen {
         // description
         p.rect(DESC, [30, 24, 14, 230]);
         let (title, text) = match hover {
-            Hover::Preset => (active.title(), active.description()),
-            Hover::Row(i) => (tr!(&rows[i].name_key()), Self::describe(rows[i])),
-            Hover::Cat(i) => (tr!(CATEGORIES[i].key()), tr!(&format!("{}-desc", CATEGORIES[i].key()))),
+            Hover::Preset => (title(&active), options::description(&active)),
+            Hover::Row(i) => (self.heading(rows[i]), Self::describe(rows[i])),
+            Hover::Cat(i) => (tr!(self.cats[i].key()), tr!(&format!("{}-desc", self.cats[i].key()))),
             Hover::None => match rows.get(self.sel) {
-                Some(o) if !searching || !rows.is_empty() => (tr!(&o.name_key()), Self::describe(o)),
-                _ => (active.title(), active.description()),
+                Some(o) if !searching || !rows.is_empty() => (self.heading(o), Self::describe(o)),
+                _ => (title(&active), options::description(&active)),
             },
         };
         p.text_fmt(&title, 3, [DESC[0] + 10.0, DESC[1] + 4.0, DESC[2] - 20.0, 24.0], 3, 0);

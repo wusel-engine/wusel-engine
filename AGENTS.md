@@ -21,6 +21,7 @@ game from the player's own installation.
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing |
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Settlers IV: `wusel_game::save_layout` |
+| `crates/wusel-options` | The table of all options of all games, presets, their files and texts. Knows no rules and no window |
 | `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
 | `crates/wusel-sound` | Sound of all games: mixer, music (MIDI, CD tracks, MP3), which action makes which sound when |
 | `crates/wusel-stats` | The numbers of buildings and units that people can change, as plain data: the list every game gives, the changes of a preset |
@@ -62,9 +63,8 @@ new mode — must be:
      fixes of original bugs, so the game still feels the same;
    - *Recommended* (the default): on for non-obtrusive improvements of the
      interface and the picture, but no significant change of the gameplay;
-4. **shared or personal** — declared with `rule(…)` or `local(…)` in
-   `crates/wusel-engine/src/options.rs` and listed in its
-   `shared_or_personal` test:
+4. **shared or personal** — declared with `rule(…)` or `local(…)` in the
+   table and listed in the test `shared_or_personal` of its crate:
    - `rule`: must be the same for every player of a network game, because
      it changes the game itself or would give one player an edge over the
      others (a rule change, a different simulation, a cheat or test tool,
@@ -81,6 +81,27 @@ new mode — must be:
 
 When you add an option, look at the presets again: does each built-in
 preset still match its description?
+
+### Adding an option
+
+1. A line in `crates/wusel-options/src/table.rs`: key, category, kind, the
+   games it does something in, its values in Vanilla, Vanilla+ and Recommended.
+   **The value 0 is the original.** If another game has the same idea already,
+   add your game to that option instead of making a second one.
+2. Its texts in every language: `opt-<key>`, `opt-<key>-desc` and a name for
+   each choice. Say what it does and how the original behaves, for players.
+3. If it is a rule: a line in both directions in
+   `crates/wusel-match/src/options.rs`, which turns options into the types of the
+   rules. The rules themselves know nothing of presets, and the option must be
+   part of the match's state. Anything else the client asks for by key
+   (`options::on("key")`).
+4. `cargo test -p wusel-options -p wusel-match` tells what is missing.
+
+The key and the words of its choices are for ever: people keep and share
+presets. A key that has to change moves into `Opt::old`, a former word into
+`OLD_WORDS`, new choices come last. If the meaning changes, it is a new option.
+A number of a building or unit (costs, health, times) is not an option:
+those are `wusel-stats`, and a preset holds the changed ones too.
 
 ## The simulation is deterministic
 
@@ -149,7 +170,8 @@ Presets, the settings of generated maps and player-made computer players can be 
 so an old one must work in every later version: names instead of positions,
 all values written out, unknown names kept and reported, and a setting that a code
 does not mention behaves as before that setting existed. The rules are in the
-documentation of the crate; `tests` keep codes of old versions.
+documentation of the crate; the tests keep codes of old versions in lists that
+only grow (`crates/wusel-options/tests/codes.txt`).
 
 ## Clean room
 
