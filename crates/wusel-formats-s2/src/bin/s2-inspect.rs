@@ -132,11 +132,11 @@ fn list(file: &Path) -> Result<()> {
 /// The game folder: the one with the common palette in it.
 fn game_folder(file: &Path) -> Option<PathBuf> {
     let file = file.canonicalize().ok()?;
-    let env = std::env::var_os("WUSEL_DATA_S2").map(PathBuf::from);
+    let env = std::env::var_os("WUSEL_DATA_S2").unwrap_or_default();
     file.ancestors()
         .skip(1)
         .map(Path::to_owned)
-        .chain(env)
+        .chain(std::env::split_paths(&env))
         .find(|dir| resolve(dir, content::PALETTE).is_file())
 }
 
