@@ -246,7 +246,8 @@ fn numbers(game: GameId, subjects: usize) -> Numbers {
     }
     let fields = [("health", "Health"), ("strength", "Strength"), ("can_swim", "Can swim")];
     let fields = fields.into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
-    Numbers { tag: tag(game).into(), stats, tribes, titles, fields }
+    let helps = [("strength".to_string(), "How much of the usual damage a blow does.".to_string())].into();
+    Numbers { tag: tag(game).into(), stats, tribes, titles, fields, helps }
 }
 
 fn dials() -> Vec<Dial> {

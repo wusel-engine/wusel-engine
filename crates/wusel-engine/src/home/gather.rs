@@ -212,6 +212,7 @@ pub fn numbers() -> Vec<Numbers> {
         tribes: (0..5).map(|n| (n, crate::menu::tribe(n.into()))).collect(),
         titles: Default::default(),
         fields: Default::default(),
+        helps: Default::default(),
     }]
 }
 

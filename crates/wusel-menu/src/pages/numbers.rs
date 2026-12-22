@@ -123,7 +123,8 @@ impl Menu {
     }
 
     fn subject_name(&self, n: &Numbers, s: &Stat) -> String {
-        n.titles.get(&s.of).cloned().unwrap_or_else(|| readable(&s.of))
+        let title = n.titles.get(&format!("{}:{}", kind(s.subject), s.of)).or_else(|| n.titles.get(&s.of));
+        title.cloned().unwrap_or_else(|| readable(&s.of))
     }
 
     /// The tribe that is chosen.
@@ -201,6 +202,9 @@ impl Menu {
             l.stats.iter().map(|s| format!("{} {}", of_tribe(s.tribe), self.number_text(s, s.original))).collect::<Vec<_>>().join(", ")
         };
         let mut help = self.tw("number-help", &[("value", &original)]);
+        if let Some(meaning) = n.helps.get(&s.field) {
+            help = format!("{meaning} {help}");
+        }
         if l.mixed(c) {
             let all: Vec<String> = l.stats.iter().map(|s| format!("{} {}", of_tribe(s.tribe), self.number_text(s, c.value(s)))).collect();
             help = format!("{} {help}", self.tw("number-mixed", &[("values", &all.join(", "))]));

@@ -67,6 +67,7 @@ mod ground;
 mod language;
 mod maps;
 pub mod messages;
+pub mod numbers;
 mod picture;
 mod progress;
 mod scan;

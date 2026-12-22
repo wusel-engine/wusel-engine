@@ -118,20 +118,29 @@ those are `wusel-stats`, and a preset holds the changed ones too.
 
 ## Numbers people can change
 
-A preset can change the numbers of buildings, units and spells. Settlers IV
-lists them in `crates/wusel-game/src/numbers.rs`: one walk over all of them
-both makes the list and applies the changes, so a number in the list always
-takes effect. A new constant that matters for play belongs into `Numbers`
-there and is read with `game.numbers()`; numbers from the game's files are
-read from `game.rules()` of the running match, never from a freshly loaded
-copy, also in the interface.
+A preset can change the numbers of buildings, units and spells. Each game's
+rules list theirs in a file of their own: `crates/wusel-game/src/numbers.rs`
+(Settlers IV), `crates/wusel-s2/src/numbers.rs`, `crates/wusel-s3/src/numbers.rs`.
+One walk over all of them both makes the list and applies the changes, so a
+number in the list always takes effect. A new constant that matters for play
+belongs into `Numbers` there and is read from the running match
+(`game.numbers()`, `state.numbers()`), also by computer players and in the
+interface; the tables with the usual numbers only fill `Numbers`. The numbers
+from the files of Settlers IV are read from `game.rules()` of the running match,
+never from a freshly loaded copy. `wusel_match::stats` lists those of any game.
 
-Names are for ever, since people keep and share presets: `numbers.txt` has all
-that ever were (`WUSEL_WRITE_NUMBERS=1 cargo test -p wusel-game --test numbers`
-adds new ones). Limits keep a match playable at both ends;
-`both_ends_are_playable` tries them all. The changes belong to the match: in
-its `Setup`, its state, savegames and replays (`Match::changes`). Campaign
-missions are played with the original numbers.
+Names are for ever, since people keep and share presets: `numbers.txt` in each
+of the three crates has all that ever were. `WUSEL_WRITE_NUMBERS=1` adds new
+ones: `cargo test -p wusel-game --test numbers`, the same for `wusel-s2`, and
+`cargo test -p wusel-s3 --lib names_are_for_ever`. What a number is called, and
+what it means if the name does not say it, is in
+`crates/wusel-catalog/i18n/numbers/*.ftl` (`cargo test -p wusel-catalog --lib`
+finds missing ones).
+
+Limits keep a match playable at both ends; `both_ends_are_playable` tries them
+all, and Settlers II and III are also played with random numbers. The changes
+belong to the match: in its `Setup`, its state, savegames and replays
+(`Match::changes`). Campaign missions are played with the original numbers.
 
 ## The simulation is deterministic
 
