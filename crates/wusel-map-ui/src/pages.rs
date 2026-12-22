@@ -80,6 +80,9 @@ impl Sheet {
     }
 }
 
+/// Stands for a new line where a text is typed.
+pub(crate) const NEW_LINE: &str = "¶";
+
 /// The languages a map can have texts in. The first is for all others.
 const LANGUAGES: [&str; 7] = ["*", "en", "de", "es", "fr", "ru", "zh-Hans"];
 
@@ -399,7 +402,7 @@ impl Desk {
             lines.push(self.entry("mixing", Do::Mixing, Value::Switch(self.hand.mixing)));
             let parts = if kit == Kit::Ground { self.hand.ground.len() } else { self.hand.nature.len() };
             if self.hand.mixing && parts > 1 {
-                let v = Value::Slider { v: self.hand.share() as f32, from: 1.0, to: 10.0, step: 1.0, unit: "".into() };
+                let v = Value::Slider { v: self.hand.share() as f32, from: 1.0, to: 10.0, step: 1.0, unit: " ".into() };
                 lines.push(self.entry("share", Do::Share, v));
             }
         }
@@ -759,6 +762,8 @@ impl Desk {
 
     fn typed_line(&mut self, key: &str, d: Do, text: String, most: usize) -> Entry {
         let hint = self.words.say("map-type-here");
+        // a field has one line
+        let text = text.replace("\r\n", "\n").replace('\n', NEW_LINE);
         self.entry(key, d, Value::Text { text: text.into(), hint: hint.into(), most })
     }
 
@@ -931,7 +936,7 @@ impl Desk {
         let (w, h) = self.new_size;
         let grid = *self.ed.grid();
         let step = if self.ed.doc().ground().has_triangles() { 4.0 } else { 16.0 };
-        let size = |v: u16| Value::Slider { v: v.into(), from: f32::from(MIN_SIDE).max(step), to: f32::from(MAX_SIDE).min(1024.0f32.max(v.into())), step, unit: "".into() };
+        let size = |v: u16| Value::Slider { v: v.into(), from: f32::from(MIN_SIDE).max(step), to: f32::from(MAX_SIDE).min(1024.0f32.max(v.into())), step, unit: " ".into() };
         let mut lines = vec![self.head("size-of-map")];
         lines.push(self.entry("width", Do::Width, size(w)));
         lines.push(self.entry("height", Do::Height, size(h)));
@@ -1017,7 +1022,7 @@ impl Desk {
             let value = match (&s.kind, r.get(s.id).unwrap_or(&s.default)) {
                 (Kind::Switch, V::Switch(on)) => Value::Switch(*on),
                 (Kind::Amount { min, max, step, .. }, V::Number(n)) => {
-                    Value::Slider { v: *n as f32, from: *min as f32, to: *max as f32, step: *step as f32, unit: "".into() }
+                    Value::Slider { v: *n as f32, from: *min as f32, to: *max as f32, step: *step as f32, unit: " ".into() }
                 }
                 (Kind::Choice { options, .. }, V::Word(w)) => Value::Choice {
                     names: options.iter().map(|o| self.words.say(&format!("{key}-{}", o.0.replace('_', "-"))).into()).collect(),

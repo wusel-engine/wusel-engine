@@ -13,7 +13,7 @@ use wusel_input::{
     key::Key,
 };
 use wusel_map::{
-    doc::{Document, Game},
+    doc::{Document, Game, Text, TextKind},
     edit::Editor,
     rings::Grow,
     terrain::Table,
@@ -84,7 +84,12 @@ pub fn island(game: Game, side: u16) -> Document {
         let tool = Tool::Ground { mix: vec![(terrain(game, "grass"), 1)], grow: Grow::Auto };
         e.fill(&tool, &cells, 100, 1).unwrap();
     }
-    e.edit_info("settings", |i| i.title = "Island".into());
+    e.edit_info("settings", |i| {
+        i.title = "Island".into();
+        // as long as people write them
+        let text = "A quiet island with much wood and little iron. Everybody begins at the shore.\n\nWho finds the gold in the hills first?".into();
+        i.texts.push(Text { kind: TextKind::Description, language: "*".into(), text });
+    });
     e.doc().clone()
 }
 

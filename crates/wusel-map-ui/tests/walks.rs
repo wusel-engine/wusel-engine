@@ -318,8 +318,8 @@ fn the_whole_map() {
         p.ctrl(Key::KeyZ);
         assert_eq!(hill.layer(Layer::Height), p.desk.doc().layer(Layer::Height));
         tab(&mut p, "Size");
-        let wide = p.place_of(id("width")).unwrap();
-        p.press(MouseButton::Left, (wide.right() - wide.h, wide.center().1));
+        p.desk.interface().focus(0, id("width"), 0);
+        (0..4).for_each(|_| p.key(Key::ArrowRight));
         p.click(id("resize"));
         let (w, h) = p.desk.doc().size();
         assert!(w > 64 && h == 64, "{w} × {h}");
@@ -353,11 +353,16 @@ fn names_and_texts() {
     p.write("Two rivers");
     p.key(Key::Enter);
     assert_eq!(p.desk.doc().info().title, "Two rivers");
+    // a text of several lines stays one, and can get more of them
+    assert!(p.texts().iter().any(|t| t.starts_with("A quiet island") && t.ends_with('…')), "{:?}", p.texts());
     p.click(id("description"));
-    p.write("Cross the ford.");
+    p.key(Key::End);
+    p.write("¶Cross the ford.");
     p.click(id("author"));
     let info = p.desk.doc().info().clone();
-    assert_eq!(info.texts.iter().map(|t| (&*t.language, &*t.text)).collect::<Vec<_>>(), [("*", "Cross the ford.")]);
+    let [text] = &info.texts[..] else { panic!("{:?}", info.texts) };
+    assert_eq!((&*text.language, text.text.lines().count()), ("*", 4), "{text:?}");
+    assert!(text.text.ends_with("first?\nCross the ford."), "{text:?}");
     p.key(Key::Escape);
     p.key(Key::Escape);
     assert!(p.has("tool-ground"), "{:?}", p.texts());

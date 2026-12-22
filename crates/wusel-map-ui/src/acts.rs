@@ -539,7 +539,7 @@ impl Desk {
     /// Somebody has finished typing.
     fn typed(&mut self, d: Do, text: String) {
         self.fresh = true;
-        let text = text.trim().to_string();
+        let text = text.trim().replace(pages::NEW_LINE, "\n");
         let kind = if let Do::Tips = d { TextKind::Tips } else { TextKind::Description };
         match d {
             Do::Title => self.ed.edit_info("settings", |i| i.title = text),

@@ -336,9 +336,9 @@ map-language-fr = Français
 map-language-ru = Russe
 map-language-zh-Hans = Chinois
 map-description = À propos de la carte
-map-description-help = Ce qu’on lit avant de jouer.
+map-description-help = Ce qu’on lit avant de jouer. ¶ commence une nouvelle ligne.
 map-tips = Conseils
-map-tips-help = De l’aide pour ceux qui sont bloqués.
+map-tips-help = De l’aide pour ceux qui sont bloqués. ¶ commence une nouvelle ligne.
 
 # Players
 

@@ -331,7 +331,7 @@ impl Hand {
         let mut out = Vec::new();
         let mut add = |key, value| out.push(Setting { key, value });
         let b = self.brush();
-        let radius = |b: &Brush| Value::Slider(b.radius.into(), 0, USUAL_RADIUS.max(b.radius.into()), 1, "");
+        let radius = |b: &Brush| Value::Slider(b.radius.into(), 0, USUAL_RADIUS.max(b.radius.into()), 1, " ");
         let percent = |v: u8| Value::Slider(v.into(), 5, 100, 5, " %");
         match self.kit {
             Kit::Ground => {
@@ -353,10 +353,10 @@ impl Hand {
                 if self.heights == Heights::Level {
                     add("from-start", Value::Switch(self.from_start));
                     if !self.from_start {
-                        add("level", Value::Slider(self.level, 0, height_limits(game).top, 1, ""));
+                        add("level", Value::Slider(self.level, 0, height_limits(game).top, 1, " "));
                     }
                 } else if matches!(self.heights, Heights::Raise | Heights::Rough) {
-                    add("step", Value::Slider(self.step, 1, 12, 1, ""));
+                    add("step", Value::Slider(self.step, 1, 12, 1, " "));
                 }
             }
             Kit::Nature => {
@@ -366,21 +366,21 @@ impl Hand {
                     add("shape", at(&SHAPES, b.shape));
                 }
                 add("density", percent(b.density));
-                add("spacing", Value::Slider(self.spacing.into(), 1, 8, 1, ""));
+                add("spacing", Value::Slider(self.spacing.into(), 1, 8, 1, " "));
                 add("fitting", Value::Switch(self.fitting));
                 add("replace", Value::Switch(self.replace));
             }
             Kit::Resources => {
                 add("size", radius(b));
                 add("shape", at(&SHAPES, b.shape));
-                add("amount", Value::Slider(self.amount, 1, most(game, self.resource), 1, ""));
+                add("amount", Value::Slider(self.amount, 1, most(game, self.resource), 1, " "));
                 add("add", Value::Switch(self.add));
                 add("density", percent(b.density));
             }
             Kit::Starts => {}
             Kit::Things => {
                 if self.thing_kind() == ThingKind::Goods {
-                    add("count", Value::Slider(self.count.into(), 1, 16, 1, ""));
+                    add("count", Value::Slider(self.count.into(), 1, 16, 1, " "));
                 }
                 add("size", radius(b));
             }

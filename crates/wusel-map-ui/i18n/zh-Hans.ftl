@@ -336,9 +336,9 @@ map-language-fr = 法语
 map-language-ru = 俄语
 map-language-zh-Hans = 中文
 map-description = 地图介绍
-map-description-help = 开始游戏前看到的介绍。
+map-description-help = 开始游戏前看到的介绍。¶ 表示换行。
 map-tips = 提示
-map-tips-help = 给遇到困难的玩家的帮助。
+map-tips-help = 给遇到困难的玩家的帮助。¶ 表示换行。
 
 # Players
 

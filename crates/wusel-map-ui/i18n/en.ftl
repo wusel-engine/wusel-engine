@@ -336,9 +336,9 @@ map-language-fr = French
 map-language-ru = Russian
 map-language-zh-Hans = Chinese
 map-description = About the map
-map-description-help = What people read before they play.
+map-description-help = What people read before they play. ¶ begins a new line.
 map-tips = Hints
-map-tips-help = Help for people who get stuck.
+map-tips-help = Help for people who get stuck. ¶ begins a new line.
 
 # Players
 
