@@ -1,0 +1,419 @@
+//! The community's HD graphics from the player's own installation, drawn in
+//! place of the originals.
+//!
+//! [`Hd::get`] answers for one picture: with the HD one if it is on the card,
+//! else with nothing, and then the original is drawn as ever. What was asked
+//! for and is missing is loaded by worker threads, whole animations at a time
+//! so that a walk never mixes old and new pictures, and put on the card a few
+//! at a time ([`Hd::update`], once per frame). The main thread never waits.
+//!
+//! The files hold two sizes. The small one, about the originals' own detail,
+//! serves all zooms up to 1:1; the full one is asked for only when the camera
+//! is nearer, for what is in view then.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use wusel_formats::gfx::{GfxFile, is_player_colored, player_color};
+use wusel_formats_hd::folder::{HdFolder, Size};
+use wusel_formats_hd::place::{Original, partner};
+use wusel_formats_hd::sprites::{Sprite, Sprites};
+use wusel_gpu::fine::{Fine, FineStore, Form, LEVELS, Picture};
+use wusel_gpu::sprite::{NO_PAGE, SpriteRef};
+
+/// Bytes put on the card in one frame.
+const UPLOAD: usize = 4 << 20;
+/// How long not to ask again for something there was no room for.
+const PAUSE: Duration = Duration::from_secs(2);
+/// Screen pixels per game pixel from which on the full size is worth it.
+const NEAR: f32 = 1.25;
+
+/// The HD graphics of the installation in use, if there are any.
+pub fn folder() -> Option<&'static HdFolder> {
+    static FOLDER: OnceLock<Option<HdFolder>> = OnceLock::new();
+    FOLDER.get_or_init(|| HdFolder::find(&wusel_formats::install::find()?)).as_ref()
+}
+
+/// Bytes on the card for the option `hd_memory`.
+pub fn budget(option: i32, card: wgpu::DeviceType) -> u64 {
+    let mb = match option {
+        1..=4 => 64 << option,
+        _ if cfg!(target_os = "android") => 128,
+        _ if card == wgpu::DeviceType::DiscreteGpu => 512,
+        _ => 256,
+    };
+    mb << 20
+}
+
+/// The interface's sets stay the originals: they are drawn 1:1.
+fn drawn_in_hd(set: u32) -> bool {
+    !matches!(set, 0 | 9 | 18 | 19 | 28 | 29 | 39 | 40)
+}
+
+/// An animation (the first picture's number) of a set in one size.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+struct Key {
+    set: u32,
+    first: u32,
+    full: bool,
+}
+
+struct Job {
+    key: Key,
+    count: u32,
+}
+
+/// A loaded picture on its way to the card.
+struct Loaded {
+    picture: Picture,
+    /// What is drawn of it: x, y, w, h.
+    inner: [f32; 4],
+    offset: [f32; 2],
+    size: [f32; 2],
+}
+
+struct Done {
+    key: Key,
+    pictures: Vec<Option<Loaded>>,
+}
+
+/// A picture on the card.
+#[derive(Clone, Copy)]
+struct Shown {
+    fine: Fine,
+    /// Parts of it have the player's colour.
+    coloured: bool,
+}
+
+enum State {
+    /// The pictures, and the layers they lie on with their ages.
+    Ready(Vec<Option<Shown>>, Vec<(u32, u32)>),
+    /// There are no HD pictures of it.
+    Absent,
+    /// The card was full.
+    Later(Instant),
+}
+
+#[derive(Default)]
+struct Queue {
+    /// Taken from the end.
+    jobs: Vec<Job>,
+    stop: bool,
+}
+
+struct Shared {
+    gfx: PathBuf,
+    form: Form,
+    queue: Mutex<Queue>,
+    wake: Condvar,
+    /// Opened sets of pictures, by set and size.
+    sets: Mutex<HashMap<(u32, bool), Arc<OnceLock<Option<Sprites>>>>>,
+}
+
+/// What is missing of an animation.
+enum Found {
+    Picture(Shown),
+    /// The original has to be drawn, now or always.
+    Nothing,
+    /// Not loaded yet, or gone.
+    Missing,
+}
+
+pub struct Hd {
+    shared: Arc<Shared>,
+    results: Receiver<Done>,
+    /// Which sizes are installed: small, full.
+    sizes: [bool; 2],
+    states: HashMap<Key, State>,
+    /// Asked for since the last update, in that order.
+    missing: Vec<Job>,
+    asked: HashSet<Key>,
+    /// Offered to the workers at the last update.
+    offered: HashSet<Key>,
+    /// Taken by them, up to being on the card.
+    taken: HashSet<Key>,
+    arrived: VecDeque<Done>,
+    /// First pictures of each set's animations.
+    starts: HashMap<u32, Vec<u32>>,
+    /// `None`: off. Else whether full pictures are wanted.
+    full: Option<bool>,
+}
+
+impl Hd {
+    /// `gfx`: the folder with the original graphics.
+    pub fn new(gfx: &Path, form: Form) -> Option<Self> {
+        let folder = folder()?;
+        let sizes = [Size::Lite, Size::Full].map(|s| !folder.items(s).is_empty());
+        let shared = Arc::new(Shared {
+            gfx: gfx.to_owned(),
+            form,
+            queue: Mutex::default(),
+            wake: Condvar::new(),
+            sets: Mutex::default(),
+        });
+        let (send, results) = channel();
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(2).clamp(1, 4));
+        for _ in 0..threads {
+            let (shared, send) = (shared.clone(), send.clone());
+            std::thread::Builder::new()
+                .name("hd-graphics".into())
+                .spawn(move || shared.work(folder, &send))
+                .map_err(|e| log::warn!("HD graphics: {e}"))
+                .ok()?;
+        }
+        Some(Self {
+            shared,
+            results,
+            sizes,
+            states: HashMap::new(),
+            missing: Vec::new(),
+            asked: HashSet::new(),
+            offered: HashSet::new(),
+            taken: HashSet::new(),
+            arrived: VecDeque::new(),
+            starts: HashMap::new(),
+            full: Some(false),
+        })
+    }
+
+    /// The HD picture to draw for an original one, `None` to draw that.
+    /// `player` counts from 0.
+    pub fn get(&mut self, store: &mut FineStore, gfx: &GfxFile, image: usize, player: u8) -> Option<SpriteRef> {
+        let full = self.full?;
+        if !drawn_in_hd(gfx.number) {
+            return None;
+        }
+        let (first, count) = self.animation(gfx, image as u32)?;
+        // the full one, else the small one until that is there
+        let order: &[bool] = match (full, self.sizes) {
+            (_, [true, false]) => &[false],
+            (_, [false, _]) => &[true],
+            (true, _) => &[true, false],
+            (false, _) => &[false],
+        };
+        let mut shown = None;
+        let mut ask = Vec::new();
+        for &full in order {
+            let key = Key { set: gfx.number, first, full };
+            match self.look(store, key, image as u32 - first) {
+                Found::Picture(s) => {
+                    shown = Some(s);
+                    break;
+                }
+                Found::Nothing => {}
+                Found::Missing => ask.push(key),
+            }
+        }
+        // the small one is quicker
+        for key in ask.into_iter().rev() {
+            if self.asked.insert(key) {
+                self.missing.push(Job { key, count });
+            }
+        }
+        let Shown { mut fine, coloured } = shown?;
+        if coloured && is_player_colored(gfx.number) {
+            let [r, g, b] = player_color(player as usize);
+            fine.team = [r, g, b, 255];
+        }
+        let o = Original::read(gfx, image)?;
+        let k = if o.half { 0.5 } else { 1.0 };
+        Some(SpriteRef {
+            page: NO_PAGE,
+            uv: [0.0; 4],
+            size: [o.width as f32 * k, o.height as f32 * k],
+            offset: [-o.left as f32 * k, -o.top as f32 * k],
+            fine: Some(fine),
+        })
+    }
+
+    fn look(&mut self, store: &mut FineStore, key: Key, n: u32) -> Found {
+        match self.states.get(&key) {
+            None => Found::Missing,
+            Some(State::Absent) => Found::Nothing,
+            Some(State::Later(until)) if *until > Instant::now() => Found::Nothing,
+            Some(State::Later(_)) => {
+                self.states.remove(&key);
+                Found::Missing
+            }
+            Some(State::Ready(pictures, layers)) => {
+                if !layers.iter().all(|&(layer, age)| store.alive(layer, age)) {
+                    self.states.remove(&key);
+                    return Found::Missing;
+                }
+                pictures.get(n as usize).copied().flatten().map_or(Found::Nothing, Found::Picture)
+            }
+        }
+    }
+
+    /// First picture and length of the animation a picture belongs to.
+    fn animation(&mut self, gfx: &GfxFile, image: u32) -> Option<(u32, u32)> {
+        let all = gfx.len() as u32;
+        if image >= all {
+            return None;
+        }
+        let starts = self.starts.entry(gfx.number).or_insert_with(|| animation_starts(gfx));
+        let next = starts.partition_point(|&s| s <= image);
+        if next == 0 || starts.len() < 2 {
+            return Some((image, 1));
+        }
+        let end = starts.get(next).copied().unwrap_or(all).min(all);
+        Some((starts[next - 1], end - starts[next - 1]))
+    }
+
+    /// Once per frame, before anything is asked for: put what has arrived on
+    /// the card and hand on what was missing in the last frame. `scale`:
+    /// screen pixels per game pixel of the nearest view.
+    pub fn update(&mut self, store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32) {
+        store.begin_frame();
+        self.full = match crate::options::value("hd_graphics") {
+            0 => None,
+            // without compressed pictures the full ones take too much
+            2 => Some(scale > NEAR && self.shared.form == Form::Blocks),
+            _ => Some(false),
+        };
+        self.arrived.extend(self.results.try_iter());
+        let mut left = UPLOAD;
+        while let Some(done) = self.arrived.front() {
+            let bytes: usize = done.pictures.iter().flatten().map(|l| l.picture.bytes()).sum();
+            if bytes > left && left < UPLOAD {
+                break;
+            }
+            left = left.saturating_sub(bytes);
+            let Some(done) = self.arrived.pop_front() else { break };
+            self.offered.remove(&done.key);
+            self.taken.remove(&done.key);
+            let state = put(store, device, queue, &done.pictures);
+            self.states.insert(done.key, state);
+        }
+        // Only what was asked for in the last frame: things that have left
+        // the view need not be loaded any more.
+        let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+        for job in q.jobs.drain(..) {
+            self.offered.remove(&job.key);
+        }
+        self.taken.extend(self.offered.drain());
+        q.jobs.extend(self.missing.drain(..).rev().filter(|j| !self.taken.contains(&j.key)));
+        self.offered.extend(q.jobs.iter().map(|j| j.key));
+        drop(q);
+        self.asked.clear();
+        self.shared.wake.notify_all();
+    }
+
+    /// Something in the view just drawn is still to come.
+    pub fn busy(&self) -> bool {
+        self.full.is_some() && !(self.asked.is_empty() && self.arrived.is_empty())
+    }
+}
+
+impl Drop for Hd {
+    fn drop(&mut self) {
+        let mut q = self.shared.queue.lock().unwrap_or_else(|e| e.into_inner());
+        q.jobs.clear();
+        q.stop = true;
+        drop(q);
+        self.shared.wake.notify_all();
+    }
+}
+
+/// First pictures of a set's animations, in order.
+fn animation_starts(gfx: &GfxFile) -> Vec<u32> {
+    let slots = gfx.dil.as_ref().map_or(0, |d| d.len());
+    let mut v: Vec<u32> = (0..slots).filter_map(|s| Some(gfx.layer_frames(s)?.0 as u32)).collect();
+    v.sort_unstable();
+    v.dedup();
+    v
+}
+
+fn put(store: &mut FineStore, device: &wgpu::Device, queue: &wgpu::Queue, pictures: &[Option<Loaded>]) -> State {
+    let mut layers: Vec<(u32, u32)> = Vec::new();
+    let mut shown = Vec::with_capacity(pictures.len());
+    for p in pictures {
+        let Some(p) = p else {
+            shown.push(None);
+            continue;
+        };
+        let Some(spot) = store.add(device, queue, &p.picture) else {
+            return State::Later(Instant::now() + PAUSE);
+        };
+        if !layers.contains(&(spot.layer, spot.age)) {
+            layers.push((spot.layer, spot.age));
+        }
+        shown.push(Some(Shown {
+            fine: Fine { layer: spot.layer, uv: spot.uv(p.inner), size: p.size, offset: p.offset, team: [0; 4] },
+            coloured: p.picture.mask.is_some(),
+        }));
+    }
+    if layers.is_empty() { State::Absent } else { State::Ready(shown, layers) }
+}
+
+impl Shared {
+    fn work(&self, folder: &HdFolder, send: &Sender<Done>) {
+        loop {
+            let mut q = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+            let job = loop {
+                if q.stop {
+                    return;
+                }
+                match q.jobs.pop() {
+                    Some(j) => break j,
+                    None => q = self.wake.wait(q).unwrap_or_else(|e| e.into_inner()),
+                }
+            };
+            drop(q);
+            let pictures = self.load(folder, &job);
+            if send.send(Done { key: job.key, pictures }).is_err() {
+                return;
+            }
+        }
+    }
+
+    fn load(&self, folder: &HdFolder, job: &Job) -> Vec<Option<Loaded>> {
+        let Key { set, first, full } = job.key;
+        let cell = {
+            let mut sets = self.sets.lock().unwrap_or_else(|e| e.into_inner());
+            sets.entry((set, full)).or_default().clone()
+        };
+        let sprites = cell.get_or_init(|| {
+            let started = Instant::now();
+            let own = GfxFile::open(&self.gfx, set).ok()?;
+            let other = partner(set).and_then(|n| GfxFile::open(&self.gfx, n).ok());
+            let size = if full { Size::Full } else { Size::Lite };
+            match Sprites::open(folder, size, &own, other.as_ref()) {
+                Ok(s) => {
+                    log::debug!("HD graphics: set {set} ({size:?}) opened in {:?}", started.elapsed());
+                    Some(s)
+                }
+                Err(e) => {
+                    log::info!("HD graphics: no set {set} ({size:?}): {e}");
+                    None
+                }
+            }
+        });
+        let Some(sprites) = sprites else { return Vec::new() };
+        let load = |image: u32| match sprites.load(image as usize, LEVELS).map(|s| s.map(|s| self.convert(s))) {
+            Ok(None) => None,
+            Ok(Some(Ok(l))) => Some(l),
+            Ok(Some(Err(e))) | Err(e) => {
+                log::warn!("HD graphics: set {set}, picture {image}: {e}");
+                None
+            }
+        };
+        (first..first + job.count).map(load).collect()
+    }
+
+    fn convert(&self, s: Sprite) -> wusel_formats_hd::Result<Loaded> {
+        let size = [s.levels[0].width, s.levels[0].height];
+        let r = s.inner;
+        let (inner, offset, drawn) = ([r.x, r.y, r.w, r.h].map(|v| v as f32), s.place.offset, s.place.size);
+        let picture = match self.form {
+            Form::Blocks => Picture { size, levels: s.levels.iter().map(|l| l.blocks().to_vec()).collect(), mask: s.mask },
+            Form::Pixels => {
+                let (levels, mask) = s.unpacked()?;
+                Picture { size, levels, mask }
+            }
+        };
+        Ok(Loaded { picture, inner, offset, size: drawn })
+    }
+}

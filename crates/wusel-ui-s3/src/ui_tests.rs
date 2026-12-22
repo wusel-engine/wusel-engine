@@ -1,0 +1,783 @@
+use super::*;
+use crate::{
+    demo::{Demo, scenes},
+    game::*,
+    input::Mods,
+    kinds::Arm,
+    words::Language,
+};
+use std::collections::HashSet;
+
+/// Views with their seats: the original's sizes, today's screens, and parts of
+/// divided ones.
+const VIEWS: [(u32, u32, Seat); 12] = [
+    (640, 480, Seat::Desk),
+    (800, 600, Seat::Desk),
+    (1024, 768, Seat::Desk),
+    (1366, 768, Seat::Desk),
+    (1920, 1080, Seat::Desk),
+    (2560, 1440, Seat::Desk),
+    (480, 270, Seat::Couch),
+    (480, 360, Seat::Couch),
+    (640, 360, Seat::Couch),
+    (480, 540, Seat::Couch),
+    (960, 540, Seat::Couch),
+    (1920, 1080, Seat::Couch),
+];
+
+/// The looks to test with: stand-ins, and with the game's files all its
+/// languages.
+fn looks() -> Vec<Arc<Look>> {
+    let mut all = vec![Arc::new(Look::plain())];
+    match std::env::var_os("WUSEL_DATA_S3") {
+        Some(root) => {
+            let art = crate::art::Art::open(std::path::Path::new(&root)).expect("the game's pictures");
+            all.extend(Language::ALL.map(|l| Arc::new(art.look(l, crate::look::Fonts::built_in()).expect("texts"))));
+        }
+        None => eprintln!("WUSEL_DATA_S3 is not set: only with stand-ins for pictures and texts"),
+    }
+    all
+}
+
+/// The game and the interface with a scene's page open.
+fn open(look: &Arc<Look>, people: People, scene: &str, (w, h, seat): (u32, u32, Seat), options: Options) -> (Demo, Ui) {
+    let (_, page, selection) = scenes().into_iter().find(|s| s.0 == scene).expect("scene");
+    let mut demo = Demo::new(people, 12);
+    let mut ui = Ui::new(look.clone(), options, w, h, seat);
+    ui.tick(&demo, 1);
+    if page == Page::End {
+        demo.finish();
+    }
+    demo.select(selection);
+    ui.tick(&demo, 2);
+    match page {
+        Page::Message => ui.show_message(2),
+        _ if ui.page() != Some(page) => ui.show(page),
+        _ => {}
+    }
+    assert_eq!(ui.page(), Some(page), "{scene}");
+    (demo, ui)
+}
+
+fn plain(scene: &str) -> (Demo, Ui) {
+    open(&Arc::new(Look::plain()), People::Roman, scene, (800, 600, Seat::Desk), Options::all())
+}
+
+fn send(demo: &mut Demo, ui: &mut Ui, event: Event) -> Vec<Action> {
+    let actions = ui.event(demo, event).actions;
+    actions.iter().for_each(|a| demo.apply(a));
+    let now = ui.now + 10;
+    ui.tick(demo, now);
+    actions
+}
+
+fn point(demo: &mut Demo, ui: &mut Ui, (x, y): (i32, i32)) {
+    send(demo, ui, Event::Moved { x: x as f32, y: y as f32 });
+}
+
+fn click(demo: &mut Demo, ui: &mut Ui, at: (i32, i32), button: Button) -> Vec<Action> {
+    point(demo, ui, at);
+    let mut all = send(demo, ui, Event::Pressed(button));
+    all.extend(send(demo, ui, Event::Released(button)));
+    all.retain(|a| !matches!(a, Action::Play(_)));
+    all
+}
+
+fn middle(ui: &Ui, at: Rect) -> (i32, i32) {
+    let k = ui.scale as i32;
+    (at.center().0 * k + k / 2, at.center().1 * k + k / 2)
+}
+
+/// Clicks the button with this hint or these words.
+fn press(demo: &mut Demo, ui: &mut Ui, name: &str) -> Vec<Action> {
+    let items = ui.shown(demo).items;
+    let is = |i: &&Item| i.is_live() && (i.tip == name || matches!(&i.kind, Kind::Button(b) if b.label == name));
+    let at = items.iter().find(is).unwrap_or_else(|| panic!("no button {name}")).at;
+    click(demo, ui, middle(ui, at), Button::Left)
+}
+
+/// A page with everything at its place: inside, not over each other, with
+/// pictures the game has.
+fn check(what: &str, demo: &Demo, ui: &Ui, real: bool) {
+    let shown = ui.shown(demo);
+    let view = rect(0, 0, ui.size.0, ui.size.1);
+    let area = shown.window.unwrap_or(view);
+    assert!(view.holds(area), "{what}: window {area:?} in {view:?}");
+    for i in &shown.items {
+        assert!(area.holds(i.at) && !i.at.is_empty(), "{what}: {i:?} outside {area:?}");
+        if let Kind::Text { text, wrap: true, font, .. } = &i.kind {
+            let (font, lines) = item::wrapped(&ui.look, *font, shown.size, text, i.at);
+            let high = lines.len() as i32 * ui.look.height(font, shown.size);
+            assert!(high <= i.at.h, "{what}: {text} needs {high} of {}", i.at.h);
+        }
+    }
+    let over = layout::collisions(&shown.items);
+    if let Some((a, b)) = over.first() {
+        panic!("{what}: {:#?} over {:#?}", shown.items[*a], shown.items[*b]);
+    }
+    if ui.small {
+        for i in shown.items.iter().filter(|i| i.is_live()) {
+            assert!(i.at.w >= 23 && i.at.h >= 20, "{what}: too small for a finger: {i:?}");
+        }
+    }
+    for d in ui.paint(demo) {
+        if let Draw::Quad { pic, to, .. } = d {
+            assert!(!real || ui.look.knows(pic), "{what}: no picture {pic:?}");
+            assert!(to.w > 0 && to.h > 0, "{what}: {pic:?} {to:?}");
+        }
+    }
+}
+
+fn everything(people: People) {
+    for (n, look) in looks().iter().enumerate() {
+        for (scene, ..) in scenes() {
+            for (v, view) in VIEWS.into_iter().enumerate() {
+                let all = [Options::vanilla(), Options::all()];
+                // The languages differ in the length of the texts, which the
+                // three sizes of the panel and one window show.
+                if n > 1 && ![0, 1, 2, 6].contains(&v) {
+                    continue;
+                }
+                for options in all {
+                    let (demo, mut ui) = open(look, people, scene, view, options);
+                    let folds = ui.shown(&demo).folds;
+                    assert!(folds == 1 || ui.small || scene == "end");
+                    for fold in 0..folds {
+                        ui.fold = fold;
+                        let what = format!("{people:?} {scene} {view:?} {} fold {fold}", look.language as u8);
+                        check(&what, &demo, &ui, n > 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn romans_have_their_place() {
+    everything(People::Roman);
+}
+
+#[test]
+fn egyptians_have_their_place() {
+    everything(People::Egyptian);
+}
+
+#[test]
+fn asians_have_their_place() {
+    everything(People::Asian);
+}
+
+#[test]
+fn amazons_have_their_place() {
+    everything(People::Amazon);
+}
+
+/// From the first choice, the cross reaches every control of every page.
+#[test]
+fn keys_reach_everything() {
+    let look = Arc::new(Look::plain());
+    for &people in People::ALL {
+        for (scene, ..) in scenes() {
+            for view in [VIEWS[0], VIEWS[1], VIEWS[6], VIEWS[9], VIEWS[10]] {
+                let (demo, mut ui) = open(&look, people, scene, view, Options::all());
+                if !ui.wants_keys() {
+                    ui.event(&demo, Event::Key(Key::Bar));
+                }
+                ui.keys = true;
+                for fold in 0..ui.shown(&demo).folds {
+                    ui.fold = fold;
+                    ui.choose_first(&demo);
+                    let items = ui.shown(&demo).items;
+                    let live = Ui::choices(&items);
+                    if live.is_empty() {
+                        continue;
+                    }
+                    let mut open = vec![ui.choice(&items).expect("a first choice")];
+                    let mut seen: HashSet<usize> = open.iter().copied().collect();
+                    while let Some(from) = open.pop() {
+                        for way in [Way::Up, Way::Down, Way::Left, Way::Right] {
+                            if let Some(to) = neighbour(&items, &live, from, way)
+                                && seen.insert(to)
+                            {
+                                open.push(to);
+                            }
+                        }
+                    }
+                    let missing: Vec<_> = live.iter().filter(|i| !seen.contains(i)).map(|i| &items[*i]).collect();
+                    assert!(missing.is_empty(), "{people:?} {scene} {view:?} fold {fold}: {missing:#?}");
+                }
+            }
+        }
+    }
+}
+
+/// Without a mouse: every page behind the tabs, a building placed, letters.
+#[test]
+fn a_controller_is_enough() {
+    let look = Arc::new(Look::plain());
+    for view in [VIEWS[1], VIEWS[6]] {
+        let mut demo = Demo::new(People::Asian, 4);
+        let mut ui = Ui::new(look.clone(), Options::vanilla(), view.0, view.1, view.2);
+        ui.tick(&demo, 1);
+        let mut pages = HashSet::new();
+        for _ in 0..60 {
+            send(&mut demo, &mut ui, Event::Key(Key::Next));
+            pages.extend(ui.page());
+        }
+        assert_eq!(pages.len(), 12, "{pages:?}");
+        while ui.page() != Some(Page::Build(0)) {
+            send(&mut demo, &mut ui, Event::Key(Key::Next));
+        }
+        // The first building of the page.
+        send(&mut demo, &mut ui, Event::Key(Key::Confirm));
+        assert!(matches!(ui.mode(), Some(Mode::Build(_))), "{view:?}");
+        assert!(!ui.wants_keys());
+        let at = (view.0 as i32 - 100, 100);
+        let done = click(&mut demo, &mut ui, at, Button::Left);
+        assert!(matches!(done[..], [Action::Build { at: Spot::View { x, y: 100 }, .. }] if x == at.0), "{done:?}");
+        assert_eq!(ui.mode(), None);
+    }
+    // Writing in a small view.
+    let (mut demo, mut ui) = open(&look, People::Roman, "players", VIEWS[6], Options::vanilla());
+    press(&mut demo, &mut ui, "Menu 247");
+    assert_eq!(ui.page(), Some(Page::Letters));
+    for name in ["H", "e", "y", "?"] {
+        press(&mut demo, &mut ui, name);
+    }
+    let done = press(&mut demo, &mut ui, "Menu 81");
+    assert_eq!(done, [Action::Say { text: "Hey?".into(), to: Hearers::Marked }]);
+    assert_eq!(ui.page(), Some(Page::Players));
+}
+
+fn set(setting: Setting, value: u16) -> Action {
+    Action::Set(setting, value)
+}
+
+/// Every kind of button, by its hint: the numbers are those of the texts.
+#[test]
+fn buttons_do_what_they_say() {
+    use Settler::{Bearer, Geologist, Pioneer, Thief};
+    let garrison = |arm, n| set(Setting::Garrison(7, arm), n);
+    let trade = |n| set(Setting::Trade(7, Good::Plank), n);
+    let convert = |from, to, count| Action::Convert { from, to, count };
+    let kind = |kind, reach| Action::SelectKind { kind, reach };
+    let work = |work| Action::SetWork { building: 7, work };
+    let make = |product| Action::Make { building: 7, product };
+    let table: Vec<(&str, Vec<(&str, Action)>)> = vec![
+        ("workshop", vec![("Text 85", work(Work::Stopped)), ("Text 86", work(Work::Normal))]),
+        ("site", vec![
+            ("Text 83", work(Work::Stopped)),
+            ("Text 84", work(Work::Normal)),
+            ("Text 95", work(Work::Urgent)),
+            ("Text 96", work(Work::Normal)),
+        ]),
+        ("tower", vec![
+            ("Text 113", Action::FillGarrison { building: 7, full: true }),
+            ("Text 114", Action::FillGarrison { building: 7, full: false }),
+            ("Text 115", garrison(Arm::Sword, 3)),
+            ("Text 116", garrison(Arm::Sword, 2)),
+            ("Text 117", garrison(Arm::Bow, 2)),
+            ("Text 118", garrison(Arm::Bow, 1)),
+            ("Text 116", garrison(Arm::Sword, 1)),
+            ("Text 119", garrison(Arm::Spear, 1)),
+            ("Text 120", garrison(Arm::Spear, 0)),
+        ]),
+        ("store", vec![
+            ("Text 98", Action::SetStored { store: Some(7), good: Good::Plank, on: false }),
+            ("Text 97", Action::SetStored { store: Some(7), good: Good::Plank, on: true }),
+            ("Text 94", Action::ShareStoreSettings(7)),
+        ]),
+        ("market", vec![
+            ("Text 148", work(Work::Urgent)),
+            ("Text 147", work(Work::Stopped)),
+            ("Text 147", work(Work::Normal)),
+            ("Text 156", trade(20)),
+            ("Text 157", trade(21)),
+            ("Text 158", trade(20)),
+            ("Text 159", trade(12)),
+            ("Text 155", trade(UNLIMITED)),
+            ("Text 154", trade(0)),
+        ]),
+        ("shipyard", vec![("Text 161", make(None)), ("Text 167", make(Some(Product::TradeShip))), ("Text 168", make(Some(Product::TransportShip)))]),
+        ("hall", vec![("Text 161", make(None)), ("Text 165", make(Some(Product::Ammunition))), ("Text 162", make(Some(Product::Machine)))]),
+        ("transport", vec![
+            ("Text 98", Action::SetStored { store: None, good: Good::Plank, on: false }),
+            ("Text 97", Action::SetStored { store: None, good: Good::Plank, on: true }),
+        ]),
+        ("jobs", vec![
+            ("Text 103", set(Setting::Carriers, 25)),
+            ("Text 104", set(Setting::Diggers, 30)),
+            ("Text 105", set(Setting::Builders, 30)),
+            ("Text 121", convert(Bearer, Geologist, 5)),
+            ("Text 122", convert(Bearer, Geologist, 1)),
+            ("Text 123", convert(Bearer, Thief, 5)),
+            ("Text 124", convert(Bearer, Thief, 1)),
+            ("Text 125", convert(Bearer, Pioneer, 5)),
+            ("Text 126", convert(Bearer, Pioneer, 1)),
+            ("Text 127", convert(Pioneer, Bearer, 5)),
+            ("Text 128", convert(Pioneer, Bearer, 1)),
+            ("Text 178", kind(Geologist, Reach::All)),
+            ("Text 179", kind(Thief, Reach::All)),
+            ("Text 180", kind(Pioneer, Reach::All)),
+            ("Text 184", kind(Geologist, Reach::Visible)),
+            ("Text 188", kind(Thief, Reach::One)),
+            ("Text 189", kind(Pioneer, Reach::One)),
+        ]),
+        ("army", vec![
+            ("Text 106", set(Setting::Recruit(Arm::Sword), 6)),
+            ("Text 107", set(Setting::Recruit(Arm::Bow), 5)),
+            ("Text 111", set(Setting::Recruit(Arm::Spear), 3)),
+            ("Text 169", Action::Promote(Arm::Sword)),
+            ("Text 172", Action::CancelPromotion),
+            ("Text 243", Action::RecruitAutomatically(false)),
+            ("Text 244", Action::RecruitAutomatically(true)),
+        ]),
+        ("players", vec![
+            ("Text 145", Action::SetHearers(Hearers::All)),
+        ]),
+        ("specialists", vec![
+            ("Text 281", Action::Do(Task::TakeLand)),
+            ("Text 282", Action::Do(Task::FindResources)),
+            ("Text 369", Action::Do(Task::StealGoods)),
+        ]),
+        ("mixed", vec![("Text 182", Action::SelectWounded), ("Text 283", Action::Do(Task::HoldPosition))]),
+        ("machines", vec![("Text 280", Action::Do(Task::CollectAmmunition)), ("Text 283", Action::Do(Task::HoldPosition))]),
+        ("ferry", vec![("Text 270", Action::Unload(9))]),
+        ("trader", vec![("Text 274", Action::Unload(9))]),
+        ("system", vec![("Text 259", Action::Save(None))]),
+        ("quit", vec![("Text 231", Action::Quit)]),
+        ("crush", vec![("Text 231", Action::Crush(7))]),
+        ("saves", vec![("Menu 213", Action::Load("Savegame 1".into()))]),
+        ("settings", vec![("Scroll at the edge", Action::SetEdgeScroll(false)), ("Scroll at the edge", Action::SetEdgeScroll(true))]),
+    ];
+    for (scene, steps) in table {
+        let (mut demo, mut ui) = plain(scene);
+        for (name, action) in steps {
+            assert_eq!(press(&mut demo, &mut ui, name), [action], "{scene}: {name}");
+        }
+    }
+}
+
+/// Buttons whose effect is seen in the interface itself.
+#[test]
+fn buttons_of_the_interface() {
+    let (mut demo, mut ui) = plain("smith");
+    press(&mut demo, &mut ui, "Text 181");
+    assert_eq!(ui.page(), Some(Page::Tools));
+    assert_eq!(press(&mut demo, &mut ui, "Text 74"), []);
+    assert_eq!(ui.page(), Some(Page::Build(0)));
+    for (n, page) in [(75, Page::Tools), (76, Page::Population), (91, Page::Jobs), (92, Page::Army), (74, Page::Build(0))] {
+        press(&mut demo, &mut ui, &format!("Text {n}{}", if n > 90 { if n == 91 { " (X)" } else { " (C)" } } else { "" }));
+        assert_eq!(ui.page(), Some(page), "{n}");
+    }
+    press(&mut demo, &mut ui, "Text 144");
+    assert_eq!(ui.page(), Some(Page::Players));
+    press(&mut demo, &mut ui, "Text 143");
+    assert_eq!(ui.page(), Some(Page::System));
+    press(&mut demo, &mut ui, "Text 260");
+    assert_eq!(ui.page(), Some(Page::Quit));
+    press(&mut demo, &mut ui, "Text 232");
+    assert_eq!(ui.page(), Some(Page::System));
+    press(&mut demo, &mut ui, "Settings");
+    assert_eq!(ui.page(), Some(Page::Settings));
+    // Pulling down asks first.
+    let (mut demo, mut ui) = plain("farm");
+    assert_eq!(press(&mut demo, &mut ui, "Text 88"), []);
+    assert_eq!(ui.page(), Some(Page::Crush));
+    press(&mut demo, &mut ui, "Text 232");
+    assert_eq!(ui.page(), Some(Page::Selected));
+    press(&mut demo, &mut ui, "Text 88");
+    assert_eq!(press(&mut demo, &mut ui, "Text 231"), [Action::Crush(7)]);
+    assert_eq!(ui.page(), Some(Page::Build(0)));
+    // Goods are moved in the chain.
+    let (mut demo, mut ui) = plain("transport");
+    let first = demo.transport[..3].to_vec();
+    press(&mut demo, &mut ui, "Boards");
+    press(&mut demo, &mut ui, "Text 101");
+    press(&mut demo, &mut ui, "Text 101");
+    assert_eq!(demo.transport[..3], [first[1], first[2], first[0]]);
+    press(&mut demo, &mut ui, "Text 99");
+    assert_eq!(demo.transport[..3], first);
+    press(&mut demo, &mut ui, "Text 102");
+    assert_eq!(demo.transport.last(), Some(&first[0]));
+    // Messages: seen, read, and back.
+    let (mut demo, mut ui) = plain("stock");
+    let done = press(&mut demo, &mut ui, "Text 173");
+    assert_eq!(done, [Action::ReadMessage(3), Action::GoTo(Spot::Map(Point { x: 130, y: 90 }))]);
+    assert_eq!(ui.page(), Some(Page::Message));
+    assert_eq!(press(&mut demo, &mut ui, "Menu 252"), [Action::GoBack]);
+    assert_eq!(ui.page(), Some(Page::Stock));
+    // Alliances and who hears what.
+    let (mut demo, mut ui) = plain("players");
+    assert_eq!(press(&mut demo, &mut ui, "Offer an alliance"), [Action::SetAlly { player: 1, on: true }]);
+    assert_eq!(press(&mut demo, &mut ui, "Text 146"), [Action::SetHears { player: 1, on: false }]);
+}
+
+#[test]
+fn bars_and_numbers() {
+    let (mut demo, mut ui) = plain("tools");
+    let bar = |demo: &Demo, ui: &Ui, n: usize| {
+        let bars = ui.shown(demo).items.into_iter().filter(|i| matches!(i.kind, Kind::Bar { .. }));
+        bars.into_iter().nth(n).expect("bar").at
+    };
+    let at = bar(&demo, &ui, 1);
+    let done = click(&mut demo, &mut ui, (at.right() - 2, at.y + 5), Button::Left);
+    assert_eq!(done, [set(Setting::Production(Good::Blade), 100)]);
+    assert_eq!(demo.production(Good::Blade).1, 100);
+    // It follows the pointer.
+    send(&mut demo, &mut ui, Event::Pressed(Button::Left));
+    let done = send(&mut demo, &mut ui, Event::Moved { x: at.x as f32, y: 0.0 });
+    assert_eq!(done, [set(Setting::Production(Good::Blade), 0)]);
+    send(&mut demo, &mut ui, Event::Released(Button::Left));
+    point(&mut demo, &mut ui, at.center());
+    assert_eq!(send(&mut demo, &mut ui, Event::Wheel(1)), [set(Setting::Production(Good::Blade), 5)]);
+    // Clicks add up before the game knows them.
+    let arrows = ui.shown(&demo).items.into_iter().find(|i| i.number.is_some() && i.is_live()).expect("arrow");
+    let mut last = Vec::new();
+    for _ in 0..3 {
+        ui.event(&demo, Event::Moved { x: arrows.at.x as f32 + 3.0, y: arrows.at.y as f32 + 3.0 });
+        ui.event(&demo, Event::Pressed(Button::Left));
+        last = ui.event(&demo, Event::Released(Button::Left)).actions;
+    }
+    assert_eq!(last.last(), Some(&set(Setting::Ordered(Good::Hammer), 5)));
+    // As in the original, a bar does not follow and the wheel does nothing.
+    let look = Arc::new(Look::plain());
+    let (mut demo, mut ui) = open(&look, People::Roman, "tools", VIEWS[1], Options::vanilla());
+    click(&mut demo, &mut ui, at.center(), Button::Left);
+    send(&mut demo, &mut ui, Event::Pressed(Button::Left));
+    assert!(send(&mut demo, &mut ui, Event::Moved { x: at.x as f32, y: at.y as f32 }).is_empty());
+    send(&mut demo, &mut ui, Event::Released(Button::Left));
+    assert!(send(&mut demo, &mut ui, Event::Wheel(1)).is_empty());
+}
+
+#[test]
+fn clicks_on_the_map() {
+    let (mut demo, mut ui) = plain("resources");
+    let spot = |x, y| Spot::View { x, y };
+    let at = (500, 300);
+    let held = |shift, ctrl, alt| Event::Held(Mods { shift, ctrl, alt });
+    ui.options.double_click = false;
+    let none = held(false, false, false);
+    let cases = [
+        (none, Pick::Only, Go::Normal),
+        (held(true, false, false), Pick::Add, Go::Then),
+        (held(false, true, false), Pick::AllNear, Go::Straight),
+        (held(false, false, true), Pick::SameKind, Go::Patrol),
+    ];
+    for (mods, pick, go) in cases {
+        send(&mut demo, &mut ui, mods);
+        let done = click(&mut demo, &mut ui, at, Button::Left);
+        assert_eq!(done, [Action::Select { from: spot(500, 300), to: spot(500, 300), how: pick }]);
+        assert_eq!(click(&mut demo, &mut ui, at, Button::Right), [Action::Go { at: spot(500, 300), how: go }]);
+    }
+    send(&mut demo, &mut ui, none);
+    // A rectangle, seen while it is drawn.
+    send(&mut demo, &mut ui, Event::Pressed(Button::Left));
+    let before = ui.paint(&demo).len();
+    point(&mut demo, &mut ui, (600, 400));
+    assert!(ui.paint(&demo).len() > before);
+    let done = send(&mut demo, &mut ui, Event::Released(Button::Left));
+    assert_eq!(done, [Action::Select { from: spot(500, 300), to: spot(600, 400), how: Pick::Only }]);
+    // The right button held scrolls, and gives no order.
+    send(&mut demo, &mut ui, Event::Pressed(Button::Right));
+    let done = send(&mut demo, &mut ui, Event::Moved { x: 630.0, y: 390.0 });
+    assert_eq!(done, [Action::Scroll { dx: 30, dy: -10 }]);
+    assert!(send(&mut demo, &mut ui, Event::Released(Button::Right)).is_empty());
+    // A double click, as an option.
+    ui.options.double_click = true;
+    click(&mut demo, &mut ui, at, Button::Left);
+    let done = click(&mut demo, &mut ui, at, Button::Left);
+    assert!(matches!(done[..], [Action::Select { how: Pick::SameKind, .. }]));
+    // Over the panel nothing of this happens.
+    assert!(ui.event(&demo, Event::Moved { x: 90.0, y: 590.0 }).taken);
+    assert!(click(&mut demo, &mut ui, (170, 595), Button::Right).is_empty());
+    // The corner beside the slanted edge belongs to the map.
+    assert!(matches!(click(&mut demo, &mut ui, (250, 160), Button::Right)[..], [Action::Go { .. }]));
+    assert!(click(&mut demo, &mut ui, (250, 5), Button::Right).is_empty());
+}
+
+#[test]
+fn the_small_map() {
+    let (mut demo, mut ui) = plain("resources");
+    // Middle of the slanted map.
+    let map = panel(Size::Medium).map;
+    let at = (map.x + map.w / 2, map.y + map.h / 2);
+    let done = click(&mut demo, &mut ui, at, Button::Left);
+    let near = |p: &Point| p.x.abs_diff(192) < 4 && p.y.abs_diff(192) < 4;
+    assert!(matches!(&done[..], [Action::GoTo(Spot::Map(p))] if near(p)), "{done:?}");
+    let done = click(&mut demo, &mut ui, at, Button::Right);
+    assert!(matches!(&done[..], [Action::Go { at: Spot::Map(p), how: Go::Normal }] if near(p)), "{done:?}");
+    // Its buttons lie beside it.
+    let show = ui.map_show();
+    assert_eq!(show, MapShow { land: Land::Players, settlers: Dots::All, buildings: true });
+    let places = panel(Size::Medium);
+    for (x, y) in [places.land, places.settlers, places.buildings] {
+        assert!(click(&mut demo, &mut ui, (x + 10, y + 10), Button::Left).is_empty());
+    }
+    assert_eq!(ui.map_show(), MapShow { land: Land::Simple, settlers: Dots::Soldiers, buildings: false });
+    // Held, the view follows.
+    point(&mut demo, &mut ui, at);
+    send(&mut demo, &mut ui, Event::Pressed(Button::Left));
+    let done = send(&mut demo, &mut ui, Event::Moved { x: at.0 as f32 + 9.0, y: at.1 as f32 });
+    assert!(matches!(done[..], [Action::GoTo(_)]));
+}
+
+#[test]
+fn modes() {
+    let (mut demo, mut ui) = plain("resources");
+    let house = crate::kinds::House::menu(0, People::Roman)[0];
+    let name = format!("Text {}", house.name(People::Roman));
+    let spot = Spot::View { x: 500, y: 300 };
+    press(&mut demo, &mut ui, &name);
+    assert_eq!(ui.mode(), Some(Mode::Build(house)));
+    // An option keeps on placing; a right click ends it and is no order.
+    assert_eq!(click(&mut demo, &mut ui, (500, 300), Button::Left), [Action::Build { house, at: spot }]);
+    assert!(ui.mode().is_some());
+    assert!(click(&mut demo, &mut ui, (500, 300), Button::Right).is_empty());
+    assert_eq!(ui.mode(), None);
+    press(&mut demo, &mut ui, &name);
+    press(&mut demo, &mut ui, &name);
+    assert_eq!(ui.mode(), None);
+    let cases = [
+        ("farm", "Text 89", Mode::WorkArea(7), Action::SetWorkArea { building: 7, at: spot }, true),
+        ("shipyard", "Text 166", Mode::Dock(7), Action::PlaceDock { building: 7, at: spot }, false),
+        ("landing", "Text 149", Mode::Dock(7), Action::PlaceDock { building: 7, at: spot }, false),
+        ("market", "Text 151", Mode::TradePlace { building: 7, number: 1 }, Action::SetTradePlace { building: 7, number: 1, at: spot }, false),
+        ("landing", "Text 153", Mode::TradePlace { building: 7, number: 3 }, Action::SetTradePlace { building: 7, number: 3, at: spot }, false),
+    ];
+    for (scene, button, mode, action, stays) in cases {
+        let (mut demo, mut ui) = plain(scene);
+        press(&mut demo, &mut ui, button);
+        assert_eq!(ui.mode(), Some(mode), "{scene}");
+        assert_eq!(click(&mut demo, &mut ui, (500, 300), Button::Left), [action], "{scene}");
+        assert_eq!(ui.mode().is_some(), stays, "{scene}");
+        // It ends with the building.
+        demo.select("soldiers");
+        ui.tick(&demo, 5);
+        assert_eq!(ui.mode(), None);
+    }
+    for &people in People::ALL {
+        let (mut demo, mut ui) = open(&Arc::new(Look::plain()), people, "priests", VIEWS[1], Options::vanilla());
+        let cheap = crate::kinds::Miracle { people, number: 0 };
+        press(&mut demo, &mut ui, &format!("Text {}", cheap.text()));
+        assert_eq!(ui.mode(), Some(Mode::Miracle(cheap)));
+        assert_ne!(ui.cursor(), PictureRef::settler(4, 14, 0));
+        let done = click(&mut demo, &mut ui, (500, 300), Button::Left);
+        assert_eq!(done, [Action::Miracle { miracle: cheap, at: spot }]);
+        // Those that cost too much cannot be chosen.
+        let dear = format!("Text {}", crate::kinds::Miracle { people, number: 7 }.text());
+        let items = ui.shown(&demo).items;
+        assert!(items.iter().all(|i| i.tip != dear || !i.is_live()));
+    }
+}
+
+#[test]
+fn keys_of_the_original() {
+    let (mut demo, mut ui) = plain("resources");
+    let mut key = |k: Key| {
+        let mut a = send(&mut demo, &mut ui, Event::Key(k));
+        a.retain(|a| !matches!(a, Action::Play(_)));
+        a
+    };
+    demo_status(&mut key);
+    let (mut demo, mut ui) = plain("resources");
+    for (c, page) in [('w', Page::Build(1)), ('A', Page::Stock), ('f', Page::Transport), ('z', Page::Population), ('y', Page::Population), ('v', Page::Output)] {
+        send(&mut demo, &mut ui, Event::Letter(c));
+        assert_eq!(ui.page(), Some(page), "{c}");
+    }
+    // Groups: the second press goes there.
+    assert_eq!(send(&mut demo, &mut ui, Event::Letter('3')), [Action::SelectGroup { number: 3, center: false }]);
+    assert_eq!(send(&mut demo, &mut ui, Event::Letter('3')), [Action::SelectGroup { number: 3, center: true }]);
+    send(&mut demo, &mut ui, Event::Held(Mods { alt: true, ..Mods::default() }));
+    assert_eq!(send(&mut demo, &mut ui, Event::Letter('3')), [Action::SetGroup(3)]);
+    send(&mut demo, &mut ui, Event::Held(Mods::default()));
+    // Return, text, return; letters are no keys meanwhile.
+    send(&mut demo, &mut ui, Event::Key(Key::Confirm));
+    assert!(ui.is_typing());
+    "Hq p1".chars().for_each(|c| assert!(send(&mut demo, &mut ui, Event::Letter(c)).is_empty()));
+    send(&mut demo, &mut ui, Event::Key(Key::Erase));
+    let done = send(&mut demo, &mut ui, Event::Key(Key::Confirm));
+    assert_eq!(done, [Action::Say { text: "Hq p".into(), to: Hearers::Marked }]);
+    assert!(!ui.is_typing() && ui.page() == Some(Page::Output));
+    send(&mut demo, &mut ui, Event::Key(Key::ChatAllies));
+    send(&mut demo, &mut ui, Event::Letter('x'));
+    send(&mut demo, &mut ui, Event::Key(Key::Back));
+    assert!(!ui.is_typing());
+    // Escape: what is selected, then the question.
+    demo.select("soldiers");
+    ui.tick(&demo, 99);
+    assert_eq!(ui.page(), Some(Page::Selected));
+    assert_eq!(send(&mut demo, &mut ui, Event::Key(Key::Back)), [Action::Deselect]);
+    send(&mut demo, &mut ui, Event::Key(Key::Back));
+    assert_eq!(ui.page(), Some(Page::Quit));
+    send(&mut demo, &mut ui, Event::Key(Key::Back));
+    assert_eq!(ui.page(), Some(Page::Output));
+    // Minutes can only be skipped alone.
+    assert!(send(&mut demo, &mut ui, Event::Key(Key::SkipMinute)).is_empty());
+    demo.status.alone = true;
+    assert_eq!(send(&mut demo, &mut ui, Event::Key(Key::SkipMinute)), [Action::SkipMinute]);
+}
+
+fn demo_status(key: &mut impl FnMut(Key) -> Vec<Action>) {
+    assert_eq!(key(Key::Pause), [Action::TogglePause]);
+    assert_eq!(key(Key::Wounded), [Action::SelectWounded]);
+    assert_eq!(key(Key::Louder), [set(Setting::Effects, 80)]);
+    assert_eq!(key(Key::Quieter), [set(Setting::Effects, 70)]);
+}
+
+#[test]
+fn panel_sizes() {
+    let best = |w, h| Ui::best_panel(w, h, None, None);
+    assert_eq!(best(640, 480), (Size::Small, 1));
+    assert_eq!(best(800, 600), (Size::Medium, 1));
+    assert_eq!(best(1024, 768), (Size::Large, 1));
+    assert_eq!(best(1280, 720), (Size::Medium, 1));
+    assert_eq!(best(1920, 1080), (Size::Small, 2));
+    assert_eq!(best(1920, 1200), (Size::Medium, 2));
+    assert_eq!(best(2560, 1440), (Size::Small, 3));
+    assert_eq!(best(3840, 2160), (Size::Small, 4));
+    assert_eq!(Ui::best_panel(1920, 1080, Some(1), None), (Size::Large, 1));
+    // The keys of the original choose one.
+    let (mut demo, mut ui) = plain("resources");
+    ui.resize(1920, 1080, Seat::Desk, None);
+    send(&mut demo, &mut ui, Event::Key(Key::PanelSize(2)));
+    assert_eq!((ui.panel, ui.scale), (Size::Large, 1));
+    send(&mut demo, &mut ui, Event::Key(Key::PanelSize(2)));
+    assert_eq!((ui.panel, ui.scale), (Size::Small, 2));
+    assert_eq!(Ui::best_scale(480, 270), 1);
+    assert_eq!(Ui::best_scale(1920, 1080), 4);
+}
+
+#[test]
+fn small_views() {
+    let look = Arc::new(Look::plain());
+    let mut demo = Demo::new(People::Egyptian, 12);
+    let mut ui = Ui::new(look, Options::vanilla(), 480, 270, Seat::Couch);
+    ui.tick(&demo, 1);
+    assert!(ui.is_small() && ui.page().is_none() && !ui.wants_keys());
+    // The strip opens pages; beside the window they close.
+    press(&mut demo, &mut ui, "Text 75");
+    assert_eq!(ui.page(), Some(Page::Stock));
+    click(&mut demo, &mut ui, (2, 2), Button::Left);
+    assert_eq!(ui.page(), None);
+    press(&mut demo, &mut ui, "Map");
+    assert_eq!(ui.page(), Some(Page::Map));
+    let area = ui.shown(&demo).window.expect("window");
+    let done = click(&mut demo, &mut ui, (area.center().0, area.center().1 + 10), Button::Left);
+    assert!(matches!(done[..], [Action::GoTo(_)]), "{done:?}");
+    press(&mut demo, &mut ui, "Menu 252");
+    assert_eq!(ui.page(), None);
+    // Soldiers do not hide the map; a building opens its page.
+    demo.select("soldiers");
+    ui.tick(&demo, 50);
+    assert_eq!(ui.page(), None);
+    press(&mut demo, &mut ui, "Selection");
+    assert_eq!(ui.page(), Some(Page::Selected));
+    demo.select("market");
+    ui.tick(&demo, 60);
+    assert_eq!(ui.page(), Some(Page::Selected));
+    // Choosing a place closes the window, or nothing could be seen.
+    press(&mut demo, &mut ui, "Text 150");
+    assert_eq!((ui.page(), ui.mode()), (None, Some(Mode::TradePlace { building: 7, number: 0 })));
+    // Pages with several parts are turned.
+    demo.select("nothing");
+    ui.tick(&demo, 70);
+    let (mut demo, mut ui) = open(&ui.look.clone(), People::Roman, "end", VIEWS[6], Options::vanilla());
+    assert!(ui.shown(&demo).folds > 1);
+    press(&mut demo, &mut ui, "Menu 78");
+    assert_eq!(ui.shown(&demo).fold, 1);
+}
+
+/// Texts that are cut off in the panel, in all languages. The original has
+/// the same few that are too long.
+#[test]
+fn few_texts_are_cut() {
+    let mut cut = HashSet::new();
+    let mut count = 0;
+    for look in looks().iter().skip(1) {
+        for (scene, page, _) in scenes() {
+            // Names of players and saved games are as long as they like.
+            if matches!(page, Page::Saves | Page::End) {
+                continue;
+            }
+            for view in [VIEWS[0], VIEWS[1], VIEWS[2], VIEWS[6]] {
+                let (demo, ui) = open(look, People::Roman, scene, view, Options::all());
+                let shown = ui.shown(&demo);
+                for i in &shown.items {
+                    let (text, font, width) = match &i.kind {
+                        Kind::Text { text, font, wrap: false, .. } => (text, *font, i.at.w),
+                        Kind::Button(b) => (&b.label, Font::Title, item::label_width(i.at, b.plain)),
+                        _ => continue,
+                    };
+                    count += 1;
+                    let (_, lines) = item::line(look, font, shown.size, text, width, i.at.h);
+                    if lines.iter().any(|l| l.ends_with("...")) {
+                        cut.insert(format!("{} {scene} {:?} {}: {text}", look.language as u8, shown.size, ui.small));
+                    }
+                }
+            }
+        }
+    }
+    let mut cut: Vec<_> = cut.into_iter().collect();
+    cut.sort();
+    assert!(cut.len() * 1000 <= count, "{} of {count}: {cut:#?}", cut.len());
+    eprintln!("{} of {count} texts are cut: {cut:#?}", cut.len());
+}
+
+/// Every message of the game fits on its page, in every language and size,
+/// in the large font.
+#[test]
+fn messages_fit() {
+    for look in looks() {
+        for view in [VIEWS[0], VIEWS[1], VIEWS[2], VIEWS[6]] {
+            let (mut demo, ui) = open(&look, People::Amazon, "message", view, Options::vanilla());
+            for n in (190..=228).chain([338, 370, 372, 398]) {
+                demo.messages[1].text = Words::Game(n, vec![]);
+                let shown = ui.shown(&demo);
+                let found = shown.items.iter().find_map(|i| match &i.kind {
+                    Kind::Text { text, wrap: true, font, .. } => Some((text, *font, i.at)),
+                    _ => None,
+                });
+                let (text, font, at) = found.expect("the message");
+                let (used, lines) = item::wrapped(&look, font, shown.size, text, at);
+                let what = format!("{} {n} {view:?}", look.language as u8);
+                assert!(used == Font::Title && lines.len() as i32 * look.height(used, shown.size) <= at.h, "{what}: {lines:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn twelve_players() {
+    // Twelve views on one screen of 1920 x 1080.
+    let look = Arc::new(Look::plain());
+    let demo = Demo::new(People::Amazon, 12);
+    for i in 0..12 {
+        let mut ui = Ui::new(look.clone(), Options::plus(), 480, 360, Seat::Couch);
+        ui.tick(&demo, 1);
+        ui.show(Page::TABS[i / 4][i % 4]);
+        check(&format!("view {i}"), &demo, &ui, false);
+    }
+}
+
+#[test]
+fn the_end() {
+    let look = Arc::new(Look::plain());
+    for view in [VIEWS[1], VIEWS[4], VIEWS[0], VIEWS[6]] {
+        let (mut demo, mut ui) = open(&look, People::Roman, "end", view, Options::vanilla());
+        // Nothing else can be done.
+        send(&mut demo, &mut ui, Event::Letter('q'));
+        send(&mut demo, &mut ui, Event::Key(Key::Back));
+        assert_eq!(ui.page(), Some(Page::End));
+        while ui.shown(&demo).items.iter().all(|i| !matches!(&i.kind, Kind::Button(b) if b.label == "Text 260")) {
+            let fold = ui.shown(&demo).fold;
+            send(&mut demo, &mut ui, Event::Key(Key::Next));
+            assert!(ui.shown(&demo).fold > fold);
+        }
+        assert_eq!(press(&mut demo, &mut ui, "Text 260"), [Action::Quit]);
+        assert_eq!(press(&mut demo, &mut ui, "Keep watching"), [Action::KeepWatching]);
+        ui.tick(&demo, 500);
+        assert_ne!(ui.page(), Some(Page::End));
+    }
+}

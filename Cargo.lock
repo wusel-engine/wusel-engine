@@ -4335,6 +4335,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
+name = "wusel-catalog"
+version = "0.3.0"
+dependencies = [
+ "encoding_rs",
+ "log",
+ "png",
+ "serde",
+ "serde_json",
+ "wusel-formats",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+ "wusel-game",
+ "wusel-match",
+]
+
+[[package]]
 name = "wusel-engine"
 version = "0.3.0"
 dependencies = [
@@ -4366,7 +4382,9 @@ dependencies = [
  "ureq",
  "wgpu",
  "winit",
+ "wusel-catalog",
  "wusel-formats",
+ "wusel-formats-hd",
  "wusel-game",
  "wusel-gpu",
  "wusel-match",
@@ -4452,6 +4470,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "wusel-formats",
+ "wusel-layout",
  "wusel-script",
 ]
 
@@ -4480,6 +4499,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-layout"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "serde-reflection",
+ "serde_json",
+]
+
+[[package]]
 name = "wusel-looks"
 version = "0.3.0"
 dependencies = [
@@ -4499,6 +4527,20 @@ version = "0.3.0"
 dependencies = [
  "thiserror 2.0.21",
  "wusel-formats",
+]
+
+[[package]]
+name = "wusel-map"
+version = "0.3.0"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "png",
+ "thiserror 2.0.21",
+ "wusel-formats",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+ "wusel-lzhl",
 ]
 
 [[package]]
@@ -4580,6 +4622,18 @@ dependencies = [
  "anyhow",
  "wgpu",
  "wusel-formats-s2",
+ "wusel-gpu",
+]
+
+[[package]]
+name = "wusel-ui-s3"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "encoding_rs",
+ "fontdue",
+ "wgpu",
+ "wusel-formats-s3",
  "wusel-gpu",
 ]
 

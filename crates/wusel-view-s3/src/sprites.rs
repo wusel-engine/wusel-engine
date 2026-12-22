@@ -338,6 +338,7 @@ fn growing(sprite: &SpriteRef, visible: f32) -> [Option<SpriteRef>; STRIPS + 1] 
             uv: [u(x0), v(y0), u(x1), v(y1)],
             size: [x1 - x0, y1 - y0],
             offset: [sprite.offset[0] + x0, sprite.offset[1] + y0],
+            fine: None,
         })
     };
     std::array::from_fn(|i| {
@@ -355,7 +356,7 @@ mod tests {
     use super::*;
 
     fn sprite() -> SpriteRef {
-        SpriteRef { page: 0, uv: [0.0, 0.0, 0.5, 1.0], size: [100.0, 50.0], offset: [-50.0, -40.0] }
+        SpriteRef { page: 0, uv: [0.0, 0.0, 0.5, 1.0], size: [100.0, 50.0], offset: [-50.0, -40.0], fine: None }
     }
 
     #[test]

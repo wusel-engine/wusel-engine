@@ -13,6 +13,7 @@ pub mod campaign;
 pub mod crash;
 pub mod cursor;
 pub mod game_flow;
+pub mod hd;
 pub mod landscape;
 pub mod menu;
 pub mod mil_view;
@@ -36,6 +37,7 @@ pub mod savegame;
 pub mod scene;
 pub mod session;
 pub mod settings;
+pub mod table;
 pub mod spmenu;
 pub mod touch;
 pub mod ui;
@@ -588,6 +590,9 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
     if let Some(code) = &args.watch {
         return online::provider().spectate(&online::Target::Code(code.clone()));
     }
+    if let Some(s) = other_match(args)? {
+        return Ok((s, 0));
+    }
     let data = install::find().context("game data not found; set WUSEL_DATA")?;
     let multiplayer = args.host || args.join.is_some();
     let rules = Arc::new(wusel_game::rules::Rules::load(&data, multiplayer)?);
@@ -638,6 +643,41 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
     }
     platform::get().game_started(Some(&l));
     launch_game(&l, rules)
+}
+
+/// The name of the map or savegame on the command line, for replays.
+fn title_of(args: &Args) -> String {
+    savegame::display_name(args.load.as_ref().unwrap_or(&args.map))
+}
+
+/// A savegame or map of another game than Settlers IV named on the command
+/// line; `None`: it is Settlers IV.
+fn other_match(args: &Args) -> Result<Option<session::Session>> {
+    use wusel_match::setup::{Device, MapData, Setup, Wish};
+    if let Some(path) = &args.load {
+        return match savegame::is_match(path) {
+            true => Ok(Some(session::Session::local(savegame::load_match(path)?, 1))),
+            false => Ok(None),
+        };
+    }
+    if args.host || args.join.is_some() || !args.map.is_file() {
+        return Ok(None);
+    }
+    let game = wusel_catalog::format_of(&args.map, &wusel_catalog::FORMATS).map(|f| f.game);
+    let Some(game) = game.filter(|&g| g != wusel_match::GameId::S4) else { return Ok(None) };
+    let title = args.map.file_stem().unwrap_or_default().to_string_lossy();
+    let text = |e: String| anyhow::anyhow!("{}: {e}", args.map.display());
+    let map = MapData::open(game, &args.map).map_err(text)?;
+    let mut setup = Setup::for_map(&map, &title, "", wusel_match::files::installed()).map_err(text)?;
+    setup.apply(0, Wish::Join { local: 0, name: platform::get().player_name(), device: Device::Mouse });
+    // the same picture every time in tests
+    let seed = match args.shot.is_some() || args.headless.is_some() {
+        true => 1,
+        false => std::time::UNIX_EPOCH.elapsed().map_or(1, |d| d.as_nanos() as u64),
+    };
+    let me = setup.players().first().copied().unwrap_or(1);
+    let game = setup.begin(&map, Some(&args.map), &Default::default(), seed).map_err(text)?;
+    Ok(Some(session::Session::local(game, me)))
 }
 
 /// Start a single-player game from the menu's choice: the map's own
@@ -744,6 +784,8 @@ pub struct Running {
     pub gpu: Gpu,
     pub format: wgpu::TextureFormat,
     pub scene: Option<Scene>,
+    /// A match of another game than Settlers IV, in place of the scene.
+    pub table: Option<table::Play>,
     /// Local split screen: the further players' views (split.rs).
     pub views: Vec<split::View>,
     pub menu: Option<menu::Menu>,
@@ -858,7 +900,12 @@ impl App {
             color_space: wgpu::SurfaceColorSpace::Auto,
         };
         surface.configure(&gpu.device, &config);
+        let mut other = None;
         let (scene, menu) = match self.session.take() {
+            Some((session, _)) if table::wanted(&session) => {
+                other = Some(table::Play::new(&gpu, format, session, &title_of(&self.args), Vec::new())?);
+                (None, None)
+            }
             Some((session, texture_set)) => {
                 let mut scene = Scene::new(
                     &gpu,
@@ -904,7 +951,7 @@ impl App {
                 (None, Some(m))
             }
         };
-        let notice = if scene.is_none() && menu.is_none() {
+        let notice = if scene.is_none() && menu.is_none() && other.is_none() {
             Some(notice::Notice::new(&gpu, format, no_data_text())?)
         } else {
             None
@@ -919,6 +966,7 @@ impl App {
             gpu,
             format,
             scene,
+            table: other,
             menu,
             views: Vec::new(),
             drag: None,
@@ -1040,6 +1088,9 @@ impl App {
     /// (scrolling, Escape, fullscreen) is done here.
     fn poll_pad(&mut self, el: &ActiveEventLoop) {
         let Some(r) = self.run.as_mut() else { return };
+        if r.table.is_some() {
+            return; // it reads the devices itself
+        }
         if !r.views.is_empty() && r.scene.is_some() {
             self.poll_pads_split(el);
             return;
@@ -1280,6 +1331,13 @@ impl ApplicationHandler for App {
                         if let Some(m) = r.menu.as_mut() {
                             m.mute(false);
                         }
+                        if let Some(t) = r.table.as_mut() {
+                            t.mute(false);
+                            if std::mem::take(&mut r.paused_by_suspend) {
+                                t.pause(false);
+                            }
+                            r.last_frame = std::time::Instant::now();
+                        }
                         if let Some(sc) = r.scene.as_mut() {
                             sc.audio.mute(false);
                             if std::mem::take(&mut r.paused_by_suspend) {
@@ -1302,6 +1360,13 @@ impl ApplicationHandler for App {
         r.surface = None;
         if let Some(m) = r.menu.as_mut() {
             m.mute(true);
+        }
+        if let Some(t) = r.table.as_mut() {
+            t.mute(true);
+            if !t.session.is_multiplayer() && !t.paused() {
+                t.pause(true);
+                r.paused_by_suspend = true;
+            }
         }
         if r.scene.is_some() {
             if r.scene.as_ref().is_some_and(|s| !s.session.is_multiplayer()) {
@@ -1330,6 +1395,11 @@ impl ApplicationHandler for App {
         let Some(r) = self.run.as_mut() else { return };
         if r.video.is_some() {
             r.window.request_redraw();
+        } else if let Some(t) = r.table.as_mut() {
+            if now - r.last_frame > std::time::Duration::from_millis(100) {
+                t.advance((now - r.last_frame).as_secs_f32() * 1000.0);
+                r.last_frame = now;
+            }
         } else if r.scene.is_some() {
             if now - r.last_frame > std::time::Duration::from_millis(100) {
                 advance_scene(r, (now - r.last_frame).as_secs_f32() * 1000.0);
@@ -1354,6 +1424,12 @@ impl ApplicationHandler for App {
         el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(
             now + std::time::Duration::from_millis(50),
         ));
+    }
+
+    fn device_event(&mut self, _el: &ActiveEventLoop, id: winit::event::DeviceId, event: winit::event::DeviceEvent) {
+        if let Some(t) = self.run.as_mut().and_then(|r| r.table.as_mut()) {
+            t.device_event(id, &event);
+        }
     }
 
     fn window_event(&mut self, el: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
@@ -1386,6 +1462,10 @@ impl ApplicationHandler for App {
         }
         if r.video.is_some() {
             video_event(r, el, event);
+            return;
+        }
+        if r.table.is_some() {
+            table_event(r, el, event);
             return;
         }
         // split screen: pointer events go to the view under the mouse,
@@ -1792,6 +1872,127 @@ impl ApplicationHandler for App {
     }
 }
 
+/// A match of another game takes over the window.
+fn start_table(r: &mut Running, session: session::Session, title: &str, seats: Vec<table::Seat>) {
+    match table::Play::new(&r.gpu, r.format, session, title, seats) {
+        Ok(t) => {
+            r.table = Some(t);
+            r.menu = None;
+            r.last_frame = std::time::Instant::now();
+        }
+        Err(e) => {
+            log::warn!("{e:#}");
+            if let Some(m) = r.menu.as_mut() {
+                m.status = format!("{e:#}");
+            }
+        }
+    }
+}
+
+/// The next picture of the window to draw on; `None`: not now.
+fn next_frame(r: &Running) -> Option<wgpu::SurfaceTexture> {
+    let surface = r.surface.as_ref()?;
+    match surface.get_current_texture() {
+        wgpu::CurrentSurfaceTexture::Success(f) => Some(f),
+        wgpu::CurrentSurfaceTexture::Suboptimal(f) => {
+            surface.configure(&r.gpu.device, &r.config);
+            Some(f)
+        }
+        wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+            surface.configure(&r.gpu.device, &r.config);
+            r.window.request_redraw();
+            None
+        }
+        _ => None,
+    }
+}
+
+/// An event of the window while a match of another game runs.
+fn table_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
+    let Some(t) = r.table.as_mut() else { return };
+    t.window_event(&event);
+    match event {
+        WindowEvent::CloseRequested => request_exit(r, el),
+        WindowEvent::Resized(s) => {
+            r.config.width = s.width.max(1);
+            r.config.height = s.height.max(1);
+            r.touch.set_screen(s.height);
+            r.scale = upscale::factor(s.height);
+            if let Some(sf) = &r.surface {
+                sf.configure(&r.gpu.device, &r.config);
+            }
+        }
+        WindowEvent::RedrawRequested => {
+            let Some(frame) = next_frame(r) else { return };
+            let size = (r.config.width, r.config.height);
+            let now = std::time::Instant::now();
+            let interval = now - r.last_frame;
+            r.last_frame = now;
+            let Some(t) = r.table.as_mut() else { return };
+            let wishes = t.frame(interval.as_secs_f32(), size);
+            let sim = now.elapsed();
+            for w in wishes {
+                table_wish(r, el, w);
+            }
+            let Some(t) = r.table.as_mut() else { return };
+            t.render(&r.gpu, &frame.texture.create_view(&Default::default()), size);
+            r.gpu.queue.present(frame);
+            r.fps.frame(interval, now.elapsed(), sim);
+            r.window.request_redraw();
+        }
+        _ => r.window.request_redraw(),
+    }
+}
+
+/// What the people in a match of another game asked the client for.
+fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
+    let Some(t) = r.table.as_mut() else { return };
+    let result = match wish {
+        table::Out::Save(name) => {
+            let path = savegame::path_for(&name).with_extension(savegame::MATCH_EXT);
+            let name = savegame::display_name(&path);
+            savegame::save_match(&path, t.session.running())
+                .map(|()| tr!("game-saved", name = name.as_str()))
+                .map_err(|e| tr!("game-save-failed", error = format!("{e:#}").as_str()))
+        }
+        table::Out::Load(path) => match savegame::load_match(&path) {
+            // the screen belongs to the game: another one needs a new table
+            Ok(m) if m.games() != t.session.running().games() && !t.session.is_multiplayer() => {
+                let me = t.seats.first().and_then(|s| s.player).unwrap_or(1);
+                return start_table(r, session::Session::local(m, me), &savegame::display_name(&path), Vec::new());
+            }
+            Ok(m) => match t.replace(m) {
+                true => return,
+                false => Err(tr!("game-load-network")),
+            },
+            Err(e) => Err(tr!("game-load-failed", error = format!("{e:#}").as_str())),
+        },
+        table::Out::Fullscreen => return toggle_fullscreen(r),
+        table::Out::Leave => {
+            t.session.leave_ranked();
+            r.table = None;
+            return back_to_menu(r, el);
+        }
+        table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) => return,
+    };
+    match result {
+        Ok(text) => t.message(&text),
+        Err(text) => {
+            log::warn!("{text}");
+            t.message(&text);
+        }
+    }
+}
+
+/// Draw a picture again until all HD graphics in it are there.
+fn until_loaded(mut draw: impl FnMut() -> bool) {
+    let started = std::time::Instant::now();
+    while draw() && started.elapsed().as_secs() < 20 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    log::info!("drawn after {:?}", started.elapsed());
+}
+
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn run() -> Result<()> {
     env_logger::Builder::from_env(
@@ -1988,6 +2189,12 @@ pub fn run() -> Result<()> {
         crash::set_adapter(&gpu.name);
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let (session, texture_set) = make_session(&args)?;
+        if table::wanted(&session) {
+            let mut t = table::Play::new(&gpu, format, session, &title_of(&args), Vec::new())?;
+            t.run_ticks(args.ticks);
+            t.frame(0.0, args.size);
+            return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| t.render(&gpu, view, (w, h)));
+        }
         let mut scene = Scene::new(&gpu, format, session, texture_set, args.center, args.zoom)?;
         scene.init_flow(args.load.is_none().then_some(args.map.as_path()));
         if args.wander {
@@ -2265,11 +2472,17 @@ pub fn run() -> Result<()> {
                 split::advance(&mut scene, &mut views, wusel_game::game::MS_PER_TICK as f32);
             }
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
-                split::render(&gpu, view, w, h, &mut scene, &mut views)
+                until_loaded(|| {
+                    split::render(&gpu, view, w, h, &mut scene, &mut views);
+                    scene.loading()
+                })
             });
         }
         return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
-            scene.render(&gpu, view, w, h)
+            until_loaded(|| {
+                scene.render(&gpu, view, w, h);
+                scene.loading()
+            })
         });
     }
     if let Some(secs) = args.headless {
@@ -3244,6 +3457,10 @@ fn menu_event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowE
 
 /// Switch from the menu to a running game.
 fn start_scene(r: &mut Running, args: &Args, session: session::Session, texture_set: u32) {
+    if table::wanted(&session) {
+        start_table(r, session, &title_of(args), Vec::new());
+        return;
+    }
     match Scene::new(&r.gpu, r.format, session, texture_set, None, args.zoom) {
         Ok(mut scene) => {
             scene.init_flow(None);

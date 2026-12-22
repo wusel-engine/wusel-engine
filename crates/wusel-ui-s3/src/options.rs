@@ -1,0 +1,74 @@
+//! Conveniences the original does not have, each of which can be switched
+//! on. The engine shows them in its settings; [`Options::vanilla`] and
+//! [`Options::plus`] are the values for the presets.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Options {
+    /// Loading and the settings in the game menu too. The original has them
+    /// only outside of a game.
+    pub full_menu: bool,
+    /// The names of goods below the pointer.
+    pub goods_names: bool,
+    /// The key of a tab below the pointer.
+    pub show_keys: bool,
+    /// Bars follow the pointer while it is held, and the mouse wheel changes
+    /// bars and numbers.
+    pub quick_bars: bool,
+    /// How many buildings of a kind there are, in the building menus.
+    pub building_counts: bool,
+    /// A button to the next building of the same kind.
+    pub next_building: bool,
+    /// After placing a building the next one of its kind can be placed.
+    pub keep_placing: bool,
+    /// Older messages can be read again.
+    pub old_messages: bool,
+    /// A double click selects all of the same kind nearby, like a click with
+    /// Alt.
+    pub double_click: bool,
+    /// The time played, also when the game has no limit.
+    pub clock: bool,
+    /// Alliances can be made and ended during the game.
+    pub diplomacy: bool,
+}
+
+impl Options {
+    /// As in the original.
+    pub const fn vanilla() -> Self {
+        Self {
+            full_menu: false,
+            goods_names: false,
+            show_keys: false,
+            quick_bars: false,
+            building_counts: false,
+            next_building: false,
+            keep_placing: false,
+            old_messages: false,
+            double_click: false,
+            clock: false,
+            diplomacy: false,
+        }
+    }
+
+    /// The original with what makes it easier to use. What changes the rules
+    /// (alliances) stays off.
+    pub const fn plus() -> Self {
+        Self {
+            full_menu: true,
+            goods_names: true,
+            show_keys: true,
+            quick_bars: true,
+            building_counts: true,
+            next_building: true,
+            keep_placing: true,
+            old_messages: true,
+            double_click: true,
+            clock: true,
+            ..Self::vanilla()
+        }
+    }
+
+    /// Everything, also what needs support by the rules.
+    pub const fn all() -> Self {
+        Self { diplomacy: true, ..Self::plus() }
+    }
+}

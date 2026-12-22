@@ -41,7 +41,7 @@ pub fn game_from_save(
     let (body, from) = if format == wusel_game::SAVE_FORMAT {
         (raw, None)
     } else {
-        let (l, body) = wusel_game::save_layout::migrate(&raw, format)?;
+        let (l, body) = wusel_game::save_layout::HISTORY.migrate(&raw, format)?;
         (body, Some(l))
     };
     let mut g: Game = bincode::deserialize(&body).map_err(|e| format!("reading the state: {e}"))?;

@@ -127,6 +127,7 @@ impl Opt {
         match self.key {
             // a platform that installs updates itself has no use for it
             "auto_updates" => !crate::platform::get().manages_updates(),
+            "hd_graphics" | "hd_ground" | "hd_memory" => crate::hd::folder().is_some(),
             "fullscreen" | "resizable_window" | "fullscreen_key" | "controller" | "split_screen" => {
                 !cfg!(target_os = "android")
             }
@@ -163,6 +164,18 @@ pub const OPTIONS: &[Opt] = &[
     global("crash_reports", Kind::Toggle),
     local("resizable_window", Category::Display, Kind::Toggle, [0, 1, 1]),
     local("fullscreen_key", Category::Display, Kind::Toggle, [0, 1, 1]),
+    local(
+        "hd_graphics",
+        Category::Display,
+        Kind::Choice(&["opt-hd-graphics-off", "opt-hd-graphics-small", "opt-hd-graphics-full"]),
+        [0, 0, 2],
+    ),
+    local(
+        "hd_ground",
+        Category::Display,
+        Kind::Choice(&["opt-hd-ground-off", "opt-hd-ground-map", "opt-hd-ground-lava", "opt-hd-ground-snow"]),
+        [0, 0, 1],
+    ),
     local("touch_buttons", Category::Interface, Kind::Toggle, [0, 1, 1]),
     local("replays", Category::Interface, Kind::Toggle, [0, 0, 1]),
     local(
@@ -189,6 +202,12 @@ pub const OPTIONS: &[Opt] = &[
         Category::Advanced,
         Kind::Choice(&["opt-frame-log-off", "opt-frame-log-auto", "opt-frame-log-on"]),
         [0, 1, 1],
+    ),
+    local(
+        "hd_memory",
+        Category::Advanced,
+        Kind::Choice(&["opt-hd-memory-auto", "opt-hd-memory-128", "opt-hd-memory-256", "opt-hd-memory-512", "opt-hd-memory-1024"]),
+        [0, 0, 0],
     ),
     rule("debug_build_key", Category::Advanced, Kind::Toggle, [0, 0, 0]),
 ];
@@ -812,6 +831,9 @@ mod tests {
         let local = [
             "resizable_window",
             "fullscreen_key",
+            "hd_graphics",
+            "hd_ground",
+            "hd_memory",
             "touch_buttons",
             "replays",
             "repeat_build",

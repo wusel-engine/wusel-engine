@@ -13,6 +13,9 @@ const OBJECTS_SET: u32 = 5;
 pub struct SpriteCache {
     pub atlas: Atlas,
     map: HashMap<(u32, usize, u8), SpriteRef>,
+    hd: Option<crate::hd::Hd>,
+    /// HD pictures are given out (not while the interface is drawn).
+    pub finer: bool,
 }
 
 impl SpriteCache {
@@ -20,7 +23,36 @@ impl SpriteCache {
         Self {
             atlas: Atlas::new(device),
             map: HashMap::new(),
+            hd: None,
+            finer: false,
         }
+    }
+
+    /// With the HD graphics, if they are installed and wanted. `gfx`: the
+    /// folder with the original ones.
+    pub fn with_hd(gpu: &crate::gpu::Gpu, gfx: &std::path::Path) -> Self {
+        let form = wusel_gpu::fine::Form::of(&gpu.device);
+        match (crate::options::value("hd_graphics") > 0).then(|| crate::hd::Hd::new(gfx, form)).flatten() {
+            Some(hd) => {
+                let card = gpu.adapter.get_info().device_type;
+                let budget = crate::hd::budget(crate::options::value("hd_memory"), card);
+                log::info!("HD graphics: up to {} MB on the card, {form:?}", budget >> 20);
+                Self { atlas: Atlas::with_fine(&gpu.device, budget), map: HashMap::new(), hd: Some(hd), finer: false }
+            }
+            None => Self::new(&gpu.device),
+        }
+    }
+
+    /// Before the first view of a frame is drawn (`crate::hd::Hd::update`).
+    pub fn begin_frame(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, scale: f32) {
+        if let (Some(hd), Some(store)) = (&mut self.hd, self.atlas.fine()) {
+            hd.update(store, device, queue, scale);
+        }
+    }
+
+    /// HD pictures for the view just drawn are still to come.
+    pub fn loading(&self) -> bool {
+        self.hd.as_ref().is_some_and(|h| h.busy())
     }
 
     /// The original GUI's "greyed" variant of an image (disabled
@@ -66,6 +98,11 @@ impl SpriteCache {
         image: usize,
         player: u8,
     ) -> Option<SpriteRef> {
+        if let (true, Some(hd), Some(store)) = (self.finer, &mut self.hd, self.atlas.fine()) {
+            if let Some(s) = hd.get(store, gfx, image, player) {
+                return Some(s);
+            }
+        }
         let key = (gfx.number, image, player);
         if let Some(s) = self.map.get(&key) {
             return Some(*s);

@@ -1,0 +1,382 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Reads every map of the installed games. Set `WUSEL_DATA` (Settlers IV),
+//! `WUSEL_DATA_S2` and `WUSEL_DATA_S3` to the game folders.
+
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use wusel_formats::map::{MapFile, kind};
+use wusel_map::brush::{Brush, Random};
+use wusel_map::check::{self, Severity};
+use wusel_map::doc::{Document, Game, Layer, Resource};
+use wusel_map::edit::Editor;
+use wusel_map::formats::{self, Format};
+use wusel_map::rings::{self, Grow};
+use wusel_map::terrain::Table;
+use wusel_map::tools::{Amount, Tool};
+use wusel_map::{file, heights};
+
+/// All maps below a game's folder, or nothing if it is not there.
+fn maps(variable: &str, folders: &[&str], endings: &[&str]) -> Vec<PathBuf> {
+    let Some(roots) = std::env::var_os(variable) else {
+        eprintln!("skipped: {variable} is not set");
+        return Vec::new();
+    };
+    // several folders are possible, as in `PATH`
+    let roots = std::env::split_paths(&roots);
+    let mut todo: Vec<PathBuf> = roots.flat_map(|r| folders.iter().map(move |f| r.join(f))).collect();
+    let mut found = Vec::new();
+    while let Some(folder) = todo.pop() {
+        for e in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = e.path();
+            let ending = path.extension().map(|e| e.to_string_lossy().to_lowercase());
+            if path.is_dir() {
+                todo.push(path);
+            } else if ending.is_some_and(|e| endings.contains(&e.as_str())) {
+                found.push(path);
+            }
+        }
+    }
+    found.sort();
+    assert!(!found.is_empty(), "no maps below {variable}");
+    found
+}
+
+/// Runs `check` for all maps, four at a time, and reports what it complains
+/// about.
+fn all(maps: &[PathBuf], check: impl Fn(&Path) -> Result<(), String> + Sync) {
+    let next = AtomicUsize::new(0);
+    let wrong = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                while let Some(path) = maps.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    if let Err(e) = check(path) {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        wrong.lock().unwrap().push(format!("{name}: {e}"));
+                    }
+                }
+            });
+        }
+    });
+    let wrong = wrong.into_inner().unwrap();
+    assert!(wrong.is_empty(), "{} of {} maps:\n{}", wrong.len(), maps.len(), wrong.join("\n"));
+    eprintln!("{} maps", maps.len());
+}
+
+fn s4() -> Vec<PathBuf> {
+    maps("WUSEL_DATA", &["Map"], &["map", "edm"])
+}
+
+fn s3() -> Vec<PathBuf> {
+    maps("WUSEL_DATA_S3", &["Map", "S3", "S3MCD", "S3QOTA"], &["map", "edm"])
+}
+
+fn s2() -> Vec<PathBuf> {
+    maps("WUSEL_DATA_S2", &["DATA/MAPS", "DATA/MAPS2", "DATA/MAPS3", "DATA/MAPS4"], &["swd", "wld"])
+}
+
+fn open(path: &Path) -> Result<Document, String> {
+    formats::open(path).map_err(|e| e.to_string())
+}
+
+/// Through the own format and back.
+fn own_format(path: &Path) -> Result<(), String> {
+    let doc = open(path)?;
+    let bytes = file::write(&doc);
+    let again = formats::read(bytes.clone()).map_err(|e| e.to_string())?;
+    if again != doc {
+        return Err("changed in the own format".into());
+    }
+    // writing takes most of the time, so large maps do it only once
+    if doc.size().0 <= 512 && file::write(&again) != bytes {
+        return Err("the own format writes other bytes the second time".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn s4_own_format() {
+    all(&s4(), own_format);
+}
+
+#[test]
+fn s3_own_format() {
+    all(&s3(), own_format);
+}
+
+#[test]
+fn s2_own_format() {
+    all(&s2(), own_format);
+}
+
+/// First difference of two layers or other parts of a map.
+fn difference(a: &Document, b: &Document) -> Option<String> {
+    let layer = Layer::ALL.into_iter().find(|&l| a.full_layer(l) != b.full_layer(l));
+    if let Some(l) = layer {
+        return Some(format!("layer {l:?}"));
+    }
+    (a.info() != b.info()).then(|| format!("{:?}\n{:?}", a.info(), b.info()))
+}
+
+/// Some files have old memory behind the end of a text.
+fn blank_after_end(field: &mut [u8]) {
+    let end = field.iter().position(|&b| b == 0).unwrap_or(field.len());
+    field[end..].fill(0);
+}
+
+#[test]
+fn s4_export() {
+    all(&s4(), |path| {
+        let doc = open(path)?;
+        let lost = formats::losses(&doc, Format::S4);
+        if !lost.is_empty() {
+            return Err(format!("lost: {lost:?}"));
+        }
+        let quick = formats::for_playing(&doc).and_then(formats::read).map_err(|e| e.to_string())?;
+        if quick.info() != doc.info() || quick.things() != doc.things() {
+            return Err("other when played".into());
+        }
+        let bytes = formats::write(&doc, Format::S4).map_err(|e| e.to_string())?;
+        let again = formats::read(bytes.clone()).map_err(|e| e.to_string())?;
+        if let Some(d) = difference(&doc, &again) {
+            return Err(d);
+        }
+        if again != doc {
+            return Err("not the same document".into());
+        }
+        // and every part of the file has the bytes it had
+        let data = std::fs::read(path).map_err(|e| e.to_string())?;
+        let old = MapFile::parse(data).map_err(|e| e.to_string())?;
+        let new = MapFile::parse(bytes).map_err(|e| e.to_string())?;
+        if old.chunks.len() != new.chunks.len() {
+            return Err(format!("{} parts, were {}", new.chunks.len(), old.chunks.len()));
+        }
+        let mut other = Vec::new();
+        for (a, b) in old.chunks.iter().zip(&new.chunks) {
+            let (mut x, y) = (old.unpack(a).unwrap_or_default(), new.unpack(b).unwrap_or_default());
+            if a.kind == kind::PLAYERS {
+                x.chunks_exact_mut(45).for_each(|p| blank_after_end(&mut p[12..]));
+            }
+            if a.kind == kind::TEAMS {
+                blank_after_end(&mut x[..33]);
+            }
+            if (a.kind, a.subtype, a.param) != (b.kind, b.subtype, b.param) {
+                other.push(format!("{}/{}/{} is {}/{}/{}", a.kind, a.subtype, a.param, b.kind, b.subtype, b.param));
+            }
+            if x != y {
+                let at = x.iter().zip(&y).position(|(a, b)| a != b).unwrap_or(x.len().min(y.len()));
+                other.push(format!("{} ({} and {} bytes) at {at}", a.kind, x.len(), y.len()));
+            }
+        }
+        if other.is_empty() { Ok(()) } else { Err(other.join("; ")) }
+    });
+}
+
+#[test]
+fn s2_export() {
+    all(&s2(), |path| {
+        let doc = open(path)?;
+        let lost = formats::losses(&doc, Format::S2);
+        if !lost.is_empty() {
+            return Err(format!("lost: {lost:?}"));
+        }
+        let bytes = formats::write(&doc, Format::S2).map_err(|e| e.to_string())?;
+        let again = formats::read(bytes.clone()).map_err(|e| e.to_string())?;
+        if let Some(d) = difference(&doc, &again) {
+            return Err(d);
+        }
+        if again != doc {
+            return Err("not the same document".into());
+        }
+        // The file has the same bytes, but for those without a meaning.
+        let old = unused_blanked(std::fs::read(path).map_err(|e| e.to_string())?, doc.size());
+        let new = unused_blanked(bytes, doc.size());
+        let differ: Vec<usize> = (0..old.len().min(new.len())).filter(|&i| old[i] != new[i]).collect();
+        if differ.is_empty() && old.len() == new.len() {
+            return Ok(());
+        }
+        Err(format!("{} and {} bytes, other at {:?}", old.len(), new.len(), &differ[..differ.len().min(9)]))
+    });
+}
+
+fn unused_blanked(mut map: Vec<u8>, (w, h): (u16, u16)) -> Vec<u8> {
+    let u16_at = |map: &[u8], i: usize| u16::from_le_bytes([map[i], map[i + 1]]);
+    // A title of 20 bytes: some files have its end behind it, others not.
+    if map[31] == 0 {
+        map[30] = 0;
+    }
+    blank_after_end(&mut map[10..34]);
+    blank_after_end(&mut map[36..56]);
+    // players that do not exist have no place
+    for p in (0..7).map(|p| 56 + 2 * p) {
+        if u16_at(&map, p) == 0xFFFF {
+            map[p + 14..p + 16].fill(0xFF);
+        }
+    }
+    // records of areas that are not in use
+    map[92..92 + 250 * 9].chunks_exact_mut(9).filter(|r| r[0] == 0).for_each(|r| r.fill(0));
+    // One file has two bytes too many before the size of the map, and lacks
+    // the first two heights.
+    let end_of_head = 92 + 250 * 9;
+    if u16_at(&map, end_of_head) == 0 {
+        map.drain(end_of_head..end_of_head + 2);
+        let heights = end_of_head + 10 + 16;
+        map.splice(heights..heights, [map[heights]; 2]);
+    }
+    // animals outside of the map
+    let animals = end_of_head + 10 + 14 * (16 + w as usize * h as usize);
+    let list = map.split_off(animals);
+    for a in list.chunks(5) {
+        if a.len() < 5 || (u16_at(a, 1) < w && u16_at(a, 3) < h) {
+            map.extend(a);
+        }
+    }
+    map
+}
+
+/// Shipped maps that do have errors: a computer in the first place, and
+/// missions with more players than headquarters, or one on a slope.
+const WITH_ERRORS: [&str; 4] = ["Central", "MISS200", "MISS201", "MISS206"];
+
+fn no_errors(path: &Path) -> Result<(), String> {
+    let doc = open(path)?;
+    let problems = check::check(&doc);
+    let name = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+    if check::is_playable(&problems) == WITH_ERRORS.contains(&name.as_str()) {
+        let list: Vec<String> = problems.iter().filter(|p| p.severity == Severity::Error).map(|p| p.to_string()).collect();
+        return Err(format!("errors: {}", list.join("; ")));
+    }
+    Ok(())
+}
+
+#[test]
+fn s4_no_errors() {
+    all(&s4(), no_errors);
+}
+
+#[test]
+fn s3_no_errors() {
+    all(&s3(), no_errors);
+}
+
+#[test]
+fn s2_no_errors() {
+    all(&s2(), no_errors);
+}
+
+/// Strokes on a shipped map leave no new faults, and undo brings back the
+/// very same map.
+fn edited(path: &Path) -> Result<(), String> {
+    let doc = open(path)?;
+    let ground = doc.ground();
+    let mut random = Random::new(doc.cells() as u64);
+    let mut e = Editor::new(doc.clone());
+    let grid = *e.grid();
+    let table = Table::of(ground);
+    let misfits = |d: &Document| table.map_or(Vec::new(), |t| rings::misfits(&grid, t, &d.full_layer(Layer::Ground)));
+    let (odd, steep) = (misfits(&doc), heights::too_steep(&doc));
+    let object = format!("{}:{}", ground.prefix(), if ground == Game::S2 { "tree_1.0" } else { "tree_1" });
+    for n in 0..60 {
+        let terrain = match table {
+            Some(t) => t.terrains[random.below(t.terrains.len() as u32) as usize].id,
+            None => random.below(16) as u16,
+        };
+        let tool = match n % 6 {
+            0..=2 => Tool::Ground { mix: vec![(terrain, 1)], grow: Grow::Auto },
+            3 => Tool::Raise(random.below(30) as i32 - 10),
+            4 => Tool::Objects { mix: vec![(object.clone(), 1)], spacing: 1, fitting: true, replace: false },
+            _ => Tool::Resource(Some(Resource::Coal), Amount::Set(5)),
+        };
+        let from = random.below(grid.len() as u32) as usize;
+        let near = grid.around(from, 12);
+        let to = near[random.below(near.len() as u32) as usize];
+        e.stroke(&tool, &Brush::round(random.below(8) as u16), from, to, n).map_err(|e| e.to_string())?;
+    }
+    if misfits(e.doc()).iter().any(|i| odd.binary_search(i).is_err()) {
+        return Err("terrains that do not fit".into());
+    }
+    if heights::too_steep(e.doc()).iter().any(|i| steep.binary_search(i).is_err()) {
+        return Err("steep".into());
+    }
+    while e.undo() {}
+    // names that came into use stay in the table, so compare what is seen
+    if let Some(d) = difference(&doc, e.doc()) {
+        return Err(format!("not undone: {d}"));
+    }
+    let format = if ground == Game::S2 { Format::S2 } else { Format::S4 };
+    if ground != Game::S3 && formats::write(e.doc(), format).ok() != formats::write(&doc, format).ok() {
+        return Err("another file after undo".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn edited_s4() {
+    all(&small(s4(), 40), edited);
+}
+
+#[test]
+fn edited_s3() {
+    all(&small(s3(), 40), edited);
+}
+
+#[test]
+fn edited_s2() {
+    all(&small(s2(), 49), edited);
+}
+
+/// Broken copies of a file may be refused, but nothing may panic, neither
+/// when reading nor with what was read.
+fn damaged(path: &Path) -> Result<(), String> {
+    let good = std::fs::read(path).map_err(|e| e.to_string())?;
+    let mut random = Random::new(good.len() as u64);
+    for n in 0..6 {
+        let mut data = good.clone();
+        match n {
+            0 => data.truncate(random.below(good.len() as u32) as usize),
+            _ => {
+                // the first bytes hold the sizes and offsets
+                let end = if n % 2 == 0 { data.len() } else { data.len().min(3000) };
+                for _ in 0..1 + random.below(8) {
+                    data[random.below(end as u32) as usize] = random.next() as u8;
+                }
+            }
+        }
+        if let Ok(doc) = formats::read(data) {
+            let again = formats::read(file::write(&doc)).map_err(|e| format!("own format: {e}"))?;
+            if again != doc {
+                return Err("changed in the own format".into());
+            }
+            check::check(&doc);
+            for f in [Format::S4, Format::S2, Format::S3] {
+                formats::losses(&doc, f);
+                let _ = formats::write(&doc, f);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The smaller maps are enough here.
+fn small(mut maps: Vec<PathBuf>, count: usize) -> Vec<PathBuf> {
+    maps.sort_by_key(|p| std::fs::metadata(p).map_or(0, |m| m.len()));
+    maps.truncate(count);
+    maps
+}
+
+#[test]
+fn damaged_s4() {
+    all(&small(s4(), 60), damaged);
+}
+
+#[test]
+fn damaged_s3() {
+    all(&small(s3(), 60), damaged);
+}
+
+#[test]
+fn damaged_s2() {
+    all(&small(s2(), 40), damaged);
+}

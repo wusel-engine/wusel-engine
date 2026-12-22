@@ -631,9 +631,12 @@ impl Viewer {
 
     /// Watch `src` (a file or a live game) described by `header`.
     pub fn with_source(mut src: Box<dyn Source>, header: &Header) -> Result<Viewer> {
-        let data = wusel_formats::install::find().context("game data not found")?;
-        let rules = Arc::new(Rules::load(&data, header.multiplayer)?);
-        let sim = src.first(rules.into())?;
+        // matches of other games do without Settlers IV
+        let book = match wusel_formats::install::find() {
+            Some(data) => Arc::new(Rules::load(&data, header.multiplayer)?).into(),
+            None => Rulebook::default(),
+        };
+        let sim = src.first(book)?;
         Ok(Viewer {
             src,
             sim,

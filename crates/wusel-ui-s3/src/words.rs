@@ -1,0 +1,115 @@
+//! Words the game's own files do not have, in all their languages: the names
+//! of the goods and what belongs to conveniences and small views.
+
+use crate::game::Good;
+pub use wusel_formats_s3::gfx::Language;
+
+macro_rules! words {
+    ($($(#[$doc:meta])* $name:ident = $text:literal,)*) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Word { $($(#[$doc])* $name,)* }
+
+        impl Word {
+            pub const ALL: &'static [Self] = &[$(Self::$name,)*];
+
+            /// All languages, in the order of [`Language::ALL`].
+            fn all(self) -> &'static str {
+                match self { $(Self::$name => $text,)* }
+            }
+        }
+    };
+}
+
+words! {
+    Map = "Karte|Map|Mappa|Carte|Mapa|Mapa|지도|地図",
+    Selected = "Auswahl|Selection|Selezione|Sélection|Wybór|Selección|선택|選択",
+    Settings = "Einstellungen|Settings|Impostazioni|Réglages|Ustawienia|Ajustes|설정|設定",
+    Music = "Musik|Music|Musica|Musique|Muzyka|Música|음악|音楽",
+    Effects = "Geräusche|Sounds|Suoni|Bruitages|Dźwięki|Sonidos|효과음|効果音",
+    EdgeScroll = "Am Bildrand scrollen|Scroll at the edge|Scorri ai bordi|Défiler aux bords|Przewijaj przy krawędzi|Desplazar en el borde|가장자리 스크롤|画面端スクロール",
+    On = "An|On|Sì|Oui|Tak|Sí|켜짐|オン",
+    Off = "Aus|Off|No|Non|Nie|No|꺼짐|オフ",
+    NextBuilding = "Nächstes Gebäude dieser Art|Next building of this kind|Prossimo edificio uguale|Bâtiment semblable suivant|Następny taki budynek|Siguiente edificio igual|같은 종류의 다음 건물|同じ種類の次の建物",
+    Beds = "Schlafplätze|Beds|Posti letto|Lits|Miejsca do spania|Camas|침대|寝床",
+    Civilians = "Zivilisten|Civilians|Civili|Civils|Cywile|Civiles|민간인|民間人",
+    OtherJobs = "Andere Berufe|Other occupations|Altri mestieri|Autres métiers|Inne zawody|Otros oficios|다른 직업|その他の職業",
+    Allies = "Bündnis|Alliance|Alleanza|Alliance|Sojusz|Alianza|동맹|同盟",
+    OfferAlliance = "Bündnis anbieten|Offer an alliance|Proponi alleanza|Proposer une alliance|Zaproponuj sojusz|Ofrecer alianza|동맹 제안|同盟を申し込む",
+    EndAlliance = "Bündnis beenden|End the alliance|Sciogli l'alleanza|Rompre l'alliance|Zerwij sojusz|Romper la alianza|동맹 파기|同盟を破棄",
+    KeepWatching = "Weiter zuschauen|Keep watching|Continua a guardare|Continuer à regarder|Oglądaj dalej|Seguir mirando|계속 보기|観戦を続ける",
+    Letters = "Buchstaben|Letters|Lettere|Lettres|Litery|Letras|글자|文字",
+    NoMessages = "Keine Nachrichten|No messages|Nessun messaggio|Aucun message|Brak wiadomości|Sin mensajes|메시지 없음|メッセージなし",
+}
+
+impl Word {
+    pub fn get(self, language: Language) -> &'static str {
+        nth(self.all(), language)
+    }
+}
+
+fn nth(all: &'static str, language: Language) -> &'static str {
+    all.split('|').nth(language as usize).unwrap_or(all)
+}
+
+/// The name of a good that can lie on the ground.
+pub fn good_name(good: Good, language: Language) -> &'static str {
+    use Good::*;
+    let all = match good {
+        Axe => "Axt|Axe|Ascia|Hache|Siekiera|Hacha|도끼|斧",
+        Bow => "Bogen|Bow|Arco|Arc|Łuk|Arco|활|弓",
+        Blade => "Schaufel|Shovel|Pala|Pelle|Łopata|Pala|삽|シャベル",
+        Bread => "Brot|Bread|Pane|Pain|Chleb|Pan|빵|パン",
+        Coal => "Kohle|Coal|Carbone|Charbon|Węgiel|Carbón|석탄|石炭",
+        Crop => "Getreide|Grain|Grano|Céréales|Zboże|Trigo|곡물|穀物",
+        Fish => "Fisch|Fish|Pesce|Poisson|Ryby|Pescado|생선|魚",
+        Fishingrod => "Angel|Fishing rod|Canna da pesca|Canne à pêche|Wędka|Caña de pescar|낚싯대|釣竿",
+        Flour => "Mehl|Flour|Farina|Farine|Mąka|Harina|밀가루|小麦粉",
+        Gold => "Gold|Gold|Oro|Or|Złoto|Oro|금|金",
+        Goldore => "Golderz|Gold ore|Oro grezzo|Minerai d'or|Ruda złota|Mineral de oro|금광석|金鉱石",
+        Hammer => "Hammer|Hammer|Martello|Marteau|Młot|Martillo|망치|ハンマー",
+        Iron => "Eisen|Iron|Ferro|Fer|Żelazo|Hierro|철|鉄",
+        Ironore => "Eisenerz|Iron ore|Ferro grezzo|Minerai de fer|Ruda żelaza|Mineral de hierro|철광석|鉄鉱石",
+        Meat => "Fleisch|Meat|Carne|Viande|Mięso|Carne|고기|肉",
+        Pick => "Spitzhacke|Pickaxe|Piccone|Pioche|Kilof|Pico|곡괭이|つるはし",
+        Pig => "Schwein|Pig|Maiale|Cochon|Świnia|Cerdo|돼지|豚",
+        Plank => "Bretter|Boards|Assi|Planches|Deski|Tablones|판자|板",
+        Saw => "Säge|Saw|Sega|Scie|Piła|Sierra|톱|のこぎり",
+        Scythe => "Sense|Scythe|Falce|Faux|Kosa|Guadaña|큰 낫|大鎌",
+        Spear => "Speer|Spear|Lancia|Lance|Włócznia|Lanza|창|槍",
+        Stone => "Steine|Stones|Pietre|Pierres|Kamienie|Piedras|돌|石",
+        Sword => "Schwert|Sword|Spada|Épée|Miecz|Espada|검|剣",
+        Trunk => "Baumstämme|Logs|Tronchi|Troncs|Pnie|Troncos|통나무|丸太",
+        Water => "Wasser|Water|Acqua|Eau|Woda|Agua|물|水",
+        Wine => "Wein|Wine|Vino|Vin|Wino|Vino|포도주|ワイン",
+        Mead => "Met|Mead|Idromele|Hydromel|Miód pitny|Hidromiel|벌꿀 술|蜂蜜酒",
+        Honey => "Honig|Honey|Miele|Miel|Miód|Miel|꿀|蜂蜜",
+        Gems => "Edelsteine|Gems|Gemme|Pierres précieuses|Klejnoty|Gemas|보석|宝石",
+        Sulfur => "Schwefel|Sulfur|Zolfo|Soufre|Siarka|Azufre|유황|硫黄",
+        Rice => "Reis|Rice|Riso|Riz|Ryż|Arroz|쌀|米",
+        Keg => "Bier|Beer|Birra|Bière|Piwo|Cerveza|맥주|ビール",
+        Liquor => "Reiswein|Rice wine|Vino di riso|Vin de riz|Wino ryżowe|Vino de arroz|청주|米酒",
+        GunPowder => "Schwarzpulver|Gunpowder|Polvere da sparo|Poudre à canon|Proch|Pólvora|화약|火薬",
+        _ => "?|?|?|?|?|?|?|?",
+    };
+    nth(all, language)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kinds::GOODS;
+
+    #[test]
+    fn all_languages() {
+        for w in Word::ALL {
+            assert_eq!(w.all().split('|').count(), Language::ALL.len(), "{w:?}");
+        }
+        for g in GOODS {
+            for l in Language::ALL {
+                assert!(good_name(g, l).chars().all(|c| c != '?' && c != '|'), "{g:?} {l:?}");
+            }
+        }
+        assert_eq!(good_name(Good::Keg, Language::German), "Bier");
+        assert_eq!(good_name(Good::GunPowder, Language::Japanese), "火薬");
+    }
+}

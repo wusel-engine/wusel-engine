@@ -1,0 +1,13 @@
+[package]
+name = "wusel-layout"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Loads savegames of older versions: stored layouts, converted by name"
+
+[dependencies]
+serde-reflection = "0.6.0"
+serde_json = "1"
+
+[dev-dependencies]
+bincode = "1"

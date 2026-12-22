@@ -37,6 +37,43 @@ pub fn path_for(name: &str) -> std::path::PathBuf {
     crate::paths::saves_dir().join(format!("{clean}.{EXT}"))
 }
 
+/// Savegames of the other games' matches.
+const MATCH_MAGIC: &[u8; 8] = b"WMATCH01";
+pub const MATCH_EXT: &str = "wsave";
+
+/// A match of Settlers II or III. (Settlers IV keeps its own format.)
+pub fn save_match(path: &Path, m: &wusel_match::Match) -> Result<()> {
+    let mut out = MATCH_MAGIC.to_vec();
+    let version = env!("CARGO_PKG_VERSION").as_bytes();
+    out.push(version.len() as u8);
+    out.extend_from_slice(version);
+    out.extend_from_slice(&wusel_net::msg::compress(&m.to_bytes()));
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d)?;
+    }
+    let tmp = path.with_extension("tmp");
+    std::fs::write(&tmp, out)?;
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
+/// Whether a file is a savegame of a match of Settlers II or III.
+pub fn is_match(path: &Path) -> bool {
+    let mut first = [0; MATCH_MAGIC.len()];
+    std::fs::File::open(path).and_then(|mut f| std::io::Read::read_exact(&mut f, &mut first)).is_ok() && first == *MATCH_MAGIC
+}
+
+pub fn load_match(path: &Path) -> Result<wusel_match::Match> {
+    let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    let rest = d.strip_prefix(MATCH_MAGIC).with_context(|| format!("not a savegame: {}", path.display()))?;
+    let (&n, rest) = rest.split_first().context("savegame is cut short (an incomplete copy?)")?;
+    let (version, body) = rest.split_at_checked(n as usize).context("savegame is cut short (an incomplete copy?)")?;
+    let state = wusel_net::msg::decompress(body).context("savegame is damaged")?;
+    let book = wusel_match::Rulebook::default();
+    wusel_match::Match::from_bytes(&state, &book)
+        .map_err(|e| anyhow::anyhow!("{e} (written by version {})", String::from_utf8_lossy(version)))
+}
+
 /// Name shown in the save lists: the file name without extension.
 pub fn display_name(path: &Path) -> String {
     path.file_stem()

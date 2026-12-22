@@ -1,0 +1,17 @@
+[package]
+name = "wusel-map"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The map editor's document, tools, checks and files, without a window"
+
+[dependencies]
+wusel-formats = { path = "../wusel-formats" }
+wusel-lzhl = { path = "../wusel-lzhl" }
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
+wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
+thiserror.workspace = true
+png.workspace = true
+# both are already built for `png`
+flate2 = "1"
+crc32fast = "1"

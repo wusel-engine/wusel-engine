@@ -1,5 +1,6 @@
 //! Texture atlas and an instanced sprite batch renderer.
 
+use crate::fine::{Fine, FineStore};
 use bytemuck::{Pod, Zeroable};
 
 const PAGE: u32 = 4096;
@@ -12,7 +13,15 @@ pub struct SpriteRef {
     pub size: [f32; 2],
     /// Offset of the top-left corner from the anchor point (pixels).
     pub offset: [f32; 2],
+    /// Drawn instead, from the atlas's store of finer pictures. The sizes
+    /// above stay the original's.
+    pub fine: Option<Fine>,
 }
+
+/// `SpriteRef::page` of a sprite that is only there as a finer picture.
+pub const NO_PAGE: u32 = u32::MAX;
+/// `Instance::layer` of ordinary sprites.
+const ORDINARY: u32 = u32::MAX;
 
 struct Page {
     texture: wgpu::Texture,
@@ -27,6 +36,7 @@ pub struct Atlas {
     pages: Vec<Page>,
     layout: wgpu::BindGroupLayout,
     sampler: wgpu::Sampler,
+    fine: Option<FineStore>,
 }
 
 impl Atlas {
@@ -62,7 +72,22 @@ impl Atlas {
             pages: Vec::new(),
             layout,
             sampler,
+            fine: None,
         }
+    }
+
+    /// Keep finer pictures too, on up to `budget` bytes of the card. The
+    /// `SpritePipeline` that draws them has to be made after this.
+    pub fn with_fine(device: &wgpu::Device, budget: u64) -> Self {
+        let mut atlas = Self::new(device);
+        atlas.fine = Some(FineStore::new(device, budget));
+        // a page to bind for batches without ordinary sprites
+        atlas.new_page(device);
+        atlas
+    }
+
+    pub fn fine(&mut self) -> Option<&mut FineStore> {
+        self.fine.as_mut()
     }
 
     fn new_page(&mut self, device: &wgpu::Device) {
@@ -192,7 +217,40 @@ impl Atlas {
             ],
             size: [w as f32, h as f32],
             offset,
+            fine: None,
         }
+    }
+}
+
+impl SpriteRef {
+    /// What is really drawn: the finer picture if there is one.
+    fn drawn(&self) -> Drawn {
+        match self.fine {
+            Some(f) => Drawn { page: NO_PAGE, uv: f.uv, size: f.size, offset: f.offset, layer: f.layer, team: f.team },
+            None => {
+                Drawn { page: self.page, uv: self.uv, size: self.size, offset: self.offset, layer: ORDINARY, team: [0; 4] }
+            }
+        }
+    }
+
+    /// Offset of what is really drawn from the anchor point.
+    pub fn drawn_offset(&self) -> [f32; 2] {
+        self.fine.map_or(self.offset, |f| f.offset)
+    }
+}
+
+struct Drawn {
+    page: u32,
+    uv: [f32; 4],
+    size: [f32; 2],
+    offset: [f32; 2],
+    layer: u32,
+    team: [u8; 4],
+}
+
+impl Drawn {
+    fn instance(&self, pos: [f32; 2], size: [f32; 2], uv: [f32; 4], tint: [u8; 4]) -> (u32, Instance) {
+        (self.page, Instance { pos, size, uv, tint, layer: self.layer, team: self.team })
     }
 }
 
@@ -203,6 +261,9 @@ pub struct Instance {
     pub size: [f32; 2],
     pub uv: [f32; 4],
     pub tint: [u8; 4],
+    /// Layer of a finer picture, or `ORDINARY`.
+    layer: u32,
+    team: [u8; 4],
 }
 
 /// Sprites queued for one frame, drawn in submission order.
@@ -218,16 +279,7 @@ impl Batch {
 
     /// Queue `s` with its anchor at world position `at`.
     pub fn push(&mut self, s: &SpriteRef, at: [f32; 2], tint: [u8; 4]) {
-        let pos = [at[0] + s.offset[0], at[1] + s.offset[1]];
-        self.items.push((
-            s.page,
-            Instance {
-                pos,
-                size: s.size,
-                uv: s.uv,
-                tint,
-            },
-        ));
+        self.push_scaled(s, at, 1.0, tint);
     }
 
     /// Queue `s` stretched over a rectangle (x, y, w, h), e.g. a 1×1 white sprite as a panel.
@@ -244,48 +296,28 @@ impl Batch {
             (l * 255.0).round() as u8
         };
         let tint = [lin(tint[0]), lin(tint[1]), lin(tint[2]), tint[3]];
-        self.items.push((
-            s.page,
-            Instance {
-                pos: [r[0], r[1]],
-                size: [r[2], r[3]],
-                uv: s.uv,
-                tint,
-            },
-        ));
+        let d = s.drawn();
+        self.items.push(d.instance([r[0], r[1]], [r[2], r[3]], d.uv, tint));
     }
 
     /// Like `push`, cut to the columns `x0..x1` (clipped one-line texts).
     pub fn push_clipped(&mut self, s: &SpriteRef, at: [f32; 2], tint: [u8; 4], x0: f32, x1: f32) {
-        let pos = [at[0] + s.offset[0], at[1] + s.offset[1]];
-        let (l, r) = (pos[0].max(x0), (pos[0] + s.size[0]).min(x1));
-        if r <= l || s.size[0] <= 0.0 {
+        let d = s.drawn();
+        let pos = [at[0] + d.offset[0], at[1] + d.offset[1]];
+        let (l, r) = (pos[0].max(x0), (pos[0] + d.size[0]).min(x1));
+        if r <= l || d.size[0] <= 0.0 {
             return;
         }
-        let du = (s.uv[2] - s.uv[0]) / s.size[0];
-        self.items.push((
-            s.page,
-            Instance {
-                pos: [l, pos[1]],
-                size: [r - l, s.size[1]],
-                uv: [s.uv[0] + (l - pos[0]) * du, s.uv[1], s.uv[0] + (r - pos[0]) * du, s.uv[3]],
-                tint,
-            },
-        ));
+        let du = (d.uv[2] - d.uv[0]) / d.size[0];
+        let uv = [d.uv[0] + (l - pos[0]) * du, d.uv[1], d.uv[0] + (r - pos[0]) * du, d.uv[3]];
+        self.items.push(d.instance([l, pos[1]], [r - l, d.size[1]], uv, tint));
     }
 
     /// Queue `s` with its top-left at `at`, scaled by `k`.
     pub fn push_scaled(&mut self, s: &SpriteRef, at: [f32; 2], k: f32, tint: [u8; 4]) {
-        let pos = [at[0] + s.offset[0] * k, at[1] + s.offset[1] * k];
-        self.items.push((
-            s.page,
-            Instance {
-                pos,
-                size: [s.size[0] * k, s.size[1] * k],
-                uv: s.uv,
-                tint,
-            },
-        ));
+        let d = s.drawn();
+        let pos = [at[0] + d.offset[0] * k, at[1] + d.offset[1] * k];
+        self.items.push(d.instance(pos, [d.size[0] * k, d.size[1] * k], d.uv, tint));
     }
 
     /// Queue only the bottom `fraction` (0..1) of `s` (construction progress).
@@ -294,17 +326,19 @@ impl Batch {
         if f <= 0.0 {
             return;
         }
-        let cut = s.size[1] * (1.0 - f);
-        let v0 = s.uv[3] - (s.uv[3] - s.uv[1]) * f;
-        let pos = [at[0] + s.offset[0], at[1] + s.offset[1] + cut];
-        self.items.push((
-            s.page,
-            Instance {
-                pos,
-                size: [s.size[0], s.size[1] * f],
-                uv: [s.uv[0], v0, s.uv[2], s.uv[3]],
-                tint,
-            },
+        let d = s.drawn();
+        // the original's height decides, a finer picture may lack its border
+        let from = (s.offset[1] + s.size[1] * (1.0 - f)).max(d.offset[1]);
+        let left = d.offset[1] + d.size[1] - from;
+        if left <= 0.0 {
+            return;
+        }
+        let v0 = d.uv[3] - (d.uv[3] - d.uv[1]) * left / d.size[1];
+        self.items.push(d.instance(
+            [at[0] + d.offset[0], at[1] + from],
+            [d.size[0], left],
+            [d.uv[0], v0, d.uv[2], d.uv[3]],
+            tint,
         ));
     }
 }
@@ -318,7 +352,10 @@ pub struct SpritePipeline {
 
 impl SpritePipeline {
     pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, atlas: &Atlas) -> Self {
-        let shader = device.create_shader_module(wgpu::include_wgsl!("sprite.wgsl"));
+        let shader = device.create_shader_module(match atlas.fine {
+            Some(_) => wgpu::include_wgsl!("fine.wgsl"),
+            None => wgpu::include_wgsl!("sprite.wgsl"),
+        });
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("sprite globals"),
             size: 64,
@@ -346,9 +383,11 @@ impl SpritePipeline {
                 resource: globals.as_entire_binding(),
             }],
         });
+        let mut layouts = vec![Some(&glayout), Some(&atlas.layout)];
+        layouts.extend(atlas.fine.iter().map(|f| Some(f.layout())));
         let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: None,
-            bind_group_layouts: &[Some(&glayout), Some(&atlas.layout)],
+            bind_group_layouts: &layouts,
             ..Default::default()
         });
         let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -361,7 +400,7 @@ impl SpritePipeline {
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<Instance>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4],
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Float32x4, 3 => Unorm8x4, 4 => Uint32, 5 => Unorm8x4],
                 })],
             },
             fragment: Some(wgpu::FragmentState {
@@ -419,16 +458,68 @@ impl SpritePipeline {
         pass.set_pipeline(&self.pipeline);
         pass.set_bind_group(0, &self.globals_bind, &[]);
         pass.set_vertex_buffer(0, buf.slice(..));
-        let mut start = 0;
-        while start < batch.items.len() {
-            let page = batch.items[start].0;
-            let mut end = start + 1;
-            while end < batch.items.len() && batch.items[end].0 == page {
-                end += 1;
-            }
-            pass.set_bind_group(1, &atlas.pages[page as usize].bind, &[]);
-            pass.draw(0..4, start as u32..end as u32);
-            start = end;
+        if let Some(f) = &atlas.fine {
+            pass.set_bind_group(2, f.bind(), &[]);
         }
+        for (page, range) in runs(batch.items.iter().map(|i| i.0)) {
+            let Some(page) = atlas.pages.get(page as usize) else { continue };
+            pass.set_bind_group(1, &page.bind, &[]);
+            pass.draw(0..4, range);
+        }
+    }
+}
+
+/// Items that can be drawn at once: up to the next change of the page.
+/// Finer pictures (`NO_PAGE`) go with any page.
+fn runs(pages: impl Iterator<Item = u32>) -> Vec<(u32, std::ops::Range<u32>)> {
+    let mut out: Vec<(u32, std::ops::Range<u32>)> = Vec::new();
+    for (i, page) in (0u32..).zip(pages) {
+        match out.last_mut() {
+            Some((p, r)) if page == NO_PAGE || *p == NO_PAGE || *p == page => {
+                r.end = i + 1;
+                if *p == NO_PAGE {
+                    *p = page;
+                }
+            }
+            _ => out.push((page, i..i + 1)),
+        }
+    }
+    if let Some((p, _)) = out.first_mut().filter(|(p, _)| *p == NO_PAGE) {
+        *p = 0;
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const N: u32 = NO_PAGE;
+
+    #[test]
+    fn finer_pictures_do_not_split_draw_calls() {
+        let r = |v: &[u32]| runs(v.iter().copied());
+        assert_eq!(r(&[]), []);
+        assert_eq!(r(&[N, N]), [(0, 0..2)]);
+        assert_eq!(r(&[N, 2, N, 2, 1, N, N]), [(2, 0..4), (1, 4..7)]);
+        assert_eq!(r(&[1, 1, 0]), [(1, 0..2), (0, 2..3)]);
+    }
+
+    #[test]
+    fn half_built_houses_keep_their_height() {
+        let mut s = SpriteRef { page: 0, uv: [0.0, 0.0, 1.0, 1.0], size: [40.0, 100.0], offset: [-20.0, -90.0], fine: None };
+        let mut b = Batch::default();
+        b.push_bottom(&s, [0.0, 0.0], 0.5, [255; 4]);
+        // the finer picture lacks 20 empty rows at the top and 10 at the bottom
+        s.fine = Some(Fine { layer: 3, uv: [0.0, 0.0, 0.5, 0.7], size: [30.0, 70.0], offset: [-15.0, -70.0], team: [0; 4] });
+        b.push_bottom(&s, [0.0, 0.0], 0.5, [255; 4]);
+        b.push_bottom(&s, [0.0, 0.0], 0.05, [255; 4]);
+        b.push_bottom(&s, [0.0, 0.0], 0.95, [255; 4]);
+        let i: Vec<Instance> = b.items.iter().map(|i| i.1).collect();
+        assert_eq!(i.len(), 3, "nothing is visible of the lowest rows");
+        assert_eq!((i[0].pos, i[0].size, i[0].uv), ([-20.0, -40.0], [40.0, 50.0], [0.0, 0.5, 1.0, 1.0]));
+        assert_eq!((i[1].pos, i[1].size), ([-15.0, -40.0], [30.0, 40.0]));
+        assert!((i[1].uv[1] - 0.3).abs() < 1e-6 && i[1].uv[3] == 0.7);
+        assert_eq!((i[2].pos, i[2].size), ([-15.0, -70.0], [30.0, 70.0]));
     }
 }

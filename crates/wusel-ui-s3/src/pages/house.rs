@@ -1,0 +1,340 @@
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+// Copyright (c) 2015 - 2018
+// The original is under the MIT License, see LICENSE-JSETTLERS.
+
+//! The page of a selected building.
+
+use super::{CHOSEN, Ctx, Mode, Page, goods::counted};
+use crate::{
+    game::{Action, Garrison, Good, HouseInfo, Inside, Place, Product, Selection, Setting, Settler, Shipyard, Trade, UNLIMITED, Work},
+    geom::{Rect, rect},
+    item::{Act, Item, Kind, button, text, title, words},
+    kinds::{Arm, GOODS, House, machine, settler_icon},
+    layout::Sheet,
+    look::Pic,
+};
+use wusel_formats_s3::contents::{Building, PictureRef, ui};
+
+/// The building as it stands on the map, in the player's colour.
+fn picture(cx: &Ctx, h: &HouseInfo) -> Kind {
+    let me = cx.game.me();
+    let color = cx.game.players().iter().find(|p| p.number == me).map_or(ui::player_color(me), |p| p.color);
+    Kind::House { pics: h.house.pictures(h.people).into_iter().map(|p| Pic::Colored(p, color)).collect() }
+}
+
+pub fn page(cx: &Ctx, h: &HouseInfo) -> Sheet {
+    let mut s = Sheet::new("");
+    let name = cx.t(h.house.name(h.people));
+    let head = rect(27, 0, 104, 24);
+    match &h.inside {
+        Inside::Trade(t) => {
+            buttons(cx, &mut s, h);
+            if let Some(g) = s.groups.last_mut() {
+                g.add(title(head, cx.t(if t.by_sea { 264 } else { 263 })));
+            }
+            trade(cx, &mut s, h, t);
+        }
+        Inside::Soldiers(garrison) => {
+            buttons(cx, &mut s, h);
+            if let Some(g) = s.groups.last_mut() {
+                g.add(title(head, name));
+            }
+            soldiers(cx, &mut s, h, garrison);
+        }
+        Inside::Store { takes } => {
+            buttons(cx, &mut s, h);
+            store(cx, &mut s, h, name, takes);
+        }
+        inside => {
+            buttons(cx, &mut s, h);
+            plain(cx, &mut s, h, name, inside);
+        }
+    }
+    s
+}
+
+/// The row at the top: stop, prefer, work area or the smiths' orders, pull
+/// down.
+fn buttons(cx: &Ctx, s: &mut Sheet, h: &HouseInfo) {
+    let g = s.group(0, 4, 157, 24);
+    let at = |x| rect(x, 0, 24, 24);
+    let site = matches!(h.inside, Inside::Site { .. });
+    let work = |work| Act::Game(Action::SetWork { building: h.id, work });
+    if let Inside::Trade(_) = h.inside {
+        // One button for all three.
+        let (pic, tip, next) = match h.work {
+            Work::Normal => (195, 148, Work::Urgent),
+            Work::Urgent => (378, 147, Work::Stopped),
+            Work::Stopped => (192, 147, Work::Normal),
+        };
+        g.add(button(at(3), cx.gui(pic), cx.t(tip), work(next)));
+    } else if h.can_stop {
+        let stopped = h.work == Work::Stopped;
+        let tip = if site { 83 } else { 85 } + stopped as u16;
+        let next = if stopped { Work::Normal } else { Work::Stopped };
+        g.add(button(at(3), cx.gui(if stopped { 192 } else { 393 }), cx.t(tip), work(next)));
+        if site {
+            let urgent = h.work == Work::Urgent;
+            let next = if urgent { Work::Normal } else { Work::Urgent };
+            let pic = cx.gui(if urgent { 378 } else { 195 });
+            g.add(button(at(31), pic, cx.t(95 + urgent as u16), work(next)));
+        }
+    }
+    let smith = match h.house {
+        House::Known(Building::Toolsmith) => Some(Good::Hammer),
+        House::Known(Building::Weaponsmith) => Some(Good::Sword),
+        _ => None,
+    };
+    if h.has_area {
+        let mode = Mode::WorkArea(h.id);
+        let chosen = cx.state.mode == Some(mode);
+        let act = if chosen { Act::NoMode } else { Act::Mode(mode) };
+        g.add(button(at(67), cx.gui(201), cx.t(89), act).dark_if(chosen));
+    } else if let (Some(good), false) = (smith, site) {
+        g.add(button(at(67), cx.good_pic(good), cx.t(181), Act::Show(Page::Tools)));
+    } else if matches!(h.inside, Inside::Shipyard(_)) {
+        let mode = Mode::Dock(h.id);
+        let chosen = cx.state.mode == Some(mode);
+        let act = if chosen { Act::NoMode } else { Act::Mode(mode) };
+        g.add(button(at(67), cx.gui(390), cx.t(166), act).dark_if(chosen));
+    }
+    let narrow = matches!(h.inside, Inside::Trade(_) | Inside::Soldiers(_));
+    if cx.options.next_building && !narrow {
+        let act = Act::Game(Action::NextBuilding(h.id));
+        g.add(button(at(103), cx.gui(222), cx.word(crate::words::Word::NextBuilding), act));
+    }
+    g.add(button(at(131), cx.gui(198), cx.t(if site { 87 } else { 88 }), Act::Show(Page::Crush)));
+}
+
+/// Workshops, mines, houses and building sites.
+fn plain(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, inside: &Inside) {
+    let row = |y| rect(0, y, 157, 20);
+    let picture = Item::new(Rect::default(), picture(cx, h));
+    if let Inside::Site { levelled } = inside {
+        let g = s.group(0, 35, 157, 40);
+        g.add(title(row(0), cx.t(229)));
+        g.add(title(row(20), name));
+        let g = s.group(0, 78, 157, if cx.small { 98 } else { 140 });
+        g.add(Item { at: rect(0, 0, 157, g.at.h), ..picture });
+        if let Some(percent) = levelled {
+            g.add(title(row(17), cx.filled(340, *percent as u32)));
+        }
+        s.group(0, 215, 157, 20).add(title(row(0), cx.t(233)));
+    } else {
+        let shift = matches!(inside, Inside::Shipyard(_) | Inside::Machines { .. });
+        s.group(0, if shift { 34 } else { 60 }, 157, 20).add(title(row(0), name));
+        let g = s.group(0, 78, 157, if cx.small { 110 } else { 150 });
+        g.add(Item { at: rect(0, 0, 157, g.at.h), ..picture });
+        match inside {
+            Inside::Mine { findings } => {
+                s.group(0, 215, 157, 20).add(title(row(0), cx.filled(261, *findings as u32)));
+            }
+            Inside::Shipyard(yard) => shipyard(cx, s, h, yard),
+            Inside::Machines { machine: makes, ammo } => {
+                let ([machine, ammunition], tip) = machine(h.people);
+                let two = [(machine, *makes, tip, Product::Machine), (ammunition, *ammo, 165, Product::Ammunition)];
+                products(cx, s, h, two, true);
+            }
+            _ => {}
+        }
+    }
+    if h.goods.is_empty() {
+        return;
+    }
+    // More kinds than fit are not needed anywhere at once.
+    let goods = &h.goods[..h.goods.len().min(5)];
+    let step = if goods.len() > 4 { 30 } else { 36 };
+    let first = 79 - (step * goods.len() as i32 - (step - 24)) / 2;
+    let g = s.group(0, 238, 157, 40);
+    for (i, &(good, amount)) in goods.iter().enumerate() {
+        counted(cx, good, amount, first + step * i as i32).into_iter().for_each(|item| {
+            g.add(item);
+        });
+    }
+}
+
+type Choice = (ui::Button, bool, u16, Product);
+
+fn products(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, choices: [Choice; 2], can: bool) {
+    let g = s.group(3, 58, if cx.small { 100 } else { 48 }, if cx.small { 32 } else { 66 });
+    for (i, (pics, on, tip, product)) in choices.into_iter().enumerate() {
+        let i = i as i32;
+        let at = if cx.small { rect(50 * i, 0, 48, 32) } else { rect(0, 34 * i, 48, 32) };
+        let act = Act::Game(Action::Make { building: h.id, product: (!on).then_some(product) });
+        let pic = cx.pic(if on { pics.active } else { pics.normal });
+        g.add(button(at, pic, cx.t(if on { 161 } else { tip }), act).off_if(!can));
+    }
+}
+
+fn shipyard(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, yard: &Shipyard) {
+    let ship = |kind, product, tip| {
+        let nothing = ui::Button { normal: ui::PLACE_DOCK, active: ui::PLACE_DOCK };
+        let pics = ui::ship_icon(h.people, kind).unwrap_or(nothing);
+        (pics, yard.making == Some(product), tip, product)
+    };
+    let two = [
+        ship(Settler::Ferry, Product::TransportShip, 168),
+        ship(Settler::CargoShip, Product::TradeShip, 167),
+    ];
+    products(cx, s, h, two, yard.has_dock);
+}
+
+fn soldiers(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, garrison: &Garrison) {
+    // In a window the picture is not as important.
+    let g = s.group(0, 30, 157, if cx.small { 104 } else { 172 });
+    g.add(Item::new(rect(0, 4, 157, g.at.h - 4), picture(cx, h)));
+    let mut row = |places: &[Place], x: i32, y: i32| {
+        let width = |p: &Place| if matches!(p, Place::Taken(_)) { 32 } else { 24 };
+        let all: i32 = places.iter().map(width).sum();
+        let room = 155 - x;
+        let mut used = 0;
+        for place in places {
+            let w = width(place);
+            // Closer together if there are too many.
+            let left = if all > room { used * (room - w) / (all - w).max(1) } else { used };
+            let (pic, high) = match place {
+                Place::Empty => (ui::SOLDIER_MISSING, 24),
+                Place::Called => (ui::SOLDIER_COMING, 24),
+                Place::Taken(kind) => (settler_icon(h.people, *kind), 48),
+            };
+            g.add(Item::new(rect(x + left, y + (48 - high) / 2, w, high), Kind::Pic { pic: cx.pic(pic) }));
+            used += w;
+        }
+    };
+    row(&garrison.bowmen, 50, 0);
+    row(&garrison.infantry, 2, 50);
+    let g = s.group(6, 207, 145, 73);
+    let at = |x, y| rect(x, y, 24, 24);
+    for (y, pic, tip, full) in [(0, 39, 113, true), (49, 42, 114, false)] {
+        let act = Act::Game(Action::FillGarrison { building: h.id, full });
+        g.add(button(at(0, y), cx.gui(pic), cx.t(tip), act));
+    }
+    for (i, arm) in Arm::ALL.into_iter().enumerate() {
+        let x = 40 + 40 * i as i32;
+        let setting = Setting::Garrison(h.id, arm);
+        let now = cx.now(setting, garrison.count[i] as u16);
+        let places = if arm == Arm::Bow { garrison.bowmen.len() } else { garrison.infantry.len() } as i32;
+        // Swordsmen and spearmen share their places.
+        let others = [garrison.count[2], 0, garrison.count[0]][i] as i32;
+        let more = (now as i32 + 1).min((places - others).max(now as i32));
+        let tip = 115 + 2 * i as u16;
+        g.add(cx.set(at(x, 0), [27, 21, 24][i], tip, setting, now, more));
+        g.add(text(rect(x - 6, 27, 36, 18), now.to_string()).number(setting, now));
+        g.add(cx.set(at(x, 49), [36, 30, 33][i], tip + 1, setting, now, now as i32 - 1));
+    }
+}
+
+fn store(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, name: &str, takes: &[Good]) {
+    s.group(0, 34, 157, 20).add(title(rect(0, 0, 157, 20), name));
+    let everywhere = |s: &mut Sheet| {
+        let every = Act::Game(Action::ShareStoreSettings(h.id));
+        let g = s.group(6, 260, 144, 28);
+        g.add(words(rect(0, 0, 144, 28), cx.t(94), every).tip(cx.t(94)));
+    };
+    if cx.small {
+        // In the first column, where there is room.
+        everywhere(s);
+    } else {
+        // Only the roof is seen above the goods.
+        s.group(0, 54, 157, 60).add(Item::new(rect(0, 0, 157, 60), picture(cx, h)));
+    }
+    let chosen = cx.state.good(Page::Selected).unwrap_or(GOODS[0]);
+    let g = s.group(7, 114, 144, 144);
+    for (i, good) in GOODS.into_iter().enumerate() {
+        let i = i as i32;
+        let b = button(rect(24 * (i % 6), 24 * (i / 6), 24, 24), cx.good_pic(good), cx.good_tip(good), Act::Good(good));
+        g.add(b.mark_if(good == chosen, cx.gui(CHOSEN)).dot(cx.dot(takes.contains(&good))));
+    }
+    // In the free places of the last row, as in JSettlers.
+    for (x, pic, tip, on) in [(96, 213, 97, true), (120, 216, 98, false)] {
+        let act = Act::Game(Action::SetStored { store: Some(h.id), good: chosen, on });
+        let same = takes.contains(&chosen) == on;
+        g.add(button(rect(x, 120, 24, 24), cx.gui(pic), cx.t(tip), act).off_if(same));
+    }
+    if !cx.small {
+        everywhere(s);
+    }
+}
+
+/// What a marketplace or landing dock sends, how much and where to.
+fn trade(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, t: &Trade) {
+    let g = s.group(if t.by_sea { 2 } else { 15 }, 28, if t.by_sea { 152 } else { 126 }, if cx.small { 26 } else { 16 });
+    let down = if cx.small { 5 } else { 0 };
+    let strip = PictureRef::gui(3, if t.by_sea { 375 } else { 372 });
+    g.add(Item::new(rect(0, down, g.at.w, 16), Kind::Pic { pic: cx.pic(strip) }));
+    let high = g.at.h;
+    let mut part = |x, w, tip: u16, mode, set| {
+        let chosen = cx.state.mode == Some(mode);
+        let act = if chosen { Act::NoMode } else { Act::Mode(mode) };
+        let b = words(rect(x, 0, w, high), "", act).plain().tip(cx.t(tip));
+        g.add(b.dot(if set || chosen { cx.dot(!chosen) } else { None }));
+    };
+    let mut x = 0;
+    if t.by_sea {
+        part(0, 26, 149, Mode::Dock(h.id), t.has_dock);
+        x = 26;
+    }
+    for number in 0..4 {
+        let w = if number < 3 { 31 } else { 33 };
+        let mode = Mode::TradePlace { building: h.id, number };
+        part(x, w, 150 + number as u16, mode, t.places[number as usize]);
+        x += w;
+    }
+    let chosen = cx.state.good(Page::Selected).unwrap_or(GOODS[0]);
+    let amount = |good: Good| {
+        let there = t.goods.iter().find(|(g, _)| *g == good).map_or(0, |(_, n)| *n);
+        cx.now(Setting::Trade(h.id, good), there)
+    };
+    // In a window beside the other controls, with more goods in a row.
+    let (wide, step) = if cx.small { (8, 34) } else { (6, 36) };
+    let mut rows = Sheet::default();
+    let g = rows.group(7, 47, 24 * wide, step * (GOODS.len() as i32 + wide - 1).div_euclid(wide));
+    for (i, good) in GOODS.into_iter().enumerate() {
+        let (x, y) = (24 * (i as i32 % wide), step * (i as i32 / wide));
+        let tip = if cx.options.goods_names { cx.good_tip(good) } else { cx.t(160) };
+        let b = button(rect(x, y, 24, 24), cx.good_pic(good), tip, Act::Good(good));
+        g.add(b.mark_if(good == chosen, cx.gui(CHOSEN)));
+        let shown = match amount(good) {
+            UNLIMITED => "\u{221e}".to_string(),
+            n => n.to_string(),
+        };
+        g.add(text(rect(x, y + 24, 24, step - 24), shown).number(Setting::Trade(h.id, good), amount(good)));
+    }
+    g.column();
+    let g = s.group(1, 264, 154, 24);
+    let setting = Setting::Trade(h.id, chosen);
+    let now = amount(chosen);
+    // From "for ever" the arrows go to the largest number and to nothing.
+    let by = |n: i32| if now == UNLIMITED { if n > 0 { UNLIMITED as i32 } else { 0 } } else { now as i32 + n };
+    let choices = [
+        (0, 384, 155, UNLIMITED as i32),
+        (25, 387, 154, 0),
+        (57, 219, 156, by(8)),
+        (81, 225, 157, by(1)),
+        (105, 228, 158, by(-1)),
+        (129, 222, 159, by(-8)),
+    ];
+    for (x, pic, tip, to) in choices {
+        g.add(cx.set(rect(x, 0, 24, 24), pic, tip, setting, now, to));
+    }
+    s.groups.append(&mut rows.groups);
+}
+
+/// "Do you really want to crush this building?"
+pub fn crush(cx: &Ctx) -> Sheet {
+    let mut s = Sheet::new("");
+    let Selection::House(h) = cx.game.selection() else { return s };
+    if !cx.small {
+        s.group(0, 10, 157, 130).add(Item::new(rect(0, 0, 157, 130), picture(cx, &h)));
+    }
+    question(cx, &mut s, cx.t(230), Act::All(vec![Act::Game(Action::Crush(h.id)), Act::Close]));
+    s
+}
+
+/// A question with YES and NO below it.
+pub fn question(cx: &Ctx, s: &mut Sheet, text: &str, yes: Act) {
+    s.group(4, 146, 149, 66).add(title(rect(0, 0, 149, 66), text).wrap());
+    let g = s.group(4, 218, 149, 32);
+    g.add(words(rect(0, 0, 72, 32), cx.t(231), yes).plain());
+    g.add(words(rect(77, 0, 72, 32), cx.t(232), Act::Close).plain());
+}

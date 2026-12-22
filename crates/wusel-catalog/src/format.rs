@@ -1,0 +1,371 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Map files: which kind a file is, what its first bytes tell, and its land.
+
+use crate::ground::{Cell, Grid, Ground, MAX_CELLS, Start, Surface};
+use crate::maps::Land;
+use std::fs::File;
+use std::io::{BufReader, Read};
+use std::path::Path;
+use wusel_formats::{crypt::AraCrypt, map as s4};
+use wusel_formats_s2::{map as s2, terrain};
+use wusel_formats_s3::map as s3;
+use wusel_match::GameId;
+
+/// One kind of map file. Another source of maps is another value of this.
+#[derive(Debug, Clone, Copy)]
+pub struct Format {
+    /// Whose rules its maps are played with.
+    pub game: GameId,
+    /// Where the maps come from: `s2`, `s3`, `s4`, …
+    pub source: &'static str,
+    /// Endings in lower case. A folder can be a map as well.
+    pub endings: &'static [&'static str],
+    /// Can this be such a file? Gets up to 16 bytes from its beginning
+    /// (nothing for a folder).
+    pub fits: fn(&[u8]) -> bool,
+    /// The facts for a list, read as quickly as possible.
+    pub head: fn(&Path) -> Result<Head, String>,
+    /// The whole land. Trees and starts may be left out if `details` is false.
+    pub ground: fn(&Path, bool) -> Result<Ground, String>,
+}
+
+/// What a list shows about a map.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Head {
+    /// Title in the file, if it has one.
+    pub name: Option<String>,
+    pub author: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub players: u8,
+    /// If the beginning of the file already tells.
+    pub land: Option<Land>,
+    pub single_player: bool,
+    pub coop: bool,
+    /// The add-on it cannot be played without: `s3:amazons`, `s4:add-on`,
+    /// `s4:new-world`.
+    pub needs: Option<String>,
+}
+
+pub static FORMATS: [Format; 3] = [
+    Format {
+        game: GameId::S2,
+        source: "s2",
+        endings: &["wld", "swd"],
+        fits: |b| b.starts_with(b"WORLD_V1.0"),
+        head: s2_head,
+        ground: s2_ground,
+    },
+    Format { game: GameId::S3, source: "s3", endings: &["map", "edm"], fits: is_s3, head: s3_head, ground: s3_ground },
+    Format {
+        game: GameId::S4,
+        source: "s4",
+        endings: &["map", "edm"],
+        // saved games begin like a Windows program
+        fits: |b| b.len() >= 8 && !is_s3(b) && !b.starts_with(b"MZ"),
+        head: s4_head,
+        ground: s4_ground,
+    },
+];
+
+/// III and IV share their endings; the version number tells them apart.
+fn is_s3(b: &[u8]) -> bool {
+    b.get(4..8).is_some_and(|v| matches!(v, [10 | 11, 0, 0, 0]))
+}
+
+/// The format of a file; `None` if it is no map.
+pub fn format_of<'a>(path: &Path, formats: &'a [Format]) -> Option<&'a Format> {
+    let ending = path.extension()?.to_str()?.to_lowercase();
+    if !formats.iter().any(|f| f.endings.contains(&ending.as_str())) {
+        return None;
+    }
+    let mut first = Vec::new();
+    if path.is_file() {
+        File::open(path).ok()?.take(16).read_to_end(&mut first).ok()?;
+    }
+    formats.iter().find(|f| f.endings.contains(&ending.as_str()) && (f.fits)(&first))
+}
+
+fn text(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+// ---- Settlers II ----
+
+fn s2_head(path: &Path) -> Result<Head, String> {
+    let mut first = Vec::new();
+    File::open(path).map_err(text)?.take(4096).read_to_end(&mut first).map_err(text)?;
+    let h = s2::Header::read(&mut wusel_formats_s2::reader::Reader::new(&first)).map_err(text)?;
+    let land = match terrain::Landscape::from_map(h.landscape) {
+        Some(terrain::Landscape::Greenland) => Some(Land::Green),
+        Some(terrain::Landscape::Wasteland) => Some(Land::Wasteland),
+        Some(terrain::Landscape::Winterworld) => Some(Land::Winter),
+        None => None,
+    };
+    let filled = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+    Ok(Head {
+        name: filled(h.title),
+        author: filled(h.author),
+        width: h.width.into(),
+        height: h.height.into(),
+        players: h.players,
+        land,
+        single_player: h.players == 1,
+        ..Head::default()
+    })
+}
+
+fn s2_surface(landscape: terrain::Landscape, id: u8) -> Surface {
+    use terrain::{Kind, Landscape::*};
+    let Some(t) = landscape.terrain(id) else { return Surface::Grass };
+    match (t.kind, landscape, id) {
+        (Kind::Water, Wasteland, _) => Surface::Moor,
+        (Kind::Water, Winterworld, 3) => Surface::Ice,
+        (Kind::Water, ..) => Surface::Water,
+        (Kind::Lava, ..) => Surface::Lava,
+        (Kind::Snow, ..) => Surface::Snow,
+        // the alpine meadow is counted as mountain
+        (Kind::Mountain, Greenland, 18) => Surface::Dry,
+        (Kind::Mountain, ..) => Surface::Mountain,
+        (Kind::Land, Greenland, 0 | 14) => Surface::Dry,
+        (Kind::Land, Greenland, 3) => Surface::Swamp,
+        (Kind::Land, Greenland, 4 | 7) => Surface::Desert,
+        (Kind::Land, Greenland, _) => Surface::Grass,
+        (Kind::Land, Wasteland, 14) => Surface::Dry,
+        (Kind::Land, Wasteland, _) => Surface::Waste,
+        (Kind::Land, Winterworld, 2 | 4 | 7) => Surface::Ice,
+        (Kind::Land, Winterworld, _) => Surface::Tundra,
+    }
+}
+
+fn s2_ground(path: &Path, _details: bool) -> Result<Ground, String> {
+    let map = s2::Map::open(path).map_err(text)?;
+    let landscape = map.landscape().map_err(text)?;
+    let (w, h) = (map.header.width, map.header.height);
+    let surface: Vec<Surface> = (0..64).map(|id| s2_surface(landscape, id)).collect();
+    let mut cells = vec![Cell::default(); w as usize * 2 * h as usize];
+    for y in 0..h {
+        for x in 0..w {
+            let at = (y as usize * w as usize + x as usize) * 2;
+            let (below, right) = map.terrains(x, y);
+            let height = map.at(s2::Layer::Height, x, y);
+            let next = map.at(s2::Layer::Height, (x + 1) % w, y);
+            let tree = matches!(map.object(x, y), Some(s2::Object::Tree { .. }));
+            cells[at] = Cell { surface: surface[below as usize], height, tree };
+            cells[at + 1] = Cell { surface: surface[right as usize], height: height.midpoint(next), tree };
+        }
+    }
+    // the triangles of row y lie between the points of rows y and y + 1
+    let place = |(i, p): (usize, Option<(u16, u16)>)| {
+        p.map(|(x, y)| Start { player: i as u8, x: x as f32 * 2.0 + 0.5, y: y as f32 })
+    };
+    let starts = map.start_positions().into_iter().enumerate().filter_map(place).collect();
+    Ok(Ground { width: w as usize * 2, cells, grid: Grid::Triangles, starts, shelf: 4, relief: 0.18 })
+}
+
+// ---- Settlers III and IV ----
+
+/// Ground numbers, which these two games share.
+fn surface(id: u8) -> Surface {
+    match id {
+        0..=7 => Surface::Water,
+        48 => Surface::Beach,
+        17 | 32 | 33 => Surface::Mountain,
+        35 | 128 | 129 => Surface::Snow,
+        20 | 64 | 65 => Surface::Desert,
+        21 | 80 | 81 => Surface::Swamp,
+        23 | 144 | 145 => Surface::Mud,
+        96..=99 => Surface::River,
+        _ => Surface::Grass,
+    }
+}
+
+/// A file made of parts with headers: copies the parts `wanted` picks into a
+/// small file, so that a map of megabytes is known after reading a few KB.
+fn excerpt(
+    path: &Path,
+    header: usize,
+    mut wanted: impl FnMut(&[u8], &mut Vec<u8>) -> Option<Take>,
+) -> Result<Vec<u8>, String> {
+    let file = File::open(path).map_err(text)?;
+    let size = file.metadata().map_err(text)?.len();
+    let mut file = BufReader::with_capacity(4096, file);
+    let mut out = vec![0; 8];
+    file.read_exact(&mut out).map_err(text)?;
+    let mut at = 8;
+    let mut head = vec![0; header];
+    // no map has even a hundred parts
+    for _ in 0..1000 {
+        if at + header as u64 > size {
+            break;
+        }
+        file.read_exact(&mut head).map_err(text)?;
+        let Some(Take { len, copy }) = wanted(&head, &mut out) else { break };
+        at += header as u64 + len as u64;
+        if at > size {
+            return Err("a part runs past the end of the file".into());
+        }
+        let mut part = vec![0; copy.min(len)];
+        file.read_exact(&mut part).map_err(text)?;
+        let rest = (len - part.len()) as i64;
+        out.extend(part);
+        file.seek_relative(rest).map_err(text)?;
+    }
+    Ok(out)
+}
+
+/// Length of a part and how much of it to copy.
+struct Take {
+    len: usize,
+    copy: usize,
+}
+
+/// General facts, players and teams are far smaller than this.
+const SMALL_PART: usize = 64 * 1024;
+
+fn s3_head(path: &Path) -> Result<Head, String> {
+    use s3::part;
+    let small = excerpt(path, 8, |h, out| {
+        let (kind, number) = (u16::from_le_bytes([h[0], h[1]]), u16::from_le_bytes([h[2], h[3]]));
+        let len = (u32::from_le_bytes([h[4], h[5], h[6], h[7]]) as usize).checked_sub(8)?;
+        if (kind, number) == (0, 0) {
+            return None;
+        }
+        let copy = match kind {
+            part::MAP_INFO | part::PLAYERS => len.min(SMALL_PART),
+            // begins with the size
+            part::AREA => len.min(4),
+            _ => 0,
+        };
+        if copy > 0 {
+            out.extend(&h[..4]);
+            out.extend((copy as u32 + 8).to_le_bytes());
+        }
+        Some(Take { len, copy })
+    })?;
+    let map = s3::MapFile::parse(small).map_err(text)?;
+    let (info, size) = (map.info().map_err(text)?, map.size().map_err(text)?);
+    if size == 0 || size as usize > MAX_CELLS.isqrt() {
+        return Err(format!("impossible size {size}"));
+    }
+    Ok(Head {
+        width: size,
+        height: size,
+        players: info.player_count.min(255) as u8,
+        single_player: info.single_player || info.player_count == 1,
+        needs: (map.version == s3::MapVersion::Amazons).then(|| "s3:amazons".into()),
+        ..Head::default()
+    })
+}
+
+fn s3_ground(path: &Path, details: bool) -> Result<Ground, String> {
+    let map = s3::MapFile::open(path).map_err(text)?;
+    if map.size().map_err(text)? as usize > MAX_CELLS.isqrt() {
+        return Err("impossible size".into());
+    }
+    let area = map.area().map_err(text)?;
+    let tree = |o: u8| matches!(o, 68..=80 | 84);
+    let cell = |t: &s3::Tile| Cell { surface: surface(t.landscape), height: t.height, tree: tree(t.object) };
+    let players = if details { map.players().unwrap_or_default() } else { Vec::new() };
+    let starts = players.iter().map(|p| (p.start_x, p.start_y));
+    skewed(area.size as usize, area.tiles.iter().map(cell).collect(), starts)
+}
+
+fn skewed(size: usize, cells: Vec<Cell>, starts: impl Iterator<Item = (u32, u32)>) -> Result<Ground, String> {
+    if size == 0 || cells.len() != size * size {
+        return Err("no land".into());
+    }
+    // unused places have 0, 0
+    let inside = |p: &(usize, (u32, u32))| p.1 != (0, 0) && (p.1.0.max(p.1.1) as usize) < size;
+    let starts = starts.enumerate().filter(inside);
+    let starts = starts.map(|(i, (x, y))| Start { player: i as u8, x: x as f32 + 0.5, y: y as f32 + 0.5 }).collect();
+    Ok(Ground { width: size, cells, grid: Grid::Skewed, starts, shelf: 12, relief: 0.12 })
+}
+
+fn s4_head(path: &Path) -> Result<Head, String> {
+    use s4::kind;
+    let mut small = excerpt(path, 24, |h, out| {
+        let plain = AraCrypt::decrypt_map(h);
+        let kind = u16::from_le_bytes([plain[0], plain[1]]) as u32;
+        let subtype = u16::from_le_bytes([plain[2], plain[3]]);
+        let len = u32::from_le_bytes([plain[4], plain[5], plain[6], plain[7]]) as usize;
+        if kind == 0 {
+            return None;
+        }
+        let wanted = matches!(kind, kind::GENERAL | kind::PLAYERS | kind::TEAMS) && subtype == 0;
+        let copy = if wanted && len <= SMALL_PART { len } else { 0 };
+        if copy > 0 {
+            out.extend(h);
+        }
+        Some(Take { len, copy })
+    })?;
+    // an end mark (kind 0, encrypted) and room, as in a complete file
+    small.extend(AraCrypt::decrypt_map(&[0; 24]));
+    small.resize(small.len().max(100), 0);
+    let map = s4::MapFile::parse(small).map_err(text)?;
+    let g = map.general().map_err(text)?;
+    if g.size == 0 || g.size as usize > MAX_CELLS.isqrt() {
+        return Err(format!("impossible size {}", g.size));
+    }
+    let players = map.players().map_err(text)?.len();
+    let teams = map.chunk(kind::TEAMS).and_then(|c| map.unpack(c).ok()).unwrap_or_default();
+    // who plays a place: 0 anybody, 1 a person, 2 the computer
+    let computer = |i: usize| teams.get(0x22 + 2 * i).copied().unwrap_or(2) == 2;
+    Ok(Head {
+        width: g.size,
+        height: g.size,
+        players: players.min(255) as u8,
+        single_player: players <= 1 || g.game_type == 1 && (1..players).all(computer),
+        coop: g.game_type & 2 != 0,
+        needs: if g.flags & 0x200 != 0 {
+            Some("s4:new-world".into())
+        } else if map.version >= 40 || g.flags & 0x100 != 0 {
+            Some("s4:add-on".into())
+        } else {
+            None
+        },
+        ..Head::default()
+    })
+}
+
+/// A part of `n` bytes; the size in its header is checked before unpacking.
+fn part(map: &s4::MapFile, kind: u32, n: usize) -> Result<Vec<u8>, String> {
+    let chunk = map.chunk(kind).ok_or("a part is missing")?;
+    if chunk.unpacked_len.unwrap_or(chunk.packed_len) != n {
+        return Err(format!("part {kind} has a wrong size"));
+    }
+    map.unpack(chunk).map_err(text)
+}
+
+fn s4_ground(path: &Path, details: bool) -> Result<Ground, String> {
+    // also makes the land of a random map's name (`RD_…`)
+    let map = wusel_game::randmap::open_map(path).map_err(text)?;
+    s4_ground_of(&map, details)
+}
+
+fn s4_ground_of(map: &s4::MapFile, details: bool) -> Result<Ground, String> {
+    let size = map.general().map_err(text)?.size as usize;
+    if size == 0 || size * size > MAX_CELLS {
+        return Err("impossible size".into());
+    }
+    let bytes = size * size * 4;
+    // Unpacking takes most of the time, so do both parts at once. A map
+    // without objects has no trees.
+    let (land, objects) = std::thread::scope(|scope| {
+        let objects = details.then(|| scope.spawn(|| part(map, s4::kind::OBJECTS, bytes).unwrap_or_default()));
+        let land = part(map, s4::kind::LANDSCAPE, bytes);
+        (land, objects.and_then(|o| o.join().ok()).unwrap_or_default())
+    });
+    let cell = |t: &[u8]| {
+        let s = surface(t[1]);
+        let spoiled = t[2] & 0x40 != 0 && !matches!(s, Surface::Water | Surface::River);
+        Cell { surface: if spoiled { Surface::Dark } else { s }, height: t[0], tree: false }
+    };
+    let mut cells: Vec<Cell> = land?.chunks_exact(4).map(cell).collect();
+    for (c, o) in cells.iter_mut().zip(objects.chunks_exact(4)) {
+        c.tree = matches!(o[0], 1..=40);
+    }
+    let players = if details { map.players().map_err(text)? } else { Vec::new() };
+    skewed(size, cells, players.iter().map(|p| p.start))
+}

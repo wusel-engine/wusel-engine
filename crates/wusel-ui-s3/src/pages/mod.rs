@@ -1,0 +1,280 @@
+//! What is on the pages. Each function describes one page of the original's
+//! panel with its controls at their places there, in pixels of the middle size
+//! (the page has 157 x 288 of them); [`crate::layout`] turns that into places
+//! on the screen, also for small views.
+
+pub mod end;
+mod goods;
+mod house;
+mod people;
+pub(crate) mod system;
+mod units;
+
+use crate::{
+    game::{Action, Game, Good, Hearers, Id, Setting, UNLIMITED},
+    geom::{Rect, rect},
+    item::{Act, Item, button},
+    kinds::{House, Miracle},
+    layout::Sheet,
+    look::{Look, Pic, Size, fill},
+    options::Options,
+    words::{Word, good_name},
+};
+use wusel_formats_s3::contents::{PictureRef, ui};
+
+/// Everything the panel, or a window in a small view, can show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Page {
+    /// The four building menus.
+    Build(u8),
+    Stock,
+    Tools,
+    Shares,
+    Transport,
+    Population,
+    Jobs,
+    Army,
+    Output,
+    /// What the player has selected on the map.
+    Selected,
+    /// Whether to pull the selected building down.
+    Crush,
+    Message,
+    Players,
+    System,
+    Quit,
+    Saves,
+    Settings,
+    /// Letters to choose without a keyboard.
+    Letters,
+    /// The small map, in small views.
+    Map,
+    /// The table after the match.
+    End,
+}
+
+impl Page {
+    /// The pages behind the main tabs and those below them.
+    pub const TABS: [[Self; 4]; 3] = [
+        [Self::Build(0), Self::Build(1), Self::Build(2), Self::Build(3)],
+        [Self::Stock, Self::Tools, Self::Shares, Self::Transport],
+        [Self::Population, Self::Jobs, Self::Army, Self::Output],
+    ];
+
+    /// Main tab and tab.
+    pub fn tab(self) -> Option<(usize, usize)> {
+        let at = |row: &[Self; 4]| row.iter().position(|p| *p == self);
+        Self::TABS.iter().enumerate().find_map(|(main, row)| Some((main, at(row)?)))
+    }
+}
+
+/// Texts for the tabs' hints.
+pub(crate) const MAIN_TIPS: [u16; 3] = [74, 75, 76];
+pub(crate) const TAB_TIPS: [[u16; 4]; 3] = [[77, 78, 79, 80], [81, 82, 129, 130], [90, 91, 92, 341]];
+
+/// What the next click on the map is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Mode {
+    /// The engine shows where the building can stand.
+    Build(House),
+    WorkArea(Id),
+    Miracle(Miracle),
+    Dock(Id),
+    TradePlace { building: Id, number: u8 },
+}
+
+/// Something the player set and the game has not taken over yet.
+#[derive(Debug, Clone, Copy)]
+pub struct Pending {
+    pub setting: Setting,
+    pub value: u16,
+    pub until: u64,
+}
+
+/// What the interface remembers between two pictures.
+#[derive(Debug, Clone, Default)]
+pub struct State {
+    /// The good chosen on a page.
+    goods: Vec<(Page, Good)>,
+    /// In a list: the chosen row and the first that is shown.
+    pub row: usize,
+    pub first: usize,
+    /// Message on the page.
+    pub message: Option<u32>,
+    /// What is being written, and to whom.
+    pub text: String,
+    pub to: Hearers,
+    pub mode: Option<Mode>,
+    pub pending: Vec<Pending>,
+    /// New order of the goods, until this time.
+    pub order: Option<(Vec<Good>, u64)>,
+}
+
+impl State {
+    pub fn good(&self, page: Page) -> Option<Good> {
+        self.goods.iter().find(|(p, _)| *p == page).map(|(_, g)| *g)
+    }
+
+    pub fn choose(&mut self, page: Page, good: Good) {
+        self.goods.retain(|(p, _)| *p != page);
+        self.goods.push((page, good));
+    }
+}
+
+/// Everything a page is made from.
+pub struct Ctx<'a> {
+    pub game: &'a dyn Game,
+    pub look: &'a Look,
+    pub options: Options,
+    pub state: &'a State,
+    /// For a window in a small view: larger controls, no two of them closer
+    /// than a finger is wide.
+    pub small: bool,
+    pub size: Size,
+}
+
+/// Red frame around a chosen good.
+const CHOSEN: u16 = 339;
+
+impl Ctx<'_> {
+    pub fn pic(&self, link: PictureRef) -> Pic {
+        Pic::File(link.sized(self.size as u8))
+    }
+
+    /// One of the buttons all peoples have.
+    pub fn gui(&self, n: u16) -> Pic {
+        self.pic(PictureRef::gui(3, n))
+    }
+
+    pub fn good_pic(&self, good: Good) -> Pic {
+        good.icon().map_or(Pic::White, |i| self.pic(i))
+    }
+
+    /// Green, or red.
+    fn dot(&self, green: bool) -> Option<Pic> {
+        Some(Pic::File(ui::DOTS[if green { 0 } else { 2 }]))
+    }
+
+    pub fn t(&self, n: u16) -> &str {
+        self.look.texts.game(n)
+    }
+
+    pub fn filled(&self, n: u16, value: u32) -> String {
+        fill(self.t(n), &[value.to_string()])
+    }
+
+    pub fn word(&self, w: Word) -> &'static str {
+        w.get(self.look.language)
+    }
+
+    /// The original has no names for most goods.
+    fn good_tip(&self, good: Good) -> &'static str {
+        if self.options.goods_names { good_name(good, self.look.language) } else { "" }
+    }
+
+    /// A number as the player has set it, even if the game does not know yet.
+    pub fn now(&self, setting: Setting, value: u16) -> u16 {
+        let mine = self.state.pending.iter().find(|p| p.setting == setting);
+        mine.map_or(value, |p| p.value)
+    }
+
+    /// Button that sets a number that is `now`, to `to`.
+    fn set(&self, at: Rect, pic: u16, tip: u16, setting: Setting, now: u16, to: i32) -> Item {
+        let to = if to == UNLIMITED as i32 { UNLIMITED } else { to.clamp(0, setting.max() as i32) as u16 };
+        let act = Act::Game(Action::Set(setting, to));
+        button(at, self.gui(pic), self.t(tip), act).off_if(to == now)
+    }
+
+    /// Two arrows, more over less, at (x, y): 16 x 24, in small views
+    /// 50 x 24.
+    fn arrows(&self, out: &mut Vec<Item>, (x, y): (i32, i32), tip: &str, setting: Setting, now: u16, step: i32) {
+        let to = |by: i32| (now as i32 + by).clamp(0, setting.max() as i32) as u16;
+        let act = |to: u16| Act::Game(Action::Set(setting, to));
+        if self.small {
+            for (i, (pic, to)) in [(228, to(-step)), (225, to(step))].into_iter().enumerate() {
+                let at = rect(x + 26 * i as i32, y, 24, 24);
+                out.push(button(at, self.gui(pic), tip, act(to)).off_if(to == now));
+            }
+            return;
+        }
+        // One picture for both.
+        out.push(Item::new(rect(x, y, 16, 24), crate::item::Kind::Pic { pic: self.gui(231) }));
+        for (i, to) in [to(step), to(-step)].into_iter().enumerate() {
+            let half = crate::item::words(rect(x, y + 12 * i as i32, 16, 12), "", act(to));
+            out.push(half.plain().tip(tip).off_if(to == now).number(setting, now));
+        }
+    }
+}
+
+pub fn sheet(cx: &Ctx, page: Page) -> Sheet {
+    let mut s = match page {
+        Page::Build(tab) => build(cx, tab),
+        Page::Stock => goods::stock(cx),
+        Page::Tools => goods::tools(cx),
+        Page::Shares => goods::shares(cx),
+        Page::Transport => goods::transport(cx),
+        Page::Population => people::population(cx),
+        Page::Jobs => people::jobs(cx),
+        Page::Army => people::army(cx),
+        Page::Output => goods::output(cx),
+        Page::Selected => units::selected(cx),
+        Page::Crush => house::crush(cx),
+        Page::Message => system::message(cx),
+        Page::Players => system::players(cx),
+        Page::System => system::system(cx),
+        Page::Quit => system::quit(cx),
+        Page::Saves => system::saves(cx),
+        Page::Settings => system::settings(cx),
+        Page::Letters => system::letters(cx),
+        Page::Map => system::map(cx),
+        Page::End => end::sheet(cx),
+    };
+    if cx.small {
+        if let Some((main, tab)) = page.tab() {
+            for (i, p) in Page::TABS[main].into_iter().enumerate() {
+                let link = tab_button(main, i, i == tab).sized(Size::Medium as u8);
+                s.tabs.push((Pic::File(link), tab_tip(cx.look, cx.options, main, i), Act::Show(p)));
+            }
+        }
+    }
+    s
+}
+
+pub(crate) fn tab_button(main: usize, tab: usize, open: bool) -> PictureRef {
+    let b = [ui::BUILDING_TABS, ui::GOODS_TABS, ui::SETTLER_TABS][main.min(2)][tab.min(3)];
+    if open { b.active } else { b.normal }
+}
+
+pub(crate) fn tab_tip(look: &Look, options: Options, main: usize, tab: usize) -> String {
+    let name = look.texts.game(TAB_TIPS[main.min(2)][tab.min(3)]);
+    match crate::input::letter_for_tab(main, tab) {
+        Some(key) if options.show_keys => format!("{name} ({key})"),
+        _ => name.to_string(),
+    }
+}
+
+/// Buildings of one kind, two in a row.
+fn build(cx: &Ctx, tab: u8) -> Sheet {
+    let title = if cx.small { cx.t(TAB_TIPS[0][tab.min(3) as usize]) } else { "" };
+    let mut s = Sheet::new(title);
+    let people = cx.game.people();
+    for (r, row) in House::menu(tab as usize, people).chunks(2).enumerate() {
+        let g = s.group(0, 48 * r as i32, 157, 48);
+        for (i, &house) in row.iter().enumerate() {
+            let mode = Mode::Build(house);
+            let chosen = cx.state.mode == Some(mode);
+            let act = if chosen { Act::NoMode } else { Act::Mode(mode) };
+            let mut b = button(rect(79 * i as i32, 0, 78, 48), cx.pic(house.icon(people)), cx.t(house.name(people)), act);
+            if cx.options.building_counts {
+                let (done, sites) = cx.game.count(house);
+                b = b.note(match (done, sites) {
+                    (0, 0) => String::new(),
+                    (n, 0) => n.to_string(),
+                    (n, more) => format!("{n}+{more}"),
+                });
+            }
+            g.add(b.mark_if(chosen, cx.pic(ui::SELECTED_BUILDING)).off_if(!cx.game.can_build(house)));
+        }
+    }
+    s
+}

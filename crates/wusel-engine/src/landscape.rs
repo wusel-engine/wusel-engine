@@ -2,7 +2,9 @@
 //! triangle from the ground types of its corners.
 
 use bytemuck::{Pod, Zeroable};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use wusel_formats::landtex::{self, LandTextures};
+use wusel_formats_hd::ground;
 use wusel_formats::map::{Landscape, Tile};
 use wgpu::util::DeviceExt;
 
@@ -345,7 +347,102 @@ fn take_changes(
 pub struct LandscapePipeline {
     pipeline: wgpu::RenderPipeline,
     globals: wgpu::Buffer,
-    bind: wgpu::BindGroup,
+    layout: wgpu::BindGroupLayout,
+    /// The original ground.
+    plain: wgpu::BindGroup,
+    texture_set: u32,
+    /// The HD ground asked for, and its textures once they are loaded.
+    look: Option<ground::Look>,
+    fine: Option<(Pages, wgpu::BindGroup)>,
+    /// Counts the changes of `fine`.
+    version: u32,
+    coming: Option<Receiver<Option<Vec<Vec<u8>>>>>,
+}
+
+/// The pages of a ground on the card.
+#[derive(Clone)]
+struct Pages {
+    view: wgpu::TextureView,
+    sampler: wgpu::Sampler,
+}
+
+impl Pages {
+    /// `pages`: each with its `levels`. Smaller levels go with smooth pixels;
+    /// the original has neither.
+    fn new(device: &wgpu::Device, queue: &wgpu::Queue, size: u32, levels: u32, pages: &[Vec<u8>]) -> Self {
+        let texture = device.create_texture_with_data(
+            queue,
+            &wgpu::TextureDescriptor {
+                label: Some("landscape pages"),
+                size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: pages.len() as u32 },
+                mip_level_count: levels,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8UnormSrgb,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            },
+            wgpu::util::TextureDataOrder::LayerMajor,
+            &pages.concat(),
+        );
+        let view = texture.create_view(&wgpu::TextureViewDescriptor {
+            dimension: Some(wgpu::TextureViewDimension::D2Array),
+            ..Default::default()
+        });
+        let (filter, between) = match levels {
+            1 => (wgpu::FilterMode::Nearest, wgpu::MipmapFilterMode::Nearest),
+            _ => (wgpu::FilterMode::Linear, wgpu::MipmapFilterMode::Linear),
+        };
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("landscape"),
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            mag_filter: filter,
+            min_filter: filter,
+            mipmap_filter: between,
+            ..Default::default()
+        });
+        Self { view, sampler }
+    }
+
+    fn bind(&self, device: &wgpu::Device, layout: &wgpu::BindGroupLayout, globals: &wgpu::Buffer) -> wgpu::BindGroup {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: None,
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: globals.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&self.view) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&self.sampler) },
+            ],
+        })
+    }
+}
+
+/// Levels of the HD ground's pages. More would mix the hexagons of the
+/// border pages, which lie side by side.
+const HD_LEVELS: u32 = 5;
+
+/// The HD ground's pages from the files, each with its smaller levels.
+fn hd_pages(look: ground::Look) -> Option<Vec<Vec<u8>>> {
+    let ground = ground::Ground::open(crate::hd::folder()?, look).map_err(|e| log::warn!("HD ground: {e}")).ok()?;
+    let page = |n: usize| {
+        let mut p = ground.page(n).map_err(|e| log::warn!("HD ground: {e}")).ok()?;
+        ground::fill_gaps(n, &mut p);
+        let mut bytes = Vec::new();
+        for _ in 0..HD_LEVELS {
+            bytes.extend_from_slice(&p.rgba);
+            p = p.half();
+        }
+        Some(bytes)
+    };
+    // four at a time
+    let part = |first: usize| (first..landtex::PAGES).step_by(4).map(page).collect::<Option<Vec<_>>>();
+    let parts: Vec<_> = std::thread::scope(|s| {
+        let running = [0, 1, 2, 3].map(|first| s.spawn(move || part(first)));
+        running.into_iter().map(|t| t.join().ok().flatten()).collect()
+    });
+    let mut parts: Vec<_> = parts.into_iter().collect::<Option<Vec<_>>>()?.into_iter().map(Vec::into_iter).collect();
+    (0..landtex::PAGES).map(|n| parts[n % 4].next()).collect()
 }
 
 impl LandscapePipeline {
@@ -354,6 +451,7 @@ impl LandscapePipeline {
         queue: &wgpu::Queue,
         format: wgpu::TextureFormat,
         tex: &LandTextures,
+        texture_set: u32,
     ) -> Self {
         let shader = device.create_shader_module(wgpu::include_wgsl!("landscape.wgsl"));
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
@@ -361,38 +459,6 @@ impl LandscapePipeline {
             size: 64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
-        });
-        let size = wgpu::Extent3d {
-            width: tex.size,
-            height: tex.size,
-            depth_or_array_layers: tex.pages.len() as u32,
-        };
-        let texture = device.create_texture_with_data(
-            queue,
-            &wgpu::TextureDescriptor {
-                label: Some("landscape pages"),
-                size,
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: wgpu::TextureFormat::Rgba8UnormSrgb,
-                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                view_formats: &[],
-            },
-            wgpu::util::TextureDataOrder::LayerMajor,
-            &tex.pages.concat(),
-        );
-        let view = texture.create_view(&wgpu::TextureViewDescriptor {
-            dimension: Some(wgpu::TextureViewDimension::D2Array),
-            ..Default::default()
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("landscape"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Nearest,
-            min_filter: wgpu::FilterMode::Nearest,
-            ..Default::default()
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
@@ -422,24 +488,6 @@ impl LandscapePipeline {
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
-                },
-            ],
-        });
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: globals.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(&sampler),
                 },
             ],
         });
@@ -473,11 +521,59 @@ impl LandscapePipeline {
             multiview_mask: None,
             cache: None,
         });
-        Self {
-            pipeline,
-            globals,
-            bind,
+        let plain = Pages::new(device, queue, tex.size, 1, &tex.pages).bind(device, &layout, &globals);
+        Self { pipeline, globals, layout, plain, texture_set, look: None, fine: None, version: 0, coming: None }
+    }
+
+    /// Once per frame: the HD ground, if the player wants it (`hd_ground`)
+    /// and has it. The original is drawn until it is loaded.
+    pub fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let look = match crate::options::value("hd_ground") {
+            _ if crate::hd::folder().is_none() => None,
+            1 => Some(ground::Look::of_map(self.texture_set)),
+            2 => Some(ground::Look::Lava),
+            3 => Some(ground::Look::Snow),
+            _ => None,
+        };
+        if look != self.look {
+            self.look = look;
+            self.show(device, None);
+            self.coming = look.and_then(|look| {
+                let (send, coming) = std::sync::mpsc::channel();
+                let load = move || drop(send.send(hd_pages(look)));
+                std::thread::Builder::new().name("hd-ground".into()).spawn(load).ok().map(|_| coming)
+            });
         }
+        match self.coming.as_ref().map(|c| c.try_recv()) {
+            None | Some(Err(TryRecvError::Empty)) => return,
+            Some(Ok(Some(pages))) => {
+                self.show(device, Some(Pages::new(device, queue, ground::PAGE, HD_LEVELS, &pages)));
+            }
+            Some(_) => {}
+        }
+        self.coming = None;
+    }
+
+    fn show(&mut self, device: &wgpu::Device, pages: Option<Pages>) {
+        self.fine = pages.map(|p| {
+            let bind = p.bind(device, &self.layout, &self.globals);
+            (p, bind)
+        });
+        self.version += 1;
+    }
+
+    /// Draw the ground of another view of the same split screen, from the
+    /// same textures.
+    pub fn follow(&mut self, device: &wgpu::Device, first: &LandscapePipeline) {
+        if self.version != first.version {
+            self.show(device, first.fine.as_ref().map(|f| f.0.clone()));
+            self.version = first.version;
+        }
+    }
+
+    /// The HD ground is still being loaded.
+    pub fn loading(&self) -> bool {
+        self.coming.is_some()
     }
 
     pub fn draw(
@@ -490,7 +586,7 @@ impl LandscapePipeline {
     ) {
         queue.write_buffer(&self.globals, 0, bytemuck::cast_slice(&view));
         pass.set_pipeline(&self.pipeline);
-        pass.set_bind_group(0, &self.bind, &[]);
+        pass.set_bind_group(0, self.fine.as_ref().map_or(&self.plain, |f| &f.1), &[]);
         for c in &mesh.chunks {
             let b = c.bounds;
             if c.count == 0
