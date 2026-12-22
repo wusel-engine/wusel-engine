@@ -59,7 +59,7 @@
 //!
 //! * Soldiers, conquest, coins, catapults: [`buildings::military`], [`figures::soldier`].
 //! * Harbours, ships, expeditions, trade: [`buildings::harbor`]. A shipyard makes boats; in
-//!   the mode for ships its shipwright finds nothing to do ([`figures::work`]).
+//!   the mode for ships its shipwright finds nothing to do ([`figures::shipwright`]).
 //!
 //! # Differences
 //!

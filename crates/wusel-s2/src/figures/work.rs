@@ -15,8 +15,8 @@
 //! | Woodcutter, forester, farmer, … | [`outside`](super::outside) | `Pause` → `ToWorkplace` → `Working` → `Return` |
 //! | Hunter, skinner | [`hunter`](super::hunter) | after an animal |
 //! | Scout in a lookout tower | here | never works |
-//! | Shipwright building ships | [`State::shipwright_event`] (part 2c) | |
-//! | Catapult | [`State::catapult_event`] (part 2b) | |
+//! | Shipwright in the mode for ships | [`shipwright`](super::shipwright) (part 2c) | |
+//! | Catapult | part 2b | |
 
 use super::carrier::CarrierKind;
 use super::worker::WorkState;
@@ -132,7 +132,8 @@ impl State {
                 self.shipwright_event(id, building);
             }
             Trade::Shipwright => self.craft_event(id, building),
-            Trade::Catapult => self.catapult_event(id, building),
+            // Part 2b takes this event before it comes here.
+            Trade::Catapult => self.pause_again(id, building),
         }
     }
 
@@ -159,26 +160,6 @@ impl State {
             BuildingType::Hunter | BuildingType::Skinner => self.leave_animal(id),
             _ => self.outside_aborted(id),
         }
-    }
-
-    // Hooks
-
-    /// Part 2c. A shipwright in the mode for ships has waited long enough (`Pause`): looks for
-    /// a hull or a place for one near the flag and goes there (`task.place`, reserved, and
-    /// [`State::consume_goods`]); or he has done a step of work on the hull (`Working`). Until
-    /// then he finds nothing.
-    fn shipwright_event(&mut self, id: ObjId, building: ObjId) {
-        self.pause_again(id, building);
-    }
-
-    /// Part 2c. He has made a step to the hull (`ToWorkplace`) or home (`Return`, see
-    /// [`State::walk_back`]).
-    fn shipwright_walked(&mut self, _id: ObjId, _building: ObjId) {}
-
-    /// Part 2b. The pause of a catapult is over.
-    fn catapult_event(&mut self, id: ObjId, building: ObjId) {
-        self.worker_mut(id).state = WorkState::WaitForGoods;
-        self.usual_starts_idling(building);
     }
 
     /// The commands for shipyards and temples; the building is the player's own.

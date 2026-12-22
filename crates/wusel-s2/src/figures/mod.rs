@@ -26,6 +26,7 @@ pub mod flag_worker;
 pub mod hunter;
 pub mod outside;
 pub mod planner;
+pub mod shipwright;
 pub mod soldier;
 pub mod warehouse_worker;
 pub mod work;
