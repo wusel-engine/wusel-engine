@@ -581,6 +581,7 @@ page-new-map = Новая карта
 page-new-map-help = Пустая земля такого размера, какой хочешь.
 page-new-game = Игра
 page-new-game-help = Для какой игры эта карта.
+page-new-size = Размер
 page-new-width = Ширина
 page-new-height = Высота
 page-new-players = Игроки

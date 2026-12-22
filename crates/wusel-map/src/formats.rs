@@ -21,7 +21,7 @@ pub enum Format {
     Own,
     /// Settlers IV `.map` and `.edm`.
     S4,
-    /// Settlers III `.map` and `.edm`; only read so far.
+    /// Settlers III `.map` and `.edm`.
     S3,
     /// Settlers II `.swd` and `.wld`.
     S2,
@@ -49,7 +49,7 @@ impl Format {
     }
 
     pub fn can_write(self) -> bool {
-        matches!(self, Format::Own | Format::S4 | Format::S2)
+        self != Format::Widelands
     }
 
     /// The format of a game's own maps.
@@ -118,11 +118,10 @@ pub fn for_playing(doc: &Document) -> Result<Vec<u8>> {
 fn encode(doc: &Document, format: Format, packed: bool) -> Result<Vec<u8>> {
     match format {
         Format::Own => return Ok(file::write(doc)),
-        Format::S4 | Format::S2 if format.game() == Some(doc.ground()) => {}
-        Format::S4 | Format::S2 => {
+        Format::S4 | Format::S3 | Format::S2 if format.game() == Some(doc.ground()) => {}
+        Format::S4 | Format::S3 | Format::S2 => {
             return Err(Error::Invalid("the map has the ground of another game".into()));
         }
-        Format::S3 => return Err(Error::Invalid("maps of Settlers III cannot be written yet".into())),
         Format::Widelands => return Err(Error::Invalid("maps of Widelands cannot be written yet".into())),
     }
     if let Some(l) = losses(doc, format).into_iter().find(|l| l.fatal) {
@@ -131,6 +130,7 @@ fn encode(doc: &Document, format: Format, packed: bool) -> Result<Vec<u8>> {
     Ok(match format {
         Format::S4 if packed => s4::write(doc),
         Format::S4 => s4::write_unpacked(doc),
+        Format::S3 => s3::write(doc, !packed),
         _ => s2::write(doc),
     })
 }
@@ -275,6 +275,7 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
         let place = match format {
             Format::S4 => t.kind != ThingKind::Animal,
             Format::S2 => t.kind == ThingKind::Animal,
+            Format::S3 => !matches!(t.kind, ThingKind::Animal | ThingKind::Vehicle),
             _ => true,
         };
         let number = names::thing_number(game, t.kind, name).filter(|&n| n <= 255);
@@ -286,6 +287,10 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
     let (missing, unused): (&[Resource], &[Layer]) = match format {
         Format::S4 => {
             (&[Resource::Gems, Resource::Water], &[Layer::Animal, Layer::Harbour, Layer::Road, Layer::Ground2])
+        }
+        Format::S3 => {
+            let unused = &[Layer::Animal, Layer::Harbour, Layer::Road, Layer::Ground2, Layer::Dark];
+            (&[Resource::Stone, Resource::Water], unused)
         }
         Format::S2 => (&[Resource::Sulfur, Resource::Gems], &[Layer::Owner, Layer::Dark, Layer::Blocked]),
         _ => (&[], &[]),
@@ -306,6 +311,7 @@ pub fn losses(doc: &Document, format: Format) -> Vec<Loss> {
     out.many(Lost::Places, info.places.len());
     match format {
         Format::S4 => s4::losses(doc, &mut out),
+        Format::S3 => s3::losses(doc, &mut out),
         Format::S2 => s2::losses(doc, &mut out),
         _ => {}
     }

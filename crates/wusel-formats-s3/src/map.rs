@@ -14,6 +14,7 @@
 //! byte further, and the times to survive are minutes.
 
 pub mod types;
+pub mod write;
 
 use crate::{
     Error, Result,
@@ -148,6 +149,10 @@ pub struct MapBuilding {
     pub swordsmen: Ranks,
     pub bowmen: Ranks,
     pub pikemen: Ranks,
+    /// Soldiers are inside from the start; only towers and castles have it.
+    pub manned: bool,
+    /// Half a byte without a known meaning, 0 in most.
+    pub unknown: u8,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -166,6 +171,12 @@ pub struct MapStack {
     /// See [`types::good`].
     pub kind: u8,
     pub count: u8,
+    /// Without a known meaning; [`MapStack::USUAL`] in most.
+    pub unknown: [u8; 2],
+}
+
+impl MapStack {
+    pub const USUAL: [u8; 2] = [254, 0];
 }
 
 /// One way to divide the players of a map into teams. Every map has at least
@@ -459,7 +470,6 @@ impl MapFile {
 
     pub fn buildings(&self) -> Result<Vec<MapBuilding>> {
         self.records(part::BUILDINGS, "buildings", 12, |b| {
-            // b[6] is unknown, so is the low half of b[10]
             let (high, low) = (|i: usize| b[i] >> 4, |i: usize| b[i] & 15);
             MapBuilding {
                 player: b[0],
@@ -469,6 +479,8 @@ impl MapFile {
                 swordsmen: [high(7), low(7), high(9)],
                 bowmen: [low(9), high(8), low(8)],
                 pikemen: [high(11), low(11), high(10)],
+                manned: b[6] != 0,
+                unknown: low(10),
             }
         })
     }
@@ -484,12 +496,12 @@ impl MapFile {
 
     /// Goods lying on the ground.
     pub fn stacks(&self) -> Result<Vec<MapStack>> {
-        // the last two bytes are unknown
         self.records(part::STACKS, "stacks", 8, |b| MapStack {
             x: u16::from_le_bytes([b[0], b[1]]),
             y: u16::from_le_bytes([b[2], b[3]]),
             kind: b[4],
             count: b[5],
+            unknown: [b[6], b[7]],
         })
     }
 
@@ -570,30 +582,10 @@ impl MapFile {
 mod tests {
     use super::*;
 
-    fn encrypt(plain: &[u8], key: u8) -> Vec<u8> {
-        let mut key = key;
-        plain
-            .iter()
-            .map(|&b| {
-                let c = b ^ key;
-                key = key << 1 ^ b;
-                c
-            })
-            .collect()
-    }
-
     fn build(version: u32, parts: &[(u16, Vec<u8>)]) -> Vec<u8> {
-        let mut d = vec![0; 4];
-        d.extend(version.to_le_bytes());
-        for (kind, plain) in parts {
-            d.extend(kind.to_le_bytes());
-            d.extend([0, 0]);
-            d.extend((plain.len() as u32 + 8).to_le_bytes());
-            d.extend(encrypt(plain, *kind as u8));
-        }
-        d.extend([0; 8]);
-        let sum = checksum(&d);
-        d[..4].copy_from_slice(&sum.to_le_bytes());
+        let parts: Vec<_> = parts.iter().map(|p| (p.0, 0, p.1.clone())).collect();
+        let mut d = write::file(MapVersion::Amazons, &parts);
+        d[4..8].copy_from_slice(&version.to_le_bytes());
         d
     }
 
@@ -709,6 +701,21 @@ mod tests {
         );
         assert_eq!(m.quest_text().unwrap(), "Grüße.");
         assert_eq!(m.quest_tip(), None);
+    }
+
+    #[test]
+    fn written_as_read() {
+        let m = MapFile::parse(sample()).unwrap();
+        let same = |kind, data| assert_eq!(m.section(kind).unwrap(), data, "part {kind}");
+        same(part::MAP_INFO, write::info(&m.info().unwrap()));
+        same(part::PLAYERS, write::players(&m.players().unwrap()));
+        same(part::PREVIEW, write::preview(1, &[[255, 0, 0]]));
+        same(part::AREA, write::area(&m.area().unwrap()));
+        same(part::SETTLERS, write::settlers(&m.settlers().unwrap()));
+        same(part::BUILDINGS, write::buildings(&m.buildings().unwrap()));
+        same(part::STACKS, write::stacks(&m.stacks().unwrap()));
+        same(part::TEAMS, write::team_setup(&m.team_setups().unwrap()[0]));
+        assert_eq!(write::text("Gr\u{fc}\u{df}e\u{2026}"), b"Gr\xfc\xdfe?\0");
     }
 
     #[test]

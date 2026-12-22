@@ -25,8 +25,8 @@ resolution.
 | Game | State | Where to buy it |
 |---|---|---|
 | **The Settlers IV** | **Playable**: all tribes, campaigns, add-ons, free and network games | [GOG](https://www.gog.com/en/game/the_settlers_4_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition) |
-| **The Settlers II** | In the works: economy, war, seafaring and the original interface exist, the game around them is being put together | [GOG](https://www.gog.com/en/game/the_settlers_2_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) |
-| **The Settlers III** | In the works: economy, seafaring and the original interface exist, fighting and magic are being finished | [GOG](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) |
+| **The Settlers II** | **Playable**: free games and all campaigns, war, seafaring, trade, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_2_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) |
+| **The Settlers III** | **Playable**, still young: free games and missions, all four tribes, magic, machines of war, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) |
 | **Widelands** | Planned, as add-ons for Settlers II | free: [widelands.org](https://www.widelands.org/) |
 | **The Settlers** (I) | Planned | [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) |
 
@@ -37,20 +37,34 @@ These are plain links: nobody pays us for them.
 
 ## What you get
 
-- **The original game, faithfully.** All tribes of Settlers IV (Romans,
-  Vikings, Mayans, Trojans and the Dark Tribe), every campaign and mission,
-  the tutorials, random maps, the computer players and the map scripts.
+- **The original games, faithfully.** Every tribe, campaign and mission of
+  Settlers II, III and IV with the interface you know, the computer players,
+  random maps and map scripts.
 - **Your choice how close to the original.** The settings come with three
   presets: *Vanilla* (as close to the original as possible), *Vanilla+*
   (the same game with obvious conveniences and bug fixes) and
   *Recommended*. Every addition can be switched on or off on its own.
+- **Tribe against tribe across the games.** Settlers II against Settlers IV
+  on one map, each with their own economy, rules and screen. Or play one game
+  with the graphics of another: Settlers II with the buildings of Settlers IV.
+- **One menu for all games**, for mouse, touch and controller, with three
+  looks to choose from.
+- **A map editor for all three games**: paint the land, plant, place players
+  and buildings, let it check whether the map is fair, and try it at once.
+- **A map generator** with many settings, and **thousands of community maps**
+  to download inside the game, with credits and a link to where they come
+  from.
+- **Many computer players** to choose from, and an editor to build your own.
+  One that cheats always says so.
+- **Your own rules**: change the numbers of every building and unit. Rules,
+  generated maps and computer players can be shared as a short text.
 - **HD graphics.** If you have the HD patch of
   [Settlers United](https://settlers-united.com/en/) in your Settlers IV
   folder, the engine draws its sharp settlers and buildings.
-- **Gameplay helpers, if you want them**: Transport+ (carriers no longer
-  jam on coal and other goods), a higher settler limit, selections of up
-  to 2500 units, placing a building type several times in a row, typing
-  to find a map in the map lists, and a faster game speed in single player.
+- **Gameplay helpers for Settlers IV, if you want them**: Transport+
+  (carriers no longer jam on coal and other goods), a higher settler limit,
+  selections of up to 2500 units, placing a building type several times in a
+  row, and a faster game speed in single player.
 - **Network games without a server**: on your local network, or directly
   by address. If someone drops out, they rejoin into their own settlement;
   if the host leaves, another player takes over and the game goes on.
@@ -59,8 +73,7 @@ These are plain links: nobody pays us for them.
   your progress, watching running games, and switching to another Warpzone
   game together with the same group.
 - **Play anywhere**: mouse and keyboard, game controllers (also on the
-  Steam Deck), touch screens; split screen for up to four players on one
-  screen.
+  Steam Deck), touch screens, and several players on one screen.
 - **Replays** of every game, with fast forward and the option to play on
   from any moment.
 - **Saves that keep working**: a game saved with an older version loads in
@@ -69,15 +82,10 @@ These are plain links: nobody pays us for them.
 
 ### What comes next
 
-- One new menu for all games, for mouse, touch and controller, with several
-  looks to choose from — next to the original interfaces, which stay.
-- Settlers II and III, then their tribes against each other on one map, and
-  one game drawn with the graphics of another.
-- Many computer players to choose from, a map generator with many settings,
-  a map editor for all games, and community maps to download inside the
-  game, with credits and a link to where they come from.
-- Your own rules: change the numbers of every building and unit and share
-  the result as a short text.
+- Tribes of Settlers III on the same map as those of II and IV.
+- The tribes of Widelands as add-ons for Settlers II.
+- Ranked games across the games, and under your own rules.
+- The first Settlers.
 
 ## Download
 
@@ -102,12 +110,13 @@ macOS warn the first time you start them; the
 
 ## You need your own copy of the game
 
-Wusel Engine contains no game data. You need The Settlers IV: the **History
-Edition** (Ubisoft) or the **Gold Edition** (GOG), see
+Wusel Engine contains no game data. You need at least one of The Settlers II,
+III and IV: the **History Edition** (Ubisoft), or the edition from GOG, see
 [the links above](#the-games). On Windows and Linux an installed copy is
 usually found by itself; otherwise, and on Android, macOS and handhelds,
 copy the game's folder to the place the wiki describes, or point the engine
-at it with the `WUSEL_DATA` environment variable.
+at it with the environment variables `WUSEL_DATA` (Settlers IV),
+`WUSEL_DATA_S2` and `WUSEL_DATA_S3`.
 
 ## More
 

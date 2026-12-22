@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use wusel_formats::map::{MapFile, kind};
+use wusel_formats_s3::map as s3;
 use wusel_map::brush::{Brush, Random};
 use wusel_map::check::{self, Severity};
 use wusel_map::doc::{Document, Game, Layer, Resource};
@@ -69,7 +70,7 @@ fn s4() -> Vec<PathBuf> {
     maps("WUSEL_DATA", &["Map"], &["map", "edm"])
 }
 
-fn s3() -> Vec<PathBuf> {
+fn s3_maps() -> Vec<PathBuf> {
     maps("WUSEL_DATA_S3", &["Map", "S3", "S3MCD", "S3QOTA"], &["map", "edm"])
 }
 
@@ -103,7 +104,7 @@ fn s4_own_format() {
 
 #[test]
 fn s3_own_format() {
-    all(&s3(), own_format);
+    all(&s3_maps(), own_format);
 }
 
 #[test]
@@ -164,6 +165,54 @@ fn s4_export() {
             }
             if (a.kind, a.subtype, a.param) != (b.kind, b.subtype, b.param) {
                 other.push(format!("{}/{}/{} is {}/{}/{}", a.kind, a.subtype, a.param, b.kind, b.subtype, b.param));
+            }
+            if x != y {
+                let at = x.iter().zip(&y).position(|(a, b)| a != b).unwrap_or(x.len().min(y.len()));
+                other.push(format!("{} ({} and {} bytes) at {at}", a.kind, x.len(), y.len()));
+            }
+        }
+        if other.is_empty() { Ok(()) } else { Err(other.join("; ")) }
+    });
+}
+
+#[test]
+fn s3_export() {
+    all(&s3_maps(), |path| {
+        let doc = open(path)?;
+        let lost = formats::losses(&doc, Format::S3);
+        if !lost.is_empty() {
+            return Err(format!("lost: {lost:?}"));
+        }
+        let quick = formats::for_playing(&doc).and_then(formats::read).map_err(|e| e.to_string())?;
+        if quick.info() != doc.info() || quick.things() != doc.things() {
+            return Err("other when played".into());
+        }
+        let bytes = formats::write(&doc, Format::S3).map_err(|e| e.to_string())?;
+        let again = formats::read(bytes.clone()).map_err(|e| e.to_string())?;
+        if let Some(d) = difference(&doc, &again) {
+            return Err(d);
+        }
+        if again != doc {
+            return Err("not the same document".into());
+        }
+        // and every part of the file has the bytes it had
+        let data = std::fs::read(path).map_err(|e| e.to_string())?;
+        let old = s3::MapFile::parse(data).map_err(|e| e.to_string())?;
+        let new = s3::MapFile::parse(bytes).map_err(|e| e.to_string())?;
+        if !new.checksum_ok || old.version != new.version {
+            return Err("wrong checksum or version".into());
+        }
+        let kinds = |m: &s3::MapFile| m.parts.iter().map(|p| (p.kind, p.number)).collect::<Vec<_>>();
+        if kinds(&old) != kinds(&new) {
+            return Err(format!("parts {:?}, were {:?}", kinds(&new), kinds(&old)));
+        }
+        let mut other = Vec::new();
+        for (a, b) in old.parts.iter().zip(&new.parts) {
+            let (mut x, y) = (old.part_data(a), new.part_data(b));
+            match a.kind {
+                s3::part::PLAYERS => x.chunks_exact_mut(45).for_each(|p| blank_after_end(&mut p[12..])),
+                s3::part::TEAMS => blank_after_end(&mut x[..33]),
+                _ => {}
             }
             if x != y {
                 let at = x.iter().zip(&y).position(|(a, b)| a != b).unwrap_or(x.len().min(y.len()));
@@ -258,7 +307,7 @@ fn s4_no_errors() {
 
 #[test]
 fn s3_no_errors() {
-    all(&s3(), no_errors);
+    all(&s3_maps(), no_errors);
 }
 
 #[test]
@@ -305,8 +354,8 @@ fn edited(path: &Path) -> Result<(), String> {
     if let Some(d) = difference(&doc, e.doc()) {
         return Err(format!("not undone: {d}"));
     }
-    let format = if ground == Game::S2 { Format::S2 } else { Format::S4 };
-    if ground != Game::S3 && formats::write(e.doc(), format).ok() != formats::write(&doc, format).ok() {
+    let format = Format::for_game(ground).unwrap();
+    if formats::write(e.doc(), format).ok() != formats::write(&doc, format).ok() {
         return Err("another file after undo".into());
     }
     Ok(())
@@ -319,7 +368,7 @@ fn edited_s4() {
 
 #[test]
 fn edited_s3() {
-    all(&small(s3(), 40), edited);
+    all(&small(s3_maps(), 40), edited);
 }
 
 #[test]
@@ -373,7 +422,7 @@ fn damaged_s4() {
 
 #[test]
 fn damaged_s3() {
-    all(&small(s3(), 60), damaged);
+    all(&small(s3_maps(), 60), damaged);
 }
 
 #[test]

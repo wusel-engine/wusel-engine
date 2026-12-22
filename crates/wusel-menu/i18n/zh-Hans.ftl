@@ -573,6 +573,7 @@ page-new-map = 新地图
 page-new-map-help = 一片空地，大小由你定。
 page-new-game = 游戏
 page-new-game-help = 这张地图用于哪款游戏。
+page-new-size = 大小
 page-new-width = 宽度
 page-new-height = 高度
 page-new-players = 玩家

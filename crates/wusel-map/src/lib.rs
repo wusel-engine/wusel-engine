@@ -89,15 +89,13 @@
 //! | Connected areas, Settlers II | stored | kept if the ground is as it was, else worked out; 95 % of all records are the same |
 //! | More than 8 (7) players | impossible | in the editor's own files only |
 //! | Texts, Settlers IV | German, and one for all others | any language in the own files |
+//! | Texts, Settlers III | one | any language in the own files |
 //! | Errors in a map | cannot be played | can be tried alone, not played online |
 //!
 //! # Places for what comes later
 //!
-//! * **Writing maps of Settlers III**: `formats/s3.rs`. The reader keeps the
-//!   parts it does not understand in [`doc::Original`], in their order. Then
-//!   [`formats::Format::can_write`], `encode` and `losses` need a line each.
-//! * **Maps of Widelands**: a new `formats/widelands.rs`, the same three
-//!   places, [`terrain::kind`] for its terrains and `names` for its things.
+//! * **Maps of Widelands**: a new `formats/widelands.rs`, a line each in
+//!   [`formats::Format::can_write`], `encode` and `losses`, [`terrain::kind`] for its terrains and `names` for its things.
 //!   Its terrains have names; [`doc::Document::terrains`] holds them.
 
 pub mod brush;

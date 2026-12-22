@@ -576,6 +576,7 @@ page-new-map = Neue Karte
 page-new-map-help = Ein leeres Land in der Größe, die du willst.
 page-new-game = Spiel
 page-new-game-help = Für welches Spiel die Karte ist.
+page-new-size = Größe
 page-new-width = Breite
 page-new-height = Höhe
 page-new-players = Spieler

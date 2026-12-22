@@ -577,6 +577,7 @@ page-new-map = Nouvelle carte
 page-new-map-help = Une terre vide de la taille que tu veux.
 page-new-game = Jeu
 page-new-game-help = Pour quel jeu est la carte.
+page-new-size = Taille
 page-new-width = Largeur
 page-new-height = Hauteur
 page-new-players = Joueurs

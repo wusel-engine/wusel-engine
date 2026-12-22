@@ -34,6 +34,11 @@ fn sides(g: GameId) -> (u32, u32, u32) {
     }
 }
 
+/// The files of Settlers III and IV have room for square maps only.
+fn is_square(g: GameId) -> bool {
+    matches!(g, GameId::S3 | GameId::S4)
+}
+
 /// As in `Land::ALL`. Names for ever: they are in `Out::NewMap`.
 const GROUNDS: [&str; 6] = ["green", "desert", "winter", "swamp", "wasteland", "dark"];
 
@@ -109,13 +114,16 @@ impl Menu {
         let names = games.iter().map(|g| self.t(&format!("game-{}", tag(*g))).into()).collect();
         let grounds = grounds(game);
         let ground_names = grounds.iter().map(|n| self.cat(&Land::ALL[*n].text()).into()).collect();
-        let entries = vec![
+        let mut entries = vec![
             entry("new-game", Value::Choice { names, at: ed.game.min(games.len() - 1) }),
-            entry("new-width", side(ed.size.0)),
+            entry(if is_square(game) { "new-size" } else { "new-width" }, side(ed.size.0)),
             entry("new-height", side(ed.size.1)),
             entry("new-players", Value::Slider { v: ed.players as f32, from: 1.0, to: most_players(game) as f32, step: 1.0, unit: " ".into() }),
             entry("new-ground", Value::Choice { names: ground_names, at: grounds.iter().position(|n| *n == ed.ground).unwrap_or(0) }),
         ];
+        if is_square(game) {
+            entries.remove(2);
+        }
         p.with("main", Body::Options(entries.into()))
             .with("act", Body::Items(Items::new("new-map-act", vec![self.main("create", "create", Some(Sign::Check))])))
             .with("help", Body::Explain(2))
@@ -130,13 +138,14 @@ impl Menu {
         match (&e.what, name) {
             (What::Choose(n), "new-game") => ed.game = *n,
             (What::Choose(n), "new-ground") => ed.ground = game.and_then(|g| grounds(g).get(*n).copied()).unwrap_or(0),
-            (What::Slide(v), "new-width") => ed.size.0 = v.round() as u32,
+            (What::Slide(v), "new-width" | "new-size") => ed.size.0 = v.round() as u32,
             (What::Slide(v), "new-height") => ed.size.1 = v.round() as u32,
             (What::Slide(v), "new-players") => ed.players = v.round().clamp(1.0, 20.0) as u8,
             (What::Press, "create") => {
                 let Some(game) = game else { return };
                 let (from, to, _) = sides(game);
-                let (width, height) = (ed.size.0.clamp(from, to), ed.size.1.clamp(from, to));
+                let high = if is_square(game) { ed.size.0 } else { ed.size.1 };
+                let (width, height) = (ed.size.0.clamp(from, to), high.clamp(from, to));
                 let ground = if grounds(game).contains(&ed.ground) { ed.ground } else { 0 };
                 let (players, ground) = (ed.players.min(most_players(game)), GROUNDS[ground].into());
                 self.out(Out::NewMap { game, width, height, players, ground });

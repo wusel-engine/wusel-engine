@@ -577,6 +577,7 @@ page-new-map = New map
 page-new-map-help = An empty land of the size you want.
 page-new-game = Game
 page-new-game-help = Which game the map is for.
+page-new-size = Size
 page-new-width = Width
 page-new-height = Height
 page-new-players = Players
