@@ -426,9 +426,15 @@ pub fn for_tribe(tribe: Tribe) -> Vec<Arc<dyn Ai>> {
 /// Who plays on for somebody who has left: the first that can, at its middle
 /// level.
 pub fn stand_in(tribe: Tribe) -> Option<Computer> {
+    opponent(tribe, 0)
+}
+
+/// Like [`stand_in`], so many levels better, if it has them.
+pub fn opponent(tribe: Tribe, better: u8) -> Option<Computer> {
     let ai = for_tribe(tribe).into_iter().next()?;
     let about = ai.about();
-    Some(Computer::new(&about.id, about.levels.len().div_ceil(2) as u8))
+    let level = (about.levels.len().div_ceil(2) + usize::from(better)).min(about.levels.len());
+    Some(Computer::new(&about.id, level as u8))
 }
 
 /// The computer players that this machine runs: all of a match if it is the

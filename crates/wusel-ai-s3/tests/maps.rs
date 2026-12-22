@@ -8,9 +8,9 @@ mod common;
 use common::{MINUTE, Table, computer};
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;
-use wusel_match::ai::Computer;
-use wusel_match::setup::{MapData, Setup, Tribe};
-use wusel_match::{GameId, Rulebook};
+use wusel_match::ai::{Computer, Crew};
+use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish};
+use wusel_match::{GameId, Match, Rulebook};
 use wusel_s3::kinds::Good::{self, *};
 
 const PEOPLES: [&str; 4] = ["Romans", "Egyptians", "Asians", "Amazons"];
@@ -104,4 +104,70 @@ fn two_fight_it_out() {
     let trained = [1, 2].map(|player| t.player(player).statistics.soldiers);
     eprintln!("after {minutes} minutes: {kills:?} kills, {trained:?} soldiers trained");
     assert!(kills.iter().sum::<u32>() >= 40, "hardly any fighting: {kills:?}");
+}
+
+/// The computer players of a mission are as good as its difficulty says.
+#[test]
+fn missions_have_a_difficulty() {
+    let Some(folder) = std::env::var_os(DATA_VARIABLE).map(PathBuf::from) else { return };
+    wusel_ai_s3::register();
+    let map = MapData::open(GameId::S3, &find(&folder.join("S3"), "R4.MAP").unwrap()).unwrap();
+    for difficulty in [0, 1] {
+        let mut s = Setup::for_map(&map, "Test", "Host", vec![GameId::S3]).unwrap();
+        s.set_mission(&map, "s3:roman", "4", difficulty).unwrap();
+        let levels: Vec<_> = s.places.iter().map(|p| p.computer.as_ref().map(|c| c.level)).collect();
+        assert_eq!(levels, [None, Some(2 + difficulty), Some(2 + difficulty)]);
+    }
+}
+
+/// How the missions of Settlers III go while nobody plays the player, for whoever changes the
+/// rules or the computer players: `S3_MINUTES=20 cargo test --release … -- --ignored --nocapture`; with
+/// `S3_NORMAL=1` at the higher difficulty.
+#[test]
+#[ignore = "long; prints a table"]
+fn missions_of_settlers_iii_go_on() {
+    let Some(folder) = std::env::var_os(DATA_VARIABLE).map(PathBuf::from) else { return };
+    let minutes: u32 = std::env::var("S3_MINUTES").ok().and_then(|m| m.parse().ok()).unwrap_or(10);
+    let mut all: Vec<PathBuf> = Vec::new();
+    for place in ["S3/MIS_M/R", "S3/MIS_M/E", "S3/MIS_M/A", "S3MCD/MAP/MIS_M/R", "S3MCD/MAP/MIS_M/E", "S3MCD/MAP/MIS_M/A", "S3QOTA/MIS_M/Z", "S3QOTA/MIS_M/G"] {
+        let files = std::fs::read_dir(folder.join(place)).into_iter().flatten().flatten().map(|e| e.path());
+        all.extend(files.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("map"))));
+    }
+    all.sort();
+    wusel_ai_s3::register();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let difficulty = std::env::var("S3_NORMAL").is_ok() as u8;
+    let one = |path: &PathBuf| {
+        let map = MapData::open(GameId::S3, path).unwrap();
+        let mut s = Setup::for_map(&map, "Test", "Host", vec![GameId::S3]).unwrap();
+        s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+        s.set_mission(&map, "s3:any", "1", difficulty).unwrap();
+        let mut m = s.begin(&map, Some(path), &Rulebook::default(), 7).unwrap();
+        let mut crew = Crew::default();
+        let (began, mut orders, mut end) = (std::time::Instant::now(), Vec::new(), String::new());
+        let now = |m: &Match| m.s3().unwrap().now / 1000;
+        while now(&m) < minutes * 60 && end.is_empty() {
+            m.step(&orders);
+            orders = crew.think(&m);
+            let p = &m.s3().unwrap().players[0];
+            if p.won || p.lost {
+                end = format!("{} at {} s", if p.won { "WON" } else { "LOST" }, now(&m));
+            }
+        }
+        let state = m.s3().unwrap();
+        let players = state.players.iter().enumerate().filter(|(_, p)| p.playing).map(|(i, p)| {
+            let first = state.history(i as u8).first().copied().unwrap_or_default();
+            let last = state.read().unwrap().sample(i as u8);
+            let who = if s.places[i].computer.is_some() { "ai" } else { "-" };
+            format!("{i}{who} team {} b {}>{} s {}>{}{}", p.team, first.buildings, last.buildings, first.soldiers, last.soldiers, if p.lost { " lost" } else { "" })
+        });
+        let players: Vec<String> = players.collect();
+        let name = path.strip_prefix(&folder).unwrap().display();
+        println!("{name}: {end} [{:.0} s] {}", began.elapsed().as_secs_f32(), players.join(" | "));
+    };
+    std::thread::scope(|t| {
+        for _ in 0..6 {
+            t.spawn(|| while let Some(path) = all.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) { one(path) });
+        }
+    });
 }
