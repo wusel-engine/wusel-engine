@@ -26,8 +26,8 @@ const ROADS: u8 = 2;
 pub const LARGE: u8 = 3;
 
 /// Largest size with the map's proportions in `room`.
-fn fitted(width: u16, height: u16, room: (i32, i32)) -> (i32, i32) {
-    let (w, h) = (width.max(1) as i32, height.max(1) as i32);
+fn fitted(width: i32, height: i32, room: (i32, i32)) -> (i32, i32) {
+    let (w, h) = (width.max(1), height.max(1));
     if w * room.1 > h * room.0 { (room.0, (room.0 * h / w).max(1)) } else { ((room.1 * w / h).max(1), room.1) }
 }
 
@@ -43,7 +43,7 @@ pub fn map(cx: &Ctx, state: &State) -> Layout {
         None if large => 345,
         None => 145,
     };
-    let (w, h) = fitted(outline.width, outline.height, (side, side));
+    let (w, h) = fitted(outline.columns(), outline.height as i32, (side, side));
     let width = w.max(145);
     let mut l = Layout::new(cx.t(157), (width + 36, h + 86), WINDOW);
     let g = l.group(18 + (width - w) / 2, 28, w, h);

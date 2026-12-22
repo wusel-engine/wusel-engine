@@ -21,6 +21,7 @@ use wusel_formats::gamedata::Names;
 use wusel_formats::gfx::Index;
 use wusel_formats::sound::{JobSound, SOUND_IDS, SoundBank};
 use wusel_game::entity::{Activity, Kind};
+use wusel_game::fog::Fog;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
 use wusel_game::world::World;
@@ -225,6 +226,7 @@ pub struct Audio {
     music_started: bool,
     /// Somebody else at this screen has the music.
     pub no_music: bool,
+    muted: bool,
 }
 
 impl Audio {
@@ -328,6 +330,7 @@ impl Audio {
             frame_gen: 0,
             music_started: false,
             no_music: false,
+            muted: false,
         }
     }
 
@@ -353,8 +356,14 @@ impl Audio {
 
     /// Silence everything while the app is in the background (Android).
     pub fn mute(&mut self, on: bool) {
+        self.muted = on;
         let v = if on { 0.0 } else { self.settings.master as f32 / 100.0 };
         self.sink.send(Cmd::Master(v));
+    }
+
+    /// Somebody can hear it.
+    pub fn is_heard(&self) -> bool {
+        self.is_active() && !self.muted
     }
 
     pub fn is_active(&self) -> bool {
@@ -549,8 +558,9 @@ impl Audio {
         }
     }
 
-    /// Called once per rendered frame with the interpolated game tick.
-    pub fn update(&mut self, game: &Game, view: &View, tick_f: f32) {
+    /// Called once per rendered frame with the interpolated game tick. Nobody
+    /// hears what `fog` hides.
+    pub fn update(&mut self, game: &Game, view: &View, tick_f: f32, fog: Option<&Fog>) {
         self.drain_events();
         if !self.music_started && !self.no_music && self.sink.active() {
             self.start_game_music();
@@ -564,8 +574,8 @@ impl Audio {
         if !self.sink.active() {
             return;
         }
-        self.entities(game, view, tick_f, new_ticks);
-        self.tree_falls(game, view);
+        self.entities(game, view, tick_f, new_ticks, fog);
+        self.tree_falls(game, view, fog);
         if new_ticks > 0 {
             self.ambient(game, view);
             for _ in 0..new_ticks {
@@ -574,11 +584,12 @@ impl Audio {
         }
     }
 
-    fn entities(&mut self, game: &Game, view: &View, tick_f: f32, new_ticks: u32) {
+    fn entities(&mut self, game: &Game, view: &View, tick_f: f32, new_ticks: u32, fog: Option<&Fog>) {
         let rules = game.rules();
         let w = &game.world;
         let hpos = |p: Pos| point_pos(p.x as u32, p.y as u32, w.height[w.idx(p)]);
         let frame_gen = self.frame_gen;
+        let hidden = |p: Pos| fog.is_some_and(|f| !f.visible(p));
         let mut fighting = false;
         let mut plays: Vec<(u16, [f32; 2])> = Vec::new();
         for e in game.entities.iter() {
@@ -604,7 +615,7 @@ impl Audio {
                         continue;
                     };
                     let at = hpos(s.vpos.unwrap_or(e.pos));
-                    if !view.on_screen(at, 64) {
+                    if !view.on_screen(at, 64) || hidden(e.pos) {
                         continue;
                     }
                     let frames = rules.frames(e.tribe, s.anim as i32, s.dir as i32).max(1) as i64;
@@ -644,7 +655,7 @@ impl Audio {
                         continue;
                     }
                     let at = hpos(e.pos);
-                    if !view.on_screen(at, 128) {
+                    if !view.on_screen(at, 128) || hidden(e.pos) {
                         continue;
                     }
                     for p in info.patches.iter().filter(|p| p.sound > 0 && p.kind <= 1) {
@@ -757,7 +768,7 @@ impl Audio {
     }
 
     /// WORK_TREEFALL when a visible tree starts falling (stage 3 → 4).
-    fn tree_falls(&mut self, game: &Game, view: &View) {
+    fn tree_falls(&mut self, game: &Game, view: &View, fog: Option<&Fog>) {
         let w = &game.world;
         if w.deco_version == self.deco_version {
             return;
@@ -774,7 +785,7 @@ impl Audio {
             for x in xa..xb {
                 let p = Pos::new(x, y);
                 let i = w.idx(p);
-                if self.trees[i] == 3 && w.deco_stage[i] == 4 && w.deco[i] != 0 {
+                if self.trees[i] == 3 && w.deco_stage[i] == 4 && w.deco[i] != 0 && fog.is_none_or(|f| f.visible(p)) {
                     falls.push(p);
                 }
             }
@@ -1105,7 +1116,7 @@ mod tests {
         for t in 0..3000 {
             game.step(&[]);
             for sub in 0..2 {
-                a.update(&game, &view, game.tick as f32 + sub as f32 * 0.5);
+                a.update(&game, &view, game.tick as f32 + sub as f32 * 0.5, None);
             }
             for c in rx.try_iter() {
                 if let Cmd::Play { sample, .. } = c {

@@ -646,10 +646,8 @@ impl Ui {
             if let Kind::Map { outline } = &item.kind {
                 let a = item.at.moved(area.x, area.y);
                 let (x, y) = ((x - a.x).clamp(0, a.w - 1), (y - a.y).clamp(0, a.h - 1));
-                out.push(Action::GoTo(Point {
-                    x: (x * outline.width as i32 / a.w.max(1)) as u16,
-                    y: (y * outline.height as i32 / a.h.max(1)) as u16,
-                }));
+                let (column, row) = (x * outline.columns() / a.w.max(1), y * outline.height as i32 / a.h.max(1));
+                out.push(Action::GoTo(outline.node(column, row)));
             }
         }
     }
@@ -1104,13 +1102,8 @@ impl Ui {
                 }
                 Kind::Map { outline } => {
                     let step = (outline.width / 16).max(1) as i32;
-                    let go = |at: u16, by: i32, size: u16| {
-                        (at as i32 + by * step).rem_euclid(size.max(1) as i32) as u16
-                    };
-                    out.push(Action::GoTo(Point {
-                        x: go(outline.center.x, left_right, outline.width),
-                        y: go(outline.center.y, up_down, outline.height),
-                    }));
+                    let (column, row) = outline.place(outline.center);
+                    out.push(Action::GoTo(outline.node(column + left_right * step, row + up_down * step)));
                 }
                 Kind::World { window } => {
                     let step = 40 * self.scale as i32;

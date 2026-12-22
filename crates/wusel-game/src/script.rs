@@ -200,7 +200,7 @@ impl GameSetup {
             if s.script.is_none() {
                 log::warn!("map script Script/{rel} not found");
             }
-        } else if s.script.is_some() {
+        } else if !stem.is_empty() {
             s.script_name = format!("{stem}.map");
         }
         s

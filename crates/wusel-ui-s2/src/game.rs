@@ -518,6 +518,41 @@ pub struct Outline {
     /// nodes, for the frame on the map.
     pub center: Point,
     pub view: (u16, u16),
+    /// The map ends at its edges, and the left and right ones lean to the left: every row
+    /// begins half a node farther left than the one above.
+    pub leaning: bool,
+}
+
+impl Outline {
+    /// Width of the picture in nodes.
+    pub fn columns(&self) -> i32 {
+        self.width.max(1) as i32 + if self.leaning { self.height as i32 / 2 } else { 0 }
+    }
+
+    /// By how many nodes a row begins to the left of the first one, and the first one to the
+    /// right of the picture's edge.
+    fn shift(&self, y: i32) -> (i32, i32) {
+        if self.leaning { ((y + 1) / 2, self.height as i32 / 2) } else { (0, 0) }
+    }
+
+    /// Column and row of a node.
+    pub fn place(&self, at: Point) -> (i32, i32) {
+        let (x, y) = (at.x as i32, at.y as i32);
+        let (left, margin) = self.shift(y);
+        ((x + left).rem_euclid(self.width.max(1) as i32) - left + margin, y)
+    }
+
+    /// The node at a column and row, or the nearest one.
+    pub fn node(&self, column: i32, row: i32) -> Point {
+        let (w, h) = (self.width.max(1) as i32, self.height.max(1) as i32);
+        if !self.leaning {
+            return Point { x: column.rem_euclid(w) as u16, y: row.rem_euclid(h) as u16 };
+        }
+        let y = row.clamp(0, h - 1);
+        let (left, margin) = self.shift(y);
+        let x = (column - margin + left).clamp(0, w - 1) - left;
+        Point { x: x.rem_euclid(w) as u16, y: y as u16 }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -671,5 +706,29 @@ impl Action {
             | Treaty { .. } => true,
             _ => false,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_on_a_leaning_map() {
+        let image = Arc::new(Image { width: 1, height: 1, origin_x: 0, origin_y: 0, rgba: vec![0; 4] });
+        let mut o = Outline { image, width: 8, height: 6, center: Point::default(), view: (2, 2), leaning: true };
+        assert_eq!(o.columns(), 11);
+        for y in 0..6 {
+            for x in 0..8 {
+                let (column, row) = o.place(Point { x, y });
+                assert!((0..11).contains(&column), "{x},{y}: {column}");
+                assert_eq!(o.node(column, row), Point { x, y });
+            }
+        }
+        // Beside the map: the nearest place on it.
+        assert_eq!(o.node(0, 0), Point { x: 0, y: 0 });
+        assert_eq!(o.node(20, 9), Point { x: 4, y: 5 });
+        o.leaning = false;
+        assert_eq!((o.columns(), o.place(Point { x: 7, y: 5 }), o.node(9, -1)), (8, (7, 5), Point { x: 1, y: 5 }));
     }
 }

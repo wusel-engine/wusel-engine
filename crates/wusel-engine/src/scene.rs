@@ -2693,7 +2693,7 @@ impl Scene {
         self.scan_markers(1500);
         let tick_f = self.tick_f();
         let audio_view = crate::audio::View::new(&self.camera, w, h);
-        self.audio.update(self.session.game(), &audio_view, tick_f);
+        self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
         // "A … has been completed." (GUI_MSG_*)
         for (vtype, p) in std::mem::take(&mut self.mil.built) {
             let name = match vtype {
@@ -2827,6 +2827,7 @@ impl Scene {
         self.selection_marks(gpu);
         self.rows.resize(self.batch.len(), u32::MAX);
         if let Some(guests) = &mut self.guests {
+            guests.listen(self.audio.is_heard().then_some(self.audio.settings));
             guests.prepare(gpu, self.session.running(), &self.camera, (w, h), self.mil.fog.as_ref(), self.acc_ms);
         }
         self.sprites.finer = false;

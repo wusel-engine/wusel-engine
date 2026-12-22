@@ -32,6 +32,7 @@ use wusel_ui_s2::game as ui;
 use wusel_ui_s2::game::{Game, Kept, Point};
 use wusel_view_s2::look::Ground;
 use wusel_view_s2::minimap;
+use wusel_view_s2::scene::Edges;
 
 /// The shortest route over a new road that is still looked for.
 const LONGEST_ROAD: u32 = 100;
@@ -72,7 +73,7 @@ impl Minis {
             minimap::Layers { territory: layers.territory, houses: layers.houses, roads: layers.roads };
         let rgba = minimap::draw(&eyes.whole_map(state), ground, shown);
         let land = &eyes.scene.land;
-        let (width, height) = (land.width as u32 * 2, land.height as u32);
+        let (width, height) = minimap::size(land);
         let image = Arc::new(Image { width, height, origin_x: 0, origin_y: 0, rgba });
         list.push(Mini { layers, changes: eyes.changes, drawn: now, image: image.clone() });
         image
@@ -513,6 +514,7 @@ impl Game for Answers<'_> {
             height: land.height,
             center: self.center,
             view: self.view,
+            leaning: land.edges == Edges::Leaning,
         }
     }
 

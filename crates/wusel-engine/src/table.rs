@@ -249,6 +249,9 @@ impl Play {
     /// There is a window: sound and controllers.
     pub fn attach(&mut self) {
         self.table.attach(true, false);
+        if let Some(backdrop) = &mut self.backdrop {
+            backdrop.attach();
+        }
     }
 
     /// The same beside others. `music`: they have none.
@@ -530,6 +533,9 @@ impl Play {
 
     pub fn mute(&mut self, on: bool) {
         self.table.mute(on);
+        if let Some(backdrop) = &mut self.backdrop {
+            backdrop.mute(on);
+        }
     }
 
     pub fn hides_pointer(&self) -> bool {

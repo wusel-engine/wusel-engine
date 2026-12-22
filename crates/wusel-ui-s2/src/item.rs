@@ -603,13 +603,15 @@ fn draw_chart(p: &mut Painter, at: Rect, c: &Chart) {
 
 /// The part of the map that is seen, as a white frame on the outline map.
 fn draw_view_frame(p: &mut Painter, at: Rect, o: &Outline) {
-    let (w, h) = (o.width.max(1) as i32, o.height.max(1) as i32);
+    let (w, h) = (o.columns(), o.height.max(1) as i32);
+    let center = o.place(o.center);
     let (vw, vh) = (o.view.0 as i32 * at.w / w, o.view.1 as i32 * at.h / h);
-    let (cx, cy) = (o.center.x as i32 * at.w / w, o.center.y as i32 * at.h / h);
+    let (cx, cy) = (center.0 * at.w / w, center.1 * at.h / h);
     let v = rect(at.x + cx - vw / 2, at.y + cy - vh / 2, vw.min(at.w), vh.min(at.h));
     p.clip(at);
     // The world has no edges: the frame goes on at the other side.
-    for (dx, dy) in [(0, 0), (at.w, 0), (-at.w, 0), (0, at.h), (0, -at.h)] {
+    let copies = [(0, 0), (at.w, 0), (-at.w, 0), (0, at.h), (0, -at.h)];
+    for &(dx, dy) in if o.leaning { &copies[..1] } else { &copies } {
         let a = v.moved(dx, dy);
         let c = [255; 4];
         p.fill(rect(a.x, a.y, a.w, 1), c);

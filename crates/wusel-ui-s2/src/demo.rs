@@ -410,7 +410,7 @@ impl Game for Demo {
     }
 
     fn outline(&self, _layers: Layers) -> Outline {
-        Outline { image: self.outline.clone(), width: WIDTH, height: HEIGHT, center: self.center, view: (18, 27) }
+        Outline { image: self.outline.clone(), width: WIDTH, height: HEIGHT, center: self.center, view: (18, 27), leaning: false }
     }
 
     fn road(&self, road: &Road, to: Point) -> Option<Vec<(Direction, Point)>> {

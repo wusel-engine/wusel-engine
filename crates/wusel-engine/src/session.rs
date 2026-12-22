@@ -47,6 +47,14 @@ impl Session {
         true
     }
 
+    /// The name of the map, if the match comes from a savegame that knows it.
+    pub fn map_of_savegame(&self) -> Option<&str> {
+        match self {
+            Session::Local { desk, .. } => Some(desk.map.as_str()).filter(|m| !m.is_empty()),
+            _ => None,
+        }
+    }
+
     /// What the savegame remembered for the screen of the match, once.
     pub fn take_desk(&mut self) -> Desk {
         if let Session::Local { desk, .. } = self { std::mem::take(desk) } else { Desk::default() }

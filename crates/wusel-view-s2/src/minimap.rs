@@ -9,7 +9,7 @@
 //! right proportions.
 
 use crate::look::{Ground, NatureInfo};
-use crate::scene::{Fog, Scene, What};
+use crate::scene::{Edges, Fog, Land, Scene, What};
 
 /// How much wider than the picture's pixels the small map is on the screen: a
 /// triangle is as wide as it is high in the picture, but not on the land.
@@ -52,8 +52,22 @@ enum Cover {
     House,
 }
 
-/// The small map as RGBA pixels, `2 * width` by `height`. `scene` must have all
-/// trees, stones and buildings of the map, not only the visible ones.
+/// Pixels to the left of the first row: room for the rows below if the map leans.
+fn margin(land: &Land) -> usize {
+    match land.edges {
+        Edges::Joined => 0,
+        Edges::Leaning => land.height as usize / 2 * 2,
+    }
+}
+
+/// Width and height of the small map in pixels.
+pub fn size(land: &Land) -> (u32, u32) {
+    ((land.width as usize * 2 + margin(land)) as u32, land.height as u32)
+}
+
+/// The small map as RGBA pixels, [`size`] large. `scene` must have all trees,
+/// stones and buildings of the map, not only the visible ones. What is beyond
+/// the edges of a leaning map is transparent.
 pub fn draw(scene: &Scene, ground: &Ground, layers: Layers) -> Vec<u8> {
     let land = &scene.land;
     let (width, height) = (land.width as usize, land.height as usize);
@@ -73,14 +87,22 @@ pub fn draw(scene: &Scene, ground: &Ground, layers: Layers) -> Vec<u8> {
     for t in &ground.terrains {
         colors[t.terrain as usize] = t.minimap;
     }
-    let mut out = vec![0; width * 2 * height * 4];
+    let margin = margin(land);
+    let row = width * 2 + margin;
+    let mut out = vec![0; row * height * 4];
     for y in 0..height {
         for x in 0..width {
             let node = y * width + x;
             for triangle in 0..2 {
                 // Odd rows are half a node further to the right.
-                let column = (x * 2 + triangle + (y & 1)) % (width * 2);
-                let pixel = y * width * 2 + column;
+                let column = match land.edges {
+                    Edges::Joined => (x * 2 + triangle + (y & 1)) % (width * 2),
+                    Edges::Leaning => {
+                        let (home, _) = land.home(x as u16, y as u16);
+                        (home * 2 + (triangle + (y & 1) + margin) as i32) as usize
+                    }
+                };
+                let pixel = y * row + column;
                 let fog = land.fog[node];
                 let mut color = match (fog, cover[node]) {
                     (Fog::Unseen, _) => [0; 3],
@@ -113,12 +135,6 @@ pub fn draw(scene: &Scene, ground: &Ground, layers: Layers) -> Vec<u8> {
         }
     }
     out
-}
-
-/// The node at a place of the small map, both from 0 to 1.
-pub fn node_at(width: u16, height: u16, x: f32, y: f32) -> (u16, u16) {
-    let part = |v: f32, size: u16| ((v.clamp(0.0, 1.0) * size as f32) as u16).min(size.max(1) - 1);
-    (part(x, width), part(y, height))
 }
 
 #[cfg(test)]
@@ -172,6 +188,15 @@ mod tests {
         assert_eq!(at(6, 0), [50, 60, 20]);
         // The second row begins one pixel to the right.
         assert_eq!((at(0, 1), at(1, 1), at(3, 1)), (&[100, 120, 40][..], &[0; 3][..], &[100, 120, 40][..]));
-        assert_eq!(node_at(4, 4, 1.0, 0.3), (3, 1));
+        // On a leaning map every row begins half a node farther to the left.
+        let mut scene = scene;
+        scene.land.edges = Edges::Leaning;
+        scene.land.fog.fill(Fog::Visible);
+        assert_eq!(size(&scene.land), (12, 4));
+        let picture = draw(&scene, &ground, Layers { territory: false, ..Layers::default() });
+        let row = |y: usize| -> String {
+            (0..12).map(|x| if picture[(y * 12 + x) * 4 + 3] == 0 { ' ' } else { '#' }).collect()
+        };
+        assert_eq!([0, 1, 2, 3].map(row), ["    ########", "   ######## ", "  ########  ", " ########   "]);
     }
 }

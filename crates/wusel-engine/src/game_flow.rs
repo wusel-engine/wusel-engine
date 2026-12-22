@@ -116,7 +116,11 @@ impl Scene {
             }
         }
         if info.title.is_empty() {
-            info.title = self.game().script.setup.script_name.clone();
+            // a savegame: what it says itself, or the name of its script ("map script" if older
+            // versions did not know a better one)
+            let script = Path::new(&self.game().script.setup.script_name);
+            let named = || script.extension().and(script.file_stem()).map(|s| s.to_string_lossy().into_owned());
+            info.title = self.session.map_of_savegame().map(str::to_string).or_else(named).unwrap_or_default();
         }
         self.ui.script.briefing = briefing;
         self.ui.script.tutorial_game = info.tutorial.is_some();

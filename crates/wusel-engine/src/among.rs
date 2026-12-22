@@ -21,14 +21,16 @@ use anyhow::{Context, Result};
 use std::collections::BTreeMap;
 use wusel_game::fog::Fog;
 use wusel_game::grid::Pos;
-use wusel_match::Match;
+use wusel_match::{GameId, Match, files};
 use wusel_match::mixed::{CELLS, Mixed};
+use wusel_play_s2::Out;
 use wusel_play_s2::eyes::Among;
 use wusel_play_s2::table::{Table, WorldView};
 use wusel_s2::State;
 use wusel_s2::geometry::{Pt, Size};
 use wusel_s2::settings::PlayerSetup;
 use wusel_s2::visibility::Fog as Knows;
+use wusel_sound::{self as sounds, speaker::{Settings as Levels, Speaker}};
 use wusel_view_s2::view::Other;
 
 /// Pixels of Settlers IV for one of Settlers II.
@@ -63,6 +65,8 @@ pub struct Guests {
     known: Option<(u64, u64)>,
     /// Milliseconds of the match at the last picture.
     clock: f64,
+    /// For what is heard of them.
+    speaker: Option<Speaker>,
 }
 
 impl Guests {
@@ -73,7 +77,30 @@ impl Guests {
         }
         let nobody = [Seat::default()];
         let table = own::open(gpu, format, m, &nobody, &BTreeMap::new())?;
-        Ok(Some(Self { table, known: None, clock: 0.0 }))
+        Ok(Some(Self { table, known: None, clock: 0.0, speaker: None }))
+    }
+
+    /// As loud as Settlers IV; `None`: silent.
+    pub fn listen(&mut self, levels: Option<crate::audio::Settings>) {
+        let Some(l) = levels else {
+            if let Some(speaker) = &mut self.speaker {
+                speaker.mute(true);
+            }
+            return;
+        };
+        let speaker = self.speaker.get_or_insert_with(|| {
+            let mut speaker = Speaker::new(Levels::default());
+            if let Some(folder) = files::folder(GameId::S2) {
+                speaker.open(sounds::Game::S2, &folder);
+                speaker.load(sounds::Game::S2);
+            }
+            speaker
+        });
+        let levels = Levels { master: l.master, effects: l.fx, music: 0, stereo: crate::options::on("stereo_effects"), ..Default::default() };
+        if speaker.settings() != levels {
+            speaker.set_settings(levels);
+        }
+        speaker.mute(false);
     }
 
     pub fn prepare(&mut self, gpu: &Gpu, m: &Match, camera: &Camera, size: (u32, u32), fog: Option<&Fog>, acc_ms: f32) {
@@ -94,7 +121,17 @@ impl Guests {
         }
         let camera = for_s2(camera);
         self.table.show_land(camera.center, camera.zoom);
-        self.table.frame(state, [], dt.clamp(0.0, 0.1) as f32, acc_ms / m.tick_ms() as f32, size);
+        let out = self.table.frame(state, [], dt.clamp(0.0, 0.1) as f32, acc_ms / m.tick_ms() as f32, size);
+        for o in out {
+            let Out::Sound(h) = o else { continue };
+            log::trace!("sound {} of Settlers II at {:?}", h.sound, h.at);
+            if let Some(speaker) = &mut self.speaker {
+                speaker.sound(sounds::Game::S2, h.sound as u16, h.volume, (h.pan + 1.0) / 2.0);
+            }
+        }
+        if let Some(speaker) = &mut self.speaker {
+            speaker.update(&[], &[]);
+        }
         self.table.prepare_land(gpu, size, state);
     }
 
@@ -108,6 +145,11 @@ pub struct Backdrop {
     format: wgpu::TextureFormat,
     texture_set: u32,
     views: Vec<View>,
+    /// What happens there is heard, in the first of the views.
+    heard: bool,
+    muted: bool,
+    /// Pictures until the volumes are looked at again.
+    levels_in: u32,
 }
 
 struct View {
@@ -130,7 +172,31 @@ impl Backdrop {
     /// Nothing if Settlers IV has no part in the match.
     pub fn of(format: wgpu::TextureFormat, m: &Match, texture_set: u32) -> Option<Self> {
         m.mixed()?;
-        Some(Self { format, texture_set, views: Vec::new() })
+        Some(Self { format, texture_set, views: Vec::new(), heard: false, muted: false, levels_in: 0 })
+    }
+
+    /// There is a window. (The music is that of the table.)
+    pub fn attach(&mut self) {
+        self.heard = true;
+    }
+
+    pub fn mute(&mut self, on: bool) {
+        self.muted = on;
+        if let Some(view) = self.views.first_mut() {
+            view.scene.audio.mute(on);
+        }
+    }
+
+    fn levels(&mut self) {
+        self.levels_in = self.levels_in.saturating_sub(1);
+        let Some(view) = self.views.first_mut().filter(|_| self.heard && self.levels_in == 0) else { return };
+        self.levels_in = 60;
+        let audio = &mut view.scene.audio;
+        if !std::mem::replace(&mut audio.no_music, true) {
+            audio.start();
+        }
+        audio.set_settings(crate::settings::get().audio(audio.settings));
+        audio.mute(self.muted);
     }
 
     fn new_view(&self, gpu: &Gpu, session: &mut Session, player: Option<u8>, owner: Option<&Scene>) -> Result<View> {
@@ -170,6 +236,7 @@ impl Backdrop {
             let view = self.new_view(gpu, session, views[self.views.len()].player, owner.as_deref())?;
             self.views.push(view);
         }
+        self.levels();
         for (i, at) in views.iter().enumerate() {
             let (before, rest) = self.views.split_at_mut(i);
             let view = &mut rest[0];

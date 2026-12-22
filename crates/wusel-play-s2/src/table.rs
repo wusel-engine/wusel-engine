@@ -74,6 +74,9 @@ pub struct WorldView {
     pub player: Option<u8>,
 }
 
+/// An observation window of the last picture: whose place, its number and where it was.
+type Observed = (usize, u32, [u32; 4]);
+
 /// What the functions of a seat need. A macro because the borrow must not take
 /// the whole table.
 macro_rules! around {
@@ -89,6 +92,7 @@ pub struct Table {
     renderer: Renderer,
     banner: Option<String>,
     size: (u32, u32),
+    observed: Vec<Observed>,
     /// The part of the window that is theirs: [`Table::keep_to`].
     area: Option<[u32; 4]>,
     /// Of the running game frame.
@@ -157,6 +161,7 @@ impl Table {
             renderer: Renderer::new(&gpu.device, format, art),
             banner: None,
             size: (640, 480),
+            observed: Vec::new(),
             area: None,
             part: 0.0,
             seen: state.now(),
@@ -400,15 +405,20 @@ impl Table {
         self.shared.among = Some(among);
     }
 
-    /// Where the seats' views are in the window, and what they show: for
-    /// [`Self::render_among`].
+    /// Where the seats' views are in the window, and what they show; after them the observation
+    /// windows that were open in the last picture: for [`Self::render_among`].
     pub fn views(&self) -> Vec<WorldView> {
         let one = |p: &Place| WorldView {
             area: [p.area.x, p.area.y, p.area.w, p.area.h],
             camera: p.eye.camera(p.ui.scale()),
             player: self.shared.viewers[p.viewer].player,
         };
-        self.places.iter().map(one).collect()
+        let window = |&(i, window, area): &Observed| {
+            let place = self.places.get(i)?;
+            let world = place.worlds.get(&window)?;
+            Some(WorldView { area, camera: world.eye.camera(place.ui.scale()), ..one(place) })
+        };
+        self.places.iter().map(one).chain(self.observed.iter().filter_map(window)).collect()
     }
 
     /// Like [`Self::render`]; `others`: for each view the other game's part of the picture.
@@ -901,7 +911,10 @@ impl Table {
             }
         }
         self.out.extend(heard.into_iter().map(|(_, h)| Out::Sound(h)));
-        self.birds(trees / self.places.len().max(1) as u32);
+        // (on another game's land the birds are that one's)
+        if self.shared.among.is_none() {
+            self.birds(trees / self.places.len().max(1) as u32);
+        }
     }
 
     /// Birds sing where trees are, the more the more often.
@@ -966,6 +979,9 @@ impl Table {
             self.interface(gpu, state, i);
         }
         self.renderer.prepare(&gpu.device, &gpu.queue, self.size.0, self.size.1);
+        // (those closed since had no view)
+        let mut before = std::mem::take(&mut self.observed);
+        before.retain(|(i, window, _)| self.places.get(*i).is_some_and(|p| p.worlds.contains_key(window)));
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         for layer in 0..self.renderer.layers() {
             {
@@ -974,7 +990,16 @@ impl Table {
             }
             if let Some(world) = self.renderer.world(layer) {
                 gpu.queue.submit([encoder.finish()]);
-                self.observe(gpu, target, state, now, world);
+                self.observed.push((world.player, world.window, world.area));
+                let same = |(i, window, area): &Observed| {
+                    (*i, *window, area[2], area[3]) == (world.player, world.window, world.area[2], world.area[3])
+                };
+                let view = before.iter().position(same).map(|n| self.places.len() + n);
+                let other = view.and_then(|n| others.get(n)).copied();
+                // (a window that has just opened gets the other game's land with the next picture)
+                if others.is_empty() || other.is_some() {
+                    self.observe(gpu, target, state, now, world, other);
+                }
                 encoder = gpu.device.create_command_encoder(&Default::default());
             }
         }
@@ -1049,6 +1074,7 @@ impl Table {
         state: &State,
         now: Now,
         at: wusel_ui_s2::gpu::WorldView,
+        other: Option<&dyn view::Other>,
     ) {
         let Some(place) = self.places.get(at.player) else { return };
         let Some(world) = place.worlds.get(&at.window) else { return };
@@ -1060,7 +1086,7 @@ impl Table {
         viewer.view.smooth = self.shared.options.smooth || camera.zoom.fract() != 0.0;
         viewer.view.prepare(gpu, (w, h), &viewer.eyes.scene, &camera);
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
-        paint(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), viewer, at.area, self.size, None);
+        paint(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), viewer, at.area, self.size, other);
         gpu.queue.submit([encoder.finish()]);
     }
 
