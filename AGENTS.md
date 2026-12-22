@@ -19,6 +19,9 @@ game from the player's own installation.
 | `crates/wusel-s3` | The rules of Settlers III, ported from JSettlers, in the same way: one `State`, stepped every 25 ms. `s3-sim` runs maps without a window |
 | `crates/wusel-script` | The map scripts' Lua dialect |
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
+| `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing |
+| `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Settlers IV: `wusel_game::save_layout` |
+| `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
@@ -93,9 +96,9 @@ converted when they are loaded. When you change a type that is saved:
 1. `cargo test -p wusel-game --test save_format` fails and names it;
 2. raise `wusel_game::SAVE_FORMAT`, write the new schema with
    `WUSEL_WRITE_LAYOUT=1 cargo test -p wusel-game --test save_format` and
-   add it at the top of `save_layout::LAYOUTS` — never remove an old one;
+   add it at the top of `save_layout::HISTORY` — never remove an old one;
 3. new fields start at zero (0, false, empty, none, the first variant),
-   removed ones are dropped; renames go into `save_layout::RENAMES`, and
+   removed ones are dropped; renames go into its `renames`, and
    everything else — a better start value, a field whose meaning changed
    while its type stayed — into `save_layout::upgrade`.
 

@@ -4382,6 +4382,7 @@ dependencies = [
  "ureq",
  "wgpu",
  "winit",
+ "wusel-catalog",
  "wusel-formats",
  "wusel-formats-hd",
  "wusel-game",
@@ -4469,6 +4470,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "wusel-formats",
+ "wusel-layout",
  "wusel-script",
 ]
 
@@ -4497,6 +4499,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-layout"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "serde-reflection",
+ "serde_json",
+]
+
+[[package]]
 name = "wusel-looks"
 version = "0.3.0"
 dependencies = [
@@ -4519,6 +4530,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-map"
+version = "0.3.0"
+dependencies = [
+ "crc32fast",
+ "flate2",
+ "png",
+ "thiserror 2.0.21",
+ "wusel-formats",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+ "wusel-lzhl",
+]
+
+[[package]]
 name = "wusel-match"
 version = "0.3.0"
 dependencies = [
@@ -4526,7 +4551,11 @@ dependencies = [
  "log",
  "serde",
  "wusel-formats",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
  "wusel-game",
+ "wusel-s2",
+ "wusel-s3",
 ]
 
 [[package]]
@@ -4542,6 +4571,8 @@ dependencies = [
  "wusel-formats",
  "wusel-game",
  "wusel-match",
+ "wusel-s2",
+ "wusel-s3",
 ]
 
 [[package]]

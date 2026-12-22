@@ -1,0 +1,245 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Everything with the installed games: folders from `WUSEL_DATA` (Settlers
+//! IV) and `WUSEL_DATA_S1`, `_S2`, `_S3`, each of them one folder or several
+//! as in `PATH`. A game without its variable is skipped.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use wusel_catalog::campaigns::{self, Kind};
+use wusel_catalog::*;
+use wusel_match::GameId;
+
+fn games() -> Vec<(GameId, PathBuf)> {
+    let variables =
+        [(GameId::S1, "WUSEL_DATA_S1"), (GameId::S2, "WUSEL_DATA_S2"), (GameId::S3, "WUSEL_DATA_S3"), (GameId::S4, "WUSEL_DATA")];
+    let set = variables.into_iter().filter(|(_, v)| {
+        let set = std::env::var_os(v).is_some_and(|v| !v.is_empty());
+        if !set {
+            eprintln!("skipped: {v} is not set");
+        }
+        set
+    });
+    set.flat_map(|(g, v)| {
+        let folders = wusel_match::files::folders(g);
+        assert!(!folders.is_empty(), "{v} is not a folder of the game");
+        folders.into_iter().map(move |f| (g, f))
+    })
+    .collect()
+}
+
+/// Every game once; then every further copy (Settlers II has several editions) alone.
+fn sets() -> Vec<Vec<(GameId, PathBuf)>> {
+    let mut sets = vec![Vec::<(GameId, PathBuf)>::new()];
+    for (game, folder) in games() {
+        if sets[0].iter().any(|(g, _)| *g == game) {
+            sets.push(vec![(game, folder)]);
+        } else {
+            sets[0].push((game, folder));
+        }
+    }
+    sets.retain(|s| !s.is_empty());
+    sets
+}
+
+/// Older editions of Settlers II may lack the texts.
+fn has_texts(game: GameId, folder: &Path) -> bool {
+    game != GameId::S2 || folder.join("LOCA").is_dir() || folder.join("DATA/TXT/ONGAME.ENG").is_file()
+}
+
+/// Runs `check` for all of `list` on four threads.
+fn each<T: Sync>(list: &[T], check: impl Fn(&T) + Sync) {
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                while let Some(x) = list.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    check(x);
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn campaigns_have_files_and_texts() {
+    for (game, folder) in games() {
+        for language in [Language::English, Language::German, Language::French] {
+            for c in campaigns::of(game, Some(&folder), language) {
+                assert!(c.ready(), "{}: {:?} are missing", c.id, c.missing);
+                let own_words = game == GameId::S1 || !has_texts(game, &folder);
+                assert!(own_words || matches!(c.title, Text::Game(_)) || c.id.starts_with("s4:"), "{}", c.id);
+                if !matches!(c.kind, Kind::Tutorial) && has_texts(game, &folder) {
+                    let story = c.story.as_ref().map(|s| s.show(language)).unwrap_or_default();
+                    assert!((30..600).contains(&story.chars().count()), "{} {language:?}: {story}", c.id);
+                }
+                for m in &c.missions {
+                    let title = m.title.show(language);
+                    assert!(!title.is_empty() && !title.contains("???") && !title.contains('\n'), "{} {}: {title}", c.id, m.id);
+                    if matches!(game, GameId::S3 | GameId::S4) && c.kind != Kind::Tutorial {
+                        let all = [&m.story, &m.task, &m.tips];
+                        assert!(all.iter().all(|t| matches!(t, Some(Text::Game(_)))), "{} {}: {all:?}", c.id, m.id);
+                        assert!(matches!(m.title, Text::Game(_)), "{} {}", c.id, m.id);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn texts_are_in_the_players_language() {
+    // the older editions of Settlers II have one or two languages
+    let all_languages = |g: GameId, f: &Path| g != GameId::S2 || f.join("LOCA").is_dir();
+    for (game, folder) in games().into_iter().filter(|(g, f)| *g != GameId::S1 && all_languages(*g, f)) {
+        let [en, de, fr] = [Language::English, Language::German, Language::French].map(|l| campaigns::of(game, Some(&folder), l));
+        for (i, c) in en.iter().enumerate().filter(|(_, c)| c.kind != Kind::Tutorial) {
+            for (j, m) in c.missions.iter().enumerate() {
+                let others = [&de[i].missions[j], &fr[i].missions[j]];
+                assert_eq!(others.map(|o| &o.id), [&m.id; 2]);
+                if m.task.is_some() {
+                    assert!(others.iter().all(|o| o.task != m.task), "{} {}: {:?}", c.id, m.id, m.task);
+                }
+            }
+        }
+        // a language the game does not have
+        let thai = campaigns::of(game, Some(&folder), Language::Thai);
+        assert_eq!(thai[0].missions[0].title, en[0].missions[0].title);
+    }
+}
+
+/// The tribes in the tables are those of the first player in the map files.
+#[test]
+fn tribes_as_in_the_maps() {
+    use wusel_formats_s3::contents::People;
+    for (game, folder) in games() {
+        for c in campaigns::of(game, Some(&folder), Language::English) {
+            each(&c.missions, |m| {
+                let Some(path) = m.path() else { return };
+                let tribe = match game {
+                    GameId::S3 => {
+                        let map = wusel_formats_s3::map::MapFile::open(path).unwrap();
+                        match map.players().unwrap()[0].people {
+                            Some(People::Roman) | None => "roman",
+                            Some(People::Egyptian) => "egyptian",
+                            Some(People::Asian) => "asian",
+                            Some(People::Amazon) => "amazon",
+                        }
+                    }
+                    GameId::S4 => {
+                        let map = wusel_formats::map::MapFile::open(path).unwrap();
+                        ["roman", "viking", "maya", "dark", "trojan"][map.players().unwrap()[0].tribe as usize]
+                    }
+                    _ => return,
+                };
+                assert_eq!(m.tribe.as_deref(), Some(tribe), "{} {}", c.id, m.id);
+            });
+        }
+    }
+}
+
+#[test]
+fn all_maps_are_listed_and_remembered() {
+    for games in sets() {
+        listed_and_remembered(games);
+    }
+}
+
+fn listed_and_remembered(games: Vec<(GameId, PathBuf)>) {
+    let cache = Path::new(env!("CARGO_TARGET_TMPDIR")).join("installed_cache");
+    _ = std::fs::remove_dir_all(&cache);
+    let read = || {
+        let mut list = MapList::start(Request {
+            games: Some(games.clone()),
+            cache: Some(cache.clone()),
+            ..Request::new(Language::German)
+        });
+        list.wait();
+        list.maps.sort_by_key(|m| (m.game, m.path().map(PathBuf::from)));
+        list
+    };
+    let (first, second) = (read(), read());
+    println!("first {:?}\nthen  {:?}", first.stats, second.stats);
+    assert_eq!(first.broken, []);
+    assert_eq!((first.stats.known, second.stats.known), (0, first.stats.files));
+    assert_eq!(first.maps, second.maps);
+    for (game, folder) in &games {
+        let of_game: Vec<&MapEntry> = first.maps.iter().filter(|m| m.game == *game).collect();
+        let files = of_game.iter().filter(|m| m.path().is_some()).count();
+        println!("{game:?}: {files} maps");
+        assert_eq!(of_game.len(), files + 1, "one entry for random maps");
+        let least = match game {
+            GameId::S1 => 0,
+            GameId::S2 if games.len() == 1 => 0, // a copy with nothing but the graphics
+            GameId::S2 => 30,
+            _ => 90,
+        };
+        assert!(files >= least);
+        for m in of_game.iter().filter(|m| m.path().is_some()) {
+            assert!(m.land.is_some() && m.players > 0 && m.size_class().is_some(), "{m:?}");
+        }
+        // the maps have German names in the German editions only
+        let german = folder.join("LOCA/GER").is_dir() || folder.join("DATA/MAPS3/AKARTE00.WLD").is_file();
+        if *game == GameId::S2 && german {
+            let shows = |n: &str| of_game.iter().any(|m| m.name.show(Language::German) == n);
+            assert!(shows("Eichenwald") || shows("Der Eichenwald"), "{}: {:?}", folder.display(), of_game.iter().map(|m| m.name.show(Language::German)).collect::<Vec<_>>());
+        }
+    }
+}
+
+/// Heads and lands tell the same, and every map gives a picture.
+#[test]
+fn pictures_of_all_maps() {
+    for games in sets() {
+        pictures(games);
+    }
+}
+
+fn pictures(games: Vec<(GameId, PathBuf)>) {
+    let mut list = MapList::start(Request { games: Some(games.clone()), ..Request::new(Language::English) });
+    list.wait();
+    let mut paths: Vec<PathBuf> = list.maps.iter().filter_map(|m| m.path().map(PathBuf::from)).collect();
+    for (game, folder) in &games {
+        let all = campaigns::of(*game, Some(folder), Language::English);
+        paths.extend(all.iter().flat_map(|c| &c.missions).filter_map(|m| m.path().map(PathBuf::from)));
+    }
+    println!("{} maps", paths.len());
+    let off_land = AtomicUsize::new(0);
+    each(&paths, |path| {
+        let format = format_of(path, &FORMATS).unwrap_or_else(|| panic!("{}", path.display()));
+        let head = (format.head)(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let ground = (format.ground)(path, true).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let points = if format.source == "s2" { 2 } else { 1 };
+        assert_eq!((ground.width, ground.height()), (head.width as usize * points, head.height as usize), "{}", path.display());
+        assert!(ground.starts.len() <= head.players as usize, "{}", path.display());
+        let p = ground.picture(240, 150);
+        for s in &p.starts {
+            let i = (s.y as usize).min(149) * 240 + (s.x as usize).min(239);
+            assert!(p.rgba[i * 4 + 3] > 0, "{}: {s:?} is outside of the land", path.display());
+            let cell = ground.starts.iter().find(|c| c.player == s.player).unwrap();
+            let at = cell.y as usize * ground.width + cell.x as usize;
+            if ground.cells[at].surface.is_water() {
+                off_land.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    });
+    // Some missions have a player without a settlement.
+    println!("{} start positions in the water", off_land.load(Ordering::Relaxed));
+}
+
+#[test]
+fn descriptions() {
+    for (game, folder) in games().into_iter().filter(|(g, _)| *g == GameId::S4) {
+        let mut list = MapList::start(Request { games: Some(vec![(game, folder.clone())]), ..Request::new(Language::English) });
+        list.wait();
+        let mut found = 0;
+        for m in &list.maps {
+            if let Some(d) = describe(m, Some(&folder), Language::French) {
+                assert!(!d.text.starts_with('$') && !d.title.contains('\n'), "{m:?} {d:?}");
+                found += 1;
+            }
+        }
+        println!("{found} of {} maps have a description", list.maps.len());
+        assert!(found > 40);
+    }
+}
