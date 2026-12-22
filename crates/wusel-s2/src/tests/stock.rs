@@ -271,7 +271,7 @@ fn production_can_be_stopped() {
     }
     assert_eq!(state.command(1, &Command::Production { at, on: false }), Err(Refused::NotYours));
     assert_eq!(order(&mut state, Command::Production { at: hq, on: false }), Err(Refused::NothingThere));
-    assert_eq!(order(&mut state, Command::CoinsAllowed { at, on: false }), Err(Refused::NotYet));
+    assert_eq!(order(&mut state, Command::CoinsAllowed { at, on: false }), Err(Refused::NothingThere));
 }
 
 #[test]

@@ -653,7 +653,7 @@ impl Table {
                         desk.letters.take(state, &words, message, *at);
                     }
                 }
-                Note::RoadBuilt { player, at } | Note::RoadFailed { player, at } => {
+                Note::RoadBuilt { player, at, .. } | Note::RoadFailed { player, at, .. } => {
                     let failed = matches!(note, Note::RoadFailed { .. });
                     let explain = self.shared.options.explain_refusals;
                     for (i, place) in self.places.iter_mut().enumerate() {

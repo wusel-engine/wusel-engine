@@ -25,6 +25,7 @@ pub fn work(act: Act, side: i8) -> Option<Work> {
         Act::Dig => Work::Dig,
         Act::Cheer => Work::Cheer,
         Act::Hammer => Work::Build { side },
+        Act::BuildShip => Work::BuildShip,
         Act::Aim | Act::Craft => return None,
     })
 }

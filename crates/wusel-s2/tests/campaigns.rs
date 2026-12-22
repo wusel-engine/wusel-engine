@@ -13,9 +13,10 @@ use wusel_s2::campaign::{self, Campaign, Character, Mission, Outcome, PageKind, 
 use wusel_s2::data::{BuildingType as B, Good as G, Job as J, Quality};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::ground::ResourceKind;
-use wusel_s2::notes::Note;
-use wusel_s2::opening::Economy;
+use wusel_s2::notes::{Message, Note};
+use wusel_s2::opening::{Economy, Invasion};
 use wusel_s2::settings::Control;
+use wusel_s2::statistics::Stat;
 
 fn roots() -> Vec<PathBuf> {
     let Some(var) = std::env::var_os("WUSEL_DATA_S2") else {
@@ -112,6 +113,83 @@ fn missions_run_4() {
 #[test]
 fn missions_run_5() {
     part(4);
+}
+
+/// A mission with everybody building up an economy and, after a while, attacking each other.
+#[derive(Clone)]
+struct War {
+    state: State,
+    economies: Vec<Economy>,
+    taken: u32,
+}
+
+impl War {
+    const PEACE: u32 = 6000;
+
+    /// Goes on until that frame or until the mission is over.
+    fn go_on(&mut self, end: u32, name: &str) {
+        let state = &mut self.state;
+        while state.now() < end && state.mission.as_ref().unwrap().outcome == Outcome::Open {
+            state.step();
+            let notes = state.take_notes();
+            let taken = |note: &&Note| matches!(note, Note::Message { message: Message::Captured(_), .. });
+            self.taken += notes.iter().filter(taken).count() as u32;
+            if state.now().is_multiple_of(1000) {
+                sound(state, name);
+            }
+            if !state.now().is_multiple_of(200) {
+                continue;
+            }
+            for economy in &mut self.economies {
+                economy.go_on(state);
+            }
+            if state.now() > Self::PEACE {
+                for (player, enemy) in [(0, 1), (1, 0)] {
+                    Invasion { player, enemy }.go_on(state);
+                }
+            }
+        }
+    }
+}
+
+/// A continent with two players. The strong one has an army at home from the start and wins;
+/// the mission notices it. Saved and loaded in the middle, the war goes on the same.
+fn war(name: &str, strong: u8) {
+    const END: u32 = 200_000;
+    let mission = campaign::find("s2:world", name).unwrap();
+    let Some((_, map)) = maps(mission).into_iter().next() else { return };
+    let mut state = campaign::start(&map, mission, Preset::Vanilla, 7).unwrap();
+    let hq = state.building_at(state.players[usize::from(strong)].hq.unwrap()).unwrap();
+    state.add_to_stock(hq, &[(G::Boards, 200), (G::Stones, 200)], &[(J::General, 200), (J::Builder, 10)]);
+    let mut war = War { state, economies: vec![Economy::new(0), Economy::new(1)], taken: 0 };
+    war.go_on(20_000, name);
+    let mut loaded = War { state: State::load(&war.state.save().unwrap()).unwrap(), ..war.clone() };
+    std::thread::scope(|scope| {
+        scope.spawn(|| war.go_on(END, name));
+        scope.spawn(|| loaded.go_on(END, name));
+    });
+    assert_eq!(war.state.hash(), loaded.state.hash(), "{name}");
+    let progress = war.state.mission.as_ref().unwrap();
+    let land = [0, 1].map(|p| war.state.players[p].statistics.current[Stat::Country]);
+    println!(
+        "{name}: {:?} in frame {}, land {land:?}, {} buildings taken, events {:?}",
+        progress.outcome,
+        war.state.now(),
+        war.taken,
+        progress.history
+    );
+    assert!(war.taken > 0, "{name}");
+    assert_eq!(progress.outcome, if strong == 0 { Outcome::Won } else { Outcome::Lost }, "{name}");
+}
+
+#[test]
+fn a_continent_is_won() {
+    war("austra", 0);
+}
+
+#[test]
+fn a_continent_is_lost() {
+    war("austra", 1);
 }
 
 /// Everybody sits where he should, with what he should have, and the first page comes.

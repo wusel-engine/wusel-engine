@@ -14,6 +14,7 @@
 //! Nothing here depends on the notes of the rules, so a state that was
 //! replaced shows up correctly after [`Eyes::look_everywhere`].
 
+use crate::coming::{self, Fighter};
 use crate::doing::{self, Act, Now};
 use crate::names;
 use crate::terrain::Terrain;
@@ -22,9 +23,11 @@ use wusel_formats_s2::terrain::TRIANGLE_WIDTH;
 use wusel_gpu::Camera;
 use wusel_s2::State;
 use wusel_s2::animals::{Animal, AnimalState};
+use wusel_s2::appearance::FightAct;
 use wusel_s2::arena::ObjId;
 use wusel_s2::buildings::military::Border;
-use wusel_s2::buildings::{Building, Site, What as Inside};
+use wusel_s2::catapults::Stone;
+use wusel_s2::buildings::{Building, Site};
 use wusel_s2::figures::builder::BuilderState;
 use wusel_s2::figures::carrier::CarrierState;
 use wusel_s2::figures::{Figure, Phase, Role};
@@ -47,6 +50,8 @@ pub struct Eyes {
     pub scene: Scene,
     /// The next slice of the land.
     slice: usize,
+    /// Thrown stones the player can see, with the nodes they come from.
+    stones: Vec<(Pt, Stone)>,
     /// Goes up when something changed that the small map shows.
     pub changes: u32,
 }
@@ -60,7 +65,7 @@ impl Eyes {
         }
         let scene =
             Scene { land, players, things: Vec::new(), shots: Vec::new(), marks: Vec::new(), time: 0 };
-        let mut eyes = Self { player, scene, slice: 0, changes: 0 };
+        let mut eyes = Self { player, scene, slice: 0, stones: Vec::new(), changes: 0 };
         eyes.look_everywhere(state);
         eyes
     }
@@ -73,6 +78,7 @@ impl Eyes {
             self.node(state, p);
         }
         self.scene.land.shade_all();
+        self.stones(state);
         self.changes = self.changes.wrapping_add(1);
     }
 
@@ -87,11 +93,25 @@ impl Eyes {
             self.compare(state, size.point(i));
         }
         self.slice = (self.slice + 1) % SLICES;
+        self.stones(state);
         for window in windows {
             for p in nodes(&self.scene.land, window) {
                 self.compare(state, p);
             }
         }
+    }
+
+    /// Seen from where they start or where they land. Not for every picture: this
+    /// goes through all objects.
+    fn stones(&mut self, state: &State) {
+        let stone = |(_, object): (ObjId, &wusel_s2::object::Object)| match &object.kind {
+            Kind::Stone(stone) => Some((object.pos, (**stone).clone())),
+            _ => None,
+        };
+        let seen = |(from, stone): &(Pt, Stone)| {
+            [*from, stone.node].iter().any(|&p| *self.knows(state, p) == Knows::Visible)
+        };
+        self.stones = state.objects().filter_map(stone).filter(seen).collect();
     }
 
     fn compare(&mut self, state: &State, p: Pt) {
@@ -139,6 +159,12 @@ impl Eyes {
         self.scene.things.clear();
         for p in nodes(&self.scene.land, window) {
             self.things_at(state, now, p);
+        }
+        self.scene.shots.clear();
+        for (from, stone) in &self.stones {
+            let at = |p: Pt| (p.x, p.y);
+            let shot = coming::stone(at(*from), at(stone.node), stone.bursting, now.timer(stone.timer));
+            self.scene.shots.push(shot);
         }
     }
 
@@ -194,6 +220,13 @@ impl Eyes {
                 }
                 for &id in state.world.figures(p) {
                     let Some(object) = state.obj(id) else { continue };
+                    if let Some(look) = state.fight_look(id) {
+                        let two = coming::fight(
+                            look.fighters.map(|f| f.map(|f| fighter(state, f))),
+                            now.progress(look.since, look.length),
+                        );
+                        self.scene.things.extend(two.map(|(player, what)| Thing { x: p.x, y: p.y, player, what }));
+                    }
                     if let Some((player, what)) = moving(state, now, id, &object.kind) {
                         self.scene.things.push(Thing { x: p.x, y: p.y, player, what });
                     }
@@ -333,17 +366,37 @@ fn building(state: &State, now: Now, id: ObjId, b: &Building, flag: [f32; 2]) ->
         if info.work.is_none() && look.working {
             info.work = Some(Progress::new(now.ms() % WORK_ROUND, WORK_ROUND));
         }
-    }
-    if let Inside::Military(military) = &b.what {
-        info.soldiers = military.troops.len().min(255) as u8;
-        info.border = (!military.never_occupied).then_some(match military.border {
+        info.soldiers = look.soldiers as u8;
+        info.border = look.border.map(|border| match border {
             Border::Far => BorderDistance::Far,
             Border::Mid => BorderDistance::Middle,
             Border::Harbor => BorderDistance::Harbor,
             Border::Near => BorderDistance::Near,
         });
+        let swing = look.work.map_or(Progress::new(0, 1), |w| now.progress(w.since, w.length));
+        info.catapult = coming::catapult(look.shooting.map(|s| (s.steps, s.done)), swing);
+        info.expedition = look.expedition.map(|e| Expedition {
+            boards: e.boards.min(255) as u8,
+            stones: e.stones.min(255) as u8,
+            builder: e.builder,
+        });
     }
     info
+}
+
+fn fighter(state: &State, f: wusel_s2::appearance::Fighter) -> Fighter {
+    Fighter {
+        player: f.player,
+        nation: names::nation(state.players[f.player as usize].nation),
+        job: names::job_shown(f.job),
+        act: match f.act {
+            FightAct::StepApart => Fight::StepApart,
+            FightAct::Attack => Fight::Attack,
+            FightAct::Parry(way) => Fight::Parry(way),
+            FightAct::Hit { by } => Fight::Hit { by },
+            FightAct::Die => Fight::Die,
+        },
+    }
 }
 
 fn flag(state: &State, flag: &Flag) -> What {
@@ -433,9 +486,14 @@ pub fn standing(
         Kind::Building(b) => {
             Some((b.node.player, What::Building(building(state, now, id, b, to_flag))))
         }
+        Kind::ShipSite(s) => Some((s.player, What::ShipSite(s.percent()))),
         Kind::Extension(_)
         | Kind::Figure(_)
         | Kind::Animal(_)
+        | Kind::Ship(_)
+        // Two people: [`Eyes::show`] adds them.
+        | Kind::Fight(_)
+        | Kind::Stone(_)
         | Kind::BurnedWarehouse(_)
         | Kind::Road(_)
         | Kind::Ware(_) => None,
@@ -452,6 +510,17 @@ pub fn moving(state: &State, now: Now, id: ObjId, kind: &Kind) -> Option<(u8, Wh
         Kind::Animal(a) => {
             let (info, way) = animal(now, a);
             Some((0, What::Nature(info, way)))
+        }
+        Kind::Ship(s) => {
+            let look = state.ship_look(id)?;
+            let info = ShipInfo {
+                nation: names::nation(state.players[look.player as usize].nation),
+                direction: names::direction(look.dir),
+                sailing: look.sailing,
+                loaded: look.loaded,
+                expedition: look.expedition,
+            };
+            Some((look.player, coming::ship(info, step(now, &s.walk))))
         }
         _ => None,
     }
@@ -500,6 +569,8 @@ fn person(state: &State, now: Now, id: ObjId, f: &Figure) -> Option<(SettlerInfo
         return None;
     }
     let person = match look.job {
+        // He walks in front of a caravan.
+        Job::Helper if look.leads => Person::Worker(names::job_shown(Job::Scout)),
         Job::Helper => Person::Carrier {
             fat: match &f.role {
                 Role::Carrier(c) => c.fat,

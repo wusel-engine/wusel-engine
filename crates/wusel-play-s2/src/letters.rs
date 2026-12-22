@@ -185,6 +185,31 @@ impl Letters {
                 );
                 (K::Economy, ui::News::Text(text))
             }
+            News::Occupied(typ) => (K::Military, ui::News::Occupied(names::building_shown(*typ))),
+            News::UnderAttack(_) => (K::Military, ui::News::Attacked),
+            News::Captured(typ) => (K::Military, ui::News::Captured(names::building_shown(*typ))),
+            News::Lost(typ) | News::Destroyed(typ) => {
+                (K::Military, ui::News::Lost(names::building_shown(*typ)))
+            }
+            News::CatapultFires => (K::Military, ui::News::Bombarded),
+            News::ShipReady { .. } => (K::Economy, ui::News::ShipReady),
+            News::ExpeditionReady { .. } => (K::Economy, ui::News::ExpeditionReady),
+            News::ExpeditionArrived { .. } => (K::Economy, ui::News::ExpeditionLanded),
+            News::EnemyLand => {
+                let text = words.pick(
+                    "Ein Schiff hat feindliches Land entdeckt.".to_string(),
+                    "A ship has discovered enemy land.".to_string(),
+                );
+                (K::Military, ui::News::Text(text))
+            }
+            News::Caravan { from, .. } => {
+                let who = words.name(*from);
+                let text = words.pick(
+                    format!("Eine Karawane von {who} ist angekommen."),
+                    format!("A caravan from {who} has arrived."),
+                );
+                (K::Economy, ui::News::Text(text))
+            }
             News::TowerOccupied => (K::Military, ui::News::LookoutOccupied),
             News::Found(kind) => (K::Geologist, ui::News::Found(names::resource(*kind))),
             News::Other(text) => (K::Other, ui::News::Text((*text).to_string())),

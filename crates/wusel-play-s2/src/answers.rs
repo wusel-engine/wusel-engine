@@ -1,10 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What the windows of the interface ask: [`Game`], answered from the state.
-//!
-//! The rules do not count the soldiers for an attack yet and know no coins, so
-//! the first is an estimate and the second is 0; both come with the rules for
-//! soldiers.
 
 use crate::eyes::Eyes;
 use crate::letters::{self, Letters};
@@ -27,8 +23,10 @@ use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::ground::SurfaceKind;
 use wusel_s2::object::Kind;
 use wusel_s2::pacts::{PactKind, PactState};
-use wusel_s2::path::free::FreeFinder;
+use wusel_s2::path::Finder;
+use wusel_s2::seas::ShipDir;
 use wusel_s2::settings::Control;
+use wusel_s2::ships::ShipState;
 use wusel_s2::visibility::Fog;
 use wusel_ui_s2::game as ui;
 use wusel_ui_s2::game::{Game, Kept, Point};
@@ -104,7 +102,7 @@ pub struct Answers<'a> {
     pub eyes: &'a Eyes,
     pub ground: &'a Ground,
     pub minis: &'a Minis,
-    pub finder: &'a RefCell<FreeFinder>,
+    pub finder: &'a RefCell<Finder>,
     pub client: &'a ClientInfo,
     pub book: &'a Book,
     /// The page of the diary that has just opened.
@@ -139,6 +137,32 @@ impl Answers<'_> {
         })
     }
 
+    /// What a ship has aboard, each kind once.
+    fn cargo(&self, id: ObjId) -> Vec<(Kept, u32)> {
+        let (state, ship) = (self.state, self.state.ship(id));
+        let mut out: Vec<(Kept, u32)> = Vec::new();
+        let mut add = |kept: Option<Kept>, count: u32| {
+            let Some(kept) = kept.filter(|_| count > 0) else { return };
+            match out.iter_mut().find(|(k, _)| *k == kept) {
+                Some((_, sum)) => *sum += count,
+                None => out.push((kept, count)),
+            }
+        };
+        if ship.on_expedition() || ship.explores() {
+            let (goods, (job, people)) = state.implied_cargo(id);
+            goods.iter().for_each(|&(good, count)| add(names::kept_good(good), count));
+            add(names::kept_job(job), people);
+        }
+        for object in ship.wares.iter().chain(&ship.figures).filter_map(|&id| state.obj(id)) {
+            match &object.kind {
+                Kind::Ware(ware) => add(names::kept_good(ware.good), 1),
+                Kind::Figure(figure) => add(names::kept_job(figure.job), 1),
+                _ => {}
+            }
+        }
+        out
+    }
+
     fn treaty(&self, with: u8, kind: PactKind) -> ui::Treaty {
         if self.state.pact(kind, self.player, with) == PactState::Accepted {
             return ui::Treaty::Valid(None);
@@ -166,7 +190,7 @@ impl Answers<'_> {
                             room: info.space,
                         })
                         .collect(),
-                    ships: (b.typ == BuildingType::Shipyard).then_some(false),
+                    ships: (b.typ == BuildingType::Shipyard).then_some(usual.ships),
                 })
             }
             What::Military(military) => {
@@ -174,19 +198,12 @@ impl Answers<'_> {
                     Kind::Figure(f) => data::SOLDIERS.iter().position(|&j| j == f.job).map(|r| r as u8),
                     _ => None,
                 };
-                let size = [
-                    BuildingType::Barracks,
-                    BuildingType::Guardhouse,
-                    BuildingType::Watchtower,
-                    BuildingType::Fortress,
-                ];
-                let size = size.iter().position(|&t| t == b.typ).unwrap_or(0);
                 ui::Inside::Soldiers(ui::Garrison {
                     soldiers: military.troops.iter().filter_map(rank).collect(),
-                    room: data::TROOPS[size] as u8,
-                    coins: 0,
-                    coin_room: [1, 2, 4, 6][size],
-                    gold: true,
+                    room: self.state.max_troops(id) as u8,
+                    coins: military.coins as u8,
+                    coin_room: self.state.max_coins(id) as u8,
+                    gold: military.coins_allowed,
                 })
             }
             What::Warehouse(store) => {
@@ -202,8 +219,8 @@ impl Answers<'_> {
                             (small(store.reserve_wanted[rank]), small(all.max(store.reserve_wanted[rank])))
                         })
                     }),
-                    expedition: harbor.then_some(false),
-                    exploration: harbor.then_some(false),
+                    expedition: harbor.then_some(store.harbor.expedition.is_some()),
+                    exploration: harbor.then_some(store.harbor.exploration.is_some()),
                 })
             }
         }
@@ -255,28 +272,10 @@ fn store_orders(store: &Warehouse) -> Vec<(Kept, ui::StoreOrder)> {
         .collect()
 }
 
-/// Soldiers of a player who could attack a building. Of each house near enough
-/// all but one can go.
-fn attackers(state: &State, player: u8, at: Pt) -> u16 {
-    /// How far soldiers go, in nodes.
-    const REACH: u32 = 21;
-    let own = &state.players[player as usize];
-    let free = |&id: &ObjId| {
-        let (p, b) = building(state, id)?;
-        let What::Military(military) = &b.what else { return None };
-        let near = state.world.size().distance(p, at) <= REACH;
-        near.then(|| military.troops.len().saturating_sub(1) as u16)
-    };
-    own.military.iter().filter_map(free).sum()
-}
-
 /// Can a player attack this building, as far as he knows?
 pub fn attackable(state: &State, player: u8, p: Pt) -> bool {
-    let Some((_, b)) = building_at(state, p) else { return false };
-    b.node.player != player
-        && b.holds_land()
-        && *state.fog_with_allies(p, player) == Fog::Visible
-        && state.can_attack(player, b.node.player)
+    let Some((id, _)) = building_at(state, p) else { return false };
+    *state.fog_with_allies(p, player) == Fog::Visible && state.is_attackable(id, player)
 }
 
 /// The settings a match starts with, as the interface shows them.
@@ -378,7 +377,13 @@ impl Game for Answers<'_> {
             && state.world.owner(p) == self.player + 1
             && state.world.on_road(p);
         let attack = attackable(state, self.player, p)
-            .then(|| ui::Attack { soldiers: attackers(state, self.player, p), by_sea: 0 });
+            .then(|| {
+                let finder = &mut *self.finder.borrow_mut();
+                ui::Attack {
+                    soldiers: state.attackers_for(finder, self.player, p) as u16,
+                    by_sea: state.sea_attackers_for(finder, self.player, p) as u16,
+                }
+            });
         ui::Node {
             site: names::site(quality).filter(|_| flag.is_none()),
             free_for_flag: quality != data::Quality::Nothing
@@ -480,9 +485,23 @@ impl Game for Answers<'_> {
         self.letters.messages()
     }
 
-    /// Ships come with a later part of the rules.
     fn ships(&self) -> Vec<ui::Ship> {
-        Vec::new()
+        let state = self.state;
+        let ship = |&id: &ObjId| {
+            let ship = state.ship(id);
+            let target = ship.goal.and_then(|place| state.world.seas.harbors.get(place));
+            ui::Ship {
+                name: state.ship_name(id).to_string(),
+                at: names::point(state.pos(id)),
+                cargo: self.cargo(id),
+                target: target.map(|place| names::point(place.pos)),
+                expedition: (ship.state == ShipState::ExpeditionWaiting).then(|| ui::Expedition {
+                    ways: ShipDir::ALL.map(|way| state.next_harbor_place(id, way).is_some()),
+                    can_land: state.can_settle(id),
+                }),
+            }
+        };
+        self.own().ships.iter().map(ship).collect()
     }
 
     fn outline(&self, layers: ui::Layers) -> ui::Outline {
@@ -518,7 +537,7 @@ impl Game for Answers<'_> {
             _ => LONGEST_ROAD,
         };
         let free = |p| mine(p) && state.road_possible(p, road.water) && !used.contains(&p);
-        let way = self.finder.borrow_mut().find(state, from, to, most, Dir::W, free, |_, _| true)?;
+        let way = self.finder.borrow_mut().free.find(state, from, to, most, Dir::W, free, |_, _| true)?;
         let mut p = from;
         let step = |d: Dir| {
             p = state.world.next(p, d);

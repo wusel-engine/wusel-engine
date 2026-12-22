@@ -10,11 +10,18 @@
 
 mod borders;
 mod campaign;
+mod colony;
 mod paths;
 mod quality;
+mod queries;
 mod roads;
+mod sea;
+mod sea_war;
 mod stock;
+mod trade;
 mod trades;
+mod troops;
+mod war;
 
 use crate::State;
 use crate::arena::ObjId;

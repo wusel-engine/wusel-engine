@@ -15,8 +15,8 @@
 //! | Woodcutter, forester, farmer, … | [`outside`](super::outside) | `Pause` → `ToWorkplace` → `Working` → `Return` |
 //! | Hunter, skinner | [`hunter`](super::hunter) | after an animal |
 //! | Scout in a lookout tower | here | never works |
-//! | Shipwright in the mode for ships | [`shipwright`](super::shipwright) (part 2c) | |
-//! | Catapult | part 2b | |
+//! | Shipwright in the mode for ships | [`shipwright`](super::shipwright) | goes to a hull at the shore |
+//! | Catapult | [`catapults`](crate::catapults) | |
 
 use super::carrier::CarrierKind;
 use super::worker::WorkState;
@@ -132,8 +132,7 @@ impl State {
                 self.shipwright_event(id, building);
             }
             Trade::Shipwright => self.craft_event(id, building),
-            // Part 2b takes this event before it comes here.
-            Trade::Catapult => self.pause_again(id, building),
+            Trade::Catapult => self.catapult_event(id, building),
         }
     }
 

@@ -21,7 +21,7 @@ use wusel_gpu::Gpu;
 use wusel_input::chord::Chord;
 use wusel_input::kind::PadKind;
 use wusel_s2::State;
-use wusel_s2::path::free::FreeFinder;
+use wusel_s2::path::Finder;
 use wusel_ui_s2::game::Point;
 use wusel_view_s2::look::*;
 use wusel_view_s2::scene::Player;
@@ -153,7 +153,7 @@ pub struct Shared {
     colors: Vec<Player>,
     terrain: Terrain,
     format: wgpu::TextureFormat,
-    pub finder: RefCell<FreeFinder>,
+    pub finder: RefCell<Finder>,
     pub client: ClientInfo,
     pub book: Book,
     pub options: Options,

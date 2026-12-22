@@ -9,10 +9,6 @@
 //!
 //! A command that cannot be carried out (any more) changes nothing and answers with
 //! [`Refused`]. The values come from the network and are checked here.
-//!
-//! The commands of the other parts are listed already, with their data, so that replays and
-//! the network format do not change when they are filled in: see [`State::military_command`]
-//! (part 2b) and [`State::sea_command`] (part 2c).
 
 use crate::State;
 use crate::arena::ObjId;
@@ -27,6 +23,7 @@ use crate::notes::Message;
 use crate::object::Kind;
 use crate::pacts::PactKind;
 use crate::seas::ShipDir;
+use crate::settings::DefenderSetting;
 use crate::table::Table;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -58,8 +55,6 @@ pub enum Refused {
     Value,
     #[error("nobody can come")]
     NobodyFree,
-    #[error("this part of the game does not exist yet")]
-    NotYet,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -92,6 +87,28 @@ pub enum Command {
     AllPeople { at: Pt, orders: Vec<Orders> },
     /// Soldiers who stay in a warehouse to defend it.
     Reserve { at: Pt, rank: u8, count: u32 },
+    /// Ships or boats.
+    ShipyardMode { at: Pt, ships: bool },
+    /// What a temple makes from wine and food (option `wine`).
+    TempleMode { at: Pt, mode: TempleMode },
+
+    // Soldiers
+    /// In the order of [`MILITARY_SCALE`].
+    Military { values: [u8; MILITARY_SCALE.len()] },
+    Attack { at: Pt, soldiers: u32, strong: bool },
+    /// The same with ships (option `sea_attack`).
+    SeaAttack { at: Pt, soldiers: u32, strong: bool },
+    CoinsAllowed { at: Pt, on: bool },
+    ArmorAllowed { at: Pt, on: bool },
+    TroopLimit { at: Pt, rank: u8, count: u32 },
+
+    // The sea and trade
+    Expedition { harbor: Pt, start: bool },
+    Exploration { harbor: Pt, start: bool },
+    /// For a waiting expedition: `ship` counts the player's ships.
+    Ship { ship: u32, order: ShipOrder },
+    /// Goods or people for an ally's warehouse (option `trade`).
+    Trade { to: Pt, item: Item, count: u32 },
 
     // Players
     OfferPact { to: u8, kind: PactKind, frames: Option<u32> },
@@ -101,29 +118,6 @@ pub enum Command {
     Surrender,
     /// Burns down everything the player has.
     DestroyAll,
-
-    // Production
-    /// Ships or boats.
-    ShipyardMode { at: Pt, ships: bool },
-    /// What a temple makes from wine and food (option `wine`).
-    TempleMode { at: Pt, mode: TempleMode },
-
-    // Part 2b
-    /// In the order of [`MILITARY_SCALE`].
-    Military { values: [u8; MILITARY_SCALE.len()] },
-    Attack { at: Pt, soldiers: u32, strong: bool },
-    CoinsAllowed { at: Pt, on: bool },
-    ArmorAllowed { at: Pt, on: bool },
-    TroopLimit { at: Pt, rank: u8, count: u32 },
-
-    // Part 2c
-    SeaAttack { at: Pt, soldiers: u32, strong: bool },
-    Expedition { harbor: Pt, start: bool },
-    Exploration { harbor: Pt, start: bool },
-    /// For a waiting expedition: `ship` counts the player's ships.
-    Ship { ship: u32, order: ShipOrder },
-    /// Goods or people for an ally's warehouse (option `trade`).
-    Trade { to: Pt, item: Item, count: u32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -259,18 +253,24 @@ impl State {
                 self.production_command(player, command)
             }
             C::Military { values } => {
+                const DEFENDERS: usize = 2;
+                let fixed = self.settings.options.defenders == DefenderSetting::Fixed;
                 let settings = &mut self.player_mut(player).military_settings;
-                for ((setting, value), most) in settings.iter_mut().zip(values).zip(MILITARY_SCALE) {
-                    *setting = (*value).min(most);
+                for (i, (setting, value)) in settings.iter_mut().zip(values).enumerate() {
+                    if i != DEFENDERS || !fixed {
+                        *setting = (*value).min(MILITARY_SCALE[i]);
+                    }
                 }
                 self.regulate_all_troops(player);
                 self.refresh_defenders(player);
                 Ok(())
             }
-            C::Attack { .. } | C::CoinsAllowed { .. } | C::ArmorAllowed { .. } | C::TroopLimit { .. } => {
-                self.military_command(player, command)
-            }
-            C::SeaAttack { .. } | C::Expedition { .. } | C::Exploration { .. } | C::Ship { .. } | C::Trade { .. } => {
+            C::Attack { .. }
+            | C::SeaAttack { .. }
+            | C::CoinsAllowed { .. }
+            | C::ArmorAllowed { .. }
+            | C::TroopLimit { .. } => self.military_command(player, command),
+            C::Expedition { .. } | C::Exploration { .. } | C::Ship { .. } | C::Trade { .. } => {
                 self.sea_command(player, command)
             }
         }

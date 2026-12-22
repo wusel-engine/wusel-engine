@@ -5,11 +5,13 @@
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::buildings::What;
-use crate::data::{GOODS, Good, JOBS, Job};
-use crate::figures::Role;
+use crate::buildings::{Building, What};
+use crate::data::{BuildingType, GOODS, Good, JOBS, Job, RANKS};
+use crate::figures::soldier::{Act, Soldier, Task};
+use crate::figures::{Phase, Role};
 use crate::geometry::Dir;
 use crate::object::Kind;
+use crate::ships::ShipState;
 use crate::table::Table;
 use crate::wares::WareState;
 use crate::world::RoadLook;
@@ -20,6 +22,9 @@ impl State {
         let mut faults = Vec::new();
         self.check_map(&mut faults);
         self.check_roads(&mut faults);
+        self.check_soldiers(&mut faults);
+        self.check_queues(&mut faults);
+        self.check_ships(&mut faults);
         self.check_work(&mut faults);
         self.check_mission(&mut faults);
         for player in 0..self.players.len() {
@@ -52,8 +57,10 @@ impl State {
         for (id, object) in self.objects() {
             let p = object.pos;
             let lost = match &object.kind {
-                Kind::Road(_) | Kind::Ware(_) | Kind::Figure(_) => false,
-                Kind::Animal(_) | Kind::BurnedWarehouse(_) => !self.world.figures(p).contains(&id),
+                Kind::Road(_) | Kind::Ware(_) | Kind::Figure(_) | Kind::Stone(_) => false,
+                Kind::Animal(_) | Kind::BurnedWarehouse(_) | Kind::Fight(_) | Kind::Ship(_) => {
+                    !self.world.figures(p).contains(&id)
+                }
                 _ => self.world.object(p) != Some(id),
             };
             if lost {
@@ -100,6 +107,94 @@ impl State {
         let on_map: usize = self.world.size().points().map(on_map).sum();
         if on_map != pieces {
             faults.push(format!("{on_map} pieces of road on the map, but the roads have {pieces}"));
+        }
+    }
+
+    /// Whoever has stopped on a road stands before a fight, or behind somebody who does.
+    fn check_queues(&self, faults: &mut Vec<String>) {
+        let waits = |id: ObjId| match &self.get(id).kind {
+            Kind::Figure(figure) if figure.waiting => Some(self.world.next(self.pos(id), figure.walk.dir)),
+            _ => None,
+        };
+        for (id, _) in self.objects() {
+            let Some(before) = waits(id) else { continue };
+            let mut nodes = vec![before];
+            let mut i = 0;
+            let blocked = loop {
+                let Some(&p) = nodes.get(i) else { break false };
+                if self.fight_blocks(p) {
+                    break true;
+                }
+                for next in self.world.figures(p).iter().filter_map(|&other| waits(other)) {
+                    if !nodes.contains(&next) {
+                        nodes.push(next);
+                    }
+                }
+                i += 1;
+            };
+            if !blocked {
+                faults.push(format!("{id:?} at {:?} waits for nothing at {before:?}", self.pos(id)));
+            }
+        }
+    }
+
+    /// Ships, their cargo, and what waits for them in the harbours.
+    fn check_ships(&self, faults: &mut Vec<String>) {
+        let on_map = |id| self.world.figures(self.pos(id)).contains(&id);
+        let mut aboard = Vec::new();
+        for (id, object) in self.objects() {
+            match &object.kind {
+                Kind::Ship(ship) => {
+                    if !self.player(ship.player).ships.contains(&id) {
+                        faults.push(format!("the ship {id:?} belongs to nobody"));
+                    }
+                    if ship.is_idle() && !(ship.figures.is_empty() && ship.wares.is_empty()) {
+                        faults.push(format!("the idle ship {id:?} has cargo"));
+                    }
+                    if ship.is_idle() || ship.lost {
+                        if ship.walk.timer.is_some() {
+                            faults.push(format!("the ship {id:?} has nothing to do, but a timer runs"));
+                        }
+                    } else if ship.walk.timer.is_none()
+                        && !matches!(ship.state, ShipState::ExpeditionWaiting | ShipState::AttackWaiting)
+                    {
+                        faults.push(format!("the ship {id:?} hangs in {:?}", ship.state));
+                    }
+                    aboard.extend_from_slice(&ship.figures);
+                    for &ware in &ship.wares {
+                        if !self.exists(ware) || self.ware(ware).state != WareState::OnShip {
+                            faults.push(format!("the ware {ware:?} is not aboard {id:?}"));
+                        }
+                    }
+                }
+                Kind::Building(b) if b.typ == BuildingType::HarborBuilding => {
+                    let harbor = self.harbor(id);
+                    for &ware in &harbor.wares {
+                        if !self.exists(ware)
+                            || self.ware(ware).state != WareState::WaitingForShip
+                            || self.ware(ware).location != Some(id)
+                        {
+                            faults.push(format!("the ware {ware:?} does not wait in the harbour {id:?}"));
+                        }
+                    }
+                    for &(figure, _) in harbor.people.iter().chain(&harbor.soldiers) {
+                        if !self.exists(figure) || on_map(figure) {
+                            faults.push(format!("{figure:?} does not wait in the harbour {id:?}"));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (id, object) in self.objects() {
+            if let Kind::Figure(figure) = &object.kind
+                && figure.on_ship != aboard.contains(&id)
+            {
+                faults.push(format!("{id:?} is aboard a ship: {}, but no ship knows that", figure.on_ship));
+            }
+        }
+        if let Some(&id) = aboard.iter().find(|&&id| !self.exists(id) || on_map(id)) {
+            faults.push(format!("{id:?} is aboard a ship and somewhere else"));
         }
     }
 
@@ -190,9 +285,172 @@ impl State {
                     faults.push(format!("ware {id:?} ({:?}) knows {place:?}, which is gone", ware.state));
                 }
             }
-            if !self.players.iter().any(|p| p.wares.contains(&id)) {
+            // Whoever is on the list of the dead goes at the end of the frame.
+            if !self.players.iter().any(|p| p.wares.contains(&id)) && !self.events.kill.contains(&id) {
                 faults.push(format!("ware {id:?} belongs to nobody"));
             }
+        }
+    }
+
+    /// Soldiers and buildings know each other from both sides, and so do enemies.
+    fn check_soldiers(&self, faults: &mut Vec<String>) {
+        for (id, object) in self.objects() {
+            match &object.kind {
+                Kind::Building(building) => self.check_garrison(id, building, faults),
+                Kind::Fight(fight) => {
+                    for fighter in fight.fighters.into_iter().flatten() {
+                        let here = self.is_figure(fighter) && self.pos(fighter) == object.pos;
+                        if !here || self.world.figures(object.pos).contains(&fighter) {
+                            faults.push(format!("fight {id:?}: {fighter:?} is not in it"));
+                        }
+                    }
+                }
+                Kind::Figure(figure) if !self.events.kill.contains(&id) => {
+                    if let Role::Soldier(soldier) = &figure.role {
+                        self.check_soldier(id, figure.phase, soldier, faults);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    fn check_garrison(&self, id: ObjId, building: &Building, faults: &mut Vec<String>) {
+        let player = building.node.player;
+        let garrison = &building.garrison;
+        let mut fault = |what: &str, who: ObjId| faults.push(format!("{:?} {id:?}: {what} {who:?}", building.typ));
+        let belongs = |s: ObjId| {
+            matches!(self.obj(s).map(|o| &o.kind), Some(Kind::Figure(f)) if f.player == player
+                && matches!(&f.role, Role::Soldier(soldier) if soldier.home == Some(id)))
+        };
+        let task = |s: ObjId| self.mission(s).map(|m| &m.task);
+        for &s in &garrison.on_mission {
+            if !belongs(s) || !matches!(task(s), Some(Task::Attack(_) | Task::Help { .. })) {
+                fault("strange soldier outside", s);
+            }
+        }
+        for &s in &garrison.attackers {
+            if !matches!(task(s), Some(Task::Attack(attack)) if attack.goal == Some(id)) {
+                fault("attacked by the wrong one", s);
+            }
+        }
+        for &s in &garrison.helpers {
+            if !matches!(task(s), Some(Task::Help { goal, .. }) if *goal == Some(id)) {
+                fault("helped by the wrong one", s);
+            }
+        }
+        if let Some(s) = garrison.defender
+            && !(belongs(s) && matches!(task(s), Some(Task::Defend { .. })))
+        {
+            fault("wrong defender", s);
+        }
+        if let What::Military(military) = &building.what {
+            for &s in &military.troops {
+                if !belongs(s) || self.world.figures(self.pos(id)).contains(&s) || self.pos(s) != self.pos(id) {
+                    fault("wrong soldier inside", s);
+                }
+            }
+            for &s in &military.ordered {
+                if !belongs(s) || self.mission(s).is_some() {
+                    fault("wrong soldier ordered", s);
+                }
+            }
+            for &s in &military.far_capturers {
+                if !matches!(task(s), Some(Task::Attack(attack)) if attack.goal == Some(id)) {
+                    fault("wrong soldier follows", s);
+                }
+            }
+            for &ware in military.ordered_coins.iter().chain(&military.ordered_armor) {
+                if !self.exists(ware) || self.ware(ware).goal != Some(id) {
+                    fault("wrong ware ordered", ware);
+                }
+            }
+            if military.never_occupied && !military.troops.is_empty() {
+                fault("not occupied, but inside is", military.troops[0]);
+            }
+            if military.capturing && military.capturers == 0 {
+                fault("captured by nobody", id);
+            }
+        }
+    }
+
+    fn check_soldier(&self, id: ObjId, phase: Phase, soldier: &Soldier, faults: &mut Vec<String>) {
+        let mut fault = |what: String| faults.push(format!("soldier {id:?}: {what}"));
+        if let Some(home) = soldier.home {
+            let garrison = self.obj(home).and_then(|o| match &o.kind {
+                Kind::Building(building) => Some((&building.garrison, &building.what)),
+                _ => None,
+            });
+            let known = garrison.is_some_and(|(garrison, what)| {
+                garrison.on_mission.contains(&id)
+                    || garrison.defender == Some(id)
+                    || matches!(what, What::Military(m) if m.troops.contains(&id) || m.ordered.contains(&id))
+            });
+            if !known {
+                fault(format!("his home {home:?} does not know him"));
+            }
+        }
+        let Some(mission) = &soldier.mission else { return };
+        if !matches!(mission.act, Act::Lost | Act::TravelsHome) && phase != Phase::Job {
+            fault(format!("wanders about, but does {:?}", mission.act));
+        }
+        if let Some(enemy) = mission.enemy
+            && self.mission(enemy).and_then(|m| m.enemy) != Some(id)
+        {
+            fault(format!("his enemy {enemy:?} does not know him"));
+        }
+        match &mission.task {
+            Task::Attack(attack) => {
+                if let Some(goal) = attack.goal {
+                    let known = matches!(self.obj(goal).map(|o| &o.kind), Some(Kind::Building(b))
+                        if b.garrison.attackers.contains(&id)
+                            || matches!(&b.what, What::Military(m) if m.far_capturers.contains(&id)));
+                    if !known {
+                        fault(format!("his goal {goal:?} does not know him"));
+                    }
+                }
+                if let Some(helper) = attack.hunter
+                    && !matches!(self.mission(helper).map(|m| &m.task),
+                        Some(Task::Help { attacker, .. }) if *attacker == Some(id))
+                {
+                    fault(format!("the helper {helper:?} is not after him"));
+                }
+            }
+            Task::Help { attacker, goal } => {
+                if let Some(attacker) = attacker
+                    && !matches!(self.mission(*attacker).map(|m| &m.task),
+                        Some(Task::Attack(attack)) if attack.hunter == Some(id))
+                {
+                    fault(format!("the attacker {attacker:?} does not know him"));
+                }
+                if let Some(goal) = goal
+                    && !matches!(self.obj(*goal).map(|o| &o.kind), Some(Kind::Building(b))
+                        if b.garrison.helpers.contains(&id))
+                {
+                    fault(format!("the building {goal:?} does not know its helper"));
+                }
+            }
+            Task::Defend { attacker } => {
+                if let Some(attacker) = attacker
+                    && !matches!(self.mission(*attacker).map(|m| &m.task), Some(Task::Attack(_)))
+                {
+                    fault(format!("the attacker {attacker:?} is gone"));
+                }
+            }
+        }
+        // Whoever stands must be waiting for something.
+        let waits = matches!(
+            mission.act,
+            Act::WaitingForFight
+                | Act::AroundBuilding
+                | Act::WaitingForDefender
+                | Act::DefenderWaiting
+                | Act::Fighting
+                | Act::FightingDefender
+        );
+        let on_map = self.world.figures(self.pos(id)).contains(&id);
+        if on_map && !waits && !self.fig(id).waiting && self.walk(id).timer.is_none() {
+            fault(format!("stands about, but does {:?}", mission.act));
         }
     }
 
@@ -201,12 +459,19 @@ impl State {
         let own = self.player(player);
         let mut goods = Table::<u32, GOODS>::default();
         let mut people = Table::<u32, JOBS>::default();
+        let mut armored = [0u32; RANKS];
         let mut inside = Vec::new();
         for (_, object) in self.objects() {
             match &object.kind {
                 Kind::Building(b) if b.node.player == player => match &b.what {
                     What::Warehouse(w) => {
                         inside.extend(b.garrison.leaving.iter().copied());
+                        inside.extend(w.harbor.people.iter().chain(&w.harbor.soldiers).map(|&(id, _)| id));
+                        if let Some(expedition) = w.harbor.expedition {
+                            goods[Good::Boards] += expedition.boards;
+                            goods[Good::Stones] += expedition.stones;
+                            people[Job::Builder] += u32::from(expedition.builder);
+                        }
                         for good in Good::ALL {
                             goods[good] += w.visual.goods[good];
                         }
@@ -214,31 +479,55 @@ impl State {
                             people[job] += w.visual.people[job];
                             people[job] += job.rank().map_or(0, |rank| w.reserve[rank]);
                         }
+                        for (rank, count) in armored.iter_mut().enumerate() {
+                            *count += w.visual.armored[rank] + w.reserve_armored[rank];
+                        }
                     }
                     What::Usual(u) => {
                         for (&good, &count) in b.typ.info().goods.iter().zip(&u.goods) {
                             goods[good.counted()] += u32::from(count);
                         }
                     }
-                    What::Military(_) => {}
+                    What::Military(m) => {
+                        goods[Good::Coins] += m.coins;
+                        goods[Good::Armor] += m.armor;
+                    }
                 },
                 Kind::BurnedWarehouse(b) if b.player == player => {
                     for job in Job::ALL {
                         people[job] += b.people[job];
                     }
+                    for (count, more) in armored.iter_mut().zip(b.armored) {
+                        *count += more;
+                    }
                 }
                 _ => {}
             }
         }
+        for &id in &own.ships {
+            let (cargo, (job, count)) = self.implied_cargo(id);
+            for (good, count) in cargo {
+                goods[good] += count;
+            }
+            people[job] += count;
+        }
         for &id in &own.wares {
-            if self.exists(id) && !matches!(self.ware(id).state, WareState::InWarehouse) {
+            if self.exists(id) && !matches!(self.ware(id).state, WareState::InWarehouse | WareState::WaitingForShip) {
                 goods[self.ware(id).good.counted()] += 1;
+            }
+        }
+        // Caravans belong to nobody, but they are still seen inside until they go.
+        for id in inside.iter().copied().filter(|&id| self.trader(id).is_some()) {
+            people[self.fig(id).job] -= 1;
+            if let Some(good) = self.trader_load(id) {
+                goods[good.counted()] -= 1;
             }
         }
         for (id, object) in self.objects() {
             // Between two frames a command may have left somebody who ends with the next one.
             if let Kind::Figure(f) = &object.kind
                 && f.player == player
+                && !matches!(f.role, Role::Trader(_))
                 && !self.events.kill.contains(&id)
                 && (f.belongs_to_warehouse() || !inside.contains(&id))
             {
@@ -247,6 +536,9 @@ impl State {
                     goods[Good::Boat] += 1;
                 } else {
                     people[f.job] += 1;
+                    if let Some(rank) = f.job.rank().filter(|_| f.armored) {
+                        armored[rank] += 1;
+                    }
                 }
             }
         }
@@ -261,6 +553,9 @@ impl State {
                 let (is, says) = (people[job], own.stock.people[job]);
                 faults.push(format!("player {player}: {is} of {job:?}, the stock says {says}"));
             }
+        }
+        if armored != own.stock.armored {
+            faults.push(format!("player {player}: {armored:?} wear armour, the stock says {:?}", own.stock.armored));
         }
     }
 }
