@@ -4390,6 +4390,7 @@ dependencies = [
  "wusel-gpu",
  "wusel-match",
  "wusel-net",
+ "wusel-options",
  "zip 2.6.1",
 ]
 
@@ -4555,6 +4556,7 @@ dependencies = [
  "wusel-formats-s2",
  "wusel-formats-s3",
  "wusel-game",
+ "wusel-options",
  "wusel-s2",
  "wusel-s3",
 ]

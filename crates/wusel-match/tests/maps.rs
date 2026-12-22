@@ -31,7 +31,7 @@ fn map_of(game: GameId) -> Option<PathBuf> {
     maps.into_iter().find(|p| MapData::open(game, p).is_ok())
 }
 
-fn begin(game: GameId, book: &Rulebook) -> Option<(Match, Setup)> {
+fn begin(game: GameId, book: &Rulebook, options: &[(String, i32)]) -> Option<(Match, Setup)> {
     let path = map_of(game)?;
     let map = MapData::open(game, &path).unwrap();
     let mut s = Setup::for_map(&map, "Test", "Host", files::installed()).unwrap();
@@ -40,6 +40,7 @@ fn begin(game: GameId, book: &Rulebook) -> Option<(Match, Setup)> {
         s.apply(0, Wish::Tribe { local, tribe: Some(Tribe { game, number: 1 + local }) });
     }
     s.apply(0, Wish::Color { local: 0, color: 5 });
+    s.options = options.to_vec();
     assert_eq!((s.players(), s.games(), s.problems()), (vec![1, 2], vec![game], vec![]), "{path:?}");
     println!("{}", path.display());
     Some((s.begin(&map, Some(&path), book, 7).unwrap(), s))
@@ -50,7 +51,7 @@ fn a_match_of_every_game() {
     let s4 = files::folder(GameId::S4).map(|f| std::sync::Arc::new(wusel_game::rules::Rules::load(&f, true).unwrap()));
     let book = Rulebook { s4 };
     for game in GameId::ALL {
-        let Some((mut a, setup)) = begin(game, &book) else { continue };
+        let Some((mut a, setup)) = begin(game, &book, &[]) else { continue };
         assert_eq!(a.games(), [game]);
         assert_eq!(a.players() as usize, setup.places.len());
         let ordered = order(&mut a);
@@ -94,6 +95,33 @@ fn order(m: &mut Match) -> u32 {
     other.step(&[]);
     assert!(m.state_hash() != other.state_hash() && m.state_hash() != before);
     1
+}
+
+/// The host's options are the rules the match begins with, and it can tell
+/// them afterwards.
+#[test]
+fn options_reach_the_rules() {
+    let s4 = files::folder(GameId::S4).map(|f| std::sync::Arc::new(wusel_game::rules::Rules::load(&f, true).unwrap()));
+    let book = Rulebook { s4 };
+    for game in GameId::ALL {
+        let chosen = wusel_options::Preset::builtin(2).rules(&[game.into()]);
+        let mut odd = chosen.clone();
+        for key in ["open_map", "catapult_limit", "woodcutter_range", "no_defeat", "settler_limit"] {
+            if let Some((_, v)) = odd.iter_mut().find(|(k, _)| k == key) {
+                *v = 1;
+            }
+        }
+        for options in [&[][..], &chosen, &odd] {
+            let Some((m, _)) = begin(game, &book, options) else { continue };
+            let own = wusel_match::options::of(&m);
+            assert!(!own.is_empty());
+            for (key, v) in &own {
+                assert_eq!(*v, wusel_options::value_in(options, key), "{game:?}: {key}");
+            }
+            let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+            assert_eq!(wusel_match::options::of(&again), own, "in a savegame");
+        }
+    }
 }
 
 /// A tribe of another game is refused as long as games cannot be mixed.
