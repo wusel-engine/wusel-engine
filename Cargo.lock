@@ -4560,6 +4560,35 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-mind"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "log",
+ "serde",
+ "serde_json",
+ "wusel-formats",
+ "wusel-game",
+ "wusel-match",
+ "wusel-net",
+ "wusel-s2",
+ "wusel-share",
+]
+
+[[package]]
+name = "wusel-mind-ui"
+version = "0.3.0"
+dependencies = [
+ "log",
+ "png",
+ "wusel-game",
+ "wusel-input",
+ "wusel-match",
+ "wusel-mind",
+ "wusel-ui",
+]
+
+[[package]]
 name = "wusel-net"
 version = "0.3.0"
 dependencies = [

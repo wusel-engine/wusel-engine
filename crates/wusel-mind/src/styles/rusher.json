@@ -1,0 +1,13 @@
+{
+  "games": ["s4"],
+  "character": { "attack": 100, "defence": 10, "expansion": 40, "economy": 15, "risk": 90, "patience": 5, "magic": 20 },
+  "plan": [
+    { "key": 1, "name": "Weapons at once", "minutes": 14, "want": [
+      { "what": "woodcutter", "count": 3 }, { "what": "sawmill", "count": 1 }, { "what": "stonecutter", "count": 2 }, { "what": "coal-mine", "count": 1 }, { "what": "iron-mine", "count": 1 }, { "what": "iron-smelter", "count": 1 }, { "what": "weaponsmith", "count": 1 }, { "what": "barracks", "count": 1 } ] },
+    { "key": 2, "name": "Never stop", "want": [ { "what": "weaponsmith", "count": 2 }, { "what": "coal-mine", "count": 3 }, { "what": "iron-mine", "count": 2 }, { "what": "home", "count": 1 } ] }
+  ],
+  "rules": [
+    { "name": "First wave", "when": [ { "ask": "time", "is": "min", "than": 6 }, { "ask": "soldiers", "is": "min", "than": 14 } ], "then": [ { "do": "attack", "of": "nearest", "n": 100 } ], "pause": 2 },
+    { "name": "Look for them", "when": [ { "ask": "time", "is": "min", "than": 4 } ], "then": [ { "do": "expand", "n": 1 } ], "pause": 4, "times": 4 }
+  ]
+}
