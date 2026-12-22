@@ -563,6 +563,7 @@ ai-with-level = {$name} ({$level})
 ai-level-easy = 简单
 ai-level-normal = 普通
 ai-level-hard = 困难
+ai-cheats = 作弊
 tribe-romans = 罗马人
 tribe-vikings = 维京人
 tribe-mayans = 玛雅人

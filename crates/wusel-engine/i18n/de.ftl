@@ -563,6 +563,7 @@ ai-with-level = {$name} ({$level})
 ai-level-easy = leicht
 ai-level-normal = mittel
 ai-level-hard = schwer
+ai-cheats = schummelt
 tribe-romans = Römer
 tribe-vikings = Wikinger
 tribe-mayans = Maya
