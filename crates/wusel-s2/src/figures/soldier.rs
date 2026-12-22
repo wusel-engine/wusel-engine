@@ -11,7 +11,7 @@
 //!
 //! | Task | File |
 //! |---|---|
-//! | [`Task::Attack`] | [`attacker`](super::attacker) |
+//! | [`Task::Attack`] | [`attacker`](super::attacker), across the sea [`sea_attacker`](super::sea_attacker) |
 //! | [`Task::Defend`]: fights at the flag of his own building | [`defender`](super::defender) |
 //! | [`Task::Help`]: meets attackers in the open, also those of other buildings | [`defender`](super::defender) |
 //!
@@ -51,6 +51,8 @@ pub enum Act {
     /// Has no home and no goal any more; he wanders about.
     Lost,
     WalkingHome,
+    /// From a harbour home like other people, by road and by ship; he does not fight.
+    TravelsHome,
     /// On the way to a place for a fight in the open.
     MeetEnemy,
     /// He is there and stands until the enemy comes.
@@ -71,6 +73,15 @@ pub enum Act {
     /// To the flag, where a defender waits.
     ToDefender,
     FightingDefender,
+
+    // Attackers from across the sea
+    ToHarbor,
+    /// Waits for a ship.
+    InHarbor,
+    /// Has not been ashore yet.
+    Aboard,
+    /// Goes back to the ship.
+    ToShip,
 
     // Defenders
     DefenderToFlag,
@@ -316,9 +327,12 @@ impl State {
         let Some(home) = self.soldier_mut(id).home.take() else { return };
         if self.soldier(id).mission.is_none() {
             self.soldier_does_not_come(home, id);
-        } else {
-            self.fighter_lost(home, id);
+            return;
         }
+        if self.act(id) == Act::TravelsHome {
+            self.set_act(id, Act::Lost);
+        }
+        self.fighter_lost(home, id);
     }
 
     /// Called by [`State::destroy`].
@@ -598,9 +612,14 @@ impl State {
     pub(crate) fn soldier_lost(&mut self, id: ObjId) {
         match self.mission_mut(id).task {
             Task::Defend { .. } => self.defender_lost(id),
-            _ => {
+            Task::Help { .. } => {
                 self.soldier_abrogate(id);
                 self.inform_targets(id);
+            }
+            Task::Attack(_) => {
+                self.soldier_abrogate(id);
+                self.inform_targets(id);
+                self.ship_not_needed(id);
             }
         }
     }

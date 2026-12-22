@@ -390,7 +390,7 @@ impl State {
             }
         }
         let Some(mission) = &soldier.mission else { return };
-        if mission.act != Act::Lost && phase != Phase::Job {
+        if !matches!(mission.act, Act::Lost | Act::TravelsHome) && phase != Phase::Job {
             fault(format!("wanders about, but does {:?}", mission.act));
         }
         if let Some(enemy) = mission.enemy

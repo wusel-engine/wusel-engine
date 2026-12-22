@@ -10,7 +10,7 @@
 //! |---|---|
 //! | here | one ship: its states and voyages |
 //! | [`fleet`] | the ships of a player: which one goes to which harbour, and ways over the sea |
-//! | [`sea_attack`] | soldiers aboard (the calls for part 2b) |
+//! | [`sea_attack`] | attacks across the sea |
 //! | [`names`] | what they are called |
 //!
 //! A ship is always on a node of its sea and sails between the *coasts* of harbour places

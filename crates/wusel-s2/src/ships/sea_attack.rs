@@ -4,31 +4,26 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
 
-//! Soldiers who attack across the sea, as far as harbours and ships deal with them. What
-//! the soldiers do themselves belongs to part 2b, so this is a seam with two sides.
+//! Attacks across the sea. The soldiers come from military buildings near a harbour of the
+//! attacker, walk there, wait for a ship, and are put ashore at a harbour place near the
+//! building they attack. The ship waits for all of them.
 //!
-//! **What part 2b calls**, in the order of an attack:
+//! What a soldier does is in [`sea_attacker`](crate::figures::sea_attacker), here is
 //!
-//! 1. [`State::landing_places`] and [`State::sea_attack_sources`]: which military buildings
-//!    can send soldiers, and through which harbour. Then the soldiers are chosen (by rank,
-//!    armour, distance of the harbour, id) and walk to that harbour.
-//! 2. [`State::attacker_waits_for_ship`] when one has gone into the harbour. The harbour
-//!    calls a ship, the ship does the rest until it puts him ashore.
-//!    [`State::attacker_leaves_ship_queue`] when he does not want to go any more,
-//!    [`State::defender_from_ship_queue`] when the harbour itself is attacked.
-//! 3. [`State::attacker_comes_aboard`] when he is back at the ship (its position), or
-//!    [`State::attacker_stays_ashore`] when he is dead or has taken the building. The ship
-//!    waits until one of the two was called for everybody.
-//!
-//! **What the ship calls**: the functions at the end of this file, whose names begin with
-//! `soldier_`. They only do what is needed to keep the match consistent until part 2b
-//! fills them in.
+//! 1. who can go, and through which harbour: [`State::landing_places`],
+//!    [`State::sea_attack_sources`], [`State::sea_attackers_for`], and the order itself,
+//! 2. the queue in the harbour. Its soldiers defend the harbour if nobody else is left,
+//! 3. the voyage. The ship counts who is ashore: [`State::attacker_comes_aboard`] or
+//!    [`State::attacker_stays_ashore`] is called once for everybody.
 
 use super::{Ship, ShipState};
 use crate::State;
 use crate::arena::ObjId;
+use crate::commands::Refused;
 use crate::geometry::{Dir, Pt};
+use crate::path::Finder;
 use crate::settings::SeaAttack;
+use std::cmp::Reverse;
 
 /// So far from a harbour place buildings can be attacked by sea.
 pub const LANDING_DISTANCE: u32 = 15;
@@ -58,11 +53,18 @@ pub struct Source {
     pub distance: u32,
 }
 
+/// Somebody who could take part.
+struct Candidate {
+    soldier: ObjId,
+    harbor: ObjId,
+    distance: u32,
+}
+
 impl State {
     /// The places from which a player can attack the building at `target` by sea. With the
     /// option `sea_attack` at [`SeaAttack::HarborsBlock`] nobody lands where an enemy harbour
     /// stands, unless it is the target.
-    pub fn landing_places(&mut self, attacker: u8, target: Pt) -> Landing {
+    pub fn landing_places(&self, finder: &mut Finder, attacker: u8, target: Pt) -> Landing {
         let size = self.world.size();
         let flag = size.neighbour(target, Dir::SE);
         let mut landing = Landing::default();
@@ -82,7 +84,8 @@ impl State {
             // Every sea is at one direction of a place only.
             for sea in self.world.seas.harbors[place].seas {
                 let Some(coast) = self.world.seas.coast(size, place, sea) else { continue };
-                if flag == coast || self.way_on_foot(flag, coast, LANDING_DISTANCE, false).is_some() {
+                let mut way = || finder.free.on_foot(self, flag, coast, LANDING_DISTANCE, false);
+                if flag == coast || way().is_some() {
                     usable = true;
                     if !landing.seas.contains(&sea) {
                         landing.seas.push(sea);
@@ -97,10 +100,10 @@ impl State {
     }
 
     /// The player's military buildings that can take part, each with its best harbour.
-    pub fn sea_attack_sources(&mut self, player: u8, landing: &Landing) -> Vec<Source> {
+    pub fn sea_attack_sources(&self, finder: &mut Finder, player: u8, landing: &Landing) -> Vec<Source> {
         let size = self.world.size();
         let mut sources: Vec<Source> = Vec::new();
-        for harbor in self.player(player).harbors.clone() {
+        for &harbor in &self.player(player).harbors {
             let Some(place) = self.harbor_place(harbor) else { continue };
             if !landing.seas.iter().any(|&sea| self.world.seas.lies_at(place, sea)) {
                 continue;
@@ -113,7 +116,7 @@ impl State {
                 if !self.building(building).typ.is_military()
                     || self.node(building).player != player
                     || size.distance(from, pos) > SOURCE_DISTANCE
-                    || self.way_on_foot(from, pos, SOURCE_WAY, false).is_none()
+                    || finder.free.on_foot(self, from, pos, SOURCE_WAY, false).is_none()
                 {
                     continue;
                 }
@@ -126,6 +129,54 @@ impl State {
             }
         }
         sources
+    }
+
+    /// How many soldiers a player can send across the sea against a building.
+    pub fn sea_attackers_for(&self, finder: &mut Finder, player: u8, at: Pt) -> u32 {
+        match self.building_at(at) {
+            Some(goal) if self.is_attackable(goal, player) => self.sea_attackers(finder, player, goal).len() as u32,
+            _ => 0,
+        }
+    }
+
+    fn sea_attackers(&self, finder: &mut Finder, player: u8, goal: ObjId) -> Vec<Candidate> {
+        if self.settings.options.sea_attack == SeaAttack::Off {
+            return Vec::new();
+        }
+        let landing = self.landing_places(finder, player, self.pos(goal));
+        let mut candidates = Vec::new();
+        for Source { building, harbor, distance } in self.sea_attack_sources(finder, player, &landing) {
+            // The way counts only as far as the harbour. The best soldiers go, also when weak
+            // ones are asked for.
+            let count = self.soldiers_for_attack(finder, building, self.pos(harbor)) as usize;
+            let troops = self.military(building).troops.iter().rev().take(count);
+            candidates.extend(troops.map(|&soldier| Candidate { soldier, harbor, distance }));
+        }
+        candidates
+    }
+
+    pub(crate) fn attack_by_sea(&mut self, player: u8, at: Pt, count: u32, strong: bool) -> Result<(), Refused> {
+        let goal = self.building_at(at).ok_or(Refused::NothingThere)?;
+        if self.settings.options.sea_attack == SeaAttack::Off || !self.is_attackable(goal, player) {
+            return Err(Refused::Forbidden);
+        }
+        let mut finder = std::mem::take(&mut self.finder);
+        let mut candidates = self.sea_attackers(&mut finder, player, goal);
+        self.finder = finder;
+        if candidates.is_empty() {
+            return Err(Refused::NobodyFree);
+        }
+        candidates.sort_by_key(|c| {
+            let strength = (self.soldier_rank(c.soldier), self.fig(c.soldier).armored);
+            let (best, worst) = if strong { (Some(Reverse(strength)), None) } else { (None, Some(strength)) };
+            (best, worst, c.distance, c.soldier)
+        });
+        for Candidate { soldier, harbor, .. } in candidates.into_iter().take(count as usize) {
+            if let Some(home) = self.soldier(soldier).home {
+                self.send_attacker(home, soldier, goal, Some(self.pos(harbor)));
+            }
+        }
+        Ok(())
     }
 
     /// Between two harbour places over the best sea.
@@ -180,7 +231,7 @@ impl State {
         let under_way = matches!(state, ShipState::AttackLoading | ShipState::AttackSailing);
         if under_way && ship.home.is_some() && ship.goal != ship.home {
             for soldier in soldiers {
-                self.soldier_sails_home(soldier, id);
+                self.soldier_sails_home(soldier);
             }
             let Ship { goal, home, .. } = self.ship_mut(id);
             *goal = *home;
@@ -202,11 +253,9 @@ impl State {
         }
         self.unload_somewhere(id, ShipState::AttackReturning);
     }
-}
 
-/// For part 2b, see the top of the file.
-#[allow(dead_code)]
-impl State {
+    // In the harbour
+
     /// A soldier has come into the harbour to attack the building at `target`. He is off the
     /// map and has left the stock. Returns whether there is a place to land; if not, the
     /// caller lets the harbour take him in.
@@ -249,6 +298,8 @@ impl State {
         if queue.is_empty() { None } else { Some(queue.remove(0).0) }
     }
 
+    // Those who have been ashore
+
     /// A soldier is back from the attack; he is off the map already.
     pub(crate) fn attacker_comes_aboard(&mut self, ship: ObjId, soldier: ObjId) {
         self.fig_mut(soldier).on_ship = true;
@@ -276,38 +327,5 @@ impl State {
         data.state = ShipState::AttackReturning;
         self.plot_course(ship);
         self.sail(ship);
-    }
-}
-
-/// What the ship tells the soldiers. **Part 2b fills this in.**
-impl State {
-    /// He goes aboard and is not on the map any more. His goal should know that he comes
-    /// by ship.
-    fn soldier_embarks(&mut self, id: ObjId) {
-        self.fig_mut(id).on_ship = true;
-    }
-
-    /// He stands on the coast next to the ship and begins his attack. The ship is where he
-    /// has to come back to.
-    fn soldier_lands(&mut self, id: ObjId, _ship: ObjId) {
-        self.start_wandering(id, None);
-        self.start_walking(id, Dir::SE);
-    }
-
-    /// Has he been ashore?
-    fn soldier_has_attacked(&self, _id: ObjId) -> bool {
-        false
-    }
-
-    /// The ship takes him back to his harbour, from where he walks home.
-    fn soldier_sails_home(&mut self, id: ObjId, _ship: ObjId) {
-        self.soldier_gives_up(id);
-    }
-
-    /// The attack is over before it began and he has no home any more: his goal and his old
-    /// home are told, and the next harbour takes him in.
-    pub(crate) fn soldier_gives_up(&mut self, id: ObjId) {
-        self.abrogate(id);
-        self.fig_mut(id).goal = None;
     }
 }

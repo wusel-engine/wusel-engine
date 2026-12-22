@@ -691,7 +691,7 @@ fn carriers_at_a_building_that_is_taken() {
     war.until(40, |s| !s.building(goal).door_is_open());
 }
 
-fn surfaces(state: &mut State, p: Pt, below: Option<Surface>, lower_right: Option<Surface>) {
+pub(super) fn surfaces(state: &mut State, p: Pt, below: Option<Surface>, lower_right: Option<Surface>) {
     let Land::S2(land) = &mut state.world.land;
     let old = [land.below(p), land.lower_right(p)];
     land.set_surfaces(p, below.unwrap_or(old[0]), lower_right.unwrap_or(old[1]));

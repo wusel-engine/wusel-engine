@@ -9,7 +9,6 @@
 //!
 //! A command that cannot be carried out (any more) changes nothing and answers with
 //! [`Refused`]. The values come from the network and are checked here.
-//!
 
 use crate::State;
 use crate::arena::ObjId;
@@ -56,8 +55,6 @@ pub enum Refused {
     Value,
     #[error("nobody can come")]
     NobodyFree,
-    #[error("this part of the game does not exist yet")]
-    NotYet,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,17 +87,6 @@ pub enum Command {
     AllPeople { at: Pt, orders: Vec<Orders> },
     /// Soldiers who stay in a warehouse to defend it.
     Reserve { at: Pt, rank: u8, count: u32 },
-
-    // Players
-    OfferPact { to: u8, kind: PactKind, frames: Option<u32> },
-    AcceptPact { by: u8, kind: PactKind, id: u32 },
-    CancelPact { with: u8, kind: PactKind },
-    ShowAllies { at: Pt },
-    Surrender,
-    /// Burns down everything the player has.
-    DestroyAll,
-
-    // Production
     /// Ships or boats.
     ShipyardMode { at: Pt, ships: bool },
     /// What a temple makes from wine and food (option `wine`).
@@ -110,19 +96,28 @@ pub enum Command {
     /// In the order of [`MILITARY_SCALE`].
     Military { values: [u8; MILITARY_SCALE.len()] },
     Attack { at: Pt, soldiers: u32, strong: bool },
+    /// The same with ships (option `sea_attack`).
+    SeaAttack { at: Pt, soldiers: u32, strong: bool },
     CoinsAllowed { at: Pt, on: bool },
     ArmorAllowed { at: Pt, on: bool },
     TroopLimit { at: Pt, rank: u8, count: u32 },
 
     // The sea and trade
-    /// Not there yet, see [`sea_attack`](crate::ships::sea_attack).
-    SeaAttack { at: Pt, soldiers: u32, strong: bool },
     Expedition { harbor: Pt, start: bool },
     Exploration { harbor: Pt, start: bool },
     /// For a waiting expedition: `ship` counts the player's ships.
     Ship { ship: u32, order: ShipOrder },
     /// Goods or people for an ally's warehouse (option `trade`).
     Trade { to: Pt, item: Item, count: u32 },
+
+    // Players
+    OfferPact { to: u8, kind: PactKind, frames: Option<u32> },
+    AcceptPact { by: u8, kind: PactKind, id: u32 },
+    CancelPact { with: u8, kind: PactKind },
+    ShowAllies { at: Pt },
+    Surrender,
+    /// Burns down everything the player has.
+    DestroyAll,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -270,10 +265,12 @@ impl State {
                 self.refresh_defenders(player);
                 Ok(())
             }
-            C::Attack { .. } | C::CoinsAllowed { .. } | C::ArmorAllowed { .. } | C::TroopLimit { .. } => {
-                self.military_command(player, command)
-            }
-            C::SeaAttack { .. } | C::Expedition { .. } | C::Exploration { .. } | C::Ship { .. } | C::Trade { .. } => {
+            C::Attack { .. }
+            | C::SeaAttack { .. }
+            | C::CoinsAllowed { .. }
+            | C::ArmorAllowed { .. }
+            | C::TroopLimit { .. } => self.military_command(player, command),
+            C::Expedition { .. } | C::Exploration { .. } | C::Ship { .. } | C::Trade { .. } => {
                 self.sea_command(player, command)
             }
         }

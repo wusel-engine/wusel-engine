@@ -48,6 +48,7 @@
 //! | [`fights`], [`catapults`] | `noFighting`; `nofCatapultMan`, `CatapultStone` |
 //! | [`buildings`] | `buildings/` |
 //! | [`buildings::military`], [`buildings::siege`] | `nobMilitary`; `nobBaseMilitary`, `GameWorld::Attack` |
+//! | [`ships::sea_attack`], [`figures::sea_attacker`] | `GameWorld::AttackViaSea`; what `nofAttacker` does for it |
 //! | [`ships`], [`buildings::harbor`] | `noShip`, `nobHarborBuilding`, the ships of `GamePlayer` |
 //! | [`trade`] | `nofTradeLeader`, `nofTradeDonkey`, `TradeRoute` |
 //! | [`appearance`] | what the `Draw` functions find out about people and buildings |
@@ -56,12 +57,6 @@
 //! Objects refer to each other by [`ObjId`]. What an object does is a set of functions of
 //! [`State`], because nearly everything touches something else. An object's events come to
 //! [`State::handle_event`]; at its end [`State::destroy`] tells everybody who has to know.
-//!
-//! # What is not here yet
-//!
-//! Functions with an empty body (or [`Refused::NotYet`](commands::Refused::NotYet)) mark the
-//! places, their files say what belongs there:
-//!
 //!
 //! # Differences
 //!

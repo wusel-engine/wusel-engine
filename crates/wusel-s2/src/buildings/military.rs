@@ -501,9 +501,11 @@ impl State {
         Some(helper)
     }
 
-    fn send_attacker(&mut self, id: ObjId, soldier: ObjId, goal: ObjId) {
-        let attack = Attack::new(goal, self.players.len());
-        let attacker = self.troop_on_mission(id, soldier, Act::ToGoal, Task::Attack(attack));
+    /// `harbor`: where he goes to cross the sea.
+    pub(crate) fn send_attacker(&mut self, id: ObjId, soldier: ObjId, goal: ObjId, harbor: Option<Pt>) {
+        let attack = Attack::new(goal, self.players.len(), harbor);
+        let act = if harbor.is_some() { Act::ToHarbor } else { Act::ToGoal };
+        let attacker = self.troop_on_mission(id, soldier, act, Task::Attack(attack));
         self.building_mut(goal).garrison.attackers.push(attacker);
         self.building_mut(id).garrison.on_mission.push(attacker);
         self.leave_building(id, attacker);
@@ -563,7 +565,7 @@ impl State {
         }
         for (soldier, ..) in candidates.into_iter().take(count as usize) {
             if let Some(home) = self.soldier(soldier).home {
-                self.send_attacker(home, soldier, goal);
+                self.send_attacker(home, soldier, goal, None);
             }
         }
         Ok(())
@@ -1010,6 +1012,7 @@ impl State {
         };
         match *command {
             Command::Attack { at, soldiers, strong } => self.attack(player, at, soldiers, strong)?,
+            Command::SeaAttack { at, soldiers, strong } => self.attack_by_sea(player, at, soldiers, strong)?,
             Command::CoinsAllowed { at, on } => {
                 let id = own(self, at)?;
                 if std::mem::replace(&mut self.military_mut(id).coins_allowed, on) != on {

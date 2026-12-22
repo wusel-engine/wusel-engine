@@ -24,11 +24,10 @@ use super::*;
 use crate::buildings::warehouse::{self, Item, Orders};
 use crate::commands::ShipOrder;
 use crate::data::{Good, HQ_RADIUS, Job, Quality};
-use crate::figures::{Phase, Role};
 use crate::notes::{Message, Note};
 use crate::object::Kind;
 use crate::seas::ShipDir;
-use crate::settings::{Exploration, Options, SeaAttack, StartWares};
+use crate::settings::{Exploration, Options, StartWares};
 use crate::ships::{Ship, ShipState};
 use crate::visibility::{Fog, Memory};
 use crate::wares::{Next, WareState};
@@ -78,7 +77,7 @@ fn settle(state: &mut State, harbors: &[Pt], hqs: &[Pt]) {
 }
 
 /// A square of land with water around and inside, up to four headquarters without goods.
-fn ring(w: u16, h: u16, players: usize) -> State {
+pub(super) fn ring(w: u16, h: u16, players: usize) -> State {
     let mut state = water(w, h, players);
     let (offset, land) = if w.min(h) < 3 * 15 + 2 * 7 { (3, 7) } else { (7, 15) };
     for p in state.world.size().points() {
@@ -106,7 +105,7 @@ fn ring(w: u16, h: u16, players: usize) -> State {
 }
 
 /// One island for each player.
-fn islands(players: usize) -> State {
+pub(super) fn islands(players: usize) -> State {
     let (w, h) = if players == 1 { (20, 22) } else { (40, 42) };
     let mut state = water(w, h, players);
     let hqs: Vec<Pt> = [Pt::new(10, 10), Pt::new(10 + w / 2, 10 + h / 2)].into_iter().take(players).collect();
@@ -127,7 +126,7 @@ fn islands(players: usize) -> State {
 }
 
 /// Harbour places are counted from 1 in these tests.
-fn place(state: &State, number: usize) -> Pt {
+pub(super) fn place(state: &State, number: usize) -> Pt {
     state.world.seas.harbors[number - 1].pos
 }
 
@@ -209,7 +208,7 @@ fn ally(state: &mut State) {
     state.start_pacts();
 }
 
-fn far(state: &State, a: Pt, b: Pt) -> u32 {
+pub(super) fn far(state: &State, a: Pt, b: Pt) -> u32 {
     state.world.size().distance(a, b)
 }
 
@@ -1013,179 +1012,4 @@ fn nothing_is_lost_from_the_books() {
             run(&mut state, 700);
         }
     }
-}
-
-// Soldiers. They have no will of their own yet, so the test tells the ship what they do.
-
-fn soldiers_at_harbor(state: &mut State, harbor: ObjId, count: usize) -> Vec<ObjId> {
-    let (at, player) = (state.pos(harbor), state.node(harbor).player);
-    let soldiers = (0..count).map(|_| state.new_figure(Job::Private, at, player, None, Role::Passive));
-    let soldiers: Vec<ObjId> = soldiers.collect();
-    state.player_mut(player).change_people(Job::Private, count as i32);
-    soldiers
-}
-
-/// An attack of three from the first island to the headquarters on the second.
-fn sea_attack() -> (State, ObjId, Vec<ObjId>) {
-    let mut state = islands(2);
-    state.settings.options.sea_attack = SeaAttack::Free;
-    let harbor = build_harbor(&mut state, 3);
-    let at = Pt::new(10, 6);
-    let barracks = put(&mut state, 0, BuildingType::Barracks, at);
-    if !state.world.military_near(at, 3).contains(&barracks) {
-        state.world.add_military(at, barracks);
-    }
-    let target = state.players[1].hq.unwrap();
-    let landing = state.landing_places(0, target);
-    assert_eq!((&landing.places[..], &landing.seas[..]), (&[4, 5, 6, 7][..], &[1][..]));
-    let sources = state.sea_attack_sources(0, &landing);
-    assert_eq!(sources.iter().map(|s| (s.building, s.harbor)).collect::<Vec<_>>(), [(barracks, harbor)]);
-    let soldiers = soldiers_at_harbor(&mut state, harbor, 3);
-    for &soldier in &soldiers {
-        assert!(state.attacker_waits_for_ship(harbor, soldier, target));
-    }
-    assert!(state.check().is_empty(), "{:?}", state.check());
-    assert_eq!((state.ships_needed(harbor), state.need_for_ship(harbor, 0)), (1, 30));
-    let water = coast_of(&state, 1);
-    state.launch_ship(0, water).unwrap();
-    (state, harbor, soldiers)
-}
-
-fn coast_of(state: &State, number: usize) -> Pt {
-    state.world.seas.coast(state.world.size(), number - 1, 1).unwrap()
-}
-
-/// He stands still where he is, off the map.
-fn at_the_ship(state: &mut State, soldier: ObjId) {
-    state.stop_walk_timer(soldier);
-    let p = state.pos(soldier);
-    state.world.remove_figure(p, soldier);
-    state.fig_mut(soldier).phase = Phase::Job;
-    state.fig_mut(soldier).walk = Default::default();
-}
-
-#[test]
-fn soldiers_cross_the_sea() {
-    let (mut state, harbor, soldiers) = sea_attack();
-    let ship = state.players[0].ships[0];
-    run_until(&mut state, 400, |s| the_ship(s).state == ShipState::AttackLoading);
-    assert_eq!(the_ship(&state).figures, soldiers);
-    run_until(&mut state, 200, |s| the_ship(s).state == ShipState::AttackSailing);
-    run_until(&mut state, 1000, |s| the_ship(s).state == ShipState::AttackWaiting);
-    let goal = voyage(&state).1.unwrap();
-    assert!((5..=8).contains(&goal) && ship_at(&state) == coast(&state, goal));
-    assert_eq!(the_ship(&state).ashore, 3);
-    // One after the other.
-    let first = run_until(&mut state, 30, |s| the_ship(s).figures.len() == 2);
-    let second = run_until(&mut state, 40, |s| the_ship(s).figures.len() == 1);
-    assert_eq!((first, second), (15, 30));
-    // The first is dead before the last has left the ship.
-    let gone = soldiers[0];
-    at_the_ship(&mut state, gone);
-    state.player_mut(0).change_people(Job::Private, -1);
-    state.destroy(gone);
-    state.attacker_stays_ashore(ship);
-    run_until(&mut state, 40, |s| the_ship(s).figures.is_empty());
-    assert_eq!((the_ship(&state).state, the_ship(&state).ashore), (ShipState::AttackWaiting, 2));
-    for &soldier in &soldiers[1..] {
-        assert!(!the_ship(&state).walk.moving);
-        at_the_ship(&mut state, soldier);
-        state.attacker_comes_aboard(ship, soldier);
-    }
-    assert_eq!(the_ship(&state).state, ShipState::AttackReturning);
-    assert_eq!(voyage(&state).1, Some(3));
-    run_until(&mut state, 1000, |s| the_ship(s).state == ShipState::AttackUnloading);
-    let before = state.warehouse(harbor).people(Job::Private) + state.warehouse(harbor).reserve[0];
-    run_until(&mut state, 200, idles);
-    let after = state.warehouse(harbor).people(Job::Private) + state.warehouse(harbor).reserve[0];
-    assert_eq!(after, before + 2);
-    assert!(soldiers.iter().all(|&s| !state.exists(s)));
-}
-
-/// The harbour of the attackers is destroyed at every stage of the attack.
-#[test]
-fn an_attack_loses_its_harbor() {
-    let stages = [
-        ShipState::ToHarbor,
-        ShipState::AttackLoading,
-        ShipState::AttackSailing,
-        ShipState::AttackWaiting,
-        ShipState::AttackReturning,
-        ShipState::AttackUnloading,
-    ];
-    for stage in stages {
-        for other_harbor in [false, true] {
-            let (mut state, harbor, soldiers) = sea_attack();
-            if other_harbor {
-                build_harbor(&mut state, 1);
-            }
-            // Everybody comes back as soon as the last one is ashore.
-            let ship = state.players[0].ships[0];
-            let go_on = |state: &mut State, until: &dyn Fn(&State) -> bool| {
-                for _ in 0..3000 {
-                    if until(state) {
-                        return;
-                    }
-                    if the_ship(state).state == ShipState::AttackWaiting && the_ship(state).figures.is_empty() {
-                        for &soldier in &soldiers {
-                            at_the_ship(state, soldier);
-                            state.attacker_comes_aboard(ship, soldier);
-                        }
-                    } else {
-                        run(state, 1);
-                    }
-                }
-                panic!("{stage:?}, {other_harbor}: the ship hangs in {:?}", the_ship(state).state);
-            };
-            go_on(&mut state, &|s| the_ship(s).state == stage);
-            let at = state.pos(harbor);
-            state.destroy_at(at);
-            let faults = state.check();
-            assert!(faults.is_empty(), "{stage:?}: {faults:#?}");
-            go_on(&mut state, &|s| idles(s) || the_ship(s).lost);
-            // Only who was still in the harbour, or has another one, is not lost at sea.
-            assert_eq!(the_ship(&state).lost, stage != ShipState::ToHarbor && !other_harbor, "{stage:?}");
-            if the_ship(&state).lost {
-                assert_eq!(the_ship(&state).figures, soldiers);
-                build_harbor(&mut state, 2);
-                go_on(&mut state, &idles);
-            }
-            let people = state.players[0].stock.people[Job::Private];
-            run(&mut state, 200);
-            assert!(people == 3 || stage == ShipState::ToHarbor, "{stage:?}: {people} soldiers");
-        }
-    }
-}
-
-#[test]
-fn soldiers_leave_the_queue_for_a_ship() {
-    let (mut state, harbor, soldiers) = sea_attack();
-    assert!(state.attacker_leaves_ship_queue(harbor, soldiers[1]));
-    assert!(!state.attacker_leaves_ship_queue(harbor, soldiers[1]));
-    state.warehouse_takes_figure(harbor, soldiers[1], false);
-    assert_eq!(state.defender_from_ship_queue(harbor), Some(soldiers[0]));
-    state.warehouse_takes_figure(harbor, soldiers[0], false);
-    run(&mut state, 1);
-    assert_eq!(state.harbor(harbor).soldiers.len(), 1);
-    // Nobody left when the ship comes: it stays idle.
-    assert_eq!(state.defender_from_ship_queue(harbor), Some(soldiers[2]));
-    state.warehouse_takes_figure(harbor, soldiers[2], false);
-    assert_eq!(state.defender_from_ship_queue(harbor), None);
-    run_until(&mut state, 400, idles);
-    run(&mut state, 100);
-    assert!(idles(&state));
-}
-
-/// With the stricter option nobody lands where an enemy harbour stands.
-#[test]
-fn harbors_block_a_landing() {
-    let (mut state, ..) = sea_attack();
-    let target = state.players[1].hq.unwrap();
-    let at = place(&state, 5);
-    put(&mut state, 1, BuildingType::HarborBuilding, at);
-    assert_eq!(state.landing_places(0, target).places, [4, 5, 6, 7]);
-    state.settings.options.sea_attack = SeaAttack::HarborsBlock;
-    assert_eq!(state.landing_places(0, target).places, [5, 6, 7]);
-    // But the harbour itself can be attacked.
-    assert!(state.landing_places(0, at).places.contains(&4));
 }

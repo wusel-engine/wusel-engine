@@ -84,7 +84,7 @@ pub struct Harbor {
     pub wares: Vec<ObjId>,
     /// People who wait, with the harbour they go to.
     pub people: Vec<(ObjId, Pt)>,
-    /// Soldiers for an attack, with the harbour place where they land (part 2b).
+    /// Soldiers for an attack, with the harbour place where they land.
     pub soldiers: Vec<(ObjId, Pt)>,
 }
 
@@ -131,7 +131,7 @@ impl State {
 
     // Orders of the player
 
-    /// Expeditions, ships, attacks over sea and trade.
+    /// Expeditions, ships and trade.
     pub(crate) fn sea_command(&mut self, player: u8, command: &Command) -> Result<(), Refused> {
         match *command {
             Command::Expedition { harbor, start } => {
@@ -171,8 +171,7 @@ impl State {
                 }
             }
             Command::Trade { to, item, count } => self.trade(player, to, item, count),
-            // The soldiers are in part 2b, the ships are ready for them.
-            _ => Err(Refused::NotYet),
+            _ => Err(Refused::NothingThere),
         }
     }
 

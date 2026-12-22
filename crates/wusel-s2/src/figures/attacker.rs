@@ -7,17 +7,8 @@
 //! Attackers: they walk to a building, wait around it for their turn, fight the defenders
 //! at its flag one after the other and move in when nobody is left.
 //!
-//! # By sea
-//!
-//! Attacks across the sea need ships and are not there yet. An attacker who comes by ship
-//! differs in three places, which are the hooks for it:
-//!
-//! * He walks to a harbour first and waits there until a ship takes him: more variants of
-//!   [`Act`], handled in [`State::attacker_walked`]. When he is put ashore he gets
-//!   [`Act::ToGoal`] and [`State::attacker_goes_on`] does the rest.
-//! * He goes back to the ship instead of walking home: in `gives_up_attack`.
-//! * The ship has to know when he does not come back: wherever [`State::ship_not_needed`]
-//!   is called.
+//! Those who come across the sea do more before and after that, see
+//! [`sea_attacker`](super::sea_attacker).
 
 use super::soldier::{Act, BLOCK, Task};
 use crate::State;
@@ -45,10 +36,14 @@ pub struct Attack {
     pub(crate) radius: u32,
     /// Runs until he stops the traffic at the flag.
     pub(super) blocking: Option<Timer>,
+    /// By sea: where the harbour is from which he starts.
+    pub(crate) harbor: Option<Pt>,
+    /// By sea: the ship that has put him ashore and waits for him.
+    pub ship: Option<ObjId>,
 }
 
 impl Attack {
-    pub(crate) fn new(goal: ObjId, players: usize) -> Self {
+    pub(crate) fn new(goal: ObjId, players: usize, harbor: Option<Pt>) -> Self {
         Self {
             goal: Some(goal),
             may_be_hunted: true,
@@ -56,6 +51,8 @@ impl Attack {
             hunter: None,
             radius: 0,
             blocking: None,
+            harbor,
+            ship: None,
         }
     }
 }
@@ -77,15 +74,14 @@ impl State {
         }
     }
 
-    /// Part 2c: tells the ship that brought him that he does not come back.
-    fn ship_not_needed(&mut self, _id: ObjId) {}
-
     pub(super) fn attacker_walked(&mut self, id: ObjId) {
         match self.act(id) {
             Act::ToGoal => self.attacker_goes_on(id),
             Act::ToDefender => self.to_defender(id),
             Act::CapturingFirst => self.capturing_first(id),
             Act::CapturingNext => self.capturing_next(id),
+            Act::ToHarbor => self.attacker_to_harbor(id),
+            Act::ToShip => self.attacker_to_ship(id),
             _ => self.soldier_on_the_way(id),
         }
     }
@@ -145,9 +141,14 @@ impl State {
         }
     }
 
-    fn gives_up_attack(&mut self, id: ObjId) {
+    /// Home again, on foot or with the ship that waits for him.
+    pub(super) fn gives_up_attack(&mut self, id: ObjId) {
         self.inform_targets(id);
-        self.return_home(id);
+        if self.attack_data(id).ship.is_some() {
+            self.attacker_to_ship(id);
+        } else {
+            self.return_home(id);
+        }
     }
 
     /// Now and then a building he passes sends somebody after him.
@@ -405,6 +406,10 @@ impl State {
     pub(super) fn attacker_lost_home(&mut self, id: ObjId) {
         if self.act(id) != Act::AroundBuilding {
             self.soldier_mut(id).home = None;
+            if self.act(id) == Act::TravelsHome {
+                self.fig_mut(id).goal = None;
+                self.set_act(id, Act::Lost);
+            }
             return;
         }
         let (goal, radius) = (self.attack_data(id).goal, self.attack_data(id).radius);
@@ -434,7 +439,9 @@ impl State {
     pub(crate) fn attacker_lost_goal(&mut self, id: ObjId) {
         let act = self.act(id);
         self.attack_data_mut(id).goal = None;
-        if matches!(act, Act::WaitingForDefender | Act::AroundBuilding | Act::WaitingForFight) {
+        if act == Act::InHarbor {
+            self.attacker_leaves_harbor(id);
+        } else if matches!(act, Act::WaitingForDefender | Act::AroundBuilding | Act::WaitingForFight) {
             self.gives_up_attack(id);
         }
         if act == Act::WaitingForDefender {

@@ -18,7 +18,7 @@
 //! | [`Role::Builder`], [`Role::Planner`] | [`builder`], [`planner`]: on building sites |
 //! | [`Role::Worker`] | [`worker`] common part; [`work`] inside, [`outside`], [`hunter`] |
 //! | [`Role::FlagWorker`] | [`flag_worker`]: geologist and scout |
-//! | [`Role::Soldier`] | [`soldier`], [`attacker`], [`defender`] |
+//! | [`Role::Soldier`] | [`soldier`], [`attacker`], [`sea_attacker`], [`defender`] |
 //! | [`Role::Trader`] | [`trade`](crate::trade): caravans to the warehouses of allies |
 //!
 //! Shipwrights who build ships are in [`shipwright`].
@@ -32,6 +32,7 @@ pub mod hunter;
 pub mod outside;
 pub mod planner;
 pub mod shipwright;
+pub mod sea_attacker;
 pub mod soldier;
 pub mod warehouse_worker;
 pub mod work;

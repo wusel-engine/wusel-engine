@@ -266,11 +266,19 @@ impl State {
         }
         // Somebody on his way to a military building has to stay.
         let leaving = &self.building(id).garrison.leaving;
-        let soldier = leaving.iter().copied().find(|&s| self.is_resting_soldier(s))?;
-        self.building_mut(id).garrison.leaving.retain(|&s| s != soldier);
-        self.abrogate(soldier);
+        if let Some(soldier) = leaving.iter().copied().find(|&s| self.is_resting_soldier(s)) {
+            self.building_mut(id).garrison.leaving.retain(|&s| s != soldier);
+            self.abrogate(soldier);
+            let (rank, armored) = (self.soldier_rank(soldier), self.fig(soldier).armored);
+            let defender = self.new_fighter(id, rank, armored, Act::DefenderToFlag, task);
+            self.destroy(soldier);
+            return Some(defender);
+        }
+        // So has the first of those who wait for a ship to attack somebody else.
+        let soldier = self.defender_from_ship_queue(id)?;
         let (rank, armored) = (self.soldier_rank(soldier), self.fig(soldier).armored);
         let defender = self.new_fighter(id, rank, armored, Act::DefenderToFlag, task);
+        self.soldier_gives_up(soldier);
         self.destroy(soldier);
         Some(defender)
     }
