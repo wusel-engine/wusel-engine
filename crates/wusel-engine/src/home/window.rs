@@ -157,6 +157,7 @@ pub(crate) fn begin(r: &mut Running, zoom: f32, b: Begin) -> Result<()> {
     replay::set_trial(trial);
     if table::wanted(&session) {
         let mut t = table::Play::new(&r.gpu, r.format, session, texture_set, &title, seats)?;
+        t.mission = mission.as_ref().map(|m| (m.campaign.clone(), m.id.clone()));
         t.attach();
         r.views.clear();
         (r.table, r.scene) = (Some(t), None);
@@ -205,8 +206,8 @@ fn load(r: &mut Running, args: &Args, path: &Path) -> Result<()> {
             None => return Err(e),
         },
     };
-    let mission = r.home.as_ref().and_then(|h| mission_of(h, &saved.game));
-    if saved.game.s2().is_some_and(|g| g.mission.is_some()) || saved.game.s4().is_some_and(|g| g.script.setup.campaign) {
+    let mission = r.home.as_ref().and_then(|h| mission_of(h, &saved));
+    if saved.desk.mission.is_some() || saved.game.s2().is_some_and(|g| g.mission.is_some()) || saved.game.s4().is_some_and(|g| g.script.setup.campaign) {
         options::set_campaign(Some(settings::get().campaign_preset.min(2).into()));
     }
     begin(r, args.zoom, Begin { mission, ..self::saved(saved, path) })
@@ -232,9 +233,12 @@ fn launch(r: &mut Running, args: &Args, l: &spmenu::Launch) -> Result<()> {
 }
 
 /// Which mission a saved match is.
-fn mission_of(h: &Home, m: &Match) -> Option<Mission> {
+fn mission_of(h: &Home, saved: &savegame::Loaded) -> Option<Mission> {
+    let m = &saved.game;
     let all = || h.menu.world.campaigns.iter().flat_map(|c| c.missions.iter().map(move |m| (c, m)));
-    let (c, m) = if let Some(g) = m.s2() {
+    let (c, m) = if let Some((campaign, id)) = &saved.desk.mission {
+        all().find(|(c, m)| c.id == *campaign && m.id == *id)?
+    } else if let Some(g) = m.s2() {
         let id = g.mission.as_ref()?.id;
         all().find(|(c, m)| wusel_s2::campaign::find(&c.id, &m.id).is_some_and(|f| f.id == id))?
     } else {
@@ -258,6 +262,9 @@ fn ended(m: &Match, player: u8) -> Option<bool> {
         Some(O::Lost) => return Some(false),
         Some(O::Open) => return m.defeated(player).then_some(false),
         None => {}
+    }
+    if m.won(player) {
+        return Some(true);
     }
     if m.defeated(player) {
         return Some(false);

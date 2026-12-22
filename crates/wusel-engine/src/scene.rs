@@ -1175,7 +1175,7 @@ impl Scene {
     pub fn desk(&self) -> crate::savegame::Desk {
         let names: std::collections::BTreeMap<_, _> = self.session.player_names().into_iter().collect();
         let name = names.get(&self.player).cloned().unwrap_or_else(|| crate::platform::get().player_name());
-        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(self.player, name)], memory: Vec::new() }
+        crate::savegame::Desk { map: self.flow.info.title.clone(), people: vec![(self.player, name)], memory: Vec::new(), mission: None }
     }
 
     /// Write a savegame of a match that is played alone.

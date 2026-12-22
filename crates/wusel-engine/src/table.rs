@@ -170,6 +170,8 @@ pub struct Play {
     banner: Option<String>,
     /// Name of the map, for the replay and savegames.
     title: String,
+    /// Campaign and mission, for savegames.
+    pub mission: Option<(String, String)>,
     replay: Option<Recorder>,
     /// The tick of the next autosave.
     autosave: Option<u32>,
@@ -188,7 +190,7 @@ impl Play {
         let backdrop = Backdrop::of(format, session.running(), texture_set);
         let (title, replay, autosave) = (title.to_owned(), None, None);
         let mut play = Self {
-            session, seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, paused: false, said: 0, resyncs: 0, banner: None, title, replay,
+            session, seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, paused: false, said: 0, resyncs: 0, banner: None, title, mission: None, replay,
             autosave,
         };
         play.tell_mode();
@@ -213,7 +215,7 @@ impl Play {
 
     fn desk(&mut self) -> Desk {
         let people = self.seats.iter().filter_map(|s| Some((s.player?, s.name.clone()))).collect();
-        Desk { map: self.title.clone(), people, memory: self.table.memory() }
+        Desk { map: self.title.clone(), people, memory: self.table.memory(), mission: self.mission.clone() }
     }
 
     /// Write a savegame. That of a network game can be hosted again by

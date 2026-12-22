@@ -78,6 +78,8 @@ pub struct Desk {
     /// What the screen remembers of the people at it, by player
     /// ([`crate::table::Table::memory`]).
     pub memory: Vec<(u8, String)>,
+    /// Campaign and mission, if the match is one.
+    pub mission: Option<(String, String)>,
 }
 
 /// The beginning of a match's savegame, for lists: read without the rest, and
@@ -94,6 +96,8 @@ pub struct Head {
     pub texture_set: u32,
     /// The people who played at the screen, by player.
     pub people: Vec<(u8, String)>,
+    /// Campaign and mission, if the match is one.
+    pub mission: Option<(String, String)>,
 }
 
 impl Head {
@@ -167,7 +171,7 @@ fn save_match(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk
     let games = m.games();
     let with = games[1..].to_vec();
     let (map, people) = (desk.map.clone(), desk.people.clone());
-    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people };
+    let head = Head { game: Some(games[0]), map, seconds, with, texture_set, people, mission: desk.mission.clone() };
     let head = serde_json::to_vec(&head)?;
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(&head);
@@ -227,7 +231,8 @@ fn load_match(path: &Path, book: &Rulebook) -> Result<Loaded> {
         bincode::deserialize(&state).context("savegame is damaged")?;
     let game = Match::from_bytes(&state, book)
         .map_err(|e| anyhow::anyhow!("{e} (written by version {version})"))?;
-    Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk: Desk { map: head.map, people: head.people, memory } })
+    let desk = Desk { map: head.map, people: head.people, memory, mission: head.mission };
+    Ok(Loaded { game, crew: Crew::from_bytes(&crew), texture_set: head.texture_set, desk })
 }
 
 /// Another name for a savegame; it stays in its folder.
@@ -551,7 +556,7 @@ mod tests {
             m.step(&[]);
         }
         let people = vec![(1, "Ann".to_owned())];
-        let desk = Desk { map: "Test".into(), people: people.clone(), memory: vec![(1, "a letter\n".into())] };
+        let desk = Desk { map: "Test".into(), people: people.clone(), memory: vec![(1, "a letter\n".into())], mission: Some(("a".into(), "b".into())) };
         let path = std::env::temp_dir().join(format!("wusel-{}-test.wsave", std::process::id()));
         save_with(&path, &m, &Crew::default().to_bytes(), 0, &desk).unwrap();
         let data = std::fs::read(&path).unwrap();
@@ -562,8 +567,8 @@ mod tests {
         assert_eq!(back.game.scenery().triangles(nodes), m.scenery().triangles(nodes));
         assert_eq!(back.game.scenery().landscape(), m.scenery().landscape());
         assert_eq!(back.people(), people);
-        assert_eq!((back.game.state_hash(), back.desk), (m.state_hash(), desk));
-        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, ..Default::default() };
+        assert_eq!((back.game.state_hash(), &back.desk), (m.state_hash(), &desk));
+        let head = Head { game: Some(GameId::S2), map: "Test".into(), seconds: 10, people, mission: desk.mission, ..Default::default() };
         let (found, _, start) = head_of(&data).unwrap();
         assert_eq!(found, head);
         // cut short anywhere in the head: an error, no panic

@@ -631,6 +631,14 @@ impl Match {
         }
     }
 
+    /// The rules have made this player a winner. Only those of Settlers III do
+    /// it by themselves; Settlers II's missions and Settlers IV's scripts have
+    /// their own words for it.
+    pub fn won(&self, player: u8) -> bool {
+        let at = usize::from(player).wrapping_sub(1);
+        self.s3().is_some_and(|g| g.players.get(at).is_some_and(|p| p.won))
+    }
+
     /// Which player sits at this machine. Scripts ask for it; it is not part
     /// of the shared state and is lost with every state that is loaded.
     pub fn set_local_player(&mut self, player: u8) {

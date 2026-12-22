@@ -136,6 +136,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let seconds: f32 = first.parse()?;
                 let on = if table::wanted(&b.session) {
                     let mut t = table::Play::new(&gpu, format, b.session, b.texture_set, &b.title, b.seats)?;
+                    t.mission = b.mission.map(|m| (m.campaign, m.id));
                     let end = Instant::now() + Duration::from_secs_f32(seconds);
                     while Instant::now() < end {
                         t.frame(FRAME, size);
