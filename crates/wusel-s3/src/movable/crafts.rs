@@ -18,6 +18,7 @@ use crate::geo::Dir::*;
 use crate::geo::Pos;
 use crate::kinds::Action::Action1;
 use crate::kinds::{BuildingKind, Good};
+use crate::numbers::FORGING_STROKES;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -55,11 +56,11 @@ pub(super) fn give_up(w: &mut World<'_>, id: MovableId) {
 type Which = fn(&World<'_>, MovableId) -> Option<Good>;
 
 fn has_the(good: Which) -> Node {
-    test(move |w, id| good(w, id).is_some_and(|g| input(w, id, g).is_some_and(|p| w.has_good(p, g))))
+    test(move |w, id| good(w, id).is_some_and(|g| is_supplied(w, id, g)))
 }
 
 fn has_room_for(good: Which) -> Node {
-    test(move |w, id| good(w, id).and_then(|g| output(w, id, g)).is_some_and(|p| w.has_room(p)))
+    test(move |w, id| good(w, id).and_then(|g| output(w, id, g)).is_some_and(|p| is_open(w, id, p)))
 }
 
 fn go_to_output_of(good: Which) -> Node {
@@ -73,8 +74,10 @@ fn put_down_product(good: Which) -> Node {
         let m = me_mut(w, id);
         let (pos, player) = (m.pos, m.player as usize);
         m.carries = None;
-        if w.drop_good(pos, good) || w.drop_good_near(pos, good).is_some() {
-            w.s.players[player].statistics.produced[good.index()] += 1;
+        for _ in 0..pieces_out(w, id) {
+            if w.drop_good(pos, good) || w.drop_good_near(pos, good).is_some() {
+                w.s.players[player].statistics.produced[good.index()] += 1;
+            }
         }
     }))
 }
@@ -84,10 +87,7 @@ fn put_down_product(good: Which) -> Node {
 pub(super) fn melter() -> Node {
     let ore: Which = |w, id| Some(home(w, id)?.data().melt_input?.good);
     let metal: Which = |w, id| Some(home(w, id)?.data().melt_output?.good);
-    let time = |w: &World<'_>, id| match home(w, id).map(|b| b.kind) {
-        Some(BuildingKind::GoldMelt) => 3500,
-        _ => 5000,
-    };
+    let time = time_of(|h| h.time);
     let ready = move || vec![may_work(), has(Good::Coal), has_the(ore), has_room_for(metal)];
     let pour = || seq(vec![go_to_stand_if(|b| Some(b.data().melt_input?.stand)), crouch(hold(None))]);
     let burn = move |burns: bool| {
@@ -101,7 +101,7 @@ pub(super) fn melter() -> Node {
     let fire = seq(vec![
         busy(true),
         burn(true),
-        play_for(Action1, move |w, id| time(w, id)),
+        play_for(Action1, time),
         burn(false),
         busy(false),
     ]);
@@ -141,26 +141,28 @@ fn put_out_fire(w: &mut World<'_>, id: MovableId) {
 
 pub(super) fn smith() -> Node {
     let drop_place = |w: &World<'_>, id| home(w, id).map(|b| b.pos.plus(b.data().smith_drop));
+    // nearly half of the time the iron is in the fire
+    let melting = time_of(|h| h.time * 6 / 13);
     seq(vec![
-        sleep(1000),
+        rest(),
         wait_until(vec![
             may_work(),
             has(Good::Coal),
             has(Good::Iron),
-            test(move |w, id| drop_place(w, id).is_some_and(|p| w.has_room(p))),
+            test(move |w, id| drop_place(w, id).is_some_and(|p| is_open(w, id, p))),
             // the last, because an order is used up by it
             test(choose_product),
         ]),
         trip(vec![
             put_into_oven(Good::Coal, NorthWest),
             put_into_oven(Good::Iron, NorthEast),
-            smoke(3000),
-            sleep(3000),
-            smoke(0),
+            smoke(melting),
+            sleep_for(melting),
+            no_smoke(),
             take(Good::Iron, false),
             go_to_stand(|b| b.data().anvil),
             hold(None),
-            times(5, play(Action1, 700)),
+            times(FORGING_STROKES, play_for(Action1, time_of(|h| (h.time - h.time * 6 / 13) / FORGING_STROKES))),
             go_to(drop_place),
             look(NorthEast),
             put_down_product(|w, id| match state(w, id).craft {
@@ -203,10 +205,7 @@ pub(super) fn miner() -> Node {
         ])
     };
     seq(vec![
-        sleep_for(|w, id| {
-            let work = home(w, id).and_then(|b| b.data().mine_work.as_ref());
-            work.map_or(1000, |m| m.interval * 1000)
-        }),
+        rest(),
         wait_until(vec![
             may_work(),
             has_room_for(mined),
@@ -230,7 +229,7 @@ pub(super) fn miner() -> Node {
 
 pub(super) fn baker() -> Node {
     seq(vec![
-        sleep(1000),
+        rest(),
         wait_until(vec![may_work(), has(Good::Flour), has(Good::Water), has_room(Good::Bread)]),
         trip(vec![
             hold(None),
@@ -247,10 +246,10 @@ pub(super) fn baker() -> Node {
             go_to_stand(|b| b.data().oven),
             play(Action1, 1000),
             hold(Some(Good::Blade)),
-            smoke(4000),
-            sleep(4000),
+            smoke(time_of(|h| h.time)),
+            sleep_for(time_of(|h| h.time)),
             hold(Some(Good::Bread)),
-            smoke(0),
+            no_smoke(),
             play(Action1, 1000),
             bring_out(Good::Bread, Some(NorthWest)),
             hold(Some(Good::Blade)),
@@ -316,7 +315,7 @@ pub(super) fn pig_farmer() -> Node {
         play(Action1, 2000),
     ];
     seq(vec![
-        sleep(3000),
+        rest(),
         wait_until(vec![may_work(), select(vec![grown_pig(), place_for_a_pig()])]),
         show(),
         hold(None),
@@ -333,19 +332,19 @@ pub(super) fn donkey_farmer() -> Node {
         seq(vec![go_to_stand_if(move |b| b.data().donkey_feed.get(number).copied()), play(Action1, 900)])
     };
     seq(vec![
-        sleep(3000),
+        rest(),
         wait_until(vec![may_work(), has(Good::Crop), has(Good::Water)]),
         trip(vec![
             hold(None),
             get(Good::Crop, Some(NorthWest)),
             enter_home(),
             hold(None),
-            sleep(5000),
+            sleep_for(time_of(|h| h.time / 2)),
             show(),
             get(Good::Water, Some(NorthWest)),
             enter_home(),
             hold(Some(Good::Basket)),
-            sleep(5000),
+            sleep_for(time_of(|h| h.time / 2)),
             wait_until(vec![
                 may_work(),
                 test(|w, id| state(w, id).building.is_some_and(|b| farm::feed_donkey(w, b))),
@@ -377,14 +376,14 @@ pub(super) fn alchemist() -> Node {
         })
     };
     seq(vec![
-        sleep(3000),
+        rest(),
         wait_until(vec![may_work(), has(Good::Gems), has(Good::Sulfur)]),
         trip(vec![
             hold(None),
             put_into_oven(Good::Sulfur, SouthWest),
             put_into_oven(Good::Gems, SouthWest),
             enter_home(),
-            sleep(3000),
+            sleep_for(time_of(|h| h.time)),
             show(),
             hold(Some(Good::Chemicals)),
             go_to_stand(|b| b.data().oven),
@@ -407,17 +406,17 @@ pub(super) fn alchemist() -> Node {
     ])
 }
 
-/// Up to five pieces, each of them gold or iron; two on average.
+/// Usually up to five pieces, each of them gold or iron; two on average.
 fn make_metals(w: &mut World<'_>, id: MovableId) {
-    const MOST: u32 = 5;
+    let (most, chance) = (w.s.numbers.metals, w.s.numbers.metal_chance);
     let Some(gives) = home(w, id).map(|b| &b.data().gives) else { return };
     // something is left only when the way out was closed the last time
     let (mut gold, mut iron) = match state(w, id).craft {
         Craft::Metals { gold, iron } => (gold, iron),
         _ => (0, 0),
     };
-    for _ in 0..MOST {
-        if gives.is_empty() || !w.s.rng.chance(2, 5) {
+    for _ in 0..most {
+        if gives.is_empty() || !w.s.rng.chance(chance, 100) {
             continue;
         }
         match gives[w.s.rng.below(gives.len() as u32) as usize].good {

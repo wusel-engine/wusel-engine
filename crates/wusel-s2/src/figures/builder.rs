@@ -12,6 +12,7 @@ use crate::arena::ObjId;
 use crate::data::Job;
 use crate::geometry::Dir;
 use crate::notes::{Note, Sound};
+use crate::object::Kind;
 use serde::{Deserialize, Serialize};
 
 /// Steps of work one board or stone is good for.
@@ -19,7 +20,6 @@ pub const STEPS_PER_WARE: u8 = 8;
 
 const WALK_WAITING: u32 = 24;
 const WALK_BUILDING: u32 = 17;
-const HAMMERING: u32 = 40;
 const EVENT: u32 = 1;
 
 // Where he walks, in pixels relative to the site.
@@ -129,10 +129,10 @@ impl State {
                 let steps = builder.steps;
                 if steps > 0 {
                     builder.state = BuilderState::Hammering;
-                    let timer = self.events.add(id, HAMMERING, EVENT);
+                    let timer = self.events.add(id, self.numbers.builder_time, EVENT);
                     self.walk_mut(id).timer = Some(timer);
                     self.note(Note::Sound { at: self.pos(id), sound: Sound::Hammer });
-                } else if self.site(site).is_complete() {
+                } else if self.site(site).is_complete(&self.numbers) {
                     let builder = self.builder_mut(id);
                     builder.state = BuilderState::OnTheWay;
                     builder.site = None;
@@ -155,7 +155,11 @@ impl State {
     }
 
     fn builder_takes_ware(&mut self, id: ObjId, site: ObjId) -> bool {
-        let taken = self.site_mut(site).use_ware();
+        let numbers = &self.numbers;
+        let taken = match self.objects.get_mut(site).map(|o| &mut o.kind) {
+            Some(Kind::Site(site)) => site.use_ware(numbers),
+            _ => false,
+        };
         if taken {
             self.builder_mut(id).steps = STEPS_PER_WARE;
         }

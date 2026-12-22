@@ -19,10 +19,12 @@ use crate::fog::Fog;
 use crate::geo::Pos;
 use crate::goals::{self, Goals};
 use crate::ground::Ground;
+use crate::history::History;
 use crate::kinds::MovableKind;
 use crate::land::S3Ground;
 use crate::movable::{self, Movable};
-use crate::notify::Notice;
+use crate::notify::{Fight, Notice};
+use crate::numbers::Numbers;
 use crate::objects::Objects;
 use crate::path::PathFinder;
 use crate::player::{MAX_PLAYERS, Player};
@@ -32,6 +34,7 @@ use crate::timer::{SLICE, Task, Timer};
 use crate::war::War;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
+use wusel_stats::Changes;
 
 /// Largest width and height of a map.
 pub const MAX_SIZE: i32 = 2048;
@@ -46,11 +49,13 @@ pub struct Options {
     /// the match: then the match has to decide. Missions have [`Goals`]
     /// instead.
     pub last_team_wins: bool,
+    /// Players may make alliances and end them, also those of their team.
+    pub treaties: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true, last_team_wins: true }
+        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false }
     }
 }
 
@@ -78,6 +83,11 @@ pub struct State {
     trees: Vec<u64>,
     /// The land, if it is not shared.
     land: Option<S3Ground>,
+    /// The numbers of buildings and units.
+    pub(crate) numbers: Numbers,
+    /// Fights going on, so that each is told once.
+    pub(crate) fights: Vec<Fight>,
+    pub(crate) history: History,
 
     // what follows from the rest or is of no importance for the game
     #[serde(skip)]
@@ -105,7 +115,7 @@ const SAVE_MAGIC: &[u8; 4] = b"WS3S";
 const HEAD: usize = 14;
 /// Rises with every change of what is saved. Older versions are converted in
 /// [`State::load`].
-pub const SAVE_VERSION: u16 = 1;
+pub const SAVE_VERSION: u16 = 2;
 
 impl State {
     /// A game with a land of its own.
@@ -143,6 +153,9 @@ impl State {
             border_changes: 0,
             trees: movable::tree_shapes(),
             land: None,
+            numbers: Numbers::default(),
+            fights: Vec::new(),
+            history: History::default(),
             notices: Vec::new(),
             finder: PathFinder::default(),
             sites: vec![0; tiles],
@@ -151,6 +164,18 @@ impl State {
 
     pub fn size(&self) -> (i32, i32) {
         self.size
+    }
+
+    /// The numbers of buildings and units this game is played with.
+    pub fn numbers(&self) -> &Numbers {
+        &self.numbers
+    }
+
+    /// Changes the numbers. Only for a game that has not begun: before anybody
+    /// has a building or a settler.
+    pub fn set_numbers(&mut self, changes: &Changes) {
+        debug_assert!(self.buildings.iter().next().is_none() && self.movables.iter().next().is_none());
+        self.numbers = Numbers::new(changes.clone());
     }
 
     /// The land, if the state has its own.
@@ -264,7 +289,7 @@ impl State {
         }
         for b in self.buildings.iter() {
             let is_there = self.buildings.get(b.id).is_some_and(|n| std::ptr::eq(b, n));
-            let is_sound = data::building(b.people, b.kind).is_some() && b.part.fits(b.kind) && b.is_sound();
+            let is_sound = data::building(b.people, b.kind).is_some() && b.part.fits(b.kind) && b.is_sound(&self.numbers);
             if !is_there || !is_player(b.player) || !is_sound {
                 return Err("building");
             }
@@ -387,6 +412,7 @@ impl<'a> Reader<'a> {
 
 impl World<'_> {
     fn step(&mut self) {
+        self.write_history();
         self.s.now += SLICE;
         for task in self.s.timer.next() {
             match task {
@@ -398,6 +424,7 @@ impl World<'_> {
                 Task::Fog => self.fog_turn(),
                 Task::Players => self.players_turn(),
                 Task::Arrow(arrow) => self.arrow_lands(arrow),
+                Task::Shot(shot) => self.shot_lands(shot),
             }
         }
     }

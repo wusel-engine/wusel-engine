@@ -356,7 +356,7 @@ fn a_dockyard_builds_ships() {
     act(&mut s, order(MovableKind::CargoShip));
     assert_eq!(s.apply(0, &order(MovableKind::Ferry)), Err(E::BadValue), "one after the other");
     assert_eq!(s.apply(0, &Command::SetDock { building: yard, at: at(83, 60) }), Err(E::BadValue));
-    let site = |s: &State| s.buildings.get(yard).unwrap().ship_site();
+    let site = |s: &State| s.buildings.get(yard).unwrap().ship_site(&s.numbers);
     assert!(run_until(&mut s, 300, |s| site(s).is_some_and(|s| (300..700).contains(&s.progress))));
     check(&mut s);
     check_saving(&mut s);
@@ -479,7 +479,7 @@ fn a_lost_dock_leaves_nothing_reserved() {
         run(&mut s, 2);
         check(&mut s);
         let b = s.buildings.get(building).unwrap();
-        assert!(b.dock().is_none() && b.ship_site().is_none() && b.loading_place().is_none());
+        assert!(b.dock().is_none() && b.ship_site(&s.numbers).is_none() && b.loading_place().is_none());
         assert!(s.take_notices().iter().any(|n| matches!(n, Notice::DockLost { .. })));
         s.with(|w| {
             for &p in &pier {

@@ -27,10 +27,6 @@ use std::cmp::Reverse;
 
 /// So far from a harbour place buildings can be attacked by sea.
 pub const LANDING_DISTANCE: u32 = 15;
-/// Military buildings this close to a harbour send soldiers, if the way is not longer than
-/// that.
-const SOURCE_DISTANCE: u32 = 21;
-const SOURCE_WAY: u32 = 40;
 /// Until the first soldier goes ashore, and between two of them.
 const FIRST_LANDING: u32 = 15;
 const NEXT_LANDING: u32 = 30;
@@ -115,8 +111,8 @@ impl State {
                 let from = self.pos(building);
                 if !self.building(building).typ.is_military()
                     || self.node(building).player != player
-                    || size.distance(from, pos) > SOURCE_DISTANCE
-                    || finder.free.on_foot(self, from, pos, SOURCE_WAY, false).is_none()
+                    || size.distance(from, pos) > self.numbers.attack_distance
+                    || finder.free.on_foot(self, from, pos, self.numbers.attack_way, false).is_none()
                 {
                     continue;
                 }

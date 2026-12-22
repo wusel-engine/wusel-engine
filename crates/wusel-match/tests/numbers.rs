@@ -7,7 +7,11 @@ use wusel_game::game::{Command, Game};
 use wusel_game::randmap;
 use wusel_game::rules::Rules;
 use wusel_match::setup::{Device, Map, MapData, Setup, Wish};
+use wusel_match::stats::stats;
 use wusel_match::{Changes, GameId, Match, Order, Rulebook, files};
+use wusel_s2::ground::{Land, S2Ground, Surface};
+use wusel_s2::{data as s2, settings as s2_settings};
+use wusel_s3::kinds as s3;
 
 fn book() -> Option<Rulebook> {
     let Some(folder) = files::folder(GameId::S4) else {
@@ -163,4 +167,101 @@ fn campaigns_stay_as_they_are() {
     let m = s.begin(&map, Some(&path), &book, 1).unwrap();
     assert!(m.changes(GameId::S4).is_empty());
     assert_eq!(m.s4().unwrap().rules().hash, book.s4.unwrap().hash);
+}
+
+/// The first map of a game that can be read; Settlers II has them in one
+/// folder, Settlers III in several.
+fn some_map(game: GameId, place: &str, ending: &str) -> Option<(std::path::PathBuf, MapData)> {
+    let Some(folder) = files::folder(game) else {
+        eprintln!("skipped: no files of {}", game.title());
+        return None;
+    };
+    let files = std::fs::read_dir(folder.join(place)).ok()?.flatten().map(|e| e.path());
+    let mut maps: Vec<_> = files.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending))).collect();
+    maps.sort();
+    maps.into_iter().find_map(|p| MapData::open(game, &p).ok().map(|m| (p, m)))
+}
+
+/// Settlers II and III have their numbers in the state: from the setup of the
+/// lobby to every other machine, savegame and replay.
+fn goes_along(game: GameId, map: &MapData, changes: &Changes, arrived: impl Fn(&Match) -> bool) {
+    let book = Rulebook::default();
+    let mut s = Setup::for_map(map, "Test", "Host", vec![game]).unwrap();
+    for local in 0..2 {
+        s.apply(0, Wish::Join { local, name: format!("P{local}"), device: Device::Mouse });
+    }
+    let plain = s.begin(map, None, &book, 1).unwrap();
+    assert!(plain.changes(game).is_empty() && !arrived(&plain));
+    s.set_changes(game, changes.clone());
+    // those of another game do not matter
+    s.set_changes(GameId::S4, self::changes());
+    let s: Setup = bincode::deserialize(&bincode::serialize(&s).unwrap()).unwrap();
+    let mut a = s.begin(map, None, &book, 1).unwrap();
+    assert!(arrived(&a), "{game:?}");
+    assert_eq!((a.changes(game), a.changes(GameId::S4)), (changes, &Changes::default()));
+    let run = |m: &mut Match| (0..400).for_each(|_| m.step(&[]));
+    run(&mut a);
+    let mut b = Match::from_bytes(&a.to_bytes(), &book).unwrap();
+    assert!(arrived(&b) && b.changes(game) == changes);
+    run(&mut a);
+    run(&mut b);
+    assert_eq!((b.tick(), b.state_hash()), (a.tick(), a.state_hash()));
+    assert_eq!(b.to_bytes(), a.to_bytes());
+    // the state counts, not what came with it
+    b.set_extras(&plain.extras()).unwrap();
+    assert_eq!(b.changes(game), changes);
+}
+
+fn some(game: GameId, list: &[(&str, i32)]) -> Changes {
+    let known = stats(game, &Rulebook::default());
+    let is_known = |n: &str| known.iter().any(|s| s.name == n.rsplit('/').next().unwrap());
+    assert!(list.iter().all(|(n, _)| is_known(n)), "{list:?}");
+    let list = list.iter().map(|&(n, v)| (n.to_owned(), v));
+    Changes(list.chain([("a.number.of.tomorrow".to_owned(), 5)]).collect())
+}
+
+#[test]
+fn settlers_ii_keeps_them() {
+    let changes = some(GameId::S2, &[("woodcutter.cost.boards", 7), ("private.health", 9)]);
+    let arrived = |m: &Match| {
+        let n = m.s2().unwrap().numbers();
+        n.house(s2::BuildingType::Woodcutter).boards == 7 && n.rank(0).health == 9
+    };
+    if let Some((_, map)) = some_map(GameId::S2, "DATA/MAPS3", "wld") {
+        goes_along(GameId::S2, &map, &changes, arrived);
+    }
+    // a match of a state that was made without a setup
+    let players = [s2_settings::PlayerSetup::human(s2::Nation::Romans)];
+    let land = Land::S2(S2Ground::flat(wusel_s2::geometry::Size { w: 32, h: 32 }, Surface::MEADOW));
+    let mut state = wusel_s2::State::new(land, &players, Default::default()).unwrap();
+    state.set_numbers(&changes);
+    state.start(&[Some(wusel_s2::geometry::Pt::new(16, 16))]).unwrap();
+    let m = Match::from(state);
+    assert!(arrived(&m) && m.changes(GameId::S2) == &changes);
+    let again = Match::from_bytes(&m.to_bytes(), &Rulebook::default()).unwrap();
+    assert!(arrived(&again) && again.changes(GameId::S2) == &changes);
+}
+
+#[test]
+fn settlers_iii_keeps_them() {
+    let changes = some(GameId::S3, &[("lumberjack.cost.boards", 7), ("1/lumberjack.cost.boards", 2), ("swordsmanl1.health", 900)]);
+    let arrived = |m: &Match| {
+        let n = m.s3().unwrap().numbers();
+        let boards = |people| n.cost(people, s3::BuildingKind::Lumberjack, s3::Good::Plank);
+        (boards(s3::People::Roman), boards(s3::People::Egyptian)) == (7, 2)
+            && n.person(s3::MovableKind::Swordsman1).health == 900 * s3::HEALTH_UNIT
+    };
+    if let Some((_, map)) = some_map(GameId::S3, "Map/MULTI", "map") {
+        goes_along(GameId::S3, &map, &changes, arrived);
+    }
+}
+
+/// The missions of Settlers II are played as they are, too.
+#[test]
+fn missions_of_settlers_ii_stay_as_they_are() {
+    let Some((_, map)) = some_map(GameId::S2, "DATA/MAPS", "wld") else { return };
+    let mut s = Setup::for_map(&map, "Test", "Host", vec![GameId::S2]).unwrap();
+    s.campaign = true;
+    s.set_changes(GameId::S2, some(GameId::S2, &[("woodcutter.cost.boards", 7)]));
+    assert_eq!(s.changes_for(GameId::S2), None);
 }

@@ -12,7 +12,7 @@
 //! The games' folders come from `WUSEL_DATA` and `WUSEL_DATA_S2`; the map is
 //! `WUSEL_MAP` or a small one of the world campaign.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use wusel_formats_s2::content::Nation;
 use wusel_formats_s2::map::Map;
 use wusel_gpu::{Camera, Gpu};

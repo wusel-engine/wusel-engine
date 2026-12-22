@@ -11,10 +11,11 @@ use super::common::*;
 use super::crafts::Craft;
 use super::tree::*;
 use super::worker::*;
-use super::{Job, Movable, me, units};
+use super::{Movable, me, units};
 use crate::arena::MovableId;
 use crate::geo::{Circle, Dir, Pos};
 use crate::kinds::Action::Action1;
+use crate::numbers::Numbers;
 use crate::state::World;
 
 /// How often a healer looks for wounded; JSettlers does it in every turn.
@@ -41,10 +42,10 @@ pub(super) fn healer() -> Node {
                 let patient = w.s.movables.get(patients(w, id).1?)?;
                 Some(Dir::towards(me(w, id).pos, patient.pos))
             }),
-            play(Action1, 1000),
+            play_for(Action1, time_of(|h| h.time)),
         ])),
         hide(),
-        sleep(3000),
+        rest(),
     ])
 }
 
@@ -60,8 +61,8 @@ fn heal_spot(w: &World<'_>, id: MovableId) -> Option<Pos> {
     home(w, id).map(|b| b.pos.plus(b.data().heal))
 }
 
-fn needs_treatment(m: &Movable) -> bool {
-    matches!(m.job, Job::Unit(_)) && m.is_wounded() && units::obeys(m)
+fn needs_treatment(m: &Movable, numbers: &Numbers) -> bool {
+    units::is_person(m) && m.is_wounded(numbers) && units::obeys(m)
 }
 
 /// Calls the weakest of the wounded in the work area, unless somebody is on
@@ -69,16 +70,16 @@ fn needs_treatment(m: &Movable) -> bool {
 fn call_wounded(w: &mut World<'_>, id: MovableId) {
     let Some(spot) = heal_spot(w, id) else { return };
     let (called, treated) = patients(w, id);
-    let comes = |m: &Movable| needs_treatment(m) && (units::seeks_healer(m) || m.pos.distance(spot) <= NEAR);
+    let comes = |m: &Movable| needs_treatment(m, &w.s.numbers) && (units::seeks_healer(m) || m.pos.distance(spot) <= NEAR);
     if called.and_then(|c| w.s.movables.get(c)).is_some_and(comes) {
         return;
     }
     let Some(b) = home(w, id) else { return };
-    let (area, player) = (Circle::new(b.work_center, b.data().work_radius), b.player);
+    let (area, player) = (Circle::new(b.work_center, w.s.numbers.house(b.kind).radius), b.player);
     let wounded = area
         .places()
         .filter_map(|p| w.movable_at(p))
-        .filter(|m| m.player == player && needs_treatment(m) && !units::has_order(m))
+        .filter(|m| m.player == player && needs_treatment(m, &w.s.numbers) && !units::has_order(m))
         .filter(|m| w.g.connected(m.pos, spot, false))
         .min_by_key(|m| m.health)
         .map(|m| m.id);
@@ -94,7 +95,7 @@ fn find_patient(w: &mut World<'_>, id: MovableId) -> bool {
     let Some(spot) = heal_spot(w, id) else { return false };
     let called = patients(w, id).0;
     let team = me(w, id).player;
-    let fits = |m: &&Movable| needs_treatment(m) && w.same_team(m.player, team);
+    let fits = |m: &&Movable| needs_treatment(m, &w.s.numbers) && w.same_team(m.player, team);
     let at_the_door = std::iter::once(spot).chain(spot.neighbours());
     let guest = called
         .and_then(|c| w.s.movables.get(c))

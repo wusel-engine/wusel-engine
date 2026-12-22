@@ -861,10 +861,7 @@ impl Table {
         let [x, y] = place.local().map(|v| v as i32);
         let over = !place.touch && x >= place.ui.panel_width() as i32;
         let pointed = place.point(&self.shared, Spot::View { x, y }).filter(|_| over);
-        let radius = |kind: BuildingKind| {
-            let people = state.players.get(player as usize).map(|p| p.people);
-            people.and_then(|p| wusel_s3::data::building(p, kind)).map_or(0.0, |d| d.work_radius as f32)
-        };
+        let radius = |kind: BuildingKind| state.numbers().house(kind).radius as f32;
         match place.ui.mode() {
             Some(Aim::Build(house)) => {
                 let Some(kind) = names::rules_house(house) else { return marks };

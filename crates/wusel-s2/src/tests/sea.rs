@@ -543,7 +543,7 @@ fn an_expedition_founds_a_harbor() {
     run_until(&mut state, 3400, |s| !idles(s));
     assert_eq!((the_ship(&state).state, voyage(&state).1), (ShipState::ToHarbor, Some(1)));
     assert_eq!((state.ships_to(harbor), state.warehouse(harbor).goods(Good::Boards)), (1, 0));
-    assert!(state.building_look(harbor).unwrap().expedition.unwrap().is_ready());
+    assert!(state.building_look(harbor).unwrap().expedition.unwrap().is_ready(state.numbers()));
     assert_eq!(expedition(&mut state, harbor, true), Err(Refused::Exists));
     expedition(&mut state, harbor, false).unwrap();
     assert_eq!(expedition(&mut state, harbor, false), Err(Refused::NothingThere));

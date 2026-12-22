@@ -10,7 +10,7 @@ use crate::arena::MovableId;
 use crate::geo::{Dir, Pos, rings, search_ring};
 use crate::ground::{Crop, Standing};
 use crate::kinds::{BuildingKind, Landscape, SoldierClass};
-use crate::magic::Influence;
+use crate::magic::{Influence, Spell};
 use crate::movable::Movable;
 use crate::path::{Path, Walker, sine};
 use crate::read::Reader;
@@ -136,8 +136,9 @@ impl World<'_> {
         match goal {
             Goal::Plant(crop) => {
                 let is_quick = |m: &Movable| m.influences.has(Influence::GreenThumb, self.s.now);
-                let time = if self.movable_at(who.pos).is_some_and(is_quick) { 50 } else { 100 };
-                self.g.plant(goal.thing(p), crop, time)
+                let quick = self.s.numbers.spell(Spell::GreenThumb).percent;
+                let time = if self.movable_at(who.pos).is_some_and(is_quick) { quick } else { 100 };
+                self.g.plant(goal.thing(p), crop, (self.s.numbers.growth(crop) * time / 100).max(1))
             }
             Goal::Harvest(crop) => self.g.harvest(goal.thing(p), crop),
             Goal::Sign => {

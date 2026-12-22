@@ -26,8 +26,9 @@ use crate::event::Timer;
 use crate::figures::Phase;
 use crate::geometry::{Dir, Pt};
 use crate::notes::Note;
+use crate::numbers::Numbers;
 use crate::object::Kind;
-use crate::ships::{CAPACITY, ShipState};
+use crate::ships::ShipState;
 use crate::territory::Reason;
 use crate::wares::{Next, WareState};
 use serde::{Deserialize, Serialize};
@@ -51,19 +52,18 @@ pub struct Expedition {
 }
 
 /// Boards and stones an expedition takes with it.
-fn cost() -> (u32, u32) {
-    let info = BuildingType::HarborBuilding.info();
-    (u32::from(info.boards), u32::from(info.stones))
+fn cost(numbers: &Numbers) -> (u32, u32) {
+    let house = numbers.house(BuildingType::HarborBuilding);
+    (house.boards.into(), house.stones.into())
 }
 
 impl Expedition {
-    pub fn is_ready(&self) -> bool {
-        self.builder && (self.boards, self.stones) == cost()
+    pub fn is_ready(&self, numbers: &Numbers) -> bool {
+        self.builder && (self.boards, self.stones) == cost(numbers)
     }
 
     /// The pile a good belongs to, and how high it gets.
-    fn pile(&mut self, good: Good) -> Option<(&mut u32, u32)> {
-        let (boards, stones) = cost();
+    fn pile(&mut self, good: Good, (boards, stones): (u32, u32)) -> Option<(&mut u32, u32)> {
         match good {
             Good::Boards => Some((&mut self.boards, boards)),
             Good::Stones => Some((&mut self.stones, stones)),
@@ -254,7 +254,7 @@ impl State {
 
     pub(crate) fn start_expedition(&mut self, harbor: ObjId) {
         let player = self.node(harbor).player;
-        let (boards, stones) = cost();
+        let (boards, stones) = cost(&self.numbers);
         let warehouse = self.warehouse(harbor);
         let mut expedition = Expedition {
             boards: boards.min(warehouse.goods(Good::Boards)),
@@ -350,9 +350,10 @@ impl State {
         }
         let player = self.node(harbor).player;
         let coming = [Good::Boards, Good::Stones].map(|good| (good, self.coming(harbor, good)));
+        let cost = cost(&self.numbers);
         for (good, coming) in coming {
             let Some(expedition) = &mut self.harbor_mut(harbor).expedition else { return };
-            let Some((there, needed)) = expedition.pile(good) else { continue };
+            let Some((there, needed)) = expedition.pile(good, cost) else { continue };
             for _ in *there + coming..needed {
                 if self.order_ware(player, good, harbor).is_none() {
                     break;
@@ -365,7 +366,7 @@ impl State {
     }
 
     fn expedition_ready(&self, harbor: ObjId) -> bool {
-        self.harbor(harbor).expedition.is_some_and(|e| e.is_ready())
+        self.harbor(harbor).expedition.is_some_and(|e| e.is_ready(&self.numbers))
     }
 
     fn exploration_ready(&self, harbor: ObjId) -> bool {
@@ -389,7 +390,7 @@ impl State {
         const BASE: u32 = 10_000;
         const PER_WARE: u32 = 30;
         let Some(mut expedition) = self.harbor(harbor).expedition else { return 0 };
-        let Some((there, needed)) = expedition.pile(good) else { return 0 };
+        let Some((there, needed)) = expedition.pile(good, cost(&self.numbers)) else { return 0 };
         let known = *there + self.coming(harbor, good);
         // The more is there, the sooner the expedition can start.
         if known >= needed { 0 } else { BASE + known * PER_WARE }
@@ -478,8 +479,9 @@ impl State {
             self.tell_goal_about_loss(ware);
         }
         let good = self.ware(ware).good;
+        let cost = cost(&self.numbers);
         let Some(expedition) = &mut self.harbor_mut(harbor).expedition else { return false };
-        match expedition.pile(good) {
+        match expedition.pile(good, cost) {
             Some((there, needed)) if *there < needed => *there += 1,
             _ => return false,
         }
@@ -697,9 +699,10 @@ impl State {
             return;
         }
         let Some(goal) = self.next_cargo_goal(harbor) else { return };
+        let load = self.numbers.ship_load as usize;
         let mut figures = Vec::new();
         for (figure, to) in std::mem::take(&mut self.harbor_mut(harbor).people) {
-            if to == goal && figures.len() < CAPACITY {
+            if to == goal && figures.len() < load {
                 self.fig_mut(figure).on_ship = true;
                 self.count_inside(harbor, figure, -1);
                 figures.push(figure);
@@ -709,7 +712,7 @@ impl State {
         }
         let mut wares = Vec::new();
         for ware in std::mem::take(&mut self.harbor_mut(harbor).wares) {
-            if self.ware(ware).next_harbor == Some(goal) && figures.len() + wares.len() < CAPACITY {
+            if self.ware(ware).next_harbor == Some(goal) && figures.len() + wares.len() < load {
                 let data = self.ware_mut(ware);
                 data.state = WareState::OnShip;
                 data.location = None;
@@ -793,10 +796,10 @@ impl State {
         }
         let pos = self.world.seas.harbors[place].pos;
         self.destroy_at(pos);
-        let info = BuildingType::HarborBuilding.info();
+        let house = *self.numbers.house(BuildingType::HarborBuilding);
         let mut site = Site::new(BuildingType::HarborBuilding, player, self.player(player).nation);
-        site.boards = info.boards;
-        site.stones = info.stones;
+        site.boards = house.boards;
+        site.stones = house.stones;
         let site = self.place(pos, Kind::Site(Box::new(site)));
         self.connect_building(site, BuildingType::HarborBuilding);
         self.register_site(site);
@@ -808,8 +811,8 @@ impl State {
         figure.goal = None;
         self.builder_goal_reached(builder);
         let own = self.player_mut(player);
-        own.change_goods(Good::Boards, -i32::from(info.boards));
-        own.change_goods(Good::Stones, -i32::from(info.stones));
+        own.change_goods(Good::Boards, -i32::from(house.boards));
+        own.change_goods(Good::Stones, -i32::from(house.stones));
         self.harbor_sites_from_sea.push(site);
         self.recalc_territory(site, Reason::Built);
         self.update_quality_around(pos);

@@ -15,6 +15,7 @@ pub mod files;
 pub mod mixed;
 pub mod options;
 pub mod setup;
+pub mod stats;
 
 use ai::{Cheat, Computer};
 use mixed::Mixed;
@@ -271,22 +272,29 @@ impl From<Game> for Match {
 
 impl From<S2> for Match {
     fn from(g: S2) -> Match {
-        Part::S2(Box::new(g)).into()
+        let changes = g.numbers().changes().clone();
+        let mut m: Match = Part::S2(Box::new(g)).into();
+        m.note_changes(GameId::S2, changes);
+        m
     }
 }
 
 impl From<Mixed> for Match {
     fn from(m: Mixed) -> Match {
-        let changes = m.s4.rules().changes.clone();
+        let (s4, s2) = (m.s4.rules().changes.clone(), m.s2.numbers().changes().clone());
         let mut m: Match = Part::Mixed(Box::new(m)).into();
-        m.note_changes(GameId::S4, changes);
+        m.note_changes(GameId::S4, s4);
+        m.note_changes(GameId::S2, s2);
         m
     }
 }
 
 impl From<S3> for Match {
     fn from(g: S3) -> Match {
-        Part::S3(Box::new(g)).into()
+        let changes = g.numbers().changes().clone();
+        let mut m: Match = Part::S3(Box::new(g)).into();
+        m.note_changes(GameId::S3, changes);
+        m
     }
 }
 
@@ -742,7 +750,16 @@ impl Match {
         self.computers.truncate(usize::from(self.players()));
         self.changes = extras.changes;
         self.changes.retain(|_, c| !c.is_empty());
-        let changes = self.changes(GameId::S4).clone();
+        // (the states of Settlers II and III know their changes themselves)
+        if let Some(g) = self.s2() {
+            let changes = g.numbers().changes().clone();
+            self.note_changes(GameId::S2, changes);
+        }
+        if let Some(g) = self.s3() {
+            let changes = g.numbers().changes().clone();
+            self.note_changes(GameId::S3, changes);
+        }
+        let changes = self.changes.get(&GameId::S4).cloned().unwrap_or_default();
         if let Some(g) = self.s4_mut() {
             let rules = g.rules();
             if rules.changes != changes {

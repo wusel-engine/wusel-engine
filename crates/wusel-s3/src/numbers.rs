@@ -1,0 +1,1084 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The numbers people can change: what a building costs, how long a sawmiller
+//! works, how much a swordsman endures, the price of a spell.
+//!
+//! A game has one table of them, [`State::numbers`](crate::state::State::numbers),
+//! and the rules read nothing else. It begins with the usual numbers and takes
+//! the match's [`Changes`]; a saved game keeps only those. [`walk`] goes over
+//! all numbers once, always in the same order: [`stats`] uses it to list them,
+//! [`Numbers::new`] to change them, so a number cannot be in the list without
+//! taking effect.
+//!
+//! The four peoples differ in what buildings and ships cost, in who stands in
+//! their castles and in what their ships hold. Only those numbers have a tribe
+//! ([`Stat::tribe`]: [`People::index`]).
+//!
+//! What stays fixed: where everything is on the ground, and that a stack holds
+//! [`STACK_SIZE`] goods.
+
+use crate::building::dockyard::ship_cost;
+use crate::building::residence;
+use crate::building::tower;
+use crate::building::trade::{DONKEY_LOAD, ship_load};
+use crate::data::{self, BuildingData, GarrisonPlace};
+use crate::ground::Crop;
+use crate::kinds::{Arm, BuildingKind, Good, HEALTH_UNIT, MovableKind, People, STACK_SIZE, SoldierClass};
+use crate::land;
+use crate::load::usual_start;
+use crate::magic::{self, Influence, Spell};
+use crate::movable::ferry;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+use wusel_formats_s3::map::StartGoods;
+use wusel_stats::{Changes, Stat, Subject, Unit};
+
+/// Most stacks of goods around a building site.
+const BUILD_STACKS: usize = 6;
+/// How far most buildings see.
+const EMPTY_SIGHT: i32 = 5;
+/// Strokes of the hammer for a plank or stone, and of other pieces of work.
+/// The numbers have the time of all of them together.
+pub const BUILDER_STROKES: u32 = 12;
+pub(crate) const FELLING_STROKES: u32 = 12;
+pub(crate) const CUTTING_STROKES: u32 = 6;
+pub(crate) const SAWING_STROKES: u32 = 5;
+pub(crate) const FORGING_STROKES: u32 = 5;
+
+/// The numbers of a kind of building that are the same for all peoples. What
+/// it has no use for stays at zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct House {
+    /// Goods for one piece of work.
+    input: [Option<(Good, u8)>; 3],
+    /// Pieces of each product a worker brings out after one piece of work.
+    pub output: u8,
+    /// Rest before the work, and the time of the work, in milliseconds.
+    pub pause: u32,
+    pub time: u32,
+    /// Farmers: time to plant.
+    pub plant_time: u32,
+    /// Work area.
+    pub radius: i32,
+    /// How far lookouts and towers see. See [`Numbers::sight`].
+    sight: i32,
+    /// Settlers that come out of a residence.
+    pub residents: u8,
+    /// How far the land of a tower reaches.
+    pub territory: i32,
+    /// Health of a new door, in [`HEALTH_UNIT`]s.
+    pub door: i32,
+    /// What machines of war have to break, in [`HEALTH_UNIT`]s.
+    pub health: i32,
+}
+
+/// The numbers of a kind of settler or ship.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Person {
+    /// Milliseconds for a step.
+    pub step: u32,
+    pub sight: i32,
+    /// In [`HEALTH_UNIT`]s.
+    pub health: i32,
+    /// Strength of a hit in health points.
+    pub damage: i32,
+    /// Milliseconds for a hit or a shot.
+    pub attack_time: u32,
+    /// Whom a soldier can hit; bowmen nobody who is closer than `range_min`.
+    pub range: i32,
+    pub range_min: i32,
+    /// The range from the top of a tower.
+    pub range_tower: i32,
+}
+
+/// The numbers of a machine of war besides those of a [`Person`], whose
+/// `damage` is that to buildings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Machine {
+    /// What one is made of, and the time that takes.
+    pub cost: [(Good, u8); 3],
+    pub time: u32,
+    /// The same for ammunition, and the pieces that are made at once.
+    pub ammo_cost: [(Good, u8); 2],
+    pub ammo_time: u32,
+    pub ammo_output: u8,
+    /// Most pieces a hall keeps, and most a machine has with it.
+    pub ammo_store: u8,
+    pub load: u8,
+    /// Strength against people, in health points, up to `radius` around the
+    /// place that is hit.
+    pub damage_people: i32,
+    pub radius: i32,
+    /// A shot over the whole range may go wrong by so much.
+    pub scatter: i32,
+    /// Milliseconds a shot flies over a tile.
+    pub flight: u32,
+}
+
+/// The numbers of a spell. What it has no use for stays at zero.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Magic {
+    /// The price for the first time.
+    pub mana: u32,
+    pub radius: i32,
+    /// Most goods, people or trees.
+    pub limit: u32,
+    /// Milliseconds.
+    pub duration: u32,
+    /// What becomes of the thing it changes, in percent.
+    pub percent: u32,
+    /// The same for the time between two strokes of the sword.
+    pub attack_time: u32,
+}
+
+/// Goods and people around the first tower.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Start {
+    /// Pile by pile.
+    pub goods: Vec<(Good, u8)>,
+    pub people: Vec<(MovableKind, u8)>,
+}
+
+/// The numbers of one people.
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+struct Tribe {
+    /// Goods in each stack of [`BuildingData::build`], by building.
+    build: Vec<[u8; BUILD_STACKS]>,
+    /// Tower, big tower and castle.
+    garrisons: [Vec<GarrisonPlace>; 3],
+    /// Planks and iron for a ferry and for a trade ship.
+    ships: [[u8; 2]; 2],
+    seats: usize,
+    /// Stacks a trade ship holds.
+    stacks: usize,
+}
+
+/// All numbers of a game. Times are milliseconds, distances tiles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Numbers {
+    changes: Changes,
+    houses: Vec<House>,
+    people: Vec<Person>,
+    spells: Vec<Magic>,
+    /// Those of [`MovableKind::machine_of`].
+    machines: [Machine; 4],
+    tribes: [Tribe; 4],
+    /// By [`StartGoods`].
+    start: [Start; 3],
+
+    /// How far all other buildings see, and these without anybody in them.
+    pub empty_sight: i32,
+    /// For one plank or stone, and for one step up or down.
+    builder_time: u32,
+    pub digger_time: u32,
+
+    /// Soldiers see enemies up to here.
+    pub soldier_sight: i32,
+    /// Doors of towers are seen up to here, and by foot soldiers also everybody
+    /// else.
+    pub tower_sight: i32,
+    /// Soldiers up to here come when a tower calls.
+    pub call_radius: i32,
+    /// Milliseconds an arrow flies over a tile.
+    pub arrow_time: u32,
+    /// Strength on the own land is never below this, in percent.
+    pub home_strength: i32,
+
+    pub pioneer_time: u32,
+    pub pioneer_radius: i32,
+    pub geologist_time: u32,
+    pub geologist_radius: i32,
+    pub thief_time: u32,
+    pub thief_radius: i32,
+
+    /// Pieces of work a miner can do after the best food, and after others.
+    pub favourite_food: u8,
+    pub other_food: u8,
+    /// Until a pig is fat, and between two meals of a donkey.
+    pub pig_growth: u32,
+    pub donkey_growth: u32,
+    pub donkey_meals: u8,
+    /// Times a charcoal burner fetches planks.
+    pub charcoal_boards: u32,
+    /// Most pieces of metal an alchemist makes, and the chance of each.
+    pub metals: u32,
+    pub metal_chance: u32,
+
+    /// Mana for one offering, and for a new big temple.
+    pub offering_mana: u32,
+    pub temple_mana: u32,
+    /// Priests that come out of a big temple.
+    pub priests: u8,
+    /// How close to the target a priest must be, for most spells.
+    pub mage_range: i32,
+    pub mage_time: u32,
+    /// Percent of the first price a spell gets dearer by with every time.
+    pub spell_increase: u32,
+    pub promotions: [u32; 6],
+
+    /// Stacks on a donkey.
+    pub donkey_load: usize,
+    /// Growing times in percent: trees, corn, wine, rice, hives.
+    growth: [u32; 5],
+}
+
+impl Default for Numbers {
+    fn default() -> Self {
+        Self::usual()
+    }
+}
+
+/// Only the changes are kept; a later version knows the rest itself.
+impl Serialize for Numbers {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        self.changes.serialize(s)
+    }
+}
+
+impl<'de> Deserialize<'de> for Numbers {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        Changes::deserialize(d).map(Self::new)
+    }
+}
+
+/// Towers in the order of [`Tribe::garrisons`].
+fn tower_number(kind: BuildingKind) -> Option<usize> {
+    [BuildingKind::Tower, BuildingKind::BigTower, BuildingKind::Castle].iter().position(|&k| k == kind)
+}
+
+fn is_ferry(ship: MovableKind) -> bool {
+    ship == MovableKind::Ferry
+}
+
+impl Numbers {
+    /// The usual numbers with these changes.
+    pub fn new(changes: Changes) -> Self {
+        let mut numbers = Self::usual();
+        if !changes.is_empty() {
+            walk(&mut numbers, &mut |stat| changes.value(stat));
+            numbers.settle();
+            numbers.changes = changes;
+        }
+        numbers
+    }
+
+    /// What was changed, unknown names included.
+    pub fn changes(&self) -> &Changes {
+        &self.changes
+    }
+
+    #[inline]
+    pub fn house(&self, kind: BuildingKind) -> &House {
+        &self.houses[kind.index()]
+    }
+
+    /// How far a building sees while somebody works or stands in it.
+    pub fn sight(&self, kind: BuildingKind) -> i32 {
+        let sight = self.house(kind).sight;
+        if sight > 0 { sight } else { self.empty_sight }
+    }
+
+    #[inline]
+    pub fn person(&self, kind: MovableKind) -> &Person {
+        &self.people[kind.index()]
+    }
+
+    #[inline]
+    pub fn spell(&self, spell: Spell) -> &Magic {
+        &self.spells[spell as usize]
+    }
+
+    /// The machine a people builds.
+    pub fn machine(&self, people: People) -> &Machine {
+        &self.machines[people.index()]
+    }
+
+    /// The same by the machine's kind; `None` for everybody else.
+    pub fn machine_kind(&self, kind: MovableKind) -> Option<&Machine> {
+        People::ALL.iter().position(|&p| MovableKind::machine_of(p) == kind).map(|i| &self.machines[i])
+    }
+
+    pub fn start(&self, goods: StartGoods) -> &Start {
+        &self.start[goods as usize]
+    }
+
+    /// Goods in each stack around the site, in the order of
+    /// [`BuildingData::build`].
+    pub fn build(&self, people: People, kind: BuildingKind) -> impl Iterator<Item = (Good, u8)> + use<> {
+        let amounts = self.tribes[people.index()].build[kind.index()];
+        data::building(people, kind).into_iter().flat_map(move |b| b.build.iter().map(|s| s.good).zip(amounts))
+    }
+
+    /// What a building costs of a good.
+    pub fn cost(&self, people: People, kind: BuildingKind, good: Good) -> u32 {
+        self.build(people, kind).filter(|b| b.0 == good).map(|b| b.1 as u32).sum()
+    }
+
+    /// Planks and stones of a building.
+    pub fn build_amount(&self, people: People, kind: BuildingKind) -> u32 {
+        self.tribes[people.index()].build[kind.index()].iter().map(|&a| a as u32).sum()
+    }
+
+    /// Places for soldiers, in the order of [`crate::building::tower::Tower::places`].
+    pub fn garrison(&self, people: People, kind: BuildingKind) -> &[GarrisonPlace] {
+        tower_number(kind).map_or(&[], |i| &self.tribes[people.index()].garrisons[i])
+    }
+
+    /// What a ship is made of.
+    pub fn ship_cost(&self, people: People, ship: MovableKind) -> [(Good, u8); 2] {
+        let [planks, iron] = self.tribes[people.index()].ships[usize::from(!is_ferry(ship))];
+        [(Good::Plank, planks), (Good::Iron, iron)]
+    }
+
+    /// Units that fit on a ferry.
+    pub fn seats(&self, people: People) -> usize {
+        self.tribes[people.index()].seats
+    }
+
+    /// What a donkey or a trade ship can carry: stacks and goods on each.
+    pub fn trade_load(&self, people: People, by_sea: bool) -> (usize, u8) {
+        if by_sea { (self.tribes[people.index()].stacks, STACK_SIZE) } else { (self.donkey_load, DONKEY_LOAD.1) }
+    }
+
+    /// Pieces of a good a worker of this building takes for one piece of work.
+    #[inline]
+    pub fn input(&self, kind: BuildingKind, good: Good) -> u8 {
+        self.house(kind).input.iter().flatten().find(|i| i.0 == good).map_or(1, |i| i.1)
+    }
+
+    /// Time of one stroke of a bricklayer.
+    pub fn builder_stroke(&self) -> u32 {
+        self.builder_time / BUILDER_STROKES
+    }
+
+    /// Growing time of a crop in percent of the usual one.
+    pub fn growth(&self, crop: Crop) -> u32 {
+        match crop {
+            Crop::Tree => self.growth[0],
+            Crop::Corn => self.growth[1],
+            Crop::Wine => self.growth[2],
+            Crop::Rice => self.growth[3],
+            Crop::Hive => self.growth[4],
+            Crop::Stone => 100,
+        }
+    }
+
+    fn usual() -> Self {
+        Self {
+            changes: Changes::default(),
+            houses: BuildingKind::ALL.iter().map(|&kind| usual_house(kind)).collect(),
+            people: MovableKind::ALL.iter().map(|&kind| usual_person(kind)).collect(),
+            spells: Spell::ALL.iter().map(|&spell| usual_spell(spell)).collect(),
+            machines: [People::Roman, People::Egyptian, People::Asian, People::Amazon].map(usual_machine),
+            tribes: [People::Roman, People::Egyptian, People::Asian, People::Amazon].map(usual_tribe),
+            start: [StartGoods::Low, StartGoods::Medium, StartGoods::High].map(|goods| {
+                let (goods, people) = usual_start(goods);
+                Start { goods: goods.to_vec(), people: people.to_vec() }
+            }),
+            empty_sight: EMPTY_SIGHT,
+            builder_time: 12_000,
+            digger_time: 1000,
+            soldier_sight: 30,
+            tower_sight: 40,
+            call_radius: tower::CALL_RADIUS,
+            arrow_time: 11,
+            home_strength: 100,
+            pioneer_time: 1200,
+            pioneer_radius: 30,
+            geologist_time: 2900,
+            geologist_radius: 30,
+            thief_time: 1000,
+            thief_radius: 30,
+            favourite_food: 10,
+            other_food: 2,
+            pig_growth: 60_000,
+            donkey_growth: 60_000,
+            donkey_meals: 4,
+            charcoal_boards: 5,
+            metals: 5,
+            metal_chance: 40,
+            offering_mana: 1,
+            temple_mana: 8,
+            priests: 100,
+            mage_range: 10,
+            mage_time: 1000,
+            spell_increase: 10,
+            promotions: magic::PROMOTIONS,
+            donkey_load: DONKEY_LOAD.0,
+            growth: [100; 5],
+        }
+    }
+
+    /// Numbers that would not go together.
+    fn settle(&mut self) {
+        for p in self.people.iter_mut().filter(|p| p.range > 0) {
+            p.range = p.range.max(p.range_min + 1);
+            if p.range_tower > 0 {
+                p.range_tower = p.range_tower.max(p.range_min + 1);
+            }
+        }
+    }
+}
+
+/// The first people that has the building.
+fn any_data(kind: BuildingKind) -> &'static BuildingData {
+    let found = People::ALL.iter().find_map(|&p| data::building(p, kind));
+    found.expect("every kind of building belongs to a people")
+}
+
+fn usual_house(kind: BuildingKind) -> House {
+    use BuildingKind as K;
+    let data = any_data(kind);
+    let (pause, time, plant_time) = match kind {
+        K::Forester => (4000, 3000, 0),
+        K::Lumberjack => (3000, 12_000, 0),
+        K::Waterworks => (3000, 1000, 0),
+        K::Fisher => (3000, 1500, 0),
+        K::Stonecutter => (3000, 4500, 0),
+        K::Winegrower => (8000, 3000, 4000),
+        K::Farm => (8000, 4000, 5600),
+        K::RiceFarm => (8000, 3000, 3000),
+        K::Beekeeping => (8000, 1400, 1400),
+        K::Sawmill => (1000, 4500, 0),
+        K::Mill => (0, 5000, 0),
+        K::Slaughterhouse => (4000, 4700, 0),
+        K::CharcoalBurner => (1000, 5000, 0),
+        K::Brewery => (1000, 5000, 0),
+        K::Distillery => (3000, 5000, 0),
+        K::MeadBrewery => (3000, 3000, 0),
+        K::GoldMelt => (0, 3500, 0),
+        K::IronMelt => (0, 5000, 0),
+        K::Toolsmith | K::Weaponsmith => (1000, 6500, 0),
+        K::Baker => (1000, 4000, 0),
+        K::PigFarm => (3000, 0, 0),
+        K::DonkeyFarm => (3000, 10_000, 0),
+        K::Laboratory => (3000, 3000, 0),
+        K::Hospital => (3000, 1000, 0),
+        K::Dockyard => (3000, 4500, 0),
+        K::MachineHall => (3000, 0, 0),
+        K::PowderMaker => (3000, 5000, 0),
+        K::Temple => (0, 30_000, 0),
+        // from priest to priest
+        K::BigTemple => (300_000, 0, 0),
+        // from settler to settler
+        K::SmallResidence | K::MediumResidence | K::BigResidence => (2000, 0, 0),
+        _ => (data.mine_work.as_ref().map_or(0, |m| m.interval * 1000), 0, 0),
+    };
+    let mut input = [None; 3];
+    if data.worker.is_some() && !data.mine && !matches!(kind, K::Dockyard | K::CharcoalBurner | K::MachineHall) {
+        for (input, good) in input.iter_mut().zip(data.wants.iter().filter_map(|s| s.good)) {
+            *input = Some((good, 1));
+        }
+    }
+    let is_tower = kind.is_military();
+    House {
+        input,
+        output: u8::from(!data.gives.is_empty() && kind != K::Laboratory || data.smith_drop != (0, 0)),
+        pause,
+        time,
+        plant_time,
+        radius: data.work_radius,
+        sight: if data.view_distance > EMPTY_SIGHT { data.view_distance } else { 0 },
+        residents: residence::room(kind),
+        territory: if is_tower { tower::RADIUS } else { 0 },
+        door: if is_tower { 50 * HEALTH_UNIT } else { 0 },
+        health: HEALTH_UNIT
+            * match kind {
+                K::LookoutTower => 50,
+                K::BigTower => 200,
+                K::Castle => 400,
+                _ => 100,
+            },
+    }
+}
+
+fn usual_person(kind: MovableKind) -> Person {
+    let (attack_time, range, range_min, range_tower) = match kind.arm() {
+        Some(Arm::Swordsman) => (1000, 1, 0, 1),
+        Some(Arm::Pikeman) => (1000, 2, 0, 2),
+        Some(Arm::Bowman) => (1200, 15, 7, 25),
+        None => match kind {
+            MovableKind::Catapult => (6000, 35, 8, 0),
+            MovableKind::Ballista => (4000, 25, 5, 0),
+            MovableKind::Cannon => (5000, 30, 5, 0),
+            MovableKind::Gong => (8000, 10, 0, 0),
+            _ => (0, 0, 0, 0),
+        },
+    };
+    // half the strength it takes to break a small tower for a cannon, less for
+    // the two that throw, and enough for everything from a gong
+    let damage = match kind {
+        MovableKind::Catapult => 15,
+        MovableKind::Ballista => 30,
+        MovableKind::Cannon => 50,
+        MovableKind::Gong => 1000,
+        _ => kind.strength(),
+    };
+    Person {
+        step: kind.step_time(),
+        sight: kind.view_distance(),
+        health: kind.health(),
+        damage,
+        attack_time,
+        range,
+        range_min,
+        range_tower,
+    }
+}
+
+/// The manual of the game tells what the machines are made of and how they
+/// differ, but has no numbers: these are chosen to fit what it says.
+fn usual_machine(people: People) -> Machine {
+    let none = (Good::Iron, 0);
+    let (cost, ammo_cost) = match people {
+        People::Roman => ([(Good::Iron, 2), (Good::Plank, 4), (Good::Stone, 2)], [(Good::Stone, 1), none]),
+        People::Egyptian => {
+            ([(Good::Iron, 3), (Good::Plank, 4), (Good::Stone, 1)], [(Good::Iron, 1), (Good::Plank, 1)])
+        }
+        People::Asian => ([(Good::Iron, 6), (Good::Coal, 3), none], [(Good::Iron, 1), (Good::GunPowder, 1)]),
+        People::Amazon => ([(Good::Iron, 3), (Good::Plank, 4), (Good::Gold, 1)], [(Good::Gold, 1), none]),
+    };
+    let (ammo_output, load, damage_people, radius, scatter, flight) = match people {
+        People::Roman => (2, 8, 60, 1, 7, 60),
+        People::Egyptian => (3, 8, 100, 0, 2, 25),
+        People::Asian => (2, 6, 80, 1, 0, 20),
+        People::Amazon => (1, 3, 40, 3, 0, 5),
+    };
+    Machine {
+        cost,
+        time: 60_000,
+        ammo_cost,
+        ammo_time: 10_000,
+        ammo_output,
+        ammo_store: 24,
+        load,
+        damage_people,
+        radius,
+        scatter,
+        flight,
+    }
+}
+
+fn usual_spell(spell: Spell) -> Magic {
+    use Spell as S;
+    let limit = match spell {
+        S::SendGoods | S::CallGoods | S::RemoveGold | S::Gilding | S::ConvertFood | S::MeltStone => 40,
+        S::Defeatism | S::IncreaseMorale | S::MotivateSwordsman | S::Shield | S::DestroyArrows => 20,
+        S::FreezeFoes | S::SendFoes | S::CallHelp | S::CurseBowman => 20,
+        S::Defect => 10,
+        S::BurnForest | S::Gifts => 5,
+        S::GreenThumb => 1,
+        _ => 0,
+    };
+    let duration = match spell {
+        S::RomanEye | S::AmazonEye => 6000,
+        _ => influence_of(spell).map_or(0, Influence::time),
+    };
+    let (percent, attack_time) = match spell {
+        S::Defeatism | S::GreenThumb | S::CurseMountain | S::SummonFish => (50, 0),
+        S::IncreaseMorale => (200, 0),
+        S::MotivateSwordsman => (133, 50),
+        S::Shield => (66, 0),
+        _ => (0, 0),
+    };
+    Magic { mana: spell.base_price(), radius: spell.radius().unwrap_or(0), limit, duration, percent, attack_time }
+}
+
+/// What a spell does to people for some time.
+pub(crate) fn influence_of(spell: Spell) -> Option<Influence> {
+    Some(match spell {
+        Spell::GreenThumb => Influence::GreenThumb,
+        Spell::Defeatism => Influence::Defeatism,
+        Spell::IncreaseMorale => Influence::Morale,
+        Spell::MotivateSwordsman => Influence::Motivated,
+        Spell::Shield => Influence::Shielded,
+        Spell::DestroyArrows => Influence::NoArrows,
+        Spell::FreezeFoes => Influence::Frozen,
+        _ => return None,
+    })
+}
+
+fn usual_tribe(people: People) -> Tribe {
+    let build = |&kind: &BuildingKind| {
+        let mut amounts = [0; BUILD_STACKS];
+        if let Some(data) = data::building(people, kind) {
+            amounts.iter_mut().zip(&data.build).for_each(|(a, s)| *a = s.amount);
+        }
+        amounts
+    };
+    let garrison = |kind| data::building(people, kind).map_or(Vec::new(), |d| d.garrison.clone());
+    let ship = |kind| ship_cost(people, kind).map(|c| c.1);
+    Tribe {
+        build: BuildingKind::ALL.iter().map(build).collect(),
+        garrisons: [BuildingKind::Tower, BuildingKind::BigTower, BuildingKind::Castle].map(garrison),
+        ships: [ship(MovableKind::Ferry), ship(MovableKind::CargoShip)],
+        seats: ferry::seats(people),
+        stacks: ship_load(people).0,
+    }
+}
+
+/// The list of all numbers with their usual values.
+pub fn stats() -> Vec<Stat> {
+    let mut list = Vec::new();
+    walk(&mut Numbers::usual(), &mut |stat| {
+        list.push(stat.clone());
+        stat.original
+    });
+    list
+}
+
+// --- the walk ---
+
+// The words of the names. For ever: changes that people keep name them.
+
+fn word(name: &str) -> String {
+    name.to_lowercase().replace('_', "")
+}
+
+fn good_word(good: Good) -> String {
+    match good {
+        Good::Plank => "boards".into(),
+        Good::Trunk => "wood".into(),
+        Good::Crop => "grain".into(),
+        _ => word(good.name()),
+    }
+}
+
+/// `WhiteflaggedDonkey` is only a donkey in another picture.
+fn is_listed(kind: MovableKind) -> bool {
+    kind != MovableKind::WhiteflaggedDonkey
+}
+
+type Ask<'a> = dyn FnMut(&Stat) -> i32 + 'a;
+
+/// Whose number it is.
+#[derive(Clone)]
+struct Whose {
+    subject: Subject,
+    word: String,
+    of: String,
+    tribe: Option<u8>,
+}
+
+impl Whose {
+    fn building(kind: BuildingKind) -> Self {
+        Self { subject: Subject::Building, word: word(kind.name()), of: kind.name().into(), tribe: None }
+    }
+
+    fn person(kind: MovableKind) -> Self {
+        Self { subject: Subject::Unit, word: word(kind.name()), of: kind.name().into(), tribe: None }
+    }
+
+    fn good(good: Good) -> Self {
+        Self { subject: Subject::Good, word: good_word(good), of: good.name().into(), tribe: None }
+    }
+
+    fn spell(spell: Spell) -> Self {
+        let name = format!("{spell:?}");
+        Self { subject: Subject::Spell, word: word(&name), of: name, tribe: None }
+    }
+
+    /// The whole game's: the number's name is its field.
+    fn general() -> Self {
+        Self { subject: Subject::General, word: String::new(), of: String::new(), tribe: None }
+    }
+
+    /// The same for one people only.
+    fn of_people(&self, people: People) -> Self {
+        Self { tribe: Some(people.index() as u8), ..self.clone() }
+    }
+}
+
+/// A number of the table, whatever its size.
+trait Value: Copy {
+    fn get(self) -> i32;
+    fn of(value: i32) -> Self;
+}
+
+macro_rules! values {
+    ($($type:ty)*) => {
+        $(impl Value for $type {
+            fn get(self) -> i32 {
+                self as i32
+            }
+
+            // the limits of every number fit its type
+            fn of(value: i32) -> Self {
+                value as $type
+            }
+        })*
+    };
+}
+
+values!(u8 u32 i32 usize);
+
+struct Walk<'a> {
+    ask: &'a mut Ask<'a>,
+}
+
+impl Walk<'_> {
+    fn ask(&mut self, whose: &Whose, field: &str, unit: Unit, original: i32, (min, max): (i32, i32)) -> i32 {
+        let stat = Stat {
+            name: if whose.word.is_empty() { field.to_owned() } else { format!("{}.{field}", whose.word) },
+            old: &[],
+            subject: whose.subject,
+            of: whose.of.clone(),
+            field: field.to_owned(),
+            tribe: whose.tribe,
+            unit,
+            original,
+            min,
+            max,
+        };
+        (self.ask)(&stat).clamp(min, max)
+    }
+
+    fn number<T: Value>(&mut self, whose: &Whose, field: &str, unit: Unit, value: &mut T, limits: (i32, i32)) {
+        *value = T::of(self.ask(whose, field, unit, value.get(), limits));
+    }
+
+    fn pieces<T: Value>(&mut self, whose: &Whose, field: &str, value: &mut T, limits: (i32, i32)) {
+        self.number(whose, field, Unit::Pieces, value, limits);
+    }
+
+    fn time<T: Value>(&mut self, whose: &Whose, field: &str, value: &mut T, limits: (i32, i32)) {
+        self.number(whose, field, Unit::Milliseconds, value, limits);
+    }
+
+    fn fields<T: Value>(&mut self, whose: &Whose, field: &str, value: &mut T, limits: (i32, i32)) {
+        self.number(whose, field, Unit::Fields, value, limits);
+    }
+
+    fn percent<T: Value>(&mut self, whose: &Whose, field: &str, value: &mut T, limits: (i32, i32)) {
+        self.number(whose, field, Unit::Percent, value, limits);
+    }
+
+    fn points<T: Value>(&mut self, whose: &Whose, field: &str, value: &mut T, limits: (i32, i32)) {
+        self.number(whose, field, Unit::Points, value, limits);
+    }
+
+    /// The list has points, the value thousandths of them.
+    fn health(&mut self, whose: &Whose, field: &str, value: &mut i32, limits: (i32, i32)) {
+        *value = self.ask(whose, field, Unit::Points, *value / HEALTH_UNIT, limits) * HEALTH_UNIT;
+    }
+
+    /// The list has the time in which something grows, the value a percentage
+    /// of the usual one: the land counts so, and it may be that of another
+    /// game.
+    fn growth(&mut self, field: &str, value: &mut u32, usual: i32) {
+        let whose = Whose::general();
+        let time = self.ask(&whose, field, Unit::Milliseconds, usual, (usual / 20, usual * 10));
+        *value = ((time as i64 * 100 + usual as i64 / 2) / usual as i64) as u32;
+    }
+}
+
+/// The shortest and the longest time that can be set for a piece of work.
+const WORK: (i32, i32) = (100, 600_000);
+/// The same for what a building does without a worker.
+const TURN: (i32, i32) = (100, 30_000);
+
+fn walk(n: &mut Numbers, ask: &mut Ask) {
+    let mut walk = Walk { ask };
+    let w = &mut walk;
+    for &kind in BuildingKind::ALL {
+        building(w, n, kind);
+    }
+    for &kind in MovableKind::ALL.iter().filter(|&&k| is_listed(k)) {
+        person(w, n, kind);
+    }
+    // the donkey with the white flag is the same
+    let donkey = n.people[MovableKind::Donkey.index()];
+    let other = &mut n.people[MovableKind::WhiteflaggedDonkey.index()];
+    other.step = donkey.step;
+    for &spell in Spell::ALL {
+        magic(w, n, spell);
+    }
+    start(w, n);
+    general(w, n);
+}
+
+fn building(w: &mut Walk, n: &mut Numbers, kind: BuildingKind) {
+    use BuildingKind as K;
+    let whose = Whose::building(kind);
+    for &people in People::ALL {
+        if let Some(data) = data::building(people, kind) {
+            costs(w, &whose.of_people(people), data, &mut n.tribes[people.index()].build[kind.index()]);
+        }
+    }
+    let house = &mut n.houses[kind.index()];
+    if let Some(tower) = tower_number(kind) {
+        for &people in People::ALL {
+            garrison(w, &whose.of_people(people), &mut n.tribes[people.index()].garrisons[tower]);
+        }
+        w.fields(&whose, "territory", &mut house.territory, (5, 80));
+        w.health(&whose, "door", &mut house.door, (1, 10_000));
+    }
+    w.health(&whose, "health", &mut house.health, (1, 10_000));
+    if house.sight > 0 {
+        w.fields(&whose, "sight", &mut house.sight, (1, 100));
+    }
+    if house.residents > 0 {
+        w.pieces(&whose, "residents", &mut house.residents, (1, 250));
+    }
+    for (good, amount) in house.input.iter_mut().flatten() {
+        w.pieces(&whose, &format!("input.{}", good_word(*good)), amount, (1, STACK_SIZE as i32));
+    }
+    if house.output > 0 {
+        w.pieces(&whose, "output", &mut house.output, (1, STACK_SIZE as i32));
+    }
+    if house.pause > 0 {
+        let limits = match kind {
+            K::BigTemple => (1000, 3_600_000),
+            _ if house.residents > 0 => TURN,
+            _ => WORK,
+        };
+        w.time(&whose, "pause", &mut house.pause, limits);
+    }
+    if house.time > 0 {
+        w.time(&whose, "time", &mut house.time, WORK);
+    }
+    if house.plant_time > 0 {
+        w.time(&whose, "time.plant", &mut house.plant_time, WORK);
+    }
+    // the barrack has an area, too: where new soldiers go
+    if house.radius > 0 && kind != K::Barrack {
+        w.fields(&whose, "radius", &mut house.radius, (2, 50));
+    }
+    match kind {
+        K::CharcoalBurner => w.pieces(&whose, "input.boards", &mut n.charcoal_boards, (1, 40)),
+        K::PigFarm => w.time(&whose, "growth", &mut n.pig_growth, (1000, 3_600_000)),
+        K::DonkeyFarm => {
+            w.time(&whose, "growth", &mut n.donkey_growth, (1000, 3_600_000));
+            w.pieces(&whose, "meals", &mut n.donkey_meals, (1, 100));
+        }
+        K::Laboratory => {
+            w.pieces(&whose, "amount.max", &mut n.metals, (1, 40));
+            w.percent(&whose, "chance", &mut n.metal_chance, (1, 100));
+        }
+        K::Temple => w.points(&whose, "mana", &mut n.offering_mana, (1, 100)),
+        K::BigTemple => {
+            w.points(&whose, "mana", &mut n.temple_mana, (0, 1000));
+            w.pieces(&whose, "priests", &mut n.priests, (0, 250));
+        }
+        _ => {}
+    }
+}
+
+/// What a building costs, spread over the stacks around its site as it usually
+/// is.
+fn costs(w: &mut Walk, whose: &Whose, data: &BuildingData, amounts: &mut [u8; BUILD_STACKS]) {
+    let mut has_cost = false;
+    for (good, field) in [(Good::Plank, "cost.boards"), (Good::Stone, "cost.stone")] {
+        let stacks: Vec<usize> = (0..data.build.len()).filter(|&i| data.build[i].good == good).collect();
+        let usual: i32 = stacks.iter().map(|&i| data.build[i].amount as i32).sum();
+        if usual == 0 {
+            continue;
+        }
+        // something has to be built
+        let least = i32::from(!has_cost);
+        has_cost = true;
+        let total = w.ask(whose, field, Unit::Pieces, usual, (least, 100));
+        if total == usual {
+            continue;
+        }
+        let mut left = total;
+        for (nth, &i) in stacks.iter().enumerate() {
+            let part = if nth + 1 == stacks.len() { left } else { total * data.build[i].amount as i32 / usual };
+            amounts[i] = part as u8;
+            left -= part;
+        }
+    }
+}
+
+/// How many stand in a tower. More than usual share the places there are.
+fn garrison(w: &mut Walk, whose: &Whose, places: &mut Vec<GarrisonPlace>) {
+    let usual = std::mem::take(places);
+    let mut is_usual = true;
+    let classes = [(SoldierClass::Infantry, "garrison.infantry", 1), (SoldierClass::Bowman, "garrison.bowmen", 0)];
+    for (class, field, least) in classes {
+        let there: Vec<GarrisonPlace> = usual.iter().copied().filter(|g| g.class == class).collect();
+        let count = w.ask(whose, field, Unit::Pieces, there.len() as i32, (least, 20));
+        is_usual &= count as usize == there.len();
+        places.extend(there.iter().cycle().take(count as usize));
+    }
+    if is_usual {
+        *places = usual; // in their order
+    }
+}
+
+fn person(w: &mut Walk, n: &mut Numbers, kind: MovableKind) {
+    let whose = Whose::person(kind);
+    let p = &mut n.people[kind.index()];
+    w.time(&whose, "step", &mut p.step, (75, 5000));
+    if kind.is_controllable() {
+        w.fields(&whose, "sight", &mut p.sight, (0, 60));
+    }
+    if kind.is_attackable() && kind != MovableKind::Donkey {
+        w.health(&whose, "health", &mut p.health, (1, 10_000));
+    }
+    if let Some(arm) = kind.arm() {
+        w.points(&whose, "damage", &mut p.damage, (0, 1000));
+        w.time(&whose, "attack.time", &mut p.attack_time, (100, 20_000));
+        w.fields(&whose, "range", &mut p.range, (1, 40));
+        if arm == Arm::Bowman {
+            w.fields(&whose, "range.min", &mut p.range_min, (1, 30));
+            w.fields(&whose, "range.tower", &mut p.range_tower, (1, 40));
+        }
+    }
+    if let Some(i) = People::ALL.iter().position(|&people| MovableKind::machine_of(people) == kind) {
+        machine(w, &whose, p, &mut n.machines[i]);
+    }
+    match kind {
+        MovableKind::Bricklayer => w.time(&whose, "time", &mut n.builder_time, (1200, 240_000)),
+        MovableKind::Digger => w.time(&whose, "time", &mut n.digger_time, (100, 20_000)),
+        MovableKind::Pioneer => {
+            w.time(&whose, "time", &mut n.pioneer_time, (100, 60_000));
+            w.fields(&whose, "radius", &mut n.pioneer_radius, (2, 60));
+        }
+        MovableKind::Geologist => {
+            w.time(&whose, "time", &mut n.geologist_time, (200, 60_000));
+            w.fields(&whose, "radius", &mut n.geologist_radius, (2, 60));
+        }
+        MovableKind::Thief => {
+            w.time(&whose, "time", &mut n.thief_time, (100, 60_000));
+            w.fields(&whose, "radius", &mut n.thief_radius, (2, 60));
+        }
+        MovableKind::Mage => {
+            w.time(&whose, "time", &mut n.mage_time, (100, 60_000));
+            w.fields(&whose, "range", &mut n.mage_range, (1, 40));
+        }
+        MovableKind::Donkey => w.pieces(&whose, "load", &mut n.donkey_load, (1, 20)),
+        MovableKind::Ferry | MovableKind::CargoShip => {
+            for &people in People::ALL {
+                ship(w, &whose.of_people(people), &mut n.tribes[people.index()], is_ferry(kind));
+            }
+        }
+        _ => {}
+    }
+}
+
+fn machine(w: &mut Walk, whose: &Whose, p: &mut Person, m: &mut Machine) {
+    w.points(whose, "damage", &mut p.damage, (0, 10_000));
+    w.time(whose, "attack.time", &mut p.attack_time, (200, 60_000));
+    w.fields(whose, "range", &mut p.range, (1, 60));
+    w.fields(whose, "range.min", &mut p.range_min, (0, 30));
+    // the stacks at the hall hold no more
+    let limits = (0, STACK_SIZE as i32);
+    for (good, amount) in m.cost.iter_mut().filter(|c| c.1 > 0) {
+        w.pieces(whose, &format!("cost.{}", good_word(*good)), amount, limits);
+    }
+    w.time(whose, "time", &mut m.time, (1000, 3_600_000));
+    for (good, amount) in m.ammo_cost.iter_mut().filter(|c| c.1 > 0) {
+        w.pieces(whose, &format!("ammo.cost.{}", good_word(*good)), amount, limits);
+    }
+    w.time(whose, "ammo.time", &mut m.ammo_time, WORK);
+    w.pieces(whose, "ammo.output", &mut m.ammo_output, (1, 100));
+    w.pieces(whose, "ammo.store", &mut m.ammo_store, (1, 250));
+    w.pieces(whose, "load", &mut m.load, (1, 250));
+    w.points(whose, "damage.people", &mut m.damage_people, (0, 10_000));
+    w.fields(whose, "damage.radius", &mut m.radius, (0, 10));
+    w.fields(whose, "scatter", &mut m.scatter, (0, 20));
+    w.time(whose, "shot.step", &mut m.flight, (0, 200));
+}
+
+fn ship(w: &mut Walk, whose: &Whose, tribe: &mut Tribe, is_ferry: bool) {
+    let [planks, iron] = &mut tribe.ships[usize::from(!is_ferry)];
+    w.pieces(whose, "cost.boards", planks, (1, 100));
+    w.pieces(whose, "cost.iron", iron, (0, 100));
+    if is_ferry {
+        w.pieces(whose, "seats", &mut tribe.seats, (1, 100));
+    } else {
+        w.pieces(whose, "stacks", &mut tribe.stacks, (1, 20));
+    }
+}
+
+fn magic(w: &mut Walk, n: &mut Numbers, spell: Spell) {
+    let whose = Whose::spell(spell);
+    let m = &mut n.spells[spell as usize];
+    w.points(&whose, "mana", &mut m.mana, (0, 1000));
+    if m.radius > 0 {
+        w.fields(&whose, "radius", &mut m.radius, (1, 30));
+    }
+    if m.limit > 0 {
+        w.pieces(&whose, "limit", &mut m.limit, (1, 500));
+    }
+    if m.duration > 0 {
+        w.time(&whose, "duration", &mut m.duration, (1000, 3_600_000));
+    }
+    match spell {
+        Spell::Defeatism | Spell::IncreaseMorale | Spell::MotivateSwordsman => {
+            w.percent(&whose, "strength", &mut m.percent, (0, 1000));
+        }
+        Spell::Shield => w.percent(&whose, "damage.taken", &mut m.percent, (0, 100)),
+        Spell::GreenThumb => w.percent(&whose, "growth.time", &mut m.percent, (5, 100)),
+        Spell::CurseMountain => w.percent(&whose, "rest", &mut m.percent, (0, 100)),
+        Spell::SummonFish => w.percent(&whose, "fish", &mut m.percent, (1, 100)),
+        _ => {}
+    }
+    if m.attack_time > 0 {
+        w.percent(&whose, "attack.time", &mut m.attack_time, (10, 100));
+    }
+}
+
+/// People a player can begin with. All others learn their trade.
+const FIRST_PEOPLE: [MovableKind; 13] = {
+    use MovableKind::*;
+    [
+        Bearer, Digger, Bricklayer, Miner, Smith, Swordsman1, Pikeman1, Bowman1, Pioneer, Geologist, Thief, Mage,
+        Donkey,
+    ]
+};
+
+fn start(w: &mut Walk, n: &mut Numbers) {
+    for (start, field) in n.start.iter_mut().zip(["start.low", "start.normal", "start.high"]) {
+        for &good in Good::droppable() {
+            let is_it = |p: &(Good, u8)| p.0 == good;
+            let usual: i32 = start.goods.iter().filter(|p| is_it(p)).map(|p| p.1 as i32).sum();
+            let count = w.ask(&Whose::good(good), field, Unit::Pieces, usual, (0, 200));
+            if count == usual {
+                continue;
+            }
+            let at = start.goods.iter().position(|p| is_it(p)).unwrap_or(start.goods.len());
+            start.goods.retain(|p| !is_it(p));
+            let size = STACK_SIZE as i32;
+            let piles = (0..(count + size - 1) / size).map(|i| (good, (count - i * size).min(size) as u8));
+            start.goods.splice(at..at, piles.collect::<Vec<_>>());
+        }
+        for kind in FIRST_PEOPLE {
+            let found = start.people.iter().position(|p| p.0 == kind);
+            let usual = found.map_or(0, |i| start.people[i].1 as i32);
+            let count = w.ask(&Whose::person(kind), field, Unit::Pieces, usual, (0, 200)) as u8;
+            match found {
+                Some(i) => start.people[i].1 = count,
+                None if count > 0 => start.people.push((kind, count)),
+                None => {}
+            }
+        }
+    }
+}
+
+fn general(w: &mut Walk, n: &mut Numbers) {
+    let g = &Whose::general();
+    w.fields(g, "buildings.sight", &mut n.empty_sight, (1, 60));
+    let mut sight = n.people[MovableKind::Bearer.index()].sight;
+    w.fields(g, "settlers.sight", &mut sight, (0, 60));
+    for &kind in MovableKind::ALL.iter().filter(|k| k.needs_own_ground()) {
+        n.people[kind.index()].sight = sight;
+    }
+    w.fields(g, "soldiers.sight", &mut n.soldier_sight, (2, 60));
+    w.fields(g, "towers.sight", &mut n.tower_sight, (2, 80));
+    w.fields(g, "towers.call", &mut n.call_radius, (1, 500));
+    w.time(g, "arrows.step", &mut n.arrow_time, (1, 200));
+    w.percent(g, "strength.home", &mut n.home_strength, (0, 1000));
+    w.pieces(g, "mines.favourite", &mut n.favourite_food, (1, 200));
+    w.pieces(g, "mines.other", &mut n.other_food, (1, 200));
+    w.percent(g, "spells.increase", &mut n.spell_increase, (0, 200));
+    for (i, price) in n.promotions.iter_mut().enumerate() {
+        w.points(g, &format!("promotion.mana.{}", i + 1), price, (0, 1000));
+    }
+    let [trees, corn, wine, rice, hives] = &mut n.growth;
+    w.growth("growth.trees", trees, land::TREE.grow as i32 * 1000);
+    w.growth("growth.crops", corn, land::CORN.grow as i32 * 1000);
+    w.growth("growth.wine", wine, land::WINE.grow as i32 * 1000);
+    w.growth("growth.rice", rice, land::RICE.grow as i32 * 1000);
+    w.growth("growth.hives", hives, (land::HIVE_EMPTY.0 + land::HIVE_EMPTY.1) * 500);
+}

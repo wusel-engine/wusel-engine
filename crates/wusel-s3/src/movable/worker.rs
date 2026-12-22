@@ -18,6 +18,7 @@ use crate::data::Stand;
 use crate::geo::{Dir, Pos};
 use crate::kinds::{Good, Priority};
 use crate::notify::Notice;
+use crate::numbers::House;
 use crate::search::Goal;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
@@ -114,7 +115,31 @@ pub(crate) fn employ(w: &mut World<'_>, id: MovableId, building: BuildingId) {
     w.worker_comes(building, id);
 }
 
+// --- the numbers of the building ---
+
+/// A time of the building somebody works in.
+pub(super) fn time_of(time: fn(&House) -> u32) -> impl Fn(&mut World<'_>, MovableId) -> u32 + Copy + Send + Sync {
+    move |w, id| home(w, id).map_or(0, |b| time(w.s.numbers.house(b.kind)))
+}
+
+/// Pieces of a good somebody takes from a stack at once.
+pub(super) fn pieces_in(w: &World<'_>, id: MovableId, good: Good) -> u8 {
+    let Job::Worker(worker) = &me(w, id).job else { return 1 };
+    worker.building.and_then(|b| w.s.buildings.get(b)).map_or(1, |b| w.s.numbers.input(b.kind, good))
+}
+
+/// Pieces a worker puts down at once.
+pub(super) fn pieces_out(w: &World<'_>, id: MovableId) -> u8 {
+    let Job::Worker(worker) = &me(w, id).job else { return 1 };
+    worker.building.and_then(|b| w.s.buildings.get(b)).map_or(1, |b| w.s.numbers.house(b.kind).output.max(1))
+}
+
 // --- pieces of work ---
+
+/// The rest before or after a piece of work.
+pub(super) fn rest() -> Node {
+    sleep_for(time_of(|h| h.pause))
+}
 
 pub(super) fn may_work() -> Node {
     test(|w, id| home(w, id).is_some_and(|b| b.priority != Priority::Stopped))
@@ -146,13 +171,22 @@ pub(super) fn input(w: &World<'_>, id: MovableId, good: Good) -> Option<Pos> {
     b.data().wants.iter().find(|s| s.good == Some(good)).map(|s| b.pos.plus(s.at))
 }
 
-/// There is room for another product.
-pub(super) fn has_room(good: Good) -> Node {
-    test(move |w, id| output(w, id, good).is_some_and(|p| w.has_room(p)))
+pub(super) fn is_open(w: &World<'_>, id: MovableId, p: Pos) -> bool {
+    w.read().room(p) >= pieces_out(w, id)
 }
 
+pub(super) fn is_supplied(w: &World<'_>, id: MovableId, good: Good) -> bool {
+    input(w, id, good).is_some_and(|p| w.stack_size(p, good) >= pieces_in(w, id, good))
+}
+
+/// There is room for what the worker will bring.
+pub(super) fn has_room(good: Good) -> Node {
+    test(move |w, id| output(w, id, good).is_some_and(|p| is_open(w, id, p)))
+}
+
+/// There is enough for a piece of work.
 pub(super) fn has(good: Good) -> Node {
-    test(move |w, id| input(w, id, good).is_some_and(|p| w.has_good(p, good)))
+    test(move |w, id| is_supplied(w, id, good))
 }
 
 pub(super) fn go_to_output(good: Good) -> Node {
@@ -175,8 +209,8 @@ pub(super) fn bring_out(good: Good, dir: Option<Dir>) -> Node {
 
 pub(super) fn product_done(good: Good) -> Node {
     act(move |w, id| {
-        let player = me(w, id).player as usize;
-        w.s.players[player].statistics.produced[good.index()] += 1;
+        let (player, pieces) = (me(w, id).player as usize, pieces_out(w, id));
+        w.s.players[player].statistics.produced[good.index()] += pieces as u32;
     })
 }
 
@@ -197,13 +231,18 @@ pub(super) fn put_into_oven(good: Good, dir: Dir) -> Node {
     seq(vec![get(good, Some(dir)), go_to_stand(|b| b.data().oven), crouch(hold(None))])
 }
 
-/// Smoke rises for `time` milliseconds; 0 ends it.
-pub(super) fn smoke(time: u32) -> Node {
+/// Smoke rises for this time.
+pub(super) fn smoke(time: impl Fn(&mut World<'_>, MovableId) -> u32 + Send + Sync + 'static) -> Node {
     act(move |w, id| {
+        let time = time(w, id);
         if let Some(building) = state(w, id).building {
             w.smoke(building, time);
         }
     })
+}
+
+pub(super) fn no_smoke() -> Node {
+    smoke(|_, _| 0)
 }
 
 /// Shows whether something turns or burns in the building.
@@ -230,7 +269,7 @@ pub(super) enum Choice {
 pub(super) fn search_quietly(choice: Choice, goal: Goal) -> Node {
     test(move |w, id| {
         let Some(b) = home(w, id) else { return false };
-        let (center, radius) = (b.work_center, b.data().work_radius);
+        let (center, radius) = (b.work_center, w.s.numbers.house(b.kind).radius);
         let found = match choice {
             Choice::Nearest => w.plan_near(id, center, radius, goal),
             Choice::Any => w.plan_around(id, center, radius, goal),

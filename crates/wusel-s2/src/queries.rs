@@ -27,8 +27,9 @@
 use crate::State;
 use crate::arena::ObjId;
 use crate::buildings::What;
-use crate::data::{BuildingType, Good, HIT_POINTS, Job, Quality, RANKS, SOLDIERS};
+use crate::data::{BuildingType, Good, Job, Quality, RANKS, SOLDIERS};
 use crate::geometry::{Dir, Pt};
+use crate::numbers::Numbers;
 use crate::object::Kind;
 use crate::path::{FAR, Finder, Traveller};
 use crate::settings::SeaAttack;
@@ -60,9 +61,9 @@ pub struct Force {
 }
 
 impl Force {
-    fn add(&mut self, rank: usize, soldiers: u32) {
+    fn add(&mut self, numbers: &Numbers, rank: usize, soldiers: u32) {
         self.soldiers += soldiers;
-        self.strength += soldiers * u32::from(HIT_POINTS[rank]);
+        self.strength += soldiers * u32::from(numbers.rank(rank).health);
     }
 }
 
@@ -211,7 +212,7 @@ impl State {
     /// How many nodes nobody owns yet are in the reach of a building that holds land. Enemy
     /// buildings may keep some of them.
     pub fn free_land_near(&self, typ: BuildingType, at: Pt) -> u32 {
-        let radius = typ.military_radius();
+        let radius = self.numbers.house(typ).territory;
         self.world.size().around(at, radius).filter(|&p| self.world.owner(p) == 0).count() as u32
     }
 
@@ -231,10 +232,10 @@ impl State {
     pub fn goods_wanted_by(&self, id: ObjId, good: Good) -> Wanted {
         match &self.get(id).kind {
             Kind::Site(site) => {
-                let info = site.typ.info();
+                let house = self.numbers.house(site.typ);
                 let (needed, known, coming) = match good {
-                    Good::Boards => (info.boards, site.known_boards(), site.ordered_boards.len()),
-                    Good::Stones => (info.stones, site.known_stones(), site.ordered_stones.len()),
+                    Good::Boards => (house.boards, site.known_boards(), site.ordered_boards.len()),
+                    Good::Stones => (house.stones, site.known_stones(), site.ordered_stones.len()),
                     _ => return Wanted::default(),
                 };
                 Wanted { missing: usize::from(needed).saturating_sub(known) as u32, coming: coming as u32 }
@@ -265,7 +266,7 @@ impl State {
         let count = self.soldiers_for_attack(finder, building, at) as usize;
         let mut force = Force::default();
         for &soldier in self.military(building).troops.iter().rev().take(count) {
-            force.add(self.soldier_rank(soldier), 1);
+            force.add(&self.numbers, self.soldier_rank(soldier), 1);
         }
         force
     }
@@ -276,12 +277,12 @@ impl State {
         match &self.building(building).what {
             What::Military(military) => {
                 for &soldier in &military.troops {
-                    force.add(self.soldier_rank(soldier), 1);
+                    force.add(&self.numbers, self.soldier_rank(soldier), 1);
                 }
             }
             What::Warehouse(warehouse) => {
                 for rank in 0..RANKS {
-                    force.add(rank, warehouse.reserve[rank] + warehouse.people(SOLDIERS[rank]));
+                    force.add(&self.numbers, rank, warehouse.reserve[rank] + warehouse.people(SOLDIERS[rank]));
                 }
             }
             What::Usual(_) => {}

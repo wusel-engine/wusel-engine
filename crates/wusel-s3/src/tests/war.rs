@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::building::tower::{Garrison, Place, Tower};
-use crate::kinds::{Arm, HEALTH_UNIT, SoldierClass};
+use crate::kinds::{HEALTH_UNIT, SoldierClass};
 use crate::magic::{Influence, Spell};
 use crate::movable::soldier::Duty;
 use crate::movable::units::Mode;
@@ -39,8 +39,9 @@ pub(super) fn check_garrisons(s: &State) {
     let mut inside = 0;
     for b in s.buildings.iter() {
         let Part::Tower(t) = &b.part else { continue };
-        assert!(t.places.is_empty() || t.places.len() == b.data().garrison.len());
-        for (place, data) in t.places.iter().zip(&b.data().garrison) {
+        let garrison = s.numbers.garrison(b.people, b.kind);
+        assert!(t.places.is_empty() || t.places.len() == garrison.len());
+        for (place, data) in t.places.iter().zip(garrison) {
             let Some(id) = place.soldier() else { continue };
             let m = s.movables.get(id).unwrap_or_else(|| panic!("{place:?} is dead"));
             assert_eq!((m.player, m.kind.soldier_class()), (b.player, Some(data.class)), "{place:?}");
@@ -53,7 +54,7 @@ pub(super) fn check_garrisons(s: &State) {
             assert_eq!(m.visible, matches!(place, Place::Coming(..)));
             inside += 1;
         }
-        let bowmen = t.places.iter().zip(&b.data().garrison);
+        let bowmen = t.places.iter().zip(garrison);
         for (place, _) in bowmen.filter(|(_, g)| g.class == SoldierClass::Bowman) {
             if let Place::Inside(id) = place {
                 assert_eq!(s.war.lookouts.iter().filter(|l| l.1 == *id).count(), 1);
@@ -215,7 +216,7 @@ fn arrows_fly_and_hit_a_place() {
         })
         .unwrap();
     run(&mut s, 5);
-    assert!(!s.movables.get(thief).unwrap().is_wounded());
+    assert!(!s.movables.get(thief).unwrap().is_wounded(&s.numbers));
     s.with(|w| {
         w.hit_movable(thief, Hit { strength: 1, player: 0, from: at(70, 61), by: None });
         w.seen(thief, true);
@@ -260,10 +261,10 @@ fn gold_makes_strong() {
         let id = w.add_movable(Swordsman1, 0, at(65, 60));
         let mut m = w.s.movables.get(id).unwrap().clone();
         assert_eq!(w.hit_strength(&m), 10_000);
-        m.influences.begin(Influence::Morale, 0);
-        m.influences.begin(Influence::Defeatism, 0);
+        m.influences.begin(Influence::Morale, 0, 9000);
+        m.influences.begin(Influence::Defeatism, 0, 9000);
         assert_eq!(w.hit_strength(&m), 10_000, "both work abroad");
-        m.influences.begin(Influence::Motivated, 0);
+        m.influences.begin(Influence::Motivated, 0, 9000);
         assert_eq!(w.hit_strength(&m), 13_300);
     });
 }
@@ -498,12 +499,15 @@ pub(super) struct Report {
 /// Everybody gets a barrack with weapons, more carriers, some soldiers,
 /// priests and mana.
 pub(super) fn arm(s: &mut State) -> Report {
+    s.options.treaties = true;
     s.with(|w| {
         for player in 0..w.s.players.len() as u8 {
             let start = w.s.players[player as usize].start;
             w.s.players[player as usize].mana.add(500);
             let place = crate::geo::rings(start, 0, 40).find(|&p| w.can_build(player, BuildingKind::Barrack, p));
-            w.add_building(player, BuildingKind::Barrack, place.expect("room for a barrack"), true).unwrap();
+            // with other numbers there may be too little land
+            assert!(place.is_some() || !w.s.numbers.changes().is_empty(), "room for a barrack");
+            place.map(|p| w.add_building(player, BuildingKind::Barrack, p, true).unwrap());
             for good in Good::WEAPONS.into_iter().flat_map(|g| [g; 8]) {
                 w.drop_good_near(start.plus((0, 14)), good);
             }
@@ -575,7 +579,9 @@ fn random_command(s: &State, player: u8, rng: &mut crate::rng::Rng) -> Command {
     towers.push(BuildingId(1));
     let building = any(rng, &towers);
     let arm = any(rng, &[Arm::Swordsman, Arm::Pikeman, Arm::Bowman]);
-    match rng.below(20) {
+    match rng.below(21) {
+        // mostly war
+        20 => Command::SetAlly { player: 1 - player, on: rng.chance(1, 4) },
         0..4 => {
             Command::MoveAs { movables, to, mode: any(rng, &[Mode::Attack, Mode::Walk, Mode::Patrol, Mode::Stand]) }
         }
@@ -612,4 +618,122 @@ fn random_wars_many() {
             s.spawn(move || (0..25).for_each(|i| chaos(11_000 + 8 * i + part)));
         }
     });
+}
+
+#[test]
+fn soldiers_come_by_order() {
+    let mut s = village();
+    s.with(|w| {
+        people(w, 0, Bearer, 8, at(50, 62));
+        w.add_building(0, BuildingKind::Barrack, at(40, 65), true).unwrap();
+        goods(w, at(60, 62), Good::Sword, 3);
+        goods(w, at(61, 62), Good::Bow, 2);
+    });
+    let arms = |s: &State| [Swordsman1, Bowman1].map(|k| count(s, 0, k));
+    let before = arms(&s);
+    let more = |s: &State| [0, 1].map(|i| arms(s)[i] - before[i]);
+    let order = |arm, count| Command::OrderSoldiers { arm, count };
+    s.apply(0, &Command::SetRecruiting { automatic: false }).unwrap();
+    assert_eq!(s.apply(0, &order(Arm::Bowman, 100)), Err(CommandError::BadValue));
+    run(&mut s, 90);
+    assert_eq!(more(&s), [0, 0], "nobody was ordered");
+    // two of three swords; the carrier who is on the way when a save is made comes, too
+    s.apply(0, &order(Arm::Swordsman, 2)).unwrap();
+    run(&mut s, 2);
+    s = State::load(&s.save()).unwrap();
+    assert!(run_until(&mut s, 60, |s| more(s) == [2, 0]), "{:?}", more(&s));
+    run(&mut s, 60);
+    assert_eq!((more(&s), s.players[0].recruits.ordered), ([2, 0], [0; 3]));
+    // an order that is taken back in time
+    s.apply(0, &order(Arm::Bowman, 2)).unwrap();
+    s.apply(0, &order(Arm::Bowman, 0)).unwrap();
+    run(&mut s, 60);
+    assert_eq!(more(&s), [2, 0]);
+    // for more than there are weapons: they come when the weapons do
+    s.apply(0, &order(Arm::Swordsman, 3)).unwrap();
+    assert!(run_until(&mut s, 60, |s| more(s) == [3, 0]));
+    s.with(|w| goods(w, at(60, 62), Good::Sword, 1));
+    assert!(run_until(&mut s, 90, |s| more(s) == [4, 0]));
+    assert_eq!(s.players[0].recruits.ordered, [1, 0, 0]);
+    // everybody again
+    s.apply(0, &Command::SetRecruiting { automatic: true }).unwrap();
+    assert!(run_until(&mut s, 60, |s| more(s) == [4, 2]), "{:?}", more(&s));
+    let is_bearer = |m: &&crate::movable::Movable| crate::movable::bearer::enlists(m).is_some();
+    assert_eq!(s.movables.iter().filter(is_bearer).count(), 0);
+    check(&mut s);
+}
+
+/// Soldiers of allies stand next to each other in peace; when the alliance
+/// ends they fight, and when it is made again they stop.
+#[test]
+fn alliances_are_made_and_ended() {
+    let ally = |player, on| Command::SetAlly { player, on };
+    let mut s = meadow(|_| Tile::default());
+    assert!(s.apply(0, &ally(1, true)).is_err(), "not in this match");
+    s.options.treaties = true;
+    let refused = [ally(0, true), ally(1, false), ally(7, true)];
+    assert!(refused.iter().all(|c| s.apply(0, c).is_err()));
+    s.with(|w| {
+        people(w, 0, Swordsman3, 10, at(60, 60));
+        people(w, 1, Swordsman1, 10, at(80, 64));
+    });
+    s.apply(0, &ally(1, true)).unwrap();
+    assert!(s.apply(0, &ally(1, true)).is_err(), "once is enough");
+    assert!(!s.read().unwrap().same_team(0, 1));
+    s.apply(1, &ally(0, true)).unwrap();
+    assert!(s.read().unwrap().same_team(0, 1) && s.read().unwrap().same_team(1, 0));
+    run(&mut s, 60);
+    let left = |s: &State| (count(s, 0, Swordsman3), count(s, 1, Swordsman1));
+    assert_eq!(left(&s), (10, 10));
+    // they share what they see
+    assert_eq!(s.read().unwrap().view(0, at(90, 66)), View::Visible);
+    let news: Vec<_> = s.take_notices();
+    let expected = [
+        Notice::AllianceOffered { player: 1, by: 0 },
+        Notice::AllianceMade { player: 0, with: 1 },
+        Notice::AllianceMade { player: 1, with: 0 },
+    ];
+    assert_eq!(news, expected);
+    s = State::load(&s.save()).unwrap();
+    s.apply(1, &ally(0, false)).unwrap();
+    assert!(run_until(&mut s, 60, |s| left(s).1 < 8), "{:?}", left(&s));
+    s.apply(1, &ally(0, true)).unwrap();
+    s.apply(0, &ally(1, true)).unwrap();
+    let now = left(&s);
+    run(&mut s, 30);
+    assert_eq!(left(&s), now, "peace");
+    assert!(s.movables.iter().all(|m| !is_alert(&s, m.id)));
+    check(&mut s);
+}
+
+/// The allies of an ally are no allies, and a team can break up.
+#[test]
+fn an_alliance_is_between_two() {
+    let players = [0, 0, 1, 2].map(|team| Player::new(People::Roman, team)).to_vec();
+    let options = Options { players_lose: false, treaties: true, ..Default::default() };
+    let mut s = State::new(S3Ground::new(SIZE, SIZE, 1, |_| Tile::default()), players, options, 7);
+    let friends = |s: &State| {
+        let r = s.read().unwrap();
+        let pairs = (0..4).flat_map(|a| (a + 1..4).map(move |b| (a, b)));
+        pairs.filter(|&(a, b)| r.same_team(a, b)).collect::<Vec<_>>()
+    };
+    assert_eq!(friends(&s), [(0, 1)]);
+    let mut ally = |a: u8, b: u8, on| s.apply(a, &Command::SetAlly { player: b, on }).unwrap();
+    ally(1, 2, true);
+    ally(2, 1, true);
+    ally(3, 2, true);
+    ally(3, 2, false);
+    ally(2, 3, true);
+    assert_eq!(friends(&s), [(0, 1), (1, 2)]);
+    // 3 is out: 0 and 2 are still enemies, so nobody has won
+    s.players[3].lost = true;
+    run(&mut s, 3);
+    assert!(s.players.iter().all(|p| !p.won));
+    s.apply(0, &Command::SetAlly { player: 1, on: false }).unwrap();
+    s.apply(0, &Command::SetAlly { player: 2, on: true }).unwrap();
+    s.apply(2, &Command::SetAlly { player: 0, on: true }).unwrap();
+    assert_eq!(friends(&s), [(0, 2), (1, 2)]);
+    s.players[1].lost = true;
+    run(&mut s, 3);
+    assert_eq!(s.players.iter().map(|p| p.won).collect::<Vec<_>>(), [true, false, true, false]);
 }

@@ -10,7 +10,6 @@ use crate::land::{NatureKind, Stage};
 use crate::magic::{Influence, Spell};
 use crate::movable::soldier::Duty;
 use crate::objects::{Effect, Object};
-use crate::spells::REACH;
 use MovableKind::{Bearer, Bowman1, Forester, Geologist, Mage, Pikeman1, Pioneer, Swordsman1, Thief};
 
 /// Player 0 has a priest at `p` and a lot of mana.
@@ -35,8 +34,8 @@ fn cast(s: &mut State, mage: MovableId, spell: Spell, at: Pos) {
     let mana = s.players[0].mana.clone();
     order(s, mage, spell, at).unwrap();
     assert!(run_until(s, 60, |s| was_cast(s, spell)), "{spell:?}");
-    assert_eq!(s.players[0].mana.amount, mana.amount - mana.price(spell));
-    assert!(s.players[0].mana.price(spell) > mana.price(spell));
+    assert_eq!(s.players[0].mana.amount, mana.amount - mana.price(spell, s.numbers()));
+    assert!(s.players[0].mana.price(spell, s.numbers()) > mana.price(spell, s.numbers()));
     check(s);
 }
 
@@ -102,7 +101,7 @@ fn a_big_temple_brings_priests() {
     assert_eq!(priests(&s), 1);
     assert!(s.notices.iter().any(|n| matches!(n, Notice::NewPriest { player: 0, .. })));
     let Part::Temple(t) = &s.buildings.get(temple).unwrap().part else { panic!() };
-    assert_eq!(t.time_left(s.now), Some(299_000));
+    assert_eq!(t.time_left(s.now, s.numbers()), Some(299_000));
     run(&mut s, 298);
     assert_eq!(priests(&s), 1);
     let mut s = State::load(&s.save()).unwrap();
@@ -133,7 +132,7 @@ fn a_priest_must_be_close() {
 
     cast(&mut s, mage, Spell::Gifts, there);
     let m = s.movables.get(mage).unwrap();
-    assert_eq!((m.pos.distance(there), m.action), (REACH, Action::Action1));
+    assert_eq!((m.pos.distance(there), m.action), (s.numbers.mage_range, Action::Action1));
     // then on to the next place
     s.apply(0, &Command::MoveFurther { movables: vec![mage], to: at(100, 70) }).unwrap();
     assert!(run_until(&mut s, 60, |s| s.movables.get(mage).unwrap().pos == at(100, 70)));
@@ -162,7 +161,7 @@ fn a_priest_casts_over_water() {
     let mut s = lakes();
     let mage = priest(&mut s, at(20, 60));
     cast(&mut s, mage, Spell::SummonFish, at(60, 60));
-    assert!(s.movables.get(mage).unwrap().pos.distance(at(60, 60)) <= REACH);
+    assert!(s.movables.get(mage).unwrap().pos.distance(at(60, 60)) <= s.numbers.mage_range);
     // nobody gets to the other side
     order(&mut s, mage, Spell::SummonStone, at(110, 60)).unwrap();
     let failed = |s: &State| s.notices.iter().any(|n| matches!(n, Notice::CastFailed { .. }));
@@ -310,7 +309,7 @@ fn influences_change_strength() {
     s.with(|w| {
         let strength = |w: &World<'_>, i: usize| w.hit_strength(w.s.movables.get(team[i]).unwrap());
         let begin = |w: &mut World<'_>, i: usize, influence| {
-            w.s.movables.get_mut(team[i]).unwrap().influences.begin(influence, 0);
+            w.s.movables.get_mut(team[i]).unwrap().influences.begin(influence, 0, influence.time());
         };
         begin(w, 4, Influence::Defeatism);
         begin(w, 0, Influence::Morale);
@@ -333,7 +332,7 @@ fn influences_change_strength() {
         m.kind.health() - m.health
     };
     assert_eq!(hurt(&mut s, 2), 30_000);
-    s.with(|w| w.s.movables.get_mut(team[3]).unwrap().influences.begin(Influence::Shielded, 0));
+    s.with(|w| w.s.movables.get_mut(team[3]).unwrap().influences.begin(Influence::Shielded, 0, 9000));
     assert_eq!(hurt(&mut s, 3), 19_800);
 }
 
@@ -359,7 +358,7 @@ fn bowmen_without_arrows_hurt_nobody() {
     let (_, victims) = s
         .with(|w| (people(w, 1, Bowman1, 6, at(110, 100)), people(w, 0, Swordsman1, 1, at(110, 114))))
         .unwrap();
-    s.with(|w| w.s.movables.get_mut(victims[0]).unwrap().influences.begin(Influence::Frozen, 0));
+    s.with(|w| w.s.movables.get_mut(victims[0]).unwrap().influences.begin(Influence::Frozen, 0, 9000));
     cast(&mut s, mage, Spell::DestroyArrows, at(112, 100));
     run(&mut s, 2);
     let flying = s.war.arrows.len();
@@ -591,7 +590,7 @@ fn eyes_see_through_the_fog() {
 /// A crowded world in which every spell is cast now and then.
 #[test]
 fn saving_in_the_middle_of_magic_changes_nothing() {
-    let mut s = varied_land(5);
+    let mut s = varied_land(5, &Changes::default());
     let start = [0, 1].map(|p| s.players[p].start);
     s.with(|w| {
         for (player, &p) in start.iter().enumerate() {

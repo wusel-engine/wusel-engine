@@ -15,10 +15,10 @@
 //! * [`bearer`], [`digger`], [`bricklayer`]: the people of the partition
 //! * [`worker`]: what all workers of buildings have in common, [`trades`]: the
 //!   work itself, [`crafts`]: smiths, miners, bakers and breeders, [`healer`],
-//!   [`dockworker`]: who builds the ships
+//!   [`dockworker`]: who builds the ships, [`machine_builder`]
 //! * [`units`]: soldiers and specialists; [`soldier`], [`mage`],
-//!   [`specialists`]: what geologists, pioneers and thieves do; [`route`]: how
-//!   all of them find long ways
+//!   [`specialists`]: what geologists, pioneers and thieves do; [`machine`]:
+//!   machines of war; [`route`]: how all of them find long ways
 //! * [`transport`]: donkeys and ships; [`cargo`]: those with goods, [`ferry`]:
 //!   those with people
 
@@ -31,6 +31,8 @@ pub mod digger;
 pub mod dockworker;
 pub mod ferry;
 pub mod healer;
+pub mod machine;
+pub mod machine_builder;
 pub mod mage;
 pub mod route;
 pub mod soldier;
@@ -47,6 +49,7 @@ use crate::ground::Standing;
 use crate::kinds::{Action, Good, MovableKind};
 use crate::magic::Influences;
 use crate::notify::Notice;
+use crate::numbers::Numbers;
 use crate::objects::Effect;
 use crate::path::{Path, Walker};
 use crate::read::Reader;
@@ -162,8 +165,8 @@ impl Movable {
         self.path.is_none() && !matches!(self.action, Walking | Action1 | Action2 | Action3 | BendDown | RaiseUp)
     }
 
-    pub fn is_wounded(&self) -> bool {
-        self.health < self.kind.health()
+    pub fn is_wounded(&self, numbers: &Numbers) -> bool {
+        self.health < numbers.person(self.kind).health
     }
 
     /// The building somebody works in.
@@ -186,6 +189,7 @@ impl Movable {
             player: self.player,
             own_ground: self.kind.needs_own_ground(),
             ship: self.kind.is_ship(),
+            large: self.kind.is_machine(),
         }
     }
 }
@@ -234,7 +238,7 @@ impl World<'_> {
             player,
             pos,
             dir,
-            health: kind.health(),
+            health: self.s.numbers.person(kind).health,
             visible: true,
             carries: None,
             action: Action::None,
@@ -298,9 +302,10 @@ impl World<'_> {
     /// The movable takes up another profession. It keeps its number.
     pub(crate) fn change_kind(&mut self, id: MovableId, kind: MovableKind) {
         self.leave_map(id);
+        let health = |kind: MovableKind| self.s.numbers.person(kind).health as i64;
         let Some(m) = self.s.movables.get_mut(id) else { return };
         // the health stays the same in proportion
-        m.health = (m.health as i64 * kind.health() as i64 / m.kind.health() as i64) as i32;
+        m.health = (m.health as i64 * health(kind) / health(m.kind)) as i32;
         if m.kind != kind {
             m.carries = None;
         }

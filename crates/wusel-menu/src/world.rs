@@ -326,12 +326,15 @@ pub struct Numbers {
     pub tag: String,
     pub stats: Vec<Stat>,
     pub tribes: Vec<(u8, String)>,
-    /// What a subject is called, by [`Stat::of`]. Without one the name itself
-    /// is shown in a readable way.
+    /// What a subject is called, by [`Stat::of`], or by `building:Woodcutter`
+    /// where a building and a unit have the same name. Without one the name
+    /// itself is shown in a readable way.
     pub titles: HashMap<String, String>,
     /// The same for [`Stat::field`], such as `cost.boards`. Else the text
     /// `stat-cost-boards`.
     pub fields: HashMap<String, String>,
+    /// What a number means, by [`Stat::field`], where its name does not say it.
+    pub helps: HashMap<String, String>,
 }
 
 /// Something a key or button does.

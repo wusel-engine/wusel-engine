@@ -25,6 +25,7 @@ use wusel_s2::geometry::Pt;
 use wusel_s2::ground::Land;
 use wusel_s2::notes::Note;
 use wusel_s2::settings::{Control, PlayerSetup, Settings};
+use wusel_stats::Changes;
 
 #[derive(Clone)]
 pub struct Mixed {
@@ -46,8 +47,9 @@ pub(crate) struct Rest {
 
 impl Mixed {
     /// Begins a match on the map that `s4` stands on. `players` says who plays Settlers II;
-    /// the others are [`Control::Guest`] there. In `s4` it is the other way round.
-    pub fn new(mut s4: Game, players: &[PlayerSetup], mut settings: Settings) -> Result<Self, String> {
+    /// the others are [`Control::Guest`] there. In `s4` it is the other way round. `changes`:
+    /// to the numbers of Settlers II, those of Settlers IV have been made.
+    pub fn new(mut s4: Game, players: &[PlayerSetup], mut settings: Settings, changes: &Changes) -> Result<Self, String> {
         let grid = Grid::new(s4.world.w, s4.world.h);
         // Everybody starts where Settlers IV has put him.
         settings.random_start = false;
@@ -60,6 +62,7 @@ impl Mixed {
             }
         }
         let mut s2 = S2::new(land, &players, settings).map_err(|e| e.to_string())?;
+        s2.set_numbers(changes);
         let mut link = Link::new(&grid);
         link.all_nature(&grid, &mut s2, &mut s4);
         let starts: Vec<Option<Pt>> = s4.players.iter().map(|p| Some(grid.node(p.start))).collect();

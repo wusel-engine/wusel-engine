@@ -10,17 +10,21 @@ use crate::economy::NOBODY;
 use crate::fog::View;
 use crate::geo::{Dir, Pos, at};
 use crate::ground::{Crop, Standing};
-use crate::kinds::{Action, BuildingKind, Good, Landscape, MovableKind, Passage, People, Priority, Resource};
+use crate::kinds::{Action, Arm, BuildingKind, Good, Landscape, MovableKind, Passage, People, Priority, Resource};
 use crate::land::{S3Ground, Tile};
 use crate::movable::Job;
 use crate::notify::Notice;
 use crate::player::Player;
 use crate::state::{LoadError, Options, State, World};
+use wusel_stats::Changes;
 
 mod goals;
+mod looks;
 mod magic;
+mod numbers;
 mod reader;
 mod sea;
+mod siege;
 mod specialists;
 mod trades;
 mod war;
@@ -637,7 +641,7 @@ fn buildings_fall_on_lost_land() {
 // --- random commands ---
 
 /// Meadows with a lake, a river, a mountain, trees and stones.
-fn varied_land(seed: u64) -> State {
+fn varied_land(seed: u64, numbers: &Changes) -> State {
     let landscape = |p: Pos| {
         let (x, y) = p.xy();
         match () {
@@ -666,6 +670,7 @@ fn varied_land(seed: u64) -> State {
     let people = |n: u64| People::ALL[(n % 4) as usize];
     let players = vec![Player::new(people(seed), 0), Player::new(people(seed + 1 + seed / 4), 1)];
     let mut s = State::new(land, players, Options { players_lose: false, ..Default::default() }, seed);
+    s.set_numbers(numbers);
     s.with(|w| {
         for (player, p) in [(0, at(45, 60)), (1, at(100, 80))] {
             let near = |w: &World<'_>| {
@@ -713,8 +718,11 @@ fn varied_land(seed: u64) -> State {
         settle(w, 1, site);
         for (kind, p) in [(BuildingKind::Harbor, at(112, 60)), (BuildingKind::Dockyard, at(128, 62))] {
             let site = crate::geo::rings(p, 0, 12).find(|&q| w.can_build(1, kind, q));
-            let id = site.and_then(|p| w.add_building(1, kind, p, true)).expect("room at the lake");
-            w.apply(1, &Command::SetDock { building: id, at: at(p.x as i32, 48) }).unwrap();
+            let id = site.and_then(|p| w.add_building(1, kind, p, true));
+            // with other numbers there may be too little land
+            assert!(id.is_some() || !numbers.is_empty(), "room at the lake");
+            let Some(id) = id else { continue };
+            w.apply(1, &Command::SetDock { building: id, at: at(p.x as i32, 48) }).map_or_else(|e| assert!(!numbers.is_empty(), "{e:?}"), |_| ());
         }
     });
     s
@@ -739,9 +747,21 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
     let building = any(rng, &buildings);
     let good = any(rng, Good::ALL);
     let units: Vec<MovableId> = s.movables.ids::<MovableId>().into_iter().filter(|_| rng.chance(1, 10)).collect();
-    let traders = s.buildings.iter().filter(|b| b.player == player && (b.trade().is_some() || b.ship_site().is_some()));
+    let traders = s.buildings.iter().filter(|b| b.player == player && (b.trade().is_some() || b.ship_site(&s.numbers).is_some()));
     let trader = traders.map(|b| b.id).nth(rng.below(4) as usize).unwrap_or(building);
-    let command = match rng.below(60) {
+    let command = match rng.below(66) {
+        62..64 => {
+            let halls: Vec<_> = s.buildings.iter().filter(|b| b.machine_hall().is_some()).map(|b| b.id).collect();
+            let building = any(rng, &[&halls[..], &[building]].concat());
+            Command::SetHall { building, machine: rng.chance(2, 3), ammunition: rng.chance(2, 3) }
+        }
+        64 => Command::LoadMachines { movables: units },
+        65 => {
+            // at what the other one has
+            let targets: Vec<Pos> = s.buildings.iter().filter(|b| b.player != player).map(|b| b.pos).collect();
+            let machines = s.movables.iter().filter(|m| m.kind.is_machine() && m.player == player).map(|m| m.id);
+            Command::Move { movables: machines.collect(), to: any(rng, &[&targets[..], &[at]].concat()) }
+        }
         48..52 => {
             let amounts = [Amount::Set(5), Amount::Set(0), Amount::Add(8), Amount::Add(-1), Amount::Unlimited];
             let good = any(rng, &[good, Good::Plank, Good::Stone, Good::Trunk]);
@@ -763,6 +783,8 @@ fn random_command(s: &State, rng: &mut crate::rng::Rng) -> (u8, Command) {
             Command::Board { movables: units, ferry: any(rng, &[&ferries[..], &[MovableId(0)]].concat()) }
         }
         59 => Command::Unload { ferries: s.movables.ids() },
+        60 => Command::SetRecruiting { automatic: rng.chance(2, 3) },
+        61 => Command::OrderSoldiers { arm: any(rng, &[Arm::Swordsman, Arm::Pikeman, Arm::Bowman]), count: rng.below(12) as u8 },
         0..12 => Command::Build { kind: any(rng, BuildingKind::ALL), at },
         12 => Command::DestroyBuilding { building },
         13..16 => {
@@ -870,11 +892,18 @@ fn recover(s: &mut State, seed: u64) {
     check(s);
 }
 
-/// Ten minutes with about two random commands a second. From seed 10000 on
-/// there is war.
+/// Ten minutes with random commands; then everything has to go on as usual.
 fn chaos(seed: u64) {
-    let mut s = varied_land(seed);
-    let mut war = (seed >= 10000).then(|| war::arm(&mut s));
+    let mut s = varied_land(seed, &Changes::default());
+    if let Some(war) = turmoil(&mut s, seed, 600) {
+        war.end(&mut s);
+    }
+    recover(&mut s, seed);
+}
+
+/// About two random commands a second. From seed 10000 on there is war.
+fn turmoil(s: &mut State, seed: u64, seconds: u32) -> Option<war::Report> {
+    let mut war = (seed >= 10000).then(|| war::arm(s));
     let mut rng = crate::rng::Rng::new(seed + 100);
     let (mut done, mut journeys, mut aboard) = (0, 0, 0);
     // some workshops are there from the beginning
@@ -889,13 +918,13 @@ fn chaos(seed: u64) {
             }
         });
     }
-    for second in 0..600 {
+    for second in 0..seconds {
         for _ in 0..2 {
-            let (player, command) = random_command(&s, &mut rng);
+            let (player, command) = random_command(s, &mut rng);
             done += usize::from(s.apply(player, &command).is_ok());
         }
         if let Some(war) = &mut war {
-            war.turn(&mut s, &mut rng);
+            war.turn(s, &mut rng);
         }
         // somebody is hurt
         let units: Vec<_> = s.movables.iter().filter(|m| m.kind.is_attackable()).map(|m| m.id).collect();
@@ -914,17 +943,17 @@ fn chaos(seed: u64) {
                 w.claim(p, rng.below(2) as u8);
             });
         }
-        run(&mut s, 1);
+        run(s, 1);
         journeys += s.movables.iter().filter(|m| m.transport().is_some_and(|t| !t.cargo.is_empty())).count();
         aboard = aboard.max(s.movables.iter().filter(|m| m.aboard.is_some()).count());
         if second % 10 == 0 {
-            check(&mut s);
-            war::check_garrisons(&s);
+            check(s);
+            war::check_garrisons(s);
         }
         if second % 150 == 60 {
             let mut loaded = State::load(&s.save()).unwrap();
             run(&mut loaded, 1);
-            run(&mut s, 1);
+            run(s, 1);
             assert_eq!(loaded.hash(), s.hash(), "second {second}");
         }
     }
@@ -937,10 +966,7 @@ fn chaos(seed: u64) {
         "{seed}: {done} commands, {finished} buildings and {ships} ships finished, {journeys} journeys, {aboard} on board, {} movables, {made:?}",
         s.movables.len()
     );
-    if let Some(war) = war {
-        war.end(&mut s);
-    }
-    recover(&mut s, seed);
+    war
 }
 
 #[test]

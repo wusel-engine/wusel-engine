@@ -6,6 +6,7 @@
 use crate::arena::BuildingId;
 use crate::geo::{Circle, Pos};
 use crate::read::Reader;
+use crate::rows::Rows;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -69,6 +70,9 @@ pub struct Fog {
     /// Follows from who stands where, so it is not saved.
     #[serde(skip)]
     visible: Vec<Bits>,
+    /// By player: where the view has changed.
+    #[serde(skip)]
+    news: Vec<Rows>,
     /// Whose view is next.
     next: u8,
     eyes: Vec<Eye>,
@@ -86,11 +90,18 @@ struct Eye {
 impl Fog {
     pub fn new(tiles: usize, playing: &[bool]) -> Self {
         let bits = || playing.iter().map(|&p| Bits::new(if p { tiles } else { 0 })).collect();
-        Fog { explored: bits(), visible: bits(), next: 0, eyes: Vec::new() }
+        Fog { explored: bits(), visible: bits(), news: vec![Rows::default(); playing.len()], next: 0, eyes: Vec::new() }
     }
 
     pub(crate) fn open_eye(&mut self, player: u8, circle: Option<Circle>, until: u32) {
         self.eyes.push(Eye { player, circle, until });
+    }
+
+    /// The player sees everything from now on.
+    pub(crate) fn lifted(&mut self, player: u8, height: i32) {
+        if let Some(news) = self.news.get_mut(player as usize) {
+            news.add(0..=height.max(1) as usize - 1);
+        }
     }
 
     pub(crate) fn view(&self, player: u8, tile: usize) -> View {
@@ -105,7 +116,13 @@ impl Fog {
     }
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
+    /// Where [`Reader::view`] of a player has changed.
+    pub fn view_changed(self, player: u8) -> &'a Rows {
+        static NOTHING: Rows = Rows::NONE;
+        self.s.fog.news.get(player as usize).unwrap_or(&NOTHING)
+    }
+
     /// What `player` sees at `p`.
     pub fn view(self, player: u8, p: Pos) -> View {
         match self.tile(p) {
@@ -140,11 +157,11 @@ impl World<'_> {
         let mut circles: Vec<Circle> = Vec::new();
         for id in self.s.buildings.ids::<BuildingId>() {
             let Some(b) = self.s.buildings.get(id).filter(|b| self.same_team(b.player, player)) else { continue };
-            circles.push(Circle::new(b.pos, b.view_distance()));
+            circles.push(Circle::new(b.pos, b.view_distance(&self.s.numbers)));
         }
         let on_map = self.s.movables.iter().filter(|m| m.aboard.is_none());
         let movables = on_map.filter(|m| self.same_team(m.player, player));
-        circles.extend(movables.map(|m| Circle::new(m.pos, m.kind.view_distance())));
+        circles.extend(movables.map(|m| Circle::new(m.pos, self.s.numbers.person(m.kind).sight)));
         let eyes = || self.s.fog.eyes.iter().filter(|e| self.same_team(e.player, player));
         circles.extend(eyes().filter_map(|e| e.circle));
         let sees_all = eyes().any(|e| e.circle.is_none());
@@ -169,9 +186,27 @@ impl World<'_> {
                 }
             }
         }
-        if let Some(visible) = self.s.fog.visible.get_mut(player as usize) {
-            *visible = bits;
+        let fog = &mut self.s.fog;
+        let (Some(visible), Some(news)) = (fog.visible.get_mut(player as usize), fog.news.get_mut(player as usize)) else { return };
+        let mut changed: Option<(usize, usize)> = None;
+        for (i, (new, old)) in bits.0.iter().zip(&visible.0).enumerate().filter(|(_, (new, old))| new != old) {
+            let differ = new ^ old;
+            let row = |bit: u32| (i * 64 + bit as usize) / width as usize;
+            let (first, last) = (row(differ.trailing_zeros()), row(63 - differ.leading_zeros()));
+            // most changes touch the row of the one before
+            match &mut changed {
+                Some(c) if first <= c.1 + 1 => c.1 = last,
+                _ => {
+                    if let Some((a, b)) = changed.replace((first, last)) {
+                        news.add(a..=b);
+                    }
+                }
+            }
         }
+        if let Some((a, b)) = changed {
+            news.add(a..=b.min(height as usize - 1));
+        }
+        *visible = bits;
     }
 
     /// After loading a game.
@@ -180,6 +215,7 @@ impl World<'_> {
         let tiles = (width * height) as usize;
         self.s.fog.visible =
             self.s.players.iter().map(|p| Bits::new(if p.playing { tiles } else { 0 })).collect();
+        self.s.fog.news = vec![Rows::default(); self.s.players.len()];
         for player in 0..self.s.players.len() {
             self.look_around(player as u8);
         }

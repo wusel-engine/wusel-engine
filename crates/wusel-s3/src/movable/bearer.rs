@@ -189,6 +189,14 @@ pub(crate) fn learns(m: &Movable) -> Option<Opening> {
     }
 }
 
+/// The barrack a carrier is on the way to.
+pub(crate) fn enlists(m: &Movable) -> Option<BuildingId> {
+    match m.job {
+        Job::Bearer(Bearer { errand: Errand::Enlist { barrack }, .. }) => Some(barrack),
+        _ => None,
+    }
+}
+
 fn change_profession(w: &mut World<'_>, id: MovableId) {
     let Errand::Learn { opening, .. } = std::mem::take(&mut state_mut(w, id).errand) else { return };
     w.profession_taken(opening);

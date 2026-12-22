@@ -39,8 +39,10 @@ pub struct Tree {
     animals: Option<Timer>,
 }
 
-const TREE_WAIT: u32 = 835;
 const TREE_GROW: u32 = 15;
+/// Frames a tree needs to fall, and then lies there.
+pub(crate) const FALLING: u32 = 15;
+pub(crate) const FALLEN: u32 = 28;
 const TREE_ANIMAL: u32 = 3;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -75,7 +77,6 @@ pub struct Field {
     pub timer: Option<Timer>,
 }
 
-const FIELD_WAIT: u32 = 1100;
 const FIELD_GROW: u32 = 16;
 
 /// How a decoration of the map looks, as numbered by the map file.
@@ -187,7 +188,7 @@ impl State {
         let id = self.place(p, Kind::Tree(Tree { kind, size, state: TreeState::Grown, timer: None, animals: None }));
         let mut timer = None;
         if size == 0 {
-            timer = Some(self.events.add(id, TREE_WAIT, 0));
+            timer = Some(self.events.add(id, self.numbers.tree_growth, 0));
         }
         let chance = u32::from(self.settings.options.trees_per_animal);
         let mut animals = None;
@@ -205,7 +206,8 @@ impl State {
     }
 
     fn next_tree_animal(&mut self, id: ObjId) -> Timer {
-        let wait = 6000 + self.rng.rand(2000);
+        let least = self.numbers.animal_pause;
+        let wait = least + self.rng.rand(least / 3);
         self.events.add(id, wait, TREE_ANIMAL)
     }
 
@@ -244,11 +246,11 @@ impl State {
                 if tree.size == 3 {
                     tree.state = TreeState::Grown;
                 } else {
-                    self.set_tree(id, TreeState::Waiting, TREE_WAIT);
+                    self.set_tree(id, TreeState::Waiting, self.numbers.tree_growth);
                 }
             }
-            TreeState::AboutToFall => self.set_tree(id, TreeState::Falling, 15),
-            TreeState::Falling => self.set_tree(id, TreeState::Fallen, 28),
+            TreeState::AboutToFall => self.set_tree(id, TreeState::Falling, FALLING),
+            TreeState::Falling => self.set_tree(id, TreeState::Fallen, FALLEN),
             TreeState::Fallen => {
                 self.events.kill.push_back(id);
                 self.world.set_object(pos, None);
@@ -268,9 +270,9 @@ impl State {
         }
     }
 
-    /// The woodcutter has done his work.
-    pub fn fell_tree(&mut self, id: ObjId) {
-        self.set_tree(id, TreeState::AboutToFall, 105);
+    /// The woodcutter begins; the tree is down when he is done after so many frames.
+    pub fn fell_tree(&mut self, id: ObjId, work: u32) {
+        self.set_tree(id, TreeState::AboutToFall, work - FALLING - FALLEN);
     }
 
     /// The woodcutter was interrupted.
@@ -302,7 +304,7 @@ impl State {
     pub fn sow_field(&mut self, p: Pt, crop: Crop) -> ObjId {
         let kind = self.rng.rand(2) as u8;
         let id = self.place(p, Kind::Field(Field { crop, kind, size: 0, state: FieldState::Waiting, timer: None }));
-        self.set_field(id, FieldState::Waiting, FIELD_WAIT);
+        self.set_field(id, FieldState::Waiting, self.numbers.crop_growth);
         id
     }
 
@@ -322,7 +324,8 @@ impl State {
     }
 
     fn field_is_ripe(&mut self, id: ObjId) {
-        let wait = 3000 + self.rng.rand(1000);
+        let least = self.numbers.ripe_time;
+        let wait = least + self.rng.rand(least / 3);
         self.set_field(id, FieldState::Ripe, wait);
     }
 
@@ -336,7 +339,7 @@ impl State {
                 if field.size == 3 {
                     self.field_is_ripe(id);
                 } else {
-                    self.set_field(id, FieldState::Waiting, FIELD_WAIT);
+                    self.set_field(id, FieldState::Waiting, self.numbers.crop_growth);
                 }
             }
             FieldState::Ripe => self.set_field(id, FieldState::Withering, 20),

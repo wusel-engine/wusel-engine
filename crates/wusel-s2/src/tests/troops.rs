@@ -570,7 +570,7 @@ fn land_of_five_buildings() {
         assert!(all.iter().all(|&id| state.exists(id)));
         let size = state.world.size();
         for p in size.points() {
-            let near = |&&id: &&ObjId| size.distance(p, state.pos(id)) <= state.building(id).military_radius();
+            let near = |&&id: &&ObjId| size.distance(p, state.pos(id)) <= state.land_radius(id);
             let owners: Vec<u8> = all.iter().filter(near).map(|&id| state.node(id).player + 1).collect();
             let owner = state.world.owner(p);
             assert!(if owners.is_empty() { owner == 0 } else { owners.contains(&owner) }, "{order:?} {p:?}: {owner}");
@@ -647,4 +647,22 @@ fn an_armored_soldier_comes_into_a_warehouse() {
         order(&mut state, Command::Reserve { at: hq, rank: SERGEANT as u8, count: 0 }).unwrap();
         assert_eq!(counts(&state), ([(1, 1); 2], (0, 0)));
     }
+}
+
+// Changed numbers
+
+#[test]
+fn a_stone_can_kill_more_than_one() {
+    let (mut war, _, goal) = bombardment(3, false);
+    let numbers = [("catapult.damage", 2), ("private.health", 9), ("fortress.garrison", 14), ("fortress.territory", 14)];
+    let changes = numbers.map(|(name, value)| (name.to_owned(), value));
+    war.state.set_numbers(&wusel_stats::Changes(changes.into()));
+    let before = war.troops(goal);
+    war.state.hit_by_stone(goal);
+    assert_eq!(war.troops(goal), before - 2);
+    let at = plus(&war.state, war.hq[0], -4, 0);
+    let fortress = war.build(0, BuildingType::Fortress, at);
+    assert_eq!(war.state.max_troops(fortress), 14);
+    let soldier = war.state.new_soldier(Job::Private, war.hq[0], 0, fortress);
+    assert_eq!(war.state.soldier(soldier).hit_points, 9);
 }

@@ -8,7 +8,7 @@
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, HARBOR_RADIUS, Nation, SIGHT_LOOKOUT_TOWER, SIGHT_SCOUT, SIGHT_SOLDIER};
+use crate::data::{BuildingType, Nation};
 use crate::flags::FlagLook;
 use crate::geometry::{Dir, Pt};
 use crate::object::Kind;
@@ -140,15 +140,16 @@ impl State {
             if building.node.player == player
                 && Some(id) != except
                 && !building.never_occupied()
-                && size.distance(p, self.pos(id)) <= self.military_sight(building.military_radius())
+                && size.distance(p, self.pos(id)) <= self.military_sight(self.numbers.house(building.typ).territory)
             {
                 return true;
             }
         }
+        let harbor = self.numbers.house(BuildingType::HarborBuilding).territory;
         for &id in &self.harbor_sites_from_sea {
             if self.node(id).player == player
                 && Some(id) != except
-                && size.distance(p, self.pos(id)) <= self.military_sight(HARBOR_RADIUS)
+                && size.distance(p, self.pos(id)) <= self.military_sight(harbor)
             {
                 return true;
             }
@@ -157,12 +158,13 @@ impl State {
         for &id in &own.usual[BuildingType::LookoutTower] {
             if self.building(id).has_worker()
                 && Some(id) != except
-                && size.distance(p, self.pos(id)) <= SIGHT_LOOKOUT_TOWER
+                && size.distance(p, self.pos(id)) <= self.numbers.lookout_sight
             {
                 return true;
             }
         }
-        if self.scouted_from(p, player, 0) || size.rings(p, SIGHT_SCOUT).any(|(q, d)| self.scouted_from(q, player, d)) {
+        let far = self.numbers.scout_sight.max(self.numbers.soldier_sight);
+        if self.scouted_from(p, player, 0) || size.rings(p, far).any(|(q, d)| self.scouted_from(q, player, d)) {
             return true;
         }
         self.seen_by_ship(p, player)
@@ -171,8 +173,8 @@ impl State {
     /// Is there a scout or a soldier on `p` who sees `distance` nodes far?
     fn scouted_from(&self, p: Pt, player: u8, distance: u32) -> bool {
         self.world.figures(p).iter().any(|&id| match &self.get(id).kind {
-            Kind::Figure(f) => f.player == player && f.scouts() && distance <= f.sight(),
-            Kind::Fight(fight) => distance <= SIGHT_SOLDIER && self.fights_here(fight, player),
+            Kind::Figure(f) => f.player == player && f.scouts() && distance <= f.sight(&self.numbers),
+            Kind::Fight(fight) => distance <= self.numbers.soldier_sight && self.fights_here(fight, player),
             _ => false,
         })
     }
@@ -180,7 +182,7 @@ impl State {
     fn seen_by_ship(&self, p: Pt, player: u8) -> bool {
         let size = self.world.size();
         let ships = &self.players[usize::from(player)].ships;
-        ships.iter().any(|&ship| size.distance(p, self.pos(ship)) <= self.ship(ship).sight())
+        ships.iter().any(|&ship| size.distance(p, self.pos(ship)) <= self.ship(ship).sight(&self.numbers))
     }
 
     /// Someone who sees `radius` nodes far has made a step in direction `dir` and now stands

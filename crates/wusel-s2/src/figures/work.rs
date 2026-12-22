@@ -23,15 +23,13 @@ use super::worker::WorkState;
 use crate::State;
 use crate::arena::ObjId;
 use crate::commands::{Command, Refused, TempleMode};
-use crate::data::{BuildingType, Good, Job, Product, SIGHT_LOOKOUT_TOWER, Tool};
+use crate::data::{BuildingType, Good, Job, Product, Tool};
 use crate::geometry::{Dir, Pt};
 use crate::ground::{Ground, ResourceKind};
 use crate::notes::{Message, Note, Sound};
 use crate::settings::{MineBehavior, MineFallback, Water};
 use crate::statistics::Stat;
 
-/// How far miners and wells reach.
-const DIGGING: u32 = 2;
 /// With [`MineBehavior::SlowExhaustion`]: so much in the ground is found every time.
 const PLENTY: u32 = 20;
 
@@ -86,7 +84,7 @@ impl State {
         let Some(building) = self.worker(id).building else { return };
         if self.trade_of(building) == Trade::Tower {
             let (p, player) = (self.pos(building), self.fig(id).player);
-            self.make_visible_around(p, SIGHT_LOOKOUT_TOWER, player);
+            self.make_visible_around(p, self.numbers.lookout_sight, player);
             self.message(player, Message::TowerOccupied, Some(p));
         }
     }
@@ -154,7 +152,7 @@ impl State {
         match self.building(building).typ {
             BuildingType::LookoutTower => {
                 let (p, player) = (self.pos(id), self.fig(id).player);
-                self.recalc_visibility_around(p, SIGHT_LOOKOUT_TOWER, player, Some(building));
+                self.recalc_visibility_around(p, self.numbers.lookout_sight, player, Some(building));
             }
             BuildingType::Hunter | BuildingType::Skinner => self.leave_animal(id),
             _ => self.outside_aborted(id),
@@ -199,7 +197,7 @@ impl State {
     /// Nothing to do at the moment: the same pause once more.
     pub(super) fn pause_again(&mut self, id: ObjId, building: ObjId) {
         self.worker_mut(id).state = WorkState::Pause;
-        self.set_work_timer(id, self.fig(id).job.info().wait1.max(1));
+        self.set_work_timer(id, self.numbers.house(self.building(building).typ).pause.max(1));
         self.usual_starts_idling(building);
     }
 
@@ -248,7 +246,10 @@ impl State {
                     self.try_to_work(id);
                 }
                 match self.building(building).typ {
-                    BuildingType::Mint => self.change_stat(self.fig(id).player, Stat::Gold, 1),
+                    BuildingType::Mint => {
+                        let coins = self.numbers.house(BuildingType::Mint).output;
+                        self.change_stat(self.fig(id).player, Stat::Gold, coins.into());
+                    }
                     BuildingType::DonkeyBreeder => self.new_donkey(building),
                     _ => {}
                 }
@@ -291,7 +292,7 @@ impl State {
                 }
             }
         }
-        self.set_work_timer(id, self.fig(id).job.info().work);
+        self.set_work_timer(id, self.numbers.house(self.building(building).typ).time);
         self.worker_mut(id).state = WorkState::Working;
         self.usual_mut(building).working = true;
         if consume {
@@ -370,7 +371,8 @@ impl State {
     /// The nodes from which a mine or well can take something.
     fn dig_places(&self, building: ObjId, kind: ResourceKind) -> impl Iterator<Item = Pt> + '_ {
         let p = self.pos(building);
-        let near = std::iter::once(p).chain(self.world.size().around(p, DIGGING));
+        let radius = self.numbers.house(self.building(building).typ).radius;
+        let near = std::iter::once(p).chain(self.world.size().around(p, radius));
         near.filter(move |&q| self.world.land.resource(q).has(kind))
     }
 
@@ -386,7 +388,7 @@ impl State {
     /// How much a mine at this place could dig, in the usual case one ware for each.
     pub fn mine_yield(&self, typ: BuildingType, at: Pt) -> u32 {
         let Some((kind, ..)) = mine(typ) else { return 0 };
-        let near = std::iter::once(at).chain(self.world.size().around(at, DIGGING));
+        let near = std::iter::once(at).chain(self.world.size().around(at, self.numbers.house(typ).radius));
         near.map(|p| self.world.land.resource(p)).filter(|r| r.has(kind)).map(|r| u32::from(r.amount)).sum()
     }
 

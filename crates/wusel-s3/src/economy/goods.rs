@@ -99,6 +99,12 @@ impl Queues {
         &mut self.lists[priority as usize * count + group]
     }
 
+    /// Whether a building of this kind has a request here.
+    fn are_waited_for(&self, kind: BuildingKind) -> bool {
+        let group = self.groups.iter().position(|&g| g == kind);
+        group.is_some_and(|group| self.lists.iter().skip(group).step_by(self.count()).any(|l| !l.is_empty()))
+    }
+
     /// Takes out everything that `goes`, with its place in the queues.
     pub(super) fn take(&mut self, goes: impl Fn(Key) -> bool) -> Vec<Key> {
         let mut taken = Vec::new();
@@ -403,8 +409,15 @@ impl World<'_> {
             let shares = partition.settings.distribution(good);
             let first = match shares {
                 Some(shares) => {
-                    let kind = shares.draw(&mut self.s.rng)?;
-                    partition.requests[good.index()].groups.iter().position(|&g| g == kind)?
+                    let queues = &partition.requests[good.index()];
+                    // a building nobody has leaves its share to the next one in
+                    // the list; the two JSettlers does not know take part only
+                    // when they want something
+                    let takes_part = |kind| {
+                        !matches!(kind, BuildingKind::MachineHall | BuildingKind::PowderMaker) || queues.are_waited_for(kind)
+                    };
+                    let kind = shares.draw_of(&mut self.s.rng, takes_part)?;
+                    queues.groups.iter().position(|&g| g == kind)?
                 }
                 None => 0,
             };

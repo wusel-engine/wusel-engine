@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 
 /// Event number of the pauses and the work.
 pub const WORK: u32 = 1;
-const CATAPULT_PAUSE: u32 = 1300;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WorkState {
@@ -80,13 +79,15 @@ pub struct Worker {
     pub building: Option<ObjId>,
     /// What he carries, or keeps until the flag has room.
     pub ware: Option<Good>,
+    /// Pieces of it that are out already.
+    pub(crate) brought: u8,
     pub task: Task,
 }
 
 impl Worker {
     /// He does not belong to a building any more.
     fn forget(&mut self) {
-        *self = Self { state: WorkState::OnTheWay, building: None, ware: None, task: Task::default() };
+        *self = Self { state: WorkState::OnTheWay, building: None, ware: None, brought: 0, task: Task::default() };
     }
 
     /// The node this worker has reserved.
@@ -101,6 +102,7 @@ impl State {
             state: WorkState::OnTheWay,
             building: Some(building),
             ware: None,
+            brought: 0,
             task: Task::default(),
         });
         self.new_figure(job, pos, player, Some(building), role)
@@ -152,7 +154,8 @@ impl State {
     pub(crate) fn worker_puts_ware_down(&mut self, id: ObjId, building: ObjId) {
         self.usual_mut(building).working = false;
         let flag = self.flag_of(building);
-        if let Some(good) = self.worker(id).ware
+        let output = self.numbers.house(self.building(building).typ).output;
+        while let Some(good) = self.worker(id).ware
             && self.flag_has_space(flag)
         {
             let player = self.fig(id).player;
@@ -165,7 +168,12 @@ impl State {
             self.add_ware_to_flag(flag, ware);
             self.count_produced(player, good.counted());
             self.note(Note::Produced { player, building, good });
-            self.worker_mut(id).ware = None;
+            let worker = self.worker_mut(id);
+            worker.brought += 1;
+            if worker.brought >= output {
+                worker.brought = 0;
+                worker.ware = None;
+            }
         }
         self.start_walking(id, Dir::NW);
         self.worker_mut(id).state = WorkState::EnterBuilding;
@@ -174,9 +182,7 @@ impl State {
     pub(crate) fn try_to_work(&mut self, id: ObjId) {
         let Some(building) = self.worker(id).building else { return };
         if !self.usual(building).stopped && self.work_goods_available(id, building) {
-            let job = self.fig(id).job;
-            let catapult = self.building(building).typ == BuildingType::Catapult;
-            let pause = if catapult { CATAPULT_PAUSE } else { job.info().wait1.max(1) };
+            let pause = self.numbers.house(self.building(building).typ).pause.max(1);
             let timer = self.events.add(id, pause, WORK);
             self.walk_mut(id).timer = Some(timer);
             self.worker_mut(id).state = WorkState::Pause;

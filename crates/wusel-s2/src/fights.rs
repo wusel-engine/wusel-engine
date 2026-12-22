@@ -7,12 +7,12 @@
 //! Fights between two soldiers.
 //!
 //! They strike in turn. Before each blow both throw a die that is larger for higher ranks;
-//! only if the attacker's shows more he hits, and the other one loses a hit point. During
+//! only if the attacker's shows more he hits, and the other one loses a hit point (or as many
+//! as the [`numbers`](crate::numbers) say). During
 //! the fight the soldiers are not on the map themselves, the fight stands there instead.
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::SIGHT_SOLDIER;
 use crate::event::Timer;
 use crate::object::{Blocking, Kind};
 use crate::settings::RankStrength;
@@ -87,7 +87,7 @@ impl State {
         }
         self.stop_on_roads(pos, None);
         for fighter in [first, second] {
-            self.make_visible_around(pos, SIGHT_SOLDIER, self.fig(fighter).player);
+            self.make_visible_around(pos, self.numbers.soldier_sight, self.fig(fighter).player);
         }
         self.world.add_figure(pos, id);
     }
@@ -100,9 +100,11 @@ impl State {
             (FightPhase::Blow { by, parry }, [Some(first), Some(second)]) => {
                 let hit = if by == 0 { second } else { first };
                 if parry.is_none() {
-                    self.take_hit(hit);
+                    let striker = if by == 0 { first } else { second };
+                    let damage = self.numbers.rank(self.soldier_rank(striker)).damage;
+                    self.take_hit(hit, damage);
                     if self.soldier(hit).hit_points == 0 {
-                        self.fight_decided(id, by, if by == 0 { first } else { second }, hit);
+                        self.fight_decided(id, by, striker, hit);
                         return;
                     }
                 }
@@ -125,13 +127,15 @@ impl State {
     fn strike(&mut self, id: ObjId, by: u8, fighters: [Option<ObjId>; 2]) {
         let mut results = [0; 2];
         for (result, fighter) in results.iter_mut().zip(fighters) {
-            let rank = fighter.map_or(0, |f| self.soldier_rank(f)) as u32;
+            let rank = fighter.map_or(0, |f| self.soldier_rank(f));
+            let strength = self.numbers.rank(rank).strength;
+            let rank = rank as u32;
             let sides = match self.settings.options.rank_strength {
                 RankStrength::Maximum => rank + 6,
                 RankStrength::Medium => rank + 10,
                 RankStrength::Minimum => 10,
             };
-            *result = self.rng.rand(sides);
+            *result = self.rng.rand((sides * strength / 100).max(1));
         }
         let attacker = usize::from(by);
         let hits = results[attacker] > results[1 - attacker];
@@ -185,7 +189,7 @@ impl State {
         // The fight does not see anything any more.
         let lost = self.fig(loser).player;
         for player in [Some(lost), winner].into_iter().flatten() {
-            self.recalc_visibility_around(pos, SIGHT_SOLDIER, player, None);
+            self.recalc_visibility_around(pos, self.numbers.soldier_sight, player, None);
         }
         self.figure_leaves_stock(loser);
         self.destroy(loser);

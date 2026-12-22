@@ -13,8 +13,6 @@ use crate::kinds::{BuildingKind, MovableKind};
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
-/// Time between two settlers.
-const PERIOD: u32 = 2000;
 /// Somebody stands at the door.
 const RETRY: u32 = 100;
 
@@ -24,7 +22,8 @@ pub struct Residence {
     pub settlers: u8,
 }
 
-/// Settlers that live in a residence.
+/// Settlers that usually live in a residence. A game has its own number:
+/// [`crate::numbers::House::residents`].
 pub fn room(kind: BuildingKind) -> u8 {
     match kind {
         BuildingKind::SmallResidence => 10,
@@ -34,15 +33,16 @@ pub fn room(kind: BuildingKind) -> u8 {
     }
 }
 
-pub(super) fn finished() -> Option<u32> {
-    Some(PERIOD)
+pub(super) fn finished(w: &World<'_>, id: BuildingId) -> Option<u32> {
+    Some(w.s.numbers.house(w.s.buildings.get(id)?.kind).pause)
 }
 
 pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     let b = w.s.buildings.get(id)?;
-    let (door, player, kind) = (b.door(), b.player, b.kind);
+    let (door, player) = (b.door(), b.player);
+    let (room, pause) = (w.s.numbers.house(b.kind).residents, w.s.numbers.house(b.kind).pause);
     let Part::Residence(residence) = &b.part else { return None };
-    if residence.settlers >= room(kind) {
+    if residence.settlers >= room {
         return None;
     }
     if w.g.standing(door) != crate::ground::Standing::Nobody {
@@ -55,7 +55,7 @@ pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     w.ask_to_leave(settler);
     let Some(Part::Residence(residence)) = w.s.buildings.get_mut(id).map(|b| &mut b.part) else { return None };
     residence.settlers += 1;
-    (residence.settlers < room(kind)).then_some(PERIOD)
+    (residence.settlers < room).then_some(pause)
 }
 
 pub(super) fn removed(w: &mut World<'_>, b: &Building, residence: &Residence) {

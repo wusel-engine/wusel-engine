@@ -174,14 +174,13 @@ impl<'a> Answers<'a> {
     }
 
     fn house_info(&self, b: &Building) -> ui::HouseInfo {
-        let data = b.data();
         ui::HouseInfo {
             id: b.id.0 as u64,
             house: names::house(b.kind),
             people: names::people(b.people),
             work: orders::work(b.priority),
             can_stop: b.priorities().contains(&wusel_s3::kinds::Priority::Stopped),
-            has_area: b.is_finished() && data.work_radius > 0 && !b.kind.is_military(),
+            has_area: b.is_finished() && self.state.numbers().house(b.kind).radius > 0 && !b.kind.is_military(),
             goods: self.goods_of(b),
             inside: self.inside(b),
         }
@@ -261,7 +260,7 @@ impl<'a> Answers<'a> {
     fn garrison(&self, b: &Building) -> ui::Garrison {
         let Part::Tower(t) = &b.part else { return ui::Garrison::default() };
         let mut result = ui::Garrison::default();
-        for (place, about) in t.places.iter().zip(&b.data().garrison) {
+        for (place, about) in t.places.iter().zip(self.state.numbers().garrison(b.people, b.kind)) {
             let kind = |id| self.state.movables.get(id).map(|m: &Movable| names::settler(m.kind));
             let shown = match *place {
                 tower::Place::Empty => ui::Place::Empty,
@@ -455,10 +454,10 @@ impl ui::Game for Answers<'_> {
         ui::Army {
             offensive: self.counts.map_or(0, |c| c.strength.min(255) as u8),
             levels: names::ARMS.map(|a| mana.level(a)),
-            can_promote: names::ARMS.map(|a| mana.can_promote(a)),
+            can_promote: names::ARMS.map(|a| mana.can_promote(a, self.state.numbers())),
             // The rules do it at once.
             promoting: None,
-            promotion: mana.promotion_price().map_or(0, |price| percent(mana.amount, price)),
+            promotion: mana.promotion_price(self.state.numbers()).map_or(0, |price| percent(mana.amount, price)),
             weapons: Arm::ALL.map(|a| self.stock(a.weapon()).min(999) as u16),
             ordered: [0; 3],
             automatic: true,
@@ -468,7 +467,7 @@ impl ui::Game for Answers<'_> {
 
     fn manna(&self, miracle: Miracle) -> u8 {
         let spell: Option<Spell> = names::spell(miracle);
-        self.own_player().zip(spell).map_or(0, |(p, s)| percent(p.mana.amount, p.mana.price(s)))
+        self.own_player().zip(spell).map_or(0, |(p, s)| percent(p.mana.amount, p.mana.price(s, self.state.numbers())))
     }
 
     fn selection(&self) -> ui::Selection {
@@ -483,7 +482,7 @@ impl ui::Game for Answers<'_> {
             _ => {
                 let mut list: Vec<ui::Picked> = Vec::new();
                 for m in all {
-                    let (kind, hurt) = (names::settler(m.kind), m.is_wounded() as u32);
+                    let (kind, hurt) = (names::settler(m.kind), m.is_wounded(self.state.numbers()) as u32);
                     match list.iter_mut().find(|p| p.kind == kind) {
                         Some(p) => (p.count, p.wounded) = (p.count + 1, p.wounded + hurt),
                         None => list.push(ui::Picked { kind, count: 1, wounded: hurt }),

@@ -19,11 +19,14 @@ use crate::goals::{Goals, MINUTE};
 use crate::ground::{Ground, Standing};
 use crate::kinds::{Arm, BuildingKind, Good, Landscape, MovableKind, People, Resource};
 use crate::land::{S3Ground, Tile};
+use crate::movable::machine;
 use crate::player::{MAX_PLAYERS, Player};
+use crate::numbers::Start;
 use crate::state::{Options, State, World};
 use std::collections::{BTreeMap, BTreeSet};
 use wusel_formats_s3::map::types::{self, MapObject};
 use wusel_formats_s3::map::{MapFile, StartGoods, TeamSetup};
+use wusel_stats::Changes;
 
 /// Who sits on a place of the map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +47,9 @@ pub struct Setup {
     /// Play the mission of the map, if it is one. Without it the last team
     /// wins.
     pub mission: bool,
+    /// The numbers of buildings and units that differ from the usual ones; see
+    /// [`crate::numbers::stats`].
+    pub numbers: Changes,
 }
 
 impl Setup {
@@ -79,12 +85,11 @@ impl Setup {
 /// to be defeated.
 pub fn goals(map: &MapFile) -> Result<Goals, wusel_formats_s3::Error> {
     let conditions = map.win_conditions()?.unwrap_or_default();
-    let building = |(player, kind)| Some((player, BuildingKind::from_name(types::building(kind)?.name())?));
+    let building = |(player, kind)| Some((player, building_kind(kind)?));
     let good = |(kind, amount)| Some((Good::from_name(types::good(kind)?.name())?, amount as u32));
     let targets = conditions.destroy.unwrap_or_default();
-    // Buildings this crate does not have (one mission wants the works for war
-    // gongs destroyed) cannot be told from destroyed ones: then their owner
-    // has to be defeated, which includes them.
+    // Buildings this crate does not know cannot be told from destroyed ones:
+    // then their owner has to be defeated, which includes them.
     let mut defeat = conditions.defeat.unwrap_or_default();
     for &(player, _) in targets.iter().filter(|&&t| building(t).is_none()) {
         if !defeat.contains(&player) {
@@ -108,6 +113,7 @@ pub type LeftOut = Vec<(&'static str, Pos)>;
 pub fn start(map: &MapFile, setup: &Setup) -> Result<(State, LeftOut), wusel_formats_s3::Error> {
     let (ground, mut left_out) = land(map, setup)?;
     let mut state = State::new(ground, players(map, setup)?, setup.options, setup.seed);
+    state.set_numbers(&setup.numbers);
     let placed = state.with(|w| populate(w, map, setup)).unwrap_or(Ok(Vec::new()))?;
     left_out.extend(placed);
     Ok((state, left_out))
@@ -196,11 +202,29 @@ fn resource_kind(r: types::Resource) -> Resource {
     }
 }
 
+/// By the number on the map.
+fn building_kind(number: u8) -> Option<BuildingKind> {
+    match number {
+        _ if types::MACHINE_HALLS.contains(&number) => Some(BuildingKind::MachineHall),
+        types::POWDER_WORKS => Some(BuildingKind::PowderMaker),
+        _ => BuildingKind::from_name(types::building(number)?.name()),
+    }
+}
+
+/// The same; there is only one number for the machines of all peoples.
+fn settler_kind(number: u8, people: People) -> Option<MovableKind> {
+    match number {
+        types::MACHINE => Some(MovableKind::machine_of(people)),
+        types::POWDER_WORKER => Some(MovableKind::PowderMaker),
+        _ => MovableKind::from_name(types::settler(number)?.name()),
+    }
+}
+
 /// The buildings of those who play.
 fn buildings(map: &MapFile, setup: &Setup) -> Result<Vec<(u8, BuildingKind, Pos)>, wusel_formats_s3::Error> {
     let plays = |player: u8| setup.seats.get(player as usize).copied().flatten().is_some();
     let building = |b: &wusel_formats_s3::map::MapBuilding| {
-        let kind = types::building(b.kind).and_then(|k| BuildingKind::from_name(k.name()))?;
+        let kind = building_kind(b.kind)?;
         plays(b.player).then_some((b.player, kind, at(b.x as i32, b.y as i32)))
     };
     Ok(map.buildings()?.iter().filter_map(building).collect())
@@ -243,9 +267,9 @@ pub fn populate(w: &mut World<'_>, map: &MapFile, setup: &Setup) -> Result<LeftO
     let settlers: Vec<(u8, MovableKind, Pos)> = map
         .settlers()?
         .iter()
-        .filter(|s| setup.seats.get(s.player as usize).copied().flatten().is_some())
         .filter_map(|s| {
-            let kind = types::settler(s.kind).and_then(|k| MovableKind::from_name(k.name()))?;
+            let seat = setup.seats.get(s.player as usize).copied().flatten()?;
+            let kind = settler_kind(s.kind, seat.people)?;
             Some((s.player, kind, at(s.x as i32, s.y as i32)))
         })
         .collect();
@@ -320,13 +344,15 @@ fn place_movable(w: &mut World<'_>, player: u8, kind: MovableKind, p: Pos) -> bo
     let fits = passes == if kind.is_ship() { crate::kinds::Passage::Sea } else { crate::kinds::Passage::Land };
     let is_free = w.g.inside(p) && fits && w.g.standing(p) == Standing::Nobody;
     if is_free {
-        w.add_movable(kind, player, p);
+        let id = w.add_movable(kind, player, p);
+        machine::fill(w, id);
     }
     is_free
 }
 
-/// Goods and people of a player who begins with nothing but a tower.
-fn start_goods(goods: StartGoods) -> (&'static [(Good, u8)], &'static [(MovableKind, u8)]) {
+/// Goods and people of a player who begins with nothing but a tower, as usual. A
+/// game has its own list: [`crate::numbers::Numbers::start`].
+pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static [(MovableKind, u8)]) {
     use Good::*;
     use MovableKind::{Bearer, Bowman1, Donkey, Miner, Pikeman1, Smith, Swordsman1};
     match goods {
@@ -369,14 +395,14 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
     if let Some(id) = place_building(w, player, BuildingKind::Tower, start, &mut left_out) {
         man_tower(w, id, &[], &mut left_out);
     }
-    let (goods, people) = start_goods(goods);
+    let Start { goods, people } = w.s.numbers.start(goods).clone();
     let mut places = spiral().map(|o| start.plus(o));
     let mut free = |w: &World<'_>| {
         places.find(|&p| {
             !w.g.is_blocked(p) && !w.g.is_protected(p) && w.g.inside(p) && w.g.standing(p) == Standing::Nobody
         })
     };
-    for &(good, amount) in goods {
+    for (good, amount) in goods {
         let done = free(w).is_some_and(|p| place_goods(w, p, good, amount));
         if !done {
             left_out.push((good.name(), start));

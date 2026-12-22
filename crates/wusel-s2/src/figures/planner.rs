@@ -67,7 +67,7 @@ impl State {
             self.planner_mut(id).stops();
             self.leaves_site(id, site);
         } else {
-            let timer = self.events.add(id, Job::Planner.info().work, 1);
+            let timer = self.events.add(id, self.numbers.planner_time, 1);
             self.walk_mut(id).timer = Some(timer);
             self.planner_mut(id).state = PlannerState::Digging;
             self.note(Note::Sound { at: self.pos(id), sound: Sound::Shovel });

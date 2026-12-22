@@ -158,9 +158,11 @@ fn unquote(text: &str) -> &str {
     text.trim_matches(['"', ' '])
 }
 
-/// Settlers III: two of its graphics files hold the texts of all languages.
+/// Settlers III: three of its graphics files hold the texts of all languages.
 pub struct S3Texts {
     briefings: Option<DatFile>,
+    /// What a match shows.
+    names: Option<DatFile>,
     menu: Option<DatFile>,
     order: Vec<Language>,
 }
@@ -185,7 +187,7 @@ impl S3Texts {
             let path = entries.filter(named).min()?;
             DatFile::open(&path).inspect_err(|e| log::warn!("{}: {e}", path.display())).ok()
         };
-        S3Texts { briefings: file(7), menu: file(9), order: order(language) }
+        S3Texts { briefings: file(7), names: file(8), menu: file(9), order: order(language) }
     }
 
     fn get(&self, file: &Option<DatFile>, entry: usize) -> Option<String> {
@@ -204,6 +206,11 @@ impl S3Texts {
 
     pub fn menu(&self, entry: usize) -> Option<String> {
         self.get(&self.menu, entry)
+    }
+
+    /// Names of buildings and spells.
+    pub fn names(&self, entry: usize) -> Option<String> {
+        self.get(&self.names, entry)
     }
 
     pub fn tips(&self, entry: usize) -> Option<String> {

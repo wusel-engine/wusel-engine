@@ -61,7 +61,7 @@ pub(super) fn tree() -> Node {
                 // until there is nothing left to do or to work with
                 forever(seq(vec![
                     test(|w, id| state(w, id).site.is_some_and(|s| w.lay_brick(s.building))),
-                    play(Action::Action1, 1000),
+                    play_for(Action::Action1, |w, _| w.s.numbers.builder_stroke()),
                 ])),
             ]),
         ),

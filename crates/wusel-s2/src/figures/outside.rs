@@ -26,7 +26,6 @@ use crate::queries::WorkNear;
 /// Longest way to the place of work, and home again.
 const FAR: u32 = 20;
 const FAR_HOME: u32 = 40;
-const FARM_RADIUS: u32 = 2;
 
 /// How good a node is for the work, from best to worst.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -41,15 +40,22 @@ impl State {
     pub fn work_radius(&self, typ: BuildingType) -> u32 {
         let options = &self.settings.options;
         match typ {
-            BuildingType::Charburner => 3,
-            BuildingType::Farm | BuildingType::Vineyard => FARM_RADIUS,
-            BuildingType::Fishery => 7,
             BuildingType::Forester => u32::from(options.forester_radius),
             BuildingType::Quarry => u32::from(options.stonemason_radius),
             BuildingType::Woodcutter => u32::from(options.woodcutter_radius),
-            BuildingType::Hunter | BuildingType::Skinner => super::hunter::ANIMAL_RADIUS,
+            BuildingType::Charburner
+            | BuildingType::Farm
+            | BuildingType::Vineyard
+            | BuildingType::Fishery
+            | BuildingType::Hunter
+            | BuildingType::Skinner => self.numbers.house(typ).radius,
             _ => 0,
         }
+    }
+
+    /// Longest way to the place of work; it follows a radius somebody has changed.
+    fn far_to_work(&self, building: ObjId) -> u32 {
+        FAR.max(self.numbers.house(self.building(building).typ).radius + FAR / 2)
     }
 
     pub(super) fn outside_event(&mut self, id: ObjId, building: ObjId) {
@@ -84,12 +90,13 @@ impl State {
         let mut taken = false;
         let mut rings_found = 0;
         let mut last_ring = 0;
+        let far = self.far_to_work(building);
         for (p, ring) in self.world.size().rings(pos, self.work_radius(typ)) {
             if last_ring != 0 && ring > last_ring {
                 break;
             }
             let Some(class) = self.work_class(typ, player, p, || self.goods_available(building)) else { continue };
-            if self.way_on_foot(pos, p, FAR, false).is_none() {
+            if self.way_on_foot(pos, p, far, false).is_none() {
                 continue;
             }
             if self.world.reserved(p) {
@@ -157,10 +164,10 @@ impl State {
             self.gives_up_place(id, building);
         } else if pos == place {
             self.worker_mut(id).state = WorkState::Working;
-            self.set_work_timer(id, self.fig(id).job.info().work);
+            self.set_work_timer(id, self.numbers.house(self.building(building).typ).time);
             self.outside_started(id, building);
             self.note_work(id);
-        } else if let Some(way) = self.way_on_foot(pos, place, FAR, false) {
+        } else if let Some(way) = self.way_on_foot(pos, place, self.far_to_work(building), false) {
             self.start_walking(id, way[0]);
         } else {
             self.gives_up_place(id, building);
@@ -209,7 +216,7 @@ impl State {
         let mut near = WorkNear::default();
         if matches!(typ, BuildingType::Hunter | BuildingType::Skinner) {
             let will_do = if typ == BuildingType::Hunter { Self::can_be_hunted } else { Self::can_be_skinned };
-            near.ready = self.animals_near(at, will_do).count() as u32;
+            near.ready = self.animals_near(at, self.work_radius(typ), will_do).count() as u32;
         } else if self.work_radius(typ) == 0 {
             near.ready = self.mine_yield(typ, at);
         } else {
@@ -288,7 +295,7 @@ impl State {
                     .map(|id| self.building(id))
                     .is_some_and(|b| b.typ == BuildingType::Farm && b.node.player == player)
             };
-            if size.around(p, FARM_RADIUS).any(own_farm) {
+            if size.around(p, self.numbers.house(BuildingType::Farm).radius).any(own_farm) {
                 return false;
             }
         }
@@ -315,7 +322,8 @@ impl State {
         match self.building(building).typ {
             BuildingType::Woodcutter => {
                 if let Some(tree) = self.object_at(p) {
-                    self.fell_tree(tree);
+                    let work = self.numbers.house(BuildingType::Woodcutter).time;
+                    self.fell_tree(tree, work);
                     self.note(Note::TreeFelled { player: self.node(building).player, at: p });
                 }
             }
@@ -339,7 +347,7 @@ impl State {
             there.has(ResourceKind::Fish).then_some((dir, u32::from(there.amount)))
         });
         // The more fish there is, the more often it bites.
-        let chance = fish.map_or(0, |(_, amount)| 40 + 10 * amount);
+        let chance = fish.map_or(0, |(_, amount)| self.numbers.fishery_chance + 10 * amount);
         let caught = self.rng.rand(100) < chance;
         let task = &mut self.worker_mut(id).task;
         task.caught = caught;

@@ -11,6 +11,7 @@ use crate::arena::ObjId;
 use crate::data::{BuildingType, Good, Job, Nation, Quality};
 use crate::figures::builder::STEPS_PER_WARE;
 use crate::geometry::{Dir, Pt};
+use crate::numbers::Numbers;
 use crate::object::{Kind, RoadNode};
 use crate::path::free::FreeFinder;
 use serde::{Deserialize, Serialize};
@@ -54,12 +55,13 @@ impl Site {
     }
 
     /// Strokes needed altogether.
-    pub fn effort(&self) -> u8 {
-        (self.typ.info().boards + self.typ.info().stones) * STEPS_PER_WARE
+    pub fn effort(&self, numbers: &Numbers) -> u8 {
+        let house = numbers.house(self.typ);
+        (house.boards + house.stones) * STEPS_PER_WARE
     }
 
-    pub fn is_complete(&self) -> bool {
-        self.progress == self.effort()
+    pub fn is_complete(&self, numbers: &Numbers) -> bool {
+        self.progress == self.effort(numbers)
     }
 
     /// Boards that are here, used up or on the way.
@@ -72,9 +74,9 @@ impl Site {
     }
 
     /// The builder takes the next piece: boards first, then stones.
-    pub(crate) fn use_ware(&mut self) -> bool {
-        let info = self.typ.info();
-        let (stock, used) = if self.progress < info.boards * STEPS_PER_WARE || info.stones == 0 {
+    pub(crate) fn use_ware(&mut self, numbers: &Numbers) -> bool {
+        let house = numbers.house(self.typ);
+        let (stock, used) = if self.progress < house.boards * STEPS_PER_WARE || house.stones == 0 {
             (&mut self.boards, &mut self.used_boards)
         } else {
             (&mut self.stones, &mut self.used_stones)
@@ -143,13 +145,14 @@ impl State {
             return;
         }
         let player = self.node(id).player;
-        let info = self.site(id).typ.info();
-        for _ in self.site(id).known_boards()..usize::from(info.boards) {
+        let house = self.numbers.house(self.site(id).typ);
+        let (boards, stones) = (usize::from(house.boards), usize::from(house.stones));
+        for _ in self.site(id).known_boards()..boards {
             if self.order_ware(player, Good::Boards, id).is_none() {
                 break;
             }
         }
-        for _ in self.site(id).known_stones()..usize::from(info.stones) {
+        for _ in self.site(id).known_stones()..stones {
             if self.order_ware(player, Good::Stones, id).is_none() {
                 break;
             }
@@ -202,9 +205,9 @@ impl State {
         const PER_MISSING_WARE: u32 = 20;
         const PER_PLACE: u32 = 30;
         let site = self.site(id);
-        let info = site.typ.info();
-        let missing_boards = u32::from(info.boards) - site.known_boards() as u32;
-        let missing_stones = u32::from(info.stones) - site.known_stones() as u32;
+        let house = self.numbers.house(site.typ);
+        let missing_boards = u32::from(house.boards) - site.known_boards() as u32;
+        let missing_stones = u32::from(house.stones) - site.known_stones() as u32;
         let missing = match good {
             Good::Boards => missing_boards,
             Good::Stones => missing_stones,

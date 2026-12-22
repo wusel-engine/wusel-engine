@@ -9,14 +9,14 @@
 
 use crate::arena::{BuildingId, MovableId};
 use crate::building::trade::Amount;
-use crate::building::{Building, Part, dock, dockyard, stock, tower, trade};
+use crate::building::{Building, Part, barrack, dock, dockyard, machine_hall, stock, tower, trade};
 use crate::economy::Partition;
 use crate::geo::Pos;
 use crate::kinds::{Arm, BuildingKind, Good, MovableKind, Priority};
 use crate::magic::Spell;
 use crate::movable::mage::send_to_cast;
 use crate::movable::units::{self, Mode};
-use crate::movable::{ferry, specialists, transport};
+use crate::movable::{ferry, machine, specialists, transport};
 use crate::search::Goal;
 use crate::read::Reader;
 use crate::state::World;
@@ -87,6 +87,20 @@ pub enum Command {
     Board { movables: Vec<MovableId>, ferry: MovableId },
     /// Ferries put everybody on land where they are.
     Unload { ferries: Vec<MovableId> },
+    /// Whether every weapon in a barrack gets a soldier, or only as many as
+    /// are ordered.
+    SetRecruiting { automatic: bool },
+    /// So many soldiers of an arm shall come from the barracks, 0 to 99, when
+    /// they do not come by themselves.
+    OrderSoldiers { arm: Arm, count: u8 },
+    /// Offers an alliance to another player, or accepts theirs; `on: false`
+    /// ends it, or takes the offer back.
+    SetAlly { player: u8, on: bool },
+    /// What a hall for machines of war makes: one machine, and ammunition as
+    /// long as there is room for it.
+    SetHall { building: BuildingId, machine: bool, ammunition: bool },
+    /// Machines of war go to a hall for ammunition.
+    LoadMachines { movables: Vec<MovableId> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -120,7 +134,7 @@ impl<'a> Reader<'a> {
     /// looks for, for showing it to the player.
     pub fn is_work_place(self, building: BuildingId, goal: Goal, p: Pos) -> bool {
         self.s.buildings.get(building).is_some_and(|b| {
-            let who = crate::path::Walker { pos: b.door(), player: b.player, own_ground: true, ship: false };
+            let who = crate::path::Walker { pos: b.door(), player: b.player, own_ground: true, ship: false, large: false };
             self.fits(goal, p, who)
         })
     }
@@ -257,8 +271,9 @@ impl World<'_> {
                 ok(tower::send_out(self, building, arm))
             }
             &Command::Promote { arm } => {
+                let numbers = &self.s.numbers;
                 let mana = &mut self.s.players[player as usize].mana;
-                if mana.promote(arm) { Ok(()) } else { Err(E::NoMana) }
+                if mana.promote(arm, numbers) { Ok(()) } else { Err(E::NoMana) }
             }
             &Command::Cast { mage, spell, at } => {
                 self.own_units(player, &[mage])?;
@@ -272,7 +287,7 @@ impl World<'_> {
                 if !spell.is_known_to(owner.people) {
                     return Err(E::BadValue);
                 }
-                if !owner.mana.can_pay(spell) {
+                if !owner.mana.can_pay(spell, &self.s.numbers) {
                     return Err(E::NoMana);
                 }
                 ferry::expect_no_more(self, &[mage]);
@@ -302,6 +317,22 @@ impl World<'_> {
             Command::Unload { ferries } => {
                 let landed: usize = self.own_units(player, ferries)?.into_iter().map(|id| self.unload(id)).sum();
                 if landed == 0 { Err(E::BadPlace) } else { Ok(()) }
+            }
+            &Command::SetRecruiting { automatic } => {
+                barrack::set_automatic(self, player, automatic);
+                Ok(())
+            }
+            &Command::OrderSoldiers { arm, count } => ok(barrack::order(self, player, arm, count)),
+            &Command::SetAlly { player: other, on } => ok(self.set_ally(player, other, on)),
+            &Command::SetHall { building, machine, ammunition } => {
+                self.own_building(player, building)?;
+                machine_hall::order(self, building, machine, ammunition)
+            }
+            Command::LoadMachines { movables } => {
+                let units = self.own_units(player, movables)?;
+                ferry::expect_no_more(self, &units);
+                let sent = units.into_iter().filter(|&id| machine::send_for_ammo(self, id)).count();
+                if sent == 0 { Err(E::NoMovable) } else { Ok(()) }
             }
         }
     }

@@ -51,12 +51,16 @@ impl Text {
 
 /// One message of a catalog, with its placeholder.
 pub fn message(language: Language, key: &str) -> Option<&'static str> {
+    find(&CATALOGS, language, key)
+}
+
+pub(crate) fn find(catalogs: &[(&str, &'static str)], language: Language, key: &str) -> Option<&'static str> {
     let same = |tag: &str| tag.split('-').next() == Some(language.tag());
-    let (_, catalog) = CATALOGS.iter().find(|(tag, _)| same(tag))?;
+    let (_, catalog) = catalogs.iter().find(|(tag, _)| same(tag))?;
     lines(catalog).find(|(k, _)| *k == key).map(|(_, v)| v)
 }
 
-fn lines(catalog: &'static str) -> impl Iterator<Item = (&'static str, &'static str)> {
+pub(crate) fn lines(catalog: &'static str) -> impl Iterator<Item = (&'static str, &'static str)> {
     catalog.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once(" = "))
 }
 

@@ -16,7 +16,7 @@
 use crate::State;
 use crate::arena::ObjId;
 use crate::buildings::What;
-use crate::data::{BuildingType, Job, Quality, RANKS, SIGHT_GUESTS, SIGHT_MILITARY, SOLDIERS};
+use crate::data::{BuildingType, Job, Quality, RANKS, SIGHT_GUESTS, SOLDIERS};
 use crate::figures::Phase;
 use crate::geometry::{Dir, Pt};
 use crate::ground::{Ground, Land, Use};
@@ -54,7 +54,7 @@ impl State {
 
     /// How far a building sees that holds land up to `radius`.
     pub(crate) fn military_sight(&self, radius: u32) -> u32 {
-        radius + SIGHT_MILITARY + if self.has_guests() { SIGHT_GUESTS } else { 0 }
+        radius + self.numbers.border_sight + if self.has_guests() { SIGHT_GUESTS } else { 0 }
     }
 
     /// Things of another game that are now (or no longer) in the way.

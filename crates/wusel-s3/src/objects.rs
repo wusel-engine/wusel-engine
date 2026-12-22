@@ -108,7 +108,13 @@ impl<'a> Reader<'a> {
 
     /// Whether there is room for one more good of any kind.
     pub fn has_room(self, p: Pos) -> bool {
-        self.stacks_at(p).map(|s| s.1 as u32).sum::<u32>() < STACK_SIZE as u32
+        self.room(p) > 0
+    }
+
+    /// For how many more goods there is room.
+    pub fn room(self, p: Pos) -> u8 {
+        let there = self.stacks_at(p).map(|s| s.1 as u32).sum::<u32>();
+        (STACK_SIZE as u32).saturating_sub(there) as u8
     }
 }
 

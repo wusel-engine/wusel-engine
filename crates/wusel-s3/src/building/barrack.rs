@@ -10,10 +10,16 @@
 //! carrier (`World::call_soldier`), who comes to the door and calls
 //! `take_weapon`. How good the new soldier is depends on what the priests
 //! have reached ([`crate::magic::Mana`]).
+//!
+//! A player can also have the weapons kept until soldiers are ordered
+//! ([`Recruits`]). JSettlers does not have this. All barracks of the player
+//! work on the same orders.
 
 use crate::arena::{BuildingId, Key};
 use crate::geo::Pos;
+use crate::building::{Building, Part};
 use crate::kinds::{Arm, Good, MovableKind};
+use crate::movable::bearer;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -29,8 +35,70 @@ fn arm_of(weapon: Good) -> Option<Arm> {
     })
 }
 
+/// Most soldiers of an arm that can be ordered.
+pub const MOST_ORDERED: u8 = 99;
+
+/// Who becomes a soldier.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Recruits {
+    /// Every weapon gets a soldier. Orders wait until this is off.
+    pub automatic: bool,
+    /// By [`Arm`]: so many shall still come.
+    pub ordered: [u8; 3],
+}
+
+impl Default for Recruits {
+    fn default() -> Self {
+        Recruits { automatic: true, ordered: [0; 3] }
+    }
+}
+
+/// The player sets how many of an arm shall still come.
+pub(crate) fn order(w: &mut World<'_>, player: u8, arm: Arm, count: u8) -> bool {
+    if count <= MOST_ORDERED {
+        w.s.players[player as usize].recruits.ordered[arm as usize] = count;
+        call_missing(w, player);
+    }
+    count <= MOST_ORDERED
+}
+
+pub(crate) fn set_automatic(w: &mut World<'_>, player: u8, on: bool) {
+    if std::mem::replace(&mut w.s.players[player as usize].recruits.automatic, on) != on {
+        call_missing(w, player);
+    }
+}
+
+/// Calls carriers for all weapons that shall be taken and have nobody yet. If
+/// there are too many now, those who come in vain go back to work.
+fn call_missing(w: &mut World<'_>, player: u8) {
+    let is_barrack = |b: &&Building| b.player == player && b.is_finished() && matches!(b.part, Part::Barrack(_));
+    let barracks: Vec<BuildingId> = w.s.buildings.iter().filter(is_barrack).map(|b| b.id).collect();
+    let Recruits { automatic, mut ordered } = w.s.players[player as usize].recruits;
+    for id in barracks {
+        let Some(b) = w.s.buildings.get(id) else { continue };
+        let door = b.door();
+        let mut wanted = 0;
+        for r in b.requests().filter_map(|k| w.s.economy.requests.get(k)) {
+            let Some(arm) = arm_of(r.good) else { continue };
+            let weapons = w.stack_size(r.at, r.good);
+            let taken = if automatic { weapons } else { weapons.min(ordered[arm as usize]) };
+            ordered[arm as usize] = ordered[arm as usize].saturating_sub(taken);
+            wanted += taken as usize;
+        }
+        let comes = |m: &&crate::movable::Movable| bearer::enlists(m) == Some(id);
+        let expected = w.s.movables.iter().filter(comes).count() + w.soldiers_called(id, door);
+        for _ in expected..wanted {
+            w.call_soldier(id, door);
+        }
+    }
+}
+
 /// A weapon was brought: somebody shall take it.
 pub(crate) fn weapon_arrived(w: &mut World<'_>, id: BuildingId) {
+    let Some(player) = w.s.buildings.get(id).map(|b| b.player) else { return };
+    if !w.s.players[player as usize].recruits.automatic {
+        return call_missing(w, player);
+    }
     if let Some(door) = w.s.buildings.get(id).filter(|b| b.is_finished()).map(|b| b.door()) {
         w.call_soldier(id, door);
     }
@@ -40,9 +108,11 @@ pub(crate) fn weapon_arrived(w: &mut World<'_>, id: BuildingId) {
 pub(crate) fn take_weapon(w: &mut World<'_>, id: BuildingId) -> Option<MovableKind> {
     let b = w.s.buildings.get(id)?;
     let player = b.player as usize;
+    let recruits = &w.s.players.get(player)?.recruits;
+    let is_wanted = |arm: Arm| recruits.automatic || recruits.ordered[arm as usize] > 0;
     let weapon = |w: &World<'_>, key: Key| {
         let r = w.s.economy.requests.get(key)?;
-        arm_of(r.good).filter(|_| w.has_good(r.at, r.good))
+        arm_of(r.good).filter(|&arm| is_wanted(arm) && w.has_good(r.at, r.good))
     };
     let (key, arm) = b.requests().find_map(|k| weapon(w, k).map(|arm| (k, arm)))?;
     if !w.use_good(key) {
@@ -50,6 +120,9 @@ pub(crate) fn take_weapon(w: &mut World<'_>, id: BuildingId) -> Option<MovableKi
     }
     let p = w.s.players.get_mut(player)?;
     p.statistics.soldiers += 1;
+    if !p.recruits.automatic {
+        p.recruits.ordered[arm as usize] -= 1;
+    }
     Some(MovableKind::soldier(arm, p.mana.level(arm)))
 }
 

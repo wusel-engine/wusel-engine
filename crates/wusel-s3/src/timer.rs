@@ -30,6 +30,8 @@ pub enum Task {
     Players,
     /// An arrow reaches its target.
     Arrow(Key),
+    /// The same for the shot of a machine.
+    Shot(Key),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

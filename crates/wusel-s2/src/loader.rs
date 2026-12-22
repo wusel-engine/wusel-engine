@@ -11,6 +11,7 @@ use crate::animals::Species;
 use crate::geometry::{Dir, MAX_SIZE, Pt, Size};
 use crate::ground::{Ground, Land, Resource, ResourceKind, S2Ground};
 use crate::nature::{Decoration, Picture};
+use crate::numbers::Numbers;
 use crate::object::Kind;
 use crate::player::Player;
 use crate::rng::Rng;
@@ -19,6 +20,7 @@ use crate::visibility::Fog;
 use crate::world::World;
 use thiserror::Error;
 use wusel_formats_s2::map::{Animal, Layer, Map, Object as MapObject, Resource as MapResource};
+use wusel_stats::Changes;
 
 pub const MAX_PLAYERS: usize = 8;
 
@@ -58,6 +60,7 @@ impl State {
             harbor_sites_from_sea: Vec::new(),
             decided: false,
             mission: None,
+            numbers: Numbers::default(),
             notes: Vec::new(),
             finder: Default::default(),
         };
@@ -70,6 +73,12 @@ impl State {
     /// without a coast are left out. Only before [`State::start`].
     pub fn set_harbors(&mut self, places: &[Pt]) {
         self.world.find_seas(places);
+    }
+
+    /// Changes the numbers of the rules, see [`numbers`](crate::numbers). Only before
+    /// [`State::start`].
+    pub fn set_numbers(&mut self, changes: &Changes) {
+        self.numbers = Numbers::new(changes.clone());
     }
 
     /// Puts up the headquarters, one place per player, and prepares the land. After this
@@ -104,9 +113,19 @@ impl State {
 
     /// Loads a map of the original game or of its editor and starts the match.
     pub fn from_map(map: &Map, players: &[PlayerSetup], settings: Settings) -> Result<Self, LoadError> {
+        Self::from_map_with(map, players, settings, &Changes::default())
+    }
+
+    /// The same with changed [`numbers`](crate::numbers).
+    pub fn from_map_with(
+        map: &Map,
+        players: &[PlayerSetup],
+        settings: Settings,
+        changes: &Changes,
+    ) -> Result<Self, LoadError> {
         let places: Vec<_> =
             map.start_positions().into_iter().map(|p| p.map(|(x, y)| Pt::new(x, y))).collect();
-        Self::from_map_at(map, &places, players, settings)
+        Self::from_map_at(map, &places, players, settings, changes)
     }
 
     /// The same with other places for the headquarters than the map has.
@@ -115,6 +134,7 @@ impl State {
         places: &[Option<Pt>],
         players: &[PlayerSetup],
         settings: Settings,
+        changes: &Changes,
     ) -> Result<Self, LoadError> {
         let landscape = map.landscape()?;
         let (w, h) = (map.header.width, map.header.height);
@@ -137,6 +157,7 @@ impl State {
             }
         }
         let mut state = Self::new(Land::S2(land), players, settings)?;
+        state.set_numbers(changes);
         for p in size.points() {
             if let Some(object) = map.object(p.x, p.y) {
                 state.place_map_object(p, object);

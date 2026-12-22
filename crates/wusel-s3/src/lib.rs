@@ -54,6 +54,7 @@
 //! | [`magic`], [`spells`] | mana, prices, what a spell does to people; what each spell does to the world |
 //! | [`search`], [`path`] | looking for places and ways |
 //! | [`player`], [`fog`] | players, beds, statistics; what they see |
+//! | [`history`], [`rows`] | the curves after a match; what is new on the land and in the fog |
 //! | [`goals`] | missions, who wins and who loses |
 //! | [`kinds`], [`data`] | names and fixed numbers; the buildings of the four peoples, from `data/*.txt` |
 //! | [`load`] | games on original maps |
@@ -62,23 +63,33 @@
 //! # For a renderer
 //!
 //! * [`movable::Movable`]: `pos`, `comes_from()`, `target()`, `dir`, `action`,
-//!   `progress()`, `carries`, `health` of `kind.health()`, `influences`
+//!   `progress()`, `carries`, `health` of `numbers().person(kind).health`, `influences`
 //!   (spells that act on somebody). Draw it only if it is `visible` and not
 //!   `aboard`. `transport()`: cargo and passengers of donkeys, cargo ships and
 //!   ferries, and where they go.
-//! * [`building::Building`]: `phase`, `progress()`, `busy`, `is_occupied()`,
+//! * [`building::Building`]: `phase`, `progress(numbers)`, `busy`, `is_occupied()`,
 //!   `animals()`, `dock()` with the tiles of its pier, and `ship_site()`: the
 //!   ship a dockyard builds, with its place, direction and progress. While a
 //!   smelter is `busy`, the metal glows at
 //!   [`data::BuildingData::molten_metal`]. Bowmen on a tower are movables that
 //!   are not `visible`: `Tower::places` says who is at which place of
-//!   [`data::BuildingData::garrison`].
+//!   [`numbers::Numbers::garrison`].
 //! * [`war::War::arrows`]: arrows in flight, with `progress(now)`.
 //! * [`objects::Objects`]: goods, signs, and effects that end by themselves:
 //!   dust, ghosts of the dead, arrows in the ground, spells with
 //!   [`magic::Spell::animation`] and [`magic::Spell::sound`].
 //! * [`land::S3Ground`], [`fog`], and [`notify::Notice`] for sounds that do not
-//!   follow from an animation.
+//!   follow from an animation. Only what has changed must be looked at again:
+//!   [`land::S3Ground::changed`] for heights, landscapes and owners,
+//!   [`read::Reader::view_changed`] for what a player sees ([`rows`]).
+//!
+//! # Numbers people can change
+//!
+//! What a building costs, how long somebody works, what a swordsman endures: a
+//! game has all such numbers in one table, [`state::State::numbers`], and
+//! begins with the changes in [`load::Setup::numbers`]. [`numbers::stats`]
+//! lists them. What [`data`] and [`kinds`] say about the same things are the
+//! usual numbers: good for a picture in a menu, wrong for a running game.
 //!
 //! # For an interface
 //!
@@ -89,7 +100,8 @@
 //!   for a dock; `is_work_place` in the work area.
 //! * `why_idle`: why a building stands still ([`building::status::Idle`]);
 //!   `Mine::productivity`: how much a mine finds, `mine::left`: what is left
-//!   under it. [`player::Statistics`]: what was made and who was killed. The
+//!   under it. [`player::Statistics`]: what was made and who was killed;
+//!   [`state::State::history`]: how everybody was doing every minute. The
 //!   settings of a partition are in [`economy::settings::Settings`].
 //! * `Building::trade()`: orders and waypoints of a market place or harbour;
 //!   [`building::trade::goods_here`]: what lies there. `ferry_near` finds the
@@ -137,13 +149,14 @@
 //!
 //! | what happened | [`notify::Notice`] |
 //! |---|---|
-//! | a building is finished | `BuildingFinished`, `ShipFinished`, `NewPriest` |
+//! | something is finished | `BuildingFinished`, `ShipFinished`, `MachineFinished`, `NewPriest` |
 //! | nothing is left to cut, catch or dig | `NoWork` |
 //! | a building is gone; `by` tells who took the land | `BuildingGone`, `DockLost` |
 //! | a tower has a new owner | `TowerConquered` |
 //! | land has a new owner | `LandLost` |
-//! | somebody was hit, or died; `by` tells through whom | `Attacked`, `TradeAttacked`, `MovableDied` |
+//! | a fight begins, or somebody died; `by` tells through whom | `Attacked`, `TradeAttacked`, `MovableDied` |
 //! | a spell worked or not | `SpellCast`, `CastFailed` |
+//! | alliances | `AllianceOffered`, `AllianceMade`, `AllianceEnded` |
 //! | the end | `PlayerLost`, `PlayerWon`, `TeamWon` |
 //!
 //! # Commands
@@ -161,6 +174,9 @@
 //! | towers | `FillTower`, `EmptyTower`, `CallSoldier`, `DismissSoldier` |
 //! | mana | `Promote`, `Cast` |
 //! | trade and ships | `SetDock`, `OrderShip`, `OrderTrade`, `SetWaypoint`, `Board`, `Unload` |
+//! | recruits | `SetRecruiting`, `OrderSoldiers` |
+//! | other players | `SetAlly` |
+//! | machines of war | `SetHall`, `LoadMachines` |
 //!
 //! # Who works where
 //!
@@ -199,34 +215,33 @@
 //! | Temple | | wine, keg, liquor or mead | mana | all |
 //! | Big temple | | | 8 mana at once, a priest every 5 minutes | all |
 //! | Towers, castles | soldiers | | land | all |
+//! | Hall for machines | machine builder | iron and other goods | a machine of war, ammunition | all, each its own machine |
+//! | Powder maker | powder maker | coal, sulfur | gunpowder | Asians |
 //!
 //! Geologists, pioneers and thieves work after [`command::Command::Work`]; `Move`
 //! only sends them somewhere.
 //!
-//! # What is missing
+//! # Machines of war
 //!
-//! JSettlers has no data or rules for these, so they are not here either:
+//! JSettlers has none. The manual of the game says: each people builds one kind
+//! in a hall of its own, and they reduce buildings of enemies to rubble. They
+//! move like soldiers, but are too large for forests, stones and mountains.
 //!
-//! * **Siege machines.** The manual says: each people builds one kind in a hall
-//!   of its own, and they reduce buildings of enemies to rubble. They move like
-//!   soldiers, but are too large for forests, stones and mountains.
+//! | people | machine | made of | hall costs planks, stones |
+//! |---|---|---|---|
+//! | Romans | catapult: far, not exact; a whole load is often not enough for a small tower | iron, wood, stone | 5, 7 |
+//! | Egyptians | ballista: destroys less than the cannon; more exact than the catapult in one chapter, less in another | iron, wood, stone | 3, 9 |
+//! | Asians | cannon: exact, two balls destroy a small tower | iron, coal; needs gunpowder | 9, 3 |
+//! | Amazons | gong: one bang destroys a building | iron, wood, a little gold | 8, 10 |
 //!
-//!   | people | machine | made of | hall costs planks, stones |
-//!   |---|---|---|---|
-//!   | Romans | catapult: far, not exact | iron, wood, stone | 5, 7 |
-//!   | Egyptians | ballista: destroys less than the cannon; more exact than the catapult in one chapter, less in another | iron, wood, stone | 3, 9 |
-//!   | Asians | cannon: exact, two balls destroy a small tower | iron, coal; needs gunpowder | 9, 3 |
-//!   | Amazons | gong: one bang destroys a building | iron, wood, a little gold | 8, 10 |
+//! [`siege`] and [`movable::machine`] follow that. Health, speed, reach, damage,
+//! times, the amounts of goods, what ammunition is made of and that a gong
+//! needs gold for every bang are not in the manual: they are chosen, and all
+//! of them can be changed ([`numbers::Machine`]). Whoever works in a hall is
+//! not known either. The ground plans of the halls are those of buildings with
+//! pictures of the same size.
 //!
-//!   A gunpowder maker (hut: 5 planks, 3 stones) makes gunpowder from coal and
-//!   sulfur. A whole load of stones from a catapult is often not enough for one
-//!   small tower. Not known: health, speed, reach, damage in numbers, and the
-//!   times of work. The goods for them are in [`kinds::Good`], and maps can
-//!   hold the buildings and machines; [`load`] leaves them out.
-//! * The switch of the barracks between recruits by themselves and by order.
-//!   Here, as in JSettlers, there is a soldier for every weapon as long as there
-//!   are carriers without work, even if it is the last one; a player who does
-//!   not want this stops the barracks.
+//! # When something is added
 //!
 //! New variants of `Command` go to the end. When anything saved changes,
 //! [`state::SAVE_VERSION`] rises and [`state::State::load`] converts the old
@@ -246,7 +261,6 @@
 //! | bees | a hive only needs a free place | not too close to another hive |
 //! | soldiers in towers on maps | those of the map for whom there is a place; about a sixth of all find none | not known; perhaps more places for one class |
 //! | missions | goals that only the text of a mission names (a strength of the soldiers, mana, some buildings of the own) are not in the map; all enemies have to be defeated instead | goals of their own |
-//! | missions | one mission wants the works for war gongs destroyed, which are no building here; their owner has to be defeated | only the works |
 //! | goods that a mission wants stored | goods that lie on the own land for everybody to fetch | not known exactly |
 //! | alchemists | iron and gold are equally likely | mostly gold, now and then iron |
 //! | distillers | rice and coal | the manual says so in one chapter, and rice and water in another |
@@ -266,7 +280,7 @@
 //! | soldiers | can be told to stand, and have waypoints | neither |
 //! | fear (the spell Defeatism) | weakens soldiers who are away from the land of friends | those who are on it |
 //! | summoned forest | also on foreign land | only on the own |
-//! | ships | cost and carry what the manual says for each people ([`building::dockyard::ship_cost`], [`building::trade::ship_load`], [`movable::ferry::seats`]) | the numbers of the Romans for everybody |
+//! | ships | cost and carry what the manual says for each people ([`numbers::Numbers`]) | the numbers of the Romans for everybody |
 //!
 //! JSettlers notes that it is not sure of these, and neither are we: a request
 //! whose priority changes goes to the front of the queue (perhaps it should be
@@ -309,9 +323,17 @@
 //!   hit while they defend the door.
 //! * Units of one order that go the same long way share it ([`movable::route`]).
 //!   Somebody who cannot get there does not stop the others.
-//! * Every hit is told ([`notify::Notice::Attacked`]), not one in a while.
+//! * Soldiers can be ordered one by one ([`building::barrack::Recruits`]), as in
+//!   the original. Without that there is one for every weapon as long as there
+//!   are carriers without work, even if it is the last one.
+//! * An attack is told once per fight ([`notify::Notice::Attacked`]): again
+//!   after half a minute of peace, or when somebody is hit elsewhere.
 //! * A healer does not call anybody who has an order or is wanted by a tower.
-//! * Teams win together.
+//! * Machines of war shoot at buildings the player has seen, the nearest first,
+//!   and at people when no building is in reach. Buildings are not mended.
+//!   Spells and healers have no effect on machines.
+//! * Teams win together. If [`state::Options::treaties`] is on, players can
+//!   also make and end alliances during the match (`SetAlly`).
 //!
 //! Magic:
 //!
@@ -395,6 +417,7 @@
 //! | flight of an arrow | time · distance | the same with a whole root |
 //! | heights and resources of maps ([`load`]) | factor | multiplied first, then divided |
 
+mod alliances;
 pub mod arena;
 pub mod battle;
 pub mod building;
@@ -406,19 +429,23 @@ pub mod geo;
 pub mod gift;
 pub mod goals;
 pub mod ground;
+pub mod history;
 pub mod kinds;
 pub mod land;
 pub mod load;
 pub mod magic;
 pub mod movable;
 pub mod notify;
+pub mod numbers;
 pub mod objects;
 pub mod opening;
 pub mod path;
 pub mod player;
 pub mod read;
 pub mod rng;
+pub mod rows;
 pub mod search;
+pub mod siege;
 pub mod spells;
 pub mod state;
 mod terraform;

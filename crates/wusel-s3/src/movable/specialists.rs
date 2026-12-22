@@ -20,9 +20,6 @@ use crate::search::Goal;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
-/// How far from where they are, or from where they were sent, specialists
-/// look for something to do.
-const SEARCH_RADIUS: i32 = 30;
 /// Pioneers look so far for the next place before they search for a way.
 const NEARBY: i32 = 6;
 /// Geologists put their signs so far from each other.
@@ -113,10 +110,13 @@ fn attempt(work: Vec<Node>) -> Node {
 // --- geologists ---
 
 fn geologist() -> Node {
+    // most of the time he looks at what he found
+    let digging = |w: &mut World<'_>, _| w.s.numbers.geologist_time * 14 / 29;
+    let looking = |w: &mut World<'_>, _| w.s.numbers.geologist_time - w.s.numbers.geologist_time * 14 / 29;
     forever(seq(vec![
         test(plan_next_sign),
         attempt(vec![
-            mark_target(seq(vec![follow_path(), play(Action1, 1400), play(Action2, 1500)])),
+            mark_target(seq(vec![follow_path(), play_for(Action1, digging), play_for(Action2, looking)])),
             test(|w, id| {
                 let m = me(w, id);
                 let (pos, who) = (m.pos, m.walker());
@@ -138,7 +138,7 @@ fn plan_next_sign(w: &mut World<'_>, id: MovableId) -> bool {
         me_mut(w, id).path = Some(path);
         return true;
     }
-    w.plan_near(id, pos, SEARCH_RADIUS, Goal::Sign)
+    w.plan_near(id, pos, w.s.numbers.geologist_radius, Goal::Sign)
 }
 
 // --- pioneers ---
@@ -150,7 +150,7 @@ fn pioneer() -> Node {
             seq(vec![
                 test(|w, id| {
                     let pos = me(w, id).pos;
-                    w.plan_near(id, pos, SEARCH_RADIUS, Goal::ForeignLand)
+                    w.plan_near(id, pos, w.s.numbers.pioneer_radius, Goal::ForeignLand)
                 }),
                 follow_path(),
             ]),
@@ -160,7 +160,7 @@ fn pioneer() -> Node {
                 let m = me(w, id);
                 w.fits(Goal::ForeignLand, m.pos, m.walker())
             }),
-            play(Action1, 1200),
+            play_for(Action1, |w, _| w.s.numbers.pioneer_time),
             act(|w, id| {
                 let (pos, player) = (me(w, id).pos, me(w, id).player);
                 w.claim(pos, player);
@@ -194,10 +194,10 @@ fn thief() -> Node {
                 attempt(vec![
                     test(|w, id| {
                         let around = state(w, id).work.now.map(|t| t.around);
-                        around.is_some_and(|p| w.plan_near(id, p, SEARCH_RADIUS, Goal::ForeignGood))
+                        around.is_some_and(|p| w.plan_near(id, p, w.s.numbers.thief_radius, Goal::ForeignGood))
                     }),
                     follow_path(),
-                    play(Action1, 1000),
+                    play_for(Action1, |w, _| w.s.numbers.thief_time),
                     test(|w, id| {
                         let (pos, player) = (me(w, id).pos, me(w, id).player);
                         let loot = w.steal_good(pos, player);

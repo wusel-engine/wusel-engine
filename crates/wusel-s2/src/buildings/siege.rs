@@ -25,7 +25,7 @@ const WAITING_RINGS: u32 = 3;
 impl State {
     /// Is it one of the buildings that soldiers fight for?
     pub fn is_fortified(&self, id: ObjId) -> bool {
-        self.building(id).military_radius() > 0
+        self.building(id).typ.holds_land()
     }
 
     /// Can the player attack this building at the moment?

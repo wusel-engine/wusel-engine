@@ -145,7 +145,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
     rule("peaceful", C::Gameplay, &[S2], Kind::Switch, [0, 0, 0]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
-    rule("treaties", C::Gameplay, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("treaties", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
     rule("fire_duration", C::Gameplay, &[S2], amount(Unit::Percent, 100, (5, 400), 25), [0, 0, 0]),
     // goods and raw materials
     rule("demolition_refund", C::Economy, &[S2], amount(Unit::Percent, 0, (0, 100), 25), [0, 0, 0]),

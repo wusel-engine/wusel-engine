@@ -21,6 +21,7 @@
 //! | [`market`], [`trade`] | market places | complete |
 //! | [`harbor`], [`trade`], [`dock`] | harbours | complete |
 //! | [`dockyard`], [`dock`] | dockyards | complete |
+//! | [`machine_hall`] | halls for machines of war | not in JSettlers |
 //!
 //! Buildings in which one worker does all the work need nothing of their own:
 //! see [`crate::movable::trades`] and [`crate::movable::crafts`]. Why a
@@ -34,6 +35,7 @@ pub mod dock;
 pub mod dockyard;
 pub mod farm;
 pub mod harbor;
+pub mod machine_hall;
 pub mod market;
 pub mod mine;
 pub mod piles;
@@ -50,6 +52,7 @@ use crate::economy::goods::NewRequest;
 use crate::geo::{Circle, Dir, Pos, isqrt};
 use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
+use crate::numbers::{BUILDER_STROKES, Numbers};
 use crate::objects::Effect;
 use crate::read::Reader;
 use crate::state::World;
@@ -58,12 +61,8 @@ use serde::{Deserialize, Serialize};
 
 /// How often a site looks whether it goes on.
 const SITE_PERIOD: u32 = 1000;
-/// Strokes of the hammer for each plank or stone.
-const STROKES: u32 = 12;
 const TILES_PER_DIGGER: usize = 15;
 const DUST_TIME: u32 = 1200;
-/// A building sees this far without its worker.
-const EMPTY_VIEW: i32 = 5;
 /// How far the work area may be away, in work radii.
 const FARTHEST_WORK: i32 = 4;
 
@@ -92,6 +91,7 @@ pub enum Part {
     Harbor(harbor::Harbor),
     Dockyard(dockyard::Dockyard),
     Farm(farm::Farm),
+    MachineHall(machine_hall::MachineHall),
 }
 
 impl Part {
@@ -106,6 +106,7 @@ impl Part {
             K::Harbor => Part::Harbor(Default::default()),
             K::Dockyard => Part::Dockyard(Default::default()),
             K::PigFarm | K::DonkeyFarm => Part::Farm(Default::default()),
+            K::MachineHall => Part::MachineHall(Default::default()),
             _ if kind.is_mine() => Part::Mine(Default::default()),
             _ if kind.is_military() => Part::Tower(Default::default()),
             _ => Part::None,
@@ -138,6 +139,9 @@ pub struct Building {
     /// Something turns or burns.
     pub busy: bool,
     pub part: Part,
+    /// What machines of war broke of it, in [`crate::kinds::HEALTH_UNIT`]s. It
+    /// falls down when this reaches [`crate::numbers::House::health`].
+    pub damage: i32,
 }
 
 impl Building {
@@ -156,11 +160,11 @@ impl Building {
     }
 
     /// Progress of the construction in thousandths.
-    pub fn progress(&self) -> u32 {
+    pub fn progress(&self, numbers: &Numbers) -> u32 {
         if self.is_finished() {
             return 1000;
         }
-        let all = STROKES * self.data().build_amount();
+        let all = BUILDER_STROKES * numbers.build_amount(self.people, self.kind);
         (self.strokes * 1000).checked_div(all).map_or(0, |p| p.min(999))
     }
 
@@ -173,10 +177,10 @@ impl Building {
             }
     }
 
-    pub fn view_distance(&self) -> i32 {
+    pub fn view_distance(&self, numbers: &Numbers) -> i32 {
         match self.phase {
-            Phase::Finished if self.is_occupied() || self.data().worker.is_none() => self.data().view_distance,
-            Phase::Finished => EMPTY_VIEW,
+            Phase::Finished if self.is_occupied() || self.data().worker.is_none() => numbers.sight(self.kind),
+            Phase::Finished => numbers.empty_sight,
             _ => 0,
         }
     }
@@ -196,9 +200,9 @@ impl Building {
 
     /// Whether the part fits the building; if not, a saved game was tampered
     /// with.
-    pub(crate) fn is_sound(&self) -> bool {
+    pub(crate) fn is_sound(&self, numbers: &Numbers) -> bool {
         match &self.part {
-            Part::Tower(t) => t.is_sound(self.data().garrison.len()),
+            Part::Tower(t) => t.is_sound(numbers.garrison(self.people, self.kind).len()),
             _ => true,
         }
     }
@@ -212,13 +216,13 @@ impl Building {
 /// The building stands. Returns when it wants its first turn, if any.
 fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     match w.s.buildings.get(id)?.part {
-        Part::Residence(_) => residence::finished(),
+        Part::Residence(_) => residence::finished(w, id),
         Part::Tower(_) => tower::finished(w, id),
         Part::Temple(_) => temple::finished(w, id),
         Part::Market(_) => market::finished(w, id),
         Part::Harbor(_) => harbor::finished(w, id),
         Part::Dockyard(_) => dockyard::finished(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) => None,
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) | Part::MachineHall(_) => None,
     }
 }
 
@@ -231,7 +235,7 @@ fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
         Part::Market(_) => market::turn(w, id),
         Part::Harbor(_) => harbor::turn(w, id),
         Part::Dockyard(_) => dockyard::turn(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) => None,
+        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) | Part::MachineHall(_) => None,
     }
 }
 
@@ -245,7 +249,7 @@ fn removed(w: &mut World<'_>, b: &Building) {
         Part::Harbor(_) => harbor::removed(w, b),
         Part::Dockyard(_) => dock::removed(w, b),
         Part::Temple(_) => temple::removed(w, b),
-        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) => {}
+        Part::None | Part::Residence(_) | Part::Mine(_) | Part::Farm(_) | Part::Barrack(_) | Part::MachineHall(_) => {}
     }
 }
 
@@ -327,6 +331,10 @@ impl World<'_> {
         if data.area_at(pos).any(|p| !self.g.inside(p) || self.g.is_protected(p) || self.g.is_blocked(p)) {
             return None;
         }
+        let mut part = Part::new(kind);
+        if let Part::Mine(mine) = &mut part {
+            *mine = mine::Mine::new(&self.s.numbers);
+        }
         let id = BuildingId(self.s.buildings.next());
         self.s.buildings.add(Building {
             id,
@@ -344,7 +352,8 @@ impl World<'_> {
             work_center: pos.plus(data.work_center),
             cannot_work: false,
             busy: false,
-            part: Part::new(kind),
+            part,
+            damage: 0,
         });
         for p in data.area_at(pos) {
             self.g.set_protected(p, true);
@@ -363,9 +372,11 @@ impl World<'_> {
             }
             self.finish(id);
         } else {
-            for stack in &data.build {
-                let (at, amount) = (pos.plus(stack.at), Some(stack.amount as u16));
-                self.add_stack(id, NewStack { at, good: stack.good, amount, stock: None });
+            for (stack, (good, amount)) in data.build.iter().zip(self.s.numbers.build(people, kind)) {
+                if amount > 0 {
+                    let (at, amount) = (pos.plus(stack.at), Some(amount as u16));
+                    self.add_stack(id, NewStack { at, good, amount, stock: None });
+                }
             }
             self.s.timer.add(Task::Building(id), SITE_PERIOD);
         }
@@ -442,7 +453,7 @@ impl World<'_> {
         let used = self.full_stack(id).is_some_and(|key| self.use_good(key));
         let Some(b) = self.s.buildings.get_mut(id) else { return false };
         if used {
-            b.strokes_left = STROKES;
+            b.strokes_left = BUILDER_STROKES;
             return true;
         }
         let requests = &self.s.economy.requests;
@@ -503,6 +514,7 @@ impl World<'_> {
             Part::Stock(_) => return stock::open(self, id),
             Part::Market(_) | Part::Harbor(_) => return piles::open(self, id),
             Part::Dockyard(_) => return dockyard::open_stacks(self, id),
+            Part::MachineHall(_) => return machine_hall::open_stacks(self, id),
             _ => {}
         }
         let (data, pos) = (b.data(), b.pos);
@@ -598,8 +610,9 @@ impl World<'_> {
 
     /// Moves the work area; false when it is too far away.
     pub(crate) fn set_work_center(&mut self, id: BuildingId, center: Pos) -> bool {
-        let Some(b) = self.s.buildings.get_mut(id) else { return false };
-        if b.pos.distance(center) >= FARTHEST_WORK * b.data().work_radius {
+        let s = &mut *self.s;
+        let Some(b) = s.buildings.get_mut(id) else { return false };
+        if b.pos.distance(center) >= FARTHEST_WORK * s.numbers.house(b.kind).radius {
             return false;
         }
         b.work_center = center;
@@ -634,11 +647,11 @@ impl World<'_> {
             }
         };
         if b.is_finished() {
-            for stack in &b.data().build {
-                let mut left = stack.amount / 2;
+            for (good, amount) in self.s.numbers.build(b.people, b.kind) {
+                let mut left = amount / 2;
                 while left > 0 {
                     let amount = left.min(STACK_SIZE);
-                    put(self, place, stack.good, amount);
+                    put(self, place, good, amount);
                     left -= amount;
                     place += 4;
                 }

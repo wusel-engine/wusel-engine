@@ -10,12 +10,11 @@ use super::worker::WorkState;
 use crate::State;
 use crate::animals::AnimalState;
 use crate::arena::ObjId;
-use crate::data::Good;
+use crate::data::{BuildingType, Good};
 use crate::geometry::{Dir, Pt};
 use crate::object::Kind;
 
-/// How far around the house they look for animals, and how long the way there may be.
-pub(super) const ANIMAL_RADIUS: u32 = 19;
+/// How long the way to an animal may be.
 const FAR: u32 = 50;
 /// A little more, the animal may have led them on.
 const FAR_HOME: u32 = FAR + FAR / 4;
@@ -26,7 +25,7 @@ const SHOT_WAY: u32 = 6;
 const SHOOTING: u32 = 16;
 /// How long the hunter waits for the animal to stand still before he looks again.
 const WAITING: u32 = 15;
-/// Taking out, or skinning.
+/// Skinning what lies outside.
 const CUTTING: u32 = 80;
 
 /// Where the hunter stands to shoot, from the animal: columns and rows by [`Dir`].
@@ -132,7 +131,7 @@ impl State {
         let at = self.pos(animal);
         if at == self.pos(id) {
             self.worker_mut(id).state = WorkState::Eviscerating;
-            self.set_work_timer(id, CUTTING);
+            self.set_work_timer(id, self.numbers.house(BuildingType::Hunter).time);
         } else {
             self.step_or_home(id, building, at, SHOT_WAY);
         }
@@ -189,7 +188,8 @@ impl State {
     /// One of the animals around that will do and can be reached.
     fn choose_animal(&mut self, id: ObjId, will_do: fn(&Self, ObjId) -> bool) -> Option<ObjId> {
         let pos = self.pos(id);
-        let mut found: Vec<ObjId> = self.animals_near(pos, will_do).collect();
+        let radius = self.worker(id).building.map_or(0, |b| self.numbers.house(self.building(b).typ).radius);
+        let mut found: Vec<ObjId> = self.animals_near(pos, radius, will_do).collect();
         found.retain(|&animal| {
             let p = self.pos(animal);
             p == pos || self.way_on_foot(pos, p, FAR, false).is_some()
@@ -200,9 +200,10 @@ impl State {
     pub(super) fn animals_near(
         &self,
         at: Pt,
+        radius: u32,
         will_do: fn(&Self, ObjId) -> bool,
     ) -> impl Iterator<Item = ObjId> + '_ {
-        let nodes = std::iter::once(at).chain(self.world.size().around(at, ANIMAL_RADIUS));
+        let nodes = std::iter::once(at).chain(self.world.size().around(at, radius));
         // Only the first on each node is looked at.
         let first = |p| self.world.figures(p).iter().find(|&&f| matches!(self.get(f).kind, Kind::Animal(_)));
         nodes.filter_map(first).copied().filter(move |&animal| will_do(self, animal))

@@ -10,3 +10,4 @@ bincode = "1"
 serde = { version = "1", features = ["derive"] }
 thiserror.workspace = true
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
+wusel-stats = { path = "../wusel-stats" }

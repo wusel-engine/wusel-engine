@@ -12,6 +12,7 @@ use crate::geo::{Circle, Dir, Pos, at, rings};
 use crate::ground::{Crop, Ground, Standing};
 use crate::kinds::{Landscape, MAX_RESOURCE, Passage, Resource};
 use crate::rng::Rng;
+use crate::rows::Rows;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -40,20 +41,21 @@ const FIRE_RADIUS: i32 = 6;
 const MUD_RADIUS: i32 = 3;
 
 /// How long a thing stays in each stage, in seconds.
-struct Growth {
-    grow: u32,
+pub(crate) struct Growth {
+    pub(crate) grow: u32,
     /// Ripe until it dies by itself; 0: for ever.
     ripe: u32,
     /// Dead until it is gone.
     dead: u32,
 }
 
-const TREE: Growth = Growth { grow: 420, ripe: 0, dead: 120 };
-const CORN: Growth = Growth { grow: 600, ripe: 180, dead: 120 };
-const WINE: Growth = Growth { grow: 540, ripe: 180, dead: 120 };
-const RICE: Growth = Growth { grow: 660, ripe: 180, dead: 120 };
+// how long things usually grow; a game passes its own times to `plant`
+pub(crate) const TREE: Growth = Growth { grow: 420, ripe: 0, dead: 120 };
+pub(crate) const CORN: Growth = Growth { grow: 600, ripe: 180, dead: 120 };
+pub(crate) const WINE: Growth = Growth { grow: 540, ripe: 180, dead: 120 };
+pub(crate) const RICE: Growth = Growth { grow: 660, ripe: 180, dead: 120 };
 const STONE_REST: u32 = 400;
-const HIVE_EMPTY: (i32, i32) = (90, 180);
+pub(crate) const HIVE_EMPTY: (i32, i32) = (90, 180);
 const HIVE_FILLING: (i32, i32) = (110, 180);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -174,6 +176,8 @@ pub struct S3Ground {
     planned: u32,
     rng: Rng,
     now: u32,
+    #[serde(skip)]
+    news: Rows,
 }
 
 /// Enums stored as one byte per tile.
@@ -209,6 +213,7 @@ impl S3Ground {
             planned: 0,
             rng: Rng::new(seed),
             now: 0,
+            news: Rows::default(),
         };
         land.paths = land.places().filter(|&p| land.landscape(p) == Landscape::Flattened).collect();
         let passages: Vec<Passage> = tiles.iter().map(|t| t.landscape.passage()).collect();
@@ -232,6 +237,17 @@ impl S3Ground {
         let bytes = [&self.heights, &self.landscapes, &self.flags, &self.resources, &self.amounts, &self.owners];
         bytes.iter().all(|b| b.len() == count)
             && [self.trodden.len(), self.regions.len(), self.standing.len(), self.nature.tiles()] == [count; 4]
+    }
+
+    /// Where heights, landscapes and owners have changed.
+    pub fn changed(&self) -> &Rows {
+        &self.news
+    }
+
+    /// The tile looks different now.
+    fn is_new(&mut self, tile: usize) {
+        let row = tile / self.width as usize;
+        self.news.add(row..=row);
     }
 
     /// Every place, row by row.
@@ -590,13 +606,18 @@ impl Ground for S3Ground {
             self.paths.push(p);
         }
         self.landscapes[tile] = to as u8;
+        self.is_new(tile);
         self.change_passage(p, to.passage());
     }
 
     fn level(&mut self, p: Pos, height: u8) {
         let Some(tile) = self.index(p) else { return };
-        let now = &mut self.heights[tile];
-        *now = if *now < height { *now + 1 } else { now.saturating_sub(1).max(height) };
+        let before = self.heights[tile];
+        let now = if before < height { before + 1 } else { before.saturating_sub(1).max(height) };
+        if now != before {
+            self.heights[tile] = now;
+            self.is_new(tile);
+        }
         let flat =
             if self.can_change(p, Landscape::Flattened) { Landscape::Flattened } else { Landscape::FlattenedDesert };
         self.set_landscape(p, flat);
@@ -781,7 +802,10 @@ impl Ground for S3Ground {
 
     fn set_owner(&mut self, p: Pos, owner: Option<u8>) {
         if let Some(i) = self.index(p) {
-            self.owners[i] = owner.map_or(0, |o| o + 1);
+            let owner = owner.map_or(0, |o| o + 1);
+            if std::mem::replace(&mut self.owners[i], owner) != owner {
+                self.is_new(i);
+            }
         }
     }
 

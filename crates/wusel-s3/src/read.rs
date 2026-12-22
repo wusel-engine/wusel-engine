@@ -20,7 +20,9 @@ use crate::goals::Goal as Aim;
 use crate::ground::Ground;
 use crate::kinds::{Arm, BuildingKind, Good, MovableKind, SoldierClass};
 use crate::movable::{Job, Movable, soldier, units};
+use crate::history::Sample;
 use crate::objects::Object;
+use crate::rows::Rows;
 use crate::path::Walker;
 use crate::search::Goal;
 use crate::state::{State, World};
@@ -71,8 +73,8 @@ impl<'a> Reader<'a> {
             below.filter(|r| r.0 == resource).map(|r| r.1 as u32).sum()
         });
         let work_places = Goal::of(kind).map_or(0, |goal| {
-            let who = Walker { pos: at.plus(data.door), player, own_ground: true, ship: false };
-            let around = rings(at.plus(data.work_center), 0, data.work_radius - 1);
+            let who = Walker { pos: at.plus(data.door), player, own_ground: true, ship: false, large: false };
+            let around = rings(at.plus(data.work_center), 0, self.s.numbers.house(kind).radius - 1);
             around.filter(|&p| self.fits(goal, p, who)).count() as u32
         });
         Some(Site { at, effort, work_places, resources })
@@ -157,6 +159,7 @@ ask_reader! {
     movable_at(p: Pos) -> Option<&Movable>;
     owner(p: Pos) -> Option<u8>;
     same_team(a: u8, b: u8) -> bool;
+    offers_alliance(player: u8, to: u8) -> bool;
     partition_at(p: Pos) -> PartitionId;
     partition(id: PartitionId) -> Option<&Partition>;
     goods_offered(home: PartitionId, good: Good) -> u32;
@@ -178,6 +181,8 @@ ask_reader! {
     is_work_place(building: BuildingId, goal: Goal, p: Pos) -> bool;
     can_steal(p: Pos, player: u8) -> bool;
     view(player: u8, p: Pos) -> View;
+    view_changed(player: u8) -> &Rows;
+    sample(player: u8) -> Sample;
     is_target(m: &Movable) -> bool;
     combat_strength(player: u8, on_own_land: bool) -> i32;
     hit_strength(m: &Movable) -> i32;

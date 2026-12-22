@@ -16,6 +16,7 @@ use crate::geo::{Dir, Pos};
 use crate::ground::Standing;
 use crate::kinds::{Good, MovableKind, Passage, People};
 use crate::notify::Notice;
+use crate::numbers::Numbers;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -46,7 +47,7 @@ pub struct ShipSite {
     pub progress: u32,
 }
 
-/// What a ship is made of. JSettlers has the prices of the Romans for
+/// What a ship is usually made of; a game asks [`Numbers::ship_cost`]. JSettlers has the prices of the Romans for
 /// everybody; these are the ones of the original manual.
 pub fn ship_cost(people: People, ship: MovableKind) -> [(Good, u8); 2] {
     let (planks, iron) = match (people, ship) {
@@ -88,24 +89,24 @@ fn state_mut<'a>(w: &'a mut World<'_>, id: BuildingId) -> Option<&'a mut Dockyar
 
 impl Building {
     /// The ship a dockyard works on.
-    pub fn ship_site(&self) -> Option<ShipSite> {
+    pub fn ship_site(&self, numbers: &Numbers) -> Option<ShipSite> {
         let Part::Dockyard(d) = &self.part else { return None };
         let (kind, dock) = (d.order?, d.dock?);
-        let all: u32 = ship_cost(self.people, kind).iter().map(|c| c.1 as u32 * STROKES).sum();
+        let all: u32 = numbers.ship_cost(self.people, kind).iter().map(|c| c.1 as u32 * STROKES).sum();
         let progress = (d.strokes * 1000 / all.max(1)).min(1000);
         Some(ShipSite { kind, at: dock.ship_place(BUILDING_DISTANCE), dir: dock.dir.turned(-1), progress })
     }
 
     /// How many of a good are still to be worked into the ship.
-    pub(crate) fn ship_needs(&self, good: Good) -> u8 {
+    pub(crate) fn ship_needs(&self, good: Good, numbers: &Numbers) -> u8 {
         let Part::Dockyard(d) = &self.part else { return 0 };
         let Some(ship) = d.order else { return 0 };
-        let cost = ship_cost(self.people, ship).iter().find(|c| c.0 == good).map_or(0, |c| c.1);
+        let cost = numbers.ship_cost(self.people, ship).iter().find(|c| c.0 == good).map_or(0, |c| c.1);
         cost.saturating_sub(d.used(good))
     }
 
-    fn is_ship_complete(&self) -> bool {
-        self.ship_site().is_some_and(|s| s.progress == 1000)
+    fn is_ship_complete(&self, numbers: &Numbers) -> bool {
+        self.ship_site(numbers).is_some_and(|s| s.progress == 1000)
     }
 }
 
@@ -115,7 +116,7 @@ pub(super) fn finished(_w: &mut World<'_>, _id: BuildingId) -> Option<u32> {
 
 pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     dock::look_after(w, id);
-    if state(w, id)?.0.is_ship_complete() {
+    if state(w, id)?.0.is_ship_complete(&w.s.numbers) {
         launch(w, id);
     } else if state(w, id)?.1.order.is_some() {
         clear_site(w, id);
@@ -145,7 +146,7 @@ pub(super) fn open_stacks(w: &mut World<'_>, id: BuildingId) {
     let mut stacks = Vec::new();
     for stack in &b.data().wants {
         let Some(good) = stack.good else { continue };
-        let needed = b.ship_needs(good);
+        let needed = b.ship_needs(good, &w.s.numbers);
         if needed > 0 {
             stacks.push((b.pos.plus(stack.at), good, needed));
         }
@@ -159,7 +160,7 @@ pub(super) fn open_stacks(w: &mut World<'_>, id: BuildingId) {
 
 /// Asks the ship that lies where one is built to go away.
 fn clear_site(w: &mut World<'_>, id: BuildingId) {
-    let Some(site) = state(w, id).and_then(|(b, _)| b.ship_site()) else { return };
+    let Some(site) = state(w, id).and_then(|(b, _)| b.ship_site(&w.s.numbers)) else { return };
     if let Standing::Own(ship) = w.g.standing(site.at) {
         w.ask_to_leave(ship);
     }
@@ -190,7 +191,7 @@ pub(super) fn give_up(w: &mut World<'_>, id: BuildingId) {
 
 /// One stroke of the hammer; false when there is nothing to do any more.
 pub(crate) fn strike(w: &mut World<'_>, id: BuildingId, good: Good) -> bool {
-    if state(w, id).is_none_or(|(b, _)| b.ship_needs(good) == 0) {
+    if state(w, id).is_none_or(|(b, _)| b.ship_needs(good, &w.s.numbers) == 0) {
         return false;
     }
     let Some(d) = state_mut(w, id) else { return false };
@@ -201,7 +202,7 @@ pub(crate) fn strike(w: &mut World<'_>, id: BuildingId, good: Good) -> bool {
             None => d.used.push((good, 1)),
         }
     }
-    if state(w, id).is_some_and(|(b, _)| b.is_ship_complete()) {
+    if state(w, id).is_some_and(|(b, _)| b.is_ship_complete(&w.s.numbers)) {
         launch(w, id);
     }
     true
@@ -210,7 +211,7 @@ pub(crate) fn strike(w: &mut World<'_>, id: BuildingId, good: Good) -> bool {
 /// The ship is finished and swims as soon as there is room for it.
 fn launch(w: &mut World<'_>, id: BuildingId) {
     let Some((b, _)) = state(w, id) else { return };
-    let (Some(site), player) = (b.ship_site(), b.player) else { return };
+    let (Some(site), player) = (b.ship_site(&w.s.numbers), b.player) else { return };
     if w.g.passage(site.at) != Passage::Sea || w.g.standing(site.at) != Standing::Nobody {
         return clear_site(w, id);
     }

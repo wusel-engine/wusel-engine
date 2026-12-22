@@ -147,9 +147,15 @@ impl World<'_> {
 
     /// Winners see the whole map.
     fn win(&mut self, player: u8) {
-        let p = &mut self.s.players[player as usize];
-        (p.won, p.sees_all) = (true, true);
+        self.s.players[player as usize].won = true;
+        self.lift_fog(player);
         self.notify(Notice::PlayerWon { player });
+    }
+
+    pub(crate) fn lift_fog(&mut self, player: u8) {
+        if !std::mem::replace(&mut self.s.players[player as usize].sees_all, true) {
+            self.s.fog.lifted(player, self.g.size().1);
+        }
     }
 
     /// The team wins, and all who are left in others lose.
@@ -176,9 +182,10 @@ impl World<'_> {
         let several = everybody.iter().any(|&p| !self.same_team(p, everybody[0]));
         let left: Vec<u8> = everybody.iter().copied().filter(|&p| !players[p as usize].lost).collect();
         match left.first() {
-            Some(&first) if several && left.iter().all(|&p| self.same_team(p, first)) => self.end(first),
+            // (the allies of an ally can be enemies)
+            Some(&first) if several && left.iter().all(|&p| left.iter().all(|&q| self.same_team(p, q))) => self.end(first),
             // all fell at the same moment: nobody wins, but they may look
-            None => everybody.iter().for_each(|&p| self.s.players[p as usize].sees_all = true),
+            None => everybody.iter().for_each(|&p| self.lift_fog(p)),
             _ => {}
         }
     }

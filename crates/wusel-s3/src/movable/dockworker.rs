@@ -16,20 +16,17 @@ use crate::building::dockyard;
 use crate::kinds::{Action, Good};
 use crate::state::World;
 
-const REST: u32 = 3000;
-const STROKE_TIME: u32 = 750;
-
 pub(super) fn work() -> Node {
     let something_to_do = seq(vec![may_work(), select(vec![is_ready(Good::Plank), is_ready(Good::Iron)])]);
     seq(vec![
-        sleep(REST),
+        rest(),
         wait_for(something_to_do),
         show(),
         anyway(seq(vec![
             select(vec![fetch(Good::Plank), fetch(Good::Iron)]),
             go_to(|w, id| home(w, id)?.dock().map(|d| d.at)),
             look_to(|w, id| home(w, id)?.dock().map(|d| d.dir)),
-            times_by(strokes_left, seq(vec![play(Action::Action1, STROKE_TIME), test(strike)])),
+            times_by(strokes_left, seq(vec![play_for(Action::Action1, time_of(|h| h.time / dockyard::STROKES)), test(strike)])),
             hold(None),
         ])),
         // whatever could not be used is put down
@@ -40,7 +37,7 @@ pub(super) fn work() -> Node {
 
 /// The ship needs the good, and one is here.
 fn is_ready(good: Good) -> Node {
-    seq(vec![test(move |w, id| home(w, id).is_some_and(|b| b.ship_needs(good) > 0)), has(good)])
+    seq(vec![test(move |w, id| home(w, id).is_some_and(|b| b.ship_needs(good, &w.s.numbers) > 0)), has(good)])
 }
 
 fn fetch(good: Good) -> Node {

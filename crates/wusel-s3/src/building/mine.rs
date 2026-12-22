@@ -9,17 +9,15 @@
 use super::Part;
 use crate::arena::BuildingId;
 use crate::notify::Notice;
+use crate::numbers::Numbers;
 use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
-/// Pieces of work a miner can do after the favourite food, and after any
-/// other: five times as many, says the game's manual. (JSettlers: 10, 4, 2.)
-const MEALS: [u8; 3] = [10, 2, 2];
 /// The productivity is counted over so many pieces of work.
 const COUNTED: usize = 12;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mine {
     /// Pieces of work until the next meal.
     meals: u8,
@@ -27,13 +25,12 @@ pub struct Mine {
     found: Vec<bool>,
 }
 
-impl Default for Mine {
-    fn default() -> Self {
-        Mine { meals: MEALS[0], found: Vec::new() }
-    }
-}
-
 impl Mine {
+    /// The miner brings his favourite food along.
+    pub(super) fn new(numbers: &Numbers) -> Self {
+        Mine { meals: numbers.favourite_food, found: Vec::new() }
+    }
+
     /// How often something was found lately, in percent.
     pub fn productivity(&self) -> u32 {
         (self.found.iter().filter(|&&f| f).count() * 100 / COUNTED) as u32
@@ -46,7 +43,10 @@ pub(crate) fn eat(w: &mut World<'_>, id: BuildingId) -> bool {
     let Part::Mine(Mine { meals, .. }) = b.part else { return false };
     let mut meals = meals;
     if meals == 0 {
-        let foods = b.data().mine_work.iter().flat_map(|m| &m.foods).zip(MEALS);
+        // five times as many pieces of work after the favourite food, says the
+        // game's manual; in JSettlers the third is worth half of the second
+        let values = [w.s.numbers.favourite_food, w.s.numbers.other_food, w.s.numbers.other_food];
+        let foods = b.data().mine_work.iter().flat_map(|m| &m.foods).zip(values);
         for (&food, value) in foods {
             let stack = w.s.buildings.get(id).and_then(|b| {
                 let requests = &w.s.economy.requests;
