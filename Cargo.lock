@@ -4528,6 +4528,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-s2"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "serde",
+ "thiserror 2.0.21",
+ "wusel-formats-s2",
+]
+
+[[package]]
 name = "wusel-script"
 version = "0.3.0"
 dependencies = [

@@ -145,7 +145,7 @@ impl Warehouse {
     }
 
     /// Takes a soldier's armour out of the real stock if there is any.
-    fn take_armor(&mut self, job: Job) -> bool {
+    pub(super) fn take_armor(&mut self, job: Job) -> bool {
         match job.rank() {
             Some(rank) if self.real.armored[rank] > 0 => {
                 self.real.armored[rank] -= 1;
@@ -162,7 +162,7 @@ impl Warehouse {
 }
 
 /// Counts somebody who comes or goes.
-fn count_figure(stock: &mut Stock, job: Job, armored: bool, change: i32) {
+pub(super) fn count_figure(stock: &mut Stock, job: Job, armored: bool, change: i32) {
     if job == Job::BoatCarrier {
         stock.change_people(Job::Helper, change);
         stock.change_goods(Good::Boat, change);

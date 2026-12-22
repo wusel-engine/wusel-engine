@@ -18,10 +18,12 @@
 //! | [`Role::Builder`], [`Role::Planner`] | [`builder`], [`planner`]: on building sites |
 //! | [`Role::Worker`] | [`worker`] common part, [`work`] the work itself (part 2a) |
 //! | [`Role::FlagWorker`] | [`flag_worker`]: geologist and scout (part 2a) |
-//! | [`Role::Soldier`] | [`soldier`] (part 2b) |
+//! | [`Role::Soldier`] | [`soldier`], [`attacker`], [`defender`] |
 
+pub mod attacker;
 pub mod builder;
 pub mod carrier;
+pub mod defender;
 pub mod flag_worker;
 pub mod planner;
 pub mod soldier;
@@ -112,6 +114,14 @@ impl Figure {
             Role::FlagWorker(worker) => worker.sight(self.job),
             Role::Soldier(soldier) => soldier.sight(),
             _ => 0,
+        }
+    }
+
+    /// Does he count when it is worked out what his player sees?
+    pub(crate) fn scouts(&self) -> bool {
+        match &self.role {
+            Role::Soldier(soldier) => soldier.scouts(),
+            _ => self.sight() > 0,
         }
     }
 
@@ -548,8 +558,8 @@ impl State {
 
     // In each other's way
 
-    /// Can people on roads enter this node? Part 2b: not while there is a fight on it or an
-    /// attacker waits there; afterwards call [`State::node_available`].
+    /// Can people on roads enter this node? Not while there is a fight on it or an attacker
+    /// waits there; afterwards call [`State::node_available`].
     fn node_is_free(&self, p: Pt) -> bool {
         !self.fight_blocks(p)
     }
@@ -693,6 +703,7 @@ impl State {
             Role::Carrier(_) => self.carrier_event(id),
             Role::Builder(_) => self.builder_event(id),
             Role::Planner(_) => self.planner_event(id),
+            Role::Worker(_) if self.is_at_catapult(id) => self.catapult_event(id),
             Role::Worker(_) => self.work_event(id, event),
             Role::FlagWorker(_) => self.flag_worker_event(id, event),
             Role::Soldier(_) => self.soldier_event(id, event),
@@ -723,6 +734,7 @@ impl State {
         match self.fig(id).role {
             Role::Carrier(_) => self.end_carrier(id),
             Role::WarehouseWorker(_) => self.warehouse_worker_loses_ware(id),
+            Role::Soldier(_) => self.end_soldier(id),
             _ => {}
         }
         self.stop_walk_timer(id);

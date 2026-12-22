@@ -95,12 +95,14 @@ pub mod animals;
 pub mod arena;
 pub mod bq;
 pub mod buildings;
+pub mod catapults;
 mod check;
 pub mod commands;
 pub mod construct;
 pub mod data;
 pub mod economy;
 pub mod event;
+pub mod fights;
 pub mod figures;
 pub mod flags;
 pub mod geometry;
@@ -224,6 +226,8 @@ impl State {
             Kind::Figure(_) => self.figure_event(obj, id),
             Kind::Building(_) => self.building_event(obj, id),
             Kind::BurnedWarehouse(_) => self.burned_warehouse_event(obj),
+            Kind::Fight(_) => self.fight_event(obj),
+            Kind::Stone(_) => self.stone_event(obj),
             Kind::Granite(_)
             | Kind::Decoration(_)
             | Kind::Extension(_)
@@ -244,7 +248,7 @@ impl State {
             Kind::Building(_) => self.end_building(id),
             Kind::Road(_) => self.end_road(id),
             Kind::Figure(_) => self.end_figure(id),
-            Kind::BurnedWarehouse(_) | Kind::Ware(_) => {}
+            Kind::BurnedWarehouse(_) | Kind::Ware(_) | Kind::Fight(_) | Kind::Stone(_) => {}
             Kind::Animal(_) => {
                 let timer = self.walk_mut(id).timer.take();
                 self.events.remove(&mut { timer });

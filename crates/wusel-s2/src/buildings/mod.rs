@@ -14,7 +14,7 @@
 //! |---|---|---|
 //! | [`What::Warehouse`] | headquarters, storehouse, harbour | [`warehouse`]; [`harbor`] (part 2c) |
 //! | [`What::Usual`] | everything with one worker | [`usual`]; the work itself in [`figures::work`](crate::figures::work) (part 2a) |
-//! | [`What::Military`] | barracks to fortress | [`military`] (part 2b) |
+//! | [`What::Military`] | barracks to fortress | [`military`]; under attack, with headquarters and harbours: [`siege`] |
 //!
 //! The functions that ask for the variant are at the end of this file.
 
@@ -22,6 +22,7 @@ pub mod burned;
 pub mod garrison;
 pub mod harbor;
 pub mod military;
+pub mod siege;
 pub mod site;
 pub mod usual;
 pub mod warehouse;
@@ -348,7 +349,7 @@ impl State {
             Kind::Building(b) => match &mut b.what {
                 What::Warehouse(warehouse) => warehouse.coming_people.push(figure),
                 What::Usual(_) => self.usual_gets_worker(building, figure),
-                What::Military(military) => military.ordered.push(figure),
+                What::Military(_) => self.military_gets_worker(building, figure),
             },
             _ => {}
         }

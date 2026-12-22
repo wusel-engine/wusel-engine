@@ -46,6 +46,8 @@ pub struct Usual {
     productivity_timer: Option<Timer>,
     /// Nothing left to dig, fish or hew here.
     pub exhausted: bool,
+    /// Catapults only.
+    pub shooting: Option<crate::catapults::Shooting>,
 }
 
 impl State {

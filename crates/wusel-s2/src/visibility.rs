@@ -8,7 +8,7 @@
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, HARBOR_RADIUS, Nation, SIGHT_LOOKOUT_TOWER, SIGHT_MILITARY, SIGHT_SCOUT};
+use crate::data::{BuildingType, HARBOR_RADIUS, Nation, SIGHT_LOOKOUT_TOWER, SIGHT_MILITARY, SIGHT_SCOUT, SIGHT_SOLDIER};
 use crate::flags::FlagLook;
 use crate::geometry::{Dir, Pt};
 use crate::object::Kind;
@@ -170,8 +170,8 @@ impl State {
     /// Is there a scout or a soldier on `p` who sees `distance` nodes far?
     fn scouted_from(&self, p: Pt, player: u8, distance: u32) -> bool {
         self.world.figures(p).iter().any(|&id| match &self.get(id).kind {
-            Kind::Figure(f) => f.player == player && f.sight() > 0 && distance <= f.sight(),
-            // Part 2b: fights with a soldier of the player, up to SIGHT_SOLDIER.
+            Kind::Figure(f) => f.player == player && f.scouts() && distance <= f.sight(),
+            Kind::Fight(fight) => distance <= SIGHT_SOLDIER && self.fights_here(fight, player),
             _ => false,
         })
     }

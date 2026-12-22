@@ -18,6 +18,8 @@ use crate::State;
 use crate::arena::ObjId;
 use crate::buildings::{Building, BurnedWarehouse, Site};
 use crate::event::Timer;
+use crate::catapults::Stone;
+use crate::fights::Fight;
 use crate::figures::Figure;
 use crate::flags::Flag;
 use crate::geometry::{Dir, Pt};
@@ -79,9 +81,13 @@ pub enum Kind {
     Animal(Box<Animal>),
     /// Lets the people out of a burning warehouse, unseen.
     BurnedWarehouse(Box<BurnedWarehouse>),
+    /// Two soldiers; they are not on the map themselves.
+    Fight(Box<Fight>),
     // Nowhere on the map
     Road(Box<Road>),
     Ware(Box<Ware>),
+    /// Thrown by a catapult.
+    Stone(Box<Stone>),
 }
 
 /// Common to flags, building sites and buildings.

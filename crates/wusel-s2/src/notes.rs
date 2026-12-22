@@ -30,7 +30,17 @@ pub enum Message {
     PactOffered { by: u8, kind: crate::pacts::PactKind, id: u32, frames: Option<u32> },
     PactCancelRequest { by: u8, kind: crate::pacts::PactKind },
     LocationFromAlly { by: u8 },
-    /// For the messages of the other parts: exhausted mines, attacks, expeditions and so on.
+    /// The first soldier has moved into a new military building.
+    Occupied(BuildingType),
+    /// Attackers have reached the flag of a building.
+    UnderAttack(BuildingType),
+    /// Taken from somebody else, and by somebody else.
+    Captured(BuildingType),
+    Lost(BuildingType),
+    /// Headquarters and harbours cannot be captured.
+    Destroyed(BuildingType),
+    CatapultFires,
+    /// For the messages of the other parts: expeditions and so on.
     Other(&'static str),
 }
 

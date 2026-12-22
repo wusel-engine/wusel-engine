@@ -12,6 +12,7 @@
 use crate::State;
 use crate::arena::ObjId;
 use crate::event::Timer;
+use crate::figures::Phase;
 use crate::geometry::Dir;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -27,7 +28,6 @@ pub struct Garrison {
     pub(crate) timer: Option<Timer>,
     /// The queue is moving.
     pub(crate) going_out: bool,
-    // Part 2b
     /// Own soldiers outside.
     pub on_mission: Vec<ObjId>,
     /// Attackers who have this building as their goal.
@@ -75,10 +75,21 @@ impl State {
         Some(id)
     }
 
-    /// The building is gone: everybody inside stands in the open. Part 2b: before that, all
-    /// soldiers in the other lists are told, and neighbours of other players look again for
-    /// enemies near them.
+    /// The building is gone: all soldiers who have to do with it are told, everybody inside
+    /// stands in the open, and neighbours of other players look again for enemies near them.
     pub(crate) fn end_garrison(&mut self, building: ObjId) {
+        for soldier in std::mem::take(&mut self.building_mut(building).garrison.on_mission) {
+            self.soldier_lost_home(soldier);
+        }
+        for attacker in std::mem::take(&mut self.building_mut(building).garrison.attackers) {
+            self.attacker_lost_goal(attacker);
+        }
+        for helper in std::mem::take(&mut self.building_mut(building).garrison.helpers) {
+            self.helper_lost_goal(helper);
+        }
+        if let Some(defender) = self.building_mut(building).garrison.defender.take() {
+            self.soldier_lost_home(defender);
+        }
         let garrison = &mut self.building_mut(building).garrison;
         let mut timer = garrison.timer.take();
         garrison.going_out = false;
@@ -87,6 +98,10 @@ impl State {
         let pos = self.pos(building);
         for figure in leaving {
             self.world.add_figure(pos, figure);
+            if self.fig(figure).phase == Phase::Job && self.mission(figure).is_some() {
+                self.soldier_lost_home_at_door(figure);
+                continue;
+            }
             self.abrogate(figure);
             self.start_wandering(figure, None);
             let dir = Dir::from_index(self.rng.rand(6));
@@ -95,7 +110,7 @@ impl State {
         let player = self.node(building).player;
         for other in self.world.military_near(pos, 3) {
             if self.node(other).player != player && self.building(other).typ.is_military() {
-                self.look_for_enemies(other);
+                self.look_for_enemies_except(other, Some(building));
             }
         }
     }

@@ -23,7 +23,7 @@ pub struct BurnedWarehouse {
     pub(crate) player: u8,
     phase: u32,
     pub(crate) people: Table<u32, JOBS>,
-    armored: [u32; RANKS],
+    pub(crate) armored: [u32; RANKS],
 }
 
 impl State {

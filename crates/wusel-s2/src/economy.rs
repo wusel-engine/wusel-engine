@@ -461,8 +461,7 @@ impl State {
 
     // Soldiers
 
-    /// Sends soldiers of the wanted ranks to a building, at most `max` (part 2b calls it).
-    #[allow(dead_code)]
+    /// Sends soldiers of the wanted ranks to a building, at most `max`.
     pub(crate) fn order_troops(&mut self, building: ObjId, mut counts: [u32; 5], mut max: u32) {
         let player = self.node(building).player;
         while max > 0 && counts.iter().sum::<u32>() > 0 {
