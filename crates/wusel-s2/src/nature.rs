@@ -162,6 +162,16 @@ impl State {
         }
     }
 
+    /// Is there nothing on the node, or only what may be cleared away for a field, a tree or a
+    /// sign?
+    pub(crate) fn clear_ground(&self, p: Pt) -> bool {
+        match self.object_at(p).map(|id| &self.get(id).kind) {
+            None | Some(Kind::Fading(_) | Kind::Sign(..) | Kind::Skeleton(_)) => true,
+            Some(Kind::Decoration(d)) => d.size == 0,
+            _ => false,
+        }
+    }
+
     /// The node and its neighbours.
     pub(crate) fn update_quality_near(&mut self, p: Pt) {
         self.update_quality(p);
@@ -267,6 +277,7 @@ impl State {
     pub fn spare_tree(&mut self, id: ObjId) {
         let Some(tree) = self.tree_mut(id) else { return };
         if tree.state == TreeState::AboutToFall {
+            tree.state = TreeState::Grown;
             let mut timer = tree.timer.take();
             self.events.remove(&mut timer);
         }

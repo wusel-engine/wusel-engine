@@ -16,13 +16,15 @@
 //! | [`Role::Carrier`] | [`carrier`]: people, donkeys and boats on roads |
 //! | [`Role::WarehouseWorker`] | [`warehouse_worker`]: between a warehouse and its flag |
 //! | [`Role::Builder`], [`Role::Planner`] | [`builder`], [`planner`]: on building sites |
-//! | [`Role::Worker`] | [`worker`] common part, [`work`] the work itself (part 2a) |
-//! | [`Role::FlagWorker`] | [`flag_worker`]: geologist and scout (part 2a) |
+//! | [`Role::Worker`] | [`worker`] common part; [`work`] inside, [`outside`], [`hunter`] |
+//! | [`Role::FlagWorker`] | [`flag_worker`]: geologist and scout |
 //! | [`Role::Soldier`] | [`soldier`] (part 2b) |
 
 pub mod builder;
 pub mod carrier;
 pub mod flag_worker;
+pub mod hunter;
+pub mod outside;
 pub mod planner;
 pub mod soldier;
 pub mod warehouse_worker;

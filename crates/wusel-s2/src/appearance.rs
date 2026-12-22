@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What a renderer has to know about people and buildings at work.
+//!
+//! Where somebody is and how far his step has got is in his [`Walk`](crate::object::Walk);
+//! this is the rest: whether he is to be seen at all, what he carries and what he is doing,
+//! since when and for how long. Animations and their sounds follow from that. Everything is
+//! in game frames and only reads the state.
+
+use crate::State;
+use crate::arena::ObjId;
+use crate::data::{Good, Job};
+use crate::event::Timer;
+use crate::figures::builder::BuilderState;
+use crate::figures::flag_worker::FlagTask;
+use crate::figures::planner::PlannerState;
+use crate::figures::worker::{WorkState, Worker};
+use crate::figures::{Figure, Phase, Role};
+use crate::geometry::Dir;
+use crate::object::Kind;
+use crate::pile::PileState;
+
+/// What somebody does who is not walking.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Act {
+    /// Woodcutter. The tree falls in a time of its own.
+    Chop,
+    /// Stonemason.
+    Quarry,
+    /// Forester with a new tree.
+    Plant,
+    /// Farmer on a new field.
+    Sow,
+    /// Farmer with the scythe.
+    Harvest,
+    /// Winegrower with new vines.
+    PlantVine,
+    PickGrapes,
+    /// Charburner: he puts wood or grain on the pile, takes off the cover, takes the coal.
+    BuildPile,
+    UncoverPile,
+    TakeCoal,
+    /// Whether something will be on the hook is certain from the start.
+    Fish { caught: bool },
+    /// Hunter: stands and waits until the animal stands still.
+    Aim,
+    Shoot,
+    /// Hunter with the dead animal.
+    Gut,
+    /// Skinner with what is left of it.
+    Skin,
+    /// Geologist: with the hammer on the stones.
+    Dig,
+    /// Geologist: has found something.
+    Cheer,
+    /// Planner with the shovel.
+    Level,
+    /// Builder; where he stands is in his role (`offset`).
+    Hammer,
+    /// Any craftsman in his house: not to be seen, but to be heard.
+    Craft,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Doing {
+    pub act: Act,
+    /// The game frame in which he began.
+    pub since: u32,
+    pub length: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FigureLook {
+    pub job: Job,
+    pub player: u8,
+    /// In his building and not to be drawn.
+    pub inside: bool,
+    /// He is making a step, or was stopped in the middle of one.
+    pub walking: bool,
+    pub dir: Dir,
+    pub carries: Option<Good>,
+    /// Nothing: he walks, stands or waits.
+    pub doing: Option<Doing>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BuildingLook {
+    pub door_open: bool,
+    /// The worker has arrived.
+    pub staffed: bool,
+    /// Production is switched off.
+    pub stopped: bool,
+    /// Smoke, fire in a mine, turning sails. Also while somebody works outside.
+    pub working: bool,
+    /// The craftsman's work inside.
+    pub work: Option<Doing>,
+    /// Percent; only buildings with a worker have one.
+    pub productivity: Option<u16>,
+}
+
+fn doing(act: Act, timer: Timer) -> Doing {
+    Doing { act, since: timer.start, length: timer.length }
+}
+
+impl State {
+    /// `None`: this is nobody, or gone.
+    pub fn figure_look(&self, id: ObjId) -> Option<FigureLook> {
+        let Kind::Figure(figure) = &self.obj(id)?.kind else { return None };
+        let walk = &figure.walk;
+        let walking = walk.moving || figure.waiting;
+        let mut look = FigureLook {
+            job: figure.job,
+            player: figure.player,
+            inside: false,
+            walking,
+            dir: walk.dir,
+            carries: self.carried_good(figure),
+            doing: None,
+        };
+        if walking {
+            return Some(look);
+        }
+        look.inside = self.building_at(self.pos(id)).is_some();
+        if figure.phase == Phase::Job
+            && let Some(act) = self.act_of(figure)
+            && let Some(timer) = walk.timer
+        {
+            look.doing = Some(doing(act, timer));
+            if let Role::Worker(Worker { task, .. }) = &figure.role
+                && matches!(act, Act::Fish { .. } | Act::Aim | Act::Shoot)
+            {
+                look.dir = task.look.unwrap_or(look.dir);
+            }
+        }
+        Some(look)
+    }
+
+    fn carried_good(&self, figure: &Figure) -> Option<Good> {
+        let ware = |id: Option<ObjId>| id.map(|id| self.ware(id).good);
+        match &figure.role {
+            Role::Carrier(carrier) => ware(carrier.ware),
+            Role::WarehouseWorker(worker) => ware(worker.ware),
+            Role::Worker(worker) => worker.ware.or(worker.task.load),
+            _ => None,
+        }
+    }
+
+    fn act_of(&self, figure: &Figure) -> Option<Act> {
+        match &figure.role {
+            Role::Worker(worker) => self.act_of_worker(figure.job, worker),
+            Role::FlagWorker(worker) => match worker.task {
+                FlagTask::Dig => Some(Act::Dig),
+                FlagTask::Cheer => Some(Act::Cheer),
+                _ => None,
+            },
+            Role::Planner(planner) => (planner.state == PlannerState::Digging).then_some(Act::Level),
+            Role::Builder(builder) => (builder.state == BuilderState::Hammering).then_some(Act::Hammer),
+            Role::Passive | Role::Carrier(_) | Role::WarehouseWorker(_) | Role::Soldier(_) => None,
+        }
+    }
+
+    fn act_of_worker(&self, job: Job, worker: &Worker) -> Option<Act> {
+        match worker.state {
+            WorkState::WaitingForAnimal => return Some(Act::Aim),
+            WorkState::Shooting => return Some(Act::Shoot),
+            WorkState::Eviscerating => return Some(Act::Gut),
+            WorkState::Skinning => return Some(Act::Skin),
+            WorkState::Working => {}
+            _ => return None,
+        }
+        let Some(place) = worker.task.place else { return Some(Act::Craft) };
+        Some(match (job, worker.task.harvest) {
+            (Job::Woodcutter, _) => Act::Chop,
+            (Job::Stonemason, _) => Act::Quarry,
+            (Job::Forester, _) => Act::Plant,
+            (Job::Fisher, _) => Act::Fish { caught: worker.task.caught },
+            (Job::Farmer, false) => Act::Sow,
+            (Job::Farmer, true) => Act::Harvest,
+            (Job::Winegrower, false) => Act::PlantVine,
+            (Job::Winegrower, true) => Act::PickGrapes,
+            (Job::CharBurner, _) => match self.object_at(place).map(|id| &self.get(id).kind) {
+                Some(Kind::Pile(pile)) if pile.state == PileState::RemoveCover => Act::UncoverPile,
+                Some(Kind::Pile(pile)) if pile.state == PileState::Harvest => Act::TakeCoal,
+                _ => Act::BuildPile,
+            },
+            // The shipwright on a hull.
+            _ => Act::Hammer,
+        })
+    }
+
+    /// `None`: not a finished building.
+    pub fn building_look(&self, id: ObjId) -> Option<BuildingLook> {
+        let Kind::Building(building) = &self.obj(id)?.kind else { return None };
+        let mut look = BuildingLook {
+            door_open: building.door_is_open(),
+            staffed: building.has_worker(),
+            stopped: false,
+            working: false,
+            work: None,
+            productivity: None,
+        };
+        if let crate::buildings::What::Usual(usual) = &building.what {
+            look.stopped = usual.stopped;
+            look.working = usual.working;
+            look.productivity = Some(self.productivity(id));
+            let at_work = usual.worker.and_then(|worker| self.figure_look(worker));
+            look.work = at_work.and_then(|worker| worker.doing).filter(|doing| doing.act == Act::Craft);
+        }
+        Some(look)
+    }
+}

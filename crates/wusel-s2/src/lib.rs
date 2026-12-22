@@ -40,11 +40,12 @@
 //! | [`bq`], [`territory`], [`visibility`] | `BQCalculator`, `TerritoryRegion`, `GameWorld` |
 //! | [`path`] | `pathfinding/` |
 //! | [`construct`], [`commands`] | `GameWorld::BuildRoad` …, `GameCommands` |
-//! | [`object`], [`nature`], [`animals`] | `noBase`, the other `nodeObjs/` |
+//! | [`object`], [`nature`], [`animals`], [`pile`] | `noBase`, the other `nodeObjs/` |
 //! | [`flags`], [`roads`], [`wares`] | `noFlag`, `RoadSegment`, `Ware` |
 //! | [`player`], [`economy`], [`pacts`], [`statistics`] | `GamePlayer` |
 //! | [`walking`], [`figures`] | `figures/` |
 //! | [`buildings`] | `buildings/` |
+//! | [`appearance`] | what the `Draw` functions find out about people and buildings |
 //! | [`loader`] | `MapLoader`, `GameLoader` |
 //!
 //! Objects refer to each other by [`ObjId`]. What an object does is a set of functions of
@@ -56,10 +57,9 @@
 //! Functions with an empty body (or [`Refused::NotYet`](commands::Refused::NotYet)) mark the
 //! places, their files say what belongs there:
 //!
-//! * Production and working outside: [`figures::work`], [`figures::flag_worker`] (geologist
-//!   and scout).
 //! * Soldiers, conquest, coins, catapults: [`buildings::military`], [`figures::soldier`].
-//! * Harbours, ships, expeditions, trade: [`buildings::harbor`].
+//! * Harbours, ships, expeditions, trade: [`buildings::harbor`]. A shipyard makes boats; in
+//!   the mode for ships its shipwright finds nothing to do ([`figures::work`]).
 //!
 //! # Differences
 //!
@@ -86,12 +86,16 @@
 //! | A carrier who finds no ware at the flag any more | walks back to the middle of his road |
 //! | A helper at the door of a warehouse that burns down, who finds another one | is taken off the player's stock; there it counts one too many from then on |
 //! | A new flag in a donkey road | is large at once (looks only) |
+//! | A geologist who cannot get to the place he has reserved | gives it back; there nobody can use the node for the rest of the match |
+//! | Animal, tree or field of somebody whose house is torn down | free for others in every case |
+//! | Pulling down exhausted buildings (option) | a rule for all players; there each client orders it for its own |
 //! | Unknown terrain numbers in a map | become land nobody can use; there the map does not load |
 //! | Maps with an odd height | do not load |
 //! | Light and shadow of the land | left to the renderer |
 //! | Random numbers | the same generator, but other parts of the program do not use it |
 
 pub mod animals;
+pub mod appearance;
 pub mod arena;
 pub mod bq;
 pub mod buildings;
@@ -112,6 +116,7 @@ pub mod object;
 pub mod opening;
 pub mod pacts;
 pub mod path;
+pub mod pile;
 pub mod player;
 pub mod rng;
 pub mod roads;
@@ -220,6 +225,7 @@ impl State {
             Kind::Fading(_) | Kind::Sign(..) => self.fading_event(obj),
             Kind::Skeleton(_) => self.skeleton_event(obj),
             Kind::Fire(_) => self.fire_event(obj),
+            Kind::Pile(_) => self.pile_event(obj),
             Kind::Animal(_) => self.animal_event(obj, id),
             Kind::Figure(_) => self.figure_event(obj, id),
             Kind::Building(_) => self.building_event(obj, id),
@@ -244,6 +250,7 @@ impl State {
             Kind::Building(_) => self.end_building(id),
             Kind::Road(_) => self.end_road(id),
             Kind::Figure(_) => self.end_figure(id),
+            Kind::Pile(_) => self.end_pile(id),
             Kind::BurnedWarehouse(_) | Kind::Ware(_) => {}
             Kind::Animal(_) => {
                 let timer = self.walk_mut(id).timer.take();

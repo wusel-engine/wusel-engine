@@ -174,7 +174,7 @@ impl Player {
         let at = self.building(state);
         match self.dice.rand(9) {
             0 => Command::ShipyardMode { at, ships: true },
-            1 => Command::TempleMode { at, mode: TempleMode::Meat },
+            1 => Command::TempleMode { at, mode: TempleMode::IronOre },
             2 => Command::Attack { at: self.place(), soldiers: self.dice.rand(20), strong: true },
             3 => Command::TroopLimit { at, rank: self.dice.rand(6) as u8, count: self.dice.rand(12) },
             4 => Command::CoinsAllowed { at, on: self.often(50) },

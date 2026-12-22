@@ -102,7 +102,7 @@ pub enum Command {
     /// Burns down everything the player has.
     DestroyAll,
 
-    // Part 2a
+    // Production
     /// Ships or boats.
     ShipyardMode { at: Pt, ships: bool },
     /// What a temple makes from wine and food (option `wine`).
@@ -128,11 +128,12 @@ pub enum Command {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum TempleMode {
+    /// One of the four, gold included, by chance.
     #[default]
     Random,
-    Meat,
-    Bread,
-    Fish,
+    IronOre,
+    Coal,
+    Stones,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

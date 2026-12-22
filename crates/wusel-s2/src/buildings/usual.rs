@@ -9,6 +9,7 @@
 use super::What;
 use crate::State;
 use crate::arena::ObjId;
+use crate::commands::TempleMode;
 use crate::data::{BuildingType, Good};
 use crate::event::Timer;
 use crate::notes::Message;
@@ -16,6 +17,7 @@ use serde::{Deserialize, Serialize};
 
 const ORDER: u32 = 0;
 const PRODUCTIVITY: u32 = 1;
+const DEMOLISH: u32 = 2;
 const ORDER_WAIT: u32 = 210;
 /// Length of a period for the productivity; the average goes over this one and those before.
 const PERIOD: u32 = 400;
@@ -46,6 +48,12 @@ pub struct Usual {
     productivity_timer: Option<Timer>,
     /// Nothing left to dig, fish or hew here.
     pub exhausted: bool,
+    /// With the option `demolish_exhausted`: it comes down on the next frame.
+    demolition: Option<Timer>,
+    /// Shipyards: ships instead of boats.
+    pub ships: bool,
+    /// Temples: what they give.
+    pub temple: TempleMode,
 }
 
 impl State {
@@ -103,7 +111,7 @@ impl State {
         }
         let usual = self.usual_mut(id);
         let goods = usual.goods;
-        let timers = [usual.order_timer.take(), usual.productivity_timer.take()];
+        let timers = [usual.order_timer.take(), usual.productivity_timer.take(), usual.demolition.take()];
         for mut timer in timers {
             self.events.remove(&mut timer);
         }
@@ -123,6 +131,12 @@ impl State {
                 usual.productivity = (usual.last.iter().sum::<u16>() + now) / (PERIODS as u16 + 1);
                 usual.last.rotate_right(1);
                 usual.last[0] = now;
+            }
+            DEMOLISH => {
+                self.usual_mut(id).demolition = None;
+                let (player, p) = (self.node(id).player, self.pos(id));
+                // It is his own, so this cannot be refused.
+                let _ = self.destroy_building(player, p);
             }
             _ => {}
         }
@@ -207,7 +221,7 @@ impl State {
         }
     }
 
-    // For the work (part 2a)
+    // For the work
 
     /// Are there goods for one step of work?
     pub fn goods_available(&self, id: ObjId) -> bool {
@@ -260,29 +274,35 @@ impl State {
         }
     }
 
-    /// Nothing is left around the building. Tells the player once; the option
-    /// `demolish_exhausted` pulls it down (the caller does it at the end of his step).
-    pub fn building_exhausted(&mut self, id: ObjId) -> bool {
+    /// Nothing is left around the building. Tells the player once; with the option
+    /// `demolish_exhausted` it comes down as soon as everybody has made his move.
+    pub(crate) fn building_exhausted(&mut self, id: ObjId) {
         let (typ, player, p) = (self.building(id).typ, self.node(id).player, self.pos(id));
         let usual = self.usual_mut(id);
         if std::mem::replace(&mut usual.exhausted, true) {
-            return false;
+            return;
         }
         usual.productivity = 0;
         usual.last = [0; PERIODS];
         let known = matches!(typ, BuildingType::Well | BuildingType::Quarry | BuildingType::Fishery) || typ.is_mine();
         if known {
             self.message(player, Message::Exhausted(typ), Some(p));
+            if self.settings.options.demolish_exhausted {
+                self.usual_mut(id).demolition = Some(self.events.add(id, 1, DEMOLISH));
+            }
         }
-        known && self.settings.options.demolish_exhausted
     }
 
     // Productivity
 
-    /// Percent of the last periods. Part 2a: with the option
-    /// [`MineBehavior::SlowExhaustion`](crate::settings::MineBehavior) less in poor mines.
+    /// Percent of the last periods. A mine that often finds nothing
+    /// ([`MineBehavior::SlowExhaustion`](crate::settings::MineBehavior)) shows less.
     pub fn productivity(&self, id: ObjId) -> u16 {
-        self.usual(id).productivity
+        let productivity = self.usual(id).productivity;
+        match self.mine_chance(id) {
+            Some(chance) => (u32::from(productivity) * chance / 100) as u16,
+            None => productivity,
+        }
     }
 
     /// The worker has nothing to do from now on.

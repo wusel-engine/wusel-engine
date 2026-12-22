@@ -122,11 +122,19 @@ pub trait Ground {
         Blocking::None
     }
 
+    /// The kinds of trees a forester plants here.
+    fn trees(&self) -> &[u8] {
+        &TREES[0]
+    }
+
     /// Player (counted from 1) of another game who owns the node.
     fn foreign_owner(&self, _p: Pt) -> u8 {
         0
     }
 }
+
+/// What foresters plant in Greenland, in the wasteland and in the winter world.
+const TREES: [&[u8]; 3] = [&[0, 1, 2, 6, 7, 8], &[0, 1, 7], &[0, 1, 6, 8]];
 
 /// The land of a Settlers II map.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -137,6 +145,8 @@ pub struct S2Ground {
     /// Indexes into `surfaces`: below the node and to the lower right.
     triangles: Vec<[u8; 2]>,
     resources: Vec<Resource>,
+    /// Greenland, wasteland or winter world: index into [`TREES`].
+    landscape: u8,
 }
 
 /// The height most of a map lies at.
@@ -152,7 +162,16 @@ impl S2Ground {
             heights: vec![LEVEL; count],
             triangles: vec![[0; 2]; count],
             resources: vec![Resource::NOTHING; count],
+            landscape: 0,
         }
+    }
+
+    pub fn set_landscape(&mut self, landscape: FileLandscape) {
+        self.landscape = match landscape {
+            FileLandscape::Greenland => 0,
+            FileLandscape::Wasteland => 1,
+            FileLandscape::Winterworld => 2,
+        };
     }
 
     fn number(&mut self, surface: Surface) -> u8 {
@@ -252,6 +271,10 @@ impl Ground for S2Ground {
         let i = self.size.index(p);
         self.resources[i] = resource;
     }
+
+    fn trees(&self) -> &[u8] {
+        TREES[usize::from(self.landscape)]
+    }
 }
 
 /// The land a state stands on.
@@ -294,6 +317,11 @@ impl Ground for Land {
     fn set_resource(&mut self, p: Pt, resource: Resource) {
         let Self::S2(g) = self;
         g.set_resource(p, resource);
+    }
+
+    fn trees(&self) -> &[u8] {
+        let Self::S2(g) = self;
+        g.trees()
     }
 
     fn obstacle(&self, p: Pt) -> Blocking {
