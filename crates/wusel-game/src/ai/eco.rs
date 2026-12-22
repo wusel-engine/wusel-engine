@@ -1639,9 +1639,9 @@ impl EcoAi {
 
     /// Own squares of the eco-sector (owner count > 0).
     fn own_squares(&self, g: &Game, player: u8) -> Vec<(i32, i32)> {
-        let n = g.ai.res.n;
+        let n = g.ai.res.w;
         let mut v = Vec::new();
-        for sy in 0..n {
+        for sy in 0..g.ai.res.h {
             for sx in 0..n {
                 if g.ai.res.sq[(sy * n + sx) as usize].owner[player as usize] > 0 {
                     v.push((sx, sy));
@@ -1797,7 +1797,7 @@ impl EcoAi {
         if best.is_empty() {
             // grow the radius (re-evaluated)
             x.radius += 50;
-            if x.radius > 2 * g.world.size {
+            if x.radius > g.world.w + g.world.h {
                 if x.requester != 0 {
                     self.exp_results.push((x.requester, false));
                 }
@@ -1829,10 +1829,10 @@ impl EcoAi {
 
     /// Resource concentrations outside own territory.
     fn concentrations(&self, g: &Game, player: u8, code: i32) -> Vec<((i32, i32), u32)> {
-        let n = g.ai.res.n;
+        let n = g.ai.res.w;
         let p = player as usize;
         let mut v = Vec::new();
-        for sy in 0..n {
+        for sy in 0..g.ai.res.h {
             for sx in 0..n {
                 let s = &g.ai.res.sq[(sy * n + sx) as usize];
                 if s.owner[p] > 0 {
@@ -2046,8 +2046,7 @@ impl EcoAi {
                 let content = if c.btype == b::STONECUTTER {
                     let eco = g.entity_eco(c.id);
                     count_cells(g, work_center, radius, |g, i| {
-                        let n = g.world.size;
-                        let p = Pos::new(i as i32 % n, i as i32 / n);
+                        let p = g.world.pos(i);
                         g.search_target_ok(crate::nature::Search::Stone, p, eco)
                     })
                 } else {
@@ -2531,8 +2530,7 @@ impl EcoAi {
                 let r = info.working_area_radius.clamp(4, 30);
                 let eco = self.eco;
                 20 * count_cells(g, c, r, |g, i| {
-                    let n = g.world.size;
-                    let p = Pos::new(i as i32 % n, i as i32 / n);
+                    let p = g.world.pos(i);
                     g.search_target_ok(crate::nature::Search::Stone, p, eco)
                 }) as i64
             }

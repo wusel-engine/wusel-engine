@@ -173,7 +173,8 @@ pub struct Tile {
 }
 
 pub struct Landscape {
-    pub size: u32,
+    pub w: u32,
+    pub h: u32,
     pub tiles: Vec<Tile>,
 }
 
@@ -193,8 +194,7 @@ impl Tile {
 
 impl Landscape {
     pub fn tile(&self, x: u32, y: u32) -> Tile {
-        let s = self.size;
-        self.tiles[((y.min(s - 1)) * s + x.min(s - 1)) as usize]
+        self.tiles[(y.min(self.h - 1) * self.w + x.min(self.w - 1)) as usize]
     }
 }
 
@@ -244,7 +244,7 @@ impl MapFile {
                 flags: b[3],
             })
             .collect();
-        Ok(Landscape { size, tiles })
+        Ok(Landscape { w: size, h: size, tiles })
     }
 }
 

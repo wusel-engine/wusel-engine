@@ -9,7 +9,7 @@ fn main() -> anyhow::Result<()> {
     let m = wusel_formats::map::MapFile::parse(data)?;
     let l = m.landscape()?;
     let o = m.unpack(m.chunk(wusel_formats::map::kind::OBJECTS).unwrap())?;
-    let n = l.size as usize;
+    let n = l.w as usize;
     let (w, h) = (n + n / 2, n);
     let mut img = vec![0u8; w * h * 3];
     for y in 0..n {

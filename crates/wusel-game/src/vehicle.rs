@@ -268,7 +268,6 @@ pub enum VehEvent {
 /// by the path cost).
 #[derive(Clone, Default)]
 pub struct WaterMap {
-    pub size: i32,
     pub nav: Vec<u8>,
     /// `is_water_cell` of every cell when `nav` was computed.
     wet: Vec<bool>,
@@ -410,7 +409,7 @@ impl Game {
         // water: only a changed cell whose water-ness flipped forces the
         // full-map distance rebuild (1M cells on a 1024² map).
         if let (Some(w), Some(dirty)) = (&self.veh.water, &self.world.ground_dirty) {
-            if w.size == self.world.size
+            if w.wet.len() == self.world.cells()
                 && dirty
                     .iter()
                     .all(|&i| w.wet[i as usize] == is_water_cell(self, i as usize))
@@ -419,14 +418,12 @@ impl Game {
                 return;
             }
         }
-        let n = self.world.size;
         let cells = self.world.cells();
         // hex BFS distance to the nearest non-water cell, capped at 5
         let mut dist = vec![255u8; cells];
         let mut queue = std::collections::VecDeque::new();
         for i in 0..cells {
-            let (x, y) = (i as i32 % n, i as i32 / n);
-            if !is_water_cell(self, i) || x < 2 || y < 2 || x >= n - 2 || y >= n - 2 {
+            if !is_water_cell(self, i) || self.world.near_edge(self.world.pos(i), 2) {
                 dist[i] = 0;
                 queue.push_back(i);
             }
@@ -436,7 +433,7 @@ impl Game {
             if d >= 5 {
                 continue;
             }
-            let p = Pos::new(i as i32 % n, i as i32 / n);
+            let p = self.world.pos(i);
             for &(dx, dy) in &DIRS {
                 let q = p.offset(dx, dy);
                 if self.world.inside(q) {
@@ -457,7 +454,7 @@ impl Game {
             })
             .collect();
         let wet = (0..cells).map(|i| is_water_cell(self, i)).collect();
-        self.veh.water = Some(WaterMap { size: n, nav, wet });
+        self.veh.water = Some(WaterMap { nav, wet });
         self.world.ground_dirty = Some(Vec::new());
     }
 
@@ -745,7 +742,7 @@ impl Game {
     fn vehicle_path(&self, id: Id, start: Pos, goal: Pos, avoid: bool) -> Option<Vec<u8>> {
         let ship = self.entities.vehicle(id).is_some_and(|v| is_ship(v.vtype));
         let w = &self.world;
-        let n = w.size;
+        let n = w.w;
         let cost = |c: Pos| -> Option<u32> {
             if !w.inside(c) {
                 return None;

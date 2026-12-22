@@ -184,8 +184,6 @@ struct Chunk {
 pub struct LandscapeMesh {
     chunks: Vec<Chunk>,
     per_row: u32,
-    #[allow(dead_code)]
-    pub size: u32,
     /// The cells the chunks were built from (kept up to date per chunk as
     /// it is scanned).
     land: Landscape,
@@ -198,10 +196,9 @@ pub struct LandscapeMesh {
 }
 
 fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32) -> Chunk {
-    let s = land.size;
     let mut verts = Vec::with_capacity((CHUNK * CHUNK * 6) as usize);
-    for y in cy * CHUNK..((cy + 1) * CHUNK).min(s - 1) {
-        for x in cx * CHUNK..((cx + 1) * CHUNK).min(s - 1) {
+    for y in cy * CHUNK..((cy + 1) * CHUNK).min(land.h - 1) {
+        for x in cx * CHUNK..((cx + 1) * CHUNK).min(land.w - 1) {
             // A (pointing up): odd T1→0, T3→2, T2→4; emitted T3, T2, T1
             triangle(
                 land,
@@ -245,16 +242,14 @@ fn chunk_mesh(device: &wgpu::Device, land: &Landscape, cx: u32, cy: u32) -> Chun
 
 impl LandscapeMesh {
     pub fn new(device: &wgpu::Device, land: Landscape) -> Self {
-        let s = land.size;
-        let per_row = s.div_ceil(CHUNK);
-        let chunks = (0..per_row * per_row)
+        let per_row = land.w.div_ceil(CHUNK);
+        let chunks = (0..per_row * land.h.div_ceil(CHUNK))
             .map(|i| chunk_mesh(device, &land, i % per_row, i / per_row))
-            .collect();
-        let n = (per_row * per_row) as usize;
+            .collect::<Vec<_>>();
+        let n = chunks.len();
         Self {
             chunks,
             per_row,
-            size: s,
             land,
             scanned: vec![UNSCANNED; n],
             dirty: vec![false; n],
@@ -278,12 +273,13 @@ impl LandscapeMesh {
     pub fn update(&mut self, device: &wgpu::Device, rect: [f32; 4], key: u64, due: bool, mut tile: impl FnMut(usize) -> Tile) -> bool {
         let pr = self.per_row;
         let n = self.chunks.len();
+        let rows = n as u32 / pr;
         let visible: Vec<bool> = self.chunks.iter().map(|c| overlaps(c.bounds, rect)).collect();
         let mut near = vec![false; n];
         for i in (0..n).filter(|&i| visible[i]) {
             let (cx, cy) = (i as u32 % pr, i as u32 / pr);
             for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                if cx + dx < pr && cy + dy < pr {
+                if cx + dx < pr && cy + dy < rows {
                     near[((cy + dy) * pr + cx + dx) as usize] = true;
                 }
             }
@@ -296,9 +292,9 @@ impl LandscapeMesh {
             throttled |= self.near[i] && self.scanned[i] != UNSCANNED;
             self.scanned[i] = key;
             let (cx, cy) = (i as u32 % pr, i as u32 / pr);
-            let s = self.land.size;
-            let cells = (cy * CHUNK..((cy + 1) * CHUNK).min(s))
-                .flat_map(move |y| (cx * CHUNK..((cx + 1) * CHUNK).min(s)).map(move |x| (y * s + x) as usize));
+            let (w, h) = (self.land.w, self.land.h);
+            let cells = (cy * CHUNK..((cy + 1) * CHUNK).min(h))
+                .flat_map(move |y| (cx * CHUNK..((cx + 1) * CHUNK).min(w)).map(move |x| (y * w + x) as usize));
             take_changes(&mut self.land, pr, cells, &mut tile, &mut self.dirty);
         }
         for i in 0..n {
@@ -320,7 +316,7 @@ fn overlaps(b: [f32; 4], r: [f32; 4]) -> bool {
 }
 
 /// Copy the changed ones of `cells` into `land` and mark the chunks built
-/// from them (`per_row`² chunks) in `dirty`.
+/// from them (`per_row` chunks a row) in `dirty`.
 fn take_changes(
     land: &mut Landscape,
     per_row: u32,
@@ -328,7 +324,7 @@ fn take_changes(
     tile: &mut impl FnMut(usize) -> Tile,
     dirty: &mut [bool],
 ) {
-    let s = land.size;
+    let w = land.w;
     let key = |t: &Tile| [t.height, t.terrain, t.sub, t.flags];
     for i in cells {
         let t = tile(i);
@@ -336,7 +332,7 @@ fn take_changes(
         if key(&t) != key(old) {
             *old = t;
             // a chunk reads its cells plus one row/column beyond them
-            let (x, y) = (i as u32 % s, i as u32 / s);
+            let (x, y) = (i as u32 % w, i as u32 / w);
             for cy in [y.saturating_sub(1) / CHUNK, y / CHUNK] {
                 for cx in [x.saturating_sub(1) / CHUNK, x / CHUNK] {
                     dirty[(cy * per_row + cx) as usize] = true;
@@ -518,7 +514,7 @@ mod tests {
     #[test]
     fn changed_cells_mark_their_chunks() {
         let size = 2 * CHUNK;
-        let mut land = Landscape { size, tiles: vec![Tile::default(); (size * size) as usize] };
+        let mut land = Landscape { w: size, h: size, tiles: vec![Tile::default(); (size * size) as usize] };
         let at = |x: u32, y: u32| (y * size + x) as usize;
         let changes = |land: &mut Landscape, raised: Vec<usize>| {
             let mut dirty = [false; 4];

@@ -570,7 +570,7 @@ fn diag_roman01_sites() {
         let near = diff
             .iter()
             .filter(|d| {
-                let p = Pos::new(d.0 as i32 % w.size, d.0 as i32 / w.size);
+                let p = w.pos(d.0);
                 p.dist(start) < 30
             })
             .count();
@@ -652,9 +652,10 @@ fn explore_maps() {
             continue;
         };
         eprintln!(
-            "{:?} size {} players {} units {} towers {}",
+            "{:?} size {}×{} players {} units {} towers {}",
             p.file_name().unwrap(),
-            g.world.size,
+            g.world.w,
+            g.world.h,
             g.players.len(),
             g.mil.units.len(),
             g.mil.towers.len()

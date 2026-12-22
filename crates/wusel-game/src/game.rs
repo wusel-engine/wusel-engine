@@ -1017,8 +1017,7 @@ impl Game {
     /// visited cell: geologist signs vanish with 7 %, ripe crops rot
     /// with 12 % per visit.
     fn world_cursor(&mut self) {
-        let n = self.world.size as u32;
-        let cells = n * n;
+        let cells = self.world.cells() as u32;
         let rot = 12 * 65536 / 100;
         let sign = 7 * 65536 / 100;
         for _ in 0..(cells / 2000) {

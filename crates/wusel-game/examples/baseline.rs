@@ -9,6 +9,7 @@
 //! The scenarios need an installation (`WUSEL_DATA`); the file holds
 //! nothing but names, ticks and hashes.
 
+use serde_reflection::{ContainerFormat, Registry};
 use std::sync::Arc;
 use wusel_formats::map::MapFile;
 use wusel_game::entity::Kind;
@@ -40,12 +41,25 @@ const SCENARIOS: &[Scenario] = &[
     Scenario { name: "random-ai", map: "random", ticks: 40_000, ai: true },
 ];
 
-fn hash(g: &Game, cur: &serde_reflection::Registry, old: &serde_reflection::Registry) -> u64 {
+fn hash(g: &Game, cur: &Registry, old: &Registry) -> u64 {
     let mut body = bincode::serialize(g).expect("serialize game");
     if wusel_game::SAVE_FORMAT != FORMAT {
         body = save_layout::convert(&body, cur, old).expect("convert to the baseline's layout");
     }
     body.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3))
+}
+
+/// `reg` with every renamed field under its name of layout `FORMAT` (the
+/// conversion goes by name, here from new to old).
+fn old_names(mut reg: Registry) -> Registry {
+    for &(ty, old, new) in save_layout::RENAMES {
+        if let Some(ContainerFormat::Struct(fields)) = reg.get_mut(ty) {
+            for f in fields.iter_mut().filter(|f| f.name == new) {
+                f.name = old.into();
+            }
+        }
+    }
+    reg
 }
 
 /// Player 1's orders: buildings all around the start (most places are
@@ -94,8 +108,8 @@ fn run(s: &Scenario, data: &std::path::Path, rules: Arc<Rules>) -> anyhow::Resul
         .iter()
         .find(|e| e.alive && e.owner == 1)
         .map(|e| e.pos)
-        .unwrap_or(Pos::new(g.world.size / 2, g.world.size / 2));
-    let cur = save_layout::registry(save_layout::current());
+        .unwrap_or(Pos::new(g.world.w / 2, g.world.h / 2));
+    let cur = old_names(save_layout::registry(save_layout::current()));
     let old = save_layout::registry(
         save_layout::LAYOUTS.iter().find(|l| l.format == FORMAT).expect("baseline layout"),
     );
@@ -108,7 +122,7 @@ fn run(s: &Scenario, data: &std::path::Path, rules: Arc<Rules>) -> anyhow::Resul
         }
     }
     let alive = g.entities.iter().filter(|e| e.alive).count();
-    println!("{}: size {}, {} players, {} ticks, {alive} entities", s.name, g.world.size, g.players.len(), s.ticks);
+    println!("{}: size {}×{}, {} players, {} ticks, {alive} entities", s.name, g.world.w, g.world.h, g.players.len(), s.ticks);
     Ok(out)
 }
 

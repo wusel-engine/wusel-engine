@@ -34,9 +34,9 @@ impl Game {
     /// `SetOwner` at a building position. `exempt`: a building that is out
     /// of the world during this resolution (captured building).
     pub fn territory_update(&mut self, at: Pos, exempt: Id) {
-        let n = self.world.size;
+        let (mw, mh) = (self.world.w, self.world.h);
         let (x0, y0) = ((at.x - 50).max(1), (at.y - 50).max(1));
-        let (x1, y1) = ((at.x + 50).min(n - 2), (at.y + 50).min(n - 2));
+        let (x1, y1) = ((at.x + 50).min(mw - 2), (at.y + 50).min(mh - 2));
         if x1 < x0 || y1 < y0 {
             return;
         }
@@ -48,7 +48,7 @@ impl Game {
         };
         // 1. occupied military buildings near enough, row-major order
         let (bx0, by0) = ((at.x - 100).max(1), (at.y - 100).max(1));
-        let (bx1, by1) = ((at.x + 100).min(n - 2), (at.y + 100).min(n - 2));
+        let (bx1, by1) = ((at.x + 100).min(mw - 2), (at.y + 100).min(mh - 2));
         let mut bs: Vec<(Pos, u8, u16)> = Vec::new();
         for (&id, t) in &self.mil.towers {
             if !t.occupied || id == exempt {
@@ -192,13 +192,7 @@ impl Game {
     }
 
     pub fn rebuild_border(&mut self) {
-        let n = self.world.size;
-        let mut b = vec![false; self.world.cells()];
-        for y in 0..n {
-            for x in 0..n {
-                b[(y * n + x) as usize] = self.border_bit(Pos::new(x, y));
-            }
-        }
+        let b = (0..self.world.cells()).map(|i| self.border_bit(self.world.pos(i))).collect();
         self.mil.border = b;
     }
 

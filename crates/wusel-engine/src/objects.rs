@@ -182,16 +182,16 @@ pub fn deco_sprites(
     let Some(gfx) = sets.get(OBJECTS_SET) else {
         return;
     };
-    let s = world.size;
+    let (w, h) = (world.w, world.h);
     falls.0.retain(|&i, t0| {
         i < world.deco_stage.len()
             && world.deco_stage[i] == STAGE_FALLING
             && anim_tick.wrapping_sub(*t0) < 10_000
     });
-    for y in rows.0.max(0)..rows.1.min(s) {
+    for y in rows.0.max(0)..rows.1.min(h) {
         let xs = x0(y);
-        for x in xs.max(0)..(xs + cols).min(s) {
-            let i = (y * s + x) as usize;
+        for x in xs.max(0)..(xs + cols).min(w) {
+            let i = (y * w + x) as usize;
             let obj = world.deco[i];
             if obj == 0 {
                 continue;
@@ -256,14 +256,14 @@ fn crt_rand(seed: u32) -> u32 {
 fn wave_at(
     x: i32,
     y: i32,
-    size: i32,
+    [width, height]: [i32; 2],
     t: u8,
     vis: impl Fn(i32, i32) -> bool,
 ) -> Option<(usize, [f32; 2])> {
-    if x < 4 || y < 2 || x > size - 7 || y > size - 9 {
+    if x < 4 || y < 2 || x > width - 7 || y > height - 9 {
         return None;
     }
-    let r = || crt_rand((y * size + x) as u32);
+    let r = || crt_rand((y * width + x) as u32);
     let (w, shift) = match t {
         1 => {
             if x & 2 != 0 && y & 3 == 3 {
@@ -287,15 +287,15 @@ fn wave_at(
             }
             let w = (r() % 6) as usize;
             let ok = if w == 0 {
-                x <= size - 13
-                    && y <= size - 8
+                x <= width - 13
+                    && y <= height - 8
                     && (x <= 6 || vis(-6, 0))
-                    && (x >= size - 8 || vis(8, 0))
-                    && (y >= size - 2 || vis(0, 2))
+                    && (x >= width - 8 || vis(8, 0))
+                    && (y >= height - 2 || vis(0, 2))
             } else {
                 (x <= 4 || vis(-4, 0))
-                    && (x >= size - 3 || vis(3, 0))
-                    && (y >= size - 1 || vis(0, 1))
+                    && (x >= width - 3 || vis(3, 0))
+                    && (y >= height - 1 || vis(0, 1))
             };
             if !ok {
                 return None;
@@ -332,18 +332,18 @@ pub fn wave_sprites(
     let Some(gfx) = sets.get(OBJECTS_SET) else {
         return;
     };
-    let s = world.size;
+    let (w, h) = (world.w, world.h);
     // fog shade > 58 (fog values 0..3)
     let visible = |x: i32, y: i32| fog(x, y) <= 3;
-    for y in rows.0.max(0)..rows.1.min(s) {
+    for y in rows.0.max(0)..rows.1.min(h) {
         // waves reach up to ~7 cells left and ~3 cells right of their cell
         let xs = x0(y) - 4;
-        for x in xs.max(0)..(xs + cols + 12).min(s) {
-            let i = (y * s + x) as usize;
+        for x in xs.max(0)..(xs + cols + 12).min(w) {
+            let i = (y * w + x) as usize;
             if world.shade[i] & 0x20 != 0 {
                 continue;
             }
-            let Some((w, shift)) = wave_at(x, y, s, world.ground[i], |dx, dy| {
+            let Some((w, shift)) = wave_at(x, y, [w, h], world.ground[i], |dx, dy| {
                 visible(x + dx, y + dy)
             }) else {
                 continue;
@@ -429,14 +429,14 @@ mod tests {
         for t in [0u8, 8, 16, 48] {
             for y in 0..64 {
                 for x in 0..64 {
-                    assert!(wave_at(x, y, 128, t, all).is_none());
+                    assert!(wave_at(x, y, [128, 128], t, all).is_none());
                 }
             }
         }
         let n = |t: u8| {
             (0..64)
                 .flat_map(|y| (0..64).map(move |x| (x, y)))
-                .filter(|&(x, y)| wave_at(x, y, 128, t, all).is_some())
+                .filter(|&(x, y)| wave_at(x, y, [128, 128], t, all).is_some())
                 .count()
         };
         assert!(n(1) > 0 && n(3) > 0 && n(7) > 0);

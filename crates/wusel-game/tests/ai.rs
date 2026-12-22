@@ -229,7 +229,7 @@ fn diag_map_start() {
         "Map/Multiplayer/InTrouble.map",
     ] {
         let Some(g) = game(m) else { return };
-        eprintln!("{m}: size {}", g.world.size);
+        eprintln!("{m}: size {}×{}", g.world.w, g.world.h);
         for p in 1..=g.players.len() as u8 {
             let mut b = BTreeMap::new();
             let mut s = BTreeMap::new();
@@ -269,7 +269,7 @@ fn diag_stones() {
             let r = g.world.resource[i];
             if r >> 4 == 6 && r & 15 > 0 {
                 total += 1;
-                let p = wusel_game::grid::Pos::new(i as i32 % g.world.size, i as i32 / g.world.size);
+                let p = g.world.pos(i);
                 let free = wusel_game::grid::DIRS
                     .iter()
                     .any(|&(dx, dy)| !g.world.blocked(p.offset(dx, dy)));

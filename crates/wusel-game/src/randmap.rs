@@ -999,7 +999,7 @@ mod tests {
             assert_eq!(a, generate(&p), "deterministic");
             let m = wusel_formats::map::MapFile::parse(a).unwrap();
             let l = m.landscape().unwrap();
-            let n = l.size as i32;
+            let n = l.w as i32;
             assert_eq!(m.players().unwrap().len(), p.players as usize);
             let mut bad = 0;
             for y in 0..n {

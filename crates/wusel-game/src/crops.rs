@@ -205,8 +205,7 @@ impl Game {
     /// World cursor: a ripe crop on cell `i` rots.
     pub fn rot_crop(&mut self, i: usize) {
         if rots(self.world.deco[i]) && self.world.deco_stage[i] == STAGE_RIPE {
-            let n = self.world.size;
-            let p = Pos::new(i as i32 % n, i as i32 / n);
+            let p = self.world.pos(i);
             self.crop_to_stage(p, STAGE_ROT);
         }
     }

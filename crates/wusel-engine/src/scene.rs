@@ -54,7 +54,8 @@ fn fog_tint_at(v: u8, deco: bool) -> Option<[u8; 4]> {
 /// cell.
 fn landscape_of(w: &World, fog: Option<&wusel_game::fog::Fog>) -> Landscape {
     Landscape {
-        size: w.size as u32,
+        w: w.w as u32,
+        h: w.h as u32,
         tiles: (0..w.cells()).map(|i| tile_of(w, fog, i)).collect(),
     }
 }
@@ -821,11 +822,11 @@ impl Scene {
         let tex = wusel_formats::landtex::LandTextures::open(&gfx_dir, texture_set, true)?;
         let game = session.game();
         let player = session.player();
-        let s = game.world.size;
+        let (w, h) = (game.world.w, game.world.h);
         let c = center.unwrap_or_else(|| {
             game.players
                 .get(player.saturating_sub(1) as usize)
-                .map_or([s as f32 / 2.0; 2], |p| {
+                .map_or([w as f32 / 2.0, h as f32 / 2.0], |p| {
                     [p.start.x as f32, p.start.y as f32]
                 })
         });
@@ -1030,8 +1031,7 @@ impl Scene {
         if x >= crate::minimap::W as f32 || y >= crate::minimap::H as f32 {
             return false;
         }
-        let n = self.session.game().world.size;
-        let Some(p) = crate::minimap::Minimap::cell_at(n, x, y) else {
+        let Some(p) = crate::minimap::Minimap::cell_at(&self.session.game().world, x, y) else {
             return false;
         };
         let (w, h) = self.ui.screen;
@@ -1159,9 +1159,9 @@ impl Scene {
         let world = &self.game().world;
         let y0 = (wy / landscape::TILE_H) as i32;
         let mut best: Option<(f32, Pos)> = None;
-        for y in (y0 - 4).max(0)..(y0 + 30).min(world.size) {
+        for y in (y0 - 4).max(0)..(y0 + 30).min(world.h) {
             let x0 = (wx / landscape::TILE_W + y as f32 * 0.5) as i32;
-            for x in (x0 - 2).max(0)..(x0 + 3).min(world.size) {
+            for x in (x0 - 2).max(0)..(x0 + 3).min(world.w) {
                 let p = Pos::new(x, y);
                 let s = landscape::point_pos(x as u32, y as u32, world.height[world.idx(p)]);
                 let d = (s[0] - wx).powi(2) + ((s[1] - wy) * 2.0).powi(2);
@@ -1659,9 +1659,9 @@ impl Scene {
         let job = 533;
         let frames = gfx.frame_count(job, 0).max(1);
         let w = &g.world;
-        for y in rows.0.max(0)..rows.1.min(w.size) {
+        for y in rows.0.max(0)..rows.1.min(w.h) {
             let x0 = xmin(y);
-            for x in x0.max(0)..(x0 + cols).min(w.size) {
+            for x in x0.max(0)..(x0 + cols).min(w.w) {
                 let p = Pos::new(x, y);
                 if !g.border_stone(p) {
                     continue;

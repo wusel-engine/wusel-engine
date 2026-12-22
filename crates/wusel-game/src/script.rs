@@ -784,8 +784,7 @@ impl Game {
     /// is accepted too (assumption: the original's military mode lets the
     /// start tower stand on the neutral land of an empty map).
     fn can_place_script(&mut self, p: u8, btype: u16, at: Pos, military: bool) -> bool {
-        let n = self.world.size;
-        if at.x < 16 || at.y < 16 || at.x >= n - 16 || at.y >= n - 16 {
+        if self.world.near_edge(at, 16) {
             return false;
         }
         let i = self.world.idx(at);

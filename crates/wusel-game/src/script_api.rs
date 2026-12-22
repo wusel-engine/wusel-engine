@@ -832,15 +832,15 @@ fn squares_with_dark_land(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     if k > 255 {
         return n(0);
     }
-    let s = g.world.size;
-    let q = (s + 15) / 16;
+    let (w, h) = (g.world.w, g.world.h);
+    let (across, down) = g.world.squares(16);
     let mut count = 0;
-    for sy in 0..q {
-        for sx in 0..q {
+    for sy in 0..down {
+        for sx in 0..across {
             let mut dark = 0;
-            for y in sy * 16..(sy * 16 + 16).min(s) {
-                for x in sx * 16..(sx * 16 + 16).min(s) {
-                    if g.world.flags[(y * s + x) as usize] & flag::DARK != 0 {
+            for y in sy * 16..(sy * 16 + 16).min(h) {
+                for x in sx * 16..(sx * 16 + 16).min(w) {
+                    if g.world.flags[(y * w + x) as usize] & flag::DARK != 0 {
                         dark += 1;
                     }
                 }
@@ -1527,8 +1527,7 @@ fn remove_object(g: &mut Game, c: Pos) {
         g.world.resource[i] = 0;
     }
     g.world.flags[i] &= !flag::DECO;
-    let n = g.world.size;
-    let edge = c.x == 0 || c.y == 0 || c.x == n - 1 || c.y == n - 1;
+    let edge = g.world.near_edge(c, 1);
     if !edge
         && ground::props(g.world.ground[i]) & ground::BLOCKED == 0
         && g.world.flags[i] & flag::BUILDING == 0
@@ -1595,7 +1594,7 @@ fn delete_reef(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
 }
 
 fn map_size(g: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
-    n(g.world.size)
+    n(g.world.w.max(g.world.h))
 }
 
 fn set_screen_pos(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {

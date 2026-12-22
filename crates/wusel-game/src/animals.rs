@@ -296,14 +296,14 @@ impl Game {
         let species: Vec<(u8, Species)> = (1..18u8).map(|s| (s, self.species(s))).collect();
         let tribes: Vec<u8> = self.players.iter().map(|p| p.tribe).collect();
         let mut mystic = [0usize; 18];
-        let n = self.world.size;
-        let sq = (n + SQUARE - 1) / SQUARE;
-        for sy in 0..sq {
-            for sx in 0..sq {
+        let (w, h) = (self.world.w, self.world.h);
+        let (across, down) = self.world.squares(SQUARE);
+        for sy in 0..down {
+            for sx in 0..across {
                 let (x0, y0) = (sx * SQUARE, sy * SQUARE);
                 let (mut land_cells, mut trees, mut dark) = (0, 0, 0);
-                for y in y0..(y0 + SQUARE).min(n) {
-                    for x in x0..(x0 + SQUARE).min(n) {
+                for y in y0..(y0 + SQUARE).min(h) {
+                    for x in x0..(x0 + SQUARE).min(w) {
                         let i = self.world.idx(Pos::new(x, y));
                         if ground::props(self.world.ground[i]) & ground::LAND != 0
                             && self.world.flags[i] & flag::BLOCKED == 0
@@ -716,8 +716,7 @@ impl Game {
         if r >> 4 != 0 || r & 15 == 0 {
             return;
         }
-        let n = self.world.size;
-        let p = Pos::new(i as i32 % n, i as i32 / n);
+        let p = self.world.pos(i);
         let d = ((i as u32).wrapping_add(self.tick) % 6) as usize;
         let c = p.offset(DIRS[d].0, DIRS[d].1);
         if !self.world.inside(c) {

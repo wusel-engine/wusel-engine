@@ -142,18 +142,19 @@ pub struct SqStat {
 /// AI resource map: per-square statistics refreshed in slices.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ResMap {
-    /// Squares per side.
-    pub n: i32,
+    /// Squares across and down.
+    pub w: i32,
+    pub h: i32,
     pub sq: Vec<SqStat>,
     pub cursor: u32,
 }
 
 impl ResMap {
     pub fn get(&self, sx: i32, sy: i32) -> Option<&SqStat> {
-        if sx < 0 || sy < 0 || sx >= self.n || sy >= self.n {
+        if sx < 0 || sy < 0 || sx >= self.w || sy >= self.h {
             return None;
         }
-        self.sq.get((sy * self.n + sx) as usize)
+        self.sq.get((sy * self.w + sx) as usize)
     }
 
     /// Resource `kind` (0..7) in the square and its 8 neighbours.
@@ -582,9 +583,9 @@ impl Game {
     fn ai_square_stat(&self, sx: i32, sy: i32) -> SqStat {
         let w = &self.world;
         let mut s = SqStat::default();
-        for y in sy * SQ..(sy * SQ + SQ).min(w.size) {
-            for x in sx * SQ..(sx * SQ + SQ).min(w.size) {
-                let i = (y * w.size + x) as usize;
+        for y in sy * SQ..(sy * SQ + SQ).min(w.h) {
+            for x in sx * SQ..(sx * SQ + SQ).min(w.w) {
+                let i = (y * w.w + x) as usize;
                 let r = w.resource[i];
                 let k = (r >> 4) as usize;
                 if r & 15 != 0 && k < 8 {
@@ -598,20 +599,20 @@ impl Game {
     }
 
     fn ai_resmap_full(&mut self) {
-        let n = (self.world.size + SQ - 1) / SQ;
-        let mut sq = Vec::with_capacity((n * n) as usize);
-        for sy in 0..n {
-            for sx in 0..n {
+        let (w, h) = self.world.squares(SQ);
+        let mut sq = Vec::with_capacity((w * h) as usize);
+        for sy in 0..h {
+            for sx in 0..w {
                 sq.push(self.ai_square_stat(sx, sy));
             }
         }
-        self.ai.res = ResMap { n, sq, cursor: 0 };
+        self.ai.res = ResMap { w, h, sq, cursor: 0 };
     }
 
     /// `ceil(squares/48)` squares per tick.
     fn ai_resmap_slice(&mut self) {
-        let n = self.ai.res.n;
-        let total = (n * n) as u32;
+        let n = self.ai.res.w;
+        let total = (n * self.ai.res.h) as u32;
         if total == 0 {
             return;
         }

@@ -681,8 +681,7 @@ fn roman_vineyard() {
     };
     let Some(v) = place_where(&mut g, 1, "VINYARD", 74, |g, p| {
         in_area(g, "VINYARD", p, |g, i| {
-            let n = g.world.size;
-            let q = Pos::new(i as i32 % n, i as i32 / n);
+            let q = g.world.pos(i);
             g.world.owner[i] == 1 && g.world.flags[i] & 0x7F == 0 && ok(g, q)
         }) >= 3
     }) else {
@@ -707,8 +706,7 @@ fn fisher_catches_and_depletes() {
     };
     // a shore cell of our land within 2 cells of fish, in the working area
     let shore = |g: &Game, i: usize| {
-        let n = g.world.size;
-        let q = Pos::new(i as i32 % n, i as i32 / n);
+        let q = g.world.pos(i);
         g.world.owner[i] == 1 && g.world.flags[i] & 1 == 0 && g.fish_cell(q).is_some()
     };
     // the map's own fisher hut of player 1, else a new one at the shore

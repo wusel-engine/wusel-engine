@@ -6,6 +6,7 @@ use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
+use wusel_game::world::World;
 
 pub const W: u32 = 281;
 pub const H: u32 = 210;
@@ -82,7 +83,7 @@ impl Minimap {
     }
 
     /// Map cell under a container pixel (`IsInMinimap`).
-    pub fn cell_at(size: i32, px: f32, py: f32) -> Option<Pos> {
+    pub fn cell_at(world: &World, px: f32, py: f32) -> Option<Pos> {
         let (x, y) = (px.floor() as i32, py.floor() as i32);
         let j = y - OY;
         if !(0..=N).contains(&j) {
@@ -92,8 +93,8 @@ impl Minimap {
         if !(0..=N).contains(&i) {
             return None;
         }
-        let p = Pos::new((i * size / N).min(size - 1), (j * size / N).min(size - 1));
-        Some(p)
+        let cell = |v: i32, size: i32| (v * size / N).min(size - 1);
+        Some(Pos::new(cell(i, world.w), cell(j, world.h)))
     }
 
     /// Render the minimap image (W×H RGBA) for player `me`. `view` is the
@@ -108,7 +109,6 @@ impl Minimap {
         mask: u8,
     ) -> Vec<u8> {
         let w = &g.world;
-        let s = w.size;
         let mut out = vec![0u8; (W * H * 4) as usize];
         let put = |out: &mut Vec<u8>, i: i32, j: i32, c: [u8; 3]| {
             let (x, y) = Self::screen(i, j);
@@ -119,11 +119,11 @@ impl Minimap {
         };
         let fog_at = |p: Pos| fog.map_or(0, |f| f.value(p));
         // terrain: one sample cell per minimap pixel
-        let gr = s as f32 / N as f32;
+        let gr = [w.w as f32 / N as f32, w.h as f32 / N as f32];
         for j in 0..N {
-            let r = ((j as f32 * gr + 0.5) as i32).min(s - 1);
+            let r = ((j as f32 * gr[1] + 0.5) as i32).min(w.h - 1);
             for i in 0..N {
-                let col = ((i as f32 * gr + 0.5) as i32).min(s - 1);
+                let col = ((i as f32 * gr[0] + 0.5) as i32).min(w.w - 1);
                 let p = Pos::new(col, r);
                 let k = w.idx(p);
                 let base = ground_color(w.ground[k]);
@@ -145,11 +145,11 @@ impl Minimap {
         }
         // objects and border lines, one pixel per cell, only where
         // currently visible
-        let gs = N as f32 / s as f32;
+        let gs = [N as f32 / w.w as f32, N as f32 / w.h as f32];
         let my_alliance = g.alliance(me);
         let mut dots: Vec<(i32, i32, [u8; 3])> = Vec::new();
-        for y in 0..s {
-            for x in 0..s {
+        for y in 0..w.h {
+            for x in 0..w.w {
                 let p = Pos::new(x, y);
                 if fog_at(p) >= 3 {
                     continue;
@@ -196,8 +196,8 @@ impl Minimap {
                     }
                 }
                 if let Some(c) = col {
-                    let i = ((x as f32 * gs).round() as i32).min(N - 1);
-                    let j = ((y as f32 * gs).round() as i32).min(N - 1);
+                    let i = ((x as f32 * gs[0]).round() as i32).min(N - 1);
+                    let j = ((y as f32 * gs[1]).round() as i32).min(N - 1);
                     // object dots stay on top of border/territory colours
                     // of other cells in the same pixel (their marks persist)
                     if id != 0 && col_is_object {
@@ -213,9 +213,9 @@ impl Minimap {
         }
         // view rectangle, clipped to the parallelogram
         if let Some(([sx, sy], [vw, vh])) = view {
-            let c0 = (sx * gs) as i32;
-            let r0 = (sy * gs) as i32;
-            let (rw, rh) = ((vw * gs) as i32, (vh * gs) as i32);
+            let c0 = (sx * gs[0]) as i32;
+            let r0 = (sy * gs[1]) as i32;
+            let (rw, rh) = ((vw * gs[0]) as i32, (vh * gs[1]) as i32);
             let mut dot = |c: i32, r: i32| {
                 // c is relative to surface x = 80; the row's minimap column
                 let i = c + r.div_euclid(2);

@@ -15,7 +15,8 @@ pub struct Fog {
     pub player: u8,
     /// Allies reveal for us (unless "allies don't reveal" is set).
     pub allies_reveal: bool,
-    size: i32,
+    pub(crate) w: i32,
+    pub(crate) h: i32,
     /// Static value S (territory), per cell.
     stat: Vec<u8>,
     /// Dynamic value D (units, buildings) of the running cycle.
@@ -43,7 +44,8 @@ impl Fog {
         let mut f = Fog {
             player,
             allies_reveal: true,
-            size: g.world.size,
+            w: g.world.w,
+            h: g.world.h,
             stat: vec![7; n],
             dynamic: vec![7; n],
             shown: vec![7; n],
@@ -79,15 +81,15 @@ impl Fog {
     }
 
     pub fn value(&self, p: Pos) -> u8 {
-        if p.x < 0 || p.y < 0 || p.x >= self.size || p.y >= self.size {
+        if p.x < 0 || p.y < 0 || p.x >= self.w || p.y >= self.h {
             return 7;
         }
-        self.shown[(p.y * self.size + p.x) as usize]
+        self.shown[(p.y * self.w + p.x) as usize]
     }
 
     /// Static layer from territory.
     fn compute_static(&mut self, g: &Game) {
-        let n = self.size;
+        let n = self.w;
         let w = &g.world;
         let mut s = vec![7u8; w.cells()];
         let mut border = Vec::new();
@@ -96,7 +98,7 @@ impl Fog {
                 s[i] = 0;
             }
         }
-        for y in 0..n {
+        for y in 0..self.h {
             for x in 0..n {
                 let i = (y * n + x) as usize;
                 if s[i] != 0 {
@@ -210,7 +212,7 @@ impl Fog {
 
     /// One tick of the 40-tick fog cycle: 32 reveal slices, then 8 display bands.
     pub fn update(&mut self, g: &Game) {
-        if g.world.size != self.size {
+        if (g.world.w, g.world.h) != (self.w, self.h) {
             *self = Fog::new(g, self.player);
             return;
         }
@@ -232,19 +234,19 @@ impl Fog {
         if ph < 32 {
             if self.rwm {
                 // full bright for this slice's rows
-                let rows = (self.size + 31) / 32;
-                let (y0, y1) = ((ph as i32 * rows).min(self.size), ((ph as i32 + 1) * rows).min(self.size));
-                self.dynamic[(y0 * self.size) as usize..(y1 * self.size) as usize].fill(0);
+                let rows = (self.h + 31) / 32;
+                let (y0, y1) = ((ph as i32 * rows).min(self.h), ((ph as i32 + 1) * rows).min(self.h));
+                self.dynamic[(y0 * self.w) as usize..(y1 * self.w) as usize].fill(0);
             } else {
                 self.reveal_slice(g, ph);
             }
         } else {
             let band = (ph - 32) as i32;
-            let rows = (self.size + 7) / 8;
-            let (y0, y1) = (band * rows, ((band + 1) * rows).min(self.size));
+            let rows = (self.h + 7) / 8;
+            let (y0, y1) = (band * rows, ((band + 1) * rows).min(self.h));
             for y in y0..y1 {
-                for x in 0..self.size {
-                    let i = (y * self.size + x) as usize;
+                for x in 0..self.w {
+                    let i = (y * self.w + x) as usize;
                     let prev = self.shown[i];
                     let d = self.dynamic[i];
                     let new = if prev < 7 { d.min(prev.max(3)) } else { d };
@@ -275,10 +277,10 @@ impl Fog {
     /// squares with d ≤ 2 always count as explored.
     pub fn almost_all_explored(&self, g: &Game) -> bool {
         let w = &g.world;
-        let sq = self.size / 16;
-        for sy in 0..sq {
-            for sx in 0..sq {
-                let d = (sx + 1).min(sy + 1).min(sq - sx).min(sq - sy);
+        let (across, down) = (self.w / 16, self.h / 16);
+        for sy in 0..down {
+            for sx in 0..across {
+                let d = (sx + 1).min(sy + 1).min(across - sx).min(down - sy);
                 if d <= 2 {
                     continue;
                 }
@@ -286,7 +288,7 @@ impl Fog {
                 let mut dark = 0;
                 for y in sy * 16..(sy + 1) * 16 {
                     for x in sx * 16..(sx + 1) * 16 {
-                        let i = (y * self.size + x) as usize;
+                        let i = (y * self.w + x) as usize;
                         let land = crate::world::ground::grass_family(w.ground[i])
                             || w.flags[i] & crate::world::flag::BLOCKED == 0;
                         if land && self.shown[i] > 3 {

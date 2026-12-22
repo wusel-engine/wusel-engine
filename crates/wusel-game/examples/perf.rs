@@ -16,7 +16,7 @@ fn main() -> anyhow::Result<()> {
     for p in 1..=n {
         g.set_ai(p, level);
     }
-    println!("{}: size {} players {}", path.display(), g.world.size, n);
+    println!("{}: size {}×{} players {}", path.display(), g.world.w, g.world.h, n);
     g.prof = Some(Default::default());
     let (mut win, mut worst) = (Duration::ZERO, (Duration::ZERO, 0));
     let t0 = Instant::now();

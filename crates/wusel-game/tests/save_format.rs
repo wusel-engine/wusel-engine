@@ -48,6 +48,7 @@ fn trace() -> Registry {
         wusel_game::trade::Courier,
         wusel_game::vehicle::Order,
         wusel_game::walk::State,
+        wusel_game::world::Edge,
         wusel_script::value::Value,
         wusel_script::value::Obj,
     );

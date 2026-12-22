@@ -34,7 +34,8 @@ macro_rules! layout {
 /// Every layout, newest first. The current one is `SAVE_FORMAT`'s
 /// (`tests/save_format.rs` checks it against the types).
 pub static LAYOUTS: &[Layout] = &[
-    layout!(4, "0.3.14 –", "4.json"),
+    layout!(5, "0.4.0 –", "5.json"),
+    layout!(4, "0.3.14 – 0.3.15", "4.json"),
     layout!(3, "0.2.34 – 0.3.13", "3.json"),
     layout!(2, "0.2.17 – 0.2.33", "2.json"),
     layout!(0, "0.2.14 – 0.2.16", "0.2.16.json"),
@@ -43,16 +44,28 @@ pub static LAYOUTS: &[Layout] = &[
 ];
 
 /// Renamed fields and variants: (container, old name, new name).
-pub static RENAMES: &[(&str, &str, &str)] = &[];
+pub static RENAMES: &[(&str, &str, &str)] = &[
+    // 5: maps need not be square
+    ("World", "size", "w"),
+    ("Fog", "size", "w"),
+    ("ResMap", "n", "w"),
+];
 
 /// Fix-ups of a converted state whose new fields need more than their zero
 /// value, or whose meaning changed without a change of layout; `from` is the
 /// format it was written in (`SAVE_FORMAT` of that release). Runs before the
 /// derived caches are rebuilt. Keep each step, oldest first, so a save of
 /// any age goes through all of them.
-pub fn upgrade(_g: &mut crate::game::Game, from: u32) {
+pub fn upgrade(g: &mut crate::game::Game, from: u32) {
     debug_assert!(from <= crate::SAVE_FORMAT);
-    // e.g. `if from < 4 { for p in &mut g.players { p.new_limit = 10; } }`
+    if from < 5 {
+        // maps were square
+        g.world.h = g.world.w;
+        g.ai.res.h = g.ai.res.w;
+        if let Some(f) = &mut g.explore {
+            f.h = f.w;
+        }
+    }
 }
 
 pub fn registry(l: &Layout) -> Registry {
@@ -81,12 +94,26 @@ enum V<'r> {
     Opt(Option<Box<V<'r>>>),
     /// Seq, tuple, tuple struct, fixed array.
     List(Vec<V<'r>>),
+    /// Seq of whole numbers of one type, as stored (the map's cells: a
+    /// value each would take most of the time of loading an old save).
+    Numbers(&'r Format, &'r [u8]),
     Map(Vec<(V<'r>, V<'r>)>),
     Struct(Vec<(&'r str, V<'r>)>),
     Variant(&'r str, Box<V<'r>>),
 }
 
 pub type Error = String;
+
+/// Bytes of a whole number of this type.
+fn number_width(f: &Format) -> Option<usize> {
+    Some(match f {
+        Format::I8 | Format::U8 => 1,
+        Format::I16 | Format::U16 => 2,
+        Format::I32 | Format::U32 => 4,
+        Format::I64 | Format::U64 => 8,
+        _ => return None,
+    })
+}
 
 struct Reader<'a> {
     d: &'a [u8],
@@ -118,7 +145,7 @@ fn container<'r>(reg: &'r Registry, name: &str) -> Result<&'r ContainerFormat, E
     reg.get(name).ok_or_else(|| format!("type {name} missing from the layout"))
 }
 
-fn decode<'r>(reg: &'r Registry, f: &'r Format, r: &mut Reader) -> Result<V<'r>, Error> {
+fn decode<'r>(reg: &'r Registry, f: &'r Format, r: &mut Reader<'r>) -> Result<V<'r>, Error> {
     Ok(match f {
         Format::Variable(_) => return Err("unresolved format".into()),
         Format::TypeName(n) => match container(reg, n)? {
@@ -189,6 +216,9 @@ fn decode<'r>(reg: &'r Registry, f: &'r Format, r: &mut Reader) -> Result<V<'r>,
         },
         Format::Seq(f) => {
             let n = r.len()?;
+            if let Some(w) = number_width(f) {
+                return Ok(V::Numbers(f, r.take(n.checked_mul(w).ok_or("implausible length")?)?));
+            }
             let mut v = Vec::with_capacity(n.min(1 << 16));
             for _ in 0..n {
                 v.push(decode(reg, f, r)?);
@@ -211,7 +241,7 @@ fn decode<'r>(reg: &'r Registry, f: &'r Format, r: &mut Reader) -> Result<V<'r>,
     })
 }
 
-fn decode_struct<'r>(reg: &'r Registry, fs: &'r [Named<Format>], r: &mut Reader) -> Result<V<'r>, Error> {
+fn decode_struct<'r>(reg: &'r Registry, fs: &'r [Named<Format>], r: &mut Reader<'r>) -> Result<V<'r>, Error> {
     let mut v = Vec::with_capacity(fs.len());
     for f in fs {
         v.push((f.name.as_str(), decode(reg, &f.value, r)?));
@@ -219,9 +249,11 @@ fn decode_struct<'r>(reg: &'r Registry, fs: &'r [Named<Format>], r: &mut Reader)
     Ok(V::Struct(v))
 }
 
-/// Old name of a field or variant of `ty` that is now called `name`.
-fn old_name<'a>(ty: &str, name: &'a str) -> &'a str {
-    RENAMES.iter().find(|r| r.0 == ty && r.2 == name).map_or(name, |r| r.1)
+/// The name under which `has` knows the field or variant of `ty` that is now
+/// called `name`: its old one if there is one, else the same.
+fn stored_name<'a>(ty: &str, name: &'a str, has: impl Fn(&str) -> bool) -> &'a str {
+    let old = RENAMES.iter().filter(|r| r.0 == ty && r.2 == name).map(|r| r.1);
+    old.into_iter().find(|n| has(n)).unwrap_or(name)
 }
 
 fn encode(reg: &Registry, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &str) -> Result<(), Error> {
@@ -240,7 +272,7 @@ fn encode(reg: &Registry, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &s
                         (*t, var, None)
                     }
                     Some(V::Variant(name, p)) => {
-                        let Some((t, var)) = vs.iter().find(|(_, x)| old_name(n, &x.name) == *name) else {
+                        let Some((t, var)) = vs.iter().find(|(_, x)| stored_name(n, &x.name, |o| o == *name) == *name) else {
                             return Err(format!("{path}: {n}::{name} no longer exists"));
                         };
                         (*t, var, Some(&**p))
@@ -334,6 +366,12 @@ fn encode(reg: &Registry, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &s
             }
         },
         Format::Seq(inner) => match v {
+            Some(V::Numbers(from, b)) if **inner == **from => {
+                let n = b.len() / number_width(from).unwrap_or(1);
+                out.extend_from_slice(&(n as u64).to_le_bytes());
+                out.extend_from_slice(b);
+            }
+            Some(V::Numbers(from, b)) => encode(reg, f, Some(&spread(reg, from, b)?), out, path)?,
             None => out.extend_from_slice(&0u64.to_le_bytes()),
             Some(V::List(xs)) => {
                 out.extend_from_slice(&(xs.len() as u64).to_le_bytes());
@@ -360,6 +398,9 @@ fn encode(reg: &Registry, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &s
         },
         Format::Tuple(fs) => encode_list(reg, fs, v, out, path)?,
         Format::TupleArray { content, size } => {
+            if let Some(V::Numbers(from, b)) = v {
+                return encode(reg, f, Some(&spread(reg, from, b)?), out, path);
+            }
             let xs: &[V] = match v {
                 None => &[],
                 Some(V::List(xs)) if xs.len() <= *size => xs,
@@ -373,7 +414,20 @@ fn encode(reg: &Registry, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &s
     Ok(())
 }
 
+/// Packed numbers as single values (their type has changed since).
+fn spread<'r>(reg: &'r Registry, f: &'r Format, b: &'r [u8]) -> Result<V<'r>, Error> {
+    let mut r = Reader { d: b, at: 0 };
+    let mut v = Vec::new();
+    while r.at < b.len() {
+        v.push(decode(reg, f, &mut r)?);
+    }
+    Ok(V::List(v))
+}
+
 fn encode_list(reg: &Registry, fs: &[Format], v: Option<&V>, out: &mut Vec<u8>, path: &str) -> Result<(), Error> {
+    if let Some(V::Numbers(from, b)) = v {
+        return encode_list(reg, fs, Some(&spread(reg, from, b)?), out, path);
+    }
     let xs: &[V] = match v {
         None => &[],
         Some(V::List(xs)) if xs.len() <= fs.len() => xs,
@@ -399,7 +453,7 @@ fn encode_struct(
         Some(x) => return Err(format!("{path}: expected a struct (found {})", short(x))),
     };
     for f in fs {
-        let name = old_name(ty, &f.name);
+        let name = stored_name(ty, &f.name, |o| old.iter().any(|(n, _)| *n == o));
         let x = old.iter().find(|(n, _)| *n == name).map(|(_, x)| x);
         encode(reg, &f.value, x, out, &format!("{path}.{}", f.name))?;
     }
@@ -409,6 +463,7 @@ fn encode_struct(
 fn short(v: &V) -> String {
     let s = match v {
         V::List(x) => format!("list of {}", x.len()),
+        V::Numbers(f, b) => format!("list of {f:?}, {} bytes", b.len()),
         V::Map(x) => format!("map of {}", x.len()),
         V::Struct(x) => format!("struct {{{}}}", x.iter().map(|f| f.0).collect::<Vec<_>>().join(", ")),
         V::Variant(n, _) => format!("variant {n}"),
@@ -464,4 +519,46 @@ pub fn diff(a: &Registry, b: &Registry) -> Vec<String> {
         }
     }
     names.into_keys().map(String::from).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn game(fields: &[(&str, Format)]) -> Registry {
+        let fs = fields.iter().map(|(n, f)| Named { name: (*n).into(), value: f.clone() }).collect();
+        Registry::from([("Game".to_string(), ContainerFormat::Struct(fs))])
+    }
+
+    /// Lists of numbers are copied whole when their type is the same and
+    /// widened one by one when it is not.
+    #[test]
+    fn lists_of_numbers() {
+        let list = |f: Format| Format::Seq(Box::new(f));
+        let old = game(&[("a", list(Format::U8)), ("b", list(Format::I32)), ("c", list(Format::U8))]);
+        let array = Format::TupleArray { content: Box::new(Format::U16), size: 3 };
+        let new = game(&[("a", list(Format::U16)), ("b", list(Format::I32)), ("c", array), ("d", list(Format::U8))]);
+        let body = bincode::serialize(&(vec![1u8, 255], vec![-7i32, 70_000], vec![9u8, 8])).unwrap();
+        let want = bincode::serialize(&(vec![1u16, 255], vec![-7i32, 70_000], [9u16, 8, 0], Vec::<u8>::new())).unwrap();
+        assert_eq!(convert(&body, &old, &new).unwrap(), want);
+        assert_eq!(convert(&body, &old, &old).unwrap(), body);
+        for cut in 0..body.len() {
+            assert!(convert(&body[..cut], &old, &new).is_err(), "cut at {cut}");
+        }
+    }
+
+    /// A renamed field is found under its old name in old states and under
+    /// its new one in current ones.
+    #[test]
+    fn renamed_fields() {
+        let world = |n: &str| {
+            let mut r = game(&[("world", Format::TypeName("World".into()))]);
+            let f = Named { name: n.into(), value: Format::I32 };
+            r.insert("World".into(), ContainerFormat::Struct(vec![f]));
+            r
+        };
+        let body = 640i32.to_le_bytes();
+        assert_eq!(convert(&body, &world("size"), &world("w")).unwrap(), body);
+        assert_eq!(convert(&body, &world("w"), &world("w")).unwrap(), body);
+    }
 }

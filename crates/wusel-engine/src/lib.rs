@@ -312,7 +312,7 @@ fn debug_spawn(scene: &mut Scene, list: &str) -> Option<wusel_game::grid::Pos> {
         let start = game
             .players
             .get(player.saturating_sub(1) as usize)
-            .map_or(Pos::new(game.world.size / 2, game.world.size / 2), |p| {
+            .map_or(Pos::new(game.world.w / 2, game.world.h / 2), |p| {
                 p.start
             });
         let near = |game: &wusel_game::game::Game, ok: &dyn Fn(Pos) -> bool| -> Option<Pos> {

@@ -67,8 +67,7 @@ impl Game {
         }
         let info = self.building_info(tribe, btype)?;
         let w = &self.world;
-        let n = w.size;
-        if at.x < 16 || at.y < 16 || at.x >= n - 16 || at.y >= n - 16 {
+        if w.near_edge(at, 16) {
             return None;
         }
         // ports and shipyards: water masks first (step 2; vehicle.rs)

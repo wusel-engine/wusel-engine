@@ -56,9 +56,24 @@ pub mod cost {
     pub const REPELLED: u8 = 7;
 }
 
+/// What lies beyond the map's edge.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Edge {
+    /// Nothing: the map ends there.
+    #[default]
+    End,
+    /// The opposite side. A step over the top or bottom edge also moves
+    /// `shift` cells sideways (maps whose rows are staggered lean by half
+    /// their height in these axes).
+    Wrap { shift: i32 },
+}
+
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct World {
-    pub size: i32,
+    /// Cells per row and number of rows.
+    pub w: i32,
+    pub h: i32,
+    pub edge: Edge,
     pub height: Vec<u8>,
     pub ground: Vec<u8>,
     /// Landscape byte 2: brightness (bits 0–3) and terrain flags.
@@ -107,16 +122,62 @@ impl World {
         }
     }
 
+    /// Index of a cell. On a map that wraps, any position names a cell.
+    #[inline]
     pub fn idx(&self, p: Pos) -> usize {
-        (p.y * self.size + p.x) as usize
+        if let Edge::Wrap { shift } = self.edge {
+            return self.wrap_idx(p, shift);
+        }
+        (p.y * self.w + p.x) as usize
     }
 
+    /// Out of line: `idx` is everywhere in code that maps with an edge run.
+    #[inline(never)]
+    fn wrap_idx(&self, p: Pos, shift: i32) -> usize {
+        let p = self.wrap(p, shift);
+        (p.y * self.w + p.x) as usize
+    }
+
+    #[inline]
+    fn wrap(&self, p: Pos, shift: i32) -> Pos {
+        let k = p.y.div_euclid(self.h);
+        Pos::new((p.x - k * shift).rem_euclid(self.w), p.y - k * self.h)
+    }
+
+    /// The cell of an index.
+    #[inline]
+    pub fn pos(&self, i: usize) -> Pos {
+        Pos::new(i as i32 % self.w, i as i32 / self.w)
+    }
+
+    /// The position within 0..w, 0..h that names the same cell (unchanged
+    /// where the map ends at its edge).
+    pub fn wrapped(&self, p: Pos) -> Pos {
+        match self.edge {
+            Edge::End => p,
+            Edge::Wrap { shift } => self.wrap(p, shift),
+        }
+    }
+
+    #[inline]
     pub fn inside(&self, p: Pos) -> bool {
-        p.x >= 0 && p.y >= 0 && p.x < self.size && p.y < self.size
+        (p.x >= 0 && p.y >= 0 && p.x < self.w && p.y < self.h) || self.edge != Edge::End
+    }
+
+    /// Fewer than `margin` cells from the end of the map.
+    #[inline]
+    pub fn near_edge(&self, p: Pos, margin: i32) -> bool {
+        self.edge == Edge::End
+            && (p.x < margin || p.y < margin || p.x >= self.w - margin || p.y >= self.h - margin)
     }
 
     pub fn cells(&self) -> usize {
-        (self.size * self.size) as usize
+        (self.w * self.h) as usize
+    }
+
+    /// Number of squares of `side` cells across and down.
+    pub fn squares(&self, side: i32) -> (i32, i32) {
+        ((self.w + side - 1) / side, (self.h + side - 1) / side)
     }
 
     pub fn flag(&self, p: Pos, f: u8) -> bool {
@@ -151,10 +212,12 @@ impl World {
 
     pub fn from_map(map: &MapFile) -> wusel_formats::Result<Self> {
         let land = map.landscape()?;
-        let n = land.size as i32;
-        let cells = (n * n) as usize;
+        let (w, h) = (land.w as i32, land.h as i32);
+        let cells = (w * h) as usize;
         let mut w = World {
-            size: n,
+            w,
+            h,
+            edge: Edge::End,
             height: land.tiles.iter().map(|t| t.height).collect(),
             ground: land.tiles.iter().map(|t| t.terrain).collect(),
             shade: land.tiles.iter().map(|t| t.sub).collect(),
@@ -183,16 +246,12 @@ impl World {
             }
         }
         for i in 0..cells {
-            let (x, y) = (i as i32 % n, i as i32 / n);
             let g = w.ground[i];
             if w.shade[i] & 0x40 != 0 {
                 w.flags[i] |= flag::DARK;
             }
             if ground::props(g) & ground::BLOCKED != 0
-                || x == 0
-                || y == 0
-                || x == n - 1
-                || y == n - 1
+                || w.near_edge(w.pos(i), 1)
             {
                 w.flags[i] |= flag::BLOCKED;
             }
@@ -249,6 +308,70 @@ impl World {
         if self.ground[i] != g && ground::props(self.ground[i]) == ground::props(g) {
             self.ground[i] = g;
             self.ground_changed(i);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::grid::DIRS;
+
+    fn world(w: i32, h: i32, edge: Edge) -> World {
+        let n = (w * h) as usize;
+        World {
+            w,
+            h,
+            edge,
+            height: vec![0; n],
+            ground: vec![0; n],
+            shade: vec![0; n],
+            flags: vec![0; n],
+            map_obj: vec![0; n],
+            deco: vec![0; n],
+            deco_stage: vec![0; n],
+            pile: vec![0; n],
+            resource: vec![0; n],
+            walk: vec![0; n],
+            owner: vec![0; n],
+            ground_version: 0,
+            ground_dirty: None,
+            deco_version: 0,
+        }
+    }
+
+    #[test]
+    fn rectangle_that_ends() {
+        let w = world(12, 7, Edge::End);
+        for i in 0..w.cells() {
+            assert_eq!(w.idx(w.pos(i)), i);
+        }
+        assert!(w.inside(Pos::new(11, 6)) && !w.inside(Pos::new(6, 7)) && !w.inside(Pos::new(-1, 0)));
+        assert!(w.near_edge(Pos::new(5, 5), 2) && !w.near_edge(Pos::new(5, 4), 2));
+        assert_eq!(w.squares(5), (3, 2));
+    }
+
+    /// Every cell of a wrapping map has six different neighbours, and each
+    /// step can be taken back.
+    #[test]
+    fn wrapping_neighbours() {
+        for (w, h, shift) in [(12, 8, 0), (12, 8, 4), (8, 12, 6)] {
+            let g = world(w, h, Edge::Wrap { shift });
+            for i in 0..g.cells() {
+                let p = g.pos(i);
+                let mut seen: Vec<usize> = (0..6).map(|d| g.idx(p.step(d))).collect();
+                for (d, &j) in seen.iter().enumerate() {
+                    assert_eq!(g.idx(g.pos(j).step(crate::grid::opposite(d as u8))), i);
+                }
+                seen.sort();
+                seen.dedup();
+                assert_eq!(seen.len(), DIRS.len());
+                assert!(!g.near_edge(p, 16));
+            }
+            // once around in every direction leads home
+            assert_eq!(g.wrapped(Pos::new(3 + w, 2)), Pos::new(3, 2));
+            assert_eq!(g.wrapped(Pos::new(3 + shift, 2 + h)), Pos::new(3, 2));
+            assert_eq!(g.wrapped(Pos::new(3 - shift, 2 - h)), Pos::new(3, 2));
         }
     }
 }

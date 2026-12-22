@@ -427,11 +427,10 @@ impl Game {
         let sp = Spiral::get();
         let r = j.ring as usize;
         let ring = &sp.entries[sp.first(r)..=sp.last(r)];
-        let n = self.world.size;
         let mut changed = Vec::new();
         for e in ring {
             let c = j.center.offset(e.dx as i32, e.dy as i32);
-            if c.x <= 0 || c.y <= 0 || c.x >= n - 1 || c.y >= n - 1 {
+            if self.world.near_edge(c, 1) {
                 continue;
             }
             let i = self.world.idx(c);

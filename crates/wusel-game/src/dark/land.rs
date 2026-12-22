@@ -109,8 +109,7 @@ impl Game {
     /// by another player. No levelling. (Rule chosen;.)
     pub fn check_build_dark(&self, player: u8, btype: u16, at: Pos) -> Option<BuildCheck> {
         let info = self.building_info(crate::military::DARK_TRIBE, btype)?;
-        let n = self.world.size;
-        if at.x < 16 || at.y < 16 || at.x >= n - 16 || at.y >= n - 16 {
+        if self.world.near_edge(at, 16) {
             return None;
         }
         let mask = flag::PLACEMENT & !flag::DARK;

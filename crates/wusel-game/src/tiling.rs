@@ -36,7 +36,9 @@ impl Tile {
 
 #[derive(Clone)]
 pub struct Tiling {
-    pub size: i32,
+    /// Size of the map in squares.
+    across: i32,
+    down: i32,
     pub tile_of: Vec<u32>,
     pub tiles: Vec<Tile>,
     free: Vec<u32>,
@@ -70,16 +72,17 @@ fn cell_type(w: &World, p: Pos) -> Option<u32> {
 
 impl Tiling {
     pub fn new(w: &World) -> Self {
-        let sq = (w.size + SQUARE - 1) / SQUARE;
+        let (across, down) = w.squares(SQUARE);
         let mut t = Tiling {
-            size: w.size,
+            across,
+            down,
             tile_of: vec![0; w.cells()],
             tiles: (0..FIRST_REAL).map(|_| Tile::default()).collect(),
             free: Vec::new(),
-            by_square: vec![Vec::new(); (sq * sq) as usize],
+            by_square: vec![Vec::new(); (across * down) as usize],
         };
-        for sy in 0..sq {
-            for sx in 0..sq {
+        for sy in 0..down {
+            for sx in 0..across {
                 t.tile_square(w, sx, sy);
             }
         }
@@ -101,14 +104,13 @@ impl Tiling {
     }
 
     fn square_index(&self, sx: i32, sy: i32) -> usize {
-        let sq = (self.size + SQUARE - 1) / SQUARE;
-        (sy * sq + sx) as usize
+        (sy * self.across + sx) as usize
     }
 
     /// Cut one square into tiles (its old tiles must have been removed).
     fn tile_square(&mut self, w: &World, sx: i32, sy: i32) {
         let (x0, y0) = (sx * SQUARE, sy * SQUARE);
-        let (x1, y1) = ((x0 + SQUARE).min(w.size), (y0 + SQUARE).min(w.size));
+        let (x1, y1) = ((x0 + SQUARE).min(w.w), (y0 + SQUARE).min(w.h));
         let mut seen = vec![false; (SQUARE * SQUARE) as usize];
         let local = |p: Pos| ((p.y - y0) * SQUARE + (p.x - x0)) as usize;
         let mut created = Vec::new();
@@ -183,8 +185,8 @@ impl Tiling {
         // members are within the tile's square: scan it
         let (sx, sy) = (t.center.x / SQUARE, t.center.y / SQUARE);
         let mut links = Vec::new();
-        for y in (sy * SQUARE - 1).max(0)..((sy + 1) * SQUARE + 1).min(w.size) {
-            for x in (sx * SQUARE - 1).max(0)..((sx + 1) * SQUARE + 1).min(w.size) {
+        for y in (sy * SQUARE - 1).max(0)..((sy + 1) * SQUARE + 1).min(w.h) {
+            for x in (sx * SQUARE - 1).max(0)..((sx + 1) * SQUARE + 1).min(w.w) {
                 let p = Pos::new(x, y);
                 if self.tile_of[w.idx(p)] != id {
                     continue;
@@ -282,8 +284,7 @@ impl Tiling {
                 (1, 1),
             ] {
                 let (nx, ny) = (sx + dx, sy + dy);
-                let sq = (self.size + SQUARE - 1) / SQUARE;
-                if nx >= 0 && ny >= 0 && nx < sq && ny < sq {
+                if nx >= 0 && ny >= 0 && nx < self.across && ny < self.down {
                     touched.extend(self.by_square[self.square_index(nx, ny)].iter().copied());
                 }
             }

@@ -1692,11 +1692,11 @@ impl MilAi {
             (1, 1) => nearest(&own, 20),
             (1, _) => nearest(&foe, 20),
             (2, 0) => {
-                let n = g.world.size as u32;
+                let (w, h) = (g.world.w as u32, g.world.h as u32);
                 let mut p = None;
                 for _ in 0..5 {
-                    let x = g.rng.next() % (n - 32) + 16;
-                    let y = g.rng.next() % (n - 32) + 16;
+                    let x = g.rng.next() % (w - 32) + 16;
+                    let y = g.rng.next() % (h - 32) + 16;
                     let c = Pos::new(x as i32, y as i32);
                     if !g.world.blocked(c) {
                         p = Some(c);

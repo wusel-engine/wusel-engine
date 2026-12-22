@@ -23,6 +23,7 @@ use wusel_formats::sound::{JobSound, SOUND_IDS, SoundBank};
 use wusel_game::entity::{Activity, Kind};
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
+use wusel_game::world::World;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -763,7 +764,7 @@ impl Audio {
             self.trees = w.deco_stage.clone();
             return;
         }
-        let (y0, y1, x_of) = visible_cells(view, w.size);
+        let (y0, y1, x_of) = visible_cells(view, w);
         let mut falls = Vec::new();
         for y in y0..y1 {
             let (xa, xb) = x_of(y);
@@ -782,10 +783,10 @@ impl Audio {
     }
 
     /// Map cell under the screen centre (ignoring height).
-    fn center_cell(view: &View, size: i32) -> Pos {
+    fn center_cell(view: &View, w: &World) -> Pos {
         let y = (view.center[1] / TILE_H).floor() as i32;
         let x = (view.center[0] / TILE_W + y as f32 * 0.5).floor() as i32;
-        Pos::new(x.clamp(0, size - 1), y.clamp(0, size - 1))
+        Pos::new(x.clamp(0, w.w - 1), y.clamp(0, w.h - 1))
     }
 
     /// Landscape flags of the 16×16 block containing `p`. The original's
@@ -796,8 +797,8 @@ impl Audio {
         let w = &game.world;
         let (bx, by) = (p.x & !15, p.y & !15);
         let mut f = 0;
-        for y in by..(by + 16).min(w.size) {
-            for x in bx..(bx + 16).min(w.size) {
+        for y in by..(by + 16).min(w.h) {
+            for x in bx..(bx + 16).min(w.w) {
                 f |= match w.ground[w.idx(Pos::new(x, y))] {
                     0x00..=0x08 => 0x02,
                     0x60..=0x63 => 0x04,
@@ -811,7 +812,7 @@ impl Audio {
     }
 
     fn ambient(&mut self, game: &Game, view: &View) {
-        let c = Self::center_cell(view, game.world.size);
+        let c = Self::center_cell(view, &game.world);
         let flags = Self::block_flags(game, c);
         let center = [view.center[0], view.center[1]];
         let (v, pan) = self.positional(view, center);
@@ -894,7 +895,7 @@ impl Audio {
                 Style::Settle
             }
         } else {
-            let c = Self::center_cell(view, game.world.size);
+            let c = Self::center_cell(view, &game.world);
             if game.world.flag(c, wusel_game::world::flag::DARK) {
                 Style::Dark
             } else {
@@ -923,17 +924,18 @@ fn music_gain(volume: u8) -> f32 {
 }
 
 /// Rows and per-row column ranges of map cells that can be on screen.
-fn visible_cells(view: &View, size: i32) -> (i32, i32, impl Fn(i32) -> (i32, i32)) {
+fn visible_cells(view: &View, world: &World) -> (i32, i32, impl Fn(i32) -> (i32, i32)) {
+    let (w, h) = (world.w, world.h);
     let half_w = view.width as f32 / 2.0 / view.zoom.max(0.01);
     let half_h = view.height as f32 / 2.0 / view.zoom.max(0.01);
     let (left, right) = (view.center[0] - half_w, view.center[0] + half_w);
-    let y0 = (((view.center[1] - half_h) / TILE_H).floor() as i32 - 2).clamp(0, size);
+    let y0 = (((view.center[1] - half_h) / TILE_H).floor() as i32 - 2).clamp(0, h);
     // heights lift cells up to ~300 px
-    let y1 = (((view.center[1] + half_h + 320.0) / TILE_H).ceil() as i32 + 2).clamp(0, size);
+    let y1 = (((view.center[1] + half_h + 320.0) / TILE_H).ceil() as i32 + 2).clamp(0, h);
     let x_of = move |y: i32| {
         let xa = (left / TILE_W + y as f32 * 0.5).floor() as i32 - 2;
         let xb = (right / TILE_W + y as f32 * 0.5).ceil() as i32 + 2;
-        (xa.clamp(0, size), xb.clamp(0, size))
+        (xa.clamp(0, w), xb.clamp(0, w))
     };
     (y0, y1, x_of)
 }

@@ -805,20 +805,16 @@ impl Game {
 
     // ---------------------------------------------------------- gate
 
-    fn squares(&self) -> i32 {
-        (self.world.size + 15) / 16
-    }
-
     /// Rebuild the influence gate from all warrior-typed entities.
     pub fn rebuild_gate(&mut self) {
-        let sq = self.squares();
-        let mut gate = vec![0u16; (sq * sq) as usize];
+        let (sq, rows) = self.world.squares(16);
+        let mut gate = vec![0u16; (sq * rows) as usize];
         let mut mark = |p: Pos, a: u8| {
             let (vx, vy) = (p.x / 16, p.y / 16);
             for dy in -1..=1 {
                 for dx in -1..=1 {
                     let (x, y) = (vx + dx, vy + dy);
-                    if x >= 0 && y >= 0 && x < sq && y < sq {
+                    if x >= 0 && y >= 0 && x < sq && y < rows {
                         gate[(y * sq + x) as usize] |= 1 << (a & 15);
                     }
                 }
@@ -857,7 +853,7 @@ impl Game {
 
     /// Some enemy warrior-typed entity is within roughly 16–32 cells.
     pub fn enemy_near(&self, pos: Pos, owner: u8) -> bool {
-        let sq = self.squares();
+        let sq = self.world.squares(16).0;
         let i = ((pos.y / 16) * sq + pos.x / 16) as usize;
         let mine = 1u16 << (self.alliance(owner) & 15);
         self.mil.gate.get(i).is_some_and(|&m| m & !mine != 0)
