@@ -1,0 +1,13 @@
+//! Drawing shared by the views of all games: GPU set-up, a sprite atlas with
+//! an instanced batch, text, the camera, scaling the finished picture, and
+//! rendering into a PNG without a window. Knows nothing about any game.
+
+pub mod camera;
+pub mod gpu;
+pub mod shot;
+pub mod sprite;
+pub mod text;
+pub mod upscale;
+
+pub use camera::Camera;
+pub use gpu::Gpu;

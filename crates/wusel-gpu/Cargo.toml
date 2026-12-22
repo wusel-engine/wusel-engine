@@ -1,0 +1,15 @@
+[package]
+name = "wusel-gpu"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Drawing shared by the views of all games: GPU set-up, sprites, text, offscreen pictures"
+
+[dependencies]
+anyhow.workspace = true
+bytemuck = { version = "1.25.2", features = ["derive"] }
+fontdue = "0.9.4"
+log.workspace = true
+png.workspace = true
+pollster = "1.0.1"
+wgpu = "30.0.1"

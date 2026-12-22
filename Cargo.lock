@@ -4368,6 +4368,7 @@ dependencies = [
  "winit",
  "wusel-formats",
  "wusel-game",
+ "wusel-gpu",
  "wusel-net",
  "zip 2.6.1",
 ]
@@ -4420,6 +4421,19 @@ dependencies = [
  "thiserror 2.0.21",
  "wusel-formats",
  "wusel-script",
+]
+
+[[package]]
+name = "wusel-gpu"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "fontdue",
+ "log",
+ "png",
+ "pollster",
+ "wgpu",
 ]
 
 [[package]]

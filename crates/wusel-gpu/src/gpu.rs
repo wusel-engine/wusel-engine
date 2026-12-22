@@ -7,6 +7,8 @@ pub struct Gpu {
     pub adapter: wgpu::Adapter,
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+    /// Card, interface and driver (for crash reports).
+    pub name: String,
 }
 
 impl Gpu {
@@ -23,7 +25,7 @@ impl Gpu {
         .context("no suitable GPU adapter")?;
         let info = adapter.get_info();
         log::info!("GPU: {info:?}");
-        crate::crash::set_adapter(&format!("{} ({:?}, {})", info.name, info.backend, info.driver));
+        let name = format!("{} ({:?}, {})", info.name, info.backend, info.driver);
         let (device, queue) =
             pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("wusel-engine"),
@@ -35,6 +37,7 @@ impl Gpu {
             adapter,
             device,
             queue,
+            name,
         })
     }
 

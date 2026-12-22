@@ -14,6 +14,7 @@ game from the player's own installation.
 | `crates/wusel-game` | The simulation: deterministic, no rendering |
 | `crates/wusel-script` | The map scripts' Lua dialect |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
+| `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-engine` | The game client (window, menus, rendering, sound, input) |
 | `crates/wusel-tool` | `wusel-tool`: inspect and export the game's files |
 | `android/` | The Android app around the client |

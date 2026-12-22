@@ -1,5 +1,7 @@
 //! The game client.
 
+pub use wusel_gpu::{camera, gpu, shot, sprite, text, upscale};
+
 #[cfg(target_os = "android")]
 pub mod android;
 #[macro_use]
@@ -7,12 +9,10 @@ pub mod tr;
 pub mod fps;
 pub mod replay;
 pub mod audio;
-pub mod camera;
 pub mod campaign;
 pub mod crash;
 pub mod cursor;
 pub mod game_flow;
-pub mod gpu;
 pub mod landscape;
 pub mod menu;
 pub mod mil_view;
@@ -36,14 +36,10 @@ pub mod savegame;
 pub mod scene;
 pub mod session;
 pub mod settings;
-pub mod shot;
 pub mod spmenu;
-pub mod sprite;
-pub mod text;
 pub mod touch;
 pub mod ui;
 pub mod updater;
-pub mod upscale;
 pub mod whatsnew;
 pub mod video;
 
@@ -837,6 +833,7 @@ impl App {
         let instance = Gpu::instance(Some(Box::new(el.owned_display_handle())));
         let surface = instance.create_surface(window.clone())?;
         let gpu = Gpu::new(Some(&surface), instance)?;
+        crash::set_adapter(&gpu.name);
         let caps = surface.get_capabilities(&gpu.adapter);
         let format = caps
             .formats
@@ -1808,6 +1805,7 @@ pub fn run() -> Result<()> {
     if let Some(path) = std::env::var_os("WUSEL_MENU_SHOT") {
         // offscreen picture of the main menu (WUSEL_MENU_SCREEN=maps|join for others)
         let gpu = Gpu::new(None, Gpu::instance(None))?;
+        crash::set_adapter(&gpu.name);
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let mut m = menu::Menu::new(&gpu, format)?;
         m.render_size(args.size);
@@ -1977,6 +1975,7 @@ pub fn run() -> Result<()> {
     }
     if let (Some(path), Ok(spec)) = (&args.shot, std::env::var("WUSEL_VIDEO_SHOT")) {
         let gpu = Gpu::new(None, Gpu::instance(None))?;
+        crash::set_adapter(&gpu.name);
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let mut res = Ok(());
         shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
@@ -1986,6 +1985,7 @@ pub fn run() -> Result<()> {
     }
     if let Some(path) = &args.shot {
         let gpu = Gpu::new(None, Gpu::instance(None))?;
+        crash::set_adapter(&gpu.name);
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let (session, texture_set) = make_session(&args)?;
         let mut scene = Scene::new(&gpu, format, session, texture_set, args.center, args.zoom)?;
