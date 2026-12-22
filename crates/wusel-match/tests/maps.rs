@@ -1,0 +1,108 @@
+//! Matches on maps of every installed game. A game without files is skipped.
+
+use std::path::PathBuf;
+use wusel_match::setup::{Device, MapData, S2_NATIONS, S3_PEOPLES, Setup, Tribe, Wish};
+use wusel_match::{GameId, Match, Order, Rulebook, files};
+
+/// Some map for several players.
+fn map_of(game: GameId) -> Option<PathBuf> {
+    let folder = files::folder(game).or_else(|| {
+        eprintln!("skipped: no {}", game.title());
+        None
+    })?;
+    let (place, ending) = match game {
+        GameId::S1 => return None,
+        GameId::S2 => ("DATA/MAPS3", "wld"),
+        GameId::S3 => ("Map/MULTI", "map"),
+        GameId::S4 => ("Map/Multiplayer", "map"),
+    };
+    let mut maps: Vec<PathBuf> = Vec::new();
+    let mut folders = vec![folder.join(place)];
+    while let Some(f) = folders.pop() {
+        for p in std::fs::read_dir(&f).ok()?.flatten().map(|e| e.path()) {
+            if p.is_dir() {
+                folders.push(p);
+            } else if p.extension().is_some_and(|e| e.eq_ignore_ascii_case(ending)) {
+                maps.push(p);
+            }
+        }
+    }
+    maps.sort();
+    maps.into_iter().find(|p| MapData::open(game, p).is_ok())
+}
+
+fn begin(game: GameId, book: &Rulebook) -> Option<(Match, Setup)> {
+    let path = map_of(game)?;
+    let map = MapData::open(game, &path).unwrap();
+    let mut s = Setup::for_map(&map, "Test", "Host", files::installed()).unwrap();
+    for local in 0..2 {
+        s.apply(0, Wish::Join { local, name: format!("P{local}"), device: Device::Mouse });
+        s.apply(0, Wish::Tribe { local, tribe: Some(Tribe { game, number: 1 + local }) });
+    }
+    s.apply(0, Wish::Color { local: 0, color: 5 });
+    assert_eq!((s.players(), s.games(), s.problems()), (vec![1, 2], vec![game], vec![]), "{path:?}");
+    println!("{}", path.display());
+    Some((s.begin(&map, Some(&path), book, 7).unwrap(), s))
+}
+
+#[test]
+fn a_match_of_every_game() {
+    let s4 = files::folder(GameId::S4).map(|f| std::sync::Arc::new(wusel_game::rules::Rules::load(&f, true).unwrap()));
+    let book = Rulebook { s4 };
+    for game in GameId::ALL {
+        let Some((mut a, setup)) = begin(game, &book) else { continue };
+        assert_eq!(a.games(), [game]);
+        assert_eq!(a.players() as usize, setup.places.len());
+        let ordered = order(&mut a);
+        for _ in 0..200 {
+            a.step(&[]);
+        }
+        let mut b = Match::from_bytes(&a.to_bytes(), &book).unwrap();
+        assert_eq!((b.color(1), b.color(2)), (5, 1), "the colours go along");
+        for _ in 0..100 {
+            a.step(&[]);
+            b.step(&[]);
+        }
+        assert_eq!((a.state_hash(), a.tick()), (b.state_hash(), 300 + ordered));
+        assert!(!a.defeated(1) && !a.defeated(2));
+        let tribe = Tribe { game, number: 1 };
+        match game {
+            GameId::S2 => assert_eq!(a.s2().unwrap().players[0].nation, S2_NATIONS[tribe.number as usize]),
+            GameId::S3 => assert_eq!(a.s3().unwrap().players[0].people, S3_PEOPLES[tribe.number as usize]),
+            _ => assert_eq!(a.s4().unwrap().tribe_of(1), 1),
+        }
+    }
+}
+
+/// Player 1 orders something his game can do; returns the ticks used.
+fn order(m: &mut Match) -> u32 {
+    let before = m.state_hash();
+    let mut other = m.clone();
+    let order: Order = if let Some(g) = m.s2() {
+        let mut probe = g.clone();
+        let at = wusel_s2::opening::build_near_headquarters(&mut probe, 0, wusel_s2::data::BuildingType::Woodcutter);
+        wusel_s2::commands::Command::Build { building: wusel_s2::data::BuildingType::Woodcutter, at: at.unwrap() }.into()
+    } else if let Some(g) = m.s3() {
+        let kind = wusel_s3::kinds::BuildingKind::Lumberjack;
+        let mut probe = g.clone();
+        let at = probe.with(|w| wusel_s3::opening::best_site(w, 0, kind)).flatten().unwrap();
+        wusel_s3::command::Command::Build { kind, at }.into()
+    } else {
+        wusel_game::game::Command::Wander { player: 1, on: true }.into()
+    };
+    m.step(&[(1, order)]);
+    other.step(&[]);
+    assert!(m.state_hash() != other.state_hash() && m.state_hash() != before);
+    1
+}
+
+/// A tribe of another game is refused as long as games cannot be mixed.
+#[test]
+fn no_mixes_yet() {
+    let Some(path) = map_of(GameId::S2) else { return };
+    let map = MapData::open(GameId::S2, &path).unwrap();
+    let mut s = Setup::for_map(&map, "Test", "Host", GameId::ALL.to_vec()).unwrap();
+    s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+    s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game: GameId::S4, number: 0 }) });
+    assert!(s.begin(&map, None, &Rulebook::default(), 1).err().unwrap().contains("Settlers IV"));
+}
