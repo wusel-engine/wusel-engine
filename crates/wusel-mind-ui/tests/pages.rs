@@ -100,7 +100,7 @@ fn desk() -> Desk {
 #[test]
 fn a_mind_with_a_mouse() {
     let mut d = desk();
-    d.click(wusel_ui::node::id("tabs").at(3));
+    d.click_word("Rules");
     d.click("new");
     d.click("when-new");
     d.click("one:soldiers");
@@ -138,8 +138,8 @@ fn a_stage_with_a_controller() {
     d.go("want-new".into());
     d.push(B::South);
     d.wait(0.3);
-    d.go("one:sawmill".into());
-    d.push(B::South);
+    assert!(d.go("one:sawmill".into()).is_some());
+    eprintln!("{:?}", d.push(B::South));
     d.wait(0.3);
     let want = |d: &Desk| d.editor.recipe().plan[0].want.iter().map(|w| (w.what.clone(), w.count)).collect::<Vec<_>>();
     assert_eq!(want(&d), [("sawmill".to_owned(), 1)], "{:?}", d.texts());
@@ -185,6 +185,8 @@ fn cards_move_and_copy_and_switch_off() {
     let mut d = Desk::new("night", "en", Screen::new(1920.0, 1080.0), sample());
     let begin = d.editor.recipe().rules.clone();
     d.show(3, &[]);
+    // the card somebody is at is the chosen one
+    d.go("rule:0".into());
     d.click("later");
     let rules = |d: &Desk| d.editor.recipe().rules.clone();
     assert_eq!((&rules(&d)[1], &rules(&d)[0]), (&begin[0], &begin[1]));

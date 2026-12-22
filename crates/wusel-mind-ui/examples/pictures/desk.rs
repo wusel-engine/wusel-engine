@@ -190,6 +190,16 @@ impl Desk {
     pub fn click_at(&mut self, what: impl Into<Id>, part: f32) {
         let what = what.into();
         let r = self.go(what).unwrap_or_else(|| panic!("{what:?} is not there: {:?}", self.texts()));
+        self.press_at(r, part);
+    }
+
+    /// Click where a word stands.
+    pub fn click_word(&mut self, word: &str) {
+        let at = self.ui.texts().iter().find(|t| &*t.text == word).map(|t| t.at);
+        self.press_at(at.unwrap_or_else(|| panic!("{word} is not there: {:?}", self.texts())), 0.5);
+    }
+
+    fn press_at(&mut self, r: Rect, part: f32) {
         self.input.devices.window(MOUSE, EventKind::Cursor { x: r.x + r.w * part, y: r.y + r.h / 2.0, dx: 0.0, dy: 0.0 });
         self.frame();
         for down in [true, false] {

@@ -5,11 +5,12 @@
 //!
 //! Without such an order nothing here has any effect.
 
-use super::eco::{EcoAi, Goal, b};
+use super::eco::{EcoAi, ExpEv, Goal, b};
 use super::{PlayerAi, SQ, info, sq_of, var};
-use crate::entity::Kind;
-use crate::game::Game;
+use crate::entity::{Id, Kind};
+use crate::game::{Command, Game};
 use crate::grid::Pos;
+use crate::ids::good;
 use crate::military::{bt, warrior_type};
 use serde::{Deserialize, Serialize};
 
@@ -66,6 +67,12 @@ pub struct Steer {
 const MOST_WANTS: usize = 64;
 /// A type for which there was no place is left alone this long.
 const NO_PLACE: u32 = 14 * 90;
+/// So long no tower is tried again towards a square.
+const IN_VAIN: u32 = 14 * 300;
+/// With fewer boards or stones in stock than this only a few sites are open at a
+/// time: many of them would share the little there is, and none gets ready.
+const SCARCE: u32 = 12;
+const SCARCE_SITES: usize = 5;
 
 impl Steer {
     /// Only what exists, inside the limits: an order may contain anything.
@@ -238,7 +245,8 @@ impl PlayerAi {
 
 impl EcoAi {
     /// Ask the planner for the next building that is wanted, one at a time.
-    pub(super) fn want_buildings(&mut self, g: &Game, player: u8, pa: &PlayerAi) {
+    pub(super) fn want_buildings(&mut self, g: &mut Game, player: u8, pa: &PlayerAi) {
+        self.hurry(g, player, pa);
         if let Some((btype, id)) = self.wanted {
             let Some(found) = self.take_result(id) else { return };
             self.wanted = None;
@@ -252,7 +260,9 @@ impl EcoAi {
         }
         self.no_place.retain(|x| x.1 + NO_PLACE > g.tick);
         let Some(steer) = &pa.steer else { return };
-        if pa.census.sites() + self.unplaced() >= pa.dial(dial::SITES).unwrap_or(15) as usize {
+        let scarce = [good::BOARD, good::STONE].iter().any(|k| pa.census.stock(*k) < SCARCE);
+        let most = pa.dial(dial::SITES).unwrap_or(15) as usize;
+        if pa.census.sites() + self.unplaced() >= if scarce { most.min(SCARCE_SITES) } else { most } {
             return;
         }
         let tribe = g.tribe_of(player);
@@ -280,6 +290,37 @@ impl EcoAi {
         };
         let at = Self::mean_pos(pa, of).unwrap_or(pa.base);
         self.wanted = Some((btype, self.request(Goal::Near { btype, at })));
+    }
+
+    /// New land and the building it wants most get their material first, as a
+    /// person would order it.
+    fn hurry(&self, g: &mut Game, player: u8, pa: &PlayerAi) {
+        let site = |t: u16| pa.census.buildings.iter().filter(move |x| x.btype == t && !x.built);
+        let want = pa.steer.iter().flat_map(|s| &s.wants).find(|w| pa.census.built(w.0) < usize::from(w.1) && site(w.0).next().is_some());
+        let first = want.and_then(|w| site(w.0).max_by_key(|x| (x.progress, std::cmp::Reverse(x.uid))));
+        let waits = |id: &Id| g.entities.building(*id).is_some_and(|x| x.site.is_some() && !x.priority);
+        let ids: Vec<Id> = site(bt::SMALL_TOWER).chain(first).map(|x| x.id).filter(waits).collect();
+        for id in ids {
+            // (the order switches it over: never twice in a tick)
+            if !g.ai.queue.iter().any(|q| matches!(q.1, Command::SitePriority { id: other } if other == id)) {
+                g.ai_cmd(player, Command::SitePriority { id });
+            }
+        }
+    }
+
+    /// No tower fits towards the square an expansion aims at: on to the next one.
+    /// `false`: there is none.
+    pub(super) fn elsewhere(&mut self, g: &Game, x: &mut ExpEv) -> bool {
+        self.in_vain.retain(|v| v.1 + IN_VAIN > g.tick);
+        self.in_vain.extend(x.aim.take().map(|s| (s, g.tick)));
+        self.leave_out_vain(g, &mut x.conc);
+        !x.conc.is_empty()
+    }
+
+    /// Neighbours of such a square have the same border squares.
+    pub(super) fn leave_out_vain(&self, g: &Game, conc: &mut Vec<((i32, i32), u32)>) {
+        let near = |a: (i32, i32), b: (i32, i32)| (a.0 - b.0).abs() <= 1 && (a.1 - b.1).abs() <= 1;
+        conc.retain(|c| !self.in_vain.iter().any(|v| v.1 + IN_VAIN > g.tick && near(v.0, c.0)));
     }
 
     /// A building somebody wants need not wait until the usual order of things

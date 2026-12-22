@@ -341,7 +341,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 5,
         usual: 40,
         games: BOTH,
-        text: ["Soldiers of the strongest enemy", "Soldaten des stärksten Gegners", "Soldados del enemigo más fuerte", "Soldats de l'ennemi le plus fort", "Солдаты сильнейшего врага", "最强敌人的士兵"],
+        text: ["Soldiers of the strongest enemy", "Soldaten des stärksten Gegners", "Soldados del rival más fuerte", "Soldats du plus fort ennemi", "Солдаты главного врага", "最强敌人的士兵"],
         help: [
             "As far as its people have seen them in the last minutes. With the cheat \"sees everything\" it knows all.",
             "Soweit ihre Leute sie in den letzten Minuten gesehen haben. Mit dem Vorteil „sieht alles“ kennt sie alle.",
@@ -501,7 +501,7 @@ pub static ASKS: [AskWords; 22] = [
         step: 10,
         usual: 100,
         games: BOTH,
-        text: ["Own land against the biggest enemy", "Eigenes Land gegen den größten Gegner", "Tierra propia frente al mayor enemigo", "Terres face au plus grand ennemi", "Своя земля против крупнейшего врага", "与最大敌人的领土对比"],
+        text: ["Own land against the biggest enemy", "Land gegen den größten Gegner", "Tierra propia frente al mayor enemigo", "Terres face au plus grand ennemi", "Земля против главного врага", "与最大敌人的领土对比"],
         help: [
             "Its land in percent of the biggest enemy's, as far as its people have seen that.",
             "Ihr Land in Prozent von dem des größten Gegners, soweit ihre Leute es gesehen haben.",
@@ -781,7 +781,7 @@ pub static ACTS: [ActWords; 9] = [
         n: None,
         minutes: None,
         games: S4,
-        text: ["Call the soldiers back", "Soldaten zurückrufen", "Hacer volver a los soldados", "Rappeler les soldats", "Отозвать солдат", "召回士兵"],
+        text: ["Call the soldiers back", "Soldaten zurückrufen", "Llamar a retirada", "Rappeler les soldats", "Отозвать солдат", "召回士兵"],
         help: [
             "Break off its own attack; the soldiers go home.",
             "Den eigenen Angriff abbrechen; die Soldaten gehen nach Hause.",
@@ -999,7 +999,7 @@ pub static BUILDINGS: [Thing; 51] = [
     building("stone-mine", 14, Some(B::GraniteMine), ["Stone mine", "Steinbergwerk", "Mina de piedra", "Mine de pierre", "Каменный рудник", "石矿"]),
     building("sulfur-mine", 18, None, ["Sulfur mine", "Schwefelbergwerk", "Mina de azufre", "Mine de soufre", "Серный рудник", "硫磺矿"]),
     building("charcoal-maker", 25, Some(B::Charburner), ["Charcoal maker", "Köhler", "Carbonero", "Charbonnier", "Углежог", "烧炭工"]),
-    building("iron-smelter", 20, Some(B::IronSmelter), ["Iron smelter", "Eisenschmelze", "Fundición de hierro", "Fonderie de fer", "Железоплавильня", "炼铁厂"]),
+    building("iron-smelter", 20, Some(B::IronSmelter), ["Iron smelter", "Eisenschmelze", "Fundición de hierro", "Fonderie de fer", "Плавильня железа", "炼铁厂"]),
     building("gold-smelter", 19, None, ["Gold smelter", "Goldschmelze", "Fundición de oro", "Fonderie d'or", "Золотоплавильня", "炼金厂"]),
     building("mint", 0, Some(B::Mint), ["Mint", "Münzprägerei", "Casa de la moneda", "Hôtel des monnaies", "Монетный двор", "铸币厂"]),
     building("toolsmith", 21, Some(B::Metalworks), ["Toolsmith", "Werkzeugschmiede", "Herrería de herramientas", "Forge d'outils", "Кузница инструментов", "工具铺"]),

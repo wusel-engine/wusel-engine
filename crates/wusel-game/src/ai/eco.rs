@@ -502,6 +502,8 @@ pub struct ExpEv {
     pub site: u32,
     /// Requester key to inform (material/people manager), 0 = none.
     pub requester: u32,
+    /// The square the tower that is looked for shall go towards.
+    pub aim: Option<(i32, i32)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -564,6 +566,9 @@ pub struct EcoAi {
     pub wanted: Option<(u16, u32)>,
     /// Types of `Steer::wants` without a place, and since when.
     pub no_place: Vec<(u16, u32)>,
+    /// Steered only: squares towards which no tower could be placed, and since
+    /// when.
+    pub in_vain: Vec<((i32, i32), u32)>,
 }
 
 const CHECKS_PER_TICK: u32 = 24;
@@ -663,6 +668,7 @@ impl EcoAi {
             occupied: pa.census.occupied.clone(),
             wanted: None,
             no_place: Vec::new(),
+            in_vain: Vec::new(),
         };
         ai.add(Entry::People {
             pending: None,
@@ -1173,6 +1179,7 @@ impl EcoAi {
             pending: None,
             site: 0,
             requester,
+            aim: None,
         }));
     }
 
@@ -1780,6 +1787,9 @@ impl EcoAi {
                 0
             };
             if x.site == 0 {
+                if pa.steer.is_some() && self.elsewhere(g, x) {
+                    return (false, false);
+                }
                 if x.requester != 0 {
                     self.exp_results.push((x.requester, false));
                 }
@@ -1836,6 +1846,7 @@ impl EcoAi {
         }
         let (_, s, _) = best[0];
         let target = sq_center(s.0, s.1);
+        x.aim = Some(s);
         // border squares nearest to the target
         let mut bs: Vec<(i32, (i32, i32))> = self
             .border
@@ -1881,9 +1892,11 @@ impl EcoAi {
                 }
             }
         }
+        self.leave_out_vain(g, &mut v);
         if v.is_empty() && pa.blind() {
             // nothing known: into the unknown
             v.extend((0..g.ai.res.h).flat_map(|y| (0..n).map(move |x| (x, y))).filter(|&q| !pa.has_seen(g, q)).map(|q| (q, 1)));
+            self.leave_out_vain(g, &mut v);
         }
         v
     }
