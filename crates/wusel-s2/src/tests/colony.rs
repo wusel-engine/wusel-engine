@@ -19,10 +19,11 @@ use wusel_formats_s2::Map;
 const MAP: &str = "DATA/MAPS/MISS203.WLD";
 const COLLECT: Orders = Orders { stop: false, send: false, collect: true };
 
-fn the_map() -> Option<Map> {
-    let folders = std::env::var_os("WUSEL_DATA_S2")?;
+/// The map from each folder; the files of the editions are not all the same.
+fn the_maps() -> Vec<Map> {
+    let folders = std::env::var_os("WUSEL_DATA_S2").unwrap_or_default();
     let files = std::env::split_paths(&folders).map(|root| wusel_formats_s2::resolve(&root, MAP));
-    files.filter(|path| path.exists()).map(|path| Map::open(&path).expect("a map of the game")).next()
+    files.filter(|path| path.exists()).map(|path| Map::open(&path).expect("a map of the game")).collect()
 }
 
 /// Orders a building at the first place around a point that works, with a road to the flag of a house.
@@ -149,12 +150,14 @@ fn play(map: &Map, saves: bool) -> Moments {
 
 #[test]
 fn a_colony_on_a_map_of_the_game() {
-    let Some(map) = the_map() else {
+    let maps = the_maps();
+    if maps.is_empty() {
         eprintln!("skipped: WUSEL_DATA_S2 names no folder with {MAP}");
-        return;
-    };
-    let game = play(&map, false);
-    println!("{game:?}");
-    assert_eq!(play(&map, false), game);
-    assert_eq!(play(&map, true), game);
+    }
+    for map in &maps {
+        let game = play(map, false);
+        println!("{game:?}");
+        assert_eq!(play(map, false), game);
+        assert_eq!(play(map, true), game);
+    }
 }

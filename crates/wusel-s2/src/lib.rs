@@ -45,6 +45,8 @@
 //! | [`player`], [`economy`], [`pacts`], [`statistics`] | `GamePlayer` |
 //! | [`walking`], [`figures`] | `figures/` |
 //! | [`buildings`] | `buildings/` |
+//! | [`ships`], [`buildings::harbor`] | `noShip`, `nobHarborBuilding`, the ships of `GamePlayer` |
+//! | [`trade`] | `nofTradeLeader`, `nofTradeDonkey`, `TradeRoute` |
 //! | [`appearance`] | what the `Draw` functions find out about people and buildings |
 //! | [`loader`] | `MapLoader`, `GameLoader` |
 //!
@@ -58,8 +60,8 @@
 //! places, their files say what belongs there:
 //!
 //! * Soldiers, conquest, coins, catapults: [`buildings::military`], [`figures::soldier`].
-//! * Harbours, ships, expeditions, trade: [`buildings::harbor`]. A shipyard makes boats; in
-//!   the mode for ships its shipwright finds nothing to do ([`figures::shipwright`]).
+//! * Attacks over the sea: the ships are ready for them, the soldiers are missing
+//!   ([`ships::sea_attack`]).
 //!
 //! # Differences
 //!
@@ -91,6 +93,9 @@
 //! | Pulling down exhausted buildings (option) | a rule for all players; there each client orders it for its own |
 //! | Unknown terrain numbers in a map | become land nobody can use; there the map does not load |
 //! | Maps with an odd height | do not load |
+//! | The way of a ship between two points | always the same; there it can change from call to call, or is the stored one between two harbour places |
+//! | Traders at the door of a warehouse that burns down | become ordinary people of their player again and are counted, their goods are lost |
+//! | Somebody waiting in a harbour who joins an expedition or exploration | is counted once in the shown stock |
 //! | Light and shadow of the land | left to the renderer |
 //! | Random numbers | the same generator, but other parts of the program do not use it |
 
