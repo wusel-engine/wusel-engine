@@ -161,7 +161,8 @@ fn play() -> Result<(), String> {
         let thought = start.elapsed();
         thinking += thought;
         times.push(thought);
-        if thought > longest.0 {
+        // the first one sets everything up, so it is told apart
+        if tick > 0 && thought > longest.0 {
             longest = (thought, tick);
         }
         if let Some(state) = m.s3() {
@@ -203,12 +204,14 @@ fn play() -> Result<(), String> {
         }
     }
     let ticks = f64::from(m.tick().max(1));
+    let first = times.first().copied().unwrap_or_default();
     times.sort_unstable();
     println!(
-        "a tick: rules {:.3} ms, thinking of all {:.3} ms, 99 of 100 below {:.3} ms, at most {:.3} ms (tick {}); memory {} KB; hash {:016x}",
+        "a tick: rules {:.3} ms, thinking of all {:.3} ms, 99 of 100 below {:.3} ms, first {:.3} ms, later at most {:.3} ms (tick {}); memory {} KB; hash {:016x}",
         playing.as_secs_f64() * 1e3 / ticks,
         thinking.as_secs_f64() * 1e3 / ticks,
         times[times.len() * 99 / 100].as_secs_f64() * 1e3,
+        first.as_secs_f64() * 1e3,
         longest.0.as_secs_f64() * 1e3,
         longest.1,
         crew.to_bytes().len() / 1024,
