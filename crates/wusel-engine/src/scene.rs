@@ -817,6 +817,20 @@ impl Scene {
         center: Option<[f32; 2]>,
         zoom: f32,
     ) -> Result<Self> {
+        Self::with_sprites(gpu, format, session, texture_set, center, zoom, None)
+    }
+
+    /// `shared`: a further view of a split screen, which is always drawn with
+    /// that scene's sprites (`lend_sprites`).
+    pub fn with_sprites(
+        gpu: &Gpu,
+        format: wgpu::TextureFormat,
+        session: Session,
+        texture_set: u32,
+        center: Option<[f32; 2]>,
+        zoom: f32,
+        shared: Option<&Scene>,
+    ) -> Result<Self> {
         let data = install::find().context("game data not found")?;
         let gfx_dir = data.join("Gfx");
         let tex = wusel_formats::landtex::LandTextures::open(&gfx_dir, texture_set, true)?;
@@ -834,9 +848,13 @@ impl Scene {
         let cp = Pos::new(c[0] as i32, c[1] as i32);
         let h = if game.world.inside(cp) { game.world.height[game.world.idx(cp)] } else { 0 };
         let center = landscape::point_pos(c[0] as u32, c[1] as u32, h);
-        let sprites = SpriteCache::new(&gpu.device);
-        let sprite_pipe = SpritePipeline::new(&gpu.device, format, &sprites.atlas);
-        let ui_pipe = SpritePipeline::new(&gpu.device, format, &sprites.atlas);
+        let sprites = match shared {
+            Some(_) => SpriteCache::new(&gpu.device),
+            None => SpriteCache::with_hd(gpu, &gfx_dir),
+        };
+        let atlas = &shared.map_or(&sprites, |s| &s.sprites).atlas;
+        let sprite_pipe = SpritePipeline::new(&gpu.device, format, atlas);
+        let ui_pipe = SpritePipeline::new(&gpu.device, format, atlas);
         let ui = crate::ui::Ui::new(&data, game.tribe_of(player), game.rules().names())?;
         let mil = crate::mil_view::MilView::new(game, player);
         let land = LandscapeMesh::new(&gpu.device, landscape_of(&game.world, mil.fog.as_ref()));
@@ -844,7 +862,7 @@ impl Scene {
         let audio = crate::audio::Audio::new(&data, game.tribe_of(player));
         Ok(Self {
             land,
-            land_pipe: LandscapePipeline::new(&gpu.device, &gpu.queue, format, &tex),
+            land_pipe: LandscapePipeline::new(&gpu.device, &gpu.queue, format, &tex, texture_set),
             camera: Camera { center, zoom },
             world_version: u64::MAX,
             session,
@@ -2434,7 +2452,25 @@ impl Scene {
     }
 
     pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
+        self.begin_frame(gpu, self.camera.zoom);
         self.render_in(gpu, target, [0, 0, w, h], true);
+    }
+
+    /// Before the views of a frame are drawn; `zoom`: the nearest one's.
+    pub fn begin_frame(&mut self, gpu: &Gpu, zoom: f32) {
+        self.sprites.begin_frame(&gpu.device, &gpu.queue, zoom);
+        self.land_pipe.update(&gpu.device, &gpu.queue);
+    }
+
+    /// Exchange sprites with another view of the same split screen: all are
+    /// drawn from one atlas.
+    pub fn lend_sprites(&mut self, to: &mut Scene) {
+        std::mem::swap(&mut self.sprites, &mut to.sprites);
+    }
+
+    /// HD graphics for the view just drawn are still being loaded.
+    pub fn loading(&self) -> bool {
+        self.sprites.loading() || self.land_pipe.loading()
     }
 
     /// Draw into `rect` (x, y, w, h) of the target: one view of a split
@@ -2489,6 +2525,7 @@ impl Scene {
             }
         }
         let view = self.camera.matrix(w, h);
+        self.sprites.finer = true;
         crate::fps::lap(0);
         let mut draws = self.dynamic(gpu);
         crate::fps::lap(1);
@@ -2568,7 +2605,7 @@ impl Scene {
         });
         self.batch.clear();
         for d in &draws {
-            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.offset);
+            let at = snap_to_pixels(&self.camera, w, h, d.at, d.sprite.drawn_offset());
             if d.fraction >= 1.0 {
                 self.batch.push(&d.sprite, at, d.tint);
             } else {
@@ -2576,6 +2613,7 @@ impl Scene {
             }
         }
         self.selection_marks(gpu);
+        self.sprites.finer = false;
         self.sprite_pipe
             .prepare(&gpu.device, &gpu.queue, &self.batch, view);
         crate::fps::lap(3);

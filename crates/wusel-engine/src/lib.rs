@@ -13,6 +13,7 @@ pub mod campaign;
 pub mod crash;
 pub mod cursor;
 pub mod game_flow;
+pub mod hd;
 pub mod landscape;
 pub mod menu;
 pub mod mil_view;
@@ -1792,6 +1793,15 @@ impl ApplicationHandler for App {
     }
 }
 
+/// Draw a picture again until all HD graphics in it are there.
+fn until_loaded(mut draw: impl FnMut() -> bool) {
+    let started = std::time::Instant::now();
+    while draw() && started.elapsed().as_secs() < 20 {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    log::info!("drawn after {:?}", started.elapsed());
+}
+
 #[cfg_attr(target_os = "android", allow(dead_code))]
 pub fn run() -> Result<()> {
     env_logger::Builder::from_env(
@@ -2265,11 +2275,17 @@ pub fn run() -> Result<()> {
                 split::advance(&mut scene, &mut views, wusel_game::game::MS_PER_TICK as f32);
             }
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
-                split::render(&gpu, view, w, h, &mut scene, &mut views)
+                until_loaded(|| {
+                    split::render(&gpu, view, w, h, &mut scene, &mut views);
+                    scene.loading()
+                })
             });
         }
         return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| {
-            scene.render(&gpu, view, w, h)
+            until_loaded(|| {
+                scene.render(&gpu, view, w, h);
+                scene.loading()
+            })
         });
     }
     if let Some(secs) = args.headless {

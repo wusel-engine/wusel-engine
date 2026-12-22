@@ -3,6 +3,7 @@
 //! rendering into a PNG without a window. Knows nothing about any game.
 
 pub mod camera;
+pub mod fine;
 pub mod gpu;
 pub mod shot;
 pub mod sprite;

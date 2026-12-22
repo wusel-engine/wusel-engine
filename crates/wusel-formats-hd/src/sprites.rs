@@ -44,16 +44,29 @@ impl Sprite {
         self.levels.iter().map(|l| l.blocks().len()).chain(masks).sum()
     }
 
-    /// The picture as RGBA in a player's colour, for cards that cannot read
-    /// the compressed blocks.
+    /// The strength of the player's colour in one level, a byte per pixel.
+    fn strength(&self, level: usize) -> Result<Option<Vec<u8>>> {
+        let Some(mask) = self.mask.as_ref().and_then(|m| m.get(level)) else { return Ok(None) };
+        // give the blocks to the BC3 decoder as its alpha half
+        let blocks = mask.chunks_exact(8).flat_map(|b| b.iter().copied().chain([0; 8])).collect();
+        let p = Dds::from_blocks(self.levels[level].width, self.levels[level].height, blocks)?.decode();
+        Ok(Some(p.rgba.chunks_exact(4).map(|c| c[3]).collect()))
+    }
+
+    /// The levels as RGBA and their masks as bytes, for cards that cannot
+    /// read the compressed blocks.
+    pub fn unpacked(&self) -> Result<(Vec<Vec<u8>>, Option<Vec<Vec<u8>>>)> {
+        let levels = self.levels.iter().map(|l| l.decode().rgba).collect();
+        let masks = (0..self.levels.len()).filter_map(|l| self.strength(l).transpose()).collect::<Result<Vec<_>>>()?;
+        Ok((levels, self.mask.is_some().then_some(masks)))
+    }
+
+    /// The picture as RGBA in a player's colour.
     pub fn picture(&self, team: Option<[u8; 3]>) -> Result<Picture> {
         let mut p = self.levels[0].decode();
-        if let (Some(team), Some(mask)) = (team, &self.mask) {
-            // give the blocks to the BC3 decoder as its alpha half
-            let blocks = mask[0].chunks_exact(8).flat_map(|b| b.iter().copied().chain([0; 8])).collect();
-            let strength = Dds::from_blocks(p.width, p.height, blocks)?.decode();
-            for (c, s) in p.rgba.chunks_exact_mut(4).zip(strength.rgba.chunks_exact(4)) {
-                c.copy_from_slice(&colour([c[0], c[1], c[2], c[3]], s[3], team));
+        if let (Some(team), Some(strength)) = (team, self.strength(0)?) {
+            for (c, s) in p.rgba.chunks_exact_mut(4).zip(strength) {
+                c.copy_from_slice(&colour([c[0], c[1], c[2], c[3]], s, team));
             }
         }
         p.clear_haze();
@@ -252,6 +265,9 @@ mod tests {
             // 16 bytes a block and half of that for the mask
             assert_eq!(p.bytes(), (16 + 4 + 1) * 24);
             assert_eq!((p.inner.w, p.inner.h), (6, 5));
+            let (levels, masks) = p.unpacked().unwrap();
+            assert_eq!(levels.iter().map(Vec::len).collect::<Vec<_>>(), [1024, 256, 64]);
+            assert_eq!(masks.unwrap().iter().map(Vec::len).collect::<Vec<_>>(), [256, 64, 16]);
             let red = p.picture(Some([200, 10, 10])).unwrap();
             for i in 0..30 {
                 let c = red.pixel(i % 6, i / 6);

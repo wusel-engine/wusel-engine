@@ -12,7 +12,7 @@ game from the player's own installation.
 | `crates/wusel-formats` | Readers for the game's file formats (graphics, maps, saves, sounds, texts, videos) |
 | `crates/wusel-lzhl` | Reads and writes the compressed chunks of Settlers IV maps and savegames |
 | `crates/wusel-formats-s1`, `-s2`, `-s3` | The same for the older games (Settlers I with its map generator); their data tests read whole installations (`WUSEL_DATA_S1`, `_S2`, `_S3`). `s1-inspect`, `s2-inspect` and `s3-inspect` show what is in the files |
-| `crates/wusel-formats-hd` | Reads the community HD graphics some players have in their Settlers IV installation (`Plugins/HDPatch`): data files only, nothing of them is ever copied or shipped. Not drawn yet. `hd-inspect` lists and checks them |
+| `crates/wusel-formats-hd` | Reads the community HD graphics some players have in their Settlers IV installation (`Plugins/HDPatch`): data files only, nothing of them is ever copied or shipped. Drawn by `wusel-engine/src/hd.rs` and `landscape.rs`. `hd-inspect` lists and checks them |
 | `crates/wusel-formats-wl` | Reads the data files of Widelands (tribes, world, add-ons, maps, pictures) with an evaluator for the part of Lua they use. The tests that need the original files take them from `WUSEL_DATA_WL` (its `data` folder). `wl-inspect` shows what is in them |
 | `crates/wusel-game` | The simulation: deterministic, no rendering |
 | `crates/wusel-s2` | The rules of Settlers II, ported from Return to the Roots: one serializable `State`, stepped by game frames. `s2-sim` runs maps without a window |

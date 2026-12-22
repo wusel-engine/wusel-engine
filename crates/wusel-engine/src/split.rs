@@ -72,7 +72,7 @@ pub fn make_views(
     let mut out = Vec::new();
     for &p in players.iter().take(3) {
         let session = stand_in(primary.game(), p);
-        match Scene::new(gpu, format, session, primary.texture_set, None, zoom) {
+        match Scene::with_sprites(gpu, format, session, primary.texture_set, None, zoom, Some(primary)) {
             Ok(mut scene) => {
                 scene.player = p;
                 // one sound for the whole screen: the first view's
@@ -120,13 +120,18 @@ pub fn render(
     views: &mut [View],
 ) {
     let rects = rects(views.len() + 1, w, h);
+    let zoom = views.iter().fold(primary.camera.zoom, |z, v| z.max(v.scene.camera.zoom));
+    primary.begin_frame(gpu, zoom);
     primary.render_in(gpu, target, rects[0], true);
     for (v, r) in views.iter_mut().zip(&rects[1..]) {
         let hints = primary.hints;
+        v.scene.land_pipe.follow(&gpu.device, &primary.land_pipe);
+        primary.lend_sprites(&mut v.scene);
         with_session(primary, &mut v.scene, |s| {
             s.hints = hints;
             s.render_in(gpu, target, *r, false)
         });
+        primary.lend_sprites(&mut v.scene);
     }
 }
 

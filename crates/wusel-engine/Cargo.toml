@@ -14,7 +14,9 @@ env_logger.workspace = true
 log.workspace = true
 png.workspace = true
 pollster = "1.0.1"
+wusel-catalog = { path = "../wusel-catalog" }
 wusel-formats = { path = "../wusel-formats" }
+wusel-formats-hd = { path = "../wusel-formats-hd" }
 wusel-game = { path = "../wusel-game" }
 wusel-gpu = { path = "../wusel-gpu" }
 wusel-match = { path = "../wusel-match" }

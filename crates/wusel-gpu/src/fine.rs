@@ -1,0 +1,434 @@
+//! Finer pictures: an optional store beside the sprite atlas for pictures
+//! with more detail than the originals, drawn in a sprite's place.
+//!
+//! All of them lie on the layers of two array textures (colours, and how much
+//! of a pixel has the player's colour), each with smaller levels for zooming
+//! out. So one binding serves all, and one picture serves all players. The
+//! store has a fixed budget: when it is full, the layer that was not drawn
+//! for longest is emptied. What was on it is noticed by its age
+//! ([`FineStore::alive`]) and has to be loaded again.
+//!
+//! Cards that can read compressed blocks (BC3, BC4) get those as they are in
+//! the files; for the others the loader unpacks them, which takes four times
+//! the memory.
+
+/// Side of a layer in pixels.
+pub const PAGE: u32 = 2048;
+/// Sizes of each picture: whole, half, quarter.
+pub const LEVELS: u32 = 3;
+/// Pictures lie on a grid of this, so that the smallest level too consists of
+/// whole blocks.
+pub const CELL: u32 = 4 << (LEVELS - 1);
+/// A layer drawn this recently is never emptied (milliseconds).
+const IN_USE: u64 = 1500;
+
+/// How pictures are kept on the card.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Form {
+    /// BC3 blocks, the masks BC4.
+    Blocks,
+    /// RGBA pixels, the masks one byte each.
+    Pixels,
+}
+
+impl Form {
+    pub fn of(device: &wgpu::Device) -> Self {
+        if device.features().contains(wgpu::Features::TEXTURE_COMPRESSION_BC) { Self::Blocks } else { Self::Pixels }
+    }
+
+    fn formats(self) -> [wgpu::TextureFormat; 2] {
+        match self {
+            Self::Blocks => [wgpu::TextureFormat::Bc3RgbaUnormSrgb, wgpu::TextureFormat::Bc4RUnorm],
+            Self::Pixels => [wgpu::TextureFormat::Rgba8UnormSrgb, wgpu::TextureFormat::R8Unorm],
+        }
+    }
+
+    /// Bytes in a row and rows in the data of a picture with these sides.
+    fn rows(self, mask: bool, width: u32, height: u32) -> (u32, u32) {
+        match (self, mask) {
+            (Self::Blocks, false) => (width / 4 * 16, height / 4),
+            (Self::Blocks, true) => (width / 4 * 8, height / 4),
+            (Self::Pixels, false) => (width * 4, height),
+            (Self::Pixels, true) => (width, height),
+        }
+    }
+
+    /// Both textures of one layer with all levels.
+    pub fn layer_bytes(self) -> u64 {
+        (0..LEVELS)
+            .flat_map(|l| [false, true].map(|mask| self.rows(mask, PAGE >> l, PAGE >> l)))
+            .map(|(bytes, rows)| bytes as u64 * rows as u64)
+            .sum()
+    }
+}
+
+/// A picture to be stored, in the store's [`Form`]. Around what is visible
+/// there has to be an empty border of two pixels.
+pub struct Picture {
+    /// Sides of the first level, multiples of [`CELL`].
+    pub size: [u32; 2],
+    /// Colours, [`LEVELS`] of them.
+    pub levels: Vec<Vec<u8>>,
+    /// How much of each pixel has the player's colour, for the same levels.
+    pub mask: Option<Vec<Vec<u8>>>,
+}
+
+impl Picture {
+    pub fn bytes(&self) -> usize {
+        self.levels.iter().chain(self.mask.iter().flatten()).map(Vec::len).sum()
+    }
+}
+
+/// Where a picture lies.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spot {
+    pub layer: u32,
+    /// The layer's age when the picture was put there.
+    pub age: u32,
+    pub at: [u32; 2],
+}
+
+impl Spot {
+    /// Texture coordinates of a rectangle (x, y, w, h) of the picture.
+    pub fn uv(&self, inner: [f32; 4]) -> [f32; 4] {
+        let [x, y] = self.at.map(|v| v as f32);
+        let s = PAGE as f32;
+        [(x + inner[0]) / s, (y + inner[1]) / s, (x + inner[0] + inner[2]) / s, (y + inner[1] + inner[3]) / s]
+    }
+}
+
+/// What the batch needs to draw a finer picture instead of a sprite.
+#[derive(Clone, Copy, Debug)]
+pub struct Fine {
+    pub layer: u32,
+    pub uv: [f32; 4],
+    pub size: [f32; 2],
+    /// Offset of the top-left corner from the anchor point.
+    pub offset: [f32; 2],
+    /// The player's colour; the last byte is 0 for pictures without any.
+    pub team: [u8; 4],
+}
+
+struct Shelf {
+    y: u32,
+    h: u32,
+    x: u32,
+}
+
+#[derive(Default)]
+struct Layer {
+    shelves: Vec<Shelf>,
+    bottom: u32,
+    age: u32,
+    used: u64,
+}
+
+impl Layer {
+    fn place(&mut self, w: u32, h: u32) -> Option<[u32; 2]> {
+        let mut fits: Vec<&mut Shelf> = self.shelves.iter_mut().filter(|s| s.h >= h && s.x + w <= PAGE).collect();
+        fits.sort_by_key(|s| s.h);
+        let new = self.bottom + h <= PAGE;
+        // rather a new shelf than one much too high
+        let shelf = match fits.into_iter().next().filter(|s| !new || s.h <= h + h / 4 + CELL) {
+            Some(s) => s,
+            None if new => {
+                self.shelves.push(Shelf { y: self.bottom, h, x: 0 });
+                self.bottom += h;
+                self.shelves.last_mut()?
+            }
+            None => return None,
+        };
+        let at = [shelf.x, shelf.y];
+        shelf.x += w;
+        Some(at)
+    }
+}
+
+/// Which places on the layers are taken.
+struct Space {
+    layers: Vec<Layer>,
+    most: usize,
+    /// The layer that is being filled.
+    open: usize,
+    now: u64,
+}
+
+impl Space {
+    fn new(most: usize) -> Self {
+        Self { layers: Vec::new(), most: most.max(1), open: 0, now: 0 }
+    }
+
+    /// A place of its own for a picture; `None` when everything is in use.
+    fn place(&mut self, w: u32, h: u32) -> Option<Spot> {
+        if w == 0 || h == 0 || w > PAGE || h > PAGE {
+            return None;
+        }
+        let (w, h) = (w.next_multiple_of(CELL), h.next_multiple_of(CELL));
+        let found = match self.layers.get_mut(self.open).and_then(|l| l.place(w, h)) {
+            Some(at) => at,
+            None => {
+                self.open = self.empty_layer()?;
+                self.layers[self.open].place(w, h)?
+            }
+        };
+        let layer = &mut self.layers[self.open];
+        layer.used = self.now;
+        Some(Spot { layer: self.open as u32, age: layer.age, at: found })
+    }
+
+    fn empty_layer(&mut self) -> Option<usize> {
+        if self.layers.len() < self.most {
+            self.layers.push(Layer::default());
+            return Some(self.layers.len() - 1);
+        }
+        let oldest = (0..self.layers.len()).min_by_key(|&i| self.layers[i].used)?;
+        let l = &mut self.layers[oldest];
+        if l.used + IN_USE > self.now {
+            return None;
+        }
+        *l = Layer { age: l.age.wrapping_add(1), ..Default::default() };
+        Some(oldest)
+    }
+}
+
+struct Arrays {
+    textures: [wgpu::Texture; 2],
+    bind: wgpu::BindGroup,
+    layers: u32,
+}
+
+pub struct FineStore {
+    form: Form,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    arrays: Arrays,
+    space: Space,
+    start: std::time::Instant,
+}
+
+impl FineStore {
+    /// `budget`: bytes on the card.
+    pub fn new(device: &wgpu::Device, budget: u64) -> Self {
+        let form = Form::of(device);
+        let most = (budget / form.layer_bytes()).clamp(2, device.limits().max_texture_array_layers as u64) as usize;
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::FRAGMENT,
+            ty,
+            count: None,
+        };
+        let array = wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2Array,
+            multisampled: false,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("finer pictures"),
+            entries: &[
+                entry(0, array),
+                entry(1, array),
+                entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+            ],
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("finer pictures"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::MipmapFilterMode::Linear,
+            ..Default::default()
+        });
+        let arrays = Self::arrays(device, form, &layout, &sampler, 2);
+        Self { form, layout, sampler, arrays, space: Space::new(most), start: std::time::Instant::now() }
+    }
+
+    fn arrays(
+        device: &wgpu::Device,
+        form: Form,
+        layout: &wgpu::BindGroupLayout,
+        sampler: &wgpu::Sampler,
+        layers: u32,
+    ) -> Arrays {
+        let textures = form.formats().map(|format| {
+            device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("finer pictures"),
+                size: wgpu::Extent3d { width: PAGE, height: PAGE, depth_or_array_layers: layers },
+                mip_level_count: LEVELS,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_DST
+                    | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+            })
+        });
+        let views = textures.each_ref().map(|t| {
+            t.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(wgpu::TextureViewDimension::D2Array),
+                ..Default::default()
+            })
+        });
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("finer pictures"),
+            layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&views[0]) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&views[1]) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
+            ],
+        });
+        Arrays { textures, bind, layers }
+    }
+
+    pub fn form(&self) -> Form {
+        self.form
+    }
+
+    pub(crate) fn layout(&self) -> &wgpu::BindGroupLayout {
+        &self.layout
+    }
+
+    pub(crate) fn bind(&self) -> &wgpu::BindGroup {
+        &self.arrays.bind
+    }
+
+    /// Bytes the textures take on the card now.
+    pub fn bytes(&self) -> u64 {
+        self.arrays.layers as u64 * self.form.layer_bytes()
+    }
+
+    /// Call once for every frame, before asking for pictures.
+    pub fn begin_frame(&mut self) {
+        self.space.now = self.start.elapsed().as_millis() as u64;
+    }
+
+    /// The picture put at `spot` is still there. Keeps its layer for a while.
+    pub fn alive(&mut self, layer: u32, age: u32) -> bool {
+        let now = self.space.now;
+        match self.space.layers.get_mut(layer as usize) {
+            Some(l) if l.age == age => {
+                l.used = now;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Store a picture. `None`: everything there is in use, or it is too big.
+    pub fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, p: &Picture) -> Option<Spot> {
+        let [w, h] = p.size;
+        if p.levels.len() < LEVELS as usize || w % CELL != 0 || h % CELL != 0 {
+            return None;
+        }
+        let spot = self.space.place(w, h)?;
+        if spot.layer >= self.arrays.layers {
+            self.grow(device, queue);
+        }
+        for (mask, levels) in [(false, Some(&p.levels)), (true, p.mask.as_ref())] {
+            for (level, data) in levels.into_iter().flatten().enumerate().take(LEVELS as usize) {
+                let (w, h) = (w >> level, h >> level);
+                let (row, rows) = self.form.rows(mask, w, h);
+                if data.len() != (row * rows) as usize {
+                    log::warn!("finer picture with {} instead of {} bytes", data.len(), row * rows);
+                    return None;
+                }
+                queue.write_texture(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &self.arrays.textures[mask as usize],
+                        mip_level: level as u32,
+                        origin: wgpu::Origin3d { x: spot.at[0] >> level, y: spot.at[1] >> level, z: spot.layer },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    data,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: Some(rows) },
+                    wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                );
+            }
+        }
+        Some(spot)
+    }
+
+    /// Twice as many layers, with what is there.
+    fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+        let old = self.arrays.layers;
+        let layers = (old * 2).min(self.space.most as u32).max(old + 1);
+        let new = Self::arrays(device, self.form, &self.layout, &self.sampler, layers);
+        let mut enc = device.create_command_encoder(&Default::default());
+        for (from, to) in self.arrays.textures.iter().zip(&new.textures) {
+            for level in 0..LEVELS {
+                let at = |texture| wgpu::TexelCopyTextureInfo {
+                    texture,
+                    mip_level: level,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                };
+                enc.copy_texture_to_texture(
+                    at(from),
+                    at(to),
+                    wgpu::Extent3d { width: PAGE >> level, height: PAGE >> level, depth_or_array_layers: old },
+                );
+            }
+        }
+        queue.submit([enc.finish()]);
+        self.arrays = new;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_never_overlap() {
+        let mut space = Space::new(3);
+        let mut taken: Vec<(Spot, [u32; 2])> = Vec::new();
+        let mut n = 7u32;
+        let mut full = false;
+        for _ in 0..4000 {
+            n = n.wrapping_mul(1103515245).wrapping_add(12345);
+            let (w, h) = (16 + (n >> 8) % 300, 16 + (n >> 20) % 200);
+            let Some(s) = space.place(w, h) else {
+                full = true;
+                break;
+            };
+            assert!(s.at[0] + w <= PAGE && s.at[1] + h <= PAGE);
+            assert!(s.at.iter().all(|v| v % CELL == 0));
+            for (o, [ow, oh]) in taken.iter().filter(|(o, _)| o.layer == s.layer) {
+                let apart = s.at[0] >= o.at[0] + ow
+                    || o.at[0] >= s.at[0] + w
+                    || s.at[1] >= o.at[1] + oh
+                    || o.at[1] >= s.at[1] + h;
+                assert!(apart, "{s:?} {w}x{h} on {o:?} {ow}x{oh}");
+            }
+            taken.push((s, [w, h]));
+        }
+        assert!(full, "everything was drawn just now, so nothing may be dropped");
+        let area: u64 = taken.iter().map(|(_, [w, h])| *w as u64 * *h as u64).sum();
+        let all = 3 * PAGE as u64 * PAGE as u64;
+        assert!(area * 10 > all * 6, "only {} % used", area * 100 / all);
+    }
+
+    #[test]
+    fn the_layer_not_drawn_for_longest_goes_first() {
+        let mut space = Space::new(2);
+        let a = space.place(PAGE, PAGE).unwrap();
+        space.now = 100;
+        let b = space.place(PAGE, PAGE).unwrap();
+        assert_eq!((a.layer, b.layer), (0, 1));
+        space.now = 200;
+        assert!(space.place(16, 16).is_none());
+        // the first one is drawn again, the second one is not
+        space.now = 5000;
+        space.layers[0].used = 5000;
+        let c = space.place(16, 16).unwrap();
+        assert_eq!((c.layer, c.age), (1, 1));
+        assert_eq!(space.layers[0].age, 0);
+        assert!(space.place(PAGE + 1, 1).is_none());
+    }
+
+    #[test]
+    fn budget_in_layers() {
+        assert_eq!(Form::Blocks.layer_bytes(), 2048 * 2048 * 21 / 16 * 3 / 2);
+        assert_eq!(Form::Pixels.layer_bytes(), 2048 * 2048 * 21 / 16 * 5);
+    }
+}
