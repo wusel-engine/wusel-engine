@@ -12,7 +12,7 @@ use crate::arena::BuildingId;
 use crate::geo::{Pos, rings};
 use crate::ground::Standing;
 use crate::kinds::{BuildingKind, MovableKind};
-use crate::state::World;
+use crate::state::{State, World};
 use serde::{Deserialize, Serialize};
 
 /// A pig is fat after this time.
@@ -64,8 +64,8 @@ impl Building {
     }
 }
 
-fn farm<'a>(w: &'a World<'_>, id: BuildingId) -> Option<(&'a Farm, usize)> {
-    let b = w.s.buildings.get(id)?;
+fn farm<'a>(s: &'a State, id: BuildingId) -> Option<(&'a Farm, usize)> {
+    let b = s.buildings.get(id)?;
     match &b.part {
         Part::Farm(farm) => Some((farm, b.data().animals.len())),
         _ => None,
@@ -81,14 +81,14 @@ fn put(w: &mut World<'_>, id: BuildingId, place: usize, animal: Option<Animal>) 
 // --- pigs ---
 
 /// The place of a pig that can be slaughtered.
-pub(crate) fn grown_pig(w: &World<'_>, id: BuildingId) -> Option<u8> {
-    let (farm, places) = farm(w, id)?;
-    let is_grown = |a: &Animal| w.s.now.saturating_sub(a.since) > PIG_GROWS;
+pub(crate) fn grown_pig(s: &State, id: BuildingId) -> Option<u8> {
+    let (farm, places) = farm(s, id)?;
+    let is_grown = |a: &Animal| s.now.saturating_sub(a.since) > PIG_GROWS;
     (0..places).find(|&i| farm.get(i).is_some_and(is_grown)).map(|i| i as u8)
 }
 
-pub(crate) fn free_place(w: &World<'_>, id: BuildingId) -> Option<u8> {
-    let (farm, places) = farm(w, id)?;
+pub(crate) fn free_place(s: &State, id: BuildingId) -> Option<u8> {
+    let (farm, places) = farm(s, id)?;
     (0..places).find(|&i| farm.get(i).is_none()).map(|i| i as u8)
 }
 
@@ -107,7 +107,7 @@ pub(crate) fn take_pig(w: &mut World<'_>, id: BuildingId, place: u8) {
 /// all of them have eaten. A grown donkey leaves the farm.
 pub(crate) fn feed_donkey(w: &mut World<'_>, id: BuildingId) -> bool {
     let now = w.s.now;
-    let Some((farm, places)) = farm(w, id) else { return false };
+    let Some((farm, places)) = farm(w.s, id) else { return false };
     let is_hungry = |a: &Animal| now.saturating_sub(a.fed) >= DONKEY_DIGESTS;
     let Some(place) = (0..places).find(|&i| farm.get(i).is_none_or(is_hungry)) else { return false };
     let animal = match farm.get(place) {

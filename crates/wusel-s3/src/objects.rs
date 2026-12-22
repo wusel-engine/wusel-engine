@@ -12,6 +12,7 @@ use crate::economy::goods::OfferPriority;
 use crate::geo::{Dir, Pos, rings};
 use crate::kinds::{Good, Landscape, MAX_RESOURCE, Resource, STACK_SIZE};
 use crate::magic::Spell;
+use crate::read::Reader;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -69,11 +70,49 @@ impl Objects {
     }
 }
 
-impl World<'_> {
-    pub fn objects_at(&self, p: Pos) -> impl Iterator<Item = &Object> {
+impl<'a> Reader<'a> {
+    pub fn objects_at(self, p: Pos) -> impl Iterator<Item = &'a Object> {
         self.tile(p).into_iter().flat_map(|t| self.s.objects.things.at(t))
     }
 
+    /// Whether a geologist can put a sign here.
+    pub fn can_sign(self, p: Pos) -> bool {
+        p.x % 2 == 0
+            && p.y % 2 == 0
+            && self.g.inside(p)
+            && !self.g.is_protected(p)
+            && !self.g.is_marked(p)
+            && self.g.landscape(p) == Landscape::Mountain
+            && !self.objects_at(p).any(|o| matches!(o, Object::Sign { .. }))
+    }
+
+    fn stack(self, p: Pos, good: Good) -> Option<Key> {
+        self.s.objects.things.find(self.tile(p)?, |o| matches!(o, Object::Stack { good: g, .. } if *g == good))
+    }
+
+    /// The stacks at a place: good and amount.
+    pub fn stacks_at(self, p: Pos) -> impl Iterator<Item = (Good, u8)> {
+        self.objects_at(p).filter_map(|o| match o {
+            Object::Stack { good, amount } => Some((*good, *amount)),
+            _ => None,
+        })
+    }
+
+    pub fn stack_size(self, p: Pos, good: Good) -> u8 {
+        self.stacks_at(p).find(|s| s.0 == good).map_or(0, |s| s.1)
+    }
+
+    pub fn has_good(self, p: Pos, good: Good) -> bool {
+        self.stack_size(p, good) > 0
+    }
+
+    /// Whether there is room for one more good of any kind.
+    pub fn has_room(self, p: Pos) -> bool {
+        self.stacks_at(p).map(|s| s.1 as u32).sum::<u32>() < STACK_SIZE as u32
+    }
+}
+
+impl World<'_> {
     /// Puts something down that vanishes after `duration` milliseconds.
     pub fn put_for(&mut self, p: Pos, object: Object, duration: u32) {
         let Some(tile) = self.tile(p) else { return };
@@ -111,17 +150,6 @@ impl World<'_> {
 
     // --- signs ---
 
-    /// Whether a geologist can put a sign here.
-    pub fn can_sign(&self, p: Pos) -> bool {
-        p.x % 2 == 0
-            && p.y % 2 == 0
-            && self.g.inside(p)
-            && !self.g.is_protected(p)
-            && !self.g.is_marked(p)
-            && self.g.landscape(p) == Landscape::Mountain
-            && !self.objects_at(p).any(|o| matches!(o, Object::Sign { .. }))
-    }
-
     pub fn put_sign(&mut self, p: Pos) {
         let (resource, amount) = self.g.resource(p);
         let amount = amount.min(MAX_RESOURCE);
@@ -139,35 +167,10 @@ impl World<'_> {
 
     // --- stacks ---
 
-    fn stack(&self, p: Pos, good: Good) -> Option<Key> {
-        self.s.objects.things.find(self.tile(p)?, |o| matches!(o, Object::Stack { good: g, .. } if *g == good))
-    }
-
-    /// The stacks at a place: good and amount.
-    pub fn stacks_at(&self, p: Pos) -> impl Iterator<Item = (Good, u8)> {
-        self.objects_at(p).filter_map(|o| match o {
-            Object::Stack { good, amount } => Some((*good, *amount)),
-            _ => None,
-        })
-    }
-
-    pub fn stack_size(&self, p: Pos, good: Good) -> u8 {
-        self.stacks_at(p).find(|s| s.0 == good).map_or(0, |s| s.1)
-    }
-
-    pub fn has_good(&self, p: Pos, good: Good) -> bool {
-        self.stack_size(p, good) > 0
-    }
-
-    /// Whether there is room for one more good of any kind.
-    pub fn has_room(&self, p: Pos) -> bool {
-        self.stacks_at(p).map(|s| s.1 as u32).sum::<u32>() < STACK_SIZE as u32
-    }
-
     /// Puts a good on its stack at `p`; false when the stack is full.
     pub(crate) fn put_good(&mut self, p: Pos, good: Good) -> bool {
         let Some(tile) = self.tile(p) else { return false };
-        match self.stack(p, good).and_then(|k| self.s.objects.things.get_mut(k)) {
+        match self.read().stack(p, good).and_then(|k| self.s.objects.things.get_mut(k)) {
             Some(Object::Stack { amount, .. }) => {
                 if *amount >= STACK_SIZE {
                     return false;
@@ -184,7 +187,7 @@ impl World<'_> {
 
     /// Takes a good away, without a word to those who counted on it.
     pub(crate) fn take_good(&mut self, p: Pos, good: Good) -> bool {
-        let Some(key) = self.stack(p, good) else { return false };
+        let Some(key) = self.read().stack(p, good) else { return false };
         let Some(Object::Stack { amount, .. }) = self.s.objects.things.get_mut(key) else { return false };
         *amount -= 1;
         if *amount == 0 {

@@ -8,6 +8,7 @@
 
 use super::Part;
 use crate::arena::BuildingId;
+use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -77,7 +78,7 @@ pub(crate) fn dig(w: &mut World<'_>, id: BuildingId) -> bool {
 }
 
 /// What is left under the mine.
-pub fn left(w: &World<'_>, id: BuildingId) -> u32 {
+pub fn left(w: Reader<'_>, id: BuildingId) -> u32 {
     let Some(b) = w.s.buildings.get(id) else { return 0 };
     let Some((resource, _)) = b.kind.mined() else { return 0 };
     b.data().blocked_at(b.pos).map(|p| w.g.resource(p)).filter(|r| r.0 == resource).map(|r| r.1 as u32).sum()

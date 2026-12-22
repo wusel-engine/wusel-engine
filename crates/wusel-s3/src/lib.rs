@@ -265,6 +265,7 @@ pub mod objects;
 pub mod opening;
 pub mod path;
 pub mod player;
+pub mod read;
 pub mod rng;
 pub mod search;
 pub mod spells;

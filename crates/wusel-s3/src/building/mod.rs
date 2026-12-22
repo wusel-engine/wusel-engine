@@ -51,6 +51,7 @@ use crate::geo::{Circle, Dir, Pos, isqrt};
 use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
 use crate::objects::Effect;
+use crate::read::Reader;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -248,16 +249,14 @@ fn removed(w: &mut World<'_>, b: &Building) {
     }
 }
 
-impl World<'_> {
-    // --- where to build ---
-
-    pub fn can_build(&self, player: u8, kind: BuildingKind, pos: Pos) -> bool {
+impl<'a> Reader<'a> {
+    pub fn can_build(self, player: u8, kind: BuildingKind, pos: Pos) -> bool {
         self.site_effort(player, kind, pos).is_some()
     }
 
     /// How much there is to dig at a place where the player can build: 0 to
     /// 127. `None`: impossible here.
-    pub fn site_effort(&self, player: u8, kind: BuildingKind, pos: Pos) -> Option<u8> {
+    pub fn site_effort(self, player: u8, kind: BuildingKind, pos: Pos) -> Option<u8> {
         let people = self.s.players.get(player as usize)?.people;
         let data = data::building(people, kind)?;
         let home = self.partition_at(pos.plus(*data.area.first()?));
@@ -291,12 +290,28 @@ impl World<'_> {
     }
 
     /// The closest place to `p` where the player can build.
-    pub fn nearest_site(&self, player: u8, kind: BuildingKind, p: Pos) -> Option<Pos> {
+    pub fn nearest_site(self, player: u8, kind: BuildingKind, p: Pos) -> Option<Pos> {
         const RADIUS: i32 = 3;
         let mut places: Vec<Pos> = Circle::new(p, RADIUS).places().collect();
         places.sort_by_key(|q| p.distance(*q));
         places.into_iter().find(|&q| self.can_build(player, kind, q))
     }
+
+    fn average_height(self, data: &BuildingData, pos: Pos) -> u8 {
+        let sum: u32 = data.area_at(pos).map(|p| self.g.height(p) as u32).sum();
+        (sum / data.area.len().max(1) as u32) as u8
+    }
+
+    /// Whether a digger has something to do here.
+    pub(crate) fn needs_levelling(self, p: Pos, height: u8) -> bool {
+        let flat = [Landscape::Flattened, Landscape::FlattenedDesert];
+        self.g.height(p) != height
+            || (!flat.contains(&self.g.landscape(p)) && flat.iter().any(|&l| self.g.can_change(p, l)))
+    }
+}
+
+impl World<'_> {
+    // --- where to build ---
 
     // --- a new building ---
 
@@ -323,7 +338,7 @@ impl World<'_> {
             pos,
             phase: Phase::Placed,
             priority: Priority::default(),
-            height: self.average_height(data, pos),
+            height: self.read().average_height(data, pos),
             strokes: 0,
             strokes_left: 0,
             stacks: Vec::new(),
@@ -343,7 +358,7 @@ impl World<'_> {
         if is_finished {
             self.block_area(id);
             if !data.mine {
-                let height = self.average_height(data, pos);
+                let height = self.read().average_height(data, pos);
                 for p in data.area_at(pos) {
                     self.g.level(p, height);
                 }
@@ -359,23 +374,11 @@ impl World<'_> {
         Some(id)
     }
 
-    fn average_height(&self, data: &BuildingData, pos: Pos) -> u8 {
-        let sum: u32 = data.area_at(pos).map(|p| self.g.height(p) as u32).sum();
-        (sum / data.area.len().max(1) as u32) as u8
-    }
-
     fn block_area(&mut self, id: BuildingId) {
         let Some(b) = self.s.buildings.get(id) else { return };
         for p in b.data().blocked_at(b.pos) {
             self.g.set_blocked(p, true, true);
         }
-    }
-
-    /// Whether a digger has something to do here.
-    pub(crate) fn needs_levelling(&self, p: Pos, height: u8) -> bool {
-        let flat = [Landscape::Flattened, Landscape::FlattenedDesert];
-        self.g.height(p) != height
-            || (!flat.contains(&self.g.landscape(p)) && flat.iter().any(|&l| self.g.can_change(p, l)))
     }
 
     // --- a building's turn ---
@@ -398,7 +401,7 @@ impl World<'_> {
             if stopped {
                 return Some(SITE_PERIOD);
             }
-            let height = self.average_height(data, pos);
+            let height = self.read().average_height(data, pos);
             let b = self.s.buildings.get_mut(id)?;
             (b.phase, b.height) = (Phase::Levelling, height);
             if !data.mine {
@@ -407,7 +410,7 @@ impl World<'_> {
         }
         if self.s.buildings.get(id)?.phase == Phase::Levelling {
             let height = self.s.buildings.get(id)?.height;
-            if !data.mine && data.area_at(pos).any(|p| self.needs_levelling(p, height)) {
+            if !data.mine && data.area_at(pos).any(|p| self.read().needs_levelling(p, height)) {
                 return Some(SITE_PERIOD);
             }
             self.block_area(id);

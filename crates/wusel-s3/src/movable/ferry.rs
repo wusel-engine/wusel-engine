@@ -18,6 +18,7 @@ use crate::command::CommandError;
 use crate::geo::{Pos, rings};
 use crate::kinds::{MovableKind, Passage, People};
 use crate::search::Goal;
+use crate::read::Reader;
 use crate::state::World;
 
 /// A click on the water means the nearest ferry within this distance, and the
@@ -67,7 +68,7 @@ fn take_on_board(w: &mut World<'_>, id: MovableId) {
         let near = |m: &super::Movable| {
             m.player == player && m.visible && units::obeys(m) && m.pos.distance(pos) <= ENTRANCE_RADIUS
         };
-        if state(w, id).passengers.len() < w.seats(player) && w.s.movables.get(unit).is_some_and(near) {
+        if state(w, id).passengers.len() < w.read().seats(player) && w.s.movables.get(unit).is_some_and(near) {
             w.take_off_map(unit, id);
             state_mut(w, id).passengers.push(unit);
         }
@@ -105,24 +106,26 @@ pub(crate) fn expect_no_more(w: &mut World<'_>, units: &[MovableId]) {
     }
 }
 
-impl World<'_> {
-    fn seats(&self, player: u8) -> usize {
+impl<'a> Reader<'a> {
+    fn seats(self, player: u8) -> usize {
         self.s.players.get(player as usize).map_or(0, |p| seats(p.people))
     }
 
     /// The player's ferry a click at `p` means.
-    pub fn ferry_near(&self, player: u8, p: Pos) -> Option<MovableId> {
+    pub fn ferry_near(self, player: u8, p: Pos) -> Option<MovableId> {
         let ferries = self.s.movables.iter().filter(|m| m.kind == MovableKind::Ferry && m.player == player);
         let near = ferries.map(|m| (m.pos.distance(p), m.id)).filter(|f| f.0 <= SEARCH_RADIUS);
         near.min().map(|f| f.1)
     }
+}
 
+impl World<'_> {
     /// Sends units to the shore next to a ferry, from where they get on board.
     pub(crate) fn board(&mut self, player: u8, units: &[MovableId], ferry: MovableId) -> Result<(), CommandError> {
         let is_ferry = |m: &&super::Movable| m.kind == MovableKind::Ferry && m.player == player;
         let ship = self.s.movables.get(ferry).filter(is_ferry).ok_or(CommandError::NoMovable)?;
         let (at, on_board) = (ship.pos, ship.transport().map_or(0, |t| t.passengers.len()));
-        if on_board >= self.seats(player) {
+        if on_board >= self.read().seats(player) {
             return Err(CommandError::NoRoom);
         }
         let can_go = |id: &MovableId, p: Pos| {

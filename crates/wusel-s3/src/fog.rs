@@ -5,6 +5,7 @@
 
 use crate::arena::BuildingId;
 use crate::geo::{Circle, Pos};
+use crate::read::Reader;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -104,9 +105,9 @@ impl Fog {
     }
 }
 
-impl World<'_> {
+impl Reader<'_> {
     /// What `player` sees at `p`.
-    pub fn view(&self, player: u8, p: Pos) -> View {
+    pub fn view(self, player: u8, p: Pos) -> View {
         match self.tile(p) {
             None => View::Unknown,
             Some(_) if !self.s.options.fog => View::Visible,
@@ -114,7 +115,9 @@ impl World<'_> {
             Some(tile) => self.s.fog.view(player, tile),
         }
     }
+}
 
+impl World<'_> {
     pub(crate) fn fog_turn(&mut self) {
         let count = self.s.players.len().max(1) as u32;
         let (player, now) = (self.s.fog.next, self.s.now);

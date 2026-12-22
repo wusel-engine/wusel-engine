@@ -21,7 +21,8 @@ use crate::kinds::{Arm, HEALTH_UNIT, SoldierClass};
 use crate::movable::soldier;
 use crate::notify::Notice;
 use crate::objects::Effect;
-use crate::state::World;
+use crate::read::Reader;
+use crate::state::{State, World};
 use crate::war::{Hit, Target};
 use serde::{Deserialize, Serialize};
 
@@ -152,8 +153,8 @@ fn tower_mut<'a>(w: &'a mut World<'_>, id: BuildingId) -> Option<&'a mut Tower> 
     }
 }
 
-fn tower<'a>(w: &'a World<'_>, id: BuildingId) -> Option<(&'a Building, &'a Tower)> {
-    let b = w.s.buildings.get(id)?;
+fn tower<'a>(s: &'a State, id: BuildingId) -> Option<(&'a Building, &'a Tower)> {
+    let b = s.buildings.get(id)?;
     match &b.part {
         Part::Tower(t) => Some((b, t)),
         _ => None,
@@ -224,7 +225,7 @@ fn free_place(w: &World<'_>, p: Pos) -> Option<Pos> {
 
 /// Calls the nearest soldier who is wanted.
 fn call_soldier(w: &mut World<'_>, id: BuildingId) {
-    let Some((b, t)) = tower(w, id) else { return };
+    let Some((b, t)) = tower(w.s, id) else { return };
     let wishes: Vec<Wish> =
         t.places.iter().filter_map(|p| if let Place::Wanted(wish) = p { Some(*wish) } else { None }).collect();
     if wishes.is_empty() || w.s.now < t.pause {
@@ -239,7 +240,7 @@ fn call_soldier(w: &mut World<'_>, id: BuildingId) {
     let candidates = w.s.movables.iter().filter(|m| m.player == player).filter_map(|m| {
         let wish = fits(m.kind.arm()?)?;
         let distance = m.pos.distance(door);
-        (distance <= CALL_RADIUS && soldier::is_free(w, m.id) && w.g.connected(m.pos, door, false))
+        (distance <= CALL_RADIUS && soldier::is_free(w.s, m.id) && w.g.connected(m.pos, door, false))
             .then_some((distance, m.id, wish))
     });
     let Some((_, soldier, wish)) = candidates.min_by_key(|c| (c.0, c.1)) else { return };
@@ -267,7 +268,7 @@ pub(crate) fn soldier_failed(w: &mut World<'_>, id: BuildingId, soldier: Movable
 
 /// Where a bowman on the tower looks out.
 pub(crate) fn lookout(w: &World<'_>, id: BuildingId, soldier: MovableId) -> Option<Pos> {
-    let (b, t) = tower(w, id)?;
+    let (b, t) = tower(w.s, id)?;
     let place = garrison(b).get(t.place_of(soldier)?)?;
     // his place is high up; this is where he seems to be on the ground
     Some(b.pos.plus(place.at).plus((3, 6)))
@@ -285,7 +286,7 @@ pub(crate) fn enter(w: &mut World<'_>, id: BuildingId, soldier: MovableId) -> bo
 
 /// Puts a soldier on the place the tower has for it.
 fn settle_in(w: &mut World<'_>, id: BuildingId, soldier: MovableId) {
-    let Some((b, t)) = tower(w, id) else { return };
+    let Some((b, t)) = tower(w.s, id) else { return };
     let Some(place) = t.place_of(soldier).and_then(|p| garrison(b).get(p)) else { return };
     let at = b.pos.plus(place.at);
     soldier::go_inside(w, soldier, id, at);
@@ -300,7 +301,7 @@ fn settle_in(w: &mut World<'_>, id: BuildingId, soldier: MovableId) {
 /// place.
 pub(crate) fn station(w: &mut World<'_>, id: BuildingId, kind: crate::kinds::MovableKind) -> Option<MovableId> {
     let class = kind.soldier_class()?;
-    let (b, t) = tower(w, id)?;
+    let (b, t) = tower(w.s, id)?;
     let (player, at) = (b.player, b.door());
     let is_open = |p: &Place| matches!(p, Place::Empty | Place::Wanted(_));
     // a wanted place first
@@ -407,7 +408,7 @@ pub(crate) fn empty(w: &mut World<'_>, id: BuildingId) {
 /// last one.
 pub(crate) fn send_out(w: &mut World<'_>, id: BuildingId, arm: Arm) -> bool {
     let arm_of = |w: &World<'_>, id: MovableId| w.s.movables.get(id).and_then(|m| m.kind.arm());
-    let Some((_, t)) = tower(w, id) else { return false };
+    let Some((_, t)) = tower(w.s, id) else { return false };
     let stays = |p: &&Place| **p != Place::Empty && !p.soldier().is_some_and(|s| t.leaving.contains(&s));
     if t.places.iter().filter(stays).count() <= 1 {
         return false;
@@ -445,7 +446,7 @@ pub(crate) fn can_be_hit(b: &Building) -> bool {
 
 /// Somebody hits the door or its defender.
 pub(crate) fn hit(w: &mut World<'_>, id: BuildingId, hit: Hit) {
-    let Some((b, t)) = tower(w, id) else { return };
+    let Some((b, t)) = tower(w.s, id) else { return };
     let (player, door) = (b.player, b.door());
     if player == hit.player {
         return; // the tower was conquered while the arm came down
@@ -473,7 +474,7 @@ pub(crate) fn hit(w: &mut World<'_>, id: BuildingId, hit: Hit) {
 /// The next soldier comes to the door, foot soldiers first. If there is none,
 /// the tower is lost.
 fn next_defender(w: &mut World<'_>, id: BuildingId, hit: Hit) {
-    let Some((b, t)) = tower(w, id) else { return };
+    let Some((b, t)) = tower(w.s, id) else { return };
     let door = b.door();
     let inside = |(i, p): (usize, &Place)| match p {
         Place::Inside(soldier) => Some((garrison(b)[i].class == SoldierClass::Bowman, i, *soldier)),
@@ -532,11 +533,11 @@ fn conquer(w: &mut World<'_>, id: BuildingId, hit: Hit) {
 
 // --- for showing it ---
 
-impl World<'_> {
+impl<'a> Reader<'a> {
     /// The soldiers of a class in a tower and those it wants.
-    pub fn garrison(&self, id: BuildingId, class: SoldierClass) -> Garrison {
+    pub fn garrison(self, id: BuildingId, class: SoldierClass) -> Garrison {
         let mut result = Garrison::default();
-        let Some((b, t)) = tower(self, id) else { return result };
+        let Some((b, t)) = tower(self.s, id) else { return result };
         for (place, _) in t.places.iter().zip(garrison(b)).filter(|(_, g)| g.class == class) {
             result.places += 1;
             match place {
@@ -550,12 +551,12 @@ impl World<'_> {
     }
 
     /// Soldiers of an arm who could come to a tower.
-    pub fn soldiers_near(&self, id: BuildingId, arm: Arm) -> usize {
-        let Some((b, _)) = tower(self, id) else { return 0 };
+    pub fn soldiers_near(self, id: BuildingId, arm: Arm) -> usize {
+        let Some((b, _)) = tower(self.s, id) else { return 0 };
         let door = b.door();
         let is_near = |m: &&crate::movable::Movable| {
             m.player == b.player && m.kind.arm() == Some(arm) && m.pos.distance(door) <= CALL_RADIUS
         };
-        self.s.movables.iter().filter(is_near).filter(|m| soldier::is_free(self, m.id)).count()
+        self.s.movables.iter().filter(is_near).filter(|m| soldier::is_free(self.s, m.id)).count()
     }
 }

@@ -14,6 +14,7 @@ use crate::geo::{Dir, Pos, rings};
 use crate::ground::Standing;
 use crate::kinds::Passage;
 use crate::notify::Notice;
+use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -71,10 +72,10 @@ fn store(w: &mut World<'_>, id: BuildingId, dock: Option<Dock>) {
     }
 }
 
-impl World<'_> {
+impl<'a> Reader<'a> {
     /// Where the dock of a building would be if the player pointed at `p`,
     /// which must be water. `None`: there is no place for it.
-    pub fn dock_site(&self, building: BuildingId, p: Pos) -> Option<Dock> {
+    pub fn dock_site(self, building: BuildingId, p: Pos) -> Option<Dock> {
         let b = self.s.buildings.get(building).filter(|b| b.is_finished())?;
         if !matches!(b.part, Part::Harbor(_) | Part::Dockyard(_)) || !is_sea(self, p) {
             return None;
@@ -86,11 +87,11 @@ impl World<'_> {
     }
 }
 
-fn is_sea(w: &World<'_>, p: Pos) -> bool {
+fn is_sea(w: Reader<'_>, p: Pos) -> bool {
     w.g.inside(p) && w.g.passage(p) == Passage::Sea
 }
 
-fn fits(w: &World<'_>, b: &Building, dock: Dock) -> bool {
+fn fits(w: Reader<'_>, b: &Building, dock: Dock) -> bool {
     let open_shore = !w.g.is_blocked(dock.at) && !w.g.is_protected(dock.at);
     if !open_shore || !belongs_to(w, b, dock) {
         return false;
@@ -104,17 +105,17 @@ fn fits(w: &World<'_>, b: &Building, dock: Dock) -> bool {
 }
 
 /// Land of players of other games is not ours to build on.
-fn is_here(w: &World<'_>, player: u8) -> bool {
+fn is_here(w: Reader<'_>, player: u8) -> bool {
     w.s.players.get(player as usize).is_some_and(|p| p.playing)
 }
 
 /// Whether ships of any dock need this place.
-fn is_ship_place(w: &World<'_>, p: Pos) -> bool {
+fn is_ship_place(w: Reader<'_>, p: Pos) -> bool {
     w.s.buildings.iter().any(|b| b.dock().is_some_and(|d| d.ship_place(b.ship_distance()) == p))
 }
 
 /// Whether the people of the building can walk to the dock.
-fn belongs_to(w: &World<'_>, b: &Building, dock: Dock) -> bool {
+fn belongs_to(w: Reader<'_>, b: &Building, dock: Dock) -> bool {
     let home = w.partition_at(b.door());
     w.partition(home).is_some_and(|h| h.player == Some(b.player)) && w.partition_at(dock.at) == home
 }
@@ -176,7 +177,7 @@ fn swim_ashore(w: &mut World<'_>, id: MovableId) {
 /// A dock is lost with the land it stands on.
 pub(super) fn look_after(w: &mut World<'_>, id: BuildingId) {
     let Some(b) = w.s.buildings.get(id) else { return };
-    let Some(dock) = b.dock().filter(|&d| !belongs_to(w, b, d)) else { return };
+    let Some(dock) = b.dock().filter(|&d| !belongs_to(w.read(), b, d)) else { return };
     let (player, at) = (b.player, dock.at);
     store(w, id, None);
     vanish(w, dock);

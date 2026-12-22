@@ -418,7 +418,7 @@ fn a_stock_keeps_what_it_may() {
     s.apply(0, &Command::SetStock { at: at(45, 68), building: None, good: Good::Gold, accept: false }).unwrap();
     run(&mut s, 60);
     assert_eq!(inside(&mut s, Good::Stone).iter().sum::<u8>(), 3);
-    s.with(|w| assert!(stock::accepts(w, id, Good::Stone) && !stock::accepts(w, id, Good::Gold)));
+    s.with(|w| assert!(stock::accepts(w.read(), id, Good::Stone) && !stock::accepts(w.read(), id, Good::Gold)));
     // goods go on to those who need them
     s.with(|w| w.add_building(0, BuildingKind::Lumberjack, at(60, 72), false).unwrap());
     run(&mut s, 60);
@@ -540,7 +540,7 @@ fn mines_eat_and_dig() {
     s.with(|w| {
         w.take_tiles(0, &(50..90).flat_map(|y| (50..90).map(move |x| at(x, y))).collect::<Vec<_>>());
         let id = w.add_building(0, BuildingKind::CoalMine, at(70, 70), true).unwrap();
-        let before = crate::building::mine::left(w, id);
+        let before = crate::building::mine::left(w.read(), id);
         assert!(before > 10);
         let mut found = 0;
         for i in 0..10 {
@@ -549,7 +549,7 @@ fn mines_eat_and_dig() {
         }
         assert!(!crate::building::mine::eat(w, id), "hungry after ten pieces of work");
         assert!(found > 0);
-        assert_eq!(crate::building::mine::left(w, id), before - found);
+        assert_eq!(crate::building::mine::left(w.read(), id), before - found);
         match &w.s.buildings.get(id).unwrap().part {
             Part::Mine(m) => assert!(m.productivity() > 0),
             part => panic!("{part:?}"),

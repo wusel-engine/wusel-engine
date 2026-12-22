@@ -52,7 +52,7 @@ fn state_mut<'a>(w: &'a mut World<'_>, id: BuildingId) -> Option<&'a mut Piles> 
 fn wanted(w: &World<'_>, id: BuildingId, good: Good) -> i32 {
     match w.s.buildings.get(id).and_then(|b| b.part.trade()) {
         Some(trade) => trade.ordered(good).min(MANY as u32) as i32,
-        None if stock::accepts(w, id, good) => MANY,
+        None if stock::accepts(w.read(), id, good) => MANY,
         None => 0,
     }
 }

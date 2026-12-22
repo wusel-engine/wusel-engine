@@ -286,9 +286,9 @@ fn with_animal(f: impl Fn(&mut World<'_>, crate::arena::BuildingId, u8) + Send +
 }
 
 pub(super) fn pig_farmer() -> Node {
-    let grown_pig = || seq(vec![has_room(Good::Pig), choose_animal(farm::grown_pig)]);
+    let grown_pig = || seq(vec![has_room(Good::Pig), choose_animal(|w, id| farm::grown_pig(w.s, id))]);
     let place_for_a_pig =
-        || seq(vec![has(Good::Crop), has(Good::Water), choose_animal(farm::free_place)]);
+        || seq(vec![has(Good::Crop), has(Good::Water), choose_animal(|w, id| farm::free_place(w.s, id))]);
     let bring_out_a_pig = vec![
         go_to(chosen_place),
         look(NorthEast),

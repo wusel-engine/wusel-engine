@@ -21,6 +21,7 @@ mod theft;
 use crate::arena::{Arena, BuildingId, Id, Key, MovableId, PartitionId, Slots};
 use crate::geo::{Dir, Pos};
 use crate::kinds::{Good, MovableKind, People};
+use crate::read::Reader;
 use crate::state::World;
 pub use borders::{Seen, Tower};
 use goods::{Offer, Queues, Request};
@@ -239,22 +240,24 @@ impl Economy {
     }
 }
 
-impl World<'_> {
-    pub fn partition_at(&self, p: Pos) -> PartitionId {
+impl<'a> Reader<'a> {
+    pub fn partition_at(self, p: Pos) -> PartitionId {
         self.tile(p).map_or(NOBODY, |t| self.s.economy.partition_of(t))
     }
 
-    pub fn partition(&self, id: PartitionId) -> Option<&Partition> {
+    pub fn partition(self, id: PartitionId) -> Option<&'a Partition> {
         self.s.economy.partitions.get(id)
     }
 
+    /// The land at `p` belongs to a player of this game.
+    pub fn owner(self, p: Pos) -> Option<u8> {
+        self.partition(self.partition_at(p))?.player
+    }
+}
+
+impl World<'_> {
     pub(crate) fn partition_mut(&mut self, p: Pos) -> Option<&mut Partition> {
         let id = self.partition_at(p);
         self.s.economy.partitions.get_mut(id)
-    }
-
-    /// The land at `p` belongs to a player of this game.
-    pub fn owner(&self, p: Pos) -> Option<u8> {
-        self.partition(self.partition_at(p))?.player
     }
 }

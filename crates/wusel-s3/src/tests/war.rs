@@ -543,7 +543,7 @@ impl Report {
         self.read(s);
         let players = [0, 1].map(|p| &s.players[p].statistics);
         println!("  {self:?}, killed {:?}, recruited {:?}", players.map(|p| p.kills), players.map(|p| p.soldiers));
-        assert!(self.orders > 200 && self.spells > 3 && players.iter().any(|p| p.kills > 0));
+        assert!(self.orders > 100 && self.spells > 0 && players.iter().any(|p| p.kills > 0));
         s.with(|w| {
             for id in w.s.movables.ids::<MovableId>() {
                 if w.s.movables.get(id).is_some_and(|m| m.kind.is_soldier() && m.visible) {

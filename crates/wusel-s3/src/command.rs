@@ -18,6 +18,7 @@ use crate::movable::mage::send_to_cast;
 use crate::movable::units::{self, Mode};
 use crate::movable::{ferry, specialists, transport};
 use crate::search::Goal;
+use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -113,6 +114,17 @@ pub enum CommandError {
 }
 
 use CommandError as E;
+
+impl<'a> Reader<'a> {
+    /// Whether a place in the work area of a building offers what its worker
+    /// looks for, for showing it to the player.
+    pub fn is_work_place(self, building: BuildingId, goal: Goal, p: Pos) -> bool {
+        self.s.buildings.get(building).is_some_and(|b| {
+            let who = crate::path::Walker { pos: b.door(), player: b.player, own_ground: true, ship: false };
+            self.fits(goal, p, who)
+        })
+    }
+}
 
 impl World<'_> {
     /// Carries out a command, or changes nothing and says why.
@@ -421,14 +433,5 @@ impl World<'_> {
             self.change_kind(id, to);
         }
         Ok(())
-    }
-
-    /// Whether a place in the work area of a building offers what its worker
-    /// looks for, for showing it to the player.
-    pub fn is_work_place(&self, building: BuildingId, goal: Goal, p: Pos) -> bool {
-        self.s.buildings.get(building).is_some_and(|b| {
-            let who = crate::path::Walker { pos: b.door(), player: b.player, own_ground: true, ship: false };
-            self.fits(goal, p, who)
-        })
     }
 }

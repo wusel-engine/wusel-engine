@@ -49,6 +49,7 @@ use crate::magic::Influences;
 use crate::notify::Notice;
 use crate::objects::Effect;
 use crate::path::{Path, Walker};
+use crate::read::Reader;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -211,6 +212,15 @@ pub fn tree_of(kind: MovableKind) -> &'static Node {
 /// saved a game.
 pub fn tree_shapes() -> Vec<u64> {
     MovableKind::ALL.iter().map(|&k| tree_of(k).shape()).collect()
+}
+
+impl<'a> Reader<'a> {
+    pub fn movable_at(self, p: Pos) -> Option<&'a Movable> {
+        match self.g.standing(p) {
+            Standing::Own(id) => self.s.movables.get(id),
+            _ => None,
+        }
+    }
 }
 
 impl World<'_> {
@@ -376,13 +386,6 @@ impl World<'_> {
         m.visible = visible;
         let pos = m.pos;
         if visible { self.appear(id) } else { self.unstand(id, pos) }
-    }
-
-    pub fn movable_at(&self, p: Pos) -> Option<&Movable> {
-        match self.g.standing(p) {
-            Standing::Own(id) => self.s.movables.get(id),
-            _ => None,
-        }
     }
 
     // --- turns ---

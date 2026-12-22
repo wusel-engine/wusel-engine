@@ -12,6 +12,7 @@ use crate::building::Building;
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good};
 use crate::notify::Notice;
+use crate::read::Reader;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -61,9 +62,9 @@ impl Goal {
     }
 }
 
-impl World<'_> {
+impl<'a> Reader<'a> {
     /// The goals of the mission, if this is one.
-    pub fn goals(&self) -> Vec<Goal> {
+    pub fn goals(self) -> Vec<Goal> {
         let Some(goals) = &self.s.goals else { return Vec::new() };
         let is_out = |p: u8| self.s.players.get(p as usize).is_none_or(|p| !p.playing || p.lost);
         let nothing_said = Goals { player: goals.player, ..Goals::default() } == *goals;
@@ -86,17 +87,30 @@ impl World<'_> {
     }
 
     /// Nobody plays there, or they play another game.
-    fn is_absent(&self, player: u8) -> bool {
+    fn is_absent(self, player: u8) -> bool {
         !self.s.players[player as usize].playing
     }
 
     /// Goods that lie on the land of a player and may be fetched by everybody
     /// there. Those on the stacks of workshops are as good as used.
-    pub fn goods_stored(&self, player: u8, good: Good) -> u32 {
+    pub fn goods_stored(self, player: u8, good: Good) -> u32 {
         let offers = self.s.economy.offers.iter().map(|(_, o)| o);
         offers.filter(|o| o.good == good && self.g.owner(o.at) == Some(player)).map(|o| o.amount as u32).sum()
     }
 
+    /// Somebody else has won already.
+    fn is_mission_failed(self) -> bool {
+        self.s.players.iter().any(|p| p.won)
+    }
+
+    /// Whether nothing is left to decide: somebody won, or all have lost.
+    pub fn is_over(self) -> bool {
+        let mut playing = self.s.players.iter().filter(|p| p.playing);
+        self.is_mission_failed() || playing.all(|p| p.lost)
+    }
+}
+
+impl World<'_> {
     pub(crate) fn players_turn(&mut self) {
         self.s.timer.add(Task::Players, PERIOD);
         if self.s.options.players_lose {
@@ -171,7 +185,7 @@ impl World<'_> {
 
     fn check_mission(&mut self, player: u8) {
         let Some(p) = self.s.players.get(player as usize) else { return };
-        if p.won || !p.playing || self.is_mission_failed() {
+        if p.won || !p.playing || self.read().is_mission_failed() {
             return;
         }
         let fell_too_early = |g: &Goal| match *g {
@@ -199,17 +213,6 @@ impl World<'_> {
         } else if goals.iter().all(Goal::is_done) {
             self.end(player);
         }
-    }
-
-    /// Somebody else has won already.
-    fn is_mission_failed(&self) -> bool {
-        self.s.players.iter().any(|p| p.won)
-    }
-
-    /// Whether nothing is left to decide: somebody won, or all have lost.
-    pub fn is_over(&self) -> bool {
-        let mut playing = self.s.players.iter().filter(|p| p.playing);
-        self.is_mission_failed() || playing.all(|p| p.lost)
     }
 }
 

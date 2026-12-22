@@ -27,6 +27,7 @@ use crate::objects::Objects;
 use crate::path::PathFinder;
 use crate::player::{MAX_PLAYERS, Player};
 use crate::rng::Rng;
+use crate::read::Reader;
 use crate::timer::{SLICE, Task, Timer};
 use crate::war::War;
 use serde::{Deserialize, Serialize};
@@ -353,10 +354,35 @@ fn hash_bytes(bytes: &[u8]) -> u64 {
     hasher.finish()
 }
 
+
 /// A state and its land: here are the rules.
 pub struct World<'a> {
     pub s: &'a mut State,
     pub g: &'a mut dyn Ground,
+}
+
+impl<'a> Reader<'a> {
+    /// Number of the tile of a place; `None` outside of the map.
+    pub fn tile(self, p: Pos) -> Option<usize> {
+        let (x, y) = self.g.wrap(p)?.xy();
+        let (width, height) = self.s.size;
+        ((0..width).contains(&x) && (0..height).contains(&y)).then(|| (x + y * width) as usize)
+    }
+
+    /// The place of a tile.
+    pub fn place(self, tile: usize) -> Pos {
+        let width = self.s.size.0;
+        crate::geo::at(tile as i32 % width, tile as i32 / width)
+    }
+
+    pub fn building_at(self, p: Pos) -> Option<BuildingId> {
+        self.s.sites.get(self.tile(p)?).filter(|&&n| n > 0).map(|n| BuildingId(n - 1))
+    }
+
+    /// Movables of a kind.
+    pub fn count_movables(self, player: u8, kind: MovableKind) -> usize {
+        self.s.movables.iter().filter(|m| m.player == player && m.kind == kind).count()
+    }
 }
 
 impl World<'_> {
@@ -374,23 +400,6 @@ impl World<'_> {
                 Task::Arrow(arrow) => self.arrow_lands(arrow),
             }
         }
-    }
-
-    /// Number of the tile of a place; `None` outside of the map.
-    pub fn tile(&self, p: Pos) -> Option<usize> {
-        let (x, y) = self.g.wrap(p)?.xy();
-        let (width, height) = self.s.size;
-        ((0..width).contains(&x) && (0..height).contains(&y)).then(|| (x + y * width) as usize)
-    }
-
-    /// The place of a tile.
-    pub fn place(&self, tile: usize) -> Pos {
-        let width = self.s.size.0;
-        crate::geo::at(tile as i32 % width, tile as i32 / width)
-    }
-
-    pub fn building_at(&self, p: Pos) -> Option<BuildingId> {
-        self.s.sites.get(self.tile(p)?).filter(|&&n| n > 0).map(|n| BuildingId(n - 1))
     }
 
     pub(crate) fn set_building_at(&mut self, p: Pos, building: Option<BuildingId>) {
@@ -414,11 +423,6 @@ impl World<'_> {
             self.restart_trees(&saved);
         }
         self.restore_view();
-    }
-
-    /// Movables of a kind.
-    pub fn count_movables(&self, player: u8, kind: MovableKind) -> usize {
-        self.s.movables.iter().filter(|m| m.player == player && m.kind == kind).count()
     }
 }
 

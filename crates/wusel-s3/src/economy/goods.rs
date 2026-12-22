@@ -14,6 +14,7 @@ use crate::arena::{BuildingId, Key, PartitionId};
 use crate::building::{barrack, piles};
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, Priority, STACK_SIZE};
+use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -111,6 +112,15 @@ impl Queues {
             });
         }
         taken
+    }
+}
+
+impl<'a> Reader<'a> {
+    /// Goods of a kind in the partition that nobody fetches yet.
+    pub fn goods_offered(self, home: PartitionId, good: Good) -> u32 {
+        let e = &self.s.economy;
+        let lists = e.partitions.get(home).into_iter().flat_map(|p| p.offers[good.index()].iter().flatten());
+        lists.filter_map(|&k| e.offers.get(k)).map(|o| (o.amount - o.promised.min(o.amount)) as u32).sum()
     }
 }
 
@@ -250,13 +260,6 @@ impl World<'_> {
             }
         }
         best.map(|b| b.1)
-    }
-
-    /// Goods of a kind in the partition that nobody fetches yet.
-    pub fn goods_offered(&self, home: PartitionId, good: Good) -> u32 {
-        let e = &self.s.economy;
-        let lists = e.partitions.get(home).into_iter().flat_map(|p| p.offers[good.index()].iter().flatten());
-        lists.filter_map(|&k| e.offers.get(k)).map(|o| (o.amount - o.promised.min(o.amount)) as u32).sum()
     }
 
     // --- requests ---

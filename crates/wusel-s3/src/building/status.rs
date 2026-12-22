@@ -7,7 +7,7 @@ use crate::arena::BuildingId;
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, MovableKind, Priority};
 use crate::movable::Job;
-use crate::state::World;
+use crate::read::Reader;
 
 /// Why nobody works in a finished building.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,10 +34,10 @@ pub enum Idle {
     NoPatients,
 }
 
-impl World<'_> {
+impl<'a> Reader<'a> {
     /// Why a finished building with a worker stands still; `None` while it
     /// works, and for buildings nobody works in.
-    pub fn why_idle(&self, id: BuildingId) -> Option<Idle> {
+    pub fn why_idle(self, id: BuildingId) -> Option<Idle> {
         let b = self.s.buildings.get(id).filter(|b| b.is_finished())?;
         let kind = b.data().worker?;
         if b.priority == Priority::Stopped {
@@ -57,7 +57,7 @@ impl World<'_> {
         }
     }
 
-    fn what_is_missing(&self, b: &Building) -> Option<Idle> {
+    fn what_is_missing(self, b: &Building) -> Option<Idle> {
         let data = b.data();
         let missing = |stack: &crate::data::GoodStack| {
             stack.good.filter(|&good| !self.has_good(b.pos.plus(stack.at), good))
@@ -72,7 +72,7 @@ impl World<'_> {
             });
         }
         // a pig that is ready needs only room, no food
-        let is_ready = b.kind != BuildingKind::PigFarm || farm::grown_pig(self, b.id).is_some();
+        let is_ready = b.kind != BuildingKind::PigFarm || farm::grown_pig(self.s, b.id).is_some();
         let full = data.gives.iter().find(|s| full(b.pos.plus(s.at))).and_then(|s| s.good);
         Some(match (full, b.kind) {
             (Some(product), _) if is_ready => Idle::NoRoom(product),

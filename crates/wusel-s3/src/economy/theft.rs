@@ -10,15 +10,18 @@ use super::goods::OfferPriority;
 use crate::arena::Key;
 use crate::geo::Pos;
 use crate::kinds::Good;
+use crate::read::Reader;
 use crate::state::World;
 
-impl World<'_> {
+impl<'a> Reader<'a> {
     /// Whether `player` would steal here. Goods of allies are safe; in
     /// JSettlers only the own ones are.
-    pub fn can_steal(&self, p: Pos, player: u8) -> bool {
+    pub fn can_steal(self, p: Pos, player: u8) -> bool {
         !self.g.owner(p).is_some_and(|owner| self.same_team(owner, player)) && self.stacks_at(p).next().is_some()
     }
+}
 
+impl World<'_> {
     /// Takes one good away from a stack of somebody else.
     pub(crate) fn steal_good(&mut self, p: Pos, player: u8) -> Option<Good> {
         if !self.can_steal(p, player) {

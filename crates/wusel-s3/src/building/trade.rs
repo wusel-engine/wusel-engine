@@ -17,6 +17,7 @@ use crate::geo::{Pos, rings};
 use crate::kinds::{Good, MovableKind, Passage, People, Priority, STACK_SIZE};
 use crate::movable::cargo;
 use crate::path::Walker;
+use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -145,7 +146,7 @@ pub fn ship_load(people: People) -> (usize, u8) {
 }
 
 /// What lies on the stacks of the building.
-pub fn goods_here(w: &World<'_>, b: &Building) -> Vec<(Good, u32)> {
+pub fn goods_here(w: Reader<'_>, b: &Building) -> Vec<(Good, u32)> {
     let mut goods: Vec<(Good, u32)> = Vec::new();
     for (good, amount) in piles::places(b).flat_map(|p| w.stacks_at(p)) {
         match goods.iter_mut().find(|g| g.0 == good) {
@@ -162,7 +163,7 @@ fn traders_needed(w: &World<'_>, b: &Building) -> usize {
         return 0;
     }
     let (stacks, size) = if b.by_sea() { ship_load(b.people) } else { DONKEY_LOAD };
-    let loads: u32 = goods_here(w, b).iter().map(|g| g.1.div_ceil(size as u32)).sum();
+    let loads: u32 = goods_here(w.read(), b).iter().map(|g| g.1.div_ceil(size as u32)).sum();
     (loads as usize).div_ceil(stacks)
 }
 

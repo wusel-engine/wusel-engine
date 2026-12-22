@@ -9,7 +9,7 @@
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, People};
 use crate::magic::Mana;
-use crate::state::World;
+use crate::read::Reader;
 use serde::{Deserialize, Serialize};
 
 /// Most players of a match.
@@ -117,14 +117,14 @@ impl Default for Statistics {
     }
 }
 
-impl World<'_> {
-    pub fn same_team(&self, a: u8, b: u8) -> bool {
+impl<'a> Reader<'a> {
+    pub fn same_team(self, a: u8, b: u8) -> bool {
         let team = |p: u8| self.s.players.get(p as usize).map(|p| p.team);
         a == b || (team(a).is_some() && team(a) == team(b))
     }
 
     /// Finished buildings of a kind.
-    pub fn count_buildings(&self, player: u8, kind: BuildingKind) -> usize {
+    pub fn count_buildings(self, player: u8, kind: BuildingKind) -> usize {
         self.s.buildings.iter().filter(|b| b.player == player && b.kind == kind && b.is_finished()).count()
     }
 }

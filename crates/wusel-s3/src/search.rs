@@ -13,6 +13,7 @@ use crate::kinds::{Landscape, SoldierClass};
 use crate::magic::Influence;
 use crate::movable::Movable;
 use crate::path::{Path, Walker, sine};
+use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -58,13 +59,13 @@ impl Goal {
 /// Tries of a search in an area.
 const TRIES: u32 = 100;
 
-impl World<'_> {
-    fn owns(&self, player: u8, p: Pos) -> bool {
+impl<'a> Reader<'a> {
+    fn owns(self, player: u8, p: Pos) -> bool {
         self.g.owner(p) == Some(player)
     }
 
     /// Whether the place `p` is what `who` is looking for.
-    pub fn fits(&self, goal: Goal, p: Pos, who: Walker) -> bool {
+    pub fn fits(self, goal: Goal, p: Pos, who: Walker) -> bool {
         if !self.g.inside(p) {
             return false;
         }
@@ -86,7 +87,7 @@ impl World<'_> {
             Goal::Shore => {
                 mine(p) && p.neighbours().any(|n| self.g.inside(n) && self.g.landscape(n) == Landscape::Water1)
             }
-            Goal::FreePlace => !who.is_blocked(&*self.g, p) && self.g.standing(p) == Standing::Nobody,
+            Goal::FreePlace => !who.is_blocked(self.g, p) && self.g.standing(p) == Standing::Nobody,
             Goal::OpenPlace => {
                 !self.g.is_protected(p)
                     && !self.g.is_blocked(p)
@@ -107,7 +108,9 @@ impl World<'_> {
             Goal::ForeignGood => self.can_steal(p, who.player),
         }
     }
+}
 
+impl World<'_> {
     /// Does what the worker came for: plants, cuts, puts a sign.
     pub(crate) fn fulfil(&mut self, goal: Goal, p: Pos, who: Walker) -> bool {
         if !self.fits(goal, p, who) {

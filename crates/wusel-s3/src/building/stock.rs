@@ -13,7 +13,8 @@ use crate::arena::BuildingId;
 use crate::economy::goods::OfferPriority;
 use crate::geo::Pos;
 use crate::kinds::Good;
-use crate::state::World;
+use crate::read::Reader;
+use crate::state::{State, World};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,8 +31,8 @@ impl Default for Stock {
     }
 }
 
-fn state<'a>(w: &'a World<'_>, id: BuildingId) -> Option<(&'a Building, &'a Stock)> {
-    let b = w.s.buildings.get(id)?;
+fn state<'a>(s: &'a State, id: BuildingId) -> Option<(&'a Building, &'a Stock)> {
+    let b = s.buildings.get(id)?;
     match &b.part {
         Part::Stock(stock) => Some((b, stock)),
         _ => None,
@@ -46,8 +47,8 @@ fn state_mut<'a>(w: &'a mut World<'_>, id: BuildingId) -> Option<&'a mut Stock> 
 }
 
 /// Whether the stock takes the good.
-pub fn accepts(w: &World<'_>, id: BuildingId, good: Good) -> bool {
-    let Some((b, stock)) = state(w, id) else { return false };
+pub fn accepts(w: Reader<'_>, id: BuildingId, good: Good) -> bool {
+    let Some((b, stock)) = state(w.s, id) else { return false };
     let own = stock.accepts.get(good.index()).copied().flatten();
     own.unwrap_or_else(|| {
         let home = w.partition(w.partition_at(b.pos));
@@ -64,15 +65,15 @@ pub(super) fn open(w: &mut World<'_>, id: BuildingId) {
 
 /// A good arrived: it is offered to those who need it more.
 pub(super) fn received(w: &mut World<'_>, id: BuildingId, at: Pos, good: Good) {
-    let priority = if accepts(w, id, good) { OfferPriority::Low } else { OfferPriority::Normal };
+    let priority = if accepts(w.read(), id, good) { OfferPriority::Low } else { OfferPriority::Normal };
     w.offer(at, good, priority);
 }
 
 /// After a change of the settings: goods the stock does not want any more may
 /// go to other stocks.
 pub(crate) fn update_offers(w: &mut World<'_>, id: BuildingId, good: Good) {
-    let priority = if accepts(w, id, good) { OfferPriority::Low } else { OfferPriority::Normal };
-    let Some((b, _)) = state(w, id) else { return };
+    let priority = if accepts(w.read(), id, good) { OfferPriority::Low } else { OfferPriority::Normal };
+    let Some((b, _)) = state(w.s, id) else { return };
     let places: Vec<Pos> = b.data().wants.iter().map(|s| b.pos.plus(s.at)).collect();
     for at in places {
         w.set_offer_priority(at, good, priority);
@@ -82,7 +83,7 @@ pub(crate) fn update_offers(w: &mut World<'_>, id: BuildingId, good: Good) {
 /// `accept` for this stock only. When that is the same as for the whole
 /// partition, it follows the partition again.
 pub(crate) fn set_accepted(w: &mut World<'_>, id: BuildingId, good: Good, accept: bool) -> bool {
-    let Some((b, _)) = state(w, id) else { return false };
+    let Some((b, _)) = state(w.s, id) else { return false };
     let home = w.partition(w.partition_at(b.pos));
     let usual = home.and_then(|p| p.settings.stock.get(good.index()).copied());
     let own = (usual != Some(accept)).then_some(accept);

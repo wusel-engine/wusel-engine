@@ -19,7 +19,7 @@ use crate::ground::Standing;
 use crate::kinds::{Action, Arm};
 use crate::magic::Influence;
 use crate::path::Path;
-use crate::state::World;
+use crate::state::{State, World};
 use crate::war::{Hit, Look, SIGHT, TOWER_SIGHT, Target};
 use serde::{Deserialize, Serialize};
 
@@ -206,7 +206,7 @@ fn go_into_tower() -> Guard {
 
 /// Asks a soldier to come into a tower; false if it cannot.
 pub(crate) fn call(w: &mut World<'_>, id: MovableId, tower: BuildingId) -> bool {
-    if !is_free(w, id) {
+    if !is_free(w.s, id) {
         return false;
     }
     units::forget_orders(w, id);
@@ -216,10 +216,10 @@ pub(crate) fn call(w: &mut World<'_>, id: MovableId, tower: BuildingId) -> bool 
 }
 
 /// Whether towers may call this soldier.
-pub(crate) fn is_free(w: &World<'_>, id: MovableId) -> bool {
-    w.s.movables.get(id).is_some_and(|m| {
+pub(crate) fn is_free(s: &State, id: MovableId) -> bool {
+    s.movables.get(id).is_some_and(|m| {
         let is_free = matches!(&m.job, Job::Unit(u) if u.soldier.duty == Duty::Free);
-        is_free && m.kind.is_soldier() && m.visible && !m.influences.has(Influence::Frozen, w.s.now)
+        is_free && m.kind.is_soldier() && m.visible && !m.influences.has(Influence::Frozen, s.now)
     })
 }
 

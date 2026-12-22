@@ -11,7 +11,8 @@ use crate::geo::{Dir, Pos, rings};
 use crate::ground::{Crop, Standing};
 use crate::kinds::{BuildingKind, MovableKind, People, Resource};
 use crate::search::Goal;
-use crate::state::{State, World};
+use crate::read::Reader;
+use crate::state::State;
 
 /// How far from the start to build. Pioneers go so far, too.
 const FARTHEST: i32 = 34;
@@ -32,7 +33,7 @@ pub const FIRST: [BuildingKind; 6] = [
 /// that found no room.
 pub fn play(state: &mut State, player: u8, list: &[BuildingKind]) -> Vec<Option<Pos>> {
     let order = |&kind: &BuildingKind| {
-        let at = state.with(|w| best_site(w, player, kind)).flatten()?;
+        let at = state.with(|w| best_site(w.read(), player, kind)).flatten()?;
         state.apply(player, &Command::Build { kind, at }).ok()?;
         Some(at)
     };
@@ -128,13 +129,13 @@ impl Settlement {
 }
 
 /// What a mine at `p` would find.
-fn resources_below(w: &World<'_>, data: &crate::data::BuildingData, resource: Resource, p: Pos) -> u32 {
+fn resources_below(w: Reader<'_>, data: &crate::data::BuildingData, resource: Resource, p: Pos) -> u32 {
     data.blocked_at(p).map(|q| w.g.resource(q)).filter(|r| r.0 == resource).map(|r| r.1 as u32).sum()
 }
 
 /// A place close to the start, with little to dig, and with trees or stones
 /// around if they are needed.
-pub fn best_site(w: &World<'_>, player: u8, kind: BuildingKind) -> Option<Pos> {
+pub fn best_site(w: Reader<'_>, player: u8, kind: BuildingKind) -> Option<Pos> {
     let start = w.s.players.get(player as usize)?.start;
     let data = crate::data::building(w.s.players[player as usize].people, kind)?;
     let goal = match kind {

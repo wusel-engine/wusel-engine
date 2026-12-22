@@ -22,6 +22,7 @@ use crate::movable::route::Route;
 use crate::movable::{Movable, cargo, soldier, units};
 use crate::notify::Notice;
 use crate::objects::Effect;
+use crate::read::Reader;
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -123,13 +124,52 @@ fn log2_of_hundredths(n: u32) -> i32 {
     result
 }
 
-impl World<'_> {
-    // --- seeing ---
-
+impl<'a> Reader<'a> {
     /// Whether this is somebody soldiers attack.
-    pub fn is_target(&self, m: &Movable) -> bool {
+    pub fn is_target(self, m: &Movable) -> bool {
         m.visible && m.is_attackable()
     }
+
+    /// How strong the soldiers of a player are, in thousandths: the more gold
+    /// lies on the player's land, the stronger they are abroad. For the
+    /// Egyptians gold is worth half, but gems count twice.
+    pub fn combat_strength(self, player: u8, on_own_land: bool) -> i32 {
+        /// By number of players, in hundredths.
+        const START: [u32; 20] =
+            [2900, 2200, 1400, 1025, 800, 600, 500, 470, 420, 380, 330, 310, 290, 270, 260, 240, 230, 220, 210, 200];
+        let players = self.s.players.iter().filter(|p| p.playing).count().clamp(1, START.len());
+        let people = self.s.players.get(player as usize).map_or(People::Roman, |p| p.people);
+        let gold = self.goods_stored(player, Good::Gold);
+        let moral = if people == People::Egyptian { gold / 2 + 2 * self.goods_stored(player, Good::Gems) } else { gold };
+        // log2(moral + start) / 9
+        let sum = moral.min(1_000_000) * 100 + START[players - 1];
+        let abroad = log2_of_hundredths(sum) * 1000 / (9 * 4096);
+        if on_own_land { abroad.max(HOME_STRENGTH) } else { abroad }
+    }
+
+    /// The strength of one hit of a soldier here and now, in [`HEALTH_UNIT`]s.
+    pub fn hit_strength(self, m: &Movable) -> i32 {
+        let now = self.s.now;
+        let owner = self.g.owner(m.pos);
+        let friendly = owner.is_some_and(|o| self.same_team(o, m.player));
+        let mut strength = m.kind.strength() * self.combat_strength(m.player, owner == Some(m.player));
+        // both work only away from the land of friends: one protects the land
+        // of those who cast it, the other makes up for being far from home
+        if !friendly && m.influences.has(Influence::Defeatism, now) {
+            strength /= 2;
+        }
+        if !friendly && m.influences.has(Influence::Morale, now) {
+            strength *= 2;
+        }
+        if m.influences.has(Influence::Motivated, now) {
+            strength = strength * 133 / 100;
+        }
+        strength
+    }
+}
+
+impl World<'_> {
+    // --- seeing ---
 
     fn enemy_at(&self, p: Pos, player: u8) -> Option<&Movable> {
         self.movable_at(p).filter(|m| self.is_target(m) && !self.same_team(m.player, player))
@@ -205,50 +245,6 @@ impl World<'_> {
     }
 
     // --- strength ---
-
-    /// How strong the soldiers of a player are, in thousandths: the more gold
-    /// lies on the player's land, the stronger they are abroad. For the
-    /// Egyptians gold is worth half, but gems count twice.
-    pub fn combat_strength(&self, player: u8, on_own_land: bool) -> i32 {
-        /// By number of players, in hundredths.
-        const START: [u32; 20] =
-            [2900, 2200, 1400, 1025, 800, 600, 500, 470, 420, 380, 330, 310, 290, 270, 260, 240, 230, 220, 210, 200];
-        let players = self.s.players.iter().filter(|p| p.playing).count().clamp(1, START.len());
-        let people = self.s.players.get(player as usize).map_or(People::Roman, |p| p.people);
-        let gold = self.goods_of(player, Good::Gold);
-        let moral = if people == People::Egyptian { gold / 2 + 2 * self.goods_of(player, Good::Gems) } else { gold };
-        // log2(moral + start) / 9
-        let sum = moral.min(1_000_000) * 100 + START[players - 1];
-        let abroad = log2_of_hundredths(sum) * 1000 / (9 * 4096);
-        if on_own_land { abroad.max(HOME_STRENGTH) } else { abroad }
-    }
-
-    /// Goods of a kind lying on the land of a player for everybody to fetch.
-    fn goods_of(&self, player: u8, good: Good) -> u32 {
-        let mine = |home| self.partition(home).is_some_and(|p| p.player == Some(player));
-        let offers = self.s.economy.offers.iter().map(|(_, o)| o).filter(|o| o.good == good);
-        offers.filter(|o| mine(self.partition_at(o.at))).map(|o| o.amount as u32).sum()
-    }
-
-    /// The strength of one hit of a soldier here and now, in [`HEALTH_UNIT`]s.
-    pub fn hit_strength(&self, m: &Movable) -> i32 {
-        let now = self.s.now;
-        let owner = self.g.owner(m.pos);
-        let friendly = owner.is_some_and(|o| self.same_team(o, m.player));
-        let mut strength = m.kind.strength() * self.combat_strength(m.player, owner == Some(m.player));
-        // both work only away from the land of friends: one protects the land
-        // of those who cast it, the other makes up for being far from home
-        if !friendly && m.influences.has(Influence::Defeatism, now) {
-            strength /= 2;
-        }
-        if !friendly && m.influences.has(Influence::Morale, now) {
-            strength *= 2;
-        }
-        if m.influences.has(Influence::Motivated, now) {
-            strength = strength * 133 / 100;
-        }
-        strength
-    }
 
     // --- hits ---
 
