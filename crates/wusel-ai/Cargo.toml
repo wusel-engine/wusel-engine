@@ -1,0 +1,9 @@
+[package]
+name = "wusel-ai"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "What computer players have in common: ratings of places, searches, roads, a job list, a time budget"
+
+[dependencies]
+wusel-s2 = { path = "../wusel-s2" }

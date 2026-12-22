@@ -16,6 +16,8 @@ game from the player's own installation.
 | `crates/wusel-formats-wl` | Reads the data files of Widelands (tribes, world, add-ons, maps, pictures) with an evaluator for the part of Lua they use. The tests that need the original files take them from `WUSEL_DATA_WL` (its `data` folder). `wl-inspect` shows what is in them |
 | `crates/wusel-game` | The simulation: deterministic, no rendering |
 | `crates/wusel-s2` | The rules of Settlers II, ported from Return to the Roots: one serializable `State`, stepped by game frames. `s2-sim` runs maps without a window |
+| `crates/wusel-ai` | Tools for computer players: resource maps, site search, road planning, jobs, a budget per tick, and for Settlers II a `View` of the match that knows what the player may see |
+| `crates/wusel-ai-s2` | Computer players for Settlers II. `aijh` is the one of Return to the Roots. `cargo run --release -p wusel-ai-s2 --example arena` plays matches and tournaments without a window |
 | `crates/wusel-s3` | The rules of Settlers III, ported from JSettlers, in the same way: one `State`, stepped every 25 ms. `s3-sim` runs maps without a window |
 | `crates/wusel-script` | The map scripts' Lua dialect |
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |

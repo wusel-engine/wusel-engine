@@ -4335,6 +4335,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
+name = "wusel-ai"
+version = "0.3.0"
+dependencies = [
+ "wusel-s2",
+]
+
+[[package]]
+name = "wusel-ai-s2"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "serde",
+ "wusel-ai",
+ "wusel-match",
+ "wusel-s2",
+]
+
+[[package]]
 name = "wusel-catalog"
 version = "0.3.0"
 dependencies = [
