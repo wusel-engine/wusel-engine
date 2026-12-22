@@ -16,3 +16,5 @@ serde = { version = "1.0.229", features = ["derive"] }
 
 [dev-dependencies]
 env_logger.workspace = true
+wusel-s2 = { path = "../wusel-s2" }
+wusel-s3 = { path = "../wusel-s3" }

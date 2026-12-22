@@ -62,7 +62,8 @@ their header. The data files themselves are not part of this repository.
 
 `crates/wusel-formats-s3` (readers for the Settlers III files, the tables of what is where
 in them and `data/movables*.txt`) and `crates/wusel-view-s3` (`grid.rs`, `minimap.rs`, `s3look.rs`,
-`things.rs`, `ground.wgsl`, `data/building-places.txt`) are largely ported from JSettlers,
+`things.rs`, `ground.wgsl`, `data/building-places.txt`) and `crates/wusel-s3` (the rules, with
+`data/buildings-*.txt`) are largely ported from JSettlers,
 https://github.com/paulwedeck/settlers-remake (commit 6ad8c4230a4a). Ported files say so
 in their header.
 

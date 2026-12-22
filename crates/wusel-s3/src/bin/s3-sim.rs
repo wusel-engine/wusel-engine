@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Runs a map of The Settlers III without a window.
+//!
+//! ```text
+//! s3-sim MAP [--ticks N] [--seed N] [--opening] [--every N]
+//! ```
+//!
+//! A tick has 25 ms. `--opening` lets every player build the first houses,
+//! `--every` prints a line and a hash every N ticks, for comparing two runs.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::time::Instant;
+use wusel_formats_s3::map::MapFile;
+use wusel_s3::kinds::Good;
+use wusel_s3::load::{Setup, start};
+use wusel_s3::opening;
+use wusel_s3::state::State;
+use wusel_s3::timer::SLICE;
+
+struct Arguments {
+    map: PathBuf,
+    ticks: u32,
+    seed: u64,
+    opening: bool,
+    every: Option<u32>,
+}
+
+fn arguments() -> Result<Arguments, String> {
+    let mut result = Arguments { map: PathBuf::new(), ticks: 2400, seed: 1, opening: false, every: None };
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let mut number = || -> Result<u64, String> {
+            let value = args.next().ok_or(format!("{arg} needs a number"))?;
+            value.parse().map_err(|_| format!("{value} is not a number"))
+        };
+        match arg.as_str() {
+            "--ticks" => result.ticks = number()?.min(u32::MAX as u64 / SLICE as u64) as u32,
+            "--seed" => result.seed = number()?,
+            "--every" => result.every = Some(number()?.clamp(1, u32::MAX as u64) as u32),
+            "--opening" => result.opening = true,
+            _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
+            _ => result.map = arg.into(),
+        }
+    }
+    if result.map.as_os_str().is_empty() {
+        return Err("usage: s3-sim MAP [--ticks N] [--seed N] [--opening] [--every N]".into());
+    }
+    Ok(result)
+}
+
+fn run(args: Arguments) -> Result<(), String> {
+    let map = MapFile::open(&args.map).map_err(|e| e.to_string())?;
+    let mut setup = Setup::of_map(&map).map_err(|e| e.to_string())?;
+    setup.seed = args.seed;
+    let before = Instant::now();
+    let (mut state, left_out) = start(&map, &setup).map_err(|e| e.to_string())?;
+    let (width, height) = state.size();
+    println!("{width}×{height}, {} players, loaded in {:?}", state.players.len(), before.elapsed());
+    if !left_out.is_empty() {
+        let mut kinds: BTreeMap<_, usize> = BTreeMap::new();
+        for (name, _) in &left_out {
+            *kinds.entry(*name).or_default() += 1;
+        }
+        println!("no room for: {kinds:?}");
+    }
+    if args.opening {
+        for player in 0..state.players.len() as u8 {
+            let places = opening::play(&mut state, player, &opening::FIRST);
+            println!("player {player} builds {} of {}", places.iter().flatten().count(), places.len());
+        }
+    }
+    let before = Instant::now();
+    let mut slowest = (0, before.elapsed());
+    for tick in 1..=args.ticks {
+        let begin = Instant::now();
+        state.step();
+        slowest = slowest.max((begin.elapsed().as_micros() as u64, before.elapsed()));
+        if args.every.is_some_and(|n| tick % n == 0) {
+            println!("{tick:>7} {:016x} {} movables", state.quick_hash(), state.movables.len());
+        }
+    }
+    let time = before.elapsed().as_secs_f64();
+    let game = args.ticks as f64 * SLICE as f64 / 1000.0;
+    summary(&mut state);
+    println!("hash {:016x}", state.hash());
+    println!("{game:.0} s of the game in {time:.2} s: {:.0} times as fast", game / time.max(1e-9));
+    println!("slowest tick: {:.1} ms", slowest.0 as f64 / 1000.0);
+    Ok(())
+}
+
+fn summary(state: &mut State) {
+    for player in 0..state.players.len() as u8 {
+        let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+        for m in state.movables.iter().filter(|m| m.player == player) {
+            *kinds.entry(m.kind.name()).or_default() += 1;
+        }
+        let own = || state.buildings.iter().filter(|b| b.player == player);
+        let (finished, all) = (own().filter(|b| b.is_finished()).count(), own().count());
+        let p = &state.players[player as usize];
+        println!("player {player}, {}: {finished} of {all} buildings finished", p.people.name());
+        println!("  {kinds:?}");
+        let made: Vec<String> = Good::ALL
+            .iter()
+            .zip(&p.statistics.produced)
+            .filter(|(_, n)| **n > 0)
+            .map(|(g, n)| format!("{n} {}", g.name()))
+            .collect();
+        println!("  made: {}", if made.is_empty() { "nothing".into() } else { made.join(", ") });
+    }
+}
+
+fn main() -> ExitCode {
+    match arguments().and_then(run) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}

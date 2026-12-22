@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The maps of the original game. `WUSEL_DATA_S2` names the folder of the game; without it
-//! these tests do nothing.
+//! The maps of the original game. `WUSEL_DATA_S2` names the folder of the game, or several
+//! as in `PATH`; without it these tests do nothing.
 
 use std::path::{Path, PathBuf};
 use wusel_formats_s2::Map;
@@ -15,12 +15,12 @@ use wusel_s2::object::{Blocking, Kind};
 use wusel_s2::opening::{Economy, build_near_headquarters};
 use wusel_s2::settings::{Control, Exploration, PlayerSetup, Settings};
 
-fn root() -> Option<PathBuf> {
-    let root = std::env::var_os("WUSEL_DATA_S2").map(PathBuf::from);
-    if root.is_none() {
+fn roots() -> Vec<PathBuf> {
+    let Some(var) = std::env::var_os("WUSEL_DATA_S2") else {
         eprintln!("skipped: WUSEL_DATA_S2 is not set");
-    }
-    root
+        return Vec::new();
+    };
+    std::env::split_paths(&var).collect()
 }
 
 fn find_maps(folder: &Path, found: &mut Vec<PathBuf>) {
@@ -28,21 +28,28 @@ fn find_maps(folder: &Path, found: &mut Vec<PathBuf>) {
     for path in entries.flatten().map(|e| e.path()) {
         let map = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("swd") || e.eq_ignore_ascii_case("wld"));
         if path.is_dir() {
-            find_maps(&path, found);
+            // one edition has a damaged map between the texts, where the game never looks
+            if !path.ends_with("DATA/TXT") {
+                find_maps(&path, found);
+            }
         } else if map {
             found.push(path);
         }
     }
 }
 
-/// All maps that can be read; every `of`th from `part` on, so that tests can share the work.
+/// All different maps; every `of`th from `part` on, so that tests can share the work.
 fn maps(part: usize, of: usize) -> Vec<(String, Map)> {
     let mut found = Vec::new();
-    if let Some(root) = root() {
+    for root in roots() {
+        let before = found.len();
         find_maps(&root, &mut found);
-        assert!(!found.is_empty(), "no maps in {root:?}");
+        assert!(found.len() > before, "no maps in {root:?}");
+        found[before..].sort();
     }
-    found.sort();
+    // the editions share most of them
+    let mut known = std::collections::BTreeSet::new();
+    found.retain(|path| known.insert(std::fs::read(path).expect("a map of the game")));
     let share = found.into_iter().skip(part).step_by(of);
     share.map(|path| (path.display().to_string(), Map::open(&path).expect("a map of the game"))).collect()
 }
@@ -161,7 +168,7 @@ fn quality_is_the_same_as_in_the_original() {
 /// roads, and two runs are the same to the last bit.
 #[test]
 fn an_opening_runs_twice_the_same() {
-    let Some(root) = root() else { return };
+    let Some(root) = roots().into_iter().next() else { return };
     let map = Map::open(&wusel_formats_s2::resolve(&root, "DATA/MAPS/MISS200.WLD")).unwrap();
     let order = [
         BuildingType::Woodcutter,

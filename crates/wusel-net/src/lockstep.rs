@@ -285,7 +285,7 @@ impl<T: Transport> Host<T> {
         let old = roster.host_identity.as_ref().and_then(|id| h.seats.get(id)).cloned();
         for p in distinct(&old.unwrap_or_else(|| vec![roster.host])) {
             if !h.players.contains(&p) && !roster.members.iter().any(|m| m.1 == p) {
-                h.pending.push((0, h.game.ai_order(p, 2)));
+                h.pending.extend(h.game.ai_order(p, 2).map(|o| (0, o)));
                 if roster.host_identity.is_none() {
                     h.free_slots.push(p);
                 }
@@ -566,7 +566,7 @@ impl<T: Transport> Host<T> {
             for p in distinct(&mine) {
                 if self.occupants(p) == 0 {
                     // the computer played for them meanwhile
-                    self.pending.push((0, self.game.ai_order(p, 0)));
+                    self.pending.extend(self.game.ai_order(p, 0).map(|o| (0, o)));
                 } else if !self.archon {
                     mine.iter_mut().filter(|q| **q == p).for_each(|q| *q = 0);
                 }
@@ -580,7 +580,7 @@ impl<T: Transport> Host<T> {
         let p = match self.free_slots.pop() {
             // a free seat the computer may have played until now
             Some(p) => {
-                self.pending.push((0, self.game.ai_order(p, 0)));
+                self.pending.extend(self.game.ai_order(p, 0).map(|o| (0, o)));
                 p
             }
             // archon mode: join the seat with the fewest players
@@ -644,7 +644,7 @@ impl<T: Transport> Host<T> {
                             self.free_slots.push(p);
                         }
                         log::info!("player {p} left; the computer plays for them");
-                        self.pending.push((0, self.game.ai_order(p, 2)));
+                        self.pending.extend(self.game.ai_order(p, 2).map(|o| (0, o)));
                     }
                     self.broadcast_roster();
                 }

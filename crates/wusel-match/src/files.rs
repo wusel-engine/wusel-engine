@@ -1,6 +1,8 @@
 //! Where the files of every game are: `WUSEL_DATA` (Settlers IV) and
 //! `WUSEL_DATA_S1` … `_S3`, a folder the player chose, else the places where
 //! Ubisoft Connect and GOG install, on Windows or inside Wine and Proton.
+//! Of a game that is there several times (say, as History Edition and from
+//! GOG) the first copy is used, or the one that was [`choose`]n.
 
 use crate::GameId;
 use std::collections::BTreeMap;
@@ -73,10 +75,13 @@ struct Search {
     /// Folders the player chose, or the platform knows about.
     given: Vec<PathBuf>,
     /// What the search found; `None` before it ran.
-    found: Option<BTreeMap<GameId, PathBuf>>,
+    found: Option<Found>,
+    chosen: BTreeMap<GameId, PathBuf>,
 }
 
-static SEARCH: Mutex<Search> = Mutex::new(Search { given: Vec::new(), found: None });
+type Found = BTreeMap<GameId, Vec<PathBuf>>;
+
+static SEARCH: Mutex<Search> = Mutex::new(Search { given: Vec::new(), found: None, chosen: BTreeMap::new() });
 
 /// Look in these folders (and the folders in them) first.
 pub fn add_folders(folders: impl IntoIterator<Item = PathBuf>) {
@@ -88,12 +93,27 @@ pub fn add_folders(folders: impl IntoIterator<Item = PathBuf>) {
 /// The folder of `game`, if it is installed. The first call searches, which
 /// can take a moment on a slow disk.
 pub fn folder(game: GameId) -> Option<PathBuf> {
+    folders(game).into_iter().next()
+}
+
+/// All copies of `game`, the one in use first.
+pub fn folders(game: GameId) -> Vec<PathBuf> {
     let mut s = SEARCH.lock().unwrap();
     if s.found.is_none() {
         let found = search(&s.given);
         s.found = Some(found);
     }
-    s.found.as_ref().and_then(|f| f.get(&game).cloned())
+    let mut list = s.found.as_ref().and_then(|f| f.get(&game).cloned()).unwrap_or_default();
+    if let Some(p) = s.chosen.get(&game).filter(|p| list.contains(p) || game.is_in(p)) {
+        list.retain(|q| q != p);
+        list.insert(0, p.clone());
+    }
+    list
+}
+
+/// Use this copy of `game` from now on, if the game is really in it.
+pub fn choose(game: GameId, folder: PathBuf) {
+    SEARCH.lock().unwrap().chosen.insert(game, folder);
 }
 
 /// All games found.
@@ -106,15 +126,23 @@ pub fn forget() {
     SEARCH.lock().unwrap().found = None;
 }
 
-fn search(given: &[PathBuf]) -> BTreeMap<GameId, PathBuf> {
-    let mut found = BTreeMap::new();
+fn add(found: &mut Found, game: GameId, folder: PathBuf) {
+    let list = found.entry(game).or_default();
+    if !list.contains(&folder) {
+        list.push(folder);
+    }
+}
+
+fn search(given: &[PathBuf]) -> Found {
+    let mut found = Found::new();
     for game in GameId::ALL {
         let Some(list) = std::env::var_os(game.variable()).filter(|v| !v.is_empty()) else { continue };
-        match std::env::split_paths(&list).find(|p| game.is_in(p)) {
-            Some(p) => {
-                found.insert(game, p);
+        for p in std::env::split_paths(&list) {
+            if game.is_in(&p) {
+                add(&mut found, game, p);
+            } else {
+                log::warn!("{}: {} is not in {}", game.variable(), game.title(), p.display());
             }
-            None => log::warn!("{}: {} is not in {}", game.variable(), game.title(), list.display()),
         }
     }
     for folder in given {
@@ -122,50 +150,57 @@ fn search(given: &[PathBuf]) -> BTreeMap<GameId, PathBuf> {
     }
     for game in GameId::ALL {
         if let Some(p) = install::ubisoft_folder(game.ubisoft_id()).filter(|p| game.is_in(p)) {
-            found.entry(game).or_insert(p);
+            add(&mut found, game, p);
         }
     }
     // Settlers IV has its own search, which also unpacks the Gold Edition
     if !found.contains_key(&GameId::S4)
         && let Some(p) = install::find()
     {
-        found.insert(GameId::S4, p);
+        add(&mut found, GameId::S4, p);
     }
     // the others often lie next to it
-    if let Some(next_to) = found.get(&GameId::S4).and_then(|p| p.parent()).map(Path::to_path_buf) {
+    if let Some(next_to) = found.get(&GameId::S4).and_then(|l| l.first()?.parent()).map(Path::to_path_buf) {
         look_in(&next_to, &mut found);
     }
-    if found.len() < GameId::ALL.len() {
-        const PLACES: [&str; 5] = [
-            "Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games",
-            "Program Files/Ubisoft/Ubisoft Game Launcher/games",
-            "GOG Games",
-            "GOG",
-            "Program Files (x86)/GOG Galaxy/Games",
-        ];
-        for drive in install::drives() {
-            for place in PLACES {
-                look_in(&drive.join(place), &mut found);
-            }
+    const PLACES: [&str; 5] = [
+        "Program Files (x86)/Ubisoft/Ubisoft Game Launcher/games",
+        "Program Files/Ubisoft/Ubisoft Game Launcher/games",
+        "GOG Games",
+        "GOG",
+        "Program Files (x86)/GOG Galaxy/Games",
+    ];
+    for drive in install::drives() {
+        for place in PLACES {
+            look_in(&drive.join(place), &mut found);
         }
     }
-    for (game, p) in &found {
-        log::info!("{}: {}", game.title(), p.display());
+    // Linux launchers and unpacked installers
+    if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+        for place in ["GOG Games", "Games", "Games/Heroic"] {
+            look_in(&home.join(place), &mut found);
+        }
+    }
+    for (game, list) in &found {
+        for p in list {
+            log::info!("{}: {}", game.title(), p.display());
+        }
     }
     found
 }
 
 /// Games in `folder` itself or in the folders directly in it.
-fn look_in(folder: &Path, found: &mut BTreeMap<GameId, PathBuf>) {
+fn look_in(folder: &Path, found: &mut Found) {
     let mut folders: Vec<PathBuf> =
         std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
     folders.sort();
     folders.insert(0, folder.to_path_buf());
-    for game in GameId::ALL {
-        if !found.contains_key(&game)
-            && let Some(p) = folders.iter().find(|p| game.is_in(p))
-        {
-            found.insert(game, p.clone());
+    for p in &folders {
+        // Settlers IV has its own search (its Gold Edition has to be unpacked)
+        for game in GameId::ALL {
+            if (game != GameId::S4 || !found.contains_key(&game)) && game.is_in(p) {
+                add(found, game, p.clone());
+            }
         }
     }
 }
@@ -180,15 +215,20 @@ mod tests {
     fn games_are_recognised() {
         let dir = std::env::temp_dir().join(format!("wusel-games-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        for f in ["one/loca/SPAE.PA", "two/data/map_0_z.lst", "two/GFX/PALETTE/x", "three/Gfx/Siedler3_00.dat", "three/Map/x", "four/Gfx/2.gfx", "four/Map/x", "none/x"] {
+        for f in ["one/loca/SPAE.PA", "two/data/map_0_z.lst", "two/GFX/PALETTE/x", "three/Gfx/Siedler3_00.dat", "three/Map/x", "four/Gfx/2.gfx", "four/Map/x", "none/x", "second/DATA/MAP_0_Z.LST", "second/GFX/PALETTE/x"] {
             let p = dir.join(f);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();
             std::fs::write(p, b"").unwrap();
         }
-        let mut found = BTreeMap::new();
+        let mut found = Found::new();
         look_in(&dir, &mut found);
-        let names: Vec<_> = found.iter().map(|(g, p)| (*g, p.file_name().unwrap().to_str().unwrap())).collect();
-        assert_eq!(names, [(GameId::S4, "four"), (GameId::S1, "one"), (GameId::S2, "two"), (GameId::S3, "three")]);
+        look_in(&dir, &mut found);
+        let names: Vec<_> = found
+            .iter()
+            .flat_map(|(g, l)| l.iter().map(|p| (*g, p.file_name().unwrap().to_str().unwrap())))
+            .collect();
+        let s2 = [(GameId::S2, "second"), (GameId::S2, "two")];
+        assert_eq!(names, [[(GameId::S4, "four"), (GameId::S1, "one")], s2, [(GameId::S3, "three"); 2]].concat()[..5]);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

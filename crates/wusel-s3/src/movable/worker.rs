@@ -1,0 +1,260 @@
+// Copyright (c) 2015 - 2018
+//
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+
+//! What all workers of buildings have in common: they get a building from the
+//! partition, live in it and repeat their work. The work itself is in
+//! [`super::trades`].
+
+use super::common::*;
+use super::tree::*;
+use super::{Job, me, me_mut};
+use crate::arena::{BuildingId, MovableId};
+use crate::building::Building;
+use crate::data::Stand;
+use crate::geo::{Dir, Pos};
+use crate::kinds::{Good, Priority};
+use crate::notify::Notice;
+use crate::search::Goal;
+use crate::state::World;
+use serde::{Deserialize, Serialize};
+
+/// After so many vain searches in a row a building reports that there is no
+/// work.
+const VAIN_SEARCHES: u8 = 10;
+/// Rest after a vain search. JSettlers searches again at once.
+const SEARCH_PAUSE: u32 = 500;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Worker {
+    pub building: Option<BuildingId>,
+    pub(super) waits: bool,
+    vain_searches: u8,
+}
+
+pub(super) fn state<'a>(w: &'a World<'_>, id: MovableId) -> &'a Worker {
+    match &me(w, id).job {
+        Job::Worker(b) => b,
+        _ => unreachable!("only workers run this tree"),
+    }
+}
+
+pub(super) fn state_mut<'a>(w: &'a mut World<'_>, id: MovableId) -> &'a mut Worker {
+    match &mut me_mut(w, id).job {
+        Job::Worker(b) => b,
+        _ => unreachable!("only workers run this tree"),
+    }
+}
+
+/// The building somebody works in, as long as it stands.
+pub(super) fn home<'a>(w: &'a World<'_>, id: MovableId) -> Option<&'a Building> {
+    w.s.buildings.get(state(w, id).building?)
+}
+
+/// The tree of a worker who does `work` again and again. It begins and ends
+/// inside of the building.
+pub(super) fn tree(work: Node) -> Node {
+    guards(vec![
+        flee(give_up),
+        guard(
+            |w, id| state(w, id).building.is_some() && home(w, id).is_none(),
+            act(|w, id| {
+                w.set_visible(id, true);
+                let_go(w, id);
+                state_mut(w, id).building = None;
+            }),
+        ),
+        guard(|w, id| state(w, id).building.is_some(), seq(vec![enter_home(), forever(work)])),
+        guard(
+            |w, id| !state(w, id).waits,
+            act(|w, id| {
+                give_up(w, id);
+                state_mut(w, id).waits = true;
+                w.wait_for_work(id);
+            }),
+        ),
+        nothing_to_do(),
+    ])
+}
+
+fn give_up(w: &mut World<'_>, id: MovableId) {
+    w.set_visible(id, true);
+    if let Some(building) = state_mut(w, id).building.take() {
+        w.worker_leaves(building, id);
+    }
+    let_go(w, id);
+}
+
+pub(super) fn leave(w: &mut World<'_>, id: MovableId) {
+    // whoever leaves does not appear at the door once more
+    if let Some(building) = state_mut(w, id).building.take() {
+        w.worker_leaves(building, id);
+    }
+    let_go(w, id);
+    w.wait_no_more(id);
+}
+
+/// The partition gives the worker a building.
+pub(crate) fn employ(w: &mut World<'_>, id: MovableId, building: BuildingId) {
+    let Some(Job::Worker(worker)) = w.s.movables.get_mut(id).map(|m| &mut m.job) else { return };
+    *worker = Worker { building: Some(building), waits: false, vain_searches: 0 };
+    w.worker_comes(building, id);
+}
+
+// --- pieces of work ---
+
+pub(super) fn may_work() -> Node {
+    test(|w, id| home(w, id).is_some_and(|b| b.priority != Priority::Stopped))
+}
+
+pub(super) fn enter_home() -> Node {
+    let door = |w: &World<'_>, id| home(w, id).map(|b| b.door());
+    seq(vec![
+        repeat(move |w, id| door(w, id) != Some(me(w, id).pos), select(vec![go_to(door), sleep(1000)])),
+        hide(),
+    ])
+}
+
+/// Where the building gives `good`.
+fn output(w: &World<'_>, id: MovableId, good: Good) -> Option<Pos> {
+    let b = home(w, id)?;
+    b.data().gives.iter().find(|s| s.good == Some(good)).map(|s| b.pos.plus(s.at))
+}
+
+/// Where the building gets `good`.
+fn input(w: &World<'_>, id: MovableId, good: Good) -> Option<Pos> {
+    let b = home(w, id)?;
+    b.data().wants.iter().find(|s| s.good == Some(good)).map(|s| b.pos.plus(s.at))
+}
+
+/// There is room for another product.
+pub(super) fn has_room(good: Good) -> Node {
+    test(move |w, id| output(w, id, good).is_some_and(|p| w.has_room(p)))
+}
+
+pub(super) fn has(good: Good) -> Node {
+    test(move |w, id| input(w, id, good).is_some_and(|p| w.has_good(p, good)))
+}
+
+pub(super) fn go_to_output(good: Good) -> Node {
+    go_to(move |w, id| output(w, id, good))
+}
+
+pub(super) fn go_to_input(good: Good) -> Node {
+    go_to(move |w, id| input(w, id, good))
+}
+
+/// Fetches a good from the building's stack.
+pub(super) fn get(good: Good, dir: Option<Dir>) -> Node {
+    seq(vec![go_to_input(good), look_to(move |_, _| dir), take(good, true)])
+}
+
+/// Brings a finished product to its stack.
+pub(super) fn bring_out(good: Good, dir: Option<Dir>) -> Node {
+    seq(vec![go_to_output(good), look_to(move |_, _| dir), product_done(good), put_down(good)])
+}
+
+pub(super) fn product_done(good: Good) -> Node {
+    act(move |w, id| {
+        let player = me(w, id).player as usize;
+        w.s.players[player].statistics.produced[good.index()] += 1;
+    })
+}
+
+pub(super) fn go_to_stand(stand: impl Fn(&Building) -> Stand + Send + Sync + Copy + 'static) -> Node {
+    seq(vec![
+        go_to(move |w, id| home(w, id).map(|b| b.pos.plus(stand(b).at))),
+        look_to(move |w, id| home(w, id).map(|b| stand(b).dir)),
+    ])
+}
+
+/// Fetches a good and puts it into the oven.
+pub(super) fn put_into_oven(good: Good, dir: Dir) -> Node {
+    seq(vec![get(good, Some(dir)), go_to_stand(|b| b.data().oven), crouch(hold(None))])
+}
+
+/// Smoke rises for `time` milliseconds; 0 ends it.
+pub(super) fn smoke(time: u32) -> Node {
+    act(move |w, id| {
+        if let Some(building) = state(w, id).building {
+            w.smoke(building, time);
+        }
+    })
+}
+
+/// Shows whether something turns or burns in the building.
+pub(super) fn busy(busy: bool) -> Node {
+    act(move |w, id| {
+        if let Some(b) = state(w, id).building.and_then(|b| w.s.buildings.get_mut(b)) {
+            b.busy = busy;
+        }
+    })
+}
+
+// --- searching for work ---
+
+/// How to choose among the places in the work area.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Choice {
+    /// The closest to the centre.
+    Nearest,
+    /// Any, more likely one close to the centre.
+    Any,
+}
+
+/// Looks for a place to work and plans the way there.
+pub(super) fn search_quietly(choice: Choice, goal: Goal) -> Node {
+    test(move |w, id| {
+        let Some(b) = home(w, id) else { return false };
+        let (center, radius) = (b.work_center, b.data().work_radius);
+        let found = match choice {
+            Choice::Nearest => w.plan_near(id, center, radius, goal),
+            Choice::Any => w.plan_around(id, center, radius, goal),
+        };
+        if found {
+            state_mut(w, id).vain_searches = 0;
+            if let Some(b) = state(w, id).building.and_then(|b| w.s.buildings.get_mut(b)) {
+                b.cannot_work = false;
+            }
+        }
+        found
+    })
+}
+
+/// The same; when there is nothing for some time, the player is told.
+pub(super) fn search(choice: Choice, goal: Goal) -> Node {
+    select(vec![search_quietly(choice, goal), nothing_found(SEARCH_PAUSE)])
+}
+
+/// Counts a vain search, rests and fails.
+pub(super) fn nothing_found(pause: u32) -> Node {
+    seq(vec![
+        act(|w, id| {
+            let state = state_mut(w, id);
+            state.vain_searches = state.vain_searches.saturating_add(1);
+            if state.vain_searches != VAIN_SEARCHES + 1 {
+                return;
+            }
+            let Some(building) = state.building else { return };
+            if let Some(b) = w.s.buildings.get_mut(building)
+                && !std::mem::replace(&mut b.cannot_work, true)
+            {
+                let (player, at) = (b.player, b.pos);
+                w.notify(Notice::NoWork { player, building, at });
+            }
+        }),
+        sleep(pause),
+        fail(),
+    ])
+}
+
+/// Does what the worker came for: plants, cuts.
+pub(super) fn fulfil(goal: Goal) -> Node {
+    test(move |w, id| {
+        let m = me(w, id);
+        let (pos, who) = (m.pos, m.walker());
+        w.fulfil(goal, pos, who)
+    })
+}

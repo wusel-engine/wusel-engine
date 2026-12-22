@@ -1,0 +1,272 @@
+// Copyright (c) 2015 - 2017
+//
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+
+//! Finding the way: A* over the tiles, with the costs and the order of
+//! JSettlers, so that settlers take the same ways.
+
+use crate::geo::{Pos, at, grid_distance};
+use crate::ground::{Ground, Standing};
+use serde::{Deserialize, Serialize};
+
+/// Around the walker, tiles somebody stands on cost more.
+pub const NEAR: i32 = 10;
+/// Costs count in halves, so that all of them are whole numbers.
+const STEP: u32 = 2;
+const STEP_ONTO_SOMEBODY: u32 = 3;
+
+/// The way to a place, without the place where it begins.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Path {
+    steps: Vec<Pos>,
+    /// Steps already taken.
+    done: u32,
+}
+
+impl Path {
+    pub fn new(steps: Vec<Pos>) -> Self {
+        Path { steps, done: 0 }
+    }
+
+    pub fn to(p: Pos) -> Self {
+        Path::new(vec![p])
+    }
+
+    /// The step `n` steps ahead; 0 is the next one.
+    pub fn ahead(&self, n: usize) -> Option<Pos> {
+        self.steps.get(self.done as usize + n).copied()
+    }
+
+    pub fn next(&self) -> Option<Pos> {
+        self.ahead(0)
+    }
+
+    pub fn target(&self) -> Option<Pos> {
+        self.steps.last().copied()
+    }
+
+    pub fn remaining(&self) -> usize {
+        self.steps.len() - self.done as usize
+    }
+
+    pub fn advance(&mut self) {
+        self.done = (self.done + 1).min(self.steps.len() as u32);
+    }
+
+    /// The steps still to go.
+    pub fn rest(&self) -> &[Pos] {
+        &self.steps[self.done as usize..]
+    }
+
+    /// Replaces the next `count` steps by others.
+    pub fn detour(&mut self, count: usize, steps: &[Pos]) {
+        let rest = self.rest();
+        let mut new = steps.to_vec();
+        new.extend_from_slice(&rest[count.min(rest.len())..]);
+        *self = Path::new(new);
+    }
+}
+
+/// Who is looking for a way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Walker {
+    pub pos: Pos,
+    pub player: u8,
+    /// May not leave the land of its player.
+    pub own_ground: bool,
+    pub ship: bool,
+}
+
+impl Walker {
+    /// Whether the walker can never go to this place.
+    pub fn is_blocked(&self, g: &dyn Ground, p: Pos) -> bool {
+        if self.ship {
+            return !g.landscape(p).is_water() || !g.inside(p);
+        }
+        g.is_blocked(p) || (self.own_ground && g.owner(p) != Some(self.player))
+    }
+}
+
+/// Finds ways. Only holds working memory, nothing of the game's state.
+#[derive(Clone, Debug, Default)]
+pub struct PathFinder {
+    /// Marks the tiles seen in the current search.
+    turn: u32,
+    nodes: Vec<Node>,
+    /// Open tiles by estimated length of the way, modulo 4: (tile, cost).
+    buckets: [Vec<(u32, u32)>; 4],
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Node {
+    turn: u32,
+    closed: bool,
+    cost: u32,
+    parent: u32,
+}
+
+impl PathFinder {
+    /// The way from `from` to `to`; `None` if there is none or it is empty.
+    /// `walker.pos` is where the walker stands now, which may be elsewhere.
+    pub fn find(&mut self, g: &dyn Ground, walker: Walker, from: Pos, to: Pos) -> Option<Path> {
+        if from == to || !g.inside(from) || walker.is_blocked(g, to) || !g.connected(from, to, walker.ship) {
+            return None;
+        }
+        let (width, height) = g.size();
+        let index = |p: Pos| (p.x as i32 + p.y as i32 * width) as u32;
+        let place = |i: u32| at(i as i32 % width, i as i32 / width);
+        let count = (width * height) as usize;
+        if self.nodes.len() != count || self.turn == u32::MAX {
+            self.nodes = vec![Node::default(); count];
+            self.turn = 0;
+        }
+        self.turn += 1;
+        self.buckets.iter_mut().for_each(Vec::clear);
+
+        let guess = |p: Pos| STEP * p.distance(to) as u32;
+        let bucket = |cost: u32, p: Pos| ((cost + guess(p)) / STEP % 4) as usize;
+        let (start, goal) = (index(from), index(to));
+        // someone who stands in a blocked place may leave it over blocked tiles
+        let start_blocked = walker.is_blocked(g, from);
+        self.nodes[start as usize] = Node { turn: self.turn, closed: false, cost: 0, parent: start };
+        let mut current = bucket(0, from);
+        self.buckets[current].push((start, 0));
+
+        loop {
+            let Some((tile, cost)) = self.buckets[current].pop() else {
+                current = (1..4).map(|n| (current + n) % 4).find(|&b| !self.buckets[b].is_empty())?;
+                continue;
+            };
+            let node = &mut self.nodes[tile as usize];
+            if node.closed || node.cost != cost {
+                continue; // a cheaper way here was found meanwhile
+            }
+            node.closed = true;
+            if tile == goal {
+                return Some(self.trace(goal, start, place));
+            }
+            let here = place(tile);
+            let here_blocked = start_blocked && walker.is_blocked(g, here);
+            let near = grid_distance(here.x as i32 - walker.pos.x as i32, here.y as i32 - walker.pos.y as i32) <= NEAR;
+            for next in here.neighbours() {
+                if !g.inside(next) || (walker.is_blocked(g, next) && !here_blocked) {
+                    continue;
+                }
+                let i = index(next) as usize;
+                let seen = self.nodes[i].turn == self.turn;
+                if seen && self.nodes[i].closed {
+                    continue;
+                }
+                let occupied = near && g.standing(next) != Standing::Nobody;
+                let cost = cost + if occupied { STEP_ONTO_SOMEBODY } else { STEP };
+                if !seen || cost < self.nodes[i].cost {
+                    self.nodes[i] = Node { turn: self.turn, closed: false, cost, parent: tile };
+                    self.buckets[bucket(cost, next)].push((i as u32, cost));
+                }
+            }
+        }
+    }
+
+    fn trace(&self, goal: u32, start: u32, place: impl Fn(u32) -> Pos) -> Path {
+        let mut steps = Vec::new();
+        let mut tile = goal;
+        while tile != start {
+            steps.push(place(tile));
+            tile = self.nodes[tile as usize].parent;
+        }
+        steps.reverse();
+        Path::new(steps)
+    }
+}
+
+/// Sine of `angle` (65536 is a full turn), times 4096. An approximation
+/// that is exact enough to scatter places in a circle.
+pub fn sine(angle: u32) -> i64 {
+    const HALF: i64 = 32768;
+    let a = (angle % 65536) as i64;
+    let (a, sign) = if a >= HALF { (a - HALF, -1) } else { (a, 1) };
+    let t = a * (HALF - a);
+    sign * 4096 * 16 * t / (5 * HALF * HALF - 4 * t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::land::{S3Ground, Tile};
+
+    fn walker(pos: Pos) -> Walker {
+        Walker { pos, player: 0, own_ground: false, ship: false }
+    }
+
+    fn check(land: &S3Ground, from: Pos, path: &Path) {
+        let mut at = from;
+        for &p in path.rest() {
+            assert_eq!(at.distance(p), 1);
+            assert!(!land.is_blocked(p));
+            at = p;
+        }
+    }
+
+    #[test]
+    fn straight_and_around_a_wall() {
+        let mut land = S3Ground::new(60, 60, 1, |_| Tile::default());
+        let mut finder = PathFinder::default();
+        let (a, b) = (at(10, 10), at(30, 20));
+        let path = finder.find(&land, walker(a), a, b).unwrap();
+        assert_eq!(path.remaining() as i32, a.distance(b));
+        check(&land, a, &path);
+        for y in 0..50 {
+            land.set_blocked(at(20, y), true, true);
+        }
+        let path = finder.find(&land, walker(a), a, b).unwrap();
+        assert!(path.remaining() > 40);
+        check(&land, a, &path);
+        for y in 50..60 {
+            land.set_blocked(at(20, y), true, true);
+        }
+        assert_eq!(finder.find(&land, walker(a), a, b), None);
+        assert_eq!(finder.find(&land, walker(a), a, a), None);
+    }
+
+    #[test]
+    fn leaves_blocked_ground_but_does_not_enter_it() {
+        let mut land = S3Ground::new(40, 40, 1, |_| Tile::default());
+        for p in crate::geo::rings(at(20, 20), 0, 3) {
+            land.set_blocked(p, true, true);
+        }
+        let mut finder = PathFinder::default();
+        let (inside, outside) = (at(20, 20), at(30, 30));
+        assert!(finder.find(&land, walker(inside), inside, outside).is_some());
+        assert!(finder.find(&land, walker(outside), outside, inside).is_none());
+    }
+
+    #[test]
+    fn walks_around_others_nearby() {
+        let mut land = S3Ground::new(40, 40, 1, |_| Tile::default());
+        let (a, b) = (at(5, 20), at(15, 20));
+        for x in 7..9 {
+            land.set_standing(at(x, 20), Standing::Other(1));
+        }
+        let path = PathFinder::default().find(&land, walker(a), a, b).unwrap();
+        assert!(path.rest().iter().filter(|&&p| land.standing(p) != Standing::Nobody).count() <= 1);
+    }
+
+    #[test]
+    fn detours() {
+        let mut p = Path::new((1..=5).map(|x| at(x, 0)).collect());
+        p.advance();
+        p.detour(1, &[at(9, 9), at(8, 8)]);
+        assert_eq!(p.rest(), [at(9, 9), at(8, 8), at(3, 0), at(4, 0), at(5, 0)]);
+        assert_eq!((p.remaining(), p.target()), (5, Some(at(5, 0))));
+    }
+
+    #[test]
+    fn sines() {
+        for (angle, expected) in [(0, 0), (16384, 4096), (32768, 0), (49152, -4096)] {
+            assert_eq!(sine(angle), expected);
+        }
+        assert!((sine(8192) - 2896).abs() < 20);
+    }
+}
