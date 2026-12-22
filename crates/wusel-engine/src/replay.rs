@@ -913,7 +913,13 @@ mod tests {
         let rules = Arc::new(Rules::load(&data, false).unwrap());
         let map = wusel_formats::text::find_ci(&data.join("Map"), "Multiplayer")
             .and_then(|d| std::fs::read_dir(d).ok())
-            .and_then(|rd| rd.flatten().map(|e| e.path()).find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("map"))))
+            // the smallest one: every tick is hashed several times
+            .and_then(|rd| {
+                rd.flatten()
+                    .map(|e| e.path())
+                    .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("map")))
+                    .min_by_key(|p| (p.metadata().map_or(u64::MAX, |m| m.len()), p.clone()))
+            })
             .expect("a multiplayer map");
         let mf = wusel_game::randmap::open_map(&map).unwrap();
         let mut game = Game::from_map(&mf, rules).unwrap();

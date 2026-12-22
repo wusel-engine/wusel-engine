@@ -214,6 +214,7 @@ mod tests {
 
     #[test]
     fn launcher_players_become_the_accounts() {
+        crate::test_platform();
         let h = home();
         let (k1, k2, k3) = ("11".repeat(32), "22".repeat(32), "33".repeat(32));
         // a key of the game's own and an account it created itself
@@ -253,6 +254,7 @@ mod tests {
 
     #[test]
     fn bad_input() {
+        crate::test_platform();
         let h = home();
         assert!(adopt_players_at(&h, "[]").is_err());
         assert!(adopt_players_at(&h, "nope").is_err());

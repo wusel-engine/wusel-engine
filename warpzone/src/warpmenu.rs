@@ -977,6 +977,7 @@ mod tests {
 
     #[test]
     fn online_host_refuses_targets_without_standby() {
+        crate::test_platform();
         let g = |id: &str| kw::SwitchableGame { id: id.into(), name: id.to_uppercase(), installed: true };
         let games = vec![g("game-a"), g("game-b")];
         let seamless = |id: &str| id == "game-b";
@@ -994,6 +995,7 @@ mod tests {
 
     #[test]
     fn switch_list_scrolls_to_the_selection() {
+        crate::test_platform();
         // 12 games, 8 rows: the window follows the selection both ways
         assert_eq!(scroll_window(0, 7, 8, 12), 0);
         assert_eq!(scroll_window(0, 8, 8, 12), 1);
@@ -1009,6 +1011,7 @@ mod tests {
 
     #[test]
     fn mode_page_builds_a_free_game() {
+        crate::test_platform();
         let maps = vec![map("A", 2, &[1]), map("B", 4, &[1, 3])];
         let last = Launch {
             map: PathBuf::from("/m/B.map"),
@@ -1043,6 +1046,7 @@ mod tests {
 
     #[test]
     fn players_page_cycles_computers() {
+        crate::test_platform();
         let tiles = vec![
             Tile { player: 1, name: "Me".into(), lines: vec!["Romans".into(), "Player 1".into()], seat: Seat::Me },
             Tile { player: 2, name: "Computer".into(), lines: vec!["Vikings".into(), "Player 2".into(), "Hard".into()], seat: Seat::Computer(2) },
@@ -1063,6 +1067,7 @@ mod tests {
 
     #[test]
     fn m_opens_the_mode_page_not_the_set_up() {
+        crate::test_platform();
         let mut ui = WarpUi::online("Online match".into(), Vec::new(), None, true);
         assert_eq!(ui.key(Key::Char('M'), true), None);
         assert!(ui.page == Page::Mode);

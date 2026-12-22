@@ -497,6 +497,7 @@ mod tests {
     /// Nothing recorded yet: warp mode still lands in a game.
     #[test]
     fn random_game_when_nothing_recorded() {
+        crate::test_platform();
         let Some(d) = wusel_formats::install::find() else {
             return;
         };
@@ -514,26 +515,27 @@ mod tests {
     /// --warpzone-players <ids>`; the values are no map to open.
     #[test]
     fn launcher_args_are_no_map() {
+        crate::test_platform();
         let a = ["--warpzone-warp", "--warpzone-handoff", "/tmp/h.json", "--warpzone-players", "primary,a1"];
-        wusel_engine::platform::install(Box::new(crate::Warpzone::new()));
         let args = wusel_engine::parse_args_from(a.iter().map(|s| s.to_string())).unwrap();
         assert!(!args.explicit, "a launcher value was taken for a map");
     }
 
     #[test]
     fn vanilla_never_warps() {
+        crate::test_platform();
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         let l = from_args_with_default(&a(&["--warpzone-vanilla", "--warpzone-warp"]));
         assert!(l.vanilla && !l.warp);
         let l = from_args_with_default(&a(&["--warpzone-warp"]));
         assert!(!l.vanilla && l.warp);
-        wusel_engine::platform::install(Box::new(crate::Warpzone::new()));
         let args = wusel_engine::parse_args_from(a(&["--warpzone-vanilla"]).into_iter()).unwrap();
         assert!(!args.explicit, "the vanilla flag was taken for a map");
     }
 
     #[test]
     fn warp_by_default_rule() {
+        crate::test_platform();
         let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         // a plain start follows the setting
         assert!(warps_by_default(&[], None, || true));
@@ -554,6 +556,7 @@ mod tests {
 
     #[test]
     fn online_roundtrip() {
+        crate::test_platform();
         let o = json!({"map": "Map/User/a.map", "seats": [[1, 0], [2, 0], [2, 3]], "resources": 3, "tribe": 1, "humans": 2, "save": null});
         let on = online_from_json(&o, Some(Path::new("/g"))).unwrap();
         assert_eq!(on.map.as_deref(), Some(Path::new("/g/Map/User/a.map")));
@@ -564,6 +567,7 @@ mod tests {
 
     #[test]
     fn launch_roundtrip() {
+        crate::test_platform();
         let data = std::env::temp_dir().join(format!("s4-warp-{}", std::process::id()));
         std::fs::create_dir_all(data.join("Map/User")).unwrap();
         let map = data.join("Map/User/a.map");
@@ -590,6 +594,7 @@ mod tests {
 
     #[test]
     fn party_devices_follow_the_seats() {
+        crate::test_platform();
         let party = r#"[{"account":"a1","device":"pad:0300d3a45e0400008e02000014010000#0","seat":1},
                         {"account":"primary","device":"keyboard","seat":0},
                         {"account":"","device":"pad:0300d3a45e0400008e02000014010000#1","seat":3}]"#;

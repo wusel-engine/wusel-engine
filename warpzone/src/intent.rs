@@ -56,6 +56,7 @@ mod tests {
 
     #[test]
     fn launcher_arguments() {
+        crate::test_platform();
         assert!(matches!(
             launch_intent(&a(&["--warpzone-join", "k3x9q2m7ab"])),
             Some(LaunchIntent::Join(Target::Room { id, secret: None })) if id == "k3x9q2m7ab"
@@ -75,6 +76,7 @@ mod tests {
     /// A switch from another game: the hand-off's room says host or join.
     #[test]
     fn handoff_room_intent() {
+        crate::test_platform();
         let dir = std::env::temp_dir().join(format!("s4-handoff-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let intent = |room: &str| {

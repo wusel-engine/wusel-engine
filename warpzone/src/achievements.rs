@@ -188,6 +188,7 @@ mod tests {
 
     #[test]
     fn thresholds() {
+        crate::test_platform();
         let c = Counts { buildings: 50, kills: 1, towers: 0, ..Default::default() };
         assert_eq!(c.earned(), vec!["eco-builder", "mil-first-blood"]);
         let w = Win { campaign: Some(true), ..Default::default() };
@@ -202,6 +203,7 @@ mod tests {
     /// and an icon next to it; every language has a name for each.
     #[test]
     fn descriptor_matches() {
+        crate::test_platform();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../packaging/warpzone");
         let d: toml::Value = toml::from_str(&std::fs::read_to_string(dir.join("wusel-engine.toml")).unwrap()).unwrap();
         let list = d["achievements"].as_array().unwrap();
@@ -220,6 +222,7 @@ mod tests {
     #[test]
     #[ignore]
     fn unlock_reaches_the_server() {
+        crate::test_platform();
         let home = std::env::temp_dir().join(format!("wusel-ach-{}", std::process::id()));
         let accounts = warpzone_core::accounts::Accounts::at(&home);
         // an account the server knows

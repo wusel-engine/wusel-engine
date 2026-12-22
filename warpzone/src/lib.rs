@@ -42,3 +42,12 @@ pub mod wz;
 pub mod wzlib;
 
 pub use platform::Warpzone;
+
+/// The platform is set once per process, and any test that touches the engine
+/// before it is set would leave the plain one for all others: every test that
+/// uses the engine starts with this.
+#[cfg(test)]
+pub(crate) fn test_platform() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| wusel_engine::platform::install(Box::new(Warpzone::new())));
+}

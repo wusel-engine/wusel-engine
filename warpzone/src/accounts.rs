@@ -202,6 +202,7 @@ mod tests {
     /// and switching switches all of it; machine settings stay shared.
     #[test]
     fn save_data_per_account() {
+        crate::test_platform();
         let tmp = std::env::temp_dir().join(format!("wusel-accounts-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let (wz, s4) = (tmp.join("wz"), tmp.join("s4"));

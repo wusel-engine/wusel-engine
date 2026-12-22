@@ -107,6 +107,7 @@ mod tests {
 
     #[test]
     fn friends_and_their_rooms() {
+        crate::test_platform();
         let f = |n: &str, online: bool, game: Option<&str>| FriendInfo {
             username: n.into(),
             server: None,
