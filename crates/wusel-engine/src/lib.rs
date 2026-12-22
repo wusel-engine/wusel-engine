@@ -18,6 +18,7 @@ pub mod menu;
 pub mod mil_view;
 pub mod minimap;
 pub mod lan;
+pub mod mapsearch;
 pub mod online;
 pub mod platform;
 pub mod input;
@@ -716,7 +717,8 @@ pub fn launch_game(
     if let Some(m) = l.mode {
         setup.mode = m;
     }
-    let game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
+    let mut game = wusel_game::game::Game::from_map_with(&map, rules, setup)?;
+    game.tweaks = options::tweaks();
     Ok((
         session::Session::Local {
             game: Box::new(game),
@@ -1558,6 +1560,12 @@ impl ApplicationHandler for App {
                     // tutorial helper: SPACE event
                     sc.tutorial_event(7, &[]);
                 }
+                // single-player game speed (`game_speed` option)
+                match (event.physical_key, event.text.as_deref()) {
+                    (PhysicalKey::Code(KeyCode::NumpadAdd), _) | (_, Some("+")) => sc.change_speed(true),
+                    (PhysicalKey::Code(KeyCode::NumpadSubtract), _) | (_, Some("-")) => sc.change_speed(false),
+                    _ => {}
+                }
                 if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
                     if game_escape(r, el) {
                         r.window.request_redraw();
@@ -1667,7 +1675,10 @@ impl ApplicationHandler for App {
                         let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
                         let (w, h) = r.view_size();
                         let sc = r.scene.as_mut().unwrap();
-                        if moved < 6.0 && !sc.ui.covers(cx, cy) {
+                        if moved < 6.0 && sc.ui.selected_building.is_some() && options::value("repeat_build") != 0 {
+                            // repeated placing ends with a right click
+                            sc.ui.cancel_selection();
+                        } else if moved < 6.0 && !sc.ui.covers(cx, cy) {
                             if let Some(at) = sc.pick(cx, cy, w, h) {
                                 sc.order_units(at, r.shift);
                             }
@@ -1938,6 +1949,24 @@ pub fn run() -> Result<()> {
             }
             _ => {}
         }
+        // WUSEL_MENU_TYPE="text": typed on the screen ("↓", "⇟", "⇞", "↖", "↘":
+        // arrow down, page down/up, home, end)
+        for c in std::env::var("WUSEL_MENU_TYPE").unwrap_or_default().chars() {
+            use settings_ui::Key as K;
+            let k = match c {
+                '↓' => Some(K::Down),
+                '↑' => Some(K::Up),
+                '⇟' => Some(K::PageDown),
+                '⇞' => Some(K::PageUp),
+                '↖' => Some(K::Home),
+                '↘' => Some(K::End),
+                _ => None,
+            };
+            match k {
+                Some(k) => drop(m.key(k)),
+                None => drop(m.type_char(c)),
+            }
+        }
         return shot::render_to_png(
             &gpu,
             format,
@@ -2044,10 +2073,15 @@ pub fn run() -> Result<()> {
                     scene.ui_frame();
                     continue;
                 }
-                if let Some(m) = item.strip_prefix('m') {
-                    // "mX,Y": a left click on the game view
+                if item == "+" || item == "-" {
+                    // game speed up/down
+                    scene.change_speed(item == "+");
+                    continue;
+                }
+                if let Some((m, shift)) = item.strip_prefix('m').map(|m| (m, false)).or(item.strip_prefix('M').map(|m| (m, true))) {
+                    // "mX,Y": a left click on the game view ("M": with Shift)
                     let (x, y) = xy(m);
-                    scene_map_click(&mut scene, None, x, y, args.size.0, args.size.1);
+                    scene_map_click(&mut scene, None, x, y, args.size.0, args.size.1, shift);
                     scene.run_ticks(1);
                     scene.ui_frame();
                     continue;
@@ -2414,13 +2448,13 @@ pub fn request_exit(r: &mut Running, el: &ActiveEventLoop) {
 /// A left click on the map: working area, placement, unit, building.
 fn map_click(r: &mut Running, cx: f32, cy: f32) {
     let (w, h) = r.view_size();
-    let building = r.building;
+    let (building, shift) = (r.building, r.shift);
     let sc = r.scene.as_mut().unwrap();
-    scene_map_click(sc, building, cx, cy, w, h);
+    scene_map_click(sc, building, cx, cy, w, h, shift);
 }
 
 /// Left click on the game view at window pixel (cx, cy).
-fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w: u32, h: u32) {
+fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w: u32, h: u32, shift: bool) {
     let Some(at) = sc.pick(cx, cy, w, h) else {
         return;
     };
@@ -2459,10 +2493,15 @@ fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w:
     if let Some(btype) = btype {
         let player = sc.player;
         // a valid spot places the site and ends placing (as in the
-        // original); an invalid one keeps the mode
+        // original, unless placing repeatedly); an invalid one keeps the mode
         if sc.game().check_build(player, btype, at).is_some() {
             sc.player_command(Command::Build { player, btype, at });
-            if sc.ui.selected_building.is_some() {
+            let again = match options::value("repeat_build") {
+                1 => shift,
+                2 => true,
+                _ => false,
+            };
+            if sc.ui.selected_building.is_some() && !again {
                 sc.ui.cancel_selection();
             }
         }

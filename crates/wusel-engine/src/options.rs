@@ -32,14 +32,16 @@ pub enum Category {
     General,
     Display,
     Interface,
+    Gameplay,
     Multiplayer,
     Advanced,
 }
 
-pub const CATEGORIES: [Category; 5] = [
+pub const CATEGORIES: [Category; 6] = [
     Category::General,
     Category::Display,
     Category::Interface,
+    Category::Gameplay,
     Category::Multiplayer,
     Category::Advanced,
 ];
@@ -51,6 +53,7 @@ impl Category {
             Category::General => "optcat-general",
             Category::Display => "optcat-display",
             Category::Interface => "optcat-interface",
+            Category::Gameplay => "optcat-gameplay",
             Category::Multiplayer => "optcat-multiplayer",
             Category::Advanced => "optcat-advanced",
         }
@@ -162,6 +165,22 @@ pub const OPTIONS: &[Opt] = &[
     local("fullscreen_key", Category::Display, Kind::Toggle, [0, 1, 1]),
     local("touch_buttons", Category::Interface, Kind::Toggle, [0, 1, 1]),
     local("replays", Category::Interface, Kind::Toggle, [0, 0, 1]),
+    local(
+        "repeat_build",
+        Category::Interface,
+        Kind::Choice(&["sp-off", "opt-repeat-build-shift", "opt-repeat-build-always"]),
+        [0, 1, 1],
+    ),
+    local("map_search", Category::Interface, Kind::Toggle, [0, 1, 1]),
+    rule("transport_plus", Category::Gameplay, Kind::Toggle, [0, 1, 1]),
+    rule(
+        "settler_limit",
+        Category::Gameplay,
+        Kind::Choice(&["opt-settler-limit-original", "opt-settler-limit-double", "opt-settler-limit-quadruple"]),
+        [0, 0, 0],
+    ),
+    rule("big_selection", Category::Gameplay, Kind::Toggle, [0, 0, 1]),
+    local("game_speed", Category::Gameplay, Kind::Toggle, [0, 1, 1]),
     local("split_screen", Category::Multiplayer, Kind::Toggle, [0, 0, 1]),
     rule("shared_tribes", Category::Multiplayer, Kind::Toggle, [0, 0, 1]),
     rule("coop_campaign", Category::Multiplayer, Kind::Toggle, [0, 0, 1]),
@@ -533,6 +552,16 @@ pub fn search(query: &str, text: impl Fn(&str) -> String) -> Vec<&'static Opt> {
         .collect()
 }
 
+/// The gameplay options a new game starts with (they go into its state,
+/// so savegames, replays and network snapshots keep them).
+pub fn tweaks() -> wusel_game::game::Tweaks {
+    wusel_game::game::Tweaks {
+        transport_plus: on("transport_plus"),
+        settler_limit: value("settler_limit") as u8,
+        big_selection: on("big_selection"),
+    }
+}
+
 /// The values of the `Scope::Rule` options a host sends with the session
 /// start (those of its effective preset).
 pub fn session_rules() -> Vec<(String, i32)> {
@@ -778,8 +807,19 @@ mod tests {
     /// change the game for the others, or gain an edge, with it.
     #[test]
     fn shared_or_personal() {
-        let rule = ["shared_tribes", "coop_campaign", "debug_build_key"];
-        let local = ["resizable_window", "fullscreen_key", "touch_buttons", "replays", "split_screen", "frame_log"];
+        let rule = ["transport_plus", "settler_limit", "big_selection", "shared_tribes", "coop_campaign", "debug_build_key"];
+        // game speed: single player only
+        let local = [
+            "resizable_window",
+            "fullscreen_key",
+            "touch_buttons",
+            "replays",
+            "repeat_build",
+            "map_search",
+            "game_speed",
+            "split_screen",
+            "frame_log",
+        ];
         for o in OPTIONS.iter().filter(|o| o.scope != Scope::Global) {
             let want = if rule.contains(&o.key) {
                 Scope::Rule

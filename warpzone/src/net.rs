@@ -237,6 +237,7 @@ pub fn host(map_path: &std::path::Path, rules: Arc<Rules>) -> Result<(Session, u
     };
     let players = map.players()?.len().max(1) as u8;
     let mut game = Game::from_map(&map, rules)?;
+    game.tweaks = wusel_engine::options::tweaks();
     // WUSEL_AI_SEATS="3:2,4:1": computer players (seat:level), for testing
     for seat in std::env::var("WUSEL_AI_SEATS").unwrap_or_default().split(',') {
         if let Some((p, l)) = seat.split_once(':') {
@@ -672,6 +673,7 @@ pub fn ranked(
         meta.insert("map".to_string(), name);
         wz_of(&mut lobby.transport).client.set_metadata(meta);
         wz_of(&mut lobby.transport).client.set_closed(true);
+        lobby.tweaks = wusel_engine::options::tweaks();
         let mut host = lobby.start(&map, rules, texture_set)?;
         host.set_options(wusel_engine::options::session_rules());
         host.name = me.username;

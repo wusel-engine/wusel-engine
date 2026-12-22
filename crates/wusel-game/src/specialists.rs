@@ -130,7 +130,7 @@ impl Game {
         if !self.world.inside(to) {
             return;
         }
-        for &id in ids.iter().take(crate::orders::MAX_GROUP) {
+        for &id in ids.iter().take(self.max_group()) {
             let Some(e) = self
                 .entities
                 .get(id)

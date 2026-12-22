@@ -15,7 +15,6 @@ pub mod mv {
     pub const GUARD: u8 = 8;
 }
 
-pub const MAX_GROUP: usize = 100;
 pub const GROUPS: usize = 10;
 
 impl Game {
@@ -81,7 +80,7 @@ impl Game {
                     })
                     && self.on_map(id)
             })
-            .take(crate::orders::MAX_GROUP)
+            .take(self.max_group())
             .collect();
         let Some(&first) = units.first() else {
             return;
@@ -212,7 +211,7 @@ impl Game {
         }
         let mut added = 0;
         for &id in ids {
-            if added >= MAX_GROUP {
+            if added >= self.max_group() {
                 break;
             }
             if !self.entities.get(id).is_some_and(|e| e.owner == player)

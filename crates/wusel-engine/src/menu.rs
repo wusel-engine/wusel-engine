@@ -263,6 +263,8 @@ pub struct Menu {
     /// The settings screen and whether it was opened from the options.
     settings: Option<crate::settings_ui::SettingsScreen>,
     settings_from_options: bool,
+    /// Typing a map's name in the map list (`map_search` option).
+    map_search: crate::mapsearch::Search,
     first_launch: Option<crate::settings_ui::FirstLaunch>,
 }
 
@@ -419,6 +421,7 @@ impl Menu {
             campaign_maps,
             settings: None,
             settings_from_options: false,
+            map_search: Default::default(),
             first_launch: None,
         })
     }
@@ -719,6 +722,16 @@ impl Menu {
         let e = match self.screen {
             Screen::Settings => self.settings.as_mut()?.key(k),
             Screen::FirstLaunch => self.first_launch.as_mut()?.key(k),
+            Screen::Single => {
+                self.sp.map_key(k);
+                return None;
+            }
+            Screen::Maps { .. } if crate::options::on("map_search") => {
+                if let Some(i) = crate::mapsearch::step(k, self.selected, self.maps.len(), self.rows()) {
+                    self.pick_map(i);
+                }
+                return None;
+            }
             _ => return None,
         };
         self.settings_effect(e)
@@ -778,6 +791,30 @@ impl Menu {
     pub fn open_single(&mut self, s: crate::spmenu::Sp) {
         self.sp.open(s);
         self.screen = Screen::Single;
+    }
+
+    /// Start or host the map picked in the map list.
+    fn map_go(&self, host: bool) -> Option<MenuAction> {
+        let p = self.maps.get(self.selected?)?.path.clone();
+        Some(if host {
+            MenuAction::Host(p)
+        } else {
+            MenuAction::Launch(crate::spmenu::Launch {
+                map: p,
+                difficulty: 0,
+                slots: None,
+                tribes: Vec::new(),
+                start_resources: None,
+                mode: None,
+                views: Vec::new(),
+            })
+        })
+    }
+
+    /// Pick map `i` of the map list and scroll it into view.
+    fn pick_map(&mut self, i: usize) {
+        self.selected = Some(i);
+        self.scroll = crate::mapsearch::scroll_to(i, self.scroll, self.rows());
     }
 
     /// A text field has the keyboard (join code, lobby chat).
@@ -950,6 +987,20 @@ impl Menu {
         if let Some(e) = e {
             return self.settings_effect(e);
         }
+        if let Screen::Maps { host } = self.screen
+            && crate::options::on("map_search")
+        {
+            if c == '\n' || c == '\r' {
+                return self.map_go(host);
+            }
+            // the name without its folder ("Multi: Marathon")
+            let names: Vec<String> =
+                self.maps.iter().map(|m| m.label.split_once(": ").map_or(&*m.label, |x| x.1).to_string()).collect();
+            if let Some(i) = self.map_search.type_char(c, &names, self.selected) {
+                self.pick_map(i);
+            }
+            return None;
+        }
         self.type_text(c);
         None
     }
@@ -958,6 +1009,9 @@ impl Menu {
         use crate::input::TextInput as EntryInput;
         if self.screen == Screen::Single && self.sp.field_typing() {
             self.sp.field_char(c);
+            return;
+        }
+        if self.screen == Screen::Single && !self.sp.account_typing() && self.sp.map_char(c) {
             return;
         }
         if self.screen == Screen::Single && self.sp.account_typing() {
@@ -1310,7 +1364,7 @@ impl Menu {
 
     pub fn start_hosted_game(&mut self) -> anyhow::Result<MenuAction> {
         let Some(NetLobby::Host {
-            lobby,
+            mut lobby,
             map,
             texture_set,
             code,
@@ -1328,6 +1382,7 @@ impl Menu {
         crate::platform::get().network_game(&path, &seats, lobby.state.resources, tribe, humans);
         let name = lobby.host_name.clone();
         let identity = lobby.transport.identity();
+        lobby.tweaks = crate::options::tweaks();
         let mut host = lobby.start(&map, rules, texture_set)?;
         host.set_options(crate::options::session_rules());
         host.name = name;
@@ -1583,22 +1638,7 @@ impl Menu {
                 }
                 match self.button_at(dx, dy)? {
                     Btn::Back => self.screen = Screen::Main,
-                    _ => {
-                        let p = self.maps.get(self.selected?)?.path.clone();
-                        return Some(if host {
-                            MenuAction::Host(p)
-                        } else {
-                            MenuAction::Launch(crate::spmenu::Launch {
-                                map: p,
-                                difficulty: 0,
-                                slots: None,
-                                tribes: Vec::new(),
-                                start_resources: None,
-                                mode: None,
-                                views: Vec::new(),
-                            })
-                        });
-                    }
+                    _ => return self.map_go(host),
                 }
                 None
             }

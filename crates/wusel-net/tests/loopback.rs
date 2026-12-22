@@ -910,3 +910,45 @@ fn host_options_reach_every_guest() {
     let h = Host::from_guest(g).expect("roster");
     assert_eq!(h.options, Some(changed));
 }
+
+#[test]
+fn orders_larger_than_a_datagram() {
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let mut game = Game::from_map(&map, rules()).unwrap();
+    game.tweaks.big_selection = true;
+    let hub = Hub::new(30);
+    let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, game, 1, vec![2]);
+    hub.borrow_mut().join(1, 2);
+    let mut guest = GuestSession::new(Endpoint { id: 2, hub: hub.clone() }, 1, "test", rules());
+    let big = |player| Command::MoveUnits { player, ids: (1..2500).collect(), to: wusel_game::grid::Pos::new(40, 40), flags: 0 };
+    let mut acc = 0;
+    for ms in (0..10_000).step_by(10) {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        guest.poll();
+        acc += 10;
+        while acc >= 71 && host.can_tick() {
+            acc -= 71;
+            host.tick();
+        }
+        while guest.try_tick() {}
+        if ms == 2000 {
+            host.command(big(1));
+            guest.command(big(2));
+        }
+    }
+    for _ in 0..100 {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        guest.poll();
+        while guest.try_tick() {}
+    }
+    let gt = guest.game.as_ref().unwrap().tick;
+    while host.game.tick < gt {
+        host.tick();
+    }
+    assert!(gt > 100);
+    assert_eq!(host.desyncs, 0);
+    assert_eq!(guest.game.as_ref().unwrap().state_hash(), host.game.state_hash());
+}

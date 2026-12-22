@@ -20,6 +20,8 @@ pub struct HostLobby<T: Transport> {
     pub host_name: String,
     /// A campaign mission (`set_campaign`): its path, for the mission script.
     campaign_map: Option<std::path::PathBuf>,
+    /// Rule changes the game starts with (the host's options).
+    pub tweaks: wusel_game::game::Tweaks,
 }
 
 impl<T: Transport> HostLobby<T> {
@@ -62,6 +64,7 @@ impl<T: Transport> HostLobby<T> {
             chat: Vec::new(),
             host_name: host_name.to_string(),
             campaign_map: None,
+            tweaks: Default::default(),
         })
     }
 
@@ -355,6 +358,7 @@ impl<T: Transport> HostLobby<T> {
             })
             .collect();
         let mut game = Game::from_map_with(map, rules, setup)?;
+        game.tweaks = self.tweaks;
         for s in self.state.slots.iter().filter(|s| s.ai > 0) {
             game.set_ai(s.player, s.ai);
         }
@@ -386,7 +390,8 @@ impl<T: Transport> HostLobby<T> {
                 s.kind = 3;
             }
         }
-        let game = Game::from_map_with(map, rules, setup)?;
+        let mut game = Game::from_map_with(map, rules, setup)?;
+        game.tweaks = self.tweaks;
         let mut host = Host::new(self.transport, game, 1, Vec::new());
         host.texture_set = texture_set;
         host.archon = true;

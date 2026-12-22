@@ -1,0 +1,194 @@
+//! Gameplay options beyond the original (`Game::tweaks`) on real maps;
+//! they skip silently when the game data is not installed.
+
+use std::sync::{Arc, OnceLock};
+use wusel_formats::{install, map::MapFile};
+use wusel_game::entity::{Id, Kind, PileRole};
+use wusel_game::game::{Command, Game, Tweaks};
+use wusel_game::grid::Spiral;
+
+fn rules() -> Arc<wusel_game::rules::Rules> {
+    static R: OnceLock<Arc<wusel_game::rules::Rules>> = OnceLock::new();
+    R.get_or_init(|| Arc::new(wusel_game::rules::Rules::load(&install::find().unwrap(), false).unwrap()))
+        .clone()
+}
+
+fn game(map: &str, tweaks: Tweaks) -> Option<Game> {
+    let d = install::find()?;
+    let map = MapFile::open(&d.join(map)).ok()?;
+    let mut g = Game::from_map(&map, rules()).unwrap();
+    g.tweaks = tweaks;
+    Some(g)
+}
+
+fn bt(name: &str) -> u16 {
+    rules().names().g(&format!("BUILDING_{name}")) as u16
+}
+
+fn gd(name: &str) -> u8 {
+    rules().names().g(&format!("GOOD_{name}")) as u8
+}
+
+fn place(g: &mut Game, name: &str) -> Id {
+    let t = bt(name);
+    let start = g.players[0].start;
+    let at = Spiral::get()
+        .up_to(40)
+        .iter()
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .find(|&p| g.check_build(1, t, p).is_some())
+        .unwrap_or_else(|| panic!("no site for {name}"));
+    g.place_finished_building(1, t, at).unwrap()
+}
+
+/// `n` units of `good` as storage piles near player 1's start.
+fn give(g: &mut Game, good: u8, mut n: u32) {
+    let start = g.players[0].start;
+    let sp = Spiral::get();
+    for e in &sp.entries[sp.first(5)..sp.last(25)] {
+        if n == 0 {
+            return;
+        }
+        let p = start.offset(e.dx as i32, e.dy as i32);
+        let i = g.world.idx(p);
+        if g.world.free(p)
+            && g.world.pile[i] == 0
+            && g.world.deco[i] == 0
+            && g.world.flags[i] & 0x7F == 0
+            && g.world.owner[i] == 1
+            && g.eco_of(p) != 0
+            && wusel_game::grid::DIRS.iter().all(|&(dx, dy)| g.world.pile[g.world.idx(p.offset(dx, dy))] == 0)
+        {
+            let k = n.min(8);
+            g.create_pile(p, good, k as u8, PileRole::Storage, 0);
+            n -= k;
+        }
+    }
+    panic!("no room for goods");
+}
+
+/// Coal on its way to or lying in the smelters' input piles.
+fn coal_sent(g: &Game, smelters: &[Id]) -> u32 {
+    let coal = gd("COAL");
+    g.entities
+        .iter()
+        .filter_map(|e| match &e.kind {
+            Kind::Pile(p) if p.role == PileRole::Deliver && p.good == coal && smelters.contains(&p.building) => {
+                Some(p.amount as u32 + p.coming as u32)
+            }
+            _ => None,
+        })
+        .sum()
+}
+
+/// Coal for twelve smelters after the first transport passes: the original
+/// starts two transports of coal per pass, Transport+ one per request.
+fn coal_after(tweaks: Tweaks) -> Option<u32> {
+    let mut g = game("Map/Campaign/roman01.map", tweaks)?;
+    let smelters: Vec<Id> = (0..12).map(|_| place(&mut g, "SMELTIRON")).collect();
+    let start = g.players[0].start;
+    for _ in 0..80 {
+        let p = g.free_cell_near(start).unwrap();
+        g.spawn_settler(1, 1, p);
+    }
+    // the smelters get their workers first
+    for _ in 0..500 {
+        g.step(&[]);
+    }
+    give(&mut g, gd("COAL"), 96);
+    for _ in 0..300 {
+        g.step(&[]);
+    }
+    Some(coal_sent(&g, &smelters))
+}
+
+#[test]
+fn transport_plus_clears_the_coal_jam() {
+    let Some(vanilla) = coal_after(Tweaks::default()) else {
+        return;
+    };
+    let plus = coal_after(Tweaks { transport_plus: true, ..Tweaks::default() }).unwrap();
+    eprintln!("coal for twelve smelters in 300 ticks: original {vanilla}, Transport+ {plus}");
+    assert!(plus >= vanilla * 2, "Transport+ moves more coal: {plus} vs {vanilla}");
+}
+
+#[test]
+fn transport_plus_is_deterministic() {
+    let run = || {
+        let mut g = game("Map/Campaign/roman01.map", Tweaks { transport_plus: true, ..Tweaks::default() })?;
+        for _ in 0..4 {
+            place(&mut g, "SMELTIRON");
+        }
+        give(&mut g, gd("COAL"), 32);
+        give(&mut g, gd("IRONORE"), 32);
+        for _ in 0..1500 {
+            g.step(&[]);
+        }
+        Some(g.state_hash())
+    };
+    let Some(a) = run() else { return };
+    assert_eq!(Some(a), run());
+}
+
+/// Soldiers that got a destination from one move order of 150.
+fn moved_of_150(tweaks: Tweaks) -> Option<usize> {
+    let mut g = game("Map/Multiplayer/Issos Brawl.map", tweaks)?;
+    let start = g.players[0].start;
+    let army: Vec<Id> = (0..150)
+        .map(|_| {
+            let p = g.free_cell_near(start.offset(0, 6)).unwrap();
+            let id = g.spawn_settler(1, 31, p).unwrap();
+            g.make_unit(id);
+            id
+        })
+        .collect();
+    let to = start.offset(12, 12);
+    g.step(&[(1, Command::MoveUnits { player: 1, ids: army.clone(), to, flags: 0 })]);
+    Some(army.iter().filter(|&&id| g.unit(id).is_some_and(|u| u.dest.is_some())).count())
+}
+
+#[test]
+fn big_selection_orders_all_units() {
+    let Some(vanilla) = moved_of_150(Tweaks::default()) else {
+        return;
+    };
+    assert_eq!(vanilla, 100, "the original orders 100 units at most");
+    let big = moved_of_150(Tweaks { big_selection: true, ..Tweaks::default() }).unwrap();
+    assert_eq!(big, 150);
+}
+
+#[test]
+fn settler_limit_rises() {
+    // a residence stops releasing carriers at the limit
+    let released = |tweaks: Tweaks| -> Option<usize> {
+        let mut g = game("Map/Campaign/roman01.map", tweaks)?;
+        let count = |g: &Game| {
+            g.entities.iter().filter(|e| e.owner == 1 && e.alive && matches!(e.kind, Kind::Settler(_))).count()
+        };
+        let home = place(&mut g, "RESIDENCESMALL");
+        // fill up to just below the original limit with carriers
+        let start = g.players[0].start;
+        let mut at = 0;
+        while count(&g) < 2495 {
+            let e = Spiral::get().entries[at];
+            at += 1;
+            let p = start.offset(e.dx as i32, e.dy as i32);
+            if g.world.inside(p) && g.world.free(p) {
+                g.spawn_settler(1, 1, p);
+            }
+        }
+        assert!(g.entities.building(home).is_some());
+        for _ in 0..57 * 12 {
+            g.step(&[]);
+        }
+        Some(count(&g))
+    };
+    let Some(vanilla) = released(Tweaks::default()) else {
+        return;
+    };
+    let more = released(Tweaks { settler_limit: 1, ..Tweaks::default() }).unwrap();
+    eprintln!("settlers: original {vanilla}, twice the limit {more}");
+    assert!(vanilla <= 2500, "{vanilla}");
+    assert!(more > vanilla && more <= 2505, "{more}");
+}
+

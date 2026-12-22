@@ -1,6 +1,6 @@
 //! Host and guest lockstep sessions.
 
-use crate::msg::{Msg, PART, PROTOCOL, Roster, compress, decode, decompress, encode};
+use crate::msg::{Joiner, Msg, PART, PROTOCOL, Roster, compress, decompress, encode, frames};
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::{Command, Game, MS_PER_TICK};
 use wusel_game::rules::Rules;
@@ -180,6 +180,8 @@ pub struct Host<T: Transport> {
     /// the client sets them (`set_options`).
     pub options: Option<Vec<(String, i32)>>,
     next_member: u32,
+    /// Messages from guests that came in parts.
+    joiner: Joiner,
 }
 
 /// A random game token (not part of the simulation).
@@ -229,6 +231,7 @@ impl<T: Transport> Host<T> {
             archon: false,
             options: None,
             next_member: 1,
+            joiner: Joiner::default(),
         }
     }
 
@@ -438,14 +441,18 @@ impl<T: Transport> Host<T> {
     }
 
     fn send(&mut self, peer: PeerId, m: &Msg) {
-        self.transport.send(peer, true, &encode(m));
+        for f in frames(m) {
+            self.transport.send(peer, true, &f);
+        }
     }
 
     fn broadcast(&mut self, m: &Msg) {
-        let bytes = encode(m);
+        let frames = frames(m);
         let peers: Vec<PeerId> = self.guests.keys().copied().collect();
         for p in peers {
-            self.transport.send(p, true, &bytes);
+            for f in &frames {
+                self.transport.send(p, true, f);
+            }
         }
     }
 
@@ -619,6 +626,7 @@ impl<T: Transport> Host<T> {
                     self.seat_guest(peer, player);
                 }
                 NetEvent::PeerLeft(peer) => {
+                    self.joiner.forget(peer);
                     if let Some(g) = self.guests.remove(&peer) {
                         if self.occupants(g.player) > 0 {
                             // archon: the seat's other players play on
@@ -642,7 +650,7 @@ impl<T: Transport> Host<T> {
                     }
                 }
                 NetEvent::Data { peer, data } => {
-                    let Some(m) = decode(&data) else { continue };
+                    let Some(m) = self.joiner.push(peer, &data) else { continue };
                     let Some(player) = self.guests.get(&peer).map(|g| g.player) else {
                         continue;
                     };
@@ -845,6 +853,8 @@ pub struct GuestSession<T: Transport> {
     /// The host's values of the options every player must share
     /// (`Msg::Options`; `None` until they arrive).
     pub options: Option<Vec<(String, i32)>>,
+    /// Messages from the host that came in parts.
+    joiner: Joiner,
 }
 
 impl<T: Transport> GuestSession<T> {
@@ -878,6 +888,7 @@ impl<T: Transport> GuestSession<T> {
             paused: 0,
             last_step: Vec::new(),
             options: None,
+            joiner: Joiner::default(),
         }
     }
 
@@ -935,8 +946,9 @@ impl<T: Transport> GuestSession<T> {
     }
 
     pub fn command(&mut self, cmd: Command) {
-        self.transport
-            .send(self.host, true, &encode(&Msg::Commands { cmds: vec![cmd] }));
+        for f in frames(&Msg::Commands { cmds: vec![cmd] }) {
+            self.transport.send(self.host, true, &f);
+        }
     }
 
     /// Lobby: choose my tribe.
@@ -982,7 +994,7 @@ impl<T: Transport> GuestSession<T> {
                 }
                 _ => continue,
             };
-            let Some(m) = decode(&data) else { continue };
+            let Some(m) = self.joiner.push(self.host, &data) else { continue };
             match m {
                 Msg::Welcome {
                     player,

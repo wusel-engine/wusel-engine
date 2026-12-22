@@ -324,7 +324,28 @@ pub struct Game {
     /// depend on which client asks.
     #[serde(default)]
     pub explore: Option<Box<crate::fog::Fog>>,
+    /// Rule changes beyond the original this game was started with.
+    #[serde(default)]
+    pub tweaks: Tweaks,
 }
+
+/// Rule changes beyond the original game (the engine's gameplay options),
+/// fixed when a game starts. Part of the state, so savegames, replays and
+/// network snapshots carry them. All zero is the original game.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tweaks {
+    /// The transport pass starts every transport it can, not just one per
+    /// good and eco-sector (the original's goods jam, coal above all).
+    pub transport_plus: bool,
+    /// Settler limit: 0 the original's, 1 twice, 2 four times as high.
+    pub settler_limit: u8,
+    /// Orders reach up to 2500 selected units instead of 100.
+    pub big_selection: bool,
+}
+
+/// Units one order reaches (original, `Tweaks::big_selection`).
+pub const MAX_GROUP: usize = 100;
+pub const MAX_GROUP_BIG: usize = 2500;
 
 /// Phases timed by `Game::prof`.
 pub const PROF_PHASES: [&str; 11] = [
@@ -447,6 +468,7 @@ impl Game {
             veh: Default::default(),
             dark: Default::default(),
             explore: None,
+            tweaks: Tweaks::default(),
         };
         g.init_nature();
         g.rebuild_tiling();
@@ -556,6 +578,11 @@ impl Game {
     }
 
     /// Recompute caches that are not part of the saved state.
+    /// Units one order reaches.
+    pub fn max_group(&self) -> usize {
+        if self.tweaks.big_selection { MAX_GROUP_BIG } else { MAX_GROUP }
+    }
+
     pub fn rebuild_derived(&mut self, rules: Arc<Rules>) {
         self.rules = Some(rules);
         self.rebuild_tiling();

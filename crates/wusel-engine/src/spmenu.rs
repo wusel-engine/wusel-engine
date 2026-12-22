@@ -754,6 +754,8 @@ struct Free {
     /// player 1's tribe (else each plays the next seat).
     split: u8,
     split_shared: bool,
+    /// Typing a map's name (`map_search` option).
+    search: crate::mapsearch::Search,
 }
 
 /// Random-map screen state.
@@ -883,6 +885,7 @@ impl SpMenu {
                 // the launcher's party (Who plays?) sets the number of views
                 split: if Self::split_offered() { crate::platform::get().party().len().max(1).clamp(1, 4) as u8 } else { 1 },
                 split_shared: false,
+                search: Default::default(),
             },
             saves: Vec::new(),
             save_scroll: 0,
@@ -1558,6 +1561,54 @@ impl SpMenu {
 
     pub fn pointer(&mut self, x: f32, y: f32) {
         self.pointer = (x, y);
+    }
+
+    /// The free-game map list takes the keyboard (`map_search` option).
+    fn map_keys(&self) -> bool {
+        self.screen == Some(Sp::FreeMaps) && crate::options::on("map_search")
+    }
+
+    fn select_and_show(&mut self, i: usize) {
+        self.free.scroll = crate::mapsearch::scroll_to(i, self.free.scroll, 7);
+        self.select_map(i);
+    }
+
+    /// A navigation key on the map list; false if it is not taken.
+    pub fn map_key(&mut self, k: crate::settings_ui::Key) -> bool {
+        if !self.map_keys() {
+            return false;
+        }
+        match crate::mapsearch::step(k, self.free.sel, self.free.list.len(), 7) {
+            Some(i) => {
+                self.select_and_show(i);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A typed character on the map list (Enter goes on to the game
+    /// settings); false if it is not taken.
+    pub fn map_char(&mut self, c: char) -> bool {
+        if !self.map_keys() {
+            return false;
+        }
+        if c == '\n' || c == '\r' {
+            if self.free.sel.is_some() {
+                self.open_game_settings();
+            }
+            return true;
+        }
+        let names: Vec<String> = self
+            .free
+            .list
+            .iter()
+            .map(|p| p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())
+            .collect();
+        if let Some(i) = self.free.search.type_char(c, &names, self.free.sel) {
+            self.select_and_show(i);
+        }
+        true
     }
 
     pub fn scroll_wheel(&mut self, lines: i32) {

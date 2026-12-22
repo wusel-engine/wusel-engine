@@ -30,6 +30,10 @@ your own.
   presets: *Vanilla* (as close to the original as possible), *Vanilla+*
   (the same game with obvious conveniences and bug fixes) and
   *Recommended*. Every addition can be switched on or off on its own.
+- **Gameplay helpers, if you want them**: Transport+ (carriers no longer
+  jam on coal and other goods), a higher settler limit, selections of up
+  to 2500 units, placing a building type several times in a row, typing
+  to find a map in the map lists, and a faster game speed in single player.
 - **Online over [Warpzone](https://warpzone.gg)**: public and private
   rooms, a ranked 1 vs 1 ladder, friends, achievements, cloud saves for
   your progress, watching running games, and switching to another Warpzone

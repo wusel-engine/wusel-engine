@@ -279,6 +279,10 @@ impl Game {
                 .map(|p| p.transport.clone())
                 .unwrap_or_default();
             for g in order {
+                if self.tweaks.transport_plus {
+                    self.transport_all(eco, owner, g);
+                    continue;
+                }
                 let passes = if g == good::COAL { 2 } else { 1 };
                 for pass in 0..passes {
                     self.transport_good(
@@ -416,6 +420,84 @@ impl Game {
             }
         }
         self.start_transport(c, src, pin, g);
+    }
+
+    /// Transport+ (`Tweaks::transport_plus`): like `transport_good`, but
+    /// every request that has a source and a free carrier gets its
+    /// transport in this pass, best score first. The supply distribution
+    /// is chosen again before each one, so the shares stay as set.
+    fn transport_all(&mut self, eco: u32, owner: u8, g: u8) {
+        let gi = g as usize;
+        let reqs: Vec<Id> = self.requests[gi]
+            .iter()
+            .copied()
+            .filter(|&b| {
+                self.entities.get(b).is_some_and(|e| e.owner == owner) && self.entity_eco(b) == eco
+            })
+            .collect();
+        if reqs.is_empty() {
+            return;
+        }
+        let set: std::collections::BTreeSet<Id> = reqs.iter().copied().collect();
+        self.requests[gi].retain(|b| !set.contains(b));
+        // (score, list position, building, input pile), best first
+        let mut open: Vec<(u32, usize, Id, Id)> = Vec::new();
+        for (i, &b) in reqs.iter().take(100).enumerate() {
+            let Some(bp) = self.entities.get(b).map(|e| e.pos) else {
+                continue;
+            };
+            let Some(pin) = self.input_pile(b, g) else {
+                continue;
+            };
+            let Some(src) = self.nearest_offered_pile(eco, g, bp, pin) else {
+                continue;
+            };
+            let Some(pp) = self.entities.pile(pin) else {
+                continue;
+            };
+            if !pp.has_space() {
+                continue;
+            }
+            let d = bp.dist(self.entities.get(src).unwrap().pos);
+            let site = self.entities.building(b).is_some_and(|x| x.site.is_some());
+            let score = if site { 65536 } else { urgency(pp.amount, pp.coming, d) };
+            if score > 0 {
+                open.push((score, i, b, pin));
+            }
+        }
+        open.sort_by_key(|&(score, i, _, _)| (std::cmp::Reverse(score), i));
+        while !open.is_empty() {
+            open.retain(|&(_, _, _, pin)| self.entities.pile(pin).is_some_and(|p| p.has_space()));
+            let left: Vec<Id> = open.iter().map(|x| x.2).collect();
+            let allowed = self.choose_consumer(owner, g, &left);
+            let pick = open.iter().position(|&(_, _, b, _)| {
+                let t = self.btype_of(b);
+                let trade = t == building::MARKETPLACE || t == building::PORTA;
+                (trade && self.is_working(b))
+                    || allowed == Consumer::Anyone
+                    || (allowed == Consumer::Type(t) && self.is_working(b))
+            });
+            let Some(k) = pick else { break };
+            let (_, _, b, pin) = open.remove(k);
+            let Some(bp) = self.entities.get(b).map(|e| e.pos) else {
+                continue;
+            };
+            let Some(src) = self.nearest_offered_pile(eco, g, bp, pin) else {
+                continue;
+            };
+            // no carrier left: nothing more this pass
+            let src_pos = self.entities.get(src).unwrap().pos;
+            let Some(c) = self.nearest_free(owner, eco, settler::CARRIER, src_pos) else {
+                break;
+            };
+            let bt = self.btype_of(b) as usize;
+            if bt <= 41 {
+                if let Some(d) = self.player_mut(owner).and_then(|p| p.delivered.get_mut(bt)) {
+                    *d = d.wrapping_add(1);
+                }
+            }
+            self.start_transport(c, src, pin, g);
+        }
     }
 
     /// Tool needed to become `stype` (SettlerValues `tool`), 0 = none.
@@ -588,7 +670,7 @@ impl Game {
                     10000 / self.players.len()
                 } else {
                     SETTLER_LIMIT
-                };
+                } << self.tweaks.settler_limit.min(2);
                 if self.settler_total(owner) < limit {
                     let door = at.offset(info.door.0, info.door.1);
                     if let Some(p) = self.free_cell_near(door) {

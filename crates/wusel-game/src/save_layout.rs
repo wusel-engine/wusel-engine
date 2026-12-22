@@ -34,7 +34,8 @@ macro_rules! layout {
 /// Every layout, newest first. The current one is `SAVE_FORMAT`'s
 /// (`tests/save_format.rs` checks it against the types).
 pub static LAYOUTS: &[Layout] = &[
-    layout!(3, "0.2.34 –", "3.json"),
+    layout!(4, "0.3.14 –", "4.json"),
+    layout!(3, "0.2.34 – 0.3.13", "3.json"),
     layout!(2, "0.2.17 – 0.2.33", "2.json"),
     layout!(0, "0.2.14 – 0.2.16", "0.2.16.json"),
     layout!(0, "0.2.3 – 0.2.13", "0.2.13.json"),

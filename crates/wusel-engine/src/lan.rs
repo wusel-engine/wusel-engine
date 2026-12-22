@@ -115,6 +115,7 @@ impl Online for Lan {
         let (map, texture_set, map_name) = crate::online::open_for_hosting(map_path)?;
         let players = map.players()?.len().max(1) as u8;
         let mut game = Game::from_map(&map, rules)?;
+        game.tweaks = crate::options::tweaks();
         // WUSEL_AI_SEATS="3:2,4:1": computer players (seat:level), for testing
         for seat in std::env::var("WUSEL_AI_SEATS").unwrap_or_default().split(',') {
             if let Some((p, l)) = seat.split_once(':')

@@ -4,7 +4,7 @@ use crate::transport::MAX_DATAGRAM;
 use wusel_game::game::Command;
 use serde::{Deserialize, Serialize};
 
-pub const PROTOCOL: u32 = 9;
+pub const PROTOCOL: u32 = 10;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum Msg {
@@ -86,6 +86,14 @@ pub enum Msg {
     Options {
         values: Vec<(String, i32)>,
     },
+    /// Either way: part `index` of `count` of a message too large for one
+    /// datagram (an order for thousands of units); see `frames`/`Joiner`.
+    Part {
+        id: u32,
+        index: u16,
+        count: u16,
+        data: Vec<u8>,
+    },
 }
 
 /// Also the head of network savegames: a change of its layout needs the
@@ -149,6 +157,61 @@ pub fn encode(m: &Msg) -> Vec<u8> {
 
 pub fn decode(b: &[u8]) -> Option<Msg> {
     bincode::deserialize(b).ok()
+}
+
+/// The datagrams of a message: itself, or `Msg::Part`s when it is too
+/// large for one (they need a reliable, ordered link).
+pub fn frames(m: &Msg) -> Vec<Vec<u8>> {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let bytes = encode(m);
+    if bytes.len() <= MAX_DATAGRAM {
+        return vec![bytes];
+    }
+    let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let chunks: Vec<&[u8]> = bytes.chunks(PART).collect();
+    let count = chunks.len() as u16;
+    chunks
+        .into_iter()
+        .enumerate()
+        .map(|(i, c)| encode(&Msg::Part { id, index: i as u16, count, data: c.to_vec() }))
+        .collect()
+}
+
+/// Puts `Msg::Part`s back together, per sending peer.
+#[derive(Default)]
+pub struct Joiner {
+    open: std::collections::BTreeMap<crate::transport::PeerId, (u32, u16, Vec<u8>)>,
+}
+
+impl Joiner {
+    /// A datagram from `peer`: the message, once it is complete.
+    pub fn push(&mut self, peer: crate::transport::PeerId, data: &[u8]) -> Option<Msg> {
+        match decode(data)? {
+            Msg::Part { id, index, count, data } => {
+                let e = self.open.entry(peer).or_insert((id, 0, Vec::new()));
+                if e.0 != id || e.1 != index {
+                    // a lost or new message: only a first part starts one
+                    *e = (id, 0, Vec::new());
+                    if index != 0 {
+                        return None;
+                    }
+                }
+                e.1 += 1;
+                e.2.extend_from_slice(&data);
+                if e.1 < count {
+                    return None;
+                }
+                let (_, _, whole) = self.open.remove(&peer)?;
+                decode(&whole)
+            }
+            m => Some(m),
+        }
+    }
+
+    /// Forget what `peer` had begun to send (it left).
+    pub fn forget(&mut self, peer: crate::transport::PeerId) {
+        self.open.remove(&peer);
+    }
 }
 
 /// Bytes of snapshot data per fragment (fits a datagram with framing).
@@ -226,5 +289,42 @@ mod tests {
             "the saved roster layout changed"
         );
         assert_eq!(bincode::deserialize::<Roster>(&b).unwrap(), r);
+    }
+}
+
+#[cfg(test)]
+mod part_tests {
+    use super::*;
+
+    #[test]
+    fn large_messages_travel_in_parts() {
+        let ids: Vec<u16> = (0..2500).collect();
+        let m = Msg::Commands {
+            cmds: vec![Command::MoveUnits { player: 1, ids, to: wusel_game::grid::Pos::new(3, 4), flags: 0 }],
+        };
+        let f = frames(&m);
+        assert!(f.len() > 1);
+        assert!(f.iter().all(|d| d.len() <= MAX_DATAGRAM));
+        let mut j = Joiner::default();
+        let small = encode(&Msg::Progress { tick: 5 });
+        // another peer's message in between does not disturb it
+        let mut got = None;
+        for (i, d) in f.iter().enumerate() {
+            if i == 1 {
+                assert_eq!(j.push(9, &small), Some(Msg::Progress { tick: 5 }));
+            }
+            let r = j.push(7, d);
+            assert_eq!(r.is_some(), i == f.len() - 1);
+            got = got.or(r);
+        }
+        assert_eq!(got, Some(m.clone()));
+        // a message cut short is dropped, the next one comes through whole
+        let mut j = Joiner::default();
+        assert_eq!(j.push(7, &f[0]), None);
+        for d in frames(&m) {
+            got = j.push(7, &d);
+        }
+        assert_eq!(got, Some(m));
+        assert_eq!(frames(&Msg::Progress { tick: 1 }).len(), 1);
     }
 }

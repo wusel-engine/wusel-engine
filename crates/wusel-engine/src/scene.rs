@@ -664,6 +664,9 @@ fn snap_to_pixels(cam: &Camera, w: u32, h: u32, at: [f32; 2], offset: [f32; 2]) 
     ]
 }
 
+/// Fastest single-player game speed (`Scene::speed`).
+pub const MAX_SPEED: u8 = 4;
+
 pub struct Scene {
     pub land: LandscapeMesh,
     pub land_pipe: LandscapePipeline,
@@ -720,6 +723,8 @@ pub struct Scene {
     pub hold: bool,
     /// Left for another game: nothing runs any more.
     pub frozen: bool,
+    /// Single player: game speed 1..=MAX_SPEED (the `game_speed` option).
+    pub speed: u8,
     /// Which button hints to draw (set by the window code each frame).
     pub hints: crate::input::Hints,
     /// The replay being recorded (replay.rs); started on the first tick,
@@ -874,6 +879,7 @@ impl Scene {
             status_line: String::new(),
             hold: false,
             frozen: false,
+            speed: 1,
             hints: crate::input::Hints::None,
             replay_rec: None,
             rec_started: false,
@@ -1074,7 +1080,7 @@ impl Scene {
         if self.frozen {
             return;
         }
-        let ms = if self.hold { 0.0 } else { ms };
+        let ms = if self.hold { 0.0 } else { ms * self.game_speed() as f32 };
         self.ensure_recording();
         let (mil, player, rec) = (&mut self.mil, self.player, &mut self.replay_rec);
         self.session.advance_with(ms, &mut self.acc_ms, |g, cmds| {
@@ -1091,6 +1097,24 @@ impl Scene {
         }
         self.after_advance();
         self.net.autosave(&self.session, self.texture_set);
+    }
+
+    /// How many times as fast as normal the game runs: only a single-player
+    /// game with the `game_speed` option runs faster.
+    pub fn game_speed(&self) -> u8 {
+        if matches!(self.session, Session::Local { .. }) && crate::options::on("game_speed") {
+            self.speed.clamp(1, MAX_SPEED)
+        } else {
+            1
+        }
+    }
+
+    /// + / −: faster or slower (single player, `game_speed` option).
+    pub fn change_speed(&mut self, faster: bool) {
+        if !matches!(self.session, Session::Local { .. }) || !crate::options::on("game_speed") {
+            return;
+        }
+        self.speed = if faster { (self.speed + 1).min(MAX_SPEED) } else { self.speed.saturating_sub(1).max(1) };
     }
 
     /// Replay viewer / spectator: show the whole map (0) or player `view`'s
@@ -2045,6 +2069,7 @@ impl Scene {
             }
         };
         let mut found: Vec<u16> = Vec::new();
+        let limit = g.max_group();
         let mut centre = false;
         match (t, mode) {
             (0, _) => {}
@@ -2090,7 +2115,7 @@ impl Scene {
                             found.push(e.id);
                         }
                     }
-                    if found.len() >= 100 {
+                    if found.len() >= limit {
                         break;
                     }
                 }
@@ -2104,7 +2129,7 @@ impl Scene {
                 if sector > 0 {
                     'outer: for lt in levels(t) {
                         for id in list(lt) {
-                            if found.len() >= 100 {
+                            if found.len() >= limit {
                                 break 'outer;
                             }
                             let e = g.entities.get(id).unwrap();
@@ -2190,10 +2215,13 @@ impl Scene {
         ]
         .into_iter()
         .find(|k| inside.iter().any(|x| x.1 == *k));
+        // as many as one order reaches
+        let limit = self.session.game().max_group();
         self.mil.selected = inside
             .into_iter()
             .filter(|x| Some(x.1) == kind)
             .map(|x| x.0)
+            .take(limit)
             .collect();
         self.ui.units = self.mil.selected.clone();
         self.ui.show_units();
@@ -2675,6 +2703,21 @@ impl Scene {
             w,
             h,
         );
+        if self.game_speed() > 1 {
+            let s = tr!("game-speed", speed = self.game_speed() as u32);
+            self.ui.text.draw(
+                &gpu.device,
+                &gpu.queue,
+                &mut self.sprites.atlas,
+                &mut self.ui_batch,
+                &s,
+                1,
+                [0.0, 8.0, w as f32, 24.0],
+                crate::text::Align::Center,
+                true,
+                false,
+            );
+        }
         if let Some(msg) = self.session.banner() {
             self.ui.text.draw(
                 &gpu.device,
