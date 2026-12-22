@@ -11,6 +11,7 @@
 mod borders;
 mod campaign;
 mod colony;
+mod guests;
 mod paths;
 mod quality;
 mod queries;
@@ -26,7 +27,7 @@ mod war;
 use crate::State;
 use crate::arena::ObjId;
 use crate::commands::{Command, Refused};
-use crate::data::{BuildingType, Nation};
+use crate::data::{BuildingType, Nation, Quality};
 use crate::geometry::{Dir, Pt, Size};
 use crate::ground::{Land, S2Ground, Surface};
 use crate::settings::{PlayerSetup, Settings};

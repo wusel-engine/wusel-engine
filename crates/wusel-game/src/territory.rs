@@ -1,6 +1,7 @@
 //! Territory: influence of occupied military buildings, owner
 //! resolution (`SetOwner`), effects of owner changes, border stones;
-//! civilians fleeing from foreign land.
+//! civilians fleeing from foreign land. Land of guests ([`crate::guests`]) is given
+//! and taken by the other game.
 
 use crate::entity::{Activity, Id, Kind};
 use crate::game::Game;
@@ -31,7 +32,7 @@ impl Game {
         let (bx1, by1) = ((at.x + 100).min(mw - 2), (at.y + 100).min(mh - 2));
         let mut bs: Vec<(Pos, u8, u16)> = Vec::new();
         for (&id, t) in &self.mil.towers {
-            if !t.occupied || id == exempt {
+            if !t.occupied || id == exempt || self.entities.get(id).is_some_and(|e| self.is_guest(e.owner)) {
                 continue;
             }
             let Some(e) = self.entities.get(id).filter(|e| e.alive && e.uid == t.uid) else {
@@ -74,7 +75,8 @@ impl Game {
                 }
             }
         }
-        // 3. resolution in spiral order around (x, y)
+        // 3. resolution in spiral order around (x, y); land of guests is theirs
+        let guests = self.has_guests();
         let mut changed = Vec::new();
         let mut burn = Vec::new();
         // (every claim's rings; the original's castle has 40)
@@ -83,6 +85,9 @@ impl Game {
             let c = at.offset(e.dx as i32, e.dy as i32);
             let Some(a) = area(c) else { continue };
             let i = self.world.idx(c);
+            if guests && self.is_guest(self.world.owner[i]) {
+                continue;
+            }
             let b = best[a];
             if b == 0 {
                 self.world.flags[i] &= !flag::MILITARY;

@@ -62,8 +62,14 @@ const MAX_FUNCS: usize = 64;
 pub struct Slot {
     /// Alliance id; 0 = the slot does not take part ("not used").
     pub team: u8,
-    /// Player type: 0 closed, 1 human, 2 computer (easy), 3 computer (hard).
+    /// Player type: 0 closed, 1 human, 2 computer (easy), 3 computer (hard),
+    /// [`Slot::GUEST`].
     pub kind: u8,
+}
+
+impl Slot {
+    /// Plays another game on the same map ([`guests`](crate::guests)).
+    pub const GUEST: u8 = 4;
 }
 
 /// Game set-up the scripts see (mode, difficulty, slots, script text).
@@ -330,7 +336,7 @@ impl ScriptState {
                 .setup
                 .slots
                 .get(p as usize - 1)
-                .is_some_and(|s| s.kind >= 2)
+                .is_some_and(|s| (2..Slot::GUEST).contains(&s.kind))
     }
 
     fn report(&mut self, e: &LuaError) {
@@ -440,7 +446,7 @@ impl Game {
         };
         for i in 0..self.script.setup.slots.len() {
             let slot = self.script.setup.slots[i];
-            if slot.kind == 0 {
+            if slot.kind == 0 || slot.kind == Slot::GUEST {
                 continue;
             }
             let p = i as u8 + 1;
@@ -661,7 +667,8 @@ impl Game {
     }
 
     pub fn default_player_lost_check(&mut self, p: i32) {
-        if self.script.used(p) && !self.has_lost(p) && self.loss_rule(p) {
+        // (whether a guest has lost, his own game says)
+        if self.script.used(p) && !self.has_lost(p) && !self.is_guest(p as u8) && self.loss_rule(p) {
             self.mark_player_lost(p);
         }
     }

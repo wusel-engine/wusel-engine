@@ -10,8 +10,8 @@
 //! what the triangles around a node allow, what lies in the ground, and what stands there
 //! that does not belong to this game. [`S2Ground`] is the land of a Settlers II map.
 //!
-//! When games are mixed on one map, the match brings a second implementation that translates
-//! the other game's land and buildings; it becomes another variant of [`Land`]. The land is
+//! When games are mixed on one map, the match keeps the last two up to date: who owns land by
+//! the rules of the other game, and what stands there ([`guests`](crate::guests)). The land is
 //! owned by the state (and not borrowed for a step), because it has to be saved with it.
 
 use crate::geometry::{Pt, Size};
@@ -127,9 +127,27 @@ pub trait Ground {
         &TREES[0]
     }
 
-    /// Player (counted from 1) of another game who owns the node.
-    fn foreign_owner(&self, _p: Pt) -> u8 {
-        0
+    /// Who owns the node by the rules of another game.
+    fn foreign_owner(&self, _p: Pt) -> Foreign {
+        Foreign::NOBODY
+    }
+}
+
+/// Land of a player of another game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct Foreign {
+    /// Counted from 1, 0 is nobody.
+    pub owner: u8,
+    /// He still has a building that claims it. In Settlers IV land stays with its last owner
+    /// until somebody else reaches it.
+    pub held: bool,
+}
+
+impl Foreign {
+    pub const NOBODY: Self = Self { owner: 0, held: false };
+
+    pub fn held(owner: u8) -> Self {
+        Self { owner, held: owner != 0 }
     }
 }
 
@@ -147,6 +165,10 @@ pub struct S2Ground {
     resources: Vec<Resource>,
     /// Greenland, wasteland or winter world: index into [`TREES`].
     landscape: u8,
+    /// Things and owners of another game, see [`Ground::obstacle`] and
+    /// [`Ground::foreign_owner`]. Empty where only one game is played.
+    obstacles: Vec<Blocking>,
+    foreign: Vec<Foreign>,
 }
 
 /// The height most of a map lies at.
@@ -163,7 +185,27 @@ impl S2Ground {
             triangles: vec![[0; 2]; count],
             resources: vec![Resource::NOTHING; count],
             landscape: 0,
+            obstacles: Vec::new(),
+            foreign: Vec::new(),
         }
+    }
+
+    /// Makes room for the things and owners of another game.
+    pub fn share(&mut self) {
+        self.obstacles.resize(self.size.count(), Blocking::None);
+        self.foreign.resize(self.size.count(), Foreign::NOBODY);
+    }
+
+    /// Only after [`S2Ground::share`].
+    pub(crate) fn set_obstacle(&mut self, p: Pt, blocking: Blocking) {
+        let i = self.size.index(p);
+        self.obstacles[i] = blocking;
+    }
+
+    /// Only after [`S2Ground::share`].
+    pub(crate) fn set_foreign_owner(&mut self, p: Pt, owner: Foreign) {
+        let i = self.size.index(p);
+        self.foreign[i] = owner;
     }
 
     pub fn set_landscape(&mut self, landscape: FileLandscape) {
@@ -275,6 +317,14 @@ impl Ground for S2Ground {
     fn trees(&self) -> &[u8] {
         TREES[usize::from(self.landscape)]
     }
+
+    fn obstacle(&self, p: Pt) -> Blocking {
+        self.obstacles.get(self.size.index(p)).copied().unwrap_or_default()
+    }
+
+    fn foreign_owner(&self, p: Pt) -> Foreign {
+        self.foreign.get(self.size.index(p)).copied().unwrap_or_default()
+    }
 }
 
 /// The land a state stands on.
@@ -329,7 +379,7 @@ impl Ground for Land {
         g.obstacle(p)
     }
 
-    fn foreign_owner(&self, p: Pt) -> u8 {
+    fn foreign_owner(&self, p: Pt) -> Foreign {
         let Self::S2(g) = self;
         g.foreign_owner(p)
     }

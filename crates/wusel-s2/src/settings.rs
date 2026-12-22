@@ -361,6 +361,8 @@ pub enum Control {
     Computer,
     /// Nobody plays here, the start position stays empty.
     Nobody,
+    /// Plays another game on the same map, see [`guests`](crate::guests).
+    Guest,
 }
 
 /// One player as set up before the match.

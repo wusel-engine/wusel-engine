@@ -145,7 +145,9 @@ const MOST_ORDERED: i32 = 100;
 impl State {
     /// Carries out an order of a player.
     pub fn command(&mut self, player: u8, command: &Command) -> Result<(), Refused> {
-        if !self.players.get(usize::from(player)).is_some_and(|p| p.is_used() && !p.defeated) {
+        if !self.players.get(usize::from(player)).is_some_and(|p| p.is_used() && !p.defeated)
+            || self.is_guest(player)
+        {
             return Err(Refused::Player);
         }
         if !self.on_map(command) {

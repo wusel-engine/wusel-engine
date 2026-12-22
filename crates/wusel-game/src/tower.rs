@@ -209,8 +209,11 @@ impl Game {
         {
             self.mil.towers.get_mut(&id).unwrap().door_invulnerable = false;
         }
-        self.order_warriors(id);
-        self.throw_out(id);
+        // (the soldiers of a guest are his own game's business)
+        if !self.is_guest(owner) {
+            self.order_warriors(id);
+            self.throw_out(id);
+        }
         let _ = at;
     }
 
@@ -224,6 +227,13 @@ impl Game {
             })
             .map(|(&i, _)| i)
             .collect()
+    }
+
+    /// Nobody walks to this building any more.
+    pub(crate) fn release_ordered(&mut self, id: Id) {
+        for u in self.ordered_units(id) {
+            self.free_unit(u);
+        }
     }
 
     /// (inside, ordered) per slot kind.

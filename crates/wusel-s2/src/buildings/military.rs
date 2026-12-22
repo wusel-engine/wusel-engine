@@ -354,7 +354,7 @@ impl State {
 
     /// Orders soldiers or sends some home, so that the number is right.
     pub(crate) fn regulate_troops(&mut self, id: ObjId) {
-        if self.military(id).capturing || self.military(id).regulating {
+        if self.military(id).capturing || self.military(id).regulating || self.is_guest(self.node(id).player) {
             return;
         }
         self.military_mut(id).regulating = true;
@@ -665,6 +665,9 @@ impl State {
 
         self.unregister_building(id, old);
         self.node_mut(id).player = player;
+        if self.is_guest(old) && !self.is_guest(player) {
+            self.building_of_guest_taken(id);
+        }
         self.register_building(id);
         self.capture_flag(self.flag_of(id), player);
         self.recalc_territory(id, Reason::Captured);

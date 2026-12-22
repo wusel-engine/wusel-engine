@@ -281,7 +281,7 @@ impl State {
     /// A player without warehouses and military buildings is out.
     fn test_defeat(&mut self, player: u8) {
         let own = self.player(player);
-        if own.military.is_empty() && own.warehouses.is_empty() {
+        if !self.is_guest(player) && own.military.is_empty() && own.warehouses.is_empty() {
             self.defeat(player);
         }
     }

@@ -72,7 +72,7 @@ pub struct Building {
 }
 
 /// The nodes a large building covers besides its own.
-const WINGS: [Dir; 3] = [Dir::W, Dir::NW, Dir::NE];
+pub(crate) const WINGS: [Dir; 3] = [Dir::W, Dir::NW, Dir::NE];
 
 impl BuildingType {
     fn is_large(self) -> bool {
@@ -165,7 +165,7 @@ impl State {
                 self.new_road(RoadKind::Normal, [flag, id], vec![Dir::NW]);
             }
         }
-        if typ.is_large() {
+        if typ.is_large() && !self.is_guest(player) {
             for dir in WINGS {
                 let p = self.world.next(pos, dir);
                 if typ == BuildingType::Headquarters
@@ -227,7 +227,10 @@ impl State {
     pub(crate) fn end_building(&mut self, id: ObjId) {
         let (typ, player, p) = (self.building(id).typ, self.node(id).player, self.pos(id));
         self.unplace(id);
-        self.start_fire(p, !matches!(typ.info().needs, Quality::Hut | Quality::Mine));
+        let guest = self.is_guest(player);
+        if !guest {
+            self.start_fire(p, !matches!(typ.info().needs, Quality::Hut | Quality::Mine));
+        }
         self.unregister_building(id, player);
         match self.building(id).what {
             What::Warehouse(_) => self.end_warehouse(id),
@@ -235,7 +238,9 @@ impl State {
             What::Military(_) => self.end_military(id),
         }
         self.disconnect_building(id, typ);
-        self.refund_building(id, typ);
+        if !guest {
+            self.refund_building(id, typ);
+        }
     }
 
     fn disconnect_building(&mut self, id: ObjId, typ: BuildingType) {
@@ -247,7 +252,7 @@ impl State {
             for dir in WINGS {
                 let p = self.world.next(self.pos(id), dir);
                 if let Some(there) = self.object_at(p)
-                    && matches!(self.get(there).kind, Kind::Extension(_))
+                    && matches!(self.get(there).kind, Kind::Extension(of) if of == id)
                 {
                     self.destroy_at(p);
                 }

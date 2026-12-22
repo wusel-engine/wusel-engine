@@ -17,6 +17,7 @@ pub mod fog;
 pub mod game;
 pub mod gift;
 pub mod grid;
+pub mod guests;
 pub mod ids;
 pub mod job;
 pub mod magic;

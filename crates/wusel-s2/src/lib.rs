@@ -148,6 +148,7 @@ pub mod flags;
 pub mod geometry;
 pub mod gift;
 pub mod ground;
+pub mod guests;
 pub mod loader;
 pub mod nature;
 pub mod notes;
@@ -234,7 +235,7 @@ impl State {
             self.destroy(id);
         }
         for player in 0..self.players.len() as u8 {
-            if self.player(player).is_used() {
+            if self.player(player).is_used() && !self.is_guest(player) {
                 self.test_emergency(player);
                 self.test_pacts(player);
             }

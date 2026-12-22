@@ -484,10 +484,17 @@ impl Game {
         };
         g.init_nature();
         g.rebuild_tiling();
+        g.clear_guest_land();
         for b in map.buildings()? {
-            g.place_finished_building(b.player, b.kind as u16, Pos::new(b.x as i32, b.y as i32));
+            let at = Pos::new(b.x as i32, b.y as i32);
+            if !g.left_out(b.player, at) {
+                g.place_finished_building(b.player, b.kind as u16, at);
+            }
         }
         for s in map.settlers()? {
+            if g.left_out(s.player, Pos::new(s.x as i32, s.y as i32)) {
+                continue;
+            }
             if s.kind >= 200 {
                 // vehicle type = value − 200
                 let at = Pos::new(s.x as i32, s.y as i32);
@@ -500,7 +507,7 @@ impl Game {
         }
         for p in map.piles()? {
             let pos = Pos::new(p.x as i32, p.y as i32);
-            if g.world.inside(pos) && g.world.pile[g.world.idx(pos)] == 0 {
+            if g.world.inside(pos) && g.world.pile[g.world.idx(pos)] == 0 && !g.left_out(0, pos) {
                 g.create_pile(pos, p.good, p.amount.clamp(1, 8), PileRole::Storage, 0);
             }
         }

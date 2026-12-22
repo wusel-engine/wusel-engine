@@ -9,12 +9,15 @@
 //! Every occupied military building claims the nodes around it; where two reach the same
 //! node, the nearer one gets it. After a change only the surroundings of the building are
 //! worked out again, and whatever stands on lost land is destroyed.
+//!
+//! Land that a player of another game holds ([`guests`](crate::guests)) is his by the rules
+//! there; nobody here can claim it as long as he has it.
 
 use crate::State;
 use crate::arena::ObjId;
 use crate::data::{BuildingType, HARBOR_RADIUS, Quality, SIGHT_MILITARY};
 use crate::geometry::{Dir, Pt, Size};
-use crate::ground::Ground;
+use crate::ground::{Foreign, Ground};
 use crate::notes::{Message, Note};
 use crate::object::Kind;
 use crate::statistics::Stat;
@@ -79,6 +82,9 @@ impl State {
     /// How far a building's land reaches, 0 for none (also while a military building has
     /// not been occupied yet).
     pub fn land_radius(&self, id: ObjId) -> u32 {
+        if self.is_guest(self.node(id).player) {
+            return 0;
+        }
         match &self.get(id).kind {
             Kind::Building(building) if !building.never_occupied() => building.military_radius(),
             Kind::Site(site) if site.typ == BuildingType::HarborBuilding => HARBOR_RADIUS,
@@ -99,13 +105,23 @@ impl State {
     }
 
     fn new_region(&self, building: ObjId, radius: u32, reason: Reason) -> Region {
-        let map = self.world.size();
         let center = self.pos(building);
-        let mut region = Region::new(map, center, radius);
-        let holders = self.world.military_near(center, 3);
+        let mut region = Region::new(self.world.size(), center, radius);
+        let gone = (reason == Reason::Destroyed).then_some(building);
+        self.claim_land(&mut region, self.world.military_near(center, 3), gone);
+        if self.settings.options.no_allied_push {
+            self.leave_to_allies(&mut region, reason, building);
+        }
+        self.clean_region(&mut region);
+        region
+    }
+
+    /// Shares out the land of a region among the `holders`.
+    fn claim_land(&self, region: &mut Region, holders: Vec<ObjId>, gone: Option<ObjId>) {
+        let map = self.world.size();
         for id in holders.into_iter().chain(self.harbor_sites_from_sea.iter().copied()) {
             let radius = self.land_radius(id);
-            if (reason == Reason::Destroyed && id == building) || radius == 0 {
+            if gone == Some(id) || radius == 0 {
                 continue;
             }
             let (pos, owner) = (self.pos(id), self.node(id).player + 1);
@@ -114,39 +130,51 @@ impl State {
                 region.claim(p, owner, distance);
             }
         }
-        self.clean_region(&mut region, reason, building);
-        region
-    }
-
-    fn clean_region(&self, region: &mut Region, reason: Reason, trigger: ObjId) {
-        let world = &self.world;
-        if self.settings.options.no_allied_push {
-            let is_hq = matches!(&self.get(trigger).kind,
-                Kind::Building(b) if b.typ == BuildingType::Headquarters);
-            let pos = self.pos(trigger);
-            let owner_after = self.owner_in(region, pos);
-            let owner_before = if is_hq && reason == Reason::Built { owner_after } else { world.owner(pos) };
-            for (i, p) in region.points() {
-                let (old, new) = (world.owner(p), region.owner[i]);
-                if old == new {
-                    continue;
-                }
-                let allied = old > 0 && new > 0 && self.is_ally(old - 1, new - 1);
-                // Land of an ally is only taken over when he loses a building; nobody gains
-                // by losing a building, and nobody loses by gaining one.
-                if (allied && (owner_before != old || reason == Reason::Built) && !is_hq)
-                    || (owner_before == new && reason != Reason::Built)
-                    || (owner_before == old && old > 0 && reason == Reason::Built)
-                    || (owner_after == old && reason == Reason::Captured)
-                {
-                    region.owner[i] = old;
-                }
+        for (i, p) in region.points() {
+            let foreign = self.world.land.foreign_owner(p);
+            if foreign.held {
+                region.owner[i] = foreign.owner;
             }
         }
-        // Points without inner land next to them would only be loose border stones.
+    }
+
+    /// The option `no_allied_push`.
+    fn leave_to_allies(&self, region: &mut Region, reason: Reason, trigger: ObjId) {
+        let world = &self.world;
+        let is_hq = matches!(&self.get(trigger).kind,
+            Kind::Building(b) if b.typ == BuildingType::Headquarters);
+        let pos = self.pos(trigger);
+        let owner_after = self.owner_in(region, pos);
+        let owner_before = if is_hq && reason == Reason::Built { owner_after } else { world.owner(pos) };
+        for (i, p) in region.points() {
+            let (old, new) = (world.owner(p), region.owner[i]);
+            if old == new || self.owned_by_guest(old) || self.owned_by_guest(new) {
+                continue;
+            }
+            let allied = old > 0 && new > 0 && self.is_ally(old - 1, new - 1);
+            // Land of an ally is only taken over when he loses a building; nobody gains
+            // by losing a building, and nobody loses by gaining one.
+            if (allied && (owner_before != old || reason == Reason::Built) && !is_hq)
+                || (owner_before == new && reason != Reason::Built)
+                || (owner_before == old && old > 0 && reason == Reason::Built)
+                || (owner_after == old && reason == Reason::Captured)
+            {
+                region.owner[i] = old;
+            }
+        }
+    }
+
+    /// Owners count from 1, 0 is nobody.
+    fn owned_by_guest(&self, owner: u8) -> bool {
+        owner != 0 && self.is_guest(owner - 1)
+    }
+
+    /// Points without inner land next to them would only be loose border stones.
+    fn clean_region(&self, region: &mut Region) {
+        let world = &self.world;
         for (i, p) in region.points() {
             let owner = region.owner[i];
-            if owner == 0 {
+            if owner == 0 || self.owned_by_guest(owner) {
                 continue;
             }
             let near = Dir::ALL.map(|d| (d, world.next(p, d)));
@@ -157,9 +185,18 @@ impl State {
             }
             let heir = near.iter().find_map(|&(d, n)| {
                 let other = self.owner_in(region, n);
-                (other != 0 && other != owner && self.inside_in(region, n, other, d.opposite())).then_some(other)
+                (other != 0
+                    && other != owner
+                    && !self.owned_by_guest(other)
+                    && self.inside_in(region, n, other, d.opposite()))
+                .then_some(other)
             });
             region.owner[i] = heir.unwrap_or(0);
+        }
+        for (i, p) in region.points() {
+            if region.owner[i] == 0 {
+                region.owner[i] = world.land.foreign_owner(p).owner;
+            }
         }
     }
 
@@ -174,7 +211,21 @@ impl State {
         let pos = self.pos(building);
         let player = self.node(building).player;
         let region = self.new_region(building, radius + MARGIN, reason);
+        let lost = (reason == Reason::Built).then_some(pos);
+        self.share_out(&region, Some(building), lost);
 
+        let sight = radius + SIGHT_MILITARY;
+        if reason == Reason::Destroyed {
+            self.recalc_visibility_around(pos, sight, player, Some(building));
+        } else {
+            self.make_visible_around(pos, sight, player);
+        }
+    }
+
+    /// Gives the land of a region to its new owners, with everything that follows from it.
+    /// `trigger` is the building it happens for. Who loses land because of a new building at
+    /// `lost` is told.
+    fn share_out(&mut self, region: &Region, trigger: Option<ObjId>, lost: Option<Pt>) {
         let mut changed = Vec::new();
         let mut growth = vec![0i32; self.players.len()];
         for (i, p) in region.points() {
@@ -193,7 +244,7 @@ impl State {
         }
         let affected = self.world.size().with_neighbours(&changed);
         for &p in &affected {
-            self.destroy_rests(p, self.world.owner(p), building);
+            self.destroy_rests(p, self.world.owner(p), trigger);
         }
         // Roads that only pass through.
         for &p in &affected {
@@ -215,17 +266,12 @@ impl State {
                 self.update_quality(above);
             }
         }
-        self.recalc_border_stones(&region);
-
-        let sight = radius + SIGHT_MILITARY;
-        if reason == Reason::Destroyed {
-            self.recalc_visibility_around(pos, sight, player, Some(building));
-        } else {
-            self.make_visible_around(pos, sight, player);
-        }
+        self.recalc_border_stones(region);
         for (i, &change) in growth.iter().enumerate() {
             self.change_stat(i as u8, Stat::Country, change);
-            if reason == Reason::Built && change < 0 {
+            if let Some(pos) = lost
+                && change < 0
+            {
                 self.note(Note::Message { player: i as u8, message: Message::LostLand, at: Some(pos) });
             }
         }
@@ -233,6 +279,37 @@ impl State {
             self.mission_land_changed(&changed);
             self.note(Note::LandChanged { nodes: changed });
         }
+    }
+
+    /// Land of players of another game has changed hands. What becomes free goes to buildings
+    /// here that reach it.
+    pub fn set_foreign_land(&mut self, changes: &[(Pt, Foreign)]) {
+        const MARGIN: i32 = 2;
+        let Some(&(first, _)) = changes.first() else { return };
+        let (mut low, mut high) = (first, first);
+        for &(p, owner) in changes {
+            low = Pt::new(low.x.min(p.x), low.y.min(p.y));
+            high = Pt::new(high.x.max(p.x), high.y.max(p.y));
+            let crate::ground::Land::S2(land) = &mut self.world.land;
+            land.set_foreign_owner(p, owner);
+        }
+        let map = self.world.size();
+        let span = |low: u16, high: u16, whole: u16| (high - low + 1 + 2 * MARGIN as u16).min(whole);
+        let size = Size { w: span(low.x, high.x, map.w), h: span(low.y, high.y, map.h) };
+        let mut region = Region {
+            map,
+            x: i32::from(low.x) - MARGIN,
+            y: i32::from(low.y) - MARGIN,
+            size,
+            owner: vec![0; size.count()],
+            distance: vec![0; size.count()],
+        };
+        let mut holders: Vec<ObjId> =
+            self.players.iter().flat_map(|p| p.military.iter().chain(&p.warehouses).copied()).collect();
+        holders.sort_unstable_by(|a, b| b.cmp(a));
+        self.claim_land(&mut region, holders, None);
+        self.clean_region(&mut region);
+        self.share_out(&region, None, None);
     }
 
     /// Would pulling this building down change the owner of land one can walk on?
@@ -286,9 +363,9 @@ impl State {
     }
 
     /// Destroys what a player has built on land he lost.
-    fn destroy_rests(&mut self, p: Pt, owner: u8, except: ObjId) {
+    fn destroy_rests(&mut self, p: Pt, owner: u8, except: Option<ObjId>) {
         let Some(id) = self.node_at(p) else { return };
-        if id == except || (self.node(id).player + 1 == owner && !self.world.is_border(p, owner)) {
+        if Some(id) == except || (self.node(id).player + 1 == owner && !self.world.is_border(p, owner)) {
             return;
         }
         // Buildings that hold land themselves stay. Usually they stand on their player's
@@ -305,7 +382,8 @@ impl State {
                 return;
             }
         }
-        if is_flag && self.exists(except) && p != self.flag_place(except) {
+        let place = except.filter(|&e| self.exists(e)).map(|e| self.flag_place(e));
+        if is_flag && (except.is_none() || place.is_some_and(|place| p != place)) {
             self.destroy_attached_building(id);
         }
         self.destroy_at(p);

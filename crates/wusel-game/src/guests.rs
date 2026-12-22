@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Players of another game on the same map.
+//!
+//! In a match between games every game keeps its own rules and its own state, and each state
+//! knows all players. One who plays by other rules is a *guest* here ([`Slot::GUEST`]): he
+//! has no settlers, goods or buildings of his own, but he owns land and towers with soldiers
+//! in them. So borders, attacks and computer players work as they do among players of this
+//! game.
+//!
+//! The match is what keeps guests up to date (`wusel_match::mixed`), and it carries the
+//! outcome of fights to the other game.
+
+use crate::entity::{Id, Kind};
+use crate::game::Game;
+use crate::grid::Pos;
+use crate::military::{MilEvent, bt};
+use crate::script::Slot;
+use crate::world::flag;
+
+/// Soldiers by level.
+pub type Troops = [u32; 3];
+
+/// Swordsman and bowman of level 1.
+const SWORD: u16 = 29;
+const BOW: u16 = 32;
+
+/// Level (0 to 2) of a soldier.
+fn level(stype: u16) -> Option<usize> {
+    match stype {
+        SWORD..=31 => Some(usize::from(stype - SWORD)),
+        BOW..=34 => Some(usize::from(stype - BOW)),
+        _ => None,
+    }
+}
+
+impl Game {
+    pub fn is_guest(&self, player: u8) -> bool {
+        player != 0 && self.script.setup.slots.get(usize::from(player) - 1).is_some_and(|s| s.kind == Slot::GUEST)
+    }
+
+    pub fn has_guests(&self) -> bool {
+        self.script.setup.slots.iter().any(|s| s.kind == Slot::GUEST)
+    }
+
+    /// Does the map file put this down for a guest, who does not play with it?
+    pub(crate) fn left_out(&self, player: u8, at: Pos) -> bool {
+        const HOME: i32 = 40;
+        if !self.has_guests() {
+            return false;
+        }
+        let nearest = (0..self.players.len()).min_by_key(|&i| (self.players[i].start.dist(at), i));
+        let near = nearest.filter(|&i| self.players[i].start.dist(at) < HOME).map_or(0, |i| i as u8 + 1);
+        self.is_guest(player) || (player == 0 && self.is_guest(near))
+    }
+
+    /// Map files say whose the land is at the start; that of guests comes from their game.
+    pub(crate) fn clear_guest_land(&mut self) {
+        for i in 0..self.world.cells() {
+            if self.is_guest(self.world.owner[i]) {
+                self.world.owner[i] = 0;
+                self.world.flags[i] &= !flag::MILITARY;
+            }
+        }
+    }
+
+    /// Land of guests has changed hands; 0: it is free now, and towers of this game that
+    /// reach it get it.
+    pub fn set_guest_land(&mut self, changes: &[(Pos, u8)]) {
+        let (mut changed, mut burn, mut free) = (Vec::new(), Vec::new(), Vec::new());
+        for &(c, owner) in changes {
+            if !self.world.inside(c) {
+                continue;
+            }
+            let i = self.world.idx(c);
+            let old = self.world.owner[i];
+            if old == owner || (owner == 0 && !self.is_guest(old)) {
+                continue;
+            }
+            if owner == 0 {
+                self.world.flags[i] &= !flag::MILITARY;
+                free.push(c);
+            } else {
+                self.world.flags[i] |= flag::MILITARY;
+                if self.world.flags[i] & flag::BUILDING != 0 && old != 0 && !self.is_guest(old) {
+                    burn.push(c);
+                }
+            }
+            self.world.owner[i] = owner;
+            changed.push(c);
+        }
+        self.apply_owner_changes(&changed, &burn);
+        let Some(&first) = free.first() else { return };
+        let (low, high) = free.iter().fold((first, first), |(low, high), c| {
+            (Pos::new(low.x.min(c.x), low.y.min(c.y)), Pos::new(high.x.max(c.x), high.y.max(c.y)))
+        });
+        let mut near = Vec::new();
+        for (&id, tower) in &self.mil.towers {
+            let Some(e) = self.entities.get(id).filter(|e| e.alive && e.uid == tower.uid) else { continue };
+            let Some(b) = self.entities.building(id) else { continue };
+            let nearest = Pos::new(e.pos.x.clamp(low.x, high.x), e.pos.y.clamp(low.y, high.y));
+            // (diagonals count once or twice, so twice the reach is on the safe side)
+            if tower.occupied
+                && !self.is_guest(e.owner)
+                && e.pos.dist(nearest) <= 2 * self.numbers().territory_reach(b.btype)
+            {
+                near.push(e.pos);
+            }
+        }
+        for at in near {
+            self.territory_update(at, 0);
+        }
+    }
+
+    /// Is the land claimed by a tower? If not, its owner has only been the last one there.
+    pub fn land_is_held(&self, c: Pos) -> bool {
+        self.world.inside(c) && self.world.flags[self.world.idx(c)] & flag::MILITARY != 0
+    }
+
+    /// Ground on which something of the other game stands now, or no longer does. Soldiers
+    /// walk around it.
+    pub fn block_for_guests(&mut self, changes: &[(Pos, bool)]) {
+        let mut changed = Vec::new();
+        for &(c, blocked) in changes {
+            if !self.world.inside(c) {
+                continue;
+            }
+            let i = self.world.idx(c);
+            // Never the ground of a building here, that has its own marks.
+            if self.world.flags[i] & flag::BUILDING != 0 {
+                continue;
+            }
+            if blocked {
+                self.world.flags[i] |= flag::BLOCKED;
+            } else {
+                self.world.flags[i] &= !flag::BLOCKED;
+            }
+            changed.push(c);
+        }
+        if let Some(t) = self.tiling.as_mut() {
+            t.update(&self.world, &changed);
+        }
+    }
+
+    /// A guest has a new military building; nobody is inside yet.
+    pub fn add_guest_tower(&mut self, player: u8, btype: u16, at: Pos) -> Option<Id> {
+        debug_assert!(self.is_guest(player) && bt::is_tower(btype));
+        let id = self.place_finished_building(player, btype, at)?;
+        self.ensure_tower(id);
+        Some(id)
+    }
+
+    /// It is gone in the other game.
+    pub fn remove_guest_tower(&mut self, id: Id) {
+        if self.is_guest_tower(id) {
+            self.destroy_military(id, true);
+        }
+    }
+
+    pub fn is_guest_tower(&self, id: Id) -> bool {
+        self.mil.towers.contains_key(&id) && self.entities.get(id).is_some_and(|e| e.alive && self.is_guest(e.owner))
+    }
+
+    /// Soldiers in a tower by level, the one in its door too.
+    pub fn tower_troops(&self, id: Id) -> Troops {
+        let mut troops = [0; 3];
+        if let Some(t) = self.mil.towers.get(&id) {
+            for &s in t.slots.iter().chain(std::iter::once(&t.guard)) {
+                if let Some(level) = self.entities.settler(s).and_then(|s| level(s.stype)) {
+                    troops[level] += 1;
+                }
+            }
+        }
+        troops
+    }
+
+    /// Soldiers that fit in.
+    pub fn tower_room(&self, id: Id) -> u32 {
+        self.mil.towers.get(&id).map_or(0, |t| t.slots.len() as u32)
+    }
+
+    /// Makes the number of soldiers in a guest's tower right, as far as they fit in. The one
+    /// who fights in the door stays.
+    pub fn set_guest_troops(&mut self, id: Id, wanted: Troops) {
+        if !self.is_guest_tower(id) {
+            return;
+        }
+        let there = self.tower_troops(id);
+        for level in 0..3 {
+            for _ in wanted[level]..there[level] {
+                if !self.one_falls_inside(id, level) {
+                    break;
+                }
+            }
+        }
+        for level in (0..3).rev() {
+            for _ in there[level]..wanted[level] {
+                self.guest_moves_in(id, level);
+            }
+        }
+        if let Some(t) = self.mil.towers.get_mut(&id) {
+            t.wish = [0, 0];
+        }
+    }
+
+    /// In the rooms with a view he is a bowman, elsewhere a swordsman.
+    fn guest_moves_in(&mut self, id: Id, level: usize) {
+        let Some(t) = self.mil.towers.get(&id) else { return };
+        let free = |top: bool| (0..t.slots.len()).any(|i| t.top[i] == top && t.slots[i] == 0);
+        let stype = if free(false) {
+            SWORD
+        } else if free(true) {
+            BOW
+        } else {
+            return;
+        };
+        self.add_soldier_to_start_tower(id, stype + level as u16);
+    }
+
+    fn one_falls_inside(&mut self, id: Id, lvl: usize) -> bool {
+        let Some(t) = self.mil.towers.get(&id) else { return false };
+        let fallen = t.slots.iter().copied().find(|&s| {
+            self.entities.settler(s).and_then(|s| level(s.stype)) == Some(lvl)
+        });
+        let Some(fallen) = fallen else { return false };
+        self.leave_slot(id, fallen);
+        self.remove_from_map(fallen);
+        true
+    }
+
+    /// A soldier has fallen in the other game's fight for this tower. The levels are asked in
+    /// this order. The last one inside stays: without him the tower would be open to
+    /// everybody here, while in the other game nobody has walked in yet.
+    pub fn defender_falls(&mut self, id: Id, levels: impl IntoIterator<Item = usize>) -> bool {
+        if self.tower_troops(id).iter().sum::<u32>() <= 1 {
+            return false;
+        }
+        levels.into_iter().any(|level| self.one_falls_inside(id, level))
+    }
+
+    /// A guest has taken a tower in the other game; it stays, as his, and nobody is inside
+    /// yet. What land goes with it, the other game says.
+    pub fn guest_takes(&mut self, id: Id, player: u8) {
+        debug_assert!(self.is_guest(player));
+        let Some(t) = self.mil.towers.get(&id).cloned() else { return };
+        let Some((old, at)) = self.entities.get(id).map(|e| (e.owner, e.pos)) else { return };
+        for s in t.slots.iter().copied().chain(std::iter::once(t.guard)).filter(|&s| s != 0) {
+            self.remove_from_map(s);
+        }
+        self.release_ordered(id);
+        if let Some(t) = self.mil.towers.get_mut(&id) {
+            t.slots.fill(0);
+            t.guard = 0;
+            t.wish = [0, 0];
+            t.occupied = false;
+            t.door_invulnerable = false;
+        }
+        self.territory_update(at, id);
+        for e in [id, t.door] {
+            if let Some(e) = self.entities.get_mut(e).filter(|e| matches!(e.kind, Kind::Building(_) | Kind::Settler(_))) {
+                e.owner = player;
+            }
+        }
+        if let Some(p) = self.mil_player(player) {
+            p.towers_captured += 1;
+        }
+        if let Some(p) = self.mil_player(old) {
+            p.towers_lost += 1;
+        }
+        self.mil.events.push(MilEvent::Captured { building: id, from: old, to: player });
+    }
+}

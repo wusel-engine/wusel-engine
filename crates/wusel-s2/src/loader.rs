@@ -83,7 +83,7 @@ impl State {
             self.rng.shuffle(&mut places);
         }
         for player in 0..self.players.len() {
-            if !self.players[player].is_used() {
+            if !self.players[player].is_used() || self.is_guest(player as u8) {
                 continue;
             }
             let place = places.get(player).copied().flatten().filter(|&p| self.world.size().contains(p));
