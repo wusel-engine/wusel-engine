@@ -350,6 +350,9 @@ pub struct Tweaks {
     pub settler_limit: u8,
     /// Orders reach up to 2500 selected units instead of 100.
     pub big_selection: bool,
+    /// People who walk in a ring and wait for each other change places after a
+    /// while. (In the original they stand there for ever.)
+    pub make_way: bool,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).

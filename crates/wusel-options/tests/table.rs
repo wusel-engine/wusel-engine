@@ -76,6 +76,7 @@ fn shared_or_personal() {
         "transport_plus",
         "settler_limit",
         "big_selection",
+        "make_way",
         "open_map",
         "peaceful",
         "no_defeat",

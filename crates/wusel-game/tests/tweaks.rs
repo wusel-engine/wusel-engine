@@ -3,9 +3,9 @@
 
 use std::sync::{Arc, OnceLock};
 use wusel_formats::{install, map::MapFile};
-use wusel_game::entity::{Id, Kind, PileRole};
+use wusel_game::entity::{Activity, Id, Kind, PileRole};
 use wusel_game::game::{Command, Game, Tweaks};
-use wusel_game::grid::Spiral;
+use wusel_game::grid::{Pos, Spiral};
 
 fn rules() -> Arc<wusel_game::rules::Rules> {
     static R: OnceLock<Arc<wusel_game::rules::Rules>> = OnceLock::new();
@@ -192,3 +192,49 @@ fn settler_limit_rises() {
     assert!(more > vanilla && more <= 2505, "{more}");
 }
 
+
+/// Carriers fill a path that goes round in a ring, each on their way to a place
+/// further on: how many steps they make in a minute.
+fn steps_in_a_ring(tweaks: Tweaks) -> Option<usize> {
+    let mut g = game("Map/Multiplayer/Issos Brawl.map", tweaks)?;
+    let start = g.players[0].start;
+    let cells = |middle: Pos, radius: usize| Spiral::get().up_to(radius).iter().map(move |e| middle.offset(e.dx as i32, e.dy as i32)).collect::<Vec<_>>();
+    let middle = cells(start, 40).into_iter().find(|&p| cells(p, 4).into_iter().all(|q| g.world.free(q)))?;
+    // round the ring, corner after corner
+    let mut ring = Vec::new();
+    let mut p = (0..3).fold(middle, |p, _| p.step(4));
+    for d in 0..6 {
+        for _ in 0..3 {
+            ring.push(p);
+            p = p.step(d);
+        }
+    }
+    for c in cells(middle, 4).into_iter().filter(|c| !ring.contains(c)) {
+        let i = g.world.idx(c);
+        g.world.flags[i] |= wusel_game::world::flag::BLOCKED;
+    }
+    g.rebuild_tiling();
+    let people: Vec<Id> = ring.iter().map(|&p| g.spawn_settler(1, 1, p).unwrap()).collect();
+    for (i, &id) in people.iter().enumerate() {
+        g.start_activity(id, Activity::GoTo { to: ring[(i + 7) % ring.len()], enter: false });
+    }
+    let mut steps = 0;
+    for _ in 0..14 * 60 {
+        let place = |g: &Game| people.iter().map(|&id| g.entities.get(id).unwrap().pos).collect::<Vec<_>>();
+        let before = place(&g);
+        g.step(&[]);
+        steps += place(&g).iter().zip(before).filter(|(a, b)| **a != *b).count();
+    }
+    Some(steps)
+}
+
+#[test]
+fn people_make_way() {
+    let Some(vanilla) = steps_in_a_ring(Tweaks::default()) else {
+        return;
+    };
+    let steps = steps_in_a_ring(Tweaks { make_way: true, ..Tweaks::default() }).unwrap();
+    eprintln!("steps in a full ring: original {vanilla}, making way {steps}");
+    assert_eq!(vanilla, 0, "in the original they stand there for ever");
+    assert!(steps > 0);
+}
