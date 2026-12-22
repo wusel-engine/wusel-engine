@@ -10,9 +10,6 @@
 //! A command that cannot be carried out (any more) changes nothing and answers with
 //! [`Refused`]. The values come from the network and are checked here.
 //!
-//! The commands of the part still to come are listed already, with their data, so that
-//! replays and the network format do not change when they are filled in: see
-//! [`State::sea_command`] (part 2c). Those for soldiers are in [`State::military_command`].
 
 use crate::State;
 use crate::arena::ObjId;
@@ -117,7 +114,8 @@ pub enum Command {
     ArmorAllowed { at: Pt, on: bool },
     TroopLimit { at: Pt, rank: u8, count: u32 },
 
-    // Part 2c
+    // The sea and trade
+    /// Not there yet, see [`sea_attack`](crate::ships::sea_attack).
     SeaAttack { at: Pt, soldiers: u32, strong: bool },
     Expedition { harbor: Pt, start: bool },
     Exploration { harbor: Pt, start: bool },

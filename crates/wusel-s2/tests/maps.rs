@@ -23,11 +23,14 @@ fn roots() -> Vec<PathBuf> {
     std::env::split_paths(&var).collect()
 }
 
-/// One of the maps by its place in the game's folder. Not every edition has all of them.
-fn map(name: &str) -> Option<Map> {
-    let path = roots().iter().map(|root| wusel_formats_s2::resolve(root, name)).find(|path| path.is_file());
+/// One of the maps by its place in the game's folder. The editions name some of them
+/// differently.
+fn map(names: &[&str]) -> Option<Map> {
+    let roots = roots();
+    let mut paths = roots.iter().flat_map(|root| names.iter().map(|name| wusel_formats_s2::resolve(root, name)));
+    let path = paths.find(|path| path.is_file());
     if path.is_none() {
-        eprintln!("skipped: no {name}");
+        eprintln!("skipped: no {names:?}");
     }
     path.map(|path| Map::open(&path).expect("a map of the game"))
 }
@@ -177,7 +180,7 @@ fn quality_is_the_same_as_in_the_original() {
 /// roads, and two runs are the same to the last bit.
 #[test]
 fn an_opening_runs_twice_the_same() {
-    let Some(map) = map("DATA/MAPS/MISS200.WLD") else { return };
+    let Some(map) = map(&["DATA/MAPS/MISS200.WLD"]) else { return };
     let order = [
         BuildingType::Woodcutter,
         BuildingType::Forester,
@@ -249,7 +252,7 @@ fn economy(map: &Map, reload: Option<u32>) -> (Vec<u64>, Vec<Vec<Good>>) {
 
 #[test]
 fn an_economy_makes_everything() {
-    let Some(map) = &map("DATA/MAPS3/AKARTE07.WLD") else { return };
+    let Some(map) = &map(&["DATA/MAPS3/AKARTE07.WLD", "DATA/MAPS3/OMAP07.WLD"]) else { return };
     let [first, second, reloaded] = std::thread::scope(|scope| {
         [None, None, Some(7001)].map(|n| scope.spawn(move || economy(map, n))).map(|run| run.join().unwrap())
     });
@@ -342,7 +345,7 @@ fn war(map: &Map, reload: bool) -> War {
 
 #[test]
 fn a_war_has_a_winner() {
-    let Some(map) = &map("DATA/MAPS4/KARTE02.WLD") else { return };
+    let Some(map) = &map(&["DATA/MAPS4/KARTE02.WLD", "DATA/MAPS4/MAP02.WLD"]) else { return };
     let [first, second, reloaded] = std::thread::scope(|scope| {
         [false, false, true].map(|reload| scope.spawn(move || war(map, reload))).map(|run| run.join().unwrap())
     });

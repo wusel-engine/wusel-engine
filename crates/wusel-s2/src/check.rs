@@ -6,11 +6,12 @@
 use crate::State;
 use crate::arena::ObjId;
 use crate::buildings::{Building, What};
-use crate::data::{GOODS, Good, JOBS, Job, RANKS};
+use crate::data::{BuildingType, GOODS, Good, JOBS, Job, RANKS};
 use crate::figures::soldier::{Act, Soldier, Task};
 use crate::figures::{Phase, Role};
 use crate::geometry::Dir;
 use crate::object::Kind;
+use crate::ships::ShipState;
 use crate::table::Table;
 use crate::wares::WareState;
 use crate::world::RoadLook;
@@ -23,6 +24,7 @@ impl State {
         self.check_roads(&mut faults);
         self.check_soldiers(&mut faults);
         self.check_queues(&mut faults);
+        self.check_ships(&mut faults);
         self.check_work(&mut faults);
         for player in 0..self.players.len() {
             self.check_lists(player, &mut faults);
@@ -55,7 +57,9 @@ impl State {
             let p = object.pos;
             let lost = match &object.kind {
                 Kind::Road(_) | Kind::Ware(_) | Kind::Figure(_) | Kind::Stone(_) => false,
-                Kind::Animal(_) | Kind::BurnedWarehouse(_) | Kind::Fight(_) => !self.world.figures(p).contains(&id),
+                Kind::Animal(_) | Kind::BurnedWarehouse(_) | Kind::Fight(_) | Kind::Ship(_) => {
+                    !self.world.figures(p).contains(&id)
+                }
                 _ => self.world.object(p) != Some(id),
             };
             if lost {
@@ -130,6 +134,66 @@ impl State {
             if !blocked {
                 faults.push(format!("{id:?} at {:?} waits for nothing at {before:?}", self.pos(id)));
             }
+        }
+    }
+
+    /// Ships, their cargo, and what waits for them in the harbours.
+    fn check_ships(&self, faults: &mut Vec<String>) {
+        let on_map = |id| self.world.figures(self.pos(id)).contains(&id);
+        let mut aboard = Vec::new();
+        for (id, object) in self.objects() {
+            match &object.kind {
+                Kind::Ship(ship) => {
+                    if !self.player(ship.player).ships.contains(&id) {
+                        faults.push(format!("the ship {id:?} belongs to nobody"));
+                    }
+                    if ship.is_idle() && !(ship.figures.is_empty() && ship.wares.is_empty()) {
+                        faults.push(format!("the idle ship {id:?} has cargo"));
+                    }
+                    if ship.is_idle() || ship.lost {
+                        if ship.walk.timer.is_some() {
+                            faults.push(format!("the ship {id:?} has nothing to do, but a timer runs"));
+                        }
+                    } else if ship.walk.timer.is_none()
+                        && !matches!(ship.state, ShipState::ExpeditionWaiting | ShipState::AttackWaiting)
+                    {
+                        faults.push(format!("the ship {id:?} hangs in {:?}", ship.state));
+                    }
+                    aboard.extend_from_slice(&ship.figures);
+                    for &ware in &ship.wares {
+                        if !self.exists(ware) || self.ware(ware).state != WareState::OnShip {
+                            faults.push(format!("the ware {ware:?} is not aboard {id:?}"));
+                        }
+                    }
+                }
+                Kind::Building(b) if b.typ == BuildingType::HarborBuilding => {
+                    let harbor = self.harbor(id);
+                    for &ware in &harbor.wares {
+                        if !self.exists(ware)
+                            || self.ware(ware).state != WareState::WaitingForShip
+                            || self.ware(ware).location != Some(id)
+                        {
+                            faults.push(format!("the ware {ware:?} does not wait in the harbour {id:?}"));
+                        }
+                    }
+                    for &(figure, _) in harbor.people.iter().chain(&harbor.soldiers) {
+                        if !self.exists(figure) || on_map(figure) {
+                            faults.push(format!("{figure:?} does not wait in the harbour {id:?}"));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (id, object) in self.objects() {
+            if let Kind::Figure(figure) = &object.kind
+                && figure.on_ship != aboard.contains(&id)
+            {
+                faults.push(format!("{id:?} is aboard a ship: {}, but no ship knows that", figure.on_ship));
+            }
+        }
+        if let Some(&id) = aboard.iter().find(|&&id| !self.exists(id) || on_map(id)) {
+            faults.push(format!("{id:?} is aboard a ship and somewhere else"));
         }
     }
 
@@ -220,7 +284,8 @@ impl State {
                     faults.push(format!("ware {id:?} ({:?}) knows {place:?}, which is gone", ware.state));
                 }
             }
-            if !self.players.iter().any(|p| p.wares.contains(&id)) {
+            // Whoever is on the list of the dead goes at the end of the frame.
+            if !self.players.iter().any(|p| p.wares.contains(&id)) && !self.events.kill.contains(&id) {
                 faults.push(format!("ware {id:?} belongs to nobody"));
             }
         }
@@ -400,6 +465,12 @@ impl State {
                 Kind::Building(b) if b.node.player == player => match &b.what {
                     What::Warehouse(w) => {
                         inside.extend(b.garrison.leaving.iter().copied());
+                        inside.extend(w.harbor.people.iter().chain(&w.harbor.soldiers).map(|&(id, _)| id));
+                        if let Some(expedition) = w.harbor.expedition {
+                            goods[Good::Boards] += expedition.boards;
+                            goods[Good::Stones] += expedition.stones;
+                            people[Job::Builder] += u32::from(expedition.builder);
+                        }
                         for good in Good::ALL {
                             goods[good] += w.visual.goods[good];
                         }
@@ -432,15 +503,30 @@ impl State {
                 _ => {}
             }
         }
+        for &id in &own.ships {
+            let (cargo, (job, count)) = self.implied_cargo(id);
+            for (good, count) in cargo {
+                goods[good] += count;
+            }
+            people[job] += count;
+        }
         for &id in &own.wares {
-            if self.exists(id) && !matches!(self.ware(id).state, WareState::InWarehouse) {
+            if self.exists(id) && !matches!(self.ware(id).state, WareState::InWarehouse | WareState::WaitingForShip) {
                 goods[self.ware(id).good.counted()] += 1;
+            }
+        }
+        // Caravans belong to nobody, but they are still seen inside until they go.
+        for id in inside.iter().copied().filter(|&id| self.trader(id).is_some()) {
+            people[self.fig(id).job] -= 1;
+            if let Some(good) = self.trader_load(id) {
+                goods[good.counted()] -= 1;
             }
         }
         for (id, object) in self.objects() {
             // Between two frames a command may have left somebody who ends with the next one.
             if let Kind::Figure(f) = &object.kind
                 && f.player == player
+                && !matches!(f.role, Role::Trader(_))
                 && !self.events.kill.contains(&id)
                 && (f.belongs_to_warehouse() || !inside.contains(&id))
             {

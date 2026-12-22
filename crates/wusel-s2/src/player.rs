@@ -87,8 +87,9 @@ pub struct Player {
     pub jobs_wanted: Vec<JobWanted>,
     /// Geologists and scouts at a flag, or on their way there.
     pub flag_workers: Vec<ObjId>,
-    /// Part 2c.
     pub ships: Vec<ObjId>,
+    /// Where ships have seen land of enemies, so that it is reported once.
+    pub(crate) enemies_seen: Vec<Pt>,
 
     /// Everything he has, on the way and at work included.
     pub stock: Stock,
@@ -147,6 +148,7 @@ impl Player {
             jobs_wanted: Vec::new(),
             flag_workers: Vec::new(),
             ships: Vec::new(),
+            enemies_seen: Vec::new(),
             stock: Stock::default(),
             statistics: Statistics::default(),
             distribution,

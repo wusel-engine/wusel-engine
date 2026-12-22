@@ -12,23 +12,31 @@ use wusel_s2::data::{
 };
 use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Surface};
-use wusel_s2::object::Kind;
 use wusel_s2::notes::{Message, Note};
+use wusel_s2::object::Kind;
 use wusel_s2::opening::{build_near_headquarters, connect};
 use wusel_s2::pacts::PactKind;
 use wusel_s2::path::Finder;
 use wusel_s2::rng::Rng;
+use wusel_s2::seas::ShipDir;
 use wusel_s2::settings::{
     CatapultLimit, DefenderSetting, DemolitionBan, Exploration, MineBehavior, MineFallback, OnCapture, Options,
-    PlayerSetup, RankStrength, Settings, StartWares, Water,
+    PlayerSetup, RankStrength, SeaAttack, Settings, StartWares, Water,
 };
+use wusel_s2::ships::ShipState;
 
 const SIZE: Size = Size { w: 64, h: 64 };
 const PLAYERS: [Pt; 3] = [Pt { x: 12, y: 14 }, Pt { x: 32, y: 22 }, Pt { x: 50, y: 50 }];
 
+/// Two straits that cross each other: one sea, and everybody has a coast near by.
+fn is_strait(p: Pt) -> bool {
+    (21..=24).contains(&p.x) || (36..=40).contains(&p.y)
+}
+
 /// Hills, mountains and lakes, all by chance. Each headquarters has a small mountain nearby,
-/// and there is something under most nodes.
-fn land(dice: &mut Rng) -> S2Ground {
+/// and there is something under most nodes. Without `sea` nothing separates the players.
+fn land(dice: &mut Rng, sea: bool) -> S2Ground {
+    let is_strait = |p| sea && is_strait(p);
     let mut land = S2Ground::flat(SIZE, Surface::MEADOW);
     for surface in [Surface::WATER, Surface::MOUNTAIN, Surface::WATER, Surface::DESERT] {
         let center = SIZE.point(dice.rand(SIZE.count() as u32) as usize);
@@ -39,6 +47,9 @@ fn land(dice: &mut Rng) -> S2Ground {
         for p in SIZE.around(center, radius) {
             land.set_around(p, surface);
         }
+    }
+    for p in SIZE.points().filter(|&p| is_strait(p)) {
+        land.set_around(p, Surface::WATER);
     }
     for hq in PLAYERS {
         let center = SIZE.wrap(i32::from(hq.x) + 6, i32::from(hq.y) + dice.rand(5) as i32 - 2);
@@ -61,7 +72,7 @@ fn land(dice: &mut Rng) -> S2Ground {
     }
     for _ in 0..40 {
         let top = SIZE.point(dice.rand(SIZE.count() as u32) as usize);
-        if PLAYERS.iter().all(|&hq| SIZE.distance(hq, top) > 4) {
+        if !is_strait(top) && PLAYERS.iter().all(|&hq| SIZE.distance(hq, top) > 4) {
             land.set_height(top, LEVEL + 1 + dice.rand(3) as u8);
         }
     }
@@ -72,8 +83,29 @@ fn on_capture(dice: &mut Rng) -> OnCapture {
     [OnCapture::Keep, OnCapture::Enable, OnCapture::Disable][dice.rand(3) as usize]
 }
 
+/// Places for harbours along the coast, not too close to each other.
+fn harbor_places(state: &State, dice: &mut Rng) -> Vec<Pt> {
+    let mut places: Vec<Pt> = Vec::new();
+    let mut points: Vec<Pt> = SIZE.points().collect();
+    dice.shuffle(&mut points);
+    for p in points {
+        let sea = |n: Pt| state.world.sea_from_coast(n) != 0;
+        if state.calc_quality(p) == Quality::Castle
+            && SIZE.neighbours(p).into_iter().any(sea)
+            && places.iter().all(|&other| SIZE.distance(p, other) >= 5)
+        {
+            places.push(p);
+        }
+    }
+    places
+}
+
 fn options(dice: &mut Rng) -> Options {
     Options {
+        ship_speed: dice.rand(5) as u8,
+        exploration_scouts: 1 + dice.rand(4) as u8,
+        sea_attack: [SeaAttack::Free, SeaAttack::HarborsBlock, SeaAttack::Off][dice.rand(3) as usize],
+        trade: dice.rand(3) > 0,
         refund_quarters: dice.rand(5) as u8,
         refund_in_emergency: dice.rand(2) == 0,
         water: [Water::Inexhaustible, Water::Exhaustible, Water::Everywhere][dice.rand(3) as usize],
@@ -134,9 +166,13 @@ fn options(dice: &mut Rng) -> Options {
 
 struct Player {
     number: u8,
+    /// Every second order has to do with ships.
+    sailor: bool,
     dice: Rng,
     /// Builds towards the others and attacks whenever it can.
     warlike: bool,
+    /// Until then the warlike ones only build.
+    opening: u32,
 }
 
 impl Player {
@@ -270,7 +306,42 @@ impl Player {
         }
     }
 
-    /// The rest; some of it is for parts of the game which are still to come.
+    /// Harbours, ships and trade.
+    fn sea(&mut self, state: &State) -> Command {
+        let number = self.number;
+        let own = |k: &Kind, typ| matches!(k, Kind::Building(b) if b.node.player == number && b.typ == typ);
+        let harbor = self.thing(state, |k| own(k, BuildingType::HarborBuilding));
+        match self.dice.rand(12) {
+            0 | 1 => Command::Expedition { harbor, start: self.often(80) },
+            2 | 3 => Command::Exploration { harbor, start: self.often(80) },
+            4..8 => {
+                let order = match self.dice.rand(10) {
+                    0..5 => ShipOrder::Sail(self.one(&ShipDir::ALL)),
+                    5..9 => ShipOrder::Settle,
+                    _ => ShipOrder::Cancel,
+                };
+                // Mostly one that waits for orders.
+                let ships = &state.players[usize::from(number)].ships;
+                let waits = ships.iter().position(|&s| state.ship(s).state == ShipState::ExpeditionWaiting);
+                let ship = waits.filter(|_| self.often(80)).map_or_else(|| self.dice.rand(4), |i| i as u32);
+                Command::Ship { ship, order }
+            }
+            8 => {
+                let at = self.thing(state, |k| own(k, BuildingType::Shipyard));
+                Command::ShipyardMode { at, ships: self.often(80) }
+            }
+            9 => {
+                let item = Item::Good(self.one(&[Good::Boards, Good::Stones, Good::Wood]));
+                Command::Inventory { at: harbor, item, orders: Orders { collect: self.often(70), ..Orders::default() } }
+            }
+            _ => {
+                let to = self.thing(state, |k| matches!(k, Kind::Building(b) if b.node.player != number && b.typ.is_warehouse()));
+                Command::Trade { to, item: self.item(), count: self.dice.rand(20) }
+            }
+        }
+    }
+
+    /// The rest.
     fn other(&mut self, state: &State) -> Command {
         let at = self.building(state);
         match self.dice.rand(10) {
@@ -284,7 +355,7 @@ impl Player {
             3 => Command::TroopLimit { at, rank: self.dice.rand(6) as u8, count: self.dice.rand(12) },
             4 => Command::CoinsAllowed { at, on: self.often(50) },
             5 => Command::Expedition { harbor: at, start: true },
-            6 => Command::Ship { ship: self.dice.rand(3), order: ShipOrder::Settle },
+            6 => Command::SeaAttack { at: self.place(), soldiers: self.dice.rand(20), strong: self.often(50) },
             7 => Command::Trade { to: self.place(), item: self.item(), count: self.dice.rand(200) },
             8 => Command::ArmorAllowed { at, on: self.often(50) },
             _ => Command::ShowAllies { at: self.place() },
@@ -302,7 +373,7 @@ impl Player {
             ];
             // Strongholds first, and later not only nonsense either, or nobody would ever have
             // soldiers near the others.
-            let opening = state.now() < 4000;
+            let opening = state.now() < self.opening;
             match self.dice.rand(100) {
                 0..15 => return Command::Build { building: self.one(&STRONGHOLDS), at: self.outpost(state) },
                 15..60 if !opening => return self.attack(state),
@@ -317,6 +388,9 @@ impl Player {
                 _ if opening => return Command::ShowAllies { at: self.place() },
                 _ => {}
             }
+        }
+        if self.sailor && self.often(50) {
+            return self.sea(state);
         }
         match self.dice.rand(1000) {
             0..60 => Command::SetFlag { at: self.place() },
@@ -344,7 +418,8 @@ impl Player {
                 flag: self.flag(state),
                 job: self.one(&[Job::Geologist, Job::Scout, Job::Miller]),
             },
-            780..950 => self.settings(state),
+            780..870 => self.settings(state),
+            870..950 => self.sea(state),
             950..998 => self.other(state),
             998 if self.often(20) => Command::Surrender,
             999 if self.often(20) => Command::DestroyAll,
@@ -360,8 +435,14 @@ fn sound(state: &State, seed: u64, last: &[(u32, u8, Command)]) {
     assert!(faults.is_empty(), "seed {seed}, frame {}: {faults:#?}\nafter {:#?}", state.now(), &last[from..]);
 }
 
-/// Collects the different things people are seen doing.
+/// Collects the different things people and ships are seen doing.
 fn watch(state: &State, seen: &mut Vec<String>) {
+    for ship in state.players.iter().flat_map(|p| &p.ships) {
+        let act = format!("{:?}", state.ship(*ship).state);
+        if !seen.contains(&act) {
+            seen.push(act);
+        }
+    }
     for (id, object) in state.objects() {
         if let Kind::Figure(_) = object.kind
             && let Some(doing) = state.figure_look(id).and_then(|look| look.doing)
@@ -388,10 +469,51 @@ struct War {
     defeated: u32,
 }
 
-/// One match; answers with the number of orders that were carried out. Every other match is
-/// one with many soldiers and players who want to use them.
+/// Before the disorder begins: harbours with goods for expeditions, shipyards and ships. Some
+/// players have a second harbour that wants goods and can only get them by ship.
+fn settle_at_sea(state: &mut State, dice: &mut Rng) {
+    for number in 0..3 {
+        for _ in 0..1 + dice.rand(2) {
+            build_near_headquarters(state, number, BuildingType::HarborBuilding);
+        }
+        if dice.rand(2) == 0 {
+            build_near_headquarters(state, number, BuildingType::Shipyard);
+        }
+    }
+    // A harbour takes its time.
+    for _ in 0..7000 {
+        state.step();
+    }
+    for number in 0..3 {
+        if let Some(&harbor) = state.players[usize::from(number)].harbors.first() {
+            let count = dice.rand(20);
+            let goods = [(Good::Boards, count), (Good::Stones, count), (Good::Wood, count)];
+            state.add_to_stock(harbor, &goods, &[(Job::Builder, 2), (Job::Scout, dice.rand(4))]);
+        }
+        if let Some(&harbor) = state.players[usize::from(number)].harbors.get(1) {
+            let at = state.pos(harbor);
+            let flag = state.world.next(at, Dir::SE);
+            for dir in (0..6).map(Dir::from_index).filter(|&dir| dir != Dir::NW) {
+                let _ = state.command(number, &Command::DestroyRoad { flag, dir });
+            }
+            for good in [Good::Boards, Good::Stones] {
+                let orders = Orders { collect: true, ..Orders::default() };
+                state.command(number, &Command::Inventory { at, item: Item::Good(good), orders }).unwrap();
+            }
+        }
+        for _ in 0..dice.rand(3) {
+            let mut point = || SIZE.point(dice.rand(SIZE.count() as u32) as usize);
+            assert!((0..200).any(|_| state.launch_ship(number, point()).is_some()));
+        }
+    }
+}
+
+/// One match; answers with the number of orders that were carried out. Half of the
+/// matches are with many soldiers and players who want to use them, half with sailors.
 fn play(seed: u64, frames: u32, seen: &mut Vec<String>, war: &mut War) -> u32 {
-    let warlike = seed % 8 >= 4;
+    let (warlike, sailor) = (seed / 4 % 2 == 1, seed / 8 % 2 == 1);
+    // Wars without ships are on one piece of land.
+    let sea = sailor || !warlike;
     let frames = if warlike { frames * 3 } else { frames };
     let mut dice = Rng::new(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
     let nations = [Nation::Romans, Nation::Vikings, Nation::Japanese];
@@ -403,7 +525,15 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>, war: &mut War) -> u32 {
         shared_view: dice.rand(2) == 0,
         ..Settings::default()
     };
-    let mut state = State::new(Land::S2(land(&mut dice)), &nations.map(PlayerSetup::human), settings).unwrap();
+    let mut setup = nations.map(PlayerSetup::human);
+    if dice.rand(2) == 0 {
+        // Allies who can trade.
+        setup[0].team = Some(1);
+        setup[1 + dice.rand(2) as usize].team = Some(1);
+    }
+    let mut state = State::new(Land::S2(land(&mut dice, sea)), &setup, settings).unwrap();
+    let harbors = harbor_places(&state, &mut dice);
+    state.set_harbors(&harbors);
     state.start(&PLAYERS.map(Some)).unwrap();
     for _ in 0..60 {
         let p = SIZE.point(dice.rand(SIZE.count() as u32) as usize);
@@ -412,10 +542,15 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>, war: &mut War) -> u32 {
             state.spawn_animal(p, [Species::Deer, Species::Sheep, Species::Duck][dice.rand(3) as usize]);
         }
     }
+    if sea {
+        settle_at_sea(&mut state, &mut dice);
+    }
     let mut players = [0, 1, 2].map(|number| Player {
         number,
         dice: Rng::new(seed * 7 + u64::from(number) + 1),
+        sailor,
         warlike,
+        opening: state.now() + 4000,
     });
     for number in 0..3 {
         // Something of everything, other things in every match.
@@ -460,12 +595,23 @@ fn play(seed: u64, frames: u32, seen: &mut Vec<String>, war: &mut War) -> u32 {
         state.step();
         twin.step();
         for note in state.take_notes() {
-            match note {
+            match &note {
                 Note::Message { message: Message::Captured(_), .. } => war.captured += 1,
                 Note::Message { message: Message::Destroyed(_), .. } => war.destroyed += 1,
                 Note::Message { message: Message::CatapultFires, .. } => war.shots += 1,
                 Note::Defeated { .. } => war.defeated += 1,
                 _ => {}
+            }
+            let event = match note {
+                Note::ExpeditionWaits { .. } | Note::ColonyFounded { .. } | Note::ShipBuilt { .. } => format!("{note:?}"),
+                Note::Message { message: message @ (Message::Caravan { .. } | Message::EnemyLand), .. } => {
+                    format!("{message:?}")
+                }
+                _ => continue,
+            };
+            let name = event.split(' ').next().unwrap_or_default().to_string();
+            if !seen.contains(&name) {
+                seen.push(name);
             }
         }
         for (id, _) in state.objects().filter(|(_, o)| matches!(o.kind, Kind::Fight(_))) {
@@ -503,6 +649,8 @@ fn plays(part: u64) {
     println!("seen: {}", seen.join(", "));
     println!("{war:?}");
     assert!(seen.len() >= 5, "hardly anybody works: {seen:?}");
+    // It may happen that nobody has two harbours and a ship in the same sea, but not every time.
+    assert!(done.len() < 8 || seen.iter().any(|s| s == "TransportSailing"), "no ship was needed: {seen:?}");
     // Some give up early, but not all of them.
     let enough = done.iter().filter(|&&n| n > frames / 100).count();
     assert!(war.attacks > 0 && war.fights > 0, "nobody fights: {war:?}");

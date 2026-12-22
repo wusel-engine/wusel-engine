@@ -48,6 +48,8 @@
 //! | [`fights`], [`catapults`] | `noFighting`; `nofCatapultMan`, `CatapultStone` |
 //! | [`buildings`] | `buildings/` |
 //! | [`buildings::military`], [`buildings::siege`] | `nobMilitary`; `nobBaseMilitary`, `GameWorld::Attack` |
+//! | [`ships`], [`buildings::harbor`] | `noShip`, `nobHarborBuilding`, the ships of `GamePlayer` |
+//! | [`trade`] | `nofTradeLeader`, `nofTradeDonkey`, `TradeRoute` |
 //! | [`appearance`] | what the `Draw` functions find out about people and buildings |
 //! | [`loader`] | `MapLoader`, `GameLoader` |
 //!
@@ -60,8 +62,6 @@
 //! Functions with an empty body (or [`Refused::NotYet`](commands::Refused::NotYet)) mark the
 //! places, their files say what belongs there:
 //!
-//! * Harbours, ships, expeditions, trade: [`buildings::harbor`]. A shipyard makes boats; in
-//!   the mode for ships its shipwright finds nothing to do ([`figures::shipwright`]).
 //!
 //! # Differences
 //!
@@ -98,6 +98,9 @@
 //! | Pulling down exhausted buildings (option) | a rule for all players; there each client orders it for its own |
 //! | Unknown terrain numbers in a map | become land nobody can use; there the map does not load |
 //! | Maps with an odd height | do not load |
+//! | The way of a ship between two points | always the same; there it can change from call to call, or is the stored one between two harbour places |
+//! | Traders at the door of a warehouse that burns down | become ordinary people of their player again and are counted, their goods are lost |
+//! | Somebody waiting in a harbour who joins an expedition or exploration | is counted once in the shown stock |
 //! | Light and shadow of the land | left to the renderer |
 //! | Random numbers | the same generator, but other parts of the program do not use it |
 
@@ -131,11 +134,13 @@ pub mod rng;
 pub mod roads;
 pub mod seas;
 pub mod settings;
+pub mod ships;
 pub mod statistics;
 pub mod table;
 #[cfg(test)]
 mod tests;
 pub mod territory;
+pub mod trade;
 pub mod visibility;
 pub mod walking;
 pub mod wares;
@@ -237,12 +242,14 @@ impl State {
             Kind::Pile(_) => self.pile_event(obj),
             Kind::Animal(_) => self.animal_event(obj, id),
             Kind::Figure(_) => self.figure_event(obj, id),
+            Kind::Ship(_) => self.ship_event(obj, id),
             Kind::Building(_) => self.building_event(obj, id),
             Kind::BurnedWarehouse(_) => self.burned_warehouse_event(obj),
             Kind::Fight(_) => self.fight_event(obj),
             Kind::Stone(_) => self.stone_event(obj),
             Kind::Granite(_)
             | Kind::Decoration(_)
+            | Kind::ShipSite(_)
             | Kind::Extension(_)
             | Kind::Flag(_)
             | Kind::Site(_)
@@ -261,6 +268,7 @@ impl State {
             Kind::Building(_) => self.end_building(id),
             Kind::Road(_) => self.end_road(id),
             Kind::Figure(_) => self.end_figure(id),
+            Kind::Ship(_) => self.end_ship(id),
             Kind::Pile(_) => self.end_pile(id),
             Kind::BurnedWarehouse(_) | Kind::Ware(_) | Kind::Fight(_) | Kind::Stone(_) => {}
             Kind::Animal(_) => {
@@ -275,6 +283,7 @@ impl State {
             | Kind::Sign(..)
             | Kind::Skeleton(_)
             | Kind::Fire(_)
+            | Kind::ShipSite(_)
             | Kind::Extension(_) => self.end_nature(id),
         }
         self.objects.remove(id);

@@ -10,6 +10,7 @@
 //! shows the game takes them with [`State::take_notes`](crate::State::take_notes).
 
 use crate::arena::ObjId;
+use crate::buildings::warehouse::Item;
 use crate::data::{BuildingType, Good, Job};
 use crate::geometry::Pt;
 use crate::ground::ResourceKind;
@@ -41,6 +42,15 @@ pub enum Message {
     /// Headquarters and harbours cannot be captured.
     Destroyed(BuildingType),
     CatapultFires,
+    /// A new ship swims.
+    ShipReady { ship: ObjId },
+    /// Everything is aboard: the ship waits for orders.
+    ExpeditionReady { ship: ObjId },
+    ExpeditionArrived { ship: ObjId },
+    /// A ship has seen land of an enemy.
+    EnemyLand,
+    /// A caravan has arrived with goods or people of an ally.
+    Caravan { from: u8, item: Item, count: u32 },
     /// The metalworks has made all tools that were ordered.
     ToolsFinished,
     TowerOccupied,
@@ -76,6 +86,11 @@ pub enum Note {
     Produced { player: u8, building: ObjId, good: Good },
     /// A woodcutter or hunter found nothing to do. He goes on looking.
     NothingToDo { building: ObjId },
+    /// The ship of an expedition has nothing to do until its player says something.
+    ExpeditionWaits { player: u8, ship: ObjId },
+    /// An expedition has gone ashore and begins to build a harbour.
+    ColonyFounded { player: u8, at: Pt },
+    ShipBuilt { player: u8, ship: ObjId },
     Defeated { player: u8 },
     /// The match is decided. A bit per player who won.
     Won { players: u32 },

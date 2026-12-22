@@ -9,10 +9,13 @@
 //! in `tests/`.
 
 mod borders;
+mod colony;
 mod paths;
 mod quality;
 mod roads;
+mod sea;
 mod stock;
+mod trade;
 mod trades;
 mod troops;
 mod war;

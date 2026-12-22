@@ -15,7 +15,7 @@
 //! | Woodcutter, forester, farmer, … | [`outside`](super::outside) | `Pause` → `ToWorkplace` → `Working` → `Return` |
 //! | Hunter, skinner | [`hunter`](super::hunter) | after an animal |
 //! | Scout in a lookout tower | here | never works |
-//! | Shipwright in the mode for ships | [`shipwright`](super::shipwright) (part 2c) | |
+//! | Shipwright in the mode for ships | [`shipwright`](super::shipwright) | goes to a hull at the shore |
 //! | Catapult | [`catapults`](crate::catapults) | |
 
 use super::carrier::CarrierKind;

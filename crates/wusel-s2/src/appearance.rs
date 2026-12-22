@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What a renderer has to know about people and buildings at work.
+//! What a renderer has to know about people, buildings at work and ships.
 //!
 //! Where somebody is and how far his step has got is in his [`Walk`](crate::object::Walk);
 //! this is the rest: whether he is to be seen at all, what he carries and what he is doing,
@@ -13,6 +13,7 @@
 use crate::State;
 use crate::arena::ObjId;
 use crate::buildings::What;
+use crate::buildings::harbor::Expedition;
 use crate::buildings::military::Border;
 use crate::catapults::Shooting;
 use crate::data::{Good, Job};
@@ -27,6 +28,8 @@ use crate::figures::{Figure, Phase, Role};
 use crate::geometry::Dir;
 use crate::object::Kind;
 use crate::pile::PileState;
+use crate::ships::ShipLook;
+use crate::trade::{Part, Trader};
 
 /// What somebody does who is not walking.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +68,8 @@ pub enum Act {
     Level,
     /// Builder; where he stands is in his role (`offset`).
     Hammer,
+    /// Shipwright at a hull on the shore.
+    BuildShip,
     /// Any craftsman in his house: not to be seen, but to be heard.
     Craft,
 }
@@ -91,6 +96,8 @@ pub struct FigureLook {
     pub armored: bool,
     /// Nothing: he walks, stands or waits.
     pub doing: Option<Doing>,
+    /// He walks in front of a caravan. His job is helper, but he looks like a scout.
+    pub leads: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -115,6 +122,8 @@ pub struct BuildingLook {
     /// What a catapult aims at and how it turns; `work` has the time for it. Without it the
     /// catapult rests.
     pub shooting: Option<Shooting>,
+    /// Harbours: what is ready for an expedition and waits on the quay.
+    pub expedition: Option<Expedition>,
 }
 
 /// More flags than this are not shown.
@@ -170,6 +179,7 @@ impl State {
             carries: self.carried_good(figure),
             armored: figure.armored,
             doing: None,
+            leads: matches!(&figure.role, Role::Trader(t) if matches!(t.part, Part::Leader(_))),
         };
         if matches!(self.mission(id).map(|m| m.act), Some(soldier::Act::Fighting | soldier::Act::FightingDefender)) {
             look.inside = true;
@@ -199,6 +209,10 @@ impl State {
             Role::Carrier(carrier) => ware(carrier.ware),
             Role::WarehouseWorker(worker) => ware(worker.ware),
             Role::Worker(worker) => worker.ware.or(worker.task.load),
+            Role::Trader(trader) => match &**trader {
+                Trader { part: Part::Follower { good, .. }, .. } => *good,
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -213,7 +227,11 @@ impl State {
             },
             Role::Planner(planner) => (planner.state == PlannerState::Digging).then_some(Act::Level),
             Role::Builder(builder) => (builder.state == BuilderState::Hammering).then_some(Act::Hammer),
-            Role::Passive | Role::Carrier(_) | Role::WarehouseWorker(_) | Role::Soldier(_) => None,
+            Role::Passive
+            | Role::Carrier(_)
+            | Role::WarehouseWorker(_)
+            | Role::Soldier(_)
+            | Role::Trader(_) => None,
         }
     }
 
@@ -241,8 +259,8 @@ impl State {
                 Some(Kind::Pile(pile)) if pile.state == PileState::Harvest => Act::TakeCoal,
                 _ => Act::BuildPile,
             },
-            // The shipwright on a hull.
-            _ => Act::Hammer,
+            // The shipwright.
+            _ => Act::BuildShip,
         })
     }
 
@@ -260,6 +278,7 @@ impl State {
             soldiers: self.soldiers_inside(id).min(ROOF_FLAGS),
             border: None,
             shooting: None,
+            expedition: self.is_harbor(id).then(|| self.harbor(id).expedition).flatten(),
         };
         match &building.what {
             What::Usual(usual) => {
@@ -299,5 +318,12 @@ impl State {
             Some(Fighter { job: figure.job, player: figure.player, armored: figure.armored, act })
         };
         Some(FightLook { fighters: [look(0), look(1)], since: timer.start, length: timer.length })
+    }
+
+    /// `None`: not a ship. How much there is of a ship that is still being built says
+    /// [`ShipSite::percent`](crate::figures::shipwright::ShipSite::percent).
+    pub fn ship_look(&self, id: ObjId) -> Option<ShipLook> {
+        let Kind::Ship(ship) = &self.obj(id)?.kind else { return None };
+        Some(ship.look())
     }
 }

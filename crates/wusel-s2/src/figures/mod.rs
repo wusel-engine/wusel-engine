@@ -19,6 +19,9 @@
 //! | [`Role::Worker`] | [`worker`] common part; [`work`] inside, [`outside`], [`hunter`] |
 //! | [`Role::FlagWorker`] | [`flag_worker`]: geologist and scout |
 //! | [`Role::Soldier`] | [`soldier`], [`attacker`], [`defender`] |
+//! | [`Role::Trader`] | [`trade`](crate::trade): caravans to the warehouses of allies |
+//!
+//! Shipwrights who build ships are in [`shipwright`].
 
 pub mod attacker;
 pub mod builder;
@@ -86,6 +89,7 @@ pub enum Role {
     Worker(worker::Worker),
     FlagWorker(flag_worker::FlagWorker),
     Soldier(soldier::Soldier),
+    Trader(Box<crate::trade::Trader>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -105,7 +109,7 @@ pub struct Figure {
     pub wander: Wander,
     /// Soldiers only (add-on leather).
     pub armored: bool,
-    /// Aboard a ship and not on the map (part 2c).
+    /// Aboard a ship and not on the map.
     pub on_ship: bool,
     pub role: Role,
 }
@@ -640,6 +644,9 @@ impl State {
         if figure.phase == Phase::GoHome {
             if let Some(goal) = goal {
                 self.warehouse_mut(goal).coming_people.retain(|&f| f != id);
+                if self.is_harbor(goal) {
+                    self.harbor_loses_figure(goal, self.fig(id).job);
+                }
             }
         } else {
             self.role_abrogate(id);
@@ -686,6 +693,8 @@ impl State {
             Role::Worker(_) => self.worker_goal_reached(id),
             Role::FlagWorker(_) => self.flag_worker_goal_reached(id),
             Role::Soldier(_) => self.soldier_goal_reached(id),
+            // His goal is not in `goal`.
+            Role::Trader(_) => self.trader_walked(id),
         }
     }
 
@@ -699,13 +708,14 @@ impl State {
             Role::Worker(_) => self.worker_walked(id),
             Role::FlagWorker(_) => self.flag_worker_walked(id),
             Role::Soldier(_) => self.soldier_walked(id),
+            Role::Trader(_) => self.trader_walked(id),
         }
     }
 
     /// Any event other than a step.
     fn role_event(&mut self, id: ObjId, event: u32) {
         match self.fig(id).role {
-            Role::Passive | Role::WarehouseWorker(_) => {}
+            Role::Passive | Role::WarehouseWorker(_) | Role::Trader(_) => {}
             Role::Carrier(_) => self.carrier_event(id),
             Role::Builder(_) => self.builder_event(id),
             Role::Planner(_) => self.planner_event(id),
@@ -725,6 +735,7 @@ impl State {
             Role::Worker(_) => self.worker_abrogate(id),
             Role::FlagWorker(_) => self.flag_worker_abrogate(id),
             Role::Soldier(_) => self.soldier_abrogate(id),
+            Role::Trader(_) => self.trader_abrogate(id),
         }
     }
 
