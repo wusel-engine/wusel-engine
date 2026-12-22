@@ -241,8 +241,11 @@ fn economy(map: &Map, reload: Option<u32>) -> (Vec<u64>, Vec<Vec<Good>>) {
 
 #[test]
 fn an_economy_makes_everything() {
-    let Some(root) = root() else { return };
-    let map = &Map::open(&wusel_formats_s2::resolve(&root, "DATA/MAPS3/AKARTE07.WLD")).unwrap();
+    // the German editions name it differently
+    let places = ["DATA/MAPS3/AKARTE07.WLD", "DATA/MAPS3/OMAP07.WLD"];
+    let mut paths = roots().into_iter().flat_map(|root| places.map(|p| wusel_formats_s2::resolve(&root, p)));
+    let Some(path) = paths.find(|p| p.is_file()) else { return };
+    let map = &Map::open(&path).unwrap();
     let [first, second, reloaded] = std::thread::scope(|scope| {
         [None, None, Some(7001)].map(|n| scope.spawn(move || economy(map, n))).map(|run| run.join().unwrap())
     });

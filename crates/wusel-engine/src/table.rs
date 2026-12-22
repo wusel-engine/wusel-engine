@@ -4,6 +4,8 @@
 //! files, in a [`Play`]. (Settlers IV has its own, older [`crate::scene`].)
 
 use crate::gpu::Gpu;
+use crate::replay::{Recorder, SeatInfo};
+use crate::savegame;
 use crate::session::Session;
 use anyhow::Result;
 use wusel_match::{GameId, Match, Order};
@@ -81,6 +83,11 @@ pub struct Play {
     said: usize,
     resyncs: u32,
     banner: Option<String>,
+    /// Name of the map or savegame, for the replay.
+    title: String,
+    replay: Option<Recorder>,
+    /// The tick of the next autosave.
+    autosave: Option<u32>,
 }
 
 /// The match needs a table instead of the Settlers IV scene.
@@ -89,11 +96,61 @@ pub fn wanted(session: &Session) -> bool {
 }
 
 impl Play {
-    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, session: Session, seats: Vec<Seat>) -> Result<Self> {
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, session: Session, title: &str, seats: Vec<Seat>) -> Result<Self> {
         let seats = if seats.is_empty() { local_seats(&session) } else { seats };
         let mut table = open(gpu, format, session.running(), &seats)?;
         table.mode(Mode { paused: false, speed: 1.0, network: session.is_multiplayer() });
-        Ok(Self { table, session, seats, acc: 0.0, speed: 1.0, paused: false, said: 0, resyncs: 0, banner: None })
+        let (title, replay, autosave) = (title.to_owned(), None, None);
+        let mut play = Self {
+            session, seats, table, acc: 0.0, speed: 1.0, paused: false, said: 0, resyncs: 0, banner: None, title, replay,
+            autosave,
+        };
+        play.record();
+        Ok(play)
+    }
+
+    /// Start the replay of this match, if it is to have one.
+    fn record(&mut self) {
+        self.replay = None;
+        // the host's recording is also what spectators get
+        let stream = self.session.is_host();
+        let wanted = crate::options::on("replays") || (stream && crate::platform::get().replays().is_some());
+        if self.session.is_replay() || !crate::replay::recording() || !wanted {
+            return;
+        }
+        let mut names = self.session.player_names();
+        names.extend(self.seats.iter().filter_map(|s| Some((s.player?, s.name.clone()))));
+        let seat = |player: u8| (player, names.get(&player).cloned(), !names.contains_key(&player));
+        let seats: Vec<SeatInfo> = (1..=self.session.running().players()).map(seat).collect();
+        let network = self.session.is_multiplayer();
+        match Recorder::start(self.session.running(), network, 0, &self.title, &seats, stream) {
+            Ok(r) => self.replay = Some(r),
+            Err(e) => log::warn!("no replay: {e:#}"),
+        }
+    }
+
+    /// Every few minutes, as the player has set it, when playing alone.
+    fn autosave(&mut self) {
+        let minutes = crate::settings::get().autosave_minutes;
+        if minutes == 0 || !matches!(self.session, Session::Local { .. }) {
+            self.autosave = None;
+            return;
+        }
+        let m = self.session.running();
+        let period = minutes * 60_000 / m.tick_ms();
+        let due = *self.autosave.get_or_insert(m.tick() + period);
+        if m.tick() < due {
+            return;
+        }
+        self.autosave = Some(m.tick() + period);
+        let (m, path) = (m.clone(), savegame::path_for("autosave").with_extension(savegame::MATCH_EXT));
+        std::thread::spawn(move || match savegame::save_match(&path, &m) {
+            Ok(()) => {
+                log::info!("autosaved {}", path.display());
+                crate::platform::get().saved(&path);
+            }
+            Err(e) => log::warn!("autosave failed: {e:#}"),
+        });
     }
 
     pub fn window_event(&mut self, event: &WindowEvent) {
@@ -107,7 +164,16 @@ impl Play {
     /// The match alone, while nothing is drawn.
     pub fn advance(&mut self, ms: f32) {
         let ms = if self.paused { 0.0 } else { ms * self.speed };
-        self.session.advance(ms, &mut self.acc);
+        let rec = &mut self.replay;
+        self.session.advance_with(ms, &mut self.acc, |m, orders| {
+            if let Some(r) = rec {
+                r.tick(orders, m);
+            }
+        });
+        if let Some(r) = &mut self.replay {
+            self.session.serve_spectators(r);
+        }
+        self.autosave();
         if self.session.resyncs() != self.resyncs {
             self.resyncs = self.session.resyncs();
             self.table.reset(self.session.running());
@@ -196,6 +262,8 @@ impl Play {
         **game = m;
         pending.clear();
         self.acc = 0.0;
+        self.autosave = None;
+        self.record();
         self.table.reset(self.session.running());
         true
     }

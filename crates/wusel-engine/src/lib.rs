@@ -645,6 +645,11 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
     launch_game(&l, rules)
 }
 
+/// The name of the map or savegame on the command line, for replays.
+fn title_of(args: &Args) -> String {
+    savegame::display_name(args.load.as_ref().unwrap_or(&args.map))
+}
+
 /// A savegame or map of another game than Settlers IV named on the command
 /// line; `None`: it is Settlers IV.
 fn other_match(args: &Args) -> Result<Option<session::Session>> {
@@ -898,7 +903,7 @@ impl App {
         let mut other = None;
         let (scene, menu) = match self.session.take() {
             Some((session, _)) if table::wanted(&session) => {
-                other = Some(table::Play::new(&gpu, format, session, Vec::new())?);
+                other = Some(table::Play::new(&gpu, format, session, &title_of(&self.args), Vec::new())?);
                 (None, None)
             }
             Some((session, texture_set)) => {
@@ -1868,8 +1873,8 @@ impl ApplicationHandler for App {
 }
 
 /// A match of another game takes over the window.
-fn start_table(r: &mut Running, session: session::Session, seats: Vec<table::Seat>) {
-    match table::Play::new(&r.gpu, r.format, session, seats) {
+fn start_table(r: &mut Running, session: session::Session, title: &str, seats: Vec<table::Seat>) {
+    match table::Play::new(&r.gpu, r.format, session, title, seats) {
         Ok(t) => {
             r.table = Some(t);
             r.menu = None;
@@ -1954,7 +1959,7 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             // the screen belongs to the game: another one needs a new table
             Ok(m) if m.games() != t.session.running().games() && !t.session.is_multiplayer() => {
                 let me = t.seats.first().and_then(|s| s.player).unwrap_or(1);
-                return start_table(r, session::Session::local(m, me), Vec::new());
+                return start_table(r, session::Session::local(m, me), &savegame::display_name(&path), Vec::new());
             }
             Ok(m) => match t.replace(m) {
                 true => return,
@@ -2185,7 +2190,7 @@ pub fn run() -> Result<()> {
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let (session, texture_set) = make_session(&args)?;
         if table::wanted(&session) {
-            let mut t = table::Play::new(&gpu, format, session, Vec::new())?;
+            let mut t = table::Play::new(&gpu, format, session, &title_of(&args), Vec::new())?;
             t.run_ticks(args.ticks);
             t.frame(0.0, args.size);
             return shot::render_to_png(&gpu, format, args.size, path, |view, w, h| t.render(&gpu, view, (w, h)));
@@ -3453,7 +3458,7 @@ fn menu_event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowE
 /// Switch from the menu to a running game.
 fn start_scene(r: &mut Running, args: &Args, session: session::Session, texture_set: u32) {
     if table::wanted(&session) {
-        start_table(r, session, Vec::new());
+        start_table(r, session, &title_of(args), Vec::new());
         return;
     }
     match Scene::new(&r.gpu, r.format, session, texture_set, None, args.zoom) {
