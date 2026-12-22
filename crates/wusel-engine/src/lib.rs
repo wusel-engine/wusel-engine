@@ -2084,6 +2084,14 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
             return;
         }
+        table::Out::PlayOn => {
+            let session::Session::Replay(v) = &mut t.session else { return };
+            let title = v.map.clone();
+            return match v.resumed() {
+                Ok(res) => go_on_from(r, el, res, &title, 1.0),
+                Err(e) => log::warn!("playing on: {e:#}"),
+            };
+        }
         table::Out::Leave => {
             t.session.leave_ranked();
             let outcome = home::window::outcome(r);
@@ -2158,7 +2166,7 @@ fn beside_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             return;
         }
         table::Out::Leave => return back_to_menu(r, el),
-        table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) => return,
+        table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
     };
     if let Some(b) = r.beside.as_mut() {
         b.play.message(&text);
@@ -3052,10 +3060,9 @@ fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
         return false;
     }
     let zoom = sc.camera.zoom;
-    let res = match &mut sc.session {
-        session::Session::Replay(v) => v.resumed(),
-        _ => return false,
-    };
+    let session::Session::Replay(v) = &mut sc.session else { return false };
+    let title = v.map.clone();
+    let res = v.resumed();
     let res = match res {
         Ok(res) => res,
         Err(e) => {
@@ -3063,6 +3070,15 @@ fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
             return false;
         }
     };
+    if let Some(sc) = r.scene.as_mut() {
+        sc.audio.stop_music();
+    }
+    go_on_from(r, el, res, &title, zoom);
+    true
+}
+
+/// A match that goes on from a replay.
+fn go_on_from(r: &mut Running, el: &ActiveEventLoop, res: replay::Resumed, title: &str, zoom: f32) {
     if !res.open.is_empty() {
         back_to_menu(r, el);
         if let Some(m) = r.menu.as_mut() {
@@ -3070,27 +3086,14 @@ fn play_on(r: &mut Running, el: &ActiveEventLoop) -> bool {
         } else if let Some(h) = r.home.as_mut() {
             h.host_replay(res);
         }
-        return true;
+        return;
     }
-    let ts = res.texture_set;
     let session = session::Session::local(res.game, res.me);
-    if let Some(sc) = r.scene.as_mut() {
-        sc.audio.stop_music();
+    (r.scene, r.table) = (None, None);
+    show_match(r, session, res.texture_set, title, Vec::new(), zoom);
+    if r.scene.is_none() && r.table.is_none() {
+        show_menu(r, el, None, None);
     }
-    r.scene = None;
-    match Scene::new(&r.gpu, r.format, session, ts, None, zoom) {
-        Ok(mut scene) => {
-            scene.init_flow(None);
-            scene.audio.start();
-            r.scene = Some(scene);
-            r.last_frame = std::time::Instant::now();
-        }
-        Err(e) => {
-            log::warn!("{e:#}");
-            back_to_menu(r, el);
-        }
-    }
-    true
 }
 
 fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
@@ -3712,6 +3715,8 @@ fn show_match(r: &mut Running, session: session::Session, texture_set: u32, titl
         log::warn!("{e:#}");
         not_started(r, &format!("{e:#}"));
     }
+    // the screen before may have been in the middle of its last picture
+    r.window.request_redraw();
 }
 
 /// Debug: drive the menu lobby without a window (WUSEL_MENU_SCREEN=lobby-…).

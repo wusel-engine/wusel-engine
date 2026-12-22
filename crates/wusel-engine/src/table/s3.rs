@@ -208,6 +208,15 @@ impl Table for Screen {
         self.table.expect(&devices);
     }
 
+    fn watch(&mut self, _gpu: &Gpu, m: &Match, player: Option<u8>) {
+        let (Some(state), Some(one)) = (m.s3(), self.people.first_mut()) else { return };
+        one.player = player;
+        let seat = s3::Seat { player: player.map(|p| p - 1), name: one.name.clone() };
+        if let Err(e) = self.table.set_seats(state, vec![seat]) {
+            log::warn!("another view: {e:#}");
+        }
+    }
+
     fn window_event(&mut self, event: &WindowEvent) {
         self.table.window_event(event);
     }

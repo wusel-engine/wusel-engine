@@ -1,7 +1,8 @@
 //! Pictures, fonts and texts from the player's own copy of the game.
 
 use crate::{
-    look::{Look, Part, Pic, PicSize, Texts},
+    look::{Look, Part, Pic, PicSize, Sign, Texts},
+    spare,
     words::Language,
 };
 use std::{collections::HashMap, path::Path};
@@ -140,7 +141,10 @@ impl Art {
                 Some(i) => i.clone(),
                 None => of(self.resource.picture_named(name_of(p)?)?),
             },
-            Pic::Letter { font, code, face } => {
+            Pic::Letter { font, sign: Sign::Spare(c), face } => {
+                spare::image(font, c, self.fonts[font as usize].height as i32, face)?
+            }
+            Pic::Letter { font, sign: Sign::Own(code), face } => {
                 let glyph = self.fonts[font as usize].glyphs.get(code as usize)?.as_ref()?;
                 letter(glyph, &self.palette, face)
             }

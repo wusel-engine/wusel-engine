@@ -6,7 +6,8 @@
 //!
 //! Slots: `tools` (signs, one below the other), beside them a panel with `drawer` (more tools),
 //! `kind` (small pictures to choose from), `set` (settings) and `act` (buttons), whichever there
-//! are; `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
+//! are; `play`, `time` and `seats` (somebody watches, at the upper edge: a slider, a list to
+//! choose from and buttons, one below the other); `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
 //! slider within reach of a thumb), `say` (a line at the lower edge), `wheel` (things around the
 //! middle of the screen, each with its place).
 
@@ -69,6 +70,21 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         });
         layers.push(column(pictures.collect()).anchor(1.0, 1.0));
     }
+    let mut top = Vec::new();
+    if let Some(Body::Options(o)) = page.part("time") {
+        top.extend(o.iter().map(|e| line(e).wide()));
+    }
+    if let Some(Body::Items(l)) = page.part("seats") {
+        top.push(label(&page.title).own(Align::Center));
+        top.push(Node { id: l.id, ..column(l.items.iter().map(|i| named(i, false)).collect()) }.gap(4.0));
+    }
+    if let Some(Body::Items(l)) = page.part("play") {
+        let all = l.items.iter().map(|i| sign_button(i, false, room)).collect();
+        top.push(Node { id: l.id, ..row(all) }.gap(6.0));
+    }
+    if !top.is_empty() {
+        layers.push(column(top).gap(2.0).align(Align::Stretch, Align::Start).plate(bar_plate(theme)).most(860.0, 0.0).anchor(0.5, 0.0));
+    }
     let free = room.w - 2.0 * rim - taken.0 - taken.1;
     let mut low = Vec::new();
     if let Some(Body::Story { title, text, .. }) = page.part("say") {
@@ -128,7 +144,8 @@ fn sign_button(i: &Item, chosen: bool, room: &Room) -> Node {
     }
     let mut n = press(i.id, row(kids).align(Align::Center, Align::Center)).plate(Plate::Tab).least(w, h).chosen(chosen).pad(-4.0, 0.0);
     (n.key, n.off, n.hold) = (i.key, i.locked, i.hold);
-    n.help(if i.help.is_empty() { &i.name } else { &i.help })
+    let shown = i.pic.is_none() && i.sign.is_none();
+    n.help(if i.help.is_empty() && !shown { &i.name } else { &i.help })
 }
 
 fn bar(l: &Items, across: bool, room: &Room, theme: &Theme) -> Node {

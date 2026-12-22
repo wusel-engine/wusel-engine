@@ -2,7 +2,7 @@
 //! itself out: their sizes, but not their pixels. [`crate::art`] fills it from
 //! the game's files; [`Look::plain`] is a stand-in without them.
 
-use crate::words::Language;
+use crate::{spare, words::Language};
 use std::collections::HashMap;
 use wusel_formats_s2::{
     content::{Building, Good, Job, Nation},
@@ -29,7 +29,16 @@ pub enum Pic {
     /// A settler standing; `colored` are the parts in the player's colour.
     Person { nation: Nation, job: Job, colored: bool },
     /// A letter: its face, which takes any colour, or its dark outline.
-    Letter { font: Font, code: u8, face: bool },
+    Letter { font: Font, sign: Sign, face: bool },
+}
+
+/// Which letter, and from whose font.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Sign {
+    /// Number in the game's font.
+    Own(u8),
+    /// The game's fonts lack it.
+    Spare(char),
 }
 
 impl Pic {
@@ -347,7 +356,8 @@ impl Look {
     pub fn size(&self, pic: Pic) -> PicSize {
         match pic {
             Pic::White => PicSize { w: 1, h: 1, ox: 0, oy: 0 },
-            Pic::Letter { font, code, .. } => PicSize {
+            Pic::Letter { font, sign: Sign::Spare(c), .. } => spare::size(font, c, self.heights[font as usize]),
+            Pic::Letter { font, sign: Sign::Own(code), .. } => PicSize {
                 w: self.widths[font as usize][code as usize] as i32,
                 h: self.heights[font as usize],
                 ox: 0,
@@ -366,11 +376,18 @@ impl Look {
         self.heights[font as usize]
     }
 
-    /// Number and width of the letter drawn for `c`.
-    pub fn letter(&self, font: Font, c: char) -> (u8, i32) {
+    /// The letter drawn for `c`, and its width.
+    pub fn letter(&self, font: Font, c: char) -> (Sign, i32) {
         let widths = &self.widths[font as usize];
-        let code = encode_char(c).filter(|n| widths[*n as usize] > 0).unwrap_or(b'?');
-        (code, widths[code as usize] as i32)
+        let own = |c| {
+            let code = encode_char(c).filter(|n| widths[*n as usize] > 0)?;
+            Some((Sign::Own(code), widths[code as usize] as i32))
+        };
+        own(c)
+            .or_else(|| own(spare::plain(c)?))
+            .or_else(|| Some((Sign::Spare(c), spare::width(font, c)?)))
+            .or_else(|| own('?'))
+            .unwrap_or((Sign::Own(b'?'), 0))
     }
 
     pub fn width(&self, font: Font, text: &str) -> i32 {
@@ -484,6 +501,25 @@ mod tests {
         assert_eq!(l.wrap(Font::Small, "abc", 1).len(), 3);
         let s = l.shorten(Font::Medium, "a rather long text", 70);
         assert!(s.ends_with("...") && l.width(Font::Medium, &s) <= 70);
+    }
+
+    #[test]
+    fn letters_the_game_lacks() {
+        let l = Look::plain();
+        assert_eq!(l.letter(Font::Medium, '—'), l.letter(Font::Medium, '-'));
+        for font in [Font::Small, Font::Medium, Font::Large] {
+            for c in "Жłя人口".chars() {
+                let (sign, w) = l.letter(font, c);
+                assert!(sign == Sign::Spare(c) && w >= 3, "{c}");
+                let size = l.size(Pic::Letter { font, sign, face: true });
+                let (face, edge) = (spare::image(font, c, l.height(font), true), spare::image(font, c, l.height(font), false));
+                let ink = |i: &wusel_formats_s2::Image| i.rgba.iter().skip(3).step_by(4).map(|a| *a as u32).sum::<u32>();
+                let (face, edge) = (face.unwrap(), edge.unwrap());
+                assert_eq!((face.width as i32, face.height as i32), (size.w, size.h));
+                assert!(ink(&face) > 500 && ink(&edge) > ink(&face), "{c}");
+            }
+        }
+        assert_eq!(l.letter(Font::Small, '\u{e000}').0, Sign::Own(b'?'));
     }
 
     #[test]

@@ -101,6 +101,7 @@ pub mod layout;
 pub mod look;
 pub mod options;
 pub mod paint;
+mod spare;
 pub mod ui;
 pub mod window;
 pub mod windows;

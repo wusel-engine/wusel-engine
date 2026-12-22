@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use wusel_game::game::MS_PER_TICK;
 use wusel_game::rules::Rules;
+use winit::keyboard::KeyCode;
 use wusel_match::{Match, Order, Rulebook};
 
 /// Replays kept on this machine; older ones are deleted when a game starts.
@@ -646,6 +647,26 @@ impl SeatChoice {
     }
 }
 
+/// What somebody who watches can press.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Control {
+    Back,
+    Slower,
+    Pause,
+    Faster,
+    Forward,
+    /// Whose view: the whole map or a player's.
+    View,
+    /// Play on from here (opens the seat choice).
+    PlayOn,
+    /// Seat choice: who plays this one next.
+    Seat(u8),
+    /// Seat choice: start.
+    Start,
+    /// Seat choice: back to watching.
+    Cancel,
+}
+
 /// A game to play on from a replay.
 pub struct Resumed {
     pub game: Match,
@@ -790,6 +811,11 @@ impl Viewer {
         self.seek(to as u64);
     }
 
+    /// To so many seconds after its beginning.
+    pub fn go_to(&mut self, second: u64) {
+        self.seek(self.src.start_tick() + second * 1000 / u64::from(self.sim.game.tick_ms()));
+    }
+
     /// Go to `tick`.
     pub fn seek(&mut self, tick: u64) {
         if self.src.live() {
@@ -824,6 +850,12 @@ impl Viewer {
         self.speed = (self.speed + 1).min(SPEEDS.len() - 1);
     }
 
+    /// The nearest of the speeds there are.
+    pub fn set_speed(&mut self, speed: f32) {
+        let far = |s: f32| (s.log2() - speed.max(0.01).log2()).abs();
+        self.speed = (0..SPEEDS.len()).min_by(|a, b| far(SPEEDS[*a]).total_cmp(&far(SPEEDS[*b]))).unwrap_or(1);
+    }
+
     pub fn slower(&mut self) {
         self.speed = self.speed.saturating_sub(1);
     }
@@ -833,9 +865,118 @@ impl Viewer {
         self.sim.game.players()
     }
 
-    /// Next view: the whole map, then each player's.
+    /// Next view: the whole map, then each player's. If two games are played on the map the
+    /// screen is that of Settlers IV, so only its players have one.
     pub fn next_view(&mut self) {
-        self.view = (self.view + 1) % (self.players() + 1);
+        let m = &self.sim.game;
+        let shown = |p: &u8| *p == 0 || m.mixed().is_none() || m.game_of(*p) == wusel_match::GameId::S4;
+        self.view = (self.view + 1..=self.players()).chain([0]).find(shown).unwrap_or(0);
+    }
+
+    /// What can be pressed now.
+    pub fn controls(&self) -> Vec<Control> {
+        use Control::*;
+        match &self.seats {
+            Some(seats) => (1..=seats.len() as u8).map(Seat).chain([Start, Cancel]).collect(),
+            None if self.is_live() => vec![View],
+            None => vec![Back, Slower, Pause, Faster, Forward, View, PlayOn],
+        }
+    }
+
+    /// Whether the match is to go on now with the chosen seats ([`Self::resumed`]).
+    pub fn press(&mut self, control: Control) -> bool {
+        match control {
+            Control::Back => self.jump(-30),
+            Control::Forward => self.jump(30),
+            Control::Slower => self.slower(),
+            Control::Faster => self.faster(),
+            Control::Pause => {
+                if self.ended {
+                    self.restart();
+                    self.paused = false;
+                } else {
+                    self.paused = !self.paused;
+                }
+            }
+            Control::View => self.next_view(),
+            Control::PlayOn => self.choose_seats(),
+            Control::Seat(p) => self.cycle_seat(p),
+            Control::Start => return true,
+            Control::Cancel => self.seats = None,
+        }
+        false
+    }
+
+    pub fn key(&self, key: KeyCode) -> Option<Control> {
+        Some(match key {
+            KeyCode::Space | KeyCode::KeyP | KeyCode::Pause => Control::Pause,
+            KeyCode::Equal | KeyCode::NumpadAdd | KeyCode::BracketRight => Control::Faster,
+            KeyCode::Minus | KeyCode::NumpadSubtract | KeyCode::BracketLeft => Control::Slower,
+            KeyCode::Comma | KeyCode::PageUp => Control::Back,
+            KeyCode::Period | KeyCode::PageDown => Control::Forward,
+            KeyCode::KeyV | KeyCode::Tab => Control::View,
+            KeyCode::Enter | KeyCode::NumpadEnter if self.seats.is_some() => Control::Start,
+            KeyCode::Escape if self.seats.is_some() => Control::Cancel,
+            _ => return None,
+        })
+    }
+
+    /// What is written on it.
+    pub fn label(&self, control: Control) -> String {
+        match control {
+            Control::Back => tr!("replay-back"),
+            Control::Forward => tr!("replay-forward"),
+            Control::Slower => tr!("replay-slower"),
+            Control::Faster => tr!("replay-faster"),
+            Control::Pause if self.ended => tr!("replay-again"),
+            Control::Pause if self.paused => tr!("replay-play"),
+            Control::Pause => tr!("replay-pause"),
+            Control::View => tr!("replay-view"),
+            Control::PlayOn => tr!("replay-play-on"),
+            Control::Seat(p) => {
+                let who = match self.seats.as_ref().and_then(|s| s.get(p as usize - 1)) {
+                    Some(SeatChoice::Me) => tr!("resume-me"),
+                    Some(SeatChoice::Ai) => tr!("resume-ai"),
+                    Some(SeatChoice::Open) => tr!("resume-open"),
+                    _ => tr!("resume-idle"),
+                };
+                format!("{}: {who}", tr!("net-player", player = p as u32))
+            }
+            Control::Start if self.seats.as_ref().is_some_and(|s| s.contains(&SeatChoice::Open)) => tr!("resume-host"),
+            Control::Start => tr!("resume-start"),
+            Control::Cancel => tr!("resume-cancel"),
+        }
+    }
+
+    /// Map, time, speed and view in one line.
+    pub fn status(&self) -> String {
+        let (pos, len) = self.time();
+        let speed = SPEEDS[self.speed];
+        let state = if self.ended {
+            tr!("replay-ended")
+        } else if self.paused {
+            tr!("replay-paused")
+        } else if speed < 1.0 {
+            "½×".to_string()
+        } else {
+            format!("{speed}×")
+        };
+        let view = match self.view {
+            0 => tr!("replay-view-all"),
+            p => tr!("net-player", player = p as u32),
+        };
+        if self.is_live() {
+            let line = tr!("watch-status", map = self.map.as_str(), time = clock(pos).as_str(), view = view.as_str());
+            return if self.ended { format!("{line} — {}", tr!("watch-ended")) } else { line };
+        }
+        let line = tr!(
+            "replay-status",
+            map = self.map.as_str(),
+            time = clock(pos).as_str(),
+            length = clock(len).as_str(),
+            state = state.as_str()
+        );
+        format!("{line} — {view}")
     }
 
     /// Open the seat choice to play on from here (pauses).

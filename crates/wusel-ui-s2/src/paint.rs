@@ -177,13 +177,15 @@ impl<'a> Painter<'a> {
             Align::Right => x - width,
         };
         for c in text.chars() {
-            let (code, w) = self.look.letter(font, c);
-            let part = rect(0, 0, w, self.look.height(font));
+            let (sign, w) = self.look.letter(font, c);
+            let letter = |face| Pic::Letter { font, sign, face };
+            let size = self.look.size(letter(true));
+            let (part, y) = (rect(0, 0, w, size.h), y - size.oy);
             if ink.edge {
-                self.part(Pic::Letter { font, code, face: false }, false, part, x, y, [255; 4]);
+                self.part(letter(false), false, part, x, y, [255; 4]);
             }
             let [r, g, b] = ink.color;
-            self.part(Pic::Letter { font, code, face: true }, false, part, x, y, [r, g, b, 255]);
+            self.part(letter(true), false, part, x, y, [r, g, b, 255]);
             x += w;
         }
     }

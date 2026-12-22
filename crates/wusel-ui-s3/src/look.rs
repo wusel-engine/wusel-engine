@@ -16,6 +16,7 @@ use std::{
     sync::{Arc, OnceLock},
 };
 use wusel_formats_s3::contents::PictureRef;
+use wusel_gpu::letters::font_with;
 
 /// The game has all pictures of its interface in three sizes, for the screens
 /// of its time. Places are given in pixels of the middle one, where the others
@@ -109,7 +110,8 @@ impl std::fmt::Debug for Fonts {
 
 impl Fonts {
     /// The two built-in fonts. They have the letters of all languages of the
-    /// game but Korean and Japanese.
+    /// game but Korean and Japanese; Chinese ones come from a font of the
+    /// engine.
     pub fn built_in() -> Arc<Self> {
         static FONTS: OnceLock<Arc<Fonts>> = OnceLock::new();
         FONTS.get_or_init(|| Arc::new(Self::with(&[]))).clone()
@@ -137,13 +139,16 @@ impl Fonts {
     }
 
     /// The face that has the letter, and the letter; a question mark if none has.
-    fn face(&self, font: Font, c: char) -> (usize, char) {
+    fn face(&self, font: Font, c: char) -> (Option<&fontdue::Font>, char) {
         let first = (font != Font::Title) as usize;
         let has = |i: &usize| self.faces.get(*i).is_some_and(|f| f.lookup_glyph_index(c) != 0);
         let mut order = [first].into_iter().chain(2..self.faces.len()).chain([1 - first]);
         match order.find(has) {
-            Some(i) => (i, c),
-            None => (first, if c.is_whitespace() { ' ' } else { '?' }),
+            Some(i) => (self.faces.get(i), c),
+            None => match font_with(c) {
+                Some(f) => (Some(f), c),
+                None => (self.faces.get(first), if c.is_whitespace() { ' ' } else { '?' }),
+            },
         }
     }
 
@@ -157,7 +162,7 @@ impl Fonts {
         }
         let (face, c) = self.face(font, c);
         let px = PX[font as usize][size as usize] as f32;
-        self.faces.get(face).map_or(0, |f| f.metrics(c, px).advance_width.round() as i32)
+        face.map_or(0, |f| f.metrics(c, px).advance_width.round() as i32)
     }
 
     /// How far to the next letter.
@@ -174,7 +179,7 @@ impl Fonts {
     pub fn draw(&self, font: Font, size: Size, scale: u32, c: char) -> (i32, i32, u32, u32, Vec<u8>) {
         let (face, c) = self.face(font, c);
         let px = (PX[font as usize][size as usize] * scale as i32) as f32;
-        let Some(f) = self.faces.get(face) else { return (0, 0, 0, 0, Vec::new()) };
+        let Some(f) = face else { return (0, 0, 0, 0, Vec::new()) };
         let (m, grey) = f.rasterize(c, px);
         let top = -(m.ymin + m.height as i32);
         (m.xmin, top, m.width as u32, m.height as u32, grey)
@@ -490,6 +495,7 @@ mod tests {
             assert!(f.has(Font::Title, c) && f.has(Font::Text, c), "{c}");
         }
         assert!(!f.has(Font::Text, '한'));
+        assert!(f.has(Font::Text, '人') && f.advance(Font::Text, Size::Small, '人') > 8);
         assert!(f.advance(Font::Title, Size::Large, 'W') > f.advance(Font::Title, Size::Small, 'W'));
         let (_, top, w, h, grey) = f.draw(Font::Text, Size::Medium, 2, 'H');
         assert!(top < 0 && (w * h) as usize == grey.len() && h > 10);

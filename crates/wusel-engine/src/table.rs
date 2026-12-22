@@ -8,6 +8,7 @@ mod s3;
 
 use crate::among::Backdrop;
 use crate::gpu::Gpu;
+use crate::home::playback::Playback;
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
@@ -53,6 +54,8 @@ pub enum Out {
     Screenshot,
     /// Put the system's pointer here, in pixels of the window.
     Pointer { x: f32, y: f32 },
+    /// Somebody who watched wants to play from here ([`crate::replay::Viewer::resumed`]).
+    PlayOn,
     Leave,
 }
 
@@ -114,6 +117,8 @@ pub trait Table {
     }
     /// Shows the first person a place, in the coordinates of the game's own rules.
     fn show_place(&mut self, _x: u16, _y: u16) {}
+    /// The first person watches this player from now on, or everybody.
+    fn watch(&mut self, _gpu: &Gpu, _m: &Match, _player: Option<u8>) {}
     /// Somebody writes: a phone shows its keyboard.
     fn is_typing(&self) -> bool {
         false
@@ -194,6 +199,12 @@ pub struct Play {
     autosave: Option<u32>,
     /// What the table was told last.
     mode: Option<Mode>,
+    /// The bar of somebody who watches a replay or somebody else's match.
+    playback: Option<Playback>,
+    /// Whose view they chose last.
+    view: u8,
+    /// They want to play on from here.
+    play_on: bool,
 }
 
 /// What a table beside the scene of Settlers IV needs of it for a frame.
@@ -213,6 +224,7 @@ pub fn wanted(session: &Session, seats: &[Seat]) -> bool {
     let mut players = seats.iter().filter_map(|s| s.player).peekable();
     match players.peek() {
         // (with somebody of Settlers IV its scene leads: `split::Beside`)
+        _ if session.is_replay() => m.s4().is_none(),
         Some(_) => players.all(|p| m.game_of(p) != GameId::S4),
         None => m.game_of(session.player()) != GameId::S4,
     }
@@ -223,6 +235,9 @@ impl Play {
         let seats = if seats.is_empty() { local_seats(&session) } else { seats };
         let mut play = Self::beside(gpu, format, &session, texture_set, title, seats)?;
         play.session = session;
+        if let Session::Replay(v) = &play.session {
+            (play.playback, play.view) = (Some(Playback::new(gpu, format)), v.view);
+        }
         play.tell_mode();
         play.remember();
         play.record();
@@ -243,6 +258,9 @@ impl Play {
             resyncs: session.resyncs(),
             banner: None, title, mission: None, replay, autosave,
             mode: None,
+            playback: None,
+            view: 0,
+            play_on: false,
         })
     }
 
@@ -365,11 +383,33 @@ impl Play {
     }
 
     pub fn window_event(&mut self, event: &WindowEvent) {
+        if let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session)
+            && p.window_event(v, event, &mut self.play_on)
+        {
+            return;
+        }
         self.table.window_event(event);
     }
 
     pub fn device_event(&mut self, id: DeviceId, event: &DeviceEvent) {
         self.table.device_event(id, event);
+    }
+
+    /// The bar of who watches: before the frame.
+    fn watch(&mut self, dt: f32, size: (u32, u32)) {
+        let (Some(p), Session::Replay(v)) = (&mut self.playback, &mut self.session) else { return };
+        let tick = v.sim.game.tick();
+        self.play_on |= p.frame(v, dt, size);
+        if v.sim.game.tick() != tick {
+            self.jumped();
+        }
+        self.tell_mode();
+    }
+
+    /// The match is somewhere else in time.
+    fn jumped(&mut self) {
+        self.acc = 0.0;
+        self.table.reset(self.session.running());
     }
 
     /// The match alone, while nothing is drawn.
@@ -418,11 +458,27 @@ impl Play {
 
     /// One frame. What is left over in the answer is for the client.
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Out> {
+        self.watch(dt, size);
         self.advance(dt * 1000.0);
         let mut left = Vec::new();
+        if std::mem::take(&mut self.play_on) {
+            left.push(Out::PlayOn);
+        }
         for out in self.show(dt, size) {
             match out {
                 Out::Pause(on) => self.pause(on),
+                Out::Speed(speed) if self.session.is_replay() => {
+                    if let Session::Replay(v) = &mut self.session {
+                        v.set_speed(speed);
+                    }
+                    self.tell_mode();
+                }
+                Out::Skip(ms) if self.session.is_replay() => {
+                    if let Session::Replay(v) = &mut self.session {
+                        v.jump((ms / 1000.0) as i64);
+                    }
+                    self.jumped();
+                }
                 Out::Speed(speed) if !self.session.is_multiplayer() => {
                     self.speed = speed.clamp(0.25, 16.0);
                     self.tell_mode();
@@ -480,7 +536,22 @@ impl Play {
     }
 
     /// `owner`: the scene in the same window, which has begun the picture.
-    pub fn render_with(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), mut owner: Option<&mut Scene>) {
+    pub fn render_with(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), owner: Option<&mut Scene>) {
+        if let Session::Replay(v) = &self.session
+            && v.view != self.view
+        {
+            self.view = v.view;
+            let player = (self.view > 0).then_some(self.view);
+            self.table.watch(gpu, self.session.running(), player);
+            self.seats.iter_mut().for_each(|s| s.player = player);
+        }
+        self.render_table(gpu, target, size, owner);
+        if let Some(p) = &mut self.playback {
+            p.render(gpu, target, size);
+        }
+    }
+
+    fn render_table(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), mut owner: Option<&mut Scene>) {
         if let Some(backdrop) = &mut self.backdrop {
             let views = self.table.views();
             match backdrop.prepare(gpu, &mut self.session, &views, self.acc, owner.as_deref_mut()) {
@@ -504,7 +575,10 @@ impl Play {
     }
 
     pub fn paused(&self) -> bool {
-        self.paused || self.session.paused_by() != 0
+        match &self.session {
+            Session::Replay(v) => v.paused || v.ended,
+            _ => self.paused || self.session.paused_by() != 0,
+        }
     }
 
     /// In a network game for everybody.
@@ -513,6 +587,8 @@ impl Play {
             if on != (self.session.paused_by() != 0) {
                 self.session.toggle_pause();
             }
+        } else if let Session::Replay(v) = &mut self.session {
+            v.paused = on;
         } else {
             (self.paused, self.skip) = (on, if on { 0.0 } else { self.skip });
         }
@@ -522,7 +598,10 @@ impl Play {
     fn tell_mode(&mut self) {
         let mode = Mode {
             paused: self.paused(),
-            speed: self.speed,
+            speed: match &self.session {
+                Session::Replay(v) => crate::replay::SPEEDS[v.speed],
+                _ => self.speed,
+            },
             network: self.session.is_multiplayer(),
             chat: self.session.chat_allowed(),
         };
@@ -539,7 +618,7 @@ impl Play {
     }
 
     pub fn hides_pointer(&self) -> bool {
-        self.table.hides_pointer()
+        self.table.hides_pointer() && !self.playback.as_ref().is_some_and(Playback::has_pointer)
     }
 
     pub fn is_typing(&self) -> bool {
