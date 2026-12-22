@@ -21,6 +21,7 @@ use crate::ground::Ground;
 use crate::kinds::{Arm, BuildingKind, Good, MovableKind, SoldierClass};
 use crate::movable::{Job, Movable, soldier, units};
 use crate::objects::Object;
+use crate::rows::Rows;
 use crate::path::Walker;
 use crate::search::Goal;
 use crate::state::{State, World};
@@ -178,6 +179,7 @@ ask_reader! {
     is_work_place(building: BuildingId, goal: Goal, p: Pos) -> bool;
     can_steal(p: Pos, player: u8) -> bool;
     view(player: u8, p: Pos) -> View;
+    view_changed(player: u8) -> &Rows;
     is_target(m: &Movable) -> bool;
     combat_strength(player: u8, on_own_land: bool) -> i32;
     hit_strength(m: &Movable) -> i32;

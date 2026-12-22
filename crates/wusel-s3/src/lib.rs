@@ -54,6 +54,7 @@
 //! | [`magic`], [`spells`] | mana, prices, what a spell does to people; what each spell does to the world |
 //! | [`search`], [`path`] | looking for places and ways |
 //! | [`player`], [`fog`] | players, beds, statistics; what they see |
+//! | [`rows`] | what is new on the land and in the fog |
 //! | [`goals`] | missions, who wins and who loses |
 //! | [`kinds`], [`data`] | names and fixed numbers; the buildings of the four peoples, from `data/*.txt` |
 //! | [`load`] | games on original maps |
@@ -78,7 +79,9 @@
 //!   dust, ghosts of the dead, arrows in the ground, spells with
 //!   [`magic::Spell::animation`] and [`magic::Spell::sound`].
 //! * [`land::S3Ground`], [`fog`], and [`notify::Notice`] for sounds that do not
-//!   follow from an animation.
+//!   follow from an animation. Only what has changed must be looked at again:
+//!   [`land::S3Ground::changed`] for heights, landscapes and owners,
+//!   [`read::Reader::view_changed`] for what a player sees ([`rows`]).
 //!
 //! # Numbers people can change
 //!
@@ -428,6 +431,7 @@ pub mod path;
 pub mod player;
 pub mod read;
 pub mod rng;
+pub mod rows;
 pub mod search;
 pub mod spells;
 pub mod state;
