@@ -44,7 +44,7 @@ const SCENARIOS: &[Scenario] = &[
 fn hash(g: &Game, cur: &Registry, old: &Registry) -> u64 {
     let mut body = bincode::serialize(g).expect("serialize game");
     if wusel_game::SAVE_FORMAT != FORMAT {
-        body = save_layout::convert(&body, cur, old).expect("convert to the baseline's layout");
+        body = save_layout::HISTORY.convert(&body, cur, old).expect("convert to the baseline's layout");
     }
     body.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ *b as u64).wrapping_mul(0x0000_0100_0000_01b3))
 }
@@ -52,7 +52,7 @@ fn hash(g: &Game, cur: &Registry, old: &Registry) -> u64 {
 /// `reg` with every renamed field under its name of layout `FORMAT` (the
 /// conversion goes by name, here from new to old).
 fn old_names(mut reg: Registry) -> Registry {
-    for &(ty, old, new) in save_layout::RENAMES {
+    for &(ty, old, new) in save_layout::HISTORY.renames {
         if let Some(ContainerFormat::Struct(fields)) = reg.get_mut(ty) {
             for f in fields.iter_mut().filter(|f| f.name == new) {
                 f.name = old.into();
@@ -109,10 +109,8 @@ fn run(s: &Scenario, data: &std::path::Path, rules: Arc<Rules>) -> anyhow::Resul
         .find(|e| e.alive && e.owner == 1)
         .map(|e| e.pos)
         .unwrap_or(Pos::new(g.world.w / 2, g.world.h / 2));
-    let cur = old_names(save_layout::registry(save_layout::current()));
-    let old = save_layout::registry(
-        save_layout::LAYOUTS.iter().find(|l| l.format == FORMAT).expect("baseline layout"),
-    );
+    let cur = old_names(save_layout::HISTORY.current().registry());
+    let old = save_layout::HISTORY.layouts.iter().find(|l| l.format == FORMAT).expect("baseline layout").registry();
     let mut out = vec![(0, hash(&g, &cur, &old))];
     for t in 1..=s.ticks {
         let cmds = if s.ai { Vec::new() } else { orders(&g, start, t) };
