@@ -37,6 +37,8 @@ pub enum Goal {
     Soldier(SoldierClass),
     /// Somebody of another team.
     Enemy,
+    /// Goods a thief can take.
+    ForeignGood,
 }
 
 impl Goal {
@@ -100,6 +102,7 @@ impl World<'_> {
                 .movable_at(p)
                 .is_some_and(|m| m.player == who.player && m.kind.soldier_class() == Some(class)),
             Goal::Enemy => self.movable_at(p).is_some_and(|m| !self.same_team(m.player, who.player)),
+            Goal::ForeignGood => self.can_steal(p, who.player),
         }
     }
 
@@ -132,9 +135,13 @@ impl World<'_> {
         }
         let places = std::iter::once(center).chain((1..radius).flat_map(|r| search_ring(center, r)));
         for p in places {
-            if self.fits(goal, p, who)
-                && let Some(path) = self.find_path(who, who.pos, p)
-            {
+            if !self.fits(goal, p, who) {
+                continue;
+            }
+            if p == who.pos {
+                return Some(Path::new(Vec::new()));
+            }
+            if let Some(path) = self.find_path(who, who.pos, p) {
                 return Some(path);
             }
         }

@@ -236,6 +236,12 @@ impl MovableKind {
         })
     }
 
+    /// Has this in the hands only as a tool: the farmer's scythe, and the
+    /// baker's shovel, which looks like a blade. It is never put down.
+    pub fn works_with(self, good: Good) -> bool {
+        matches!((self, good), (Self::Farmer, Good::Scythe) | (Self::Baker, Good::Blade))
+    }
+
     pub fn arm(self) -> Option<Arm> {
         let i = self.index();
         Some(match i {

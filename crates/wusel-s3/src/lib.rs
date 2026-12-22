@@ -57,8 +57,55 @@
 //! What a renderer needs is public in [`movable::Movable`] (`pos`,
 //! `comes_from()`, `target()`, `dir`, `action`, `progress()`, `carries`,
 //! `health`, `visible`), [`building::Building`] (`phase`, `progress()`,
-//! `busy`, `is_occupied()`), [`objects::Objects`], [`land::S3Ground`] and
-//! [`fog`].
+//! `busy`, `is_occupied()`, `animals()`), [`objects::Objects`],
+//! [`land::S3Ground`] and [`fog`]. While a smelter is `busy`, the metal glows at
+//! [`data::BuildingData::molten_metal`].
+//!
+//! An interface asks `World::why_idle` why a building stands still
+//! ([`building::status::Idle`]), `Mine::productivity` how much a mine finds and
+//! `mine::left` what is left under it, [`player::Statistics`] what was made. The
+//! settings of a partition are in [`economy::settings::Settings`].
+//!
+//! # Who works where
+//!
+//! | building | worker | takes | makes | peoples |
+//! |---|---|---|---|---|
+//! | Forester | forester | | trees | all |
+//! | Lumberjack | lumberjack | trees | trunk | all |
+//! | Sawmill | sawmiller | trunk | plank | all |
+//! | Stonecutter | stonecutter | stones | stone | all |
+//! | Coal, iron and gold mine | miner | bread, meat or fish | coal, ore | all |
+//! | Sulfur mine | miner | rice (Asians) or honey (Amazons), or bread | sulfur | Asians, Amazons |
+//! | Gems mine | miner | fish, meat or bread | gems | Egyptians, Amazons |
+//! | Charcoal burner | charcoal burner | 5 planks | coal | Romans |
+//! | Smelters | melter | ore, coal | iron, gold | all |
+//! | Toolsmith, weaponsmith | smith | iron, coal | tool, weapon | all |
+//! | Farm | farmer | corn | crop | all |
+//! | Mill | miller | crop | flour | all |
+//! | Baker | baker | flour, water | bread | all |
+//! | Waterworks | waterworker | river | water | all |
+//! | Fisher | fisherman | water | fish | all |
+//! | Pig farm | pig farmer | crop, water | pig, 60 s later | all |
+//! | Slaughterhouse | slaughterer | pig | meat | all |
+//! | Donkey farm | donkey farmer | 5 times crop and water, a minute apart | donkey | all |
+//! | Winegrower | winegrower | vines | wine | Romans |
+//! | Brewery | brewer | water, crop | keg | Egyptians |
+//! | Rice farm | rice farmer | rice | rice | Asians |
+//! | Distillery | distiller | rice, coal | liquor | Asians |
+//! | Beekeeping | beekeeper | hives | honey | Amazons |
+//! | Mead brewery | mead brewer | water, honey | mead | Amazons |
+//! | Laboratory | alchemist | sulfur, gems | 0 to 5 of iron and gold | Amazons |
+//! | Hospital | healer | | health | all |
+//! | Residences, stocks | | | settlers | all |
+//! | Dockyard | dockworker | planks, iron | part 2c | all |
+//! | Barracks, temples, towers | soldiers, mages | | part 2b | all |
+//! | Market places, harbours | donkeys, ships | | part 2c | all |
+//!
+//! Geologists, pioneers and thieves work after [`command::Command::Work`]; `Move`
+//! only sends them somewhere. The original game also has a maker of gunpowder
+//! (Asians, from coal and sulfur) and halls that build catapults, ballistas,
+//! cannons and gongs, one for each people. JSettlers has no data for them, so
+//! they are not here either.
 //!
 //! # What is missing, and where it goes
 //!
@@ -67,20 +114,12 @@
 //! named here. A changed tree needs no care: when a game is loaded, everybody
 //! whose tree is another one now begins anew.
 //!
-//! **Part 2a, the other workers.** A tree for each in [`movable::trades`]
-//! (`tree`: everyone who still gets `sleep(1000)`): smiths, melters, miners,
-//! bakers, donkey and pig farmers, healers, alchemists. Pieces to build them
-//! from are in [`movable::worker`]. The miner calls `mine::eat` and
-//! `mine::dig`, the toolsmith `World::next_missing_tool` and
-//! [`economy::settings::Production`]. Geologists, pioneers and thieves are
-//! [`movable::units`]: put their guard between `carry_out_order` and
-//! `nothing_to_do`, their memory into `Unit`. Pioneers search
-//! [`search::Goal::ForeignLand`] and call `World::claim`; geologists search
-//! `Goal::Sign`. Places for the work inside (anvil, oven, animals) are in
-//! [`data::BuildingData`].
-//!
 //! **Part 2b, war and magic.** Fighting is another guard in
-//! [`movable::units`]; `units::seen` is called whenever somebody who can be
+//! [`movable::units`], as the work of the specialists is
+//! (`specialists::work_of`). Whoever a healer called
+//! (`units::seeks_healer`) goes there without a fight. Enemies take a thief for
+//! a carrier until he gets too close; nothing of that is here yet.
+//! `units::seen` is called whenever somebody who can be
 //! attacked makes a step or appears. [`building::tower`] gets the garrison
 //! (`finished`, `turn`; [`data::BuildingData::garrison`]): the first soldier
 //! inside calls `tower::take_land`, conquerors change `Building::player` and
@@ -91,7 +130,8 @@
 //! New commands: soldiers of a tower, upgrades, spells.
 //!
 //! **Part 2c, trade and ships.** [`movable::transport`] gets the trees of
-//! donkeys and ships (`Transport` holds the cargo), [`building::market`] and
+//! donkeys and ships (`Transport` holds the cargo; the donkeys of the farms
+//! come out of `farm::feed_donkey`), [`building::market`] and
 //! [`building::harbor`] their stacks (`World::open_stacks`; requests with a
 //! `stock` number take whatever is ordered, as in [`building::stock`]). Ships
 //! find their way with `Walker::ship`. A dock changes `Ground::set_passage`.
@@ -108,8 +148,9 @@
 //!
 //! # Differences from the original game
 //!
-//! Those that JSettlers states itself, in its code or comments. More are not
-//! known here; nobody compared this port with the original game.
+//! Those that JSettlers states itself, in its code or comments, and those that
+//! follow from the manual of the game. More are not known here; nobody compared
+//! this port with the original game.
 //!
 //! | what | here, as in JSettlers | original |
 //! |---|---|---|
@@ -118,6 +159,20 @@
 //! | bees | a hive only needs a free place | not too close to another hive |
 //! | soldiers in towers on maps | one swordsman for each tower | the map gives swordsmen, bowmen and pikemen |
 //! | missions | the goals of the maps are not known; nobody loses | goals of their own |
+//! | alchemists | iron and gold are equally likely | mostly gold, now and then iron |
+//! | distillers | rice and coal | the manual says so in one chapter, and rice and water in another |
+//! | weaponsmiths | iron and coal | one chapter of the manual also names wood |
+//! | thieves | walk home as fast as always | slower when they carry something |
+//! | thieves | one theft for each order | not known |
+//!
+//! Where the manual gives a number or a rule, this port follows it and not
+//! JSettlers:
+//!
+//! | what | here, as in the manual | JSettlers |
+//! |---|---|---|
+//! | miners | the favourite food lasts five times as long as any other (10 and 2 pieces of work) | 10, 4 and 2 |
+//! | charcoal | 5 planks for one coal | 4 |
+//! | ordered tools and weapons | from the top of the list to its end | drawn at random |
 //!
 //! JSettlers notes that it is not sure of these, and neither are we: a request
 //! whose priority changes goes to the front of the queue (perhaps it should be
@@ -148,12 +203,20 @@
 //!   there is no work only if it can neither sow nor harvest.
 //! * Buildings of a map are placed before goods and trees, so fewer of them
 //!   find no room.
+//! * A site from which a thief took a good asks for another one; there it waits
+//!   for ever. Goods of allies are not stolen.
+//! * A healer looks for wounded twice a second, not in every turn, and forgets
+//!   a patient who does not come after all.
+//! * Pigs and donkeys belong to their farm and not to the map. A donkey that is
+//!   grown steps onto a free place, not onto somebody.
+//! * A scythe or a baker's shovel is a tool: it does not turn into a good
+//!   when the work is given up. Metal an alchemist made is not lost then.
 //! * The fog has three levels instead of a hundred.
 //! * All goods, settlers and buildings have turns in one fixed order; there are
 //!   no threads for borders and fog.
 //!
 //! JSettlers' work cycles are in its code, not in its building files, so they
-//! are code here, too ([`movable::trades`]).
+//! are code here, too ([`movable::trades`], [`movable::crafts`]).
 //!
 //! # Whole numbers instead of floating point numbers
 //!

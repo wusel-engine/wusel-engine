@@ -14,14 +14,18 @@
 //! * [`common`]: walking, carrying, idling; the pieces all trees are made of
 //! * [`bearer`], [`digger`], [`bricklayer`]: the people of the partition
 //! * [`worker`]: what all workers of buildings have in common, [`trades`]: the
-//!   work itself
-//! * [`units`]: soldiers and specialists
+//!   work itself, [`crafts`]: smiths, miners, bakers and breeders, [`healer`]
+//! * [`units`]: soldiers and specialists, [`specialists`]: what geologists,
+//!   pioneers and thieves do
 //! * [`transport`]: donkeys and ships
 
 pub mod bearer;
 pub mod bricklayer;
 pub mod common;
+pub mod crafts;
 pub mod digger;
+pub mod healer;
+pub mod specialists;
 pub mod trades;
 pub mod transport;
 pub mod tree;

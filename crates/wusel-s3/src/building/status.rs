@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the player is told about a building: does it work, and if not, why?
+
+use super::{Building, Part, farm};
+use crate::arena::BuildingId;
+use crate::geo::Pos;
+use crate::kinds::{BuildingKind, Good, MovableKind, Priority};
+use crate::movable::Job;
+use crate::state::World;
+
+/// Why nobody works in a finished building.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Idle {
+    /// The player stopped it.
+    Stopped,
+    /// Nobody took up the work yet. `tool`: there is none of this tool, so
+    /// nobody can.
+    NoWorker { worker: MovableKind, tool: Option<Good> },
+    /// Nothing of these goods is there; all of them are needed.
+    NoGoods(Vec<Good>),
+    /// The miner needs one of these.
+    Hungry(Vec<Good>),
+    /// The stack of the product is full.
+    NoRoom(Good),
+    /// Nothing to cut, to catch or to plant in the work area.
+    NothingFound,
+    /// A smith without orders. See [`crate::economy::settings::Production`].
+    NoOrders,
+    /// The animals have to grow first.
+    Growing,
+    /// A healer without patients.
+    NoPatients,
+}
+
+impl World<'_> {
+    /// Why a finished building with a worker stands still; `None` while it
+    /// works, and for buildings nobody works in.
+    pub fn why_idle(&self, id: BuildingId) -> Option<Idle> {
+        let b = self.s.buildings.get(id).filter(|b| b.is_finished())?;
+        let kind = b.data().worker?;
+        if b.priority == Priority::Stopped {
+            return Some(Idle::Stopped);
+        }
+        let Some(worker) = b.worker.and_then(|w| self.s.movables.get(w)) else {
+            let home = self.partition_at(b.door());
+            let tool = kind.tool().filter(|&tool| self.goods_offered(home, tool) == 0);
+            return Some(Idle::NoWorker { worker: kind, tool });
+        };
+        if b.cannot_work {
+            return Some(Idle::NothingFound);
+        }
+        match &worker.job {
+            Job::Worker(w) if w.idle => self.what_is_missing(b),
+            _ => None,
+        }
+    }
+
+    fn what_is_missing(&self, b: &Building) -> Option<Idle> {
+        let data = b.data();
+        let missing = |stack: &crate::data::GoodStack| {
+            stack.good.filter(|&good| !self.has_good(b.pos.plus(stack.at), good))
+        };
+        let missing: Vec<Good> = data.wants.iter().filter_map(missing).collect();
+        let full = |at: Pos| !self.has_room(at);
+        if let Part::Mine(_) = b.part {
+            let product = data.gives.iter().find(|s| full(b.pos.plus(s.at))).and_then(|s| s.good);
+            return Some(match product {
+                Some(product) => Idle::NoRoom(product),
+                None => Idle::Hungry(missing),
+            });
+        }
+        // a pig that is ready needs only room, no food
+        let is_ready = b.kind != BuildingKind::PigFarm || farm::grown_pig(self, b.id).is_some();
+        let full = data.gives.iter().find(|s| full(b.pos.plus(s.at))).and_then(|s| s.good);
+        Some(match (full, b.kind) {
+            (Some(product), _) if is_ready => Idle::NoRoom(product),
+            _ if !missing.is_empty() => Idle::NoGoods(missing),
+            (_, BuildingKind::PigFarm | BuildingKind::DonkeyFarm) => Idle::Growing,
+            (_, BuildingKind::Hospital) => Idle::NoPatients,
+            (_, BuildingKind::Toolsmith | BuildingKind::Weaponsmith) => {
+                if full_drop(self, b) { Idle::NoRoom(Good::Iron) } else { Idle::NoOrders }
+            }
+            _ => Idle::NothingFound,
+        })
+    }
+}
+
+/// Smiths put everything down at one place.
+fn full_drop(w: &World<'_>, b: &Building) -> bool {
+    !w.has_room(b.pos.plus(b.data().smith_drop))
+}

@@ -291,7 +291,6 @@ impl World<'_> {
     /// The tool that is needed most to fill the openings. The smith who asks
     /// makes it, so nobody else is told about these openings until the next
     /// carrier looks for the tool in vain.
-    #[allow(dead_code)] // used by the toolsmith in part 2a
     pub(crate) fn next_missing_tool(&mut self, p: Pos) -> Option<Good> {
         let mut openings = std::mem::take(&mut self.partition_mut(p)?.openings);
         let mut best = None;

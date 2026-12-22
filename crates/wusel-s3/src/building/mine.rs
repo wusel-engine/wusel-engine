@@ -4,15 +4,16 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later AND MIT
 
-//! Mines. Part 2a adds the miner, whose tree calls `eat` and `dig`.
+//! Mines. The work of the miner is in [`crate::movable::crafts`].
 
 use super::Part;
 use crate::arena::BuildingId;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
-/// Pieces of work a miner can do after each kind of food, best food first.
-const MEALS: [u8; 3] = [10, 4, 2];
+/// Pieces of work a miner can do after the favourite food, and after any
+/// other: five times as many, says the game's manual. (JSettlers: 10, 4, 2.)
+const MEALS: [u8; 3] = [10, 2, 2];
 /// The productivity is counted over so many pieces of work.
 const COUNTED: usize = 12;
 
@@ -38,7 +39,6 @@ impl Mine {
 }
 
 /// Whether the miner has eaten enough for one more piece of work.
-#[allow(dead_code)] // used by the miner in part 2a
 pub(crate) fn eat(w: &mut World<'_>, id: BuildingId) -> bool {
     let Some(b) = w.s.buildings.get(id) else { return false };
     let Part::Mine(Mine { meals, .. }) = b.part else { return false };
@@ -63,7 +63,6 @@ pub(crate) fn eat(w: &mut World<'_>, id: BuildingId) -> bool {
 }
 
 /// Looks for the resource at any place under the mine and takes one unit.
-#[allow(dead_code)] // used by the miner in part 2a
 pub(crate) fn dig(w: &mut World<'_>, id: BuildingId) -> bool {
     let Some(b) = w.s.buildings.get(id) else { return false };
     let Some((resource, _)) = b.kind.mined() else { return false };

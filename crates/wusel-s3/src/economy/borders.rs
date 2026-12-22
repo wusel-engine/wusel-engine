@@ -156,7 +156,6 @@ impl World<'_> {
 
     /// A pioneer claims one place; false when a tower holds it or it is
     /// already the player's.
-    #[allow(dead_code)] // used by the pioneers in part 2a
     pub(crate) fn claim(&mut self, p: Pos, player: u8) -> bool {
         let taken = self.take_tiles(player, &[p]);
         if !taken.is_empty() {
