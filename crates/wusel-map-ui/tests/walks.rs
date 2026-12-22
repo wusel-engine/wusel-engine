@@ -20,8 +20,9 @@ use wusel_map_ui::Out;
 use wusel_ui::node::id;
 
 /// A folder of its own for each test, empty at first.
+/// An empty folder for the maps of a test. It stays until the next time, for whoever wants to look.
 fn folder(name: &str) -> PathBuf {
-    let f = std::env::temp_dir().join(format!("wusel-map-ui-{}-{name}", std::process::id()));
+    let f = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("map-editor-{name}"));
     _ = std::fs::remove_dir_all(&f);
     std::fs::create_dir_all(&f).unwrap();
     f
