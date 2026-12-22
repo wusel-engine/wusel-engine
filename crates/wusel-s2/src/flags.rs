@@ -81,7 +81,7 @@ impl State {
         self.flag_destroyed(player, id);
     }
 
-    /// The flag goes to another player, with the military building behind it (part 2b).
+    /// The flag goes to another player, with the military building behind it.
     pub fn capture_flag(&mut self, id: ObjId, player: u8) {
         for dir in Dir::ALL {
             if dir != Dir::NW {

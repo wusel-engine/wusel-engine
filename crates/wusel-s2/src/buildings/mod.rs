@@ -12,9 +12,9 @@
 //!
 //! | Variant | Buildings | File |
 //! |---|---|---|
-//! | [`What::Warehouse`] | headquarters, storehouse, harbour | [`warehouse`]; [`harbor`] (part 2c) |
+//! | [`What::Warehouse`] | headquarters, storehouse, harbour | [`warehouse`]; [`harbor`] |
 //! | [`What::Usual`] | everything with one worker | [`usual`]; the work itself in [`figures::work`](crate::figures::work) |
-//! | [`What::Military`] | barracks to fortress | [`military`] (part 2b) |
+//! | [`What::Military`] | barracks to fortress | [`military`]; under attack, with headquarters and harbours: [`siege`] |
 //!
 //! The functions that ask for the variant are at the end of this file.
 
@@ -22,13 +22,14 @@ pub mod burned;
 pub mod garrison;
 pub mod harbor;
 pub mod military;
+pub mod siege;
 pub mod site;
 pub mod usual;
 pub mod warehouse;
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, Good, HARBOR_RADIUS, HQ_RADIUS, Job, MILITARY_RADIUS, Nation, Quality};
+use crate::data::{BuildingType, Good, Job, Nation, Quality};
 use crate::geometry::{Dir, Pt};
 use crate::notes::{Message, Note};
 use crate::object::{Kind, RoadNode};
@@ -95,15 +96,7 @@ impl Building {
 
     /// The land it holds reaches this far.
     pub fn military_radius(&self) -> u32 {
-        match self.typ {
-            BuildingType::Headquarters => HQ_RADIUS,
-            BuildingType::HarborBuilding => HARBOR_RADIUS,
-            BuildingType::Barracks => MILITARY_RADIUS[0],
-            BuildingType::Guardhouse => MILITARY_RADIUS[1],
-            BuildingType::Watchtower => MILITARY_RADIUS[2],
-            BuildingType::Fortress => MILITARY_RADIUS[3],
-            _ => 0,
-        }
+        self.typ.military_radius()
     }
 
     pub fn holds_land(&self) -> bool {
@@ -217,6 +210,7 @@ impl State {
         self.unplace(site);
         self.objects.remove(site);
         let building = self.new_building(typ, p, player, nation);
+        self.note(Note::BuildingFinished { player, at: p, building: typ });
         if typ.is_warehouse() {
             self.message(player, Message::BuildingFinished(typ), Some(p));
             self.world.remove_figure(p, builder);
@@ -246,7 +240,9 @@ impl State {
 
     fn disconnect_building(&mut self, id: ObjId, typ: BuildingType) {
         self.destroy_all_roads(id);
-        self.note(Note::NodeChanged { at: self.pos(id) });
+        let (player, at) = (self.node(id).player, self.pos(id));
+        self.note(Note::BuildingDestroyed { player, at, building: typ });
+        self.note(Note::NodeChanged { at });
         if typ.is_large() {
             for dir in WINGS {
                 let p = self.world.next(self.pos(id), dir);
@@ -316,6 +312,9 @@ impl State {
 
     /// The ware does not come.
     pub(crate) fn building_lost_ware(&mut self, building: ObjId, ware: ObjId) {
+        if self.is_harbor(building) {
+            self.harbor_loses_ware(building, ware);
+        }
         match &mut self.get_mut(building).kind {
             Kind::Site(_) => self.site_lost_ware(building, ware),
             Kind::Building(b) => match &mut b.what {
@@ -329,6 +328,9 @@ impl State {
 
     /// The ware is here. It becomes a number and stops being an object.
     pub(crate) fn building_gets_ware(&mut self, building: ObjId, ware: ObjId) {
+        if self.is_harbor(building) && self.harbor_gets_ware(building, ware) {
+            return;
+        }
         match &self.get(building).kind {
             Kind::Site(_) => self.site_gets_ware(building, ware),
             Kind::Building(b) => match &b.what {
@@ -348,7 +350,7 @@ impl State {
             Kind::Building(b) => match &mut b.what {
                 What::Warehouse(warehouse) => warehouse.coming_people.push(figure),
                 What::Usual(_) => self.usual_gets_worker(building, figure),
-                What::Military(military) => military.ordered.push(figure),
+                What::Military(_) => self.military_gets_worker(building, figure),
             },
             _ => {}
         }

@@ -1,24 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What a renderer has to know about people and buildings at work.
+//! What a renderer has to know about people, buildings at work and ships.
 //!
 //! Where somebody is and how far his step has got is in his [`Walk`](crate::object::Walk);
 //! this is the rest: whether he is to be seen at all, what he carries and what he is doing,
 //! since when and for how long. Animations and their sounds follow from that. Everything is
 //! in game frames and only reads the state.
+//!
+//! Two soldiers in a [fight](crate::fights) are one thing on the map, [`State::fight_look`]
+//! tells what both do. The stones of catapults are in [`State::stones`].
 
 use crate::State;
 use crate::arena::ObjId;
+use crate::buildings::What;
+use crate::buildings::harbor::Expedition;
+use crate::buildings::military::Border;
+use crate::catapults::Shooting;
 use crate::data::{Good, Job};
 use crate::event::Timer;
+use crate::fights::FightPhase;
 use crate::figures::builder::BuilderState;
 use crate::figures::flag_worker::FlagTask;
 use crate::figures::planner::PlannerState;
+use crate::figures::soldier;
 use crate::figures::worker::{WorkState, Worker};
 use crate::figures::{Figure, Phase, Role};
 use crate::geometry::Dir;
 use crate::object::Kind;
 use crate::pile::PileState;
+use crate::ships::ShipLook;
+use crate::trade::{Part, Trader};
 
 /// What somebody does who is not walking.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,6 +68,8 @@ pub enum Act {
     Level,
     /// Builder; where he stands is in his role (`offset`).
     Hammer,
+    /// Shipwright at a hull on the shore.
+    BuildShip,
     /// Any craftsman in his house: not to be seen, but to be heard.
     Craft,
 }
@@ -73,14 +86,18 @@ pub struct Doing {
 pub struct FigureLook {
     pub job: Job,
     pub player: u8,
-    /// In his building and not to be drawn.
+    /// In his building, or one of two in a fight, and not to be drawn.
     pub inside: bool,
     /// He is making a step, or was stopped in the middle of one.
     pub walking: bool,
     pub dir: Dir,
     pub carries: Option<Good>,
+    /// Soldiers only.
+    pub armored: bool,
     /// Nothing: he walks, stands or waits.
     pub doing: Option<Doing>,
+    /// He walks in front of a caravan. His job is helper, but he looks like a scout.
+    pub leads: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -88,14 +105,59 @@ pub struct BuildingLook {
     pub door_open: bool,
     /// The worker has arrived.
     pub staffed: bool,
-    /// Production is switched off.
+    /// Production is switched off, or a military building does not take coins.
     pub stopped: bool,
+    /// A military building does not take armour (option `leather`).
+    pub no_armor: bool,
     /// Smoke, fire in a mine, turning sails. Also while somebody works outside.
     pub working: bool,
     /// The craftsman's work inside.
     pub work: Option<Doing>,
     /// Percent; only buildings with a worker have one.
     pub productivity: Option<u16>,
+    /// For the flags on the roof, at most [`ROOF_FLAGS`]. Also those about to leave.
+    pub soldiers: u32,
+    /// Military buildings that are occupied: how near the enemy is.
+    pub border: Option<Border>,
+    /// What a catapult aims at and how it turns; `work` has the time for it. Without it the
+    /// catapult rests.
+    pub shooting: Option<Shooting>,
+    /// Harbours: what is ready for an expedition and waits on the quay.
+    pub expedition: Option<Expedition>,
+}
+
+/// More flags than this are not shown.
+pub const ROOF_FLAGS: u32 = 4;
+
+/// What one of two in a fight does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FightAct {
+    /// The first moment: both step apart.
+    StepApart,
+    Attack,
+    /// One of three ways, 0 to 2.
+    Parry(u8),
+    /// He will be hit at the end of the blow, by a soldier of this rank.
+    Hit { by: u8 },
+    Die,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Fighter {
+    pub job: Job,
+    pub player: u8,
+    pub armored: bool,
+    pub act: FightAct,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FightLook {
+    /// On the left, looking to the right, and the other way round. The winner has gone on
+    /// while the other one dies.
+    pub fighters: [Option<Fighter>; 2],
+    /// The blow, or whatever it is, by game frames.
+    pub since: u32,
+    pub length: u32,
 }
 
 fn doing(act: Act, timer: Timer) -> Doing {
@@ -115,8 +177,14 @@ impl State {
             walking,
             dir: walk.dir,
             carries: self.carried_good(figure),
+            armored: figure.armored,
             doing: None,
+            leads: matches!(&figure.role, Role::Trader(t) if matches!(t.part, Part::Leader(_))),
         };
+        if matches!(self.mission(id).map(|m| m.act), Some(soldier::Act::Fighting | soldier::Act::FightingDefender)) {
+            look.inside = true;
+            return Some(look);
+        }
         if walking {
             return Some(look);
         }
@@ -141,6 +209,10 @@ impl State {
             Role::Carrier(carrier) => ware(carrier.ware),
             Role::WarehouseWorker(worker) => ware(worker.ware),
             Role::Worker(worker) => worker.ware.or(worker.task.load),
+            Role::Trader(trader) => match &**trader {
+                Trader { part: Part::Follower { good, .. }, .. } => *good,
+                _ => None,
+            },
             _ => None,
         }
     }
@@ -155,7 +227,11 @@ impl State {
             },
             Role::Planner(planner) => (planner.state == PlannerState::Digging).then_some(Act::Level),
             Role::Builder(builder) => (builder.state == BuilderState::Hammering).then_some(Act::Hammer),
-            Role::Passive | Role::Carrier(_) | Role::WarehouseWorker(_) | Role::Soldier(_) => None,
+            Role::Passive
+            | Role::Carrier(_)
+            | Role::WarehouseWorker(_)
+            | Role::Soldier(_)
+            | Role::Trader(_) => None,
         }
     }
 
@@ -183,8 +259,8 @@ impl State {
                 Some(Kind::Pile(pile)) if pile.state == PileState::Harvest => Act::TakeCoal,
                 _ => Act::BuildPile,
             },
-            // The shipwright on a hull.
-            _ => Act::Hammer,
+            // The shipwright.
+            _ => Act::BuildShip,
         })
     }
 
@@ -198,14 +274,56 @@ impl State {
             working: false,
             work: None,
             productivity: None,
+            no_armor: false,
+            soldiers: self.soldiers_inside(id).min(ROOF_FLAGS),
+            border: None,
+            shooting: None,
+            expedition: self.is_harbor(id).then(|| self.harbor(id).expedition).flatten(),
         };
-        if let crate::buildings::What::Usual(usual) = &building.what {
-            look.stopped = usual.stopped;
-            look.working = usual.working;
-            look.productivity = Some(self.productivity(id));
-            let at_work = usual.worker.and_then(|worker| self.figure_look(worker));
-            look.work = at_work.and_then(|worker| worker.doing).filter(|doing| doing.act == Act::Craft);
+        match &building.what {
+            What::Usual(usual) => {
+                look.stopped = usual.stopped;
+                look.working = usual.working;
+                look.productivity = Some(self.productivity(id));
+                let at_work = usual.worker.and_then(|worker| self.figure_look(worker));
+                look.work = at_work.and_then(|worker| worker.doing).filter(|doing| doing.act == Act::Craft);
+                look.shooting = usual.shooting;
+            }
+            What::Military(military) => {
+                look.stopped = !military.coins_allowed;
+                look.no_armor = self.settings.options.leather && !military.armor_allowed;
+                look.border = (!military.never_occupied).then_some(military.border);
+            }
+            What::Warehouse(_) => {}
         }
         Some(look)
+    }
+
+    /// `None`: not a fight.
+    pub fn fight_look(&self, id: ObjId) -> Option<FightLook> {
+        let Kind::Fight(fight) = &self.obj(id)?.kind else { return None };
+        let timer = fight.timer?;
+        let look = |i: usize| {
+            let fighter = fight.fighters[i]?;
+            let act = match fight.phase {
+                FightPhase::StepApart => FightAct::StepApart,
+                FightPhase::Dying { .. } => FightAct::Die,
+                FightPhase::Blow { by, .. } if usize::from(by) == i => FightAct::Attack,
+                FightPhase::Blow { parry: Some(way), .. } => FightAct::Parry(way),
+                FightPhase::Blow { .. } => {
+                    FightAct::Hit { by: fight.fighters[1 - i].map_or(0, |f| self.soldier_rank(f) as u8) }
+                }
+            };
+            let figure = self.fig(fighter);
+            Some(Fighter { job: figure.job, player: figure.player, armored: figure.armored, act })
+        };
+        Some(FightLook { fighters: [look(0), look(1)], since: timer.start, length: timer.length })
+    }
+
+    /// `None`: not a ship. How much there is of a ship that is still being built says
+    /// [`ShipSite::percent`](crate::figures::shipwright::ShipSite::percent).
+    pub fn ship_look(&self, id: ObjId) -> Option<ShipLook> {
+        let Kind::Ship(ship) = &self.obj(id)?.kind else { return None };
+        Some(ship.look())
     }
 }

@@ -453,7 +453,8 @@ fn woodcutters_fell_grown_trees() {
     assert_eq!(state.now(), trip(Job::Woodcutter, 3));
     // Nothing more to fell.
     run(&mut state, 1000);
-    assert!(state.notes.contains(&Note::NothingToDo { building: id }));
+    assert!(state.notes.contains(&Note::NothingToDo { player: 0, at: state.pos(id), building: id }));
+    assert!(state.notes.contains(&Note::TreeFelled { player: 0, at: place }));
     assert_eq!(at_flag(&state, id).len(), 1);
 }
 

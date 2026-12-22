@@ -225,7 +225,7 @@ pub struct Options {
     pub max_rank: u8,
     /// `ADJUST_MILITARY_STRENGTH`
     pub rank_strength: RankStrength,
-    /// `DEFENDER_BEHAVIOR`
+    /// `DEFENDER_BEHAVIOR`: can players set how many defenders they send?
     pub defenders: DefenderSetting,
     /// `DEMOLITION_PROHIBITION`
     pub demolition_ban: DemolitionBan,
@@ -241,13 +241,14 @@ pub struct Options {
     pub no_allied_push: bool,
     /// `BATTLEFIELD_PROMOTION`: the winner of a fight rises in rank.
     pub battlefield_promotion: bool,
-    /// `MILITARY_CONTROL`
+    /// `MILITARY_CONTROL`: what the client offers; the rules always accept the commands.
     pub military_control: MilitaryControl,
     /// `FRONTIER_DISTANCE_REACHABLE`: a border nobody can cross does not count as one.
     pub border_must_be_reachable: bool,
     /// `PEACEFULMODE`
     pub peaceful: bool,
-    /// `SINGLE_SOLDIER_COIN_TRAINING`: a soldier alone in a building can be promoted.
+    /// `SINGLE_SOLDIER_COIN_TRAINING`: a coin promotes only the weakest soldier of a building,
+    /// even if he is alone, and not one of every rank.
     pub train_single_soldier: bool,
     /// `STRANDED_SOLDIER_RETURN_SEARCH`: how far stranded soldiers look for a way home, in
     /// halves of the usual distance (1, 2, 4 or 8).

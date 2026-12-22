@@ -10,6 +10,7 @@
 //! itself; whoever only looks at the state (a computer player, a road preview) uses his own
 //! [`Finder`].
 
+pub mod flagged;
 pub mod free;
 pub mod road;
 
@@ -26,6 +27,7 @@ pub const FAR: u32 = u32::MAX;
 #[derive(Default)]
 pub struct Finder {
     pub free: free::FreeFinder,
+    pub flagged: flagged::FlaggedFinder,
     pub road: road::RoadFinder,
 }
 
@@ -40,6 +42,11 @@ impl State {
     /// Can a person be on this node (as long as it is not the start or the goal)?
     pub fn person_node(&self, p: Pt) -> bool {
         matches!(self.blocking(p), Blocking::None | Blocking::Tree | Blocking::Flag) && self.world.reachable(p)
+    }
+
+    /// Can a new road pass here (its ends are checked elsewhere)?
+    pub fn road_node(&self, p: Pt, boats: bool) -> bool {
+        self.world.inside_territory(p, None) && self.road_possible(p, boats)
     }
 
     /// Can a person take this step?

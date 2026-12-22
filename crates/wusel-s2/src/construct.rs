@@ -124,7 +124,7 @@ impl State {
         let checked = self.check_road(player, start, route, boats);
         if let Err(reason) = checked {
             if reason != Refused::Exists {
-                self.note(Note::RoadFailed { player, at: start });
+                self.note(Note::RoadFailed { player, at: start, dir: route.first().copied() });
             }
             return Err(reason);
         }
@@ -144,7 +144,7 @@ impl State {
         let kind = if boats { RoadKind::Water } else { RoadKind::Normal };
         let road = self.new_road(kind, [first, last], route.to_vec());
         self.new_road_connection(player, road);
-        self.note(Note::RoadBuilt { player, at: start });
+        self.note(Note::RoadBuilt { player, at: start, dir: route[0] });
 
         if self.settings.options.auto_flags && !boats && self.player(player).control == Control::Human {
             let mut p = start;
