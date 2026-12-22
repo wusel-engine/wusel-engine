@@ -1,0 +1,7 @@
+[global]
+name=_"Camp"
+description=_"For tests"
+author="Nobody"
+version="1.2"
+category="starting_condition"
+requires=""

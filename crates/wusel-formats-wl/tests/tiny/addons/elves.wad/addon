@@ -1,0 +1,7 @@
+[global]
+name=_"Elves"
+description=_"For tests"
+author="Nobody"
+version="1.2"
+category="tribes"
+requires="snow.wad"

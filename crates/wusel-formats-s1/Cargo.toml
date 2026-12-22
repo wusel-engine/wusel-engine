@@ -1,0 +1,10 @@
+[package]
+name = "wusel-formats-s1"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Readers for the original Settlers I data files, and its map generator"
+
+[dependencies]
+png.workspace = true
+thiserror.workspace = true

@@ -49,6 +49,14 @@ Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org), used here 
 version 3 or later of the GNU General Public License (`LICENSE`). Ported files say so in
 their header.
 
+## Widelands — GPL-2.0-or-later
+
+`crates/wusel-formats-wl` (reader for Widelands' data files: tribes, world, add-ons, maps)
+is partly ported from Widelands, https://github.com/widelands/widelands (commit
+9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here under
+version 3 or later of the GNU General Public License (`LICENSE`). Ported files say so in
+their header. The data files themselves are not part of this repository.
+
 ## JSettlers — MIT License
 
 `crates/wusel-formats-s3` (readers for the Settlers III files, the tables of what is where
