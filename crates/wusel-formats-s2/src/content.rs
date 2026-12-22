@@ -311,7 +311,8 @@ pub mod map {
     pub const ROAD_BACK: usize = 67;
     /// Its colours 248-251 move.
     pub const GATEWAY: Sprite = sprite(561, 661);
-    pub const RUIN: Sprite = sprite(2524, 2525);
+    /// What a fire leaves of a small building and of a large one.
+    pub const RUINS: [usize; 2] = [2524, 2525];
     pub const CATAPULT_STONE: Sprite = sprite(3100, 3101);
     /// Behind the icons of goods and jobs in windows.
     pub const ICON_BACKGROUND: usize = 2298;

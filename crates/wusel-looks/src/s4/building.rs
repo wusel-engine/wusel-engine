@@ -1,0 +1,463 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Buildings: construction, moving parts, workers, smoke, flags and fire.
+
+use super::files::{Files, Frames, set};
+use super::pictures::{self, Paint, Picture, WAVES};
+use super::place::{Place, cell};
+use super::play::{Overlay, Play, TICK};
+use super::{S4Look, number, on_node, picture, put, tint_from};
+use crate::equals::{Tribe, building_s4};
+use crate::look::*;
+use wusel_formats::defines;
+use wusel_formats_s2::content::Building;
+
+/// The Dark Tribe borrows buildings and makes them its own.
+const DARK: [u8; 3] = [150, 128, 158];
+
+/// What a moving part of a building means.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Plain,
+    /// The closed door.
+    Door,
+    /// The n-th animal in the yard, from 1.
+    Animal(u8),
+}
+
+/// Bridges of harbours and shipyards lead far out to the sea of Settlers IV.
+/// In Settlers II the water can be on any side: left out.
+const BRIDGE: &str = "_FOOTBRIDGE";
+
+struct Overlayer {
+    frames: Frames,
+    slot: i32,
+    role: Role,
+    /// Runs all the time; otherwise it rests until a worker starts it.
+    runs: bool,
+    /// Cannot be seen until a worker starts it.
+    hidden: bool,
+}
+
+/// Everything about a building that does not change.
+pub struct Model {
+    set: u8,
+    scaffold: Frames,
+    finished: Frames,
+    place: Place,
+    /// Land pixels from the node.
+    pub door: [f32; 2],
+    /// Sorted by slot.
+    overlays: Vec<Overlayer>,
+    /// In picture pixels.
+    flag: [f32; 2],
+    soldiers: Vec<([f32; 2], u32)>,
+    /// Places for goods in the yard.
+    piles: Vec<[f32; 2]>,
+    play: Option<Play>,
+    tint: Option<[u8; 3]>,
+    /// Game ticks per frame of moving parts.
+    frame_ticks: u32,
+    tribe: u8,
+}
+
+impl Model {
+    pub fn new(files: &Files, tribe: Tribe, kind: Building) -> Option<Self> {
+        let Some(name) = building_s4(kind, tribe).thing() else {
+            // Romans build for the Dark Tribe.
+            let mut borrowed = Self::new(files, Tribe::Roman, kind)?;
+            borrowed.tint = Some(DARK);
+            return Some(borrowed);
+        };
+        let id = number(defines::BUILDING_TYPES, name)?;
+        let set_number = set::BUILDINGS + tribe as u8;
+        let gfx = files.set(set_number)?;
+        let (scaffold, finished) = gfx.building(id)?;
+        let image = pictures::load(files, Picture::new(set_number, finished.first).id())?;
+        let bounds = picture::body(&image)?;
+        let info = files.data.buildings[tribe as usize].get(&(id as i32))?;
+        let pixel = |c: (i32, i32)| cell(c.0 as f32, c.1 as f32);
+        let door = pixel(info.door);
+        let place = Place::new(kind.size(), bounds, door);
+        let mut overlays: Vec<Overlayer> = info
+            .patches
+            .iter()
+            .filter_map(|p| {
+                let job = u32::try_from(p.job).ok().filter(|&j| j > 0)?;
+                let name = defines::name(defines::BUILDING_GFX_JOBS_INCL_PATCHES, p.job)?;
+                if name.ends_with(BRIDGE) {
+                    return None;
+                }
+                let digit = |n: &str| n.parse::<u8>().ok();
+                let animal = name
+                    .rsplit_once("_ANIMAL")
+                    .or_else(|| name.rsplit_once("_DONKEY"))
+                    .and_then(|(_, n)| digit(n));
+                let role = match animal {
+                    Some(n) => Role::Animal(n),
+                    None if name.ends_with("_DOOR") => Role::Door,
+                    None => Role::Plain,
+                };
+                let runs = match p.kind {
+                    0 => p.ticks != 0,
+                    1 => true,
+                    _ => role != Role::Plain,
+                };
+                Some(Overlayer {
+                    frames: gfx.slot(job)?,
+                    slot: p.slot,
+                    role,
+                    runs,
+                    hidden: p.kind == 2 && role == Role::Plain,
+                })
+            })
+            .collect();
+        overlays.sort_by_key(|o| o.slot);
+        // Some flags have no useful place in the data: then on the roof.
+        let named: [i32; 2] = info.miniflag.into();
+        let flag = if named != [0; 2] && picture::holds(&image, named) {
+            named
+        } else {
+            picture::roof(&image)?
+        };
+        let flag = flag.map(|v| v as f32);
+        let list = info.anim_lists.first();
+        Some(Self {
+            set: set_number,
+            scaffold,
+            finished,
+            door: place.door(door),
+            place,
+            overlays,
+            flag,
+            soldiers: info
+                .soldiers
+                .iter()
+                .map(|s| {
+                    let at = [s.offset.0 as f32, s.offset.1 as f32];
+                    (at, s.direction.clamp(0, 5) as u32)
+                })
+                .collect(),
+            piles: info.piles.iter().map(|p| pixel(p.offset)).collect(),
+            play: list.and_then(|&l| Play::new(files, tribe as u8, l, info.door)),
+            tint: None,
+            frame_ticks: if matches!(tribe, Tribe::Roman | Tribe::Viking) { 3 } else { 1 },
+            tribe: tribe as u8,
+        })
+    }
+
+}
+
+impl S4Look {
+    pub(super) fn draw_building(
+        &self,
+        what: &BuildingInfo,
+        at: Moment,
+        out: &mut Parts,
+    ) -> Option<()> {
+        let m = self.model(self.tribe(what.nation), what.kind)?;
+        match what.stage {
+            Stage::Levelling => {
+                // Settlers IV has no sign for this: tools and a first board.
+                let ground = on_node();
+                put(out, &ground, self.pile("GOOD_BOARD", 1)?, [-6.0, 0.0]);
+                put(out, &ground, self.pile("GOOD_SHOVEL", 1)?, [12.0, 8.0]);
+            }
+            Stage::Construction { boards, stones, frame, walls } => {
+                let (frame, walls) = (frame as f32 / 100.0, walls as f32 / 100.0);
+                self.grow(&m.place, Picture::new(m.set, m.scaffold.first), frame, out);
+                self.grow(&m.place, Picture::new(m.set, m.finished.first), walls, out);
+                if frame == 0.0 {
+                    put(out, &on_node(), self.pile("GOOD_SHOVEL", 1)?, [14.0, -14.0]);
+                }
+                if let Some(tint) = m.tint {
+                    tint_from(out, 0, tint);
+                }
+                // Before the house, left of the way to the flag.
+                let ground = on_node();
+                if stones > 0 {
+                    put(out, &ground, self.pile("GOOD_STONE", stones as u32)?, [-62.0, 22.0]);
+                }
+                if boards > 0 {
+                    put(out, &ground, self.pile("GOOD_BOARD", boards as u32)?, [-26.0, 34.0]);
+                }
+            }
+            Stage::Finished | Stage::Tent => self.finished(m, what, at, out),
+        }
+        Some(())
+    }
+
+    /// Something that is built from the ground. The shadow ends at the same
+    /// height as the walls.
+    pub(super) fn grow(&self, place: &Place, what: Picture, visible: f32, out: &mut Parts) {
+        if visible <= 0.0 {
+            return;
+        }
+        let from = out.list.len();
+        put(out, place, what, [0.0; 2]);
+        let rows = |id| pictures::rows(&self.files, id).map(|r| r.map(|v| v as f32));
+        let Some([top, bottom]) = rows(what.id()) else { return };
+        let cut = bottom - (bottom - top) * visible.min(1.0);
+        for p in &mut out.list[from..] {
+            if !p.shadow {
+                p.visible(visible);
+            } else if let Some([top, bottom]) = rows(what.shadow()) {
+                p.visible(((bottom - cut) / (bottom - top)).clamp(0.0, 1.0));
+            }
+        }
+    }
+
+    fn finished(&self, m: &Model, what: &BuildingInfo, at: Moment, out: &mut Parts) {
+        put(out, &m.place, Picture::new(m.set, m.finished.first), [0.0; 2]);
+        let work = what.work.filter(|_| !what.stopped || what.staffed);
+        let play = m.play.as_ref();
+        let tick = play.zip(work).and_then(|(p, w)| p.tick(w.done, w.length));
+        let now = (at.time as f32 / TICK) as u32;
+        let shift = at.x as u32 * 5 + at.y as u32 * 3;
+        let overlays = |out: &mut Parts, slots: std::ops::RangeInclusive<i32>| {
+            for o in m.overlays.iter().filter(|o| slots.contains(&o.slot)) {
+                let state = play.zip(tick).and_then(|(p, t)| p.overlay(o.slot, t));
+                let step = |ticks: u32| ticks / m.frame_ticks % o.frames.count;
+                let frame = match (o.role, state) {
+                    (Role::Door, _) if what.door_open => continue,
+                    (Role::Animal(n), _) => {
+                        // As many as the ranch is productive, at least one.
+                        let there = 1 + what.productivity as u32 * 6 / 101;
+                        if !what.staffed || n as u32 > there {
+                            continue;
+                        }
+                        step(now + shift + n as u32 * 11)
+                    }
+                    (_, Some(Overlay::Hidden)) => continue,
+                    (_, Some(Overlay::Runs(ticks))) => step(ticks),
+                    (_, Some(Overlay::Rests)) if !o.hidden => 0,
+                    (_, None) if o.hidden => continue,
+                    (_, Some(Overlay::Rests)) => continue,
+                    (_, None) if o.runs => step(now + shift),
+                    (_, None) => 0,
+                };
+                put(out, &m.place, Picture::new(m.set, o.frames.first + frame), [0.0; 2]);
+            }
+        };
+        overlays(out, 0..=4);
+        self.yard(m, what, out);
+        let actor = play.zip(tick).and_then(|(p, t)| p.actor(t));
+        if let Some(a) = actor {
+            self.person(m, a.job, a.direction, a.frame, a.at, out);
+        }
+        for &(spot, direction) in m.soldiers.iter().take(what.soldiers as usize) {
+            self.person(m, SWORDSMAN, direction, 0, spot, out);
+        }
+        overlays(out, 5..=99);
+        if let Some(tint) = m.tint {
+            tint_from(out, 0, tint);
+        }
+        if what.kind == Building::Barracks && what.soldiers > 0 {
+            // The barracks have no roof to stand on: a guard next to the door.
+            let door = self.barracks_guard(m);
+            self.person(m, SWORDSMAN, 1, 0, door, out);
+        }
+        if what.kind == Building::Catapult {
+            self.catapult(m, what.catapult, out);
+        }
+        if let Some((play, tick)) = play.zip(tick) {
+            self.smoke(m, play, tick, out);
+        }
+        self.banners(m, what, at, out);
+        if what.stopped
+            && let Some(sign) = self.object("OBJECT_SHIELD_EMPTY_OBJECT")
+        {
+            let [x, y] = m.door;
+            let beside = Place { origin: [x - 14.0, y + 3.0], ..on_node() };
+            put(out, &beside, Picture::new(set::OBJECTS, sign.first), [0.0; 2]);
+        }
+    }
+
+    fn barracks_guard(&self, m: &Model) -> [f32; 2] {
+        let (x, y) = (m.door[0] - m.place.origin[0], m.door[1] - m.place.origin[1]);
+        [x / m.place.scale - 26.0, y / m.place.scale + 4.0]
+    }
+
+    /// Somebody of the building's tribe, `at` in picture pixels.
+    fn person(&self, m: &Model, job: u32, dir: u32, frame: u32, at: [f32; 2], out: &mut Parts) {
+        let number = set::SETTLERS + m.tribe;
+        let frames = self.files.set(number).and_then(|s| s.frames(job, dir));
+        if let Some(f) = frames {
+            put(out, &m.place, Picture::new(number, f.first + frame.min(f.count - 1)), at);
+        }
+    }
+
+    /// Goods lying around a storehouse or waiting for an expedition.
+    fn yard(&self, m: &Model, what: &BuildingInfo, out: &mut Parts) {
+        const STORED: [(&str, u32); 8] = [
+            ("GOOD_LOG", 6),
+            ("GOOD_BOARD", 8),
+            ("GOOD_STONE", 7),
+            ("GOOD_GRAIN", 5),
+            ("GOOD_COAL", 6),
+            ("GOOD_IRONBAR", 4),
+            ("GOOD_WATER", 5),
+            ("GOOD_FLOUR", 6),
+        ];
+        let mut lay = |good: &str, amount: u32, at: [f32; 2]| {
+            if let Some(p) = self.pile(good, amount) {
+                put(out, &m.place, p, at);
+            }
+        };
+        if what.kind == Building::Storehouse {
+            let mut piles: Vec<_> = m.piles.iter().zip(STORED).collect();
+            piles.sort_by(|a, b| a.0[1].total_cmp(&b.0[1]));
+            for (&at, (good, amount)) in piles {
+                lay(good, amount, at);
+            }
+        }
+        if let Some(e) = what.expedition {
+            let place = |n: usize| m.piles.get(n).copied().unwrap_or([n as f32 * 24.0, 24.0]);
+            if e.boards > 0 {
+                lay("GOOD_BOARD", e.boards as u32, place(0));
+            }
+            if e.stones > 0 {
+                lay("GOOD_STONE", e.stones as u32, place(1));
+            }
+            if e.builder
+                && let Some(job) = number(defines::SETTLER_JOB_PARTS_ANIMATIONS, "B_WALK")
+            {
+                let [x, y] = place(2);
+                self.person(m, job, 2, 0, [x, y + 10.0], out);
+            }
+        }
+    }
+
+    fn smoke(&self, m: &Model, play: &Play, tick: u32, out: &mut Parts) {
+        const RISE: u32 = 14;
+        let Some(effects) = self.files.set(set::EFFECTS_SMOOTH) else { return };
+        for s in play.smoke(tick, RISE) {
+            let Some(f) = effects.frames(s.job, 0) else { continue };
+            // Comes and goes softly.
+            let left = (s.ticks + RISE - s.age) as f32 / RISE as f32;
+            let alpha = (s.age as f32 / 6.0).min(left).min(1.0);
+            out.scale = m.place.scale;
+            let part = out.push(Picture::new(set::EFFECTS_SMOOTH, f.first + s.age % f.count).id());
+            part.at = m.place.at(s.at[0], s.at[1]);
+            part.alpha(alpha);
+        }
+    }
+
+    /// On military buildings, as in Settlers II: a flag for every soldier up to
+    /// four. One or two more at the door tell that the border is near.
+    fn banners(&self, m: &Model, what: &BuildingInfo, at: Moment, out: &mut Parts) {
+        use Building as B;
+        let main = what.kind == B::Headquarters;
+        let military = [B::Barracks, B::Guardhouse, B::Watchtower, B::Fortress];
+        if !main && !military.contains(&what.kind) {
+            return;
+        }
+        let standards = match what.border {
+            _ if main => 0,
+            None | Some(BorderDistance::Far) => 0,
+            Some(BorderDistance::Middle) => 1,
+            Some(BorderDistance::Near | BorderDistance::Harbor) => 2,
+        };
+        if let Some(f) = self.object("OBJECT_FLAG_OBJECT") {
+            for n in 0..standards {
+                let step = at.frame(WAVES, 1100, at.x as u32 * 5 + n as u32 * 3);
+                let flag = Picture::new(set::OBJECTS, f.first).paint(Paint::Wave(step as u8));
+                let [x, y] = m.door;
+                let origin = [x + [13.0, -15.0][n], y + [-3.0, 3.0][n]];
+                put(out, &Place { scale: 0.19, origin }, flag, [0.0; 2]);
+            }
+        }
+        let Some(f) = self.object("OBJECT_FLAG01_OBJECT") else { return };
+        let soldiers = what.soldiers.min(4) as u32;
+        let flags = if main { soldiers.max(1) } else { soldiers };
+        for n in 0..flags {
+            let frame = at.frame(f.count, f.count * 90, at.x as u32 * 5 + n * 4);
+            let picture = Picture::new(set::OBJECTS, f.first + frame).paint(Paint::PlayerFlag);
+            let [x, y] = m.place.at(m.flag[0], m.flag[1]);
+            let aside = n as f32 - (flags - 1) as f32 / 2.0;
+            let origin = [x + aside * 11.0, y + (n % 2) as f32 * 4.0];
+            put(out, &Place { scale: 0.75, origin }, picture, [0.0; 2]);
+        }
+    }
+
+    /// The war machine in the yard of its hall.
+    fn catapult(&self, m: &Model, does: Catapult, out: &mut Parts) {
+        let turned = |steps: i8, part: f32| (steps as f32 * part).round() as i32;
+        let (steps, shot) = match does {
+            Catapult::Resting => (0, None),
+            Catapult::Aiming { steps, progress } => (turned(steps, progress.fraction()), None),
+            Catapult::Returning { steps, progress } => {
+                // Fires in the first third, then turns back.
+                let part = progress.fraction();
+                (turned(steps, 1.0 - ((part - 0.4) / 0.6).max(0.0)), Some(part / 0.3))
+            }
+        };
+        let dir = (RESTING + steps).rem_euclid(6) as u32;
+        // The Dark Tribe has none; it borrows the hall anyway.
+        let number_of_set = set::VEHICLES + m.tribe;
+        let Some(vehicles) = self.files.set(number_of_set) else { return };
+        let job = |name| number(defines::VEHICLE_GFX_JOBS, name);
+        let frames = |name| job(name).and_then(|j| vehicles.frames(j, dir));
+        let picture = match shot {
+            Some(part) if part < 1.0 => frames("VEHICLE_WARMACHINE_FIRE")
+                .map(|f| f.first + ((part * f.count as f32) as u32).min(f.count - 1)),
+            _ => frames("VEHICLE_WARMACHINE_MOVE").map(|f| f.first),
+        };
+        if let Some(p) = picture {
+            put(out, &m.place, Picture::new(number_of_set, p), YARD[m.tribe as usize]);
+        }
+    }
+
+    pub(super) fn draw_fire(&self, what: &FireInfo, at: Moment, out: &mut Parts) -> Option<()> {
+        let size = if what.large { 1.5 } else { 1.0 };
+        let part = what.progress.fraction();
+        let ground = on_node();
+        // Rubble, first hidden by the flames.
+        let rubble =
+            [("GOOD_COAL", -22.0, -6.0), ("GOOD_LOG", 16.0, -10.0), ("GOOD_COAL", 8.0, 12.0)];
+        for (good, x, y) in rubble {
+            let from = out.list.len();
+            put(out, &ground, self.pile(good, 3)?, [x * size, y * size]);
+            tint_from(out, from, [90, 80, 75]);
+            for p in &mut out.list[from..] {
+                p.alpha((1.0 - part) * 6.0);
+            }
+        }
+        let effect = |name| {
+            let job = number(defines::EFFECTS, name)?;
+            self.files.set(set::EFFECTS_SMOOTH)?.frames(job, 0)
+        };
+        let (flame, smoke) = (effect("EFFECT_DARKFLAME")?, effect("EFFECT_SMALLSMOKE05")?);
+        let strength = ((1.0 - part) * 2.2).min(1.0);
+        out.scale = ground.scale * size;
+        for (n, (x, y)) in [(4.0, -40.0), (-30.0, -34.0)].into_iter().enumerate() {
+            let frame = at.frame(smoke.count, smoke.count * 80, n as u32 * 9);
+            let p = out.push(Picture::new(set::EFFECTS_SMOOTH, smoke.first + frame).id());
+            p.at(x, y).alpha(strength * 0.8);
+        }
+        // Pairs of x and y.
+        let fires =
+            [[-36.0, -6.0], [26.0, -10.0], [-8.0, 2.0], [2.0, -26.0], [-20.0, 14.0], [18.0, 12.0]];
+        for (n, [x, y]) in fires.into_iter().enumerate() {
+            // They go out one after another.
+            let left = strength * 6.0 - n as f32;
+            if left > 0.0 {
+                // A flame pales while it rises; only its glowing part is
+                // taken, forth and back.
+                let half = (flame.count * 2 / 5).max(2) - 1;
+                let step = at.frame(half * 2, half * 140, n as u32 * 5);
+                let frame = step.min(half * 2 - step);
+                let p = out.push(Picture::new(set::EFFECTS_SMOOTH, flame.first + frame).id());
+                p.at(x, y).alpha(left);
+            }
+        }
+        Some(())
+    }
+}
+
+/// Walking animation of a swordsman; the first frame stands.
+const SWORDSMAN: u32 = 227;
+/// Direction in which the catapult looks when nothing happens.
+const RESTING: i32 = 1;
+/// Where the war machine stands, by tribe, in picture pixels.
+const YARD: [[f32; 2]; 5] = [[60.0, 60.0], [40.0, 60.0], [60.0, 40.0], [0.0, 0.0], [34.0, 16.0]];

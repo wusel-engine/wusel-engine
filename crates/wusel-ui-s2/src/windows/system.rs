@@ -1,0 +1,275 @@
+// Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! Game menu, saving, help and everything else that is not about the country.
+
+use crate::{
+    game::{Action, Player, Setting, Treaty},
+    geom::rect,
+    item::{Act, Item, Kind, State, button, icon, pic, text, words},
+    layout::{Layout, WINDOW},
+    look::{Font, Pic},
+    paint::{GREEN, YELLOW, ink},
+    window::{Ctx, Topic, Window, game},
+    windows::settings::slider,
+    words::Word,
+};
+use wusel_formats_s2::content::io::{
+    self,
+    ButtonColor::{Green, Grey, LightGreen, Red},
+};
+
+pub fn game_menu(cx: &Ctx) -> Layout {
+    let mut l = Layout::new(cx.t(155), (300, 360), WINDOW);
+    let sound = cx.game.sound();
+    let w = 230;
+    let mut y = 30;
+    for (pic, name, window) in [
+        (io::NOTE, 182, Window::Keyboard),
+        (io::LOAD, 129, Window::Load),
+        (io::SAVE, 128, Window::Save),
+    ] {
+        let g = l.group(35, y, w, 35);
+        g.add(icon(rect(0, 0, 35, 35), LightGreen, pic, "", Act::Open(window)));
+        g.add(text(rect(50, 0, w - 50, 35), cx.t(name).replace('\n', " "), Font::Medium));
+        y += 40;
+    }
+    y += 8;
+    let effects = if sound.effects { io::SOUND_ON } else { io::SOUND_OFF };
+    let music = if sound.music { io::MUSIC_ON } else { io::MUSIC_OFF };
+    for (pic, tip, volume_tip, act, setting, value) in [
+        (effects, 220, 221, Action::ToggleEffects, Setting::EffectVolume, sound.effect_volume),
+        (music, 222, 223, Action::ToggleMusic, Setting::MusicVolume, sound.music_volume),
+    ] {
+        let g = l.group(35, y, w, 35);
+        g.add(icon(rect(0, 0, 35, 35), LightGreen, pic, cx.t(tip), game(act)));
+        let tip = cx.t(volume_tip);
+        let ends = (io::LESS as u16, io::MORE as u16, tip, tip);
+        g.add(slider(cx, rect(65, 6, 160, 22), 0, ends, setting, value.min(100), 100));
+        y += 42;
+    }
+    let g = l.group(66, y + 6, 168, 22);
+    g.add(words(rect(0, 0, 168, 22), LightGreen, cx.t(188), Font::Medium, Act::Open(Window::Music)));
+    let g = l.group(66, y + 36, 168, 22);
+    g.add(words(rect(0, 0, 168, 22), Red, cx.t(125), Font::Medium, Act::Open(Window::EndGame)));
+    g.under = true;
+    l.size.1 = y + 36 + 22 + 22;
+    l
+}
+
+fn clock(seconds: u32) -> String {
+    format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
+}
+
+/// The list of saved games; `with_field` leaves room for the name.
+fn saves(l: &mut Layout, cx: &Ctx, with_field: bool) {
+    let small = cx.is_small();
+    let w = cx.small.map_or(580, |s| s.0 - 20);
+    let h = cx.small.map_or(300, |s| s.1 - 31 - 44);
+    let games = cx.game.saves();
+    if games.is_empty() && !with_field {
+        l.group(20, 30, w, h).add(text(rect(0, 0, w, h), cx.own(Word::NoSaves), Font::Medium).center());
+        return;
+    }
+    let rows = games
+        .into_iter()
+        .map(|g| {
+            let mut row = vec![g.name, g.map, g.date, clock(g.time)];
+            if small {
+                // The date says more than the map when there is no room.
+                row.remove(1);
+            }
+            row
+        })
+        .collect();
+    let head = [cx.own(Word::Name), cx.t(318), cx.own(Word::Date), cx.t(319)];
+    let mut head = head.map(String::from).to_vec();
+    let mut widths = vec![210, 170, 120];
+    if small {
+        head.remove(1);
+        widths = vec![w - 230, 140];
+    }
+    l.group(20, 30, w, h).add(Item::new(rect(0, 0, w, h), Kind::List { head, widths, rows }));
+}
+
+pub fn save(cx: &Ctx, state: &State) -> Layout {
+    let mut l = Layout::new(cx.t(194), (620, 400), WINDOW);
+    saves(&mut l, cx, true);
+    let w = cx.small.map_or(520, |s| s.0 - 20 - 66);
+    let g = l.foot(20, 340, w + 60, 38);
+    g.add(Item::new(rect(0, 8, w, 24), Kind::Edit { text: state.text.clone() }));
+    let name = state.text.trim().to_string();
+    let act = Act::All(vec![Act::Close, game(Action::Save(name.clone()))]);
+    g.add(icon(rect(w + 8, 0, 50, 38), LightGreen, io::SAVE, cx.t(128), act).off_if(name.is_empty()));
+    l
+}
+
+pub fn load(cx: &Ctx, state: &State) -> Layout {
+    let mut l = Layout::new(cx.t(195), (620, 400), WINDOW);
+    saves(&mut l, cx, false);
+    let pick = state.pick.and_then(|i| cx.game.saves().into_iter().nth(i));
+    let act = pick.as_ref().map_or(Act::Nothing, |s| {
+        Act::All(vec![Act::Close, game(Action::Load(s.name.clone()))])
+    });
+    let b = icon(rect(0, 0, 50, 38), LightGreen, io::LOAD, cx.t(129), act).off_if(pick.is_none());
+    l.foot(550, 340, 50, 38).add(b);
+    l
+}
+
+pub fn end_game(cx: &Ctx) -> Layout {
+    let mut l = Layout::new(cx.t(190), (240, 100), WINDOW);
+    let g = l.group(16, 24, 209, 57);
+    let quit = Act::All(vec![Act::Close, game(Action::Quit)]);
+    g.add(icon(rect(0, 0, 71, 57), Green, io::YES, cx.t(563), quit));
+    g.add(icon(rect(72, 0, 71, 57), Red, io::NO, cx.t(562), Act::Close));
+    g.add(icon(rect(144, 0, 65, 57), Grey, io::SAVE, cx.t(128), Act::Open(Window::Save)));
+    l.modal = true;
+    l
+}
+
+/// A window with a long text.
+fn page(cx: &Ctx, title: &str, body: &str, background: Pic) -> Layout {
+    let (w, h) = match cx.small {
+        Some(s) => (s.0 - 20, s.1 - 31),
+        None => (280, 300),
+    };
+    let room = w - 8 - crate::item::SCROLL_BAR;
+    let lines = cx.look.wrap(Font::Medium, body.trim_end(), room);
+    let line = cx.look.height(Font::Medium) + 2;
+    let h = h.min(lines.len() as i32 * line + 8).max(40);
+    let mut l = Layout::new(title, (w + 20, h + 35), background);
+    let kind = Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW) };
+    l.group(10, 22, w, h).add(Item::new(rect(0, 0, w, h), kind));
+    l
+}
+
+pub fn keyboard(cx: &Ctx) -> Layout {
+    page(cx, cx.t(182), &cx.texts().keys, Pic::Io(1))
+}
+
+pub fn help_page(cx: &Ctx, topic: Topic) -> Layout {
+    let (title, body) = match topic {
+        Topic::Building(b) => (cx.texts().building(b), cx.texts().building_help(b)),
+        Topic::Number(n) => (cx.t(183), cx.texts().help(n)),
+    };
+    page(cx, title, body.unwrap_or(cx.t(200)), Pic::Io(1))
+}
+
+pub fn mission(cx: &Ctx) -> Layout {
+    let Some(m) = cx.game.mission() else {
+        return page(cx, cx.t(180), "", WINDOW);
+    };
+    let portrait = m.portrait.map(|p| (Pic::Io(p), cx.look.size(Pic::Io(p))));
+    let space = portrait.map_or(0, |p| p.1.w + 8);
+    let mut l = page(cx, cx.t(180), &m.text, WINDOW);
+    if cx.small.is_none() {
+        // Large views show who speaks beside the text.
+        l.size.0 += space;
+        if let Some((p, s)) = portrait {
+            l.decor(l.size.0 - 14 - s.w, 28, s.w, s.h).add(pic(rect(0, 0, s.w, s.h), p));
+            l.size.1 = l.size.1.max(s.h + 50);
+        }
+    }
+    let y = l.size.1 - 11;
+    l.size.1 += 30;
+    let x = (l.size.0 - 120) / 2;
+    if let (Some(s), Some(g)) = (cx.small, l.groups.first_mut()) {
+        // Room for the button.
+        let h = g.at.h.min(s.1 - 31 - 34);
+        g.at.h = h;
+        g.items[0].at.h = h;
+    }
+    l.foot(x, y, 120, 26).add(words(rect(0, 0, 120, 26), Green, cx.t(144), Font::Medium, Act::Close));
+    l
+}
+
+pub fn music(cx: &Ctx, state: &State) -> Layout {
+    let mut l = Layout::new(cx.t(188), (280, 280), WINDOW);
+    let (tracks, playing) = cx.game.tracks();
+    let w = cx.small.map_or(240, |s| (s.0 - 20).min(340));
+    let h = cx.small.map_or(190, |s| s.1 - 31 - 42);
+    let rows = tracks
+        .iter()
+        .enumerate()
+        .map(|(i, t)| vec![if playing == Some(i) { ">" } else { "" }.to_string(), t.clone()])
+        .collect();
+    let list = Kind::List { head: Vec::new(), widths: vec![14], rows };
+    l.group(20, 30, w, h).add(Item::new(rect(0, 0, w, h), list));
+    let pick = state.pick.or(playing).unwrap_or(0);
+    let count = tracks.len();
+    let play = |n: usize| Act::All(vec![Act::Pick(n), game(Action::PlayTrack(n))]);
+    let empty = count == 0;
+    let g = l.foot(20, 230, 160, 34);
+    let previous = play(if pick == 0 { count.saturating_sub(1) } else { pick - 1 });
+    g.add(icon(rect(0, 0, 38, 34), Grey, io::PREVIOUS, cx.t(457), previous).tip("").off_if(empty));
+    g.add(icon(rect(40, 0, 38, 34), Grey, io::MUSIC_ON, cx.t(225), play(pick)).off_if(empty));
+    g.add(icon(rect(80, 0, 38, 34), Grey, io::MUSIC_OFF, cx.t(314), game(Action::StopTrack)).off_if(empty));
+    let next = play((pick + 1) % count.max(1));
+    g.add(icon(rect(120, 0, 38, 34), Grey, io::NEXT, "", next).off_if(empty));
+    l
+}
+
+/// Letters for a controller: what is typed goes into the field of the window
+/// below.
+pub fn letters(cx: &Ctx, state: &State) -> Layout {
+    let mut l = Layout::new(cx.own(Word::Name), (340, 210), WINDOW);
+    l.modal = true;
+    l.group(20, 26, 300, 24).add(Item::new(rect(0, 0, 300, 24), Kind::Edit { text: state.text.clone() }));
+    const ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm_.'"];
+    let g = l.group(20, 56, 300, 112);
+    for (y, row) in ROWS.iter().enumerate() {
+        for (x, c) in row.chars().enumerate() {
+            let c = if state.flag(0) { c.to_ascii_uppercase() } else { c };
+            let at = rect(30 * x as i32, 28 * y as i32, 29, 27);
+            g.add(words(at, Grey, &c.to_string(), Font::Large, Act::Letter(c)));
+        }
+    }
+    let g = l.foot(20, 172, 300, 27);
+    g.add(words(rect(0, 0, 45, 27), Grey, "A/a", Font::Medium, Act::Flip(0)).on_if(state.flag(0)));
+    g.add(words(rect(46, 0, 98, 27), Grey, cx.own(Word::Space), Font::Medium, Act::Letter(' ')));
+    g.add(words(rect(145, 0, 77, 27), Red, cx.own(Word::Erase), Font::Medium, Act::Erase));
+    g.add(words(rect(223, 0, 77, 27), Green, cx.own(Word::Done), Font::Medium, Act::Done));
+    l
+}
+
+pub fn diplomacy(cx: &Ctx) -> Layout {
+    let players = cx.game.players();
+    let me = cx.game.me();
+    let mut l = Layout::new(cx.own(Word::Diplomacy), (460, 60 + 46 * (players.len() as i32 - 1).max(1)), WINDOW);
+    let treaty = |p: &Player, i: usize, alliance: bool| {
+        let (t, pic, word) = if alliance { (p.alliance, 61, Word::Alliance) } else { (p.peace, 100, Word::Peace) };
+        let color = match t {
+            Treaty::None => Grey,
+            Treaty::Offered => LightGreen,
+            Treaty::Valid(_) => Green,
+        };
+        let act = game(Action::Treaty { player: i, alliance, accept: t == Treaty::Offered });
+        let left = match t {
+            Treaty::Valid(Some(s)) => clock(s),
+            _ => String::new(),
+        };
+        (button(rect(0, 0, 40, 40), color, crate::item::Show::Pic(Pic::Io(pic)), cx.own(word), act), left)
+    };
+    let mut y = 26;
+    for (i, p) in players.iter().enumerate().filter(|(i, _)| *i != me) {
+        let g = l.group(16, y, 428, 40);
+        let face = Pic::io(p.portrait.map_or(io::PORTRAITS + 7, |n| io::PORTRAITS + n as usize % 13));
+        g.add(pic(rect(0, 0, 34, 40), face));
+        g.add(text(rect(42, 4, 132, 14), p.name.clone(), Font::Medium).ink(ink(p.color)));
+        let nation = cx.texts().name(160 + p.nation as usize);
+        g.add(text(rect(42, 22, 150, 13), nation, Font::Medium));
+        if let Some(ping) = p.ping {
+            g.add(text(rect(176, 4, 56, 14), format!("{ping} ms"), cx.fine()).right());
+        }
+        for (x, alliance) in [(240, true), (336, false)] {
+            let (b, left) = treaty(p, i, alliance);
+            g.add(Item { at: b.at.moved(x, 0), ..b });
+            g.add(text(rect(x + 43, 0, 48, 40), left, Font::Small).ink(ink(GREEN)));
+        }
+        y += 46;
+    }
+    l
+}

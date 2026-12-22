@@ -1,0 +1,177 @@
+// Copyright (C) 2005 - 2021 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! The small map: every node is two pixels wide and one high, one pixel for
+//! each of its two triangles. Shown at [`ASPECT`] times its width it has the
+//! right proportions.
+
+use crate::look::{Ground, NatureInfo};
+use crate::scene::{Fog, Scene, What};
+
+/// How much wider than the picture's pixels the small map is on the screen: a
+/// triangle is as wide as it is high in the picture, but not on the land.
+pub const ASPECT: f32 = 1.1547;
+
+/// What to show besides the terrain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Layers {
+    /// Countries in the players' colours.
+    pub territory: bool,
+    /// Buildings.
+    pub houses: bool,
+    pub roads: bool,
+}
+
+impl Default for Layers {
+    fn default() -> Self {
+        Self { territory: true, houses: true, roads: true }
+    }
+}
+
+const TREE: [u8; 3] = [0x00, 0x3C, 0x14];
+const GRANITE: [u8; 3] = [0xA2, 0xA2, 0xA2];
+const ROAD: [u8; 3] = [0xAA, 0xAA, 0xAA];
+const HOUSE: [u8; 3] = [0xFF, 0xFF, 0xFF];
+
+/// Trees and stones are speckled: up to a fifth darker or brighter, always the
+/// same at the same place.
+fn vary(color: [u8; 3], pixel: usize) -> [u8; 3] {
+    let noise = (pixel as u32 ^ 0x5bd1_e995).wrapping_mul(0x9e37_79b1).rotate_left(13);
+    let percent = 80 + noise.wrapping_mul(0x85eb_ca6b) % 41;
+    color.map(|c| (c as u32 * percent / 100).min(255) as u8)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Cover {
+    Nothing,
+    Tree,
+    Granite,
+    House,
+}
+
+/// The small map as RGBA pixels, `2 * width` by `height`. `scene` must have all
+/// trees, stones and buildings of the map, not only the visible ones.
+pub fn draw(scene: &Scene, ground: &Ground, layers: Layers) -> Vec<u8> {
+    let land = &scene.land;
+    let (width, height) = (land.width as usize, land.height as usize);
+    let mut cover = vec![Cover::Nothing; width * height];
+    for t in &scene.things {
+        if t.x < land.width && t.y < land.height {
+            let new = match t.what {
+                What::Nature(NatureInfo::Tree { .. }, _) => Cover::Tree,
+                What::Nature(NatureInfo::Granite { .. }, _) => Cover::Granite,
+                What::Building(_) => Cover::House,
+                _ => continue,
+            };
+            cover[land.index(t.x, t.y)] = new;
+        }
+    }
+    let mut colors = [[0u8; 3]; 256];
+    for t in &ground.terrains {
+        colors[t.terrain as usize] = t.minimap;
+    }
+    let mut out = vec![0; width * 2 * height * 4];
+    for y in 0..height {
+        for x in 0..width {
+            let node = y * width + x;
+            for triangle in 0..2 {
+                // Odd rows are half a node further to the right.
+                let column = (x * 2 + triangle + (y & 1)) % (width * 2);
+                let pixel = y * width * 2 + column;
+                let fog = land.fog[node];
+                let mut color = match (fog, cover[node]) {
+                    (Fog::Unseen, _) => [0; 3],
+                    (_, Cover::Tree) => vary(TREE, pixel),
+                    (_, Cover::Granite) => vary(GRANITE, pixel),
+                    _ => {
+                        let light = land.light[node] as i32 - 64;
+                        let base = colors[land.terrains[node][triangle] as usize];
+                        base.map(|c| (c as i32 + light).clamp(0, 255) as u8)
+                    }
+                };
+                let owner = land.owners[node] as usize;
+                let player = owner.checked_sub(1).and_then(|p| scene.players.get(p));
+                if let Some(player) = player.filter(|_| fog != Fog::Unseen) {
+                    if layers.houses && cover[node] == Cover::House {
+                        color = HOUSE;
+                    } else if layers.roads && land.roads[node].iter().any(Option::is_some) {
+                        color = ROAD;
+                    } else if layers.territory {
+                        let mix = |i: usize| (color[i] as u16 + player.color[i] as u16) / 2;
+                        color = [0, 1, 2].map(|i| mix(i) as u8);
+                    }
+                }
+                if fog == Fog::Seen {
+                    color = color.map(|c| c / 2);
+                }
+                let [r, g, b] = color;
+                out[pixel * 4..pixel * 4 + 4].copy_from_slice(&[r, g, b, 255]);
+            }
+        }
+    }
+    out
+}
+
+/// The node at a place of the small map, both from 0 to 1.
+pub fn node_at(width: u16, height: u16, x: f32, y: f32) -> (u16, u16) {
+    let part = |v: f32, size: u16| ((v.clamp(0.0, 1.0) * size as f32) as u16).min(size.max(1) - 1);
+    (part(x, width), part(y, height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::look::*;
+    use crate::scene::*;
+    use wusel_formats_s2::content::{Building, Nation};
+    use wusel_formats_s2::terrain::Landscape;
+
+    #[test]
+    fn colors() {
+        let ground = Ground {
+            width: 1,
+            height: 1,
+            pixels: GroundPixels::Rgba(vec![vec![0; 4]]),
+            length: 1,
+            terrains: vec![GroundTexture {
+                terrain: 8,
+                mapping: Mapping::Repeat {
+                    area: Area { x: 0.0, y: 0.0, width: 1.0, height: 1.0 },
+                    scale: 1.0,
+                },
+                edge: None,
+                edge_priority: 0,
+                minimap: [100, 120, 40],
+            }],
+            roads: [Area { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }; 4],
+            road_width: 6.0,
+        };
+        let mut land = Land::new(Landscape::Greenland, 4, 4, 8);
+        land.light[0] = 74;
+        land.owners[1] = 1;
+        land.owners[2] = 1;
+        land.fog[3] = Fog::Seen;
+        land.fog[4] = Fog::Unseen;
+        let house = BuildingInfo::new(Building::Well, Nation::Romans);
+        let scene = Scene {
+            land,
+            players: vec![Player::new(Nation::Romans, [200, 0, 0])],
+            things: vec![Thing { x: 2, y: 0, player: 0, what: What::Building(house) }],
+            shots: Vec::new(),
+            marks: Vec::new(),
+            time: 0,
+        };
+        let picture = draw(&scene, &ground, Layers::default());
+        let at = |x: usize, y: usize| &picture[(y * 8 + x) * 4..][..3];
+        assert_eq!(at(0, 0), [110, 130, 50]);
+        assert_eq!(at(3, 0), [150, 60, 20]);
+        assert_eq!(at(4, 0), [255; 3]);
+        assert_eq!(at(6, 0), [50, 60, 20]);
+        // The second row begins one pixel to the right.
+        assert_eq!((at(0, 1), at(1, 1), at(3, 1)), (&[100, 120, 40][..], &[0; 3][..], &[100, 120, 40][..]));
+        assert_eq!(node_at(4, 4, 1.0, 0.3), (3, 1));
+    }
+}

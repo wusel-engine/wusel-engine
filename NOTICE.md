@@ -42,7 +42,8 @@ are the Liberation fonts, Copyright 2012 Red Hat, Inc.; see
 ## Return to the Roots (s25client, libsiedler2) — GPL-2.0-or-later
 
 `crates/wusel-formats-s2` (readers for the Settlers II files and the tables of what is
-where in them) is largely ported from
+where in them), `crates/wusel-view-s2` (`ground.rs`, `ground.wgsl`, `minimap.rs`, `scene.rs`,
+`view.rs`, `s2look/`) and `crates/wusel-ui-s2` are largely ported from
 libsiedler2, https://github.com/Return-To-The-Roots/libsiedler2 (commit 62d848dfcfc9), and
 s25client, https://github.com/Return-To-The-Roots/s25client (commit ae98f3f488e6),
 Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org), used here under
@@ -60,7 +61,8 @@ their header. The data files themselves are not part of this repository.
 ## JSettlers — MIT License
 
 `crates/wusel-formats-s3` (readers for the Settlers III files, the tables of what is where
-in them and `data/movables*.txt`) is largely ported from JSettlers,
+in them and `data/movables*.txt`) and `crates/wusel-view-s3` (`grid.rs`, `minimap.rs`, `s3look.rs`,
+`things.rs`, `ground.wgsl`, `data/building-places.txt`) are largely ported from JSettlers,
 https://github.com/paulwedeck/settlers-remake (commit 6ad8c4230a4a). Ported files say so
 in their header.
 

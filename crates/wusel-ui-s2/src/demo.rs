@@ -1,0 +1,514 @@
+//! A made-up game, so that every window can be shown and tested without a
+//! simulation.
+
+use crate::game::*;
+use std::sync::Arc;
+use wusel_formats_s2::{Image, map::Resource};
+
+/// Points of the demo map with something to see.
+pub mod place {
+    use super::Point;
+
+    const fn at(x: u16, y: u16) -> Point {
+        Point { x, y }
+    }
+
+    pub const HEADQUARTERS: Point = at(30, 30);
+    pub const STOREHOUSE: Point = at(40, 30);
+    pub const HARBOR: Point = at(50, 30);
+    pub const BAKERY: Point = at(30, 40);
+    pub const MINE: Point = at(40, 40);
+    pub const SHIPYARD: Point = at(50, 40);
+    pub const EMPTY_MILL: Point = at(60, 40);
+    pub const LOOKOUT: Point = at(70, 40);
+    pub const CATAPULT: Point = at(80, 40);
+    pub const FORESTER: Point = at(90, 40);
+    pub const ARMORY: Point = at(100, 40);
+    pub const GUARDHOUSE: Point = at(30, 50);
+    pub const FORTRESS: Point = at(40, 50);
+    pub const SITE: Point = at(50, 50);
+    /// Free ground for a hut, house, castle, mine, harbour.
+    pub const HUT: Point = at(30, 60);
+    pub const HOUSE: Point = at(40, 60);
+    pub const CASTLE: Point = at(50, 60);
+    pub const MINE_SITE: Point = at(60, 60);
+    pub const HARBOR_SITE: Point = at(70, 60);
+    pub const FLAG: Point = at(30, 70);
+    pub const WATER_FLAG: Point = at(40, 70);
+    pub const HOME_FLAG: Point = at(50, 70);
+    pub const ROAD: Point = at(60, 70);
+    pub const FREE: Point = at(70, 70);
+    pub const ENEMY: Point = at(30, 80);
+    pub const STRONG_ENEMY: Point = at(40, 80);
+}
+
+pub struct Demo {
+    pub nation: Nation,
+    pub settings: Settings,
+    pub messages: Vec<Message>,
+    pub ships: Vec<Ship>,
+    pub players: Vec<Player>,
+    pub sound: Sound,
+    pub saves: Vec<Save>,
+    pub center: Point,
+    outline: Arc<Image>,
+}
+
+const WIDTH: u16 = 128;
+const HEIGHT: u16 = 128;
+
+/// A small hash, for values that look arbitrary but are always the same.
+fn mix(a: u32, b: u32) -> u32 {
+    let x = a.wrapping_mul(0x9E37_79B1) ^ b.wrapping_mul(0x85EB_CA77);
+    let x = (x ^ x >> 15).wrapping_mul(0x2C1B_3C6D);
+    x ^ x >> 13
+}
+
+impl Default for Demo {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+fn default_settings() -> Settings {
+    let share = |good, to, value| Share { good, to, value };
+    Settings {
+        distribution: vec![
+            share(Good::Fish, Building::GraniteMine, 3),
+            share(Good::Fish, Building::CoalMine, 5),
+            share(Good::Fish, Building::IronMine, 7),
+            share(Good::Fish, Building::GoldMine, 10),
+            share(Good::Grain, Building::Mill, 5),
+            share(Good::Grain, Building::PigFarm, 3),
+            share(Good::Grain, Building::DonkeyBreeding, 2),
+            share(Good::Grain, Building::Brewery, 3),
+            share(Good::Iron, Building::Armory, 8),
+            share(Good::Iron, Building::Metalworks, 4),
+            share(Good::Coal, Building::Armory, 8),
+            share(Good::Coal, Building::IronSmelter, 7),
+            share(Good::Coal, Building::Mint, 10),
+            share(Good::Boards, Building::Headquarters, 10),
+            share(Good::Boards, Building::Metalworks, 4),
+            share(Good::Boards, Building::Shipyard, 2),
+            share(Good::Water, Building::Bakery, 6),
+            share(Good::Water, Building::Brewery, 3),
+            share(Good::Water, Building::PigFarm, 2),
+            share(Good::Water, Building::DonkeyBreeding, 2),
+        ],
+        transport: Cargo::ALL.to_vec(),
+        tools: [4, 6, 2, 1, 7, 3, 5, 5, 6, 4, 4, 1],
+        tool_orders: [0; 12],
+        military: [10, 3, 10, 10, 1, 2, 7, 8],
+    }
+}
+
+impl Demo {
+    pub fn new() -> Self {
+        let player = |name: &str, color, nation, portrait, ally| Player {
+            name: name.into(),
+            color,
+            nation,
+            portrait,
+            ally,
+            alive: true,
+            ping: portrait.is_none().then_some(23),
+            alliance: Treaty::None,
+            peace: Treaty::None,
+        };
+        let mut players = vec![
+            player("Octavianus", [0x10, 0x64, 0xD8], Nation::Romans, None, false),
+            player("Mnga Tscha", [0xF7, 0xF7, 0x00], Nation::Africans, Some(3), true),
+            player("Yamauchi", [0xE0, 0x20, 0x10], Nation::Japanese, Some(6), true),
+            player("Erik", [0x30, 0xC0, 0x30], Nation::Vikings, Some(9), false),
+        ];
+        players[1].alliance = Treaty::Valid(None);
+        players[2].peace = Treaty::Valid(Some(1234));
+        players[3].alliance = Treaty::Offered;
+        let news = |id: u32, kind, news, at| Message { id, kind, time: 600 + id * 431, news, at };
+        let messages = vec![
+            news(1, MessageKind::Military, News::Occupied(Building::Guardhouse), Some(place::GUARDHOUSE)),
+            news(2, MessageKind::Geologist, News::Found(Some(Resource::Coal)), Some(place::MINE_SITE)),
+            news(3, MessageKind::Economy, News::MineExhausted(Building::GraniteMine), Some(place::MINE)),
+            news(4, MessageKind::Economy, News::StoreReady(Building::Storehouse), Some(place::STOREHOUSE)),
+            news(5, MessageKind::Economy, News::ShipReady, Some(place::HARBOR)),
+            news(6, MessageKind::Other, News::NotSaved(1), None),
+            news(7, MessageKind::Other, News::Offer { from: 3, alliance: true }, None),
+            news(8, MessageKind::Military, News::Attacked, Some(place::GUARDHOUSE)),
+        ];
+        let ship = |name: &str, cargo, target, expedition| Ship {
+            name: name.into(),
+            at: place::HARBOR,
+            cargo,
+            target,
+            expedition,
+        };
+        let ships = vec![
+            ship(
+                "Concordia",
+                vec![(Kept::Good(Good::Boards), 4), (Kept::Good(Good::Stones), 6), (Kept::Job(Job::Builder), 1)],
+                None,
+                Some(Expedition { ways: [true, true, false, true, true, true], can_land: true }),
+            ),
+            ship("Minerva", vec![(Kept::Good(Good::Fish), 9), (Kept::Job(Job::Private), 14)], Some(place::HARBOR), None),
+            ship("Fortuna", Vec::new(), None, None),
+        ];
+        let save = |name: &str, map: &str, date: &str, time| Save {
+            name: name.into(),
+            map: map.into(),
+            date: date.into(),
+            time,
+        };
+        Self {
+            nation: Nation::Romans,
+            settings: default_settings(),
+            messages,
+            ships,
+            players,
+            sound: Sound { effects: true, effect_volume: 70, music: true, music_volume: 40 },
+            saves: (0..18)
+                .map(|i| {
+                    let date = format!("{:02}.11.2026 - 20:{:02}", 28 - i, 59 - i);
+                    save(&format!("Game {}", 18 - i), "The Green Island", &date, 9000 - 400 * i)
+                })
+                .collect(),
+            center: place::HEADQUARTERS,
+            outline: Arc::new(outline()),
+        }
+    }
+
+    /// Does what the player ordered as far as the windows show it.
+    pub fn apply(&mut self, action: &Action) {
+        match action {
+            Action::Set(s, v) => match s {
+                Setting::Share(good, to) => {
+                    let shares = &mut self.settings.distribution;
+                    shares.iter_mut().filter(|x| x.good == *good && x.to == *to).for_each(|x| x.value = *v);
+                }
+                Setting::Tool(n) => self.settings.tools[*n as usize % 12] = *v,
+                Setting::ToolOrder(n) => self.settings.tool_orders[*n as usize % 12] = *v,
+                Setting::Military(m) => self.settings.military[*m as usize] = *v,
+                Setting::EffectVolume => self.sound.effect_volume = *v,
+                Setting::MusicVolume => self.sound.music_volume = *v,
+                Setting::Reserve(..) => {}
+            },
+            Action::SetTransport(order) => self.settings.transport = order.clone(),
+            Action::DeleteMessage(id) => self.messages.retain(|m| m.id != *id),
+            Action::ToggleEffects => self.sound.effects ^= true,
+            Action::ToggleMusic => self.sound.music ^= true,
+            Action::GoTo(p) => self.center = *p,
+            _ => {}
+        }
+    }
+
+    fn count(kept: Kept) -> u32 {
+        let n = match kept {
+            Kept::Good(g) => g as u32,
+            Kept::Job(j) => 40 + j as u32,
+            Kept::Donkey => 80,
+        };
+        match mix(n, 7) % 9 {
+            0 | 1 => 0,
+            2..=6 => mix(n, 9) % 60,
+            _ => 100 + mix(n, 3) % 1500,
+        }
+    }
+
+    fn garrison(room: u8, soldiers: &[u8], coins: u8, coin_room: u8) -> Inside {
+        Inside::Soldiers(Garrison { soldiers: soldiers.to_vec(), room, coins, coin_room, gold: true })
+    }
+}
+
+/// An island with some colours of land, water and mountains.
+fn outline() -> Image {
+    let (w, h) = (WIDTH as u32, HEIGHT as u32);
+    let mut rgba = Vec::with_capacity((w * h * 4) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let (dx, dy) = (x as f32 / w as f32 - 0.5, y as f32 / h as f32 - 0.5);
+            let wave = (x as f32 * 0.21).sin() + (y as f32 * 0.17).cos() + (x as f32 * 0.07 + y as f32 * 0.11).sin();
+            let land = 0.42 + wave * 0.03 - (dx * dx + dy * dy).sqrt();
+            let grain = mix(x, y) % 16;
+            let c = match land {
+                ..0.0 => [16, 40, 120 + grain],
+                ..0.03 => [150 + grain, 130 + grain, 70],
+                0.3.. => [96 + grain, 80 + grain, 64 + grain],
+                _ => [40 + grain, 96 + grain * 2, 24],
+            };
+            rgba.extend([c[0] as u8, c[1] as u8, c[2] as u8, 255]);
+        }
+    }
+    Image { width: w, height: h, origin_x: 0, origin_y: 0, rgba }
+}
+
+fn curve(seed: u32, growth: u32, period: Period) -> Vec<u32> {
+    let mut v = 3 + seed % 5;
+    (0..STEPS as u32)
+        .map(|i| {
+            let step = mix(seed, i + 100 * period as u32) % (2 * growth + 3);
+            v = (v + step).saturating_sub(growth / 2);
+            if i < 6 { 0 } else { v }
+        })
+        .collect()
+}
+
+impl Game for Demo {
+    fn nation(&self) -> Nation {
+        self.nation
+    }
+
+    fn time(&self) -> u32 {
+        7384
+    }
+
+    fn headquarters(&self) -> Option<Point> {
+        Some(place::HEADQUARTERS)
+    }
+
+    fn stock(&self) -> Stock {
+        let goods = Good::ALL.into_iter().map(Kept::Good);
+        let jobs = Job::ALL.into_iter().map(Kept::Job);
+        let items = goods.chain(jobs).chain([Kept::Donkey]).map(|k| (k, Self::count(k))).collect();
+        Stock { items }
+    }
+
+    fn buildings(&self, kind: Building) -> (u32, u32) {
+        (mix(kind as u32, 1) % 14, mix(kind as u32, 2) % 3)
+    }
+
+    fn productivity(&self, kind: Building) -> Option<u8> {
+        (mix(kind as u32, 4) % 6 > 0).then(|| (mix(kind as u32, 5) % 101) as u8)
+    }
+
+    fn settings(&self) -> Settings {
+        self.settings.clone()
+    }
+
+    fn default_settings(&self) -> Settings {
+        default_settings()
+    }
+
+    fn node(&self, at: Point) -> Node {
+        let mut n = Node { free_for_flag: true, ..Node::default() };
+        match at {
+            place::HUT => n.site = Some(Size::Hut),
+            place::HOUSE => n.site = Some(Size::House),
+            place::CASTLE => n.site = Some(Size::Castle),
+            place::MINE_SITE => n.site = Some(Size::Mine),
+            place::HARBOR_SITE => n.site = Some(Size::Harbor),
+            place::FLAG => n.flag = Some(Flag::default()),
+            place::WATER_FLAG => (n.flag, n.water) = (Some(Flag::default()), true),
+            place::HOME_FLAG => n.flag = Some(Flag { headquarters: true }),
+            place::ROAD => n.road = true,
+            place::FREE => {}
+            place::ENEMY | place::STRONG_ENEMY => {
+                let strong = at == place::STRONG_ENEMY;
+                n.free_for_flag = false;
+                n.attack = Some(Attack { soldiers: if strong { 26 } else { 0 }, by_sea: if strong { 9 } else { 0 } });
+            }
+            _ => {}
+        }
+        n
+    }
+
+    fn house(&self, at: Point) -> Option<House> {
+        let work = |productivity, needs: &[(Good, u8, u8)]| Work {
+            occupied: true,
+            productivity,
+            needs: needs.iter().map(|n| Need { good: n.0, stored: n.1, room: n.2 }).collect(),
+            ..Work::default()
+        };
+        let store = || Store { stock: self.stock(), ..Store::default() };
+        let (kind, inside) = match at {
+            place::HEADQUARTERS => {
+                let reserve = Some([(4, 30), (0, 12), (1, 9), (0, 4), (0, 2)]);
+                (Building::Headquarters, Inside::Store(Store { reserve, ..store() }))
+            }
+            place::STOREHOUSE => {
+                let stop = StoreOrder { stop: true, ..StoreOrder::default() };
+                let out = StoreOrder { take_out: true, stop: true, collect: false };
+                let orders = vec![
+                    (Kept::Good(Good::Wood), stop),
+                    (Kept::Good(Good::Fish), out),
+                    (Kept::Job(Job::Helper), stop),
+                ];
+                (Building::Storehouse, Inside::Store(Store { orders, ..store() }))
+            }
+            place::HARBOR => {
+                let s = Store {
+                    reserve: Some([(2, 14), (0, 3), (0, 0), (0, 0), (0, 0)]),
+                    expedition: Some(true),
+                    exploration: Some(false),
+                    ..store()
+                };
+                (Building::Harbor, Inside::Store(s))
+            }
+            place::BAKERY => {
+                (Building::Bakery, Inside::Work(work(Some(83), &[(Good::Flour, 5, 6), (Good::Water, 2, 6)])))
+            }
+            place::MINE => {
+                let food = [(Good::Fish, 2, 2), (Good::Meat, 1, 2), (Good::Bread, 0, 2)];
+                (Building::CoalMine, Inside::Work(Work { stopped: true, ..work(Some(41), &food) }))
+            }
+            place::SHIPYARD => {
+                let w = Work { ships: Some(true), ..work(Some(64), &[(Good::Boards, 4, 6)]) };
+                (Building::Shipyard, Inside::Work(w))
+            }
+            place::EMPTY_MILL => {
+                let w = Work { occupied: false, ..work(Some(0), &[(Good::Grain, 1, 6)]) };
+                (Building::Mill, Inside::Work(w))
+            }
+            place::LOOKOUT => (Building::LookoutTower, Inside::Work(work(None, &[]))),
+            place::CATAPULT => (Building::Catapult, Inside::Work(work(None, &[(Good::Stones, 3, 4)]))),
+            place::FORESTER => (Building::Forester, Inside::Work(work(Some(100), &[]))),
+            place::ARMORY => {
+                (Building::Armory, Inside::Work(work(Some(22), &[(Good::Iron, 1, 6), (Good::Coal, 6, 6)])))
+            }
+            place::GUARDHOUSE => (Building::Guardhouse, Self::garrison(3, &[1, 0], 1, 2)),
+            place::FORTRESS => (Building::Fortress, Self::garrison(9, &[0, 4, 1, 0, 2, 2, 3], 2, 4)),
+            place::SITE => {
+                let boards = Material { needed: 4, stored: 1, used: 2 };
+                let stones = Material { needed: 3, stored: 2, used: 0 };
+                (Building::Storehouse, Inside::Site { boards, stones })
+            }
+            _ => return None,
+        };
+        Some(House { at, kind, nation: self.nation, inside })
+    }
+
+    fn first_house(&self, kind: Building) -> Option<Point> {
+        let all = (0..WIDTH).flat_map(|x| (0..HEIGHT).map(move |y| Point { x, y }));
+        all.filter(|p| p.x % 10 == 0 && p.y % 10 == 0)
+            .find(|p| self.house(*p).is_some_and(|h| h.kind == kind))
+    }
+
+    fn next_house(&self, at: Point) -> Option<Point> {
+        Some(at)
+    }
+
+    fn me(&self) -> usize {
+        0
+    }
+
+    fn players(&self) -> Vec<Player> {
+        self.players.clone()
+    }
+
+    fn statistics(&self, player: usize, of: Statistic, period: Period) -> Vec<u32> {
+        curve(17 * player as u32 + of as u32, 4 + 3 * of as u32, period)
+    }
+
+    fn merchandise(&self, of: Merchandise, period: Period) -> Vec<u32> {
+        curve(500 + of as u32, 2 + of as u32 % 5, period)
+    }
+
+    fn messages(&self) -> Vec<Message> {
+        self.messages.clone()
+    }
+
+    fn ships(&self) -> Vec<Ship> {
+        self.ships.clone()
+    }
+
+    fn outline(&self, _layers: Layers) -> Outline {
+        Outline { image: self.outline.clone(), width: WIDTH, height: HEIGHT, center: self.center, view: (18, 27) }
+    }
+
+    fn road(&self, road: &Road, to: Point) -> Option<Vec<(Direction, Point)>> {
+        // Straight to the east or west only.
+        let from = *road.points.last()?;
+        if from.y != to.y {
+            return None;
+        }
+        let (dir, step) = if to.x > from.x { (Direction::East, 1) } else { (Direction::West, -1) };
+        let mut way = Vec::new();
+        let mut x = from.x;
+        while x != to.x {
+            x = x.checked_add_signed(step)?;
+            way.push((dir, Point { x, y: to.y }));
+        }
+        Some(way)
+    }
+
+    fn mission(&self) -> Option<Mission> {
+        let text = "We have found a gate on this island. It must lead to another place in this \
+                    world. But the land around it belongs to the Vikings, and they are not friendly.\n\n\
+                    Build up a good economy, train soldiers and conquer the gate!";
+        Some(Mission { title: "I".into(), text: text.into(), portrait: Some(241) })
+    }
+
+    fn saves(&self) -> Vec<Save> {
+        self.saves.clone()
+    }
+
+    fn sound(&self) -> Sound {
+        self.sound
+    }
+
+    fn tracks(&self) -> (Vec<String>, Option<usize>) {
+        ((1..=11).map(|n| format!("Track {n}")).collect(), Some(2))
+    }
+}
+
+use crate::window::{Topic, Window};
+
+impl Demo {
+    /// Every window there is, some with different contents, and its name.
+    pub fn windows() -> Vec<(&'static str, Window)> {
+        vec![
+            ("main", Window::MainMenu),
+            ("distribution", Window::Distribution),
+            ("transport", Window::Transport),
+            ("tools", Window::Tools),
+            ("stock", Window::Stock),
+            ("buildings", Window::Buildings),
+            ("productivity", Window::Productivity),
+            ("military", Window::Military),
+            ("ships", Window::Ships(1)),
+            ("expedition", Window::Ships(0)),
+            ("statistics", Window::Statistics),
+            ("merchandise", Window::Merchandise),
+            ("post", Window::Post),
+            ("map", Window::Map),
+            ("game", Window::GameMenu),
+            ("save", Window::Save),
+            ("load", Window::Load),
+            ("end", Window::EndGame),
+            ("keyboard", Window::Keyboard),
+            ("music", Window::Music),
+            ("help", Window::Help(Topic::Building(Building::Bakery))),
+            ("help-window", Window::Help(Topic::Number(1003))),
+            ("mission", Window::Mission),
+            ("diplomacy", Window::Diplomacy),
+            ("letters", Window::Letters),
+            ("world", Window::World(1)),
+            ("road", Window::Road),
+            ("node-hut", Window::Node(place::HUT)),
+            ("node-house", Window::Node(place::HOUSE)),
+            ("node-castle", Window::Node(place::CASTLE)),
+            ("node-mine", Window::Node(place::MINE_SITE)),
+            ("node-harbor", Window::Node(place::HARBOR_SITE)),
+            ("node-flag", Window::Node(place::FLAG)),
+            ("node-water", Window::Node(place::WATER_FLAG)),
+            ("node-home", Window::Node(place::HOME_FLAG)),
+            ("node-road", Window::Node(place::ROAD)),
+            ("node-free", Window::Node(place::FREE)),
+            ("attack", Window::Node(place::STRONG_ENEMY)),
+            ("no-attack", Window::Node(place::ENEMY)),
+            ("headquarters", Window::House(place::HEADQUARTERS)),
+            ("storehouse", Window::House(place::STOREHOUSE)),
+            ("harbor", Window::House(place::HARBOR)),
+            ("bakery", Window::House(place::BAKERY)),
+            ("mine", Window::House(place::MINE)),
+            ("shipyard", Window::House(place::SHIPYARD)),
+            ("empty", Window::House(place::EMPTY_MILL)),
+            ("lookout", Window::House(place::LOOKOUT)),
+            ("catapult", Window::House(place::CATAPULT)),
+            ("forester", Window::House(place::FORESTER)),
+            ("armory", Window::House(place::ARMORY)),
+            ("guardhouse", Window::House(place::GUARDHOUSE)),
+            ("fortress", Window::House(place::FORTRESS)),
+            ("site", Window::House(place::SITE)),
+            ("demolish", Window::Demolish(place::BAKERY)),
+        ]
+    }
+}

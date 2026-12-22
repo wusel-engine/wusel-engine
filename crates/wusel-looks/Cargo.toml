@@ -1,0 +1,16 @@
+[package]
+name = "wusel-looks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Looks: the graphics of one game for the economy of another"
+
+[dependencies]
+wusel-formats = { path = "../wusel-formats" }
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
+wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
+roxmltree = "0.21"
+png.workspace = true
+wusel-view-s2 = { path = "../wusel-view-s2" }
+wusel-gpu = { path = "../wusel-gpu" }
+wgpu = "30.0.1"

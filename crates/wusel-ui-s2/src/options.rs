@@ -1,0 +1,86 @@
+//! Conveniences the original does not have, each of which can be switched
+//! on. The engine shows them in its settings; [`Options::vanilla`] and
+//! [`Options::plus`] are the values for the presets.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Options {
+    /// Windows can be pinned: they stay open until closed on purpose.
+    pub pin_windows: bool,
+    /// A window moved near another one or the edge of the screen joins it.
+    pub snap_windows: bool,
+    /// Sliders follow the pointer while it is held, and the mouse wheel.
+    pub quick_sliders: bool,
+    /// The values of sliders as numbers, and more colours in bars.
+    pub percentages: bool,
+    /// "3/6" below the goods in a building's window.
+    pub building_counts: bool,
+    /// A button to the next building of the same kind.
+    pub next_building: bool,
+    /// A click in the lists of buildings shows one on the map.
+    pub find_buildings: bool,
+    /// Bring everything of a kind into one store.
+    pub collect_goods: bool,
+    /// Ships that explore the coast from a harbour.
+    pub exploration: bool,
+    /// Tools can be ordered in numbers.
+    pub order_tools: bool,
+    /// Occupation of harbour buildings has its own slider.
+    pub harbor_soldiers: bool,
+    /// Treaties with other players.
+    pub diplomacy: bool,
+    /// The statistics can begin at the lowest value instead of 0.
+    pub statistics_from_lowest: bool,
+    /// "2/5" in the ship register.
+    pub ship_numbers: bool,
+}
+
+impl Options {
+    /// As in the original.
+    pub const fn vanilla() -> Self {
+        Self {
+            pin_windows: false,
+            snap_windows: false,
+            quick_sliders: false,
+            percentages: false,
+            building_counts: false,
+            next_building: false,
+            find_buildings: false,
+            collect_goods: false,
+            exploration: false,
+            order_tools: false,
+            harbor_soldiers: false,
+            diplomacy: false,
+            statistics_from_lowest: false,
+            ship_numbers: false,
+        }
+    }
+
+    /// The original with what makes it easier to use. What changes the rules
+    /// (collecting goods, exploring, ordering tools, treaties) stays off.
+    pub const fn plus() -> Self {
+        Self {
+            pin_windows: true,
+            snap_windows: true,
+            quick_sliders: true,
+            percentages: true,
+            building_counts: true,
+            next_building: true,
+            find_buildings: true,
+            statistics_from_lowest: true,
+            ship_numbers: true,
+            ..Self::vanilla()
+        }
+    }
+
+    /// Everything, also what needs support by the rules.
+    pub const fn all() -> Self {
+        Self {
+            collect_goods: true,
+            exploration: true,
+            order_tools: true,
+            harbor_soldiers: true,
+            diplomacy: true,
+            ..Self::plus()
+        }
+    }
+}

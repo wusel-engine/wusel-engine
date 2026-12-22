@@ -1,0 +1,658 @@
+//! Tests of all windows without the game's files: sizes are close to the
+//! real ones, see [`Look::plain`].
+
+use super::*;
+use crate::{
+    demo::{Demo, place},
+    game::*,
+    layout::collisions,
+};
+
+const VIEWS: [(u32, u32, Seat); 7] = [
+    (640, 480, Seat::Desk),
+    (1024, 768, Seat::Desk),
+    (480, 270, Seat::Couch),
+    (480, 360, Seat::Couch),
+    (640, 360, Seat::Couch),
+    (480, 540, Seat::Couch),
+    (960, 540, Seat::Couch),
+];
+
+fn options() -> [Options; 3] {
+    [Options::vanilla(), Options::plus(), Options::all()]
+}
+
+fn ui(options: Options, (w, h, seat): (u32, u32, Seat)) -> Ui {
+    Ui::new(Arc::new(Look::plain()), options, w, h, seat)
+}
+
+/// Calls `check` for a window in every state its own buttons lead to.
+fn all_states(ui: &mut Ui, game: &Demo, window: Window, mut check: impl FnMut(&mut Ui, &Shown)) {
+    ui.close_all();
+    ui.open(game, window);
+    let first = ui.windows[0].state.clone();
+    let mut seen = vec![first];
+    let mut next = 0;
+    while next < seen.len() && seen.len() < 60 {
+        let state = seen[next].clone();
+        next += 1;
+        ui.windows[0].state = state.clone();
+        ui.windows[0].chosen = None;
+        let shown = ui.shown(game).pop().expect("the window is open");
+        check(ui, &shown);
+        for i in shown.placed.items.iter().filter(|i| i.is_live()) {
+            if !matches!(i.act, Act::Tab(_) | Act::Sub(_) | Act::Fold(_) | Act::Page(_) | Act::Flip(_)) {
+                continue;
+            }
+            let id = ui.windows[0].id;
+            ui.windows[0].state = state.clone();
+            ui.run(game, id, i.act.clone(), &mut Vec::new());
+            // Portraits in the statistics: one hidden player is enough.
+            let new = ui.windows[0].state.clone();
+            if !seen.contains(&new) && new.flags.count_ones() <= first_flags(window) {
+                seen.push(new);
+            }
+        }
+    }
+}
+
+fn first_flags(window: Window) -> u32 {
+    if window == Window::Map { 4 } else { 1 }
+}
+
+fn everything_fits(what: &str, (w, h): (i32, i32), s: &Shown) {
+    let p = &s.placed;
+    assert!(rect(0, 0, w, h).holds(s.at), "{what} in {w}x{h}: {:?}", s.at);
+    let inside = rect(layout::LEFT, layout::TOP, p.size.0 - 20, p.size.1 - 31);
+    for i in p.items.iter().filter(|i| !matches!(i.kind, Kind::Anchored { .. })) {
+        // Pictures may be larger than their place.
+        assert!(inside.holds(i.at), "{what} in {w}x{h}: {i:?} is not in {inside:?}");
+    }
+    let hits = collisions(&p.items);
+    let pair = hits.first().map(|(a, b)| (&p.items[*a], &p.items[*b]));
+    assert!(hits.is_empty(), "{what} in {w}x{h}: {pair:?}");
+}
+
+#[test]
+fn everything_has_its_place() {
+    let game = Demo::new();
+    for options in options() {
+        for view in VIEWS {
+            let mut ui = ui(options, view);
+            for (name, window) in Demo::windows() {
+                let (w, h) = ui.size();
+                all_states(&mut ui, &game, window, |ui, s| {
+                    everything_fits(&format!("{name}, {:?}", ui.windows[0].state), (w, h), s);
+                });
+            }
+        }
+    }
+}
+
+#[test]
+fn keys_reach_everything() {
+    let game = Demo::new();
+    for options in options() {
+        for view in VIEWS {
+            let mut ui = ui(options, view);
+            for (name, window) in Demo::windows() {
+                all_states(&mut ui, &game, window, |_, s| {
+                    let items = &s.placed.items;
+                    let live = Ui::choices(&s.placed);
+                    let Some(first) = Ui::first_choice(&s.placed) else {
+                        assert!(live.is_empty());
+                        return;
+                    };
+                    let mut reached = vec![first];
+                    let mut next = 0;
+                    while next < reached.len() {
+                        for way in [Way::Up, Way::Down, Way::Left, Way::Right] {
+                            if let Some(to) = neighbour(items, &live, reached[next], way)
+                                && !reached.contains(&to)
+                            {
+                                reached.push(to);
+                            }
+                        }
+                        next += 1;
+                    }
+                    let lost: Vec<_> = live.iter().filter(|i| !reached.contains(i)).map(|i| &items[*i]).collect();
+                    assert!(lost.is_empty(), "{name} in {view:?}: {lost:?}");
+                });
+                // Back closes it, or what was opened over it.
+                ui.keys = true;
+                let mut presses = 0;
+                while !ui.windows.is_empty() {
+                    ui.event(&game, Event::Key(Key::Back));
+                    presses += 1;
+                    assert!(presses < 4, "{name}");
+                }
+            }
+        }
+    }
+}
+
+/// Goes to a control with keys alone and presses it.
+fn choose(ui: &mut Ui, game: &Demo, which: impl Fn(&Item) -> bool) -> Vec<Action> {
+    // Breadth first over the keys to press.
+    let w = ui.windows.last().expect("a window is open");
+    let p = ui.place(game, w);
+    let live = Ui::choices(&p);
+    let start = Ui::choice(w, &p).expect("something can be chosen");
+    let mut paths = vec![(start, Vec::new())];
+    let mut next = 0;
+    let keys = loop {
+        assert!(next < paths.len(), "not found");
+        let (at, keys): (usize, Vec<Way>) = paths[next].clone();
+        if which(&p.items[at]) {
+            break keys;
+        }
+        for way in [Way::Up, Way::Down, Way::Left, Way::Right] {
+            let turns = matches!(p.items[at].kind, Kind::List { .. } | Kind::Page { .. });
+            if turns && matches!(way, Way::Up | Way::Down) {
+                // These move through the rows.
+                continue;
+            }
+            if let Some(to) = neighbour(&p.items, &live, at, way)
+                && !paths.iter().any(|p| p.0 == to)
+            {
+                paths.push((to, [keys.clone(), vec![way]].concat()));
+            }
+        }
+        next += 1;
+    };
+    ui.keys = true;
+    ui.windows.last_mut().expect("still open").chosen = Some(p.items[start].at);
+    for k in keys {
+        ui.event(game, Event::Focus(k));
+    }
+    let actions = ui.event(game, Event::Key(Key::Confirm)).actions;
+    actions.into_iter().filter(|a| !matches!(a, Action::Play(_))).collect()
+}
+
+/// Every window can be opened without a pointer: from the bar, from other
+/// windows or from the cursor on the map.
+#[test]
+fn keys_open_every_window() {
+    let game = Demo::new();
+    let mut ui = ui(Options::all(), (480, 270, Seat::Couch));
+    let mut opened: Vec<Window> = Vec::new();
+    let mut queue = Vec::new();
+    for b in 0..4 {
+        ui.event(&game, Event::Key(Key::Bar));
+        for _ in 0..4 {
+            ui.event(&game, Event::Focus(Way::Left));
+        }
+        for _ in 0..b {
+            ui.event(&game, Event::Focus(Way::Right));
+        }
+        ui.event(&game, Event::Key(Key::Confirm));
+        queue.extend(ui.windows());
+        ui.close_all();
+    }
+    assert_eq!(queue, [Window::Map, Window::MainMenu, Window::Post]);
+    // The cursor on the map.
+    for (_, w) in Demo::windows() {
+        if let Window::Node(p) | Window::House(p) = w {
+            ui.press_point(&game, p);
+            assert_eq!(ui.windows(), [w]);
+            queue.push(w);
+            ui.close_all();
+        }
+    }
+    while let Some(w) = queue.pop() {
+        if opened.contains(&w) {
+            continue;
+        }
+        opened.push(w);
+        let mut found = Vec::new();
+        all_states(&mut ui, &game, w, |_, s| {
+            fn opens(a: &Act, found: &mut Vec<Window>) {
+                match a {
+                    Act::Open(w) => found.push(*w),
+                    Act::All(all) => all.iter().for_each(|a| opens(a, found)),
+                    _ => {}
+                }
+            }
+            s.placed.items.iter().filter(|i| i.is_live()).for_each(|i| opens(&i.act, &mut found));
+            if s.placed.items.iter().any(|i| matches!(i.kind, Kind::Edit { .. })) {
+                found.push(Window::Letters);
+            }
+        });
+        queue.extend(found);
+    }
+    let kinds: Vec<u8> = opened.iter().map(|w| w.kind()).collect();
+    for (name, w) in Demo::windows() {
+        // The road's window opens at the road's end, see `builds_roads`.
+        assert!(kinds.contains(&w.kind()) || w == Window::Road, "{name}");
+    }
+}
+
+fn click(ui: &mut Ui, game: &Demo, which: impl Fn(&Item) -> bool) -> Vec<Action> {
+    let s = ui.shown(game).pop().expect("a window is open");
+    let i = s.placed.items.iter().find(|i| i.is_live() && which(i)).expect("the control is there");
+    let (x, y) = i.at.moved(s.at.x, s.at.y).center();
+    let k = ui.scale() as f32;
+    ui.event(game, Event::Moved { x: x as f32 * k, y: y as f32 * k });
+    let mut out = ui.event(game, Event::Pressed(Button::Left)).actions;
+    out.extend(ui.event(game, Event::Released(Button::Left)).actions);
+    out.retain(|a| !matches!(a, Action::Play(_)));
+    out
+}
+
+fn is_action(a: &Act, which: &dyn Fn(&Action) -> bool) -> bool {
+    match a {
+        Act::Game(g) => which(g),
+        Act::All(all) => all.iter().any(|a| is_action(a, which)),
+        _ => false,
+    }
+}
+
+#[test]
+fn clicks_and_keys_give_the_same_actions() {
+    let game = Demo::new();
+    let at = place::FLAG;
+    type Case = (Window, Action);
+    let cases: [Case; 12] = [
+        (Window::Node(at), Action::PullDownFlag(at)),
+        (Window::Node(at), Action::CallGeologist(at)),
+        (Window::Node(at), Action::SendScout(at)),
+        (Window::Node(place::ROAD), Action::SetFlag(place::ROAD)),
+        (Window::Node(place::CASTLE), Action::Build(place::CASTLE, Building::Fortress)),
+        (Window::Demolish(place::MINE), Action::Demolish(place::MINE)),
+        (Window::House(place::MINE), Action::Production { at: place::MINE, stopped: false }),
+        (Window::House(place::GUARDHOUSE), Action::GoldDelivery { at: place::GUARDHOUSE, on: false }),
+        (Window::House(place::SHIPYARD), Action::BuildShips { at: place::SHIPYARD, ships: false }),
+        (Window::Ships(0), Action::ShipLand { ship: 0 }),
+        (Window::EndGame, Action::Quit),
+        (Window::GameMenu, Action::ToggleMusic),
+    ];
+    for view in VIEWS {
+        for (window, action) in &cases {
+            let want = |i: &Item| is_action(&i.act, &|a| a == action);
+            let mut ui = ui(Options::vanilla(), view);
+            ui.open(&game, *window);
+            assert_eq!(click(&mut ui, &game, want), std::slice::from_ref(action));
+            ui.close_all();
+            ui.open(&game, *window);
+            assert_eq!(choose(&mut ui, &game, want), std::slice::from_ref(action));
+        }
+    }
+}
+
+#[test]
+fn attack() {
+    let game = Demo::new();
+    let mut ui = ui(Options::vanilla(), (800, 600, Seat::Desk));
+    ui.press_point(&game, place::STRONG_ENEMY);
+    let more = |i: &Item| matches!(i.kind, Kind::Button { show: Show::Pic(Pic::Io(138)), .. });
+    for _ in 0..3 {
+        assert!(click(&mut ui, &game, more).is_empty());
+    }
+    click(&mut ui, &game, |i| i.act == Act::Flip(0));
+    let go = click(&mut ui, &game, |i| is_action(&i.act, &|a| matches!(a, Action::Attack { .. })));
+    let want = Action::Attack { at: place::STRONG_ENEMY, soldiers: 4, strong: false, by_sea: false };
+    assert_eq!(go, [want.clone()]);
+    assert!(want.is_command() && ui.windows().is_empty());
+}
+
+#[test]
+fn sliders() {
+    let mut game = Demo::new();
+    let recruits = Setting::Military(Military::Recruits);
+    let is = |s: Setting| move |i: &Item| matches!(i.kind, Kind::Slider { setting, .. } if setting == s);
+    let value = |ui: &Ui, game: &Demo| {
+        let s = ui.shown(game).pop().unwrap();
+        s.placed.items.iter().find_map(|i| match i.kind {
+            Kind::Slider { value, setting, .. } if setting == recruits => Some(value),
+            _ => None,
+        })
+    };
+    let mut ui = ui(Options::vanilla(), (800, 600, Seat::Desk));
+    ui.tick(&game, 1);
+    ui.open(&game, Window::Military);
+    // The middle of the bar.
+    assert_eq!(click(&mut ui, &game, is(recruits)), [Action::Set(recruits, 5)]);
+    // The window shows it before the game has it, and then what the game has.
+    assert_eq!(value(&ui, &game), Some(5));
+    ui.tick(&game, 5000);
+    assert_eq!(value(&ui, &game), Some(10));
+    game.apply(&Action::Set(recruits, 5));
+    assert_eq!(value(&ui, &game), Some(5));
+    // With keys: take hold, change, let go.
+    assert!(choose(&mut ui, &game, is(recruits)).is_empty());
+    assert_eq!(ui.event(&game, Event::Focus(Way::Left)).actions, [Action::Set(recruits, 4)]);
+    assert_eq!(ui.event(&game, Event::Focus(Way::Left)).actions, [Action::Set(recruits, 3)]);
+    ui.event(&game, Event::Key(Key::Back));
+    assert_eq!(ui.windows(), [Window::Military]);
+    assert!(ui.event(&game, Event::Focus(Way::Left)).actions.is_empty());
+    // The wheel is a convenience.
+    for (options, count) in [(Options::vanilla(), 0), (Options::plus(), 1)] {
+        ui.options = options;
+        click(&mut ui, &game, is(recruits));
+        assert_eq!(ui.event(&game, Event::Wheel(1)).actions.len(), count);
+    }
+}
+
+#[test]
+fn transport_order_can_be_changed_quickly() {
+    let game = Demo::new();
+    let mut ui = ui(Options::vanilla(), (800, 600, Seat::Desk));
+    ui.open(&game, Window::Transport);
+    click(&mut ui, &game, |i| i.act == Act::Pick(3));
+    let up = |i: &Item| matches!(i.kind, Kind::Button { show: Show::Pic(Pic::Io(33)), .. });
+    click(&mut ui, &game, up);
+    // The game has not answered yet; the next step still moves the iron.
+    let Some(Action::SetTransport(order)) = click(&mut ui, &game, up).pop() else { panic!() };
+    assert_eq!(order[..4], [Cargo::Coins, Cargo::Iron, Cargo::Weapons, Cargo::Beer]);
+}
+
+#[test]
+fn builds_roads() {
+    let game = Demo::new();
+    for by_keys in [false, true] {
+        let mut ui = ui(Options::vanilla(), (800, 600, Seat::Desk));
+        ui.press_point(&game, place::FLAG);
+        click(&mut ui, &game, |i| matches!(i.act, Act::StartRoad { water: false, .. }));
+        assert!(ui.windows().is_empty());
+        let to = Point { x: 34, y: 70 };
+        assert_eq!(ui.press_point(&game, to), [Action::RoadChanged]);
+        assert_eq!(ui.road().unwrap().route, [Direction::East; 4]);
+        // Back a little, then a point that cannot be reached.
+        ui.press_point(&game, Point { x: 32, y: 70 });
+        assert_eq!(ui.road().unwrap().points.len(), 3);
+        assert!(ui.press_point(&game, Point { x: 32, y: 75 }).is_empty());
+        assert_eq!(ui.windows(), [Window::Road]);
+        let finish = |i: &Item| i.act == Act::FinishRoad;
+        let done = if by_keys { choose(&mut ui, &game, finish) } else { click(&mut ui, &game, finish) };
+        assert!(matches!(&done[0], Action::BuildRoad(r) if r.route.len() == 2 && !r.water));
+        assert!(ui.road().is_none() && ui.windows().is_empty());
+        // Ends by itself at another flag.
+        ui.press_point(&game, place::FLAG);
+        click(&mut ui, &game, |i| matches!(i.act, Act::StartRoad { .. }));
+        let done = ui.press_point(&game, place::WATER_FLAG);
+        assert!(done.iter().any(|a| matches!(a, Action::BuildRoad(r) if r.route.len() == 10)));
+        // Given up with Escape.
+        ui.press_point(&game, place::FLAG);
+        click(&mut ui, &game, |i| matches!(i.act, Act::StartRoad { .. }));
+        assert!(ui.event(&game, Event::Key(Key::Back)).taken && ui.road().is_none());
+    }
+}
+
+#[test]
+fn windows_with_the_mouse() {
+    let game = Demo::new();
+    let mut ui = ui(Options::vanilla(), (800, 600, Seat::Desk));
+    let at = |ui: &mut Ui, x: i32, y: i32, events: &[Event]| -> bool {
+        ui.event(&game, Event::Moved { x: x as f32, y: y as f32 });
+        events.iter().fold(false, |_, e| ui.event(&game, *e).taken)
+    };
+    let left = [Event::Pressed(Button::Left), Event::Released(Button::Left)];
+    ui.open(&game, Window::Tools);
+    ui.open(&game, Window::Military);
+    let place = |ui: &Ui, n: usize| ui.shown(&game)[n].at;
+    // Drag by the title; the window stays in the view.
+    let a = place(&ui, 1);
+    at(&mut ui, a.x + 80, a.y + 8, &left[..1]);
+    at(&mut ui, a.x + 180, a.y + 48, &left[1..]);
+    assert_eq!(place(&ui, 1), a.moved(100, 40));
+    at(&mut ui, a.x + 180, a.y + 48, &left[..1]);
+    at(&mut ui, 5000, 10, &left[1..]);
+    assert_eq!(place(&ui, 1).right(), 800);
+    // Fold and unfold.
+    let a = place(&ui, 1);
+    at(&mut ui, a.right() - 5, a.y + 5, &left);
+    assert_eq!(place(&ui, 1).h, 31);
+    at(&mut ui, a.right() - 5, a.y + 5, &left);
+    assert_eq!(place(&ui, 1).h, a.h);
+    // A click on the lower window raises it.
+    let b = place(&ui, 0);
+    at(&mut ui, b.x + 50, b.y + 8, &left);
+    assert_eq!(ui.windows(), [Window::Military, Window::Tools]);
+    // The right button closes, the corner too.
+    assert!(at(&mut ui, b.x + 60, b.y + 60, &[Event::Pressed(Button::Right)]));
+    assert_eq!(ui.windows(), [Window::Military]);
+    let a = place(&ui, 0);
+    at(&mut ui, a.x + 5, a.y + 5, &left);
+    assert!(ui.windows().is_empty());
+    // Opens again where it was closed.
+    ui.open(&game, Window::Military);
+    assert_eq!(place(&ui, 0), a);
+    // Beside windows, a click is for the world.
+    assert!(!at(&mut ui, 5, 300, &left[..1]));
+    // A window that needs an answer.
+    ui.open(&game, Window::EndGame);
+    assert!(at(&mut ui, 5, 300, &left[..1]));
+    at(&mut ui, a.x + 5, a.y + 5, &left);
+    assert_eq!(ui.windows(), [Window::Military, Window::EndGame]);
+    // In the vanilla game nothing can be pinned; Escape closes all.
+    ui.event(&game, Event::Key(Key::Back));
+    ui.options = Options::plus();
+    at(&mut ui, a.right() - 30, a.y + 5, &left);
+    assert!(!ui.event(&game, Event::Key(Key::Back)).taken);
+    assert_eq!(ui.windows(), [Window::Military]);
+}
+
+#[test]
+fn joins_windows() {
+    let game = Demo::new();
+    let mut ui = ui(Options::plus(), (1000, 600, Seat::Desk));
+    ui.open(&game, Window::Military);
+    ui.open(&game, Window::Tools);
+    ui.windows[0].at = (100, 100);
+    ui.windows[1].at = (500, 100);
+    let a = ui.shown(&game)[0].at;
+    ui.event(&game, Event::Moved { x: 560.0, y: 110.0 });
+    ui.event(&game, Event::Pressed(Button::Left));
+    ui.event(&game, Event::Moved { x: (a.right() + 60 + 5) as f32, y: 113.0 });
+    ui.event(&game, Event::Released(Button::Left));
+    assert_eq!(ui.windows[1].at, (a.right() + 2, 100));
+}
+
+#[test]
+fn one_window_at_a_time_in_small_views() {
+    let game = Demo::new();
+    let mut ui = ui(Options::vanilla(), (480, 270, Seat::Couch));
+    ui.event(&game, Event::Key(Key::MainMenu));
+    choose(&mut ui, &game, |i| i.act == Act::Open(Window::GameMenu));
+    choose(&mut ui, &game, |i| i.act == Act::Open(Window::Save));
+    assert_eq!(ui.windows(), [Window::MainMenu, Window::GameMenu, Window::Save]);
+    assert_eq!(ui.shown(&game).len(), 1);
+    // Another name with the keys on the screen.
+    choose(&mut ui, &game, |i| matches!(i.kind, Kind::Edit { .. }));
+    assert_eq!(ui.windows().last(), Some(&Window::Letters));
+    for _ in 0..20 {
+        choose(&mut ui, &game, |i| i.act == Act::Erase);
+    }
+    for c in "s2".chars() {
+        choose(&mut ui, &game, |i| i.act == Act::Letter(c));
+    }
+    choose(&mut ui, &game, |i| i.act == Act::Done);
+    let saved = choose(&mut ui, &game, |i| is_action(&i.act, &|a| matches!(a, Action::Save(_))));
+    assert_eq!(saved, [Action::Save("s2".into())]);
+    assert_eq!(ui.windows(), [Window::MainMenu, Window::GameMenu]);
+    ui.event(&game, Event::Key(Key::Back));
+    ui.event(&game, Event::Key(Key::Back));
+    assert!(!ui.wants_keys() && !ui.event(&game, Event::Key(Key::Back)).taken);
+}
+
+#[test]
+fn letters_and_lists() {
+    let mut game = Demo::new();
+    game.saves.extend(game.saves.clone());
+    let mut ui = ui(Options::vanilla(), (800, 600, Seat::Desk));
+    ui.event(&game, Event::Letter('n'));
+    assert_eq!(ui.windows(), [Window::Post]);
+    // The newest letter is shown first.
+    let gone = ui.event(&game, Event::Key(Key::Delete)).actions;
+    assert!(gone.contains(&Action::DeleteMessage(8)));
+    ui.event(&game, Event::Letter('-'));
+    ui.event(&game, Event::Letter('-'));
+    let gone = ui.event(&game, Event::Key(Key::Delete)).actions;
+    assert!(gone.contains(&Action::DeleteMessage(6)));
+    // Loading: choose with keys, scroll along.
+    ui.close_all();
+    ui.event(&game, Event::Key(Key::Load));
+    ui.event(&game, Event::Focus(Way::Down));
+    for _ in 0..19 {
+        ui.event(&game, Event::Focus(Way::Down));
+    }
+    let s = &ui.windows[0].state;
+    assert!(s.pick == Some(18) && s.scroll > 0, "{s:?}");
+    // Typing a name of its own; letters that no file can have are left out.
+    ui.open(&game, Window::Save);
+    ui.windows[1].state.text.clear();
+    "a/b: c".chars().for_each(|c| _ = ui.event(&game, Event::Letter(c)));
+    assert_eq!(ui.windows[1].state.text, "ab c");
+    ui.keys = false;
+    let saved = ui.event(&game, Event::Key(Key::Confirm)).actions;
+    assert!(saved.contains(&Action::Save("ab c".into())));
+}
+
+#[test]
+fn time_passes() {
+    let mut game = Demo::new();
+    let mut ui = ui(Options::vanilla(), (800, 600, Seat::Desk));
+    assert_eq!(ui.tick(&game, 1), [Action::Play(Click::Pigeon)]);
+    assert!(ui.tick(&game, 2).is_empty());
+    game.messages.clear();
+    assert!(ui.tick(&game, 3).is_empty());
+    // A building that is gone takes its window with it.
+    ui.open(&game, Window::House(place::BAKERY));
+    ui.open(&game, Window::House(place::HUT));
+    ui.tick(&game, 4);
+    assert_eq!(ui.windows(), [Window::House(place::BAKERY)]);
+}
+
+#[test]
+fn paints_without_files() {
+    let game = Demo::new();
+    for view in VIEWS {
+        let mut ui = ui(Options::all(), view);
+        let (w, h) = ui.size();
+        for (name, window) in Demo::windows() {
+            ui.close_all();
+            ui.open(&game, window);
+            ui.keys = true;
+            let draws = ui.paint(&game);
+            assert!(draws.len() > 20, "{name}");
+            for d in draws {
+                let (Draw::Quad { to, .. } | Draw::Picture { to, .. } | Draw::World { to, .. }) = d;
+                    // The line around a window may lie outside.
+                    assert!(rect(-1, -1, w + 2, h + 2).holds(to), "{name}: {to:?} in {w}x{h}");
+            }
+        }
+    }
+}
+
+/// The interface with the game's own files, if there are any.
+fn with_files(check: impl Fn(&crate::art::Art, crate::words::Language, Arc<Look>) + Sync) {
+    use crate::words::Language;
+    let Some(folders) = std::env::var_os("WUSEL_DATA_S2") else {
+        eprintln!("skipped: WUSEL_DATA_S2 is not set");
+        return;
+    };
+    for root in std::env::split_paths(&folders) {
+        let art = crate::art::Art::open(&root, wusel_formats_s2::terrain::Landscape::Greenland, &Nation::ALL).unwrap();
+        std::thread::scope(|s| {
+            for l in [Language::English, Language::German, Language::French] {
+                let look = Arc::new(art.look(&root, l));
+                if look.texts.game.is_empty() {
+                    eprintln!("no texts in {l:?} in {}", root.display());
+                }
+                let (art, check) = (&art, &check);
+                s.spawn(move || check(art, l, look));
+            }
+        });
+    }
+}
+
+#[test]
+fn texts_of_the_game_fit() {
+    with_files(|_, language, look| {
+        let game = Demo::new();
+        let mut cut = Vec::new();
+        for options in options() {
+            for view in [VIEWS[0], VIEWS[2]] {
+                let mut ui = Ui::new(look.clone(), options, view.0, view.1, view.2);
+                for (name, window) in Demo::windows() {
+                    all_states(&mut ui, &game, window, |ui, s| {
+                        let what = format!("{language:?} {name} {}", view.0);
+                        everything_fits(&what, ui.size(), s);
+                        let mut fits = |font: Font, text: &str, w: i32| {
+                            let text = text.replace('\n', " ");
+                            let room = look.width(font, &text);
+                            let line = format!("{what}: {text:?} is {room} wide, not {w}");
+                            if room > w && !cut.contains(&line) {
+                                cut.push(line);
+                            }
+                        };
+                        fits(Font::Small, &s.placed.title, s.placed.size.0 - 36);
+                        for i in &s.placed.items {
+                            match &i.kind {
+                                Kind::Button { show: Show::Text(t, f), .. } => fits(*f, t, i.at.w - 2),
+                                Kind::Text { text, font, wrap: false, .. } => fits(*font, text, i.at.w),
+                                Kind::Text { text, font, wrap: true, .. } => {
+                                    let lines = look.wrap(*font, text, i.at.w).len() as i32;
+                                    let h = lines * (look.height(*font) + 2);
+                                    assert!(h <= i.at.h, "{what}: {text:?} is {h} high, not {}", i.at.h);
+                                }
+                                Kind::Slider { label: Some((t, f)), .. } => fits(*f, t, i.at.w - 2 * i.at.h - 6),
+                                Kind::List { head, widths, .. } => {
+                                    head.iter().zip(widths).for_each(|(t, w)| fits(Font::Medium, t, w - 6));
+                                }
+                                _ => {}
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        assert!(cut.is_empty(), "{}", cut.join("\n"));
+    });
+}
+
+#[test]
+fn pictures_of_the_game() {
+    with_files(|art, _, look| {
+        let mut game = Demo::new();
+        for nation in Nation::ALL {
+            game.nation = nation;
+            let mut ui = Ui::new(look.clone(), Options::all(), 800, 600, Seat::Desk);
+            ui.show_pointer = true;
+            for (name, window) in Demo::windows() {
+                ui.close_all();
+                ui.open(&game, window);
+                for d in ui.paint(&game) {
+                    if let Draw::Quad { pic, part, .. } = d {
+                        let image = art.image(pic, false).unwrap_or_else(|| panic!("{name}: no {pic:?}"));
+                        let whole = rect(0, 0, image.width as i32, image.height as i32);
+                        assert!(pic == Pic::White || whole.holds(part), "{name}: {part:?} of {pic:?}");
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Damaged or strange data must not stop the game.
+#[test]
+fn survives_strange_data() {
+    let mut game = Demo::new();
+    game.settings = Settings::default();
+    game.messages.clear();
+    game.ships.clear();
+    game.saves.clear();
+    game.players.truncate(1);
+    for view in [VIEWS[0], VIEWS[2]] {
+        let mut ui = ui(Options::all(), view);
+        for (_, window) in Demo::windows() {
+            ui.close_all();
+            ui.open(&game, window);
+            for key in [Key::Next, Key::Confirm, Key::Previous, Key::Delete, Key::Confirm] {
+                ui.event(&game, Event::Focus(Way::Down));
+                ui.event(&game, Event::Key(key));
+                ui.paint(&game);
+            }
+        }
+    }
+}

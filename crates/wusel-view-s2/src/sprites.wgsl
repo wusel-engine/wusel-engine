@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Pictures over the land, one instance each, drawn in the order of the list.
+
+struct Frame {
+    // Size of the target in pixels.
+    size: vec2<f32>,
+    smooth_: u32,
+    // 1: the target converts to sRGB by itself.
+    srgb: u32,
+}
+
+@group(0) @binding(0) var<uniform> frame: Frame;
+@group(0) @binding(1) var atlas: texture_2d_array<f32>;
+@group(0) @binding(2) var linear: sampler;
+
+struct In {
+    // Top left corner and size in pixels of the target.
+    @location(0) at: vec2<f32>,
+    @location(1) size: vec2<f32>,
+    // Place in the atlas: x, y, width, height.
+    @location(2) texels: vec4<u32>,
+    // Layer of the atlas; 1: shadow, 2: with player colours (right of the
+    // picture).
+    @location(3) layer: vec2<u32>,
+    @location(4) tint: vec4<f32>,
+    // The player's colour for the brightnesses in `STEPS`.
+    @location(5) player0: vec4<f32>,
+    @location(6) player1: vec4<f32>,
+    @location(7) player2: vec4<f32>,
+    @location(8) player3: vec4<f32>,
+}
+
+struct Out {
+    @builtin(position) position: vec4<f32>,
+    @location(0) texel: vec2<f32>,
+    @location(1) @interpolate(flat) texels: vec4<f32>,
+    @location(2) @interpolate(flat) layer: vec2<u32>,
+    @location(3) @interpolate(flat) tint: vec4<f32>,
+    @location(4) @interpolate(flat) player0: vec3<f32>,
+    @location(5) @interpolate(flat) player1: vec3<f32>,
+    @location(6) @interpolate(flat) player2: vec3<f32>,
+    @location(7) @interpolate(flat) player3: vec3<f32>,
+}
+
+// The brightnesses of the four shades that Settlers II has of each player's
+// colour (255, 232, 184 and 156). They need not be the same hue: its blue
+// goes from cyan to a deep blue.
+const STEPS = vec4<f32>(1.0, 0.90980, 0.72157, 0.61176);
+
+fn player_color(layer: vec3<f32>, in: Out) -> vec3<f32> {
+    let v = max(layer.r, max(layer.g, layer.b));
+    if v <= 0.0 {
+        return vec3(0.0);
+    }
+    var c = in.player3 * min(v / STEPS.w, 1.0);
+    c = mix(c, in.player2, clamp((v - STEPS.w) / (STEPS.z - STEPS.w), 0.0, 1.0));
+    c = mix(c, in.player1, clamp((v - STEPS.z) / (STEPS.y - STEPS.z), 0.0, 1.0));
+    c = mix(c, in.player0, clamp((v - STEPS.y) / (STEPS.x - STEPS.y), 0.0, 1.0));
+    return c * layer / v;
+}
+
+@vertex
+fn place(@builtin(vertex_index) vertex: u32, in: In) -> Out {
+    let corner = vec2(f32(vertex & 1u), f32(vertex >> 1u));
+    let size = vec2<f32>(in.texels.zw);
+    // One texture pixel more on each side for soft edges.
+    let texel = corner * (size + 2.0) - 1.0;
+    let at = in.at + texel * in.size / size;
+    var o: Out;
+    o.position = vec4(at.x / frame.size.x * 2.0 - 1.0, 1.0 - at.y / frame.size.y * 2.0, 0.0, 1.0);
+    o.texel = texel;
+    o.texels = vec4<f32>(in.texels);
+    o.layer = in.layer;
+    o.tint = in.tint;
+    o.player0 = in.player0.rgb;
+    o.player1 = in.player1.rgb;
+    o.player2 = in.player2.rgb;
+    o.player3 = in.player3.rgb;
+    return o;
+}
+
+fn look_up(at: vec2<f32>, in: Out) -> vec4<f32> {
+    let p = clamp(at, vec2(-0.5), in.texels.zw + 0.5) + in.texels.xy;
+    let size = vec2<f32>(textureDimensions(atlas));
+    var c = textureSampleLevel(atlas, linear, p / size, in.layer.x, 0.0);
+    if (in.layer.y & 2u) != 0u {
+        let q = p + vec2(in.texels.z + 2.0, 0.0);
+        let l = textureSampleLevel(atlas, linear, q / size, in.layer.x, 0.0);
+        if l.a > 0.0 {
+            c = c * (1.0 - l.a) + vec4(player_color(l.rgb / l.a, in) * l.a, l.a);
+        }
+    }
+    return c;
+}
+
+fn to_linear(c: vec3<f32>) -> vec3<f32> {
+    return select(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, c <= vec3(0.04045));
+}
+
+@fragment
+fn paint(in: Out) -> @location(0) vec4<f32> {
+    let along = fwidth(in.texel);
+    var c: vec4<f32>;
+    if max(along.x, along.y) > 1.001 {
+        // Made smaller: four samples per pixel.
+        let d = along * 0.25;
+        c = (look_up(in.texel - d, in)
+            + look_up(in.texel + d, in)
+            + look_up(in.texel + vec2(d.x, -d.y), in)
+            + look_up(in.texel + vec2(-d.x, d.y), in)) * 0.25;
+    } else if frame.smooth_ == 1u {
+        c = look_up(in.texel, in);
+    } else {
+        // Square pixels that are blended only where they meet.
+        let p = in.texel - 0.5;
+        let w = clamp((fract(p) - 0.5) / max(along, vec2(0.001)) + 0.5, vec2(0.0), vec2(1.0));
+        c = look_up(floor(p) + w + 0.5, in);
+    }
+    c *= in.tint.a;
+    if c.a <= 0.002 {
+        discard;
+    }
+    if (in.layer.y & 1u) != 0u {
+        // Darkens the stored value by this part.
+        let a = select(c.a, 1.0 - pow(1.0 - c.a, 2.2), frame.srgb == 1u);
+        return vec4(0.0, 0.0, 0.0, a);
+    }
+    var rgb = c.rgb / c.a * in.tint.rgb;
+    if frame.srgb == 1u {
+        rgb = to_linear(rgb);
+    }
+    return vec4(rgb * c.a, c.a);
+}

@@ -1,0 +1,546 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Pictures over the land: an atlas that is filled when a picture is needed for
+//! the first time, and one draw call for all pictures of a frame.
+//!
+//! [`wusel_gpu::sprite`] is not used since pictures here have a layer in the
+//! player's colour, must be drawn strictly one after another (so all atlas
+//! pages are layers of one texture), and are enlarged in two ways.
+
+use crate::look::{Image, PictureId};
+use bytemuck::{Pod, Zeroable};
+use std::collections::HashMap;
+
+/// Width and height of an atlas page.
+const PAGE: u32 = 2048;
+/// Transparent pixels between pictures.
+const GAP: u32 = 2;
+/// Shadow, drawn by darkening.
+const SHADOW: u16 = 1;
+/// Has a layer in the player's colour.
+const PLAYER: u16 = 2;
+
+/// A picture in the atlas, without its empty border.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Entry {
+    layer: u16,
+    texels: [u16; 4],
+    /// From the picture's origin to the top left corner, picture pixels.
+    offset: [f32; 2],
+    player: bool,
+    /// One bit per pixel that is not transparent, row by row.
+    mask: Vec<u8>,
+}
+
+impl Entry {
+    /// Whether there is something at a pixel.
+    fn solid(&self, x: usize, y: usize) -> bool {
+        let [_, _, w, h] = self.texels.map(usize::from);
+        let i = y * w + x;
+        x < w && y < h && self.mask[i / 8] >> (i % 8) & 1 != 0
+    }
+}
+
+struct Shelf {
+    layer: u32,
+    y: u32,
+    height: u32,
+    x: u32,
+}
+
+/// Finds room for rectangles in pages.
+#[derive(Default)]
+struct Shelves {
+    shelves: Vec<Shelf>,
+    /// Pages, and the first free row of the last one.
+    pages: u32,
+    bottom: u32,
+}
+
+impl Shelves {
+    /// Page and place for a picture, `None` if it is larger than a page.
+    fn place(&mut self, w: u32, h: u32) -> Option<(u32, u32, u32)> {
+        let (w, h) = (w + GAP, h + GAP);
+        if w + GAP > PAGE || h + GAP > PAGE {
+            return None;
+        }
+        let fits = |s: &&mut Shelf| s.height >= h && s.x + w <= PAGE;
+        // Not a flat picture on a high shelf.
+        let tight = |s: &&mut Shelf| s.height <= h + h / 4 + 4;
+        let best = self.shelves.iter_mut().filter(fits).filter(tight).min_by_key(|s| s.height);
+        if let Some(shelf) = best {
+            let x = shelf.x;
+            shelf.x += w;
+            return Some((shelf.layer, x, shelf.y));
+        }
+        let height = h.div_ceil(8) * 8;
+        if self.pages == 0 || self.bottom + height > PAGE {
+            self.pages += 1;
+            self.bottom = GAP;
+        }
+        let height = height.min(PAGE - self.bottom);
+        let (layer, y) = (self.pages - 1, self.bottom);
+        self.bottom += height;
+        self.shelves.push(Shelf { layer, y, height, x: GAP + w });
+        Some((layer, GAP, y))
+    }
+}
+
+/// Removes empty rows and columns at the edges: many pictures of the original
+/// are mostly empty. Returns the first column and row and the new size.
+fn trim(image: &Image) -> [u32; 4] {
+    let [mut left, mut top, mut right, mut bottom] = [image.width, image.height, 0, 0];
+    let layers = [Some(&image.rgba), image.player.as_ref()];
+    for (i, pixel) in layers.into_iter().flatten().flat_map(|l| l.chunks_exact(4).enumerate()) {
+        if pixel[3] != 0 {
+            let (x, y) = (i as u32 % image.width, i as u32 / image.width);
+            (left, right) = (left.min(x), right.max(x + 1));
+            (top, bottom) = (top.min(y), bottom.max(y + 1));
+        }
+    }
+    if right == 0 { [0; 4] } else { [left, top, right - left, bottom - top] }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Debug)]
+struct Instance {
+    at: [f32; 2],
+    size: [f32; 2],
+    texels: [u16; 4],
+    layer: [u16; 2],
+    tint: [u8; 4],
+    player: [[u8; 4]; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Frame {
+    size: [f32; 2],
+    smooth: u32,
+    srgb: u32,
+}
+
+/// How to draw a picture.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Draw {
+    /// Where its origin is, in pixels of the target.
+    pub at: [f32; 2],
+    /// Pixels of the target per picture pixel.
+    pub scale: f32,
+    pub shadow: bool,
+    pub visible: f32,
+    /// With alpha.
+    pub tint: [u8; 4],
+    /// Bright to dark, see [`crate::scene::Player::shades`].
+    pub player: [[u8; 3]; 4],
+    /// Whatever the caller wants to know when the picture is clicked.
+    pub owner: u32,
+}
+
+pub(crate) struct Sprites {
+    shelves: Shelves,
+    /// By look and picture. `None`: there is no such picture.
+    known: HashMap<(usize, PictureId), Option<u32>>,
+    entries: Vec<Entry>,
+    texture: wgpu::Texture,
+    layout: wgpu::BindGroupLayout,
+    bind: wgpu::BindGroup,
+    sampler: wgpu::Sampler,
+    frame: wgpu::Buffer,
+    pipeline: wgpu::RenderPipeline,
+    srgb: bool,
+    list: Vec<Instance>,
+    /// Entry and owner of each instance.
+    behind: Vec<(u32, u32)>,
+    buffer: wgpu::Buffer,
+}
+
+fn new_texture(device: &wgpu::Device, layers: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("sprite atlas"),
+        size: wgpu::Extent3d { width: PAGE, height: PAGE, depth_or_array_layers: layers },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::COPY_DST
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
+}
+
+fn new_buffer(device: &wgpu::Device, instances: usize) -> wgpu::Buffer {
+    device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("sprites"),
+        size: (instances * size_of::<Instance>()) as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    })
+}
+
+fn new_bind(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    frame: &wgpu::Buffer,
+    texture: &wgpu::Texture,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    let view = texture.create_view(&wgpu::TextureViewDescriptor {
+        dimension: Some(wgpu::TextureViewDimension::D2Array),
+        ..Default::default()
+    });
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("sprites"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+impl Sprites {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> Self {
+        let shader = device.create_shader_module(wgpu::include_wgsl!("sprites.wgsl"));
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty,
+            count: None,
+        };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("sprites"),
+            entries: &[
+                entry(0, wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                }),
+                entry(1, wgpu::BindingType::Texture {
+                    sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                    view_dimension: wgpu::TextureViewDimension::D2Array,
+                    multisampled: false,
+                }),
+                entry(2, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
+            ],
+        });
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("sprites"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let frame = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sprite frame"),
+            size: size_of::<Frame>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let pipelines = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sprites"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sprites"),
+            layout: Some(&pipelines),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("place"),
+                compilation_options: Default::default(),
+                buffers: &[Some(wgpu::VertexBufferLayout {
+                    array_stride: size_of::<Instance>() as u64,
+                    step_mode: wgpu::VertexStepMode::Instance,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x2, 1 => Float32x2, 2 => Uint16x4, 3 => Uint16x2,
+                        4 => Unorm8x4, 5 => Unorm8x4, 6 => Unorm8x4, 7 => Unorm8x4,
+                        8 => Unorm8x4
+                    ],
+                })],
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("paint"),
+                compilation_options: Default::default(),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: Default::default(),
+            multiview_mask: None,
+            cache: None,
+        });
+        // Two layers: with one, OpenGL would make a plain texture of it.
+        let texture = new_texture(device, 2);
+        Self {
+            shelves: Shelves::default(),
+            known: HashMap::new(),
+            entries: Vec::new(),
+            bind: new_bind(device, &layout, &frame, &texture, &sampler),
+            texture,
+            layout,
+            sampler,
+            frame,
+            pipeline,
+            srgb: format.is_srgb(),
+            list: Vec::new(),
+            behind: Vec::new(),
+            buffer: new_buffer(device, 4096),
+        }
+    }
+
+    /// Forgets the pictures of the last frame.
+    pub fn clear(&mut self) {
+        self.list.clear();
+        self.behind.clear();
+    }
+
+    pub fn len(&self) -> usize {
+        self.list.len()
+    }
+
+    /// Number of an entry; loads the picture the first time.
+    pub fn entry(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        look: usize,
+        picture: PictureId,
+        load: impl FnOnce() -> Option<Image>,
+    ) -> Option<u32> {
+        if let Some(&known) = self.known.get(&(look, picture)) {
+            return known;
+        }
+        let entry = load().and_then(|image| self.add(device, queue, &image));
+        let number = entry.map(|e| {
+            self.entries.push(e);
+            self.entries.len() as u32 - 1
+        });
+        self.known.insert((look, picture), number);
+        number
+    }
+
+    fn add(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, image: &Image) -> Option<Entry> {
+        let bytes = image.width as usize * image.height as usize * 4;
+        let layers = [Some(&image.rgba), image.player.as_ref()];
+        if bytes == 0 || layers.iter().flatten().any(|l| l.len() != bytes) {
+            log::warn!("picture of {}x{} with wrong size", image.width, image.height);
+            return None;
+        }
+        let [left, top, w, h] = trim(image);
+        if w == 0 {
+            return None;
+        }
+        let double = if image.player.is_some() { 2 * w + GAP } else { w };
+        let Some((layer, x, y)) = self.shelves.place(double, h) else {
+            log::warn!("picture of {w}x{h} is too large");
+            return None;
+        };
+        if layer >= device.limits().max_texture_array_layers {
+            log::warn!("no room for more pictures");
+            return None;
+        }
+        let have = self.texture.depth_or_array_layers();
+        if layer >= have {
+            self.grow(device, queue, have * 2);
+        }
+        let mut mask = vec![0u8; (w as usize * h as usize).div_ceil(8)];
+        for (i, pixels) in layers.into_iter().flatten().enumerate() {
+            let mut data = Vec::with_capacity(w as usize * h as usize * 4);
+            for row in top..top + h {
+                let start = (row * image.width + left) as usize * 4;
+                for p in pixels[start..start + w as usize * 4].chunks_exact(4) {
+                    if p[3] > 0 {
+                        let i = data.len() / 4;
+                        mask[i / 8] |= 1 << (i % 8);
+                    }
+                    let a = p[3] as u32;
+                    let by = |c: u8| ((c as u32 * a + 127) / 255) as u8;
+                    data.extend([by(p[0]), by(p[1]), by(p[2]), p[3]]);
+                }
+            }
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.texture,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: x + i as u32 * (w + GAP), y, z: layer },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: None,
+                },
+                wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            );
+        }
+        Some(Entry {
+            layer: layer as u16,
+            texels: [x, y, w, h].map(|v| v as u16),
+            offset: [
+                (left as i32 - image.origin[0]) as f32,
+                (top as i32 - image.origin[1]) as f32,
+            ],
+            player: image.player.is_some(),
+            mask,
+        })
+    }
+
+    /// A larger texture with the same pictures.
+    fn grow(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, layers: u32) {
+        let larger = new_texture(device, layers.min(device.limits().max_texture_array_layers));
+        let mut encoder = device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_texture(
+            self.texture.as_image_copy(),
+            larger.as_image_copy(),
+            self.texture.size(),
+        );
+        queue.submit([encoder.finish()]);
+        self.bind = new_bind(device, &self.layout, &self.frame, &larger, &self.sampler);
+        self.texture = larger;
+    }
+
+    pub fn push(&mut self, entry: u32, draw: &Draw) {
+        let Some(e) = self.entries.get(entry as usize) else { return };
+        let mut texels = e.texels;
+        // Rows from the lower edge up.
+        let hidden = (texels[3] as f32 * (1.0 - draw.visible)).round() as u16;
+        let hidden = hidden.min(texels[3]);
+        if hidden == texels[3] {
+            return;
+        }
+        texels[1] += hidden;
+        texels[3] -= hidden;
+        let top = e.offset[1] + hidden as f32;
+        let mut flags = 0;
+        if draw.shadow {
+            flags |= SHADOW;
+        }
+        if e.player {
+            flags |= PLAYER;
+        }
+        self.list.push(Instance {
+            at: [draw.at[0] + e.offset[0] * draw.scale, draw.at[1] + top * draw.scale],
+            size: [texels[2] as f32 * draw.scale, texels[3] as f32 * draw.scale],
+            texels,
+            layer: [e.layer, flags],
+            tint: draw.tint,
+            player: draw.player.map(|[r, g, b]| [r, g, b, 255]),
+        });
+        self.behind.push((entry, draw.owner));
+    }
+
+    /// The owner of the uppermost picture with a pixel at this place of the
+    /// target. Shadows do not count.
+    pub fn hit(&self, at: [f32; 2]) -> Option<u32> {
+        let found = self.list.iter().zip(&self.behind).rev().find(|(i, (entry, _))| {
+            let (x, y) = (at[0] - i.at[0], at[1] - i.at[1]);
+            if i.layer[1] & SHADOW != 0 || x < 0.0 || y < 0.0 || x >= i.size[0] || y >= i.size[1] {
+                return false;
+            }
+            let e = &self.entries[*entry as usize];
+            let column = x / i.size[0] * i.texels[2] as f32;
+            let row = y / i.size[1] * i.texels[3] as f32;
+            let hidden = (i.texels[1] - e.texels[1]) as usize;
+            e.solid(column as usize, row as usize + hidden)
+        });
+        found.map(|(_, &(_, owner))| owner)
+    }
+
+    /// Before the render pass: sends the list.
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        size: (u32, u32),
+        smooth: bool,
+    ) {
+        let frame = Frame {
+            size: [size.0 as f32, size.1 as f32],
+            smooth: smooth as u32,
+            srgb: self.srgb as u32,
+        };
+        queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
+        let data: &[u8] = bytemuck::cast_slice(&self.list);
+        if data.len() as u64 > self.buffer.size() {
+            self.buffer = new_buffer(device, self.list.len().next_power_of_two());
+        }
+        queue.write_buffer(&self.buffer, 0, data);
+    }
+
+    pub fn draw(&self, pass: &mut wgpu::RenderPass) {
+        if self.list.is_empty() {
+            return;
+        }
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.bind, &[]);
+        pass.set_vertex_buffer(0, self.buffer.slice(..));
+        pass.draw(0..4, 0..self.list.len() as u32);
+    }
+
+    /// Bytes on the graphics card, for statistics.
+    pub fn memory(&self) -> u64 {
+        self.texture.depth_or_array_layers() as u64 * (PAGE * PAGE * 4) as u64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shelves_do_not_overlap() {
+        let mut shelves = Shelves::default();
+        let mut placed: Vec<[u32; 5]> = Vec::new();
+        for i in 0..3000u32 {
+            let (w, h) = (1 + i * 37 % 190, 1 + i * 53 % 170);
+            let (layer, x, y) = shelves.place(w, h).unwrap();
+            assert!(x >= GAP && y >= GAP && x + w + GAP <= PAGE && y + h + GAP <= PAGE);
+            placed.push([layer, x, y, w, h]);
+        }
+        for (i, a) in placed.iter().enumerate() {
+            for b in &placed[..i] {
+                let apart = a[0] != b[0]
+                    || a[1] >= b[1] + b[3] + GAP
+                    || b[1] >= a[1] + a[3] + GAP
+                    || a[2] >= b[2] + b[4] + GAP
+                    || b[2] >= a[2] + a[4] + GAP;
+                assert!(apart, "{a:?} {b:?}");
+            }
+        }
+        let used: u32 = placed.iter().map(|p| p[3] * p[4]).sum();
+        assert!(used as f32 > 0.6 * (shelves.pages * PAGE * PAGE) as f32);
+        assert!(shelves.place(PAGE, 5).is_none());
+    }
+
+    #[test]
+    fn empty_borders_go() {
+        let mut rgba = vec![0; 5 * 4 * 4];
+        rgba[(2 * 5 + 3) * 4 + 3] = 9;
+        let mut image = Image { width: 5, height: 4, origin: [0, 0], rgba, player: None };
+        assert_eq!(trim(&image), [3, 2, 1, 1]);
+        let mut layer = vec![0; 5 * 4 * 4];
+        layer[3] = 255;
+        image.player = Some(layer);
+        assert_eq!(trim(&image), [0, 0, 4, 3]);
+        image.player = None;
+        image.rgba.fill(0);
+        assert_eq!(trim(&image), [0; 4]);
+    }
+}

@@ -1,0 +1,15 @@
+[package]
+name = "wusel-view-s3"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Draws a Settlers III match: ground, buildings, settlers, fog, marks and minimap"
+
+[dependencies]
+anyhow.workspace = true
+bytemuck = { version = "1.25.2", features = ["derive"] }
+log.workspace = true
+png.workspace = true
+wgpu = "30.0.1"
+wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
+wusel-gpu = { path = "../wusel-gpu" }

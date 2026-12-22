@@ -1,0 +1,503 @@
+// Copyright (C) 2005 - 2021 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! Draws the land: terrain with its light, the transitions between terrains,
+//! moving water and lava, roads, and the fog over all of that.
+//!
+//! The shader builds the triangles from a small texture with one entry per
+//! node, so scrolling beyond the edges costs nothing, a changed node is a few
+//! bytes, and only visible nodes are drawn.
+
+use crate::look::{Area, Ground, GroundPixels, Mapping};
+use crate::scene::{Land, RoadKind, neighbour};
+use crate::view::Window;
+use bytemuck::{Pod, Zeroable};
+use wusel_formats_s2::bob::Direction;
+use wusel_formats_s2::terrain::{Kind, TRIANGLE_HEIGHT, TRIANGLE_WIDTH};
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+struct Frame {
+    center: [f32; 2],
+    scale: [f32; 2],
+    first: [i32; 2],
+    columns: i32,
+    step: i32,
+    map: [i32; 2],
+    zoom: f32,
+    smooth: u32,
+    srgb: u32,
+    indexed: u32,
+    road_scale: f32,
+    pad: f32,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable, Default)]
+struct Terrain {
+    /// Corners of the upright and the upside-down triangle: tip, left, right.
+    corners: [[f32; 2]; 6],
+    edge: [f32; 4],
+    area: [f32; 4],
+    priority: f32,
+    has_edge: f32,
+    repeat: [f32; 2],
+}
+
+/// Terrain numbers that fit into a map file.
+const TERRAINS: usize = 64;
+
+pub(crate) struct GroundRenderer {
+    ground: Ground,
+    land: wgpu::RenderPipeline,
+    edge: wgpu::RenderPipeline,
+    road: wgpu::RenderPipeline,
+    layout: wgpu::BindGroupLayout,
+    frame: wgpu::Buffer,
+    tables: wgpu::Buffer,
+    /// Texture, colours, light table, palettes.
+    pictures: [wgpu::TextureView; 4],
+    steps: u32,
+    /// 0: colours, 1: palette numbers and light table, 2: without the table.
+    indexed: u32,
+    srgb: bool,
+    nodes: Option<Nodes>,
+}
+
+/// The land as it is on the graphics card.
+struct Nodes {
+    width: u16,
+    height: u16,
+    data: Vec<[u8; 8]>,
+    texture: wgpu::Texture,
+    bind: wgpu::BindGroup,
+}
+
+/// What the shader needs to know of a node.
+fn node_data(land: &Land, x: u16, y: u16) -> [u8; 8] {
+    let i = land.index(x, y);
+    let [t1, t2] = land.terrains[i];
+    let roads = land.roads[i];
+    let mut code = 0;
+    if roads != [None; 3] {
+        let mountain = |terrain: u8| {
+            land.landscape.terrain(terrain).is_some_and(|t| t.kind == Kind::Mountain)
+        };
+        let of = |dir| {
+            let (nx, ny) = neighbour(x as i32, y as i32, dir);
+            let (nx, ny) = land.wrap(nx, ny);
+            land.terrains[land.index(nx, ny)]
+        };
+        // The terrains on both sides of each road.
+        let sides = [
+            [of(Direction::NorthEast)[0], t2],
+            [t2, t1],
+            [t1, of(Direction::West)[1]],
+        ];
+        for dir in (0..3).rev() {
+            let texture = match roads[dir] {
+                None => 0,
+                Some(RoadKind::Boat) => 3,
+                Some(_) if sides[dir].into_iter().any(mountain) => 4,
+                Some(kind) => kind as u8,
+            };
+            code = code * 5 + texture;
+        }
+    }
+    [land.heights[i], land.light[i].min(128), land.fog[i] as u8, code, t1 & 63, t2 & 63, 0, 0]
+}
+
+fn rect(a: Area) -> [f32; 4] {
+    [a.x, a.y, a.width, a.height]
+}
+
+/// How often a texture of this size fits around the map, as texture pixels per
+/// land pixel.
+fn repetition(size: f32, scale: f32, map: f32) -> f32 {
+    (map / (size * scale).max(1.0)).round().max(1.0) * size / map
+}
+
+impl GroundRenderer {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        format: wgpu::TextureFormat,
+        ground: Ground,
+    ) -> anyhow::Result<Self> {
+        let limit = device.limits().max_texture_dimension_2d;
+        let (w, h) = (ground.width, ground.height);
+        anyhow::ensure!(w > 0 && h > 0 && w <= limit && h <= limit, "ground picture of {w}x{h}");
+        let count = w as usize * h as usize;
+        let texture = |label, (w, h, layers): (u32, u32, u32), format, data: &[u8]| {
+            let size = wgpu::Extent3d { width: w, height: h, depth_or_array_layers: layers };
+            let texture = device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size,
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+                view_formats: &[],
+            });
+            queue.write_texture(
+                texture.as_image_copy(),
+                data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(data.len() as u32 / h / layers),
+                    rows_per_image: Some(h),
+                },
+                size,
+            );
+            texture
+        };
+        let view = |t: wgpu::Texture, layers: bool| {
+            t.create_view(&wgpu::TextureViewDescriptor {
+                dimension: Some(match layers {
+                    true => wgpu::TextureViewDimension::D2Array,
+                    false => wgpu::TextureViewDimension::D2,
+                }),
+                ..Default::default()
+            })
+        };
+        let index = wgpu::TextureFormat::R8Uint;
+        // Without sRGB conversion: light and fog work on the stored values, as
+        // in the original.
+        let color = wgpu::TextureFormat::Rgba8Unorm;
+        let (steps, indexed, pictures) = match &ground.pixels {
+            GroundPixels::Indexed { pixels, palettes, shades } => {
+                anyhow::ensure!(pixels.len() == count, "ground picture of wrong size");
+                anyhow::ensure!(!palettes.is_empty(), "ground picture without palette");
+                let kind = 2 - shades.is_some() as u32;
+                let shades = shades.clone().unwrap_or_else(|| vec![0; 0x10000]);
+                anyhow::ensure!(shades.len() == 0x10000, "light table of wrong size");
+                let colors: Vec<u8> =
+                    palettes.iter().flatten().flat_map(|c| [c[0], c[1], c[2], 255]).collect();
+                let steps = palettes.len() as u32;
+                (steps, kind, [
+                    view(texture("ground", (w, h, 1), index, pixels), false),
+                    view(texture("ground colours", (1, 1, 1), color, &[0; 4]), true),
+                    view(texture("light", (256, 256, 1), index, &shades), false),
+                    view(texture("palettes", (256, steps, 1), color, &colors), false),
+                ])
+            }
+            GroundPixels::Rgba(layers) => {
+                anyhow::ensure!(!layers.is_empty(), "ground without pictures");
+                anyhow::ensure!(
+                    layers.iter().all(|l| l.len() == count * 4),
+                    "ground picture of wrong size"
+                );
+                let steps = layers.len() as u32;
+                (steps, 0, [
+                    view(texture("ground", (1, 1, 1), index, &[0]), false),
+                    view(texture("ground colours", (w, h, steps), color, &layers.concat()), true),
+                    view(texture("light", (1, 1, 1), index, &[0]), false),
+                    view(texture("palettes", (1, 1, 1), color, &[0; 4]), false),
+                ])
+            }
+        };
+
+        let shader = device.create_shader_module(wgpu::include_wgsl!("ground.wgsl"));
+        let entry = |binding, ty| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+            ty,
+            count: None,
+        };
+        let uniform = wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Uniform,
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        };
+        let picture = |sample_type, view_dimension| wgpu::BindingType::Texture {
+            sample_type,
+            view_dimension,
+            multisampled: false,
+        };
+        let (numbers, flat) = (wgpu::TextureSampleType::Uint, wgpu::TextureViewDimension::D2);
+        let floats = wgpu::TextureSampleType::Float { filterable: false };
+        let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("ground"),
+            entries: &[
+                entry(0, uniform),
+                entry(1, uniform),
+                entry(2, picture(numbers, flat)),
+                entry(3, picture(numbers, flat)),
+                entry(4, picture(floats, wgpu::TextureViewDimension::D2Array)),
+                entry(5, picture(numbers, flat)),
+                entry(6, picture(floats, flat)),
+            ],
+        });
+        let pipelines = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("ground"),
+            bind_group_layouts: &[Some(&layout)],
+            immediate_size: 0,
+        });
+        let pipeline = |name| {
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(name),
+                layout: Some(&pipelines),
+                vertex: wgpu::VertexState {
+                    module: &shader,
+                    entry_point: Some(name),
+                    compilation_options: Default::default(),
+                    buffers: &[],
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &shader,
+                    entry_point: Some("paint"),
+                    compilation_options: Default::default(),
+                    targets: &[Some(wgpu::ColorTargetState {
+                        format,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::ALL,
+                    })],
+                }),
+                primitive: Default::default(),
+                depth_stencil: None,
+                multisample: Default::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        };
+        let buffer = |label, size: usize| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: size as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
+        };
+        Ok(Self {
+            land: pipeline("land"),
+            edge: pipeline("edge"),
+            road: pipeline("road"),
+            layout,
+            frame: buffer("ground frame", size_of::<Frame>()),
+            tables: buffer("ground tables", TERRAINS * size_of::<Terrain>() + 64),
+            pictures,
+            steps,
+            indexed,
+            srgb: format.is_srgb(),
+            nodes: None,
+            ground,
+        })
+    }
+
+    pub fn ground(&self) -> &Ground {
+        &self.ground
+    }
+
+    /// Sends what changed since the last call. Returns the number of rows sent.
+    fn update(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, land: &Land) -> usize {
+        let (width, height) = (land.width, land.height);
+        let known = |n: &Nodes| (n.width, n.height) == (width, height);
+        if !self.nodes.as_ref().is_some_and(known) {
+            self.nodes = Some(self.new_map(device, queue, land));
+        }
+        let Some(nodes) = &mut self.nodes else { return 0 };
+        let mut sent = 0;
+        for y in 0..height {
+            let start = y as usize * width as usize;
+            let mut first = None;
+            let mut last = 0;
+            for x in 0..width {
+                let data = node_data(land, x, y);
+                let old = &mut nodes.data[start + x as usize];
+                if *old != data {
+                    *old = data;
+                    first.get_or_insert(x);
+                    last = x;
+                }
+            }
+            let Some(first) = first else { continue };
+            sent += 1;
+            let row = &nodes.data[start + first as usize..=start + last as usize];
+            let mut to = nodes.texture.as_image_copy();
+            to.origin = wgpu::Origin3d { x: first as u32 * 2, y: y as u32, z: 0 };
+            queue.write_texture(
+                to,
+                bytemuck::cast_slice(row),
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row.len() as u32 * 8),
+                    rows_per_image: None,
+                },
+                wgpu::Extent3d {
+                    width: row.len() as u32 * 2,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        sent
+    }
+
+    fn new_map(&self, device: &wgpu::Device, queue: &wgpu::Queue, land: &Land) -> Nodes {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("land"),
+            size: wgpu::Extent3d {
+                width: land.width as u32 * 2,
+                height: land.height as u32,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Uint,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let nodes_view = texture.create_view(&Default::default());
+        let [indexes, colors, shades, palettes] = &self.pictures;
+        let views = [&nodes_view, indexes, colors, shades, palettes];
+        let mut entries = vec![
+            wgpu::BindGroupEntry { binding: 0, resource: self.frame.as_entire_binding() },
+            wgpu::BindGroupEntry { binding: 1, resource: self.tables.as_entire_binding() },
+        ];
+        entries.extend(views.into_iter().enumerate().map(|(i, view)| wgpu::BindGroupEntry {
+            binding: i as u32 + 2,
+            resource: wgpu::BindingResource::TextureView(view),
+        }));
+        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ground"),
+            layout: &self.layout,
+            entries: &entries,
+        });
+        queue.write_buffer(&self.tables, 0, &self.table_data(land));
+        Nodes {
+            width: land.width,
+            height: land.height,
+            // Not what any node can be, so that all are sent.
+            data: vec![[255; 8]; land.width as usize * land.height as usize],
+            texture,
+            bind,
+        }
+    }
+
+    fn table_data(&self, land: &Land) -> Vec<u8> {
+        let size = land.size();
+        let one = |t: &crate::look::GroundTexture| {
+            let mut out = Terrain {
+                priority: t.edge_priority as f32,
+                has_edge: t.edge.is_some() as u8 as f32,
+                edge: t.edge.map_or([0.0; 4], rect),
+                ..Default::default()
+            };
+            match t.mapping {
+                Mapping::Triangles { upright, upside_down } => {
+                    out.corners[..3].copy_from_slice(&upright);
+                    out.corners[3..].copy_from_slice(&upside_down);
+                    let of = |i: usize, f: fn(f32, f32) -> f32| {
+                        out.corners.iter().map(|c| c[i]).reduce(f).unwrap_or(0.0)
+                    };
+                    let (x, y) = (of(0, f32::min), of(1, f32::min));
+                    out.area = [x, y, of(0, f32::max) - x, of(1, f32::max) - y];
+                }
+                Mapping::Repeat { area, scale } => {
+                    out.area = rect(area);
+                    out.repeat = [
+                        repetition(area.width, scale, size[0]),
+                        repetition(area.height, scale, size[1]),
+                    ];
+                }
+            }
+            out
+        };
+        // Unknown terrains look like the first one.
+        let first = self.ground.terrains.first().map(one).unwrap_or_default();
+        let mut terrains = [first; TERRAINS];
+        for t in &self.ground.terrains {
+            terrains[t.terrain as usize % TERRAINS] = one(t);
+        }
+        let mut data = bytemuck::cast_slice(&terrains).to_vec();
+        data.extend(bytemuck::cast_slice::<_, u8>(&self.ground.roads.map(rect)));
+        data
+    }
+
+    /// Before the render pass. `center` in land pixels.
+    #[allow(clippy::too_many_arguments)]
+    pub fn prepare(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        land: &Land,
+        window: &Window,
+        (center, zoom, size): ([f32; 2], f32, (u32, u32)),
+        smooth: bool,
+        time: u32,
+    ) {
+        self.update(device, queue, land);
+        let length = self.ground.length.max(1);
+        let step = (time % length) as u64 * self.steps as u64 / length as u64;
+        let frame = Frame {
+            center,
+            scale: [2.0 * zoom / size.0 as f32, -2.0 * zoom / size.1 as f32],
+            first: [window.x, window.y],
+            columns: window.columns.max(1) as i32,
+            step: step as i32,
+            map: [land.width as i32, land.height as i32],
+            zoom,
+            smooth: smooth as u32,
+            srgb: self.srgb as u32,
+            indexed: self.indexed,
+            road_scale: self.ground.road_width / 6.0,
+            pad: 0.0,
+        };
+        queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
+    }
+
+    pub fn draw(&self, pass: &mut wgpu::RenderPass, window: &Window) {
+        let Some(nodes) = &self.nodes else { return };
+        pass.set_bind_group(0, &nodes.bind, &[]);
+        let instances = window.columns * window.rows;
+        // All seams over all terrains, all roads over all seams.
+        for (pipeline, vertices) in [(&self.land, 6), (&self.edge, 9), (&self.road, 18)] {
+            pass.set_pipeline(pipeline);
+            pass.draw(0..vertices, 0..instances);
+        }
+    }
+}
+
+const _: () = assert!(TRIANGLE_WIDTH == 56 && TRIANGLE_HEIGHT == 28, "ground.wgsl has them too");
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wusel_formats_s2::terrain::Landscape;
+
+    #[test]
+    fn roads_in_mountains() {
+        let id = |kind| {
+            let all = Landscape::Greenland.terrains();
+            all.iter().find(|t| t.kind == kind).unwrap().id
+        };
+        let (land_id, mountain) = (id(Kind::Land), id(Kind::Mountain));
+        let mut land = Land::new(Landscape::Greenland, 8, 8, land_id);
+        let i = land.index(3, 3);
+        land.roads[i] = [Some(RoadKind::Normal), Some(RoadKind::Upgraded), Some(RoadKind::Boat)];
+        let codes = |land: &Land| {
+            let c = node_data(land, 3, 3)[3];
+            [c % 5, c / 5 % 5, c / 25]
+        };
+        assert_eq!(codes(&land), [1, 2, 3]);
+        land.terrains[i][0] = mountain;
+        assert_eq!(codes(&land), [1, 4, 3]);
+        land.terrains[i] = [land_id, mountain];
+        assert_eq!(codes(&land), [4, 4, 3]);
+    }
+
+    #[test]
+    fn repeated_textures_fit_the_map() {
+        for (size, scale) in [(256.0, 1.0), (256.0, 0.5), (100.0, 0.7), (9999.0, 1.0)] {
+            let map = 64.0 * 56.0;
+            let rounds = repetition(size, scale, map) * map / size;
+            assert!((rounds - rounds.round()).abs() < 1e-3 && rounds >= 1.0);
+        }
+        assert_eq!(repetition(256.0, 0.5, 3584.0), 2.0);
+    }
+}

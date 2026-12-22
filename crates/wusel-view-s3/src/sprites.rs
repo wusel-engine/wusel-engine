@@ -1,0 +1,400 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Pictures on the graphics card and the list of what is drawn in one frame.
+//!
+//! There is no depth buffer: everything is sorted from the back to the front
+//! and drawn in that order, like the original did.
+
+use crate::{
+    look::{Look, Looks, Part, Parts, PictureId},
+    pixels::{half, spread_colors, to_linear},
+};
+use std::collections::HashMap;
+use wusel_gpu::sprite::{Atlas, Batch, SpriteRef};
+
+/// Shadows are drawn as if they stood so many rows farther away: they darken
+/// the ground and what is far behind, but not the neighbours.
+const SHADOW_ROWS: f32 = 20.0;
+/// Pictures may be halved this often for a view from far away.
+const MAX_LEVEL: u8 = 3;
+/// Pictures larger than this are not from a sensible look.
+const MAX_SIDE: u32 = 4095;
+/// The upper edge of growing walls has ten pointed teeth, this high; each is
+/// made of four strips.
+const TOOTH_HEIGHT: f32 = 0.1;
+const TOOTH: [f32; 4] = [0.25, 0.75, 0.75, 0.25];
+const STRIPS: usize = 10 * TOOTH.len();
+
+/// Coarse drawing order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Layer {
+    /// On the ground, below everything that stands.
+    Flat,
+    /// Sorted by rows.
+    Standing,
+    /// Marks above everything.
+    Top,
+}
+
+/// Where and how the parts of a thing are drawn.
+#[derive(Debug, Clone, Copy)]
+pub struct Spot {
+    /// The thing's point in land pixels.
+    pub at: [f32; 2],
+    /// Its row on the map; may lie between two.
+    pub row: f32,
+    pub layer: Layer,
+    pub player: [u8; 3],
+    /// 0 to 1, from the fog.
+    pub light: f32,
+}
+
+/// An uploaded picture.
+struct Picture {
+    sprite: SpriteRef,
+    player: Option<SpriteRef>,
+    /// Which pixels are opaque, for picking.
+    mask: Mask,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Mask {
+    width: u32,
+    bits: Vec<u64>,
+}
+
+impl Mask {
+    fn new(width: u32, rgba: &[u8], player: Option<&[u8]>) -> Self {
+        let mut bits = vec![0; (rgba.len() / 4).div_ceil(64)];
+        for layer in [Some(rgba), player].into_iter().flatten() {
+            for (i, p) in layer.chunks_exact(4).enumerate() {
+                bits[i / 64] |= ((p[3] > 127) as u64) << (i % 64);
+            }
+        }
+        Self { width, bits }
+    }
+
+    fn get(&self, x: i32, y: i32) -> bool {
+        if x < 0 || y < 0 || x >= self.width as i32 {
+            return false;
+        }
+        let i = y as usize * self.width as usize + x as usize;
+        self.bits.get(i / 64).is_some_and(|b| b >> (i % 64) & 1 == 1)
+    }
+}
+
+/// The number of a look, one of its pictures, and how often it was halved.
+type Key = (u8, PictureId, u8);
+
+struct Item {
+    order: u64,
+    sprite: SpriteRef,
+    at: [f32; 2],
+    scale: f32,
+    tint: [u8; 4],
+}
+
+/// A picture that can be hit with the pointer.
+struct Hit<T> {
+    what: T,
+    order: u64,
+    picture: Key,
+    at: [f32; 2],
+    scale: f32,
+}
+
+/// All pictures seen so far and the sprites of the current frame. `T` tells
+/// things apart for picking.
+pub struct Sprites<T> {
+    atlas: Atlas,
+    pictures: HashMap<Key, Option<Picture>>,
+    items: Vec<Item>,
+    hits: Vec<Hit<T>>,
+    /// Left, top, right, bottom in land pixels.
+    area: [f32; 4],
+    zoom: f32,
+    white: Option<SpriteRef>,
+}
+
+impl<T: Copy> Sprites<T> {
+    pub fn new(device: &wgpu::Device) -> Self {
+        Self {
+            atlas: Atlas::new(device),
+            pictures: HashMap::new(),
+            items: Vec::new(),
+            hits: Vec::new(),
+            area: [0.0; 4],
+            zoom: 1.0,
+            white: None,
+        }
+    }
+
+    pub fn atlas(&self) -> &Atlas {
+        &self.atlas
+    }
+
+    /// Starts a frame.
+    pub fn begin(&mut self, area: [f32; 4], zoom: f32) {
+        self.items.clear();
+        self.hits.clear();
+        self.area = area;
+        self.zoom = zoom;
+    }
+
+    /// Sprites in this frame and pictures on the graphics card.
+    pub fn count(&self) -> (usize, usize) {
+        (self.items.len(), self.pictures.values().flatten().count())
+    }
+
+    /// Adds the parts of a thing. `hit`: what picking gives back for it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        looks: &Looks,
+        look: usize,
+        parts: &Parts,
+        spot: &Spot,
+        hit: Option<T>,
+    ) {
+        for part in &parts.list {
+            if part.visible <= 0.0 || part.alpha <= 0.0 || part.scale <= 0.0 {
+                continue;
+            }
+            // a picture drawn much smaller than it is: take a smaller version
+            let level = (-(self.zoom * part.scale).log2()).floor().clamp(0.0, MAX_LEVEL as f32);
+            let key = (look as u8, part.picture, level as u8);
+            if !self.pictures.contains_key(&key) {
+                let picture = self.upload(device, queue, looks.get(look), part, key.2);
+                self.pictures.insert(key, picture);
+            }
+            let Some(Some(picture)) = self.pictures.get(&key) else { continue };
+            let scale = part.scale * (1 << key.2) as f32;
+            let at = self.on_pixel([spot.at[0] + part.at[0], spot.at[1] + part.at[1]]);
+            if !self.shows(&picture.sprite, at, scale) {
+                continue;
+            }
+            let order = order(part, spot, self.items.len());
+            let light = |c: u8, player: u8| {
+                let k = to_linear(spot.light.clamp(0.0, 1.0));
+                let c = to_linear(c as f32 / 255.0) * to_linear(player as f32 / 255.0);
+                (c * k * 255.0).round() as u8
+            };
+            let alpha = (part.alpha * 255.0).round() as u8;
+            let [r, g, b] = part.tint.map(|c| light(c, 255));
+            let own = (picture.sprite, [r, g, b, alpha]);
+            let player = picture.player.filter(|_| !part.shadow).map(|sprite| {
+                let color = part.player_color.unwrap_or(spot.player);
+                let [r, g, b] = [0, 1, 2].map(|i| light(part.tint[i], color[i]));
+                (sprite, [r, g, b, alpha])
+            });
+            for (sprite, tint) in [Some(own), player].into_iter().flatten() {
+                if part.visible >= 1.0 {
+                    self.items.push(Item { order, sprite, at, scale, tint });
+                } else {
+                    for sprite in growing(&sprite, part.visible).into_iter().flatten() {
+                        self.items.push(Item { order, sprite, at, scale, tint });
+                    }
+                }
+            }
+            if let Some(what) = hit.filter(|_| !part.shadow) {
+                self.hits.push(Hit { what, order, picture: key, at, scale });
+            }
+        }
+    }
+
+    /// Whole pixels of the screen: smooth movement, but no blurred or doubled
+    /// lines.
+    fn on_pixel(&self, at: [f32; 2]) -> [f32; 2] {
+        at.map(|v| (v * self.zoom).round() / self.zoom)
+    }
+
+    fn shows(&self, sprite: &SpriteRef, at: [f32; 2], scale: f32) -> bool {
+        let start = [0, 1].map(|i| at[i] + sprite.offset[i] * scale);
+        let end = [0, 1].map(|i| start[i] + sprite.size[i] * scale);
+        start[0] < self.area[2]
+            && end[0] > self.area[0]
+            && start[1] < self.area[3]
+            && end[1] > self.area[1]
+    }
+
+    fn upload(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        look: &dyn Look,
+        part: &Part,
+        level: u8,
+    ) -> Option<Picture> {
+        let mut image = look.image(part.picture)?;
+        let (mut w, mut h) = (image.width, image.height);
+        let bytes = w as usize * h as usize * 4;
+        let fits = |rgba: &Vec<u8>| rgba.len() == bytes;
+        if w == 0 || h == 0 || w > MAX_SIDE || h > MAX_SIDE || !fits(&image.rgba) {
+            return None;
+        }
+        image.player = image.player.filter(fits);
+        if part.shadow {
+            // the original mixes colours as they are on the screen, the
+            // graphics card mixes light
+            for pixel in image.rgba.chunks_exact_mut(4) {
+                let rest = to_linear(1.0 - pixel[3] as f32 / 255.0);
+                pixel.copy_from_slice(&[0, 0, 0, ((1.0 - rest) * 255.0).round() as u8]);
+            }
+        }
+        let size = (1u32 << level) as f32;
+        for _ in 0..level {
+            let (before, player) = ((w, h), image.player.take());
+            (image.rgba, w, h) = half(&image.rgba, before.0, before.1);
+            image.player = player.map(|p| half(&p, before.0, before.1).0);
+        }
+        let offset = image.origin.map(|o| -o as f32 / size);
+        let mask = Mask::new(w, &image.rgba, image.player.as_deref());
+        spread_colors(&mut image.rgba, w as usize, 2);
+        let sprite = self.atlas.add(device, queue, w, h, &image.rgba, offset);
+        let player = image.player.filter(|p| p.chunks_exact(4).any(|p| p[3] > 0)).map(|mut p| {
+            spread_colors(&mut p, w as usize, 2);
+            self.atlas.add(device, queue, w, h, &p, offset)
+        });
+        Some(Picture { sprite, player, mask })
+    }
+
+    /// A rectangle in one colour, given as left, top, width, height.
+    pub fn rectangle(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        [x, y, w, h]: [f32; 4],
+        color: [u8; 4],
+    ) {
+        let white = *self.white.get_or_insert_with(|| {
+            let mut sprite = self.atlas.add(device, queue, 4, 4, &[255; 64], [0.0; 2]);
+            // only the middle, so that no neighbour shines in
+            let step = (sprite.uv[2] - sprite.uv[0]) / 4.0;
+            let [u, v, ..] = sprite.uv;
+            sprite.uv = [u + step, v + step, u + step * 3.0, v + step * 3.0];
+            sprite
+        });
+        let sprite = SpriteRef { size: [w, h], ..white };
+        let light = |c: u8| (to_linear(c as f32 / 255.0) * 255.0).round() as u8;
+        let tint = [light(color[0]), light(color[1]), light(color[2]), color[3]];
+        self.items.push(Item { order: u64::MAX, sprite, at: [x, y], scale: 1.0, tint });
+    }
+
+    /// Sorts everything and fills the batch.
+    pub fn finish(&mut self, batch: &mut Batch) {
+        batch.clear();
+        self.items.sort_by_key(|item| item.order);
+        for item in &self.items {
+            batch.push_scaled(&item.sprite, item.at, item.scale, item.tint);
+        }
+    }
+
+    /// The frontmost thing with an opaque pixel at a place, among those that
+    /// `wanted` accepts. `near`: also accept a miss by this many land pixels.
+    pub fn hit(&self, at: [f32; 2], near: f32, wanted: impl Fn(&T) -> bool) -> Option<T> {
+        let mut best: Option<(u64, T)> = None;
+        for hit in self.hits.iter().filter(|h| wanted(&h.what)) {
+            if best.as_ref().is_some_and(|b| b.0 > hit.order) {
+                continue;
+            }
+            let Some(Some(picture)) = self.pictures.get(&hit.picture) else { continue };
+            let opaque = |dx: f32, dy: f32| {
+                let x = (at[0] + dx - hit.at[0]) / hit.scale - picture.sprite.offset[0];
+                let y = (at[1] + dy - hit.at[1]) / hit.scale - picture.sprite.offset[1];
+                picture.mask.get(x.floor() as i32, y.floor() as i32)
+            };
+            let around = [(0.0, 0.0), (near, 0.0), (-near, 0.0), (0.0, near), (0.0, -near)];
+            if around.into_iter().any(|(dx, dy)| opaque(dx, dy)) {
+                best = Some((hit.order, hit.what));
+            }
+        }
+        best.map(|b| b.1)
+    }
+}
+
+/// Sort key: layer, row, order of submission.
+fn order(part: &Part, spot: &Spot, number: usize) -> u64 {
+    let layer = if part.flat { Layer::Flat } else { spot.layer };
+    let shadow = if part.shadow && layer == Layer::Standing { SHADOW_ROWS } else { 0.0 };
+    // sixteenths of rows; the map has far fewer than 65536 rows
+    let row = ((spot.row + part.row - shadow + 1024.0) * 16.0).clamp(0.0, 0xff_ffff as f32);
+    (layer as u64) << 60 | (row as u64) << 32 | number as u64
+}
+
+/// Cuts a growing picture: whole up to a line, then teeth.
+fn growing(sprite: &SpriteRef, visible: f32) -> [Option<SpriteRef>; STRIPS + 1] {
+    let line = 1.0 - visible.clamp(0.0, 1.0);
+    let top = (line - TOOTH_HEIGHT).max(0.0);
+    let cut = |x0: f32, y0: f32, x1: f32, y1: f32| {
+        // whole pixels: the walls must not swim while they grow
+        let px = |v: f32, i: usize| (v * sprite.size[i]).round();
+        let (x0, x1, y0, y1) = (px(x0, 0), px(x1, 0), px(y0, 1), px(y1, 1));
+        let u = |x: f32| sprite.uv[0] + (sprite.uv[2] - sprite.uv[0]) * x / sprite.size[0];
+        let v = |y: f32| sprite.uv[1] + (sprite.uv[3] - sprite.uv[1]) * y / sprite.size[1];
+        (x1 > x0 && y1 > y0).then(|| SpriteRef {
+            page: sprite.page,
+            uv: [u(x0), v(y0), u(x1), v(y1)],
+            size: [x1 - x0, y1 - y0],
+            offset: [sprite.offset[0] + x0, sprite.offset[1] + y0],
+        })
+    };
+    std::array::from_fn(|i| {
+        if i == STRIPS {
+            return cut(0.0, line, 1.0, 1.0);
+        }
+        let n = STRIPS as f32;
+        let top = line - (line - top) * TOOTH[i % TOOTH.len()];
+        cut(i as f32 / n, top, (i + 1) as f32 / n, line)
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sprite() -> SpriteRef {
+        SpriteRef { page: 0, uv: [0.0, 0.0, 0.5, 1.0], size: [100.0, 50.0], offset: [-50.0, -40.0] }
+    }
+
+    #[test]
+    fn walls_grow_from_below() {
+        let area = |s: &SpriteRef| s.size[0] * s.size[1];
+        let total = |visible| growing(&sprite(), visible).iter().flatten().map(area).sum::<f32>();
+        assert!(total(0.2) < total(0.5) && total(0.5) < total(0.9));
+        assert_eq!(total(1.0), 5000.0);
+        let whole = growing(&sprite(), 0.5)[STRIPS].unwrap();
+        assert_eq!((whole.size, whole.offset), ([100.0, 25.0], [-50.0, -15.0]));
+        assert_eq!(whole.uv, [0.0, 0.5, 0.5, 1.0]);
+    }
+
+    #[test]
+    fn drawing_order() {
+        let mut parts = Parts::default();
+        parts.shadow(PictureId(1));
+        parts.push(PictureId(2));
+        parts.push(PictureId(3)).row(0.5);
+        parts.push(PictureId(4)).flat();
+        let spot = |row, layer| Spot { at: [0.0; 2], row, layer, player: [0; 3], light: 1.0 };
+        let key = |part: usize, row| order(&parts.list[part], &spot(row, Layer::Standing), part);
+        assert!(key(0, 30.0) < key(1, 30.0));
+        assert!(key(0, 30.0) < key(1, 11.0), "a shadow does not darken the neighbours");
+        assert!(key(0, 30.0) > key(1, 9.0), "but what stands far behind");
+        assert!(key(1, 31.0) > key(2, 30.0));
+        assert!(key(3, 400.0) < key(0, 0.0), "flat things lie below all shadows");
+        let mark = order(&parts.list[1], &spot(0.0, Layer::Top), 0);
+        assert!(mark > key(2, 700.0));
+    }
+
+    #[test]
+    fn masks() {
+        let rgba = [[0, 0, 0, 255], [0; 4], [0; 4], [0; 4]].concat();
+        let player = [[0; 4], [0; 4], [0; 4], [1, 1, 1, 255]].concat();
+        let mask = Mask::new(2, &rgba, Some(&player));
+        let hits = [(0, 0), (1, 0), (0, 1), (1, 1), (2, 0), (-1, 0), (0, 9)];
+        assert_eq!(hits.map(|(x, y)| mask.get(x, y)), [
+            true, false, false, true, false, false, false
+        ]);
+    }
+}

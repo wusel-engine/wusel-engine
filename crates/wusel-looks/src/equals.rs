@@ -1,0 +1,644 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What is the same in the four games: tables from the things of The
+//! Settlers II to those of The Settlers III and IV.
+//!
+//! Things of Settlers IV have the names of its own data files
+//! (`BUILDING_*`, `GOOD_*`, `OBJECT_*`, animations like `WC_WALK`); see
+//! [`wusel_formats::defines`]. Things of Settlers I are to follow: it needs
+//! one more column in each table.
+
+use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation};
+use wusel_formats_s2::terrain::Landscape;
+use wusel_formats_s3::contents as s3;
+
+/// The tribes of Settlers IV in the order of its files: buildings are in
+/// graphics set 10 + tribe, settlers in 20 + tribe, vehicles in 30 + tribe.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Tribe {
+    Roman,
+    Viking,
+    Mayan,
+    Dark,
+    Trojan,
+}
+
+impl Tribe {
+    pub const ALL: [Self; 5] = [Self::Roman, Self::Viking, Self::Mayan, Self::Dark, Self::Trojan];
+
+    pub fn name(self) -> &'static str {
+        ["Roman", "Viking", "Mayan", "Dark Tribe", "Trojan"][self as usize]
+    }
+
+    /// Which tribe stands for a nation of Settlers II if nobody chooses.
+    pub fn for_nation(nation: Nation) -> Self {
+        match nation {
+            Nation::Romans => Self::Roman,
+            Nation::Vikings => Self::Viking,
+            Nation::Japanese => Self::Trojan,
+            Nation::Africans => Self::Mayan,
+        }
+    }
+}
+
+/// How well a thing of the other game fits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Equal<T> {
+    /// The same thing under the same or another name.
+    Same(T),
+    /// Another thing that does the same job or looks alike; why.
+    Near(T, &'static str),
+    /// Put together at run time from several pictures; the base and how.
+    Composed(T, &'static str),
+    /// Nothing fits. What we propose to draw or to put together.
+    None(&'static str),
+}
+
+impl<T: Copy> Equal<T> {
+    pub fn thing(self) -> Option<T> {
+        match self {
+            Self::Same(t) | Self::Near(t, _) | Self::Composed(t, _) => Some(t),
+            Self::None(_) => None,
+        }
+    }
+
+    pub fn note(self) -> &'static str {
+        match self {
+            Self::Same(_) => "",
+            Self::Near(_, n) | Self::Composed(_, n) | Self::None(n) => n,
+        }
+    }
+}
+
+use Equal::{Composed, Near, Same};
+
+const DARK_BUILDING: &str = "the Dark Tribe has no economy: use another tribe's building, \
+    darkened, until there are drawings";
+
+/// The building of Settlers IV that shows a building of Settlers II.
+pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
+    use Building as B;
+    if tribe == Tribe::Dark {
+        return match kind {
+            B::Headquarters => Near("BUILDING_DARKTEMPLE", "centre of the Dark Tribe"),
+            B::Fortress => Same("BUILDING_FORTRESS"),
+            B::Farm => Near("BUILDING_MUSHROOMFARM", "grows mushrooms instead of corn"),
+            _ => Equal::None(DARK_BUILDING),
+        };
+    }
+    match kind {
+        B::Headquarters => Composed(
+            "BUILDING_RESIDENCEBIG",
+            "the big residence, where the settlers of Settlers IV come from, with a flag",
+        ),
+        B::Barracks => Composed(
+            "BUILDING_RESIDENCESMALL",
+            "the small residence with flags and a guard; BUILDING_BARRACKS is a training ground \
+             three times as large",
+        ),
+        B::Guardhouse => Same("BUILDING_GUARDTOWERSMALL"),
+        B::Watchtower => Same("BUILDING_GUARDTOWERBIG"),
+        B::Fortress => Same("BUILDING_CASTLE"),
+        B::GraniteMine => Same("BUILDING_STONEMINE"),
+        B::CoalMine => Same("BUILDING_COALMINE"),
+        B::IronMine => Same("BUILDING_IRONMINE"),
+        B::GoldMine => Same("BUILDING_GOLDMINE"),
+        B::LookoutTower => Same("BUILDING_LOOKOUTTOWER"),
+        B::Catapult => Composed(
+            "BUILDING_VEHICLEHALL",
+            "the hall where catapults are built, with the tribe's war machine in its yard",
+        ),
+        B::Woodcutter => Same("BUILDING_WOODCUTTERHUT"),
+        B::Fishery => Same("BUILDING_FISHERHUT"),
+        B::Quarry => Same("BUILDING_STONECUTTERHUT"),
+        B::Forester => Same("BUILDING_FORESTERHUT"),
+        B::Slaughterhouse => Same("BUILDING_SLAUGHTERHOUSE"),
+        B::Hunter => Same("BUILDING_HUNTERHUT"),
+        B::Brewery => match tribe {
+            Tribe::Roman => Near("BUILDING_VINYARD", "makes wine"),
+            Tribe::Viking => Near("BUILDING_MEADMAKERHUT", "makes mead"),
+            Tribe::Mayan => Near("BUILDING_TEQUILAMAKERHUT", "makes tequila"),
+            _ => Near("BUILDING_SUNFLOWEROILMAKERHUT", "presses sunflower oil"),
+        },
+        B::Armory => Same("BUILDING_WEAPONSMITH"),
+        B::Metalworks => Same("BUILDING_TOOLSMITH"),
+        B::IronSmelter => Same("BUILDING_SMELTIRON"),
+        B::PigFarm => Same("BUILDING_ANIMALRANCH"),
+        B::Storehouse => Composed("BUILDING_STORAGEAREA", "with goods lying on it, for show"),
+        B::Mill => Same("BUILDING_MILL"),
+        B::Bakery => Same("BUILDING_BAKERY"),
+        B::Sawmill => Same("BUILDING_SAWMILL"),
+        B::Mint => Near("BUILDING_SMELTGOLD", "makes gold bars, which stand for coins"),
+        B::Well => Same("BUILDING_WATERWORKHUT"),
+        B::Shipyard => Same("BUILDING_SHIPYARDD"),
+        B::Farm => Same("BUILDING_GRAINFARM"),
+        B::DonkeyBreeding => Same("BUILDING_DONKEYRANCH"),
+        B::Harbor => Same("BUILDING_PORTD"),
+    }
+}
+
+pub fn building_s3(kind: Building) -> Equal<s3::Building> {
+    use Building as B;
+    use s3::Building as T;
+    match kind {
+        B::Headquarters => Near(T::Castle, "no headquarters; the largest building with soldiers"),
+        B::Barracks => Near(T::Barrack, "trains soldiers there"),
+        B::Guardhouse => Same(T::Tower),
+        B::Watchtower => Same(T::BigTower),
+        B::Fortress => Same(T::Castle),
+        B::GraniteMine => Equal::None("granite comes from rocks only: a mine with stones"),
+        B::CoalMine => Same(T::Coalmine),
+        B::IronMine => Same(T::Ironmine),
+        B::GoldMine => Same(T::Goldmine),
+        B::LookoutTower => Same(T::LookoutTower),
+        B::Catapult => Equal::None("a workshop with a catapult in its yard"),
+        B::Woodcutter => Same(T::Lumberjack),
+        B::Fishery => Same(T::Fisher),
+        B::Quarry => Same(T::Stonecutter),
+        B::Forester => Same(T::Forester),
+        B::Slaughterhouse => Same(T::Slaughterhouse),
+        B::Hunter => Equal::None("a hut with antlers"),
+        B::Brewery => Near(T::Brewery, "only one of the peoples brews; others make wine or mead"),
+        B::Armory => Same(T::Weaponsmith),
+        B::Metalworks => Same(T::Toolsmith),
+        B::IronSmelter => Same(T::Ironmelt),
+        B::PigFarm => Same(T::PigFarm),
+        B::Storehouse => Same(T::Stock),
+        B::Mill => Same(T::Mill),
+        B::Bakery => Same(T::Baker),
+        B::Sawmill => Same(T::Sawmill),
+        B::Mint => Near(T::Goldmelt, "makes gold bars"),
+        B::Well => Same(T::Waterworks),
+        B::Shipyard => Same(T::Dockyard),
+        B::Farm => Same(T::Farm),
+        B::DonkeyBreeding => Same(T::DonkeyFarm),
+        B::Harbor => Same(T::Harbor),
+    }
+}
+
+/// The walking animation of a job; other animations have the same beginning.
+pub fn job_s4(job: Job, tribe: Tribe) -> Equal<&'static str> {
+    use Job as J;
+    const NO: &str = "the Dark Tribe has no such settler: another tribe's in dark clothes";
+    if tribe == Tribe::Dark {
+        return match job {
+            J::Helper => Same("SS_WALK"),
+            J::Farmer => Near("MF_WALK", "mushroom farmer"),
+            J::Forester => Near("DG_WALK", "dark gardener, makes the land dark"),
+            J::Private => Same("SML01_WALK"),
+            J::PrivateFirstClass => Near("BML01_WALK", "bowman"),
+            J::General => Near("SHM_WALK", "shaman"),
+            J::Metalworker => Near("MCM_WALK", "manakopter master"),
+            _ => Equal::None(NO),
+        };
+    }
+    match job {
+        J::Helper => Same("C_WALK"),
+        J::Woodcutter => Same("WC_WALK"),
+        J::Fisher => Same("FI_WALK"),
+        J::Forester => Same("F_WALK"),
+        J::Carpenter => Same("SW_WALK"),
+        J::Stonemason => Same("ST_WALK"),
+        J::Hunter => Same("H_WALK"),
+        J::Farmer => Same("FG_WALK"),
+        J::Miller => Same("MI_WALK"),
+        J::Baker => Same("BA_WALK"),
+        J::Butcher => Same("BU_WALK"),
+        J::Miner => Same("M_WALK"),
+        J::Brewer => match tribe {
+            Tribe::Roman => Near("V_WALK", "vintner"),
+            Tribe::Viking => Near("MM_WALK", "mead maker"),
+            Tribe::Mayan => Near("TM_WALK", "tequila maker"),
+            _ => Near("SOM_WALK", "sunflower oil maker"),
+        },
+        J::PigBreeder => Same("FA_WALK"),
+        J::DonkeyBreeder => Near("FA_WALK", "the animal farmer works on both ranches"),
+        J::IronFounder => Same("SME_WALK"),
+        J::Minter => Near("SME_WALK", "the smelter works in both houses"),
+        J::Metalworker => Same("S_WALK"),
+        J::Armorer => Near("S_WALK", "the smith works in both houses"),
+        J::Builder => Same("B_WALK"),
+        J::Planer => Same("D_WALK"),
+        J::Private => Same("SML01_WALK"),
+        J::PrivateFirstClass => Same("SML02_WALK"),
+        J::Sergeant => Same("SML03_WALK"),
+        J::Officer => Composed(
+            "SQL_WALK",
+            "Settlers IV has four ranks, not five: the squad leader with silver instead of gold",
+        ),
+        J::General => Same("SQL_WALK"),
+        J::Geologist => Same("G_WALK"),
+        J::Shipwright => Same("SYW_WALK"),
+        J::Scout => Near("TH_WALK", "the thief explores foreign land"),
+    }
+}
+
+pub fn job_s3(job: Job) -> Equal<s3::Settler> {
+    use Job as J;
+    use s3::Settler as T;
+    match job {
+        J::Helper => Same(T::Bearer),
+        J::Woodcutter => Same(T::Lumberjack),
+        J::Fisher => Same(T::Fisherman),
+        J::Forester => Same(T::Forester),
+        J::Carpenter => Same(T::Sawmiller),
+        J::Stonemason => Same(T::Stonecutter),
+        J::Hunter => Equal::None("the bowman of the first level in plain clothes"),
+        J::Farmer => Same(T::Farmer),
+        J::Miller => Same(T::Miller),
+        J::Baker => Same(T::Baker),
+        J::Butcher => Same(T::Slaughterer),
+        J::Miner => Same(T::Miner),
+        J::Brewer => Same(T::Brewer),
+        J::PigBreeder => Same(T::PigFarmer),
+        J::DonkeyBreeder => Same(T::DonkeyFarmer),
+        J::IronFounder => Same(T::Melter),
+        J::Minter => Near(T::Melter, "the melter works in both houses"),
+        J::Metalworker => Same(T::Smith),
+        J::Armorer => Near(T::Smith, "the smith works in both houses"),
+        J::Builder => Same(T::Bricklayer),
+        J::Planer => Same(T::Digger),
+        J::Private => Same(T::SwordsmanL1),
+        J::PrivateFirstClass => Same(T::SwordsmanL2),
+        J::Sergeant => Same(T::SwordsmanL3),
+        J::Officer => Near(T::PikemanL2, "three ranks only"),
+        J::General => Near(T::PikemanL3, "three ranks only"),
+        J::Geologist => Same(T::Geologist),
+        J::Shipwright => Same(T::Dockworker),
+        J::Scout => Near(T::Thief, "the thief explores foreign land"),
+    }
+}
+
+pub fn good_s4(good: Good, tribe: Tribe) -> Equal<&'static str> {
+    use Good as G;
+    match good {
+        G::Beer => match tribe {
+            Tribe::Viking => Near("GOOD_MEAD", "the tribe's own drink"),
+            Tribe::Mayan => Near("GOOD_TEQUILA", "the tribe's own drink"),
+            Tribe::Trojan => Near("GOOD_SUNFLOWEROIL", "the tribe's own good for the temple"),
+            _ => Near("GOOD_WINE", "the tribe's own drink"),
+        },
+        G::Hammer => Same("GOOD_HAMMER"),
+        G::Axe => Same("GOOD_AXE"),
+        G::Saw => Same("GOOD_SAW"),
+        G::PickAxe => Same("GOOD_PICKAXE"),
+        G::Shovel => Same("GOOD_SHOVEL"),
+        G::RodAndLine => Same("GOOD_ROD"),
+        G::Scythe => Same("GOOD_SCYTHE"),
+        G::WaterEmpty => Composed("GOOD_WATER", "the bucket without its water"),
+        G::Water => Same("GOOD_WATER"),
+        G::Bow => Same("GOOD_BOW"),
+        G::Sword => Same("GOOD_SWORD"),
+        G::Iron => Same("GOOD_IRONBAR"),
+        G::Flour => Same("GOOD_FLOUR"),
+        G::Fish => Same("GOOD_FISH"),
+        G::Bread => Same("GOOD_BREAD"),
+        G::ShieldRomans | G::ShieldVikings | G::ShieldAfricans | G::ShieldJapanese => {
+            Near("GOOD_ARMOR", "armour protects like a shield")
+        }
+        G::Wood => Same("GOOD_LOG"),
+        G::Boards => Same("GOOD_BOARD"),
+        G::Stones => Same("GOOD_STONE"),
+        G::Grain => Same("GOOD_GRAIN"),
+        G::Coins => Near("GOOD_GOLDBAR", "what the smelter makes of gold ore"),
+        G::Gold => Same("GOOD_GOLDORE"),
+        G::IronOre => Same("GOOD_IRONORE"),
+        G::Coal => Same("GOOD_COAL"),
+        G::Meat => Same("GOOD_MEAT"),
+        G::Ham => Same("GOOD_PIG"),
+        G::Tongs => Equal::None("new drawing: open iron tongs, lying like GOOD_PICKAXE"),
+        G::Crucible => Equal::None("new drawing: a flat iron pan with two handles"),
+        G::Cleaver => Equal::None("new drawing: broad blade with the wooden handle of GOOD_AXE"),
+        G::RollingPin => Equal::None("new drawing: wooden roll with two handles, like GOOD_BOARD"),
+        G::Boat => Equal::None("new drawing: rowing boat in the colours of the tribe's ferry"),
+    }
+}
+
+pub fn good_s3(good: Good) -> Equal<s3::Good> {
+    use Good as G;
+    use s3::Good as T;
+    match good {
+        G::Beer => Same(T::Keg),
+        G::Hammer => Same(T::Hammer),
+        G::Axe => Same(T::Axe),
+        G::Saw => Same(T::Saw),
+        G::PickAxe => Same(T::Pick),
+        G::Shovel => Same(T::Blade),
+        G::RodAndLine => Same(T::Fishingrod),
+        G::Scythe => Same(T::Scythe),
+        G::WaterEmpty => Near(T::EmptyBucket, "only in a carrier's hands"),
+        G::Water => Same(T::Water),
+        G::Bow => Same(T::Bow),
+        G::Sword => Same(T::Sword),
+        G::Iron => Same(T::Iron),
+        G::Flour => Same(T::Flour),
+        G::Fish => Same(T::Fish),
+        G::Bread => Same(T::Bread),
+        G::ShieldRomans | G::ShieldVikings | G::ShieldAfricans | G::ShieldJapanese => {
+            Near(T::Spear, "the second weapon")
+        }
+        G::Wood => Same(T::Trunk),
+        G::Boards => Same(T::Plank),
+        G::Stones => Same(T::Stone),
+        G::Grain => Same(T::Crop),
+        G::Coins => Near(T::Gold, "gold bars"),
+        G::Gold => Same(T::Goldore),
+        G::IronOre => Same(T::Ironore),
+        G::Coal => Same(T::Coal),
+        G::Meat => Same(T::Meat),
+        G::Ham => Same(T::Pig),
+        G::Tongs | G::Crucible | G::Cleaver | G::RollingPin | G::Boat => {
+            Equal::None("new drawing, as for Settlers IV")
+        }
+    }
+}
+
+/// How a tree is changed to fit a landscape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Dress {
+    Plain,
+    /// Leaves in another colour (multiplied).
+    Tint([u8; 3]),
+    Snow,
+    /// Dry leaves in pale and in reddish brown.
+    Pale,
+    Rust,
+}
+
+/// The tree for a kind (0-8) of Settlers II: beginning of its names
+/// (`_GROW_01` to `_03`, `_GROWNUP`, `_FALLDOWN`, `_LYING`).
+pub fn tree_s4(kind: u8, landscape: Landscape) -> (Equal<&'static str>, Dress) {
+    const BLOSSOM: Dress = Dress::Tint([255, 190, 165]);
+    let bare = "leaves dried by colouring them: Settlers IV has leafless trees only fully grown";
+    match landscape {
+        Landscape::Greenland | Landscape::Winterworld => {
+            let snow = if landscape == Landscape::Winterworld { Dress::Snow } else { Dress::Plain };
+            let (tree, dress) = match kind {
+                0 => (Same("OBJECT_TREE05A"), snow),
+                1 => (Same("OBJECT_TREE03A"), snow),
+                2 if landscape == Landscape::Winterworld => (Same("OBJECT_TREE05B"), snow),
+                2 => (Same("OBJECT_TREE01A"), snow),
+                3 => (Same("OBJECT_TREE10A"), Dress::Plain),
+                4 => (Same("OBJECT_TREE11A"), Dress::Plain),
+                5 => (Near("OBJECT_TREE06A", "a low palm for the pineapple"), Dress::Plain),
+                6 => (Near("OBJECT_TREE08A", "stone pine for the flat cypress"), snow),
+                7 if landscape == Landscape::Winterworld => (Same("OBJECT_TREE05A"), snow),
+                7 => (Composed("OBJECT_TREE04B", "a leaf tree tinted like blossoms"), BLOSSOM),
+                _ => (Same("OBJECT_TREE05B"), snow),
+            };
+            (tree, dress)
+        }
+        Landscape::Wasteland => match kind {
+            0 | 4 => (Composed("OBJECT_TREE09A", bare), Dress::Pale),
+            2 | 6 => (Composed("OBJECT_TREE02A", bare), Dress::Pale),
+            1 | 8 => (Composed("OBJECT_TREE07A", bare), Dress::Rust),
+            3 => (Composed("OBJECT_TREE07B", bare), Dress::Rust),
+            5 => (Near("OBJECT_TREE06A", "a low palm for the pineapple"), Dress::Plain),
+            _ => (Composed("OBJECT_TREE04B", "a leaf tree tinted like blossoms"), BLOSSOM),
+        },
+    }
+}
+
+/// What stands for things lying around on a map (without `OBJECT_` and
+/// `_OBJECT`), and its size: 1 is the usual one. `None`: nothing fits.
+pub fn decoration_s4(picture: MapPicture) -> Option<(&'static str, f32)> {
+    use MapPicture::{Map, Mission};
+    Some(match picture {
+        // Mushrooms, pebbles, small flowers.
+        Map(500 | 550) => ("MUSHROOM2", 0.8),
+        Map(501) => ("MUSHROOM1", 0.7),
+        Map(502 | 555) => ("STONEGREYISH9", 0.8),
+        Map(503) => ("FLOWER2", 0.8),
+        Map(504 | 551) => ("STONEGREYISH2", 0.7),
+        Map(552) => ("STONEGREYISH2", 1.0),
+        Map(553) => ("STONEGREYISH5", 1.0),
+        Map(554) => ("STONEGREYISH6", 0.8),
+        // A fallen trunk, dead trees, bones.
+        Map(505) => ("BRANCH1", 1.2),
+        Map(506) => ("DESERTBUSH2", 1.4),
+        Mission { file: 1, index: 20 } => ("DESERTBUSH3", 1.4),
+        Mission { file: 1, index: 22 } => ("DESERTBUSH2", 1.5),
+        Map(507) => ("SKELETONDESERT1", 1.3),
+        Map(508) => ("SKELETONDESERT1", 0.7),
+        Map(509) => ("FLOWER4", 0.9),
+        Map(557) => ("FLOWER1", 0.9),
+        // Bushes, reeds, grass, cacti.
+        Map(510 | 542) => ("BUSH2", 1.0),
+        Map(543) => ("BUSH5", 1.1),
+        Map(544) => ("BUSH4", 0.9),
+        Map(556) => ("BUSH8", 1.0),
+        Map(512) => ("CACTUS1", 1.0),
+        Map(513) => ("CACTUS3", 1.2),
+        Map(514) => ("REED3", 0.7),
+        Map(545) => ("GRASS7", 0.8),
+        Map(515 | 546) => ("GRASS3", 0.9),
+        Map(558) => ("GRASS5", 0.9),
+        // Rocks that are in the way.
+        Map(511) => ("STONEGREYISH8", 1.5),
+        Mission { file: 1, index: 0 } => ("STONEGREYISH4", 1.0),
+        Mission { file: 1, index: 2 } => ("STONEGREYISH1", 1.2),
+        Mission { file: 1, index: 4 | 6 } => ("STONEGREYISH7", 1.2),
+        Mission { file: 1, index: 8 } => ("STONEGREYISH3", 1.5),
+        Mission { file: 1, index: 10 } => ("STONEGREYISH7", 1.7),
+        Mission { file: 1, index: 12 } => ("STONEGREYISH3", 1.3),
+        Map(559) => ("SNOWMAN", 1.0),
+        // The gateway, closed and open.
+        Map(560) => ("COLUMNRUINS_E2", 1.0),
+        Map(561) => ("GATE", 1.0),
+        Mission { file: 0, index: 0 } => ("WRECK1", 1.6),
+        // Things of the campaign: a ruined guardhouse, a dead soldier, whales.
+        // Tent, tower and castle in ruins, boats on land, scrolls and the cave
+        // have no counterpart.
+        Mission { file: 2, index: 2 } => ("RUIN1", 1.3),
+        Mission { file: 2, index: 8 } => ("SKELETONDESERT2", 0.8),
+        Mission { file: 5, index: 0 | 2 } => ("SKELETONDESERT1", 1.5),
+        _ => return None,
+    })
+}
+
+/// The ground of Settlers IV by the number in its maps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Soil {
+    pub name: &'static str,
+    /// Texture page with a piece that can be repeated.
+    pub page: u8,
+    /// Multiplied with the texture; 255 changes nothing.
+    pub tint: [u8; 3],
+    /// How much of it snow covers in patches, in percent.
+    pub snow: u8,
+    /// Small flowers are strewn over it.
+    pub flowers: bool,
+}
+
+const fn soil(name: &'static str, page: u8) -> Soil {
+    Soil { name, page, tint: [255; 3], snow: 0, flowers: false }
+}
+
+const fn tinted(name: &'static str, page: u8, tint: [u8; 3]) -> Soil {
+    Soil { name, page, tint, snow: 0, flowers: false }
+}
+
+const fn snowy(name: &'static str, page: u8, snow: u8) -> Soil {
+    Soil { name, page, tint: [225, 230, 240], snow, flowers: false }
+}
+
+const fn flowery(soil: Soil) -> Soil {
+    Soil { flowers: true, ..soil }
+}
+
+/// Fresh snow, also for the patches of [`Soil::snow`].
+pub const SNOW_PAGE: u8 = 17;
+
+/// Lava is made from this page by colouring it by brightness.
+pub const LAVA_PAGE: u8 = 10;
+
+/// The ground for a terrain of Settlers II (its number in map files).
+pub fn terrain_s4(landscape: Landscape, terrain: u8) -> Equal<Soil> {
+    const LAVA: Equal<Soil> =
+        Composed(soil("lava", LAVA_PAGE), "no lava: the desert's relief in glowing colours");
+    const GRASS: Soil = soil("grass", 0);
+    const MEADOW: Soil = soil("grass, dark", 1);
+    const WATER: Soil = soil("water", 4);
+    const ROCK: Soil = soil("rock", 8);
+    const DESERT: Soil = soil("desert", 10);
+    const MUD: Soil = soil("mud", 13);
+    const SWAMP: Soil = soil("swamp", 15);
+    const SNOW: Soil = soil("snow", SNOW_PAGE);
+    const EARTH: Soil = soil("dusty path", 20);
+    match landscape {
+        Landscape::Greenland => match terrain {
+            0 => Near(tinted("grass, dry", 2, [255, 245, 200]), "savannah"),
+            1 => Same(tinted("rock", 8, [255, 250, 240])),
+            2 => Same(SNOW),
+            3 => Same(SWAMP),
+            4 | 7 => Same(DESERT),
+            5 | 19 => Same(WATER),
+            6 => Same(tinted("water, shallow", 4, [255; 3])),
+            8 => Same(GRASS),
+            9 => Same(tinted("grass", 0, [238, 245, 238])),
+            10 => Same(MEADOW),
+            11 | 34 => Same(ROCK),
+            12 => Same(tinted("rock", 8, [240, 235, 230])),
+            13 => Same(tinted("rock", 8, [225, 218, 212])),
+            14 => Near(EARTH, "steppe"),
+            15 => Composed(flowery(tinted("grass", 0, [245, 250, 245])), "grass with flowers"),
+            18 => Near(tinted("grass, dark", 1, [225, 225, 215]), "mountain meadow"),
+            _ => LAVA,
+        },
+        Landscape::Wasteland => match terrain {
+            0 | 9 => Near(MUD, "dark pasture"),
+            8 => Near(tinted("mud", 13, [255, 240, 235]), "dark pasture"),
+            10 => Near(tinted("mud", 13, [235, 255, 225]), "dark pasture"),
+            15 => Composed(flowery(tinted("mud", 13, [235, 255, 225])), "pasture with flowers"),
+            1 | 11 | 34 => Same(tinted("rock", 8, [215, 195, 170])),
+            12 | 13 => Same(tinted("rock", 8, [190, 165, 140])),
+            3 => Near(tinted("rock", 8, [80, 75, 85]), "cold lava with many stones"),
+            4 | 7 => Same(tinted("desert", 10, [225, 200, 190])),
+            5 | 6 | 19 => Composed(tinted("water", 4, [150, 150, 75]), "moor: brown green water"),
+            14 => Near(tinted("dusty path", 20, [215, 215, 185]), "light steppe"),
+            18 => Near(tinted("mud", 13, [150, 165, 160]), "alpine pasture"),
+            _ => LAVA,
+        },
+        Landscape::Winterworld => match terrain {
+            0 => Composed(snowy("dusty path", 20, 90), "taiga: snow with bare patches"),
+            10 => Composed(snowy("grass, dark", 1, 68), "tundra: grass under melting snow"),
+            1 | 11 | 34 => Same(tinted("rock", 8, [205, 212, 235])),
+            12 | 13 => Same(tinted("rock", 8, [225, 232, 255])),
+            2 | 3 => Composed(tinted("water", 4, [215, 240, 255]), "ice floes: light water"),
+            4 | 7 => Composed(tinted("snow", 17, [150, 205, 240]), "ice: snow in blue"),
+            5 | 6 | 19 => Same(WATER),
+            8 => Composed(snowy("dusty path", 20, 72), "tundra: earth under melting snow"),
+            9 => Composed(snowy("grass, dry", 2, 60), "tundra: grass under melting snow"),
+            14 => Composed(snowy("grass, dark", 1, 50), "tundra: grass under melting snow"),
+            15 => Composed(flowery(snowy("grass, dry", 2, 82)), "tundra with flowers: the same"),
+            18 => Same(SNOW),
+            _ => LAVA,
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+    use wusel_formats::defines;
+
+    fn known(table: &[(i32, &'static str)], name: &str) -> bool {
+        defines::value(table, name).is_some()
+    }
+
+    #[test]
+    fn names_exist_in_the_games_files() {
+        for tribe in Tribe::ALL {
+            for b in Building::ALL {
+                let equal = building_s4(b, tribe);
+                let table = defines::BUILDING_TYPES;
+                assert!(equal.thing().is_none_or(|n| known(table, n)), "{b:?} {equal:?}");
+            }
+            for j in Job::ALL {
+                let equal = job_s4(j, tribe);
+                let table = defines::SETTLER_JOB_PARTS_ANIMATIONS;
+                assert!(equal.thing().is_none_or(|n| known(table, n)), "{j:?} {equal:?}");
+            }
+            for g in Good::ALL {
+                let equal = good_s4(g, tribe);
+                assert!(equal.thing().is_none_or(|n| known(defines::GOODS, n)), "{g:?} {equal:?}");
+            }
+        }
+        for landscape in Landscape::ALL {
+            for kind in 0..9 {
+                let (tree, _) = tree_s4(kind, landscape);
+                let name = tree.thing().expect("every tree has an equal");
+                for part in ["GROW_01", "GROW_02", "GROW_03", "GROWNUP", "FALLDOWN", "LYING"] {
+                    let table = defines::MAP_OBJECT_ANIMATION_JOBS;
+                    assert!(known(table, &format!("{name}_{part}")), "{name}_{part}");
+                }
+            }
+        }
+        let maps = (500..562).map(MapPicture::Map);
+        let mission = |file| (0..24).map(move |index| MapPicture::Mission { file, index });
+        let files = (0..6).flat_map(mission);
+        let found = maps.chain(files).filter_map(decoration_s4).inspect(|(name, size)| {
+            let table = defines::MAP_OBJECT_ANIMATION_JOBS;
+            assert!(known(table, &format!("OBJECT_{name}_OBJECT")), "{name}");
+            assert!((0.5..=2.0).contains(size));
+        });
+        assert!(found.count() > 40);
+    }
+
+    #[test]
+    fn four_tribes_have_every_building_and_job() {
+        for tribe in [Tribe::Roman, Tribe::Viking, Tribe::Mayan, Tribe::Trojan] {
+            assert!(Building::ALL.iter().all(|&b| building_s4(b, tribe).thing().is_some()));
+            assert!(Job::ALL.iter().all(|&j| job_s4(j, tribe).thing().is_some()));
+        }
+        // Military buildings must not be mistaken for each other.
+        let military = [
+            Building::Headquarters,
+            Building::Barracks,
+            Building::Guardhouse,
+            Building::Watchtower,
+            Building::Fortress,
+        ];
+        for tribe in Tribe::ALL {
+            let name = |&b: &Building| building_s4(b, tribe).thing();
+            let names: Vec<_> = military.iter().filter_map(name).collect();
+            assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
+        }
+    }
+
+    #[test]
+    fn whatever_is_not_the_same_says_why() {
+        fn check<T: Copy + std::fmt::Debug>(equal: Equal<T>) {
+            assert!(matches!(equal, Same(_)) || !equal.note().is_empty(), "{equal:?}");
+        }
+        for tribe in Tribe::ALL {
+            Building::ALL.iter().for_each(|&b| check(building_s4(b, tribe)));
+            Job::ALL.iter().for_each(|&j| check(job_s4(j, tribe)));
+            Good::ALL.iter().for_each(|&g| check(good_s4(g, tribe)));
+        }
+        Building::ALL.iter().for_each(|&b| check(building_s3(b)));
+        Job::ALL.iter().for_each(|&j| check(job_s3(j)));
+        Good::ALL.iter().for_each(|&g| check(good_s3(g)));
+    }
+}

@@ -329,8 +329,11 @@ fn content_of_landscapes() {
                 for n in [680, 682, 683, 685, 686, 688, 689, 691, 692, 695, 700, 2298, 2299] {
                     c.picture("sign or background", n);
                 }
-                for s in [content::map::GATEWAY, content::map::RUIN, content::map::CATAPULT_STONE] {
-                    c.sprite("gateway, ruin or stone", s);
+                for s in [content::map::GATEWAY, content::map::CATAPULT_STONE] {
+                    c.sprite("gateway or stone", s);
+                }
+                for n in content::map::RUINS {
+                    c.picture("ruin", n);
                 }
                 (0..5).for_each(|n| {
                     c.picture("rank", content::map::rank_icon(n));

@@ -1,0 +1,673 @@
+//! What the interface has to know about the game. The engine implements
+//! [`Game`] on top of a simulation; everything is asked for when a window that
+//! shows it is open, so nothing has to be prepared for closed windows.
+//!
+//! What the player does comes back as [`Action`]s. Those for which
+//! [`Action::is_command`] is true change the game and have to go through the
+//! network's lockstep, the others concern only this player's screen.
+
+use std::sync::Arc;
+use wusel_formats_s2::{Image, map::Resource};
+pub use wusel_formats_s2::{
+    bob::Direction,
+    content::{Building, Good, Job, Nation, Size},
+};
+
+pub type Color = [u8; 3];
+
+/// A node of the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct Point {
+    pub x: u16,
+    pub y: u16,
+}
+
+/// One player's view of a running game.
+pub trait Game {
+    fn nation(&self) -> Nation;
+    /// Played time in seconds.
+    fn time(&self) -> u32;
+    fn headquarters(&self) -> Option<Point>;
+    /// Everything in all stores together.
+    fn stock(&self) -> Stock;
+    /// Number of finished and of unfinished buildings of a kind.
+    fn buildings(&self, kind: Building) -> (u32, u32);
+    /// Average of all buildings of a kind in percent, if there is one.
+    fn productivity(&self, kind: Building) -> Option<u8>;
+    fn settings(&self) -> Settings;
+    fn default_settings(&self) -> Settings;
+    /// Campaigns allow the buildings one after the other.
+    fn may_build(&self, _kind: Building) -> bool {
+        true
+    }
+    fn node(&self, at: Point) -> Node;
+    fn house(&self, at: Point) -> Option<House>;
+    /// A building of this kind of this player.
+    fn first_house(&self, kind: Building) -> Option<Point>;
+    /// The next building of the same kind and owner, in any fixed order.
+    fn next_house(&self, at: Point) -> Option<Point>;
+    /// Index of this player in [`Self::players`].
+    fn me(&self) -> usize;
+    fn players(&self) -> Vec<Player>;
+    /// [`STEPS`] values, oldest first.
+    fn statistics(&self, player: usize, of: Statistic, period: Period) -> Vec<u32>;
+    /// Goods delivered; [`STEPS`] values, oldest first.
+    fn merchandise(&self, of: Merchandise, period: Period) -> Vec<u32>;
+    /// Oldest first.
+    fn messages(&self) -> Vec<Message>;
+    fn ships(&self) -> Vec<Ship>;
+    /// The outline map with the wanted layers, and the size of the map in
+    /// nodes.
+    fn outline(&self, layers: Layers) -> Outline;
+    /// The way a road under construction would take on to `to`: directions
+    /// and points after its last point.
+    fn road(&self, road: &Road, to: Point) -> Option<Vec<(Direction, Point)>>;
+    fn mission(&self) -> Option<Mission>;
+    fn saves(&self) -> Vec<Save>;
+    fn sound(&self) -> Sound;
+    /// Pieces of music, and which one is played.
+    fn tracks(&self) -> (Vec<String>, Option<usize>);
+}
+
+/// Something kept in stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Kept {
+    Good(Good),
+    Job(Job),
+    Donkey,
+}
+
+/// Goods and people. Shields and water are counted once, under
+/// [`Good::ShieldRomans`] and [`Good::Water`].
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Stock {
+    pub items: Vec<(Kept, u32)>,
+}
+
+impl Stock {
+    pub fn count(&self, of: Kept) -> u32 {
+        self.items.iter().find(|i| i.0 == of).map_or(0, |i| i.1)
+    }
+}
+
+/// Everything a player adjusts for the whole country.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Settings {
+    pub distribution: Vec<Share>,
+    /// Carried first to carried last.
+    pub transport: Vec<Cargo>,
+    /// 0-10 for each of [`TOOLS`].
+    pub tools: [u8; 12],
+    /// Tools ordered in addition.
+    pub tool_orders: [u8; 12],
+    /// 0-10 for each of [`Military::ALL`]; recruits, attackers and the rest
+    /// alike.
+    pub military: [u8; 8],
+}
+
+/// How much of a good a kind of building gets, 0-10. The headquarters stands
+/// for construction sites.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Share {
+    pub good: Good,
+    pub to: Building,
+    pub value: u8,
+}
+
+pub const TOOLS: [Good; 12] = [
+    Good::Tongs,
+    Good::Hammer,
+    Good::Axe,
+    Good::Saw,
+    Good::PickAxe,
+    Good::Shovel,
+    Good::Crucible,
+    Good::RodAndLine,
+    Good::Scythe,
+    Good::Cleaver,
+    Good::RollingPin,
+    Good::Bow,
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Military {
+    Recruits,
+    Defence,
+    Defenders,
+    Attackers,
+    Interior,
+    Center,
+    Harbors,
+    Border,
+}
+
+impl Military {
+    pub const ALL: [Self; 8] = [
+        Self::Recruits,
+        Self::Defence,
+        Self::Defenders,
+        Self::Attackers,
+        Self::Interior,
+        Self::Center,
+        Self::Harbors,
+        Self::Border,
+    ];
+}
+
+/// Goods that share a place in the order of transport.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Cargo {
+    Coins,
+    Weapons,
+    Beer,
+    Iron,
+    Gold,
+    IronOre,
+    Coal,
+    Boards,
+    Stones,
+    Wood,
+    Water,
+    Food,
+    Tools,
+    Boats,
+}
+
+impl Cargo {
+    /// In the usual order.
+    pub const ALL: [Self; 14] = [
+        Self::Coins,
+        Self::Weapons,
+        Self::Beer,
+        Self::Iron,
+        Self::Gold,
+        Self::IronOre,
+        Self::Coal,
+        Self::Boards,
+        Self::Stones,
+        Self::Wood,
+        Self::Water,
+        Self::Food,
+        Self::Tools,
+        Self::Boats,
+    ];
+}
+
+/// A value the player moves with a slider.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Setting {
+    Share(Good, Building),
+    /// Index into [`TOOLS`].
+    Tool(u8),
+    ToolOrder(u8),
+    Military(Military),
+    /// Soldiers of a rank that stay in the headquarters or harbour.
+    Reserve(Point, u8),
+    EffectVolume,
+    MusicVolume,
+}
+
+/// What can be done at a point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Node {
+    /// The largest building there is room for. [`Size::Harbor`]: a castle or
+    /// harbour.
+    pub site: Option<Size>,
+    /// A flag can be set.
+    pub free_for_flag: bool,
+    pub flag: Option<Flag>,
+    /// A road without a flag here, or a flag's own road.
+    pub road: bool,
+    /// At the shore: waterways can begin here.
+    pub water: bool,
+    /// An enemy's military building.
+    pub attack: Option<Attack>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Flag {
+    /// That of the headquarters, which cannot be pulled down.
+    pub headquarters: bool,
+}
+
+/// Soldiers that can take part.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Attack {
+    pub soldiers: u16,
+    /// Over the sea.
+    pub by_sea: u16,
+}
+
+/// A building of this player, for its window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct House {
+    pub at: Point,
+    pub kind: Building,
+    pub nation: Nation,
+    pub inside: Inside,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Inside {
+    Site { boards: Material, stones: Material },
+    Work(Work),
+    Soldiers(Garrison),
+    /// Storehouse, headquarters and harbour.
+    Store(Store),
+}
+
+/// Building material of a construction site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Material {
+    pub needed: u8,
+    /// Lying there, not yet used.
+    pub stored: u8,
+    pub used: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Work {
+    pub occupied: bool,
+    /// In percent; nothing for the lookout tower and the catapult.
+    pub productivity: Option<u8>,
+    pub stopped: bool,
+    pub needs: Vec<Need>,
+    /// Shipyards build boats or ships.
+    pub ships: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Need {
+    pub good: Good,
+    pub stored: u8,
+    pub room: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Garrison {
+    /// Ranks 0-4 of the soldiers inside.
+    pub soldiers: Vec<u8>,
+    pub room: u8,
+    pub coins: u8,
+    pub coin_room: u8,
+    /// Coins are delivered.
+    pub gold: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Store {
+    pub stock: Stock,
+    pub orders: Vec<(Kept, StoreOrder)>,
+    /// For the headquarters and harbours: soldiers kept back and the most
+    /// that can be, for each rank.
+    pub reserve: Option<[(u8, u8); 5]>,
+    /// For harbours: whether an expedition is prepared.
+    pub expedition: Option<bool>,
+    /// The same for a voyage of discovery.
+    pub exploration: Option<bool>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct StoreOrder {
+    pub take_out: bool,
+    /// Nothing more is brought in.
+    pub stop: bool,
+    /// Everything is brought here from the other stores.
+    pub collect: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreCommand {
+    TakeOut,
+    Stop,
+    Collect,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Player {
+    pub name: String,
+    pub color: Color,
+    pub nation: Nation,
+    /// Portrait of a computer player, 0-12.
+    pub portrait: Option<u8>,
+    pub ally: bool,
+    pub alive: bool,
+    /// Milliseconds.
+    pub ping: Option<u16>,
+    pub alliance: Treaty,
+    pub peace: Treaty,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Treaty {
+    #[default]
+    None,
+    /// Offered by this player.
+    Offered,
+    /// In force; seconds left, or without end.
+    Valid(Option<u32>),
+}
+
+/// Number of values in a curve of the statistics.
+pub const STEPS: usize = 31;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Statistic {
+    Country,
+    Buildings,
+    Inhabitants,
+    Merchandise,
+    Military,
+    Gold,
+    Productivity,
+    Vanquished,
+}
+
+impl Statistic {
+    pub const ALL: [Self; 8] = [
+        Self::Country,
+        Self::Buildings,
+        Self::Inhabitants,
+        Self::Merchandise,
+        Self::Military,
+        Self::Gold,
+        Self::Productivity,
+        Self::Vanquished,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Period {
+    Quarter,
+    Hour,
+    FourHours,
+    SixteenHours,
+}
+
+impl Period {
+    pub const ALL: [Self; 4] = [Self::Quarter, Self::Hour, Self::FourHours, Self::SixteenHours];
+
+    pub fn minutes(self) -> u32 {
+        [15, 60, 240, 960][self as usize]
+    }
+}
+
+/// Kinds of goods in the merchandise statistics.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Merchandise {
+    Wood,
+    Boards,
+    Stones,
+    Food,
+    Water,
+    Beer,
+    Coal,
+    IronOre,
+    GoldOre,
+    Iron,
+    Coins,
+    Tools,
+    Weapons,
+    Boats,
+}
+
+impl Merchandise {
+    pub const ALL: [Self; 14] = [
+        Self::Wood,
+        Self::Boards,
+        Self::Stones,
+        Self::Food,
+        Self::Water,
+        Self::Beer,
+        Self::Coal,
+        Self::IronOre,
+        Self::GoldOre,
+        Self::Iron,
+        Self::Coins,
+        Self::Tools,
+        Self::Weapons,
+        Self::Boats,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MessageKind {
+    Military,
+    Geologist,
+    Economy,
+    Other,
+}
+
+impl MessageKind {
+    pub const ALL: [Self; 4] = [Self::Military, Self::Geologist, Self::Economy, Self::Other];
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Message {
+    pub id: u32,
+    pub kind: MessageKind,
+    /// Played time when it came, in seconds.
+    pub time: u32,
+    pub news: News,
+    pub at: Option<Point>,
+}
+
+/// The interface has the game's own words for all of these.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum News {
+    Occupied(Building),
+    LookoutOccupied,
+    Found(Option<Resource>),
+    Attacked,
+    Captured(Building),
+    Lost(Building),
+    LandLost(Building),
+    Bombarded,
+    StoreReady(Building),
+    MineExhausted(Building),
+    WellDry,
+    NoFish,
+    NoStone,
+    NoRoomForShip,
+    ShipReady,
+    ExpeditionReady,
+    ExpeditionLanded,
+    Emergency(bool),
+    NewBuilding(Building),
+    /// Half hours since the game was saved, 1 or 2.
+    NotSaved(u8),
+    /// Player `from` offers a treaty: an alliance or peace.
+    Offer { from: usize, alliance: bool },
+    /// From another player or the map's script.
+    Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ship {
+    pub name: String,
+    pub at: Point,
+    pub cargo: Vec<(Kept, u32)>,
+    pub target: Option<Point>,
+    /// A ship on an expedition waits at a coast for orders.
+    pub expedition: Option<Expedition>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Expedition {
+    /// Where it can go on: north, north-east, south-east, south, south-west,
+    /// north-west.
+    pub ways: [bool; 6],
+    pub can_land: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Layers {
+    pub territory: bool,
+    pub houses: bool,
+    pub roads: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct Outline {
+    pub image: Arc<Image>,
+    pub width: u16,
+    pub height: u16,
+    /// Node in the middle of the player's view and the size of the view in
+    /// nodes, for the frame on the map.
+    pub center: Point,
+    pub view: (u16, u16),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Road {
+    pub start: Point,
+    /// All points including the start.
+    pub points: Vec<Point>,
+    pub route: Vec<Direction>,
+    pub water: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mission {
+    pub title: String,
+    pub text: String,
+    /// Portrait of the speaker, entry of the interface archive.
+    pub portrait: Option<u16>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Save {
+    pub name: String,
+    pub map: String,
+    /// When it was saved, as the player should read it.
+    pub date: String,
+    /// Played time in seconds.
+    pub time: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Sound {
+    pub effects: bool,
+    /// 0-100.
+    pub effect_volume: u8,
+    pub music: bool,
+    pub music_volume: u8,
+}
+
+/// What the player wants.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Action {
+    // Commands for the simulation.
+    SetFlag(Point),
+    PullDownFlag(Point),
+    DigUpRoad(Point),
+    BuildRoad(Road),
+    Build(Point, Building),
+    /// A building or construction site.
+    Demolish(Point),
+    CallGeologist(Point),
+    SendScout(Point),
+    Attack { at: Point, soldiers: u16, strong: bool, by_sea: bool },
+    Set(Setting, u8),
+    SetTransport(Vec<Cargo>),
+    Production { at: Point, stopped: bool },
+    BuildShips { at: Point, ships: bool },
+    GoldDelivery { at: Point, on: bool },
+    Store { at: Point, item: Kept, command: StoreCommand, on: bool },
+    Expedition { at: Point, start: bool },
+    Exploration { at: Point, start: bool },
+    /// Index into [`Expedition::ways`].
+    ShipWay { ship: usize, way: u8 },
+    ShipLand { ship: usize },
+    ShipCancel { ship: usize },
+    /// `accept` with an open offer, otherwise an offer or its end.
+    Treaty { player: usize, alliance: bool, accept: bool },
+
+    // Only this player's screen.
+    /// Shows this point in the middle of the view.
+    GoTo(Point),
+    /// To where the view was before the last jump.
+    GoBack,
+    /// The road under construction was begun, changed or given up:
+    /// [`crate::Ui::road`] has to be shown on the map.
+    RoadChanged,
+    DeleteMessage(u32),
+    ToggleAid,
+    ToggleNames,
+    ToggleProductivity,
+    ToggleZoom,
+    TogglePause,
+    ToggleSpeed,
+    ToggleEffects,
+    ToggleMusic,
+    PlayTrack(usize),
+    StopTrack,
+    /// A click into an observation window, in pixels of the screen from its
+    /// top left. The engine finds the point and calls
+    /// [`crate::Ui::press_point`].
+    PressWorld { window: u32, x: i32, y: i32 },
+    /// The world in an observation window moves by so many pixels.
+    MoveWorld { window: u32, dx: i32, dy: i32 },
+    ZoomWorld { window: u32 },
+    /// The main view goes to the place shown there.
+    GoToWorld { window: u32 },
+    /// It follows the nearest settler, or stops doing so.
+    FollowInWorld { window: u32 },
+    Save(String),
+    Load(String),
+    Quit,
+    /// A sound of the interface.
+    Play(Click),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Click {
+    Button,
+    Fold,
+    Pin,
+    Pigeon,
+}
+
+impl Click {
+    /// Entry of [`wusel_formats_s2::content::SOUND_ARCHIVE`].
+    pub fn sound(self) -> usize {
+        use wusel_formats_s2::content::sound;
+        match self {
+            Self::Button => sound::CLICK,
+            Self::Fold => sound::FOLD_WINDOW,
+            Self::Pin => sound::PIN_WINDOW,
+            Self::Pigeon => sound::PIGEON,
+        }
+    }
+}
+
+impl Action {
+    /// Whether it changes the game for all players.
+    pub fn is_command(&self) -> bool {
+        use Action::*;
+        match self {
+            Set(s, _) => !matches!(s, Setting::EffectVolume | Setting::MusicVolume),
+            SetFlag(_)
+            | PullDownFlag(_)
+            | DigUpRoad(_)
+            | BuildRoad(_)
+            | Build(..)
+            | Demolish(_)
+            | CallGeologist(_)
+            | SendScout(_)
+            | Attack { .. }
+            | SetTransport(_)
+            | Production { .. }
+            | BuildShips { .. }
+            | GoldDelivery { .. }
+            | Store { .. }
+            | Expedition { .. }
+            | Exploration { .. }
+            | ShipWay { .. }
+            | ShipLand { .. }
+            | ShipCancel { .. }
+            | Treaty { .. } => true,
+            _ => false,
+        }
+    }
+}

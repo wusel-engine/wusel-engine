@@ -4480,6 +4480,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-looks"
+version = "0.3.0"
+dependencies = [
+ "png",
+ "roxmltree",
+ "wgpu",
+ "wusel-formats",
+ "wusel-formats-s2",
+ "wusel-formats-s3",
+ "wusel-gpu",
+ "wusel-view-s2",
+]
+
+[[package]]
 name = "wusel-lzhl"
 version = "0.3.0"
 dependencies = [
@@ -4531,6 +4545,42 @@ dependencies = [
  "log",
  "png",
  "wusel-formats",
+]
+
+[[package]]
+name = "wusel-ui-s2"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "wgpu",
+ "wusel-formats-s2",
+ "wusel-gpu",
+]
+
+[[package]]
+name = "wusel-view-s2"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "log",
+ "png",
+ "wgpu",
+ "wusel-formats-s2",
+ "wusel-gpu",
+]
+
+[[package]]
+name = "wusel-view-s3"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "bytemuck",
+ "log",
+ "png",
+ "wgpu",
+ "wusel-formats-s3",
+ "wusel-gpu",
 ]
 
 [[package]]

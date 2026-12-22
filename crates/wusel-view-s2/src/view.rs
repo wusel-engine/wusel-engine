@@ -1,0 +1,727 @@
+// Copyright (C) 2005 - 2021 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! Puts the picture together: which nodes are visible, what is drawn there and
+//! in which order, where people are between two nodes, what the fog hides, and
+//! what lies under the pointer.
+
+use crate::ground::GroundRenderer;
+use crate::look::*;
+use crate::scene::*;
+use crate::sprites::{Draw, Sprites};
+use wusel_formats_s2::content::{Building, Nation};
+use wusel_formats_s2::palette::shades_of;
+use wusel_formats_s2::terrain::{HEIGHT_STEP, TRIANGLE_HEIGHT, TRIANGLE_WIDTH};
+use wusel_gpu::{Camera, Gpu};
+
+/// Pictures reach this far (land pixels) around their node.
+const REACH_UP: i32 = 180;
+const REACH_DOWN: i32 = 60;
+const REACH_SIDE: i32 = 120;
+
+/// A rectangle of nodes. It may lie beyond the edges of the map and may hold
+/// the same node more than once: [`Land::wrap`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window {
+    pub x: i32,
+    pub y: i32,
+    pub columns: u32,
+    pub rows: u32,
+}
+
+impl Window {
+    /// All places in the window where a node of the map is seen.
+    fn copies(self, land: &Land, x: u16, y: u16) -> impl Iterator<Item = (i32, i32)> {
+        let along = |at: u16, size: u16, first: i32, count: u32| {
+            let size = size.max(1) as i32;
+            let start = first + (at as i32 - first).rem_euclid(size);
+            (start..first + count as i32).step_by(size as usize)
+        };
+        let xs = along(x, land.width, self.x, self.columns);
+        along(y, land.height, self.y, self.rows).flat_map(move |y| xs.clone().map(move |x| (x, y)))
+    }
+}
+
+/// From land pixels to pixels of the target. The camera is moved to whole
+/// pixels, so that scrolling does not make the pictures flicker.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Lens {
+    /// The target's top left corner, in enlarged land pixels.
+    origin: [f32; 2],
+    zoom: f32,
+    size: [f32; 2],
+}
+
+impl Lens {
+    fn new(camera: &Camera, (w, h): (u32, u32)) -> Self {
+        let zoom = camera.zoom.clamp(1.0 / 16.0, 16.0);
+        let size = [w as f32, h as f32];
+        let origin = |i: usize| (camera.center[i] * zoom - size[i] / 2.0).round();
+        Self { origin: [origin(0), origin(1)], zoom, size }
+    }
+
+    fn center(&self) -> [f32; 2] {
+        [0, 1].map(|i| (self.origin[i] + self.size[i] / 2.0) / self.zoom)
+    }
+
+    fn to_screen(self, p: [f32; 2]) -> [f32; 2] {
+        [0, 1].map(|i| p[i] * self.zoom - self.origin[i])
+    }
+
+    fn to_land(self, p: [f32; 2]) -> [f32; 2] {
+        [0, 1].map(|i| (p[i] + self.origin[i]) / self.zoom)
+    }
+
+    fn window(&self, land: &Land, margin: [i32; 3]) -> Window {
+        let highest = land.heights.iter().copied().max().unwrap_or(0) as i32 * HEIGHT_STEP;
+        let [side, above, below] = margin;
+        let start = self.to_land([0.0; 2]).map(|v| v.floor() as i32);
+        let end = self.to_land(self.size).map(|v| v.ceil() as i32);
+        let x = (start[0] - side).div_euclid(TRIANGLE_WIDTH) - 1;
+        let y = (start[1] - above).div_euclid(TRIANGLE_HEIGHT) - 1;
+        // Mountains move nodes from below into the picture.
+        let last_x = (end[0] + side).div_euclid(TRIANGLE_WIDTH) + 1;
+        let last_y = (end[1] + below + highest).div_euclid(TRIANGLE_HEIGHT) + 1;
+        Window { x, y, columns: (last_x - x + 1) as u32, rows: (last_y - y + 1) as u32 }
+    }
+}
+
+/// The nodes whose things may be seen. Whoever fills [`Scene::things`] needs
+/// no others.
+pub fn window(land: &Land, camera: &Camera, size: (u32, u32)) -> Window {
+    Lens::new(camera, size).window(land, [REACH_SIDE, REACH_DOWN, REACH_UP])
+}
+
+/// The node next to a pixel of the target.
+pub fn pick_node(land: &Land, camera: &Camera, size: (u32, u32), at: [f32; 2]) -> (u16, u16) {
+    let lens = Lens::new(camera, size);
+    let p = lens.to_land(at);
+    let point = Lens { origin: lens.to_screen([0.0; 2]).map(|v| -v), ..lens };
+    let point = Lens { origin: [0, 1].map(|i| point.origin[i] + at[i]), size: [1.0; 2], ..lens };
+    let near = point.window(land, [TRIANGLE_WIDTH, TRIANGLE_HEIGHT, TRIANGLE_HEIGHT]);
+    let mut best = (f32::MAX, (0, 0));
+    for y in near.y..near.y + near.rows as i32 {
+        for x in near.x..near.x + near.columns as i32 {
+            let q = land.place(x, y);
+            let distance = (p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2);
+            if distance < best.0 {
+                best = (distance, land.wrap(x, y));
+            }
+        }
+    }
+    best.1
+}
+
+/// Which things are at which node: lists by node in one list.
+#[derive(Default)]
+struct ByNode {
+    /// Where the list of each node starts, and the end of the last.
+    starts: Vec<u32>,
+    things: Vec<u32>,
+}
+
+impl ByNode {
+    fn fill(&mut self, scene: &Scene) {
+        let land = &scene.land;
+        let nodes = land.width as usize * land.height as usize;
+        let node = |t: &Thing| {
+            (t.x < land.width && t.y < land.height).then(|| land.index(t.x, t.y))
+        };
+        self.starts.clear();
+        self.starts.resize(nodes + 1, 0);
+        for i in scene.things.iter().filter_map(node) {
+            self.starts[i + 1] += 1;
+        }
+        let mut sum = 0;
+        for s in &mut self.starts {
+            sum += *s;
+            *s = sum;
+        }
+        self.things.clear();
+        self.things.resize(sum as usize, 0);
+        // Backwards, so that the starts end up where they were.
+        for (n, thing) in scene.things.iter().enumerate().rev() {
+            if let Some(i) = node(thing) {
+                self.starts[i + 1] -= 1;
+                self.things[self.starts[i + 1] as usize] = n as u32;
+            }
+        }
+        // Now every start is one place too far.
+        self.starts.remove(0);
+        self.starts.push(sum);
+    }
+
+    fn at(&self, land: &Land, x: i32, y: i32) -> std::ops::Range<usize> {
+        let (x, y) = land.wrap(x, y);
+        let i = land.index(x, y);
+        self.starts[i] as usize..self.starts[i + 1] as usize
+    }
+}
+
+/// Owner of pictures that cannot be clicked.
+const NOBODY: u32 = u32::MAX;
+
+/// Draws scenes. Keeps pictures and the land on the graphics card.
+pub struct View {
+    looks: Looks,
+    ground: GroundRenderer,
+    sprites: Sprites,
+    /// Enlarged pictures: smooth, or with square pixels.
+    pub smooth: bool,
+    parts: Parts,
+    by_node: ByNode,
+    window: Window,
+}
+
+/// What most drawing functions need.
+struct Canvas<'a> {
+    gpu: &'a Gpu,
+    scene: &'a Scene,
+    lens: Lens,
+}
+
+/// Where and how the parts of a thing are drawn.
+#[derive(Clone, Copy)]
+struct Brush {
+    /// The thing's point, land pixels.
+    at: [f32; 2],
+    color: [[u8; 3]; 4],
+    /// Fog, 255 is clear.
+    light: u8,
+    owner: u32,
+}
+
+fn add(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
+    [a[0] + b[0], a[1] + b[1]]
+}
+
+fn between(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+}
+
+/// Walking cycles on the way to a node that lies this much higher: people take
+/// more time and more steps uphill.
+fn cycles(up: i32) -> f32 {
+    match up {
+        1 => 3.0,
+        2..=3 => 4.0,
+        4..=5 => 6.0,
+        _ => 2.0,
+    }
+}
+
+impl View {
+    /// `format` is that of the pictures it will draw on.
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, looks: Looks) -> anyhow::Result<Self> {
+        let ground = looks.ground().ok_or_else(|| anyhow::anyhow!("no look has a ground"))?;
+        Ok(Self {
+            ground: GroundRenderer::new(&gpu.device, &gpu.queue, format, ground)?,
+            sprites: Sprites::new(&gpu.device, format),
+            looks,
+            smooth: false,
+            parts: Parts::default(),
+            by_node: ByNode::default(),
+            window: Window { x: 0, y: 0, columns: 0, rows: 0 },
+        })
+    }
+
+    pub fn looks(&self) -> &Looks {
+        &self.looks
+    }
+
+    /// For [`Looks::prefer`]. A change of [`Group::Ground`] needs a new view.
+    pub fn looks_mut(&mut self) -> &mut Looks {
+        &mut self.looks
+    }
+
+    /// The ground in use, for [`crate::minimap`].
+    pub fn ground(&self) -> &Ground {
+        self.ground.ground()
+    }
+
+    /// Pictures in the last frame, and bytes for them on the graphics card.
+    pub fn statistics(&self) -> (usize, u64) {
+        (self.sprites.len(), self.sprites.memory())
+    }
+
+    /// Draws a scene on the whole target.
+    pub fn draw(
+        &mut self,
+        gpu: &Gpu,
+        target: &wgpu::TextureView,
+        size: (u32, u32),
+        scene: &Scene,
+        camera: &Camera,
+    ) {
+        self.prepare(gpu, size, scene, camera);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("Settlers II"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                ..Default::default()
+            });
+            self.paint(&mut pass);
+        }
+        gpu.queue.submit([encoder.finish()]);
+    }
+
+    /// The first half of [`Self::draw`]: decides what to draw and sends it to
+    /// the graphics card.
+    pub fn prepare(&mut self, gpu: &Gpu, size: (u32, u32), scene: &Scene, camera: &Camera) {
+        let lens = Lens::new(camera, size);
+        let land = &scene.land;
+        self.window = lens.window(land, [0, 0, 0]);
+        let place = (lens.center(), lens.zoom, size);
+        let window = self.window;
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        self.ground.prepare(device, queue, land, &window, place, self.smooth, scene.time);
+
+        self.sprites.clear();
+        self.by_node.fill(scene);
+        let canvas = Canvas { gpu, scene, lens };
+        let window = lens.window(land, [REACH_SIDE, REACH_DOWN, REACH_UP]);
+        // Whoever is between two rows is drawn after the upper one.
+        let mut later: Vec<(usize, [f32; 2])> = Vec::new();
+        for y in window.y..window.y + window.rows as i32 {
+            for x in window.x..window.x + window.columns as i32 {
+                self.node(&canvas, x, y, &mut later);
+            }
+            for (thing, place) in later.drain(..) {
+                self.thing(&canvas, thing, place);
+            }
+        }
+        for mark in &scene.marks {
+            for (x, y) in window.copies(land, mark.x, mark.y) {
+                let mut at = land.place(x, y);
+                if let Some(d) = mark.toward {
+                    at = add(at, land.way(x, y, d).map(|v| (v / 2.0).trunc()));
+                }
+                let brush = Brush { at, color: shades_of([255; 3]), light: 255, owner: NOBODY };
+                self.ask(&canvas, Group::Marks, brush, |l, o| l.mark(mark.what, o));
+            }
+        }
+        for shot in &scene.shots {
+            self.shot(&canvas, window, shot);
+        }
+        self.sprites.prepare(device, queue, size, self.smooth);
+    }
+
+    /// The second half of [`Self::draw`]: draws into a pass of the size given
+    /// to [`Self::prepare`].
+    pub fn paint(&self, pass: &mut wgpu::RenderPass) {
+        self.ground.draw(pass, &self.window);
+        self.sprites.draw(pass);
+    }
+
+    /// The uppermost thing at a pixel of the target, as its number in
+    /// [`Scene::things`] when [`Self::prepare`] was last called. Shadows and
+    /// transparent pixels do not count.
+    pub fn pick(&self, at: [f32; 2]) -> Option<usize> {
+        self.sprites.hit(at).filter(|&owner| owner != NOBODY).map(|owner| owner as usize)
+    }
+
+    /// Everything that belongs to a node; people between the rows go to
+    /// `later`.
+    fn node(&mut self, canvas: &Canvas, x: i32, y: i32, later: &mut Vec<(usize, [f32; 2])>) {
+        let scene = canvas.scene;
+        let land = &scene.land;
+        let (nx, ny) = land.wrap(x, y);
+        let node = land.index(nx, ny);
+        if land.fog[node] == Fog::Unseen {
+            return;
+        }
+        let place = land.place(x, y);
+        if land.stones[node][0] != 0 {
+            self.stones(canvas, x, y, place, land.stones[node], land.fog[node]);
+        }
+        let moving = |thing: usize| match scene.things[thing].what {
+            What::Settler(SettlerInfo { direction, .. }, Some(Way::ToNext(_))) => Some(direction),
+            What::Nature(NatureInfo::Animal { direction, .. }, Some(Way::ToNext(_))) => {
+                Some(direction)
+            }
+            What::Ship(info, Some(Way::ToNext(_))) => Some(info.direction),
+            _ => None,
+        };
+        // Things and figures in the caller's order, those from below between.
+        let mut figures = Vec::new();
+        for i in self.by_node.at(land, x, y) {
+            let thing = self.by_node.things[i] as usize;
+            match scene.things[thing].what {
+                What::Settler(..) | What::Ship(..) | What::Nature(NatureInfo::Animal { .. }, _) => {
+                    figures.push(thing)
+                }
+                _ => self.thing(canvas, thing, place),
+            }
+        }
+        let below = [
+            (Direction::SouthWest, Direction::NorthEast),
+            (Direction::SouthEast, Direction::NorthWest),
+        ];
+        for (from, to) in below {
+            let (fx, fy) = neighbour(x, y, from);
+            for i in self.by_node.at(land, fx, fy) {
+                let thing = self.by_node.things[i] as usize;
+                if moving(thing) == Some(to) {
+                    later.push((thing, land.place(fx, fy)));
+                }
+            }
+        }
+        for thing in figures {
+            match moving(thing) {
+                Some(Direction::NorthEast | Direction::NorthWest) => {}
+                Some(_) => later.push((thing, place)),
+                None if matches!(scene.things[thing].what, What::Ship(..)) => {
+                    later.push((thing, place))
+                }
+                None => self.thing(canvas, thing, place),
+            }
+        }
+    }
+
+    fn stones(
+        &mut self,
+        canvas: &Canvas,
+        x: i32,
+        y: i32,
+        place: [f32; 2],
+        stones: [u8; 4],
+        fog: Fog,
+    ) {
+        const TO: [Option<Direction>; 4] = [
+            None,
+            Some(Direction::East),
+            Some(Direction::SouthEast),
+            Some(Direction::SouthWest),
+        ];
+        for (owner, to) in stones.into_iter().zip(TO) {
+            let players = &canvas.scene.players;
+            let Some(player) = (owner as usize).checked_sub(1).and_then(|p| players.get(p)) else {
+                continue;
+            };
+            let half = to.map_or([0.0; 2], |d| canvas.scene.land.way(x, y, d));
+            let brush = Brush {
+                at: add(place, half.map(|v| (v / 2.0).trunc())),
+                color: player.shades,
+                light: brightness(fog),
+                owner: NOBODY,
+            };
+            self.ask(canvas, Group::Buildings, brush, |l, o| l.border_stone(player.nation, o));
+        }
+    }
+
+    /// Asks the looks for something and draws it. Returns who answered.
+    fn ask(
+        &mut self,
+        canvas: &Canvas,
+        group: Group,
+        brush: Brush,
+        question: impl Fn(&dyn Look, &mut Parts) -> bool,
+    ) -> Option<usize> {
+        let who = self.looks.ask(group, &mut self.parts, question)?;
+        let (look, zoom) = (self.looks.get(who), canvas.lens.zoom);
+        for part in &self.parts.list {
+            let entry = self.sprites.entry(
+                &canvas.gpu.device,
+                &canvas.gpu.queue,
+                who,
+                part.picture,
+                || look.image(part.picture),
+            );
+            let Some(entry) = entry else { continue };
+            let [r, g, b] =
+                part.tint.map(|c| (c as u32 * brush.light as u32 / 255) as u8);
+            self.sprites.push(entry, &Draw {
+                at: canvas.lens.to_screen(add(brush.at, part.at)),
+                scale: part.scale * zoom,
+                shadow: part.shadow,
+                visible: part.visible,
+                tint: [r, g, b, (part.alpha * 255.0) as u8],
+                player: part.player_color.map_or(brush.color, shades_of),
+                owner: brush.owner,
+            });
+        }
+        Some(who)
+    }
+
+    /// Where a building's door is, from its node.
+    fn door(&mut self, land: &Land, x: i32, y: i32, info: &BuildingInfo, at: Moment) -> [f32; 2] {
+        let flag = land.way(x, y, Direction::SouthEast);
+        let who = self
+            .looks
+            .ask(Group::Buildings, &mut self.parts, |l, o| l.building(info, at, o))
+            .map(|who| self.looks.get(who).door(info.kind, info.nation));
+        who.map_or([0.0; 2], |door| door.place(flag))
+    }
+
+    /// The door of the building at a node, if there is one.
+    fn door_at(&mut self, scene: &Scene, (x, y): (i32, i32)) -> Option<[f32; 2]> {
+        let info = self.by_node.at(&scene.land, x, y).find_map(|i| {
+            match scene.things[self.by_node.things[i] as usize].what {
+                What::Building(info) => Some(info),
+                _ => None,
+            }
+        })?;
+        Some(self.door(&scene.land, x, y, &info, Moment::default()))
+    }
+
+    /// Where somebody on the way is, and how many walking cycles he has done.
+    fn on_way(
+        &mut self,
+        canvas: &Canvas,
+        thing: &Thing,
+        place: [f32; 2],
+        direction: Direction,
+        way: Way,
+    ) -> ([f32; 2], f32) {
+        let scene = canvas.scene;
+        let (x, y) = (thing.x as i32, thing.y as i32);
+        let (at, done) = match way {
+            Way::FromDoor(offset) => {
+                let door = self.door_at(scene, (x, y)).unwrap_or([0.0; 2]);
+                // The builder walks 12 steps from one place to the next.
+                (add(door, offset), 0.0)
+            }
+            Way::ToNext(t) => {
+                let t = t.clamp(0.0, 1.0);
+                let to = neighbour(x, y, direction);
+                let mut start = [0.0; 2];
+                let mut end = scene.land.way(x, y, direction);
+                if direction == Direction::NorthWest {
+                    if let Some(door) = self.door_at(scene, to) {
+                        end = add(end, door);
+                    }
+                } else if direction == Direction::SouthEast {
+                    if let Some(door) = self.door_at(scene, (x, y)) {
+                        start = door;
+                    }
+                }
+                let up = scene.land.height_at(to.0, to.1) - scene.land.height_at(x, y);
+                (between(start, end, t), t * cycles(up))
+            }
+        };
+        // To whole pixels of the target, else he would be blurred.
+        let zoom = canvas.lens.zoom;
+        (add(place, at).map(|v| (v * zoom).round() / zoom), done)
+    }
+
+    fn thing(&mut self, canvas: &Canvas, number: usize, place: [f32; 2]) {
+        let scene = canvas.scene;
+        let thing = &scene.things[number];
+        let fog = scene.land.fog[scene.land.index(thing.x, thing.y)];
+        let player = scene.players.get(thing.player as usize);
+        let nation = player.map_or(Nation::Romans, |p| p.nation);
+        let mut brush = Brush {
+            at: place,
+            color: player.map_or(shades_of([255; 3]), |p| p.shades),
+            light: brightness(fog),
+            owner: number as u32,
+        };
+        let clear = fog == Fog::Visible;
+        // Nothing moves in the fog.
+        let time = if clear { scene.time } else { 0 };
+        let at = Moment { time, x: thing.x, y: thing.y };
+        match thing.what {
+            What::Building(info) => {
+                let mut info = if clear { info } else { remembered(&info) };
+                info.flag = scene.land.way(thing.x as i32, thing.y as i32, Direction::SouthEast);
+                self.ask(canvas, Group::Buildings, brush, |l, o| l.building(&info, at, o));
+            }
+            What::Fire(info) if clear => {
+                self.ask(canvas, Group::Buildings, brush, |l, o| l.fire(&info, at, o));
+            }
+            What::Flag { kind, goods } => {
+                let who = self.ask(canvas, Group::Buildings, brush, |l, o| {
+                    l.flag(kind, nation, at, o)
+                });
+                let Some(who) = who.filter(|_| clear) else { return };
+                let places = self.looks.get(who).goods_at_flag();
+                for (good, place) in goods.into_iter().zip(places).rev() {
+                    let Some(good) = good else { continue };
+                    let brush = Brush { at: add(brush.at, place), ..brush };
+                    self.ask(canvas, Group::Goods, brush, |l, o| {
+                        l.good(good, GoodPlace::Ground, o)
+                    });
+                }
+            }
+            What::Nature(NatureInfo::Animal { species, direction, mut pose, fading }, way) => {
+                if !clear {
+                    return;
+                }
+                if let Some(way) = way {
+                    let (at, done) = self.on_way(canvas, thing, place, direction, way);
+                    brush.at = at;
+                    if let AnimalPose::Walk { cycle } = &mut pose {
+                        *cycle = done;
+                    }
+                }
+                let animal = NatureInfo::Animal { species, direction, pose, fading };
+                self.ask(canvas, Group::Nature, brush, |l, o| l.nature(&animal, at, o));
+            }
+            What::Nature(info, _) => {
+                self.ask(canvas, Group::Nature, brush, |l, o| l.nature(&info, at, o));
+            }
+            What::ShipSite(percent) => {
+                self.ask(canvas, Group::Settlers, brush, |l, o| l.ship_site(percent, o));
+            }
+            What::Settler(mut info, way) if clear => {
+                if let Some(way) = way {
+                    let (at, done) = self.on_way(canvas, thing, place, info.direction, way);
+                    brush.at = at;
+                    if let (Pose::Walk { cycle }, Way::ToNext(_)) = (&mut info.pose, way) {
+                        *cycle = done;
+                    }
+                }
+                self.ask(canvas, Group::Settlers, brush, |l, o| l.settler(&info, at, o));
+            }
+            What::Ship(info, way) if clear => {
+                if let Some(way) = way {
+                    brush.at = self.on_way(canvas, thing, place, info.direction, way).0;
+                }
+                self.ask(canvas, Group::Settlers, brush, |l, o| l.ship(&info, at, o));
+            }
+            What::Fire(_) | What::Settler(..) | What::Ship(..) => {}
+        }
+    }
+
+    fn shot(&mut self, canvas: &Canvas, window: Window, shot: &Shot) {
+        let land = &canvas.scene.land;
+        // The short way, perhaps over the edge of the map.
+        let short = |from: u16, to: u16, size: u16| {
+            let size = size.max(1) as i32;
+            (to as i32 - from as i32 + size / 2).rem_euclid(size) - size / 2
+        };
+        let dx = short(shot.from.0, shot.to.0, land.width);
+        let dy = short(shot.from.1, shot.to.1, land.height);
+        for (x, y) in window.copies(land, shot.from.0, shot.from.1) {
+            let (start, end) = (land.place(x, y), land.place(x + dx, y + dy));
+            let mut brush = Brush { at: end, color: shades_of([255; 3]), light: 255, owner: NOBODY };
+            if let Some(p) = shot.bursting {
+                self.ask(canvas, Group::Buildings, brush, |l, o| l.shot(&ShotInfo::Bursting(p), o));
+                continue;
+            }
+            let t = shot.flight.fraction();
+            brush.at = between(start, end, t);
+            let shadow = ShotInfo::Flying { shadow: true };
+            self.ask(canvas, Group::Buildings, brush, |l, o| l.shot(&shadow, o));
+            // A parabola, 50 pixels high.
+            brush.at[1] += ((t - 0.5).powi(2) - 0.25) * 200.0;
+            let stone = ShotInfo::Flying { shadow: false };
+            self.ask(canvas, Group::Buildings, brush, |l, o| l.shot(&stone, o));
+        }
+    }
+}
+
+fn brightness(fog: Fog) -> u8 {
+    match fog {
+        Fog::Unseen => 0,
+        Fog::Seen => 128,
+        Fog::Visible => 255,
+    }
+}
+
+/// What is left of a building in the memory of the player.
+fn remembered(info: &BuildingInfo) -> BuildingInfo {
+    let mut old = BuildingInfo::new(info.kind, info.nation);
+    old.stage = match info.stage {
+        Stage::Construction { frame, walls, .. } => {
+            Stage::Construction { boards: 0, stones: 0, frame, walls }
+        }
+        stage => stage,
+    };
+    debug_assert!(old.kind != Building::Mill || old.work.is_none());
+    old
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wusel_formats_s2::terrain::Landscape;
+
+    fn camera(center: [f32; 2], zoom: f32) -> Camera {
+        Camera { center, zoom }
+    }
+
+    #[test]
+    fn window_holds_all_visible_nodes() {
+        let mut land = Land::new(Landscape::Greenland, 32, 32, 8);
+        land.heights[5 * 32 + 5] = 60;
+        for zoom in [0.3, 1.0, 2.5] {
+            let camera = camera([-300.0, 4000.0], zoom);
+            let size = (800, 600);
+            let lens = Lens::new(&camera, size);
+            let window = lens.window(&land, [0; 3]);
+            for y in 60..220 {
+                for x in -80..80 {
+                    let p = lens.to_screen(land.place(x, y));
+                    let visible = p[0] >= 0.0 && p[1] >= 0.0 && p[0] < 800.0 && p[1] < 600.0;
+                    let (dx, dy) = (x - window.x, y - window.y);
+                    let inside = dx >= 0
+                        && dy >= 0
+                        && dx < window.columns as i32
+                        && dy < window.rows as i32;
+                    assert!(inside || !visible, "{x},{y} zoom {zoom}");
+                    // Its triangles reach further.
+                    let right = p[0] - 84.0 * zoom < 800.0;
+                    assert!(!(visible || right && p[0] > 0.0) || dx < window.columns as i32 + 1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn copies() {
+        let land = Land::new(Landscape::Greenland, 10, 10, 8);
+        let window = Window { x: -5, y: 3, columns: 20, rows: 4 };
+        let found: Vec<_> = window.copies(&land, 7, 4).collect();
+        assert_eq!(found, [(-3, 4), (7, 4)]);
+        assert_eq!(window.copies(&land, 7, 9).count(), 0);
+    }
+
+    #[test]
+    fn picks_the_nearest_node() {
+        let mut land = Land::new(Landscape::Greenland, 16, 16, 8);
+        land.heights[4 * 16 + 4] = 30;
+        for (zoom, center) in [(1.0, [200.0, 100.0]), (2.0, [-500.0, 900.0]), (0.5, [0.0, 0.0])] {
+            let camera = camera(center, zoom);
+            let lens = Lens::new(&camera, (640, 480));
+            for (x, y) in [(4, 4), (0, 0), (15, 15), (3, 9), (-1, -1), (20, 4)] {
+                let p = lens.to_screen(land.place(x, y));
+                let found = pick_node(&land, &camera, (640, 480), [p[0] + 1.0, p[1] - 2.0]);
+                assert_eq!(found, land.wrap(x, y), "zoom {zoom}");
+            }
+        }
+    }
+
+    #[test]
+    fn things_by_node() {
+        let land = Land::new(Landscape::Greenland, 4, 4, 8);
+        let thing = |x, y, n| Thing { x, y, player: 0, what: What::ShipSite(n) };
+        let scene = Scene {
+            land,
+            players: Vec::new(),
+            things: vec![thing(3, 3, 0), thing(1, 0, 1), thing(9, 0, 2), thing(3, 3, 3)],
+            shots: Vec::new(),
+            marks: Vec::new(),
+            time: 0,
+        };
+        let mut by_node = ByNode::default();
+        by_node.fill(&scene);
+        let at = |x, y| by_node.things[by_node.at(&scene.land, x, y)].to_vec();
+        assert_eq!(at(3, 3), [0, 3]);
+        assert_eq!(at(-1, -1), [0, 3]);
+        assert_eq!(at(1, 0), [1]);
+        assert!(at(0, 0).is_empty());
+    }
+}

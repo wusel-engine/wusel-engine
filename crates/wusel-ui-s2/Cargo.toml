@@ -1,0 +1,12 @@
+[package]
+name = "wusel-ui-s2"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The in-game interface of The Settlers II: windows, controls, input"
+
+[dependencies]
+wusel-formats-s2 = { path = "../wusel-formats-s2" }
+wusel-gpu = { path = "../wusel-gpu" }
+anyhow.workspace = true
+wgpu = "30.0.1"

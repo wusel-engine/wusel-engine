@@ -1,0 +1,749 @@
+// Ported from JSettlers (https://github.com/paulwedeck/settlers-remake), commit 6ad8c4230a4a
+// Copyright (c) 2015 - 2018
+// The original is under the MIT License, see LICENSE-JSETTLERS.
+
+//! The look of The Settlers III, with the pictures of the user's own copy.
+//! Which picture shows what, and the speed of the animations, come from
+//! JSettlers (`MapObjectDrawer` and the building files); the numbers of the
+//! decorations in map files were found by comparing maps with the pictures.
+
+use crate::{grid, look::*};
+use anyhow::{Context, Result, anyhow, bail};
+use std::{cell::RefCell, collections::HashMap, path::Path};
+use wusel_formats_s3::{
+    contents::{
+        self, Action, Building, Direction, Good, Landscape, People, PictureRef, Settler, landscape,
+        objects, settlers, settlers::Animation, ui,
+    },
+    graphics::Graphics,
+    map::types::Resource,
+    picture::Picture,
+};
+
+/// Milliseconds per picture of trees, flags and so on.
+const FRAME_TIME: u32 = 100;
+/// Smoke starts this far above its foot.
+const SMOKE_HEIGHT: f32 = 60.0;
+/// Arrows fly at the height of the bow, and in an arc.
+const SHOT_HEIGHT: f32 = 20.0;
+/// Marks above a settler's feet.
+const SELECTION_HEIGHT: f32 = 20.0;
+const HEALTH_HEIGHT: f32 = 38.0;
+const PLACES: &str = include_str!("../data/building-places.txt");
+
+/// The stock is six pictures around the goods inside; rows nearer to the viewer.
+const STOCK_ROWS: [f32; 6] = [-4.0, -2.0, 2.0, 3.0, 2.0, -2.0];
+
+/// Grown trees in the order of the map files' kinds, and the sequences with
+/// their young and falling pictures. Always two kinds share these.
+const TREES: [(u16, u16); TREE_KINDS as usize] = [
+    (1, 3),
+    (2, 3),
+    (4, 6),
+    (5, 6),
+    (7, 9),
+    (8, 9),
+    (10, 12),
+    (11, 12),
+    (13, 15),
+    (14, 15),
+    (16, 18),
+    (17, 18),
+    (19, 21),
+    (20, 21),
+];
+
+/// Places of one building, with those the view does not ask for.
+#[derive(Default)]
+struct Places {
+    public: BuildingPlaces,
+    metal: Option<(i32, i32)>,
+    bowl: Option<(i32, i32)>,
+}
+
+pub struct S3Look {
+    graphics: Graphics,
+    places: HashMap<(People, Building), Places>,
+    /// Number of frames of a sequence, 0: does not exist.
+    frames: RefCell<HashMap<(u8, u16), u16>>,
+    /// The animation of the people and the Romans' one.
+    animations: RefCell<HashMap<SettlerKey, [Animation; 2]>>,
+}
+
+type SettlerKey = (People, Settler, Action, Good, Direction);
+
+impl S3Look {
+    /// From the folder of an installation.
+    pub fn open(installation: &Path) -> Result<Self> {
+        let folder = std::fs::read_dir(installation)?
+            .flatten()
+            .find(|e| e.file_name().eq_ignore_ascii_case("GFX"))
+            .with_context(|| format!("no folder GFX in {}", installation.display()))?;
+        let graphics = Graphics::open(&folder.path())?;
+        let edition = graphics.detect_edition()?;
+        Self::new(graphics.with_edition(edition))
+    }
+
+    pub fn new(graphics: Graphics) -> Result<Self> {
+        Ok(Self {
+            graphics,
+            places: read_places(PLACES)?,
+            frames: RefCell::default(),
+            animations: RefCell::default(),
+        })
+    }
+
+    pub fn graphics(&self) -> &Graphics {
+        &self.graphics
+    }
+
+    fn frames(&self, file: u8, sequence: u16) -> u16 {
+        *self.frames.borrow_mut().entry((file, sequence)).or_insert_with(|| {
+            let count = self.graphics.file(file).and_then(|f| Ok(f.frame_count(sequence as usize)?));
+            count.unwrap_or(0).min(u16::MAX as usize) as u16
+        })
+    }
+
+    /// The frame that belongs to a progress of 0 to 1.
+    fn by_progress(&self, file: u8, sequence: u16, progress: f32) -> PictureRef {
+        let count = self.frames(file, sequence).max(1);
+        let frame = (progress.max(0.0) * count as f32) as u16;
+        PictureRef::settler(file, sequence, frame.min(count - 1))
+    }
+
+    fn by_time(&self, file: u8, sequence: u16, at: Moment, shift: u32) -> PictureRef {
+        let count = self.frames(file, sequence) as u32;
+        PictureRef::settler(file, sequence, at.frame(count, FRAME_TIME, shift) as u16)
+    }
+
+    /// A settler's picture; the Romans' one if the people has none.
+    fn settler_picture(&self, key: SettlerKey, progress: f32) -> PictureRef {
+        let (people, kind, action, good, direction) = key;
+        let [own, roman] = *self.animations.borrow_mut().entry(key).or_insert_with(|| {
+            [people, People::Roman].map(|p| settlers::animation(p, kind, action, good, direction))
+        });
+        let picture = own.at(progress);
+        match picture {
+            PictureRef::Settler { file, sequence, frame } if frame >= self.frames(file, sequence) => {
+                roman.at(progress)
+            }
+            _ => picture,
+        }
+    }
+
+    fn decode(&self, picture: PictureRef, shadow: bool) -> Option<Image> {
+        let layers = self.graphics.picture(picture).ok()?;
+        if shadow {
+            return Some(image(&layers.shadow?, None)).filter(|i| i.width > 0);
+        }
+        Some(image(&layers.picture, layers.player.as_ref())).filter(|i| i.width > 0)
+    }
+}
+
+/// Bit in a [`PictureId`] of this look.
+const SHADOW: u64 = 1 << 40;
+
+fn id(picture: PictureRef) -> PictureId {
+    match picture {
+        PictureRef::Settler { file, sequence, frame } => {
+            PictureId((file as u64) << 32 | (sequence as u64) << 16 | frame as u64)
+        }
+        // the view draws nothing else
+        _ => PictureId(u64::MAX >> 1),
+    }
+}
+
+fn from_id(id: PictureId) -> (PictureRef, bool) {
+    let n = id.0;
+    (PictureRef::settler((n >> 32) as u8, (n >> 16) as u16, n as u16), n & SHADOW != 0)
+}
+
+/// Picture with its shadow.
+fn both(out: &mut Parts, picture: PictureRef) -> &mut Part {
+    shadow(out, picture);
+    out.push(id(picture))
+}
+
+fn shadow(out: &mut Parts, picture: PictureRef) {
+    out.shadow(PictureId(id(picture).0 | SHADOW));
+}
+
+/// Puts picture and player layer into one frame. In the files the player's
+/// layer lies below the picture; here it is above, so it keeps only the
+/// pixels that the picture leaves free.
+fn image(picture: &Picture, player: Option<&Picture>) -> Image {
+    let all: Vec<&Picture> =
+        [Some(picture), player].into_iter().flatten().filter(|p| !p.is_empty()).collect();
+    let min = |f: fn(&Picture) -> i32| all.iter().map(|p| f(p)).min().unwrap_or(0);
+    let max = |f: fn(&Picture) -> i32| all.iter().map(|p| f(p)).max().unwrap_or(0);
+    let (left, top) = (min(|p| p.offset_x), min(|p| p.offset_y));
+    let width = (max(|p| p.offset_x + p.width as i32) - left).max(0) as u32;
+    let height = (max(|p| p.offset_y + p.height as i32) - top).max(0) as u32;
+    let spread = |p: &Picture| {
+        let mut rgba = vec![0; width as usize * height as usize * 4];
+        let (dx, dy) = ((p.offset_x - left) as usize, (p.offset_y - top) as usize);
+        let line = p.width as usize * 4;
+        for (y, source) in p.rgba.chunks_exact(line.max(4)).enumerate() {
+            let start = ((y + dy) * width as usize + dx) * 4;
+            rgba[start..start + line].copy_from_slice(source);
+        }
+        rgba
+    };
+    let empty = || vec![0; width as usize * height as usize * 4];
+    let rgba = if picture.is_empty() { empty() } else { spread(picture) };
+    let player = player.filter(|p| !p.is_empty()).map(|p| {
+        let mut layer = spread(p);
+        for (own, above) in layer.chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
+            if above[3] > 0 {
+                own[3] = 0;
+            }
+        }
+        layer
+    });
+    Image { width, height, origin: [-left, -top], rgba, player }
+}
+
+/// Buildings where somebody works alone have a small flag on the roof, all
+/// others one before the door.
+fn flag_kind(kind: Building) -> FlagKind {
+    if crate::needs_worker(kind) { FlagKind::Roof } else { FlagKind::Door }
+}
+
+fn read_places(text: &str) -> Result<HashMap<(People, Building), Places>> {
+    let pair = |word: Option<&str>| -> Result<(i32, i32)> {
+        let (x, y) = word.and_then(|w| w.split_once(',')).context("two numbers expected")?;
+        Ok((x.parse()?, y.parse()?))
+    };
+    let mut all = HashMap::new();
+    for (number, line) in text.lines().enumerate() {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let mut read = || -> Result<()> {
+            let mut fields = line.split(';').map(str::trim);
+            let (people, kind) =
+                fields.next().and_then(|f| f.split_once(' ')).context("name expected")?;
+            let people = People::from_name(people).context("unknown people")?;
+            let kind = Building::from_name(kind).context("unknown building")?;
+            let mut places = Places::default();
+            // points of the map from the building's own; its ground is flat
+            let point = |(x, y): (i32, i32)| grid::to_land(x as f32, y as f32, 0.0);
+            let mut roof = Vec::new();
+            for field in fields {
+                let mut words = field.split(' ');
+                let what = words.next().unwrap_or("");
+                let (x, y) = pair(words.next())?;
+                let soldier = |roof, right| SoldierPlace { at: [x as f32, -y as f32], roof, right };
+                match what {
+                    "flag" => {
+                        let flag = flag_kind(kind);
+                        // on the roof: just before the building
+                        let row = if flag == FlagKind::Roof { 0.6 } else { y as f32 };
+                        places.public.flag = Some((flag, Place { at: point((x, y)), row }));
+                    }
+                    "smoke" => {
+                        let more = words.next();
+                        let fire = more == Some("fire");
+                        let (right, down) = if fire { (0, 0) } else { pair(more)? };
+                        let at = point((x, y));
+                        let at = [at[0] + right as f32, at[1] + down as f32 - SMOKE_HEIGHT];
+                        let place = Place { at, row: (y as f32).max(0.7) };
+                        places.public.smoke = Some((fire, place));
+                    }
+                    "metal" => places.metal = Some((x, y)),
+                    "bowl" => places.bowl = Some((x, y)),
+                    "window" => {
+                        let right = words.next() == Some("R");
+                        places.public.soldiers.push(soldier(false, right));
+                    }
+                    "roof" => roof.push(soldier(true, false)),
+                    _ => bail!("unknown place {what:?}"),
+                }
+            }
+            places.public.soldiers.extend(roof);
+            all.insert((people, kind), places);
+            Ok(())
+        };
+        read().map_err(|e| anyhow!("building places, line {}: {e}", number + 1))?;
+    }
+    Ok(all)
+}
+
+/// Picture for a decoration of map files.
+fn decoration(number: u8) -> Option<PictureRef> {
+    let (sequence, frame) = match number {
+        1..=20 => (29, number - 1),
+        21..=28 => (30, number - 21),
+        29..=34 => (28, number - 29),
+        35..=67 => (objects::DECORATIONS, number - 35),
+        // the reefs follow the boundary stones
+        111..=114 => (29, number - 111 + 20),
+        _ => return None,
+    };
+    Some(PictureRef::settler(objects::FILE, sequence, frame as u16))
+}
+
+impl Look for S3Look {
+    fn name(&self) -> &str {
+        "The Settlers III"
+    }
+
+    fn image(&self, picture: PictureId) -> Option<Image> {
+        let (picture, shadow) = from_id(picture);
+        self.decode(picture, shadow)
+    }
+
+    fn building(&self, what: &BuildingInfo, at: Moment, out: &mut Parts) -> bool {
+        // a building of a people that never had it: as others build it
+        let pictures = std::iter::once(what.people)
+            .chain(People::ALL.iter().copied())
+            .find_map(|p| contents::building(p, what.kind));
+        let Some(pictures) = pictures else { return false };
+        let people = pictures.people;
+        let finished = pictures.finished;
+        let Some(&main) = finished.first() else { return false };
+        match what.stage {
+            Stage::Construction { frame, walls } => {
+                let skeleton = pictures.skeleton;
+                if skeleton.is_empty() {
+                    for &p in finished {
+                        out.push(id(p)).visible((frame + walls) / 2.0);
+                    }
+                    return true;
+                }
+                for &p in skeleton {
+                    if frame >= 1.0 {
+                        both(out, p);
+                    } else {
+                        out.push(id(p)).visible(frame);
+                    }
+                }
+                if walls > 0.0 {
+                    for &p in finished {
+                        out.push(id(p)).visible(walls);
+                    }
+                }
+            }
+            Stage::Finished if what.kind == Building::Mill && what.working => {
+                let (file, sequence) = contents::mill_sequence(people);
+                shadow(out, main);
+                out.push(id(self.by_time(file, sequence, at, at.shift())));
+            }
+            Stage::Finished if what.kind == Building::Stock => {
+                for (&p, row) in finished.iter().zip(STOCK_ROWS) {
+                    shadow(out, p);
+                    out.push(id(p)).row(row);
+                }
+            }
+            Stage::Finished => {
+                let part = both(out, main);
+                if what.kind == Building::MarketPlace {
+                    part.flat();
+                }
+                // the front of a tower, before the soldiers
+                for &p in &finished[1..] {
+                    both(out, p).row(0.5);
+                }
+            }
+        }
+        if let Some(progress) = what.metal {
+            let gold = what.kind == Building::Goldmelt;
+            let (file, sequence) = contents::molten_metal_sequence(people, gold);
+            if let Some((x, y)) = self.places.get(&(people, what.kind)).and_then(|p| p.metal) {
+                // it flows during the first two thirds of the work
+                let frame = ((progress.max(0.0) * 36.0) as u16)
+                    .min(self.frames(file, sequence).max(1) - 1);
+                let [px, py] = grid::to_land(x as f32, y as f32, 0.0);
+                let picture = PictureRef::settler(file, sequence, frame);
+                out.push(id(picture)).at(px, py).row(y as f32 + 1.0);
+            }
+        }
+        true
+    }
+
+    fn places(&self, kind: Building, people: People) -> Option<&BuildingPlaces> {
+        Some(&self.places.get(&(people, kind))?.public)
+    }
+
+    fn guard(&self, kind: Settler, people: People, right: bool, out: &mut Parts) -> bool {
+        let Some(picture) = ui::garrison(people, kind, right) else { return false };
+        out.push(id(picture));
+        true
+    }
+
+    fn bowl(&self, people: People, fill: f32, out: &mut Parts) -> bool {
+        let place = self.places.get(&(people, Building::Temple)).and_then(|p| p.bowl);
+        let Some((x, y)) = place else { return false };
+        let (file, sequence) = contents::manna_bowl_sequence(people);
+        let picture = PictureRef::settler(file, sequence, (fill.clamp(0.0, 1.0) * 8.0) as u16);
+        let [px, py] = grid::to_land(x as f32, y as f32, 0.0);
+        both(out, picture);
+        for part in &mut out.list {
+            part.at(px, py).row(y as f32);
+        }
+        true
+    }
+
+    fn flag(&self, kind: FlagKind, _: People, at: Moment, out: &mut Parts) -> bool {
+        let sequence = match kind {
+            FlagKind::Door => objects::DOOR_FLAG,
+            FlagKind::Roof => objects::ROOF_FLAG,
+        };
+        both(out, self.by_time(objects::FLAG_FILE, sequence, at, 0));
+        true
+    }
+
+    fn border_post(&self, _: People, out: &mut Parts) -> bool {
+        both(out, PictureRef::settler(objects::FLAG_FILE, objects::BORDER_POST, 0));
+        true
+    }
+
+    fn dock(&self, out: &mut Parts) -> bool {
+        both(out, PictureRef::settler(objects::FILE, objects::DOCK, 0));
+        true
+    }
+
+    fn settler(&self, what: &SettlerInfo, out: &mut Parts) -> bool {
+        let key = (what.people, what.kind, what.action, what.good, what.direction);
+        both(out, self.settler_picture(key, what.progress));
+        true
+    }
+
+    fn ship(&self, what: &ShipInfo, layer: ShipLayer, out: &mut Parts) -> bool {
+        // the tables name the layers of a ship like goods
+        let good = match layer {
+            ShipLayer::Hull => Good::Iron,
+            ShipLayer::Sail => Good::Trunk,
+            ShipLayer::Front => Good::Plank,
+        };
+        let action = if what.sailing { Action::Walking } else { Action::NoAction };
+        let key = (what.people, what.kind, action, good, what.direction);
+        both(out, self.settler_picture(key, 0.0));
+        true
+    }
+
+    fn ship_site(&self, what: &ShipInfo, progress: f32, out: &mut Parts) -> bool {
+        let key = (what.people, what.kind, Action::NoAction, Good::Tree, what.direction);
+        out.push(id(self.settler_picture(key, 0.0))).visible(progress);
+        true
+    }
+
+    fn stack(&self, good: Good, count: u8, out: &mut Parts) -> bool {
+        let Some(picture) = good.stack(count.clamp(1, 8) as u16) else { return false };
+        both(out, picture);
+        true
+    }
+
+    fn nature(&self, what: &NatureInfo, at: Moment, out: &mut Parts) -> bool {
+        let thing = |sequence, frame| PictureRef::settler(objects::FILE, sequence, frame);
+        let picture = match *what {
+            NatureInfo::Tree { kind, phase } => {
+                let (grown, change) = TREES[(kind % TREE_KINDS) as usize];
+                match phase {
+                    TreePhase::Grown => self.by_time(objects::FILE, grown, at, at.shift()),
+                    TreePhase::Growing(p) if p < 0.33 => thing(objects::SAPLING, 0),
+                    TreePhase::Growing(p) if p < 0.66 => thing(change, objects::TREE_SMALL),
+                    TreePhase::Growing(_) => thing(change, objects::TREE_MEDIUM),
+                    TreePhase::Dead(p) => thing(change, dead_tree(p)),
+                    TreePhase::Burning => {
+                        let count = self.frames(objects::FILE, objects::BURNING_TREE) as u32;
+                        let frame = at.frame(count, FRAME_TIME / 5, at.shift());
+                        thing(objects::BURNING_TREE, frame as u16)
+                    }
+                }
+            }
+            NatureInfo::Stone { left } => thing(objects::STONE, 12 - left.min(12) as u16),
+            NatureInfo::Crop { crop, phase } => {
+                let pictures = match crop {
+                    Crop::Corn => objects::CORN,
+                    Crop::Rice => objects::RICE,
+                    Crop::Wine => objects::WINE,
+                };
+                let frame = match phase {
+                    CropPhase::Growing(p) => {
+                        ((p.max(0.0) * pictures.ripe as f32) as u16).min(pictures.ripe)
+                    }
+                    CropPhase::Ripe => pictures.ripe,
+                    CropPhase::Harvested => pictures.harvested,
+                };
+                thing(pictures.sequence, frame)
+            }
+            NatureInfo::Hive { fill } => {
+                let sequence = match fill {
+                    0 => objects::EMPTY_HIVE,
+                    1 => *objects::HIVES.start(),
+                    _ => *objects::HIVES.end(),
+                };
+                self.by_time(objects::ANIMAL_FILE, sequence, at, at.shift())
+            }
+            NatureInfo::Decoration(number) => match decoration(number) {
+                Some(picture) => picture,
+                None => return false,
+            },
+            NatureInfo::Waves => {
+                let count = self.frames(objects::FILE, objects::WAVES) as u32;
+                // every patch comes and goes on its own
+                let mixed = (at.x as u32).wrapping_mul(0x9e37_79b1)
+                    ^ (at.y as u32).wrapping_mul(0x85eb_ca77);
+                let frame = at.frame(count, FRAME_TIME * 2, mixed >> 12) as u16;
+                // always seen from above, never before anything
+                both(out, thing(objects::WAVES, frame)).flat();
+                return true;
+            }
+            NatureInfo::Fish => {
+                // a jump of 15 pictures every 100 seconds, four different ones
+                let step = at.time / FRAME_TIME as u64 + at.shift() as u64;
+                let (frame, jump) = (step % 1024, step / 1024 % 4);
+                if frame >= 15 {
+                    return true;
+                }
+                let frame = (jump * 15 + frame) as u16;
+                PictureRef::settler(objects::ANIMAL_FILE, objects::FISH, frame)
+            }
+            NatureInfo::Pig => {
+                let count = self.frames(objects::ANIMAL_FILE, objects::PIG) as u32;
+                let frame = at.frame(count, FRAME_TIME * 2, at.shift());
+                PictureRef::settler(objects::ANIMAL_FILE, objects::PIG, frame as u16)
+            }
+            NatureInfo::Donkey => match objects::DONKEY {
+                PictureRef::Settler { file, sequence, frame } => {
+                    let turned = at.frame(6, FRAME_TIME * 20, at.shift()) as u16;
+                    PictureRef::settler(file, sequence, frame + turned)
+                }
+                other => other,
+            },
+            NatureInfo::Sign { found, amount } => {
+                let sequence = match found {
+                    Some(Resource::Coal) => 94,
+                    Some(Resource::Gems) => 95,
+                    Some(Resource::GoldOre) => 96,
+                    Some(Resource::IronOre) => 97,
+                    Some(Resource::Sulfur) => 98,
+                    Some(Resource::Fish) | None => 99,
+                };
+                self.by_progress(objects::FILE, sequence, amount)
+            }
+        };
+        both(out, picture);
+        true
+    }
+
+    fn shot(&self, what: ShotKind, to: Direction, progress: f32, out: &mut Parts) -> bool {
+        let picture = match what {
+            ShotKind::Arrow => {
+                // rising, level, falling
+                let frame = (progress.clamp(0.0, 1.0) * 2.0).round() as u16;
+                PictureRef::settler(objects::FILE, objects::ARROWS[arrow(to)], frame)
+            }
+            ShotKind::Ball(good) => match good.stack_sequence() {
+                Some(sequence) => PictureRef::settler(objects::FILE, sequence, to as u16),
+                None => return false,
+            },
+        };
+        let p = progress.clamp(0.0, 1.0);
+        let height = SHOT_HEIGHT + SHOT_HEIGHT * p * (1.0 - p);
+        both(out, picture);
+        for part in &mut out.list {
+            part.at(0.0, -height);
+            part.flat = p >= 1.0;
+        }
+        true
+    }
+
+    fn effect(&self, what: EffectInfo, progress: f32, out: &mut Parts) -> bool {
+        let (file, sequence) = match what {
+            EffectInfo::Collapse => (objects::FLAG_FILE, objects::COLLAPSE_SMOKE),
+            EffectInfo::Smoke { fire: false } => (objects::FLAG_FILE, objects::SMOKE),
+            EffectInfo::Smoke { fire: true } => (objects::FLAG_FILE, objects::SMOKE_WITH_FIRE),
+            EffectInfo::Ghost => objects::DYING_SETTLER,
+            EffectInfo::Spell(sequence) => (objects::FILE, sequence),
+        };
+        both(out, self.by_progress(file, sequence, progress));
+        true
+    }
+
+    fn mark(&self, what: MarkInfo, out: &mut Parts) -> bool {
+        use objects::MARK_FILE;
+        match what {
+            MarkInfo::SelectedSettler => {
+                let picture = PictureRef::settler(MARK_FILE, objects::SELECTED_SETTLER, 0);
+                out.push(id(picture)).at(0.0, -SELECTION_HEIGHT);
+            }
+            MarkInfo::Health(health) => {
+                let picture = self.by_progress(MARK_FILE, objects::HEALTH, 1.0 - health);
+                out.push(id(picture)).at(0.0, -HEALTH_HEIGHT);
+            }
+            MarkInfo::Spell { spell, number } => {
+                let sequence = objects::EFFECTS[spell as usize];
+                // three in a line, the first line has room for two
+                let place = number as f32 + 1.0;
+                let (x, y) = (place % 3.0 * 10.0, (place / 3.0).floor() * 10.0);
+                let picture = PictureRef::settler(objects::FILE, sequence, 0);
+                out.push(id(picture)).at(x, y - SELECTION_HEIGHT);
+            }
+            MarkInfo::SelectedBuilding => {
+                out.push(id(PictureRef::settler(MARK_FILE, objects::SELECTED_BUILDING, 0)));
+            }
+            MarkInfo::WorkArea(p) => {
+                both(out, self.by_progress(objects::FILE, objects::WORK_AREA_MARK, p));
+            }
+            MarkInfo::Construction(p) => {
+                out.push(id(self.by_progress(MARK_FILE, objects::HEALTH, p)));
+            }
+            MarkInfo::SitePost => {
+                both(out, PictureRef::settler(objects::FILE, objects::BUILDING_SITE_POST, 0));
+            }
+            MarkInfo::SiteSign => {
+                both(out, PictureRef::settler(objects::FILE, objects::BUILDING_SITE_SIGN, 0));
+            }
+            MarkInfo::MoveTarget(p) => {
+                out.push(id(self.by_progress(objects::MOVE_TARGET.0, 0, p)));
+            }
+            MarkInfo::Goto { small } => {
+                let (file, sequence) = objects::MOVE_TARGET;
+                out.push(id(PictureRef::settler(file, sequence, small as u16)));
+            }
+        }
+        true
+    }
+
+    fn ground(&self) -> Option<Ground> {
+        let file = self.graphics.file(landscape::FILE).ok()?;
+        let count = landscape::ATLAS_CELLS.len();
+        let textures = (0..count).map(|i| {
+            let picture = file.landscape(i).unwrap_or(Picture {
+                width: 0,
+                height: 0,
+                offset_x: 0,
+                offset_y: 0,
+                rgba: Vec::new(),
+            });
+            ground_texture(i, &picture)
+        });
+        Some(Ground { textures: textures.collect() })
+    }
+
+    fn ground_part(&self, what: &GroundTriangle) -> Option<GroundPart> {
+        let GroundTriangle { x, y, up, corners } = *what;
+        // the tables want the four corners of the point's two triangles
+        let at = |px: i32, py: i32| match (px - x, py - y, up) {
+            (0, 0, _) => corners[0],
+            (0, 1, true) => corners[1],
+            (1, 1, true) => corners[2],
+            (1, 1, false) => corners[1],
+            (1, 0, false) => corners[2],
+            _ => Landscape::Grass, // belongs to the other triangle
+        };
+        let [first, second] = landscape::triangles(x, y, at);
+        let triangle = if up { first } else { second };
+        let (column, row, _) = landscape::ATLAS_CELLS[triangle.texture as usize];
+        let size = landscape::ATLAS_SIZE as f32;
+        let at = triangle.uv.map(|(u, v)| {
+            [(u * size - column as f32 * 32.0).max(0.0), (v * size - row as f32 * 32.0).max(0.0)]
+        });
+        Some(GroundPart { texture: triangle.texture, at })
+    }
+}
+
+fn arrow(to: Direction) -> usize {
+    // the table starts in the south west
+    match to {
+        Direction::SouthWest => 0,
+        Direction::West => 1,
+        Direction::NorthWest => 2,
+        Direction::NorthEast => 3,
+        Direction::East => 4,
+        Direction::SouthEast => 5,
+    }
+}
+
+/// Falls within a moment, is cut to pieces, and what is left rots slowly.
+fn dead_tree(progress: f32) -> u16 {
+    match progress {
+        p if p < 0.03 => objects::TREE_FALLING.start + ((p.max(0.0) * 1000.0) as u16).min(3),
+        p if p < 0.06 => objects::TREE_CUT.start,
+        p if p < 0.09 => objects::TREE_CUT.start + 1,
+        p if p < 0.1 => objects::TREE_CUT.start + 2,
+        p => objects::TREE_ROTTING.start + (((p - 0.1) / 0.9 * 4.0) as u16).min(3),
+    }
+}
+
+/// Border pictures show a hexagon; the corners around it have a colour that
+/// means "nothing". They are filled from their neighbours, else the colour
+/// would shine through where the ground is drawn smaller or smoothed.
+fn ground_texture(index: usize, picture: &Picture) -> GroundTexture {
+    let Picture { width, height, .. } = *picture;
+    let mut rgba = picture.rgba.clone();
+    if landscape::ATLAS_CELLS[index].2 == 1 && width > 0 && height > 0 {
+        let nothing = |p: &[u8]| p[3] == 0 || (p[0] < 24 && p[1] > 230 && p[2] > 230);
+        for pixel in rgba.chunks_exact_mut(4) {
+            if nothing(pixel) {
+                pixel.copy_from_slice(&[0; 4]);
+            }
+        }
+        crate::pixels::spread_colors(&mut rgba, width as usize, 32);
+    }
+    for pixel in rgba.chunks_exact_mut(4) {
+        pixel[3] = 255;
+    }
+    GroundTexture { width, height, rgba }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn places_of_all_buildings() {
+        let places = read_places(PLACES).unwrap();
+        assert!(places.len() > 140, "{}", places.len());
+        let castle = &places[&(People::Roman, Building::Castle)].public;
+        assert_eq!(castle.soldiers.len(), 11);
+        assert_eq!(castle.soldiers[0], SoldierPlace { at: [-85.0, -41.0], roof: false, right: false });
+        assert!(castle.soldiers[5].roof);
+        assert_eq!(castle.flag.unwrap().0, FlagKind::Door);
+        let melt = &places[&(People::Roman, Building::Ironmelt)];
+        assert_eq!(melt.metal, Some((0, 0)));
+        assert_eq!(melt.public.flag.unwrap().0, FlagKind::Roof);
+        assert!(places[&(People::Asian, Building::Temple)].bowl.is_some());
+        for (&(people, kind), p) in &places {
+            let windows = p.public.soldiers.iter().take_while(|s| !s.roof).count();
+            assert_eq!(windows, crate::from_map::window_count(kind, people), "{people:?} {kind:?}");
+        }
+        assert!(read_places("ROMAN CASTLE; flag 1").is_err());
+        assert!(read_places("ROMAN CAVE; flag 1,2").is_err());
+    }
+
+    #[test]
+    fn picture_numbers() {
+        let picture = PictureRef::settler(13, 64, 7);
+        assert_eq!(from_id(id(picture)), (picture, false));
+        assert_eq!(from_id(PictureId(id(picture).0 | SHADOW)), (picture, true));
+    }
+
+    #[test]
+    fn player_layer_fills_the_gaps() {
+        let picture = |x, width: u32, rgba: Vec<u8>| Picture {
+            width,
+            height: 1,
+            offset_x: x,
+            offset_y: -5,
+            rgba,
+        };
+        let main = picture(-2, 2, vec![9, 9, 9, 255, 0, 0, 0, 0]);
+        let player = picture(-2, 3, [[100, 100, 100, 255]; 3].concat());
+        let all = image(&main, Some(&player));
+        assert_eq!((all.width, all.height, all.origin), (3, 1, [2, 5]));
+        assert_eq!(all.rgba[..4], [9, 9, 9, 255]);
+        let alpha: Vec<u8> = all.player.unwrap().chunks_exact(4).map(|p| p[3]).collect();
+        assert_eq!(alpha, [0, 255, 255]);
+        assert_eq!(image(&picture(0, 0, vec![]), None).width, 0);
+    }
+
+    #[test]
+    fn trees_die_in_order() {
+        let frames: Vec<u16> =
+            [0.0, 0.001, 0.02, 0.05, 0.08, 0.095, 0.1, 0.5, 1.0].map(dead_tree).to_vec();
+        assert_eq!(frames, [0, 1, 3, 4, 5, 6, 7, 8, 10]);
+    }
+}

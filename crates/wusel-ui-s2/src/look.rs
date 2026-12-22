@@ -1,0 +1,498 @@
+//! What the interface has to know about pictures, fonts and texts to lay
+//! itself out: their sizes, but not their pixels. [`crate::art`] fills it from
+//! the game's files; [`Look::plain`] is a stand-in without them.
+
+use crate::words::Language;
+use std::collections::HashMap;
+use wusel_formats_s2::{
+    content::{Building, Good, Job, Nation},
+    text::encode_char,
+};
+
+/// A picture the interface draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Pic {
+    /// One white pixel, to be stretched and coloured.
+    White,
+    /// Entry of [`wusel_formats_s2::content::IO_ARCHIVE`].
+    Io(u16),
+    Part(Part),
+    /// Entry of the landscape's archive.
+    Map(u16),
+    /// Small picture of a building, for buttons.
+    Icon(Nation, Building),
+    /// The building as it stands on the map, and its shadow.
+    House(Nation, Building),
+    HouseShadow(Nation, Building),
+    /// Entry of [`wusel_formats_s2::content::SHIP_ARCHIVE`].
+    Ship(u16),
+    /// A settler standing; `colored` are the parts in the player's colour.
+    Person { nation: Nation, job: Job, colored: bool },
+    /// A letter: its face, which takes any colour, or its dark outline.
+    Letter { font: Font, code: u8, face: bool },
+}
+
+impl Pic {
+    pub fn good(good: Good) -> Self {
+        Self::Map(good.icon() as u16)
+    }
+
+    pub fn job(job: Job) -> Self {
+        Self::Map(job.icon() as u16)
+    }
+
+    pub fn io(n: usize) -> Self {
+        Self::Io(n as u16)
+    }
+}
+
+/// Parts of windows and of the screen's border, and the pointers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Part {
+    Background,
+    Title,
+    TitleActive,
+    TitleHeld,
+    CornerLeft,
+    CornerRight,
+    Left,
+    Right,
+    Bottom,
+    /// Covers the lower corners of a window.
+    Knob,
+    Close,
+    CloseOver,
+    CloseDown,
+    Fold,
+    FoldOver,
+    FoldDown,
+    /// The original has these pictures but no use for them.
+    Pin,
+    PinOver,
+    PinDown,
+    /// The bar with the four main buttons.
+    Bar,
+    Hand,
+    HandDown,
+    HandScroll,
+    HandWait,
+    /// While a road is built.
+    HandRoad,
+    /// Border of the screen: corners and the pieces repeated between them.
+    ScreenTopLeft,
+    ScreenTopRight,
+    ScreenBottomLeft,
+    ScreenBottomRight,
+    ScreenTop,
+    ScreenSide,
+}
+
+impl Part {
+    pub const ALL: [Self; 31] = [
+        Self::Background,
+        Self::Title,
+        Self::TitleActive,
+        Self::TitleHeld,
+        Self::CornerLeft,
+        Self::CornerRight,
+        Self::Left,
+        Self::Right,
+        Self::Bottom,
+        Self::Knob,
+        Self::Close,
+        Self::CloseOver,
+        Self::CloseDown,
+        Self::Fold,
+        Self::FoldOver,
+        Self::FoldDown,
+        Self::Pin,
+        Self::PinOver,
+        Self::PinDown,
+        Self::Bar,
+        Self::Hand,
+        Self::HandDown,
+        Self::HandScroll,
+        Self::HandWait,
+        Self::HandRoad,
+        Self::ScreenTopLeft,
+        Self::ScreenTopRight,
+        Self::ScreenBottomLeft,
+        Self::ScreenBottomRight,
+        Self::ScreenTop,
+        Self::ScreenSide,
+    ];
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Font {
+    Small,
+    Medium,
+    Large,
+}
+
+/// Size of a picture and where in it its anchor is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PicSize {
+    pub w: i32,
+    pub h: i32,
+    pub ox: i32,
+    pub oy: i32,
+}
+
+/// Texts of the game, by their numbers in the game's files.
+#[derive(Debug, Clone, Default)]
+pub struct Texts {
+    /// `ONGAME`.
+    pub game: Vec<Option<String>>,
+    /// `NAMES`.
+    pub names: Vec<Option<String>>,
+    /// `KEYS`: the keyboard layout.
+    pub keys: String,
+    /// `HELPnnnn`.
+    pub help: HashMap<u16, String>,
+}
+
+/// Position of a good, a building or a job in the game's list of names.
+const GOODS: usize = 0;
+const BUILDINGS: usize = 50;
+const JOBS: usize = 120;
+
+impl Texts {
+    pub fn game(&self, n: usize) -> &str {
+        self.game.get(n).and_then(|t| t.as_deref()).unwrap_or("")
+    }
+
+    pub fn name(&self, n: usize) -> &str {
+        self.names.get(n).and_then(|t| t.as_deref()).unwrap_or("")
+    }
+
+    pub fn good(&self, good: Good) -> &str {
+        self.name(GOODS + good_name(good))
+    }
+
+    pub fn building(&self, b: Building) -> &str {
+        self.name(BUILDINGS + building_name(b))
+    }
+
+    pub fn job(&self, job: Job) -> &str {
+        self.name(JOBS + job_name(job))
+    }
+
+    pub fn donkey(&self) -> &str {
+        self.name(JOBS + JOB_ORDER.len())
+    }
+
+    /// The text for "What is this?" about a building.
+    pub fn building_help(&self, b: Building) -> Option<&str> {
+        self.help(building_name(b) as u16)
+    }
+
+    pub fn help(&self, n: u16) -> Option<&str> {
+        self.help.get(&n).map(String::as_str)
+    }
+}
+
+fn good_name(good: Good) -> usize {
+    use Good::*;
+    match good {
+        Wood => 0,
+        Boards => 1,
+        Stones => 2,
+        Ham => 3,
+        Grain => 4,
+        Flour => 5,
+        Fish => 6,
+        Meat => 7,
+        Bread => 8,
+        Water | WaterEmpty => 9,
+        Beer => 10,
+        Coal => 11,
+        IronOre => 12,
+        Gold => 13,
+        Iron => 14,
+        Coins => 15,
+        Tongs => 16,
+        Axe => 17,
+        Saw => 18,
+        PickAxe => 19,
+        Hammer => 20,
+        Shovel => 21,
+        Crucible => 22,
+        RodAndLine => 23,
+        Scythe => 24,
+        Cleaver => 25,
+        RollingPin => 26,
+        Bow => 27,
+        Sword => 28,
+        ShieldRomans | ShieldVikings | ShieldAfricans | ShieldJapanese => 29,
+        Boat => 30,
+    }
+}
+
+fn building_name(b: Building) -> usize {
+    use Building::*;
+    match b {
+        Woodcutter => 0,
+        Forester => 1,
+        Quarry => 2,
+        Fishery => 3,
+        Hunter => 4,
+        Sawmill => 5,
+        Farm => 6,
+        PigFarm => 7,
+        DonkeyBreeding => 8,
+        Slaughterhouse => 9,
+        Mill => 10,
+        Bakery => 11,
+        IronSmelter => 12,
+        Metalworks => 13,
+        Armory => 14,
+        Mint => 15,
+        Shipyard => 16,
+        Brewery => 17,
+        GoldMine => 18,
+        IronMine => 19,
+        CoalMine => 20,
+        GraniteMine => 21,
+        Storehouse => 22,
+        Harbor => 23,
+        Headquarters => 24,
+        Barracks => 25,
+        Guardhouse => 26,
+        Watchtower => 27,
+        Fortress => 28,
+        LookoutTower => 29,
+        Well => 30,
+        Catapult => 31,
+    }
+}
+
+fn job_name(job: Job) -> usize {
+    JOB_ORDER.iter().position(|j| *j == job).unwrap_or(0)
+}
+
+/// The order of the jobs' names in the game's files.
+const JOB_ORDER: [Job; 29] = [
+    Job::Helper,
+    Job::Woodcutter,
+    Job::Fisher,
+    Job::Forester,
+    Job::Carpenter,
+    Job::Stonemason,
+    Job::Hunter,
+    Job::Farmer,
+    Job::Miller,
+    Job::Baker,
+    Job::Butcher,
+    Job::Miner,
+    Job::Brewer,
+    Job::PigBreeder,
+    Job::DonkeyBreeder,
+    Job::IronFounder,
+    Job::Minter,
+    Job::Metalworker,
+    Job::Armorer,
+    Job::Builder,
+    Job::Planer,
+    Job::Geologist,
+    Job::Private,
+    Job::PrivateFirstClass,
+    Job::Sergeant,
+    Job::Officer,
+    Job::General,
+    Job::Scout,
+    Job::Shipwright,
+];
+
+#[derive(Debug, Clone)]
+pub struct Look {
+    pub sizes: HashMap<Pic, PicSize>,
+    /// Width of every letter by its code page 437 number; 0: not there.
+    pub widths: [[u8; 256]; 3],
+    /// Height of the letters.
+    pub heights: [i32; 3],
+    pub texts: Texts,
+    pub language: Language,
+}
+
+impl Look {
+    /// Sizes close to the game's, and numbers in place of its texts. For tests
+    /// without the game's files.
+    pub fn plain() -> Self {
+        let width = |n: usize| {
+            std::array::from_fn(|c| match c as u8 {
+                0..32 => 0,
+                b' ' => 4 + n as u8,
+                b'i' | b'l' | b'!' | b'.' | b',' | b':' | b'\'' | b'I' => 4 + n as u8,
+                b'm' | b'w' | b'M' | b'W' => 9 + 2 * n as u8,
+                _ => 6 + 2 * n as u8,
+            })
+        };
+        let text = |list: &str, n: usize| Some(format!("{list} {n}"));
+        Self {
+            sizes: HashMap::new(),
+            widths: [width(0), width(1), width(2)],
+            heights: [9, 11, 14],
+            texts: Texts {
+                game: (0..600).map(|n| text("Text", n)).collect(),
+                names: (0..300).map(|n| text("Name", n)).collect(),
+                keys: "Keys\n".repeat(40),
+                help: (0..32).chain(1000..1011).map(|n| (n, "Some help. ".repeat(30))).collect(),
+            },
+            language: Language::English,
+        }
+    }
+
+    /// Pictures that are not known count as 32 x 32.
+    pub fn size(&self, pic: Pic) -> PicSize {
+        match pic {
+            Pic::White => PicSize { w: 1, h: 1, ox: 0, oy: 0 },
+            Pic::Letter { font, code, .. } => PicSize {
+                w: self.widths[font as usize][code as usize] as i32,
+                h: self.heights[font as usize],
+                ox: 0,
+                oy: 0,
+            },
+            _ => self.sizes.get(&pic).copied().unwrap_or(match pic {
+                Pic::Part(p) => part_size(p),
+                // The scroll, on which other things are placed.
+                Pic::Io(228) => PicSize { w: 230, h: 162, ox: 115, oy: 81 },
+                _ => PicSize { w: 32, h: 32, ox: 16, oy: 16 },
+            }),
+        }
+    }
+
+    pub fn height(&self, font: Font) -> i32 {
+        self.heights[font as usize]
+    }
+
+    /// Number and width of the letter drawn for `c`.
+    pub fn letter(&self, font: Font, c: char) -> (u8, i32) {
+        let widths = &self.widths[font as usize];
+        let code = encode_char(c).filter(|n| widths[*n as usize] > 0).unwrap_or(b'?');
+        (code, widths[code as usize] as i32)
+    }
+
+    pub fn width(&self, font: Font, text: &str) -> i32 {
+        text.chars().map(|c| self.letter(font, c).1).sum()
+    }
+
+    /// `text` as far as it fits into `width`, with dots if something is
+    /// missing.
+    pub fn shorten(&self, font: Font, text: &str, width: i32) -> String {
+        if self.width(font, text) <= width {
+            return text.to_string();
+        }
+        let room = width - self.width(font, "...");
+        let mut out = String::new();
+        let mut used = 0;
+        for c in text.chars() {
+            used += self.letter(font, c).1;
+            if used > room {
+                break;
+            }
+            out.push(c);
+        }
+        out.truncate(out.trim_end().len());
+        out + "..."
+    }
+
+    /// Breaks `text` into lines of at most `width`. A word that is too long
+    /// for a line is cut.
+    pub fn wrap(&self, font: Font, text: &str, width: i32) -> Vec<String> {
+        let mut lines = Vec::new();
+        for part in text.split('\n') {
+            let mut line = String::new();
+            let mut used = 0;
+            for word in part.split(' ') {
+                let space = if line.is_empty() { 0 } else { self.letter(font, ' ').1 };
+                let mut wide = self.width(font, word);
+                if used + space + wide > width && !line.is_empty() {
+                    lines.push(std::mem::take(&mut line));
+                    used = 0;
+                }
+                let mut word = word.to_string();
+                while wide > width && word.chars().count() > 1 {
+                    let mut cut = 0;
+                    let mut w = 0;
+                    for (i, c) in word.char_indices() {
+                        w += self.letter(font, c).1;
+                        if w > width && i > 0 {
+                            break;
+                        }
+                        cut = i + c.len_utf8();
+                    }
+                    lines.push(word[..cut].to_string());
+                    word.drain(..cut);
+                    wide = self.width(font, &word);
+                }
+                if !line.is_empty() {
+                    line.push(' ');
+                    used += space;
+                }
+                line.push_str(&word);
+                used += wide;
+            }
+            lines.push(line);
+        }
+        lines
+    }
+}
+
+fn part_size(p: Part) -> PicSize {
+    let (w, h) = match p {
+        Part::Background => (32, 32),
+        Part::Title | Part::TitleActive | Part::TitleHeld => (64, 20),
+        Part::CornerLeft => (35, 20),
+        Part::CornerRight => (34, 20),
+        Part::Left | Part::Right => (10, 64),
+        Part::Bottom => (64, 11),
+        Part::Knob
+        | Part::Close
+        | Part::CloseOver
+        | Part::CloseDown
+        | Part::Fold
+        | Part::FoldOver
+        | Part::FoldDown
+        | Part::Pin
+        | Part::PinOver
+        | Part::PinDown => (16, 16),
+        Part::Bar => (236, 40),
+        Part::Hand | Part::HandDown | Part::HandWait => (32, 32),
+        Part::HandScroll => (30, 21),
+        Part::HandRoad => (20, 14),
+        Part::ScreenTopLeft | Part::ScreenTopRight => (48, 94),
+        Part::ScreenBottomLeft | Part::ScreenBottomRight => (94, 114),
+        Part::ScreenTop => (450, 12),
+        Part::ScreenSide => (12, 271),
+    };
+    PicSize { w, h, ox: 0, oy: 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn breaks_lines() {
+        let l = Look::plain();
+        let lines = l.wrap(Font::Medium, "one two three\nfour  fivefivefivefivefive", 60);
+        assert!(lines.iter().all(|s| l.width(Font::Medium, s) <= 60), "{lines:?}");
+        assert_eq!(lines.concat().replace(' ', ""), "onetwothreefourfivefivefivefivefive");
+        assert_eq!(l.wrap(Font::Small, "", 50), [""]);
+        // Narrower than any letter: still ends.
+        assert_eq!(l.wrap(Font::Small, "abc", 1).len(), 3);
+        let s = l.shorten(Font::Medium, "a rather long text", 70);
+        assert!(s.ends_with("...") && l.width(Font::Medium, &s) <= 70);
+    }
+
+    #[test]
+    fn names() {
+        for (list, base) in [(&Building::ALL.map(building_name)[..], 32), (&Job::ALL.map(job_name)[..], 29)] {
+            let mut seen = vec![false; base];
+            list.iter().for_each(|n| seen[*n] = true);
+            assert!(seen.iter().all(|s| *s));
+        }
+        assert_eq!(good_name(Good::Boat), 30);
+    }
+}

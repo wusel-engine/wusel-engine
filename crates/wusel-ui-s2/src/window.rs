@@ -1,0 +1,221 @@
+//! The windows by name, and what they are built from.
+
+use crate::{
+    game::{Action, Building, Cargo, Game, Good, Nation, Point, Road, Setting},
+    geom::rect,
+    item::{Act, Item, State, icon},
+    layout::Layout,
+    look::{Font, Look, Pic, Texts},
+    options::Options,
+    windows::*,
+    words::Word,
+};
+use wusel_formats_s2::content::io::{self, ButtonColor};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Window {
+    MainMenu,
+    Distribution,
+    Transport,
+    Tools,
+    Stock,
+    Buildings,
+    Productivity,
+    Military,
+    /// Opened at the ship with this number.
+    Ships(usize),
+    Statistics,
+    Merchandise,
+    Post,
+    Map,
+    GameMenu,
+    Save,
+    Load,
+    EndGame,
+    Keyboard,
+    Music,
+    Help(Topic),
+    /// What can be done at a point of the map.
+    Node(Point),
+    /// While a road is built.
+    Road,
+    /// A building's own window.
+    House(Point),
+    Demolish(Point),
+    /// Shows another part of the world.
+    World(u32),
+    Mission,
+    Diplomacy,
+    /// Keys on the screen for a text field, for controllers.
+    Letters,
+}
+
+/// What "What is this?" explains.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Topic {
+    Building(Building),
+    /// Number of the game's help text.
+    Number(u16),
+}
+
+impl Window {
+    /// Windows of the same kind take each other's place on the screen, so
+    /// that a new one opens where the player put the last one.
+    pub fn kind(self) -> u8 {
+        use Window::*;
+        match self {
+            MainMenu => 0,
+            Distribution => 1,
+            Transport => 2,
+            Tools => 3,
+            Stock => 4,
+            Buildings => 5,
+            Productivity => 6,
+            Military => 7,
+            Ships(_) => 8,
+            Statistics => 9,
+            Merchandise => 10,
+            Post => 11,
+            Map => 12,
+            GameMenu => 13,
+            Save => 14,
+            Load => 15,
+            EndGame => 16,
+            Keyboard => 17,
+            Music => 18,
+            Help(_) => 19,
+            Node(_) => 20,
+            Road => 21,
+            House(_) => 22,
+            Demolish(_) => 23,
+            World(_) => 24,
+            Mission => 25,
+            Diplomacy => 26,
+            Letters => 27,
+        }
+    }
+
+    /// Whether several can be open at a time.
+    pub fn many(self) -> bool {
+        matches!(self, Self::House(_) | Self::World(_))
+    }
+
+    /// Opens beside the pointer instead of in the middle.
+    pub fn at_pointer(self) -> bool {
+        matches!(self, Self::Node(_) | Self::Road | Self::House(_) | Self::Demolish(_))
+    }
+
+    /// The state a new window begins with.
+    pub fn first_state(self, cx: &Ctx) -> State {
+        let mut s = State::default();
+        match self {
+            Self::Ships(n) => s.page = n,
+            Self::Node(at) => node::first_state(cx, at, &mut s),
+            // The newest letter.
+            Self::Post => s.page = usize::MAX,
+            Self::Save => s.text = cx.game.saves().first().map_or(String::new(), |g| g.name.clone()),
+            Self::Map => s.flags = 7,
+            _ => {}
+        }
+        s
+    }
+}
+
+/// What a window is built from.
+pub struct Ctx<'a> {
+    pub look: &'a Look,
+    pub game: &'a dyn Game,
+    pub opt: &'a Options,
+    /// Size of the view when it is a small one.
+    pub small: Option<(i32, i32)>,
+    pub road: Option<&'a Road>,
+    /// What the player set and the game does not have yet.
+    pub pending: &'a [(Setting, u8, u64)],
+    pub pending_order: Option<&'a [Cargo]>,
+}
+
+impl<'a> Ctx<'a> {
+    pub fn texts(&self) -> &'a Texts {
+        &self.look.texts
+    }
+
+    pub fn t(&self, n: usize) -> &'a str {
+        self.look.texts.game(n)
+    }
+
+    pub fn own(&self, w: Word) -> &'static str {
+        w.get(self.look.language)
+    }
+
+    /// The font for details: the small one, but not in small views, where it
+    /// could not be read.
+    pub fn fine(&self) -> Font {
+        if self.small.is_some() { Font::Medium } else { Font::Small }
+    }
+
+    pub fn is_small(&self) -> bool {
+        self.small.is_some()
+    }
+
+    /// The value to show for a setting that is `value` in the game.
+    pub fn now(&self, setting: Setting, value: u8) -> u8 {
+        self.pending.iter().find(|p| p.0 == setting).map_or(value, |p| p.1)
+    }
+
+    /// Picture of a good; shields are the nation's own.
+    pub fn good(&self, good: Good) -> Pic {
+        let shield = match self.game.nation() {
+            Nation::Romans => Good::ShieldRomans,
+            Nation::Vikings => Good::ShieldVikings,
+            Nation::Japanese => Good::ShieldJapanese,
+            Nation::Africans => Good::ShieldAfricans,
+        };
+        match good {
+            Good::ShieldRomans => Pic::good(shield),
+            _ => Pic::good(good),
+        }
+    }
+}
+
+/// The "?" button.
+pub fn help(cx: &Ctx, x: i32, y: i32, w: i32, h: i32, topic: Topic) -> Item {
+    icon(rect(x, y, w, h), ButtonColor::Grey, io::HELP, cx.t(554), Act::Open(Window::Help(topic)))
+}
+
+pub fn game(action: Action) -> Act {
+    Act::Game(action)
+}
+
+/// Groups of the window at their original places.
+pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
+    match window {
+        Window::MainMenu => menu::main(cx),
+        Window::Distribution => settings::distribution(cx, state),
+        Window::Transport => settings::transport(cx, state),
+        Window::Tools => settings::tools(cx),
+        Window::Military => settings::military(cx),
+        Window::Stock => stock::stock(cx, state),
+        Window::Buildings => stock::buildings(cx),
+        Window::Productivity => stock::productivity(cx),
+        Window::Ships(_) => post::ships(cx, state),
+        Window::Statistics => statistics::general(cx, state),
+        Window::Merchandise => statistics::merchandise(cx, state),
+        Window::Post => post::post(cx, state),
+        Window::Map => map::map(cx, state),
+        Window::World(n) => map::world(cx, n, state),
+        Window::GameMenu => system::game_menu(cx),
+        Window::Save => system::save(cx, state),
+        Window::Load => system::load(cx, state),
+        Window::EndGame => system::end_game(cx),
+        Window::Keyboard => system::keyboard(cx),
+        Window::Music => system::music(cx, state),
+        Window::Help(topic) => system::help_page(cx, topic),
+        Window::Mission => system::mission(cx),
+        Window::Letters => system::letters(cx, state),
+        Window::Diplomacy => system::diplomacy(cx),
+        Window::Node(at) => node::node(cx, at, state),
+        Window::Road => node::road(cx),
+        Window::House(at) => house::house(cx, at, state),
+        Window::Demolish(at) => house::demolish(cx, at),
+    }
+}

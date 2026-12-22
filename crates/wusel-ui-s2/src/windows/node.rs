@@ -1,0 +1,300 @@
+// Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org)
+//
+// Ported from s25client (https://github.com/Return-To-The-Roots/s25client), commit ae98f3f488e6
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! What can be done at a point of the map, and the window of a road that is
+//! being built.
+
+use crate::{
+    game::{Action, Building, Node, Point, Size},
+    geom::rect,
+    item::{Act, Face, Item, Kind, Show, State, button, icon, text},
+    layout::Layout,
+    look::{Font, Pic},
+    window::{Ctx, Window, game},
+    words::Word,
+};
+use wusel_formats_s2::content::io::{
+    self,
+    ButtonColor::{Green, Grey, Red},
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Tab {
+    Build,
+    Flag,
+    SetFlag,
+    Road,
+    Attack,
+    SeaAttack,
+    View,
+}
+
+fn tabs(n: &Node) -> Vec<Tab> {
+    let mut tabs = Vec::new();
+    if let Some(a) = n.attack {
+        tabs.push(Tab::Attack);
+        if a.by_sea > 0 {
+            tabs.push(Tab::SeaAttack);
+        }
+    }
+    if n.site.is_some() {
+        tabs.push(Tab::Build);
+    }
+    if n.flag.is_some() {
+        tabs.push(Tab::Flag);
+    } else if n.free_for_flag {
+        tabs.push(Tab::SetFlag);
+    }
+    if n.road && n.flag.is_none() {
+        tabs.push(Tab::Road);
+    }
+    tabs.push(Tab::View);
+    tabs
+}
+
+const HUTS: [Building; 9] = [
+    Building::Woodcutter,
+    Building::Forester,
+    Building::Quarry,
+    Building::Fishery,
+    Building::Hunter,
+    Building::Barracks,
+    Building::Guardhouse,
+    Building::LookoutTower,
+    Building::Well,
+];
+const HOUSES: [Building; 13] = [
+    Building::Sawmill,
+    Building::Slaughterhouse,
+    Building::Mill,
+    Building::Bakery,
+    Building::IronSmelter,
+    Building::Metalworks,
+    Building::Armory,
+    Building::Mint,
+    Building::Shipyard,
+    Building::Brewery,
+    Building::Storehouse,
+    Building::Watchtower,
+    Building::Catapult,
+];
+const CASTLES: [Building; 5] =
+    [Building::Farm, Building::PigFarm, Building::DonkeyBreeding, Building::Fortress, Building::Harbor];
+const MINES: [Building; 4] =
+    [Building::GoldMine, Building::IronMine, Building::CoalMine, Building::GraniteMine];
+
+/// Pages of the build tab: picture, tip, buildings.
+fn pages(cx: &Ctx, site: Size) -> Vec<(usize, usize, Vec<Building>)> {
+    let huts = (io::TAB_HUTS, 239, HUTS.to_vec());
+    let houses = (io::TAB_HOUSES, 240, HOUSES.to_vec());
+    let castles = |harbor| {
+        let all = CASTLES.into_iter().filter(|b| harbor || *b != Building::Harbor).collect();
+        (io::TAB_CASTLES, 241, all)
+    };
+    let mut pages = match site {
+        Size::Mine => vec![(io::TAB_MINES, 242, MINES.to_vec())],
+        Size::Hut => vec![huts],
+        Size::House => vec![huts, houses],
+        Size::Castle => vec![huts, houses, castles(false)],
+        Size::Harbor => vec![huts, houses, castles(true)],
+    };
+    for p in &mut pages {
+        p.2.retain(|b| cx.game.may_build(*b));
+    }
+    pages.retain(|p| !p.2.is_empty());
+    pages
+}
+
+/// A row of tabs with a bar below. `tabs`: number, picture, tip.
+#[allow(clippy::too_many_arguments)]
+fn tab_row(
+    l: &mut Layout,
+    x: i32,
+    y: i32,
+    w: i32,
+    step: i32,
+    tabs: impl Iterator<Item = (usize, Pic, String)>,
+    chosen: usize,
+    act: fn(usize) -> Act,
+) {
+    let g = l.group(x, y, w, 45);
+    let mut front = None;
+    let mut end = 0;
+    let mut buttons = Vec::new();
+    for (i, (n, pic, tip)) in tabs.enumerate() {
+        let at = rect(i as i32 * step, 0, step, if n == chosen { 44 } else { 32 });
+        end = at.right();
+        let color = if n == chosen { Green } else { Red };
+        let mut b = button(at, color, Show::Pic(pic), &tip, act(n));
+        if n == chosen {
+            // Only the upper part is seen as a button: the lower one belongs
+            // to the bar below the tabs.
+            b.at.h = 32;
+            front = Some(b);
+        } else {
+            buttons.push(b);
+        }
+    }
+    g.add(Item::new(rect(end, 0, w - end, 45), Kind::Texture { pic: Pic::Io(3) }));
+    g.items.extend(buttons);
+    g.add(Item::new(rect(0, 32, w, 13), Kind::Field { color: Green, raised: true }));
+    g.items.extend(front);
+}
+
+pub fn first_state(cx: &Ctx, at: Point, s: &mut State) {
+    let n = cx.game.node(at);
+    // The largest buildings that fit are shown first.
+    if let Some(site) = n.site {
+        s.sub = pages(cx, site).len().saturating_sub(1);
+    }
+    s.count = 1;
+}
+
+/// Closes the window and does something.
+fn and_close(a: Action) -> Act {
+    Act::All(vec![Act::Close, game(a)])
+}
+
+pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
+    let n = cx.game.node(at);
+    let tabs = tabs(&n);
+    let tab = state.tab.min(tabs.len() - 1);
+    let mut l = Layout::new(cx.t(156), (200, 138), Pic::Io(1));
+    let shown = tabs.iter().enumerate().map(|(i, t)| {
+        let (pic, tip) = match t {
+            Tab::Build => (io::TAB_BUILD, cx.t(230)),
+            Tab::Flag => (io::TAB_FLAG, cx.t(231)),
+            Tab::SetFlag => (45, cx.t(231)),
+            Tab::Road => (io::REMOVE_ROAD, cx.t(235)),
+            Tab::Attack => (98, cx.t(236)),
+            Tab::SeaAttack => (io::SEA_ATTACK, cx.own(Word::SeaAttack)),
+            Tab::View => (io::OBSERVE, cx.t(252)),
+        };
+        (i, Pic::io(pic), tip.trim_start_matches("-> ").to_string())
+    });
+    tab_row(&mut l, 10, 20, 180, 36, shown, tab, Act::Tab);
+    match tabs[tab] {
+        Tab::Build => build(&mut l, cx, at, n.site.unwrap_or(Size::Hut), state),
+        Tab::Flag => flag(&mut l, cx, at, &n),
+        Tab::SetFlag => {
+            let (pic, tip) = if n.water { (94, 245) } else { (io::TAB_FLAG, 243) };
+            let act = and_close(Action::SetFlag(at));
+            wide(&mut l, cx, pic, tip, act);
+        }
+        Tab::Road => wide(&mut l, cx, 32, 235, and_close(Action::DigUpRoad(at))),
+        Tab::Attack => attack(&mut l, cx, at, n.attack.unwrap_or_default().soldiers, false, state),
+        Tab::SeaAttack => attack(&mut l, cx, at, n.attack.unwrap_or_default().by_sea, true, state),
+        Tab::View => {
+            let g = l.group(10, 65, 180, 36);
+            let place = |i: i32| rect(i * 60, 0, 60, 36);
+            let act = Act::All(vec![Act::Close, Act::Open(Window::World(NEW_WORLD))]);
+            g.add(icon(place(0), Grey, 108, cx.t(158), act));
+            g.add(icon(place(1), Grey, io::SHOW_NAMES, cx.t(257), and_close(Action::ToggleNames)));
+            let home = cx.game.headquarters();
+            let act = home.map_or(Act::Nothing, |p| and_close(Action::GoTo(p)));
+            g.add(icon(place(2), Grey, io::SHOW_PRODUCTIVITY, cx.t(258), act).off_if(home.is_none()));
+        }
+    }
+    l
+}
+
+/// The interface replaces this by a number that is not used yet.
+pub const NEW_WORLD: u32 = u32::MAX;
+
+/// A page with one wide button.
+fn wide(l: &mut Layout, cx: &Ctx, pic: usize, tip: usize, act: Act) {
+    l.group(10, 65, 180, 36).add(icon(rect(0, 0, 180, 36), Grey, pic, cx.t(tip), act));
+}
+
+fn build(l: &mut Layout, cx: &Ctx, at: Point, site: Size, state: &State) {
+    let pages = pages(cx, site);
+    let Some(page) = pages.get(state.sub.min(pages.len().saturating_sub(1))) else {
+        return;
+    };
+    let chosen = state.sub.min(pages.len() - 1);
+    let shown = pages.iter().enumerate().map(|(i, p)| {
+        (i, Pic::io(p.0), cx.t(p.1).trim_start_matches("-> ").to_string())
+    });
+    tab_row(l, 10, 65, 180, 36, shown, chosen, Act::Sub);
+    let nation = cx.game.nation();
+    let (cols, cell) = match cx.small {
+        Some(s) => (((s.0 - 40) / 48).min(7), 44),
+        None => (5, 36),
+    };
+    let rows = (page.2.len() as i32 + cols - 1) / cols;
+    let g = l.group(10, 110, cols.min(page.2.len() as i32) * cell, rows * cell);
+    for (i, b) in page.2.iter().enumerate() {
+        let i = i as i32;
+        let place = rect(i % cols * cell, i / cols * cell, cell, cell);
+        let act = and_close(Action::Build(at, *b));
+        let show = Show::Pic(Pic::Icon(nation, *b));
+        g.add(button(place, Grey, show, cx.texts().building(*b), act).face(Face::Hidden));
+    }
+    l.size.1 = 150 + (rows - 1) * 36 + 10;
+}
+
+fn flag(l: &mut Layout, cx: &Ctx, at: Point, n: &Node) {
+    let f = n.flag.unwrap_or_default();
+    let mut buttons = vec![(io::BUILD_ROAD, 246, Act::StartRoad { at, water: false })];
+    if n.water {
+        buttons.push((io::BUILD_WATERWAY, 248, Act::StartRoad { at, water: true }));
+    }
+    if !f.headquarters {
+        buttons.push((118, 234, and_close(Action::PullDownFlag(at))));
+        buttons.push((io::GEOLOGIST, 254, and_close(Action::CallGeologist(at))));
+        buttons.push((io::SCOUT, 255, and_close(Action::SendScout(at))));
+    }
+    let w = 180 / buttons.len() as i32;
+    let g = l.group(10, 65, 180, 36);
+    for (i, (pic, tip, act)) in buttons.into_iter().enumerate() {
+        g.add(icon(rect(i as i32 * w, 0, w, 36), Grey, pic, cx.t(tip), act));
+    }
+}
+
+fn attack(l: &mut Layout, cx: &Ctx, at: Point, most: u16, by_sea: bool, state: &State) {
+    if most == 0 {
+        l.size.1 = 130;
+        let line = text(rect(0, 0, 180, 30), cx.t(265), Font::Medium).center();
+        l.group(10, 72, 180, 30).add(line);
+        return;
+    }
+    l.size.1 = 178;
+    let most = most as i32;
+    let count = state.count.clamp(1, most);
+    // Flag 0: the weaker soldiers.
+    let weak = state.flag(0);
+    let g = l.group(10, 65, 180, 90);
+    g.add(icon(rect(3, 4, 26, 32), Grey, io::LESS, cx.t(270), Act::Count((count - 1).max(1))));
+    g.add(text(rect(30, 4, 58, 32), format!("{count}/{most}"), Font::Large).center().tip(cx.t(266)));
+    g.add(icon(rect(89, 4, 26, 32), Grey, io::MORE, cx.t(269), Act::Count((count + 1).min(most))));
+    // Pressing the chosen one changes nothing.
+    let kind = |chosen: bool| if chosen { Act::Count(count) } else { Act::Flip(0) };
+    g.add(icon(rect(117, 4, 29, 33), Grey, 30, cx.t(267), kind(!weak)).on_if(!weak));
+    g.add(icon(rect(146, 4, 29, 33), Grey, 31, cx.t(268), kind(weak)).on_if(weak));
+    for i in 0..4 {
+        let n = (most * (i + 1) / 4).max(1);
+        let at = rect(3 + i * 28, 38, 28, 32);
+        g.add(icon(at, Grey, 204 + i as usize, &n.to_string(), Act::Count(n)));
+    }
+    let act = and_close(Action::Attack { at, soldiers: count as u16, strong: !weak, by_sea });
+    g.add(icon(rect(117, 38, 59, 32), Red, io::ATTACK, cx.t(271), act));
+}
+
+pub fn road(cx: &Ctx) -> Layout {
+    let mut l = Layout::new(cx.t(156), (200, 100), Pic::Io(1));
+    let end = cx.road.and_then(|r| r.points.last().copied());
+    let long = cx.road.is_some_and(|r| r.points.len() > 1);
+    let flag = long && end.is_some_and(|e| cx.game.node(e).free_for_flag);
+    let g = l.group(10, 20, 76, 36);
+    let mut x = 0;
+    if flag {
+        // The road's end gets a flag with the road.
+        g.add(icon(rect(0, 0, 36, 36), Grey, io::TAB_FLAG, cx.t(243), Act::FinishRoad));
+        x = 36;
+    }
+    g.add(icon(rect(x, 0, 36, 36), Grey, io::STOP_ROAD, cx.t(259), Act::StopRoad));
+    l
+}

@@ -1,0 +1,852 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What things look like. The view of a Settlers II match knows the rules'
+//! things (a woodcutter's hut, a carrier with a board, a tree) and where they
+//! are, but not one picture: it asks a [`Look`]. [`crate::s2look::S2Look`]
+//! answers with the pictures of The Settlers II; a look with the pictures of
+//! another game can stand in front of it.
+//!
+//! # How the view uses a look
+//!
+//! 1. For every visible thing it calls the method for that kind of thing, for
+//!    example [`Look::building`], in every frame.
+//! 2. The look pushes the [`Part`]s the thing is made of into [`Parts`], in
+//!    drawing order (shadows first), and returns `true`. A part names a
+//!    picture by a [`PictureId`] that only this look understands.
+//! 3. The first time an id comes up, the view calls [`Look::image`] and keeps
+//!    the picture on the graphics card. Ids must stay valid and must always
+//!    mean the same picture.
+//! 4. `false` means "I have nothing for this": the view asks the next look in
+//!    its list ([`Looks`]). What was pushed before is thrown away. All methods
+//!    have a default that answers so; a look starts with one method and grows.
+//!
+//! # Sizes
+//!
+//! All positions are in **land pixels**: the pixels of the original Settlers II
+//! picture, in which a node is 56 wide and a row 28 high
+//! ([`wusel_formats_s2::terrain::TRIANGLE_WIDTH`]). x goes right, y down. A
+//! thing's own point is `[0, 0]`: the node it stands on, on the ground.
+//!
+//! A look with larger pictures sets [`Parts::scale`] first: how many land
+//! pixels one picture pixel covers. With 0.5 the pictures appear at half their
+//! size while the land is shown 1:1, and at their own size when the land is
+//! enlarged twice. The scale may be different in every call, so every building
+//! can be fitted by itself. [`Look::native_zoom`] tells the enlargement of the
+//! land at which the look is at its best.
+//!
+//! # Time
+//!
+//! Two kinds of animation exist:
+//! - **Loops** (trees, flags, fire, smoke) run by [`Moment::time`]. The look
+//!   knows how many frames and how long they are: [`Moment::frame`].
+//! - **Actions** (walking, chopping a tree, baking bread) follow the rules: the
+//!   view passes a [`Progress`] or a walking cycle, and the look spreads as many
+//!   frames over it as it has. An action never ends early or late.
+
+use wusel_formats_s2::content::{Building, Good, Job, MapPicture, Nation};
+use wusel_formats_s2::map::Resource;
+
+pub use wusel_formats_s2::bob::Direction;
+
+/// A picture of a look; the number means whatever the look wants.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PictureId(pub u64);
+
+/// A decoded picture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Image {
+    pub width: u32,
+    pub height: u32,
+    /// The pixel (from the top left corner) that lies on the part's position.
+    pub origin: [i32; 2],
+    /// Red, green, blue, alpha per pixel (sRGB, alpha not premultiplied). For a
+    /// shadow only alpha counts: how dark the ground becomes, 64 in Settlers II.
+    pub rgba: Vec<u8>,
+    /// A second picture of the same size, drawn over the first after
+    /// multiplying it with the player's colour: white gives the pure colour,
+    /// grey a darker one, alpha 0 leaves the first picture visible.
+    pub player: Option<Vec<u8>>,
+}
+
+/// One picture of a thing. Built by [`Parts::push`] and the setters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Part {
+    pub picture: PictureId,
+    /// Darkens what is below instead of covering it.
+    pub shadow: bool,
+    /// Where the picture's origin goes, in land pixels from the thing's point.
+    pub at: [f32; 2],
+    /// Land pixels per picture pixel.
+    pub scale: f32,
+    /// How much of the picture is visible, from its lower edge up (0-1): walls
+    /// that grow.
+    pub visible: f32,
+    /// 1 is opaque.
+    pub alpha: f32,
+    /// Multiplied with the picture, white changes nothing.
+    pub tint: [u8; 3],
+    /// Colour for the player's parts instead of the owner's.
+    pub player_color: Option<[u8; 3]>,
+}
+
+impl Part {
+    /// Moves the part; in picture pixels, so times the scale.
+    pub fn at(&mut self, x: f32, y: f32) -> &mut Self {
+        self.at = [x * self.scale, y * self.scale];
+        self
+    }
+
+    pub fn visible(&mut self, fraction: f32) -> &mut Self {
+        self.visible = fraction.clamp(0.0, 1.0);
+        self
+    }
+
+    pub fn alpha(&mut self, alpha: f32) -> &mut Self {
+        self.alpha = alpha.clamp(0.0, 1.0);
+        self
+    }
+
+    pub fn tint(&mut self, color: [u8; 3]) -> &mut Self {
+        self.tint = color;
+        self
+    }
+
+    pub fn player_color(&mut self, color: [u8; 3]) -> &mut Self {
+        self.player_color = Some(color);
+        self
+    }
+}
+
+/// The parts of one thing in drawing order.
+#[derive(Debug, Clone)]
+pub struct Parts {
+    pub list: Vec<Part>,
+    /// Land pixels per picture pixel for the parts pushed from now on. 1 at
+    /// the beginning of every call.
+    pub scale: f32,
+}
+
+impl Default for Parts {
+    fn default() -> Self {
+        Self { list: Vec::new(), scale: 1.0 }
+    }
+}
+
+impl Parts {
+    pub fn clear(&mut self) {
+        self.list.clear();
+        self.scale = 1.0;
+    }
+
+    /// Adds a picture at the thing's point.
+    pub fn push(&mut self, picture: PictureId) -> &mut Part {
+        self.add(picture, false)
+    }
+
+    /// Adds a shadow. Push it before the picture it belongs to, else it falls
+    /// on that picture too.
+    pub fn shadow(&mut self, picture: PictureId) -> &mut Part {
+        self.add(picture, true)
+    }
+
+    fn add(&mut self, picture: PictureId, shadow: bool) -> &mut Part {
+        self.list.push(Part {
+            picture,
+            shadow,
+            at: [0.0; 2],
+            scale: self.scale,
+            visible: 1.0,
+            alpha: 1.0,
+            tint: [255; 3],
+            player_color: None,
+        });
+        let last = self.list.len() - 1;
+        &mut self.list[last]
+    }
+}
+
+/// When and where something is drawn, for loops.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Moment {
+    /// Milliseconds of game time. Stands still for things under the fog.
+    pub time: u32,
+    /// The node of the thing, so that not all trees sway in step.
+    pub x: u16,
+    pub y: u16,
+}
+
+impl Moment {
+    /// Which of `frames` is due when all of them together take `length`
+    /// milliseconds; `shift` frames ahead.
+    pub fn frame(&self, frames: u32, length: u32, shift: u32) -> u32 {
+        let (frames, length) = (frames.max(1), length.max(1));
+        let now = (self.time % length) as u64 * frames as u64 / length as u64;
+        ((now + shift as u64) % frames as u64) as u32
+    }
+}
+
+/// How far an action is, in milliseconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Progress {
+    pub done: u32,
+    pub length: u32,
+}
+
+impl Progress {
+    pub fn new(done: u32, length: u32) -> Self {
+        Self { done, length }
+    }
+
+    /// Which of `steps` is due: 0 to `steps - 1`.
+    pub fn step(self, steps: u32) -> u32 {
+        let step = self.done as u64 * steps as u64 / self.length.max(1) as u64;
+        step.min(steps.saturating_sub(1) as u64) as u32
+    }
+
+    /// 0 at the start, 1 at the end.
+    pub fn fraction(self) -> f32 {
+        (self.done as f32 / self.length.max(1) as f32).min(1.0)
+    }
+}
+
+/// Kinds of things for which a look can be chosen separately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Group {
+    /// With flags, border stones and fire.
+    Buildings,
+    /// With donkeys, boats and ships.
+    Settlers,
+    Goods,
+    /// Trees, stones, fields, animals, signs, ruins.
+    Nature,
+    Ground,
+    /// Building help, cursor, road planning.
+    Marks,
+}
+
+impl Group {
+    pub const ALL: [Self; 6] = [
+        Self::Buildings,
+        Self::Settlers,
+        Self::Goods,
+        Self::Nature,
+        Self::Ground,
+        Self::Marks,
+    ];
+}
+
+/// How far a building is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stage {
+    /// The ground is being levelled: only a sign.
+    Levelling,
+    /// Being built.
+    Construction {
+        /// Goods lying on the site.
+        boards: u8,
+        stones: u8,
+        /// Percent of the wooden frame. It comes first,
+        frame: u8,
+        /// then the finished building grows over it, percent.
+        walls: u8,
+    },
+    Finished,
+    /// A headquarters that is only a tent, as in some missions.
+    Tent,
+}
+
+/// How near the border is to a military building.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BorderDistance {
+    Far,
+    Middle,
+    Near,
+    /// Can be attacked from the sea.
+    Harbor,
+}
+
+/// Goods and the builder that wait at a harbour for an expedition.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Expedition {
+    pub boards: u8,
+    pub stones: u8,
+    pub builder: bool,
+}
+
+/// What the catapult on its house does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Catapult {
+    Resting,
+    /// Turns by `steps` of 60 degrees (negative: to the left) to its target.
+    Aiming { steps: i8, progress: Progress },
+    /// Swings after the shot and turns back.
+    Returning { steps: i8, progress: Progress },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BuildingInfo {
+    pub kind: Building,
+    pub nation: Nation,
+    pub stage: Stage,
+    /// Somebody goes in or out.
+    pub door_open: bool,
+    /// The player stopped the production (or the delivery of coins).
+    pub stopped: bool,
+    /// The worker has moved in.
+    pub staffed: bool,
+    /// The worker is at work in or at the house. Whoever works out in the land
+    /// (woodcutter, farmer) is a [`SettlerInfo`] instead.
+    pub work: Option<Progress>,
+    /// Percent: number of pigs and donkeys to be seen.
+    pub productivity: u8,
+    /// Soldiers inside, for the flags on military buildings.
+    pub soldiers: u8,
+    /// Only military buildings have one, and not before they are occupied.
+    pub border: Option<BorderDistance>,
+    pub catapult: Catapult,
+    pub expedition: Option<Expedition>,
+    /// Where the building's flag is, in land pixels from the building's node;
+    /// for goods beside the way to the door. The view fills it in.
+    pub flag: [f32; 2],
+}
+
+impl BuildingInfo {
+    /// A finished building with nobody in it.
+    pub fn new(kind: Building, nation: Nation) -> Self {
+        Self {
+            kind,
+            nation,
+            stage: Stage::Finished,
+            door_open: false,
+            stopped: false,
+            staffed: false,
+            work: None,
+            productivity: 0,
+            soldiers: 0,
+            border: None,
+            catapult: Catapult::Resting,
+            expedition: None,
+            flag: [28.0, 28.0],
+        }
+    }
+}
+
+/// Where people go in and out, and where the builder and his goods are.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Door {
+    /// On the straight line from the building's node to its flag, `y` land
+    /// pixels below the node. The look of Settlers II does it so: then the way
+    /// always leads exactly to the flag, whatever the slope.
+    OnWay { y: f32 },
+    /// At a fixed place, in land pixels from the building's node. People walk
+    /// straight from there to the flag.
+    At([f32; 2]),
+}
+
+impl Door {
+    /// The door's place, for a flag at `flag` (both from the building's node).
+    pub fn place(self, flag: [f32; 2]) -> [f32; 2] {
+        match self {
+            Self::OnWay { y } if flag[1].abs() >= 1.0 => [(y * flag[0] / flag[1]).trunc(), y],
+            Self::OnWay { y } => [0.0, y],
+            Self::At(p) => p,
+        }
+    }
+}
+
+/// Who a settler is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Person {
+    /// By profession; soldiers are [`Job::Private`] to [`Job::General`].
+    Worker(Job),
+    /// Carrier on a road or helper of a warehouse. One in two is fat.
+    Carrier { fat: bool },
+    /// Pack donkey with its basket.
+    Donkey,
+    /// Carrier rowing on a waterway.
+    Boat,
+}
+
+/// Work outside of a building.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Work {
+    /// Woodcutter: steps aside, chops, waits for the tree to fall, steps back.
+    Chop,
+    /// Stonemason at a rock.
+    Quarry,
+    /// Forester plants a tree.
+    Plant,
+    /// Farmer.
+    Sow,
+    Harvest,
+    /// Fisher, towards the water in the settler's direction.
+    Fish { caught: bool },
+    /// Hunter, towards the animal in the settler's direction.
+    Shoot,
+    /// Hunter at the dead animal.
+    Gut,
+    /// Geologist.
+    Dig,
+    Cheer,
+    /// Planer levels a building site.
+    Level,
+    /// Builder. `side`: stands left (-1) of the building's middle, in front of
+    /// it (0) or right (1).
+    Build { side: i8 },
+    /// Shipwright at a ship's hull.
+    BuildShip,
+}
+
+/// Sword fight at a node. The two fighters are two settlers on the same node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fight {
+    /// The first moment: both step apart from the middle.
+    StepApart,
+    Attack,
+    /// Three ways to parry, 0-2.
+    Parry(u8),
+    /// Is hit, by a soldier of this rank (0-4).
+    Hit { by: u8 },
+    Die,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Pose {
+    Stand,
+    /// `cycle` counts walking cycles (two steps each) since the last node; only
+    /// the part after the point matters for the picture. A flat way between two
+    /// nodes takes two cycles, a steep one up to six.
+    Walk { cycle: f32 },
+    /// A bored carrier: reads, plays, blows bubbles. `number` chooses what.
+    Idle { number: u32, progress: Progress },
+    Work(Work, Progress),
+    /// `left`: the fighter on the left side, who looks to the right.
+    Fight { left: bool, act: Fight, progress: Progress },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SettlerInfo {
+    pub person: Person,
+    pub nation: Nation,
+    pub carrying: Option<Good>,
+    pub direction: Direction,
+    pub pose: Pose,
+}
+
+/// Where a good is shown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GoodPlace {
+    /// Lies at a flag; also for piles elsewhere on the ground.
+    Ground,
+    /// In windows.
+    Icon,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlagKind {
+    Normal,
+    /// On a road for donkeys.
+    Large,
+    Water,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum TreePhase {
+    /// Sways in the wind.
+    Grown,
+    /// `size` 0-2; the progress towards the next size, if it is just growing.
+    Young { size: u8, growing: Option<Progress> },
+    /// Was cut and falls over.
+    Falling(Progress),
+    /// Lies on the ground until it is gone.
+    Lying,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Species {
+    PolarBear,
+    WhiteRabbit,
+    GreyRabbit,
+    Fox,
+    Stag,
+    Deer,
+    Duck,
+    Sheep,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum AnimalPose {
+    Stand,
+    /// As in [`Pose::Walk`].
+    Walk { cycle: f32 },
+    /// Shot by a hunter.
+    Dead,
+}
+
+/// What a ship does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShipInfo {
+    pub nation: Nation,
+    pub direction: Direction,
+    /// Sails set.
+    pub sailing: bool,
+    /// Goods or people on deck.
+    pub loaded: bool,
+    /// A second, white flag.
+    pub expedition: bool,
+}
+
+/// Things of the land and everything that belongs to nobody.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum NatureInfo {
+    /// `kind` 0-8, see [`wusel_formats_s2::content::tree`]: the same number is
+    /// another plant in each landscape.
+    Tree { kind: u8, phase: TreePhase },
+    /// Rock to be quarried: `kind` 0-1, `size` 0 (little left) to 5.
+    Granite { kind: u8, size: u8 },
+    /// Corn: `kind` 0-1, `size` 0 to 3 (ripe).
+    Grain { kind: u8, size: u8, growing: Option<Progress> },
+    /// A harvested field disappears.
+    GrainWithering { kind: u8, size: u8, progress: Progress },
+    /// Mushrooms, wrecks, ruins, gateways and so on.
+    Decoration(MapPicture),
+    /// The geologist's sign; amount 0-7. `None`: nothing found. `fading`: it
+    /// disappears.
+    Sign { found: Option<(Resource, u8)>, fading: Option<Progress> },
+    /// `fading`: a dead animal disappears.
+    Animal { species: Species, direction: Direction, pose: AnimalPose, fading: Option<Progress> },
+    /// Bones of a soldier or an animal, `kind` 0-1.
+    Skeleton { kind: u8 },
+}
+
+/// Fire where a building stood, then rubble.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FireInfo {
+    /// Of a house or castle, not a hut or mine.
+    pub large: bool,
+    pub progress: Progress,
+}
+
+/// A stone thrown by a catapult.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShotInfo {
+    /// `shadow` on the ground is asked for separately from the stone in the air.
+    Flying { shadow: bool },
+    Bursting(Progress),
+}
+
+/// Symbols drawn over the land for the person playing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkInfo {
+    /// Building help: what fits here.
+    Site(Site),
+    /// The pointer's node: what fits here, or nothing.
+    Cursor(Option<Site>),
+    Selected,
+    /// End of the road being planned.
+    RoadEnd,
+    /// Possible next point of the road: 0 flat, 1-3 ever steeper up, -1 to -3
+    /// down.
+    RoadNext(i8),
+    /// The last point again, to take it back.
+    RoadBack,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Site {
+    Flag,
+    Hut,
+    House,
+    Castle,
+    Mine,
+    Harbor,
+}
+
+/// A rectangle of a [`Ground`]'s picture in pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    pub x: f32,
+    pub y: f32,
+    pub width: f32,
+    pub height: f32,
+}
+
+/// How a terrain's texture lies on the land.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Mapping {
+    /// Every triangle shows the same part of the picture, as in Settlers II.
+    /// Corners in pixels of the ground's picture: tip, left, right.
+    Triangles { upright: [[f32; 2]; 3], upside_down: [[f32; 2]; 3] },
+    /// The area is laid over the land again and again; one of its pixels
+    /// covers `scale` land pixels. The view stretches it slightly so that a
+    /// whole number fits around the map.
+    Repeat { area: Area, scale: f32 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GroundTexture {
+    /// The terrain's number in map files.
+    pub terrain: u8,
+    pub mapping: Mapping,
+    /// Strip drawn over the seam to every neighbour of a lower priority: its
+    /// upper edge lies on the seam, its lower edge points to the middle of the
+    /// neighbour's triangle. Transparent pixels show the neighbour.
+    pub edge: Option<Area>,
+    pub edge_priority: i8,
+    /// For the small map.
+    pub minimap: [u8; 3],
+}
+
+/// The pixels of a [`Ground`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum GroundPixels {
+    /// Palette numbers; 0 is transparent in edges and roads.
+    Indexed {
+        pixels: Vec<u8>,
+        /// One palette per step of the animated water and lava. All steps
+        /// together take [`Ground::length`] milliseconds.
+        palettes: Vec<[[u8; 3]; 256]>,
+        /// The original's light: `shades[brightness * 256 + color]` is the
+        /// colour to draw; brightness 64 changes nothing, 0 is dark, 128
+        /// bright. Without it the view multiplies.
+        shades: Option<Vec<u8>>,
+    },
+    /// Pictures with 4 bytes per pixel, one for each step of the animation,
+    /// all of the same size.
+    Rgba(Vec<Vec<u8>>),
+}
+
+/// Everything about the ground of one landscape in one picture.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ground {
+    pub width: u32,
+    pub height: u32,
+    pub pixels: GroundPixels,
+    /// Milliseconds that one round of the animation takes.
+    pub length: u32,
+    pub terrains: Vec<GroundTexture>,
+    /// Strips along a way from one node to the next: normal, for donkeys,
+    /// waterway, normal in the mountains. The upper edge is on the right of the
+    /// way (to the south of a road to the east).
+    pub roads: [Area; 4],
+    /// Width of a road in land pixels.
+    pub road_width: f32,
+}
+
+/// See the module's documentation. A look is made for one landscape, since most
+/// games have winter pictures of their buildings.
+pub trait Look {
+    /// For messages and settings.
+    fn name(&self) -> &str;
+
+    /// The picture behind an id that this look has pushed. `None`: it does not
+    /// exist (some of the original's shadows are missing); nothing is drawn.
+    fn image(&self, picture: PictureId) -> Option<Image>;
+
+    /// The enlargement of the land at which this look's pictures appear in
+    /// their own size.
+    fn native_zoom(&self) -> f32 {
+        1.0
+    }
+
+    /// A building with everything that belongs to it: goods on the building
+    /// site, open door, workers at the house, sails, smoke, pigs, flags of the
+    /// soldiers, the sign for stopped production.
+    fn building(&self, _what: &BuildingInfo, _at: Moment, _out: &mut Parts) -> bool {
+        false
+    }
+
+    /// The door that belongs to the pictures of [`Self::building`]. Only asked
+    /// if this look draws the building.
+    fn door(&self, _kind: Building, _nation: Nation) -> Door {
+        Door::OnWay { y: 8.0 }
+    }
+
+    fn fire(&self, _what: &FireInfo, _at: Moment, _out: &mut Parts) -> bool {
+        false
+    }
+
+    fn flag(&self, _kind: FlagKind, _nation: Nation, _at: Moment, _out: &mut Parts) -> bool {
+        false
+    }
+
+    /// Where the goods lie at the flags of [`Self::flag`]: the first is the
+    /// first to be fetched and is drawn last.
+    fn goods_at_flag(&self) -> [[f32; 2]; 8] {
+        [
+            [0.0, 0.0],
+            [-4.0, 0.0],
+            [3.0, -1.0],
+            [-7.0, -1.0],
+            [6.0, -2.0],
+            [-10.0, -2.0],
+            [9.0, -5.0],
+            [-13.0, -5.0],
+        ]
+    }
+
+    fn border_stone(&self, _nation: Nation, _out: &mut Parts) -> bool {
+        false
+    }
+
+    /// A settler with its shadow and what it carries, at its point. The view
+    /// moves it between the nodes.
+    fn settler(&self, _what: &SettlerInfo, _at: Moment, _out: &mut Parts) -> bool {
+        false
+    }
+
+    fn ship(&self, _what: &ShipInfo, _at: Moment, _out: &mut Parts) -> bool {
+        false
+    }
+
+    /// A ship being built on the shore, percent.
+    fn ship_site(&self, _percent: u8, _out: &mut Parts) -> bool {
+        false
+    }
+
+    fn good(&self, _good: Good, _place: GoodPlace, _out: &mut Parts) -> bool {
+        false
+    }
+
+    fn nature(&self, _what: &NatureInfo, _at: Moment, _out: &mut Parts) -> bool {
+        false
+    }
+
+    fn shot(&self, _what: &ShotInfo, _out: &mut Parts) -> bool {
+        false
+    }
+
+    fn mark(&self, _what: MarkInfo, _out: &mut Parts) -> bool {
+        false
+    }
+
+    /// Asked once. All terrains come from the same look, so a look without one
+    /// of them should return a texture of a similar one.
+    fn ground(&self) -> Option<Ground> {
+        None
+    }
+}
+
+/// The looks a view may use and in which order, for each [`Group`] separately.
+pub struct Looks {
+    looks: Vec<Box<dyn Look>>,
+    order: [Vec<usize>; Group::ALL.len()],
+}
+
+impl Looks {
+    /// The first look is asked first, for everything. The last one should be
+    /// [`crate::s2look::S2Look`], which has an answer to every question.
+    pub fn new(looks: Vec<Box<dyn Look>>) -> Self {
+        let all: Vec<usize> = (0..looks.len()).collect();
+        Self { looks, order: std::array::from_fn(|_| all.clone()) }
+    }
+
+    pub fn len(&self) -> usize {
+        self.looks.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.looks.is_empty()
+    }
+
+    pub fn get(&self, look: usize) -> &dyn Look {
+        &*self.looks[look]
+    }
+
+    /// Asks `look` first for things of this group, then the others as before.
+    pub fn prefer(&mut self, group: Group, look: usize) {
+        if look < self.looks.len() {
+            let order = &mut self.order[group as usize];
+            order.retain(|&l| l != look);
+            order.insert(0, look);
+        }
+    }
+
+    /// Asks the looks of a group one after another. Returns which one answered;
+    /// its parts are in `out`.
+    pub fn ask(
+        &self,
+        group: Group,
+        out: &mut Parts,
+        question: impl Fn(&dyn Look, &mut Parts) -> bool,
+    ) -> Option<usize> {
+        for &i in &self.order[group as usize] {
+            out.clear();
+            if question(&*self.looks[i], out) {
+                return Some(i);
+            }
+        }
+        out.clear();
+        None
+    }
+
+    /// The ground of the first look that has one.
+    pub fn ground(&self) -> Option<Ground> {
+        self.order[Group::Ground as usize].iter().find_map(|&i| self.looks[i].ground())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Draws goods as picture `n`, but only iron ones if `picky`.
+    struct Test {
+        n: u64,
+        picky: bool,
+    }
+
+    impl Look for Test {
+        fn name(&self) -> &str {
+            "test"
+        }
+
+        fn image(&self, _: PictureId) -> Option<Image> {
+            None
+        }
+
+        fn good(&self, good: Good, _: GoodPlace, out: &mut Parts) -> bool {
+            out.scale = 0.5;
+            out.push(PictureId(self.n)).at(4.0, 2.0);
+            !self.picky || good == Good::Iron
+        }
+    }
+
+    #[test]
+    fn falls_back_to_the_next_look() {
+        let test = |n, picky| Box::new(Test { n, picky }) as Box<dyn Look>;
+        let mut looks = Looks::new(vec![test(1, true), test(2, false)]);
+        let mut out = Parts::default();
+        let mut ask = |looks: &Looks, good| {
+            let who = looks.ask(Group::Goods, &mut out, |l, o| l.good(good, GoodPlace::Icon, o));
+            assert_eq!(out.list.len(), 1);
+            assert_eq!(out.list[0].at, [2.0, 1.0]);
+            (who, out.list[0].picture.0)
+        };
+        assert_eq!(ask(&looks, Good::Iron), (Some(0), 1));
+        assert_eq!(ask(&looks, Good::Beer), (Some(1), 2));
+        looks.prefer(Group::Goods, 1);
+        assert_eq!(ask(&looks, Good::Iron), (Some(1), 2));
+        let mut out = Parts::default();
+        assert_eq!(looks.ask(Group::Marks, &mut out, |l, o| l.mark(MarkInfo::Selected, o)), None);
+        assert!(looks.ground().is_none());
+    }
+
+    #[test]
+    fn time() {
+        let m = Moment { time: 1000, x: 0, y: 0 };
+        assert_eq!(m.frame(8, 800, 0), 2);
+        assert_eq!(m.frame(8, 800, 7), 1);
+        assert_eq!(m.frame(0, 0, 3), 0);
+        assert_eq!(Progress::new(500, 1000).step(8), 4);
+        assert_eq!(Progress::new(1000, 1000).step(8), 7);
+        assert_eq!(Progress::new(5, 0).step(3), 2);
+    }
+
+    #[test]
+    fn doors() {
+        assert_eq!(Door::OnWay { y: 14.0 }.place([28.0, 28.0]), [14.0, 14.0]);
+        assert_eq!(Door::OnWay { y: 14.0 }.place([28.0, 0.0]), [0.0, 14.0]);
+        assert_eq!(Door::At([3.0, 4.0]).place([28.0, 28.0]), [3.0, 4.0]);
+    }
+}
