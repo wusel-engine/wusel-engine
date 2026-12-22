@@ -4867,6 +4867,7 @@ dependencies = [
  "serde",
  "thiserror 2.0.21",
  "wusel-formats-s2",
+ "wusel-stats",
 ]
 
 [[package]]

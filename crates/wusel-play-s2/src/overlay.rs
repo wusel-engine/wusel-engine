@@ -95,9 +95,8 @@ pub fn buildings(place: &Place, a: Around, window: &Window, p: &mut Painter) {
     }
 }
 
-fn site(_: &wusel_s2::State, site: &wusel_s2::buildings::Site) -> String {
-    let info = site.typ.info();
-    let all = (info.boards + info.stones) as u32 * wusel_s2::figures::builder::STEPS_PER_WARE as u32;
+fn site(state: &wusel_s2::State, site: &wusel_s2::buildings::Site) -> String {
+    let all = site.effort(state.numbers()) as u32;
     format!("({} %)", site.progress as u32 * 100 / all.max(1))
 }
 

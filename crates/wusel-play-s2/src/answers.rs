@@ -178,6 +178,7 @@ impl Answers<'_> {
         match &b.what {
             What::Usual(usual) => {
                 let needs = info.goods.iter().zip(usual.goods);
+                let room = self.state.numbers().house(b.typ).space;
                 let measured = !matches!(b.typ, BuildingType::LookoutTower | BuildingType::Catapult);
                 ui::Inside::Work(ui::Work {
                     occupied: b.has_worker(),
@@ -187,7 +188,7 @@ impl Answers<'_> {
                         .map(|(&good, stored)| ui::Need {
                             good: names::good_shown(good),
                             stored,
-                            room: info.space,
+                            room,
                         })
                         .collect(),
                     ships: (b.typ == BuildingType::Shipyard).then_some(usual.ships),
@@ -408,15 +409,15 @@ impl Game for Answers<'_> {
         let mine = |player: u8| player == self.player || self.watches;
         match &self.state.obj(id)?.kind {
             Kind::Site(s) if mine(s.node.player) => {
-                let info = s.typ.info();
+                let costs = self.state.numbers().house(s.typ);
                 let material = |needed, stored, used| ui::Material { needed, stored, used };
                 Some(ui::House {
                     at,
                     kind: names::building_shown(s.typ),
                     nation: names::nation(s.nation),
                     inside: ui::Inside::Site {
-                        boards: material(info.boards, s.boards, s.used_boards),
-                        stones: material(info.stones, s.stones, s.used_stones),
+                        boards: material(costs.boards, s.boards, s.used_boards),
+                        stones: material(costs.stones, s.stones, s.used_stones),
                     },
                 })
             }

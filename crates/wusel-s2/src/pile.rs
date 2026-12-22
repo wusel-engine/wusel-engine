@@ -37,7 +37,6 @@ pub struct Pile {
 /// Visits it takes to build the wood, and again the cover.
 pub const BUILDING_STEPS: u8 = 6;
 const STEPS: u8 = 6;
-const SMOLDERING: u32 = 3000;
 /// A pile nobody works on catches fire after this time.
 const FORGOTTEN: u32 = 12_000;
 
@@ -90,7 +89,7 @@ impl State {
                 if pile.step == 2 {
                     pile.step = 0;
                     pile.state = PileState::Smoldering;
-                    self.set_pile_timer(id, SMOLDERING);
+                    self.set_pile_timer(id, self.numbers.pile_time);
                 }
             }
             PileState::Smoldering => {}

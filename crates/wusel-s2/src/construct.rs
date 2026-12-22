@@ -19,9 +19,6 @@ use crate::roads::RoadKind;
 use crate::settings::Control;
 use crate::world::RoadLook;
 
-/// No second building that holds land this close to another one.
-const MILITARY_DISTANCE: u32 = 4;
-
 impl State {
     /// Puts up a flag. It is no error when there is one already.
     pub fn set_flag(&mut self, player: u8, p: Pt) -> Result<(), Refused> {
@@ -78,7 +75,7 @@ impl State {
 
     /// Is there a building or site that holds land for this player close by?
     pub fn military_building_near(&self, p: Pt, player: u8) -> bool {
-        self.world.size().around(p, MILITARY_DISTANCE).into_iter().any(|q| {
+        self.world.size().around(p, self.numbers.military_distance).into_iter().any(|q| {
             let typ = self.object_at(q).and_then(|id| match &self.get(id).kind {
                 Kind::Building(b) => Some(b.typ),
                 Kind::Site(s) => Some(s.typ),

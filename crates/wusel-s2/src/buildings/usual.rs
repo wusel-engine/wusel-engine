@@ -85,6 +85,12 @@ impl State {
         self.uses(id).iter().position(|&g| g == good)
     }
 
+    /// Room for a good; none for what the work does not need.
+    fn room(&self, id: ObjId, i: usize) -> u32 {
+        let house = self.numbers.house(self.building(id).typ);
+        if house.input[i] == 0 { 0 } else { house.space.into() }
+    }
+
     /// Goods in store and on the way.
     fn known_goods(&self, id: ObjId, i: usize) -> u32 {
         let usual = self.usual(id);
@@ -95,7 +101,7 @@ impl State {
     pub(crate) fn usual_wants(&self, id: ObjId, good: Good) -> Wanted {
         let Some(i) = self.good_index(id, good) else { return Wanted::default() };
         let coming = self.usual(id).ordered[i].len() as u32;
-        let space = if self.usual(id).stopped { 0 } else { u32::from(self.building(id).typ.info().space) };
+        let space = if self.usual(id).stopped { 0 } else { self.room(id, i) };
         Wanted { missing: space.saturating_sub(self.known_goods(id, i)), coming }
     }
 
@@ -158,7 +164,7 @@ impl State {
         if !self.usual(id).stopped {
             let (uses, player) = (self.uses(id), self.node(id).player);
             let i = self.usual(id).next_order;
-            if self.known_goods(id, i) < u32::from(self.building(id).typ.info().space) {
+            if self.known_goods(id, i) < self.room(id, i) {
                 self.order_ware(player, uses[i], id);
             }
             self.usual_mut(id).next_order = (i + 1) % uses.len();
@@ -196,7 +202,7 @@ impl State {
         const PER_WARE: u32 = 30;
         let Some(i) = self.good_index(id, good).filter(|_| !self.usual(id).stopped) else { return 0 };
         let known = self.known_goods(id, i);
-        if known == u32::from(self.building(id).typ.info().space) { 0 } else { BASE - known * PER_WARE }
+        if known >= self.room(id, i) { 0 } else { BASE - known * PER_WARE }
     }
 
     // The worker
@@ -236,14 +242,21 @@ impl State {
 
     /// Are there goods for one step of work?
     pub fn goods_available(&self, id: ObjId) -> bool {
-        let info = self.building(id).typ.info();
-        let goods = &self.usual(id).goods[..info.goods.len()];
-        if info.one_of_each { goods.iter().all(|&n| n > 0) } else { goods.iter().any(|&n| n > 0) }
+        let typ = self.building(id).typ;
+        let info = typ.info();
+        let mut enough = self.usual(id).goods.iter().zip(self.numbers.house(typ).input).take(info.goods.len());
+        if info.one_of_each {
+            enough.all(|(&n, needed)| n >= needed)
+        } else {
+            enough.any(|(&n, needed)| n >= needed)
+        }
     }
 
-    /// Uses up one of each good, or one of what there is most of, and orders more.
+    /// Uses up what one step of work needs of each good, or of what there is most of, and
+    /// orders more.
     pub fn consume_goods(&mut self, id: ObjId) {
-        let info = self.building(id).typ.info();
+        let typ = self.building(id).typ;
+        let (info, input) = (typ.info(), self.numbers.house(typ).input);
         let player = self.node(id).player;
         let goods = self.usual(id).goods;
         let used = if info.one_of_each {
@@ -259,12 +272,16 @@ impl State {
             best..best + 1
         };
         for i in used {
-            let Some(left) = goods[i].checked_sub(1) else {
+            let needed = input[i];
+            if needed == 0 {
+                continue;
+            }
+            let Some(left) = goods[i].checked_sub(needed) else {
                 debug_assert!(false, "work without goods");
                 continue;
             };
             self.usual_mut(id).goods[i] = left;
-            self.player_mut(player).change_goods(info.goods[i], -1);
+            self.player_mut(player).change_goods(info.goods[i], -i32::from(needed));
             if left < 2 {
                 self.order_ware(player, info.goods[i], id);
             }

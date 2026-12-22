@@ -12,6 +12,7 @@
 
 use crate::State;
 use crate::arena::ObjId;
+use crate::data::BuildingType;
 use crate::event::Timer;
 use crate::figures::worker::{WORK, WorkState};
 use crate::geometry::{Dir, Pt};
@@ -19,13 +20,8 @@ use crate::nature::{Decoration, Picture};
 use crate::object::Kind;
 use serde::{Deserialize, Serialize};
 
-const RANGE: u32 = 13;
-/// Pause when there is no target; the usual one is as long.
-const WAIT: u32 = 1300;
 /// Frames to turn by a sixth of a circle.
 const TURN: u32 = 15;
-/// Of 99 stones.
-const HITS: u32 = 70;
 const HIT_RADIUS: u32 = 15;
 const FLIGHT: u32 = 80;
 const BURST: u32 = 10;
@@ -73,7 +69,7 @@ impl State {
                 && self.can_attack(player, self.node(b).player)
                 && self.sees(p, player)
                 && !self.building(b).never_occupied()
-                && self.world.size().distance(pos, p) <= RANGE
+                && self.world.size().distance(pos, p) <= self.numbers.catapult_range
         };
         self.world.military_near(pos, 3).into_iter().filter(fits).map(|b| self.pos(b)).collect()
     }
@@ -100,7 +96,7 @@ impl State {
     fn catapult_aims(&mut self, id: ObjId, catapult: ObjId) {
         let targets = self.catapult_targets(catapult);
         if targets.is_empty() {
-            self.catapult_wait(id, WAIT);
+            self.catapult_wait(id, self.numbers.house(BuildingType::Catapult).pause);
             self.usual_starts_idling(catapult);
             return;
         }
@@ -120,7 +116,7 @@ impl State {
 
     fn catapult_shoots(&mut self, id: ObjId, catapult: ObjId, shooting: Shooting) {
         let Shooting { target, steps, .. } = shooting;
-        let hit = self.rng.rand(99) < HITS;
+        let hit = self.rng.rand(99) < self.numbers.catapult_chance;
         let node = if hit { target } else { self.world.next(target, Dir::from_index(self.rng.rand(6))) };
         let from = self.pos(catapult);
         let mut start = self.pixels(from);

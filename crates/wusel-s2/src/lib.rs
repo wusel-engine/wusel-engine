@@ -55,6 +55,7 @@
 //! | [`appearance`] | what the `Draw` functions find out about people and buildings |
 //! | [`loader`] | `MapLoader`, `GameLoader` |
 //! | [`campaign`] | `data/RTTR/campaigns/`, `lua/` |
+//! | [`numbers`] | not there: the costs, times and so on that players can change |
 //!
 //! Objects refer to each other by [`ObjId`]. What an object does is a set of functions of
 //! [`State`], because nearly everything touches something else. An object's events come to
@@ -151,6 +152,7 @@ pub mod ground;
 pub mod loader;
 pub mod nature;
 pub mod notes;
+pub mod numbers;
 pub mod object;
 pub mod opening;
 pub mod pacts;
@@ -179,6 +181,7 @@ pub use crate::arena::ObjId;
 use crate::event::{Event, Events};
 use crate::geometry::Pt;
 use crate::notes::Note;
+use crate::numbers::Numbers;
 use crate::object::Kind;
 use crate::path::Finder;
 use crate::player::Player;
@@ -204,6 +207,8 @@ pub struct State {
     pub decided: bool,
     /// Only in a campaign.
     pub mission: Option<campaign::Progress>,
+    /// Costs, times, health …: the usual ones with the changes of this match.
+    pub(crate) numbers: Numbers,
     #[serde(skip)]
     pub(crate) notes: Vec<Note>,
     #[serde(skip)]
@@ -251,6 +256,11 @@ impl State {
     /// Everything there is, in no useful order; what stands where is in [`State::world`].
     pub fn objects(&self) -> impl Iterator<Item = (ObjId, &object::Object)> {
         self.objects.iter()
+    }
+
+    /// Costs, times, health …: all numbers this match is played with.
+    pub fn numbers(&self) -> &Numbers {
+        &self.numbers
     }
 
     /// The current game frame.

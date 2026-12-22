@@ -34,12 +34,8 @@ const COLLECT: u32 = 4;
 
 const SEND_OUT_WAIT: u32 = 25;
 const COLLECT_WAIT: u32 = 80;
-const HELPERS_WAIT: u32 = 150;
-const HELPERS_WAIT_MORE: u32 = 20;
-const RECRUIT_WAIT: u32 = 200;
-const RECRUIT_WAIT_MORE: u32 = 200;
-/// A warehouse fills up with helpers to this number and sends more away.
-const HELPERS_FULL: u32 = 100;
+/// What a private takes with him, in the order of the numbers.
+const EQUIPMENT: [Good; 3] = [Good::Sword, Good::ShieldRomans, Good::Beer];
 
 /// What a warehouse does with one kind of goods or people.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -214,7 +210,8 @@ impl State {
     }
 
     fn next_helper(&mut self, id: ObjId) {
-        let wait = HELPERS_WAIT + self.rng.rand(HELPERS_WAIT_MORE);
+        let least = self.numbers.helpers_pause;
+        let wait = least + self.rng.rand((least * 2).div_ceil(15));
         self.warehouse_mut(id).helpers = Some(self.events.add(id, wait, HELPERS));
     }
 
@@ -618,8 +615,10 @@ impl State {
     fn helper_event(&mut self, id: ObjId) {
         let player = self.node(id).player;
         let helpers = self.warehouse(id).people(Job::Helper);
-        if helpers != HELPERS_FULL {
-            let change = if helpers < HELPERS_FULL { 1 } else { -1 };
+        // It fills up with helpers to this number and sends more away.
+        let full = self.numbers.helpers_limit;
+        if helpers != full {
+            let change = if helpers < full { 1 } else { -1 };
             self.warehouse_mut(id).change_people(Job::Helper, change);
             self.player_mut(player).change_people(Job::Helper, change);
             if helpers == 0 {
@@ -741,12 +740,13 @@ impl State {
         let helpers = (100 - 10 * setting).max(1) as u32;
         let warehouse = self.warehouse(id);
         warehouse.people(Job::Helper) >= helpers
-            && [Good::Sword, Good::ShieldRomans, Good::Beer].into_iter().all(|g| warehouse.goods(g) > 0)
+            && EQUIPMENT.into_iter().zip(self.numbers.recruit).all(|(g, needed)| warehouse.goods(g) >= needed)
     }
 
     pub(crate) fn try_recruiting(&mut self, id: ObjId) {
         if self.warehouse(id).recruiting.is_none() && self.can_recruit_soldiers(id) {
-            let wait = RECRUIT_WAIT + self.rng.rand(RECRUIT_WAIT_MORE);
+            let least = self.numbers.recruit_pause;
+            let wait = least + self.rng.rand(least);
             self.warehouse_mut(id).recruiting = Some(self.events.add(id, wait, RECRUIT));
         }
     }
@@ -760,9 +760,11 @@ impl State {
 
     fn recruit_event(&mut self, id: ObjId) {
         let warehouse = self.warehouse(id);
-        let possible = [Good::Sword, Good::ShieldRomans, Good::Beer]
+        let recruit = self.numbers.recruit;
+        let possible = EQUIPMENT
             .into_iter()
-            .map(|g| warehouse.goods(g))
+            .zip(recruit)
+            .filter_map(|(g, needed)| warehouse.goods(g).checked_div(needed))
             .fold(warehouse.people(Job::Helper), u32::min);
         let player = self.node(id).player;
         let (setting, scale) = (u32::from(self.player(player).military_settings[0]), u32::from(MILITARY_SCALE[0]));
@@ -780,9 +782,10 @@ impl State {
             self.warehouse_mut(id).change_people(job, change);
             self.player_mut(player).change_people(job, change);
         }
-        for good in [Good::Sword, Good::ShieldRomans, Good::Beer] {
-            self.warehouse_mut(id).change_goods(good, -count);
-            self.player_mut(player).change_goods(good, -count);
+        for (good, needed) in EQUIPMENT.into_iter().zip(recruit) {
+            let change = -(needed as i32) * count;
+            self.warehouse_mut(id).change_goods(good, change);
+            self.player_mut(player).change_goods(good, change);
         }
         self.try_recruiting(id);
         if self.warehouse(id).people(Job::Private) == recruits {
@@ -874,12 +877,15 @@ impl State {
     pub(crate) fn new_headquarters(&mut self, p: Pt, player: u8, wares: StartWares) -> ObjId {
         let nation = self.player(player).nation;
         let id = self.new_building(BuildingType::Headquarters, p, player, nation);
-        let (goods, people) = start_stock(wares);
-        self.add_to_stock(id, goods, people);
+        let start = self.numbers.start(wares);
+        let goods = Good::ALL.map(|good| (good, start.goods[good]));
+        let people = Job::ALL.map(|job| (job, start.people[job]));
+        self.add_to_stock(id, &goods, &people);
         id
     }
 }
 
+/// What a headquarters usually begins with, see [`numbers`](crate::numbers).
 #[rustfmt::skip]
 pub(crate) fn start_stock(wares: StartWares) -> (&'static [(Good, u32)], &'static [(Job, u32)]) {
     use Good as G;

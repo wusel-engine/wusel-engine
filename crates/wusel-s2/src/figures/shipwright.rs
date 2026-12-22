@@ -13,38 +13,42 @@
 use super::worker::WorkState;
 use crate::State;
 use crate::arena::ObjId;
+use crate::data::BuildingType;
 use crate::geometry::{Dir, Pt};
 use crate::notes::{Message, Note};
+use crate::numbers::Numbers;
 use crate::object::{Blocking, Kind};
 use serde::{Deserialize, Serialize};
 
-/// Places for a hull are this close to the flag, by air and on foot.
-const RADIUS: u32 = 8;
-const WAY: u32 = 15;
+/// The way to a hull is at most so much longer than the distance.
+const DETOUR: u32 = 7;
 /// Once he is outside he accepts a longer way.
-const LONG_WAY: u32 = 20;
-const HAMMERING: u32 = 70;
-
-/// So many steps of work can be seen. After one more the ship swims.
-pub const STEPS: u8 = 9;
+const LONG_DETOUR: u32 = 12;
 
 /// A ship that is being built. It stands on the shore, not on the water.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ShipSite {
     pub player: u8,
-    /// Steps of work done, up to [`STEPS`].
+    /// Steps of work done.
     pub progress: u8,
 }
 
 impl ShipSite {
     /// How much there is to see, in percent. Frame, planks and deck take 4, 2 and 3 parts of
     /// the work; each is drawn over what was there before.
-    pub fn percent(&self) -> u8 {
-        (u32::from(self.progress.min(STEPS)) * 100 / u32::from(STEPS)) as u8
+    pub fn percent(&self, numbers: &Numbers) -> u8 {
+        // With the last step the ship swims.
+        let seen = u32::from(numbers.ship_steps.max(2) - 1);
+        (u32::from(self.progress).min(seen) * 100 / seen) as u8
     }
 }
 
 impl State {
+    /// Longest way to a hull and back.
+    fn hull_way(&self) -> u32 {
+        self.numbers.house(BuildingType::Shipyard).radius + DETOUR
+    }
+
     fn is_ship_site(&self, p: Pt) -> Option<ObjId> {
         self.object_at(p).filter(|&id| matches!(self.get(id).kind, Kind::ShipSite(_)))
     }
@@ -58,7 +62,7 @@ impl State {
                 self.work_on_hull(id);
                 self.free_hull(id);
                 self.worker_mut(id).state = WorkState::Return;
-                self.walk_back(id, building, WAY);
+                self.walk_back(id, building, self.hull_way());
             }
             _ => {}
         }
@@ -67,7 +71,7 @@ impl State {
     pub(super) fn shipwright_walked(&mut self, id: ObjId, building: ObjId) {
         match (self.worker(id).state, self.worker(id).task.place) {
             (WorkState::ToWorkplace, Some(place)) => self.walk_to_hull(id, building, place),
-            (WorkState::Return, _) => self.walk_back(id, building, WAY),
+            (WorkState::Return, _) => self.walk_back(id, building, self.hull_way()),
             _ => {}
         }
     }
@@ -76,21 +80,22 @@ impl State {
     fn look_for_hull(&mut self, id: ObjId, building: ObjId) {
         let player = self.fig(id).player;
         let flag = self.flag_place(building);
+        let (radius, far) = (self.numbers.house(BuildingType::Shipyard).radius, self.hull_way());
         let near: Vec<Pt> =
-            self.world.size().around(flag, RADIUS).filter(|&p| !self.world.reserved(p)).collect();
+            self.world.size().around(flag, radius).filter(|&p| !self.world.reserved(p)).collect();
         let own = |s: &Self, p: Pt| match s.is_ship_site(p).map(|id| &s.get(id).kind) {
             Some(Kind::ShipSite(site)) => site.player == player,
             _ => false,
         };
         let mut places = Vec::new();
         for &p in &near {
-            if own(self, p) && self.way_on_foot(flag, p, WAY, false).is_some() {
+            if own(self, p) && self.way_on_foot(flag, p, far, false).is_some() {
                 places.push(p);
             }
         }
         if places.is_empty() {
             for &p in &near {
-                if self.is_place_for_hull(p) && self.way_on_foot(flag, p, WAY, false).is_some() {
+                if self.is_place_for_hull(p) && self.way_on_foot(flag, p, far, false).is_some() {
                     places.push(p);
                 }
             }
@@ -134,17 +139,17 @@ impl State {
         let pos = self.pos(id);
         if pos == place {
             self.worker_mut(id).state = WorkState::Working;
-            self.set_work_timer(id, HAMMERING);
+            self.set_work_timer(id, self.numbers.ship_work);
             self.note_work(id);
             return;
         }
-        let way = self.way_on_foot(pos, place, LONG_WAY, false);
+        let way = self.way_on_foot(pos, place, self.hull_way() - DETOUR + LONG_DETOUR, false);
         match way.filter(|_| self.is_place_for_hull(place) || self.is_ship_site(place).is_some()) {
             Some(way) => self.start_walking(id, way[0]),
             None => {
                 self.free_hull(id);
                 self.worker_mut(id).state = WorkState::Return;
-                self.walk_back(id, building, WAY);
+                self.walk_back(id, building, self.hull_way());
             }
         }
     }
@@ -169,9 +174,10 @@ impl State {
                 site
             }
         };
+        let steps = self.numbers.ship_steps;
         let Kind::ShipSite(hull) = &mut self.get_mut(site).kind else { return };
         hull.progress += 1;
-        let (done, player) = (hull.progress > STEPS, hull.player);
+        let (done, player) = (hull.progress >= steps, hull.player);
         if done {
             self.unplace(site);
             self.events.kill.push_back(site);

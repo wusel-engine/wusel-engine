@@ -13,7 +13,6 @@
 use super::soldier::{Act, BLOCK, Task};
 use crate::State;
 use crate::arena::ObjId;
-use crate::buildings::military::ATTACK_WAY;
 use crate::data::BuildingType;
 use crate::event::Timer;
 use crate::geometry::{Dir, Pt};
@@ -134,7 +133,7 @@ impl State {
             self.attacker_arrives(id, goal);
         } else if !self.fight_nearby_enemy(id, None) {
             self.maybe_hunted(id, goal);
-            match self.way_on_foot(pos, place, ATTACK_WAY, true) {
+            match self.way_on_foot(pos, place, self.numbers.attack_way, true) {
                 Some(way) => self.start_walking(id, way[0]),
                 None => self.gives_up_attack(id),
             }

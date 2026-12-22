@@ -18,9 +18,6 @@ pub struct Known {
     next: usize,
 }
 
-/// How far a fisher goes.
-const FISHING: u32 = 7;
-
 impl Known {
     /// Looks for signs, at a few places of the map each time.
     pub fn look(&mut self, state: &State, me: u8, places: usize) {
@@ -44,9 +41,9 @@ impl Known {
         self.fished_out.contains(&(size.index(p) as u32))
     }
 
-    /// A fishery at this place has nothing left.
-    pub fn fished_out(&mut self, size: Size, fishery: Pt) {
-        self.fished_out.extend(size.around(fishery, FISHING).map(|p| size.index(p) as u32));
+    /// A fishery at this place, whose fisher goes `far`, has nothing left.
+    pub fn fished_out(&mut self, size: Size, fishery: Pt, far: u32) {
+        self.fished_out.extend(size.around(fishery, far).map(|p| size.index(p) as u32));
     }
 
     /// A mine at this place has nothing left of this.

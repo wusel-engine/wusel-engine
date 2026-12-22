@@ -23,7 +23,6 @@ use super::Phase;
 use super::soldier::Act;
 use crate::State;
 use crate::arena::ObjId;
-use crate::buildings::military::ATTACK_WAY;
 use crate::geometry::{Dir, Pt};
 
 impl State {
@@ -49,7 +48,7 @@ impl State {
             }
         } else if pos == flag {
             self.start_walking(id, Dir::NW);
-        } else if let Some(way) = self.way_on_foot(pos, flag, ATTACK_WAY, false) {
+        } else if let Some(way) = self.way_on_foot(pos, flag, self.numbers.attack_way, false) {
             self.start_walking(id, way[0]);
         } else {
             self.gives_up_attack(id);
@@ -100,7 +99,7 @@ impl State {
             self.attack_data_mut(id).ship = None;
             self.travels_home(id);
             self.attacker_comes_aboard(ship, id);
-        } else if let Some(way) = self.way_on_foot(pos, at, ATTACK_WAY, false) {
+        } else if let Some(way) = self.way_on_foot(pos, at, self.numbers.attack_way, false) {
             self.start_walking(id, way[0]);
         } else {
             self.soldier_is_lost(id);

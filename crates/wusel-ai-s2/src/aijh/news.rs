@@ -76,7 +76,7 @@ impl Mind {
         let sites = v.sites().filter(|&s| needs_fields(state.site(s).typ)).map(|s| state.pos(s));
         let farms = self.buildings.values().filter(|b| needs_fields(b.typ)).map(|b| b.at);
         for p in sites.chain(farms).collect::<Vec<_>>() {
-            self.set_farmed(p, true);
+            self.set_farmed(v, p, true);
         }
     }
 
@@ -175,7 +175,7 @@ impl Mind {
 
     fn gone(&mut self, v: View, p: Pt, typ: BuildingType) {
         match typ {
-            typ if needs_fields(typ) => self.set_farmed(p, false),
+            typ if needs_fields(typ) => self.set_farmed(v, p, false),
             typ if typ.is_military() => self.remove_all_unused(v, p),
             B::HarborBuilding => {
                 // Everything else around the place goes, so that there is room for a new one.

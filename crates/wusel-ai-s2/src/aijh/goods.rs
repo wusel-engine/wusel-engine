@@ -255,7 +255,7 @@ impl Mind {
         const MOST: u8 = 8;
         let state = v.state();
         let troops = |id: ObjId, setting: u8| {
-            let most = wusel_ai::s2::troops_of(state.building(id).typ);
+            let most = wusel_ai::s2::troops_of(state, state.building(id).typ);
             (most - 1) * u32::from(setting) / u32::from(MOST) + 1
         };
         let all = &v.own().military;

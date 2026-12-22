@@ -230,11 +230,12 @@ pub enum Recruit {
 #[derive(Clone, Copy, Debug)]
 pub struct JobInfo {
     pub recruit: Recruit,
-    pub work: u32,
-    /// Pause before the work.
-    pub wait1: u32,
+    /// The usual time; a match has its own in [`numbers`](crate::numbers).
+    pub(crate) work: u32,
+    /// Pause before the work, the usual one as well.
+    pub(crate) wait1: u32,
     /// Pause after the work.
-    pub wait2: u32,
+    pub(crate) wait2: u32,
 }
 
 /// Soldiers by rank, the weak ones first.
@@ -418,15 +419,16 @@ pub enum Product {
 /// One row of the building table.
 #[derive(Clone, Copy, Debug)]
 pub struct BuildingInfo {
-    pub boards: u8,
-    pub stones: u8,
+    /// The usual costs; a match has its own in [`numbers`](crate::numbers).
+    pub(crate) boards: u8,
+    pub(crate) stones: u8,
     pub needs: Quality,
     pub job: Option<Job>,
     pub product: Product,
     /// Goods the building uses up.
     pub goods: &'static [Good],
-    /// Room for each of them.
-    pub space: u8,
+    /// Room for each of them, usually.
+    pub(crate) space: u8,
     /// `true`: one of each per work step. `false`: one of whatever there is most of.
     pub one_of_each: bool,
 }
@@ -460,8 +462,23 @@ impl BuildingType {
         self.class() == Class::Military
     }
 
-    /// The land it holds reaches this far, 0 for buildings that hold none.
-    pub fn military_radius(self) -> u32 {
+    /// Does it hold land?
+    pub fn holds_land(self) -> bool {
+        self.is_military() || matches!(self, Self::Headquarters | Self::HarborBuilding)
+    }
+
+    /// Barracks 0, guardhouse 1, watchtower 2, fortress 3.
+    pub(crate) fn size(self) -> usize {
+        match self {
+            Self::Barracks => 0,
+            Self::Guardhouse => 1,
+            Self::Watchtower => 2,
+            _ => 3,
+        }
+    }
+
+    /// The land it holds usually reaches this far, 0 for buildings that hold none.
+    pub(crate) fn military_radius(self) -> u32 {
         match self {
             Self::Headquarters => HQ_RADIUS,
             Self::HarborBuilding => HARBOR_RADIUS,
@@ -594,22 +611,24 @@ pub const TRANSPORT_GROUP: [u8; GOODS] = [
     12, 1, 10, 8, 9, 1, 1, 12, 0, 4, 5, 6, 12, 12, 1, 12, 12, 7, 7, 1,
 ];
 
+// The usual numbers. A match has its own, see [`numbers`](crate::numbers).
+
 /// Radius of the land a military building takes, from barracks to fortress.
-pub const MILITARY_RADIUS: [u32; 4] = [8, 9, 10, 11];
-pub const HARBOR_RADIUS: u32 = 8;
-pub const HQ_RADIUS: u32 = 9;
+pub(crate) const MILITARY_RADIUS: [u32; 4] = [8, 9, 10, 11];
+pub(crate) const HARBOR_RADIUS: u32 = 8;
+pub(crate) const HQ_RADIUS: u32 = 9;
 /// Soldiers that fit in, from barracks to fortress.
-pub const TROOPS: [u32; 4] = [2, 3, 6, 9];
+pub(crate) const TROOPS: [u32; 4] = [2, 3, 6, 9];
 /// How far military buildings see beyond their border.
-pub const SIGHT_MILITARY: u32 = 3;
-pub const SIGHT_LOOKOUT_TOWER: u32 = 20;
-pub const SIGHT_SCOUT: u32 = 3;
-pub const SIGHT_SOLDIER: u32 = 2;
-pub const SIGHT_SHIP: u32 = 2;
-pub const SIGHT_EXPLORATION_SHIP: u32 = 12;
+pub(crate) const SIGHT_MILITARY: u32 = 3;
+pub(crate) const SIGHT_LOOKOUT_TOWER: u32 = 20;
+pub(crate) const SIGHT_SCOUT: u32 = 3;
+pub(crate) const SIGHT_SOLDIER: u32 = 2;
+pub(crate) const SIGHT_SHIP: u32 = 2;
+pub(crate) const SIGHT_EXPLORATION_SHIP: u32 = 12;
 
 /// Hit points of soldiers by rank.
-pub const HIT_POINTS: [u8; RANKS] = [3, 4, 5, 6, 7];
+pub(crate) const HIT_POINTS: [u8; RANKS] = [3, 4, 5, 6, 7];
 
 /// Length of a game frame at normal speed in milliseconds.
 pub const FRAME_MS: u32 = 50;

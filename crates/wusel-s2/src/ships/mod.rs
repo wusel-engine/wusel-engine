@@ -34,9 +34,10 @@ pub mod sea_attack;
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, Good, Job, SIGHT_EXPLORATION_SHIP, SIGHT_SHIP};
+use crate::data::{BuildingType, Good, Job};
 use crate::geometry::{Dir, Pt};
 use crate::notes::{Message, Note};
+use crate::numbers::Numbers;
 use crate::object::{Kind, Walk};
 use crate::seas::ShipDir;
 use crate::visibility::Fog;
@@ -46,16 +47,8 @@ use serde::{Deserialize, Serialize};
 /// Event number of everything that is not a step.
 const WAIT: u32 = 1;
 
-const LOADING: u32 = 200;
-const UNLOADING: u32 = 200;
-/// How long an exploring ship looks around at every place.
-const LOOK_AROUND: u32 = 300;
-/// After so many steps an exploring ship goes home.
-const EXPLORATION_STEPS: u32 = 100;
 /// Frames per step by the option `ship_speed`.
 const STEP_FRAMES: [u32; 5] = [35, 25, 20, 10, 5];
-/// Goods and people a ship holds.
-pub const CAPACITY: usize = 40;
 /// This close to the end of its route a ship looks whether it still leads to the goal.
 const NEARLY_THERE: usize = 10;
 /// Enemy land this close to other enemy land that was reported is no news.
@@ -127,8 +120,8 @@ pub struct ShipLook {
 }
 
 impl Ship {
-    pub fn sight(&self) -> u32 {
-        if self.explores() { SIGHT_EXPLORATION_SHIP } else { SIGHT_SHIP }
+    pub fn sight(&self, numbers: &Numbers) -> u32 {
+        if self.explores() { numbers.exploration_sight } else { numbers.ship_sight }
     }
 
     pub fn on_expedition(&self) -> bool {
@@ -254,9 +247,9 @@ impl State {
     /// What an expedition or an exploration has aboard. It still counts as its player's.
     pub fn implied_cargo(&self, id: ObjId) -> ([(Good, u32); 2], (Job, u32)) {
         let ship = self.ship(id);
-        let info = BuildingType::HarborBuilding.info();
+        let house = self.numbers.house(BuildingType::HarborBuilding);
         if ship.on_expedition() {
-            ([(Good::Boards, u32::from(info.boards)), (Good::Stones, u32::from(info.stones))], (Job::Builder, 1))
+            ([(Good::Boards, house.boards.into()), (Good::Stones, house.stones.into())], (Job::Builder, 1))
         } else {
             let scouts = if ship.explores() { self.exploration_scouts() } else { 0 };
             ([(Good::Boards, 0), (Good::Stones, 0)], (Job::Scout, scouts))
@@ -292,7 +285,7 @@ impl State {
                 None => self.sail_as(id, ShipState::ExpeditionSailing),
             },
             ShipState::ExplorationUnloading => {
-                let sight = self.ship(id).sight();
+                let sight = self.ship(id).sight(&self.numbers);
                 match self.goal_harbor(id) {
                     Some(harbor) => {
                         let (_, people) = self.implied_cargo(id);
@@ -345,7 +338,7 @@ impl State {
     /// The ship has made a step.
     fn ship_moved(&mut self, id: ObjId) {
         let ship = self.ship(id);
-        let (player, sight, dir) = (ship.player, ship.sight(), ship.walk.dir);
+        let (player, sight, dir) = (ship.player, ship.sight(&self.numbers), ship.walk.dir);
         if let Some(land) = self.move_sight(self.pos(id), player, sight, dir) {
             let size = self.world.size();
             if self.player(player).enemies_seen.iter().all(|&known| size.distance(known, land) >= SAME_ENEMY) {
@@ -429,7 +422,7 @@ impl State {
                 Voyage::UnderWay => {}
                 Voyage::Arrived if goes_home => {
                     self.ship_mut(id).state = ShipState::ExpeditionUnloading;
-                    self.ship_waits(id, UNLOADING);
+                    self.ship_waits(id, self.numbers.ship_loading);
                 }
                 Voyage::Arrived => self.expedition_waits(id, Message::ExpeditionArrived { ship: id }),
                 Voyage::Over => self.turn_back(id, ShipState::ExpeditionSailing),
@@ -438,13 +431,13 @@ impl State {
                 Voyage::UnderWay => {}
                 Voyage::Arrived if goes_home => {
                     self.ship_mut(id).state = ShipState::ExplorationUnloading;
-                    self.ship_waits(id, UNLOADING);
+                    self.ship_waits(id, self.numbers.ship_loading);
                 }
                 Voyage::Arrived => {
                     let ship = self.ship_mut(id);
                     ship.explored += ship.route.len() as u32;
                     ship.state = ShipState::ExplorationWaiting;
-                    self.ship_waits(id, LOOK_AROUND);
+                    self.ship_waits(id, self.numbers.exploration_pause);
                 }
                 Voyage::Over => self.turn_back(id, ShipState::ExplorationSailing),
             },
@@ -452,7 +445,7 @@ impl State {
                 Voyage::UnderWay => {}
                 Voyage::Arrived => {
                     self.ship_mut(id).state = ShipState::TransportUnloading;
-                    self.ship_waits(id, UNLOADING);
+                    self.ship_waits(id, self.numbers.ship_loading);
                 }
                 Voyage::Over => {
                     self.cargo_has_no_goal(id, None);
@@ -468,7 +461,7 @@ impl State {
                 Voyage::UnderWay => {}
                 Voyage::Arrived => {
                     self.ship_mut(id).state = ShipState::AttackUnloading;
-                    self.ship_waits(id, UNLOADING);
+                    self.ship_waits(id, self.numbers.ship_loading);
                 }
                 Voyage::Over => self.abort_sea_attack(id),
             },
@@ -562,7 +555,7 @@ impl State {
         self.ship_mut(id).explored = 0;
         self.begin_loading(id, harbor, ShipState::ExplorationLoading);
         let ship = self.ship(id);
-        self.make_visible_around(self.pos(id), ship.sight(), ship.player);
+        self.make_visible_around(self.pos(id), ship.sight(&self.numbers), ship.player);
     }
 
     /// Goods and people for the harbour at `goal`.
@@ -589,7 +582,7 @@ impl State {
         ship.state = state;
         ship.home = place;
         ship.goal = place;
-        self.ship_waits(id, LOADING);
+        self.ship_waits(id, self.numbers.ship_loading);
     }
 
     // Expeditions
@@ -666,7 +659,7 @@ impl State {
     fn explore_on(&mut self, id: ObjId) {
         let ship = self.ship(id);
         let mut places = Vec::new();
-        if ship.explored < EXPLORATION_STEPS && ship.goal.is_some() {
+        if ship.explored < self.numbers.exploration_way && ship.goal.is_some() {
             let seas = &self.world.seas;
             places.extend((0..seas.harbors.len()).filter(|&i| {
                 Some(i) != ship.goal

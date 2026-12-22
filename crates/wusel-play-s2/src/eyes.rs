@@ -209,7 +209,7 @@ impl Eyes {
             Knows::Unseen => {}
             Knows::Remembered(memory) => {
                 if let Some(seen) = memory.object {
-                    self.remembered(p, memory.owner, seen);
+                    self.remembered(state, p, memory.owner, seen);
                 }
             }
             Knows::Visible => {
@@ -246,7 +246,7 @@ impl Eyes {
         }
     }
 
-    fn remembered(&mut self, p: Pt, owner: u8, seen: Seen) {
+    fn remembered(&mut self, state: &State, p: Pt, owner: u8, seen: Seen) {
         let what = match seen {
             Seen::Building { typ, nation } => {
                 let mut info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
@@ -257,7 +257,7 @@ impl Eyes {
                 let mut info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
                 info.flag = self.way_to_flag(p);
                 info.stage = match built {
-                    Some(steps) => construction(typ, steps, 0, 0),
+                    Some(steps) => construction(state.numbers().house(typ), steps, 0, 0),
                     None => Stage::Levelling,
                 };
                 What::Building(info)
@@ -321,12 +321,11 @@ fn tree(kind: u8, size: u8) -> NatureInfo {
 
 /// How high the scaffolding and the walls are after so many strokes. The boards
 /// make the first, the stones the second; without stones it is half and half.
-fn construction(typ: wusel_s2::data::BuildingType, strokes: u8, boards: u8, stones: u8) -> Stage {
-    let info = typ.info();
+fn construction(costs: &wusel_s2::numbers::House, strokes: u8, boards: u8, stones: u8) -> Stage {
     let per_ware = wusel_s2::figures::builder::STEPS_PER_WARE as u32;
-    let (first, second) = match info.stones as u32 {
-        0 => (info.boards as u32 * per_ware / 2, info.boards as u32 * per_ware / 2),
-        stones => (info.boards as u32 * per_ware, stones * per_ware),
+    let (first, second) = match costs.stones as u32 {
+        0 => (costs.boards as u32 * per_ware / 2, costs.boards as u32 * per_ware / 2),
+        stones => (costs.boards as u32 * per_ware, stones * per_ware),
     };
     let strokes = strokes as u32;
     let percent = |done: u32, of: u32| (done.min(of) * 100 / of.max(1)) as u8;
@@ -344,7 +343,7 @@ fn site(state: &State, site: &Site, flag: [f32; 2]) -> BuildingInfo {
     info.flag = flag;
     info.stage = match site.planing {
         true => Stage::Levelling,
-        false => construction(site.typ, site.progress, site.boards, site.stones),
+        false => construction(state.numbers().house(site.typ), site.progress, site.boards, site.stones),
     };
     info
 }
@@ -486,7 +485,7 @@ pub fn standing(
         Kind::Building(b) => {
             Some((b.node.player, What::Building(building(state, now, id, b, to_flag))))
         }
-        Kind::ShipSite(s) => Some((s.player, What::ShipSite(s.percent()))),
+        Kind::ShipSite(s) => Some((s.player, What::ShipSite(s.percent(state.numbers())))),
         Kind::Extension(_)
         | Kind::Figure(_)
         | Kind::Animal(_)

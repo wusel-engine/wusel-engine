@@ -17,11 +17,13 @@ use crate::opening::connect;
 use crate::player::Stock;
 use crate::settings::{Control, Exploration, Options, PlayerSetup, Settings};
 use wusel_formats_s2::Map;
+use wusel_stats::Changes;
 
 /// The team of allied computer players.
 const TEAM: u8 = 1;
 
-/// Starts a mission on its map. The first text comes with the first frame.
+/// Starts a mission on its map, always with the usual numbers. The first text comes with the
+/// first frame.
 pub fn start(map: &Map, mission: &Mission, preset: Preset, seed: u64) -> Result<State, LoadError> {
     start_with(map, mission, preset.options(), seed)
 }
@@ -48,7 +50,7 @@ pub fn start_with(map: &Map, mission: &Mission, options: Options, seed: u64) -> 
         at.map(Pt::from)
     };
     let headquarters: Vec<_> = mission.seats.iter().enumerate().map(headquarters).collect();
-    let mut state = State::from_map_at(map, &headquarters, &players, settings)?;
+    let mut state = State::from_map_at(map, &headquarters, &players, settings, &Changes::default())?;
     state.begin_mission(mission);
     Ok(state)
 }

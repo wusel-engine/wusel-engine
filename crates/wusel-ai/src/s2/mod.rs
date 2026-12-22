@@ -16,7 +16,7 @@ pub mod worth;
 use crate::grid::Grid;
 pub use known::Known;
 use wusel_s2::buildings::military::Border;
-use wusel_s2::data::{BuildingType, Good, HIT_POINTS, Job, Quality, RANKS, SOLDIERS, TROOPS};
+use wusel_s2::data::{BuildingType, Good, Job, Quality, RANKS, SOLDIERS};
 use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::ground::{Ground, Resource, ResourceKind};
 use wusel_s2::object::{Kind, Object};
@@ -57,13 +57,9 @@ pub enum Stands {
 
 /// So many soldiers fit into a building. For warehouses there is no limit; as many as in a
 /// fortress is a guess.
-pub fn troops_of(typ: BuildingType) -> u32 {
-    match typ {
-        BuildingType::Barracks => TROOPS[0],
-        BuildingType::Guardhouse => TROOPS[1],
-        BuildingType::Watchtower => TROOPS[2],
-        _ => TROOPS[3],
-    }
+pub fn troops_of(state: &State, typ: BuildingType) -> u32 {
+    let typ = if typ.is_military() { typ } else { BuildingType::Fortress };
+    state.numbers().house(typ).troops
 }
 
 impl<'a> View<'a> {
@@ -351,7 +347,7 @@ impl<'a> View<'a> {
         if self.sees_all || node.player == self.me || inside < FLAGS {
             return inside;
         }
-        (FLAGS + troops_of(self.state.building(building).typ)).div_ceil(2)
+        (FLAGS + troops_of(self.state, self.state.building(building).typ)).div_ceil(2)
     }
 
     /// All soldiers of a player, wherever they are. Only for those who see everything.
@@ -374,6 +370,7 @@ impl<'a> View<'a> {
     pub fn strength_of(self, building: ObjId) -> u32 {
         let state = self.state;
         let b = state.building(building);
+        let health = |rank: usize| u32::from(state.numbers().rank(rank).health);
         if self.sees_all || b.node.player == self.me {
             return if b.typ.is_military() {
                 let job = |&id: &ObjId| match state.obj(id).map(|o| &o.kind) {
@@ -381,13 +378,13 @@ impl<'a> View<'a> {
                     _ => None,
                 };
                 let ranks = state.military(building).troops.iter().filter_map(job);
-                ranks.map(|rank| u32::from(HIT_POINTS[rank])).sum()
+                ranks.map(health).sum()
             } else {
                 let count = |rank: usize| state.warehouse(building).people(SOLDIERS[rank]);
-                (0..RANKS).map(|rank| count(rank) * u32::from(HIT_POINTS[rank])).sum()
+                (0..RANKS).map(|rank| count(rank) * health(rank)).sum()
             };
         }
-        self.soldiers_in(building) * u32::from(HIT_POINTS[RANKS / 2])
+        self.soldiers_in(building) * health(RANKS / 2)
     }
 
     /// The soldiers in all buildings up to a distance.

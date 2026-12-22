@@ -12,7 +12,7 @@
 
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, HARBOR_RADIUS, Quality, SIGHT_MILITARY};
+use crate::data::{BuildingType, Quality};
 use crate::geometry::{Dir, Pt, Size};
 use crate::ground::Ground;
 use crate::notes::{Message, Note};
@@ -80,8 +80,8 @@ impl State {
     /// not been occupied yet).
     pub fn land_radius(&self, id: ObjId) -> u32 {
         match &self.get(id).kind {
-            Kind::Building(building) if !building.never_occupied() => building.military_radius(),
-            Kind::Site(site) if site.typ == BuildingType::HarborBuilding => HARBOR_RADIUS,
+            Kind::Building(building) if !building.never_occupied() => self.numbers.house(building.typ).territory,
+            Kind::Site(site) if site.typ == BuildingType::HarborBuilding => self.numbers.house(site.typ).territory,
             _ => 0,
         }
     }
@@ -167,8 +167,8 @@ impl State {
         /// Reaches a little further, for border stones and odd rests of land.
         const MARGIN: u32 = 2;
         let radius = match &self.get(building).kind {
-            Kind::Building(b) => b.military_radius(),
-            Kind::Site(_) => HARBOR_RADIUS,
+            Kind::Building(b) => self.numbers.house(b.typ).territory,
+            Kind::Site(s) => self.numbers.house(s.typ).territory,
             _ => return,
         };
         let pos = self.pos(building);
@@ -217,7 +217,7 @@ impl State {
         }
         self.recalc_border_stones(&region);
 
-        let sight = radius + SIGHT_MILITARY;
+        let sight = radius + self.numbers.border_sight;
         if reason == Reason::Destroyed {
             self.recalc_visibility_around(pos, sight, player, Some(building));
         } else {

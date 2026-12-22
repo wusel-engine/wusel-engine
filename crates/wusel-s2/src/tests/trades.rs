@@ -832,3 +832,63 @@ fn work_can_be_stopped() {
     run(&mut state, 1000);
     assert!(trees(&state) >= 2);
 }
+
+// Changed numbers
+
+fn set_numbers(state: &mut State, list: &[(&str, i32)]) {
+    let known = crate::numbers::stats();
+    for (name, value) in list {
+        assert!(known.iter().any(|s| s.name == *name && (s.min..=s.max).contains(value)), "{name} = {value}");
+    }
+    state.set_numbers(&wusel_stats::Changes(list.iter().map(|&(name, value)| (name.to_owned(), value)).collect()));
+}
+
+#[test]
+fn changed_work_takes_and_gives_what_the_numbers_say() {
+    let (mut state, id) = usual_options(BuildingType::Sawmill);
+    let numbers =
+        [("sawmill.input.wood", 2), ("sawmill.output", 3), ("sawmill.pause", 500), ("sawmill.time", 1000), ("carpenter.step", 200)];
+    set_numbers(&mut state, &numbers);
+    supply_all(&mut state, id, 1);
+    let worker = staff(&mut state, id);
+    assert_eq!(state_of(&state, worker), WorkState::WaitForGoods, "one piece is not enough");
+    supply_all(&mut state, id, 4);
+    // Pause, work, rest and the step to the flag.
+    assert_eq!(next_ware(&mut state, id, 200), (10 + 20 + 5 + 4, Good::Boards));
+    assert_eq!(at_flag(&state, id).len(), 3);
+    assert_eq!(state.usual(id).goods[0], 3);
+    // The next three fit, of those after them two; he keeps the last one.
+    next_ware(&mut state, id, 200);
+    assert_eq!((at_flag(&state, id).len(), state.usual(id).goods[0]), (6, 1));
+    supply_all(&mut state, id, 1);
+    run(&mut state, 200);
+    assert_eq!((at_flag(&state, id).len(), state.usual(id).goods[0]), (8, 0));
+    assert_eq!(state_of(&state, worker), WorkState::WaitForSpace);
+    let saved = State::load(&state.save().unwrap()).unwrap();
+    assert_eq!(saved.worker(worker).brought, 2);
+}
+
+#[test]
+fn work_without_goods_orders_none() {
+    let (mut state, id) = usual_options(BuildingType::Bakery);
+    set_numbers(&mut state, &[("bakery.input.water", 0)]);
+    staff(&mut state, id);
+    assert_eq!(state.goods_wanted_by(id, Good::Water).missing, 0);
+    assert_eq!(state.goods_wanted_by(id, Good::Flour).missing, 6);
+    supply(&mut state, id, Good::Flour, 1);
+    assert_eq!(next_ware(&mut state, id, 2000).1, Good::Bread);
+}
+
+#[test]
+fn miners_eat_what_the_numbers_say() {
+    let (mut state, id) = usual_options(BuildingType::CoalMine);
+    set_numbers(&mut state, &[("coalmine.input.food", 2), ("coalmine.output", 2)]);
+    state.world.land.set_resource(state.pos(id), Resource::new(ResourceKind::Coal, 5));
+    supply_all(&mut state, id, 1);
+    let worker = staff(&mut state, id);
+    assert_eq!(state_of(&state, worker), WorkState::WaitForGoods, "one of each is not two of one");
+    supply(&mut state, id, Good::Meat, 1);
+    next_ware(&mut state, id, 2000);
+    assert_eq!(at_flag(&state, id), [Good::Coal, Good::Coal]);
+    assert_eq!(state.usual(id).goods, [1, 0, 1]);
+}

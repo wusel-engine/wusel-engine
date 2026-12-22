@@ -84,7 +84,7 @@ fn worth_of_nodes() {
     assert_eq!((worth(view, Worth::Fish, sea), worth(view, Worth::Fields, sea)), (5, 0));
     assert_eq!((worth(view, Worth::Frontier, tree), worth(view, Worth::Frontier, Pt::new(30, 30))), (0, 5));
     let mut known = Known::default();
-    known.fished_out(state.world.size(), Pt::new(14, 12));
+    known.fished_out(state.world.size(), Pt::new(14, 12), state.numbers().house(BuildingType::Fishery).radius);
     assert_eq!(worth(View::new(&state, 0, false, &known), Worth::Fish, sea), 0);
 }
 

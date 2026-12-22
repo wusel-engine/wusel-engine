@@ -26,9 +26,10 @@ pub use super::attacker::Attack;
 use super::{Figure, Phase, Role};
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{BuildingType, HIT_POINTS, Job, SIGHT_SOLDIER, SOLDIERS};
+use crate::data::{BuildingType, Job, SOLDIERS};
 use crate::event::Timer;
 use crate::geometry::{Dir, Pt};
+use crate::numbers::Numbers;
 use crate::object::{Blocking, Kind};
 use crate::walking::STEP;
 use serde::{Deserialize, Serialize};
@@ -37,8 +38,6 @@ use serde::{Deserialize, Serialize};
 const HEAL: u32 = 1;
 pub(super) const BLOCK: u32 = 5;
 
-const HEAL_WAIT: u32 = 500;
-const HEAL_WAIT_MORE: u32 = 500;
 /// Two enemies look for a place to fight this far from the middle between them.
 const MEETING_RADIUS: u32 = 5;
 /// Enemies this near are fought.
@@ -121,8 +120,8 @@ pub struct Soldier {
 
 impl Soldier {
     /// Those on a mission see a little.
-    pub fn sight(&self) -> u32 {
-        if self.mission.is_some() { SIGHT_SOLDIER } else { 0 }
+    pub fn sight(&self, numbers: &Numbers) -> u32 {
+        if self.mission.is_some() { numbers.soldier_sight } else { 0 }
     }
 
     /// Defenders at their own flag do not count when it is worked out what a player sees;
@@ -198,14 +197,14 @@ impl State {
 
     // Coming into being
 
-    fn soldier_role(job: Job, home: ObjId, mission: Option<Box<Mission>>) -> Role {
-        let hit_points = HIT_POINTS[job.rank().unwrap_or(0)];
+    fn soldier_role(&self, job: Job, home: ObjId, mission: Option<Box<Mission>>) -> Role {
+        let hit_points = self.numbers.rank(job.rank().unwrap_or(0)).health;
         Role::Soldier(Soldier { home: Some(home), hit_points, healing: None, mission })
     }
 
     /// A soldier on the way to a military building, who will stay there.
     pub(crate) fn new_soldier(&mut self, job: Job, pos: Pt, player: u8, building: ObjId) -> ObjId {
-        self.new_figure(job, pos, player, Some(building), Self::soldier_role(job, building, None))
+        self.new_figure(job, pos, player, Some(building), self.soldier_role(job, building, None))
     }
 
     fn new_mission(act: Act, spot: Pt, task: Task) -> Option<Box<Mission>> {
@@ -224,7 +223,7 @@ impl State {
         act: Act,
         task: Task,
     ) -> ObjId {
-        let role = Self::soldier_role(job, home, Self::new_mission(act, pos, task));
+        let role = self.soldier_role(job, home, Self::new_mission(act, pos, task));
         let id = self.new_figure(job, pos, player, None, role);
         let figure = self.fig_mut(id);
         figure.phase = Phase::Job;
@@ -264,9 +263,14 @@ impl State {
         new
     }
 
+    fn full_health(&self, id: ObjId) -> u8 {
+        self.numbers.rank(self.soldier_rank(id)).health
+    }
+
     fn start_healing(&mut self, id: ObjId) {
-        if self.soldier(id).hit_points < HIT_POINTS[self.soldier_rank(id)] {
-            let wait = HEAL_WAIT + self.rng.rand(HEAL_WAIT_MORE);
+        if self.soldier(id).hit_points < self.full_health(id) {
+            let least = self.numbers.healing_pause;
+            let wait = least + self.rng.rand(least);
             self.soldier_mut(id).healing = Some(self.events.add(id, wait, HEAL));
         }
     }
@@ -312,7 +316,7 @@ impl State {
         match event {
             HEAL => {
                 self.soldier_mut(id).healing = None;
-                if self.fig(id).phase == Phase::Job && self.soldier(id).hit_points < HIT_POINTS[self.soldier_rank(id)] {
+                if self.fig(id).phase == Phase::Job && self.soldier(id).hit_points < self.full_health(id) {
                     self.soldier_mut(id).hit_points += 1;
                     self.start_healing(id);
                 }
@@ -368,7 +372,7 @@ impl State {
 
     pub(crate) fn soldier_is_promoted(&mut self, id: ObjId) {
         self.raise_rank(id);
-        self.soldier_mut(id).hit_points = HIT_POINTS[self.soldier_rank(id)];
+        self.soldier_mut(id).hit_points = self.full_health(id);
     }
 
     fn raise_rank(&mut self, id: ObjId) {
@@ -402,12 +406,12 @@ impl State {
     }
 
     /// Armour saves him once.
-    pub(crate) fn take_hit(&mut self, id: ObjId) {
+    pub(crate) fn take_hit(&mut self, id: ObjId, damage: u8) {
         if self.fig(id).armored {
             self.soldier_loses_armor(id);
         } else {
             let soldier = self.soldier_mut(id);
-            soldier.hit_points = soldier.hit_points.saturating_sub(1);
+            soldier.hit_points = soldier.hit_points.saturating_sub(damage);
         }
     }
 
@@ -520,7 +524,7 @@ impl State {
         };
         let pos = self.pos(id);
         if pos != spot {
-            match self.way_on_foot(pos, spot, crate::buildings::military::ATTACK_WAY, false) {
+            match self.way_on_foot(pos, spot, self.numbers.attack_way, false) {
                 Some(way) => self.start_walking(id, way[0]),
                 None => self.give_up_fight(id),
             }

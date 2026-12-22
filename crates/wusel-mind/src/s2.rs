@@ -270,7 +270,7 @@ fn army(v: View, player: u8) -> Option<u32> {
         return Some(SOLDIERS.iter().map(|&j| stock.people[j]).sum());
     }
     let buildings = v.state().players[usize::from(player)].military.iter();
-    let seen: u32 = buildings.filter(|&&id| v.has_seen(v.state().pos(id))).map(|&id| troops_of(v.state().building(id).typ)).sum();
+    let seen: u32 = buildings.filter(|&&id| v.has_seen(v.state().pos(id))).map(|&id| troops_of(v.state(), v.state().building(id).typ)).sum();
     (seen > 0).then_some(seen)
 }
 
@@ -278,7 +278,7 @@ fn army(v: View, player: u8) -> Option<u32> {
 /// not for more than four: then it can only guess.
 fn guards(v: View, target: &Target) -> u32 {
     match target.inside.soldiers {
-        4.. if !v.sees_all() => (4 + troops_of(target.typ)).div_ceil(2).max(4),
+        4.. if !v.sees_all() => (4 + troops_of(v.state(), target.typ)).div_ceil(2).max(4),
         n => n,
     }
 }

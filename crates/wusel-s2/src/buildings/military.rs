@@ -14,7 +14,7 @@ use super::What;
 use crate::State;
 use crate::arena::ObjId;
 use crate::commands::{Command, Refused};
-use crate::data::{BuildingType, Good, MILITARY_SCALE, RANKS, SIGHT_MILITARY, SOLDIERS, TROOPS};
+use crate::data::{Good, MILITARY_SCALE, RANKS, SOLDIERS};
 use crate::event::Timer;
 use crate::figures::soldier::{Act, Attack, Task};
 use crate::geometry::{Dir, Pt};
@@ -25,17 +25,10 @@ use crate::settings::{DefenderSetting, DemolitionBan, OnCapture, SeaAttack};
 use crate::territory::Reason;
 use serde::{Deserialize, Serialize};
 
-/// Soldiers attack buildings this far away; beyond that one fewer per node.
-pub const ATTACK_DISTANCE: u32 = 21;
-/// Longest way to an enemy.
-pub const ATTACK_WAY: u32 = 40;
 /// Attackers this near to a building that was just taken help to fill it.
 const HELP_FILLING_WAY: u32 = 15;
 /// A harbour place this near can be the goal of an attack by sea.
 const SEA_ATTACK_DISTANCE: u32 = 15;
-
-/// Room for coins, and for armour, by size of the building.
-const COINS: [u32; 4] = [1, 2, 4, 6];
 
 // Events; 0 is the queue at the door.
 const ORDER_COIN: u32 = 1;
@@ -43,8 +36,6 @@ const PROMOTE: u32 = 2;
 const ORDER_ARMOR: u32 = 3;
 const PUT_ON_ARMOR: u32 = 4;
 
-const UPGRADE_WAIT: u32 = 100;
-const UPGRADE_WAIT_MORE: u32 = 300;
 const ORDER_WAIT: u32 = 200;
 const ORDER_WAIT_MORE: u32 = 400;
 const NEXT_WAIT: u32 = 30;
@@ -122,16 +113,6 @@ impl Military {
     }
 }
 
-/// Barracks 0, guardhouse 1, watchtower 2, fortress 3.
-fn size_of(typ: BuildingType) -> usize {
-    match typ {
-        BuildingType::Barracks => 0,
-        BuildingType::Guardhouse => 1,
-        BuildingType::Watchtower => 2,
-        _ => 3,
-    }
-}
-
 impl State {
     #[track_caller]
     pub fn military(&self, id: ObjId) -> &Military {
@@ -155,12 +136,12 @@ impl State {
 
     /// Soldiers that fit in.
     pub fn max_troops(&self, id: ObjId) -> u32 {
-        TROOPS[size_of(self.building(id).typ)]
+        self.numbers.house(self.building(id).typ).troops
     }
 
     /// Coins that fit in; the same number of armours does.
     pub fn max_coins(&self, id: ObjId) -> u32 {
-        COINS[size_of(self.building(id).typ)]
+        self.numbers.house(self.building(id).typ).coins
     }
 
     pub(super) fn military_built(&mut self, id: ObjId) {
@@ -519,8 +500,9 @@ impl State {
         let count = troops.saturating_sub(1) * setting / u32::from(MILITARY_SCALE[3]);
         let pos = self.pos(id);
         let distance = self.world.size().distance(pos, at);
-        let count = count.saturating_sub(distance.saturating_sub(ATTACK_DISTANCE));
-        let way = |finder: &mut Finder| finder.free.on_foot(self, pos, at, ATTACK_WAY, false);
+        // One fewer per node beyond the distance.
+        let count = count.saturating_sub(distance.saturating_sub(self.numbers.attack_distance));
+        let way = |finder: &mut Finder| finder.free.on_foot(self, pos, at, self.numbers.attack_way, false);
         if count > 0 && way(finder).is_some() { count } else { 0 }
     }
 
@@ -581,8 +563,10 @@ impl State {
 
     /// `except` is being destroyed.
     pub(crate) fn look_for_enemies_except(&mut self, id: ObjId, except: Option<ObjId>) {
-        let (pos, player, radius) = (self.pos(id), self.node(id).player, self.building(id).military_radius());
-        let reach = |troops: u32| ATTACK_DISTANCE + troops - 1;
+        let (pos, player) = (self.pos(id), self.node(id).player);
+        let territory = |s: &Self, b: ObjId| s.numbers.house(s.building(b).typ).territory;
+        let (radius, attack_distance) = (territory(self, id), self.numbers.attack_distance);
+        let reach = |troops: u32| attack_distance + troops - 1;
         let before = std::mem::take(&mut self.military_mut(id).border);
         for other in self.world.military_near(pos, 3) {
             let owner = self.node(other).player;
@@ -591,7 +575,7 @@ impl State {
             }
             let place = self.pos(other);
             let distance = self.world.size().distance(pos, place);
-            let mut border = if distance <= radius + self.building(other).military_radius() {
+            let mut border = if distance <= radius + territory(self, other) {
                 Border::Near
             } else if distance < reach(self.max_troops(id))
                 || (self.is_military(other) && distance < reach(self.max_troops(other)))
@@ -602,7 +586,7 @@ impl State {
             };
             if border != Border::Far
                 && self.settings.options.border_must_be_reachable
-                && !self.land_connects(place, pos, ATTACK_WAY)
+                && !self.land_connects(place, pos, self.numbers.attack_way)
             {
                 border = Border::Far;
             }
@@ -668,7 +652,7 @@ impl State {
         self.register_building(id);
         self.capture_flag(self.flag_of(id), player);
         self.recalc_territory(id, Reason::Captured);
-        let sight = self.building(id).military_radius() + SIGHT_MILITARY + 1;
+        let sight = self.numbers.house(self.building(id).typ).territory + self.numbers.border_sight + 1;
         self.recalc_visibility_around(pos, sight, old, None);
         self.look_for_enemies(id);
         for other in self.world.military_near(pos, 4) {
@@ -928,7 +912,7 @@ impl State {
             && military.promotion.is_none()
             && military.troops.iter().any(|&s| self.soldier_rank(s) < max_rank)
         {
-            let wait = UPGRADE_WAIT + self.rng.rand(UPGRADE_WAIT_MORE);
+            let wait = self.promotion_wait();
             self.military_mut(id).promotion = Some(self.events.add(id, wait, PROMOTE));
         }
     }
@@ -939,12 +923,17 @@ impl State {
             && military.armoring.is_none()
             && military.troops.iter().any(|&s| !self.fig(s).armored)
         {
-            let wait = UPGRADE_WAIT + self.rng.rand(UPGRADE_WAIT_MORE);
+            let wait = self.promotion_wait();
             self.military_mut(id).armoring = Some(self.events.add(id, wait, PUT_ON_ARMOR));
         }
     }
 
     /// One coin promotes one soldier of every rank there is, or (an option) only one.
+    fn promotion_wait(&mut self) -> u32 {
+        let least = self.numbers.promotion_pause;
+        least + self.rng.rand(3 * least)
+    }
+
     fn promote_troops(&mut self, id: ObjId) {
         let max_rank = usize::from(self.settings.options.max_rank);
         let troops = &self.military(id).troops;
@@ -1009,7 +998,10 @@ impl State {
     pub(crate) fn hit_by_stone(&mut self, id: ObjId) {
         const ARMOR_HELPS: u32 = 30;
         let (player, pos) = (self.node(id).player, self.pos(id));
-        if !self.military(id).troops.is_empty() {
+        for _ in 0..self.numbers.catapult_damage {
+            if self.military(id).troops.is_empty() {
+                break;
+            }
             let soldier = self.military_mut(id).troops.remove(0);
             if self.fig(soldier).armored && self.rng.rand(100) < ARMOR_HELPS {
                 self.soldier_loses_armor(soldier);

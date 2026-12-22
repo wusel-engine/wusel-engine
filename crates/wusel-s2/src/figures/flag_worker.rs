@@ -13,10 +13,11 @@
 use super::{Phase, Role};
 use crate::State;
 use crate::arena::ObjId;
-use crate::data::{Job, SIGHT_SCOUT};
+use crate::data::Job;
 use crate::geometry::Pt;
 use crate::ground::{Ground, Resource, ResourceKind};
 use crate::notes::{Message, Note, Sound};
+use crate::numbers::Numbers;
 use crate::object::Kind;
 use crate::settings::Water;
 use crate::visibility::Fog;
@@ -50,26 +51,21 @@ pub struct FlagWorker {
     found: u8,
 }
 
-const SIGNS: u32 = 15;
-const DIGGING: u32 = 100;
 const CHEERING: u32 = 15;
 /// Geologist: longest way to the next place, and how far from the flag they are.
 const FAR: u32 = 20;
-const SEARCH_RADIUS: u32 = 15;
-const USUAL_RADIUS: u32 = 10;
+/// So much farther than usual he looks when there is nothing nearer.
+const SEARCH_MORE: u32 = 5;
 /// No news when there is a sign for the same this near.
 const SAME_FIND: u32 = 7;
 const FAR_TO_FLAG: u32 = 40;
 
-const SCOUT_WAY: u32 = 80;
-const SCOUT_WAY_MORE: u32 = 20;
-const SCOUT_RADIUS: u32 = 16;
 const SCOUT_FAR: u32 = 30;
 
 impl FlagWorker {
     /// Scouts see something from the moment they leave the warehouse.
-    pub fn sight(&self, job: Job) -> u32 {
-        if job == Job::Scout { SIGHT_SCOUT } else { 0 }
+    pub fn sight(&self, job: Job, numbers: &Numbers) -> u32 {
+        if job == Job::Scout { numbers.scout_sight } else { 0 }
     }
 
     /// The node a geologist has reserved.
@@ -137,14 +133,16 @@ impl State {
 
     pub(super) fn flag_worker_goal_reached(&mut self, id: ObjId) {
         if self.fig(id).job == Job::Scout {
-            let way = SCOUT_WAY + self.rng.rand(SCOUT_WAY_MORE);
+            let least = self.numbers.scout_way;
+            let way = least + self.rng.rand(least / 4);
             let scout = self.flag_worker_mut(id);
             scout.left = way;
             scout.task = FlagTask::Scouting;
             self.scout_seeks_place(id);
         } else {
+            let probes = self.numbers.geologist_probes;
             let geologist = self.flag_worker_mut(id);
-            geologist.left = SIGNS;
+            geologist.left = probes;
             geologist.found = 0;
             self.seek_places(id);
             self.next_place(id);
@@ -238,8 +236,9 @@ impl State {
         let Some(flag) = self.flag_worker(id).flag else { return };
         let (pos, center) = (self.pos(id), self.pos(flag));
         let mut places = Vec::new();
-        let mut most = SEARCH_RADIUS;
-        for (p, ring) in self.world.size().rings(center, SEARCH_RADIUS) {
+        let radius = self.numbers.geologist_radius;
+        let mut most = radius + SEARCH_MORE;
+        for (p, ring) in self.world.size().rings(center, most) {
             if ring > most {
                 break;
             }
@@ -247,7 +246,7 @@ impl State {
             if good && (p == pos || self.way_on_foot(pos, p, FAR, false).is_some()) {
                 if places.is_empty() {
                     // Only two more rings from here on.
-                    most = USUAL_RADIUS.min(ring + 2);
+                    most = radius.min(ring + 2);
                 }
                 places.push(p);
             }
@@ -304,7 +303,7 @@ impl State {
         let good = self.flag_worker(id).flag.is_some() && self.may_dig(place);
         if good && pos == place {
             self.flag_worker_mut(id).task = FlagTask::Dig;
-            let timer = self.events.add(id, DIGGING, 1);
+            let timer = self.events.add(id, self.numbers.geologist_time, 1);
             self.walk_mut(id).timer = Some(timer);
             self.note(Note::Sound { at: pos, sound: Sound::Work(Job::Geologist) });
             return;
@@ -373,12 +372,13 @@ impl State {
         let Some(flag) = self.flag_worker(id).flag else { return };
         let (pos, center, player) = (self.pos(id), self.pos(flag), self.fig(id).player);
         let unseen = |&p: &Pt| *self.fog_with_allies(p, player) != Fog::Visible && self.person_node(p);
-        let mut places: Vec<Pt> = self.world.size().around(center, SCOUT_RADIUS).filter(unseen).collect();
+        let radius = self.numbers.scout_radius;
+        let mut places: Vec<Pt> = self.world.size().around(center, radius).filter(unseen).collect();
         self.rng.shuffle(&mut places);
         for p in places {
             // Not behind a mountain, from where it is a long way back.
-            if self.way_on_foot(pos, p, SCOUT_RADIUS * 2, false).is_some()
-                && self.way_on_foot(center, p, SCOUT_RADIUS + SCOUT_RADIUS / 4, false).is_some()
+            if self.way_on_foot(pos, p, radius * 2, false).is_some()
+                && self.way_on_foot(center, p, radius + radius / 4, false).is_some()
             {
                 self.flag_worker_mut(id).place = Some(p);
                 self.scout(id);

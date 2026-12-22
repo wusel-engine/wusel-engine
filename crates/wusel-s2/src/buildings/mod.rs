@@ -94,13 +94,8 @@ impl Building {
         matches!(&self.what, What::Military(military) if military.is_near_border())
     }
 
-    /// The land it holds reaches this far.
-    pub fn military_radius(&self) -> u32 {
-        self.typ.military_radius()
-    }
-
     pub fn holds_land(&self) -> bool {
-        self.military_radius() > 0 && !self.never_occupied()
+        self.typ.holds_land() && !self.never_occupied()
     }
 
     /// Somebody works here and has arrived.
@@ -264,8 +259,8 @@ impl State {
             quarters => u32::from(quarters),
         };
         let mut left = [
-            (Good::Boards, u32::from(typ.info().boards) * quarters / 4),
-            (Good::Stones, u32::from(typ.info().stones) * quarters / 4),
+            (Good::Boards, u32::from(self.numbers.house(typ).boards) * quarters / 4),
+            (Good::Stones, u32::from(self.numbers.house(typ).stones) * quarters / 4),
         ];
         let Some(flag) = self.flag_at(self.flag_place(id)) else { return };
         let mut turn = 0;

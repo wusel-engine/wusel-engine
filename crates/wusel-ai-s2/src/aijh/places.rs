@@ -18,8 +18,6 @@ use wusel_s2::object::{Blocking, Kind};
 
 /// It looks for places so far around another one.
 pub const SEARCH: u32 = 11;
-/// Fields of a farm are so near.
-const FIELDS: u32 = 3;
 /// Ratings may be so old, in frames.
 const FRESH: u32 = 20;
 
@@ -205,16 +203,16 @@ impl Mind {
     /// Are there at least so many animals that a hunter could get?
     fn has_game(&mut self, v: View, around: Pt, enough: usize) -> bool {
         const FAR: u32 = 50;
-        const HUNTING: u32 = 19;
         /// A little farther for the way around a lake.
         const DETOUR: u32 = 6;
         self.budget.spend(1100);
-        let mut game: Vec<Pt> = v.game_near(around, HUNTING).collect();
+        let hunting = v.state().numbers().house(BuildingType::Hunter).radius;
+        let mut game: Vec<Pt> = v.game_near(around, hunting).collect();
         if game.len() < enough {
             return false;
         }
         let spare = game.len() - enough;
-        self.walks_to(v, around, FAR, HUNTING + DETOUR, |p| {
+        self.walks_to(v, around, FAR, hunting + DETOUR, |p| {
             game.retain(|&animal| animal != p);
             game.len() <= spare
         })
@@ -226,8 +224,10 @@ impl Mind {
     }
 
     /// A farm (or charburner) needs the land around for itself, or no longer.
-    pub(crate) fn set_farmed(&mut self, farm: Pt, on: bool) {
-        for p in Grid::disc(self.size, farm, FIELDS) {
+    pub(crate) fn set_farmed(&mut self, v: View, farm: Pt, on: bool) {
+        // The fields, and a ring around them.
+        let fields = v.state().numbers().house(BuildingType::Farm).radius + 1;
+        for p in Grid::disc(self.size, farm, fields) {
             let count = &mut self.farmed[self.size.index(p)];
             *count = if on { count.saturating_add(1) } else { count.saturating_sub(1) };
         }

@@ -42,13 +42,14 @@ use crate::State;
 use crate::arena::ObjId;
 use crate::data::{Good, Job};
 use crate::geometry::{Dir, Pt};
+use crate::numbers::Numbers;
 use crate::object::{Kind, Walk};
 use crate::walking::STEP;
 use crate::wares::Next;
 use serde::{Deserialize, Serialize};
 
-/// Frames for a step on level ground.
-pub const STEP_FRAMES: u32 = 20;
+/// Frames everybody usually needs for a step.
+pub(crate) const STEP_FRAMES: u32 = 20;
 
 /// Who has no home walks this far before he looks for a flag, and tries it so often.
 const WANDER_WAY: u32 = 20;
@@ -117,10 +118,10 @@ pub struct Figure {
 
 impl Figure {
     /// How far he sees; only soldiers and scouts do.
-    pub fn sight(&self) -> u32 {
+    pub fn sight(&self, numbers: &Numbers) -> u32 {
         match &self.role {
-            Role::FlagWorker(worker) => worker.sight(self.job),
-            Role::Soldier(soldier) => soldier.sight(),
+            Role::FlagWorker(worker) => worker.sight(self.job, numbers),
+            Role::Soldier(soldier) => soldier.sight(numbers),
             _ => 0,
         }
     }
@@ -129,7 +130,8 @@ impl Figure {
     pub(crate) fn scouts(&self) -> bool {
         match &self.role {
             Role::Soldier(soldier) => soldier.scouts(),
-            _ => self.sight() > 0,
+            Role::FlagWorker(_) => self.job == Job::Scout,
+            _ => false,
         }
     }
 
@@ -183,7 +185,7 @@ impl State {
             Phase::Wander => self.wander(id),
         }
         let Some(Kind::Figure(figure)) = self.obj(id).map(|o| &o.kind) else { return };
-        let (sight, player) = (figure.sight(), figure.player);
+        let (sight, player) = (figure.sight(&self.numbers), figure.player);
         if sight > 0 {
             self.move_sight(pos, player, sight, dir);
             if !self.world.figures(pos).contains(&id) {
@@ -250,7 +252,8 @@ impl State {
             self.fig_mut(id).waiting = true;
             self.stop_on_roads(pos, Some(dir));
         } else {
-            self.start_step(id, dir, STEP_FRAMES);
+            let frames = self.numbers.step(self.fig(id).job);
+            self.start_step(id, dir, frames);
         }
     }
 
@@ -545,7 +548,7 @@ impl State {
             self.leave_skeleton(pos);
         }
         self.figure_leaves_stock(id);
-        let (sight, player) = (self.fig(id).sight(), self.fig(id).player);
+        let (sight, player) = (self.fig(id).sight(&self.numbers), self.fig(id).player);
         if sight > 0 {
             self.recalc_visibility_around(pos, sight, player, None);
         }

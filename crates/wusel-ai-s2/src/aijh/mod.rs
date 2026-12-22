@@ -460,7 +460,7 @@ impl Mind {
         let size = state.world.size();
         for lesson in self.lessons.drain(..) {
             match lesson {
-                Lesson::FishedOut(p) => known.fished_out(size, p),
+                Lesson::FishedOut(p) => known.fished_out(size, p, state.numbers().house(BuildingType::Fishery).radius),
                 Lesson::MinedOut(p, kind) => known.mined_out(size, p, kind),
             }
         }

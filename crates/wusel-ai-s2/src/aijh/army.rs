@@ -18,8 +18,6 @@ use wusel_s2::geometry::Pt;
 
 use BuildingType as B;
 
-/// So near an enemy building has to be to one of its own. Soldiers go farther, but fewer.
-const REACH: u32 = 20;
 /// It looks at about so many of its own buildings each time.
 const LOOKS: usize = 40;
 
@@ -51,9 +49,11 @@ impl Mind {
     fn targets_around(&mut self, v: View, own: Vec<ObjId>) -> (Vec<Target>, usize) {
         let mut targets: Vec<Target> = Vec::new();
         let mut empty = 0;
+        // Soldiers go farther, but fewer.
+        let reach = v.state().numbers().attack_distance - 1;
         for id in own.into_iter().filter(|&id| v.is_front(id)) {
             self.budget.spend(200);
-            for building in v.enemies_near(v.state().pos(id), REACH) {
+            for building in v.enemies_near(v.state().pos(id), reach) {
                 if targets.iter().any(|t| t.building == building) || !v.is_attackable(building) {
                     continue;
                 }
