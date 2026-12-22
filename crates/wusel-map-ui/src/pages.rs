@@ -200,7 +200,7 @@ impl Desk {
     }
 
     fn small_picture(&mut self, name: &str, s: Small) -> Pic {
-        let pic = id("small").at(id(name).0 as usize);
+        let pic = id("small").at(id(name).0 as usize).at(self.maps);
         self.pics.entry(pic).or_insert(s);
         pic
     }

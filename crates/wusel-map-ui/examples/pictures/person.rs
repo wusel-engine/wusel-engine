@@ -3,7 +3,10 @@
 //! Somebody in front of the editor with simulated devices: what a real program does every frame,
 //! for the pictures and the tests.
 
-use std::{path::Path, rc::Rc};
+use std::{
+    path::{Path, PathBuf},
+    rc::Rc,
+};
 use wusel_input::{
     device::{EventKind, KEYBOARD, MOUSE, MouseButton, PadAxis, PadButton, TouchPhase},
     devices::{Found, Handle, Raw, Source, Unit},
@@ -16,7 +19,10 @@ use wusel_map::{
     terrain::Table,
     tools::Tool,
 };
-use wusel_map_ui::{Desk, Out, With, canvas::plain::Plain};
+use wusel_map_ui::{
+    Desk, Out, With,
+    canvas::{Canvas, plain::Plain},
+};
 use wusel_menu::usual::Usual;
 use wusel_skin_living::Living;
 use wusel_skin_storybook::Storybook;
@@ -89,12 +95,34 @@ pub struct Person {
     pub out: Vec<Out>,
 }
 
+/// The first of a game's folders the environment names, for pictures that need its files.
+pub fn data(game: Game) -> Option<PathBuf> {
+    let list = std::env::var_os(match game {
+        Game::S2 => "WUSEL_DATA_S2",
+        Game::S3 => "WUSEL_DATA_S3",
+        _ => return None,
+    })?;
+    std::env::split_paths(&list).find(|p| p.is_dir())
+}
+
 impl Person {
     pub fn new(look: &str, language: &str, screen: Screen, doc: Document, folder: &Path) -> Person {
         Person::with(skin(look, screen), language, screen, doc, folder)
     }
 
     pub fn with(skin: Rc<dyn Skin>, language: &str, screen: Screen, doc: Document, folder: &Path) -> Person {
+        Person::over(|_| Box::new(Plain::new(FORMAT)), skin, language, screen, doc, folder)
+    }
+
+    /// With another canvas under the interface.
+    pub fn over(
+        canvas: impl FnMut(&Document) -> Box<dyn Canvas> + 'static,
+        skin: Rc<dyn Skin>,
+        language: &str,
+        screen: Screen,
+        doc: Document,
+        folder: &Path,
+    ) -> Person {
         let with = With {
             fonts: FONTS.with(|f| f.clone()),
             screen,
@@ -102,7 +130,7 @@ impl Person {
             folder: folder.into(),
             author: "Anna".into(),
             calm: true,
-            ..With::new(skin, FORMAT, |_| Box::new(Plain::new(FORMAT)))
+            ..With::new(skin, FORMAT, canvas)
         };
         let mut p = Person { desk: Desk::new(doc, None, with), now: 0.0, screen, out: Vec::new() };
         p.wait(0.5);

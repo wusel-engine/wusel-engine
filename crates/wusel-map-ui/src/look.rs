@@ -5,6 +5,7 @@
 
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_formats_s2::terrain::Landscape;
+use wusel_formats_s3::map::types::map_object;
 use wusel_input::draw::Image;
 use wusel_map::{
     doc::{Document, Game, Resource, ThingKind},
@@ -127,6 +128,10 @@ pub fn stocks(game: Game) -> Vec<Stock> {
     for id in ids {
         let name = names::object(game, id);
         if NOT_OFFERED.iter().any(|n| name.starts_with(n)) {
+            continue;
+        }
+        // a few numbers have a name but mean nothing, and the last stone has nothing left to cut
+        if game == Game::S3 && (map_object(id as u8).is_none() || name == "s3:cuttable_stone_13") {
             continue;
         }
         // Settlers II: from 8 on they are still growing, or falling
@@ -258,6 +263,26 @@ pub fn coin(color: [u8; 3]) -> Image {
     })
 }
 
+/// A picture of the game in a frame of the usual form: whole, standing on the lower edge, and
+/// small things smaller than large ones.
+pub fn framed(i: Image) -> Image {
+    const LEAST: f32 = 40.0;
+    let form = PICTURE.0 as f32 / PICTURE.1 as f32;
+    let h = (i.h as f32 + 2.0).max((i.w as f32 + 2.0) / form).max(LEAST);
+    let (w, h) = ((h * form).ceil() as u32, h.ceil() as u32);
+    let left = (w - i.w) / 2;
+    // what is wide and low lies in the middle
+    let top = (h - i.h).saturating_sub(1).min((h - i.h) / 2 + h / 8);
+    let mut rgba = vec![0; (w * h * 4) as usize];
+    for (y, row) in i.rgba.chunks_exact((i.w * 4).max(1) as usize).enumerate() {
+        let at = (((top + y as u32) * w + left) * 4) as usize;
+        if let Some(to) = rgba.get_mut(at..at + row.len()) {
+            to.copy_from_slice(row);
+        }
+    }
+    Image { w, h, rgba }
+}
+
 /// A sign for something that grows or lies about, in colours that depend on its number.
 pub fn growth(name: &str, kind: ObjectKind) -> Image {
     let (_, number) = word_and_number(name.split_once(':').map_or(name, |n| n.1));
@@ -330,6 +355,17 @@ pub fn growth(name: &str, kind: ObjectKind) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_of_a_game_is_seen_whole() {
+        for (w, h) in [(4, 3), (300, 20), (60, 90), (1, 1000)] {
+            let i = framed(Image { w, h, rgba: vec![9; (w * h * 4) as usize] });
+            assert_eq!(i.rgba.len(), (i.w * i.h * 4) as usize);
+            assert_eq!(i.rgba.iter().filter(|b| **b == 9).count(), (w * h * 4) as usize, "{w} {h}");
+            let form = i.w as f32 / i.h as f32 * PICTURE.1 as f32 / PICTURE.0 as f32;
+            assert!((0.9..1.1).contains(&form), "{form}");
+        }
+    }
 
     #[test]
     fn there_is_something_to_plant_in_every_game() {

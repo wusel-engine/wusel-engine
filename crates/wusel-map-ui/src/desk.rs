@@ -156,6 +156,8 @@ pub struct Desk {
     pub(crate) ui: Ui,
     pub input: Input,
     make_canvas: MakeCanvas,
+    /// How many maps were open before this one.
+    pub(crate) maps: usize,
     pub(crate) canvas: Box<dyn Canvas>,
     format: wgpu::TextureFormat,
     renderer: Option<Renderer>,
@@ -297,6 +299,7 @@ impl Desk {
             ui,
             input,
             make_canvas: canvas,
+            maps: 0,
             canvas: made,
             format,
             renderer: None,
@@ -384,6 +387,8 @@ impl Desk {
     pub fn open(&mut self, doc: Document, file: Option<PathBuf>) {
         self.close_all();
         self.canvas = (self.make_canvas)(&doc);
+        // other pictures under the same names
+        self.maps += 1;
         self.hand.fit(&doc);
         self.ed = Editor::new(doc);
         (self.file, self.exported) = (file, None);
@@ -1376,8 +1381,11 @@ impl Desk {
                 // a row that begins again on the other side
                 let x = if self.ed.grid().wraps { l + (x - l).rem_euclid(right - l) } else { x };
                 let [red, green, blue] = owner_color(n as u8 + 1);
-                out.push(Dot::new(Form::Disc, place(x, y), (4.0 * k, 4.0 * k), [10, 10, 10, 255]));
-                out.push(Dot::new(Form::Disc, place(x, y), (3.0 * k, 3.0 * k), [red, green, blue, 255]));
+                let (x, y) = place(x, y);
+                let edge = 4.0 * k;
+                let at = (x.clamp(r.x + edge, r.right() - edge), y.clamp(r.y + edge, r.bottom() - edge));
+                out.push(Dot::new(Form::Disc, at, (edge, edge), [10, 10, 10, 255]));
+                out.push(Dot::new(Form::Disc, at, (3.0 * k, 3.0 * k), [red, green, blue, 255]));
             }
         }
         let eye = self.sight().eye;
@@ -1403,8 +1411,8 @@ impl Desk {
             let image = match s {
                 Small::Patch(c) => look::patch(c),
                 Small::Coin(c) => look::coin(c),
-                Small::Growth(name, kind) => self.canvas.picture(&name).unwrap_or_else(|| look::growth(&name, kind)),
-                Small::Thing(name) => self.canvas.picture(&name).unwrap_or_else(|| look::coin([150; 3])),
+                Small::Growth(name, kind) => self.canvas.picture(&name).map_or_else(|| look::growth(&name, kind), look::framed),
+                Small::Thing(name) => self.canvas.picture(&name).map_or_else(|| look::coin([150; 3]), look::framed),
             };
             self.give(pic, image);
         }
