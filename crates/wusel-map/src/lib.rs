@@ -116,6 +116,7 @@ pub mod picture;
 pub mod rings;
 pub mod s2;
 pub mod select;
+mod sheet;
 pub mod terrain;
 mod tidy;
 pub mod tools;

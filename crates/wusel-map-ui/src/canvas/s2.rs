@@ -43,6 +43,8 @@ pub struct S2 {
     nature: Vec<Option<NatureInfo>>,
     /// Animals that are listed apart from the layers.
     animals: Vec<(u16, u16, Species)>,
+    /// Rows that have changed since the last picture; `None`: all.
+    rows: Option<Vec<u16>>,
 }
 
 impl S2 {
@@ -58,7 +60,7 @@ impl S2 {
             marks: Vec::new(),
             time: 0,
         };
-        Ok(S2 { format, looks: Some(looks), view: None, scene, nature: Vec::new(), animals: Vec::new() })
+        Ok(S2 { format, looks: Some(looks), view: None, scene, nature: Vec::new(), animals: Vec::new(), rows: None })
     }
 
     fn looks(&self) -> Option<&Looks> {
@@ -154,8 +156,14 @@ impl Canvas for S2 {
         };
         if changed.whole {
             (0..doc.cells()).for_each(take);
+            self.rows = None;
         } else {
             changed.cells.iter().for_each(|&i| take(i as usize));
+            if let Some(rows) = &mut self.rows {
+                rows.extend(changed.cells.iter().map(|&i| (i / u32::from(doc.size().0)) as u16));
+                rows.sort_unstable();
+                rows.dedup();
+            }
         }
         for n in self.nature.len()..doc.names().len() {
             self.nature.push(nature(doc.names().get(n as u16)));
@@ -181,6 +189,7 @@ impl Canvas for S2 {
         self.scene.time = (now.time * 1000.0) as u32;
         if let Some(view) = &mut self.view {
             view.smooth = now.eye.zoom.fract() != 0.0;
+            view.rows = self.rows.replace(Vec::new());
             view.draw(gpu, target, now.eye.size, &self.scene, &camera);
         }
     }

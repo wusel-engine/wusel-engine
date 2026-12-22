@@ -118,8 +118,11 @@ pub fn pick_node(land: &Land, camera: &Camera, size: (u32, u32), at: [f32; 2]) -
 /// Which things are at which node: lists by node in one list.
 #[derive(Default)]
 struct ByNode {
-    /// Where the list of each node starts, and the end of the last.
-    starts: Vec<u32>,
+    /// Where the list of each node starts and ends.
+    lists: Vec<[u32; 2]>,
+    /// The nodes that have one: a large map is not looked through for every
+    /// picture.
+    used: Vec<usize>,
     things: Vec<u32>,
 }
 
@@ -130,34 +133,38 @@ impl ByNode {
         let node = |t: &Thing| {
             (t.x < land.width && t.y < land.height).then(|| land.index(t.x, t.y))
         };
-        self.starts.clear();
-        self.starts.resize(nodes + 1, 0);
+        if self.lists.len() == nodes {
+            self.used.iter().for_each(|&i| self.lists[i] = [0; 2]);
+        } else {
+            self.lists = vec![[0; 2]; nodes];
+        }
+        self.used.clear();
         for i in scene.things.iter().filter_map(node) {
-            self.starts[i + 1] += 1;
+            if self.lists[i][1] == 0 {
+                self.used.push(i);
+            }
+            self.lists[i][1] += 1;
         }
         let mut sum = 0;
-        for s in &mut self.starts {
-            sum += *s;
-            *s = sum;
+        for &i in &self.used {
+            let count = self.lists[i][1];
+            self.lists[i] = [sum; 2];
+            sum += count;
         }
         self.things.clear();
         self.things.resize(sum as usize, 0);
-        // Backwards, so that the starts end up where they were.
-        for (n, thing) in scene.things.iter().enumerate().rev() {
+        for (n, thing) in scene.things.iter().enumerate() {
             if let Some(i) = node(thing) {
-                self.starts[i + 1] -= 1;
-                self.things[self.starts[i + 1] as usize] = n as u32;
+                self.things[self.lists[i][1] as usize] = n as u32;
+                self.lists[i][1] += 1;
             }
         }
-        // Now every start is one place too far.
-        self.starts.remove(0);
-        self.starts.push(sum);
     }
 
     fn at(&self, land: &Land, x: i32, y: i32) -> std::ops::Range<usize> {
         let (x, y) = land.wrap(x, y);
         let i = land.index(x, y);
-        self.starts[i] as usize..self.starts[i + 1] as usize
+        self.lists[i][0] as usize..self.lists[i][1] as usize
     }
 }
 
@@ -171,6 +178,9 @@ pub struct View {
     sprites: Sprites,
     /// Enlarged pictures: smooth, or with square pixels.
     pub smooth: bool,
+    /// The rows of the land that can have changed since the last picture, for
+    /// whoever knows them; `None`: any. Large maps are drawn faster with it.
+    pub rows: Option<Vec<u16>>,
     parts: Parts,
     by_node: ByNode,
     window: Window,
@@ -222,6 +232,7 @@ impl View {
             sprites: Sprites::new(&gpu.device, format),
             looks,
             smooth: false,
+            rows: None,
             parts: Parts::default(),
             by_node: ByNode::default(),
             window: Window { x: 0, y: 0, columns: 0, rows: 0 },
@@ -286,7 +297,8 @@ impl View {
         let place = (lens.center(), lens.zoom, size);
         let window = self.window;
         let (device, queue) = (&gpu.device, &gpu.queue);
-        self.ground.prepare(device, queue, land, &window, place, self.smooth, scene.time);
+        self.ground.update(device, queue, land, self.rows.as_deref());
+        self.ground.prepare(queue, land, &window, place, self.smooth, scene.time);
 
         self.sprites.clear();
         self.by_node.fill(scene);

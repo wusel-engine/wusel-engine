@@ -8,7 +8,7 @@
 //!
 //! * The land is drawn by a [`Canvas`]: [`canvas::plain::Plain`] needs no files of any game,
 //!   [`canvas::s2`] and [`canvas::s3`] draw with the pictures of Settlers II and III, and the
-//!   program can bring others.
+//!   program can bring others. [`canvas::open`] takes the one that fits.
 //! * The interface are pages of `wusel-ui` in the look of the menu. The bars over the land are
 //!   the kind `land` of `wusel_menu::land`, everything else are ordinary pages and sheets.
 //! * Texts are in `i18n` ([`TEXTS`]), names of buildings and the like come from the program.

@@ -72,8 +72,10 @@ pub fn render(doc: &Document, side: usize, layout: Layout) -> Picture {
     let colours = colours(doc);
     // the average of all points that fall on a pixel
     let mut sums = vec![[0i32; 4]; width * height];
-    for y in 0..h {
-        for x in 0..w {
+    // of a large map a few points for each pixel tell as much as all of them
+    let every = (full.max(h) / side.max(1) / 2).max(1);
+    for y in (0..h).step_by(every) {
+        for x in (0..w).step_by(every) {
             let px = if slanted { x + (h - 1 - y) / 2 } else { x };
             let c = point(doc, &colours, y * w + x);
             let s = &mut sums[y * height / h * width + px * width / full];

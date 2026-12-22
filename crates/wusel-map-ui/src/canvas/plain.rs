@@ -111,7 +111,10 @@ impl Canvas for Plain {
         let sight = Sight { doc: now.doc, grid: now.doc.grid(), measure: m, eye: now.eye, highest: self.highest };
         let (w, h) = (m.across * now.eye.zoom, m.down * now.eye.zoom);
         // nobody can see single points any more when they are this small
-        let step = (4.0 / w).ceil().max(1.0) as i32;
+        let fine = (4.0 / w).ceil().max(1.0);
+        // and on a large screen so many of them would take longer than a picture may
+        let seen = now.eye.size.0 as f32 * now.eye.size.1 as f32 / (w * h);
+        let step = fine.max((seen / 100_000.0).sqrt().ceil()) as i32;
         let wide = step as f32;
         // the side below is as high as the steepest slope
         let side = m.lift * now.eye.zoom * 8.0 * wide;
