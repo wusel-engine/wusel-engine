@@ -8,12 +8,17 @@
 //! is checked before anything is changed.
 
 use crate::arena::{BuildingId, MovableId};
-use crate::building::{Building, stock};
+use crate::building::trade::Amount;
+use crate::building::{Building, Part, dock, dockyard, stock, tower, trade};
 use crate::economy::Partition;
 use crate::geo::Pos;
-use crate::kinds::{BuildingKind, Good, MovableKind, Priority};
-use crate::movable::units;
+use crate::kinds::{Arm, BuildingKind, Good, MovableKind, Priority};
+use crate::magic::Spell;
+use crate::movable::mage::send_to_cast;
+use crate::movable::units::{self, Mode};
+use crate::movable::{ferry, specialists, transport};
 use crate::search::Goal;
+use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 
@@ -50,6 +55,38 @@ pub enum Command {
     /// Least carriers, or most diggers or bricklayers, in percent of all
     /// workers or as a number.
     SetProfessionLimit { at: Pos, kind: MovableKind, relative: bool, target: i32 },
+    /// Geologists, pioneers and thieves go to a place and work around it;
+    /// `None`: where they are. Any other order ends their work.
+    Work { movables: Vec<MovableId>, at: Option<Pos> },
+    /// As `Move`, which is [`Mode::Attack`], in another way.
+    MoveAs { movables: Vec<MovableId>, to: Pos, mode: Mode },
+    /// Units go there after the places they were sent to before.
+    MoveFurther { movables: Vec<MovableId>, to: Pos },
+    /// A tower takes in as many soldiers as there are places.
+    FillTower { building: BuildingId },
+    /// All soldiers but one leave a tower.
+    EmptyTower { building: BuildingId },
+    /// A tower wants one more, or one less.
+    CallSoldier { building: BuildingId, arm: Arm },
+    DismissSoldier { building: BuildingId, arm: Arm },
+    /// New soldiers of an arm are better from now on; costs mana.
+    Promote { arm: Arm },
+    /// A priest goes to `at`, if the spell needs that, and casts it.
+    Cast { mage: MovableId, spell: Spell, at: Pos },
+    /// Puts the dock of a harbour or dockyard on the shore near `at`, which
+    /// must be water.
+    SetDock { building: BuildingId, at: Pos },
+    /// A dockyard with a dock builds a ferry or trade ship.
+    OrderShip { building: BuildingId, ship: MovableKind },
+    /// Goods a market place or harbour sends to its destination.
+    OrderTrade { building: BuildingId, good: Good, amount: Amount },
+    /// Where they go: waypoint 0 to 2, or 3 for the destination. `None`
+    /// removes it. A new destination clears the waypoints.
+    SetWaypoint { building: BuildingId, number: u8, at: Option<Pos> },
+    /// Units go on board of a ferry.
+    Board { movables: Vec<MovableId>, ferry: MovableId },
+    /// Ferries put everybody on land where they are.
+    Unload { ferries: Vec<MovableId> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -70,9 +107,24 @@ pub enum CommandError {
     NotYourLand,
     #[error("this cannot be set")]
     BadValue,
+    #[error("there is not enough mana")]
+    NoMana,
+    #[error("there is no room left")]
+    NoRoom,
 }
 
 use CommandError as E;
+
+impl<'a> Reader<'a> {
+    /// Whether a place in the work area of a building offers what its worker
+    /// looks for, for showing it to the player.
+    pub fn is_work_place(self, building: BuildingId, goal: Goal, p: Pos) -> bool {
+        self.s.buildings.get(building).is_some_and(|b| {
+            let who = crate::path::Walker { pos: b.door(), player: b.player, own_ground: true, ship: false };
+            self.fits(goal, p, who)
+        })
+    }
+}
 
 impl World<'_> {
     /// Carries out a command, or changes nothing and says why.
@@ -90,7 +142,7 @@ impl World<'_> {
             }
             &Command::DestroyBuilding { building } => {
                 self.own_building(player, building)?;
-                self.destroy_building(building);
+                self.destroy_building(building, None);
                 Ok(())
             }
             &Command::SetPriority { building, priority } => {
@@ -105,17 +157,15 @@ impl World<'_> {
                 Ok(())
             }
             Command::Move { movables, to } => {
-                if !self.g.inside(*to) {
-                    return Err(E::BadPlace);
-                }
-                let units = self.own_units(player, movables)?;
-                self.send_units(&units, *to);
-                Ok(())
+                self.order_units(player, movables, *to, |w, id, p| w.send(id, p, Mode::Attack))
             }
             Command::Halt { movables } => {
-                for id in self.own_units(player, movables)? {
+                let units = self.units_to_send(player, movables)?;
+                ferry::expect_no_more(self, &units);
+                for id in units {
                     if let Some(at) = self.s.movables.get(id).map(|m| m.pos) {
-                        units::send(self, id, at);
+                        // soldiers forget the enemies they were sent to
+                        self.send(id, at, Mode::Walk);
                     }
                 }
                 Ok(())
@@ -161,11 +211,108 @@ impl World<'_> {
                 let professions = &mut self.own_partition(player, at)?.settings.professions;
                 ok(professions.set_relative(kind, relative) && professions.set(kind, target, false))
             }
+            Command::Work { movables, at } => {
+                if at.is_some_and(|at| !self.g.inside(at)) {
+                    return Err(E::BadPlace);
+                }
+                let mut units = self.own_units(player, movables)?;
+                ferry::expect_no_more(self, &units);
+                units.retain(|&id| self.s.movables.get(id).is_some_and(|m| m.kind.is_specialist()));
+                if units.is_empty() {
+                    return Err(E::NoMovable);
+                }
+                if let Some(at) = *at {
+                    self.send_units(&units, at, specialists::send_to_work);
+                    return Ok(());
+                }
+                for id in units {
+                    if let Some(at) = self.s.movables.get(id).map(|m| m.pos) {
+                        specialists::send_to_work(self, id, at);
+                    }
+                }
+                Ok(())
+            }
+            Command::MoveAs { movables, to, mode } => {
+                self.order_units(player, movables, *to, |w, id, p| w.send(id, p, *mode))
+            }
+            Command::MoveFurther { movables, to } => self.order_units(player, movables, *to, |w, id, p| {
+                w.send_further(id, p);
+            }),
+            &Command::FillTower { building } => {
+                self.own_tower(player, building)?;
+                tower::fill(self, building);
+                Ok(())
+            }
+            &Command::EmptyTower { building } => {
+                self.own_tower(player, building)?;
+                tower::empty(self, building);
+                Ok(())
+            }
+            &Command::CallSoldier { building, arm } => {
+                self.own_tower(player, building)?;
+                ok(tower::want(self, building, arm))
+            }
+            &Command::DismissSoldier { building, arm } => {
+                self.own_tower(player, building)?;
+                ok(tower::send_out(self, building, arm))
+            }
+            &Command::Promote { arm } => {
+                let mana = &mut self.s.players[player as usize].mana;
+                if mana.promote(arm) { Ok(()) } else { Err(E::NoMana) }
+            }
+            &Command::Cast { mage, spell, at } => {
+                self.own_units(player, &[mage])?;
+                if self.s.movables.get(mage).is_none_or(|m| m.kind != MovableKind::Mage) {
+                    return Err(E::NoMovable);
+                }
+                if !self.g.inside(at) {
+                    return Err(E::BadPlace);
+                }
+                let owner = &self.s.players[player as usize];
+                if !spell.is_known_to(owner.people) {
+                    return Err(E::BadValue);
+                }
+                if !owner.mana.can_pay(spell) {
+                    return Err(E::NoMana);
+                }
+                ferry::expect_no_more(self, &[mage]);
+                send_to_cast(self, mage, spell, at);
+                Ok(())
+            }
+            &Command::SetDock { building, at } => {
+                self.own_building(player, building)?;
+                dock::place(self, building, at)
+            }
+            &Command::OrderShip { building, ship } => {
+                self.own_building(player, building)?;
+                dockyard::order(self, building, ship)
+            }
+            &Command::OrderTrade { building, good, amount } => {
+                self.own_building(player, building)?;
+                trade::order(self, building, good, amount)
+            }
+            &Command::SetWaypoint { building, number, at } => {
+                self.own_building(player, building)?;
+                trade::set_waypoint(self, building, number as usize, at)
+            }
+            Command::Board { movables, ferry } => {
+                let units = self.own_units(player, movables)?;
+                self.board(player, &units, *ferry)
+            }
+            Command::Unload { ferries } => {
+                let landed: usize = self.own_units(player, ferries)?.into_iter().map(|id| self.unload(id)).sum();
+                if landed == 0 { Err(E::BadPlace) } else { Ok(()) }
+            }
         }
     }
 
     fn own_building(&self, player: u8, id: BuildingId) -> Result<&Building, CommandError> {
         self.s.buildings.get(id).filter(|b| b.player == player).ok_or(E::NoBuilding)
+    }
+
+    fn own_tower(&self, player: u8, id: BuildingId) -> Result<(), CommandError> {
+        let is_tower = |b: &Building| b.is_finished() && matches!(b.part, Part::Tower(_));
+        self.own_building(player, id).and_then(|b| if is_tower(b) { Ok(()) } else { Err(E::NoBuilding) })
     }
 
     fn own_partition(&mut self, player: u8, at: Pos) -> Result<&mut Partition, CommandError> {
@@ -178,7 +325,7 @@ impl World<'_> {
             return Err(E::BadValue);
         }
         let is_own = |id: &MovableId| {
-            self.s.movables.get(*id).is_some_and(|m| m.player == player && m.kind.is_controllable() && m.visible)
+            self.s.movables.get(*id).is_some_and(|m| m.player == player && m.kind.is_controllable() && m.visible && units::obeys(m))
         };
         let mut units: Vec<MovableId> = movables.iter().copied().filter(is_own).collect();
         units.sort();
@@ -186,19 +333,64 @@ impl World<'_> {
         if units.is_empty() { Err(E::NoMovable) } else { Ok(units) }
     }
 
+    /// The same without those who do not go where the player wants.
+    fn units_to_send(&self, player: u8, movables: &[MovableId]) -> Result<Vec<MovableId>, CommandError> {
+        let mut units = self.own_units(player, movables)?;
+        units.retain(|&id| {
+            self.s.movables.get(id).is_some_and(|m| m.transport().is_none() || transport::can_be_sent(m))
+        });
+        if units.is_empty() { Err(E::NoMovable) } else { Ok(units) }
+    }
+
+    fn send(&mut self, id: MovableId, to: Pos, mode: Mode) {
+        if self.s.movables.get(id).is_some_and(|m| m.kind.is_ship()) {
+            transport::send(self, id, to);
+        } else {
+            units::send_as(self, id, to, mode);
+        }
+    }
+
+    fn send_further(&mut self, id: MovableId, to: Pos) {
+        if self.s.movables.get(id).is_some_and(|m| m.kind.is_ship()) {
+            transport::send_further(self, id, to);
+        } else {
+            units::send_further(self, id, to);
+        }
+    }
+
     /// Everyone gets a place of their own, on every other tile around `to`.
-    fn send_units(&mut self, units: &[MovableId], to: Pos) {
+    fn order_units(
+        &mut self,
+        player: u8,
+        movables: &[MovableId],
+        to: Pos,
+        send: impl Fn(&mut Self, MovableId, Pos),
+    ) -> Result<(), CommandError> {
+        if !self.g.inside(to) {
+            return Err(E::BadPlace);
+        }
+        let units = self.units_to_send(player, movables)?;
+        ferry::expect_no_more(self, &units);
+        self.send_units(&units, to, send);
+        Ok(())
+    }
+
+    /// The same for units that are chosen already. Those who cannot get there
+    /// stay where they are.
+    pub(crate) fn send_units(&mut self, units: &[MovableId], to: Pos, send: impl Fn(&mut Self, MovableId, Pos)) {
         const FARTHEST: i32 = 100;
-        let places = (0..FARTHEST).flat_map(|r| crate::geo::rings(to, r, r));
-        let mut places = places.filter(|p| (p.x - to.x) % 2 == 0 && (p.y - to.y) % 2 == 0);
-        for &id in units {
-            let Some(m) = self.s.movables.get(id) else { continue };
-            let who = m.walker();
-            let place = places.find(|&p| {
+        let mut left = units.to_vec();
+        for p in crate::geo::rings(to, 0, FARTHEST).filter(|p| (p.x - to.x) % 2 == 0 && (p.y - to.y) % 2 == 0) {
+            let can_go = |&id: &MovableId| {
+                let Some(who) = self.s.movables.get(id).map(|m| m.walker()) else { return false };
                 !who.is_blocked(&*self.g, p) && self.g.connected(who.pos, p, who.ship)
-            });
-            let Some(place) = place else { return };
-            units::send(self, id, place);
+            };
+            if let Some(i) = left.iter().position(can_go) {
+                send(self, left.remove(i), p);
+            }
+            if left.is_empty() {
+                break;
+            }
         }
     }
 
@@ -226,8 +418,10 @@ impl World<'_> {
             .s
             .movables
             .iter()
-            .filter(|m| m.player == player && m.kind == from)
+            .filter(|m| m.player == player && m.kind == from && m.aboard.is_none())
             .filter(|m| from != Bearer || self.partition_at(m.pos) == home)
+            // a carrier could not live anywhere else
+            .filter(|m| self.g.owner(m.pos) == Some(player))
             .map(|m| (m.pos.square(at), m.id))
             .collect();
         found.sort();
@@ -239,14 +433,5 @@ impl World<'_> {
             self.change_kind(id, to);
         }
         Ok(())
-    }
-
-    /// Whether a place in the work area of a building offers what its worker
-    /// looks for, for showing it to the player.
-    pub fn is_work_place(&self, building: BuildingId, goal: Goal, p: Pos) -> bool {
-        self.s.buildings.get(building).is_some_and(|b| {
-            let who = crate::path::Walker { pos: b.door(), player: b.player, own_ground: true, ship: false };
-            self.fits(goal, p, who)
-        })
     }
 }

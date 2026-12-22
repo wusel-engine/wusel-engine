@@ -1,18 +1,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Plays the first minutes of a game: puts a list of buildings at sensible
-//! places around the start. Only for tests and for trying things out, until
-//! there is a computer player.
+//! Plays the beginning of a game: puts a list of buildings at sensible places
+//! around the start. Only for tests and for trying things out, until there is
+//! a computer player. [`play`] orders a few houses at once, [`Settlement`]
+//! builds a complete economy within an hour.
 
+use crate::arena::{BuildingId, MovableId};
+use crate::building::Building;
+use crate::building::trade::{Amount, WAYPOINTS};
 use crate::command::Command;
-use crate::geo::{Pos, rings};
-use crate::ground::{Crop, Standing};
-use crate::kinds::BuildingKind;
+use crate::geo::{Dir, Pos, rings};
+use crate::ground::Standing;
+use crate::kinds::{BuildingKind, Good, MovableKind, People};
+use crate::read::Reader;
 use crate::search::Goal;
-use crate::state::{State, World};
+use crate::state::State;
 
-/// How far from the start to build.
+/// How far from the start to build. Pioneers go so far, too.
 const FARTHEST: i32 = 34;
+/// Places that are farther away, for mines and when there is nothing closer.
+const FAR_AWAY: i32 = 60;
 
 /// Wood, stone and beds.
 pub const FIRST: [BuildingKind; 6] = [
@@ -28,43 +35,140 @@ pub const FIRST: [BuildingKind; 6] = [
 /// that found no room.
 pub fn play(state: &mut State, player: u8, list: &[BuildingKind]) -> Vec<Option<Pos>> {
     let order = |&kind: &BuildingKind| {
-        let at = state.with(|w| best_site(w, player, kind)).flatten()?;
+        let at = state.with(|w| best_site(w.read(), player, kind)).flatten()?;
         state.apply(player, &Command::Build { kind, at }).ok()?;
         Some(at)
     };
     list.iter().map(order).collect()
 }
 
+/// Everything from the tree to the sword and the ingot of gold, in an order
+/// that never needs what cannot be made yet. Houses a people does not have are
+/// left out.
+const EVERYTHING: [BuildingKind; 50] = {
+    use BuildingKind::*;
+    [
+        Lumberjack, Sawmill, Stonecutter, Lumberjack, SmallResidence, Farm, MediumResidence, Forester,
+        // tools
+        CoalMine, IronMine, IronMelt, Toolsmith, Fisher, Waterworks, Farm, Stonecutter, Lumberjack,
+        // food
+        Mill, Baker, MediumResidence, PigFarm, Slaughterhouse, CoalMine, Farm, Fisher, IronMine,
+        // weapons and gold
+        Weaponsmith, GoldMine, GoldMelt, BigResidence, CharcoalBurner, Stock, Waterworks, Farm, Forester,
+        // what only some have
+        Winegrower, Brewery, RiceFarm, SulfurMine, GemsMine, Beekeeping, Distillery, MeadBrewery, Laboratory,
+        // for war, magic and trade
+        Barrack, Tower, Temple, DonkeyFarm, MarketPlace, BigTemple,
+    ]
+};
+
+/// Builds a whole economy, a few houses at a time.
+#[derive(Clone, Debug)]
+pub struct Settlement {
+    player: u8,
+    /// Houses to build, and how often each was tried in vain.
+    list: Vec<(BuildingKind, u8)>,
+    /// Houses there is no place for.
+    pub left_out: Vec<BuildingKind>,
+    /// Pioneers were sent to take more land.
+    has_pioneers: bool,
+}
+
+impl Settlement {
+    /// Milliseconds of the game between two turns.
+    pub const PERIOD: u32 = 5000;
+    const MOST_SITES: usize = 3;
+    /// Mountains and stones do not come nearer, but trees grow and houses
+    /// fall, so it is worth trying again.
+    const TRIES: u8 = 40;
+    const PIONEERS: u16 = 4;
+
+    pub fn new(player: u8, people: People) -> Self {
+        let kinds = EVERYTHING.iter().filter(|&&k| crate::data::building(people, k).is_some());
+        let list = kinds.map(|&k| (k, 0)).collect();
+        Settlement { player, list, left_out: Vec::new(), has_pioneers: false }
+    }
+
+    /// Orders the next house, if not too many are begun.
+    pub fn turn(&mut self, state: &mut State) {
+        if !self.has_pioneers {
+            self.send_pioneers(state);
+        }
+        self.trade(state);
+        let sites = state.buildings.iter().filter(|b| b.player == self.player && !b.is_finished()).count();
+        if sites >= Self::MOST_SITES || self.list.is_empty() {
+            return;
+        }
+        let (kind, tries) = self.list.remove(0);
+        if play(state, self.player, &[kind])[0].is_none() {
+            match tries + 1 {
+                Self::TRIES.. => self.left_out.push(kind),
+                tries => self.list.insert(self.list.len().min(3), (kind, tries)),
+            }
+        }
+    }
+
+    /// Market places send planks to the start of the player, again and again,
+    /// so that the donkeys have something to carry.
+    fn trade(&self, state: &mut State) {
+        let is_new = |b: &&Building| {
+            let is_market = b.player == self.player && b.kind == BuildingKind::MarketPlace && b.is_finished();
+            is_market && b.trade().is_some_and(|t| t.destination().is_none())
+        };
+        let markets: Vec<BuildingId> = state.buildings.iter().filter(is_new).map(|b| b.id).collect();
+        let at = state.players.get(self.player as usize).map(|p| p.start);
+        for building in markets {
+            let route = Command::SetWaypoint { building, number: WAYPOINTS as u8 - 1, at };
+            let goods = Command::OrderTrade { building, good: Good::Plank, amount: Amount::Unlimited };
+            // tried again in the next turn if it fails
+            let _ = state.apply(self.player, &route).and_then(|()| state.apply(self.player, &goods));
+        }
+    }
+
+    /// As soon as there are enough people, some of them take land all around.
+    fn send_pioneers(&mut self, state: &mut State) {
+        let Some(start) = state.players.get(self.player as usize).map(|p| p.start) else { return };
+        let own = |state: &State, kind| -> Vec<MovableId> {
+            state.movables.iter().filter(|m| m.player == self.player && m.kind == kind).map(|m| m.id).collect()
+        };
+        if own(state, MovableKind::Bearer).len() < 6 * Self::PIONEERS as usize {
+            return;
+        }
+        let (from, to, count) = (MovableKind::Bearer, MovableKind::Pioneer, Self::PIONEERS);
+        self.has_pioneers = state.apply(self.player, &Command::Convert { from, to, count, at: start }).is_ok();
+        for (i, id) in own(state, MovableKind::Pioneer).into_iter().enumerate() {
+            let at = Some(start.steps(Dir::ALL[i % 6], FARTHEST));
+            // where there is no land, one stays at home
+            let _ = state.apply(self.player, &Command::Work { movables: vec![id], at });
+        }
+    }
+
+    pub fn is_done(&self) -> bool {
+        self.list.is_empty()
+    }
+}
+
 /// A place close to the start, with little to dig, and with trees or stones
 /// around if they are needed.
-pub fn best_site(w: &World<'_>, player: u8, kind: BuildingKind) -> Option<Pos> {
+pub fn best_site(w: Reader<'_>, player: u8, kind: BuildingKind) -> Option<Pos> {
     let start = w.s.players.get(player as usize)?.start;
     let data = crate::data::building(w.s.players[player as usize].people, kind)?;
-    let goal = match kind {
-        BuildingKind::Lumberjack => Some(Goal::Harvest(Crop::Tree)),
-        BuildingKind::Stonecutter => Some(Goal::Harvest(Crop::Stone)),
-        BuildingKind::Fisher => Some(Goal::Shore),
-        BuildingKind::Waterworks => Some(Goal::River),
-        _ => None,
-    };
+    let needs_places = Goal::of(kind).is_some();
     // from here everybody comes
     let home = rings(start, 1, 12).find(|&p| !w.g.is_blocked(p) && w.g.standing(p) == Standing::Nobody)?;
     let mut best: Option<(i32, Pos)> = None;
-    for p in rings(start, 4, FARTHEST).step_by(3) {
-        let Some(effort) = w.site_effort(player, kind, p) else { continue };
-        if !w.g.connected(home, p.plus(data.door), false) {
+    let every = if data.mine { 1 } else { 3 };
+    for p in rings(start, 4, FAR_AWAY).step_by(every) {
+        if best.is_some() && !data.mine && start.distance(p) > FARTHEST {
+            break;
+        }
+        let Some(site) = w.site(player, kind, p) else { continue };
+        let is_useless = (data.mine && site.resources == 0) || (needs_places && site.work_places == 0);
+        if is_useless || !w.g.connected(home, p.plus(data.door), false) {
             continue;
         }
-        let mut score = -start.distance(p) - 2 * effort as i32;
-        if let Some(goal) = goal {
-            let center = p.plus(data.work_center);
-            let who = crate::path::Walker { pos: p.plus(data.door), player, own_ground: true, ship: false };
-            let places = rings(center, 0, data.work_radius - 1).filter(|&q| w.fits(goal, q, who)).count();
-            if places == 0 {
-                continue;
-            }
-            score += 3 * places.min(20) as i32;
-        }
+        let gain = site.resources.min(400) + 3 * site.work_places.min(20);
+        let score = gain as i32 - start.distance(p) - 2 * site.effort as i32;
         if best.is_none_or(|(s, _)| score > s) {
             best = Some((score, p));
         }

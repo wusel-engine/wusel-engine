@@ -6,9 +6,10 @@
 
 //! What all workers of buildings have in common: they get a building from the
 //! partition, live in it and repeat their work. The work itself is in
-//! [`super::trades`].
+//! [`super::trades`] and [`super::crafts`].
 
 use super::common::*;
+use super::crafts::{self, Craft};
 use super::tree::*;
 use super::{Job, me, me_mut};
 use crate::arena::{BuildingId, MovableId};
@@ -32,6 +33,10 @@ pub struct Worker {
     pub building: Option<BuildingId>,
     pub(super) waits: bool,
     vain_searches: u8,
+    /// Sits inside and waits until there is something to do. See
+    /// `World::why_idle` for the reason.
+    pub idle: bool,
+    pub(super) craft: Craft,
 }
 
 pub(super) fn state<'a>(w: &'a World<'_>, id: MovableId) -> &'a Worker {
@@ -62,7 +67,7 @@ pub(super) fn tree(work: Node) -> Node {
             |w, id| state(w, id).building.is_some() && home(w, id).is_none(),
             act(|w, id| {
                 w.set_visible(id, true);
-                let_go(w, id);
+                empty_hands(w, id);
                 state_mut(w, id).building = None;
             }),
         ),
@@ -84,6 +89,12 @@ fn give_up(w: &mut World<'_>, id: MovableId) {
     if let Some(building) = state_mut(w, id).building.take() {
         w.worker_leaves(building, id);
     }
+    empty_hands(w, id);
+}
+
+/// Puts down everything that belongs to the work, seen in the hands or not.
+fn empty_hands(w: &mut World<'_>, id: MovableId) {
+    crafts::give_up(w, id);
     let_go(w, id);
 }
 
@@ -92,14 +103,14 @@ pub(super) fn leave(w: &mut World<'_>, id: MovableId) {
     if let Some(building) = state_mut(w, id).building.take() {
         w.worker_leaves(building, id);
     }
-    let_go(w, id);
+    empty_hands(w, id);
     w.wait_no_more(id);
 }
 
 /// The partition gives the worker a building.
 pub(crate) fn employ(w: &mut World<'_>, id: MovableId, building: BuildingId) {
     let Some(Job::Worker(worker)) = w.s.movables.get_mut(id).map(|m| &mut m.job) else { return };
-    *worker = Worker { building: Some(building), waits: false, vain_searches: 0 };
+    *worker = Worker { building: Some(building), ..Default::default() };
     w.worker_comes(building, id);
 }
 
@@ -107,6 +118,12 @@ pub(crate) fn employ(w: &mut World<'_>, id: MovableId, building: BuildingId) {
 
 pub(super) fn may_work() -> Node {
     test(|w, id| home(w, id).is_some_and(|b| b.priority != Priority::Stopped))
+}
+
+/// Waits inside until all conditions hold.
+pub(super) fn wait_until(conditions: Vec<Node>) -> Node {
+    let idle = |idle| act(move |w, id| state_mut(w, id).idle = idle);
+    wait_for(select(vec![seq(vec![seq(conditions), idle(false)]), seq(vec![idle(true), fail()])]))
 }
 
 pub(super) fn enter_home() -> Node {
@@ -118,13 +135,13 @@ pub(super) fn enter_home() -> Node {
 }
 
 /// Where the building gives `good`.
-fn output(w: &World<'_>, id: MovableId, good: Good) -> Option<Pos> {
+pub(super) fn output(w: &World<'_>, id: MovableId, good: Good) -> Option<Pos> {
     let b = home(w, id)?;
     b.data().gives.iter().find(|s| s.good == Some(good)).map(|s| b.pos.plus(s.at))
 }
 
 /// Where the building gets `good`.
-fn input(w: &World<'_>, id: MovableId, good: Good) -> Option<Pos> {
+pub(super) fn input(w: &World<'_>, id: MovableId, good: Good) -> Option<Pos> {
     let b = home(w, id)?;
     b.data().wants.iter().find(|s| s.good == Some(good)).map(|s| b.pos.plus(s.at))
 }
@@ -164,9 +181,14 @@ pub(super) fn product_done(good: Good) -> Node {
 }
 
 pub(super) fn go_to_stand(stand: impl Fn(&Building) -> Stand + Send + Sync + Copy + 'static) -> Node {
+    go_to_stand_if(move |b| Some(stand(b)))
+}
+
+/// The same for a stand not every building has; fails without it.
+pub(super) fn go_to_stand_if(stand: impl Fn(&Building) -> Option<Stand> + Send + Sync + Copy + 'static) -> Node {
     seq(vec![
-        go_to(move |w, id| home(w, id).map(|b| b.pos.plus(stand(b).at))),
-        look_to(move |w, id| home(w, id).map(|b| stand(b).dir)),
+        go_to(move |w, id| home(w, id).and_then(|b| Some(b.pos.plus(stand(b)?.at)))),
+        look_to(move |w, id| home(w, id).and_then(stand).map(|s| s.dir)),
     ])
 }
 

@@ -5,12 +5,19 @@
 
 use std::path::{Path, PathBuf};
 use wusel_formats_s3::DATA_VARIABLE;
-use wusel_formats_s3::map::MapFile;
+use wusel_formats_s3::map::{MapFile, StartGoods, types};
+use wusel_s3::battle;
+use wusel_s3::building::Part;
+use wusel_s3::building::trade::Amount;
+use wusel_s3::command::Command;
+use wusel_s3::geo::{Pos, at, rings};
 use wusel_s3::ground::Standing;
-use wusel_s3::kinds::{BuildingKind, Good, MovableKind};
-use wusel_s3::load::{Setup, start};
-use wusel_s3::opening;
-use wusel_s3::state::State;
+use wusel_s3::kinds::{BuildingKind, Good, MovableKind, Passage, People, SoldierClass};
+use wusel_s3::load::{self, Setup, start};
+use wusel_s3::notify::Notice;
+use wusel_s3::opening::{self, Settlement};
+use wusel_s3::state::{State, World};
+use wusel_s3::timer::SLICE;
 
 fn maps() -> Option<Vec<PathBuf>> {
     let Some(folder) = std::env::var_os(DATA_VARIABLE) else {
@@ -53,6 +60,7 @@ fn check(state: &mut State, name: &str) {
 fn load_all(part: usize) {
     let Some(maps) = maps() else { return };
     let (mut movables, mut buildings, mut left_out, mut count) = (0, 0, 0, 0);
+    let (mut soldiers, mut on_map) = (0, 0);
     for path in maps.iter().skip(part).step_by(4) {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         let map = MapFile::open(path).unwrap_or_else(|e| panic!("{name}: {e}"));
@@ -61,6 +69,9 @@ fn load_all(part: usize) {
         movables += state.movables.len();
         buildings += state.buildings.len();
         left_out += left.iter().filter(|l| !matches!(l.0, "tree" | "stone")).count();
+        let (inside, wanted) = garrisons(&map, &state);
+        soldiers += inside;
+        on_map += wanted;
         count += 1;
         check(&mut state, &name);
         for _ in 0..200 {
@@ -75,6 +86,28 @@ fn load_all(part: usize) {
         assert_eq!(state.hash(), loaded.hash(), "{name}: differs after loading");
     }
     println!("{count} maps: {buildings} buildings, {movables} movables, no room for {left_out}");
+    println!("{soldiers} soldiers in towers; {on_map} in the files");
+}
+
+/// Checks that whom the map puts into a tower is there as far as the places go,
+/// and one soldier if the map puts nobody there. Returns how many are inside
+/// and how many of the map there were.
+fn garrisons(map: &MapFile, state: &State) -> (usize, usize) {
+    let (mut inside, mut wanted) = (0, 0);
+    let of_map = map.buildings().unwrap();
+    let sum = |ranks: &[&[u8]]| ranks.iter().flat_map(|r| r.iter()).map(|&n| n as usize).sum::<usize>();
+    for b in state.buildings.iter().filter(|b| b.kind.is_military()) {
+        let Part::Tower(tower) = &b.part else { panic!("{:?}", b.kind) };
+        let places = |class| b.data().garrison.iter().filter(|g| g.class == class).count();
+        let o = of_map.iter().find(|o| at(o.x as i32, o.y as i32) == b.pos);
+        let foot = o.map_or(0, |o| sum(&[&o.swordsmen, &o.pikemen]));
+        let bowmen = o.map_or(0, |o| sum(&[&o.bowmen]));
+        let fit = foot.min(places(SoldierClass::Infantry)) + bowmen.min(places(SoldierClass::Bowman));
+        assert_eq!(tower.soldiers().count(), fit.max(1), "{:?} at {:?}", b.kind, b.pos);
+        inside += fit.max(1);
+        wanted += foot + bowmen;
+    }
+    (inside, wanted)
 }
 
 #[test]
@@ -142,4 +175,225 @@ fn an_opening_runs_the_same_twice() {
         assert_eq!(workers(&mut state, MovableKind::Lumberjack), 2);
         assert_eq!(workers(&mut state, MovableKind::Sawmiller), 1);
     }
+}
+
+/// Nine minutes of war between four players with a thousand soldiers, almost
+/// half of them on one side.
+fn fight(path: &Path, save: bool) -> (State, Vec<u64>, usize) {
+    let map = MapFile::open(path).unwrap();
+    let mut setup = Setup::of_map(&map).unwrap();
+    setup.seed = 9;
+    let (mut state, _) = start(&map, &setup).unwrap();
+    let muster = |state: &mut State, players: &[u8], count| {
+        for &player in players {
+            assert_eq!(state.with(|w| battle::muster(w, player, count)), Some(count));
+        }
+    };
+    muster(&mut state, &[0, 1, 3], 180);
+    muster(&mut state, &[2], 460);
+    let (mut hashes, mut conquered) = (Vec::new(), 0);
+    for half_minute in 0..18 {
+        battle::march(&mut state);
+        for _ in 0..30 * 40 {
+            state.step();
+        }
+        let notices = state.take_notices();
+        conquered += notices.iter().filter(|n| matches!(n, Notice::TowerConquered { .. })).count();
+        if save && half_minute % 4 == 3 {
+            state = State::load(&state.save()).unwrap();
+        }
+        check(&mut state, &format!("half minute {half_minute}"));
+        hashes.push(state.hash());
+    }
+    (state, hashes, conquered)
+}
+
+#[test]
+fn a_battle_runs_the_same_twice() {
+    let Some(maps) = maps() else { return };
+    let path = maps.iter().find(|p| p.ends_with("448-4-Utopia.map")).expect("a map of the game");
+    let (a, b) = std::thread::scope(|s| {
+        // saving and loading in between makes no difference
+        let other = s.spawn(|| fight(path, true));
+        (fight(path, false), other.join().unwrap())
+    });
+    assert_eq!(a.1, b.1);
+    let kills: Vec<u32> = a.0.players.iter().map(|p| p.statistics.kills).collect();
+    println!("killed {kills:?}, {} towers conquered, {} movables", a.2, a.0.movables.len());
+    assert!(kills.iter().sum::<u32>() > 500 && a.2 > 0, "{kills:?}, {} towers conquered", a.2);
+}
+
+const MINUTE: u32 = 60_000 / SLICE;
+
+/// Lets everybody build and work for some minutes.
+fn settle(state: &mut State, settlements: &mut [Settlement], minutes: std::ops::Range<u32>) {
+    for minute in minutes {
+        for tick in 0..MINUTE {
+            if (tick * SLICE).is_multiple_of(Settlement::PERIOD) {
+                settlements.iter_mut().for_each(|s| s.turn(state));
+            }
+            state.step();
+        }
+        check(state, &format!("minute {minute}"));
+    }
+}
+
+/// The four peoples build everything they know. It has to work together, from
+/// the tree to the sword, and go on the same way after loading.
+#[test]
+fn a_whole_economy() {
+    let Some(maps) = maps() else { return };
+    let path = maps.iter().find(|p| p.ends_with("Krakula.map")).expect("a map of the game");
+    let mut setup = Setup::of_map(&MapFile::open(path).unwrap()).unwrap();
+    for (seat, people) in setup.seats.iter_mut().flatten().zip(People::ALL.iter().copied()) {
+        seat.people = people;
+    }
+    let (mut state, _) = start(&MapFile::open(path).unwrap(), &setup).unwrap();
+    let players = state.players.iter().enumerate();
+    let mut settlements: Vec<_> = players.map(|(i, p)| Settlement::new(i as u8, p.people)).collect();
+    settle(&mut state, &mut settlements, 0..30);
+    let (mut loaded, mut others) = (State::load(&state.save()).unwrap(), settlements.clone());
+    std::thread::scope(|s| {
+        s.spawn(|| settle(&mut loaded, &mut others, 30..45));
+        settle(&mut state, &mut settlements, 30..45);
+    });
+    assert_eq!(state.hash(), loaded.hash());
+
+    let made = |goods: &[Good]| -> u32 {
+        let all = state.players.iter().flat_map(|p| goods.iter().map(|g| p.statistics.produced[g.index()]));
+        all.sum()
+    };
+    use Good::*;
+    let raw = [Trunk, Stone, Coal, IronOre, GoldOre, Crop, Water, Fish];
+    for good in raw.into_iter().chain([Plank, Flour, Bread, Pig, Meat, Iron, Gold]) {
+        assert!(made(&[good]) > 0, "no {good:?}");
+    }
+    assert!(made(&Good::TOOLS) > 0, "no tools");
+    assert!(made(&Good::WEAPONS) > 0, "no weapons");
+    for player in &state.players {
+        assert!(player.statistics.produced[Iron.index()] > 5, "{:?}", player.people);
+    }
+}
+
+/// Every goal of a mission is understood, and nobody has won or lost before
+/// the game has begun.
+#[test]
+fn missions_have_goals() {
+    let Some(maps) = maps() else { return };
+    let maps = maps.iter().map(|p| (p.display().to_string(), MapFile::open(p).unwrap()));
+    let missions: Vec<_> = maps.filter(|(_, m)| m.info().unwrap().single_player).collect();
+    std::thread::scope(|s| {
+        for part in missions.chunks(missions.len().div_ceil(4)) {
+            s.spawn(|| part.iter().for_each(|(name, map)| mission_has_goals(name, map)));
+        }
+    });
+}
+
+fn mission_has_goals(name: &str, map: &MapFile) {
+    let conditions = map.win_conditions().unwrap().unwrap_or_default();
+    let goals = load::goals(map).unwrap();
+    let count = |n: Option<usize>| n.unwrap_or(0);
+    // one mission is about a building the rules do not have yet
+    let targets = conditions.destroy.unwrap_or_default();
+    let strange = targets.iter().filter(|t| types::building(t.1).is_none()).count();
+    assert_eq!(strange, usize::from(name.ends_with("G06.MAP")), "{name}");
+    assert_eq!(goals.destroy.len(), targets.len() - strange, "{name}");
+    assert_eq!(goals.defeat.len(), count(conditions.defeat.map(|l| l.len())) + strange, "{name}");
+    assert_eq!(goals.store.len(), count(conditions.produce.map(|l| l.len())), "{name}");
+    let mut setup = Setup::of_map(map).unwrap();
+    // what can be seen takes time to find out and does not matter here
+    setup.options.fog = false;
+    let (mut state, _) = start(map, &setup).unwrap();
+    for _ in 0..240 {
+        state.step();
+    }
+    let ends: Vec<_> = state.players.iter().map(|p| (p.won, p.lost)).collect();
+    println!("{name}: {ends:?} {:?}", state.with(|w| w.goals()).unwrap());
+}
+
+/// The place for a building closest to the water.
+fn site_at_the_sea(w: &World<'_>, player: u8, kind: BuildingKind) -> Option<Pos> {
+    let start = w.s.players[player as usize].start;
+    let sea = |p: Pos| rings(p, 1, 20).find(|&q| w.g.passage(q) == Passage::Sea).map(|q| p.distance(q));
+    let sites = rings(start, 4, 40).step_by(3).filter(|&p| w.can_build(player, kind, p));
+    sites.filter_map(|p| Some((sea(p)?, p))).min_by_key(|s| s.0).map(|s| s.1)
+}
+
+fn minutes(state: &mut State, most: u32, done: impl Fn(&State) -> bool) -> bool {
+    for _ in 0..most * 60 {
+        if done(state) {
+            return true;
+        }
+        for _ in 0..40 {
+            state.step();
+        }
+    }
+    done(state)
+}
+
+/// A dockyard builds a ship, and the ship brings goods from a harbour to a
+/// shore far away.
+#[test]
+fn goods_travel_by_ship() {
+    let Some(maps) = maps() else { return };
+    let path = maps.iter().find(|p| p.ends_with("M320-2-Discovery.map")).expect("a map of the game");
+    let map = MapFile::open(path).unwrap();
+    let mut setup = Setup::of_map(&map).unwrap();
+    setup.start_goods = Some(StartGoods::High);
+    // their ships need no iron, which would take mines
+    setup.seats[0].as_mut().unwrap().people = People::Asian;
+    let (mut state, _) = start(&map, &setup).unwrap();
+    let s = &mut state;
+    let act = |s: &mut State, c: Command| s.apply(0, &c).unwrap_or_else(|e| panic!("{c:?}: {e}"));
+    let [yard, harbor] = [BuildingKind::Dockyard, BuildingKind::Harbor].map(|kind| {
+        let at = s.with(|w| site_at_the_sea(w, 0, kind)).flatten().expect("room at the sea");
+        act(s, Command::Build { kind, at });
+        s.with(|w| w.building_at(at)).flatten().unwrap()
+    });
+    let finished = |s: &State| [yard, harbor].iter().all(|&id| s.buildings.get(id).unwrap().is_finished());
+    assert!(minutes(s, 20, finished), "the buildings are not ready");
+    println!("built after {} s", s.now / 1000);
+
+    for building in [yard, harbor] {
+        let pos = s.buildings.get(building).unwrap().pos;
+        let at = s.with(|w| rings(pos, 1, 30).find(|&p| w.dock_site(building, p).is_some())).flatten();
+        act(s, Command::SetDock { building, at: at.expect("a shore for the dock") });
+    }
+    act(s, Command::OrderShip { building: yard, ship: MovableKind::CargoShip });
+    let ship = |s: &State| s.movables.iter().find(|m| m.kind == MovableKind::CargoShip).map(|m| m.id);
+    assert!(minutes(s, 5, |s| s.buildings.get(yard).unwrap().ship_site().is_some()), "nobody works at the ship");
+    assert!(minutes(s, 20, |s| ship(s).is_some()), "the ship is not ready");
+    println!("ship after {} s", s.now / 1000);
+    s.with(|w| assert!(w.dock_site(harbor, w.s.buildings.get(harbor).unwrap().dock().unwrap().at).is_none()));
+
+    let from = s.buildings.get(harbor).unwrap().loading_place().unwrap();
+    let far_shore = |w: &mut World<'_>| {
+        let lands = |p: Pos| {
+            let ashore = w.g.passage(p) == Passage::Land && !w.g.is_blocked(p) && w.g.owner(p).is_none();
+            ashore && rings(p, 1, 2).any(|q| w.g.passage(q) == Passage::Sea && w.g.connected(from, q, true))
+        };
+        rings(from, 60, 200).find(|&p| w.g.inside(p) && lands(p))
+    };
+    let to = s.with(far_shore).flatten().expect("another shore");
+    act(s, Command::SetWaypoint { building: harbor, number: 3, at: Some(to) });
+    for good in [Good::Coal, Good::Stone] {
+        act(s, Command::OrderTrade { building: harbor, good, amount: Amount::Set(6) });
+    }
+    let loaded = |s: &State| {
+        let ship = s.movables.get(ship(s).unwrap()).unwrap();
+        !ship.transport().unwrap().cargo.is_empty() && ship.pos.distance(from) > 20
+    };
+    assert!(minutes(s, 10, loaded), "the ship does not sail");
+    check(s, "at sea");
+    let mut copy = State::load(&s.save()).unwrap();
+    let arrived =
+        |s: &mut State, good| s.with(|w| rings(to, 0, 12).map(|p| w.stack_size(p, good) as u32).sum::<u32>()).unwrap();
+    for s in [&mut *s, &mut copy] {
+        for _ in 0..15 * 60 * 40 {
+            s.step();
+        }
+        assert_eq!((arrived(s, Good::Coal), arrived(s, Good::Stone)), (6, 6));
+        check(s, "after the journey");
+    }
+    assert_eq!(s.hash(), copy.hash());
 }

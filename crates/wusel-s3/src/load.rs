@@ -11,17 +11,19 @@
 //! [`populate`] puts buildings, goods and settlers on whatever ground the
 //! world has.
 
-use crate::building::{Part, stock, tower};
+use crate::arena::BuildingId;
+use crate::building::{Building, Part, stock, tower};
 use crate::data;
 use crate::geo::{Pos, at, rings};
+use crate::goals::{Goals, MINUTE};
 use crate::ground::{Ground, Standing};
-use crate::kinds::{BuildingKind, Good, Landscape, MovableKind, People, Resource};
+use crate::kinds::{Arm, BuildingKind, Good, Landscape, MovableKind, People, Resource};
 use crate::land::{S3Ground, Tile};
 use crate::player::{MAX_PLAYERS, Player};
 use crate::state::{Options, State, World};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use wusel_formats_s3::map::types::{self, MapObject};
-use wusel_formats_s3::map::{MapFile, StartGoods};
+use wusel_formats_s3::map::{MapFile, StartGoods, TeamSetup};
 
 /// Who sits on a place of the map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,20 +41,64 @@ pub struct Setup {
     pub seed: u64,
     /// `None`: as the map says.
     pub start_goods: Option<StartGoods>,
+    /// Play the mission of the map, if it is one. Without it the last team
+    /// wins.
+    pub mission: bool,
 }
 
 impl Setup {
-    /// Everybody plays the people the map gives them, all against all. The
-    /// goals of missions are not part of these rules.
+    /// Everybody plays the people the map gives them. Missions have fixed
+    /// teams; on other maps all are against all, see [`Setup::set_teams`].
     pub fn of_map(map: &MapFile) -> Result<Setup, wusel_formats_s3::Error> {
         let seat = |(i, p): (usize, wusel_formats_s3::map::Player)| {
             let people = p.people.and_then(|p| People::from_name(p.name())).unwrap_or(People::Roman);
             Some(Seat { people, team: i as u8 })
         };
         let seats = map.players()?.into_iter().take(MAX_PLAYERS).enumerate().map(seat).collect();
-        let options = Options { players_lose: !map.info()?.single_player, ..Default::default() };
-        Ok(Setup { seats, options, ..Default::default() })
+        let mut setup = Setup { seats, mission: map.info()?.single_player, ..Default::default() };
+        if setup.mission
+            && let Some(teams) = map.team_setups()?.first()
+        {
+            setup.set_teams(teams);
+        }
+        Ok(setup)
     }
+
+    /// Divides the players as the map suggests; see [`MapFile::team_setups`].
+    pub fn set_teams(&mut self, teams: &TeamSetup) {
+        for (seat, place) in self.seats.iter_mut().zip(&teams.places) {
+            if let Some(seat) = seat {
+                seat.team = place.team;
+            }
+        }
+    }
+}
+
+/// What the player of a mission has to do. The missions of the first campaigns
+/// and some of the later ones do not have it in the map; then all enemies have
+/// to be defeated.
+pub fn goals(map: &MapFile) -> Result<Goals, wusel_formats_s3::Error> {
+    let conditions = map.win_conditions()?.unwrap_or_default();
+    let building = |(player, kind)| Some((player, BuildingKind::from_name(types::building(kind)?.name())?));
+    let good = |(kind, amount)| Some((Good::from_name(types::good(kind)?.name())?, amount as u32));
+    let targets = conditions.destroy.unwrap_or_default();
+    // Buildings this crate does not have (one mission wants the works for war
+    // gongs destroyed) cannot be told from destroyed ones: then their owner
+    // has to be defeated, which includes them.
+    let mut defeat = conditions.defeat.unwrap_or_default();
+    for &(player, _) in targets.iter().filter(|&&t| building(t).is_none()) {
+        if !defeat.contains(&player) {
+            defeat.push(player);
+        }
+    }
+    Ok(Goals {
+        player: 0,
+        defeat,
+        destroy: targets.into_iter().filter_map(building).collect(),
+        conquer: conditions.conquer.unwrap_or_default().iter().map(|&(x, y)| at(x.into(), y.into())).collect(),
+        survive: conditions.survive.unwrap_or_default().iter().map(|&(p, m)| (p, m as u32 * MINUTE)).collect(),
+        store: conditions.produce.unwrap_or_default().into_iter().filter_map(good).collect(),
+    })
 }
 
 /// Things of the map there was no room for, by name.
@@ -160,10 +206,40 @@ fn buildings(map: &MapFile, setup: &Setup) -> Result<Vec<(u8, BuildingKind, Pos)
     Ok(map.buildings()?.iter().filter_map(building).collect())
 }
 
+/// The soldiers the map puts into its buildings, by place.
+fn garrisons(map: &MapFile) -> Result<BTreeMap<Pos, Vec<MovableKind>>, wusel_formats_s3::Error> {
+    let soldiers = |b: &wusel_formats_s3::map::MapBuilding| {
+        let arms = [(Arm::Swordsman, b.swordsmen), (Arm::Pikeman, b.pikemen), (Arm::Bowman, b.bowmen)];
+        let ranks = arms.into_iter().flat_map(|(arm, ranks)| (0..).zip(ranks).map(move |(l, n)| (arm, l, n)));
+        ranks.flat_map(|(arm, l, n)| std::iter::repeat_n(MovableKind::soldier(arm, l), n as usize)).collect()
+    };
+    Ok(map.buildings()?.iter().map(|b| (at(b.x as i32, b.y as i32), soldiers(b))).collect())
+}
+
+/// Puts the soldiers of the map into a tower. If there are none, one swordsman
+/// holds it, as in JSettlers.
+fn man_tower(w: &mut World<'_>, id: BuildingId, soldiers: &[MovableKind], left_out: &mut LeftOut) {
+    for &kind in soldiers {
+        if tower::station(w, id, kind).is_none()
+            && let Some(at) = w.s.buildings.get(id).map(|b| b.pos)
+        {
+            left_out.push((kind.name(), at));
+        }
+    }
+    let is_empty = |b: &Building| matches!(&b.part, Part::Tower(t) if !t.is_manned());
+    if w.s.buildings.get(id).is_some_and(is_empty) {
+        tower::station(w, id, MovableKind::Swordsman1);
+    }
+}
+
 /// Puts everything that belongs to the players on the ground.
 pub fn populate(w: &mut World<'_>, map: &MapFile, setup: &Setup) -> Result<LeftOut, wusel_formats_s3::Error> {
     let mut left_out = Vec::new();
+    if setup.mission {
+        w.s.goals = Some(goals(map)?);
+    }
     let buildings = buildings(map, setup)?;
+    let garrisons = garrisons(map)?;
     let settlers: Vec<(u8, MovableKind, Pos)> = map
         .settlers()?
         .iter()
@@ -186,7 +262,9 @@ pub fn populate(w: &mut World<'_>, map: &MapFile, setup: &Setup) -> Result<LeftO
     }
     // towers first: they take the land the rest needs
     for &(player, kind, pos) in buildings.iter().filter(|b| b.1.is_military()) {
-        place_building(w, player, kind, pos, &mut left_out);
+        if let Some(id) = place_building(w, player, kind, pos, &mut left_out) {
+            man_tower(w, id, garrisons.get(&pos).map_or(&[], |g| g), &mut left_out);
+        }
     }
     let mut others: Vec<_> = buildings.iter().filter(|b| !b.1.is_military()).collect();
     others.sort_by_key(|(_, _, pos)| (pos.y, pos.x));
@@ -216,17 +294,18 @@ pub fn populate(w: &mut World<'_>, map: &MapFile, setup: &Setup) -> Result<LeftO
     Ok(left_out)
 }
 
-fn place_building(w: &mut World<'_>, player: u8, kind: BuildingKind, pos: Pos, left_out: &mut LeftOut) {
-    let Some(id) = w.add_building(player, kind, pos, true) else {
-        return left_out.push((kind.name(), pos));
-    };
-    let Some(b) = w.s.buildings.get(id) else { return };
-    if let Part::Tower(_) = b.part {
-        let door = b.door();
-        tower::take_land(w, id);
-        // part 2b sends this one inside
-        place_movable(w, player, MovableKind::Swordsman1, door);
+fn place_building(
+    w: &mut World<'_>,
+    player: u8,
+    kind: BuildingKind,
+    pos: Pos,
+    left_out: &mut LeftOut,
+) -> Option<BuildingId> {
+    let id = w.add_building(player, kind, pos, true);
+    if id.is_none() {
+        left_out.push((kind.name(), pos));
     }
+    id
 }
 
 fn place_goods(w: &mut World<'_>, p: Pos, good: Good, amount: u8) -> bool {
@@ -287,7 +366,9 @@ fn start_goods(goods: StartGoods) -> (&'static [(Good, u8)], &'static [(MovableK
 pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> LeftOut {
     let mut left_out = Vec::new();
     let start = w.s.players[player as usize].start;
-    place_building(w, player, BuildingKind::Tower, start, &mut left_out);
+    if let Some(id) = place_building(w, player, BuildingKind::Tower, start, &mut left_out) {
+        man_tower(w, id, &[], &mut left_out);
+    }
     let (goods, people) = start_goods(goods);
     let mut places = spiral().map(|o| start.plus(o));
     let mut free = |w: &World<'_>| {

@@ -11,9 +11,10 @@
 use super::Partition;
 use super::settings::STORES;
 use crate::arena::{BuildingId, Key, PartitionId};
-use crate::building::stock;
+use crate::building::{barrack, piles};
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, Priority, STACK_SIZE};
+use crate::read::Reader;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -59,11 +60,18 @@ pub struct Request {
     pub coming: u16,
     /// Goods the building took from the stack.
     pub used: u16,
-    /// Number of the stack in a stock. Such a stack asks for every good and
-    /// then stays with the first that comes.
+    /// Number of the stack in a stock, market place or harbour. Such a stack
+    /// asks for every good and then stays with the first that comes.
     pub stock: Option<u8>,
     /// The partition in whose queue it waits.
     pub(super) home: Option<PartitionId>,
+}
+
+impl Request {
+    /// Everything it asked for has come.
+    fn is_finished(&self) -> bool {
+        self.stock.is_none() && self.coming == 0 && self.missing == Some(0)
+    }
 }
 
 /// The waiting requests for one good in a partition.
@@ -104,6 +112,15 @@ impl Queues {
             });
         }
         taken
+    }
+}
+
+impl<'a> Reader<'a> {
+    /// Goods of a kind in the partition that nobody fetches yet.
+    pub fn goods_offered(self, home: PartitionId, good: Good) -> u32 {
+        let e = &self.s.economy;
+        let lists = e.partitions.get(home).into_iter().flat_map(|p| p.offers[good.index()].iter().flatten());
+        lists.filter_map(|&k| e.offers.get(k)).map(|o| (o.amount - o.promised.min(o.amount)) as u32).sum()
     }
 }
 
@@ -162,6 +179,28 @@ impl World<'_> {
         if o.amount == 0 {
             self.remove_offer(key);
         }
+    }
+
+    /// By magic a good that lies at `p` for everybody is gone. If somebody was
+    /// on the way to fetch it, they notice. False if there is none.
+    pub(crate) fn take_offered(&mut self, p: Pos, good: Good) -> bool {
+        let e = &self.s.economy;
+        let lists = e.partitions.get(self.partition_at(p)).into_iter().flat_map(|h| h.offers[good.index()].iter());
+        let is_here = |&&k: &&Key| e.offers.get(k).is_some_and(|o| o.at == p && o.amount > 0);
+        let Some(&key) = lists.flatten().find(is_here) else { return false };
+        let offer = e.offers[key];
+        if offer.amount > offer.promised {
+            self.s.economy.offers[key].amount -= 1;
+            if offer.amount == 1 {
+                self.remove_offer(key);
+            }
+        } else {
+            self.remove_offer(key);
+            for _ in 1..offer.amount {
+                self.offer(p, good, offer.priority);
+            }
+        }
+        self.take_good(p, good)
     }
 
     fn remove_offer(&mut self, key: Key) {
@@ -223,13 +262,6 @@ impl World<'_> {
         best.map(|b| b.1)
     }
 
-    /// Goods of a kind in the partition that nobody fetches yet.
-    pub fn goods_offered(&self, home: PartitionId, good: Good) -> u32 {
-        let e = &self.s.economy;
-        let lists = e.partitions.get(home).into_iter().flat_map(|p| p.offers[good.index()].iter().flatten());
-        lists.filter_map(|&k| e.offers.get(k)).map(|o| (o.amount - o.promised.min(o.amount)) as u32).sum()
-    }
-
     // --- requests ---
 
     /// Asks for goods at a place. The caller keeps the key and gives it back
@@ -238,9 +270,18 @@ impl World<'_> {
         let NewRequest { at, good, building, kind, priority, amount, stock } = request;
         let home = self.partition_at(at);
         let e = &mut self.s.economy;
-        let request =
-            Request { at, good, building, kind, priority, missing: amount, coming: 0, used: 0, stock, home: Some(home) };
-        let key = e.requests.add(request);
+        let key = e.requests.add(Request {
+            at,
+            good,
+            building,
+            kind,
+            priority,
+            missing: amount,
+            coming: 0,
+            used: 0,
+            stock,
+            home: Some(home),
+        });
         if let Some(partition) = e.partitions.get_mut(home) {
             let list = partition.requests[good.index()].list(priority, kind);
             // as in JSettlers: everything but the usual priority jumps the queue
@@ -282,7 +323,7 @@ impl World<'_> {
     /// Goods still to be sent; those on the way do not count.
     fn still_needed(&self, r: &Request) -> i32 {
         if let Some(stack) = r.stock {
-            return stock::still_needed(self, r.building, stack, r.good);
+            return piles::still_needed(self, r.building, stack, r.good);
         }
         r.missing.unwrap_or(i16::MAX as u16) as i32 - r.coming as i32
     }
@@ -305,7 +346,7 @@ impl World<'_> {
     /// What the receiver accepts.
     pub fn least_offer(&self, key: Key) -> OfferPriority {
         match self.s.economy.requests.get(key) {
-            Some(Request { stock: Some(_), .. }) => OfferPriority::Normal,
+            Some(Request { kind: BuildingKind::Stock, stock: Some(_), .. }) => OfferPriority::Normal,
             _ => OfferPriority::Low,
         }
     }
@@ -316,7 +357,7 @@ impl World<'_> {
         r.coming += 1;
         let r = *r;
         if let Some(stack) = r.stock {
-            stock::expect(self, r.building, stack, r.good);
+            piles::expect(self, r.building, stack, r.good);
         }
     }
 
@@ -325,7 +366,7 @@ impl World<'_> {
         r.coming = r.coming.saturating_sub(1);
         let r = *r;
         if let Some(stack) = r.stock {
-            stock::expect_no_more(self, r.building, stack, r.good);
+            piles::expect_no_more(self, r.building, stack, r.good);
         }
     }
 
@@ -338,7 +379,10 @@ impl World<'_> {
         }
         let r = *r;
         if let Some(stack) = r.stock {
-            stock::received(self, r.building, stack, r.good);
+            piles::received(self, r.building, stack, r.good);
+        }
+        if r.kind == BuildingKind::Barrack && r.missing.is_none() {
+            barrack::weapon_arrived(self, r.building);
         }
     }
 
@@ -375,6 +419,7 @@ impl World<'_> {
         None
     }
 
+    /// The first request in a queue that takes one more good.
     fn next_in_queue(&mut self, home: PartitionId, good: Good, list: usize, group: usize) -> Option<Key> {
         let partition = self.s.economy.partitions.get(home)?;
         let queues = &partition.requests[good.index()];
@@ -384,29 +429,34 @@ impl World<'_> {
         {
             return None;
         }
-        for _ in 0..queues.lists[list].len() {
-            let key = *self.s.economy.partitions.get(home)?.requests[good.index()].lists[list].front()?;
-            let request = self.s.economy.requests.get(key).copied();
-            let finished = request.is_none_or(|r| r.stock.is_none() && r.coming == 0 && r.missing == Some(0));
-            let takes_more = request.is_some_and(|r| self.takes_more(&r));
-            let again_and_again = request.is_some_and(|r| r.missing.is_none());
-            let e = &mut self.s.economy;
-            let queue = &mut e.partitions.get_mut(home)?.requests[good.index()].lists[list];
-            if finished {
-                queue.pop_front();
+        let e = &self.s.economy;
+        let (mut finished, mut passed, mut found) = (Vec::new(), 0, None);
+        for &key in &queues.lists[list] {
+            let Some(r) = e.requests.get(key).filter(|r| !r.is_finished()) else {
+                finished.push(key);
+                continue;
+            };
+            if self.takes_more(r) {
+                found = Some(key);
+                // who always wants more goes to the back, too
+                passed += r.missing.is_none() as usize;
+                break;
+            }
+            passed += 1;
+        }
+        let e = &mut self.s.economy;
+        let queue = &mut e.partitions.get_mut(home)?.requests[good.index()].lists[list];
+        if !finished.is_empty() {
+            queue.retain(|k| !finished.contains(k));
+            for key in finished {
                 if let Some(r) = e.requests.get_mut(key) {
                     r.home = None;
                 }
-                continue;
-            }
-            if !takes_more || again_and_again {
-                queue.rotate_left(1);
-            }
-            if takes_more {
-                return Some(key);
             }
         }
-        None
+        // those that take nothing now wait behind the others
+        queue.rotate_left(passed);
+        found
     }
 }
 

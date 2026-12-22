@@ -15,6 +15,7 @@ use super::{NOBODY, Partition};
 use crate::arena::{Key, PartitionId};
 use crate::geo::{Circle, Pos};
 use crate::kinds::{Good, Passage};
+use crate::notify::Notice;
 use crate::state::World;
 use crate::timer::{SLICE, Task};
 use serde::{Deserialize, Serialize};
@@ -105,7 +106,6 @@ impl World<'_> {
 
     /// The tower was conquered. The building must belong to the new player
     /// already, or it is destroyed like everything else of the loser here.
-    #[allow(dead_code)] // used by the towers in part 2b
     pub(crate) fn hand_over_tower(&mut self, at: Pos, player: u8) {
         let Some(tower) = self.take_down(at) else { return };
         let ground: BTreeSet<Pos> = tower.ground.iter().copied().collect();
@@ -156,7 +156,6 @@ impl World<'_> {
 
     /// A pioneer claims one place; false when a tower holds it or it is
     /// already the player's.
-    #[allow(dead_code)] // used by the pioneers in part 2a
     pub(crate) fn claim(&mut self, p: Pos, player: u8) -> bool {
         let taken = self.take_tiles(player, &[p]);
         if !taken.is_empty() {
@@ -173,7 +172,7 @@ impl World<'_> {
                 && self.owner(p) == Some(player)
                 && self.s.buildings.get(id).is_some_and(|b| b.player != player)
             {
-                self.destroy_building(id);
+                self.destroy_building(id, Some(player));
             }
         }
     }
@@ -185,6 +184,8 @@ impl World<'_> {
         let mut changed = Vec::new();
         let mut lost: BTreeMap<PartitionId, Vec<usize>> = BTreeMap::new();
         let mut land: BTreeMap<usize, Pos> = BTreeMap::new();
+        // from whom, how much, and one of the places
+        let mut losers: BTreeMap<u8, (u32, Pos)> = BTreeMap::new();
         for &p in tiles {
             let Some(p) = self.g.wrap(p) else { continue };
             let Some(t) = self.tile(p) else { continue };
@@ -201,6 +202,9 @@ impl World<'_> {
             }
             lost.entry(home).or_default().push(t);
             changed.push(p);
+            if let Some(loser) = owner.filter(|&o| o != player) {
+                losers.entry(loser).or_insert((0, p)).0 += 1;
+            }
             if walkable {
                 land.insert(t, p);
             } else {
@@ -219,6 +223,9 @@ impl World<'_> {
         }
         if !changed.is_empty() {
             self.s.border_changes = self.s.border_changes.wrapping_add(1);
+        }
+        for (loser, (tiles, at)) in losers {
+            self.notify(Notice::LandLost { player: loser, by: player, tiles, at });
         }
         changed
     }
@@ -512,7 +519,7 @@ impl World<'_> {
             if let Some(id) = self.building_at(p)
                 && self.s.buildings.get(id).is_some_and(|b| b.player != player)
             {
-                self.destroy_building(id);
+                self.destroy_building(id, Some(player));
             }
         }
     }
