@@ -9,8 +9,9 @@ use wusel_formats_s3::map::MapFile;
 use wusel_s3::ground::Standing;
 use wusel_s3::kinds::{BuildingKind, Good, MovableKind};
 use wusel_s3::load::{Setup, start};
-use wusel_s3::opening;
+use wusel_s3::notify::Notice;
 use wusel_s3::state::State;
+use wusel_s3::{battle, opening};
 
 fn maps() -> Option<Vec<PathBuf>> {
     let Some(folder) = std::env::var_os(DATA_VARIABLE) else {
@@ -142,4 +143,50 @@ fn an_opening_runs_the_same_twice() {
         assert_eq!(workers(&mut state, MovableKind::Lumberjack), 2);
         assert_eq!(workers(&mut state, MovableKind::Sawmiller), 1);
     }
+}
+
+/// Nine minutes of war between four players with a thousand soldiers, almost
+/// half of them on one side.
+fn fight(path: &Path, save: bool) -> (State, Vec<u64>, usize) {
+    let map = MapFile::open(path).unwrap();
+    let mut setup = Setup::of_map(&map).unwrap();
+    setup.seed = 9;
+    let (mut state, _) = start(&map, &setup).unwrap();
+    let muster = |state: &mut State, players: &[u8], count| {
+        for &player in players {
+            assert_eq!(state.with(|w| battle::muster(w, player, count)), Some(count));
+        }
+    };
+    muster(&mut state, &[0, 1, 3], 180);
+    muster(&mut state, &[2], 460);
+    let (mut hashes, mut conquered) = (Vec::new(), 0);
+    for half_minute in 0..18 {
+        battle::march(&mut state);
+        for _ in 0..30 * 40 {
+            state.step();
+        }
+        let notices = state.take_notices();
+        conquered += notices.iter().filter(|n| matches!(n, Notice::TowerConquered { .. })).count();
+        if save && half_minute % 4 == 3 {
+            state = State::load(&state.save()).unwrap();
+        }
+        check(&mut state, &format!("half minute {half_minute}"));
+        hashes.push(state.hash());
+    }
+    (state, hashes, conquered)
+}
+
+#[test]
+fn a_battle_runs_the_same_twice() {
+    let Some(maps) = maps() else { return };
+    let path = maps.iter().find(|p| p.ends_with("448-4-Utopia.map")).expect("a map of the game");
+    let (a, b) = std::thread::scope(|s| {
+        // saving and loading in between makes no difference
+        let other = s.spawn(|| fight(path, true));
+        (fight(path, false), other.join().unwrap())
+    });
+    assert_eq!(a.1, b.1);
+    let kills: Vec<u32> = a.0.players.iter().map(|p| p.statistics.kills).collect();
+    println!("killed {kills:?}, {} towers conquered, {} movables", a.2, a.0.movables.len());
+    assert!(kills.iter().sum::<u32>() > 500 && a.2 > 0, "{kills:?}, {} towers conquered", a.2);
 }

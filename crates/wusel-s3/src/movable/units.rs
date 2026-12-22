@@ -13,7 +13,7 @@
 
 use super::common::*;
 use super::tree::*;
-use super::{Job, Movable, mage, me, me_mut, soldier};
+use super::{Job, Movable, mage, me, me_mut, route, soldier};
 use crate::arena::MovableId;
 use crate::geo::Pos;
 use crate::kinds::MovableKind;
@@ -56,6 +56,7 @@ pub struct Unit {
     uncovered: u32,
     pub soldier: soldier::Soldier,
     pub mage: mage::Mage,
+    pub(super) follow: Option<route::Follow>,
 }
 
 pub(super) fn state<'a>(w: &'a World<'_>, id: MovableId) -> &'a Unit {
@@ -116,7 +117,7 @@ pub(super) fn carry_out_order() -> Guard {
         |w, id| state(w, id).goes_to.is_some(),
         seq(vec![
             // whoever is interrupted goes on later
-            anyway(go_to(|w, id| state(w, id).goes_to)),
+            anyway(route::go_far(|w, id| state(w, id).goes_to)),
             act(next_waypoint),
         ]),
     )

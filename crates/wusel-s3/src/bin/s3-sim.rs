@@ -3,10 +3,11 @@
 //! Runs a map of The Settlers III without a window.
 //!
 //! ```text
-//! s3-sim MAP [--ticks N] [--seed N] [--opening] [--every N]
+//! s3-sim MAP [--ticks N] [--seed N] [--opening] [--battle N] [--every N]
 //! ```
 //!
 //! A tick has 25 ms. `--opening` lets every player build the first houses,
+//! `--battle` gives everybody N soldiers who attack each other all the time,
 //! `--every` prints a line and a hash every N ticks, for comparing two runs.
 
 use std::collections::BTreeMap;
@@ -16,20 +17,25 @@ use std::time::Instant;
 use wusel_formats_s3::map::MapFile;
 use wusel_s3::kinds::Good;
 use wusel_s3::load::{Setup, start};
-use wusel_s3::opening;
+use wusel_s3::{battle, opening};
 use wusel_s3::state::State;
 use wusel_s3::timer::SLICE;
+
+/// Ticks between two orders in a battle.
+const MARCH: u32 = 1200;
 
 struct Arguments {
     map: PathBuf,
     ticks: u32,
     seed: u64,
     opening: bool,
+    battle: usize,
     every: Option<u32>,
 }
 
 fn arguments() -> Result<Arguments, String> {
-    let mut result = Arguments { map: PathBuf::new(), ticks: 2400, seed: 1, opening: false, every: None };
+    let mut result =
+        Arguments { map: PathBuf::new(), ticks: 2400, seed: 1, opening: false, battle: 0, every: None };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut number = || -> Result<u64, String> {
@@ -41,12 +47,13 @@ fn arguments() -> Result<Arguments, String> {
             "--seed" => result.seed = number()?,
             "--every" => result.every = Some(number()?.clamp(1, u32::MAX as u64) as u32),
             "--opening" => result.opening = true,
+            "--battle" => result.battle = number()?.min(10_000) as usize,
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
             _ => result.map = arg.into(),
         }
     }
     if result.map.as_os_str().is_empty() {
-        return Err("usage: s3-sim MAP [--ticks N] [--seed N] [--opening] [--every N]".into());
+        return Err("usage: s3-sim MAP [--ticks N] [--seed N] [--opening] [--battle N] [--every N]".into());
     }
     Ok(result)
 }
@@ -72,14 +79,25 @@ fn run(args: Arguments) -> Result<(), String> {
             println!("player {player} builds {} of {}", places.iter().flatten().count(), places.len());
         }
     }
+    if args.battle > 0 {
+        for player in 0..state.players.len() as u8 {
+            let count = state.with(|w| battle::muster(w, player, args.battle)).unwrap_or(0);
+            println!("player {player} has {count} soldiers more");
+        }
+    }
     let before = Instant::now();
     let mut slowest = (0, before.elapsed());
     for tick in 1..=args.ticks {
         let begin = Instant::now();
+        if args.battle > 0 && tick % MARCH == 1 {
+            battle::march(&mut state);
+        }
         state.step();
         slowest = slowest.max((begin.elapsed().as_micros() as u64, before.elapsed()));
         if args.every.is_some_and(|n| tick % n == 0) {
-            println!("{tick:>7} {:016x} {} movables", state.quick_hash(), state.movables.len());
+            let soldiers = |p| state.movables.iter().filter(|m| m.player == p && m.kind.is_soldier()).count();
+            let soldiers: Vec<usize> = (0..state.players.len() as u8).map(soldiers).collect();
+            println!("{tick:>7} {:016x} {} movables, soldiers {soldiers:?}", state.quick_hash(), state.movables.len());
         }
     }
     let time = before.elapsed().as_secs_f64();
@@ -108,6 +126,7 @@ fn summary(state: &mut State) {
             .filter(|(_, n)| **n > 0)
             .map(|(g, n)| format!("{n} {}", g.name()))
             .collect();
+        println!("  {} enemies killed{}", p.statistics.kills, if p.lost { ", has lost" } else { "" });
         println!("  made: {}", if made.is_empty() { "nothing".into() } else { made.join(", ") });
     }
 }

@@ -15,7 +15,8 @@
 //! * [`bearer`], [`digger`], [`bricklayer`]: the people of the partition
 //! * [`worker`]: what all workers of buildings have in common, [`trades`]: the
 //!   work itself
-//! * [`units`]: soldiers and specialists; [`soldier`], [`mage`]
+//! * [`units`]: soldiers and specialists; [`soldier`], [`mage`]; [`route`]: how
+//!   they find long ways
 //! * [`transport`]: donkeys and ships
 
 pub mod bearer;
@@ -23,6 +24,7 @@ pub mod bricklayer;
 pub mod common;
 pub mod digger;
 pub mod mage;
+pub mod route;
 pub mod soldier;
 pub mod trades;
 pub mod transport;

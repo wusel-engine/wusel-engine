@@ -178,6 +178,7 @@
 //! | heights and resources of maps ([`load`]) | factor | multiplied first, then divided |
 
 pub mod arena;
+pub mod battle;
 pub mod building;
 pub mod command;
 pub mod data;

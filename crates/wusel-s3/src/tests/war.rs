@@ -485,6 +485,38 @@ fn saving_in_a_battle_changes_nothing() {
     assert!(kills > 10, "{kills}");
 }
 
+#[test]
+fn an_army_finds_its_way_together() {
+    // a wall of snow with a gap in the south
+    let mut s = meadow(|p| {
+        let landscape = match (p.x, p.y) {
+            (80, ..130) => Landscape::Snow,
+            (79 | 81, ..131) => Landscape::SnowBorder,
+            _ => Landscape::Mountain,
+        };
+        Tile { landscape, ..Default::default() }
+    });
+    let ids = s.with(|w| people(w, 0, Swordsman1, 100, at(20, 40))).unwrap();
+    let to = at(140, 40);
+    s.apply(0, &Command::Move { movables: ids.clone(), to }).unwrap();
+    run(&mut s, 5);
+    assert_eq!(s.war.routes.len(), 1);
+    let there = |s: &State| ids.iter().all(|&id| s.movables.get(id).unwrap().pos.distance(to) <= 20);
+    let mut copy = State::load(&s.save()).unwrap();
+    run(&mut s, 60);
+    run(&mut copy, 60);
+    assert_eq!(copy.hash(), s.hash());
+    // about 230 steps of a third of a second
+    assert!(run_until(&mut s, 50, there));
+    check(&mut s);
+    // where there is no way, nobody looks for long
+    s.with(|w| (0..160).for_each(|y| w.g.set_blocked(at(100, y), true, true)));
+    let alone = vec![ids[0]];
+    s.apply(0, &Command::Move { movables: alone, to: at(20, 20) }).unwrap();
+    run(&mut s, 5);
+    assert!(there(&s));
+}
+
 // --- for the random games ---
 
 /// What a war brought so far.

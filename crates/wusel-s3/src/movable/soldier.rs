@@ -8,6 +8,7 @@
 //! the service in towers.
 
 use super::common::*;
+use super::route::go_far;
 use super::tree::*;
 use super::units::{self, Mode, state, state_mut};
 use super::{Job, me, me_mut};
@@ -133,7 +134,7 @@ fn walk_by_force() -> Guard {
     guard(
         |w, id| soldier(w, id).forced.is_some(),
         seq(vec![
-            anyway(go_to(|w, id| soldier(w, id).forced)),
+            anyway(go_far(|w, id| soldier(w, id).forced)),
             act(|w, id| {
                 soldier_mut(w, id).forced = None;
                 units::next_waypoint(w, id);
@@ -146,7 +147,7 @@ fn patrol() -> Guard {
     guard(
         |w, id| soldier(w, id).patrol.is_some(),
         seq(vec![
-            anyway(go_to(|w, id| soldier(w, id).patrol.map(|(from, to, there)| if there { to } else { from }))),
+            anyway(go_far(|w, id| soldier(w, id).patrol.map(|(from, to, there)| if there { to } else { from }))),
             act(|w, id| {
                 if let Some((_, _, there)) = &mut soldier_mut(w, id).patrol {
                     *there = !*there;

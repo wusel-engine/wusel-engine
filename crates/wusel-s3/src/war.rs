@@ -18,6 +18,7 @@ use crate::building::tower;
 use crate::geo::{Circle, Dir, Pos, rings};
 use crate::kinds::{Arm, Good, HEALTH_UNIT, MovableKind, People};
 use crate::magic::Influence;
+use crate::movable::route::Route;
 use crate::movable::{Job, Movable, soldier, units};
 use crate::notify::Notice;
 use crate::objects::Effect;
@@ -86,6 +87,8 @@ pub struct War {
     pub(crate) lookouts: Vec<(Pos, MovableId)>,
     /// The team that is left.
     pub winner: Option<u8>,
+    /// Long ways of armies.
+    pub(crate) routes: Slots<Route>,
 }
 
 /// Where to look for enemies.
