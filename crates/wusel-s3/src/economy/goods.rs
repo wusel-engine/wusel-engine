@@ -11,7 +11,7 @@
 use super::Partition;
 use super::settings::STORES;
 use crate::arena::{BuildingId, Key, PartitionId};
-use crate::building::stock;
+use crate::building::piles;
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, Priority, STACK_SIZE};
 use crate::state::World;
@@ -59,8 +59,8 @@ pub struct Request {
     pub coming: u16,
     /// Goods the building took from the stack.
     pub used: u16,
-    /// Number of the stack in a stock. Such a stack asks for every good and
-    /// then stays with the first that comes.
+    /// Number of the stack in a stock, market place or harbour. Such a stack
+    /// asks for every good and then stays with the first that comes.
     pub stock: Option<u8>,
     /// The partition in whose queue it waits.
     pub(super) home: Option<PartitionId>,
@@ -282,7 +282,7 @@ impl World<'_> {
     /// Goods still to be sent; those on the way do not count.
     fn still_needed(&self, r: &Request) -> i32 {
         if let Some(stack) = r.stock {
-            return stock::still_needed(self, r.building, stack, r.good);
+            return piles::still_needed(self, r.building, stack, r.good);
         }
         r.missing.unwrap_or(i16::MAX as u16) as i32 - r.coming as i32
     }
@@ -305,7 +305,7 @@ impl World<'_> {
     /// What the receiver accepts.
     pub fn least_offer(&self, key: Key) -> OfferPriority {
         match self.s.economy.requests.get(key) {
-            Some(Request { stock: Some(_), .. }) => OfferPriority::Normal,
+            Some(Request { kind: BuildingKind::Stock, stock: Some(_), .. }) => OfferPriority::Normal,
             _ => OfferPriority::Low,
         }
     }
@@ -316,7 +316,7 @@ impl World<'_> {
         r.coming += 1;
         let r = *r;
         if let Some(stack) = r.stock {
-            stock::expect(self, r.building, stack, r.good);
+            piles::expect(self, r.building, stack, r.good);
         }
     }
 
@@ -325,7 +325,7 @@ impl World<'_> {
         r.coming = r.coming.saturating_sub(1);
         let r = *r;
         if let Some(stack) = r.stock {
-            stock::expect_no_more(self, r.building, stack, r.good);
+            piles::expect_no_more(self, r.building, stack, r.good);
         }
     }
 
@@ -338,7 +338,7 @@ impl World<'_> {
         }
         let r = *r;
         if let Some(stack) = r.stock {
-            stock::received(self, r.building, stack, r.good);
+            piles::received(self, r.building, stack, r.good);
         }
     }
 

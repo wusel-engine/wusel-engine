@@ -8,11 +8,12 @@
 //! is checked before anything is changed.
 
 use crate::arena::{BuildingId, MovableId};
-use crate::building::{Building, stock};
+use crate::building::trade::Amount;
+use crate::building::{Building, dock, dockyard, stock, trade};
 use crate::economy::Partition;
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, MovableKind, Priority};
-use crate::movable::units;
+use crate::movable::{ferry, transport, units};
 use crate::search::Goal;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
@@ -50,6 +51,20 @@ pub enum Command {
     /// Least carriers, or most diggers or bricklayers, in percent of all
     /// workers or as a number.
     SetProfessionLimit { at: Pos, kind: MovableKind, relative: bool, target: i32 },
+    /// Puts the dock of a harbour or dockyard on the shore near `at`, which
+    /// must be water.
+    SetDock { building: BuildingId, at: Pos },
+    /// A dockyard with a dock builds a ferry or trade ship.
+    OrderShip { building: BuildingId, ship: MovableKind },
+    /// Goods a market place or harbour sends to its destination.
+    OrderTrade { building: BuildingId, good: Good, amount: Amount },
+    /// Where they go: waypoint 0 to 2, or 3 for the destination. `None`
+    /// removes it. A new destination clears the waypoints.
+    SetWaypoint { building: BuildingId, number: u8, at: Option<Pos> },
+    /// Units go on board of a ferry.
+    Board { movables: Vec<MovableId>, ferry: MovableId },
+    /// Ferries put everybody on land where they are.
+    Unload { ferries: Vec<MovableId> },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
@@ -70,6 +85,8 @@ pub enum CommandError {
     NotYourLand,
     #[error("this cannot be set")]
     BadValue,
+    #[error("there is no room left")]
+    NoRoom,
 }
 
 use CommandError as E;
@@ -108,14 +125,20 @@ impl World<'_> {
                 if !self.g.inside(*to) {
                     return Err(E::BadPlace);
                 }
-                let units = self.own_units(player, movables)?;
-                self.send_units(&units, *to);
+                let units = self.units_to_send(player, movables)?;
+                let is_ship = |id: &MovableId| self.s.movables.get(*id).is_some_and(|m| m.kind.is_ship());
+                let (ships, people): (Vec<_>, Vec<_>) = units.into_iter().partition(is_ship);
+                ferry::expect_no_more(self, &people);
+                self.send_units(&people, *to);
+                self.send_units(&ships, *to);
                 Ok(())
             }
             Command::Halt { movables } => {
-                for id in self.own_units(player, movables)? {
+                let units = self.units_to_send(player, movables)?;
+                ferry::expect_no_more(self, &units);
+                for id in units {
                     if let Some(at) = self.s.movables.get(id).map(|m| m.pos) {
-                        units::send(self, id, at);
+                        self.send(id, at);
                     }
                 }
                 Ok(())
@@ -161,6 +184,30 @@ impl World<'_> {
                 let professions = &mut self.own_partition(player, at)?.settings.professions;
                 ok(professions.set_relative(kind, relative) && professions.set(kind, target, false))
             }
+            &Command::SetDock { building, at } => {
+                self.own_building(player, building)?;
+                dock::place(self, building, at)
+            }
+            &Command::OrderShip { building, ship } => {
+                self.own_building(player, building)?;
+                dockyard::order(self, building, ship)
+            }
+            &Command::OrderTrade { building, good, amount } => {
+                self.own_building(player, building)?;
+                trade::order(self, building, good, amount)
+            }
+            &Command::SetWaypoint { building, number, at } => {
+                self.own_building(player, building)?;
+                trade::set_waypoint(self, building, number as usize, at)
+            }
+            Command::Board { movables, ferry } => {
+                let units = self.own_units(player, movables)?;
+                self.board(player, &units, *ferry)
+            }
+            Command::Unload { ferries } => {
+                let landed: usize = self.own_units(player, ferries)?.into_iter().map(|id| self.unload(id)).sum();
+                if landed == 0 { Err(E::BadPlace) } else { Ok(()) }
+            }
         }
     }
 
@@ -186,8 +233,26 @@ impl World<'_> {
         if units.is_empty() { Err(E::NoMovable) } else { Ok(units) }
     }
 
+    /// The same without those who do not go where the player wants.
+    fn units_to_send(&self, player: u8, movables: &[MovableId]) -> Result<Vec<MovableId>, CommandError> {
+        let mut units = self.own_units(player, movables)?;
+        units.retain(|&id| {
+            self.s.movables.get(id).is_some_and(|m| m.transport().is_none() || transport::can_be_sent(m))
+        });
+        if units.is_empty() { Err(E::NoMovable) } else { Ok(units) }
+    }
+
+    fn send(&mut self, id: MovableId, to: Pos) {
+        if self.s.movables.get(id).is_some_and(|m| m.kind.is_ship()) {
+            transport::send(self, id, to);
+        } else {
+            units::send(self, id, to);
+        }
+    }
+
     /// Everyone gets a place of their own, on every other tile around `to`.
-    fn send_units(&mut self, units: &[MovableId], to: Pos) {
+    /// Ships and people do not go together: they need other places.
+    pub(crate) fn send_units(&mut self, units: &[MovableId], to: Pos) {
         const FARTHEST: i32 = 100;
         let places = (0..FARTHEST).flat_map(|r| crate::geo::rings(to, r, r));
         let mut places = places.filter(|p| (p.x - to.x) % 2 == 0 && (p.y - to.y) % 2 == 0);
@@ -198,7 +263,7 @@ impl World<'_> {
                 !who.is_blocked(&*self.g, p) && self.g.connected(who.pos, p, who.ship)
             });
             let Some(place) = place else { return };
-            units::send(self, id, place);
+            self.send(id, place);
         }
     }
 
@@ -226,7 +291,7 @@ impl World<'_> {
             .s
             .movables
             .iter()
-            .filter(|m| m.player == player && m.kind == from)
+            .filter(|m| m.player == player && m.kind == from && m.aboard.is_none())
             .filter(|m| from != Bearer || self.partition_at(m.pos) == home)
             .map(|m| (m.pos.square(at), m.id))
             .collect();

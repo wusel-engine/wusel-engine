@@ -6,18 +6,13 @@
 
 //! What belongs to a player and to no partition.
 
-use crate::building::Building;
 use crate::geo::Pos;
 use crate::kinds::{BuildingKind, Good, People};
-use crate::notify::Notice;
 use crate::state::World;
-use crate::timer::Task;
 use serde::{Deserialize, Serialize};
 
 /// Most players of a match.
 pub const MAX_PLAYERS: usize = 20;
-/// Time between two looks who has lost.
-const PERIOD: u32 = 5000;
 
 /// Everybody in the match has an entry, so that numbers mean the same in all
 /// games of the match.
@@ -29,6 +24,11 @@ pub struct Player {
     /// and for places nobody took.
     pub playing: bool,
     pub lost: bool,
+    /// Had a tower at some time.
+    pub settled: bool,
+    pub won: bool,
+    /// The fog is gone, because the game is over for this player's team.
+    pub sees_all: bool,
     /// Where the player began.
     pub start: Pos,
     pub(crate) beds: Beds,
@@ -42,6 +42,9 @@ impl Player {
             team,
             playing: true,
             lost: false,
+            settled: false,
+            won: false,
+            sees_all: false,
             start: Pos::default(),
             beds: Beds::default(),
             statistics: Statistics::default(),
@@ -115,22 +118,6 @@ impl World<'_> {
     pub fn same_team(&self, a: u8, b: u8) -> bool {
         let team = |p: u8| self.s.players.get(p as usize).map(|p| p.team);
         a == b || (team(a).is_some() && team(a) == team(b))
-    }
-
-    /// Whoever has no finished tower or castle left has lost.
-    pub(crate) fn players_turn(&mut self) {
-        for i in 0..self.s.players.len() {
-            let player = &self.s.players[i];
-            if !player.playing || player.lost {
-                continue;
-            }
-            let is_tower = |b: &Building| b.player as usize == i && b.kind.is_military() && b.is_finished();
-            if !self.s.buildings.iter().any(is_tower) {
-                self.s.players[i].lost = true;
-                self.notify(Notice::PlayerLost { player: i as u8 });
-            }
-        }
-        self.s.timer.add(Task::Players, PERIOD);
     }
 
     /// Finished buildings of a kind.

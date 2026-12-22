@@ -10,8 +10,8 @@
 //! JSettlers has them as behaviour trees in its code, too.
 //!
 //! Part 2a adds the trees of the smiths, melters, miners, bakers, donkey and
-//! pig farmers, healers and alchemists, part 2c the one of the dockworkers.
-//! Until then they sit in their buildings.
+//! pig farmers, healers and alchemists. Until then they sit in their buildings.
+//! The dockworkers are in [`super::dockworker`].
 
 use super::common::*;
 use super::tree::*;
@@ -45,6 +45,7 @@ pub(super) fn tree(kind: MovableKind) -> Node {
         K::Brewer => brewer(),
         K::Distiller => distiller(),
         K::MeadBrewer => mead_brewer(),
+        K::Dockworker => super::dockworker::work(),
         _ => sleep(1000),
     };
     super::worker::tree(work)

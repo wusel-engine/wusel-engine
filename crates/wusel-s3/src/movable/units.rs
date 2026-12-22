@@ -79,6 +79,14 @@ pub(crate) fn send(w: &mut World<'_>, id: MovableId, to: Pos) {
     }
 }
 
+/// Whether a unit is on the way to where it was sent. False if it is gone.
+pub(super) fn has_order(w: &World<'_>, id: MovableId) -> bool {
+    match w.s.movables.get(id).map(|m| &m.job) {
+        Some(Job::Unit(unit)) => unit.order.is_some() || unit.goes_to.is_some(),
+        _ => false,
+    }
+}
+
 pub(super) fn leave(_w: &mut World<'_>, _id: MovableId) {}
 
 /// Called with every step of somebody who can be attacked, and with

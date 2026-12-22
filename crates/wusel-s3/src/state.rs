@@ -17,6 +17,7 @@ use crate::data;
 use crate::economy::Economy;
 use crate::fog::Fog;
 use crate::geo::Pos;
+use crate::goals::{self, Goals};
 use crate::ground::Ground;
 use crate::kinds::MovableKind;
 use crate::land::S3Ground;
@@ -37,14 +38,17 @@ pub const MAX_SIZE: i32 = 2048;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Options {
     pub fog: bool,
-    /// Players without a finished tower or castle lose. Missions have goals of
-    /// their own instead.
+    /// Players without a finished tower or castle lose.
     pub players_lose: bool,
+    /// The last team that is left wins. Off when players of other games are in
+    /// the match: then the match has to decide. Missions have [`Goals`]
+    /// instead.
+    pub last_team_wins: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true }
+        Options { fog: true, players_lose: true, last_team_wins: true }
     }
 }
 
@@ -58,6 +62,8 @@ pub struct State {
     pub(crate) rng: Rng,
     pub(crate) timer: Timer,
     pub players: Vec<Player>,
+    /// What has to be done in a mission; `None` in ordinary games.
+    pub goals: Option<Goals>,
     pub movables: Arena<Movable>,
     pub buildings: Arena<Building>,
     pub objects: Objects,
@@ -124,6 +130,7 @@ impl State {
             rng: Rng::new(seed),
             timer,
             players,
+            goals: None,
             movables: Arena::default(),
             buildings: Arena::default(),
             objects: Objects::new(tiles),
@@ -237,6 +244,9 @@ impl State {
         }
         if self.players.len() > MAX_PLAYERS || !self.economy.is_sound(tiles, self.players.len()) {
             return Err("economy");
+        }
+        if self.goals.as_ref().is_some_and(|g| !goals::are_sound(g, self.players.len())) {
+            return Err("goals");
         }
         if self.objects.things.tiles() != tiles {
             return Err("objects");
@@ -356,8 +366,7 @@ impl World<'_> {
                 Task::Professions => self.professions_turn(),
                 Task::Objects => self.objects_turn(),
                 Task::Fog => self.fog_turn(),
-                Task::Players if self.s.options.players_lose => self.players_turn(),
-                Task::Players => {}
+                Task::Players => self.players_turn(),
             }
         }
     }

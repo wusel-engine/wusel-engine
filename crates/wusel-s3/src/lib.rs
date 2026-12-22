@@ -50,7 +50,8 @@
 //! | [`building`] | sites and buildings, a module for each special kind |
 //! | [`movable`] | settlers and their behaviour trees |
 //! | [`search`], [`path`] | looking for places and ways |
-//! | [`player`], [`fog`] | players, beds, statistics, who has lost; what they see |
+//! | [`player`], [`fog`] | players, beds, statistics; what they see |
+//! | [`goals`] | missions, who wins and who loses |
 //! | [`kinds`], [`data`] | names and fixed numbers; the buildings of the four peoples, from `data/*.txt` |
 //! | [`load`], [`opening`] | games on original maps; a scripted beginning |
 //!
@@ -58,7 +59,19 @@
 //! `comes_from()`, `target()`, `dir`, `action`, `progress()`, `carries`,
 //! `health`, `visible`), [`building::Building`] (`phase`, `progress()`,
 //! `busy`, `is_occupied()`), [`objects::Objects`], [`land::S3Ground`] and
-//! [`fog`].
+//! [`fog`]. For trade and ships:
+//!
+//! * `Movable::transport()`: cargo and passengers of donkeys, cargo ships and
+//!   ferries, and where they go. A movable whose `aboard` is set stands in no
+//!   place and is not drawn.
+//! * `Building::trade()`: orders and waypoints of a market place or harbour;
+//!   [`building::trade::goods_here`] is what lies there.
+//! * `Building::dock()` with the tiles of its pier, and `ship_site()`: the ship
+//!   a dockyard builds, with its place, direction and progress.
+//! * `World::dock_site` shows where a dock would be before the player clicks;
+//!   `World::ferry_near` finds the ferry soldiers would board.
+//! * `World::goals()`: what is left to do in a mission, with numbers; empty in
+//!   ordinary games. `World::is_over()`, `Player::won`, `Player::lost`.
 //!
 //! # What is missing, and where it goes
 //!
@@ -86,17 +99,13 @@
 //! inside calls `tower::take_land`, conquerors change `Building::player` and
 //! then call `World::hand_over_tower`. [`building::barrack`] calls
 //! `World::call_soldier` for each weapon; the carrier's way to become a
-//! soldier is complete and ends in `barrack::take_weapon`.
+//! soldier is complete and ends in `barrack::take_weapon`. Whom to attack says
+//! `Movable::is_attackable()`: donkeys only while they are loaded, and a hit
+//! does not wound them but calls [`movable::cargo::rob`]. Ships cannot be
+//! attacked. Movables with `aboard` stand in no place: do not look for them
+//! at `pos`. A dying ferry takes its passengers along (`World::kill`).
 //! [`building::temple`] makes mana, which belongs into [`player::Player`].
 //! New commands: soldiers of a tower, upgrades, spells.
-//!
-//! **Part 2c, trade and ships.** [`movable::transport`] gets the trees of
-//! donkeys and ships (`Transport` holds the cargo), [`building::market`] and
-//! [`building::harbor`] their stacks (`World::open_stacks`; requests with a
-//! `stock` number take whatever is ordered, as in [`building::stock`]). Ships
-//! find their way with `Walker::ship`. A dock changes `Ground::set_passage`.
-//! The dockworker's tree goes into [`movable::trades`]. New commands: dock,
-//! order a ship, unload, trade, waypoints.
 //!
 //! **A computer player** stands outside: it reads the state, uses
 //! `World::site_effort` and [`search`], and gives [`command::Command`]s like
@@ -117,7 +126,9 @@
 //! | bees | the beekeeper starts at once and comes as often as there is honey | 8 minutes until the first honey, and a pause between harvests |
 //! | bees | a hive only needs a free place | not too close to another hive |
 //! | soldiers in towers on maps | one swordsman for each tower | the map gives swordsmen, bowmen and pikemen |
-//! | missions | the goals of the maps are not known; nobody loses | goals of their own |
+//! | missions | goals that only the text of a mission names (a strength of the soldiers, mana, some buildings of the own) are not in the map; all enemies have to be defeated instead | goals of their own |
+//! | missions | one mission wants the works for war gongs destroyed, which are no building here; their owner has to be defeated | only the works |
+//! | goods that a mission wants stored | goods that lie on the own land for everybody to fetch | not known exactly |
 //!
 //! JSettlers notes that it is not sure of these, and neither are we: a request
 //! whose priority changes goes to the front of the queue (perhaps it should be
@@ -148,6 +159,26 @@
 //!   there is no work only if it can neither sow nor harvest.
 //! * Buildings of a map are placed before goods and trees, so fewer of them
 //!   find no room.
+//! * Ships cost and carry what the manual of the original says for each people
+//!   ([`building::dockyard::ship_cost`], [`building::trade::ship_load`],
+//!   [`movable::ferry::seats`]); there everybody has the numbers of the Romans.
+//! * Free cargo ships can be sent like soldiers, as in the original.
+//! * Soldiers board only ferries of their own player, and a ferry keeps their
+//!   seats while they walk to it.
+//! * A dock that is moved, torn down or stands on lost land gives its tiles
+//!   back to the sea, and whoever stands on it swims ashore. A dock is lost
+//!   when its shore goes to another player ([`notify::Notice::DockLost`]).
+//! * Ships do not sail through docks, and those with nothing to do leave the
+//!   places where others load or a new ship is built.
+//! * Market places and harbours look twice a second whether somebody is needed.
+//!   At most 9999 of a good can be ordered, or no end of them.
+//! * A donkey can be robbed on every journey; there only once in its life.
+//! * The first destination of a route may be set with any waypoint.
+//! * A carrier who already stands at the goods takes them. There this fails,
+//!   and a crowd around the place can wait for ever.
+//! * A mission with goods to store ends when they are there; JSettlers leaves
+//!   that open. Whoever begins without a tower has not lost before all their
+//!   people are gone. The last team wins only if there were several.
 //! * The fog has three levels instead of a hundred.
 //! * All goods, settlers and buildings have turns in one fixed order; there are
 //!   no threads for borders and fog.
@@ -184,6 +215,7 @@ pub mod data;
 pub mod economy;
 pub mod fog;
 pub mod geo;
+pub mod goals;
 pub mod ground;
 pub mod kinds;
 pub mod land;

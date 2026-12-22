@@ -14,6 +14,7 @@
 use crate::building::{Part, stock, tower};
 use crate::data;
 use crate::geo::{Pos, at, rings};
+use crate::goals::{Goals, MINUTE};
 use crate::ground::{Ground, Standing};
 use crate::kinds::{BuildingKind, Good, Landscape, MovableKind, People, Resource};
 use crate::land::{S3Ground, Tile};
@@ -21,7 +22,7 @@ use crate::player::{MAX_PLAYERS, Player};
 use crate::state::{Options, State, World};
 use std::collections::BTreeSet;
 use wusel_formats_s3::map::types::{self, MapObject};
-use wusel_formats_s3::map::{MapFile, StartGoods};
+use wusel_formats_s3::map::{MapFile, StartGoods, TeamSetup};
 
 /// Who sits on a place of the map.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,20 +40,64 @@ pub struct Setup {
     pub seed: u64,
     /// `None`: as the map says.
     pub start_goods: Option<StartGoods>,
+    /// Play the mission of the map, if it is one. Without it the last team
+    /// wins.
+    pub mission: bool,
 }
 
 impl Setup {
-    /// Everybody plays the people the map gives them, all against all. The
-    /// goals of missions are not part of these rules.
+    /// Everybody plays the people the map gives them. Missions have fixed
+    /// teams; on other maps all are against all, see [`Setup::set_teams`].
     pub fn of_map(map: &MapFile) -> Result<Setup, wusel_formats_s3::Error> {
         let seat = |(i, p): (usize, wusel_formats_s3::map::Player)| {
             let people = p.people.and_then(|p| People::from_name(p.name())).unwrap_or(People::Roman);
             Some(Seat { people, team: i as u8 })
         };
         let seats = map.players()?.into_iter().take(MAX_PLAYERS).enumerate().map(seat).collect();
-        let options = Options { players_lose: !map.info()?.single_player, ..Default::default() };
-        Ok(Setup { seats, options, ..Default::default() })
+        let mut setup = Setup { seats, mission: map.info()?.single_player, ..Default::default() };
+        if setup.mission
+            && let Some(teams) = map.team_setups()?.first()
+        {
+            setup.set_teams(teams);
+        }
+        Ok(setup)
     }
+
+    /// Divides the players as the map suggests; see [`MapFile::team_setups`].
+    pub fn set_teams(&mut self, teams: &TeamSetup) {
+        for (seat, place) in self.seats.iter_mut().zip(&teams.places) {
+            if let Some(seat) = seat {
+                seat.team = place.team;
+            }
+        }
+    }
+}
+
+/// What the player of a mission has to do. The missions of the first campaigns
+/// and some of the later ones do not have it in the map; then all enemies have
+/// to be defeated.
+pub fn goals(map: &MapFile) -> Result<Goals, wusel_formats_s3::Error> {
+    let conditions = map.win_conditions()?.unwrap_or_default();
+    let building = |(player, kind)| Some((player, BuildingKind::from_name(types::building(kind)?.name())?));
+    let good = |(kind, amount)| Some((Good::from_name(types::good(kind)?.name())?, amount as u32));
+    let targets = conditions.destroy.unwrap_or_default();
+    // Buildings this crate does not have (one mission wants the works for war
+    // gongs destroyed) cannot be told from destroyed ones: then their owner
+    // has to be defeated, which includes them.
+    let mut defeat = conditions.defeat.unwrap_or_default();
+    for &(player, _) in targets.iter().filter(|&&t| building(t).is_none()) {
+        if !defeat.contains(&player) {
+            defeat.push(player);
+        }
+    }
+    Ok(Goals {
+        player: 0,
+        defeat,
+        destroy: targets.into_iter().filter_map(building).collect(),
+        conquer: conditions.conquer.unwrap_or_default().iter().map(|&(x, y)| at(x.into(), y.into())).collect(),
+        survive: conditions.survive.unwrap_or_default().iter().map(|&(p, m)| (p, m as u32 * MINUTE)).collect(),
+        store: conditions.produce.unwrap_or_default().into_iter().filter_map(good).collect(),
+    })
 }
 
 /// Things of the map there was no room for, by name.
@@ -163,6 +208,9 @@ fn buildings(map: &MapFile, setup: &Setup) -> Result<Vec<(u8, BuildingKind, Pos)
 /// Puts everything that belongs to the players on the ground.
 pub fn populate(w: &mut World<'_>, map: &MapFile, setup: &Setup) -> Result<LeftOut, wusel_formats_s3::Error> {
     let mut left_out = Vec::new();
+    if setup.mission {
+        w.s.goals = Some(goals(map)?);
+    }
     let buildings = buildings(map, setup)?;
     let settlers: Vec<(u8, MovableKind, Pos)> = map
         .settlers()?

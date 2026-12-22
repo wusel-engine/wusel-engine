@@ -17,8 +17,9 @@
 //! | [`tower`] | towers and castles | holds land; the garrison comes with part 2b |
 //! | [`barrack`] | barracks | part 2b |
 //! | [`temple`] | temples | part 2b |
-//! | [`market`] | market places | part 2c |
-//! | [`harbor`] | harbours, dockyards | part 2c |
+//! | [`market`], [`trade`] | market places | complete |
+//! | [`harbor`], [`trade`], [`dock`] | harbours | complete |
+//! | [`dockyard`], [`dock`] | dockyards | complete |
 //!
 //! Buildings in which one worker does all the work need nothing of their own:
 //! see [`crate::movable::trades`].
@@ -27,13 +28,17 @@
 //! has come) and `removed`.
 
 pub mod barrack;
+pub mod dock;
+pub mod dockyard;
 pub mod harbor;
 pub mod market;
 pub mod mine;
+pub mod piles;
 pub mod residence;
 pub mod stock;
 pub mod temple;
 pub mod tower;
+pub mod trade;
 
 use crate::arena::{BuildingId, Key, MovableId};
 use crate::data::{self, BuildingData};
@@ -80,7 +85,7 @@ pub enum Part {
     Temple(temple::Temple),
     Market(market::Market),
     Harbor(harbor::Harbor),
-    Dockyard(harbor::Dockyard),
+    Dockyard(dockyard::Dockyard),
 }
 
 impl Part {
@@ -171,7 +176,7 @@ impl Building {
 
     /// The priorities the player can choose.
     pub fn priorities(&self) -> &'static [Priority] {
-        if !self.is_finished() {
+        if !self.is_finished() || self.part.trade().is_some() {
             &[Priority::Low, Priority::High, Priority::Stopped]
         } else if self.data().worker.is_none() {
             &[]
@@ -197,7 +202,8 @@ fn finished(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
         Part::Temple(_) => temple::finished(w, id),
         Part::Market(_) => market::finished(w, id),
         Part::Harbor(_) => harbor::finished(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Dockyard(_) => None,
+        Part::Dockyard(_) => dockyard::finished(w, id),
+        Part::None | Part::Stock(_) | Part::Mine(_) => None,
     }
 }
 
@@ -210,7 +216,8 @@ fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
         Part::Temple(_) => temple::turn(w, id),
         Part::Market(_) => market::turn(w, id),
         Part::Harbor(_) => harbor::turn(w, id),
-        Part::None | Part::Stock(_) | Part::Mine(_) | Part::Dockyard(_) => None,
+        Part::Dockyard(_) => dockyard::turn(w, id),
+        Part::None | Part::Stock(_) | Part::Mine(_) => None,
     }
 }
 
@@ -222,7 +229,8 @@ fn removed(w: &mut World<'_>, b: &Building) {
         Part::Tower(t) => tower::removed(w, b, t),
         Part::Barrack(_) => barrack::removed(w, b),
         Part::Market(_) => market::removed(w, b),
-        Part::Harbor(_) | Part::Dockyard(_) => harbor::removed(w, b),
+        Part::Harbor(_) => harbor::removed(w, b),
+        Part::Dockyard(_) => dock::removed(w, b),
         Part::None | Part::Residence(_) | Part::Mine(_) | Part::Temple(_) => {}
     }
 }
@@ -477,8 +485,11 @@ impl World<'_> {
     /// The building asks for the goods it works with.
     fn open_stacks(&mut self, id: BuildingId) {
         let Some(b) = self.s.buildings.get(id) else { return };
-        if let Part::Stock(_) = b.part {
-            return stock::open(self, id);
+        match b.part {
+            Part::Stock(_) => return stock::open(self, id),
+            Part::Market(_) | Part::Harbor(_) => return piles::open(self, id),
+            Part::Dockyard(_) => return dockyard::open_stacks(self, id),
+            _ => {}
         }
         let (data, pos) = (b.data(), b.pos);
         for stack in &data.wants {
@@ -496,6 +507,14 @@ impl World<'_> {
         let Some(b) = self.s.buildings.get_mut(id) else { return };
         let keys = std::mem::take(&mut b.stacks);
         self.release_stacks(keys);
+    }
+
+    /// What the building wants has changed.
+    fn reopen_stacks(&mut self, id: BuildingId) {
+        self.close_stacks(id);
+        if self.s.buildings.get(id).is_some_and(|b| b.worker.is_some()) {
+            self.open_stacks(id);
+        }
     }
 
     fn release_stacks(&mut self, keys: Vec<Key>) {
