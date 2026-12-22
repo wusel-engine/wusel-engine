@@ -56,7 +56,8 @@ libsiedler2, https://github.com/Return-To-The-Roots/libsiedler2 (commit 62d848df
 s25client, https://github.com/Return-To-The-Roots/s25client (commit ae98f3f488e6),
 Copyright (C) 2005 - 2026 Settlers Freaks (sf-team at siedler25.org), used here under
 version 3 or later of the GNU General Public License (`LICENSE`). Ported files say so in
-their header.
+their header. The missions in `crates/wusel-s2/src/campaign/` come from its campaign
+scripts by CrazyL, Spikeone, ArthurMurray47 and Michael Ott.
 
 `crates/wusel-map/src/s2.rs` is ported from s25edit,
 https://github.com/Return-To-The-Roots/s25edit (commit 611d49a02578), GPL-3.0-or-later, by

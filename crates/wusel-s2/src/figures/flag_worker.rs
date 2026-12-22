@@ -329,6 +329,7 @@ impl State {
         if found.amount == 0 {
             return;
         }
+        self.mission_found(player, found.kind, pos);
         let bit = 1 << found.kind as u8;
         let known = |p: Pt| {
             let there = self.object_at(p).map(|id| &self.get(id).kind);
