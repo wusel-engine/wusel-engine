@@ -403,7 +403,8 @@ fn encode(reg: &Registry, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &s
             }
             let xs: &[V] = match v {
                 None => &[],
-                Some(V::List(xs)) if xs.len() <= *size => xs,
+                // a shorter array: only what holds nothing may go
+                Some(V::List(xs)) if xs.len() <= *size || xs[*size..].iter().all(is_zero) => xs,
                 _ => return bad("expected an array"),
             };
             for i in 0..*size {
@@ -412,6 +413,14 @@ fn encode(reg: &Registry, f: &Format, v: Option<&V>, out: &mut Vec<u8>, path: &s
         }
     }
     Ok(())
+}
+
+fn is_zero(v: &V) -> bool {
+    match v {
+        V::Int(n) => *n == 0,
+        V::UInt(n) => *n == 0,
+        _ => false,
+    }
 }
 
 /// Packed numbers as single values (their type has changed since).

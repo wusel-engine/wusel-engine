@@ -235,11 +235,12 @@ impl World {
         };
         if let Some(c) = map.chunk(wusel_formats::map::kind::OBJECTS) {
             let d = map.unpack(c)?;
+            let players = map.general().map_or(0, |g| g.player_count as usize).clamp(8, crate::MAX_PLAYERS);
             for i in 0..cells.min(d.len() / 4) {
                 let r = &d[i * 4..i * 4 + 4];
                 w.deco[i] = r[0] as u16;
                 if !ground::is_water(w.ground[i]) {
-                    w.owner[i] = r[1].min(8);
+                    w.owner[i] = r[1].min(players as u8);
                 }
                 w.flags[i] = r[2] & !flag::DARK;
                 w.resource[i] = r[3];

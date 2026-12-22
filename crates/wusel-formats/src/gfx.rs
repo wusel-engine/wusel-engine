@@ -64,8 +64,8 @@ pub fn decode_color(v: u16, f: PixelFormat) -> [u8; 4] {
     }
 }
 
-/// Default player colours (players 0..7).
-pub const PLAYER_COLORS: [[u8; 3]; 8] = [
+/// Player colours. The first eight are the game's own; more players need more.
+pub const PLAYER_COLORS: [[u8; 3]; 20] = [
     [240, 21, 21],
     [69, 62, 210],
     [0, 200, 54],
@@ -74,7 +74,24 @@ pub const PLAYER_COLORS: [[u8; 3]; 8] = [
     [253, 160, 36],
     [33, 197, 181],
     [230, 255, 255],
+    [255, 128, 190],
+    [146, 84, 40],
+    [160, 222, 96],
+    [112, 128, 144],
+    [150, 200, 255],
+    [128, 0, 48],
+    [24, 96, 48],
+    [24, 32, 112],
+    [216, 188, 140],
+    [128, 128, 24],
+    [96, 32, 120],
+    [48, 44, 48],
 ];
+
+/// The colour of player number `player` (from 0).
+pub fn player_color(player: usize) -> [u8; 3] {
+    PLAYER_COLORS[player % PLAYER_COLORS.len()]
+}
 
 /// A palette file: 16-bit colours after the header, addressed by byte offset.
 pub struct Palettes {
@@ -125,7 +142,8 @@ impl Palettes {
             c = c.map(|v| (v - 8).max(0));
         }
         for i in 0..32 {
-            pal[224 + i] = self.entry(base, 256 + 32 * player + i);
+            // the file has this ramp for eight players
+            pal[224 + i] = if player < 8 { self.entry(base, 256 + 32 * player + i) } else { pal[192 + i] };
         }
         pal
     }
@@ -363,7 +381,7 @@ impl GfxFile {
         let base = self.palette_base(i);
         let pal = if is_player_colored(self.number) {
             self.pal
-                .player_palette(base, player, PLAYER_COLORS[player % 8])
+                .player_palette(base, player, player_color(player))
         } else {
             self.pal.palette(base)
         };

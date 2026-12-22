@@ -1821,9 +1821,13 @@ fn ai_deactivate_all(g: &mut Game, _: &mut Lua, _: &A) -> Vec<Value> {
     none()
 }
 
+fn is_player(p: i32) -> bool {
+    (1..=crate::MAX_PLAYERS as i32).contains(&p)
+}
+
 fn ai_attack_now(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     let (p, target, n) = (a.i(0), a.i(1), a.i(2));
-    if (1..=8).contains(&p) && (0..=8).contains(&target) {
+    if is_player(p) && (target == 0 || is_player(target)) {
         g.ai_attack_now(p as u8, target as u8, n.max(0) as u32);
     }
     none()
@@ -1831,7 +1835,7 @@ fn ai_attack_now(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
 
 fn ai_new_squad(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     let (p, cmd) = (a.i(0), a.i(1));
-    if (1..=8).contains(&p) {
+    if is_player(p) {
         let to = (a.len() >= 4).then(|| Pos::new(a.i(2), a.i(3)));
         g.ai_new_squad(p as u8, cmd, to);
     }
@@ -1840,7 +1844,7 @@ fn ai_new_squad(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
 
 fn ai_set_flag_bits(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     let p = a.i(0);
-    if (1..=8).contains(&p) {
+    if is_player(p) {
         g.ai_flag_bits(p as u8, a.i(1) as u32, 0);
     }
     none()
@@ -1848,7 +1852,7 @@ fn ai_set_flag_bits(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
 
 fn ai_clear_flag_bits(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     let p = a.i(0);
-    if (1..=8).contains(&p) {
+    if is_player(p) {
         g.ai_flag_bits(p as u8, 0, a.i(1) as u32);
     }
     none()
@@ -1865,8 +1869,8 @@ fn dbg_stm(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
 
 fn dbg_ai(g: &mut Game, a: &A, off: bool) -> Vec<Value> {
     let p = a.i(0);
-    if (1..=8).contains(&p) {
-        g.script.ai_off[p as usize] = off;
+    if let Some(v) = usize::try_from(p).ok().filter(|&p| p > 0).and_then(|p| g.script.ai_off.get_mut(p)) {
+        *v = off;
     }
     none()
 }

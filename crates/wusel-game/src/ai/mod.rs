@@ -135,8 +135,8 @@ pub struct SqStat {
     pub res: [u16; 8],
     /// Cells per ground class (ground >> 4).
     pub ground: [u16; 16],
-    /// Cells per owner 0..8.
-    pub owner: [u16; 9],
+    /// Cells per owner (0: nobody).
+    pub owner: [u16; crate::MAX_PLAYERS + 1],
 }
 
 /// AI resource map: per-square statistics refreshed in slices.
@@ -592,7 +592,7 @@ impl Game {
                     s.res[k] = s.res[k].saturating_add((r & 15) as u16);
                 }
                 s.ground[(w.ground[i] >> 4) as usize] += 1;
-                s.owner[(w.owner[i] as usize).min(8)] += 1;
+                s.owner[(w.owner[i] as usize).min(crate::MAX_PLAYERS)] += 1;
             }
         }
         s

@@ -70,22 +70,24 @@ impl Game {
         }
         bs.sort_by_key(|b| (b.0.y, b.0.x));
         // 2. influence
-        let mut inf = vec![[0u8; 9]; aw * ah];
+        // influence of every player on every cell
+        let n = self.players.len() + 1;
+        let mut inf = vec![0u8; aw * ah * n];
         let mut imax = vec![0u8; aw * ah];
         let mut best = vec![0u8; aw * ah];
         let sp = Spiral::get();
         for &(p, owner, btype) in &bs {
-            let o = (owner as usize).min(8);
+            let o = (owner as usize).min(n - 1);
             if let Some(a) = area(p) {
-                inf[a][o] = 255;
+                inf[a * n + o] = 255;
                 imax[a] = 255;
                 best[a] = owner;
             }
             for e in &sp.entries[1..=influence_entries(btype)] {
                 let c = p.offset(e.dx as i32, e.dy as i32);
                 let Some(a) = area(c) else { continue };
-                let v = (inf[a][o] as u32 + 50 - e.ring as u32).min(254) as u8;
-                inf[a][o] = v;
+                let v = (inf[a * n + o] as u32 + 50 - e.ring as u32).min(254) as u8;
+                inf[a * n + o] = v;
                 if v > imax[a] {
                     imax[a] = v;
                     best[a] = owner;
@@ -106,7 +108,7 @@ impl Game {
             }
             self.world.flags[i] |= flag::MILITARY;
             let old = self.world.owner[i];
-            if old != b && (old == 0 || inf[a][(old as usize).min(8)] == 0) {
+            if old != b && (old == 0 || inf[a * n + (old as usize).min(n - 1)] == 0) {
                 if self.world.flags[i] & flag::BUILDING != 0 && old != 0 {
                     burn.push(c);
                 }

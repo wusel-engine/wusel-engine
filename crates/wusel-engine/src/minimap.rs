@@ -2,7 +2,7 @@
 //! at container pixel (95 + i − ⌊j/2⌋, 8 + j), drawn under the
 //! see-through window of the frame (container 0).
 
-use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_formats::gfx::player_color;
 use wusel_game::entity::Kind;
 use wusel_game::game::Game;
 use wusel_game::grid::Pos;
@@ -192,7 +192,7 @@ impl Minimap {
                 if col.is_none() && owner > 0 {
                     let border = g.border_stone(p) || mask & 8 != 0;
                     if border {
-                        col = Some(PLAYER_COLORS[(owner - 1) as usize % 8]);
+                        col = Some(player_color((owner - 1) as usize));
                     }
                 }
                 if let Some(c) = col {

@@ -8,7 +8,6 @@ description = "A match: the rules of every game that takes part, stepped togethe
 [dependencies]
 bincode = "1"
 serde = { version = "1", features = ["derive"] }
-wusel-game = { path = "../wusel-game" }
-
-[dev-dependencies]
+log.workspace = true
 wusel-formats = { path = "../wusel-formats" }
+wusel-game = { path = "../wusel-game" }

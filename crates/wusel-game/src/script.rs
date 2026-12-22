@@ -143,7 +143,7 @@ impl GameSetup {
                     Some(d) if d.len() > 0x22 + 2 * i => (d[0x21 + 2 * i], d[0x22 + 2 * i]),
                     _ => (i as u8, 1),
                 };
-                let team = if team > 8 { 0 } else { team };
+                let team = if team as usize > n.max(8) { 0 } else { team };
                 let kind = if i > 0 && control == 2 { 2 } else { 1 };
                 Slot {
                     team: team + 1,
@@ -292,10 +292,11 @@ impl ScriptState {
         let mut lua = Lua::new();
         crate::script_api::install(&mut lua);
         ScriptState {
+            // room for player numbers up to 8 in every match, as scripts may use them
+            ai_off: vec![false; setup.slots.len().max(8) + 1],
             setup,
             lua: Some(Box::new(lua)),
             events: vec![Vec::new(); event::LISTS],
-            ai_off: vec![false; 9],
             ..Default::default()
         }
     }
@@ -580,7 +581,9 @@ impl Game {
         self.mil
             .events
             .push(crate::military::MilEvent::Lost { player: p as u8 });
-        self.script.ai_off[p as usize] = true;
+        if let Some(v) = self.script.ai_off.get_mut(p as usize) {
+            *v = true;
+        }
         self.script.outbox.push(ScriptOutput::PlayerLost(p as u8));
         // Switch off all its working buildings except towers and the castle.
         for id in self.entities.ids() {

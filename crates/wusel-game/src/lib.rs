@@ -44,6 +44,10 @@ pub mod walk;
 pub mod workshop;
 pub mod world;
 
+/// The most players (tribes, not people) a match can have. The original has
+/// eight; its maps and interface still do.
+pub const MAX_PLAYERS: usize = 20;
+
 /// Version of the serialized game state (savegames, network snapshots).
 /// The state is stored with bincode, which has no field names, so every
 /// layout is kept as a schema (`layouts/`, `save_layout.rs`) and older

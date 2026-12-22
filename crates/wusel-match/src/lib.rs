@@ -6,6 +6,9 @@
 //! Adding a game: a field in [`Match`], a variant in [`Order`], a number in
 //! [`GameId`], its files in [`Rulebook`], and an arm wherever the compiler asks.
 
+pub mod files;
+pub mod setup;
+
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use wusel_game::game::{Command, Game, MS_PER_TICK};
@@ -13,17 +16,35 @@ use wusel_game::rules::Rules;
 
 /// The games, by the number that files and network messages use for them.
 /// Never change a number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum GameId {
+    #[default]
     S4 = 0,
+    S1 = 1,
+    S2 = 2,
+    S3 = 3,
 }
 
 impl GameId {
+    /// In the order of their release.
+    pub const ALL: [GameId; 4] = [GameId::S1, GameId::S2, GameId::S3, GameId::S4];
+
     pub fn from_number(n: u8) -> Option<GameId> {
-        match n {
-            0 => Some(GameId::S4),
-            _ => None,
+        Self::ALL.into_iter().find(|&g| g as u8 == n)
+    }
+
+    /// This version has the game's rules.
+    pub fn playable(self) -> bool {
+        self == GameId::S4
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            GameId::S1 => "The Settlers",
+            GameId::S2 => "The Settlers II",
+            GameId::S3 => "The Settlers III",
+            GameId::S4 => "The Settlers IV",
         }
     }
 }
@@ -195,6 +216,7 @@ impl Match {
                     g.rebuild_derived(rules);
                     s4 = Some(Box::new(g));
                 }
+                Some(game) => return Err(format!("this version cannot play {} yet", game.title())),
                 None => return Err(format!("the match needs a game this version does not know ({id})")),
             }
         }

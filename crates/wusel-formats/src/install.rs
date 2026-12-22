@@ -22,7 +22,7 @@ fn find_root() -> Option<PathBuf> {
         }
         log::warn!("WUSEL_DATA={} does not look like a game directory", p.display());
     }
-    if let Some(p) = registry_install() {
+    if let Some(p) = ubisoft_folder(UBISOFT_ID) {
         if looks_like_install(&p) {
             return Some(p);
         }
@@ -30,27 +30,22 @@ fn find_root() -> Option<PathBuf> {
     candidates().into_iter().find(|p| looks_like_install(p))
 }
 
-/// Ubisoft Connect records the History Edition's folder in the registry
-/// (product id 11785).
+/// Settlers IV History Edition in Ubisoft Connect.
+const UBISOFT_ID: u32 = 11785;
+
+/// The folder Ubisoft Connect records in the registry for a product.
 #[cfg(windows)]
-fn registry_install() -> Option<PathBuf> {
+pub fn ubisoft_folder(product: u32) -> Option<PathBuf> {
     use winreg::enums::HKEY_LOCAL_MACHINE;
     let hklm = winreg::RegKey::predef(HKEY_LOCAL_MACHINE);
-    for key in [
-        "SOFTWARE\\WOW6432Node\\Ubisoft\\Launcher\\Installs\\11785",
-        "SOFTWARE\\Ubisoft\\Launcher\\Installs\\11785",
-    ] {
-        if let Ok(k) = hklm.open_subkey(key) {
-            if let Ok(dir) = k.get_value::<String, _>("InstallDir") {
-                return Some(PathBuf::from(dir));
-            }
-        }
-    }
-    None
+    ["SOFTWARE\\WOW6432Node", "SOFTWARE"].iter().find_map(|base| {
+        let k = hklm.open_subkey(format!("{base}\\Ubisoft\\Launcher\\Installs\\{product}")).ok()?;
+        k.get_value::<String, _>("InstallDir").ok().map(PathBuf::from)
+    })
 }
 
 #[cfg(not(windows))]
-fn registry_install() -> Option<PathBuf> {
+pub fn ubisoft_folder(_product: u32) -> Option<PathBuf> {
     None
 }
 
@@ -61,6 +56,15 @@ fn candidates() -> Vec<PathBuf> {
         "GOG Games/Settlers 4 Gold",
         "GOG/Settlers4Gold",
     ];
+    drives()
+        .iter()
+        .flat_map(|r| REL.iter().map(move |rel| r.join(rel)))
+        .collect()
+}
+
+/// Windows drives that games may be installed on: the real one, or those of
+/// Wine and Proton in the usual places.
+pub fn drives() -> Vec<PathBuf> {
     let mut roots: Vec<PathBuf> = Vec::new();
     if cfg!(windows) {
         roots.push(PathBuf::from("C:/"));
@@ -73,9 +77,6 @@ fn candidates() -> Vec<PathBuf> {
         }
     }
     roots
-        .iter()
-        .flat_map(|r| REL.iter().map(move |rel| r.join(rel)))
-        .collect()
 }
 
 fn collect_drive_c(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {

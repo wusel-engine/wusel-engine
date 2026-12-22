@@ -30,7 +30,7 @@ pub struct Params {
     pub minerals: u32,
     /// Bit 0: mirror across x = y (short diagonal), bit 1: across the other.
     pub mirror: u32,
-    /// 1 ..= 8.
+    /// 1 ..= [`crate::MAX_PLAYERS`]; the original generator stops at 8.
     pub players: u32,
 }
 
@@ -51,7 +51,7 @@ const DIGITS: &[u8; 32] = b"0123456789ABCDEFGHIJKLMNOPQRSTUV";
 
 impl Params {
     pub fn valid(&self) -> bool {
-        (1..=8).contains(&self.players)
+        (1..=crate::MAX_PLAYERS as u32).contains(&self.players)
             && (1..=15).contains(&self.minerals)
             && self.size % 64 == 0
             && (256..=1024).contains(&self.size)
@@ -59,16 +59,21 @@ impl Params {
             && self.land % 10 == 0
             && (10..=90).contains(&self.land)
             && self.seed < 1_000_000
+            // room for everybody on the ring of start positions
+            && (self.players <= 8 || self.size >= 40 * self.players)
     }
 
     /// The 8-character map key, least significant digit first.
     pub fn key(&self) -> String {
-        let v: u64 = (self.players as u64 - 1)
+        let players = self.players as u64 - 1;
+        let v: u64 = players & 7
             | ((self.minerals as u64 / 5).saturating_sub(1) & 3) << 3
             | ((self.size as u64 / 64 - 4) & 15) << 5
             | (self.mirror as u64 & 3) << 9
             | ((self.land as u64 / 10 - 1) & 15) << 11
-            | (self.seed as u64 & 0xF_FFFF) << 15;
+            | (self.seed as u64 & 0xF_FFFF) << 15
+            // zero in the original's keys
+            | (players >> 3) << 35;
         (0..8).map(|i| DIGITS[((v >> (5 * i)) & 31) as usize] as char).collect()
     }
 
@@ -88,11 +93,8 @@ impl Params {
             };
             v |= (d as u64) << (5 * i);
         }
-        if v >> 35 != 0 {
-            return None;
-        }
         let p = Params {
-            players: (v & 7) as u32 + 1,
+            players: ((v & 7) | (v >> 35) << 3) as u32 + 1,
             minerals: (((v >> 3) & 3) as u32 + 1) * 5,
             size: (((v >> 5) & 15) as u32 + 4) * 64,
             mirror: ((v >> 9) & 3) as u32,
@@ -962,7 +964,10 @@ mod tests {
 
     #[test]
     fn key_roundtrip() {
-        let p = Params { seed: 123_456, size: 640, land: 50, minerals: 15, mirror: 3, players: 6 };
+        let many = Params { seed: 123_456, size: 832, land: 50, minerals: 15, mirror: 3, players: 20 };
+        assert_eq!(Params::from_key(&many.key()), Some(many));
+        assert_eq!(Params::from_key(&Params { players: 32, ..many }.key()), None);
+        let p = Params { players: 6, size: 640, ..many };
         let k = p.key();
         assert_eq!(k.len(), 8);
         assert!(k.ends_with('0'));
@@ -994,6 +999,7 @@ mod tests {
             Params { seed: 1, size: 256, land: 70, minerals: 10, mirror: 0, players: 2 },
             Params { seed: 77, size: 320, land: 30, minerals: 5, mirror: 1, players: 3 },
             Params { seed: 999_999, size: 256, land: 90, minerals: 15, mirror: 3, players: 4 },
+            Params { seed: 12, size: 1024, land: 80, minerals: 10, mirror: 0, players: 20 },
         ] {
             let a = generate(&p);
             assert_eq!(a, generate(&p), "deterministic");

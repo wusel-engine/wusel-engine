@@ -957,3 +957,73 @@ fn orders_larger_than_a_datagram() {
     assert_eq!(host.desyncs, 0);
     assert_eq!(guest.game.as_ref().unwrap().state_hash(), host.game.state_hash());
 }
+
+/// Twelve people with a tribe each, more than the original's eight.
+#[test]
+fn twelve_people() {
+    if install::find().is_none() {
+        return;
+    }
+    let p = wusel_game::randmap::Params { seed: 4, size: 512, players: 12, ..Default::default() };
+    assert!(p.valid());
+    let map = MapFile::parse(wusel_game::randmap::generate(&p)).unwrap();
+    let game = Game::from_map(&map, rules()).unwrap();
+    assert_eq!(game.players.len(), 12);
+    let hub = Hub::new(30);
+    let end = |id| Endpoint { id, hub: hub.clone() };
+    let mut host = Host::new(end(1), game, 1, (2..=12).collect());
+    let mut guests: Vec<_> = (2..=12)
+        .map(|id| {
+            hub.borrow_mut().join(1, id);
+            GuestSession::new(end(id), 1, "test", rules())
+        })
+        .collect();
+    let mut acc = 0;
+    for ms in (0..15_000).step_by(10) {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        for g in &mut guests {
+            g.poll();
+            while g.try_tick() {}
+        }
+        if ms == 6000 {
+            for g in &mut guests {
+                let player = g.player;
+                g.command(Command::Wander { player, on: true });
+            }
+        }
+        acc += 10;
+        while acc >= 71 && host.can_tick() {
+            acc -= 71;
+            host.tick();
+        }
+    }
+    let mut seats: Vec<u8> = guests.iter().map(|g| g.player).collect();
+    seats.sort_unstable();
+    assert_eq!(seats, (2..=12).collect::<Vec<u8>>());
+    let last = guests.iter().map(|g| g.game.as_ref().unwrap().tick()).max().unwrap();
+    while host.game.tick() < last {
+        host.tick();
+    }
+    for _ in 0..200 {
+        hub.borrow_mut().advance(10);
+        host.poll();
+        for g in &mut guests {
+            g.poll();
+            while g.game.as_ref().unwrap().tick() < host.game.tick() && g.try_tick() {}
+        }
+    }
+    let s4 = host.game.s4().unwrap();
+    for p in 1..=12 {
+        let own = s4.entities.iter().filter(|e| e.owner == p).collect::<Vec<_>>();
+        let wanders = |e: &&&wusel_game::entity::Entity| matches!(&e.kind, wusel_game::entity::Kind::Settler(s) if s.wander);
+        assert!(!own.is_empty(), "player {p} has no settlement");
+        assert_eq!(own.iter().filter(wanders).count() > 0, p > 1, "orders of player {p}");
+    }
+    for g in &guests {
+        let m = g.game.as_ref().unwrap();
+        assert_eq!((m.tick(), m.state_hash()), (host.game.tick(), host.game.state_hash()), "player {}", g.player);
+        assert_eq!(g.resyncs, 1, "only the first state");
+    }
+    assert_eq!(host.desyncs, 0);
+}
