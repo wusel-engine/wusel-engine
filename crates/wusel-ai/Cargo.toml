@@ -6,4 +6,6 @@ license.workspace = true
 description = "What computer players have in common: ratings of places, searches, roads, a job list, a time budget"
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 wusel-s2 = { path = "../wusel-s2" }
+wusel-s3 = { path = "../wusel-s3" }
