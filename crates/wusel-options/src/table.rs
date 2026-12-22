@@ -1,0 +1,319 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The table of all options.
+//!
+//! Every option is made with [`local`] or [`rule`]: a new one has to be put in
+//! one of the two. When in doubt, `rule`. The three numbers at the end are its
+//! values in Vanilla (always 0, the original), Vanilla+ and Recommended; what
+//! these presets stand for is in `AGENTS.md`.
+//!
+//! An option names the games in which it does something; what belongs to the
+//! engine itself (the window, replays, the lobby) has `ALL`.
+
+use crate::{Amount, Category, Game, Kind, Opt, Scope, Unit, Word};
+use Category as C;
+use Game::{S2, S3, S4};
+
+const ALL: &[Game] = &Game::ALL;
+
+/// An option only for this player (display, interface, tools that change
+/// nothing for the others).
+const fn local(key: &'static str, cat: Category, games: &'static [Game], kind: Kind, presets: [i32; 3]) -> Opt {
+    Opt { key, old: &[], cat, scope: Scope::Local, kind, games, presets }
+}
+
+/// An option every player of a network game must share: the host's value
+/// applies to everyone.
+const fn rule(key: &'static str, cat: Category, games: &'static [Game], kind: Kind, presets: [i32; 3]) -> Opt {
+    Opt { key, old: &[], cat, scope: Scope::Rule, kind, games, presets }
+}
+
+const fn global(key: &'static str, kind: Kind) -> Opt {
+    Opt { key, old: &[], cat: C::General, scope: Scope::Global, kind, games: ALL, presets: [0; 3] }
+}
+
+const fn amount(unit: Unit, original: i32, (min, max): (i32, i32), step: i32) -> Kind {
+    Kind::Amount(Amount { original, min, max, step, unit })
+}
+
+/// The first word of choices that name the other values only.
+const ORIGINAL: Word = ("original", "opt-original");
+
+/// What mines do; the same for all four.
+const MINES: Kind = Kind::Choice(&[
+    ORIGINAL,
+    ("endless", "opt-mines-endless"),
+    ("slow", "opt-mines-slow"),
+    ("everywhere", "opt-mines-everywhere"),
+]);
+
+/// What captured military buildings do with coins or armour.
+const CAPTURED: Kind = Kind::Choice(&[ORIGINAL, ("on", "opt-captured-on"), ("off", "opt-captured-off")]);
+
+/// Every option, in the order of the settings screen.
+pub const OPTIONS: &[Opt] = &[
+    global("language", Kind::Language),
+    global("fullscreen", Kind::Switch),
+    global("fx_volume", Kind::Volume),
+    global("music_volume", Kind::Volume),
+    global("controller", Kind::Switch),
+    global("auto_updates", Kind::Switch),
+    global("show_changelog", Kind::Switch),
+    global("crash_reports", Kind::Switch),
+    local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),
+    local("fullscreen_key", C::Display, ALL, Kind::Switch, [0, 1, 1]),
+    local(
+        "hd_graphics",
+        C::Display,
+        &[S4],
+        Kind::Choice(&[("off", "opt-hd-graphics-off"), ("small", "opt-hd-graphics-small"), ("full", "opt-hd-graphics-full")]),
+        [0, 0, 2],
+    ),
+    local(
+        "hd_ground",
+        C::Display,
+        &[S4],
+        Kind::Choice(&[
+            ("off", "opt-hd-ground-off"),
+            ("map", "opt-hd-ground-map"),
+            ("lava", "opt-hd-ground-lava"),
+            ("snow", "opt-hd-ground-snow"),
+        ]),
+        [0, 0, 1],
+    ),
+    local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
+    local(
+        "repeat_build",
+        C::Interface,
+        &[S4],
+        Kind::Choice(&[("off", "sp-off"), ("shift", "opt-repeat-build-shift"), ("always", "opt-repeat-build-always")]),
+        [0, 1, 1],
+    ),
+    local("map_search", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
+    rule("transport_plus", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    rule(
+        "settler_limit",
+        C::Gameplay,
+        &[S4],
+        Kind::Choice(&[
+            ("original", "opt-settler-limit-original"),
+            ("double", "opt-settler-limit-double"),
+            ("quadruple", "opt-settler-limit-quadruple"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
+    local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
+    rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
+    rule("peaceful", C::Gameplay, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    rule("fire_duration", C::Gameplay, &[S2], amount(Unit::Percent, 100, (5, 400), 25), [0, 0, 0]),
+    // goods and raw materials
+    rule("demolition_refund", C::Economy, &[S2], amount(Unit::Percent, 0, (0, 100), 25), [0, 0, 0]),
+    rule("emergency_refund", C::Economy, &[S2], Kind::Switch, [0, 0, 0]),
+    rule(
+        "well_water",
+        C::Economy,
+        &[S2],
+        Kind::Choice(&[ORIGINAL, ("everywhere", "opt-well-water-everywhere"), ("exhaustible", "opt-well-water-exhaustible")]),
+        [0, 0, 0],
+    ),
+    rule("endless_fish", C::Economy, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("granite_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
+    rule("coal_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
+    rule("iron_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
+    rule("gold_mines", C::Economy, &[S2], MINES, [0, 0, 0]),
+    rule(
+        "empty_mines",
+        C::Economy,
+        &[S2],
+        Kind::Choice(&[
+            ("nothing", "opt-empty-mines-nothing"),
+            ("granite-25", "opt-empty-mines-granite-25"),
+            ("granite-50", "opt-empty-mines-granite-50"),
+            ("granite-100", "opt-empty-mines-granite-100"),
+            ("lower", "opt-empty-mines-lower"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule(
+        "gold_deposits",
+        C::Economy,
+        &[S2],
+        Kind::Choice(&[
+            ORIGINAL,
+            ("none", "opt-gold-deposits-none"),
+            ("iron", "opt-gold-deposits-iron"),
+            ("coal", "opt-gold-deposits-coal"),
+            ("granite", "opt-gold-deposits-granite"),
+        ]),
+        [0, 0, 0],
+    ),
+    // work
+    rule("idle_metalworks", C::Economy, &[S2], Kind::Switch, [0, 1, 1]),
+    rule("tool_ordering", C::Economy, &[S2], Kind::Switch, [0, 0, 1]),
+    rule("build_order", C::Economy, &[S2], Kind::Switch, [0, 0, 1]),
+    rule("cheap_weapons", C::Economy, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("demolish_exhausted", C::Economy, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("charburner", C::Economy, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("wine", C::Economy, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("leather", C::Economy, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("foresters_avoid_farms", C::Economy, &[S2], Kind::Switch, [0, 0, 1]),
+    rule("foresters_avoid_harbors", C::Economy, &[S2], Kind::Switch, [0, 0, 1]),
+    rule("forester_range", C::Economy, &[S2], amount(Unit::Fields, 6, (1, 24), 2), [0, 0, 0]),
+    rule("woodcutter_range", C::Economy, &[S2], amount(Unit::Fields, 6, (1, 24), 2), [0, 0, 0]),
+    rule("stonemason_range", C::Economy, &[S2], amount(Unit::Fields, 8, (1, 24), 2), [0, 0, 0]),
+    rule("trees_per_animal", C::Economy, &[S2], amount(Unit::Pieces, 20, (1, 40), 5), [0, 0, 0]),
+    rule("sign_duration", C::Economy, &[S2], amount(Unit::Percent, 100, (100, 2000), 100), [0, 0, 300]),
+    // roads and ships
+    rule("donkey_roads", C::Economy, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("auto_flags", C::Economy, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("trade", C::Economy, &[S2], Kind::Switch, [0, 0, 0]),
+    rule(
+        "waterway_length",
+        C::Economy,
+        &[S2],
+        Kind::Choice(&[
+            ORIGINAL,
+            ("short", "opt-waterway-length-short"),
+            ("long", "opt-waterway-length-long"),
+            ("longer", "opt-waterway-length-longer"),
+            ("very-long", "opt-waterway-length-very-long"),
+            ("unlimited", "opt-waterway-length-unlimited"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule(
+        "ship_speed",
+        C::Economy,
+        &[S2],
+        Kind::Choice(&[
+            ORIGINAL,
+            ("very-slow", "opt-ship-speed-very-slow"),
+            ("slow", "opt-ship-speed-slow"),
+            ("fast", "opt-ship-speed-fast"),
+            ("very-fast", "opt-ship-speed-very-fast"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule("exploration_scouts", C::Economy, &[S2], amount(Unit::Pieces, 3, (1, 20), 1), [0, 0, 0]),
+    // soldiers
+    rule(
+        "highest_rank",
+        C::Military,
+        &[S2],
+        Kind::Choice(&[
+            ORIGINAL,
+            ("officer", "opt-highest-rank-officer"),
+            ("sergeant", "opt-highest-rank-sergeant"),
+            ("private-first-class", "opt-highest-rank-private-first-class"),
+            ("private", "opt-highest-rank-private"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule(
+        "rank_strength",
+        C::Military,
+        &[S2],
+        Kind::Choice(&[ORIGINAL, ("large", "opt-rank-strength-large"), ("small", "opt-rank-strength-small")]),
+        [0, 0, 0],
+    ),
+    rule("single_promotion", C::Military, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("battlefield_promotion", C::Military, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("no_coins_at_first", C::Military, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("no_armor_at_first", C::Military, &[S2], Kind::Switch, [0, 0, 0]),
+    rule("captured_coins", C::Military, &[S2], CAPTURED, [0, 0, 0]),
+    rule("captured_armor", C::Military, &[S2], CAPTURED, [0, 0, 0]),
+    rule(
+        "military_control",
+        C::Military,
+        &[S2],
+        Kind::Choice(&[ORIGINAL, ("send-home", "opt-military-control-send-home"), ("full", "opt-military-control-full")]),
+        [0, 0, 0],
+    ),
+    // attack and defence
+    rule(
+        "defenders",
+        C::Military,
+        &[S2],
+        Kind::Choice(&[ORIGINAL, ("fixed", "opt-defenders-fixed"), ("limit-return", "opt-defenders-limit-return")]),
+        [0, 0, 0],
+    ),
+    rule(
+        "demolition_ban",
+        C::Military,
+        &[S2],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("attacked", "opt-demolition-ban-attacked"),
+            ("near-border", "opt-demolition-ban-near-border"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule(
+        "sea_attacks",
+        C::Military,
+        &[S2],
+        Kind::Choice(&[("off", "sp-off"), ("harbors-block", "opt-sea-attacks-harbors-block"), ("free", "opt-sea-attacks-free")]),
+        [0, 0, 0],
+    ),
+    rule(
+        "catapult_limit",
+        C::Military,
+        &[S2],
+        Kind::Choice(&[
+            ORIGINAL,
+            ("proportional", "opt-catapult-limit-proportional"),
+            ("none", "opt-catapult-limit-none"),
+            ("3", "opt-catapult-limit-3"),
+            ("5", "opt-catapult-limit-5"),
+            ("10", "opt-catapult-limit-10"),
+            ("20", "opt-catapult-limit-20"),
+            ("30", "opt-catapult-limit-30"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule("no_allied_push", C::Military, &[S2], Kind::Switch, [0, 0, 1]),
+    rule("reachable_borders", C::Military, &[S2], Kind::Switch, [0, 0, 0]),
+    rule(
+        "stranded_soldiers",
+        C::Military,
+        &[S2],
+        Kind::Choice(&[
+            ORIGINAL,
+            ("half", "opt-stranded-soldiers-half"),
+            ("double", "opt-stranded-soldiers-double"),
+            ("quadruple", "opt-stranded-soldiers-quadruple"),
+        ]),
+        [0, 0, 0],
+    ),
+    local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
+    rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
+    rule("coop_campaign", C::Multiplayer, &[S4], Kind::Switch, [0, 0, 1]),
+    local(
+        "frame_log",
+        C::Advanced,
+        ALL,
+        Kind::Choice(&[("off", "opt-frame-log-off"), ("auto", "opt-frame-log-auto"), ("on", "opt-frame-log-on")]),
+        [0, 1, 1],
+    ),
+    local(
+        "hd_memory",
+        C::Advanced,
+        &[S4],
+        Kind::Choice(&[
+            ("auto", "opt-hd-memory-auto"),
+            ("128", "opt-hd-memory-128"),
+            ("256", "opt-hd-memory-256"),
+            ("512", "opt-hd-memory-512"),
+            ("1024", "opt-hd-memory-1024"),
+        ]),
+        [0, 0, 0],
+    ),
+    rule("debug_build_key", C::Advanced, &[S4], Kind::Switch, [0, 0, 0]),
+];
+
+/// Words of choices that had to change: key of the option, former word, word
+/// now.
+pub(crate) const OLD_WORDS: &[(&str, &str, &str)] = &[];

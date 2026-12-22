@@ -4576,6 +4576,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-options"
+version = "0.3.0"
+dependencies = [
+ "serde_json",
+ "wusel-share",
+ "wusel-stats",
+]
+
+[[package]]
 name = "wusel-s2"
 version = "0.3.0"
 dependencies = [
