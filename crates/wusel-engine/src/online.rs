@@ -7,12 +7,13 @@
 //! runs these calls on a background thread.
 
 use crate::session::Session;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use wusel_formats::map::MapFile;
 use wusel_game::rules::Rules;
+use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish, is_campaign_map};
+use wusel_match::{GameId, Match, Rulebook};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
 use wusel_net::transport::DynLink;
@@ -66,7 +67,7 @@ pub struct RoomEntry {
     pub name: String,
     pub map: String,
     /// Whose map it is.
-    pub game: wusel_match::GameId,
+    pub game: GameId,
     pub players: u32,
     pub max_players: u32,
     pub version: String,
@@ -109,15 +110,15 @@ pub enum RankedStatus {
 pub trait Online: Send + Sync {
     fn caps(&self) -> Caps;
     /// Open a lobby for `map`.
-    fn host_lobby(&self, map: &Path, vis: HostVis) -> Result<(HostLobby<DynLink>, MapFile, u8)>;
+    fn host_lobby(&self, map: &Path, vis: HostVis) -> Result<(HostLobby<DynLink>, HostMap)>;
     /// Join a game's lobby (returns once connected to its host).
-    fn join_lobby(&self, target: &Target, rules: Arc<Rules>) -> Result<GuestSession<DynLink>>;
+    fn join_lobby(&self, target: &Target, book: Rulebook) -> Result<GuestSession<DynLink>>;
     /// Host `map` straight away, without a lobby (`--host`).
-    fn host(&self, map: &Path, rules: Arc<Rules>) -> Result<(Session, u32)>;
+    fn host(&self, map: &Path) -> Result<(Session, u32)>;
     /// Join a running game by its code or address and wait for its state (`--join`).
-    fn join(&self, code: &str, rules: Arc<Rules>) -> Result<(Session, u32)>;
+    fn join(&self, code: &str, book: Rulebook) -> Result<(Session, u32)>;
     /// Host a saved network game again: its players get their seats back.
-    fn host_resume(&self, path: &Path, rules: Arc<Rules>) -> Result<(Session, u32)>;
+    fn host_resume(&self, path: &Path, book: Rulebook) -> Result<(Session, u32)>;
     /// Play on from a replay with players who join.
     fn host_replay(&self, r: crate::replay::Resumed) -> Result<(Session, u32)>;
     /// Watch a running game.
@@ -128,7 +129,7 @@ pub trait Online: Send + Sync {
     /// returned browser lives.
     fn browser(&self) -> Browser;
     /// Queue for a rated match and start it when found.
-    fn ranked(&self, _rules: Arc<Rules>, _cancel: Arc<AtomicBool>, _status: std::sync::mpsc::Sender<RankedStatus>) -> Result<(Session, u32)> {
+    fn ranked(&self, _book: Rulebook, _cancel: Arc<AtomicBool>, _status: std::sync::mpsc::Sender<RankedStatus>) -> Result<(Session, u32)> {
         bail!("rated matches are not available here")
     }
     /// Maps from add-ons the service installed: (title, map file).
@@ -257,26 +258,104 @@ pub mod friends {
     }
 }
 
-/// A lobby on `link` for a map of Settlers IV; `host` is this player's name.
-/// A campaign mission is played together by everybody.
-pub fn lobby(link: DynLink, map: &MapFile, path: &Path, title: &str, host: &str) -> Result<HostLobby<DynLink>> {
-    use wusel_match::setup::{Setup, Tribe, is_campaign_map};
-    let mut setup = Setup::for_s4(map, title, host, wusel_match::files::installed())?;
-    for p in &mut setup.places {
-        p.tribe.get_or_insert(Tribe { game: wusel_match::GameId::S4, number: 0 });
-    }
-    if is_campaign_map(path) {
-        setup.set_campaign(map);
-    }
-    Ok(HostLobby::new(link, setup))
+/// A map somebody hosts, of any game.
+pub struct HostMap {
+    pub data: MapData,
+    pub path: PathBuf,
+    /// The name the match is listed under.
+    pub title: String,
 }
 
-/// A map opened for hosting: the file, its texture set and the name the
-/// game is listed under.
-pub fn open_for_hosting(map_path: &Path) -> Result<(MapFile, u8, String)> {
-    use anyhow::Context;
-    let map = wusel_game::randmap::open_map(map_path).with_context(|| format!("loading {}", map_path.display()))?;
-    let texture_set = if map.general()?.mcd2_textures() { 41 } else { 2 };
-    let name = map_path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    Ok((map, texture_set, name))
+impl HostMap {
+    pub fn open(path: &Path) -> Result<HostMap> {
+        let game = wusel_catalog::format_of(path, &wusel_catalog::FORMATS).map_or(GameId::S4, |f| f.game);
+        let data = match game {
+            // (random maps have no file)
+            GameId::S4 => {
+                let map = wusel_game::randmap::open_map(path).with_context(|| format!("loading {}", path.display()))?;
+                MapData::S4(Box::new(map))
+            }
+            _ => MapData::open(game, path).map_err(anyhow::Error::msg)?,
+        };
+        let title = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        Ok(HostMap { data, path: path.to_path_buf(), title })
+    }
+
+    pub fn game(&self) -> GameId {
+        self.data.game()
+    }
+
+    /// Of the ground of Settlers IV (else 0).
+    pub fn texture_set(&self) -> u8 {
+        match &self.data {
+            MapData::S4(m) if m.general().is_ok_and(|g| g.mcd2_textures()) => 41,
+            MapData::S4(_) => 2,
+            _ => 0,
+        }
+    }
+
+    /// The set-up a lobby begins with; `host` is this player's name. A
+    /// campaign mission is played together by everybody.
+    pub fn setup(&self, host: &str) -> Result<Setup> {
+        let mut setup = Setup::for_map(&self.data, &self.title, host, wusel_match::files::installed()).map_err(anyhow::Error::msg)?;
+        if let MapData::S4(map) = &self.data {
+            for p in &mut setup.places {
+                p.tribe.get_or_insert(Tribe { game: GameId::S4, number: 0 });
+            }
+            if is_campaign_map(&self.path) {
+                setup.set_campaign(map);
+            }
+        }
+        Ok(setup)
+    }
+
+    pub fn lobby(&self, link: DynLink, host: &str) -> Result<HostLobby<DynLink>> {
+        Ok(HostLobby::new(link, self.setup(host)?))
+    }
+
+    /// Begin the match as the lobby has set it up.
+    pub fn begin(&self, setup: &Setup) -> Result<Match> {
+        let mut m = setup.begin(&self.data, Some(&self.path), &rulebook(!setup.campaign)?, seed()).map_err(anyhow::Error::msg)?;
+        if let Some(g) = m.s4_mut() {
+            g.tweaks = crate::options::tweaks();
+        }
+        Ok(m)
+    }
+
+    /// Begin without a lobby: every start position waits for somebody.
+    pub fn begin_open(&self) -> Result<Match> {
+        let mut m = match &self.data {
+            MapData::S4(map) => {
+                let rules = rulebook(true)?.s4.context("the files of Settlers IV are missing")?;
+                let mut g = wusel_game::game::Game::from_map(map, rules)?;
+                g.tweaks = crate::options::tweaks();
+                g.into()
+            }
+            _ => {
+                let mut setup = self.setup("")?;
+                for n in 0..setup.places.len() as u32 {
+                    setup.add_machine(n, "");
+                    setup.apply(n, Wish::Join { local: 0, name: String::new(), device: Device::Mouse });
+                }
+                self.begin(&setup)?
+            }
+        };
+        crate::seat_computers(&mut m);
+        Ok(m)
+    }
+}
+
+/// What the rules need from the installed games. `multiplayer`: a co-op campaign
+/// mission of Settlers IV plays with the single-player values.
+pub fn rulebook(multiplayer: bool) -> Result<Rulebook> {
+    match wusel_formats::install::find() {
+        Some(data) => Ok(Arc::new(Rules::load(&data, multiplayer)?).into()),
+        None => Ok(Rulebook::default()),
+    }
+}
+
+/// The beginning of a match's chance. (`WUSEL_SEED`: the same one, for tests.)
+pub fn seed() -> u64 {
+    let given = std::env::var("WUSEL_SEED").ok().and_then(|s| s.parse().ok());
+    given.unwrap_or_else(|| std::time::UNIX_EPOCH.elapsed().map_or(1, |d| d.as_nanos() as u64))
 }

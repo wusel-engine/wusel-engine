@@ -144,8 +144,8 @@ impl Play {
         }
         self.autosave = Some(m.tick() + period);
         let (m, crew) = (m.clone(), self.session.crew_memory());
-        let path = savegame::path_for("autosave").with_extension(savegame::MATCH_EXT);
-        std::thread::spawn(move || match savegame::save_match(&path, &m, &crew) {
+        let path = savegame::path_for("autosave").with_extension(savegame::ext_of(&m));
+        std::thread::spawn(move || match savegame::save(&path, &m, &crew, 0) {
             Ok(()) => {
                 log::info!("autosaved {}", path.display());
                 crate::platform::get().saved(&path);

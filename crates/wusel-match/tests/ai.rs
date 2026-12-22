@@ -4,7 +4,8 @@
 //! savegame. No game files needed.
 
 use std::sync::Once;
-use wusel_match::ai::{self, About, Ai, Brain, Computer, Crew, Seat};
+use std::sync::Arc;
+use wusel_match::ai::{self, About, Ai, Brain, Cheat, Computer, Crew, Seat};
 use wusel_match::setup::{Device, Map, Setup, Tribe, Wish};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_s2::State;
@@ -12,6 +13,7 @@ use wusel_s2::commands::Command;
 use wusel_s2::data::{BuildingType, Nation};
 use wusel_s2::geometry::{Dir, Pt, Size};
 use wusel_s2::ground::{Land, S2Ground, Surface};
+use wusel_s2::notes::Note;
 use wusel_s2::settings::{PlayerSetup, Settings};
 
 const HQS: [Pt; 2] = [Pt { x: 16, y: 16 }, Pt { x: 48, y: 16 }];
@@ -65,13 +67,15 @@ fn register() {
             text: String::new(),
             tribes: vec![tribe(0), tribe(1)],
             levels: ["one", "two", "three"].map(String::from).to_vec(),
+            cheats: vec![(3, Cheat::Sight)],
+            choices: vec![Cheat::Sight, Cheat::Goods],
             original: false,
         }))
     });
 }
 
 fn woodman(level: u8) -> Computer {
-    Computer { ai: "woodman".into(), level }
+    Computer::new("woodman", level)
 }
 
 fn a_match(second: Nation) -> Match {
@@ -103,6 +107,8 @@ fn it_plays_with_orders_like_people() {
     let (mut crew, mut orders) = (Crew::default(), Vec::new());
     run(&mut m, &mut crew, &mut orders, 40);
     assert_eq!((sites(&m, 1), sites(&m, 2)), (0, 1), "the second one is ordered, but not there yet");
+    let roads = |m: &Match, after| m.s2_news(after).filter(|n| matches!(n, Note::RoadBuilt { player: 1, .. })).count();
+    assert_eq!((roads(&m, 0), roads(&m, 21), roads(&m, 40)), (1, 0, 0), "whoever asks learns what has happened since");
 
     // a savegame: the choice is in the match, the memory beside it
     let (state, memory) = (m.to_bytes(), crew.to_bytes());
@@ -114,6 +120,8 @@ fn it_plays_with_orders_like_people() {
     run(&mut again, &mut its_crew, &mut Vec::new(), 100);
     run(&mut m, &mut crew, &mut orders, 100);
     assert_eq!((sites(&m, 2), sites(&again, 2)), (3, 3), "the order that waited is not lost");
+    run(&mut m, &mut crew, &mut orders, wusel_match::NEWS_TICKS);
+    assert_eq!(roads(&m, 0), 0, "and forgets it again");
 }
 
 #[test]
@@ -135,8 +143,8 @@ fn seats_change_hands_while_it_runs() {
     m.step(&[(0, m.computer_takes(2))]);
     assert_eq!(m.computer(2), None);
     // a computer player that this machine does not have
-    m.step(&takes(1, Some(Computer { ai: "elsewhere".into(), level: 9 })));
-    m.step(&takes(2, Some(Computer { ai: "elsewhere".into(), level: 9 })));
+    m.step(&takes(1, Some(Computer::new("elsewhere", 9))));
+    m.step(&takes(2, Some(Computer::new("elsewhere", 9))));
     m.step(&takes(99, Some(woodman(1))));
     run(&mut m, &mut crew, &mut orders, 60);
     assert_eq!(sites(&m, 2), 0);
@@ -154,7 +162,7 @@ fn the_lobby_offers_what_fits() {
 
     assert!(!s.set_computer(2, Some(woodman(1))), "it cannot play that tribe");
     assert!(!s.set_computer(1, Some(woodman(4))) && !s.set_computer(1, Some(woodman(0))) && !s.set_computer(9, Some(woodman(1))));
-    assert!(!s.set_computer(1, Some(Computer { ai: "nobody".into(), level: 1 })));
+    assert!(!s.set_computer(1, Some(Computer::new("nobody", 1))));
     assert!(s.set_computer(3, Some(woodman(1))) && s.set_computer(4, Some(woodman(1))));
     assert_eq!((s.tribes(1).len(), s.tribes(2), s.tribes(4)), (4, vec![tribe(3)], vec![tribe(0), tribe(1)]));
     assert!(s.set_tribe(4, Some(tribe(1))) && !s.set_tribe(4, Some(tribe(2))) && !s.set_tribe(3, None) && !s.set_tribe(1, None));
@@ -179,4 +187,79 @@ fn seats_as_text() {
     register();
     let m = a_match(Nation::Japanese);
     assert_eq!(ai::seats_from_text("1:3, 2:1,x,1:woodman:1,1:woodman:7,2:woodman:1,3:1,", &m), [(1, woodman(3)), (1, woodman(1))]);
+}
+
+#[test]
+fn cheats_are_never_hidden() {
+    register();
+    let map = Map { game: GameId::S2, name: "Test".into(), checksum: 0 };
+    let mut s = Setup::new(map, vec![None], "Host", vec![GameId::S2]);
+    let mut c = woodman(1);
+    assert_eq!(c.cheats, []);
+    assert!(c.set_cheat(Cheat::Goods, true) && c.set_cheat(Cheat::Sight, true) && !c.set_cheat(Cheat::Mines, true));
+    assert_eq!(c.cheats, [Cheat::Sight, Cheat::Goods]);
+    assert!(s.set_computer(1, Some(c.clone())));
+    assert!(c.set_cheat(Cheat::Sight, false) && c.cheats == [Cheat::Goods]);
+    // at its best level it always does, and says so
+    let mut best = woodman(3);
+    assert_eq!(best.cheats, [Cheat::Sight]);
+    assert!(!best.set_cheat(Cheat::Sight, false));
+    best.cheats.clear();
+    assert!(!s.set_computer(1, Some(best)), "it hides one");
+    assert_eq!(Computer::new(ai::S4_OWN, 1).cheats, [Cheat::Sight, Cheat::Mines], "the one of the original game");
+    assert!(Cheat::ALL.into_iter().all(|c| Cheat::from_name(c.name()) == Some(c)));
+}
+
+/// Made by somebody in the game; the text is its name and how many it builds.
+struct Made(About, String);
+
+impl Ai for Made {
+    fn about(&self) -> &About {
+        &self.0
+    }
+    fn recipe(&self) -> String {
+        self.1.clone()
+    }
+    fn begin(&self, seat: Seat, _m: &Match, _memory: Option<&[u8]>) -> Box<dyn Brain> {
+        let level = self.1.split(':').nth(1).unwrap().parse().unwrap();
+        Box::new(WoodmanBrain { seat: Seat { level, ..seat }, built: 0 })
+    }
+}
+
+fn make(recipe: &str) -> Option<Arc<dyn Ai>> {
+    let (name, count) = recipe.split_once(':')?;
+    count.parse::<u8>().ok()?;
+    Some(Arc::new(Made(
+        About {
+            id: format!("made-{name}"),
+            name: name.into(),
+            author: "A player".into(),
+            text: String::new(),
+            tribes: vec![tribe(0)],
+            levels: vec!["normal".into()],
+            cheats: vec![],
+            choices: vec![],
+            original: false,
+        },
+        recipe.into(),
+    )))
+}
+
+#[test]
+fn a_recipe_travels_with_the_seat() {
+    ai::set_maker(make);
+    let ai = make("Anna:2").unwrap();
+    let anna = Computer { ai: "made-Anna".into(), level: 1, name: "Anna".into(), cheats: vec![], recipe: ai.recipe() };
+    assert!(anna.is_possible());
+    for bad in ["Anna", "Anna:x", "Berta:2"] {
+        assert!(!Computer { recipe: bad.into(), ..anna.clone() }.is_possible(), "{bad}");
+    }
+    assert!(!Computer { recipe: format!("Anna:2{}", " ".repeat(ai::MOST_RECIPE)), ..anna.clone() }.is_possible());
+    let mut m = a_match(Nation::Vikings);
+    m.set_computer(1, Some(anna.clone()));
+    // on a machine that got no more than the match
+    let mut there = Match::from_bytes(&m.to_bytes(), &Rulebook::default()).unwrap();
+    assert_eq!(there.computer(1), Some(anna));
+    run(&mut there, &mut Crew::default(), &mut Vec::new(), 100);
+    assert_eq!(sites(&there, 1), 2);
 }

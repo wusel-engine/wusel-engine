@@ -230,6 +230,7 @@ impl State {
             }
         }
         if !changed.is_empty() {
+            self.mission_land_changed(&changed);
             self.note(Note::LandChanged { nodes: changed });
         }
     }

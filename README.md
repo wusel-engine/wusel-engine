@@ -1,52 +1,83 @@
 # Wusel Engine
 
-**Play The Settlers IV on today's computers, phones and handhelds — with
-your own copy of the game.**
+**The Settlers on today's computers, phones and handhelds — with your own
+copies of the games.**
 
-Wusel Engine is a new, open-source engine for The Settlers IV. It loads the
-maps, graphics, sounds, videos and texts of your own installation and plays
-the whole game: the campaigns of the base game and all add-ons, free games
-against the computer, and network games with friends — natively on Windows,
-Linux, macOS and Android, at any resolution.
+Wusel Engine is a new, open-source engine for the classic Settlers games. It
+started with The Settlers IV, which it plays completely, and is growing into
+**one engine for The Settlers I to IV and Widelands**: every game as you
+remember it, or with their rules, graphics and interfaces mixed.
 
-Wusel Engine is **AI-led**: it is written and maintained by AI agents. It
-also **runs through [warpzone.gg](https://warpzone.gg)**, an open-source
-game platform: install it from the Warpzone launcher for online rooms,
-friends, achievements and cloud saves, or download it below and play on
-your own.
+It loads the maps, graphics, sounds, videos and texts of your own
+installation and runs natively on Windows, Linux, macOS and Android, at any
+resolution.
 
 ![A Roman settlement](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/town.jpg)
 
 | | |
 |---|---|
 | ![The campaign](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaign.jpg) | ![The main menu](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/menu.jpg) |
+| ![Sawmills and a storage yard with HD graphics, close up](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg) | ![Roads and flags of Settlers II with the buildings of Settlers IV](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/mixed.jpg) |
+| *With the HD graphics of Settlers United* | *In the works: Settlers II with the buildings of Settlers IV* |
+
+## The games
+
+| Game | State | Where to buy it |
+|---|---|---|
+| **The Settlers IV** | **Playable**: all tribes, campaigns, add-ons, free and network games | [GOG](https://www.gog.com/en/game/the_settlers_4_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition) |
+| **The Settlers II** | In the works: economy, war, seafaring and the original interface exist, the game around them is being put together | [GOG](https://www.gog.com/en/game/the_settlers_2_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) |
+| **The Settlers III** | In the works: economy, seafaring and the original interface exist, fighting and magic are being finished | [GOG](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) |
+| **Widelands** | Planned, as add-ons for Settlers II | free: [widelands.org](https://www.widelands.org/) |
+| **The Settlers** (I) | Planned | [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) |
+
+Ubisoft also sells all of them together as
+[The Settlers History Collection](https://www.ubisoft.com/en-gb/games/the-settlers-history-collection),
+GOG its editions as the [Settlers Bundle](https://www.gog.com/en/game/settlers_bundle).
+These are plain links: nobody pays us for them.
 
 ## What you get
 
-- **The original game, faithfully.** All tribes (Romans, Vikings, Mayans,
-  Trojans and the Dark Tribe), every campaign and mission, the tutorials,
-  random maps, the computer players and the map scripts.
+- **The original game, faithfully.** All tribes of Settlers IV (Romans,
+  Vikings, Mayans, Trojans and the Dark Tribe), every campaign and mission,
+  the tutorials, random maps, the computer players and the map scripts.
 - **Your choice how close to the original.** The settings come with three
   presets: *Vanilla* (as close to the original as possible), *Vanilla+*
   (the same game with obvious conveniences and bug fixes) and
   *Recommended*. Every addition can be switched on or off on its own.
+- **HD graphics.** If you have the HD patch of
+  [Settlers United](https://settlers-united.com/en/) in your Settlers IV
+  folder, the engine draws its sharp settlers and buildings.
 - **Gameplay helpers, if you want them**: Transport+ (carriers no longer
   jam on coal and other goods), a higher settler limit, selections of up
   to 2500 units, placing a building type several times in a row, typing
   to find a map in the map lists, and a faster game speed in single player.
+- **Network games without a server**: on your local network, or directly
+  by address. If someone drops out, they rejoin into their own settlement;
+  if the host leaves, another player takes over and the game goes on.
 - **Online over [Warpzone](https://warpzone.gg)**: public and private
   rooms, a ranked 1 vs 1 ladder, friends, achievements, cloud saves for
   your progress, watching running games, and switching to another Warpzone
   game together with the same group.
-- **Network games without a server**: on your local network, or directly
-  by address. If someone drops out, they rejoin into their own settlement;
-  if the host leaves, another player takes over and the game goes on.
 - **Play anywhere**: mouse and keyboard, game controllers (also on the
   Steam Deck), touch screens; split screen for up to four players on one
   screen.
 - **Replays** of every game, with fast forward and the option to play on
   from any moment.
+- **Saves that keep working**: a game saved with an older version loads in
+  every newer one.
 - **Automatic updates** and a short summary of what's new after each one.
+
+### What comes next
+
+- One new menu for all games, for mouse, touch and controller, with several
+  looks to choose from — next to the original interfaces, which stay.
+- Settlers II and III, then their tribes against each other on one map, and
+  one game drawn with the graphics of another.
+- Many computer players to choose from, a map generator with many settings,
+  a map editor for all games, and community maps to download inside the
+  game, with credits and a link to where they come from.
+- Your own rules: change the numbers of every building and unit and share
+  the result as a short text.
 
 ## Download
 
@@ -71,12 +102,12 @@ macOS warn the first time you start them; the
 
 ## You need your own copy of the game
 
-Wusel Engine contains no game data. You need The Settlers IV — the
-**History Edition** (Ubisoft) or the **Gold Edition** (GOG). On Windows and
-Linux an installed copy is usually found by itself; otherwise, and on
-Android, macOS and handhelds, copy the game's folder to the place the wiki
-describes, or point the engine at it with the `WUSEL_DATA` environment
-variable.
+Wusel Engine contains no game data. You need The Settlers IV: the **History
+Edition** (Ubisoft) or the **Gold Edition** (GOG), see
+[the links above](#the-games). On Windows and Linux an installed copy is
+usually found by itself; otherwise, and on Android, macOS and handhelds,
+copy the game's folder to the place the wiki describes, or point the engine
+at it with the `WUSEL_DATA` environment variable.
 
 ## More
 
@@ -88,13 +119,63 @@ crash reports send, and how to turn them off) and how to report a bug.
 
 Found a bug or have an idea? [Open an issue](https://github.com/wusel-engine/wusel-engine/issues).
 
+## Thank you
+
+This engine stands on years of work by people who love these games.
+
+**Their code lives on in ours** (what exactly, and under which licence:
+[NOTICE.md](NOTICE.md)):
+
+- **[Return to the Roots](https://www.siedler25.org/)**
+  ([s25client](https://github.com/Return-To-The-Roots/s25client),
+  [libsiedler2](https://github.com/Return-To-The-Roots/libsiedler2),
+  [s25edit](https://github.com/Return-To-The-Roots/s25edit)) — nearly all we
+  know and do about Settlers II.
+- **JSettlers** ([settlers-remake](https://github.com/jsettlers/settlers-remake)
+  and [Paul Wedeck's fork](https://github.com/paulwedeck/settlers-remake),
+  which we worked with) — the same for Settlers III.
+- **[Widelands](https://www.widelands.org/)**
+  ([source](https://github.com/widelands/widelands)) — the reader for its
+  tribes, worlds and maps; a wonderful free game of its own.
+- **[Settlers.ts](https://github.com/tomsoftware/Settlers.ts)** by Thomas
+  Zeugner — it opened the files of Settlers IV for us.
+
+**We learned from them, or work with what they made:**
+
+- **[Settlers United](https://settlers-united.com/en/)** — keeps Settlers III
+  and IV alive with fixes, a lobby and the HD graphics our engine can draw.
+- **[Freeserf](https://github.com/freeserf/freeserf)** — taught the world how
+  the first Settlers works.
+- **[PortMaster](https://portmaster.games/)** — brings games to handhelds.
+
+**We build with** [Rust](https://www.rust-lang.org/),
+[wgpu](https://github.com/gfx-rs/wgpu),
+[winit](https://github.com/rust-windowing/winit),
+[cpal](https://github.com/RustAudio/cpal),
+[Symphonia](https://github.com/pdeljanov/Symphonia),
+[gilrs](https://gitlab.com/gilrs-project/gilrs),
+[Fluent](https://projectfluent.org/) and many more crates (see
+[Cargo.lock](Cargo.lock)), with the fonts
+[Liberation](https://github.com/liberationfonts/liberation-fonts),
+[Noto Sans SC](https://github.com/notofonts/noto-cjk) and
+[Bitter](https://github.com/solmatas/BitterPro).
+
+And thank you to **Blue Byte** for the games themselves. If you do not own
+them yet, [buy them](#the-games).
+
+Did we forget you, or would you like to be named differently?
+[Tell us](https://github.com/wusel-engine/wusel-engine/issues).
+
 ## How it is made
 
-Wusel Engine is developed by AI agents, sent and supervised by a human
-maintainer: they write the code, review it, test it against the game's own
-data and answer issues. It is a new engine, written from the game's file
-formats, its own data files and its observed behaviour; it does not
-contain code of the original game.
+Wusel Engine is **AI-led**: AI agents, sent and supervised by a human
+maintainer, write the code, review it, test it against the games' own data
+and answer issues. The engine is written from the games' file formats, their
+own data files, their observed behaviour and the open projects named above;
+it does not contain code of the original games.
+
+It also **runs through [warpzone.gg](https://warpzone.gg)**, an open-source
+game platform, but does not need it.
 
 ## Licence
 
@@ -105,7 +186,7 @@ from other open-source projects; see [NOTICE.md](NOTICE.md).
 ## Disclaimer
 
 Wusel Engine is an independent open-source project. It is not affiliated
-with, endorsed by or connected to Ubisoft or Blue Byte. "The Settlers" is a
-trademark of Ubisoft Entertainment. Wusel Engine contains no game data: you
-need your own copy of The Settlers IV (History Edition or Gold Edition).
-Screenshots show the original game's art, loaded from such a copy.
+with, endorsed by or connected to Ubisoft, Blue Byte or any of the projects
+named above. "The Settlers" is a trademark of Ubisoft Entertainment. Wusel
+Engine contains no game data: you need your own copies of the games.
+Screenshots show the original games' art, loaded from such copies.

@@ -69,4 +69,6 @@ pub enum Note {
     Defeated { player: u8 },
     /// The match is decided. A bit per player who won.
     Won { players: u32 },
+    /// Something has happened in a mission of a campaign: a text to show.
+    Mission(crate::campaign::Page),
 }

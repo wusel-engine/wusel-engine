@@ -9,6 +9,7 @@
 //! in `tests/`.
 
 mod borders;
+mod campaign;
 mod paths;
 mod quality;
 mod roads;
