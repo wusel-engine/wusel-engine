@@ -458,7 +458,8 @@ fn our_own_buildings_are_drawn() {
                 assert_ne!(house, shown(&plain), "{own:?}");
                 assert_eq!(shown(&BuildingInfo { door_open: true, ..info }).len(), 3, "{own:?}");
                 let site = Stage::Construction { boards: 2, stones: 1, frame: 100, walls: 50 };
-                assert_eq!(shown(&BuildingInfo { stage: site, ..info }).len(), 4 + 4, "{own:?}");
+                // the stone of the site with its shadow, two boards and a stone; frame and walls
+                assert_eq!(shown(&BuildingInfo { stage: site, ..info }).len(), 5 + 4, "{own:?}");
                 let Door::OnWay { y } = look.door_of(&info) else { panic!("{own:?}") };
                 assert!((10.0..20.0).contains(&y), "{own:?}");
                 let vikings = BuildingInfo { nation: Nation::Vikings, ..info };
