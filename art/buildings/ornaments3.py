@@ -380,8 +380,9 @@ def egyptian1():
 
 
 def egyptian2():
-    """A cat of black stone with a golden collar."""
+    """A cat of bronze with a collar of blue and gold."""
     mats, trim, gold, blue, teal, ruby, black, sand, water, leaves = nile()
+    black = flat("catbronze", (66, 32, 2), (156, 90, 14), (244, 180, 76), .3, rough=.45)
     z = steps(((27, 21, 3.4), (22, 16, 9)), mats[2])
     for n, w in enumerate(shaft(-11, -8, 11, 8, 4.4, 11.4)[:2]):
         glyphs(w, 1, 6 if n else 4, blue, 1.8, n, [blue, ruby, teal])
@@ -393,7 +394,7 @@ def egyptian2():
         egg(P(6.8, s * 2.6, 1.3), (2.6, 1.8, 1.4), black)
         egg(P(-4, s * 5.4, 5), (6, 3, 5.4), black)
         tube([P(2.2, s * 2.4, 32), P(1.8, s * 3.6, 36), P(1.6, s * 4, 39.4)], [2.0, 1.5, .1], black, 6)
-        egg(P(6.6, s * 1.6, 31.4), .7, gold)
+        egg(P(6.6, s * 1.6, 31.4), .8, teal)
     egg(P(2.8, 0, 30), (4.6, 4.3, 4.2), black)
     egg(P(6.4, 0, 28.6), (2.2, 2.2, 1.7), black)
     for k, q in enumerate((gold, blue, gold)):
@@ -404,6 +405,8 @@ def egyptian2():
 def egyptian3():
     """A pond with lotus."""
     mats, trim, gold, blue, teal, ruby, black, sand, water, leaves = nile()
+    leaves = [flat(f"olive{i}", *c) for i, c in enumerate((((30, 44, 4), (78, 98, 14), (156, 170, 48)), ((20, 34, 4), (56, 78, 12), (116, 136, 32)), ((54, 56, 6), (116, 118, 20), (188, 184, 60))))]
+    water = material("pond", [(10, 52, 66), (34, 104, 120), (120, 184, 180)], (.25, .25, .25), rough=.25, bump=.3)
     for q, h, m, k in ((23, 3, mats[2], 0), (20, 8.4, mats[0], 1)):
         for w in shaft(-q, -q, q, q, 0, h):
             blocks(w, m, 4.2, 8, 3.4, even=.5, gap=.06)
@@ -412,12 +415,12 @@ def egyptian3():
     for x, y in ((-20, -20), (20, -20), (-20, 20), (20, 20)):
         box((x, y, 8), (7, 7, 5), trim, wear=.3)
     mesh("water", [(-18, -18, 7.4), (18, -18, 7.4), (18, 18, 7.4), (-18, 18, 7.4)], [(0, 1, 2, 3)], water)
-    pink, white = flat("lotus", (196, 60, 120), (246, 140, 180), (255, 226, 236)), flat("petalwhite", (190, 180, 190), (240, 236, 240), (255, 255, 255))
+    pink, white = flat("lotus", (190, 84, 30), (244, 150, 70), (255, 220, 160)), flat("petalwhite", (186, 160, 116), (238, 218, 176), (255, 248, 222))
     r = random.Random(8)
     for i in range(13):
         x, y = r.random() * 30 - 15, r.random() * 30 - 15
         lathe((x, y, 7.6), [(3.2 + r.random(), 0), (2.6, .5), (.1, .3)], leaves[i % 3], 11, .8)
-    for x, y, k, h in ((-8, -7, pink, 4), (6, -11, white, 3), (-10, 8, white, 5), (6, 5, pink, 8), (12, 12, pink, 5)):
+    for x, y, k, h in ((-8, -7, white, 4), (7, 3, pink, 6), (-8, 9, white, 5)):
         stick((x, y, 7), (x, y, 8 + h), .8, leaves[0], n=6)
         for ring, n, q, t in ((0, 7, 3.6, .5), (1, 6, 2.6, .9), (2, 4, 1.4, 1.3)):
             for i in range(n):
@@ -431,12 +434,15 @@ def egyptian3():
 def egyptian4():
     """A date palm in a ring of stones."""
     mats, trim, gold, blue, teal, ruby, black, sand, water, leaves = nile()
-    bricks((0, 0), [(15, 0), (14.6, 6)], [mats[2], mats[1]], 5, 8, 4, filled=False)
-    ground(12.6, M["earth"], z=4.4)
-    bark = flat("palmbark", (70, 40, 14), (140, 92, 40), (206, 154, 84))
-    line = smooth_line([(0, 0, 3), (2, -1.6, 22), (.6, 0, 42), (-3, 2, 60)], 7)
+    leaves = [flat(f"olive{i}", *c) for i, c in enumerate((((30, 44, 4), (78, 98, 14), (156, 170, 48)), ((20, 34, 4), (56, 78, 12), (116, 136, 32)), ((54, 56, 6), (116, 118, 20), (188, 184, 60))))]
+    bricks((0, 0), [(18, 0), (17.6, 3)], [mats[2]], 5, 8, 4, filled=False)
+    bricks((0, 0), [(15.6, 2), (14.8, 10)], mats[0], 4, 7, 3.4, filled=False)
+    hoops((0, 0), 16.6, 9.6, [trim, ruby, trim], 1.5)
+    ground(12.6, M["earth"], z=8.4)
+    bark = flat("palmbark", (84, 44, 6), (166, 100, 28), (232, 164, 72))
+    line = smooth_line([(0, 0, 6), (2, -1.6, 24), (.6, 0, 43), (-3, 2, 60)], 7)
     for i, (a, b) in enumerate(zip(line, line[1:])):
-        w = 3.7 - 1.3 * i / len(line)
+        w = 4.1 - 1.4 * i / len(line)
         tube([a, b + (b - a) * .1], [w * .82, w * 1.16], bark, 9, False)
     top = line[-1]
     for i in range(15):
@@ -451,7 +457,7 @@ def egyptian4():
             egg(o + Vector((r.random() * 4 - 2, r.random() * 4 - 2, -r.random() * 7)), 1.1, date)
     for i in range(16):
         a = i * 2.4
-        leaf((9 * math.cos(a), 9 * math.sin(a), 6), (math.cos(a) * .4 - .3, math.sin(a) * .4 - .3, 1), 2.4, leaves[i % 3])
+        leaf((9 * math.cos(a), 9 * math.sin(a), 10), (math.cos(a) * .4 - .3, math.sin(a) * .4 - .3, 1), 2.4, leaves[i % 3])
 
 
 def egyptian5():
@@ -574,7 +580,7 @@ def egyptian8():
 
 
 def egyptian9():
-    """A blue scarab that rolls the sun."""
+    """A scarab of golden stone, its wings edged with blue, that rolls the sun."""
     mats, trim, gold, blue, teal, ruby, black, sand, water, leaves = nile()
     z = steps(((34, 30, 3.4),), mats[2])
     for n, w in enumerate(shaft(-13, -11, 13, 11, z, z + 9)):
@@ -583,16 +589,16 @@ def egyptian9():
     z = steps(((30, 26, 2.4),), trim, z=z + 9)
     P = ahead((4, 0, z), 180)
     for s in (-1, 1):
-        egg(P(-4, s * 3.4, 6), (11, 6.4, 7.4), blue)
+        egg(P(-4, s * 3.4, 6), (11, 6.4, 7.4), sand)
         for i, (f, g) in enumerate(((8, 14), (-2, 3), (-10, -14))):
-            tube([P(f - 2, s * 6, 4), P((f + g) / 2, s * 12, 5), P(g, s * 12.6, .8)], [1.4, 1.2, .8], teal, 6)
+            tube([P(f - 2, s * 6, 4), P((f + g) / 2, s * 12, 5), P(g, s * 12.6, .8)], [1.6, 1.3, .9], trim, 6)
     egg(P(7, 0, 5.6), (4.6, 7.6, 5.4), teal)
-    egg(P(11.6, 0, 4.6), (2.8, 4.6, 3), blue)
-    tube([P(-14.6, 0, 7), P(-8, 0, 13.4), P(0, 0, 14.4), P(4, 0, 11.6)], [.7, .8, .8, .7], gold, 6)
+    egg(P(11.6, 0, 4.6), (2.8, 4.6, 3), sand)
+    tube([P(-14.6, 0, 7), P(-8, 0, 13.4), P(0, 0, 14.4), P(4, 0, 11.6)], [.9, 1.2, 1.2, .9], blue, 6)
     tube([P(3.6, -8, 5), P(3.8, 0, 12), P(3.6, 8, 5)], .9, gold, 6)
-    egg(P(18, 0, 12), 7.4, shine("sun", [(210, 90, 0), (255, 170, 10), (255, 236, 110)], .4, .2), rough=.02)
+    egg(P(18, 0, 12), 7.4, shine("sun", [(150, 60, 0), (226, 120, 10), (255, 196, 80)], .4, .2), rough=.02)
     for s in (-1, 1):
-        tube([P(11, s * 4, 5), P(14, s * 7, 10), P(17, s * 6.6, 14)], [1.3, 1.1, .7], teal, 6)
+        tube([P(11, s * 4, 5), P(14, s * 7, 10), P(17, s * 6.6, 14)], [1.4, 1.2, .8], trim, 6)
 
 
 def egyptian10():
@@ -641,16 +647,17 @@ def egyptian11():
 def egyptian12():
     """A seat below a striped cloth."""
     mats, trim, gold, blue, teal, ruby, black, sand, water, leaves = nile()
-    white = flat("linen", (176, 164, 140), (232, 222, 198), (255, 252, 240), .3)
+    blue_, blue = blue, ruby
+    white = flat("linen", (150, 100, 20), (228, 170, 56), (255, 224, 134), .3)
     for w, h in ((22, 3),):
         for q in shaft(-w, -w, w, w, 0, h):
             blocks(q, mats[2], 3, 8, 2, even=.5, gap=.06)
     mesh("floor", [(-22, -22, 3), (22, -22, 3), (22, 22, 3), (-22, 22, 3)], [(0, 1, 2, 3)], mats[1])
     H = 48
     for x, y, h in ((-18, -18, H - 5), (-18, 18, H - 5), (18, 18, H + 5), (18, -18, H + 5)):
-        stick((x, y, 3), (x, y, h), 1.5, ruby, 1.4, .02)
+        stick((x, y, 3), (x, y, h), 1.9, M["plank"], 1.7, .02)
         for t in (10, 20, 30):
-            lathe((x, y, t), [(1.5, 0), (2.1, .3), (2.1, 1.6), (1.5, 2)], gold, 12, 0)
+            lathe((x, y, t), [(1.8, 0), (2.5, .3), (2.5, 1.6), (1.8, 2)], blue_, 12, 0)
         egg((x, y, h + 1.6), 2.4, gold)
     a, b, c, d = (-19, 19, H - 5), (-19, -19, H - 5), (19, -19, H + 5), (19, 19, H + 5)
     cloth((a, b, c, d), [blue, white], 8, 2.6, .5)
@@ -660,14 +667,14 @@ def egyptian12():
         mesh("fringe", [(-19.4, y + w, H - 5), (-19.4, y - w, H - 5), (-19.8, y - w, H - 10), (-19.8, y, H - 12.4), (-19.8, y + w, H - 10)], [(0, 1, 2, 3, 4)], blue if i % 2 == 0 else white)
         x = -19 + 38 * (i + .5) / 8
         z = H - 5 + 10 * (x + 19) / 38
-        mesh("fringe", [(x - w, -19.4, z - 1), (x + w, -19.4, z + 1), (x + w, -19.8, z - 4.4), (x, -19.8, z - 6.8), (x - w, -19.8, z - 5.6)], [(0, 1, 2, 3, 4)], gold if i % 2 else white)
+        mesh("fringe", [(x - w, -19.4, z - 1), (x + w, -19.4, z + 1), (x + w, -19.8, z - 4.4), (x, -19.8, z - 6.8), (x - w, -19.8, z - 5.6)], [(0, 1, 2, 3, 4)], ruby if i % 2 else white)
     box((4, 0, 3), (13, 24, 7), sand)
-    box((4, 0, 10), (12, 22, 2.6), ruby, wear=1)
+    box((4, 0, 10), (12, 22, 2.6), blue_, wear=1)
     box((10, 0, 10), (4, 24, 12), trim, wear=.3)
     for y in (-13, 13):
         box((3, y, 3), (14, 3.4, 13), trim, wear=.3)
     for y in (-6, 6):
-        egg((3, y, 14), (3.4, 3.8, 2.4), blue if y < 0 else teal)
+        egg((3, y, 14), (3.4, 3.8, 2.4), blue_ if y < 0 else teal)
 
 
 # ---- Asians: red lacquer, golden tips, green tiles, pale stone -----------------------------------------------------------
