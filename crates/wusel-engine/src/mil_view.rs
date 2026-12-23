@@ -263,29 +263,13 @@ impl MilView {
                     kind,
                     missile,
                 } => {
-                    // war machines / warships: the hit lands 10 + distance ticks
-                    // after the launch, Viking lightning at once
-                    let ticks = match kind {
-                        8 | 10 => {
-                            if shooter_tribe(g, from) == Some(1) {
-                                1
-                            } else {
-                                10 + from.dist(to) as u32
-                            }
-                        }
-                        _ => match missile_look(missile) {
-                            Some(look) if g.world.inside(from) && g.world.inside(to) => {
-                                let hp = |p: Pos| {
-                                    crate::landscape::point_pos(
-                                        p.x as u32,
-                                        p.y as u32,
-                                        g.world.height[g.world.idx(p)],
-                                    )
-                                };
-                                Flight::new(&look, hp(from), hp(to)).n + 1
-                            }
-                            _ => 1,
-                        },
+                    // war machines and warships shoot one tick later
+                    let machine = matches!(kind, 8 | 10);
+                    let start = start + machine as u32;
+                    let ticks = if machine || g.world.inside(from) && g.world.inside(to) {
+                        g.missile_ticks(missile, from, to)
+                    } else {
+                        1
                     };
                     self.missiles.push(Missile {
                         from,
@@ -310,7 +294,10 @@ impl MilView {
         let t = g.tick;
         // war-machine / warship missiles that land now: impact animation and sound
         for m in &self.missiles {
-            if matches!(m.kind, 8 | 10) && m.start + m.ticks == t + 1 && g.world.inside(m.to) {
+            // the lightning is seen from the start on, the others when they land
+            let hammer = m.missile == wusel_game::military::missile::THORSHAMMER;
+            let now = if hammer { m.start == t } else { m.start + m.ticks == t };
+            if matches!(m.kind, 8 | 10) && now && g.world.inside(m.to) {
                 let i = g.world.idx(m.to);
                 let water = wusel_game::world::ground::is_water(g.world.ground[i]);
                 let o = g.world.map_obj[i];
@@ -323,8 +310,8 @@ impl MilView {
                     _ if water => (fx::IMPACT_WATER, snd::IMPACT_WATER),
                     _ => (fx::IMPACT_GROUND, snd::IMPACT_TARGET),
                 };
-                let effect = if m.ticks == 1 { fx::THORSHAMMER } else { effect };
-                let sound = if m.ticks == 1 { snd::THUNDER } else { sound };
+                let effect = if hammer { fx::THORSHAMMER } else { effect };
+                let sound = if hammer { snd::THUNDER } else { sound };
                 self.effects.push(Effect {
                     at: m.to,
                     effect,
@@ -461,15 +448,6 @@ impl MilView {
 pub const EFFECT_TICKS: u32 = 48;
 /// Flight time of a temple strike bolt (the damage lands 6..21 ticks later).
 pub const STRIKE_TICKS: u32 = 6;
-
-/// Tribe of the vehicle standing on a cell (missile source).
-fn shooter_tribe(g: &Game, p: Pos) -> Option<u8> {
-    if !g.world.inside(p) {
-        return None;
-    }
-    let e = g.entities.get(g.world.map_obj[g.world.idx(p)])?;
-    matches!(e.kind, Kind::Vehicle(_)).then_some(e.tribe)
-}
 
 /// What a selection consists of (one kind at a time).
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]

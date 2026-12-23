@@ -2431,6 +2431,11 @@ impl Ui {
         self.layers.last().map_or(&[], |l| &l.texts)
     }
 
+    /// Texts of help and messages over the page, for tests.
+    pub fn floating(&self) -> &[Painted] {
+        &self.floating
+    }
+
     /// This text can be read somewhere, for tests.
     pub fn explained(&self, text: &str) -> bool {
         text.is_empty() || self.texts().iter().chain(&self.floating).any(|t| &*t.text == text)

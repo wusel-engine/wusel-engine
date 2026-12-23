@@ -269,7 +269,7 @@ panic. All names in it are for ever; one that has to change goes into
 ## Texts to share
 
 Presets, the settings of generated maps and player-made computer players can be copied as a line of text
-(`wusel-share`: `WuselPreset1-…`, `WuselMap1-…`, `WuselAi1-…`). People keep such codes for years,
+(`wusel-share`: `WuselPreset2-…`, `WuselMap2-…`, `WuselAi2-…`). People keep such codes for years,
 so an old one must work in every later version: names instead of positions,
 all values written out, unknown names kept and reported, and a setting that a code
 does not mention behaves as before that setting existed. The rules are in the

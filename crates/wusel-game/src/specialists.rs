@@ -335,6 +335,12 @@ impl Game {
         }
     }
 
+    /// The next phase, still in this tick: he does not stand about between two pieces of work.
+    fn goes_on(&mut self, id: Id, phase: Phase) {
+        self.set_phase(id, phase, 0);
+        self.update_specialist(id);
+    }
+
     /// Walk one step toward `goal`; `Some(arrived?)` when walking ended.
     fn spec_walk(&mut self, id: Id, goal: Pos, flags: u32, part: &str) -> Option<bool> {
         let walk_part = if part.is_empty() {
@@ -361,8 +367,7 @@ impl Game {
         }
     }
 
-    /// Play a work animation; returns its length in ticks (`duration` 0 =
-    /// one animation run, else whole runs covering `duration`).
+    /// Play a work animation; returns its length in ticks (`duration` 0 = one animation run).
     fn spec_anim(&mut self, id: Id, part: &str, duration: u32, toward: Option<Pos>) -> u32 {
         let Some(e) = self.entities.get(id) else {
             return 1;
@@ -373,11 +378,7 @@ impl Game {
             dir = direction_of(t.x - pos.x, t.y - pos.y);
         }
         let (p, f) = self.part_frames(tribe, part, dir);
-        let n = if duration == 0 {
-            f
-        } else {
-            duration.div_ceil(f).max(1) * f
-        };
+        let n = if duration == 0 { f } else { duration };
         let tick = self.tick;
         let s = self.entities.settler_mut(id).unwrap();
         s.anim = p;
@@ -483,7 +484,7 @@ impl Game {
         }
         if let Some(c) = found {
             self.reserve_cell(id, stype, c);
-            self.set_phase(id, Phase::GoWork, 0);
+            return self.goes_on(id, Phase::GoWork);
         } else if next >= far.len() {
             return self.spec_finish(id);
         }
@@ -526,8 +527,7 @@ impl Game {
         match sp.phase {
             Phase::GoOrder => {
                 if self.walk_to_order(id, &sp, "") {
-                    self.set_phase(id, Phase::Decide, 0);
-                    self.sched.register(id, 1);
+                    self.goes_on(id, Phase::Decide);
                 }
             }
             Phase::Decide => {
@@ -564,8 +564,7 @@ impl Game {
                     s.cell = None;
                 }
                 self.entities.settler_mut(id).unwrap().anim = 0;
-                self.set_phase(id, Phase::Decide, 0);
-                self.sched.register(id, 1);
+                self.goes_on(id, Phase::Decide);
             }
             _ => self.spec_finish(id),
         }
@@ -663,8 +662,7 @@ impl Game {
         match sp.phase {
             Phase::GoOrder => {
                 if self.walk_to_order(id, &sp, "") {
-                    self.set_phase(id, Phase::Decide, 0);
-                    self.sched.register(id, 1);
+                    self.goes_on(id, Phase::Decide);
                 }
             }
             Phase::Decide => {
@@ -705,8 +703,7 @@ impl Game {
                     s.cell = None;
                 }
                 self.entities.settler_mut(id).unwrap().anim = 0;
-                self.set_phase(id, Phase::Decide, 0);
-                self.sched.register(id, 1);
+                self.goes_on(id, Phase::Decide);
             }
             _ => self.spec_finish(id),
         }

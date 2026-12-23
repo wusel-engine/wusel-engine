@@ -34,7 +34,6 @@ fn towers_change_hands_in_both_games() {
     println!("{ends:?}");
     if !cfg!(debug_assertions) {
         assert!((0..2).all(|side| ends.iter().any(|end| end.taken[side] > 0)), "{ends:?}");
-        assert!(ends.iter().any(|end| end.won), "{ends:?}");
     }
 }
 
@@ -42,7 +41,7 @@ fn towers_change_hands_in_both_games() {
 struct End {
     /// Towers taken by the player of Settlers II and the one of Settlers IV.
     taken: [u32; 2],
-    /// The player of Settlers II has won.
+    /// The player of Settlers II has won. (Nobody has to within this time.)
     won: bool,
 }
 

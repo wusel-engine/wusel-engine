@@ -17,6 +17,14 @@ pub const MINUTE: u32 = 1200;
 /// Microseconds for all players in a tick, more without optimization.
 pub const THINKING: u128 = if cfg!(debug_assertions) { 20_000 } else { 1000 };
 
+/// The time this thread has had a processor, where the system tells: others may want it, too.
+fn clock() -> std::time::Duration {
+    static BEGIN: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+    let own = text.and_then(|t| t.split_whitespace().next()?.parse().ok());
+    own.map_or_else(|| BEGIN.elapsed(), std::time::Duration::from_nanos)
+}
+
 /// A match with everything around it.
 pub struct Table {
     pub m: Match,
@@ -59,9 +67,9 @@ impl Table {
                 }
             }
             self.m.step(&self.orders);
-            let start = std::time::Instant::now();
+            let start = clock();
             self.orders = self.crew.think(&self.m);
-            self.thinking += start.elapsed();
+            self.thinking += clock().saturating_sub(start);
         }
     }
 

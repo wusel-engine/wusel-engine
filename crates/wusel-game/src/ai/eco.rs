@@ -530,6 +530,8 @@ pub enum Entry {
     People {
         pending: Option<u32>,
         exp: u32,
+        /// It has ordered a residence and waits until all of them are empty.
+        emptying: bool,
     },
     Building,
     Expansion {
@@ -712,6 +714,7 @@ impl EcoAi {
         ai.add(Entry::People {
             pending: None,
             exp: 0,
+            emptying: false,
         });
         ai.add(Entry::Building);
         ai.add(Entry::Expansion { act: 0, cycle: 0 });
@@ -811,6 +814,12 @@ impl EcoAi {
 
     fn working(pa: &PlayerAi, btype: u16) -> usize {
         pa.census.built(btype)
+    }
+
+    /// Somebody of the player has learnt what a building needs, whether he has work or not.
+    fn has_trained(g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> bool {
+        let who = super::info(g, g.tribe_of(player), btype).map_or(0, |i| i.inhabitant);
+        who > 0 && pa.census.settlers(who as u16) > 0
     }
 
     /// Working, or a placed site with progress > p.
@@ -923,8 +932,8 @@ impl EcoAi {
         e: &mut Entry,
     ) -> (bool, bool) {
         match e {
-            Entry::People { pending, exp } => {
-                self.people(g, player, pa, key, pending, exp);
+            Entry::People { pending, exp, emptying } => {
+                self.people(g, player, pa, key, pending, exp, emptying);
                 (false, false)
             }
             Entry::Building => {
@@ -1590,7 +1599,8 @@ impl EcoAi {
         }
     }
 
-    /// Permission for a site. `key` = the site event.
+    /// Permission for a site to be put down (planned) or to go on (put down). `key` = the site
+    /// event.
     fn permission(
         &mut self,
         g: &mut Game,
@@ -1599,7 +1609,8 @@ impl EcoAi {
         s: &SiteEv,
         key: u32,
     ) -> bool {
-        if s.btype == b::SMALLTOWER {
+        let sturdy = pa.sturdy(g);
+        if s.btype == b::SMALLTOWER && (sturdy || self.alert != 0) {
             return true;
         }
         if self.alert != 0 {
@@ -1614,32 +1625,32 @@ impl EcoAi {
             {
                 return true;
             }
-        } else if pa.census.sites() >= super::steer::most_sites(g, pa) && !(pa.sturdy(g) && Self::is_urgent(pa, s.btype)) {
-            return false;
+        } else {
+            let few = pa.census.sites() < super::steer::most_sites(g, pa) || sturdy && Self::is_urgent(pa, s.btype);
+            // All parts of a chain are put down at once, and those whose turn has not come rest:
+            // what they need themselves can be planned in the meantime. A sturdy computer player
+            // has only a few sites and puts down what it can go on with.
+            if !few || !sturdy {
+                return few;
+            }
         }
         if let Some(t) = prod(s.btype).map(|p| p.tool).filter(|&t| t != 0) {
-            if pa.census.stock(t) == 0 && !(pa.sturdy(g) && Self::has_jobless(g, player, s.btype)) {
-                // order one tool and wait
-                if pa.census.built(b::TOOLSMITH) > 0 {
-                    let cur = g.players[player as usize - 1].tool_orders[t as usize];
-                    if cur == 0 {
-                        g.ai_cmd(
-                            player,
-                            Command::SetToolOrder {
-                                player,
-                                good: t,
-                                count: 1,
-                            },
-                        );
-                    }
+            let somebody = if sturdy { Self::has_jobless(g, player, s.btype) } else { Self::has_trained(g, player, pa, s.btype) };
+            if pa.census.stock(t) == 0 && !somebody {
+                let toolsmith = pa.census.built(b::TOOLSMITH) > 0;
+                if toolsmith && g.players[player as usize - 1].tool_orders[t as usize] == 0 {
+                    g.ai_cmd(player, Command::SetToolOrder { player, good: t, count: 1 });
                 }
-                return false;
+                if sturdy || !toolsmith {
+                    return false;
+                }
             }
         }
         Self::is_wanted(pa, s.btype) || Self::prerequisite(pa, s.btype)
     }
 
     /// People manager.
+    #[allow(clippy::too_many_arguments)]
     fn people(
         &mut self,
         g: &mut Game,
@@ -1648,6 +1659,7 @@ impl EcoAi {
         key: u32,
         pending: &mut Option<u32>,
         exp: &mut u32,
+        emptying: &mut bool,
     ) {
         use crate::ids::settler::{BUILDER, CARRIER, DIGGER};
         let c = &pa.census;
@@ -1674,12 +1686,27 @@ impl EcoAi {
                 return;
             };
             *pending = None;
+            *emptying = ok && !pa.sturdy(g);
             if !ok && !self.expansion_running() {
                 self.start_expansion(-3, key);
                 *exp = key;
             }
             return;
         }
+        // how many it still needs shows when all who live in the new house have come out
+        if *emptying {
+            let full = |x: &super::Bld| {
+                !x.built || g.entities.building(x.id).is_some_and(|h| h.to_release > 0)
+            };
+            let homes = |t: u16| (40..=b::RES_BIG).contains(&t);
+            if self.planned(b::RES_MEDIUM) + self.planned(b::RES_BIG) > 0
+                || pa.census.buildings.iter().any(|x| homes(x.btype) && full(x))
+            {
+                return;
+            }
+            *emptying = false;
+        }
+        let c = &pa.census;
         let missing =
             (n - c.settlers(DIGGER) as i32).max(0) + (n - c.settlers(BUILDER) as i32).max(0);
         // a residence plan or site still under construction

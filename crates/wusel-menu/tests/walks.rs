@@ -157,7 +157,7 @@ fn a_preset_as_text() {
     d.click("preset:own-1");
     d.click("share");
     let text = d.client.clipboard.clone();
-    assert!(text.starts_with("WuselPreset1-"), "{text}");
+    assert!(text.starts_with("WuselPreset2-"), "{text}");
 
     // somebody else, with an older version that does not know everything
     let mut w = sample::full();
@@ -183,7 +183,7 @@ fn a_preset_as_text() {
     assert_eq!(p.unknown["values"]["hints"], serde_json::json!(false));
     // and what was not known here goes on to the next
     d.click("share");
-    assert!(d.client.clipboard.starts_with("WuselPreset1-") && d.client.clipboard != text);
+    assert!(d.client.clipboard.starts_with("WuselPreset2-") && d.client.clipboard != text);
     let shared = wusel_share::find(&d.client.clipboard).unwrap();
     assert_eq!(shared.data["values"]["hints"], serde_json::json!(false));
 
@@ -362,7 +362,7 @@ fn a_random_map() {
     assert_ne!(last(&d).seed, first.seed);
     d.click("copy");
     let (code, recipe) = (d.client.clipboard.clone(), last(&d));
-    assert!(code.starts_with("WuselMap1-"));
+    assert!(code.starts_with("WuselMap2-"));
     for _ in 0..6 {
         d.click("undo");
     }
@@ -439,7 +439,7 @@ fn computer_players_of_ones_own() {
     d.click("minds");
     assert_eq!(d.menu.page(), "minds");
     d.click("share");
-    assert!(d.client.clipboard.starts_with("WuselAi1-"));
+    assert!(d.client.clipboard.starts_with("WuselAi2-"));
     d.click("paste");
     assert!(d.ui.is_open("message") && d.reads("Old fox"));
     d.click("answer:1");
