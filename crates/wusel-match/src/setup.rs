@@ -977,14 +977,15 @@ impl Setup {
             if choices.is_empty() && computer {
                 choices = own;
             }
-            if choices.iter().any(|t| t.game == self.map.game) {
-                choices.retain(|t| t.game == self.map.game);
-            }
             let p = &mut self.places[n as usize - 1];
+            // (first the guise: on a map of its own game only tribes of the other one can have it)
             if let Some(guise) = p.guise
                 && choices.iter().any(|t| t.can_look_like(guise))
             {
                 choices.retain(|t| t.can_look_like(guise));
+            }
+            if choices.iter().any(|t| t.game == self.map.game) {
+                choices.retain(|t| t.game == self.map.game);
             }
             if p.tribe.is_none() && !choices.is_empty() {
                 // splitmix64
