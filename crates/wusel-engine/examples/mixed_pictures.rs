@@ -121,6 +121,7 @@ fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
 fn main() -> Result<()> {
     env_logger::init();
     wusel_mind::play::install();
+    wusel_ai_s3::register();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match &args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["make", map, seats, minutes, to] => make(map, seats, minutes.parse()?, Path::new(to)),
