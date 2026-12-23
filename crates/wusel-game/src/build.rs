@@ -280,6 +280,9 @@ impl Game {
     pub(crate) fn new_building(&mut self, player: u8, btype: u16, at: Pos, site: Option<Site>) -> Option<Id> {
         let tribe = self.tribe_of(player);
         let info = self.building_info(tribe, btype)?;
+        // (the farms people play with have their mushrooms all around them)
+        let around = btype == crate::dark::set::FARM && self.dark_playable(player);
+        let work_center = if around { (0, 0) } else { info.working_pos };
         let b = Building {
             btype,
             site,
@@ -289,7 +292,7 @@ impl Game {
             worker_inside: false,
             role: RoleState::NeedWorker,
             piles: Vec::new(),
-            work_center: (info.working_pos.0 as i32, info.working_pos.1 as i32),
+            work_center: (work_center.0 as i32, work_center.1 as i32),
             search: [(0, 0); 2],
             warned: false,
             to_release: 0,

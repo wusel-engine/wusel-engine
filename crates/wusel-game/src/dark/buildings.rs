@@ -340,11 +340,15 @@ impl Game {
         if !b.working {
             return;
         }
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        // (its middle may be the farm itself)
+        let from = if self.dark_playable(owner) { self.exit_cell(id).unwrap_or(center) } else { center };
+        let area = (center, radius, from);
         let new = Farm { uid, ..Farm::default() };
         let mut f = self.dark.farms.remove(&id).filter(|f| f.uid == uid).unwrap_or(new);
         let mut inside = b.worker_inside && self.dark.workers.get(&w).is_some_and(|r| r.task == Task::Inside);
         if inside && f.sphere < SPHERE {
-            match self.farm_look(center, radius, false, &mut f.seed, 10) {
+            match self.farm_look(area, false, &mut f.seed, 10) {
                 Some(t) => self.farmer_go_out(id, w, t),
                 None if f.phase == FarmPhase::Rest && self.is_barren(id) => self.farmer_to_temple(id, w, f.sphere),
                 None => {}
@@ -360,7 +364,7 @@ impl Game {
             // (slaves at the farm help to find them)
             FarmPhase::Rest if tick > f.last + PAUSE => {
                 let slaves = self.dark.workers.iter().filter(|(s, r)| r.building == id && **s != w).count();
-                if let Some(t) = self.farm_look(center, radius, true, &mut f.ripe, 1 + slaves) {
+                if let Some(t) = self.farm_look(area, true, &mut f.ripe, 1 + slaves) {
                     self.remove_plant(t);
                     let there = tick + self.spores(t, id);
                     f.last = tick;
@@ -456,10 +460,11 @@ impl Game {
         }
     }
 
-    /// Goes on with the search at `next`, for `cells` more: a ripe mushroom, or a place for one.
-    fn farm_look(&self, center: Pos, radius: usize, ripe: bool, next: &mut u16, cells: usize) -> Option<Pos> {
+    /// Goes on with the search at `next`, for `cells` more: a ripe mushroom, or a place for one
+    /// with a way from `from`.
+    fn farm_look(&self, (center, radius, from): (Pos, usize, Pos), ripe: bool, next: &mut u16, cells: usize) -> Option<Pos> {
         let area = Spiral::get().up_to(radius);
-        let sector = self.tiling().sector(&self.world, center);
+        let sector = self.tiling().sector(&self.world, from);
         for _ in 0..cells {
             let e = &area[usize::from(*next) % area.len()];
             *next = ((usize::from(*next) + 1) % area.len()) as u16;

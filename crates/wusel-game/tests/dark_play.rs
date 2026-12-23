@@ -170,7 +170,7 @@ fn farms_bring_mana_and_slaves_more_of_it() {
     let before = mana(&g);
     run(&mut g, 14 * 60 * SECOND);
     let spheres = g.dark_player_ref(DARK).unwrap().mana_spheres;
-    assert!(spheres >= 2, "{spheres} spheres");
+    assert!(spheres >= 3, "{spheres} spheres");
     assert_eq!(mana(&g), before + spheres * g.sphere_mana(farm));
 }
 

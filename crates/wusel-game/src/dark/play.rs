@@ -29,8 +29,8 @@ use std::sync::Arc;
 pub const CAMP_SLAVES: i32 = 8;
 /// Mana in a full sphere (eight mushrooms) from a farm without slaves, and
 /// what each slave at the farm adds.
-pub const SPHERE_MANA: u32 = 16;
-pub const SLAVE_MANA: u32 = 8;
+pub const SPHERE_MANA: u32 = 10;
+pub const SLAVE_MANA: u32 = 4;
 /// Slaves a farm (a site) has work for.
 pub const FARM_SLAVES: usize = 3;
 pub const SITE_SLAVES: usize = 4;
@@ -67,6 +67,9 @@ const START: [(u32, u32, u32, u32, u32); 3] = [(70, 6, 1, 6, 2), (130, 9, 2, 10,
 /// Dark land around the first building; more where it leaves no room for a
 /// farm.
 const START_DARK: [usize; 4] = [15, 22, 30, 40];
+/// Dark land around the first farm, and free cells enough for its mushrooms.
+const START_FARM: usize = 10;
+const START_ROOM: usize = 150;
 /// Trees go down this far around a farm, for the mushrooms, and around any
 /// other building.
 const CLEARING_FARM: usize = 7;
@@ -134,6 +137,22 @@ impl Game {
 
     // ------------------------------------------------------------ start
 
+    /// Free cells around a place for a farm where its mushrooms can grow, of
+    /// those that are dark or of all that can be.
+    pub(crate) fn mushroom_room(&self, player: u8, at: Pos, dark: bool) -> usize {
+        const TAKEN: u8 = flag::BLOCKED | flag::REPELLING | flag::BUILDING | flag::DECO;
+        let w = &self.world;
+        let grows = |c: &Pos| {
+            w.inside(*c) && {
+                let i = w.idx(*c);
+                w.owner[i] == player
+                    && if dark { w.flags[i] & flag::DARK != 0 } else { self.may_darken(*c) }
+                    && (w.flags[i] & TAKEN == 0 && w.deco[i] == 0 || self.dark_swallows(i))
+            }
+        };
+        Spiral::get().up_to(8).iter().map(|e| at.offset(e.dx.into(), e.dy.into())).filter(grows).count()
+    }
+
     /// People of a map file for a player who has chosen the tribe: soldiers
     /// stay, nobody else is of any use.
     pub(crate) fn dark_people_of_map(kind: u16) -> Option<u16> {
@@ -181,17 +200,20 @@ impl Game {
                     self.set_land_dark(c, true);
                 }
             }
+            // (the nearest one with much room, else the one with the most)
             farm = Spiral::get()
                 .up_to(r)
                 .iter()
                 .map(|e| at.offset(e.dx.into(), e.dy.into()))
-                .find(|&c| self.check_build(player, set::FARM, c).is_some());
+                .filter(|&c| self.check_build(player, set::FARM, c).is_some())
+                .max_by_key(|&c| (self.mushroom_room(player, c, false).min(START_ROOM), -c.dist(at)));
             if farm.is_some() {
                 break;
             }
         }
         self.rebuild_tiling();
         if let Some(c) = farm {
+            self.darken_own(player, c, START_FARM);
             self.place_finished_building(player, set::FARM, c);
         }
         let door = home.and_then(|id| self.door_of(id)).unwrap_or(start);
@@ -440,7 +462,7 @@ impl Game {
     fn dark_could(&self, player: u8, c: Pos) -> bool {
         self.may_darken(c) && {
             let i = self.world.idx(c);
-            self.world.owner[i] == player && self.world.flags[i] & (flag::DARK | flag::BUILDING) == 0
+            self.world.owner[i] == player && self.world.flags[i] & flag::DARK == 0
         }
     }
 

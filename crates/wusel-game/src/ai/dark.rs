@@ -30,8 +30,9 @@ const LAND_PER_FARM: u32 = 230;
 /// temple or fortress.
 const FARM_APART: i32 = 11;
 const FARM_AWAY: i32 = 46;
-/// Free dark cells around it.
+/// Free dark cells around it: at least, and as many as it can wish for.
 const ROOM: usize = 50;
+const MUCH_ROOM: usize = 150;
 /// Temples and fortresses stand at least this far apart.
 const SEAT_APART: i32 = 40;
 /// A kind of building nothing was found for is not looked for again for this
@@ -235,7 +236,7 @@ impl DarkAi {
         }
         spots.sort_unstable();
         spots.dedup();
-        spots
+        let mut places = spots
             .into_iter()
             .map(|(_, y, x)| Pos::new(x, y))
             .filter(|&c| {
@@ -243,7 +244,22 @@ impl DarkAi {
                 g.world.flags[i] & flag::PLACEMENT & !flag::DARK == 0 || g.dark_swallows(i)
             })
             .take(600)
-            .find(|&c| g.check_build(player, btype, c).is_some() && (btype != set::FARM || room(g, player, c) >= ROOM))
+            .filter(|&c| g.check_build(player, btype, c).is_some());
+        if btype != set::FARM {
+            return places.next();
+        }
+        // much room for mushrooms, or else the most there is
+        let mut best: Option<(usize, Pos)> = None;
+        for c in places {
+            let n = g.mushroom_room(player, c, true);
+            if n >= MUCH_ROOM {
+                return Some(c);
+            }
+            if n >= ROOM && best.is_none_or(|b| n > b.0) {
+                best = Some((n, c));
+            }
+        }
+        best.map(|b| b.1)
     }
 
     /// A temple or fortress somewhere in the own land far from the others, so
@@ -401,24 +417,6 @@ impl DarkAi {
             }
         }
     }
-}
-
-/// Free dark cells around a place for a farm.
-fn room(g: &Game, player: u8, at: Pos) -> usize {
-    let w = &g.world;
-    crate::grid::Spiral::get()
-        .up_to(8)
-        .iter()
-        .map(|e| at.offset(e.dx.into(), e.dy.into()))
-        .filter(|&c| {
-            w.inside(c) && {
-                let i = w.idx(c);
-                w.owner[i] == player
-                    && w.flags[i] & flag::DARK != 0
-                    && (w.flags[i] & 0x4B == 0 && w.deco[i] == 0 || g.dark_swallows(i))
-            }
-        })
-        .count()
 }
 
 /// Land without an owner a small tower would bring, in cells (estimated).
