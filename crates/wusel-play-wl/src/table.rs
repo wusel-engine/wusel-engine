@@ -1,0 +1,814 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The table: everybody at this screen, playing one match of Widelands.
+
+use crate::act::{Act, Topic};
+use crate::art::Art;
+use crate::ask::{Mode, Who};
+use crate::client::Client;
+use crate::desk::{self, Cut};
+use crate::keys::Keys;
+use crate::node::Kind;
+use crate::options::Options;
+use crate::out::{Heard, Out};
+use crate::pages;
+use crate::seat::{Around, Place, Seat};
+use crate::window::Window;
+use anyhow::Result;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use wusel_formats_wl::Files;
+use wusel_formats_wl::po::Texts;
+use wusel_formats_wl::sheet::Picture;
+use wusel_gpu::layout::{Area, views};
+use wusel_gpu::sprite::Batch;
+use wusel_gpu::{Camera, Gpu};
+use wusel_input::action::Context;
+use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
+use wusel_input::devices::Devices;
+use wusel_input::feel::{self, Rect};
+use wusel_input::input::{self, Input};
+use wusel_input::key::Mods;
+use wusel_input::seat::{KeyboardMouse, SeatEvent};
+use wusel_s2::geometry::{Dir, Pt};
+use wusel_view_wl::pictures::{Index, Sign};
+use wusel_view_wl::scene::road;
+use wusel_view_wl::{Eyes, View, minimap, view};
+use wusel_wl::{Note, STEP_MS, State};
+
+/// What one player, or somebody who watches, can see.
+struct Viewer {
+    player: Option<u8>,
+    eyes: Eyes,
+}
+
+/// What the table needs besides the state.
+#[derive(Clone)]
+pub struct Beside {
+    pub files: Arc<Files>,
+    pub texts: Arc<Texts>,
+    /// All players of the match, the first one being number 1.
+    pub who: Vec<Who>,
+}
+
+/// What a seat's functions need. A macro because the borrow must not take the whole table.
+macro_rules! around {
+    ($table:expr, $state:expr, $viewer:expr) => {
+        Around {
+            state: $state,
+            land: &$table.viewers[$viewer].eyes.land,
+            texts: &$table.texts,
+            who: &$table.who,
+            mode: $table.mode,
+            client: &$table.client,
+            options: &$table.options,
+            keys: &$table.keys,
+            clock: $table.clock,
+        }
+    };
+}
+
+pub struct Table {
+    texts: Arc<Texts>,
+    who: Vec<Who>,
+    client: Client,
+    options: Options,
+    keys: Keys,
+    mode: Mode,
+    index: Arc<Index>,
+    viewers: Vec<Viewer>,
+    places: Vec<Place>,
+    pub input: Input,
+    view: View,
+    art: Art,
+    batch: Batch,
+    cuts: Vec<Cut>,
+    banner: Option<String>,
+    size: (u32, u32),
+    /// The part of the window that is theirs: [`Table::keep_to`].
+    area: Option<[u32; 4]>,
+    /// Of the running step.
+    part: f32,
+    /// Milliseconds of the state that was looked at last.
+    seen: u32,
+    muted: bool,
+    /// Only the land, without an interface.
+    bare: bool,
+    clock: f64,
+    /// When the small maps were made, by window.
+    maps: HashMap<u32, (u32, minimap::Layers)>,
+    out: Vec<Out>,
+}
+
+impl Table {
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, state: &State, beside: Beside, seats: Vec<Seat>, options: Options) -> Result<Self> {
+        let Beside { files, texts, mut who } = beside;
+        for n in who.len()..state.players.len().saturating_sub(1) {
+            let color = wusel_view_wl::scene::COLORS[n % 16];
+            who.push(Who { name: format!("{}", n + 1), color, computer: false });
+        }
+        let view = View::new(gpu, format, files.clone(), state, &who.iter().map(|w| w.color).collect::<Vec<_>>())?;
+        let keys = Keys::default();
+        let mut input = Input::new(Devices::simulated(), keys.bindings(options.pad, options.quick_orders, false), false);
+        input.actions = keys.actions.clone();
+        let mut table = Self {
+            texts,
+            who,
+            client: Client::default(),
+            options,
+            keys,
+            mode: Mode::default(),
+            index: view.index(),
+            viewers: Vec::new(),
+            places: Vec::new(),
+            input,
+            art: Art::new(gpu, format, files, state.data.clone()),
+            view,
+            batch: Batch::default(),
+            cuts: Vec::new(),
+            banner: None,
+            size: (640, 480),
+            area: None,
+            part: 0.0,
+            seen: state.time,
+            muted: false,
+            bare: false,
+            clock: 0.0,
+            maps: HashMap::new(),
+            out: Vec::new(),
+        };
+        table.set_seats(state, seats);
+        Ok(table)
+    }
+
+    // --- What the client tells ---
+
+    /// Pictures that are not read yet are waited for: for single pictures.
+    pub fn patient(&mut self, on: bool) {
+        self.view.patient = on;
+    }
+
+    /// The keys the players have changed.
+    pub fn set_controls(&mut self, changes: wusel_input::controls::Controls) {
+        self.keys.changes = changes;
+        for (i, place) in self.places.iter().enumerate() {
+            self.input.player_mut(i).bindings = self.keys.bindings(self.options.pad, self.options.quick_orders, place.alone);
+        }
+    }
+
+    /// The devices of this computer: `Devices::open(..)`. Until then only the
+    /// window's events count.
+    pub fn set_devices(&mut self, devices: Devices) {
+        self.input.devices = devices;
+    }
+
+    /// For the next match.
+    pub fn take_devices(&mut self) -> Devices {
+        std::mem::take(&mut self.input.devices)
+    }
+
+    fn viewer(&mut self, state: &State, player: Option<u8>) -> usize {
+        if let Some(n) = self.viewers.iter().position(|v| v.player == player) {
+            return n;
+        }
+        self.viewers.push(Viewer { player, eyes: Eyes::new(state, self.index.clone(), player) });
+        self.viewers.len() - 1
+    }
+
+    /// Who sits here, up to 12. Those who stay keep their windows and views.
+    pub fn set_seats(&mut self, state: &State, seats: Vec<Seat>) {
+        let count = seats.len().clamp(1, wusel_input::seat::MAX_SEATS);
+        let mut old: Vec<Option<Place>> = std::mem::take(&mut self.places).into_iter().map(Some).collect();
+        for (i, seat) in seats.into_iter().take(count).enumerate() {
+            let viewer = self.viewer(state, seat.player);
+            let same = old.get_mut(i).and_then(Option::take).filter(|p| p.seat.player == seat.player);
+            let place = match same {
+                Some(mut place) => {
+                    place.seat = seat;
+                    place
+                }
+                None => Place::new(around!(self, state, viewer), seat, viewer, i),
+            };
+            self.places.push(place);
+        }
+        // the eyes that nobody uses any more
+        let used: Vec<bool> = (0..self.viewers.len()).map(|n| self.places.iter().any(|p| p.viewer == n)).collect();
+        let place_of: Vec<usize> = used.iter().scan(0, |n, u| Some(std::mem::replace(n, *n + usize::from(*u)))).collect();
+        let mut each = used.iter();
+        self.viewers.retain(|_| *each.next().unwrap_or(&true));
+        self.places.iter_mut().for_each(|p| p.viewer = place_of[p.viewer]);
+        let seats = &mut self.input.seats;
+        seats.single = count == 1;
+        seats.limit = count;
+        if count > 1 {
+            seats.reserve(&vec![String::new(); count]);
+        }
+        for (i, place) in self.places.iter_mut().enumerate() {
+            place.waiting = self.input.seats.is_waiting(i);
+        }
+        self.arrange();
+    }
+
+    /// Who plays with what, by [`Devices::launcher_name`] (empty: not known): they
+    /// need not press a button first. `only`: others at this screen play another
+    /// game, so no further device is taken here unless it is handed out.
+    pub fn expect(&mut self, devices: &[String], only: bool) {
+        let count = self.places.len();
+        let seats = &mut self.input.seats;
+        seats.known = true;
+        if only {
+            (seats.single, seats.strict) = (false, true);
+            let owned = devices.iter().any(|d| d == "keyboard");
+            seats.keyboard_mouse = if owned { KeyboardMouse::Together } else { KeyboardMouse::Shared };
+        }
+        if !seats.single {
+            seats.reserve(&vec![String::new(); count]);
+        }
+        for (i, name) in devices.iter().enumerate().take(count) {
+            seats.want(i, name);
+        }
+        for (i, place) in self.places.iter_mut().enumerate() {
+            place.waiting = self.input.seats.is_waiting(i);
+        }
+    }
+
+    /// From now on this device is a seat's.
+    pub fn hand_out(&mut self, seat: usize, device: &str) {
+        self.input.seats.want(seat, device);
+    }
+
+    /// The table is only in this part of the window (x, y, width and height); what is
+    /// around it stays as it is.
+    pub fn keep_to(&mut self, area: [u32; 4]) {
+        self.area = Some(area);
+    }
+
+    pub fn seats(&self) -> impl Iterator<Item = &Seat> {
+        self.places.iter().map(|p| &p.seat)
+    }
+
+    /// The state was replaced: a savegame, or a match that was put right again.
+    pub fn reset(&mut self, state: &State) {
+        self.seen = state.time;
+        self.client.reset();
+        for v in &mut self.viewers {
+            v.eyes = Eyes::new(state, self.index.clone(), v.player);
+        }
+        for place in &mut self.places {
+            place.road = None;
+            place.shown.areas.clear();
+            place.windows.retain(|w| !matches!(w.topic, Topic::Building(_) | Topic::Attack(_) | Topic::Economy(_)));
+            place.worlds.values_mut().for_each(|w| w.follow = None);
+        }
+    }
+
+    pub fn mode(&mut self, mode: Mode) {
+        self.mode = mode;
+    }
+
+    /// How things went over the time.
+    pub fn client(&mut self) -> &mut Client {
+        &mut self.client
+    }
+
+    pub fn options(&mut self) -> &mut Options {
+        &mut self.options
+    }
+
+    /// Something to read for everybody here, such as chat.
+    pub fn message(&mut self, text: &str) {
+        let clock = self.clock;
+        self.places.iter_mut().for_each(|p| p.say(clock, text));
+    }
+
+    /// A text that stays until it is taken away: "Waiting for ...".
+    pub fn banner(&mut self, text: Option<&str>) {
+        self.banner = text.map(str::to_string);
+    }
+
+    /// No sounds while the window is in the background.
+    pub fn mute(&mut self, on: bool) {
+        self.muted = on;
+    }
+
+    /// The rules did not accept an order that came from here.
+    pub fn refused(&mut self, player: u8, words: &str) {
+        let clock = self.clock;
+        for (i, place) in self.places.iter_mut().enumerate().filter(|p| p.1.seat.player == Some(player)) {
+            if self.options.explain_refusals {
+                place.say(clock, words);
+            }
+            if self.options.rumble {
+                self.input.rumble(i, feel::REFUSED);
+            }
+        }
+    }
+
+    /// The messages a player has read and put away, as text for savegames.
+    pub fn memory(&self, player: u8) -> Option<String> {
+        let place = self.places.iter().find(|p| p.seat.player == Some(player))?;
+        let list = |all: &HashSet<u32>| {
+            let mut all: Vec<String> = all.iter().map(|k| format!("{k:x}")).collect();
+            all.sort();
+            all.join(" ")
+        };
+        Some(format!("read {}\narchived {}\n", list(&place.read.read), list(&place.read.archived)))
+    }
+
+    pub fn remember(&mut self, player: u8, text: &str) {
+        for line in text.lines() {
+            let mut words = line.split(' ');
+            let archived = match words.next() {
+                Some("read") => false,
+                Some("archived") => true,
+                _ => continue,
+            };
+            let keys: HashSet<u32> = words.filter_map(|w| u32::from_str_radix(w, 16).ok()).collect();
+            for p in self.places.iter_mut().filter(|p| p.seat.player == Some(player)) {
+                *(if archived { &mut p.read.archived } else { &mut p.read.read }) = keys.clone();
+            }
+        }
+    }
+
+    pub fn window_event(&mut self, event: &winit::event::WindowEvent) {
+        use winit::event::WindowEvent as E;
+        let outside = match event {
+            E::CursorLeft { .. } | E::Focused(false) => Some(true),
+            E::CursorMoved { .. } => Some(false),
+            _ => None,
+        };
+        if let Some(outside) = outside {
+            self.places.iter_mut().for_each(|p| p.outside = outside);
+        }
+        self.input.devices.window_event(event);
+    }
+
+    pub fn device_event(&mut self, id: winit::event::DeviceId, event: &winit::event::DeviceEvent) {
+        self.input.devices.device_event(id, event);
+    }
+
+    /// Text goes to a seat: the client's own keys have to wait, and a phone
+    /// shows its keyboard.
+    pub fn is_typing(&self) -> bool {
+        self.places.iter().any(|p| p.contexts(&self.options).contains(&Context::Text))
+    }
+
+    /// The table paints the pointers itself; the system's own is hidden.
+    pub fn hides_pointer(&self) -> bool {
+        true
+    }
+
+    // --- A match that nobody plays here ---
+
+    /// The places where buildings stand, in pixels of the land.
+    pub fn sights(&self, state: &State) -> Vec<[f32; 2]> {
+        let Some(place) = self.places.first() else { return Vec::new() };
+        let land = &self.viewers[place.viewer].eyes.land;
+        let all = state.things().filter_map(|(id, _)| state.as_building(id));
+        all.map(|b| land.place(b.at.x.into(), b.at.y.into())).collect()
+    }
+
+    /// Shows the first seat a place of the land.
+    pub fn show_place(&mut self, x: u16, y: u16) {
+        if let Some(place) = self.places.first_mut() {
+            place.eye.look_at(&self.viewers[place.viewer].eyes.land, Pt::new(x, y));
+        }
+    }
+
+    /// From now on the first seat's view is all there is, without an interface,
+    /// around a place in pixels of the land; `zoom`: pixels of the screen for
+    /// one of these. To be told before [`Self::frame`].
+    pub fn show_land(&mut self, center: [f32; 2], zoom: f32) {
+        self.bare = true;
+        if let Some(place) = self.places.first_mut() {
+            place.eye.center = center;
+            place.eye.zoom = zoom / place.k;
+        }
+    }
+
+    // --- Every picture ---
+
+    fn arrange(&mut self) {
+        let [x, y, w, h] = self.area.unwrap_or([0, 0, self.size.0, self.size.1]);
+        let people = self.places.len() + usize::from(self.area.is_some());
+        let areas = views(self.places.len(), (w, h));
+        for (place, area) in self.places.iter_mut().zip(areas) {
+            place.place(&self.options, Area { x: area.x + x, y: area.y + y, ..area }, people);
+        }
+    }
+
+    /// Takes in what happened since the last picture: `notes`, each once.
+    /// `part`: how much of the running step is over, 0 to 1. `size`: of the
+    /// window, in pixels.
+    pub fn frame<'n>(&mut self, state: &State, notes: impl IntoIterator<Item = &'n Note>, dt: f32, part: f32, size: (u32, u32)) -> Vec<Out> {
+        self.clock += f64::from(dt);
+        self.part = part;
+        self.size = (size.0.max(1), size.1.max(1));
+        if state.time < self.seen {
+            self.reset(state);
+        }
+        self.arrange();
+        if !self.bare {
+            self.take_input(state, dt);
+        }
+        if state.time != self.seen {
+            self.seen = state.time;
+            self.viewers.iter_mut().for_each(|v| v.eyes.look(state));
+            self.client.look(state);
+        }
+        for note in notes {
+            self.news(state, note);
+        }
+        if !self.bare {
+            self.desks(state);
+        }
+        let mut out = std::mem::take(&mut self.out);
+        for place in &mut self.places {
+            out.append(&mut place.out);
+        }
+        if self.muted {
+            out.retain(|o| !matches!(o, Out::Sound(_)));
+        }
+        out
+    }
+
+    /// Makes all windows anew.
+    fn desks(&mut self, state: &State) {
+        let can_warp = self.input.can_warp;
+        for i in 0..self.places.len() {
+            let a = around!(self, state, self.places[i].viewer);
+            desk::arrange(&mut self.places[i], a, &mut self.art, can_warp);
+            if let Some((x, y)) = self.places[i].warp.take() {
+                self.places[i].pointer = (x, y);
+                self.input.player_mut(i).pointer.place(x, y);
+                if i == 0 && can_warp {
+                    self.out.push(Out::Pointer { x, y });
+                }
+            }
+        }
+        self.small_maps(state);
+    }
+
+    fn small_maps(&mut self, state: &State) {
+        let nodes = state.ground.size.count() as u32;
+        // (soldiers blink twice a second; large maps take longer to draw)
+        let pace = 500 * nodes.div_ceil(1 << 15).min(6);
+        let mut open = Vec::new();
+        for place in &self.places {
+            for w in place.windows.iter().filter(|w| w.topic == Topic::SmallMap && !w.minimal) {
+                open.push(w.id);
+                let now = (state.time / pace, place.shown.layers);
+                if self.maps.insert(w.id, now) == Some(now) {
+                    continue;
+                }
+                let eyes = &self.viewers[place.viewer].eyes;
+                let (width, height) = minimap::size(eyes);
+                let rgba = minimap::draw(eyes, state, self.view.colors(), place.shown.layers);
+                self.art.put(w.id, 0, Picture { width, height, rgba });
+            }
+        }
+        self.maps.retain(|id, _| open.contains(id));
+    }
+
+    fn take_input(&mut self, state: &State, dt: f32) {
+        let all = self.places.iter().map(|place| {
+            let area = place.area;
+            input::View {
+                rect: Rect::new(area.x as f32, area.y as f32, area.w as f32, area.h as f32),
+                contexts: place.contexts(&self.options),
+                targets: place.targets().into_iter().map(|[x, y, w, h]| Rect::new(x, y, w, h)).collect(),
+            }
+        });
+        let all: Vec<input::View> = all.collect();
+        let clock = self.clock;
+        for (i, out) in self.input.update(clock, &all) {
+            if i >= self.places.len() {
+                // Somebody new, for whom the client has to add a seat.
+                if let input::Out::Seat(event) = out {
+                    self.out.push(Out::Seat { seat: i, event });
+                }
+                continue;
+            }
+            self.input_of(state, i, out);
+        }
+        let only = self.places.len() == 1 && self.area.is_none();
+        for i in 0..self.places.len() {
+            let (scroll, zoom) = (self.input.scroll(i), self.input.zoom(i));
+            let a = around!(self, state, self.places[i].viewer);
+            let place = &mut self.places[i];
+            place.glide(a, scroll, zoom, dt, only);
+            place.end_frame(self.input.can_warp);
+        }
+    }
+
+    fn input_of(&mut self, state: &State, i: usize, out: input::Out) {
+        let last = self.input.seats.last(i);
+        let own = self.input.seats.devices(i);
+        let keyboard = self.places.len() == 1 || own.contains(&KEYBOARD) || own.contains(&MOUSE);
+        let a = around!(self, state, self.places[i].viewer);
+        let place = &mut self.places[i];
+        place.touch = last == Some(TOUCH);
+        place.ctrl = keyboard && self.input.devices.holds(Mods::CTRL);
+        place.shift = keyboard && self.input.devices.holds(Mods::SHIFT);
+        match out {
+            input::Out::Act(act) => place.input(a, act),
+            input::Out::Pointer { x, y, warp } => {
+                place.pointer_moved(a, x, y);
+                if warp {
+                    self.out.push(Out::Pointer { x, y });
+                }
+            }
+            input::Out::Text(text) => place.typed(&text),
+            input::Out::Hints(hints) => place.hints = hints,
+            input::Out::Heard(_) => {}
+            input::Out::Seat(event) => {
+                match event {
+                    SeatEvent::Joined(_) | SeatEvent::Returned(_) => {
+                        (place.lost, place.waiting) = (false, false);
+                        self.choose_keys(i);
+                    }
+                    SeatEvent::Lost(_) => {
+                        place.lost = true;
+                        if !self.mode.network && !self.mode.paused {
+                            self.out.push(Out::Pause(true));
+                        }
+                    }
+                    SeatEvent::Left => place.waiting = true,
+                }
+                self.out.push(Out::Seat { seat: i, event });
+            }
+        }
+    }
+
+    /// Who has a keyboard without a mouse moves the pointer with keys.
+    fn choose_keys(&mut self, i: usize) {
+        let devices = self.input.seats.devices(i);
+        let alone = !self.input.seats.single && devices.contains(&KEYBOARD) && !devices.contains(&MOUSE);
+        if self.places[i].alone != alone {
+            self.places[i].alone = alone;
+            self.input.player_mut(i).bindings = self.keys.bindings(self.options.pad, self.options.quick_orders, alone);
+        }
+    }
+
+    fn news(&mut self, state: &State, note: &Note) {
+        match note {
+            Note::Message { player, message } => {
+                for i in 0..self.places.len() {
+                    if self.places[i].seat.player != Some(*player) {
+                        continue;
+                    }
+                    let a = around!(self, state, self.places[i].viewer);
+                    let own = Window::new(0, Topic::Messages);
+                    let paper = pages::paper(&self.places[i].ask(a, &own), message);
+                    let line = if paper.heading.is_empty() || paper.heading == paper.title { paper.title } else { format!("{}: {}", paper.title, paper.heading) };
+                    self.places[i].say(self.clock, line);
+                    self.out.push(Out::Sound(Heard { sound: "sound/message".into(), seat: i, volume: 1.0, pan: 0.0 }));
+                }
+            }
+            Note::Sound { at, sound } => self.hear(state, *at, &sound.path),
+            Note::Land { .. } => {}
+        }
+    }
+
+    /// Something makes a noise on the land: for the seat whose view is nearest.
+    fn hear(&mut self, state: &State, at: Pt, sound: &str) {
+        let mut best: Option<(f32, usize, f32)> = None;
+        for (i, place) in self.places.iter().enumerate() {
+            if place.seat.player.is_some_and(|p| !state.sees(p, at)) {
+                continue;
+            }
+            let land = &self.viewers[place.viewer].eyes.land;
+            let whole = land.extent();
+            let there = land.place(at.x.into(), at.y.into());
+            let zoom = place.eye.zoom * place.k;
+            // from the middle of the view, in halves of its size
+            let away = [0, 1].map(|n| {
+                let d = (there[n] - place.eye.center[n] + whole[n] / 2.0).rem_euclid(whole[n]) - whole[n] / 2.0;
+                d * zoom / ([place.area.w, place.area.h][n] as f32 / 2.0)
+            });
+            let far = away[0].abs().max(away[1].abs());
+            if far < 1.5 && best.is_none_or(|b| far < b.0) {
+                let x = place.area.x as f32 + place.area.w as f32 * (0.5 + away[0] / 2.0);
+                best = Some((far, i, (x / self.size.0 as f32 * 2.0 - 1.0).clamp(-1.0, 1.0)));
+            }
+        }
+        if let Some((far, seat, pan)) = best {
+            let volume = (1.0 - (far - 1.0).max(0.0) * 1.6) * self.places[seat].eye.zoom.clamp(0.3, 1.0);
+            self.out.push(Out::Sound(Heard { sound: sound.to_owned(), seat, volume, pan: pan * 0.7 }));
+        }
+    }
+
+    // --- Drawing ---
+
+    /// Draws everything. `target` is the whole window of the size given to
+    /// [`Self::frame`]; it is cleared first, except where [`Self::keep_to`] says otherwise.
+    pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), state: &State) {
+        if size != self.size {
+            self.size = (size.0.max(1), size.1.max(1));
+            self.arrange();
+            if !self.bare {
+                self.desks(state);
+            }
+        }
+        let mut load = match self.area {
+            Some(_) => wgpu::LoadOp::Load,
+            None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+        };
+        for i in 0..self.places.len() {
+            let Area { x, y, w, h } = self.places[i].area;
+            let camera = self.places[i].eye.camera(self.places[i].k);
+            self.world(gpu, target, state, i, camera, [x, y, w, h], load);
+            load = wgpu::LoadOp::Load;
+        }
+        if self.bare {
+            return;
+        }
+        self.art.begin(gpu);
+        self.batch.clear();
+        self.cuts.clear();
+        for i in 0..self.places.len() {
+            let a = around!(self, state, self.places[i].viewer);
+            let mut pen = crate::art::Pen { art: &mut self.art, gpu, batch: &mut self.batch, clip: [0.0; 4] };
+            desk::paint(&self.places[i], a, &mut pen, self.banner.as_deref(), &mut self.cuts);
+            if self.places.len() > 1 || self.area.is_some() {
+                border(&self.places[i], &mut pen);
+            }
+        }
+        self.art.prepare(gpu, &self.batch, self.size);
+        let mut from = 0;
+        let cuts = std::mem::take(&mut self.cuts);
+        for cut in &cuts {
+            self.interface(gpu, target, from..cut.before);
+            from = cut.before;
+            let place = &self.places[cut.seat];
+            if let Some(world) = place.worlds.get(&cut.window) {
+                let camera = world.eye.camera(place.k);
+                self.world(gpu, target, state, cut.seat, camera, cut.rect, wgpu::LoadOp::Load);
+            }
+        }
+        self.interface(gpu, target, from..self.batch.len());
+        self.cuts = cuts;
+    }
+
+    fn interface(&self, gpu: &Gpu, target: &wgpu::TextureView, which: std::ops::Range<usize>) {
+        if which.is_empty() {
+            return;
+        }
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        self.art.draw(&mut pass(&mut encoder, target, wgpu::LoadOp::Load), &self.batch, which);
+        gpu.queue.submit([encoder.finish()]);
+    }
+
+    /// A view of the land for a seat, in a part of the target.
+    #[allow(clippy::too_many_arguments)]
+    fn world(&mut self, gpu: &Gpu, target: &wgpu::TextureView, state: &State, i: usize, camera: Camera, [x, y, w, h]: [u32; 4], load: wgpu::LoadOp<wgpu::Color>) {
+        // (a window can be partly outside while the screen changes its size)
+        let (right, bottom) = ((x + w).min(self.size.0), (y + h).min(self.size.1));
+        if x >= right || y >= bottom || w == 0 || h == 0 {
+            return;
+        }
+        let place = &self.places[i];
+        let plan = if self.bare { HashMap::new() } else { plan(state, place, &self.viewers[place.viewer].eyes, &self.options) };
+        let signs = if self.bare { Vec::new() } else { signs(state, place, &self.options) };
+        let eyes = &mut self.viewers[place.viewer].eyes;
+        eyes.show.places = place.shown.places && !self.bare;
+        eyes.show.soldiers = place.shown.soldiers && !self.bare;
+        eyes.signs = signs;
+        if eyes.plan != plan {
+            eyes.plan = plan;
+            eyes.look(state);
+        }
+        let ahead = (self.part.clamp(0.0, 1.0) * STEP_MS as f32) as u32;
+        let scene = eyes.scene(state, view::window(&camera, (w, h)), ahead);
+        self.view.prepare(gpu, (w, h), &eyes.land, &scene, &camera, state.time + ahead);
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        {
+            let mut pass = pass(&mut encoder, target, load);
+            pass.set_viewport(x as f32, y as f32, w as f32, h as f32, 0.0, 1.0);
+            pass.set_scissor_rect(x, y, right - x, bottom - y);
+            self.view.paint(&mut pass);
+        }
+        gpu.queue.submit([encoder.finish()]);
+    }
+
+    // --- For tools and tests ---
+
+    pub fn place(&self, seat: usize) -> &Place {
+        &self.places[seat]
+    }
+
+    pub fn place_mut(&mut self, seat: usize) -> &mut Place {
+        &mut self.places[seat]
+    }
+
+    /// Does something as if somebody had pressed a control for it.
+    pub fn act(&mut self, state: &State, seat: usize, act: Act) {
+        let a = around!(self, state, self.places[seat].viewer);
+        self.places[seat].act(a, None, act);
+    }
+
+    /// The same in a window.
+    pub fn act_in(&mut self, state: &State, seat: usize, window: u32, act: Act) {
+        let a = around!(self, state, self.places[seat].viewer);
+        self.places[seat].act(a, Some(window), act);
+    }
+
+    /// Presses a place of the land.
+    pub fn press_place(&mut self, state: &State, seat: usize, p: Pt) {
+        let a = around!(self, state, self.places[seat].viewer);
+        self.places[seat].press_place(a, p);
+    }
+
+    /// Where a node is in the window.
+    pub fn screen(&self, seat: usize, node: Pt) -> [f32; 2] {
+        let place = &self.places[seat];
+        let land = &self.viewers[place.viewer].eyes.land;
+        crate::overlay::screen(place, &place.eye.camera(place.k), land.place(node.x.into(), node.y.into()))
+    }
+
+    /// Whether all pictures that were needed are there.
+    pub fn finds(&self, seat: usize, wanted: impl Fn(&Kind) -> bool) -> bool {
+        self.places[seat].seen.iter().flat_map(|s| &s.items).any(|i| wanted(&i.kind))
+    }
+}
+
+/// The road that is being planned, and the way from its end to the pointer.
+fn plan(state: &State, place: &Place, eyes: &Eyes, _: &Options) -> HashMap<Pt, u8> {
+    let mut all = HashMap::new();
+    let (Some(road), Some(player)) = (&place.road, place.seat.player) else { return all };
+    let mut lay = |mut at: Pt, dirs: &[Dir], kind: u8| {
+        for d in dirs {
+            let next = state.ground.next(at, *d);
+            // each piece belongs to the node at its left or upper end
+            let (node, shift) = match d {
+                Dir::E => (at, 0),
+                Dir::SE => (at, 2),
+                Dir::SW => (at, 4),
+                Dir::W => (next, 0),
+                Dir::NW => (next, 2),
+                Dir::NE => (next, 4),
+            };
+            *all.entry(node).or_insert(0) |= kind << shift;
+            at = next;
+        }
+    };
+    lay(road.nodes[0], &road.dirs, road::BUSY);
+    if !place.touch && place.item(place.local()).is_none() {
+        let way = road.way(state, player, place.node(&eyes.land));
+        lay(road.end(), &way.unwrap_or_default(), road::USUAL);
+    }
+    all
+}
+
+fn signs(state: &State, place: &Place, options: &Options) -> Vec<(Pt, Sign)> {
+    let mut all = Vec::new();
+    for id in &place.shown.areas {
+        let Some(b) = state.as_building(*id) else { continue };
+        for r in crate::ask::reach(&state.data, b.meant()) {
+            let ring = state.ground.region(b.at, r).filter(|p| state.ground.distance(b.at, *p) == r);
+            all.extend(ring.map(|p| (p, Sign::Area)));
+        }
+    }
+    if let (Some(road), Some(player)) = (&place.road, place.seat.player) {
+        all.push((road.nodes[0], Sign::Flag));
+        if options.road_steps {
+            for d in Dir::ALL {
+                let p = state.ground.next(road.end(), d);
+                if road.nodes.contains(&p) || road.way(state, player, p).is_none_or(|w| w.len() != 1) {
+                    continue;
+                }
+                let sign = match state.ground.slope(road.end(), d) {
+                    ..=-4 => Sign::SteepDown,
+                    4.. => Sign::SteepUp,
+                    ..=-2 => Sign::Down,
+                    2.. => Sign::Up,
+                    _ => Sign::Even,
+                };
+                all.push((p, sign));
+            }
+        }
+    }
+    all
+}
+
+/// Between the views of several people.
+fn border(place: &Place, pen: &mut crate::art::Pen) {
+    let a = place.area;
+    let (x, y, w, h) = (a.x as f32, a.y as f32, a.w as f32, a.h as f32);
+    for r in [[x, y, w, 1.0], [x, y + h - 1.0, w, 1.0], [x, y, 1.0, h], [x + w - 1.0, y, 1.0, h]] {
+        pen.fill(r, [0, 0, 0, 255]);
+    }
+}
+
+fn pass<'a>(encoder: &'a mut wgpu::CommandEncoder, target: &wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("table"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+        })],
+        ..Default::default()
+    })
+}

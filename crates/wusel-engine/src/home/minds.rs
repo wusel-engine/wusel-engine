@@ -27,6 +27,7 @@ use wusel_ui::{
 pub fn install() {
     play::install();
     wusel_ai_s3::register();
+    wusel_ai_wl::register();
     let (good, damaged) = store().all();
     for k in good {
         register(k.recipe);

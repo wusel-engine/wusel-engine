@@ -11,9 +11,11 @@ pub enum Game {
     S2,
     S3,
     S4,
+    /// Widelands.
+    Wl,
 }
 
-pub const GAMES: [Game; 4] = [Game::S1, Game::S2, Game::S3, Game::S4];
+pub const GAMES: [Game; 5] = [Game::S1, Game::S2, Game::S3, Game::S4, Game::Wl];
 
 impl Game {
     pub fn id(self) -> &'static str {
@@ -22,6 +24,7 @@ impl Game {
             Game::S2 => "s2",
             Game::S3 => "s3",
             Game::S4 => "s4",
+            Game::Wl => "wl",
         }
     }
 
@@ -421,7 +424,8 @@ fn keys_of(game: Game) -> Table {
         Game::S1 => KEYS_S1,
         Game::S2 => KEYS_S2,
         Game::S3 => KEYS_S3,
-        Game::S4 => KEYS_S4,
+        // (Widelands brings its own, see its table)
+        Game::S4 | Game::Wl => KEYS_S4,
     };
     if own.is_empty() { KEYS_S4 } else { own }
 }

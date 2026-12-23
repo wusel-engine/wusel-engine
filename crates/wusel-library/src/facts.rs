@@ -140,7 +140,7 @@ mod tests {
         for g in GameId::ALL {
             assert_eq!(game_of(game_name(g)), Some(g));
         }
-        assert_eq!(game_of("wl"), None);
+        assert_eq!(game_of("s9"), None);
     }
 
     #[test]

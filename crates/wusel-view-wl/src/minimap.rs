@@ -8,7 +8,6 @@
 //! land; odd rows begin one pixel further right.
 
 use crate::eyes::Eyes;
-use crate::scene::COLORS;
 use wusel_wl::State;
 use wusel_wl::state::What;
 
@@ -47,10 +46,6 @@ fn contrast([r, g, b]: Rgb) -> Rgb {
     if r > g && r > b && g < 200 && g + 50 < r { [0, g, b + (255 - b) / 2] } else { [255, g / 2, b / 2] }
 }
 
-fn player(owner: u8) -> Rgb {
-    COLORS[usize::from(owner.max(1) - 1) % COLORS.len()]
-}
-
 /// Width and height of the picture.
 pub fn size(eyes: &Eyes) -> (u32, u32) {
     (u32::from(eyes.land.size.w) * 2, eyes.land.size.h.into())
@@ -77,7 +72,7 @@ pub fn draw(eyes: &Eyes, state: &State, colors: &[Rgb], layers: Layers) -> Vec<u
                 }
             }
             if layers.owner && owner > 0 {
-                color = blend(color, player(owner).map(|c| c + ((255 - u16::from(c)) * 30 / 100) as u8));
+                color = blend(color, eyes.color(owner).map(|c| c + ((255 - u16::from(c)) * 30 / 100) as u8));
             }
             if now { on_top(eyes, state, p, color, layers) } else { color }
         });
@@ -99,10 +94,10 @@ fn on_top(eyes: &Eyes, state: &State, p: wusel_s2::geometry::Pt, below: Rgb, lay
         let mut busy = false;
         match &t.what {
             What::Flag(f) if layers.flags => {
-                color = blend(WHITE, player(t.owner));
+                color = blend(WHITE, eyes.color(t.owner));
                 busy = own && f.wares.len() > 5;
             }
-            What::Building(_) if layers.buildings => color = blend(WHITE, player(t.owner)),
+            What::Building(_) if layers.buildings => color = blend(WHITE, eyes.color(t.owner)),
             What::Road(r) if layers.roads => {
                 color = ROAD;
                 busy = own && r.busy;

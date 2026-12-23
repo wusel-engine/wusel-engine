@@ -1,0 +1,82 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What a client lets people choose, apart from the rules, and the values of
+//! the three presets.
+
+pub use wusel_input::defaults::PadStyle;
+
+/// What moves while the right mouse button is held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drag {
+    /// The view goes where the mouse goes.
+    View,
+    /// The land follows the mouse, as in the original.
+    Land,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Options {
+    /// Pixels of the screen for one of the interface; nothing: what fits.
+    pub ui_scale: Option<f32>,
+    /// The smallest and largest size of the land, times that of the interface.
+    pub zoom: (f32, f32),
+    pub drag: Drag,
+    /// The view moves while the pointer is at the edge of the view.
+    pub edge_scroll: bool,
+    /// Pixels of the interface per second for keys, sticks and the edge.
+    pub scroll_speed: f32,
+    /// After a building or a flag was put somewhere, a road from it begins, as in the original.
+    pub road_follows: bool,
+    /// The pointer goes to the first button of a window that has just opened
+    /// beside it, as in the original: two clicks build.
+    pub fast_click: bool,
+    /// Steps where a road may go on, green to red by how steep they are.
+    pub road_steps: bool,
+    /// The right mouse button begins a road at an own flag, without a window, and sets
+    /// a flag elsewhere.
+    pub quick_orders: bool,
+    /// Pictures of the buttons in use at the lower edge.
+    pub button_hints: bool,
+    /// Says why an order was refused. The original only ignores it.
+    pub explain_refusals: bool,
+    /// Controllers shake a little.
+    pub rumble: bool,
+    /// How a controller works.
+    pub pad: PadStyle,
+}
+
+impl Options {
+    /// As the original.
+    pub fn vanilla() -> Self {
+        Self {
+            ui_scale: None,
+            zoom: (0.25, 4.0),
+            drag: Drag::Land,
+            edge_scroll: false,
+            scroll_speed: 800.0,
+            road_follows: true,
+            fast_click: true,
+            road_steps: true,
+            quick_orders: false,
+            button_hints: false,
+            explain_refusals: false,
+            rumble: false,
+            pad: PadStyle::Mouse,
+        }
+    }
+
+    /// The original with what is only easier to use.
+    pub fn vanilla_plus() -> Self {
+        Self { quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, ..Self::vanilla() }
+    }
+
+    pub fn recommended() -> Self {
+        Self { edge_scroll: true, ..Self::vanilla_plus() }
+    }
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self::recommended()
+    }
+}

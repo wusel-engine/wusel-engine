@@ -1,0 +1,252 @@
+// Copyright (C) 2002-2026 by the Widelands Development Team
+//
+// Ported from Widelands (https://github.com/widelands/widelands), commit 9746dcea8b5c
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND GPL-2.0-or-later
+
+//! Messages, what there is to do, and the other players.
+
+use super::Page;
+use crate::act::{Act, Sure, Topic};
+use crate::art::Image;
+use crate::ask::{Ask, clock, fill};
+use crate::node::*;
+use wusel_formats_wl::model::{BuildingKind, MilitaryMessages};
+use wusel_wl::Order;
+use wusel_wl::player::{Message, News};
+
+/// What a message is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Sort {
+    Geologists,
+    Economy,
+    Seafaring,
+    Warfare,
+    Scenario,
+    Other,
+}
+
+impl Sort {
+    const FILTERS: [(Sort, &'static str); 5] = [
+        (Sort::Geologists, "Show geologists’ messages only"),
+        (Sort::Economy, "Show economy messages only"),
+        (Sort::Seafaring, "Show seafaring messages only"),
+        (Sort::Warfare, "Show warfare messages only"),
+        (Sort::Scenario, "Show scenario messages only"),
+    ];
+
+    fn picture(self) -> &'static str {
+        match self {
+            Sort::Geologists => "images/wui/fieldaction/menu_geologist.png",
+            Sort::Economy => "images/wui/stats/genstats_nrwares.png",
+            Sort::Seafaring => "images/wui/buildings/start_expedition.png",
+            Sort::Warfare => "images/wui/messages/messages_warfare.png",
+            Sort::Scenario => "images/wui/menus/objectives.png",
+            Sort::Other => "images/ui_basic/menu_help.png",
+        }
+    }
+}
+
+/// A message in words.
+pub struct Paper {
+    pub sort: Sort,
+    pub icon: Image,
+    pub title: String,
+    pub heading: String,
+    pub body: String,
+}
+
+/// The number by which a message is remembered.
+pub fn key(m: &Message) -> u32 {
+    let at = m.at.map_or(0, |p| u32::from(p.x) << 16 | u32::from(p.y));
+    let sort = match &m.news {
+        News::WorkerLost(w) => 1 << 16 | u32::from(w.0),
+        News::Resource(r, _) => 2 << 16 | u32::from(r.0),
+        News::NewWarehouse(b) => 3 << 16 | u32::from(b.0),
+        News::OutOfResource(b) => 4 << 16 | u32::from(b.0),
+        News::Occupied(b) => 5 << 16 | u32::from(b.0),
+        News::EnemySeen(b) => 6 << 16 | u32::from(b.0),
+        News::Attacked(b) => 7 << 16 | u32::from(b.0),
+        News::SiteLost(b) => 8 << 16 | u32::from(b.0),
+        News::SiteTaken(b) => 9 << 16 | u32::from(b.0),
+        News::NoRoom => 10 << 16,
+        News::Text { title, .. } => 11 << 16 | title.len() as u32,
+    };
+    [m.time, at, sort].into_iter().fold(0x811c_9dc5, |h, v| (h ^ v).wrapping_mul(0x0100_0193).rotate_left(13))
+}
+
+pub fn paper(ask: &Ask, m: &Message) -> Paper {
+    let data = ask.data();
+    let house = |b| &ask.building(b).object;
+    let own = |b, pick: fn(&MilitaryMessages) -> &String| match &ask.building(b).kind {
+        BuildingKind::MilitarySite(m) => pick(&m.messages).clone(),
+        _ => String::new(),
+    };
+    let war = |b, title: String, heading: &str, body: String| Paper { sort: Sort::Warfare, icon: ask.building_icon(b), title, heading: ask.t(heading), body };
+    let in_building = |english: &str| ask.texts.in_context("building", english);
+    match &m.news {
+        News::WorkerLost(w) => Paper {
+            sort: Sort::Economy,
+            icon: Image::file("images/ui_basic/menu_help.png"),
+            title: ask.t("Worker"),
+            heading: ask.t("Worker got lost!"),
+            body: ask.f("Your %s can’t find a way home and will likely die.", &[&data.workers[w.index()].object.descname]),
+        },
+        News::Resource(r, sign) => {
+            let r = &data.resources[r.index()];
+            Paper {
+                sort: Sort::Geologists,
+                icon: Image::file(r.representative_image.clone()),
+                title: r.descname.clone(),
+                heading: data.immovables[sign.index()].object.descname.clone(),
+                body: ask.t("A geologist found resources."),
+            }
+        }
+        News::NewWarehouse(b) => {
+            let building = ask.building(*b);
+            let port = building.size == Some(wusel_formats_wl::model::BuildingSize::Port);
+            let body = if port {
+                "A new port was added to your economy."
+            } else if building.buildcost.is_none() {
+                "A new headquarters was added to your economy."
+            } else {
+                "A new warehouse was added to your economy."
+            };
+            Paper { sort: if port { Sort::Seafaring } else { Sort::Economy }, icon: ask.building_icon(*b), title: house(*b).descname.clone(), heading: house(*b).descname.clone(), body: ask.t(body) }
+        }
+        News::OutOfResource(b) => {
+            let texts = ask.building(*b).site().and_then(|s| s.out_of_resource.clone());
+            let (title, heading, body) = texts.map(|t| (t.title, t.heading, t.message)).unwrap_or_default();
+            Paper { sort: Sort::Economy, icon: ask.building_icon(*b), title, heading, body }
+        }
+        News::Occupied(b) => Paper { heading: house(*b).descname.clone(), ..war(*b, house(*b).descname.clone(), "", own(*b, |m| &m.occupied)) },
+        News::EnemySeen(b) => war(*b, in_building("Attack!"), "You are under attack", own(*b, |m| &m.aggressor)),
+        News::Attacked(b) => war(*b, in_building("Attack!"), "You are under attack", own(*b, |m| &m.attack)),
+        News::SiteLost(b) => war(*b, in_building("Lost!"), "Militarysite lost!", own(*b, |m| &m.defeated_enemy)),
+        News::SiteTaken(b) => war(*b, ask.t("Enemy Defeated!"), "Enemy at site defeated!", own(*b, |m| &m.defeated_you)),
+        News::NoRoom => Paper {
+            sort: Sort::Other,
+            icon: Image::file(Sort::Other.picture()),
+            title: ask.t("No room"),
+            heading: ask.t("No room"),
+            body: ask.t("Some of your starting buildings didn’t have enough room and weren’t built. You are at a disadvantage with this; consider restarting this map with a fair starting condition."),
+        },
+        News::Text { title, text } => {
+            Paper { sort: Sort::Scenario, icon: Image::file(Sort::Scenario.picture()), title: title.clone(), heading: String::new(), body: text.clone() }
+        }
+    }
+}
+
+/// `tab` 0: the new ones, 1: those put away; `value`: a filter from 1 on.
+pub fn messages(ask: &Ask) -> Page {
+    let archive = ask.window.tab == 1;
+    let filter = usize::try_from(ask.window.value - 1).ok().and_then(|n| Sort::FILTERS.get(n)).map(|f| f.0);
+    let all = ask.player.and_then(|p| ask.state.players.get(usize::from(p))).map_or(&[][..], |p| &p.messages);
+    let shown: Vec<(u32, &Message, Paper)> = all
+        .iter()
+        .rev()
+        .map(|m| (key(m), m))
+        .filter(|(k, _)| ask.read.archived.contains(k) == archive)
+        .map(|(k, m)| (k, m, paper(ask, m)))
+        .filter(|(_, _, p)| filter.is_none_or(|f| f == p.sort))
+        .collect();
+    let chosen = shown.iter().find(|m| ask.window.marks.contains(&m.0));
+    let filters = Sort::FILTERS.iter().enumerate().map(|(n, (sort, tip))| {
+        let on = filter == Some(*sort);
+        let to = if on { 0 } else { n as i32 + 1 };
+        press(sort.picture()).down(on).act(Act::Value(to)).tip(ask.t(if on { "Show all messages" } else { tip }))
+    });
+    let mut body = vec![row(0.0, filters.collect())];
+    const WIDTHS: [f32; 4] = [220.0, 40.0, 44.0, 60.0];
+    let cells = |all: [Node; 4]| row(4.0, all.into_iter().zip(WIDTHS).map(|(n, w)| row(0.0, vec![n]).least(w, 22.0).center()).collect());
+    let heads = [ask.t("Title"), ask.texts.in_context("message", "Type"), ask.t("Status"), ask.texts.in_context("message", "Sent")];
+    body.push(cells(heads.map(|t| text(t).px(12.0).center())));
+    let line = |(k, m, p): &(u32, &Message, Paper)| {
+        let status = if archive {
+            "message_archived"
+        } else if ask.read.read.contains(k) {
+            "message_read"
+        } else {
+            "message_new"
+        };
+        let small = |image: Image| Node::new(Kind::Picture { image, alpha: 255 }).least(20.0, 20.0).center();
+        let line = cells([
+            text(p.title.clone()).px(13.0).center(),
+            small(Image::file(p.sort.picture())),
+            small(Image::file(format!("images/wui/messages/{status}.png"))),
+            text(clock(m.time)).px(12.0).plain().center(),
+        ]);
+        Node::new(Kind::Entry { on: ask.window.marks.contains(k) }).with(vec![line]).act(Act::Read(*k))
+    };
+    body.push(scroll(190.0, column(0.0, shown.iter().map(line).collect()).least(380.0, 190.0)));
+    let words = match chosen {
+        Some((_, _, p)) => {
+            let mut lines = Vec::new();
+            if !p.heading.is_empty() {
+                lines.push(text(p.heading.clone()).px(15.0));
+            }
+            let icon = picture(p.icon.clone());
+            lines.push(row(8.0, vec![icon, ask.paragraph(&p.body, 320.0)]));
+            column(6.0, lines)
+        }
+        None => space(1.0, 1.0),
+    };
+    body.push(plate(BROWN, words.least(380.0, 120.0)).wide());
+    let k = chosen.map(|c| c.0);
+    let all_shown: Vec<u32> = shown.iter().map(|m| m.0).collect();
+    let (picture, tip) = if archive { ("message_restore", "Restore selected message") } else { ("message_archive", "Archive selected message") };
+    let put = press(&format!("images/wui/messages/{picture}.png")).tip(ask.t(tip));
+    let put = match k {
+        Some(k) => put.act(Act::Archive(vec![k])).ctrl(Act::Archive(all_shown)),
+        None => put,
+    };
+    let (picture, tip) = if archive { ("message_new", "Show Inbox") } else { ("message_archived", "Show Archive") };
+    let turn = press(&format!("images/wui/messages/{picture}.png")).act(Act::Tab(usize::from(!archive))).tip(ask.t(tip));
+    let goto = press("images/wui/menus/goto.png").tip(ask.t("Center main mapview on location"));
+    let goto = match chosen.and_then(|c| c.1.at) {
+        Some(p) => goto.act(Act::GoTo(p)),
+        None => goto,
+    };
+    body.push(row(0.0, vec![put, turn, spring(), goto]).wide());
+    Page::new(ask.t(if archive { "Messages: Archive" } else { "Messages: Inbox" }), column(4.0, body))
+}
+
+pub fn objectives(ask: &Ask) -> Page {
+    // (the last player or team standing, until maps bring their own)
+    let words = "The tribe or team that can defeat all others wins the game! This means the opponents do not have any headquarters, ports or warehouses left.";
+    let body = if ask.state.players.iter().filter(|p| p.plays).count() > 1 { ask.t(words) } else { ask.t("No current objectives") };
+    Page::new(ask.t("Objectives"), plate(BROWN, ask.paragraph(&body, 280.0)).least(300.0, 120.0))
+}
+
+pub fn players(ask: &Ask) -> Page {
+    let state = ask.state;
+    let mut all = Vec::new();
+    for (n, p) in (1u8..).zip(state.players.iter().skip(1)).filter(|p| p.1.plays) {
+        let swatch = Node::new(Kind::Swatch(ask.color(n))).least(18.0, 18.0).center();
+        let tribe = state.tribe(n);
+        let team = if p.team == 0 { ask.t("No team") } else { fill(&ask.t("Team %u"), &[&p.team.to_string()]) };
+        let mut line = vec![
+            swatch,
+            Node::new(Kind::Picture { image: Image::file(tribe.icon.clone()), alpha: 255 }).least(22.0, 22.0).center().tip(tribe.descname.clone()),
+            text(ask.name(n)).least(150.0, 24.0).center(),
+            text(team).plain().least(80.0, 24.0).center(),
+        ];
+        if state.defeated(n) {
+            line.push(text(ask.t("Lost")).color(LOW).center());
+        } else if let Some(me) = ask.player.filter(|me| *me != n && ask.rules(*me)) {
+            let same = p.team != 0 && state.players[usize::from(me)].team == p.team;
+            if !same {
+                let peace = state.players[usize::from(me)].peace.contains(&n);
+                let mark = file(if peace { "images/ui_basic/checkbox_empty.png" } else { "images/ui_basic/checkbox_checked.png" }).center();
+                let line_of = row(4.0, vec![mark, text(ask.t("Attack")).plain().center()]);
+                line.push(line_of.act(Act::Order(Order::Peace { player: n, on: !peace })).center());
+            }
+        }
+        all.push(row(8.0, line));
+    }
+    if ask.player.is_some_and(|p| ask.rules(p)) {
+        let sure = ask.window.child(Topic::Sure(Sure::Resign));
+        all.push(row(0.0, vec![spring(), word_button(ask.t("Resign")).act(sure).tip(ask.t("Give up and become a spectator"))]).wide());
+    }
+    Page::new(ask.t("Diplomacy"), column(6.0, all))
+}

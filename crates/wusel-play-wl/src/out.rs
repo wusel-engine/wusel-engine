@@ -1,0 +1,46 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the client has to do, as plain values.
+
+use wusel_input::seat::SeatEvent;
+use wusel_wl::Order;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Out {
+    /// `player` counts from 1, as in the state.
+    Order { player: u8, order: Order },
+    /// Chat. The seat's name is that of its [`crate::Seat`].
+    Say { seat: usize, text: String, team: bool },
+    Pause(bool),
+    /// Times the normal speed.
+    Speed(f32),
+    /// Under a name that fits; the client makes one up.
+    Save,
+    /// The game saved last.
+    Load,
+    /// Open the client's own settings.
+    Settings,
+    Fullscreen,
+    Screenshot,
+    /// End the match, or this machine's part in it.
+    Leave,
+    Sound(Heard),
+    /// Put the system's pointer here, in pixels of the window.
+    Pointer { x: f32, y: f32 },
+    /// Somebody joined or left, or a controller is gone or back.
+    Seat { seat: usize, event: SeatEvent },
+}
+
+/// Something to be heard once.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Heard {
+    /// A file of the data without its ending and number, such as
+    /// `sound/click`.
+    pub sound: String,
+    /// The seat whose view it is in or whose interface makes it.
+    pub seat: usize,
+    /// 0 to 1.
+    pub volume: f32,
+    /// -1 left to 1 right, on the whole screen.
+    pub pan: f32,
+}

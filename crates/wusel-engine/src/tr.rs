@@ -156,6 +156,8 @@ pub fn sync_language() {
         .ok()
         .filter(|t| !t.is_empty())
         .unwrap_or_else(|| tag_for(crate::settings::language().0).to_string());
+    // (Widelands brings its own translations)
+    wusel_match::files::speak(&tag);
     shared().write().unwrap_or_else(|e| e.into_inner()).set_language(&tag);
 }
 

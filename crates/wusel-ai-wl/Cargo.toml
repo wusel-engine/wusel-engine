@@ -1,0 +1,15 @@
+[package]
+name = "wusel-ai-wl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Computer players for Widelands"
+
+[dependencies]
+bincode = "1"
+serde = { version = "1", features = ["derive"] }
+wusel-ai = { path = "../wusel-ai" }
+wusel-formats-wl = { path = "../wusel-formats-wl" }
+wusel-match = { path = "../wusel-match" }
+wusel-s2 = { path = "../wusel-s2" }
+wusel-wl = { path = "../wusel-wl" }

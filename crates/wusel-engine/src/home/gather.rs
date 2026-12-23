@@ -70,11 +70,10 @@ pub fn can() -> Can {
 }
 
 pub fn games() -> Vec<GameFiles> {
+    // Widelands can be a download of ours
+    files::add_folders(widelands::find(&library_folders()).into_iter().map(|d| d.folder));
     let of = |tag: &str| {
-        let folder = match game_of(tag) {
-            Some(g) => files::folder(g),
-            None => widelands::find(&library_folders()).into_iter().next().map(|d| d.folder),
-        };
+        let folder = game_of(tag).and_then(files::folder);
         GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem: None }
     };
     TAGS.map(of).into()

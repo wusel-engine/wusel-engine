@@ -125,6 +125,7 @@ chat-say = Say: { $line }
 game-paused = Paused — P to resume
 game-saved = Game saved: { $name }
 game-save-failed = Saving failed: { $error }
+no-saves = This game has no savegame yet.
 game-load-network = Loading is not possible in a network game
 game-load-failed = Loading failed: { $error }
 net-waiting-seats = Saved game: waiting for the players ({ $back }/{ $all } back, code { $code }) — P to start now
@@ -637,6 +638,7 @@ opt-treaties = Treaties
 opt-treaties-desc = Players can offer each other peace and alliances during the match. The original has none.
 player-number = Player { $n }
 chat-no-team = There is no chat for allies only yet. Nothing was sent.
+order-refused = That is not possible here, or not any more.
 screenshot-saved = Picture saved: { $file }
 screenshot-failed = The picture could not be saved: { $error }
 

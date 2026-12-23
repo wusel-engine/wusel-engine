@@ -86,7 +86,7 @@ fn main() -> Result<()> {
     }
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let mut view = View::new(&gpu, format, Arc::new(files), &state)?;
+    let mut view = View::new(&gpu, format, Arc::new(files), &state, &[])?;
     view.patient = true;
     let mut eyes = Eyes::new(&state, view.index(), (player > 0).then_some(player));
     eyes.show = show;

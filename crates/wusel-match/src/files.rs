@@ -91,8 +91,12 @@ static SEARCH: Mutex<Search> = Mutex::new(Search { given: Vec::new(), found: Non
 /// Look in these folders (and the folders in them) first.
 pub fn add_folders(folders: impl IntoIterator<Item = PathBuf>) {
     let mut s = SEARCH.lock().unwrap();
-    s.given.extend(folders);
-    s.found = None;
+    for folder in folders {
+        if !s.given.contains(&folder) {
+            s.given.push(folder);
+            s.found = None;
+        }
+    }
 }
 
 /// The folder of `game`, if it is installed. The first call searches, which

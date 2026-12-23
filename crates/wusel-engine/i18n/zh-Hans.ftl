@@ -125,6 +125,7 @@ chat-say = 说：{ $line }
 game-paused = 已暂停，按 P 继续
 game-saved = 游戏已保存：{ $name }
 game-save-failed = 保存失败：{ $error }
+no-saves = 这个游戏还没有存档。
 game-load-network = 网络游戏中无法读取存档
 game-load-failed = 读取失败：{ $error }
 net-waiting-seats = 存档游戏：等待玩家（已回来 { $back }/{ $all }，代码 { $code }），按 P 立即开始
@@ -637,6 +638,7 @@ opt-treaties = 条约
 opt-treaties-desc = 玩家可以在对局中互相提议和平与结盟。原版没有。
 player-number = 玩家 { $n }
 chat-no-team = 目前还没有只给盟友的聊天。没有发送任何内容。
+order-refused = 这里不能这样做，或者已经不能了。
 screenshot-saved = 图片已保存：{ $file }
 screenshot-failed = 无法保存图片：{ $error }
 

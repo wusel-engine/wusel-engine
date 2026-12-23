@@ -107,9 +107,10 @@ the same authors.
 
 `crates/wusel-formats-wl` (reader for Widelands' data files: tribes, world, add-ons, maps),
 `crates/wusel-wl` (the rules) and `crates/wusel-view-wl` (`eyes.rs`, `scene.rs`, `minimap.rs`,
-`ground.wgsl`: how a match is drawn) are partly and largely ported from Widelands, https://github.com/widelands/widelands (commit
-9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here under
-version 3 or later of the GNU General Public License (`LICENSE`). Ported files say so in
+`ground.wgsl`: how a match is drawn) and `crates/wusel-play-wl/src/pages` (what its windows
+show) are partly and largely ported from Widelands, https://github.com/widelands/widelands
+(commit 9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here
+under version 3 or later of the GNU General Public License (`LICENSE`). Ported files say so in
 their header. The data files themselves are not part of this repository.
 
 ## JSettlers — MIT License

@@ -125,6 +125,7 @@ chat-say = Sagen: { $line }
 game-paused = Pause — P zum Fortsetzen
 game-saved = Spiel gespeichert: { $name }
 game-save-failed = Speichern fehlgeschlagen: { $error }
+no-saves = Von diesem Spiel gibt es noch keinen Spielstand.
 game-load-network = Laden ist in einem Netzwerkspiel nicht möglich
 game-load-failed = Laden fehlgeschlagen: { $error }
 net-waiting-seats = Spielstand: warte auf die Spieler ({ $back }/{ $all } zurück, Code { $code }) — P zum sofortigen Start
@@ -637,6 +638,7 @@ opt-treaties = Verträge
 opt-treaties-desc = Spieler können einander während der Partie Frieden und Bündnisse anbieten. Im Original gibt es das nicht.
 player-number = Spieler { $n }
 chat-no-team = Einen Chat nur für Verbündete gibt es noch nicht. Es wurde nichts gesendet.
+order-refused = Das geht hier nicht, oder nicht mehr.
 screenshot-saved = Bild gespeichert: { $file }
 screenshot-failed = Das Bild konnte nicht gespeichert werden: { $error }
 

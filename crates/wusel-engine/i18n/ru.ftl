@@ -125,6 +125,7 @@ chat-say = Сказать: { $line }
 game-paused = Пауза — P, чтобы продолжить
 game-saved = Игра сохранена: { $name }
 game-save-failed = Не удалось сохранить: { $error }
+no-saves = Для этой игры ещё нет сохранений.
 game-load-network = В сетевой игре загрузка невозможна
 game-load-failed = Не удалось загрузить: { $error }
 net-waiting-seats = Сохранённая игра: ждём игроков (вернулись { $back } из { $all }, код { $code }) — P, чтобы начать сейчас
@@ -639,6 +640,7 @@ opt-treaties = Договоры
 opt-treaties-desc = Игроки могут во время партии предлагать друг другу мир и союзы. В оригинале этого нет.
 player-number = Игрок { $n }
 chat-no-team = Чата только для союзников пока нет. Ничего не отправлено.
+order-refused = Здесь это невозможно или уже невозможно.
 screenshot-saved = Снимок сохранён: { $file }
 screenshot-failed = Не удалось сохранить снимок: { $error }
 

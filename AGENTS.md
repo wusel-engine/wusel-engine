@@ -19,6 +19,7 @@ game from the player's own installation.
 | `crates/wusel-ai` | Tools for computer players: resource maps, site search, road planning, jobs, a budget per tick, and for Settlers II and III (`s3`) a `View` of the match that knows what the player may see |
 | `crates/wusel-ai-s2` | Computer players for Settlers II. `aijh` is the one of Return to the Roots. `cargo run --release -p wusel-ai-s2 --example arena` plays matches and tournaments without a window |
 | `crates/wusel-ai-s3` | Computer players for Settlers III. `jsettlers` is the one of JSettlers, with its known faults repaired by the switches in `Fixes`. `cargo run --release -p wusel-ai-s3 --example arena` plays matches without a window |
+| `crates/wusel-ai-wl` | Computer players for Widelands. `wl-steward` reads from the data files what each building makes and needs, so it plays every tribe. `cargo run --release -p wusel-ai-wl --example arena` plays matches without a window and tells what is missing (`--list`, `--houses`, `--wishes`) |
 | `crates/wusel-s3` | The rules of Settlers III, ported from JSettlers, in the same way: one `State`, stepped every 25 ms. `s3-sim` runs maps without a window |
 | `crates/wusel-wl` | The rules of Widelands, ported from the original in the same way: one `State` with everything in it, stepped every 50 ms, players counted from 1. It knows no tribe by name: everything comes from the data files. `src/sweep.rs` tries every building of every tribe, `src/fights.rs` the soldiers (both with `WUSEL_DATA_WL`) |
 | `crates/wusel-script` | The Lua dialect of the map scripts of Settlers IV |
@@ -48,6 +49,7 @@ game from the player's own installation.
 | `crates/wusel-ui-s2` | The original in-game interface of Settlers II, for one player or a split screen. `s2-ui` renders its windows |
 | `crates/wusel-play-s2` | Settlers II to sit down at, one to twelve people at one screen: rules, view, interface and input put together. The client uses it through `wusel-engine/src/table/s2.rs`. `s2-play` plays or films a map without the client |
 | `crates/wusel-play-s3` | The same for Settlers III (`wusel-engine/src/table/s3.rs`, `s3-play`) |
+| `crates/wusel-play-wl` | The same for Widelands (`wusel-engine/src/table/wl.rs`), with its interface: windows that are made anew for every picture (`pages/`), from its own pictures and translations. The example `wl-table` opens windows of a saved match and draws them into PNGs |
 | `crates/wusel-ui-s3` | The original in-game interface of Settlers III: side panel with all pages, for one player or a split screen. `s3-ui` renders its pages |
 | `crates/wusel-input` | Keyboard, mice, touch and controllers for up to twelve people: devices, who plays with which, actions and their keys, button pictures. Knows no game |
 | `crates/wusel-engine` | The game client (window, menus, rendering, sound, input) |

@@ -198,7 +198,7 @@ impl Menu {
         };
         let maps = &self.world.maps;
         let of = |g: &GameId| maps.iter().filter(|m| fits(*g, m)).min_by_key(|m| (m.extent(), &m.source));
-        [GameId::S4, GameId::S3, GameId::S2].iter().find_map(of)?.path().map(PathBuf::from)
+        [GameId::S4, GameId::S3, GameId::S2, GameId::Wl].iter().find_map(of)?.path().map(PathBuf::from)
     }
 
     /// The map that was asked for is there: a setup made with

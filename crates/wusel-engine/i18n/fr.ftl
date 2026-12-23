@@ -126,6 +126,7 @@ chat-say = Dire : { $line }
 game-paused = Pause — P pour reprendre
 game-saved = Partie sauvegardée : { $name }
 game-save-failed = Échec de la sauvegarde : { $error }
+no-saves = Il n'y a pas encore de sauvegarde de ce jeu.
 game-load-network = Chargement impossible dans une partie en réseau
 game-load-failed = Échec du chargement : { $error }
 net-waiting-seats = Partie sauvegardée : en attente des joueurs ({ $back }/{ $all } de retour, code { $code }) — P pour démarrer maintenant
@@ -638,6 +639,7 @@ opt-treaties = Traités
 opt-treaties-desc = Les joueurs peuvent se proposer la paix et des alliances pendant la partie. L'original n'en a pas.
 player-number = Joueur { $n }
 chat-no-team = Il n'y a pas encore de discussion réservée aux alliés. Rien n'a été envoyé.
+order-refused = Ce n'est pas possible ici, ou ça ne l'est plus.
 screenshot-saved = Image enregistrée : { $file }
 screenshot-failed = L'image n'a pas pu être enregistrée : { $error }
 

@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What is written over the land: names and status of buildings, messages,
+//! the clock.
+
+use crate::art::{Art, Pen, Rgb};
+use crate::ask::{clock, fill};
+use crate::node::{HIGH, LOW, MEDIUM};
+use crate::seat::{Around, Place};
+use wusel_view_wl::view;
+use wusel_wl::Id;
+use wusel_wl::building::Use;
+use wusel_wl::site::{BUILD, TAKE_APART};
+
+const PALE: Rgb = [255, 250, 170];
+
+/// How a building does, as it is written over it.
+pub fn status(a: Around, id: Id) -> Option<(String, Rgb)> {
+    let state = a.state;
+    let b = state.as_building(id)?;
+    let texts = &state.tribe(state.owner(id)).texts;
+    let percent = |part: u32, words: &str| (fill(&a.texts.get(words), &[&(part * 100 / 65_536).to_string()]), PALE);
+    Some(match &b.part {
+        Use::Construction(s) => percent(s.progress(state.time, BUILD), "%u%% built"),
+        Use::Dismantling(s) => percent(s.progress(state.time, TAKE_APART), "%u%% dismantled"),
+        Use::Production(p) | Use::Training(p, _) => {
+            let (mut coming, mut vacant) = (0, 0);
+            for p in p.positions.iter().filter(|p| p.worker.is_none()) {
+                let on_the_way = p.request.and_then(|r| state.request(r)).is_some_and(|r| !r.transfers.is_empty());
+                *(if on_the_way { &mut coming } else { &mut vacant }) += 1;
+            }
+            match (coming, vacant) {
+                (_, 1) => (texts.worker_missing.clone(), LOW),
+                (_, 2..) => (texts.workers_missing.clone(), LOW),
+                (1, _) => (texts.worker_coming.clone(), LOW),
+                (2.., _) => (texts.workers_coming.clone(), LOW),
+                _ if p.stopped => (a.texts.get("(stopped)"), MEDIUM),
+                _ => {
+                    let n = p.productivity();
+                    (format!("{n}%"), if n > 66 { HIGH } else if n > 33 { MEDIUM } else { LOW })
+                }
+            }
+        }
+        Use::Military(m) => {
+            let there = state.present_soldiers(id).len() as u32;
+            let all = state.stationed_soldiers(id).len() as u32;
+            let missing = m.capacity.saturating_sub(all);
+            let form = match (all > there, missing > 0) {
+                (false, true) => 0,
+                (false, false) => 1,
+                (true, true) => 2,
+                (true, false) => 3,
+            };
+            let words = &texts.soldiers[form];
+            let words = &words[usize::from(there != 1)];
+            let (there, away, missing) = (there.to_string(), (all - there.min(all)).to_string(), missing.to_string());
+            let values: [&str; 3] = if form == 0 { [&there, &missing, ""] } else { [&there, &away, &missing] };
+            let color = if all == 0 { LOW } else if missing == "0" { HIGH } else { MEDIUM };
+            (fill(words, &values), color)
+        }
+        Use::Warehouse(_) | Use::Market => return None,
+    })
+}
+
+/// Names and status of the buildings in view.
+pub fn buildings(place: &Place, a: Around, pen: &mut Pen) {
+    if !(place.shown.names || place.shown.status) || place.eye.zoom < 0.5 {
+        return;
+    }
+    let camera = place.eye.camera(place.k);
+    let window = view::window(&camera, place.area.size());
+    for y in window.y..window.y + window.rows as i32 {
+        for x in window.x..window.x + window.columns as i32 {
+            let p = a.land.size.wrap(x, y);
+            let Some(id) = a.state.thing_at(p).map(|t| t.0) else { continue };
+            let Some(b) = a.state.as_building(id).filter(|b| b.at == p) else { continue };
+            let owner = a.state.owner(id);
+            if !place.seat.player.is_none_or(|x| x == owner) {
+                continue;
+            }
+            let at = screen(place, &camera, a.land.place(x, y));
+            let height = 48.0 * camera.zoom;
+            let px = 12.0 * place.k;
+            let line = Art::line_height(px);
+            let mut center = |text: &str, y: f32, bold: bool, color: Rgb| {
+                let width = pen.art.width(text, px, bold);
+                pen.text(text, [(at[0] - width / 2.0).round(), y.round()], px, bold, color, true);
+            };
+            let top = at[1] - height;
+            if place.shown.names {
+                center(&a.state.data.buildings[b.meant().index()].object.descname, top - line, true, PALE);
+            }
+            if place.shown.status && let Some((text, color)) = status(a, id) {
+                center(&text, top, false, color);
+            }
+        }
+    }
+}
+
+/// Pixels of the window where a place of the land is.
+pub fn screen(place: &Place, camera: &wusel_gpu::Camera, at: [f32; 2]) -> [f32; 2] {
+    let half = [place.area.w as f32 / 2.0, place.area.h as f32 / 2.0];
+    let origin = [place.area.x as f32, place.area.y as f32];
+    [0, 1].map(|i| (at[i] - camera.center[i]) * camera.zoom + half[i] + origin[i])
+}
+
+/// The clock, lines of text, what somebody types.
+pub fn texts(place: &Place, a: Around, banner: Option<&str>, pen: &mut Pen) {
+    let k = place.k;
+    let px = 13.0 * k;
+    let line = Art::line_height(px);
+    let area = place.area;
+    let (left, top, w, h) = (area.x as f32, area.y as f32, area.w as f32, area.h as f32);
+    pen.text(&clock(a.state.time), [left + 6.0 * k, top + 4.0 * k], px, true, PALE, true);
+    let speed = match a.mode {
+        m if m.paused => Some(a.texts.get("PAUSE")),
+        m if (m.speed - 1.0).abs() > 0.01 => Some(format!("{}×", (m.speed * 100.0).round() / 100.0)),
+        _ => None,
+    };
+    if let Some(text) = speed {
+        let width = pen.art.width(&text, px, true);
+        pen.text(&text, [left + w - width - 6.0 * k, top + 4.0 * k], px, true, PALE, true);
+    }
+    let mut y = top + h * 0.12;
+    let mut say = |pen: &mut Pen, text: &str, color: Rgb| {
+        for l in pen.art.lines(text, px, true, w * 0.8) {
+            let width = pen.art.width(&l, px, true);
+            let x = (left + (w - width) / 2.0).round();
+            pen.fill([x - 6.0 * k, y - 1.0, width + 12.0 * k, line], [0, 0, 0, 110]);
+            pen.text(&l, [x, y.round()], px, true, color, true);
+            y += line;
+        }
+    };
+    if let Some(text) = banner {
+        say(pen, text, [255; 3]);
+    }
+    if place.waiting || place.lost {
+        say(pen, &place.seat.name, [255; 3]);
+    }
+    for l in &place.lines {
+        say(pen, &l.text, PALE);
+    }
+    if let Some(typing) = &place.typing {
+        let y = top + h - 90.0 * k;
+        let text = format!("{}: {}|", place.seat.name, typing.text);
+        pen.fill([left + 6.0 * k, y, w * 0.6, line + 4.0 * k], [0, 0, 0, 160]);
+        pen.text(&text, [left + 10.0 * k, y + 2.0 * k], px, false, [255; 3], false);
+    }
+}

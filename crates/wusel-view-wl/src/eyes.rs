@@ -8,7 +8,7 @@
 //! remember of places where nobody of theirs is any more.
 
 use crate::pictures::{Index, NONE, Sign};
-use crate::scene::{Bar, COLORS, LIFT, Land, Node, ROW, Scene, Sprite, WIDTH, Window, road};
+use crate::scene::{Bar, LIFT, Land, Node, ROW, Scene, Sprite, WIDTH, Window, road};
 use std::collections::HashMap;
 use std::sync::Arc;
 use wusel_formats_wl::model::{BuildingId, Data, ImmovableId};
@@ -106,6 +106,10 @@ fn main_animation(object: &wusel_formats_wl::model::Object) -> AnimationId {
 }
 
 impl Eyes {
+    pub(crate) fn color(&self, player: u8) -> [u8; 3] {
+        self.index.color(player)
+    }
+
     pub fn new(state: &State, index: Arc<Index>, player: Option<u8>) -> Eyes {
         let size = state.ground.size;
         let mut eyes = Eyes {
@@ -399,7 +403,7 @@ impl Eyes {
                 if let (Some(s), true) = (&w.soldier, self.show.soldiers) {
                     let most = state.max_health(id).max(1);
                     let (left, top, half) = (place[0] - 13.0, place[1] - 40.0, 26.0);
-                    let color = COLORS[usize::from(owner.max(1) - 1) % 16];
+                    let color = self.index.color(owner);
                     let [red, green, blue] = color;
                     let full = s.health.min(most) as f32 / most as f32 * (half - 2.0);
                     let rest = if color.iter().map(|c| u32::from(*c)).sum::<u32>() > 384 { 32 } else { 224 };

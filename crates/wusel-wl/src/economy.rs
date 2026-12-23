@@ -22,7 +22,7 @@ use std::collections::{BinaryHeap, HashSet};
 use wusel_formats_wl::model::{Item, WareId, WorkerId};
 
 /// So many are never there: always needed.
-const NEVER_ENOUGH: u32 = 65_534;
+pub const NEVER_ENOUGH: u32 = 65_534;
 /// Milliseconds between a change and the next look at everything.
 const SOON: u32 = 200;
 

@@ -185,6 +185,7 @@ impl Home {
             }
         }
         if other_files {
+            wusel_match::files::forget();
             w.games = gather::games();
             self.maps = wusel_catalog::MapList::start(maps_to_read());
         }

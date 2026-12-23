@@ -5,6 +5,7 @@
 
 pub(crate) mod s2;
 mod s3;
+mod wl;
 
 use crate::among::Backdrop;
 use crate::gpu::Gpu;
@@ -143,6 +144,7 @@ fn open(
     match first.map(|p| m.game_of(p)).as_ref().or(m.games().first()) {
         Some(GameId::S2) => Ok(Box::new(s2::Screen::new(gpu, format, m, seats, names)?)),
         Some(GameId::S3) => Ok(Box::new(s3::Screen::new(gpu, format, m, seats, names)?)),
+        Some(GameId::Wl) => Ok(Box::new(wl::Screen::new(gpu, format, m, seats, names)?)),
         game => anyhow::bail!("{} has no screen yet", game.copied().unwrap_or_default().title()),
     }
 }
@@ -163,6 +165,7 @@ pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match) -> Result<Bo
     match m.games().first() {
         Some(GameId::S2) => Ok(Box::new(s2::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
         Some(GameId::S3) => Ok(Box::new(s3::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
+        Some(GameId::Wl) => Ok(Box::new(wl::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
         game => anyhow::bail!("{} has no land yet", game.copied().unwrap_or_default().title()),
     }
 }
@@ -320,7 +323,10 @@ impl Play {
     pub fn save(&mut self, name: &str) -> Result<PathBuf> {
         let (desk, crew) = (self.desk(), self.session.crew_memory());
         let m = self.session.running();
-        let path = savegame::path_of(name, m);
+        // (Widelands does not ask for a name)
+        let minutes = m.seconds() / 60;
+        let made_up = format!("{} {}-{:02}", self.title, minutes / 60, minutes % 60);
+        let path = savegame::path_of(if name.is_empty() { &made_up } else { name }, m);
         let Some(roster) = self.session.roster() else {
             savegame::save_with(&path, m, &crew, self.texture_set, &desk)?;
             crate::platform::get().saved(&path);

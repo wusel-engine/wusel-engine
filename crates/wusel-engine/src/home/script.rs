@@ -156,7 +156,11 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                         hashes.print(&t.session);
                         std::thread::sleep(Duration::from_secs_f32(FRAME));
                     }
-                    shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| t.render(&gpu, view, (w, x)))?;
+                    // (pictures are read when they are needed)
+                    for _ in 0..4 {
+                        shot::render_to_png(&gpu, format, size, Path::new(second), |view, w, x| t.render(&gpu, view, (w, x)))?;
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
                     On::Table(Box::new(t))
                 } else {
                     let mut screen = Screen::open(&gpu, format, b.session, b.texture_set, b.map.as_deref(), 1.0, &b.seats, false)?;

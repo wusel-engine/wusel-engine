@@ -1,0 +1,132 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! What the parts of windows do when they are pressed.
+
+use wusel_formats_wl::model::{BuildingId, Item};
+use wusel_s2::geometry::Pt;
+use wusel_wl::{Id, Order};
+
+/// What a window is about.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Topic {
+    /// A place on the land.
+    Place(Pt),
+    /// The same while a road is being built.
+    RoadPlace { flag: Option<Pt> },
+    Building(Id),
+    /// Of a flag's two economies.
+    Economy(Id),
+    Attack(Id),
+    Sure(Sure),
+    MainMenu,
+    MapMenu,
+    ShowMenu,
+    SpeedMenu,
+    StatisticsMenu,
+    SmallMap,
+    Messages,
+    Objectives,
+    Players,
+    Stock,
+    WareStatistics,
+    BuildingStatistics,
+    SoldierStatistics,
+    Statistics,
+    Encyclopedia,
+    World(u32),
+}
+
+impl Topic {
+    /// Lists that hang on a button of the toolbar.
+    pub fn is_menu(&self) -> bool {
+        matches!(self, Topic::MainMenu | Topic::MapMenu | Topic::ShowMenu | Topic::SpeedMenu | Topic::StatisticsMenu)
+    }
+
+    /// Belongs to a place that was just pressed.
+    pub fn is_place(&self) -> bool {
+        matches!(self, Topic::Place(_) | Topic::RoadPlace { .. })
+    }
+
+    /// The same kind of window, for what is remembered of it.
+    pub fn is_like(&self, other: &Topic) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(other)
+    }
+}
+
+/// Before something is lost.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Sure {
+    Destroy(Id),
+    Dismantle(Id),
+    Enhance(Id, BuildingId),
+    Resign,
+    Leave,
+}
+
+/// What an entry of the encyclopedia is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Subject {
+    Building(BuildingId),
+    Item(Item),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Switch {
+    Places,
+    Names,
+    Status,
+    Soldiers,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    Order(Order),
+    Orders(Vec<Order>),
+    /// Opens a window, or closes it.
+    Open(Topic),
+    /// Closes this window as well.
+    Then(Box<Act>),
+    Close,
+    Tab(usize),
+    /// Chosen or not, by number; what that is depends on the window.
+    Mark(u32),
+    MarkAll(Vec<u32>),
+    /// Only this one.
+    Only(u32),
+    Value(i32),
+    Subject(Subject),
+    /// Back to the list of them.
+    NoSubject,
+    GoTo(Pt),
+    /// The same, and which one of a list it was.
+    Step(i32, Pt),
+    /// Another view's place in the middle of the large one.
+    Center(u32),
+    /// Begins a road at a flag.
+    Road(Pt),
+    /// Ends it here, with a flag.
+    EndRoad(Pt),
+    CancelRoad,
+    /// Builds, and goes on with the road to it.
+    Build(Pt, BuildingId),
+    Flag(Pt),
+    Watch(Pt),
+    /// Another view follows somebody.
+    Follow(u32),
+    /// The land where this building works.
+    Area(Id),
+    ZoomBy(f32),
+    ZoomReset,
+    Toggle(Switch),
+    /// A layer of the small map.
+    Layer(u8),
+    Read(u32),
+    Archive(Vec<u32>),
+    Pause,
+    Faster,
+    Slower,
+    Save,
+    Load,
+    Settings,
+    Leave,
+}

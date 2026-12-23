@@ -33,6 +33,11 @@ fn key(m: &MapEntry) -> String {
     }
 }
 
+/// Not yet: maps of Widelands are folders of many files.
+fn editable(m: &MapEntry) -> bool {
+    m.game != wusel_match::GameId::Wl
+}
+
 impl Menu {
     fn map_filter(&self) -> (Filter, SortBy) {
         let m = &self.at.maps;
@@ -62,7 +67,7 @@ impl Menu {
                 Map::Random(r) => !m.for_editor && self.world.can.generator && !r.sizes.is_empty(),
             };
             let shown = |x: &MapEntry| {
-                (m.list.game.is_empty() || x.source == m.list.game) && (own == 0 || (own == 2) == x.own) && random(x)
+                (m.list.game.is_empty() || x.source == m.list.game) && (own == 0 || (own == 2) == x.own) && random(x) && (!m.for_editor || editable(x))
             };
             let found = find(&self.world.maps, &filter, sort, sort != SortBy::Name);
             found.into_iter().map(|n| &self.world.maps[n]).filter(|x| shown(x)).map(|x| self.map_row(x)).collect()
@@ -124,7 +129,7 @@ impl Menu {
         if let Some(x) = chosen {
             let take = if m.for_editor { "maps-open" } else { "maps-take" };
             let mut act = vec![Item { note: self.cat(&x.name).into(), ..self.main("take", take, Some(Sign::Check)) }];
-            if x.path().is_some() && self.world.can.editor && !m.for_editor {
+            if x.path().is_some() && self.world.can.editor && !m.for_editor && editable(x) {
                 act.push(self.small("edit", "maps-to-editor", None));
             }
             if x.own && self.world.can.folders {

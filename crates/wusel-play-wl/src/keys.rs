@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Which keys and buttons do what. The keys are those of the original, with
+//! some more for what it did not have; controllers have one of two layouts.
+
+use crate::options::PadStyle;
+use wusel_input::action::{Action, Actions, Context, Use};
+use wusel_input::bindings::Bindings;
+use wusel_input::chord::Chord;
+use wusel_input::controls::Controls;
+use wusel_input::defaults::{Game, Profile};
+
+/// Actions only this game has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Own {
+    LastPlace,
+    MainMenu,
+    Names,
+    Status,
+    Levels,
+    WareNumbers,
+    BuildingNumbers,
+    SoldierNumbers,
+    Objectives,
+    Players,
+    Help,
+    NewsPlace,
+    Quit,
+}
+
+const OWN: [(Own, &str, &str); 13] = [
+    (Own::LastPlace, "wl_last_place", "Back to the last place"),
+    (Own::MainMenu, "wl_main_menu", "Main menu"),
+    (Own::Names, "wl_names", "Names of buildings"),
+    (Own::Status, "wl_status", "Status of buildings"),
+    (Own::Levels, "wl_levels", "Levels of soldiers"),
+    (Own::WareNumbers, "wl_wares", "Ware statistics"),
+    (Own::BuildingNumbers, "wl_buildings", "Building statistics"),
+    (Own::SoldierNumbers, "wl_soldiers", "Soldier statistics"),
+    (Own::Objectives, "wl_objectives", "Objectives"),
+    (Own::Players, "wl_players", "Players"),
+    (Own::Help, "wl_help", "Encyclopedia"),
+    (Own::NewsPlace, "wl_news_place", "To the place of a message"),
+    (Own::Quit, "wl_quit", "End the game"),
+];
+
+#[derive(Clone, Copy)]
+enum Row {
+    A(Action),
+    O(Own),
+}
+
+/// Keys of the original; more keys; instead of these for a player with only a
+/// keyboard; controller for strategy games; controller as a mouse.
+type Line = (Row, &'static str, &'static str, Option<&'static str>, &'static str, &'static str);
+
+#[rustfmt::skip]
+const TABLE: &[Line] = {
+    use Action::*;
+    use Row::{A, O};
+    &[
+        (A(ScrollUp), "ArrowUp", "", None, "PadRightStickUp", "PadRightStickUp, PadUp"),
+        (A(ScrollDown), "ArrowDown", "", None, "PadRightStickDown", "PadRightStickDown, PadDown"),
+        (A(ScrollLeft), "ArrowLeft", "", None, "PadRightStickLeft", "PadRightStickLeft, PadLeft"),
+        (A(ScrollRight), "ArrowRight", "", None, "PadRightStickRight", "PadRightStickRight, PadRight"),
+        (A(PointerUp), "", "", Some("KeyW"), "PadLeftStickUp", "PadLeftStickUp"),
+        (A(PointerDown), "", "", Some("KeyS"), "PadLeftStickDown", "PadLeftStickDown"),
+        (A(PointerLeft), "", "", Some("KeyA"), "PadLeftStickLeft", "PadLeftStickLeft"),
+        (A(PointerRight), "", "", Some("KeyD"), "PadLeftStickRight", "PadLeftStickRight"),
+        (A(DragMap), "DragRight", "DragMiddle", Some(""), "", ""),
+        (A(ZoomIn), "WheelUp, Ctrl+'+', Ctrl+NumpadAdd", "", None, "PadLeftTrigger+PadRightStickUp", "PadRightBumper"),
+        (A(ZoomOut), "WheelDown, Ctrl+'-', Ctrl+NumpadSubtract", "", None, "PadLeftTrigger+PadRightStickDown", "PadLeftBumper"),
+        (A(ZoomReset), "Ctrl+'0'", "", None, "PadRightStick", "PadRightStick"),
+        (A(Select), "MouseLeft", "", Some("KeyF"), "PadSouth, PadRightTrigger", "PadSouth, PadRightTrigger"),
+        (A(Order), "MouseRight", "", Some("KeyE"), "PadWest", "PadEast, PadLeftTrigger"),
+        (A(Cancel), "Escape", "BrowserBack", None, "PadEast", "PadWest"),
+        (A(GameMenu), "", "F10", None, "PadLeftTrigger+PadNorth", "PadMenu"),
+        (A(Pause), "Pause", "", None, "PadLeftTrigger+PadMenu", ""),
+        (A(Faster), "PageUp", "", None, "PadLeftTrigger+PadUp", ""),
+        (A(Slower), "PageDown", "", None, "PadLeftTrigger+PadDown", ""),
+        (A(NormalSpeed), "Shift+Pause", "", None, "", ""),
+        (A(GoHome), "Home", "", None, "PadDown", ""),
+        (A(Messages), "'n'", "", None, "PadUp", ""),
+        (A(MinimapView), "'m'", "", None, "PadView", ""),
+        (A(BuildingSites), "Space", "", None, "PadRight", "PadNorth"),
+        (A(GoodsMenu), "'i'", "", None, "PadLeftTrigger+PadWest", ""),
+        (A(Statistics), "'a'", "", Some("F6"), "PadLeftTrigger+PadView", ""),
+        (A(QuickLoad), "Ctrl+'l'", "", None, "", ""),
+        (A(QuickSave), "Ctrl+'s'", "", None, "", ""),
+        (A(Chat), "Enter, NumpadEnter", "", None, "", ""),
+        (A(TeamChat), "", "Shift+Enter", None, "", ""),
+        (O(Own::LastPlace), "", "Backspace", None, "PadLeft", ""),
+        (O(Own::MainMenu), "", "", None, "PadNorth", ""),
+        (O(Own::Names), "'c'", "", None, "PadLeftBumper", ""),
+        (O(Own::Status), "'s'", "", Some("'q'"), "PadRightBumper", ""),
+        (O(Own::Levels), "'l'", "", None, "", ""),
+        (O(Own::WareNumbers), "'p'", "", None, "", ""),
+        (O(Own::BuildingNumbers), "'b'", "", None, "", ""),
+        (O(Own::SoldierNumbers), "'x'", "", None, "", ""),
+        (O(Own::Objectives), "'t'", "", None, "", ""),
+        (O(Own::Players), "'d'", "", Some("'o'"), "", ""),
+        (O(Own::Help), "F1", "", None, "", ""),
+        (O(Own::NewsPlace), "'g'", "", None, "", ""),
+        (O(Own::Quit), "Ctrl+'q'", "", None, "", ""),
+    ]
+};
+
+/// The actions of this game, and the numbers of its own.
+#[derive(Clone)]
+pub struct Keys {
+    pub actions: Actions,
+    /// What the player changed.
+    pub changes: Controls,
+    own: [Action; OWN.len()],
+}
+
+impl Default for Keys {
+    fn default() -> Self {
+        let mut actions = Actions::new();
+        let own = OWN.map(|(_, id, label)| actions.add(Context::Match, "wl", id, label, Use::Press));
+        Self { actions, changes: Controls::default(), own }
+    }
+}
+
+impl Keys {
+    pub fn action(&self, own: Own) -> Action {
+        let place = OWN.iter().position(|o| o.0 == own).unwrap_or(0);
+        self.own[place]
+    }
+
+    pub fn own(&self, action: Action) -> Option<Own> {
+        self.own.iter().position(|&a| a == action).map(|i| OWN[i].0)
+    }
+
+    /// `extras`: also keys the original does not have. `alone`: for somebody
+    /// who has only the keyboard.
+    pub fn bindings(&self, pad: PadStyle, extras: bool, alone: bool) -> Bindings {
+        let profile = Profile { game: Game::Wl, extras, pad, keyboard_alone: alone };
+        let mut bindings = Bindings::new(profile, &self.actions);
+        let all: Vec<Action> = self.actions.list().iter().filter(|i| i.context == Context::Match).map(|i| i.action).collect();
+        for action in all {
+            bindings.set(Context::Match, action, &[]);
+        }
+        for &(row, keys, more, own, strategy, mouse) in TABLE {
+            let action = match row {
+                Row::A(action) => action,
+                Row::O(own) => self.action(own),
+            };
+            let pads = if pad == PadStyle::Strategy { strategy } else { mouse };
+            let keys = own.filter(|_| alone).unwrap_or(keys);
+            let more = if extras { more } else { "" };
+            let chords = [keys, more, pads].into_iter().filter(|list| !list.is_empty());
+            let chords: Vec<Chord> = chords.flat_map(|l| Chord::parse_list(l).unwrap_or_default()).collect();
+            bindings.set(Context::Match, action, &chords);
+        }
+        let mut set = |context, action, chords: &str| {
+            bindings.set(context, action, &Chord::parse_list(chords).unwrap_or_default());
+        };
+        set(Context::Global, Action::Screenshot, if extras { "F11, PrintScreen" } else { "F11" });
+        set(Context::Global, Action::Fullscreen, if extras { "Ctrl+'f', Alt+Enter" } else { "Ctrl+'f'" });
+        set(Context::Menu, Action::Details, "PadNorth");
+        set(Context::Menu, Action::Extra, "PadWest");
+        let mut bindings = bindings.as_defaults();
+        self.changes.apply(&mut bindings, &self.actions);
+        bindings
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use wusel_input::key::Labels;
+
+    #[test]
+    fn no_key_does_two_things() {
+        let keys = Keys::default();
+        for pad in [PadStyle::Strategy, PadStyle::Mouse] {
+            for extras in [false, true] {
+                for alone in [false, true] {
+                    let bindings = keys.bindings(pad, extras, alone);
+                    // (menus and the editor are not at this table)
+                    let elsewhere = |c: Context| matches!(c, Context::Menu | Context::Editor);
+                    let mut clashes = bindings.conflicts(&Labels::default());
+                    clashes.retain(|c| !elsewhere(c.context) && !elsewhere(c.other.0));
+                    assert_eq!(clashes, [], "{pad:?} {extras} {alone}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_chord_can_be_read() {
+        for line in TABLE {
+            for chords in [line.1, line.2, line.3.unwrap_or(""), line.4, line.5] {
+                assert!(chords.is_empty() || Chord::parse_list(chords).is_some_and(|c| !c.is_empty()), "{chords}");
+            }
+        }
+    }
+}

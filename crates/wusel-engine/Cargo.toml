@@ -30,10 +30,12 @@ wusel-map-ui = { path = "../wusel-map-ui" }
 wusel-mapgen = { path = "../wusel-mapgen" }
 wusel-menu = { path = "../wusel-menu" }
 wusel-ai-s3 = { path = "../wusel-ai-s3" }
+wusel-ai-wl = { path = "../wusel-ai-wl" }
 wusel-mind = { path = "../wusel-mind" }
 wusel-mind-ui = { path = "../wusel-mind-ui" }
 wusel-play-s2 = { path = "../wusel-play-s2" }
 wusel-play-s3 = { path = "../wusel-play-s3" }
+wusel-play-wl = { path = "../wusel-play-wl" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-skin-living = { path = "../wusel-skin-living" }
 wusel-skin-storybook = { path = "../wusel-skin-storybook" }

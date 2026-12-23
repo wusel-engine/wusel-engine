@@ -32,9 +32,15 @@ pub enum Sign {
     Special,
     /// This tree shall go.
     Target,
+    /// Where a road can go on: how steep it would be.
+    Even,
+    Up,
+    SteepUp,
+    Down,
+    SteepDown,
 }
 
-const SIGNS: [(Sign, &str); 9] = [
+const SIGNS: [(Sign, &str); 14] = [
     (Sign::Flag, "set_flag"),
     (Sign::Small, "small"),
     (Sign::Medium, "medium"),
@@ -44,6 +50,11 @@ const SIGNS: [(Sign, &str); 9] = [
     (Sign::Area, "grid_marker"),
     (Sign::Special, "special"),
     (Sign::Target, "targeted"),
+    (Sign::Even, "road_building_green"),
+    (Sign::Up, "road_building_yellow"),
+    (Sign::SteepUp, "road_building_red"),
+    (Sign::Down, "road_building_yellowdown"),
+    (Sign::SteepDown, "road_building_reddown"),
 ];
 
 /// Every animation of the data has a number.
@@ -61,10 +72,13 @@ pub struct Index {
     /// Badges of soldiers, for each tribe: health, attack, defence, evading.
     levels: Vec<[Vec<u32>; 4]>,
     signs: u32,
+    /// Of the players, the first one being number 1.
+    colors: Vec<[u8; 3]>,
 }
 
 impl Index {
-    pub fn new(data: &Data, files: &Files) -> Index {
+    /// `colors`: of the players from number 1 on; who has none there has the original's.
+    pub fn new(data: &Data, files: &Files, colors: &[[u8; 3]]) -> Index {
         let mut animations = Vec::new();
         let mut add = |list: &[Animation]| {
             let first = animations.len() as u32;
@@ -116,7 +130,13 @@ impl Index {
             Frames::Files => pictures(files, a, Scale::One).len() as u32,
         };
         let frames = animations.iter().map(|a| count(a).max(1)).collect();
-        Index { animations, frames, wares, workers, buildings, immovables, ships, critters, tribes, levels, signs }
+        Index { animations, frames, wares, workers, buildings, immovables, ships, critters, tribes, levels, signs, colors: colors.to_vec() }
+    }
+
+    /// Of a player's things. (Nobody's are never coloured.)
+    pub fn color(&self, player: u8) -> [u8; 3] {
+        let n = usize::from(player.max(1) - 1);
+        self.colors.get(n).copied().unwrap_or(crate::scene::COLORS[n % 16])
     }
 
     pub fn ware(&self, w: WareId, a: AnimationId) -> u32 {
@@ -328,7 +348,7 @@ impl Pictures {
         let f = l.frames.get(n as usize)?;
         let colored;
         let rgba = if player > 0 && !f.mask.is_empty() {
-            colored = color(&f.rgba, &f.mask, crate::scene::COLORS[usize::from(player - 1) % 16]);
+            colored = color(&f.rgba, &f.mask, self.index.color(player));
             &colored
         } else {
             &f.rgba

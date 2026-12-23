@@ -46,8 +46,9 @@ pub struct View {
 }
 
 impl View {
-    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, files: Arc<Files>, state: &State) -> Result<View> {
-        let index = Arc::new(Index::new(&state.data, &files));
+    /// `colors`: see [`Index::new`].
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, files: Arc<Files>, state: &State, colors: &[[u8; 3]]) -> Result<View> {
+        let index = Arc::new(Index::new(&state.data, &files, colors));
         let ground = Ground::new(gpu, format, &files, &state.data, &terrains(state))?;
         let mut atlas = Atlas::new(&gpu.device);
         let white = atlas.add(&gpu.device, &gpu.queue, 2, 2, &[255; 16], [0.0; 2]);

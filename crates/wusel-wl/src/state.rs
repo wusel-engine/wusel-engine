@@ -45,7 +45,7 @@ pub fn class(item: Item) -> Class {
     }
 }
 
-pub(crate) fn number(item: Item) -> usize {
+pub fn number(item: Item) -> usize {
     match item {
         Item::Ware(w) => w.index(),
         Item::Worker(w) => w.index(),
