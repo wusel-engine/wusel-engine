@@ -277,6 +277,22 @@ fn gold_makes_strong() {
     });
 }
 
+/// Whoever is told to go somewhere stops fighting at once.
+#[test]
+fn an_order_ends_a_fight() {
+    let mut s = meadow(|_| Tile::default());
+    let own = s.with(|w| people(w, 0, Swordsman3, 5, at(60, 60))).unwrap();
+    s.with(|w| people(w, 1, Swordsman3, 5, at(62, 64)));
+    let fights = |s: &State, id: &MovableId| matches!(s.movables.get(*id).unwrap().action, Action::Action1 | Action::Action2);
+    assert!(run_until(&mut s, 20, |s| own.iter().filter(|id| fights(s, id)).count() >= 3));
+    run(&mut s, 3);
+    s.apply(0, &Command::MoveAs { movables: own.clone(), to: at(100, 30), mode: Mode::Walk }).unwrap();
+    run(&mut s, 2);
+    assert!(!own.iter().any(|id| s.movables.get(*id).is_some_and(|_| fights(&s, id))));
+    // and at the goal they look around again
+    assert!(run_until(&mut s, 60, |s| own.iter().filter_map(|&id| s.movables.get(id)).all(|m| m.pos.distance(at(100, 30)) < 6)));
+}
+
 /// Two towers: of player 0 at (50, 50), of player 1 at (110, 60).
 fn two_towers() -> (State, [BuildingId; 2]) {
     let mut s = meadow(|_| Tile::default());

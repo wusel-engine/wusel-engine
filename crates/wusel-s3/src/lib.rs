@@ -263,6 +263,7 @@
 //! | hits | whole points; pikemen feel half of them | parts of points |
 //! | health | see [`kinds::MovableKind::health`]; soldiers of the Amazons have less | 100 to 300 |
 //! | strength abroad | the more players the less, and steps for gold ([`war`]) | a logarithm of the gold |
+//! | orders | end a fight at once | after it |
 //! | spells | a quarter dearer than the last time; prices, areas and limits of their own ([`magic`]) | a tenth of the first price more |
 //! | promotions | cost no mana but need some that was ever made | paid |
 //! | offerings | every 35.7 s, and a barrel of liquor counts twice | 30 s |

@@ -131,7 +131,8 @@ in them and `data/movables*.txt`) and `crates/wusel-view-s3` (`grid.rs`, `minima
 https://github.com/paulwedeck/settlers-remake (commit 6ad8c4230a4a). Ported files say so
 in their header. The table of shares at the beginning in
 `crates/wusel-s3/src/economy/settings.rs` is from a contribution to it by christti98 (pull request
-87 there), under the same licence.
+87 there), and that orders end a fight (`crates/wusel-s3/src/movable/soldier.rs`) follows a
+change by TheRealDrNick (commit 83c8c3408 of their fork), both under the same licence.
 
     The MIT License (MIT)
 

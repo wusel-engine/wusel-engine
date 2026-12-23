@@ -81,6 +81,14 @@ impl Soldier {
         (self.forced, self.patrol, self.stands) = (None, None, false);
     }
 
+    /// Whoever gets an order leaves the fight at once, as in the original, and
+    /// begins another one when it is hit, when more enemies come into view or
+    /// when it has arrived.
+    // After a change to JSettlers by TheRealDrNick (commit 83c8c3408 of their fork).
+    pub(super) fn break_off(&mut self) {
+        (self.alert, self.enemy, self.follows_from) = (false, None, None);
+    }
+
     /// A new order. Returns where to go with open eyes.
     pub(super) fn order(&mut self, from: Pos, to: Pos, mode: Mode) -> Option<Pos> {
         self.clear();
