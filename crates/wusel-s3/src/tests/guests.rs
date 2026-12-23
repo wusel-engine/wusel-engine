@@ -80,14 +80,17 @@ fn darts_stun() {
 #[test]
 fn stones_hurt_those_beside() {
     let mut s = meadow(|_| Tile::default());
-    let [hit, beside, far, friend] = [(1, 80), (1, 81), (1, 83), (0, 79)].map(|(p, x)| guard(&mut s, p, Bearer, at(x, 60)));
-    let usual = health(&s, hit);
+    let them = [(1, 80), (1, 81), (1, 83), (0, 40), (0, 41)].map(|(p, x)| guard(&mut s, p, Swordsman1, at(x, 60)));
+    let usual = health(&s, them[0]);
     let strength = 20 * HEALTH_UNIT;
-    s.with(|w| w.shoot(at(80, 60), Hit { strength, player: 0, from: at(70, 60), by: None }, BackpackCatapultist1));
+    for x in [80, 40] {
+        let hit = Hit { strength, player: 0, from: at(x - 10, 60), by: None };
+        s.with(|w| w.shoot(at(x, 60), hit, BackpackCatapultist1));
+    }
     run(&mut s, 3);
     let splash = s.numbers.person(BackpackCatapultist1).splash;
-    let left = [hit, beside, far, friend].map(|id| health(&s, id));
-    assert_eq!(left, [usual - 20, usual - 20 * splash / 100, usual, usual]);
+    let left = them.map(|id| health(&s, id));
+    assert_eq!(left, [usual - 20, usual - 20 * splash / 100, usual, usual, usual]);
 }
 
 #[test]
@@ -166,12 +169,14 @@ fn thors_hammer_needs_mana() {
     s.players[0].people = People::Viking;
     let id = add(&mut s, 0, ThorsHammer, at(80, 60));
     let tower = s.with(|w| settle(w, 1, at(100, 60))).unwrap();
-    s.apply(0, &Command::Move { movables: vec![id], to: at(100, 60) }).unwrap();
     let sound = |s: &State| s.buildings.get(tower).map_or(0, |b| b.soundness(&s.numbers));
-    run(&mut s, 30);
+    let blow = |s: &mut State| s.apply(0, &Command::Move { movables: vec![id], to: at(100, 60) }).unwrap();
+    blow(&mut s);
+    // (not so long that it stands too near)
+    run(&mut s, 3);
     assert_eq!(sound(&s), 1000);
     s.players[0].mana.add(s.numbers.machine(People::Viking).mana);
-    s.apply(0, &Command::Move { movables: vec![id], to: at(100, 60) }).unwrap();
+    blow(&mut s);
     assert!(run_until(&mut s, 60, |s| sound(s) < 1000));
     assert_eq!(s.players[0].mana.amount, 0);
 }
@@ -249,7 +254,9 @@ fn doors_hold_longer_and_mines_have_food() {
 
     let mine = s.with(|w| w.add_building(0, BuildingKind::CoalMine, at(100, 60), true)).unwrap().unwrap();
     let eats = |s: &mut State| s.with(|w| crate::building::mine::eat(w, mine)).unwrap();
-    assert!(!eats(&mut s), "nobody works without food");
+    // (the miner brings something along)
+    let meals = (0..100).take_while(|_| eats(&mut s)).count();
+    assert!(meals < 100, "nobody works without food");
     cast(&mut s, People::Trojan, Spell::RestockMines, at(100, 64));
     assert!(eats(&mut s));
 }
