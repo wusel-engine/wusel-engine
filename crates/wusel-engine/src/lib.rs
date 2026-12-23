@@ -2479,8 +2479,18 @@ pub fn run() -> Result<()> {
                     y.trim().parse().unwrap_or(0.0),
                 )
             };
+            scene.ui.screen = args.size;
+            scene.ui.fit_window();
             scene.ui_frame();
             for item in list.split(';').filter(|s| !s.is_empty()) {
+                if let Some(at) = item.strip_prefix('r') {
+                    // "rX,Y": a click with the right button
+                    let (x, y) = xy(at);
+                    scene.right_click(x, y, args.size, Mods::default());
+                    scene.run_ticks(1);
+                    scene.ui_frame();
+                    continue;
+                }
                 if let Some(n) = item.strip_prefix('t') {
                     // "tN": let N game ticks pass
                     scene.run_ticks(n.trim().parse().unwrap_or(0));
