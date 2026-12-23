@@ -1,0 +1,361 @@
+// Copyright (c) 2026 Marian (meue)
+//
+// Ported from monogameSettlers (https://github.com/meue/monogameSettlers), commit 95df2da3d0d2
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+
+//! What to build next, and what to tear down (`AiPlayer`, `AiPlayer.Smiths`).
+
+use super::Mind;
+use super::characters::houses;
+use crate::jsettlers::explore::Explorers;
+use crate::jsettlers::home::Census;
+use crate::jsettlers::shortage::{fishes_in_vain, has_tool, is_hungry, order_tools};
+use crate::jsettlers::sites::Finder;
+use crate::jsettlers::{Fixes, Scene, build};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+use wusel_s3::arena::BuildingId;
+use wusel_s3::building::residence::room;
+use wusel_s3::building::status::Idle;
+use wusel_s3::building::{Building, Part};
+use wusel_s3::command::Command;
+use wusel_s3::data;
+use wusel_s3::geo::Pos;
+use wusel_s3::ground::Crop;
+use wusel_s3::kinds::BuildingKind::{self, *};
+use wusel_s3::kinds::{Good, MovableKind, Priority, Resource};
+
+/// What buildings are made of.
+pub(super) const MATERIAL: [Good; 2] = [Good::Plank, Good::Stone];
+/// Without these there will never be any more planks and stones.
+pub(super) const BASIC: [BuildingKind; 4] = [Lumberjack, Sawmill, Stonecutter, Forester];
+
+/// With fewer carriers without work a house is needed, or with fewer for each building
+/// somebody works in.
+const FREE_BEARERS: u32 = 6;
+const BEARERS_PER_BUILDING: u32 = 4;
+/// Beds that may be empty before a house is torn down.
+const SPARE_BEDS: u32 = 15;
+/// A site begins when so much is there, even if it needs more.
+const TO_BEGIN: i64 = 8;
+/// A forester stands by when there are so many trees, if they grow as fast as usual, and is needed
+/// when a lumberjack has fewer than the second number.
+const MANY_TREES: u32 = 30;
+const FEW_TREES: usize = 15;
+/// How far from its lumberjack a forester may be.
+const NEXT_DOOR: i32 = 16;
+/// What found no place is tried again after this time.
+const NO_PLACE: u32 = 15_000;
+/// Whoever finds nothing to do for so long is torn down.
+const EXHAUSTED: u32 = 180_000;
+/// Goods that make a store worth its price, and what one can hold.
+const WAITING_GOODS: u32 = 8;
+const ROOM_OF_STOCK: u32 = 48;
+
+/// What it remembers about buildings.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Books {
+    /// What found no place, and until when it is not tried again.
+    pub(super) no_place: BTreeMap<BuildingKind, u32>,
+    /// Since when a building has nothing to do.
+    idle: BTreeMap<BuildingId, u32>,
+    /// Something could not be built because nobody has the tool for it.
+    lacks_tool: bool,
+    /// Where a hospital would help.
+    pub(super) hospital: Option<Pos>,
+    /// It saves for a house.
+    pub(super) wants_house: Option<BuildingKind>,
+}
+
+/// Planks and stones that no site waits for.
+pub(super) fn spare(s: &Scene) -> [i64; 2] {
+    let requests = &s.v.state().economy.requests;
+    let mut spare = MATERIAL.map(|good| i64::from(s.census.offered(good)));
+    for b in s.census.buildings.iter().filter(|b| !b.is_finished()) {
+        for request in b.requests().filter_map(|key| requests.get(key)) {
+            if let Some(i) = MATERIAL.iter().position(|&good| good == request.good) {
+                spare[i] -= i64::from(request.missing.unwrap_or(0));
+            }
+        }
+    }
+    spare
+}
+
+pub(super) fn cost(s: &Scene, kind: BuildingKind) -> [i64; 2] {
+    MATERIAL.map(|good| i64::from(s.v.numbers().cost(s.v.people(), kind, good)))
+}
+
+/// Building sites without those of towers.
+fn sites(c: &Census) -> u32 {
+    c.buildings.iter().filter(|b| !b.is_finished() && !b.kind.is_military()).count() as u32
+}
+
+fn waits_for_worker(b: &Building) -> bool {
+    b.is_finished() && b.data().worker.is_some() && b.worker.is_none()
+}
+
+/// Finished ones that nobody mans yet, or sites.
+fn is_coming(c: &Census, kind: BuildingKind) -> bool {
+    c.all[kind] > c.finished[kind] || c.of(kind).any(waits_for_worker)
+}
+
+impl Mind {
+    /// The next kinds of buildings, the most urgent first. The first one that finds a place is
+    /// built.
+    pub(super) fn wish(&mut self, s: &Scene) -> VecDeque<BuildingKind> {
+        let c = s.census;
+        let now = s.v.now();
+        self.books.no_place.retain(|_, until| *until > now);
+        self.books.lacks_tool = false;
+        let houses = self.houses(s);
+        self.books.wants_house = houses.first().copied();
+        let (fewest, most) = self.level().sites;
+        if sites(c) >= self.character.sites.clamp(fewest, most) {
+            return VecDeque::new();
+        }
+        let mut wishes = houses;
+        if self.books.hospital.is_some() && c.all[Hospital] == c.finished[Hospital] {
+            wishes.push(Hospital);
+        }
+        if self.wants_stock(s) {
+            wishes.push(Stock);
+        }
+        for kind in [Stonecutter, Lumberjack] {
+            let is_used_up = c.of(kind).all(|b| b.is_finished() && b.cannot_work);
+            if c.all[kind] > 0 && is_used_up {
+                wishes.push(kind);
+            }
+        }
+        wishes.extend(self.food(s));
+        let list = self.character.build_order(s.v.people());
+        let length = list.len() * self.level().list / 100;
+        wishes.extend(list.iter().take(length).filter(|(kind, count)| c.all[*kind] < *count).map(|o| o.0));
+        if self.level().window > 0 {
+            let coming = |kind: BuildingKind| list.iter().any(|&(k, count)| k == kind && c.all[kind] < count);
+            wishes.extend(self.growth.wishes(s, &list).into_iter().filter(|&kind| !coming(kind)));
+        }
+        let mut result: VecDeque<BuildingKind> = VecDeque::new();
+        for kind in wishes {
+            if !result.contains(&kind) && self.is_possible(s, kind) {
+                result.push_back(kind);
+            }
+        }
+        // whoever waits for a tool waits for ever without somebody who makes it
+        let waits = |b: &Building| matches!(s.v.reader().why_idle(b.id), Some(Idle::NoWorker { tool: Some(_), .. }));
+        let lacks_tool = self.books.lacks_tool || c.buildings.iter().any(|b| waits(b));
+        let has_iron = c.all[IronMelt] > 0 || c.offered(Good::Iron) > 0;
+        if lacks_tool && has_iron && c.all[Toolsmith] == 0 && self.is_possible(s, Toolsmith) {
+            result.push_front(Toolsmith);
+        }
+        result
+    }
+
+    /// Nothing but its price and a place speaks against it.
+    fn is_possible(&mut self, s: &Scene, kind: BuildingKind) -> bool {
+        let c = s.census;
+        let has_ore = |resource: Resource, good| {
+            s.home.riches.ore[resource.index()] > 0 || c.offered(good) > 0
+        };
+        if data::building(s.v.people(), kind).is_none()
+            || self.books.no_place.contains_key(&kind)
+            || c.of(kind).any(waits_for_worker)
+        {
+            return false;
+        }
+        let is_useful = match kind {
+            IronMelt => c.all[IronMine] > 0 || has_ore(Resource::IronOre, Good::IronOre),
+            GoldMelt => c.all[GoldMine] > 0 || has_ore(Resource::GoldOre, Good::GoldOre),
+            Forester => c.all[Forester] == c.finished[Forester] && self.forest(s).is_some(),
+            _ => true,
+        };
+        if is_useful && !has_tool(s, kind) {
+            self.books.lacks_tool = true;
+            return false;
+        }
+        is_useful
+    }
+
+    /// Where the next forester shall be: at the lumberjack with the fewest trees, or at home while
+    /// there is none.
+    fn forest(&self, s: &Scene) -> Option<Pos> {
+        let c = s.census;
+        if c.all[Lumberjack] == 0 {
+            return Some(c.center);
+        }
+        let radius = s.v.numbers().house(Lumberjack).radius;
+        let has_forester = |p: Pos| c.of(Forester).any(|f| f.work_center.distance(p) <= radius);
+        let trees = |b: &Building| s.home.trees.iter().filter(|t| t.distance(b.work_center) <= radius).count();
+        let lumberjacks = c.of(Lumberjack).filter(|b| b.is_finished() && !has_forester(b.work_center));
+        let poor = lumberjacks.map(|b| (trees(b), b.id, b.work_center)).filter(|b| b.0 < FEW_TREES);
+        poor.min().map(|b| b.2)
+    }
+
+    /// The biggest house there is material for, and smaller ones in case it finds no place.
+    /// Nothing if there are enough carriers.
+    fn houses(&self, s: &Scene) -> Vec<BuildingKind> {
+        let c = s.census;
+        const ALL: [BuildingKind; 3] = [BigResidence, MediumResidence, SmallResidence];
+        if ALL.iter().any(|&kind| c.all[kind] > c.finished[kind]) {
+            return Vec::new();
+        }
+        // those who will still come out of the houses there are
+        let inside = |b: &Building| match &b.part {
+            Part::Residence(r) => u32::from(room(b.kind).saturating_sub(r.settlers)),
+            _ => 0,
+        };
+        let coming: u32 = c.buildings.iter().map(|b| inside(b)).sum();
+        let workplaces = c.buildings.iter().filter(|b| b.data().worker.is_some()).count() as u32;
+        let is_short = c.idle_bearers() + coming < FREE_BEARERS
+            || c.movables(MovableKind::Bearer) + coming <= BEARERS_PER_BUILDING * workplaces;
+        if !is_short {
+            return Vec::new();
+        }
+        let is_allowed = |&&(_, sawmills, stonecutters): &&(BuildingKind, u32, u32)| {
+            c.finished[Sawmill] >= sawmills && c.finished[Stonecutter] >= stonecutters
+        };
+        let big = houses(s.v.people());
+        let mut kinds: Vec<BuildingKind> = big.iter().filter(is_allowed).map(|h| h.0).collect();
+        kinds.push(SmallResidence);
+        kinds
+    }
+
+    /// Gold and gems lie around, and the smiths would stop when there is no room for more.
+    fn wants_stock(&self, s: &Scene) -> bool {
+        let c = s.census;
+        let riches: u32 = [Good::Gold, Good::Gems].map(|good| s.v.reader().goods_stored(s.v.me(), good)).iter().sum();
+        c.all[Stock] == c.finished[Stock] && riches >= WAITING_GOODS + c.all[Stock] * ROOM_OF_STOCK
+    }
+
+    /// The miners have nothing to eat, and nobody is about to change that.
+    fn food(&self, s: &Scene) -> Vec<BuildingKind> {
+        let c = s.census;
+        if !is_hungry(s) || [Fisher, Farm, Waterworks, Mill, Baker].iter().any(|&kind| is_coming(c, kind)) {
+            return Vec::new();
+        }
+        let mut kinds = Vec::new();
+        let half = c.all[Farm].div_ceil(2);
+        kinds.extend([Waterworks, Mill, Baker].into_iter().filter(|&kind| c.all[kind] < half));
+        kinds.extend((c.all[Fisher] <= c.all[Farm]).then_some(Fisher));
+        kinds.push(Farm);
+        kinds
+    }
+
+    /// There is enough to begin with, and for a stonecutter after it.
+    pub(super) fn can_afford(&self, s: &Scene, kind: BuildingKind) -> bool {
+        let is_basic = matches!(kind, Lumberjack | Sawmill | Stonecutter | Toolsmith);
+        let keep = if is_basic { [0; 2] } else { cost(s, Stonecutter) };
+        let (cost, spare) = (cost(s, kind), spare(s));
+        (0..MATERIAL.len()).all(|i| cost[i] == 0 || spare[i] >= (cost[i] + keep[i]).min(TO_BEGIN))
+    }
+
+    /// Looks for a place for the next wish, and builds it. It saves for what it cannot pay yet;
+    /// only whoever is needed for the material itself may come before.
+    pub(super) fn build(&mut self, s: &Scene, commands: &mut Vec<Command>) {
+        let Some(mut kind) = self.wishes.pop_front() else { return };
+        if !self.can_afford(s, kind) {
+            self.wishes.clear();
+            let is_missing = |k: &BuildingKind| *k != kind && s.census.all[*k] == 0;
+            let missing: Vec<BuildingKind> = BASIC.into_iter().filter(is_missing).collect();
+            let first = missing.into_iter().find(|&k| self.is_possible(s, k) && self.can_afford(s, k));
+            let Some(first) = first else { return };
+            kind = first;
+        }
+        match self.place(s, kind) {
+            Some(at) => {
+                self.wishes.clear();
+                if kind == Hospital {
+                    self.books.hospital = None;
+                }
+                commands.push(Command::Build { kind, at });
+            }
+            None => {
+                self.books.no_place.insert(kind, s.v.now() + NO_PLACE);
+            }
+        }
+    }
+
+    fn place(&self, s: &Scene, kind: BuildingKind) -> Option<Pos> {
+        let finder = finder(s);
+        match kind {
+            Forester => {
+                let forest = self.forest(s)?;
+                finder.find_towards(kind, forest, NEXT_DOOR)
+            }
+            Hospital => finder.find_towards(kind, self.books.hospital?, s.v.numbers().house(Tower).territory),
+            _ => finder.find(kind),
+        }
+    }
+
+    /// What needs no more than a look every ten seconds.
+    pub(super) fn tidy(&mut self, s: &Scene, commands: &mut Vec<Command>) {
+        self.stop_foresters(s, commands);
+        commands.extend(self.tear_down(s));
+        build::limit_builders(s, commands);
+        build::hurry(s, commands);
+        let list = self.character.build_order(s.v.people());
+        let farms = list.iter().filter(|o| o.0 == Farm).map(|o| o.1).max().unwrap_or(0);
+        order_tools(s, farms.max(s.census.all[Farm] + 1), commands);
+        self.order_weapons(s, commands);
+        let busy = self.thieves.busy();
+        let explorers: &mut Explorers = &mut self.explorers;
+        explorers.explore(s, &busy, commands);
+    }
+
+    /// Foresters who have planted enough leave the land to others.
+    fn stop_foresters(&self, s: &Scene, commands: &mut Vec<Command>) {
+        let many = (MANY_TREES * s.v.numbers().growth(Crop::Tree) / 100).max(10) as usize;
+        for b in s.census.of(Forester).filter(|b| b.is_finished()) {
+            let radius = s.v.numbers().house(Forester).radius;
+            let trees = s.home.trees.iter().filter(|t| t.distance(b.work_center) <= radius).count();
+            let priority = if trees >= many { Priority::Stopped } else { Priority::Low };
+            if b.priority != priority && b.priorities().contains(&priority) {
+                commands.push(Command::SetPriority { building: b.id, priority });
+            }
+        }
+    }
+
+    /// One building that is of no use any more.
+    fn tear_down(&mut self, s: &Scene) -> Option<Command> {
+        let (c, now) = (s.census, s.v.now());
+        let is_digger = |b: &Building| matches!(b.kind, Stonecutter | Fisher | Lumberjack) || b.kind.is_mine();
+        let mut idle = BTreeMap::new();
+        for b in c.buildings.iter().filter(|b| b.is_finished() && is_digger(b)) {
+            if b.cannot_work || (b.kind == Fisher && fishes_in_vain(&self.catches, b, now)) {
+                idle.insert(b.id, self.books.idle.get(&b.id).copied().unwrap_or(now));
+            }
+        }
+        self.books.idle = idle;
+        for b in c.buildings.iter().filter(|b| self.books.idle.contains_key(&b.id)) {
+            // first to where there is more
+            let radius = s.v.numbers().house(b.kind).radius;
+            let is_other = |p: Pos| p.distance(b.work_center) > radius;
+            let center = match b.kind {
+                Stonecutter => s.home.stones.nearest(b.pos, 2 * radius, is_other),
+                Fisher => s.home.fish.nearest(b.pos, 2 * radius, is_other),
+                Lumberjack => s.home.trees.nearest(b.pos, 3 * radius, is_other),
+                _ => None,
+            };
+            if let Some(center) = center {
+                return Some(Command::SetWorkCenter { building: b.id, center });
+            }
+        }
+        // the forest of a lumberjack grows again
+        let is_exhausted = |b: &&&Building| {
+            b.kind != Lumberjack && self.books.idle.get(&b.id).is_some_and(|&since| now >= since + EXHAUSTED)
+        };
+        if let Some(b) = c.buildings.iter().find(is_exhausted) {
+            return Some(Command::DestroyBuilding { building: b.id });
+        }
+        // houses everybody has moved out of
+        let is_empty = |b: &&&Building| {
+            let is_left = matches!(&b.part, Part::Residence(r) if r.settlers >= room(b.kind));
+            is_left && c.free_beds() >= u32::from(room(b.kind)) + SPARE_BEDS
+        };
+        c.buildings.iter().find(is_empty).map(|b| Command::DestroyBuilding { building: b.id })
+    }
+}
+
+pub(super) fn finder<'a>(s: &Scene<'a>) -> Finder<'a> {
+    Finder { v: s.v, home: s.home, census: s.census, world: s.world, fixes: &Fixes::ALL }
+}

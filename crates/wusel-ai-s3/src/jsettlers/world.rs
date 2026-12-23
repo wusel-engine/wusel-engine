@@ -169,6 +169,24 @@ impl World {
         best.map(|b| b.1)
     }
 
+    /// The middle of every square with at least so many tiles of grass, none of them owned.
+    pub fn meadows(&self, least: u8) -> impl Iterator<Item = Pos> {
+        let squares = self.squares.iter().enumerate();
+        squares.filter(move |(_, s)| s.owned == 0 && s.grass >= least).map(|(i, _)| {
+            let (x, y) = self.corner(i);
+            at(x + SIDE / 2, y + SIDE / 2)
+        })
+    }
+
+    /// The same for moor.
+    pub fn moors(&self, least: u8) -> impl Iterator<Item = Pos> {
+        let squares = self.squares.iter().enumerate();
+        squares.filter(move |(_, s)| s.owned == 0 && s.moor >= least).map(|(i, _)| {
+            let (x, y) = self.corner(i);
+            at(x + SIDE / 2, y + SIDE / 2)
+        })
+    }
+
     /// One place for every square with at least so many tiles of something.
     pub fn all(&self, thing: Thing, least: u8) -> impl Iterator<Item = Pos> {
         let squares = self.squares.iter().map(move |s| s.things[thing as usize]).enumerate();

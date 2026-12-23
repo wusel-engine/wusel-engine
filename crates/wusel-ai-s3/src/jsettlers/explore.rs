@@ -10,9 +10,9 @@
 
 use super::pioneers::is_idle;
 use super::world::Thing;
-use super::{Mind, Scene};
+use super::Scene;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use wusel_s3::arena::MovableId;
 use wusel_s3::command::Command;
 use wusel_s3::geo::Pos;
@@ -46,13 +46,14 @@ fn can_go(s: &Scene, m: &Movable, p: Pos) -> bool {
     s.v.land().connected(m.pos, p, false)
 }
 
-impl Mind {
-    pub(super) fn explore(&mut self, s: &Scene, commands: &mut Vec<Command>) {
+impl Explorers {
+    /// `busy`: thieves who have something else to do.
+    pub fn explore(&mut self, s: &Scene, busy: &BTreeSet<MovableId>, commands: &mut Vec<Command>) {
         if s.v.sees_all() {
             self.show_geologists(s, commands);
         } else {
             self.look_for_ore(s, commands);
-            self.scout(s, commands);
+            self.scout(s, busy, commands);
         }
     }
 
@@ -75,15 +76,15 @@ impl Mind {
         let mut ores = vec![Resource::Coal, Resource::IronOre, Resource::GoldOre];
         ores.extend((s.v.people() == People::Egyptian).then_some(Resource::Gemstone));
         let geologists: Vec<&Movable> = Self::own(s, MovableKind::Geologist).collect();
-        if geologists.is_empty() && s.census.finished[Stonecutter] >= 1 && self.explorers.sent.is_empty() {
+        if geologists.is_empty() && s.census.finished[Stonecutter] >= 1 && self.sent.is_empty() {
             Self::train(s, MovableKind::Geologist, ores.len(), commands);
         }
         for (m, ore) in geologists.into_iter().zip(ores) {
-            if !self.explorers.sent.contains_key(&m.id)
+            if !self.sent.contains_key(&m.id)
                 && let Some(thing) = Thing::of(ore)
                 && let Some(at) = s.world.nearest(thing, 8, m.pos, i32::MAX, |p| can_go(s, m, p))
             {
-                self.explorers.sent.insert(m.id, (at, s.v.now()));
+                self.sent.insert(m.id, (at, s.v.now()));
                 commands.push(Command::Work { movables: vec![m.id], at: Some(at) });
             }
         }
@@ -93,25 +94,25 @@ impl Mind {
     fn look_for_ore(&mut self, s: &Scene, commands: &mut Vec<Command>) {
         let now = s.v.now();
         let geologists: Vec<&Movable> = Self::own(s, MovableKind::Geologist).collect();
-        self.explorers.sent.retain(|id, _| geologists.iter().any(|m| m.id == *id));
+        self.sent.retain(|id, _| geologists.iter().any(|m| m.id == *id));
         let known = |resource: Resource| {
             s.home.riches.ore[resource.index()] + s.world.riches().ore[resource.index()]
         };
         let is_enough = known(Resource::Coal) > ENOUGH && known(Resource::IronOre) > ENOUGH;
         let count = if is_enough { 1 } else { GEOLOGISTS };
         for m in &geologists {
-            let is_done = is_idle(m) || self.explorers.sent.get(&m.id).is_none_or(|sent| now >= sent.1 + STAY);
+            let is_done = is_idle(m) || self.sent.get(&m.id).is_none_or(|sent| now >= sent.1 + STAY);
             if !is_done {
                 continue;
             }
-            let looked = &self.explorers.looked;
+            let looked = &self.looked;
             let is_new = |p: Pos| looked.iter().all(|q| q.distance(p) >= APART) && can_go(s, m, p);
             // first those close to home, where a mine can be soon
             let center = s.census.center;
             let near = s.world.nearest(Thing::Hope, 4, center, i32::MAX, is_new);
             if let Some(at) = near {
-                self.explorers.looked.push(at);
-                self.explorers.sent.insert(m.id, (at, now));
+                self.looked.push(at);
+                self.sent.insert(m.id, (at, now));
                 commands.push(Command::Work { movables: vec![m.id], at: Some(at) });
             }
         }
@@ -123,10 +124,10 @@ impl Mind {
 
     /// Thieves walk to land nobody has seen, each in another direction. Who cannot find the enemy
     /// cannot attack, and the sooner the mountains are known, the sooner there is a mine.
-    fn scout(&mut self, s: &Scene, commands: &mut Vec<Command>) {
+    fn scout(&mut self, s: &Scene, busy: &BTreeSet<MovableId>, commands: &mut Vec<Command>) {
         let now = s.v.now();
         let thieves: Vec<&Movable> = Self::own(s, MovableKind::Thief).collect();
-        for m in thieves.iter().filter(|m| is_idle(m)) {
+        for m in thieves.iter().filter(|m| is_idle(m) && !busy.contains(&m.id)) {
             let others = || thieves.iter().filter(|other| other.id != m.id);
             let find = |apart: i32| {
                 let is_far = |p: Pos| {
@@ -138,8 +139,8 @@ impl Mind {
                 commands.push(Command::Move { movables: vec![m.id], to });
             }
         }
-        if thieves.is_empty() && now >= self.explorers.next_scout && s.census.all.sum() >= 4 {
-            self.explorers.next_scout = now + 120_000;
+        if thieves.is_empty() && now >= self.next_scout && s.census.all.sum() >= 4 {
+            self.next_scout = now + 120_000;
             Self::train(s, MovableKind::Thief, SCOUTS, commands);
         }
     }
