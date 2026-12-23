@@ -3,7 +3,7 @@
 
 use crate::entity::{Activity, Entity, Id, JobRun, Kind};
 use crate::game::Game;
-use crate::grid::{Pos, direction_of, hex_dist};
+use crate::grid::{Pos, direction_of};
 use crate::ids::{settler, task};
 use crate::path::WalkerKind;
 use crate::walk::{Ctx, WalkResult, wflag};
@@ -114,9 +114,10 @@ impl Game {
         let (walker, r) = {
             let ents = &self.entities;
             let world = &self.world;
+            // (only settlers are in the way: he walks straight up to a machine)
             let occ = |p: Pos| -> Option<u8> {
                 let o = world.map_obj[world.idx(p)];
-                (o != 0 && o != id).then(|| ents.settler(o).map_or(10, |s| s.displacement))
+                ents.settler(o).filter(|_| o != id).map(|s| s.displacement)
             };
             let next_of = |p: Pos| -> Option<Pos> {
                 let o = world.map_obj[world.idx(p)];
@@ -805,8 +806,9 @@ impl Game {
             run.until = 0;
             run.half_done = false;
             run.walking = false;
-            g.entities.settler_mut(id).unwrap().activity = Activity::Job(run);
-            g.sched.register(id, 1);
+            g.entities.settler_mut(id).unwrap().activity = Activity::Job(run.clone());
+            // still in this tick: a list takes exactly as long as its nodes together
+            g.run_job(id, run);
         };
         let b_at = self.entities.get(run.building).map(|e| e.pos);
         // real walks
@@ -1171,58 +1173,21 @@ impl Game {
         }
     }
 
+    /// A digger: first to the middle of the site, then from cell to cell; at each he moves the
+    /// ground by one step per stroke until it is right.
     fn dig(&mut self, id: Id, pos: Pos, site: Id, cell: Option<Pos>, until: u32) {
-        let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
-        let Some(dig) = self
-            .entities
-            .building(site)
-            .and_then(|b| b.site.as_ref())
-            .map(|s| s.dig.clone())
-        else {
+        if self.entities.building(site).is_none_or(|b| b.site.is_none()) {
             self.release_settler(id);
             return;
-        };
+        }
         let Some(c) = cell else {
-            // choose a cell
-            let n = dig.len();
-            let mut found = None;
-            if n > 0 {
-                let mut k = self.rng.modulo(n as u32) as usize;
-                for _ in 0..n.min(961) {
-                    let (p, t) = dig[k];
-                    let i = self.world.idx(p);
-                    if self.world.height[i] != t && self.world.flags[i] & flag::WORK == 0 {
-                        found = Some(p);
-                        break;
-                    }
-                    k = (k + 13) % n;
-                }
-            }
-            match found {
-                Some(p) => {
-                    let i = self.world.idx(p);
-                    self.world.flags[i] |= flag::WORK;
-                    self.entities.settler_mut(id).unwrap().activity = Activity::Dig {
-                        site,
-                        cell: Some(p),
-                        until: 0,
-                    };
-                    self.sched.register(id, 1);
-                }
-                None => {
-                    let s = self.site_mut(site);
-                    if s.diggers.len() <= 1
-                        && !dig
-                            .iter()
-                            .any(|&(p, t)| self.world.height[self.world.idx(p)] != t)
-                    {
-                        self.site_mut(site).level_left = 0;
-                    }
-                    self.leave_site(id, site);
-                }
-            }
+            self.next_dig(id, site);
             return;
         };
+        if self.tick < until {
+            self.sched.register(id, until - self.tick);
+            return;
+        }
         if until == 0 {
             match self.go(id, c, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH) {
                 Ok(Some(t)) => {
@@ -1240,62 +1205,99 @@ impl Game {
             if self.finish_step(id) {
                 return;
             }
-            let names = self.rules();
-            let part = names.names().g("D_WORK");
-            let f = names.frames(tribe, part, 0);
-            let tick = self.tick;
-            let s = self.entities.settler_mut(id).unwrap();
+        }
+        // one stroke, whose effect shows at its beginning
+        let i = self.world.idx(c);
+        let target = self.entities.building(site).and_then(|b| b.site.as_ref()).and_then(|s| s.dig.iter().find(|d| d.0 == c)).map(|d| d.1);
+        let Some(target) = target.filter(|&t| t != self.world.height[i] && self.can_dig(c, t)) else {
+            self.world.flags[i] &= !flag::WORK;
+            self.next_dig(id, site);
+            return;
+        };
+        let h = self.world.height[i];
+        self.world.height[i] = if h < target { h + 1 } else { h - 1 };
+        if ground::grass_family(self.world.ground[i]) || self.world.ground[i] >> 4 == 3 {
+            self.world.ground[i] = ground::DUSTY_PATH;
+        }
+        // recompute the brightness of this cell and the one above it
+        for p in [c, c.offset(0, -1), c.offset(-1, -1)] {
+            if self.world.inside(p) && self.world.inside(p.offset(0, 1)) {
+                let (a, b) = (self.world.idx(p), self.world.idx(p.offset(0, 1)));
+                let br = (8 + self.world.height[a] as i32 - self.world.height[b] as i32).clamp(3, 15) as u8;
+                self.world.shade[a] = (self.world.shade[a] & 0xF0) | br;
+            }
+        }
+        self.world.ground_changed(i);
+        let s = self.site_mut(site);
+        s.level_left = s.level_left.saturating_sub(1);
+
+        let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
+        let rules = self.rules();
+        let part = rules.names().g("D_WORK");
+        let f = rules.frames(tribe, part, 0);
+        let tick = self.tick;
+        let s = self.entities.settler_mut(id).unwrap();
+        if until == 0 {
             s.anim = part.max(0) as u16;
             s.anim_start = tick;
             s.dir = direction_of(c.x - pos.x, c.y - pos.y);
-            s.activity = Activity::Dig {
-                site,
-                cell: Some(c),
-                until: tick + f,
-            };
-            self.sched.register(id, f);
-            return;
         }
-        if self.tick < until {
-            self.sched.register(id, until - self.tick);
-            return;
+        s.activity = Activity::Dig {
+            site,
+            cell: Some(c),
+            until: tick + f,
+        };
+        self.sched.register(id, f);
+    }
+
+    /// Whether a cell can be moved one step towards a height without the slope to the cells of
+    /// the rows above and below becoming too steep.
+    fn can_dig(&self, c: Pos, target: u8) -> bool {
+        let w = &self.world;
+        let height = |p: Pos| if w.inside(p) { i32::from(w.height[w.idx(p)]) } else { -100 };
+        let h = height(c);
+        let (above, below) = if i32::from(target) < h { (h + 7, h + 5) } else { (h - 5, h - 7) };
+        [(-1, -1, above), (0, -1, above), (0, 1, below), (1, 1, below)].iter().all(|&(dx, dy, limit)| height(c.offset(dx, dy)) != limit)
+    }
+
+    /// The digger looks for his next cell, from a random one of the 31 x 31 around the site on,
+    /// and sets out at once. If there is none he leaves, and with the last one the levelling is
+    /// done.
+    fn next_dig(&mut self, id: Id, site: Id) {
+        const N: i32 = 31;
+        let at = self.entity_pos(site);
+        let mut heights = [None; (N * N) as usize];
+        for &(p, t) in self.entities.building(site).and_then(|b| b.site.as_ref()).map_or(&[][..], |s| &s.dig[..]) {
+            let (x, y) = (p.x - at.x + 15, p.y - at.y + 15);
+            if (0..N).contains(&x) && (0..N).contains(&y) {
+                heights[(y * N + x) as usize] = Some(t);
+            }
         }
-        // one digging cycle: height ±1 toward the target
-        let i = self.world.idx(c);
-        let target = dig
-            .iter()
-            .find(|d| d.0 == c)
-            .map_or(self.world.height[i], |d| d.1);
-        let h = self.world.height[i];
-        if h != target {
-            self.world.height[i] = if h < target { h + 1 } else { h - 1 };
-            if ground::grass_family(self.world.ground[i]) || self.world.ground[i] >> 4 == 3 {
-                self.world.ground[i] = ground::DUSTY_PATH;
-            }
-            // recompute the brightness of this cell and the one above it
-            for p in [c, c.offset(0, -1), c.offset(-1, -1)] {
-                if self.world.inside(p) && self.world.inside(p.offset(0, 1)) {
-                    let (a, b) = (self.world.idx(p), self.world.idx(p.offset(0, 1)));
-                    let br = (8 + self.world.height[a] as i32 - self.world.height[b] as i32)
-                        .clamp(3, 15) as u8;
-                    self.world.shade[a] = (self.world.shade[a] & 0xF0) | br;
-                }
-            }
-            self.world.ground_changed(i);
+        let (x, y) = (self.rng.scaled(N as u32) as i32, self.rng.scaled(N as u32) as i32);
+        let found = (1..=N * N).find_map(|k| {
+            let n = (y * N + x + 13 * k) % (N * N);
+            let t = heights[n as usize]?;
+            let p = at.offset(n % N - 15, n / N - 15);
+            let i = self.world.idx(p);
+            (self.world.height[i] != t && self.world.flags[i] & flag::WORK == 0 && self.can_dig(p, t)).then_some(p)
+        });
+        let Some(p) = found else {
             let s = self.site_mut(site);
-            s.level_left = s.level_left.saturating_sub(1);
-        }
-        let done = self.world.height[i] == target;
-        if done {
-            self.world.flags[i] &= !flag::WORK;
-        }
+            if s.diggers.len() <= 1 {
+                s.level_left = 0;
+            }
+            self.leave_site(id, site);
+            return;
+        };
+        let i = self.world.idx(p);
+        self.world.flags[i] |= flag::WORK;
         self.entities.settler_mut(id).unwrap().activity = Activity::Dig {
             site,
-            cell: if done { None } else { Some(c) },
+            cell: Some(p),
             until: 0,
         };
-        self.sched.register(id, 1);
-        let _ = hex_dist;
+        let pos = self.entity_pos(id);
+        self.dig(id, pos, site, Some(p), 0);
     }
 
     fn build(&mut self, id: Id, site: Id, slot: u8, until: u32) {
