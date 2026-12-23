@@ -43,9 +43,13 @@ impl Menu {
             match t {
                 None => Item { sign: Some(Sign::Dice), ..named(item, &self.t("by-chance")) },
                 Some(t) => {
-                    let game = tag(t.game);
-                    let item = Item { badge: badge(game).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &self.tribe_name(*t)) };
-                    if self.world.installed(game) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
+                    // (those of another game who live by the rules of this one)
+                    let item = match t.is_adopted() {
+                        true => Item { note: self.t("tribe-adopted").into(), help: self.t("tribe-adopted-help").into(), ..item },
+                        false => item,
+                    };
+                    let item = Item { badge: badge(tag(t.home().game)).into(), pic: self.pic(Picture::Tribe(*t)), ..named(item, &self.tribe_name(*t)) };
+                    if self.world.installed(tag(t.game)) { item } else { Menu::lock(Item { note: self.t("files-missing").into(), ..item }) }
                 }
             }
         };

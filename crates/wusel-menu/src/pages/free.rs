@@ -328,8 +328,8 @@ impl Menu {
     pub(crate) fn tribe_at(&self, s: &Setup, n: u8) -> String {
         let Some(t) = s.place(n).and_then(|p| p.tribe) else { return self.t("by-chance") };
         let name = self.tribe_name(t);
-        match s.all_tribes(n).iter().any(|o| o.game != t.game) {
-            true => format!("{} {name}", crate::world::badge(crate::world::tag(t.game))),
+        match s.all_tribes(n).iter().any(|o| o.home().game != t.home().game) {
+            true => format!("{} {name}", crate::world::badge(crate::world::tag(t.home().game))),
             false => name,
         }
     }
