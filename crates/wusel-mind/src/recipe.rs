@@ -664,6 +664,18 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// What the packing of codes knows beforehand, see `wusel_share`. Only written before the first
+    /// release with a new version of the packing.
+    #[test]
+    fn usual_words() {
+        let all: String = crate::styles::all().iter().map(|r| json!({ "data": r }).to_string()).filter(|t| t.is_ascii()).collect();
+        let words = &all[all.len().saturating_sub(30_000)..];
+        if std::env::var_os("WUSEL_WRITE_WORDS").is_some() {
+            std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../wusel-share/words/ai-2.json"), words).unwrap();
+        }
+        assert!(words.len() > 1000);
+    }
+
     fn full() -> Value {
         json!({
             "id": "mind-abc", "name": "A", "author": "B", "about": "C", "games": ["s4", "s9"],
@@ -721,7 +733,7 @@ mod tests {
     fn codes_and_copies() {
         let (r, _) = Recipe::from_value(full()).unwrap();
         let code = r.to_code("0.3.1");
-        assert!(code.starts_with("WuselAi1-"));
+        assert!(code.starts_with("WuselAi2-"));
         assert_eq!(Recipe::from_code(&format!("look:\n> {code} !")).unwrap().0, r);
         assert_eq!(Recipe::from_code("nothing"), Err(Bad::Code(wusel_share::Error::None)));
         assert_eq!(Recipe::from_code(&code[..code.len() - 9]), Err(Bad::Code(wusel_share::Error::Cut)));

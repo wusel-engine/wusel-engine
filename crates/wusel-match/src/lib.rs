@@ -18,6 +18,7 @@ pub mod mixed;
 pub mod options;
 pub mod save_layout;
 pub mod setup;
+pub mod starts;
 pub mod stats;
 
 use ai::{Cheat, Computer};

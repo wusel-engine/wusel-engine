@@ -505,8 +505,10 @@ impl GameData {
                     flag: offset(b, "flag"),
                     door: offset(b, "door"),
                     working_pos: {
+                        // (values near 980 say that the building has no place of its own for
+                        // it: healer huts and barracks work around themselves)
                         let (x, y) = offset(b, "workingpos");
-                        (x as i8, y as i8)
+                        if x > 500 || y > 500 { (0, 0) } else { (x as i8, y as i8) }
                     },
                     miniflag: offset(b, "miniflag"),
                     piles: elems(b)

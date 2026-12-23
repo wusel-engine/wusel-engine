@@ -295,7 +295,7 @@ impl Recipe {
         (number, size)
     }
 
-    /// The code to paste into a chat: `WuselMap1-…`. `engine` is the version
+    /// The code to paste into a chat: `WuselMap2-…`. `engine` is the version
     /// of the program, only to show it.
     pub fn code(&self, engine: &str) -> String {
         wusel_share::encode(wusel_share::Kind::Map, engine, &self.to_json())
@@ -380,6 +380,18 @@ pub fn setting(game: Game, id: &str) -> Option<Setting> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What the packing of codes knows beforehand, see `wusel_share`. Only written before the first
+    /// release with a new version of the packing.
+    #[test]
+    fn usual_words() {
+        let games = [Game::S1, Game::S2, Game::S3, Game::S4];
+        let recipes: String = games.map(|g| json!({ "data": Recipe::new(g, "").to_json() }).to_string()).concat();
+        if std::env::var_os("WUSEL_WRITE_WORDS").is_some() {
+            std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../wusel-share/words/map-2.json"), &recipes).unwrap();
+        }
+        assert!(recipes.is_ascii() && recipes.len() < 30_000, "{}", recipes.len());
+    }
 
     #[test]
     fn numbers_of_worlds() {

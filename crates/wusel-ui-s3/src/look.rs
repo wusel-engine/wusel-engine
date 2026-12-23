@@ -15,7 +15,7 @@ use std::{
     collections::HashMap,
     sync::{Arc, OnceLock},
 };
-use wusel_formats_s3::contents::PictureRef;
+use wusel_formats_s3::contents::{Building, Good, People, PictureRef, Settler};
 use wusel_gpu::letters::font_with;
 
 /// The game has all pictures of its interface in three sizes, for the screens
@@ -68,6 +68,17 @@ pub enum Pic {
     Cloth,
     /// Bare stone, to be repeated.
     Stone,
+    /// The same thing as on the map, for a player who has another look than
+    /// their people's own; drawn to fit `w` x `h`. See [`crate::art::Lender`].
+    Lent { look: u8, thing: Thing, w: u16, h: u16 },
+}
+
+/// What a lent picture shows, with the player's colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Thing {
+    House(Building, People, Color),
+    Settler(Settler, People, Color),
+    Good(Good),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -267,6 +278,7 @@ impl Look {
             Pic::Stone => of(2 * STONE.w, 2 * STONE.h),
             Pic::Colored(p, _) => self.sizes.get(&Pic::File(p)).copied().unwrap_or(of(24, 24)),
             Pic::File(_) => self.sizes.get(&pic).copied().unwrap_or(of(24, 24)),
+            Pic::Lent { w, h, .. } => of(w as i32, h as i32),
         }
     }
 

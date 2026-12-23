@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Presets as data: files in the player's folder, and a line of text for a chat
-//! (`WuselPreset1-…`, see `wusel_share`). Both hold the same:
+//! (`WuselPreset2-…`, see `wusel_share`). Both hold the same:
 //!
 //! ```json
 //! {
@@ -288,4 +288,20 @@ fn understand(o: &Opt, v: &Value) -> Option<(i32, bool)> {
     let value = o.clean(n);
     let exact = value == n || matches!(o.kind, Kind::Amount(a) if n == a.original);
     Some((value, exact))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the packing of codes knows beforehand, see `wusel_share`. Only written before the first
+    /// release with a new version of the packing.
+    #[test]
+    fn usual_words() {
+        let presets: String = (0..BUILTIN.len()).map(|i| json!({ "data": Preset::builtin(i).to_data() }).to_string()).collect();
+        if std::env::var_os("WUSEL_WRITE_WORDS").is_some() {
+            std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/../wusel-share/words/preset-2.json"), &presets).unwrap();
+        }
+        assert!(presets.is_ascii() && presets.len() < 30_000, "{}", presets.len());
+    }
 }

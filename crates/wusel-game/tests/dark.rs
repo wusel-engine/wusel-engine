@@ -85,7 +85,8 @@ fn campaign_dark_tribe_works_its_economy() {
         .iter()
         .filter(|&&d| (212..=214).contains(&d))
         .count();
-    run(&mut g, 4500);
+    // (the first mushrooms are ripe after nine minutes)
+    run(&mut g, 12_000);
     for p in [4, 5] {
         assert!(!g.defeated(p), "Dark player {p} lost");
     }
@@ -413,16 +414,16 @@ fn manakopter_transports_and_bowmen_shoot_it() {
     assert_eq!(pos(&g, k), target);
     let hp0 = g.entities.get(k).unwrap().health;
     assert_eq!(hp0, g.kopter_max_hp());
-    let b = free_cells(&g, target, 6, 7)[0];
-    let bow = g.spawn_settler(1, 32, b).unwrap();
-    g.make_unit(bow);
-    run(&mut g, 300);
-    let hp = g
-        .entities
-        .get(k)
-        .filter(|e| e.alive)
-        .map_or(0, |e| e.health);
-    assert!(hp < hp0, "bowmen did not hit the manakopter");
+    // (there are soldiers of the Dark Tribe about, too)
+    for c in free_cells(&g, target, 6, 7).into_iter().step_by(3).take(6) {
+        let bow = g.spawn_settler(1, 32, c).unwrap();
+        g.make_unit(bow);
+    }
+    let hit = (0..600).any(|_| {
+        g.step(&[]);
+        g.entities.get(k).filter(|e| e.alive).is_none_or(|e| e.health < hp0)
+    });
+    assert!(hit, "bowmen did not hit the manakopter");
 }
 
 #[test]

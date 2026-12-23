@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Looks: the graphics of one game for the economy of another. So far The Settlers IV and
-//! The Settlers I for matches on the rules of The Settlers II.
+//! The Settlers I for matches on the rules of The Settlers II, and The Settlers IV for those on
+//! the rules of The Settlers III.
 //!
 //! No picture comes with this crate. Everything is read from the user's own
 //! installation when it is needed, and changed at run time where the games
@@ -47,6 +48,8 @@
 //! - [`picture`]: filters and measures for decoded pictures, for all games.
 //! - [`drawn`]: our own small drawings.
 //! - [`s4`]: the look of Settlers IV.
+//! - [`s4_for_s3`]: the same for matches on the rules of Settlers III, whose view has an
+//!   interface of its own.
 //! - [`s1`]: the look of Settlers I, also for its own matches.
 //!
 //! The look of Settlers III is to become a module `s3` beside them. Its tables are there
@@ -66,4 +69,5 @@ pub mod picture;
 pub mod s1;
 pub mod s3_for_s4;
 pub mod s4;
+pub mod s4_for_s3;
 pub use wusel_view_s2::look;

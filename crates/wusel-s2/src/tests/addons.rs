@@ -161,7 +161,7 @@ fn how_far_people_go_to_work() {
         (BuildingType::Farm, 2),
         (BuildingType::Fortress, 11),
         (BuildingType::Headquarters, 9),
-        (BuildingType::HarborBuilding, 8),
+        (BuildingType::HarborBuilding, 4),
         (BuildingType::LookoutTower, 20),
         (BuildingType::Catapult, 13),
         (BuildingType::CoalMine, 2),

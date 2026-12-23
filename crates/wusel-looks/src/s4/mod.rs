@@ -95,7 +95,7 @@ fn every() -> impl Iterator<Item = Building> {
 }
 
 /// Number of a name in one of the tables of [`defines`].
-fn number(table: &[(i32, &'static str)], name: &str) -> Option<u32> {
+pub(crate) fn number(table: &[(i32, &'static str)], name: &str) -> Option<u32> {
     u32::try_from(defines::value(table, name)?).ok()
 }
 

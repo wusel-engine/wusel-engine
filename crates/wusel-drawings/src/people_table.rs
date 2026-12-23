@@ -4,4 +4,5 @@
 
 use crate::people::Person;
 
+#[rustfmt::skip]
 pub static ALL: [Person; 0] = [];

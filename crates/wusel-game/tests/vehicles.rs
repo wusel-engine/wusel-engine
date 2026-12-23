@@ -101,7 +101,8 @@ fn vehicle(g: &Game, id: Id) -> &wusel_game::vehicle::Vehicle {
 
 /// Cell where a wheeled vehicle fits, near `p`, in the land sector of `p`.
 fn wheeler_cell(g: &Game, p: Pos) -> Pos {
-    let sector = g.tiling().sector(&g.world, p);
+    // (nobody walks through a building in the middle)
+    let sector = g.tiling().sector(&g.world, g.free_cell_near(p).expect("free ground"));
     Spiral::get()
         .up_to(25)
         .iter()
@@ -684,6 +685,14 @@ fn transport_ship_carries_goods_between_ports() {
         let b = g.place_finished_building(player, t, bp).unwrap();
         eprintln!("{map} p{player}: ports at {ap:?} and {bp:?}");
         give(&mut g, player, ap, gd("STONE"), 8);
+        // somebody must work there
+        for at in [ap, bp] {
+            for _ in 0..3 {
+                let c = g.free_cell_near(at).unwrap();
+                g.spawn_settler(player, 1, c).unwrap();
+            }
+        }
+        run_until(&mut g, 3000, |g| [a, b].iter().all(|&p| g.entities.building(p).unwrap().worker_inside)).expect("workers");
         let dock = g.dock_of(a).unwrap();
         let ship = g
             .add_vehicle(player, vt::TRANSPORT, dock, -1)
@@ -910,7 +919,9 @@ fn idle_ships_drift_apart() {
     let Some(mut g) = game("Map/Campaign/viking02.map") else { return };
     g.ensure_water();
     let start = g.players[0].start;
-    let cells = || Spiral::get().entries.iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    let mut all: Vec<Pos> = (0..g.world.cells()).map(|i| g.world.pos(i)).collect();
+    all.sort_by_key(|c| c.dist(start));
+    let cells = || all.iter().copied();
     let shore = cells().find(|&c| g.is_water(c) && g.ship_nav(c) != 1).expect("shallow water");
     let open = |c: Pos| Spiral::get().up_to(12).iter().all(|e| g.ship_nav(c.offset(e.dx as i32, e.dy as i32)) == 1);
     let a = cells().find(|&c| open(c) && open(c.offset(14, 0))).expect("open water");
