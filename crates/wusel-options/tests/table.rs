@@ -92,6 +92,7 @@ fn shared_or_personal() {
         "coop_campaign",
         "debug_build_key",
         "treaties",
+        "pace",
     ];
     // looks and handling of Settlers II: only what one player sees and how they give
     // orders the original allows as well; game speed: single player only

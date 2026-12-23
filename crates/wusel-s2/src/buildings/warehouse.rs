@@ -21,7 +21,8 @@ use crate::geometry::Pt;
 use crate::object::Kind;
 use crate::player::Stock;
 use crate::roads::RoadKind;
-use crate::settings::StartWares;
+use crate::settings::{Pace, StartWares};
+use crate::statistics::Stat;
 use crate::table::Table;
 use crate::territory::Reason;
 use serde::{Deserialize, Serialize};
@@ -226,7 +227,10 @@ impl State {
             return; // See `State::new_settler`.
         }
         let least = self.numbers.helpers_pause;
-        let wait = least + self.rng.rand((least * 2).div_ceil(15));
+        let wait = match self.world_pace() {
+            Pace::Roots => least + self.rng.rand((least * 2).div_ceil(15)),
+            Pace::Original => least,
+        };
         self.warehouse_mut(id).helpers = Some(self.events.add(id, wait, HELPERS));
     }
 
@@ -648,10 +652,14 @@ impl State {
     fn helper_event(&mut self, id: ObjId) {
         let player = self.node(id).player;
         let helpers = self.warehouse(id).people(Job::Helper);
-        // It fills up with helpers to this number and sends more away.
+        // It fills up with helpers to this number.
         let full = self.numbers.helpers_limit;
-        if helpers != full {
-            let change = if helpers < full { 1 } else { -1 };
+        let change = match self.pace(player) {
+            // It sends more away.
+            Pace::Roots => (full as i32 - helpers as i32).signum(),
+            Pace::Original => full.saturating_sub(helpers).min(self.helpers_born(player)) as i32,
+        };
+        if change != 0 {
             self.warehouse_mut(id).change_people(Job::Helper, change);
             self.player_mut(player).change_people(Job::Helper, change);
             if helpers == 0 {
@@ -662,6 +670,16 @@ impl State {
         self.next_helper(id);
         self.try_recruiting(id);
         self.send_if_ordered(id, Item::Job(Job::Helper));
+    }
+
+    /// How many helpers come to a warehouse at once: the more land, the more, and all
+    /// warehouses share them.
+    fn helpers_born(&self, player: u8) -> u32 {
+        /// Nodes of land for one of them.
+        const LAND: u32 = 200;
+        let own = self.player(player);
+        let land = own.statistics.current[Stat::Country].max(0) as u32;
+        (land / LAND / (own.warehouses.len() as u32).max(1)).max(1)
     }
 
     /// Asks other warehouses for one of the things this one collects.
@@ -778,7 +796,10 @@ impl State {
             return false;
         }
         let setting = i32::from(self.player(self.node(id).player).military_settings[0]);
-        let helpers = (100 - 10 * setting).max(1) as u32;
+        let helpers = match self.world_pace() {
+            Pace::Roots => (100 - 10 * setting).max(1) as u32,
+            Pace::Original => 1,
+        };
         let warehouse = self.warehouse(id);
         warehouse.people(Job::Helper) >= helpers
             && EQUIPMENT.into_iter().zip(self.numbers.recruit).all(|(g, needed)| warehouse.goods(g) >= needed)
@@ -787,7 +808,11 @@ impl State {
     pub(crate) fn try_recruiting(&mut self, id: ObjId) {
         if self.warehouse(id).recruiting.is_none() && self.can_recruit_soldiers(id) {
             let least = self.numbers.recruit_pause;
-            let wait = least + self.rng.rand(least);
+            let wait = match self.world_pace() {
+                Pace::Roots => least + self.rng.rand(least),
+                // Warehouses look at regular times, each at its own.
+                Pace::Original => 1 + self.rng.rand(least),
+            };
             self.warehouse_mut(id).recruiting = Some(self.events.add(id, wait, RECRUIT));
         }
     }
@@ -806,7 +831,10 @@ impl State {
         let mut recruits = possible * setting / scale;
         // The remainder decides about one more. (As in Return to the Roots; it means the
         // remainder of the line above.)
-        let rest = recruits * setting % scale;
+        let rest = match self.pace(player) {
+            Pace::Roots => recruits * setting % scale,
+            Pace::Original => 0,
+        };
         if rest != 0 && self.rng.rand(scale - 1) < rest {
             recruits += 1;
         } else if recruits == 0 {

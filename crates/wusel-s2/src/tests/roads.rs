@@ -283,7 +283,7 @@ fn a_carrier_brings_a_ware() {
 
 #[test]
 fn a_flag_divides_a_road_in_use() {
-    let settings = Settings { start_wares: StartWares::Alot, ..Settings::default() };
+    let settings = Settings { start_wares: StartWares::Alot, ..settings() };
     let land = Land::S2(S2Ground::flat(Size::new(40, 40), Surface::MEADOW));
     let mut state = State::new(land, &[PlayerSetup::human(Nation::Vikings)], settings).unwrap();
     let hq = Pt::new(20, 20);
@@ -357,7 +357,7 @@ fn full_flags_hold_up_carriers() {
 #[test]
 fn new_roads_get_flags_by_themselves() {
     let mut state = meadow(32, 32, 1);
-    state.settings.options = Options { auto_flags: true, ..Options::default() };
+    state.settings.options = Options { auto_flags: true, ..roots() };
     let hq = Pt::new(16, 16);
     empty_headquarters(&mut state, 0, hq);
     let home = state.world.next(hq, Dir::SE);

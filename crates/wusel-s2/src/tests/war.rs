@@ -117,7 +117,7 @@ impl War {
         self.state.command(player, &Command::Attack { at, soldiers, strong })
     }
 
-    fn can_send(&self, player: u8, at: Pt) -> u32 {
+    pub fn can_send(&self, player: u8, at: Pt) -> u32 {
         self.state.attackers_for(&mut Finder::default(), player, at)
     }
 
@@ -138,7 +138,7 @@ impl War {
         counts
     }
 
-    fn leaving(&self, building: ObjId) -> Vec<ObjId> {
+    pub fn leaving(&self, building: ObjId) -> Vec<ObjId> {
         self.state.building(building).garrison.leaving.iter().copied().collect()
     }
 
@@ -154,14 +154,14 @@ impl War {
         self.state.player(player).stock.people[job]
     }
 
-    fn road_between(&mut self, player: u8, from: Pt, to: Pt) {
+    pub fn road_between(&mut self, player: u8, from: Pt, to: Pt) {
         let ends = [from, to].map(|p| self.state.world.next(p, Dir::SE));
         let route = self.state.way_for_road(ends[0], ends[1], false, 100).expect("no way for a road");
         self.state.command(player, &Command::BuildRoad { from: ends[0], route, boats: false }).unwrap();
     }
 
     #[track_caller]
-    fn until(&mut self, max: u32, done: impl Fn(&State) -> bool) -> u32 {
+    pub fn until(&mut self, max: u32, done: impl Fn(&State) -> bool) -> u32 {
         run_until(&mut self.state, max, done)
     }
 

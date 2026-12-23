@@ -16,7 +16,7 @@ use crate::numbers::Numbers;
 use crate::object::Kind;
 use crate::player::Player;
 use crate::rng::Rng;
-use crate::settings::{Exploration, GoldDeposits, PlayerSetup, Settings, Water};
+use crate::settings::{Exploration, GoldDeposits, Pace, PlayerSetup, Settings, Water};
 use crate::visibility::Fog;
 use crate::world::World;
 use thiserror::Error;
@@ -51,6 +51,7 @@ impl State {
         }
         let fog = if settings.exploration == Exploration::Disabled { Fog::Visible } else { Fog::Unseen };
         let settings = Settings { options: settings.options.checked(), ..settings };
+        let pace = settings.options.pace;
         let mut state = Self {
             rng: Rng::new(settings.seed),
             world: World::new(land, players.len(), &fog),
@@ -63,7 +64,7 @@ impl State {
             winners: 0,
             mission: None,
             contest: None,
-            numbers: Numbers::default(),
+            numbers: Numbers::new(pace, Changes::default()),
             first_numbers: Numbers::first(Changes::default()),
             notes: Vec::new(),
             finder: Default::default(),
@@ -82,7 +83,7 @@ impl State {
     /// Changes the numbers of the rules, see [`numbers`](crate::numbers). Only before
     /// [`State::start`].
     pub fn set_numbers(&mut self, changes: &Changes) {
-        self.numbers = Numbers::new(changes.clone());
+        self.numbers = Numbers::new(self.settings.options.pace, changes.clone());
     }
 
     /// The same for the players who run their towns like in the first game.
@@ -93,6 +94,11 @@ impl State {
     /// Puts up the headquarters, one place per player, and prepares the land. After this
     /// the match runs.
     pub fn start(&mut self, places: &[Option<Pt>]) -> Result<(), LoadError> {
+        self.start_on(places, false)
+    }
+
+    /// `water_known`: the map says where wells find water.
+    fn start_on(&mut self, places: &[Option<Pt>], water_known: bool) -> Result<(), LoadError> {
         if self.settings.exploration == Exploration::FogOfWarExplored {
             self.remember_all();
         }
@@ -117,7 +123,9 @@ impl State {
             self.new_headquarters(place, player as u8, self.settings.start_wares);
         }
         self.prepare_gold();
-        self.prepare_water();
+        if !water_known || self.settings.options.water == Water::Everywhere {
+            self.prepare_water();
+        }
         self.remove_lost_fish();
         for p in self.world.size().points() {
             self.update_quality(p);
@@ -160,12 +168,16 @@ impl State {
         let mut land = S2Ground::flat(size, crate::ground::Surface::MEADOW);
         land.set_landscape(landscape);
         let mut harbors = Vec::new();
+        // Return to the Roots looks only at the ground. (So do we where a map has no water.)
+        let water_known =
+            settings.options.pace == Pace::Original && size.points().any(|p| map.has_water(p.x, p.y));
         for p in size.points() {
             let (below, lower_right) = map.terrains(p.x, p.y);
             land.set_terrain(p, landscape, below, lower_right);
             land.set_height(p, map.at(Layer::Height, p.x, p.y));
             if let Some((kind, amount)) = map.resource(p.x, p.y) {
-                land.set_resource(p, Resource::new(resource(kind), amount));
+                let dry = water_known && kind == MapResource::Water && !map.has_water(p.x, p.y);
+                land.set_resource(p, if dry { Resource::NOTHING } else { Resource::new(resource(kind), amount) });
             }
             if map.is_harbor(p.x, p.y) {
                 harbors.push(p);
@@ -197,7 +209,7 @@ impl State {
             harbors.extend(state.more_harbors(&harbors));
             state.world.find_seas(&harbors);
         }
-        state.start(places)?;
+        state.start_on(places, water_known)?;
         Ok(state)
     }
 
@@ -274,7 +286,8 @@ impl State {
         }
     }
 
-    /// How much water a well finds depends on the land around, not on the map file.
+    /// How much water a well finds depends on the land around, not on the map file. (Where the
+    /// map file decides, this is not called.)
     fn prepare_water(&mut self) {
         const MOST: u32 = 7;
         let everywhere = self.settings.options.water == Water::Everywhere;

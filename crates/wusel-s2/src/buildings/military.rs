@@ -14,7 +14,7 @@ use super::What;
 use crate::State;
 use crate::arena::ObjId;
 use crate::commands::{Command, Refused};
-use crate::data::{Good, MILITARY_SCALE, RANKS, SOLDIERS};
+use crate::data::{BuildingType, Good, MILITARY_SCALE, RANKS, SOLDIERS};
 use crate::event::Timer;
 use crate::first;
 use crate::figures::soldier::{Act, Attack, Task};
@@ -22,7 +22,7 @@ use crate::geometry::{Dir, Pt};
 use crate::notes::{Message, Note};
 use crate::path::Finder;
 use crate::queries::Wanted;
-use crate::settings::{DefenderSetting, DemolitionBan, OnCapture, SeaAttack};
+use crate::settings::{DefenderSetting, DemolitionBan, OnCapture, Pace, SeaAttack};
 use crate::territory::Reason;
 use serde::{Deserialize, Serialize};
 
@@ -41,6 +41,26 @@ const ORDER_WAIT: u32 = 200;
 const ORDER_WAIT_MORE: u32 = 400;
 const NEXT_WAIT: u32 = 30;
 const NEXT_WAIT_MORE: u32 = 10;
+
+/// In the original game this much of the distance beyond the reach takes everybody away.
+const FADES: u32 = 42;
+
+/// How many of [`FADES`] attackers come from so far.
+pub(crate) fn share_that_comes(distance: u32, reach: u32) -> u32 {
+    // Beyond this nobody comes, however many there are.
+    const STAY: u32 = 13;
+    let share = (reach + FADES).saturating_sub(distance).min(FADES);
+    if share < STAY { 0 } else { share }
+}
+
+/// How near an enemy at this distance is in the original game.
+fn zone(distance: u32) -> Border {
+    match distance {
+        0..18 => Border::Near,
+        18..24 => Border::Mid,
+        _ => Border::Far,
+    }
+}
 
 /// How near the enemy is. The nearer, the more soldiers move in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
@@ -412,10 +432,11 @@ impl State {
             let (player, pos, typ) = (self.node(id).player, self.pos(id), self.building(id).typ);
             self.message(player, Message::Occupied(typ), Some(pos));
             self.military_mut(id).never_occupied = false;
+            self.building_mut(id).holds_since = self.events.now();
             self.recalc_territory(id, Reason::Built);
             self.close_door(id);
         } else {
-            self.prepare_promotion(id);
+            self.prepare_promotion(id, false);
             self.prepare_armoring(id);
         }
         self.search_coins(id);
@@ -507,11 +528,24 @@ impl State {
             None => troops.saturating_sub(1) * setting / u32::from(MILITARY_SCALE[3]),
         };
         let pos = self.pos(id);
-        let distance = self.world.size().distance(pos, at);
-        // One fewer per node beyond the distance.
-        let count = count.saturating_sub(distance.saturating_sub(self.book(player).attack_distance));
+        let reach = self.book(player).attack_distance;
+        let count = match self.pace(player) {
+            // One fewer per node beyond the distance.
+            Pace::Roots => count.saturating_sub(self.world.size().distance(pos, at).saturating_sub(reach)),
+            Pace::Original => count * share_that_comes(self.world.size().straight(pos, at), reach) / FADES,
+        };
         let way = |finder: &mut Finder| finder.free.on_foot(self, pos, at, self.book(player).attack_way, false);
         if count > 0 && way(finder).is_some() { count } else { 0 }
+    }
+
+    /// So far (nodes) at least four of five soldiers still come: how far away it is worth looking
+    /// for somebody to attack, and from where a harbour takes soldiers.
+    pub fn attack_range(&self, player: u8) -> u32 {
+        let reach = self.book(player).attack_distance;
+        match self.pace(player) {
+            Pace::Roots => reach,
+            Pace::Original => reach + FADES / 5,
+        }
     }
 
     /// How many soldiers a player can send against a building.
@@ -577,6 +611,7 @@ impl State {
         let reach = |troops: u32| attack_distance + troops - 1;
         let before = std::mem::take(&mut self.military_mut(id).border);
         let first = self.is_first(player);
+        let original = self.world_pace() == Pace::Original;
         for other in self.world.military_near(pos, 3) {
             let owner = self.node(other).player;
             if Some(other) == except || owner == player || !self.can_attack(owner, player) {
@@ -584,7 +619,9 @@ impl State {
             }
             let place = self.pos(other);
             let distance = self.world.size().distance(pos, place);
-            let mut border = if distance <= radius + territory(self, other) {
+            let mut border = if original && !first {
+                zone(self.world.size().straight(pos, place))
+            } else if distance <= radius + territory(self, other) {
                 Border::Near
             } else if first {
                 first::threat(distance)
@@ -727,9 +764,14 @@ impl State {
 
     /// Calls more of the attackers in while there is room.
     pub(crate) fn need_occupying_troops(&mut self, id: ObjId) {
-        const NEAR: u32 = 10;
         let (pos, flag, player) = (self.pos(id), self.flag_place(id), self.node(id).player);
-        let (needed, military) = (self.required_troops(id), self.military(id));
+        // In the original game they fill it up; whoever is too many goes home as soon as a
+        // road leads there.
+        let (needed, near, far) = match self.pace(player) {
+            Pace::Roots => (self.required_troops(id), 10, HELP_FILLING_WAY),
+            Pace::Original => (self.max_troops(id), 5, 6),
+        };
+        let military = self.military(id);
         let there =
             military.troops.len() as u32 + military.capturers + self.building(id).garrison.on_mission.len() as u32;
         if needed > there {
@@ -740,7 +782,7 @@ impl State {
                 let radius = self.attack_data(attacker).radius;
                 if self.act(attacker) == Act::AroundBuilding
                     && best.is_none_or(|(_, r)| radius < r)
-                    && self.way_on_foot(self.pos(attacker), flag, NEAR, false).is_some()
+                    && self.way_on_foot(self.pos(attacker), flag, near, false).is_some()
                 {
                     best = Some((attacker, radius));
                 }
@@ -758,7 +800,7 @@ impl State {
                     self.act(attacker),
                     Act::ToGoal | Act::MeetEnemy | Act::WaitingForFight | Act::Fighting
                 );
-                if comes && self.world.size().distance(self.pos(attacker), pos) < HELP_FILLING_WAY {
+                if comes && self.world.size().distance(self.pos(attacker), pos) < far {
                     self.building_mut(id).garrison.attackers.retain(|&a| a != attacker);
                     self.military_mut(id).far_capturers.push(attacker);
                 }
@@ -919,14 +961,15 @@ impl State {
         self.remove_ware_of(player, ware);
         if coin {
             self.military_mut(id).coins += 1;
-            self.prepare_promotion(id);
+            self.prepare_promotion(id, false);
         } else {
             self.military_mut(id).armor += 1;
             self.prepare_armoring(id);
         }
     }
 
-    fn prepare_promotion(&mut self, id: ObjId) {
+    /// `again`: right after a promotion.
+    fn prepare_promotion(&mut self, id: ObjId, again: bool) {
         if self.is_first(self.node(id).player) {
             return; // Knights learn by time, and gold is only shown.
         }
@@ -936,7 +979,7 @@ impl State {
             && military.promotion.is_none()
             && military.troops.iter().any(|&s| self.soldier_rank(s) < max_rank)
         {
-            let wait = self.promotion_wait();
+            let wait = self.promotion_wait(id, again);
             self.military_mut(id).promotion = Some(self.events.add(id, wait, PROMOTE));
         }
     }
@@ -947,17 +990,37 @@ impl State {
             && military.armoring.is_none()
             && military.troops.iter().any(|&s| !self.fig(s).armored)
         {
-            let wait = self.promotion_wait();
+            let wait = self.promotion_wait(id, false);
             self.military_mut(id).armoring = Some(self.events.add(id, wait, PUT_ON_ARMOR));
         }
     }
 
-    /// One coin promotes one soldier of every rank there is, or (an option) only one.
-    fn promotion_wait(&mut self) -> u32 {
-        let least = self.numbers.promotion_pause;
-        least + self.rng.rand(3 * least)
+    fn promotion_wait(&mut self, id: ObjId, again: bool) -> u32 {
+        match self.world_pace() {
+            Pace::Roots => {
+                let least = self.numbers.promotion_pause;
+                least + self.rng.rand(3 * least)
+            }
+            // The time for the next one runs all along, with or without gold.
+            Pace::Original => {
+                let round = self.promotion_round(id);
+                if again { round } else { 1 + self.rng.rand(round) }
+            }
+        }
     }
 
+    /// Time from one promotion to the next: the bigger the building, the shorter.
+    fn promotion_round(&self, id: ObjId) -> u32 {
+        let small = self.numbers.promotion_pause;
+        let beats = match self.building(id).typ {
+            BuildingType::Fortress => 6,
+            BuildingType::Watchtower => 11,
+            _ => 21,
+        };
+        (small * beats / 21).max(1)
+    }
+
+    /// One coin promotes one soldier of every rank there is, or (an option) only one.
     fn promote_troops(&mut self, id: ObjId) {
         let max_rank = usize::from(self.settings.options.max_rank);
         let troops = &self.military(id).troops;
@@ -986,7 +1049,7 @@ impl State {
         let player = self.node(id).player;
         self.player_mut(player).change_goods(Good::Coins, -1);
         self.regulate_troops(id);
-        self.prepare_promotion(id);
+        self.prepare_promotion(id, true);
         self.search_coins(id);
     }
 

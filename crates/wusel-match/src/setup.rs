@@ -1034,6 +1034,8 @@ impl Setup {
         self.numbers(GameId::S1)?;
         let (mut players, mut settings) = (self.s2_players(), self.s2_settings(seed));
         settings.options.influence = true;
+        // trees and fields have the first game's own times, which are made for this pace
+        settings.options.pace = s2::Pace::Roots;
         // there is no fog in the first game
         if wusel_options::value_in(&self.options, "first_fog") == 0 {
             settings.exploration = s2::Exploration::Disabled;

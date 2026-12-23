@@ -214,6 +214,7 @@ impl State {
         worker.state = state;
         worker.task.animal = Some(animal);
         self.usual_mut(building).working = true;
+        self.pause_begins(id, building);
         self.start_walking(id, Dir::SE);
         self.usual_stops_idling(building);
     }

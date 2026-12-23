@@ -111,6 +111,7 @@ mod tests {
             crate::roads::RoadKind,
             crate::seas::ShipDir,
             crate::settings::StartWares,
+            crate::settings::Pace,
             crate::settings::Exploration,
             crate::settings::Objective,
             crate::settings::Task,

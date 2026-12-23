@@ -82,7 +82,7 @@ fn play(map: &Map, saves: bool) -> Moments {
         start_wares: StartWares::Alot,
         exploration: Exploration::FogOfWar,
         seed: 3,
-        ..Settings::default()
+        ..settings()
     };
     let mut state = State::from_map(map, &players, settings).unwrap();
     let hq = state.players[0].hq.unwrap();

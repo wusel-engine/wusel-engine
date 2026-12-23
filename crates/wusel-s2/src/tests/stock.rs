@@ -140,16 +140,16 @@ fn goods_and_people_leave_side_by_side() {
     let (mut state, hq) = one_player(32, 32);
     let id = state.warehouse_at(hq).unwrap();
     let store = put(&mut state, 0, BuildingType::Storehouse, right(hq, 4));
-    state.add_to_stock(id, &[(Good::Boards, 5)], &[(Job::Helper, 1), (Job::Woodcutter, 40)]);
+    state.add_to_stock(id, &[(Good::Wood, 5)], &[(Job::Helper, 1), (Job::Woodcutter, 40)]);
     let home = state.world.next(hq, Dir::SE);
     road(&mut state, home, Dir::E, 4).unwrap();
     for _ in 0..40 {
         assert!(state.send_worker(id, Job::Woodcutter, store, false));
     }
     for _ in 0..5 {
-        state.send_ware(id, Good::Boards, store).unwrap();
+        state.send_ware(id, Good::Wood, store).unwrap();
     }
-    // One of each kind every 20 to 30 frames.
+    // One of each kind every 20 to 30 frames. (An emergency would hold boards back.)
     run_until(&mut state, 5 * 30, |s| s.warehouse(id).waiting.is_empty());
     let queue = state.building(id).garrison.leaving.len();
     assert!((33..=37).contains(&queue), "{queue} people still inside");
