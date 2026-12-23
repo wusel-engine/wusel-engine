@@ -208,6 +208,20 @@ impl Game {
         }
     }
 
+    /// Those who have just been sent somewhere with [`Game::order_specialists`] only go
+    /// there and wait.
+    pub(crate) fn only_walk(&mut self, ids: &[Id]) {
+        for &id in ids {
+            let Some(to) = self.specialists.units.get(&id).filter(|x| x.phase == Phase::GoOrder).map(|x| x.order) else {
+                continue;
+            };
+            self.specialists.units.remove(&id);
+            if let Some(s) = self.entities.settler_mut(id) {
+                s.activity = Activity::GoTo { to, enter: false };
+            }
+        }
+    }
+
     /// Selected specialists standing in their own eco-sector become
     /// carriers again (message 5021).
     pub fn dismiss_specialists(&mut self, player: u8, ids: &[Id]) {
