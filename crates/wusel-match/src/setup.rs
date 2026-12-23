@@ -575,7 +575,7 @@ impl Setup {
             let used = |c: u8| self.places.iter().any(|p| p.color == c);
             let usual = usual_color(self.map.game, self.places.len());
             let color = std::iter::once(usual).chain(0..COLORS).find(|c| !used(*c)).unwrap_or(usual);
-            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None });
+            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None });
         }
         for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
             (p.place, p.ready) = (None, false);
