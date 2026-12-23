@@ -140,7 +140,7 @@ fn turning_line(i: &Item, chosen: bool, most: u16) -> Node {
         kids.push(picture(p, 78.0, 48.0).spare());
     }
     // beside a badge there is less room: a long name goes on below
-    let turns = if !i.badge.is_empty() && i.name.chars().count() > 16 { most } else { 1 };
+    let turns = if !i.badge.is_empty() && i.name.chars().count() > 12 { most } else { 1 };
     kids.push(label(&i.name).lines(turns).width(Len::Fill(1.6)));
     match i.progress {
         Some(p) => kids.push(progress(p).width(Len::Units(150.0)).spare()),
