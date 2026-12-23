@@ -182,9 +182,14 @@ impl Pencil<'_> {
             let s = (r * 0.9).clamp(self.px(26.0), self.px(120.0));
             self.tower(at, s, m.color, 1.0);
             let name = format!("{}  {}", m.number, m.name);
-            let r = self.plate(&name, (at.0, at.1 - s * 1.45 - self.px(20.0)), m.color);
+            // (at the edge of the screen the name moves aside as long as its place is seen)
+            let half = self.ui.line_size(&name, Role::Label).0 / 2.0 + self.px(20.0);
+            let wide = self.eye.size.0 as f32;
+            let x = if self.sees(at, 0.0) && wide > 2.0 * half { at.0.clamp(half, wide - half) } else { at.0 };
+            let r = self.plate(&name, (x, at.1 - s * 1.45 - self.px(20.0)), m.color);
             if m.ready {
-                let (x, y, d) = (r.right() + self.px(6.0), r.y + r.h / 2.0, r.h * 0.5);
+                let d = r.h * 0.5;
+                let (x, y) = (r.right() + d * 0.8, r.y + d);
                 self.list.fill(Rect::new(x - d, y - d, 2.0 * d, 2.0 * d).grow(self.px(2.0).max(1.0)), 2.0 * d, WHITE);
                 self.list.fill(Rect::new(x - d, y - d, 2.0 * d, 2.0 * d), d, mixed(YES, DARK, 0.3));
                 let line = d * 0.28;
@@ -202,9 +207,9 @@ impl Pencil<'_> {
             self.dots.push(Dot::new(Form::Disc, at, (size, size * 0.75), faded(if *fits { YES } else { NO }, if *fits { 1.0 } else { 0.5 })));
         }
         let (at, color) = (self.screen(g.at), if g.fits { YES } else { NO });
-        let r = self.ring(at, color, 0.3);
+        let r = self.ring(at, color, if g.fits { 0.5 } else { 0.3 });
         let s = (r * 0.9).clamp(self.px(26.0), self.px(120.0));
-        self.tower(at, s, color, 0.7);
+        self.tower(at, s, color, if g.fits { 0.9 } else { 0.7 });
         if !g.fits {
             // not by colour alone
             let (d, line) = (s * 0.5, self.px(6.0).max(2.5));

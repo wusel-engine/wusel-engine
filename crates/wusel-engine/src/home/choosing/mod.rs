@@ -200,7 +200,7 @@ fn slip(game: GameId) -> u32 {
 }
 
 /// And so far beside it, for land that is seen from far away. Units.
-const BESIDE: f32 = 26.0;
+const BESIDE: f32 = 32.0;
 /// Around the pointer it is shown so far where there is room, and how close
 /// together. Units.
 const AROUND: f32 = 170.0;
@@ -608,14 +608,15 @@ impl Choosing {
     }
 
     /// May this player begin there, or else next to it?
-    fn best(&self, seat: usize, setup: &Setup, player: u8, at: Node) -> Result<Node, No> {
-        let no = match setup.may_start(&self.spots, player, at) {
-            Ok(()) => return Ok(at),
+    fn best(&self, seat: usize, setup: &Setup, player: u8, at: Far) -> Result<Node, No> {
+        let (ground, s) = (&self.stage.ground, &self.seats[seat]);
+        let may = |n: Node| setup.may_start(&self.spots, player, n);
+        let no = match ground.wrap(at).map_or(Err(No::Room), |n| may(n).map(|()| n)) {
+            Ok(n) => return Ok(n),
             Err(no) => no,
         };
-        let most = slip(self.spots.game).max((self.steps(seat, BESIDE)) as u32);
-        let near = setup.nearest_start(&self.spots, player, at).filter(|n| self.spots.distance(at, *n) <= most);
-        near.ok_or(no)
+        let far = (BESIDE * s.ui.measures().k).max(slip(self.spots.game) as f32 * ground.across * s.eye.zoom);
+        ground.beside(&s.eye, at, far, |n| may(n).is_ok()).ok_or(no)
     }
 
     /// Whether that is a place for him.
@@ -627,8 +628,7 @@ impl Choosing {
             self.say_why(local, Note::Map);
             return false;
         }
-        let node = self.stage.ground.wrap(at);
-        match node.map_or(Err(No::Room), |n| self.best(seat, setup, player, n)) {
+        match self.best(seat, setup, player, at) {
             Ok(n) => room.wish(Wish::Start { local, at: Some(n) }),
             Err(no) => {
                 self.say_why(local, Note::Why(why(setup, no)));
@@ -673,7 +673,7 @@ impl Choosing {
         let me = self.player(seat, setup, machine).filter(|n| free && !s.on_panel() && setup.chooses_start(*n));
         let ground = &self.stage.ground;
         let at = ground.under(s.eye.to_land(s.pointer));
-        let (Some(me), Some(node)) = (me, ground.wrap(at)) else {
+        let (Some(me), Some(_)) = (me, ground.wrap(at)) else {
             (self.seats[seat].ghost, self.seats[seat].seen) = (None, None);
             return;
         };
@@ -681,7 +681,7 @@ impl Choosing {
             return;
         }
         let ok = |n: Node| setup.may_start(&self.spots, me, n).is_ok();
-        let best = self.best(seat, setup, me, node);
+        let best = self.best(seat, setup, me, at);
         let far = AROUND * s.ui.measures().k;
         let part = Eye { middle: s.eye.to_land(s.pointer), size: (far as u32 * 2, far as u32 * 2), ..s.eye };
         let mut around = Vec::new();

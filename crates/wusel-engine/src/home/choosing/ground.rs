@@ -195,6 +195,21 @@ impl Ground {
             }
         }
     }
+
+    /// The node that is seen nearest to `at` of those that are `good`, so many
+    /// pixels around it.
+    pub fn beside(&self, eye: &Eye, at: Far, far: f32, good: impl Fn(Node) -> bool) -> Option<Node> {
+        let side = 2 * far.ceil() as u32;
+        let part = Eye { middle: self.place(at), size: (side, side), ..*eye };
+        let mut best = (far, None);
+        self.each(&part, 1, |_, node, p| {
+            let d = (p.0 - side as f32 / 2.0).hypot(p.1 - side as f32 / 2.0);
+            if d <= best.0 && good(node) {
+                best = (d, Some(node));
+            }
+        });
+        best.1
+    }
 }
 
 /// Pixels of the land that can be seen beyond its edges.
@@ -219,6 +234,19 @@ mod tests {
             for at in (0..48).flat_map(|y| (0..64).map(move |x| (x, y))) {
                 assert_eq!(g.under(g.place(at)), at);
             }
+        }
+    }
+
+    #[test]
+    fn a_good_node_beside_the_pointer_is_found() {
+        let eye = Eye { middle: (0.0, 0.0), zoom: 0.5, size: (640, 480) };
+        for g in all() {
+            let at = (20, 20);
+            assert_eq!(g.beside(&eye, at, 8.0, |_| true), Some((20, 20)));
+            // rows are closer together than the nodes of a row: what counts is what is seen
+            let good = |n: Node| n == (20, 23) || n == (24, 20);
+            assert_eq!(g.beside(&eye, at, 32.0, good), Some((20, 23)));
+            assert_eq!(g.beside(&eye, at, 8.0, good), None);
         }
     }
 
