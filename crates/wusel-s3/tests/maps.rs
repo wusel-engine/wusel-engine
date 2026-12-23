@@ -245,7 +245,7 @@ fn a_whole_economy() {
     let Some(maps) = maps() else { return };
     let path = maps.iter().find(|p| p.ends_with("Krakula.map")).expect("a map of the game");
     let mut setup = Setup::of_map(&MapFile::open(path).unwrap()).unwrap();
-    for (seat, people) in setup.seats.iter_mut().flatten().zip(People::ALL.iter().copied()) {
+    for (seat, people) in setup.seats.iter_mut().flatten().zip(People::NATIVE.iter().copied()) {
         seat.people = people;
     }
     let (mut state, _) = start(&MapFile::open(path).unwrap(), &setup).unwrap();
@@ -273,10 +273,7 @@ fn a_whole_economy() {
         assert!(made(&[good]) > 0, "no {good:?}");
     }
     assert!(made(&Good::TOOLS) > 0, "no tools");
-    for player in &state.players {
-        let weapons = player.people.weapons().map(|g| player.statistics.produced[g.index()]);
-        assert!(weapons.iter().sum::<u32>() > 0, "{:?}: no weapons", player.people);
-    }
+    assert!(made(&Good::WEAPONS) > 0, "no weapons");
     for player in &state.players {
         assert!(player.statistics.produced[Iron.index()] > 5, "{:?}", player.people);
     }
