@@ -76,7 +76,7 @@ impl Game {
             return;
         };
         let o = &mut w.orders[vtype as usize];
-        *o = (*o as i16 + delta).clamp(0, 99) as u8;
+        *o = i16::from(*o).saturating_add(delta).clamp(0, 99) as u8;
     }
 
     /// Position of the PRODUCE_VIRTUAL node of the board job (where the
