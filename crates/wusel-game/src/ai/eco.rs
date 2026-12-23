@@ -1193,7 +1193,6 @@ impl EcoAi {
             };
             *pending = None;
             *state = if ok || *state >= 4 { 1 } else { *state + 1 };
-            return false;
         }
         if *exp != 0 {
             let Some(i) = self.exp_results.iter().position(|r| r.0 == key) else {
@@ -1202,10 +1201,11 @@ impl EcoAi {
             let ok = self.exp_results.remove(i).1;
             *exp = 0;
             *state = if ok || *state >= 4 { 1 } else { *state + 1 };
-            return false;
         }
+        // the first time it looks at once, then every fifth time
+        let looks = *act % 5 == 0;
         *act += 1;
-        if *act % 5 != 0 {
+        if !looks {
             return false;
         }
         if self.target(g, pa, tribe, good_) <= self.capacity(pa, tribe, good_) {
@@ -1214,6 +1214,7 @@ impl EcoAi {
         let single = matches!(good_, good::FISH | good::STONE | gd::WINE);
         if *state == 1 && single {
             *state = 2;
+            return false;
         }
         match *state {
             1 => match self.weakest(pa, tribe, good_) {
@@ -1919,6 +1920,8 @@ impl EcoAi {
                 }
                 return (false, true);
             }
+            // (it asks for the tower at its next turn, after those who asked meanwhile)
+            return (false, false);
         }
         if self.border.is_empty() {
             return (false, false);
