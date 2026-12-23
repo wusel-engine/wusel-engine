@@ -48,7 +48,7 @@ pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
         Some(Own::Hunter) => return same("BUILDING_HUNTERHUT"),
         Some(Own::Healer) => return same("BUILDING_HEALERHUT"),
         Some(Own::Residence) => return same("BUILDING_RESIDENCEBIG"),
-        Some(Own::Charburner | Own::Laboratory) | None => {}
+        _ => {}
     }
     match kind {
         B::Stonecutter => same("BUILDING_STONECUTTERHUT"),

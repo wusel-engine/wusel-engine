@@ -184,8 +184,8 @@ impl Model {
         let at = |[x, y]: [f32; 2]| Place3 { at: place.at(x, y), row: 0.6 };
         let roof = picture::roof(&image)?.map(|v| v as f32);
         let fire = source.original.places_of(&what).and_then(|p| p.smoke).map(|s| s.0);
-        let chimney = |(_, at): (u8, [i8; 2])| at.map(|v| v as f32);
-        let from = art.smoke.map_or([(body[0] + body[2]) / 2.0, body[1] + 12.0], chimney);
+        let above = [(body[0] + body[2]) / 2.0, body[1] + 12.0];
+        let from = art.smoke.map_or(above, |(_, at)| at.map(|v| v as f32));
         Some(Self {
             set: 0,
             scaffold: pictures::own_building(number, FRAME),
