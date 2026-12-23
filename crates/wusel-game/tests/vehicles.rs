@@ -687,12 +687,20 @@ fn transport_ship_carries_goods_between_ports() {
         give(&mut g, player, ap, gd("STONE"), 8);
         // somebody must work there
         for at in [ap, bp] {
-            for _ in 0..3 {
+            // (more than the carriers that are kept back)
+            for _ in 0..8 {
                 let c = g.free_cell_near(at).unwrap();
                 g.spawn_settler(player, 1, c).unwrap();
             }
         }
-        run_until(&mut g, 3000, |g| [a, b].iter().all(|&p| g.entities.building(p).unwrap().worker_inside)).expect("workers");
+        let inside = |g: &Game| [a, b].map(|p| g.entities.building(p).unwrap().worker_inside);
+        if run_until(&mut g, 6000, |g| inside(g) == [true; 2]).is_none() {
+            let workers = [a, b].map(|p| {
+                let w = g.entities.building(p).unwrap().worker;
+                (w, g.entities.get(w).map(|e| (e.pos, g.entities.settler(w).map(|s| (s.stype, format!("{:?}", s.activity))))))
+            });
+            panic!("{map} p{player}: no workers in the ports: {:?}, {workers:?}", inside(&g));
+        }
         let dock = g.dock_of(a).unwrap();
         let ship = g
             .add_vehicle(player, vt::TRANSPORT, dock, -1)
