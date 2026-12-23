@@ -15,18 +15,20 @@ pub struct Fighter {
     pub nation: Nation,
     pub job: Job,
     pub act: Fight,
+    pub armored: bool,
 }
 
 /// Those who are still there, with their players. The first stands on the left.
 pub fn fight(fighters: [Option<Fighter>; 2], progress: Progress) -> impl Iterator<Item = (u8, What)> {
     fighters.into_iter().zip([true, false]).filter_map(move |(fighter, left)| {
-        let Fighter { player, nation, job, act } = fighter?;
+        let Fighter { player, nation, job, act, armored } = fighter?;
         let info = SettlerInfo {
             person: Person::Worker(job),
             nation,
             carrying: None,
             direction: if left { Direction::East } else { Direction::West },
             pose: Pose::Fight { left, act, progress },
+            armored,
         };
         Some((player, What::Settler(info, None)))
     })
@@ -64,8 +66,8 @@ mod tests {
 
     #[test]
     fn two_in_a_fight() {
-        let private = Fighter { player: 0, nation: Nation::Romans, job: Job::Private, act: Fight::Hit { by: 4 } };
-        let general = Fighter { player: 1, nation: Nation::Vikings, job: Job::General, act: Fight::Attack };
+        let private = Fighter { player: 0, nation: Nation::Romans, job: Job::Private, act: Fight::Hit { by: 4 }, armored: false };
+        let general = Fighter { player: 1, nation: Nation::Vikings, job: Job::General, act: Fight::Attack, armored: true };
         let acts = |fighters| {
             let act = |(player, what)| match what {
                 What::Settler(SettlerInfo { pose: Pose::Fight { act, left, .. }, .. }, None) => (player, left, act),

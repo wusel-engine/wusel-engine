@@ -2,6 +2,7 @@
 
 //! The table: everybody at this screen, playing one match.
 
+use crate::aid::{self, Military};
 use crate::answers::ClientInfo;
 use crate::doing::{Act, Now};
 use crate::eyes::{self, Among};
@@ -176,7 +177,8 @@ impl Table {
             }
         }
         match S2Look::open(&files.s2, landscape).context("graphics of Settlers II") {
-            Ok(s2look) => {
+            Ok(mut s2look) => {
+                s2look.national_catapults = options.national_catapults;
                 if first.is_none() {
                     let own = who.iter().zip(&nations).map(|(w, &nation)| shades(&s2look, nation, w.color));
                     colors = own.collect();
@@ -1175,6 +1177,7 @@ impl Table {
     fn marks(&self, state: &State, i: usize, window: &view::Window) -> Vec<Mark> {
         let place = &self.places[i];
         let land = place.land(&self.shared);
+        let options = &self.shared.options;
         let mut marks = Vec::new();
         if self.shared.bare {
             return marks;
@@ -1183,6 +1186,17 @@ impl Table {
             for p in eyes::nodes(land, window) {
                 if let Some(site) = names::site_mark(state.quality(p, player)) {
                     marks.push(Mark::new(p.x, p.y, MarkInfo::Site(site)));
+                    if options.military_aid != Military::Off && aid::military_site(state, p, player) {
+                        marks.push(Mark::new(p.x, p.y, MarkInfo::Military));
+                    }
+                }
+            }
+        }
+        if let Some(player) = place.seat.player.filter(|_| options.military_aid == Military::Attack) {
+            let finder = &mut *self.shared.finder.borrow_mut();
+            for p in eyes::nodes(land, window) {
+                if place.targets.attackable(state, finder, player, p) {
+                    marks.push(Mark::new(p.x, p.y, MarkInfo::Target));
                 }
             }
         }
@@ -1201,9 +1215,23 @@ impl Table {
         }
         // Nothing hovers over the map while a finger or a window is used.
         let steps = place.contexts(&self.shared).contains(&input_context::MENU);
-        if !place.touch && !steps && !place.waiting {
-            let p = place.node(&self.shared);
-            let q = names::rules_point(p);
+        let hovers = !place.touch && !steps && !place.waiting;
+        let q = names::rules_point(place.node(&self.shared));
+        if options.ui.ranges {
+            // Of the building in a menu, else of the one below the pointer.
+            let game = self.shared.answers(state, place.viewpoint(&self.shared));
+            let menu = place.ui.range(&game).map(|(at, reach)| (names::rules_point(at), u32::from(reach)));
+            let here = || {
+                let known = aid::known(state, place.seat.player, q).filter(|_| hovers && !place.over_window(around!(self, state)));
+                known.map(|typ| (q, state.reach(typ)))
+            };
+            if let Some((center, reach)) = menu.or_else(here) {
+                let ring = aid::ring(state, center, reach);
+                marks.extend(ring.into_iter().map(|p| Mark::new(p.x, p.y, MarkInfo::Range)));
+            }
+        }
+        if hovers {
+            let p = names::point(q);
             let site = place.seat.player.and_then(|player| names::site_mark(state.quality(q, player)));
             marks.push(Mark::new(p.x, p.y, MarkInfo::Cursor(site)));
         }

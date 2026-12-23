@@ -78,7 +78,7 @@ pub fn game_menu(cx: &Ctx) -> Layout {
 /// The figure above the name of the game.
 const SETTLER: u16 = 30;
 
-fn clock(seconds: u32) -> String {
+pub fn clock(seconds: u32) -> String {
     format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
 }
 
@@ -181,6 +181,7 @@ pub fn help_page(cx: &Ctx, topic: Topic) -> Layout {
     let (title, body) = match topic {
         Topic::Building(b) => (cx.texts().building(b), cx.texts().building_help(b)),
         Topic::Number(n) => (cx.t(183), cx.texts().help(n)),
+        Topic::Economy => (cx.own(Word::Economy), Some(cx.own(Word::EconomyHelp))),
     };
     page(cx, title, body.unwrap_or(cx.t(200)), Pic::Io(1))
 }

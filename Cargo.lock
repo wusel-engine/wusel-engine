@@ -4516,6 +4516,7 @@ dependencies = [
  "wusel-ai",
  "wusel-game",
  "wusel-match",
+ "wusel-options",
  "wusel-s2",
 ]
 

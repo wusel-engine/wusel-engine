@@ -77,8 +77,9 @@
 //! |---|---|
 //! | Map scripts (Lua) and their restricted areas | not there; the missions of the campaigns are written in Rust ([`campaign`]), other callers can set [`Player::forbidden`](player::Player::forbidden) |
 //! | The Babylonians | not there, the original has four nations |
-//! | The economy mode (an objective with a time limit) | not there |
-//! | Options that only show something (hit points, military aid, building radius, statistics) | not there, they are the client's business |
+//! | The economy mode ([`contest`]) without gold on the map (option) | does not draw gold and coins |
+//! | The economy mode after its end | the whole map stays visible |
+//! | Options that only show something (hit points, military aid, building radius) | not there, they are the client's business |
 //! | A road back to its own start, or across itself | refused; there it is built and breaks |
 //! | Length of waterways | checked with the command too, not only in the window |
 //! | A new building | is on the map before the land is given out, not after it |
@@ -140,6 +141,7 @@ pub mod catapults;
 mod check;
 pub mod commands;
 pub mod construct;
+pub mod contest;
 pub mod data;
 pub mod economy;
 pub mod event;
@@ -213,6 +215,8 @@ pub struct State {
     pub winners: u32,
     /// Only in a campaign.
     pub mission: Option<campaign::Progress>,
+    /// Only with [`Objective::Economy`](settings::Objective::Economy).
+    pub contest: Option<contest::Contest>,
     /// Costs, times, health …: the usual ones with the changes of this match.
     pub(crate) numbers: Numbers,
     /// Those of players who run their towns like in the first game.
@@ -260,6 +264,7 @@ impl State {
             self.check_objective();
         }
         self.mission_step();
+        self.contest_step();
     }
 
     /// Everything there is, in no useful order; what stands where is in [`State::world`].

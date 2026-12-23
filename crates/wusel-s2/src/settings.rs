@@ -50,6 +50,9 @@ pub enum Objective {
     Superiority,
     /// A training game of the first game: everybody plays alone.
     Task(Task),
+    /// To have most of seven kinds of goods after so many minutes, see
+    /// [`contest`](crate::contest). 0: without end, for the comparison only.
+    Economy { minutes: u16 },
 }
 
 /// What is to be done in a training game.
@@ -92,6 +95,35 @@ pub enum MineBehavior {
     /// The less is left, the more often the miner finds nothing.
     SlowExhaustion,
     WorksEverywhere,
+    /// Two of three times the miner takes something out of the ground, so that it lasts half as
+    /// long again.
+    LastsHalfLonger,
+    Lasts2,
+    Lasts3,
+    Lasts4,
+}
+
+impl MineBehavior {
+    /// In how many of how many times a miner takes something out of the ground, if that is left
+    /// to chance.
+    pub(crate) fn takes(self) -> Option<(u32, u32)> {
+        match self {
+            Self::LastsHalfLonger => Some((2, 3)),
+            Self::Lasts2 => Some((1, 2)),
+            Self::Lasts3 => Some((1, 3)),
+            Self::Lasts4 => Some((1, 4)),
+            Self::Default | Self::Inexhaustible | Self::SlowExhaustion | Self::WorksEverywhere => None,
+        }
+    }
+}
+
+/// Whose statistics a player sees beside his own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Comparison {
+    #[default]
+    Everybody,
+    Allies,
+    Nobody,
 }
 
 /// What a mine gives when [`MineBehavior::SlowExhaustion`] finds nothing.
@@ -220,6 +252,8 @@ pub struct Options {
     pub foresters_avoid_farms: bool,
     /// `FORESTER_HARBOR_AVOIDANCE`
     pub foresters_avoid_harbors: bool,
+    /// (a proposal, s25client#2036): no trees next to granite, so that masons get at it.
+    pub foresters_avoid_granite: bool,
     /// `FORESTER_REACH_RADIUS`
     pub forester_radius: u8,
     /// `WOODCUTTER_REACH_RADIUS`
@@ -227,6 +261,9 @@ pub struct Options {
     /// `STONEMASON_REACH_RADIUS`
     pub stonemason_radius: u8,
     // Sea
+    /// `ADDITIONAL_HARBOR_SPOTS` (a proposal, s25client#1921): up to four more places for
+    /// harbours.
+    pub more_harbors: bool,
     /// `MAX_WATERWAY_LENGTH`: longest boat road in steps, 0 for no limit.
     pub waterway_length: u8,
     /// `SHIP_SPEED`: 0 (very slow) to 4 (very fast).
@@ -238,6 +275,8 @@ pub struct Options {
     // Military
     /// `LIMIT_CATAPULTS`
     pub catapults: CatapultLimit,
+    /// `CATAPULTS_ATTACK_ALLIES` (a proposal, s25client#1680), as in the original.
+    pub catapults_hit_allies: bool,
     /// `MAX_RANK`: highest rank, 0 to 4.
     pub max_rank: u8,
     /// `ADJUST_MILITARY_STRENGTH`
@@ -273,6 +312,8 @@ pub struct Options {
     /// `STRANDED_SOLDIER_RETURN_SEARCH`: how far stranded soldiers look for a way home, in
     /// halves of the usual distance (1, 2, 4 or 8).
     pub stranded_search_halves: u8,
+    /// `STATISTICS_VISIBILITY`: only what the client shows.
+    pub statistics: Comparison,
 }
 
 impl Default for Options {
@@ -301,14 +342,17 @@ impl Default for Options {
             burn_percent: 100,
             foresters_avoid_farms: false,
             foresters_avoid_harbors: false,
+            foresters_avoid_granite: false,
             forester_radius: 6,
             woodcutter_radius: 6,
             stonemason_radius: 8,
+            more_harbors: false,
             waterway_length: 5,
             ship_speed: 2,
             exploration_scouts: 3,
             sea_attack: SeaAttack::Off,
             catapults: CatapultLimit::None,
+            catapults_hit_allies: false,
             max_rank: RANKS as u8 - 1,
             rank_strength: RankStrength::Medium,
             defenders: DefenderSetting::Free,
@@ -325,6 +369,7 @@ impl Default for Options {
             peaceful: false,
             train_single_soldier: false,
             stranded_search_halves: 2,
+            statistics: Comparison::Everybody,
         }
     }
 }

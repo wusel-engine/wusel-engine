@@ -117,7 +117,9 @@ fn options(dice: &mut Rng) -> Options {
                 MineBehavior::SlowExhaustion,
                 MineBehavior::Inexhaustible,
                 MineBehavior::WorksEverywhere,
-            ][dice.rand(4) as usize]
+                MineBehavior::LastsHalfLonger,
+                MineBehavior::Lasts4,
+            ][dice.rand(6) as usize]
         }),
         mine_fallback: [
             MineFallback::Nothing,
@@ -161,6 +163,9 @@ fn options(dice: &mut Rng) -> Options {
         border_must_be_reachable: dice.rand(2) == 0,
         train_single_soldier: dice.rand(2) == 0,
         stranded_search_halves: [1, 2, 4, 8][dice.rand(4) as usize],
+        foresters_avoid_granite: dice.rand(2) == 0,
+        more_harbors: dice.rand(2) == 0,
+        catapults_hit_allies: dice.rand(2) == 0,
         ..Options::default()
     }
 }

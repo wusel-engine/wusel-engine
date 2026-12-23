@@ -34,7 +34,7 @@ pub struct S4Look {
     landscape: Landscape,
     /// For each nation of Settlers II.
     tribes: [Tribe; 4],
-    /// The tribes' buildings in the order of [`Building::ALL`].
+    /// The tribes' buildings in the order of [`every`].
     models: [OnceLock<Vec<Option<Model>>>; 5],
 }
 
@@ -69,10 +69,10 @@ impl S4Look {
 
     fn model(&self, tribe: Tribe, kind: Building) -> Option<&Model> {
         let all = self.models[tribe as usize].get_or_init(|| {
-            Building::ALL.iter().map(|&b| Model::new(&self.files, tribe, b)).collect()
+            every().map(|b| Model::new(&self.files, tribe, b)).collect()
         });
         // The buildings' numbers have gaps.
-        all[Building::ALL.iter().position(|&b| b == kind)?].as_ref()
+        all[every().position(|b| b == kind)?].as_ref()
     }
 
     /// Pictures of an object by the name of its animation.
@@ -87,6 +87,11 @@ impl S4Look {
         let frames = self.files.set(set::GOODS)?.frames(good, amount.clamp(1, 8) - 1)?;
         Some(Picture::new(set::GOODS, frames.first))
     }
+}
+
+/// The buildings of Settlers II with those of its addons.
+fn every() -> impl Iterator<Item = Building> {
+    Building::ALL.into_iter().chain(Building::EXTRA)
 }
 
 /// Number of a name in one of the tables of [`defines`].

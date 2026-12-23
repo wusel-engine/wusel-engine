@@ -46,6 +46,12 @@ pub struct Options {
     /// In matches of the first game one click on a place opens its window (the original only
     /// puts its pointer there), and windows tell the names of things.
     pub direct_windows: bool,
+    /// The health of soldiers in the windows of their buildings.
+    pub soldier_health: bool,
+    /// The range of a building in the building menu, and on the map around the place.
+    pub ranges: bool,
+    /// A window with what the computer players think.
+    pub thoughts: bool,
 }
 
 impl Options {
@@ -71,6 +77,9 @@ impl Options {
             largest_first: false,
             names_at_pointer: false,
             direct_windows: false,
+            soldier_health: false,
+            ranges: false,
+            thoughts: false,
         }
     }
 
@@ -104,6 +113,9 @@ impl Options {
             order_tools: true,
             harbor_soldiers: true,
             diplomacy: true,
+            soldier_health: true,
+            ranges: true,
+            thoughts: true,
             ..Self::plus()
         }
     }

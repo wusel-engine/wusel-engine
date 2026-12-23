@@ -63,10 +63,11 @@ impl State {
     /// Where a catapult can shoot at the moment.
     fn catapult_targets(&self, catapult: ObjId) -> Vec<Pt> {
         let (pos, player) = (self.pos(catapult), self.node(catapult).player);
+        let allies = self.settings.options.catapults_hit_allies;
         let fits = |&b: &ObjId| {
-            let p = self.pos(b);
+            let (p, owner) = (self.pos(b), self.node(b).player);
             self.is_military(b)
-                && self.can_attack(player, self.node(b).player)
+                && (self.can_attack(player, owner) || allies && player != owner)
                 && self.sees(p, player)
                 && !self.building(b).never_occupied()
                 && self.world.size().distance(pos, p) <= self.numbers.catapult_range

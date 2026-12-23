@@ -11,6 +11,7 @@ pub(crate) use wl::kept;
 use crate::among::Backdrop;
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
+use crate::options::on;
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
@@ -19,6 +20,7 @@ use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use wusel_match::ai::Thought;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_play_s2::table::WorldView;
@@ -137,6 +139,8 @@ pub trait Table {
         Vec::new()
     }
     fn remember(&mut self, _m: &Match, _memory: &[(u8, String)]) {}
+    /// What the computer players have on their minds, by player (option `computer_thoughts`).
+    fn thoughts(&mut self, _all: &[(u8, Vec<Thought>)]) {}
 }
 
 /// The tables this version has.
@@ -199,6 +203,8 @@ pub struct Play {
     /// Chat lines shown so far.
     said: usize,
     resyncs: u32,
+    /// The tick when the computer players were asked what they think.
+    listened: Option<u32>,
     banner: Option<String>,
     /// Name of the map, for the replay and savegames.
     title: String,
@@ -265,6 +271,7 @@ impl Play {
             session: crate::among::placeholder()?,
             seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, skip: 0.0, paused: false,
             said: session.chat().len(),
+            listened: None,
             resyncs: session.resyncs(),
             banner: None, title, mission: None, replay, autosave,
             mode: None,
@@ -530,6 +537,12 @@ impl Play {
         if banner != self.banner {
             self.table.banner(banner.as_deref());
             self.banner = banner;
+        }
+        const LISTEN_TICKS: u32 = 20;
+        let tick = self.session.running().tick();
+        if on("computer_thoughts") && self.listened.is_none_or(|t| tick.abs_diff(t) >= LISTEN_TICKS) {
+            self.listened = Some(tick);
+            self.table.thoughts(&self.session.thoughts());
         }
         let m = self.session.running();
         let part = (self.acc / m.tick_ms() as f32).clamp(0.0, 1.0);

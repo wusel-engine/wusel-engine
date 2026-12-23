@@ -3,6 +3,7 @@
 //! What a client lets people choose, apart from the rules, and the values of
 //! the three presets.
 
+pub use crate::aid::Military;
 pub use wusel_input::defaults::PadStyle;
 pub use wusel_ui_s2::words::Language;
 use wusel_view_s2::look::Group;
@@ -38,6 +39,8 @@ pub struct Options {
 
     /// The pictures of each group, in the order of [`Group::ALL`].
     pub styles: [Style; Group::ALL.len()],
+    /// Catapults look a little different for each nation, from the beginning of a match on.
+    pub national_catapults: bool,
     /// Enlarged pictures without visible pixels.
     pub smooth: bool,
     /// The land fades out where nobody has been, instead of ending there.
@@ -60,6 +63,8 @@ pub struct Options {
     pub quick_orders: bool,
     /// While a road is built, the way to the pointer is shown.
     pub road_preview: bool,
+    /// Where military buildings can stand and what can be attacked.
+    pub military_aid: Military,
     /// Pictures of the buttons in use at the lower edge.
     pub button_hints: bool,
     /// Says why an order was refused. The original only ignores it.
@@ -86,6 +91,7 @@ impl Options {
             ui_scale: None,
             border: true,
             styles: [Style::SettlersTwo; Group::ALL.len()],
+            national_catapults: false,
             smooth: false,
             soft_fog: false,
             zoom: (1.0, 2.0),
@@ -95,6 +101,7 @@ impl Options {
             scroll_speed: 600.0,
             quick_orders: false,
             road_preview: false,
+            military_aid: Military::Off,
             button_hints: false,
             explain_refusals: false,
             pause_to_read: true,
@@ -124,6 +131,8 @@ impl Options {
             edge_scroll: true,
             road_preview: true,
             soft_fog: true,
+            national_catapults: true,
+            military_aid: Military::Building,
             zoom: (0.5, 4.0),
             ..Self::vanilla_plus()
         }

@@ -13,7 +13,7 @@ use wusel_s2::buildings::What;
 use wusel_s2::buildings::warehouse::Orders;
 use wusel_s2::buildings::warehouse::Item;
 use wusel_s2::commands::{Command, ShipOrder};
-use wusel_s2::data::{DISTRIBUTION, MILITARY_SCALE, TOOLS, TRANSPORT_GROUP, TRANSPORT_GROUPS};
+use wusel_s2::data::{DISTRIBUTION, MILITARY_SCALE, RANKS, TOOLS, TRANSPORT_GROUP, TRANSPORT_GROUPS};
 use wusel_s2::geometry::Pt;
 use wusel_s2::object::Kind;
 use wusel_s2::pacts::{PactKind, PactState};
@@ -69,16 +69,14 @@ pub fn transport_order(places: &[u8; TRANSPORT_GROUPS]) -> Vec<u8> {
     groups
 }
 
-/// Puts the interface's goods in a new order. What it does not list keeps its
-/// place.
+/// Puts the interface's goods in a new order. What it does not list (leather in most matches)
+/// keeps its place.
 fn reorder(places: &[u8; TRANSPORT_GROUPS], wanted: &[Cargo]) -> [u8; TRANSPORT_GROUPS] {
-    let mut next = wanted.iter().map(|&c| names::cargo_group(c));
+    let listed: Vec<u8> = wanted.iter().map(|&c| names::cargo_group(c)).collect();
+    let mut next = listed.iter().copied();
     let mut out = *places;
     for (place, group) in transport_order(places).into_iter().enumerate() {
-        let group = match names::group_cargo(group) {
-            Some(_) => next.next().unwrap_or(group),
-            None => group,
-        };
+        let group = if listed.contains(&group) { next.next().unwrap_or(group) } else { group };
         out[group as usize] = place as u8;
     }
     out
@@ -111,6 +109,10 @@ impl Desk<'_> {
                 route: road.route.iter().map(|&d| names::rules_direction(d)).collect(),
                 boats: road.water,
             }),
+            Action::DonkeyRoad(at) => match self.state.road_flag(point(*at), None) {
+                Some((flag, dir)) => one(Command::UpgradeRoad { flag: self.state.pos(flag), dir }),
+                None => Vec::new(),
+            },
             Action::Build(at, kind) => {
                 one(Command::Build { building: names::rules_building(*kind), at: point(*at) })
             }
@@ -134,6 +136,10 @@ impl Desk<'_> {
                 self.wishes.transport = Some(Wish { value: places, since: now });
                 one(Command::Transport { places })
             }
+            Action::SetBuildOrder { custom, order } => one(Command::BuildOrder {
+                custom: *custom,
+                order: order.iter().map(|&b| names::rules_building(b)).collect(),
+            }),
             Action::Production { at, stopped } => {
                 one(Command::Production { at: point(*at), on: !stopped })
             }
@@ -141,6 +147,22 @@ impl Desk<'_> {
                 one(Command::ShipyardMode { at: point(*at), ships: *ships })
             }
             Action::GoldDelivery { at, on } => one(Command::CoinsAllowed { at: point(*at), on: *on }),
+            Action::ArmorDelivery { at, on } => one(Command::ArmorAllowed { at: point(*at), on: *on }),
+            Action::StrongestHome(at) => {
+                let at = point(*at);
+                let Some((rank, most)) = self.strongest(at) else { return Vec::new() };
+                // Out with them, and others may come again.
+                [0, most].map(|count| Command::TroopLimit { at, rank, count }).to_vec()
+            }
+            Action::SoldiersHome(at) => (0..RANKS as u8)
+                .map(|rank| Command::TroopLimit { at: point(*at), rank, count: u32::from(rank == 0) })
+                .collect(),
+            Action::Temple { at, wish } => {
+                one(Command::TempleMode { at: point(*at), mode: names::rules_wish(*wish) })
+            }
+            Action::Trade { to, item, count } => {
+                one(Command::Trade { to: point(*to), item: names::rules_item(*item), count: *count })
+            }
             Action::Store { at, item, command, on } => self.store(point(*at), *item, *command, *on),
             Action::Expedition { at, start } => {
                 one(Command::Expedition { harbor: point(*at), start: *start })
@@ -218,8 +240,21 @@ impl Desk<'_> {
             Setting::Reserve(at, rank) => {
                 Command::Reserve { at: names::rules_point(at), rank, count: value as u32 }
             }
+            Setting::Troops(at, rank) => {
+                Command::TroopLimit { at: names::rules_point(at), rank, count: value as u32 }
+            }
             Setting::EffectVolume | Setting::MusicVolume => return Vec::new(),
         }]
+    }
+
+    /// The highest rank in a military building with more than one soldier, and how many fit in.
+    fn strongest(&self, at: Pt) -> Option<(u8, u32)> {
+        let id = self.state.object_at(at)?;
+        let Kind::Building(b) = &self.state.obj(id)?.kind else { return None };
+        let What::Military(military) = &b.what else { return None };
+        let last = military.troops.last().filter(|_| military.troops.len() > 1)?;
+        let Kind::Figure(f) = &self.state.obj(*last)?.kind else { return None };
+        Some((f.job.rank()? as u8, self.state.max_troops(id)))
     }
 
     fn store(&self, at: Pt, item: Kept, command: StoreCommand, on: bool) -> Vec<Command> {
@@ -260,11 +295,17 @@ mod tests {
         let places: [u8; TRANSPORT_GROUPS] = std::array::from_fn(|i| i as u8);
         let mut wanted = Cargo::ALL.to_vec();
         assert_eq!(reorder(&places, &wanted), places);
+        // With leather in the list it moves like all others.
+        wanted.swap(0, 7);
+        assert_eq!(reorder(&places, &wanted)[names::cargo_group(Cargo::Leather) as usize], 0);
+        wanted.swap(0, 7);
+        wanted.retain(|&c| c != Cargo::Leather);
+        assert_eq!(reorder(&places, &wanted), places);
         wanted.swap(0, 13);
         let new = reorder(&places, &wanted);
         assert_eq!(new[names::cargo_group(Cargo::Boats) as usize], 0);
         assert_eq!(new[names::cargo_group(Cargo::Coins) as usize], 14);
-        assert_eq!(new[names::LEATHER_GROUP as usize], 7);
+        assert_eq!(new[names::cargo_group(Cargo::Leather) as usize], 7);
         let mut sorted = new;
         sorted.sort();
         assert_eq!(sorted, places);

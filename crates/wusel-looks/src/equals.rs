@@ -75,6 +75,8 @@ use Equal::{Composed, Near, Same};
 const DARK_BUILDING: &str = "the Dark Tribe has no economy: use another tribe's building, \
     darkened, until there are drawings";
 
+const ADDON: &str = "of an addon for Settlers II: its stand-in there";
+
 /// The building of Settlers IV that shows a building of Settlers II.
 pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
     use Building as B;
@@ -134,6 +136,9 @@ pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
         B::Farm => Same("BUILDING_GRAINFARM"),
         B::DonkeyBreeding => Same("BUILDING_DONKEYRANCH"),
         B::Harbor => Same("BUILDING_PORTD"),
+        B::Temple => Same("BUILDING_SMALLTEMPLE"),
+        B::Charburner => Same("BUILDING_CHARCOALMAKER"),
+        B::Vineyard | B::Winery | B::Skinner | B::Tannery | B::LeatherWorks => Equal::None(ADDON),
     }
 }
 
@@ -173,6 +178,10 @@ pub fn building_s3(kind: Building) -> Equal<s3::Building> {
         B::Farm => Same(T::Farm),
         B::DonkeyBreeding => Same(T::DonkeyFarm),
         B::Harbor => Same(T::Harbor),
+        B::Charburner => Same(T::CharcoalBurner),
+        B::Temple => Same(T::Temple),
+        B::Vineyard | B::Winery => Same(T::Winegrower),
+        B::Skinner | B::Tannery | B::LeatherWorks => Equal::None(ADDON),
     }
 }
 
@@ -230,6 +239,10 @@ pub fn job_s4(job: Job, tribe: Tribe) -> Equal<&'static str> {
         J::Geologist => Same("G_WALK"),
         J::Shipwright => Same("SYW_WALK"),
         J::Scout => Near("TH_WALK", "the thief explores foreign land"),
+        J::CharBurner => Same("CO_WALK"),
+        J::Winegrower | J::Vintner | J::TempleServant | J::Skinner | J::Tanner | J::LeatherWorker => {
+            job_s4(job.like(), tribe)
+        }
     }
 }
 
@@ -266,6 +279,10 @@ pub fn job_s3(job: Job) -> Equal<s3::Settler> {
         J::Geologist => Same(T::Geologist),
         J::Shipwright => Same(T::Dockworker),
         J::Scout => Near(T::Thief, "the thief explores foreign land"),
+        J::CharBurner => Same(T::CharcoalBurner),
+        J::Winegrower | J::Vintner | J::TempleServant | J::Skinner | J::Tanner | J::LeatherWorker => {
+            job_s3(job.like())
+        }
     }
 }
 
@@ -311,6 +328,9 @@ pub fn good_s4(good: Good, tribe: Tribe) -> Equal<&'static str> {
         G::Cleaver => Equal::None("new drawing: broad blade with the wooden handle of GOOD_AXE"),
         G::RollingPin => Equal::None("new drawing: wooden roll with two handles, like GOOD_BOARD"),
         G::Boat => Equal::None("new drawing: rowing boat in the colours of the tribe's ferry"),
+        G::Wine => Same("GOOD_WINE"),
+        G::Armor => Same("GOOD_ARMOR"),
+        G::Grapes | G::Skins | G::Leather => Equal::None(ADDON),
     }
 }
 
@@ -350,6 +370,8 @@ pub fn good_s3(good: Good) -> Equal<s3::Good> {
         G::Tongs | G::Crucible | G::Cleaver | G::RollingPin | G::Boat => {
             Equal::None("new drawing, as for Settlers IV")
         }
+        G::Wine => Same(T::Wine),
+        G::Grapes | G::Skins | G::Leather | G::Armor => Equal::None(ADDON),
     }
 }
 

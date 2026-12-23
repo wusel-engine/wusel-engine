@@ -431,6 +431,8 @@ pub struct SettlerInfo {
     pub carrying: Option<Good>,
     pub direction: Direction,
     pub pose: Pose,
+    /// A soldier in armour (an addon) has a sign over his head.
+    pub armored: bool,
 }
 
 /// Where a good is shown.
@@ -508,6 +510,15 @@ pub enum NatureInfo {
     Grain { kind: u8, size: u8, growing: Option<Progress> },
     /// A harvested field disappears.
     GrainWithering { kind: u8, size: u8, progress: Progress },
+    /// Vines, an addon: `kind` 0-1, `size` 0 to 3 (ripe).
+    Vine { kind: u8, size: u8, growing: Option<Progress> },
+    VineWithering { kind: u8, size: u8, progress: Progress },
+    /// What the harvest leaves of them.
+    CutVine { kind: u8 },
+    /// A charburner's pile, an addon.
+    Pile(PileInfo),
+    /// Where a pile has been.
+    Ashes,
     /// Mushrooms, wrecks, ruins, gateways and so on.
     Decoration(MapPicture),
     /// The geologist's sign; amount 0-7. `None`: nothing found. `fading`: it
@@ -517,6 +528,20 @@ pub enum NatureInfo {
     Animal { species: Species, direction: Direction, pose: AnimalPose, fading: Option<Progress> },
     /// Bones of a soldier or an animal, `kind` 0-1.
     Skeleton { kind: u8 },
+}
+
+/// How far a charburner's pile is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PileInfo {
+    /// The wood is piled up, percent.
+    Wood(u8),
+    /// It gets its cover of earth, percent.
+    Cover(u8),
+    Smouldering,
+    /// The cover comes off: 0-5.
+    Uncovering(u8),
+    /// The coal is taken away: 0-5.
+    Harvest(u8),
 }
 
 /// Fire where a building stood, then rubble.
@@ -550,6 +575,14 @@ pub enum MarkInfo {
     RoadNext(i8),
     /// The last point again, to take it back.
     RoadBack,
+    /// A point on the edge of a building's range.
+    Range,
+    /// Over a mark of the building help: a military building may stand here.
+    Military,
+    /// Over an enemy's house: soldiers can attack it.
+    Target,
+    /// Over the head of a soldier in armour.
+    Armor,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

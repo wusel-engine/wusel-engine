@@ -15,7 +15,13 @@
 //! twice, so that both have each start position; each match is a process of its own. Another
 //! seed means other start positions too, if the map has more than two. `--options
 //! sea_attacks=1,highest_rank=4` changes options of the match, for `play` and `tournament`.
-//! The same words play the same match again.
+//! The same words play the same match again. `all=1` sets all options to their first other
+//! value, `all=2` to the second and so on; what follows counts more.
+//!
+//! `--verify 1` saves the match half way and at the end goes on from there with the same
+//! orders, and also plays them from the beginning: everything has to come out the same.
+//!
+//! `--full 1` plays on to the time limit when only one is left.
 //!
 //! Besides those of the game there are variants of `aijh` to compare: `aijh-targets` attacks
 //! where it is stronger by the most, `aijh-roads` relieves crowded roads.
@@ -87,7 +93,58 @@ fn options(text: &str) -> Result<Vec<(String, i32)>, String> {
         let (key, value) = part.split_once('=')?;
         Some((key.to_owned(), value.parse().ok()?))
     };
-    text.split(',').filter(|p| !p.is_empty()).map(|p| one(p).ok_or_else(|| format!("{p} is no option=number"))).collect()
+    let mut set: Vec<(String, i32)> = Vec::new();
+    for part in text.split(',').filter(|p| !p.is_empty()) {
+        let (key, value) = one(part).ok_or_else(|| format!("{part} is no option=number"))?;
+        if key == "all" {
+            set = all_options(value);
+        } else {
+            set.retain(|(old, _)| *old != key);
+            set.push((key, value));
+        }
+    }
+    Ok(set)
+}
+
+/// Every option of the rules, set to its `n`th other value.
+fn all_options(n: i32) -> Vec<(String, i32)> {
+    // of the lobby, not of the rules
+    let elsewhere = ["shared_tribes", "coop_campaign"];
+    let ours = wusel_options::OPTIONS.iter().filter(|o| {
+        o.scope == wusel_options::Scope::Rule && o.fits(&[wusel_options::Game::S2]) && !elsewhere.contains(&o.key)
+    });
+    let value = |o: &wusel_options::Opt| match o.kind {
+        wusel_options::Kind::Switch => 1,
+        wusel_options::Kind::Choice(words) => 1 + (n - 1).rem_euclid(words.len() as i32 - 1),
+        _ => (0..n).fold(0, |v, _| o.step(v, 1)),
+    };
+    ours.map(|o| (o.key.to_owned(), value(o))).collect()
+}
+
+/// Half a match kept in bytes, and everything that was ordered since the beginning.
+struct Verify {
+    begun: Match,
+    orders: Vec<Vec<(u8, Order)>>,
+    saved: Option<(usize, Vec<u8>)>,
+}
+
+impl Verify {
+    fn check(&self, m: &Match) -> Result<(), String> {
+        let play = |mut m: Match, orders: &[Vec<(u8, Order)>]| {
+            orders.iter().for_each(|o| drop(m.step(o)));
+            m.state_hash()
+        };
+        if play(self.begun.clone(), &self.orders) != m.state_hash() {
+            return Err("the same orders lead to another end".into());
+        }
+        let Some((tick, bytes)) = &self.saved else { return Ok(()) };
+        let loaded = Match::from_bytes(bytes, &Rulebook::default())?;
+        if play(loaded, &self.orders[*tick..]) != m.state_hash() {
+            return Err(format!("the match saved at {tick} goes on in another way"));
+        }
+        println!("verified: replayed from the start and from {} bytes saved at {tick}", bytes.len());
+        Ok(())
+    }
 }
 
 fn begin(map: &str, seats: &[Computer], seed: u32, options: &[(String, i32)]) -> Result<Match, String> {
@@ -213,6 +270,7 @@ fn play(args: &Args) -> Result<(), String> {
     let minutes = args.number("minutes", 30);
     let every = args.number("every", 5).max(1);
     let check = args.number("check", 1) != 0;
+    let full = args.number("full", 0) != 0;
     let options = options(args.text("options"))?;
     let mut m = begin(map, &seats, args.number("seed", 1), &options)?;
     let players: Vec<u8> = (1..=m.players()).filter(|&p| m.guest_computer(p).is_some()).collect();
@@ -221,11 +279,18 @@ fn play(args: &Args) -> Result<(), String> {
     let mut refusals = Refusals::default();
     let (mut thinking, mut longest, mut playing) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
     let mut csv = String::from("minute,player,land,buildings,military,sites,soldiers,attacks,beaten\n");
+    let mut verify = (args.number("verify", 0) != 0).then(|| Verify { begun: m.clone(), orders: Vec::new(), saved: None });
     println!("minute player   land buildings military sites soldiers attacks beaten");
     let mut end = "time";
     for tick in 0..minutes * FRAMES {
         if check {
             refusals.count(&m, &orders);
+        }
+        if let Some(v) = &mut verify {
+            if tick == minutes * FRAMES / 2 {
+                v.saved = Some((v.orders.len(), m.to_bytes()));
+            }
+            v.orders.push(orders.clone());
         }
         let start = Instant::now();
         m.step(&orders);
@@ -241,7 +306,7 @@ fn play(args: &Args) -> Result<(), String> {
         playing += stepped - start;
         thinking += thought;
         longest = longest.max(thought);
-        let over = players.len() > 1 && players.iter().filter(|&&p| !m.defeated(p)).count() < 2;
+        let over = !full && players.len() > 1 && players.iter().filter(|&&p| !m.defeated(p)).count() < 2;
         if (tick + 1) % (every * FRAMES) == 0 || over {
             for &p in &players {
                 let s = standing(&m, p);
@@ -277,6 +342,8 @@ fn play(args: &Args) -> Result<(), String> {
             let count = |b| (b, state.count_buildings(p - 1, b));
             let all: Vec<_> = BuildingType::ALL.into_iter().map(count).filter(|(_, n)| *n != (0, 0)).collect();
             println!("{p}: {all:?}");
+            let made = |g: wusel_s2::data::Good| (g, state.players[usize::from(p) - 1].statistics.made_of[g]);
+            println!("{p} made {:?}", wusel_s2::data::Good::ALL.into_iter().map(made).filter(|g| g.1 > 0).collect::<Vec<_>>());
         }
     }
     let ticks = m.tick().max(1);
@@ -287,6 +354,9 @@ fn play(args: &Args) -> Result<(), String> {
         longest.as_secs_f64() * 1e3,
         m.state_hash()
     );
+    if let Some(verify) = verify {
+        verify.check(&m)?;
+    }
     // For the tournament.
     let mut line = format!("RESULT {end} {}", ticks / FRAMES);
     for &p in &players {

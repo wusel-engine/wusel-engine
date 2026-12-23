@@ -302,7 +302,11 @@ impl State {
                 {
                     let behavior = options.mines[i];
                     let Some(p) = self.dig_place(building, kind) else { return false };
-                    if behavior == MineBehavior::Default {
+                    let takes = match behavior.takes() {
+                        Some((times, of)) => self.rng.rand(of) < times,
+                        None => behavior == MineBehavior::Default,
+                    };
+                    if takes {
                         self.world.reduce_resource(p);
                     }
                 }

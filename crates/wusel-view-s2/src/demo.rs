@@ -257,6 +257,7 @@ fn town(b: &mut Builder, player: u8) {
             carrying: Some(Good::ALL[(i + 8 * player as usize) % Good::ALL.len()]),
             direction,
             pose: Pose::Walk { cycle: 0.0 },
+            armored: false,
         };
         if i % 8 < 7 {
             for step in 0..4 {
@@ -301,6 +302,7 @@ fn people(b: &mut Builder, x0: i32, y0: i32) {
         carrying: None,
         direction: Direction::ALL[i % 6],
         pose: Pose::Walk { cycle: 0.0 },
+        armored: false,
     };
     for (i, job) in Job::ALL.into_iter().enumerate() {
         for player in 0..4 {

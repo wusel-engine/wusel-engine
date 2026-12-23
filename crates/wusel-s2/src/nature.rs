@@ -36,7 +36,7 @@ pub struct Tree {
     pub size: u8,
     pub state: TreeState,
     pub timer: Option<Timer>,
-    animals: Option<Timer>,
+    pub(crate) animals: Option<Timer>,
 }
 
 const TREE_GROW: u32 = 15;

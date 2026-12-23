@@ -253,6 +253,7 @@ impl Shared {
             minis: &viewer.minis,
             finder: &self.finder,
             client: &self.client,
+            texts: &self.look.texts,
             book: &self.book,
             page: at.page,
             center: at.center,

@@ -36,6 +36,7 @@ use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::ground::Ground as _;
 use wusel_s2::nature::{Crop, FieldState, Trace, TreeState};
 use wusel_s2::object::{Kind, Walk};
+use wusel_s2::pile::{BUILDING_STEPS, PileState};
 use wusel_s2::visibility::{Fog as Knows, Seen};
 use wusel_s2::world::RoadLook;
 use wusel_view_s2::look::*;
@@ -460,6 +461,7 @@ fn fighter(state: &State, f: wusel_s2::appearance::Fighter) -> Fighter {
             FightAct::Hit { by } => Fight::Hit { by },
             FightAct::Die => Fight::Die,
         },
+        armored: f.armored,
     }
 }
 
@@ -467,7 +469,7 @@ fn flag(state: &State, flag: &Flag) -> What {
     let mut goods = [None; 8];
     for (to, &ware) in goods.iter_mut().zip(&flag.wares) {
         if let Some(Kind::Ware(ware)) = state.obj(ware).map(|o| &o.kind) {
-            *to = Some(names::good_shown(ware.good));
+            *to = Some(names::good(ware.good));
         }
     }
     What::Flag { kind: flag_kind(flag.look), goods }
@@ -498,19 +500,13 @@ pub fn standing(
         }),
         Kind::Granite(g) => nature(NatureInfo::Granite { kind: g.kind, size: g.size }),
         Kind::Field(f) => {
-            // Vines have no picture in the original's files.
-            debug_assert!(matches!(f.crop, Crop::Corn | Crop::Grapes));
-            let (kind, size) = (f.kind, f.size);
-            nature(match f.state {
-                FieldState::Withering => {
-                    NatureInfo::GrainWithering { kind, size, progress: now.timer(f.timer) }
-                }
-                FieldState::Growing => {
-                    NatureInfo::Grain { kind, size, growing: Some(now.timer(f.timer)) }
-                }
-                FieldState::Waiting | FieldState::Ripe => {
-                    NatureInfo::Grain { kind, size, growing: None }
-                }
+            let (kind, size, vines) = (f.kind, f.size, f.crop == Crop::Grapes);
+            let growing = (f.state == FieldState::Growing).then(|| now.timer(f.timer));
+            nature(match (f.state == FieldState::Withering).then(|| now.timer(f.timer)) {
+                Some(progress) if vines => NatureInfo::VineWithering { kind, size, progress },
+                Some(progress) => NatureInfo::GrainWithering { kind, size, progress },
+                None if vines => NatureInfo::Vine { kind, size, growing },
+                None => NatureInfo::Grain { kind, size, growing },
             })
         }
         Kind::Decoration(d) => {
@@ -522,16 +518,23 @@ pub fn standing(
             }))
         }
         Kind::Fading(f) => nature(match f.trace {
-            Trace::CutCorn | Trace::CutGrapes => {
+            Trace::CutCorn => {
                 let kind = id_number(id) as usize % 2;
                 NatureInfo::Decoration(MapPicture::Map(CUT_FIELD + kind * 5))
             }
-            Trace::Stump | Trace::Ashes | Trace::Sign => {
-                NatureInfo::Decoration(MapPicture::Map(STUMP))
-            }
+            Trace::CutGrapes => NatureInfo::CutVine { kind: id_number(id) as u8 % 2 },
+            Trace::Ashes => NatureInfo::Ashes,
+            Trace::Stump | Trace::Sign => NatureInfo::Decoration(MapPicture::Map(STUMP)),
         }),
-        // An add-on without a picture in the original's files.
-        Kind::Pile(_) => nature(NatureInfo::Decoration(MapPicture::Map(STUMP))),
+        Kind::Pile(p) => nature(NatureInfo::Pile(match p.state {
+            PileState::Wood => {
+                let built = (p.sub_step.min(BUILDING_STEPS) as u32 * 100 / BUILDING_STEPS as u32) as u8;
+                if p.step == 0 { PileInfo::Wood(built) } else { PileInfo::Cover(built) }
+            }
+            PileState::Smoldering => PileInfo::Smouldering,
+            PileState::RemoveCover => PileInfo::Uncovering(p.step),
+            PileState::Harvest => PileInfo::Harvest(p.step),
+        })),
         Kind::Sign(fading, resource) => nature(NatureInfo::Sign {
             // The view knows the amounts of the map, 0 to 7.
             found: names::resource(resource.kind).map(|kind| (kind, resource.amount.min(7))),
@@ -646,9 +649,10 @@ fn person(state: &State, now: Now, id: ObjId, f: &Figure) -> Option<(SettlerInfo
     let mut info = SettlerInfo {
         person,
         nation: names::nation(nation),
-        carrying: look.carries.map(names::good_shown),
+        carrying: look.carries.map(names::good),
         direction: names::direction(look.dir),
         pose: Pose::Stand,
+        armored: look.armored,
     };
     if let Some(t) = step(now, &f.walk) {
         if f.walk.moving {

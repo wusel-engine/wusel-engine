@@ -20,10 +20,11 @@ use BuildingType as B;
 
 /// Everything it builds around warehouses. The first `GATHERERS` of them also around
 /// military buildings.
-pub const PLANTS: [BuildingType; 24] = [
+pub const PLANTS: [BuildingType; 30] = [
     B::HarborBuilding, B::Shipyard, B::Sawmill, B::Forester, B::Farm, B::Fishery, B::Woodcutter, B::Quarry,
     B::GoldMine, B::IronMine, B::CoalMine, B::GraniteMine, B::Hunter, B::Charburner, B::IronSmelter, B::Mint,
     B::Armory, B::Metalworks, B::Brewery, B::Mill, B::PigFarm, B::Slaughterhouse, B::Bakery, B::DonkeyBreeder,
+    B::Skinner, B::Tannery, B::LeatherWorks, B::Vineyard, B::Winery, B::Temple,
 ];
 const GATHERERS: usize = 14;
 
@@ -208,7 +209,7 @@ impl Mind {
             B::Forester => self.want(B::Woodcutter, target),
             B::Mill => self.want(B::Bakery, target),
             B::PigFarm => self.want(B::Slaughterhouse, target),
-            B::Bakery | B::Slaughterhouse | B::Brewery => self.want(B::Well, target),
+            B::Bakery | B::Slaughterhouse | B::Brewery | B::Vineyard => self.want(B::Well, target),
             _ => {}
         }
         if job.typ.is_mine() && self.has_geologist(v) {

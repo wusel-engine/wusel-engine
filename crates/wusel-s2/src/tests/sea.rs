@@ -501,6 +501,25 @@ fn a_ship_explores_unknown_harbor_places() {
     run_until(&mut state, 405, idles);
 }
 
+/// The option for how many scouts sail along.
+#[test]
+fn an_exploration_with_more_or_fewer_scouts() {
+    for scouts in [1, 2, 5] {
+        let (mut state, harbor) = ship_ready(ring(60, 62, 3), 1, true);
+        state.settings.options.exploration_scouts = scouts;
+        let before = state.players[0].stock.people[Job::Scout];
+        state.add_to_stock(harbor, &[], &[(Job::Scout, 5)]);
+        let there = state.warehouse(harbor).people(Job::Scout);
+        explore(&mut state, harbor, true).unwrap();
+        run_until(&mut state, 380, |s| !idles(s));
+        assert_eq!(state.warehouse(harbor).people(Job::Scout), there - u32::from(scouts));
+        explore(&mut state, harbor, false).unwrap();
+        run_until(&mut state, 180, idles);
+        assert_eq!(state.warehouse(harbor).people(Job::Scout), there);
+        assert_eq!(state.players[0].stock.people[Job::Scout], before + 5);
+    }
+}
+
 #[test]
 fn an_exploration_loses_its_harbor() {
     let (mut state, _) = ship_ready(ring(60, 62, 2), 1, true);

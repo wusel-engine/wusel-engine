@@ -115,6 +115,8 @@ pub struct Place {
     /// A window was opened with the pointer; whoever has a controller goes on
     /// with its buttons.
     focus: bool,
+    /// What could be attacked.
+    pub targets: crate::aid::Targets,
 }
 
 /// What a seat's functions need besides the seat.
@@ -167,6 +169,7 @@ impl Place {
             pages: VecDeque::new(),
             reading: false,
             focus: false,
+            targets: Default::default(),
         }
     }
 
@@ -531,7 +534,8 @@ impl Place {
         };
     }
 
-    fn over_window(&self, a: Around) -> bool {
+    /// Is the pointer over one of the windows?
+    pub fn over_window(&self, a: Around) -> bool {
         let game = a.shared.answers(a.state, self.viewpoint(a.shared));
         let scale = self.ui.scale() as f32;
         let [x, y] = self.local().map(|v| (v / scale) as i32);

@@ -188,12 +188,42 @@ pub fn wanted(mind: &Mind, v: View, w: &mut Wanted) {
             () => 1,
         };
     }
+    want_leather(mind, v, w, &people);
+    want_wine(mind, v, w, &people);
     // Four stones for each, and only when there are plenty. Each one still needs a good place.
     let stones = v.goods(Good::Stones);
     w[B::Catapult] = if military <= 5 || stones < 50 { 0 } else { ((stones - 50) / 4).min(all(B::Catapult) + 4) };
     if v.state().settings.options.max_rank == 0 {
         w[B::GoldMine] = 0;
     }
+}
+
+/// Armour for the soldiers (option `leather`), once there are more pigs than the miners eat. New
+/// here, as is [`want_wine`]: in Return to the Roots computer players do without both.
+fn want_leather(mind: &Mind, v: View, w: &mut Wanted, people: &dyn Fn(Job, Good) -> u32) {
+    let all = |typ| mind.counts.all(typ);
+    let begins = v.state().settings.options.leather && mind.counts.done[B::Slaughterhouse] > 0 && all(B::Farm) > 5;
+    // One lives on the skins of two or three pig farms.
+    let skinners = if begins { 1 + all(B::PigFarm) / 4 } else { 0 };
+    w[B::Skinner] = skinners.min(people(Job::Skinner, Good::Cleaver));
+    w[B::Tannery] = all(B::Skinner).div_ceil(2).min(people(Job::Tanner, Good::Saw));
+    w[B::LeatherWorks] = all(B::Tannery).min(people(Job::LeatherWorker, Good::Tongs));
+    w[B::PigFarm] += all(B::Skinner);
+}
+
+/// Wine for the temple (option `wine`), as long as there are crucibles to spare and food is not
+/// short.
+fn want_wine(mind: &Mind, v: View, w: &mut Wanted, people: &dyn Fn(Job, Good) -> u32) {
+    let all = |typ| mind.counts.all(typ);
+    let fed = mind.counts.done[B::Bakery] + mind.counts.done[B::Slaughterhouse] > 1;
+    let temples = people(Job::TempleServant, Good::Crucible);
+    let begins = v.state().settings.options.wine && fed && all(B::Farm) > 5 && temples > 0;
+    let vineyards = if begins { 2 + all(B::Farm) / 10 } else { 0 };
+    w[B::Vineyard] = vineyards.min(people(Job::Winegrower, Good::Shovel));
+    w[B::Winery] = all(B::Vineyard).div_ceil(3);
+    w[B::Temple] = mind.counts.done[B::Winery].min(temples);
+    w[B::Forester] += all(B::Vineyard) / 2;
+    w[B::Well] += all(B::Vineyard);
 }
 
 impl Mind {

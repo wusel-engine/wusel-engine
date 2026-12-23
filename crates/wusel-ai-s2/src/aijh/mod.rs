@@ -42,6 +42,7 @@
 //! | Fields of two farms that overlap | stay reserved when one of them is torn down |
 //! | Soldiers of inland buildings | their limits are set once, and lifted when the front comes near; there they are set and lifted again all the time |
 //! | Strength of an enemy building | without the cheat it is guessed from the flags on the roof |
+//! | Leather and wine | with these options it makes armor, wine and a temple ([`plan`]); there it builds none of them |
 //! | "No more military sites than buildings plus three" | left out, the condition can never be true |
 //! | What to do when a tree is felled or the border moves | left out, nothing calls it there any more |
 
@@ -69,7 +70,7 @@ use wusel_ai::s2::roads::RoadFinder;
 use wusel_ai::s2::walks::Walks;
 use wusel_ai::s2::worth::Worth;
 use wusel_ai::s2::{Known, View};
-use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, tribes_of};
+use wusel_match::ai::{About, Ai, Brain, Cheat, Seat, Thought, tribes_of};
 use wusel_match::{GameId, Match, Order};
 use wusel_s2::commands::Command;
 use wusel_s2::data::{BUILDINGS, BuildingType};
@@ -500,5 +501,16 @@ impl Brain for Mind {
 
     fn memory(&self) -> Vec<u8> {
         bincode::serialize(&self.to_memory()).unwrap_or_default()
+    }
+
+    fn thoughts(&self) -> Vec<Thought> {
+        let mut all = vec![Thought::Jobs(self.build_jobs.len() as u32)];
+        all.extend(self.build_jobs.iter().next().map(|job| Thought::Next(job.typ, job.target.unwrap_or(job.around))));
+        all.extend(self.must_expand.then_some(Thought::NeedsLand));
+        let kinds = || BuildingType::ALL.into_iter();
+        all.extend(kinds().filter(|&typ| self.no_place[typ] > 0).map(Thought::NoPlace));
+        let missing = kinds().filter(|&typ| self.wanted[typ] > self.counts.all(typ));
+        all.extend(missing.map(|typ| Thought::Wants(typ, self.counts.all(typ), self.wanted[typ])));
+        all
     }
 }

@@ -165,7 +165,7 @@ fn ask_everything(q: &mut Questions) {
                 };
                 for &carrying in loads {
                     for &pose in &poses {
-                        let s = SettlerInfo { person: *person, nation, carrying, direction, pose };
+                        let s = SettlerInfo { person: *person, nation, carrying, direction, pose, armored: false };
                         q.ask(&s, |l, o| l.settler(&s, at, o));
                     }
                 }
@@ -207,7 +207,7 @@ fn ask_everything(q: &mut Questions) {
             }
             for (person, pose) in poses {
                 let direction = Direction::SouthEast;
-                let s = SettlerInfo { person, nation, carrying: None, direction, pose };
+                let s = SettlerInfo { person, nation, carrying: None, direction, pose, armored: false };
                 q.ask(&s, |l, o| l.settler(&s, at, o));
             }
         }
@@ -283,6 +283,7 @@ fn ask_everything(q: &mut Questions) {
     marks.extend(sites.map(MarkInfo::Site));
     marks.extend(sites.map(|s| MarkInfo::Cursor(Some(s))));
     marks.extend((-3..=3).map(MarkInfo::RoadNext));
+    marks.extend([MarkInfo::Range, MarkInfo::Military, MarkInfo::Target, MarkInfo::Armor]);
     for m in marks {
         q.ask(&m, |l, o| l.mark(m, o));
     }

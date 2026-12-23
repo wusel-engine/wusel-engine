@@ -19,7 +19,7 @@ use crate::settings::{MineBehavior, MineFallback, Options, Water};
 use crate::visibility::Fog;
 
 /// A building four nodes to the right of an empty headquarters, without a road.
-fn workshop(typ: BuildingType, options: Options) -> (State, ObjId) {
+pub(super) fn workshop(typ: BuildingType, options: Options) -> (State, ObjId) {
     let (mut state, hq) = one_player(40, 40);
     state.settings.options = options;
     let id = put(&mut state, 0, typ, right(hq, 4));
@@ -31,7 +31,7 @@ fn usual_options(typ: BuildingType) -> (State, ObjId) {
 }
 
 /// The worker is there, as if he had just come through the door.
-fn staff(state: &mut State, building: ObjId) -> ObjId {
+pub(super) fn staff(state: &mut State, building: ObjId) -> ObjId {
     let (p, job) = (state.pos(building), state.building(building).typ.info().job.unwrap());
     state.job_not_wanted(0, building, false);
     let id = state.new_building_worker(job, p, 0, building);
@@ -45,7 +45,7 @@ fn staff(state: &mut State, building: ObjId) -> ObjId {
     id
 }
 
-fn supply(state: &mut State, building: ObjId, good: Good, count: u8) {
+pub(super) fn supply(state: &mut State, building: ObjId, good: Good, count: u8) {
     let i = state.building(building).typ.info().goods.iter().position(|&g| g == good).unwrap();
     state.usual_mut(building).goods[i] += count;
     state.player_mut(0).change_goods(good, i32::from(count));
@@ -54,26 +54,26 @@ fn supply(state: &mut State, building: ObjId, good: Good, count: u8) {
     }
 }
 
-fn supply_all(state: &mut State, building: ObjId, count: u8) {
+pub(super) fn supply_all(state: &mut State, building: ObjId, count: u8) {
     for &good in state.building(building).typ.info().goods {
         supply(state, building, good, count);
     }
 }
 
-fn at_flag(state: &State, building: ObjId) -> Vec<Good> {
+pub(super) fn at_flag(state: &State, building: ObjId) -> Vec<Good> {
     state.flag(state.flag_of(building)).wares.iter().map(|&w| state.ware(w).good).collect()
 }
 
 /// Frames until one more ware lies at the flag, and which it is.
 #[track_caller]
-fn next_ware(state: &mut State, building: ObjId, max: u32) -> (u32, Good) {
+pub(super) fn next_ware(state: &mut State, building: ObjId, max: u32) -> (u32, Good) {
     let before = at_flag(state, building).len();
     let frames = run_until(state, max, |s| at_flag(s, building).len() > before);
     (frames, *at_flag(state, building).last().unwrap())
 }
 
 /// Takes everything away from the flag, so that it does not fill up.
-fn clear_flag(state: &mut State, building: ObjId) {
+pub(super) fn clear_flag(state: &mut State, building: ObjId) {
     let flag = state.flag_of(building);
     for ware in std::mem::take(&mut state.flag_mut(flag).wares) {
         let good = state.ware(ware).good.counted();
@@ -88,13 +88,13 @@ fn state_of(state: &State, worker: ObjId) -> WorkState {
 }
 
 /// All messages so far.
-fn messages(state: &State) -> Vec<Message> {
+pub(super) fn messages(state: &State) -> Vec<Message> {
     let news = state.notes.iter();
     news.filter_map(|n| if let Note::Message { message, .. } = n { Some(message.clone()) } else { None }).collect()
 }
 
 /// How much was carried out of the doors so far.
-fn produced(state: &State, good: Good) -> usize {
+pub(super) fn produced(state: &State, good: Good) -> usize {
     state.notes.iter().filter(|n| matches!(n, Note::Produced { good: g, .. } if g.counted() == good)).count()
 }
 
