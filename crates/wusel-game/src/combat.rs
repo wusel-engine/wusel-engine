@@ -165,7 +165,8 @@ impl Game {
         let u = self.unit(id).unwrap().clone();
         if u.frozen_until > tick {
             self.set_still(id);
-            self.sched.register(id, (u.frozen_until - tick).min(8));
+            // he looks every 8 ticks whether he is free, no sooner
+            self.sched.register(id, 8);
             return;
         }
         if u.frightened_until > tick {
