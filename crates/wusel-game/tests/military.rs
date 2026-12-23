@@ -153,6 +153,25 @@ fn map_towers_are_manned_and_claim_land() {
     assert!(borders > 100);
 }
 
+/// Whose the land is at the start, the map says; its towers only hold it. (They used to
+/// claim everything in reach, also the water and what the map gives to a neighbour.)
+#[test]
+fn towers_of_the_map_hold_what_it_gives_them() {
+    for name in ["Map/Campaign/AO_maya2.map", "Map/Campaign/roman03.map", "Map/Singleplayer/Fortress.map"] {
+        let Some(d) = install::find() else { return };
+        let Ok(map) = MapFile::open(&d.join(name)) else { continue };
+        let stored = wusel_game::world::World::from_map(&map).unwrap().owner;
+        let g = Game::from_map(&map, rules()).unwrap();
+        assert!(g.mil.towers.values().any(|t| t.occupied), "{name}");
+        let moved = (0..stored.len()).filter(|&i| stored[i] != g.world.owner[i]).count();
+        assert_eq!(moved, 0, "{name}");
+        for (&id, _) in g.mil.towers.iter().filter(|(_, t)| t.occupied) {
+            let e = g.entities.get(id).unwrap();
+            assert!(g.land_is_held(e.pos), "{name}: tower at {:?}", e.pos);
+        }
+    }
+}
+
 #[test]
 fn soldiers_fight_until_one_side_is_dead() {
     let Some(mut g) = game(ISSOS) else { return };

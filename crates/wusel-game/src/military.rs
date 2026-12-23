@@ -549,7 +549,7 @@ impl Game {
                 self.ensure_tower(bid);
                 for k in 0..6usize {
                     for _ in 0..b.soldiers[k] {
-                        self.add_soldier_to_start_tower(bid, 29 + k as u16);
+                        self.add_soldier_inside(bid, 29 + k as u16, true);
                     }
                 }
             }
