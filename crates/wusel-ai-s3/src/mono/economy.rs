@@ -65,6 +65,8 @@ const MANY_FARMS: u32 = 4;
 /// Those who make building material: so many, and one more for so many buildings.
 const PRODUCERS: u32 = 3;
 const BUILDINGS_PER_PRODUCER: u32 = 8;
+/// So many trunks wait for another sawmill.
+const MANY_TRUNKS: u32 = 4;
 /// With so much coal or iron ore there are enough mines.
 const ENOUGH_ORE: u32 = 8;
 /// What found no place is tried again after this time.
@@ -134,6 +136,11 @@ fn sites(c: &Census) -> u32 {
     c.buildings.iter().filter(|b| !b.is_finished() && !b.kind.is_military()).count() as u32
 }
 
+/// The trees there are will not last long.
+fn is_bare(s: &Scene) -> bool {
+    s.home.trees.len() < TREES_EACH * s.census.all[Lumberjack] as usize
+}
+
 fn waits_for_worker(b: &Building) -> bool {
     b.is_finished() && b.data().worker.is_some() && b.worker.is_none()
 }
@@ -145,6 +152,12 @@ fn mines(c: &Census) -> u32 {
 /// A farm feeds more than one mine if its corn is not wasted, and each brewery needs one, too.
 pub(super) fn most_farms(c: &Census) -> u32 {
     FIRST_FARMS.max(mines(c)) + c.all[Brewery]
+}
+
+/// What is there in the beginning, and what the first miners bring along, lasts until there are
+/// weapons. Before that, whoever makes food would only take the material from the first smith.
+pub(super) fn needs_food(s: &Scene) -> bool {
+    mines(s.census) > 0 && (s.census.all[Barrack] > 0 || is_hungry(s))
 }
 
 /// Finished ones that nobody mans yet, or sites.
@@ -184,8 +197,7 @@ impl Mind {
         }
         // trees need the longest time of all
         let lumberjacks = c.all[Lumberjack];
-        let is_bare = s.home.trees.len() < TREES_EACH * lumberjacks as usize;
-        if is_bare && c.all[Sawmill] > 0 && c.all[Forester] * LUMBERJACKS_EACH < lumberjacks {
+        if is_bare(s) && c.all[Sawmill] > 0 && c.all[Forester] * LUMBERJACKS_EACH < lumberjacks {
             wishes.push(Forester);
         }
         wishes.extend(houses);
@@ -200,6 +212,7 @@ impl Mind {
         let length = list.len() * self.level().list / 100;
         let (mut missing, busy) = self.growth.wishes(s, &list);
         missing.retain(|kind| match kind {
+            Sawmill if c.all[Sawmill] > 0 && c.offered(Good::Trunk) < MANY_TRUNKS => false,
             Lumberjack | Sawmill | Forester => i64::from(c.offered(Good::Plank)) < PLENTY,
             Stonecutter => i64::from(c.offered(Good::Stone)) < PLENTY,
             Farm => c.all[Farm] < most_farms(c),
@@ -273,8 +286,9 @@ impl Mind {
         let radius = s.v.numbers().house(Lumberjack).radius;
         let has_forester = |p: Pos| c.of(Forester).any(|f| f.work_center.distance(p) <= radius);
         let trees = |b: &Building| s.home.trees.iter().filter(|t| t.distance(b.work_center) <= radius).count();
-        let lumberjacks = c.of(Lumberjack).filter(|b| b.is_finished() && !has_forester(b.work_center));
-        let poor = lumberjacks.map(|b| (trees(b), b.id, b.work_center)).filter(|b| b.0 < FEW_TREES);
+        let lumberjacks = c.of(Lumberjack).filter(|b| !has_forester(b.work_center));
+        let few = if is_bare(s) { usize::MAX } else { FEW_TREES };
+        let poor = lumberjacks.map(|b| (trees(b), b.id, b.work_center)).filter(|b| b.0 < few);
         poor.min().map(|b| b.2)
     }
 
@@ -327,10 +341,10 @@ impl Mind {
             Brewery => c.all[Farm] < MANY_FARMS && (lacks_corn() || is_hungry(s)),
             GoldMine | GemsMine => is_hungry(s),
             // new miners bring a meal along, so one more helps even where others are hungry
-            CoalMine => c.offered(Good::Coal) >= ENOUGH_ORE,
-            IronMine => c.offered(Good::IronOre) >= ENOUGH_ORE,
-            // nobody eats before there are miners
-            Farm | Waterworks | Mill | Baker | PigFarm | Slaughterhouse if mines(c) == 0 => true,
+            CoalMine => c.all[kind] > 0 && c.offered(Good::Coal) >= ENOUGH_ORE,
+            IronMine => c.all[kind] > 0 && c.offered(Good::IronOre) >= ENOUGH_ORE,
+            Sawmill => c.all[kind] > 0 && c.offered(Good::Trunk) < MANY_TRUNKS,
+            Farm | Waterworks | Mill | Baker | PigFarm | Slaughterhouse if !needs_food(s) => true,
             _ => self.growth.is_idle(kind),
         }
     }
@@ -343,7 +357,7 @@ impl Mind {
         let without_trees = c.of(Lumberjack).filter(|b| matches!(r.why_idle(b.id), Some(Idle::NothingFound)));
         let has_trees = 3 * without_trees.count() as u32 <= c.finished[Lumberjack];
         let wood = match () {
-            _ if c.offered(Good::Trunk) > 3 && (c.all[Sawmill] == 0 || self.growth.is_busy(Sawmill)) => Sawmill,
+            _ if c.offered(Good::Trunk) >= MANY_TRUNKS && (c.all[Sawmill] == 0 || self.growth.is_busy(Sawmill)) => Sawmill,
             _ if has_trees => Lumberjack,
             _ => Forester,
         };
@@ -366,7 +380,8 @@ impl Mind {
             return [0; 2];
         }
         let is_basic = matches!(kind, Lumberjack | Sawmill | Toolsmith);
-        let keeps_one = !is_basic || c.all[Stonecutter] == 0;
+        let has_stones = s.home.stones.len() >= FEW_STONES && c.of(Stonecutter).any(|b| b.is_occupied() && !b.cannot_work);
+        let keeps_one = if is_basic { c.all[Stonecutter] == 0 } else { !has_stones };
         let towers = match s.home.stones.len() {
             _ if kind == Tower => 0,
             _ if self.is_out_of_stones(s) => TOWERS_TO_STONES,

@@ -11,7 +11,7 @@
 //! others leave it what it likes best.
 
 use super::Mind;
-use super::economy::most_farms;
+use super::economy::{most_farms, needs_food};
 use crate::jsettlers::Scene;
 use crate::jsettlers::shortage::is_hungry;
 use wusel_s3::building::Building;
@@ -26,8 +26,11 @@ const MINES: [BuildingKind; 4] = [CoalMine, IronMine, GoldMine, GemsMine];
 /// Farms that are built at the same time while miners are hungry, and those the first mines need.
 const FARMS_AT_ONCE: u32 = 2;
 pub(super) const FIRST_FARMS: u32 = 2;
-/// Somebody fishes until there is bread.
-const FISHERS: u32 = 2;
+/// Somebody fishes until there is bread, and as long as somebody is hungry one more for so many
+/// tiles with fish, but not more than the third number.
+const FISHERS: usize = 2;
+const FISH_EACH: usize = 80;
+const MOST_FISHERS: usize = 8;
 /// Shares of a food: for those who like it best, and for others who have nothing better. What
 /// they get lasts them a short time only, so they need more of it.
 const USUAL: u32 = 100;
@@ -71,6 +74,10 @@ impl Mind {
         let is_waiting = |b: &&Building| !b.is_finished() || (b.data().worker.is_some() && b.worker.is_none());
         let coming = |kind| c.of(kind).filter(is_waiting).count() as u32;
         let mut kinds = Vec::new();
+        if !needs_food(s) {
+            return kinds;
+        }
+        let fishers = (s.home.fish.len() / FISH_EACH).clamp(FISHERS, MOST_FISHERS) as u32;
         for mine in [IronMine, CoalMine].into_iter().filter(|&mine| c.all[mine] > 0) {
             let favourite = foods(s, mine).first().copied().filter(|_| has_favourites(s)).unwrap_or(Good::Bread);
             let chain = chain(favourite);
@@ -80,7 +87,10 @@ impl Mind {
                 continue;
             }
             let has_any = chain.iter().all(|&kind| c.finished[kind] > 0);
-            kinds.extend((!has_any && c.all[Fisher] < FISHERS && coming(Fisher) == 0).then_some(Fisher));
+            // sooner there than bread, and cheaper
+            if (!has_any || s.home.fish.len() >= FISH_EACH) && c.all[Fisher] < fishers && coming(Fisher) == 0 {
+                kinds.insert(0, Fisher);
+            }
             // whoever is at work all the time needs help; if nobody is, there is too little corn
             let busy = chain[1..].iter().copied().filter(|&kind| coming(kind) == 0 && self.growth.is_busy(kind));
             kinds.extend(busy);
