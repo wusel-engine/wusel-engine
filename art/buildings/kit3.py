@@ -58,7 +58,7 @@ def paints():
     M.clear()
     add = lambda name, colors, scale, **more: M.__setitem__(name, material(name, colors, scale, **more))
     add("dark", [(8, 5, 3), (16, 10, 6)], (1, 1, 1), bump=0)
-    add("rock", [(38, 38, 27), (76, 76, 58), (116, 116, 94), (176, 176, 150)], (5, 5, 5), detail=8, bump=.12, contrast=(.27, .73))
+    add("rock", [(34, 34, 24), (84, 84, 66), (134, 134, 110), (206, 206, 178)], (5, 5, 5), detail=8, bump=.12, contrast=(.27, .73))
     add("block", [(112, 104, 88), (168, 160, 140), (212, 206, 186)], (.6, .6, .6), detail=5, bump=.35, contrast=(.2, .8))
     add("edge", [(156, 150, 134), (232, 228, 214)], (.5, .5, .5), detail=5, bump=.5)
     add("plank", [(92, 40, 4), (184, 98, 16), (240, 158, 40)], (.7, .7, .06), detail=5, bump=.7)
@@ -68,7 +68,7 @@ def paints():
     add("cut", [(120, 72, 28), (204, 142, 70)], (.6, .6, .6), bump=.2)
     add("rope", [(160, 126, 70), (236, 208, 140)], (.5, .5, .5))
     add("iron", [(70, 78, 96), (150, 162, 184), (214, 222, 236)], (.4, .4, .4), rough=.45, metal=.4)
-    add("bone", [(176, 148, 104), (226, 208, 170), (250, 240, 214)], (.3, .3, .3), bump=.3)
+    add("bone", [(140, 108, 66), (206, 180, 134), (240, 222, 186)], (.3, .3, .3), bump=.3)
     add("earth", [(60, 40, 22), (112, 80, 46), (150, 112, 70)], (.5, .5, .5), detail=6, bump=1)
     return M
 
@@ -96,7 +96,7 @@ def boulder(at, size, mat=None, seed=None):
     r = random.Random(s)
     for _ in range(11):
         n = Vector((r.gauss(0, 1), r.gauss(0, 1), r.gauss(0, 1) * .8 + .2)).normalized()
-        cuts.append((n, .56 + .3 * r.random()))
+        cuts.append((n, .46 + .34 * r.random()))
     out = []
     for p in stage.BALL["v"]:
         q = p * 1.0
@@ -214,14 +214,14 @@ def reeds(a, along, down, count, mats, thick=1.0, over=.07, droop=1.0):
         stick(p, q, thick * (.8 + .4 * rnd.random()), mats[int(rnd.random() * len(mats))], wobble=.05, n=7)
 
 
-def tiled(a, along, down, seed, rows, columns, mat, tall=1.3, fine=(330, 150), round_=.8, bend=None):
+def tiled(a, along, down, seed, rows, columns, mat, tall=1.3, fine=(330, 150), round_=.8, bend=None, shift=.5, vary=.4):
     """A slope of clay tiles; each one has its own colour and lies a little askew."""
     pick = lambda i, j, k: noise.cell((i * 1.7 + seed, j * 2.3 + k * 9.1, seed * .37))
 
     def tile(s, t):
         v = t * rows + .22 * noise.noise((s * 5, seed, t * 3))
         row = math.floor(v)
-        u = s * columns + (row % 2) * .5 + .12 * noise.noise((s * 7, t * 7, seed))
+        u = s * columns + (row % 2) * shift + .12 * noise.noise((s * 7, t * 7, seed))
         return row, math.floor(u), v - row, u - math.floor(u)
 
     def lift(s, t):
@@ -232,7 +232,7 @@ def tiled(a, along, down, seed, rows, columns, mat, tall=1.3, fine=(330, 150), r
         row, column, v, u = tile(s, t)
         edge = min(1, min(u, 1 - u) * 6, v * 3.4 + .1)
         patch = .45 + 1.2 * noise.noise((s * 4, t * 3, seed + 3))
-        return max(0.0, min(1.0, (.24 + .4 * pick(row, column, 2) + .34 * patch) * (.22 + .78 * edge)))
+        return max(0.0, min(1.0, (.44 - vary / 2 + vary * pick(row, column, 2) + .34 * patch) * (.22 + .78 * edge)))
     o = sheet(a, along, down, fine[0], fine[1], lift, mat, tone=tone, smooth=False)
     if STATE["frame"]:
         import bmesh
@@ -387,7 +387,7 @@ def tiled_pavilion(middle, half, z0, z1, flat, rows, pitch, mat, hip, trim=None,
         def tile(u, t):
             v = t * rows + .15 * noise.noise((u * .2, seed + k, t * 3))
             row = math.floor(v)
-            c = u / pitch + (row % 2) * .5
+            c = u / pitch
             return row, math.floor(c), v - row, c - math.floor(c)
         verts, tones, there = [], [], []
         for j in range(nv + 1):
@@ -399,7 +399,7 @@ def tiled_pavilion(middle, half, z0, z1, flat, rows, pitch, mat, hip, trim=None,
                 lift = 1.4 * v + .9 * math.sin(math.pi * c) + .7 * pick(row, column + k * 31, 1)
                 verts.append(m + e * wide + f * s * wide + Vector((0, 0, rise(t, s) + lift)))
                 edge = min(1, min(c, 1 - c) * 5, v * 3 + .1)
-                tones.append(max(0, min(1, (.3 + .42 * pick(row, column + k * 31, 2) + .3 * (.45 + noise.noise((s * 3, t * 3, seed + k)))) * (.2 + .8 * edge))))
+                tones.append(max(0, min(1, (.38 + .24 * pick(row, column + k * 31, 2) + .3 * (.45 + noise.noise((s * 3, t * 3, seed + k)))) * (.2 + .8 * edge))))
                 there.append(noise.cell((column * 1.3 + k, 4.4, row // 2 * 1.7)) < .4)
         faces = [(q, q + 1, q + nu + 2, q + nu + 1) for j in range(nv) for i in range(nu) for q in (j * (nu + 1) + i,) if not STATE["frame"] or there[q]]
         o = stage.mesh("tiles", verts, faces, mat)
@@ -647,24 +647,24 @@ def rim(poly, x, y):
 
 
 def tiger(a, b):
-    k = math.sin(b * 1.45 + 2.4 * noise.noise((a * .4, b * .4, 1)) + abs(a) * .5)
+    k = math.sin(b * 1.2 + 2.0 * noise.noise((a * .4, b * .4, 1)) + abs(a) * .5)
     edge = abs(a) / 6
-    if k > .5 and abs(a) > .3 + .6 * noise.noise((b, 3, 1)):
-        return (26, 12, 6)
-    return (240, 122 + 50 * min(edge, 1), 10 + 60 * max(0, edge - .8))
+    if k > .84 - .03 * abs(a) and abs(a) > 2.2 + 1.4 * noise.noise((b, 3, 1)):
+        return (74, 26, 4)
+    return (236, 112 + 44 * min(edge, 1), 10 + 60 * max(0, edge - .8))
 
 
 def leopard(a, b):
     """Dark rosettes in crooked rows on orange."""
-    k = 3.3
+    k = 4.1
     for i in range(-1, 2):
         for j in range(-1, 2):
             u, v = math.floor(a / k) + i, math.floor(b / k) + j
             h = noise.cell_vector((u * 1.37, v * 2.11, 5.0))
             x, y = (u + .5 + (h.x - .5) * .5 + (v % 2) * .5) * k, (v + .5 + (h.y - .5) * .5) * k
             if (a - x) ** 2 + (b - y) ** 2 < (.8 + .5 * h.z) ** 2:
-                return (40, 16, 4)
-    return (240, 146, 22) if abs(a) < 6 else (246, 178, 66)
+                return (66, 30, 8)
+    return (222, 140, 44) if abs(a) < 6 else (236, 180, 96)
 
 
 def brown_hide(a, b):
@@ -680,7 +680,7 @@ def horns(at, size, mat, side=(0, 1, 0), look=(-1, 0, 0), shape=None):
     P = lambda u, w, k=0: o + (a * u + Vector((0, 0, w)) + c * k) * size
     main = shape or [(1, 0), (3.4, 2), (4.6, 6), (4.0, 10.5), (2.8, 14)]
     for m in (-1, 1):
-        curve([P(m * u, w) for u, w in main], 1.25 * size, mat, 8, .04, .4 * size)
+        curve([P(m * u, w) for u, w in main], 1.7 * size, mat, 8, .06, .6 * size)
     stone(P(0, -1.2, .6), tuple(abs(a[i]) * 2.0 * size + abs(c[i]) * 1.6 * size + (2.6 * size if i == 2 else 0) for i in range(3)), mat, seed=3)
     stone(P(0, -4.4, 1.6), tuple(abs(a[i]) * 1.1 * size + abs(c[i]) * 1.5 * size + (2.4 * size if i == 2 else 0) for i in range(3)), mat, seed=4)
     for m in (-1, 1):
@@ -788,10 +788,12 @@ def shaft(x0, y0, x1, y1, z0, z1, inset=0.0):
     return side(d, a, A, D), side(a, b, B_, A), side(b, c, C, B_), side(c, d, D, C)
 
 
-def finish(out, name, times, samples, size=None, corner=None, sun=3.6, sky=.17):
+def finish(out, name, times, samples, unit=1.0, size=None, corner=None, sun=3.6, sky=.17):
+    """Renders; `unit`: pixels of the small picture for one length of the model."""
     size, corner = size or SIZE, corner or CORNER
-    axes = camera(42, 45 + float(os.environ.get("TURN", 0)), size, corner)
+    axes = camera(42, 45 + float(os.environ.get("TURN", 0)), [v / unit for v in size], [v / unit for v in corner])
     light(TRAVEL, sun, sky=(1, .9, .7), sky_strength=sky)
     os.makedirs(out, exist_ok=True)
-    shadow(f"{out}/{name}-shadow.npy", size, corner, axes, TRAVEL)
+    shadow(f"{out}/{name}-shadow.npy", size, [v / unit for v in corner], axes, TRAVEL)
+    np.save(f"{out}/{name}-shadow.npy", np.load(f"{out}/{name}-shadow.npy") * unit)
     render(f"{out}/{name}-x{times}.png", size, times, samples)
