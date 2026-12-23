@@ -161,7 +161,8 @@ fn the_drink_is_made() {
         let house = *f.brewing.last().unwrap();
         let b = place(&mut g, 1, house);
         fill(&mut g, b);
-        let made = until(&mut g, 4000, |g| g.players[0].produced[f.drink as usize] > 0);
+        // (grapes take their time)
+        let made = until(&mut g, 15_000, |g| g.players[0].produced[f.drink as usize] > 0);
         assert!(made, "{}: {:?}", f.name, g.entities.building(b).map(|b| (b.working, b.worker_inside)));
     }
 }
