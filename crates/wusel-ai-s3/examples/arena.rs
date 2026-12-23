@@ -28,7 +28,7 @@ use wusel_s3::kinds::{Good, MovableKind};
 
 /// Ticks of a minute.
 const MINUTE: u32 = 20 * 60;
-const PEOPLES: [&str; 4] = ["roman", "egypt", "asian", "amazon"];
+const PEOPLES: [&str; 8] = ["roman", "egypt", "asian", "amazon", "viking", "mayan", "trojan", "roman4"];
 
 type Switch = fn(&mut Fixes);
 const SWITCHES: [(&str, Switch); 9] = [
@@ -118,7 +118,7 @@ fn print_standing(m: &Match, minute: u32) {
             made(&[Good::Fish, Good::Bread, Good::Meat]),
             made(&[Good::Coal]),
             made(&[Good::Iron]),
-            made(&Good::WEAPONS),
+            made(&state.players[usize::from(me)].people.weapons()),
             stats.soldiers,
             stats.kills,
             state.players[usize::from(me)].mana.made,

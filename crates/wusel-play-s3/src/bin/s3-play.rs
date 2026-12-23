@@ -112,6 +112,10 @@ fn people(name: &str) -> Result<People> {
         "egyptian" => People::Egyptian,
         "asian" => People::Asian,
         "amazon" => People::Amazon,
+        "viking" => People::Viking,
+        "mayan" => People::Mayan,
+        "trojan" => People::Trojan,
+        "roman4" => People::RomanFour,
         other => bail!("no such people: {other}"),
     })
 }
@@ -228,7 +232,7 @@ fn resolve(folder: &Path, name: &str) -> PathBuf {
 fn world(a: &Args) -> Result<State> {
     let rules = Rules { fog: a.fog, ..Rules::default() };
     if let Some(size) = a.map.strip_prefix("meadow:") {
-        let all = [People::Roman, People::Egyptian, People::Asian, People::Amazon];
+        let all = People::NATIVE;
         let all = if a.people.is_empty() { &all[..] } else { &a.people };
         // Somebody to look at, for each seat, and an enemy.
         let count = a.players.unwrap_or(a.people.len().max(a.seats).max(2));

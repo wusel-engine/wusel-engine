@@ -67,15 +67,17 @@ pub struct Model {
 }
 
 impl Model {
+    /// `home`: the tribe's own ground plan, land pixels per picture pixel.
     pub fn new(
         source: &Source,
         tribe: Tribe,
         kind: Building,
         own: Option<Own>,
         people: People,
+        home: Option<f32>,
     ) -> Option<Self> {
         let Found { name, tribe: builder, wanted, .. } = table::building(kind, own, tribe);
-        if let Some(drawing) = drawings::find(wanted, tribe) {
+        if let Some(drawing) = drawings::find(wanted, tribe).filter(|_| home.is_none()) {
             return Self::drawn(source, drawing, kind, own, people);
         }
         let files = &source.files;
@@ -88,10 +90,14 @@ impl Model {
         let body = picture::body(&image)?.map(|v| v as f32);
         let info = files.data.buildings[builder as usize].get(&(id as i32))?;
         let what = BuildingInfo { own, ..BuildingInfo::new(kind, people) };
-        let site = site(&*source.original, &what)?;
-        let door = cell(info.door.0 as f32, info.door.1 as f32);
-        let ways = (source.ways)(kind, people);
-        let place = fit(site, body, ways.map(|w| (w.door, door)));
+        let ways = (source.ways)(kind, people).filter(|_| home.is_none());
+        let place = match home {
+            Some(scale) => Place { scale, origin: [0.0; 2] },
+            None => {
+                let door = cell(info.door.0 as f32, info.door.1 as f32);
+                fit(site(&*source.original, &what)?, body, ways.map(|w| (w.door, door)))
+            }
+        };
         let mut overlays: Vec<Overlayer> = info
             .patches
             .iter()
