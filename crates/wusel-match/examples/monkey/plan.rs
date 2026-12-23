@@ -153,13 +153,14 @@ pub fn plan(rng: &mut Rng, wanted: Option<&str>, net: bool, folder: &Path) -> Re
         "s1" => GameId::S1,
         "s2" => GameId::S2,
         "s3" => GameId::S3,
+        "mixed" if rng.percent(25) && files::folder(GameId::S3).is_some() => GameId::S3,
         "s4" | "mixed" => GameId::S4,
         "wl" => GameId::Wl,
         _ => return Err(format!("no game {kind}")),
     };
     let mut book = Rulebook::default();
-    if game == GameId::S4 {
-        let folder = files::folder(game).ok_or("no Settlers IV")?;
+    if game == GameId::S4 || kind == "mixed" {
+        let folder = files::folder(GameId::S4).ok_or("no Settlers IV")?;
         let rules = wusel_game::rules::Rules::load(&folder, rng.percent(50)).map_err(|e| e.to_string())?;
         book = std::sync::Arc::new(rules).into();
     }
@@ -197,7 +198,7 @@ pub fn plan(rng: &mut Rng, wanted: Option<&str>, net: bool, folder: &Path) -> Re
                 continue;
             }
             if kind == "mixed" && rng.percent(60) {
-                let all: Vec<_> = s.all_tribes(player).into_iter().filter(|t| t.game == GameId::S2).collect();
+                let all: Vec<_> = s.all_tribes(player).into_iter().filter(|t| t.game != game).collect();
                 if let Some(p) = s.place_mut(player).filter(|p| !p.fixed) {
                     p.tribe = rng.pick(&all).copied();
                 }
@@ -236,7 +237,7 @@ pub fn plan(rng: &mut Rng, wanted: Option<&str>, net: bool, folder: &Path) -> Re
         if rng.percent(25) {
             let games: &[GameId] = match kind {
                 "s1" => &[GameId::S1, GameId::S2],
-                "mixed" => &[GameId::S2, GameId::S4],
+                "mixed" => &[GameId::S2, GameId::S3, GameId::S4],
                 _ => &[game],
             };
             let all: Vec<(GameId, Changes)> = games.iter().map(|&g| (g, changes(rng, g, &book))).collect();
