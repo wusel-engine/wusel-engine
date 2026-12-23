@@ -14,6 +14,7 @@ use std::sync::Arc;
 use wusel_formats::cfg::{Config, Value};
 use wusel_formats::defines::{self, BUILDING_TYPES, SETTLER_TYPES, VEHICLE_TYPES};
 use wusel_formats::gamedata::{BuildingInfo, SettlerInfo, SoldierSpot, VehicleInfo};
+use wusel_formats::own;
 use wusel_stats::{Changes, Stat, Subject, Unit};
 
 /// Settler types, the ones the engine adds included.
@@ -510,8 +511,12 @@ fn set(c: &mut Config, section: &str, key: &str, value: Value) {
     c.sections.entry(section.to_owned()).or_default().insert(key.to_owned(), value);
 }
 
-fn name_of(table: &'static [(i32, &'static str)], id: u16) -> &'static str {
-    defines::name(table, id as i32).unwrap_or("")
+fn building_name(id: u16) -> &'static str {
+    own::name(BUILDING_TYPES, own::BUILDING_TYPES, id as i32).unwrap_or("")
+}
+
+fn settler_name(id: u16) -> &'static str {
+    own::name(SETTLER_TYPES, own::SETTLER_TYPES, id as i32).unwrap_or("")
 }
 
 /// Every number with its original value.
@@ -590,7 +595,7 @@ fn walk(r: &mut Rules, ask: &mut Ask) {
 type Edit = fn(&mut BuildingInfo, i32);
 
 fn buildings(w: &mut Walk, r: &mut Rules, id: u16, word: &str) {
-    let of = name_of(BUILDING_TYPES, id);
+    let of = building_name(id);
     let all = Whose { subject: Subject::Building, word, of, tribe: None };
     // ports and shipyards have one type for every direction to the sea
     let types: Vec<i32> = (1..BUILDINGS as u16).filter(|&t| building::canonical(t) == id).map(i32::from).collect();
@@ -701,7 +706,7 @@ fn places(spots: &mut Vec<SoldierSpot>, top: bool, n: i32) {
 type Person = fn(&mut SettlerInfo, i32);
 
 fn soldier(w: &mut Walk, r: &mut Rules, id: u16, word: &str, tribes: &[u8]) {
-    let all = Whose { subject: Subject::Unit, word, of: name_of(SETTLER_TYPES, id), tribe: None };
+    let all = Whose { subject: Subject::Unit, word, of: settler_name(id), tribe: None };
     let class = crate::military::class_of(id);
     use crate::military::Class;
     for &tribe in tribes {
@@ -766,7 +771,7 @@ fn soldier(w: &mut Walk, r: &mut Rules, id: u16, word: &str, tribes: &[u8]) {
 }
 
 fn civilians(w: &mut Walk, r: &mut Rules) {
-    let whose = |id: u16, word: &'static str| Whose { subject: Subject::Unit, word, of: name_of(SETTLER_TYPES, id), tribe: None };
+    let whose = |id: u16, word: &'static str| Whose { subject: Subject::Unit, word, of: settler_name(id), tribe: None };
     let n = &mut r.numbers;
     // carriers and donkeys
     let carrier = whose(1, "carrier");
@@ -814,7 +819,7 @@ fn civilians(w: &mut Walk, r: &mut Rules) {
 type Wheels = fn(&mut VehicleInfo, i32);
 
 fn vehicle(w: &mut Walk, r: &mut Rules, id: u8, word: &str) {
-    let all = Whose { subject: Subject::Unit, word, of: name_of(VEHICLE_TYPES, id as u16), tribe: None };
+    let all = Whose { subject: Subject::Unit, word, of: defines::name(VEHICLE_TYPES, id as i32).unwrap_or(""), tribe: None };
     let armed = crate::vehicle::is_armed(id);
     for tribe in civil() {
         let Some(info) = r.data.vehicles[tribe as usize].get_mut(&(id as i32)) else { continue };
@@ -870,7 +875,7 @@ fn dark_tribe(w: &mut Walk, r: &mut Rules) {
     let whose = |id: u16, word: &'static str| Whose {
         subject: Subject::Unit,
         word,
-        of: name_of(SETTLER_TYPES, id),
+        of: settler_name(id),
         tribe: Some(DARK as u8),
     };
     let (c, points) = (&mut r.config, Unit::Points);

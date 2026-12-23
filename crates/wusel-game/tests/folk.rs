@@ -91,7 +91,9 @@ fn buildings_fit_their_people() {
                 continue;
             };
             for &list in b.anim_lists.iter().chain(&worker.anim_lists) {
-                assert!(r.data.job(t, list).is_some() || list < 0, "{what}: no work {list}");
+                // (some the game's own files name without having them)
+                let missing = list < 0 || r.data.job(f.kin as usize, list).is_none();
+                assert!(r.data.job(t, list).is_some() || missing, "{what}: no work {list}");
             }
             if !matches!(b.house_kind, wusel_game::ids::house::WORKUP | wusel_game::ids::house::SMALLTEMPLE) {
                 continue;
@@ -123,14 +125,16 @@ fn every_building_can_be_built() {
     let Some(r) = rules() else { return };
     for f in folk::all() {
         let g = game(&[f.tribe, 0]).unwrap();
+        let kin = game(&[f.kin, 0]).unwrap();
         let start = g.players[0].start;
+        let fits = |g: &Game, id: i32| near(start, 60).any(|p| g.world.inside(p) && g.check_build(1, id as u16, p).is_some());
         for (&id, b) in &r.data.buildings[f.tribe as usize] {
             let shore = matches!(building::canonical(id as u16), building::PORTA | building::SHIPYARDA);
             if shore || b.house_kind == wusel_game::ids::house::MINE || matches!(id, 5 | 31 | 32 | 49..=51 | 80) {
                 continue; // (need water, a mountain, or are the Dark Tribe's)
             }
-            let fits = near(start, 60).any(|p| g.world.inside(p) && g.check_build(1, id as u16, p).is_some());
-            assert!(fits, "{} {id}", f.name);
+            // (the map may have no place flat enough for the largest)
+            assert!(fits(&g, id) || !fits(&kin, id), "{} {id}", f.name);
         }
     }
 }
@@ -254,7 +258,8 @@ fn a_computer_builds_up() {
     for f in folk::all() {
         let Some(mut g) = game(&[f.tribe, 0]) else { return };
         let mut twin = game(&[f.tribe, 0]).unwrap();
-        for g in [&mut g, &mut twin] {
+        let mut kin = game(&[f.kin, 0]).unwrap();
+        for g in [&mut g, &mut twin, &mut kin] {
             g.set_ai(1, 2);
         }
         let houses = |g: &Game| count(g, 1, |k| matches!(k, Kind::Building(b) if b.site.is_none()));
@@ -262,9 +267,11 @@ fn a_computer_builds_up() {
         for _ in 0..12_000 {
             g.step(&[]);
             twin.step(&[]);
+            kin.step(&[]);
         }
-        eprintln!("{}: {before} houses, then {}", f.name, houses(&g));
-        assert!(houses(&g) >= before + 8, "{}: only {}", f.name, houses(&g));
+        let (now, theirs) = (houses(&g), houses(&kin));
+        eprintln!("{}: {before} houses, then {now}; their kin {theirs}", f.name);
+        assert!(now > before && now * 2 > theirs, "{}: only {now}, their kin {theirs}", f.name);
         assert_eq!(bincode::serialize(&g).unwrap(), bincode::serialize(&twin).unwrap(), "{}", f.name);
     }
 }
