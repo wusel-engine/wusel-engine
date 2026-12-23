@@ -78,6 +78,7 @@ fn shared_or_personal() {
         "big_selection",
         "make_way",
         "sturdy_computers",
+        "archers_retreat",
         "first_fog", "open_map",
         "peaceful",
         "no_defeat",

@@ -59,4 +59,4 @@ pub const MAX_PLAYERS: usize = 20;
 /// serialized type (`tests/save_format.rs` fails until you do). A savegame
 /// of any released version must load in every later one.
 /// 0 = written without a version (up to 0.2.22), 2 = from 0.2.17.
-pub const SAVE_FORMAT: u32 = 5;
+pub const SAVE_FORMAT: u32 = 6;

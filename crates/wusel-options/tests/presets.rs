@@ -305,7 +305,8 @@ fn fits_into_a_message() {
     p.set_numbers(Game::S4, Changes(names.collect()));
     let numbers = sizes(&p);
     println!("characters: {plain} as Recommended, {options} with 30 options changed, {numbers} with 60 numbers too");
-    assert!(plain < 1300 && options < 1500 && numbers < 2000, "{plain} {options} {numbers}");
+    // the message's limit is 2000 characters; every option takes about 20 of them
+    assert!(plain < 1400 && options < 1500 && numbers < 2000, "{plain} {options} {numbers}");
     let (q, report) = from_text(&p.to_text("0.3.700")).unwrap();
     assert!(q.differences(&p).is_empty() && report.unknown.is_empty());
 }

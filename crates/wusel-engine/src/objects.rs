@@ -139,6 +139,7 @@ fn is_plant(obj: u16) -> bool {
     wusel_game::crops::is_crop(obj)
         || wusel_game::crops::is_mushroom(obj)
         || obj == wusel_game::ids::object::HIVE
+        || obj == wusel_game::ids::object::SHADOW_HERB
 }
 
 /// The job of a crop, mushroom or hive at its stage: 0..2 growing, 3
@@ -153,6 +154,13 @@ fn plant_job(obj: u16, stage: u8) -> Option<usize> {
     let job = |suffix: &str| {
         defines::value(MAP_OBJECT_ANIMATION_JOBS, &format!("{name}_{suffix}")).map(|j| j as usize)
     };
+    if obj == wusel_game::ids::object::SHADOW_HERB {
+        return job(match stage {
+            0 => "GROW",
+            1 | 2 => "GROWNUP",
+            _ => "ROT",
+        });
+    }
     if obj == wusel_game::ids::object::HIVE {
         return job(if (1..3).contains(&stage) { "GROW" } else { "FULL" });
     }
@@ -182,11 +190,11 @@ pub struct PlacedSprite {
     pub order: (u32, u32),
 }
 
-/// Felled trees seen by the renderer: cell → tick their falling animation
-/// started. The fall plays once (it loops nowhere in the game); entries of
-/// trees that moved on are dropped.
+/// What plays once and then stays as it is: felled trees and the shadow herbs of dark
+/// gardeners, as (cell, stage) → tick when the renderer saw it first. Entries of what moved on
+/// are dropped.
 #[derive(Default)]
-pub struct TreeFalls(HashMap<usize, u32>);
+pub struct TreeFalls(HashMap<(usize, u8), u32>);
 
 /// Tree stage that plays the falling animation, and the first stage of the
 /// stump's disappearing (one frame per stage from there on).
@@ -214,9 +222,9 @@ pub fn deco_sprites(
         return;
     };
     let (w, h) = (world.w, world.h);
-    falls.0.retain(|&i, t0| {
+    falls.0.retain(|&(i, stage), t0| {
         i < world.deco_stage.len()
-            && world.deco_stage[i] == STAGE_FALLING
+            && world.deco_stage[i] == stage
             && anim_tick.wrapping_sub(*t0) < 10_000
     });
     for y in rows.0.max(0)..rows.1.min(h) {
@@ -238,10 +246,13 @@ pub fn deco_sprites(
                 job = job.saturating_sub(3) + stage.min(STAGE_DISAPPEAR) as usize;
             }
             let frames = gfx.frame_count(job, 0).max(1);
-            let frame = if tree && stage == STAGE_FALLING {
+            let herb = obj == wusel_game::ids::object::SHADOW_HERB;
+            let frame = if tree && stage == STAGE_FALLING || herb && stage != 2 {
                 // falls once and stays down
-                let t0 = *falls.0.entry(i).or_insert(anim_tick);
+                let t0 = *falls.0.entry((i, stage)).or_insert(anim_tick);
                 (anim_tick.wrapping_sub(t0) as usize).min(frames - 1)
+            } else if herb {
+                frames - 1
             } else if tree && stage >= STAGE_DISAPPEAR {
                 // the stump fades one frame per stage
                 ((stage - STAGE_DISAPPEAR) as usize).min(frames - 1)

@@ -159,6 +159,33 @@ fn dark_placement_and_temple_production() {
     assert_eq!(g.dark_player_ref(2).unwrap().orders[2], 0);
 }
 
+/// The farm takes the ripe mushrooms itself; with a full sphere its farmer goes to the temple, is
+/// gone, and a new one comes.
+#[test]
+fn farms_grow_spheres() {
+    let Some(mut g) = game("Map/Campaign/dark05.map") else { return };
+    let mana = g.players[2].mana_total;
+    let farms: Vec<_> = {
+        let ours = g.entities.iter().filter(|e| e.owner == 3 && g.entities.building(e.id).is_some_and(|b| b.btype == bt::MUSHROOM_FARM));
+        ours.map(|e| e.id).collect()
+    };
+    assert!(farms.len() >= 4);
+    run(&mut g, 100);
+    let worker = |g: &Game, f| g.entities.building(f).unwrap().worker;
+    let first: Vec<_> = farms.iter().map(|&f| worker(&g, f)).collect();
+    assert!(first.iter().all(|&w| w != 0), "every farm gets a farmer at once: {first:?}");
+    assert_eq!(g.players[2].mana_total, mana, "and he costs nothing");
+    let mut spheres = std::collections::BTreeSet::new();
+    for _ in 0..8000 {
+        g.step(&[]);
+        spheres.extend(g.dark.farms.values().map(|f| f.sphere));
+    }
+    assert_eq!(spheres.into_iter().collect::<Vec<_>>(), (0..=dark::SPHERE).collect::<Vec<_>>());
+    assert!(g.dark_player_ref(3).unwrap().mana_spheres >= 1);
+    let changed = farms.iter().zip(&first).filter(|(f, w)| worker(&g, **f) != **w).count();
+    assert!(changed >= 1, "nobody left with his sphere");
+}
+
 #[test]
 fn gardeners_green_dark_land_and_farms_collapse() {
     let Some(mut g) = game("Map/Campaign/dark03.map") else {

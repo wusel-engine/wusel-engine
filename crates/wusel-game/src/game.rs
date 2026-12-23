@@ -293,6 +293,9 @@ pub struct Game {
     /// Derived pathfinding data; rebuilt after loading.
     #[serde(skip)]
     pub tiling: Option<Tiling>,
+    /// From a savegame before format 6: `rebuild_derived` puts the ground around objects right.
+    #[serde(skip)]
+    pub(crate) old_ground: bool,
     #[serde(skip)]
     pub rules: Option<Arc<Rules>>,
     /// Map script state: Lua, events, lost/won flags.
@@ -357,6 +360,9 @@ pub struct Tweaks {
     /// Computer players that are stuck do something about it (`PlayerAi::sturdy`). (The
     /// original's then stand still for the rest of the match.)
     pub sturdy_computers: bool,
+    /// Archers and other shooters run away from an enemy who came too close. (The original's
+    /// always run to the left, wherever he stands.)
+    pub archers_retreat: bool,
 }
 
 /// Units one order reaches (original, `Tweaks::big_selection`).
@@ -472,6 +478,7 @@ impl Game {
             cursor: 0,
             requests: vec![Vec::new(); good::COUNT],
             tiling: None,
+            old_ground: false,
             rules: Some(rules),
             script: crate::script::ScriptState::new(setup),
             mil: Default::default(),
@@ -612,6 +619,9 @@ impl Game {
 
     pub fn rebuild_derived(&mut self, rules: Arc<Rules>) {
         self.rules = Some(rules);
+        if std::mem::take(&mut self.old_ground) {
+            self.repair_objects();
+        }
         self.rebuild_tiling();
         self.rebuild_animal_index();
     }

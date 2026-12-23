@@ -302,9 +302,6 @@ pub struct Unit {
     pub target_uid: u32,
     pub chasing: bool,
     pub next_full: u32,
-    /// Was the evasion goal of ranged units; they flee as they chase now
-    /// (kept for the savegames' layout, always `None`).
-    pub evade: Option<Pos>,
     /// Attack in progress: hit resolves at `attack_until`.
     pub attack_until: u32,
     pub attack_target: Id,
@@ -340,7 +337,6 @@ impl Unit {
             target_uid: 0,
             chasing: false,
             next_full: 0,
-            evade: None,
             attack_until: 0,
             attack_target: 0,
             attack_uid: 0,

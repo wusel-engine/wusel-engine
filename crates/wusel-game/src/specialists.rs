@@ -11,12 +11,14 @@
 use crate::entity::{Activity, Id, Kind};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos, Spiral, direction_of};
-use crate::military::{DARK_TRIBE, MilEvent, bt};
+use crate::military::{DARK_TRIBE, bt};
 use crate::walk::wflag;
 use crate::world::{flag, ground};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Ticks between two looks of a saboteur.
+const LOOK: u32 = 30;
 pub const SABOTEUR: u16 = 46;
 pub const PIONEER: u16 = 47;
 pub const THIEF: u16 = 48;
@@ -85,6 +87,8 @@ pub struct Spec {
     pub obj: Id,
     pub obj_uid: u32,
     pub until: u32,
+    /// Saboteur: when he looks about again.
+    pub look: u32,
     /// Work cycles done for this order.
     pub done: u16,
 }
@@ -177,6 +181,7 @@ impl Game {
                     obj: 0,
                     obj_uid: 0,
                     until: 0,
+                    look: 0,
                     done: 0,
                 },
             );
@@ -845,142 +850,159 @@ impl Game {
 
     // ------------------------------------------------------- saboteur
 
-    /// Saboteur.
-    fn update_saboteur(&mut self, id: Id, sp: Spec) {
-        let tick = self.tick;
-        let pause = self.numbers().saboteur_ticks as u32;
-        match sp.phase {
-            Phase::GoOrder => {
-                if self.walk_to_order(id, &sp, "") {
-                    self.set_phase(id, Phase::Decide, 0);
-                    self.sched.register(id, 1);
-                }
-            }
-            Phase::Decide => match self.saboteur_target(id) {
-                Some((b, spot)) => {
-                    let uid = self.entities.get(b).unwrap().uid;
-                    if let Some(s) = self.specialists.units.get_mut(&id) {
-                        s.obj = b;
-                        s.obj_uid = uid;
-                        s.cell = Some(spot);
-                    }
-                    self.set_phase(id, Phase::GoWork, 0);
-                    self.sched.register(id, 1);
-                }
-                None => {
-                    self.entities.settler_mut(id).unwrap().anim = 0;
-                    self.set_phase(id, Phase::Decide, tick + pause);
-                    self.sched.register(id, pause);
-                }
+    /// An idle saboteur looks about by himself (every 30 ticks); true if he found something.
+    pub(crate) fn idle_saboteur(&mut self, id: Id) -> bool {
+        self.sched.register(id, LOOK);
+        let Some((b, spot)) = self.saboteur_target(id) else {
+            return false;
+        };
+        let uid = self.entities.get(id).map_or(0, |e| e.uid);
+        self.specialists.units.insert(
+            id,
+            Spec {
+                uid,
+                order: Pos::default(),
+                home: None,
+                phase: Phase::GoWork,
+                cell: Some(spot),
+                obj: b,
+                obj_uid: self.entities.get(b).map_or(0, |e| e.uid),
+                until: 0,
+                look: 0,
+                done: 0,
             },
-            Phase::GoWork => {
-                let Some(spot) = sp.cell else {
-                    self.set_phase(id, Phase::Decide, 0);
-                    self.sched.register(id, 1);
-                    return;
-                };
-                let alive = self
-                    .entities
-                    .get(sp.obj)
-                    .is_some_and(|e| e.alive && e.uid == sp.obj_uid);
-                if !alive {
-                    self.set_phase(id, Phase::Decide, 0);
-                    self.sched.register(id, 1);
-                    return;
-                }
-                if let Some(ok) = self.spec_walk(id, spot, wflag::CLOSE_ENOUGH, "") {
-                    self.entities.settler_mut(id).unwrap().walker.stop();
-                    let pos = self.entities.get(id).unwrap().pos;
-                    if ok && pos == spot {
-                        // attacking exposes a disguised saboteur
-                        self.specialists.disguised.remove(&id);
-                        let at = self.entities.get(sp.obj).unwrap().pos;
-                        let t = self.spec_anim(id, "SA_WORK_PICKAXE", 0, Some(at));
-                        self.set_phase(id, Phase::Work { step: 0 }, tick + t);
-                        self.sched.register(id, t);
-                    } else {
-                        self.set_phase(id, Phase::Decide, tick + pause);
-                        self.sched.register(id, pause);
-                    }
-                }
-            }
-            Phase::Work { .. } => {
-                self.sabotage(id, sp.obj, sp.obj_uid);
-                self.entities.settler_mut(id).unwrap().anim = 0;
-                if let Some(s) = self.specialists.units.get_mut(&id) {
-                    s.done = s.done.saturating_add(1);
-                }
-                let next = sp.until.max(tick) + pause;
-                self.set_phase(id, Phase::Decide, next);
-                self.sched.register(id, next - tick);
-            }
-            _ => self.spec_finish(id),
-        }
+        );
+        self.entities.settler_mut(id).unwrap().activity = Activity::Specialist;
+        self.sched.register(id, 1);
+        true
     }
 
-    /// Nearest non-Dark enemy building within 21 cells and its preferred
-    /// builder spot (nearest; +8 if occupied, +2 per occupied neighbour).
+    /// Saboteur: on his way and wherever he stands he looks for enemy buildings, breaks them down
+    /// one after the other and goes on to where he was sent.
+    fn update_saboteur(&mut self, id: Id, mut sp: Spec) {
+        let tick = self.tick;
+        if let Phase::Work { .. } = sp.phase {
+            self.sabotage(id, sp.obj, sp.obj_uid);
+            self.entities.settler_mut(id).unwrap().anim = 0;
+            sp.done = sp.done.saturating_add(1);
+            let pause = self.numbers().saboteur_ticks as u32;
+            (sp.phase, sp.look) = (Phase::GoWork, tick + pause);
+            sp.until = sp.look;
+            self.specialists.units.insert(id, sp);
+            self.sched.register(id, pause.max(1));
+            if pause > 0 {
+                return;
+            }
+            sp = self.specialists.units[&id].clone();
+        }
+        let pos = self.entities.get(id).map_or(sp.order, |e| e.pos);
+        if tick >= sp.look {
+            sp.look = tick + LOOK;
+            match self.saboteur_target(id) {
+                Some((b, spot)) => {
+                    let d = pos.dist(spot);
+                    if d <= 8 {
+                        sp.look = tick + (4 * d - 4).max(1) as u32;
+                    }
+                    sp.obj = b;
+                    sp.obj_uid = self.entities.get(b).map_or(0, |e| e.uid);
+                    (sp.cell, sp.phase) = (Some(spot), Phase::GoWork);
+                }
+                None => (sp.cell, sp.obj, sp.phase) = (None, 0, Phase::GoOrder),
+            }
+            self.specialists.units.insert(id, sp.clone());
+        }
+        let Some(spot) = sp.cell.filter(|_| sp.phase == Phase::GoWork) else {
+            // nothing to do here: on to the place he was sent to
+            if sp.order == Pos::default() || self.walk_to_order(id, &sp, "") {
+                self.spec_finish(id);
+            }
+            return;
+        };
+        if pos != spot {
+            match self.spec_walk(id, spot, wflag::CLOSE_ENOUGH, "") {
+                None => return,
+                Some(_) => self.entities.settler_mut(id).unwrap().walker.stop(),
+            }
+        }
+        let there = self.entities.get(id).is_some_and(|e| e.pos == spot);
+        let alive = self.entities.get(sp.obj).is_some_and(|e| e.alive && e.uid == sp.obj_uid);
+        if !there || !alive {
+            // somebody else has the place, or is done with the building: he looks again soon
+            self.entities.settler_mut(id).unwrap().anim = 0;
+            self.sched.register(id, sp.look.saturating_sub(tick).max(1));
+            return;
+        }
+        // attacking exposes a disguised saboteur
+        self.specialists.disguised.remove(&id);
+        self.entities.settler_mut(id).unwrap().walker.stop();
+        let at = self.entities.get(sp.obj).unwrap().pos;
+        let t = self.spec_anim(id, "SA_WORK_PICKAXE", 0, Some(at));
+        self.set_phase(id, Phase::Work { step: 0 }, tick + t);
+        self.sched.register(id, t);
+    }
+
+    /// The enemy building (not of the Dark Tribe) within 21 cells whose place for a builder is
+    /// nearest, at most 12 cells away: +8 if somebody stands there, +2 for everybody beside it.
     fn saboteur_target(&self, id: Id) -> Option<(Id, Pos)> {
         let e = self.entities.get(id)?;
         let (pos, owner) = (e.pos, e.owner);
         let radius = self.numbers().saboteur_radius;
-        let b = Spiral::get()
-            .up_to(radius as usize)
-            .iter()
-            .map(|s| pos.offset(s.dx as i32, s.dy as i32))
-            .filter(|c| self.world.inside(*c))
-            .map(|c| self.world.map_obj[self.world.idx(c)])
-            .find(|&o| {
-                self.entities.get(o).is_some_and(|b| {
-                    b.alive
-                        && b.tribe != DARK_TRIBE
-                        && matches!(b.kind, Kind::Building(_))
-                        && self.enemies(owner, b.owner)
-                        && b.pos.dist(pos) <= radius
-                })
-            })?;
-        let be = self.entities.get(b)?;
-        let btype = self.entities.building(b)?.btype;
-        let info = self.building_info(be.tribe, btype)?;
+        let reach = (radius * 12 / 21).max(1);
         let occupied = |c: Pos| -> bool {
             self.world.inside(c) && {
                 let o = self.world.map_obj[self.world.idx(c)];
                 o != 0 && o != id
             }
         };
-        let spots: Vec<Pos> = if info.builders.is_empty() {
-            vec![be.pos.offset(info.door.0, info.door.1)]
-        } else {
-            info.builders
-                .iter()
-                .map(|&(dx, dy, _)| be.pos.offset(dx, dy))
-                .collect()
-        };
-        spots
-            .into_iter()
-            .filter(|&c| self.world.inside(c) && !self.world.blocked(c))
-            .min_by_key(|&c| {
-                let mut cost = c.dist(pos);
-                if occupied(c) {
-                    cost += 8;
+        let mut best: Option<(i32, Id, Pos)> = None;
+        for s in Spiral::get().up_to(radius as usize) {
+            let at = pos.offset(s.dx as i32, s.dy as i32);
+            if !self.world.inside(at) {
+                continue;
+            }
+            let b = self.world.map_obj[self.world.idx(at)];
+            let Some(be) = self.entities.get(b).filter(|b| b.alive && b.pos == at) else {
+                continue;
+            };
+            let Kind::Building(building) = &be.kind else {
+                continue;
+            };
+            if be.tribe == DARK_TRIBE || building.site.is_some() || !self.enemies(owner, be.owner) {
+                continue;
+            }
+            let Some(info) = self.building_info(be.tribe, building.btype) else {
+                continue;
+            };
+            let door = [(info.door.0, info.door.1)];
+            let builders = info.builders.iter().map(|b| (b.0, b.1));
+            let spots = builders.chain(door.into_iter().filter(|_| info.builders.is_empty()));
+            for (dx, dy) in spots {
+                let c = at.offset(dx, dy);
+                let d = c.dist(pos);
+                if d > reach || !self.world.inside(c) || d > 0 && self.world.blocked(c) {
+                    continue;
                 }
-                cost += 2 * DIRS
-                    .iter()
-                    .filter(|&&(dx, dy)| occupied(c.offset(dx, dy)))
-                    .count() as i32;
-                cost
-            })
-            .map(|c| (b, c))
+                let mut cost = d;
+                if d > 0 {
+                    let beside = DIRS.iter().filter(|&&(dx, dy)| occupied(c.offset(dx, dy))).count();
+                    cost += if occupied(c) { 8 } else { 0 } + 2 * beside as i32;
+                }
+                if best.is_none_or(|b| cost < b.0) {
+                    best = Some((cost, b, c));
+                }
+            }
+        }
+        best.map(|b| (b.1, b.2))
     }
 
     /// End of the sabotage animation: with the hit chance the building
-    /// takes the saboteur's damage (military buildings: 1) and the owner
-    /// is warned.
+    /// takes the saboteur's damage as from any fighter (1 point) and the
+    /// owner is warned.
     fn sabotage(&mut self, id: Id, b: Id, uid: u32) {
-        let Some(be) = self.entities.get(b).filter(|e| e.alive && e.uid == uid) else {
+        if self.entities.get(b).is_none_or(|e| !e.alive || e.uid != uid) {
             return;
-        };
-        let (bowner, bpos) = (be.owner, be.pos);
+        }
         let Some(bl) = self.entities.building(b) else {
             return;
         };
@@ -999,21 +1021,8 @@ impl Game {
         let dmg = self
             .settler_values(tribe, SABOTEUR)
             .map_or(6, |s| if s.damage > 0 { s.damage } else { 6 });
-        self.mil.events.push(MilEvent::UnderAttack {
-            player: bowner,
-            at: bpos,
-        });
-        if tower {
-            if self.ensure_tower(b) {
-                self.decrease(b, dmg, owner);
-            }
-            return;
-        }
-        let e = self.entities.get_mut(b).unwrap();
-        e.health -= dmg;
-        if e.health <= 0 {
-            e.health = 0;
-            self.kill_entity(b, owner);
+        if !tower || self.ensure_tower(b) {
+            self.decrease(b, dmg, owner);
         }
     }
 

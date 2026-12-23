@@ -144,6 +144,9 @@ pub mod fx {
     pub const IMPACT_SHIP: u16 = 85;
     /// The Viking war machine's shot (kind 6).
     pub const THORSHAMMER: u16 = 23;
+    /// A mushroom dissolves; its spores in the air.
+    pub const SPORES_GROW: usize = 20;
+    pub const SPORES: usize = 21;
     pub const MAGIC_PILE: u16 = 51;
     pub const MAGIC_SETTLER: u16 = 55;
     pub const CRUSHBIG: u16 = 60;
@@ -191,6 +194,8 @@ pub struct MilView {
     kopters: std::collections::BTreeMap<Id, u32>,
     /// Temple strikes in flight (cosmetic bolts): from, to, start.
     pub strikes: Vec<(Pos, Pos, u32)>,
+    /// Spores on their way: from, to, start, ticks before they fly, arrival.
+    pub spores: Vec<(Pos, Pos, u32, u32, u32)>,
     /// Selected own units, specialists or vehicles.
     pub selected: Vec<Id>,
     /// Selection rectangle being dragged (window pixels x0, y0, x1, y1).
@@ -212,6 +217,7 @@ impl MilView {
             built: Vec::new(),
             cart_short: Vec::new(),
             strikes: Vec::new(),
+            spores: Vec::new(),
             selected: Vec::new(),
             drag_box: None,
             last_tick: g.tick,
@@ -357,6 +363,7 @@ impl MilView {
         self.dark_events(g);
         self.effects.retain(|e| t < e.start + EFFECT_TICKS);
         self.strikes.retain(|s| t < s.2 + STRIKE_TICKS);
+        self.spores.retain(|s| t < s.4);
         self.sounds.truncate(32);
         self.missiles.retain(|m| t < m.start + m.ticks);
         self.angels.retain(|a| t < a.start + ANGEL_TICKS);
@@ -400,6 +407,7 @@ impl MilView {
                     };
                     fx(at, e, Some(snd::CRUSH_BIG), self)
                 }
+                DarkEvent::Spores { from, to, grow, until } => self.spores.push((from, to, t, grow, until)),
                 DarkEvent::Mana { at, .. } => fx(at, fx::MAGIC_PILE, None, self),
                 DarkEvent::Produced { at, .. } => fx(at, fx::MAGIC_SETTLER, None, self),
                 DarkEvent::KopterDestroyed { at } => {

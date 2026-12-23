@@ -444,6 +444,8 @@ pub struct Search {
     pub anywhere: bool,
     /// Footprint bounding box offsets (min x, min y, max x, max y).
     pub bbox: (i32, i32, i32, i32),
+    /// The result is there from this tick on (see [`EcoAi::search_ticks`]).
+    pub ends: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -560,6 +562,8 @@ pub struct EcoAi {
     pub next_key: u32,
     pub requests: VecDeque<PlanReq>,
     pub job: Option<PlanJob>,
+    /// A plan is ready: everybody else has a turn before the next one.
+    pub others_first: bool,
     /// Finished requests: (id, success).
     pub results: Vec<(u32, bool)>,
     /// Finished expansions: (requester key, success).
@@ -689,6 +693,7 @@ impl EcoAi {
             next_key: 1,
             requests: VecDeque::new(),
             job: None,
+            others_first: false,
             results: Vec::new(),
             exp_results: Vec::new(),
             alert: 0,
@@ -870,7 +875,7 @@ impl EcoAi {
         }
         self.occupied = pa.census.occupied.clone();
         // planner focus
-        if self.job.is_some() || !self.requests.is_empty() {
+        if self.job.is_some() || !self.requests.is_empty() && !self.others_first {
             self.plan_step(g, player, pa);
             return;
         }
@@ -879,12 +884,14 @@ impl EcoAi {
         }
         if self.cursor >= self.entries.len() {
             self.cursor = 0;
+            self.others_first = false;
         }
         let mut yields = 0;
         loop {
             let i = self.cursor;
             if i >= self.entries.len() {
                 self.cursor = 0;
+                self.others_first = false;
                 return;
             }
             let key = self.entries[i].0;
@@ -1487,9 +1494,17 @@ impl EcoAi {
         } else {
             (7, 7)
         };
+        // (also those somebody is on the way to: he is no builder yet, either)
+        let lying = |g: &Game, good: u8| -> i32 {
+            let pile = |e: &crate::entity::Entity| match &e.kind {
+                Kind::Pile(p) if e.alive && e.owner == player && p.good == good && super::Census::counts(p.role) => p.amount as i32,
+                _ => 0,
+            };
+            g.entities.iter().map(pile).sum()
+        };
         let want_d = g.players[player as usize - 1].want_diggers;
         if d < td && want_d <= 0 {
-            let shovels = census.stock(good::SHOVEL) as i32;
+            let shovels = lying(g, good::SHOVEL);
             if shovels > 0 {
                 g.ai_cmd(
                     player,
@@ -1503,7 +1518,7 @@ impl EcoAi {
         }
         let want_b = g.players[player as usize - 1].want_builders;
         if bl < tb && want_b <= 0 {
-            let hammers = census.stock(good::HAMMER) as i32;
+            let hammers = lying(g, good::HAMMER);
             if hammers - 2 > 0 {
                 g.ai_cmd(
                     player,
@@ -2341,7 +2356,7 @@ impl EcoAi {
         }
         let mut search = job.search.take().unwrap();
         let done = self.search_step(g, player, &mut search, &job.chosen);
-        if !done {
+        if !done || g.tick < search.ends {
             job.search = Some(search);
             self.job = Some(job);
             return;
@@ -2364,6 +2379,7 @@ impl EcoAi {
                 self.no_place.push((search.btype, g.tick));
             }
             self.results.push((job.id, false));
+            self.others_first = true;
             return;
         };
         job.chosen.push((search.btype, pos));
@@ -2386,6 +2402,61 @@ impl EcoAi {
             }));
         }
         self.results.push((job.id, true));
+        self.others_first = true;
+    }
+
+    /// How long a computer player looks for a place for a building. It goes through the whole
+    /// land around, one piece of a square per tick (pieces as large as what the building blocks),
+    /// and does nothing else meanwhile: that is what sets its pace.
+    fn search_ticks(&self, g: &Game, player: u8, btype: u16, job: &PlanJob) -> u32 {
+        const REACH: i32 = 6;
+        const FAR: i32 = 80;
+        let tribe = g.tribe_of(player);
+        let own = self.own_squares(g, player);
+        let at = match job.kind {
+            JOB_CHAIN => job.target,
+            JOB_NEAR => Some(job.at),
+            _ => None,
+        };
+        let around = |c: &(i32, i32), q: &(i32, i32)| {
+            let (dx, dy) = (q.0 - c.0, q.1 - c.1);
+            (-REACH - 1..=REACH).contains(&dx) && (-REACH - 1..=REACH).contains(&dy)
+        };
+        let resource = matches!(
+            btype,
+            b::WOODCUTTER | b::STONECUTTER | b::FISHER | b::STONEMINE | b::GOLDMINE | b::COALMINE | b::SULFURMINE
+        );
+        let centers: Option<Vec<(i32, i32)>> = match (resource, at) {
+            (true, _) => {
+                let list = prod(btype)
+                    .and_then(|p| RES_CODES[..N_RES].iter().position(|&c| c == p.res))
+                    .map(|i| self.lists[i].iter().map(|x| x.0));
+                let near = |q: &(i32, i32)| at.is_none_or(|p| sq_center(q.0, q.1).dist(p) < FAR);
+                Some(list.into_iter().flatten().filter(near).collect())
+            }
+            (_, Some(_)) if matches!(btype, b::WATERWORKS | b::IRONMINE | b::SMALLTEMPLE | b::BIGTEMPLE) => None,
+            (_, at) => at.map(|p| vec![sq_of(p)]),
+        };
+        let squares: Vec<(i32, i32)> = match &centers {
+            Some(c) => own.iter().copied().filter(|q| c.iter().any(|c| around(c, q))).collect(),
+            None => own.clone(),
+        };
+        // (without a place to look around at it first has to find its land)
+        let finding = if centers.is_none() { own.len() as u32 / 2 } else { 1 };
+        let blocks = super::info(g, tribe, btype).map_or(1, |i| i.block.cells(i.hotspot).count()).max(1);
+        let looking: u32 = squares
+            .iter()
+            .filter(|q| self.suitable(g, tribe, btype, q.0, q.1))
+            .filter_map(|q| g.ai.res.get(q.0, q.1))
+            .map(|s| {
+                let ground: u32 = (0..16u8)
+                    .filter(|&c| if is_mine(btype) { c == 2 } else { tribe_ground(tribe, c) })
+                    .map(|c| u32::from(s.ground[usize::from(c)]))
+                    .sum();
+                (ground / blocks as u32).max(1) + 1
+            })
+            .sum();
+        finding + looking
     }
 
     /// Squares to search for the current step of a plan.
@@ -2480,6 +2551,11 @@ impl EcoAi {
             is_last: job.step + 1 == job.steps.len(),
             anywhere: job.kind == JOB_TOWER && job.widened,
             bbox: bbox_of(g, tribe, btype),
+            // (what it has found is still there when it takes places further away, too)
+            ends: match job.kind == JOB_NEAR && job.widened {
+                true => g.tick,
+                false => g.tick + self.search_ticks(g, player, btype, job),
+            },
         }
     }
 

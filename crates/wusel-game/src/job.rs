@@ -451,6 +451,14 @@ impl Game {
                 {
                     return;
                 }
+                if !s.wander
+                    && s.stype == crate::specialists::SABOTEUR
+                    && s.visible
+                    && s.walker.state == crate::walk::State::Idle
+                {
+                    self.idle_saboteur(id);
+                    return;
+                }
                 if s.wander && s.walker.state == crate::walk::State::Idle {
                     let r = 12;
                     let to = pos.offset(
@@ -468,6 +476,9 @@ impl Game {
                     || self.mil.units.contains_key(&id)
                     || crate::military::warrior_type(s.stype) != 0;
                 if !managed && !s.wander && s.walker.state == crate::walk::State::Idle && s.visible {
+                    if s.strike {
+                        self.strike_pose(id);
+                    }
                     // idle settlers step apart and off repelling cells;
                     // re-checked every 1..4 ticks
                     let d = match self.idle_walk(id, pos) {

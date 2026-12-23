@@ -123,6 +123,8 @@ pub mod object {
     /// Dark Tribe mushrooms (three looks).
     pub const MUSHROOM_DARK1: u16 = 212;
     pub const MUSHROOM_DARK3: u16 = 214;
+    /// What the Dark Tribe's gardeners plant: it turns the land around it dark.
+    pub const SHADOW_HERB: u16 = 216;
     pub const HIVE: u16 = 217;
     pub const SPECIAL_FLOWER: u16 = 221;
     pub const SUNFLOWER: u16 = 255;

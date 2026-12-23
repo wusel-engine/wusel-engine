@@ -171,7 +171,7 @@ impl Numbers {
             gardener_radius: 6,
             thief_radius: 5,
             saboteur_radius: 21,
-            saboteur_ticks: 45,
+            saboteur_ticks: 0,
             // -, warship, ferry, transport ship, war machine, cart
             vehicle_step: [8, 8, 8, 8, 14, 11],
             vehicle_range: [20; 6],
@@ -763,7 +763,7 @@ fn civilians(w: &mut Walk, r: &mut Rules) {
         }
     }
     w.int(saboteur, "radius", Unit::Fields, &mut n.saboteur_radius, (2, 40));
-    w.ticks(saboteur, "pause", &mut n.saboteur_ticks, (1, 1000));
+    w.ticks(saboteur, "pause", &mut n.saboteur_ticks, (0, 1000));
     let geologist = whose(crate::specialists::GEOLOGIST, "geologist");
     w.int(geologist, "probes", Unit::Pieces, &mut n.geologist_probes, (1, 60));
     w.int(geologist, "radius", Unit::Fields, &mut n.geologist_radius, (1, 20));

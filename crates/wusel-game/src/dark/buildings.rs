@@ -3,17 +3,20 @@
 //! cycle) and the manakopter hall.
 
 use super::{
-    DarkEvent, ENDLESS, MANAKOPTER, MUSHROOM_FARMER, ORDER_SLOTS, Task, bt, is_dark_building,
+    DarkEvent, ENDLESS, Farm, FarmPhase, MANAKOPTER, MUSHROOM_FARMER, ORDER_SLOTS, SPHERE, Task, bt, is_dark_building,
 };
 use crate::entity::{Activity, Id, Kind, RoleState};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
+use crate::ids::good;
 use crate::magic::{Future, FutureKind};
 use crate::military::{DOOR_TYPE, warrior_type};
 use crate::world::flag;
 
 /// Update period of Dark Tribe buildings (the temple: every 31 ticks).
 const UPDATE: u32 = 31;
+/// A computer player's hall puts a piece into the manakopter every so many ticks.
+const PIECE: u32 = 26;
 
 impl Game {
     /// Scheduler entry for Dark Tribe buildings; false = not one of them.
@@ -83,14 +86,16 @@ impl Game {
                 e.alive
                     && e.owner == owner
                     && matches!(&e.kind, Kind::Settler(s) if s.stype == MUSHROOM_FARMER && s.home == 0)
+                    // (those with a sphere do not come back)
+                    && self.dark.workers.get(&e.id).is_none_or(|r| r.task != Task::GoTemple)
             })
             .count();
         farms.saturating_sub(free)
     }
 
     /// One ordered unit per update in round robin over the six slots, while
-    /// the player has ≥ 10 mana and the unit's cost. Farms without a farmer
-    /// order mushroom farmers implicitly.
+    /// the player has ≥ 10 mana. The temple saves for the unit whose turn it
+    /// is, also when it could pay for another one.
     fn temple_produce(&mut self, id: Id, owner: u8) {
         let Some(mana) = self.players.get(owner as usize - 1).map(|p| p.mana) else {
             return;
@@ -98,7 +103,6 @@ impl Game {
         if mana < self.numbers().temple_min_mana as u32 {
             return;
         }
-        let need_farmers = self.farmers_needed(owner);
         let Some(p) = self.dark_player(owner).cloned() else {
             return;
         };
@@ -108,10 +112,13 @@ impl Game {
             if stype == 0 {
                 continue;
             }
-            let ordered = p.orders[slot] > 0 || (stype == MUSHROOM_FARMER && need_farmers > 0);
-            let cost = self.dark_unit_cost(stype);
-            if !ordered || mana < cost {
+            if p.orders[slot] == 0 {
                 continue;
+            }
+            let cost = self.dark_unit_cost(stype);
+            if mana < cost {
+                self.dark_player(owner).unwrap().next_slot = slot as u8;
+                return;
             }
             let Some(at) = self.exit_cell(id) else {
                 return;
@@ -141,6 +148,31 @@ impl Game {
                 at,
             });
             return;
+        }
+    }
+
+    /// A farm without a farmer has the temple of its land send one, at once
+    /// and without mana (unless its door has turned green).
+    fn order_farmer(&mut self, farm: Id) {
+        let Some(owner) = self.entities.get(farm).map(|e| e.owner) else {
+            return;
+        };
+        let Some(door) = self.exit_cell(farm).filter(|&c| self.is_dark(c)) else {
+            return;
+        };
+        if self.farmers_needed(owner) == 0 {
+            return; // a free one is on his way
+        }
+        let sector = self.tiling().sector(&self.world, door);
+        let Some(at) = self.nearest_temple(owner, door).and_then(|t| self.exit_cell(t)) else {
+            return;
+        };
+        if self.tiling().sector(&self.world, at) != sector {
+            return;
+        }
+        if let Some(w) = self.spawn_settler(owner, MUSHROOM_FARMER, at) {
+            self.farmer_take_farm(w, farm);
+            self.dark.events.push(DarkEvent::Produced { player: owner, stype: MUSHROOM_FARMER, at });
         }
     }
 
@@ -276,50 +308,163 @@ impl Game {
                 .is_some_and(|r| r.building == farm)
     }
 
+    /// Its farmer plants mushrooms, one after the other. The farm itself takes the ripe ones, one
+    /// every 20 seconds at most: their spores fly to it and make a sphere of mana grow. With a
+    /// full one the farmer goes to the temple and does not come back; the farm orders another.
     fn update_farm(&mut self, id: Id) {
-        self.sched.register(id, UPDATE);
+        const PAUSE: u32 = 280;
+        const OPENING: u32 = 20;
+        const FLOWING: u32 = 31;
         let tick = self.tick;
         let Some(b) = self.entities.building(id).cloned() else {
             return;
         };
-        let w = b.worker;
+        let mut w = b.worker;
         if w != 0 && !self.farmer_of(id, w) {
-            let bm = self.entities.building_mut(id).unwrap();
-            bm.worker = 0;
-            bm.worker_inside = false;
-            bm.role = RoleState::NeedWorker;
+            self.farm_without_farmer(id);
+            w = 0;
+        }
+        if w == 0 {
+            self.order_farmer(id);
+            let ordered = self.entities.building(id).is_some_and(|b| b.worker != 0);
+            self.sched.register(id, if ordered { 1 } else { UPDATE });
             return;
         }
-        if w == 0 || !b.worker_inside || !b.working {
-            return;
-        }
-        let Some(rec) = self.dark.workers.get(&w) else {
+        self.sched.register(id, if b.working { 1 } else { UPDATE });
+        let (Some((center, radius)), Some(uid)) = (self.work_area(id), self.entities.get(id).map(|e| e.uid)) else {
             return;
         };
-        if rec.task != Task::Inside {
+        if !b.working {
             return;
         }
-        if tick < rec.until {
-            self.sched.register(id, rec.until - tick);
-            return;
+        let new = Farm { uid, ..Farm::default() };
+        let mut f = self.dark.farms.remove(&id).filter(|f| f.uid == uid).unwrap_or(new);
+        let mut inside = b.worker_inside && self.dark.workers.get(&w).is_some_and(|r| r.task == Task::Inside);
+        if inside && f.sphere < SPHERE {
+            match self.farm_look(center, radius, false, &mut f.seed, 10) {
+                Some(t) => self.farmer_go_out(id, w, t),
+                None if f.phase == FarmPhase::Rest && self.is_barren(id) => self.farmer_to_temple(id, w),
+                None => {}
+            }
+            inside = false;
         }
-        let Some((center, radius)) = self.work_area(id) else {
-            return;
-        };
-        let job = if let Some(t) = self.farm_search(center, radius, true) {
-            Some((Task::GoHarvest, t))
-        } else {
-            self.farm_search(center, radius, false)
-                .map(|t| (Task::GoPlant, t))
-        };
-        match job {
-            Some((task, t)) => self.farmer_go_out(id, w, task, t),
-            None => {
-                if let Some(r) = self.dark.workers.get_mut(&w) {
-                    r.until = tick + 62;
+        match f.phase {
+            FarmPhase::Rest if f.sphere >= SPHERE => {
+                if inside {
+                    f.sphere = 0;
+                    self.farmer_to_temple(id, w);
                 }
             }
+            // (slaves at the farm help to find them)
+            FarmPhase::Rest if tick > f.last + PAUSE => {
+                let slaves = self.dark.workers.iter().filter(|(&s, r)| r.building == id && s != w).count();
+                if let Some(t) = self.farm_look(center, radius, true, &mut f.ripe, 1 + slaves) {
+                    self.remove_plant(t);
+                    let there = tick + self.spores(t, id);
+                    f.last = tick;
+                    f.phase = FarmPhase::Open;
+                    f.since = tick;
+                    f.until = tick + (there - tick).next_multiple_of(OPENING);
+                }
+            }
+            FarmPhase::Open if tick >= f.until => {
+                f.phase = FarmPhase::Flow;
+                f.since = tick;
+                f.until = tick + FLOWING;
+            }
+            FarmPhase::Flow if tick >= f.until => {
+                f.phase = FarmPhase::Rest;
+                f.sphere += 1;
+            }
+            _ => {}
         }
+        self.dark.farms.insert(id, f);
+    }
+
+    /// The spores of a mushroom fly to a farm: how long that takes.
+    fn spores(&mut self, from: Pos, farm: Id) -> u32 {
+        const GROW: u32 = 16;
+        /// Pixels per tick, and where at the farm they arrive.
+        const SPEED: u32 = 5;
+        const AT: (i32, i32) = (-48, -72);
+        let Some(to) = self.entities.get(farm).map(|e| e.pos) else {
+            return GROW;
+        };
+        let (dx, dy) = (to.x - from.x, to.y - from.y);
+        let up = |c: Pos| i32::from(self.world.height[self.world.idx(c)]) * 99 / 80;
+        let (px, py) = (24 * dx - 12 * dy + AT.0, 12 * dy + AT.1 - up(to) + up(from));
+        let ticks = GROW + ((px * px + py * py).unsigned_abs().isqrt() / SPEED).max(1);
+        self.dark.events.push(DarkEvent::Spores { from, to, grow: GROW, until: self.tick + ticks });
+        ticks
+    }
+
+    /// Nothing but green land at the farm's door.
+    fn is_barren(&self, farm: Id) -> bool {
+        self.exit_cell(farm).is_some_and(|c| {
+            !self.is_dark(c) && crate::grid::DIRS.iter().all(|&(dx, dy)| !self.is_dark(c.offset(dx, dy)))
+        })
+    }
+
+    fn farm_without_farmer(&mut self, farm: Id) {
+        if let Some(b) = self.entities.building_mut(farm) {
+            b.worker = 0;
+            b.worker_inside = false;
+            b.role = RoleState::NeedWorker;
+        }
+    }
+
+    /// The farmer leaves the farm for good, with the sphere.
+    fn farmer_to_temple(&mut self, farm: Id, w: Id) {
+        let Some((owner, at)) = self.entities.get(farm).map(|e| e.owner).zip(self.exit_cell(farm)) else {
+            return;
+        };
+        let temple = self.nearest_temple(owner, at);
+        self.farm_without_farmer(farm);
+        self.farmer_appears(w, at);
+        if let Some(s) = self.entities.settler_mut(w) {
+            s.home = 0;
+        }
+        if let Some(r) = self.dark.workers.get_mut(&w) {
+            r.task = Task::GoTemple;
+            r.building = 0;
+            r.building2 = temple.unwrap_or(0);
+            r.fails = 0;
+        }
+        self.sched.register(w, 1);
+        self.sched.register(farm, 1);
+    }
+
+    fn farmer_appears(&mut self, w: Id, at: Pos) {
+        let i = self.world.idx(at);
+        self.world.map_obj[i] = w;
+        if let Some(e) = self.entities.get_mut(w) {
+            e.pos = at;
+            if let Kind::Settler(s) = &mut e.kind {
+                s.visible = true;
+                s.vpos = None;
+                s.from = at;
+                s.walker.stop();
+            }
+        }
+    }
+
+    /// Goes on with the search at `next`, for `cells` more: a ripe mushroom, or a place for one.
+    fn farm_look(&self, center: Pos, radius: usize, ripe: bool, next: &mut u16, cells: usize) -> Option<Pos> {
+        let area = Spiral::get().up_to(radius);
+        let sector = self.tiling().sector(&self.world, center);
+        for _ in 0..cells {
+            let e = &area[usize::from(*next) % area.len()];
+            *next = ((usize::from(*next) + 1) % area.len()) as u16;
+            let c = center.offset(e.dx as i32, e.dy as i32);
+            let ok = match ripe {
+                true => self.is_ripe_mushroom(c),
+                false => self.is_mushroom_place(c) && self.tiling().sector(&self.world, c) == sector,
+            };
+            if ok {
+                return Some(c);
+            }
+        }
+        None
     }
 
     /// Working-area centre and radius of a building.
@@ -333,57 +478,42 @@ impl Game {
         ))
     }
 
-    /// Mushroom farm searches: a ripe mushroom, or a seed position (dark
-    /// land; own cell and ring 1 free of flags 0x7B, like a hive's).
-    pub fn farm_search(&self, center: Pos, radius: usize, ripe: bool) -> Option<Pos> {
+    fn is_ripe_mushroom(&self, c: Pos) -> bool {
         let w = &self.world;
-        Spiral::get().up_to(radius).iter().find_map(|e| {
-            let c = center.offset(e.dx as i32, e.dy as i32);
-            if !w.inside(c) {
-                return None;
-            }
+        w.inside(c) && {
             let i = w.idx(c);
-            let ok = if ripe {
-                crate::crops::is_mushroom(w.deco[i])
-                    && w.deco_stage[i] == crate::crops::STAGE_RIPE
-                    && w.flags[i] & flag::WORK == 0
-            } else {
-                w.deco[i] == 0
-                    && w.map_obj[i] == 0
-                    && w.pile[i] == 0
-                    && w.flags[i] & flag::DARK != 0
-                    && self.is_land_cell(c)
-                    && std::iter::once((0, 0))
-                        .chain(crate::grid::DIRS)
-                        .all(|(dx, dy)| {
-                            let q = c.offset(dx, dy);
-                            w.inside(q) && w.flags[w.idx(q)] & 0x7B == 0
-                        })
-            };
-            ok.then_some(c)
-        })
+            crate::crops::is_mushroom(w.deco[i]) && w.deco_stage[i] == crate::crops::STAGE_RIPE && w.flags[i] & flag::WORK == 0
+        }
     }
 
-    /// The farmer leaves his farm for a job at `target`.
-    fn farmer_go_out(&mut self, farm: Id, w: Id, task: Task, target: Pos) {
+    /// Dark land; own cell and ring 1 free of flags 0x7B, like a hive's.
+    fn is_mushroom_place(&self, c: Pos) -> bool {
+        let w = &self.world;
+        let is_free = |(dx, dy): (i32, i32)| {
+            let q = c.offset(dx, dy);
+            w.inside(q) && w.flags[w.idx(q)] & 0x7B == 0
+        };
+        w.inside(c) && {
+            let i = w.idx(c);
+            w.deco[i] == 0
+                && w.map_obj[i] == 0
+                && w.pile[i] == 0
+                && w.flags[i] & flag::DARK != 0
+                && self.is_land_cell(c)
+                && std::iter::once((0, 0)).chain(crate::grid::DIRS).all(is_free)
+        }
+    }
+
+    /// The farmer leaves his farm to plant a mushroom at `target`.
+    fn farmer_go_out(&mut self, farm: Id, w: Id, target: Pos) {
         let Some(spot) = self.exit_cell(farm) else {
             return;
         };
-        let i = self.world.idx(spot);
-        self.world.map_obj[i] = w;
+        self.farmer_appears(w, spot);
         let ti = self.world.idx(target);
         self.world.flags[ti] |= flag::WORK;
-        if let Some(e) = self.entities.get_mut(w) {
-            e.pos = spot;
-            if let Kind::Settler(s) = &mut e.kind {
-                s.visible = true;
-                s.vpos = None;
-                s.from = spot;
-                s.walker.stop();
-            }
-        }
         if let Some(r) = self.dark.workers.get_mut(&w) {
-            r.task = task;
+            r.task = Task::GoPlant;
             r.target = target;
             r.reserved = true;
             r.fails = 0;
@@ -416,9 +546,13 @@ impl Game {
                     f,
                 )
             });
-        let Some(farm) = farm else {
-            return false;
-        };
+        if let Some(farm) = farm {
+            self.farmer_take_farm(w, farm);
+        }
+        farm.is_some()
+    }
+
+    fn farmer_take_farm(&mut self, w: Id, farm: Id) {
         let uid = self.entities.get(w).map_or(0, |e| e.uid);
         if let Some(b) = self.entities.building_mut(farm) {
             b.worker = w;
@@ -434,12 +568,10 @@ impl Game {
         r.building = farm;
         self.dark.workers.insert(w, r);
         self.sched.register(w, 1);
-        true
     }
 
     /// The farmer reached his farm's door: he goes inside.
     pub(crate) fn farmer_enter(&mut self, w: Id, farm: Id) {
-        let tick = self.tick;
         if let Some(e) = self.entities.get(w) {
             let i = self.world.idx(e.pos);
             if self.world.map_obj[i] == w {
@@ -453,7 +585,6 @@ impl Game {
         }
         if let Some(r) = self.dark.workers.get_mut(&w) {
             r.task = Task::Inside;
-            r.until = tick + 28;
         }
         if let Some(b) = self.entities.building_mut(farm) {
             b.worker = w;
@@ -461,7 +592,7 @@ impl Game {
             b.role = RoleState::Rest { counter: 0 };
         }
         self.sched.unregister(w);
-        self.sched.register(farm, 28);
+        self.sched.register(farm, 1);
     }
 
     // ------------------------------------------------------------ hall
@@ -476,26 +607,18 @@ impl Game {
     }
 
     /// A hall builds a manakopter when it has none, its stock suffices and
-    /// the player has the mana (one per hall; the AI's delays are its own).
+    /// the player has the mana (one per hall). A computer player's hall
+    /// waits to be told (`hall_makes_kopter`).
     fn update_hall(&mut self, id: Id) {
         self.sched.register(id, UPDATE);
         let Some((owner, uid)) = self.entities.get(id).map(|e| (e.owner, e.uid)) else {
             return;
         };
-        let h = self.dark.halls.entry(id).or_insert(super::Hall {
-            uid,
-            boards: 0,
-            iron: 0,
-            kopter: 0,
-            kopter_uid: 0,
-        });
-        let (kid, kuid) = (h.kopter, h.kopter_uid);
-        if kid != 0
-            && self
-                .entities
-                .get(kid)
-                .is_some_and(|e| e.alive && e.uid == kuid)
-        {
+        self.dark.halls.entry(id).or_insert(super::Hall { uid, ..Default::default() });
+        if self.tribe_is_led(owner) {
+            return self.update_led_hall(id, owner);
+        }
+        if self.hall_has_kopter(id) {
             return;
         }
         let (rb, ri, rm) = self.kopter_requirements();
@@ -504,21 +627,92 @@ impl Game {
         if h.boards < rb || h.iron < ri || mana < rm {
             return;
         }
-        let Some(at) = self.exit_cell(id) else {
+        if !self.finish_kopter(id, owner) {
             return;
-        };
-        let Some(k) = self.create_kopter(owner, at, id) else {
-            return;
-        };
-        let kuid = self.entities.get(k).map_or(0, |e| e.uid);
+        }
         if let Some(p) = self.player_mut(owner) {
             p.mana -= rm;
         }
         let h = self.dark.halls.get_mut(&id).unwrap();
         h.boards -= rb;
         h.iron -= ri;
-        h.kopter = k;
-        h.kopter_uid = kuid;
+    }
+
+    fn hall_has_kopter(&self, hall: Id) -> bool {
+        let h = self.dark.halls.get(&hall);
+        h.is_some_and(|h| {
+            h.kopter != 0 && self.entities.get(h.kopter).is_some_and(|e| e.alive && e.uid == h.kopter_uid)
+        })
+    }
+
+    fn finish_kopter(&mut self, hall: Id, owner: u8) -> bool {
+        let Some(k) = self.exit_cell(hall).and_then(|at| self.create_kopter(owner, at, hall)) else {
+            return false;
+        };
+        let uid = self.entities.get(k).map_or(0, |e| e.uid);
+        if let Some(h) = self.dark.halls.get_mut(&hall) {
+            (h.kopter, h.kopter_uid) = (k, uid);
+        }
+        true
+    }
+
+    /// A computer player's hall gathers mana as far as it has goods for it, and puts one piece
+    /// after the other into the manakopter it makes. It begins with all it needs.
+    fn update_led_hall(&mut self, id: Id, owner: u8) {
+        let (rb, ri, rm) = self.kopter_requirements();
+        let tick = self.tick;
+        let h = self.dark.halls.get_mut(&id).unwrap();
+        if !h.begun {
+            h.begun = true;
+            (h.boards, h.iron, h.mana) = (h.boards.max(rb), h.iron.max(ri), h.mana.max(rm));
+        }
+        if h.making == 0 {
+            if h.mana < rm && h.mana < u32::from(h.boards.min(h.iron)) {
+                h.mana += 1;
+            }
+            return;
+        }
+        if tick >= h.next && h.making > 1 {
+            h.making -= 1;
+            h.next = tick + PIECE;
+        } else if tick >= h.next && self.finish_kopter(id, owner) {
+            self.dark.halls.get_mut(&id).unwrap().making = 0;
+        }
+        let wait = self.dark.halls[&id].next.saturating_sub(tick).clamp(1, UPDATE);
+        self.sched.register(id, wait);
+    }
+
+    /// Told to make a manakopter; whether it can.
+    pub(crate) fn hall_makes_kopter(&mut self, hall: Id) -> bool {
+        let (rb, ri, rm) = self.kopter_requirements();
+        let tick = self.tick;
+        let has = self.hall_has_kopter(hall);
+        let Some(h) = self.dark.halls.get_mut(&hall) else {
+            return false;
+        };
+        if has || h.making > 0 || !h.begun || h.boards < rb || h.iron < ri || h.mana < rm {
+            return false;
+        }
+        h.boards -= rb;
+        h.iron -= ri;
+        h.mana -= rm;
+        h.making = u32::from(rb) + u32::from(ri) + rm;
+        h.next = tick + PIECE;
+        self.sched.register(hall, PIECE);
+        true
+    }
+
+    /// The good (boards or iron bars) a player's hall lacks most.
+    pub(crate) fn hall_wants(&self, player: u8) -> Option<u8> {
+        let (rb, ri, _) = self.kopter_requirements();
+        let hall = self.dark_buildings_of(player, &[bt::KOPTER_HALL]).into_iter().next()?;
+        let h = self.dark.halls.get(&hall).filter(|h| h.begun)?;
+        let (boards, iron) = (rb.saturating_sub(h.boards), ri.saturating_sub(h.iron));
+        match (boards, iron) {
+            (0, 0) => None,
+            _ if boards > iron => Some(good::BOARD),
+            _ => Some(good::IRONBAR),
+        }
     }
 
     /// AI cheat: the hall's stock is filled for free.

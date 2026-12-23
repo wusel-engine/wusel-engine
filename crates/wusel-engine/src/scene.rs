@@ -130,6 +130,30 @@ fn walk_frame(age: usize, frames: usize) -> usize {
     }
 }
 
+/// Idle carriers pass the time: about once in a minute or two one of them sniffs, reads the
+/// paper … Only to look at, the game knows nothing of it. (Animation, tick it began at.)
+pub(crate) fn pastime(g: &Game, e: &wusel_game::entity::Entity, s: &wusel_game::entity::Settler, tick: u32) -> Option<(u16, u32)> {
+    const EVERY: u32 = 1125;
+    if s.stype != wusel_game::ids::settler::CARRIER
+        || !matches!(s.activity, wusel_game::entity::Activity::Idle)
+        || s.strike
+        || s.anim != 0
+        || s.carrying != 0
+        || tick < s.step_start + s.step_ticks as u32
+    {
+        return None;
+    }
+    let idle = tick.checked_sub(s.idle_since)?;
+    let round = idle / EVERY;
+    let draw = (e.uid ^ round.wrapping_mul(0x9E37_79B9)).wrapping_mul(0x85EB_CA6B);
+    let begin = s.idle_since + round * EVERY + 300 + (draw >> 8) % 600;
+    let rules = g.rules();
+    let anim = rules.names().g(["C_IDLE1", "C_IDLE2", "C_IDLE3"][(draw >> 24) as usize % 3]);
+    // (a step meanwhile ends it)
+    let playing = begin >= s.step_start && (begin..begin + rules.frames(e.tribe, anim, s.dir as i32)).contains(&tick);
+    (anim > 0 && playing).then_some((anim as u16, begin))
+}
+
 /// `WUSEL_DEBUG_TRACE_ID`: log how this settler is drawn, frame by frame.
 fn trace_id() -> Option<u32> {
     static T: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
@@ -262,6 +286,7 @@ fn building_overlays(
     // building patches: PERMANENT ones cycle; TIMED ones rest on frame 0
     // between runs; EVENT ones are off until triggered
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
+    let is_farm = b.btype == wusel_game::dark::bt::MUSHROOM_FARM;
     if let Some(gfx) = sets.get(10 + e.tribe as u32) {
         for p in &info.patches {
             if p.kind == 2 || p.job <= 0 {
@@ -279,6 +304,18 @@ fn building_overlays(
             };
             let frame = if animated {
                 patch_frame(g.tick, e.tribe, frames)
+            } else if is_farm {
+                // open for spores, the spores flow in, the sphere grows
+                use wusel_game::dark::FarmPhase::{Flow, Open};
+                let Some(farm) = g.dark.farms.get(&e.id) else { continue };
+                let runs = |phase| (farm.phase == phase).then(|| (g.tick - farm.since) as usize % frames);
+                let shown = match p.slot {
+                    0 => runs(Open),
+                    1 => runs(Flow),
+                    _ => (usize::from(farm.sphere) % (frames + 1)).checked_sub(1),
+                };
+                let Some(frame) = shown else { continue };
+                frame
             } else {
                 0
             };
@@ -1521,21 +1558,25 @@ impl Scene {
                         continue;
                     };
                     let dir = s.dir as usize;
-                    let job = if s.anim > 0 && gfx.first_frame(s.anim as usize, dir).is_some() {
-                        Some(s.anim as usize)
+                    let pastime = pastime(g, e, s, tick_f as u32);
+                    let (anim, anim_start) = pastime.unwrap_or((s.anim, s.anim_start));
+                    let job = if anim > 0 && gfx.first_frame(anim as usize, dir).is_some() {
+                        Some(anim as usize)
                     } else {
                         objects::group_job(gfx, s.stype as usize, dir)
                     };
                     let Some(job) = job else { continue };
                     let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
                     let frames = gfx.frame_count(job, dir).max(1);
-                    let anim_job = s.anim > 0
-                        && !matches!(
-                            s.activity,
-                            wusel_game::entity::Activity::Idle
-                                | wusel_game::entity::Activity::GoTo { .. }
-                        );
-                    let age = (tick_f - s.anim_start as f32).max(0.0) as usize;
+                    let anim_job = anim > 0
+                        && (pastime.is_some()
+                            || s.strike
+                            || !matches!(
+                                s.activity,
+                                wusel_game::entity::Activity::Idle
+                                    | wusel_game::entity::Activity::GoTo { .. }
+                            ));
+                    let age = (tick_f - anim_start as f32).max(0.0) as usize;
                     let frame = if moving {
                         walk_frame(age, frames)
                     } else if anim_job {
@@ -1976,6 +2017,33 @@ impl Scene {
                     tint: [120, 40, 160, 220 - k as u8 * 60],
                 });
             }
+        }
+        // mushrooms dissolve, their spores fly to the farm
+        for &(from, to, start, grow, until) in &self.mil.spores {
+            if !w.inside(from) || !w.inside(to) || self.mil.fog_at(from) >= 3 {
+                continue;
+            }
+            let Some(gfx) = self.sets.get(6) else { continue };
+            let age = (tick_f - start as f32).max(0.0);
+            let (job, t) = match age < grow as f32 {
+                true => (crate::mil_view::fx::SPORES_GROW, 0.0),
+                false => (crate::mil_view::fx::SPORES, (age - grow as f32) / (until - start - grow).max(1) as f32),
+            };
+            let frame = age as usize % gfx.frame_count(job, 0).max(1);
+            let Some(image) = gfx.frame(job, 0, frame) else { continue };
+            let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
+                continue;
+            };
+            let (a, mut b) = (hpos(from), hpos(to));
+            let up = if job == crate::mil_view::fx::SPORES { 18.0 } else { 0.0 };
+            b = [b[0] - 48.0, b[1] - 90.0];
+            out.push(Draw {
+                sprite,
+                at: [a[0] + (b[0] - a[0]) * t, a[1] - up + (b[1] - a[1] + up) * t],
+                order: (from.y.max(to.y) as u32 * 4 + 3, from.x as u32),
+                fraction: 1.0,
+                tint: [255; 4],
+            });
         }
         for an in &self.mil.angels {
             if !w.inside(an.at) || self.mil.fog_at(an.at) >= 3 {

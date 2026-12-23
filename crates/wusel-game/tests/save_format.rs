@@ -32,7 +32,11 @@ fn trace() -> Registry {
     enums!(
         wusel_game::ai::eco::Entry,
         wusel_game::ai::eco::Goal,
+        wusel_game::ai::tribe::GroupKind,
+        wusel_game::ai::tribe::GroupOrder,
+        wusel_game::ai::tribe::Raid,
         wusel_game::animals::AState,
+        wusel_game::dark::FarmPhase,
         wusel_game::dark::ShamanSpell,
         wusel_game::dark::Task,
         wusel_game::entity::Activity,

@@ -9,13 +9,13 @@ use super::{
 };
 use crate::entity::{Activity, Id, Kind};
 use crate::game::Game;
-use crate::grid::{DIRS, Pos, Spiral, direction_of};
+use crate::grid::{Pos, Spiral, direction_of};
 use crate::walk::wflag;
 use crate::world::flag;
 
-/// Search radii of dark gardeners: near first, then wide (our choice).
-const SEARCH_NEAR: usize = 8;
-const SEARCH_FAR: usize = 24;
+/// How far a dark gardener looks for work, and how many cells at a time.
+const SEARCH_RADIUS: usize = 34;
+const SEARCH_CELLS: usize = 64;
 /// Idle dark gardeners / workers look for work again after this many ticks.
 const RETRY: u32 = 100;
 /// Slaves per farm before a slave picks another one.
@@ -73,7 +73,7 @@ impl Game {
         if e.owner == 0 {
             return false;
         }
-        let uid = e.uid;
+        let (uid, owner) = (e.uid, e.owner);
         let stype = self.entities.settler(id).map_or(0, |s| s.stype);
         // a stale record (order by the player, released worker)
         if let Some(r) = self.dark.workers.remove(&id) {
@@ -82,6 +82,8 @@ impl Game {
             }
         }
         match stype {
+            // (a computer player tells them where)
+            DARK_GARDENER if self.tribe_is_led(owner) => true,
             DARK_GARDENER => {
                 self.dark.workers.insert(id, Worker::new(uid, Task::Search));
                 if self.gardener_search_start(id) {
@@ -163,72 +165,34 @@ impl Game {
 
     // ------------------------------------------------------------ dark gardeners
 
-    /// A cell a (dark) gardener may convert, with the number of
-    /// neighbours already of the wanted kind.
-    fn convertible(&self, c: Pos, to_dark: bool, sector: u32) -> Option<usize> {
-        if !self.is_land_cell(c) {
-            return None;
+    /// Green land a dark gardener can work at or plant his herb on: nothing on it, nobody there.
+    fn may_garden(&self, c: Pos) -> bool {
+        const TAKEN: u8 =
+            flag::BLOCKED | flag::REPELLING | flag::DARK | flag::BUILDING | flag::DIG | flag::WORK;
+        self.may_darken(c) && {
+            let (w, i) = (&self.world, self.world.idx(c));
+            w.flags[i] & TAKEN == 0 && w.map_obj[i] == 0 && w.deco[i] == 0 && w.pile[i] == 0
         }
-        let i = self.world.idx(c);
-        let f = self.world.flags[i];
-        if f & (flag::WORK | flag::BUILDING) != 0 || (f & flag::DARK != 0) == to_dark {
-            return None;
-        }
-        if !to_dark && self.mushroom_at(c) {
-            return None;
-        }
-        // reachable: the cell or (objects) a neighbour in our walking sector
-        let t = self.tiling();
-        let reach = t.sector(&self.world, c) == sector
-            || DIRS
-                .iter()
-                .any(|&(dx, dy)| t.sector(&self.world, c.offset(dx, dy)) == sector);
-        if !reach {
-            return None;
-        }
-        Some(
-            DIRS.iter()
-                .filter(|&&(dx, dy)| {
-                    let q = c.offset(dx, dy);
-                    self.is_land_cell(q) && self.is_dark(q) == to_dark
-                })
-                .count(),
-        )
     }
 
-    /// Land to convert near `pos`: the first cell in spiral order with more
-    /// than 4 neighbours of the wanted kind, else the first with at least
-    /// one, else the first convertible one.
-    pub fn land_search(&self, pos: Pos, radius: usize, to_dark: bool) -> Option<Pos> {
-        let sector = self.tiling().sector(&self.world, pos);
-        if sector == 0 {
-            return None;
-        }
-        let (mut some, mut any) = (None, None);
-        for e in Spiral::get().up_to(radius) {
-            let c = pos.offset(e.dx as i32, e.dy as i32);
-            let Some(k) = self.convertible(c, to_dark, sector) else {
-                continue;
-            };
-            if k > 4 {
-                return Some(c);
-            }
-            if k >= 1 && some.is_none() {
-                some = Some(c);
-            }
-            if any.is_none() {
-                any = Some(c);
-            }
-        }
-        some.or(any)
-    }
-
-    /// Next work of a dark gardener (green land), near first, then wide.
+    /// His next work: he looks around him, some cells further with every try, and takes what is
+    /// near to him and above all to the place he was sent to.
     fn gardener_target(&self, id: Id) -> Option<Pos> {
         let pos = self.entities.get(id)?.pos;
-        [SEARCH_NEAR, SEARCH_FAR]
-            .into_iter()
-            .find_map(|r| self.land_search(pos, r, true))
+        let goal = self.dark.workers.get(&id).map(|w| w.goal).filter(|&g| g != Pos::default()).unwrap_or(pos);
+        let sector = self.tiling().sector(&self.world, pos);
+        let far = |a: Pos, b: Pos| {
+            let (dx, dy) = (a.x - b.x, a.y - b.y);
+            dx * dx + dy * dy - dx * dy
+        };
+        Spiral::get().up_to(SEARCH_RADIUS).chunks(SEARCH_CELLS).find_map(|cells| {
+            cells
+                .iter()
+                .map(|e| pos.offset(e.dx as i32, e.dy as i32))
+                .filter(|&c| self.may_garden(c) && self.tiling().sector(&self.world, c) == sector)
+                .take(SEARCH_CELLS / 2)
+                .min_by_key(|&c| far(c, pos) + 4 * far(c, goal))
+        })
     }
 
     /// Search and start the next work; false = nothing to do.
@@ -254,14 +218,30 @@ impl Game {
         true
     }
 
+    /// Where he can plant a shadow herb: next to him.
+    fn herb_place(&self, at: Pos) -> Option<Pos> {
+        Spiral::get().up_to(1)[1..]
+            .iter()
+            .map(|e| at.offset(e.dx as i32, e.dy as i32))
+            .find(|&c| self.may_garden(c) && self.object_fits(c, crate::ids::object::SHADOW_HERB, 0))
+    }
+
     fn update_gardener(&mut self, id: Id) {
         let tick = self.tick;
         let r = self.dark.workers[&id].clone();
-        let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
+        let Some((tribe, pos)) = self.entities.get(id).map(|e| (e.tribe, e.pos)) else {
+            return;
+        };
         match r.task {
             Task::Search => {
                 if !self.gardener_search_start(id) {
                     self.dark_give_up(id, RETRY);
+                }
+            }
+            Task::GoPlace => {
+                if self.dark_walk(id, r.goal, wflag::CLOSE_ENOUGH, "DG_WALK") != Some(false) {
+                    self.dark.workers.get_mut(&id).unwrap().task = Task::Search;
+                    self.sched.register(id, 1);
                 }
             }
             Task::GoConvert => {
@@ -273,7 +253,8 @@ impl Game {
                 ) {
                     Some(false) => {}
                     Some(true) => {
-                        self.face(id, r.target);
+                        let herb = self.herb_place(pos);
+                        self.face(id, herb.unwrap_or(r.target));
                         let dir = self.entities.settler(id).map_or(0, |s| s.dir);
                         let n = self.node_ticks(tribe, "DG_SEED", dir, 26);
                         self.set_anim(id, "DG_SEED");
@@ -291,7 +272,10 @@ impl Game {
                     return;
                 }
                 self.release_cell(r.target);
-                self.convert_patch(r.target, true);
+                if let Some(c) = self.herb_place(pos) {
+                    self.plant_herb(c);
+                }
+                self.darken(pos, false);
                 let w = self.dark.workers.get_mut(&id).unwrap();
                 w.task = Task::Search;
                 w.reserved = false;
@@ -302,8 +286,7 @@ impl Game {
         }
     }
 
-    /// Player/AI order: dark gardeners walk to `at` and work there (the walk
-    /// is a plain `GoTo`; the idle hook starts the search from there);
+    /// Player/AI order: dark gardeners walk to `at` and work around it;
     /// gardeners get a specialist order, shamans a move order.
     pub fn dark_send_to_work(&mut self, player: u8, id: Id, at: Pos) {
         let Some(e) = self
@@ -340,12 +323,13 @@ impl Game {
                 self.release_cell(r.target);
             }
         }
+        let uid = self.entities.get(id).map_or(0, |e| e.uid);
+        let mut w = Worker::new(uid, Task::GoPlace);
+        w.goal = at;
+        self.dark.workers.insert(id, w);
         if let Some(s) = self.entities.settler_mut(id) {
-            s.activity = Activity::GoTo {
-                to: at,
-                enter: false,
-            };
-            s.walker.go(at, wflag::CLOSE_ENOUGH);
+            s.activity = Activity::Dark;
+            s.walker.stop();
         }
         self.sched.register(id, 1);
     }
@@ -357,6 +341,10 @@ impl Game {
         let r = self.dark.workers[&id].clone();
         let farm = r.building;
         let tribe = self.entities.get(id).map_or(0, |e| e.tribe);
+        if r.task == Task::GoTemple {
+            self.farmer_brings_sphere(id, &r);
+            return;
+        }
         if !self.farmer_of(farm, id) {
             // the farm is gone: free farmer again
             if let Some(s) = self.entities.settler_mut(id) {
@@ -368,23 +356,13 @@ impl Game {
         }
         match r.task {
             Task::Inside => {}
-            Task::GoPlant | Task::GoHarvest => {
-                let anim = if r.task == Task::GoPlant {
-                    "MF_WALK_SMALLMUSHROOM"
-                } else {
-                    "MF_WALK"
-                };
-                match self.dark_walk(
-                    id,
-                    r.target,
-                    wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH,
-                    anim,
-                ) {
+            Task::GoPlant => {
+                let flags = wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH;
+                match self.dark_walk(id, r.target, flags, "MF_WALK_SMALLMUSHROOM") {
                     Some(false) => {}
                     Some(true) => {
                         self.face(id, r.target);
-                        let plant = r.task == Task::GoPlant;
-                        let part = if plant { "MF_PLANT" } else { "MF_PICKUP_MANA" };
+                        let part = "MF_PLANT";
                         let dir = self.entities.settler(id).map_or(0, |s| s.dir);
                         let mut n = self.node_ticks(tribe, part, dir, 0);
                         if n <= 1 {
@@ -392,87 +370,23 @@ impl Game {
                         }
                         self.set_anim(id, part);
                         let w = self.dark.workers.get_mut(&id).unwrap();
-                        w.task = if plant { Task::Plant } else { Task::Harvest };
+                        w.task = Task::Plant;
                         w.until = tick + n;
                         self.sched.register(id, n);
                     }
                     None => self.farmer_home(id),
                 }
             }
-            Task::Plant | Task::Harvest => {
+            Task::Plant => {
                 if tick < r.until {
                     self.sched.register(id, r.until - tick);
                     return;
                 }
-                self.release_cell(r.target);
-                if let Some(w) = self.dark.workers.get_mut(&id) {
-                    w.reserved = false;
-                }
                 let i = self.world.idx(r.target);
-                if r.task == Task::Plant {
-                    if self.world.deco[i] == 0
-                        && self.world.map_obj[i] == 0
-                        && self.is_dark(r.target)
-                    {
-                        self.plant(r.target, crate::ids::plant::MUSHROOM);
-                    }
-                    self.farmer_home(id);
-                    return;
+                if self.world.deco[i] == 0 && self.world.map_obj[i] == 0 && self.is_dark(r.target) {
+                    self.plant(r.target, crate::ids::plant::MUSHROOM);
                 }
-                let ripe = crate::crops::is_mushroom(self.world.deco[i])
-                    && self.world.deco_stage[i] == crate::crops::STAGE_RIPE;
-                if !ripe {
-                    self.farmer_home(id);
-                    return;
-                }
-                self.remove_plant(r.target);
-                let (owner, pos) = self.entities.get(id).map(|e| (e.owner, e.pos)).unwrap();
-                match self.nearest_temple(owner, pos) {
-                    Some(t) => {
-                        let w = self.dark.workers.get_mut(&id).unwrap();
-                        w.task = Task::GoTemple;
-                        w.building2 = t;
-                        w.fails = 0;
-                        self.sched.register(id, 1);
-                    }
-                    None => self.farmer_home(id),
-                }
-            }
-            Task::GoTemple => {
-                let Some(door) = self
-                    .entities
-                    .get(r.building2)
-                    .filter(|e| e.alive)
-                    .and_then(|_| self.door_of(r.building2))
-                else {
-                    self.farmer_home(id);
-                    return;
-                };
-                match self.dark_walk(
-                    id,
-                    door,
-                    wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH,
-                    "MF_WALK_MANA",
-                ) {
-                    Some(false) => {}
-                    Some(true) => {
-                        let owner = self.entities.get(id).map_or(0, |e| e.owner);
-                        let mana = self.mana_per_sphere(owner);
-                        if let Some(p) = self.player_mut(owner) {
-                            p.mana += mana;
-                            p.mana_total += mana;
-                        }
-                        if let Some(p) = self.dark_player(owner) {
-                            p.mana_spheres += 1;
-                        }
-                        self.dark.events.push(super::DarkEvent::Mana {
-                            player: owner,
-                            at: door,
-                        });
-                        self.farmer_home(id);
-                    }
-                    None => self.farmer_home(id),
-                }
+                self.farmer_home(id);
             }
             Task::GoHome => {
                 let Some(door) = self.door_of(farm) else {
@@ -511,6 +425,48 @@ impl Game {
         }
     }
 
+    /// He walks to the temple with the sphere, and that is the last one sees of him.
+    fn farmer_brings_sphere(&mut self, id: Id, r: &Worker) {
+        let Some((owner, pos)) = self.entities.get(id).map(|e| (e.owner, e.pos)) else {
+            return;
+        };
+        let stands = |t: Id| t != 0 && self.entities.get(t).is_some_and(|e| e.alive && e.owner == owner);
+        let temple = if stands(r.building2) { r.building2 } else { self.nearest_temple(owner, pos).unwrap_or(0) };
+        let Some(door) = self.door_of(temple) else {
+            self.dark_give_up(id, RETRY);
+            return;
+        };
+        match self.dark_walk(id, door, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH, "MF_WALK_MANA") {
+            Some(false) => {}
+            Some(true) => {
+                let mana = self.mana_per_sphere(owner);
+                if let Some(p) = self.player_mut(owner) {
+                    p.mana += mana;
+                    p.mana_total += mana;
+                }
+                if let Some(p) = self.dark_player(owner) {
+                    p.mana_spheres += 1;
+                }
+                self.dark.events.push(super::DarkEvent::Mana { player: owner, at: door });
+                self.dark.workers.remove(&id);
+                let i = self.world.idx(pos);
+                if self.world.map_obj[i] == id {
+                    self.world.map_obj[i] = 0;
+                }
+                self.kill(id);
+            }
+            None => {
+                let w = self.dark.workers.get_mut(&id).unwrap();
+                w.fails += 1;
+                if w.fails > 5 {
+                    self.dark_give_up(id, RETRY);
+                } else {
+                    self.sched.register(id, 31);
+                }
+            }
+        }
+    }
+
     fn farmer_home(&mut self, id: Id) {
         if let Some(w) = self.dark.workers.get_mut(&id) {
             if w.reserved {
@@ -529,7 +485,7 @@ impl Game {
     // ------------------------------------------------------------ slaves
 
     /// Slaves work at a farm of their owner: they walk to spots around it
-    /// and polish (cosmetic, without a production effect).
+    /// and polish; with them the farm finds its ripe mushrooms sooner.
     fn update_slave(&mut self, id: Id) {
         let tick = self.tick;
         let r = self.dark.workers[&id].clone();

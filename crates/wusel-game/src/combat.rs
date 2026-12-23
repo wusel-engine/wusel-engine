@@ -605,7 +605,8 @@ impl Game {
         None
     }
 
-    /// Ranged units flee from enemies inside their minimum range.
+    /// Ranged units leave when an enemy is inside their minimum range: who that is, and
+    /// where to.
     fn evade_scan(&mut self, id: Id, c: Class) -> Option<(Id, Pos)> {
         let e = self.entities.get(id)?;
         let (pos, owner) = (e.pos, e.owner);
@@ -619,7 +620,10 @@ impl Game {
             }
         }
         let (near, dir) = found?;
-        let fd = (dir as u32 + self.rng.modulo(3) + 2) % 6;
+        // away from him; the original does not know where he is and always takes one of the
+        // three directions to the left
+        let from = if self.tweaks.archers_retreat { dir as u32 } else { 0 };
+        let fd = (from + self.rng.modulo(3) + 2) % 6;
         let (sx, sy) = DIRS[fd as usize];
         let aim = pos.offset(6 * sx, 6 * sy);
         let sector = self.tiling().sector(&self.world, pos);

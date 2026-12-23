@@ -4,7 +4,7 @@ use crate::entity::{DecoObj, Id, Kind};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::ids::object;
-use crate::world::{flag, ground};
+use crate::world::{cost, flag, ground};
 use wusel_formats::defines::{self, MAP_OBJECT_TYPES};
 
 pub const RES_STONE: u8 = 0x60;
@@ -107,6 +107,135 @@ impl Game {
             } else if let Some(n) = stone_size(o) {
                 self.world.resource[i] = RES_STONE | (n + 1).min(15);
             }
+        }
+    }
+
+    /// The ground an object of this type takes (objectInfo.xml): does it only repel (crops), how
+    /// many rings block (its own cell is the first), up to which ring nothing may be built.
+    fn object_rings(&self, obj: u16) -> (bool, usize, usize) {
+        match self.rules().data.objects.get(&(obj as i32)) {
+            Some(o) if o.repellent => (true, 0, 1),
+            Some(o) => {
+                let blocking = o.blocking.clamp(0, 8) as usize;
+                (false, blocking, blocking + o.building.clamp(0, 8) as usize)
+            }
+            None => (false, 0, 0),
+        }
+    }
+
+    /// Cells of the first `rings` rings around `p`, with their ring.
+    fn ring_cells(&self, p: Pos, rings: usize) -> Vec<(Pos, usize)> {
+        if rings == 0 {
+            return Vec::new();
+        }
+        let near = Spiral::get().up_to(rings - 1);
+        let cells = near.iter().map(|e| (p.offset(e.dx as i32, e.dy as i32), e.ring as usize));
+        cells.filter(|(c, _)| self.world.inside(*c)).collect()
+    }
+
+    /// Does an object of this type fit at `p`, with `extra` more free rings around it?
+    pub(crate) fn object_fits(&self, p: Pos, obj: u16, extra: usize) -> bool {
+        const TAKEN: u8 = 0x7B;
+        let w = &self.world;
+        if !w.inside(p) || w.deco[w.idx(p)] != 0 || w.pile[w.idx(p)] != 0 {
+            return false;
+        }
+        let (_, blocking, all) = self.object_rings(obj);
+        let near = Spiral::get().up_to((all + extra).max(1) - 1);
+        near.iter().all(|e| {
+            let c = p.offset(e.dx as i32, e.dy as i32);
+            w.inside(c) && {
+                let i = w.idx(c);
+                w.flags[i] & TAKEN == 0 && (e.ring as usize >= blocking || w.map_obj[i] == 0)
+            }
+        })
+    }
+
+    /// Mark the ground an object takes at `p`: a tree its own cell and the ring around it
+    /// (where nobody can build), a heap of stones two rings, the first of them blocked.
+    pub(crate) fn mark_object(&mut self, p: Pos, obj: u16) {
+        let (repels, blocking, all) = self.object_rings(obj);
+        let cells = self.ring_cells(p, all);
+        for &(c, ring) in &cells {
+            let i = self.world.idx(c);
+            self.world.flags[i] |= flag::DECO;
+            if ring < blocking {
+                self.world.flags[i] |= flag::BLOCKED;
+            }
+        }
+        if repels {
+            let i = self.world.idx(p);
+            self.world.flags[i] |= flag::REPELLING;
+            self.world.set_move_class(p, cost::REPELLED);
+        }
+        self.tile_object(&cells, blocking);
+    }
+
+    /// An object is gone from `p`: the ground it took is free again.
+    pub(crate) fn unmark_object(&mut self, p: Pos, obj: u16) {
+        let (repels, blocking, all) = self.object_rings(obj);
+        let cells = self.ring_cells(p, all);
+        for &(c, ring) in &cells {
+            let i = self.world.idx(c);
+            // (another object keeps its own cell)
+            if ring > 0 && self.world.deco[i] != 0 {
+                continue;
+            }
+            self.world.flags[i] &= !flag::DECO;
+            if ring < blocking && self.may_unblock(c) {
+                self.world.flags[i] &= !flag::BLOCKED;
+            }
+        }
+        if repels {
+            let i = self.world.idx(p);
+            self.world.flags[i] &= !flag::REPELLING;
+            if self.world.pile[i] == 0 {
+                self.world.set_move_class(p, cost::NORMAL);
+            }
+        }
+        self.tile_object(&cells, blocking);
+    }
+
+    /// Nothing but an object can have blocked this cell.
+    fn may_unblock(&self, c: Pos) -> bool {
+        let i = self.world.idx(c);
+        ground::props(self.world.ground[i]) & ground::BLOCKED == 0
+            && self.world.flags[i] & flag::BUILDING == 0
+            && !self.world.near_edge(c, 1)
+    }
+
+    fn tile_object(&mut self, cells: &[(Pos, usize)], blocking: usize) {
+        let changed: Vec<Pos> = cells.iter().filter(|c| c.1 < blocking).map(|c| c.0).collect();
+        if let (false, Some(t)) = (changed.is_empty(), self.tiling.as_mut()) {
+            t.update(&self.world, &changed);
+        }
+    }
+
+    /// Savegames up to format 5: felled trees and used up stones left the ground around them
+    /// taken, planted trees did not take it.
+    pub(crate) fn repair_objects(&mut self) {
+        let mut want = vec![0u8; self.world.cells()];
+        for i in 0..want.len() {
+            let obj = self.world.deco[i];
+            if obj == 0 {
+                continue;
+            }
+            let (_, blocking, all) = self.object_rings(obj);
+            for (c, ring) in self.ring_cells(self.world.pos(i), all) {
+                want[self.world.idx(c)] |= flag::DECO | if ring < blocking { flag::BLOCKED } else { 0 };
+            }
+        }
+        for (i, want) in want.into_iter().enumerate() {
+            let had = self.world.flags[i];
+            if had & flag::BUILDING != 0 {
+                continue;
+            }
+            if had & flag::DECO != 0 && want & flag::BLOCKED == 0 && self.may_unblock(self.world.pos(i)) {
+                self.world.flags[i] &= !flag::BLOCKED;
+            }
+            // (nobody is locked in: a cell somebody stands on stays free)
+            let want = if self.world.map_obj[i] != 0 { want & !flag::BLOCKED } else { want };
+            self.world.flags[i] = self.world.flags[i] & !flag::DECO | want;
         }
     }
 
@@ -399,10 +528,7 @@ impl Game {
             if left == 0 || n == 0 {
                 self.world.deco[i] = 0;
                 self.world.resource[i] = 0;
-                self.world.flags[i] &= !(flag::BLOCKED | flag::DECO);
-                if let Some(t) = self.tiling.as_mut() {
-                    t.update(&self.world, &[p]);
-                }
+                self.unmark_object(p, obj);
             } else {
                 self.world.resource[i] = RES_STONE | left;
                 let name = format!("OBJECT_STONEMINE1_{:02}", n - 1);
@@ -432,11 +558,8 @@ impl Game {
         let obj = 1 + self.rng.modulo(22) as u16;
         self.world.deco[i] = obj;
         self.world.deco_stage[i] = 0;
-        self.world.flags[i] |= flag::BLOCKED | flag::DECO;
         self.world.deco_version += 1;
-        if let Some(t) = self.tiling.as_mut() {
-            t.update(&self.world, &[p]);
-        }
+        self.mark_object(p, obj);
         if let Some(id) = self.entities.create(
             0,
             0,
@@ -496,10 +619,7 @@ impl Game {
                 }
                 if d.stage > 13 {
                     self.world.deco[i] = 0;
-                    self.world.flags[i] &= !(flag::BLOCKED | flag::DECO);
-                    if let Some(t) = self.tiling.as_mut() {
-                        t.update(&self.world, &[p]);
-                    }
+                    self.unmark_object(p, d.obj);
                     remove = true;
                 }
             }

@@ -218,7 +218,7 @@ impl Game {
     }
 
     /// Execute spell `k` of `tribe` at `at` (military spells).
-    pub(crate) fn cast_effect(&mut self, priest: Id, owner: u8, tribe: u8, k: u8, at: Pos) {
+    pub(crate) fn cast_effect(&mut self, priest: Id, owner: u8, tribe: u8, k: u8, at: Pos) -> usize {
         let tick = self.tick;
         let radius = self.magic_array("SpellRadii", tribe, k, 8).clamp(0, 30);
         let lmin = self
@@ -257,9 +257,11 @@ impl Game {
                     .filter(|&i| self.unit(i).is_some_and(|u| u.shield_until <= tick))
                     .take(limit)
                     .collect();
+                let done = ids.len();
                 for i in ids {
                     self.unit_mut(i).unwrap().shield_until = tick + dur;
                 }
+                done
             }
             // Roman lightning
             (0, spell::ATTACK) => {
@@ -277,6 +279,7 @@ impl Game {
                     .filter(|&i| enemy(self, i) && (2..=7).contains(&self.unit_wt(i)))
                     .take(limit)
                     .collect();
+                let done = ids.len();
                 for i in ids {
                     let d = if dmax > dmin {
                         dmin + self.rng.modulo((dmax - dmin + 1) as u32) as i32
@@ -285,6 +288,7 @@ impl Game {
                     };
                     self.decrease(i, d, owner);
                 }
+                done
             }
             // Roman convert soldiers
             (0, spell::SOLDIERS) => {
@@ -294,6 +298,7 @@ impl Game {
                     .filter(|&i| enemy(self, i) && (2..=5).contains(&self.unit_wt(i)))
                     .take(limit)
                     .collect();
+                let done = ids.len();
                 for i in ids {
                     let stype = self.entities.settler(i).unwrap().stype;
                     let new_type = match warrior_type(stype) {
@@ -302,6 +307,7 @@ impl Game {
                     };
                     self.convert_unit(i, owner, new_type);
                 }
+                done
             }
             // Viking freeze foes / fear / bloodlust
             (1, spell::DEFENCE) | (1, spell::SOLDIERS) => {
@@ -312,6 +318,7 @@ impl Game {
                     .filter(|&i| self.unit(i).is_some())
                     .take(limit)
                     .collect();
+                let done = ids.len();
                 for i in ids {
                     let u = self.unit_mut(i).unwrap();
                     if k == spell::DEFENCE {
@@ -320,6 +327,7 @@ impl Game {
                         u.frightened_until = tick + dur;
                     }
                 }
+                done
             }
             (1, spell::ATTACK) => {
                 let ids: Vec<Id> = self
@@ -329,9 +337,11 @@ impl Game {
                     .filter(|&i| self.unit(i).is_some_and(|u| u.bloodlust_until <= tick))
                     .take(limit)
                     .collect();
+                let done = ids.len();
                 for i in ids {
                     self.unit_mut(i).unwrap().bloodlust_until = tick + dur;
                 }
+                done
             }
             // Thor's hammer: first enemy non-Dark building
             (1, spell::SPECIAL) => {
@@ -361,6 +371,7 @@ impl Game {
                         },
                     });
                 }
+                target.is_some() as usize
             }
             // Maya ban foes: enemies around the priest moved to the target
             (2, spell::DEFENCE) => {
@@ -372,6 +383,7 @@ impl Game {
                     .filter(|&i| self.unit(i).is_some())
                     .take(limit)
                     .collect();
+                let done = ids.len();
                 for i in ids {
                     let p = self.entities.get(i).unwrap().pos;
                     let aim = at.offset(p.x - ppos.x, p.y - ppos.y);
@@ -385,6 +397,7 @@ impl Game {
                     };
                     self.teleport(i, c);
                 }
+                done
             }
             // Maya punish bowmen
             (2, spell::ATTACK) => {
@@ -394,9 +407,11 @@ impl Game {
                     .filter(|&i| enemy(self, i) && self.unit_wt(i) == 3)
                     .take(limit)
                     .collect();
+                let done = ids.len();
                 for i in ids {
                     self.kill_entity(i, owner);
                 }
+                done
             }
             // Maya raise rank
             (2, spell::SOLDIERS) => {
@@ -421,6 +436,7 @@ impl Game {
                     self.convert_unit(i, eo, new_type);
                     n += 1;
                 }
+                n
             }
             // Trojan fortify doors
             (4, spell::DEFENCE) => {
@@ -439,11 +455,13 @@ impl Game {
                     })
                     .take(limit)
                     .collect();
+                let done = towers.len();
                 for t in towers {
                     if self.ensure_tower(t) {
                         self.mil.towers.get_mut(&t).unwrap().fortified_until = tick + dur;
                     }
                 }
+                done
             }
             // Trojan invisibility (own units only)
             (4, spell::ATTACK) => {
@@ -456,11 +474,13 @@ impl Game {
                     })
                     .take(limit)
                     .collect();
+                let done = ids.len();
                 for i in ids {
                     if let Some(u) = self.unit_mut(i) {
                         u.invisible_until = tick + dur;
                     }
                 }
+                done
             }
             // Trojan pacify
             (4, spell::SOLDIERS) => {
@@ -471,6 +491,7 @@ impl Game {
                     .filter(|&i| self.unit(i).is_some())
                     .take(limit)
                     .collect();
+                let done = ids.len();
                 for i in ids {
                     let e = self.entities.get(i).unwrap();
                     let (pos, etribe) = (e.pos, e.tribe);
@@ -494,14 +515,16 @@ impl Game {
                         self.drop_goods(pos, weapon, 1);
                     }
                 }
+                done
             }
             // Trojan oracle: lift the fog around the target
             (4, spell::SPECIAL) => {
                 self.mil.fog_spots.retain(|s| s.2 > tick);
                 self.mil.fog_spots.push((at, owner, tick + self.numbers().oracle_ticks as u32));
+                1
             }
             // non-military spells (spells.rs)
-            _ => self.cast_civil_spell(owner, tribe, k, at, radius, limit, dur),
+            _ => self.cast_civil_spell(owner, tribe, k, at, radius, limit),
         }
     }
 
