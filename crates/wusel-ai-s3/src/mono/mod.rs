@@ -36,6 +36,7 @@
 //! | Tools, bricklayers | ordered and limited as in [`crate::jsettlers::shortage`] |
 //! | Decisions | in several ticks, so that none takes long |
 //! | Pioneers | a few, while there are no soldiers for another tower |
+//! | Attacks | with most of the army, and on somebody at home only when the whole army is stronger |
 //! | Defence at home | begins when it is as strong as the attackers, not only when it is stronger |
 //!
 //! What it cannot do: ships, donkeys, trade and machines of war. The original does none of these

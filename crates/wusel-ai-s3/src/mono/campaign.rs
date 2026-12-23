@@ -236,6 +236,13 @@ impl Mind {
         i64::from(v.soldiers_of(player)) * f.new_soldier(MovableKind::soldier(Arm::Swordsman, 0))
     }
 
+    /// Enemies the whole army is strong enough for, as this character sees it.
+    pub(super) fn inferior(&self, f: &Field) -> Vec<u8> {
+        let ratio = i64::from(self.careful(self.character.campaigns.army));
+        let army = self.army(f);
+        f.s.v.enemies().filter(|&p| ratio == 0 || army * 100 >= self.army_of(f, p) * ratio).collect()
+    }
+
     /// The tower that is worst defended, not too far away.
     fn attack_weakest(&mut self, f: &Field, ready: &[&Movable]) -> bool {
         let campaigns = self.character.campaigns;
@@ -243,12 +250,7 @@ impl Mind {
         if infantry.len() < campaigns.fewest {
             return false;
         }
-        let army = self.army(f);
-        let is_strong_enough = |player: u8| {
-            let ratio = i64::from(self.careful(campaigns.army));
-            ratio == 0 || army * 100 >= self.army_of(f, player) * ratio
-        };
-        let enemies: Vec<u8> = f.s.v.enemies().filter(|&p| is_strong_enough(p)).collect();
+        let enemies = self.inferior(f);
         let center = center_of(&infantry);
         let mut targets: Vec<(i64, Pos, &Fort)> = Vec::new();
         for fort in f.forts.iter().filter(|fort| enemies.contains(&fort.b.player)) {

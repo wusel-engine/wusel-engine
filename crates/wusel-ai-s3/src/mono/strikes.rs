@@ -265,6 +265,11 @@ impl Mind {
                 && f.fire(g.center) * 100 <= g.strength * FIRE
         };
         let mut targets: Vec<&Group> = f.groups.iter().filter(is_target).collect();
+        // on their own land all of them come to help
+        if targets.iter().any(|g| is_at_home(f, g)) {
+            let inferior = self.inferior(f);
+            targets.retain(|g| !is_at_home(f, g) || g.members.iter().all(|m| inferior.contains(&m.player)));
+        }
         targets.sort_by_key(|g| (g.strength, f.to_tower(g.center), g.center));
         for group in targets.into_iter().take(MOST) {
             let mut ready = free.clone();
@@ -277,6 +282,11 @@ impl Mind {
             }
         }
     }
+}
+
+fn is_at_home(f: &Field, group: &Group) -> bool {
+    let owner = f.s.v.reader().owner(group.center);
+    group.members.iter().any(|m| owner == Some(m.player))
 }
 
 /// They stand around where all land belongs to them.

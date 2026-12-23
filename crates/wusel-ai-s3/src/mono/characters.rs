@@ -48,7 +48,8 @@ pub struct Campaigns {
     pub abort: u32,
     /// So much stronger than all of the enemy the whole army must be; 0: does not matter.
     pub army: u32,
-    /// So many of the other soldiers come along.
+    /// So many of the other soldiers come along, in percent. More than in the original, for here
+    /// a tower falls slowly enough for everybody around to come to its help.
     pub commit: u32,
     /// No farther from the own land than this; 0: does not matter.
     pub reach: i32,
@@ -120,7 +121,7 @@ impl Character {
     }
 }
 
-const CAMPAIGNS: Campaigns = Campaigns { ratio: 150, fewest: 4, abort: 150, army: 150, commit: 0, reach: 0 };
+const CAMPAIGNS: Campaigns = Campaigns { ratio: 150, fewest: 4, abort: 150, army: 150, commit: 70, reach: 0 };
 const STRIKES: Strikes = Strikes { ratio: 150, range: 100, retreat: 100, depth: 0, spares_wounded: true };
 
 pub const STANDARD: Character = Character {
@@ -164,7 +165,7 @@ pub const UNYIELDING: Character = Character {
     text: "Made for the Asians. Hardly ever gives up an attack, and nobody knows which of its towers its soldiers \
            guard.",
     habits: &[Habit::RotatingTowers, Habit::GuardByThreat, Habit::Summoner],
-    campaigns: Campaigns { ratio: 140, abort: 50, army: 140, commit: 30, ..CAMPAIGNS },
+    campaigns: Campaigns { ratio: 140, abort: 50, army: 140, ..CAMPAIGNS },
     strikes: Strikes { retreat: 50, ..STRIKES },
     ..STANDARD
 };
@@ -181,7 +182,7 @@ pub const LEGION: Character = Character {
         Habit::GuardByThreat,
         Habit::Summoner,
     ],
-    campaigns: Campaigns { fewest: 8, commit: 60, ..CAMPAIGNS },
+    campaigns: Campaigns { fewest: 8, commit: 85, ..CAMPAIGNS },
     sites: 7,
     waves: (420, 240),
     early_gold: 10,
@@ -200,7 +201,7 @@ pub const SKIRMISHER: Character = Character {
         Habit::Thieves,
         Habit::Summoner,
     ],
-    campaigns: Campaigns { ratio: 200, abort: 200, army: 0, fewest: 2, reach: 60, ..CAMPAIGNS },
+    campaigns: Campaigns { ratio: 200, abort: 200, army: 0, fewest: 2, commit: 30, reach: 60 },
     strikes: Strikes { range: 150, depth: 8, ..STRIKES },
     ..STANDARD
 };
