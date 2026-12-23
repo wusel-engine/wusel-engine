@@ -236,12 +236,12 @@ fn arrows_fly_and_hit_a_place() {
 fn gold_makes_strong() {
     let mut s = village();
     let strength = |s: &mut State, player, home| s.with(|w| w.combat_strength(player, home)).unwrap();
-    // log2(22) / 9
-    assert_eq!((strength(&mut s, 0, false), strength(&mut s, 0, true)), (495, 1000));
-    s.with(|w| (0..10).for_each(|i| goods(w, at(60 + i, 60), Good::Gold, 5)));
-    // log2(72) / 9
-    assert_eq!((strength(&mut s, 0, false), strength(&mut s, 0, true)), (685, 1000));
-    assert_eq!(strength(&mut s, 1, false), 495);
+    // as if there were 48 bars
+    assert_eq!((strength(&mut s, 0, false), strength(&mut s, 0, true)), (500, 1000));
+    s.with(|w| (0..4).for_each(|i| goods(w, at(60 + i, 60), Good::Gold, 8)));
+    assert_eq!((strength(&mut s, 0, false), strength(&mut s, 0, true)), (625, 1000));
+    s.with(|w| (4..12).for_each(|i| goods(w, at(60 + i, 60), Good::Gold, 8)));
+    assert_eq!((strength(&mut s, 0, false), strength(&mut s, 1, false)), (750, 500));
     s.with(|w| {
         for y in 0..20 {
             (0..10).for_each(|i| goods(w, at(60 + i, 62 + y), Good::Gold, 8));
@@ -249,13 +249,14 @@ fn gold_makes_strong() {
     });
     let home = strength(&mut s, 0, true);
     assert!(home > 1000 && home == strength(&mut s, 0, false), "{home}");
-    // gems for the Egyptians
+    // gems for the Egyptians, to whom gold is worth half
     let mut s = village();
     s.players[0].people = People::Egyptian;
     s.with(|w| goods(w, at(60, 60), Good::Gold, 8));
-    s.with(|w| goods(w, at(61, 60), Good::Gems, 5));
-    // log2(22 + 4 + 10) / 9
-    assert_eq!(strength(&mut s, 0, false), 574);
+    s.with(|w| goods(w, at(61, 60), Good::Gems, 6));
+    assert_eq!(strength(&mut s, 0, false), 562);
+    // the more players, the weaker everybody is at first
+    assert_eq!([2, 5, 9].map(|n| s.numbers().first_gold(n)), [48, 27, 14]);
     // what one hit does: at home and with spells
     s.with(|w| {
         let id = w.add_movable(Swordsman1, 0, at(65, 60));

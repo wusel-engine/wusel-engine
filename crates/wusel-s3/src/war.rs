@@ -96,25 +96,20 @@ pub(crate) struct Look {
     pub towers: bool,
 }
 
-/// log2(n / 100) in 4096ths.
-fn log2_of_hundredths(n: u32) -> i32 {
-    const BITS: u32 = 20;
-    let x = ((n as u64) << BITS) / 100;
-    if x < 1 << BITS {
-        return 0;
+/// Full strength.
+const WHOLE: i32 = 2048;
+
+/// The strength abroad with so many bars of gold.
+fn strength_of(bars: u32) -> i32 {
+    /// Up to so many bars each adds so much.
+    const STEPS: [(i32, i32); 5] = [(48, 16), (80, 8), (144, 4), (272, 2), (i32::MAX / 2, 1)];
+    let bars = bars.min(1_000_000) as i32;
+    let (mut from, mut strength) = (0, 256);
+    for (to, each) in STEPS {
+        strength += (bars.min(to) - from).max(0) * each;
+        from = to;
     }
-    let whole = x.ilog2() - BITS;
-    let mut rest = x >> whole;
-    let mut result = whole as i32;
-    for _ in 0..12 {
-        rest = (rest * rest) >> BITS;
-        result *= 2;
-        if rest >= 2 << BITS {
-            rest >>= 1;
-            result += 1;
-        }
-    }
-    result
+    strength
 }
 
 impl<'a> Reader<'a> {
@@ -123,21 +118,21 @@ impl<'a> Reader<'a> {
         m.visible && m.is_attackable()
     }
 
-    /// How strong the soldiers of a player are, in thousandths: the more gold
+    /// How strong the soldiers of a player are, in [`WHOLE`]ths: the more gold
     /// lies on the player's land, the stronger they are abroad. For the
     /// Egyptians gold is worth half, but gems count twice.
-    pub fn combat_strength(self, player: u8, on_own_land: bool) -> i32 {
-        /// By number of players, in hundredths.
-        const START: [u32; 20] =
-            [2900, 2200, 1400, 1025, 800, 600, 500, 470, 420, 380, 330, 310, 290, 270, 260, 240, 230, 220, 210, 200];
-        let players = self.s.players.iter().filter(|p| p.playing).count().clamp(1, START.len());
+    fn strength(self, player: u8, on_own_land: bool) -> i32 {
+        let players = self.s.players.iter().filter(|p| p.playing).count();
         let people = self.s.players.get(player as usize).map_or(People::Roman, |p| p.people);
         let gold = self.goods_stored(player, Good::Gold);
-        let moral = if people == People::Egyptian { gold / 2 + 2 * self.goods_stored(player, Good::Gems) } else { gold };
-        // log2(moral + start) / 9
-        let sum = moral.min(1_000_000) * 100 + START[players - 1];
-        let abroad = log2_of_hundredths(sum) * 1000 / (9 * 4096);
-        if on_own_land { abroad.max(10 * self.s.numbers.home_strength) } else { abroad }
+        let gold = if people == People::Egyptian { gold / 2 + 2 * self.goods_stored(player, Good::Gems) } else { gold };
+        let abroad = strength_of(gold.saturating_add(self.s.numbers.first_gold(players)));
+        if on_own_land { abroad.max(self.s.numbers.home_strength * WHOLE / 100) } else { abroad }
+    }
+
+    /// The same in thousandths.
+    pub fn combat_strength(self, player: u8, on_own_land: bool) -> i32 {
+        (self.strength(player, on_own_land) as i64 * 1000 / WHOLE as i64) as i32
     }
 
     /// The strength of one hit of a soldier here and now, in [`HEALTH_UNIT`]s.
@@ -328,14 +323,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn logarithms() {
-        assert_eq!(log2_of_hundredths(100), 0);
-        assert_eq!(log2_of_hundredths(200), 4096);
-        assert_eq!(log2_of_hundredths(51_200), 9 * 4096);
-        for n in [110, 1025, 2900, 3333, 98_765, 100_000_000] {
-            let exact = (n as f64 / 100.0).log2() * 4096.0;
-            assert!((log2_of_hundredths(n) as f64 - exact).abs() < 2.0, "{n}");
-        }
-        assert!((100..60_000).all(|n| log2_of_hundredths(n) <= log2_of_hundredths(n + 1)));
+    fn gold_gives_less_and_less() {
+        // what the original shows with so many bars, 48 of them the start for two players
+        let percent = |bars: u32| strength_of(bars) * 100 / WHOLE;
+        assert_eq!([48, 48 + 16, 48 + 32, 48 + 96, 48 + 992].map(percent), [50, 56, 62, 75, 125]);
+        assert_eq!((percent(0), percent(27), percent(14)), (12, 33, 23));
+        assert!((0..2000).all(|bars| strength_of(bars) < strength_of(bars + 1)));
+        assert!(strength_of(u32::MAX) > 0);
     }
 }

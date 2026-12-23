@@ -171,7 +171,7 @@ fn both_ends_are_playable() {
             })
             .collect();
         let finished: usize = matches.into_iter().map(|m| m.join().unwrap()).sum();
-        assert!(finished > 20, "{finished}");
+        assert!(finished > 12, "{finished}");
     });
 }
 

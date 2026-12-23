@@ -184,6 +184,9 @@ pub struct Numbers {
     pub arrow_time: u32,
     /// Strength on the own land is never below this, in percent.
     pub home_strength: i32,
+    /// Everybody is as strong as if so many bars of gold were there from the
+    /// start, by number of players. See [`crate::war`] for what gold does.
+    first_gold: [u32; 20],
 
     pub pioneer_time: u32,
     pub pioneer_radius: i32,
@@ -330,6 +333,12 @@ impl Numbers {
         [(Good::Plank, planks), (Good::Iron, iron)]
     }
 
+    /// Bars of gold nobody has but everybody is as strong as, for a game of so
+    /// many players.
+    pub fn first_gold(&self, players: usize) -> u32 {
+        self.first_gold[players.clamp(1, self.first_gold.len()) - 1]
+    }
+
     /// Mana a people gets for one offering in a small temple.
     pub fn offering_mana(&self, people: People) -> u32 {
         self.tribes[people.index()].offering
@@ -388,6 +397,7 @@ impl Numbers {
             call_radius: tower::CALL_RADIUS,
             arrow_time: 11,
             home_strength: 100,
+            first_gold: [60, 48, 38, 32, 27, 22, 18, 16, 14, 11, 9, 8, 6, 5, 4, 3, 2, 1, 0, 0],
             pioneer_time: 1200,
             pioneer_radius: 30,
             geologist_time: 2900,

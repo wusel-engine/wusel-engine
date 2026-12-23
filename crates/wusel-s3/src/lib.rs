@@ -257,6 +257,7 @@
 //! | what | here, as in the original | JSettlers |
 //! |---|---|---|
 //! | land of towers | 3500, 4000 and 5000 places | circles, a little more |
+//! | strength abroad | the more players the less, and steps for gold ([`war`]) | a logarithm of the gold |
 //! | spells | a quarter dearer than the last time; prices, areas and limits of their own ([`magic`]) | a tenth of the first price more |
 //! | promotions | cost no mana but need some that was ever made | paid |
 //! | offerings | every 35.7 s, and a barrel of liquor counts twice | 30 s |
@@ -420,7 +421,7 @@
 //! | health and strength ([`kinds::HEALTH_UNIT`]) | parts of a point | thousandths |
 //! | productivity of a mine | share | percent |
 //! | progress of an action | 0 to 1 | thousandths, only for drawing |
-//! | combat strength ([`war`]) | logarithm | the same with 12 bits behind the point, then thousandths |
+//! | combat strength ([`war`]) | logarithm | 2048ths, a bar of gold adds 16 to 1 of them |
 //! | spells that make strong or weak | factors | percent |
 //! | door of a tower | 0 to 1 | thousandths |
 //! | flight of an arrow | time · distance | the same with a whole root |
