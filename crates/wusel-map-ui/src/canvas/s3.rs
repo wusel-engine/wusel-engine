@@ -182,7 +182,7 @@ impl Canvas for S3 {
             };
             let list = doc.info().players.iter().enumerate();
             self.scene.players = list
-                .map(|(n, p)| PlayerView { color: owner_color(n as u8 + 1), people: tribe(p).unwrap_or(People::Roman) })
+                .map(|(n, p)| PlayerView { color: owner_color(n as u8 + 1), ..PlayerView::new(0, tribe(p).unwrap_or(People::Roman)) })
                 .collect();
             self.scene.buildings.clear();
             self.scene.settlers.clear();

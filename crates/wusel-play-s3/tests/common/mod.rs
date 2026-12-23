@@ -10,7 +10,7 @@ use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton, PadAxis, PadB
 use wusel_input::devices::{Found, Handle, Raw, Source, Unit};
 use wusel_input::key::Key;
 use wusel_play_s3::table::FRAME_MS;
-use wusel_play_s3::{Options, Out, Seat, Table, Who};
+use wusel_play_s3::{Files, Options, Out, Seat, Table, Who};
 use wusel_s3::command::Command;
 use wusel_s3::geo::Pos;
 use wusel_s3::notify::Notice;
@@ -51,11 +51,11 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(gpu: Gpu, folder: PathBuf, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {
-        let who = |i: usize| Who { name: format!("P{i}"), color: player_color(i as u8), human: true, gone: false };
+        let who = |i: usize| Who { name: format!("P{i}"), color: player_color(i as u8), human: true, gone: false, guise: None };
         let who = (0..state.players.len()).map(who).collect();
         let seat = |(i, &player): (usize, &Option<u8>)| Seat { player, name: format!("S{i}") };
         let seats = seats.iter().enumerate().map(seat).collect();
-        let table = Table::new(&gpu, FORMAT, &folder, &state, who, seats, options).unwrap();
+        let table = Table::new(&gpu, FORMAT, &Files { s3: folder, s4: None }, &state, who, seats, options).unwrap();
         let (news, orders, outs) = Default::default();
         let mut desk = Self { gpu, state, table, size, news, orders, refused: 0, outs, pictures: 0 };
         desk.frame();

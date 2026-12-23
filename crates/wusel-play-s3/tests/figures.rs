@@ -31,7 +31,7 @@ const PEOPLES: [People; 4] = [People::Roman, People::Egyptian, People::Asian, Pe
 
 fn eyes(state: &State) -> Eyes {
     let color = |i: usize| wusel_formats_s3::contents::ui::player_color(i as u8);
-    let view = |(i, p): (usize, &wusel_s3::player::Player)| PlayerView { people: names::people(p.people), color: color(i) };
+    let view = |(i, p): (usize, &wusel_s3::player::Player)| PlayerView { people: names::people(p.people), color: color(i), looks: Default::default() };
     Eyes::new(state, &Terrain::new(state), state.players.iter().enumerate().map(view).collect(), None)
 }
 

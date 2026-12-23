@@ -9,17 +9,25 @@ use crate::{
     game::{Action, Garrison, Good, HouseInfo, Inside, Place, Product, Selection, Setting, Settler, Shipyard, Trade, UNLIMITED, Work},
     geom::{Rect, rect},
     item::{Act, Item, Kind, button, text, title, words},
-    kinds::{Arm, GOODS, House, machine, settler_icon},
+    kinds::{Arm, GOODS, House, machine},
     layout::Sheet,
-    look::Pic,
+    look::{Pic, Thing},
 };
 use wusel_formats_s3::contents::{Building, PictureRef, ui};
 
 /// The building as it stands on the map, in the player's colour.
 fn picture(cx: &Ctx, h: &HouseInfo) -> Kind {
-    let me = cx.game.me();
-    let color = cx.game.players().iter().find(|p| p.number == me).map_or(ui::player_color(me), |p| p.color);
-    Kind::House { pics: h.house.pictures(h.people).into_iter().map(|p| Pic::Colored(p, color)).collect() }
+    let color = cx.color();
+    let usual: Vec<_> = h.house.pictures(h.people).into_iter().map(|p| Pic::Colored(p, color)).collect();
+    let thing = Thing::House(h.house.0, h.people, color);
+    let Some(look) = cx.game.lent(thing) else { return Kind::House { pics: usual } };
+    // As large as the usual picture.
+    let all = usual.iter().fold(Rect::default(), |all, pic| {
+        let s = cx.look.size(*pic);
+        all.around(rect(s.ox, s.oy, s.w, s.h))
+    });
+    let [w, h] = [all.w, all.h].map(|v| v.clamp(1, 512) as u16);
+    Kind::House { pics: vec![Pic::Lent { look, thing, w, h }] }
 }
 
 pub fn page(cx: &Ctx, h: &HouseInfo) -> Sheet {
@@ -193,11 +201,11 @@ fn soldiers(cx: &Ctx, s: &mut Sheet, h: &HouseInfo, garrison: &Garrison) {
             // Closer together if there are too many.
             let left = if all > room { used * (room - w) / (all - w).max(1) } else { used };
             let (pic, high) = match place {
-                Place::Empty => (ui::SOLDIER_MISSING, 24),
-                Place::Called => (ui::SOLDIER_COMING, 24),
-                Place::Taken(kind) => (settler_icon(h.people, *kind), 48),
+                Place::Empty => (cx.pic(ui::SOLDIER_MISSING), 24),
+                Place::Called => (cx.pic(ui::SOLDIER_COMING), 24),
+                Place::Taken(kind) => (cx.settler_pic(*kind, h.people), 48),
             };
-            g.add(Item::new(rect(x + left, y + (48 - high) / 2, w, high), Kind::Pic { pic: cx.pic(pic) }));
+            g.add(Item::new(rect(x + left, y + (48 - high) / 2, w, high), Kind::Pic { pic }));
             used += w;
         }
     };

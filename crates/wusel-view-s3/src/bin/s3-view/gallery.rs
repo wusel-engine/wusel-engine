@@ -252,7 +252,7 @@ fn ships(scene: &mut SceneData, people: People) -> (i32, i32) {
             });
             let (x, y) = point(i * 14, 40 + row * 18);
             let progress = 0.2 + i as f32 * 0.16;
-            scene.ship_sites.push(ShipSiteView { x, y, kind, people, direction, progress });
+            scene.ship_sites.push(ShipSiteView { x, y, kind, people, player: i as u8, direction, progress });
         }
     }
     for i in 0..6 {
@@ -271,7 +271,7 @@ fn marks(scene: &mut SceneData, people: People) -> (i32, i32) {
     scene.marks.work_area = Some((x, y, 12.0));
     let (x, y) = point(60, 24);
     scene.marks.placement =
-        Some(Placement { x, y, kind: Building::Sawmill, people, fits: true });
+        Some(Placement { x, y, kind: Building::Sawmill, people, player: 0, fits: true });
     for i in 0..200 {
         let (x, y) = point(48 + i % 20, i / 20 * 2 + 14);
         scene.marks.construction.push((x, y, (i % 8) as f32 / 7.0));

@@ -13,6 +13,7 @@
 //!   the screen. Only visible parts are drawn; of the land only what changed is
 //!   uploaded again.
 //! - [`minimap`]: the small map as a picture.
+//! - [`compose`]: a thing as one picture, for menus.
 //! - [`from_map`]: a scene from a map file, for the demo `s3-view` and tests.
 //! - [`grid`]: points of the map, land pixels, heights.
 //!
@@ -57,6 +58,7 @@
 //! | Small map | own border white, dark blue water; other players' borders in their colour | the first two the same (measured) |
 //! | Zoom | 1/8 to 8, smooth below 1 | not compared |
 
+pub mod compose;
 pub mod from_map;
 pub mod grid;
 mod ground;
