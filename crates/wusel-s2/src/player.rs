@@ -117,6 +117,12 @@ pub struct Player {
 }
 
 impl Player {
+    /// The kinds of building sites, the most urgent first, before somebody changes it.
+    pub fn usual_build_order() -> Vec<BuildingType> {
+        let is_built = |b: &BuildingType| !matches!(b, BuildingType::Headquarters | BuildingType::Unused);
+        BuildingType::ALL.into_iter().filter(is_built).collect()
+    }
+
     pub(crate) fn new(setup: &PlayerSetup) -> Self {
         let mut distribution = Table::<Distribution, GOODS>::default();
         for (good, clients) in [
@@ -159,10 +165,7 @@ impl Player {
             statistics: Statistics::default(),
             distribution,
             custom_build_order: false,
-            build_order: BuildingType::ALL
-                .into_iter()
-                .filter(|&b| b != BuildingType::Headquarters && b != BuildingType::Unused)
-                .collect(),
+            build_order: Self::usual_build_order(),
             transport: Table(TRANSPORT_GROUP),
             military_settings: if is_first { first::MILITARY_DEFAULT } else { MILITARY_DEFAULT },
             defenders: Vec::new(),

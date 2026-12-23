@@ -53,6 +53,20 @@ impl State {
         }
     }
 
+    /// How far a building reaches on the map: its land, its sight, its shots, or the way of its
+    /// people to their work. 0 for all that only work inside.
+    pub fn reach(&self, typ: BuildingType) -> u32 {
+        let house = self.numbers.house(typ);
+        match typ {
+            BuildingType::LookoutTower => self.numbers.lookout_sight,
+            BuildingType::Catapult => self.numbers.catapult_range,
+            BuildingType::Well => house.radius,
+            _ if typ.is_mine() => house.radius,
+            _ if house.territory > 0 => house.territory,
+            _ => self.work_radius(typ),
+        }
+    }
+
     /// Longest way to the place of work; it follows a radius somebody has changed.
     fn far_to_work(&self, building: ObjId) -> u32 {
         FAR.max(self.house(building).radius + FAR / 2)
@@ -279,7 +293,7 @@ impl State {
             && !self.world.size().neighbours(p).into_iter().any(in_the_way)
     }
 
-    fn tree_fits(&self, player: u8, p: Pt) -> bool {
+    pub(crate) fn tree_fits(&self, player: u8, p: Pt) -> bool {
         let size = self.world.size();
         if self.blocking(p) != Blocking::None
             || self.world.stones(p)[0] != 0
@@ -298,6 +312,10 @@ impl State {
             if size.around(p, self.numbers.house(BuildingType::Farm).radius).any(own_farm) {
                 return false;
             }
+        }
+        let granite = |n| self.object_at(n).is_some_and(|id| matches!(self.get(id).kind, Kind::Granite(_)));
+        if options.foresters_avoid_granite && size.neighbours(p).into_iter().any(granite) {
+            return false;
         }
         if options.foresters_avoid_harbors {
             let harbor = |q| self.world.seas.harbor_at(self.world.index(q)).is_some();

@@ -9,7 +9,7 @@
 use crate::State;
 use crate::data::{BuildingType, GOODS, Good, Product, SOLDIERS};
 use crate::notes::Note;
-use crate::settings::{Objective, Task};
+use crate::settings::{Comparison, Objective, Task};
 use crate::table::{Key, Table};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -110,6 +110,15 @@ impl State {
         self.players[usize::from(player)].statistics.current[stat] += change;
     }
 
+    /// May a player compare himself with another one? (Option `statistics`.)
+    pub fn shows_statistics(&self, player: u8, of: u8) -> bool {
+        match self.settings.options.statistics {
+            Comparison::Everybody => true,
+            Comparison::Allies => self.is_ally(player, of),
+            Comparison::Nobody => player == of,
+        }
+    }
+
     /// Counts a produced good.
     pub fn count_produced(&mut self, player: u8, good: Good) {
         let statistics = &mut self.players[usize::from(player)].statistics;
@@ -183,7 +192,7 @@ impl State {
     }
 
     pub(crate) fn check_objective(&mut self) {
-        if matches!(self.settings.objective, Objective::None | Objective::Task(_)) || self.decided {
+        if matches!(self.settings.objective, Objective::None | Objective::Task(_) | Objective::Economy { .. }) || self.decided {
             return;
         }
         if (0..self.players.len() as u8).any(|p| self.wants_castle(p)) {
