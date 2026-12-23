@@ -302,11 +302,11 @@ const MIRACLES: [[(u16, u16); 8]; 4] = [
     [(50, 246), (51, 249), (52, 252), (53, 255), (54, 258), (55, 261), (56, 264), (57, 267)],
     [(58, 240), (59, 243), (60, 246), (61, 249), (62, 252), (63, 255), (64, 258), (65, 261)],
     [(66, 255), (67, 258), (68, 261), (69, 264), (70, 267), (71, 270), (72, 273), (73, 276)],
-    [(365, 249), (364, 252), (362, 258), (363, 267), (360, 261), (361, 264), (358, 255), (359, 270)],
+    [(365, 249), (364, 252), (363, 267), (362, 258), (360, 261), (361, 264), (358, 255), (359, 270)],
 ];
 
 impl Miracle {
-    /// From the top of the page to its bottom: the dearest first.
+    /// From the top of the page to its bottom, as in the original.
     pub fn all(people: People) -> impl Iterator<Item = Self> {
         (0..8).rev().map(move |number| Self { people, number })
     }
@@ -327,7 +327,7 @@ impl Miracle {
     /// JSettlers' name and price in manna.
     pub fn spell(self) -> (&'static str, u16) {
         let found = ui::SPELLS.iter().find(|s| s.icon == self.icon());
-        found.map_or(("GIFTS", 20), |s| (s.name, s.manna))
+        found.map_or(("GIFTS", 10), |s| (s.name, s.manna))
     }
 }
 
@@ -384,7 +384,11 @@ mod tests {
         assert_eq!(GOODS.iter().collect::<HashSet<_>>().len(), 34);
         for &people in People::ALL {
             let prices: Vec<u16> = Miracle::all(people).map(|m| m.spell().1).collect();
-            assert!(prices[0] == 40 && prices[7] == 10, "{prices:?}");
+            assert!(prices.iter().all(|p| (2..=60).contains(p)), "{prices:?}");
+            // from top to bottom, as in the original
+            if people == People::Roman {
+                assert_eq!(prices, [60, 20, 15, 10, 15, 8, 4, 2]);
+            }
             let texts: HashSet<_> = Miracle::all(people).map(Miracle::text).collect();
             assert_eq!(texts.len(), 8);
         }

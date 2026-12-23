@@ -51,59 +51,59 @@ macro_rules! spells {
 
 spells! {
     /// Shows a place for some seconds.
-    RomanEye = 10 Roman far;
+    RomanEye = 2 Roman far;
     /// Desert becomes grass.
-    Irrigate = 10 Roman near;
+    Irrigate = 4 Roman near;
     /// What a farmer, winegrower or forester plants grows faster.
-    GreenThumb = 15 Roman near;
+    GreenThumb = 8 Roman near;
     /// Enemies are half as strong abroad.
     Defeatism = 15 Roman near;
     /// Grass becomes desert.
-    Desertification = 10 Egyptian near;
+    Desertification = 20 Egyptian near;
     /// Moor becomes grass.
-    DrainMoor = 10 Egyptian near;
+    DrainMoor = 15 Egyptian near;
     /// Fish becomes meat.
-    ConvertFood = 15 Egyptian near;
-    BurnForest = 15 Egyptian near;
+    ConvertFood = 10 Egyptian near;
+    BurnForest = 20 Egyptian near;
     /// Snow becomes rock.
     MeltSnow = 10 Asian near;
-    SummonStone = 10 Asian near;
-    SummonFish = 15 Asian near;
+    SummonStone = 12 Asian near;
+    SummonFish = 10 Asian near;
     /// Shows the whole map for some seconds.
-    AmazonEye = 10 Amazon far;
+    AmazonEye = 30 Amazon far;
     SummonForest = 10 Amazon near;
     /// Enemies cannot move.
     FreezeFoes = 15 Amazon near;
     /// Goods around the priest go to another place.
     SendGoods = 15 Amazon far;
     /// Goods out of nothing.
-    Gifts = 20 Every near;
+    Gifts = 10 Every near;
     /// Iron becomes gold.
-    Gilding = 20 Roman near;
+    Gilding = 15 Roman near;
     /// Mines of others lose half of what is left.
-    CurseMountain = 25 Roman near;
+    CurseMountain = 20 Roman near;
     /// Enemies change sides.
-    Defect = 40 Roman near;
+    Defect = 60 Roman near;
     /// The own soldiers are twice as strong abroad.
-    IncreaseMorale = 20 Egyptian near;
+    IncreaseMorale = 25 Egyptian near;
     /// Enemies around the priest find themselves somewhere else.
-    SendFoes = 25 Egyptian far;
+    SendFoes = 20 Egyptian far;
     /// Bowmen of the enemy become pioneers.
-    CurseBowman = 40 Egyptian near;
+    CurseBowman = 15 Egyptian near;
     /// Stone becomes iron.
-    MeltStone = 15 Asian near;
+    MeltStone = 25 Asian near;
     /// The own soldiers are hurt less.
     Shield = 20 Asian near;
     /// The own swordsmen strike faster.
-    MotivateSwordsman = 25 Asian near;
+    MotivateSwordsman = 15 Asian near;
     /// Own people from somewhere else come to the priest at once.
-    CallHelp = 40 Asian far;
+    CallHelp = 10 Asian far;
     /// Gold becomes stone.
-    RemoveGold = 20 Amazon near;
+    RemoveGold = 10 Amazon near;
     /// Goods from somewhere else come to the priest.
-    CallGoods = 25 Amazon far;
+    CallGoods = 2 Amazon far;
     /// Bowmen of the enemy have no arrows.
-    DestroyArrows = 40 Amazon near;
+    DestroyArrows = 20 Amazon near;
 }
 
 impl Spell {
@@ -220,11 +220,21 @@ impl Mana {
         done
     }
 
-    /// A part of the first price, usually a tenth, is added every time.
+    /// Every time it costs a part more than the last time, usually a quarter,
+    /// and what is left of a point counts as a whole one: 20, 25, 32, 40.
     pub fn price(&self, spell: Spell, numbers: &Numbers) -> u32 {
         let count = self.casts.get(spell as usize).copied().unwrap_or(0);
-        (numbers.spell(spell).mana as u64 * (count as u64 * numbers.spell_increase as u64 + 100) / 100)
-            .min(u32::MAX as u64) as u32
+        let (mut price, percent) = (numbers.spell(spell).mana as u64, 100 + numbers.spell_increase as u64);
+        if price == 0 || percent == 100 {
+            return price as u32;
+        }
+        for _ in 0..count {
+            price = (price * percent).div_ceil(100);
+            if price > u32::MAX as u64 {
+                return u32::MAX;
+            }
+        }
+        price as u32
     }
 
     pub fn can_pay(&self, spell: Spell, numbers: &Numbers) -> bool {
@@ -318,19 +328,25 @@ mod tests {
 
     #[test]
     fn prices_rise() {
-        let (mut mana, usual) = (Mana::default(), Numbers::default());
+        let mut mana = Mana::default();
+        let usual = Numbers::default();
         mana.add(1000);
         let mut prices = Vec::new();
-        for _ in 0..12 {
-            prices.push(mana.price(Spell::GreenThumb, &usual));
-            assert!(mana.pay(Spell::GreenThumb, &usual));
+        for _ in 0..8 {
+            prices.push(mana.price(Spell::Shield, &usual));
+            assert!(mana.pay(Spell::Shield, &usual));
         }
-        assert_eq!(prices, [15, 16, 18, 19, 21, 22, 24, 25, 27, 28, 30, 31]);
+        assert_eq!(prices, [20, 25, 32, 40, 50, 63, 79, 99]);
         assert_eq!(mana.amount, 1000 - prices.iter().sum::<u32>());
-        assert_eq!((mana.price(Spell::Gifts, &usual), mana.made), (20, 1000));
-        mana.amount = 19;
-        assert!(!mana.pay(Spell::Gifts, &usual));
-        assert_eq!(mana.amount, 19);
+        // the cheapest: 2, 3, 4, 5, 7
+        mana.casts[Spell::CallGoods as usize] = 4;
+        assert_eq!((mana.price(Spell::CallGoods, &usual), mana.made), (7, 1000));
+        mana.amount = 6;
+        assert!(!mana.pay(Spell::CallGoods, &usual));
+        assert_eq!(mana.amount, 6);
+        // nobody can pay this any more
+        mana.casts[Spell::Shield as usize] = 1_000_000;
+        assert_eq!(mana.price(Spell::Shield, &usual), u32::MAX);
     }
 
     #[test]

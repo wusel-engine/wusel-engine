@@ -75,7 +75,8 @@ used here under version 3 or later of the GNU General Public License (`LICENSE`)
 
 Parts of `crates/wusel-mapgen` (`land.rs`, `mountains.rs`) are ported from monogameSettlers,
 https://github.com/meue/monogameSettlers (commit 95df2da3d0d2), under the terms of the MIT
-License printed above.
+License printed above. Some rules of `crates/wusel-s3` (prices of spells, promotions, offerings)
+were compared with the original game because its notes had other values.
 
     Copyright (c) 2026 Marian (meue)
 

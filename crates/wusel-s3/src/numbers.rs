@@ -212,7 +212,7 @@ pub struct Numbers {
     /// How close to the target a priest must be, for most spells.
     pub mage_range: i32,
     pub mage_time: u32,
-    /// Percent of the first price a spell gets dearer by with every time.
+    /// Percent of its last price a spell gets dearer by with every time.
     pub spell_increase: u32,
     pub promotions: [u32; 6],
 
@@ -406,7 +406,7 @@ impl Numbers {
             priests: 100,
             mage_range: 10,
             mage_time: 1000,
-            spell_increase: 10,
+            spell_increase: 25,
             promotions: magic::PROMOTIONS,
             donkey_load: DONKEY_LOAD.0,
             growth: [100; 5],
