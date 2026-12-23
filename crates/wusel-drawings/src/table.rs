@@ -2,7 +2,7 @@
 
 //! Written by `art/buildings/pack.py`.
 
-use crate::{Art, Kind, Manner, Picture, Yard};
+use crate::{Art, Kind, Manner, Picture, Plan, Yard};
 
 #[rustfmt::skip]
 static S2_ROMANS_CHARBURNER: [Picture; 7] = [
@@ -81,6 +81,14 @@ static S3_EGYPTIANS_STONEMINE: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_ASIANS_CHARBURNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/charburner-house.png"), [59, 84], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/charburner-shadow.png"), [52, 46], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/charburner-frame.png"), [54, 76], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/charburner-frameshadow.png"), [50, 43], true),
+];
+
+#[rustfmt::skip]
 static S3_ASIANS_HUNTER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-asians/hunter-house.png"), [79, 86], false),
     Picture::new(include_bytes!("../pictures/s3-asians/hunter-shadow.png"), [76, 28], true),
@@ -94,6 +102,14 @@ static S3_ASIANS_STONEMINE: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-asians/stonemine-shadow.png"), [42, 43], true),
     Picture::new(include_bytes!("../pictures/s3-asians/stonemine-frame.png"), [45, 83], false),
     Picture::new(include_bytes!("../pictures/s3-asians/stonemine-frameshadow.png"), [34, 43], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_CHARBURNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/charburner-house.png"), [60, 71], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/charburner-shadow.png"), [53, 35], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/charburner-frame.png"), [58, 63], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/charburner-frameshadow.png"), [50, 33], true),
 ];
 
 #[rustfmt::skip]
@@ -112,7 +128,23 @@ static S3_AMAZONS_STONEMINE: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-amazons/stonemine-frameshadow.png"), [47, 35], true),
 ];
 
-pub static ALL: [Art; 12] = [
+#[rustfmt::skip]
+static S4_ROMANS_CHARBURNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/charburner-house.png"), [60, 86], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/charburner-shadow.png"), [49, 34], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/charburner-frame.png"), [59, 86], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/charburner-frameshadow.png"), [54, 34], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_CHARBURNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/charburner-house.png"), [59, 94], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/charburner-shadow.png"), [53, 42], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/charburner-frame.png"), [56, 93], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/charburner-frameshadow.png"), [52, 41], true),
+];
+
+pub static ALL: [Art; 16] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -121,6 +153,7 @@ pub static ALL: [Art; 12] = [
         door_y: 13,
         smoke: Some((2, [-20, -16])),
         yard: None,
+        plan: None,
     },
     Art {
         kind: Kind::Residence,
@@ -130,6 +163,7 @@ pub static ALL: [Art; 12] = [
         door_y: 13,
         smoke: None,
         yard: None,
+        plan: None,
     },
     Art {
         kind: Kind::Healer,
@@ -139,6 +173,7 @@ pub static ALL: [Art; 12] = [
         door_y: 13,
         smoke: None,
         yard: None,
+        plan: None,
     },
     Art {
         kind: Kind::Laboratory,
@@ -148,6 +183,7 @@ pub static ALL: [Art; 12] = [
         door_y: 14,
         smoke: Some((1, [13, -48])),
         yard: None,
+        plan: None,
     },
     Art {
         kind: Kind::Hunter,
@@ -157,6 +193,7 @@ pub static ALL: [Art; 12] = [
         door_y: 0,
         smoke: Some((0, [-6, -62])),
         yard: Some(Yard { flag: [32, -27], door: [25, 16], goods: [-18, 22] }),
+        plan: None,
     },
     Art {
         kind: Kind::Stonemine,
@@ -166,6 +203,7 @@ pub static ALL: [Art; 12] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [-19, -73], door: [-29, 17], goods: [-2, 28] }),
+        plan: None,
     },
     Art {
         kind: Kind::Hunter,
@@ -175,6 +213,7 @@ pub static ALL: [Art; 12] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [-14, -58], door: [-29, 6], goods: [-15, 29] }),
+        plan: None,
     },
     Art {
         kind: Kind::Stonemine,
@@ -184,6 +223,17 @@ pub static ALL: [Art; 12] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [-20, -53], door: [-21, 11], goods: [-14, 29] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::Charburner,
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_CHARBURNER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [39, -9])),
+        yard: Some(Yard { flag: [17, -45], door: [-18, 15], goods: [-1, 27] }),
+        plan: None,
     },
     Art {
         kind: Kind::Hunter,
@@ -193,6 +243,7 @@ pub static ALL: [Art; 12] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [0, -57], door: [0, 23], goods: [-27, 18] }),
+        plan: None,
     },
     Art {
         kind: Kind::Stonemine,
@@ -202,6 +253,17 @@ pub static ALL: [Art; 12] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [0, -63], door: [-14, 12], goods: [-3, 29] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::Charburner,
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_CHARBURNER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-28, -21])),
+        yard: Some(Yard { flag: [6, -63], door: [24, 9], goods: [33, 14] }),
+        plan: None,
     },
     Art {
         kind: Kind::Hunter,
@@ -211,6 +273,7 @@ pub static ALL: [Art; 12] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [0, -61], door: [-12, 15], goods: [4, 30] }),
+        plan: None,
     },
     Art {
         kind: Kind::Stonemine,
@@ -220,5 +283,26 @@ pub static ALL: [Art; 12] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [0, -68], door: [-36, 29], goods: [-2, 33] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::Charburner,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_CHARBURNER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-25, -15])),
+        yard: Some(Yard { flag: [31, -50], door: [38, 13], goods: [57, 39] }),
+        plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -1, 1), (0, 0, 2), (1, -1, 3), (2, -1, 4), (3, 0, 2), (4, 1, 3)], door: [3, 3], takes: [5, 3], gives: [4, 5], works: [2, 5] }),
+    },
+    Art {
+        kind: Kind::Charburner,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_CHARBURNER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [53, -9])),
+        yard: Some(Yard { flag: [19, -58], door: [-14, 13], goods: [-27, 24] }),
+        plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -2, 0), (0, -2, 2), (1, 1, 3), (2, 2, 4), (3, 1, 4), (4, 4, 4)], door: [0, 1], takes: [-1, 2], gives: [1, 4], works: [3, 4] }),
     },
 ];

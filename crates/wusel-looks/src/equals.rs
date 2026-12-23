@@ -676,6 +676,9 @@ mod tests {
             assert_eq!((equal.own(), equal.thing()), (Some(kind), None));
             assert!(peoples.iter().all(|&m| art(kind, m).is_some()), "{kind:?}");
         }
+        // These two have a charcoal burner in their game, all others one of ours.
+        let has = |m: &Manner| matches!(m, Manner::S3Romans | Manner::S4Vikings);
+        assert!(Manner::ALL.iter().all(|m| art(Kind::Charburner, *m).is_none() == has(m)));
         let lent: Vec<_> = s3::Building::ALL.iter().filter_map(|&b| own_for_s3(b)).collect();
         assert_eq!(lent.len(), 4);
         assert!(lent.iter().all(|&k| art(k, Manner::S2Romans).is_some()));
