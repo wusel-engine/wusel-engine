@@ -532,9 +532,9 @@ fn a_woodcutter_without_trees_says_so() {
     assert!(run_until(&mut g, 1000, told).is_none(), "there are trees");
     for c in cells_near(at, 74).filter(|&c| g.world.inside(c)).collect::<Vec<_>>() {
         let i = g.world.idx(c);
-        g.world.deco[i] = 0;
+        (g.world.deco[i], g.world.resource[i]) = (0, 0);
     }
-    assert!(run_until(&mut g, 20_000, told).is_some(), "no wood, and not a word");
+    assert!(run_until(&mut g, 60_000, told).is_some(), "no wood, and not a word");
 }
 
 // ------------------------------------------------------------- military

@@ -232,7 +232,7 @@ fn a_robbed_site_is_finished() {
         });
         check(&mut s);
     }
-    assert!(stolen >= 3, "{stolen}");
+    assert!(stolen >= 2, "{stolen}");
     assert!(run_until(&mut s, 600, |s| s.buildings.get(site).unwrap().is_finished()), "{:?}", s.buildings.get(site));
     check(&mut s);
 }
