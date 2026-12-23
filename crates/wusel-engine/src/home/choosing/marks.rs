@@ -195,10 +195,11 @@ impl Pencil<'_> {
     }
 
     pub fn ghost(&mut self, g: &Ghost) {
-        let size = (self.ground.across * self.eye.zoom * 0.2).clamp(1.5, self.px(7.0).max(2.0));
         for (far, fits) in &g.around {
-            let color = faded(if *fits { YES } else { NO }, if *fits { 0.9 } else { 0.4 });
-            self.dots.push(Dot::new(Form::Disc, self.screen(*far), (size, size * 0.75), color));
+            let size = self.px(if *fits { 5.0 } else { 3.0 }).max(if *fits { 2.5 } else { 1.5 });
+            let at = self.screen(*far);
+            self.dots.push(Dot::new(Form::Disc, at, (size + 1.0, size * 0.75 + 1.0), faded(DARK, if *fits { 0.6 } else { 0.25 })));
+            self.dots.push(Dot::new(Form::Disc, at, (size, size * 0.75), faded(if *fits { YES } else { NO }, if *fits { 1.0 } else { 0.5 })));
         }
         let (at, color) = (self.screen(g.at), if g.fits { YES } else { NO });
         let r = self.ring(at, color, 0.3);

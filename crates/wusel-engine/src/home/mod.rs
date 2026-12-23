@@ -405,6 +405,9 @@ impl Home {
     }
 
     pub fn window_event(&mut self, event: &WindowEvent) {
+        if let (WindowEvent::CursorLeft { .. }, Some(c)) = (event, &mut self.choosing) {
+            c.left_window();
+        }
         match self.desk() {
             Some(desk) => desk.window_event(event),
             None => self.input.devices.window_event(event),

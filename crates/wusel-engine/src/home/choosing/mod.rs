@@ -50,7 +50,7 @@ use wusel_ui::ui::{Event, Grip, Ui, What};
 /// has to be pressed twice.
 const SAID: f64 = 3.5;
 /// Pixels the small map is made with.
-const SMALL: u32 = 480;
+const SMALL: u32 = 640;
 const MINI: Pic = id("choosing-land");
 
 /// Nobody is there but the people at this machine.
@@ -119,6 +119,8 @@ struct Seat {
     /// In pixels of the view.
     pointer: (f32, f32),
     outside: bool,
+    /// It is known where that is.
+    found: bool,
     panels: Vec<Rect>,
     doing: Doing,
     /// The line for chat.
@@ -128,8 +130,8 @@ struct Seat {
     /// Until then Esc leads back.
     leaving: f64,
     ghost: Option<Ghost>,
-    /// What the ghost was made for.
-    seen: Option<(Far, Setup)>,
+    /// What the ghost was made for, with the zoom.
+    seen: Option<(Far, f32, Setup)>,
     shown: Option<page::Choosing>,
 }
 
@@ -188,13 +190,21 @@ fn why(setup: &Setup, no: No) -> String {
     }
 }
 
-/// So many steps beside the pointer still count as meant.
+/// So many steps beside the pointer still count as meant, however large they
+/// are seen.
 fn slip(game: GameId) -> u32 {
     match game {
         GameId::S3 | GameId::S4 => 4,
         _ => 1,
     }
 }
+
+/// And so far beside it, for land that is seen from far away. Units.
+const BESIDE: f32 = 26.0;
+/// Around the pointer it is shown so far where there is room, and how close
+/// together. Units.
+const AROUND: f32 = 170.0;
+const APART: f32 = 15.0;
 
 impl Seat {
     fn new(look: &Look, person: &Person, area: Area) -> Seat {
@@ -217,6 +227,7 @@ impl Seat {
             hints: Hints::None,
             pointer: (area.w as f32 / 2.0, area.h as f32 / 2.0),
             outside: true,
+            found: false,
             panels: Vec::new(),
             doing: Doing::Nothing,
             writing: None,
@@ -438,6 +449,13 @@ impl Choosing {
         done.append(&mut self.posed);
         for s in &mut self.seats {
             s.ui.sense(input);
+            if !std::mem::replace(&mut s.found, true) {
+                // the pointer is where it was before
+                let p = &input.player(s.local.into()).pointer;
+                s.pointer = (p.x - s.area.x as f32, p.y - s.area.y as f32);
+                s.ui.take(s.local.into(), &Out::Pointer { x: s.pointer.0, y: s.pointer.1, warp: false });
+                s.outside = false;
+            }
         }
         for (local, o) in done {
             if let Some(n) = self.seats.iter().position(|s| usize::from(s.local) == local) {
@@ -581,13 +599,19 @@ impl Choosing {
         }
     }
 
+    /// So many units on the screen in steps on the land.
+    fn steps(&self, seat: usize, units: f32) -> f32 {
+        let s = &self.seats[seat];
+        units * s.ui.measures().k / (self.stage.ground.across * s.eye.zoom)
+    }
+
     /// May this player begin there, or else next to it?
-    fn best(&self, setup: &Setup, player: u8, at: Node) -> Result<Node, No> {
+    fn best(&self, seat: usize, setup: &Setup, player: u8, at: Node) -> Result<Node, No> {
         let no = match setup.may_start(&self.spots, player, at) {
             Ok(()) => return Ok(at),
             Err(no) => no,
         };
-        let most = slip(self.spots.game);
+        let most = slip(self.spots.game).max((self.steps(seat, BESIDE)) as u32);
         let near = setup.nearest_start(&self.spots, player, at).filter(|n| self.spots.distance(at, *n) <= most);
         near.ok_or(no)
     }
@@ -602,7 +626,7 @@ impl Choosing {
             return false;
         }
         let node = self.stage.ground.wrap(at);
-        match node.map_or(Err(No::Room), |n| self.best(setup, player, n)) {
+        match node.map_or(Err(No::Room), |n| self.best(seat, setup, player, n)) {
             Ok(n) => room.wish(Wish::Start { local, at: Some(n) }),
             Err(no) => {
                 self.say_why(local, Note::Why(why(setup, no)));
@@ -651,26 +675,23 @@ impl Choosing {
             (self.seats[seat].ghost, self.seats[seat].seen) = (None, None);
             return;
         };
-        if s.seen.as_ref().is_some_and(|(there, then)| *there == at && then.places == setup.places && then.starts.areas == setup.starts.areas) {
+        if s.seen.as_ref().is_some_and(|(there, zoom, then)| *there == at && *zoom == s.eye.zoom && then.places == setup.places && then.starts.areas == setup.starts.areas) {
             return;
         }
         let ok = |n: Node| setup.may_start(&self.spots, me, n).is_ok();
-        let best = self.best(setup, me, node);
-        let r: i32 = if ground.wraps { 5 } else { 12 };
-        let step = if ground.wraps { 1 } else { 2 };
-        // (always the same nodes: they would dance along with the pointer)
-        let even = |v: i32| v.div_euclid(step) * step;
-        let rows = (even(at.1 - r)..=at.1 + r).step_by(step as usize);
-        let around = rows.flat_map(|y| {
-            let lean = if ground.wraps { 0 } else { (y - at.1) / 2 };
-            (even(at.0 + lean - r)..=at.0 + lean + r).step_by(step as usize).map(move |x| (x, y))
+        let best = self.best(seat, setup, me, node);
+        let far = AROUND * s.ui.measures().k;
+        let part = Eye { middle: s.eye.to_land(s.pointer), size: (far as u32 * 2, far as u32 * 2), ..s.eye };
+        let mut around = Vec::new();
+        ground.each(&part, self.steps(seat, APART).ceil() as i32, |there, n, p| {
+            if (p.0 - far).hypot(p.1 - far) < far {
+                around.push((there, ok(n)));
+            }
         });
-        let around = around.filter_map(|far| Some((far, ground.wrap(far)?))).filter(|(_, n)| self.spots.distance(node, *n) <= r as u32);
-        let around = around.map(|(far, n)| (far, ok(n))).collect();
         let far = best.ok().map_or(at, |n| ground.near(n, ground.place(at)));
         let own = setup.place(me).and_then(|p| p.at);
         let s = &mut self.seats[seat];
-        s.seen = Some((at, setup.clone()));
+        s.seen = Some((at, s.eye.zoom, setup.clone()));
         // (over the own place there is nothing to be seen but that)
         s.ghost = (best.ok().is_none() || best.ok() != own).then_some(Ghost { at: far, fits: best.is_ok(), around });
     }
@@ -802,7 +823,10 @@ impl Choosing {
         }
         let (d, q) = (&gpu.device, &gpu.queue);
         if self.small.is_none() {
-            let small = (SMALL, (SMALL as f32 / self.layout.aspect()).round().clamp(16.0, 2.0 * SMALL as f32) as u32);
+            // (exactly the land, so that everything on it has its place)
+            let [left, top, right, bottom] = self.stage.ground.bounds();
+            let high = SMALL as f32 * (bottom - top) / (right - left);
+            let small = (SMALL, high.round().clamp(16.0, 2.0 * SMALL as f32) as u32);
             let t = self.stage.small(gpu, self.format, self.seats.len(), small);
             self.paint.set_view(d, MINI, &t.create_view(&Default::default()), small.0, small.1);
             for s in &mut self.seats {

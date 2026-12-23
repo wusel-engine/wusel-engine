@@ -152,7 +152,8 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
             let n = press(i.id, row(kids).gap(10.0).align(Align::Center, Align::Center)).plate(Plate::Button).chosen(l.chosen == Some(n));
             Node { off: i.locked, ..n }.help(&i.help)
         };
-        low.push(Node { id: l.id, ..row(l.items.iter().enumerate().map(one).collect()) }.gap(10.0));
+        let n = Node { id: l.id, ..row(l.items.iter().enumerate().map(one).collect()) }.gap(10.0);
+        low.push(if is_solid(theme, Plate::Button) { n } else { n.plate(bar_plate(theme)) });
     }
     if let Some(Body::Options(o)) = page.part("size") {
         low.extend(o.iter().map(|e| line(e).plate(bar_plate(theme)).width(Len::Units(420.0))));
@@ -189,7 +190,7 @@ fn crowd(p: &People, room: &Room, theme: &Theme) -> Node {
     let one = |r: &Person| {
         let kids = r.cells.iter().filter_map(|c| match c {
             Cell::Place { number, color } => Some(disc(*color, *number)),
-            Cell::Name(n) if !small => Some(label(n).wide()),
+            Cell::Name(n) if !small => Some(label(n).role(Role::Note).wide()),
             Cell::Note(n) if !small => Some(note(n).right()),
             Cell::Sign(s) => Some(sign(*s, if small { 26.0 } else { 30.0 })),
             _ => None,
@@ -197,7 +198,7 @@ fn crowd(p: &People, room: &Room, theme: &Theme) -> Node {
         row(kids.collect()).gap(if small { 2.0 } else { 10.0 }).align(Align::Start, Align::Center)
     };
     let rows: Vec<Node> = p.rows.iter().map(one).collect();
-    let n = if small { grid(68.0, 3, rows).gap(4.0).width(Len::Units(230.0)) } else { column(rows).gap(4.0).width(Len::Units(330.0)) };
+    let n = if small { grid(68.0, 3, rows).gap(4.0).width(Len::Units(230.0)) } else { column(rows).gap(4.0).width(Len::Units(360.0)) };
     n.plate(bar_plate(theme))
 }
 

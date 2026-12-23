@@ -160,7 +160,9 @@ impl Menu {
 
     /// What is in the way of a match with places set beforehand.
     pub(crate) fn wrong_start(&self, s: &Setup) -> Option<String> {
-        if !self.starts_open() {
+        // the land need not be known to begin anywhere on it: people see it then
+        let set = s.places.iter().any(|p| p.at.is_some()) || s.starts.kind == How::Areas && !self.at.starts.own;
+        if !self.starts_open() || !set {
             return None;
         }
         if let Some(why) = &self.at.starts.failed {
