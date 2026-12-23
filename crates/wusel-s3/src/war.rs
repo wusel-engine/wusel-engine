@@ -98,6 +98,9 @@ pub(crate) struct Look {
     pub bowman: bool,
     /// Doors of towers, too.
     pub towers: bool,
+    /// Soldiers of guests, too: not from inside a tower. The guests' game has this tower as
+    /// well and shoots from there.
+    pub guests: bool,
 }
 
 /// log2(n / 100) in 4096ths.
@@ -134,7 +137,7 @@ impl<'a> Reader<'a> {
         /// By number of players, in hundredths.
         const START: [u32; 20] =
             [2900, 2200, 1400, 1025, 800, 600, 500, 470, 420, 380, 330, 310, 290, 270, 260, 240, 230, 220, 210, 200];
-        let players = self.s.players.iter().filter(|p| p.playing).count().clamp(1, START.len());
+        let players = self.s.players.iter().filter(|p| p.takes_part()).count().clamp(1, START.len());
         let people = self.s.players.get(player as usize).map_or(People::Roman, |p| p.people);
         let gold = self.goods_stored(player, Good::Gold);
         let moral = if people == People::Egyptian { gold / 2 + 2 * self.goods_stored(player, Good::Gems) } else { gold };
@@ -217,7 +220,7 @@ impl World<'_> {
 
     /// The nearest one to attack.
     pub(crate) fn nearest_enemy(&self, look: Look) -> Option<Target> {
-        let Look { player, from, min, max, bowman, towers } = look;
+        let Look { player, from, min, max, bowman, towers, guests } = look;
         let door = |&(door, id): &(Pos, BuildingId)| {
             let distance = door.distance(from);
             let b = self.s.buildings.get(id)?;
@@ -230,7 +233,9 @@ impl World<'_> {
         let tower = if towers && !bowman { self.s.war.towers.iter().filter_map(door).min() } else { None };
         let max = tower.map_or(max, |t| t.0);
         let team = self.s.players.get(player as usize).map_or(0, |p| p.team);
-        let hidden = |m: &Movable| bowman && m.kind == MovableKind::Thief && !units::is_uncovered(m, team);
+        let hidden = |m: &Movable| {
+            bowman && m.kind == MovableKind::Thief && !units::is_uncovered(m, team) || !guests && self.s.is_guest(m.player)
+        };
         rings(from, min.max(1), max)
             .find_map(|p| self.enemy_at(p, player).filter(|m| !hidden(m)))
             .map(|m| Target::Movable(m.id))

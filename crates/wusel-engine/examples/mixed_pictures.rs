@@ -1,16 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Pictures of a match between tribes of several games, without a window: Settlers II and IV by
-//! their own rules on a map of Settlers IV, or Settlers III with players who look like Settlers IV.
+//! Pictures of a match between tribes of Settlers II, III and IV, without a window: each by their
+//! own rules on one map, or Settlers III with players who look like Settlers IV.
 //!
 //! ```text
 //! mixed_pictures make <map> <seat,seat…> <minutes> <savegame>
 //! mixed_pictures shot <savegame> <player> <picture.png> [WxH] [zoom] [x,y]
 //! ```
 //!
-//! A seat is `s2:0` or `s4:1` (game and tribe); computer players sit there. `s3:1=s4:4` has the
-//! economy of the first and the pictures of the second; with a seat of Settlers III, the map is one
-//! of that game. The picture is the screen of that player, around cell x,y of the map.
+//! The map is one of Settlers III or IV. A seat is `s2:0`, `s3:0` or `s4:1` (game and tribe);
+//! computer players sit there. `s3:1=s4:4` has the economy of the first and the pictures of the
+//! second. The picture is the screen of that player, around cell x,y of the map.
 
 use anyhow::{Context, Result, bail, ensure};
 use std::path::Path;
@@ -50,10 +50,8 @@ fn book() -> Result<Rulebook> {
 
 fn make(map: &str, seats: &str, minutes: u32, to: &Path) -> Result<()> {
     let path = Path::new(map);
+    let data = MapData::open(GameId::S4, path).or_else(|e| MapData::open(GameId::S3, path).map_err(|_| e)).map_err(anyhow::Error::msg)?;
     let seats = seats.split(',').map(seat).collect::<Result<Vec<_>>>()?;
-    let of_three = seats.iter().any(|(t, ..)| t.game == GameId::S3);
-    let game = if of_three { GameId::S3 } else { GameId::S4 };
-    let data = MapData::open(game, path).map_err(anyhow::Error::msg)?;
     let games = vec![GameId::S2, GameId::S3, GameId::S4];
     let mut setup = Setup::for_map(&data, map, "pictures", games).map_err(anyhow::Error::msg)?;
     // (one of the seats may be the Dark Tribe, s4:3)
@@ -90,13 +88,14 @@ fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
     ensure!(saved.game.mixed().is_some() || saved.game.s3().is_some(), "only one game is played here");
     let starts: Vec<_> = saved.game.s4().into_iter().flat_map(|g| g.players.iter().map(|p| (p.start.x, p.start.y))).collect();
     println!("start positions {starts:?}");
-    // a cell of Settlers IV, or the node that lies on it; Settlers III counts its own
-    let node = pair(2, ',').map(|(x, y)| match saved.game.mixed() {
-        Some(mixed) => {
-            let p = mixed.grid().node(wusel_game::grid::Pos::new(x as i32, y as i32));
-            (p.x, p.y)
+    // a cell, which Settlers III has too, or the node of Settlers II that lies on it
+    let of_s2 = saved.game.mixed().is_some_and(|m| m.plays_s2(player));
+    let place = pair(2, ',').map(|(x, y)| match saved.game.mixed() {
+        Some(m) if of_s2 => {
+            let node = m.grid().node(wusel_game::grid::Pos::new(x as i32, y as i32));
+            (node.x, node.y)
         }
-        None => (x as u16, y as u16),
+        _ => (x as u16, y as u16),
     });
     if let Some(state) = saved.game.s3() {
         let places: Vec<_> = state.buildings.iter().map(|b| (b.player, b.pos.x, b.pos.y)).collect();
@@ -107,7 +106,7 @@ fn picture(from: &Path, player: u8, to: &Path, rest: &[String]) -> Result<()> {
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     if wanted(&session, &[]) {
         let mut t = Play::new(&gpu, format, session, texture_set, "pictures", Vec::new())?;
-        if let Some((x, y)) = node {
+        if let Some((x, y)) = place {
             t.show_place(x, y);
         }
         t.frame(0.0, size);

@@ -324,6 +324,11 @@ impl MapFile {
         })
     }
 
+    /// The whole file as it is.
+    pub fn bytes(&self) -> &[u8] {
+        &self.data
+    }
+
     /// Decrypted contents of a part.
     pub fn part_data(&self, part: &Part) -> Vec<u8> {
         let end = part.offset.saturating_add(part.len);

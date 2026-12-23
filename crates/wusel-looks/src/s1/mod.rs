@@ -185,9 +185,8 @@ impl Look for S1Look {
         };
         out.push(id(match what {
             MarkInfo::Site(s) | MarkInfo::Cursor(Some(s)) => site(s),
-            MarkInfo::Cursor(None) => pointer::NOTHING,
-            MarkInfo::Selected => pointer::FRAME,
-            MarkInfo::RoadEnd => pointer::NOTHING,
+            // (The files also have a dashed square; the original never shows it.)
+            MarkInfo::Cursor(None) | MarkInfo::Selected | MarkInfo::RoadEnd => pointer::NOTHING,
             MarkInfo::Range | MarkInfo::Military | MarkInfo::Target | MarkInfo::Armor => pointer::DOT,
             MarkInfo::RoadNext(slope) => {
                 (pointer::SLOPE as i32 + 4 + slope.clamp(-4, 4) as i32) as usize

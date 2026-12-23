@@ -373,7 +373,8 @@ impl World<'_> {
         }
         if is_finished {
             self.block_area(id);
-            if !data.mine {
+            // (the other game has made the ground of its towers flat)
+            if !data.mine && !self.s.is_guest(player) {
                 let height = self.read().average_height(data, pos);
                 for p in data.area_at(pos) {
                     self.g.level(p, height);
@@ -641,7 +642,9 @@ impl World<'_> {
         }
         self.put_effect(b.pos, Effect::Dust, b.player, DUST_TIME);
         self.notify(Notice::BuildingGone { player: b.player, building: id, kind: b.kind, at: b.pos, by });
-        self.pay_back(&b);
+        if !self.s.is_guest(b.player) {
+            self.pay_back(&b);
+        }
         removed(self, &b);
         self.release_stacks(b.stacks);
     }

@@ -18,7 +18,7 @@ use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Su
 use wusel_s2::notes::Note;
 use wusel_s2::rng::Rng;
 use wusel_s2::settings::{PlayerSetup, Settings, StartWares};
-use wusel_ui_s2::item::Act;
+use wusel_ui_s2::item::{Act, Item, Kind};
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 pub const SIZE: Size = Size::new(64, 64);
@@ -206,12 +206,21 @@ impl Desk {
     }
 
     pub fn find_control(&self, seat: usize, wanted: impl Fn(&Act) -> bool) -> Option<(f32, f32)> {
+        self.find_item(seat, |i| wanted(&i.act))
+    }
+
+    /// The field for a name in the topmost window.
+    pub fn at_field(&self, seat: usize) -> (f32, f32) {
+        self.find_item(seat, |i| matches!(i.kind, Kind::Edit { .. })).expect("no field")
+    }
+
+    fn find_item(&self, seat: usize, wanted: impl Fn(&Item) -> bool) -> Option<(f32, f32)> {
         let place = self.table.place(seat);
         let shared = self.table.shared();
         let shown = place.ui.shown(&shared.answers(&self.state, place.viewpoint(shared)));
         let window = shown.last()?;
         let mut items = window.placed.items.iter();
-        let item = items.find(|i| i.is_live() && wanted(&i.act))?;
+        let item = items.find(|i| i.is_live() && wanted(i))?;
         let (x, y) = item.at.moved(window.at.x, window.at.y).center();
         let scale = place.ui.scale() as f32;
         let area = place.area;

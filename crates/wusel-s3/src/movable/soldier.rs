@@ -148,7 +148,7 @@ fn afraid() -> Guard {
     let away = |turn: i32| {
         step_if_open(move |w, id| {
             let m = me(w, id);
-            let look = Look { player: m.player, from: m.pos, min: 0, max: FEAR_SIGHT, bowman: false, towers: false };
+            let look = Look { player: m.player, from: m.pos, min: 0, max: FEAR_SIGHT, bowman: false, towers: false, guests: true };
             let enemy = w.nearest_enemy(look).and_then(|e| w.place_of(e, m.player));
             enemy.map_or(m.dir, |p| Dir::towards(p, m.pos)).turned(turn)
         })
@@ -426,7 +426,7 @@ fn look(w: &World, id: MovableId) -> Look {
         (false, false) => w.s.numbers.tower_sight,
     };
     let min = if bowman { numbers(w, id).range_min } else { 0 };
-    Look { player: m.player, from, min, max, bowman, towers: !at_door }
+    Look { player: m.player, from, min, max, bowman, towers: !at_door, guests: !at_door && !is_inside(w, id) }
 }
 
 fn find_enemy(w: &mut World, id: MovableId) -> bool {

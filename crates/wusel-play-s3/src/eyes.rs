@@ -24,7 +24,7 @@ use wusel_s3::magic::Influence;
 use wusel_s3::movable::Movable;
 use wusel_s3::objects::{Effect, Object};
 use wusel_s3::read::Reader;
-use wusel_view_s3::grid::Visible;
+use wusel_view_s3::grid::{Rows, Visible};
 use wusel_view_s3::look::{Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase};
 use wusel_view_s3::View;
 use wusel_view_s3::scene::*;
@@ -79,13 +79,14 @@ const AROUND: [f32; 3] = [170.0, 90.0, 200.0];
 
 impl Frame {
     /// `highest`: see [`Eyes::highest`].
-    pub fn new(camera: &wusel_gpu::Camera, size: (u32, u32), highest: f32) -> Self {
+    pub fn new(camera: &wusel_gpu::Camera, size: (u32, u32), highest: f32, rows: Rows) -> Self {
         let half = [size.0, size.1].map(|s| s as f32 / 2.0 / camera.zoom);
         let [x, y] = camera.center;
         let with = |[side, above, below]: [f32; 3]| {
-            Visible::new([x - half[0] - side, y - half[1] - above, x + half[0] + side, y + half[1] + below], highest)
+            let area = [x - half[0] - side, y - half[1] - above, x + half[0] + side, y + half[1] + below];
+            Visible::with_rows(area, highest, rows)
         };
-        let far = View::visible(camera, size, highest);
+        let far = View::visible(camera, size, highest, rows);
         Self { far, near: with(NEAR), around: with(AROUND), close: with(CLOSE) }
     }
 
@@ -95,9 +96,20 @@ impl Frame {
     }
 }
 
+/// Somebody or a building of another game in the match, for the small map.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stranger {
+    pub x: u16,
+    pub y: u16,
+    pub player: u8,
+    pub building: bool,
+    pub soldier: bool,
+}
+
 /// Where everybody is, for all views together: most are in none of them.
 #[derive(Default)]
 pub struct Crowd {
+    pub strangers: Vec<Stranger>,
     /// Sorted by rows.
     all: Vec<(Pos, u32)>,
     /// Where each row begins in the list, and its end.
@@ -180,6 +192,11 @@ pub struct Eyes {
     passing: Vec<Passing>,
     /// Time and place of what is in the lists that change only with the state.
     listed: Option<(u32, Visible)>,
+    /// On the land of another game. Then trees, stones and what belongs to its
+    /// players are left out: that game draws them.
+    among: bool,
+    /// What can be seen, if it is the other game's fog that counts.
+    seen: Option<Vec<u8>>,
 }
 
 /// The state's own land. Without one there is nothing to see.
@@ -220,9 +237,36 @@ impl Eyes {
             known: BTreeMap::new(),
             passing: Vec::new(),
             listed: None,
+            among: false,
+            seen: None,
         };
+        (eyes.scene.land.height_step, eyes.scene.land.rows) = (terrain.step, terrain.rows);
         eyes.look_everywhere(state, terrain);
         eyes
+    }
+
+    /// The match is one with another game, and what its fog leaves to be seen
+    /// is this.
+    pub fn set_among(&mut self, state: &State, terrain: &Terrain, seen: Option<Vec<u8>>) {
+        let first = !std::mem::replace(&mut self.among, true);
+        self.seen = seen.filter(|s| s.len() == self.scene.land.heights.len());
+        // (whose picture it is may be known only later)
+        let fog = if self.has_fog() { self.scene.land.heights.len() } else { 0 };
+        let differs = self.scene.land.fog.len() != fog;
+        if differs {
+            self.scene.land.fog = vec![UNEXPLORED; fog];
+        }
+        if first || differs {
+            for (i, player) in self.scene.players.iter_mut().enumerate() {
+                player.posts = !state.is_guest(i as u8);
+            }
+            self.look_everywhere(state, terrain);
+        }
+    }
+
+    /// Not everything can be seen.
+    fn has_fog(&self) -> bool {
+        self.player.is_some() || self.seen.is_some()
     }
 
     /// Land pixels by which the highest point is lifted.
@@ -241,8 +285,8 @@ impl Eyes {
     /// whole map each time; here it is known.
     pub fn pick(&self, at: [f32; 2]) -> Option<(u16, u16)> {
         let land = &self.scene.land;
-        let first = wusel_view_s3::grid::to_point(at, 0.0)[1].floor() as i32 - 2;
-        let last = wusel_view_s3::grid::to_point(at, self.highest())[1].ceil() as i32 + 2;
+        let first = land.rows.to_point(at, 0.0)[1].floor() as i32 - 2;
+        let last = land.rows.to_point(at, self.highest())[1].ceil() as i32 + 2;
         let from = first.clamp(0, land.height as i32);
         let to = (last + 1).clamp(from, land.height as i32);
         if to - from < 2 {
@@ -255,8 +299,9 @@ impl Eyes {
             height: (to - from) as u32,
             heights: &land.heights[from as usize * width..to as usize * width],
             step: land.height_step,
+            rows: land.rows,
         };
-        let above = wusel_view_s3::grid::to_land(0.0, from as f32, 0.0);
+        let above = land.rows.to_land(0.0, from as f32, 0.0);
         let (x, y) = rows.pick([at[0] - above[0], at[1] - above[1]])?;
         Some((x, y + from as u16))
     }
@@ -332,10 +377,17 @@ impl Eyes {
 
     /// Brings a part of a row up to date. `true`: something was different.
     fn take(&mut self, reader: Reader, terrain: &Terrain, y: usize, columns: std::ops::Range<usize>, all: bool) -> bool {
+        let has_fog = self.has_fog();
         let own = &mut self.scene.land;
         let first = y * terrain.width;
         let mut changed = false;
-        if let Some(player) = self.player {
+        if let Some(seen) = &self.seen {
+            let row = first + columns.start..first + columns.end;
+            if own.fog[row.clone()] != seen[row.clone()] {
+                own.fog[row.clone()].copy_from_slice(&seen[row]);
+                changed = true;
+            }
+        } else if let Some(player) = self.player {
             for x in columns.clone() {
                 let fog = fog_value(reader.view(player, Pos::new(x as i32, y as i32)));
                 if own.fog[first + x] != fog {
@@ -350,7 +402,7 @@ impl Eyes {
         let whole = columns.len() == terrain.width;
         for i in first + columns.start..first + columns.end {
             // Behind the fog it stays as it was.
-            if !all && self.player.is_some() && own.fog[i] == EXPLORED {
+            if !all && has_fog && own.fog[i] == EXPLORED {
                 continue;
             }
             let new = (terrain.heights[i], terrain.landscape[i], terrain.owner[i]);
@@ -366,13 +418,13 @@ impl Eyes {
     }
 
     fn remember_buildings(&mut self, state: &State, all: bool) {
-        if self.player.is_none() {
+        if !self.has_fog() {
             return;
         }
         let land = &self.scene.land;
         let sees = |x: u16, y: u16| land.fog(x as i32, y as i32) >= VISIBLE;
         self.known.retain(|_, b| !sees(b.x, b.y));
-        for b in state.buildings.iter() {
+        for b in state.buildings.iter().filter(|b| !(self.among && state.is_guest(b.player))) {
             let at = names::point(b.pos);
             let known = land.fog(at.x as i32, at.y as i32) > UNEXPLORED;
             if sees(at.x, at.y) || all && known {
@@ -443,6 +495,7 @@ impl Eyes {
 
     /// What stands and lies on the land: it changes with the state only.
     fn list(&mut self, state: &State, reader: Reader, land: &S3Ground, visible: &Visible) {
+        let among = self.among;
         let scene = &mut self.scene;
         scene.nature.clear();
         scene.stacks.clear();
@@ -457,7 +510,13 @@ impl Eyes {
                 }
                 let p = Pos::new(x, y);
                 let at = names::point(p);
-                for n in land.nature(p) {
+                // (a tree that was felled lies there, which only the own game knows)
+                let others = |n: &Nature| match n.kind {
+                    NatureKind::Tree => n.stage != Stage::Dead,
+                    NatureKind::Stone => true,
+                    _ => false,
+                };
+                for n in land.nature(p).filter(|n| !(among && others(n))) {
                     if let Some(what) = nature(p, n, state.now) {
                         scene.nature.push(NatureView { x: at.x, y: at.y, what });
                     }
@@ -466,7 +525,7 @@ impl Eyes {
                     continue;
                 }
                 // Few of them, so that the sea does not boil.
-                if x % 7 == 3 && y % 5 == 2 && land.landscape(p).is_water() && land.resource(p).0 == Resource::Fish {
+                if !among && x % 7 == 3 && y % 5 == 2 && land.landscape(p).is_water() && land.resource(p).0 == Resource::Fish {
                     scene.nature.push(NatureView { x: at.x, y: at.y, what: NatureInfo::Fish });
                 }
                 for object in reader.objects_at(p) {
@@ -526,7 +585,7 @@ impl Eyes {
         scene.buildings.clear();
         scene.marks.site_posts.clear();
         scene.marks.site_signs.clear();
-        for b in state.buildings.iter() {
+        for b in state.buildings.iter().filter(|b| !(self.among && state.is_guest(b.player))) {
             let at = names::point(b.pos);
             if !visible.contains(at.x as i32, at.y as i32) || scene.land.fog(at.x as i32, at.y as i32) < VISIBLE {
                 continue;
@@ -591,6 +650,9 @@ impl Eyes {
                 continue;
             }
             let Some(m) = state.movables.get(wusel_s3::arena::MovableId(id)) else { continue };
+            if self.among && state.is_guest(m.player) {
+                continue;
+            }
             let people = state.players.get(m.player as usize);
             let people = people.map_or(shown::People::Roman, |p| names::whose_settler(m.kind, p.people));
             let selected = selection.has_movable(m.id);
@@ -633,12 +695,24 @@ impl Eyes {
                 continue;
             }
             let Some(m) = state.movables.get(wusel_s3::arena::MovableId(id)) else { continue };
+            if self.among && state.is_guest(m.player) {
+                continue;
+            }
             let at = names::point(pos);
             let kind = names::settler(m.kind);
             scene.settlers.push(SettlerView::new(id, at.x, at.y, kind, shown::People::Roman, m.player));
         }
         for b in state.buildings.iter().filter(|b| self.sees(b.pos)) {
             scene.buildings.push(still(state, b));
+        }
+        for s in crowd.strangers.iter().filter(|s| land.fog(s.x as i32, s.y as i32) == VISIBLE) {
+            if s.building {
+                let kind = shown::Building::Tower;
+                scene.buildings.push(BuildingView::new(0, s.x, s.y, kind, shown::People::Roman, s.player));
+            } else {
+                let kind = if s.soldier { shown::Settler::SwordsmanL1 } else { shown::Settler::Bearer };
+                scene.settlers.push(SettlerView::new(0, s.x, s.y, kind, shown::People::Roman, s.player));
+            }
         }
         let hidden = self.known.values().filter(|b| land.fog(b.x as i32, b.y as i32) == EXPLORED);
         scene.buildings.extend(hidden.cloned());

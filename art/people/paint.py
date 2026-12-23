@@ -49,7 +49,7 @@ def material(name, look, manner):
     out, dif = n.new("ShaderNodeOutputMaterial"), n.new("ShaderNodeBsdfDiffuse")
     c = look["color"]
     team = c == "team"
-    c = (manner["team"],) * 3 if team else tuple(v / 255 for v in c)
+    c = (manner["team"] * look.get("bright", 1),) * 3 if team else tuple(v / 255 for v in c)
     vary = look.get("vary", .10)
     if vary:
         co, mp, ns, mr, mx = (n.new("ShaderNode" + k) for k in ("TexCoord", "Mapping", "TexNoise", "MapRange", "VectorMath"))

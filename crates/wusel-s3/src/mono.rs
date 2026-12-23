@@ -186,7 +186,7 @@ const MACHINES: List = &[
 /// The tribes of The Settlers IV, which monoSettlers does not have: these numbers are ours, as far
 /// from theirs in our usual rules as those of the others are.
 #[rustfmt::skip]
-const GUESTS_ECONOMY: List = &[
+const ADOPTED_ECONOMY: List = &[
     ("agavedistillery.time", 10_000), ("agavedistillery.pause", 100),
     ("oilpress.time", 10_000), ("oilpress.pause", 100),
     ("agavefarm.time", 4000), ("agavefarm.time.plant", 4000), ("agavefarm.pause", 4000),
@@ -199,7 +199,7 @@ const GUESTS_ECONOMY: List = &[
 /// Their fighters, about as good as pikemen in a mixed army (`examples/duel.rs --mono 1`), and
 /// their machines. Thor's hammer hits rarely, but hard, and lives on mana.
 #[rustfmt::skip]
-const GUESTS_MILITARY: List = &[
+const ADOPTED_MILITARY: List = &[
     ("axewarriorl1.health", 175), ("axewarriorl2.health", 228), ("axewarriorl3.health", 290),
     ("axewarriorl1.damage", 37), ("axewarriorl2.damage", 49), ("axewarriorl3.damage", 61),
     ("blowgunnerl1.health", 122), ("blowgunnerl2.health", 155), ("blowgunnerl3.health", 195),
@@ -244,7 +244,7 @@ fn economy() -> Changes {
     let walks = |k: &MovableKind| k.needs_own_ground() || matches!(k, MovableKind::Donkey | MovableKind::Geologist);
     let kinds = MovableKind::ALL.iter().filter(|k| **k != MovableKind::WhiteflaggedDonkey && walks(k));
     let steps = kinds.map(|&k| (format!("{}.step", crate::numbers::word(k.name())), STEP));
-    let list = ECONOMY.iter().chain(GUESTS_ECONOMY);
+    let list = ECONOMY.iter().chain(ADOPTED_ECONOMY);
     Changes(list.map(|&(name, value)| (name.to_owned(), value)).chain(steps).collect())
 }
 
@@ -252,7 +252,7 @@ fn military() -> Changes {
     let machines =
         ["catapult", "ballista", "cannon", "gong", "thorshammer", "powderthrower", "arrowthrower", "stonethrower"];
     let of_machines = machines.into_iter().flat_map(|m| MACHINES.iter().map(move |&(field, value)| (format!("{m}.{field}"), value)));
-    let list = MILITARY.iter().chain(GUESTS_MILITARY);
+    let list = MILITARY.iter().chain(ADOPTED_MILITARY);
     Changes(list.map(|&(name, value)| (name.to_owned(), value)).chain(of_machines).collect())
 }
 

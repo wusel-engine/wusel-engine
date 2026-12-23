@@ -163,7 +163,8 @@ impl World<'_> {
     fn end(&mut self, winner: u8) {
         for i in 0..self.s.players.len() as u8 {
             let p = &self.s.players[i as usize];
-            if !p.playing || p.lost || p.won {
+            // (a guest is a winner here, too, or the match would end again and again)
+            if !p.takes_part() || p.lost || p.won {
                 continue;
             }
             if self.same_team(i, winner) { self.win(i) } else { self.lose(i) }
@@ -175,8 +176,8 @@ impl World<'_> {
     /// The last team wins, if there was more than one.
     fn find_last_team(&mut self) {
         let players = &self.s.players;
-        let playing = |p: &u8| players[*p as usize].playing;
-        let everybody: Vec<u8> = (0..players.len() as u8).filter(playing).collect();
+        let takes_part = |p: &u8| players[*p as usize].takes_part();
+        let everybody: Vec<u8> = (0..players.len() as u8).filter(takes_part).collect();
         if everybody.iter().any(|&p| players[p as usize].won) {
             return;
         }

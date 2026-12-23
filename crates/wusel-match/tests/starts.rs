@@ -176,6 +176,44 @@ fn widelands_anywhere() {
     five_starts(GameId::Wl);
 }
 
+/// The Dark Tribe begins with its temple, dark land, a farm and slaves where it chose to.
+#[test]
+fn the_dark_tribe_anywhere() {
+    use wusel_game::dark::SLAVE;
+    let (book, mut played) = (book(), 0);
+    for path in maps(GameId::S4).iter().step_by(9) {
+        let map = MapData::open(GameId::S4, path).unwrap();
+        let mut s = setup(GameId::S4, &map);
+        s.set_options(vec![("dark_tribe".to_string(), 1)]);
+        fill(&mut s, GameId::S4);
+        let Some(n) = s.players().into_iter().find(|&n| !s.place(n).unwrap().fixed) else { continue };
+        let place = &mut s.places[usize::from(n) - 1];
+        place.tribe = Some(Tribe { game: GameId::S4, number: 3 });
+        place.computer = place.tribe.and_then(ai::stand_in);
+        let spots = Spots::of(&map, &book).unwrap();
+        anywhere(&mut s, &spots, 5 + played);
+        let (name, at) = (path.display(), s.place(n).unwrap().at.unwrap());
+        let mut m = s.begin(&map, Some(path), &book, 3).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let look = |m: &Match| {
+            let g = m.s4().unwrap();
+            let p = &g.dark.players[usize::from(n) - 1];
+            (g.dark_playable(n), p.land, g.mushroom_farms(n), g.count_settlers(n, SLAVE))
+        };
+        let house = first_house(&m, n).unwrap_or_else(|| panic!("{name}: nothing at {at:?}"));
+        let begun = look(&m);
+        println!("{name}: player {n} chose {at:?}, is at {house:?}: {begun:?}");
+        assert!(spots.distance(at, house) <= 12, "{name}: chose {at:?}, is at {house:?}");
+        assert!(begun.0 && begun.1 > 100 && begun.2 == 1 && begun.3 > 0, "{name}: {begun:?}");
+        for _ in 0..TICKS {
+            m.step(&[]);
+        }
+        let after = look(&m);
+        assert!(!m.defeated(n) && after.1 > 0 && after.2 == 1, "{name}: {begun:?}, later {after:?}");
+        played += 1;
+    }
+    assert!(played > 2 || files::folder(GameId::S4).is_none());
+}
+
 /// Settlers II and IV on one map.
 #[test]
 fn both_anywhere() {

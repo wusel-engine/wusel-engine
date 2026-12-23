@@ -52,6 +52,7 @@ pub struct Land {
     /// Land pixels per step of height: [`grid::HEIGHT_STEP`] or
     /// [`grid::FILE_HEIGHT_STEP`].
     pub height_step: f32,
+    pub rows: grid::Rows,
     pub landscape: Vec<Landscape>,
     /// See [`VISIBLE`]. Values between are drawn as such, so the fog can fade
     /// in and out. Empty: everything is visible.
@@ -73,6 +74,7 @@ impl Default for Land {
             height: 0,
             heights: Vec::new(),
             height_step: grid::HEIGHT_STEP,
+            rows: grid::Rows::default(),
             landscape: Vec::new(),
             fog: Vec::new(),
             light: Vec::new(),
@@ -106,6 +108,7 @@ impl Land {
             height: self.height,
             heights: &self.heights,
             step: self.height_step,
+            rows: self.rows,
         }
     }
 
@@ -155,6 +158,7 @@ impl Land {
             && self.heights.len() == count
             && self.landscape.len() == count
             && self.height_step.is_finite()
+            && self.rows.0 > 0.0
             && fits(self.fog.len())
             && fits(self.light.len())
             && fits(self.owner.len())
@@ -183,6 +187,8 @@ pub fn is_deep(landscape: Landscape) -> bool {
 pub struct PlayerView {
     pub color: [u8; 3],
     pub people: People,
+    /// Posts stand on the borders of this player's land.
+    pub posts: bool,
     /// Whose pictures the player's things have.
     pub looks: Lent,
 }
@@ -190,7 +196,7 @@ pub struct PlayerView {
 impl PlayerView {
     /// The original colour of a player number.
     pub fn new(player: u8, people: People) -> Self {
-        Self { color: ui::player_color(player), people, looks: Lent::default() }
+        Self { color: ui::player_color(player), people, posts: true, looks: Lent::default() }
     }
 }
 

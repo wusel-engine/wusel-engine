@@ -10,7 +10,7 @@ use crate::keys::Keys;
 use crate::letters::Letters;
 use crate::options::{Options, Style};
 use crate::table::own_costume;
-use crate::terrain::Terrain;
+use crate::terrain::{Among, Terrain};
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -186,6 +186,8 @@ pub struct Shared {
     pub mode: Mode,
     /// Nobody plays here, only the land is to be seen.
     pub bare: bool,
+    /// See [`crate::Table::set_among`].
+    pub among: Option<Among>,
     /// Seconds since the table was made.
     pub clock: f64,
     /// Pictures of buttons, by chord, kind of controller and height.
@@ -225,6 +227,7 @@ impl Shared {
             look,
             mode: Mode::default(),
             bare: false,
+            among: None,
             clock: 0.0,
             buttons: RefCell::default(),
         };
@@ -251,11 +254,12 @@ impl Shared {
         let dressed = |(w, p): (&Who, &Player)| PlayerView {
             color: w.color,
             people: crate::names::people(p.people),
+            posts: true,
             looks: self.lent(w.guise, p.people),
         };
         self.colors = self.who.iter().zip(&state.players).map(dressed).collect();
         self.viewers.clear();
-        self.terrain = Terrain::new(state);
+        self.terrain = Terrain::of(state, self.among.as_ref());
         self.desks.clear();
         self.census = Census::default();
         self.set_desks(state);
@@ -330,8 +334,12 @@ impl Shared {
                 looks.prefer(group, 1);
             }
         }
-        let view = View::new(device, queue, self.format, looks)?;
-        let eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
+        let mut view = View::new(device, queue, self.format, looks)?;
+        view.among = self.among.is_some();
+        let mut eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
+        if let Some(among) = &self.among {
+            eyes.set_among(state, &self.terrain, among.seen.clone());
+        }
         self.viewers.push(Viewer { player, eyes, view, minis: Minis::default(), shows: None });
         Ok(self.viewers.len() - 1)
     }

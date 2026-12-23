@@ -19,7 +19,7 @@ use crate::state::{LoadError, Options, State, World};
 use wusel_stats::Changes;
 
 mod goals;
-mod guests;
+mod adopted;
 mod looks;
 mod magic;
 mod mono;

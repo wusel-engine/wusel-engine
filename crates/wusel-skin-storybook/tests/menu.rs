@@ -96,7 +96,11 @@ fn everything_can_be_reached_with_a_stick() {
 /// Every part of every page is there or behind a button.
 #[test]
 fn nothing_is_forgotten() {
-    everywhere(&["full", "empty", "room"], &["de"], |d, _| {
+    everywhere(&["full", "empty", "room"], &["de"], |d, kind| {
+        if kind == "files" {
+            // (the same in all looks, see `wusel_menu::first`)
+            return Vec::new();
+        }
         let all = d.menu.shown();
         let Some(n) = d.skin.arrange(&all, &d.ui.room()) else { return vec!["not arranged".into()] };
         usual::forgotten(&all, &n).into_iter().map(|s| format!("forgets {s}")).collect()

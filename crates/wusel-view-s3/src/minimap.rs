@@ -6,7 +6,6 @@
 //! the screen, black where nobody has been. Made without the graphics card.
 
 use crate::{
-    grid,
     scene::{EXPLORED, Land, NOBODY, PlayerView, SceneData, UNEXPLORED, VISIBLE},
 };
 use wusel_formats_s3::contents::{Landscape, ui};
@@ -153,7 +152,7 @@ pub fn place(land: &Land, x: f32, y: f32, width: u32, height: u32) -> [f32; 2] {
 /// [`crate::View::to_land`].
 pub fn frame(land: &Land, area: [f32; 4], width: u32, height: u32) -> [f32; 4] {
     let corner = |x: f32, y: f32| {
-        let [x, y] = grid::to_point([x, y], 0.0);
+        let [x, y] = land.rows.to_point([x, y], 0.0);
         place(land, x, y, width, height)
     };
     let (a, b) = (corner(area[0], area[1]), corner(area[2], area[3]));
@@ -302,7 +301,7 @@ mod tests {
     #[test]
     fn frame_is_upright() {
         let land = Land::new(100, 100);
-        let [x, y] = grid::to_land(50.0, 50.0, 0.0);
+        let [x, y] = crate::grid::to_land(50.0, 50.0, 0.0);
         let [a, b, w, h] = frame(&land, [x - 160.0, y - 90.0, x + 160.0, y + 90.0], 150, 100);
         let middle = place(&land, 50.0, 50.0, 150, 100);
         assert!((a + w / 2.0 - middle[0]).abs() < 0.1 && (b + h / 2.0 - middle[1]).abs() < 0.1);

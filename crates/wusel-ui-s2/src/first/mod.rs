@@ -196,11 +196,19 @@ pub fn border(p: &mut Painter, w: i32, h: i32, panel: Rect) {
 /// The frame of a window and its pattern.
 pub fn frame(p: &mut Painter, a: Rect, background: Pic) {
     let [top, bottom, left, right] = screen::WINDOW.map(entry);
-    p.tiled(background, rect(a.x + INSIDE.0, a.y + INSIDE.1, 128, 144), 0, false, [255; 4]);
+    p.tiled(background, rect(a.x + INSIDE.0, a.y + INSIDE.1, a.w - 16, 144), 0, false, [255; 4]);
     p.pic(left, a.x, a.y + 9);
-    p.pic(right, a.x + 136, a.y + 9);
-    p.pic(top, a.x, a.y);
-    p.pic(bottom, a.x, a.y + 153);
+    p.pic(right, a.right() - 8, a.y + 9);
+    for (pic, y) in [(top, a.y), (bottom, a.y + 153)] {
+        // (only the engine's own letters need more than one)
+        if a.w > WINDOW.0 {
+            p.tiled(pic, rect(a.x + 8, y, a.w - 16, p.look.size(pic).h), 8, false, [255; 4]);
+        }
+        p.pic(pic, a.right() - WINDOW.0, y);
+        if a.w > WINDOW.0 {
+            p.pic(pic, a.x, y);
+        }
+    }
 }
 
 /// `x` from the slider's left end.

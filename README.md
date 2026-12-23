@@ -12,13 +12,19 @@ It loads the maps, graphics, sounds, videos and texts of your own
 installation and runs natively on Windows, Linux, macOS and Android, at any
 resolution.
 
-![A Roman settlement](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/town.jpg)
+![One match: Romans of Settlers II on the left, Mayans of Settlers IV on the right](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-games.jpg)
+*One match, two games: Romans of Settlers II against Mayans of Settlers IV. Each side has its own economy, rules and screen.*
 
 | | |
 |---|---|
-| ![The campaign](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaign.jpg) | ![The main menu](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/menu.jpg) |
-| ![Sawmills and a storage yard with HD graphics, close up](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg) | ![Roads and flags of Settlers II with the buildings of Settlers IV](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/mixed.jpg) |
-| *With the HD graphics of Settlers United* | *Settlers II with the buildings of Settlers IV* |
+| ![A town of Settlers II, half in its own graphics, half in those of Settlers IV](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/two-styles.jpg) | ![A rough sketch of an island and the map made from it](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/sketch.jpg) |
+| **One town, two styles:** Settlers II in its own graphics, and with the buildings, trees and ground of Settlers IV | **Draw a rough sketch, get a real map:** the generator adds coasts, hills, woods and fair starts |
+| ![Four players of Settlers II on one screen](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/split-screen.jpg) | ![The map editor with an island of Settlers II](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/map-editor.jpg) |
+| **Four friends, one screen:** everybody with a controller or mouse of their own | **One map editor** for Settlers II, III and IV |
+| ![A Roman town in Settlers III](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/settlers-3.jpg) | ![Sawmills and a storage yard of Settlers IV with HD graphics, close up](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg) |
+| **Settlers III** with its own interface, at any resolution | **Settlers IV** with the HD graphics of Settlers United |
+| ![The campaigns of all games in one book](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaigns.jpg) | ![The main menu](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/menu.jpg) |
+| **All campaigns** of all your games in one place | **One menu** for mouse, touch and controller |
 
 ## The games
 
@@ -27,7 +33,7 @@ resolution.
 | **The Settlers IV** | **Playable**: all tribes, campaigns, add-ons, free and network games | [GOG](https://www.gog.com/en/game/the_settlers_4_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition) |
 | **The Settlers II** | **Playable**: free games and all campaigns, war, seafaring, trade, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_2_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) |
 | **The Settlers III** | **Playable**, still young: free games and missions, all four tribes, magic, machines of war, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) |
-| **Widelands** | **Playable**, still young: free games with all five tribes, a computer player, the original interface; no ships yet | free: [widelands.org](https://www.widelands.org/) |
+| **Widelands** | **Playable**, still young: free games with all five tribes and every win condition, the tutorials and campaigns, ships and expeditions, computer players, sounds and music, the original interface | free: [widelands.org](https://www.widelands.org/) |
 | **The Settlers** (I) | **Playable**, still young: every world by its number, the 30 missions and the training games, computer players, the original interface | [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) |
 
 Ubisoft also sells all of them together as
@@ -44,10 +50,10 @@ These are plain links: nobody pays us for them.
   presets: *Vanilla* (as close to the original as possible), *Vanilla+*
   (the same game with obvious conveniences and bug fixes) and
   *Recommended*. Every addition can be switched on or off on its own.
-- **Tribe against tribe across the games.** Settlers II against Settlers IV
-  on one map, each with their own economy, rules and screen. Or play one game
-  with the graphics of another: Settlers II or III with the buildings, people
-  and land of Settlers IV.
+- **Tribe against tribe across the games.** Settlers II, III and IV on one map,
+  each with their own economy, rules and screen: on maps of Settlers IV and of
+  Settlers III. Or play one game with the graphics of another: Settlers II or III
+  with the buildings, people and land of Settlers IV.
 - **More tribes for Settlers III**: the Vikings, Mayans, Trojans and Romans of
   Settlers IV as tribes of their own, by the rules of III but with their own
   buildings, drinks, special fighters, war machines and spells.
@@ -90,9 +96,7 @@ These are plain links: nobody pays us for them.
 
 ### What comes next
 
-- Tribes of Settlers III on the same map as those of II and IV.
-- The tribes of Widelands on the same map as those of Settlers II, and Widelands' ships and
-  campaigns.
+- The tribes of Widelands on the same map as those of Settlers II.
 - Ranked games across the games, and under your own rules.
 - Tribes of the first Settlers on one map with those of Settlers II.
 
@@ -122,10 +126,12 @@ macOS warn the first time you start them; the
 Wusel Engine contains no game data. You need at least one of The Settlers I
 to IV: the **History Edition** (Ubisoft), or the edition from GOG, see
 [the links above](#the-games). On Windows and Linux an installed copy is
-usually found by itself; otherwise, and on Android, macOS and handhelds,
-copy the game's folder to the place the wiki describes, or point the engine
-at it with the environment variables `WUSEL_DATA` (Settlers IV),
-`WUSEL_DATA_S1`, `WUSEL_DATA_S2` and `WUSEL_DATA_S3`.
+usually found by itself. If not, the first page of the menu lists the games and
+lets you choose their folders; it can also download **Widelands**, which is free.
+On Android, copy the game's folder from your computer to the device first, best
+into a folder named `WuselEngine`. On handhelds the wiki describes the place. The
+environment variables `WUSEL_DATA` (Settlers IV), `WUSEL_DATA_S1`,
+`WUSEL_DATA_S2` and `WUSEL_DATA_S3` name a folder, too.
 
 ## More
 

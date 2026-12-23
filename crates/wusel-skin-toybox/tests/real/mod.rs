@@ -89,7 +89,7 @@ pub fn sizes() -> Vec<(&'static str, Screen)> {
 /// What there is to see: its name, the page, and what is pressed there first;
 /// `list:3` is a line of a list.
 pub fn scenes() -> Vec<(String, &'static str, &'static [&'static str])> {
-    let mut all: Vec<(String, &str, &[&str])> = KINDS.iter().filter(|k| **k != "mind").map(|k| (k.to_string(), *k, &[][..])).collect();
+    let mut all: Vec<(String, &str, &[&str])> = KINDS.iter().filter(|k| !["mind", "files"].contains(k)).map(|k| (k.to_string(), *k, &[][..])).collect();
     let more: [(&str, &str, &[&str]); 17] = [
         ("empty-start", "start", &[]),
         ("empty-campaigns", "campaigns", &[]),

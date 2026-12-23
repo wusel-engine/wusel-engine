@@ -9,9 +9,11 @@ mod act;
 pub mod bench;
 mod choosing;
 pub mod controls;
+pub mod folders;
 mod gather;
 mod generator;
 mod ground;
+pub(crate) mod leave;
 mod library;
 mod pictures;
 mod platform;
@@ -31,7 +33,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use wgpu::TextureView;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_catalog::campaigns::Difficulty;
@@ -68,6 +70,8 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
+    /// Show the system's window for folders, for this game (empty: any).
+    ChooseFolder(String),
     /// Put the system's pointer there.
     Pointer(f32, f32),
     Quit,
@@ -166,6 +170,10 @@ pub struct Home {
     shown: Option<(Setup, usize)>,
     /// In a room of somebody else whose set-up has not come yet.
     arriving: bool,
+    /// The system's window for folders is open.
+    asked: Option<folders::Asked>,
+    /// The window is there, with sound and devices.
+    awake: bool,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -197,6 +205,17 @@ struct Look {
 }
 
 impl Look {
+    /// The pictures of the skin that is chosen now: drawn by the program, which takes a
+    /// while; in any thread.
+    fn pictures(unit: f32) -> Vec<(String, Image)> {
+        match options::value("menu") {
+            1 => Living::new().pictures(),
+            2 => Storybook::new(unit).pictures(),
+            3 => Toybox::new("Wusel Engine", unit).pictures(),
+            _ => Vec::new(),
+        }
+    }
+
     fn new(unit: f32) -> Self {
         let chosen = options::value("menu");
         let skin: Rc<dyn Skin> = match chosen {
@@ -218,8 +237,10 @@ impl Look {
     }
 }
 
+/// As the player likes it on all pages.
 fn screen((w, h): (u32, u32)) -> Screen {
-    Screen { touch: cfg!(target_os = "android"), ..Screen::new(w as f32, h as f32) }
+    let s = Screen::new(w as f32, h as f32);
+    if folders::phone() { s.touched(folders::density()) } else { s }
 }
 
 /// The match somebody has arranged, kept for the next time while the program
@@ -229,16 +250,37 @@ fn last_setup() -> &'static Mutex<Option<Setup>> {
     LAST.get_or_init(Default::default)
 }
 
+/// What the pages show, read from the disk, and the pictures of the skin: what takes
+/// longest before they can open.
+pub struct Prepared {
+    world: World,
+    look: (i32, f32),
+    pictures: Vec<(String, Image)>,
+}
+
 impl Home {
-    /// `window`: there is one, with devices and sound. Else it is a test or a
-    /// picture.
-    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), window: bool) -> Result<Self> {
+    /// In any thread.
+    pub fn prepare(size: (u32, u32)) -> Prepared {
+        let unit = screen(size).unit();
+        let begun = std::time::Instant::now();
+        let (world, pictures) = std::thread::scope(|s| {
+            let pictures = s.spawn(|| (Look::pictures(unit), begun.elapsed()));
+            (Self::world(), pictures.join())
+        });
+        let (pictures, drawn) = pictures.unwrap_or_default();
+        log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
+        Prepared { world, look: (options::value("menu"), unit), pictures }
+    }
+
+    fn world() -> World {
         let language = gather::language();
         let mut world = World {
             version: online::VERSION.into(),
             language,
             can: gather::can(),
             games: gather::games(),
+            first: !settings::first_launch_done(),
+            no_access: folders::no_access(),
             campaigns: gather::campaigns(language),
             progress: progress(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
@@ -266,18 +308,33 @@ impl Home {
         }
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
         world.last_map = world.setup.as_ref().and(settings::get().last_map.clone());
+        world
+    }
 
+    /// `window`: there is one, with devices and sound. Else it is a test or a
+    /// picture.
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), window: bool) -> Result<Self> {
+        Self::with(gpu, format, size, window, Self::prepare(size))
+    }
+
+    pub fn with(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), window: bool, ready: Prepared) -> Result<Self> {
+        let world = ready.world;
         let keys = controls::Keys::new();
         let bindings = controls::of_pages(&keys.changes);
         let look = Look::new(screen(size).unit());
-        let mut ui = Ui::new(look.skin.clone(), fonts(), screen(size));
+        let pictures = match ready.look == (look.chosen, look.unit) {
+            true => ready.pictures,
+            // (the window has another size now)
+            false => look.skin.pictures(),
+        };
+        let mut ui = Ui::with_pictures(look.skin.clone(), pictures, fonts(), screen(size));
         ui.language = crate::tr::language();
         ui.done_word = tr!("page-ok");
         let mut home = Self {
             menu: Menu::new(world, say()),
             ui,
             look,
-            input: Input::new(Devices::simulated(), bindings, cfg!(target_os = "android")),
+            input: Input::new(Devices::simulated(), bindings, folders::phone()),
             paint: Renderer::new(&gpu.device, format),
             pictures: Default::default(),
             fresh: Default::default(),
@@ -315,12 +372,23 @@ impl Home {
             signing: None,
             shown: None,
             arriving: false,
+            asked: folders::left_open(),
+            awake: false,
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
             home.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
         }
-        home.menu.open(&mut home.ui, if settings::first_launch_done() { "start" } else { "welcome" });
+        let w = &home.menu.world;
+        let first = match () {
+            // nothing else makes sense without them, and whoever comes for the first
+            // time hears why one of them cannot be played
+            _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
+            _ if w.first => "welcome",
+            _ => "start",
+        };
+        home.menu.open(&mut home.ui, first);
+        home.fit();
         if window {
             home.wake();
         }
@@ -329,6 +397,7 @@ impl Home {
 
     /// The window is to be seen: with sound and controllers from now on.
     pub fn wake(&mut self) {
+        self.awake = true;
         self.input.devices.set_pads(settings::get().controller);
         if self.audio.is_none()
             && let Some(folder) = wusel_match::files::folder(GameId::S4)
@@ -399,7 +468,7 @@ impl Home {
         }
     }
 
-    /// Somebody writes: a phone shows its keyboard.
+    /// Somebody writes without the keys on the screen: a phone shows its keyboard.
     pub fn is_typing(&self) -> bool {
         self.typing || self.choosing.as_ref().is_some_and(|c| c.is_typing())
     }
@@ -425,12 +494,11 @@ impl Home {
     /// about both.
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Act> {
         self.clock += f64::from(dt);
-        if size != self.size {
-            self.size = size;
-            self.ui.set_screen(screen(size));
-        }
-        if self.look.is_old(self.ui.screen().unit()) {
-            self.look = Look::new(self.ui.screen().unit());
+        self.size = size;
+        self.fit();
+        let unit = screen(size).unit();
+        if self.look.is_old(unit) {
+            self.look = Look::new(unit);
             self.ui.wear(self.look.skin.clone());
             if let Some(b) = &mut self.bench {
                 b.desk.wear(self.look.skin.clone());
@@ -454,7 +522,7 @@ impl Home {
             self.heard(seat, heard);
         }
         self.look_bench();
-        self.typing = (0..wusel_input::seat::MAX_SEATS).any(|s| self.ui.typing(s).is_some());
+        self.typing = self.ui.wants_keyboard();
         self.look();
         // answers may ask for more
         for _ in 0..8 {
@@ -467,6 +535,8 @@ impl Home {
             }
         }
         self.go_on();
+        // (another page may be open now)
+        self.fit();
         if self.shows_match() {
             self.shell.go_on(dt, &self.menu.world.maps, self.maps.done, self.size);
         }
@@ -489,6 +559,11 @@ impl Home {
             a.gui_click();
         }
         std::mem::take(&mut self.acts)
+    }
+
+    /// The page in the size it needs on this screen.
+    fn fit(&mut self) {
+        self.ui.set_screen(wusel_menu::first::screen(self.menu.page(), screen(self.size)));
     }
 
     /// The look leaves room for a match behind the pages, and the player wants
@@ -535,7 +610,7 @@ impl Home {
             self.surveying = None;
             self.surveyed += 1;
             let picture = self.surveyed;
-            let land = land.map(|spots| Land { spots: Rc::new(spots), picture });
+            let land = land.map(|spots| Land { spots: Arc::new(spots), picture });
             self.menu.land(&mut self.ui, land);
         }
         self.look_drafts();
@@ -551,6 +626,7 @@ impl Home {
             self.arrived();
         }
         self.ask_again();
+        self.look_folder();
         self.look_account();
         self.look_editor();
         if let Some(b) = &mut self.browser {

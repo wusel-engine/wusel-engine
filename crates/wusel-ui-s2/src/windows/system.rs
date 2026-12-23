@@ -328,13 +328,15 @@ pub fn music(cx: &Ctx, state: &State) -> Layout {
     l
 }
 
-/// Letters for a controller: what is typed goes into the field of the window
-/// below.
+/// The letters on the screen, also in the first game's window.
+pub const ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm_.'"];
+
+/// Letters for a controller or a finger: what is typed goes into the field of the
+/// window below.
 pub fn letters(cx: &Ctx, state: &State) -> Layout {
     let mut l = Layout::new(cx.own(Word::Name), (340, 210), WINDOW);
     l.modal = true;
     l.group(20, 26, 300, 24).add(Item::new(rect(0, 0, 300, 24), Kind::Edit { text: state.text.clone() }));
-    const ROWS: [&str; 4] = ["1234567890", "qwertyuiop", "asdfghjkl-", "zxcvbnm_.'"];
     let g = l.group(20, 56, 300, 112);
     for (y, row) in ROWS.iter().enumerate() {
         for (x, c) in row.chars().enumerate() {

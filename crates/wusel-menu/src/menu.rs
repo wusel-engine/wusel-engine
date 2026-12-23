@@ -225,6 +225,11 @@ impl Menu {
         self.stack.last().copied().unwrap_or("")
     }
 
+    /// Nothing was before this page, so there is no way back.
+    pub(crate) fn begins_with(&self, kind: &str) -> bool {
+        self.stack.first() == Some(&kind)
+    }
+
     /// What an event has to name to reach what lies on top: a sheet, or else the page.
     pub fn top(&self) -> Id {
         self.sheets.last().map_or_else(|| id(self.page()), |s| s.id)
@@ -253,7 +258,7 @@ impl Menu {
         }
         self.stack.push(kind);
         // nobody goes back to those, also when nothing was before them, and nowhere from the start
-        let first = kind == "start" || ["loading", "welcome"].contains(&self.stack[0]) && self.stack.len() == 2;
+        let first = ["start", "welcome"].contains(&kind) || ["loading", "welcome"].contains(&self.stack[0]) && self.stack.len() == 2;
         if first {
             let before: Vec<_> = self.stack.drain(..self.stack.len() - 1).collect();
             before.into_iter().for_each(|k| self.gone(k));
@@ -282,6 +287,7 @@ impl Menu {
         match kind {
             "free" | "starts" => self.first_map(),
             "maps" => self.describe(),
+            "files" => self.first_game(),
             "generator" => self.start_generator(),
             "online" => self.out(Out::Look(true)),
             "people" => {
@@ -330,7 +336,7 @@ impl Menu {
             return self.over(ui, None, Place::Center, Over::Ask(q, Then::Leave));
         }
         if self.stack.len() < 2 {
-            if self.page() == "start" && self.world.can.quit {
+            if ["start", "files"].contains(&self.page()) && self.world.can.quit {
                 let q = self.question("ask-quit", "ask-quit-text", &["no", "quit"]);
                 self.over(ui, None, Place::Center, Over::Ask(q, Then::Do(vec![Out::Quit])));
             }
@@ -611,7 +617,7 @@ impl Menu {
         }
         // "details" on something in a list: all about it, where there is no
         // room for the story
-        if e.what == What::More && self.at.is_row(name) {
+        if e.what == What::More && self.at.is_row(name) && kind != "files" {
             self.look(kind, name);
             self.show(ui);
             if self.build(kind).part("story").is_some() {
