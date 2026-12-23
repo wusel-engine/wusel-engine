@@ -51,8 +51,8 @@ fn houses(ask: &Ask, player: u8, p: Pt) -> Vec<(Image, String, Node)> {
     let mut found: [Vec<Node>; 5] = Default::default();
     for (kind, _) in &state.tribe(player).buildings {
         let b = ask.building(*kind);
-        // (markets have nobody to trade with yet)
-        let useless = matches!(b.kind, BuildingKind::Market { .. });
+        // (nobody is there to trade with)
+        let useless = matches!(b.kind, BuildingKind::Market { .. }) && !super::market::trades_here(ask, player);
         if useless || (b.needs_seafaring && !state.seafaring) || (b.needs_waterways && state.longest_waterway < 2) || !state.can_build(player, *kind, p) {
             continue;
         }

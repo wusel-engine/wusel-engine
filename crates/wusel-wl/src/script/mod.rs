@@ -14,6 +14,7 @@
 //! | `people` | `lua_game.cc`, `lua_bases.cc`: players, objectives, messages |
 //! | `land` | `LuaMap`, `LuaField` |
 //! | `things` | `LuaMapObject` and everything that is one |
+//! | `trade` | `LuaMarket`, the trades of `LuaGame` and `LuaPlayer` |
 //! | `kinds` | `Lua…Description` |
 //! | [`screen`] | `lua_ui.cc`: what the player of a campaign sees |
 //! | [`words`] | `i18n`, but the words come in only where somebody reads them |
@@ -28,6 +29,7 @@ mod people;
 pub mod screen;
 mod sea;
 mod things;
+mod trade;
 pub mod words;
 
 pub use kinds::thing_name;
@@ -165,7 +167,8 @@ pub struct Script {
     pub missing: BTreeSet<String>,
 }
 
-const TABLES: [&[(&str, Function)]; 7] = [GLOBALS, people::METHODS, land::METHODS, things::METHODS, kinds::METHODS, sea::METHODS, screen::METHODS];
+const TABLES: [&[(&str, Function)]; 8] =
+    [GLOBALS, people::METHODS, land::METHODS, things::METHODS, kinds::METHODS, sea::METHODS, screen::METHODS, trade::METHODS];
 
 fn functions() -> impl Iterator<Item = &'static (&'static str, Function)> {
     TABLES.into_iter().flatten()
@@ -589,7 +592,6 @@ const GLOBALS: &[(&str, Function)] = &[
         Ok(Vec::new())
     }),
     ("Game.save", |_, _, _| Ok(Vec::new())),
-    ("Game.get_trade", |_, _, _| Ok(Vec::new())),
 ];
 
 /// Those of the default template.
@@ -640,6 +642,11 @@ impl State {
     }
 
     fn game_get(&mut self, lua: &mut Lua, name: &str) -> Result<Option<Value>> {
+        match name {
+            "trades" => return Ok(Some(self.trade_list(lua))),
+            "trade_extension_proposals" => return Ok(Some(self.extension_list(lua))),
+            _ => {}
+        }
         let script = self.script_mut();
         Ok(Some(match name {
             "time" | "last_save_gametime" | "last_save_time" => int(if name == "time" { self.time } else { 0 }),
@@ -652,7 +659,6 @@ impl State {
             "win_condition_duration" => int(script.minutes),
             "allow_diplomacy" => (!script.no_diplomacy).into(),
             "allow_naval_warfare" => (!script.no_naval_warfare).into(),
-            "trades" | "trade_extension_proposals" => list(lua, []),
             "map" => object(class::MAP, 0),
             "players" => {
                 let all: Vec<Value> = (1..self.players.len()).filter(|p| self.players[*p].plays).map(|p| object(class::PLAYER, p as u64)).collect();

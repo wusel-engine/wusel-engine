@@ -5,6 +5,7 @@
 mod book;
 mod house;
 mod land;
+mod market;
 mod menus;
 mod news;
 mod numbers;
@@ -63,6 +64,7 @@ pub fn page(ask: &Ask) -> Option<Page> {
         Topic::Encyclopedia => Some(book::book(ask)),
         Topic::World(n) => Some(land::world(ask, *n)),
         Topic::Story(n) => story::story(ask, *n),
+        Topic::Extend(n) => market::extend(ask, *n),
     }
 }
 
@@ -126,6 +128,10 @@ fn question(ask: &Ask, sure: &Sure) -> Option<Page> {
         Sure::EndExpedition(id) => {
             ship(id)?;
             ("Cancel expedition?", "Do you really want to cancel the active expedition?", Act::Order(Order::Return(*id)))
+        }
+        Sure::CancelTrade(id) => {
+            ask.state.trade(*id)?;
+            ("Cancel?", "Do you really want to cancel this trade agreement?", Act::Order(Order::Deal { trade: *id, deal: wusel_wl::market::Deal::Cancel }))
         }
         Sure::Resign => ("Resign?", "Do you really want to give up and become a spectator?", Act::Order(Order::GiveUp)),
         Sure::Leave => ("Exit Game", "Are you sure you wish to exit this game?", Act::Leave),

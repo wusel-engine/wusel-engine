@@ -11,6 +11,7 @@ use crate::arena::Id;
 use crate::building::{Former, Use};
 use crate::economy::{Policy, Priority};
 use crate::ground::{Dir, Kind, Pt, caps};
+use crate::market::Deal;
 use crate::script::screen::Screen;
 use crate::ship::Goal;
 use crate::soldier::Preference;
@@ -77,6 +78,11 @@ pub enum Order {
     Screen(Box<Screen>),
     /// They have read this part of the story.
     Read(u32),
+    /// A trade. `gives`, `wants`: in each batch. `batches`: `None`: for ever.
+    Offer { market: Id, to: u8, gives: Vec<(WareId, u32)>, wants: Vec<(WareId, u32)>, batches: Option<u32> },
+    Deal { trade: u32, deal: Deal },
+    /// How much a market collects for a trade that rests.
+    Share { market: Id, trade: u32, item: Item, wanted: u32 },
 }
 
 impl State {
@@ -315,7 +321,7 @@ impl State {
                     self.ship_mut(*id).name = name;
                     return true;
                 }
-                let house = self.as_building(*id).is_some() && self.is_warehouse(*id);
+                let house = self.is_warehouse(*id) || self.as_market(*id).is_some();
                 if house {
                     self.name_warehouse(*id, name);
                 }
@@ -337,6 +343,11 @@ impl State {
             }
             Order::Screen(screen) => self.see_screen(player, screen),
             Order::Read(tale) => self.tale_read(player, *tale),
+            Order::Offer { market, to, gives, wants, batches } => {
+                self.my_building(player, *market) && self.offer_trade(*market, *to, gives, wants, *batches).is_some()
+            }
+            Order::Deal { trade, deal } => self.deal(player, *trade, *deal),
+            Order::Share { market, trade, item, wanted } => self.my_building(player, *market) && self.want_for_trade(player, *market, *trade, *item, *wanted),
         }
     }
 

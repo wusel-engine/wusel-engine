@@ -119,7 +119,7 @@ impl Look<'_> {
                 let far = g.region(p, 15).filter(|q| !self.known(*q)).count() as i32;
                 return (far > 40).then_some(worth + far / 4);
             }
-            Role::Maker | Role::Training => {}
+            Role::Maker | Role::Training | Role::Market => {}
         }
         for (what, radius) in &e.seeks {
             if e.farms() {

@@ -13,6 +13,7 @@ use crate::ask::{Ask, clock, fill};
 use crate::node::*;
 use wusel_formats_wl::model::{BuildingKind, MilitaryMessages};
 use wusel_wl::Order;
+use wusel_wl::market::Told;
 use wusel_wl::player::{Message, News, Sea};
 
 /// What a message is about.
@@ -23,6 +24,7 @@ pub enum Sort {
     Seafaring,
     Warfare,
     Scenario,
+    Trade,
     Other,
 }
 
@@ -42,6 +44,7 @@ impl Sort {
             Sort::Seafaring => "images/wui/buildings/start_expedition.png",
             Sort::Warfare => "images/wui/messages/messages_warfare.png",
             Sort::Scenario => "images/wui/menus/objectives.png",
+            Sort::Trade => "images/wui/menus/diplomacy.png",
             Sort::Other => "images/ui_basic/menu_help.png",
         }
     }
@@ -73,6 +76,8 @@ pub fn key(m: &Message) -> u32 {
         News::Text { title, .. } => 11 << 16 | title.len() as u32,
         News::Sea(s) => 12 << 16 | *s as u32,
         News::NoShore(b) => 13 << 16 | u32::from(b.0),
+        News::NewMarket(b) => 14 << 16 | u32::from(b.0),
+        News::Trade { told, other, .. } => 15 << 16 | (*told as u32) << 8 | u32::from(*other),
     };
     [m.time, at, sort].into_iter().fold(0x811c_9dc5, |h, v| (h ^ v).wrapping_mul(0x0100_0193).rotate_left(13))
 }
@@ -150,10 +155,39 @@ pub fn paper(ask: &Ask, m: &Message) -> Paper {
             };
             Paper { sort: Sort::Economy, icon: ask.building_icon(*b), title: in_building("No Shore"), heading: ask.t(heading), body: ask.t(body) }
         }
+        News::NewMarket(b) => {
+            let name = house(*b).descname.clone();
+            Paper { sort: Sort::Trade, icon: ask.building_icon(*b), title: name.clone(), heading: name, body: ask.t("A new market was added to your economy.") }
+        }
+        News::Trade { told, other, market } => {
+            let [title, heading, body] = of_trade(*told);
+            // (some name only the market, the others the player before it)
+            let who = ask.name(*other);
+            let values = if body.contains("%1$s") || !body.contains("Your") { [who.as_str(), market] } else { [market, market] };
+            Paper { sort: Sort::Trade, icon: Image::file(Sort::Trade.picture()), title: ask.t(title), heading: ask.t(heading), body: ask.f(body, &values) }
+        }
         News::Text { title, text, .. } => {
             let title = super::plain(&ask.spoken(title));
             Paper { sort: Sort::Scenario, icon: Image::file(Sort::Scenario.picture()), title, heading: String::new(), body: ask.spoken(text) }
         }
+    }
+}
+
+/// Title, heading and text.
+fn of_trade(t: Told) -> [&'static str; 3] {
+    match t {
+        Told::Offered => ["Trade Offer", "New trade offer received", "You have received a new trade offer from %s."],
+        Told::Accepted => ["Trade Accepted", "Trade offer accepted", "%1$s has accepted your trade offer at %2$s."],
+        Told::Rejected => ["Trade Rejected", "Trade offer rejected", "%1$s has rejected your trade offer at %2$s."],
+        Told::Retracted => ["Trade Retracted", "Trade offer retracted", "The trade offer by %s has been retracted."],
+        Told::Cancelled => ["Trade Cancelled", "Trade agreement cancelled", "Your trade agreement at %s has been cancelled."],
+        Told::Complete => ["Trade Complete", "Trade agreement complete", "Your trade agreement at %s has been completed."],
+        Told::Paused => ["Trade Paused", "Trade agreement paused", "%1$s paused the trade with you at %2$s."],
+        Told::Resumed => ["Trade Resumed", "Trade agreement resumed", "%1$s resumed the trade with you at %2$s."],
+        Told::More => ["Trade Extension Proposal", "New trade extension proposal received", "%s has proposed to extend a trade."],
+        Told::MoreAccepted => ["Trade Extension Accepted", "Trade extension proposal accepted", "%s has accepted your proposal to extend a trade."],
+        Told::MoreRejected => ["Trade Extension Rejected", "Trade extension proposal rejected", "%s has rejected your proposal to extend a trade."],
+        Told::MoreRetracted => ["Trade Extension Retracted", "Trade extension proposal retracted", "The proposal by %s to extend a trade has been retracted."],
     }
 }
 
@@ -303,6 +337,9 @@ pub fn players(ask: &Ask) -> Page {
     if ask.player.is_some_and(|p| ask.rules(p)) {
         let sure = ask.window.child(Topic::Sure(Sure::Resign));
         all.push(row(0.0, vec![spring(), word_button(ask.t("Resign")).act(sure).tip(ask.t("Give up and become a spectator"))]).wide());
+    }
+    if let Some(me) = ask.player.filter(|p| ask.rules(*p) && (super::market::trades_here(ask, *p) || state.trades().iter().any(|t| t.side(*p).is_some()))) {
+        all.push(super::market::all_trades(ask, me));
     }
     Page::new(ask.t("Diplomacy"), column(6.0, all))
 }

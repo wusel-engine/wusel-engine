@@ -2,7 +2,7 @@
 
 //! What the parts of windows do when they are pressed.
 
-use wusel_formats_wl::model::{BuildingId, Item};
+use wusel_formats_wl::model::{BuildingId, Item, WareId};
 use wusel_s2::geometry::Pt;
 use wusel_wl::{Id, Order};
 
@@ -41,6 +41,8 @@ pub enum Topic {
     World(u32),
     /// A part of a scenario's story, by its number.
     Story(u32),
+    /// A trade shall go on longer.
+    Extend(u32),
 }
 
 impl Topic {
@@ -60,6 +62,30 @@ impl Topic {
     }
 }
 
+/// A trade that somebody is about to offer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Draft {
+    /// 0: nobody yet.
+    pub to: u8,
+    /// In each batch.
+    pub gives: Vec<(WareId, u32)>,
+    pub wants: Vec<(WareId, u32)>,
+    pub count: u32,
+    pub endless: bool,
+}
+
+impl Default for Draft {
+    fn default() -> Draft {
+        Draft { to: 0, gives: Vec::new(), wants: Vec::new(), count: 1, endless: false }
+    }
+}
+
+impl Draft {
+    pub fn batches(&self) -> Option<u32> {
+        (!self.endless).then_some(self.count)
+    }
+}
+
 /// Before something is lost.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Sure {
@@ -68,6 +94,7 @@ pub enum Sure {
     Enhance(Id, BuildingId),
     Sink(Id),
     EndExpedition(Id),
+    CancelTrade(u32),
     Resign,
     Leave,
 }
@@ -95,6 +122,9 @@ pub enum Act {
     Open(Topic),
     /// Closes this window as well.
     Then(Box<Act>),
+    Both(Box<Act>, Box<Act>),
+    /// What somebody puts together.
+    Draft(Box<Draft>),
     Close,
     Tab(usize),
     /// Chosen or not, by number; what that is depends on the window.

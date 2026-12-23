@@ -75,6 +75,9 @@ impl State {
             starts: map.starting_positions.iter().flatten().map(|p| point(*p)).collect(),
             script: None,
             peaceful: false,
+            trades: Vec::new(),
+            last_trade: 0,
+            extensions: Vec::new(),
             notes: Vec::new(),
         };
         state.know(data.clone());

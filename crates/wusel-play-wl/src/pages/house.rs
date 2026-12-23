@@ -79,13 +79,19 @@ pub fn building(ask: &Ask, id: Id) -> Option<Page> {
                 all.push((image("menu_tab_military"), ask.t("Soldiers"), node.called("soldiers")));
             }
         }
-        Use::Market => {}
+        Use::Market(_) => {
+            let own = state.warehouse_name(id);
+            if !own.is_empty() {
+                name = ask.f("%1$s (%2$s)", &[&name, own]);
+            }
+            all.extend(super::market::market(ask, id, owner, b));
+        }
     }
     let mut body = Vec::new();
     if let Some(p) = b.production() {
         body.push(status(ask, b, p));
     }
-    if b.warehouse().is_some() {
+    if b.warehouse().is_some() || b.market().is_some() {
         body.push(ask.name_field(id, state.warehouse_name(id)));
     }
     body.push(tabs(all, ask.window.tab));
@@ -208,9 +214,20 @@ const PRIORITIES: [(Priority, &str); 5] = [
 
 /// `fixed`: only shown.
 pub(super) fn queue(ask: &Ask, id: Id, owner: u8, q: Slot, fixed: bool) -> Node {
-    let able = ask.rules(owner) && !fixed;
+    let item = q.item;
+    store(ask, id, q, (ask.rules(owner) && !fixed, fixed, ask.rules(owner)), |n| Order::Queue { building: id, item, wanted: n })
+}
+
+/// Of a market. `rests`: the trade is paused, so that the amount can be changed.
+pub(super) fn trade_queue(ask: &Ask, id: Id, q: Slot, trade: u32, rests: bool) -> Node {
+    let item = q.item;
+    store(ask, id, q, (rests, false, ask.rules(ask.state.owner(id))), |n| Order::Share { market: id, trade, item, wanted: n })
+}
+
+/// Whether the amount can be changed now, is only shown, and whether the priority can be set.
+fn store(ask: &Ask, id: Id, q: Slot, (able, fixed, rules): (bool, bool, bool), order: impl Fn(u32) -> Order) -> Node {
     let icon = ask.item(q.item).icon.clone().unwrap_or_default();
-    let want = |n: u32| Act::Order(Order::Queue { building: id, item: q.item, wanted: n });
+    let want = |n: u32| Act::Order(order(n));
     let mut line = Vec::new();
     let arrow = |path: &str, on: bool, n: u32, all: u32| button(Image::file(path)).least(24.0, 24.0).act_if(on, want(n)).ctrl(want(all)).repeats().center();
     if !fixed {
@@ -244,7 +261,7 @@ pub(super) fn queue(ask: &Ask, id: Id, owner: u8, q: Slot, fixed: bool) -> Node 
             };
             let step = Node::new(Kind::Button { color: Some(color), down: !on }).least(13.0, if on { 22.0 } else { 14.0 }).with(vec![space(1.0, 1.0)]);
             let act = Act::Order(Order::Priority { building: id, ware, priority });
-            line.push(step.act_if(ask.rules(owner), act).tip(ask.t(name)).center());
+            line.push(step.act_if(rules, act).tip(ask.t(name)).center());
         }
     }
     row(1.0, line).wide()

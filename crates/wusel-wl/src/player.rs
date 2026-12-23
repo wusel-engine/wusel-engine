@@ -25,6 +25,7 @@ pub enum News {
     /// A geologist put up this sign.
     Resource(ResourceId, ImmovableId),
     NewWarehouse(BuildingId),
+    NewMarket(BuildingId),
     /// The site finds nothing any more.
     OutOfResource(BuildingId),
     /// The first soldier is there.
@@ -45,6 +46,8 @@ pub enum News {
     Sea(Sea),
     /// Of a shipyard far from the water.
     NoShore(BuildingId),
+    /// The other player, and one's own market.
+    Trade { told: crate::market::Told, other: u8, market: String },
 }
 
 /// What happens to ships and ports.

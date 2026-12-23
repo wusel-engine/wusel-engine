@@ -414,6 +414,15 @@ impl Place {
                 self.act(a, from, *act);
                 from.into_iter().for_each(|id| self.close(id));
             }
+            Act::Both(one, other) => {
+                self.act(a, from, *one);
+                self.act(a, from, *other);
+            }
+            Act::Draft(draft) => {
+                if let Some(w) = self.window(from) {
+                    w.draft = Some(draft);
+                }
+            }
             Act::Open(topic) => self.toggle(a, topic),
             Act::Close => from.into_iter().for_each(|id| self.close(id)),
             Act::Tab(n) => {

@@ -155,6 +155,9 @@ pub struct State {
     pub script: Option<Box<crate::script::Script>>,
     /// No war in this match.
     pub peaceful: bool,
+    pub(crate) trades: Vec<crate::market::Trade>,
+    pub(crate) last_trade: u32,
+    pub(crate) extensions: Vec<crate::market::Extension>,
     #[serde(skip)]
     pub(crate) notes: Vec<Note>,
 }

@@ -47,6 +47,7 @@ pub mod ferry;
 pub mod fleet;
 pub mod ground;
 pub mod immovable;
+pub mod market;
 pub mod military;
 pub mod order;
 pub mod player;

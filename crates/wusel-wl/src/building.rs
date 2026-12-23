@@ -11,6 +11,7 @@ use crate::arena::Id;
 use crate::economy::{Policy, Priority, Purpose, Supply};
 use crate::ground::{Dir, Kind, Pt};
 use crate::immovable::{NO_ANIMATION, animation};
+use crate::market::Market;
 use crate::military::Military;
 use crate::player::News;
 use crate::production::Production;
@@ -48,11 +49,13 @@ pub struct Queue {
     pub(crate) request: Option<Id>,
     /// Milliseconds in which one is used up.
     interval: u32,
+    /// In a market: what it is for.
+    pub trade: Option<u32>,
 }
 
 impl Queue {
     pub(crate) fn new(item: Item, size: u32, filled: u32, interval: u32) -> Queue {
-        Queue { item, size, wanted: size, filled, workers: Vec::new(), request: None, interval }
+        Queue { item, size, wanted: size, filled, workers: Vec::new(), request: None, interval, trade: None }
     }
 
     pub fn filled(&self) -> u32 {
@@ -85,7 +88,7 @@ pub enum Use {
     Training(Production, Training),
     Military(Military),
     Warehouse(Warehouse),
-    Market,
+    Market(Market),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -118,6 +121,10 @@ pub struct Building {
 impl Building {
     pub fn warehouse(&self) -> Option<&Warehouse> {
         if let Use::Warehouse(w) = &self.part { Some(w) } else { None }
+    }
+
+    pub fn market(&self) -> Option<&Market> {
+        if let Use::Market(m) = &self.part { Some(m) } else { None }
     }
 
     pub fn construction(&self) -> Option<&Site> {
@@ -233,7 +240,7 @@ impl State {
                 BuildingKind::TrainingSite(p, t) => Use::Training(Production::new(p), Training::new(p, t)),
                 BuildingKind::MilitarySite(m) => Use::Military(Military::new(m)),
                 BuildingKind::Warehouse(_) => Use::Warehouse(self.new_warehouse(owner, kind)),
-                _ => Use::Market,
+                _ => Use::Market(self.new_market(owner)),
             }
         };
         self.put_up(owner, at, shown, kind, part, all)
@@ -289,7 +296,7 @@ impl State {
             }
             Use::Military(_) => self.begin_military(id),
             Use::Warehouse(_) => self.begin_warehouse(id),
-            Use::Market => {}
+            Use::Market(_) => self.begin_market(id),
         }
         id
     }
@@ -313,7 +320,7 @@ impl State {
             }
             Use::Military(_) => self.clean_military(id),
             Use::Warehouse(_) => self.clean_warehouse(id),
-            Use::Market => {}
+            Use::Market(_) => self.clean_market(id),
         }
         for n in 0..self.building(id).queues.len() {
             self.close_queue(id, n);
@@ -409,15 +416,16 @@ impl State {
                 out.extend(w.request);
                 out.extend(w.plans.iter().flat_map(|p| p.requests.iter().copied()));
             }
-            Use::Market => {}
+            Use::Market(m) => out.extend(m.request()),
         }
         out.retain(|r| self.request(*r).is_some_and(|r| class(r.item) == c));
         out
     }
 
     fn spare_wares(&self, id: Id, c: Class) -> Vec<(WareId, u32)> {
-        match self.building(id).site() {
-            Some(s) if c == Class::Wares => s.spare.clone(),
+        match &self.building(id).part {
+            Use::Construction(s) | Use::Dismantling(s) if c == Class::Wares => s.spare.clone(),
+            Use::Market(m) if c == Class::Wares => m.out().iter().map(|w| (*w, 1)).collect(),
             _ => Vec::new(),
         }
     }
@@ -434,7 +442,13 @@ impl State {
         self.update_queue(id, n);
     }
 
-    fn update_queue(&mut self, id: Id, n: usize) {
+    pub(crate) fn add_trade_queue(&mut self, id: Id, item: Item, size: u32, trade: u32) {
+        self.building_mut(id).queues.push(Queue { trade: Some(trade), ..Queue::new(item, size, 0, 0) });
+        let n = self.building(id).queues.len() - 1;
+        self.update_queue(id, n);
+    }
+
+    pub(crate) fn update_queue(&mut self, id: Id, n: usize) {
         let q = &self.building(id).queues[n];
         let (item, missing, request, interval) = (q.item, q.wanted.saturating_sub(q.filled()), q.request, q.interval);
         if missing == 0 {
@@ -536,6 +550,10 @@ impl State {
         let too_many = q.workers.split_off(q.workers.len().min(q.wanted as usize));
         self.update_queue(id, n);
         for w in too_many.into_iter().rev() {
+            if self.has_task(w, |t| matches!(t, crate::bob::Task::Errand(_))) {
+                self.signal(w, crate::bob::Signal::Trade);
+                continue;
+            }
             self.reset_tasks(w);
             self.start_leave(w, true);
         }
@@ -561,6 +579,8 @@ impl State {
             self.site_gets_ware(id);
         } else if let Some(d) = self.dock_of(id) {
             self.check_expedition(d);
+        } else if self.as_market(id).is_some() {
+            self.try_batch(id);
         }
     }
 
@@ -756,6 +776,7 @@ impl State {
         match self.building(id).part {
             Use::Military(_) if soldier => self.military_loses(id, worker),
             Use::Training(..) if soldier => self.training_loses(id, worker),
+            Use::Market(_) => self.market_loses(id, worker),
             _ => {}
         }
     }
@@ -776,6 +797,7 @@ impl State {
             Use::Dismantling(_) => self.dismantle(id, worker),
             Use::Production(_) | Use::Training(..) => self.produce(id, worker, success),
             Use::Military(_) => self.guard(id, worker),
+            Use::Market(_) => self.market_work(id, worker),
             _ => {
                 self.done(worker);
                 true
@@ -789,6 +811,10 @@ impl State {
             Use::Construction(_) => self.site_mut(id).fetch += 1,
             Use::Production(_) | Use::Training(..) => self.production_mut(id).fetch += 1,
             Use::Warehouse(_) => return self.warehouse_fetches(id),
+            Use::Market(_) => {
+                self.market_fetches(id);
+                return true;
+            }
             _ => return false,
         }
         let worker = match &self.building(id).part {

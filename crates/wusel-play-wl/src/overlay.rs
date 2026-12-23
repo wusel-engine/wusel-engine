@@ -58,7 +58,7 @@ pub fn status(a: Around, id: Id) -> Option<(String, Rgb)> {
             let color = if all == 0 { LOW } else if missing == "0" { HIGH } else { MEDIUM };
             (fill(words, &values), color)
         }
-        Use::Warehouse(_) | Use::Market => return None,
+        Use::Warehouse(_) | Use::Market(_) => return None,
     })
 }
 

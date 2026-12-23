@@ -3,7 +3,7 @@
 //! What is remembered of an open window; what is in it is made anew for every
 //! picture, see [`crate::pages`].
 
-use crate::act::{Act, Subject, Topic};
+use crate::act::{Act, Draft, Subject, Topic};
 use crate::art::Rect;
 use crate::node::{Placed, Scroller};
 use std::collections::BTreeSet;
@@ -22,6 +22,7 @@ pub struct Window {
     /// A number whose meaning depends on the window.
     pub value: i32,
     pub subject: Option<Subject>,
+    pub draft: Option<Box<Draft>>,
     /// Only its title.
     pub minimal: bool,
     /// Stays open when others close.
@@ -39,6 +40,7 @@ impl Window {
             marks: BTreeSet::new(),
             value: 0,
             subject: None,
+            draft: None,
             minimal: false,
             pinned: false,
         }

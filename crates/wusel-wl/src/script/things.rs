@@ -654,7 +654,7 @@ impl State {
             ("soldier_preference", Use::Warehouse(w)) => preference(w.preference),
             ("garrison", Use::Warehouse(w)) => int(w.garrison),
             ("max_garrison", Use::Warehouse(w)) => int(w.most),
-            ("warehousename", Use::Warehouse(_)) => self.warehouse_name(id).into(),
+            ("warehousename", Use::Warehouse(_)) | ("marketname", Use::Market(_)) => self.warehouse_name(id).into(),
             ("portdock", Use::Warehouse(w)) => w.dock.map_or(Value::Nil, |d| object(class::THING, d.packed())),
             ("expedition_in_progress", Use::Warehouse(w)) => w.dock.is_some_and(|d| self.dock(d).collecting).into(),
             _ => return Ok(None),
@@ -686,6 +686,7 @@ impl State {
                 self.prefer_soldiers(id, p.1);
             }
             "warehousename" if self.is_warehouse(id) => self.name_warehouse(id, wusel_lua::written(v)),
+            "marketname" if self.as_market(id).is_some() => self.name_warehouse(id, wusel_lua::written(v)),
             "has_builder" => {
                 let has = self.building(id).site().and_then(|s| s.builder);
                 match (has, v.truthy()) {

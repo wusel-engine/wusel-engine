@@ -40,6 +40,8 @@ pub enum Signal {
     Update,
     /// The ferry shall go to another waterway.
     Row,
+    /// The trade is over.
+    Trade,
     // soldiers
     Sleep,
     Battle,
@@ -146,6 +148,8 @@ pub enum Task {
     Shipping {
         ended: bool,
     },
+    /// With a ware to somebody else's market.
+    Errand(crate::market::Errand),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -332,6 +336,7 @@ impl State {
             Task::Row => self.do_row(id),
             Task::Ship { stepped } => self.do_ship(id, stepped),
             Task::Shipping { ended } => self.do_shipping(id, ended),
+            Task::Errand(e) => self.do_errand(id, e),
         }
         if self.as_bob(id).is_some_and(|b| !b.scheduled) {
             // (nobody should come here, but nobody shall stand still for ever)

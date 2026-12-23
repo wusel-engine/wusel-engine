@@ -104,6 +104,8 @@ pub enum Purpose {
     /// To make a new worker in a warehouse.
     Plan,
     FlagJob,
+    /// Who works in a market.
+    MarketCarrier,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -748,6 +750,10 @@ impl State {
             (Purpose::Builder, Some(w)) => {
                 self.drop_request(id);
                 self.builder_came(r.target, w);
+            }
+            (Purpose::MarketCarrier, Some(w)) => {
+                self.drop_request(id);
+                self.market_carrier_came(r.target, w);
             }
             (Purpose::Soldier, Some(w)) => self.soldier_came(r.target, w),
             (Purpose::Plan, Some(w)) => self.incorporate_soon(w),

@@ -9,6 +9,7 @@
 
 use crate::arena::Id;
 use crate::bob::Task;
+use crate::building::Use;
 use crate::economy::{Policy, Purpose};
 use crate::immovable::NO_ANIMATION;
 use crate::player::News;
@@ -85,17 +86,25 @@ impl Warehouse {
 }
 
 impl State {
-    /// What a warehouse is called: by its player, or from the tribe's list.
+    /// What a warehouse or market is called: by its player, or from the tribe's list.
     pub fn warehouse_name(&self, id: Id) -> &str {
-        let Some(w) = self.as_building(id).and_then(|b| b.warehouse()) else { return "" };
-        if !w.own_name.is_empty() {
-            return &w.own_name;
+        let (own, name) = match self.as_building(id).map(|b| &b.part) {
+            Some(Use::Warehouse(w)) => (&w.own_name, w.name),
+            Some(Use::Market(m)) => (&m.own_name, m.name),
+            _ => return "",
+        };
+        if !own.is_empty() {
+            return own;
         }
-        self.tribe(self.owner(id)).warehouse_names.get(usize::from(w.name.0)).map_or("", |n| n.as_str())
+        self.tribe(self.owner(id)).warehouse_names.get(usize::from(name.0)).map_or("", |n| n.as_str())
     }
 
     pub(crate) fn name_warehouse(&mut self, id: Id, name: String) {
-        self.warehouse_mut(id).own_name = name;
+        match &mut self.building_mut(id).part {
+            Use::Warehouse(w) => w.own_name = name,
+            Use::Market(m) => m.own_name = name,
+            _ => {}
+        }
     }
 
     pub(crate) fn new_warehouse(&mut self, owner: u8, kind: BuildingId) -> Warehouse {
