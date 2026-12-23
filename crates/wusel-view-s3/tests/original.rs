@@ -15,10 +15,10 @@ use wusel_view_s3::{
     SceneData, Thing, View, from_map, grid,
     look::{
         BuildingInfo, Look, Looks, Moment, NatureInfo, Own, Parts, SettlerInfo, Stage, TREE_KINDS,
-        TreePhase,
+        TreePhase, manner,
     },
     look_at, minimap,
-    s3look::{S3Look, manner},
+    s3look::S3Look,
     scene::{BuildingView, Land, NatureView, PlayerView, SettlerView},
 };
 
