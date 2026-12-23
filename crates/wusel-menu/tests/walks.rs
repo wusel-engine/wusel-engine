@@ -73,7 +73,11 @@ fn the_same_with_a_controller() {
 #[test]
 fn a_tribe_of_another_game() {
     use wusel_match::{GameId, setup::Tribe};
-    let mut d = desk(sample::full());
+    let mut world = sample::full();
+    let rule = world.options.iter().find(|o| o.rule && o.lobby).cloned().unwrap();
+    let more = Opt { key: "more_tribes".into(), kind: OptKind::Switch, presets: Some([0, 0, 1]), value: 1, lobby: false, ..rule };
+    world.options.push(Opt { games: vec![GameId::S3], ..more });
+    let mut d = desk(world);
     d.show("maps");
     let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S3 && !m.single_player && m.needs.is_none()).cloned().unwrap();
     let path = m.path().unwrap().display().to_string();
