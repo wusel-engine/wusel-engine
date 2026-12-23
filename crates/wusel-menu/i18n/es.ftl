@@ -378,6 +378,13 @@ page-locks-help = Ajustes que «Sorpréndeme» deja en paz.
 page-lock-help = «Sorpréndeme» no cambia esto.
 page-dial-kept = { $name } (fijo)
 page-undo = Deshacer
+page-sketch = Dibujar un boceto
+page-sketch-help = Dibuja a grandes rasgos tierra, agua y montañas; el mapa lo seguirá.
+page-sketch-more = Cambiar el boceto
+page-sketch-more-help = La hoja tal como la dejaste.
+page-no-sketch = Sin el boceto
+page-no-sketch-help = El mapa vuelve a crearse solo al azar.
+page-has-sketch = Sigue tu boceto
 page-paste-map = Un mapa aleatorio
 page-paste-seed = Nombre: { $seed }
 

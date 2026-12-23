@@ -371,9 +371,21 @@ fn a_random_map() {
     d.click("paste");
     d.click("answer:1");
     assert_eq!(last(&d), recipe);
+    d.click("sketch");
+    let drawn = Recipe { sketch: Some("land".into()), ..recipe.clone() };
+    assert_eq!(last(&d), drawn);
+    d.say("dial:water", What::Slide(30.0));
+    d.click("reseed");
+    assert_eq!(last(&d).sketch, drawn.sketch, "another map from the same sketch");
+    d.click("no-sketch");
+    assert_eq!(last(&d).sketch, None);
+    for _ in 0..3 {
+        d.click("undo");
+    }
+    assert_eq!(last(&d), drawn);
     d.click("take");
     assert_eq!(d.menu.page(), "free");
-    assert_eq!(d.asked(|o| *o == Out::OpenGenerated(recipe.clone())), 1);
+    assert_eq!(d.asked(|o| *o == Out::OpenGenerated(drawn.clone())), 1);
 }
 
 #[test]

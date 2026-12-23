@@ -9,6 +9,7 @@ use crate::{
     keep,
     look::{self, Stock, owner_color, resource_color},
     marks::Show,
+    paper::{Pen, WIDEST},
 };
 use std::rc::Rc;
 use wusel_input::action::Action;
@@ -20,6 +21,7 @@ use wusel_map::{
     grid::{Symmetry, WhyNot},
     names,
 };
+use wusel_mapgen::sketch::{Close, Paint, Wrong};
 use wusel_ui::{
     draw::Pic,
     node::{Column, Id, Len, Sign, id},
@@ -38,6 +40,8 @@ pub(crate) enum Sheet {
     Tribe(usize),
     /// The random map, by group of settings.
     Random(usize),
+    /// Maps from the same sketch, to choose one.
+    Four,
     Ask(Ask),
 }
 
@@ -65,13 +69,14 @@ impl Sheet {
             Sheet::Symmetry => "symmetry",
             Sheet::Tribe(_) => "tribe",
             Sheet::Random(_) => "random",
+            Sheet::Four => "four",
             Sheet::Ask(_) => "ask",
         })
     }
 
     /// It is a page of its own and not a sheet.
     pub fn is_page(&self) -> bool {
-        matches!(self, Sheet::Map(_) | Sheet::Random(_) | Sheet::More(true))
+        matches!(self, Sheet::Map(_) | Sheet::Random(_) | Sheet::Four | Sheet::More(true))
     }
 
     /// It shows what only a look at the whole map tells.
@@ -215,6 +220,9 @@ impl Desk {
     // ---- over the land ----
 
     pub(crate) fn land_page(&mut self) -> Page {
+        if self.on_paper() {
+            return self.paper_page();
+        }
         let kit = self.hand.kit;
         let small = self.small();
         let key = format!("map-tool-{}", kit.key());
@@ -567,6 +575,13 @@ impl Desk {
 
     fn wheel_items(&mut self, w: Wheel, chosen: Option<usize>) -> Body {
         let mut all: Vec<Item> = match w {
+            Wheel::Tools if self.on_paper() => {
+                Pen::ALL.iter().map(|p| self.item(&format!("pen-{}", p.key()), Some(p.sign()), Do::Pen(*p))).collect()
+            }
+            Wheel::Kinds if self.on_paper() => {
+                let paints = self.paints();
+                paints.into_iter().enumerate().map(|(n, p)| Item { id: id(&format!("wheel:{n}")), ..self.paint_item(p) }).collect()
+            }
             Wheel::Tools => {
                 let kits = Kit::of(self.ed.doc().ground());
                 kits.iter().map(|k| self.item(&format!("tool-{}", k.key()), Some(k.sign()), Do::Kit(*k))).collect()
@@ -601,6 +616,7 @@ impl Desk {
             Sheet::Symmetry => self.symmetry_page(),
             Sheet::Tribe(p) => self.tribe_page(*p),
             Sheet::Random(g) => self.random_page(*g),
+            Sheet::Four => self.four_page(),
             Sheet::Ask(a) => self.ask_page(*a),
         };
         p.back(&done)
@@ -722,7 +738,9 @@ impl Desk {
         let mut acts = vec![self.item("stay", None, Do::Close)];
         match a {
             Ask::Leave => {
-                acts.push(self.item("save-and-leave", None, Do::SaveAndLeave));
+                if !self.ed.is_saved() {
+                    acts.push(self.item("save-and-leave", None, Do::SaveAndLeave));
+                }
                 acts.push(self.item("leave-now", None, Do::LeaveNow));
             }
             Ask::Open => acts.push(self.item("leave-now", None, Do::OpenNow)),
@@ -734,6 +752,10 @@ impl Desk {
             }
         }
         acts[0].first = true;
+        if a != Ask::Export && self.sketch_waits() {
+            let more = self.words.say("map-ask-sketch");
+            text = if self.ed.is_saved() { more } else { format!("{text}\n{more}") };
+        }
         let title = self.words.say(&format!("map-{key}"));
         let p = Page::new("ask", "message", &title);
         p.with("story", Body::Story { title: title.into(), text: text.into(), pic: None }).with("act", items("answers", acts))
@@ -976,6 +998,7 @@ impl Desk {
         lines.push(self.line_to_press("open", Do::Open));
         if wusel_mapgen::settings::GAMES.contains(&game) {
             lines.push(self.line_to_press("random", Do::Random));
+            lines.push(self.line_to_press("sketch", Do::Sketch));
         }
         lines.push(self.line_to_press("leave", Do::Leave));
         let key = if self.ed.is_saved() { "map-is-saved" } else { "map-is-not-saved" };
@@ -1039,14 +1062,231 @@ impl Desk {
         self.acts.insert(id("presets"), Do::Preset(""));
         let names = presets.iter().map(|p| self.words.say(&format!("gen-preset-{}", p.id.replace('_', "-"))).into()).collect();
         let preset = Pick { id: id("presets"), name: self.words.say("map-preset").into(), names, at: self.preset, help: self.words.say("map-preset-help").into(), tabs: false, key: None };
-        let acts = vec![
-            Item { rank: Rank::Main, key: Some(Action::Extra), ..self.item("take-map", Some(Sign::Check), Do::TakeMap) },
-            Item { rank: Rank::Small, ..self.item("surprise", Some(Sign::Dice), Do::Surprise) },
-        ];
+        let mut acts = vec![Item { rank: Rank::Small, ..self.item("surprise", Some(Sign::Dice), Do::Surprise) }];
+        if self.on_paper() {
+            // the sheet is below, and has its own way to the map
+            acts.push(Item { rank: Rank::Small, ..self.item("to-sketch", Some(Sign::Brush), Do::Close) });
+        } else {
+            let take = Item { rank: Rank::Main, key: Some(Action::Extra), ..self.item("take-map", Some(Sign::Check), Do::TakeMap) };
+            acts.insert(0, take);
+            acts.push(Item { rank: Rank::Small, ..self.item("sketch", Some(Sign::Brush), Do::Sketch) });
+        }
         p.with("main", Body::Options(lines.into()))
             .with("tabs", Body::Pick(tabs))
             .with("story", Body::Story { title: title.into(), text: text.into(), pic: self.made.picture })
             .with("act", items("random acts", acts))
             .with("preset", Body::Pick(preset))
+    }
+
+    // ---- the sheet for a sketch ----
+
+    /// The colours, what is left to chance last.
+    pub(crate) fn paints(&self) -> Vec<Paint> {
+        Paint::ALL.into_iter().filter(|p| *p != Paint::Chance).chain([Paint::Chance]).collect()
+    }
+
+    fn paint_item(&mut self, paint: Paint) -> Item {
+        let key = format!("paint-{}", paint.key());
+        let pic = self.small_picture(&key, Small::Patch(paint.color()));
+        let i = self.item(&key, None, Do::Paint(paint));
+        Item { pic: Some(pic), help: format!("{}. {}", i.name, i.help).into(), ..i }
+    }
+
+    /// What is wrong with the sheet, in words.
+    pub(crate) fn trouble(&self, w: Wrong) -> String {
+        let (key, with) = w.text();
+        let with: Vec<(&str, String)> = with.into_iter().map(|(name, n)| (name, n.to_string())).collect();
+        self.words.fill(key, &with.iter().map(|(name, n)| (*name, n.as_str())).collect::<Vec<_>>())
+    }
+
+    /// The sheet with its pens: over it the same bars as over the land.
+    fn paper_page(&mut self) -> Page {
+        let small = self.small();
+        let Some(paper) = self.open_paper() else { return Page::new("land", "land", "") };
+        let (pen, paint, wide, player, players) = (paper.pen, paper.paint, paper.wide, paper.player, paper.players);
+        let (mirror, mirrors, close) = (paper.mirror, paper.mirrors(), paper.sketch.close);
+        let (undo, redo, blank) = (paper.can_undo(), paper.can_redo(), paper.sketch.is_blank());
+        // what cannot work comes first
+        let mut wrong: Vec<Wrong> = paper.troubles.iter().map(|t| t.what).collect();
+        wrong.sort_by_key(|w| !w.is_fatal());
+        let wrong = wrong.first().map(|w| (w.is_fatal(), self.trouble(*w)));
+
+        let mut p = Page::new("land", "land", &self.words.say("map-sketch"));
+        let mut pens = Vec::new();
+        for (n, k) in Pen::ALL.iter().enumerate() {
+            let mut i = self.sign(&format!("pen-{}", k.key()), k.sign(), Do::Pen(*k));
+            if !small {
+                i.help = format!("{} [{}]", i.help, n + 1).into();
+            }
+            pens.push(i);
+        }
+        let chosen = Some(pen as usize);
+        let first = |i: Item| Item { rank: Rank::Main, first: true, ..i };
+        let settings = self.wheel.is_none() && (!small && self.panel || self.drawer == Some(Drawer::Settings));
+        if small {
+            let mut now = self.sign("tools", pen.sign(), Do::Drawer(Drawer::Tools));
+            now.first = true;
+            let set = self.sign("settings", Sign::Gear, Do::Drawer(Drawer::Settings));
+            let rubber = self.sign("eraser", Sign::Rubber, Do::Eraser);
+            let chosen = match self.drawer {
+                _ if self.erasing => Some(2),
+                Some(Drawer::Tools) => Some(0),
+                Some(Drawer::Settings) => Some(1),
+                None => None,
+            };
+            p = p.with("tools", Body::Items(Items { chosen, ..Items::new("bar", vec![now, set, rubber]) }));
+        } else {
+            p = p.with("tools", Body::Items(Items { chosen, ..Items::new("bar", pens.clone()) }));
+        }
+        let drawer = small && self.drawer == Some(Drawer::Tools);
+        if drawer {
+            for (i, k) in pens.iter_mut().zip(Pen::ALL) {
+                i.help = self.words.say(&format!("map-pen-{}-help", k.key())).into();
+            }
+            p = p.with("drawer", Body::Items(Items { chosen, ..Items::new("drawer", pens) }));
+        }
+        // the colours belong to the pens: on a small screen both are behind the first button
+        if drawer || settings && !small {
+            let mut all = Vec::new();
+            if pen == Pen::Start && !small {
+                for n in 0..players {
+                    let mut i = self.owner_item(n as u8 + 1);
+                    i.id = self.does(&format!("kind:{n}"), Do::SketchPlayer(n));
+                    i.first = n == player;
+                    all.push(i);
+                }
+            } else {
+                for k in self.paints() {
+                    let mut i = self.paint_item(k);
+                    i.first = k == paint && pen != Pen::Start;
+                    all.push(i);
+                }
+            }
+            let chosen = all.iter().position(|i| i.first);
+            for i in &mut all {
+                i.first = false;
+            }
+            p = p.with("kind", Body::Items(Items { chosen, ..Items::new("kinds", all) }));
+            p.note = match pen {
+                Pen::Start => self.words.fill("map-sketch-now-player", &[("n", &(player + 1).to_string())]),
+                _ => self.words.say(&format!("map-paint-{}", paint.key())),
+            }
+            .into();
+        }
+        if settings {
+            let mut lines = Vec::new();
+            if !small && matches!(pen, Pen::Brush | Pen::Line) {
+                let v = Value::Slider { v: wide as f32, from: 1.0, to: WIDEST as f32, step: 1.0, unit: "".into() };
+                lines.push(self.entry("size", Do::SketchSet("wide"), v));
+            }
+            let at = Close::ALL.iter().position(|c| *c == close).unwrap_or(1);
+            let v = self.choice("sketch-close", &Close::ALL.map(|c| c.key()), at);
+            lines.push(self.entry("sketch-close", Do::SketchSet("close"), v));
+            let names = mirrors.iter().map(|m| self.words.say(&format!("gen-symmetry-{}", m.replace('_', "-"))).into()).collect();
+            let v = Value::Choice { names, at: mirrors.iter().position(|m| *m == mirror).unwrap_or(0) };
+            lines.push(self.entry("sketch-mirror", Do::SketchSet("mirror"), v));
+            if let Some((most, least)) = self.recipe.as_ref().and_then(|r| {
+                use wusel_mapgen::settings::{Kind, about};
+                let s = about(r.game()).into_iter().find(|s| s.id == "players")?;
+                if let Kind::Amount { min, max, .. } = s.kind { Some((max, min)) } else { None }
+            }) {
+                let v = Value::Slider { v: players as f32, from: least as f32, to: most as f32, step: 1.0, unit: "".into() };
+                lines.push(self.entry("sketch-players", Do::SketchSet("players"), v));
+            }
+            p = p.with("set", Body::Options(lines.into()));
+            let mut acts = vec![Item { locked: blank, ..self.item("sketch-make", Some(Sign::Check), Do::Four) }];
+            acts.push(self.item("sketch-dials", Some(Sign::Gear), Do::Random));
+            acts.push(Item { locked: blank, ..self.item("sketch-clear", Some(Sign::Delete), Do::SketchClear) });
+            acts.push(Item { locked: blank, ..self.item("sketch-code", Some(Sign::Globe), Do::SketchCode) });
+            if self.gives_recipe {
+                acts.push(self.item("sketch-done", Some(Sign::Left), Do::SketchDone));
+            } else {
+                acts.push(self.item("sketch-close-sheet", Some(Sign::Layers), Do::SketchClose));
+            }
+            p = p.with("act", items("acts", acts));
+        }
+
+        let mut quick = Vec::new();
+        for (key, sign, d, on) in [("undo", Sign::Undo, Do::Undo, undo), ("redo", Sign::Redo, Do::Redo, redo)] {
+            quick.push(Item { locked: !on, ..self.sign(key, sign, d) });
+        }
+        if !small && self.uses_fingers() {
+            quick.push(self.sign("eraser", Sign::Rubber, Do::Eraser));
+        }
+        let make = self.sign("sketch-make", Sign::Check, Do::Four);
+        quick.push(Item { id: make.id.at(1), locked: blank, ..first(make) });
+        self.acts.insert(id("sketch-make").at(1), Do::Four);
+        quick.push(self.sign("menu", Sign::Menu, Do::Menu));
+        p = p.with("quick", Body::Items(Items::new("quick", quick)));
+
+        if let (Some(pic), false) = (self.made.picture, small || blank) {
+            let (w, h) = self.made.size;
+            let k = (300.0f32).min(230.0 * w / h.max(1.0));
+            let mut i = self.item("sketch-picture", None, Do::Four);
+            i.help = format!("{}. {}", i.name, i.help).into();
+            (i.pic, i.place, i.name) = (Some(pic), Some((k, k * h / w.max(1.0))), "".into());
+            p = p.with("mini", items("minis", vec![i]));
+        }
+        if small && self.drawer.is_none() && self.wheel.is_none() && matches!(pen, Pen::Brush | Pen::Line) {
+            let v = Value::Slider { v: wide as f32, from: 1.0, to: WIDEST as f32, step: 1.0, unit: "".into() };
+            let e = self.entry("size", Do::SketchSet("wide"), v);
+            p = p.with("size", Body::Options(vec![e].into()));
+        }
+        let say = match wrong {
+            _ if self.wheel.is_some() || small && self.drawer.is_some() => None,
+            Some((is_fatal, text)) => Some((if is_fatal { self.words.say("map-sketch-wrong") } else { String::new() }, text)),
+            None if blank => Some((String::new(), self.words.say("map-sketch-how"))),
+            None if !self.made.why.is_empty() => Some((self.words.say("map-random-failed"), self.made.why.clone())),
+            None if self.made.waits && !small => Some((String::new(), self.words.say("map-random-waits"))),
+            None => None,
+        };
+        if let Some((title, text)) = say {
+            p = p.with("say", Body::Story { title: title.into(), text: text.into(), pic: None });
+        }
+        if let Some((w, r)) = &self.wheel {
+            let chosen = r.chosen().map(|c| c.1);
+            let w = *w;
+            p = p.with("wheel", self.wheel_items(w, chosen));
+        } else if self.uses_pad() && self.sheets.is_empty() {
+            for (a, key) in [(Action::Paint, "paint"), (Action::Erase, "erase"), (Action::Pick, "pick"), (Action::ToolWheel, "tools"), (Action::TerrainWheel, "paints"), (Action::GameMenu, "menu")] {
+                p = p.hint(a, &self.words.say(&format!("map-{key}")));
+            }
+        }
+        p
+    }
+
+    /// The same sketch with four seeds.
+    fn four_page(&mut self) -> Page {
+        let p = Page::new("four", "pictures", &self.words.say("map-four"));
+        let mut list = Vec::new();
+        for n in 0..self.four.len() {
+            let id = self.does(&format!("four:{n}"), Do::ChooseFour(n));
+            let (seed, m) = &self.four[n];
+            let note = if m.waits { self.words.say("map-random-waits") } else { m.why.clone() };
+            // without a picture the card would be as high as its name
+            let pic = m.picture.or(self.made.picture.filter(|_| m.waits));
+            list.push(Item { pic, note: note.into(), locked: !m.waits && m.picture.is_none(), ..Item::new(id, seed) });
+        }
+        let ready = self.four.get(self.chosen).is_some_and(|f| f.1.picture.is_some());
+        let chosen = Some(self.chosen).filter(|n| *n < list.len());
+        let game = self.recipe.as_ref().map_or(self.ed.doc().ground(), |r| r.game());
+        let mut acts = Vec::new();
+        let main = |i: Item| Item { rank: Rank::Main, locked: !ready, key: Some(Action::Extra), ..i };
+        if self.gives_recipe {
+            acts.push(main(self.item("sketch-use", Some(Sign::Check), Do::TakeFour(self.chosen))));
+        } else {
+            acts.push(main(self.item("take-map", Some(Sign::Check), Do::TakeFour(self.chosen))));
+            if keep::can_try(game) {
+                acts.push(Item { rank: Rank::Small, locked: !ready, ..self.item("sketch-play", Some(Sign::Play), Do::PlayFour) });
+            }
+        }
+        acts.push(Item { rank: Rank::Small, ..self.item("four-more", Some(Sign::Dice), Do::FourMore) });
+        acts.push(Item { rank: Rank::Small, ..self.item("to-sketch", Some(Sign::Brush), Do::Close) });
+        let text = self.words.say("map-four-help");
+        // the chosen one larger
+        let large = self.four.get(self.chosen).and_then(|f| f.1.picture);
+        p.with("main", Body::Items(Items { chosen, ..Items::new("four maps", list) }))
+            .with("story", Body::Story { title: "".into(), text: text.into(), pic: large })
+            .with("act", items("four acts", acts))
     }
 }

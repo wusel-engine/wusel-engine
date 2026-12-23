@@ -622,6 +622,8 @@ impl Client {
                 }
                 menu.recipe(r);
             }
+            // somebody draws, and comes back
+            Out::Sketch(r) => menu.recipe(Recipe { sketch: Some("land".into()), ..r.clone() }),
             Out::OtherGame(r, game) => menu.recipe(Recipe { game: *game, ..r.clone() }),
             Out::CopyRecipe(r) => {
                 self.clipboard = wusel_share::encode(wusel_share::Kind::Map, "0.3.0", &serde_json::json!({ "seed": r.seed }));

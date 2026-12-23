@@ -7,7 +7,7 @@ use crate::{
     canvas::{
         Canvas, Moment,
         dots::{Dot, Dots, Form},
-        pass,
+        pass, pass_on,
     },
     eye::{Eye, Sight, bounds},
     hand::{Hand, Heights, Kit},
@@ -15,6 +15,7 @@ use crate::{
     look::{Stock, owner_color},
     marks::{Pencil, Show},
     pages::Sheet,
+    paper::{Paper, Pen},
     words::{Names, Words},
 };
 use std::{
@@ -126,6 +127,10 @@ pub enum Out {
     Saved(PathBuf),
     /// The map as a file for the game itself.
     Exported(PathBuf),
+    /// Put the code of a random map, with its sketch, where it can be pasted from.
+    Code(Box<wusel_mapgen::Recipe>),
+    /// The recipe is finished: whoever asked for it with [`Desk::begin_sketch`] goes on with it.
+    Recipe(Box<wusel_mapgen::Recipe>),
     /// Show the maps, and give the chosen one to [`Desk::open`].
     Open,
     Fullscreen,
@@ -147,6 +152,8 @@ pub(crate) enum Doing {
     Box(usize),
     Start(usize),
     Mini,
+    /// Drawing on the sheet.
+    Pen,
 }
 
 pub struct Desk {
@@ -232,6 +239,18 @@ pub struct Desk {
     pub(crate) new_size: (u16, u16),
     pub(crate) recipe: Option<Box<wusel_mapgen::Recipe>>,
     pub(crate) made: Made,
+    /// Maps to choose from, each with its seed.
+    pub(crate) four: Vec<(String, Made)>,
+    /// Which of them.
+    pub(crate) chosen: usize,
+    /// The sheet for a sketch, once there is one.
+    pub(crate) paper: Option<Paper>,
+    /// Where the map was looked at before the sheet came over it.
+    map_view: ((f32, f32), f32),
+    /// Whoever opened the sheet wants the recipe and no map.
+    pub(crate) gives_recipe: bool,
+    /// The map is tried as soon as it is made.
+    pub(crate) plays: bool,
     pub(crate) recent: Recent,
     /// Of the list of problems: the one that is looked at.
     pub(crate) problem: usize,
@@ -259,6 +278,8 @@ pub(crate) struct Made {
     pub picture: Option<Pic>,
     pub waits: bool,
     pub why: String,
+    /// Of the picture.
+    pub size: (f32, f32),
 }
 
 /// What was used last, for the panel.
@@ -359,6 +380,12 @@ impl Desk {
             new_size: (0, 0),
             recipe: None,
             made: Made::default(),
+            four: Vec::new(),
+            chosen: 0,
+            paper: None,
+            map_view: ((0.0, 0.0), 1.0),
+            gives_recipe: false,
+            plays: false,
             recent: Recent::default(),
             problem: 0,
             panels: Vec::new(),
@@ -394,6 +421,8 @@ impl Desk {
         self.canvas = (self.make_canvas)(&doc);
         // other pictures under the same names
         self.maps += 1;
+        (self.paper, self.gives_recipe, self.plays) = (None, false, false);
+        self.recipe = None;
         self.hand.fit(&doc);
         self.ed = Editor::new(doc);
         (self.file, self.exported) = (file, None);
@@ -407,14 +436,30 @@ impl Desk {
 
     /// The whole land in the picture, or as much as makes sense.
     pub(crate) fn show_all(&mut self) {
-        let [l, t, r, b] = bounds(self.ed.grid(), &self.canvas.measure());
+        let [l, t, r, b] = self.bounds();
         self.middle = ((l + r) / 2.0, (t + b) / 2.0);
         let (w, h) = (self.size.0 as f32, self.size.1 as f32);
+        if self.on_paper() {
+            // all of it, beside the tools and their panel
+            let k = self.ui.measures().k;
+            let (bars, rim) = if self.small() { (110.0 * k, 20.0 * k) } else { (620.0 * k, 90.0 * k) };
+            self.zoom = self.limit(((w - bars) / (r - l)).min((h - rim) / (b - t)));
+            self.middle.0 -= bars / 2.0 / self.zoom * 0.95;
+            return;
+        }
         self.zoom = self.limit((w / (r - l)).min(h / (b - t)).max(0.3));
     }
 
+    /// What is worked on, map or sheet, at zoom 1: left, top, right, bottom.
+    fn bounds(&self) -> [f32; 4] {
+        match self.open_paper() {
+            Some(p) => bounds(p.grid(), &p.measure()),
+            None => bounds(self.ed.grid(), &self.canvas.measure()),
+        }
+    }
+
     fn limit(&self, zoom: f32) -> f32 {
-        let z = self.canvas.zoom();
+        let z = if self.on_paper() { 0.2..=6.0 } else { self.canvas.zoom() };
         zoom.clamp(*z.start(), *z.end())
     }
 
@@ -621,7 +666,7 @@ impl Desk {
                 if let Doing::Mini = self.doing {
                     self.look_at_mini();
                 }
-                if !matches!(self.doing, Doing::Stroke { .. } | Doing::Box(_) | Doing::Start(_)) {
+                if !matches!(self.doing, Doing::Stroke { .. } | Doing::Box(_) | Doing::Start(_) | Doing::Pen) {
                     self.ui.take(0, o);
                 }
             }
@@ -663,7 +708,7 @@ impl Desk {
             A::Paint | A::Erase if down => {
                 if self.on_panel() {
                     let mini = self.ui.rect(wusel_ui::node::id("mini"));
-                    if a.action == A::Paint && mini.is_some_and(|r| r.contains(self.pointer.0, self.pointer.1)) {
+                    if a.action == A::Paint && !self.on_paper() && mini.is_some_and(|r| r.contains(self.pointer.0, self.pointer.1)) {
                         self.doing = Doing::Mini;
                         return self.look_at_mini();
                     }
@@ -699,7 +744,11 @@ impl Desk {
             A::Pick if down && !self.on_panel() => self.pick(),
             A::BrushBigger | A::BrushSmaller if again => {
                 let by = if a.action == A::BrushBigger { steps } else { -steps };
-                if self.pasting { self.turn_clip(by) } else { self.hand.resize(by) }
+                match &mut self.paper {
+                    Some(p) if p.open => p.wide = (p.wide + by).clamp(1, crate::paper::WIDEST),
+                    _ if self.pasting => self.turn_clip(by),
+                    _ => self.hand.resize(by),
+                }
                 self.fresh = true;
             }
             A::Stronger | A::Weaker if again => {
@@ -713,6 +762,19 @@ impl Desk {
                 self.open_wheel(if a.action == A::ToolWheel { Wheel::Tools } else { Wheel::Kinds });
             }
             A::ToolWheel | A::TerrainWheel if a.phase == Phase::Up => self.close_wheel(true),
+            A::NextTool | A::PreviousTool if down && self.on_paper() => {
+                let n = self.open_paper().map_or(0, |p| p.pen as usize);
+                let by = if a.action == A::NextTool { 1 } else { Pen::ALL.len() - 1 };
+                self.run(Do::Pen(Pen::ALL[(n + by) % Pen::ALL.len()]));
+            }
+            A::Tool(n) if down && self.on_paper() => {
+                if let Some(p) = Pen::ALL.get(usize::from(n).wrapping_sub(1)) {
+                    self.run(Do::Pen(*p));
+                }
+            }
+            // these are about the map below
+            A::Search | A::Copy | A::Cut | A::Paste | A::DeleteSelected | A::SelectAll | A::Layers | A::CheckMap | A::TryMap
+                if self.on_paper() => {}
             A::NextTool | A::PreviousTool if down => {
                 let all = Kit::of(self.ed.doc().ground());
                 let n = all.iter().position(|k| *k == self.hand.kit).unwrap_or(0);
@@ -748,9 +810,12 @@ impl Desk {
     fn cancel(&mut self) {
         if !matches!(self.doing, Doing::Nothing | Doing::Panel) {
             self.ed.abort();
+            if let Some(p) = &mut self.paper {
+                p.cancel();
+            }
             self.doing = Doing::Nothing;
         } else if self.drawer.take().is_some() || std::mem::take(&mut self.pasting) {
-        } else if !self.selection.is_empty() {
+        } else if !self.selection.is_empty() && !self.on_paper() {
             self.selection.clear();
         } else {
             self.run(Do::Menu);
@@ -796,10 +861,8 @@ impl Desk {
 
     /// The land cannot be lost out of sight; one without an edge begins again.
     fn stay(&mut self) {
-        let m = self.canvas.measure();
-        let g = *self.ed.grid();
-        let [l, t, r, b] = bounds(&g, &m);
-        if g.wraps {
+        let [l, t, r, b] = self.bounds();
+        if self.ed.grid().wraps && !self.on_paper() {
             self.middle = (self.middle.0.rem_euclid(r - l), self.middle.1.rem_euclid(b - t));
         } else {
             self.middle = (self.middle.0.clamp(l, r), self.middle.1.clamp(t, b));
@@ -824,6 +887,14 @@ impl Desk {
 
     /// The button goes down on the land.
     fn press(&mut self, other: bool) {
+        if self.on_paper() {
+            let at = self.spot();
+            if let Some(p) = &mut self.paper {
+                p.press(at, other);
+                self.doing = Doing::Pen;
+            }
+            return;
+        }
         let Some(at) = self.sight().point(self.pointer) else { return };
         if self.pasting {
             return if other { self.cancel() } else { self.put_down(at) };
@@ -888,6 +959,13 @@ impl Desk {
 
     /// While the button is held.
     fn go_on(&mut self) {
+        if let Doing::Pen = self.doing {
+            let at = self.spot();
+            if let Some(p) = &mut self.paper {
+                p.go_on(at);
+            }
+            return;
+        }
         let under = self.sight().point(self.pointer);
         match &mut self.doing {
             Doing::Stroke { tool, brush, last, seed, next } => {
@@ -922,6 +1000,13 @@ impl Desk {
     fn release(&mut self) {
         match std::mem::replace(&mut self.doing, Doing::Nothing) {
             Doing::Stroke { .. } => _ = self.ed.commit(),
+            Doing::Pen => {
+                let at = self.spot();
+                if let Some(p) = &mut self.paper {
+                    p.release(at);
+                }
+                self.drew();
+            }
             Doing::Box(from) => {
                 let to = self.sight().nearest(self.pointer);
                 self.selection = select::rectangle(self.ed.grid(), from, to);
@@ -954,6 +1039,13 @@ impl Desk {
     }
 
     fn line(&mut self) {
+        if self.on_paper() {
+            let at = self.spot();
+            if !self.outside && !self.on_panel() && self.paper.as_mut().is_some_and(|p| p.line(at)) {
+                self.drew();
+            }
+            return;
+        }
         let (Some(at), false) = (self.under(), self.pasting) else { return };
         self.finish();
         let from = self.last.unwrap_or(at);
@@ -996,6 +1088,8 @@ impl Desk {
 
     fn wheel_len(&mut self, w: Wheel) -> usize {
         match w {
+            Wheel::Tools if self.on_paper() => Pen::ALL.len(),
+            Wheel::Kinds if self.on_paper() => self.paints().len(),
             Wheel::Tools => Kit::of(self.ed.doc().ground()).len(),
             Wheel::Kinds => self.kinds(10).len().max(1),
         }
@@ -1036,6 +1130,12 @@ impl Desk {
         self.fresh = true;
         if let (true, Some((_, n))) = (take, r.chosen()) {
             match w {
+                Wheel::Tools if self.on_paper() => self.run(Do::Pen(Pen::ALL[n.min(Pen::ALL.len() - 1)])),
+                Wheel::Kinds if self.on_paper() => {
+                    if let Some(p) = self.paints().get(n) {
+                        self.run(Do::Paint(*p));
+                    }
+                }
                 Wheel::Tools => {
                     if let Some(k) = Kit::of(self.ed.doc().ground()).get(n) {
                         self.choose_kit(*k);
@@ -1189,7 +1289,115 @@ impl Desk {
         if let Some(r) = &self.recipe {
             self.made.number += 1;
             self.made.waits = true;
-            self.keeper.ask(Task::Make { recipe: r.clone(), picture, number: self.made.number });
+            self.keeper.ask(Task::Make { recipe: r.clone(), picture, number: self.made.number, place: 0 });
+        }
+    }
+
+    // ---- the sheet for a sketch ----
+
+    /// The sheet, if it lies over the map.
+    pub(crate) fn open_paper(&self) -> Option<&Paper> {
+        self.paper.as_ref().filter(|p| p.open)
+    }
+
+    pub(crate) fn on_paper(&self) -> bool {
+        self.open_paper().is_some()
+    }
+
+    /// Where the pointer is on the sheet.
+    pub(crate) fn spot(&self) -> wusel_mapgen::sketch::Place {
+        let eye = self.sight().eye;
+        self.open_paper().map_or((0, 0), |p| p.at(&eye, self.pointer))
+    }
+
+    /// Begins with a sheet for this recipe. `gives_recipe`: it is not the map that is wanted, but
+    /// [`Out::Recipe`].
+    pub fn begin_sketch(&mut self, recipe: wusel_mapgen::Recipe, gives_recipe: bool) {
+        self.close_sheet();
+        self.recipe = Some(Box::new(recipe));
+        self.gives_recipe = gives_recipe;
+        self.paper = None;
+        self.open_sheet();
+    }
+
+    /// What the next random map is made from, with the sketch.
+    pub fn recipe(&self) -> Option<&wusel_mapgen::Recipe> {
+        self.recipe.as_deref()
+    }
+
+    /// The sheet as it was left, or a new one.
+    pub(crate) fn open_sheet(&mut self) {
+        self.finish();
+        self.close_all();
+        if !self.on_paper() {
+            self.map_view = (self.middle, self.zoom);
+        }
+        let Some(r) = &self.recipe else { return };
+        match &mut self.paper {
+            Some(p) if p.game == r.game() => p.take(r),
+            _ => self.paper = Some(Paper::new(r)),
+        }
+        if let Some(p) = &mut self.paper {
+            p.open = true;
+        }
+        (self.pasting, self.erasing, self.drawer, self.panel) = (false, false, None, true);
+        self.show_all();
+        self.fresh = true;
+        self.drew();
+    }
+
+    /// Somebody has drawn something and made nothing of it yet.
+    pub(crate) fn sketch_waits(&self) -> bool {
+        self.paper.as_ref().is_some_and(|p| !p.sketch.is_blank() && p.used.as_ref() != Some(&p.sketch))
+    }
+
+    /// Back to the map; the sheet stays as it is.
+    pub(crate) fn close_sheet(&mut self) {
+        self.finish();
+        if let Some(p) = self.paper.as_mut().filter(|p| p.open) {
+            p.open = false;
+            (self.middle, self.zoom) = self.map_view;
+            self.stay();
+        }
+        self.fresh = true;
+    }
+
+    /// The sheet has changed: the recipe follows, and a small picture shows what would come out.
+    pub(crate) fn drew(&mut self) {
+        self.fresh = true;
+        if let (Some(p), Some(r)) = (&self.paper, &mut self.recipe) {
+            if p.is_down() {
+                return;
+            }
+            r.sketch = (!p.sketch.is_blank()).then(|| p.sketch.clone());
+            self.make(true);
+        }
+    }
+
+    /// Four maps to choose from. The first has the seed of the recipe unless there have been some.
+    pub(crate) fn make_four(&mut self, others: bool) {
+        let chance = self.chance();
+        let Some(r) = &self.recipe else { return };
+        let number = self.made.number + 1;
+        self.made.number = number;
+        let seed = |n: u64| if n == 0 && !others { r.seed.clone() } else { wusel_mapgen::recipe::words(chance.wrapping_add(n)) };
+        self.four = (0..4).map(|n| (seed(n), Made { number, waits: true, ..Made::default() })).collect();
+        for (n, (seed, _)) in self.four.iter().enumerate() {
+            let mut recipe = r.clone();
+            recipe.seed.clone_from(seed);
+            self.keeper.ask(Task::Make { recipe, picture: true, number, place: n + 1 });
+        }
+    }
+
+    /// What cannot work, in words and on the sheet.
+    fn show_troubles(&mut self, troubles: Vec<wusel_mapgen::sketch::Trouble>) {
+        let fatal = troubles.iter().any(|t| t.what.is_fatal());
+        if let Some(p) = &mut self.paper {
+            p.troubles = troubles;
+        }
+        if fatal && matches!(self.sheets.last(), Some(Sheet::Four)) {
+            self.close_top();
+            self.open_sheet();
         }
     }
 
@@ -1238,6 +1446,7 @@ impl Desk {
                     }
                 }
                 Done::Try(file) => {
+                    self.close_all();
                     let trial = Trial { file, game: self.ed.doc().ground(), title: self.title(), player: self.nearest_start() };
                     self.out.push(Out::Try(trial));
                 }
@@ -1246,8 +1455,22 @@ impl Desk {
                     let text = self.words.fill("map-no-try", &[("why", &why)]);
                     self.message(&text);
                 }
-                Done::Drawn { image, number } => {
+                Done::Drawn { image, number, place, troubles } if place > 0 => {
+                    let Some((_, m)) = self.four.get_mut(place - 1).filter(|m| m.1.number == number) else { continue };
+                    let pic = wusel_ui::node::id("one of four").at(number as usize * 4 + place);
+                    (m.picture, m.waits) = (Some(pic), false);
+                    self.give(pic, image);
+                    self.show_troubles(troubles);
+                }
+                Done::NotMade { why, number, place } if place > 0 => {
+                    if let Some((_, m)) = self.four.get_mut(place - 1).filter(|m| m.1.number == number) {
+                        (m.waits, m.why) = (false, why);
+                    }
+                }
+                Done::Drawn { image, number, troubles, .. } => {
                     if number == self.made.number {
+                        self.show_troubles(troubles);
+                        self.made.size = (image.w as f32, image.h as f32);
                         let pic = wusel_ui::node::id("random map").at(number as usize);
                         self.made.picture = Some(pic);
                         (self.made.waits, self.made.why) = (false, String::new());
@@ -1257,11 +1480,19 @@ impl Desk {
                 Done::Made { doc, number } => {
                     if number == self.made.number {
                         self.made.waits = false;
+                        if let Some(p) = &mut self.paper {
+                            p.used = Some(p.sketch.clone());
+                        }
+                        self.close_sheet();
                         self.take_map(*doc);
+                        if std::mem::take(&mut self.plays) {
+                            self.run(Do::Try);
+                        }
                     }
                 }
-                Done::NotMade { why, number } => {
+                Done::NotMade { why, number, .. } => {
                     if number == self.made.number {
+                        self.plays = false;
                         (self.made.waits, self.made.why) = (false, why);
                     }
                 }
@@ -1289,6 +1520,47 @@ impl Desk {
             self.ui.set(s.id(), page);
         }
         self.ui.system_keyboard = false;
+    }
+
+    /// The sheet and everything on it.
+    fn paper_marks(&self, paper: &Paper) -> Vec<Dot> {
+        let thin = (self.ui.measures().k * 1.4).max(1.0);
+        let mut p = Pencil { sight: self.sight(), thin, out: Vec::new() };
+        let eye = p.sight.eye;
+        // cells the sea at the edge takes in any case
+        let edge = self.recipe.as_ref().and_then(|r| match (r.get("edge"), r.get("size")) {
+            (Some(wusel_mapgen::settings::Value::Number(e)), Some(wusel_mapgen::settings::Value::Number(s))) => {
+                Some((e * paper.grid().w + s / 2) / (*s).max(1))
+            }
+            _ => None,
+        });
+        paper.draw(&eye, edge.unwrap_or(0), &mut p.out);
+        for (n, i) in paper.sketch.starts() {
+            p.start(paper.screen(&eye, i), n, n >= paper.players);
+        }
+        for i in paper.troubles.iter().filter(|t| t.cells.len() < 8).flat_map(|t| &t.cells) {
+            p.alarm(paper.screen(&eye, *i), self.now);
+        }
+        let busy = paper.is_down();
+        let seen = !self.input.player(0).touch.idle() || !self.screen.touch || self.uses_pad();
+        let free = !self.outside && !self.on_panel() && self.sheets.is_empty() && self.wheel.is_none();
+        if !seen || self.grab.is_some() || !(busy || free) {
+            return p.out;
+        }
+        let spot = paper.at(&eye, self.pointer);
+        let color = if self.erasing { [200, 60, 40, 255] } else { [40, 34, 26, 255] };
+        for (n, i) in paper.images_of(spot).into_iter().enumerate() {
+            let at = if n == 0 { self.pointer } else { paper.screen(&eye, i) };
+            if paper.pen == Pen::Start {
+                p.start(at, (paper.player + n).min(paper.players - 1), true);
+                continue;
+            }
+            let r = if paper.pen == Pen::Fill { thin * 5.0 } else { paper.reach(&eye) };
+            let faded = [color[0], color[1], color[2], if n == 0 { 255 } else { 120 }];
+            p.out.push(Dot::new(Form::Ring, at, (r + thin, r + thin), [255, 255, 255, faded[3]]));
+            p.out.push(Dot::new(Form::Ring, at, (r, r), faded));
+        }
+        p.out
     }
 
     fn marks(&self) -> Pencil<'_> {
@@ -1350,9 +1622,21 @@ impl Desk {
             self.canvas.show(self.ed.doc(), &changed);
         }
         let eye = self.sight().eye;
-        self.canvas.draw(gpu, target, &Moment { doc: self.ed.doc(), eye, time: self.now });
-
-        let marks = self.marks().out;
+        let marks = match self.open_paper() {
+            Some(p) => {
+                let mut encoder = gpu.device.create_command_encoder(&Default::default());
+                // the table the sheet lies on
+                let table = if self.format.is_srgb() { [0.022, 0.015, 0.011] } else { [0.16, 0.13, 0.11] };
+                let [r, g, b] = table;
+                drop(pass_on(&mut encoder, target, Some(wgpu::Color { r, g, b, a: 1.0 })));
+                gpu.queue.submit([encoder.finish()]);
+                self.paper_marks(p)
+            }
+            None => {
+                self.canvas.draw(gpu, target, &Moment { doc: self.ed.doc(), eye, time: self.now });
+                self.marks().out
+            }
+        };
         let dots = self.dots.get_or_insert_with(|| Dots::new(gpu, self.format));
         dots.prepare(gpu, self.size, &marks);
 
@@ -1393,7 +1677,7 @@ impl Desk {
     /// On the small map: a frame around what is seen, and the starts.
     fn mini_marks(&self) -> Vec<Dot> {
         let mut out = Vec::new();
-        let covered = !self.sheets.is_empty() || self.wheel.is_some();
+        let covered = !self.sheets.is_empty() || self.wheel.is_some() || self.on_paper();
         let Some(r) = self.ui.rect(wusel_ui::node::id("mini")).filter(|_| !covered) else { return out };
         let m = self.canvas.measure();
         let [l, t, right, b] = bounds(self.ed.grid(), &m);

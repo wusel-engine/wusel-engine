@@ -378,6 +378,13 @@ page-locks-help = Les réglages que « Surprends-moi » laisse tranquilles.
 page-lock-help = « Surprends-moi » n’y touche pas.
 page-dial-kept = { $name } (gardé)
 page-undo = Annuler
+page-sketch = Dessiner une esquisse
+page-sketch-help = Dessine grossièrement terre, eau et montagnes ; la carte suivra.
+page-sketch-more = Changer l’esquisse
+page-sketch-more-help = La feuille comme tu l’as laissée.
+page-no-sketch = Sans l’esquisse
+page-no-sketch-help = La carte est de nouveau faite au hasard.
+page-has-sketch = Suit ton esquisse
 page-paste-map = Une carte aléatoire
 page-paste-seed = Nom : { $seed }
 

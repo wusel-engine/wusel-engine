@@ -68,6 +68,11 @@ fn main() -> Result<(), Box<dyn Error>> {
                     &folder,
                 );
                 walk(&mut p, scene);
+                if scene == "four" {
+                    // not every look says that they are still being made
+                    let begun = std::time::Instant::now();
+                    p.until(|_| begun.elapsed().as_secs() >= 3);
+                }
                 let (w, h) = p.size();
                 // small pictures are made when a page first wants them
                 for _ in 0..2 {

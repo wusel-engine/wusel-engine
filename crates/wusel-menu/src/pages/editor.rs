@@ -124,8 +124,12 @@ impl Menu {
         if is_square(game) {
             entries.remove(2);
         }
+        let mut act = vec![self.main("create", "create", Some(Sign::Check))];
+        if has_sketches(game) {
+            act.push(self.small("sketch", "sketch", Some(Sign::Brush)));
+        }
         p.with("main", Body::Options(entries.into()))
-            .with("act", Body::Items(Items::new("new-map-act", vec![self.main("create", "create", Some(Sign::Check))])))
+            .with("act", Body::Items(Items::new("new-map-act", act)))
             .with("help", Body::Explain(2))
     }
 
@@ -141,14 +145,14 @@ impl Menu {
             (What::Slide(v), "new-width" | "new-size") => ed.size.0 = v.round() as u32,
             (What::Slide(v), "new-height") => ed.size.1 = v.round() as u32,
             (What::Slide(v), "new-players") => ed.players = v.round().clamp(1.0, 20.0) as u8,
-            (What::Press, "create") => {
+            (What::Press, "create" | "sketch") => {
                 let Some(game) = game else { return };
                 let (from, to, _) = sides(game);
                 let high = if is_square(game) { ed.size.0 } else { ed.size.1 };
                 let (width, height) = (ed.size.0.clamp(from, to), high.clamp(from, to));
                 let ground = if grounds(game).contains(&ed.ground) { ed.ground } else { 0 };
                 let (players, ground) = (ed.players.min(most_players(game)), GROUNDS[ground].into());
-                self.out(Out::NewMap { game, width, height, players, ground });
+                self.out(if name == "sketch" { Out::NewSketch { game, width, height, players } } else { Out::NewMap { game, width, height, players, ground } });
             }
             (What::Press, "maps") => {
                 self.at.maps.for_editor = true;
@@ -174,6 +178,11 @@ impl Menu {
             _ => _ = self.follow(ui, e, name),
         }
     }
+}
+
+/// Games the generator makes land for.
+fn has_sketches(g: GameId) -> bool {
+    matches!(g, GameId::S2 | GameId::S3 | GameId::S4)
 }
 
 fn most_players(g: GameId) -> u8 {

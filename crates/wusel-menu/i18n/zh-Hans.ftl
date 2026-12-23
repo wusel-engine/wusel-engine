@@ -375,6 +375,13 @@ page-locks-help = “给我惊喜”不会改动的设置。
 page-lock-help = “给我惊喜”不会改变它。
 page-dial-kept = { $name }（保留）
 page-undo = 撤销
+page-sketch = 画草图
+page-sketch-help = 大致画出陆地、水和山的位置，地图会照着生成。
+page-sketch-more = 修改草图
+page-sketch-more-help = 草图保持你离开时的样子。
+page-no-sketch = 不用草图
+page-no-sketch-help = 地图重新完全随机生成。
+page-has-sketch = 按照你的草图
 page-paste-map = 一张随机地图
 page-paste-seed = 名称：{ $seed }
 

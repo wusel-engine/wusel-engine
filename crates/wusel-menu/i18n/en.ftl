@@ -378,6 +378,13 @@ page-locks-help = Settings that “Surprise me” leaves alone.
 page-lock-help = “Surprise me” does not change this.
 page-dial-kept = { $name } (kept)
 page-undo = Undo
+page-sketch = Draw a sketch
+page-sketch-help = Draw roughly where land, water and mountains are; the map follows it.
+page-sketch-more = Change the sketch
+page-sketch-more-help = The sheet as you left it.
+page-no-sketch = Without the sketch
+page-no-sketch-help = The map is made by chance alone again.
+page-has-sketch = Follows your sketch
 page-paste-map = A random map
 page-paste-seed = Name: { $seed }
 
