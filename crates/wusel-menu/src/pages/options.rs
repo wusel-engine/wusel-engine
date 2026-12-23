@@ -122,8 +122,10 @@ impl Menu {
         }
         let name = self.tw("preset-own", &[("name", &self.preset_name(now))]);
         let n = self.copy_preset(self.world.preset, &name);
-        self.world.preset = n;
         let (id, name) = (self.world.presets[n].id.clone(), self.world.presets[n].name.clone());
+        // nobody can use what is not saved yet
+        self.save_preset(n);
+        self.world.preset = n;
         self.out(Out::UsePreset(id));
         ui.notify(&self.tw("preset-now-own", &[("name", &name)]), 4.0);
         Some(n)
@@ -131,9 +133,11 @@ impl Menu {
 
     pub(crate) fn save_preset(&mut self, n: usize) {
         let p = Box::new(self.world.presets[n].clone());
-        // of the same preset only the newest counts
-        self.out.retain(|o| !matches!(o, Out::SavePreset(q) if q.id == p.id));
-        self.out(Out::SavePreset(p));
+        // of the same preset only the newest counts, in the place of the older one: somebody may use it by then
+        match self.out.iter_mut().find_map(|o| if let Out::SavePreset(q) = o { (q.id == p.id).then_some(q) } else { None }) {
+            Some(old) => *old = p,
+            None => self.out(Out::SavePreset(p)),
+        }
         if n == self.world.preset {
             self.set_rules();
         }

@@ -208,6 +208,12 @@ fn an_option_belongs_to_a_preset() {
     assert_eq!((d.menu.world.presets.len(), d.menu.world.preset), (4, 3));
     assert_eq!(d.menu.world.presets[3].values["hd"], 0);
     assert!(d.reads("Vanilla+, changed"));
+    // it is saved with the change before it is used: what is not there yet cannot be used
+    let done = &d.client.done;
+    let id = &d.menu.world.presets[3].id;
+    let saved = done.iter().position(|o| matches!(o, Out::SavePreset(p) if p.id == *id && p.values["hd"] == 0));
+    let used = done.iter().position(|o| matches!(o, Out::UsePreset(p) if p == id));
+    assert!(saved.is_some() && saved < used, "saved: {saved:?}, used: {used:?}");
     // one setting of the machine has nothing to do with it
     d.menu.world.preset = 0;
     d.say("search", What::Text("music".into()));
