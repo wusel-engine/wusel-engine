@@ -117,8 +117,12 @@ def pane(p0, p1, p2, p3):
     return lambda s, t: (p0 * (1 - s) + p1 * s) * (1 - t) + (p3 * (1 - s) + p2 * s) * t
 
 
-def blocks(corners, mat, high=5.0, long=9.0, thick=1.6, skip=None, gap=.05, even=.5, shift=True):
-    """Courses of blocks on a wall that may lean. `skip(along, up)` in pixels leaves holes."""
+def blocks(corners, mat, high=5.0, long=9.0, thick=1.6, skip=None, gap=.05, even=.5, shift=True, wrap=1.0):
+    """Courses of blocks on a wall that may lean. `skip(along, up)` in pixels leaves holes. They reach round
+    the corners by `wrap`."""
+    corners = [Vector(p) for p in corners]
+    d = (corners[1] - corners[0]).normalized() * wrap
+    corners = [corners[0] - d, corners[1] + d, corners[2] + d, corners[3] - d]
     at = pane(*corners)
     c = [Vector(p) for p in corners]
     L, H = (c[1] - c[0]).length, ((c[3] - c[0]).length + (c[2] - c[1]).length) / 2
@@ -281,6 +285,177 @@ def poles(ridge0, ridge1, eave0, eave1, count, mats, under, r=.95, sag=2.4, over
         curve([at(s, t * e / steps) + n * .4 for t in range(steps + 1)], r * (.85 + .3 * rnd.random()), mats[int(rnd.random() * len(mats))], 7)
 
 
+def frieze(corners, count, colors, thick=.6):
+    """A band of triangles that point up and down on a wall."""
+    if STATE["frame"]:
+        return
+    at = pane(*corners)
+    n = (at(1, 0) - at(0, 0)).cross(at(0, 1) - at(0, 0)).normalized()
+    for i in range(count):
+        a, m, b = i / count, (i + .5) / count, (i + 1) / count
+        for q, c, k in (((at(a, 0), at(b, 0), at(m, 1)), colors[0], 1), ((at(m, 1), at(b, 0), at(b + .5 / count, 1)) if i < count - 1 else None, colors[1], .6)):
+            if q:
+                mesh("tooth", [p + n * thick * k for p in q], [(0, 1, 2)], c)
+
+
+def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=15, roof=True):
+    """The leaning walls of an Egyptian house: a foot of rough stones, golden blocks, pale courses, a painted band,
+    a rim with knobs and a grid of beams as its roof. `doors`: (wall, from, to, height) on wall 0 (left) or 1 (right)."""
+    gold, pale, foot, orange = mats
+    i_ = lambda z: inset * z / H
+    corner = lambda z, out: ((i_(z) - out, i_(z) - out), (W - i_(z) + out, i_(z) - out), (W - i_(z) + out, D - i_(z) + out), (i_(z) - out, D - i_(z) + out))
+
+    def ring(z, out, h, w, mat, long=0.0, gap=.25):
+        c = corner(z, out)
+        for k in range(4):
+            (x0, y0), (x1, y1) = c[k], c[(k + 1) % 4]
+            L = max(abs(x1 - x0), abs(y1 - y0))
+            n = max(1, round(L / long)) if long else 1
+            for j in range(n):
+                if not few(.45):
+                    continue
+                m = (j + .5) / n
+                x, y = x0 + (x1 - x0) * m, y0 + (y1 - y0) * m
+                along = L / n - gap
+                size = (along, w, h) if k % 2 == 0 else (w, along, h)
+                hole = [d for d in doors if d[0] == {3: 0, 0: 1}.get(k) and z < d[3] and d[1] - 1 < (D - y if k == 3 else x) < d[2] + 1]
+                if not hole:
+                    box((x, y, z), size, mat, wear=.6 if mat is foot else .15)
+    ring(0, 1.5, 3.6, 6, foot, 7)
+    top = H - 8
+    for k, w in enumerate(shaft(0, 0, W, D, 0, H, inset)):
+        back(w, orange)
+        hole = [d for d in doors if d[0] == k]
+        blocks(w, gold, high, long, 1.7, even=.55, gap=.06, skip=(lambda s, t: any(d[1] < s + i_(t) < d[2] and t < d[3] for d in hole)) if hole else None)
+        for d in hole:
+            p = lambda s, t: (i_(t) - .4, D - s, t) if k == 0 else (s, i_(t) - .4, t)
+            mesh("inside", [p(d[1], 0), p(d[2], 0), p(d[2] - 1.5, d[3]), p(d[1] + 1.5, d[3])], [(0, 1, 2, 3)], M["dark"])
+    ring(H * .42, 2.3, 1.7, 1.6, pale)
+    ring(top - 2.4, 2.8, 2.2, 2.4, pale)
+    for k in range(4):
+        a, b = corner(top, 1.2), corner(H, 1.2)
+        j = (k + 1) % 4
+        band = ((*a[k], top), (*a[j], top), (*b[j], H), (*b[k], H))
+        back(band, teeth[2], 0)
+        frieze(band, max(4, round((W - 2 * inset) / 5)), teeth)
+    ring(H, 3.0, rim, 5.0, trim)
+    ring(H + rim - .3, 2.8, 2.8, 3.8, trim, 7, 2.8)
+    for x, y in corner(H, 2.8):
+        if few(.5):
+            box((x, y, H + rim - 1), (5.4, 5.4, 5.4), trim, 0, 0, .2)
+    (x0, y0), _, (x1, y1), _ = corner(H, -1)
+    mesh("inside", [(x0, y0, H + .6), (x1, y0, H + .6), (x1, y1, H + .6), (x0, y1, H + .6)], [(0, 1, 2, 3)], foot)
+    n = max(3, round((x1 - x0) / 6))
+    for i in range(n if roof else 0):
+        m = (i + .5) / n
+        if few(.6):
+            beam((x0, y0 + (y1 - y0) * m, H + 1.4), (x1, y0 + (y1 - y0) * m, H + 1.4), 1.9, orange)
+        if few(.4):
+            beam((x0 + (x1 - x0) * m, y0, H + 2.4), (x0 + (x1 - x0) * m, y1, H + 2.4), 1.9, orange)
+
+
+def egypt():
+    """gold, pale, foot, orange; trim; the three colours of the band."""
+    gold = [material(f"gold{i}", c, (.4, .4, .4), detail=6, bump=.6, contrast=(.22, .78)) for i, c in enumerate((
+        [(150, 78, 4), (214, 132, 16), (250, 186, 56)], [(128, 62, 4), (196, 112, 14), (238, 164, 44)]))]
+    pale = material("pale", [(130, 104, 76), (198, 170, 134), (240, 222, 190)], (.5, .5, .5), detail=5, bump=.4)
+    foot = material("foot", [(84, 60, 38), (140, 108, 74), (190, 156, 116)], (.45, .45, .45), detail=6, bump=.7)
+    orange = material("orange", [(110, 44, 4), (180, 86, 18), (232, 130, 40)], (.6, .6, .1), detail=5, bump=.6)
+    trim = material("trim", [(170, 96, 4), (234, 158, 20), (255, 208, 70)], (.5, .5, .5), detail=5, bump=.4)
+    flat = lambda name, a, b: material(name, [a, b], (.8, .8, .8), bump=.1)
+    return (gold, pale, foot, orange), trim, (flat("cream", (214, 190, 140), (250, 236, 200)), flat("crimson", (150, 14, 4), (216, 34, 10)), flat("night", (30, 26, 40), (56, 48, 60)))
+
+
+def leaning(at, mats, long=20, high=24, w=4.2, apart=14, side=0):
+    """Two golden boards that lean at a door; `side` 0: door at the left, 1: at the right."""
+    x, y = at
+    for m in (0, apart):
+        a, b = ((x - long, y + m, 0), (x + 1, y + m, high)) if side == 0 else ((x + m, y - long, 0), (x + m, y + 1, high))
+        beam(a, b, w, mats, 3)
+
+
+def tiled_pavilion(middle, half, z0, z1, flat, rows, pitch, mat, hip, trim=None, sag=4.0, turnup=5.0, seed=1):
+    """As `pavilion`, of tiles; ends of rafters in `trim` below the eaves."""
+    m = Vector(middle)
+    rise = lambda t, s=0: z1 + (z0 - z1) * t - sag * 4 * t * (1 - t) + turnup * abs(s) ** 4 * t * t
+    pick = lambda i, j, k: noise.cell((i * 1.7 + seed, j * 2.3 + k * 9.1, seed * .37))
+    nu, nv = int(half * 2 * 3.4), 100
+    for k in range(4):
+        w = k * math.pi / 2
+        e, f = Vector((math.cos(w), math.sin(w), 0)), Vector((-math.sin(w), math.cos(w), 0))
+
+        def tile(u, t):
+            v = t * rows + .15 * noise.noise((u * .2, seed + k, t * 3))
+            row = math.floor(v)
+            c = u / pitch + (row % 2) * .5
+            return row, math.floor(c), v - row, c - math.floor(c)
+        verts, tones, there = [], [], []
+        for j in range(nv + 1):
+            t = j / nv
+            wide = flat + (half - flat) * t
+            for i in range(nu + 1):
+                s = i / nu * 2 - 1
+                row, column, v, c = tile(s * wide, t)
+                lift = 1.4 * v + .9 * math.sin(math.pi * c) + .7 * pick(row, column + k * 31, 1)
+                verts.append(m + e * wide + f * s * wide + Vector((0, 0, rise(t, s) + lift)))
+                edge = min(1, min(c, 1 - c) * 5, v * 3 + .1)
+                tones.append(max(0, min(1, (.3 + .42 * pick(row, column + k * 31, 2) + .3 * (.45 + noise.noise((s * 3, t * 3, seed + k)))) * (.2 + .8 * edge))))
+                there.append(noise.cell((column * 1.3 + k, 4.4, row // 2 * 1.7)) < .4)
+        faces = [(q, q + 1, q + nu + 2, q + nu + 1) for j in range(nv) for i in range(nu) for q in (j * (nu + 1) + i,) if not STATE["frame"] or there[q]]
+        o = stage.mesh("tiles", verts, faces, mat)
+        c = o.data.color_attributes.new("tone", "FLOAT_COLOR", "POINT")
+        for i, q in enumerate(tones):
+            c.data[i].color = (q, q, q, 1)
+        P = lambda s, t, up=0: m + e * (flat + (half - flat) * t) + f * s * (flat + (half - flat) * t) + Vector((0, 0, rise(t, s) + up))
+        g = 8
+        mesh("under", [P(i / g * 2 - 1, j / g, -1) for j in range(g + 1) for i in range(g + 1)], [(j * (g + 1) + i, (j + 1) * (g + 1) + i, (j + 1) * (g + 1) + i + 1, j * (g + 1) + i + 1) for j in range(g) for i in range(g)], M["dark"])
+        curve([P(s / 4 - 1, 1, -1) for s in range(9)], 1.1, trim or hip)
+        for i in range(int(half / 2.4)):
+            s = (i + .5) / int(half / 2.4) * 2 - 1
+            p = P(s, .97, -2.6)
+            beam(p - e * 3, p + e * 2.2, 2.0, trim or hip)
+        d = e + f
+        q = [m + d * (flat + (half - flat) * t) + Vector((0, 0, rise(min(t, 1), 1) + 1.6 + (3.5 if t > 1 else 0))) for t in (0, .25, .5, .75, 1, 1.13)]
+        curve(q, 2.1, hip, r1=1.7)
+
+
+def scales(at, z, r, high, rows, columns, mat, rib, count, bulge=3.0, turn=.2, w=1.6, edge_=None, foot=1.0, seed=1):
+    """A round pointed roof of small shingles in rings, with thick ribs over it."""
+    x, y = at
+    pick = lambda i, j, k: noise.cell((i * 1.7 + seed, j * 2.3 + k * 9.1, seed * .37))
+    Z = lambda t: z + high * (1 - t) + bulge * 4 * t * (1 - t)
+    nu, nv = 330, 90
+    verts, tones, there = [], [], []
+    for j in range(nv + 1):
+        t = .04 + .96 * j / nv
+        for i in range(nu):
+            s = i / nu
+            v = t * rows
+            row = math.floor(v)
+            n = max(6, round(columns * (row + .7) / rows))
+            c = s * n + (row % 2) * .5
+            column, c, v = math.floor(c) % n, c - math.floor(c), v - row
+            q = r * t + .3
+            a = 2 * math.pi * s
+            verts.append((x + q * math.cos(a), y + q * math.sin(a), Z(t) + 1.3 * v + .6 * math.sin(math.pi * c) + .6 * pick(row, column, 1)))
+            e = min(1, min(c, 1 - c) * 5, v * 3 + .1)
+            tones.append(max(0, min(1, (.26 + .44 * pick(row, column, 2) + .3 * (.45 + noise.noise((math.cos(a) * 2, math.sin(a) * 2, t * 3 + seed)))) * (.2 + .8 * e))))
+            there.append(noise.cell((column * .4, 4.4, row // 2 * 1.7)) < .4)
+    faces = [(j * nu + (i + 1) % nu, j * nu + i, (j + 1) * nu + i, (j + 1) * nu + (i + 1) % nu) for j in range(nv) for i in range(nu) if not STATE["frame"] or there[j * nu + i]]
+    o = stage.mesh("scales", verts, faces, mat)
+    c = o.data.color_attributes.new("tone", "FLOAT_COLOR", "POINT")
+    for i, q in enumerate(tones):
+        c.data[i].color = (q, q, q, 1)
+    P = lambda a, t, k=0: Vector((x + (r * t + k) * math.cos(a), y + (r * t + k) * math.sin(a), Z(t) + k + 1))
+    for i in range(count):
+        a = 2 * math.pi * i / count + turn
+        curve([P(a, t, .8) for t in (.05, .3, .6, .85, 1 + foot * 2.6 / r)], w * .85, rib[0], r1=w)
+        if len(rib) > 1:
+            curve([P(a + .06 / max(t, .3), t, .5) for t in (.05, .3, .6, .85, 1 + foot * 2.2 / r)], w * .7, rib[1], r1=w * .8)
+    if edge_:
+        hoop(at, r + .6, z + .4, w * .7, edge_, 30)
+
+
 def pavilion(middle, half, z0, z1, flat, count, mats, under, hip, r=1.2, sag=4.0, turnup=5.0, over=2.2):
     """Four slopes of poles that all run straight down, thick hips with ends that turn up."""
     m = Vector(middle)
@@ -310,7 +485,7 @@ def ends(at, w, mat, reach=3.0):
     beam((x, y - reach - w / 2, z - w * .5), (x, y + w, z - w * .5), w, mat)
 
 
-def cobbles(at, r0, r1, z0, z1, mat, size=5.0, skip=None, thick=1.8):
+def cobbles(at, r0, r1, z0, z1, mat, size=5.0, skip=None, thick=1.8, wide=1.0):
     """A round wall of rubble; `skip(angle, z)` leaves holes. Angle 0 looks along x, grows towards y."""
     x, y = at
     z, row = z0, 0
@@ -320,7 +495,7 @@ def cobbles(at, r0, r1, z0, z1, mat, size=5.0, skip=None, thick=1.8):
         w, end = rnd.random(), 2 * math.pi
         first = w
         while w < first + end - .02:
-            d = min(size * (.8 + .7 * rnd.random()) / r, first + end - w)
+            d = min(size * wide * (.8 + .7 * rnd.random()) / r, first + end - w)
             m = w + d / 2
             w += d
             if skip and skip(m % end, z + h / 2) or not few(1 - .22 * row):
@@ -455,7 +630,7 @@ def skin(shape, plane, paint, thick=.7, puff=1.4, step=.55):
         d = v.co - origin
         a, b = d.dot(ex) / ex.length_squared, d.dot(ey) / ey.length_squared
         col = paint(a, b)
-        if rim(whole, a, b) < .75:
+        if rim(whole, a, b) < .6:
             col = tuple(q * .3 for q in col)
         c.data[i].color = linear(col)
     return o
@@ -474,16 +649,22 @@ def rim(poly, x, y):
 def tiger(a, b):
     k = math.sin(b * 1.45 + 2.4 * noise.noise((a * .4, b * .4, 1)) + abs(a) * .5)
     edge = abs(a) / 6
-    if k > .25 and abs(a) > .3 + .6 * noise.noise((b, 3, 1)):
+    if k > .5 and abs(a) > .3 + .6 * noise.noise((b, 3, 1)):
         return (26, 12, 6)
     return (240, 122 + 50 * min(edge, 1), 10 + 60 * max(0, edge - .8))
 
 
 def leopard(a, b):
-    d, _ = noise.voronoi(Vector((a * .33, b * .33, 0)))
-    if d[0] < .43:
-        return (44, 18, 4)
-    return (236, 146, 24) if abs(a) < 6 else (244, 178, 70)
+    """Dark rosettes in crooked rows on orange."""
+    k = 3.3
+    for i in range(-1, 2):
+        for j in range(-1, 2):
+            u, v = math.floor(a / k) + i, math.floor(b / k) + j
+            h = noise.cell_vector((u * 1.37, v * 2.11, 5.0))
+            x, y = (u + .5 + (h.x - .5) * .5 + (v % 2) * .5) * k, (v + .5 + (h.y - .5) * .5) * k
+            if (a - x) ** 2 + (b - y) ** 2 < (.8 + .5 * h.z) ** 2:
+                return (40, 16, 4)
+    return (240, 146, 22) if abs(a) < 6 else (246, 178, 66)
 
 
 def brown_hide(a, b):
