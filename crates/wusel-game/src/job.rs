@@ -114,9 +114,10 @@ impl Game {
         let (walker, r) = {
             let ents = &self.entities;
             let world = &self.world;
+            // (only settlers are in the way: he walks straight up to a machine)
             let occ = |p: Pos| -> Option<u8> {
                 let o = world.map_obj[world.idx(p)];
-                (o != 0 && o != id).then(|| ents.settler(o).map_or(10, |s| s.displacement))
+                ents.settler(o).filter(|_| o != id).map(|s| s.displacement)
             };
             let next_of = |p: Pos| -> Option<Pos> {
                 let o = world.map_obj[world.idx(p)];
