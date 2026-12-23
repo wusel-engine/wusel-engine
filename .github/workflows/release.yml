@@ -133,11 +133,13 @@ jobs:
 
   macos:
     needs: prepare
-    # both architectures are built here; there are often no arm64 machines for hours
-    runs-on: macos-15-intel
+    # on Linux, without Apple's SDK: this project gets no macOS machines
+    # (AGENTS.md, "The macOS build")
+    runs-on: ubuntu-latest
     env:
       V: ${{ needs.prepare.outputs.version }}
     steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-pil
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
@@ -145,33 +147,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - name: Build
+      - name: Build, package and check
         run: |
           .github/scripts/set-version.sh "$V"
           export WUSEL_NOTES="$(cat notes.md)"
-          export MACOSX_DEPLOYMENT_TARGET=11.0
-          cargo build --release -p wusel-engine -p wusel-warpzone --target aarch64-apple-darwin
-          cargo build --release -p wusel-engine -p wusel-warpzone --target x86_64-apple-darwin
-      - name: Package (universal .app, ad-hoc signed)
-        run: |
-          mkdir icon.iconset
-          for s in 16 32 64 128 256 512; do
-            sips -z $s $s packaging/icon.png --out icon.iconset/icon_${s}x${s}.png >/dev/null
-          done
-          iconutil -c icns icon.iconset -o icon.icns
-          # bin name in target/, archive name
-          for build in "wusel-engine wusel-engine" "wusel-engine-wz wusel-engine-wz"; do
-            set -- $build
-            rm -rf app && app="app/Wusel Engine.app"
-            mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-            lipo -create -output "$app/Contents/MacOS/wusel-engine" \
-              target/aarch64-apple-darwin/release/$1 target/x86_64-apple-darwin/release/$1
-            sed "s/@VERSION@/$V/g" packaging/macos/Info.plist > "$app/Contents/Info.plist"
-            cp icon.icns "$app/Contents/Resources/icon.icns"
-            cp LICENSE NOTICE.md "$app/Contents/Resources/"
-            codesign --force --deep --sign - "$app"
-            ditto -c -k --keepParent "$app" "$2-$V-macos-universal.zip"
-          done
+          .github/scripts/build-macos.sh "$V"
       - uses: actions/upload-artifact@v7
         with:
           name: macos
@@ -249,33 +229,13 @@ jobs:
 
   publish:
     needs: [prepare, linux, windows, macos, android, portmaster]
-    # GitHub sometimes has no macOS runner for a long time (the job is then
-    # given up, and `needs` reports that as a failure): the other platforms are
-    # released anyway, macOS comes with the next version. A macOS build that
-    # ran and failed still stops the release (first step).
-    if: >-
-      ${{ always() && needs.prepare.result == 'success' && needs.linux.result == 'success'
-      && needs.windows.result == 'success' && needs.android.result == 'success'
-      && needs.portmaster.result == 'success' && needs.macos.result != 'skipped' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: read
     env:
       V: ${{ needs.prepare.outputs.version }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: macOS built, or never got a runner
-        if: needs.macos.result != 'success'
-        run: |
-          # a job that never got a runner has no steps; one that ran and failed has
-          steps=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" \
-            --jq '[.jobs[] | select(.name == "macos") | .steps | length] | add // 0')
-          if [ "$steps" != 0 ]; then
-            echo "the macOS build ran and failed: no release"
-            exit 1
-          fi
-          echo "no macOS runner was free: releasing without macOS"
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
@@ -284,9 +244,8 @@ jobs:
       - name: Release
         run: |
           cd dist
-          if ! ls wusel-engine-*-macos-* >/dev/null 2>&1; then
-            printf '\n_No macOS build this time (no build machine was free); the next version has it again._\n' >> notes.md
-          fi
+          # (to be removed once somebody has played it on a Mac)
+          printf '\n_The macOS version is built on Linux and has not been started on a real Mac yet. If it does not start, please open an issue._\n' >> notes.md
           mkdir -p ../wz-dist && mv wusel-engine-wz-* ../wz-dist/
           sha256sum wusel-engine-* > SHA256SUMS
           cat SHA256SUMS

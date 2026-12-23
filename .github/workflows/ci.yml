@@ -32,12 +32,21 @@ jobs:
       - run: cargo build -p wusel-engine -p wusel-tool -p wusel-warpzone
 
   macos:
-    # (there are often no arm64 machines for hours)
-    runs-on: macos-15-intel
+    # the whole package, as in a release (AGENTS.md, "The macOS build")
+    runs-on: ubuntu-latest
     steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends python3-pil
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo build -p wusel-engine -p wusel-warpzone
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - run: .github/scripts/build-macos.sh 0.0.0
+      # (for somebody with a Mac)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos
+          path: wusel-engine-*-macos-universal.zip
+          retention-days: 7
 
   android:
     runs-on: ubuntu-latest

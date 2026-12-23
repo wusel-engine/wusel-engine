@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# The C compiler of the macOS build: zig's clang, which brings the headers of
+# the C library along. The `cc` crate calls it (set up in build-macos.sh):
+#   cc <arm64|x86_64> <clang arguments…>
+# zig names its targets in its own way and needs no SDK, so those arguments
+# are replaced.
+set -euo pipefail
+case $1 in
+  arm64) target=aarch64-macos ;;
+  x86_64) target=x86_64-macos ;;
+  *) echo "cc: which architecture?" >&2; exit 1 ;;
+esac
+shift
+args=()
+while [ $# -gt 0 ]; do
+  case $1 in
+    -target | -arch | -isysroot) shift ;;
+    --target=* | -mmacosx-version-min=* | -mmacos-version-min=* | --sysroot=*) ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+# (the stack is protected as Apple's compiler does it)
+exec "$ZIG" cc -target "$target.${MACOSX_DEPLOYMENT_TARGET:?}" -fno-sanitize=undefined \
+  -fstack-protector-strong "${args[@]}"
