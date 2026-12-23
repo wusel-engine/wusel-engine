@@ -8,7 +8,7 @@
 //! the number of stored pixels, bits 8–14 the number of transparent pixels
 //! before them, and bit 15 marks the last run of the line.
 
-use crate::{Result, color::ColorFormat, color::x5, invalid, reader::Reader};
+use crate::{Result, color::ColorFormat, invalid, reader::Reader};
 
 /// Largest picture accepted, in pixels. The game's own are far smaller; this
 /// keeps a damaged header from asking for gigabytes.
@@ -58,8 +58,9 @@ impl Picture {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LayeredPicture {
     pub picture: Picture,
-    /// Parts in the player's colour ("torso"): grey values (red = green =
-    /// blue) to be multiplied by the colour. The normal picture lies above it.
+    /// Parts in the player's colour ("torso"). Alpha is how much of a pixel is
+    /// the player's colour, from 1 to 255; the rest is the pixel's own colour,
+    /// mostly black: see [`mixed`]. The normal picture lies above it.
     pub player: Option<Picture>,
     /// Black with [`SHADOW_ALPHA`]; the lowest layer.
     pub shadow: Option<Picture>,
@@ -107,12 +108,8 @@ impl LayeredPicture {
                     .filter(|(_, p)| p[3] != 0)
                 {
                     let at = ((y0 + y) * width + x0 + x) * 4;
-                    rgba[at..at + 4].copy_from_slice(p);
-                    if n == 1 {
-                        for (c, tint) in rgba[at..at + 3].iter_mut().zip(player_color) {
-                            *c = (*c as u32 * tint as u32 / 255) as u8;
-                        }
-                    }
+                    let p = if n == 1 { mixed(*p, player_color) } else { *p };
+                    rgba[at..at + 4].copy_from_slice(&p);
                 }
             }
         }
@@ -126,12 +123,42 @@ impl LayeredPicture {
     }
 }
 
+/// A pixel of the player's layer with the player's colour.
+pub fn mixed(pixel: [u8; 4], player_color: [u8; 3]) -> [u8; 4] {
+    let part = pixel[3] as u32;
+    let [r, g, b] = [0, 1, 2]
+        .map(|i| ((pixel[i] as u32 * (255 - part) + player_color[i] as u32 * part + 127) / 255) as u8);
+    [r, g, b, 255]
+}
+
+/// Steps from black to the pure colour of the player.
+const DARK: u8 = 21;
+/// Entries of each of the other ramps.
+const RAMP: u8 = 9;
+/// Red, green and blue of the colours these ramps begin with.
+const LEVELS: [u8; 3] = [41, 123, 214];
+
+/// An entry of the 256 colours that the game makes for each player, as own
+/// colour and share of the player's colour. The first 22 go from black to the
+/// player's colour. Then there are ramps of nine to the player's colour from all
+/// mixtures of three levels of red, green and blue, without the darkest one:
+/// for soft edges towards other colours.
+fn player_entry(index: u8) -> [u8; 4] {
+    if index <= DARK {
+        return [0, 0, 0, (index as u32 * 255 / DARK as u32).max(1) as u8];
+    }
+    let (ramp, step) = ((index - DARK - 1) / RAMP + 1, (index - DARK - 1) % RAMP);
+    let level = |n: u8| LEVELS[n as usize % 3];
+    let share = (step as u32 * 255 / (RAMP as u32 - 1)).max(1) as u8;
+    [level(ramp), level(ramp / 3), level(ramp / 9), share]
+}
+
 /// How a picture's header and pixels are stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Storage {
     /// Buildings, settlers, objects: header with offsets, 16-bit pixels.
     Settler(ColorFormat),
-    /// Player-colour layer: one byte per pixel.
+    /// Player-colour layer: one byte per pixel, a number of [`player_entry`].
     Player,
     /// Shadow layer: no pixel data, only runs.
     Shadow,
@@ -190,10 +217,7 @@ pub(crate) fn read(data: &[u8], pos: usize, storage: Storage) -> Result<Picture>
                     Storage::Settler(f) | Storage::Landscape(f) | Storage::Gui(f) => {
                         f.rgba(r.u16()?)
                     }
-                    Storage::Player => {
-                        let grey = x5(r.u8()? as u16);
-                        [grey, grey, grey, 255]
-                    }
+                    Storage::Player => player_entry(r.u8()?),
                     Storage::Shadow => [0, 0, 0, SHADOW_ALPHA],
                 });
             }
@@ -243,9 +267,9 @@ mod tests {
     #[test]
     fn other_storages() {
         let mut player = words(&[12, 0, 2, 1, 0, 0, 0x8002]);
-        player.extend([31, 0xe0]); // only five bits count
+        player.extend([21, 0]);
         let p = read(&player, 0, Storage::Player).unwrap();
-        assert_eq!(p.rgba, [255, 255, 255, 255, 0, 0, 0, 255]);
+        assert_eq!(p.rgba, [0, 0, 0, 255, 0, 0, 0, 1]);
 
         let shadow = words(&[12, 0, 2, 1, 0, 0, 0x8101]);
         let p = read(&shadow, 0, Storage::Shadow).unwrap();
@@ -258,6 +282,33 @@ mod tests {
             read(&land, 0, Storage::Landscape(F)).unwrap().rgba,
             [255; 4]
         );
+    }
+
+    /// Read off a picture of the original: a red player (255, 28, 0).
+    #[test]
+    fn players_colors() {
+        let of = |index| mixed(player_entry(index), [255, 28, 0]);
+        for (index, seen) in [
+            (0, [0, 0, 0]),
+            (6, [74, 8, 0]),
+            (12, [148, 16, 0]),
+            (15, [181, 20, 0]),
+            (21, [255, 28, 0]),
+            (22, [123, 40, 41]),
+            (26, [189, 36, 16]),
+            (49, [123, 125, 41]),
+            (52, [173, 89, 25]),
+            (57, [255, 28, 0]),
+            (58, [214, 125, 41]),
+            (62, [239, 77, 16]),
+            (93, [255, 28, 0]),
+            (166, [214, 215, 123]),
+            (255, [255, 28, 0]),
+        ] {
+            let [r, g, b, a] = of(index);
+            let is_near = [r, g, b].iter().zip(seen).all(|(&c, s): (_, u8)| c.abs_diff(s) <= 9);
+            assert!(is_near && a == 255, "{index}: {:?}, not {seen:?}", [r, g, b]);
+        }
     }
 
     #[test]
@@ -298,7 +349,7 @@ mod tests {
         };
         let p = LayeredPicture {
             picture: dot(0, 0, [1, 2, 3, 255]),
-            player: Some(dot(1, 0, [255, 255, 255, 255])),
+            player: Some(dot(1, 0, [0, 0, 0, 255])),
             shadow: Some(dot(-1, 1, [0, 0, 0, SHADOW_ALPHA])),
         };
         let c = p.compose([200, 100, 0]);

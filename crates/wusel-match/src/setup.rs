@@ -216,12 +216,18 @@ pub enum Problem {
 fn usual_color(game: GameId, place: usize) -> u8 {
     // Settlers II: blue, yellow, red, violet, black, green, orange, white, then all others.
     const S2: [u8; 8] = [1, 3, 0, 4, 11, 2, 5, 7];
-    let place = place % COLORS as usize;
-    if game != GameId::S2 {
-        return place as u8;
-    }
-    let others = (0..COLORS).filter(|c| !S2.contains(c));
-    S2.into_iter().chain(others).nth(place).unwrap_or(0)
+    // Settlers I: light blue, red, violet, yellow.
+    const S1: [u8; 4] = [6, 0, 4, 3];
+    // Settlers III: red, blue, yellow, green, orange, turquoise, violet, black, white and so on.
+    const S3: [u8; 20] = [0, 1, 3, 2, 5, 6, 4, 19, 7, 15, 9, 11, 18, 14, 8, 10, 13, 17, 16, 12];
+    let own: &[u8] = match game {
+        GameId::S1 => &S1,
+        GameId::S2 => &S2,
+        GameId::S3 => &S3,
+        _ => &[],
+    };
+    let others = (0..COLORS).filter(|c| !own.contains(c));
+    own.iter().copied().chain(others).nth(place % COLORS as usize).unwrap_or(0)
 }
 
 impl Setup {
