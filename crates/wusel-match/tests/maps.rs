@@ -248,7 +248,12 @@ fn savegames_of_every_version_load() {
         same(&wusel_match::save_layout::BESIDE, &extras[4..extras.len() - 8]);
         if let Some(folder) = folder.as_ref().filter(|_| std::env::var_os("WUSEL_SAVE_FIXTURE").is_some()) {
             std::fs::create_dir_all(folder).unwrap();
-            std::fs::write(folder.join(format!("{}-{name}.bin", env!("CARGO_PKG_VERSION"))), m.to_bytes()).unwrap();
+            // (the formats of the game's state and of what is beside it: samples of older
+            // ones must stay)
+            let state = m.to_bytes();
+            let game = u32::from_le_bytes(state[9..13].try_into().unwrap());
+            let beside = wusel_match::save_layout::SAVE_FORMAT;
+            std::fs::write(folder.join(format!("{}-f{game}-{beside}-{name}.bin", env!("CARGO_PKG_VERSION"))), state).unwrap();
         }
     }
     let kept = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten().map(|e| e.path());
