@@ -24,7 +24,7 @@ def egyptian():
     planks((10, -28, 0), M["plank"], 4)
     door = (0, 8, 25, 27)
     pylon(W, D, H, I, mats, trim, teeth, (door, (1, 18, 33, 24)), band_=paint_, pegs=30)
-    moved((14, 16, H), lambda: pylon(27, 31, 22, 3, mats, trim, teeth, band_=paint_, plain=True, pegs=9))
+    moved((14, 16, H), lambda: (skeleton(2, 2, 25, 29, (21,), 3.4, M["beam"], 3), pylon(27, 31, 22, 3, mats, trim, teeth, band_=paint_, plain=True, pegs=9)))
     for x in (17, 34):
         beam((x, -1, 0), (x, 3, 25), 3.6, mats[1])
     beam((13, 2.4, 25.5), (38, 2.4, 25.5), 4, trim)

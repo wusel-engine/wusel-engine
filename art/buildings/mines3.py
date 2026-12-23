@@ -60,9 +60,8 @@ def roman():
     # corner posts and a belt of timber
     posts(((W + 1, -1), (-1, D + 1)), 0, H, 3.4, M["beam"])
     pale = material("quoin", [(140, 130, 108), (216, 206, 180), (252, 246, 226)], (.6, .6, .6), detail=5, bump=.4)
-    for i in range(9):
-        if few(.4):
-            box((.6, .6, i * 5.8), (8.4, 5.4, 5.5) if i % 2 else (5.4, 8.4, 5.5), pale, wear=.8)
+    for i in range(3 if frame else 9):
+        box((.6, .6, i * 5.8), (8.4, 5.4, 5.5) if i % 2 else (5.4, 8.4, 5.5), pale, wear=.8)
     for a, b in (((-2, -2.4, H - 1), (W + 2, -2.4, H - 1)), ((-2.4, -2, H - 1), (-2.4, D + 2, H - 1)), ((-2, -2.2, 30), (W + 2, -2.2, 30))):
         beam(a, b, 2.4, M["beam"])
     skeleton(1, 1, W - 1, D - 1, (26, H - 2), 3.4, M["beam"])
@@ -82,7 +81,8 @@ def roman():
     a, b = Vector((W / 2, -f, top)), Vector((W / 2, D + f, top))
     for side in (-1, 1):
         v = Vector((side * W / 2 * (1 + k), 0, -R * (1 + k)))
-        tiled(a, b - a, v, 3 if side < 0 else 8, 11, 16, clay, 2.4, (320, 200), 1.2, None, .5, .5, 4)
+        # the light only grazes the far side: flat tiles there, or each one throws a hard shadow
+        tiled(a, b - a, v, 3 if side < 0 else 8, 11, 16, clay, 2.4, (320, 200), 1.2, None, .5, .5, 4, 1 if side < 0 else .12)
         c, d = a + v + Vector((-side * 2, 2, -2)), b + v + Vector((-side * 2, -2, -2))
         beam(c, d, 2.2, M["beam"])
         beam(a + Vector((0, 1, -2.6)), c, 2.4, M["beam"])
@@ -142,7 +142,8 @@ def asian():
         beam((-19, y, 0), (-3, y, 20), 3.6, lattice, 3)
     beam((-3.4, y0 - 5, h + 1), (-3.4, y1 + 5, h + 1), 4.6, maroon)
     boards(((-23, y0 + 1, .5), (-2, y0 + 1, .5), (-2, y1 - 1, .5), (-23, y1 - 1, .5)), 5, M["brown"], 1.2, gap=.05)
-    box((-15, (y0 + y1) / 2, 1.6), (11, 10, 8), ashlar[1], .06, wear=.9)
+    if not frame:
+        box((-15, (y0 + y1) / 2, 1.6), (11, 10, 8), ashlar[1], .06, wear=.9)
     # a lean-to at the right over what is cut
     y, x0, x1 = -19, 13, W + 3
     for x in (x0, x1):
@@ -211,7 +212,8 @@ def amazon():
     hole = [(-deep + 5, (y0 + y1) / 2 + ((y1 - y0) / 2 - 1) * math.cos(math.pi * i / 10), (tall - 1) * math.sin(math.pi * i / 10) ** .62) for i in range(11)]
     mesh("inside", hole, [tuple(range(11))], M["dark"])
     boards(((-deep - 14, 15, .5), (-deep + 4, 15, .5), (-deep + 4, 29, .5), (-deep - 14, 29, .5)), 4, M["brown"], 1.2, gap=.06)
-    box((-deep - 6, 22, 1.6), (10, 11, 8), flat[0], .05, wear=1.2)
+    if not frame:
+        box((-deep - 6, 22, 1.6), (10, 11, 8), flat[0], .05, wear=1.2)
     planks((22, -20, 0), M["plank"], 4)
     # cut blocks against the tower
     pile((25, -9, 0), flat[0], (12, 11, 8), ((0, 0, 0), (13, 3, 0), (5, 2, 1)), .1)
