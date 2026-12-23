@@ -5,7 +5,7 @@ use crate::entity::{Activity, Building, Id, Kind, PileRole, RoleState, Site};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos};
 use crate::ids::{good, house, settler};
-use crate::world::{cost, flag, ground};
+use crate::world::{Edge, cost, flag, ground};
 use wusel_formats::gamedata::BuildingInfo;
 
 /// Levelling slots per player.
@@ -324,6 +324,11 @@ impl Game {
     /// A finished building placed by the map.
     pub fn place_finished_building(&mut self, player: u8, btype: u16, at: Pos) -> Option<Id> {
         let info = self.building_info(self.tribe_of(player), btype)?;
+        // (a damaged map may want one beyond its end)
+        let there = |c: Pos| self.world.edge != Edge::End || (0..self.world.cells() as i64).contains(&(i64::from(c.y) * i64::from(self.world.w) + i64::from(c.x)));
+        if !self.world.inside(at) || [&info.footprint, &info.block, &info.repelling].into_iter().any(|l| cells(&info, l, at).iter().any(|c| !there(*c))) {
+            return None;
+        }
         let id = self.new_building(player, btype, at, None)?;
         self.mark_footprint(&info, at, id);
         let mut changed = self.set_blocking(&info, at);

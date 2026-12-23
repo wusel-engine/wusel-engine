@@ -226,7 +226,10 @@ impl MapFile {
             .chunk(kind::LANDSCAPE)
             .ok_or_else(|| Error::Invalid("no landscape chunk".into()))?;
         let d = self.unpack(c)?;
-        let n = (size * size) as usize;
+        let n = size as usize * size as usize;
+        if n == 0 {
+            return Err(Error::Invalid("a map without land".into()));
+        }
         if d.len() < n * 4 {
             return Err(Error::Invalid(format!(
                 "landscape chunk too small: {} < {}",

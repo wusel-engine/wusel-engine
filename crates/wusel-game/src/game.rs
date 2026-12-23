@@ -238,6 +238,24 @@ impl Command {
             | Command::SetWorkArea { id, .. } => g.entities.get(id).map(|e| e.owner),
         }
     }
+
+    /// The place the command names, if it names one.
+    fn place(&self) -> Option<Pos> {
+        match *self {
+            Command::Move { to, .. }
+            | Command::MoveUnits { to, .. }
+            | Command::MoveSpecialists { to, .. }
+            | Command::MoveVehicles { to, .. }
+            | Command::DarkFly { to, .. } => Some(to),
+            Command::Build { at, .. }
+            | Command::SetWorkArea { at, .. }
+            | Command::CastSpell { at, .. }
+            | Command::VehicleAttack { at, .. }
+            | Command::DarkWork { at, .. }
+            | Command::DarkShamanCast { at, .. } => Some(at),
+            _ => None,
+        }
+    }
 }
 
 /// Per-player economy state and settings.
@@ -428,6 +446,8 @@ impl Game {
     ) -> wusel_formats::Result<Self> {
         let tribes = setup.tribes.clone();
         let world = World::from_map(map)?;
+        // (a damaged file may say anything)
+        let on_map = |v: u32, size: i32| v.min(size.max(1) as u32 - 1) as i32;
         let players: Vec<PlayerState> = map
             .players()?
             .iter()
@@ -440,7 +460,7 @@ impl Game {
                 };
                 PlayerState {
                     tribe,
-                    start: Pos::new(p.start.0 as i32, p.start.1 as i32),
+                    start: Pos::new(on_map(p.start.0, world.w), on_map(p.start.1, world.h)),
                     transport: rules.transport_order[tribe as usize].clone(),
                     delivered: vec![0; 128],
                     min_carriers: 5,
@@ -747,6 +767,11 @@ impl Game {
 
     pub fn apply(&mut self, issuer: u8, cmd: &Command) {
         if issuer != 0 && cmd.player(self) != Some(issuer) {
+            return;
+        }
+        // orders come from other machines: a place may be anywhere
+        let sane = -(1 << 14)..1 << 14;
+        if cmd.place().is_some_and(|p| !self.world.inside(p) || !sane.contains(&p.x) || !sane.contains(&p.y)) {
             return;
         }
         match *cmd {
