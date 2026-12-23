@@ -624,6 +624,10 @@ const NEW_LAND_STEP: usize = 7;
 
 const SQUARES_PER_TICK: u32 = 4;
 
+/// Rounds before a manager of resources asks for a single building (hunter's hut, stone mine,
+/// charcoal maker), again and at the start.
+const SINGLE_BUILDINGS: u32 = 200;
+
 fn bbox_of(g: &Game, tribe: u8, btype: u16) -> (i32, i32, i32, i32) {
     let Some(info) = super::info(g, tribe, btype) else {
         return (-3, -3, 3, 3);
@@ -808,7 +812,7 @@ impl EcoAi {
         for &code in &RES_CODES[..N_RES] {
             ai.add(Entry::Resource {
                 code,
-                countdown: 0,
+                countdown: SINGLE_BUILDINGS,
                 pending: None,
             });
         }
@@ -1352,52 +1356,33 @@ impl EcoAi {
         list.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
         list.truncate(8);
         self.lists[idx] = list;
-        // single buildings (countdown 200 activations)
+        // single buildings, a long time apart
         if let Some(id) = *pending {
             if self.take_result(id).is_none() {
                 return true;
             }
             *pending = None;
         }
+        let tribe = g.tribe_of(player);
+        // what to build, near what, and what has to work already
+        let (btype, beside, needs) = match code {
+            112 => (b::HUNTER, b::IRONMINE, b::WEAPONSMITH),
+            80 => (b::STONEMINE, b::IRONMINE, b::WEAPONSMITH),
+            16 if tribe == 1 => (b::CHARCOAL, b::WOODCUTTER, b::BIGTEMPLE),
+            _ => return false,
+        };
+        // (counts only while one is missing)
+        if self.count_all(pa, btype) >= Self::cap(pa, tribe, g.ai.eco_flags, btype) {
+            return false;
+        }
         if *countdown > 0 {
             *countdown -= 1;
             return false;
         }
-        let tribe = g.tribe_of(player);
-        let flags = g.ai.eco_flags;
-        let weaponsmith = Self::working(pa, b::WEAPONSMITH) > 0;
-        let near = |t: u16| Self::mean_pos(pa, t).unwrap_or(pa.base);
-        let goal = match code {
-            112 if weaponsmith
-                && self.count_all(pa, b::HUNTER) < Self::cap(pa, tribe, flags, b::HUNTER) =>
-            {
-                Some(Goal::Near {
-                    btype: b::HUNTER,
-                    at: near(b::IRONMINE),
-                })
-            }
-            80 if weaponsmith
-                && self.count_all(pa, b::STONEMINE) < Self::cap(pa, tribe, flags, b::STONEMINE) =>
-            {
-                Some(Goal::Near {
-                    btype: b::STONEMINE,
-                    at: near(b::IRONMINE),
-                })
-            }
-            16 if tribe == 1
-                && Self::working(pa, b::BIGTEMPLE) > 0
-                && self.count_all(pa, b::CHARCOAL) < Self::cap(pa, tribe, flags, b::CHARCOAL) =>
-            {
-                Some(Goal::Near {
-                    btype: b::CHARCOAL,
-                    at: near(b::WOODCUTTER),
-                })
-            }
-            _ => None,
-        };
-        if let Some(goal) = goal {
-            *pending = Some(self.request(goal));
-            *countdown = 200;
+        let at = Self::mean_pos(pa, beside).unwrap_or(pa.base);
+        if Self::working(pa, needs) > 0 {
+            *pending = Some(self.request(Goal::Near { btype, at }));
+            *countdown = SINGLE_BUILDINGS;
         }
         false
     }
