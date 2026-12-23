@@ -1,9 +1,16 @@
 #!/usr/bin/env bash
 # The player-facing notes of a release: the `Changelog:` trailers of every
 # commit since the last release, one line each. A release without any says
-# so briefly.
+# so briefly. The first release of a new major.minor (0.4, …) has notes
+# written by hand, if there are any: .github/release-notes/<major.minor>.md
 set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
 last=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+base=$("$here/version.sh"); base=${base%.*}
+if [ -f "$here/../release-notes/$base.md" ] && [[ "$last" != "v$base."* ]]; then
+  cat "$here/../release-notes/$base.md"
+  exit 0
+fi
 range=${last:+$last..}HEAD
 lines=$(git log "$range" --no-merges --format='%(trailers:key=Changelog,valueonly,separator=%x0A)' | sed '/^\s*$/d' | awk '!seen[$0]++')
 if [ -z "$lines" ]; then

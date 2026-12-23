@@ -141,7 +141,7 @@ impl Menu {
         if self.world.can.generator {
             more.push(self.small("generator", "generator", Some(Sign::Dice)));
         }
-        if self.world.can.library {
+        if self.world.can.community {
             more.push(self.small("library", "library", None));
         }
         if !more.is_empty() {

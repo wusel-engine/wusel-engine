@@ -95,6 +95,8 @@ pub struct Can {
     pub quit: bool,
     pub editor: bool,
     pub library: bool,
+    /// That page has maps and campaigns by players, not only free game data.
+    pub community: bool,
     /// Making computer players.
     pub minds: bool,
     pub generator: bool,
@@ -119,6 +121,7 @@ impl Default for Can {
             quit: true,
             editor: true,
             library: true,
+            community: true,
             minds: false,
             generator: true,
             lan: true,

@@ -18,7 +18,7 @@ resolution.
 |---|---|
 | ![The campaign](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/campaign.jpg) | ![The main menu](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/menu.jpg) |
 | ![Sawmills and a storage yard with HD graphics, close up](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/hd.jpg) | ![Roads and flags of Settlers II with the buildings of Settlers IV](https://raw.githubusercontent.com/wusel-engine/wusel-engine/media/screenshots/mixed.jpg) |
-| *With the HD graphics of Settlers United* | *In the works: Settlers II with the buildings of Settlers IV* |
+| *With the HD graphics of Settlers United* | *Settlers II with the buildings of Settlers IV* |
 
 ## The games
 
@@ -51,9 +51,9 @@ These are plain links: nobody pays us for them.
   looks to choose from.
 - **A map editor for Settlers II, III and IV**: paint the land, plant, place players
   and buildings, let it check whether the map is fair, and try it at once.
-- **A map generator** with many settings, and **thousands of community maps**
-  to download inside the game, with credits and a link to where they come
-  from.
+- **A map generator** with many settings for Settlers I, II and IV.
+- **Widelands in one click**: its free game data is downloaded inside the
+  game, straight from the project's own page.
 - **Many computer players** to choose from, and an editor to build your own.
   One that cheats always says so.
 - **Your own rules**: change the numbers of every building and unit. Rules,

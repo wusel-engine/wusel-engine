@@ -57,7 +57,7 @@ impl Menu {
         if can.editor {
             more.push(self.small("editor", "editor", Some(Sign::Plus)));
         }
-        if can.library {
+        if can.community {
             more.push(self.small("library", "library", None));
         }
         if can.minds {
