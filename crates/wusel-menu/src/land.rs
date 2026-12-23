@@ -129,7 +129,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     if let Some(Body::Story { title, text, .. }) = page.part("say") {
         let mut kids = Vec::new();
         if !title.is_empty() {
-            kids.push(label(title).lines(2));
+            kids.push(label(title).lines(if room.w < 900.0 { 3 } else { 2 }));
         }
         if !text.is_empty() {
             kids.push(note(text).lines(2));
@@ -203,6 +203,8 @@ fn crowd(p: &People, room: &Room, theme: &Theme) -> Node {
     let small = is_small(room);
     let one = |r: &Person| {
         let kids = r.cells.iter().filter_map(|c| match c {
+            // (one below the other, whether a sign follows or not)
+            Cell::Place { number, color } if small => Some(disc(*color, *number).width(Len::Units(46.0))),
             Cell::Place { number, color } => Some(disc(*color, *number)),
             Cell::Name(n) if !small => Some(label(n).role(Role::Note).wide()),
             Cell::Note(n) if !small => Some(note(n).right()),
