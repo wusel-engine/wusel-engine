@@ -88,15 +88,21 @@ pub fn clock(seconds: u16) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-/// There is room for so many letters of a name.
+/// There is room for so many letters of a name. What stands in brackets at its end (how good a
+/// computer player is) goes first.
 pub fn short(name: &str) -> String {
-    let mut left = 18i32;
-    let fits = |c: &char| {
-        left -= if *c >= '\u{2e80}' { 2 } else { 1 };
-        left >= 0
-    };
-    let kept: String = name.chars().take_while(fits).collect();
-    if kept.len() < name.len() { format!("{}…", kept.trim_end_matches([' ', ',', '('])) } else { kept }
+    let wide = |c: char| if c >= '\u{2e80}' { 2 } else { 1 };
+    let fits = |s: &str| s.chars().map(wide).sum::<i32>() <= 20;
+    if fits(name) {
+        return name.to_owned();
+    }
+    let bare = name.rfind(['(', '（']).map_or(name, |n| name[..n].trim_end());
+    if !bare.is_empty() && fits(bare) {
+        return bare.to_owned();
+    }
+    let mut left = 19;
+    let kept: String = name.chars().take_while(|c| { left -= wide(*c); left >= 0 }).collect();
+    format!("{}…", kept.trim_end_matches([' ', ',', '(', '（']))
 }
 
 impl Choosing {

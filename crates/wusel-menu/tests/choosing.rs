@@ -96,3 +96,15 @@ fn only_who_plays_can_be_ready() {
 fn time() {
     assert_eq!([0, 9, 60, 125, 600].map(clock), ["0:00", "0:09", "1:00", "2:05", "10:00"]);
 }
+
+#[test]
+fn names_that_are_too_long() {
+    let of = |s: &str| choosing::short(s);
+    assert_eq!(of("Anna"), "Anna");
+    assert_eq!(of("JSettlers (easy)"), "JSettlers (easy)");
+    assert_eq!(of("Return to the Roots (easy)"), "Return to the Roots");
+    assert_eq!(of("Computer (normal, cheats)"), "Computer");
+    assert_eq!(of("Somebody with a name without an end"), "Somebody with a nam…");
+    assert_eq!(of("(all of it stands in brackets)"), "(all of it stands i…");
+    assert_eq!(of("一二三四五六七八九十一二"), "一二三四五六七八九…");
+}

@@ -242,10 +242,10 @@ impl Menu {
                 out.discs.push(mark(n, at, hand == Some(Hand::Place(n))));
             }
         }
-        // where it would come to stand
+        // where it would come to stand (the note says who; a number would lie over the others)
         if let (Some(Hand::Place(n)), Some(at), None, true) = (hand, st.over, st.doing, self.world.host()) {
             let m = mark(n, at, false);
-            out.discs.push(Mark { color: faded(m.color, 0.6), ..m });
+            out.discs.push(Mark { color: faded(m.color, 0.6), text: "".into(), ..m });
         }
         out
     }

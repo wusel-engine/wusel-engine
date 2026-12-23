@@ -129,7 +129,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     if let Some(Body::Story { title, text, .. }) = page.part("say") {
         let mut kids = Vec::new();
         if !title.is_empty() {
-            kids.push(label(title));
+            kids.push(label(title).lines(2));
         }
         if !text.is_empty() {
             kids.push(note(text).lines(2));
@@ -150,9 +150,14 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
             }
         }
         // (whoever chooses where to begin wants to see the land)
-        let most = if &*page.kind == "choosing" && is_small(room) { 1 } else { rows.len() };
-        let rows = rows.into_iter().take(most).map(|(_, r)| row(r).gap(20.0));
-        low.push(column(rows.collect()).gap(2.0).plate(Plate::Bubble).most(free, 0.0));
+        if &*page.kind == "choosing" && is_small(room) {
+            rows.truncate(1);
+            rows.retain(|(w, _)| *w < free - 60.0);
+        }
+        let rows: Vec<Node> = rows.into_iter().map(|(_, r)| row(r).gap(20.0)).collect();
+        if !rows.is_empty() {
+            low.push(column(rows).gap(2.0).plate(Plate::Bubble).most(free, 0.0));
+        }
     }
     if let Some(Body::Items(l)) = page.part("go") {
         let one = |(n, i): (usize, &Item)| {
@@ -211,11 +216,34 @@ fn crowd(p: &People, room: &Room, theme: &Theme) -> Node {
     words(n, theme)
 }
 
+/// The last lines of a text, as many as fit into so many lines so wide.
+fn newest(text: &str, wide: f32, lines: usize) -> String {
+    // (more than most letters need: words are not cut)
+    let size = |c: char| if c >= '\u{2e80}' { 32.0 } else { 18.0 };
+    let need = |s: &str| (s.chars().map(size).sum::<f32>() / wide).ceil().max(1.0) as usize;
+    let (mut kept, mut left) = (Vec::new(), lines);
+    for l in text.lines().rev() {
+        if need(l) > left {
+            break;
+        }
+        left -= need(l);
+        kept.push(l);
+    }
+    if let (true, Some(l)) = (kept.is_empty(), text.lines().last()) {
+        let mut room = wide * lines as f32 - size('…');
+        let part: String = l.chars().take_while(|c| { room -= size(*c); room >= 0.0 }).collect();
+        return format!("{}…", part.trim_end());
+    }
+    kept.reverse();
+    kept.join("\n")
+}
+
 /// What has been said, and the line for more of it.
 fn talk(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     let mut kids = Vec::new();
     if let Some(Body::Story { text, .. }) = page.part("chat") {
-        kids.push(rich(text).lines(if is_small(room) { 3 } else { 6 }));
+        let lines = if is_small(room) { 3 } else { 6 };
+        kids.push(rich(&newest(text, talk_width(room) - 40.0, lines)).lines(lines as u16));
     }
     if let Some(Body::Search { id, text, hint }) = page.part("write") {
         kids.push(field(text, hint, 120).id(*id).wide());
@@ -350,4 +378,19 @@ fn wheel(l: &Items, room: &Room, theme: &Theme) -> Node {
     };
     let kids = l.items.iter().enumerate().map(|(n, i)| (i.place.unwrap_or((0.5, 0.5)), one(i, l.chosen == Some(n)))).collect();
     places(l.id, kids).width(Len::Units(wide)).height(Len::Units(high))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_lines_are_there() {
+        assert_eq!(newest("one\ntwo\nthree\nfour", 400.0, 3), "two\nthree\nfour");
+        // (18 for a letter: ten of them in a line)
+        assert_eq!(newest("one\n123456789012345\nthree", 180.0, 3), "123456789012345\nthree");
+        assert_eq!(newest("one\n1234567890123456789012345\nthree", 180.0, 3), "three");
+        assert_eq!(newest("one\n1234567890123456789012345", 180.0, 2), "1234567890123456789…");
+        assert_eq!(newest("", 180.0, 2), "");
+    }
 }
