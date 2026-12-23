@@ -92,7 +92,7 @@ impl Other {
     fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32), center: [f32; 2]) {
         let part = self.acc / self.game.tick_ms() as f32;
         let zoom = zoom(self.game.games().first().copied().unwrap_or_default(), size);
-        self.land.look(&self.game, center, zoom, std::mem::take(&mut self.dt), part, size);
+        self.land.look(&self.game, &[(center, zoom)], std::mem::take(&mut self.dt), part, size);
         self.land.render(gpu, target, size, &self.game);
     }
 }
@@ -333,7 +333,7 @@ fn load(gpu: &Gpu, format: TextureFormat, size: (u32, u32), game: Match, ground:
         Ok(())
     };
     let Some(s4) = game.s4() else {
-        let land = open_land(gpu, format, &game)?;
+        let land = open_land(gpu, format, &game, 1)?;
         let places = choose(land.sights(&game))?;
         let mut other = Other { game, crew: Crew::default(), land, acc: 0.0, dt: 0.0 };
         tour(&places, &mut |center| {

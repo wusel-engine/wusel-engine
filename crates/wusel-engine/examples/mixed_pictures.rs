@@ -56,6 +56,8 @@ fn make(map: &str, seats: &str, minutes: u32, to: &Path) -> Result<()> {
     let data = MapData::open(game, path).map_err(anyhow::Error::msg)?;
     let games = vec![GameId::S2, GameId::S3, GameId::S4];
     let mut setup = Setup::for_map(&data, map, "pictures", games).map_err(anyhow::Error::msg)?;
+    // (one of the seats may be the Dark Tribe, s4:3)
+    setup.options.push(("dark_tribe".to_string(), 1));
     let mut seats = seats.into_iter();
     for (n, place) in (1..).zip(&mut setup.places) {
         place.team = n;

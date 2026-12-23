@@ -125,7 +125,7 @@ impl Skin for Toybox {
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
         // bars over a land that is worked on: the usual ones, in this look
-        if &*page.kind == "land" {
+        if matches!(&*page.kind, "land" | "choosing") {
             return None;
         }
         Some(pages::arrange(self, page, room))

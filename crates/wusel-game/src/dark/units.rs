@@ -18,6 +18,14 @@ const SEARCH_RADIUS: usize = 34;
 const SEARCH_CELLS: usize = 64;
 /// Idle dark gardeners / workers look for work again after this many ticks.
 const RETRY: u32 = 100;
+/// A farmer who cannot get to a door waits this many ticks longer than the
+/// way takes; from this many cells away he then goes on all the same.
+const PATIENCE: u32 = 140;
+const CROWD: i32 = 9;
+/// How often a way may fail before somebody gives up; of a tribe somebody
+/// plays, whose people stand everywhere, more often.
+const FAILS: u8 = 5;
+const FAILS_PLAYED: u8 = 60;
 /// Slaves per farm before a slave picks another one.
 const SLAVES_PER_FARM: usize = 3;
 
@@ -178,7 +186,10 @@ impl Game {
     /// His next work: he looks around him, some cells further with every try, and takes what is
     /// near to him and above all to the place he was sent to.
     fn gardener_target(&self, id: Id) -> Option<Pos> {
-        let pos = self.entities.get(id)?.pos;
+        let (pos, owner) = self.entities.get(id).map(|e| (e.pos, e.owner))?;
+        if self.dark_playable(owner) {
+            return self.dark_garden(owner, pos);
+        }
         let goal = self.dark.workers.get(&id).map(|w| w.goal).filter(|&g| g != Pos::default()).unwrap_or(pos);
         let sector = self.tiling().sector(&self.world, pos);
         let far = |a: Pos, b: Pos| {
@@ -229,9 +240,10 @@ impl Game {
     fn update_gardener(&mut self, id: Id) {
         let tick = self.tick;
         let r = self.dark.workers[&id].clone();
-        let Some((tribe, pos)) = self.entities.get(id).map(|e| (e.tribe, e.pos)) else {
+        let Some((owner, tribe, pos)) = self.entities.get(id).map(|e| (e.owner, e.tribe, e.pos)) else {
             return;
         };
+        let playable = self.dark_playable(owner);
         match r.task {
             Task::Search => {
                 if !self.gardener_search_start(id) {
@@ -253,7 +265,7 @@ impl Game {
                 ) {
                     Some(false) => {}
                     Some(true) => {
-                        let herb = self.herb_place(pos);
+                        let herb = if playable { None } else { self.herb_place(pos) };
                         self.face(id, herb.unwrap_or(r.target));
                         let dir = self.entities.settler(id).map_or(0, |s| s.dir);
                         let n = self.node_ticks(tribe, "DG_SEED", dir, 26);
@@ -272,10 +284,14 @@ impl Game {
                     return;
                 }
                 self.release_cell(r.target);
-                if let Some(c) = self.herb_place(pos) {
-                    self.plant_herb(c);
+                if playable {
+                    self.dark_garden_done(owner, r.target);
+                } else {
+                    if let Some(c) = self.herb_place(pos) {
+                        self.plant_herb(c);
+                    }
+                    self.darken(pos, false);
                 }
-                self.darken(pos, false);
                 let w = self.dark.workers.get_mut(&id).unwrap();
                 w.task = Task::Search;
                 w.reserved = false;
@@ -393,18 +409,16 @@ impl Game {
                     self.dark_give_up(id, 1);
                     return;
                 };
-                match self.dark_walk(
-                    id,
-                    door,
-                    wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH,
-                    "MF_WALK",
-                ) {
+                let flags = wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH;
+                let there = self.dark_in_crowd(id, door, &r);
+                match if there { Some(true) } else { self.dark_walk(id, door, flags, "MF_WALK") } {
                     Some(false) => {}
                     Some(true) => self.farmer_enter(id, farm),
                     None => {
+                        let most = self.dark_fails(id);
                         let w = self.dark.workers.get_mut(&id).unwrap();
                         w.fails += 1;
-                        if w.fails > 5 {
+                        if w.fails > most {
                             // cannot reach the farm: give it up
                             if let Some(b) = self.entities.building_mut(farm) {
                                 b.worker = 0;
@@ -436,10 +450,12 @@ impl Game {
             self.dark_give_up(id, RETRY);
             return;
         };
-        match self.dark_walk(id, door, wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH, "MF_WALK_MANA") {
+        let flags = wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH;
+        let there = self.dark_in_crowd(id, door, r);
+        match if there { Some(true) } else { self.dark_walk(id, door, flags, "MF_WALK_MANA") } {
             Some(false) => {}
             Some(true) => {
-                let mana = self.mana_per_sphere(owner);
+                let mana = if self.dark_playable(owner) { r.mana } else { self.mana_per_sphere(owner) };
                 if let Some(p) = self.player_mut(owner) {
                     p.mana += mana;
                     p.mana_total += mana;
@@ -456,15 +472,35 @@ impl Game {
                 self.kill(id);
             }
             None => {
+                let most = self.dark_fails(id);
                 let w = self.dark.workers.get_mut(&id).unwrap();
                 w.fails += 1;
-                if w.fails > 5 {
+                if w.fails > most {
                     self.dark_give_up(id, RETRY);
                 } else {
                     self.sched.register(id, 31);
                 }
             }
         }
+    }
+
+    /// Until when a worker of a tribe somebody plays tries to get to a place
+    /// this many cells away.
+    pub(super) fn dark_patience(&self, owner: u8, way: i32) -> Option<u32> {
+        self.dark_playable(owner).then(|| self.tick + PATIENCE + way.max(0) as u32 * 10)
+    }
+
+    /// A worker of a tribe somebody plays stands in a crowd near the place he
+    /// wants to, and there is no way or he has waited long enough: near is
+    /// good enough then.
+    fn dark_in_crowd(&self, id: Id, to: Pos, r: &Worker) -> bool {
+        (self.tick > r.until || r.fails > 1)
+            && self.entities.get(id).is_some_and(|e| self.dark_playable(e.owner) && e.pos.dist(to) <= CROWD)
+    }
+
+    fn dark_fails(&self, id: Id) -> u8 {
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        if self.dark_playable(owner) { FAILS_PLAYED } else { FAILS }
     }
 
     fn farmer_home(&mut self, id: Id) {
@@ -475,9 +511,12 @@ impl Game {
                 self.release_cell(t);
             }
         }
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        let until = self.dark_patience(owner, 28);
         if let Some(w) = self.dark.workers.get_mut(&id) {
             w.task = Task::GoHome;
             w.fails = 0;
+            w.until = until.unwrap_or(w.until);
         }
         self.sched.register(id, 1);
     }
@@ -510,7 +549,8 @@ impl Game {
                     self.sched.register(id, 1);
                     return;
                 }
-                match self.dark_walk(id, r.target, wflag::CLOSE_ENOUGH, "SS_WALK") {
+                let there = self.dark_in_crowd(id, r.target, &r);
+                match if there { Some(true) } else { self.dark_walk(id, r.target, wflag::CLOSE_ENOUGH, "SS_WALK") } {
                     Some(false) => {}
                     Some(true) => {
                         let at = self.entities.get(r.building).map_or(r.target, |e| e.pos);
@@ -523,7 +563,13 @@ impl Game {
                         w.until = tick + n;
                         self.sched.register(id, n);
                     }
-                    None => self.slave_next_spot(id),
+                    None => {
+                        self.slave_next_spot(id);
+                        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                        if self.dark_playable(owner) {
+                            self.sched.register(id, 31);
+                        }
+                    }
                 }
             }
             Task::Inside => {} // carried by a manakopter
@@ -533,6 +579,16 @@ impl Game {
                     return;
                 }
                 if !farm_ok {
+                    self.dark.workers.get_mut(&id).unwrap().task = Task::Search;
+                    self.sched.register(id, 1);
+                    return;
+                }
+                let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                if self.dark_playable(owner) && !self.dark_slave_stays(r.building) {
+                    if self.dark_sacrifice(id, r.building) {
+                        return;
+                    }
+                    // something new to do?
                     self.dark.workers.get_mut(&id).unwrap().task = Task::Search;
                     self.sched.register(id, 1);
                     return;
@@ -550,6 +606,9 @@ impl Game {
     /// else the nearest temple (`JOB_SLAVEDSETTLER_COME_TO_TEMPLE`).
     fn slave_choose_farm(&self, id: Id) -> Option<Id> {
         let (owner, pos) = self.entities.get(id).map(|e| (e.owner, e.pos))?;
+        if self.dark_playable(owner) {
+            return self.dark_slave_place(id);
+        }
         let dist = |b: Id| self.entities.get(b).map_or(i32::MAX, |e| e.pos.dist(pos));
         let farms = self.dark_buildings_of(owner, &[bt::MUSHROOM_FARM]);
         let load = |f: Id| {
@@ -577,6 +636,19 @@ impl Game {
             self.sched.register(id, 1);
             return;
         };
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        if self.dark_playable(owner) {
+            let to = self.dark_slave_spot(id, farm, at);
+            let way = self.entities.get(id).map_or(0, |e| e.pos.dist(at));
+            let until = self.dark_patience(owner, way).unwrap_or(0);
+            let w = self.dark.workers.get_mut(&id).unwrap();
+            w.until = until;
+            let wait = if to.is_some() { 1 } else { RETRY };
+            w.task = if to.is_some() { Task::GoFarm } else { Task::Search };
+            w.target = to.unwrap_or(at);
+            self.sched.register(id, wait);
+            return;
+        }
         let sp = Spiral::get();
         let (a, b) = (sp.first(3), sp.last(4));
         let n = (b - a + 1) as u32;

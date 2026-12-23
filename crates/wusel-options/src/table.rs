@@ -165,6 +165,8 @@ pub const OPTIONS: &[Opt] = &[
     rule("big_selection", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("make_way", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     rule("sturdy_computers", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
+    // (a tribe more to choose: nothing changes for whoever does not)
+    rule("dark_tribe", C::Gameplay, &[S4], Kind::Switch, [0, 0, 1]),
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
@@ -389,6 +391,33 @@ pub const OPTIONS: &[Opt] = &[
         ]),
         [0, 0, 0],
     ),
+    // where people begin: on the page of a match these are lines like the others, but the first of
+    // them decides whether there is anything to choose
+    rule(
+        "start_kind",
+        C::Multiplayer,
+        ALL,
+        Kind::Choice(&[("map", "opt-start-kind-map"), ("free", "opt-start-kind-free"), ("areas", "opt-start-kind-areas")]),
+        [0, 0, 0],
+    ),
+    rule("start_choose", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
+    rule(
+        "start_time",
+        C::Multiplayer,
+        ALL,
+        Kind::Choice(&[
+            ("none", "opt-start-time-none"),
+            ("30", "opt-start-time-30"),
+            ("60", "opt-start-time-60"),
+            ("90", "opt-start-time-90"),
+            ("120", "opt-start-time-120"),
+            ("180", "opt-start-time-180"),
+            ("300", "opt-start-time-300"),
+        ]),
+        [0, 0, 4],
+    ),
+    rule("start_apart", C::Multiplayer, ALL, amount(Unit::Fields, 0, (0, 200), 5), [0, 0, 20]),
+    rule("start_secret", C::Multiplayer, ALL, Kind::Switch, [0, 0, 0]),
     local("split_screen", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule("shared_tribes", C::Multiplayer, ALL, Kind::Switch, [0, 0, 1]),
     rule("coop_campaign", C::Multiplayer, &[S4], Kind::Switch, [0, 0, 1]),

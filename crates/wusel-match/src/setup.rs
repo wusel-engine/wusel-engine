@@ -40,13 +40,18 @@ pub struct Tribe {
     pub number: u8,
 }
 
+/// The Dark Tribe of Settlers IV. The original has it as the enemy of its
+/// campaigns only; the option `dark_tribe` makes it a tribe to choose
+/// ([`Setup::offered`]). Chance never draws it.
+pub const DARK_TRIBE: Tribe = Tribe { game: GameId::S4, number: 3 };
+
 impl GameId {
     /// The numbers of the tribes people can choose.
     pub fn tribes(self) -> &'static [u8] {
         match self {
             GameId::S1 => &[0],
             GameId::S2 | GameId::S3 => &[0, 1, 2, 3],
-            // 3 is the Dark Tribe
+            // 3 is the Dark Tribe ([`DARK_TRIBE`])
             GameId::S4 => &[0, 1, 2, 4],
             GameId::Wl => &[0, 1, 2, 3, 4],
         }
@@ -501,6 +506,18 @@ impl Setup {
         }
     }
 
+    /// The options say how people begin. Places that were chosen under other rules are gone.
+    pub fn starts_as_optioned(&mut self) {
+        let before = self.starts.kind;
+        crate::options::apply_starts(&self.options, &mut self.starts);
+        if self.campaign {
+            self.starts.kind = crate::starts::Kind::Map;
+        }
+        if self.starts.kind != before {
+            self.places.iter_mut().for_each(|p| p.at = None);
+        }
+    }
+
     /// Another map: people keep their places as far as there are any, with
     /// tribe, team and colour. Computer players who cannot play it, or whose
     /// tribe was left to chance and who play another game, make room for one
@@ -544,7 +561,7 @@ impl Setup {
             }
             self.places.push(p);
         }
-        self.check_guises();
+        self.check_tribes();
         let n = self.places.len() as u8;
         for p in &mut self.people {
             p.ready = false;
@@ -629,9 +646,10 @@ impl Setup {
             !p.closed && p.computer.is_some() && (playable || !p.fixed)
         };
         let at = self.places.iter().position(can_go)?;
+        let offered = self.offered();
         let p = &mut self.places[at];
         p.computer = None;
-        p.tribe = p.tribe.filter(|t| t.game.tribes().contains(&t.number));
+        p.tribe = p.tribe.filter(|t| p.fixed || offered.contains(t));
         self.check_guises();
         Some(at as u8 + 1)
     }
@@ -666,7 +684,6 @@ impl Setup {
             return false;
         }
         let before = self.clone();
-        let playable = self.playable();
         match wish {
             Wish::Join { local, name: n, device } => {
                 if (local as usize) < MAX_LOCAL && self.person(machine, local).is_none() {
@@ -698,17 +715,19 @@ impl Setup {
                 }
             }
             Wish::Tribe { local, tribe } => {
+                let offered = self.offered();
                 if let Some(p) = self.own_place(machine, local)
                     && !p.fixed
-                    && tribe.is_none_or(|t| t.game.tribes().contains(&t.number) && playable.contains(&t.game))
+                    && tribe.is_none_or(|t| offered.contains(&t))
                 {
                     (p.tribe, p.guise) = (tribe, None);
                 }
             }
             Wish::Guise { local, tribe, guise } => {
+                let all = self.offered();
                 let offered = |p: &Place| match p.fixed {
                     true => tribe == p.tribe,
-                    false => tribe.is_none_or(|t| t.game.tribes().contains(&t.number) && playable.contains(&t.game)),
+                    false => tribe.is_none_or(|t| all.contains(&t)),
                 };
                 if let Some(p) = self.own_place(machine, local).filter(|p| offered(p)) {
                     (p.tribe, p.guise) = (tribe, guise);
@@ -856,12 +875,38 @@ impl Setup {
         if self.campaign { &all[..1] } else { all }
     }
 
+    /// The tribes to choose from where the map leaves it open, those of its
+    /// game first.
+    pub fn offered(&self) -> Vec<Tribe> {
+        let mut all = ai::tribes_of(self.playable());
+        if self.map.game == GameId::S4 && !self.campaign && wusel_options::value_in(&self.options, "dark_tribe") != 0 {
+            let of_map = all.iter().filter(|t| t.game == GameId::S4).count();
+            all.insert(of_map, DARK_TRIBE);
+        }
+        all
+    }
+
+    /// Host: the options of the match. Whoever has a tribe that they do not
+    /// offer any more gets one by chance.
+    pub fn set_options(&mut self, options: Vec<(String, i32)>) {
+        self.options = options;
+        self.check_tribes();
+    }
+
+    fn check_tribes(&mut self) {
+        let offered = self.offered();
+        for p in self.places.iter_mut().filter(|p| !p.fixed) {
+            p.tribe = p.tribe.filter(|t| offered.contains(t));
+        }
+        self.check_guises();
+    }
+
     /// Like [`Setup::tribes`], if another computer player may take the place over
     /// ([`Setup::give_tribe`]).
     pub fn all_tribes(&self, player: u8) -> Vec<Tribe> {
         match self.place(player) {
             Some(p) if p.computer.is_some() && !p.fixed => {
-                let mut all = ai::tribes_of(self.playable());
+                let mut all = self.offered();
                 all.retain(|t| !ai::for_tribe(*t).is_empty());
                 all
             }
@@ -884,7 +929,6 @@ impl Setup {
     /// The tribes to choose from for a place, those of the map's game first: a
     /// computer player offers those it can play.
     pub fn tribes(&self, player: u8) -> Vec<Tribe> {
-        let playable = self.playable();
         let Some(place) = self.place(player) else { return Vec::new() };
         if let Some(t) = place.tribe.filter(|_| place.fixed) {
             return vec![t];
@@ -892,9 +936,9 @@ impl Setup {
         match place.computer.as_ref().and_then(ai::find) {
             Some(ai) => {
                 let plays = |t: &Tribe| ai.about().plays(*t);
-                ai::tribes_of(playable).into_iter().filter(plays).collect()
+                self.offered().into_iter().filter(plays).collect()
             }
-            None => ai::tribes_of(playable),
+            None => self.offered(),
         }
     }
 
@@ -980,6 +1024,9 @@ impl Setup {
             if choices.iter().any(|t| t.game == self.map.game) {
                 choices.retain(|t| t.game == self.map.game);
             }
+            if choices.iter().any(|t| *t != DARK_TRIBE) {
+                choices.retain(|t| *t != DARK_TRIBE);
+            }
             let p = &mut self.places[n as usize - 1];
             if let Some(guise) = p.guise
                 && choices.iter().any(|t| t.can_look_like(guise))
@@ -1025,6 +1072,7 @@ impl Setup {
     /// chance in it (Settlers IV always begins the same way).
     pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
         let mut s = self.clone();
+        s.check_tribes();
         for i in 0..s.places.len() {
             // people without a tribe play the first one
             if s.places[i].computer.is_none() && s.places[i].tribe.is_none() {
@@ -1478,6 +1526,38 @@ mod tests {
         assert_eq!(s.players(), [1]);
         s.set_closed(1, true);
         assert_eq!(s.problems(), [Problem::Empty]);
+    }
+
+    /// The host's option decides whether anybody can choose the Dark Tribe.
+    #[test]
+    fn the_dark_tribe_is_an_option() {
+        let on = |v| vec![("dark_tribe".to_string(), v)];
+        let mut s = setup(3);
+        join(&mut s, 0, 0);
+        assert!(s.set_computer(2, Some(Computer::new(ai::S4_OWN, 2))) && s.set_computer(3, Some(Computer::new(ai::S4_OWN, 2))));
+        let choose = |s: &mut Setup| s.apply(0, Wish::Tribe { local: 0, tribe: Some(DARK_TRIBE) });
+        assert!(!choose(&mut s) && !s.give_tribe(2, Some(DARK_TRIBE)));
+        s.set_options(on(1));
+        assert!(s.tribes(1).contains(&DARK_TRIBE) && s.all_tribes(2).contains(&DARK_TRIBE));
+        assert!(choose(&mut s) && s.give_tribe(2, Some(DARK_TRIBE)));
+        // only whoever wants it gets it
+        for seed in 0..40 {
+            let mut drawn = s.clone();
+            drawn.draw_tribes(&s.tribes(1), seed);
+            assert_eq!([0, 1].map(|p: usize| drawn.places[p].tribe), [Some(DARK_TRIBE); 2]);
+            assert!(drawn.places[2].tribe.is_some_and(|t| t != DARK_TRIBE));
+        }
+        // another map of the game keeps it, another game or the option turned off does not
+        s.set_map(s.map.clone(), vec![None; 3]);
+        assert_eq!(s.places[0].tribe, Some(DARK_TRIBE));
+        let mut other = s.clone();
+        other.set_map(Map { game: GameId::S2, ..s.map.clone() }, vec![None; 3]);
+        assert!(!other.offered().contains(&DARK_TRIBE) && other.places[0].tribe.is_none());
+        s.set_options(on(0));
+        assert_eq!([0, 1].map(|p: usize| s.places[p].tribe), [None; 2]);
+        // a map with a Dark Tribe of its own has it either way
+        s.set_map(s.map.clone(), vec![None, Some(DARK_TRIBE)]);
+        assert_eq!((s.places[1].tribe, s.tribes(2)), (Some(DARK_TRIBE), vec![DARK_TRIBE]));
     }
 
     /// Somebody else plays another game at the same screen.

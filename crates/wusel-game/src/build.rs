@@ -79,11 +79,19 @@ impl Game {
     /// Whether `btype` can be built at `at` for `player`.
     pub fn check_build(&self, player: u8, btype: u16, at: Pos) -> Option<BuildCheck> {
         let tribe = self.tribe_of(player);
-        if tribe == crate::military::DARK_TRIBE {
+        let dark = self.dark_playable(player);
+        if tribe == crate::military::DARK_TRIBE && !dark {
             return self.check_build_dark(player, btype, at);
         }
+        if dark && crate::dark::set::house(btype).is_none() {
+            return None;
+        }
+        // (dark land is no obstacle to those who live on it)
+        let taken = if dark { flag::PLACEMENT & !flag::DARK } else { flag::PLACEMENT };
         let info = self.building_info(tribe, btype)?;
         let w = &self.world;
+        // (nor are trees, which their buildings swallow)
+        let free = |i: usize| w.flags[i] & taken == 0 || dark && self.dark_swallows(i);
         if w.near_edge(at, 16) {
             return None;
         }
@@ -92,7 +100,7 @@ impl Game {
             return None;
         }
         let hot = w.idx(at);
-        if w.flags[hot] & flag::PLACEMENT != 0 || w.owner[hot] != player {
+        if !free(hot) || w.owner[hot] != player {
             return None;
         }
         let water_building = !info.water.is_empty();
@@ -102,7 +110,7 @@ impl Game {
                 return None;
             }
             let i = w.idx(c);
-            if w.flags[i] & flag::PLACEMENT != 0 || w.owner[i] != player {
+            if !free(i) || w.owner[i] != player {
                 return None;
             }
             let g = w.ground[i];
@@ -121,7 +129,8 @@ impl Game {
                 if g >> 4 == 3
                     && DIRS.iter().any(|&(dx, dy)| {
                         let q = c.offset(dx, dy);
-                        w.flag(q, flag::PLACEMENT)
+                        w.inside(q)
+                            && !free(w.idx(q))
                             && !(water_building
                                 && w.inside(q)
                                 && ground::is_water(w.ground[w.idx(q)]))
@@ -129,7 +138,7 @@ impl Game {
                 {
                     return None;
                 }
-                if !builds_on(tribe, g) {
+                if !(if dark { self.dark_ground(btype, i) } else { builds_on(tribe, g) }) {
                     return None;
                 }
             }
@@ -147,6 +156,7 @@ impl Game {
     /// The levelling simulation in a 31×31 window.
     fn levelling(&self, player: u8, info: &BuildingInfo, at: Pos) -> Option<BuildCheck> {
         let w = &self.world;
+        let dark = self.dark_playable(player);
         const N: i32 = 31;
         let dig = cells(info, &info.dig, at);
         if dig.is_empty() {
@@ -189,7 +199,10 @@ impl Game {
                             st[(nj * N + ni) as usize] = FIXED;
                         }
                     }
-                } else if w.flags[c] & 0x49 != 0 || w.owner[c] != player || w.ground[c] >> 4 == 3 {
+                } else if w.flags[c] & 0x49 != 0 && !(dark && self.dark_swallows(c))
+                    || w.owner[c] != player
+                    || w.ground[c] >> 4 == 3
+                {
                     st[k] = FIXED;
                 }
             }
@@ -260,9 +273,12 @@ impl Game {
         })
     }
 
-    fn new_building(&mut self, player: u8, btype: u16, at: Pos, site: Option<Site>) -> Option<Id> {
+    pub(crate) fn new_building(&mut self, player: u8, btype: u16, at: Pos, site: Option<Site>) -> Option<Id> {
         let tribe = self.tribe_of(player);
         let info = self.building_info(tribe, btype)?;
+        // (the farms people play with have their mushrooms all around them)
+        let around = btype == crate::dark::set::FARM && self.dark_playable(player);
+        let work_center = if around { (0, 0) } else { info.working_pos };
         let b = Building {
             btype,
             site,
@@ -272,7 +288,7 @@ impl Game {
             worker_inside: false,
             role: RoleState::NeedWorker,
             piles: Vec::new(),
-            work_center: (info.working_pos.0 as i32, info.working_pos.1 as i32),
+            work_center: (work_center.0 as i32, work_center.1 as i32),
             search: [(0, 0); 2],
             warned: false,
             to_release: 0,
@@ -290,7 +306,7 @@ impl Game {
     }
 
     /// Footprint flags for a site or building.
-    fn mark_footprint(&mut self, info: &BuildingInfo, at: Pos, id: Id) {
+    pub(crate) fn mark_footprint(&mut self, info: &BuildingInfo, at: Pos, id: Id) {
         for c in cells(info, &info.footprint, at) {
             let i = self.world.idx(c);
             self.world.flags[i] |= flag::BUILDING;
@@ -328,6 +344,9 @@ impl Game {
         if !self.world.inside(at) || [&info.footprint, &info.block, &info.repelling].into_iter().any(|l| cells(&info, l, at).iter().any(|c| !there(*c))) {
             return None;
         }
+        if self.dark_playable(player) {
+            self.dark_swallow(&info, at);
+        }
         let id = self.new_building(player, btype, at, None)?;
         self.mark_footprint(&info, at, id);
         let mut changed = self.set_blocking(&info, at);
@@ -342,6 +361,9 @@ impl Game {
     /// Player places a construction site.
     pub fn place_site(&mut self, player: u8, btype: u16, at: Pos) -> Option<Id> {
         let tribe = self.tribe_of(player);
+        if self.dark_playable(player) {
+            return self.place_dark_site(player, btype, at);
+        }
         if tribe == crate::military::DARK_TRIBE {
             // Dark Tribe buildings are placed finished
             return self.place_dark_building(player, btype, at);
@@ -493,12 +515,17 @@ impl Game {
                         t.update(&self.world, &changed);
                     }
                     self.site_mut(id).stage = 5;
+                    if self.dark_playable(owner) {
+                        self.dark_call_slaves(id);
+                    }
                 }
             }
             5 => {
                 self.order_material(id);
                 if site.work_done >= site.work_total {
                     self.complete_site(id);
+                } else if self.dark_playable(owner) {
+                    self.dark_rise(id, SITE_TICKS);
                 } else {
                     self.call_builder(id, &info);
                 }
@@ -1030,6 +1057,9 @@ impl Game {
         }
         if b.worker != 0 {
             self.release_worker(id, b.worker, at.offset(info.door.0, info.door.1));
+        }
+        if by_player && self.dark_playable(owner) {
+            self.dark_refund(owner, b.btype);
         }
         for r in &mut self.requests {
             r.retain(|&x| x != id);

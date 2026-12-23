@@ -6,7 +6,10 @@
 //! A new option of the rules needs a line in both directions here; the tests
 //! below try every value of every option in the table.
 
-use crate::{GameId, Match};
+use crate::{
+    GameId, Match,
+    starts::{self, Starts},
+};
 use wusel_game::game::Tweaks;
 use wusel_options::{Game, find, value_in};
 use wusel_s2::settings::{
@@ -28,6 +31,32 @@ impl From<GameId> for Game {
             GameId::Wl => Game::Widelands,
         }
     }
+}
+
+const START_KINDS: [starts::Kind; 3] = [starts::Kind::Map, starts::Kind::Free, starts::Kind::Areas];
+const START_TIMES: [u16; 7] = [0, 30, 60, 90, 120, 180, 300];
+
+/// Where people begin, with these options. The areas themselves are not an option.
+pub fn apply_starts(values: &[(String, i32)], to: &mut Starts) {
+    let v = |key: &str| usize::try_from(value_in(values, key)).unwrap_or(0);
+    to.kind = START_KINDS[v("start_kind").min(START_KINDS.len() - 1)];
+    to.choose = v("start_choose") != 0;
+    to.time = START_TIMES[v("start_time").min(START_TIMES.len() - 1)];
+    to.apart = v("start_apart") as u16;
+    to.secret = v("start_secret") != 0;
+}
+
+pub fn of_starts(s: &Starts) -> Values {
+    let time = START_TIMES.iter().rposition(|t| *t <= s.time).unwrap_or(0);
+    let kind = START_KINDS.iter().position(|k| *k == s.kind).unwrap_or(0);
+    let all = [
+        ("start_kind", kind as i32),
+        ("start_choose", s.choose.into()),
+        ("start_time", time as i32),
+        ("start_apart", s.apart.into()),
+        ("start_secret", s.secret.into()),
+    ];
+    all.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
 }
 
 /// The options a running match was begun with, whatever the preset says today.
@@ -323,7 +352,8 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key"];
+        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "dark_tribe"];
+        let elsewhere = |key: &str| elsewhere.contains(&key) || key.starts_with("start_");
         type Turn = fn(&[(String, i32)]) -> Values;
         let games: [(Game, Turn); 3] =
             [(Game::S2, |v| of_s2(&s2(v))), (Game::S3, |v| of_s3(&s3(v))), (Game::S4, |v| of_s4(&s4(v)))];
@@ -333,7 +363,7 @@ mod tests {
             let known: BTreeSet<_> = expected.iter().map(|(k, _)| k.clone()).collect();
             let table: Vec<_> = OPTIONS
                 .iter()
-                .filter(|o| o.scope == Scope::Rule && o.fits(&[game]) && !elsewhere.contains(&o.key))
+                .filter(|o| o.scope == Scope::Rule && o.fits(&[game]) && !elsewhere(o.key))
                 .collect();
             assert_eq!(known, table.iter().map(|o| o.key.to_owned()).collect(), "{game:?}");
             for o in table {
@@ -345,6 +375,28 @@ mod tests {
                     v = o.step(v, 1);
                 }
                 expected[at].1 = 0;
+            }
+        }
+    }
+
+    #[test]
+    fn starts_there_and_back() {
+        let turn = |v: &[(String, i32)]| {
+            let mut s = Starts::default();
+            apply_starts(v, &mut s);
+            of_starts(&s)
+        };
+        let none = turn(&[]);
+        assert!(none.iter().all(|(_, v)| *v == 0) && Starts::default().kind == starts::Kind::Map);
+        let table: Vec<_> = OPTIONS.iter().filter(|o| o.key.starts_with("start_")).collect();
+        assert_eq!(none.iter().map(|v| v.0.as_str()).collect::<Vec<_>>(), table.iter().map(|o| o.key).collect::<Vec<_>>());
+        for (at, o) in table.iter().enumerate() {
+            let mut v = o.step(0, 1);
+            while v != 0 {
+                let mut expected = none.clone();
+                expected[at].1 = v;
+                assert_eq!(turn(&[(o.key.into(), v)]), expected);
+                v = o.step(v, 1);
             }
         }
     }

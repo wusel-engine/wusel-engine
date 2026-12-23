@@ -167,63 +167,6 @@ fn no_canals_along_the_coast() {
 }
 
 /// The same sheet and another seed is another map; without the sheet the map is as it always was.
-/// Points of the sea that are lost if all land grows by some steps and shrinks again.
-fn narrow_waters(map: &Map) -> usize {
-    let grid = map.doc.grid();
-    let is_sea: Vec<bool> = (0..grid.len()).map(|i| map.doc.is_water(i)).collect();
-    let far = |inside: &dyn Fn(usize) -> bool| {
-        let mut out: Vec<u32> = (0..grid.len()).map(|i| if inside(i) { u32::MAX } else { 0 }).collect();
-        let mut list: Vec<usize> = (0..grid.len()).filter(|&i| out[i] == 0).collect();
-        let mut at = 0;
-        while let Some(&i) = list.get(at) {
-            at += 1;
-            for j in grid.neighbours(i) {
-                if out[j] == u32::MAX {
-                    out[j] = out[i] + 1;
-                    list.push(j);
-                }
-            }
-        }
-        out
-    };
-    let from_land = far(&|i| is_sea[i]);
-    let from_wide = far(&|i| from_land[i] <= 8);
-    (0..grid.len()).filter(|&i| is_sea[i] && from_wide[i] > 8).count()
-}
-
-/// Making homes equal moves coasts. It must not build banks along them, with canals behind.
-#[test]
-fn no_canals_along_the_coast() {
-    let arm = |seed: &str, balance: &str| {
-        let mut r = Recipe::new(Game::S4, seed);
-        for (id, value) in [("players", "4"), ("size", "512"), ("rivers", "0"), ("lakes", "0"), ("balance", balance)] {
-            r.set_text(id, value).unwrap();
-        }
-        let mut sketch = Sketch::for_recipe(&r);
-        let mut pen = Pen { sketch: &mut sketch, game: Game::S4 };
-        // two arms of land, one much smaller than the other
-        pen.line(Paint::Land, 16, &[(25, 20), (50, 16), (74, 22), (82, 40), (80, 62), (70, 80)]);
-        pen.line(Paint::Land, 16, &[(20, 30), (45, 28), (70, 34), (72, 60)]);
-        pen.line(Paint::Land, 16, &[(18, 42), (60, 40), (62, 52)]);
-        pen.line(Paint::Land, 16, &[(20, 55), (24, 72), (40, 80), (36, 62), (30, 52)]);
-        pen.line(Paint::Mountain, 11, &[(36, 24), (52, 27), (64, 38)]);
-        for (n, (x, y)) in [(25, 28), (76, 42), (29, 70)].into_iter().enumerate() {
-            pen.start(n, x, y);
-        }
-        r.sketch = Some(sketch);
-        make(&r, seed)
-    };
-    std::thread::scope(|s| {
-        for seed in ["wild river 69", "calm barley 917", "long brook 957", "rainy brook 131"] {
-            s.spawn(move || {
-                let (before, after) = (narrow_waters(&arm(seed, "off")), narrow_waters(&arm(seed, "repair")));
-                println!("{seed}: {before} {after}");
-                assert!(after <= before * 2, "{seed}: {before} points of narrow water, then {after}");
-            });
-        }
-    });
-}
-
 #[test]
 fn seeds_and_sheets_matter() {
     let a = recipe(Game::S2, "bay", "oak", Close::Roughly);
