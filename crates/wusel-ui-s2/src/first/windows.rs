@@ -14,11 +14,12 @@ use crate::{
     look::{Font, Pic},
     paint::ink,
     window::{Ctx, Leaf, Window, game},
-    windows::{extras::whole_order, post::words_of},
+    windows::{extras::whole_order, post::words_of, system::ROWS},
     words::Word,
 };
 use std::sync::Arc;
 use wusel_formats_s1::content::icon;
+use wusel_formats_s2::content::io::ButtonColor;
 use wusel_formats_s2::Image;
 
 /// Patterns behind the windows, by the number of their icon.
@@ -204,6 +205,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         },
         Window::Demolish(at) => demolish(&mut s, at),
         Window::Map => return map(s, state),
+        Window::Letters if cx.is_small() => return board(cx, state),
         Window::MainMenu => settings_menu(&mut s),
         Window::Tools => tools(&mut s),
         Window::Transport => order_of_goods(&mut s, state, own().transport, false),
@@ -1532,6 +1534,30 @@ fn end(s: &mut Sheet) -> usize {
     s.area(rect(72, 35, 56, 16), Act::Close);
     s.press(0, 128, sign::SAVE, Act::Open(Window::Save));
     pattern::WAVES
+}
+
+/// Letters that are large enough for fingers; the window is wider than all others. The first
+/// game has only capitals.
+fn board(cx: &Ctx, state: &State) -> Layout {
+    let mut s = Sheet::new(cx);
+    s.add(Item::new(rect(0, 0, 272, 20), Kind::Edit { text: state.text.clone() }));
+    let key = |s: &mut Sheet, at: Rect, color: ButtonColor, text: &str, act: Act| {
+        let show = Show::Text(text.to_string(), Font::Small);
+        s.add(Item::new(at, Kind::Button { face: Face::Raised(color), show, on: false }).act(act));
+    };
+    for (y, row) in ROWS.iter().enumerate() {
+        for (x, c) in row.chars().map(|c| c.to_ascii_uppercase()).enumerate() {
+            let at = rect(1 + 27 * x as i32, 23 + 24 * y as i32, 26, 23);
+            key(&mut s, at, ButtonColor::Grey, &c.to_string(), Act::Letter(c));
+        }
+    }
+    key(&mut s, rect(1, 120, 107, 23), ButtonColor::Grey, cx.own(Word::Space), Act::Letter(' '));
+    key(&mut s, rect(109, 120, 80, 23), ButtonColor::Grey, cx.own(Word::Erase), Act::Erase);
+    key(&mut s, rect(190, 120, 80, 23), ButtonColor::Grey, cx.own(Word::Done), Act::Done);
+    let mut l = s.done(pattern::WAVES);
+    l.size.0 += 272 - 128;
+    l.groups[0].at.w = 272;
+    l
 }
 
 /// Keys on the screen, for controllers.

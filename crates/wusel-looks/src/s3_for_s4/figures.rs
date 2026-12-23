@@ -35,6 +35,7 @@ fn job(name: &str) -> Option<Job> {
         "HUNTER" => Job::Hunter,
         "CHARCOALMAKER" => Job::Charburner,
         "AMMOMAKER" => Job::AmmunitionMaker,
+        "VEHICLEMAKER" => Job::VehicleMaker,
         "BEEKEEPER" | "AGAVEFARMER" | "SUNFLOWERFARMER" => Job::Grower,
         "SABOTEUR" => Job::Saboteur,
         "GARDENER" => Job::Gardener,

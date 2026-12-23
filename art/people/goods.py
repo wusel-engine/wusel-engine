@@ -115,19 +115,19 @@ def arrow(s, nock, fwd, length=11.0, shaft="shaft", feather="feather", point="me
         s.tube([nock + f * .3 + d * .5, nock + f * 1.6 + d * .8, nock + f * 2.8 + d * .3], [(.3, .7), (.25, .8), (.2, .3)], feather, 6, 2)
 
 
-def quiver(s, b, mat="quiver", band="strap", feather="feather", side=-1, n=5, at=(-5.6, 0, 0.0), tilt=26):
+def quiver(s, b, mat="quiver", band="strap", feather="feather", side=-1, n=4, at=(-5.0, 0, 0.2), tilt=30, size=.8):
     """On the back, its mouth over a shoulder."""
     p = b.middle + b.C @ V(at[0] - b.b["chest"][0] * .1, at[1], at[2])
-    R = b.C @ turn(0, 0, side * -tilt)
-    s.lathe(p, R, [(.1, -7.6), (1.7, -7.4), (2.0, 0), (2.35, 3.6), (1.8, 3.6), (1.5, 2.8)], mat, 14)
-    for z in (-5.5, 2.4):
-        s.lathe(p, R, [(1.9, z - .6), (2.4, z - .5), (2.5, z + .5), (2.0, z + .6)], band, 14, soft=False)
+    R, k = b.C @ turn(0, 0, side * -tilt), size
+    s.lathe(p, R, [(.1, -7.6 * k), (1.7 * k, -7.4 * k), (2.0 * k, 0), (2.35 * k, 3.6 * k), (1.8 * k, 3.6 * k), (1.5 * k, 2.8 * k)], mat, 14)
+    for z in (-5.5 * k, 2.4 * k):
+        s.lathe(p, R, [(1.9 * k, z - .5), (2.4 * k, z - .4), (2.5 * k, z + .4), (2.0 * k, z + .5)], band, 14, soft=False)
     for i in range(n):
         a = i * 2.4
-        q = p + R @ V(math.cos(a) * .95, math.sin(a) * .95, 3.0)
+        q = p + R @ V(math.cos(a) * .95 * k, math.sin(a) * .95 * k, 3.0 * k)
         d = R @ V(math.cos(a) * .08, math.sin(a) * .08, 1)
-        s.rod(q, q + d * 2.6, .35, "shaft", n=5)
-        s.tube([q + d * 1.7, q + d * 3.0, q + d * 4.4], [(.55, .5), (1.0, .55), (.5, .35)], feather, 7, 2)
+        s.rod(q, q + d * 2.6 * k, .35, "shaft", n=5)
+        s.tube([q + d * 1.7 * k, q + d * 3.0 * k, q + d * 4.4 * k], [(.55, .5), (1.0 * k, .55), (.5, .35)], feather, 7, 2)
 
 
 def tool(s, hand, along, length, wood="wood", r=.62, back=.35):

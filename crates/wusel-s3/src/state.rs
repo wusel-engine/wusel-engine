@@ -115,6 +115,9 @@ pub struct State {
     // what follows from the rest or is of no importance for the game
     #[serde(skip)]
     pub(crate) notices: Vec<Notice>,
+    /// Changes when towers begin or cease to hold land, for the match.
+    #[serde(skip)]
+    pub(crate) guard_changes: u32,
     #[serde(skip)]
     pub(crate) finder: PathFinder,
     /// The building on every tile, its number + 1.
@@ -185,6 +188,7 @@ impl State {
             fights: Vec::new(),
             history: History::default(),
             notices: Vec::new(),
+            guard_changes: 0,
             finder: PathFinder::default(),
             sites: vec![0; tiles],
         }
@@ -227,6 +231,10 @@ impl State {
     /// The land, if the state has its own.
     pub fn land(&self) -> Option<&S3Ground> {
         self.land.as_ref()
+    }
+
+    pub(crate) fn land_of_state(&mut self) -> Option<&mut S3Ground> {
+        self.land.as_mut()
     }
 
     /// Runs `f` with the rules on the state's own land. On a shared land

@@ -21,4 +21,7 @@ serde_json = "1"
 png = "0.17"
 wgpu = "30.0.1"
 wusel-gpu = { path = "../wusel-gpu" }
+wusel-skin-living = { path = "../wusel-skin-living" }
+wusel-skin-storybook = { path = "../wusel-skin-storybook" }
+wusel-skin-toybox = { path = "../wusel-skin-toybox" }
 wusel-ui = { path = "../wusel-ui" }

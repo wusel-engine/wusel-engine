@@ -156,7 +156,12 @@ impl Window {
             Self::Node(at) => node::first_state(cx, at, &mut s),
             // The newest letter.
             Self::Post => s.page = usize::MAX,
-            Self::Save => s.text = cx.game.saves().first().map_or(String::new(), |g| g.name.clone()),
+            Self::Save => {
+                s.text = cx.game.save_name();
+                if s.text.is_empty() {
+                    s.text = cx.game.saves().first().map_or(String::new(), |g| g.name.clone());
+                }
+            }
             // The first game shows the land and the buildings on it.
             Self::Map if cx.look.first.is_some() => s.flags = 1 << 1,
             Self::Map => s.flags = 7,

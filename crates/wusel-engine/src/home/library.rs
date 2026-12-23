@@ -172,6 +172,16 @@ impl Home {
         let other_list = !Arc::ptr_eq(&index, &shelf.index);
         let other_files = !Arc::ptr_eq(&installed, &shelf.installed);
         (shelf.index, shelf.installed) = (index, installed);
+        if other_files {
+            wusel_match::files::forget();
+            if gather::games() != w.games {
+                // a whole game is here (or gone), with its campaigns and all
+                self.games_changed();
+                return true;
+            }
+        }
+        let w = &mut self.menu.world;
+        let shelf = &mut self.shelf;
         if other_list || other_files {
             w.library = shelf.offers();
             // campaigns of the community stand behind those of the games
@@ -185,8 +195,6 @@ impl Home {
             }
         }
         if other_files {
-            wusel_match::files::forget();
-            w.games = gather::games();
             self.maps = wusel_catalog::MapList::start(maps_to_read());
         }
         true

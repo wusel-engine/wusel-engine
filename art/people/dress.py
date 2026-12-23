@@ -38,11 +38,13 @@ def hair(s, b, mat="hair", style="short", thick=1.1, ridge=.35, waves=11):
         line = lambda a: 44 - 70 * smooth(56, 88, abs(a)) + 5 * math.sin(a * .17)
     elif style == "crop":
         line = lambda a: 44 - 60 * smooth(48, 90, abs(a))
+    elif style == "cap":  # above the ears, the neck is free
+        line = lambda a: 40 - 32 * smooth(44, 72, abs(a)) - 34 * smooth(100, 140, abs(a)) + 5 * math.sin(a * .17)
     elif style == "bob":  # to the jaw
         line = lambda a: 38 - 88 * smooth(40, 66, abs(a))
     elif style == "ring":  # bald above
         line = lambda a: 30 - 62 * smooth(60, 95, abs(a))
-    s.cap(at, R, size, line, thick, mat, ridge, waves, seed=b.b.get("seed", 1))
+    s.cap(at, R, size, line, thick, mat, ridge, waves, seed=b.b.get("seed", 1), **(dict(top=34) if style == "ring" else {}))
 
 
 def beard(s, b, mat="hair", long=1.0, moustache=True):
@@ -81,16 +83,18 @@ def nemes(s, b, mat, stripe=None, band=None, wide=1.0):
     """The cloth of the Egyptians: tight over the head, falling wide on the shoulders."""
     r, R, at = b.b["head"], b.HEAD, b.head
 
-    def form(p):
+    def form(p):  # falls straight from the widest place, as a block
         q = p.copy()
-        low = smooth(.25 * r, -1.05 * r, p[..., 2])
-        q[..., 2] -= 2.6 * low
-        q[..., 1] *= 1 + .36 * low * wide
-        q[..., 0] = q[..., 0] * (1 - .12 * low) - .3 * low
+        low = smooth(.15 * r, -.95 * r, p[..., 2])
+        k = np.sqrt(p[..., 0] ** 2 + p[..., 1] ** 2) / (r * .97)
+        out = 1 + (1 / np.maximum(k, .25) - 1) * smooth(.1 * r, -.3 * r, p[..., 2])
+        q[..., 0] = q[..., 0] * out * (1 + .02 * low) - .4 * low
+        q[..., 1] *= out * (1 + .16 * low * wide)
+        q[..., 2] -= 3.0 * low
         return q
     s.cap(at, R, (r * .93, r * .94, r * .97), lambda a: 36 - 112 * smooth(62, 84, abs(a)), .75, mat, .10, 10, form=form, stripe=(stripe, 4, 1) if stripe else None)
     if band:
-        s.lathe(at, R, [(r * .8, r * .50), (r * .80 + 1.35, r * .52), (r * .70 + 1.4, r * .76), (r * .6, r * .78)], band, 28, soft=False)
+        s.lathe(at, R, [(r * .8, r * .54), (r * .80 + 1.25, r * .56), (r * .72 + 1.3, r * .73), (r * .6, r * .75)], band, 28, soft=False)
 
 
 def brim(s, b, mat, wide=4.4, high=5.0, tip=.4, band=None, tilt=-6, droop=1.0, at=None, wave_=0.0):
@@ -166,8 +170,10 @@ def foot(s, b, ank, F, k, m, skin, shoes, sole, knee):
     grow = dict(boots=1.10, shoes=1.06).get(shoes, 1)
     up = z * .74 * grow
     mat = shoes if shoes in ("boots", "shoes") else skin
+    if shoes == "clogs":  # low shoes, the instep is free
+        s.blob(base + F @ V(x * .10, 0, .15), (x * .56, y * .56, up * .62), "shoes", F, (10, 16), form)
     s.blob(base + F @ V(x * .14, 0, .25), (x * .5 * grow, y * .5 * grow, up), mat, F, (10, 16), form)
-    if shoes == "bare":
+    if shoes in ("bare", "clogs"):
         return
     s.blob(base + F @ V(x * .14, 0, 0), (x * .53 * grow, y * .54 * grow, .85), sole, F, (6, 16), lambda p: np.stack([p[..., 0], p[..., 1] * (.80 + .24 * smooth(-.5, .5, p[..., 0])), np.clip(p[..., 2], -.4, .4)], -1))
     if shoes == "boots":
@@ -305,8 +311,7 @@ def tail(s, b, mat, points, radii, flat=1.0):
 
 def topknot(s, b, mat="hair", band=None):
     r = b.b["head"]
-    s.blob(b.head + b.HEAD @ V(-r * .35, 0, r * 1.12), (1.5, 1.5, 1.7), mat, b.HEAD, (7, 9))
-    tail(s, b, mat, [(-.35, 0, 1.2), (-.62, 0, 1.62), (-.95, 0, 1.5)], (1.1, 1.0, .4))
+    s.blob(b.head + b.HEAD @ V(-r * .5, 0, r * 1.2), (2.1, 2.0, 1.9), mat, b.HEAD, (7, 9))
     if band:
         s.blob(b.head + b.HEAD @ V(-r * .33, 0, r * 1.0), (1.75, 1.75, .55), band, b.HEAD, (6, 10))
 

@@ -72,7 +72,7 @@ impl Playback {
         Self {
             ui,
             look,
-            input: Input::new(Devices::simulated(), bindings, cfg!(target_os = "android")),
+            input: Input::new(Devices::simulated(), bindings, crate::touch::is_phone()),
             paint: Renderer::new(&gpu.device, format),
             clock: 0.0,
             panels: Vec::new(),

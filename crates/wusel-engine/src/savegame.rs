@@ -38,6 +38,44 @@ pub fn path_for(name: &str) -> std::path::PathBuf {
     crate::paths::saves_dir().join(format!("{clean}.{EXT}"))
 }
 
+/// The longest name the games' own windows take.
+const NAME_LENGTH: usize = 40;
+
+/// A name for a new savegame that none has yet: the map or mission and when it was, as
+/// "The Bay - 23 Dec 21.40".
+pub fn suggest(title: &str) -> String {
+    let taken = |name: &str| {
+        let own = path_for(name);
+        let online = own.with_extension("s4mp").file_name().map(|f| network_dir().join(f));
+        own.with_extension(MATCH_EXT).exists() || own.exists() || online.is_some_and(|f| f.exists())
+    };
+    suggest_at(title, &jiff::ZonedDateTime::now(), taken)
+}
+
+fn suggest_at(title: &str, now: &jiff::ZonedDateTime, taken: impl Fn(&str) -> bool) -> String {
+    let months = tr!("save-months");
+    let month = usize::try_from(now.month()).unwrap_or(1);
+    let date = tr!(
+        "save-date",
+        day = now.day().to_string().as_str(),
+        month = months.split_whitespace().nth(month - 1).unwrap_or_default(),
+        time = format!("{:02}.{:02}", now.hour(), now.minute()).as_str()
+    );
+    // (what no file name may have would come back as `_`)
+    let clean = title.replace(|c: char| c.is_control() || "/\\:*?\"<>|".contains(c), " ");
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let name = |n: u32| {
+        let end = if n > 1 { format!("{date} ({n})") } else { date.clone() };
+        let room = NAME_LENGTH.saturating_sub(end.chars().count() + 3);
+        let title: String = clean.chars().take(room).collect();
+        match title.trim_end_matches([' ', '-', '.', ',']) {
+            "" => end,
+            title => format!("{title} - {end}"),
+        }
+    };
+    (1..100).map(name).find(|n| !taken(n)).unwrap_or(date)
+}
+
 /// Savegames of the other games' matches.
 const MATCH_MAGIC: &[u8; 8] = b"WMATCH01";
 pub const MATCH_EXT: &str = "wsave";
@@ -459,6 +497,22 @@ mod tests {
     use super::*;
     use wusel_game::game::Game;
     use wusel_match::ai::Computer;
+
+    #[test]
+    fn suggested_names() {
+        let now = jiff::civil::date(2026, 12, 23).at(9, 5, 0, 0).to_zoned_datetime(jiff::tz::TimeZone::UTC).unwrap();
+        let none = |_: &str| false;
+        let name = suggest_at("The Bay", &now, none);
+        assert!(name.starts_with("The Bay - ") && name.contains("23") && name.ends_with("09.05"), "{name}");
+        // a second one in the same minute
+        let next = suggest_at("The Bay", &now, |n| n == name);
+        assert_eq!(next, format!("{name} (2)"));
+        for title in ["", "a/b: c?", "A map with a name that is really much too long for a window", "Über den Fluß ..."] {
+            let name = suggest_at(title, &now, none);
+            assert!(name.chars().count() <= NAME_LENGTH && name.ends_with("09.05"), "{name}");
+            assert_eq!(display_name(&path_for(&name)), name);
+        }
+    }
 
     /// Saves of another layout say which version made them, not "corrupt".
     #[test]

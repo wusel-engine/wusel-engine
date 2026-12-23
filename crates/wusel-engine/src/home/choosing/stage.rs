@@ -37,7 +37,7 @@ impl Made {
     /// `ground`: the texture set of Settlers IV.
     pub fn new(gpu: &Gpu, format: TextureFormat, land: Match, ground: u32, views: usize) -> Result<Made> {
         if land.s4().is_some() {
-            let parts = Parts::of_match(gpu, format, &land, PLAYER, ground, None)?;
+            let parts = Parts::of_match(gpu, format, &land, PLAYER, ground, None, None)?;
             return Ok(Made::Four(Box::new((land, parts))));
         }
         let picture = open_land(gpu, format, &land, views)?;

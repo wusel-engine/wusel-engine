@@ -142,15 +142,24 @@ mod tests {
         assert!(s.apply(0, wish(Some(romans), Some(egyptians))));
         assert_eq!(s.variants(1, egyptians).len(), 4);
         assert!(!s.apply(0, wish(Some(romans), Some(S4(1)))), "the same game");
-        assert!(!s.apply(0, wish(Some(S3(1)), None)), "no tribe to play on this map");
-        // by chance: some tribe that can look like that
-        assert!(s.apply(0, wish(None, Some(egyptians))));
-        let choices = s.tribes(1);
-        for seed in 0..20 {
-            let mut drawn = s.clone();
-            drawn.draw_tribes(&choices, seed);
-            let p = drawn.place(1).unwrap();
-            assert!(p.tribe.unwrap().can_look_like(egyptians) && p.guise == Some(egyptians));
+        let of_widelands = Tribe { game: GameId::Wl, number: 0 };
+        assert!(!s.apply(0, wish(Some(of_widelands), None)), "no tribe to play on this map");
+        // tribes of Settlers III play here by their own rules, with either game's pictures
+        assert!(s.guises(1).contains(&(trojans, egyptians)));
+        assert!(s.apply(0, wish(Some(egyptians), Some(trojans))));
+        assert_eq!((s.place(1).unwrap().looks_like(), s.games().contains(&GameId::S3)), (Some(trojans), true));
+        assert!(s.apply(0, wish(Some(egyptians), None)));
+        // by chance: some tribe that can look like that, of the map's game if there is one
+        for (guise, game) in [(egyptians, GameId::S4), (trojans, GameId::S3)] {
+            assert!(s.apply(0, wish(None, Some(guise))));
+            let choices = s.tribes(1);
+            for seed in 0..20 {
+                let mut drawn = s.clone();
+                drawn.draw_tribes(&choices, seed);
+                let p = drawn.place(1).unwrap();
+                let tribe = p.tribe.unwrap();
+                assert!(tribe.game == game && tribe.can_look_like(guise) && p.guise == Some(guise));
+            }
         }
         assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(romans) }));
         assert_eq!(s.place(1).unwrap().guise, None);
@@ -176,7 +185,7 @@ mod tests {
         s.apply(0, Wish::Guise { local: 0, tribe: Some(S4(4)), guise: Some(S3(1)) });
         s.set_map(Map { game: GameId::S3, ..s.map.clone() }, vec![None; 2]);
         let p = s.place(1).unwrap();
-        assert_eq!((p.tribe, p.guise), (Some(S3(1)), None), "the Egyptians themselves");
+        assert_eq!((p.tribe, p.guise), (Some(S4(4)), Some(S3(1))), "Trojans play there as well");
         s.set_map(Map { game: GameId::S2, ..s.map.clone() }, vec![None; 2]);
         let p = s.place(1).unwrap();
         assert_eq!((p.tribe, p.guise), (None, None));

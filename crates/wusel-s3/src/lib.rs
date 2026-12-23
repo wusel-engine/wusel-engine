@@ -58,6 +58,7 @@
 //! | [`goals`] | missions, who wins and who loses |
 //! | [`kinds`], [`data`] | names and fixed numbers; the buildings of the four peoples, from `data/*.txt` |
 //! | [`load`] | games on original maps |
+//! | [`guests`] | players of other games of the match, and what a match changes here |
 //! | [`opening`], [`battle`] | a scripted economy and a war without thoughts, for tests and measuring |
 //!
 //! # For a renderer
@@ -429,6 +430,7 @@ pub mod economy;
 pub mod fog;
 pub mod geo;
 pub mod gift;
+pub mod guests;
 pub mod goals;
 pub mod ground;
 pub mod history;

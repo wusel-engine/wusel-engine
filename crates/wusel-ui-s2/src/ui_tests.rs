@@ -703,7 +703,9 @@ fn first_game() {
             for &window in &windows {
                 all_states(&mut ui, game, window, |ui, shown| {
                     let whole = rect(0, 0, shown.placed.size.0, shown.placed.size.1);
-                    assert_eq!(shown.placed.size, crate::first::WINDOW);
+                    if window != Window::Letters {
+                        assert_eq!(shown.placed.size, crate::first::WINDOW);
+                    }
                     for i in &shown.placed.items {
                         if !whole.holds(i.at) {
                             wrong.push(format!("{window:?}: {:?} at {:?}", i.kind, i.at));

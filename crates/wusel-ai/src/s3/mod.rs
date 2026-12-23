@@ -137,7 +137,7 @@ impl<'a> View<'a> {
     /// Everybody else who still plays.
     pub fn enemies(self) -> impl Iterator<Item = u8> + use<'a> {
         let players = self.state().players.iter().zip(0..);
-        let others = players.filter(|(p, _)| p.playing && !p.lost).map(|(_, i)| i);
+        let others = players.filter(|(p, _)| p.takes_part() && !p.lost).map(|(_, i)| i);
         others.filter(move |&i| !self.reader.same_team(i, self.me))
     }
 

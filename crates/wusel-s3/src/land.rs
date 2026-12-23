@@ -99,6 +99,15 @@ pub struct Nature {
 
 /// So many of the first kinds of trees are planted, see [`Nature::left`].
 const PLANTED_KINDS: u32 = 10;
+/// What stands in two games of a match alike.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shared {
+    Nothing,
+    Tree { grown: bool },
+    /// Pieces left, up to 12.
+    Stone(u8),
+}
+
 const STONE_TILES: [(i32, i32); 7] = [(-1, -1), (0, -1), (-1, 0), (0, 0), (0, 1), (1, 0), (1, 1)];
 
 impl Nature {
@@ -250,6 +259,10 @@ impl S3Ground {
             && [self.trodden.len(), self.regions.len(), self.standing.len(), self.nature.tiles()] == [count; 4]
     }
 
+    pub(crate) fn owner_of(&self, tile: usize) -> Option<u8> {
+        self.owners.get(tile)?.checked_sub(1)
+    }
+
     /// Where heights, landscapes and owners have changed.
     pub fn changed(&self) -> &Rows {
         &self.news
@@ -290,6 +303,10 @@ impl S3Ground {
         if !nature.blocks().iter().all(room) {
             return None;
         }
+        Some(self.put_anyway(p, tile, nature))
+    }
+
+    fn put_anyway(&mut self, p: Pos, tile: usize, nature: Nature) -> Key {
         let key = self.nature.add(tile, nature);
         for &o in nature.blocks() {
             self.set_blocked(p.plus(o), true, true);
@@ -304,7 +321,7 @@ impl S3Ground {
             }
             _ => {}
         }
-        Some(key)
+        key
     }
 
     fn remove(&mut self, key: Key) {
@@ -313,6 +330,10 @@ impl S3Ground {
         for &o in nature.blocks() {
             // on the maps some stand so close that two block the same place
             let q = p.plus(o);
+            // (where another game has put them they may reach into the water)
+            if self.landscape(q).is_blocking() {
+                continue;
+            }
             if !rings(q, 0, 1).any(|r| self.has(r, |n| n.blocks().iter().any(|&o| r.plus(o) == q))) {
                 self.set_blocked(q, false, false);
             }
@@ -487,6 +508,87 @@ impl S3Ground {
             Crop::Hive => NatureKind::Hive,
         };
         self.nature.find(self.index(p)?, |n| n.kind == kind && n.stage == Stage::Ripe)
+    }
+
+    // --- in a match with another game ---
+
+    /// What stands here and can stand in another game, too.
+    pub fn shared(&self, p: Pos) -> Shared {
+        let of = |n: &Nature| match (n.kind, n.stage) {
+            (NatureKind::Tree, Stage::Growing | Stage::Ripe) => Some(Shared::Tree { grown: n.stage == Stage::Ripe }),
+            (NatureKind::Stone, _) => Some(Shared::Stone(n.left)),
+            _ => None,
+        };
+        self.nature(p).find_map(of).unwrap_or(Shared::Nothing)
+    }
+
+    /// Makes it so, whatever stands close to it. A tree that is not wanted any more is felled.
+    pub fn set_shared(&mut self, p: Pos, wanted: Shared) {
+        let Some(tile) = self.index(p) else { return };
+        if let (Shared::Tree { grown: true }, Shared::Nothing) = (self.shared(p), wanted) {
+            self.harvest(p, Crop::Tree);
+            return;
+        }
+        while let Some(key) = self.nature.find(tile, |n| matches!(n.kind, NatureKind::Tree | NatureKind::Stone)) {
+            self.remove(key);
+        }
+        let (kind, stage, duration, left) = match wanted {
+            Shared::Nothing => return,
+            Shared::Tree { grown: true } => (NatureKind::Tree, Stage::Ripe, 0, 0),
+            Shared::Tree { grown: false } => (NatureKind::Tree, Stage::Growing, TREE.grow * 1000, 0),
+            Shared::Stone(left) => (NatureKind::Stone, Stage::Ripe, 0, left.min(MAX_STONES)),
+        };
+        let key = self.put_anyway(p, tile, Nature { kind, stage, since: self.now, duration, left });
+        if stage == Stage::Growing {
+            self.plan(key, duration, Change::NextStage);
+        }
+    }
+
+    /// Everything that grows or lies here is gone, and nothing is in the way.
+    pub(crate) fn make_room(&mut self, p: Pos) {
+        let Some(tile) = self.index(p) else { return };
+        while let Some(key) = self.nature.find(tile, |_| true) {
+            self.remove(key);
+        }
+        if !self.landscape(p).is_blocking() {
+            self.set_blocked(p, false, false);
+        }
+    }
+
+    /// Something of the other game stands here, or no longer does.
+    pub fn set_obstacle(&mut self, p: Pos, on: bool) {
+        if self.landscape(p).is_blocking() {
+            return;
+        }
+        // what stands around here keeps the place
+        let is_taken = |r: Pos| self.has(r, |n| n.blocks().iter().any(|&o| r.plus(o) == p));
+        if on || !rings(p, 0, 1).any(is_taken) {
+            self.set_blocked(p, on, on);
+        }
+    }
+
+    pub fn set_height(&mut self, p: Pos, height: u8) {
+        if let Some(i) = self.index(p)
+            && std::mem::replace(&mut self.heights[i], height) != height
+        {
+            self.is_new(i);
+        }
+    }
+
+    /// The ground is another one in the other game, which has rules of its own for what may lie
+    /// next to what.
+    pub fn replace_landscape(&mut self, p: Pos, to: Landscape) {
+        let Some(tile) = self.index(p) else { return };
+        let from = self.landscape(p);
+        if from == to {
+            return;
+        }
+        if to.is_blocking() || from.is_blocking() {
+            self.set_blocked(p, to.is_blocking(), to.is_blocking());
+        }
+        self.landscapes[tile] = to as u8;
+        self.is_new(tile);
+        self.change_passage(p, to.passage());
     }
 
     // --- islands and waters ---

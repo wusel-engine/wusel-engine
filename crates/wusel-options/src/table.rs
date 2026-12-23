@@ -12,7 +12,7 @@
 
 use crate::{Amount, Category, Game, Kind, Opt, Scope, Unit, Word};
 use Category as C;
-use Game::{S1, S2, S3, S4};
+use Game::{S1, S2, S3, S4, Widelands};
 
 const ALL: &[Game] = &Game::ALL;
 
@@ -111,7 +111,7 @@ pub const OPTIONS: &[Opt] = &[
     local("national_catapults", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("smooth_pixels", C::Display, &[S1, S2], Kind::Switch, [0, 0, 0]),
     local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
-    local("free_zoom", C::Display, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
+    local("free_zoom", C::Display, &[S1, S2, S3, Widelands], Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),
     local(
@@ -126,6 +126,17 @@ pub const OPTIONS: &[Opt] = &[
     local("window_comfort", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("quick_orders", C::Interface, &[S1, S2], Kind::Switch, [0, 1, 1]),
     local("road_preview", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
+    local(
+        "building_places",
+        C::Interface,
+        &[S1, S2, Widelands],
+        Kind::Choice(&[
+            ("off", "sp-off"),
+            ("touch", "opt-building-places-touch"),
+            ("always", "opt-building-places-always"),
+        ]),
+        [0, 1, 1],
+    ),
     local("building_ranges", C::Interface, &[S2], Kind::Switch, [0, 0, 1]),
     local(
         "military_aid",
