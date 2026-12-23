@@ -21,6 +21,7 @@ pub use link::{Link, Pair};
 use crate::save_layout;
 use serde::{Deserialize, Serialize};
 use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
+use wusel_game::grid::Pos;
 use wusel_s2::State as S2;
 use wusel_s2::geometry::Pt;
 use wusel_s2::ground::Land;
@@ -49,8 +50,9 @@ pub(crate) struct Rest {
 impl Mixed {
     /// Begins a match on the map that `s4` stands on. `players` says who plays Settlers II;
     /// the others are [`Control::Guest`] there. In `s4` it is the other way round. `changes`:
-    /// to the numbers of Settlers II, those of Settlers IV have been made.
-    pub fn new(mut s4: Game, players: &[PlayerSetup], mut settings: Settings, changes: &Changes) -> Result<Self, String> {
+    /// to the numbers of Settlers II, those of Settlers IV have been made. `chosen`: the cells
+    /// where people have chosen to begin; what stands there finds room close by.
+    pub fn new(mut s4: Game, chosen: &[Option<Pos>], players: &[PlayerSetup], mut settings: Settings, changes: &Changes) -> Result<Self, String> {
         let grid = Grid::new(s4.world.w, s4.world.h);
         // Everybody starts where Settlers IV has put him.
         settings.random_start = false;
@@ -66,7 +68,14 @@ impl Mixed {
         s2.set_numbers(changes);
         let mut link = Link::new(&grid);
         link.all_nature(&grid, &mut s2, &mut s4);
-        let starts: Vec<Option<Pt>> = s4.players.iter().map(|p| Some(grid.node(p.start))).collect();
+        const CLOSE: u32 = 5;
+        let place = |(i, p): (usize, &wusel_game::game::PlayerState)| {
+            let node = grid.node(p.start);
+            let fits = |p: &Pt| s2.castle_possible(*p);
+            let near = || std::iter::once(node).chain(grid.size().rings(node, CLOSE).map(|r| r.0)).find(fits);
+            Some(chosen.get(i).copied().flatten().and_then(|_| near()).unwrap_or(node))
+        };
+        let starts: Vec<Option<Pt>> = s4.players.iter().enumerate().map(place).collect();
         s2.start(&starts).map_err(|e| e.to_string())?;
         let mut mixed = Self { s2, s4, rest: Rest { grid, link, behind: 0, orders: Vec::new() } };
         mixed.link();
