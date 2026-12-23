@@ -16,9 +16,11 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `large.py` | The houses of `roman2.py` large, with Blender |
 | `kit3.py` | Materials and parts for the peoples of The Settlers III: walls of blocks, slabs and plaster, tiled and shingled roofs, hoists, skins, horns |
 | `mines3.py`, `hunters3.py` | Stone mines for the Romans, Egyptians, Asians and Amazons, hunters' huts for the last three, built with `kit3.py` |
+| `kit.py`, `charcoal.py` | Charcoal burners for the Romans, Mayans and Trojans of The Settlers IV and the Egyptians, Asians and Amazons of The Settlers III, and the parts they are made of: single stones, sods, tiles, logs, coals, bent poles |
+| `finish4.py`, `looks.py` | Make their renderings small; `looks.py` has the light and contrast of each tribe |
 | `pack.py` | Puts finished pictures into the crate and writes its table |
 
-Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of The Settlers III and the large pictures:
+Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of The Settlers III and IV and the large pictures:
 
     python3 roman2.py OUT
     blender -b --python hunter3.py -- OUT house 4 40
@@ -28,11 +30,14 @@ Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of Th
     blender -b --python mines3.py -- OUT egyptian house 4 40       # and roman, asian, amazon; house and frame
     python3 finish.py OUT/mine3-egyptian-house-x4.png OUT/mine3-egyptian-house-shadow.npy OUT/mine3-egyptian-house 4 .5 1.0
     blender -b --python hunters3.py -- OUT asian house 4 40       # writes hunter3-asian-house
+    blender -b --python charcoal.py -- OUT mayan4 house 4 14      # and roman4, trojan4, egypt3, asian3, amazon3; house and frame
+    python3 finish4.py OUT mayan4-house 4
     python3 pack.py OUT
     blender -b --python large.py -- OUT burner 4 40
 
 `TURN=180` in the environment shows a building of `mines3.py` or `hunters3.py` from behind, `THREADS=2` renders with two threads.
-`pack.py OUT NAME...` packs only these buildings. The crate keeps the numbers of each building in a file beside its pictures, and
+`pack.py OUT NAME...` packs only these buildings. For The Settlers IV it also works out the ground plan, in cells of the map,
+from what the model covers. The crate keeps the numbers of each building in a file beside its pictures, and
 the table is written from these files: `pack.py -` writes it again, for example after a merge.
 
 The renderings at four times the size are not in the repository: these commands make them again.
