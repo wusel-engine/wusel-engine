@@ -452,7 +452,8 @@ fn enlarged(rgba: &[u8], image: &Image, scale: f32) -> (Vec<u8>, [u32; 2], [f32;
             let a = p[3].clamp(0.0, 1.0);
             // edges nearly as hard as those of the pictures beside them
             let hard = ((a - 0.5) * 2.0 + 0.5).clamp(0.0, 1.0);
-            let color = |c: usize| if a > 0.01 { (p[c] / a).round().clamp(0.0, 255.0) as u8 } else { 0 };
+            // (by the alpha as it came out, which can be a little above 1 inside of an edge)
+            let color = |c: usize| if a > 0.01 { (p[c] / p[3]).round().clamp(0.0, 255.0) as u8 } else { 0 };
             let alpha = if solid { hard } else { a };
             out.extend([color(0), color(1), color(2), (alpha * 255.0).round() as u8]);
         }
