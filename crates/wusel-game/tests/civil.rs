@@ -135,14 +135,14 @@ fn signs(g: &Game) -> usize {
 #[test]
 fn animals_populate_and_wander() {
     let Some(mut g) = game(ROMAN) else { return };
-    run(&mut g, 1);
+    run(&mut g, 3000);
     let n = g.animals.count();
     eprintln!("{n} animals");
     assert!(n > 10, "the map gets animals ({n})");
-    let before: Vec<Pos> = g.animals.iter().map(|(_, a)| a.pos).collect();
+    let before: Vec<(u32, Pos)> = g.animals.iter().map(|(_, a)| (a.uid, a.pos)).collect();
     run(&mut g, 600);
-    let after: Vec<Pos> = g.animals.iter().map(|(_, a)| a.pos).collect();
-    let moved = before.iter().zip(&after).filter(|(a, b)| a != b).count();
+    let still = |&&(uid, pos): &&(u32, Pos)| g.animals.iter().any(|(_, a)| a.uid == uid && a.pos == pos);
+    let moved = n - before.iter().filter(still).count();
     assert!(moved > n / 4, "{moved} of {n} animals moved");
     for (_, a) in g.animals.iter() {
         let i = g.world.idx(a.pos);
@@ -155,6 +155,14 @@ fn animals_populate_and_wander() {
         .filter(|(_, a)| g.species(a.species).huntable)
         .count();
     assert!(huntable > 0 && huntable < n, "{huntable} huntable of {n}");
+    // what is shot comes back: as many as before after a while, behind trees
+    for a in &mut g.animals.list {
+        *a = None;
+    }
+    g.rebuild_animal_index();
+    run(&mut g, 3000);
+    let back = g.animals.count();
+    assert!(back > n / 2, "{back} animals again of {n}");
 }
 
 #[test]
@@ -168,12 +176,22 @@ fn runaway_animals_flee_from_settlers() {
         })
         .unwrap();
     let slot = g.add_animal(9, c).expect("rabbit"); // rabbit: RUNAWAY = 1
-    // a settler right next to it
-    let s = spawn(&mut g, 1, 1, c.step(0));
-    let _ = s;
+    let uid = g.animals.get(slot).unwrap().uid;
+    let rabbit = |g: &Game| g.animals.iter().find(|(_, a)| a.uid == uid).map(|(_, a)| a.clone()).unwrap();
+    // carriers do not frighten it
+    let carrier = spawn(&mut g, 1, 1, c.offset(3, 0));
+    for _ in 0..100 {
+        run(&mut g, 1);
+        assert!(!matches!(rabbit(&g).state, wusel_game::animals::AState::Flee { .. }));
+    }
+    g.remove_from_map(carrier);
+    // a soldier does, already from some way off
+    let at = rabbit(&g).pos;
+    unit(&mut g, 1, 29, at.offset(5, 0));
+    let fled = run_until(&mut g, 60, |g| matches!(rabbit(g).state, wusel_game::animals::AState::Flee { .. }));
+    assert!(fled.is_some(), "it runs");
     run(&mut g, 80);
-    let a = g.animals.get(slot).unwrap();
-    assert!(a.pos.dist(c) >= 2, "rabbit ran away: {:?} → {:?}", c, a.pos);
+    assert!(rabbit(&g).pos.dist(at) >= 3, "rabbit ran away: {at:?} → {:?}", rabbit(&g).pos);
 }
 
 #[test]
@@ -195,6 +213,16 @@ fn hunter_shoots_and_brings_meat() {
         }
     }
     assert!(added > 0);
+    // he shoots from some way off
+    let dead = |g: &Game| {
+        let shot = |a: &&wusel_game::animals::Animal| matches!(a.state, wusel_game::animals::AState::Dead { .. });
+        g.animals.iter().map(|(_, a)| a).find(shot).map(|a| a.pos)
+    };
+    if run_until(&mut g, 4000, |g| dead(g).is_some()).is_some() {
+        let (w, prey) = (g.entities.building(hut).unwrap().worker, dead(&g).unwrap());
+        let far = g.entities.get(w).unwrap().pos.dist(prey);
+        assert!(far < 12, "{far} cells away");
+    }
     let meat = gd("MEAT");
     let t = run_until(&mut g, 8000, |g| g.players[0].produced[meat as usize] >= 2);
     eprintln!("2 meat after {t:?}");

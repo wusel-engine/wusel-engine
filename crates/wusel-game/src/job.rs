@@ -875,6 +875,17 @@ impl Game {
                     s.walker.stop();
                 }
             }
+            if let (task::GO_TO_TARGET, Some(prey)) = (node.task, self.in_shot(id, &run, pos)) {
+                // the hunter shoots from where he is
+                let s = self.entities.settler_mut(id).unwrap();
+                s.walker.stop();
+                if prey != pos {
+                    s.dir = direction_of(prey.x - pos.x, prey.y - pos.y);
+                }
+                run.anchor = pos;
+                next(self, run);
+                return;
+            }
             run.walking = true;
             match self.go(id, to, f | wflag::CLOSE_ENOUGH) {
                 Ok(Some(t)) => {
