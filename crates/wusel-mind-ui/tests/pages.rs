@@ -241,7 +241,7 @@ fn sharing() {
     let mut d = Desk::new("night", "en", Screen::new(1920.0, 1080.0), sample());
     d.click("share");
     let Some(Out::Copy(text)) = d.out.pop() else { panic!("{:?}", d.out) };
-    assert!(text.contains("WuselAi1-"));
+    assert!(text.contains("WuselAi2-"));
     let mut other = desk();
     let id = other.editor.recipe().id.clone();
     other.click("paste");

@@ -1,15 +1,75 @@
 //! Before the match: the host arranges a [`Setup`] with everybody who comes
 //! in, then starts, and all machines begin at tick 0.
+//!
+//! In between people may choose where they begin (`wusel_match::starts`):
+//!
+//! 1. The host sets [`HostLobby::spots`] and calls [`HostLobby::choose`]. Computer players have
+//!    their places at once, and all machines get the land (`GuestSession::land` and `spots`).
+//! 2. Everybody sends `Wish::Start`, as often as they like, and `Wish::Ready`, the host's own
+//!    people too. `Setup::starts.now` counts down on every machine.
+//! 3. When [`HostLobby::chosen`] says so, the host calls [`HostLobby::settle`], makes the match
+//!    with `Setup::begin` and starts it as usual.
 
 use crate::lockstep::Host;
-use crate::msg::{Joiner, Msg, PROTOCOL, frames};
+use crate::msg::{Joiner, Msg, PROTOCOL, compress, decompress, frames};
 use crate::transport::{NetEvent, PeerId, Transport};
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use wusel_match::Match;
+use std::time::{Duration, Instant};
 use wusel_match::setup::{Device, Setup, Wish};
+use wusel_match::starts::{No, Spots};
+use wusel_match::{Match, Rulebook};
 
 /// Number of the host's own machine in the setup.
 pub const HOST: u32 = 0;
+
+/// What guests need to choose where they begin.
+#[derive(Serialize, Deserialize)]
+struct Land {
+    spots: Spots,
+    /// `Match::to_bytes` of `Setup::empty_land`.
+    land: Vec<u8>,
+    /// How Settlers IV draws its ground there.
+    texture_set: u8,
+}
+
+/// Reads [`Msg::Land`]: the land, its places and its `texture_set`.
+pub(crate) fn land(data: &[u8], rules: &Rulebook) -> Result<(Match, Spots, u8), String> {
+    let whole = decompress(data).ok_or("damaged data")?;
+    let Land { spots, land, texture_set } = bincode::deserialize(&whole).map_err(|e| e.to_string())?;
+    Ok((Match::from_bytes(&land, rules)?, spots, texture_set))
+}
+
+/// Counts the seconds down that are left to choose.
+#[derive(Clone, Copy)]
+pub(crate) struct Countdown {
+    /// `None`: until all are ready.
+    until: Option<Instant>,
+}
+
+impl Countdown {
+    pub fn new(seconds: Option<u16>) -> Countdown {
+        Countdown { until: seconds.map(|s| Instant::now() + Duration::from_secs(s.into())) }
+    }
+
+    /// Whole seconds, the one that has begun included.
+    pub fn left(&self) -> u16 {
+        let left = self.until.map_or(Duration::ZERO, |u| u.saturating_duration_since(Instant::now()));
+        left.as_millis().div_ceil(1000).min(u16::MAX.into()) as u16
+    }
+
+    fn over(&self) -> bool {
+        self.until.is_some_and(|u| u <= Instant::now())
+    }
+}
+
+/// People are choosing where they begin.
+struct Choosing {
+    /// The message for whoever comes later.
+    land: Msg,
+    countdown: Countdown,
+    seed: u64,
+}
 
 pub struct HostLobby<T: Transport> {
     pub transport: T,
@@ -23,6 +83,15 @@ pub struct HostLobby<T: Transport> {
     pub chat: Vec<(String, String)>,
     /// Guests may stay without a place and watch.
     pub watching: bool,
+    /// Where people can begin on the map of the setup. Every `Wish::Start` is
+    /// checked with it, and refused without it. Another map: set it anew.
+    pub spots: Option<Spots>,
+    /// How Settlers IV draws the ground of the map, for guests who choose on it.
+    pub texture_set: u8,
+    choosing: Option<Choosing>,
+    /// People at the host's machine who could not begin where they wanted,
+    /// and why not.
+    pub refused: Vec<(u8, No)>,
 }
 
 impl<T: Transport> HostLobby<T> {
@@ -41,6 +110,10 @@ impl<T: Transport> HostLobby<T> {
             joiner: Joiner::default(),
             chat: Vec::new(),
             watching: false,
+            spots: None,
+            texture_set: 2,
+            choosing: None,
+            refused: Vec::new(),
         }
     }
 
@@ -51,7 +124,82 @@ impl<T: Transport> HostLobby<T> {
 
     /// Something the people at the host's machine want.
     pub fn wish(&mut self, wish: Wish) {
-        if self.setup.apply(HOST, wish) {
+        self.wished(HOST, wish);
+    }
+
+    fn wished(&mut self, machine: u32, wish: Wish) {
+        if let Err((local, why)) = self.may(machine, &wish) {
+            match self.guests.iter().find(|g| *g.1 == machine).map(|g| *g.0) {
+                Some(peer) => self.send(peer, &Msg::NoStart { local, why }),
+                None => self.refused.push((local, why)),
+            }
+        } else if self.setup.apply(machine, wish) {
+            self.publish();
+        }
+    }
+
+    /// May somebody begin where he wants to?
+    fn may(&self, machine: u32, wish: &Wish) -> Result<(), (u8, No)> {
+        let Wish::Start { local, at: Some(at) } = *wish else { return Ok(()) };
+        let Some(player) = self.setup.person(machine, local).and_then(|p| p.place) else { return Ok(()) };
+        let spots = self.spots.as_ref().ok_or((local, No::Room))?;
+        self.setup.may_start(spots, player, at).map_err(|no| match no {
+            // nobody learns whose place it is if that is a secret
+            No::Near(n) if self.setup.seen_by(machine).place(n).is_some_and(|p| p.at.is_none()) && self.setup.chooses_start(n) => (local, No::Near(0)),
+            no => (local, no),
+        })
+    }
+
+    /// Now everybody chooses where he begins, on `land` (`Setup::empty_land`).
+    /// [`HostLobby::spots`] must be there. Computer players get their places
+    /// first, so that people can see them. Fails if there is no room for them;
+    /// then nothing has changed.
+    pub fn choose(&mut self, land: &Match, seed: u64) -> Result<(), String> {
+        let spots = self.spots.as_ref().ok_or("nobody has looked at the land")?;
+        self.setup.settle_computers(spots, seed)?;
+        let land = bincode::serialize(&Land { spots: spots.clone(), land: land.to_bytes(), texture_set: self.texture_set }).map_err(|e| e.to_string())?;
+        for p in &mut self.setup.people {
+            p.ready = false;
+        }
+        let countdown = Countdown::new(Some(self.setup.starts.time).filter(|t| *t > 0));
+        self.setup.starts.now = Some(countdown.left());
+        self.refused.clear();
+        let land = Msg::Land(compress(&land));
+        // (first the setup, which tells that this is going on)
+        self.publish();
+        self.broadcast(&land);
+        self.choosing = Some(Choosing { land, countdown, seed });
+        Ok(())
+    }
+
+    pub fn choosing(&self) -> bool {
+        self.choosing.is_some()
+    }
+
+    /// Everybody who plays is ready, or the time is over: now
+    /// [`HostLobby::settle`], and the match can begin.
+    pub fn chosen(&self) -> bool {
+        let Some(c) = &self.choosing else { return false };
+        let mut people = self.setup.people.iter().filter(|p| p.place.is_some()).peekable();
+        c.countdown.over() || people.peek().is_some() && people.all(|p| p.ready)
+    }
+
+    /// The choice is over. Whoever has no place gets one.
+    pub fn settle(&mut self) -> Result<(), String> {
+        let Some(c) = self.choosing.take() else { return Ok(()) };
+        self.setup.starts.now = None;
+        let spots = self.spots.as_ref().ok_or("nobody has looked at the land")?;
+        let settled = self.setup.settle(spots, c.seed);
+        self.publish();
+        settled
+    }
+
+    /// Back to arranging the match; all choices are forgotten.
+    pub fn stop_choosing(&mut self) {
+        if self.choosing.take().is_some() {
+            self.setup.starts.now = None;
+            self.setup.places.iter_mut().for_each(|p| p.at = None);
+            self.setup.people.iter_mut().for_each(|p| p.ready = false);
             self.publish();
         }
     }
@@ -74,10 +222,10 @@ impl<T: Transport> HostLobby<T> {
         }
     }
 
-    /// Tell everybody the setup as it is now.
+    /// Tell everybody the setup as it is now, except what is a secret.
     pub fn publish(&mut self) {
         for (peer, machine) in self.guests.clone() {
-            self.send(peer, &Msg::Lobby { machine, setup: self.setup.clone() });
+            self.send(peer, &Msg::Lobby { machine, setup: self.setup.seen_by(machine) });
         }
     }
 
@@ -92,6 +240,10 @@ impl<T: Transport> HostLobby<T> {
 
     /// Handle traffic; `name_of` gives a peer's display name.
     pub fn poll(&mut self, name_of: impl Fn(&T, PeerId) -> Option<String>) {
+        if let Some(c) = &self.choosing {
+            // (the guests count for themselves)
+            self.setup.starts.now = Some(c.countdown.left());
+        }
         for ev in self.transport.poll() {
             match ev {
                 NetEvent::PeerJoined(peer) => {
@@ -107,6 +259,9 @@ impl<T: Transport> HostLobby<T> {
                     self.next_machine += 1;
                     self.guests.insert(peer, machine);
                     self.publish();
+                    if let Some(land) = self.choosing.as_ref().map(|c| c.land.clone()) {
+                        self.send(peer, &land);
+                    }
                 }
                 NetEvent::PeerLeft(peer) => {
                     self.joiner.forget(peer);
@@ -124,9 +279,7 @@ impl<T: Transport> HostLobby<T> {
                         }
                         Some(Msg::Wish(w)) => {
                             let w = self.checked(machine, w);
-                            if self.setup.apply(machine, w) {
-                                self.publish();
-                            }
+                            self.wished(machine, w);
                         }
                         Some(Msg::Chat { text, .. }) if self.transport.chat_allowed() => {
                             let from = self.setup.person(machine, 0).map(|p| p.name.clone()).unwrap_or_default();

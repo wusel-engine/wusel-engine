@@ -101,7 +101,8 @@ fn vehicle(g: &Game, id: Id) -> &wusel_game::vehicle::Vehicle {
 
 /// Cell where a wheeled vehicle fits, near `p`, in the land sector of `p`.
 fn wheeler_cell(g: &Game, p: Pos) -> Pos {
-    let sector = g.tiling().sector(&g.world, p);
+    // (nobody walks through a building in the middle)
+    let sector = g.tiling().sector(&g.world, g.free_cell_near(p).expect("free ground"));
     Spiral::get()
         .up_to(25)
         .iter()
@@ -508,6 +509,67 @@ fn war_machine_damages_tower_and_vehicles() {
     }
 }
 
+/// Nobody goes around a machine before he strikes at it: one diagonal step after the other, up to
+/// two cells from its middle.
+#[test]
+fn a_swordsman_walks_straight_up_to_a_machine() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let open = |g: &Game, c: Pos| {
+        let all = |r: i32| (-r..=r).flat_map(move |y| (-r..=r).map(move |x| c.offset(x, y)));
+        g.wheeler_fits(c, 0) && g.wheeler_passable(c) && all(8).all(|p| g.world.inside(p) && g.world.free(p))
+    };
+    let Some(c) = (Spiral::get().entries.iter())
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .find(|&c| c.dist(start) > 25 && open(&g, c))
+    else {
+        return;
+    };
+    g.add_vehicle(1, vt::WARMACHINE, c, 0).unwrap();
+    let id = g.spawn_settler(2, 29, c.offset(6, 6)).unwrap();
+    g.make_unit(id);
+    let mut way = vec![6];
+    run_until(&mut g, 60, |g| {
+        let p = g.entities.get(id).unwrap().pos;
+        let d = p.dist(c);
+        assert_eq!(p, c.offset(d, d), "he left the straight way: {way:?}");
+        if way.last() != Some(&d) {
+            way.push(d);
+        }
+        d == 2
+    })
+    .expect("he reaches the machine");
+    assert_eq!(way, [6, 5, 4, 3, 2]);
+}
+
+/// A machine that stands in the way does not hold anybody up.
+#[test]
+fn soldiers_walk_around_a_parked_machine() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let open = |g: &Game, c: Pos| {
+        let all = |r: i32| (-r..=r).flat_map(move |y| (-r..=r).map(move |x| c.offset(x, y)));
+        g.wheeler_fits(c, 0) && g.wheeler_passable(c) && all(8).all(|p| g.world.inside(p) && g.world.free(p))
+    };
+    let Some(c) = (Spiral::get().entries.iter())
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .find(|&c| c.dist(start) > 25 && open(&g, c))
+    else {
+        return;
+    };
+    g.add_vehicle(1, vt::WARMACHINE, c, 0).unwrap();
+    let id = g.spawn_settler(1, 29, c.offset(-6, -6)).unwrap();
+    g.make_unit(id);
+    let to = c.offset(6, 6);
+    cmd(&mut g, 1, Command::MoveUnits { player: 1, ids: vec![id], to, flags: 0 });
+    let t = run_until(&mut g, 400, |g| g.entities.get(id).unwrap().pos.dist(to) <= 1);
+    assert!(t.is_some(), "he is stuck at {:?}, the machine stands at {c:?}", g.entities.get(id).unwrap().pos);
+}
+
 #[test]
 fn war_machine_takes_ammo_from_nearby_pile() {
     let Some(mut g) = game("Map/Campaign/roman01.map") else {
@@ -684,6 +746,22 @@ fn transport_ship_carries_goods_between_ports() {
         let b = g.place_finished_building(player, t, bp).unwrap();
         eprintln!("{map} p{player}: ports at {ap:?} and {bp:?}");
         give(&mut g, player, ap, gd("STONE"), 8);
+        // somebody must work there
+        for at in [ap, bp] {
+            // (more than the carriers that are kept back)
+            for _ in 0..8 {
+                let c = g.free_cell_near(at).unwrap();
+                g.spawn_settler(player, 1, c).unwrap();
+            }
+        }
+        let inside = |g: &Game| [a, b].map(|p| g.entities.building(p).unwrap().worker_inside);
+        if run_until(&mut g, 6000, |g| inside(g) == [true; 2]).is_none() {
+            let workers = [a, b].map(|p| {
+                let w = g.entities.building(p).unwrap().worker;
+                (w, g.entities.get(w).map(|e| (e.pos, g.entities.settler(w).map(|s| (s.stype, format!("{:?}", s.activity))))))
+            });
+            panic!("{map} p{player}: no workers in the ports: {:?}, {workers:?}", inside(&g));
+        }
         let dock = g.dock_of(a).unwrap();
         let ship = g
             .add_vehicle(player, vt::TRANSPORT, dock, -1)
@@ -720,6 +798,37 @@ fn transport_ship_carries_goods_between_ports() {
         return;
     }
     eprintln!("no map with two port sites for one player");
+}
+
+/// A carrier works in every port, a market place needs nobody. Ports of older
+/// saves had none: they call one after loading.
+#[test]
+fn ports_call_a_carrier() {
+    let Some(mut g) = game("Map/Campaign/MCD2_viking1.map") else {
+        return;
+    };
+    g.ensure_water();
+    let start = g.players[1].start;
+    let port = (52..=57).find_map(|t| place_near(&mut g, 2, t, start, 70)).expect("port");
+    let market = place_near(&mut g, 2, bt("MARKETPLACE"), start, 40).expect("market place");
+    let at = g.entities.get(port).unwrap().pos;
+    for _ in 0..3 {
+        let c = g.free_cell_near(at).unwrap();
+        g.spawn_settler(2, 1, c).unwrap();
+    }
+    // as an older release left it: waiting, but not on the schedule
+    g.sched.unregister(port);
+    let worker = |g: &Game, id: Id| {
+        let b = g.entities.building(id).unwrap();
+        (b.worker != 0, b.worker_inside)
+    };
+    run(&mut g, 100);
+    assert_eq!(worker(&g, port), (false, false));
+    wusel_game::save_layout::upgrade(&mut g, 5);
+    run_until(&mut g, 3000, |g| worker(g, port) == (true, true)).expect("the port's worker");
+    run(&mut g, 200);
+    assert_eq!(worker(&g, port), (true, true), "he stays there");
+    assert_eq!(worker(&g, market), (false, false));
 }
 
 /// Deterministic with snapshot resume while vehicles fight, ferry and trade.
@@ -910,7 +1019,9 @@ fn idle_ships_drift_apart() {
     let Some(mut g) = game("Map/Campaign/viking02.map") else { return };
     g.ensure_water();
     let start = g.players[0].start;
-    let cells = || Spiral::get().entries.iter().map(|e| start.offset(e.dx as i32, e.dy as i32));
+    let mut all: Vec<Pos> = (0..g.world.cells()).map(|i| g.world.pos(i)).collect();
+    all.sort_by_key(|c| c.dist(start));
+    let cells = || all.iter().copied();
     let shore = cells().find(|&c| g.is_water(c) && g.ship_nav(c) != 1).expect("shallow water");
     let open = |c: Pos| Spiral::get().up_to(12).iter().all(|e| g.ship_nav(c.offset(e.dx as i32, e.dy as i32)) == 1);
     let a = cells().find(|&c| open(c) && open(c.offset(14, 0))).expect("open water");

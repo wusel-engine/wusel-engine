@@ -23,7 +23,7 @@ use wusel_input::{
 use wusel_ui::{
     node::{Id, id},
     screen::Screen,
-    ui::{Event, What},
+    ui::{Event, Grip, What},
 };
 
 const HD: Screen = Screen { w: 1920.0, h: 1080.0, safe: wusel_ui::geom::Sides { left: 0.0, top: 0.0, right: 0.0, bottom: 0.0 }, mm: 0.0, touch: false, zoom: 1.0 };
@@ -91,7 +91,7 @@ fn nothing_is_cut_or_covered() {
 fn messages_do_not_pile_up() {
     let mut d = Desk::new(SKINS[0], "en", HD);
     d.show(KINDS[0]);
-    let shown = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.starts_with("Told")).count();
+    let shown = |d: &Desk| d.ui.floating().iter().filter(|t| t.text.starts_with("Told")).count();
     for _ in 0..10 {
         d.ui.notify("Told once", 4.0);
     }
@@ -622,4 +622,91 @@ fn no_character_is_missing() {
             }
         }
     }
+}
+
+// ---- a picture to point at ----
+
+fn with_plot(screen: Screen) -> Desk {
+    use wusel_ui::{node::{Plot, plot}, page::{Body, Page}};
+    let mut d = Desk::new("night", "en", screen);
+    d.plug_pad(1, 0x045e, 0x0b13);
+    let land = |_: &wusel_ui::screen::Room| plot("land", Plot { ratio: 2.0, ..Plot::default() }).fill();
+    d.ui.open(Page::new("with a plot", "plot", "A picture").with("main", Body::Own(std::rc::Rc::new(land))));
+    d.wait(1.0);
+    d
+}
+
+/// What was done on the picture, places in hundredths.
+fn pointed(events: &[Event]) -> Vec<(i32, i32, Grip)> {
+    let of = |e: &Event| {
+        let What::Point { at, grip } = e.what else { return None };
+        assert_eq!(e.id, id("land"));
+        Some(((at.0 * 100.0).round() as i32, (at.1 * 100.0).round() as i32, grip))
+    };
+    events.iter().filter_map(of).collect()
+}
+
+#[test]
+fn a_mouse_points_at_a_picture() {
+    let mut d = with_plot(HD);
+    let r = d.ui.sheets()[0];
+    assert!((r.w / r.h - 2.0).abs() < 0.02 && r.h > 300.0, "{r:?}");
+    let at = |x: f32, y: f32| (r.x + r.w * x, r.y + r.h * y);
+    let (x, y) = at(0.25, 0.5);
+    assert_eq!(pointed(&d.cursor(x, y)), [(25, 50, Grip::Over)]);
+    assert_eq!(pointed(&d.button(true)), [(25, 50, Grip::Down)]);
+    let (x, y) = at(0.5, 0.75);
+    assert_eq!(pointed(&d.cursor(x, y)), [(50, 75, Grip::Move)]);
+    // it is held also beside the picture
+    let (x, y) = at(1.1, -0.1);
+    assert_eq!(pointed(&d.cursor(x, y)), [(100, 0, Grip::Move)]);
+    assert_eq!(pointed(&d.button(false)), [(100, 0, Grip::Up)]);
+    assert!(pointed(&d.frame()).is_empty());
+    let (x, y) = at(0.1, 0.1);
+    assert_eq!(pointed(&d.cursor(x, y)), [(10, 10, Grip::Over)]);
+}
+
+#[test]
+fn a_finger_points_at_a_picture() {
+    let phone = screens().into_iter().find(|s| s.0 == "phone").unwrap().1;
+    let mut d = with_plot(phone);
+    let r = d.ui.sheets()[0];
+    let at = |x: f32, y: f32| (r.x + r.w * x, r.y + r.h * y);
+    let mut all = Vec::new();
+    for (phase, x) in [(TouchPhase::Down, 0.2), (TouchPhase::Move, 0.4), (TouchPhase::Move, 0.6), (TouchPhase::Up, 0.6)] {
+        let (x, y) = at(x, 0.5);
+        all.extend(pointed(&d.finger(phase, x, y)));
+    }
+    let grips: Vec<Grip> = all.iter().map(|p| p.2).filter(|g| *g != Grip::Over).collect();
+    assert_eq!((grips.first(), grips.last()), (Some(&Grip::Down), Some(&Grip::Up)), "{all:?}");
+    assert!(all.iter().any(|p| p.0 == 20 && p.2 == Grip::Down) && all.last().unwrap().0 == 60, "{all:?}");
+}
+
+#[test]
+fn a_controller_points_at_a_picture() {
+    let mut d = with_plot(HD);
+    d.push(1, B::Down);
+    d.ui.focus(0, "land", 0);
+    // first onto the picture, into its middle
+    assert_eq!(pointed(&d.push(1, B::South)), [(50, 50, Grip::Over)]);
+    let moved = pointed(&d.push(1, B::Right));
+    assert!(matches!(moved[..], [(51, 50, Grip::Over)]), "{moved:?}");
+    assert_eq!(pointed(&d.push(1, B::South)).iter().map(|p| p.2).collect::<Vec<_>>(), [Grip::Down, Grip::Up]);
+    // the stick: held and moved, then given up
+    d.pad(1, B::South, true);
+    d.frame();
+    d.axis(1, PadAxis::LeftX, 1.0);
+    let all = pointed(&d.wait(0.6));
+    assert!(all.len() > 5 && all.iter().all(|p| p.2 == Grip::Move) && all.last().unwrap().0 > 55, "{all:?}");
+    d.axis(1, PadAxis::LeftX, 0.0);
+    d.frame();
+    assert_eq!(pointed(&d.push(1, B::East)).iter().map(|p| p.2).collect::<Vec<_>>(), [Grip::Cancel]);
+    d.pad(1, B::South, false);
+    d.frame();
+    // off the picture, and only then off the page
+    d.push(1, B::East);
+    assert_eq!(d.ui.page(), id("with a plot"));
+    d.push(1, B::East);
+    d.wait(1.0);
+    assert_eq!(d.ui.page(), id("start"));
 }

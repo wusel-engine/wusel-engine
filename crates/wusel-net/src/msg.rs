@@ -3,6 +3,7 @@
 use crate::transport::MAX_DATAGRAM;
 use wusel_match::Order;
 use wusel_match::setup::{Setup, Wish};
+use wusel_match::starts::No;
 use serde::{Deserialize, Serialize};
 
 pub const PROTOCOL: u32 = 14;
@@ -94,6 +95,15 @@ pub enum Msg {
         index: u16,
         count: u16,
         data: Vec<u8>,
+    },
+    /// Host → guest: people choose where they begin. The land without
+    /// anybody on it ([`crate::lobby::Land`], compressed), so that nobody
+    /// needs the file of the map.
+    Land(Vec<u8>),
+    /// Host → guest: this person cannot begin there.
+    NoStart {
+        local: u8,
+        why: No,
     },
 }
 

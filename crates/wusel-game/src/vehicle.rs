@@ -93,6 +93,8 @@ pub const WHEELER_LOAD: u8 = 5;
 pub const BOARD_DIST: i32 = 6;
 /// A ship can land passengers when walkable land is within this ring.
 pub const LANDING_RING: usize = 5;
+/// Ticks the lightning of the Vikings' war machine plays (its pictures).
+const HAMMER_TICKS: u32 = 31;
 /// Ticks between a vehicle's periodic updates (ammunition, repair).
 pub const PERIODIC: u32 = 40;
 
@@ -638,8 +640,7 @@ impl Game {
         if let Some(v) = self.entities.vehicle_mut(id) {
             v.dir = dir;
         }
-        let d = 1 + self.rng.modulo(8);
-        self.sched.register(id, d);
+        self.sched.register(id, 1);
         Some(id)
     }
 
@@ -1456,7 +1457,8 @@ impl Game {
         } else {
             0
         };
-        vm.reload_until = tick + turn + reload;
+        // (the turn before the first shot counts as reloading)
+        vm.reload_until = tick + reload;
         vm.fire_at = tick + turn + aim;
         vm.fire_target = target;
         vm.fire_uid = tuid;
@@ -1489,14 +1491,9 @@ impl Game {
         let s = self.strength_at(owner, pos);
         let damage = ((s * info.damage + 127) >> 8).max(1);
         let tpos = self.entities.get(t).unwrap().pos;
-        let viking_machine = tribe == 1 && v.vtype == vt::WARMACHINE;
-        let flight = if viking_machine {
-            1
-        } else {
-            10 + tpos.dist(pos) as u32
-        };
+        let missile = crate::military::missile::of_vehicle(v.vtype == vt::WARSHIP, tribe);
         self.veh.hits.push(Hit {
-            at: tick + flight + 1,
+            at: tick + 1 + self.missile_ticks(missile, pos, tpos) + 1,
             target: t,
             uid,
             damage,
@@ -1508,8 +1505,37 @@ impl Game {
             to: tpos,
             start: tick,
             kind: warrior_type(v.vtype),
-            missile: crate::military::missile::of_vehicle(v.vtype == vt::WARSHIP, tribe),
+            missile,
         });
+    }
+
+    /// How long a missile from `from` to `to` is seen, in ticks: by the
+    /// length of its way on the screen (24 pixels a cell, 12 a row, the
+    /// ground's height), without the ends where it is hidden behind the
+    /// shooter and in the target.
+    pub fn missile_ticks(&self, kind: u8, from: Pos, to: Pos) -> u32 {
+        use crate::military::missile as m;
+        // pixels hidden at each end, pixels a tick
+        let (hidden, pace) = match kind {
+            // not flying: the lightning at the target plays once
+            m::THORSHAMMER => return HAMMER_TICKS,
+            m::STONE_ROMAN | m::STONE_VIKING | m::STONE_MAYA => (90, 25),
+            m::DART => (30, 20),
+            m::TOWER_STONE => (0, 20),
+            _ => (50, 20),
+        };
+        let raised = |p: Pos| {
+            let h = if self.world.inside(p) { self.world.height[self.world.idx(p)] } else { 0 };
+            h as i64 * 99 / 80
+        };
+        let (dx, dy) = ((to.x - from.x) as i64, (to.y - from.y) as i64);
+        let (sx, sy) = (24 * dx - 12 * dy, 12 * dy - raised(to) + raised(from));
+        let square = (sx * sx + sy * sy) as u64;
+        let hidden = 2 * hidden as u64;
+        if square <= hidden * hidden {
+            return 1;
+        }
+        ((square.isqrt() - hidden) / pace).max(1) as u32 + 1
     }
 
     // ------------------------------------------------------------ tick

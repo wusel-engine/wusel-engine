@@ -1,11 +1,13 @@
 //! Host and guest lockstep sessions.
 
+use crate::lobby::Countdown;
 use crate::msg::{Joiner, Msg, PART, PROTOCOL, Roster, compress, decompress, encode, frames};
 use crate::transport::{NetEvent, PeerId, Transport};
 use wusel_game::game::Game;
 use wusel_game::rules::Rules;
 use wusel_match::ai::Crew;
 use wusel_match::setup::{Setup, Wish};
+use wusel_match::starts::{No, Spots};
 use wusel_match::{Match, Order, Rulebook};
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -868,6 +870,15 @@ pub struct GuestSession<T: Transport> {
     /// in it.
     pub lobby: Option<Setup>,
     pub machine: u32,
+    /// People choose where they begin: the land without anybody on it, and
+    /// where there is room. (`lobby.starts.now` tells that it is going on, a
+    /// little before the land is here, and counts down.)
+    pub land: Option<Match>,
+    pub spots: Option<Spots>,
+    /// People at this machine who could not begin where they wanted, and why
+    /// not.
+    pub refused: Vec<(u8, No)>,
+    countdown: Option<Countdown>,
     pub chat: Vec<(String, String)>,
     /// The link to the host is down; the next peer to join is taken as the
     /// host again (after the client rejoined the room), and the link counts
@@ -905,6 +916,10 @@ impl<T: Transport> GuestSession<T> {
             texture_set: 2,
             lobby: None,
             machine: 0,
+            land: None,
+            spots: None,
+            refused: Vec::new(),
+            countdown: None,
             chat: Vec::new(),
             host_lost: false,
             game_version: game_version.into(),
@@ -1072,8 +1087,18 @@ impl<T: Transport> GuestSession<T> {
                     self.machine = machine;
                     self.players = setup.players_of(machine);
                     self.player = first(&self.players);
+                    self.countdown = setup.starts.now.map(|left| Countdown::new(Some(left).filter(|_| setup.starts.time > 0)));
+                    if setup.starts.now.is_none() {
+                        (self.land, self.spots) = (None, None);
+                        self.refused.clear();
+                    }
                     self.lobby = Some(setup);
                 }
+                Msg::Land(data) => match crate::lobby::land(&data, &self.rules) {
+                    Ok((land, spots, set)) => (self.land, self.spots, self.texture_set) = (Some(land), Some(spots), set),
+                    Err(e) => log::warn!("the land from the host: {e}"),
+                },
+                Msg::NoStart { local, why } => self.refused.push((local, why)),
                 Msg::Roster(r) => self.roster = Some(r),
                 Msg::Pause { by, .. } => self.paused = by,
                 Msg::Options { values } => self.options = Some(values),
@@ -1082,6 +1107,9 @@ impl<T: Transport> GuestSession<T> {
                 }
                 _ => {}
             }
+        }
+        if let (Some(c), Some(setup)) = (&self.countdown, &mut self.lobby) {
+            setup.starts.now = Some(c.left());
         }
     }
 

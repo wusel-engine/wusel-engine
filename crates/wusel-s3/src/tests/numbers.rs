@@ -90,7 +90,7 @@ fn the_peoples_differ_only_in_what_the_list_says() {
 #[test]
 fn no_change_changes_nothing() {
     let usual = Numbers::default();
-    assert_eq!(Numbers::new(Changes::default()), usual);
+    assert_eq!(Numbers::new(&Changes::default(), Changes::default()), usual);
     // written out, or unknown
     let mut all = Changes::default();
     all.0.insert("moon.cost.cheese".into(), 3);
@@ -98,7 +98,7 @@ fn no_change_changes_nothing() {
         let key = s.tribe.map_or(s.name.clone(), |t| format!("{t}/{}", s.name));
         all.0.insert(key, s.original);
     }
-    let same = Numbers::new(all.clone());
+    let same = Numbers::new(&Changes::default(), all.clone());
     assert_eq!(same.changes(), &all, "a preset passes through unharmed");
     let bare = |n: &Numbers| format!("{n:?}").split_once("houses").unwrap().1.to_owned();
     assert_eq!(bare(&same), bare(&usual));
@@ -108,7 +108,7 @@ fn no_change_changes_nothing() {
 /// mixed up.
 #[test]
 fn every_number_arrives() {
-    let bare = |changes: Changes| format!("{:?}", Numbers::new(changes)).split_once("houses").unwrap().1.to_owned();
+    let bare = |changes: Changes| format!("{:?}", Numbers::new(&Changes::default(), changes)).split_once("houses").unwrap().1.to_owned();
     let usual = bare(Changes::default());
     let mut seen = BTreeMap::new();
     for s in &stats() {
@@ -227,7 +227,7 @@ fn towers_hold_more_or_less_land_and_soldiers() {
     assert!(small * 3 < usual, "{small}");
     assert_eq!((places, more), (3, 5));
     // it has room for bowmen on the same place
-    let places = Numbers::new(changes(&[("0/tower.garrison.bowmen", 3)]));
+    let places = Numbers::new(&Changes::default(), changes(&[("0/tower.garrison.bowmen", 3)]));
     let places = places.garrison(People::Roman, BuildingKind::Tower);
     assert_eq!(places.iter().filter(|g| g.class == SoldierClass::Bowman).count(), 3);
 }

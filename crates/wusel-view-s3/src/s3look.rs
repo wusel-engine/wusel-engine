@@ -70,7 +70,7 @@ pub struct S3Look {
     graphics: Graphics,
     places: HashMap<(People, Building), Places>,
     /// The same of our own buildings.
-    own_places: Vec<(Own, Manner, BuildingPlaces)>,
+    own_places: Vec<((Manner, Own), BuildingPlaces)>,
     /// Number of frames of a sequence, 0: does not exist.
     frames: Mutex<HashMap<(u8, u16), u16>>,
     /// The animation of the people and the Romans' one.
@@ -155,18 +155,8 @@ impl S3Look {
 
 /// Bit in a [`PictureId`] of this look.
 const SHADOW: u64 = 1 << 40;
-/// And this one: a drawing of our own, `manner << 12 | kind << 4 | picture`.
+/// And this one: a drawing of our own, `manner << 16 | kind << 8 | picture`.
 const OWN: u64 = 1 << 41;
-
-/// How our own drawings look that stand among the buildings of a people.
-pub fn manner(people: People) -> Manner {
-    match people {
-        People::Roman => Manner::S3Romans,
-        People::Egyptian => Manner::S3Egyptians,
-        People::Asian => Manner::S3Asians,
-        People::Amazon => Manner::S3Amazons,
-    }
-}
 
 /// Our own drawing of a building that the game does not have.
 fn own(what: &BuildingInfo) -> Option<&'static Art> {
@@ -174,24 +164,24 @@ fn own(what: &BuildingInfo) -> Option<&'static Art> {
 }
 
 fn own_id(art: &Art, picture: usize) -> PictureId {
-    PictureId(OWN | (art.manner as u64) << 12 | (art.kind as u64) << 4 | picture as u64)
+    PictureId(OWN | (art.manner.number() as u64) << 16 | (art.kind.number() as u64) << 8 | picture as u64)
 }
 
 fn own_image(number: u64) -> Option<Image> {
-    let manner = *Manner::ALL.get(number as usize >> 12)?;
-    let kind = *Own::ALL.get((number as usize >> 4) & 0xFF)?;
-    let picture = drawings::picture(kind, manner, number as usize & 15)?;
+    let part = |shift: u32| (number >> shift) as usize & 0xFF;
+    let (manner, kind) = (*Manner::ALL.get(part(16))?, *Own::ALL.get(part(8))?);
+    let picture = drawings::picture(kind, manner, part(0))?;
     let p = picture.get();
     let (width, height, rgba) = (p.width, p.height, p.rgba.clone());
     Some(Image { width, height, origin: picture.origin, rgba, player: None })
 }
 
-fn own_places() -> Vec<(Own, Manner, BuildingPlaces)> {
-    let place = |[x, y]: [i8; 2], row| Place { at: [x as f32, y as f32], row };
+fn own_places() -> Vec<((Manner, Own), BuildingPlaces)> {
+    let place = |[x, y]: [i16; 2], row| Place { at: [x as f32, y as f32], row };
     let places = drawings::all().iter().filter_map(|a| {
         let flag = Some((FlagKind::Roof, place(a.yard?.flag, 0.6)));
         let smoke = a.smoke.map(|(fire, at)| (fire > 0, place(at, 5.0)));
-        Some((a.kind, a.manner, BuildingPlaces { flag, smoke, soldiers: Vec::new() }))
+        Some(((a.manner, a.kind), BuildingPlaces { flag, smoke, soldiers: Vec::new() }))
     });
     places.collect()
 }
@@ -367,7 +357,7 @@ impl Look for S3Look {
 
     fn image(&self, picture: PictureId) -> Option<Image> {
         if picture.0 & OWN != 0 && picture.0 >> 42 == 0 {
-            return own_image(picture.0 & 0xF_FFFF);
+            return own_image(picture.0 & 0xFF_FFFF);
         }
         let (picture, shadow) = from_id(picture);
         self.decode(picture, shadow)
@@ -451,10 +441,7 @@ impl Look for S3Look {
 
     fn places_of(&self, what: &BuildingInfo) -> Option<&BuildingPlaces> {
         match own(what) {
-            Some(art) => {
-                let mut places = self.own_places.iter();
-                places.find(|(k, m, _)| (*k, *m) == (art.kind, art.manner)).map(|(.., p)| p)
-            }
+            Some(art) => self.own_places.iter().find(|(k, _)| *k == (art.manner, art.kind)).map(|(_, p)| p),
             None => self.places(what.kind, what.people),
         }
     }
@@ -794,6 +781,17 @@ fn ground_texture(index: usize, picture: &Picture) -> GroundTexture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_drawing_is_found_by_its_number() {
+        for art in drawings::all() {
+            for (n, picture) in art.pictures.iter().enumerate() {
+                let image = own_image(own_id(art, n).0 & !OWN);
+                let image = image.unwrap_or_else(|| panic!("{:?} {:?} {n}", art.kind, art.manner));
+                assert_eq!((image.origin, image.rgba.len()), (picture.origin, picture.get().rgba.len()));
+            }
+        }
+    }
 
     #[test]
     fn places_of_all_buildings() {

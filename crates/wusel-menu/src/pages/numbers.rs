@@ -103,6 +103,27 @@ impl Line<'_> {
 }
 
 impl Menu {
+    /// The usual numbers are those of the options in use.
+    pub(crate) fn choose_bases(&mut self) {
+        let mut numbers = std::mem::take(&mut self.world.numbers);
+        let is_on = |key: &str| self.world.options.iter().find(|o| o.key == key).is_some_and(|o| self.option_value(o) != 0);
+        let mut changed = false;
+        for n in &mut numbers {
+            let on = n.bases.iter().map(|b| is_on(&b.0)).collect();
+            changed |= n.choose_bases(on);
+        }
+        self.world.numbers = numbers;
+        if changed {
+            self.lists.borrow_mut().remove("subject-list");
+        }
+    }
+
+    /// The usual numbers are the original's, or those of a base.
+    fn usual_text(&self, texts: [&'static str; 2]) -> &'static str {
+        let is_based = self.numbers_of().is_some_and(|n| n.on.contains(&true));
+        texts[usize::from(is_based)]
+    }
+
     fn numbers_of(&self) -> Option<&Numbers> {
         let l = &self.at.numbers.list;
         self.world.numbers.iter().find(|n| n.tag == l.game).or(self.world.numbers.first())
@@ -214,7 +235,7 @@ impl Menu {
         } else {
             l.stats.iter().map(|s| format!("{} {}", of_tribe(s.tribe), self.number_text(s, s.original))).collect::<Vec<_>>().join(", ")
         };
-        let mut help = self.tw("number-help", &[("value", &original)]);
+        let mut help = self.tw(self.usual_text(["number-help", "number-help-based"]), &[("value", &original)]);
         if let Some(meaning) = n.helps.get(&s.field) {
             help = format!("{meaning} {help}");
         }
@@ -383,7 +404,7 @@ impl Menu {
         let (s, v) = (l.stats[0], l.value(&self.changes(&n.tag)));
         let now = format!("{}", v as f32 / shown(s.unit).0);
         let title = format!("{}: {}", self.subject_name(n, s), self.field_name(n, s));
-        let text = self.tw("number-range", &[("from", &self.number_text(s, s.min)), ("to", &self.number_text(s, s.max)), ("value", &self.number_text(s, s.original))]);
+        let text = self.tw(self.usual_text(["number-range", "number-range-based"]), &[("from", &self.number_text(s, s.min)), ("to", &self.number_text(s, s.max)), ("value", &self.number_text(s, s.original))]);
         let q = Question { title, text, input: Some((now, String::new(), 12)), ..self.question("", "", &["cancel", "original", "ok"]) };
         self.over(ui, None, Place::Center, Over::Ask(q, Then::Number(name.into())));
     }

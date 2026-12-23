@@ -19,6 +19,7 @@ mod rest;
 mod saves;
 mod sheets;
 mod start;
+mod starts;
 
 use crate::{
     menu::Menu,
@@ -39,6 +40,7 @@ pub struct Pages {
     pub campaigns: List,
     pub campaign: campaigns::Open,
     pub free: free::Free,
+    pub starts: starts::Starts,
     pub maps: maps::Maps,
     pub library: library::Library,
     pub generator: generator::Workshop,

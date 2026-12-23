@@ -190,7 +190,7 @@ fn a_preset_as_text() {
     d.click("preset:own-1");
     d.click("share");
     let text = d.client.clipboard.clone();
-    assert!(text.starts_with("WuselPreset1-"), "{text}");
+    assert!(text.starts_with("WuselPreset2-"), "{text}");
 
     // somebody else, with an older version that does not know everything
     let mut w = sample::full();
@@ -216,7 +216,7 @@ fn a_preset_as_text() {
     assert_eq!(p.unknown["values"]["hints"], serde_json::json!(false));
     // and what was not known here goes on to the next
     d.click("share");
-    assert!(d.client.clipboard.starts_with("WuselPreset1-") && d.client.clipboard != text);
+    assert!(d.client.clipboard.starts_with("WuselPreset2-") && d.client.clipboard != text);
     let shared = wusel_share::find(&d.client.clipboard).unwrap();
     assert_eq!(shared.data["values"]["hints"], serde_json::json!(false));
 
@@ -241,6 +241,12 @@ fn an_option_belongs_to_a_preset() {
     assert_eq!((d.menu.world.presets.len(), d.menu.world.preset), (4, 3));
     assert_eq!(d.menu.world.presets[3].values["hd"], 0);
     assert!(d.reads("Vanilla+, changed"));
+    // it is saved with the change before it is used: what is not there yet cannot be used
+    let done = &d.client.done;
+    let id = &d.menu.world.presets[3].id;
+    let saved = done.iter().position(|o| matches!(o, Out::SavePreset(p) if p.id == *id && p.values["hd"] == 0));
+    let used = done.iter().position(|o| matches!(o, Out::UsePreset(p) if p == id));
+    assert!(saved.is_some() && saved < used, "saved: {saved:?}, used: {used:?}");
     // one setting of the machine has nothing to do with it
     d.menu.world.preset = 0;
     d.say("search", What::Text("music".into()));
@@ -289,6 +295,42 @@ fn a_number_and_back() {
     assert_eq!(changed(&d), 0);
 }
 
+/// An option can give a game other usual numbers: the page shows them as such, and what is
+/// changed lies on top.
+#[test]
+fn an_option_brings_its_own_numbers() {
+    let mut w = sample::full();
+    let mut base = wusel_stats::Changes::default();
+    base.0.insert("s0.health".into(), 130);
+    w.numbers.iter_mut().find(|n| n.tag == "s4").unwrap().bases = vec![("carriers".into(), base)];
+    let mut d = desk(w);
+    let health = |d: &mut Desk, preset: usize| {
+        d.menu.world.preset = preset;
+        d.show("numbers");
+        d.say("subject:building:BUILDING_0", What::Press);
+        d.wait(0.1);
+        let page = d.menu.shown();
+        let Some(Body::Options(o)) = page.part("main") else { panic!("no numbers") };
+        let entry = o.iter().find(|e| e.id == "stat:s0.health".into()).unwrap();
+        (entry.changed, if let Value::Slider { v, .. } = entry.value { v } else { 0.0 })
+    };
+    // off, on, and off again
+    assert_eq!(health(&mut d, 0), (false, 100.0));
+    assert_eq!(health(&mut d, 2), (false, 130.0));
+    assert_eq!(health(&mut d, 0), (false, 100.0));
+    assert_eq!(health(&mut d, 2), (false, 130.0));
+    d.say("stat:s0.health", What::More);
+    assert!(d.reads("With the options in use: 130") && !d.reads("In the original: 1"));
+    d.click("answer:0");
+    // the original's value is a change here
+    d.say("stat:s0.health", What::Slide(100.0));
+    let c = d.menu.world.presets[d.menu.world.preset].numbers["s4"].0.clone();
+    assert_eq!(c.into_iter().collect::<Vec<_>>(), [("s0.health".to_string(), 100)]);
+    d.click("reset-subject");
+    let own = d.menu.world.preset;
+    assert_eq!(health(&mut d, own), (false, 130.0));
+}
+
 #[test]
 fn four_at_one_screen() {
     let mut w = sample::full();
@@ -325,6 +367,57 @@ fn four_at_one_screen() {
     d.hold(1, B::West, 1.0);
     d.wait(0.3);
     assert_eq!(d.menu.page(), "free");
+}
+
+#[test]
+fn egyptians_with_the_economy_of_the_trojans() {
+    use wusel_match::{GameId, setup::Tribe};
+    let mut d = desk(sample::full());
+    d.show("maps");
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    assert_eq!(d.menu.page(), "free");
+    d.wait(0.5);
+    let place = |d: &Desk, n: u8| d.menu.world.setup.as_ref().unwrap().place(n).unwrap().clone();
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    let (s3, s4) = (|number| Tribe { game: GameId::S3, number }, |number| Tribe { game: GameId::S4, number });
+    // they stand below the tribes of the map's game, each with the economy it usually has
+    let s = d.menu.world.setup.clone().unwrap();
+    let first = 1 + s.all_tribes(own).len();
+    let egyptians = s.guises(own).iter().position(|g| *g == (s3(1), s4(4))).expect("Egyptians");
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    // (the list is longer than its window)
+    d.ui.focus(0, format!("choice:{}", first + egyptians).as_str(), 0);
+    d.wait(0.6);
+    let texts = |d: &Desk| d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>();
+    assert!(d.reads("Egyptians (Trojans)"), "{:?}", texts(&d));
+    d.click(&format!("choice:{}", first + egyptians));
+    assert_eq!((place(&d, own).tribe, place(&d, own).guise), (Some(s4(4)), Some(s3(1))));
+    d.wait(0.4);
+    assert!(d.reads("Egyptians (Trojans)"), "{:?}", texts(&d));
+    // now there is a line for every economy they can have
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    let variants = d.menu.world.setup.as_ref().unwrap().variants(own, s3(1));
+    let vikings = variants.iter().position(|v| *v == s4(1)).expect("Vikings");
+    d.click(&format!("choice:{}", first + egyptians + vikings));
+    assert_eq!((place(&d, own).tribe, place(&d, own).guise), (Some(s4(1)), Some(s3(1))));
+    // a computer player is arranged on its own page
+    let other = if own == 1 { 2 } else { 1 };
+    d.click(&format!("who:{other}"));
+    d.wait(0.4);
+    d.click("ai:s4");
+    let s = d.menu.world.setup.clone().unwrap();
+    let amazons = s.guises(other).iter().position(|g| g.0 == s3(3)).expect("Amazons");
+    d.click(&format!("its-tribe:{}", 1 + s.all_tribes(other).len() + amazons));
+    assert_eq!((place(&d, other).tribe, place(&d, other).guise), (Some(s4(1)), Some(s3(3))));
+    d.push(1, B::East);
+    d.click("begin");
+    let s = started(&d).expect("a match has begun");
+    assert_eq!((s.place(own).unwrap().guise, s.place(other).unwrap().guise), (Some(s3(1)), Some(s3(3))));
 }
 
 #[test]
@@ -395,7 +488,7 @@ fn a_random_map() {
     assert_ne!(last(&d).seed, first.seed);
     d.click("copy");
     let (code, recipe) = (d.client.clipboard.clone(), last(&d));
-    assert!(code.starts_with("WuselMap1-"));
+    assert!(code.starts_with("WuselMap2-"));
     for _ in 0..6 {
         d.click("undo");
     }
@@ -472,7 +565,7 @@ fn computer_players_of_ones_own() {
     d.click("minds");
     assert_eq!(d.menu.page(), "minds");
     d.click("share");
-    assert!(d.client.clipboard.starts_with("WuselAi1-"));
+    assert!(d.client.clipboard.starts_with("WuselAi2-"));
     d.click("paste");
     assert!(d.ui.is_open("message") && d.reads("Old fox"));
     d.click("answer:1");
@@ -689,4 +782,142 @@ fn without_the_game() {
     d.wait(0.3);
     assert_eq!(d.menu.page(), "campaigns");
     assert!(d.reads("needs the files"), "it says why");
+}
+
+// ---- where everybody begins ----
+
+fn at_starts(kind: &str) -> Desk {
+    let mut d = desk(sample::full());
+    d.show("free");
+    d.say("opt:start_kind", What::Choose(if kind == "areas" { 2 } else { 1 }));
+    d.say("opt:start_choose", What::Switch(false));
+    d.click("starts");
+    assert_eq!(d.menu.page(), "starts");
+    d.wait(0.5);
+    d
+}
+
+/// Where a part of the picture is on the screen.
+fn on_picture(d: &mut Desk, at: (f32, f32)) -> (f32, f32) {
+    let r = d.ui.sheets()[0];
+    (r.x + r.w * at.0, r.y + r.h * at.1)
+}
+
+fn drag(d: &mut Desk, from: (f32, f32), to: (f32, f32)) {
+    use wusel_input::device::{EventKind, MOUSE, MouseButton};
+    let (a, b) = (on_picture(d, from), on_picture(d, to));
+    d.cursor(a.0, a.1);
+    d.input.devices.window(MOUSE, EventKind::Button { button: MouseButton::Left, down: true });
+    d.frame();
+    for n in 1..=4 {
+        let t = n as f32 / 4.0;
+        d.cursor(a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t);
+    }
+    d.input.devices.window(MOUSE, EventKind::Button { button: MouseButton::Left, down: false });
+    d.frame();
+    d.wait(0.2);
+}
+
+fn setup(d: &Desk) -> &wusel_match::setup::Setup {
+    d.menu.world.setup.as_ref().expect("a match")
+}
+
+fn places(d: &Desk) -> Vec<u8> {
+    let s = setup(d);
+    s.players().into_iter().filter(|n| s.place(*n).unwrap().at.is_some()).collect()
+}
+
+#[test]
+fn a_match_begins_as_on_the_map() {
+    let mut d = desk(sample::full());
+    d.show("free");
+    assert!(d.at("starts").is_none(), "there is nothing to set");
+    assert_eq!(d.asked(|o| matches!(o, Out::Land)), 0);
+    d.say("opt:start_kind", What::Choose(1));
+    assert!(d.at("starts").is_some());
+    assert_eq!(d.asked(|o| matches!(o, Out::Land)), 1);
+}
+
+#[test]
+fn a_mouse_sets_places() {
+    let mut d = at_starts("free");
+    assert!(places(&d).is_empty());
+    let at = on_picture(&mut d, (0.55, 0.2));
+    d.click_at(at, 0.0);
+    d.wait(0.2);
+    // the hand goes on to the next one
+    let at = on_picture(&mut d, (0.6, 0.85));
+    d.click_at(at, 0.0);
+    d.wait(0.2);
+    assert_eq!(places(&d), [1, 2], "{:?}", setup(&d).places);
+    let before = setup(&d).place(1).unwrap().at;
+    // whoever is there can be moved
+    drag(&mut d, (0.55, 0.2), (0.75, 0.25));
+    assert!(setup(&d).place(1).unwrap().at.is_some_and(|at| Some(at) != before));
+    assert!(setup(&d).problems().is_empty() || d.menu.page() == "starts");
+    d.click("clear");
+    assert!(places(&d).is_empty());
+    d.click("settle");
+    assert_eq!(places(&d), setup(&d).players());
+}
+
+#[test]
+fn a_controller_sets_places() {
+    let mut d = at_starts("free");
+    d.ui.focus(0, "land", 0);
+    d.wait(0.3);
+    d.push(1, B::Up);
+    d.ui.focus(0, "land", 0);
+    // onto the picture, a little to the side, and there
+    d.push(1, B::South);
+    d.hold(1, B::Up, 1.0);
+    d.push(1, B::South);
+    d.wait(0.2);
+    assert_eq!(places(&d), [1], "{:?}", setup(&d).places);
+    // off the picture again, then off the page
+    d.push(1, B::East);
+    assert_eq!(d.menu.page(), "starts");
+    d.push(1, B::East);
+    d.wait(0.5);
+    assert_eq!(d.menu.page(), "free");
+    assert_eq!(places(&d), [1]);
+}
+
+#[test]
+fn areas_of_teams() {
+    let mut d = at_starts("areas");
+    // they are there at once
+    let teams = setup(&d).starts.areas.len();
+    assert!(teams >= 2, "{:?}", setup(&d).starts);
+    d.click("clear");
+    assert!(setup(&d).starts.areas.is_empty());
+    // the first team's is drawn
+    drag(&mut d, (0.45, 0.2), (0.7, 0.6));
+    assert_eq!(setup(&d).starts.areas.len(), 1);
+    let a = setup(&d).starts.areas[0].rect;
+    assert!(a.width > 20 && a.height > 40, "{a:?}");
+    // … and pulled elsewhere
+    drag(&mut d, (0.55, 0.4), (0.6, 0.45));
+    let b = setup(&d).starts.areas[0].rect;
+    assert!((a.width, a.height) == (b.width, b.height) && a.top < b.top, "{a:?} {b:?}");
+    // a click makes none
+    let at = on_picture(&mut d, (0.8, 0.9));
+    d.click_at(at, 0.0);
+    d.wait(0.2);
+    assert_eq!(setup(&d).starts.areas.len(), 1);
+    d.click("suggest");
+    assert_eq!(setup(&d).starts.areas.len(), teams);
+}
+
+#[test]
+fn guests_look_on() {
+    let mut d = desk(sample::room_world());
+    d.menu.world.machine = 1;
+    d.show("free");
+    d.click("starts");
+    d.wait(0.3);
+    let before = setup(&d).clone();
+    drag(&mut d, (0.3, 0.3), (0.6, 0.6));
+    assert_eq!(*setup(&d), before);
+    assert!(d.at("suggest").is_none() && d.at("clear").is_none());
 }

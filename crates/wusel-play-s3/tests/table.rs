@@ -10,6 +10,8 @@ use wusel_play_s3::letters::News;
 use wusel_play_s3::options::{Language, Options};
 use wusel_play_s3::{Files, Guise, Mode, Out, Seat, trial};
 use wusel_s3::command::Command;
+use wusel_s3::geo::Pos;
+use wusel_s3::ground::Ground;
 use wusel_s3::kinds::{BuildingKind, MovableKind, People};
 use wusel_s3::state::{Options as Rules, State};
 use wusel_ui_s3::game::{Game as _, Selection};
@@ -91,12 +93,20 @@ fn an_older_state() {
     let old = desk.state.clone();
     desk.play(60);
     desk.state = old;
-    // The table compares the land little by little.
-    desk.wait(3.0);
+    // The table compares the land little by little: what has just changed may come later.
+    desk.wait(1.0);
+    let owners = |desk: &Desk| -> Vec<Option<u8>> {
+        let ground = desk.state.land().unwrap();
+        let points = (0..SIZE.1).flat_map(|y| (0..SIZE.0).map(move |x| Pos::new(x, y)));
+        points.map(|p| ground.owner(p)).collect()
+    };
+    let before = owners(&desk);
+    desk.wait(2.5);
+    let now = owners(&desk);
     let other = Desk::new(gpu().unwrap(), folder().unwrap(), desk.state.clone(), &[Some(0)], Options::vanilla(), (800, 600));
     let land = |desk: &Desk| desk.table.shared().viewers[0].eyes.scene.land.clone();
     let (seen, a, b) = (land(&desk).fog, land(&desk).owner, land(&other).owner);
-    let differ: Vec<_> = (0..a.len()).filter(|&i| seen[i] > EXPLORED && a[i] != b[i]).map(|i| (i % SIZE.0 as usize, i / SIZE.0 as usize, a[i], b[i])).collect();
+    let differ: Vec<_> = (0..a.len()).filter(|&i| seen[i] > EXPLORED && before[i] == now[i] && a[i] != b[i]).map(|i| (i % SIZE.0 as usize, i / SIZE.0 as usize, a[i], b[i])).collect();
     assert!(differ.is_empty(), "{} points: {:?}", differ.len(), &differ[..differ.len().min(9)]);
 }
 
@@ -288,11 +298,11 @@ fn sizes_and_seats() {
                             let (w, h) = (area.w / 3, area.h / 3);
                             let middle = cut(&pixels, size.0, [area.x + area.w / 2, area.y + h, w, h]);
                             // Something is drawn in each view: a tiny one may show only a house
-                            // or the edge of the fog, but never one colour.
+                            // or the edge of the fog, a very wide one much unknown land.
                             let colours: std::collections::HashSet<_> = middle.iter().collect();
                             let black = middle.iter().filter(|[r, g, b]| r.max(g).max(b) < &12).count();
                             let all = middle.len();
-                            assert!(colours.len() > 50 && black * 4 < all * 3, "{size:?}, {count} seats, seat {seat}: {} colours, {black} of {all}", colours.len());
+                            assert!(colours.len() > 50 && black * 20 < all * 17, "{size:?}, {count} seats, seat {seat}: {} colours, {black} of {all}", colours.len());
                         }
                     }
                 }

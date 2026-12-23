@@ -96,11 +96,11 @@ fn mana(w: &World, id: MovableId) -> Option<u32> {
     w.s.numbers.machine_kind(kind).filter(|_| kind.takes_mana()).map(|n| n.mana)
 }
 
-/// Ammunition, or the mana for a blow.
+/// Ammunition, if it needs any, or the mana for a blow.
 fn can_shoot(w: &World, id: MovableId) -> bool {
     match mana(w, id) {
         Some(mana) => w.s.players.get(me(w, id).player as usize).is_some_and(|p| p.mana.amount >= mana),
-        None => machine(w, id).ammo > 0,
+        None => machine(w, id).ammo > 0 || w.s.numbers.machine_kind(me(w, id).kind).is_some_and(|m| m.load == 0),
     }
 }
 
@@ -190,6 +190,9 @@ fn find_target(w: &World, id: MovableId) -> Option<Aim> {
     let building = w.s.buildings.iter().filter(fits).min_by_key(|b| (b.pos.distance(from), b.id));
     if let Some(b) = building {
         return Some(Aim::Building(b.id));
+    }
+    if w.s.numbers.machine_kind(m.kind).is_none_or(|m| m.damage_people == 0) {
+        return None;
     }
     let person = w.s.numbers.person(m.kind);
     let max = person.range.min(w.s.numbers.soldier_sight);

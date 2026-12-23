@@ -35,6 +35,7 @@ impl Game {
     /// The built-in Dark Tribe computer logic runs for this player.
     pub fn dark_ai_enabled(&self, player: u8) -> bool {
         self.tribe_of(player) == crate::military::DARK_TRIBE
+            && !self.dark_playable(player)
             && self.ai_level(player) > 0
             && !self
                 .script

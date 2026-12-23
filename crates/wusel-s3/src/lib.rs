@@ -88,7 +88,8 @@
 //! What a building costs, how long somebody works, what a swordsman endures: a
 //! game has all such numbers in one table, [`state::State::numbers`], and
 //! begins with the changes in [`load::Setup::numbers`]. [`numbers::stats`]
-//! lists them. What [`data`] and [`kinds`] say about the same things are the
+//! lists them. [`mono`] has another balancing as a whole, which the options of a
+//! game choose as the base of its table. What [`data`] and [`kinds`] say about the same things are the
 //! usual numbers: good for a picture in a menu, wrong for a running game.
 //!
 //! # For an interface
@@ -346,7 +347,8 @@
 //!   after half a minute of peace, or when somebody is hit elsewhere.
 //! * A healer does not call anybody who has an order or is wanted by a tower.
 //! * Machines of war shoot at buildings the player has seen, the nearest first,
-//!   and at people when no building is in reach. Buildings are not mended.
+//!   and at people when no building is in reach. Buildings are not mended, unless
+//!   the numbers say so.
 //!   Spells and healers have no effect on machines.
 //! * Teams win together. If [`state::Options::treaties`] is on, players can
 //!   also make and end alliances during the match (`SetAlly`).
@@ -450,6 +452,7 @@ pub mod kinds;
 pub mod land;
 pub mod load;
 pub mod magic;
+pub mod mono;
 pub mod movable;
 pub mod notify;
 pub mod numbers;

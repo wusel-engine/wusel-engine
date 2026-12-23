@@ -4,7 +4,7 @@
 use crate::{
     art::{Art, HintSet},
     board::{self, Do},
-    draw::{List, Pic, State, WHITE, faded},
+    draw::{Cmd, Color, List, Pic, State, WHITE, faded},
     focus,
     geom::{DIRS, Dir, Rect},
     node::*,
@@ -15,7 +15,7 @@ use crate::{
     scroll::Scroll,
     skin::{Backdrop, Go, Skin, standard},
     text::Fonts,
-    theme::{Plate, Theme},
+    theme::{Plate, Role, Theme},
     tree::{Lay, NONE, Tree},
 };
 use std::{collections::HashMap, rc::Rc};
@@ -75,6 +75,8 @@ pub enum What {
     Choose(usize),
     Switch(bool),
     Slide(f32),
+    /// Somebody points at the picture of a `Plot`, 0 to 1 to the right and down.
+    Point { at: (f32, f32), grip: Grip },
     /// The text while it is typed …
     Text(String),
     /// … and that it is finished. After `Undone` it is as before.
@@ -87,6 +89,18 @@ pub enum What {
     /// Any other action.
     Act(Action),
     Seat(SeatEvent),
+}
+
+/// What a pointer does on a picture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grip {
+    /// It is there, nothing is held.
+    Over,
+    Down,
+    Move,
+    Up,
+    /// Not after all: as before `Down`.
+    Cancel,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -186,6 +200,17 @@ enum Drag {
     Bar(usize, f32),
     Pan(usize),
     Letters(usize),
+    /// On the picture of a plot.
+    Plot,
+}
+
+/// Somebody without a pointer is on the picture of a plot.
+#[derive(Clone, Copy)]
+struct Cross {
+    page: Id,
+    id: Id,
+    at: (f32, f32),
+    down: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -233,6 +258,10 @@ struct Seat {
     stick: f32,
     /// Moving up and down began at this place across.
     aim: Option<(bool, f32)>,
+    cross: Option<Cross>,
+    /// Where stick or keys push, and since when.
+    push: (f32, f32),
+    pushed: f64,
     flick: (f64, f32, usize),
 }
 
@@ -287,6 +316,10 @@ const BOARD: Id = id("keyboard");
 const HELP: f64 = 0.7;
 /// More messages at once hide what they are about.
 const NOTES: usize = 4;
+/// How far a press moves the cross on a plot, and how far it goes in a second, in heights of the
+/// picture.
+const CROSS_STEP: f32 = 1.0 / 90.0;
+const CROSS_SPEED: f32 = 0.55;
 
 impl Ui {
     pub fn new(skin: Rc<dyn Skin>, mut fonts: Fonts, screen: Screen) -> Ui {
@@ -422,6 +455,22 @@ impl Ui {
 
     pub fn fonts(&self) -> &Fonts {
         &self.fonts
+    }
+
+    /// How much room a line has that `write` puts down.
+    pub fn line_size(&mut self, text: &str, role: Role) -> (f32, f32) {
+        let l = self.fonts.lay(&Rc::from(text), false, &self.m.styles[role as usize], f32::INFINITY, 1);
+        (l.w, l.h)
+    }
+
+    /// A line of text for a picture the application draws itself, in the letters of this look;
+    /// `at` is its middle. Whoever draws the list needs the fonts of this one.
+    pub fn write(&mut self, list: &mut List, text: &str, role: Role, at: (f32, f32), color: Color) {
+        let l = self.fonts.lay(&Rc::from(text), false, &self.m.styles[role as usize], f32::INFINITY, 1);
+        let (x, y) = ((at.0 - l.w / 2.0).round(), (at.1 - l.h / 2.0).round());
+        let from = list.glyphs.len() as u32;
+        list.glyphs.extend(l.glyphs.iter().map(|g| crate::text::Glyph { x: g.x + x, y: g.y + y, ..*g }));
+        list.cmds.push(Cmd::Text { glyphs: from..list.glyphs.len() as u32, color, outline: 0.0 });
     }
 
     // ---- pages ----
@@ -1132,6 +1181,18 @@ impl Ui {
         let Some(l) = self.layer_of(seat) else { return };
         let Some(s) = self.layers[l].memory.here[seat] else { return };
         let Some(i) = self.layers[l].tree.find(s.id) else { return };
+        if self.cross(seat).is_some() {
+            if !repeated || self.seats[seat].push == (0.0, 0.0) {
+                let by = match dir {
+                    Dir::Left => (-1.0, 0.0),
+                    Dir::Right => (1.0, 0.0),
+                    Dir::Up => (0.0, -1.0),
+                    Dir::Down => (0.0, 1.0),
+                };
+                self.move_cross(seat, by, CROSS_STEP);
+            }
+            return;
+        }
         if !self.seats[seat].shown {
             // first show where they are
             self.seats[seat].shown = true;
@@ -1278,7 +1339,7 @@ impl Ui {
                 Some(w) => w,
                 None => return,
             },
-            (Kind::Slider { .. }, _) => return,
+            (Kind::Slider { .. } | Kind::Plot(_), _) => return,
             (Kind::Field { .. }, _) => return self.begin(l, seat, s.id, part == Part::Board),
             _ => What::Press,
         };
@@ -1311,9 +1372,76 @@ impl Ui {
     }
 
     fn end_press(&mut self, seat: usize) {
-        if self.seats[seat].press.take().is_some() {
+        let Some(p) = self.seats[seat].press.take() else { return };
+        if p.drag == Drag::Plot
+            && let Some(l) = self.layers.iter().position(|l| l.id == p.page)
+        {
+            self.point(l, seat, p.spot, Grip::Cancel);
+        }
+        self.stir();
+    }
+
+    // ---- pictures to point at ----
+
+    /// The pointer of a person, on the picture of a plot.
+    fn point(&mut self, l: usize, seat: usize, s: Spot, grip: Grip) {
+        let Some(i) = self.layers[l].tree.find(s.id) else { return };
+        let ((dx, dy), (x, y)) = (self.shift(l, i), self.seats[seat].pointer);
+        let r = parts::plot(&self.layers[l].tree.items[i]).shift(dx, dy);
+        let part = |v: f32, from: f32, size: f32| ((v - from) / size.max(1.0)).clamp(0.0, 1.0);
+        let at = (part(x, r.x, r.w), part(y, r.y, r.h));
+        self.event(l, seat, s, What::Point { at, grip });
+    }
+
+    /// Where somebody with a controller or keys is on a plot.
+    fn cross(&mut self, seat: usize) -> Option<(usize, usize, Cross)> {
+        let c = self.seats[seat].cross?;
+        let l = self.layer_of(seat).filter(|l| self.layers[*l].id == c.page);
+        let i = l.and_then(|l| self.layers[l].tree.find(c.id).filter(|i| self.allowed(l, *i, seat)));
+        if i.is_none() {
+            self.seats[seat].cross = None;
+        }
+        Some((l?, i?, c))
+    }
+
+    fn cross_says(&mut self, seat: usize, grip: Grip) {
+        let Some((l, _, c)) = self.cross(seat) else { return };
+        if let Some(c) = &mut self.seats[seat].cross {
+            c.down = matches!(grip, Grip::Down | Grip::Move);
+        }
+        self.event(l, seat, Spot { id: c.id, index: 0 }, What::Point { at: c.at, grip });
+        self.stir();
+    }
+
+    /// `far`: as a part of the picture's height.
+    fn move_cross(&mut self, seat: usize, by: (f32, f32), far: f32) {
+        let Some((l, i, c)) = self.cross(seat) else { return };
+        let r = parts::plot(&self.layers[l].tree.items[i]);
+        let at = ((c.at.0 + by.0 * far * r.h / r.w.max(1.0)).clamp(0.0, 1.0), (c.at.1 + by.1 * far).clamp(0.0, 1.0));
+        if at != c.at {
+            self.seats[seat].cross = Some(Cross { at, ..c });
+            self.cross_says(seat, if c.down { Grip::Move } else { Grip::Over });
+        }
+    }
+
+    /// Off the picture again; what was held stays as it was before.
+    fn leave_cross(&mut self, seat: usize) {
+        if self.seats[seat].cross.is_some_and(|c| c.down) {
+            return self.cross_says(seat, Grip::Cancel);
+        }
+        if self.seats[seat].cross.take().is_some() {
             self.stir();
         }
+    }
+
+    /// Pictures that are drawn on, for fingers (`Touch::sheets`).
+    pub fn sheets(&self) -> Vec<Rect> {
+        let Some(l) = self.layers.len().checked_sub(1) else { return Vec::new() };
+        let plots = self.layers[l].tree.items.iter().enumerate().filter(|(_, i)| matches!(i.node.kind, Kind::Plot(_)) && !i.off && !i.gone);
+        plots.map(|(i, it)| {
+            let (dx, dy) = self.shift(l, i);
+            parts::plot(it).shift(dx, dy).cut(&self.seen_in(l, i))
+        }).collect()
     }
 
     fn confirm(&mut self, seat: usize) {
@@ -1324,6 +1452,15 @@ impl Ui {
         }
         let Some(s) = self.layers[l].memory.here[seat] else { return };
         let (hold, off) = self.feel(l, s);
+        let plot = self.layers[l].tree.find(s.id).is_some_and(|i| matches!(self.layers[l].tree.items[i].node.kind, Kind::Plot(_)));
+        if plot && !off {
+            if self.cross(seat).is_some() {
+                return self.cross_says(seat, Grip::Down);
+            }
+            self.sound(seat, |s| &s.press);
+            self.seats[seat].cross = Some(Cross { page: self.layers[l].id, id: s.id, at: (0.5, 0.5), down: false });
+            return self.cross_says(seat, Grip::Over);
+        }
         self.start_press(l, seat, s, Part::Whole, hold, true);
         if hold <= 0.0 || off {
             self.fire(l, seat, s, Part::Whole);
@@ -1389,6 +1526,8 @@ impl Ui {
         if self.pointers || self.pad_pointers {
             self.fresh = true;
         }
+        self.leave_cross(seat);
+        self.leave_cross(seat);
         let Some(l) = self.layer_of(seat) else { return };
         if let Some(p) = self.seats[seat].press
             && p.drag != Drag::None
@@ -1430,12 +1569,17 @@ impl Ui {
             self.sound(seat, |s| &s.focus);
             self.stir();
         }
+        if let Some((s, Part::Plot)) = hit {
+            self.point(l, seat, s, Grip::Over);
+        }
     }
 
     fn dragged(&mut self, l: usize, seat: usize, p: Press, by: (f32, f32)) {
         let (x, y) = self.seats[seat].pointer;
         match p.drag {
             Drag::Slider => self.slide(l, seat, p.spot, x),
+            Drag::Plot if self.layers[l].id == p.page => self.point(l, seat, p.spot, Grip::Move),
+            Drag::Plot => self.end_press(seat),
             Drag::Pan(w) | Drag::Bar(w, _) | Drag::Letters(w) => {
                 if w >= self.layers[l].tree.items.len() || self.layers[l].id != p.page {
                     return self.end_press(seat);
@@ -1494,6 +1638,11 @@ impl Ui {
         let (x, y) = self.seats[seat].pointer;
         if !down {
             let Some(p) = self.seats[seat].press.filter(|p| !p.keys) else { return };
+            if p.drag == Drag::Plot && self.layers[l].id == p.page {
+                self.seats[seat].press = None;
+                self.point(l, seat, p.spot, Grip::Up);
+                return self.stir();
+            }
             self.end_press(seat);
             let same = self.layers[l].id == p.page && self.hit(l, seat, x, y).is_some_and(|h| h.0 == p.spot);
             if p.drag == Drag::None && p.hold <= 0.0 && !p.done && same {
@@ -1524,6 +1673,12 @@ impl Ui {
                     p.drag = Drag::Slider;
                 }
                 self.slide(l, seat, s, x);
+            }
+            if part == Part::Plot && !off {
+                if let Some(p) = &mut self.seats[seat].press {
+                    p.drag = Drag::Plot;
+                }
+                self.point(l, seat, s, Grip::Down);
             }
             return;
         }
@@ -1779,6 +1934,14 @@ impl Ui {
         }
     }
 
+    /// Somebody begins to type in a field without having pressed it.
+    pub fn type_in(&mut self, seat: usize, field: impl Into<Id>) {
+        if let Some(l) = self.layer_of(seat) {
+            self.ready(l);
+            self.begin(l, seat, field.into(), false);
+        }
+    }
+
     /// Who types now, and what.
     pub fn typing(&self, seat: usize) -> Option<String> {
         self.seats[seat].edit.as_ref().map(|e| e.text.iter().collect())
@@ -1802,6 +1965,10 @@ impl Ui {
 
     /// Read the devices and do what people want. Once per frame.
     pub fn run(&mut self, input: &mut Input, now: f64) -> Vec<Event> {
+        for seat in 0..MAX_SEATS {
+            let sheets = if self.seats[seat].used { self.sheets() } else { Vec::new() };
+            input.player_mut(seat).touch.sheets = sheets.iter().map(|r| [r.x, r.y, r.right(), r.bottom()]).collect();
+        }
         let out = input.update(now, &self.views());
         self.now = now;
         self.sense(input);
@@ -1819,6 +1986,11 @@ impl Ui {
             let finger = !p.touch.idle();
             let s = &mut self.seats[seat];
             s.stick = p.mapper.amount(Context::Menu, Action::ListDown) - p.mapper.amount(Context::Menu, Action::ListUp);
+            let push = p.mapper.direction(Context::Menu, [Action::Up, Action::Down, Action::Left, Action::Right]);
+            if s.push == (0.0, 0.0) {
+                s.pushed = self.now;
+            }
+            s.push = push;
             if finger && !s.finger {
                 (s.mode, s.shown, s.press) = (Mode::Touch, false, None);
                 self.stir();
@@ -1960,14 +2132,19 @@ impl Ui {
                 let (x, y) = self.seats[seat].pointer;
                 let held = self.seats[seat].press.is_some_and(|p| p.hold > 0.0);
                 self.end_press(seat);
-                if let Some((s, _)) = self.hit(l, seat, x, y).filter(|_| !held) {
+                if let Some((s, part)) = self.hit(l, seat, x, y).filter(|_| !held) {
                     self.set_here(l, seat, s);
                     self.stir();
+                    if part == Part::Plot {
+                        self.point(l, seat, s, Grip::Over);
+                    }
                     self.event(l, seat, s, What::More);
                 }
             }
             (A::Confirm, Phase::Down) if typing && !on_board => self.finish_typing(Some(seat)),
             (A::Confirm, Phase::Down) => self.confirm(seat),
+            (A::Confirm, Phase::Up) if self.seats[seat].cross.is_some_and(|c| c.down) => self.cross_says(seat, Grip::Up),
+            (A::Back, Phase::Down) if !typing && self.cross(seat).is_some() => self.leave_cross(seat),
             (A::Confirm, Phase::Up) | (_, Phase::Up) => {
                 if self.seats[seat].press.is_some_and(|p| p.keys) {
                     self.end_press(seat);
@@ -2050,6 +2227,15 @@ impl Ui {
             }
             if self.seats[seat].finger && self.seats[seat].press.is_some_and(|p| !p.finger) {
                 self.seats[seat].press = None;
+            }
+            let push = self.seats[seat].push;
+            if self.seats[seat].cross.is_some() && push != (0.0, 0.0) {
+                // the first step was made by the press itself
+                if now - self.seats[seat].pushed > 0.2 {
+                    let dt = (now - self.painted_at).clamp(0.0, 0.05) as f32;
+                    self.move_cross(seat, push, CROSS_SPEED * push.0.hypot(push.1).min(1.0) * dt);
+                }
+                self.stir();
             }
             let stick = self.seats[seat].stick;
             if stick.abs() > 0.05
@@ -2196,6 +2382,11 @@ impl Ui {
                 held.push(Held { id: p.spot.id, index: p.spot.index, part });
             }
         }
+        let crosses = self.seats.iter().enumerate().filter_map(|(n, s)| {
+            let c = s.cross.filter(|c| c.page == self.layers[l].id)?;
+            Some((n, c.id, c.at, c.down))
+        });
+        let crosses = crosses.collect();
         let help = self.help_of(l);
         let several = self.several();
         let mut tree = std::mem::take(&mut self.layers[l].tree);
@@ -2203,7 +2394,7 @@ impl Ui {
         let look = (&self.th, &self.m);
         let mut p = Painter::new(look, &mut self.fonts, &mut self.art, &layer.memory.scrolls, &mut layer.memory.slides, now);
         p.out = std::mem::take(&mut layer.list);
-        (p.here, p.held, p.typed, p.help) = (here, held, typed, help);
+        (p.here, p.held, p.typed, p.help, p.crosses) = (here, held, typed, help, crosses);
         (p.several, p.hint_seat, p.dt, p.calm) = (several, self.hint_seat, dt, self.calm);
         p.typing = (0..MAX_SEATS).any(|s| layer.id == BOARD.at(s));
         p.out.clear();
@@ -2429,6 +2620,11 @@ impl Ui {
     /// Texts on the page a person sees, as last painted.
     pub fn texts(&self) -> &[Painted] {
         self.layers.last().map_or(&[], |l| &l.texts)
+    }
+
+    /// Texts that lie over the page, messages and help, as last painted.
+    pub fn floating(&self) -> &[Painted] {
+        &self.floating
     }
 
     /// This text can be read somewhere, for tests.

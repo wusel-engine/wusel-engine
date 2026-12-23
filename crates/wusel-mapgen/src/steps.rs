@@ -2,7 +2,7 @@
 
 //! The steps of the generator, one after the other or one alone.
 
-use crate::balance::{Report, balance_goods, balance_land, report};
+use crate::balance::{Report, balance_goods, balance_grounds, balance_land, report};
 use crate::game::rules;
 use crate::guide::{Guide, fit_homes, kept};
 use crate::picture::{Preview, draw};
@@ -47,7 +47,7 @@ pub const STEPS: &[Step] = &[
     Step { id: "mountains", text: "Folding mountains", alone: true, versions: &first(mountains::mountains) },
     Step { id: "grounds", text: "Spreading deserts and swamps", alone: true, versions: &first(mountains::grounds) },
     Step { id: "even_land", text: "Giving everybody the same room", alone: false, versions: &first(balance_land) },
-    Step { id: "rivers", text: "Letting rivers run", alone: true, versions: &first(mountains::rivers) },
+    Step { id: "rivers", text: "Letting rivers run", alone: true, versions: &first(rivers) },
     Step { id: "harbours", text: "Looking for harbours", alone: true, versions: &first(nature::harbours) },
     Step { id: "beaches", text: "Bringing sand to the coasts", alone: true, versions: &first(mountains::beaches) },
     Step { id: "heights", text: "Shaping hills", alone: true, versions: &first(heights) },
@@ -61,6 +61,12 @@ pub const STEPS: &[Step] = &[
     Step { id: "dark", text: "Darkening the land", alone: true, versions: &first(nature::dark) },
     Step { id: "decoration", text: "Adding flowers", alone: true, versions: &first(nature::decoration) },
 ];
+
+/// With a sketch the homes are made even once more: a drawn river takes its room where it is drawn.
+fn rivers(plan: &mut Plan, set: &Values, seed: u64) {
+    mountains::rivers(plan, set, seed);
+    balance_grounds(plan, set, seed);
+}
 
 /// Levels harbours as well.
 fn heights(plan: &mut Plan, set: &Values, seed: u64) {

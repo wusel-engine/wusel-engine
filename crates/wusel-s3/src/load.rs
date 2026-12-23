@@ -21,7 +21,8 @@ use crate::kinds::{Arm, BuildingKind, Good, Landscape, MovableKind, People, Reso
 use crate::land::{S3Ground, Tile};
 use crate::movable::machine;
 use crate::player::{MAX_PLAYERS, Player};
-use crate::numbers::Start;
+use crate::mono;
+use crate::numbers::{Numbers, Start};
 use crate::state::{Options, State, World};
 use std::collections::{BTreeMap, BTreeSet};
 use wusel_formats_s3::map::types::{self, MapObject};
@@ -50,6 +51,9 @@ pub struct Setup {
     /// The numbers of buildings and units that differ from the usual ones; see
     /// [`crate::numbers::stats`].
     pub numbers: Changes,
+    /// Where a player begins instead of where the map says, with a tower and the usual goods
+    /// and people; what the map has for him stays away. Best where [`first_tower_fits`].
+    pub starts: Vec<Option<Pos>>,
 }
 
 impl Setup {
@@ -68,6 +72,26 @@ impl Setup {
             setup.set_teams(teams);
         }
         Ok(setup)
+    }
+
+    fn start(&self, player: usize) -> Option<Pos> {
+        self.starts.get(player).copied().flatten()
+    }
+
+    /// Do the goods there belong to the start of somebody who begins elsewhere, or does not
+    /// play while others do so? `starts`: those of the map.
+    fn left_alone(&self, starts: &[Pos], p: Pos) -> bool {
+        const HOME: i32 = 40;
+        if self.starts.iter().all(|s| s.is_none()) {
+            return false;
+        }
+        let nearest = (0..starts.len()).min_by_key(|&i| (starts[i].distance(p), i));
+        nearest.is_some_and(|i| starts[i].distance(p) < HOME && self.plays_as_on_map(i as u8).is_none())
+    }
+
+    /// Plays, and begins where the map says.
+    fn plays_as_on_map(&self, player: u8) -> Option<Seat> {
+        self.seats.get(player as usize).copied().flatten().filter(|_| self.start(player as usize).is_none())
     }
 
     /// Divides the players as the map suggests; see [`MapFile::team_setups`].
@@ -119,17 +143,75 @@ pub fn start(map: &MapFile, setup: &Setup) -> Result<(State, LeftOut), wusel_for
     Ok((state, left_out))
 }
 
+/// The land before anybody has come, to look at: nobody's buildings, settlers or goods.
+pub fn empty(map: &MapFile, options: Options) -> Result<State, wusel_formats_s3::Error> {
+    let setup = Setup { options, ..Default::default() };
+    let (ground, _) = land(map, &setup)?;
+    Ok(State::new(ground, players(map, &setup)?, options, 0))
+}
+
+/// By tile of a land without anybody: does the first tower of every people fit there as the
+/// land is, without much digging?
+pub fn first_tower_fits(ground: &dyn Ground, size: (i32, i32)) -> Vec<bool> {
+    const STEEP: u8 = 12;
+    let towers: Vec<_> = People::ALL.iter().filter_map(|&p| data::building(p, BuildingKind::Tower)).collect();
+    let is_good = |p: Pos| {
+        ground.inside(p) && !ground.is_protected(p) && !ground.is_blocked(p)
+            && towers.iter().all(|t| t.ground.contains(&ground.landscape(p)))
+    };
+    let (w, h) = size;
+    let index = |x: i32, y: i32| (x + y * w) as usize;
+    let places = || (0..h).flat_map(|y| (0..w).map(move |x| at(x, y)));
+    let height: Vec<u8> = places().map(|p| ground.height(p)).collect();
+    // how many good tiles follow to the right, this one included
+    let mut good: Vec<u8> = places().map(|p| is_good(p).into()).collect();
+    for y in 0..h {
+        for x in (0..w - 1).rev().filter(|x| good[index(*x, y)] > 0).collect::<Vec<_>>() {
+            good[index(x, y)] = good[index(x + 1, y)].saturating_add(1);
+        }
+    }
+    // the ground plans of all towers together, as rows of tiles
+    let mut area: Vec<(i32, i32)> = towers.iter().flat_map(|t| t.area.iter().map(|&(dx, dy)| (dy, dx))).collect();
+    area.sort();
+    area.dedup();
+    let mut rows: Vec<(i32, i32, u8)> = Vec::new();
+    for (dy, dx) in area {
+        match rows.last_mut() {
+            Some((x, y, n)) if *y == dy && *x + i32::from(*n) == dx => *n += 1,
+            _ => rows.push((dx, dy, 1)),
+        }
+    }
+    let mut fits = vec![false; good.len()];
+    let most = |v: fn(&(i32, i32, u8)) -> i32| rows.iter().map(v).max().unwrap_or(0).max(0);
+    let (left, right, top, bottom) = (most(|r| -r.0), most(|r| r.0 + i32::from(r.2)), most(|r| -r.1), most(|r| r.1 + 1));
+    for (y, x) in (top..h - bottom).flat_map(|y| (left..w - right).map(move |x| (y, x))) {
+        let first = |&(dx, dy, _): &(i32, i32, u8)| index(x + dx, y + dy);
+        let (mut low, mut high) = (u8::MAX, 0);
+        fits[index(x, y)] = !rows.is_empty()
+            && rows.iter().all(|r| good[first(r)] >= r.2)
+            && rows.iter().all(|r| {
+                for &h in &height[first(r)..first(r) + usize::from(r.2)] {
+                    (low, high) = (low.min(h), high.max(h));
+                }
+                high - low <= STEEP
+            });
+    }
+    fits
+}
+
 /// The players of a map, for [`State::on_shared`].
 pub fn players(map: &MapFile, setup: &Setup) -> Result<Vec<Player>, wusel_formats_s3::Error> {
-    let players = map.players()?;
-    let player = |(i, p): (usize, &wusel_formats_s3::map::Player)| {
+    let of_map = map.players()?;
+    let more = setup.starts.len().max(of_map.len());
+    let player = |i: usize| {
         let seat = setup.seats.get(i).copied().flatten();
         let mut player = Player::new(seat.map_or(People::Roman, |s| s.people), seat.map_or(i as u8, |s| s.team));
         player.playing = seat.is_some();
-        player.start = at(p.start_x.min(i16::MAX as u32) as i32, p.start_y.min(i16::MAX as u32) as i32);
+        let on_map = |p: &wusel_formats_s3::map::Player| at(p.start_x.min(i16::MAX as u32) as i32, p.start_y.min(i16::MAX as u32) as i32);
+        player.start = setup.start(i).or(of_map.get(i).map(on_map)).unwrap_or_default();
         player
     };
-    Ok(players.iter().take(MAX_PLAYERS).enumerate().map(player).collect())
+    Ok((0..more.min(MAX_PLAYERS)).map(player).collect())
 }
 
 /// The land of a map with its trees and stones, but without anything that
@@ -137,6 +219,7 @@ pub fn players(map: &MapFile, setup: &Setup) -> Result<Vec<Player>, wusel_format
 pub fn land(map: &MapFile, setup: &Setup) -> Result<(S3Ground, LeftOut), wusel_formats_s3::Error> {
     let area = map.area()?;
     let size = area.size as i32;
+    let numbers = Numbers::new(&mono::base(&setup.options), setup.numbers.clone());
     let tile = |p: Pos| {
         let Some(t) = area.tile(p.x as u32, p.y as u32) else { return Tile::default() };
         let landscape = t.landscape_type().and_then(|l| Landscape::from_name(l.name())).unwrap_or(Landscape::Grass);
@@ -144,7 +227,8 @@ pub fn land(map: &MapFile, setup: &Setup) -> Result<(S3Ground, LeftOut), wusel_f
         let resource = resource.map_or(Resource::Nothing, resource_kind);
         // heights go up to 127 and amounts to 50 here, both rounded
         let height = (t.height as u32 * 254 + 225) / 450;
-        let amount = (t.resource_amount as u32 * 254 + 15) / 30;
+        let part = if resource == Resource::Fish { numbers.fish } else { numbers.ore };
+        let amount = ((t.resource_amount as u32 * 254 + 15) / 30 * part + 50) / 100;
         let amount = if resource == Resource::Nothing { 0 } else { amount.min(255) as u8 };
         Tile { landscape, height: height.min(127) as u8, resource, amount }
     };
@@ -154,7 +238,7 @@ pub fn land(map: &MapFile, setup: &Setup) -> Result<(S3Ground, LeftOut), wusel_f
     // buildings come first, so nothing may grow where they will stand
     let mut taken = BTreeSet::new();
     for (player, kind, pos) in buildings(map, setup)? {
-        let people = setup.seats.get(player as usize).copied().flatten().map(|s| s.people);
+        let people = setup.plays_as_on_map(player).map(|s| s.people);
         if let Some(b) = people.and_then(|p| data::building(p, kind)) {
             taken.extend(b.area_at(pos));
         }
@@ -225,9 +309,9 @@ fn settler_kind(number: u8, people: People) -> Option<MovableKind> {
     }
 }
 
-/// The buildings of those who play.
+/// The buildings of those who play where the map says.
 fn buildings(map: &MapFile, setup: &Setup) -> Result<Vec<(u8, BuildingKind, Pos)>, wusel_formats_s3::Error> {
-    let plays = |player: u8| setup.seats.get(player as usize).copied().flatten().is_some();
+    let plays = |player: u8| setup.plays_as_on_map(player).is_some();
     let building = |b: &wusel_formats_s3::map::MapBuilding| {
         let kind = building_kind(b.kind)?;
         plays(b.player).then_some((b.player, kind, at(b.x as i32, b.y as i32)))
@@ -276,18 +360,19 @@ pub fn populate(w: &mut World<'_>, map: &MapFile, setup: &Setup) -> Result<LeftO
         .settlers()?
         .iter()
         .filter_map(|s| {
-            let seat = setup.seats.get(s.player as usize).copied().flatten()?;
+            let seat = setup.plays_as_on_map(s.player)?;
             let kind = settler_kind(s.kind, seat.people)?;
             Some((s.player, kind, at(s.x as i32, s.y as i32)))
         })
         .collect();
-    if map.buildings()?.is_empty() && map.settlers()?.is_empty() {
+    let empty = map.buildings()?.is_empty() && map.settlers()?.is_empty();
+    if empty || setup.starts.iter().any(|s| s.is_some()) {
         let goods = match setup.start_goods {
             Some(goods) => goods,
             None => map.info()?.start_goods,
         };
         for player in 0..w.s.players.len() as u8 {
-            if w.s.players[player as usize].playing {
+            if w.s.players[player as usize].playing && (empty || setup.start(player as usize).is_some()) {
                 left_out.extend(start_with_tower(w, player, goods));
             }
         }
@@ -305,8 +390,12 @@ pub fn populate(w: &mut World<'_>, map: &MapFile, setup: &Setup) -> Result<LeftO
     }
     // JSettlers goes row by row, and goods lying in a storage area keep it from
     // being built
+    let starts: Vec<Pos> = map.players()?.iter().map(|p| at(p.start_x.min(9999) as i32, p.start_y.min(9999) as i32)).collect();
     for stack in map.stacks()? {
         let pos = at(stack.x as i32, stack.y as i32);
+        if setup.left_alone(&starts, pos) {
+            continue;
+        }
         let good = types::good(stack.kind).and_then(|g| Good::from_name(g.name())).filter(|g| g.is_droppable());
         let Some(good) = good else { continue };
         if !place_goods(w, pos, good, stack.count) {

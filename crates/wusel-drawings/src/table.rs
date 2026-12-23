@@ -65,6 +65,134 @@ static S3_ROMANS_STONEMINE: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_ROMANS_AMMOMAKER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-house.png"), [51, 67], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-shadow.png"), [46, 29], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-frame.png"), [49, 61], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ammomaker-frameshadow.png"), [43, 29], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_DRINKFARM: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/drinkfarm-house.png"), [62, 77], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/drinkfarm-shadow.png"), [58, 33], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/drinkfarm-frame.png"), [59, 70], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/drinkfarm-frameshadow.png"), [56, 34], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_SULFURMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/sulfurmine-house.png"), [58, 85], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/sulfurmine-shadow.png"), [53, 32], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/sulfurmine-frame.png"), [52, 63], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/sulfurmine-frameshadow.png"), [48, 26], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT1: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament1-house.png"), [20, 71], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament1-shadow.png"), [0, 22], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament1-frame.png"), [23, 56], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament1-frameshadow.png"), [20, 25], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT2: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament2-house.png"), [26, 38], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament2-shadow.png"), [20, 20], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament2-frame.png"), [31, 38], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament2-frameshadow.png"), [28, 17], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT3: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament3-house.png"), [24, 36], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament3-shadow.png"), [22, 14], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament3-frame.png"), [39, 51], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament3-frameshadow.png"), [36, 32], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT4: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament4-house.png"), [24, 38], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament4-shadow.png"), [13, 13], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament4-frame.png"), [40, 54], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament4-frameshadow.png"), [37, 33], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT5: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament5-house.png"), [26, 63], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament5-shadow.png"), [11, 29], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament5-frame.png"), [37, 56], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament5-frameshadow.png"), [34, 32], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT6: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament6-house.png"), [25, 63], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament6-shadow.png"), [21, 28], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament6-frame.png"), [33, 55], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament6-frameshadow.png"), [31, 26], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT7: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament7-house.png"), [19, 41], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament7-shadow.png"), [-3, 17], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament7-frame.png"), [33, 45], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament7-frameshadow.png"), [30, 27], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT8: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament8-house.png"), [16, 49], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament8-shadow.png"), [0, 14], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament8-frame.png"), [22, 49], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament8-frameshadow.png"), [19, 23], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT9: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament9-house.png"), [15, 61], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament9-shadow.png"), [5, 16], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament9-frame.png"), [22, 45], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament9-frameshadow.png"), [19, 22], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT10: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament10-house.png"), [34, 49], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament10-shadow.png"), [20, 16], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament10-frame.png"), [36, 43], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament10-frameshadow.png"), [33, 28], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT11: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament11-house.png"), [21, 43], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament11-shadow.png"), [8, 15], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament11-frame.png"), [35, 53], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament11-frameshadow.png"), [32, 31], true),
+];
+
+#[rustfmt::skip]
+static S3_ROMANS_ORNAMENT12: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament12-house.png"), [28, 52], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament12-shadow.png"), [19, 26], true),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament12-frame.png"), [38, 60], false),
+    Picture::new(include_bytes!("../pictures/s3-romans/ornament12-frameshadow.png"), [35, 34], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_CHARBURNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-house.png"), [56, 74], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-shadow.png"), [54, 40], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-frame.png"), [35, 66], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/charburner-frameshadow.png"), [33, 35], true),
+];
+
+#[rustfmt::skip]
 static S3_EGYPTIANS_HUNTER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-egyptians/hunter-house.png"), [54, 77], false),
     Picture::new(include_bytes!("../pictures/s3-egyptians/hunter-shadow.png"), [52, 35], true),
@@ -78,6 +206,126 @@ static S3_EGYPTIANS_STONEMINE: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-egyptians/stonemine-shadow.png"), [38, 34], true),
     Picture::new(include_bytes!("../pictures/s3-egyptians/stonemine-frame.png"), [47, 60], false),
     Picture::new(include_bytes!("../pictures/s3-egyptians/stonemine-frameshadow.png"), [39, 24], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_AMMOMAKER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ammomaker-house.png"), [61, 77], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ammomaker-shadow.png"), [57, 36], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ammomaker-frame.png"), [61, 49], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ammomaker-frameshadow.png"), [61, 23], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_DRINKFARM: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/drinkfarm-house.png"), [56, 81], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/drinkfarm-shadow.png"), [52, 45], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/drinkfarm-frame.png"), [56, 48], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/drinkfarm-frameshadow.png"), [52, 35], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_SULFURMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/sulfurmine-house.png"), [61, 71], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/sulfurmine-shadow.png"), [61, 36], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/sulfurmine-frame.png"), [61, 54], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/sulfurmine-frameshadow.png"), [60, 29], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT1: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament1-house.png"), [18, 64], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament1-shadow.png"), [-1, 18], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament1-frame.png"), [24, 56], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament1-frameshadow.png"), [21, 26], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT2: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament2-house.png"), [17, 40], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament2-shadow.png"), [1, 12], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament2-frame.png"), [23, 44], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament2-frameshadow.png"), [21, 22], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT3: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament3-house.png"), [35, 31], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament3-shadow.png"), [32, 24], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament3-frame.png"), [43, 40], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament3-frameshadow.png"), [39, 31], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT4: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament4-house.png"), [27, 54], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament4-shadow.png"), [8, 23], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament4-frame.png"), [32, 54], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament4-frameshadow.png"), [29, 29], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT5: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament5-house.png"), [26, 30], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament5-shadow.png"), [7, 17], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament5-frame.png"), [32, 45], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament5-frameshadow.png"), [29, 28], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT6: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament6-house.png"), [26, 51], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament6-shadow.png"), [15, 19], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament6-frame.png"), [34, 47], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament6-frameshadow.png"), [30, 27], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT7: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament7-house.png"), [13, 54], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament7-shadow.png"), [2, 20], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament7-frame.png"), [24, 50], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament7-frameshadow.png"), [21, 25], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT8: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament8-house.png"), [28, 39], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament8-shadow.png"), [-16, 11], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament8-frame.png"), [31, 43], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament8-frameshadow.png"), [28, 8], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT9: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament9-house.png"), [22, 29], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament9-shadow.png"), [22, 17], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament9-frame.png"), [29, 39], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament9-frameshadow.png"), [29, 24], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT10: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament10-house.png"), [17, 43], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament10-shadow.png"), [14, 15], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament10-frame.png"), [30, 51], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament10-frameshadow.png"), [27, 28], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT11: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament11-house.png"), [21, 47], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament11-shadow.png"), [-11, 17], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament11-frame.png"), [27, 49], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament11-frameshadow.png"), [24, 22], true),
+];
+
+#[rustfmt::skip]
+static S3_EGYPTIANS_ORNAMENT12: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament12-house.png"), [33, 60], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament12-shadow.png"), [30, 29], true),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament12-frame.png"), [41, 57], false),
+    Picture::new(include_bytes!("../pictures/s3-egyptians/ornament12-frameshadow.png"), [38, 34], true),
 ];
 
 #[rustfmt::skip]
@@ -105,6 +353,102 @@ static S3_ASIANS_STONEMINE: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_ASIANS_ORNAMENT1: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament1-house.png"), [21, 54], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament1-shadow.png"), [12, 24], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament1-frame.png"), [32, 51], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament1-frameshadow.png"), [29, 25], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT2: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament2-house.png"), [32, 70], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament2-shadow.png"), [16, 33], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament2-frame.png"), [28, 55], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament2-frameshadow.png"), [25, 25], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT3: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament3-house.png"), [21, 45], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament3-shadow.png"), [11, 18], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament3-frame.png"), [24, 46], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament3-frameshadow.png"), [21, 24], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT4: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament4-house.png"), [29, 33], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament4-shadow.png"), [16, 21], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament4-frame.png"), [43, 47], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament4-frameshadow.png"), [38, 33], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT5: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament5-house.png"), [17, 36], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament5-shadow.png"), [0, 15], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament5-frame.png"), [23, 43], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament5-frameshadow.png"), [20, 23], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT6: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament6-house.png"), [27, 56], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament6-shadow.png"), [26, 27], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament6-frame.png"), [36, 56], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament6-frameshadow.png"), [33, 32], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT7: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament7-house.png"), [30, 65], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament7-shadow.png"), [0, 31], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament7-frame.png"), [33, 57], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament7-frameshadow.png"), [31, 29], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT8: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament8-house.png"), [40, 47], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament8-shadow.png"), [-1, 16], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament8-frame.png"), [43, 47], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament8-frameshadow.png"), [39, 33], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT9: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament9-house.png"), [18, 55], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament9-shadow.png"), [3, 22], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament9-frame.png"), [23, 39], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament9-frameshadow.png"), [20, 17], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT10: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament10-house.png"), [26, 56], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament10-shadow.png"), [20, 25], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament10-frame.png"), [33, 55], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament10-frameshadow.png"), [30, 30], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT11: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament11-house.png"), [21, 43], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament11-shadow.png"), [0, 21], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament11-frame.png"), [29, 52], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament11-frameshadow.png"), [26, 26], true),
+];
+
+#[rustfmt::skip]
+static S3_ASIANS_ORNAMENT12: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament12-house.png"), [18, 55], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament12-shadow.png"), [9, 17], true),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament12-frame.png"), [25, 52], false),
+    Picture::new(include_bytes!("../pictures/s3-asians/ornament12-frameshadow.png"), [21, 25], true),
+];
+
+#[rustfmt::skip]
 static S3_AMAZONS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s3-amazons/charburner-house.png"), [60, 71], false),
     Picture::new(include_bytes!("../pictures/s3-amazons/charburner-shadow.png"), [53, 35], true),
@@ -129,11 +473,211 @@ static S3_AMAZONS_STONEMINE: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S3_AMAZONS_AMMOMAKER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ammomaker-house.png"), [68, 92], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ammomaker-shadow.png"), [65, 51], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ammomaker-frame.png"), [68, 71], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ammomaker-frameshadow.png"), [63, 41], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT1: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament1-house.png"), [15, 55], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament1-shadow.png"), [5, 17], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament1-frame.png"), [24, 51], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament1-frameshadow.png"), [21, 25], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT2: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament2-house.png"), [30, 47], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament2-shadow.png"), [29, 20], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament2-frame.png"), [36, 57], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament2-frameshadow.png"), [32, 32], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT3: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament3-house.png"), [26, 47], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament3-shadow.png"), [20, 22], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament3-frame.png"), [43, 53], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament3-frameshadow.png"), [40, 34], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT4: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament4-house.png"), [21, 35], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament4-shadow.png"), [12, 16], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament4-frame.png"), [37, 51], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament4-frameshadow.png"), [35, 32], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT5: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament5-house.png"), [24, 35], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament5-shadow.png"), [7, 13], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament5-frame.png"), [39, 50], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament5-frameshadow.png"), [36, 32], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT6: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament6-house.png"), [25, 38], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament6-shadow.png"), [19, 18], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament6-frame.png"), [31, 35], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament6-frameshadow.png"), [26, 11], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT7: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament7-house.png"), [17, 65], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament7-shadow.png"), [10, 26], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament7-frame.png"), [29, 38], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament7-frameshadow.png"), [27, 22], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT8: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament8-house.png"), [18, 48], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament8-shadow.png"), [4, 14], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament8-frame.png"), [28, 50], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament8-frameshadow.png"), [25, 25], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT9: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament9-house.png"), [15, 48], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament9-shadow.png"), [4, 14], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament9-frame.png"), [27, 51], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament9-frameshadow.png"), [24, 26], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT10: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament10-house.png"), [19, 46], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament10-shadow.png"), [4, 18], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament10-frame.png"), [32, 41], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament10-frameshadow.png"), [29, 25], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT11: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament11-house.png"), [21, 36], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament11-shadow.png"), [9, 12], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament11-frame.png"), [36, 51], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament11-frameshadow.png"), [33, 31], true),
+];
+
+#[rustfmt::skip]
+static S3_AMAZONS_ORNAMENT12: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament12-house.png"), [24, 39], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament12-shadow.png"), [22, 18], true),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament12-frame.png"), [36, 44], false),
+    Picture::new(include_bytes!("../pictures/s3-amazons/ornament12-frameshadow.png"), [32, 26], true),
+];
+
+#[rustfmt::skip]
 static S4_ROMANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-romans/charburner-house.png"), [60, 86], false),
     Picture::new(include_bytes!("../pictures/s4-romans/charburner-shadow.png"), [49, 34], true),
     Picture::new(include_bytes!("../pictures/s4-romans/charburner-frame.png"), [59, 86], false),
     Picture::new(include_bytes!("../pictures/s4-romans/charburner-frameshadow.png"), [54, 34], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_LABORATORY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/laboratory-house.png"), [116, 115], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/laboratory-shadow.png"), [113, 37], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/laboratory-frame.png"), [101, 94], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/laboratory-frameshadow.png"), [97, 40], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_GEMSMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/gemsmine-house.png"), [104, 149], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/gemsmine-shadow.png"), [99, 72], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/gemsmine-frame.png"), [101, 147], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/gemsmine-frameshadow.png"), [87, 71], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_DRINKFARM: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/drinkfarm-house.png"), [107, 104], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/drinkfarm-shadow.png"), [92, 32], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/drinkfarm-frame.png"), [105, 88], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/drinkfarm-frameshadow.png"), [96, 39], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_STOREHOUSE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/storehouse-house.png"), [106, 173], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/storehouse-shadow.png"), [101, 106], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/storehouse-frame.png"), [99, 169], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/storehouse-frameshadow.png"), [97, 104], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_LABORATORY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-house.png"), [122, 141], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-shadow.png"), [111, 39], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-frame.png"), [119, 141], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-frameshadow.png"), [98, 42], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_GEMSMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/gemsmine-house.png"), [98, 164], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/gemsmine-shadow.png"), [92, 50], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/gemsmine-frame.png"), [67, 164], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/gemsmine-frameshadow.png"), [53, 46], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_AMMOMAKER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/ammomaker-house.png"), [97, 134], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/ammomaker-shadow.png"), [92, 38], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/ammomaker-frame.png"), [97, 134], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/ammomaker-frameshadow.png"), [89, 46], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_STOREHOUSE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-house.png"), [106, 183], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-shadow.png"), [99, 80], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-frame.png"), [104, 183], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-frameshadow.png"), [98, 78], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_CHARBURNER: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-house.png"), [97, 102], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-shadow.png"), [95, 47], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-frame.png"), [97, 86], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/charburner-frameshadow.png"), [95, 46], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_LABORATORY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/laboratory-house.png"), [87, 116], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/laboratory-shadow.png"), [88, 39], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/laboratory-frame.png"), [59, 112], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/laboratory-frameshadow.png"), [54, 44], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_GEMSMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/gemsmine-house.png"), [94, 112], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/gemsmine-shadow.png"), [88, 41], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/gemsmine-frame.png"), [62, 101], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/gemsmine-frameshadow.png"), [62, 50], true),
+];
+
+#[rustfmt::skip]
+static S4_MAYANS_STOREHOUSE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-mayans/storehouse-house.png"), [102, 183], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/storehouse-shadow.png"), [96, 101], true),
+    Picture::new(include_bytes!("../pictures/s4-mayans/storehouse-frame.png"), [98, 174], false),
+    Picture::new(include_bytes!("../pictures/s4-mayans/storehouse-frameshadow.png"), [96, 99], true),
 ];
 
 #[rustfmt::skip]
@@ -144,7 +688,31 @@ static S4_TROJANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-frameshadow.png"), [52, 41], true),
 ];
 
-pub static ALL: [Art; 16] = [
+#[rustfmt::skip]
+static S4_TROJANS_LABORATORY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/laboratory-house.png"), [93, 115], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/laboratory-shadow.png"), [89, 32], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/laboratory-frame.png"), [82, 91], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/laboratory-frameshadow.png"), [75, 37], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_GEMSMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/gemsmine-house.png"), [101, 160], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/gemsmine-shadow.png"), [101, 71], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/gemsmine-frame.png"), [59, 156], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/gemsmine-frameshadow.png"), [56, 69], true),
+];
+
+#[rustfmt::skip]
+static S4_TROJANS_STOREHOUSE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-trojans/storehouse-house.png"), [103, 189], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/storehouse-shadow.png"), [94, 100], true),
+    Picture::new(include_bytes!("../pictures/s4-trojans/storehouse-frame.png"), [98, 180], false),
+    Picture::new(include_bytes!("../pictures/s4-trojans/storehouse-frameshadow.png"), [88, 99], true),
+];
+
+pub static ALL: [Art; 87] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -206,6 +774,166 @@ pub static ALL: [Art; 16] = [
         plan: None,
     },
     Art {
+        kind: Kind::AmmoMaker,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_AMMOMAKER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-1, -63])),
+        yard: Some(Yard { flag: [-12, -52], door: [20, 14], goods: [14, 35] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::DrinkFarm,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_DRINKFARM,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-3, -72])),
+        yard: Some(Yard { flag: [-14, -60], door: [26, 20], goods: [35, 35] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::SulfurMine,
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_SULFURMINE,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-37, -80])),
+        yard: Some(Yard { flag: [-6, -49], door: [-32, 21], goods: [27, 35] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(1),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT1,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(2),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT2,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(3),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT3,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(4),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT4,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(5),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT5,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(6),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT6,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(7),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT7,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(8),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT8,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(9),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT9,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(10),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT10,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(11),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT11,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(12),
+        manner: Manner::S3Romans,
+        pictures: &S3_ROMANS_ORNAMENT12,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Charburner,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_CHARBURNER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [61, -67])),
+        yard: Some(Yard { flag: [9, -53], door: [-10, 10], goods: [22, 27] }),
+        plan: None,
+    },
+    Art {
         kind: Kind::Hunter,
         manner: Manner::S3Egyptians,
         pictures: &S3_EGYPTIANS_HUNTER,
@@ -223,6 +951,156 @@ pub static ALL: [Art; 16] = [
         door_y: 0,
         smoke: None,
         yard: Some(Yard { flag: [-20, -53], door: [-21, 11], goods: [-14, 29] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::AmmoMaker,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_AMMOMAKER,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [1, -54], door: [21, 14], goods: [44, 38] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::DrinkFarm,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_DRINKFARM,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [20, -75], door: [19, 19], goods: [33, 35] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::SulfurMine,
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_SULFURMINE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-16, -53], door: [22, 15], goods: [57, 14] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(1),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT1,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(2),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT2,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(3),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT3,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(4),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT4,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(5),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT5,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(6),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT6,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(7),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT7,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(8),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT8,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(9),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT9,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(10),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT10,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(11),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT11,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(12),
+        manner: Manner::S3Egyptians,
+        pictures: &S3_EGYPTIANS_ORNAMENT12,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
         plan: None,
     },
     Art {
@@ -256,6 +1134,126 @@ pub static ALL: [Art; 16] = [
         plan: None,
     },
     Art {
+        kind: Kind::Ornament(1),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT1,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(2),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT2,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(3),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT3,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(4),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT4,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(5),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT5,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(6),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT6,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(7),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT7,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(8),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT8,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(9),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT9,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(10),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT10,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(11),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT11,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(12),
+        manner: Manner::S3Asians,
+        pictures: &S3_ASIANS_ORNAMENT12,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S3Amazons,
         pictures: &S3_AMAZONS_CHARBURNER,
@@ -286,6 +1284,136 @@ pub static ALL: [Art; 16] = [
         plan: None,
     },
     Art {
+        kind: Kind::AmmoMaker,
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_AMMOMAKER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [16, -87])),
+        yard: Some(Yard { flag: [-18, -58], door: [30, 23], goods: [-18, 47] }),
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(1),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT1,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(2),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT2,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(3),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT3,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(4),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT4,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(5),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT5,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(6),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT6,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(7),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT7,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(8),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT8,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(9),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT9,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(10),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT10,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(11),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT11,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
+        kind: Kind::Ornament(12),
+        manner: Manner::S3Amazons,
+        pictures: &S3_AMAZONS_ORNAMENT12,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: None,
+        plan: None,
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S4Romans,
         pictures: &S4_ROMANS_CHARBURNER,
@@ -296,13 +1424,196 @@ pub static ALL: [Art; 16] = [
         plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -1, 1), (0, 0, 2), (1, -1, 3), (2, -1, 4), (3, 0, 2), (4, 1, 3)], door: [3, 3], takes: [5, 3], gives: [4, 5], works: [2, 5] }),
     },
     Art {
+        kind: Kind::Laboratory,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_LABORATORY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-2, -110])),
+        yard: Some(Yard { flag: [31, -49], door: [-32, 50], goods: [-30, 76] }),
+        plan: Some(Plan { blocked: &[(-2, -2, 0), (-1, -2, 1), (0, -3, 2), (1, -3, 2), (2, -2, 1), (3, -1, 2), (4, 2, 2)], door: [1, 4], takes: [4, 6], gives: [2, 6], works: [0, 4] }),
+    },
+    Art {
+        kind: Kind::GemsMine,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_GEMSMINE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-17, -135], door: [-25, 19], goods: [-17, 53] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -5, -1), (-2, -4, -1), (-1, -4, 1), (0, -3, 2), (1, 0, 2), (2, 0, 3), (3, -1, -1), (3, 3, 3)], door: [-1, 1], takes: [4, 4], gives: [1, 4], works: [-1, 4] }),
+    },
+    Art {
+        kind: Kind::DrinkFarm,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_DRINKFARM,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-6, -94])),
+        yard: Some(Yard { flag: [32, -42], door: [-3, 28], goods: [-10, 79] }),
+        plan: Some(Plan { blocked: &[(-2, -2, -1), (-1, -2, 1), (0, -2, 2), (1, -2, 2), (2, -2, 3), (3, -2, 3), (4, 0, 3), (5, 1, 3)], door: [3, 6], takes: [4, 6], gives: [3, 7], works: [2, 6] }),
+    },
+    Art {
+        kind: Kind::Storehouse,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_STOREHOUSE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -161], door: [46, -22], goods: [21, 14] }),
+        plan: Some(Plan { blocked: &[(-8, -4, -4), (-7, -4, -3), (-6, -4, -1), (-5, -4, 0), (-4, -4, 1), (-3, -4, -3), (-3, 0, 2), (-2, -4, -4), (-2, 1, 3), (-1, 2, 3)], door: [1, -1], takes: [-2, -1], gives: [1, 1], works: [1, 0] }),
+    },
+    Art {
+        kind: Kind::Laboratory,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_LABORATORY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-29, 9])),
+        yard: Some(Yard { flag: [32, -50], door: [3, 43], goods: [6, 76] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -2), (-2, -2, -1), (-1, -5, 1), (0, -4, 2), (1, -4, 3), (2, -3, 2), (3, -2, 1), (4, 0, 1)], door: [2, 4], takes: [-1, 5], gives: [3, 6], works: [2, 5] }),
+    },
+    Art {
+        kind: Kind::GemsMine,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_GEMSMINE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [31, -77], door: [-27, 18], goods: [-42, 67] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -1), (-2, -2, 0), (-1, -2, 1), (0, -3, 2), (1, -2, 2), (2, -1, 2), (3, 0, 2), (4, 2, 2)], door: [1, 4], takes: [-3, 2], gives: [1, 6], works: [-1, 4] }),
+    },
+    Art {
+        kind: Kind::AmmoMaker,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_AMMOMAKER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-70, -62])),
+        yard: Some(Yard { flag: [32, -48], door: [-15, 21], goods: [17, 71] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -2), (-2, -2, 0), (-1, -2, 1), (0, -3, 2), (1, -3, 3), (2, -2, 3), (3, -1, 1), (4, 0, 1), (5, 1, 1)], door: [2, 3], takes: [-2, 3], gives: [4, 6], works: [2, 6] }),
+    },
+    Art {
+        kind: Kind::Storehouse,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_STOREHOUSE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [92, -93], door: [30, -24], goods: [21, 14] }),
+        plan: Some(Plan { blocked: &[(-6, -1, -1), (-5, -4, -4), (-5, -2, 0), (-4, -4, 1), (-3, -4, -3), (-3, -1, 2), (-2, -4, -4), (-2, 1, 3), (-1, -4, -4), (-1, 2, 3), (0, 3, 3)], door: [0, -2], takes: [-2, -1], gives: [1, 1], works: [0, -1] }),
+    },
+    Art {
+        kind: Kind::Charburner,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_CHARBURNER,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-39, -24])),
+        yard: Some(Yard { flag: [12, -44], door: [36, 11], goods: [52, 33] }),
+        plan: Some(Plan { blocked: &[(-4, 0, 0), (-3, -1, 1), (-2, -1, 2), (-1, -2, 2), (0, -1, 2), (1, -2, 3), (2, -2, 1), (3, -2, 3), (4, -1, 3), (5, 1, 1)], door: [2, 2], takes: [4, 2], gives: [4, 3], works: [2, 5] }),
+    },
+    Art {
+        kind: Kind::Laboratory,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_LABORATORY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-31, -8])),
+        yard: Some(Yard { flag: [2, -111], door: [-49, 17], goods: [17, 78] }),
+        plan: Some(Plan { blocked: &[(-2, -2, 0), (-1, -2, 1), (0, -2, 2), (1, -1, 2), (2, 0, 1), (3, 0, 2), (4, 1, 2), (5, 2, 2)], door: [-1, 2], takes: [-2, 3], gives: [4, 7], works: [1, 6] }),
+    },
+    Art {
+        kind: Kind::GemsMine,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_GEMSMINE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [11, -104], door: [-43, 29], goods: [-41, 67] }),
+        plan: Some(Plan { blocked: &[(-3, -1, -1), (-2, -2, 0), (-1, -2, 1), (0, -2, 3), (1, -2, 2), (2, 0, 3), (3, 1, 3), (4, 2, 3)], door: [-1, 2], takes: [-4, 1], gives: [1, 5], works: [-1, 4] }),
+    },
+    Art {
+        kind: Kind::Storehouse,
+        manner: Manner::S4Mayans,
+        pictures: &S4_MAYANS_STOREHOUSE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [2, -174], door: [37, -25], goods: [21, 14] }),
+        plan: Some(Plan { blocked: &[(-7, -4, -3), (-6, -4, -2), (-5, -5, -1), (-4, -5, -3), (-4, -1, 1), (-3, -5, -3), (-3, 0, 2), (-2, -4, -3), (-2, 1, 3), (-1, 2, 3)], door: [0, -2], takes: [-2, -1], gives: [1, 1], works: [0, -1] }),
+    },
+    Art {
         kind: Kind::Charburner,
         manner: Manner::S4Trojans,
         pictures: &S4_TROJANS_CHARBURNER,
         snow: false,
         door_y: 0,
         smoke: Some((0, [53, -9])),
-        yard: Some(Yard { flag: [19, -58], door: [-14, 13], goods: [-27, 24] }),
+        yard: Some(Yard { flag: [19, -58], door: [-14, 13], goods: [-44, 28] }),
         plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -2, 0), (0, -2, 2), (1, 1, 3), (2, 2, 4), (3, 1, 4), (4, 4, 4)], door: [0, 1], takes: [-1, 2], gives: [1, 4], works: [3, 4] }),
     },
+    Art {
+        kind: Kind::Laboratory,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_LABORATORY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [76, -77])),
+        yard: Some(Yard { flag: [-5, -84], door: [-17, 20], goods: [36, 70] }),
+        plan: Some(Plan { blocked: &[(-2, -2, 1), (-1, -2, 3), (0, -3, 4), (1, -2, 4), (2, 0, 3), (3, 3, 4)], door: [1, 3], takes: [-1, 4], gives: [4, 5], works: [2, 5] }),
+    },
+    Art {
+        kind: Kind::GemsMine,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_GEMSMINE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-3, -147], door: [-35, 23], goods: [-36, 69] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -1), (-3, -2, -1), (-2, -1, -1), (-1, -2, 3), (0, -3, 3), (1, -2, 4), (2, -1, 4), (3, -1, -1), (3, 1, 1), (3, 3, 4)], door: [0, 3], takes: [-3, 2], gives: [1, 5], works: [-1, 5] }),
+    },
+    Art {
+        kind: Kind::Storehouse,
+        manner: Manner::S4Trojans,
+        pictures: &S4_TROJANS_STOREHOUSE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [93, -100], door: [40, -26], goods: [21, 14] }),
+        plan: Some(Plan { blocked: &[(-7, -4, -3), (-6, -4, -1), (-5, -4, 1), (-4, -4, 2), (-3, -4, -3), (-3, -1, 3), (-2, -4, -4), (-2, 1, 3), (-1, 2, 3), (0, 3, 3)], door: [1, -1], takes: [-2, -1], gives: [1, 1], works: [0, -1] }),
+    },
+];
+
+/// For each crop its stages, each with its shadow.
+#[rustfmt::skip]
+pub static FIELDS: [[Picture; 12]; 2] = [
+    [
+        Picture::new(include_bytes!("../pictures/fields/vine-grow0.png"), [9, 25], false),
+        Picture::new(include_bytes!("../pictures/fields/vine-grow0-shadow.png"), [5, 10], true),
+        Picture::new(include_bytes!("../pictures/fields/vine-grow1.png"), [11, 25], false),
+        Picture::new(include_bytes!("../pictures/fields/vine-grow1-shadow.png"), [5, 10], true),
+        Picture::new(include_bytes!("../pictures/fields/vine-grow2.png"), [14, 27], false),
+        Picture::new(include_bytes!("../pictures/fields/vine-grow2-shadow.png"), [5, 10], true),
+        Picture::new(include_bytes!("../pictures/fields/vine-grow3.png"), [14, 28], false),
+        Picture::new(include_bytes!("../pictures/fields/vine-grow3-shadow.png"), [5, 10], true),
+        Picture::new(include_bytes!("../pictures/fields/vine-ripe.png"), [14, 28], false),
+        Picture::new(include_bytes!("../pictures/fields/vine-ripe-shadow.png"), [8, 10], true),
+        Picture::new(include_bytes!("../pictures/fields/vine-harvested.png"), [11, 25], false),
+        Picture::new(include_bytes!("../pictures/fields/vine-harvested-shadow.png"), [5, 10], true),
+    ],
+    [
+        Picture::new(include_bytes!("../pictures/fields/barley-grow0.png"), [9, 7], false),
+        Picture::new(include_bytes!("../pictures/fields/barley-grow0-shadow.png"), [4, 7], true),
+        Picture::new(include_bytes!("../pictures/fields/barley-grow1.png"), [9, 11], false),
+        Picture::new(include_bytes!("../pictures/fields/barley-grow1-shadow.png"), [-4, 5], true),
+        Picture::new(include_bytes!("../pictures/fields/barley-grow2.png"), [12, 23], false),
+        Picture::new(include_bytes!("../pictures/fields/barley-grow2-shadow.png"), [-4, 11], true),
+        Picture::new(include_bytes!("../pictures/fields/barley-grow3.png"), [14, 27], false),
+        Picture::new(include_bytes!("../pictures/fields/barley-grow3-shadow.png"), [-4, 13], true),
+        Picture::new(include_bytes!("../pictures/fields/barley-ripe.png"), [15, 25], false),
+        Picture::new(include_bytes!("../pictures/fields/barley-ripe-shadow.png"), [-4, 14], true),
+        Picture::new(include_bytes!("../pictures/fields/barley-harvested.png"), [9, 8], false),
+        Picture::new(include_bytes!("../pictures/fields/barley-harvested-shadow.png"), [4, 7], true),
+    ],
 ];

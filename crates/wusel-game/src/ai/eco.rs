@@ -8,7 +8,7 @@ use super::{PlayerAi, SQ, sq_center, sq_of};
 use crate::entity::{Id, Kind};
 use crate::game::Command;
 use crate::game::Game;
-use crate::grid::{Pos, Spiral};
+use crate::grid::{Pos, Spiral, hex_dist};
 use crate::ids::good;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -49,6 +49,7 @@ pub mod b {
     pub const SMALLTEMPLE: u16 = 43;
     pub const BIGTEMPLE: u16 = 44;
     pub const SMALLTOWER: u16 = 46;
+    pub const BIGTOWER: u16 = 47;
     pub const OILMAKER: u16 = 81;
     pub const SUNFLOWERFARM: u16 = 82;
 }
@@ -401,6 +402,14 @@ fn sq_amount(g: &Game, sx: i32, sy: i32, code: i32) -> u32 {
     }
 }
 
+/// Raw materials the expansion manager goes for one after the other: coal, stones, iron, gold,
+/// trees.
+const EXPAND_CODES: [i32; 5] = [16, 96, 32, 48, 112];
+/// A tower that shall just bring more land, wherever there is something of use.
+const NEAR_BORDER: i32 = -5;
+/// Its turns until it gives up a start it has heard nothing of.
+const EXPAND_WAIT: u32 = 500;
+
 /// Resource managers (initial order).
 const RES_CODES: [i32; 14] = [112, 96, 0, 16, 32, -3, -4, 48, 64, -2, -6, 80, 0, 0];
 const N_RES: usize = 12;
@@ -442,6 +451,8 @@ pub struct Search {
     pub is_last: bool,
     /// See [`Goal::Tower`].
     pub anywhere: bool,
+    /// Of a computer player that does more than the original's (`PlayerAi::sturdy`).
+    pub sturdy: bool,
     /// Footprint bounding box offsets (min x, min y, max x, max y).
     pub bbox: (i32, i32, i32, i32),
     /// The result is there from this tick on (see [`EcoAi::search_ticks`]).
@@ -506,9 +517,7 @@ pub struct ExpEv {
     pub conc: Vec<((i32, i32), u32)>,
     pub computed: bool,
     pub pending: Option<u32>,
-    /// Key of the tower site event.
-    pub site: u32,
-    /// Requester key to inform (material/people manager), 0 = none.
+    /// Key of the manager to inform, 0 = none.
     pub requester: u32,
     /// The square the tower that is looked for shall go towards.
     pub aim: Option<(i32, i32)>,
@@ -530,11 +539,19 @@ pub enum Entry {
     People {
         pending: Option<u32>,
         exp: u32,
+        /// It has ordered a residence and waits until all of them are empty.
+        emptying: bool,
     },
     Building,
     Expansion {
+        /// Turns since the last start.
         act: u32,
+        /// The raw material it goes for, in the order of [`EXPAND_CODES`].
         cycle: u8,
+        /// What became of the last start: 0 not known yet, 1 failed, 2 a tower is planned.
+        outcome: u8,
+        /// It may start again: a tower has got its first soldier since the last start.
+        again: bool,
     },
     Resource {
         code: i32,
@@ -712,9 +729,15 @@ impl EcoAi {
         ai.add(Entry::People {
             pending: None,
             exp: 0,
+            emptying: false,
         });
         ai.add(Entry::Building);
-        ai.add(Entry::Expansion { act: 0, cycle: 0 });
+        ai.add(Entry::Expansion {
+            act: EXPAND_WAIT,
+            cycle: 0,
+            outcome: 2,
+            again: true,
+        });
         for &code in &RES_CODES[..N_RES] {
             ai.add(Entry::Resource {
                 code,
@@ -813,6 +836,12 @@ impl EcoAi {
         pa.census.built(btype)
     }
 
+    /// Somebody of the player has learnt what a building needs, whether he has work or not.
+    fn has_trained(g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> bool {
+        let who = super::info(g, g.tribe_of(player), btype).map_or(0, |i| i.inhabitant);
+        who > 0 && pa.census.settlers(who as u16) > 0
+    }
+
     /// Working, or a placed site with progress > p.
     fn progress_gt(pa: &PlayerAi, btype: u16, p: u8) -> bool {
         pa.census
@@ -872,6 +901,11 @@ impl EcoAi {
             if self.cursor > self.entries.len() {
                 self.cursor = 0;
             }
+            for (_, e) in &mut self.entries {
+                if let Entry::Expansion { again, .. } = e {
+                    *again = true;
+                }
+            }
         }
         self.occupied = pa.census.occupied.clone();
         // planner focus
@@ -923,16 +957,16 @@ impl EcoAi {
         e: &mut Entry,
     ) -> (bool, bool) {
         match e {
-            Entry::People { pending, exp } => {
-                self.people(g, player, pa, key, pending, exp);
+            Entry::People { pending, exp, emptying } => {
+                self.people(g, player, pa, key, pending, exp, emptying);
                 (false, false)
             }
             Entry::Building => {
                 self.building_manager(g, player, pa);
                 (false, false)
             }
-            Entry::Expansion { act, cycle } => {
-                self.expansion_manager(g, player, pa, act, cycle);
+            Entry::Expansion { act, cycle, outcome, again } => {
+                self.expansion_manager(g, player, pa, key, act, cycle, outcome, again);
                 (false, false)
             }
             Entry::Resource {
@@ -1069,9 +1103,34 @@ impl EcoAi {
         producer(good_, tribe).map_or(0, |t| self.eff_type(pa, tribe, t, 1))
     }
 
-    /// The weakest slot of a good's production tree.
+    /// Is there any building of a type's production tree, if only planned?
+    /// The waterworks doesn't count.
+    fn any_of_tree(&self, pa: &PlayerAi, tribe: u8, t: u16, depth: u32) -> bool {
+        if self.count_all(pa, t) > 0 {
+            return true;
+        }
+        let Some(pr) = prod(t) else { return false };
+        depth < 3
+            && pr.inputs.iter().any(|&inp| {
+                let inp = if inp == gd::ANIMAL {
+                    animal(tribe)
+                } else {
+                    inp
+                };
+                inp != 0
+                    && inp != good::WATER
+                    && producer(inp, tribe)
+                        .is_some_and(|pt| self.any_of_tree(pa, tribe, pt, depth + 1))
+            })
+    }
+
+    /// The weakest slot of a good's production tree; none as long as nothing
+    /// of the tree stands or is planned (then only the whole chain helps).
     fn weakest(&self, pa: &PlayerAi, tribe: u8, good_: u8) -> Option<u16> {
         let mut t = producer(good_, tribe)?;
+        if !self.any_of_tree(pa, tribe, t, 1) {
+            return None;
+        }
         for depth in 1..=3 {
             if self.count_all(pa, t) == 0 {
                 return Some(t);
@@ -1181,7 +1240,7 @@ impl EcoAi {
                     return false;
                 }
                 let code = if *state == 4 {
-                    -5
+                    NEAR_BORDER
                 } else {
                     match good_ {
                         good::BOARD => 112,
@@ -1204,13 +1263,19 @@ impl EcoAi {
         false
     }
 
-    /// An expansion event exists or a tower site is planned or running
-    /// (then no new expansion starts).
-    pub(super) fn expansion_running(&self) -> bool {
-        self.entries.iter().any(|(_, e)| {
-            matches!(e, Entry::Expand(_))
-                || matches!(e, Entry::Site(s) if s.btype == b::SMALLTOWER && s.state != 3)
-        })
+    /// A place for a tower is looked for (then no new expansion starts).
+    fn expansion_running(&self) -> bool {
+        self.entries.iter().any(|(_, e)| matches!(e, Entry::Expand(_)))
+    }
+
+    /// A tower is planned or being built (then no further one is planned).
+    fn tower_site(&self) -> bool {
+        self.entries.iter().any(|(_, e)| matches!(e, Entry::Site(s) if matches!(s.btype, b::SMALLTOWER | b::BIGTOWER)))
+    }
+
+    /// Either of the two.
+    pub(super) fn tower_underway(&self) -> bool {
+        self.expansion_running() || self.tower_site()
     }
 
     pub(super) fn start_expansion(&mut self, code: i32, requester: u32) {
@@ -1220,7 +1285,6 @@ impl EcoAi {
             conc: Vec::new(),
             computed: false,
             pending: None,
-            site: 0,
             requester,
             aim: None,
             anywhere: false,
@@ -1590,7 +1654,8 @@ impl EcoAi {
         }
     }
 
-    /// Permission for a site. `key` = the site event.
+    /// Permission for a site to be put down (planned) or to go on (put down). `key` = the site
+    /// event.
     fn permission(
         &mut self,
         g: &mut Game,
@@ -1599,7 +1664,8 @@ impl EcoAi {
         s: &SiteEv,
         key: u32,
     ) -> bool {
-        if s.btype == b::SMALLTOWER {
+        let sturdy = pa.sturdy(g);
+        if s.btype == b::SMALLTOWER && (sturdy || self.alert != 0) {
             return true;
         }
         if self.alert != 0 {
@@ -1614,32 +1680,32 @@ impl EcoAi {
             {
                 return true;
             }
-        } else if pa.census.sites() >= super::steer::most_sites(g, pa) && !(pa.sturdy(g) && Self::is_urgent(pa, s.btype)) {
-            return false;
+        } else {
+            let few = pa.census.sites() < super::steer::most_sites(g, pa) || sturdy && Self::is_urgent(pa, s.btype);
+            // All parts of a chain are put down at once, and those whose turn has not come rest:
+            // what they need themselves can be planned in the meantime. A sturdy computer player
+            // has only a few sites and puts down what it can go on with.
+            if !few || !sturdy {
+                return few;
+            }
         }
         if let Some(t) = prod(s.btype).map(|p| p.tool).filter(|&t| t != 0) {
-            if pa.census.stock(t) == 0 && !(pa.sturdy(g) && Self::has_jobless(g, player, s.btype)) {
-                // order one tool and wait
-                if pa.census.built(b::TOOLSMITH) > 0 {
-                    let cur = g.players[player as usize - 1].tool_orders[t as usize];
-                    if cur == 0 {
-                        g.ai_cmd(
-                            player,
-                            Command::SetToolOrder {
-                                player,
-                                good: t,
-                                count: 1,
-                            },
-                        );
-                    }
+            let somebody = if sturdy { Self::has_jobless(g, player, s.btype) } else { Self::has_trained(g, player, pa, s.btype) };
+            if pa.census.stock(t) == 0 && !somebody {
+                let toolsmith = pa.census.built(b::TOOLSMITH) > 0;
+                if toolsmith && g.players[player as usize - 1].tool_orders[t as usize] == 0 {
+                    g.ai_cmd(player, Command::SetToolOrder { player, good: t, count: 1 });
                 }
-                return false;
+                if sturdy || !toolsmith {
+                    return false;
+                }
             }
         }
         Self::is_wanted(pa, s.btype) || Self::prerequisite(pa, s.btype)
     }
 
     /// People manager.
+    #[allow(clippy::too_many_arguments)]
     fn people(
         &mut self,
         g: &mut Game,
@@ -1648,6 +1714,7 @@ impl EcoAi {
         key: u32,
         pending: &mut Option<u32>,
         exp: &mut u32,
+        emptying: &mut bool,
     ) {
         use crate::ids::settler::{BUILDER, CARRIER, DIGGER};
         let c = &pa.census;
@@ -1674,12 +1741,27 @@ impl EcoAi {
                 return;
             };
             *pending = None;
+            *emptying = ok && !pa.sturdy(g);
             if !ok && !self.expansion_running() {
                 self.start_expansion(-3, key);
                 *exp = key;
             }
             return;
         }
+        // how many it still needs shows when all who live in the new house have come out
+        if *emptying {
+            let full = |x: &super::Bld| {
+                !x.built || g.entities.building(x.id).is_some_and(|h| h.to_release > 0)
+            };
+            let homes = |t: u16| (40..=b::RES_BIG).contains(&t);
+            if self.planned(b::RES_MEDIUM) + self.planned(b::RES_BIG) > 0
+                || pa.census.buildings.iter().any(|x| homes(x.btype) && full(x))
+            {
+                return;
+            }
+            *emptying = false;
+        }
+        let c = &pa.census;
         let missing =
             (n - c.settlers(DIGGER) as i32).max(0) + (n - c.settlers(BUILDER) as i32).max(0);
         // a residence plan or site still under construction
@@ -1731,14 +1813,19 @@ impl EcoAi {
         v
     }
 
-    /// Expansion manager.
+    /// Expansion manager: after every tower that got its first soldier it goes for the next one
+    /// towards the same raw material, and for the next raw material if there was no place.
+    #[allow(clippy::too_many_arguments)]
     fn expansion_manager(
         &mut self,
         g: &mut Game,
         player: u8,
         pa: &mut PlayerAi,
+        key: u32,
         act: &mut u32,
         cycle: &mut u8,
+        outcome: &mut u8,
+        again: &mut bool,
     ) {
         let own = self.own_squares(g, player);
         let p = player as usize;
@@ -1758,26 +1845,31 @@ impl EcoAi {
                     })
             })
             .collect();
-        let wait = pa.dial(dial::EXPAND).map_or(500, |p| (5 * p as u32).max(20));
-        let start = *act % wait == 0;
-        // the cycle index advances during the last 10 activations of the wait
-        if *act % wait >= wait - 10 {
-            *cycle = (*cycle + 1) % 5;
+        while let Some(i) = self.exp_results.iter().position(|r| r.0 == key) {
+            *outcome = if self.exp_results.remove(i).1 { 2 } else { 1 };
         }
-        *act += 1;
-        if !start || self.expansion_running() {
-            return;
+        let wait = pa.dial(dial::EXPAND).map_or(EXPAND_WAIT, |p| (EXPAND_WAIT / 100 * p as u32).max(20));
+        if *outcome != 0 {
+            if *outcome == 1 {
+                // no tower: at once for the next one
+                *again = true;
+                *cycle += 1;
+                if usize::from(*cycle) >= EXPAND_CODES.len() {
+                    *cycle = 0;
+                }
+            }
+            if *again && *act > wait / 50 && !self.expansion_running() {
+                self.start_expansion(EXPAND_CODES[usize::from(*cycle) % EXPAND_CODES.len()], key);
+                *outcome = 0;
+                *act = 0;
+                *again = false;
+            }
+        } else if *act > wait - 10 {
+            *outcome = 1;
+            *act = 0;
+            *cycle += 1;
         }
-        if self
-            .entries
-            .iter()
-            .any(|(_, e)| matches!(e, Entry::Site(s) if s.btype == b::SMALLTOWER))
-        {
-            return;
-        }
-        let code = [16, 96, 32, 48, 112][*cycle as usize % 5];
-        self.start_expansion(code, 0);
-        let _ = pa;
+        *act = act.saturating_add(1);
     }
 
     /// Expansion event; returns (yielded, dead).
@@ -1788,57 +1880,12 @@ impl EcoAi {
         pa: &mut PlayerAi,
         x: &mut ExpEv,
     ) -> (bool, bool) {
-        if x.site != 0 {
-            let st = self
-                .entries
-                .iter()
-                .find(|(k, _)| *k == x.site)
-                .map(|(_, e)| match e {
-                    Entry::Site(s) => s.state,
-                    _ => 0,
-                });
-            match st {
-                Some(1 | 2) => return (true, false),
-                Some(_) => {
-                    // placed: the requester counts this as success; the
-                    // event stays until a tower is occupied (event 10)
-                    if x.requester != 0 {
-                        self.exp_results.push((x.requester, true));
-                        x.requester = 0;
-                    }
-                    return (false, false);
-                }
-                None => {
-                    // the site event is gone: placed (a tower stands that no
-                    // soldier has entered yet) or rejected
-                    let waiting = pa.census.buildings.iter().any(|bl| {
-                        bl.btype == b::SMALLTOWER
-                            && !pa.census.occupied.iter().any(|o| o.0 == bl.id)
-                    });
-                    if x.requester != 0 {
-                        self.exp_results.push((x.requester, waiting));
-                        x.requester = 0;
-                    }
-                    return (false, !waiting);
-                }
-            }
-        }
         if let Some(id) = x.pending {
             let Some(ok) = self.take_result(id) else {
                 return (true, false);
             };
             x.pending = None;
-            // the plan reserved the tower: find its site event
-            x.site = if ok {
-                self.entries
-                    .iter()
-                    .rev()
-                    .find(|(_, e)| matches!(e, Entry::Site(s) if s.btype == b::SMALLTOWER && s.state == 1))
-                    .map_or(0, |e| e.0)
-            } else {
-                0
-            };
-            if x.site == 0 {
+            if !ok {
                 let target = x.aim;
                 if x.next_best() {
                     return (false, false);
@@ -1849,24 +1896,48 @@ impl EcoAi {
                     x.pending = Some(self.request(Goal::Tower { target: sq_center(sx, sy), squares: self.border.clone(), anywhere: true }));
                     return (false, false);
                 }
-                if x.requester != 0 {
-                    self.exp_results.push((x.requester, false));
-                }
-                return (false, true);
             }
-            return (false, false);
+            if x.requester != 0 {
+                self.exp_results.push((x.requester, ok));
+            }
+            return (false, true);
         }
         if !x.computed {
             x.computed = true;
             x.conc = self.concentrations(g, player, pa, x.code);
             if x.conc.is_empty() {
-                if x.requester != 0 {
+                // (the expansion manager isn't told: it waits and gives up)
+                let manager = self.entries.iter().any(|(k, e)| *k == x.requester && matches!(e, Entry::Expansion { .. }));
+                if x.requester != 0 && (!manager || pa.sturdy(g)) {
                     self.exp_results.push((x.requester, false));
                 }
                 return (false, true);
             }
         }
         if self.border.is_empty() {
+            return (false, false);
+        }
+        if !pa.sturdy(g) {
+            if self.tower_site() {
+                return (true, false);
+            }
+            // The five richest places, a little less for every square in between; then a tower at
+            // the border towards the one it is nearest to.
+            let border = |s: (i32, i32)| self.border.iter().map(|&b| (hex_dist(b.0 - s.0, b.1 - s.1), b)).min_by_key(|x| x.0);
+            let mut best: Vec<((i32, i32), u32, (i32, i32))> = match x.code {
+                NEAR_BORDER => x.conc.iter().map(|&(s, amount)| (s, amount, s)).collect(),
+                _ => x.conc.iter().filter_map(|&(s, amount)| border(s).filter(|b| b.0 <= 40).map(|(d, from)| (s, amount + 1000 - 3 * d as u32, from))).collect(),
+            };
+            best.sort_by_key(|&(s, value, _)| (std::cmp::Reverse(value), s));
+            best.truncate(5);
+            x.conc.retain(|c| best.iter().any(|b| b.0 == c.0));
+            let Some(&(to, _, from)) = best.iter().min_by_key(|b| sq_center(b.2.0, b.2.1).dist(sq_center(b.0.0, b.0.1))) else {
+                // (nothing within reach: it stays, and nobody else starts one before a tower gets
+                // its first soldier)
+                return (false, false);
+            };
+            x.aim = Some(to);
+            x.pending = Some(self.request(Goal::Tower { target: sq_center(to.0, to.1), squares: vec![from], anywhere: false }));
             return (false, false);
         }
         // the 5 best by amount + 1000 − 3·d, d ≤ radius + 40
@@ -1886,7 +1957,6 @@ impl EcoAi {
         best.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         best.truncate(5);
         if best.is_empty() {
-            // grow the radius (re-evaluated)
             x.radius += 50;
             if x.radius > g.world.w + g.world.h {
                 if x.requester != 0 {
@@ -1896,12 +1966,7 @@ impl EcoAi {
             }
             return (false, false);
         }
-        if self
-            .entries
-            .iter()
-            .any(|(_, e)| matches!(e, Entry::Site(s) if s.btype == b::SMALLTOWER && s.state <= 2))
-            || pa.sturdy(g) && self.enough_towers(pa)
-        {
+        if self.tower_site() || self.enough_towers(pa) {
             return (true, false);
         }
         // these five it tries, and no others
@@ -1922,26 +1987,51 @@ impl EcoAi {
         (false, false)
     }
 
+    /// The squares next to the border with the most stones, coal, iron and gold around: what the
+    /// original game takes for a tower that shall just bring more land. It adds up the squares
+    /// around one of the border without starting again for the next of them, so that the last ones
+    /// win.
+    fn near_border(&self, g: &Game, player: u8) -> Vec<((i32, i32), u32)> {
+        let mut v: Vec<((i32, i32), u32)> = Vec::new();
+        for &(bx, by) in &self.border {
+            let mut sum = 0;
+            for x in bx - 2..bx + 2 {
+                for y in by - 2..by + 2 {
+                    let c = sq_center(x, y);
+                    if !g.world.inside(c) || g.world.owner[g.world.idx(c)] == player && g.eco_of(c) == self.eco {
+                        continue;
+                    }
+                    sum += [16, 48, 32, 96, 80].iter().map(|&code| sq_amount(g, x, y, code)).sum::<u32>();
+                    sum += 20 * u32::from(g.ai.res.get(x, y).is_some_and(|q| q.ground[6] > 0));
+                    match v.iter_mut().find(|e| e.0 == (x, y)) {
+                        Some(e) => e.1 = e.1.max(sum),
+                        None => v.push(((x, y), sum)),
+                    }
+                }
+            }
+        }
+        v
+    }
+
     /// Resource concentrations outside own territory.
     fn concentrations(&self, g: &Game, player: u8, pa: &PlayerAi, code: i32) -> Vec<((i32, i32), u32)> {
         let n = g.ai.res.w;
         let p = player as usize;
         let mut v = Vec::new();
+        if code == NEAR_BORDER && !pa.sturdy(g) {
+            return self.near_border(g, player);
+        }
         for sy in 0..g.ai.res.h {
             for sx in 0..n {
                 let s = &g.ai.res.sq[(sy * n + sx) as usize];
                 if s.owner[p] > 0 || !pa.has_seen(g, (sx, sy)) {
                     continue;
                 }
-                // foreign land of other players is not expansion space
-                if s.owner[1..]
-                    .iter()
-                    .enumerate()
-                    .any(|(k, &c)| k + 1 != p && c > 0)
-                {
+                // foreign land is not expansion space (the original aims at it, too)
+                if pa.sturdy(g) && s.owner[1..].iter().enumerate().any(|(k, &c)| k + 1 != p && c > 0) {
                     continue;
                 }
-                let a = if code == -5 {
+                let a = if code == NEAR_BORDER {
                     4 * s.res[1] as u32
                         + 3 * s.res[2] as u32
                         + 2 * s.res[6] as u32
@@ -2550,6 +2640,7 @@ impl EcoAi {
             target: job.target,
             is_last: job.step + 1 == job.steps.len(),
             anywhere: job.kind == JOB_TOWER && job.widened,
+            sturdy: pa.sturdy(g),
             bbox: bbox_of(g, tribe, btype),
             // (what it has found is still there when it takes places further away, too)
             ends: match job.kind == JOB_NEAR && job.widened {
@@ -2741,6 +2832,9 @@ impl EcoAi {
                     .count() as i64;
                 if own_near > 0 {
                     return 0;
+                }
+                if !s.sturdy {
+                    return 1000 - 3 * level - 5 * i64::from(s.target.map_or(0, |to| pos.dist(to)));
                 }
                 // however far the target is: what counts is whether the place is nearer to it
                 // than the border is

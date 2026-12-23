@@ -10,15 +10,14 @@ use wusel_formats_s3::{
 };
 use crate::{
     SceneData, from_map,
-    look::{Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase},
-    s3look::manner,
+    look::{Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase, manner},
     scene::*,
 };
 
 pub fn scene(what: &str, people: &str) -> Result<(SceneData, (i32, i32))> {
     let people = People::from_name(&people.to_uppercase()).context("unknown people")?;
     let mut scene = SceneData {
-        land: Land::new(200, 160),
+        land: Land::new(200, 200),
         players: (0..20).map(|p| PlayerView::new(p, people)).collect(),
         ..SceneData::default()
     };
@@ -79,6 +78,14 @@ fn buildings(scene: &mut SceneData, people: People, growing: Option<()>) -> (i32
             });
         }
         scene.buildings.push(b);
+        if kind == Building::Stock && growing.is_none() {
+            let places = [(-2, -2), (0, -2), (2, 0), (-2, 0), (0, 2), (2, 2)];
+            let goods = [Good::Plank, Good::Stone, Good::Coal, Good::Iron, Good::Crop, Good::Sword];
+            for ((dx, dy), good) in places.into_iter().zip(goods) {
+                let (x, y) = (x.saturating_add_signed(dx), y.saturating_add_signed(dy));
+                scene.stacks.push(StackView { x, y, good, count: 6 });
+            }
+        }
     }
     let (x, y) = point(46, 48);
     (x as i32, y as i32)

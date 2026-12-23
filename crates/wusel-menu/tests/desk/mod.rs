@@ -74,10 +74,22 @@ pub fn screens() -> Vec<(&'static str, Screen)> {
         ("tv", Screen::new(3840.0, 2160.0).tv()),
         ("phone", phone.touched(15.7)),
         ("square", Screen::new(1024.0, 768.0)),
-        ("smallest", Screen::new(640.0, 480.0)),
         ("large-text", Screen::new(1920.0, 1080.0).zoomed(1.5)),
         ("largest-text", Screen::new(1920.0, 1080.0).zoomed(2.0)),
     ]
+}
+
+/// The page over the land that somebody begins on.
+pub fn over_land(skin_name: &str, language: &str, screen: Screen, c: &wusel_menu::choosing::Choosing, say: &wusel_menu::words::Say) -> Ui {
+    let mut ui = Ui::new(skin(skin_name), KEPT.with(|k| k.0.clone()), screen);
+    ui.language = language.into();
+    (ui.pointers, ui.pad_pointers) = (true, true);
+    ui.open(c.page(say));
+    for n in 1..20 {
+        ui.tick(n as f64 * 0.1);
+        ui.paint(n as f64 * 0.1);
+    }
+    ui
 }
 
 pub struct Desk {

@@ -283,6 +283,9 @@ impl Game {
 
     /// Nearest own temple or fortress of `owner` (to deliver mana spheres).
     pub fn nearest_temple(&self, owner: u8, from: Pos) -> Option<Id> {
+        if self.dark_playable(owner) {
+            return self.dark_seat_near(owner, from);
+        }
         self.dark_buildings_of(owner, &[bt::DARK_TEMPLE, bt::FORTRESS])
             .into_iter()
             .min_by_key(|&t| {
@@ -337,13 +340,17 @@ impl Game {
         if !b.working {
             return;
         }
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        // (its middle may be the farm itself)
+        let from = if self.dark_playable(owner) { self.exit_cell(id).unwrap_or(center) } else { center };
+        let area = (center, radius, from);
         let new = Farm { uid, ..Farm::default() };
         let mut f = self.dark.farms.remove(&id).filter(|f| f.uid == uid).unwrap_or(new);
         let mut inside = b.worker_inside && self.dark.workers.get(&w).is_some_and(|r| r.task == Task::Inside);
         if inside && f.sphere < SPHERE {
-            match self.farm_look(center, radius, false, &mut f.seed, 10) {
+            match self.farm_look(area, false, &mut f.seed, 10) {
                 Some(t) => self.farmer_go_out(id, w, t),
-                None if f.phase == FarmPhase::Rest && self.is_barren(id) => self.farmer_to_temple(id, w),
+                None if f.phase == FarmPhase::Rest && self.is_barren(id) => self.farmer_to_temple(id, w, f.sphere),
                 None => {}
             }
             inside = false;
@@ -351,14 +358,13 @@ impl Game {
         match f.phase {
             FarmPhase::Rest if f.sphere >= SPHERE => {
                 if inside {
-                    f.sphere = 0;
-                    self.farmer_to_temple(id, w);
+                    self.farmer_to_temple(id, w, std::mem::take(&mut f.sphere));
                 }
             }
             // (slaves at the farm help to find them)
             FarmPhase::Rest if tick > f.last + PAUSE => {
                 let slaves = self.dark.workers.iter().filter(|(s, r)| r.building == id && **s != w).count();
-                if let Some(t) = self.farm_look(center, radius, true, &mut f.ripe, 1 + slaves) {
+                if let Some(t) = self.farm_look(area, true, &mut f.ripe, 1 + slaves) {
                     self.remove_plant(t);
                     let there = tick + self.spores(t, id);
                     f.last = tick;
@@ -413,12 +419,15 @@ impl Game {
         }
     }
 
-    /// The farmer leaves the farm for good, with the sphere.
-    fn farmer_to_temple(&mut self, farm: Id, w: Id) {
+    /// The farmer leaves the farm for good, with the sphere (of so many mushrooms).
+    fn farmer_to_temple(&mut self, farm: Id, w: Id, sphere: u8) {
         let Some((owner, at)) = self.entities.get(farm).map(|e| e.owner).zip(self.exit_cell(farm)) else {
             return;
         };
         let temple = self.nearest_temple(owner, at);
+        let way = temple.and_then(|t| self.entities.get(t)).map_or(0, |e| e.pos.dist(at));
+        let until = self.dark_patience(owner, way);
+        let mana = self.sphere_mana(farm) * u32::from(sphere) / u32::from(SPHERE);
         self.farm_without_farmer(farm);
         self.farmer_appears(w, at);
         if let Some(s) = self.entities.settler_mut(w) {
@@ -429,6 +438,9 @@ impl Game {
             r.building = 0;
             r.building2 = temple.unwrap_or(0);
             r.fails = 0;
+            if let Some(until) = until {
+                (r.until, r.mana) = (until, mana);
+            }
         }
         self.sched.register(w, 1);
         self.sched.register(farm, 1);
@@ -448,10 +460,11 @@ impl Game {
         }
     }
 
-    /// Goes on with the search at `next`, for `cells` more: a ripe mushroom, or a place for one.
-    fn farm_look(&self, center: Pos, radius: usize, ripe: bool, next: &mut u16, cells: usize) -> Option<Pos> {
+    /// Goes on with the search at `next`, for `cells` more: a ripe mushroom, or a place for one
+    /// with a way from `from`.
+    fn farm_look(&self, (center, radius, from): (Pos, usize, Pos), ripe: bool, next: &mut u16, cells: usize) -> Option<Pos> {
         let area = Spiral::get().up_to(radius);
-        let sector = self.tiling().sector(&self.world, center);
+        let sector = self.tiling().sector(&self.world, from);
         for _ in 0..cells {
             let e = &area[usize::from(*next) % area.len()];
             *next = ((usize::from(*next) + 1) % area.len()) as u16;
@@ -553,7 +566,8 @@ impl Game {
     }
 
     fn farmer_take_farm(&mut self, w: Id, farm: Id) {
-        let uid = self.entities.get(w).map_or(0, |e| e.uid);
+        let (uid, owner, pos) = self.entities.get(w).map_or((0, 0, Pos::default()), |e| (e.uid, e.owner, e.pos));
+        let way = self.entities.get(farm).map_or(0, |e| e.pos.dist(pos));
         if let Some(b) = self.entities.building_mut(farm) {
             b.worker = w;
             b.worker_inside = false;
@@ -566,6 +580,7 @@ impl Game {
         }
         let mut r = super::Worker::new(uid, Task::GoHome);
         r.building = farm;
+        r.until = self.dark_patience(owner, way).unwrap_or(0);
         self.dark.workers.insert(w, r);
         self.sched.register(w, 1);
     }
@@ -598,7 +613,10 @@ impl Game {
     // ------------------------------------------------------------ hall
 
     /// Stock a hall needs for a manakopter: (boards, iron bars, mana).
-    pub fn kopter_requirements(&self) -> (u8, u8, u32) {
+    pub fn kopter_requirements(&self, owner: u8) -> (u8, u8, u32) {
+        if self.dark_playable(owner) {
+            return (0, 0, super::play::KOPTER_MANA);
+        }
         (
             self.ai_cfg("DTManakopterRequiredBoards", 5).clamp(0, 255) as u8,
             self.ai_cfg("DTManakopterRequiredIron", 5).clamp(0, 255) as u8,
@@ -621,7 +639,7 @@ impl Game {
         if self.hall_has_kopter(id) {
             return;
         }
-        let (rb, ri, rm) = self.kopter_requirements();
+        let (rb, ri, rm) = self.kopter_requirements(owner);
         let h = &self.dark.halls[&id];
         let mana = self.players.get(owner as usize - 1).map_or(0, |p| p.mana);
         if h.boards < rb || h.iron < ri || mana < rm {
@@ -659,7 +677,7 @@ impl Game {
     /// A computer player's hall gathers mana as far as it has goods for it, and puts one piece
     /// after the other into the manakopter it makes. It begins with all it needs.
     fn update_led_hall(&mut self, id: Id, owner: u8) {
-        let (rb, ri, rm) = self.kopter_requirements();
+        let (rb, ri, rm) = self.kopter_requirements(owner);
         let tick = self.tick;
         let h = self.dark.halls.get_mut(&id).unwrap();
         if !h.begun {
@@ -684,7 +702,8 @@ impl Game {
 
     /// Told to make a manakopter; whether it can.
     pub(crate) fn hall_makes_kopter(&mut self, hall: Id) -> bool {
-        let (rb, ri, rm) = self.kopter_requirements();
+        let owner = self.entities.get(hall).map_or(0, |e| e.owner);
+        let (rb, ri, rm) = self.kopter_requirements(owner);
         let tick = self.tick;
         let has = self.hall_has_kopter(hall);
         let Some(h) = self.dark.halls.get_mut(&hall) else {
@@ -704,7 +723,7 @@ impl Game {
 
     /// The good (boards or iron bars) a player's hall lacks most.
     pub(crate) fn hall_wants(&self, player: u8) -> Option<u8> {
-        let (rb, ri, _) = self.kopter_requirements();
+        let (rb, ri, _) = self.kopter_requirements(player);
         let hall = self.dark_buildings_of(player, &[bt::KOPTER_HALL]).into_iter().next()?;
         let h = self.dark.halls.get(&hall).filter(|h| h.begun)?;
         let (boards, iron) = (rb.saturating_sub(h.boards), ri.saturating_sub(h.iron));
@@ -717,7 +736,8 @@ impl Game {
 
     /// AI cheat: the hall's stock is filled for free.
     pub fn dark_fill_hall(&mut self, hall: Id) {
-        let (rb, ri, _) = self.kopter_requirements();
+        let owner = self.entities.get(hall).map_or(0, |e| e.owner);
+        let (rb, ri, _) = self.kopter_requirements(owner);
         if let Some(h) = self.dark.halls.get_mut(&hall) {
             h.boards = h.boards.max(rb);
             h.iron = h.iron.max(ri);
@@ -726,7 +746,7 @@ impl Game {
 
     /// First hall of `owner` lacking boards (good 7) or iron bars (good 20).
     pub fn hall_needing(&self, owner: u8) -> Option<(Id, bool, bool)> {
-        let (rb, ri, _) = self.kopter_requirements();
+        let (rb, ri, _) = self.kopter_requirements(owner);
         self.dark_buildings_of(owner, &[bt::KOPTER_HALL])
             .into_iter()
             .find_map(|id| {

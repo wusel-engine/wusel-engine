@@ -251,6 +251,10 @@ fn a_whole_economy() {
     let (mut state, _) = start(&MapFile::open(path).unwrap(), &setup).unwrap();
     let players = state.players.iter().enumerate();
     let mut settlements: Vec<_> = players.map(|(i, p)| Settlement::new(i as u8, p.people)).collect();
+    // (tools that carriers have at the beginning last for all trades)
+    for (i, at) in state.players.iter().map(|p| p.start).enumerate().collect::<Vec<_>>() {
+        state.apply(i as u8, &Command::OrderGoods { at, good: Good::Hammer, amount: 2 }).unwrap();
+    }
     settle(&mut state, &mut settlements, 0..30);
     let (mut loaded, mut others) = (State::load(&state.save()).unwrap(), settlements.clone());
     std::thread::scope(|s| {

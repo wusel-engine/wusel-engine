@@ -15,7 +15,7 @@ use wusel_view_s3::{
     SceneData, Thing, View, from_map, grid,
     look::{
         BuildingInfo, Look, Looks, Moment, NatureInfo, Own, Parts, SettlerInfo, Stage, TREE_KINDS,
-        TreePhase,
+        TreePhase, manner,
     },
     look_at, minimap,
     s3look::S3Look,
@@ -268,8 +268,8 @@ fn far_away_and_beside_the_map() {
     assert_eq!(setup.view.statistics().sprites, 0);
 }
 
-/// The hunter's hut and the stone mine of our own stand among each people's buildings, each in
-/// its manner; what the people builds itself is shown by its own picture.
+/// Our own buildings and ornaments stand among each people's buildings, each in its manner; what
+/// nobody has drawn is shown by the picture of the building that stands in.
 #[test]
 fn our_own_buildings_are_drawn() {
     let Some(data) = data() else { return };
@@ -283,7 +283,10 @@ fn our_own_buildings_are_drawn() {
     let mut seen = Vec::new();
     for &people in People::ALL {
         let plain = BuildingInfo::new(Building::Lumberjack, people);
-        for kind in [Own::Hunter, Own::Stonemine] {
+        let ours = wusel_drawings::all().iter().filter(|a| a.manner == manner(people));
+        let kinds: Vec<_> = ours.map(|a| a.kind).collect();
+        assert!(kinds.contains(&Own::Hunter) && kinds.contains(&Own::Ornament(12)), "{people:?}");
+        for kind in kinds {
             let ours = BuildingInfo { own: Some(kind), ..plain };
             let house = shown(&ours);
             let parts: Vec<_> = house.iter().map(|(s, i)| (*s, i.is_some())).collect();
@@ -293,9 +296,10 @@ fn our_own_buildings_are_drawn() {
             seen.push(house);
             let stage = Stage::Construction { frame: 1.0, walls: 0.5 };
             assert_eq!(shown(&BuildingInfo { stage, ..ours }).len(), 4);
-            let places = look.places_of(&ours).unwrap();
-            assert!(places.flag.is_some(), "{people:?} {kind:?}");
-            assert_ne!(Some(places), look.places(Building::Lumberjack, people));
+            // an ornament belongs to nobody who would hoist a flag on it
+            let places = look.places_of(&ours);
+            assert_eq!(places.is_some_and(|p| p.flag.is_some()), !kind.is_ornament(), "{people:?} {kind:?}");
+            assert_ne!(places, look.places(Building::Lumberjack, people));
         }
         let healer = BuildingInfo { own: Some(Own::Healer), ..plain };
         assert_eq!(shown(&healer), shown(&plain));

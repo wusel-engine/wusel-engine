@@ -165,18 +165,21 @@ fn open(
 pub trait Land: Send {
     /// The places where buildings stand, in pixels of the land.
     fn sights(&self, m: &Match) -> Vec<[f32; 2]>;
-    /// Before every picture: what is in the middle of it, and pixels of the
-    /// screen for one of the land. `dt` and `part` as for [`Table::frame`].
-    fn look(&mut self, m: &Match, center: [f32; 2], zoom: f32, dt: f32, part: f32, size: (u32, u32));
+    /// Before every picture, for each view: what is in the middle of it, and
+    /// pixels of the screen for one of the land. `dt` and `part` as for
+    /// [`Table::frame`].
+    fn look(&mut self, m: &Match, eyes: &[([f32; 2], f32)], dt: f32, part: f32, size: (u32, u32));
     fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, size: (u32, u32), m: &Match);
 }
 
-/// The lands this version has; Settlers IV has its own scene.
-pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match) -> Result<Box<dyn Land>> {
+/// The lands this version has, with so many views (arranged as those of so
+/// many people); Settlers IV has its own scene.
+pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, views: usize) -> Result<Box<dyn Land>> {
+    let nobody = vec![NOBODY; views.max(1)];
     match m.games().first() {
-        Some(GameId::S1 | GameId::S2) => Ok(Box::new(s2::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
-        Some(GameId::S3) => Ok(Box::new(s3::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
-        Some(GameId::Wl) => Ok(Box::new(wl::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
+        Some(GameId::S1 | GameId::S2) => Ok(Box::new(s2::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
+        Some(GameId::S3) => Ok(Box::new(s3::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
+        Some(GameId::Wl) => Ok(Box::new(wl::open(gpu, format, m, &nobody, &BTreeMap::new())?)),
         game => anyhow::bail!("{} has no land yet", game.copied().unwrap_or_default().title()),
     }
 }

@@ -7,6 +7,7 @@
 
 mod act;
 pub mod bench;
+mod choosing;
 pub mod controls;
 mod gather;
 mod generator;
@@ -41,7 +42,7 @@ use wusel_input::input::Input;
 use wusel_match::GameId;
 use wusel_match::setup::{Device, Setup};
 use wusel_menu::usual::Usual;
-use wusel_menu::world::{Door, Local, Net, Outcome, Picture, World};
+use wusel_menu::world::{Door, Land, Local, Net, Outcome, Picture, World};
 use wusel_menu::{Menu, words::Say};
 use wusel_skin_living::Living;
 use wusel_skin_storybook::Storybook;
@@ -140,6 +141,14 @@ pub struct Home {
     reading: Vec<Receiver<Read>>,
     /// The match begins in so many frames.
     starting: Option<(u8, Box<Setup>)>,
+    /// First everybody chooses where he begins; that land being made, and that
+    /// the match in `starting` is through with it.
+    choosing: Option<Box<choosing::Choosing>>,
+    preparing: Option<choosing::Preparing>,
+    settled: bool,
+    /// The land of the open map, for the page on which places are set.
+    surveying: Option<Receiver<Result<wusel_match::starts::Spots, String>>>,
+    surveyed: u64,
     /// The page before "loading".
     before: &'static str,
     acts: Vec<Act>,
@@ -290,6 +299,11 @@ impl Home {
             opening: None,
             reading: Vec::new(),
             starting: None,
+            choosing: None,
+            preparing: None,
+            settled: false,
+            surveying: None,
+            surveyed: 0,
             before: "start",
             acts: Vec::new(),
             clock: 0.0,
@@ -387,10 +401,13 @@ impl Home {
 
     /// Somebody writes: a phone shows its keyboard.
     pub fn is_typing(&self) -> bool {
-        self.typing
+        self.typing || self.choosing.as_ref().is_some_and(|c| c.is_typing())
     }
 
     pub fn window_event(&mut self, event: &WindowEvent) {
+        if let (WindowEvent::CursorLeft { .. }, Some(c)) = (event, &mut self.choosing) {
+            c.left_window();
+        }
         match self.desk() {
             Some(desk) => desk.window_event(event),
             None => self.input.devices.window_event(event),
@@ -424,6 +441,12 @@ impl Home {
             self.work(dt);
             return std::mem::take(&mut self.acts);
         }
+        self.look_choosing();
+        if self.is_choosing() {
+            self.look();
+            self.choose(dt);
+            return std::mem::take(&mut self.acts);
+        }
         for e in self.ui.run(&mut self.input, self.clock) {
             self.menu.event(&mut self.ui, &e);
         }
@@ -451,6 +474,11 @@ impl Home {
             match self.menu.picture(pic) {
                 Some(Picture::Generated(_)) => self.generated_picture(pic),
                 Some(Picture::Offer(id)) => self.offered_picture(pic, &id),
+                Some(Picture::Land(_)) => {
+                    if let Some(map) = &self.map {
+                        self.pictures.want_land(pic, &map.path);
+                    }
+                }
                 Some(what) => self.pictures.want(pic, &what, &self.menu.world.campaigns),
                 None => {}
             }
@@ -502,6 +530,13 @@ impl Home {
         for r in read {
             let Read::Described(path, d) = r;
             self.menu.described(&mut self.ui, &path, d);
+        }
+        if let Some(land) = self.surveying.as_ref().and_then(|r| r.try_recv().ok()) {
+            self.surveying = None;
+            self.surveyed += 1;
+            let picture = self.surveyed;
+            let land = land.map(|spots| Land { spots: Rc::new(spots), picture });
+            self.menu.land(&mut self.ui, land);
         }
         self.look_drafts();
         changed |= self.look_generator();
@@ -625,8 +660,16 @@ impl Home {
         let device = |local: u8| self.input.seats.device_name(local.into(), &self.input.devices);
         let seats = people.map(|p| table::Seat { player: p.place, name: p.name.clone(), device: device(p.local) }).collect();
         let mission = self.mission.take();
+        (self.choosing, self.preparing) = (None, None);
         if machine == 0 {
-            *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = setup.filter(|s| !s.campaign);
+            // (next time everybody chooses anew)
+            let kept = setup.filter(|s| !s.campaign).map(|mut s| {
+                if s.starts.choose {
+                    s.places.iter_mut().for_each(|p| p.at = None);
+                }
+                s
+            });
+            *last_setup().lock().unwrap_or_else(|e| e.into_inner()) = kept;
         }
         self.acts.push(Act::Begin(Box::new(Begin { session, texture_set, title, map, seats, mission, trial: false })));
     }
@@ -643,6 +686,9 @@ impl Home {
     pub fn render(&mut self, gpu: &Gpu, target: &TextureView, size: (u32, u32)) {
         if let Some(desk) = self.desk() {
             return desk.render(gpu, target, size);
+        }
+        if self.render_choosing(gpu, target, size) {
+            return;
         }
         for (pic, i) in self.ui.take_pictures() {
             self.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
@@ -661,6 +707,7 @@ impl Home {
         let mut page = self.ui.paint(self.clock).list.clone();
         self.look.skin.alive(&mut page, self.clock, self.ui.calm);
         list.append(&page);
+        self.paint.time = if self.ui.calm { 0.0 } else { self.clock as f32 };
         self.paint.prepare(&gpu.device, &gpu.queue, size, &list, self.ui.fonts());
         let [r, g, b, a] = BEHIND;
         let load = if behind { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }) };

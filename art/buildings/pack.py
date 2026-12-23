@@ -7,8 +7,10 @@ buildings that are already there stay. `pack.py -` only writes the table."""
 import glob
 import json
 import os
+import re
 import sys
 from PIL import Image
+import places4
 
 HOME = os.path.dirname(os.path.abspath(__file__))
 CRATE = os.path.join(HOME, "..", "..", "crates", "wusel-drawings")
@@ -19,9 +21,20 @@ BUILDINGS += [(f"hunter3-{who}", "Hunter", f"S3{who.title()}s") for who in ("egy
 BUILDINGS += [(f"mine3-{who}", "Stonemine", f"S3{who.title()}s") for who in ("roman", "egyptian", "asian", "amazon")]
 BUILDINGS += [(name, "Charburner", manner) for name, manner in (("roman4", "S4Romans"), ("mayan4", "S4Mayans"), ("trojan4", "S4Trojans"),
                                                              ("egypt3", "S3Egyptians"), ("asian3", "S3Asians"), ("amazon3", "S3Amazons"))]
-KINDS = ["Charburner", "Residence", "Healer", "Laboratory", "Hunter", "Stonemine"]
+BUILDINGS += [(f"{tribe}4-{name}", kind, f"S4{tribe.title()}s") for name, kind in (("store", "Storehouse"), ("gems", "GemsMine"), ("lab", "Laboratory"))
+              for tribe in ("roman", "viking", "mayan", "trojan")]
+BUILDINGS += [("viking4-ammo", "AmmoMaker", "S4Vikings"), ("roman4-vines", "DrinkFarm", "S4Romans")]
+KINDS = ["Charburner", "Residence", "Healer", "Laboratory", "Hunter", "Stonemine", "GemsMine", "AmmoMaker", "DrinkFarm", "Storehouse", "SulfurMine"]
 FOLDER = dict(S2Romans="s2-romans", S3Romans="s3-romans", S3Egyptians="s3-egyptians", S3Asians="s3-asians", S3Amazons="s3-amazons",
-              S4Romans="s4-romans", S4Mayans="s4-mayans", S4Trojans="s4-trojans")
+              S4Romans="s4-romans", S4Vikings="s4-vikings", S4Mayans="s4-mayans", S4Trojans="s4-trojans")
+PEOPLES = dict(roman="S3Romans", egyptian="S3Egyptians", asian="S3Asians", amazon="S3Amazons")
+BUILDINGS += [("ammo_roman", "AmmoMaker", "S3Romans"), ("ammo_egypt", "AmmoMaker", "S3Egyptians"), ("ammo_amazon", "AmmoMaker", "S3Amazons"),
+              ("vine_roman", "DrinkFarm", "S3Romans"), ("barley_egypt", "DrinkFarm", "S3Egyptians"),
+              ("sulfur_roman", "SulfurMine", "S3Romans"), ("sulfur_egypt", "SulfurMine", "S3Egyptians")]
+BUILDINGS += [(f"ornament-{who}{n}", f"Ornament{n}", manner) for who, manner in PEOPLES.items() for n in range(1, 13)]
+KINDS += [f"Ornament{n}" for n in range(1, 13)]
+CROPS = ["vine", "barley"]
+STAGES = ["grow0", "grow1", "grow2", "grow3", "ripe", "harvested"]
 ORDER = ["house", "shadow", "frame", "frameshadow", "door", "winter", "winterdoor"]
 
 PLACES = ["door", "takes", "gives", "works"]        # of a ground plan
@@ -50,8 +63,18 @@ BURNERS = {
                ([(0, 0, 56, 64), (36, -47, 56, -15)], [(-29, 27, 33), (-12, -21, 14)], (30, -56), (-22, -44), (-46, -8))),
     "mayan4": ((134, 200), [(22, 38, 0), (15, 13, 79), (35, 0, 0), (24, -34, 0)], (-42, 29, 78),
                ([(0, 0, 81, 79), (-84, -13, 0, 70), (76, 11, 112, 59), (42, -34, 66, -9)], [(-1, -26, 17)], (46, -46), (20, -40), (-54, -22))),
-    "trojan4": ((100, 162), [(21, 26, 0), (27, 6, 86), (-3, 22, 0), (-24, 20, 0)], (36, -33, 40),
+    "trojan4": ((100, 162), [(21, 26, 0), (27, 6, 86), (-3, 22, 0), (-40, 28, 0)], (36, -33, 40),
                 ([(0, 0, 54, 66), (-9, -60, 55, -6), (-24, 48, -8, 72)], [(-26, -4, 12)], (-32, 44), (-44, -12), (-20, -33))),
+}
+# The same for `works3.py`, whose canvas is larger; the last point is the top of the chimney.
+WORKS = {
+    "ammo_roman": (1.0, (21, 27, 0), (21, 44, 60), (21, -2, 0), (-6, -20, 0), (30, 37, 73)),
+    "ammo_egypt": (1.04, (22, 24, 0), (30, 30, 62), (23, -4, 0), (14, -44, 0), None),
+    "ammo_amazon": (1.1, (24, 29, 0), (24, 52, 57), (22, -12, 0), (-32, -4, 0), (60, 44, 75)),
+    "vine_roman": (1.0, (21, 28, 0), (21, 48, 68), (18, -12, 0), (8, -34, 0), (30, 41, 83)),
+    "barley_egypt": (1.0, (26, 30, 0), (58, 34, 78), (19, -4, 0), (12, -30, 0), None),
+    "sulfur_roman": (1.04, (20, 22, 0), (20, 30, 59), (-22, 23, 0), (4, -32, 0), (8, 59, 88)),
+    "sulfur_egypt": (1.0, (28, 26, 0), (29, 50, 56), (28, -4, 0), (54, -28, 0), None),
 }
 
 
@@ -112,6 +135,17 @@ def cut(src, name):
         if ground:
             boxes, rounds, *wishes = ground
             about["plan"] = plan(corner, node, boxes, rounds, points[2][:2], *wishes)
+    elif name in places4.PLACES:              # their models say themselves where they stand
+        return cut4(src, name)
+    elif name in WORKS:
+        unit, *points = WORKS[name]
+        node, *spots = [[round(v) for v in pixel(unit, *p, (108, 156))] for p in points if p]
+        spots = [[x - node[0], y - node[1]] for x, y in spots]
+        about = dict(door_y=0, yard=dict(zip(("flag", "door", "goods"), spots)))
+        if len(spots) > 3:
+            about["smoke"] = [0, *spots[3]]
+    elif name.startswith("ornament"):
+        node, about = (72, 136), dict(door_y=0)
     else:
         node, about = (72, 87), dict(door_y=0, smoke=[0, -6, -62], yard=dict(flag=[32, -27], door=[25, 16], goods=[-18, 22]))
     pictures = {}
@@ -120,6 +154,27 @@ def cut(src, name):
         x, y, r, b = im.getchannel("A").getbbox()
         pictures[what] = im.crop((x, y, r, b))
         about[what] = [node[0] - x, node[1] - y]
+    return pictures, about
+
+
+def cut4(src, name):
+    """The same for the buildings of iv.py, whose house and frame have a canvas of their own."""
+    spots, pictures = places4.places(name), {}
+    about = dict(door_y=0, yard=dict(flag=spots["flag"], door=spots["door"], goods=spots["gives"]))
+    for what in ("house", "frame"):
+        with open(f"{src}/{name}-{what}.json") as f:
+            model = json.load(f)
+        node = [round(a + b) for a, b in zip(model["origin"], places4.pixel(name, places4.PLACES[name][0]))]
+        for part, file in ((what, what), ("shadow" if what == "house" else "frameshadow", f"{what}-shadow")):
+            im = Image.open(f"{src}/{name}-{file}.png").convert("RGBA")
+            x, y, r, b = im.getchannel("A").getbbox()
+            pictures[part] = im.crop((x, y, r, b))
+            about[part] = [node[0] - x, node[1] - y]
+        if what == "house":
+            about["plan"] = places4.plan(name, model["ground"])
+            if model.get("smoke"):
+                x, y = model["smoke"][0]
+                about["smoke"] = [0, round(x - node[0]), round(y - node[1])]
     return pictures, about
 
 
@@ -138,6 +193,27 @@ def take(src, name, kind, manner):
     with open(f"{folder}/{kind.lower()}.json", "w") as f:
         json.dump(about, f)
         f.write("\n")
+
+
+def fields(src):
+    """The plants of the fields: a picture and a shadow for every stage."""
+    folder, about = f"{CRATE}/pictures/fields", {}
+    os.makedirs(folder, exist_ok=True)
+    for crop in CROPS:
+        for stage in STAGES:
+            for what in ("", "-shadow"):
+                im = Image.open(f"{src}/field-{crop}-{stage}{what}.png").convert("RGBA")
+                x, y, r, b = im.getchannel("A").getbbox()
+                im, extra = small(im.crop((x, y, r, b)))
+                im.save(f"{folder}/{crop}-{stage}{what}.png", optimize=True, **extra)
+                about[f"{crop}-{stage}{what}"] = [40 - x, 58 - y]
+    with open(f"{folder}/fields.json", "w") as f:
+        json.dump(about, f)
+        f.write("\n")
+
+
+def rust(kind):
+    return re.sub(r"^Ornament(\d+)$", r"Ornament(\1)", kind)
 
 
 def table():
@@ -161,13 +237,20 @@ def table():
                 ground = ", ".join(f"({y}, {a}, {b})" for y, a, b in cells["blocked"])
                 plan = f"Some(Plan {{ blocked: &[{ground}], {', '.join(f'{k}: [{x}, {y}]' for k in PLACES for x, y in [cells[k]])} }})"
             statics.append(f"#[rustfmt::skip]\nstatic {own}: [Picture; {len(pictures)}] = [\n{''.join(pictures)}];\n")
-            rows.append(f"    Art {{\n        kind: Kind::{kind},\n        manner: Manner::{manner},\n        pictures: &{own},\n"
+            rows.append(f"    Art {{\n        kind: Kind::{rust(kind)},\n        manner: Manner::{manner},\n        pictures: &{own},\n"
                         f"        snow: {str('winter' in about).lower()},\n        door_y: {about['door_y']},\n        smoke: {smoke},\n"
                         f"        yard: {yard},\n        plan: {plan},\n    }},\n")
     with open(f"{CRATE}/src/table.rs", "w") as f:
         f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/buildings/pack.py`.\n\n"
                 "use crate::{Art, Kind, Manner, Picture, Plan, Yard};\n\n" + "\n".join(statics) +
                 f"\npub static ALL: [Art; {len(rows)}] = [\n{''.join(rows)}];\n")
+        with open(f"{CRATE}/pictures/fields/fields.json") as g:
+            about = json.load(g)
+        plants = "".join("    [\n" + "".join(
+            f"        Picture::new(include_bytes!(\"../pictures/fields/{crop}-{stage}{what}.png\"), "
+            f"[{about[f'{crop}-{stage}{what}'][0]}, {about[f'{crop}-{stage}{what}'][1]}], {str(bool(what)).lower()}),\n"
+            for stage in STAGES for what in ("", "-shadow")) + "    ],\n" for crop in CROPS)
+        f.write(f"\n/// For each crop its stages, each with its shadow.\n#[rustfmt::skip]\npub static FIELDS: [[Picture; {2 * len(STAGES)}]; {len(CROPS)}] = [\n{plants}];\n")
 
 
 if __name__ == "__main__":
@@ -176,4 +259,7 @@ if __name__ == "__main__":
         if name in names or not names and glob.glob(f"{src}/{name}-house.png"):
             take(src, name, kind, manner)
             print(name)
+    if src != "-" and (names and "fields" in names or not names and glob.glob(f"{src}/field-*-ripe.png")):
+        fields(src)
+        print("fields")
     table()

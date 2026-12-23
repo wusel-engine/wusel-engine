@@ -38,6 +38,15 @@ fn land_for(kind: BuildingKind, p: Pos) -> Tile {
 /// A village of one people with the building, a store for its products, all
 /// tools and carriers. Returns the building and the store.
 pub(super) fn workshop(people_: People, kind: BuildingKind) -> (State, BuildingId, BuildingId) {
+    workshop_with(people_, kind, Options { players_lose: false, ..Default::default() }, &Changes::default())
+}
+
+pub(super) fn workshop_with(
+    people_: People,
+    kind: BuildingKind,
+    options: Options,
+    numbers: &Changes,
+) -> (State, BuildingId, BuildingId) {
     let mut land = S3Ground::new(SIZE, SIZE, 1, |p| land_for(kind, p));
     for i in 0..12 {
         let p = at(58 + 3 * i, 82);
@@ -48,7 +57,8 @@ pub(super) fn workshop(people_: People, kind: BuildingKind) -> (State, BuildingI
         }
     }
     let players = vec![Player::new(people_, 0), Player::new(People::Asian, 1)];
-    let mut s = State::new(land, players, Options { players_lose: false, ..Default::default() }, 3);
+    let mut s = State::new(land, players, options, 3);
+    s.set_numbers(numbers);
     let (work, store) = s
         .with(|w| {
             settle(w, 0, at(50, 50));
@@ -69,7 +79,7 @@ pub(super) fn workshop(people_: People, kind: BuildingKind) -> (State, BuildingI
     (s, work, store)
 }
 
-fn supply(s: &mut State, people: People, kind: BuildingKind) {
+pub(super) fn supply(s: &mut State, people: People, kind: BuildingKind) {
     s.with(|w| {
         for (i, stack) in building(people, kind).unwrap().wants.iter().enumerate() {
             // enough for two pieces of charcoal

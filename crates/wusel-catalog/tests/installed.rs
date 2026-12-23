@@ -98,7 +98,8 @@ fn widelands_has_tutorials_and_campaigns() {
     assert_eq!(ids, ["wl:tutorials", "wl:barbarians", "wl:empire", "wl:atlanteans", "wl:frisians", "wl:single"]);
     for (c, other) in en.iter().zip(&de) {
         assert!(c.installed && !c.missions.is_empty(), "{}", c.id);
-        assert_ne!(c.story, other.story, "{}", c.id);
+        let story = |c: &campaigns::Campaign, l| c.story.as_ref().map(|t| t.show(l));
+        assert_ne!(story(c, Language::English), story(other, Language::German), "{}", c.id);
         assert_eq!(c.difficulties.len(), if c.id == "wl:frisians" { 3 } else { 0 });
         for (i, m) in c.missions.iter().enumerate() {
             let row = c.kind == Kind::Main && i > 0;
@@ -232,7 +233,8 @@ fn pictures(games: Vec<(GameId, PathBuf)>) {
         let format = format_of(path, &FORMATS).unwrap_or_else(|| panic!("{}", path.display()));
         let head = (format.head)(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let ground = (format.ground)(path, true).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let points = if format.source == "s2" { 2 } else { 1 };
+        // (two triangles for every node there)
+        let points = if matches!(format.game, GameId::S1 | GameId::S2) { 2 } else { 1 };
         assert_eq!((ground.width, ground.height()), (head.width as usize * points, head.height as usize), "{}", path.display());
         assert!(ground.starts.len() <= head.players as usize, "{}", path.display());
         let p = ground.picture(240, 150);

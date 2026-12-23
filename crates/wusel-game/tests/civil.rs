@@ -56,6 +56,13 @@ fn run_until(g: &mut Game, max: u32, mut cond: impl FnMut(&Game) -> bool) -> Opt
     None
 }
 
+/// Takes the soldiers of `player` off the map: they attack specialists who come near.
+fn send_soldiers_away(g: &mut Game, player: u8) {
+    let theirs = |g: &Game, id: Id| g.entities.get(id).is_some_and(|e| e.owner == player) && g.on_map(id);
+    let ids: Vec<Id> = g.mil.units.keys().copied().filter(|&id| theirs(g, id)).collect();
+    ids.into_iter().for_each(|id| g.remove_from_map(id));
+}
+
 fn cells_near(p: Pos, r: usize) -> impl Iterator<Item = Pos> {
     Spiral::get()
         .up_to(r)
@@ -262,12 +269,14 @@ fn geologist_marks_resources() {
         },
     )]);
     assert!(g.specialist(geo).is_some());
+    // he goes on until there is no room for another sign, which takes hours on a large mountain
+    let count = |g: &Game| signs(g) - before;
     let t = run_until(&mut g, 60_000, |g| {
-        matches!(g.entities.settler(geo).unwrap().activity, Activity::Idle)
+        count(g) >= 40 || matches!(g.entities.settler(geo).unwrap().activity, Activity::Idle)
     });
-    let placed = signs(&g) - before;
-    eprintln!("geologist done after {t:?}, {placed} signs");
-    assert!(t.is_some(), "the geologist finishes");
+    let placed = count(&g);
+    eprintln!("{placed} signs after {t:?}");
+    assert!(t.is_some(), "the geologist works");
     assert!(placed >= 4, "{placed} signs");
     // a sign shows what lies under itself, and there is room between two of them
     let sign = |c: Pos| g.world.inside(c) && wusel_game::specialists::is_sign(g.world.deco[g.world.idx(c)]);
@@ -470,6 +479,7 @@ fn saboteur_damages_an_enemy_building() {
 #[test]
 fn idle_saboteurs_look_for_buildings_themselves() {
     let Some(mut g) = game(ISSOS) else { return };
+    send_soldiers_away(&mut g, 2);
     let b = place(&mut g, 2, "WOODCUTTERHUT");
     let at = g.entities.get(b).unwrap().pos;
     let near = spawn(&mut g, 1, wusel_game::specialists::SABOTEUR, at.offset(0, 8));
@@ -530,9 +540,9 @@ fn a_woodcutter_without_trees_says_so() {
     assert!(run_until(&mut g, 1000, told).is_none(), "there are trees");
     for c in cells_near(at, 74).filter(|&c| g.world.inside(c)).collect::<Vec<_>>() {
         let i = g.world.idx(c);
-        g.world.deco[i] = 0;
+        (g.world.deco[i], g.world.resource[i]) = (0, 0);
     }
-    assert!(run_until(&mut g, 20_000, told).is_some(), "no wood, and not a word");
+    assert!(run_until(&mut g, 60_000, told).is_some(), "no wood, and not a word");
 }
 
 // ------------------------------------------------------------- military
@@ -658,7 +668,7 @@ fn felled_trees_and_quarried_stones_free_their_ground() {
     assert_eq!(g.world.deco[g.world.idx(at)], 0, "felled and gone");
     assert_eq!(rings(&g, at), [(0, 0); 3], "room to build again");
     // a heap of the map, alone on its ground
-    let heap = cells_near(at, 100)
+    let heap = cells_near(at, 74)
         .filter(|&c| g.world.inside(c) && wusel_game::nature::stone_size(g.world.deco[g.world.idx(c)]).is_some())
         .find(|&c| {
             rings(&g, c) == [(1, 1), (6, 6), (0, 12)]

@@ -9,6 +9,7 @@
 
 use crate::ai::{self, Computer};
 use crate::mixed::Mixed;
+use crate::starts::{Node, Starts};
 use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, files, options};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -18,8 +19,10 @@ use wusel_formats_s2::Map as S2Map;
 use wusel_formats_s3::map::{MapFile as S3Map, StartGoods};
 use wusel_formats_wl::map::Map as WlMap;
 use wusel_game::game::Game;
+use wusel_game::grid::Pos as S4Pos;
 use wusel_game::script::{GameSetup, Slot};
 use wusel_s2::first::Level;
+use wusel_s2::geometry::Pt;
 use wusel_s2::settings as s2;
 use wusel_s3::kinds::People as S3People;
 
@@ -37,6 +40,11 @@ pub struct Tribe {
     pub number: u8,
 }
 
+/// The Dark Tribe of Settlers IV. The original has it as the enemy of its
+/// campaigns only; the option `dark_tribe` makes it a tribe to choose
+/// ([`Setup::offered`]). Chance never draws it.
+pub const DARK_TRIBE: Tribe = Tribe { game: GameId::S4, number: 3 };
+
 impl GameId {
     /// The numbers of the game's own tribes that people can choose. (Those of other games
     /// follow in [`GameId::adopted`].)
@@ -44,7 +52,7 @@ impl GameId {
         match self {
             GameId::S1 => &[0],
             GameId::S2 | GameId::S3 => &[0, 1, 2, 3],
-            // 3 is the Dark Tribe
+            // 3 is the Dark Tribe ([`DARK_TRIBE`])
             GameId::S4 => &[0, 1, 2, 4],
             GameId::Wl => &[0, 1, 2, 3, 4],
         }
@@ -87,6 +95,9 @@ pub struct Place {
     pub computer: Option<Computer>,
     /// Nobody may take it.
     pub closed: bool,
+    /// Where the settlement begins; `None`: where the map says, or not chosen
+    /// yet ([`Starts`]).
+    pub at: Option<Node>,
     /// Whose pictures it has; `None`: those of its own tribe ([`crate::guise`]).
     pub guise: Option<Tribe>,
 }
@@ -148,6 +159,8 @@ pub struct Setup {
     pub changes: AllChanges,
     /// What a match of Widelands is about; the maps of other games have none.
     pub wl: Option<WlGame>,
+    /// Where the settlements begin.
+    pub starts: Starts,
 }
 
 /// What a match of Widelands is about, and what everybody begins with.
@@ -288,6 +301,8 @@ pub enum Wish {
     Color { local: u8, color: u8 },
     /// The games whose files the machine has.
     Files { games: Vec<GameId> },
+    /// Begin there; `None`: no choice yet.
+    Start { local: u8, at: Option<Node> },
     /// This tribe with the pictures of another one ([`crate::guise`]). [`Wish::Tribe`] is the
     /// tribe as it is.
     Guise { local: u8, tribe: Option<Tribe>, guise: Option<Tribe> },
@@ -492,6 +507,18 @@ impl Setup {
         }
     }
 
+    /// The options say how people begin. Places that were chosen under other rules are gone.
+    pub fn starts_as_optioned(&mut self) {
+        let before = self.starts.kind;
+        crate::options::apply_starts(&self.options, &mut self.starts);
+        if self.campaign {
+            self.starts.kind = crate::starts::Kind::Map;
+        }
+        if self.starts.kind != before {
+            self.places.iter_mut().for_each(|p| p.at = None);
+        }
+    }
+
     /// Another map: people keep their places as far as there are any, with
     /// tribe, team and colour. Computer players who cannot play it, or whose
     /// tribe was left to chance and who play another game, make room for one
@@ -499,6 +526,7 @@ impl Setup {
     pub fn set_map(&mut self, map: Map, places: Vec<Option<Tribe>>) {
         let before = std::mem::replace(&mut self.map, map).game;
         (self.campaign, self.mission) = (false, None);
+        (self.starts.now, self.starts.areas) = (None, Vec::new());
         let mut old = std::mem::take(&mut self.places);
         // Nobody has chosen a colour yet: those of the other game then.
         if old.iter().enumerate().all(|(i, p)| p.color == usual_color(before, i)) {
@@ -512,6 +540,7 @@ impl Setup {
                 color: usual_color(self.map.game, i),
                 computer: None,
                 closed: false,
+                at: None,
                 guise: None,
             });
             if p.fixed || fixed.is_some() || p.tribe.is_some_and(|t| !self.playable().contains(&t.game)) {
@@ -520,6 +549,7 @@ impl Setup {
                 p.tribe = fixed.or(p.guise.filter(|g| self.playable().contains(&g.game))).or_else(|| self.moved(was?));
             }
             p.fixed = fixed.is_some();
+            p.at = None;
             if let Some(old) = &p.computer {
                 let of_map = |t: &Tribe| t.game == self.map.game;
                 let can = ai::find(old).is_some_and(|a| match p.tribe {
@@ -545,6 +575,29 @@ impl Setup {
             if self.people[i].place.is_none() {
                 self.people[i].place = self.place_for_new();
             }
+        }
+    }
+
+    /// Host: more places than the map has, or fewer again. Only where people
+    /// choose where to begin; before that is over again, the host has to set the
+    /// number of the map ([`Spots::own`](crate::starts::Spots::own)). At most
+    /// what the rules of the game can do.
+    pub fn set_places(&mut self, count: usize) {
+        let most = match self.map.game {
+            GameId::S1 | GameId::S2 | GameId::Wl => wusel_s2::loader::MAX_PLAYERS,
+            GameId::S3 => wusel_s3::player::MAX_PLAYERS,
+            GameId::S4 => wusel_game::MAX_PLAYERS,
+        };
+        let count = count.clamp(1, most);
+        self.places.truncate(count);
+        while self.places.len() < count {
+            let used = |c: u8| self.places.iter().any(|p| p.color == c);
+            let usual = usual_color(self.map.game, self.places.len());
+            let color = std::iter::once(usual).chain(0..COLORS).find(|c| !used(*c)).unwrap_or(usual);
+            self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None });
+        }
+        for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
+            (p.place, p.ready) = (None, false);
         }
     }
 
@@ -624,6 +677,7 @@ impl Setup {
     pub fn remove_machine(&mut self, number: u32) {
         self.machines.retain(|m| m.number != number);
         self.people.retain(|p| p.machine != number);
+        self.free_starts();
     }
 
     /// Do what `machine` asks, if it may. False if nothing changed.
@@ -645,10 +699,13 @@ impl Setup {
                 let open = |n: u8| {
                     self.place(n).is_some_and(|p| !p.closed && p.computer.is_none()) && (self.shared || self.at(n).next().is_none())
                 };
+                let choosing = self.starts.now.is_some();
                 if !self.campaign
                     && place.is_none_or(open)
                     && let Some(p) = self.person_mut(machine, local)
                     && p.place != place
+                    // (while the land is being chosen everybody keeps his team and its land)
+                    && (!choosing || p.place.is_none() || place.is_none())
                 {
                     p.place = place;
                     p.ready = false;
@@ -685,7 +742,8 @@ impl Setup {
                 }
             }
             Wish::Team { local, team } => {
-                if let Some(p) = self.own_place(machine, local)
+                let open = self.starts.now.is_none();
+                if let Some(p) = self.own_place(machine, local).filter(|_| open)
                     && team as usize <= wusel_game::MAX_PLAYERS
                 {
                     p.team = team;
@@ -696,6 +754,13 @@ impl Setup {
                     self.set_color(player, color);
                 }
             }
+            // (whoever has the map asks `may_start` before)
+            Wish::Start { local, at } => {
+                let open = self.starts_chosen();
+                if let Some(p) = self.own_place(machine, local).filter(|_| open) {
+                    p.at = at;
+                }
+            }
             Wish::Files { mut games } => {
                 games.sort();
                 games.dedup();
@@ -704,7 +769,18 @@ impl Setup {
                 }
             }
         }
+        self.free_starts();
         *self != before
+    }
+
+    /// While people choose where to begin: whoever has gone away does not keep
+    /// his place on the land.
+    fn free_starts(&mut self) {
+        for n in 1..=self.places.len() as u8 {
+            if self.starts.now.is_some() && !self.taken(n) {
+                self.places[n as usize - 1].at = None;
+            }
+        }
     }
 
     fn own_place(&mut self, machine: u32, local: u8) -> Option<&mut Place> {
@@ -924,6 +1000,9 @@ impl Setup {
             if choices.iter().any(|t| t.game == self.map.game) {
                 choices.retain(|t| t.game == self.map.game);
             }
+            if choices.iter().any(|t| *t != DARK_TRIBE) {
+                choices.retain(|t| *t != DARK_TRIBE);
+            }
             let p = &mut self.places[n as usize - 1];
             if let Some(guise) = p.guise
                 && choices.iter().any(|t| t.can_look_like(guise))
@@ -979,6 +1058,7 @@ impl Setup {
             }
         }
         s.draw_tribes(&[], seed);
+        s.complete_starts(map, book, seed)?;
         let mut m = match map {
             MapData::S4(m) => s.begin_s4(m, path, book, seed),
             MapData::S2(m) => s.begin_s2(m, seed),
@@ -1046,6 +1126,7 @@ impl Setup {
             ..Default::default()
         };
         options::apply_s2(&self.options, &mut settings);
+        settings.random_start &= !self.starts_chosen();
         settings
     }
 
@@ -1058,7 +1139,8 @@ impl Setup {
             }
             _ => {
                 let changes = self.changes_for(GameId::S2).cloned().unwrap_or_default();
-                wusel_s2::State::from_map_with(map, &players, settings, &changes)
+                let places: Vec<_> = self.begins(&map.start_positions()).into_iter().map(|p| p.map(|(x, y)| Pt::new(x, y))).collect();
+                wusel_s2::State::from_map_at(map, &places, &players, settings, &changes)
             }
         };
         let game = game.map_err(|e| e.to_string())?;
@@ -1092,6 +1174,11 @@ impl Setup {
         let (second, first) = (changes(GameId::S2), changes(GameId::S1));
         let mut state = wusel_s2::State::from_world(&world.map(), &castles, &players, settings, &second, &first)
             .map_err(|e| e.to_string())?;
+        for (player, at) in (0..).zip(self.begins(&[])) {
+            if let Some((x, y)) = at.filter(|_| state.wants_castle(player)) {
+                state.place_castle(player, Pt::new(x, y)).map_err(|e| format!("a castle: {e:?}"))?;
+            }
+        }
         // computer players choose at once, people see where the others are
         for player in 0..players.len() as u8 {
             if state.players[usize::from(player)].control == s2::Control::Computer && state.wants_castle(player) {
@@ -1116,10 +1203,15 @@ impl Setup {
         // (of a mission: also who plays, and with whom)
         let mut setup = load::Setup::of_map(map).map_err(|e| e.to_string())?;
         options::apply_s3(&self.options, &mut setup.options);
+        if self.campaign {
+            // missions are made for the original numbers
+            setup.options.without_bases();
+        }
         (setup.seed, setup.mission) = (seed, self.campaign);
         setup.numbers = self.changes_for(GameId::S3).cloned().unwrap_or_default();
         if !self.campaign {
             setup.seats = (0..self.places.len()).map(seat).collect();
+            setup.starts = self.begins(&[]).into_iter().map(|at| at.map(|(x, y)| wusel_s3::geo::at(x.into(), y.into()))).collect();
             setup.start_goods = Some(match self.goods {
                 0 | 1 => StartGoods::Low,
                 2 => StartGoods::Medium,
@@ -1167,7 +1259,7 @@ impl Setup {
             Ok(wusel_wl::Seat { tribe: tribe as u16, start: start as u16, team: team(i) })
         };
         let seats = (0..self.places.len()).map(|i| self.taken(i as u8 + 1).then(|| seat(i)).transpose()).collect::<Result<Vec<_>, String>>()?;
-        let mut state = wusel_wl::State::new(data, map, &seats, seed)?;
+        let mut state = wusel_wl::State::new_at(data, map, &self.begins(&map.starting_positions), &seats, seed)?;
         if rules.peaceful {
             state.forbid_war();
         }
@@ -1208,7 +1300,8 @@ impl Setup {
             setup.start_resources = self.goods.clamp(1, 3);
             setup.slots = self.s4_slots();
         }
-        let mut game = Game::from_map_with(map, rules, setup).map_err(|e| e.to_string())?;
+        let starts: Vec<_> = self.begins(&[]).into_iter().map(|at| at.map(|(x, y)| S4Pos::new(x.into(), y.into()))).collect();
+        let mut game = Game::from_map_at(map, rules, setup, &starts).map_err(|e| e.to_string())?;
         game.tweaks = options::s4(&self.options);
         if mixed {
             let changes = self.changes_for(GameId::S2).cloned().unwrap_or_default();
@@ -1217,7 +1310,7 @@ impl Setup {
             if matches!(settings.objective, s2::Objective::Economy { .. }) {
                 settings.objective = s2::Objective::TotalDomination;
             }
-            return Ok(Mixed::new(game, &self.s2_players(), settings, &changes)?.into());
+            return Ok(Mixed::new(game, &starts, &self.s2_players(), settings, &changes)?.into());
         }
         Ok(game.into())
     }
@@ -1235,7 +1328,7 @@ impl Setup {
     }
 
     /// The teams by place, with a number of its own for everybody without one.
-    fn teams(&self) -> Vec<u8> {
+    pub fn teams(&self) -> Vec<u8> {
         let mut unused = (1..=u8::MAX).filter(|t| self.places.iter().all(|p| p.team != *t));
         self.places.iter().map(|p| if p.team > 0 { p.team } else { unused.next().unwrap_or(0) }).collect()
     }
@@ -1421,6 +1514,38 @@ mod tests {
         assert_eq!(s.players(), [1]);
         s.set_closed(1, true);
         assert_eq!(s.problems(), [Problem::Empty]);
+    }
+
+    /// The host's option decides whether anybody can choose the Dark Tribe.
+    #[test]
+    fn the_dark_tribe_is_an_option() {
+        let on = |v| vec![("dark_tribe".to_string(), v)];
+        let mut s = setup(3);
+        join(&mut s, 0, 0);
+        assert!(s.set_computer(2, Some(Computer::new(ai::S4_OWN, 2))) && s.set_computer(3, Some(Computer::new(ai::S4_OWN, 2))));
+        let choose = |s: &mut Setup| s.apply(0, Wish::Tribe { local: 0, tribe: Some(DARK_TRIBE) });
+        assert!(!choose(&mut s) && !s.give_tribe(2, Some(DARK_TRIBE)));
+        s.set_options(on(1));
+        assert!(s.tribes(1).contains(&DARK_TRIBE) && s.all_tribes(2).contains(&DARK_TRIBE));
+        assert!(choose(&mut s) && s.give_tribe(2, Some(DARK_TRIBE)));
+        // only whoever wants it gets it
+        for seed in 0..40 {
+            let mut drawn = s.clone();
+            drawn.draw_tribes(&s.tribes(1), seed);
+            assert_eq!([0, 1].map(|p: usize| drawn.places[p].tribe), [Some(DARK_TRIBE); 2]);
+            assert!(drawn.places[2].tribe.is_some_and(|t| t != DARK_TRIBE));
+        }
+        // another map of the game keeps it, another game or the option turned off does not
+        s.set_map(s.map.clone(), vec![None; 3]);
+        assert_eq!(s.places[0].tribe, Some(DARK_TRIBE));
+        let mut other = s.clone();
+        other.set_map(Map { game: GameId::S2, ..s.map.clone() }, vec![None; 3]);
+        assert!(!other.offered().contains(&DARK_TRIBE) && other.places[0].tribe.is_none());
+        s.set_options(on(0));
+        assert_eq!([0, 1].map(|p: usize| s.places[p].tribe), [None; 2]);
+        // a map with a Dark Tribe of its own has it either way
+        s.set_map(s.map.clone(), vec![None, Some(DARK_TRIBE)]);
+        assert_eq!((s.places[1].tribe, s.tribes(2)), (Some(DARK_TRIBE), vec![DARK_TRIBE]));
     }
 
     /// Somebody else plays another game at the same screen.

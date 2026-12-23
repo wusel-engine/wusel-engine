@@ -365,6 +365,10 @@ impl ui::Game for Answers<'_> {
         self.lent[lent::group(thing) as usize]
     }
 
+    fn lent(&self, thing: Thing) -> Option<u8> {
+        self.lent[lent::group(thing) as usize]
+    }
+
     fn me(&self) -> u8 {
         self.me_or_first()
     }

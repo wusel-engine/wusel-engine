@@ -23,10 +23,22 @@ pub struct Picture {
 /// `RD_…`). The land keeps its proportions and stands in the middle; for a
 /// picture without empty borders ask [`Ground::aspect`] first.
 pub fn preview(path: &Path, width: u32, height: u32) -> Result<Picture, String> {
+    Ok(ground_of(path)?.picture(width, height))
+}
+
+fn ground_of(path: &Path) -> Result<Ground, String> {
     let random = wusel_game::randmap::key_of_name(&path.to_string_lossy()).is_some() && !path.exists();
     let format = if random { FORMATS.iter().find(|f| f.source == "s4") } else { format_of(path, &FORMATS) };
-    let ground = (format.ok_or("not a map")?.ground)(path, true)?;
-    Ok(ground.picture(width, height))
+    (format.ok_or("not a map")?.ground)(path, true)
+}
+
+/// The whole land without empty borders, its longer side so many pixels: a picture to point at
+/// ([`crate::Layout`]).
+pub fn whole(path: &Path, most: u32) -> Result<Picture, String> {
+    let ground = ground_of(path)?;
+    let (most, aspect) = (most.clamp(1, MAX_SIZE) as f32, ground.aspect());
+    let (w, h) = if aspect > 1.0 { (most, most / aspect) } else { (most * aspect, most) };
+    Ok(ground.picture(w.round() as u32, h.round() as u32))
 }
 
 type Rgb = [f32; 3];

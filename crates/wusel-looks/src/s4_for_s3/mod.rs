@@ -130,7 +130,7 @@ impl S4Look {
     }
 
     fn model(&self, kind: Building, own: Option<Own>, people: People) -> Option<&Model> {
-        let own_number = own.map_or(0, |o| o as usize + 1);
+        let own_number = own.map_or(0, |o| o.number() + 1);
         let number = (own_number * Building::ALL.len() + kind as usize) * People::ALL.len();
         let slot = self.models.get(number + people as usize)?;
         let home = self.plans.and_then(|plan| plan(kind, self.tribe));

@@ -261,6 +261,10 @@ impl Good {
     pub const TOOLS: [Good; 7] =
         [Good::Hammer, Good::Blade, Good::Pick, Good::Axe, Good::Saw, Good::Scythe, Good::FishingRod];
     pub const WEAPONS: [Good; 3] = [Good::Sword, Good::Spear, Good::Bow];
+    /// With those that only peoples of The Settlers IV make.
+    pub const ALL_WEAPONS: [Good; 7] = [
+        Good::Sword, Good::Spear, Good::Bow, Good::BattleAxe, Good::Blowgun, Good::BackpackCatapult, Good::MedicBag,
+    ];
 }
 
 named! {

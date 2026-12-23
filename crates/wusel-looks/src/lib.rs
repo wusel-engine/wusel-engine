@@ -67,6 +67,7 @@ pub mod drawn;
 pub mod equals;
 pub mod picture;
 pub mod s1;
+pub mod s3_for_s4;
 pub mod s4;
 pub mod s4_for_s3;
 pub use wusel_view_s2::look;
