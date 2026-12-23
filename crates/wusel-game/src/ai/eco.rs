@@ -1078,9 +1078,34 @@ impl EcoAi {
         producer(good_, tribe).map_or(0, |t| self.eff_type(pa, tribe, t, 1))
     }
 
-    /// The weakest slot of a good's production tree.
+    /// Is there any building of a type's production tree, if only planned?
+    /// The waterworks doesn't count.
+    fn any_of_tree(&self, pa: &PlayerAi, tribe: u8, t: u16, depth: u32) -> bool {
+        if self.count_all(pa, t) > 0 {
+            return true;
+        }
+        let Some(pr) = prod(t) else { return false };
+        depth < 3
+            && pr.inputs.iter().any(|&inp| {
+                let inp = if inp == gd::ANIMAL {
+                    animal(tribe)
+                } else {
+                    inp
+                };
+                inp != 0
+                    && inp != good::WATER
+                    && producer(inp, tribe)
+                        .is_some_and(|pt| self.any_of_tree(pa, tribe, pt, depth + 1))
+            })
+    }
+
+    /// The weakest slot of a good's production tree; none as long as nothing
+    /// of the tree stands or is planned (then only the whole chain helps).
     fn weakest(&self, pa: &PlayerAi, tribe: u8, good_: u8) -> Option<u16> {
         let mut t = producer(good_, tribe)?;
+        if !self.any_of_tree(pa, tribe, t, 1) {
+            return None;
+        }
         for depth in 1..=3 {
             if self.count_all(pa, t) == 0 {
                 return Some(t);
