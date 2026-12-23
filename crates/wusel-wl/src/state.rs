@@ -144,6 +144,8 @@ pub struct State {
     pub(crate) starts: Vec<Pt>,
     /// The win condition or the map's own script.
     pub script: Option<Box<crate::script::Script>>,
+    /// No war in this match.
+    pub peaceful: bool,
     #[serde(skip)]
     pub(crate) notes: Vec<Note>,
 }

@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 /// Text as Lua has it: any bytes, mostly UTF-8.
 #[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename = "LuaText")]
 pub struct Text(Arc<[u8]>);
 
 impl Text {
@@ -49,6 +50,7 @@ impl fmt::Debug for Text {
 
 /// Something of the program around the script: it knows what the numbers mean.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename = "LuaObject")]
 pub struct Object {
     pub class: u32,
     pub id: u64,
@@ -58,6 +60,7 @@ pub struct Object {
 pub type Ref = u32;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename = "LuaValue")]
 pub enum Value {
     #[default]
     Nil,
@@ -245,6 +248,7 @@ pub struct Table {
 }
 
 #[derive(Serialize, Deserialize)]
+#[serde(rename = "LuaTable")]
 struct Saved(Vec<Value>, Vec<(Value, Value)>, Option<Ref>);
 
 // (what is gone is saved as well: a loop that waits may stand there)
@@ -432,10 +436,24 @@ impl Table {
 }
 
 /// Things of one kind; the places of those that are gone are used again.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub(crate) struct Arena<T> {
     items: Vec<Option<T>>,
     free: Vec<Ref>,
+}
+
+// (without a name of its own: what describes the layout of savegames knows no generic types)
+impl<T: Serialize> Serialize for Arena<T> {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        (&self.items, &self.free).serialize(s)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Arena<T> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let (items, free) = Deserialize::deserialize(d)?;
+        Ok(Arena { items, free })
+    }
 }
 
 impl<T> Default for Arena<T> {

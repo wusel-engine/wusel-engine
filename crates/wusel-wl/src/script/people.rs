@@ -20,14 +20,15 @@ const NUMBER: u64 = 1 << 40;
 pub(super) const METHODS: &[(&str, Function)] = &[
     ("Player.send_to_inbox", |s, lua, a| {
         let (p, title, text) = (s.who(a)?, a.text(1)?.to_string(), a.text(2)?.to_string());
-        let mut at = None;
+        let (mut at, mut popup) = (None, false);
         if let Value::Table(t) = a.get(3) {
             let f = lua.table(*t).field("field");
             if !f.is_nil() {
                 at = Some(s.at(&f)?);
             }
+            popup = lua.table(*t).field("popup").truthy();
         }
-        s.tell(p, News::Text { title, text }, at);
+        s.tell(p, News::Text { title, text, popup }, at);
         one(object(class::MESSAGE, u64::from(p) * NUMBER + s.players[usize::from(p)].messages.len() as u64 - 1))
     }),
     ("Player.message_box", |s, lua, a| {
@@ -37,7 +38,7 @@ pub(super) const METHODS: &[(&str, Function)] = &[
             _ => None,
         };
         let at = at.map(|f| s.at(&f)).transpose()?;
-        s.tell(p, News::Text { title, text }, at);
+        s.tell(p, News::Text { title, text, popup: true }, at);
         Ok(Vec::new())
     }),
     ("Player.sees_field", |s, _, a| one(s.sees(s.who(a)?, s.at(a.get(1))?))),
@@ -426,7 +427,7 @@ impl State {
         let (p, i) = ((o.id / NUMBER) as usize, (o.id % NUMBER) as usize);
         let Some(m) = self.players.get(p).and_then(|p| p.messages.get(i)) else { return wrong("This message has been deleted!") };
         let (title, text) = match &m.news {
-            News::Text { title, text } => (title.clone(), text.clone()),
+            News::Text { title, text, .. } => (title.clone(), text.clone()),
             _ => Default::default(),
         };
         Ok(Some(match name {

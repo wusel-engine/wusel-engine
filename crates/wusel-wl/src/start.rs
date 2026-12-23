@@ -72,6 +72,7 @@ impl State {
             serial: 0,
             starts: map.starting_positions.iter().flatten().map(|p| point(*p)).collect(),
             script: None,
+            peaceful: false,
             notes: Vec::new(),
         };
         state.know(data.clone());
@@ -201,7 +202,7 @@ impl State {
                 Step::Expeditions(_) => {}
                 Step::Reveal { radius } => self.see(player, at, *radius),
                 Step::Conquer { radius } => self.conquer_alone(player, at, *radius),
-                Step::Message { title, text } => self.tell(player, News::Text { title: title.clone(), text: text.clone() }, Some(at)),
+                Step::Message { title, text } => self.tell(player, News::Text { title: title.clone(), text: text.clone(), popup: false }, Some(at)),
                 Step::PoorPlace(p) => self.help_poor_place(player, at, p),
                 Step::Refill { interval, .. } => {
                     self.schedule(*interval, Event::Refill(player, n as u16));

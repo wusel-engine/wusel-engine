@@ -66,6 +66,25 @@ fn found(class: u32, n: Option<u16>, a: &Args) -> Result<Vec<Value>> {
     }
 }
 
+/// What a kind of thing is called in the language of the data, see [`words::Words::thing`].
+pub fn thing_name<'a>(data: &'a model::Data, class: &str, name: &str) -> Option<&'a str> {
+    fn own<'a>(all: impl IntoIterator<Item = &'a model::Object>, name: &str) -> Option<&'a str> {
+        all.into_iter().find(|o| o.name == name).map(|o| o.descname.as_str())
+    }
+    match class {
+        "ware" => own(data.wares.iter().map(|x| &x.object), name),
+        "worker" => own(data.workers.iter().map(|x| &x.object), name),
+        "building" => own(data.buildings.iter().map(|x| &x.object), name),
+        "immovable" => own(data.immovables.iter().map(|x| &x.object), name),
+        "ship" => own(data.ships.iter().map(|x| &x.object), name),
+        "critter" => own(data.critters.iter().map(|x| &x.object), name),
+        "terrain" => data.terrains.iter().find(|t| t.name == name).map(|t| t.descname.as_str()),
+        "resource" => data.resources.iter().find(|t| t.name == name).map(|t| t.descname.as_str()),
+        "tribe" => data.tribe(name).map(|t| t.descname.as_str()),
+        _ => None,
+    }
+}
+
 impl State {
     fn tribe_kind(&self, a: &Args) -> Result<&model::Tribe> {
         let o = a.object(0)?;

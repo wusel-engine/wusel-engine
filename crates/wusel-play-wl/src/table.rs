@@ -420,7 +420,6 @@ impl Table {
         if state.time != self.seen {
             self.seen = state.time;
             self.viewers.iter_mut().for_each(|v| v.eyes.look(state));
-            self.client.look(state);
         }
         for note in notes {
             self.news(state, note);
@@ -568,6 +567,10 @@ impl Table {
                     let paper = pages::paper(&self.places[i].ask(a, &own), message);
                     let line = if paper.heading.is_empty() || paper.heading == paper.title { paper.title } else { format!("{}: {}", paper.title, paper.heading) };
                     self.places[i].say(self.clock, line);
+                    if matches!(message.news, News::Text { popup: true, .. }) {
+                        let a = around!(self, state, self.places[i].viewer);
+                        self.places[i].show_message(a, pages::key(message));
+                    }
                     if let Some(at) = message.at {
                         let sound = match message.news {
                             News::Occupied(_) => "sound/military/site_occupied",

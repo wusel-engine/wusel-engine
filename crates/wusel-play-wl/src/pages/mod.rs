@@ -84,6 +84,34 @@ pub fn plain(text: &str) -> String {
     out.trim().to_owned()
 }
 
+/// The same with its headings and paragraphs.
+pub fn rich(words: &str, width: f32) -> Node {
+    let mut all: Vec<Node> = Vec::new();
+    let (mut line, mut heading) = (String::new(), false);
+    let mut end = |line: &mut String, heading: &mut bool| {
+        let words = std::mem::take(line).split_whitespace().collect::<Vec<_>>().join(" ");
+        let is_heading = std::mem::take(heading);
+        if !words.is_empty() {
+            let node = wrapped(words, width);
+            all.push(if is_heading { node.px(15.0) } else { node });
+        }
+    };
+    let mut rest = words;
+    while let Some(at) = rest.find('<') {
+        let Some(close) = rest[at..].find('>') else { break };
+        line.push_str(&rest[..at]);
+        let tag = &rest[at + 1..at + close];
+        if matches!(tag.split([' ', '=']).next(), Some("p" | "/p" | "br" | "div" | "/div" | "vspace")) {
+            end(&mut line, &mut heading);
+        }
+        heading |= tag.contains("heading");
+        rest = &rest[at + close + 1..];
+    }
+    line.push_str(rest);
+    end(&mut line, &mut heading);
+    column(6.0, all)
+}
+
 fn question(ask: &Ask, sure: &Sure) -> Option<Page> {
     let gone = |id: &wusel_wl::Id| ask.state.as_building(*id).is_none_or(|_| !ask.rules(ask.state.owner(*id)));
     let keep = ask.window.value != 0;

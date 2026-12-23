@@ -27,6 +27,8 @@ mod people;
 mod things;
 pub mod words;
 
+pub use kinds::thing_name;
+
 use crate::arena::Id;
 use crate::ground::Pt;
 use crate::player::News;
@@ -124,6 +126,8 @@ pub struct Script {
     pub objectives: Vec<Objective>,
     pub endings: Vec<Ending>,
     pub points: Option<Points>,
+    /// How many of them each player had last, the first one is nobody.
+    pub counted: Vec<u32>,
     /// The land that counts, sorted.
     valuable: Vec<u32>,
     /// The script does not want it.
@@ -320,7 +324,7 @@ impl State {
         self.script_mut().trouble.push(text.clone());
         for p in 1..self.players.len() as u8 {
             if self.players[usize::from(p)].plays {
-                self.tell(p, News::Text { title: words::text("widelands", "", "Coroutine"), text: text.clone() }, None);
+                self.tell(p, News::Text { title: words::text("widelands", "", "Coroutine"), text: text.clone(), popup: true }, None);
             }
         }
     }
@@ -336,10 +340,10 @@ impl State {
         }
     }
 
-    /// What the win condition counts for each player, the first one is nobody.
-    pub(crate) fn count_points(&mut self) -> Vec<u32> {
+    /// Asks the win condition for the points of everybody.
+    pub(crate) fn count_points(&mut self) {
         let mut out = vec![0; self.players.len()];
-        let Some(mut lua) = self.script.as_mut().filter(|s| s.points.is_some()).and_then(|s| s.lua.take()) else { return out };
+        let Some(mut lua) = self.script.as_mut().filter(|s| s.points.is_some()).and_then(|s| s.lua.take()) else { return };
         if let Value::Table(hooks) = lua.global("hooks")
             && let Value::Table(t) = lua.table(hooks).field("custom_statistic")
         {
@@ -359,7 +363,7 @@ impl State {
         }
         lua.clean();
         self.script_mut().lua = Some(lua);
-        out
+        self.script_mut().counted = out;
     }
 
     /// After loading: functions could have other numbers now.

@@ -274,6 +274,10 @@ fn ended(m: &Match, player: u8) -> Option<bool> {
     if m.defeated(player) {
         return Some(false);
     }
+    // (its win condition decides, and some matches never end)
+    if m.wl().is_some_and(|g| g.script.is_some()) {
+        return None;
+    }
     // (the others: those who had something to lose at all)
     let mut others = (1..=m.players()).filter(|p| *p != player && m.computer(*p).is_some()).peekable();
     (others.peek().is_some() && others.all(|p| m.defeated(p))).then_some(true)

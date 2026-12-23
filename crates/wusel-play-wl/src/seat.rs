@@ -345,6 +345,24 @@ impl Place {
         id
     }
 
+    /// Opens a message, see [`pages::key`].
+    pub fn show_message(&mut self, a: Around, key: u32) {
+        let id = match self.windows.iter().position(|w| w.topic == Topic::Messages) {
+            Some(n) => {
+                let w = self.windows.remove(n);
+                self.windows.push(w);
+                self.windows[self.windows.len() - 1].id
+            }
+            None => self.open(a, Topic::Messages),
+        };
+        if let Some(w) = self.window(Some(id)) {
+            (w.tab, w.value, w.minimal) = (0, 0, false);
+            w.marks = [key].into_iter().collect();
+            w.scroll.offset = 0.0;
+        }
+        self.read.read.insert(key);
+    }
+
     pub fn close(&mut self, id: u32) {
         if let Some(n) = self.windows.iter().position(|w| w.id == id) {
             let w = self.windows.remove(n);

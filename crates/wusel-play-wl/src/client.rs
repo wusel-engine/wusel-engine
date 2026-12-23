@@ -3,33 +3,9 @@
 //! What the windows show and the state of a match does not have: how things
 //! went over time.
 
-use wusel_wl::State;
-use wusel_wl::state::Class;
-
-/// What the general statistics can show.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Count {
-    Land,
-    Workers,
-    Buildings,
-    Wares,
-    Kills,
-    Military,
-}
-
-impl Count {
-    pub const ALL: [Count; 6] = [Count::Land, Count::Workers, Count::Buildings, Count::Wares, Count::Kills, Count::Military];
-}
-
-/// A player's wares at one moment.
-#[derive(Clone, Debug)]
-struct Sample {
-    time: u32,
-    /// By ware: made and used since the beginning, and there.
-    made: Vec<u32>,
-    used: Vec<u32>,
-    stock: Vec<u32>,
-}
+use std::sync::Arc;
+pub use wusel_wl::diary::Count;
+use wusel_wl::diary::Diary;
 
 /// What of the wares a line shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -41,68 +17,48 @@ pub enum Flow {
     Stock,
 }
 
-/// Milliseconds between two looks, as in the original.
-const PAUSE: u32 = 30_000;
-
 #[derive(Clone, Debug, Default)]
 pub struct Client {
-    /// For each of [`Count::ALL`] and each player: minutes and the number.
-    pub curves: Vec<Vec<Vec<(f32, f32)>>>,
-    /// By player, from 1 on.
-    samples: Vec<Vec<Sample>>,
+    /// Kept with the match, so that it goes on after loading.
+    pub diary: Arc<Diary>,
 }
 
 impl Client {
-    pub fn curve(&self, count: Count, player: u8) -> &[(f32, f32)] {
-        let all = self.curves.get(count as usize);
-        all.and_then(|c| c.get(usize::from(player).wrapping_sub(1))).map_or(&[], Vec::as_slice)
+    /// Minutes and the number.
+    pub fn curve(&self, count: Count, player: u8) -> Vec<(f32, f32)> {
+        let one = |l: &wusel_wl::diary::Look| Some((l.time as f32 / 60_000.0, l.counts.get(usize::from(player))?[count as usize] as f32));
+        self.diary.looks().iter().filter_map(one).collect()
     }
 
     /// Another state: what was measured does not belong to it.
     pub fn reset(&mut self) {
-        self.samples.clear();
-    }
-
-    /// Looks at the wares of everybody now and then.
-    pub fn look(&mut self, state: &State) {
-        self.samples.resize_with(state.players.len(), Vec::new);
-        for (n, player) in state.players.iter().enumerate().skip(1).filter(|p| p.1.plays) {
-            let all = &mut self.samples[n];
-            if all.last().is_some_and(|s| s.time > state.time) {
-                all.clear();
-            }
-            if all.last().is_some_and(|s| state.time < s.time + PAUSE) {
-                continue;
-            }
-            let mut stock = vec![0; state.data.wares.len()];
-            for (_, e) in state.economies(n as u8).filter(|e| e.1.class == Class::Wares) {
-                stock.iter_mut().zip(&e.stock).for_each(|(a, b)| *a += b);
-            }
-            all.push(Sample { time: state.time, made: player.produced.clone(), used: player.consumed.clone(), stock });
-        }
+        self.diary = Arc::default();
     }
 
     /// Of a player's ware during the last milliseconds: when (0 to 1) and how much; of what is
     /// made and used: in each of the steps.
     pub fn flow(&self, player: u8, ware: usize, flow: Flow, last: u32) -> Vec<(f32, f32)> {
         const STEPS: u32 = 40;
-        let Some(all) = self.samples.get(usize::from(player)).filter(|a| a.len() > 1) else { return Vec::new() };
-        let end = all[all.len() - 1].time;
+        let all = self.diary.looks();
+        let [first, .., newest] = all else { return Vec::new() };
+        let end = newest.time;
         let begin = end.saturating_sub(last);
-        let step = (last / STEPS).max(PAUSE);
-        let at = |t: u32| &all[all.partition_point(|s| s.time <= t).saturating_sub(1)];
-        let get = |list: &[u32]| list.get(ware).copied().unwrap_or(0) as f32;
+        let step = (last / STEPS).max(self.diary.pause());
+        let of = |l: &wusel_wl::diary::Look| {
+            let own = l.wares.get(usize::from(player));
+            own.and_then(|w| w.binary_search_by_key(&ware, |f| usize::from(f.0)).ok().map(|i| w[i])).unwrap_or_default()
+        };
+        let place = |t: u32| all.partition_point(|l| l.time <= t);
         let mut out = Vec::new();
-        let mut t = begin.max(all[0].time);
+        let mut t = begin.max(first.time);
         while t + step <= end {
-            let (a, b) = (at(t), at(t + step));
-            let made = get(&b.made) - get(&a.made);
-            let used = get(&b.used) - get(&a.used);
+            let some = &all[place(t)..place(t + step)];
+            let (made, used) = some.iter().map(of).fold((0, 0), |a, f| (a.0 + f.1, a.1 + f.2));
             let value = match flow {
-                Flow::Made => made,
-                Flow::Used => used,
-                Flow::Balance => made - used,
-                Flow::Stock => get(&b.stock),
+                Flow::Made => made as f32,
+                Flow::Used => used as f32,
+                Flow::Balance => made as f32 - used as f32,
+                Flow::Stock => of(&all[place(t + step) - 1]).3 as f32,
             };
             out.push(((t + step - begin) as f32 / last.max(1) as f32, value));
             t += step;
@@ -114,11 +70,16 @@ impl Client {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wusel_wl::diary::{Look, PAUSE};
 
     #[test]
     fn flows() {
-        let one = |n: u32| Sample { time: n * PAUSE, made: vec![n * 2], used: vec![n], stock: vec![n + 5] };
-        let c = Client { curves: Vec::new(), samples: vec![Vec::new(), (0..=20).map(one).collect()] };
+        let mut diary = Diary::default();
+        for n in 0..=20u32 {
+            let now = if n == 0 { (0, 0) } else { (2, 1) };
+            diary.add(Look { time: n * PAUSE, counts: vec![Default::default(), [n; 16]], wares: vec![Vec::new(), vec![(0, now.0, now.1, n + 5)]] });
+        }
+        let c = Client { diary: Arc::new(diary) };
         let made = c.flow(1, 0, Flow::Made, 20 * PAUSE);
         assert_eq!(made.len(), 20);
         assert!(made.iter().all(|v| v.1 == 2.0));
@@ -127,6 +88,8 @@ mod tests {
         assert_eq!(c.flow(1, 0, Flow::Stock, 20 * PAUSE).last().unwrap().1, 25.0);
         // the last ten minutes only
         assert_eq!(c.flow(1, 0, Flow::Made, 10 * PAUSE).len(), 10);
-        assert!(c.flow(2, 0, Flow::Made, 10 * PAUSE).is_empty());
+        assert!(c.flow(1, 7, Flow::Made, 10 * PAUSE).iter().all(|v| v.1 == 0.0));
+        assert_eq!(c.curve(Count::Points, 1).last(), Some(&(10.0, 20.0)));
+        assert!(c.curve(Count::Points, 2).is_empty());
     }
 }

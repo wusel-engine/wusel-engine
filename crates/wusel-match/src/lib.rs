@@ -32,6 +32,7 @@ use wusel_formats_s2::terrain::Landscape;
 use wusel_game::rules::Rules;
 use wusel_s2::{State as S2, commands::Command as S2Command, notes::Note as S2Note};
 use wusel_formats_wl::model::Data as WlData;
+use wusel_wl::diary::Diary;
 use wusel_wl::{Note as WlNote, Order as WlOrder, State as Wl};
 use wusel_s3::{command::Command as S3Command, notify::Notice as S3Note, state::State as S3};
 pub use wusel_stats::Changes;
@@ -159,6 +160,8 @@ pub struct Match {
     scenery: Scenery,
     /// Shared, because matches are copied often.
     chronicle: Arc<Chronicle>,
+    /// Every half minute of a match of Widelands, for its own statistics.
+    diary: Arc<Diary>,
     s2_news: News<S2Note>,
     s3_news: News<S3Note>,
     wl_news: News<WlNote>,
@@ -255,17 +258,17 @@ struct Extras {
 
 /// What [`Match::extras`] writes.
 #[derive(Serialize, Deserialize)]
-struct Beside(Extras, Chronicle);
+struct Beside(Extras, Chronicle, Diary);
 
 impl Extras {
-    fn read(bytes: &[u8]) -> Result<(Extras, Chronicle), String> {
+    fn read(bytes: &[u8]) -> Result<(Extras, Chronicle, Diary), String> {
         let (bytes, checksum) = bytes.split_last_chunk::<8>().ok_or("the players are cut short")?;
         if fnv(FNV, bytes).to_le_bytes() != *checksum {
             return Err("the players are damaged".into());
         }
         let (format, bytes) = bytes.split_first_chunk::<4>().ok_or("the players are cut short")?;
-        let (Beside(extras, chronicle), _) = save_layout::BESIDE.read(bytes, u32::from_le_bytes(*format))?;
-        Ok((extras, chronicle))
+        let (Beside(extras, chronicle, diary), _) = save_layout::BESIDE.read(bytes, u32::from_le_bytes(*format))?;
+        Ok((extras, chronicle, diary))
     }
 }
 
@@ -287,6 +290,7 @@ impl From<Part> for Match {
             changes: AllChanges::new(),
             scenery: Scenery::default(),
             chronicle: Arc::default(),
+            diary: Arc::default(),
             s2_news: News::new(),
             s3_news: News::new(),
             wl_news: News::new(),
@@ -408,6 +412,11 @@ impl Match {
     /// The Widelands part.
     pub fn wl(&self) -> Option<&Wl> {
         if let Part::Wl(g) = &self.part { Some(g) } else { None }
+    }
+
+    /// How everybody was doing in a match of Widelands.
+    pub fn diary(&self) -> &Arc<Diary> {
+        &self.diary
     }
 
     /// The same for Widelands.
@@ -562,6 +571,11 @@ impl Match {
         if self.chronicle.wants(minute) {
             let all = self.samples();
             Arc::make_mut(&mut self.chronicle).add(minute, all);
+        }
+        if let Part::Wl(g) = &self.part
+            && self.diary.wants(g.time)
+        {
+            Arc::make_mut(&mut self.diary).look(g);
         }
     }
 
@@ -719,7 +733,10 @@ impl Match {
             Part::S4(g) => g.defeated(player),
             Part::S2(g) => g.players.get(at).is_some_and(|p| p.defeated),
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.lost),
-            Part::Wl(g) => self.plays(player) && g.defeated(player),
+            Part::Wl(g) => {
+                let ending = g.script.as_ref().and_then(|s| s.ending(player));
+                self.plays(player) && ending.map_or_else(|| g.defeated(player), |e| !e.won)
+            }
             // (each game is told about the players of the other one)
             Part::Mixed(m) if m.plays_s2(player) => m.s2.players.get(at).is_some_and(|p| p.defeated),
             Part::Mixed(m) => m.s4.defeated(player),
@@ -727,13 +744,14 @@ impl Match {
     }
 
     /// The rules have made this player a winner. Only those of Settlers I to III do
-    /// it by themselves; Settlers II's missions and Settlers IV's scripts have
-    /// their own words for it.
+    /// it by themselves, and the win conditions of Widelands; Settlers II's missions
+    /// and Settlers IV's scripts have their own words for it.
     pub fn won(&self, player: u8) -> bool {
         let at = usize::from(player).wrapping_sub(1);
         match &self.part {
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.won),
             Part::S2(g) => at < 32 && g.winners & 1 << at != 0,
+            Part::Wl(g) => g.script.as_ref().and_then(|s| s.ending(player)).is_some_and(|e| e.won),
             _ => false,
         }
     }
@@ -845,7 +863,7 @@ impl Match {
             scenery: self.scenery.clone(),
         };
         let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
-        bincode::serialize_into(&mut out, &(extras, &*self.chronicle)).expect("serialize extras");
+        bincode::serialize_into(&mut out, &(extras, &*self.chronicle, &*self.diary)).expect("serialize extras");
         let checksum = fnv(FNV, &out);
         out.extend_from_slice(&checksum.to_le_bytes());
         out
@@ -854,9 +872,9 @@ impl Match {
     /// Give a match whose state was read by itself what [`Match::extras`] had.
     /// Its rules get the changed numbers.
     pub fn set_extras(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let (extras, chronicle) = Extras::read(bytes)?;
+        let (extras, chronicle, diary) = Extras::read(bytes)?;
         self.add(extras);
-        self.chronicle = Arc::new(chronicle);
+        (self.chronicle, self.diary) = (Arc::new(chronicle), Arc::new(diary));
         Ok(())
     }
 
@@ -891,7 +909,7 @@ impl Match {
         let (len, r) = r.split_first_chunk::<8>().ok_or("the state is cut short")?;
         let len = usize::try_from(u64::from_le_bytes(*len)).map_err(|e| e.to_string())?;
         let (state, extras) = r.split_at_checked(len).ok_or("the state is cut short")?;
-        let (extras, chronicle) = Extras::read(extras)?;
+        let (extras, chronicle, diary) = Extras::read(extras)?;
         let mut m: Match = match GameId::from_number(id) {
             _ if id == MIXED => {
                 let rules = book.s4_with(extras.changes.get(&GameId::S4))?;
@@ -911,7 +929,7 @@ impl Match {
             None => return Err(format!("the match needs a game this version does not know ({id})")),
         };
         m.add(extras);
-        m.chronicle = Arc::new(chronicle);
+        (m.chronicle, m.diary) = (Arc::new(chronicle), Arc::new(diary));
         Ok(m)
     }
 }

@@ -13,6 +13,7 @@ use wusel_formats_wl::po::Texts;
 use wusel_formats_wl::program::{SiteAction, WorkerAction};
 use wusel_s2::geometry::Pt;
 use wusel_view_wl::minimap::Layers;
+use wusel_wl::script::{self, words::Words};
 use wusel_wl::state::{Class, What};
 use wusel_wl::{Id, State};
 
@@ -250,8 +251,31 @@ impl<'a> Ask<'a> {
         wrapped(crate::pages::plain(words), width)
     }
 
+    /// What a script wrote, in the language of whoever reads it.
+    pub fn spoken(&self, text: &str) -> String {
+        script::words::spoken(text, self)
+    }
+
     pub fn open(&self, topic: Topic) -> Act {
         Act::Then(Box::new(Act::Open(topic)))
+    }
+}
+
+impl Words for Ask<'_> {
+    fn text(&self, _: &str, context: &str, english: &str) -> String {
+        if context.is_empty() { self.t(english) } else { self.texts.in_context(context, english) }
+    }
+
+    fn count(&self, _: &str, _: &str, one: &str, many: &str, n: u32) -> String {
+        self.texts.count(one, many, n)
+    }
+
+    fn player(&self, number: u8) -> String {
+        self.name(number)
+    }
+
+    fn thing(&self, class: &str, name: &str) -> String {
+        script::thing_name(self.data(), class, name).unwrap_or(name).to_owned()
     }
 }
 

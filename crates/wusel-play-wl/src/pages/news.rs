@@ -131,8 +131,9 @@ pub fn paper(ask: &Ask, m: &Message) -> Paper {
             heading: ask.t("No room"),
             body: ask.t("Some of your starting buildings didn’t have enough room and weren’t built. You are at a disadvantage with this; consider restarting this map with a fair starting condition."),
         },
-        News::Text { title, text } => {
-            Paper { sort: Sort::Scenario, icon: Image::file(Sort::Scenario.picture()), title: title.clone(), heading: String::new(), body: text.clone() }
+        News::Text { title, text, .. } => {
+            let title = super::plain(&ask.spoken(title));
+            Paper { sort: Sort::Scenario, icon: Image::file(Sort::Scenario.picture()), title, heading: String::new(), body: ask.spoken(text) }
         }
     }
 }
@@ -186,7 +187,7 @@ pub fn messages(ask: &Ask) -> Page {
                 lines.push(text(p.heading.clone()).px(15.0));
             }
             let icon = picture(p.icon.clone());
-            lines.push(row(8.0, vec![icon, ask.paragraph(&p.body, 320.0)]));
+            lines.push(row(8.0, vec![icon, super::rich(&p.body, 320.0)]));
             column(6.0, lines)
         }
         None => space(1.0, 1.0),
@@ -212,7 +213,19 @@ pub fn messages(ask: &Ask) -> Page {
 }
 
 pub fn objectives(ask: &Ask) -> Page {
-    // (the last player or team standing, until maps bring their own)
+    let own = ask.state.script.iter().flat_map(|s| &s.objectives).filter(|o| o.visible);
+    let own: Vec<Node> = own
+        .map(|o| {
+            let mark = file(if o.done { "images/ui_basic/checkbox_checked.png" } else { "images/ui_basic/checkbox_empty.png" }).center();
+            let head = row(6.0, vec![mark, text(super::plain(&ask.spoken(&o.title))).px(15.0).center()]);
+            column(4.0, vec![head, super::rich(&ask.spoken(&o.text), 340.0)])
+        })
+        .collect();
+    if !own.is_empty() {
+        let all = scroll(320.0, column(12.0, own).least(360.0, 100.0));
+        return Page::new(ask.t("Objectives"), plate(BROWN, all).least(380.0, 120.0));
+    }
+    // (matches from before there were win conditions)
     let words = "The tribe or team that can defeat all others wins the game! This means the opponents do not have any headquarters, ports or warehouses left.";
     let body = if ask.state.players.iter().filter(|p| p.plays).count() > 1 { ask.t(words) } else { ask.t("No current objectives") };
     Page::new(ask.t("Objectives"), plate(BROWN, ask.paragraph(&body, 280.0)).least(300.0, 120.0))
@@ -231,11 +244,16 @@ pub fn players(ask: &Ask) -> Page {
             text(ask.name(n)).least(150.0, 24.0).center(),
             text(team).plain().least(80.0, 24.0).center(),
         ];
-        if state.defeated(n) {
+        let ending = state.script.as_ref().and_then(|s| s.ending(n));
+        if ending.is_some_and(|e| e.won) {
+            line.push(text(ask.t("Won")).color(HIGH).center());
+        } else if p.gave_up {
+            line.push(text(ask.t("Resigned")).color(LOW).center());
+        } else if ending.is_some() || state.defeated(n) {
             line.push(text(ask.t("Lost")).color(LOW).center());
         } else if let Some(me) = ask.player.filter(|me| *me != n && ask.rules(*me)) {
             let same = p.team != 0 && state.players[usize::from(me)].team == p.team;
-            if !same {
+            if !same && !state.peaceful {
                 let peace = state.players[usize::from(me)].peace.contains(&n);
                 let mark = file(if peace { "images/ui_basic/checkbox_empty.png" } else { "images/ui_basic/checkbox_checked.png" }).center();
                 let line_of = row(4.0, vec![mark, text(ask.t("Attack")).plain().center()]);

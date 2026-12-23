@@ -34,9 +34,12 @@ pub enum News {
     SiteTaken(BuildingId),
     /// Something of the start had no room.
     NoRoom,
+    /// Of a script, with marks for [`crate::script::words`].
     Text {
         title: String,
         text: String,
+        /// To be seen at once.
+        popup: bool,
     },
 }
 
@@ -123,7 +126,12 @@ impl State {
 
     pub fn hostile(&self, a: u8, b: u8) -> bool {
         let (Some(p), Some(q)) = (self.players.get(usize::from(a)), self.players.get(usize::from(b))) else { return false };
-        a != b && p.plays && q.plays && (p.team == 0 || p.team != q.team) && !p.peace.contains(&b)
+        a != b && !self.peaceful && p.plays && q.plays && (p.team == 0 || p.team != q.team) && !p.peace.contains(&b)
+    }
+
+    /// Nobody attacks anybody in this match, and nobody can change that.
+    pub fn forbid_war(&mut self) {
+        self.peaceful = true;
     }
 
     /// Without any warehouse.
@@ -179,7 +187,11 @@ impl State {
         }
     }
 
-    pub(crate) fn every_step(&mut self) {}
+    pub(crate) fn every_step(&mut self) {
+        if self.time.is_multiple_of(crate::diary::PAUSE) && self.script.is_some() {
+            self.count_points();
+        }
+    }
 
     // ------------------------------------------------------------ messages
 

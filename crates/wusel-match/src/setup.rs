@@ -143,6 +143,94 @@ pub struct Setup {
     /// The changed numbers of buildings and units, from the host's preset. A
     /// campaign mission is played with the original ones.
     pub changes: AllChanges,
+    /// What a match of Widelands is about; the maps of other games have none.
+    pub wl: Option<WlGame>,
+}
+
+/// What a match of Widelands is about, and what everybody begins with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WlGame {
+    /// A number of [`WL_GOALS`].
+    pub goal: u8,
+    /// A number of [`WL_STARTS`].
+    pub start: u8,
+    /// For the goals that end after a time.
+    pub minutes: u16,
+    /// Nobody can attack anybody.
+    pub peaceful: bool,
+    /// The map has artifacts to find, and ports with a sea between them.
+    pub artifacts: bool,
+    pub seafaring: bool,
+}
+
+/// The files of Widelands' win conditions, in its own order. Never change it.
+pub const WL_GOALS: [&str; 8] =
+    ["collectors", "wood_gnome", "artifacts", "territorial_time", "territorial_lord", "hq_hunter", "defeat_all", "endless_game"];
+
+/// The files of what a tribe begins with. Never change the order.
+pub const WL_STARTS: [&str; 8] =
+    ["headquarters", "village", "fortified_village", "trading_outpost", "struggling_outpost", "poor_hamlet", "discovery", "new_world"];
+
+impl Default for WlGame {
+    /// Until one is left, with a headquarters.
+    fn default() -> WlGame {
+        WlGame { goal: 6, start: 0, minutes: 240, peaceful: false, artifacts: false, seafaring: false }
+    }
+}
+
+impl WlGame {
+    fn name(all: &[&'static str], n: u8) -> &'static str {
+        all.get(usize::from(n)).copied().unwrap_or(all[0])
+    }
+
+    pub fn goal_name(&self) -> &'static str {
+        WlGame::name(&WL_GOALS, self.goal)
+    }
+
+    pub fn start_name(&self) -> &'static str {
+        WlGame::name(&WL_STARTS, self.start)
+    }
+
+    /// The numbers of the goals this map allows.
+    pub fn goals(&self) -> Vec<u8> {
+        (0u8..).zip(WL_GOALS).filter(|g| g.1 != "artifacts" || self.artifacts).map(|g| g.0).collect()
+    }
+
+    /// What everybody can begin with here. (Those with ships are not there
+    /// yet.)
+    pub fn starts(&self) -> Vec<u8> {
+        let no_headquarters = ["fortified_village", "poor_hamlet"];
+        let fits = |s: &&str| !["discovery", "new_world"].contains(s) && (self.goal_name() != "hq_hunter" || !no_headquarters.contains(s));
+        (0u8..).zip(WL_STARTS).filter(|s| fits(&s.1)).map(|s| s.0).collect()
+    }
+
+    /// Whether the goal ends after [`WlGame::minutes`].
+    pub fn timed(&self) -> bool {
+        ["collectors", "wood_gnome", "territorial_time"].contains(&self.goal_name())
+    }
+
+    /// Whether nobody needs to fight for the goal.
+    pub fn can_be_peaceful(&self) -> bool {
+        !["hq_hunter", "defeat_all"].contains(&self.goal_name())
+    }
+
+    /// Without what does not go together.
+    pub fn fitting(mut self) -> WlGame {
+        if !self.goals().contains(&self.goal) {
+            self.goal = WlGame::default().goal;
+        }
+        if !self.starts().contains(&self.start) {
+            self.start = 0;
+        }
+        self.minutes = self.minutes.clamp(10, 24 * 60);
+        self.peaceful &= self.can_be_peaceful();
+        self
+    }
+
+    /// The same wishes for another map.
+    pub fn on(self, map: WlGame) -> WlGame {
+        WlGame { artifacts: map.artifacts, seafaring: map.seafaring, ..self }.fitting()
+    }
 }
 
 /// A map's file, read by its game's reader.
@@ -267,7 +355,12 @@ impl Setup {
                 Ok(Setup::new(about, vec![None; s1_parties(world).into()], host, games))
             }
             // (the tribes in the file are proposals)
-            MapData::Wl(m) => Ok(Setup::new(about, vec![None; m.info.players.len()], host, games)),
+            MapData::Wl(m) => {
+                let mut s = Setup::new(about, vec![None; m.info.players.len()], host, games);
+                let has = |tag: &str| m.info.tags.iter().any(|t| t == tag);
+                s.wl = Some(WlGame { artifacts: has("artifacts"), seafaring: has("seafaring"), ..WlGame::default() });
+                Ok(s)
+            }
         }
     }
 
@@ -971,17 +1064,28 @@ impl Setup {
     fn begin_wl(&self, map: &WlMap, book: &Rulebook, seed: u64) -> Result<Match, String> {
         let data = book.wl()?;
         let (numbers, teams) = (self.numbers(GameId::Wl)?, self.teams());
+        let rules = self.wl.unwrap_or_default().fitting();
+        let begins = format!("/{}.lua", rules.start_name());
         // everybody in their own team is nobody's friend
         let team = |i: usize| if teams.iter().filter(|t| **t == teams[i]).count() > 1 { teams[i] } else { 0 };
         let seat = |i: usize| {
             let name = WL_TRIBES[usize::from(numbers[i]) % WL_TRIBES.len()];
             let tribe = data.tribes.iter().position(|t| t.name == name).ok_or_else(|| format!("Widelands' files have no {name}"))?;
-            // with a headquarters
-            let start = data.tribes[tribe].starting_conditions.iter().position(|c| c.script.contains("headquarters")).unwrap_or(0);
+            let start = data.tribes[tribe].starting_conditions.iter().position(|c| c.script.ends_with(&begins)).unwrap_or(0);
             Ok(wusel_wl::Seat { tribe: tribe as u16, start: start as u16, team: team(i) })
         };
         let seats = (0..self.places.len()).map(|i| self.taken(i as u8 + 1).then(|| seat(i)).transpose()).collect::<Result<Vec<_>, String>>()?;
-        Ok(wusel_wl::State::new(data, map, &seats, seed)?.into())
+        let mut state = wusel_wl::State::new(data, map, &seats, seed)?;
+        if rules.peaceful {
+            state.forbid_war();
+        }
+        // (without the files the last one left still wins)
+        if let Ok(own) = crate::files::widelands() {
+            let path = format!("scripting/win_conditions/{}.lua", rules.goal_name());
+            let sources = wusel_wl::script::sources(&own.files, None, &path);
+            state.begin_script(sources, &wusel_wl::script::Main::Win { path, minutes: rules.minutes.into() })?;
+        }
+        Ok(state.into())
     }
 
     /// Begin the match on a map of Settlers IV. `path` is the map's file: a

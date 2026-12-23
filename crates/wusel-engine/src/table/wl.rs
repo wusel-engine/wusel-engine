@@ -11,11 +11,10 @@ use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_formats::gfx::PLAYER_COLORS;
-use wusel_match::chronicle::Number;
 use wusel_match::{GameId, Match, Order, files};
 use wusel_play_wl::options::{Drag, PadStyle};
 use wusel_play_wl::table as play;
-use wusel_play_wl::{self as wl, Beside, Count, Who};
+use wusel_play_wl::{self as wl, Beside, Who};
 use wusel_sound::speaker::Settings as Levels;
 use wusel_sound::wl::{Speaker, Wanted, pieces};
 
@@ -24,8 +23,6 @@ pub struct Screen {
     people: Vec<Seat>,
     /// The tick whose news were shown last.
     seen: u32,
-    /// The minute of the last point of the curves.
-    minute: Option<u32>,
     /// Only when there is a window.
     speaker: Option<Speaker>,
     /// Seconds until the volumes of the settings are looked at again.
@@ -76,7 +73,7 @@ impl Screen {
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
         let table = open(gpu, format, m, seats, names)?;
-        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), minute: None, speaker: None, levels_in: 0.0 })
+        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), speaker: None, levels_in: 0.0 })
     }
 
     /// The volumes of the settings, for the speaker.
@@ -141,25 +138,6 @@ impl Screen {
             }
         })
     }
-
-    /// What the match remembers of everybody, for the general statistics.
-    fn curves(&mut self, m: &Match) {
-        let minute = (m.seconds() / 60) as u32;
-        if self.minute.replace(minute) == Some(minute) {
-            return;
-        }
-        let number = |count: &Count| match count {
-            Count::Land => Number::Land,
-            Count::Workers => Number::Settlers,
-            Count::Buildings => Number::Buildings,
-            Count::Wares => Number::Goods,
-            Count::Kills => Number::Beaten,
-            Count::Military => Number::Soldiers,
-        };
-        let line = |player, of| m.chronicle().curve(player, of).map(|(t, n)| (t as f32, n as f32)).collect();
-        let everybody = |of: Number| (1..=m.players()).map(|p| line(p, of)).collect();
-        self.table.client().curves = Count::ALL.iter().map(|c| everybody(number(c))).collect();
-    }
 }
 
 impl Table for Screen {
@@ -221,7 +199,7 @@ impl Table for Screen {
         for r in m.refused(self.seen) {
             self.table.refused(r.player, &tr!("order-refused"));
         }
-        self.curves(m);
+        self.table.client().diary = m.diary().clone();
         self.levels_in -= dt;
         if self.levels_in <= 0.0 {
             self.levels();
@@ -241,7 +219,7 @@ impl Table for Screen {
     }
 
     fn reset(&mut self, m: &Match) {
-        (self.seen, self.minute) = (m.tick(), None);
+        self.seen = m.tick();
         if let Some(state) = m.wl() {
             self.table.reset(state);
         }

@@ -190,12 +190,20 @@ pub fn general(ask: &Ask) -> Page {
     let (minutes, buttons) = spans(ask);
     let state = ask.state;
     let players: Vec<u8> = (1u8..).zip(state.players.iter().skip(1)).filter(|p| p.1.plays).map(|p| p.0).collect();
-    let count = Count::ALL[ask.window.tab.min(Count::ALL.len() - 1)];
+    let points = state.script.as_ref().and_then(|s| s.points.as_ref());
+    let there = |c: &Count| match c {
+        Count::Ships | Count::WarshipsLost | Count::WarshipsBeaten => state.seafaring,
+        Count::Points => points.is_some(),
+        _ => true,
+    };
+    let count = Count::ALL.get(ask.window.tab).copied().filter(there).unwrap_or(Count::Land);
     let end = state.time as f32 / 60_000.0;
+    let now = state.counts();
     let begin = (end - minutes as f32).max(0.0);
     let shown = players.iter().filter(|p| !ask.window.marks.contains(&u32::from(**p)));
     let lines = shown.map(|p| {
-        let all = ask.client.curve(count, *p);
+        let mut all = ask.client.curve(count, *p);
+        all.extend(now.get(usize::from(*p)).map(|c| (end, c[count as usize] as f32)));
         // one value before the chart begins, so that lines come in from the edge
         let from = all.partition_point(|v| v.0 < begin).saturating_sub(1);
         let place = |v: &(f32, f32)| ((v.0 - begin) / (end - begin).max(0.01), v.1);
@@ -214,14 +222,28 @@ pub fn general(ask: &Ask) -> Page {
         Count::Workers => ("nrworkers", "Workers"),
         Count::Buildings => ("nrbuildings", "Buildings"),
         Count::Wares => ("nrwares", "Wares"),
+        Count::Productivity => ("productivity", "Productivity"),
+        Count::Ships => ("ships", "Ships"),
+        Count::WarshipsLost => ("naval_losses", "Warships lost"),
+        Count::WarshipsBeaten => ("naval_victories", "Warships defeated"),
+        Count::Casualties => ("casualties", "Casualties"),
         Count::Kills => ("kills", "Kills"),
+        Count::SitesLost => ("msites_lost", "Military buildings lost"),
+        Count::SitesBeaten => ("msites_defeated", "Military buildings defeated"),
+        Count::HousesLost => ("civil_blds_lost", "Civilian buildings lost"),
+        Count::HousesBeaten => ("civil_blds_defeated", "Civilian buildings destroyed"),
         Count::Military => ("militarystrength", "Military"),
+        Count::Points => ("points", points.map_or("", |p| &p.name)),
     };
-    let sorts = Count::ALL.iter().enumerate().map(|(n, c)| {
+    let sorts = Count::ALL.iter().enumerate().filter(|c| there(c.1)).map(|(n, c)| {
         let (picture, tip) = name(*c);
-        press(&format!("images/wui/stats/genstats_{picture}.png")).down(*c == count).act(Act::Tab(n)).tip(ask.t(tip))
+        let picture = match points {
+            Some(p) if *c == Count::Points => p.picture.clone(),
+            _ => format!("images/wui/stats/genstats_{picture}.png"),
+        };
+        press(&picture).down(*c == count).act(Act::Tab(n)).tip(ask.t(tip))
     });
     let top = row(0.0, vec![text(ask.t(name(count).1)), spring(), text(format!("{most}")).px(12.0).plain()]).wide();
-    let body = vec![top, node, row(0.0, who.collect()), row(0.0, sorts.collect()), buttons];
+    let body = vec![top, node, row(0.0, who.collect()), super::land::grid(sorts.collect(), 13), buttons];
     Page::new(ask.t("General Statistics"), column(6.0, body))
 }

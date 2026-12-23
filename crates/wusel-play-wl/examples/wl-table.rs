@@ -9,9 +9,10 @@ use wusel_formats_wl::{Files, Options as Reading, load};
 use wusel_gpu::Gpu;
 use wusel_gpu::shot::render_to_png;
 use wusel_play_wl::act::{Act, Subject, Switch, Topic};
-use wusel_play_wl::{Beside, Count, Options, Out, Seat, Table, Who};
+use wusel_play_wl::{Beside, Options, Out, Seat, Table, Who};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_wl::State;
+use wusel_wl::diary::{Diary, Look};
 
 const HELP: &str = "wl-table <data folder> <saved state> <folder for pictures> <steps> [options]
 
@@ -63,8 +64,12 @@ fn main() -> Result<()> {
     let people = (0..seats).map(|n| Seat { player: (player > 0).then_some(player), name: format!("Player {}", n + 1) });
     let mut table = Table::new(&gpu, format, &state, beside, people.collect(), Options::recommended())?;
     table.patient(true);
-    let minutes = state.time as f32 / 60_000.0;
-    table.client().curves = (0..Count::ALL.len()).map(|c| (0..state.players.len()).map(|p| (0..=60).map(|n| (minutes * n as f32 / 60.0, (n * (p + 1) + c * 7) as f32)).collect()).collect()).collect();
+    let mut diary = Diary::default();
+    for n in 0..=60 {
+        let counts = (0..state.players.len()).map(|p| std::array::from_fn(|c| (n * (p + 1) + c * 7) as u32)).collect();
+        diary.add(Look { time: state.time * n as u32 / 60, counts, wares: Vec::new() });
+    }
+    table.client().diary = Arc::new(diary);
     let home = state.things().find_map(|(id, t)| state.as_building(id).filter(|b| b.warehouse().is_some() && t.owner == player.max(1))).map(|b| b.at).context("no warehouse")?;
     let pair = |v: &str| -> Result<(f32, f32)> {
         let (a, b) = v.split_once(',').context("two numbers")?;
