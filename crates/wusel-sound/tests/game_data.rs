@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Everything the games can play, from installations named by `WUSEL_DATA_S1`, `_S2` and
-//! `_S3` (each may be a list like `PATH`). Without them the tests say so and pass.
+//! Everything the games can play, from installations named by `WUSEL_DATA_S1`, `_S2`,
+//! `_S3` and `WUSEL_DATA` (each may be a list like `PATH`). Without them the tests say so and pass.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,7 @@ fn folders(game: Game) -> Vec<PathBuf> {
         Game::S1 => "WUSEL_DATA_S1",
         Game::S2 => "WUSEL_DATA_S2",
         Game::S3 => "WUSEL_DATA_S3",
+        Game::S4 => "WUSEL_DATA",
     };
     let list = std::env::var_os(variable).unwrap_or_default();
     let list: Vec<PathBuf> = std::env::split_paths(&list).filter(|p| p.is_dir()).collect();
@@ -77,6 +78,16 @@ fn sounds_of_s3() {
     for folder in folders(Game::S3) {
         let have = check_bank(Game::S3, &folder, &s3::numbers());
         s3::numbers().iter().for_each(|n| assert!(have.contains(n), "{n}"));
+        println!("{}: {} sounds", folder.display(), have.len());
+    }
+}
+
+/// Those of work, that others borrow: an axe, a saw, a hammer.
+#[test]
+fn sounds_of_s4() {
+    for folder in folders(Game::S4) {
+        let have = check_bank(Game::S4, &folder, &[]);
+        assert!(have.len() > 100, "{}: {}", folder.display(), have.len());
         println!("{}: {} sounds", folder.display(), have.len());
     }
 }
