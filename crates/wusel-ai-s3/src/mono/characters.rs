@@ -92,7 +92,9 @@ impl Character {
 
     /// What to build, one after the other: the kind, and how many there are then.
     pub fn build_order(&self, people: People) -> Vec<(BuildingKind, u32)> {
-        let mut order = build_order(people).to_vec();
+        let is_later = |&(kind, count): &(BuildingKind, u32)| !FIRST.iter().any(|f| f.0 == kind && f.1 >= count);
+        let mut order = FIRST.to_vec();
+        order.extend(build_order(people).iter().copied().filter(is_later));
         for kind in [GoldMine, GoldMelt] {
             if let Some(i) = order.iter().position(|o| o.0 == kind) {
                 let entry = order.remove(i);
@@ -109,8 +111,7 @@ impl Character {
         }
         if self.has(Habit::EarlyArmy) {
             // in the original without mines, for there is more iron at the beginning
-            const AFTER: usize = 5;
-            for (kind, to) in [CoalMine, IronMine, IronMelt, Weaponsmith, Barrack].into_iter().zip(AFTER..) {
+            for (kind, to) in [CoalMine, IronMine, IronMelt, Weaponsmith, Barrack].into_iter().zip(FIRST.len()..) {
                 if let Some(i) = order.iter().position(|o| o.0 == kind) {
                     let entry = order.remove(i);
                     order.insert(to, entry);
@@ -230,6 +231,19 @@ pub fn houses(people: People) -> [(BuildingKind, u32, u32); 2] {
     [(BigResidence, big.0, big.1), (MediumResidence, medium.0, medium.1)]
 }
 
+/// What everybody begins with. The original builds some of it later, but here everything waits for
+/// planks for half an hour when it does.
+const FIRST: [(BuildingKind, u32); 8] = [
+    (Lumberjack, 1),
+    (Sawmill, 1),
+    (Stonecutter, 1),
+    (Lumberjack, 2),
+    (Stonecutter, 2),
+    (Lumberjack, 3),
+    (Forester, 1),
+    (Lumberjack, 4),
+];
+
 type Order = &'static [(BuildingKind, u32)];
 
 fn build_order(people: People) -> Order {
@@ -293,7 +307,8 @@ mod tests {
         for people in People::ALL {
             for character in ALL {
                 let order = character.build_order(*people);
-                assert_eq!(order.len(), build_order(*people).len(), "{}", character.id);
+                let is_there = |o: &(BuildingKind, u32)| order.iter().filter(|p| *p == o).count() == 1;
+                assert!(build_order(*people).iter().chain(&order).all(is_there), "{people:?}: {order:?}");
                 assert!(order.iter().all(|o| data::building(*people, o.0).is_some()), "{people:?}: {order:?}");
             }
         }
@@ -302,7 +317,7 @@ mod tests {
     #[test]
     fn habits_change_the_order() {
         let at = |c: &Character, kind| c.build_order(People::Roman).iter().position(|o| o.0 == kind).unwrap();
-        assert_eq!([CoalMine, IronMelt, Weaponsmith, Barrack].map(|kind| at(&HOTHEAD, kind)), [5, 7, 8, 9]);
+        assert_eq!([CoalMine, IronMelt, Weaponsmith, Barrack].map(|kind| at(&HOTHEAD, kind)), [8, 10, 11, 12]);
         assert!(at(&LEGION, GoldMine) + 8 < at(&STANDARD, GoldMine));
         assert!(at(&LEGION, GoldMine) < at(&LEGION, GoldMelt));
     }

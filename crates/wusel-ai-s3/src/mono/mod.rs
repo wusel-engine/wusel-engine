@@ -31,11 +31,11 @@
 //! | Where buildings stand | as in [`crate::jsettlers::sites`], for the rules are the same ones |
 //! | Big temple | after the first small one, which our rules make more of |
 //! | Food | farms as soon as there are mines, and every mine gets the food its miners like best |
-//! | Building material | whoever makes it comes before the list as soon as there is too little |
+//! | Building material | lumberjacks and stonecutters before all others, and more as soon as there is too little |
 //! | Garrisons | towers far from any enemy are full only while there are soldiers to spare |
 //! | Tools, bricklayers | ordered and limited as in [`crate::jsettlers::shortage`] |
 //! | Decisions | in several ticks, so that none takes long |
-//! | Pioneers | a few, while there are no soldiers for another tower |
+//! | Pioneers | carriers without work take land |
 //! | Attacks | with most of the army, and on somebody at home only when the whole army is stronger |
 //! | Defence at home | begins when it is as strong as the attackers, not only when it is stronger |
 //!
@@ -255,10 +255,8 @@ pub struct Mind {
     growth: Growth,
     wishes: VecDeque<BuildingKind>,
     explorers: Explorers,
-    /// Nobody could go into another tower, or it could not be paid.
+    /// Nobody could go into another tower.
     needs_soldiers: bool,
-    /// Pioneers take land until then.
-    pioneers_until: u32,
     /// When each fisher had a fish the last time.
     catches: BTreeMap<BuildingId, u32>,
     post: Post,
@@ -303,7 +301,6 @@ impl Mind {
             wishes: VecDeque::new(),
             explorers: Explorers::default(),
             needs_soldiers: false,
-            pioneers_until: 0,
             catches: BTreeMap::new(),
             post: Post::default(),
             strikes: Strikes::default(),
@@ -433,7 +430,7 @@ impl Mind {
             "MIND {} {}:{:02} wishes {:?} budget {:?} spare {:?} no_place {:?} needs {:?} soldiers {} pioneers {} no_stones {} stones {} trees {} room {} lacks_tool {:?} idle {:?}",
             self.me + 1, now / 60_000, now / 1000 % 60, poor, economy::budget(s), economy::spare(s),
             self.books.no_place.keys().collect::<Vec<_>>(), self.needs(s, false), !self.needs_soldiers,
-            now < self.pioneers_until, self.books.no_stones, s.home.stones.len(), s.home.trees.len(),
+            0, self.books.no_stones, s.home.stones.len(), s.home.trees.len(),
             s.census.free_grass(s.home), self.books.lacks(), self.growth.idle_kinds()
         );
     }

@@ -36,6 +36,11 @@ pub(super) const BASIC: [BuildingKind; 4] = [Lumberjack, Sawmill, Stonecutter, F
 /// somebody works in.
 const FREE_BEARERS: u32 = 6;
 const BEARERS_PER_BUILDING: u32 = 4;
+/// So many carriers without work are always enough.
+const MANY_BEARERS: u32 = 25;
+/// Trees for each lumberjack, and lumberjacks for each forester when there are fewer.
+const TREES_EACH: usize = 10;
+const LUMBERJACKS_EACH: u32 = 2;
 /// Beds that may be empty before a house is torn down.
 const SPARE_BEDS: u32 = 15;
 /// A site begins when so much is there, even if it needs more.
@@ -168,6 +173,12 @@ impl Mind {
             wishes.retain(|&kind| self.is_possible(s, kind));
             return wishes.into();
         }
+        // trees need the longest time of all
+        let lumberjacks = c.all[Lumberjack];
+        let is_bare = s.home.trees.len() < TREES_EACH * lumberjacks as usize;
+        if is_bare && c.all[Sawmill] > 0 && c.all[Forester] * LUMBERJACKS_EACH < lumberjacks {
+            wishes.push(Forester);
+        }
         wishes.extend(houses);
         if self.books.hospital.is_some() && c.all[Hospital] == c.finished[Hospital] {
             wishes.push(Hospital);
@@ -263,8 +274,9 @@ impl Mind {
         };
         let coming: u32 = c.buildings.iter().map(|b| inside(b)).sum();
         let workplaces = c.buildings.iter().filter(|b| b.data().worker.is_some()).count() as u32;
-        let is_short = c.idle_bearers() + coming < FREE_BEARERS
-            || c.movables(MovableKind::Bearer) + coming <= BEARERS_PER_BUILDING * workplaces;
+        let idle = c.idle_bearers() + coming;
+        let is_short = idle < FREE_BEARERS
+            || idle < MANY_BEARERS && c.movables(MovableKind::Bearer) + coming <= BEARERS_PER_BUILDING * workplaces;
         if !is_short {
             return Vec::new();
         }
@@ -441,8 +453,8 @@ impl Mind {
         }
     }
 
-    /// A site to take down when all stones are gone into them and nobody cuts any more: half of
-    /// what is there comes back, for the next stonecutter.
+    /// What to take down when all stones are gone and nobody cuts any more: half of what is in it
+    /// comes back, for the next stonecutter. A site first, then a house, for its people stay.
     fn give_back(&self, s: &Scene) -> Option<Command> {
         let c = s.census;
         let is_stuck = c.finished[Sawmill] > 0 && !self.books.no_stones && !s.home.lacks_stones();
@@ -451,8 +463,16 @@ impl Mind {
             return None;
         }
         let there = |b: &Building| cost(s, b.kind)[1] - i64::from(build::missing(s, b)[1]);
-        let sites = c.buildings.iter().filter(|b| !b.is_finished() && there(b) >= 2);
-        sites.max_by_key(|b| there(b)).map(|b| Command::DestroyBuilding { building: b.id })
+        let is_house = |b: &Building| matches!(b.part, Part::Residence(_));
+        let rank = |b: &Building| match b.kind {
+            _ if !b.is_finished() => 3,
+            _ if is_house(b) => 2,
+            Lumberjack if c.finished[Lumberjack] > 1 => 1,
+            _ => 0,
+        };
+        let useful = c.buildings.iter().filter(|b| b.kind != Stonecutter && there(b) >= 2 && rank(b) > 0);
+        let best = useful.max_by_key(|b| (rank(b), there(b), std::cmp::Reverse(b.id)));
+        best.map(|b| Command::DestroyBuilding { building: b.id })
     }
 
     /// One building that is of no use any more.

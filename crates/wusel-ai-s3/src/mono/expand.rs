@@ -14,6 +14,7 @@ use crate::jsettlers::world::Thing;
 use wusel_ai::s3::MINUTE;
 use wusel_s3::arena::MovableId;
 use wusel_s3::building::Building;
+use wusel_s3::building::status::Idle;
 use wusel_s3::command::Command;
 use wusel_s3::geo::{Dir, Pos};
 use wusel_s3::ground::Ground;
@@ -41,13 +42,18 @@ const MOST_WATER: usize = 40;
 const MEADOW: u8 = 43;
 const BOG: u8 = 20;
 
-/// So many pioneers go together, and so many carriers must be left without work.
+/// Pioneers there are at least when land is needed that no soldier can take, and at most; the
+/// first ones fetch what is missing.
 const PIONEERS: usize = 10;
+const MOST_PIONEERS: usize = 60;
+const FETCHERS: usize = 20;
+const BEARERS_PER_PIONEER: usize = 4;
+/// Carriers who must be left without work, when land is needed and when not.
 const FREE_BEARERS: u32 = 4;
-/// They go on for so long when they are no longer needed.
-const STAY: u32 = 120_000;
-/// Places so close to each other are the same for them.
+const IDLE_BEARERS: u32 = 10;
+/// Places so close to each other are the same for them, and so far away they look for land.
 const SAME_PLACE: i32 = 6;
+const LOOK: i32 = 20;
 
 /// What another tower is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,11 +74,7 @@ impl Mind {
         let soldiers = s.v.reader().idle_soldiers(s.v.me()).filter(|m| is_free(m)).count() as i64;
         let free = soldiers - empty - sites;
         self.needs_soldiers = free <= 0;
-        if free <= 0 {
-            self.pioneers_until = s.v.now() + STAY;
-            return;
-        }
-        if sites >= i64::from(self.level().towers) || self.books.no_place.contains_key(&Tower) {
+        if free <= 0 || sites >= i64::from(self.level().towers) || self.books.no_place.contains_key(&Tower) {
             return;
         }
         // first those who make the material
@@ -84,10 +86,6 @@ impl Mind {
         }
         let price = cost(s, Tower);
         if is_basic_missing || (0..2).any(|i| spare[i] < price[i]) {
-            // without stones nobody ever gets to where there are some
-            if spare[1] < price[1] && self.is_out_of_stones(s) {
-                self.pioneers_until = s.v.now() + STAY;
-            }
             return;
         }
         let has_much = (0..2).all(|i| spare[i] >= price[i] + MUCH_SPARE);
@@ -182,33 +180,47 @@ impl Mind {
         places.into_iter().take(40).find(|p| is_reachable(p.2)).map(|p| p.2)
     }
 
-    /// Without soldiers for more towers a few pioneers fetch what cannot be done without. The
-    /// original has none, but there no tower needs more than one soldier.
+    /// Carriers without work take land. The original has no pioneers, but there no tower needs more
+    /// than one soldier.
     pub(super) fn send_pioneers(&mut self, s: &Scene, commands: &mut Vec<Command>) {
-        let c = s.census;
+        let (c, r) = (s.census, s.v.reader());
+        if s.home.border.is_empty() || c.all.sum() < 4 {
+            return;
+        }
         let is_pioneer = |m: &&Movable| m.player == s.v.me() && m.kind == MovableKind::Pioneer && m.visible;
         let pioneers: Vec<&Movable> = s.v.state().movables.iter().filter(is_pioneer).collect();
-        let is_needed = s.v.now() < self.pioneers_until;
-        let target = if is_needed && c.all.sum() >= 4 { self.border_to_go_on(s) } else { None };
         let (bearer, pioneer) = (MovableKind::Bearer, MovableKind::Pioneer);
-        let Some(target) = target else {
-            if is_needed {
-                return;
+        // some carriers always stay carriers, and whoever waits for a worker gets one back
+        let is_short = |b: &Building| matches!(r.why_idle(b.id), Some(Idle::NoWorker { tool: None, .. }));
+        if c.idle_bearers() < FREE_BEARERS && c.buildings.iter().any(|b| is_short(b)) {
+            let at_home = pioneers.iter().filter(|m| r.partition_at(m.pos) == c.base).count().min(PIONEERS);
+            if at_home > 0 {
+                commands.push(Command::Convert { from: pioneer, to: bearer, count: at_home as u16, at: c.center });
             }
-            let home: Vec<&&Movable> = pioneers.iter().filter(|m| s.v.reader().partition_at(m.pos) == c.base).collect();
-            if !home.is_empty() {
-                commands.push(Command::Convert { from: pioneer, to: bearer, count: home.len() as u16, at: c.center });
-            }
-            return;
-        };
-        let missing = PIONEERS.saturating_sub(pioneers.len()).min(c.idle_bearers().saturating_sub(FREE_BEARERS) as usize);
+        }
+        // nothing goes on without stones, whatever else the carriers have to do
+        let is_urgent = self.is_out_of_stones(s) || self.needs_soldiers;
+        let all = c.movables(bearer) as usize + pioneers.len();
+        let most = (if is_urgent { PIONEERS } else { 0 }).max(all / BEARERS_PER_PIONEER).min(MOST_PIONEERS);
+        let keep = if is_urgent { FREE_BEARERS } else { IDLE_BEARERS.max(c.all.sum() * 6 / 5) };
+        let missing = most.saturating_sub(pioneers.len()).min(c.idle_bearers().saturating_sub(keep) as usize);
         if missing > 0 {
             commands.push(Command::Convert { from: bearer, to: pioneer, count: missing as u16, at: c.center });
         }
-        let is_elsewhere = |m: &&&Movable| works_at(m).is_none_or(|p| p.distance(target) > SAME_PLACE);
-        let movables: Vec<MovableId> = pioneers.iter().filter(is_elsewhere).map(|m| m.id).collect();
-        if !movables.is_empty() {
-            commands.push(Command::Work { movables, at: Some(target) });
+        // the first ones fetch what is missing, and the others make the land rounder
+        let mut others = &pioneers[..];
+        if let Some(target) = self.border_to_go_on(s) {
+            let (group, rest) = pioneers.split_at(pioneers.len().min(FETCHERS));
+            others = rest;
+            let is_elsewhere = |m: &&&Movable| works_at(m).is_none_or(|p| p.distance(target) > SAME_PLACE);
+            work(group.iter().filter(is_elsewhere).map(|m| m.id).collect(), target, commands);
+        }
+        let has_land = |p: Pos| s.home.border.nearest(p, LOOK, |_| true).is_some();
+        let is_done = |m: &&&Movable| works_at(m).is_none_or(|p| !has_land(p));
+        let land = s.v.land();
+        let is_reachable = |b: Pos| land.connected(c.center, b, false);
+        if let Some(border) = s.home.border.nearest(s.home.middle(), s.v.size().0, is_reachable) {
+            work(others.iter().filter(is_done).map(|m| m.id).collect(), border, commands);
         }
     }
 
@@ -221,7 +233,7 @@ impl Mind {
             let from = s.census.center;
             let there = match need {
                 Need::Thing(thing) => s.world.nearest(thing, 4, from, far, |p| land.owner(p).is_none())?,
-                Need::Grass => s.world.meadows(MEADOW).min_by_key(|p| (p.distance(from), *p))?,
+                Need::Grass => s.world.meadows(MEADOW).filter(|&p| land.owner(p).is_none()).min_by_key(|p| (p.distance(from), *p))?,
                 Need::Moor => return None,
             };
             border(there)
@@ -250,6 +262,12 @@ impl Mind {
         if now.ordered(Good::Sword) != amount && (is_first || now.ordered(Good::Sword) > 0) {
             commands.push(Command::OrderGoods { at: s.census.center, good: Good::Sword, amount });
         }
+    }
+}
+
+fn work(movables: Vec<MovableId>, at: Pos, commands: &mut Vec<Command>) {
+    if !movables.is_empty() {
+        commands.push(Command::Work { movables, at: Some(at) });
     }
 }
 
