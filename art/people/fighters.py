@@ -682,8 +682,32 @@ def _(s, b, x, rank):
 ranks("s3-asian-special", SLIM, {**ASIA, **ARMS, **STEEL3, **ASIAN}, dict(walk=acts.going(12, acts.PIKE, dict(load="lance")), fight=acts.burning(25)), _)
 
 
+def net(s, c, R, wide, sag=0.0, mat="net", spin=0.0):
+    """A round net: ropes from the middle to the rim, rings across, weights along the rim. R: x, y lie in its plane."""
+    k = 10
+    at = lambda i, t: c + R @ (turn(360 * i / k + spin) @ V(wide * t, 0, 0) + V(0, 0, -sag * t * t))
+    for i in range(k):
+        s.tube([at(i, t) for t in (.04, .35, .7, 1)], [.42, .45, .45, .5], mat, 5, 2)
+        s.blob(at(i, 1.03), (.95,) * 3, "lead", n=(5, 7))
+        for t in (.34, .67, 1):
+            s.rod(at(i, t), at(i + 1, t), .40, mat, n=5)
+
+
+def folded(s, b, mat="net"):
+    """The net over the right shoulder, the hand holds it in front."""
+    pts = [b.arms["R"][2], b.middle + b.C @ V(1.6, -4.4, 3.4), b.middle + b.C @ V(-3.6, -4.8, 2.6), b.middle + b.C @ V(-5.6, -4.6, -3.0), b.middle + b.C @ V(-5.4, -4.4, -9.4)]
+    s.tube(pts, [(1.2, 1.2), (2.4, 1.4), (2.8, 1.5), (3.3, 1.6), (3.7, 1.4)], "netdark", 10, 4)
+    side = b.C @ V(0, 1, 0)
+    out = [b.C @ unit(V(*q)) for q in ((.6, 0, 1), (.4, 0, 1), (-.7, 0, .7), (-1, 0, .1), (-1, 0, 0))]
+    for e in (1, -1):  # ropes that cross each other
+        for o in (0, 1):
+            s.tube([p + n * 1.6 + side * e * (1, -1)[(i + o) % 2] * (1.0 + .5 * i) for i, (p, n) in enumerate(zip(pts, out))], [.45, .5, .5, .5, .5], mat, 5, 3)
+    for i in range(5):
+        s.blob(pts[-1] + side * (i - 2) * 1.6 + b.C @ V(-.6, 0, -.6 - .5 * (i % 2)), (1.0,) * 3, "lead", n=(5, 7))
+
+
 def _(s, b, x, rank):
-    """The thrower of javelins: two more on the back."""
+    """The thrower of nets: one over the shoulder, a spear in the other hand."""
     warrior(s, b)
     locks(s, b)
     r = b.b["head"]
@@ -697,12 +721,24 @@ def _(s, b, x, rank):
             q[..., 0] = q[..., 0] * (1 - .40 * h ** 2) - .4 * h
             return q
         s.cap(b.head, b.HEAD, (r * 1.02, r * .98, r * 1.6), lambda a: 26 - 40 * smooth(46, 60, abs(a)) + 76 * smooth(86, 118, abs(a)), .9, "helmet", form=form)
-    p = b.middle + b.C @ V(-4.0, 0, 0)
-    d = b.C @ unit(V(-.12, .42, 1))
-    for m in (-1.2, 1.2):
-        spear(s, p + b.C @ V(0, m, 0), d, 9.5 + m, 11, "iron2", "wood", size=.9, r=.7)
-    if x.get("load") == "javelin" or x.get("armed"):
-        spear(s, b.arms["R"][2], points(b), 14, 13, "helmet", "wood", size=1.5, r=.95)
+    spear(s, b.arms["L"][2], b.C @ unit(V(.26, .10, 1)), 13, 13, "helmet", "wood", size=1.4, r=.85)
+    k, t = x.get("load"), x.get("t") or 0
+    if k != "cast":
+        folded(s, b)
+        return
+    h, w = b.arms["R"][2], b.pose.get("whirl", 0)
+    if t < .12 or t > .90:
+        folded(s, b)
+    elif t < .62:  # it turns and opens
+        a = 360 * 2.6 * (t - .12) / .50
+        e = 3.5 + 5.0 * smooth(.12, .5, t)
+        d = turn(-a) @ V(1, 0, 0)
+        c = h + V(0, 0, 1.4) + d * (e * .8)
+        net(s, c, axes(unit(d + V(0, 0, .25))) @ turn(0, 0, 0), e, sag=2.6, spin=a)
+        s.rod(h, c, .6, "net", n=6)
+    elif t < .80:  # on its way
+        g = (t - .62) / .18
+        net(s, h * (1 - g) + (h + V(25, 0, -1)) * g + V(3, 0, 2 + 6 * g * (1 - g)), turn(0, 62 - 30 * g), 8.4 + 1.6 * g, sag=2.5, spin=50 * g)
 
 
-ranks("s3-amazon-special", TALL, lambda rank: {**AMAZON, **ARMS, **STEEL3, **LEATHER, **dict(hair=(C(196, 74, 20), C(26, 28, 72, shine=.2), C(244, 186, 40))[rank - 1])}, dict(walk=acts.going(12, acts.one_hand((.8, -5.8, -8.2), (.97, 0, .10)), dict(load="javelin")), fight=acts.hurling(25)), _)
+ranks("s3-amazon-special", TALL, lambda rank: {**AMAZON, **ARMS, **STEEL3, **LEATHER, **dict(net=C(244, 220, 158), netdark=C(122, 84, 44, vary=.3), lead=C(96, 104, 116, shine=.3), hair=(C(196, 74, 20), C(26, 28, 72, shine=.2), C(244, 186, 40))[rank - 1])}, dict(walk=acts.going(12, acts.NET, dict(load="net")), fight=acts.netting(25)), _)

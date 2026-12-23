@@ -221,16 +221,18 @@ def burning(n=25):
     return shot(n, ((0, guard), (.16, sway(0)), (.28, kick), (.42, sway(1)), (.56, sway(-1)), (.70, sway(.6)), (.82, guard), (1, guard)), lambda t: dict(load="burn", t=t, flame=(t - .24) / .52))
 
 
-def hurling(n=25):
-    """Throws a javelin and takes the next one from the back."""
-    s = dict(handL=(6.8, 5.0, .4), elbowL=(-.4, 1, -.4))
-    aim = lambda b: stand(b, lean=-3, twist=-36, handR=(-1.0, -5.6, 5.6), elbowR=(-.2, -1, -.3), dir=(.82, .57, .16), **s, **FEET)
-    back = lambda b: stand(b, lean=-10, bend=-5, twist=-52, root=(-1.4, 0, -.8), handR=(-5.0, -6.4, 4.6), elbowR=(-.4, -1, -.3), dir=(.66, .74, .28), **s, **FEET)
-    out = lambda b: stand(b, lean=15, bend=6, twist=26, root=(2.0, 0, -.8), handR=(9.6, -1.8, 3.6), dir=(.9, -.4, -.05), **{**s, "handL": (2.4, 6.4, -4.0)}, **FEET)
-    low = lambda b: stand(b, lean=14, bend=10, twist=30, root=(1.6, 0, -.8), handR=(6.6, .6, -5.4), dir=(.9, -.4, -.05), **{**s, "handL": (2.4, 6.4, -4.0)}, **FEET)
-    reach = lambda b: stand(b, twist=-8, handR=(-3.0, -4.4, 6.0), elbowR=(.3, -1, .8), dir=(.1, .1, -1), handL=(3.6, 6.0, -4.0))
-    draw = lambda b: stand(b, twist=-20, handR=(-.6, -6.0, 7.6), elbowR=(0, -1, .1), dir=(.5, .4, -.4), **s)
-    return shot(n, ((0, aim), (.14, back), (.22, back), (.34, out), (.46, low), (.62, reach), (.72, reach), (.84, draw), (1, aim)), lambda t: dict(load="hurl", t=t, armed=t < .31 or t > .68))
+NET = one_hand((3.0, -3.8, .8), left=dict(handL=(3.6, 6.4, -3.4), elbowL=(-.5, 1, -.3)), elbowR=(.2, -1, -1))
+
+
+def netting(n=25):
+    """The net turns above the head, opens and flies; then the next one comes off the shoulder."""
+    s = dict(**FEET, handL=(2.6, 7.0, -2.6), elbowL=(-.5, 1, -.2))
+    turn_ = lambda b: stand(b, twist=-16, handR=(1.0, -4.6, 7.8), elbowR=(.1, -1, .1), whirl=1, **s)
+    wind = lambda b: stand(b, lean=-7, twist=-44, handR=(-3.4, -5.6, 5.4), elbowR=(-.1, -1, 0), whirl=1, **s)
+    throw = lambda b: stand(b, lean=14, bend=6, twist=32, root=(1.6, 0, -.6), handR=(9.8, -1.4, 3.0), elbowR=(0, -1, .1), whirl=1, **s)
+    down = lambda b: stand(b, lean=12, bend=8, twist=28, handR=(7.4, .4, -4.2), whirl=0, **s)
+    load = lambda b: stand(b, twist=-6, handR=(3.0, -3.8, .8), elbowR=(.2, -1, -1), whirl=0, **s)
+    return shot(n, ((0, load), (.10, load), (.24, turn_), (.48, turn_), (.57, wind), (.66, throw), (.80, down), (1, load)), lambda t: dict(load="cast", t=t))
 
 
 STANDARD = one_hand((4.6, -8.2, -4.0), (.06, -.08, 1), elbowR=(-.5, -1, -.4))
