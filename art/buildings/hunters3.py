@@ -17,7 +17,7 @@ STATE["frame"] = frame
 
 def egyptian():
     """A house of two steps: an antelope's skin beside the door, long horns above it, a bow at the corner."""
-    mats, trim, teeth = egypt()
+    mats, trim, teeth = egypt(.4, .12)
     paint_ = [material(f"teal{i}", c, (.6, .6, .6), detail=4, bump=.3) for i, c in enumerate(([(0, 60, 66), (14, 118, 122), (60, 170, 160)], [(130, 12, 4), (210, 40, 14), (240, 80, 30)]))]
     W, D, H, I = 46, 60, 40, 6
     skeleton(3, 3, W - 3, D - 3, (H - 1,), 4, M["beam"], I)
@@ -36,68 +36,45 @@ def egyptian():
     leaning((3, y0 - 2), trim, 21, 27, 4.4, y1 - y0 + 4)
     boards(((-20, y0 + 1, .6), (1, y0 + 1, .6), (1, y1 - 1, .6), (-20, y1 - 1, .6)), 5, M["brown"], 1, gap=.05)
     # the skin hangs on the wall from a pole
-    at = lambda a, b, c=0: Vector((-3.4 - c + (34 + b) * .14, 16.5 - a * 1.04, 34 + b * .8))
-    stick(at(-15, 1.6, 1), at(15, 1.6, 1), 1.6, M["red"], 1.4, .06, cut=M["cut"])
+    at = lambda a, b, c=0: Vector((-4.2 - c + (34 + b) * .14, 16.5 - a * .92, 30 + b * .7))
+    if not frame:
+        boards((at(-15.5, -37, -1), at(15.5, -37, -1), at(15.5, 2, -1), at(-15.5, 2, -1)), 1, mats[1], 1, gap=0)
+        for p, q in ((at(-16, -38), at(-16, 3)), (at(16, -38), at(16, 3)), (at(-17, 2.6), at(17, 2.6)), (at(-17, -37.6), at(17, -37.6))):
+            beam(p, q, 2.6, trim)
     skin(PAW, at, buck)
     horns((I - 6, (y0 + y1) / 2, H + 5), 1.5, M["bone"], shape=[(1, 0), (4, 1.4), (6, 5), (5.8, 10), (4.4, 15)])
-    bow((2, -11, 0), (.75, -.66, 0), (0, .24, 1), 32, M["beam"], 1.9)
+    spear((W - 2, -13, 0), (W - 6, 3, 52), M["plank"], 1.1)
+    spear((W - 7, -13, 0), (W - 9, 3, 47), M["plank"], 1.1)
 
 
 def asian():
     """A timbered house with a hanging roof; a deer's skin on a frame and antlers on the gable."""
-    wood = material("wood", [(66, 30, 8), (134, 72, 22), (194, 118, 48)], (.6, .6, .06), detail=5, bump=.6)
+    wood = material("wood", [(48, 12, 10), (108, 36, 26), (164, 68, 48)], (.6, .6, .06), detail=5, bump=.6)
     dark = material("darkwood", [(40, 8, 12), (92, 24, 26), (140, 50, 44)], (.6, .6, .06), detail=5, bump=.6)
-    shingle = straw_colors("shingle", [(24, 28, 12), (70, 80, 44), (122, 130, 80), (196, 200, 146)], (.5, .5, .5), .8, 3)
+    shingle = straw_colors("tile", [(16, 20, 28), (52, 62, 74), (98, 112, 120), (176, 190, 184)], (.5, .5, .5), .8, 3)
     lattice = material("lattice", [(84, 56, 6), (150, 106, 22), (200, 150, 50)], (.6, .6, .1), detail=4, bump=.4)
     white = material("white", [(170, 156, 126), (224, 212, 184), (248, 242, 224)], (.6, .6, .6), detail=5, bump=.3)
     wall = [material(f"wall{i}", c, (.6, .6, .6), detail=6, bump=.6) for i, c in enumerate((
         [(100, 98, 86), (164, 160, 142), (222, 218, 198)], [(80, 80, 72), (134, 134, 120), (188, 186, 168)]))]
-    W, D, H, R = 36, 48, 45, 23
+    W, D, H, R = 42, 44, 40, 23
     for n, w in enumerate(shaft(0, 0, W, D, 0, H)):
         if n == 0:
             timbered(w, 4, white, wood, lattice, (), (3,))
         elif n == 1:
-            blocks([w[0], w[1], Vector(w[1]) + Vector((0, 0, 12)), Vector(w[0]) + Vector((0, 0, 12))], wall, 5.6, 9, 1.8, even=.4, gap=.08)
-            timbered([Vector(w[0]) + Vector((0, 0, 12)), Vector(w[1]) + Vector((0, 0, 12)), w[2], w[3]], 3, white, wood, lattice, (1,))
+            timbered(w, 4, white, wood, lattice, (1, 2))
         else:
             back(w, dark, 0)
             boards(w, 9, dark, 1.3)
     posts(((-1, -1), (W + 1, -1), (-1, D + 1), (W + 1, D + 1)), 0, H - 2, 4.4, wood)
     skeleton(1, 1, W - 1, D - 1, (H - 1,), 3.4, wood)
     planks((16, -24, 0), M["plank"], 4)
-    # gables
-    for y, turn in ((0, 1), (D, -1)):
-        n = 8
-        for i in range(n):
-            top = R * (1 - abs((i + .5) / n - .5) * 2) * .82
-            c = [(W * i / n, y, H - 1), (W * (i + 1) / n, y, H - 1), (W * (i + 1) / n, y, H + top), (W * i / n, y, H + top)]
-            boards(c if turn > 0 else [c[1], c[0], c[3], c[2]], 1, dark, 1.2)
-    # the roof hangs through and turns up at its ends
-    o, f, top = 7, 7, H + R + 2
-    k = 1 + o / (W / 2)
-    bend = lambda s, t: -6.5 * 4 * t * (1 - t) * .8 + 7 * abs(2 * s - 1) ** 3
-    a, b = Vector((W / 2, -f, top)), Vector((W / 2, D + f, top))
-    for side in (-1, 1):
-        v = Vector((side * W / 2 * k, 0, -R * k * .92))
-        tiled(a, b - a, v, 3 if side < 0 else 8, 7, 13, shingle, 1.8, (290, 130), 1.6, bend, 0, .24, 3)
-        m = (b - a).cross(v).normalized()
-        m = -m if m.z < 0 else m
-        for s in (0, 1):
-            curve([a + (b - a) * s + v * t + m * (bend(s, t) + 1.6) + Vector((0, 0, 3 if t > 1 else 0)) for t in (0, .25, .5, .75, 1, 1.12)], 2.2, wood, 8)
-    q = [a + (b - a) * s + Vector((0, 0, bend(min(max(s, 0), 1), 0) + .8 + (3 if s < 0 or s > 1 else 0))) for s in (-.05, .0, .2, .5, .8, 1.0, 1.05)]
-    curve(q, 2.5, wood)
     gold = material("goldwood", [(150, 84, 6), (214, 138, 24), (250, 184, 60)], (.6, .6, .1), detail=4, bump=.4)
-    for s in (.36, .5, .64):
-        box(a + (b - a) * s + Vector((0, 0, bend(s, 0) + .4)), (6, 2.4, 4), gold, wear=.2)
-    for side in (-1, 1):
-        v = Vector((side * W / 2 * k, 0, -R * k * .92))
-        for i in range(13):
-            s = (i + .5) / 13
-            p = a + (b - a) * s + v + Vector((0, 0, bend(s, 1) - 2.6))
-            beam(p - v * .16, p + v * .01, 2.2, gold)
+    for x, y in ((-1, -1), (-1, D + 1), (W + 1, -1)):
+        box((x - 1.6, y - 1.6, 12), (3, 3, 3), gold, wear=.2)
+    horned((W / 2, D / 2, 0), W / 2 + 7, H + 1, H + 11, H + 28, 14, shingle, wood, gold, white, (3, 4), 4.6, 2.4, 5, 4)
     # a skin on the white wall, below a pole
     if not frame:
-        boards(((-2.6, D - 3, 5), (-2.6, 16, 5), (-2.6, 16, 38), (-2.6, D - 3, 38)), 1, white, .8, gap=0)
+        boards(((-2.6, D - 3, 5), (-2.6, 13, 5), (-2.6, 13, 38), (-2.6, D - 3, 38)), 1, white, .8, gap=0)
     at = lambda a, b, c=0: Vector((-4 - c, D * .64 - a * 1.0, 34 + b * .8))
     stick(at(-14, 1.4, .6), at(14, 1.4, .6), 1.4, wood)
     skin(PAW, at, buck)
@@ -109,7 +86,7 @@ def asian():
     cream = material("cream", [(150, 120, 84), (226, 200, 160)], (.6, .6, .6), bump=.4)
     for i, y in enumerate((D + 17, D + 25, D + 33)):
         bird((-8, y, 27), feather, cream, 1.05)
-    horns((W / 2, -8, H + 11), 1.6, M["bone"], (1, 0, 0), (0, -1, 0), [(1, 0), (4, 1.6), (6.4, 5), (6.6, 9), (5, 12)])
+    horns((W / 2, D / 2 - 19, H + 20), 1.6, M["bone"], (1, 0, 0), (0, -1, 0), [(1, 0), (4, 1.6), (6.4, 5), (6.6, 9), (5, 12)])
 
 
 

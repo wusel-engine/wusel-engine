@@ -371,9 +371,9 @@ def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=1
             beam((x0 + (x1 - x0) * m, y0, H + 2.4), (x0 + (x1 - x0) * m, y1, H + 2.4), 1.9, orange)
 
 
-def egypt():
+def egypt(bump=.6, spread=.22):
     """gold, pale, foot, orange; trim; the three colours of the band."""
-    gold = [material(f"gold{i}", c, (.4, .4, .4), detail=6, bump=.6, contrast=(.22, .78)) for i, c in enumerate((
+    gold = [material(f"gold{i}", c, (.4, .4, .4), detail=6, bump=bump, contrast=(spread, 1 - spread)) for i, c in enumerate((
         [(150, 78, 4), (214, 132, 16), (250, 186, 56)], [(128, 62, 4), (196, 112, 14), (238, 164, 44)]))]
     pale = material("pale", [(130, 104, 76), (198, 170, 134), (240, 222, 190)], (.5, .5, .5), detail=5, bump=.4)
     foot = material("foot", [(84, 60, 38), (140, 108, 74), (190, 156, 116)], (.45, .45, .45), detail=6, bump=.7)
