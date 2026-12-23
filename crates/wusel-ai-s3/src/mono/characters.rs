@@ -14,7 +14,7 @@ use wusel_s3::kinds::People;
 /// about where idle soldiers stand decides it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Habit {
-    /// Iron melt, smith and barrack come right after wood and stones.
+    /// Mines, iron melt, smith and barrack come right after wood and stones.
     EarlyArmy,
     /// Only towers close to an enemy are full, one soldier is enough for the others.
     FrontGarrison,
@@ -107,8 +107,9 @@ impl Character {
             order.insert(small, entry);
         }
         if self.has(Habit::EarlyArmy) {
-            const AFTER: usize = 4;
-            for (kind, to) in [IronMelt, Weaponsmith, Barrack].into_iter().zip(AFTER..) {
+            // in the original without fisher and mines, for there is more iron at the beginning
+            const AFTER: usize = 5;
+            for (kind, to) in [Fisher, CoalMine, IronMine, IronMelt, Weaponsmith, Barrack].into_iter().zip(AFTER..) {
                 if let Some(i) = order.iter().position(|o| o.0 == kind) {
                     let entry = order.remove(i);
                     order.insert(to, entry);
@@ -129,7 +130,8 @@ pub const STANDARD: Character = Character {
     habits: &[],
     campaigns: CAMPAIGNS,
     strikes: STRIKES,
-    sites: 4,
+    // two more than in the original, for here they are levelled first; the same for Legion
+    sites: 6,
     waves: (480, 180),
     early_gold: 0,
 };
@@ -180,7 +182,7 @@ pub const LEGION: Character = Character {
         Habit::Summoner,
     ],
     campaigns: Campaigns { fewest: 8, commit: 60, ..CAMPAIGNS },
-    sites: 5,
+    sites: 7,
     waves: (420, 240),
     early_gold: 10,
     ..STANDARD
@@ -299,7 +301,7 @@ mod tests {
     #[test]
     fn habits_change_the_order() {
         let at = |c: &Character, kind| c.build_order(People::Roman).iter().position(|o| o.0 == kind).unwrap();
-        assert_eq!([IronMelt, Weaponsmith, Barrack].map(|kind| at(&HOTHEAD, kind)), [4, 5, 6]);
+        assert_eq!([CoalMine, IronMelt, Weaponsmith, Barrack].map(|kind| at(&HOTHEAD, kind)), [6, 8, 9, 10]);
         assert!(at(&LEGION, GoldMine) + 8 < at(&STANDARD, GoldMine));
         assert!(at(&LEGION, GoldMine) < at(&LEGION, GoldMelt));
     }

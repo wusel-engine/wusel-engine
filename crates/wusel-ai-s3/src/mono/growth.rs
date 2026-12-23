@@ -24,6 +24,10 @@ const WAITED: u32 = 25;
 const NEARLY_NONE: u32 = 4;
 /// Another workshop helps only if those there are have been at work so often.
 const BUSY: u32 = 70;
+/// Those who are at work less often than this need no help.
+const IDLE: u32 = 50;
+/// Of what needs nobody else there may be one more at the same time for so many.
+const MORE_AT_ONCE: u32 = 3;
 /// Weapons that wait for a second barrack.
 const MANY_WEAPONS: u32 = 8;
 
@@ -104,32 +108,64 @@ impl Growth {
         self.sum(|part| part.busy.get(&kind)) * 100 / self.sum(|part| part.seen.get(&Some(kind))).max(1)
     }
 
-    /// What there should be one more of.
-    pub(super) fn wishes(&self, s: &Scene, list: &[(BuildingKind, u32)]) -> Vec<BuildingKind> {
+    /// The whole time has been seen.
+    fn is_ready(&self) -> bool {
+        self.parts.len() >= PARTS as usize
+    }
+
+    /// Those who need goods, food or something to dig for hardly ever had any, or no room for
+    /// what they made.
+    pub(super) fn is_idle(&self, kind: BuildingKind) -> bool {
+        // for these it is a part of their work to wait until something has grown
+        let waits = matches!(kind, Farm | Winegrower | RiceFarm | Beekeeping | Forester | Fisher | Barrack);
+        let is_seen = self.sum(|part| part.seen.get(&Some(kind))) > 0;
+        !waits && self.is_ready() && is_seen && self.busy(kind) < IDLE
+    }
+
+    /// Somebody has waited for it, and there is nearly none.
+    pub(super) fn is_short(&self, s: &Scene, good: Good) -> bool {
+        let consumers = self.parts.iter().flat_map(|part| part.waited.keys()).filter(|k| k.1 == good);
+        let mut consumers: Vec<Consumer> = consumers.map(|k| k.0).collect();
+        consumers.sort_unstable();
+        consumers.dedup();
+        self.is_ready() && s.census.offered(good) < NEARLY_NONE && consumers.iter().any(|&k| self.share(k, good) >= WAITED)
+    }
+
+    /// How often one of a kind waited for a good, in percent.
+    fn share(&self, consumer: Consumer, good: Good) -> u32 {
+        let times = self.sum(|part| part.waited.get(&(consumer, good)));
+        times * 100 / self.sum(|part| part.seen.get(&consumer)).max(1)
+    }
+
+    /// What there should be more of: first what others have been waiting for, then who has always
+    /// been at work.
+    pub(super) fn wishes(&self, s: &Scene, list: &[(BuildingKind, u32)]) -> (Vec<BuildingKind>, Vec<BuildingKind>) {
         let c = s.census;
-        let Some(first) = self.parts.front().filter(|_| self.parts.len() >= PARTS as usize) else { return Vec::new() };
+        let Some(first) = self.parts.front().filter(|_| self.is_ready()) else { return Default::default() };
         let mut waited: BTreeMap<Good, u32> = BTreeMap::new();
         let consumers = self.parts.iter().flat_map(|part| part.waited.keys().copied());
         let consumers: Vec<(Consumer, Good)> = consumers.collect::<std::collections::BTreeSet<_>>().into_iter().collect();
         for (consumer, good) in consumers {
-            let times = self.sum(|part| part.waited.get(&(consumer, good)));
-            let share = times * 100 / self.sum(|part| part.seen.get(&consumer)).max(1);
             let most = waited.entry(good).or_default();
-            *most = share.max(*most);
+            *most = self.share(consumer, good).max(*most);
         }
         let mut missing: Vec<(u32, Good)> = waited.into_iter().map(|(good, share)| (share, good)).collect();
         missing.retain(|&(share, good)| share >= WAITED && c.offered(good) < NEARLY_NONE);
         missing.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+        // never so many that nobody could have noticed the last ones yet
+        let is_enough = |kind: BuildingKind| {
+            let most = if needs_goods(s, kind) { 1 } else { 1 + c.finished[kind] / MORE_AT_ONCE };
+            c.all[kind] >= first.finished[kind] + most
+        };
         let mut kinds: Vec<BuildingKind> = missing.iter().filter_map(|&(_, good)| self.producer(s, good, list)).collect();
+        kinds.retain(|&kind| !is_enough(kind));
         // whoever works all the time gets company
-        kinds.extend([Weaponsmith, Temple].into_iter().filter(|&kind| c.all[kind] > 0 && self.busy(kind) >= BUSY));
+        let is_busy = |kind| c.all[kind] > 0 && self.busy(kind) >= BUSY;
         let weapons: u32 = [Good::Sword, Good::Spear, Good::Bow].map(|good| c.offered(good)).iter().sum();
-        if c.all[Barrack] > 0 && weapons >= MANY_WEAPONS && self.busy(Barrack) >= BUSY {
-            kinds.push(Barrack);
-        }
-        // one after the other, and never so soon that nobody has noticed the last one yet
-        kinds.retain(|&kind| c.all[kind] == c.finished[kind] && c.finished[kind] == first.finished[kind]);
-        kinds
+        let company = [Weaponsmith, Temple, Barrack].into_iter().filter(|&kind| {
+            is_busy(kind) && !is_enough(kind) && (kind != Barrack || weapons >= MANY_WEAPONS)
+        });
+        (kinds, company.collect())
     }
 
     /// Who shall make more of a good; `None`: more of them would not help.
@@ -141,7 +177,13 @@ impl Growth {
         let owned = BuildingKind::ALL.iter().copied().filter(|&kind| c.all[kind] > 0 && makes(kind));
         let most = owned.max_by_key(|&kind| (c.all[kind], std::cmp::Reverse(kind)));
         let kind = most.or_else(|| list.iter().map(|o| o.0).find(|&kind| makes(kind))).or_else(|| maker(people, good))?;
-        let has_input = data::building(people, kind).is_some_and(|d| !d.wants.is_empty());
-        (!has_input || c.all[kind] == 0 || self.busy(kind) >= BUSY).then_some(kind)
+        if kind == Lumberjack && c.all[kind] > 0 && self.busy(kind) < IDLE {
+            return Some(Forester);
+        }
+        (!needs_goods(s, kind) || c.all[kind] == 0 || self.busy(kind) >= BUSY).then_some(kind)
     }
+}
+
+fn needs_goods(s: &Scene, kind: BuildingKind) -> bool {
+    data::building(s.v.people(), kind).is_some_and(|d| !d.wants.is_empty())
 }

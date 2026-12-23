@@ -46,6 +46,16 @@ const MANY_TREES: u32 = 30;
 const FEW_TREES: usize = 15;
 /// How far from its lumberjack a forester may be.
 const NEXT_DOOR: i32 = 16;
+/// Sites of each food at the same time while miners are hungry, and tiles with fish for each
+/// fisher.
+const FISHERS_AT_ONCE: u32 = 3;
+const FARMS_AT_ONCE: u32 = 2;
+const FISH: u32 = 40;
+/// With so many farms there is enough corn for beer.
+const MANY_FARMS: u32 = 4;
+/// Those who make building material: so many, and one more for so many buildings.
+const PRODUCERS: u32 = 3;
+const BUILDINGS_PER_PRODUCER: u32 = 8;
 /// What found no place is tried again after this time.
 const NO_PLACE: u32 = 15_000;
 /// Whoever finds nothing to do for so long is torn down.
@@ -131,11 +141,11 @@ impl Mind {
         wishes.extend(self.food(s));
         let list = self.character.build_order(s.v.people());
         let length = list.len() * self.level().list / 100;
-        wishes.extend(list.iter().take(length).filter(|(kind, count)| c.all[*kind] < *count).map(|o| o.0));
-        if self.level().window > 0 {
-            let coming = |kind: BuildingKind| list.iter().any(|&(k, count)| k == kind && c.all[kind] < count);
-            wishes.extend(self.growth.wishes(s, &list).into_iter().filter(|&kind| !coming(kind)));
-        }
+        let (missing, busy) = self.growth.wishes(s, &list);
+        wishes.extend(missing);
+        let next = list.iter().take(length).filter(|(kind, count)| c.all[*kind] < *count).map(|o| o.0);
+        wishes.extend(next.filter(|&kind| !self.is_too_early(s, kind)));
+        wishes.extend(busy);
         let mut result: VecDeque<BuildingKind> = VecDeque::new();
         for kind in wishes {
             if !result.contains(&kind) && self.is_possible(s, kind) {
@@ -228,18 +238,56 @@ impl Mind {
         c.all[Stock] == c.finished[Stock] && riches >= WAITING_GOODS + c.all[Stock] * ROOM_OF_STOCK
     }
 
-    /// The miners have nothing to eat, and nobody is about to change that.
+    /// The miners have nothing to eat, and too few are about to change that.
     fn food(&self, s: &Scene) -> Vec<BuildingKind> {
         let c = s.census;
-        if !is_hungry(s) || [Fisher, Farm, Waterworks, Mill, Baker].iter().any(|&kind| is_coming(c, kind)) {
+        if !is_hungry(s) {
             return Vec::new();
         }
+        let coming = |kind| c.of(kind).filter(|b| !b.is_finished() || waits_for_worker(b)).count() as u32;
         let mut kinds = Vec::new();
+        // whoever fishes needs nobody else
+        let has_fish = c.all[Fisher] <= c.all[Farm] || c.all[Fisher] * FISH < s.home.fish.len() as u32;
+        kinds.extend((coming(Fisher) < FISHERS_AT_ONCE && has_fish).then_some(Fisher));
         let half = c.all[Farm].div_ceil(2);
-        kinds.extend([Waterworks, Mill, Baker].into_iter().filter(|&kind| c.all[kind] < half));
-        kinds.extend((c.all[Fisher] <= c.all[Farm]).then_some(Fisher));
-        kinds.push(Farm);
+        let bread = [Waterworks, Mill, Baker].into_iter();
+        kinds.extend(bread.filter(|&kind| c.all[kind] < half && coming(kind) == 0 && !self.growth.is_idle(kind)));
+        kinds.extend((coming(Farm) < FARMS_AT_ONCE).then_some(Farm));
         kinds
+    }
+
+    /// The list wants it, but it would only take from others what they need more, or stand still
+    /// like those there are.
+    fn is_too_early(&self, s: &Scene, kind: BuildingKind) -> bool {
+        let lacks_corn = || self.growth.is_short(s, Good::Crop);
+        match kind {
+            PigFarm => lacks_corn(),
+            Brewery => s.census.all[Farm] < MANY_FARMS && (lacks_corn() || is_hungry(s)),
+            GoldMine | GemsMine => is_hungry(s),
+            _ => self.growth.is_idle(kind),
+        }
+    }
+
+    /// Who makes more of the planks or stones that the next building waits for, unless somebody
+    /// is about to.
+    fn more_material(&mut self, s: &Scene, next: BuildingKind) -> Option<BuildingKind> {
+        let (c, r) = (s.census, s.v.reader());
+        let (cost, spare, keep) = (cost(s, next), spare(s), self.put_aside(s, next));
+        let lacks = |i: usize| cost[i] > 0 && spare[i] < cost[i].min(TO_BEGIN) + keep[i];
+        let without_trees = c.of(Lumberjack).filter(|b| matches!(r.why_idle(b.id), Some(Idle::NothingFound)));
+        let has_trees = 3 * without_trees.count() as u32 <= c.finished[Lumberjack];
+        let wood = match () {
+            _ if c.offered(Good::Trunk) > 3 => Sawmill,
+            _ if has_trees => Lumberjack,
+            _ => Forester,
+        };
+        let has_stones = s.home.stones.len() >= FEW_STONES;
+        let kinds = [(lacks(1) && has_stones).then_some(Stonecutter), lacks(0).then_some(wood)];
+        let most = PRODUCERS + c.all.sum() / BUILDINGS_PER_PRODUCER;
+        kinds.into_iter().flatten().find(|&kind| {
+            let is_new = !is_coming(c, kind) && c.all[kind] < most;
+            is_new && self.is_possible(s, kind) && self.can_afford(s, kind)
+        })
     }
 
     /// What must be left when a building is begun: enough for a stonecutter, for without any stones
@@ -265,7 +313,7 @@ impl Mind {
     }
 
     /// Looks for a place for the next wish, and builds it. It saves for what it cannot pay yet;
-    /// only whoever is needed for the material itself may come before.
+    /// only those who make the material may come before.
     pub(super) fn build(&mut self, s: &Scene, commands: &mut Vec<Command>) {
         let Some(mut kind) = self.wishes.pop_front() else { return };
         if !self.can_afford(s, kind) {
@@ -273,7 +321,7 @@ impl Mind {
             let is_missing = |k: &BuildingKind| *k != kind && s.census.all[*k] == 0;
             let missing: Vec<BuildingKind> = BASIC.into_iter().filter(is_missing).collect();
             let first = missing.into_iter().find(|&k| self.is_possible(s, k) && self.can_afford(s, k));
-            let Some(first) = first else { return };
+            let Some(first) = first.or_else(|| self.more_material(s, kind)) else { return };
             kind = first;
         }
         match self.place(s, kind) {
