@@ -276,7 +276,7 @@ impl Choosing {
             is_alone: alone.is_some(),
             alone,
             before,
-            stage: Stage::new(made)?,
+            stage: Stage::new(made, format)?,
             layout: Layout::new(spots.game, spots.width, spots.height),
             spots,
             seats: Vec::new(),
@@ -812,7 +812,7 @@ impl Choosing {
             // (whoever cannot choose begins where the map says)
             let at = if setup.chooses_start(n) { setup.place(n)?.at? } else { (*self.spots.own.get(usize::from(n) - 1)?)? };
             let ready = setup.at(n).next().is_some() && setup.at(n).all(|p| p.ready);
-            Some(Mark { at, color: color(setup, n), number: n, name: name(setup, n), own: Some(n) == me, ready })
+            Some(Mark { at, color: color(setup, n), number: n, name: page::short(&name(setup, n)), own: Some(n) == me, ready })
         };
         setup.players().into_iter().filter_map(one).collect()
     }
@@ -837,7 +837,7 @@ impl Choosing {
             self.small = Some(t);
         }
         let eyes: Vec<Eye> = self.seats.iter().map(|s| s.eye).collect();
-        self.stage.render(gpu, target, size, &eyes, std::mem::take(&mut self.dt));
+        self.stage.render(gpu, target, size, &eyes, std::mem::take(&mut self.dt), self.seats[0].ui.fonts());
 
         let mut all = List::default();
         let (clock, spots, ground) = (self.clock, &self.spots, &self.stage.ground);
