@@ -21,6 +21,10 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `mines3.py`, `hunters3.py` | Stone mines for the Romans, Egyptians, Asians and Amazons, hunters' huts for the last three, built with `kit3.py` |
 | `kit.py`, `charcoal.py` | Charcoal burners for the Romans, Mayans and Trojans of The Settlers IV and the Egyptians, Asians and Amazons of The Settlers III, and the parts they are made of: single stones, sods, tiles, logs, coals, bent poles |
 | `finish4.py`, `looks.py` | Make their renderings small; `looks.py` has the light and contrast of each tribe |
+| `parts3.py`, `garden3.py` | More parts: turned shapes, round walls of bricks, vaults, metal; leaves, flowers, columns, figures, a scaffold for what is half built |
+| `works3.py` | For The Settlers III: makers of ammunition (Romans, Egyptians, Amazons), vine grower (Romans), barley farm (Egyptians), sulfur mines (Romans, Egyptians) |
+| `fields3.py` | The plants of the two growers: vines and barley, six stages each |
+| `ornaments3.py` | Twelve ornaments for each of the four peoples of The Settlers III |
 | `pack.py` | Puts finished pictures into the crate and writes its table |
 
 Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of The Settlers III and IV and the large pictures:
@@ -38,10 +42,28 @@ Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of Th
     blender -b --python hunters3.py -- OUT asian house 4 40       # writes hunter3-asian-house
     blender -b --python charcoal.py -- OUT mayan4 house 4 14      # and roman4, trojan4, egypt3, asian3, amazon3; house and frame
     python3 finish4.py OUT mayan4-house 4
+    blender -b --python works3.py -- OUT ammo_roman house 4 40     # and the names in UNIT; house and frame
+    blender -b --python ornaments3.py -- OUT roman house 4 30 1,5  # writes ornament-roman1-house; without numbers all twelve
+    blender -b --python fields3.py -- OUT vine 4 30                # and barley; writes field-vine-ripe and so on
     python3 pack.py OUT
     blender -b --python large.py -- OUT burner 4 40
 
 `TURN=180` in the environment shows a building of `mines3.py` or `hunters3.py` from behind, `THREADS=2` renders with two threads.
+`finish.py` takes sharpness, gain, gamma, colour and hue as its last numbers. The hue pulls sunlit and shaded stone of the Egyptians
+together. What the buildings of `works3.py` were made with, houses and frames alike:
+
+| Building | Numbers |
+|---|---|
+| ammo_roman | .8 |
+| ammo_egypt | .5 1.0 1.12 1.12 33 |
+| ammo_amazon | 1.0 1.0 1.05 .95 |
+| vine_roman | .55 1.05 1.14 1.06 |
+| barley_egypt | .4 .95 1.2 1.12 33 |
+| sulfur_roman | .75 .92 1.1 |
+| sulfur_egypt | .5 1.04 1.12 1.12 33 |
+| ornaments | .8, for the Egyptians .8 1 1.12 1.12 33 |
+| plants of the fields | .7 |
+
 `pack.py OUT NAME...` packs only these buildings. For The Settlers IV it also works out the ground plan, in cells of the map,
 from what the model covers. The crate keeps the numbers of each building in a file beside its pictures, and
 the table is written from these files: `pack.py -` writes it again, for example after a merge.

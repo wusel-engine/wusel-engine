@@ -783,6 +783,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn every_drawing_is_found_by_its_number() {
+        for art in drawings::all() {
+            for (n, picture) in art.pictures.iter().enumerate() {
+                let image = own_image(own_id(art, n).0 & !OWN);
+                let image = image.unwrap_or_else(|| panic!("{:?} {:?} {n}", art.kind, art.manner));
+                assert_eq!((image.origin, image.rgba.len()), (picture.origin, picture.get().rgba.len()));
+            }
+        }
+    }
+
+    #[test]
     fn places_of_all_buildings() {
         let places = read_places(PLACES).unwrap();
         assert!(places.len() > 140, "{}", places.len());
