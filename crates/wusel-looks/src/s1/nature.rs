@@ -76,7 +76,13 @@ impl S1Look {
                 }
             }),
             NatureInfo::Skeleton { kind } => show(object::SKELETON + (kind & 1)),
-            NatureInfo::Animal { .. } => None,
+            // The addons' vines and piles are drawn as in Settlers II.
+            NatureInfo::Animal { .. }
+            | NatureInfo::Vine { .. }
+            | NatureInfo::VineWithering { .. }
+            | NatureInfo::CutVine { .. }
+            | NatureInfo::Pile(_)
+            | NatureInfo::Ashes => None,
         }
     }
 }

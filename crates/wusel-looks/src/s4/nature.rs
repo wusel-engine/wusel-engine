@@ -59,6 +59,12 @@ impl S4Look {
                 put(out, &bones, Picture::new(set::OBJECTS, f.first), [0.0; 2]);
                 Some(())
             }
+            // The addons' vines and piles are drawn as in Settlers II.
+            NatureInfo::Vine { .. }
+            | NatureInfo::VineWithering { .. }
+            | NatureInfo::CutVine { .. }
+            | NatureInfo::Pile(_)
+            | NatureInfo::Ashes => None,
         }
     }
 

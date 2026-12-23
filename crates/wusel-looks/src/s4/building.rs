@@ -64,7 +64,10 @@ pub struct Model {
 impl Model {
     pub fn new(files: &Files, tribe: Tribe, kind: Building) -> Option<Self> {
         let Some(name) = building_s4(kind, tribe).thing() else {
-            // Romans build for the Dark Tribe.
+            // Romans build for the Dark Tribe; what they do not have either, nobody has.
+            if tribe != Tribe::Dark {
+                return None;
+            }
             let mut borrowed = Self::new(files, Tribe::Roman, kind)?;
             borrowed.tint = Some(DARK);
             return Some(borrowed);

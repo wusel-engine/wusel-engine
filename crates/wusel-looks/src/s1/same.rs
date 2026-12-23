@@ -40,7 +40,14 @@ pub fn building(b: Building) -> Option<first::Building> {
         | Building::Brewery
         | Building::Well
         | Building::DonkeyBreeding
-        | Building::Harbor => return None,
+        | Building::Harbor
+        | Building::Skinner
+        | Building::Vineyard
+        | Building::Winery
+        | Building::Temple
+        | Building::Tannery
+        | Building::LeatherWorks
+        | Building::Charburner => return None,
     })
 }
 
@@ -80,7 +87,12 @@ pub fn good(g: Good) -> Option<first::Good> {
         | Good::WaterEmpty
         | Good::Water
         | Good::RollingPin
-        | Good::Bow => return None,
+        | Good::Bow
+        | Good::Grapes
+        | Good::Wine
+        | Good::Skins
+        | Good::Leather
+        | Good::Armor => return None,
     })
 }
 
@@ -92,7 +104,7 @@ pub struct Outfit {
 }
 
 pub fn outfit(job: Job) -> Option<Outfit> {
-    let (walks, works) = match job {
+    let (walks, works) = match job.like() {
         Job::Helper => (look::CARRIER, look::CARRIER),
         Job::Woodcutter => (look::LUMBERJACK, look::LUMBERJACK_WORKS),
         Job::Fisher => (look::FISHER, look::FISHER_WORKS),
@@ -120,7 +132,7 @@ pub fn outfit(job: Job) -> Option<Outfit> {
             let knight = look::KNIGHT[rank(job)?];
             (knight, knight)
         }
-        Job::Hunter | Job::Brewer | Job::DonkeyBreeder | Job::Scout => return None,
+        _ => return None,
     };
     Some(Outfit { walks, works })
 }
