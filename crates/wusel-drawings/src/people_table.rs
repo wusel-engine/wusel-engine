@@ -81,7 +81,7 @@ static S3_ROMAN_SABOTEUR: [Act; 2] = [
 #[rustfmt::skip]
 static S3_ROMAN_LEADER: [Act; 2] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-roman/leader-walk.png"), [6, 12], [16, 35]),
-    Act::new(Move::Fight, include_bytes!("../people/s3-roman/leader-fight.png"), [6, 13], [24, 38]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-roman/leader-fight.png"), [6, 13], [28, 39]),
 ];
 
 #[rustfmt::skip]
@@ -199,7 +199,7 @@ static S3_EGYPTIAN_SABOTEUR: [Act; 2] = [
 #[rustfmt::skip]
 static S3_EGYPTIAN_LEADER: [Act; 2] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-egyptian/leader-walk.png"), [6, 12], [15, 34]),
-    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/leader-fight.png"), [6, 13], [24, 37]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-egyptian/leader-fight.png"), [6, 13], [27, 39]),
 ];
 
 #[rustfmt::skip]
@@ -289,7 +289,7 @@ static S3_ASIAN_SABOTEUR: [Act; 2] = [
 #[rustfmt::skip]
 static S3_ASIAN_LEADER: [Act; 2] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-asian/leader-walk.png"), [6, 12], [19, 38]),
-    Act::new(Move::Fight, include_bytes!("../people/s3-asian/leader-fight.png"), [6, 13], [28, 40]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-asian/leader-fight.png"), [6, 13], [31, 42]),
 ];
 
 #[rustfmt::skip]
@@ -393,7 +393,7 @@ static S3_AMAZON_SABOTEUR: [Act; 2] = [
 #[rustfmt::skip]
 static S3_AMAZON_LEADER: [Act; 2] = [
     Act::new(Move::Walk, include_bytes!("../people/s3-amazon/leader-walk.png"), [6, 12], [16, 39]),
-    Act::new(Move::Fight, include_bytes!("../people/s3-amazon/leader-fight.png"), [6, 13], [25, 45]),
+    Act::new(Move::Fight, include_bytes!("../people/s3-amazon/leader-fight.png"), [6, 13], [29, 46]),
 ];
 
 #[rustfmt::skip]
