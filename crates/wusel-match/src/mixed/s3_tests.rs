@@ -153,7 +153,11 @@ fn until_taken(m: &mut Match, pair: TowerPair, player: u8) {
         run(m, 1);
         let owner = m.mixed().unwrap().s3_pairs().iter().find(|p| p.s4 == pair.s4).map(|p| p.owner);
         if owner == Some(player) {
-            return run(m, 100);
+            // (at once in both, though nobody is inside yet)
+            assert_eq!(m.mixed().unwrap().check(), Vec::<String>::new(), "taken in tick {}", m.tick());
+            run(m, 100);
+            let still = m.mixed().unwrap().s3_pairs().iter().any(|p| (p.s4, p.uid, p.owner) == (pair.s4, pair.uid, player));
+            return assert!(still, "another tower stands there now");
         }
     }
     panic!("nobody has taken the tower: {:?}", m.mixed().unwrap().s3_pairs());
