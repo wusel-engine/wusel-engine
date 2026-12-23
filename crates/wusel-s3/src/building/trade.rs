@@ -139,8 +139,8 @@ pub const DONKEY_LOAD: (usize, u8) = (2, 1);
 /// The same for trade ships, which differ between the peoples.
 pub fn ship_load(people: People) -> (usize, u8) {
     let stacks = match people {
-        People::Roman | People::Amazon => 3,
-        People::Egyptian => 4,
+        People::Roman | People::Amazon | People::Mayan | People::RomanFour => 3,
+        People::Egyptian | People::Viking | People::Trojan => 4,
         People::Asian => 2,
     };
     (stacks, STACK_SIZE)

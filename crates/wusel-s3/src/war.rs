@@ -16,13 +16,14 @@
 use crate::arena::{BuildingId, Key, MovableId, Slots};
 use crate::building::tower;
 use crate::geo::{Dir, Pos, rings};
-use crate::kinds::{Arm, Good, HEALTH_UNIT, MovableKind, People};
+use crate::kinds::{Good, HEALTH_UNIT, MovableKind, People};
 use crate::magic::{Influence, Spell};
 use crate::movable::route::Route;
 use crate::movable::{Movable, cargo, soldier, units};
+use crate::numbers::Person;
 use crate::objects::Effect;
 use crate::read::Reader;
-use crate::siege::Shot;
+use crate::siege::{DUST_TIME, Shot};
 use crate::state::World;
 use crate::timer::Task;
 use serde::{Deserialize, Serialize};
@@ -59,6 +60,9 @@ pub struct Arrow {
     pub since: u32,
     pub lands: u32,
     strength: i32,
+    /// Who shot, if it is no arrow but the dart of a blowgun or the stone of a
+    /// backpack catapult.
+    pub by: Option<MovableKind>,
 }
 
 impl Arrow {
@@ -120,7 +124,7 @@ fn log2_of_hundredths(n: u32) -> i32 {
 impl<'a> Reader<'a> {
     /// Whether this is somebody soldiers attack.
     pub fn is_target(self, m: &Movable) -> bool {
-        m.visible && m.is_attackable()
+        m.visible && m.is_attackable() && !m.influences.has(Influence::Invisible, self.s.now)
     }
 
     /// How strong the soldiers of a player are, in thousandths: the more gold
@@ -160,6 +164,9 @@ impl<'a> Reader<'a> {
         if m.influences.has(Influence::Motivated, now) {
             strength = strength * percent(Spell::MotivateSwordsman) / 100;
         }
+        if !m.kind.shoots() && m.influences.has(Influence::Bloodlust, now) {
+            strength = strength * percent(Spell::Bloodlust) / 100;
+        }
         strength.min(i32::MAX as i64) as i32
     }
 }
@@ -174,15 +181,19 @@ impl World<'_> {
     /// Somebody made a step or `appears`: enemies who can see each other
     /// become alert.
     pub(crate) fn seen(&mut self, id: MovableId, appears: bool) {
-        let Some(m) = self.s.movables.get(id).filter(|m| self.is_target(m)) else { return };
+        let Some(m) = self.s.movables.get(id).filter(|m| m.visible && m.is_attackable()) else { return };
         let (at, player, kind) = (m.pos, m.player, m.kind);
+        // whoever is invisible sees, but is not seen
+        let is_seen = self.is_target(m);
         // whoever walks comes into view at the edge
         let ring = |sight: i32| if appears { (1, sight) } else { (sight - 1, sight - 1) };
         let (min, max) = ring(self.s.numbers.soldier_sight);
         let mut found = false;
         for p in rings(at, min, max) {
             let Some(enemy) = self.enemy_at(p, player).map(|m| m.id) else { continue };
-            soldier::alert(self, enemy);
+            if is_seen {
+                soldier::alert(self, enemy);
+            }
             if !std::mem::replace(&mut found, true) {
                 soldier::alert(self, id);
             }
@@ -192,10 +203,11 @@ impl World<'_> {
         let is_enemy_tower = |&(door, tower): &(Pos, BuildingId)| {
             in_view(door) && self.s.buildings.get(tower).is_some_and(|b| !self.same_team(b.player, player))
         };
-        if kind.arm() != Some(Arm::Bowman) && self.s.war.towers.iter().any(is_enemy_tower) {
+        if !kind.shoots() && self.s.war.towers.iter().any(is_enemy_tower) {
             soldier::alert(self, id);
         }
-        for i in 0..self.s.war.lookouts.len() {
+        let lookouts = if is_seen { self.s.war.lookouts.len() } else { 0 };
+        for i in 0..lookouts {
             let (place, bowman) = self.s.war.lookouts[i];
             if in_view(place) && self.s.movables.get(bowman).is_some_and(|b| !self.same_team(b.player, player)) {
                 soldier::alert(self, bowman);
@@ -278,7 +290,7 @@ impl World<'_> {
 
     /// Shoots an arrow at a place. Whoever stands there when it arrives is
     /// hit, whether friend or enemy.
-    pub(crate) fn shoot(&mut self, to: Pos, hit: Hit) {
+    pub(crate) fn shoot(&mut self, to: Pos, hit: Hit, shooter: MovableKind) {
         // the root of the square of the time for a tile times the square of the
         // distance
         let tile = self.s.numbers.arrow_time as i64;
@@ -291,6 +303,7 @@ impl World<'_> {
             since: now,
             lands: now + time,
             strength: hit.strength,
+            by: Some(shooter).filter(|k| k.is_special_fighter()),
         };
         let key = self.s.war.arrows.add(arrow);
         self.s.timer.add(Task::Arrow(key), time);
@@ -298,12 +311,46 @@ impl World<'_> {
 
     pub(crate) fn arrow_lands(&mut self, key: Key) {
         let Some(arrow) = self.s.war.arrows.remove(key) else { return };
-        let Arrow { player, from, to, strength, .. } = arrow;
+        let Arrow { player, from, to, strength, by, .. } = arrow;
+        if let Some(shooter) = by {
+            return self.special_shot_lands(shooter, to, Hit { strength, player, from, by: None });
+        }
         if let Some(id) = self.movable_at(to).filter(|m| self.is_target(m)).map(|m| m.id) {
             self.hit_movable(id, Hit { strength, player, from, by: None });
         } else {
             let rest = ARROW_REST + self.s.rng.below(ARROW_REST);
             self.put_effect(to, Effect::Arrow(Dir::towards(from, to)), player, rest);
+        }
+    }
+
+    /// A dart hits one enemy, who may be unable to move for a while; a stone hurts
+    /// those around it, too.
+    fn special_shot_lands(&mut self, shooter: MovableKind, to: Pos, hit: Hit) {
+        let &Person { stun, stun_time, splash, .. } = self.s.numbers.person(shooter);
+        for p in rings(to, 0, i32::from(splash > 0)) {
+            let Some(id) = self.enemy_at(p, hit.player).map(|m| m.id) else { continue };
+            let strength = if p == to { hit.strength } else { hit.strength / 100 * splash };
+            self.hit_movable(id, Hit { strength, ..hit });
+            let now = self.s.now;
+            if p == to
+                && stun > 0
+                && self.s.rng.chance(stun, 100)
+                && let Some(m) = self.s.movables.get_mut(id)
+                && m.influences.left(Influence::Frozen, now) < stun_time
+            {
+                m.influences.begin(Influence::Frozen, now, stun_time);
+            }
+        }
+        if splash > 0 {
+            self.put_effect(to, Effect::Dust, hit.player, DUST_TIME);
+        }
+    }
+
+    /// Gives somebody back some health, but not more than there was.
+    pub(crate) fn treat(&mut self, id: MovableId, points: i32) {
+        let Some(most) = self.s.movables.get(id).map(|m| self.s.numbers.person(m.kind).health) else { return };
+        if let Some(m) = self.s.movables.get_mut(id) {
+            m.health = (m.health + points * HEALTH_UNIT).min(most.max(m.health));
         }
     }
 

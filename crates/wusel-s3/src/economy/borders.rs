@@ -339,13 +339,13 @@ impl World<'_> {
         let player = old.player;
         for good in Good::droppable() {
             for priority in 0..2 {
-                old.offers[good.index()][priority].retain(|&key| {
+                old.offers[good.slot()][priority].retain(|&key| {
                     let Some(at) = self.s.economy.offers.get(key).map(|o| o.at) else { return false };
                     let to = self.partition_at(at);
                     if to != home {
                         self.s.economy.offers[key].home = to;
                         if let Some(to) = self.s.economy.partitions.get_mut(to) {
-                            to.offers[good.index()][priority].push(key);
+                            to.offers[good.slot()][priority].push(key);
                         }
                     }
                     to == home
@@ -354,7 +354,7 @@ impl World<'_> {
         }
         for good in Good::droppable() {
             let goes = |k: Key| self.s.economy.requests.get(k).is_none_or(|r| self.partition_at(r.at) != home);
-            for key in old.requests[good.index()].take(goes) {
+            for key in old.requests[good.slot()].take(goes) {
                 let Some(r) = self.s.economy.requests.get(key).copied() else { continue };
                 let to = self.partition_at(r.at);
                 let same = self.partition(to).is_some_and(|p| p.player == player);

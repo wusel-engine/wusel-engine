@@ -63,6 +63,7 @@ fn people(w: &mut World<'_>, player: u8, kinds: impl Iterator<Item = MovableKind
     for kind in kinds {
         let free = |p: &Pos| w.g.inside(*p) && w.g.passage(*p) == Passage::Land && !w.g.is_blocked(*p) && w.g.standing(*p) == Standing::Nobody;
         let Some(p) = rings(at, 0, FAR).find(free) else { return };
+        let kind = w.s.players[usize::from(player)].people.own(kind);
         w.add_movable(kind, player, p);
     }
 }

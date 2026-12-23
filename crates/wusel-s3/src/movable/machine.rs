@@ -50,10 +50,11 @@ pub struct Machine {
 }
 
 impl Movable {
-    /// The shots a machine of war has left; `None` for everybody else.
+    /// The shots a machine of war has left; `None` for everybody else, and for
+    /// those that take mana.
     pub fn ammo(&self) -> Option<u8> {
         match &self.job {
-            Job::Unit(u) if self.kind.is_machine() => Some(u.machine.ammo),
+            Job::Unit(u) if self.kind.is_machine() && !self.kind.takes_mana() => Some(u.machine.ammo),
             _ => None,
         }
     }
@@ -89,6 +90,32 @@ pub(super) fn tree() -> Node {
 
 // --- shooting ---
 
+/// What a blow takes of the player's mana, if it does.
+fn mana(w: &World, id: MovableId) -> Option<u32> {
+    let kind = me(w, id).kind;
+    w.s.numbers.machine_kind(kind).filter(|_| kind.takes_mana()).map(|n| n.mana)
+}
+
+/// Ammunition, or the mana for a blow.
+fn can_shoot(w: &World, id: MovableId) -> bool {
+    match mana(w, id) {
+        Some(mana) => w.s.players.get(me(w, id).player as usize).is_some_and(|p| p.mana.amount >= mana),
+        None => machine(w, id).ammo > 0,
+    }
+}
+
+fn use_shot(w: &mut World, id: MovableId) {
+    let player = me(w, id).player as usize;
+    if let Some(mana) = mana(w, id) {
+        if let Some(p) = w.s.players.get_mut(player) {
+            p.mana.amount = p.mana.amount.saturating_sub(mana);
+        }
+    } else {
+        let machine = machine_mut(w, id);
+        machine.ammo = machine.ammo.saturating_sub(1);
+    }
+}
+
 fn shoot() -> Guard {
     guard(
         has_target,
@@ -96,7 +123,7 @@ fn shoot() -> Guard {
             look_to(|w, id| target_place(w, id).map(|p| Dir::towards(me(w, id).pos, p))),
             play_and(Action::Action1, |w, id| w.s.numbers.person(me(w, id).kind).attack_time, release, |w, id| {
                 if let Some(at) = target_place(w, id) {
-                    machine_mut(w, id).ammo -= 1;
+                    use_shot(w, id);
                     w.launch(id, at);
                 }
             }),
@@ -108,9 +135,9 @@ fn shoot() -> Guard {
 /// rest is spent on loading the next one. This is how the pictures show it.
 fn release(kind: MovableKind) -> u32 {
     match kind {
-        MovableKind::Catapult => 6,
-        MovableKind::Ballista => 10,
-        MovableKind::Cannon => 40,
+        MovableKind::Catapult | MovableKind::StoneThrower => 6,
+        MovableKind::Ballista | MovableKind::ArrowThrower => 10,
+        MovableKind::Cannon | MovableKind::PowderThrower => 40,
         _ => 25,
     }
 }
@@ -118,7 +145,7 @@ fn release(kind: MovableKind) -> u32 {
 /// Where the target is, if it is still there, an enemy's and in reach.
 fn target_place(w: &World, id: MovableId) -> Option<Pos> {
     let m = me(w, id);
-    let place = match machine(w, id).aim.filter(|_| machine(w, id).ammo > 0)? {
+    let place = match machine(w, id).aim.filter(|_| can_shoot(w, id))? {
         Aim::Building(b) => w.s.buildings.get(b).filter(|b| !w.same_team(b.player, m.player)).map(|b| b.pos),
         Aim::Person(p) => w.place_of(Target::Movable(p), m.player),
     }?;
@@ -133,7 +160,8 @@ fn is_in_reach(w: &World, m: &Movable, p: Pos) -> bool {
 fn has_target(w: &mut World, id: MovableId) -> bool {
     let unit = state(w, id);
     let is_on_the_way = unit.goes_to.is_some() || unit.machine.collects.is_some();
-    if unit.machine.ammo == 0 || (is_on_the_way && (unit.mode != Mode::Attack || unit.machine.collects.is_some())) {
+    let must_go = is_on_the_way && (unit.mode != Mode::Attack || unit.machine.collects.is_some());
+    if must_go || !can_shoot(w, id) {
         return false;
     }
     if target_place(w, id).is_some() {
@@ -209,7 +237,7 @@ pub(crate) fn machines_at(w: &World<'_>, player: u8, door: Pos) -> Vec<MovableId
 /// The player sends a machine for ammunition: to the nearest hall, if possible
 /// one that has some. False if there is none it can go to.
 pub(crate) fn send_for_ammo(w: &mut World<'_>, id: MovableId) -> bool {
-    let Some(m) = w.s.movables.get(id).filter(|m| m.kind.is_machine() && m.visible) else { return false };
+    let Some(m) = w.s.movables.get(id).filter(|m| m.ammo().is_some() && m.visible) else { return false };
     let (pos, who) = (m.pos, m.walker());
     let is_free = |p: Pos| p == pos || w.g.standing(p) == Standing::Nobody;
     let place = |b: &Building| {

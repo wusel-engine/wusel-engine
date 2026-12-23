@@ -125,7 +125,7 @@ impl<'a> Reader<'a> {
     /// Goods of a kind in the partition that nobody fetches yet.
     pub fn goods_offered(self, home: PartitionId, good: Good) -> u32 {
         let e = &self.s.economy;
-        let lists = e.partitions.get(home).into_iter().flat_map(|p| p.offers[good.index()].iter().flatten());
+        let lists = e.partitions.get(home).into_iter().flat_map(|p| p.offers[good.slot()].iter().flatten());
         lists.filter_map(|&k| e.offers.get(k)).map(|o| (o.amount - o.promised.min(o.amount)) as u32).sum()
     }
 }
@@ -138,7 +138,7 @@ impl World<'_> {
         let home = self.partition_at(p);
         let e = &mut self.s.economy;
         let Some(partition) = e.partitions.get_mut(home) else { return };
-        let list = &mut partition.offers[good.index()][priority as usize];
+        let list = &mut partition.offers[good.slot()][priority as usize];
         let same = |k: &&Key| e.offers.get(**k).is_some_and(|o| o.at == p);
         match list.iter().find(same).copied().and_then(|k| e.offers.get_mut(k)) {
             Some(offer) => offer.amount += 1,
@@ -150,7 +150,7 @@ impl World<'_> {
     pub(crate) fn offer_rest(&mut self, p: Pos, good: Good) {
         let e = &self.s.economy;
         let home = e.partitions.get(self.partition_at(p));
-        let lists = home.into_iter().flat_map(|h| h.offers[good.index()].iter().flatten());
+        let lists = home.into_iter().flat_map(|h| h.offers[good.slot()].iter().flatten());
         let offered: u16 = lists.filter_map(|&k| e.offers.get(k)).filter(|o| o.at == p).map(|o| o.amount).sum();
         for _ in offered..self.stack_size(p, good) as u16 {
             self.offer(p, good, OfferPriority::Normal);
@@ -191,7 +191,7 @@ impl World<'_> {
     /// on the way to fetch it, they notice. False if there is none.
     pub(crate) fn take_offered(&mut self, p: Pos, good: Good) -> bool {
         let e = &self.s.economy;
-        let lists = e.partitions.get(self.partition_at(p)).into_iter().flat_map(|h| h.offers[good.index()].iter());
+        let lists = e.partitions.get(self.partition_at(p)).into_iter().flat_map(|h| h.offers[good.slot()].iter());
         let is_here = |&&k: &&Key| e.offers.get(k).is_some_and(|o| o.at == p && o.amount > 0);
         let Some(&key) = lists.flatten().find(is_here) else { return false };
         let offer = e.offers[key];
@@ -214,7 +214,7 @@ impl World<'_> {
         let Some(o) = e.offers.remove(key) else { return };
         let home = e.resolve(o.home);
         if let Some(partition) = e.partitions.get_mut(home) {
-            partition.offers[o.good.index()][o.priority as usize].retain(|&k| k != key);
+            partition.offers[o.good.slot()][o.priority as usize].retain(|&k| k != key);
         }
     }
 
@@ -224,7 +224,7 @@ impl World<'_> {
         let home = self.partition_at(p);
         let e = &mut self.s.economy;
         let Some(partition) = e.partitions.get_mut(home) else { return };
-        for list in &mut partition.offers[good.index()] {
+        for list in &mut partition.offers[good.slot()] {
             list.retain(|&k| {
                 let stays = e.offers.get(k).is_some_and(|o| o.at != p);
                 if !stays {
@@ -240,7 +240,7 @@ impl World<'_> {
         let home = self.partition_at(p);
         let e = &mut self.s.economy;
         let Some(partition) = e.partitions.get_mut(home) else { return };
-        let [low, normal] = &mut partition.offers[good.index()];
+        let [low, normal] = &mut partition.offers[good.slot()];
         let (from, to) = if priority == OfferPriority::Low { (normal, low) } else { (low, normal) };
         from.retain(|&k| {
             let Some(offer) = e.offers.get_mut(k).filter(|o| o.at == p) else { return true };
@@ -253,7 +253,7 @@ impl World<'_> {
     /// The offer closest to `p` that has something left.
     pub(super) fn nearest_offer(&self, home: PartitionId, good: Good, least: OfferPriority, p: Pos) -> Option<Key> {
         let e = &self.s.economy;
-        let lists = &e.partitions.get(home)?.offers[good.index()];
+        let lists = &e.partitions.get(home)?.offers[good.slot()];
         let mut best = None;
         // goods for all first; one from a stock must be closer
         for list in lists[least as usize..].iter().rev() {
@@ -289,7 +289,7 @@ impl World<'_> {
             home: Some(home),
         });
         if let Some(partition) = e.partitions.get_mut(home) {
-            let list = partition.requests[good.index()].list(priority, kind);
+            let list = partition.requests[good.slot()].list(priority, kind);
             // as in JSettlers: everything but the usual priority jumps the queue
             if priority == Priority::Low { list.push_back(key) } else { list.push_front(key) }
         }
@@ -308,7 +308,7 @@ impl World<'_> {
         let r = *r;
         let home = e.resolve(home);
         if let Some(partition) = e.partitions.get_mut(home) {
-            partition.requests[r.good.index()].list(r.priority, r.kind).retain(|&k| k != key);
+            partition.requests[r.good.slot()].list(r.priority, r.kind).retain(|&k| k != key);
         }
     }
 
@@ -322,7 +322,7 @@ impl World<'_> {
         let home = r.home.map(|h| e.resolve(h));
         e.requests[key] = Request { priority, home, ..r };
         if let Some(partition) = home.and_then(|h| e.partitions.get_mut(h)) {
-            partition.requests[r.good.index()].list(priority, r.kind).push_front(key);
+            partition.requests[r.good.slot()].list(priority, r.kind).push_front(key);
         }
     }
 
@@ -409,7 +409,7 @@ impl World<'_> {
             let shares = partition.settings.distribution(good);
             let first = match shares {
                 Some(shares) => {
-                    let queues = &partition.requests[good.index()];
+                    let queues = &partition.requests[good.slot()];
                     // a building nobody has leaves its share to the next one in
                     // the list; the two JSettlers does not know take part only
                     // when they want something
@@ -421,7 +421,7 @@ impl World<'_> {
                 }
                 None => 0,
             };
-            let count = partition.requests[good.index()].count();
+            let count = partition.requests[good.slot()].count();
             for i in 0..count {
                 let group = (first + i) % count;
                 if let Some(key) = self.next_in_queue(home, good, priority as usize * count + group, group) {
@@ -435,7 +435,7 @@ impl World<'_> {
     /// The first request in a queue that takes one more good.
     fn next_in_queue(&mut self, home: PartitionId, good: Good, list: usize, group: usize) -> Option<Key> {
         let partition = self.s.economy.partitions.get(home)?;
-        let queues = &partition.requests[good.index()];
+        let queues = &partition.requests[good.slot()];
         if let (Some(shares), Some(kind)) = (partition.settings.distribution(good), queues.groups.get(group))
             && !STORES.contains(kind)
             && shares.get(*kind) == 0
@@ -458,7 +458,7 @@ impl World<'_> {
             passed += 1;
         }
         let e = &mut self.s.economy;
-        let queue = &mut e.partitions.get_mut(home)?.requests[good.index()].lists[list];
+        let queue = &mut e.partitions.get_mut(home)?.requests[good.slot()].lists[list];
         if !finished.is_empty() {
             queue.retain(|k| !finished.contains(k));
             for key in finished {
@@ -488,6 +488,6 @@ impl Partition {
     /// Puts requests of another partition into the queues, behind those that
     /// wait already.
     pub(super) fn queue(&mut self, key: Key, r: &Request) {
-        self.requests[r.good.index()].list(r.priority, r.kind).push_back(key);
+        self.requests[r.good.slot()].list(r.priority, r.kind).push_back(key);
     }
 }

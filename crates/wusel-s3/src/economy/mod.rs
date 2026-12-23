@@ -111,6 +111,16 @@ pub struct Partition {
 }
 
 impl Partition {
+    /// Saved by a version without the goods of the peoples from The Settlers IV.
+    pub(crate) fn add_goods(&mut self) {
+        self.settings.add_goods();
+        self.offers.resize(Good::DROPPABLE, [Vec::new(), Vec::new()]);
+        for good in Good::droppable().iter().skip(self.requests.len()) {
+            let users = self.settings.distribution(*good).map(|s| s.iter().map(|(k, _)| k));
+            self.requests.push(Queues::new(users));
+        }
+    }
+
     fn new(player: Option<u8>, settings: Settings) -> Self {
         let queues = |&g: &Good| Queues::new(settings.distribution(g).map(|s| s.iter().map(|(k, _)| k)));
         Partition {
@@ -204,6 +214,15 @@ impl Economy {
             e.outside.push(id);
         }
         e
+    }
+
+    /// Saved by a version without the goods of the peoples from The Settlers IV.
+    pub(crate) fn add_goods(&mut self) {
+        for id in self.partitions.ids::<PartitionId>() {
+            if let Some(p) = self.partitions.get_mut(id) {
+                p.add_goods();
+            }
+        }
     }
 
     /// Whether the sizes fit the map.

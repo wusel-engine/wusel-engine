@@ -11,12 +11,12 @@ use super::common::*;
 use super::route::go_far;
 use super::tree::*;
 use super::units::{self, Mode, state, state_mut};
-use super::{Job, me, me_mut};
+use super::{Job, Movable, me, me_mut};
 use crate::arena::{BuildingId, MovableId};
 use crate::building::tower;
-use crate::geo::{Dir, Pos};
+use crate::geo::{Dir, Pos, rings};
 use crate::ground::Standing;
-use crate::kinds::{Action, Arm};
+use crate::kinds::{Action, MovableKind};
 use crate::magic::{Influence, Spell};
 use crate::numbers::Person;
 use crate::path::Path;
@@ -28,6 +28,11 @@ use serde::{Deserialize, Serialize};
 const REACH_AT_DOOR: i32 = 2;
 /// Who follows an enemy looks around again after so many steps.
 const FOLLOW: i32 = 2;
+/// From whom somebody afraid runs away.
+const FEAR_SIGHT: i32 = 12;
+/// Medics heal up to so far, and look for the next one so often.
+const MEDIC_REACH: i32 = 3;
+const MEDIC_PERIOD: u32 = 500;
 
 /// What binds a soldier to a tower. Bound soldiers take no orders.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,6 +60,9 @@ pub struct Soldier {
     pub stands: bool,
     /// Where it began to follow an enemy.
     follows_from: Option<Pos>,
+    /// Whom a medic heals, and when they look for the next one.
+    patient: Option<MovableId>,
+    looks_at: u32,
 }
 
 impl Default for Soldier {
@@ -67,6 +75,8 @@ impl Default for Soldier {
             patrol: None,
             stands: false,
             follows_from: None,
+            patient: None,
+            looks_at: 0,
         }
     }
 }
@@ -110,20 +120,91 @@ fn find<'a>(w: &'a mut World<'_>, id: MovableId) -> Option<&'a mut Soldier> {
     }
 }
 
-pub(super) fn tree() -> Node {
-    guards(vec![
+pub(super) fn tree(kind: MovableKind) -> Node {
+    let mut all = vec![
         units::frozen(),
         go_into_tower(),
+        afraid(),
         units::take_order(),
         walk_by_force(),
         defend(),
         shoot_from_tower(),
+    ];
+    if kind.is_medic() {
+        all.push(heal_others());
+    }
+    all.extend([
         fight(),
         units::carry_out_order(),
         patrol(),
         guard(|w, id| matches!(soldier(w, id).duty, Duty::Inside(_)), sleep(100)),
         nothing_to_do(),
-    ])
+    ]);
+    guards(all)
+}
+
+/// Runs away from enemies and does nothing else.
+fn afraid() -> Guard {
+    let away = |turn: i32| {
+        step_if_open(move |w, id| {
+            let m = me(w, id);
+            let look = Look { player: m.player, from: m.pos, min: 0, max: FEAR_SIGHT, bowman: false, towers: false };
+            let enemy = w.nearest_enemy(look).and_then(|e| w.place_of(e, m.player));
+            enemy.map_or(m.dir, |p| Dir::towards(p, m.pos)).turned(turn)
+        })
+    };
+    guard(
+        |w, id| soldier(w, id).duty == Duty::Free && me(w, id).influences.has(Influence::Afraid, w.s.now),
+        select(vec![away(0), away(1), away(-1), sleep(200)]),
+    )
+}
+
+// --- medics ---
+
+/// Whether a medic of `player` at `from` can do something for somebody. Gives
+/// what is left of their health, in thousandths.
+fn needs_medic(w: &World, player: u8, from: Pos, m: &Movable) -> Option<i32> {
+    let whole = w.s.numbers.person(m.kind).health.max(1);
+    let is_near = m.pos != from && m.pos.distance(from) <= MEDIC_REACH;
+    let is_hurt = is_near && m.visible && m.kind.is_soldier() && m.health > 0 && m.health < whole;
+    (is_hurt && w.same_team(m.player, player)).then(|| (m.health as i64 * 1000 / whole as i64) as i32)
+}
+
+fn has_patient(w: &mut World, id: MovableId) -> bool {
+    let (now, pos, player) = (w.s.now, me(w, id).pos, me(w, id).player);
+    if soldier(w, id).duty != Duty::Free {
+        return false;
+    }
+    let patient = soldier(w, id).patient.and_then(|p| w.s.movables.get(p));
+    if patient.is_some_and(|m| needs_medic(w, player, pos, m).is_some()) {
+        return true;
+    }
+    if now < soldier(w, id).looks_at {
+        return false;
+    }
+    // the one who is hurt most, and the nearest of these
+    let near = rings(pos, 1, MEDIC_REACH).filter_map(|p| w.movable_at(p));
+    let worst = near.filter_map(|m| Some((needs_medic(w, player, pos, m)?, m.id))).min_by_key(|m| m.0);
+    let me = soldier_mut(w, id);
+    (me.patient, me.looks_at) = (worst.map(|m| m.1), now + MEDIC_PERIOD);
+    worst.is_some()
+}
+
+fn heal_others() -> Guard {
+    let patient = |w: &World, id: MovableId| soldier(w, id).patient.and_then(|p| w.s.movables.get(p)).map(|m| m.pos);
+    guard(
+        has_patient,
+        seq(vec![
+            look_to(move |w, id| patient(w, id).map(|p| Dir::towards(me(w, id).pos, p))),
+            play_for(Action::Action2, |w, id| numbers(w, id).attack_time),
+            act(|w, id| {
+                let points = numbers(w, id).heal;
+                if let Some(patient) = soldier(w, id).patient {
+                    w.treat(patient, points);
+                }
+            }),
+        ]),
+    )
 }
 
 // --- orders ---
@@ -213,7 +294,8 @@ pub(crate) fn call(w: &mut World<'_>, id: MovableId, tower: BuildingId) -> bool 
 pub(crate) fn is_free(s: &State, id: MovableId) -> bool {
     s.movables.get(id).is_some_and(|m| {
         let is_free = matches!(&m.job, Job::Unit(u) if u.soldier.duty == Duty::Free);
-        is_free && m.kind.is_soldier() && m.visible && !m.influences.has(Influence::Frozen, s.now)
+        let is_bound = [Influence::Frozen, Influence::Afraid].iter().any(|&i| m.influences.has(i, s.now));
+        is_free && m.kind.is_soldier() && m.visible && !is_bound
     })
 }
 
@@ -311,7 +393,7 @@ fn shoot_from_tower() -> Guard {
 // --- fighting ---
 
 fn is_bowman(w: &World, id: MovableId) -> bool {
-    me(w, id).kind.arm() == Some(Arm::Bowman)
+    me(w, id).kind.shoots()
 }
 
 /// The numbers of a soldier's kind.
@@ -405,12 +487,17 @@ fn attack() -> Node {
         test(|w, id| can_hit(w, id)),
         look_to(|w, id| enemy_place(w, id).map(|p| Dir::towards(me(w, id).pos, p))),
         act(|w, id| {
+            // whoever fights is seen
+            if me(w, id).influences.has(Influence::Invisible, w.s.now) {
+                me_mut(w, id).influences.end(Influence::Invisible);
+                w.seen(id, true);
+            }
             if is_bowman(w, id)
                 && !me(w, id).influences.has(Influence::NoArrows, w.s.now)
                 && let Some(to) = enemy_place(w, id)
             {
-                let hit = hit_of(w, id);
-                w.shoot(to, hit);
+                let (hit, kind) = (hit_of(w, id), me(w, id).kind);
+                w.shoot(to, hit, kind);
             }
         }),
         play_for(Action::Action1, strike_time),
