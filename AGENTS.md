@@ -46,6 +46,7 @@ game from the player's own installation.
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
 | `crates/wusel-view-wl` | Draws a match of Widelands with the pictures of its data files: what a player sees and remembers, land, roads, small map. `wl-view` draws maps and saved matches into PNGs |
 | `crates/wusel-looks` | Looks: one game's graphics for another game's rules (so far Settlers IV for Settlers II), with the table of what corresponds to what |
+| `crates/wusel-drawings` | Our own pictures of buildings that a tribe of the original games does not have, for rules of other games and of addons. `Look`s show them for a building whose `own` is set. The programs that paint them are in `art/buildings` |
 | `crates/wusel-ui-s2` | The original in-game interface of Settlers II, for one player or a split screen. `s2-ui` renders its windows |
 | `crates/wusel-play-s2` | Settlers II to sit down at, one to twelve people at one screen: rules, view, interface and input put together. The client uses it through `wusel-engine/src/table/s2.rs`. `s2-play` plays or films a map without the client |
 | `crates/wusel-play-s3` | The same for Settlers III (`wusel-engine/src/table/s3.rs`, `s3-play`) |
@@ -56,6 +57,7 @@ game from the player's own installation.
 | `crates/wusel-tool` | `wusel-tool`: inspect and export the game's files |
 | `android/` | The Android app around the client |
 | `packaging/` | macOS bundle, PortMaster package, icon |
+| `art/` | The programs that paint our own pictures, with how to run them |
 
 Build with `cargo build`; run `cargo test --workspace` before every pull
 request. Tests that need the game's files skip themselves without them;

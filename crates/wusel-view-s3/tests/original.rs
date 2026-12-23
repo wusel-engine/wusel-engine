@@ -14,7 +14,8 @@ use wusel_gpu::{Camera, Gpu};
 use wusel_view_s3::{
     SceneData, Thing, View, from_map, grid,
     look::{
-        BuildingInfo, Look, Looks, Moment, NatureInfo, Parts, SettlerInfo, TREE_KINDS, TreePhase,
+        BuildingInfo, Look, Looks, Moment, NatureInfo, Own, Parts, SettlerInfo, Stage, TREE_KINDS,
+        TreePhase,
     },
     look_at, minimap,
     s3look::S3Look,
@@ -265,4 +266,30 @@ fn far_away_and_beside_the_map() {
     assert_eq!(setup.view.statistics().chunks, 0);
     setup.prepare(&SceneData::default(), Camera { center: [0.0; 2], zoom: 1.0 });
     assert_eq!(setup.view.statistics().sprites, 0);
+}
+
+/// The hunter's hut of our own stands among the Romans' buildings; other peoples show what
+/// stands in for it.
+#[test]
+fn our_own_building_is_drawn() {
+    let Some(data) = data() else { return };
+    let look = S3Look::open(&data).unwrap();
+    let shown = |info: &BuildingInfo| {
+        let mut out = Parts::default();
+        assert!(look.building(info, Moment::default(), &mut out));
+        let pictures = out.list.iter().map(|p| (p.shadow, look.image(p.picture)));
+        pictures.map(|(s, i)| (s, i.map(|i| (i.width, i.height, i.rgba)))).collect::<Vec<_>>()
+    };
+    let plain = BuildingInfo::new(Building::Lumberjack, People::Roman);
+    let hunter = BuildingInfo { own: Some(Own::Hunter), ..plain };
+    let house = shown(&hunter);
+    assert_eq!(house.iter().map(|(s, i)| (*s, i.is_some())).collect::<Vec<_>>(), [(true, true), (false, true)]);
+    assert_ne!(house, shown(&plain));
+    let stage = Stage::Construction { frame: 1.0, walls: 0.5 };
+    assert_eq!(shown(&BuildingInfo { stage, ..hunter }).len(), 4);
+    let places = look.places_of(&hunter).unwrap();
+    assert!(places.flag.is_some() && places.smoke.is_some());
+    let asians = BuildingInfo { people: People::Asian, ..hunter };
+    assert_eq!(shown(&asians), shown(&BuildingInfo { own: None, ..asians }));
+    assert_eq!(look.places_of(&asians), look.places(Building::Lumberjack, People::Asian));
 }

@@ -92,6 +92,9 @@ impl Look for Lent {
     fn door(&self, kind: Building, nation: Nation) -> Door {
         self.0.door(kind, nation)
     }
+    fn door_of(&self, what: &BuildingInfo) -> Door {
+        self.0.door_of(what)
+    }
     fn fire(&self, what: &FireInfo, at: Moment, out: &mut Parts) -> bool {
         self.0.fire(what, at, out)
     }

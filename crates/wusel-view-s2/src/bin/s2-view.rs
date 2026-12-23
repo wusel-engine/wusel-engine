@@ -12,6 +12,7 @@
 //! looked up there first. X,Y is a node.
 //!
 //! - `--plain`: only the map, no settlement
+//! - `--own`: a smaller one that shows our own buildings among the Romans'
 //! - `--corner X,Y`: the settlement's upper left corner, else it is centred
 //! - `--smooth`: blend enlarged pixels
 //! - `--fog`: fog around the centre
@@ -40,6 +41,7 @@ struct Options {
     center: Option<(f32, f32)>,
     time: u32,
     plain: bool,
+    own: bool,
     corner: Option<(i32, i32)>,
     smooth: bool,
     fog: bool,
@@ -65,6 +67,7 @@ fn options() -> Result<Options> {
         center: None,
         time: 0,
         plain: false,
+        own: false,
         corner: None,
         smooth: false,
         fog: false,
@@ -84,6 +87,7 @@ fn options() -> Result<Options> {
             "--center" => o.center = Some(pair(&value()?, ',')?),
             "--time" => o.time = value()?.parse()?,
             "--plain" => o.plain = true,
+            "--own" => o.own = true,
             "--corner" => o.corner = Some(pair(&value()?, ',')?),
             "--smooth" => o.smooth = true,
             "--fog" => o.fog = true,
@@ -124,7 +128,8 @@ fn main() -> Result<()> {
         // Blue, red, yellow, green.
         let players = [(0, 0), (1, 2), (2, 1), (3, 5)];
         let players = players.map(|(n, color)| look.player(Nation::ALL[n], color));
-        demo::settle(&mut scene, players, corner.0, corner.1);
+        let build = if o.own { demo::quarter } else { demo::settle };
+        build(&mut scene, players, corner.0, corner.1);
     }
     let (cx, cy) = o.center.unwrap_or((width as f32 / 2.0, height as f32 / 2.0));
     let camera = Camera { center: [cx * 56.0, cy * 28.0], zoom: o.zoom };

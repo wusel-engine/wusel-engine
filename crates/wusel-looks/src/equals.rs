@@ -50,6 +50,8 @@ pub enum Equal<T> {
     Near(T, &'static str),
     /// Put together at run time from several pictures; the base and how.
     Composed(T, &'static str),
+    /// The game has none, but there is one of our own that stands well among its buildings.
+    Drawn(wusel_drawings::Kind, &'static str),
     /// Nothing fits. What we propose to draw or to put together.
     None(&'static str),
 }
@@ -58,19 +60,27 @@ impl<T: Copy> Equal<T> {
     pub fn thing(self) -> Option<T> {
         match self {
             Self::Same(t) | Self::Near(t, _) | Self::Composed(t, _) => Some(t),
-            Self::None(_) => None,
+            Self::Drawn(..) | Self::None(_) => None,
+        }
+    }
+
+    /// The drawing of our own to take where the game has nothing.
+    pub fn own(self) -> Option<wusel_drawings::Kind> {
+        match self {
+            Self::Drawn(kind, _) => Some(kind),
+            _ => None,
         }
     }
 
     pub fn note(self) -> &'static str {
         match self {
             Self::Same(_) => "",
-            Self::Near(_, n) | Self::Composed(_, n) | Self::None(n) => n,
+            Self::Near(_, n) | Self::Composed(_, n) | Self::Drawn(_, n) | Self::None(n) => n,
         }
     }
 }
 
-use Equal::{Composed, Near, Same};
+use Equal::{Composed, Drawn, Near, Same};
 
 const DARK_BUILDING: &str = "the Dark Tribe has no economy: use another tribe's building, \
     darkened, until there are drawings";
@@ -137,6 +147,32 @@ pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
     }
 }
 
+/// Which of our own buildings stands for one of Settlers III where a game has nothing like it:
+/// for its economy with the graphics of Settlers II. [`wusel_drawings::art`] has the pictures.
+pub fn own_for_s3(kind: s3::Building) -> Option<wusel_drawings::Kind> {
+    use s3::Building as T;
+    use wusel_drawings::Kind as K;
+    Some(match kind {
+        T::CharcoalBurner => K::Charburner,
+        T::BigLivinghouse => K::Residence,
+        T::Hospital => K::Healer,
+        T::Laboratory => K::Laboratory,
+        _ => return None,
+    })
+}
+
+/// The same for the buildings of Settlers IV and its name in the data files.
+pub fn own_for_s4(name: &str) -> Option<wusel_drawings::Kind> {
+    use wusel_drawings::Kind as K;
+    Some(match name {
+        "BUILDING_CHARCOALMAKER" => K::Charburner,
+        "BUILDING_RESIDENCEBIG" => K::Residence,
+        "BUILDING_HEALERHUT" => K::Healer,
+        "BUILDING_HUNTERHUT" => K::Hunter,
+        _ => return None,
+    })
+}
+
 pub fn building_s3(kind: Building) -> Equal<s3::Building> {
     use Building as B;
     use s3::Building as T;
@@ -157,7 +193,7 @@ pub fn building_s3(kind: Building) -> Equal<s3::Building> {
         B::Quarry => Same(T::Stonecutter),
         B::Forester => Same(T::Forester),
         B::Slaughterhouse => Same(T::Slaughterhouse),
-        B::Hunter => Equal::None("a hut with antlers"),
+        B::Hunter => Drawn(wusel_drawings::Kind::Hunter, "our own, as the Romans build"),
         B::Brewery => Near(T::Brewery, "only one of the peoples brews; others make wine or mead"),
         B::Armory => Same(T::Weaponsmith),
         B::Metalworks => Same(T::Toolsmith),
@@ -625,6 +661,19 @@ mod tests {
             let names: Vec<_> = military.iter().filter_map(name).collect();
             assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         }
+    }
+
+    #[test]
+    fn our_own_buildings_have_pictures_and_real_names() {
+        use wusel_drawings::{Kind, Manner, art};
+        let hunter = building_s3(Building::Hunter);
+        assert_eq!((hunter.own(), hunter.thing()), (Some(Kind::Hunter), None));
+        assert!(art(Kind::Hunter, Manner::S3Romans).is_some());
+        let lent: Vec<_> = s3::Building::ALL.iter().filter_map(|&b| own_for_s3(b)).collect();
+        assert_eq!(lent.len(), 4);
+        assert!(lent.iter().all(|&k| art(k, Manner::S2Romans).is_some()));
+        let names: Vec<_> = defines::BUILDING_TYPES.iter().filter_map(|(_, n)| own_for_s4(n)).collect();
+        assert_eq!(names.len(), 4);
     }
 
     #[test]
