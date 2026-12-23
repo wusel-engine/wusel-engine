@@ -23,6 +23,10 @@ use wusel_view_s3::look::*;
 
 /// No building is larger, or its door would be too high for the settlers.
 const LARGEST: f32 = 0.74;
+/// A storehouse of our own has the goods in its yard: so much larger it has room for them, and so
+/// many rows behind its point the house begins.
+const ROOMY: f32 = 1.2;
+const YARD: f32 = 2.5;
 /// Corners of a picture are mostly empty: it may be a little wider and higher than the other.
 const MORE: f32 = 1.08;
 /// Bridges of harbours and shipyards lead far out to the sea of Settlers IV. Here the water can
@@ -62,6 +66,8 @@ pub struct Model {
     pub places: BuildingPlaces,
     /// Lies on the ground, goods are put on it.
     flat: bool,
+    /// Rows from its point to the wall that people and goods stand before.
+    row: f32,
     tint: Option<[u8; 3]>,
     frame_ticks: u32,
 }
@@ -157,6 +163,7 @@ impl Model {
             },
             place,
             flat: matches!(kind, Building::Stock | Building::MarketPlace),
+            row: 0.0,
             // It stands beside the healer's, whose hut it is.
             tint: (kind == Building::Laboratory && own != Some(Own::Hunter))
                 .then_some([190, 205, 255]),
@@ -178,14 +185,21 @@ impl Model {
         let image = pictures::load(&source.files, finished.id())?;
         let body = picture::body(&image)?.map(|v| v as f32);
         let what = BuildingInfo { own, ..BuildingInfo::new(kind, people) };
-        let door = [0.0, art.door_y as f32];
+        let pixel = |[x, y]: [i16; 2]| [x as f32, y as f32];
+        let door = art.yard.map_or([0.0, art.door_y as f32], |y| pixel(y.door));
         let doors = (source.ways)(kind, people).map(|w| (w.door, door));
-        let place = fit(site(&*source.original, &what)?, body, doors);
+        let mut place = fit(site(&*source.original, &what)?, body, doors);
+        // The rules put the goods around the point, which is the middle of the yard.
+        let has_yard = art.kind == Own::Storehouse;
+        if has_yard {
+            place = Place { scale: place.scale * ROOMY, origin: [0.0; 2] };
+        }
         let at = |[x, y]: [f32; 2]| Place3 { at: place.at(x, y), row: 0.6 };
-        let roof = picture::roof(&image)?.map(|v| v as f32);
+        let roof = art.yard.map(|y| pixel(y.flag));
+        let roof = roof.or_else(|| Some(picture::roof(&image)?.map(|v| v as f32)))?;
         let fire = source.original.places_of(&what).and_then(|p| p.smoke).map(|s| s.0);
         let above = [(body[0] + body[2]) / 2.0, body[1] + 12.0];
-        let from = art.smoke.map_or(above, |(_, at)| at.map(|v| v as f32));
+        let from = art.smoke.map_or(above, |(_, at)| pixel(at));
         Some(Self {
             set: 0,
             scaffold: pictures::own_building(number, FRAME),
@@ -198,6 +212,7 @@ impl Model {
             },
             place,
             flat: false,
+            row: if has_yard { -YARD } else { 0.0 },
             tint: None,
             frame_ticks: 1,
         })
@@ -303,8 +318,9 @@ impl S4Look {
                 self.moving_parts(m, what, at, out);
             }
         }
-        if m.flat {
-            out.list.iter_mut().for_each(|p| p.flat = true);
+        for part in &mut out.list {
+            part.flat |= m.flat;
+            part.row += m.row;
         }
         if let Some(tint) = m.tint {
             tint_from(out, 0, tint);
