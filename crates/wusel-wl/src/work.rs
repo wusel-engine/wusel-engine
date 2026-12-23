@@ -13,8 +13,9 @@ use crate::ground::{Dir, Kind, Pt, Steps, caps};
 use crate::immovable::growth;
 use crate::player::News;
 use crate::state::{Note, State, What};
+use wusel_formats_wl::growth::PRECISION;
 use wusel_formats_wl::model::{BuildingKind, ImmovableId, ResourceId, TerrainKind};
-use wusel_formats_wl::program::{Bob, Direction, FULL, FindBy, FindKind, SpaceSize, WalkTo, WorkerAction};
+use wusel_formats_wl::program::{Bob, Direction, FindBy, FindKind, SpaceSize, WalkTo, WorkerAction};
 
 /// Milliseconds after most commands.
 const NEXT: u32 = 10;
@@ -137,7 +138,7 @@ impl State {
                 let mut best: Vec<(u32, ImmovableId)> = Vec::new();
                 for (i, d) in data.immovables.iter().enumerate() {
                     if attributes.iter().any(|a| d.object.attributes.binary_search(a).is_ok()) {
-                        let chance = d.terrain_affinity.as_ref().map_or(u32::from(FULL), |a| growth(self, a, at));
+                        let chance = d.terrain_affinity.as_ref().map_or(PRECISION, |a| growth(self, a, at));
                         best.push((chance, ImmovableId(i as u16)));
                     }
                 }
