@@ -183,6 +183,7 @@ pub const OPTIONS: &[Opt] = &[
     rule("archers_retreat", C::Gameplay, &[S4], Kind::Switch, [0, 1, 1]),
     local("game_speed", C::Gameplay, ALL, Kind::Switch, [0, 1, 1]),
     rule("first_fog", C::Gameplay, &[S1], Kind::Switch, [0, 0, 0]),
+    rule("pace", C::Gameplay, &[S2], Kind::Choice(&[ORIGINAL, ("roots", "opt-pace-roots")]), [0, 0, 0]),
     rule("open_map", C::Gameplay, &[S2, S3], Kind::Switch, [0, 0, 0]),
     rule("peaceful", C::Gameplay, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),

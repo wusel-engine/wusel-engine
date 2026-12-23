@@ -42,7 +42,7 @@ use wusel_match::ai::{self, Ai, Cheat, Computer, Crew};
 use wusel_match::setup::{MapData, Setup};
 use wusel_match::{GameId, Match, Order, Rulebook};
 use wusel_s2::commands::{Command as S2Command, Refused};
-use wusel_s2::data::BuildingType;
+use wusel_s2::data::{BuildingType, Good};
 use wusel_s2::statistics::Stat;
 
 const FRAMES: u32 = 20 * 60;
@@ -235,6 +235,11 @@ struct Standing {
     soldiers: u32,
     /// Soldiers of others.
     beaten: i32,
+    goods: i32,
+    /// Everything that was ever made.
+    made: u32,
+    /// Productivity in percent.
+    busy: i32,
     defeated: bool,
 }
 
@@ -248,6 +253,9 @@ fn standing(m: &Match, player: u8) -> Standing {
         sites: p.sites.len(),
         soldiers: wusel_s2::data::SOLDIERS.iter().map(|&j| p.stock.people[j]).sum(),
         beaten: p.statistics.current[Stat::Vanquished],
+        goods: p.statistics.current[Stat::Merchandise],
+        made: Good::ALL.iter().map(|&g| p.statistics.made_of[g]).sum(),
+        busy: p.statistics.current[Stat::Productivity],
         defeated: p.defeated,
     }
 }
@@ -278,9 +286,9 @@ fn play(args: &Args) -> Result<(), String> {
     let mut orders = Vec::new();
     let mut refusals = Refusals::default();
     let (mut thinking, mut longest, mut playing) = (Duration::ZERO, Duration::ZERO, Duration::ZERO);
-    let mut csv = String::from("minute,player,land,buildings,military,sites,soldiers,attacks,beaten\n");
+    let mut csv = String::from("minute,player,land,buildings,military,sites,soldiers,attacks,beaten,goods,made,busy\n");
     let mut verify = (args.number("verify", 0) != 0).then(|| Verify { begun: m.clone(), orders: Vec::new(), saved: None });
-    println!("minute player   land buildings military sites soldiers attacks beaten");
+    println!("minute player   land buildings military sites soldiers attacks beaten  goods   made busy");
     let mut end = "time";
     for tick in 0..minutes * FRAMES {
         if check {
@@ -313,13 +321,13 @@ fn play(args: &Args) -> Result<(), String> {
                 let minute = (tick + 1) / FRAMES;
                 let attacks = refusals.attacks.get(&p).copied().unwrap_or(0);
                 println!(
-                    "{minute:6} {p:6} {:6} {:9} {:8} {:5} {:8} {attacks:7} {:6}",
-                    s.land, s.buildings, s.military, s.sites, s.soldiers, s.beaten
+                    "{minute:6} {p:6} {:6} {:9} {:8} {:5} {:8} {attacks:7} {:6} {:6} {:6} {:4}",
+                    s.land, s.buildings, s.military, s.sites, s.soldiers, s.beaten, s.goods, s.made, s.busy
                 );
                 let _ = writeln!(
                     csv,
-                    "{minute},{p},{},{},{},{},{},{attacks},{}",
-                    s.land, s.buildings, s.military, s.sites, s.soldiers, s.beaten
+                    "{minute},{p},{},{},{},{},{},{attacks},{},{},{},{}",
+                    s.land, s.buildings, s.military, s.sites, s.soldiers, s.beaten, s.goods, s.made, s.busy
                 );
             }
         }

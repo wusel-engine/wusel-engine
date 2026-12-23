@@ -17,7 +17,7 @@ use wusel_s2::geometry::{Pt, Size};
 use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Surface};
 use wusel_s2::notes::Note;
 use wusel_s2::rng::Rng;
-use wusel_s2::settings::{PlayerSetup, Settings, StartWares};
+use wusel_s2::settings::{Options as Rules, Pace, PlayerSetup, Settings, StartWares};
 use wusel_ui_s2::item::{Act, Item, Kind};
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -50,6 +50,10 @@ pub fn meadow() -> State {
 
 /// Hills, mountains with something in them, a lake, trees, stones, animals.
 pub fn wild(seed: u64) -> State {
+    wild_at(seed, Pace::default())
+}
+
+pub fn wild_at(seed: u64, pace: Pace) -> State {
     let mut dice = Rng::new(seed + 1);
     let mut any = |n: usize| dice.rand(n as u32) as usize;
     let mut land = S2Ground::flat(SIZE, Surface::MEADOW);
@@ -74,7 +78,8 @@ pub fn wild(seed: u64) -> State {
     }
     let nations = [Nation::Romans, Nation::Vikings, Nation::Japanese, Nation::Africans];
     let players = [0, 1, 2].map(|i| PlayerSetup::human(nations[(i + seed as usize) % nations.len()]));
-    let settings = Settings { seed, start_wares: StartWares::Alot, ..Settings::default() };
+    let options = Rules { pace, ..Rules::default() };
+    let settings = Settings { seed, options, start_wares: StartWares::Alot, ..Settings::default() };
     let mut state = State::new(Land::S2(land), &players, settings).unwrap();
     state.start(&HOMES.map(Some)).unwrap();
     for _ in 0..300 {
