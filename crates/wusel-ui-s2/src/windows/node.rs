@@ -9,7 +9,7 @@
 
 use crate::{
     game::{Action, Building, Node, Point, Size},
-    geom::rect,
+    geom::{Rect, rect},
     item::{Act, Face, Item, Kind, Show, State, button, icon, text},
     layout::Layout,
     look::{Font, Pic},
@@ -195,6 +195,20 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
     l
 }
 
+/// Where the original puts the pointer in the window of a place: on the first kind of buildings,
+/// a likely button, or the tab where that would destroy something.
+pub fn first_button(items: &[Item]) -> Option<Rect> {
+    let is = |wanted: fn(&Act) -> bool| items.iter().find(|i| i.is_live() && wanted(&i.act)).map(|i| i.at);
+    let harms = |a: &Act| match a {
+        Act::All(all) => all.iter().any(|a| matches!(a, Act::Game(Action::Attack { .. } | Action::DigUpRoad(_)))),
+        _ => false,
+    };
+    is(|a| *a == Act::Sub(0))
+        .or_else(|| items.iter().any(|i| harms(&i.act)).then(|| is(|a| *a == Act::Tab(0)))?)
+        .or_else(|| is(|a| !matches!(a, Act::Tab(_))))
+        .or_else(|| is(|_| true))
+}
+
 /// The interface replaces this by a number that is not used yet.
 pub const NEW_WORLD: u32 = u32::MAX;
 
@@ -268,9 +282,12 @@ fn attack(l: &mut Layout, cx: &Ctx, at: Point, most: u16, by_sea: bool, state: &
     let kind = |chosen: bool| if chosen { Act::Count(count) } else { Act::Flip(0) };
     g.add(icon(rect(117, 4, 29, 33), Grey, 30, cx.t(267), kind(!weak)).on_if(!weak));
     g.add(icon(rect(146, 4, 29, 33), Grey, 31, cx.t(268), kind(weak)).on_if(weak));
-    for i in 0..4 {
-        let n = (most * (i + 1) / 4).max(1);
-        let at = rect(3 + i * 28, 38, 28, 32);
+    // A shield for each of up to four soldiers; for more of them parts of the whole.
+    let shields = most.min(4);
+    let wide = 112 / shields;
+    for i in 0..shields {
+        let n = if most > 4 { most * (i + 1) / 4 } else { i + 1 };
+        let at = rect(3 + i * wide, 38, wide, 32);
         g.add(icon(at, Grey, 204 + i as usize, &n.to_string(), Act::Count(n)));
     }
     let act = and_close(Action::Attack { at, soldiers: count as u16, strong: !weak, by_sea });

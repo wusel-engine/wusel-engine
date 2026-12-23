@@ -9,7 +9,7 @@
 use crate::{
     game::{Action, Player, Setting, Treaty},
     geom::rect,
-    item::{Act, Item, Kind, State, button, icon, pic, text, words},
+    item::{Act, EVEN, Face, Item, Kind, Show, State, button, icon, pic, text, words},
     layout::{Layout, WINDOW},
     look::{Font, Pic},
     paint::{GREEN, GREY, YELLOW, ink},
@@ -31,7 +31,9 @@ pub fn game_menu(cx: &Ctx) -> Layout {
         l.size.1 = 354;
     } else {
         let g = l.decor(10, 28, w - 20, 76);
-        g.add(pic(rect(middle - 18, 0, 16, 18), Pic::Io(SETTLER)));
+        // (without his plume and his legs)
+        let settler = button(rect(middle - 18, 2, 18, 16), Grey, Show::Pic(Pic::Io(SETTLER)), "", Act::Nothing);
+        g.add(settler.face(Face::Bare));
         // the original's name and age, and then ours
         let ours = format!("Wusel Engine {}", env!("CARGO_PKG_VERSION"));
         for (i, line) in [cx.t(0), cx.t(1), cx.t(2), &ours].into_iter().enumerate() {
@@ -48,7 +50,9 @@ pub fn game_menu(cx: &Ctx) -> Layout {
     ] {
         let g = l.group(16, y - up, w - 32, 36);
         g.add(icon(rect(0, 0, 36, 36), Grey, pic, cx.t(name), Act::Open(window)));
-        g.add(text(rect(36, 1, w - 76, 36), cx.t(name).replace('\n', " "), Font::Medium).center());
+        // The names beside the disks are further left.
+        let x = if pic == io::NOTE { 36 } else { 22 };
+        g.add(text(rect(x, 1, w - 76, 36), cx.t(name).replace('\n', " "), Font::Medium).center());
     }
     let effects = if sound.effects { io::SOUND_ON } else { io::SOUND_OFF };
     let music = if sound.music { io::MUSIC_ON } else { io::MUSIC_OFF };
@@ -141,7 +145,7 @@ pub fn end_game(cx: &Ctx) -> Layout {
     let mut l = Layout::new(cx.t(190), (240, 100), WINDOW);
     let g = l.group(16, 24, 209, 57);
     let quit = Act::All(vec![Act::Close, game(Action::Quit)]);
-    g.add(icon(rect(0, 0, 71, 57), Green, io::YES, cx.t(563), quit));
+    g.add(icon(rect(0, 0, 71, 57), LightGreen, io::YES, cx.t(563), quit));
     g.add(icon(rect(72, 0, 71, 57), Red, io::NO, cx.t(562), Act::Close));
     g.add(icon(rect(144, 0, 65, 57), Grey, io::SAVE, cx.t(128), Act::Open(Window::Save)));
     l.modal = true;
@@ -163,18 +167,56 @@ fn page_of(cx: &Ctx, title: &str, body: &str, background: Pic, size: (i32, i32))
     let line = cx.look.height(Font::Medium) + 2;
     let h = h.min(lines.len() as i32 * line + 8).max(40);
     let mut l = Layout::new(title, (w + 20, h + 35), background);
-    let kind = Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW) };
+    let kind = Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW), even: false };
     l.group(10, 22, w, h).add(Item::new(rect(0, 0, w, h), kind));
     l
 }
 
-pub fn keyboard(cx: &Ctx) -> Layout {
-    page_of(cx, cx.t(182), &cx.texts().keys, Pic::Io(1), (420, 365))
+/// The keys, or what came with the player's own game.
+fn long_text(cx: &Ctx, title: &str, body: &str) -> Layout {
+    if cx.opt.scroll_bars || cx.is_small() {
+        return page_of(cx, title, body, Pic::Io(1), (420, 365));
+    }
+    let mut l = Layout::new(title, (440, 400), Pic::Io(1));
+    let (w, h) = (380, 32 * EVEN.1);
+    let mut lines = Vec::new();
+    for line in body.trim_end().split('\n') {
+        lines.extend(even_lines(line, (w / EVEN.0) as usize));
+    }
+    let kind = Kind::Page { lines, font: Font::Medium, ink: ink(YELLOW), even: true };
+    l.group(11, 21, w, h).add(Item::new(rect(0, 0, w, h), kind));
+    let g = l.group(396, 24, 30, 4 * 32);
+    for (i, (pic, by)) in [(io::UP, -12), (io::UP, -2), (io::DOWN, 2), (io::DOWN, 12)].into_iter().enumerate() {
+        g.add(icon(rect(0, 32 * i as i32, 30, 30), Green, pic, "", Act::Scroll(by)).face(Face::Plain));
+    }
+    l
 }
 
-/// What came with the player's own game.
+/// A line of a text with equally wide letters, in parts of at most `room` letters.
+fn even_lines(line: &str, room: usize) -> Vec<String> {
+    let mut out = vec![String::new()];
+    for word in line.split(' ') {
+        let last = out.last_mut().expect("never empty");
+        let used = last.chars().count();
+        if used + 1 + word.chars().count() > room && !last.trim().is_empty() {
+            out.push(word.to_string());
+        } else {
+            // (spaces at the beginning stay)
+            if !(used == 0 && last.is_empty() && !line.starts_with(' ')) {
+                last.push(' ');
+            }
+            last.push_str(word);
+        }
+    }
+    out
+}
+
+pub fn keyboard(cx: &Ctx) -> Layout {
+    long_text(cx, cx.t(182), &cx.texts().keys)
+}
+
 pub fn read_me(cx: &Ctx) -> Layout {
-    page_of(cx, cx.t(172), &cx.texts().read_me, Pic::Io(1), (420, 365))
+    long_text(cx, cx.t(172), &cx.texts().read_me)
 }
 
 pub fn help_page(cx: &Ctx, topic: Topic) -> Layout {
@@ -278,7 +320,7 @@ pub fn diplomacy(cx: &Ctx) -> Layout {
             Treaty::Valid(Some(s)) => clock(s),
             _ => String::new(),
         };
-        (button(rect(0, 0, 40, 40), color, crate::item::Show::Pic(Pic::Io(pic)), cx.own(word), act), left)
+        (button(rect(0, 0, 40, 40), color, Show::Pic(Pic::Io(pic)), cx.own(word), act), left)
     };
     let mut y = 26;
     for (i, p) in players.iter().enumerate().filter(|(i, _)| *i != me) {

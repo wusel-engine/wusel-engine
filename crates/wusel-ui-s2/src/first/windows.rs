@@ -1084,7 +1084,7 @@ fn letters(s: &mut Sheet, state: &State) -> usize {
 
 fn page(s: &mut Sheet, body: &str) -> usize {
     let lines = s.cx.look.wrap(Font::Small, body.trim_end(), 104);
-    let kind = Kind::Page { lines, font: Font::Small, ink: ink(GREEN) };
+    let kind = Kind::Page { lines, font: Font::Small, ink: ink(GREEN), even: false };
     s.add(Item::new(rect(0, 0, 128, 124), kind));
     s.exit();
     pattern::WAVES

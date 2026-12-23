@@ -122,7 +122,7 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
     if let Some(text) = banner {
         y = strip(p, text, y, width, Font::Medium) + 2;
     }
-    if a.shared.mode.paused && banner.is_none() {
+    if a.shared.mode.paused && place.ui.options.busy_pause && banner.is_none() {
         y = strip(p, Word::Paused.get(language), y, width, Font::Large) + 2;
     }
     let high = p.look.height(Font::Medium) + 3;

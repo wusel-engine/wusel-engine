@@ -561,8 +561,10 @@ impl Table {
             self.places[i].turn_pages(around!(self, state));
         }
         self.hold();
+        let paused = self.shared.mode.paused && !self.held;
         let mut out = std::mem::take(&mut self.out);
         for (i, place) in self.places.iter_mut().enumerate() {
+            place.ui.paused = paused;
             out.append(&mut place.out);
             if let Some((x, y)) = place.warp.take() {
                 self.input.player_mut(i).pointer.place(x, y);
