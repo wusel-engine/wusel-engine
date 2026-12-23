@@ -242,7 +242,7 @@ def mayan4(frame):
     lay = lambda a, b, z0, z1, s: ashlar("stone", a, b, z0, z1, 7.4, 12, 4.6, s, TAN, bevel=1.3)
     B = lambda a, b, q=2.4, **k: tube("wood", (a, b), q, 8, "clay", .08, **k)
     red = (.95, .4, .7)
-    block = lambda *a, **k: mayan_block(frame, *a, band="fret", floor="gold", slab=8.6, back=red, **k)
+    block = lambda *a, **k: mayan_block(frame, *a, floor="gold", slab=8.6, back=red, **k)
 
     # the hall with its door
     x0, y0, x1, y1, H = 62, -48, 108, 50, 56

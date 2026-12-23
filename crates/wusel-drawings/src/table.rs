@@ -145,6 +145,38 @@ static S4_ROMANS_CHARBURNER: [Picture; 4] = [
 ];
 
 #[rustfmt::skip]
+static S4_ROMANS_GEMSMINE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/gemsmine-house.png"), [104, 149], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/gemsmine-shadow.png"), [99, 72], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/gemsmine-frame.png"), [87, 141], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/gemsmine-frameshadow.png"), [76, 65], true),
+];
+
+#[rustfmt::skip]
+static S4_ROMANS_STOREHOUSE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-romans/storehouse-house.png"), [106, 173], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/storehouse-shadow.png"), [101, 106], true),
+    Picture::new(include_bytes!("../pictures/s4-romans/storehouse-frame.png"), [99, 169], false),
+    Picture::new(include_bytes!("../pictures/s4-romans/storehouse-frameshadow.png"), [97, 104], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_LABORATORY: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-house.png"), [122, 142], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-shadow.png"), [111, 39], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-frame.png"), [119, 142], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/laboratory-frameshadow.png"), [98, 42], true),
+];
+
+#[rustfmt::skip]
+static S4_VIKINGS_STOREHOUSE: [Picture; 4] = [
+    Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-house.png"), [106, 183], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-shadow.png"), [101, 80], true),
+    Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-frame.png"), [104, 183], false),
+    Picture::new(include_bytes!("../pictures/s4-vikings/storehouse-frameshadow.png"), [98, 78], true),
+];
+
+#[rustfmt::skip]
 static S4_TROJANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-house.png"), [59, 94], false),
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-shadow.png"), [53, 42], true),
@@ -152,7 +184,7 @@ static S4_TROJANS_CHARBURNER: [Picture; 4] = [
     Picture::new(include_bytes!("../pictures/s4-trojans/charburner-frameshadow.png"), [52, 41], true),
 ];
 
-pub static ALL: [Art; 17] = [
+pub static ALL: [Art; 21] = [
     Art {
         kind: Kind::Charburner,
         manner: Manner::S2Romans,
@@ -312,6 +344,46 @@ pub static ALL: [Art; 17] = [
         smoke: Some((0, [-25, -15])),
         yard: Some(Yard { flag: [31, -50], door: [38, 13], goods: [57, 39] }),
         plan: Some(Plan { blocked: &[(-2, -1, -1), (-1, -1, 1), (0, 0, 2), (1, -1, 3), (2, -1, 4), (3, 0, 2), (4, 1, 3)], door: [3, 3], takes: [5, 3], gives: [4, 5], works: [2, 5] }),
+    },
+    Art {
+        kind: Kind::GemsMine,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_GEMSMINE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [-17, -135], door: [-25, 19], goods: [-17, 53] }),
+        plan: Some(Plan { blocked: &[(-5, -3, -3), (-4, -3, -2), (-3, -5, -1), (-2, -4, -1), (-1, -4, 1), (0, -3, 2), (1, 0, 2), (2, 0, 3), (3, -1, -1), (3, 3, 3)], door: [-1, 1], takes: [4, 4], gives: [1, 4], works: [-1, 4] }),
+    },
+    Art {
+        kind: Kind::Storehouse,
+        manner: Manner::S4Romans,
+        pictures: &S4_ROMANS_STOREHOUSE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [0, -161], door: [46, -22], goods: [21, 14] }),
+        plan: Some(Plan { blocked: &[(-8, -4, -4), (-7, -4, -3), (-6, -4, -1), (-5, -4, 0), (-4, -4, 1), (-3, -4, -3), (-3, 0, 2), (-2, -4, -4), (-2, 1, 3), (-1, 2, 3)], door: [1, -1], takes: [-2, -1], gives: [1, 1], works: [1, 0] }),
+    },
+    Art {
+        kind: Kind::Laboratory,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_LABORATORY,
+        snow: false,
+        door_y: 0,
+        smoke: Some((0, [-29, 9])),
+        yard: Some(Yard { flag: [32, -50], door: [3, 43], goods: [-11, 83] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -2), (-2, -2, -1), (-1, -5, 1), (0, -4, 2), (1, -4, 3), (2, -3, 2), (3, -2, 1), (4, 0, 1)], door: [2, 4], takes: [-1, 5], gives: [3, 7], works: [3, 6] }),
+    },
+    Art {
+        kind: Kind::Storehouse,
+        manner: Manner::S4Vikings,
+        pictures: &S4_VIKINGS_STOREHOUSE,
+        snow: false,
+        door_y: 0,
+        smoke: None,
+        yard: Some(Yard { flag: [92, -93], door: [30, -24], goods: [21, 14] }),
+        plan: Some(Plan { blocked: &[(-6, -1, -1), (-5, -4, -4), (-5, -2, 0), (-4, -4, 1), (-3, -4, -3), (-3, -1, 2), (-2, -4, -4), (-2, 1, 3), (-1, -4, -4), (-1, 2, 3), (0, 3, 3)], door: [0, -2], takes: [-2, -1], gives: [1, 1], works: [0, -1] }),
     },
     Art {
         kind: Kind::Charburner,

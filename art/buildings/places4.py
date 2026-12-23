@@ -42,9 +42,10 @@ def places(name):
     return {n: [round(a - b) for a, b in zip(pixel(name, p), mid)] for n, p in zip(NAMES, PLACES[name][1:])}
 
 
-def ground(name, piles, high=6, eaves=6, size=260):
+def ground(name, piles, high=6, eaves=6, gaps=8, size=260):
     """Rows of cells where nobody can walk: (row, first, last)…, from the point of the building. A cell to the right is 24
-    pixels, one down 12 and half a cell to the left. `eaves`: how far roofs stand out over the ground beside a house."""
+    pixels, one down 12 and half a cell to the left. `eaves`: how far roofs stand out over the ground beside a house;
+    `gaps`: half the width of openings that nobody fits through, as between the beams of an arbour."""
     im = Image.new("L", (2 * size, 2 * size))
     d = ImageDraw.Draw(im)
     for mat, p in piles.items():
@@ -55,7 +56,7 @@ def ground(name, piles, high=6, eaves=6, size=260):
             q = v[list(f)]
             if q[:, 2].max() > high:
                 d.polygon([(float(x) + size, float(y) + size) for x, y in q[:, :2]], fill=255)
-    taken = np.array(im.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(2 * eaves + 1))) > 0
+    taken = np.array(im.filter(ImageFilter.MaxFilter(2 * gaps + 1)).filter(ImageFilter.MinFilter(2 * (gaps + eaves) + 1))) > 0
     mid, spans = pixel(name, PLACES[name][0]), []
     for y in range(-14, 15):
         row = []

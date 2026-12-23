@@ -31,7 +31,6 @@ def common():
 
 
 RUBY, EMERALD, SAPPHIRE, AMETHYST, TOPAZ = (.95, .05, .12), (.06, .78, .26), (.1, .3, 1.0), (.62, .16, .95), (1.0, .66, .08)
-GEMS = [RUBY, EMERALD, SAPPHIRE, AMETHYST]
 
 
 def roman():
@@ -550,10 +549,10 @@ def boulders(mat, places, tints=None, blooms=None):
             leaves("cloth", [(x + r(-4, 4) - 1, y - s + r(-3, 3) - 1, r(5, 10)) for _ in range(6)], 2.5, blooms)
 
 
-def mayan_block(frame, x0, y0, x1, y1, H, skip=(), band=True, teeth=0, z=0, paved=True, stone="stone", edge="rosy", pillars=False, floor="gold", slab=6.6, back=(.42, .3, .27)):
-    """Walls of the Mayans with a base, a painted band, a cornice, a paved roof behind the parapet; from the height z up
+def mayan_block(frame, x0, y0, x1, y1, H, skip=(), z=0, floor="stone", slab=6.6, back=(.42, .3, .27)):
+    """Walls of the Mayans with a base, a winding band, a cornice, a paved roof behind the parapet; from the height z up
     to H. `skip` as for `walls`, under -1 and -2 also where the base of the first two sides is open."""
-    lay = lambda a, b, z0, z1, s: ashlar(stone, a, b, z0, z1, 7.4, 12, 4.6, s, TAN, bevel=1.3)
+    lay = lambda a, b, z0, z1, s: ashlar("stone", a, b, z0, z1, 7.4, 12, 4.6, s, TAN, bevel=1.3)
     B = lambda a, b, q=2.4, **k: tube("wood", (a, b), q, 8, "clay", .08, **k)
     roofs = [(1, 1, 1), (1.12, 1.06, .95), (.74, .66, .58), (.95, .88, .8), (1.06, .9, .7), (.9, .95, 1.0)]
     if frame:
@@ -572,37 +571,19 @@ def mayan_block(frame, x0, y0, x1, y1, H, skip=(), band=True, teeth=0, z=0, pave
         d, o = face(a, b)
         L = (V((*b, 0)) - V((*a, 0))).length
         p = V((*a, 0))
-        if i < 2 and band == "fret":
+        if i < 2:
             fret(a, b, H - 13, 10.4, back=back)
-        elif i < 2 and band:
-            h, m = H - 13, max(3, round(L / 9))        # the band: red teeth under a row of plates
-            for k in range(m):
-                q, w = L * k / m, L / m
-                box("stone", p + d * q + UP * h - o * .5, o * 1.8, UP * 10, d * (w - .4), .5, .2, tint=rnd.choice(TAN))
-                piece("paint", [p + d * (q + t * w) + UP * (h + u) + o * 1.7 for t, u in ((.04, 9.4), (.5, 1), (.96, 9.4))], [(0, 1, 2)], tint=(.8, .8, .8), vary=.15)
-                if k % 3 == 1:
-                    rock(("jade", "violet", "amber")[k % 9 // 3], p + d * (q + w) + UP * (h + 2.6) + o * 1.6, (1.8, 1, 1.8), .7, .1)
-        for z1, h, e in ((z, 6, 2.6), *(((H - 15, 3, 1.8),) if band else ()), (H - 3, 4, 3)):    # base, lower and upper cornice
+        for z1, h, e in ((z, 6, 2.6), (H - 15, 3, 1.8), (H - 3, 4, 3)):    # base, lower and upper cornice
             q = -e
             while q < L + e - 3:
                 w = min(r(9, 13), L + e - q)
                 if not (z1 == z and any(u - 3 < q + w / 2 < v + 3 for u, v in dict(skip).get(-1 - i, ()))):
-                    box(edge if z1 > z else stone, p + d * q + UP * z1 - o * 3, o * (3 + e), UP * h, d * (w - .5), 1.1, .4, tint=rnd.choice(TAN))
+                    box("rosy" if z1 > z else "stone", p + d * q + UP * z1 - o * 3, o * (3 + e), UP * h, d * (w - .5), 1.1, .4, tint=rnd.choice(TAN))
                 q += w
-        if i < 2 and pillars:                         # yellow pillars with a head at the corners
-            for t in (0, L) if i == 0 else (L,):
-                c = p + d * t
-                box("paint", c - V((6.4, 6.4, 0)) + UP * z, (12.8, 0, 0), (0, 12.8, 0), (0, 0, 4), 1, .4, tint=(.8, .8, .8))
-                for k in range(5):
-                    e = 5.2 - k * .3
-                    box("amber", c - V((e, e, 0)) + UP * (z + 4 + (H - z - 4) * k / 5), (2 * e, 0, 0), (0, 2 * e, 0), (0, 0, (H - z - 4) / 5 - .5), 1.5, .5, tint=rnd.choice(TAN))
-                rock("amber", c + UP * (H + 9), (5.6, 5.6, 7.4), .66, .3)
         m = max(3, round(L / 12))
         for k in range(m):                            # the parapet
             t = L * (k + .03) / m
-            box(edge, p + d * t + UP * (H + 1) - o * 5, o * 7.4, UP * (r(6, 7) + (teeth if k % 2 == 0 else 0)), d * (L / m * .95), 1.0, .4, tint=rnd.choice(TAN))
-    if not paved:
-        return
+            box("rosy", p + d * t + UP * (H + 1) - o * 5, o * 7.4, UP * r(6, 7), d * (L / m * .95), 1.0, .4, tint=rnd.choice(TAN))
     piece("dark", [(x0 + 3, y0 + 3, H + 1), (x1 - 3, y0 + 3, H + 1), (x1 - 3, y1 - 3, H + 1), (x0 + 3, y1 - 3, H + 1)], [(0, 1, 2, 3)], vary=0)
     flags(floor, lambda x, y: x0 + 3 < x < x1 - 2 and y0 + 3 < y < y1 - 2, x0 + 4, y0 + 4, x1 - 2, y1 - 2, slab, roofs, H + 1.6, 0, 1.3)
 
@@ -785,10 +766,6 @@ def ivy(points, size=3.6, tints=None, blooms=None, share=.12):
 def smoke(*places):
     """Where the building smokes; written beside the picture."""
     NOTES["smoke"] = [tuple(AT[-1] @ V(p)) for p in places]
-
-
-def note(name, *places):
-    NOTES[name] = [tuple(AT[-1] @ V(p)) for p in places]
 
 
 NOTES = {}

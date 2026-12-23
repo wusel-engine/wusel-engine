@@ -24,17 +24,6 @@ def hearth(stone, x, y, q, h, z=0, turn=180, tints=WARM):
         fire("ember", o * (q - 1.6), o, q * 1.0, h * .8, 22)
 
 
-def shelf(wood, a, b, z, out, bottles, size=2.6):
-    """A board on a wall with bottles."""
-    d, o = face(a, b)
-    a, b = V((*a, 0)), V((*b, 0))
-    box(wood, a + UP * z, o * out, UP * 1.5, b - a, .4, .2)
-    n = len(bottles)
-    for i, c in enumerate(bottles):
-        p = a.lerp(b, (i + .5) / n) + o * out * .5
-        flask(p.x, p.y, size * r(.85, 1.1), z + 1.4, c, r(.5, 1.1), r(.5, .75))
-
-
 def roman4(frame):
     """A stone house with a blue tiled roof, beside it an eight-sided glazed room under a copper dome that opens for a
     telescope; before it a still on a hearth and a great flask of green water, a tall chimney."""
@@ -262,7 +251,7 @@ def mayan4(frame):
 def mayan_lab(frame):
     x0, y0, x1, y1, H = 0, 0, 76, 78, 44
     gate = (14, 40)
-    mayan_block(frame, x0, y0, x1, y1, H, {0: hole((*gate, 0, 30)), 1: hole((16, 28, 13, 25)), -1: [gate]}, "fret", 0, floor="stone")
+    mayan_block(frame, x0, y0, x1, y1, H, {0: hole((*gate, 0, 30)), 1: hole((16, 28, 13, 25)), -1: [gate]})
     side, end = around(x0, y0, x1, y1)[:2]
     d, o = face(*side)
     if not frame:

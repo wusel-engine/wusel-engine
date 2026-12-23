@@ -21,24 +21,6 @@ def truck(wood, iron, x, y, z, turn, colors, size=1.0):
         jewels(0, 0, 8.4, 5, 2.5, 34, colors, 13, (1.15, .75))
 
 
-def rose(c, d, o, q, stone, tints, tint=(1, 1, 1)):
-    """A round window of coloured glass in a wall: c its middle, d along the wall, o outwards."""
-    c = V(c)
-    pt = lambda w, s: c + (d * math.cos(math.radians(w)) + UP * math.sin(math.radians(w))) * s
-    poly("dark", [pt(w, q) for w in range(0, 360, 20)])
-    n = 8
-    for i in range(n):
-        w0, w1 = 360 * i / n + 3, 360 * (i + 1) / n - 3
-        m = (w0 + w1) / 2
-        piece("pane", [p + o * .5 for p in (pt(w0, q * .38), pt(w1, q * .38), pt(w1, q * .92), pt(m, q * .98), pt(w0, q * .92))], [(0, 1, 2, 3, 4)], tint=tints[i % len(tints)], vary=.25)
-    piece("pane", [pt(w, q * .3) + o * .6 for w in range(0, 360, 40)], [tuple(range(9))], tint=TOPAZ, vary=0)
-    m = 16
-    for i in range(m):                        # stones round it
-        a, b = pt(360 * i / m, q), pt(360 * (i + .94) / m, q)
-        out = ((a + b) / 2 - c).normalized()
-        box(stone, a - o * 1.5, o * 4.4, out * q * .34, b - a, .9, .3, tint=tint, vary=.25)
-
-
 def stone_sign(c, q, color):
     """A cut stone as a sign in a gable that looks to the left."""
     c = V(c)
@@ -325,9 +307,9 @@ def mayan4(frame):
 def shrine(frame):
     B = lambda a, b, q=2.6, **k: tube("wood", (a, b), q, 8, "clay", .08, **k)
     x0, y0, x1, y1, H = 0, -42, 78, 42, 38
-    mayan_block(frame, x0, y0, x1, y1, H, {0: hole((26, 58, 0, 30)), -1: [(22, 62)]}, "fret", floor="stone")
+    mayan_block(frame, x0, y0, x1, y1, H, {0: hole((26, 58, 0, 30)), -1: [(22, 62)]})
     X0, Y0, X1, Y1, T = 18, -28, 70, 28, 66
-    mayan_block(frame, X0, Y0, X1, Y1, T, {0: hole((20, 36, 46, 53))}, "fret", 0, H if frame else H - 2, floor="stone")
+    mayan_block(frame, X0, Y0, X1, Y1, T, {0: hole((20, 36, 46, 53))}, H if frame else H - 2)
     if not frame:
         talud(x0, y0, x1, y1, 0, 14, 5, {0: hole((12, 72, 0, 40))})
         for x, y in ((X0 + 1, Y0 + 1), (X1 - 1, Y0 + 1), (X0 + 1, Y1 - 1)):
