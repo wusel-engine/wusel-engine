@@ -2,6 +2,7 @@
 """Helpers for Blender: procedural materials, rough wood, thatch, stones, camera and light.
 Lengths are pixels of the picture at its own size; X to the right back, Y to the left back."""
 import math
+import os
 import random
 import bpy
 import numpy as np
@@ -299,7 +300,7 @@ def render(path, size, times=4, samples=48):
     s.render.resolution_percentage = 100
     s.view_settings.view_transform = "Standard"
     s.render.image_settings.file_format, s.render.image_settings.color_mode = "PNG", "RGBA"
-    s.render.threads_mode, s.render.threads = "FIXED", 6
+    s.render.threads_mode, s.render.threads = "FIXED", int(os.environ.get("THREADS", 6))
     s.render.filepath = str(path)
     bpy.ops.render.render(write_still=True)
 
