@@ -124,7 +124,19 @@ pub enum Kind {
     Chart(Box<Chart>),
     /// `square`: as large as the item, with the original's arrows around the middle of the view.
     Map { outline: Outline, square: bool },
+    /// The first game's map: the world around the middle of the view, which goes on and on.
+    Around { outline: Outline, look: Around },
     World { window: u32 },
+}
+
+/// How [`Kind::Around`] looks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Around {
+    /// Two pixels for a node instead of one.
+    pub large: bool,
+    /// Dots where the world begins again.
+    pub edges: bool,
+    pub image: std::sync::Arc<wusel_formats_s2::Image>,
 }
 
 #[derive(Debug, Clone)]
@@ -178,7 +190,7 @@ impl Item {
         !self.off
             && match &self.kind {
                 Kind::Button { .. } => self.act != Act::Nothing,
-                Kind::Slider { .. } | Kind::Edit { .. } | Kind::Map { .. } | Kind::World { .. } => true,
+                Kind::Slider { .. } | Kind::Edit { .. } | Kind::Map { .. } | Kind::Around { .. } | Kind::World { .. } => true,
                 Kind::List { rows, .. } => !rows.is_empty(),
                 Kind::Page { .. } => true,
                 _ => false,
@@ -563,6 +575,17 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
             p.picture(outline.image.clone(), at);
             draw_view_frame(p, at, outline);
         }
+        Kind::Around { look, .. } => {
+            p.picture(look.image.clone(), at);
+            // What is seen; of the same size at both scales.
+            let (x, y) = (at.x + at.w / 2 - 7, at.y + at.h / 2 - 7);
+            for i in 0..15 {
+                let color = if i % 2 == 0 { [252, 252, 0, 255] } else { [176, 52, 52, 255] };
+                for (dx, dy) in [(i, 0), (i, 14), (0, i), (14, i)] {
+                    p.fill(rect(x + dx, y + dy, 1, 1), color);
+                }
+            }
+        }
         Kind::World { window } => {
             p.fill(at, [0, 0, 0, 255]);
             p.world(*window, at);
@@ -621,9 +644,11 @@ pub fn scroll_down(at: Rect) -> Rect {
 /// Axes, curves and labels; the labels are below `at`. The present is at the
 /// right, and there is the axis with the values, too.
 fn draw_chart(p: &mut Painter, at: Rect, c: &Chart) {
-    let first = p.look.first.is_some();
-    let axis = if first { [0x73, 0xB3, 0x43, 255] } else { [88, 44, 16, 255] };
-    let writing = if first { ink(first::GREEN) } else { plain(BROWN) };
+    if p.look.first.is_some() {
+        return draw_curves(p, at, c);
+    }
+    let axis = [88, 44, 16, 255];
+    let writing = plain(BROWN);
     p.fill(rect(at.right(), at.y, 1, at.h + 4), axis);
     p.fill(rect(at.x, at.bottom(), at.w, 1), axis);
     for y in [at.y, at.y + at.h / 2] {
@@ -643,6 +668,21 @@ fn draw_chart(p: &mut Painter, at: Rect, c: &Chart) {
         };
         for (i, pair) in values.windows(2).enumerate() {
             p.line(place(i, pair[0]), place(i + 1, pair[1]), *color);
+        }
+    }
+}
+
+/// The first game's curves: a pixel for each value, the newest at the right edge. The axes are
+/// pictures beside it.
+fn draw_curves(p: &mut Painter, at: Rect, c: &Chart) {
+    for (color, values) in &c.curves {
+        let place = |v: u32| at.bottom() - 1 - (v.min(c.max) as i64 * (at.h - 1) as i64 / c.max.max(1) as i64) as i32;
+        let mut before = None;
+        for (i, &v) in values.iter().rev().take(at.w as usize).enumerate() {
+            let (x, y) = (at.right() - 1 - i as i32, place(v));
+            let from = before.unwrap_or(y);
+            p.fill(rect(x, y.min(from), 1, (y - from).abs() + 1), [color[0], color[1], color[2], 255]);
+            before = Some(y);
         }
     }
 }

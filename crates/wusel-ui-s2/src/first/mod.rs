@@ -27,6 +27,16 @@ const SLIDER_END: i32 = 7;
 /// Numbers and texts in the windows.
 pub const GREEN: [u8; 3] = [0x73, 0xB3, 0x43];
 
+/// The colours of the first four parties: light blue, light red, magenta, light yellow.
+pub const COLORS: [[u8; 3]; 4] = [[0x00, 0xE4, 0xE4], [0xCC, 0x60, 0x60], [0xDC, 0x78, 0xEC], [0xEC, 0xEC, 0x88]];
+
+/// The icon of a player's face: one of the opponents, or the player's own.
+pub fn face(portrait: Option<u8>) -> usize {
+    use wusel_formats_s1::content::icons::FACE;
+    const PLAYER: usize = 11;
+    FACE + portrait.map_or(PLAYER, |n| usize::from(n) % PLAYER)
+}
+
 /// A picture of the archive.
 pub fn entry(n: usize) -> Pic {
     Pic::First(n as u16)
@@ -44,7 +54,7 @@ fn shield(g: Good) -> bool {
 }
 
 /// In the first game's order.
-const GOODS: [Good; 26] = [
+pub(crate) const GOODS: [Good; 26] = [
     Good::Fish,
     Good::Ham,
     Good::Meat,

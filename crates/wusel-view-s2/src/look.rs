@@ -550,6 +550,10 @@ pub enum MarkInfo {
     RoadNext(i8),
     /// The last point again, to take it back.
     RoadBack,
+    /// The first game: the road cannot go there.
+    RoadBlocked,
+    /// The first game: beside the place the player has chosen.
+    Beside,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

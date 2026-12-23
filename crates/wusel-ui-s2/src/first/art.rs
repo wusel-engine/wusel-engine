@@ -43,7 +43,7 @@ impl FirstArt {
             }
         }
         let widths = std::array::from_fn(|code| match capital(code as u8) {
-            Some(' ') => 6,
+            Some(' ') => LETTER as u8,
             Some(c) if letter(c).is_some() => LETTER as u8,
             _ => 0,
         });

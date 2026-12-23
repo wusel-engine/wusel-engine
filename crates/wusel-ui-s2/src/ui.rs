@@ -639,7 +639,7 @@ impl Ui {
                     self.set(*setting, v, out);
                 }
             }
-            Kind::Map { .. } => {
+            Kind::Map { .. } | Kind::Around { .. } => {
                 self.held = Some(Held::Map { window: id });
                 self.press_map(game, id, out);
             }
@@ -698,6 +698,18 @@ impl Ui {
         let p = self.place(game, w);
         let area = self.area(w, p.size);
         for item in &p.items {
+            if let Kind::Around { outline, look } = &item.kind {
+                let a = item.at.moved(area.x, area.y);
+                let (dx, dy) = (x - a.x - a.w / 2, y - a.y - a.h / 2);
+                let to = if look.large { outline.around(dx, dy.div_euclid(2)) } else { outline.around(2 * dx, dy) };
+                out.extend(to.map(Action::GoTo));
+                // The original's map has done its duty then.
+                if !self.options.direct_windows {
+                    self.held = None;
+                    self.close(i);
+                }
+                return;
+            }
             if let Kind::Map { outline, .. } = &item.kind {
                 let a = item.at.moved(area.x, area.y);
                 let (x, y) = ((x - a.x).clamp(0, a.w - 1), (y - a.y).clamp(0, a.h - 1));
@@ -1182,6 +1194,9 @@ impl Ui {
                     let (column, row) = outline.place(outline.center);
                     out.push(Action::GoTo(outline.node(column + left_right * step, row + up_down * step)));
                 }
+                Kind::Around { outline, .. } => {
+                    out.extend(outline.around(8 * left_right, 4 * up_down).map(Action::GoTo));
+                }
                 Kind::World { window } => {
                     let step = 40 * self.scale as i32;
                     let (dx, dy) = (left_right * step, up_down * step);
@@ -1248,7 +1263,7 @@ impl Ui {
         let item = p.items[n].clone();
         self.windows[i].chosen = Some(item.at);
         match item.kind {
-            Kind::Slider { .. } | Kind::Map { .. } | Kind::World { .. } => self.windows[i].adjust ^= true,
+            Kind::Slider { .. } | Kind::Map { .. } | Kind::Around { .. } | Kind::World { .. } => self.windows[i].adjust ^= true,
             Kind::Edit { text } if self.windows[i].window != Window::Letters => {
                 self.open(game, Window::Letters);
                 if let Some(w) = self.windows.last_mut() {
@@ -1285,7 +1300,9 @@ impl Ui {
         let first = self.is_first();
         let Some(road) = &mut self.road else { return out };
         if road.points.last() == Some(&at) {
-            self.open(game, Window::Road);
+            if !first {
+                self.open(game, Window::Road);
+            }
         } else if let Some(n) = road.points.iter().position(|p| *p == at) {
             // Back to this point.
             road.points.truncate(n + 1);
@@ -1300,7 +1317,7 @@ impl Ui {
             if game.node(at).flag.is_some() {
                 self.finish_road(&mut out);
             }
-        } else {
+        } else if !first {
             self.open(game, Window::Road);
         }
         out

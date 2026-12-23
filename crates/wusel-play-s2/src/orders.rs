@@ -13,7 +13,8 @@ use wusel_s2::buildings::What;
 use wusel_s2::buildings::warehouse::Orders;
 use wusel_s2::buildings::warehouse::Item;
 use wusel_s2::commands::{Command, ShipOrder};
-use wusel_s2::data::{DISTRIBUTION, MILITARY_SCALE, TOOLS, TRANSPORT_GROUP, TRANSPORT_GROUPS};
+use wusel_s2::data::{DISTRIBUTION, Good, MILITARY_SCALE, TOOLS, TRANSPORT_GROUP, TRANSPORT_GROUPS};
+use wusel_s2::first;
 use wusel_s2::geometry::Pt;
 use wusel_s2::object::Kind;
 use wusel_s2::pacts::{PactKind, PactState};
@@ -45,6 +46,9 @@ pub struct Wishes {
     tool_orders: Option<Wish<[u8; TOOLS]>>,
     military: Option<Wish<[u8; MILITARY_SCALE.len()]>>,
     transport: Option<Wish<[u8; TRANSPORT_GROUPS]>>,
+    /// The first game's orders of goods: for transport and for leaving a store.
+    goods: [Option<Wish<Vec<Good>>>; 2],
+    garrisons: Option<Wish<([[u8; 2]; 4], u8)>>,
 }
 
 /// The settings as the state has them.
@@ -168,12 +172,64 @@ impl Desk<'_> {
             }
             Action::PlaceCastle(at) => one(Command::PlaceCastle { at: point(*at) }),
             Action::CallKnights(count) => one(Command::CallKnights { count: *count as u32 }),
+            Action::RelieveKnights => one(Command::RelieveKnights),
+            Action::MoveGood { good, to, stores } => {
+                let mut goods = self.goods_order(*stores);
+                let good = names::rules_good(*good);
+                let Some(from) = goods.iter().position(|&g| g == good) else { return Vec::new() };
+                goods.remove(from);
+                goods.insert((*to as usize).min(goods.len()), good);
+                self.order_goods(goods, *stores)
+            }
+            Action::UsualOrder { stores } => {
+                let usual = if *stores { first::EVACUATION_ORDER } else { first::TRANSPORT_ORDER };
+                self.order_goods(usual.to_vec(), *stores)
+            }
+            Action::Garrison { threat, least, more } => {
+                let (mut steps, castle) = self.garrisons();
+                let Some([most, fewest]) = steps.get_mut(*threat as usize) else { return Vec::new() };
+                let changed = if *least { &mut *fewest } else { &mut *most };
+                *changed = if *more { (*changed + 1).min(4) } else { changed.saturating_sub(1) };
+                // One pushes the other along.
+                if *least { *most = (*most).max(*fewest) } else { *fewest = (*fewest).min(*most) }
+                self.set_garrisons(steps, castle)
+            }
+            Action::KeepKnights { more } => {
+                let (steps, castle) = self.garrisons();
+                let castle = if *more { castle + 1 } else { castle.saturating_sub(1) };
+                self.set_garrisons(steps, castle.clamp(1, 99))
+            }
             Action::Treaty { player, alliance, accept } => {
                 let kind = if *alliance { PactKind::Alliance } else { PactKind::NonAggression };
                 self.treaty(*player as u8, kind, *accept).into_iter().collect()
             }
             _ => Vec::new(),
         }
+    }
+
+    /// The first game's order of transport or of leaving a store.
+    fn goods_order(&mut self, stores: bool) -> Vec<Good> {
+        let has = match self.state.players[self.player as usize].first {
+            Some(first) if stores => first.evacuation.to_vec(),
+            _ => self.state.transport_order(self.player).to_vec(),
+        };
+        wanted(&mut self.wishes.goods[stores as usize], has, self.state.now())
+    }
+
+    fn order_goods(&mut self, goods: Vec<Good>, stores: bool) -> Vec<Command> {
+        self.wishes.goods[stores as usize] = Some(Wish { value: goods.clone(), since: self.state.now() });
+        vec![Command::GoodsOrder { goods, stores }]
+    }
+
+    fn garrisons(&mut self) -> ([[u8; 2]; 4], u8) {
+        let first = self.state.players[self.player as usize].first;
+        let has = first.map_or(([[0; 2]; 4], 1), |f| (f.garrisons, f.castle_knights));
+        wanted(&mut self.wishes.garrisons, has, self.state.now())
+    }
+
+    fn set_garrisons(&mut self, steps: [[u8; 2]; 4], castle: u8) -> Vec<Command> {
+        self.wishes.garrisons = Some(Wish { value: (steps, castle), since: self.state.now() });
+        vec![Command::Garrisons { steps, castle }]
     }
 
     fn set(&mut self, setting: Setting, value: u8) -> Vec<Command> {

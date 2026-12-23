@@ -412,6 +412,8 @@ impl Look for S2Look {
                 down => m::ROAD_SLOPES + 3 + down.max(-3).unsigned_abs() as usize,
             },
             MarkInfo::RoadBack => m::ROAD_BACK,
+            // Nothing: these are the first game's.
+            MarkInfo::RoadBlocked | MarkInfo::Beside => return true,
         }));
         true
     }

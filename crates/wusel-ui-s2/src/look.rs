@@ -379,7 +379,12 @@ pub struct FirstTexts(pub std::collections::BTreeMap<String, String>);
 impl FirstTexts {
     /// One of the numbered lines of its windows.
     pub fn line(&self, n: u16) -> &str {
-        self.0.get(&format!("STATTEXT{n}")).map_or("", |t| t.trim())
+        self.raw_line(n).trim()
+    }
+
+    /// The same with the blanks it begins with, which put it in its place.
+    pub fn raw_line(&self, n: u16) -> &str {
+        self.0.get(&format!("STATTEXT{n}")).map_or("", |t| t.trim_end())
     }
 }
 

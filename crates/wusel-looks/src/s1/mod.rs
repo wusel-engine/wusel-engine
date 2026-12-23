@@ -183,11 +183,13 @@ impl Look for S1Look {
             MarkInfo::Site(s) | MarkInfo::Cursor(Some(s)) => site(s),
             MarkInfo::Cursor(None) => pointer::NOTHING,
             MarkInfo::Selected => pointer::FRAME,
-            MarkInfo::RoadEnd => pointer::DOT,
+            MarkInfo::RoadEnd => pointer::NOTHING,
             MarkInfo::RoadNext(slope) => {
                 (pointer::SLOPE as i32 + 4 + slope.clamp(-4, 4) as i32) as usize
             }
             MarkInfo::RoadBack => pointer::UNDO,
+            MarkInfo::RoadBlocked => pointer::IMPOSSIBLE,
+            MarkInfo::Beside => pointer::DOT,
         }));
         true
     }
