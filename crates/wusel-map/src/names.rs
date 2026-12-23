@@ -216,7 +216,8 @@ pub fn thing_number(game: Game, kind: ThingKind, name: &str) -> Option<u16> {
     in_list(list, name)
 }
 
-const S4_TRIBES: [&str; 5] = ["roman", "viking", "maya", "dark", "trojan"];
+/// Those of Settlers III by the rules of Settlers IV come last ([`S4_OWN_TRIBES`]).
+const S4_TRIBES: [&str; 9] = ["roman", "viking", "maya", "dark", "trojan", "egyptian", "asian", "amazon", "roman_iii"];
 const S3_TRIBES: [&str; 4] = ["roman", "egyptian", "asian", "amazon"];
 
 fn tribes(game: Game) -> &'static [&'static str] {
@@ -226,6 +227,9 @@ fn tribes(game: Game) -> &'static [&'static str] {
         _ => &[],
     }
 }
+
+/// Tribes only this engine has in Settlers IV: the original game knows none of these numbers.
+pub const S4_OWN_TRIBES: std::ops::RangeInclusive<u32> = 5..=8;
 
 /// Name of a tribe by its number in the map file.
 pub fn tribe(game: Game, id: u32) -> String {

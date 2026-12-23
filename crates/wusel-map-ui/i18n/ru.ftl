@@ -722,3 +722,4 @@ map-word-dark = Тёмное племя
 map-word-egyptian = Египтяне
 map-word-asian = Азиаты
 map-word-amazon = Амазонки
+map-word-roman-iii = Римляне (III)

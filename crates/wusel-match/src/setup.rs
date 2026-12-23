@@ -376,12 +376,13 @@ impl Setup {
         }
     }
 
-    /// A setup for a map of Settlers IV, with the teams and goods it suggests.
+    /// A setup for a map of Settlers IV, with the teams and goods it suggests. (Maps of the
+    /// editor may have the tribes of Settlers III.)
     pub fn for_s4(map: &MapFile, title: &str, host: &str, games: Vec<GameId>) -> wusel_formats::Result<Setup> {
         let of_map = GameSetup::from_map(map);
         let players = map.players()?;
         let tribes = players.iter().map(|p| {
-            let number = u8::try_from(p.tribe).ok().filter(|&t| t <= 4)?;
+            let number = u8::try_from(p.tribe).ok().filter(|&t| GameId::S4.all_tribes().any(|o| o == t))?;
             Some(Tribe { game: GameId::S4, number })
         });
         let mut s = Setup::new(Map { game: GameId::S4, name: title.into(), checksum: 0 }, tribes.collect(), host, games);

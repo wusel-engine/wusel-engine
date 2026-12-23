@@ -722,3 +722,4 @@ map-word-dark = Dunkles Volk
 map-word-egyptian = Ägypter
 map-word-asian = Asiaten
 map-word-amazon = Amazonen
+map-word-roman-iii = Römer (III)
