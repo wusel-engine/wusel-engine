@@ -209,7 +209,8 @@ fn the_dark_tribe_anywhere() {
             m.step(&[]);
         }
         let after = look(&m);
-        assert!(!m.defeated(n) && after.1 > 0 && after.2 == 1, "{name}: {begun:?}, later {after:?}");
+        // (the computer player may have built more farms by now)
+        assert!(!m.defeated(n) && after.1 > 0 && after.2 >= 1, "{name}: {begun:?}, later {after:?}");
         played += 1;
     }
     assert!(played > 2 || files::folder(GameId::S4).is_none());
