@@ -26,6 +26,7 @@ gives 4,3 STONE
 bricklayer 4,1 NORTH_WEST
 bricklayer 0,2 NORTH_EAST
 bricklayer 4,3 NORTH_WEST
+bricklayer -3,1 NORTH_EAST
 build_marks -3,-1 -2,-2 0,-2 2,0 3,2 2,3 -1,1
 
 building FORESTER
@@ -46,6 +47,7 @@ build 4,3 STONE 1
 bricklayer 4,1 NORTH_WEST
 bricklayer 0,3 NORTH_EAST
 bricklayer 4,3 NORTH_WEST
+bricklayer 3,4 NORTH_EAST
 build_marks -1,-1 0,-2 2,0 3,1 3,3 1,2 -1,2
 
 building LUMBERJACK
@@ -67,6 +69,7 @@ gives 4,2 TRUNK
 bricklayer 4,1 NORTH_WEST
 bricklayer -2,2 NORTH_EAST
 bricklayer 4,3 NORTH_WEST
+bricklayer 2,4 NORTH_WEST
 build_marks -2,-1 -2,-3 0,-2 3,0 2,2 1,3 -1,2
 
 building SAWMILL
@@ -89,6 +92,7 @@ gives 5,5 PLANK
 bricklayer -3,1 NORTH_EAST
 bricklayer 4,1 NORTH_WEST
 bricklayer 4,4 NORTH_WEST
+bricklayer 3,6 NORTH_EAST
 build_marks -3,-1 -3,-4 0,-3 4,0 3,2 3,5 0,2
 saw -2,2 NORTH_WEST
 
@@ -112,6 +116,8 @@ wants -3,1 FISH
 gives 4,5 COAL
 bricklayer 0,3 NORTH_EAST
 bricklayer 3,3 NORTH_WEST
+bricklayer -3,1 NORTH_EAST
+bricklayer 2,4 NORTH_WEST
 build_marks -3,-1 -1,-1 1,0 3,1 2,2 1,3 -1,1
 mine_work 3 SOUTH_WEST BREAD MEAT FISH
 
@@ -136,6 +142,7 @@ gives 1,4 IRONORE
 bricklayer -2,1 NORTH_EAST
 bricklayer 3,1 NORTH_WEST
 bricklayer 1,4 NORTH_WEST
+bricklayer 0,-2 NORTH_WEST
 build_marks -3,-1 -3,-3 -1,-2 0,-1 2,0 1,1 -3,0
 mine_work 3 SOUTH_WEST MEAT FISH BREAD
 
@@ -161,6 +168,8 @@ wants -3,0 MEAT
 gives 3,4 GOLDORE
 bricklayer 0,1 NORTH_EAST
 bricklayer 4,3 NORTH_WEST
+bricklayer 1,-2 NORTH_WEST
+bricklayer 2,4 NORTH_EAST
 build_marks -2,-1 -1,-3 0,-3 0,0 3,1 1,1 -1,1
 mine_work 3 SOUTH_WEST FISH BREAD MEAT
 
@@ -186,6 +195,7 @@ bricklayer -4,-4 NORTH_EAST
 bricklayer -2,1 NORTH_EAST
 bricklayer 2,2 NORTH_EAST
 bricklayer 5,3 NORTH_WEST
+bricklayer 4,5 NORTH_EAST
 build_marks -2,-1 -3,-4 -1,-4 4,0 5,2 4,3 1,1
 molten_metal 0,0
 melt_input -1,2 NORTH_EAST GOLDORE
@@ -213,6 +223,9 @@ gives -1,5 IRON
 bricklayer 1,2 NORTH_EAST
 bricklayer 0,3 NORTH_WEST
 bricklayer 5,3 NORTH_WEST
+bricklayer -3,2 NORTH_EAST
+bricklayer 4,4 NORTH_WEST
+bricklayer -1,4 NORTH_EAST
 build_marks -3,-1 -2,-3 0,-3 4,0 2,1 1,1 -1,2
 molten_metal 0,0
 melt_input 0,3 NORTH_EAST IRONORE
@@ -239,6 +252,8 @@ wants 1,5 COAL
 bricklayer -2,2 NORTH_EAST
 bricklayer 5,2 NORTH_WEST
 bricklayer 5,4 NORTH_WEST
+bricklayer 3,6 NORTH_EAST
+bricklayer 1,3 NORTH_WEST
 build_marks -2,-1 -2,-4 1,-1 4,1 3,2 3,5 0,3
 smith_drop 4,5
 oven 1,3 NORTH_EAST
@@ -264,6 +279,8 @@ wants 2,1 COAL
 bricklayer 1,1 NORTH_WEST
 bricklayer -3,2 NORTH_EAST
 bricklayer -1,2 NORTH_WEST
+bricklayer 4,6 NORTH_WEST
+bricklayer 2,5 NORTH_EAST
 build_marks -3,-1 -3,-4 0,-2 0,0 2,4 -1,1 -3,1
 smith_drop 3,2
 oven 1,2 NORTH_EAST
@@ -293,6 +310,8 @@ bricklayer -1,3 NORTH_EAST
 bricklayer 2,3 NORTH_EAST
 bricklayer 8,4 NORTH_WEST
 bricklayer 5,5 NORTH_WEST
+bricklayer 7,1 NORTH_WEST
+bricklayer 7,5 NORTH_WEST
 build_marks -3,-1 -3,-5 1,-3 6,0 2,1 3,3 0,3
 work_center 2,8
 
@@ -321,6 +340,7 @@ bricklayer -5,1 NORTH_EAST
 bricklayer -2,3 NORTH_EAST
 bricklayer 0,3 NORTH_WEST
 bricklayer 6,3 NORTH_WEST
+bricklayer 4,5 NORTH_EAST
 build_marks -5,-1 -4,-4 -1,-4 4,0 5,4 1,2 -3,1
 pig_feed -2,3
 animals -2,2 -4,1 -1,1 1,3
@@ -344,6 +364,7 @@ bricklayer -4,1 NORTH_EAST
 bricklayer 3,1 NORTH_WEST
 bricklayer -2,3 NORTH_EAST
 bricklayer 1,3 NORTH_WEST
+bricklayer -3,-3 NORTH_EAST
 build_marks -3,-1 -3,-4 -1,-2 -1,-3 2,0 1,2 -1,3
 
 building WATERWORKS
@@ -364,6 +385,8 @@ build 3,1 STONE 3
 gives 1,3 WATER
 bricklayer 2,1 NORTH_WEST
 bricklayer -1,2 NORTH_EAST
+bricklayer 2,3 NORTH_WEST
+bricklayer -3,1 NORTH_EAST
 build_marks -3,-1 -3,-3 -2,-4 1,-2 1,0 1,2 -1,1
 
 building SLAUGHTERHOUSE
@@ -385,6 +408,9 @@ wants 3,3 PIG
 gives 0,2 MEAT
 bricklayer 3,0 NORTH_WEST
 bricklayer -3,1 NORTH_EAST
+bricklayer 6,5 NORTH_WEST
+bricklayer 2,5 NORTH_EAST
+bricklayer 3,3 NORTH_EAST
 build_marks -2,-1 -2,-4 0,-3 4,2 4,3 2,3 0,1
 
 building BAKER
@@ -409,6 +435,8 @@ gives 5,0 BREAD
 bricklayer 4,0 NORTH_WEST
 bricklayer 1,1 NORTH_WEST
 bricklayer -2,2 NORTH_EAST
+bricklayer -5,-1 NORTH_EAST
+bricklayer 0,3 NORTH_WEST
 build_marks -4,-1 -4,-3 -3,-5 0,-3 1,0 3,1 -2,1
 oven -1,3 NORTH_EAST
 smoke 0,1
@@ -457,6 +485,8 @@ bricklayer -4,0 NORTH_EAST
 bricklayer -1,3 NORTH_EAST
 bricklayer 7,3 NORTH_WEST
 bricklayer 6,6 NORTH_WEST
+bricklayer 3,5 NORTH_EAST
+bricklayer 7,5 NORTH_WEST
 build_marks -4,-1 -3,-3 -1,-3 4,0 6,2 5,5 2,4
 donkey_feed -1,3 NORTH_EAST
 donkey_feed -3,1 SOUTH_WEST
@@ -479,6 +509,9 @@ build 5,3 STONE 3
 bricklayer -4,1 NORTH_EAST
 bricklayer 2,2 NORTH_EAST
 bricklayer 5,3 NORTH_WEST
+bricklayer 0,4 NORTH_EAST
+bricklayer 4,4 NORTH_EAST
+bricklayer 1,3 NORTH_WEST
 build_marks -4,-1 -4,-4 -2,-4 3,0 4,2 1,1 -1,3
 
 building MEDIUM_LIVINGHOUSE
@@ -501,6 +534,9 @@ bricklayer -2,1 NORTH_EAST
 bricklayer 5,2 NORTH_WEST
 bricklayer 2,4 NORTH_EAST
 bricklayer 4,4 NORTH_WEST
+bricklayer 0,3 NORTH_EAST
+bricklayer 1,2 NORTH_EAST
+bricklayer -4,0 NORTH_EAST
 build_marks -4,-1 -4,-4 -2,-5 2,-1 4,2 1,1 0,1
 
 building BIG_LIVINGHOUSE
@@ -524,6 +560,9 @@ bricklayer 2,2 NORTH_WEST
 bricklayer 7,2 NORTH_WEST
 bricklayer 4,3 NORTH_EAST
 bricklayer 7,4 NORTH_WEST
+bricklayer -5,-1 NORTH_EAST
+bricklayer 6,5 NORTH_EAST
+bricklayer 0,2 NORTH_EAST
 build_marks -4,-1 -5,-6 -2,-6 3,-2 6,1 6,3 -1,1
 
 building LOOKOUT_TOWER
@@ -539,6 +578,8 @@ build 0,3 PLANK 2
 build 2,2 STONE 2
 bricklayer -1,2 NORTH_EAST
 bricklayer 2,2 NORTH_WEST
+bricklayer 0,-2 NORTH_WEST
+bricklayer 1,3 NORTH_EAST
 build_marks -1,-1 -2,-3 -2,-4 0,-1 1,0 1,2 -1,1
 
 building TOWER
@@ -554,6 +595,7 @@ build 3,1 STONE 3
 bricklayer -2,1 NORTH_EAST
 bricklayer 3,1 NORTH_WEST
 bricklayer 2,3 NORTH_WEST
+bricklayer 0,2 NORTH_EAST
 build_marks -2,-1 -1,-1 1,-1 2,0 2,2 1,2 -1,1
 garrison INFANTRY 2,1 -16,23 left
 garrison BOWMAN -2,-2 -7,60 right
@@ -574,6 +616,9 @@ build 3,4 STONE 5
 bricklayer -3,1 NORTH_EAST
 bricklayer 5,2 NORTH_WEST
 bricklayer 0,2 NORTH_EAST
+bricklayer 4,4 NORTH_EAST
+bricklayer 2,4 NORTH_EAST
+bricklayer 5,4 NORTH_WEST
 build_marks -3,-1 -2,-3 1,-2 3,0 4,3 1,2 -1,1
 garrison INFANTRY 0,0 -1,0 right
 garrison INFANTRY 1,0 18,13 right
@@ -605,6 +650,9 @@ bricklayer -3,2 NORTH_EAST
 bricklayer 7,2 NORTH_WEST
 bricklayer 5,5 NORTH_WEST
 bricklayer 4,6 NORTH_WEST
+bricklayer -6,-6 NORTH_EAST
+bricklayer -4,-8 NORTH_WEST
+bricklayer 2,7 NORTH_EAST
 build_marks -5,-1 -5,-5 -5,-9 2,-3 6,1 4,5 0,3
 garrison INFANTRY -6,-3 -85,41 left
 garrison INFANTRY 0,2 -25,-1 left
@@ -634,6 +682,7 @@ build 3,4 STONE 4
 bricklayer -3,0 NORTH_EAST
 bricklayer 5,2 NORTH_WEST
 bricklayer 2,3 NORTH_WEST
+bricklayer 4,4 NORTH_WEST
 build_marks -3,-1 -3,-4 0,-2 3,0 4,2 3,3 -1,1
 heal 1,3
 
@@ -660,6 +709,7 @@ bricklayer -1,2 NORTH_EAST
 bricklayer 4,2 NORTH_WEST
 bricklayer 1,3 NORTH_EAST
 bricklayer 4,5 NORTH_EAST
+bricklayer -3,4 NORTH_EAST
 build_marks -2,-1 -1,-3 2,0 6,5 2,4 -3,3 -3,2
 work_center -1,3
 
@@ -678,6 +728,10 @@ build 3,5 STONE 6
 wants 1,3 PLANK
 wants -1,1 IRON
 bricklayer 2,2 NORTH_WEST
+bricklayer -1,1 NORTH_EAST
+bricklayer 1,3 NORTH_EAST
+bricklayer 2,3 NORTH_WEST
+bricklayer 2,1 NORTH_WEST
 build_marks -1,-1 -1,-2 0,-1 0,0 1,0 1,1 1,2
 
 building HARBOR
@@ -698,6 +752,9 @@ wants 3,5 NO_MATERIAL
 wants -2,2 NO_MATERIAL
 wants 0,4 NO_MATERIAL
 bricklayer -1,1 NORTH_EAST
+bricklayer 2,3 NORTH_WEST
+bricklayer 1,1 NORTH_WEST
+bricklayer 1,3 NORTH_EAST
 build_marks 0,0 0,0 1,2 1,2 0,1 0,1 -1,0
 
 building STOCK
@@ -723,6 +780,7 @@ bricklayer -1,5 NORTH_EAST
 bricklayer 6,5 NORTH_WEST
 bricklayer 2,8 NORTH_EAST
 bricklayer 6,8 NORTH_WEST
+bricklayer 1,1 NORTH_WEST
 build_marks 0,0 0,0 0,0 0,0 0,0 0,0 0,0
 
 building TEMPLE
@@ -746,6 +804,9 @@ wants -4,0 WINE
 bricklayer 7,3 NORTH_WEST
 bricklayer 0,3 NORTH_EAST
 bricklayer 4,4 NORTH_WEST
+bricklayer -4,0 NORTH_EAST
+bricklayer -1,-5 NORTH_WEST
+bricklayer 5,6 NORTH_WEST
 build_marks -4,-1 -4,-4 -2,-5 1,-2 5,1 3,2 1,3
 
 building BIG_TEMPLE
@@ -771,6 +832,8 @@ bricklayer 7,4 NORTH_WEST
 bricklayer 7,6 NORTH_WEST
 bricklayer 3,6 NORTH_EAST
 bricklayer 6,7 NORTH_WEST
+bricklayer 5,0 NORTH_WEST
+bricklayer 0,4 NORTH_WEST
 build_marks -4,-1 -4,-4 0,-4 4,0 6,5 2,5 -1,2
 
 building MARKET_PLACE
@@ -795,6 +858,8 @@ wants 5,9 NO_MATERIAL
 wants 6,8 NO_MATERIAL
 bricklayer 3,3 NORTH_WEST
 bricklayer 0,4 NORTH_EAST
+bricklayer 4,7 NORTH_WEST
+bricklayer 2,7 NORTH_EAST
 build_marks 0,0 2,2 3,4 3,5 2,6 1,5 0,2
 
 building MACHINE_HALL
@@ -818,6 +883,8 @@ wants 1,3 PLANK
 wants 3,7 STONE
 bricklayer -2,1 NORTH_EAST
 bricklayer 1,3 NORTH_WEST
+bricklayer 4,2 NORTH_WEST
+bricklayer 4,5 NORTH_WEST
 build_marks -2,-1 -1,-2 1,0 3,1 3,3 1,2 0,3
 
 building WINEGROWER
@@ -839,5 +906,6 @@ gives -1,3 WINE
 bricklayer 3,1 NORTH_WEST
 bricklayer -3,3 NORTH_EAST
 bricklayer 3,3 NORTH_WEST
+bricklayer 1,4 NORTH_EAST
 build_marks -2,-1 -1,-2 2,0 1,1 0,2 -2,2 -4,2
 work_center 6,7
