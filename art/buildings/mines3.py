@@ -47,7 +47,7 @@ def egyptian():
 def roman():
     """Masonry with a red roof whose gable carries the hoist; a porch of planks over the way in."""
     wall = material("wall", [(104, 96, 78), (186, 174, 148), (246, 236, 208)], (.6, .6, .6), detail=6, bump=.5)
-    clay = straw_colors("clay", [(74, 18, 0), (124, 32, 2), (178, 50, 6), (232, 80, 18)], (.5, .5, .5), .8, 3)
+    clay = straw_colors("clay", [(70, 14, 0), (146, 34, 2), (214, 58, 8), (250, 96, 26)], (.5, .5, .5), .8, 3)
     ridge = material("ridge", [(84, 22, 0), (152, 42, 6), (212, 70, 18)], (.4, .4, .4), bump=.4)
     W, D, H, R = 34, 44, 54, 17
     left, right, far, rear = shaft(0, 0, W, D, 0, H)
@@ -82,7 +82,7 @@ def roman():
     a, b = Vector((W / 2, -f, top)), Vector((W / 2, D + f, top))
     for side in (-1, 1):
         v = Vector((side * W / 2 * (1 + k), 0, -R * (1 + k)))
-        tiled(a, b - a, v, 3 if side < 0 else 8, 7, 14, clay, 2.6, (300, 130), 1.9)
+        tiled(a, b - a, v, 3 if side < 0 else 8, 11, 16, clay, 2.4, (320, 200), 1.2, None, .5, .5, 4)
         c, d = a + v + Vector((-side * 2, 2, -2)), b + v + Vector((-side * 2, -2, -2))
         beam(c, d, 2.2, M["beam"])
         beam(a + Vector((0, 1, -2.6)), c, 2.4, M["beam"])
@@ -100,7 +100,7 @@ def roman():
     boards(((0, y0, 0), (x, y0, 0), (x, y0, h), (0, y0, h + 9)), 5, M["brown"], 1.2)
     boards(((x, y1, 0), (0, y1, 0), (0, y1, h + 9), (x, y1, h)), 5, M["brown"], 1.2)
     mesh("inside", [(-2.4, y0 + 1, 0), (-2.4, y1 - 1, 0), (-2.4, y1 - 1, h), (-2.4, y0 + 1, h)], [(0, 1, 2, 3)], M["dark"])
-    tiled((1, y1 + 4, h + 13), (0, y0 - y1 - 8, 0), (x - 6, 0, -15), 5, 4, 8, clay, 2.6, (170, 90), 1.9)
+    tiled((1, y1 + 4, h + 13), (0, y0 - y1 - 8, 0), (x - 6, 0, -15), 5, 6, 9, clay, 2.4, (180, 110), 1.2, None, .5, .5, 4)
     beam((x - 4, y0 - 4, h + 1), (x - 4, y1 + 4, h + 1), 2.2, M["beam"])
     pile((15, -14, 0), pale, (12, 11, 8), ((0, 0, 0), (15.5, 1, 0), (2, 2, 1)), .02)
     beam((W, 2, 34), (W + 20, -2, 6), 4.6, M["plank"], 2.4)
