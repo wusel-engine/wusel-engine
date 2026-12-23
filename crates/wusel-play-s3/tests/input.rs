@@ -256,7 +256,9 @@ fn the_first_tap_on_a_phone() {
     assert!(!desk.table.place(0).touch);
     desk.table.input.set_phone(true);
     desk.frame();
-    assert!(desk.table.place(0).touch && !desk.table.place(0).ui.show_pointer);
+    assert!(desk.table.place(0).touch);
+    desk.draw("first-tap");
+    assert!(!desk.table.place(0).ui.show_pointer);
     desk.tap(desk.at_control(0, |a| matches!(a, Act::Show(Page::Build(_)))));
     let house = desk.at_control(0, |a| *a == Act::Mode(Aim::Build(LUMBERJACK)));
     // its keyboard is one on the screen, or the button "back"
