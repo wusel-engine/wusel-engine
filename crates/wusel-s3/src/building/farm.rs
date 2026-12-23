@@ -12,6 +12,7 @@ use crate::arena::BuildingId;
 use crate::geo::{Pos, rings};
 use crate::ground::Standing;
 use crate::kinds::{BuildingKind, MovableKind};
+use crate::movable::{Movable, cargo};
 use crate::state::{State, World};
 use serde::{Deserialize, Serialize};
 
@@ -96,9 +97,20 @@ pub(crate) fn take_pig(w: &mut World<'_>, id: BuildingId, place: u8) {
 
 // --- donkeys ---
 
+/// Whether so many donkeys of the player have nothing to do that the farm rests.
+fn has_enough_donkeys(w: &World<'_>, id: BuildingId) -> bool {
+    let enough = w.s.numbers.donkeys_idle as usize;
+    let Some(player) = w.s.buildings.get(id).map(|b| b.player).filter(|_| enough > 0) else { return false };
+    let is_idle = |m: &&Movable| m.player == player && m.kind == MovableKind::Donkey && cargo::is_free(m);
+    w.s.movables.iter().filter(is_idle).take(enough).count() == enough
+}
+
 /// Feeds the first donkey that is hungry, or begins with a new one. False when
 /// all of them have eaten. A grown donkey leaves the farm.
 pub(crate) fn feed_donkey(w: &mut World<'_>, id: BuildingId) -> bool {
+    if has_enough_donkeys(w, id) {
+        return false;
+    }
     let (now, digests) = (w.s.now, w.s.numbers.donkey_growth);
     let Some((farm, places)) = farm(w.s, id) else { return false };
     let is_hungry = |a: &Animal| now.saturating_sub(a.fed) >= digests;

@@ -6,8 +6,10 @@
 
 //! Mines. The work of the miner is in [`crate::movable::crafts`].
 
-use super::Part;
+use super::{Building, Part};
 use crate::arena::BuildingId;
+use crate::data::BuildingData;
+use crate::geo::{Pos, rings};
 use crate::notify::Notice;
 use crate::numbers::Numbers;
 use crate::read::Reader;
@@ -26,9 +28,9 @@ pub struct Mine {
 }
 
 impl Mine {
-    /// The miner brings his favourite food along.
+    /// The miner brings some food along, usually his favourite one.
     pub(super) fn new(numbers: &Numbers) -> Self {
-        Mine { meals: numbers.favourite_food, found: Vec::new() }
+        Mine { meals: numbers.free_work, found: Vec::new() }
     }
 
     /// How often something was found lately, in percent.
@@ -64,13 +66,25 @@ pub(crate) fn eat(w: &mut World<'_>, id: BuildingId) -> bool {
     meals > 0
 }
 
-/// Looks for the resource at any place under the mine and takes one unit.
+/// Where the miners of a mine at `pos` dig: under it, or around its middle.
+pub fn reach(data: &BuildingData, pos: Pos, numbers: &Numbers) -> Vec<Pos> {
+    match numbers.mine_radius {
+        0 => data.blocked_at(pos).collect(),
+        radius => rings(pos, 0, radius).collect(),
+    }
+}
+
+fn fields(b: &Building, numbers: &Numbers) -> Vec<Pos> {
+    reach(b.data(), b.pos, numbers)
+}
+
+/// Looks for the resource at any of the places and takes one unit.
 pub(crate) fn dig(w: &mut World<'_>, id: BuildingId) -> bool {
     let Some(b) = w.s.buildings.get(id) else { return false };
     let Some((resource, _)) = b.kind.mined() else { return false };
-    let (blocked, pos) = (&b.data().blocked, b.pos);
-    let place = w.s.rng.below(blocked.len() as u32) as usize;
-    let found = blocked.get(place).is_some_and(|&o| w.g.take_resource(pos.plus(o), resource));
+    let fields = fields(b, &w.s.numbers);
+    let place = fields.get(w.s.rng.below(fields.len() as u32) as usize).copied();
+    let found = place.is_some_and(|p| is_lucky(w, p) && w.g.take_resource(p, resource));
     // the miner goes on, in case a priest makes new ore, but the player should know
     let is_empty = !found && left(w.read(), id) == 0;
     let Some(b) = w.s.buildings.get_mut(id) else { return found };
@@ -86,9 +100,15 @@ pub(crate) fn dig(w: &mut World<'_>, id: BuildingId) -> bool {
     found
 }
 
-/// What is left under the mine.
+/// The less there is, the harder it is to find, if the numbers say so.
+fn is_lucky(w: &mut World<'_>, p: Pos) -> bool {
+    let full = w.s.numbers.mine_full;
+    full == 0 || w.s.rng.below(full) < w.g.resource(p).1 as u32
+}
+
+/// What is left for the mine.
 pub fn left(w: Reader<'_>, id: BuildingId) -> u32 {
     let Some(b) = w.s.buildings.get(id) else { return 0 };
     let Some((resource, _)) = b.kind.mined() else { return 0 };
-    b.data().blocked_at(b.pos).map(|p| w.g.resource(p)).filter(|r| r.0 == resource).map(|r| r.1 as u32).sum()
+    fields(b, &w.s.numbers).into_iter().map(|p| w.g.resource(p)).filter(|r| r.0 == resource).map(|r| r.1 as u32).sum()
 }

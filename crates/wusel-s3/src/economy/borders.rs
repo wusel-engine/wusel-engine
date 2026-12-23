@@ -329,7 +329,7 @@ impl World<'_> {
         // the first of the biggest
         let biggest = touches.iter().copied().rev().max_by_key(size);
         let home = biggest.unwrap_or_else(|| {
-            let settings = Settings::new(self.s.players[player as usize].people);
+            let settings = self.s.first_settings(self.s.players[player as usize].people);
             self.new_partition(player, settings)
         });
         for p in piece {

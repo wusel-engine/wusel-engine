@@ -13,6 +13,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::{Arc, mpsc};
 use wusel_match::ai::Computer;
 use wusel_match::setup::{Problem, Setup, Tribe, Wish};
+use wusel_match::starts::No;
 use wusel_match::{GameId, Match};
 use wusel_net::lobby::HostLobby;
 use wusel_net::lockstep::GuestSession;
@@ -74,6 +75,15 @@ impl Room {
             Room::Host { lobby, .. } => lobby.wish(wish),
             Room::Guest(g) => g.wish(wish),
         }
+    }
+
+    /// People at this machine who could not begin where they wanted, and why
+    /// not, since the last look.
+    pub fn refused(&mut self) -> Vec<(u8, No)> {
+        std::mem::take(match self {
+            Room::Host { lobby, .. } => &mut lobby.refused,
+            Room::Guest(g) => &mut g.refused,
+        })
     }
 
     pub fn code(&self) -> Option<&str> {

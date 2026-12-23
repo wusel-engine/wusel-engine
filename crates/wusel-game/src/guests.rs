@@ -165,7 +165,7 @@ impl Game {
         }
         let i = self.world.idx(p);
         self.world.height[i] = height;
-        self.shade_around(p);
+        self.world.relight(p);
         self.world.ground_changed(i);
     }
 

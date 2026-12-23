@@ -242,6 +242,9 @@ impl Game {
                 continue;
             }
             let uid = self.entities.get(id).unwrap().uid;
+            if !self.mil.fleeing.contains_key(&id) && self.dark_catch(id, self.world.owner_at(pos), owner) {
+                continue;
+            }
             let attempts = match self.mil.fleeing.get(&id) {
                 Some(&(u, a)) if u == uid => a,
                 _ => 0,

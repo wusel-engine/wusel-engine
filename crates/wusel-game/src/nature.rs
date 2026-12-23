@@ -136,6 +136,11 @@ impl Game {
         }
     }
 
+    /// Nothing can be built closer than this to an object of this type.
+    pub(crate) fn object_reach(&self, obj: u16) -> usize {
+        self.object_rings(obj).2
+    }
+
     /// Cells of the first `rings` rings around `p`, with their ring.
     fn ring_cells(&self, p: Pos, rings: usize) -> Vec<(Pos, usize)> {
         if rings == 0 {

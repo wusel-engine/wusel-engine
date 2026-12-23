@@ -80,9 +80,9 @@ impl Land for s3::Table {
         m.s3().map(|state| self.sights(state)).unwrap_or_default()
     }
 
-    fn look(&mut self, m: &Match, center: [f32; 2], zoom: f32, dt: f32, part: f32, size: (u32, u32)) {
+    fn look(&mut self, m: &Match, eyes: &[([f32; 2], f32)], dt: f32, part: f32, size: (u32, u32)) {
         if let Some(state) = m.s3() {
-            self.show_land(center, zoom);
+            self.show_lands(eyes);
             self.frame(state, [], dt, part, size);
         }
     }

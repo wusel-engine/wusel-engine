@@ -11,18 +11,20 @@
 //!   [`State::step_on`], [`State::apply_on`], [`State::with_ground`].
 
 use crate::save_layout;
-use crate::arena::{Arena, BuildingId};
+use crate::arena::{Arena, BuildingId, PartitionId};
 use crate::building::{Building, Part};
 use crate::command::{Command, CommandError};
 use crate::data;
 use crate::economy::Economy;
+use crate::economy::settings::Settings;
 use crate::fog::Fog;
 use crate::geo::Pos;
 use crate::goals::{self, Goals};
 use crate::ground::Ground;
 use crate::history::History;
-use crate::kinds::MovableKind;
+use crate::kinds::{MovableKind, People};
 use crate::land::S3Ground;
+use crate::mono;
 use crate::movable::{self, Movable};
 use crate::notify::{Fight, Notice};
 use crate::numbers::Numbers;
@@ -34,6 +36,7 @@ use crate::read::Reader;
 use crate::timer::{SLICE, Task, Timer};
 use crate::war::War;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::Write;
 use wusel_stats::Changes;
 
@@ -52,11 +55,24 @@ pub struct Options {
     pub last_team_wins: bool,
     /// Players may make alliances and end them, also those of their team.
     pub treaties: bool,
+    /// The economy, or the war and the magic, with the balancing of monoSettlers:
+    /// see [`crate::mono`]. Has to be set before the game begins.
+    pub mono_economy: bool,
+    pub mono_military: bool,
+    /// Everybody is quicker on trails.
+    pub fast_trails: bool,
+}
+
+impl Options {
+    /// The usual numbers, whatever was chosen ([`crate::mono`]).
+    pub fn without_bases(&mut self) {
+        (self.mono_economy, self.mono_military, self.fast_trails) = (false, false, false);
+    }
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false }
+        Options { fog: true, players_lose: true, last_team_wins: true, treaties: false, mono_economy: false, mono_military: false, fast_trails: false }
     }
 }
 
@@ -89,6 +105,12 @@ pub struct State {
     /// Fights going on, so that each is told once.
     pub(crate) fights: Vec<Fight>,
     pub(crate) history: History,
+    /// The base of the numbers, as it was when the game began: a later version may
+    /// have another one. What people changed is in `numbers`.
+    pub(crate) base: Changes,
+    /// When somebody hit a tower the last time, as long as its door is damaged.
+    /// Only if doors are mended ([`Numbers::door_mend`]).
+    pub(crate) hits: BTreeMap<BuildingId, u32>,
 
     // what follows from the rest or is of no importance for the game
     #[serde(skip)]
@@ -119,7 +141,7 @@ const SAVE_MAGIC: &[u8; 4] = b"WS3S";
 const HEAD: usize = 14;
 /// Rises with every change of what is saved. Older versions are converted in
 /// [`State::load`].
-pub const SAVE_VERSION: u16 = 2;
+pub const SAVE_VERSION: u16 = 3;
 
 impl State {
     /// A game with a land of its own.
@@ -140,6 +162,9 @@ impl State {
         for task in [Task::Objects, Task::Professions, Task::Fog, Task::Players] {
             timer.add(task, SLICE);
         }
+        let base = mono::base(&options);
+        let numbers = Numbers::new(&base, Changes::default());
+        let settings = |people| Settings::new(people, &numbers, mono::transport(&options));
         State {
             options,
             size,
@@ -151,13 +176,15 @@ impl State {
             movables: Arena::default(),
             buildings: Arena::default(),
             objects: Objects::new(tiles),
-            economy: Economy::new(tiles, &peoples),
+            economy: Economy::new(tiles, &peoples, settings),
             war: War::default(),
             fog: Fog::new(tiles, &playing),
             border_changes: 0,
             trees: movable::tree_shapes(),
             land: None,
-            numbers: Numbers::default(),
+            numbers,
+            base,
+            hits: BTreeMap::new(),
             fights: Vec::new(),
             history: History::default(),
             notices: Vec::new(),
@@ -180,7 +207,25 @@ impl State {
     /// has a building or a settler.
     pub fn set_numbers(&mut self, changes: &Changes) {
         debug_assert!(self.buildings.iter().next().is_none() && self.movables.iter().next().is_none());
-        self.numbers = Numbers::new(changes.clone());
+        self.base = mono::base(&self.options);
+        self.numbers = Numbers::new(&self.base, changes.clone());
+        for id in self.economy.partitions.ids::<PartitionId>() {
+            let owner = self.economy.partitions.get(id).and_then(|p| p.player);
+            let settings = self.first_settings(owner.map_or(People::Roman, |p| self.players[p as usize].people));
+            if let Some(p) = self.economy.partitions.get_mut(id) {
+                p.settings = settings;
+            }
+        }
+    }
+
+    /// The numbers the match's changes lie upon; empty: the usual ones.
+    pub fn base(&self) -> &Changes {
+        &self.base
+    }
+
+    /// The settings a people begins with on new land.
+    pub(crate) fn first_settings(&self, people: People) -> Settings {
+        Settings::new(people, &self.numbers, mono::transport(&self.options))
     }
 
     /// The land, if the state has its own.
@@ -263,6 +308,7 @@ impl State {
         if let Some(from) = from {
             save_layout::upgrade(&mut state, from.format);
         }
+        state.numbers = Numbers::new(&state.base, state.numbers.changes().clone());
         state.check().map_err(|e| LoadError::Damaged(e.into()))?;
         state.with(|w| w.restore());
         Ok(state)

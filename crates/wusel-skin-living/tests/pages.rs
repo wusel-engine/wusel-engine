@@ -16,11 +16,13 @@ use desk::Desk;
 use scene::{Look, SKIN, kinds, sit};
 use std::collections::HashSet;
 use wusel_input::device::PadButton as B;
+use wusel_menu::Out;
 use wusel_ui::{
     node::id,
     screen::Screen,
     skin::Skin,
     theme::Theme,
+    ui::What,
 };
 
 fn hd() -> Screen {
@@ -90,6 +92,30 @@ fn nor_in_other_letters() {
 #[test]
 fn nor_in_french_or_spanish() {
     everywhere(&["es", "fr"], &[Look::default()], whole);
+}
+
+/// Random maps that follow a sketch have more buttons.
+#[test]
+fn nor_with_a_sketch() {
+    let wrong: Vec<String> = std::thread::scope(|s| {
+        let one = |language: &'static str| {
+            s.spawn(move || {
+                let mut out = Vec::new();
+                for (size, screen) in screens() {
+                    let mut d = sit("generator", language, screen, Look::default());
+                    d.say("sketch", What::Press);
+                    d.say("reseed", What::Press);
+                    d.wait(0.5);
+                    assert_eq!(d.asked(|o| matches!(o, Out::Sketch(_))), 1, "{size}");
+                    out.extend(whole(&mut d, "generator").into_iter().map(|p| format!("{size} {language}: {p}")));
+                }
+                out
+            })
+        };
+        let all: Vec<_> = ["en", "de", "es", "fr", "ru", "zh-Hans"].into_iter().map(one).collect();
+        all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{} mistakes:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 #[test]

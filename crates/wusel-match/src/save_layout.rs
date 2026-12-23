@@ -9,7 +9,7 @@
 use wusel_layout::{History, Layout};
 
 /// The number of the layouts in this file. Raise it when a stored type changes.
-pub const SAVE_FORMAT: u32 = 2;
+pub const SAVE_FORMAT: u32 = 3;
 
 macro_rules! layout {
     ($format:expr, $versions:expr, $file:expr) => {
@@ -21,7 +21,11 @@ macro_rules! layout {
 pub static BESIDE: History = History {
     root: "Beside",
     current: SAVE_FORMAT,
-    layouts: &[layout!(2, "0.4.206 –", "beside/2.json"), layout!(1, "0.4.0 – 0.4.205", "beside/1.json")],
+    layouts: &[
+        layout!(3, "0.4.207 –", "beside/3.json"),
+        layout!(2, "0.4.206", "beside/2.json"),
+        layout!(1, "0.4.0 – 0.4.205", "beside/1.json"),
+    ],
     renames: &[],
 };
 
@@ -29,13 +33,17 @@ pub static BESIDE: History = History {
 pub static MIXED: History = History {
     root: "Rest",
     current: SAVE_FORMAT,
-    layouts: &[layout!(2, "0.4.206 –", "mixed/2.json"), layout!(1, "0.4.0 – 0.4.205", "mixed/1.json")],
+    layouts: &[
+        layout!(3, "0.4.207 –", "mixed/3.json"),
+        layout!(2, "0.4.206", "mixed/2.json"),
+        layout!(1, "0.4.0 – 0.4.205", "mixed/1.json"),
+    ],
     renames: &[],
 };
 
 /// What connects Settlers III with the match.
 pub static S3_LINK: History =
-    History { root: "S3Link", current: SAVE_FORMAT, layouts: &[layout!(2, "0.4.206 –", "s3-link/2.json")], renames: &[] };
+    History { root: "S3Link", current: SAVE_FORMAT, layouts: &[layout!(3, "0.4.207 –", "s3-link/3.json")], renames: &[] };
 
 #[cfg(test)]
 mod tests {
@@ -88,7 +96,7 @@ mod tests {
         t.trace_simple_type::<crate::mixed::S3Link>().unwrap();
         let s3_link = check::complete(check::part_of(S3_LINK.root, t.registry_unchecked()));
         // (all are written before one of them complains)
-        let done = [(&BESIDE, beside, "beside", 1), (&MIXED, mixed, "mixed", 1), (&S3_LINK, s3_link, "s3-link", 2)]
+        let done = [(&BESIDE, beside, "beside", 1), (&MIXED, mixed, "mixed", 1), (&S3_LINK, s3_link, "s3-link", 3)]
             .map(|(h, l, name, first)| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check::matches(h, &l, &format!("{folder}/{name}"), first))));
         done.into_iter().for_each(|d| d.unwrap());
     }

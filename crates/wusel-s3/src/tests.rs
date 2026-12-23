@@ -21,6 +21,7 @@ use wusel_stats::Changes;
 mod goals;
 mod looks;
 mod magic;
+mod mono;
 mod numbers;
 mod reader;
 mod sea;
@@ -642,6 +643,10 @@ fn buildings_fall_on_lost_land() {
 
 /// Meadows with a lake, a river, a mountain, trees and stones.
 fn varied_land(seed: u64, numbers: &Changes) -> State {
+    varied_land_with(seed, numbers, Options { players_lose: false, ..Default::default() })
+}
+
+fn varied_land_with(seed: u64, numbers: &Changes, options: Options) -> State {
     let landscape = |p: Pos| {
         let (x, y) = p.xy();
         match () {
@@ -669,7 +674,7 @@ fn varied_land(seed: u64, numbers: &Changes) -> State {
     // all pairs of peoples come up
     let people = |n: u64| People::ALL[(n % 4) as usize];
     let players = vec![Player::new(people(seed), 0), Player::new(people(seed + 1 + seed / 4), 1)];
-    let mut s = State::new(land, players, Options { players_lose: false, ..Default::default() }, seed);
+    let mut s = State::new(land, players, options, seed);
     s.set_numbers(numbers);
     s.with(|w| {
         for (player, p) in [(0, at(45, 60)), (1, at(100, 80))] {

@@ -74,25 +74,23 @@ pub(crate) fn head(path: &Path) -> Result<Head, String> {
 pub(crate) fn ground(path: &Path, _details: bool) -> Result<Ground, String> {
     let world = world(path)?;
     let (map, size) = (world.map(), world.size);
-    let mut cells = Vec::with_capacity(size.cells());
+    let surface = |kind: u8| match kind {
+        0..=3 => Surface::Water,
+        8..=10 => Surface::Desert,
+        11..=13 => Surface::Mountain,
+        14.. => Surface::Snow,
+        _ => Surface::Grass,
+    };
+    let mut cells = Vec::with_capacity(size.cells() * 2);
     for row in 0..size.rows() as i32 {
         for x in 0..size.columns() as i32 {
             // the rows of the file lean, those of the picture go to and fro
             let c = map.cell(x + (row + 1) / 2, row);
-            cells.push(Cell {
-                surface: match c.up {
-                    0..=3 => Surface::Water,
-                    8..=10 => Surface::Desert,
-                    11..=13 => Surface::Mountain,
-                    14.. => Surface::Snow,
-                    _ => Surface::Grass,
-                },
-                height: c.height,
-                tree: matches!(c.object, 8..=23),
-            });
+            let tree = matches!(c.object, 8..=23);
+            cells.extend([c.up, c.down].map(|kind| Cell { surface: surface(kind), height: c.height, tree }));
         }
     }
-    Ok(Ground { width: size.columns(), cells, grid: Grid::Triangles, starts: Vec::new(), shelf: 2, relief: 0.14 })
+    Ok(Ground { width: size.columns() * 2, cells, grid: Grid::Triangles, starts: Vec::new(), shelf: 2, relief: 0.14 })
 }
 
 #[cfg(test)]

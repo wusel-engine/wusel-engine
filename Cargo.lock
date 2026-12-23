@@ -4611,6 +4611,7 @@ dependencies = [
  "wusel-ai-s3",
  "wusel-ai-wl",
  "wusel-catalog",
+ "wusel-drawings",
  "wusel-formats",
  "wusel-formats-hd",
  "wusel-formats-s2",
@@ -4619,6 +4620,7 @@ dependencies = [
  "wusel-gpu",
  "wusel-input",
  "wusel-library",
+ "wusel-looks",
  "wusel-map",
  "wusel-map-ui",
  "wusel-mapgen",
@@ -4642,6 +4644,7 @@ dependencies = [
  "wusel-ui-s3",
  "wusel-view-s2",
  "wusel-view-s3",
+ "wusel-view-wl",
  "zip 2.6.1",
 ]
 

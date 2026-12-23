@@ -57,7 +57,7 @@ pub struct Tree {
 
 pub fn is_control(k: &Kind) -> bool {
     match k {
-        Kind::Switch(_) | Kind::Slider { .. } | Kind::Field { .. } | Kind::Choice { .. } | Kind::Keys { .. } => true,
+        Kind::Switch(_) | Kind::Slider { .. } | Kind::Field { .. } | Kind::Choice { .. } | Kind::Keys { .. } | Kind::Plot(_) => true,
         Kind::Rows(r) => r.count > 0,
         Kind::Carousel { stops, .. } => !stops.is_empty(),
         _ => false,
@@ -389,7 +389,7 @@ impl Lay<'_> {
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(64.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(200.0),
-            Kind::Chart(_) => m.px(600.0),
+            Kind::Chart(_) | Kind::Plot(_) => m.px(600.0),
             Kind::Explain { .. } => m.px(PARAGRAPH),
             Kind::Rows(r) => {
                 let w = if r.card_w > 0.0 { r.card_w * 4.0 } else { 600.0 };
@@ -445,7 +445,7 @@ impl Lay<'_> {
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(24.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(60.0),
-            Kind::Chart(_) => m.px(240.0),
+            Kind::Chart(_) | Kind::Plot(_) => m.px(240.0),
             Kind::Explain { .. } => m.px(160.0),
             Kind::Rows(r) => m.px(if r.card_w > 0.0 { r.card_w } else { 240.0 }),
             Kind::Carousel { .. } => m.px(320.0),
@@ -595,6 +595,7 @@ impl Lay<'_> {
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(14.0),
             Kind::Chart(_) => m.px(180.0),
+            Kind::Plot(p) => (w / if p.ratio > 0.0 { p.ratio } else { 4.0 / 3.0 }).min(m.px(150.0)),
             Kind::Explain { lines } => {
                 let s = self.style(Role::Body);
                 (s.size * s.line).ceil() * *lines as f32

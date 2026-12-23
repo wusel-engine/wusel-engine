@@ -4,7 +4,7 @@
 //! all four tribe layouts.
 
 use super::tables;
-use super::{Ui, UiEvent, label_beside, label_right, labels_below};
+use super::{Ui, UiEvent, guise::Shown, label_beside, label_right, labels_below};
 use wusel_formats::guidat::Control;
 use wusel_game::entity::{Activity, Kind, PileRole};
 use wusel_game::game::{Command, Game, PriorityMove};
@@ -394,7 +394,11 @@ impl Ui {
         if open.contains(&31) {
             self.fill_beds(g, player, ps.beds);
         }
-        self.fill_build_counts(g, player, &open);
+        if g.dark_playable(player) {
+            self.fill_dark_houses(g, player, &open);
+        } else {
+            self.fill_build_counts(g, player, &open);
+        }
         for id in [614, 616, 615, 617] {
             let on = minimap_bit(id).is_some_and(|b| self.minimap_mask & b != 0);
             self.set_pressed(0, id, on);
@@ -617,7 +621,10 @@ impl Ui {
             self.close_context();
             return;
         };
-        let c = self.context_container(g, e.tribe, b.btype, b.site.is_some());
+        let c = match self.context_container(g, e.tribe, b.btype, b.site.is_some()) {
+            c if c != 14 && self.dark && crate::ui::dark::makes(g, id) => 15,
+            c => c,
+        };
         let (tribe, btype) = (e.tribe, b.btype);
         if !self.is_open(c) {
             self.close_slot(6);
@@ -724,6 +731,7 @@ impl Ui {
                     .or_else(|| tables::HOUSE_IMAGES.iter().find(|(ty, _)| *ty == 5))
                     .map(|(_, v)| if b.site.is_some() { v[col].1 } else { v[col].0 });
                 if let Some(s) = self.ctl(c, k.id) {
+                    s.shown = Some(Shown::House(b.btype));
                     match img {
                         Some(i) => {
                             s.image = Some((i, 0));
@@ -741,6 +749,10 @@ impl Ui {
                             | wusel_game::entity::RoleState::WorkerComing
                     );
                 self.set_hidden(c, k.id, !present);
+                let who = present.then(|| g.entities.settler(b.worker)).flatten().map(|s| Shown::Settler(s.stype));
+                if let Some(s) = self.ctl(c, k.id) {
+                    s.shown = who;
+                }
             } else if k.kind == 10 && c == 14 {
                 let v = b
                     .site
@@ -912,6 +924,9 @@ impl Ui {
         }
         if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) {
             self.update_dark_temple(g);
+        }
+        if g.dark_playable(self.player) {
+            self.update_dark_house(g, id, c);
         }
     }
 
@@ -1252,25 +1267,7 @@ impl Ui {
         if c == 29 {
             // find settler: type buttons store a type, the three mode
             // buttons search
-            let t = match k.id {
-                1236 => Some(29),
-                1237 => Some(32),
-                1238 => Some(match self.tribe {
-                    1 => 38,
-                    2 => 41,
-                    4 => 61,
-                    _ => 35,
-                }),
-                1239 => Some(44),
-                1240 => Some(50),
-                1241 => Some(49),
-                1242 => Some(46),
-                1243 => Some(47),
-                1244 => Some(48),
-                1248 => Some(45),
-                _ => None,
-            };
-            if let Some(t) = t {
+            if let Some(t) = self.sought(k.id) {
                 self.sel.find = t;
                 self.press_radio(29, k.id);
                 return Some(UiEvent::Clicked);
@@ -1527,6 +1524,7 @@ impl Ui {
                 .filter(|&i| i > 0);
             if let Some(p) = pics.get(i) {
                 if let Some(s) = self.ctl(26, p.id) {
+                    s.shown = Some(Shown::House(b));
                     match button {
                         Some(img) => s.image = Some((img, 0)),
                         None => s.pic = Some(b),

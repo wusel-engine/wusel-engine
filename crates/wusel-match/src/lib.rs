@@ -266,7 +266,7 @@ struct Extras {
     changes: AllChanges,
     scenery: Scenery,
     scenario: String,
-    /// Since format 2.
+    /// Since format 3.
     guises: Vec<Option<Tribe>>,
 }
 

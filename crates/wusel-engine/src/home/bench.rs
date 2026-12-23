@@ -219,7 +219,8 @@ impl Home {
     }
 
     pub fn hides_pointer(&self) -> bool {
-        self.at_bench() && self.bench.as_ref().is_some_and(|b| b.desk.hides_pointer())
+        let choosing = self.choosing.as_ref().is_some_and(|c| c.hides_pointer());
+        choosing || self.at_bench() && self.bench.as_ref().is_some_and(|b| b.desk.hides_pointer())
     }
 
     pub(super) fn desk(&mut self) -> Option<&mut Desk> {

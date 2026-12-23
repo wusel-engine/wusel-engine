@@ -267,6 +267,7 @@ impl World<'_> {
         let Some(m) = self.s.movables.get_mut(id) else { return };
         let shielded = m.influences.has(Influence::Shielded, now);
         let strength = if shielded { hit.strength / 100 * shield } else { hit.strength };
+        let strength = strength - strength / 100 * self.s.numbers.person(m.kind).armour;
         m.health = m.health.saturating_sub(strength);
         let (player, dead) = (m.player, m.health <= 0);
         units::was_hit(m, team);

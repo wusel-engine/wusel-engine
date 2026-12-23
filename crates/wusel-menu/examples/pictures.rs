@@ -29,6 +29,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     let scenes: Vec<&str> = scenes.chain(["seat", "tribe", "question", "typing"]).collect();
     for (size, screen) in screens() {
         for (skin, language) in SKINS.iter().flat_map(|s| LANGUAGES.map(|l| (*s, l))) {
+            let name = format!("choosing-land-{skin}-{size}-{language}");
+            if filter.iter().all(|f| name.contains(f.as_str())) {
+                let mut ui = desk::over_land(skin, language, screen, &sample::choosing(), &sample::say(language));
+                let land = pictures::land(1280, 720, 1);
+                r.set(&gpu.device, &gpu.queue, id("land"), land.w, land.h, &land.rgba);
+                let mut list = List::default();
+                list.picture(id("land"), Rect::new(0.0, 0.0, screen.w, screen.h), 0.0, [255; 4]);
+                list.append(ui.paint(2.0).list);
+                let size = (screen.w as u32, screen.h as u32);
+                r.prepare(&gpu.device, &gpu.queue, size, &list, ui.fonts());
+                render_to_png(&gpu, format, size, &out.join(format!("{name}.png")), |view, _, _| draw(&gpu, &r, view))?;
+            }
             for scene in &scenes {
                 for world in ["full", "empty", "room"] {
                     let name = format!("{scene}-{world}-{skin}-{size}-{language}");

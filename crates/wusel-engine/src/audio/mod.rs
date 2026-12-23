@@ -20,6 +20,7 @@ use wusel_formats::cfg::Config;
 use wusel_formats::gamedata::Names;
 use wusel_formats::gfx::Index;
 use wusel_formats::sound::{JobSound, SOUND_IDS, SoundBank};
+use wusel_formats_s3::contents::People;
 use wusel_game::entity::{Activity, Kind};
 use wusel_game::fog::Fog;
 use wusel_game::game::Game;
@@ -27,7 +28,7 @@ use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 
@@ -196,6 +197,37 @@ struct PatchAnim {
     seen: u32,
 }
 
+/// The effects of The Settlers III by number, with their variants; empty until they are read.
+type Theirs = Arc<OnceLock<HashMap<u16, Vec<Arc<Sample>>>>>;
+
+/// Reads the effects of The Settlers III, on a thread of its own.
+fn read_theirs() -> Theirs {
+    use wusel_sound::{Game, bank::Bank};
+    let all = Theirs::default();
+    let to = all.clone();
+    std::thread::spawn(move || {
+        let Some(folder) = wusel_match::files::folder(wusel_match::GameId::S3) else { return };
+        match Bank::open(Game::S3, &folder) {
+            Ok(bank) => {
+                let ours = |s: &Arc<wusel_sound::mixer::Sample>| Arc::new(Sample { rate: s.rate, channels: s.channels, data: s.data.clone() });
+                _ = to.set(bank.sounds().map(|(n, v)| (n, v.iter().map(ours).collect())).collect());
+            }
+            Err(e) => log::warn!("no sounds of The Settlers III: {e}"),
+        }
+    });
+    all
+}
+
+/// The sound of a settler who looks like one of The Settlers III, and after which part of the
+/// animation it begins; `None`: it has none for this work.
+fn sound_of(people: People, stype: u16, anim: u16) -> Option<(f32, u16)> {
+    use wusel_looks::s3_for_s4::{Moment, pose};
+    let works = Moment { moving: false, steps: 0.0, done: 0.0, works: true, down: false };
+    let pose = pose(stype, anim, 0, people, works)?;
+    let (after, sound) = wusel_sound::s3::Doing::Settler(pose.kind, pose.action).sound()?;
+    Some((after, sound.number))
+}
+
 pub struct Audio {
     pub settings: Settings,
     sink: Sink,
@@ -216,6 +248,9 @@ pub struct Audio {
     patches: HashMap<(u32, i32), PatchAnim>,
     /// [tribe] building gfx (.dil, .gil length) for patch frame counts.
     building_gfx: Vec<Option<(Index, usize)>>,
+    /// By player: which people of The Settlers III he looks like ([`crate::guise`]).
+    guises: Vec<Option<People>>,
+    theirs: Option<Theirs>,
     patch_frames: HashMap<(u8, i32), u32>,
     trees: Vec<u8>,
     deco_version: u64,
@@ -321,6 +356,8 @@ impl Audio {
             tracks: HashMap::new(),
             patches: HashMap::new(),
             building_gfx,
+            guises: Vec::new(),
+            theirs: None,
             patch_frames: HashMap::new(),
             trees: Vec::new(),
             deco_version: u64::MAX,
@@ -464,6 +501,36 @@ impl Audio {
         (final_volume(fx, v, fx), pan)
     }
 
+    /// Who looks like which people of The Settlers III, by the number of the player: they sound
+    /// like them too.
+    pub fn set_guises(&mut self, guises: Vec<Option<People>>) {
+        if self.theirs.is_none() && self.sink.active() && guises.iter().any(Option::is_some) {
+            self.theirs = Some(read_theirs());
+        }
+        self.guises = guises;
+    }
+
+    /// The sound of The Settlers III that a player's settler makes now, instead of the one of this
+    /// game: number and part of the animation.
+    fn their_sound(&self, owner: u8, stype: u16, anim: u16) -> Option<(f32, u16)> {
+        let people = self.guises.get(owner as usize).copied().flatten()?;
+        let found = sound_of(people, stype, anim)?;
+        self.theirs.as_ref()?.get()?.contains_key(&found.1).then_some(found)
+    }
+
+    /// Play a sound of The Settlers III (a random variant) at a world pixel position.
+    fn play_theirs_at(&mut self, number: u16, view: &View, world: [f32; 2]) {
+        let (v, pan) = self.positional(view, world);
+        let volume = final_volume(self.settings.fx as i32, 100, v);
+        let variants = self.theirs.as_ref().and_then(|t| t.get()?.get(&number)).cloned().unwrap_or_default();
+        if v <= 0 || volume <= 0 || variants.is_empty() || !self.sink.active() {
+            return;
+        }
+        let sample = variants[self.rng.below(variants.len() as u32) as usize].clone();
+        let id = self.sink.next_id();
+        self.sink.send(Cmd::Play { id, sample, gain: volume as f32 / 127.0, pan: pan as f32 / 127.0, looped: false });
+    }
+
     /// Play `id` at a world pixel position.
     pub fn play_at(&mut self, id: u16, view: &View, world: [f32; 2]) -> Option<u64> {
         let (v, pan) = self.positional(view, world);
@@ -592,6 +659,7 @@ impl Audio {
         let hidden = |p: Pos| fog.is_some_and(|f| !f.visible(p));
         let mut fighting = false;
         let mut plays: Vec<(u16, [f32; 2])> = Vec::new();
+        let mut theirs: Vec<(u16, [f32; 2])> = Vec::new();
         for e in game.entities.iter() {
             if !e.alive {
                 continue;
@@ -611,9 +679,11 @@ impl Audio {
                     {
                         fighting = true;
                     }
-                    let Some(js) = self.job_sounds.get(&s.anim).copied() else {
+                    let js = self.job_sounds.get(&s.anim).copied();
+                    let their = self.their_sound(e.owner, s.stype, s.anim);
+                    if js.is_none() && their.is_none() {
                         continue;
-                    };
+                    }
                     let at = hpos(s.vpos.unwrap_or(e.pos));
                     if !view.on_screen(at, 64) || hidden(e.pos) {
                         continue;
@@ -632,10 +702,17 @@ impl Audio {
                         t.last = -1;
                     }
                     let from = (t.last + 1).max(abs - frames + 1);
-                    let hit = (from..=abs).any(|k| k % frames == js.frame as i64);
+                    let hit = |frame: i64| (from..=abs).any(|k| k % frames == frame);
                     t.last = abs;
                     t.seen = frame_gen;
-                    if hit && (js.random >= 100 || js.random >= self.rng.below(100) as i32) {
+                    if let Some((after, number)) = their {
+                        if hit((after * frames as f32) as i64) {
+                            theirs.push((number, at));
+                        }
+                    } else if let Some(js) = js
+                        && hit(js.frame as i64)
+                        && (js.random >= 100 || js.random >= self.rng.below(100) as i32)
+                    {
                         plays.push((js.sound as u16, at));
                     }
                 }
@@ -696,6 +773,9 @@ impl Audio {
         }
         for (id, at) in plays {
             self.play_at(id, view, at);
+        }
+        for (number, at) in theirs {
+            self.play_theirs_at(number, view, at);
         }
     }
 

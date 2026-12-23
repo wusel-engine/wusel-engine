@@ -24,6 +24,8 @@ const MARGIN: [f32; 3] = [220.0, 320.0, 140.0];
 
 /// The smallest and largest useful zoom.
 pub const ZOOM: std::ops::RangeInclusive<f32> = 0.125..=8.0;
+/// For a picture of a whole map, which nobody plays in.
+const LEAST: f32 = 1.0 / 128.0;
 
 /// What was drawn in the last frame.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -284,7 +286,7 @@ fn ground(
 fn on_pixel(camera: Camera, size: (u32, u32)) -> Camera {
     let ok = camera.zoom.is_finite() && camera.center.iter().all(|c| c.is_finite());
     let Camera { center, zoom } = if ok { camera } else { Camera { center: [0.0; 2], zoom: 1.0 } };
-    let zoom = zoom.clamp(*ZOOM.start(), *ZOOM.end());
+    let zoom = zoom.clamp(LEAST, *ZOOM.end());
     let snap = |c: f32, size: u32| {
         let half = size as f32 / 2.0;
         ((c * zoom - half).round() + half) / zoom

@@ -457,12 +457,18 @@ impl Table {
     /// around a place in pixels of the land; `zoom`: pixels of the screen for
     /// one of these. To be told before [`Self::frame`].
     pub fn show_land(&mut self, center: [f32; 2], zoom: f32) {
+        self.show_lands(&[(center, zoom)]);
+    }
+
+    /// The same with a place and a zoom for the view of every seat.
+    pub fn show_lands(&mut self, eyes: &[([f32; 2], f32)]) {
         self.shared.bare = true;
-        let Some(place) = self.places.first_mut() else { return };
         // (another game around it has its own ideas of where the land ends)
         let alone = self.shared.among.is_none();
-        place.eye.center = if alone { place.land(&self.shared).keep(center) } else { center };
-        place.eye.zoom = zoom / place.ui.scale() as f32;
+        for (place, &(center, zoom)) in self.places.iter_mut().zip(eyes) {
+            place.eye.center = if alone { place.land(&self.shared).keep(center) } else { center };
+            place.eye.zoom = zoom / place.ui.scale() as f32;
+        }
     }
 
     // --- A match with another game, on its land ---

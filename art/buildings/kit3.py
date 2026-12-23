@@ -397,8 +397,8 @@ def leaning(at, mats, long=20, high=24, w=4.2, apart=14, side=0):
         beam(a, b, w, mats, 3)
 
 
-def tiled_pavilion(middle, half, z0, z1, flat, rows, pitch, mat, hip, trim=None, sag=4.0, turnup=5.0, seed=1):
-    """As `pavilion`, of tiles; ends of rafters in `trim` below the eaves."""
+def tiled_pavilion(middle, half, z0, z1, flat, rows, pitch, mat, hip, trim=None, sag=4.0, turnup=5.0, seed=1, horns=True):
+    """As `pavilion`, of tiles; ends of rafters in `trim` below the eaves; the hips end in horns."""
     m = Vector(middle)
     rise = lambda t, s=0: z1 + (z0 - z1) * t - sag * 4 * t * (1 - t) + turnup * abs(s) ** 4 * t * t
     pick = lambda i, j, k: noise.cell((i * 1.7 + seed, j * 2.3 + k * 9.1, seed * .37))
@@ -438,7 +438,7 @@ def tiled_pavilion(middle, half, z0, z1, flat, rows, pitch, mat, hip, trim=None,
             p = P(s, .97, -2.6)
             beam(p - e * 3, p + e * 2.2, 2.0, trim or hip)
         d = e + f
-        q = [m + d * (flat + (half - flat) * t) + Vector((0, 0, rise(min(t, 1), 1) + 1.6 + (3.5 if t > 1 else 0))) for t in (0, .25, .5, .75, 1, 1.13)]
+        q = [m + d * (flat + (half - flat) * t) + Vector((0, 0, rise(min(t, 1), 1) + 1.6 + (3.5 if t > 1 else 0))) for t in ((0, .25, .5, .75, 1, 1.13) if horns else (0, .25, .5, .75, 1))]
         curve(q, 2.1, hip, r1=1.7)
 
 

@@ -200,9 +200,27 @@ pub(super) fn turn(w: &mut World<'_>, id: BuildingId) -> Option<u32> {
     if t.door > 0 && t.door < whole {
         t.door = (t.door + grows).min(whole);
     }
+    mend_door(w, id);
     let_out(w, id);
     call_soldier(w, id);
     Some(PERIOD)
+}
+
+/// A damaged door becomes whole again when nobody has hit it for some time, if the
+/// numbers say so.
+fn mend_door(w: &mut World<'_>, id: BuildingId) {
+    let (calm, time) = (w.s.numbers.door_calm, w.s.numbers.door_mend);
+    let is_calm = |&last: &u32| w.s.now.saturating_sub(last) >= calm;
+    if time == 0 || !w.s.hits.get(&id).is_some_and(is_calm) {
+        return;
+    }
+    let whole = part_of_door(w.s, id, 1);
+    let grows = (whole as i64 * PERIOD as i64 / time as i64).clamp(1, whole as i64) as i32;
+    let Some(t) = tower_mut(w, id).filter(|t| t.door > 0) else { return };
+    t.door = (t.door + grows).min(whole);
+    if t.door == whole {
+        w.s.hits.remove(&id);
+    }
 }
 
 /// The tower takes the land around it. (Guests have theirs from the other game.)
@@ -225,6 +243,7 @@ pub(super) fn removed(w: &mut World<'_>, b: &Building, tower: &Tower) {
         w.remove_tower(b.pos);
     }
     w.s.war.towers.retain(|t| t.1 != b.id);
+    w.s.hits.remove(&b.id);
     for place in &tower.places {
         match *place {
             Place::Coming(_, id) => soldier::dismiss(w, id),
@@ -472,8 +491,12 @@ pub(crate) fn hit(w: &mut World<'_>, id: BuildingId, hit: Hit) {
     if w.same_team(player, hit.player) {
         return; // the tower was conquered while the arm came down, or there is peace
     }
-    let defender = t.defender();
-    if t.door > 0 {
+    let (is_closed, defender) = (t.door > 0, t.defender());
+    if w.s.numbers.door_mend > 0 {
+        let now = w.s.now;
+        w.s.hits.insert(id, now);
+    }
+    if is_closed {
         let Some(t) = tower_mut(w, id) else { return };
         t.door = (t.door - hit.strength / 2).max(0);
         if t.door == 0 {

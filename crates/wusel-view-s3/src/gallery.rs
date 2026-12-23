@@ -10,15 +10,14 @@ use wusel_formats_s3::{
 };
 use crate::{
     SceneData, from_map,
-    look::{Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase},
-    s3look::manner,
+    look::{Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase, manner},
     scene::*,
 };
 
 pub fn scene(what: &str, people: &str) -> Result<(SceneData, (i32, i32))> {
     let people = People::from_name(&people.to_uppercase()).context("unknown people")?;
     let mut scene = SceneData {
-        land: Land::new(200, 160),
+        land: Land::new(200, 200),
         players: (0..20).map(|p| PlayerView::new(p, people)).collect(),
         ..SceneData::default()
     };

@@ -1125,7 +1125,15 @@ fn settlers_amount_in_area(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     if !(1..=g.script.players() as i32).contains(&p) || !valid_xy(g, x, y) || t == -1 {
         return n(0);
     }
-    n(settlers_in_area(g, p, t, x, y, r.clamp(0, 74)).len() as i32)
+    let r = r.clamp(0, 74);
+    // whoever asks for anybody gets the doors of the towers counted too
+    let doors = |c: &Pos| {
+        let id = g.world.map_obj[g.world.idx(*c)];
+        g.entities.settler(id).is_some_and(|s| s.stype == crate::military::DOOR_TYPE)
+            && g.entities.get(id).is_some_and(|e| e.alive && e.owner as i32 == p)
+    };
+    let doors = if t == ANY_SETTLER { g.spiral_area(x, y, r).iter().filter(|c| doors(c)).count() } else { 0 };
+    n((settlers_in_area(g, p, t, x, y, r).len() + doors) as i32)
 }
 
 fn settlers_amount_in_sector(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
