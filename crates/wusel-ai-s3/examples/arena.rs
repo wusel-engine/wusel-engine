@@ -127,6 +127,14 @@ fn print_standing(m: &Match, minute: u32) {
     }
 }
 
+/// The time this thread has had a processor, where the system tells: others may want it, too.
+fn clock() -> Duration {
+    static BEGIN: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(Instant::now);
+    let text = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
+    let own = text.and_then(|t| t.split_whitespace().next()?.parse().ok());
+    own.map_or_else(|| BEGIN.elapsed(), Duration::from_nanos)
+}
+
 fn play() -> Result<(), String> {
     let (words, options) = args();
     let number = |name: &str, usual: u32| options.get(name).and_then(|v| v.parse().ok()).unwrap_or(usual);
@@ -156,9 +164,9 @@ fn play() -> Result<(), String> {
         for refusal in m.refused(tick) {
             *refused.entry(format!("{}: {:?}", name(&refusal.order), refusal.why)).or_default() += 1;
         }
-        let start = Instant::now();
+        let start = clock();
         orders = crew.think(&m);
-        let thought = start.elapsed();
+        let thought = clock() - start;
         thinking += thought;
         times.push(thought);
         // the first one sets everything up, so it is told apart

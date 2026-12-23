@@ -50,7 +50,7 @@ fn rank(good: Good) -> u8 {
     use Good::*;
     match good {
         Gold | Gems | Sword | Spear | Bow | GoldOre | IronOre | Iron | Coal => 0,
-        Hammer | Axe | Pick | Saw | Shovel | Scythe | FishingRod => 1,
+        Hammer | Axe | Pick | Saw | Blade | Scythe | FishingRod => 1,
         Bread | Fish | Meat => 2,
         _ => 3,
     }

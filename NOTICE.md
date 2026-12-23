@@ -73,9 +73,10 @@ used here under version 3 or later of the GNU General Public License (`LICENSE`)
 
 ## monogameSettlers — MIT License
 
-Parts of `crates/wusel-mapgen` (`land.rs`, `mountains.rs`) are ported from monogameSettlers,
-https://github.com/meue/monogameSettlers (commit 95df2da3d0d2), under the terms of the MIT
-License printed above.
+Parts of `crates/wusel-mapgen` (`land.rs`, `mountains.rs`) and the computer players in
+`crates/wusel-ai-s3/src/mono/` (with their texts in `crates/wusel-menu/i18n`) are ported from
+monogameSettlers, https://github.com/meue/monogameSettlers (commit 95df2da3d0d2), under the
+terms of the MIT License printed above.
 
     Copyright (c) 2026 Marian (meue)
 
