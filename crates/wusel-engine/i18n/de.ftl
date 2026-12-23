@@ -139,12 +139,14 @@ net-disconnected = Getrennt: { $reason }
 
 nodata-title = Wusel Engine: Spieldaten nicht gefunden
 nodata-body =
-    Wusel Engine spielt Die Siedler IV mit den Dateien deiner eigenen Installation
-    (History Edition oder Gold Edition). Kopiere den Spielordner in einen von:
+    Wusel Engine spielt Die Siedler mit den Dateien deiner eigenen Spiele
+    (I bis IV, von Ubisoft oder GOG). Kopiere den Spielordner in einen von:
 nodata-env = einen Ordner, der in der Umgebungsvariable WUSEL_DATA steht
 nodata-folders =
+    The Settlers IV:
     (die Ordner Gfx, Map, Snd, GameData, Config, Txt, Script und Menu
     und die Datei S4_Main.exe werden benötigt).
+    Für die ersten drei Spiele nimm Ordner mit den Namen S1, S2 und S3.
 nodata-all-files =
     Ordner außerhalb von Android/data brauchen „Zugriff auf alle Dateien“:
     tippe, um ihn zu erlauben, und komm dann hierher zurück.

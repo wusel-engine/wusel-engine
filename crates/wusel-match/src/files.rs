@@ -161,6 +161,9 @@ fn search(given: &[PathBuf]) -> Found {
         for p in std::env::split_paths(&list) {
             if game.is_in(&p) {
                 add(&mut found, game, p);
+            } else if game == GameId::S4 && GameId::ALL.iter().any(|g| entry(&p, |n| g.is_in(&p.join(n))).is_some()) {
+                // a folder with the folders of several games
+                look_in(&p, &mut found);
             } else {
                 log::warn!("{}: {} is not in {}", game.variable(), game.title(), p.display());
             }

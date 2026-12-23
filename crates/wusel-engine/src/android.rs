@@ -4,10 +4,12 @@
 //! The game data is the player's own install, copied to the device. Looked for
 //! in the app's own external folder (`Android/data/<package>/files/S4`, needs no
 //! permission) and in a few shared-storage folders (need "all files access").
+//! The other games: folders `S1`, `S2` and `S3` in the same places.
 
 use std::path::{Path, PathBuf};
 use winit::platform::android::EventLoopBuilderExtAndroid;
 use winit::platform::android::activity::AndroidApp;
+use wusel_match::{GameId, files};
 
 /// Where the game data may be (first match wins).
 pub fn data_candidates() -> Vec<PathBuf> {
@@ -23,13 +25,27 @@ pub fn data_candidates() -> Vec<PathBuf> {
     v
 }
 
+/// Folders that may hold any of the games, or one folder for each.
+fn games_folders() -> Vec<PathBuf> {
+    let shared = Path::new("/storage/emulated/0");
+    let mut v: Vec<PathBuf> = std::env::var_os("WUSEL_EXTERNAL").map(PathBuf::from).into_iter().collect();
+    v.extend(["WuselEngine", "Wusel Engine", "Download/WuselEngine"].map(|d| shared.join(d)));
+    let own = ["S1", "S2", "S3", "Settlers1", "Settlers2", "Settlers3"];
+    v.extend(own.iter().flat_map(|d| [shared.join(d), shared.join("Download").join(d)]));
+    v.extend(crate::platform::get().data_folders());
+    v.retain(|p| p.is_dir());
+    v
+}
+
 fn looks_like_install(p: &Path) -> bool {
-    p.join("Gfx").is_dir() && p.join("Map").is_dir()
+    // (the folders of Settlers III have the same names)
+    GameId::S4.is_in(p)
 }
 
 /// Point `WUSEL_DATA` at the first folder that holds the game; false if none.
 /// A folder that also holds `S4_Main.exe` wins over one without it.
 pub fn locate_data() -> bool {
+    files::add_folders(games_folders());
     let found: Vec<PathBuf> = data_candidates().into_iter().filter(|p| looks_like_install(p)).collect();
     let best = found
         .iter()

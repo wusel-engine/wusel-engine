@@ -139,12 +139,14 @@ net-disconnected = Отключено: { $reason }
 
 nodata-title = Wusel Engine: данные игры не найдены
 nodata-body =
-    Wusel Engine запускает The Settlers IV на файлах твоей собственной установки
-    (History Edition или Gold Edition). Скопируй папку игры в одно из мест:
+    Wusel Engine запускает The Settlers на файлах твоих собственных игр
+    (I–IV, от Ubisoft или GOG). Скопируй папку игры в одно из мест:
 nodata-env = папка, указанная в переменной окружения WUSEL_DATA
 nodata-folders =
+    The Settlers IV:
     (нужны папки Gfx, Map, Snd, GameData, Config, Txt, Script и Menu
     и файл S4_Main.exe).
+    Для первых трёх игр используй папки с именами S1, S2 и S3.
 nodata-all-files =
     Папкам вне Android/data нужен «доступ ко всем файлам»:
     нажми, чтобы разрешить, и вернись сюда.

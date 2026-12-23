@@ -140,12 +140,14 @@ net-disconnected = Déconnecté : { $reason }
 
 nodata-title = Wusel Engine : données du jeu introuvables
 nodata-body =
-    Wusel Engine fait tourner The Settlers IV (Les Colons IV) avec les fichiers de ta propre installation
-    (History Edition ou Gold Edition). Copie le dossier du jeu dans l'un de :
+    Wusel Engine fait tourner The Settlers (Les Colons) avec les fichiers de tes propres jeux
+    (I à IV, d'Ubisoft ou de GOG). Copie le dossier du jeu dans l'un de :
 nodata-env = un dossier indiqué par la variable d'environnement WUSEL_DATA
 nodata-folders =
+    The Settlers IV :
     (les dossiers Gfx, Map, Snd, GameData, Config, Txt, Script et Menu
     et le fichier S4_Main.exe sont nécessaires).
+    Pour les trois premiers jeux, utilise des dossiers nommés S1, S2 et S3.
 nodata-all-files =
     Les dossiers hors d'Android/data demandent « l'accès à tous les fichiers » :
     touche pour l'autoriser, puis reviens ici.

@@ -139,12 +139,14 @@ net-disconnected = 已断开：{ $reason }
 
 nodata-title = Wusel Engine：未找到游戏数据
 nodata-body =
-    Wusel Engine 使用你自己安装的文件来运行工人物语4
-    （历史版或黄金版）。请把游戏文件夹复制到以下位置之一：
+    Wusel Engine 使用你自己拥有的游戏文件来运行工人物语
+    （1 至 4 代，育碧版或 GOG 版）。请把游戏文件夹复制到以下位置之一：
 nodata-env = 环境变量 WUSEL_DATA 指定的文件夹
 nodata-folders =
+    The Settlers IV:
     （需要文件夹 Gfx、Map、Snd、GameData、Config、Txt、Script、Menu
     以及文件 S4_Main.exe）。
+    前三代游戏请使用名为 S1、S2、S3 的文件夹。
 nodata-all-files =
     Android/data 以外的文件夹需要“所有文件访问权限”：
     点击以允许，然后回到这里。

@@ -472,12 +472,19 @@ impl AccountRow for Row {
 impl Platform for Warpzone {
     fn init(&self) {
         migrate_old_folders();
-        // the folder the launcher found the game in
-        if std::env::var_os("WUSEL_DATA").is_none()
-            && let Some(d) = std::env::var_os("WARPZONE_DATA_GAME").filter(|d| !d.is_empty())
-        {
-            // SAFETY: at start, before any other thread of the game runs
-            unsafe { std::env::set_var("WUSEL_DATA", d) };
+        // the folders the launcher found the games in
+        for (ours, launcher) in [
+            ("WUSEL_DATA", "WARPZONE_DATA_GAME"),
+            ("WUSEL_DATA_S1", "WARPZONE_DATA_S1"),
+            ("WUSEL_DATA_S2", "WARPZONE_DATA_S2"),
+            ("WUSEL_DATA_S3", "WARPZONE_DATA_S3"),
+        ] {
+            if std::env::var_os(ours).is_none()
+                && let Some(d) = std::env::var_os(launcher).filter(|d| !d.is_empty())
+            {
+                // SAFETY: at start, before any other thread of the game runs
+                unsafe { std::env::set_var(ours, d) };
+            }
         }
         // a seamless switch into this game (before anything reads the warp state)
         let sb = online_warp::open_standby();

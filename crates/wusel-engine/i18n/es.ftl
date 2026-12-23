@@ -140,12 +140,14 @@ net-disconnected = Desconectado: { $reason }
 
 nodata-title = Wusel Engine: no se encuentran los datos del juego
 nodata-body =
-    Wusel Engine juega a The Settlers IV con los archivos de tu propia instalación
-    (Edición History o Edición Gold). Copia la carpeta del juego en uno de estos sitios:
+    Wusel Engine juega a The Settlers con los archivos de tus propios juegos
+    (I a IV, de Ubisoft o de GOG). Copia la carpeta del juego en uno de estos sitios:
 nodata-env = una carpeta indicada en la variable de entorno WUSEL_DATA
 nodata-folders =
+    The Settlers IV:
     (hacen falta las carpetas Gfx, Map, Snd, GameData, Config, Txt, Script y Menu
     y el archivo S4_Main.exe).
+    Para los tres primeros juegos usa carpetas llamadas S1, S2 y S3.
 nodata-all-files =
     Las carpetas fuera de Android/data necesitan «Acceso a todos los archivos»:
     toca para permitirlo y vuelve aquí.

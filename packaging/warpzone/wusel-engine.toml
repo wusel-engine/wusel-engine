@@ -2,21 +2,22 @@
 # `wz publish --descriptor` (hosted releases, published next to every GitHub release).
 id = "wusel-engine"
 name = "Wusel Engine"
-tagline = "The Settlers IV with all add-ons on a new open-source engine, growing into The Settlers I–IV and Widelands — native on Linux, Windows, macOS and Android, multiplayer over Warpzone."
+plays = "The Settlers I to IV and Widelands"
+tagline = "The Settlers I to IV and Widelands on one new open-source engine, each as you remember it or mixed — native on Linux, Windows, macOS and Android, multiplayer over Warpzone."
 description = """
-Wusel Engine plays The Settlers IV from your own copy of the game: the economy, all tribes including the Dark Tribe, the military, the AI, the campaigns and the add-on missions, with saves — natively on Linux, Windows and macOS, no Wine needed, and on Android phones and tablets (preview). Open source (GPL-3.0): https://github.com/wusel-engine/wusel-engine
+Wusel Engine plays The Settlers from your own copies of the games — natively on Linux, Windows and macOS, no Wine needed, and on Android phones and tablets (preview). The Settlers IV is complete: economy, military, all campaigns and the add-ons. The Settlers II plays free games and all its campaigns, The Settlers III and the first Settlers are playable and still young, and so is Widelands, whose free data can be downloaded in the game. Open source (GPL-3.0): https://github.com/wusel-engine/wusel-engine
 
-The engine is growing: The Settlers II and III and the tribes of Widelands are in the works, later to be mixed with each other on one map.
+Every game comes with three presets: Vanilla as the original, Vanilla+ with obvious conveniences and Recommended. Or mix them: Settlers II with the buildings of Settlers IV, or both on one map against each other, each with its own economy. With a map editor, a map generator, many computer players, and an editor to build your own.
 
 Multiplayer runs over Warpzone: public games in the room list, private code rooms, a ranked 1 vs 1 ladder and map mods, with reconnect, host migration and automatic repair when a game gets out of sync. Friends: see who plays, host games for your friends only and join theirs from the menu. Every game is recorded as a replay you can watch again or play on from any moment; running games can be watched as a spectator, and 14 achievements wait to be earned. Menus in English, German, French, Spanish, Chinese and Russian. Free-text chat only in private rooms.
 
-Not affiliated with Ubisoft or Blue Byte. You need an installed copy of The Settlers IV (History Edition from Ubisoft: https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition, or the Gold Edition from GOG: https://www.gog.com/en/game/the_settlers_4_gold_edition)."""
+Not affiliated with Ubisoft or Blue Byte. You need at least one of the games: The Settlers I to IV in Ubisoft's History Editions (https://www.ubisoft.com/en-gb/games/the-settlers-history-collection) or II to IV from GOG (https://www.gog.com/en/game/settlers_bundle). Widelands is free."""
 accent = "#b45309"
 motif = "castle"
 tier = 3
 status = "preview"
 steamgriddb = 5248521
-requires = "an installed The Settlers IV — History Edition (Ubisoft Connect) or Gold Edition (GOG)"
+requires = "at least one of The Settlers I to IV — History Edition (Ubisoft Connect) or GOG edition — or the free Widelands, which the game can download"
 
 [install]
 hosted = true
@@ -147,7 +148,7 @@ description = { en = "Have 100 soldiers at once.", de = "Habe 100 Soldaten gleic
 [features]
 singleplayer = true
 bots = true
-local_players = 4
+local_players = 12
 local_modes = ["split"]
 online_players = 8
 online_native = false
@@ -176,13 +177,43 @@ translations = ["en", "de", "fr", "es", "zh-Hans", "ru"]
 bot_training = "n/a"
 unsupported_reason = { online_native = "The original plays only by exact simulation lockstep (and the History Edition only over Ubisoft's services); a clean-room engine cannot stay in sync with it.", online_players = "8 players is the original game's limit.", leaderboards = "Rankings come from the 1 vs 1 ladder.", bot_training = "Training bots is out of reach for a full RTS AI." }
 
+# Any one of these is enough (or Widelands, which the game downloads itself), so none of them
+# keeps the game from being installed.
 [[data]]
 id = "game"
 label = "The Settlers IV game files (History Edition or Gold Edition)"
 description = "An installed copy of The Settlers IV: the History Edition from Ubisoft Connect or the Gold Edition from GOG. Wusel Engine reads its files where they are; nothing is copied."
 files = ["Gfx/0.gfx"]
+optional = true
 # What Wusel Engine reads (Send to my other devices / copy_to copy only this; Warpzone 0.3.28).
 # The HD patch under Plugins/ (5 GB, with a gfx folder of its own) is left out.
 copy = ["Config", "GameData", "Gfx", "Map", "Menu", "Script", "Snd", "Txt", "Video", "VideoEN", "VideoFR", "S4_Main.exe", "game.lib", "gfx.lib", "!Plugins"]
 gog = ["Settlers 4 Gold", "GOG Games/Settlers 4 Gold"]
 buy = [{ label = "Ubisoft Store", url = "https://store.ubisoft.com/" }, { label = "GOG.com", url = "https://www.gog.com/en/game/the_settlers_4_gold_edition" }]
+
+[[data]]
+id = "s1"
+label = "The Settlers game files (History Edition)"
+description = "An installed copy of the first Settlers: the History Edition from Ubisoft Connect. Wusel Engine reads its files where they are; nothing is copied."
+files = ["loca/SPAE.PA", "loca/SPAD.PA", "loca/SPAF.PA"]
+optional = true
+buy = [{ label = "Ubisoft Store", url = "https://store.ubisoft.com/" }]
+
+[[data]]
+id = "s2"
+label = "The Settlers II game files (History Edition or Gold Edition)"
+description = "An installed copy of The Settlers II: the History Edition from Ubisoft Connect or the Gold Edition from GOG. Wusel Engine reads its files where they are; nothing is copied."
+files = ["DATA/MAP_0_Z.LST"]
+optional = true
+copy = ["DATA", "GFX", "WORLDS", "LOCA", "VIDEO"]
+gog = ["Settlers 2 GOLD", "GOG Games/Settlers 2 GOLD"]
+buy = [{ label = "Ubisoft Store", url = "https://store.ubisoft.com/" }, { label = "GOG.com", url = "https://www.gog.com/en/game/the_settlers_2_gold_edition" }]
+
+[[data]]
+id = "s3"
+label = "The Settlers III game files (History Edition or Ultimate Collection)"
+description = "An installed copy of The Settlers III: the History Edition from Ubisoft Connect or the Ultimate Collection from GOG. Wusel Engine reads its files where they are; nothing is copied."
+files = ["GFX/Siedler3_*"]
+optional = true
+gog = ["Settlers 3 Ultimate", "GOG Games/Settlers 3 Ultimate"]
+buy = [{ label = "Ubisoft Store", url = "https://store.ubisoft.com/" }, { label = "GOG.com", url = "https://www.gog.com/en/game/the_settlers_3_ultimate_collection" }]
