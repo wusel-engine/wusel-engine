@@ -105,8 +105,7 @@ def roman():
     pile((15, -14, 0), pale, (12, 11, 8), ((0, 0, 0), (15.5, 1, 0), (2, 2, 1)), .02)
     beam((W, 2, 34), (W + 20, -2, 6), 4.6, M["plank"], 2.4)
     boulder((-6, 54, 5), (10, 11, 11), seed=3)
-    boulder((W + 11, 9, 4), (13, 14, 13), seed=6)
-    boulder((W + 14, -12, 1), (10, 8, 8), seed=8)
+    boulder((W + 12, 14, 3), (10, 11, 10), seed=6)
     boulder((-9, -8, 2), (8, 7, 7), seed=13)
 
 
@@ -220,4 +219,4 @@ def amazon():
 
 globals()[who]()
 print("built")
-finish(out, f"mine3-{who}-{what}", times, samples, dict(roman=1.04, egyptian=1.12, asian=1.02, amazon=1.1)[who])
+finish(out, f"mine3-{who}-{what}", times, samples, dict(roman=1.1, egyptian=1.12, asian=1.02, amazon=1.1)[who])

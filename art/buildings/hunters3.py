@@ -17,7 +17,7 @@ STATE["frame"] = frame
 
 def egyptian():
     """A house of two steps: an antelope's skin beside the door, long horns above it, a bow at the corner."""
-    mats, trim, teeth = egypt(.4, .12)
+    mats, trim, teeth = egypt(.35, .1, True)
     paint_ = [material(f"teal{i}", c, (.6, .6, .6), detail=4, bump=.3) for i, c in enumerate(([(0, 60, 66), (14, 118, 122), (60, 170, 160)], [(130, 12, 4), (210, 40, 14), (240, 80, 30)]))]
     W, D, H, I = 46, 60, 40, 6
     skeleton(3, 3, W - 3, D - 3, (H - 1,), 4, M["beam"], I)
@@ -36,11 +36,8 @@ def egyptian():
     leaning((3, y0 - 2), trim, 21, 27, 4.4, y1 - y0 + 4)
     boards(((-20, y0 + 1, .6), (1, y0 + 1, .6), (1, y1 - 1, .6), (-20, y1 - 1, .6)), 5, M["brown"], 1, gap=.05)
     # the skin hangs on the wall from a pole
-    at = lambda a, b, c=0: Vector((-4.2 - c + (34 + b) * .14, 16.5 - a * .92, 30 + b * .7))
-    if not frame:
-        boards((at(-15.5, -37, -1), at(15.5, -37, -1), at(15.5, 2, -1), at(-15.5, 2, -1)), 1, mats[1], 1, gap=0)
-        for p, q in ((at(-16, -38), at(-16, 3)), (at(16, -38), at(16, 3)), (at(-17, 2.6), at(17, 2.6)), (at(-17, -37.6), at(17, -37.6))):
-            beam(p, q, 2.6, trim)
+    at = lambda a, b, c=0: Vector((-3.4 - c + (34 + b) * .14, 16.5 - a * 1.04, 33 + b * .78))
+    beam(at(-15, 1.6, 1), at(15, 1.6, 1), 2.6, trim)
     skin(PAW, at, buck)
     horns((I - 6, (y0 + y1) / 2, H + 5), 1.5, M["bone"], shape=[(1, 0), (4, 1.4), (6, 5), (5.8, 10), (4.4, 15)])
     spear((W - 2, -13, 0), (W - 6, 3, 52), M["plank"], 1.1)
@@ -49,17 +46,17 @@ def egyptian():
 
 def asian():
     """A timbered house with a hanging roof; a deer's skin on a frame and antlers on the gable."""
-    wood = material("wood", [(48, 12, 10), (108, 36, 26), (164, 68, 48)], (.6, .6, .06), detail=5, bump=.6)
+    wood = material("wood", [(42, 10, 14), (96, 32, 32), (148, 64, 56)], (.6, .6, .06), detail=5, bump=.6)
     dark = material("darkwood", [(40, 8, 12), (92, 24, 26), (140, 50, 44)], (.6, .6, .06), detail=5, bump=.6)
-    shingle = straw_colors("tile", [(16, 20, 28), (52, 62, 74), (98, 112, 120), (176, 190, 184)], (.5, .5, .5), .8, 3)
+    shingle = straw_colors("tile", [(14, 18, 26), (50, 62, 72), (92, 108, 114), (150, 166, 164)], (.5, .5, .5), .8, 3)
     lattice = material("lattice", [(84, 56, 6), (150, 106, 22), (200, 150, 50)], (.6, .6, .1), detail=4, bump=.4)
     white = material("white", [(170, 156, 126), (224, 212, 184), (248, 242, 224)], (.6, .6, .6), detail=5, bump=.3)
     wall = [material(f"wall{i}", c, (.6, .6, .6), detail=6, bump=.6) for i, c in enumerate((
         [(100, 98, 86), (164, 160, 142), (222, 218, 198)], [(80, 80, 72), (134, 134, 120), (188, 186, 168)]))]
-    W, D, H, R = 42, 44, 40, 23
+    W, D, H, R = 40, 56, 40, 23
     for n, w in enumerate(shaft(0, 0, W, D, 0, H)):
         if n == 0:
-            timbered(w, 4, white, wood, lattice, (), (3,))
+            timbered(w, 5, white, wood, lattice, (0,), (4,))
         elif n == 1:
             timbered(w, 4, white, wood, lattice, (1, 2))
         else:
@@ -71,22 +68,19 @@ def asian():
     gold = material("goldwood", [(150, 84, 6), (214, 138, 24), (250, 184, 60)], (.6, .6, .1), detail=4, bump=.4)
     for x, y in ((-1, -1), (-1, D + 1), (W + 1, -1)):
         box((x - 1.6, y - 1.6, 12), (3, 3, 3), gold, wear=.2)
-    horned((W / 2, D / 2, 0), W / 2 + 7, H + 1, H + 11, H + 28, 14, shingle, wood, gold, white, (3, 4), 4.6, 2.4, 5, 4)
+    stretched(D / 2, 1.34, lambda: horned((W / 2, D / 2, 0), W / 2 + 7, H + 1, H + 11, H + 28, 14, shingle, wood, gold, white, (3, 4), 4.2, 2.4, 5, 4))
     # a skin on the white wall, below a pole
-    if not frame:
-        boards(((-2.6, D - 3, 5), (-2.6, 13, 5), (-2.6, 13, 38), (-2.6, D - 3, 38)), 1, white, .8, gap=0)
-    at = lambda a, b, c=0: Vector((-4 - c, D * .64 - a * 1.0, 34 + b * .8))
+    at = lambda a, b, c=0: Vector((-4 - c, D * .5 - a * .95, 34 + b * .78))
     stick(at(-14, 1.4, .6), at(14, 1.4, .6), 1.4, wood)
-    skin(PAW, at, buck)
-    # an open shed with what was shot, and a fence
+    skin(PAW, at, fox)
+    # an open shed with what was shot
     plum = material("plum", [(44, 8, 14), (104, 30, 32), (152, 62, 52)], (.6, .6, .06), detail=5, bump=.6)
     shed(-6, D + 13, 17, D + 37, 26, 12, wood, plum, M["brown"])
-    fence(((-30, D + 34), (-32, D + 14), (-20, D)), wood)
     feather = material("feather", [(90, 60, 30), (170, 120, 70), (226, 190, 140)], (.6, .6, .6), detail=5, bump=.5)
     cream = material("cream", [(150, 120, 84), (226, 200, 160)], (.6, .6, .6), bump=.4)
     for i, y in enumerate((D + 17, D + 25, D + 33)):
         bird((-8, y, 27), feather, cream, 1.05)
-    horns((W / 2, D / 2 - 19, H + 20), 1.6, M["bone"], (1, 0, 0), (0, -1, 0), [(1, 0), (4, 1.6), (6.4, 5), (6.6, 9), (5, 12)])
+    horns((W / 2, D / 2 - 25, H + 18), 1.25, M["bone"], (1, 0, 0), (0, -1, 0), [(1, 0), (4, 1.6), (6.4, 5), (6.6, 9), (5, 12)])
 
 
 
@@ -143,4 +137,4 @@ def amazon():
 
 globals()[who]()
 print("built")
-finish(out, f"hunter3-{who}-{what}", times, samples, dict(egyptian=1.08, asian=1.0, amazon=1.02)[who])
+finish(out, f"hunter3-{who}-{what}", times, samples, dict(egyptian=1.1, asian=1.05, amazon=1.02)[who])
