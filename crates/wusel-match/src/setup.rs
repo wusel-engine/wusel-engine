@@ -496,6 +496,18 @@ impl Setup {
         }
     }
 
+    /// The options say how people begin. Places that were chosen under other rules are gone.
+    pub fn starts_as_optioned(&mut self) {
+        let before = self.starts.kind;
+        crate::options::apply_starts(&self.options, &mut self.starts);
+        if self.campaign {
+            self.starts.kind = crate::starts::Kind::Map;
+        }
+        if self.starts.kind != before {
+            self.places.iter_mut().for_each(|p| p.at = None);
+        }
+    }
+
     /// Another map: people keep their places as far as there are any, with
     /// tribe, team and colour. Computer players who cannot play it, or whose
     /// tribe was left to chance and who play another game, make room for one
