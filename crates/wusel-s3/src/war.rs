@@ -149,9 +149,9 @@ impl<'a> Reader<'a> {
         let percent = |spell: Spell| numbers.spell(spell).percent as i64;
         let strength = numbers.person(m.kind).damage as i64;
         let mut strength = strength * self.combat_strength(m.player, owner == Some(m.player)) as i64;
-        // both work only away from the land of friends: one protects the land
-        // of those who cast it, the other makes up for being far from home
-        if !friendly && m.influences.has(Influence::Defeatism, now) {
+        // one protects the land of those who cast it, the other makes up for
+        // being far from home
+        if owner.is_some() && !friendly && m.influences.has(Influence::Defeatism, now) {
             strength = strength * percent(Spell::Defeatism) / 100;
         }
         if !friendly && m.influences.has(Influence::Morale, now) {
@@ -299,7 +299,11 @@ impl World<'_> {
     pub(crate) fn arrow_lands(&mut self, key: Key) {
         let Some(arrow) = self.s.war.arrows.remove(key) else { return };
         let Arrow { player, from, to, strength, .. } = arrow;
-        if let Some(id) = self.movable_at(to).filter(|m| self.is_target(m)).map(|m| m.id) {
+        if let Some(m) = self.movable_at(to).filter(|m| self.is_target(m)) {
+            if m.influences.has(Influence::NoArrows, self.s.now) {
+                return;
+            }
+            let id = m.id;
             self.hit_movable(id, Hit { strength, player, from, by: None });
         } else {
             let rest = ARROW_REST + self.s.rng.below(ARROW_REST);

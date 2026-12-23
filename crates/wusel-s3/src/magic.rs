@@ -102,7 +102,7 @@ spells! {
     RemoveGold = 10 Amazon near;
     /// Goods from somewhere else come to the priest.
     CallGoods = 2 Amazon far;
-    /// Bowmen of the enemy have no arrows.
+    /// The arrows of the enemy do no harm to the own soldiers.
     DestroyArrows = 20 Amazon near;
 }
 
@@ -265,7 +265,7 @@ pub enum Influence {
     Defeatism,
     /// Is hurt less.
     Shielded,
-    /// Bowmen have no arrows.
+    /// Arrows do no harm.
     NoArrows,
     /// Cannot move.
     Frozen,
@@ -288,10 +288,9 @@ impl Influence {
     /// [`crate::numbers::Magic::duration`].
     pub fn time(self) -> u32 {
         match self {
-            Self::NoArrows => 20_000,
-            Self::Frozen => 10_000,
+            Self::Frozen => 15_000,
             Self::GreenThumb => 300_000,
-            _ => 30_000,
+            _ => 25_000,
         }
     }
 }

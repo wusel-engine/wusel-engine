@@ -406,7 +406,6 @@ fn attack() -> Node {
         look_to(|w, id| enemy_place(w, id).map(|p| Dir::towards(me(w, id).pos, p))),
         act(|w, id| {
             if is_bowman(w, id)
-                && !me(w, id).influences.has(Influence::NoArrows, w.s.now)
                 && let Some(to) = enemy_place(w, id)
             {
                 let hit = hit_of(w, id);

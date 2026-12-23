@@ -257,6 +257,7 @@
 //! | what | here, as in the original | JSettlers |
 //! |---|---|---|
 //! | land of towers | 3500, 4000 and 5000 places | circles, a little more |
+//! | spells | a quarter dearer than the last time; prices, areas and limits of their own ([`magic`]) | a tenth of the first price more |
 //! | promotions | cost no mana but need some that was ever made | paid |
 //! | offerings | every 35.7 s, and a barrel of liquor counts twice | 30 s |
 //!
@@ -286,7 +287,7 @@
 //! | ordered tools and weapons | from the top of the list to its end | drawn at random |
 //! | priests | one every 5 minutes | every 10 minutes |
 //! | soldiers | can be told to stand, and have waypoints | neither |
-//! | fear (the spell Defeatism) | weakens soldiers who are away from the land of friends | those who are on it |
+//! | fear (the spell Defeatism) | weakens soldiers on the land of their enemies | those who are on that of friends |
 //! | summoned forest | also on foreign land | only on the own |
 //! | ships | cost and carry what the manual says for each people ([`numbers::Numbers`]) | the numbers of the Romans for everybody |
 //!
@@ -347,12 +348,12 @@
 //!
 //! * What foresters and farmers with a green thumb plant grows twice as fast;
 //!   there, by mistake, half as fast. Rice farmers can have one, too.
-//! * Fish: half of what a place can hold is added.
+//! * Fish: one to four are added at each place.
 //! * People called or sent away by magic stand on free places; there on taken
 //!   ones, by a mistake in the search. The call for help does not curse
 //!   bowmen, too.
-//! * 40 goods are changed or moved, not 41, and only those that lie there for
-//!   everybody. Carriers on the way to them look for others.
+//! * 40 goods are changed and 48 moved, not 41, and only those that lie there
+//!   for everybody. Carriers on the way to them look for others.
 //! * Gifts are one to five stacks of one to eight goods.
 //! * Fire is more likely in the middle than at the edge; there it is the other
 //!   way round.

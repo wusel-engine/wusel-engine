@@ -404,7 +404,7 @@ impl Numbers {
             metal_chance: 40,
             temple_mana: 8,
             priests: 100,
-            mage_range: 10,
+            mage_range: 24,
             mage_time: 1000,
             spell_increase: 25,
             promotions: magic::PROMOTIONS,
@@ -571,23 +571,28 @@ fn usual_machine(people: People) -> Machine {
 fn usual_spell(spell: Spell) -> Magic {
     use Spell as S;
     let limit = match spell {
-        S::SendGoods | S::CallGoods | S::RemoveGold | S::Gilding | S::ConvertFood | S::MeltStone => 40,
-        S::Defeatism | S::IncreaseMorale | S::MotivateSwordsman | S::Shield | S::DestroyArrows => 20,
-        S::FreezeFoes | S::SendFoes | S::CallHelp | S::CurseBowman => 20,
-        S::Defect => 10,
-        S::BurnForest | S::Gifts => 5,
+        S::SendGoods | S::CallGoods => 48,
+        S::RemoveGold | S::Gilding | S::ConvertFood | S::MeltStone => 40,
+        S::Defeatism | S::IncreaseMorale | S::MotivateSwordsman | S::Shield | S::DestroyArrows | S::FreezeFoes => 25,
+        S::SendFoes | S::CallHelp => 20,
+        S::Defect | S::CurseBowman => 10,
+        S::Gifts => 5,
+        // all of them
+        S::BurnForest => 500,
         S::GreenThumb => 1,
         _ => 0,
     };
     let duration = match spell {
-        S::RomanEye | S::AmazonEye => 6000,
+        S::RomanEye | S::AmazonEye => 20_000,
         _ => influence_of(spell).map_or(0, Influence::time),
     };
     let (percent, attack_time) = match spell {
-        S::Defeatism | S::GreenThumb | S::CurseMountain | S::SummonFish => (50, 0),
+        S::Defeatism | S::GreenThumb | S::CurseMountain => (50, 0),
+        // four fish, as maps have them
+        S::SummonFish => (68, 0),
         S::IncreaseMorale => (200, 0),
         S::MotivateSwordsman => (133, 50),
-        S::Shield => (66, 0),
+        S::Shield => (67, 0),
         _ => (0, 0),
     };
     Magic { mana: spell.base_price(), radius: spell.radius().unwrap_or(0), limit, duration, percent, attack_time }
@@ -1013,7 +1018,7 @@ fn magic(w: &mut Walk, n: &mut Numbers, spell: Spell) {
     let m = &mut n.spells[spell as usize];
     w.points(&whose, "mana", &mut m.mana, (0, 1000));
     if m.radius > 0 {
-        w.fields(&whose, "radius", &mut m.radius, (1, 30));
+        w.fields(&whose, "radius", &mut m.radius, (1, 60));
     }
     if m.limit > 0 {
         w.pieces(&whose, "limit", &mut m.limit, (1, 500));

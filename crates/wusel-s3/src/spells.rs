@@ -24,10 +24,6 @@ use crate::search::Goal;
 use crate::state::World;
 use crate::terraform;
 
-/// The usual radius around the target in which people and goods are concerned,
-/// and that in which landscapes change.
-const AREA: i32 = 10;
-const LAND: i32 = 7;
 /// One of so many places gets a stone, so that people can still pass.
 const STONE_DISTANCE: usize = 10;
 const EFFECT_TIME: u32 = 2000;
@@ -40,10 +36,16 @@ impl Spell {
         Some(match self {
             Spell::AmazonEye => return None,
             Spell::Gifts => 3,
-            Spell::CurseMountain | Spell::SummonFish => 5,
-            Spell::Irrigate | Spell::Desertification | Spell::DrainMoor | Spell::MeltSnow => LAND,
-            Spell::SummonForest => LAND,
-            _ => AREA,
+            Spell::Gilding | Spell::ConvertFood | Spell::MeltStone | Spell::SendGoods | Spell::CallGoods => 6,
+            Spell::DrainMoor | Spell::BurnForest => 6,
+            Spell::Defect | Spell::CurseBowman | Spell::DestroyArrows => 7,
+            Spell::Irrigate | Spell::Desertification | Spell::MeltSnow | Spell::GreenThumb => 8,
+            Spell::CurseMountain | Spell::SummonFish | Spell::FreezeFoes | Spell::RemoveGold => 8,
+            Spell::Defeatism | Spell::IncreaseMorale | Spell::MotivateSwordsman => 9,
+            Spell::Shield | Spell::CallHelp => 9,
+            Spell::SendFoes | Spell::SummonStone => 16,
+            Spell::SummonForest => 18,
+            Spell::RomanEye => 32,
         })
     }
 }
@@ -116,11 +118,11 @@ impl World<'_> {
                 self.influence(them, spell);
             }
             Spell::Shield => {
-                let them = self.units_near(c, at, friend);
+                let them = self.units_near(c, at, |w, m| friend(w, m) && soldier(m));
                 self.influence(them, spell);
             }
             Spell::DestroyArrows => {
-                let them = self.units_near(c, at, |w, m| foe(w, m) && bowman(m));
+                let them = self.units_near(c, at, |w, m| friend(w, m) && soldier(m));
                 self.influence(them, spell);
             }
             Spell::FreezeFoes => {
@@ -178,8 +180,10 @@ impl World<'_> {
             Spell::SummonFish => {
                 let mut places = self.circle(at, magic.radius);
                 places.retain(|&p| self.g.landscape(p) == Landscape::Water1);
-                let more = (MAX_RESOURCE as u32 * magic.percent / 100) as u8;
                 for &p in &places {
+                    // one to four parts of the most
+                    let more = MAX_RESOURCE as u32 * magic.percent * (1 + self.s.rng.below(4)) / 400;
+                    let more = more.clamp(1, MAX_RESOURCE as u32) as u8;
                     let fish = if let (Resource::Fish, amount) = self.g.resource(p) { amount } else { 0 };
                     self.g.set_resource(p, Resource::Fish, fish.saturating_add(more).min(MAX_RESOURCE));
                 }
