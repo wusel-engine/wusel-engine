@@ -5,12 +5,13 @@
 //!
 //! ```text
 //! duel [--mix 10,3,7] [--level 1] [--count 40] [--rounds 4] [--minutes 6]
-//!      [--numbers medicl1.heal=4,axewarriorl1.damage=22]
+//!      [--numbers medicl1.heal=4,axewarriorl1.damage=22] [--mono 1]
 //! ```
 //!
 //! The mix is that of swords, special fighters and bows (the usual one is what computer players
 //! make). A cell tells what is left of the row's army less what is left of the column's, in
-//! percent; the last column is the mean of the row.
+//! percent; the last column is the mean of the row. `--mono 1` takes the numbers of the option
+//! `mono_military`.
 
 use std::collections::BTreeMap;
 use wusel_s3::battle;
@@ -34,6 +35,7 @@ struct War {
     count: usize,
     minutes: u32,
     numbers: Changes,
+    mono: bool,
 }
 
 impl War {
@@ -53,7 +55,7 @@ impl War {
     /// What is left of both, in percent.
     fn fight(&self, a: People, b: People, seed: u64) -> [f64; 2] {
         let land = S3Ground::new(SIZE, SIZE, 1, |_| Tile::default());
-        let options = Options { players_lose: false, last_team_wins: false, ..Default::default() };
+        let options = Options { players_lose: false, last_team_wins: false, mono_military: self.mono, ..Default::default() };
         let mut s = State::new(land, vec![Player::new(a, 0), Player::new(b, 1)], options, seed);
         s.set_numbers(&self.numbers);
         self.muster(&mut s, 0, a, SIZE / 2 - APART);
@@ -93,6 +95,7 @@ fn main() {
         count: number("count", 40) as usize,
         minutes: number("minutes", 6),
         numbers: Changes(numbers),
+        mono: number("mono", 0) > 0,
     };
     let rounds = number("rounds", 4);
     println!("{:>11}{}     all", "", People::ALL.iter().map(|p| format!("{:>10}", format!("{p:?}"))).collect::<String>());

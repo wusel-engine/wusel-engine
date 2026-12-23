@@ -1,6 +1,7 @@
 agave.start.high
 agave.start.low
 agave.start.normal
+agave.stored
 agavedistiller.step
 agavedistillery.cost.boards
 agavedistillery.cost.stone
@@ -9,6 +10,7 @@ agavedistillery.input.agave
 agavedistillery.input.water
 agavedistillery.output
 agavedistillery.pause
+agavedistillery.share.water
 agavedistillery.time
 agavefarm.cost.boards
 agavefarm.cost.stone
@@ -22,6 +24,7 @@ agavefarmer.step
 agavespirit.start.high
 agavespirit.start.low
 agavespirit.start.normal
+agavespirit.stored
 alchemist.step
 amazoneye.duration
 amazoneye.mana
@@ -39,6 +42,7 @@ arrowthrower.damage
 arrowthrower.damage.people
 arrowthrower.damage.radius
 arrowthrower.health
+arrowthrower.hit.chance
 arrowthrower.load
 arrowthrower.range
 arrowthrower.range.min
@@ -50,6 +54,8 @@ arrowthrower.time
 axe.start.high
 axe.start.low
 axe.start.normal
+axe.stored
+axewarriorl1.armour
 axewarriorl1.attack.time
 axewarriorl1.damage
 axewarriorl1.damage.door
@@ -57,6 +63,7 @@ axewarriorl1.health
 axewarriorl1.range
 axewarriorl1.sight
 axewarriorl1.step
+axewarriorl2.armour
 axewarriorl2.attack.time
 axewarriorl2.damage
 axewarriorl2.damage.door
@@ -64,6 +71,7 @@ axewarriorl2.health
 axewarriorl2.range
 axewarriorl2.sight
 axewarriorl2.step
+axewarriorl3.armour
 axewarriorl3.attack.time
 axewarriorl3.damage
 axewarriorl3.damage.door
@@ -71,9 +79,12 @@ axewarriorl3.health
 axewarriorl3.range
 axewarriorl3.sight
 axewarriorl3.step
+backpackcatapult.share
 backpackcatapult.start.high
 backpackcatapult.start.low
 backpackcatapult.start.normal
+backpackcatapult.stored
+backpackcatapultistl1.armour
 backpackcatapultistl1.attack.time
 backpackcatapultistl1.damage
 backpackcatapultistl1.damage.splash
@@ -83,6 +94,7 @@ backpackcatapultistl1.range.min
 backpackcatapultistl1.range.tower
 backpackcatapultistl1.sight
 backpackcatapultistl1.step
+backpackcatapultistl2.armour
 backpackcatapultistl2.attack.time
 backpackcatapultistl2.damage
 backpackcatapultistl2.damage.splash
@@ -92,6 +104,7 @@ backpackcatapultistl2.range.min
 backpackcatapultistl2.range.tower
 backpackcatapultistl2.sight
 backpackcatapultistl2.step
+backpackcatapultistl3.armour
 backpackcatapultistl3.attack.time
 backpackcatapultistl3.damage
 backpackcatapultistl3.damage.splash
@@ -101,7 +114,6 @@ backpackcatapultistl3.range.min
 backpackcatapultistl3.range.tower
 backpackcatapultistl3.sight
 backpackcatapultistl3.step
-axe.stored
 baker.cost.boards
 baker.cost.stone
 baker.health
@@ -137,9 +149,11 @@ ballista.time
 barrack.cost.boards
 barrack.cost.stone
 barrack.health
+battleaxe.share
 battleaxe.start.high
 battleaxe.start.low
 battleaxe.start.normal
+battleaxe.stored
 bearer.start.high
 bearer.start.low
 bearer.start.normal
@@ -176,14 +190,18 @@ bigtower.territory
 blade.start.high
 blade.start.low
 blade.start.normal
+blade.stored
 bloodlust.duration
 bloodlust.limit
 bloodlust.mana
 bloodlust.radius
 bloodlust.strength
+blowgun.share
 blowgun.start.high
 blowgun.start.low
 blowgun.start.normal
+blowgun.stored
+blowgunnerl1.armour
 blowgunnerl1.attack.time
 blowgunnerl1.damage
 blowgunnerl1.health
@@ -194,6 +212,7 @@ blowgunnerl1.sight
 blowgunnerl1.step
 blowgunnerl1.stun
 blowgunnerl1.stun.time
+blowgunnerl2.armour
 blowgunnerl2.attack.time
 blowgunnerl2.damage
 blowgunnerl2.health
@@ -204,6 +223,7 @@ blowgunnerl2.sight
 blowgunnerl2.step
 blowgunnerl2.stun
 blowgunnerl2.stun.time
+blowgunnerl3.armour
 blowgunnerl3.attack.time
 blowgunnerl3.damage
 blowgunnerl3.health
@@ -214,7 +234,6 @@ blowgunnerl3.sight
 blowgunnerl3.step
 blowgunnerl3.stun
 blowgunnerl3.stun.time
-blade.stored
 boards.start.high
 boards.start.low
 boards.start.normal
@@ -697,9 +716,13 @@ meadbrewery.time
 meat.start.high
 meat.start.low
 meat.start.normal
+meat.stored
+medicbag.share
 medicbag.start.high
 medicbag.start.low
 medicbag.start.normal
+medicbag.stored
+medicl1.armour
 medicl1.attack.time
 medicl1.damage
 medicl1.heal
@@ -707,6 +730,7 @@ medicl1.health
 medicl1.range
 medicl1.sight
 medicl1.step
+medicl2.armour
 medicl2.attack.time
 medicl2.damage
 medicl2.heal
@@ -714,6 +738,7 @@ medicl2.health
 medicl2.range
 medicl2.sight
 medicl2.step
+medicl3.armour
 medicl3.attack.time
 medicl3.damage
 medicl3.heal
@@ -721,7 +746,6 @@ medicl3.health
 medicl3.range
 medicl3.sight
 medicl3.step
-meat.stored
 mediumlivinghouse.cost.boards
 mediumlivinghouse.cost.stone
 mediumlivinghouse.health
@@ -749,17 +773,18 @@ mines.favourite
 mines.free
 mines.full
 mines.other
+mines.radius
+mines.stack
 moreresources.mana
 moreresources.more
 moreresources.radius
-mines.radius
-mines.stack
 motivateswordsman.attack.time
 motivateswordsman.duration
 motivateswordsman.limit
 motivateswordsman.mana
 motivateswordsman.radius
 motivateswordsman.strength
+mountains.step
 oilpress.cost.boards
 oilpress.cost.stone
 oilpress.health
@@ -771,7 +796,6 @@ oilpresser.step
 pacify.limit
 pacify.mana
 pacify.radius
-mountains.step
 pick.start.high
 pick.start.low
 pick.start.normal
@@ -844,6 +868,7 @@ powderthrower.damage
 powderthrower.damage.people
 powderthrower.damage.radius
 powderthrower.health
+powderthrower.hit.chance
 powderthrower.load
 powderthrower.range
 powderthrower.range.min
@@ -868,12 +893,12 @@ raiserank.radius
 removegold.limit
 removegold.mana
 removegold.radius
+resources.fish
+resources.ore
 restockmines.food
 restockmines.limit
 restockmines.mana
 restockmines.radius
-resources.fish
-resources.ore
 rice.start.high
 rice.start.low
 rice.start.normal
@@ -974,6 +999,7 @@ stonethrower.damage
 stonethrower.damage.people
 stonethrower.damage.radius
 stonethrower.health
+stonethrower.hit.chance
 stonethrower.load
 stonethrower.range
 stonethrower.range.min
@@ -993,7 +1019,9 @@ sulfurmine.health
 sulfurmine.output
 sulfurmine.pause
 sulfurmine.share.bread
+sulfurmine.share.fish
 sulfurmine.share.honey
+sulfurmine.share.meat
 summonfish.fish
 summonfish.mana
 summonfish.radius
@@ -1004,6 +1032,7 @@ summonstone.radius
 sunflower.start.high
 sunflower.start.low
 sunflower.start.normal
+sunflower.stored
 sunflowerfarm.cost.boards
 sunflowerfarm.cost.stone
 sunflowerfarm.health
@@ -1016,6 +1045,7 @@ sunflowerfarmer.step
 sunfloweroil.start.high
 sunfloweroil.start.low
 sunfloweroil.start.normal
+sunfloweroil.stored
 sword.share
 sword.start.high
 sword.start.low
@@ -1067,6 +1097,7 @@ thorshammer.damage
 thorshammer.damage.people
 thorshammer.damage.radius
 thorshammer.health
+thorshammer.hit.chance
 thorshammer.mana
 thorshammer.range
 thorshammer.range.min
@@ -1135,7 +1166,7 @@ winegrower.time.plant
 wood.start.high
 wood.start.low
 wood.start.normal
+wood.stored
 wrathofthor.damage
 wrathofthor.mana
 wrathofthor.radius
-wood.stored

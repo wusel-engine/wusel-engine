@@ -729,7 +729,7 @@ fn usual_person(kind: MovableKind) -> Person {
         door: if kind.is_axe_warrior() { 200 } else { 100 },
         stun: if kind.is_blowgunner() { [40, 50, 50][level] } else { 0 },
         stun_time: if kind.is_blowgunner() { 1500 } else { 0 },
-        splash: if kind.is_backpack_catapultist() { 50 } else { 0 },
+        splash: if kind.is_backpack_catapultist() { 35 } else { 0 },
         heal: if kind.is_medic() { [3, 4, 5][level] } else { 0 },
         armour: 0,
     }
@@ -1038,7 +1038,7 @@ fn walk(n: &mut Numbers, ask: &mut Ask) {
     // the donkey with the white flag is the same
     let donkey = n.people[MovableKind::Donkey.index()];
     let other = &mut n.people[MovableKind::WhiteflaggedDonkey.index()];
-    other.step = donkey.step;
+    (other.step, other.health, other.armour) = (donkey.step, donkey.health, donkey.armour);
     for &spell in Spell::ALL {
         magic(w, n, spell);
     }
@@ -1049,7 +1049,6 @@ fn walk(n: &mut Numbers, ask: &mut Ask) {
 fn building(w: &mut Walk, n: &mut Numbers, kind: BuildingKind) {
     use BuildingKind as K;
     let whose = Whose::building(kind);
-    let usual = n.houses[kind.index()];
     for &people in People::ALL {
         if let Some(data) = data::building(people, kind) {
             costs(w, &whose.of_people(people), data, &mut n.tribes[people.index()].build[kind.index()]);
@@ -1099,23 +1098,27 @@ fn building(w: &mut Walk, n: &mut Numbers, kind: BuildingKind) {
     }
     // whoever has numbers of their own has them besides those of all
     let house = *house;
-    for tribe in People::ALL.iter().filter(|&&p| !p.is_native() && data::building(p, kind).is_some()) {
-        let whose = whose.of_people(*tribe);
+    // (which those are does not depend on what a base or somebody has changed)
+    let usual = usual_house(kind);
+    let guests = People::ALL.iter().filter(|p| !p.is_native());
+    for (tribe, data) in guests.filter_map(|&p| Some((p, data::building(p, kind)?))) {
+        let whose = whose.of_people(tribe);
+        let theirs = own_house(data, usual);
         let own = &mut n.tribes[tribe.index()].houses[kind.index()];
         let before = std::mem::replace(own, house);
-        if before.pause != usual.pause {
+        if theirs.pause != usual.pause {
             own.pause = before.pause;
             w.time(&whose, "pause", &mut own.pause, pause);
         }
-        if before.time != usual.time {
+        if theirs.time != usual.time {
             own.time = before.time;
             w.time(&whose, "time", &mut own.time, WORK);
         }
-        if before.residents != usual.residents {
+        if theirs.residents != usual.residents {
             own.residents = before.residents;
             w.pieces(&whose, "residents", &mut own.residents, (1, 250));
         }
-        if before.radius != usual.radius && kind != K::Barrack {
+        if theirs.radius != usual.radius && kind != K::Barrack {
             own.radius = before.radius;
             w.fields(&whose, "radius", &mut own.radius, (2, 50));
         }

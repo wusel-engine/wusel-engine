@@ -536,7 +536,7 @@ impl MovableKind {
             Some(_) if self.is_axe_warrior() => [120, 140, 170][level],
             Some(_) if self.is_blowgunner() => [105, 110, 115][level],
             Some(_) if self.is_backpack_catapultist() => [70, 85, 110][level],
-            Some(_) if self.is_medic() => [100, 125, 160][level],
+            Some(_) if self.is_medic() => [100, 120, 140][level],
             Some(Arm::Swordsman | Arm::Bowman) => [100, 120, 150][self.level() as usize],
             Some(Arm::Pikeman) => [200, 240, 300][self.level() as usize],
             None if self.is_machine() => 300,
