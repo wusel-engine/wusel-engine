@@ -722,4 +722,3 @@ map-word-dark = Peuple sombre
 map-word-egyptian = Égyptiens
 map-word-asian = Asiatiques
 map-word-amazon = Amazones
-map-word-roman-iii = Romains (III)

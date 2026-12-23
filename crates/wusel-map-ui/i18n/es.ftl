@@ -722,4 +722,3 @@ map-word-dark = Tribu Oscura
 map-word-egyptian = Egipcios
 map-word-asian = Asiáticos
 map-word-amazon = Amazonas
-map-word-roman-iii = Romanos (III)

@@ -722,4 +722,3 @@ map-word-dark = 黑暗部落
 map-word-egyptian = 埃及人
 map-word-asian = 亚洲人
 map-word-amazon = 亚马逊人
-map-word-roman-iii = 罗马人（III）

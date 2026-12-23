@@ -722,4 +722,3 @@ map-word-dark = Dark Tribe
 map-word-egyptian = Egyptians
 map-word-asian = Asians
 map-word-amazon = Amazons
-map-word-roman-iii = Romans (III)
