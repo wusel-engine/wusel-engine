@@ -37,6 +37,7 @@ fn on_map(name: &str, computers: &[(Computer, u8)], seed: u64) -> Option<Table> 
     let map = MapData::open(GameId::S3, &path).unwrap();
     let mut setup = Setup::for_map(&map, name, "Test", vec![GameId::S3]).unwrap();
     setup.goods = 2;
+    setup.set_options(vec![("more_tribes".into(), 1)]);
     let mut left = computers.iter();
     for place in setup.places.iter_mut().filter(|p| !p.closed) {
         let next = left.next();

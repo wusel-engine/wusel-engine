@@ -72,6 +72,7 @@ fn begin(map: &str, seats: Vec<(Computer, u8)>, goods: u8, seed: u32) -> Result<
     let path = Path::new(map);
     let data = MapData::open(GameId::S3, path)?;
     let mut setup = Setup::for_map(&data, map, "arena", vec![GameId::S3])?;
+    setup.set_options(vec![("more_tribes".into(), 1)]);
     let count = seats.len();
     let mut seats = seats.into_iter();
     for place in &mut setup.places {
