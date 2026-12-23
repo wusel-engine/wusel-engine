@@ -54,9 +54,9 @@ def roman4(frame):
     material("cut", [(150, 100, 52), (240, 206, 140)], (.6, .6, .6), 4, (.3, .7), .3)
     material("earth", [(30, 20, 8), (98, 68, 30), (170, 128, 62)], (.3, .3, .3), 7, (.28, .72), 1.0)
     material("slab", [(110, 94, 56), (180, 162, 112), (226, 210, 164)], (.4, .4, .4), 7, (.3, .7), .7)
-    material("tile", [(96, 14, 2), (190, 44, 14), (244, 104, 56)], (.3, .3, .3), 5, (.3, .7), .5)
+    material("tile", [(84, 22, 4), (190, 64, 22), (250, 134, 74)], (.3, .3, .3), 5, (.3, .7), .5)
     warm = [(1, 1, 1), (1.14, 1.02, .88), (.8, .8, .86), (.92, .98, .9), (1.15, 1.12, 1.05)]
-    gold = [(.86, .84, .62), (.92, .72, .34), (.72, .7, .62), (.4, .17, .1), (.5, .24, .13), (1.0, .88, .5), (.34, .14, .09), (.6, .5, .36), (.98, .94, .72)]
+    gold = [(1.05, 1, .6), (1.05, .84, .3), (.78, .74, .6), (.5, .18, .1), (.62, .27, .13), (1.15, 1.02, .5), (.36, .15, .1), (.56, .42, .24), (.86, .6, .22), (.44, .3, .18)]
     W, D, H, R = 56, 64, 50, 28
     top = 14 if frame else H
     door = lambda q, z: 20 < q < 40 and z < 31
@@ -93,12 +93,9 @@ def roman4(frame):
             down = V((s * (W / 2 + over + 2), 0, -(R + (over + 2) * k)))
             along = V((0, D + 2 * over - 2, 0))
             poly("dark", [a, a + along, a + along + down, a + down])
-            blue = [(1, 1, 1), (1.15, 1.12, 1.05), (.7, .74, .8), (.85, .95, 1), (1, .85, .8), (.55, .6, .68), (1.25, 1.2, 1.1), (.9, .72, .58)]
-            tiles("slate", a, along, down, 10, 8, 1.5, blue, curve=.6, pointed=.32, askew=1.8, lift=1.7, sag=1.2, vary=.35)
-            nn = along.cross(down).normalized()
-            nn = nn if nn.z > 0 else -nn
-            for y in (-1.5, along.length + 1.5):
-                B(a + V((0, y, 0)) + nn * 1.6, a + down + V((0, y, 0)) + nn * 1.6, 2)
+            planks("board", a, along, down, 13, 1.7, gold, .7, 1.6, 2, vary=.4, warp=2)
+            for y in (-1.5, along.length * .34, along.length * .67, along.length + 1.5):
+                B(a + V((s, y, 1)), a + down + V((0, y, 1)), 2.1)
             B(a + down * .97 + V((0, -2, 1)), a + down * .97 + V((0, D + 2 * over, 1)), 2.2)
         planks("board", (28, -.6, 1), (0, 0, 29), (10, 0, 0), 3, 1.2, [(.5, .26, .13), (.62, .34, .17)], .5, .2)
         with at(W / 2 + 2, D * .62):          # chimney
@@ -106,14 +103,15 @@ def roman4(frame):
             drum("stone", 8, 7.4, peak - 2, peak + 14, 5.4, 8, 3, tints=[(.85, .92, 1.0), (1, 1.04, 1.08), (.7, .76, .84)])
             tube("stone", [polar(w * 20, 7.4, peak + 14) for w in range(19)], 2, 7, wobble=.05, tint=(.9, .95, 1))
             lathe("dark", [(5, peak + 13), (.1, peak + 13)], 12, vary=0)
-        # lean-to of red tiles over the logs
-        for y in (6, 48):
-            B((W + 24, y, 0), (W + 24, y, 20), 2.2)
-        B((W + 24, 2, 21), (W + 24, 52, 21), 2)
-        tiles("tile", (W, 1, 35), (0, 52, 0), (29, 0, -15), 8, 5, 1.6, [(1, 1, 1), (1.1, .9, .85), (.72, .62, .55), (.9, 1, .8)], askew=1, lift=1.4)
-    logs("bark", "cut", (W + 4, 7, 0), (0, 38, 0), (1, 0, 0), UP, 3 if frame else 2, 2 if frame else 4, 4.2)
+        # canopy of red tiles before the gable, over the logs and the door
+        for x in (13, W + 1):
+            B((x, -25, 0), (x, -25, 25), 2.5)
+            B((x, -25, 17), (x, -14, 27), 1.7)
+        B((9, -25, 26), (W + 5, -25, 26), 2.3)
+        tiles("tile", (W + 6, -1, 41), (-W + 0, 0, 0), (0, -29, -14), 9, 5, 1.7, [(1, 1, 1), (1.15, .95, .85), (.66, .55, .5), (.85, .9, .75), (1.2, 1.15, 1), (.5, .42, .42)], askew=1.8, lift=1.6, curve=.8, vary=.35)
+    logs("bark", "cut", (37, -4, 0), (17, 0, 0), (0, -1, 0), UP, 4, 1 if frame else 4, 3.7, [(1.1, 1, .95), (.85, .8, .8), (1.3, 1.1, 1)])
     with at(-29, 27, scale=.88):
-        drum("stone", 37, 36, 0, 7, 7, 10, 6, tints=warm, round_=True)
+        drum("stone", 38, 36.5, 0, 13, 6.5, 10, 7, lambda w, z: 226 < w < 260, warm, round_=True)
         if frame:
             split_logs("bark", "cut", 28, 33, 29, 0, 26, 3.8, skip=lambda w: 60 < w < 190 or 225 < w < 262)
             for w in (30, 120, 210, 300):
@@ -138,15 +136,12 @@ def roman4(frame):
             for w in range(0, 360, 30):
                 grass("grass", *polar(w + 8, 38).xy, 7, 5)
     if not frame:
-        logs("bark", "cut", (45, -7, 0), (19, 0, 0), (0, -1, 0), UP, 3, 3, 3.6, [(1.1, 1, .95), (.85, .8, .8), (1.3, 1.1, 1)])
-        heap("coal", -14, -19, 15, 11, 3.2, 95)
+        heap("coal", -12, -21, 16, 12, 3.2, 110)
         with at(6, -17):
             basket("board", "beam", 0, 0, 6.5, 9)
             heap("coal", 0, 0, 4.5, 3, 2.2, 22, 8)
     for i in range(11):                       # paving before the door
-        x, y = 17 + (i % 4) * 8.4 + r(-1.2, 1.2), -9 - (i // 4) * 8.4 + r(-1.2, 1.2)
-        if x > 38 and y > -24:
-            continue
+        x, y = 20 + (i % 4) * 8.6 + r(-1.2, 1.2), -31 - (i // 4) * 8.4 + r(-1.2, 1.2)
         o = polar(r(-14, 14))
         box("slab", V((x, y, -.4)), o * r(6, 7.6), V((-o.y, o.x, 0)) * -r(6, 7.6), UP * 1.8, .7, .8, tint=rnd.choice(warm), vary=.35)
     for x, y in ((W + 27, 2), (4, -5), (-62, 2)):
@@ -176,7 +171,8 @@ def mayan4(frame):
     """A stepped block of cut stones with stairs and a painted frieze; on it the clamp of standing logs under clods, a
     stone ring for the smoke. Behind it a tall house of stone that narrows upwards, logs under a roof of straw."""
     style(grit=.74, shine=.55, polish=.25)
-    material("stone", [(56, 44, 12), (166, 146, 78), (244, 230, 164)], (.4, .4, .4), 8, (.3, .7), 1.1)
+    material("stone", [(46, 38, 28), (158, 142, 114), (246, 236, 212)], (.45, .45, .45), 9, (.3, .7), 1.3)
+    material("paving", [(118, 80, 16), (212, 162, 62), (255, 226, 140)], (.4, .4, .4), 8, (.3, .7), 1.1)
     material("slab", [(130, 56, 6), (228, 134, 34), (255, 196, 96)], (.3, .3, .3), 7, (.28, .7), .8)
     material("violet", [(40, 14, 110), (92, 44, 190)], (.4, .4, .4), 4)
     material("wood", [(38, 10, 6), (104, 36, 18), (170, 84, 48)], (.7, .7, .07), 6, (.3, .7), .9)
@@ -208,6 +204,16 @@ def mayan4(frame):
                 p = u + d * q - o * q         # stout corner stones
                 k = r(4.6, 6.4)
                 box("stone", p - V((1.4, 1.4, -z0)), V((k, 0, 0)) if n in (0, 1) else V((k, 0, 0)), (0, k, 0), UP * (z1 - z0 - .5), 1.3, .6, tint=rnd.choice(tan), vary=.35)
+            if not frame:                     # a row of carved stones
+                z = H - 17
+                q = lean * (z - 6) / (H - 6)
+                lo, hi = u + d * (q + 5) - o * q, v - d * (q + 5) - o * q
+                for i in range(5):
+                    w = (hi - lo).length / 5
+                    p = lo + d * w * i + UP * z
+                    box("stone", p + o * 1.6 + d * .4, -o * 4, UP * 9 - o * 1.1, d * (w - .8), .7, .3, tint=(1.12, 1.1, 1.06), vary=.3)
+                    for k, c in ((.62, "dark"), (.3, "rust" if i % 2 else "jade")):
+                        box(c, p + o * (1.9 + (.62 - k)) + d * w * (.5 - k / 2) + UP * (4.4 - 4.4 * k) - o * .1, -o * 1, UP * 9 * k - o * 1.1 * k, d * w * k, .2, .1, vary=.1)
             if frame:
                 tube("wood", (u + UP * 4, u + (d - o) * lean + UP * (H + 2)), 2.6, 8, "clay")
                 for z in (H - 16, H):
@@ -227,12 +233,12 @@ def mayan4(frame):
             m_ = 7
             for i in range(m_):               # caps of the wall, every other one painted
                 p = lo + d * m * i / m_
-                box("slab" if i % 2 else "stone", p - o * 5.4 + UP * (H + 9), o * 8.4, UP * (5.4 + r(-.5, .5)), d * (m / m_ - .6), 1.2, .5, tint=rnd.choice(tan), vary=.35)
+                box("slab" if i % 3 == 1 else "stone", p - o * 5.4 + UP * (H + 9), o * 8.4, UP * (5.4 + r(-.5, .5)), d * (m / m_ - .6), 1.2, .5, tint=rnd.choice(tan), vary=.35)
         if frame:
             for i in range(3):
                 tube("wood", ((16 + i * 11, lean, H + 2), (16 + i * 11, D - lean, H + 2)), 2, 8, "clay")
         else:
-            planks("wood", (lean + 4, lean + 4, H + 9.4), (W - 2 * lean - 8, 0, 0), (0, D - 2 * lean - 8, 0), 8, 1.6, [(1.3, 1.15, 1), (.9, .8, .75), (1.6, 1.35, 1.1), (.6, .5, .5)], .8, 0, warp=.8)
+            planks("paving", (lean + 4, lean + 4, H + 9.4), (W - 2 * lean - 8, 0, 0), (0, D - 2 * lean - 8, 0), 7, 1.6, [(1, 1, 1), (.8, .74, .66), (1.12, 1.1, 1.05), (.92, .8, .6), (.7, .62, .55)], .9, 0, 6, warp=.5)
             # the gate: posts of stone, a lintel with a mask of steps
             y = lambda z: lean * (z - 6) / (H - 6)
             poly("dark", [(16, .8, 6), (36, .8, 6), (35, 5, 34), (17, 5, 34)])
@@ -306,20 +312,20 @@ def trojan4(frame):
     """A whitewashed house with blue-grey corner stones under a roof of brushwood, vines on it; the clamp stands in a
     ring of blue stones on cobbles, bundles of twigs over the earth."""
     style(grit=.72, shine=.5, polish=.25)
-    material("plaster", [(130, 122, 126), (222, 216, 214), (255, 252, 246)], (.14, .14, .14), 8, (.22, .55), .6)
-    material("blue", [(46, 50, 72), (116, 122, 154), (196, 202, 224)], (.35, .35, .35), 8, (.3, .7), 1.0)
+    material("plaster", [(112, 100, 92), (206, 198, 192), (250, 246, 238)], (.16, .16, .16), 9, (.26, .56), .9)
+    material("blue", [(38, 40, 52), (106, 110, 128), (200, 204, 216)], (.35, .35, .35), 8, (.3, .7), 1.0)
     material("rose", [(66, 48, 40), (150, 118, 98), (214, 184, 160)], (.35, .35, .35), 8, (.3, .7), 1.0)
     material("wood", [(48, 24, 8), (118, 68, 24), (180, 120, 56)], (.7, .7, .07), 6, (.3, .7), .9)
     material("twig", [(34, 16, 4), (108, 64, 20), (206, 154, 70)], (.4, .4, .12), 3, (.25, .7), 0, crevice=1.2)
     material("cut", [(150, 100, 52), (236, 196, 130)], (.6, .6, .6), 4, (.3, .7), .3)
     material("earth", [(24, 16, 10), (76, 54, 34), (140, 108, 70)], (.4, .4, .4), 8, (.3, .7), 1.2)
-    material("tile", [(82, 36, 8), (178, 90, 32), (236, 160, 92)], (.35, .35, .35), 6, (.3, .7), .8)
+    material("tile", [(66, 28, 8), (160, 80, 30), (230, 154, 90)], (.35, .35, .35), 6, (.3, .7), .8)
     material("leaf", [(40, 66, 8), (110, 140, 24), (200, 206, 70)], (.3, .3, .3), 2, (.3, .7), 0, crevice=.7)
-    W, D, H, R = 54, 66, 52, 26
+    W, D, H, R = 54, 66, 57, 27
     B = lambda a, b, q=2.0: tube("wood", (a, b), q, 8, "cut", .12)
     top = 20 if frame else H
     walls = (((0, D), (0, 0)), ((0, 0), (W, 0)), ((W, 0), (W, D)), ((W, D), (0, D)))
-    blues = [(1, 1, 1), (.85, .85, .9), (1.12, 1.1, 1.08), (1, .95, .92)]
+    blues = [(1, 1, 1), (.72, .72, .78), (1.15, 1.12, 1.08), (1, .92, .84), (.88, .92, 1.08), (.58, .56, .56)]
     for i, (a, b) in enumerate(walls):
         a, b = V((*a, 0)), V((*b, 0))
         if frame:
@@ -353,27 +359,43 @@ def trojan4(frame):
         for y in (0, D):
             poly("plaster", [(0, y, H), (W, y, H), (W / 2, y, peak - 2)])
         B((W / 2, -2, H), (W / 2, -2, peak - 3), 2)
+        for a, b in (((5, 28), (W - 5, 28)), ((W * .36, 8), (W * .36, H)), ((W * .68, 8), (W * .68, H)), ((5, 30), (W * .34, H - 3)), ((W - 5, 30), (W * .7, H - 3)), ((W * .26, H + 1), (W / 2, H + 13)), ((W * .74, H + 1), (W / 2, H + 13))):
+            tube("wood", ((a[0], -.8, a[1]), (b[0], -.8, b[1])), 1.7, 8, "cut", .12)      # timbers of the gable
+        for x in (6, W / 2, W - 6):
+            tube("wood", ((x, 6, H - 1), (x, -8, H - 1)), 2, 8, "cut", .1)
         for s in (-1, 1):
             a = V((W / 2, -over, peak + 1))
             down = V((s * (W / 2 + over + 3), 0, -(R + (over + 3) * k)))
             along = V((0, D + 2 * over, 0))
             poly("dark", [a, a + along, a + along + down, a + down])
-            tiles("tile", a, along, down, 11, 7, 1.6, [(1, 1, 1), (1.1, 1.02, .9), (.56, .5, .5), (.8, .62, .55), (1.2, 1.3, 1.2), (.7, .9, .6), (.42, .42, .46), (1.1, .8, .7)], curve=1.4, sag=1.6, askew=2.4, lift=1.6)
+            q = rnd.random() * 99                 # moss in patches, some tiles have slipped
+            moss = lambda x, t, q=q: noise.noise((x * 4 + q, t * 3, 0))
+            gone = [(r(0, 1), r(.1, .95)) for _ in range(5)]
+            miss = lambda x, t: any(abs(x - x1) < .045 and abs(t - t1) < .08 for x1, t1 in gone)
+            for i in range(12):               # battens show where tiles are missing
+                tube("wood", (a + down * (i + .5) / 12, a + along + down * (i + .5) / 12), .9, 5)
+            tiles("tile", a, along, down, 12, 8, 1.6, [(1, 1, 1), (1.1, 1.02, .9), (.56, .5, .5), (.8, .62, .55), (1.2, 1.3, 1.2), (.62, .95, .5), (.42, .42, .46), (1.1, .8, .7), (.55, .85, .45)], curve=1.4, sag=2.6, askew=3, lift=1.7, skip=miss, vary=.35)
             f = down.normalized()             # a rim of blue stones round the slope
             nn = along.cross(down).normalized()
             nn = nn if nn.z > 0 else -nn
             for y, e in ((0, 1), (along.length, -1)):
                 for i in range(9):
                     t = (i + .5) / 9
-                    q, h = r(1.8, 2.8), down.length / 9
+                    if rnd.random() < .45:
+                        continue
+                    q, h = r(1.4, 2.8), down.length / 9
                     box("blue", a + V((0, y + e * 1.2 - q, 0)) + down * (i / 9) + nn * (1.4 - 6.4 * t * (1 - t) + r(0, .6)), (0, 2 * q, 0), f * (h - r(.3, 1.2)), nn * 2, .7, .5, tint=rnd.choice(blues), vary=.35)
+            for i in range(9):                # rafters stick out under the eaves
+                p = a + along * ((i + .5) / 9) + down * .86 - nn * .6
+                tube("wood", (p, p + down * r(.17, .21)), 1.5, 7, "cut", .1)
             for i in range(14):
-                y = (i + .5) / 14
+                if rnd.random() < .6:
+                    continue
                 box("blue", a + along * (i / 14) + down * .955 + nn * (1.6 + r(0, .6)), along / 14 - V((0, r(.3, 1), 0)), f * r(3.4, 4.6), nn * 2, .7, .5, tint=rnd.choice(blues), vary=.35)
         n = 13
         for i in range(n):                    # ridge
             y = -over - 1 + i * (D + 2 * over + 2) / n
-            rock("blue", (W / 2, y + 3, peak + 2.4), (3, 3.6, 2.4), .8, .25, tint=rnd.choice(blues), vary=.3)
+            rock(*(("blue", (W / 2, y + 3, peak + 2.2 - 1.6 * math.sin(math.pi * i / n)), (3, 3.6, 2.4)) if i % 3 else ("tile", (W / 2, y + 3, peak + 2), (3.4, 3.8, 2))), .8, .25, tint=rnd.choice(blues), vary=.3)
         with at(W / 2 + 4, D * .72):
             drum("blue", 7.6, 8.4, peak - 8, peak + 9, 5.6, 8, 4, tints=blues)
             lathe("dark", [(6, peak + 7), (.1, peak + 7)], 12, vary=0)
@@ -395,11 +417,11 @@ def trojan4(frame):
         for p in rnd.sample(vine, 26):
             leaves("tile", [V(p) + V((-1.6, -1, 1))] * 3, 2.4, [(1.2, .5, .6), (1.1, .9, .9)])
     # cobbles
-    for i in range(110):
-        p = V((r(-52, 8), r(-60, 40), 0))
-        if (p.x + 18) ** 2 / 26 ** 2 + (p.y + 10) ** 2 / 46 ** 2 > r(.7, 1) or p.x > -4 and p.y > -6 or (p.x + 26) ** 2 + (p.y + 4) ** 2 < 130:
+    for i in range(230):
+        p = V((r(-52, 8), r(-50, 34), 0))
+        if (p.x + 20) ** 2 / 25 ** 2 + (p.y + 8) ** 2 / 38 ** 2 > r(.85, 1) or p.x > -4 and p.y > -6 or (p.x + 26) ** 2 + (p.y + 4) ** 2 < 130:
             continue
-        rock("blue" if i % 3 else "rose", (p.x, p.y, .2), (r(3, 4.6), r(2.6, 4), 1.4), .75, .3, (polar(r(0, 90)), polar(r(90, 180)), UP), tint=(.8, .8, .78), vary=.3)
+        rock("blue" if i % 3 else "rose", (p.x, p.y, .2), (r(3, 4.6), r(2.6, 4), 1.4), .75, .3, (polar(r(0, 90)), polar(r(90, 180)), UP), tint=(.62, .6, .58) if (p.x + 24) ** 2 + (p.y + 8) ** 2 < 500 else (.85, .84, .8), vary=.35)
     # the clamp lies: logs in layers under earth and brushwood, held by a wall of blue stones at its end
     with at(-6, -33, turn=-90):
         q0, L, rise = 25, 58, 1.16
@@ -448,7 +470,7 @@ def trojan4(frame):
                     d = (q - p).normalized()
                     n = d.cross(V((0, 1, 0)))
                     return p + V((0, 4 + a_ * (L - 7), 0)), d, n if n.z > 0 or n.x * -s > 0 else -n
-                straw("twig", place, L, 5, 10, 1.4, .55, browns, 1.6, .25)
+                straw("twig", place, L, 5, 11, 1.5, .62, browns, 2.6, .4)
                 tube("wood", (arch(90 - s * 34, q0 + 4) + V((0, 1, 0)), arch(90 - s * 34, q0 + 4) + V((0, L - 1, 0))), 1.4, 7, "cut", .2)
             for y in (L * .3, L * .72):
                 with at(0, y, arch(90).z - 1):
@@ -682,7 +704,7 @@ def swung_roof(W, D, H, R, over, columns, rows, tints, sag=5, up=7, tile="tile")
 
 def asian3(frame):
     """A timbered house with cream panels under a swung roof of mossy tiles, a lattice door to the left; before its gable a
-    kiln of plaster on a stone foot, its chimney with a small roof, and a red shed full of logs behind."""
+    kiln of plaster on a stone foot, a red shed full of logs behind."""
     material("timber", [(58, 18, 8), (128, 50, 24), (192, 98, 54)], (.7, .7, .07), 5, (.3, .7), .7)
     material("gilt", [(106, 36, 4), (190, 88, 16), (250, 172, 56)], (.7, .7, .07), 4, (.3, .7), .5)
     material("tile", [(30, 44, 28), (102, 126, 80), (208, 224, 166)], (.3, .3, .2), 4, (.25, .75), .5)
@@ -743,26 +765,28 @@ def asian3(frame):
             for t in (.5, .95):
                 tube("timber", [place(s, q / 8, t, 1) for q in range(9)], 1.4, 8, "cut")
         tube("timber", [place(0, q / 10, 0, 2) for q in range(11)], 2.2, 8)
-    # the shed for the logs
-    with at(W + 6, 8):
-        w, d, h = 24, 34, 20
+    # the shed for the logs, open to the left
+    with at(5, D + 9):
+        w, d, h = 25, 27, 21
         for x in (0, w):
             for y in (0, d):
-                P((x, y, 0), (x, y, h), 1.8)
+                P((x, y, 0), (x, y, h), 2)
         for x in (0, w):
-            P((x, -4, h), (x, d + 4, h), 1.5)
+            P((x, -4, h), (x, d + 4, h), 1.6)
         for y in (0, d):
-            P((0, y, h), (w, y, h), 1.5)
+            P((0, y, h), (w, y, h), 1.6)
         if not frame:
-            planks("maroon", (0, d, 0), (0, 0, h), (w, 0, 0), 6, 1, None, .8)
-            planks("maroon", (w, 0, 0), (0, 0, h), (0, d, 0), 9, 1, None, .8)
+            for y in (0, d):
+                planks("maroon", (0, y, 0), (0, 0, h), (w, 0, 0), 7, 1, None, .8)
+            planks("maroon", (w, 0, 0), (0, 0, h), (0, d, 0), 8, 1, None, .8)
+            piece("maroon", [(0, 0, h), (w, 0, h), (w / 2, 0, h + 12)], [(0, 1, 2)], tint=(.8, .75, .75))
             for s in (-1, 1):
-                a = V((w / 2, -5, h + 13))
-                planks("maroon", a, (s * (w / 2 + 6), 0, -14.5), (0, d + 10, 0), 11, 1.3, [(1, 1, 1), (.7, .66, .66), (1.25, 1.1, 1.05)], .8, 1.4)
-                for t in (.35, .75):
-                    tube("timber", (a + V((s * (w / 2 + 6) * t, -2.5, 2.2 - 14.5 * t)), a + V((s * (w / 2 + 6) * t, d + 12.5, 2.2 - 14.5 * t))), 1.2, 7, "cut")
-            tube("timber", ((w / 2, -8, h + 15), (w / 2, d + 8, h + 15)), 1.8, 8, "cut")
-        logs("timber", "cut", (3, -3, 0), (0, d - 4, 0), (1, 0, 0), UP, 3, 3, 3.1, [(1.1, 1, .9), (.9, .8, .8)])
+                a = V((w / 2, -5, h + 14))
+                planks("maroon", a, (s * (w / 2 + 6), 0, -14.5), (0, d + 10, 0), 11, 1.3, [(1, 1, 1), (.7, .66, .66), (1.3, 1.1, 1.05), (.85, .8, .8)], .8, 1.4)
+                for t in (.35, .8):
+                    tube("timber", (a + V((s * (w / 2 + 6) * t, -2.5, 2.2 - 14.5 * t)), a + V((s * (w / 2 + 6) * t, d + 12.5, 2.2 - 14.5 * t))), 1.3, 7, "cut")
+            tube("gilt", ((w / 2, -8, h + 17.4), (w / 2, -4, h + 16), (w / 2, d + 4, h + 16), (w / 2, d + 8, h + 17.4)), 2, 8, "cut")
+        logs("timber", "cut", (-3, 4, 0), (w, 0, 0), (0, 1, 0), UP, 3, 3, 3.3, [(1.1, 1, .9), (.9, .8, .8)])
     # the kiln
     with at(8, -30, scale=.9):
         grey = [(1, 1, 1), (.8, .82, .8), (1.15, 1.14, 1.08), (.92, .98, .85)]
@@ -936,7 +960,7 @@ def amazon3(frame):
 
 
 TRIBES = dict(roman4=(roman4, (236, 200), (112, 162), LIGHT4), mayan4=(mayan4, (250, 226), (118, 176), LIGHT4), trojan4=(trojan4, (250, 224), (100, 162), LIGHT4),
-              egypt3=(egypt3, (200, 176), (70, 140), LIGHT3), asian3=(asian3, (194, 170), (74, 126), LIGHT3), amazon3=(amazon3, (170, 150), (74, 116), LIGHT3))
+              egypt3=(egypt3, (200, 176), (70, 140), LIGHT3), asian3=(asian3, (200, 176), (84, 132), LIGHT3), amazon3=(amazon3, (170, 150), (74, 116), LIGHT3))
 
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1:]
