@@ -10,6 +10,11 @@
 //! choose from and buttons, one below the other); `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
 //! slider within reach of a thumb), `say` (a line at the lower edge), `wheel` (things around the
 //! middle of the screen, each with its place).
+//!
+//! While people choose where they begin (`choosing.rs`) also: `clock` (what is going on and how
+//! long it lasts, at the upper edge), `crowd` (who is there, at the upper left), `chat` with
+//! `write` (at the lower left), `go` (the one button that matters, below `say`); there `mini` is a
+//! picture to point at.
 
 use wusel_ui::{
     node::*,
@@ -59,8 +64,21 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     }
     layers.push(row(left).gap(gap).align(Align::Start, Align::Start).anchor(0.0, 0.0));
 
+    if let Some(Body::People(p)) = page.part("crowd") {
+        layers.push(crowd(p, room, theme).anchor(0.0, 0.0));
+    }
+    if let Some(n) = talk(page, room, theme) {
+        taken.0 = talk_width(room) + 20.0;
+        layers.push(n.anchor(0.0, 1.0));
+    }
     if let Some(Body::Items(l)) = page.part("quick") {
         layers.push(bar(l, true, room, theme).anchor(1.0, 0.0));
+    }
+    if let Some(Body::Own(make)) = page.part("mini") {
+        let (w, h) = mini_size(room);
+        taken.1 = w + 40.0;
+        let n = make(room).width(Len::Units(w)).height(Len::Units(h));
+        layers.push(column(vec![n]).plate(Plate::Card).pad(-4.0, -4.0).anchor(1.0, 1.0));
     }
     if let Some(Body::Items(l)) = page.part("mini") {
         let pictures = l.items.iter().filter_map(|i| {
@@ -71,6 +89,18 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         layers.push(column(pictures.collect()).anchor(1.0, 1.0));
     }
     let mut top = Vec::new();
+    if let Some(Body::Story { title, text, .. }) = page.part("clock") {
+        let mut kids = vec![label(&page.title), number(title)];
+        if !text.is_empty() {
+            kids.push(note(text));
+        }
+        // (beside each other where every line counts)
+        let small = is_small(room);
+        kids.truncate(if small { 3 } else { 4 });
+        let kids = if small { kids.split_off(1) } else { kids };
+        let n = if small { row(kids).gap(14.0) } else { column(kids).gap(0.0) };
+        layers.push(n.align(Align::Center, Align::Center).plate(bar_plate(theme)).anchor(0.5, 0.0));
+    }
     if let Some(Body::Options(o)) = page.part("time") {
         top.extend(o.iter().map(|e| line(e).wide()));
     }
@@ -110,8 +140,19 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
                 _ => rows.push((wide, vec![hint(*action, word)])),
             }
         }
-        let rows = rows.into_iter().map(|(_, r)| row(r).gap(20.0));
+        // (whoever chooses where to begin wants to see the land)
+        let most = if &*page.kind == "choosing" && is_small(room) { 1 } else { rows.len() };
+        let rows = rows.into_iter().take(most).map(|(_, r)| row(r).gap(20.0));
         low.push(column(rows.collect()).gap(2.0).plate(Plate::Bubble).most(free, 0.0));
+    }
+    if let Some(Body::Items(l)) = page.part("go") {
+        let one = |(n, i): (usize, &Item)| {
+            let mut kids: Vec<Node> = i.sign.map(|s| sign(s, 34.0)).into_iter().collect();
+            kids.push(label(&i.name));
+            let n = press(i.id, row(kids).gap(10.0).align(Align::Center, Align::Center)).plate(Plate::Button).chosen(l.chosen == Some(n));
+            Node { off: i.locked, ..n }.help(&i.help)
+        };
+        low.push(Node { id: l.id, ..row(l.items.iter().enumerate().map(one).collect()) }.gap(10.0));
     }
     if let Some(Body::Options(o)) = page.part("size") {
         low.extend(o.iter().map(|e| line(e).plate(bar_plate(theme)).width(Len::Units(420.0))));
@@ -125,6 +166,51 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         layers.push(wheel(l, room, theme).anchor(0.5, 0.5));
     }
     stack(layers).fill().pad(rim, rim)
+}
+
+/// Room for the most important only: a phone, or one of many views on a screen.
+fn is_small(room: &Room) -> bool {
+    room.h < 700.0 || room.w < 1200.0
+}
+
+fn mini_size(room: &Room) -> (f32, f32) {
+    let w = (room.w * 0.24).min(room.h * 0.42).clamp(190.0, 340.0);
+    (w, w * 0.72)
+}
+
+fn talk_width(room: &Room) -> f32 {
+    (room.w * 0.26).clamp(220.0, 460.0)
+}
+
+/// Who is there: number and colour, name, and how far they are. Only the numbers where there is
+/// little room.
+fn crowd(p: &People, room: &Room, theme: &Theme) -> Node {
+    let small = is_small(room);
+    let one = |r: &Person| {
+        let kids = r.cells.iter().filter_map(|c| match c {
+            Cell::Place { number, color } => Some(disc(*color, *number)),
+            Cell::Name(n) if !small => Some(label(n).wide()),
+            Cell::Note(n) if !small => Some(note(n).right()),
+            Cell::Sign(s) => Some(sign(*s, if small { 26.0 } else { 30.0 })),
+            _ => None,
+        });
+        row(kids.collect()).gap(if small { 2.0 } else { 10.0 }).align(Align::Start, Align::Center)
+    };
+    let rows: Vec<Node> = p.rows.iter().map(one).collect();
+    let n = if small { grid(68.0, 3, rows).gap(4.0).width(Len::Units(230.0)) } else { column(rows).gap(4.0).width(Len::Units(330.0)) };
+    n.plate(bar_plate(theme))
+}
+
+/// What has been said, and the line for more of it.
+fn talk(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
+    let mut kids = Vec::new();
+    if let Some(Body::Story { text, .. }) = page.part("chat") {
+        kids.push(rich(text).lines(if is_small(room) { 3 } else { 6 }));
+    }
+    if let Some(Body::Search { id, text, hint }) = page.part("write") {
+        kids.push(field(text, hint, 120).id(*id).wide());
+    }
+    (!kids.is_empty()).then(|| column(kids).gap(6.0).width(Len::Units(talk_width(room))).plate(bar_plate(theme)))
 }
 
 /// Least size of a button of the bars.

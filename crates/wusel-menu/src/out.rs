@@ -24,6 +24,8 @@ pub enum Out {
     OpenMission { campaign: String, mission: String, difficulty: Option<Difficulty> },
     /// The same with the map of the generator.
     OpenGenerated(Recipe),
+    /// Where people can begin on the map that is open: answer with `Menu::land`.
+    Land,
     /// Begin. All tribes are drawn; `Setup::begin` can take it as it is.
     Start(Box<Setup>),
     /// The host changed the match: tell the guests, and keep it for next time.
