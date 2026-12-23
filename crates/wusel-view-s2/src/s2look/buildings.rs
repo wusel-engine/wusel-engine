@@ -76,7 +76,7 @@ pub(super) fn own(what: &BuildingInfo) -> Option<&'static Art> {
 }
 
 fn own_id(what: Own, picture: usize) -> PictureId {
-    id(OWN, (what as usize) << 4 | picture)
+    id(OWN, what.number() << 4 | picture)
 }
 
 pub(super) fn own_image(number: usize) -> Option<Image> {

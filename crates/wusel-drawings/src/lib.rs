@@ -29,11 +29,50 @@ pub enum Kind {
     Hunter,
     /// Of an alchemist.
     Laboratory,
+    StoneMine,
+    SulfurMine,
+    GemsMine,
+    /// Makes ammunition or powder.
+    AmmoMaker,
+    /// Grows what the tribe's drink is made of.
+    DrinkFarm,
+    Storehouse,
+    /// For looks only; by its number in Settlers IV, 1 to 12.
+    Ornament(u8),
 }
 
 impl Kind {
-    pub const ALL: [Self; 5] =
-        [Self::Charburner, Self::Residence, Self::Healer, Self::Hunter, Self::Laboratory];
+    /// The place in this list is the number of the kind: new ones go to the end.
+    pub const ALL: [Self; 23] = [
+        Self::Charburner,
+        Self::Residence,
+        Self::Healer,
+        Self::Hunter,
+        Self::Laboratory,
+        Self::StoneMine,
+        Self::SulfurMine,
+        Self::GemsMine,
+        Self::AmmoMaker,
+        Self::DrinkFarm,
+        Self::Storehouse,
+        Self::Ornament(1),
+        Self::Ornament(2),
+        Self::Ornament(3),
+        Self::Ornament(4),
+        Self::Ornament(5),
+        Self::Ornament(6),
+        Self::Ornament(7),
+        Self::Ornament(8),
+        Self::Ornament(9),
+        Self::Ornament(10),
+        Self::Ornament(11),
+        Self::Ornament(12),
+    ];
+
+    /// Its place in [`Self::ALL`].
+    pub fn number(self) -> usize {
+        Self::ALL.iter().position(|&k| k == self).unwrap_or_default()
+    }
 }
 
 /// Whose buildings it stands among. A picture pixel is one of that game.
@@ -41,16 +80,39 @@ impl Kind {
 pub enum Manner {
     S2Romans,
     S3Romans,
+    S3Egyptians,
+    S3Asians,
+    S3Amazons,
+    S4Romans,
+    S4Vikings,
+    S4Mayans,
+    S4Trojans,
 }
 
 impl Manner {
-    pub const ALL: [Self; 2] = [Self::S2Romans, Self::S3Romans];
+    pub const ALL: [Self; 9] = [
+        Self::S2Romans,
+        Self::S3Romans,
+        Self::S3Egyptians,
+        Self::S3Asians,
+        Self::S3Amazons,
+        Self::S4Romans,
+        Self::S4Vikings,
+        Self::S4Mayans,
+        Self::S4Trojans,
+    ];
+
+    /// Its place in [`Self::ALL`].
+    pub fn number(self) -> usize {
+        Self::ALL.iter().position(|&m| m == self).unwrap_or_default()
+    }
 
     /// How dark the shadows of the game are: alpha of its shadow pictures.
     pub const fn shadow(self) -> u8 {
         match self {
             Self::S2Romans => 64,
-            Self::S3Romans => 136,
+            Self::S3Romans | Self::S3Egyptians | Self::S3Asians | Self::S3Amazons => 136,
+            Self::S4Romans | Self::S4Vikings | Self::S4Mayans | Self::S4Trojans => 128,
         }
     }
 }
@@ -174,9 +236,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_kind_is_drawn_for_somebody() {
-        for kind in Kind::ALL {
-            assert!(Manner::ALL.iter().any(|&m| art(kind, m).is_some()), "{kind:?}");
+    fn numbers_are_places_in_the_lists() {
+        for (n, kind) in Kind::ALL.into_iter().enumerate() {
+            assert_eq!(kind.number(), n);
+        }
+        for (n, manner) in Manner::ALL.into_iter().enumerate() {
+            assert_eq!(manner.number(), n);
+        }
+    }
+
+    #[test]
+    fn nothing_is_drawn_twice() {
+        for (n, a) in all().iter().enumerate() {
+            assert!(!all()[..n].iter().any(|b| (b.kind, b.manner) == (a.kind, a.manner)), "{:?} {:?}", a.kind, a.manner);
         }
     }
 

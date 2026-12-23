@@ -47,6 +47,17 @@ pub use wusel_drawings::Kind as Own;
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, Landscape, People, Settler};
 use wusel_formats_s3::map::types::Resource;
 
+/// In whose manner our own drawings for a people are.
+pub fn manner(people: People) -> wusel_drawings::Manner {
+    use wusel_drawings::Manner::*;
+    match people {
+        People::Roman => S3Romans,
+        People::Egyptian => S3Egyptians,
+        People::Asian => S3Asians,
+        People::Amazon => S3Amazons,
+    }
+}
+
 /// A picture of a look; the number means whatever the look wants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct PictureId(pub u64);

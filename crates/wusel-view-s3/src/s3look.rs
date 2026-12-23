@@ -70,7 +70,7 @@ pub struct S3Look {
     graphics: Graphics,
     places: HashMap<(People, Building), Places>,
     /// The same of our own buildings.
-    own_places: Vec<(Own, BuildingPlaces)>,
+    own_places: Vec<((Manner, Own), BuildingPlaces)>,
     /// Number of frames of a sequence, 0: does not exist.
     frames: Mutex<HashMap<(u8, u16), u16>>,
     /// The animation of the people and the Romans' one.
@@ -155,46 +155,42 @@ impl S3Look {
 
 /// Bit in a [`PictureId`] of this look.
 const SHADOW: u64 = 1 << 40;
-/// And this one: a drawing of our own, `kind << 4 | picture`.
+/// And this one: a drawing of our own, `manner << 16 | kind << 8 | picture`.
 const OWN: u64 = 1 << 41;
 
 /// Our own drawing of a building that the game does not have.
 fn own(what: &BuildingInfo) -> Option<&'static Art> {
-    let manner = match what.people {
-        People::Roman => Manner::S3Romans,
-        // nobody has drawn them yet
-        People::Egyptian | People::Asian | People::Amazon => return None,
-    };
-    drawings::art(what.own?, manner)
+    drawings::art(what.own?, manner(what.people))
 }
 
-fn own_id(what: Own, picture: usize) -> PictureId {
-    PictureId(OWN | (what as u64) << 4 | picture as u64)
+fn own_id(art: &Art, picture: usize) -> PictureId {
+    PictureId(OWN | (art.manner.number() as u64) << 16 | (art.kind.number() as u64) << 8 | picture as u64)
 }
 
 fn own_image(number: u64) -> Option<Image> {
-    let kind = *Own::ALL.get(number as usize >> 4)?;
-    let picture = drawings::picture(kind, Manner::S3Romans, number as usize & 15)?;
+    let part = |shift: u32| (number >> shift) as usize & 0xFF;
+    let (manner, kind) = (*Manner::ALL.get(part(16))?, *Own::ALL.get(part(8))?);
+    let picture = drawings::picture(kind, manner, part(0))?;
     let p = picture.get();
     let (width, height, rgba) = (p.width, p.height, p.rgba.clone());
     Some(Image { width, height, origin: picture.origin, rgba, player: None })
 }
 
-fn own_places() -> Vec<(Own, BuildingPlaces)> {
-    let ours = drawings::all().iter().filter(|a| a.manner == Manner::S3Romans);
+fn own_places() -> Vec<((Manner, Own), BuildingPlaces)> {
+    let ours = drawings::all().iter().filter(|a| People::ALL.iter().any(|&p| manner(p) == a.manner));
     let place = |[x, y]: [i8; 2], row| Place { at: [x as f32, y as f32], row };
     let places = ours.map(|a| {
         let smoke = a.smoke.map(|(fire, at)| (fire > 0, place(at, 5.0)));
         let flag = Some((FlagKind::Roof, place([32, -27], 0.6)));
-        (a.kind, BuildingPlaces { flag, smoke, soldiers: Vec::new() })
+        ((a.manner, a.kind), BuildingPlaces { flag, smoke, soldiers: Vec::new() })
     });
     places.collect()
 }
 
 fn drawn(art: &Art, stage: Stage, out: &mut Parts) {
     let mut pair = |shadow, picture, visible| {
-        out.shadow(own_id(art.kind, shadow)).visible(visible);
-        out.push(own_id(art.kind, picture)).visible(visible);
+        out.shadow(own_id(art, shadow)).visible(visible);
+        out.push(own_id(art, picture)).visible(visible);
     };
     match stage {
         Stage::Construction { frame, walls } => {
@@ -362,7 +358,7 @@ impl Look for S3Look {
 
     fn image(&self, picture: PictureId) -> Option<Image> {
         if picture.0 & OWN != 0 && picture.0 >> 42 == 0 {
-            return own_image(picture.0 & 0xFF);
+            return own_image(picture.0 & 0xFF_FFFF);
         }
         let (picture, shadow) = from_id(picture);
         self.decode(picture, shadow)
@@ -446,7 +442,7 @@ impl Look for S3Look {
 
     fn places_of(&self, what: &BuildingInfo) -> Option<&BuildingPlaces> {
         match own(what) {
-            Some(art) => self.own_places.iter().find(|(k, _)| *k == art.kind).map(|(_, p)| p),
+            Some(art) => self.own_places.iter().find(|(k, _)| *k == (art.manner, art.kind)).map(|(_, p)| p),
             None => self.places(what.kind, what.people),
         }
     }
