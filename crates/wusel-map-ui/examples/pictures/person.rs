@@ -167,7 +167,7 @@ impl Person {
     pub fn until(&mut self, mut what: impl FnMut(&mut Person) -> bool) {
         // long, for a computer that is busy with other things
         let begun = std::time::Instant::now();
-        while begun.elapsed().as_secs() < 60 {
+        while begun.elapsed().as_secs() < 300 {
             if what(self) {
                 return;
             }
