@@ -209,12 +209,27 @@ impl<'a> Painter<'a> {
         true
     }
 
+    /// A box that ends in billows. Near the edge of the screen it goes on
+    /// behind it: nobody sees where it stops.
+    fn mist(&mut self, at: Rect, l: &Look) {
+        let (soft, s) = (l.soft * self.m.k, self.m.screen);
+        let out = |gap: f32| if gap < soft * 0.6 { gap.max(0.0) + soft } else { 0.0 };
+        let (x, y) = (at.x - out(at.x - s.x), at.y - out(at.y - s.y));
+        let (r, b) = (at.right() + out(s.right() - at.right()), at.bottom() + out(s.bottom() - at.bottom()));
+        let at = Rect::new(x, y, r - x, b - y);
+        let radius = (l.radius * self.m.k).min(at.h / 2.0).min(at.w / 2.0);
+        self.out.shape(Shape { at, fill: l.fill, fill2: l.fill, radius, soft, billow: l.billow * self.m.k, ..Shape::default() });
+    }
+
     pub fn plate(&mut self, at: Rect, p: Plate, focus: f32, chosen: bool, down: bool) -> Look {
         let l = self.look(p, focus, chosen, down);
-        if self.frame(at, &l, p, focus, chosen, down) {
+        let m = self.m;
+        if l.billow > 0.0 {
+            self.mist(at, &l);
+        }
+        if self.frame(at, &l, p, focus, chosen, down) || l.billow > 0.0 {
             return l;
         }
-        let m = self.m;
         let depth = m.px(l.depth);
         let body = Rect { h: at.h - depth, ..at };
         let radius = (l.radius * m.k).min(body.h / 2.0).min(body.w / 2.0);
@@ -232,7 +247,7 @@ impl<'a> Painter<'a> {
             self.out.fill(at, radius, l.depth_color);
         }
         let line = if l.line > 0.0 { (l.line * m.k).round().max(1.0) } else { 0.0 };
-        self.out.shape(Shape { at: body, fill: l.fill, fill2: l.fill2, radius, line, line_color: l.line_color, soft: 0.0 });
+        self.out.shape(Shape { at: body, fill: l.fill, fill2: l.fill2, radius, line, line_color: l.line_color, ..Shape::default() });
         l
     }
 
