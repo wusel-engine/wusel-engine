@@ -214,7 +214,7 @@ def reeds(a, along, down, count, mats, thick=1.0, over=.07, droop=1.0):
         stick(p, q, thick * (.8 + .4 * rnd.random()), mats[int(rnd.random() * len(mats))], wobble=.05, n=7)
 
 
-def tiled(a, along, down, seed, rows, columns, mat, tall=1.3, fine=(330, 150), round_=.8, bend=None, shift=.5, vary=.4):
+def tiled(a, along, down, seed, rows, columns, mat, tall=1.3, fine=(330, 150), round_=.8, bend=None, shift=.5, vary=.4, joint=6):
     """A slope of clay tiles; each one has its own colour and lies a little askew."""
     pick = lambda i, j, k: noise.cell((i * 1.7 + seed, j * 2.3 + k * 9.1, seed * .37))
 
@@ -230,7 +230,7 @@ def tiled(a, along, down, seed, rows, columns, mat, tall=1.3, fine=(330, 150), r
 
     def tone(s, t):
         row, column, v, u = tile(s, t)
-        edge = min(1, min(u, 1 - u) * 6, v * 3.4 + .1)
+        edge = min(1, min(u, 1 - u) * joint, v * 3.4 + .1)
         patch = .45 + 1.2 * noise.noise((s * 4, t * 3, seed + 3))
         return max(0.0, min(1.0, (.44 - vary / 2 + vary * pick(row, column, 2) + .34 * patch) * (.22 + .78 * edge)))
     o = sheet(a, along, down, fine[0], fine[1], lift, mat, tone=tone, smooth=False)
@@ -298,7 +298,7 @@ def frieze(corners, count, colors, thick=.6):
                 mesh("tooth", [p + n * thick * k for p in q], [(0, 1, 2)], c)
 
 
-def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=13, roof=True, band_=None):
+def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=13, roof=True, band_=None, plain=False):
     """The leaning walls of an Egyptian house: a foot of rough stones, golden blocks, pale courses, a painted band,
     a rim with knobs and a grid of beams as its roof. `doors`: (wall, from, to, height) on wall 0 (left) or 1 (right).
     `band_`: colours of the painted tiles below the rim."""
@@ -324,7 +324,7 @@ def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=1
                     box((x, y, z), size, mat[j % len(mat)] if isinstance(mat, list) else mat, wear=.6 if mat is foot else .15)
     # the plinth: two steps of worn brown stone
     base = material("plinth", [(84, 56, 26), (150, 104, 54), (204, 154, 90)], (.5, .5, .5), detail=6, bump=.8)
-    if few(1):
+    if not plain:
         for out, h in ((9.5, 2.4), (6, 5.2)):
             ring(0, out - 3, h, 7, base, 13, .1)
     top = H - 8
@@ -335,7 +335,8 @@ def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=1
         for d in hole:
             p = lambda s, t: (i_(t) - .4, D - s, t) if k == 0 else (s, i_(t) - .4, t)
             mesh("inside", [p(d[1], 0), p(d[2], 0), p(d[2] - 1.5, d[3]), p(d[1] + 1.5, d[3])], [(0, 1, 2, 3)], M["dark"])
-    ring(H * .42, 2.3, 1.7, 1.6, pale)
+    if not plain:
+        ring(H * .42, 2.3, 1.7, 1.6, pale)
     ring(top - 2.4, 2.8, 2.2, 2.4, pale)
     for k in range(4):
         a, b = corner(top, 1.2), corner(H, 1.2)
@@ -412,7 +413,7 @@ def tiled_pavilion(middle, half, z0, z1, flat, rows, pitch, mat, hip, trim=None,
                 row, column, v, c = tile(s * wide, t)
                 lift = 1.4 * v + .9 * math.sin(math.pi * c) + .7 * pick(row, column + k * 31, 1)
                 verts.append(m + e * wide + f * s * wide + Vector((0, 0, rise(t, s) + lift)))
-                edge = min(1, min(c, 1 - c) * 5, v * 3 + .1)
+                edge = min(1, min(c, 1 - c) * 3, v * 3 + .1)
                 tones.append(max(0, min(1, (.38 + .24 * pick(row, column + k * 31, 2) + .3 * (.45 + noise.noise((s * 3, t * 3, seed + k)))) * (.2 + .8 * edge))))
                 there.append(noise.cell((column * 1.3 + k, 4.4, row // 2 * 1.7)) < .4)
         faces = [(q, q + 1, q + nu + 2, q + nu + 1) for j in range(nv) for i in range(nu) for q in (j * (nu + 1) + i,) if not STATE["frame"] or there[q]]
@@ -453,7 +454,7 @@ def scales(at, z, r, high, rows, columns, mat, rib, count, bulge=3.0, turn=.2, w
             a = 2 * math.pi * s
             verts.append((x + q * math.cos(a), y + q * math.sin(a), Z(t) + 1.3 * v + .6 * math.sin(math.pi * c) + .6 * pick(row, column, 1)))
             e = min(1, min(c, 1 - c) * 5, v * 3 + .1)
-            tones.append(max(0, min(1, (.26 + .44 * pick(row, column, 2) + .3 * (.45 + noise.noise((math.cos(a) * 2, math.sin(a) * 2, t * 3 + seed)))) * (.2 + .8 * e))))
+            tones.append(max(0, min(1, (.3 + .3 * pick(row, column, 2) + .3 * (.45 + noise.noise((math.cos(a) * 2, math.sin(a) * 2, t * 3 + seed)))) * (.2 + .8 * e))))
             there.append(noise.cell((column * .4, 4.4, row // 2 * 1.7)) < .4)
     faces = [(j * nu + (i + 1) % nu, j * nu + i, (j + 1) * nu + i, (j + 1) * nu + (i + 1) % nu) for j in range(nv) for i in range(nu) if not STATE["frame"] or there[j * nu + i]]
     o = stage.mesh("scales", verts, faces, mat)
@@ -852,7 +853,7 @@ def horned(middle, half, z0, zm, z1, flat, mat, hip, trim, white, rows=(3, 4), p
     bend = lambda s, t: -2.0 * 4 * t * (1 - t) + 3.0 * abs(2 * s - 1) ** 3
     for side in (-1, 1):
         v = Vector((side * (flat + 3.5), 0, -(z1 - zm) - .5))
-        tiled(a, b - a, v, seed + 2 + side, rows[1], max(4, round(2 * f / pitch)), mat, 1.4, (170, 90), 1.0, bend, 0, .24)
+        tiled(a, b - a, v, seed + 2 + side, rows[1], max(4, round(2 * f / pitch)), mat, 1.4, (170, 90), 1.0, bend, 0, .24, 3)
         for s in (0, 1):
             curve([a + (b - a) * s + v * t + Vector((0, 0, bend(s, t) + 2.4)) for t in (0, .3, .6, .85, 1.16)], 1.9, hip, 8)
     for y, turn in ((-L, 1), (L, -1)):
@@ -874,6 +875,40 @@ def fence(points, wood, high=12):
     for a, b in zip(p, p[1:]):
         for z in (.38, .8):
             beam(a + Vector((0, 0, high * z)), b + Vector((0, 0, high * z)), 2.2, wood)
+
+
+def moved(by, build):
+    """Moves everything that `build` makes."""
+    before = set(bpy.data.objects)
+    build()
+    for o in set(bpy.data.objects) - before:
+        o.location = o.location + Vector(by)
+
+
+def shed(x0, y0, x1, y1, high, rise, wood, roof, back_=None):
+    """An open shed of posts with a roof of planks, its ridge along y."""
+    for x in (x0, x1):
+        for y in (y0, y1):
+            beam((x, y, 0), (x, y, high), 3.4, wood)
+        beam((x, y0 - 2, high), (x, y1 + 2, high), 2.8, wood)
+    m, o = (x0 + x1) / 2, 4
+    if back_:
+        boards(((x1, y1, 0), (x0, y1, 0), (x0, y1, high), (x1, y1, high)), 5, back_, 1.2)
+        boards(((x1, y0, 0), (x1, y1, 0), (x1, y1, high), (x1, y0, high)), 6, back_, 1.2)
+    k = (m - x0 + o) / (m - x0)
+    foot = high + 2 + rise * (1 - k)
+    n = max(5, round((y1 - y0 + 2 * o) / 3.6))
+    top = high + rise + 2
+    boards(((x0 - o, y1 + o, foot), (x0 - o, y0 - o, foot), (m, y0 - o, top), (m, y1 + o, top)), n, roof, 1.4, gap=.05, ragged=.05)
+    boards(((x1 + o, y0 - o, foot), (x1 + o, y1 + o, foot), (m, y1 + o, top), (m, y0 - o, top)), n, roof, 1.4, gap=.05, ragged=.05)
+    for t in (.2, .62):
+        for side in (-1, 1):
+            x = m + side * (m - x0 + o) * (1 - t)
+            beam((x, y0 - o - 1, foot + (top - foot) * t + 1.6), (x, y1 + o + 1, foot + (top - foot) * t + 1.6), 1.8, wood)
+    curve([(m, y0 - o - 4, top + 3.6), (m, y0 - o, top + 1.2), (m, (y0 + y1) / 2, top + .6), (m, y1 + o, top + 1.2), (m, y1 + o + 4, top + 3.6)], 1.8, wood)
+    for y in (y0 - o, y1 + o):
+        for x in (x0 - o, x1 + o):
+            beam((m, y, top), (x, y, foot + .6), 2.2, wood)
 
 
 def buck(a, b):
