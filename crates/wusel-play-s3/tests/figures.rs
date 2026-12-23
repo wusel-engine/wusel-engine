@@ -308,11 +308,7 @@ fn is_left_to_three(what: &str) -> bool {
 #[test]
 fn everything_has_a_picture_of_settlers_four() {
     let Some(folder) = folder() else { return };
-    let four = std::env::var_os("WUSEL_DATA").and_then(|l| std::env::split_paths(&l).find(|p| p.is_dir()));
-    let Some(four) = four else {
-        eprintln!("skipped: WUSEL_DATA names no folder of The Settlers IV");
-        return;
-    };
+    let Some(four) = folder4() else { return };
     let source = Source::open(&four, Arc::new(S3Look::open(&folder).unwrap()), ways).unwrap();
     let source = &source;
     let missing: BTreeSet<String> = std::thread::scope(|s| {
