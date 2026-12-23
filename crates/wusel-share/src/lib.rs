@@ -325,7 +325,7 @@ mod tests {
     #[test]
     fn the_words_stay() {
         let sums = Kind::ALL.map(|k| crc32(k.words(2)));
-        assert_eq!(sums, [0, 0, 0], "{sums:?}");
+        assert_eq!(sums, [0x60e3_8a14, 0x0980_5bf2, 0xe94a_67c6], "{sums:x?}");
     }
 
     #[test]

@@ -472,7 +472,8 @@ mod tests {
         let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../out/test-saves");
         let path = dir.join("versions.s4save");
         save(&path, &g.clone().into(), &[], 2).unwrap();
-        let cur = std::fs::read(&path).unwrap();
+        // (made by hand below: without the seal, as older versions wrote them)
+        let cur = unseal(&std::fs::read(&path).unwrap()).unwrap().to_vec();
         let err = |b: &[u8]| {
             std::fs::write(&path, b).unwrap();
             format!("{:#}", load(&path, rules.clone()).err().expect("must not load"))
