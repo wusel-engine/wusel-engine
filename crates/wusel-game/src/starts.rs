@@ -100,16 +100,20 @@ fn good_runs(w: &World, good: impl Fn(usize) -> bool) -> Vec<u8> {
     runs
 }
 
-/// Levels the ground for a house again and again, like the rules for buildings do.
+/// Levels the ground for a house again and again, as the rules for buildings do: row by row
+/// every cell that has just been moved moves its neighbours if the step to them is too high,
+/// and no cell is moved twice.
 struct Leveller<'a> {
     w: &'a World,
     /// Sums of the heights of all cells before each.
-    sums: Vec<u32>,
+    sums: &'a [u32],
     /// The cells below the house, and how many.
     house: Vec<(i32, u8)>,
     cells: u32,
     /// By cell of the window: is it below the house?
     below: Vec<bool>,
+    /// Those of them that have neighbours around the house.
+    rim: Cellset,
     /// The height of the ground there now.
     level: i32,
     /// Those around it, and how much lower and higher than the house they may be.
@@ -117,38 +121,62 @@ struct Leveller<'a> {
     /// What has been moved so far: whose turn it was, and the new height.
     moved: Vec<(u32, i32)>,
     turn: u32,
-    todo: Vec<(i32, i32)>,
 }
 
 /// The neighbours that count, and how much lower and higher they may be.
 const STEPS: [((i32, i32), i32, i32); 4] = [((-1, -1), 5, 7), ((0, -1), 5, 7), ((1, 1), 7, 5), ((0, 1), 7, 5)];
 /// Cells that are looked at, to each side of a house.
 const WINDOW: i32 = 15;
+const ROW: usize = 2 * WINDOW as usize + 1;
 
-impl Leveller<'_> {
-    fn new<'a>(w: &'a World, house: &[(i32, i32)]) -> Leveller<'a> {
-        let mut sums = vec![0];
-        sums.extend(w.height.iter().scan(0, |sum, &h| {
-            *sum += u32::from(h);
-            Some(*sum)
-        }));
+/// One bit for every cell of the window, row by row.
+type Cellset = [u64; (ROW * ROW).div_ceil(64)];
+
+fn put(set: &mut Cellset, place: usize) {
+    set[place / 64] |= 1 << (place % 64);
+}
+
+/// Is a cell as high as it has to be?
+enum Step {
+    Fits,
+    /// It is now; its place in the window.
+    Moved(usize),
+    /// It cannot be.
+    Stuck,
+}
+
+impl<'a> Leveller<'a> {
+    /// `sums`: [`Leveller::sums`] of the land.
+    fn new(w: &'a World, sums: &'a [u32], house: &[(i32, i32)]) -> Leveller<'a> {
         let mut around: Vec<((i32, i32), i32, i32)> = Vec::new();
+        let mut rim = Cellset::default();
         for &(x, y) in house {
             for ((dx, dy), low, high) in STEPS {
                 let c = (x + dx, y + dy);
+                if house.contains(&c) {
+                    continue;
+                }
+                put(&mut rim, Self::place((x, y)));
                 match around.iter_mut().find(|a| a.0 == c) {
-                    _ if house.contains(&c) => {}
                     Some(a) => (a.1, a.2) = (a.1.min(low), a.2.min(high)),
                     None => around.push((c, low, high)),
                 }
             }
         }
-        let window = ((2 * WINDOW + 1) * (2 * WINDOW + 1)) as usize;
-        let mut below = vec![false; window];
+        let mut below = vec![false; ROW * ROW];
         house.iter().for_each(|&c| below[Self::place(c)] = true);
         let house = runs(house, w.w);
         let cells = house.iter().map(|r| u32::from(r.1)).sum::<u32>().max(1);
-        Leveller { w, sums, house, cells, below, level: 0, around, moved: vec![(0, 0); window], turn: 0, todo: Vec::new() }
+        Leveller { w, sums, house, cells, below, rim, level: 0, around, moved: vec![(0, 0); ROW * ROW], turn: 0 }
+    }
+
+    fn sums(w: &World) -> Vec<u32> {
+        let mut sums = vec![0];
+        sums.extend(w.height.iter().scan(0, |sum, &h| {
+            *sum += u32::from(h);
+            Some(*sum)
+        }));
+        sums
     }
 
     /// A tree, water, a beach: the ground stays as it is.
@@ -157,36 +185,59 @@ impl Leveller<'_> {
         self.w.flags[i] & FIXED != 0 || self.w.ground[i] >> 4 == 3 || ground::is_water(self.w.ground[i])
     }
 
-    /// Can the ground be made level at this cell? It is [`WINDOW`] cells away from the edge at
-    /// least, and so are the cells around it that matter.
+    /// Can the ground be made level at this cell? It is more than [`WINDOW`] cells away from
+    /// the edge.
     fn can_level(&mut self, at: i32) -> bool {
         let sum: u32 = self.house.iter().map(|&(d, n)| self.sums[(at + d) as usize + usize::from(n)] - self.sums[(at + d) as usize]).sum();
         self.level = ((sum + self.cells / 2) / self.cells) as i32;
-        self.turn += 1;
-        self.todo.clear();
-        for k in 0..self.around.len() {
-            let (c, low, high) = self.around[k];
-            if !self.fits(at, c, self.level - low, self.level + high) {
-                return false;
-            }
-        }
-        while let Some((x, y)) = self.todo.pop() {
-            let height = self.moved[Self::place((x, y))].1;
-            for ((dx, dy), low, high) in STEPS {
-                if !self.fits(at, (x + dx, y + dy), height - low, height + high) {
+        // (nearly all places are decided by the cells next to the house)
+        let mut level = true;
+        for &((dx, dy), low, high) in &self.around {
+            let i = (at + dy * self.w.w + dx) as usize;
+            let height = i32::from(self.w.height[i]);
+            if !(self.level - low..=self.level + high).contains(&height) {
+                if self.fixed(i) {
                     return false;
                 }
+                level = false;
             }
         }
-        true
+        level || self.can_move(at)
+    }
+
+    /// Goes through the cells in the order of the rules: it decides who is moved by whom.
+    fn can_move(&mut self, at: i32) -> bool {
+        self.turn += 1;
+        let (mut now, mut next) = (self.rim, Cellset::default());
+        loop {
+            for k in 0..now.len() {
+                while now[k] != 0 {
+                    let from = k * 64 + now[k].trailing_zeros() as usize;
+                    now[k] &= now[k] - 1;
+                    let height = if self.below[from] { self.level } else { self.moved[from].1 };
+                    let (x, y) = ((from % ROW) as i32 - WINDOW, (from / ROW) as i32 - WINDOW);
+                    for ((dx, dy), low, high) in STEPS {
+                        match self.step(at, (x + dx, y + dy), height - low, height + high) {
+                            Step::Fits => {}
+                            Step::Moved(to) => put(if to > from { &mut now } else { &mut next }, to),
+                            Step::Stuck => return false,
+                        }
+                    }
+                }
+            }
+            if next == Cellset::default() {
+                return true;
+            }
+            now = std::mem::take(&mut next);
+        }
     }
 
     fn place((x, y): (i32, i32)) -> usize {
-        ((y + WINDOW) * (2 * WINDOW + 1) + x + WINDOW) as usize
+        (y + WINDOW) as usize * ROW + (x + WINDOW) as usize
     }
 
-    /// Is the height of that cell between these, or can it be moved?
-    fn fits(&mut self, at: i32, c: (i32, i32), low: i32, high: i32) -> bool {
+    /// Moves that cell between these heights if it is not.
+    fn step(&mut self, at: i32, c: (i32, i32), low: i32, high: i32) -> Step {
         let (i, place) = ((at + c.1 * self.w.w + c.0) as usize, Self::place(c));
         let (below, moved) = (self.below[place], self.moved[place].0 == self.turn);
         let height = match () {
@@ -195,15 +246,14 @@ impl Leveller<'_> {
             _ => self.w.height[i].into(),
         };
         if (low..=high).contains(&height) {
-            return true;
+            return Step::Fits;
         }
         let far = c.0.abs().max(c.1.abs()) >= WINDOW;
         if below || moved || far || self.fixed(i) {
-            return false;
+            return Step::Stuck;
         }
         self.moved[place] = (self.turn, height.clamp(low, high));
-        self.todo.push(c);
-        true
+        Step::Moved(place)
     }
 }
 
@@ -243,10 +293,10 @@ impl Game {
         }
     }
 
-    /// By cell of a land without anybody: does everybody's first tower fit there? Nearly what
-    /// the rules for buildings say, but for the whole land at once. They level the ground
-    /// around a house until no step is too high, and give up where something fixed (a tree,
-    /// water, a beach) is in the way of that.
+    /// By cell of a land without anybody: does everybody's first tower fit there? The rules for
+    /// buildings, for the whole land at once: they level the ground around a house until no
+    /// step is too high, and give up where something fixed (a tree, water, a beach) is in the
+    /// way of that.
     pub fn first_tower_fits(&self) -> Vec<bool> {
         let w = &self.world;
         let infos: Vec<BuildingInfo> = TRIBES.iter().filter_map(|&t| self.building_info(t, bt::SMALL_TOWER)).collect();
@@ -261,19 +311,22 @@ impl Game {
                 && w.ground[i] != 0x15
                 && (class == 1 || (class == 3 && DIRS.iter().all(|&(dx, dy)| !shut(w.pos(i).offset(dx, dy)))))
         });
-        let of = |mask: fn(&BuildingInfo) -> &wusel_formats::gamedata::Mask| -> Cells {
-            infos.iter().flat_map(|i| mask(i).cells(i.hotspot)).collect()
-        };
-        let mut foot = of(|i| &i.footprint);
-        foot.push((0, 0));
+        let foot: Cells = infos.iter().flat_map(|i| i.footprint.cells(i.hotspot)).collect();
         let foot = runs(&foot, w.w);
-        let mut ground = Leveller::new(w, &of(|i| &i.dig));
+        // (every tribe's tower has its own shape, and with it another height)
+        let mut digs: Vec<Cells> = infos.iter().map(|i| i.dig.cells(i.hotspot).collect()).collect();
+        digs.sort();
+        digs.dedup();
+        let sums = Leveller::sums(w);
+        let mut towers: Vec<Leveller> = digs.iter().map(|d| Leveller::new(w, &sums, d)).collect();
         // (the distance to the edge that all houses keep)
         const EDGE: i32 = 16;
         for y in EDGE..w.h - EDGE {
             for x in EDGE..w.w - EDGE {
                 let i = y * w.w + x;
-                fits[i as usize] = free[i as usize] > 0 && foot.iter().all(|&(d, n)| free[(i + d) as usize] >= n) && ground.can_level(i);
+                fits[i as usize] = w.flags[i as usize] & flag::PLACEMENT == 0
+                    && foot.iter().all(|&(d, n)| free[(i + d) as usize] >= n)
+                    && towers.iter_mut().all(|t| t.can_level(i));
             }
         }
         fits
@@ -306,22 +359,20 @@ mod tests {
             let map = MapFile::open(&data.join("Map/Multiplayer").join(format!("{name}.map"))).unwrap();
             let mut g = Game::empty_land(&map, rules.clone()).unwrap();
             let quick = g.first_tower_fits();
-            let (mut both, mut too_kind, mut too_strict) = (0, 0, 0);
+            let (mut both, mut wrong) = (0, Vec::new());
             for i in (0..g.world.cells()).step_by(31) {
                 let at = g.world.pos(i);
                 let real = TRIBES.iter().all(|&t| {
                     g.players[0].tribe = t;
                     g.can_place_script(1, bt::SMALL_TOWER, at, true)
                 });
-                match (quick[i], real) {
-                    (true, true) => both += 1,
-                    (true, false) => too_kind += 1,
-                    (false, true) => too_strict += 1,
-                    _ => {}
+                both += usize::from(quick[i] && real);
+                if quick[i] != real {
+                    wrong.push((at.x, at.y, real));
                 }
             }
-            println!("{name}: {both} places as the rules say, {too_kind} too many, {too_strict} missing");
-            assert!(both > 50 && too_kind * 20 <= both && too_strict * 10 <= both, "{name}");
+            println!("{name}: {both} places as the rules say, {} not", wrong.len());
+            assert!(both > 50 && wrong.is_empty(), "{name}: {} wrong, {:?}", wrong.len(), &wrong[..wrong.len().min(8)]);
         }
     }
 }
