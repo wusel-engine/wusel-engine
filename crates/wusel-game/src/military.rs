@@ -721,7 +721,7 @@ impl Game {
             let mut t: i64;
             let played = self.dark_playable(p as u8);
             if played {
-                mat[p] = self.dark.players[p - 1].land as i64 / crate::dark::play::LAND_PER_UNIT as i64;
+                mat[p] = self.dark.players[p - 1].land as i64 / crate::dark::play::tune("T_LAND", 40) as i64;
             }
             if tribe == DARK_TRIBE && !played {
                 t = 256;

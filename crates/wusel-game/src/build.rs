@@ -81,6 +81,8 @@ impl Game {
         let taken = if dark { flag::PLACEMENT & !flag::DARK } else { flag::PLACEMENT };
         let info = self.building_info(tribe, btype)?;
         let w = &self.world;
+        // (nor are trees, which their buildings swallow)
+        let free = |i: usize| w.flags[i] & taken == 0 || dark && self.dark_swallows(i);
         if w.near_edge(at, 16) {
             return None;
         }
@@ -89,7 +91,7 @@ impl Game {
             return None;
         }
         let hot = w.idx(at);
-        if w.flags[hot] & taken != 0 || w.owner[hot] != player {
+        if !free(hot) || w.owner[hot] != player {
             return None;
         }
         let water_building = !info.water.is_empty();
@@ -99,7 +101,7 @@ impl Game {
                 return None;
             }
             let i = w.idx(c);
-            if w.flags[i] & taken != 0 || w.owner[i] != player {
+            if !free(i) || w.owner[i] != player {
                 return None;
             }
             let g = w.ground[i];
@@ -118,7 +120,8 @@ impl Game {
                 if g >> 4 == 3
                     && DIRS.iter().any(|&(dx, dy)| {
                         let q = c.offset(dx, dy);
-                        w.flag(q, taken)
+                        w.inside(q)
+                            && !free(w.idx(q))
                             && !(water_building
                                 && w.inside(q)
                                 && ground::is_water(w.ground[w.idx(q)]))
@@ -153,6 +156,7 @@ impl Game {
     /// The levelling simulation in a 31×31 window.
     fn levelling(&self, player: u8, info: &BuildingInfo, at: Pos) -> Option<BuildCheck> {
         let w = &self.world;
+        let dark = self.dark_playable(player);
         const N: i32 = 31;
         let dig = cells(info, &info.dig, at);
         if dig.is_empty() {
@@ -195,7 +199,10 @@ impl Game {
                             st[(nj * N + ni) as usize] = FIXED;
                         }
                     }
-                } else if w.flags[c] & 0x49 != 0 || w.owner[c] != player || w.ground[c] >> 4 == 3 {
+                } else if w.flags[c] & 0x49 != 0 && !(dark && self.dark_swallows(c))
+                    || w.owner[c] != player
+                    || w.ground[c] >> 4 == 3
+                {
                     st[k] = FIXED;
                 }
             }
@@ -328,6 +335,9 @@ impl Game {
     /// A finished building placed by the map.
     pub fn place_finished_building(&mut self, player: u8, btype: u16, at: Pos) -> Option<Id> {
         let info = self.building_info(self.tribe_of(player), btype)?;
+        if self.dark_playable(player) {
+            self.dark_swallow(&info, at);
+        }
         let id = self.new_building(player, btype, at, None)?;
         self.mark_footprint(&info, at, id);
         let mut changed = self.set_blocking(&info, at);

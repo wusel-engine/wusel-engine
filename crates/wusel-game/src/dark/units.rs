@@ -18,6 +18,10 @@ const SEARCH_NEAR: usize = 8;
 const SEARCH_FAR: usize = 24;
 /// Idle dark gardeners / workers look for work again after this many ticks.
 const RETRY: u32 = 100;
+/// A farmer who cannot get to a door waits this many ticks longer than the
+/// way takes; from this many cells away he then goes on all the same.
+const PATIENCE: u32 = 140;
+const CROWD: i32 = 9;
 /// Slaves per farm before a slave picks another one.
 const SLAVES_PER_FARM: usize = 3;
 
@@ -437,10 +441,12 @@ impl Game {
                 let (owner, pos) = self.entities.get(id).map(|e| (e.owner, e.pos)).unwrap();
                 match self.nearest_temple(owner, pos) {
                     Some(t) => {
+                        let way = self.entities.get(t).map_or(0, |e| e.pos.dist(pos)) as u32;
                         let w = self.dark.workers.get_mut(&id).unwrap();
                         w.task = Task::GoTemple;
                         w.building2 = t;
                         w.fails = 0;
+                        w.until = tick + PATIENCE + way * 10;
                         self.sched.register(id, 1);
                     }
                     None => self.farmer_home(id),
@@ -456,12 +462,9 @@ impl Game {
                     self.farmer_home(id);
                     return;
                 };
-                match self.dark_walk(
-                    id,
-                    door,
-                    wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH,
-                    "MF_WALK_MANA",
-                ) {
+                let there = self.farmer_in_crowd(id, door, r.until);
+                let flags = wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH;
+                match if there { Some(true) } else { self.dark_walk(id, door, flags, "MF_WALK_MANA") } {
                     Some(false) => {}
                     Some(true) => {
                         let owner = self.entities.get(id).map_or(0, |e| e.owner);
@@ -491,12 +494,9 @@ impl Game {
                     self.dark_give_up(id, 1);
                     return;
                 };
-                match self.dark_walk(
-                    id,
-                    door,
-                    wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH,
-                    "MF_WALK",
-                ) {
+                let there = self.farmer_in_crowd(id, door, r.until);
+                let flags = wflag::TARGET_OBJECT | wflag::CLOSE_ENOUGH;
+                match if there { Some(true) } else { self.dark_walk(id, door, flags, "MF_WALK") } {
                     Some(false) => {}
                     Some(true) => self.farmer_enter(id, farm),
                     None => {
@@ -523,6 +523,13 @@ impl Game {
         }
     }
 
+    /// A farmer of a tribe somebody plays stands in a crowd at the door he
+    /// wants to and has waited long enough: near is good enough then.
+    fn farmer_in_crowd(&self, id: Id, door: Pos, until: u32) -> bool {
+        self.tick > until
+            && self.entities.get(id).is_some_and(|e| self.dark_playable(e.owner) && e.pos.dist(door) <= CROWD)
+    }
+
     fn farmer_home(&mut self, id: Id) {
         if let Some(w) = self.dark.workers.get_mut(&id) {
             if w.reserved {
@@ -531,9 +538,11 @@ impl Game {
                 self.release_cell(t);
             }
         }
+        let until = self.tick + 3 * PATIENCE;
         if let Some(w) = self.dark.workers.get_mut(&id) {
             w.task = Task::GoHome;
             w.fails = 0;
+            w.until = until;
         }
         self.sched.register(id, 1);
     }

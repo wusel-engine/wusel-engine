@@ -54,12 +54,15 @@ fn show(g: &Game, p: u8) {
             _ => {}
         }
     }
-    let soldiers: u32 = s.iter().filter(|(t, _)| wusel_game::military::warrior_type(**t) != 0).map(|(_, n)| n).sum();
+    // (warrior types: sword, bow, special, leader)
+    let fights = |t: u16| (2..=5).contains(&wusel_game::military::warrior_type(t));
+    let soldiers: u32 = s.iter().filter(|(t, _)| fights(**t)).map(|(_, n)| n).sum();
+    let weight: i32 = s.iter().map(|(&t, &n)| wusel_game::ai::mil::weight(t) * n as i32).sum();
     let towers: u32 = b.iter().filter(|(t, _)| (46..=48).contains(*t)).map(|(_, n)| n.0).sum();
     let ps = &g.players[usize::from(p) - 1];
     let m = &g.mil.players[usize::from(p) - 1];
     print!(
-        "  {} tribe {}: land {cells} towers {towers} buildings {} soldiers {soldiers} (made {}, kills {}) strength {}%",
+        "  {} tribe {}: land {cells} towers {towers} buildings {} soldiers {soldiers} worth {weight} (made {}, kills {}) strength {}%",
         p,
         g.tribe_of(p),
         b.values().map(|n| n.0).sum::<u32>(),

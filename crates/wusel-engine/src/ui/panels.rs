@@ -587,7 +587,7 @@ impl Ui {
         if wusel_game::trade::is_trade_building(btype) {
             return 17; // market place, port
         }
-        if wusel_game::dark::is_dark_temple(tribe, btype) || self.dark && crate::ui::dark::makes(tribe, btype) {
+        if wusel_game::dark::is_dark_temple(tribe, btype) {
             return 15;
         }
         let kind = g.building_info(tribe, btype).map_or(-1, |i| i.house_kind);
@@ -621,7 +621,10 @@ impl Ui {
             self.close_context();
             return;
         };
-        let c = self.context_container(g, e.tribe, b.btype, b.site.is_some());
+        let c = match self.context_container(g, e.tribe, b.btype, b.site.is_some()) {
+            c if c != 14 && self.dark && crate::ui::dark::makes(g, id) => 15,
+            c => c,
+        };
         let (tribe, btype) = (e.tribe, b.btype);
         if !self.is_open(c) {
             self.close_slot(6);

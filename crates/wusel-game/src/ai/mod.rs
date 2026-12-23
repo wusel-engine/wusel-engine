@@ -320,6 +320,7 @@ impl Game {
             if self.tribe_of(player) != crate::military::DARK_TRIBE {
                 pa.eco = Some(eco::EcoAi::new(self, player, &pa));
             } else if self.dark_playable(player) {
+                dark::patience(&mut pa);
                 pa.dark = Some(dark::DarkAi::new(self, player));
             }
             pa.mil = Some(mil::MilAi::new(self, player));

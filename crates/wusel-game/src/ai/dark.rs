@@ -6,7 +6,7 @@
 //! gardeners, one for the army; how, depends on what there is still to build
 //! and on the enemies at the towers.
 
-use super::PlayerAi;
+use super::{PlayerAi, VARS, var};
 use crate::dark::{BOWMAN, DARK_GARDENER, MUSHROOM_FARMER, ORDER_SLOTS, SHAMAN, SLAVE, SWORDSMAN, play, set};
 use crate::entity::{Id, Kind};
 use crate::game::{Command, Game, TICKS_PER_SECOND};
@@ -24,7 +24,11 @@ const LAND_PER_FARM: u32 = 230;
 /// Farms stand at least this far apart, and at most this far from the next
 /// temple or fortress.
 const FARM_APART: i32 = 11;
-const FARM_AWAY: i32 = 42;
+const FARM_AWAY: i32 = 46;
+/// Free dark cells around it.
+const ROOM: usize = 50;
+/// Temples and fortresses stand at least this far apart.
+const SEAT_APART: i32 = 40;
 /// A kind of building nothing was found for is not looked for again for this
 /// long.
 const NO_PLACE: u32 = 40 * TICKS_PER_SECOND;
@@ -34,6 +38,26 @@ const SHARE: u32 = 62;
 const SHARE_ALARM: u32 = 15;
 /// New land in cells a tower has to bring.
 const GAIN: u32 = 260;
+
+/// It has its soldiers earlier than others, but only of the first level: its
+/// computers let the others grow for so many minutes more and want so many
+/// percent of the usual superiority.
+const DELAY: i32 = 10;
+const SUPERIORITY: i32 = 130;
+
+pub(super) fn patience(pa: &mut PlayerAi) {
+    let mut set = |k: usize, f: &dyn Fn(i32) -> i32| {
+        let usual = VARS[k].3;
+        // (a map's script may have set it, or this has been done)
+        if pa.vars[k] == usual {
+            pa.vars[k] = usual.map(f);
+        }
+    };
+    set(var::ATTACK_DELAY, &|v| v + play::tune("T_DELAY", DELAY as u32) as i32);
+    for k in [var::ATTACK_THRESHOLD_PARTIAL, var::ATTACK_THRESHOLD_TOTAL] {
+        set(k, &|v| v * play::tune("T_SUP", SUPERIORITY as u32) as i32 / 100);
+    }
+}
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct DarkAi {
@@ -68,7 +92,7 @@ impl DarkAi {
         let share = if alarm {
             SHARE_ALARM
         } else if wish.is_some() {
-            SHARE
+            play::tune("T_SHARE", SHARE)
         } else {
             0
         };
@@ -128,14 +152,18 @@ impl DarkAi {
         let price = |t: u16| set::house(t).map(|h| (t, h.mana));
         let new_tower = !c.buildings.iter().any(|b| !b.built && crate::military::bt::is_tower(b.btype));
         let farms_max = FARMS[level].min(2 + land / LAND_PER_FARM);
-        if seats == 0 {
-            return [set::TEMPLE, set::FORTRESS].into_iter().find(|&t| self.can(g, t)).and_then(price);
-        }
         if farms < 2 && self.can(g, set::FARM) {
             return price(set::FARM);
         }
         if sites >= 3 {
             return None;
+        }
+        // (until then a tower does their work)
+        if seats == 0
+            && farms >= 3
+            && let Some(t) = [set::TEMPLE, set::FORTRESS].into_iter().find(|&t| self.can(g, t))
+        {
+            return price(t);
         }
         if farms >= 2 && slaves + coming + 3 < farms * play::FARM_SLAVES as u32 && self.can(g, set::CAMP) {
             return price(set::CAMP);
@@ -160,7 +188,10 @@ impl DarkAi {
 
     fn place(&self, g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> Option<Pos> {
         match btype {
-            set::TOWER | set::FORTRESS | set::TEMPLE => self.place_tower(g, player, pa, btype),
+            set::TOWER => self.place_tower(g, player, pa, btype),
+            set::FORTRESS | set::TEMPLE => {
+                self.place_seat(g, player, pa, btype).or_else(|| self.place_tower(g, player, pa, btype))
+            }
             _ => self.place_near(g, player, pa, btype),
         }
     }
@@ -169,7 +200,10 @@ impl DarkAi {
     fn place_near(&self, g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> Option<Pos> {
         let all = |t: u16| pa.census.buildings.iter().filter(move |b| b.btype == t).map(|b| b.pos);
         let farms: Vec<Pos> = all(set::FARM).collect();
-        let seats: Vec<Pos> = all(set::TEMPLE).chain(all(set::FORTRESS)).collect();
+        let mut seats: Vec<Pos> = all(set::TEMPLE).chain(all(set::FORTRESS)).collect();
+        if seats.is_empty() {
+            seats.extend(g.dark_seats(player).into_iter().map(|s| s.2));
+        }
         let mut spots: Vec<(i32, i32, i32)> = Vec::new();
         for s in &seats {
             for y in (-FARM_AWAY..=FARM_AWAY).step_by(2) {
@@ -198,10 +232,42 @@ impl DarkAi {
         spots
             .into_iter()
             .map(|(_, y, x)| Pos::new(x, y))
-            .filter(|&c| btype != set::FARM || room(g, player, c) >= 60)
-            .filter(|&c| g.world.flags[g.world.idx(c)] & flag::PLACEMENT & !flag::DARK == 0)
-            .take(60)
-            .find(|&c| g.check_build(player, btype, c).is_some())
+            .filter(|&c| {
+                let i = g.world.idx(c);
+                g.world.flags[i] & flag::PLACEMENT & !flag::DARK == 0 || g.dark_swallows(i)
+            })
+            .take(600)
+            .find(|&c| g.check_build(player, btype, c).is_some() && (btype != set::FARM || room(g, player, c) >= ROOM))
+    }
+
+    /// A temple or fortress somewhere in the own land far from the others, so
+    /// that farms around it have a short way.
+    fn place_seat(&self, g: &Game, player: u8, pa: &PlayerAi, btype: u16) -> Option<Pos> {
+        let towers: Vec<(Pos, bool)> = pa
+            .census
+            .buildings
+            .iter()
+            .filter(|b| crate::military::bt::is_tower(b.btype))
+            .map(|b| (b.pos, b.btype != set::TOWER))
+            .collect();
+        let home = g.tiling().sector(&g.world, g.free_cell_near(pa.base)?);
+        let mut spots: Vec<(i32, i32, i32)> = Vec::new();
+        for &(t, _) in &towers {
+            for y in (-24..=24).step_by(6) {
+                for x in (-24..=24).step_by(6) {
+                    let c = t.offset(x, y);
+                    if !g.world.inside(c) || g.world.owner[g.world.idx(c)] != player || g.tiling().sector(&g.world, c) != home {
+                        continue;
+                    }
+                    if towers.iter().all(|&(t, seat)| !seat || t.dist(c) >= SEAT_APART) {
+                        spots.push((c.dist(pa.base), c.y, c.x));
+                    }
+                }
+            }
+        }
+        spots.sort_unstable();
+        spots.dedup();
+        spots.into_iter().take(300).map(|(_, y, x)| Pos::new(x, y)).find(|&c| g.check_build(player, btype, c).is_some())
     }
 
     /// The place at the border that brings most new land, towards the
@@ -241,7 +307,7 @@ impl DarkAi {
             }
         }
         spots.sort_unstable();
-        spots.into_iter().take(40).find_map(|(_, y, x)| {
+        spots.into_iter().take(160).find_map(|(_, y, x)| {
             crate::grid::Spiral::get()
                 .up_to(3)
                 .iter()
@@ -342,7 +408,9 @@ fn room(g: &Game, player: u8, at: Pos) -> usize {
         .filter(|&c| {
             w.inside(c) && {
                 let i = w.idx(c);
-                w.owner[i] == player && w.flags[i] & flag::DARK != 0 && w.flags[i] & 0x4B == 0 && w.deco[i] == 0
+                w.owner[i] == player
+                    && w.flags[i] & flag::DARK != 0
+                    && (w.flags[i] & 0x4B == 0 && w.deco[i] == 0 || g.dark_swallows(i))
             }
         })
         .count()

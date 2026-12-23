@@ -40,9 +40,18 @@ fn about(btype: u16) -> String {
     })
 }
 
-/// A house whose panel takes orders for new people.
-pub(super) fn makes(tribe: u8, btype: u16) -> bool {
-    tribe == DARK_TRIBE && matches!(btype, set::TEMPLE | set::FORTRESS)
+/// A house whose panel takes orders for new people: temples, fortresses, and
+/// the tower that stands in for them.
+pub(super) fn makes(g: &Game, id: Id) -> bool {
+    g.entities.get(id).is_some_and(|e| {
+        e.tribe == DARK_TRIBE
+            && match &e.kind {
+                Kind::Building(b) => {
+                    matches!(b.btype, set::TEMPLE | set::FORTRESS) || b.btype == set::TOWER && g.dark_seat(id).is_some()
+                }
+                _ => false,
+            }
+    })
 }
 
 impl Ui {
@@ -168,8 +177,11 @@ impl Ui {
                 line(self, slaves(play::FARM_SLAVES));
                 line(self, tr!("ui-dark-sphere", n = g.sphere_mana(id)));
             }
-            set::TEMPLE | set::FORTRESS => self.dark_orders(g, id, b.btype, [x, y]),
-            _ => {}
+            _ => {
+                if let Some(kind) = g.dark_seat(id) {
+                    self.dark_orders(g, id, kind, [x, y]);
+                }
+            }
         }
     }
 

@@ -469,7 +469,8 @@ impl Game {
         };
         for i in 0..self.script.setup.slots.len() {
             let slot = self.script.setup.slots[i];
-            if slot.kind == 0 || slot.kind == Slot::GUEST {
+            // (whoever plays the Dark Tribe gets other things: `start_dark_players`)
+            if slot.kind == 0 || slot.kind == Slot::GUEST || self.dark_playable(i as u8 + 1) {
                 continue;
             }
             let p = i as u8 + 1;
@@ -827,7 +828,8 @@ impl Game {
         }
         let i = self.world.idx(at);
         let owner = self.world.owner[i];
-        if self.world.flags[i] & flag::PLACEMENT != 0 || !(owner == p || (military && owner == 0)) {
+        // (the Dark Tribe builds on trees: `check_build`)
+        if self.world.flags[i] & flag::PLACEMENT != 0 && !self.dark_playable(p) || !(owner == p || (military && owner == 0)) {
             return false;
         }
         if !military {

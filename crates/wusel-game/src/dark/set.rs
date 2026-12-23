@@ -8,11 +8,13 @@
 //! the same for all; [`extend`] adds them to a copy of the rules.
 
 use super::bt as campaign;
+use crate::grid::DIRS;
 use crate::ids::house;
 use crate::military::{DARK_TRIBE, bt};
 use crate::rules::Rules;
-use wusel_formats::gamedata::SoldierSpot;
+use std::collections::BTreeSet;
 use std::sync::Arc;
+use wusel_formats::gamedata::{BuildingInfo, Mask, SoldierSpot};
 
 pub const TOWER: u16 = bt::SMALL_TOWER;
 pub const FORTRESS: u16 = bt::BIG_TOWER;
@@ -34,6 +36,8 @@ pub struct House {
     pub id: u16,
     /// Tribe and building whose ground, door and flag it has.
     pub plan: (u8, u16),
+    /// ... less a cell all around ([`trim`]).
+    pub trim: bool,
     pub look: Look,
     /// Price in mana.
     pub mana: u32,
@@ -70,6 +74,7 @@ pub const HOUSES: [House; 6] = [
     House {
         id: FARM,
         plan: (DARK_TRIBE, campaign::MUSHROOM_FARM),
+        trim: false,
         look: own(campaign::MUSHROOM_FARM),
         mana: 25,
         rise: 14 * 20,
@@ -82,6 +87,7 @@ pub const HOUSES: [House; 6] = [
     House {
         id: CAMP,
         plan: (MAYA, 41),
+        trim: false,
         look: borrowed(MAYA, 41),
         mana: 35,
         rise: 14 * 25,
@@ -94,6 +100,7 @@ pub const HOUSES: [House; 6] = [
     House {
         id: TOWER,
         plan: (MAYA, bt::SMALL_TOWER),
+        trim: false,
         look: borrowed(MAYA, bt::SMALL_TOWER),
         mana: 30,
         rise: 14 * 25,
@@ -106,6 +113,7 @@ pub const HOUSES: [House; 6] = [
     House {
         id: FORTRESS,
         plan: (DARK_TRIBE, campaign::FORTRESS),
+        trim: true,
         look: own(campaign::FORTRESS),
         mana: 90,
         rise: 14 * 60,
@@ -125,6 +133,7 @@ pub const HOUSES: [House; 6] = [
     House {
         id: TEMPLE,
         plan: (DARK_TRIBE, campaign::DARK_TEMPLE),
+        trim: true,
         look: own(campaign::DARK_TEMPLE),
         mana: 150,
         rise: 14 * 90,
@@ -144,6 +153,7 @@ pub const HOUSES: [House; 6] = [
     House {
         id: HALL,
         plan: (DARK_TRIBE, campaign::KOPTER_HALL),
+        trim: true,
         look: own(campaign::KOPTER_HALL),
         mana: 100,
         rise: 14 * 60,
@@ -168,6 +178,36 @@ pub fn look(tribe: u8, btype: u16) -> Look {
     }
 }
 
+/// The big houses of the campaigns stand on half as much ground again as a
+/// castle, for which the start of many a map has no room. A cell less on
+/// every side makes them as big as one; their pictures still fit.
+fn trim(info: &mut BuildingInfo) {
+    let hot = info.hotspot;
+    let cells = |m: &Mask| m.cells(hot).collect::<BTreeSet<_>>();
+    let around = |c: (i32, i32)| DIRS.iter().map(move |d| (c.0 + d.0, c.1 + d.1));
+    let mask = |cells: &BTreeSet<(i32, i32)>| {
+        let mut rows = Vec::new();
+        for &(x, y) in cells {
+            let (row, bit) = ((y + hot.1).max(0) as usize, x + hot.0);
+            rows.resize(rows.len().max(row + 1), 0u32);
+            rows[row] |= 0x8000_0000u32.checked_shr(bit as u32).unwrap_or(0);
+        }
+        Mask(rows)
+    };
+    let old = cells(&info.block);
+    let walls: BTreeSet<_> = old.iter().copied().filter(|&c| around(c).all(|n| old.contains(&n))).collect();
+    // the way to the door stays
+    let mut repelling = cells(&info.repelling);
+    repelling.retain(|c| !old.contains(c) || walls.contains(c));
+    let mut foot: BTreeSet<_> = walls.iter().copied().flat_map(around).collect();
+    foot.extend(walls.iter().chain(&repelling));
+    foot.insert(info.door);
+    info.footprint = mask(&foot);
+    info.repelling = mask(&repelling);
+    info.dig = mask(&walls);
+    info.block = mask(&walls);
+}
+
 /// The rules with the buildings of the table, for a match in which somebody
 /// plays the tribe.
 pub(crate) fn extend(rules: Arc<Rules>) -> Arc<Rules> {
@@ -183,6 +223,9 @@ pub(crate) fn extend(rules: Arc<Rules>) -> Arc<Rules> {
             continue;
         };
         info.id = h.id.into();
+        if h.trim {
+            trim(&mut info);
+        }
         (info.boards, info.stone, info.gold) = (0, 0, 0);
         if !h.garrison.is_empty() {
             info.house_kind = if h.id == TEMPLE { house::CASTLE } else { house::MILITARY };
