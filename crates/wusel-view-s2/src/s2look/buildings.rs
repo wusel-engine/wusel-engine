@@ -80,7 +80,7 @@ fn own_id(what: Own, picture: usize) -> PictureId {
 }
 
 pub(super) fn own_image(number: usize) -> Option<Image> {
-    let kind = *Own::ALL.get(number >> 4)?;
+    let kind = Own::numbered(number >> 4)?;
     let picture = drawings::picture(kind, Manner::S2Romans, number & 15)?;
     let p = picture.get();
     Some(Image {

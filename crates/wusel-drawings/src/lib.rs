@@ -85,6 +85,11 @@ impl Kind {
     pub fn is_ornament(self) -> bool {
         Self::ORNAMENTS.contains(&self)
     }
+
+    /// The kind whose `kind as usize` this is: first the buildings, then the ornaments.
+    pub fn numbered(number: usize) -> Option<Self> {
+        Self::ALL.iter().chain(&Self::ORNAMENTS).nth(number).copied()
+    }
 }
 
 /// Whose buildings it stands among. A picture pixel is one of that game.
@@ -290,6 +295,14 @@ mod tests {
         for kind in Kind::ALL {
             assert!(Manner::ALL.iter().any(|&m| art(kind, m).is_some()), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn numbers_find_every_kind() {
+        for (n, &kind) in Kind::ALL.iter().chain(&Kind::ORNAMENTS).enumerate() {
+            assert_eq!((kind as usize, Kind::numbered(n)), (n, Some(kind)));
+        }
+        assert_eq!(Kind::numbered(Kind::ALL.len() + Kind::ORNAMENTS.len()), None);
     }
 
     #[test]

@@ -179,7 +179,7 @@ fn own_id(art: &Art, picture: usize) -> PictureId {
 
 fn own_image(number: u64) -> Option<Image> {
     let manner = *Manner::ALL.get(number as usize >> 12)?;
-    let kind = *Own::ALL.get((number as usize >> 4) & 0xFF)?;
+    let kind = Own::numbered((number as usize >> 4) & 0xFF)?;
     let picture = drawings::picture(kind, manner, number as usize & 15)?;
     let p = picture.get();
     let (width, height, rgba) = (p.width, p.height, p.rgba.clone());
@@ -786,6 +786,17 @@ fn ground_texture(index: usize, picture: &Picture) -> GroundTexture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_drawing_is_found_by_its_number() {
+        for art in drawings::all() {
+            for (n, picture) in art.pictures.iter().enumerate() {
+                let image = own_image(own_id(art, n).0 & 0xF_FFFF);
+                let image = image.unwrap_or_else(|| panic!("{:?} {:?} {n}", art.kind, art.manner));
+                assert_eq!((image.origin, image.rgba.len()), (picture.origin, picture.get().rgba.len()));
+            }
+        }
+    }
 
     #[test]
     fn places_of_all_buildings() {

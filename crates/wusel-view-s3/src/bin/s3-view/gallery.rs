@@ -18,7 +18,7 @@ use wusel_view_s3::{
 pub fn scene(what: &str, people: &str) -> Result<(SceneData, (i32, i32))> {
     let people = People::from_name(&people.to_uppercase()).context("unknown people")?;
     let mut scene = SceneData {
-        land: Land::new(200, 160),
+        land: Land::new(200, 200),
         players: (0..20).map(|p| PlayerView::new(p, people)).collect(),
         ..SceneData::default()
     };
