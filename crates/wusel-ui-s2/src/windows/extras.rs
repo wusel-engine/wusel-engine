@@ -114,7 +114,7 @@ pub fn trade(cx: &Ctx, at: Point, state: &State) -> Layout {
     let items: Vec<(Kept, u32)> =
         t.items.into_iter().filter(|(k, n)| *n > 0 && matches!(k, Kept::Good(_)) != people).collect();
     let rows = items.iter().map(|(k, n)| vec![kept(cx, *k).1, n.to_string()]).collect();
-    let list = Kind::List { head: Vec::new(), widths: vec![w - 52], rows };
+    let list = Kind::List { head: Vec::new(), widths: vec![w - 64], rows };
     let list_h = small.map_or(130, |s| (s.1 - 120).max(60));
     l.group(195, 56, w, list_h).add(Item::new(rect(0, 0, w, list_h), list));
     let chosen = items.get(state.pick.unwrap_or(0).min(items.len().saturating_sub(1)));

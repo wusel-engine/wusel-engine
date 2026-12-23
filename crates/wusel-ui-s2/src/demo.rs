@@ -332,7 +332,7 @@ impl Game for Demo {
             with: self.players[1].name.clone(),
             kind: Building::Storehouse,
             nation: Nation::Africans,
-            items: self.stock().items,
+            items: self.stock().items.into_iter().filter(|i| i.0 != Kept::Good(Good::WaterEmpty)).collect(),
         })
     }
 

@@ -104,7 +104,10 @@ fn feet(l: &mut Layout, cx: &Ctx, h: &House) {
 }
 
 /// The picture of the building behind everything.
-fn portrait(l: &mut Layout, h: &House, x: i32, y: i32) {
+fn portrait(cx: &Ctx, l: &mut Layout, h: &House, x: i32, y: i32) {
+    // The original's own buildings fit below the title, the highest temples do not.
+    let above = cx.look.size(Pic::House(h.nation, h.kind)).oy - (y - 18);
+    let y = if h.kind == Building::Temple { y + above.max(0) } else { y };
     let g = l.decor(x, y, 0, 0);
     for pic in [Pic::HouseShadow(h.nation, h.kind), Pic::House(h.nation, h.kind)] {
         let tint = if matches!(pic, Pic::HouseShadow(..)) { [0; 3] } else { [255; 3] };
@@ -139,7 +142,7 @@ fn row(l: &mut Layout, p: Pic, tip: &str, x: i32, y: i32, step: i32, there: u8, 
 
 fn site(cx: &Ctx, h: &House, name: &str, material: [Material; 2]) -> Layout {
     let mut l = Layout::new(name, (226, 194), WINDOW);
-    portrait(&mut l, h, 113, 130);
+    portrait(cx, &mut l, h, 113, 130);
     l.group(13, 42, 200, 13).add(text(rect(0, 0, 200, 13), cx.t(505), Font::Medium).center());
     let mut y = 60;
     for (m, good) in material.into_iter().zip([Good::Boards, Good::Stones]) {
@@ -164,7 +167,7 @@ fn site(cx: &Ctx, h: &House, name: &str, material: [Material; 2]) -> Layout {
 
 fn work(cx: &Ctx, h: &House, name: &str, w: &Work) -> Layout {
     let mut l = Layout::new(name, (226, 194), WINDOW);
-    portrait(&mut l, h, 119, 111);
+    portrait(cx, &mut l, h, 119, 111);
     let (job, product) = trade(h.kind);
     if let Some(job) = job {
         framed(&mut l, 28, 39, Pic::job(job), cx.texts().job(job));
@@ -259,7 +262,7 @@ fn soldiers(cx: &Ctx, h: &House, name: &str, garrison: &Garrison) -> Layout {
     // The original's window grows with what addons put into it.
     let mut more = 0;
     let mut l = Layout::new(name, (226, 194), WINDOW);
-    portrait(&mut l, h, 119, 111);
+    portrait(cx, &mut l, h, 119, 111);
     framed(&mut l, 28, 39, Pic::good(Good::Sword), cx.texts().good(Good::Sword));
     framed(&mut l, 196, 39, cx.good(Good::ShieldRomans), cx.texts().good(Good::ShieldRomans));
     let coins = garrison.coins;
@@ -452,7 +455,7 @@ pub fn demolish(cx: &Ctx, at: Point) -> Layout {
     let Some(h) = cx.game.house(at) else {
         return l;
     };
-    portrait(&mut l, &h, 104, 109);
+    portrait(cx, &mut l, &h, 104, 109);
     l.group(10, 123, 180, 14).add(text(rect(0, 0, 180, 14), cx.texts().building(h.kind), Font::Medium).center());
     let yes = Act::All(vec![Act::Close, game(Action::Demolish(at))]);
     l.foot(14, 140, 66, 40).add(icon(rect(0, 0, 66, 40), Red, io::YES, cx.t(216), yes));
