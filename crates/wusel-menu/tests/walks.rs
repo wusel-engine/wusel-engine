@@ -262,6 +262,42 @@ fn a_number_and_back() {
     assert_eq!(changed(&d), 0);
 }
 
+/// An option can give a game other usual numbers: the page shows them as such, and what is
+/// changed lies on top.
+#[test]
+fn an_option_brings_its_own_numbers() {
+    let mut w = sample::full();
+    let mut base = wusel_stats::Changes::default();
+    base.0.insert("s0.health".into(), 130);
+    w.numbers.iter_mut().find(|n| n.tag == "s4").unwrap().bases = vec![("carriers".into(), base)];
+    let mut d = desk(w);
+    let health = |d: &mut Desk, preset: usize| {
+        d.menu.world.preset = preset;
+        d.show("numbers");
+        d.say("subject:building:BUILDING_0", What::Press);
+        d.wait(0.1);
+        let page = d.menu.shown();
+        let Some(Body::Options(o)) = page.part("main") else { panic!("no numbers") };
+        let entry = o.iter().find(|e| e.id == "stat:s0.health".into()).unwrap();
+        (entry.changed, if let Value::Slider { v, .. } = entry.value { v } else { 0.0 })
+    };
+    // off, on, and off again
+    assert_eq!(health(&mut d, 0), (false, 100.0));
+    assert_eq!(health(&mut d, 2), (false, 130.0));
+    assert_eq!(health(&mut d, 0), (false, 100.0));
+    assert_eq!(health(&mut d, 2), (false, 130.0));
+    d.say("stat:s0.health", What::More);
+    assert!(d.reads("With the options in use: 130") && !d.reads("In the original: 1"));
+    d.click("answer:0");
+    // the original's value is a change here
+    d.say("stat:s0.health", What::Slide(100.0));
+    let c = d.menu.world.presets[d.menu.world.preset].numbers["s4"].0.clone();
+    assert_eq!(c.into_iter().collect::<Vec<_>>(), [("s0.health".to_string(), 100)]);
+    d.click("reset-subject");
+    let own = d.menu.world.preset;
+    assert_eq!(health(&mut d, own), (false, 130.0));
+}
+
 #[test]
 fn four_at_one_screen() {
     let mut w = sample::full();

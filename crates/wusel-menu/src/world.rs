@@ -339,6 +339,33 @@ pub struct Numbers {
     pub fields: HashMap<String, String>,
     /// What a number means, by [`Stat::field`], where its name does not say it.
     pub helps: HashMap<String, String>,
+    /// Options ([`Opt::key`]) that give the game other usual numbers, each with
+    /// those that differ.
+    pub bases: Vec<(String, Changes)>,
+    /// Which of them [`Numbers::stats`] has now, and what it had at first.
+    pub on: Vec<bool>,
+    pub usual: Vec<i32>,
+}
+
+impl Numbers {
+    /// Makes the numbers of those bases that are `on` the usual ones. False if they
+    /// were already.
+    pub(crate) fn choose_bases(&mut self, on: Vec<bool>) -> bool {
+        if self.bases.is_empty() || on == self.on {
+            return false;
+        }
+        if self.usual.len() != self.stats.len() {
+            self.usual = self.stats.iter().map(|s| s.original).collect();
+        }
+        for (s, usual) in self.stats.iter_mut().zip(&self.usual) {
+            s.original = *usual;
+            for ((_, base), _) in self.bases.iter().zip(&on).filter(|(_, on)| **on) {
+                s.original = base.value(s);
+            }
+        }
+        self.on = on;
+        true
+    }
 }
 
 /// Something a key or button does.

@@ -354,6 +354,7 @@ impl Menu {
         if kind.is_empty() {
             return;
         }
+        self.choose_bases();
         ui.set(kind, self.build(kind));
         // a sheet about something that is gone
         let gone: Vec<Id> = self.sheets.iter().filter(|s| self.sheet(s).is_none()).map(|s| s.id).collect();

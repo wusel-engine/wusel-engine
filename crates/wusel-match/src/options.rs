@@ -254,11 +254,21 @@ pub fn apply_s3(values: &[(String, i32)], options: &mut S3Options) {
     options.fog &= value_in(values, "open_map") == 0;
     options.players_lose &= value_in(values, "no_defeat") == 0;
     options.treaties = value_in(values, "treaties") != 0;
+    options.mono_economy = value_in(values, "mono_economy") != 0;
+    options.mono_military = value_in(values, "mono_military") != 0;
+    options.fast_trails = value_in(values, "fast_trails") != 0;
 }
 
 /// The options a match of Settlers III was begun with.
 pub fn of_s3(o: &S3Options) -> Values {
-    values([("open_map", (!o.fog).into()), ("no_defeat", (!o.players_lose).into()), ("treaties", o.treaties.into())])
+    values([
+        ("open_map", (!o.fog).into()),
+        ("no_defeat", (!o.players_lose).into()),
+        ("treaties", o.treaties.into()),
+        ("mono_economy", o.mono_economy.into()),
+        ("mono_military", o.mono_military.into()),
+        ("fast_trails", o.fast_trails.into()),
+    ])
 }
 
 /// The rules of Settlers IV with these options.

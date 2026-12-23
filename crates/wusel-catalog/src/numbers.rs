@@ -85,12 +85,14 @@ pub fn words(game: GameId, stats: &[Stat], folders: &[PathBuf], language: Langua
             continue;
         }
         // the good or the number at the end stands inside the text
-        let (key, placeholder, inside) = match (field.strip_prefix("input."), field.strip_prefix("promotion.mana.")) {
-            (Some(good), _) => {
-                let name = goods.get(good).cloned().or_else(|| own(language, &format!("good-{good}")));
-                ("input".to_string(), "{ $good }", name.unwrap_or_else(|| good.to_string()))
-            }
-            (_, Some(n)) => ("promotion-mana".to_string(), "{ $n }", n.to_string()),
+        let of_good = |key: &str, good: &str| {
+            let name = goods.get(good).cloned().or_else(|| own(language, &format!("good-{good}")));
+            (key.to_string(), "{ $good }", name.unwrap_or_else(|| good.to_string()))
+        };
+        let (key, placeholder, inside) = match field.rsplit_once('.') {
+            Some(("input", good)) => of_good("input", good),
+            Some(("share", good)) => of_good("share-of", good),
+            Some(("promotion.mana", n)) => ("promotion-mana".to_string(), "{ $n }", n.to_string()),
             _ => (field.replace(['.', '_'], "-"), "", String::new()),
         };
         let Some(name) = own(language, &key) else { continue };
@@ -240,7 +242,7 @@ mod tests {
         for name in names.lines().filter_map(|l| l.split(' ').next()) {
             // those of the whole game have no subject in front
             let fields = [name, name.split_once('.').map_or(name, |n| n.1)];
-            let named = |f: &&str| f.starts_with("input.") || own(Language::English, &f.replace(['.', '_'], "-")).is_some();
+            let named = |f: &&str| f.starts_with("input.") || f.starts_with("share.") || own(Language::English, &f.replace(['.', '_'], "-")).is_some();
             assert!(fields.iter().any(|f| named(&f)), "{name}");
         }
     }
