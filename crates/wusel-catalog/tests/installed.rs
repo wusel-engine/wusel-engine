@@ -98,7 +98,8 @@ fn widelands_has_tutorials_and_campaigns() {
     assert_eq!(ids, ["wl:tutorials", "wl:barbarians", "wl:empire", "wl:atlanteans", "wl:frisians", "wl:single"]);
     for (c, other) in en.iter().zip(&de) {
         assert!(c.installed && !c.missions.is_empty(), "{}", c.id);
-        assert_ne!(c.story, other.story, "{}", c.id);
+        let story = |c: &campaigns::Campaign, l| c.story.as_ref().map(|t| t.show(l));
+        assert_ne!(story(c, Language::English), story(other, Language::German), "{}", c.id);
         assert_eq!(c.difficulties.len(), if c.id == "wl:frisians" { 3 } else { 0 });
         for (i, m) in c.missions.iter().enumerate() {
             let row = c.kind == Kind::Main && i > 0;
