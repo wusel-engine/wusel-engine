@@ -79,7 +79,7 @@ impl Default for Production {
     fn default() -> Self {
         let none = |goods: &[Good]| Shares::new(goods.iter().map(|&g| (g, 0)));
         Production {
-            weapon_shares: Shares::new([(Good::Bow, 70), (Good::Spear, 30), (Good::Sword, 100)]),
+            weapon_shares: Shares::new([(Good::Bow, 75), (Good::Spear, 50), (Good::Sword, 100)]),
             tool_shares: none(&Good::TOOLS),
             weapon_orders: none(&Good::WEAPONS),
             tool_orders: none(&Good::TOOLS),
@@ -301,6 +301,60 @@ impl Professions {
 /// Buildings that take any good and are served without a share.
 pub const STORES: [BuildingKind; 3] = [BuildingKind::Stock, BuildingKind::Harbor, BuildingKind::MarketPlace];
 
+/// Building sites have a share of planks and stones like a kind of building.
+/// They stand in the list under a kind that never needs either once it is
+/// finished, so that saved games of all versions know it.
+pub const SITES: BuildingKind = BuildingKind::LookoutTower;
+
+/// Who gets how much of a good in the beginning, in percent of a full bar, from
+/// the top of the original's page to its bottom. `None`: everybody the same.
+///
+/// The table for the four peoples is from a contribution to JSettlers by
+/// christti98 (pull request 87), the halls for machines and the gunpowder maker
+/// from the original's page itself.
+fn usual_share(people: People, good: Good, kind: BuildingKind) -> Option<u32> {
+    use BuildingKind as K;
+    Some(match (good, kind) {
+        (Good::Coal, K::IronMelt | K::GoldMelt) => 100,
+        (Good::Coal, K::Weaponsmith) => 75,
+        (Good::Coal, K::Toolsmith) => 38,
+        (Good::Coal, K::Distillery) => 50,
+        (Good::Coal, K::PowderMaker | K::MachineHall) => 25,
+        (Good::Iron, K::Weaponsmith | K::Toolsmith) => 100,
+        (Good::Iron, K::Dockyard | K::MachineHall) => 50,
+        (Good::Plank, SITES) => 100,
+        (Good::Plank, K::Dockyard | K::MachineHall) => 50,
+        (Good::Plank, K::CharcoalBurner) => 25,
+        (Good::Stone, SITES) => 100,
+        (Good::Stone, K::MachineHall) => 50,
+        (Good::Trunk, K::Sawmill) => 100,
+        (Good::Trunk, K::MachineHall) => 25,
+        (Good::Crop | Good::Water, K::DonkeyFarm | K::Brewery | K::MeadBrewery) => 50,
+        (Good::Honey, K::MeadBrewery | K::SulfurMine) => 50,
+        // bread is for coal, meat for iron, fish for what glitters
+        (Good::Bread, K::CoalMine) => 100,
+        (Good::Meat, K::IronMine) => 100,
+        (Good::Fish, K::GoldMine) => 100,
+        (Good::Fish, K::GemsMine) => if people == People::Egyptian { 100 } else { 50 },
+        (Good::Bread | Good::Meat | Good::Fish, _) => 0,
+        _ => return None,
+    })
+}
+
+/// The order of the original's page for the distribution of goods.
+const ON_PAGE: [BuildingKind; 20] = {
+    use BuildingKind::*;
+    [
+        SITES, IronMelt, GoldMelt, Weaponsmith, Toolsmith, Mill, Baker, PigFarm, DonkeyFarm, Brewery, MeadBrewery,
+        Dockyard, CharcoalBurner, CoalMine, IronMine, GoldMine, SulfurMine, GemsMine, Distillery, PowderMaker,
+    ]
+};
+
+/// Whether a good is asked for at building sites.
+fn is_for_sites(good: Good) -> bool {
+    matches!(good, Good::Plank | Good::Stone)
+}
+
 /// Everything that can be set for a partition.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -320,13 +374,24 @@ impl Settings {
         let in_stock = |g: Good| g == Good::Gold || (g == Good::Gems && people == People::Egyptian);
         Settings {
             priorities: Good::DEFAULT_PRIORITIES.to_vec(),
-            distribution: distributed
-                .map(|g| (g, Shares::new(data::users_of(people, g).map(|k| (k, 100)))))
-                .collect(),
+            distribution: distributed.filter_map(|g| Some((g, Self::usual_shares(people, g)?))).collect(),
             production: Production::default(),
             stock: Good::droppable().iter().map(|&g| in_stock(g)).collect(),
             professions: Professions::default(),
         }
+    }
+
+    /// `None` if there is only one kind of building for the good.
+    fn usual_shares(people: People, good: Good) -> Option<Shares<BuildingKind>> {
+        let sites = is_for_sites(good).then_some(SITES);
+        let users = sites.into_iter().chain(data::users_of(people, good));
+        let mut shares: Vec<_> = users.map(|k| (k, usual_share(people, good, k).unwrap_or(100))).collect();
+        shares.sort_by_key(|s| ON_PAGE.iter().position(|&k| k == s.0).unwrap_or(ON_PAGE.len()));
+        // somebody with a full bar is at the top
+        if let Some(full) = shares.iter().position(|s| s.1 == 100) {
+            shares[..=full].rotate_right(1);
+        }
+        (shares.len() > 1).then_some(Shares(shares))
     }
 
     /// The shares of a good; `None` when it goes to whoever asks first.
@@ -414,6 +479,24 @@ mod tests {
         assert_eq!(p.too_many(MovableKind::Digger), 0);
         p.changed(MovableKind::Bearer, MovableKind::Digger);
         assert_eq!(p.too_many(MovableKind::Digger), 1);
+    }
+
+    /// As the original's page shows it, from top to bottom.
+    #[test]
+    fn shares_at_the_start() {
+        use BuildingKind::*;
+        use People::*;
+        let list = |people, good| Settings::usual_shares(people, good).map_or(Vec::new(), |s| s.iter().collect::<Vec<_>>());
+        let coal = [(IronMelt, 100), (GoldMelt, 100), (Weaponsmith, 75), (Toolsmith, 38)];
+        assert_eq!(list(Roman, Good::Coal)[..4], coal);
+        assert_eq!(list(Asian, Good::Coal)[..5], [&coal[..], &[(Distillery, 50)]].concat());
+        assert_eq!(list(Egyptian, Good::Crop), [(Mill, 100), (PigFarm, 100), (DonkeyFarm, 50), (Brewery, 50)]);
+        assert_eq!(list(Amazon, Good::Water), [(Baker, 100), (PigFarm, 100), (DonkeyFarm, 50), (MeadBrewery, 50)]);
+        assert_eq!(list(Roman, Good::Bread), [(CoalMine, 100), (IronMine, 0), (GoldMine, 0)]);
+        assert_eq!(list(Egyptian, Good::Meat), [(IronMine, 100), (CoalMine, 0), (GoldMine, 0), (GemsMine, 0)]);
+        assert_eq!(list(Egyptian, Good::Fish), [(GoldMine, 100), (CoalMine, 0), (IronMine, 0), (GemsMine, 100)]);
+        assert_eq!(list(Roman, Good::Plank)[..3], [(SITES, 100), (Dockyard, 50), (CharcoalBurner, 25)]);
+        assert!(list(Roman, Good::Sword).is_empty());
     }
 
     #[test]

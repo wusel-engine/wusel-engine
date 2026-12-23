@@ -49,6 +49,7 @@ pub mod trade;
 use crate::arena::{BuildingId, Key, MovableId};
 use crate::data::{self, BuildingData};
 use crate::economy::goods::NewRequest;
+use crate::economy::settings::SITES;
 use crate::geo::{Circle, Dir, Pos};
 use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
@@ -503,7 +504,8 @@ impl World<'_> {
     fn add_stack(&mut self, id: BuildingId, stack: NewStack) {
         let Some(b) = self.s.buildings.get(id) else { return };
         let NewStack { at, good, amount, stock } = stack;
-        let request = NewRequest { at, good, building: id, kind: b.kind, priority: b.priority, amount, stock };
+        let kind = if b.is_finished() { b.kind } else { SITES };
+        let request = NewRequest { at, good, building: id, kind, priority: b.priority, amount, stock };
         let key = self.request(request);
         if let Some(b) = self.s.buildings.get_mut(id) {
             b.stacks.push(key);

@@ -402,38 +402,37 @@ impl World<'_> {
         done
     }
 
-    /// The request for `good` that is served next.
+    /// The request for `good` that is served next. A stock gets what nobody
+    /// else needs, as in the original.
     pub(super) fn next_request(&mut self, home: PartitionId, good: Good) -> Option<Key> {
         for priority in [Priority::High, Priority::Low] {
-            let partition = self.s.economy.partitions.get(home)?;
-            let shares = partition.settings.distribution(good);
-            let first = match shares {
-                Some(shares) => {
-                    let queues = &partition.requests[good.index()];
-                    // a building nobody has leaves its share to the next one in
-                    // the list; the two JSettlers does not know take part only
-                    // when they want something
-                    let takes_part = |kind| {
-                        !matches!(kind, BuildingKind::MachineHall | BuildingKind::PowderMaker) || queues.are_waited_for(kind)
-                    };
-                    let kind = shares.draw_of(&mut self.s.rng, takes_part)?;
-                    queues.groups.iter().position(|&g| g == kind)?
-                }
-                None => 0,
-            };
-            let count = partition.requests[good.index()].count();
-            for i in 0..count {
-                let group = (first + i) % count;
-                if let Some(key) = self.next_in_queue(home, good, priority as usize * count + group, group) {
-                    return Some(key);
+            for for_stock in [false, true] {
+                let partition = self.s.economy.partitions.get(home)?;
+                let queues = &partition.requests[good.index()];
+                let first = match partition.settings.distribution(good) {
+                    Some(shares) if !for_stock => {
+                        // who has no building or needs nothing leaves its share to the others
+                        let drawn = shares.draw_of(&mut self.s.rng, |kind| queues.are_waited_for(kind));
+                        drawn.and_then(|kind| queues.groups.iter().position(|&g| g == kind)).unwrap_or(0)
+                    }
+                    _ => 0,
+                };
+                let count = queues.count();
+                for i in 0..count {
+                    let group = (first + i) % count;
+                    let list = priority as usize * count + group;
+                    if let Some(key) = self.next_in_queue(home, good, list, group, for_stock) {
+                        return Some(key);
+                    }
                 }
             }
         }
         None
     }
 
-    /// The first request in a queue that takes one more good.
-    fn next_in_queue(&mut self, home: PartitionId, good: Good, list: usize, group: usize) -> Option<Key> {
+    /// The first request in a queue that takes one more good, of a stock or of
+    /// all others.
+    fn next_in_queue(&mut self, home: PartitionId, good: Good, list: usize, group: usize, for_stock: bool) -> Option<Key> {
         let partition = self.s.economy.partitions.get(home)?;
         let queues = &partition.requests[good.index()];
         if let (Some(shares), Some(kind)) = (partition.settings.distribution(good), queues.groups.get(group))
@@ -449,7 +448,7 @@ impl World<'_> {
                 finished.push(key);
                 continue;
             };
-            if self.takes_more(r) {
+            if (r.kind == BuildingKind::Stock) == for_stock && self.takes_more(r) {
                 found = Some(key);
                 // who always wants more goes to the back, too
                 passed += r.missing.is_none() as usize;

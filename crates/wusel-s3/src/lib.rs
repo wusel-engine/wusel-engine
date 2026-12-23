@@ -266,6 +266,7 @@
 //! | spells | a quarter dearer than the last time; prices, areas and limits of their own ([`magic`]) | a tenth of the first price more |
 //! | promotions | cost no mana but need some that was ever made | paid |
 //! | offerings | every 35.7 s, and a barrel of liquor counts twice | 30 s |
+//! | goods | shares at the beginning, also for building sites; workshops before stores ([`economy::settings`]) | everybody the same |
 //!
 //! What is known to differ:
 //!

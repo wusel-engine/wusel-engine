@@ -425,6 +425,7 @@ impl Mind {
                 commands.extend(self.clear(s));
                 self.limit_builders(s, commands);
                 self.hurry(s, commands);
+                self.share_alike(s, commands);
                 self.order_tools(s, commands);
                 Phase::Pioneers
             }

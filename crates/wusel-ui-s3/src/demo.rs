@@ -98,7 +98,7 @@ impl Demo {
         let shares = vec![
             (Good::Coal, all(&[Ironmelt, Goldmelt, Toolsmith, Weaponsmith])),
             (Good::Iron, all(&[Toolsmith, Weaponsmith, Dockyard])),
-            (Good::Plank, all(&[Stock, Toolsmith, Dockyard, CharcoalBurner])),
+            (Good::Plank, all(&[LookoutTower, Dockyard, CharcoalBurner])),
             (Good::Crop, all(&[Mill, PigFarm, DonkeyFarm, Brewery])),
             (Good::Rice, all(&[Distillery, PigFarm, DonkeyFarm])),
             (Good::Honey, all(&[MeadBrewery, Hospital])),

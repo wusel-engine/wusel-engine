@@ -20,6 +20,8 @@ const PLENTY: u32 = 12;
 const FISHERS_AT_ONCE: u32 = 3;
 /// Where nobody has caught a fish for so long there are none.
 const IN_VAIN: u32 = 240_000;
+/// A full bar on the page of the shares.
+const FULL: u32 = 100;
 
 impl Mind {
     /// What to build so that the smiths have more to do, the most important first.
@@ -115,6 +117,18 @@ impl Mind {
         let can_go = c.finished[Stonecutter] >= 2 && c.offered(Good::Stone) >= PLENTY;
         let mut others = c.of(Stonecutter).filter(|b| b.is_occupied());
         others.next().filter(|_| self.fixes.quick_start && is_needed && can_go)
+    }
+
+    /// Everybody gets the same, as in JSettlers; the plan counts on all mines taking whatever food
+    /// there is. By the shares a match begins with iron mines only get meat, and coal mines no
+    /// fish. Those of building sites are fine: they come first.
+    pub(super) fn share_alike(&self, s: &Scene, commands: &mut Vec<Command>) {
+        let Some(partition) = s.v.reader().partition(s.census.base) else { return };
+        for &good in Good::droppable().iter().filter(|g| !matches!(g, Good::Plank | Good::Stone | Good::Trunk)) {
+            let shares = partition.settings.distribution(good).into_iter().flat_map(|shares| shares.iter());
+            let set = |(building, _)| Command::SetShare { at: s.census.center, good, building, share: FULL };
+            commands.extend(shares.filter(|s| s.1 != FULL).map(set));
+        }
     }
 
     /// Without a word a smith makes the tools most people wait for. But the mines come first, for

@@ -117,7 +117,7 @@ impl Good {
     /// Goods whose distribution between buildings the player can set.
     pub fn has_distribution(self) -> bool {
         use Good::*;
-        matches!(self, Bread | Coal | Crop | Fish | Iron | Meat | Water | Honey)
+        matches!(self, Bread | Coal | Crop | Fish | Iron | Meat | Water | Honey | Rice | Plank | Stone | Trunk)
     }
 
     /// The order in which goods are carried when nothing else is set.
