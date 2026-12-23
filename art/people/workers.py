@@ -76,10 +76,10 @@ def craft(s, b, x, ammo=None):
         bowl(s, p + V(0, 0, .2), np.eye(3), "bowl", k, 1.35)
         heap(s, p + V(0, 0, 1.6), np.eye(3), (k,), 1.0, 9)
     elif k == "ammo":
-        ammo(s, b)
+        ammo(s, b, x.get("t") or 0)
 
 
-IRONMEN = {**GOODS, **GEAR}
+IRONMEN = {**GOODS, **GEAR, **dict(flame=C(255, 138, 24, glow=.55, vary=0), flame2=C(255, 226, 96, glow=.7, vary=0), rope=C(226, 196, 130), feather=C(206, 44, 34))}
 
 
 @figure("s3-roman-vehiclemaker", "s3", MAN, {**ROME, **IRONMEN}, work(12))
@@ -305,53 +305,71 @@ def middle(b):
     return (b.hand("L")[0] + b.hand("R")[0]) / 2
 
 
-def bolts(s, b):
+def bolts(s, b, t=0):
+    """A thick bundle for the ballista: iron heads, red feathers."""
     p = middle(b)
-    R = axes(b.C @ V(.1, 1, .1))
+    R = axes(b.C @ V(.25, 1, .35))
     for i in range(6):
-        q = p + R @ V(0, (i % 3 - 1) * 1.5, 1.0 + 1.4 * (i // 3))
-        s.rod(q - R[:, 0] * 7, q + R[:, 0] * 7, .55, "handle", n=6)
-        s.rod(q + R[:, 0] * 7, q + R[:, 0] * 9.6, 1.0, "blade", .05, n=6)
-    for k in (-3, 3):
-        s.lathe(p + R @ V(k, 0, 1.7), R @ turn(0, 90), [(2.0, -.5), (2.5, -.4), (2.5, .4), (2.0, .5)], "strap", 10)
+        q = p + R @ V(0, (i % 3 - 1) * 1.9, 1.0 + 1.8 * (i // 3))
+        s.rod(q - R[:, 0] * 8.5, q + R[:, 0] * 8, .8, "handle", n=6)
+        s.rod(q + R[:, 0] * 7.6, q + R[:, 0] * 12, 1.5, "blade", .05, n=6)
+        s.rod(q - R[:, 0] * 9.5, q - R[:, 0] * 6, 1.25, "feather", 1.0, n=6)
+    for k in (-2.5, 3.5):
+        s.lathe(p + R @ V(k, 0, 1.9), R @ turn(0, 90), [(2.6, -.6), (3.2, -.5), (3.2, .5), (2.6, .6)], "strap", 10)
 
 
-def shots(s, b):
-    p = middle(b)
-    for i, q in enumerate(((0, 1.8, 1.2), (0, -1.8, 1.2), (1.6, 0, 1.0), (.4, 0, 3.8))):
-        s.blob(p + b.C @ V(*q), (2.05,) * 3, "shot", n=(9, 12), rough=.06, seed=i)
+def shots(s, b, t=0):
+    """Round stones for the catapult in a flat basket."""
+    p = middle(b) + b.C @ V(1.0, 0, 0)
+    bowl(s, p + V(0, 0, .2), np.eye(3), "bowl", "strap", 1.75)
+    for i, q in enumerate(((0, 2.6, 2.6), (0, -2.6, 2.6), (2.5, 0, 2.4), (-2.5, 0, 2.4), (.2, .2, 5.6))):
+        s.blob(p + b.C @ V(*q), (2.5,) * 3, "shot", n=(9, 12), rough=.05, seed=i)
 
 
-def firepot(s, b):
-    p = middle(b)
-    s.lathe(p, np.eye(3), [(.1, -2.0), (1.8, -1.8), (3.6, 1.0), (3.5, 2.8), (1.7, 4.4), (1.5, 5.4), (2.0, 5.8), (.3, 5.8)], "jug", 16)
-    s.lathe(p, np.eye(3), [(3.2, .8), (3.8, 1.0), (3.75, 2.2), (3.2, 2.4)], "violet", 16)
-    s.tube([p + V(0, 0, 5.6), p + V(.6, 0, 7.2), p + V(1.6, .3, 8.0)], [.6, .45, .3], "rope", 6, 2)
+def flame(s, p, size, t):
+    """It leans and flickers from frame to frame."""
+    w = math.sin(2 * math.pi * 3 * t)
+    s.blob(p + V(-.3 * w, .3 * w, 1.0) * size, (1.7 * size, 1.7 * size, 1.9 * size), "flame", n=(7, 9), rough=.12, seed=1)
+    s.blob(p + V(-.9 * w, .5 * w, 3.0 + .5 * w) * size, (1.0 * size, 1.0 * size, 1.9 * size), "flame", n=(6, 8), rough=.12, seed=2)
+    s.blob(p + V(.7, -.5, 1.2) * size, (1.1 * size,) * 3, "flame2", n=(6, 8))
 
 
-def keg(s, b):
-    p = middle(b)
-    R = axes(b.C @ V(0, 1, 0))
-    s.lathe(p + V(0, 0, 1.2), R @ turn(0, 90), [(.1, -4.4), (2.7, -4.4), (3.4, -1.6), (3.5, 0), (3.4, 1.6), (2.7, 4.4), (.1, 4.4)], "pack", 16)
-    for z in (-3.0, -1.0, 1.0, 3.0):
+def firepot(s, b, t=0):
+    """A clay pot that burns."""
+    p = middle(b) + b.C @ V(1.0, 0, -.6)
+    k = 1.3
+    s.lathe(p, np.eye(3), [(.1, -2.0 * k), (1.8 * k, -1.8 * k), (3.6 * k, 1.0 * k), (3.5 * k, 2.8 * k), (1.9 * k, 4.2 * k), (1.7 * k, 4.8 * k), (2.3 * k, 5.2 * k), (.3, 5.2 * k)], "jug", 16)
+    s.lathe(p, np.eye(3), [(3.2 * k, .8 * k), (3.8 * k, 1.0 * k), (3.75 * k, 2.2 * k), (3.2 * k, 2.4 * k)], "violet", 16)
+    flame(s, p + V(0, 0, 5.4 * k), 1.0, t)
+
+
+def keg(s, b, t=0):
+    """A keg of powder with its fuse alight."""
+    p = middle(b) + b.C @ V(.8, 0, .2)
+    R, K = axes(b.C @ V(0, 1, 0)), 1.22
+    s.lathe(p + V(0, 0, 1.2), R @ turn(0, 90), [(.1, -4.4 * K), (2.7 * K, -4.4 * K), (3.4 * K, -1.6 * K), (3.5 * K, 0), (3.4 * K, 1.6 * K), (2.7 * K, 4.4 * K), (.1, 4.4 * K)], "pack", 16)
+    for z in (-3.0, 3.0):
         k = 3.5 - .06 * z * z
-        s.lathe(p + V(0, 0, 1.2), R @ turn(0, 90), [(k - .4, z - .5), (k + .1, z - .45), (k + .1, z + .45), (k - .4, z + .5)], "head", 16, soft=False)
+        s.lathe(p + V(0, 0, 1.2), R @ turn(0, 90), [(k * K - .4, z * K - .7), (k * K + .15, z * K - .6), (k * K + .15, z * K + .6), (k * K - .4, z * K + .7)], "head", 16, soft=False)
+    q = p + V(0, 0, 1.2 + 3.4 * K)
+    s.tube([q, q + b.C @ V(.8, .3, 1.8), q + b.C @ V(2.2, .8, 2.6)], [.6, .55, .5], "rope", 6, 2)
+    flame(s, q + b.C @ V(2.4, .9, 2.4), .75, t)
 
 
 @figure("s3-roman-ammoman", "s3", MAN, {**ROME, **IRONMEN}, ammunition(12))
 def _(s, b, x):
-    """Leather apron and bracers; he makes bolts."""
+    """Leather apron and bracers; he rounds stones for the catapult."""
     roman(s, b, cuffs="leather")
     apron(s, b, "leather", top=.3, low=-3.8, wide=30, bib=24)
-    craft(s, b, x, bolts)
+    craft(s, b, x, shots)
 
 
 @figure("s3-egyptian-ammoman", "s3", MAN, {**EGYPT, **IRONMEN, **dict(cloth=C(248, 244, 238, vary=.08, grain=(.35, .35, .35)))}, ammunition(12))
 def _(s, b, x):
-    """Leather apron and bracers; he rounds stones."""
+    """Leather apron and bracers; he makes bolts for the ballista."""
     egyptian(s, b, cuffs="leather")
     apron(s, b, "leather", top=.3, low=-4.0, wide=30, bib=24)
-    craft(s, b, x, shots)
+    craft(s, b, x, bolts)
 
 
 @figure("s3-amazon-ammoman", "s3", WOMAN, {**AMAZON, **IRONMEN, **dict(hair=C(196, 74, 20), violet=C(104, 52, 132), rope=C(226, 196, 130), cap=C(214, 150, 60))}, ammunition(12))
