@@ -183,6 +183,49 @@ const MACHINES: List = &[
     ("range.min", 0), ("attack.time", 5000),
 ];
 
+/// The tribes of The Settlers IV, which monoSettlers does not have: these numbers are ours, as far
+/// from theirs in our usual rules as those of the others are.
+#[rustfmt::skip]
+const GUESTS_ECONOMY: List = &[
+    ("agavedistillery.time", 10_000), ("agavedistillery.pause", 100),
+    ("oilpress.time", 10_000), ("oilpress.pause", 100),
+    ("agavefarm.time", 4000), ("agavefarm.time.plant", 4000), ("agavefarm.pause", 4000),
+    ("sunflowerfarm.time", 4000), ("sunflowerfarm.time.plant", 4000), ("sunflowerfarm.pause", 4000),
+    ("growth.agaves", 330_000), ("growth.sunflowers", 300_000),
+    ("battleaxe.share", 45), ("blowgun.share", 45), ("backpackcatapult.share", 45), ("medicbag.share", 45),
+    ("battleaxe.stored", 1), ("blowgun.stored", 1), ("backpackcatapult.stored", 1), ("medicbag.stored", 1),
+];
+
+/// Their fighters, about as good as pikemen in a mixed army (`examples/duel.rs --mono 1`), and
+/// their machines. Thor's hammer hits rarely, but hard, and lives on mana.
+#[rustfmt::skip]
+const GUESTS_MILITARY: List = &[
+    ("axewarriorl1.health", 175), ("axewarriorl2.health", 228), ("axewarriorl3.health", 290),
+    ("axewarriorl1.damage", 37), ("axewarriorl2.damage", 49), ("axewarriorl3.damage", 61),
+    ("blowgunnerl1.health", 122), ("blowgunnerl2.health", 155), ("blowgunnerl3.health", 195),
+    ("blowgunnerl1.armour", 25), ("blowgunnerl2.armour", 25), ("blowgunnerl3.armour", 25),
+    ("blowgunnerl1.damage", 6), ("blowgunnerl2.damage", 8), ("blowgunnerl3.damage", 10),
+    ("backpackcatapultistl1.health", 110), ("backpackcatapultistl2.health", 143), ("backpackcatapultistl3.health", 187),
+    ("backpackcatapultistl1.damage", 12), ("backpackcatapultistl2.damage", 16), ("backpackcatapultistl3.damage", 20),
+    ("medicl1.health", 145), ("medicl2.health", 188), ("medicl3.health", 246),
+    ("medicl1.armour", 50), ("medicl2.armour", 50), ("medicl3.armour", 50),
+    ("medicl1.damage", 6), ("medicl2.damage", 8), ("medicl3.damage", 10),
+    ("thorshammer.cost.boards", 8), ("thorshammer.cost.iron", 6), ("thorshammer.cost.gold", 2), ("thorshammer.time", 54_000),
+    ("powderthrower.cost.boards", 8), ("powderthrower.cost.iron", 6), ("powderthrower.time", 51_000),
+    ("arrowthrower.cost.boards", 8), ("arrowthrower.cost.iron", 6), ("arrowthrower.time", 51_000),
+    ("stonethrower.cost.boards", 7), ("stonethrower.cost.iron", 3), ("stonethrower.cost.stone", 4), ("stonethrower.time", 45_000),
+    ("powderthrower.ammo.cost.gunpowder", 6), ("powderthrower.ammo.time", 27_000), ("powderthrower.ammo.output", 6),
+    ("powderthrower.load", 6),
+    ("arrowthrower.ammo.cost.wood", 3), ("arrowthrower.ammo.cost.coal", 3), ("arrowthrower.ammo.cost.sulfur", 3),
+    ("arrowthrower.ammo.time", 27_000), ("arrowthrower.ammo.output", 6), ("arrowthrower.load", 6),
+    ("stonethrower.ammo.cost.stone", 6), ("stonethrower.ammo.time", 18_000), ("stonethrower.ammo.output", 6),
+    ("stonethrower.load", 6),
+    ("thorshammer.range", 40), ("powderthrower.range", 44), ("arrowthrower.range", 45), ("stonethrower.range", 42),
+    ("thorshammer.hit.chance", 60), ("powderthrower.hit.chance", 75), ("arrowthrower.hit.chance", 75),
+    ("stonethrower.hit.chance", 50),
+    ("powderthrower.shot.step", 24), ("arrowthrower.shot.step", 18), ("stonethrower.shot.step", 36),
+];
+
 /// The step of everybody who works on the own land, of donkeys and geologists.
 const STEP: i32 = 400;
 
@@ -201,13 +244,16 @@ fn economy() -> Changes {
     let walks = |k: &MovableKind| k.needs_own_ground() || matches!(k, MovableKind::Donkey | MovableKind::Geologist);
     let kinds = MovableKind::ALL.iter().filter(|k| **k != MovableKind::WhiteflaggedDonkey && walks(k));
     let steps = kinds.map(|&k| (format!("{}.step", crate::numbers::word(k.name())), STEP));
-    Changes(ECONOMY.iter().map(|&(name, value)| (name.to_owned(), value)).chain(steps).collect())
+    let list = ECONOMY.iter().chain(GUESTS_ECONOMY);
+    Changes(list.map(|&(name, value)| (name.to_owned(), value)).chain(steps).collect())
 }
 
 fn military() -> Changes {
-    let machines = ["catapult", "ballista", "cannon", "gong"];
+    let machines =
+        ["catapult", "ballista", "cannon", "gong", "thorshammer", "powderthrower", "arrowthrower", "stonethrower"];
     let of_machines = machines.into_iter().flat_map(|m| MACHINES.iter().map(move |&(field, value)| (format!("{m}.{field}"), value)));
-    Changes(MILITARY.iter().map(|&(name, value)| (name.to_owned(), value)).chain(of_machines).collect())
+    let list = MILITARY.iter().chain(GUESTS_MILITARY);
+    Changes(list.map(|&(name, value)| (name.to_owned(), value)).chain(of_machines).collect())
 }
 
 /// What the options change: the base of a match. Nothing if both are off.
