@@ -86,8 +86,11 @@ const CASTLES: [Building; 5] =
 const MINES: [Building; 4] =
     [Building::GoldMine, Building::IronMine, Building::CoalMine, Building::GraniteMine];
 
+const MILITARY: [Building; 4] =
+    [Building::Barracks, Building::Guardhouse, Building::Watchtower, Building::Fortress];
+
 /// Pages of the build tab: picture, tip, buildings.
-fn pages(cx: &Ctx, site: Size) -> Vec<(usize, usize, Vec<Building>)> {
+fn pages(cx: &Ctx, site: Size, no_military: bool) -> Vec<(usize, usize, Vec<Building>)> {
     let huts = (io::TAB_HUTS, 239, HUTS.to_vec());
     let houses = (io::TAB_HOUSES, 240, HOUSES.to_vec());
     let castles = |harbor| {
@@ -102,10 +105,15 @@ fn pages(cx: &Ctx, site: Size) -> Vec<(usize, usize, Vec<Building>)> {
         Size::Harbor => vec![huts, houses, castles(true)],
     };
     for p in &mut pages {
-        p.2.retain(|b| cx.game.may_build(*b));
+        p.2.retain(|b| cx.game.may_build(*b) && !(no_military && MILITARY.contains(b)));
     }
     pages.retain(|p| !p.2.is_empty());
     pages
+}
+
+/// The original's names of tabs begin with an arrow, which says little beside the pointer.
+fn tab_tip(cx: &Ctx, tip: &str) -> String {
+    if cx.opt.names_at_pointer { tip.trim_start_matches("-> ") } else { tip }.to_string()
 }
 
 /// A row of tabs with a bar below. `tabs`: number, picture, tip.
@@ -141,7 +149,7 @@ pub fn first_state(cx: &Ctx, at: Point, s: &mut State) {
     if let Some(site) = n.site
         && cx.opt.largest_first
     {
-        s.sub = pages(cx, site).len().saturating_sub(1);
+        s.sub = pages(cx, site, n.no_military).len().saturating_sub(1);
     }
     s.count = 1;
 }
@@ -166,11 +174,11 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
             Tab::SeaAttack => (io::SEA_ATTACK, cx.own(Word::SeaAttack)),
             Tab::View => (io::OBSERVE, cx.t(252)),
         };
-        (i, Pic::io(pic), tip.trim_start_matches("-> ").to_string())
+        (i, Pic::io(pic), tab_tip(cx, tip))
     });
     tab_row(&mut l, 11, 21, 180, 36, shown, tab, Act::Tab);
     match tabs[tab] {
-        Tab::Build => build(&mut l, cx, at, n.site.unwrap_or(Size::Hut), state),
+        Tab::Build => build(&mut l, cx, at, &n, state),
         Tab::Flag => flag(&mut l, cx, at, &n),
         Tab::SetFlag => {
             let (pic, tip) = if n.water { (94, 245) } else { (io::TAB_FLAG, 243) };
@@ -217,14 +225,14 @@ fn wide(l: &mut Layout, cx: &Ctx, pic: usize, tip: usize, act: Act) {
     l.group(11, 65, 180, 36).add(icon(rect(0, 0, 180, 36), Grey, pic, cx.t(tip), act));
 }
 
-fn build(l: &mut Layout, cx: &Ctx, at: Point, site: Size, state: &State) {
-    let pages = pages(cx, site);
+fn build(l: &mut Layout, cx: &Ctx, at: Point, n: &Node, state: &State) {
+    let pages = pages(cx, n.site.unwrap_or(Size::Hut), n.no_military);
     let Some(page) = pages.get(state.sub.min(pages.len().saturating_sub(1))) else {
         return;
     };
     let chosen = state.sub.min(pages.len() - 1);
     let shown = pages.iter().enumerate().map(|(i, p)| {
-        (i, Pic::io(p.0), cx.t(p.1).trim_start_matches("-> ").to_string())
+        (i, Pic::io(p.0), tab_tip(cx, cx.t(p.1)))
     });
     tab_row(l, 11, 65, 180, 36, shown, chosen, Act::Sub);
     let nation = cx.game.nation();

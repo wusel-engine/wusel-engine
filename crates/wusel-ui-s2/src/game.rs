@@ -243,6 +243,8 @@ pub struct Node {
     /// The largest building there is room for. [`Size::Harbor`]: a castle or
     /// harbour.
     pub site: Option<Size>,
+    /// Too close to a building that holds land for another military building.
+    pub no_military: bool,
     /// A flag can be set.
     pub free_for_flag: bool,
     pub flag: Option<Flag>,

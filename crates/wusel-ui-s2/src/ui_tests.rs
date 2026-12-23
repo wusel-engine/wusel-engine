@@ -797,3 +797,26 @@ fn long_texts_as_in_the_original() {
     // 45 lines, of which 32 are seen
     assert_eq!(ui.windows[0].state.scroll, 45 - 32);
 }
+
+#[test]
+fn military_buildings_keep_their_distance() {
+    let game = Demo::new();
+    for (at, some) in [(place::HOUSE, false), (place::CASTLE, true)] {
+        let mut ui = ui(Options::vanilla(), (800, 600, Seat::Desk));
+        ui.open(&game, Window::Node(at));
+        let mut offered = Vec::new();
+        for page in 0..2 {
+            click(&mut ui, &game, |i| i.act == Act::Sub(page));
+            for i in &ui.shown(&game)[0].placed.items {
+                let builds = |a: &Action| if let Action::Build(_, b) = a { Some(*b) } else { None };
+                if let Act::All(all) = &i.act {
+                    offered.extend(all.iter().filter_map(|a| if let Act::Game(a) = a { builds(a) } else { None }));
+                }
+            }
+        }
+        for b in [Building::Barracks, Building::Guardhouse, Building::Watchtower] {
+            assert_eq!(offered.contains(&b), some, "{b:?} at {at:?}");
+        }
+        assert!(offered.contains(&Building::LookoutTower) && offered.contains(&Building::Catapult));
+    }
+}

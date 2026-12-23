@@ -291,7 +291,7 @@ impl Game for Demo {
         let mut n = Node { free_for_flag: true, ..Node::default() };
         match at {
             place::HUT => n.site = Some(Size::Hut),
-            place::HOUSE => n.site = Some(Size::House),
+            place::HOUSE => (n.site, n.no_military) = (Some(Size::House), true),
             place::CASTLE => n.site = Some(Size::Castle),
             place::MINE_SITE => n.site = Some(Size::Mine),
             place::HARBOR_SITE => n.site = Some(Size::Harbor),

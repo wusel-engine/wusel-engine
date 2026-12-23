@@ -393,6 +393,7 @@ impl Game for Answers<'_> {
             });
         ui::Node {
             site: names::site(quality).filter(|_| flag.is_none()),
+            no_military: state.military_building_near(p, self.player),
             free_for_flag: quality != data::Quality::Nothing
                 && state.flag_at(p).is_none()
                 && !state.flag_next_to(p),

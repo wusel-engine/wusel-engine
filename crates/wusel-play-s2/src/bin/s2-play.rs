@@ -24,7 +24,7 @@
 //! - `--open WINDOW`: main, map, stock, node, house and so on; again for more
 //! - `--device mouse|pad|touch`: what the people play with
 //! - `--script "STEPS"`: what the first seat does, one step after the other:
-//!   `X,Y` a click, `r:X,Y` a right one, `d:X,Y` a double one, `m:X,Y` moves the
+//!   `X,Y` a click (`c` instead of numbers: where the pointer is), `r:X,Y` a right one, `d:X,Y` a double one, `m:X,Y` moves the
 //!   pointer, `down:X,Y` and `up:X,Y` drag, `k:KEY` presses a key (`k:q`,
 //!   `k:alt+q`, `k:F2`), `w:SECONDS` plays and draws, `t:TICKS` only plays,
 //!   `s:FILE` takes a picture
@@ -590,6 +590,7 @@ fn perform(gpu: &Gpu, play: &mut Play, size: (u32, u32), step: &str) -> Result<(
     const LEFT: MouseButton = MouseButton::Left;
     const RIGHT: MouseButton = MouseButton::Right;
     let (what, value) = step.split_once(':').unwrap_or(("", step));
+    let here = play.table.place(0).pointer;
     let presses: &[(MouseButton, bool)] = match what {
         "" => &[(LEFT, true), (LEFT, false)],
         "d" => &[(LEFT, true), (LEFT, false), (LEFT, true), (LEFT, false)],
@@ -627,7 +628,7 @@ fn perform(gpu: &Gpu, play: &mut Play, size: (u32, u32), step: &str) -> Result<(
         }
         _ => bail!("no such step"),
     };
-    let (x, y) = pair::<f32>(value, ',')?;
+    let (x, y) = if value == "c" { here } else { pair::<f32>(value, ',')? };
     let there = [EventKind::Cursor { x, y, dx: 1.0, dy: 1.0 }];
     for kind in there.into_iter().chain(presses.iter().map(|&(button, down)| EventKind::Button { button, down })) {
         play.table.input.devices.window(MOUSE, kind);
