@@ -17,52 +17,40 @@ STATE["frame"] = frame
 
 def egyptian():
     """A plastered box with a roof of poles; a leopard's skin below the reeds, long horns on the rim."""
-    plaster = material("plaster", [(92, 62, 36), (178, 134, 90), (208, 162, 114), (240, 204, 158)], (.42, .42, .42), detail=8, bump=1.0, contrast=(.27, .7))
+    mats, trim, teeth = egypt()
     straw = [material(f"reed{i}", c, (.6, .6, .1), bump=.4) for i, c in enumerate((
         [(150, 110, 0), (226, 180, 4), (255, 220, 40)], [(120, 76, 0), (200, 146, 0), (240, 196, 20)]))]
-    W, D, H, t = 47, 46, 50, 7
-    for x0, y0, x1, y1, z in ((0, 0, W, t, H), (0, 0, t, D, H), (W - t, 0, W, D, H), (0, D - t, W, D, H), (1, 1, W - 1, D - 1, H - 5)):
-        if frame and z < H:
-            continue
-        o = box(((x0 + x1) / 2, (y0 + y1) / 2, 0), (x1 - x0, y1 - y0, 8 if frame else z), plaster if z == H else M["dark"], wear=.2)
-        o.modifiers["b"].width, o.modifiers["b"].segments = 1.6, 3
-    for i in range(10):
-        if not few(.5):
-            continue
-        y = t + (D - 2 * t) * (i + .5) / 10
-        stick((t - 1, y, H - 3.6), (W - t + 1, y, H - 3.6), 1.4, M["red"], n=8)
-    skeleton(3, 3, W - 3, D - 3, (H - 6,), 4, M["beam"])
+    W, D, H, I = 48, 46, 43, 6
+    skeleton(3, 3, W - 3, D - 3, (H - 1,), 4, M["beam"], I)
     planks((10, -28, 0), M["plank"], 4)
-    # the door at the right
-    x0, x1, h = 18, 35, 35
-    boards(((x0, -.6, 0), (x1, -.6, 0), (x1, -.6, h), (x0, -.6, h)), 4, M["beam"], 1.2)
-    for x in (x0, x1):
-        beam((x, -1.4, 0), (x, -1.4, h + 1), 3.8, M["red"])
-    beam((x0 - 3, -1.8, h + 1), (x1 + 3, -1.8, h + 1), 4, M["red"])
-    beam((x0 + 1, -2.2, 5), (x1 - 1, -2.2, 25), 2.6, M["red"])
+    door = (1, 19, 35, 27)
+    pylon(W, D, H, I, mats, trim, teeth, (door,))
+    for x in (door[1] - 1, door[2] + 1):
+        beam((x, -1, 0), (x, 2.6, 28), 4, mats[1])
+    beam((door[1] - 4, 1.6, 28.5), (door[2] + 4, 1.6, 28.5), 4.4, mats[1])
     # the reeds at the left and the skin that hangs there
-    x, y0, y1, h = -22, 3, 42, 38
+    x, y0, y1, h = -20, 4, 41, 32
     for y in (y0, y1):
         beam((x, y, 0), (x, y, h), 3.6, M["red"])
-        beam((x - 1, y, h - 1), (2, y, h + 6), 3, M["red"])
+        beam((x - 1, y, h - 1), (6, y, h + 6), 3, M["red"])
     beam((x - 1, y0 - 3, h), (x - 1, y1 + 3, h), 3.2, M["red"])
-    reeds((1, y0 - 3, h + 9), (0, y1 - y0 + 6, 0), (-23, 0, -7.5), 13, straw, 1.05)
+    reeds((5, y0 - 2, h + 9), (0, y1 - y0 + 4, 0), (-27, 0, -8), 12, straw, 1.05)
     at = lambda a, b, c=0: Vector((x - 3.2 - c, (y0 + y1) / 2 - a, h - 1 + b))
-    skin(PAW, lambda a, b, c=0: at(a * 1.35, b * 1.0, c), leopard)
-    horns((-1, D / 2, H + 3), 1.7, M["bone"])
-    spear((40, -10, 0), (41, -2, 47), M["plank"], .9)
-    spear((46, -10, 0), (45, -2, 43), M["plank"], 1.0)
-    bow((3, -11, 0), (.75, -.66, 0), (0, .2, 1), 34, M["plank"], 1.7)
+    skin(PAW, lambda a, b, c=0: at(a * 1.35, b * .86, c), leopard)
+    horns((I - 4, D / 2, H + 9), 1.6, M["bone"])
+    spear((42, -8, 0), (41, 5, 48), M["plank"], .9)
+    spear((47, -8, 0), (45, 5, 44), M["plank"], 1.0)
+    bow((2, -9, 0), (.75, -.66, 0), (0, .24, 1), 34, M["plank"], 1.7)
 
 
 def asian():
     """A low house with shingles and blue posts; a tiger's skin on a frame of bamboo before it."""
-    blue = material("blue", [(26, 40, 92), (62, 92, 164), (112, 146, 214)], (.6, .6, .06), detail=5, bump=.6)
     batten = material("batten", [(56, 10, 10), (112, 30, 22), (164, 60, 40)], (.6, .6, .06), detail=5, bump=.6)
-    shingle = straw_colors("shingle", [(56, 26, 8), (106, 58, 20), (156, 94, 38), (206, 136, 62)], (.5, .5, .5), .8, 3)
+    blue = material("post", [(70, 30, 8), (136, 68, 22), (194, 110, 48)], (.6, .6, .06), detail=5, bump=.6)
+    shingle = straw_colors("shingle", [(26, 30, 22), (78, 86, 60), (128, 136, 98), (192, 196, 150)], (.5, .5, .5), .8, 3)
     bamboo = material("bamboo", [(150, 96, 10), (222, 164, 40), (250, 208, 90)], (.6, .6, .1), detail=4, bump=.4)
     wall = [material(f"wall{i}", c, (.6, .6, .6), detail=6, bump=.5) for i, c in enumerate((
-        [(120, 92, 76), (188, 152, 128), (232, 204, 180)], [(96, 74, 62), (160, 126, 106), (208, 176, 150)]))]
+        [(130, 112, 76), (204, 184, 136), (244, 230, 186)], [(104, 90, 62), (172, 152, 110), (222, 204, 160)]))]
     W, D, H, R = 38, 46, 40, 25
     for n, w in enumerate(shaft(0, 0, W, D, 0, H)):
         back(w)
@@ -92,10 +80,10 @@ def asian():
     a, b = Vector((W / 2, -f, top)), Vector((W / 2, D + f, top))
     for side in (-1, 1):
         v = Vector((side * W / 2 * k, 0, -R * k * .92))
-        tiled(a, b - a, v, 3 if side < 0 else 8, 8, 17, shingle, 1.6, (270, 120), .4, bend)
+        tiled(a, b - a, v, 3 if side < 0 else 8, 8, 14, shingle, 1.6, (270, 120), 1.0, bend)
         m = (b - a).cross(v).normalized()
         m = -m if m.z < 0 else m
-        for t in (.26, .52, .78, .97) if not frame else (.97,):
+        for t in (.98,):
             q = [a + (b - a) * s + v * t + m * (bend(min(max(s, 0), 1), t) + 3.0) for s in (-.05, .1, .3, .5, .7, .9, 1.05)]
             curve(q, 1.15, batten, 7, .06)
         for s in (0, 1):
