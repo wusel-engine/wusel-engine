@@ -27,7 +27,7 @@ resolution.
 | **The Settlers IV** | **Playable**: all tribes, campaigns, add-ons, free and network games | [GOG](https://www.gog.com/en/game/the_settlers_4_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iv-history-edition) |
 | **The Settlers II** | **Playable**: free games and all campaigns, war, seafaring, trade, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_2_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) |
 | **The Settlers III** | **Playable**, still young: free games and missions, all four tribes, magic, machines of war, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) |
-| **Widelands** | **Playable**, still young: free games with all five tribes, a computer player, the original interface; no ships yet | free: [widelands.org](https://www.widelands.org/) |
+| **Widelands** | **Playable**, still young: free games with all five tribes and every win condition, the tutorials and campaigns, ships and expeditions, computer players, sounds and music, the original interface | free: [widelands.org](https://www.widelands.org/) |
 | **The Settlers** (I) | **Playable**, still young: every world by its number, the 30 missions and the training games, computer players, the original interface | [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) |
 
 Ubisoft also sells all of them together as
@@ -85,8 +85,7 @@ These are plain links: nobody pays us for them.
 ### What comes next
 
 - Tribes of Settlers III on the same map as those of II and IV.
-- The tribes of Widelands on the same map as those of Settlers II, and Widelands' ships and
-  campaigns.
+- The tribes of Widelands on the same map as those of Settlers II.
 - Ranked games across the games, and under your own rules.
 - Tribes of the first Settlers on one map with those of Settlers II.
 
