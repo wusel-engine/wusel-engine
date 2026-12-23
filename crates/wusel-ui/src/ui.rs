@@ -289,7 +289,13 @@ const HELP: f64 = 0.7;
 const NOTES: usize = 4;
 
 impl Ui {
-    pub fn new(skin: Rc<dyn Skin>, mut fonts: Fonts, screen: Screen) -> Ui {
+    pub fn new(skin: Rc<dyn Skin>, fonts: Fonts, screen: Screen) -> Ui {
+        let pictures = skin.pictures();
+        Self::with_pictures(skin, pictures, fonts, screen)
+    }
+
+    /// `pictures`: those of the skin, made before, as in another thread.
+    pub fn with_pictures(skin: Rc<dyn Skin>, pictures: Vec<(String, Image)>, mut fonts: Fonts, screen: Screen) -> Ui {
         let th = skin.theme().clone();
         let m = Measures::new(&screen, &th, &mut fonts);
         let mut ui = Ui {
@@ -324,7 +330,7 @@ impl Ui {
             done_word: "OK".into(),
         };
         ui.seats[0].used = true;
-        ui.wear(skin);
+        ui.put_on(skin, pictures);
         ui
     }
 
@@ -332,12 +338,17 @@ impl Ui {
 
     /// Put on another skin, at any time.
     pub fn wear(&mut self, skin: Rc<dyn Skin>) {
+        let pictures = skin.pictures();
+        self.put_on(skin, pictures);
+    }
+
+    fn put_on(&mut self, skin: Rc<dyn Skin>, pictures: Vec<(String, Image)>) {
         for (name, bytes) in skin.fonts() {
             if !self.fonts.has(&name) {
                 self.fonts.add(&name, bytes);
             }
         }
-        for (name, image) in skin.pictures() {
+        for (name, image) in pictures {
             let pic = id(&name);
             self.art.known.insert(pic, (image.w as f32, image.h as f32, f64::NEG_INFINITY));
             self.art.fresh.push((pic, image));
@@ -1831,7 +1842,7 @@ impl Ui {
                 self.lifted(seat);
             }
             self.seats[seat].finger = finger;
-            let held = finger && p.touch.is_held(self.now);
+            let held = finger && p.touch.is_held();
             if held != self.seats[seat].held {
                 self.seats[seat].held = held;
                 self.fresh = true;

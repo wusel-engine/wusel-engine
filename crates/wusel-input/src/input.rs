@@ -193,6 +193,7 @@ impl Input {
             let view = views.get(seat).unwrap_or(&none);
             p.pointer.set_area(view.rect);
             p.touch.set_height(view.rect.h);
+            p.touch.pass(dt.into());
             p.mapper.set_contexts(&view.contexts, &mut acts);
             let mut gestures = Vec::new();
             p.touch.set_contexts(&view.contexts, &mut gestures);
@@ -344,7 +345,7 @@ impl Input {
             }
             EventKind::Touch { finger, phase, x, y } => {
                 let mut gestures = Vec::new();
-                p.touch.event(*finger, *phase, *x, *y, now, &mut gestures);
+                p.touch.event(*finger, *phase, *x, *y, &mut gestures);
                 for g in gestures {
                     match g {
                         Gesture::Point(x, y) => {

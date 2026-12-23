@@ -633,6 +633,13 @@ fn touch_plays_and_paints() {
     d.wait(0.6);
     d.finger(1, Up, 100.0, 100.0);
     assert_eq!(begun(&d.frame()), [A::Order]);
+    // a picture that takes long makes no other click of a tap
+    d.finger(1, Down, 100.0, 100.0);
+    d.frame();
+    d.now += 2.0;
+    d.finger(1, Up, 100.0, 100.0);
+    assert_eq!(begun(&d.frame()), [A::Select]);
+
     // two fingers apart: zoom and move
     d.finger(1, Down, 100.0, 100.0);
     d.finger(2, Down, 200.0, 100.0);

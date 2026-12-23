@@ -11,6 +11,7 @@ pub mod controls;
 mod gather;
 mod generator;
 mod ground;
+pub(crate) mod leave;
 mod library;
 mod pictures;
 mod platform;
@@ -188,6 +189,17 @@ struct Look {
 }
 
 impl Look {
+    /// The pictures of the skin that is chosen now: drawn by the program, which takes a
+    /// while; in any thread.
+    fn pictures(unit: f32) -> Vec<(String, Image)> {
+        match options::value("menu") {
+            1 => Living::new().pictures(),
+            2 => Storybook::new(unit).pictures(),
+            3 => Toybox::new("Wusel Engine", unit).pictures(),
+            _ => Vec::new(),
+        }
+    }
+
     fn new(unit: f32) -> Self {
         let chosen = options::value("menu");
         let skin: Rc<dyn Skin> = match chosen {
@@ -209,8 +221,13 @@ impl Look {
     }
 }
 
+/// Fingers are what people here have.
+fn touch() -> bool {
+    cfg!(target_os = "android") || crate::touch::imitated()
+}
+
 fn screen((w, h): (u32, u32)) -> Screen {
-    Screen { touch: cfg!(target_os = "android"), ..Screen::new(w as f32, h as f32) }
+    Screen { touch: touch(), ..Screen::new(w as f32, h as f32) }
 }
 
 /// The match somebody has arranged, kept for the next time while the program
@@ -220,10 +237,29 @@ fn last_setup() -> &'static Mutex<Option<Setup>> {
     LAST.get_or_init(Default::default)
 }
 
+/// What the pages show, read from the disk, and the pictures of the skin: what takes
+/// longest before they can open.
+pub struct Prepared {
+    world: World,
+    look: (i32, f32),
+    pictures: Vec<(String, Image)>,
+}
+
 impl Home {
-    /// `window`: there is one, with devices and sound. Else it is a test or a
-    /// picture.
-    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), window: bool) -> Result<Self> {
+    /// In any thread.
+    pub fn prepare(size: (u32, u32)) -> Prepared {
+        let unit = screen(size).unit();
+        let begun = std::time::Instant::now();
+        let (world, pictures) = std::thread::scope(|s| {
+            let pictures = s.spawn(|| (Look::pictures(unit), begun.elapsed()));
+            (Self::world(), pictures.join())
+        });
+        let (pictures, drawn) = pictures.unwrap_or_default();
+        log::info!("the menu is prepared after {:?}, its pictures after {drawn:?}", begun.elapsed());
+        Prepared { world, look: (options::value("menu"), unit), pictures }
+    }
+
+    fn world() -> World {
         let language = gather::language();
         let mut world = World {
             version: online::VERSION.into(),
@@ -257,18 +293,33 @@ impl Home {
         }
         world.welcome = ["auto_updates", "show_changelog", "crash_reports"].map(String::from).into();
         world.last_map = world.setup.as_ref().and(settings::get().last_map.clone());
+        world
+    }
 
+    /// `window`: there is one, with devices and sound. Else it is a test or a
+    /// picture.
+    pub fn new(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), window: bool) -> Result<Self> {
+        Self::with(gpu, format, size, window, Self::prepare(size))
+    }
+
+    pub fn with(gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), window: bool, ready: Prepared) -> Result<Self> {
+        let world = ready.world;
         let keys = controls::Keys::new();
         let bindings = controls::of_pages(&keys.changes);
         let look = Look::new(screen(size).unit());
-        let mut ui = Ui::new(look.skin.clone(), fonts(), screen(size));
+        let pictures = match ready.look == (look.chosen, look.unit) {
+            true => ready.pictures,
+            // (the window has another size now)
+            false => look.skin.pictures(),
+        };
+        let mut ui = Ui::with_pictures(look.skin.clone(), pictures, fonts(), screen(size));
         ui.language = crate::tr::language();
         ui.done_word = tr!("page-ok");
         let mut home = Self {
             menu: Menu::new(world, say()),
             ui,
             look,
-            input: Input::new(Devices::simulated(), bindings, cfg!(target_os = "android")),
+            input: Input::new(Devices::simulated(), bindings, touch()),
             paint: Renderer::new(&gpu.device, format),
             pictures: Default::default(),
             fresh: Default::default(),

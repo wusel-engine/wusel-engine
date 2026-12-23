@@ -11,6 +11,7 @@ menu-replays = Replays
 menu-choose-map = Choose a map
 menu-choose-map-host = Choose a map to host
 menu-loading = Loading…
+leaving-match = Back to the menu…
 maps-mod = Mod { $title }: { $name }
 maps-random = Random map, { $players } players, { $size }x{ $size } ({ $key })
 maps-resume = Resume saved game: { $name }

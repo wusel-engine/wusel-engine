@@ -11,6 +11,7 @@ menu-replays = 回放
 menu-choose-map = 选择地图
 menu-choose-map-host = 选择要创建的地图
 menu-loading = 加载中…
+leaving-match = 正在返回菜单…
 maps-mod = 模组 { $title }：{ $name }
 maps-random = 随机地图，{ $players } 名玩家，{ $size }x{ $size }（{ $key }）
 maps-resume = 继续存档：{ $name }

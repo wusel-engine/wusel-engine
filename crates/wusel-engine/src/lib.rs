@@ -814,6 +814,12 @@ pub struct Running {
     pub menu: Option<menu::Menu>,
     /// The menu for all games, in place of the one of Settlers IV.
     pub home: Option<home::Home>,
+    /// A match was left, and the menu is not there yet.
+    pub(crate) leaving: Option<home::leave::Leaving>,
+    /// For the menu that opens next.
+    prepared: Option<home::Prepared>,
+    /// The mouse is a finger ([`touch::imitated`]), and it is down.
+    finger: bool,
     /// The campaign mission that runs, and whether it is written down as won.
     pub mission: Option<(home::Mission, bool)>,
     /// A map somebody works on, while a match tries it.
@@ -874,6 +880,8 @@ struct App {
     from_pad: bool,
     /// The event is being handled for one view of a split screen.
     in_view: bool,
+    /// What comes in are the mouse events that a finger was made into.
+    of_finger: bool,
     args: Args,
     session: Option<(session::Session, u32)>,
     run: Option<Running>,
@@ -1005,6 +1013,9 @@ impl App {
             table: None,
             menu,
             home: None,
+            leaving: None,
+            prepared: None,
+            finger: false,
             mission: None,
             bench: None,
             views: Vec::new(),
@@ -1489,7 +1500,13 @@ impl ApplicationHandler for App {
     /// (minimized or hidden window): other players would wait for us.
     fn about_to_wait(&mut self, el: &ActiveEventLoop) {
         let Some(r) = self.run.as_mut() else { return };
+        r.touch.pass();
         let now = std::time::Instant::now();
+        if r.leaving.is_some() {
+            home::leave::idle(r, el);
+            sync_ime(r);
+            return el.set_control_flow(winit::event_loop::ControlFlow::WaitUntil(now + std::time::Duration::from_millis(50)));
+        }
         // the platform's turn: launcher, online services, switching games
         match platform::get().frame(r, el) {
             Some(platform::Action::Start(session, ts)) => start_scene(r, &self.args, session, ts),
@@ -1563,6 +1580,13 @@ impl ApplicationHandler for App {
             }
             return;
         }
+        let event = match touch::imitated() && !self.in_view && !self.of_finger {
+            true => match touch::imitate(event, &mut r.mouse, &mut r.finger) {
+                Some(e) => e,
+                None => return,
+            },
+            false => event,
+        };
         if !self.from_pad {
             match &event {
                 WindowEvent::KeyboardInput { .. } => r.mode.key_input(),
@@ -1583,6 +1607,10 @@ impl ApplicationHandler for App {
         }
         if r.video.is_some() {
             video_event(r, el, event);
+            return;
+        }
+        if r.leaving.is_some() {
+            home::leave::event(r, el, event);
             return;
         }
         if r.table.is_some() {
@@ -1653,9 +1681,11 @@ impl ApplicationHandler for App {
             }) {
                 android::haptic_tick();
             }
+            self.of_finger = true;
             for ev in events {
                 self.window_event(el, id, ev);
             }
+            self.of_finger = false;
             return;
         }
         if let WindowEvent::Resized(s) = &event {
@@ -1724,7 +1754,7 @@ impl ApplicationHandler for App {
                 // the save page's name field has the keyboard
                 if let PhysicalKey::Code(code) = event.physical_key {
                     if let Some(ev) = sc.ui.edit_key(code) {
-                        ui_event(r, el, ev);
+                        ui_event(r, ev);
                         return;
                     }
                 }
@@ -1824,7 +1854,7 @@ impl ApplicationHandler for App {
                     // camera moved
                 } else if r.scene.as_mut().unwrap().ui.covers(cx, cy) {
                     let ev = r.scene.as_mut().unwrap().ui.click(cx, cy);
-                    if ui_event(r, el, ev) {
+                    if ui_event(r, ev) {
                         return;
                     }
                 } else {
@@ -1852,7 +1882,7 @@ impl ApplicationHandler for App {
                     }
                 } else {
                     let ev = r.scene.as_mut().unwrap().ui.mouse_up(cx, cy);
-                    ui_event(r, el, ev);
+                    ui_event(r, ev);
                 }
             }
             WindowEvent::ModifiersChanged(m) => {
@@ -1955,7 +1985,7 @@ impl ApplicationHandler for App {
                 if game_housekeeping(r, el) {
                     return;
                 }
-                beside_frame(r, el, interval.as_secs_f32());
+                beside_frame(r, interval.as_secs_f32());
                 if r.scene.is_none() {
                     return;
                 }
@@ -2116,8 +2146,8 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
         table::Out::Leave => {
             t.session.leave_ranked();
             let outcome = home::window::outcome(r);
-            r.table = None;
-            return show_menu(r, el, None, outcome);
+            let table = r.table.take();
+            return home::leave::begin(r, home::leave::Old { table, ..Default::default() }, None, outcome);
         }
         table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::Pause(_) | table::Out::Speed(_) | table::Out::Skip(_) => return,
     };
@@ -2131,17 +2161,17 @@ fn table_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
 }
 
 /// One frame of the table beside the scene, and what its people want.
-fn beside_frame(r: &mut Running, el: &ActiveEventLoop, dt: f32) {
+fn beside_frame(r: &mut Running, dt: f32) {
     let size = (r.config.width, r.config.height);
     let area = r.layout().table;
     let (Some(sc), Some(b), Some(area)) = (r.scene.as_mut(), r.beside.as_mut(), area) else { return };
     for wish in b.frame(sc, dt, size, area) {
-        beside_wish(r, el, wish);
+        beside_wish(r, wish);
     }
 }
 
 /// The scene runs the match, so it does what they ask for.
-fn beside_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
+fn beside_wish(r: &mut Running, wish: table::Out) {
     let (Some(sc), Some(b)) = (r.scene.as_mut(), r.beside.as_mut()) else { return };
     let alone = !sc.session.is_multiplayer();
     let text = match wish {
@@ -2186,7 +2216,7 @@ fn beside_wish(r: &mut Running, el: &ActiveEventLoop, wish: table::Out) {
             let _ = r.window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
             return;
         }
-        table::Out::Leave => return back_to_menu(r, el),
+        table::Out::Leave => return leave_match(r, None),
         table::Out::Settings | table::Out::Order(..) | table::Out::Say(_) | table::Out::PlayOn => return,
     };
     if let Some(b) = r.beside.as_mut() {
@@ -2854,6 +2884,7 @@ pub fn run_window(el: EventLoop<()>, args: Args) -> Result<()> {
     let mut app = App {
         from_pad: false,
         in_view: false,
+        of_finger: false,
         session,
         args,
         run: None,
@@ -2882,7 +2913,7 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
         if platform::get().escape(r, el) {
             return true;
         }
-        back_to_menu(r, el);
+        leave_match(r, None);
         return false;
     }
     true
@@ -3010,6 +3041,16 @@ pub fn back_to_menu(r: &mut Running, el: &ActiveEventLoop) {
 
 /// Leave the game; with a result the end-of-game screen comes first.
 pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<spmenu::GameResult>) {
+    leave_match(r, result);
+    home::leave::now(r, el);
+}
+
+/// The same for the player: the menu opens as soon as it is ready, and until then
+/// something says so.
+fn leave_match(r: &mut Running, result: Option<spmenu::GameResult>) {
+    if r.leaving.is_some() {
+        return;
+    }
     if r.scene.is_some() {
         platform::get().leave_game(r, result.is_some());
     }
@@ -3018,8 +3059,19 @@ pub fn back_to_menu_with(r: &mut Running, el: &ActiveEventLoop, result: Option<s
         sc.session.leave_ranked();
     }
     let outcome = result.as_ref().map(|res| home::window::outcome_s4(r, res));
-    (r.scene, r.beside) = (None, None);
-    show_menu(r, el, result, outcome);
+    let old = home::leave::Old { table: r.table.take(), scene: r.scene.take(), views: std::mem::take(&mut r.views), beside: r.beside.take() };
+    home::leave::begin(r, old, result, outcome);
+}
+
+/// The window has another size.
+fn resized(r: &mut Running, s: winit::dpi::PhysicalSize<u32>) {
+    r.config.width = s.width.max(1);
+    r.config.height = s.height.max(1);
+    r.touch.set_screen(s.height);
+    r.scale = upscale::factor(s.height);
+    if let Some(sf) = &r.surface {
+        sf.configure(&r.gpu.device, &r.config);
+    }
 }
 
 /// The other main menu, once the player has chosen it in the options and is
@@ -3177,7 +3229,7 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
         // a tutorial or campaign left by its script without a result
         let show = sc.flow.ended.is_some() || res.tutorial;
         platform::get().game_finished(sc.session.roster().is_some());
-        back_to_menu_with(r, el, show.then_some(res));
+        leave_match(r, show.then_some(res));
         return true;
     }
     false
@@ -3264,7 +3316,7 @@ fn load_into(r: &mut Running, path: &std::path::Path) {
 }
 
 /// React to an interface event; true if the game was left.
-fn ui_event(r: &mut Running, el: &ActiveEventLoop, ev: Option<ui::UiEvent>) -> bool {
+fn ui_event(r: &mut Running, ev: Option<ui::UiEvent>) -> bool {
     let Some(ev) = ev else { return false };
     if let Some(sc) = r.scene.as_mut() {
         sc.audio.gui_click();
@@ -3278,7 +3330,7 @@ fn ui_event(r: &mut Running, el: &ActiveEventLoop, ev: Option<ui::UiEvent>) -> b
         }
         ui::UiEvent::Clicked => {}
         ui::UiEvent::QuitToMenu => {
-            back_to_menu(r, el);
+            leave_match(r, None);
             return true;
         }
         ui::UiEvent::GoTo(p) => {

@@ -11,6 +11,7 @@ menu-replays = Записи
 menu-choose-map = Выбери карту
 menu-choose-map-host = Выбери карту для игры
 menu-loading = Загрузка…
+leaving-match = Возвращение в меню…
 maps-mod = Мод { $title }: { $name }
 maps-random = Случайная карта, игроков: { $players }, { $size }x{ $size } ({ $key })
 maps-resume = Продолжить сохранённую игру: { $name }

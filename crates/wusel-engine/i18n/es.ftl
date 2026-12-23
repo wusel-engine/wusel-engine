@@ -12,6 +12,7 @@ menu-replays = Repeticiones
 menu-choose-map = Elige un mapa
 menu-choose-map-host = Elige un mapa para crear la partida
 menu-loading = Cargando…
+leaving-match = Volviendo al menú…
 maps-mod = Mod { $title }: { $name }
 maps-random = Mapa aleatorio, { $players } jugadores, { $size }x{ $size } ({ $key })
 maps-resume = Reanudar partida guardada: { $name }

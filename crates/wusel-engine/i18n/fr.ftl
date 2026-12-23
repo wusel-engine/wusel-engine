@@ -12,6 +12,7 @@ menu-replays = Replays
 menu-choose-map = Choisir une carte
 menu-choose-map-host = Choisir une carte à héberger
 menu-loading = Chargement…
+leaving-match = Retour au menu…
 maps-mod = Mod { $title } : { $name }
 maps-random = Carte aléatoire, { $players } joueurs, { $size }x{ $size } ({ $key })
 maps-resume = Reprendre la partie sauvegardée : { $name }
