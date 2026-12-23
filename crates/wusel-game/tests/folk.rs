@@ -192,7 +192,7 @@ fn goods_are_their_own() {
     assert_eq!(c(folk::EGYPTIANS, 37), good::BEER, "wine");
     assert_eq!(c(folk::EGYPTIANS, 35), good::BEER, "tequila");
     assert_eq!(c(folk::EGYPTIANS, 39), 26, "a goose is a pig");
-    assert_eq!(c(folk::EGYPTIANS, 6), 46, "a blowgun is a sling");
+    assert_eq!(c(folk::EGYPTIANS, 6), good::SLING, "a blowgun is a sling");
     assert_eq!(c(folk::EGYPTIANS, good::STONE), good::STONE);
 }
 

@@ -223,7 +223,7 @@ pub fn plan(tribe: u8, btype: u16) -> (u8, u16) {
     let Some(f) = get(tribe) else { return (tribe, btype) };
     let base = i32::from(building::canonical(btype));
     let from = f.houses.iter().find(|h| h.id == base).and_then(|h| h.from);
-    from.map_or((f.kin, btype), |(t, b)| (t, b as u16))
+    from.map_or((f.kin, btype), |(t, b)| (t, if b == base { btype } else { b as u16 }))
 }
 
 /// The tribe of the game's files that has the pictures of a person: the kin,
@@ -467,10 +467,12 @@ fn build(r: &mut Rules, f: &Folk, h: &House) {
     let price = |b: &mut BuildingInfo| {
         [b.boards, b.stone, b.gold] = h.price;
     };
-    if let Some((from, plan)) = h.from {
-        let Some(mut b) = r.data.buildings[from as usize].get(&plan).cloned() else { return };
+    // ports and shipyards have one type for every direction to the sea
+    let all = |of: i32| (1..=86).filter(move |&id| i32::from(building::canonical(id)) == of).map(i32::from);
+    for (id, (from, plan)) in all(h.id).filter_map(|id| Some((id, h.from.map(|(t, b)| (t, if b == h.id { id } else { b }))?))) {
+        let Some(mut b) = r.data.buildings[from as usize].get(&plan).cloned() else { continue };
         let swaps: [&[(i32, i32)]; 2] = [&h.swaps, &f.swaps];
-        b.id = h.id;
+        b.id = id;
         swap_piles(&mut b, &swaps);
         if let Some(mut worker) = r.data.settlers[from as usize].get(&b.inhabitant).cloned() {
             let lists: BTreeSet<i32> = b.anim_lists.iter().chain(&worker.anim_lists).copied().collect();
@@ -490,11 +492,10 @@ fn build(r: &mut Rules, f: &Folk, h: &House) {
             b.inhabitant = worker.id;
             r.data.settlers[t].insert(worker.id, worker);
         }
-        r.data.buildings[t].insert(h.id, b);
+        r.data.buildings[t].insert(id, b);
     }
-    // ports and shipyards have one type for every direction to the sea
-    for (id, b) in &mut r.data.buildings[t] {
-        if i32::from(building::canonical(*id as u16)) == h.id {
+    for id in all(h.id) {
+        if let Some(b) = r.data.buildings[t].get_mut(&id) {
             price(b);
         }
     }
