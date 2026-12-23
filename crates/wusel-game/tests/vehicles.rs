@@ -544,6 +544,32 @@ fn a_swordsman_walks_straight_up_to_a_machine() {
     assert_eq!(way, [6, 5, 4, 3, 2]);
 }
 
+/// A machine that stands in the way does not hold anybody up.
+#[test]
+fn soldiers_walk_around_a_parked_machine() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let open = |g: &Game, c: Pos| {
+        let all = |r: i32| (-r..=r).flat_map(move |y| (-r..=r).map(move |x| c.offset(x, y)));
+        g.wheeler_fits(c, 0) && g.wheeler_passable(c) && all(8).all(|p| g.world.inside(p) && g.world.free(p))
+    };
+    let Some(c) = (Spiral::get().entries.iter())
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .find(|&c| c.dist(start) > 25 && open(&g, c))
+    else {
+        return;
+    };
+    g.add_vehicle(1, vt::WARMACHINE, c, 0).unwrap();
+    let id = g.spawn_settler(1, 29, c.offset(-6, -6)).unwrap();
+    g.make_unit(id);
+    let to = c.offset(6, 6);
+    cmd(&mut g, 1, Command::MoveUnits { player: 1, ids: vec![id], to, flags: 0 });
+    let t = run_until(&mut g, 400, |g| g.entities.get(id).unwrap().pos.dist(to) <= 1);
+    assert!(t.is_some(), "he is stuck at {:?}, the machine stands at {c:?}", g.entities.get(id).unwrap().pos);
+}
+
 #[test]
 fn war_machine_takes_ammo_from_nearby_pile() {
     let Some(mut g) = game("Map/Campaign/roman01.map") else {
