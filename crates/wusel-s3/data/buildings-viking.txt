@@ -13,23 +13,22 @@ work_radius 20
 view_distance 5
 pause 2700
 ground GRASS EARTH FLATTENED
-scale 72
+scale 64
 tiles -3,-1 -2,-1 -1,-1 0,-1 1,-1 -3,0 -2,0 -1,0 0,0 1,0 2,0 3,0 0,1 1,1
-tiles 2,1 3,1 4,1 0,2 1,2 2,2 3,2 4,2 5,2 1,3 2,3 4,3 5,3 2,4
-tiles 4,4 5,4 4,5 5,5 5,6 -4,-2~ -3,-2~ -2,-2~ -1,-2~ 0,-2~ 1,-2~ -4,-1~ 2,-1~ 3,-1~
-tiles -4,0~ 4,0~ -3,1~ -2,1~ -1,1~ 5,1~ -2,2~ -1,2~ 6,2~ -1,3~ 0,3~ 3,3~ 6,3~ 0,4~
-tiles 1,4~ 3,4~ 6,4~ 1,5~ 2,5~ 3,5~ 6,5~ 2,6~ 3,6~ 4,6~ 6,6~ 3,7~ 4,7~ 5,7~
-tiles 6,7~
+tiles 2,1 3,1 4,1 0,2 1,2 2,2 3,2 4,2 5,2 2,3 4,3 5,3 4,4 4,5
+tiles -4,-2~ -3,-2~ -2,-2~ -1,-2~ 0,-2~ 1,-2~ -4,-1~ 2,-1~ 3,-1~ -4,0~ 4,0~ -3,1~ -2,1~ -1,1~
+tiles 5,1~ -2,2~ -1,2~ 6,2~ 0,3~ 1,3~ 3,3~ 6,3~ 1,4~ 2,4~ 3,4~ 5,4~ 2,5~ 3,5~
+tiles 5,5~ 3,6~ 4,6~ 5,6~
 door -1,1
-flag 2,5
-build 2,6 PLANK 3
-build 3,7 STONE 1
+flag 2,4
+build 2,5 PLANK 3
+build 3,6 STONE 1
 gives 3,3 STONE
 bricklayer -2,1 NORTH_EAST
 bricklayer 6,3 NORTH_WEST
-bricklayer 1,4 NORTH_EAST
-bricklayer 6,5 NORTH_WEST
-build_marks -3,-1 0,-1 4,1 4,3 4,4 2,3 0,1
+bricklayer 1,3 NORTH_EAST
+bricklayer 5,4 NORTH_WEST
+build_marks -3,-1 0,-1 3,0 5,3 2,2 2,3 0,2
 
 building FORESTER
 worker FORESTER
@@ -444,22 +443,22 @@ worker FISHERMAN
 work_radius 30
 view_distance 5
 ground GRASS EARTH FLATTENED
-scale 67
-tiles -2,-4 -1,-4 -4,-3 -3,-3 -2,-3 -1,-3 0,-3 -4,-2 -3,-2 -2,-2 -1,-2 0,-2 1,-2 -4,-1
-tiles -3,-1 -2,-1 -1,-1 0,-1 1,-1 2,-1 -3,0 -2,0 -1,0 0,0 1,0 2,0 -3,1 -2,1
-tiles -1,1 0,1 1,1 2,1 -2,2 -1,2 0,2 1,2 2,2 -2,3 -1,3 1,3 2,3 -2,4
-tiles 1,4 2,4 -5,-4~ -4,-4~ -3,-4~ 0,-4~ -5,-3~ 1,-3~ -5,-2~ 2,-2~ -5,-1~ 3,-1~ -4,0~ 3,0~
-tiles -4,1~ 3,1~ -3,2~ 3,2~ -3,3~ 0,3~ 3,3~ -3,4~ -1,4~ 0,4~ 3,4~
+scale 66
+tiles -4,-3 -3,-3 -2,-3 -1,-3 0,-3 -4,-2 -3,-2 -2,-2 -1,-2 0,-2 1,-2 -4,-1 -3,-1 -2,-1
+tiles -1,-1 0,-1 1,-1 2,-1 -3,0 -2,0 -1,0 0,0 1,0 2,0 -3,1 -2,1 -1,1 0,1
+tiles 1,1 2,1 -2,2 -1,2 0,2 1,2 2,2 -2,3 -1,3 1,3 2,3 -3,-4~ -2,-4~ -1,-4~
+tiles -5,-3~ 1,-3~ -5,-2~ 2,-2~ -5,-1~ 3,-1~ -4,0~ 3,0~ -4,1~ 3,1~ -3,2~ 3,2~ -3,3~ 0,3~
+tiles 3,3~ -2,4~ -1,4~ 1,4~ 2,4~ 3,4~
 door 0,3
-flag 1,4
-build -1,4 PLANK 4
+flag 2,4
+build 1,4 PLANK 4
 build 3,3 STONE 1
-gives 0,4 FISH
+gives 2,4 FISH
 bricklayer -4,0 NORTH_EAST
 bricklayer 3,1 NORTH_WEST
 bricklayer 0,4 NORTH_EAST
-bricklayer 3,5 NORTH_WEST
-build_marks -4,-1 -3,-3 0,-3 2,0 2,4 0,2 -2,3
+bricklayer 3,4 NORTH_WEST
+build_marks -4,-1 -3,-3 0,-3 2,0 2,3 -1,3 -2,2
 
 building DONKEY_FARM
 worker DONKEY_FARMER
@@ -512,7 +511,7 @@ build_marks -3,-1 -3,-3 -2,-5 1,-2 3,1 1,2 -1,1
 
 building MEDIUM_LIVINGHOUSE
 view_distance 5
-residents 21
+residents 32
 ground GRASS EARTH FLATTENED
 scale 74
 tiles -2,-3 -1,-3 -2,-2 -1,-2 0,-2 -2,-1 -1,-1 0,-1 1,-1 -3,0 -2,0 -1,0 0,0 1,0
@@ -564,28 +563,28 @@ build_marks -4,-1 -4,-5 -2,-4 3,-1 5,3 3,6 -2,3
 building LOOKOUT_TOWER
 view_distance 50
 ground GRASS EARTH FLATTENED
-scale 69
-tiles -3,-5 -3,-4 -2,-4 -3,-3 -2,-3 -1,-3 -2,-2 -1,-2 0,-2 -2,-1 -1,-1 0,-1 1,-1 -2,0
-tiles -1,0 0,0 1,0 2,0 -1,1 0,1 1,1 2,1 0,2 1,2 1,3 2,3 -4,-6~ -3,-6~
-tiles -4,-5~ -2,-5~ -4,-4~ -1,-4~ -4,-3~ 0,-3~ -3,-2~ 1,-2~ -3,-1~ 2,-1~ -3,0~ 3,0~ -2,1~ 3,1~
-tiles -1,2~ 2,2~ 3,2~ 0,3~ 3,3~ 1,4~ 2,4~ 3,4~ 3,5~
+scale 66
+tiles -3,-4 -3,-3 -2,-3 -1,-3 -2,-2 -1,-2 0,-2 -2,-1 -1,-1 0,-1 1,-1 -2,0 -1,0 0,0
+tiles 1,0 2,0 -1,1 0,1 1,1 2,1 0,2 1,2 1,3 2,3 -4,-5~ -3,-5~ -4,-4~ -2,-4~
+tiles -4,-3~ 0,-3~ -3,-2~ 1,-2~ -3,-1~ 2,-1~ -3,0~ 3,0~ -2,1~ 3,1~ -1,2~ 2,2~ 3,2~ 0,3~
+tiles 3,3~ 3,4~
 door 2,2
 flag 2,4
-build 2,4 PLANK 4
-build 3,4 STONE 2
+build 3,4 PLANK 4
+build 3,3 STONE 2
 bricklayer -2,1 NORTH_EAST
 bricklayer 3,1 NORTH_WEST
 bricklayer 3,3 NORTH_WEST
 bricklayer 1,4 NORTH_EAST
-build_marks -2,-1 -2,-2 -2,-4 0,-2 2,1 2,3 0,2
+build_marks -2,-1 -2,-2 -2,-3 1,-1 2,1 1,2 0,2
 
 building TOWER
 view_distance 38
 ground GRASS EARTH FLATTENED
-scale 59
-tiles -2,-2 -1,-2 0,-2 -2,-1 -1,-1 0,-1 1,-1 2,-1 -2,0 -1,0 0,0 1,0 2,0 -1,1
-tiles 0,1 1,1 2,1 3,1 1,2 2,2 -2,-3~ -1,-3~ 0,-3~ 1,-2~ -3,-1~ 3,-1~ -3,0~ 3,0~
-tiles -2,1~ -1,2~ 0,2~ 3,2~ 1,3~ 2,3~ 2,4~ 3,4~
+scale 57
+tiles -1,-2 0,-2 -2,-1 -1,-1 0,-1 1,-1 2,-1 -2,0 -1,0 0,0 1,0 2,0 -1,1 0,1
+tiles 1,1 2,1 1,2 -2,-3~ -1,-3~ 0,-3~ -2,-2~ 1,-2~ 3,-1~ -2,1~ 3,1~ -1,2~ 0,2~ 2,2~
+tiles 3,2~ 1,3~ 2,3~ 2,4~ 3,4~
 door 0,2
 flag 2,4
 build 1,3 PLANK 3
@@ -594,7 +593,7 @@ bricklayer -1,2 NORTH_EAST
 bricklayer 4,2 NORTH_WEST
 bricklayer 1,3 NORTH_EAST
 bricklayer 3,3 NORTH_WEST
-build_marks -2,-1 -1,-2 1,-1 2,0 2,1 1,2 -1,1
+build_marks -2,-1 -1,-1 0,-2 2,-1 2,1 1,2 -1,1
 garrison INFANTRY 3,2 -16,23 left
 garrison BOWMAN -2,-3 -7,60 right
 garrison BOWMAN -2,-3 13,60 right
@@ -628,64 +627,63 @@ garrison BOWMAN -4,-6 2,74 right
 building CASTLE
 view_distance 40
 ground GRASS EARTH FLATTENED
-scale 56
-tiles -4,-9 -3,-9 -4,-8 -3,-8 -2,-8 -5,-7 -4,-7 -3,-7 -2,-7 -1,-7 0,-7 -5,-6 -4,-6 -3,-6
-tiles -2,-6 -1,-6 0,-6 -5,-5 -4,-5 -3,-5 -2,-5 -1,-5 0,-5 1,-5 -5,-4 -4,-4 -3,-4 -2,-4
-tiles -1,-4 0,-4 1,-4 2,-4 -5,-3 -4,-3 -3,-3 -2,-3 -1,-3 0,-3 1,-3 2,-3 3,-3 -5,-2
-tiles -4,-2 -3,-2 -2,-2 -1,-2 0,-2 1,-2 2,-2 3,-2 -5,-1 -4,-1 -3,-1 -2,-1 -1,-1 0,-1
-tiles 1,-1 2,-1 3,-1 4,-1 -5,0 -4,0 -3,0 -2,0 -1,0 0,0 1,0 2,0 3,0 4,0
-tiles 5,0 -5,1 -4,1 -3,1 -2,1 -1,1 0,1 1,1 2,1 3,1 4,1 5,1 6,1 -3,2
-tiles -2,2 -1,2 0,2 1,2 2,2 3,2 4,2 5,2 6,2 7,2 -2,3 -1,3 0,3 1,3
-tiles 2,3 3,3 4,3 5,3 6,3 -2,4 0,4 1,4 2,4 3,4 4,4 5,4 6,4 1,5
-tiles 2,5 3,5 4,5 5,5 1,6 2,6 3,6 4,6 5,6 3,7 4,7 5,7 -5,-10~ -4,-10~
-tiles -3,-10~ -5,-9~ -2,-9~ -5,-8~ -1,-8~ 1,-6~ 2,-5~ -6,-4~ 3,-4~ -6,-3~ -6,-2~ 4,-2~ -6,-1~ 5,-1~
-tiles -6,0~ 6,0~ -6,1~ 7,1~ -4,2~ -3,3~ 7,3~ -3,4~ -1,4~ -2,5~ -1,5~ 0,5~ 6,5~ 1,7~
-tiles 2,7~ 4,8~ 5,8~
-door -1,4
+scale 55
+tiles -4,-9 -3,-9 -4,-8 -3,-8 -2,-8 -4,-7 -3,-7 -2,-7 -1,-7 -4,-6 -3,-6 -2,-6 -1,-6 0,-6
+tiles -5,-5 -4,-5 -3,-5 -2,-5 -1,-5 0,-5 1,-5 -5,-4 -4,-4 -3,-4 -2,-4 -1,-4 0,-4 1,-4
+tiles 2,-4 -5,-3 -4,-3 -3,-3 -2,-3 -1,-3 0,-3 1,-3 2,-3 3,-3 -5,-2 -4,-2 -3,-2 -2,-2
+tiles -1,-2 0,-2 1,-2 2,-2 3,-2 -5,-1 -4,-1 -3,-1 -2,-1 -1,-1 0,-1 1,-1 2,-1 3,-1
+tiles 4,-1 -5,0 -4,0 -3,0 -2,0 -1,0 0,0 1,0 2,0 3,0 4,0 5,0 -5,1 -4,1
+tiles -3,1 -2,1 -1,1 0,1 1,1 2,1 3,1 4,1 5,1 6,1 -3,2 -2,2 -1,2 0,2
+tiles 1,2 2,2 3,2 4,2 5,2 6,2 -2,3 -1,3 0,3 1,3 2,3 3,3 4,3 5,3
+tiles 6,3 -2,4 -1,4 1,4 2,4 3,4 4,4 5,4 1,5 2,5 3,5 4,5 5,5 1,6
+tiles 2,6 3,6 4,6 4,7 -5,-9~ -2,-9~ -5,-8~ -1,-8~ -5,-7~ 0,-7~ -5,-6~ 1,-6~ 2,-5~ 3,-4~
+tiles -6,-3~ -6,-2~ 4,-2~ -6,-1~ 5,-1~ -6,0~ 6,0~ -6,1~ -4,2~ 7,2~ -3,3~ 7,3~ -3,4~ 0,4~
+tiles 6,4~ -2,5~ -1,5~ 0,5~ 6,5~ 5,6~ 3,7~ 5,7~ 4,8~ 5,8~
+door 0,4
 flag -1,5
-build 1,7 PLANK 11
-build 2,7 STONE 8
+build -2,5 PLANK 11
+build 3,7 STONE 8
 bricklayer -3,3 NORTH_WEST
-bricklayer 7,3 NORTH_EAST
+bricklayer 6,4 NORTH_EAST
 bricklayer 0,5 NORTH_WEST
-bricklayer 6,5 NORTH_EAST
-bricklayer 2,7 NORTH_WEST
+bricklayer 5,6 NORTH_EAST
+bricklayer 3,7 NORTH_WEST
 bricklayer 4,-2 NORTH_WEST
-bricklayer 1,-6 NORTH_WEST
-bricklayer 6,8 NORTH_WEST
-build_marks -5,-1 -5,-7 -1,-7 3,-2 6,3 4,7 -1,3
+bricklayer 7,2 NORTH_WEST
+bricklayer 5,8 NORTH_WEST
+build_marks -5,-1 -4,-6 -1,-7 4,-1 5,4 2,6 -1,3
 garrison INFANTRY -6,-3 -85,41 left
 garrison INFANTRY 0,2 -25,-1 left
 garrison INFANTRY 2,3 -5,-2 right
 garrison INFANTRY 3,-1 44,23 right
 garrison INFANTRY 0,2 -23,81 left
 garrison INFANTRY 1,3 -12,13 left
-garrison BOWMAN -6,-4 -74,54 right
-garrison BOWMAN -6,-4 -54,54 right
-garrison BOWMAN -5,-10 -9,92 right
-garrison BOWMAN -5,-10 11,92 right
+garrison BOWMAN -6,-3 -74,54 right
+garrison BOWMAN -5,-5 -54,54 right
+garrison BOWMAN -5,-9 -9,92 right
+garrison BOWMAN -5,-9 11,92 right
 
 building HOSPITAL
 worker HEALER
 work_radius 20
 view_distance 5
 ground GRASS EARTH FLATTENED
-scale 64
-tiles -3,-6 -3,-5 -4,-4 -3,-4 -2,-4 -4,-3 -3,-3 -2,-3 -4,-2 -3,-2 -2,-2 -1,-2 0,-2 -4,-1
-tiles -3,-1 -2,-1 -1,-1 0,-1 1,-1 2,-1 -3,0 -2,0 -1,0 0,0 1,0 2,0 3,0 -2,1
-tiles -1,1 0,1 1,1 2,1 3,1 4,1 -1,2 0,2 2,2 3,2 4,2 3,3 4,3 5,3
-tiles 4,4 -4,-7~ -3,-7~ -4,-6~ -4,-5~ -2,-5~ -1,-4~ -5,-3~ -1,-3~ -5,-2~ 1,-2~ 2,-2~ -5,-1~ 3,-1~
-tiles -4,0~ 4,0~ -3,1~ 5,1~ -2,2~ 1,2~ 5,2~ 0,3~ 1,3~ 2,3~ 6,3~ 3,4~ 5,4~ 4,5~
+scale 63
+tiles -3,-6 -3,-5 -3,-4 -2,-4 -4,-3 -3,-3 -2,-3 -4,-2 -3,-2 -2,-2 -1,-2 0,-2 -4,-1 -3,-1
+tiles -2,-1 -1,-1 0,-1 1,-1 2,-1 -3,0 -2,0 -1,0 0,0 1,0 2,0 3,0 -2,1 -1,1
+tiles 0,1 1,1 2,1 3,1 4,1 -1,2 0,2 2,2 3,2 4,2 3,3 4,3 -4,-7~ -3,-7~
+tiles -4,-6~ -2,-6~ -4,-5~ -2,-5~ -4,-4~ -1,-4~ -1,-3~ -5,-2~ 1,-2~ 2,-2~ -5,-1~ 3,-1~ -4,0~ 4,0~
+tiles -3,1~ 5,1~ -2,2~ 1,2~ 5,2~ 0,3~ 1,3~ 2,3~ 5,3~ 3,4~ 4,4~ 5,4~ 3,5~ 4,5~
 door 1,2
 flag 1,3
 build 0,3 PLANK 5
-build 4,5 STONE 2
+build 4,4 STONE 2
 bricklayer -4,0 NORTH_EAST
 bricklayer -2,2 NORTH_EAST
 bricklayer 2,3 NORTH_EAST
-bricklayer 3,4 NORTH_WEST
-build_marks -4,-1 -4,-4 -3,-6 1,-1 4,2 3,3 0,1
-heal 3,4
+bricklayer 4,4 NORTH_WEST
+build_marks -4,-1 -3,-3 -3,-6 0,-2 4,1 2,2 0,1
+heal 3,5
 
 building BARRACK
 work_radius 6
@@ -785,27 +783,27 @@ building TEMPLE
 view_distance 5
 time 20000
 ground GRASS EARTH FLATTENED
-scale 63
-tiles -3,-5 -2,-5 -1,-5 0,-5 -3,-4 -2,-4 -1,-4 0,-4 1,-4 -4,-3 -3,-3 -2,-3 -1,-3 0,-3
-tiles 1,-3 2,-3 -4,-2 -3,-2 -2,-2 -1,-2 0,-2 1,-2 2,-2 3,-2 -4,-1 -3,-1 -2,-1 -1,-1
-tiles 0,-1 1,-1 2,-1 3,-1 4,-1 -4,0 -3,0 -2,0 -1,0 0,0 1,0 2,0 3,0 4,0
-tiles -4,1 -3,1 -2,1 -1,1 0,1 1,1 2,1 3,1 4,1 5,1 -4,2 -3,2 -2,2 -1,2
-tiles 0,2 1,2 2,2 3,2 4,2 5,2 -3,3 -2,3 -1,3 0,3 2,3 -1,4 0,4 1,4
-tiles 0,5 1,5 1,6 -4,-6~ -3,-6~ -2,-6~ -1,-6~ 0,-6~ -4,-5~ 1,-5~ -4,-4~ 2,-4~ 3,-3~ -5,-2~
-tiles 4,-2~ -5,-1~ 5,-1~ -5,0~ 5,0~ -5,1~ 6,1~ -5,2~ 6,2~ -4,3~ 1,3~ 3,3~ 4,3~ 5,3~
-tiles -3,4~ -2,4~ 2,4~ 3,4~ -2,5~ -1,5~ 2,5~ -1,6~ 0,6~ 0,7~ 1,7~
+scale 61
+tiles -3,-5 -2,-5 -1,-5 0,-5 -3,-4 -2,-4 -1,-4 0,-4 1,-4 -3,-3 -2,-3 -1,-3 0,-3 1,-3
+tiles 2,-3 -3,-2 -2,-2 -1,-2 0,-2 1,-2 2,-2 3,-2 -4,-1 -3,-1 -2,-1 -1,-1 0,-1 1,-1
+tiles 2,-1 3,-1 4,-1 -4,0 -3,0 -2,0 -1,0 0,0 1,0 2,0 3,0 4,0 -4,1 -3,1
+tiles -2,1 -1,1 0,1 1,1 2,1 3,1 4,1 -4,2 -3,2 -2,2 -1,2 0,2 1,2 2,2
+tiles 3,2 4,2 5,2 -3,3 -2,3 -1,3 0,3 2,3 -1,4 0,4 1,4 0,5 1,5 -4,-6~
+tiles -3,-6~ -2,-6~ -1,-6~ 0,-6~ -4,-5~ 1,-5~ -4,-4~ 2,-4~ -4,-3~ 3,-3~ -4,-2~ 4,-2~ 5,-1~ -5,0~
+tiles 5,0~ -5,1~ 5,1~ -5,2~ 6,2~ -4,3~ 1,3~ 3,3~ 4,3~ 5,3~ -3,4~ -2,4~ 2,4~ -2,5~
+tiles -1,5~ -1,6~ 0,6~ 1,6~
 door 1,3
-flag 1,7
-build 1,7 PLANK 8
-build 2,5 STONE 5
+flag 0,6
+build 1,6 PLANK 8
+build 3,3 STONE 5
 wants 2,4 MEAD
 bricklayer 5,0 NORTH_WEST
-bricklayer -4,3 NORTH_EAST
-bricklayer 6,3 NORTH_WEST
+bricklayer -5,1 NORTH_EAST
+bricklayer 5,1 NORTH_WEST
 bricklayer 1,3 NORTH_WEST
 bricklayer 4,3 NORTH_WEST
-bricklayer 2,7 NORTH_WEST
-build_marks -4,-1 -3,-4 1,-4 5,1 2,2 1,6 -2,3
+bricklayer 0,6 NORTH_EAST
+build_marks -4,-1 -3,-4 1,-4 4,0 2,2 1,5 -2,3
 
 building BIG_TEMPLE
 view_distance 5

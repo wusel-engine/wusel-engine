@@ -16,7 +16,7 @@ use super::{Mind, Scene};
 use serde::{Deserialize, Serialize};
 use wusel_ai::s3::MINUTE;
 use wusel_s3::building::status::Idle;
-use wusel_s3::building::{Building, Part, residence, tower};
+use wusel_s3::building::{Building, Part, tower};
 use wusel_s3::command::Command;
 use wusel_s3::data;
 use wusel_s3::geo::Pos;
@@ -126,10 +126,11 @@ impl Mind {
             }
         }
         // houses everybody has moved out of
-        let is_empty = |b: &&Building| matches!(&b.part, Part::Residence(r) if r.settlers >= residence::room(b.kind));
+        let room = |kind| s.v.numbers().house_of(s.v.people(), kind).residents;
+        let is_empty = |b: &&Building| matches!(&b.part, Part::Residence(r) if r.settlers >= room(b.kind));
         if self.builds_houses(c) {
-            for (kind, beds) in [(SmallResidence, 11), (MediumResidence, 31), (BigResidence, 101)] {
-                if c.free_beds() >= beds
+            for kind in [SmallResidence, MediumResidence, BigResidence] {
+                if c.free_beds() > u32::from(room(kind))
                     && let Some(b) = c.of(kind).find(is_empty)
                 {
                     return destroy(b);
@@ -448,7 +449,8 @@ fn missing(s: &Scene, site: &Building) -> [u32; 2] {
 
 /// Three carriers for every building, more for smiths.
 fn house(c: &Census) -> Option<BuildingKind> {
-    let open = |kind: BuildingKind| (c.all[kind] - c.finished[kind]) * u32::from(residence::room(kind));
+    let room = |kind| u32::from(c.v.numbers().house_of(c.v.people(), kind).residents);
+    let open = |kind: BuildingKind| (c.all[kind] - c.finished[kind]) * room(kind);
     let bearers = c.movables(MovableKind::Bearer)
         + [SmallResidence, MediumResidence, BigResidence].map(open).into_iter().sum::<u32>();
     if bearers >= FEWEST_BEARERS && (c.all.sum() + c.finished[Weaponsmith] * 7) * 3 <= bearers {

@@ -39,6 +39,11 @@ pub fn muster(w: &mut World<'_>, player: u8, count: usize) -> usize {
     places.len()
 }
 
+/// Somebody stands there from now on, for matches between armies alone.
+pub fn enlist(state: &mut State, player: u8, kind: MovableKind, p: Pos) -> Option<MovableId> {
+    state.with(|w| w.add_movable(kind, player, p))
+}
+
 /// Every player gets so many machines of the own kind, with all they need, close enough to the
 /// nearest tower of an enemy to shoot at it.
 pub fn besiege(state: &mut State, count: usize) {

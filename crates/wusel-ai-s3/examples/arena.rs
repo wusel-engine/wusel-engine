@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! arena <map> <seat,seat…> [--minutes 60] [--seed 1] [--every 20] [--goods 2] [--list 1]
-//!       [--show <player>]
+//!       [--show <player>] [--numbers medicl1.heal=4,…]
 //! ```
 //!
 //! A seat is `jsettlers:4`: the computer player's id and its level; `jsettlers:4:sight` may see
@@ -14,7 +14,8 @@
 //!
 //! It prints how everybody does every few minutes, which orders the rules refused, and how
 //! long thinking took. `--list 1` also prints the buildings, people and goods of everybody in
-//! the end, `--show 2` every order of the second player.
+//! the end, `--show 2` every order of the second player. `--numbers` changes the balance: the
+//! names are those of `crates/wusel-s3/numbers.txt`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,7 +24,7 @@ use std::time::{Duration, Instant};
 use wusel_ai_s3::jsettlers::{Fixes, JSettlers};
 use wusel_match::ai::{self, Cheat, Computer, Crew};
 use wusel_match::setup::{MapData, Setup, Tribe};
-use wusel_match::{GameId, Match, Order, Rulebook};
+use wusel_match::{Changes, GameId, Match, Order, Rulebook};
 use wusel_s3::kinds::{Good, MovableKind};
 
 /// Ticks of a minute.
@@ -68,7 +69,7 @@ fn seat(text: &str, number: usize) -> Result<(Computer, u8), String> {
     if computer.is_possible() { Ok((computer, people as u8)) } else { Err(format!("there is no computer player {text}")) }
 }
 
-fn begin(map: &str, seats: Vec<(Computer, u8)>, goods: u8, seed: u32) -> Result<Match, String> {
+fn begin(map: &str, seats: Vec<(Computer, u8)>, goods: u8, seed: u32, numbers: Changes) -> Result<Match, String> {
     let path = Path::new(map);
     let data = MapData::open(GameId::S3, path)?;
     let mut setup = Setup::for_map(&data, map, "arena", vec![GameId::S3])?;
@@ -89,6 +90,7 @@ fn begin(map: &str, seats: Vec<(Computer, u8)>, goods: u8, seed: u32) -> Result<
         return Err(format!("{map} has room for {} players only", setup.places.len()));
     }
     setup.goods = goods;
+    setup.set_changes(GameId::S3, numbers);
     setup.begin(&data, Some(path), &Rulebook::default(), seed.into())
 }
 
@@ -134,7 +136,9 @@ fn play() -> Result<(), String> {
     let [map, seats] = &words[..] else { return Err("arena <map> <seat,seat…>".into()) };
     let seats: Vec<_> = seats.split(',').enumerate().map(|(i, s)| seat(s, i)).collect::<Result<_, _>>()?;
     let every = number("every", 20).max(1);
-    let mut m = begin(map, seats, number("goods", 2) as u8, number("seed", 1))?;
+    let numbers = options.get("numbers").map_or("", String::as_str).split(',').filter_map(|c| c.split_once('='));
+    let numbers = numbers.filter_map(|(name, value)| Some((name.to_owned(), value.parse().ok()?))).collect();
+    let mut m = begin(map, seats, number("goods", 2) as u8, number("seed", 1), Changes(numbers))?;
     let players: Vec<u8> = (1..=m.players()).filter(|&p| m.guest_computer(p).is_some()).collect();
     let mut crew = Crew::default();
     let mut orders: Vec<(u8, Order)> = Vec::new();
