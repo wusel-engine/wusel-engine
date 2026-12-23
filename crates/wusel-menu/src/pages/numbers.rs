@@ -10,7 +10,6 @@ use crate::{
 };
 use std::collections::BTreeSet;
 use wusel_input::action::Action;
-use wusel_match::{GameId, setup::Tribe};
 use wusel_stats::{Changes, Stat, Subject, Unit};
 use wusel_ui::{
     node::Sign,
@@ -133,14 +132,13 @@ impl Menu {
         self.at.numbers.tribe.checked_sub(1).and_then(|t| n.tribes.get(t)).copied()
     }
 
-    /// Tribes of another game with its badge: there are two kinds of Romans.
     fn name_in(&self, n: &Numbers, tribe: u8) -> String {
-        let Some(game) = GameId::ALL.into_iter().find(|g| tag(*g) == n.tag) else { return tribe.to_string() };
-        let t = Tribe { game, number: tribe };
-        match t.is_adopted() {
-            true => format!("{} {}", badge(tag(t.home().game)), self.tribe_name(t)),
-            false => self.tribe_name(t),
-        }
+        use wusel_match::{GameId, setup::Tribe};
+        let Some(game) = GameId::ALL.into_iter().find(|g| crate::world::tag(*g) == n.tag) else { return String::new() };
+        let tribe = Tribe { game, number: tribe };
+        let name = self.tribe_name(tribe);
+        // (there are Romans in two games)
+        if tribe.is_adopted() { format!("{name} ({})", crate::world::badge(crate::world::tag(tribe.home().game))) } else { name }
     }
 
     fn row_of(s: &Stat) -> String {
