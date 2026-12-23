@@ -188,12 +188,11 @@ fn arrows_fly_and_hit_a_place() {
     let health = s.movables.get(target).unwrap().health;
     run(&mut s, 1);
     let hurt = health - s.movables.get(target).unwrap().health;
-    // 5 points, abroad, without gold, two players
-    let expected = 5 * s.with(|w| w.combat_strength(0, false)).unwrap();
-    assert_eq!(hurt, expected);
+    // half of 5 points abroad without gold, for two players
+    assert_eq!(hurt, 3 * HEALTH_UNIT);
     assert!(run_until(&mut s, 60, |s| s.movables.get(target).is_none()));
     // an arrow at an empty place sticks in the ground for a while
-    s.with(|w| w.shoot(at(66, 66), Hit { strength: 1, player: 0, from: at(60, 60), by: None }));
+    s.with(|w| w.shoot(at(66, 66), Hit { strength: 1, magic: 100, player: 0, from: at(60, 60), by: None }));
     run(&mut s, 1);
     let sticks = |s: &mut State| {
         let is_arrow = |o: &Object| matches!(o, Object::Effect { effect: Effect::Arrow(_), .. });
@@ -218,7 +217,7 @@ fn arrows_fly_and_hit_a_place() {
     run(&mut s, 5);
     assert!(!s.movables.get(thief).unwrap().is_wounded(&s.numbers));
     s.with(|w| {
-        w.hit_movable(thief, Hit { strength: 1, player: 0, from: at(70, 61), by: None });
+        w.hit_movable(thief, Hit { strength: 1, magic: 100, player: 0, from: at(70, 61), by: None });
         w.seen(thief, true);
     });
     run(&mut s, 5);
@@ -264,9 +263,9 @@ fn gold_makes_strong() {
         assert_eq!(w.hit_strength(&m), 10_000);
         m.influences.begin(Influence::Morale, 0, 9000);
         m.influences.begin(Influence::Defeatism, 0, 9000);
-        assert_eq!(w.hit_strength(&m), 10_000, "both work abroad");
+        assert_eq!(w.hit_strength(&m), 10_000, "neither works at home");
         m.influences.begin(Influence::Motivated, 0, 9000);
-        assert_eq!(w.hit_strength(&m), 13_300);
+        assert_eq!(w.hit_strength(&m), 13_000, "whole points");
     });
 }
 

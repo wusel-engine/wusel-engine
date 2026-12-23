@@ -41,8 +41,10 @@ pub enum Target {
 /// One hit on its way to somebody.
 #[derive(Clone, Copy, Debug)]
 pub struct Hit {
-    /// In [`HEALTH_UNIT`]s.
+    /// In [`HEALTH_UNIT`]s, without the spells whoever hits is under.
     pub strength: i32,
+    /// What those spells make of it, in percent. They count after the armour.
+    pub magic: i32,
     pub player: u8,
     pub from: Pos,
     /// Who hits, if it is no arrow.
@@ -99,6 +101,17 @@ pub(crate) struct Look {
 /// Full strength.
 const WHOLE: i32 = 2048;
 
+/// Nobody loses a part of a point, but whoever is hit always loses something.
+fn whole_points(strength: i64) -> i32 {
+    let unit = HEALTH_UNIT as i64;
+    if strength <= 0 { 0 } else { (strength / unit * unit).clamp(unit, i32::MAX as i64 / unit * unit) as i32 }
+}
+
+/// A part of a hit, rounded down.
+fn percent_of(strength: i32, percent: i32) -> i32 {
+    whole_points(strength as i64 * percent as i64 / 100)
+}
+
 /// The strength abroad with so many bars of gold.
 fn strength_of(bars: u32) -> i32 {
     /// Up to so many bars each adds so much.
@@ -135,27 +148,37 @@ impl<'a> Reader<'a> {
         (self.strength(player, on_own_land) as i64 * 1000 / WHOLE as i64) as i32
     }
 
-    /// The strength of one hit of a soldier here and now, in [`HEALTH_UNIT`]s.
+    /// The strength of one hit of a soldier here and now, in [`HEALTH_UNIT`]s,
+    /// against somebody without armour or shield.
     pub fn hit_strength(self, m: &Movable) -> i32 {
+        let (strength, magic) = self.blow(m);
+        percent_of(strength, magic)
+    }
+
+    /// The same without the spells the soldier is under, and what they make of
+    /// it in percent.
+    pub(crate) fn blow(self, m: &Movable) -> (i32, i32) {
         let now = self.s.now;
         let owner = self.g.owner(m.pos);
         let friendly = owner.is_some_and(|o| self.same_team(o, m.player));
         let numbers = &self.s.numbers;
-        let percent = |spell: Spell| numbers.spell(spell).percent as i64;
-        let strength = numbers.person(m.kind).damage as i64;
-        let mut strength = strength * self.combat_strength(m.player, owner == Some(m.player)) as i64;
+        let mut magic = 100;
+        let mut cast = |spell: Spell| magic = (magic * numbers.spell(spell).percent as i64 / 100).min(1_000_000);
         // one protects the land of those who cast it, the other makes up for
         // being far from home
         if owner.is_some() && !friendly && m.influences.has(Influence::Defeatism, now) {
-            strength = strength * percent(Spell::Defeatism) / 100;
+            cast(Spell::Defeatism);
         }
         if !friendly && m.influences.has(Influence::Morale, now) {
-            strength = strength * percent(Spell::IncreaseMorale) / 100;
+            cast(Spell::IncreaseMorale);
         }
         if m.influences.has(Influence::Motivated, now) {
-            strength = strength * percent(Spell::MotivateSwordsman) / 100;
+            cast(Spell::MotivateSwordsman);
         }
-        strength.min(i32::MAX as i64) as i32
+        // whole points, half of one counts as one
+        let strength = self.strength(m.player, owner == Some(m.player)) as i64;
+        let points = (numbers.person(m.kind).damage as i64 * strength + WHOLE as i64 / 2) / WHOLE as i64;
+        (whole_points(points.saturating_mul(HEALTH_UNIT as i64)), magic as i32)
     }
 }
 
@@ -253,10 +276,11 @@ impl World<'_> {
         }
         let now = self.s.now;
         let team = self.s.players.get(hit.player as usize).map_or(0, |p| p.team);
-        let shield = self.s.numbers.spell(Spell::Shield).percent as i32;
+        let numbers = &self.s.numbers;
         let Some(m) = self.s.movables.get_mut(id) else { return };
-        let shielded = m.influences.has(Influence::Shielded, now);
-        let strength = if shielded { hit.strength / 100 * shield } else { hit.strength };
+        let armour = numbers.person(m.kind).damage_taken;
+        let shield = if m.influences.has(Influence::Shielded, now) { numbers.spell(Spell::Shield).percent as i32 } else { 100 };
+        let strength = [armour, hit.magic, shield].into_iter().filter(|&p| p != 100).fold(hit.strength, percent_of);
         m.health = m.health.saturating_sub(strength);
         let (player, dead) = (m.player, m.health <= 0);
         units::was_hit(m, team);
@@ -285,7 +309,7 @@ impl World<'_> {
             to,
             since: now,
             lands: now + time,
-            strength: hit.strength,
+            strength: percent_of(hit.strength, hit.magic),
         };
         let key = self.s.war.arrows.add(arrow);
         self.s.timer.add(Task::Arrow(key), time);
@@ -299,7 +323,7 @@ impl World<'_> {
                 return;
             }
             let id = m.id;
-            self.hit_movable(id, Hit { strength, player, from, by: None });
+            self.hit_movable(id, Hit { strength, magic: 100, player, from, by: None });
         } else {
             let rest = ARROW_REST + self.s.rng.below(ARROW_REST);
             self.put_effect(to, Effect::Arrow(Dir::towards(from, to)), player, rest);
@@ -315,8 +339,6 @@ impl World<'_> {
         }
     }
 }
-
-const _: () = assert!(HEALTH_UNIT == 1000, "strength is points times thousandths");
 
 #[cfg(test)]
 mod tests {

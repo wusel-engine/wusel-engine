@@ -323,8 +323,7 @@ impl MovableKind {
     /// Full health in [`HEALTH_UNIT`]s.
     pub fn health(self) -> i32 {
         let points = match self.arm() {
-            Some(Arm::Swordsman | Arm::Bowman) => [100, 120, 150][self.level() as usize],
-            Some(Arm::Pikeman) => [200, 240, 300][self.level() as usize],
+            Some(_) => [100, 120, 150][self.level() as usize],
             None if self.is_machine() => 300,
             None => 100,
         };

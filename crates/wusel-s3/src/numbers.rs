@@ -81,6 +81,8 @@ pub struct Person {
     pub health: i32,
     /// Strength of a hit in health points.
     pub damage: i32,
+    /// How much of a hit goes through the armour, in percent.
+    pub damage_taken: i32,
     /// Milliseconds for a hit or a shot.
     pub attack_time: u32,
     /// Whom a soldier can hit; bowmen nobody who is closer than `range_min`.
@@ -538,6 +540,7 @@ fn usual_person(kind: MovableKind) -> Person {
         sight: kind.view_distance(),
         health: kind.health(),
         damage,
+        damage_taken: if kind.arm() == Some(Arm::Pikeman) { 50 } else { 100 },
         attack_time,
         range,
         range_min,
@@ -951,6 +954,9 @@ fn person(w: &mut Walk, n: &mut Numbers, kind: MovableKind) {
         w.points(&whose, "damage", &mut p.damage, (0, 1000));
         w.time(&whose, "attack.time", &mut p.attack_time, (100, 20_000));
         w.fields(&whose, "range", &mut p.range, (1, 40));
+        if arm == Arm::Pikeman {
+            w.percent(&whose, "damage.taken", &mut p.damage_taken, (0, 100));
+        }
         if arm == Arm::Bowman {
             w.fields(&whose, "range.min", &mut p.range_min, (1, 30));
             w.fields(&whose, "range.tower", &mut p.range_tower, (1, 40));

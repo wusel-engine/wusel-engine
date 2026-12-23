@@ -527,6 +527,7 @@ pigfarm.pause
 pigfarmer.step
 pikemanl1.attack.time
 pikemanl1.damage
+pikemanl1.damage.taken
 pikemanl1.health
 pikemanl1.range
 pikemanl1.sight
@@ -536,12 +537,14 @@ pikemanl1.start.normal
 pikemanl1.step
 pikemanl2.attack.time
 pikemanl2.damage
+pikemanl2.damage.taken
 pikemanl2.health
 pikemanl2.range
 pikemanl2.sight
 pikemanl2.step
 pikemanl3.attack.time
 pikemanl3.damage
+pikemanl3.damage.taken
 pikemanl3.health
 pikemanl3.range
 pikemanl3.sight

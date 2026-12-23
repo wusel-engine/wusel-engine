@@ -257,6 +257,7 @@
 //! | what | here, as in the original | JSettlers |
 //! |---|---|---|
 //! | land of towers | 3500, 4000 and 5000 places | circles, a little more |
+//! | hits | whole points; pikemen feel half of them | parts of points |
 //! | strength abroad | the more players the less, and steps for gold ([`war`]) | a logarithm of the gold |
 //! | spells | a quarter dearer than the last time; prices, areas and limits of their own ([`magic`]) | a tenth of the first price more |
 //! | promotions | cost no mana but need some that was ever made | paid |

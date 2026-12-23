@@ -390,7 +390,8 @@ fn can_hit(w: &World, id: MovableId) -> bool {
 
 fn hit_of(w: &World, id: MovableId) -> Hit {
     let m = me(w, id);
-    Hit { strength: w.hit_strength(m), player: m.player, from: m.pos, by: Some(id) }
+    let (strength, magic) = w.blow(m);
+    Hit { strength, magic, player: m.player, from: m.pos, by: Some(id) }
 }
 
 fn attack() -> Node {

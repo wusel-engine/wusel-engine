@@ -329,25 +329,27 @@ fn influences_change_strength() {
         begin(w, 0, Influence::Morale);
         begin(w, 0, Influence::Motivated);
         begin(w, 1, Influence::Morale);
-        let usual = |w: &World<'_>, player, home, kind: MovableKind| w.combat_strength(player, home) * kind.strength();
-        assert_eq!(strength(w, 4), usual(w, 1, false, Swordsman1), "nobody is afraid on land without an owner");
-        assert_eq!(strength(w, 0), usual(w, 0, false, Swordsman1) * 2 * 133 / 100);
-        assert_eq!(strength(w, 1), usual(w, 0, false, Bowman1) * 2);
+        // half of 10 and 5 points abroad, rounded to 5 and 3
+        assert_eq!(strength(w, 4), 5000, "nobody is afraid on land without an owner");
+        assert_eq!(strength(w, 0), 13_000, "twice, and a third more, rounded down");
+        assert_eq!(strength(w, 1), 6000);
         // at home nobody needs more courage; there the enemy is afraid
         w.take_tiles(0, &(80..95).flat_map(|y| (90..110).map(move |x| at(x, y))).collect::<Vec<_>>());
-        assert_eq!(strength(w, 1), usual(w, 0, true, Bowman1));
-        assert_eq!(strength(w, 4), usual(w, 1, false, Swordsman1) / 2);
+        assert_eq!(strength(w, 1), 5000);
+        assert_eq!(strength(w, 4), 2000);
     });
-    // a shield keeps a third away
+    // a shield keeps a third away, and pikemen feel only half of a hit
     let hurt = |s: &mut State, i: usize| {
-        let hit = crate::war::Hit { strength: 30_000, player: 1, from: at(0, 0), by: None };
+        let before = s.movables.get(team[i]).unwrap().health;
+        let hit = crate::war::Hit { strength: 31_000, magic: 100, player: 1, from: at(0, 0), by: None };
         s.with(|w| w.hit_movable(team[i], hit));
-        let m = s.movables.get(team[i]).unwrap();
-        m.kind.health() - m.health
+        before - s.movables.get(team[i]).unwrap().health
     };
-    assert_eq!(hurt(&mut s, 2), 30_000);
-    s.with(|w| w.s.movables.get_mut(team[3]).unwrap().influences.begin(Influence::Shielded, 0, 9000));
-    assert_eq!(hurt(&mut s, 3), 20_100);
+    assert_eq!((hurt(&mut s, 0), hurt(&mut s, 2)), (31_000, 15_000));
+    for i in [0, 2] {
+        s.with(|w| w.s.movables.get_mut(team[i]).unwrap().influences.begin(Influence::Shielded, 0, 9000));
+    }
+    assert_eq!((hurt(&mut s, 0), hurt(&mut s, 2)), (20_000, 10_000));
 }
 
 #[test]

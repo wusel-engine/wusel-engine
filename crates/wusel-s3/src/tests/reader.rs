@@ -114,7 +114,7 @@ fn deaths_are_told() {
     let ids = s.with(|w| people(w, 0, MovableKind::soldier(Arm::Bowman, 0), 2, at(50, 62))).unwrap();
     s.apply(0, &Command::DestroyMovables { movables: vec![ids[0]] }).unwrap();
     s.with(|w| {
-        let hit = crate::war::Hit { player: 1, from: at(60, 62), strength: i32::MAX, by: None };
+        let hit = crate::war::Hit { player: 1, from: at(60, 62), strength: i32::MAX, magic: 100, by: None };
         w.hit(crate::war::Target::Movable(ids[1]), hit);
     });
     let died = |n: Notice| match n {

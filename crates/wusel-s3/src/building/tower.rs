@@ -468,7 +468,7 @@ pub(crate) fn hit(w: &mut World<'_>, id: BuildingId, hit: Hit) {
     let defender = t.defender();
     if t.door > 0 {
         let Some(t) = tower_mut(w, id) else { return };
-        t.door = (t.door - hit.strength / 2).max(0);
+        t.door = (t.door as i64 - hit.strength as i64 * hit.magic as i64 / 200).max(0) as i32;
         if t.door == 0 {
             w.put_effect(door, Effect::Ghost, player, GHOST_TIME);
             next_defender(w, id, hit);
