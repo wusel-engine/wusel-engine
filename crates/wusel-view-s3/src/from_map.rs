@@ -31,6 +31,7 @@ pub fn scene(map: &MapFile) -> Result<SceneData> {
                 .map(|t| t.landscape_type().unwrap_or(Landscape::Grass))
                 .collect(),
             fog: Vec::new(),
+            light: Vec::new(),
             owner: area.tiles.iter().map(|t| t.owner.unwrap_or(NOBODY)).collect(),
             version: 1,
         },

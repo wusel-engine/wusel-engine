@@ -119,6 +119,7 @@ pub const OPTIONS: &[Opt] = &[
     local("window_comfort", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("quick_orders", C::Interface, &[S1, S2], Kind::Switch, [0, 1, 1]),
     local("road_preview", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
+    local("site_houses", C::Interface, &[S3], Kind::Switch, [1, 1, 1]),
     local("placement_preview", C::Interface, &[S3], Kind::Switch, [0, 0, 1]),
     local("more_keys", C::Interface, &[S3], Kind::Switch, [0, 1, 1]),
     local("explain_refusals", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),

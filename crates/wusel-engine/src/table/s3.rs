@@ -350,6 +350,7 @@ fn options(treaties: bool) -> s3::Options {
         edge_scroll: true,
         scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,
         more_keys: on("more_keys"),
+        site_houses: on("site_houses"),
         placement_preview: on("placement_preview"),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),

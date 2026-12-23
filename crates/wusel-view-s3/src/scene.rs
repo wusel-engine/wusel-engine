@@ -56,6 +56,9 @@ pub struct Land {
     /// See [`VISIBLE`]. Values between are drawn as such, so the fog can fade
     /// in and out. Empty: everything is visible.
     pub fog: Vec<u8>,
+    /// How bright each point is drawn, 0 to 100, if it is not the fog's value.
+    /// Empty: it is.
+    pub light: Vec<u8>,
     /// Player number or [`NOBODY`]. Empty: nobody owns anything.
     pub owner: Vec<u8>,
     /// Count this up whenever one of the lists changes; the view then looks
@@ -72,6 +75,7 @@ impl Default for Land {
             height_step: grid::HEIGHT_STEP,
             landscape: Vec::new(),
             fog: Vec::new(),
+            light: Vec::new(),
             owner: Vec::new(),
             version: 0,
         }
@@ -114,6 +118,14 @@ impl Land {
         }
     }
 
+    /// How bright a point is drawn, 0 to 100.
+    pub fn light(&self, x: i32, y: i32) -> u8 {
+        match self.index(x, y).and_then(|i| self.light.get(i)) {
+            Some(&light) => light.min(VISIBLE),
+            None => self.fog(x, y),
+        }
+    }
+
     pub fn owner(&self, x: i32, y: i32) -> u8 {
         self.index(x, y).and_then(|i| self.owner.get(i).copied()).unwrap_or(NOBODY)
     }
@@ -144,6 +156,7 @@ impl Land {
             && self.landscape.len() == count
             && self.height_step.is_finite()
             && fits(self.fog.len())
+            && fits(self.light.len())
             && fits(self.owner.len())
     }
 }
@@ -371,6 +384,8 @@ pub struct Marks {
     /// Posts around a building site, and signs in the middle of sites.
     pub site_posts: Vec<(u16, u16)>,
     pub site_signs: Vec<(u16, u16)>,
+    /// Good places for the chosen building, shown as dark houses.
+    pub suggested: Vec<Placement>,
     /// The building under the pointer.
     pub placement: Option<Placement>,
     /// Where settlers were sent, and how long ago: 0 now, 1 gone.

@@ -84,7 +84,7 @@
 //! | [`table`] | everybody at the screen; the only one a client needs |
 //! | [`seat`] | one person: a view, the interface, the pointer, what keys do |
 //! | [`shared`] | what several people use: a player's messages and fog, pictures |
-//! | [`terrain`], [`eyes`], [`marks`] | from the state to a scene |
+//! | [`terrain`], [`eyes`], `light`, [`marks`] | from the state to a scene |
 //! | [`answers`], [`census`], [`letters`], [`names`] | from the state to the pages |
 //! | [`orders`], [`selection`] | from the pages and the pointer to commands |
 //! | [`sounds`], [`words`], [`keys`], [`options`], [`layout`], [`camera`] | as they say |
@@ -101,7 +101,7 @@
 //! |---|---|---|
 //! | More than one view | not possible | up to twelve, as near to 16:9 as they get |
 //! | Pages in small views | not possible | the panel's pages in a window, with a bar of buttons below |
-//! | Kinds of trees | as in the map | one kind for each wood, from the place: the rules do not keep them |
+//! | Kinds of planted trees | not known | one kind for each wood, from the place |
 //! | Fish | not known | on some of the places where the rules have fish |
 //! | Buildings behind the fog | as they were last seen | the same; after loading a savegame as they are now |
 //! | Buildings that cannot stand somewhere | the order does nothing | the nearest place at most three points away, else a sound |
@@ -117,6 +117,7 @@ pub mod eyes;
 pub mod keys;
 pub use wusel_gpu::layout;
 pub mod letters;
+mod light;
 pub mod marks;
 pub mod names;
 pub mod options;

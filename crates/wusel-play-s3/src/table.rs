@@ -860,7 +860,7 @@ impl Table {
 
     fn marks(&mut self, state: &State, i: usize, visible: &Visible) -> Marks {
         let clock = self.shared.clock;
-        let preview = self.shared.options.placement_preview;
+        let (preview, houses) = (self.shared.options.placement_preview, self.shared.options.site_houses);
         let place = &self.places[i];
         let age = |since: f64| ((clock - since) / SENT).clamp(0.0, 1.0) as f32;
         let mut marks = Marks {
@@ -879,12 +879,19 @@ impl Table {
                 let radius = radius(kind);
                 let sites = &mut self.places[i].sites;
                 marks.construction = sites.update(state, player, kind, visible);
-                if let Some(at) = pointed.filter(|_| preview) {
+                let people = names::people(state.players[player as usize].people);
+                let house = |(x, y), fits| Placement { x, y, kind: names::building(kind), people, fits };
+                if houses {
+                    marks.suggested = crate::marks::good(&marks.construction).map(|at| house(at, true)).collect();
+                }
+                if let Some(at) = pointed.filter(|_| preview || houses) {
                     let site = sites.nearest(state, player, kind, at);
                     let (x, y) = site.map(names::point).map_or(at, |p| (p.x, p.y));
-                    let people = names::people(state.players[player as usize].people);
-                    marks.placement = Some(Placement { x, y, kind: names::building(kind), people, fits: site.is_some() });
-                    if site.is_some() && radius > 0.0 && !kind.is_military() {
+                    marks.placement = Some(house((x, y), site.is_some())).filter(|p| preview || p.fits);
+                    // those around it would hide it
+                    let around = |p: &Placement| crate::marks::distance((p.x, p.y), (x, y)) < crate::marks::APART;
+                    marks.suggested.retain(|p| site.is_none() || !around(p));
+                    if preview && site.is_some() && radius > 0.0 && !kind.is_military() {
                         marks.work_area = Some((x, y, radius));
                     }
                 }

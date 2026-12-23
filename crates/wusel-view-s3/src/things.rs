@@ -25,6 +25,8 @@ pub enum Thing {
     Stack(u16, u16),
 }
 
+/// How dark houses on suggested places are.
+const SUGGESTED: [u8; 3] = [120; 3];
 /// Deck of a ferry and of a cargo ship above the water.
 const PASSENGER_DECK: f32 = 10.0;
 const CARGO_DECK: f32 = 18.0;
@@ -111,7 +113,7 @@ impl Collector<'_> {
             row: row as f32,
             layer: Layer::Standing,
             player: [255; 3],
-            light: fog as f32 / VISIBLE as f32,
+            light: self.scene.land.light(column, row) as f32 / VISIBLE as f32,
         })
     }
 
@@ -441,13 +443,18 @@ impl Collector<'_> {
         if let Some((x, y, age)) = marks.go_to {
             mark(x as i32, y as i32, Layer::Top, MarkInfo::Goto { small: age >= 0.5 });
         }
+        for p in &marks.suggested {
+            if self.visible.contains(p.x as i32, p.y as i32) {
+                self.placement(p, SUGGESTED);
+            }
+        }
         if let Some(p) = marks.placement {
-            self.placement(&p);
+            self.placement(&p, if p.fits { [255; 3] } else { [255, 90, 90] });
         }
     }
 
     /// The finished building without shadow, above everything.
-    fn placement(&mut self, p: &Placement) {
+    fn placement(&mut self, p: &Placement, tint: [u8; 3]) {
         let Some(spot) = self.spot(p.x, p.y) else { return };
         let what = BuildingInfo::new(p.kind, p.people);
         let at = self.moment(p.x, p.y);
@@ -459,11 +466,11 @@ impl Collector<'_> {
         for part in &mut self.parts.list {
             part.flat = false;
             part.row = 0.0;
-            if !p.fits {
-                part.tint = [255, 90, 90];
-            }
+            part.tint = tint;
         }
-        let spot = Spot { layer: Layer::Top, light: 1.0, row: 2000.0, ..spot };
+        // the one under the pointer covers the others, points lie on all of them
+        let row = if tint == SUGGESTED { spot.row - 1000.0 } else { 2000.0 };
+        let spot = Spot { layer: Layer::Top, light: 1.0, row, ..spot };
         self.sprites.add(self.device, self.queue, self.looks, look, &self.parts, &spot, None);
     }
 }
