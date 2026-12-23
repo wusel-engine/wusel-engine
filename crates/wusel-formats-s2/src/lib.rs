@@ -43,6 +43,7 @@
 pub mod archive;
 pub mod bob;
 pub mod content;
+pub mod extra;
 pub mod font;
 pub mod lbm;
 pub mod map;
