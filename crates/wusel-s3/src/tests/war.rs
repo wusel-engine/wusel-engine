@@ -416,7 +416,7 @@ fn weapons_make_soldiers() {
     assert!(s.apply(0, &Command::Promote { arm: Arm::Swordsman }).is_err());
     s.players[0].mana.add(10);
     s.apply(0, &Command::Promote { arm: Arm::Swordsman }).unwrap();
-    assert_eq!(s.players[0].mana.amount, 0);
+    assert_eq!(s.players[0].mana.amount, 10, "it costs nothing");
     s.with(|w| goods(w, at(60, 62), Good::Sword, 1));
     assert!(run_until(&mut s, 120, |s| count(s, 0, MovableKind::Swordsman2) == 1));
     run(&mut s, 20);

@@ -5,9 +5,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later AND MIT
 
 //! Mana, what it is spent on, and what spells do to people. Mana comes from
-//! the temples ([`crate::building::temple`]). The player spends it on better
-//! soldiers or on spells, which the priests cast ([`crate::movable::mage`],
-//! [`crate::spells`]).
+//! the temples ([`crate::building::temple`]). The player spends it on spells,
+//! which the priests cast ([`crate::movable::mage`], [`crate::spells`]).
+//! Soldiers become better by all the mana that was ever made; that takes
+//! nothing away from the spells.
 
 use crate::kinds::{Arm, People};
 use crate::numbers::Numbers;
@@ -15,8 +16,9 @@ use serde::{Deserialize, Serialize};
 
 /// Highest level of soldiers.
 pub const MAX_LEVEL: u8 = 2;
-/// Mana for the first promotion, the second, and so on. This and the prices of
-/// the spells are the usual ones; a game has its own in [`Numbers`].
+/// Mana to make for the first promotion, for the second after that, and so on:
+/// 10, 30, 60, 110, 170 and 200 in all. This and the prices of the spells are
+/// the usual ones; a game has its own in [`Numbers`].
 pub(crate) const PROMOTIONS: [u32; 6] = [10, 20, 30, 50, 60, 30];
 
 macro_rules! spells {
@@ -185,29 +187,37 @@ impl Mana {
         self.levels[arm as usize]
     }
 
-    /// Mana for the next promotion of any arm; `None` when all are done.
+    /// What must have been made in all for the next promotion of any arm, see
+    /// [`Mana::made`]; `None` when all are done.
     pub fn promotion_price(&self, numbers: &Numbers) -> Option<u32> {
-        numbers.promotions.get(self.promotions as usize).copied()
+        Some(numbers.promotions.get(..=self.promotions as usize)?.iter().sum())
+    }
+
+    /// How much was made since the last promotion could be had, and how much
+    /// there is to make from there to the next; `None` when all are done.
+    pub fn promotion_progress(&self, numbers: &Numbers) -> Option<(u32, u32)> {
+        let step = numbers.promotions.get(self.promotions as usize)?;
+        let last = self.promotion_price(numbers)? - step;
+        Some((self.made.saturating_sub(last).min(*step), *step))
     }
 
     /// No arm can be two levels ahead of another.
     pub fn can_promote(&self, arm: Arm, numbers: &Numbers) -> bool {
         let level = self.level(arm);
         level < MAX_LEVEL
-            && self.promotion_price(numbers).is_some_and(|p| p <= self.amount)
+            && self.promotion_price(numbers).is_some_and(|p| p <= self.made)
             && self.levels.iter().all(|&l| l >= level)
     }
 
-    /// New soldiers of this arm are better from now on; false if there is not
+    /// New soldiers of this arm are better from now on; false if there was not
     /// enough mana or another arm must come first.
     pub(crate) fn promote(&mut self, arm: Arm, numbers: &Numbers) -> bool {
-        let price = self.promotion_price(numbers).filter(|_| self.can_promote(arm, numbers));
-        if let Some(price) = price {
-            self.amount -= price;
+        let done = self.can_promote(arm, numbers);
+        if done {
             self.promotions += 1;
             self.levels[arm as usize] += 1;
         }
-        price.is_some()
+        done
     }
 
     /// A part of the first price, usually a tenth, is added every time.
@@ -324,17 +334,38 @@ mod tests {
     }
 
     #[test]
-    fn promotions_go_in_step() {
+    fn promotions_go_in_step_and_cost_nothing() {
         let (mut mana, usual) = (Mana::default(), Numbers::default());
         assert!(!mana.promote(Arm::Bowman, &usual));
-        mana.add(200);
-        assert!(mana.promote(Arm::Bowman, &usual));
-        assert!(!mana.promote(Arm::Bowman, &usual), "the others come first");
-        assert!(mana.promote(Arm::Swordsman, &usual) && mana.promote(Arm::Pikeman, &usual));
-        assert_eq!(mana.amount, 140);
-        assert!([Arm::Pikeman, Arm::Swordsman, Arm::Bowman].into_iter().all(|a| mana.promote(a, &usual)));
-        assert_eq!((mana.amount, mana.promotion_price(&usual)), (0, None));
+        let mut made = Vec::new();
+        let mut arms = [Arm::Bowman, Arm::Swordsman, Arm::Pikeman].into_iter().cycle();
+        while let Some(price) = mana.promotion_price(&usual) {
+            made.push(price);
+            mana.add(price - 1 - mana.made);
+            let arm = arms.next().unwrap();
+            assert!(!mana.promote(arm, &usual));
+            mana.add(1);
+            assert!(mana.promote(arm, &usual));
+            assert!(!mana.promote(arm, &usual), "the others come first");
+        }
+        assert_eq!(made, [10, 30, 60, 110, 170, 200]);
+        assert_eq!(mana.promotion_progress(&usual), None);
+        assert_eq!((mana.amount, mana.made), (200, 200));
         assert_eq!([Arm::Swordsman, Arm::Pikeman, Arm::Bowman].map(|a| mana.level(a)), [2; 3]);
+        mana.add(1000);
         assert!(!mana.promote(Arm::Bowman, &usual));
+        // the way from one to the next is shown
+        let mut mana = Mana { promotions: 4, ..Mana::default() };
+        let progress = [90, 110, 139, 200].map(|made| {
+            mana.made = made;
+            mana.promotion_progress(&usual).unwrap()
+        });
+        assert_eq!(progress, [(0, 60), (0, 60), (29, 60), (60, 60)]);
+        // what the spells take does not count
+        let mut mana = Mana::default();
+        mana.add(30);
+        assert!(mana.pay(Spell::Shield, &usual));
+        assert!(mana.promote(Arm::Pikeman, &usual) && mana.promote(Arm::Bowman, &usual));
+        assert_eq!(mana.amount, 10);
     }
 }
