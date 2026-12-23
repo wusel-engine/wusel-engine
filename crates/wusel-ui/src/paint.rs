@@ -784,7 +784,9 @@ impl<'a> Painter<'a> {
             if !f.text.is_empty() {
                 let s = &m.styles[Role::Label as usize];
                 let (w, h) = (self.fonts.width(&f.text, false, s).ceil() + m.px(20.0), (s.size * s.line).ceil() + m.px(4.0));
-                let r = Rect::new(middle.0 - w / 2.0, middle.1 - h / 2.0, w, h).snapped();
+                // (a small field at the side has its name beside it, not cut off)
+                let x = (middle.0 - w / 2.0).min(at.right() - w).max(at.x);
+                let r = Rect::new(x, middle.1 - h / 2.0, w.min(at.w), h).snapped();
                 self.out.fill(r, h / 2.0, f.color);
                 self.words(&f.text, Role::Label, r, 0.5, ink_on(f.color), 1);
             }

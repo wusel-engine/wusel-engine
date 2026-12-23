@@ -45,6 +45,15 @@ fn bar_plate(theme: &Theme) -> Plate {
     if is_solid(theme, Plate::Strip) || is_solid(theme, Plate::Tab) { Plate::Strip } else { Plate::Bubble }
 }
 
+/// Words over the land: always on something, and not at its very edge.
+fn words(n: Node, theme: &Theme) -> Node {
+    if !is_solid(theme, Plate::Strip) {
+        return n.plate(Plate::Bubble);
+    }
+    let l = theme.look(Plate::Strip);
+    n.plate(Plate::Strip).pad((18.0 - l.pad_x).max(0.0), (8.0 - l.pad_y).max(0.0))
+}
+
 pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     let rim = if room.h < 640.0 { 6.0 } else { 14.0 };
     let mut layers = Vec::new();
@@ -99,7 +108,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         kids.truncate(if small { 3 } else { 4 });
         let kids = if small { kids.split_off(1) } else { kids };
         let n = if small { row(kids).gap(14.0) } else { column(kids).gap(0.0) };
-        layers.push(n.align(Align::Center, Align::Center).plate(bar_plate(theme)).anchor(0.5, 0.0));
+        layers.push(words(n.align(Align::Center, Align::Center), theme).anchor(0.5, 0.0));
     }
     if let Some(Body::Options(o)) = page.part("time") {
         top.extend(o.iter().map(|e| line(e).wide()));
@@ -199,7 +208,7 @@ fn crowd(p: &People, room: &Room, theme: &Theme) -> Node {
     };
     let rows: Vec<Node> = p.rows.iter().map(one).collect();
     let n = if small { grid(68.0, 3, rows).gap(4.0).width(Len::Units(230.0)) } else { column(rows).gap(4.0).width(Len::Units(430.0)) };
-    n.plate(bar_plate(theme))
+    words(n, theme)
 }
 
 /// What has been said, and the line for more of it.
@@ -211,7 +220,7 @@ fn talk(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
     if let Some(Body::Search { id, text, hint }) = page.part("write") {
         kids.push(field(text, hint, 120).id(*id).wide());
     }
-    (!kids.is_empty()).then(|| column(kids).gap(6.0).width(Len::Units(talk_width(room))).plate(bar_plate(theme)))
+    (!kids.is_empty()).then(|| words(column(kids).gap(6.0).width(Len::Units(talk_width(room))), theme))
 }
 
 /// Least size of a button of the bars.
