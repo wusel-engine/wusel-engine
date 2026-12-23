@@ -10,6 +10,8 @@
 //!   `gardener_heals` → `convert_patch`).
 //! * `shaman.rs`: shamans (enslave, rot, teleport).
 //! * `kopter.rs`: the manakopter (flying transport).
+//! * `play.rs`, `set.rs`: the tribe as people and computers play it, and its
+//!   buildings. Everything else is the Dark Tribe of the campaigns.
 //!
 //! All state lives in [`DarkState`] (`Game::dark`).
 
@@ -17,7 +19,9 @@ mod ai;
 mod buildings;
 mod kopter;
 mod land;
+pub mod play;
 pub(crate) mod script;
+pub mod set;
 mod shaman;
 mod units;
 
@@ -108,6 +112,10 @@ pub struct DarkPlayer {
     pub mana_spheres: u32,
     /// "The current manacopter" of `DarkTribe.AddManakopter`.
     pub kopter: Id,
+    /// Chosen in the lobby: plays with the rules of `play.rs`.
+    pub playable: bool,
+    /// Own dark land in cells, counted every ten seconds.
+    pub land: u32,
 }
 
 /// State of a gardener / Dark Tribe worker / slave (`Activity::Dark`).
@@ -259,6 +267,8 @@ pub struct DarkState {
     pub pending: Vec<Pending>,
     /// "The current manacopter" of the `DarkTribe` script functions.
     pub current_kopter: Id,
+    /// Buildings of players with the rules of `play.rs`.
+    pub works: BTreeMap<Id, play::Work>,
     #[serde(skip)]
     pub events: Vec<DarkEvent>,
 }
@@ -308,6 +318,7 @@ impl Game {
             self.run_dark_pending();
         }
         self.dark_ai_tick();
+        self.dark_play_tick();
         if self.tick % 64 == 41 {
             self.cleanup_dark();
         }

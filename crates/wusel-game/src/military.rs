@@ -556,7 +556,10 @@ impl Game {
                 self.ensure_tower(bid);
                 for k in 0..6usize {
                     for _ in 0..b.soldiers[k] {
-                        self.add_soldier_to_start_tower(bid, 29 + k as u16);
+                        let who = 29 + k as u16;
+                        let dark = self.dark_playable(b.player);
+                        let who = if dark { Self::dark_people_of_map(who).unwrap_or(who) } else { who };
+                        self.add_soldier_to_start_tower(bid, who);
                     }
                 }
             }
@@ -716,7 +719,11 @@ impl Game {
             let tribe = self.players[p - 1].tribe;
             let base = 768 / (n + 4);
             let mut t: i64;
-            if tribe == DARK_TRIBE {
+            let played = self.dark_playable(p as u8);
+            if played {
+                mat[p] = self.dark.players[p - 1].land as i64 / crate::dark::play::LAND_PER_UNIT as i64;
+            }
+            if tribe == DARK_TRIBE && !played {
                 t = 256;
             } else {
                 // bonus material: AI at difficulty ≥ 2 counts all material

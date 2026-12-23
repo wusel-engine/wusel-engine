@@ -7,10 +7,12 @@
 //! * `mod.rs`: player AIs, script variables, difficulty, tick entry, the AI
 //!   resource map, the per-player census.
 //! * `eco.rs`: economic AI: schedule, managers, planner, sites.
+//! * `dark.rs`: the economy of the Dark Tribe.
 //! * `steer.rs`: orders to a computer player from outside.
 //! * `mil.rs`: military AI: evaluations, squads, recruitment, attack,
 //!   priests.
 
+pub mod dark;
 pub mod eco;
 pub mod mil;
 pub mod script_squads;
@@ -95,6 +97,8 @@ pub struct PlayerAi {
     pub steer: Option<steer::Steer>,
     /// Squares its people have seen; only kept if it may know no others.
     pub seen: Vec<bool>,
+    /// Economy of the Dark Tribe, instead of `eco`.
+    pub dark: Option<dark::DarkAi>,
 }
 
 impl PlayerAi {
@@ -299,6 +303,7 @@ impl Game {
             p.level = 0;
             p.eco = None;
             p.mil = None;
+            p.dark = None;
             p.steer = None;
             p.seen = Vec::new();
             return;
@@ -314,6 +319,8 @@ impl Game {
             self.ai_census(player, &mut pa.census);
             if self.tribe_of(player) != crate::military::DARK_TRIBE {
                 pa.eco = Some(eco::EcoAi::new(self, player, &pa));
+            } else if self.dark_playable(player) {
+                pa.dark = Some(dark::DarkAi::new(self, player));
             }
             pa.mil = Some(mil::MilAi::new(self, player));
             self.ai.players[i] = pa;
@@ -451,6 +458,12 @@ impl Game {
                     e.execute(self, player, &mut pa);
                 }
                 pa.eco = Some(e);
+            }
+            if let Some(mut d) = pa.dark.take() {
+                if pa.flags & 1 == 0 {
+                    d.execute(self, player, &pa);
+                }
+                pa.dark = Some(d);
             }
             self.ai.players[i] = pa;
         }

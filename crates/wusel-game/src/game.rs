@@ -427,6 +427,16 @@ impl Game {
         ai_slots: bool,
     ) -> wusel_formats::Result<Self> {
         let tribes = setup.tribes.clone();
+        // who has chosen the Dark Tribe (a map that prescribes it means that of the campaigns)
+        let played: Vec<crate::dark::DarkPlayer> = map
+            .players()?
+            .iter()
+            .enumerate()
+            .map(|(i, p)| crate::dark::DarkPlayer {
+                playable: p.tribe > 4 && tribes.get(i) == Some(&crate::military::DARK_TRIBE),
+                ..Default::default()
+            })
+            .collect();
         let world = World::from_map(map)?;
         let players: Vec<PlayerState> = map
             .players()?
@@ -487,6 +497,8 @@ impl Game {
             explore: None,
             tweaks: Tweaks::default(),
         };
+        g.dark.players = played;
+        g.rules = g.rules.take().map(|r| g.dark_rules(r));
         g.init_nature();
         g.rebuild_tiling();
         g.clear_guest_land();
@@ -500,6 +512,11 @@ impl Game {
             if g.left_out(s.player, Pos::new(s.x as i32, s.y as i32)) {
                 continue;
             }
+            let mut kind = s.kind as u16;
+            if g.dark_playable(s.player) {
+                let Some(k) = Self::dark_people_of_map(kind) else { continue };
+                kind = k;
+            }
             if s.kind >= 200 {
                 // vehicle type = value − 200
                 let at = Pos::new(s.x as i32, s.y as i32);
@@ -507,7 +524,7 @@ impl Game {
                 continue;
             }
             if let Some(pos) = g.free_cell_near(Pos::new(s.x as i32, s.y as i32)) {
-                g.spawn_settler(s.player, s.kind as u16, pos);
+                g.spawn_settler(s.player, kind, pos);
             }
         }
         for p in map.piles()? {
@@ -528,6 +545,7 @@ impl Game {
         {
             g.script_start_resources();
         }
+        g.start_dark_players();
         g.initial_specialists();
         g.initial_beds();
         g.begin_tally();
@@ -537,6 +555,16 @@ impl Game {
         }
         g.script_start();
         Ok(g)
+    }
+
+    fn start_dark_players(&mut self) {
+        for i in 0..self.players.len() {
+            let kind = self.script.setup.slots.get(i).map_or(1, |s| s.kind);
+            let player = i as u8 + 1;
+            if self.dark_playable(player) && kind != 0 && !self.is_guest(player) {
+                self.dark_start(player, if kind >= 2 { kind - 1 } else { 0 });
+            }
+        }
     }
 
     /// At game start each player gets up to 5 diggers and 5 builders if
@@ -611,7 +639,7 @@ impl Game {
     }
 
     pub fn rebuild_derived(&mut self, rules: Arc<Rules>) {
-        self.rules = Some(rules);
+        self.rules = Some(self.dark_rules(rules));
         self.rebuild_tiling();
         self.rebuild_animal_index();
     }

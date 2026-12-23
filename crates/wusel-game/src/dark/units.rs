@@ -225,7 +225,10 @@ impl Game {
 
     /// Next work of a dark gardener (green land), near first, then wide.
     fn gardener_target(&self, id: Id) -> Option<Pos> {
-        let pos = self.entities.get(id)?.pos;
+        let (pos, owner) = self.entities.get(id).map(|e| (e.pos, e.owner))?;
+        if self.dark_playable(owner) {
+            return self.dark_garden(owner, pos);
+        }
         [SEARCH_NEAR, SEARCH_FAR]
             .into_iter()
             .find_map(|r| self.land_search(pos, r, true))
@@ -291,7 +294,12 @@ impl Game {
                     return;
                 }
                 self.release_cell(r.target);
-                self.convert_patch(r.target, true);
+                let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                if self.dark_playable(owner) {
+                    self.dark_garden_done(owner, r.target);
+                } else {
+                    self.convert_patch(r.target, true);
+                }
                 let w = self.dark.workers.get_mut(&id).unwrap();
                 w.task = Task::Search;
                 w.reserved = false;
@@ -457,7 +465,11 @@ impl Game {
                     Some(false) => {}
                     Some(true) => {
                         let owner = self.entities.get(id).map_or(0, |e| e.owner);
-                        let mana = self.mana_per_sphere(owner);
+                        let mana = if self.dark_playable(owner) {
+                            self.sphere_mana(farm)
+                        } else {
+                            self.mana_per_sphere(owner)
+                        };
                         if let Some(p) = self.player_mut(owner) {
                             p.mana += mana;
                             p.mana_total += mana;
@@ -581,6 +593,16 @@ impl Game {
                     self.sched.register(id, 1);
                     return;
                 }
+                let owner = self.entities.get(id).map_or(0, |e| e.owner);
+                if self.dark_playable(owner) && !self.dark_slave_stays(r.building) {
+                    if self.dark_sacrifice(id, r.building) {
+                        return;
+                    }
+                    // something new to do?
+                    self.dark.workers.get_mut(&id).unwrap().task = Task::Search;
+                    self.sched.register(id, 1);
+                    return;
+                }
                 self.slave_next_spot(id);
             }
             _ => {
@@ -594,6 +616,9 @@ impl Game {
     /// else the nearest temple (`JOB_SLAVEDSETTLER_COME_TO_TEMPLE`).
     fn slave_choose_farm(&self, id: Id) -> Option<Id> {
         let (owner, pos) = self.entities.get(id).map(|e| (e.owner, e.pos))?;
+        if self.dark_playable(owner) {
+            return self.dark_slave_place(id);
+        }
         let dist = |b: Id| self.entities.get(b).map_or(i32::MAX, |e| e.pos.dist(pos));
         let farms = self.dark_buildings_of(owner, &[bt::MUSHROOM_FARM]);
         let load = |f: Id| {
@@ -621,6 +646,16 @@ impl Game {
             self.sched.register(id, 1);
             return;
         };
+        let owner = self.entities.get(id).map_or(0, |e| e.owner);
+        if self.dark_playable(owner) {
+            let to = self.dark_slave_spot(id, at);
+            let w = self.dark.workers.get_mut(&id).unwrap();
+            let wait = if to.is_some() { 1 } else { RETRY };
+            w.task = if to.is_some() { Task::GoFarm } else { Task::Search };
+            w.target = to.unwrap_or(at);
+            self.sched.register(id, wait);
+            return;
+        }
         let sp = Spiral::get();
         let (a, b) = (sp.first(3), sp.last(4));
         let n = (b - a + 1) as u32;

@@ -207,7 +207,7 @@ pub enum RoleState {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Site {
     /// 2 levelling starts, 3 levelling, 4 levelled, 5 building.
     pub stage: u8,

@@ -111,6 +111,17 @@ impl World {
         self.note_ground(i);
     }
 
+    /// The height of cell `c` changed: its brightness and that of the cells above it.
+    pub fn relight(&mut self, c: Pos) {
+        for p in [c, c.offset(0, -1), c.offset(-1, -1)] {
+            if self.inside(p) && self.inside(p.offset(0, 1)) {
+                let (a, b) = (self.idx(p), self.idx(p.offset(0, 1)));
+                let br = (8 + self.height[a] as i32 - self.height[b] as i32).clamp(3, 15) as u8;
+                self.shade[a] = (self.shade[a] & 0xF0) | br;
+            }
+        }
+    }
+
     /// Remember a changed cell for the water map without a renderer refresh.
     pub fn note_ground(&mut self, i: usize) {
         if let Some(d) = &mut self.ground_dirty {

@@ -251,6 +251,9 @@ impl Game {
 
     /// Nearest own temple or fortress of `owner` (to deliver mana spheres).
     pub fn nearest_temple(&self, owner: u8, from: Pos) -> Option<Id> {
+        if self.dark_playable(owner) {
+            return self.dark_seat_near(owner, from);
+        }
         self.dark_buildings_of(owner, &[bt::DARK_TEMPLE, bt::FORTRESS])
             .into_iter()
             .min_by_key(|&t| {
@@ -467,7 +470,10 @@ impl Game {
     // ------------------------------------------------------------ hall
 
     /// Stock a hall needs for a manakopter: (boards, iron bars, mana).
-    pub fn kopter_requirements(&self) -> (u8, u8, u32) {
+    pub fn kopter_requirements(&self, owner: u8) -> (u8, u8, u32) {
+        if self.dark_playable(owner) {
+            return (0, 0, super::play::KOPTER_MANA);
+        }
         (
             self.ai_cfg("DTManakopterRequiredBoards", 5).clamp(0, 255) as u8,
             self.ai_cfg("DTManakopterRequiredIron", 5).clamp(0, 255) as u8,
@@ -498,7 +504,7 @@ impl Game {
         {
             return;
         }
-        let (rb, ri, rm) = self.kopter_requirements();
+        let (rb, ri, rm) = self.kopter_requirements(owner);
         let h = &self.dark.halls[&id];
         let mana = self.players.get(owner as usize - 1).map_or(0, |p| p.mana);
         if h.boards < rb || h.iron < ri || mana < rm {
@@ -523,7 +529,8 @@ impl Game {
 
     /// AI cheat: the hall's stock is filled for free.
     pub fn dark_fill_hall(&mut self, hall: Id) {
-        let (rb, ri, _) = self.kopter_requirements();
+        let owner = self.entities.get(hall).map_or(0, |e| e.owner);
+        let (rb, ri, _) = self.kopter_requirements(owner);
         if let Some(h) = self.dark.halls.get_mut(&hall) {
             h.boards = h.boards.max(rb);
             h.iron = h.iron.max(ri);
@@ -532,7 +539,7 @@ impl Game {
 
     /// First hall of `owner` lacking boards (good 7) or iron bars (good 20).
     pub fn hall_needing(&self, owner: u8) -> Option<(Id, bool, bool)> {
-        let (rb, ri, _) = self.kopter_requirements();
+        let (rb, ri, _) = self.kopter_requirements(owner);
         self.dark_buildings_of(owner, &[bt::KOPTER_HALL])
             .into_iter()
             .find_map(|id| {

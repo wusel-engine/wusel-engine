@@ -11,7 +11,7 @@
 use crate::entity::{Activity, Id, Kind};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos, Spiral, direction_of};
-use crate::military::{DARK_TRIBE, MilEvent, bt};
+use crate::military::{MilEvent, bt};
 use crate::walk::wflag;
 use crate::world::{flag, ground};
 use serde::{Deserialize, Serialize};
@@ -933,7 +933,7 @@ impl Game {
             .find(|&o| {
                 self.entities.get(o).is_some_and(|b| {
                     b.alive
-                        && b.tribe != DARK_TRIBE
+                        && !self.dark_untouchable(b)
                         && matches!(b.kind, Kind::Building(_))
                         && self.enemies(owner, b.owner)
                         && b.pos.dist(pos) <= radius

@@ -345,7 +345,7 @@ impl Game {
                         self.entities.get(o).is_some_and(|e| {
                             e.alive
                                 && matches!(e.kind, Kind::Building(_))
-                                && e.tribe != DARK_TRIBE
+                                && !self.dark_untouchable(e)
                                 && self.enemies(owner, e.owner)
                         })
                     });
