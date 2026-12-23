@@ -16,55 +16,51 @@ STATE["frame"] = frame
 
 
 def egyptian():
-    """A plastered box with a roof of poles; a leopard's skin below the reeds, long horns on the rim."""
+    """A small house of golden blocks: an antelope's skin beside the door, long horns above it, a bow at the corner."""
     mats, trim, teeth = egypt()
-    straw = [material(f"reed{i}", c, (.6, .6, .1), bump=.4) for i, c in enumerate((
-        [(130, 90, 0), (200, 154, 4), (240, 200, 34)], [(104, 64, 0), (174, 122, 0), (220, 172, 16)]))]
-    W, D, H, I = 48, 46, 43, 6
+    paint_ = [material("red_", [(150, 14, 4), (220, 40, 12)], (.8, .8, .8), bump=.2), material("yellow_", [(214, 150, 10), (255, 214, 50)], (.8, .8, .8), bump=.2)]
+    W, D, H, I = 42, 60, 46, 8
     skeleton(3, 3, W - 3, D - 3, (H - 1,), 4, M["beam"], I)
     planks((10, -28, 0), M["plank"], 4)
-    door = (1, 19, 35, 27)
-    pylon(W, D, H, I, mats, trim, teeth, (door,))
-    for x in (door[1] - 1, door[2] + 1):
-        beam((x, -1, 0), (x, 2.6, 28), 4, mats[1])
-    beam((door[1] - 4, 1.6, 28.5), (door[2] + 4, 1.6, 28.5), 4.4, mats[1])
-    # the reeds at the left and the skin that hangs there
-    x, y0, y1, h = -20, 4, 41, 32
-    for y in (y0, y1):
-        beam((x, y, 0), (x, y, h), 3.6, M["red"])
-        beam((x - 1, y, h - 1), (6, y, h + 6), 3, M["red"])
-    beam((x - 1, y0 - 3, h), (x - 1, y1 + 3, h), 3.2, M["red"])
-    reeds((5, y0 - 2, h + 9), (0, y1 - y0 + 4, 0), (-27, 0, -8), 12, straw, 1.05)
-    at = lambda a, b, c=0: Vector((x - 3.2 - c, (y0 + y1) / 2 - a, h - 1 + b))
-    skin(PAW, lambda a, b, c=0: at(a * 1.35, b * .86, c), leopard)
-    horns((I - 4, D / 2, H + 10), 1.75, M["bone"])
-    spear((42, -8, 0), (41, 5, 48), M["plank"], .9)
-    spear((47, -8, 0), (45, 5, 44), M["plank"], 1.0)
-    bow((2, -9, 0), (.75, -.66, 0), (0, .24, 1), 36, M["beam"], 2.2)
+    door = (0, 8, 24, 28)
+    pylon(W, D, H, I, mats, trim, teeth, (door,), band_=paint_)
+    y0, y1 = D - door[2], D - door[1]
+    for y in (y0 - 1, y1 + 1):
+        beam((-1, y, 0), (3.4, y, 29), 4, mats[1])
+    beam((2.4, y0 - 4, 29.5), (2.4, y1 + 4, 29.5), 4.4, trim)
+    leaning((3, y0 - 2), trim, 21, 28, 4.4, y1 - y0 + 4)
+    boards(((-20, y0 + 1, .6), (1, y0 + 1, .6), (1, y1 - 1, .6), (-20, y1 - 1, .6)), 5, M["brown"], 1, gap=.05)
+    # the skin hangs on the wall from a pole
+    at = lambda a, b, c=0: Vector((-3.6 - c + (36 + b) * .16, 17.5 - a * 1.06, 36 + b * .86))
+    stick(at(-15, 1.6, 1), at(15, 1.6, 1), 1.6, M["red"], 1.4, .06, cut=M["cut"])
+    skin(PAW, at, buck)
+    horns((I - 5, (y0 + y1) / 2, H + 7), 1.9, M["bone"])
+    spear((W - 8, -11, 0), (W - 9, 4, 52), M["plank"], 1.0)
+    spear((W - 3, -11, 0), (W - 5, 4, 47), M["plank"], 1.0)
+    bow((4, -12, 0), (.75, -.66, 0), (0, .3, 1), 36, M["beam"], 2.2)
 
 
 def asian():
-    """A low house with shingles and blue posts; a tiger's skin on a frame of bamboo before it."""
-    batten = material("batten", [(56, 10, 10), (112, 30, 22), (164, 60, 40)], (.6, .6, .06), detail=5, bump=.6)
-    blue = material("post", [(70, 30, 8), (136, 68, 22), (194, 110, 48)], (.6, .6, .06), detail=5, bump=.6)
-    shingle = straw_colors("shingle", [(26, 30, 22), (78, 86, 60), (128, 136, 98), (192, 196, 150)], (.5, .5, .5), .8, 3)
-    bamboo = material("bamboo", [(150, 96, 10), (222, 164, 40), (250, 208, 90)], (.6, .6, .1), detail=4, bump=.4)
-    wall = [material(f"wall{i}", c, (.6, .6, .6), detail=6, bump=.5) for i, c in enumerate((
-        [(130, 112, 76), (204, 184, 136), (244, 230, 186)], [(104, 90, 62), (172, 152, 110), (222, 204, 160)]))]
-    W, D, H, R = 38, 46, 40, 25
+    """A timbered house with a hanging roof; a deer's skin on a frame and antlers on the gable."""
+    wood = material("wood", [(66, 30, 8), (134, 72, 22), (194, 118, 48)], (.6, .6, .06), detail=5, bump=.6)
+    dark = material("darkwood", [(40, 8, 12), (92, 24, 26), (140, 50, 44)], (.6, .6, .06), detail=5, bump=.6)
+    shingle = straw_colors("shingle", [(24, 28, 12), (70, 80, 44), (122, 130, 80), (196, 200, 146)], (.5, .5, .5), .8, 3)
+    lattice = material("lattice", [(84, 56, 6), (150, 106, 22), (200, 150, 50)], (.6, .6, .1), detail=4, bump=.4)
+    white = material("white", [(170, 156, 126), (224, 212, 184), (248, 242, 224)], (.6, .6, .6), detail=5, bump=.3)
+    wall = [material(f"wall{i}", c, (.6, .6, .6), detail=6, bump=.6) for i, c in enumerate((
+        [(100, 98, 86), (164, 160, 142), (222, 218, 198)], [(80, 80, 72), (134, 134, 120), (188, 186, 168)]))]
+    W, D, H, R = 40, 52, 42, 25
     for n, w in enumerate(shaft(0, 0, W, D, 0, H)):
-        back(w)
-        if n in (0, 2):
-            blocks(w, wall, 5.6, 9, 1.8, even=.4, gap=.08, skip=(lambda s, t: 18 < s < 32 and t < 30) if n == 0 else None)
+        if n == 0:
+            timbered(w, 5, white, wood, lattice, (1,), (3,))
+        elif n == 1:
+            blocks([w[0], w[1], Vector(w[1]) + Vector((0, 0, 12)), Vector(w[0]) + Vector((0, 0, 12))], wall, 5.6, 9, 1.8, even=.4, gap=.08)
+            timbered([Vector(w[0]) + Vector((0, 0, 12)), Vector(w[1]) + Vector((0, 0, 12)), w[2], w[3]], 3, white, wood, lattice, (1,))
         else:
-            blocks([w[0], w[1], Vector(w[1]) + Vector((0, 0, 16)), Vector(w[0]) + Vector((0, 0, 16))], wall, 5.6, 9, 1.8, even=.4, gap=.08)
-            boards([Vector(w[0]) + Vector((0, 0, 16)), Vector(w[1]) + Vector((0, 0, 16)), w[2], w[3]], 8, M["brown"], 1.3)
-    posts(((-1, -1), (W + 1, -1), (-1, D + 1), (W + 1, D + 1)), 0, H - 3, 5, blue)
-    for y in (13, 29):
-        beam((-1.6, y, 0), (-1.6, y, 31), 3.6, blue)
-    beam((-2, 10, 31), (-2, 32, 31), 3.6, blue)
-    beam((-1, -2, 17), (W + 1, -2, 17), 3, blue)
-    skeleton(1, 1, W - 1, D - 1, (H - 1,), 3.4, M["beam"])
+            back(w, dark, 0)
+            boards(w, 9, dark, 1.3)
+    posts(((-1, -1), (W + 1, -1), (-1, D + 1), (W + 1, D + 1)), 0, H - 2, 4.4, wood)
+    skeleton(1, 1, W - 1, D - 1, (H - 1,), 3.4, wood)
     planks((16, -24, 0), M["plank"], 4)
     # gables
     for y, turn in ((0, 1), (D, -1)):
@@ -72,7 +68,7 @@ def asian():
         for i in range(n):
             top = R * (1 - abs((i + .5) / n - .5) * 2) * .82
             c = [(W * i / n, y, H - 1), (W * (i + 1) / n, y, H - 1), (W * (i + 1) / n, y, H + top), (W * i / n, y, H + top)]
-            boards(c if turn > 0 else [c[1], c[0], c[3], c[2]], 1, M["brown"], 1.2)
+            boards(c if turn > 0 else [c[1], c[0], c[3], c[2]], 1, dark, 1.2)
     # the roof hangs through and turns up at its ends
     o, f, top = 9, 7, H + R + 2
     k = 1 + o / (W / 2)
@@ -80,109 +76,75 @@ def asian():
     a, b = Vector((W / 2, -f, top)), Vector((W / 2, D + f, top))
     for side in (-1, 1):
         v = Vector((side * W / 2 * k, 0, -R * k * .92))
-        tiled(a, b - a, v, 3 if side < 0 else 8, 8, 13, shingle, 1.6, (270, 120), 1.2, bend, 0, .2)
+        tiled(a, b - a, v, 3 if side < 0 else 8, 7, 13, shingle, 1.8, (290, 130), 1.4, bend, 0, .24)
         m = (b - a).cross(v).normalized()
         m = -m if m.z < 0 else m
-        for t in (.98,):
-            q = [a + (b - a) * s + v * t + m * (bend(min(max(s, 0), 1), t) + 3.0) for s in (-.05, .1, .3, .5, .7, .9, 1.05)]
-            curve(q, 1.15, batten, 7, .06)
         for s in (0, 1):
-            curve([a + (b - a) * s + v * t + m * (bend(s, t) + 1.6) for t in (0, .25, .5, .75, 1.05)], 2.2, M["beam"], 8)
-    q = [a + (b - a) * s + Vector((0, 0, bend(min(max(s, 0), 1), 0) + 2 + (4 if s < 0 or s > 1 else 0))) for s in (-.1, .02, .2, .5, .8, .98, 1.1)]
-    curve(q, 2.9, blue)
-    # the skin of a tiger in its frame
-    x, y0, y1, z = -27, -8, 34, 39
+            curve([a + (b - a) * s + v * t + m * (bend(s, t) + 1.6) + Vector((0, 0, 3 if t > 1 else 0)) for t in (0, .25, .5, .75, 1, 1.12)], 2.2, wood, 8)
+    q = [a + (b - a) * s + Vector((0, 0, bend(min(max(s, 0), 1), 0) + 2 + (2 if s < 0 or s > 1 else 0))) for s in (-.07, .0, .2, .5, .8, 1.0, 1.07)]
+    curve(q, 2.5, wood)
+    # the skin on its frame
+    x, y0, y1, z = -27, 27, 57, 34
     for y in (y0, y1):
-        stick((x, y, 0), (x, y, z + 5), 2.8, M["brown"], 2.5, .08, cut=M["cut"])
-    for h in (5, z):
-        stick((x - .8, y0 - 4, h), (x - .8, y1 + 4, h), 2.4, M["brown"], 2.2, .08, cut=M["cut"])
-    skin(PAW, lambda a, b, c=0: Vector((x - 1.6 - c, y1 - 2 + b * 1.04, 22 + a * 1.75)), tiger)
-    for y, h in ((y0, 9), (y0, 35), (y1, 9), (y1, 35)):
-        stick((x - .6, y, h), (x - .6, y + (7 if y == y0 else -7), h + (3 if h < 20 else -3)), .5, M["rope"], n=5)
-    horns((W / 2, -10, H + 8), 1.7, M["bone"], (1, 0, 0), (0, -1, 0), [(1, 0), (4, 1.6), (6.4, 5), (6.6, 9), (5, 12)])
+        beam((x, y, 0), (x, y, z + 3), 3.4, wood)
+    for h in (4, z):
+        beam((x - .8, y0 - 3, h), (x - .8, y1 + 3, h), 2.6, wood)
+    c0 = (y0 + y1) / 2
+    skin(PAW, lambda a, b, c=0: Vector((x - 1.6 - c, c0 - a * 1.0, 33 + b * .8)), buck)
+    for y, h in ((y0, 6), (y0, 32), (y1, 6), (y1, 32)):
+        if not frame:
+            stick((x - 1, y, h), (x - 1, y + (6 if y == y0 else -6), h + (6 if h < 20 else -4)), .55, M["rope"], n=5)
+    fence(((x + 12, y1 + 12), (x + 26, y1 + 16)), wood)
+    horns((W / 2, -9, H + 9), 1.7, M["bone"], (1, 0, 0), (0, -1, 0), [(1, 0), (4, 1.6), (6.4, 5), (6.6, 9), (5, 12)])
     crimson = material("crimson", [(120, 4, 4), (210, 24, 16)], (.5, .5, .5))
-    quiver((29, -9, 0), (0, .3, 1), M["plank"], crimson, 20)
-    bow((13, -10, 0), (-.7, .7, 0), (0, .2, 1), 36, M["plank"], 2.2)
+    quiver((31, -9, 0), (0, .3, 1), M["plank"], crimson, 20)
+    bow((12, -10, 0), (-.7, .7, 0), (0, .2, 1), 34, M["plank"], 2.2)
 
 
 def amazon():
-    """A round hut below sewn skins, tusks beside the way in, a skin in a hoop."""
+    """A round hut between bent ribs, horns over the way in; a leopard's skin hangs on a frame beside it."""
     bark = [material(f"bark{i}", c, (.6, .6, .06), detail=5, bump=.6) for i, c in enumerate((
-        [(70, 26, 10), (138, 64, 30), (196, 108, 60)], [(56, 18, 12), (112, 44, 28), (170, 82, 54)]))]
-    straw = [material(f"straw{i}", c, (.6, .6, .1), detail=4, bump=.5) for i, c in enumerate((
-        [(130, 80, 10), (206, 146, 40), (244, 196, 84)], [(100, 56, 8), (176, 114, 30), (226, 166, 60)]))]
-    loam = material("loam", [(130, 100, 64), (196, 164, 116), (232, 208, 160)], (.6, .6, .6), detail=6, bump=.6)
-    pale = material("rubble", [(110, 104, 92), (176, 170, 154), (232, 226, 208)], (4, 4, 4), detail=5, bump=.1)
+        [(96, 40, 8), (170, 84, 26), (226, 134, 56)], [(50, 12, 14), (108, 32, 32), (166, 66, 56)]))]
+    chalk = material("chalk", [(110, 108, 106), (184, 182, 178), (246, 244, 238)], (4, 4, 4), detail=5, bump=.1)
+    shake = straw_colors("shake", [(8, 30, 20), (22, 70, 48), (52, 112, 76), (126, 178, 126)], (.5, .5, .5), .8, 3)
     leaf = material("leaf", [(10, 60, 10), (30, 130, 24), (80, 190, 50)], (.6, .6, .6))
     crimson = material("crimson", [(110, 8, 8), (196, 26, 20)], (.5, .5, .5))
-    c, r, H = (27, 27), 23, 48
-    n = 32
-    v = [(c[0] + (r - .5) * math.cos(2 * math.pi * i / n), c[1] + (r - .5) * math.sin(2 * math.pi * i / n), z) for z in (0, H) for i in range(n)]
-    mesh("wall", v, [(i, (i + 1) % n, n + (i + 1) % n, n + i) for i in range(n)], loam, True)
+    c, r, H = (28, 28), 24, 45
     door = math.radians(205)
     near = lambda a, w: abs((a - door + math.pi) % (2 * math.pi) - math.pi) < w
-    cobbles(c, r + 1, r, 0, 17, pale, 7, wide=1.4, skip=lambda a, z: near(a, .42))
-    ribs(c, r + 2.5, r + 1, 0, H + 1, 12, bark, 2.0, 2.0, .1, skip=lambda a: near(a, .3))
-    hoop(c, r + 1.4, H - 1, 1.6, bark[0])
-    for i in range(0 if frame else 34):
-        a = 2 * math.pi * i / 34
-        stone((c[0] + (r + 2.6) * math.cos(a), c[1] + (r + 2.6) * math.sin(a), H - 4 - rnd.random() * 2), (1.8, 1.8, 2.4), crimson if i % 4 == 0 else leaf)
-    # the roof: skins sewn together, a skirt of straw below them
-    cone(c, H + 1, r + 7, 13, 0, 60, bark[0], straw, bulge=1, over=4)
-    R, Z0, Z1 = r + 4, H + 5, H + 31
-    paints_ = (leopard, brown_hide, lambda a, b: (196, 128, 62), leopard, lambda a, b: (120, 66, 30), brown_hide, leopard, lambda a, b: (214, 156, 86))
-    g, k = 160, 60
-    P = lambda s, t: (R * t * (1 + .05 * math.cos(8 * 2 * math.pi * s)), Z1 + (Z0 - Z1) * t + 4.4 * 4 * t * (1 - t) * .7 + 1.0 * noise.noise((s * 20, t * 5, 2)))
-    vs, colors = [], []
-    k = 1 if frame else k
-    for j in range(k + 1):
-        for i in range(g):
-            s, t = i / g, .06 + .94 * j / k
-            q, z = P(s, t)
-            e = .04 * noise.noise((s * 30, t * 6, 5))
-            patch = int(((s + (.0625 if t > .55 else 0) + e) % 1) * 8)
-            u = ((s + (.0625 if t > .55 else 0) + e) % 1) * 8 - patch
-            seam = min(u, 1 - u) * q * .78 < .55 or abs(t - .55 - e) < .022
-            col = (38, 18, 8) if seam else paints_[(patch + (3 if t > .55 else 0)) % 8](s * 2 * math.pi * q * .8, t * 34)
-            vs.append((c[0] + q * math.cos(2 * math.pi * s), c[1] + q * math.sin(2 * math.pi * s), z))
-            colors.append(linear(col))
-    o = mesh("skins", vs, [(j * g + (i + 1) % g, j * g + i, (j + 1) * g + i, (j + 1) * g + (i + 1) % g) for j in range(k) for i in range(g)], painted(), True)
-    if o:
-        at = o.data.color_attributes.new("paint", "FLOAT_COLOR", "POINT")
-        for i, col in enumerate(colors):
-            at.data[i].color = col
-    planks((30, -28, 0), M["plank"], 4)
-    for i in range(8):
-        a = 2 * math.pi * i / 8 + .1
-        curve([(c[0] + P(0, t)[0] * 1.0 * math.cos(a), c[1] + P(0, t)[0] * math.sin(a), P(0, t)[1] + 1.2) for t in (.05, .3, .6, .85, 1.12)], 1.3, bark[0], r1=1.6)
+    cobbles(c, r, r, 0, H, chalk, 7.4, wide=1.4, skip=lambda a, z: near(a, .36) and z < 31)
+    for k in (-.045, .045):
+        ribs(c, r + 3.4, r + 1.4, 0, H + 1, 8, (bark[1],) if k < 0 else (bark[0],), 1.5, 2.2, .1 + k, skip=lambda a: near(a, .3))
+    hoop(c, r + 2, H - 1, 1.6, bark[1])
+    for i in range(0 if frame else 40):
+        a = 2 * math.pi * i / 40
+        stone((c[0] + (r + 2.8) * math.cos(a), c[1] + (r + 2.8) * math.sin(a), H - 4 - rnd.random() * 2), (1.8, 1.8, 2.4), crimson if i % 4 == 0 else leaf)
+    scales(c, H + 1, r + 8, 32, 8, 42, shake, (bark[1], bark[0]), 8, -3.2, .1, 1.35, bark[1], 1.6)
+    hoop(c, 4.6, H + 30, 1.1, M["iron"], 14)
     for i in range(6):
         a = i * 1.047
-        stick((c[0], c[1], Z1 - 3), (c[0] + 5 * math.cos(a), c[1] + 5 * math.sin(a), Z1 + 9 + 2 * rnd.random()), 1.2, bark[i % 2], n=7)
-    hoop(c, 2.4, Z1 + 2, 1.1, M["rope"], 10)
-    # the way in between two tusks
+        stick((c[0] + 1.6 * math.cos(a), c[1] + 1.6 * math.sin(a), H + 27), (c[0] + 3.2 * math.cos(a), c[1] + 3.2 * math.sin(a), H + 39 + rnd.random() * 3), 1.4, bark[i % 2], n=7)
+    planks((30, -28, 0), M["plank"], 4)
+    # the way in below horns
     d, e = Vector((math.cos(door), math.sin(door), 0)), Vector((-math.sin(door), math.cos(door), 0))
-    m = Vector((*c, 0)) + d * (r + 1)
-    mesh("inside", [m + e * u + Vector((0, 0, w)) for u, w in ((-9, 0), (9, 0), (9, 24), (5, 31), (-5, 31), (-9, 24))], [(0, 1, 2, 3, 4, 5)], M["dark"])
-    for k_ in (-1, 1):
-        q = [m + d * w + e * k_ * u + Vector((0, 0, z)) for u, w, z in ((13, 5, 0), (17, 12, 11), (17, 17, 24), (12.5, 19, 36), (4, 18, 45))]
-        curve(q, 3.4, M["bone"], 9, .03, .8)
-        for z in (2, 5):
-            hoop((q[0].x + d.x, q[0].y + d.y), 3.8, z, 1.0, crimson, 10)
-    # the skin in its hoop, and spears
-    y0, y1, x, z = -37, -4, 35, 37
-    if frame:
-        return
-    # a crooked frame of branches, tied at its corners, in the light from the left
-    post_ = [((x, y0, 0), (x + 3, y0 + 2, z + 5)), ((x, y1, 0), (x + 3, y1 - 2, z + 4)), ((x - .6, y0 - 4, 5), (x - .6, y1 + 4, 7)), ((x + 2.4, y0 - 3, z + 1), (x + 2.4, y1 + 4, z - 1))]
-    for i, (a, b) in enumerate(post_):
-        stick(a, b, 2.4, bark[i // 2], 2.1, .22, cut=M["cut"])
-    for q in ((x, y0, 6), (x, y1, 7), (x + 2, y0 + 2, z + 1), (x + 2, y1 - 2, z - 1)):
-        stone(q, (3.4, 3.4, 2.6), M["rope"])
-    skin(PAW, lambda a, b, c_=0: Vector((x + .6 + (b + 34) * .06 - c_, (y0 + y1) / 2 - a * 1.12, z - 1 + b * .88)), leopard)
+    m = Vector((*c, 0)) + d * (r + .6)
+    mesh("inside", [m + e * u + Vector((0, 0, w)) for u, w in ((-9, 0), (9, 0), (9, 22), (5, 30), (-5, 30), (-9, 22))], [(0, 1, 2, 3, 4, 5)], M["dark"])
+    for b, k in ((1, 0), (0, 2.4)):
+        curve([m + d * (2 + k) + e * u + Vector((0, 0, w)) for u, w in ((-10 - k * .5, 0), (-10.4 - k * .5, 14), (-8 - k * .4, 25), (0, 32 + k * .3), (8 + k * .4, 25), (10.4 + k * .5, 14), (10 + k * .5, 0))], 1.9, bark[b], 9)
+    horns(m + d * 10 + Vector((0, 0, 40)), 1.9, M["bone"], tuple(e), tuple(d), [(1, 0), (4.6, .8), (7.4, 3.6), (8.2, 7.6), (6.8, 11)])
+    # the skin on a frame of branches, in the light from the left
+    y0, y1, x, z = -38, -6, 34, 38
+    for y, k in ((y0, 1.5), (y1, -1.5)):
+        curve([(x, y, 0), (x - 1, y - k, z * .5), (x, y + k, z + 5)], 2.2, bark[1], 9, .1, 1.7)
+    for h in (5, z):
+        curve([(x - 1, y0 - 4, h), (x - 1.6, (y0 + y1) / 2, h + 1.4), (x - 1, y1 + 4, h)], 1.7, bark[0], 9)
+    skin(PAW, lambda a, b, c_=0: Vector((x - 2 - c_, (y0 + y1) / 2 - a * 1.05, z - 1 + b * .86)), leopard)
+    for y, h in ((y0, 6), (y0, z - 1), (y1, 6), (y1, z - 1)):
+        stone((x - .6, y, h), (2.8, 2.8, 2.2), M["rope"])
     for i in range(2):
-        spear((-10 - i * 2, 40 + i * 5, 0), (0 - i, 38 + i * 4, 56 + 4 * i), M["plank"], 1.4)
+        spear((-4 - i * 3, 52 + i * 4, 0), (4 - i * 2, 47 + i * 3, 50 + 4 * i), M["plank"], 1.2)
 
 
 globals()[who]()
 print("built")
-finish(out, f"hunter3-{who}-{what}", times, samples, 1.12)
+finish(out, f"hunter3-{who}-{what}", times, samples, dict(egyptian=1.08, asian=1.0, amazon=1.02)[who])
