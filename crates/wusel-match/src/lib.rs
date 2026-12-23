@@ -15,6 +15,7 @@ pub mod chronicle;
 pub mod files;
 pub mod mixed;
 pub mod options;
+pub mod save_layout;
 pub mod setup;
 pub mod stats;
 
@@ -252,13 +253,19 @@ struct Extras {
     scenery: Scenery,
 }
 
+/// What [`Match::extras`] writes.
+#[derive(Serialize, Deserialize)]
+struct Beside(Extras, Chronicle);
+
 impl Extras {
     fn read(bytes: &[u8]) -> Result<(Extras, Chronicle), String> {
         let (bytes, checksum) = bytes.split_last_chunk::<8>().ok_or("the players are cut short")?;
         if fnv(FNV, bytes).to_le_bytes() != *checksum {
             return Err("the players are damaged".into());
         }
-        bincode::deserialize(bytes).map_err(|e| format!("reading the players: {e}"))
+        let (format, bytes) = bytes.split_first_chunk::<4>().ok_or("the players are cut short")?;
+        let (Beside(extras, chronicle), _) = save_layout::BESIDE.read(bytes, u32::from_le_bytes(*format))?;
+        Ok((extras, chronicle))
     }
 }
 
@@ -837,7 +844,8 @@ impl Match {
             changes: self.changes.clone(),
             scenery: self.scenery.clone(),
         };
-        let mut out = bincode::serialize(&(extras, &*self.chronicle)).expect("serialize extras");
+        let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
+        bincode::serialize_into(&mut out, &(extras, &*self.chronicle)).expect("serialize extras");
         let checksum = fnv(FNV, &out);
         out.extend_from_slice(&checksum.to_le_bytes());
         out

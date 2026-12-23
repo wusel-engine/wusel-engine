@@ -43,6 +43,7 @@ pub mod economy;
 pub mod ground;
 pub mod immovable;
 pub mod military;
+pub mod save_layout;
 pub mod order;
 pub mod player;
 pub mod production;

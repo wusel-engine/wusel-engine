@@ -337,7 +337,7 @@ fn harbors_of_one_sea_are_connected() {
         };
         harbors.iter().map(|&(harbor, _)| to(harbor)).collect()
     };
-    assert_eq!(connections(&mut state, 1), [vec![]; 1]);
+    assert_eq!(connections(&mut state, 1), [Vec::<usize>::new(); 1]);
     assert_eq!(connections(&mut state, 2), [vec![2], vec![1]]);
     assert_eq!(connections(&mut state, 3), [vec![2, 3], vec![1, 3], vec![1, 2]]);
 

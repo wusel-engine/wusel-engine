@@ -134,7 +134,7 @@ impl Nature {
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-enum Change {
+pub(crate) enum Change {
     NextStage,
     Remove,
     /// A fire sets others around it on fire.

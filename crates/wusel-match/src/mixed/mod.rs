@@ -18,6 +18,7 @@ mod tests;
 pub use grid::{CELLS, Grid};
 pub use link::{Link, Pair};
 
+use crate::save_layout;
 use serde::{Deserialize, Serialize};
 use wusel_game::game::{Command as S4Command, Game, MS_PER_TICK};
 use wusel_s2::State as S2;
@@ -127,15 +128,21 @@ impl Mixed {
     pub(crate) fn to_bytes(&self) -> Vec<u8> {
         let s2 = self.s2.save().expect("serialize game");
         let s4 = bincode::serialize(&self.s4).expect("serialize game");
-        bincode::serialize(&(s2, s4, &self.rest)).expect("serialize match")
+        let rest = bincode::serialize(&self.rest).expect("serialize match");
+        bincode::serialize(&(s2, (wusel_game::SAVE_FORMAT, s4), (save_layout::SAVE_FORMAT, rest))).expect("serialize match")
     }
 
     /// `ready` gives Settlers IV the rules back, which are not saved.
     pub(crate) fn from_bytes(bytes: &[u8], ready: impl FnOnce(&mut Game)) -> Result<Self, String> {
         let bad = |e: bincode::Error| format!("reading the state: {e}");
-        let (s2, s4, rest): (Vec<u8>, Vec<u8>, Rest) = bincode::deserialize(bytes).map_err(bad)?;
+        let (s2, (s4_format, s4), (format, rest)): (Vec<u8>, (u32, Vec<u8>), (u32, Vec<u8>)) =
+            bincode::deserialize(bytes).map_err(bad)?;
         let s2 = S2::load(&s2).map_err(|e| e.to_string())?;
-        let mut s4: Game = bincode::deserialize(&s4).map_err(bad)?;
+        let (mut s4, from) = wusel_game::save_layout::HISTORY.read::<Game>(&s4, s4_format)?;
+        if let Some(from) = from {
+            wusel_game::save_layout::upgrade(&mut s4, from.format);
+        }
+        let (rest, _) = save_layout::MIXED.read::<Rest>(&rest, format)?;
         if rest.grid != Grid::new(s4.world.w, s4.world.h) || s2.world.size() != rest.grid.size() {
             return Err("the two maps do not fit together".into());
         }

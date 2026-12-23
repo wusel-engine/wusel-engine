@@ -108,7 +108,7 @@ impl Soldier {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-enum Way {
+pub(crate) enum Way {
     There,
     Back,
     /// It has no house any more.

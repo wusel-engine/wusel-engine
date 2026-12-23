@@ -245,7 +245,7 @@
 //!
 //! New variants of `Command` go to the end. When anything saved changes,
 //! [`state::SAVE_VERSION`] rises and [`state::State::load`] converts the old
-//! layout. A changed tree needs no care: when a game is loaded, everybody whose
+//! layout ([`save_layout`]). A changed tree needs no care: when a game is loaded, everybody whose
 //! tree is another one now begins anew.
 //!
 //! # Differences from the original game
@@ -444,6 +444,7 @@ pub mod player;
 pub mod read;
 pub mod rng;
 pub mod rows;
+pub mod save_layout;
 pub mod search;
 pub mod siege;
 pub mod spells;

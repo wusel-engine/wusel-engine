@@ -19,4 +19,8 @@ wusel-formats-wl = { path = "../wusel-formats-wl" }
 wusel-wl = { path = "../wusel-wl" }
 wusel-s2 = { path = "../wusel-s2" }
 wusel-s3 = { path = "../wusel-s3" }
+wusel-layout = { path = "../wusel-layout" }
 wusel-stats = { path = "../wusel-stats" }
+
+[dev-dependencies]
+serde-reflection = "0.6.0"

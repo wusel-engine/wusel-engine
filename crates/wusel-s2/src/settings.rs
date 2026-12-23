@@ -54,6 +54,7 @@ pub enum Objective {
 
 /// What is to be done in a training game.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename = "MissionTask")]
 pub enum Task {
     /// One military building of each size.
     Fortresses,

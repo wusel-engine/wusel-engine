@@ -11,4 +11,8 @@ serde = { version = "1", features = ["derive"] }
 thiserror.workspace = true
 wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
+wusel-layout = { path = "../wusel-layout" }
 wusel-stats = { path = "../wusel-stats" }
+
+[dev-dependencies]
+serde-reflection = "0.6.0"

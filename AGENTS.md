@@ -26,8 +26,8 @@ game from the player's own installation.
 | `crates/wusel-lua` | Lua 5.3 for Widelands' data, maps and campaigns: deterministic, its whole state can be saved |
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
 | `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing. Settlers I has no map files: names like `8667715887436237-3.s1world` (number and size) stand for its worlds everywhere (`src/worlds.rs`; `cargo run --release -p wusel-match --example worlds` looks for good ones) |
-| `crates/wusel-library` | Maps and campaigns of other people, and the data of Widelands, from inside the game: a signed list with previews, credits, licences and links, downloads with checksums, a place on disk. `built-in/` is the list as it was at the release. Nothing of another site is in this repository except small sketches of maps whose authors allow it |
-| `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Settlers IV: `wusel_game::save_layout` |
+| `crates/wusel-library` | Maps and campaigns of other people, and the data of Widelands, from inside the game: a signed list with previews, credits, licences and links, downloads with checksums, a place on disk. `built-in/` is the list as it was at the release; at the moment it has only the data of Widelands (`Can::community` shows the page of maps). Nothing of another site is in this repository except small sketches of maps whose authors allow it |
+| `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Every rules crate and `wusel-match` has its own `save_layout.rs` |
 | `crates/wusel-mind`, `-ui` | Computer players that people make in the game: recipes, the thinking, a quick preview; and the page to edit them |
 | `crates/wusel-options` | The table of all options of all games, presets, their files and texts. Knows no rules and no window |
 | `crates/wusel-share` | Presets and map recipes as a line of text for a chat |
@@ -174,10 +174,21 @@ converted when they are loaded. When you change a type that is saved:
    everything else — a better start value, a field whose meaning changed
    while its type stayed — into `save_layout::upgrade`.
 
+The other games do the same with `save_layout.rs` in `wusel-s2` (also
+Settlers I), `wusel-s3`, `wusel-wl` and `wusel-match` (colours, computer
+players, changed numbers, what connects two games on one map); the test is
+in that file: `WUSEL_WRITE_LAYOUT=1 cargo test -p wusel-s2 --lib stored_layout`.
+New goods, jobs and buildings go to the end of their lists: tables with a
+place for each of them are longer then, and the new places start at zero.
+Notes of computer players are only kept within one version; they look at the
+map and go on.
+
 With an installation, `WUSEL_SAVE_FIXTURE=1 cargo test -p wusel-game --test
 save_format` keeps the state of the current version in a local folder
 (`WUSEL_SAVE_FIXTURES`), and `old_releases_load` loads every state kept
-there and plays it on. These files contain map data: keep them local, never
+there and plays it on. For the other games it is `WUSEL_SAVE_FIXTURE=1
+WUSEL_MATCH_FIXTURES=<folder> cargo test -p wusel-match --test maps
+savegames`. These files contain map data: keep them local, never
 commit them. The same rule holds for the head of network savegames
 (`wusel_net::msg::Roster`).
 

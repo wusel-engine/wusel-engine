@@ -8,8 +8,12 @@ publish = false
 
 # A workspace of its own until it moves to `crates/`.
 [dependencies]
+wusel-layout = { path = "../wusel-layout" }
 wusel-stats = { path = "../wusel-stats" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
 serde = { version = "1", features = ["derive"] }
 bincode = "1"
 thiserror.workspace = true
+
+[dev-dependencies]
+serde-reflection = "0.6.0"

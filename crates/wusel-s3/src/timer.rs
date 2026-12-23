@@ -16,6 +16,7 @@ const SLOTS: usize = 1280;
 
 /// Somebody who gets a turn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename = "TimerTask")]
 pub enum Task {
     /// The second number is the movable's `turn`. Entries with an older one
     /// are dropped.

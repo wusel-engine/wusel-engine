@@ -92,6 +92,7 @@ pub enum Act {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename = "SoldierTask")]
 pub enum Task {
     Attack(Attack),
     /// The attacker he waits for or fights with.

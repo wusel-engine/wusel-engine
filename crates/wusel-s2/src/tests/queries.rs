@@ -350,9 +350,9 @@ fn goods_in_stock_and_wanted() {
     let sawmill = state.building_at(at).unwrap();
     let wood = |s: &State| s.goods_wanted(0, Good::Wood);
     // The first piece is ordered as soon as the worker sets out.
-    assert_eq!(wood(&state).coming + wood(&state).missing, info.space.into());
+    assert_eq!(wood(&state).coming + wood(&state).missing, u32::from(info.space));
     run_until(&mut state, 5000, |s| wood(s).coming > 0);
-    assert_eq!(wood(&state).coming + wood(&state).missing, info.space.into());
+    assert_eq!(wood(&state).coming + wood(&state).missing, u32::from(info.space));
     order(&mut state, Command::Production { at, on: false }).unwrap();
     assert_eq!(state.goods_wanted_by(sawmill, Good::Wood).missing, 0);
 }
@@ -449,7 +449,7 @@ fn places_for_harbors() {
     assert_eq!(colonies.len(), 3);
     assert!(colonies.is_sorted_by_key(|&to| state.shortest_voyage(0, to)));
     let hq = state.building_at(state.players[0].hq.unwrap()).unwrap();
-    assert_eq!(state.colonies_from(hq), []);
+    assert!(state.colonies_from(hq).is_empty());
 
     // The places on the lake are at another sea.
     let mut state = ring(62, 64, 2);

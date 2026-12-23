@@ -24,7 +24,7 @@ use serde::{Deserialize, Serialize};
 
 /// What some workers have to remember between two pieces of work.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub(super) enum Craft {
+pub(crate) enum Craft {
     #[default]
     Nothing,
     /// The tool or weapon a smith makes.

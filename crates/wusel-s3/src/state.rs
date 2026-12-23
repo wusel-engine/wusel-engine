@@ -10,6 +10,7 @@
 //! * On a land shared with other games the caller brings it along:
 //!   [`State::step_on`], [`State::apply_on`], [`State::with_ground`].
 
+use crate::save_layout;
 use crate::arena::{Arena, BuildingId};
 use crate::building::{Building, Part};
 use crate::command::{Command, CommandError};
@@ -243,14 +244,17 @@ impl State {
     pub fn load(file: &[u8]) -> Result<State, LoadError> {
         let head = file.get(..HEAD).filter(|h| &h[..4] == SAVE_MAGIC).ok_or(LoadError::Unknown)?;
         let version = u16::from_le_bytes([head[4], head[5]]);
-        if version != SAVE_VERSION {
+        if version > SAVE_VERSION || version < save_layout::HISTORY.layouts.last().map_or(0, |l| l.format as u16) {
             return Err(LoadError::Version(version));
         }
         let body = &file[HEAD..];
         if head[6..] != hash_bytes(body).to_le_bytes() {
             return Err(LoadError::Damaged("the checksum is wrong".into()));
         }
-        let mut state: State = bincode::deserialize(body).map_err(|e| LoadError::Damaged(e.to_string()))?;
+        let (mut state, from) = save_layout::HISTORY.read::<State>(body, version.into()).map_err(LoadError::Damaged)?;
+        if let Some(from) = from {
+            save_layout::upgrade(&mut state, from.format);
+        }
         state.check().map_err(|e| LoadError::Damaged(e.into()))?;
         state.with(|w| w.restore());
         Ok(state)

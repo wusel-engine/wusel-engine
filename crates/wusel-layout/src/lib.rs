@@ -67,6 +67,20 @@ impl History {
         Ok(out)
     }
 
+    /// Reads a state in layout `format`. The second value is the layout it was
+    /// converted from, if it was not the current one.
+    pub fn read<T: serde::de::DeserializeOwned>(&self, body: &[u8], format: u32) -> Result<(T, Option<&'static Layout>), Error> {
+        let get = |b: &[u8]| bincode::deserialize(b).map_err(|e| format!("reading the state: {e}"));
+        if format == self.current {
+            return Ok((get(body)?, None));
+        }
+        if format > self.current {
+            return Err(format!("made with a newer version (save format {format}, this one knows up to {})", self.current));
+        }
+        let (from, body) = self.migrate(body, format)?;
+        Ok((get(&body)?, Some(from)))
+    }
+
     /// A state in layout `format` (0 = unknown: written without a format, so
     /// any of the old layouts) encoded in the current layout. Returns the
     /// layout it was found to be in.

@@ -501,12 +501,15 @@ impl Crew {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut kept = self.kept.clone();
         kept.memories.extend(self.seats.iter().map(|(&player, (computer, brain))| (player, (computer.clone(), brain.memory()))));
-        bincode::serialize(&kept).unwrap_or_default()
+        bincode::serialize(&(env!("CARGO_PKG_VERSION"), kept)).unwrap_or_default()
     }
 
-    /// The crew of a savegame. A damaged one begins without memories.
-    pub fn from_bytes(b: &[u8]) -> Crew {
-        Crew { seats: BTreeMap::new(), kept: bincode::deserialize(b).unwrap_or_default() }
+    /// The crew of a savegame. A damaged one begins without memories, and so does that of another
+    /// version: what a computer player notes down may have changed. It looks at the map and goes on.
+    pub fn from_bytes(mut b: &[u8]) -> Crew {
+        let version = bincode::deserialize_from::<_, String>(&mut b).unwrap_or_default();
+        let kept = if version == env!("CARGO_PKG_VERSION") { bincode::deserialize(b).unwrap_or_default() } else { Kept::default() };
+        Crew { seats: BTreeMap::new(), kept }
     }
 }
 

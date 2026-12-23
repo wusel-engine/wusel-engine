@@ -6,8 +6,7 @@ license.workspace = true
 description = "Loads savegames of older versions: stored layouts, converted by name"
 
 [dependencies]
+bincode = "1"
+serde = "1"
 serde-reflection = "0.6.0"
 serde_json = "1"
-
-[dev-dependencies]
-bincode = "1"

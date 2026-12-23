@@ -165,6 +165,7 @@ pub mod player;
 pub mod queries;
 pub mod rng;
 pub mod roads;
+pub mod save_layout;
 pub mod seas;
 pub mod settings;
 pub mod ships;
@@ -226,8 +227,8 @@ pub struct State {
 pub enum SaveError {
     #[error("the saved game is damaged")]
     Damaged,
-    #[error("the saved game is of another version: {0}")]
-    Format(#[from] bincode::Error),
+    #[error("the saved game cannot be read: {0}")]
+    Format(String),
 }
 
 /// Bytes of the checksum at the end of a saved game.
@@ -358,19 +359,26 @@ impl State {
     }
 
     pub fn save(&self) -> Result<Vec<u8>, SaveError> {
-        let mut data = bincode::serialize(self)?;
+        let mut data = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
+        bincode::serialize_into(&mut data, self).map_err(|e| SaveError::Format(e.to_string()))?;
         data.extend(Hasher::of(&data).to_le_bytes());
         Ok(data)
     }
 
     /// Reads what [`State::save`] wrote. The checksum finds damage, so that a match with
-    /// impossible contents does not start and fail later on.
+    /// impossible contents does not start and fail later on. Those of older versions are
+    /// converted ([`save_layout`]).
     pub fn load(data: &[u8]) -> Result<Self, SaveError> {
         let (data, checksum) = data.split_last_chunk::<CHECKSUM>().ok_or(SaveError::Damaged)?;
         if Hasher::of(data).to_le_bytes() != *checksum {
             return Err(SaveError::Damaged);
         }
-        Ok(bincode::deserialize(data)?)
+        let (format, body) = data.split_first_chunk::<4>().ok_or(SaveError::Damaged)?;
+        let (mut state, from) = save_layout::HISTORY.read::<Self>(body, u32::from_le_bytes(*format)).map_err(SaveError::Format)?;
+        if let Some(from) = from {
+            save_layout::upgrade(&mut state, from.format);
+        }
+        Ok(state)
     }
 
     /// A number that is the same on all machines as long as the match is.

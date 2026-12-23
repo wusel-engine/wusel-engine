@@ -53,6 +53,7 @@ pub enum WorkState {
 
 /// What a worker keeps in mind for his trade.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename = "WorkerTask")]
 pub struct Task {
     /// The node outside he works at or is going to. It is reserved. A hunter keeps the place
     /// he shoots from here, which is not.

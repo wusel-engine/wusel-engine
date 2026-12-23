@@ -6,19 +6,43 @@
 //! ```
 
 use crate::{History, diff};
-use serde_reflection::{ContainerFormat, Registry};
+use serde_reflection::{ContainerFormat, Format, FormatHolder, Registry};
 use std::collections::BTreeSet;
 
 /// Panics if the tracer has not seen every variant of an enum. (It explores
 /// one behind a `Vec` or `Option` only once: trace each enum by itself.)
 pub fn complete(layout: Registry) -> Registry {
+    let mut missing = Vec::new();
     for (name, c) in &layout {
-        if let ContainerFormat::Enum(variants) = c {
-            let all = variants.keys().copied().eq(0..variants.len() as u32);
-            assert!(all, "the enum {name} is not fully traced: trace it by itself");
+        if let ContainerFormat::Enum(variants) = c
+            && !variants.keys().copied().eq(0..variants.len() as u32)
+        {
+            missing.push(name.as_str());
         }
     }
+    assert!(missing.is_empty(), "enums that are not fully traced: {}: trace them by themselves", missing.join(", "));
     layout
+}
+
+/// Only what belongs to the type `root`. (Enums that were traced by themselves need not be part of
+/// it.)
+pub fn part_of(root: &str, layout: Registry) -> Registry {
+    let mut open = vec![root.to_string()];
+    let mut found = Registry::new();
+    while let Some(name) = open.pop() {
+        if let Some(c) = layout.get(&name).filter(|_| !found.contains_key(&name)) {
+            let mut c = c.clone();
+            c.visit_mut(&mut |f: &mut Format| {
+                if let Format::TypeName(n) = f {
+                    open.push(n.clone());
+                }
+                Ok(())
+            })
+            .expect("a complete layout");
+            found.insert(name, c);
+        }
+    }
+    found
 }
 
 /// The traced layout is the stored one of the current format, and every

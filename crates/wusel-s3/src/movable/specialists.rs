@@ -28,6 +28,7 @@ const SIGN_DISTANCE: i32 = 2;
 const THEFTS: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename = "SpecialistTask")]
 pub struct Task {
     /// The place where they were sent.
     pub around: Pos,

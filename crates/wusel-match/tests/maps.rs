@@ -176,6 +176,74 @@ fn what_can_be_mixed() {
     }
 }
 
+/// A match of tribes of Settlers II and IV on a map of the latter.
+fn mixed(book: &Rulebook) -> Option<Match> {
+    let path = map_of(GameId::S4)?;
+    let map = MapData::open(GameId::S4, &path).unwrap();
+    let mut s = Setup::for_map(&map, "Test", "Host", GameId::ALL.to_vec()).unwrap();
+    s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+    s.apply(0, Wish::Tribe { local: 0, tribe: Some(Tribe { game: GameId::S2, number: 0 }) }).then_some(())?;
+    s.begin(&map, Some(&path), book, 1).ok().filter(|m| m.mixed().is_some())
+}
+
+/// What the stored layouts say is what a real match writes, byte for byte: that lets later
+/// versions convert it. With `WUSEL_SAVE_FIXTURE=1` the states are kept in the folder
+/// `WUSEL_MATCH_FIXTURES` (they hold data of the games' maps, so they never go into the
+/// repository); do that for every release. All that are there have to load and go on.
+#[test]
+fn savegames_of_every_version_load() {
+    let s4 = files::folder(GameId::S4).map(|f| std::sync::Arc::new(wusel_game::rules::Rules::load(&f, true).unwrap()));
+    let book = Rulebook { s4, wl: None };
+    let folder = std::env::var_os("WUSEL_MATCH_FIXTURES").map(PathBuf::from);
+    let all = GameId::ALL.into_iter().map(|g| (format!("{g:?}"), begin(g, &book, &[]).map(|b| b.0)));
+    for (name, m) in all.chain([("mixed".to_owned(), mixed(&book))]) {
+        let Some(mut m) = m else { continue };
+        if name == "S1" {
+            for player in 1..=2 {
+                let at = m.s2().unwrap().best_castle().unwrap();
+                m.step(&[(player, wusel_s2::commands::Command::PlaceCastle { at }.into())]);
+            }
+        }
+        order(&mut m);
+        for _ in 0..2000 {
+            m.step(&[]);
+        }
+        let same = |history: &wusel_layout::History, body: &[u8]| {
+            let layout = history.current().registry();
+            assert!(history.convert(body, &layout, &layout).unwrap() == body, "{name}: {}", history.root);
+        };
+        if let Some(g) = m.s2() {
+            let file = g.save().unwrap();
+            same(&wusel_s2::save_layout::HISTORY, &file[4..file.len() - 8]);
+        }
+        if let Some(g) = m.s3() {
+            same(&wusel_s3::save_layout::HISTORY, &g.save()[14..]);
+        }
+        if let Some(g) = m.wl() {
+            let file = g.save();
+            let mut body = &file[4..];
+            let _: (u64, Vec<Vec<String>>) = bincode::deserialize_from(&mut body).unwrap();
+            same(&wusel_wl::save_layout::HISTORY, body);
+        }
+        let extras = m.extras();
+        same(&wusel_match::save_layout::BESIDE, &extras[4..extras.len() - 8]);
+        if let Some(folder) = folder.as_ref().filter(|_| std::env::var_os("WUSEL_SAVE_FIXTURE").is_some()) {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join(format!("{}-{name}.bin", env!("CARGO_PKG_VERSION"))), m.to_bytes()).unwrap();
+        }
+    }
+    let kept = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten().map(|e| e.path());
+    for path in kept {
+        let mut m = Match::from_bytes(&std::fs::read(&path).unwrap(), &book).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        for _ in 0..500 {
+            m.step(&[]);
+        }
+        let again = Match::from_bytes(&m.to_bytes(), &book).unwrap();
+        assert_eq!(again.state_hash(), m.state_hash(), "{}", path.display());
+        println!("{}: ok", path.display());
+    }
+}
+
 /// All missions of Settlers II begin with their script, some of Settlers III
 /// with their goals, and everybody in them plays the first player.
 #[test]

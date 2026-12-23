@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// A tower or castle that holds land.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename = "BorderTower")]
 pub struct Tower {
     pub player: u8,
     pub at: Pos,

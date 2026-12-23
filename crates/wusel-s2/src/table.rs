@@ -52,9 +52,13 @@ impl<T: Serialize, const N: usize> Serialize for Table<T, N> {
     }
 }
 
-impl<'de, T: Deserialize<'de>, const N: usize> Deserialize<'de> for Table<T, N> {
+/// A savegame of an older version has a shorter table: what is new comes last and gets nothing.
+impl<'de, T: Deserialize<'de> + Default, const N: usize> Deserialize<'de> for Table<T, N> {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let items = Vec::<T>::deserialize(d)?;
+        let mut items = Vec::<T>::deserialize(d)?;
+        if items.len() < N {
+            items.resize_with(N, T::default);
+        }
         items.try_into().map(Self).map_err(|_| D::Error::custom("wrong table size"))
     }
 }

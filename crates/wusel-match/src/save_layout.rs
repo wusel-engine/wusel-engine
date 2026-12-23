@@ -1,0 +1,80 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Savegames of older versions: what a match keeps besides the states of its games (each of
+//! those has its own `save_layout`). See [`wusel_layout`].
+//!
+//! Savegames of every released version must keep loading in every later one: never drop a layout,
+//! never use a format number twice. How to make a new one: the test below says it.
+
+use wusel_layout::{History, Layout};
+
+/// The number of the layouts in this file. Raise it when a stored type changes.
+pub const SAVE_FORMAT: u32 = 1;
+
+macro_rules! layout {
+    ($format:expr, $versions:expr, $file:expr) => {
+        Layout { format: $format, versions: $versions, json: include_str!(concat!("../layouts/", $file)) }
+    };
+}
+
+/// Colours, computer players, changed numbers, curves.
+pub static BESIDE: History =
+    History { root: "Beside", current: SAVE_FORMAT, layouts: &[layout!(1, "0.4.0 –", "beside/1.json")], renames: &[] };
+
+/// What connects two games on one map.
+pub static MIXED: History =
+    History { root: "Rest", current: SAVE_FORMAT, layouts: &[layout!(1, "0.4.0 –", "mixed/1.json")], renames: &[] };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_reflection::{Tracer, TracerConfig};
+    use wusel_layout::check;
+
+    /// When this fails, a type that is saved has changed. Raise the format number, write the new
+    /// layouts with `WUSEL_WRITE_LAYOUT=1` and put them at the top of both lists. Old savegames are
+    /// then converted: what is new gets nothing (0, false, empty, None, the first variant), what is
+    /// gone is dropped, renamed fields and variants go into `renames`.
+    #[test]
+    fn stored_layouts_are_current() {
+        let new = || Tracer::new(TracerConfig::default());
+        let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/layouts");
+        let mut t = new();
+        t.trace_simple_type::<crate::GameId>().unwrap();
+        t.trace_simple_type::<crate::ai::Cheat>().unwrap();
+        t.trace_simple_type::<crate::Beside>().unwrap();
+        let beside = check::complete(check::part_of(BESIDE.root, t.registry_unchecked()));
+        let mut t = new();
+        macro_rules! enums {
+            ($($t:ty),* $(,)?) => { $( t.trace_simple_type::<$t>().unwrap(); )* };
+        }
+        enums!(
+            wusel_game::ai::eco::Entry,
+            wusel_game::ai::eco::Goal,
+            wusel_game::animals::AState,
+            wusel_game::dark::ShamanSpell,
+            wusel_game::dark::Task,
+            wusel_game::entity::Activity,
+            wusel_game::entity::Kind,
+            wusel_game::entity::PileRole,
+            wusel_game::entity::RoleState,
+            wusel_game::game::Command,
+            wusel_game::game::PriorityMove,
+            wusel_game::magic::FutureKind,
+            wusel_game::military::Mode,
+            wusel_game::military::TowerOp,
+            wusel_game::script::ScriptOutput,
+            wusel_game::specialists::Phase,
+            wusel_game::trade::Courier,
+            wusel_game::vehicle::Order,
+            wusel_game::walk::State,
+            wusel_game::world::Edge,
+        );
+        t.trace_simple_type::<crate::mixed::Rest>().unwrap();
+        let mixed = check::complete(check::part_of(MIXED.root, t.registry_unchecked()));
+        // (both are written before one of them complains)
+        let done = [(&BESIDE, beside, "beside"), (&MIXED, mixed, "mixed")]
+            .map(|(h, l, name)| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| check::matches(h, &l, &format!("{folder}/{name}"), 1))));
+        done.into_iter().for_each(|d| d.unwrap());
+    }
+}

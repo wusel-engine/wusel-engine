@@ -7,6 +7,7 @@
 //! The whole match: time, things on the map, players, and the list of what
 //! happens when.
 
+use crate::save_layout;
 use crate::arena::{Arena, Id};
 use crate::bob::{Bob, Critter, Job, Worker};
 use crate::building::Building;
@@ -91,6 +92,20 @@ pub enum Note {
     Sound { at: Pt, sound: wusel_formats_wl::model::Sound },
     /// The land looks different here.
     Land { at: Pt, radius: u32 },
+}
+
+/// What the numbers in a state stand for: the names of all things in the data, list by list.
+fn names(data: &Data) -> Vec<Vec<String>> {
+    macro_rules! of {
+        ($list:ident) => { data.$list.iter().map(|x| x.object.name.clone()).collect() };
+    }
+    vec![
+        of!(wares), of!(workers), of!(buildings), of!(immovables), of!(ships), of!(critters),
+        data.terrains.iter().map(|t| t.name.clone()).collect(),
+        data.resources.iter().map(|r| r.name.clone()).collect(),
+        data.attributes.clone(),
+        data.tribes.iter().map(|t| t.name.clone()).collect(),
+    ]
 }
 
 #[derive(Clone, Default)]
@@ -390,14 +405,23 @@ impl State {
     }
 
     pub fn save(&self) -> Vec<u8> {
-        bincode::serialize(&(self.data.fingerprint, self)).expect("a state can be written")
+        let mut out = save_layout::SAVE_FORMAT.to_le_bytes().to_vec();
+        bincode::serialize_into(&mut out, &(self.data.fingerprint, names(&self.data))).expect("a state can be written");
+        bincode::serialize_into(&mut out, self).expect("a state can be written");
+        out
     }
 
     pub fn load(bytes: &[u8], data: Arc<Data>) -> Result<State, String> {
-        if bincode::deserialize::<u64>(bytes).map_err(|e| e.to_string())? != data.fingerprint {
+        let (format, mut rest) = bytes.split_first_chunk::<4>().ok_or("the state is cut short")?;
+        let (fingerprint, saved): (u64, Vec<Vec<String>>) = bincode::deserialize_from(&mut rest).map_err(|e| e.to_string())?;
+        // (other texts, times or pictures of the same things do no harm)
+        if fingerprint != data.fingerprint && saved != names(&data) {
             return Err("this game was played with another version of Widelands' data".into());
         }
-        let (_, mut state): (u64, State) = bincode::deserialize(bytes).map_err(|e| e.to_string())?;
+        let (mut state, from) = save_layout::HISTORY.read::<State>(rest, u32::from_le_bytes(*format))?;
+        if let Some(from) = from {
+            save_layout::upgrade(&mut state, from.format);
+        }
         state.know(data);
         Ok(state)
     }

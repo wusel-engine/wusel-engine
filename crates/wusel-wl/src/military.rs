@@ -20,6 +20,7 @@ use wusel_formats_wl::model::{self, BuildingKind, Item};
 
 /// Something for one of the soldiers to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename = "SoldierOrder")]
 struct Order {
     soldier: Id,
     /// A soldier outside, or a building to attack.
