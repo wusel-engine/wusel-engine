@@ -83,7 +83,7 @@ impl Ui {
                 }
             }
         }
-        if self.saves.name.trim().is_empty() && !self.saves.editing {
+        if crate::options::on("save_name") && self.saves.name.trim().is_empty() && !self.saves.editing {
             // a ready name for a new save (a phone has no keyboard at hand):
             // "Game 11-03 14.52" — tap the field to change it
             let now = crate::spmenu::format_time(std::time::SystemTime::now());

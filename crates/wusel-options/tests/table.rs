@@ -109,6 +109,7 @@ fn shared_or_personal() {
         "repeat_build",
         "map_search",
         "destination_list",
+        "save_name",
         "game_speed",
         "split_screen",
         "frame_log",

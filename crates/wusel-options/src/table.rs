@@ -122,6 +122,7 @@ pub const OPTIONS: &[Opt] = &[
     ),
     local("map_search", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("destination_list", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
+    local("save_name", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("window_comfort", C::Interface, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("quick_orders", C::Interface, &[S1, S2], Kind::Switch, [0, 1, 1]),
     local("road_preview", C::Interface, &[S1, S2], Kind::Switch, [0, 0, 1]),
