@@ -2,7 +2,9 @@
 
 //! Our own pictures of buildings that a tribe of the original games does not have, drawn in the
 //! manner of that tribe. Rules of another game or of an addon need them: a charcoal burner for
-//! the Romans of The Settlers II, a hunter for those of The Settlers III.
+//! the Romans of The Settlers II, a hunter and a stone mine for the peoples of The Settlers III.
+//! In The Settlers III only the Romans burn charcoal, in The Settlers IV only the Vikings: the
+//! other peoples and tribes of both have a burner here.
 //!
 //! [`people`] has figures that move: people, carts and ships.
 //!
@@ -33,11 +35,19 @@ pub enum Kind {
     Hunter,
     /// Of an alchemist.
     Laboratory,
+    /// A mine for stone or granite.
+    Stonemine,
 }
 
 impl Kind {
-    pub const ALL: [Self; 5] =
-        [Self::Charburner, Self::Residence, Self::Healer, Self::Hunter, Self::Laboratory];
+    pub const ALL: [Self; 6] = [
+        Self::Charburner,
+        Self::Residence,
+        Self::Healer,
+        Self::Hunter,
+        Self::Laboratory,
+        Self::Stonemine,
+    ];
 }
 
 /// Whose buildings it stands among. A picture pixel is one of that game.
@@ -45,16 +55,34 @@ impl Kind {
 pub enum Manner {
     S2Romans,
     S3Romans,
+    S3Egyptians,
+    S3Asians,
+    S3Amazons,
+    S4Romans,
+    S4Vikings,
+    S4Mayans,
+    S4Trojans,
 }
 
 impl Manner {
-    pub const ALL: [Self; 2] = [Self::S2Romans, Self::S3Romans];
+    pub const ALL: [Self; 9] = [
+        Self::S2Romans,
+        Self::S3Romans,
+        Self::S3Egyptians,
+        Self::S3Asians,
+        Self::S3Amazons,
+        Self::S4Romans,
+        Self::S4Vikings,
+        Self::S4Mayans,
+        Self::S4Trojans,
+    ];
 
     /// How dark the shadows of the game are: alpha of its shadow pictures.
     pub const fn shadow(self) -> u8 {
         match self {
             Self::S2Romans => 64,
-            Self::S3Romans => 136,
+            Self::S3Romans | Self::S3Egyptians | Self::S3Asians | Self::S3Amazons => 136,
+            Self::S4Romans | Self::S4Vikings | Self::S4Mayans | Self::S4Trojans => 128,
         }
     }
 }
@@ -108,6 +136,39 @@ fn decode(file: &[u8]) -> Result<Pixels, png::DecodingError> {
     Ok(Pixels { width: info.width, height: info.height, rgba })
 }
 
+/// Places at a building of The Settlers III or IV, in pixels from its point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Yard {
+    /// The foot of the small flag in the player's colour, on the roof.
+    pub flag: [i8; 2],
+    /// The middle of the threshold, where people come out.
+    pub door: [i8; 2],
+    /// Free ground before the house, for goods.
+    pub goods: [i8; 2],
+}
+
+/// What a building of The Settlers IV takes of the ground, in cells of the map from its point:
+/// a cell to the right is 24 pixels, one down 12 and half a cell to the left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Plan {
+    /// Where nobody can walk: the row, its first and its last cell.
+    pub blocked: &'static [(i8, i8, i8)],
+    /// The cell before the threshold.
+    pub door: [i8; 2],
+    /// The pile of what the building needs.
+    pub takes: [i8; 2],
+    /// The pile of what it makes.
+    pub gives: [i8; 2],
+    /// Where its settler works in the open: at the mouth of a charcoal clamp.
+    pub works: [i8; 2],
+}
+
+impl Plan {
+    pub fn blocks(&self, [x, y]: [i8; 2]) -> bool {
+        self.blocked.iter().any(|&(row, first, last)| row == y && (first..=last).contains(&x))
+    }
+}
+
 /// Everything that belongs to one building. Its numbers count from the point of the building.
 pub struct Art {
     pub kind: Kind,
@@ -119,6 +180,10 @@ pub struct Art {
     pub door_y: i8,
     /// Where smoke rises while somebody works, and which of the game's kinds of smoke.
     pub smoke: Option<(u8, [i8; 2])>,
+    /// Not for The Settlers II: there the flag stands on the road.
+    pub yard: Option<Yard>,
+    /// Only for The Settlers IV, where every building has a ground plan of its own.
+    pub plan: Option<Plan>,
 }
 
 impl Art {
@@ -143,7 +208,7 @@ impl Art {
         &self.pictures[FRAME_SHADOW]
     }
 
-    /// The open door, to be drawn over the house. Settlers III has none.
+    /// The open door, to be drawn over the house. Settlers III and IV have none.
     pub fn door(&self, snowy: bool) -> Option<&Picture> {
         (self.pictures.len() > DOOR).then(|| self.at(DOOR, WINTER_DOOR, snowy))
     }
@@ -191,7 +256,9 @@ mod tests {
             for (n, p) in a.pictures.iter().enumerate() {
                 let what = format!("{:?} {n}", a.kind);
                 let i = p.get();
-                assert!(i.width > 5 && i.width < 160 && i.height > 5 && i.height < 160, "{what}");
+                // Those of The Settlers IV are half as large again.
+                let (wide, high) = if a.plan.is_some() { (260, 200) } else { (180, 160) };
+                assert!(i.width > 5 && i.width < wide && i.height > 5 && i.height < high, "{what}");
                 assert_eq!(i.rgba.len(), (i.width * i.height * 4) as usize, "{what}");
                 assert_eq!(p.shadow, n == SHADOW || n == FRAME_SHADOW, "{what}");
                 let full = if p.shadow { a.manner.shadow() } else { 255 };
@@ -203,6 +270,46 @@ mod tests {
             assert!(x > 0 && x < house.width as i32, "{:?}", a.kind);
             assert!(y > house.height as i32 / 2 && y < house.height as i32, "{:?}", a.kind);
             assert!(y + (a.door_y as i32) <= house.height as i32, "{:?}", a.kind);
+        }
+    }
+
+    /// The flag stands on the house, people and goods on the ground before it.
+    #[test]
+    fn the_yard_belongs_to_the_house() {
+        for a in all() {
+            assert_eq!(a.yard.is_none(), a.manner == Manner::S2Romans, "{:?}", a.kind);
+            let Some(yard) = a.yard else { continue };
+            let what = format!("{:?} {:?}", a.kind, a.manner);
+            let (house, [x, y]) = (a.house(false).get(), a.house(false).origin);
+            let covered = |[dx, dy]: [i8; 2]| {
+                let (x, y) = (x + dx as i32, y + dy as i32);
+                let inside = (0..house.width as i32).contains(&x) && (0..house.height as i32).contains(&y);
+                inside && house.rgba[(y as usize * house.width as usize + x as usize) * 4 + 3] > 0
+            };
+            assert!(covered(yard.flag), "{what}: flag");
+            assert!(yard.flag[1] < -20, "{what}: flag");
+            assert!(yard.door[1] > -10 && yard.goods[1] > 0, "{what}");
+            assert!(!covered(yard.goods), "{what}: goods");
+        }
+    }
+
+    /// Doors, piles and work are on free ground, each on its own cell near the house.
+    #[test]
+    fn ground_plans_leave_room_for_the_settlers() {
+        for a in all() {
+            let what = format!("{:?} {:?}", a.kind, a.manner);
+            assert_eq!(a.plan.is_some(), a.manner.shadow() == 128, "{what}: only Settlers IV");
+            let Some(plan) = a.plan else { continue };
+            assert!(plan.blocks([0, 0]), "{what}: the house stands on its point");
+            assert!(plan.blocked.windows(2).all(|w| w[0].0 + 1 == w[1].0), "{what}: a gap");
+            let places = [plan.door, plan.takes, plan.gives, plan.works];
+            for (n, &[x, y]) in places.iter().enumerate() {
+                assert!(!plan.blocks([x, y]) && !places[..n].contains(&[x, y]), "{what}: {n}");
+                let near = |&(row, first, last): &(i8, i8, i8)| {
+                    (row - y).abs() <= 1 && x >= first - 2 && x <= last + 2
+                };
+                assert!(plan.blocked.iter().any(near), "{what}: {n} is far away");
+            }
         }
     }
 

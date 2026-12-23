@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
-"""Puts finished pictures into the crate `wusel-drawings`: pack.py FOLDER_WITH_THE_PICTURES"""
+"""Puts finished pictures into the crate `wusel-drawings`: pack.py FOLDER_WITH_THE_PICTURES [NAME...]
+
+Without names it takes every building it finds in the folder. Beside the pictures of a building
+the crate keeps their numbers in a small file; the table is written from all of these files, so
+buildings that are already there stay. `pack.py -` only writes the table."""
+import glob
 import json
 import os
 import sys
@@ -7,10 +12,47 @@ from PIL import Image
 
 HOME = os.path.dirname(os.path.abspath(__file__))
 CRATE = os.path.join(HOME, "..", "..", "crates", "wusel-drawings")
-KINDS = [("burner", "Charburner", "S2Romans"), ("residence", "Residence", "S2Romans"), ("healer", "Healer", "S2Romans"),
-         ("laboratory", "Laboratory", "S2Romans"), ("hunter3", "Hunter", "S3Romans")]
+# picture's name in the folder, kind, manner
+BUILDINGS = [("burner", "Charburner", "S2Romans"), ("residence", "Residence", "S2Romans"), ("healer", "Healer", "S2Romans"),
+             ("laboratory", "Laboratory", "S2Romans"), ("hunter3", "Hunter", "S3Romans")]
+BUILDINGS += [(f"hunter3-{who}", "Hunter", f"S3{who.title()}s") for who in ("egyptian", "asian", "amazon")]
+BUILDINGS += [(f"mine3-{who}", "Stonemine", f"S3{who.title()}s") for who in ("roman", "egyptian", "asian", "amazon")]
+BUILDINGS += [(name, "Charburner", manner) for name, manner in (("roman4", "S4Romans"), ("mayan4", "S4Mayans"), ("trojan4", "S4Trojans"),
+                                                             ("egypt3", "S3Egyptians"), ("asian3", "S3Asians"), ("amazon3", "S3Amazons"))]
+KINDS = ["Charburner", "Residence", "Healer", "Laboratory", "Hunter", "Stonemine"]
+FOLDER = dict(S2Romans="s2-romans", S3Romans="s3-romans", S3Egyptians="s3-egyptians", S3Asians="s3-asians", S3Amazons="s3-amazons",
+              S4Romans="s4-romans", S4Mayans="s4-mayans", S4Trojans="s4-trojans")
 ORDER = ["house", "shadow", "frame", "frameshadow", "door", "winter", "winterdoor"]
-FOLDER = dict(S2Romans="s2-romans", S3Romans="s3-romans")
+
+PLACES = ["door", "takes", "gives", "works"]        # of a ground plan
+
+# The pictures of The Settlers III share one canvas a building. Here: where the corner of the model lies in it and how many
+# pixels one length of the model has (both as in `finish` of kit3.py); then points of the model: the middle of the house,
+# which lies on the point of the map, the foot of the flag on the roof, the threshold, and free ground for goods.
+CORNER = (92, 136)
+MODELS = {
+    "mine3-roman": (1.1, (17, 22, 0), (17, 47, 73), (-18, 24, 0), (-12, -4, 0)),
+    "mine3-egyptian": (1.12, (22, 21, 0), (9, 33, 64), (-1, 24, 0), (-14, 2, 0)),
+    "mine3-asian": (1.02, (20, 20, 0), (20, 20, 83), (-3, 17, 0), (-12, -8, 0)),
+    "mine3-amazon": (1.1, (27, 27, 0), (27, 27, 83), (-24, 22, 0), (-6, -4, 0)),
+    "hunter3-egyptian": (1.1, (23, 30, 0), (18, 43, 66), (-1, 43, 0), (-14, 12, 0)),
+    "hunter3-asian": (1.12, (20, 28, 0), (20, 28, 68), (-2, 6, 0), (-14, 28, 0)),
+    "hunter3-amazon": (1.02, (28, 28, 0), (28, 28, 81), (4, 21, 0), (0, -6, 0)),
+}
+# The charcoal burners of charcoal.py, whose models have one pixel a length: the corner in the canvas, the same points, and
+# where the smoke comes out. Those of The Settlers IV also have what covers the ground, as boxes (x0, y0, x1, y1) and rounds
+# (x, y, radius), and the wishes for the piles of logs and coal and for the place at the mouth of the clamp.
+BURNERS = {
+    "egypt3": ((70, 140), [(15, 28, 0), (25, 25, 66), (-3, 24, 0), (2, -16, 0)], (74, 1, 69), None),
+    "asian3": ((84, 132), [(15, 32, 0), (21, 14, 68), (-14, 28, 0), (-14, 4, 0)], (11, -27, 52), None),
+    "amazon3": ((74, 116), [(8, 12, 0), (15, 11, 81), (15, -14, 0), (16, -26, 0)], (-24, 20, 43), None),
+    "roman4": ((112, 162), [(17, 38, 0), (28, 6, 80), (30, -3, 0), (16, -44, 0)], (-29, 27, 56),
+               ([(0, 0, 56, 64), (36, -47, 56, -15)], [(-29, 27, 33), (-12, -21, 14)], (30, -56), (-22, -44), (-46, -8))),
+    "mayan4": ((134, 200), [(22, 38, 0), (15, 13, 79), (35, 0, 0), (24, -34, 0)], (-42, 29, 78),
+               ([(0, 0, 81, 79), (-84, -13, 0, 70), (76, 11, 112, 59), (42, -34, 66, -9)], [(-1, -26, 17)], (46, -46), (20, -40), (-54, -22))),
+    "trojan4": ((100, 162), [(21, 26, 0), (27, 6, 86), (-3, 22, 0), (-24, 20, 0)], (36, -33, 40),
+                ([(0, 0, 54, 66), (-9, -60, 55, -6), (-24, 48, -8, 72)], [(-26, -4, 12)], (-32, 44), (-44, -12), (-20, -33))),
+}
 
 
 def small(im):
@@ -27,41 +69,111 @@ def small(im):
     return out, dict(transparency=bytes(c[3] for c in table))
 
 
-def hut(src):
-    """The hunter's pictures share one canvas: cut them out and note where the node lies."""
-    node = (72, 87)
-    about = dict(door_y=0, smoke=[0, -6, -62])
-    for name, file in dict(house="house", shadow="house-shadow", frame="frame", frameshadow="frame-shadow").items():
-        im = Image.open(f"{src}/hunter3-{file}.png").convert("RGBA")
+def pixel(unit, x, y, z, corner=CORNER):
+    """Where a point of the model lies in the canvas; the camera looks down by 42 degrees."""
+    return corner[0] + unit * .7071 * (x - y), corner[1] - unit * (.7431 * z + .4731 * (x + y))
+
+
+def plan(corner, node, boxes, rounds, *wishes):
+    """The ground plan for The Settlers IV, in its cells: a cell to the right is 24 pixels, one down 12 and half a cell left."""
+    def model(x, y):
+        across, up = (node[0] + 24 * (x - y / 2) - corner[0]) / .7071, (corner[1] - node[1] - 12 * y) / .4731
+        return (up + across) / 2, (up - across) / 2
+
+    def covered(x, y):
+        a, b = model(x, y)
+        return any(x0 <= a <= x1 and y0 <= b <= y1 for x0, y0, x1, y1 in boxes) or any((a - x0) ** 2 + (b - y0) ** 2 <= q * q for x0, y0, q in rounds)
+
+    cells = [(x, y) for y in range(-9, 10) for x in range(-14, 15)]
+    rows = {}
+    for x, y in cells:
+        if covered(x, y):
+            rows.setdefault(y, []).append(x)
+    rows = [[y, min(row), max(row)] for y, row in sorted(rows.items())]
+    inside = lambda x, y: any(y == row and a <= x <= b for row, a, b in rows)
+    free, places = [c for c in cells if not inside(*c)], []
+    for wish in wishes:                       # the nearest free cell for each, no two at the same
+        places.append(min((c for c in free if c not in places), key=lambda c: (lambda p: (p[0] - wish[0]) ** 2 + (p[1] - wish[1]) ** 2)(model(*c))))
+    return dict(blocked=rows, **dict(zip(PLACES, map(list, places))))
+
+
+def cut(src, name):
+    """Pictures and numbers of a building of The Settlers III or IV, whose pictures are as large as the canvas."""
+    if name in MODELS:
+        unit, *points = MODELS[name]
+        node, *spots = [[round(v) for v in pixel(unit, *p)] for p in points]
+        spots = [[x - node[0], y - node[1]] for x, y in spots]
+        about = dict(door_y=0, yard=dict(zip(("flag", "door", "goods"), spots)))
+    elif name in BURNERS:
+        corner, points, hole, ground = BURNERS[name]
+        node, flag, door, goods, smoke = [[round(v) for v in pixel(1, *p, corner)] for p in (*points, hole)]
+        spots = [[x - node[0], y - node[1]] for x, y in (flag, door, goods, smoke)]
+        about = dict(door_y=0, smoke=[0, *spots.pop()], yard=dict(zip(("flag", "door", "goods"), spots)))
+        if ground:
+            boxes, rounds, *wishes = ground
+            about["plan"] = plan(corner, node, boxes, rounds, points[2][:2], *wishes)
+    else:
+        node, about = (72, 87), dict(door_y=0, smoke=[0, -6, -62], yard=dict(flag=[32, -27], door=[25, 16], goods=[-18, 22]))
+    pictures = {}
+    for what, file in dict(house="house", shadow="house-shadow", frame="frame", frameshadow="frame-shadow").items():
+        im = Image.open(f"{src}/{name}-{file}.png").convert("RGBA")
         x, y, r, b = im.getchannel("A").getbbox()
-        im.crop((x, y, r, b)).save(f"{src}/hunter3-{name}-cut.png")
-        about[name] = [node[0] - x, node[1] - y]
-    with open(f"{src}/hunter3.json", "w") as f:
-        json.dump(about, f)
+        pictures[what] = im.crop((x, y, r, b))
+        about[what] = [node[0] - x, node[1] - y]
+    return pictures, about
 
 
-src, rows, statics = sys.argv[1], [], []
-hut(src)
-for name, kind, manner in KINDS:
-    with open(f"{src}/{name}.json") as f:
-        about = json.load(f)
+def take(src, name, kind, manner):
     folder = f"{CRATE}/pictures/{FOLDER[manner]}"
     os.makedirs(folder, exist_ok=True)
-    pictures, own = [], kind.upper()
-    for what in ORDER:
-        if what not in about:
-            continue
-        im, extra = small(Image.open(f"{src}/{name}-{what}{'-cut' if name == 'hunter3' else ''}.png"))
-        file = f"{kind.lower()}-{what}.png"
-        im.save(f"{folder}/{file}", optimize=True, **extra)
-        x, y = about[what]
-        pictures.append(f"    Picture::new(include_bytes!(\"../pictures/{FOLDER[manner]}/{file}\"), [{x}, {y}], {str('shadow' in what).lower()}),\n")
-    smoke = about.get("smoke")
-    smoke = f"Some(({smoke[0]}, [{smoke[1]}, {smoke[2]}]))" if smoke else "None"
-    statics.append(f"#[rustfmt::skip]\nstatic {own}: [Picture; {len(pictures)}] = [\n{''.join(pictures)}];\n")
-    rows.append(f"    Art {{\n        kind: Kind::{kind},\n        manner: Manner::{manner},\n        pictures: &{own},\n"
-                f"        snow: {str('winter' in about).lower()},\n        door_y: {about['door_y']},\n        smoke: {smoke},\n    }},\n")
-with open(f"{CRATE}/src/table.rs", "w") as f:
-    f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/buildings/pack.py`.\n\n"
-            "use crate::{Art, Kind, Manner, Picture};\n\n" + "\n".join(statics) +
-            f"\npub static ALL: [Art; {len(rows)}] = [\n{''.join(rows)}];\n")
+    if manner == "S2Romans":
+        with open(f"{src}/{name}.json") as f:
+            about = json.load(f)
+        pictures = {what: Image.open(f"{src}/{name}-{what}.png") for what in ORDER if what in about}
+    else:
+        pictures, about = cut(src, name)
+    for what, im in pictures.items():
+        im, extra = small(im)
+        im.save(f"{folder}/{kind.lower()}-{what}.png", optimize=True, **extra)
+    with open(f"{folder}/{kind.lower()}.json", "w") as f:
+        json.dump(about, f)
+        f.write("\n")
+
+
+def table():
+    rows, statics = [], []
+    for manner, folder in FOLDER.items():
+        for kind in KINDS:
+            path = f"{CRATE}/pictures/{folder}/{kind.lower()}.json"
+            if not os.path.exists(path):
+                continue
+            with open(path) as f:
+                about = json.load(f)
+            own = f"{folder}_{kind}".replace("-", "_").upper()
+            pictures = [f"    Picture::new(include_bytes!(\"../pictures/{folder}/{kind.lower()}-{what}.png\"), "
+                        f"[{about[what][0]}, {about[what][1]}], {str('shadow' in what).lower()}),\n" for what in ORDER if what in about]
+            smoke, yard = about.get("smoke"), about.get("yard")
+            smoke = f"Some(({smoke[0]}, [{smoke[1]}, {smoke[2]}]))" if smoke else "None"
+            yard = f"Some(Yard {{ {', '.join(f'{k}: [{x}, {y}]' for k, (x, y) in yard.items())} }})" if yard else "None"
+            plan = "None"
+            if "plan" in about:
+                cells = about["plan"]
+                ground = ", ".join(f"({y}, {a}, {b})" for y, a, b in cells["blocked"])
+                plan = f"Some(Plan {{ blocked: &[{ground}], {', '.join(f'{k}: [{x}, {y}]' for k in PLACES for x, y in [cells[k]])} }})"
+            statics.append(f"#[rustfmt::skip]\nstatic {own}: [Picture; {len(pictures)}] = [\n{''.join(pictures)}];\n")
+            rows.append(f"    Art {{\n        kind: Kind::{kind},\n        manner: Manner::{manner},\n        pictures: &{own},\n"
+                        f"        snow: {str('winter' in about).lower()},\n        door_y: {about['door_y']},\n        smoke: {smoke},\n"
+                        f"        yard: {yard},\n        plan: {plan},\n    }},\n")
+    with open(f"{CRATE}/src/table.rs", "w") as f:
+        f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/buildings/pack.py`.\n\n"
+                "use crate::{Art, Kind, Manner, Picture, Plan, Yard};\n\n" + "\n".join(statics) +
+                f"\npub static ALL: [Art; {len(rows)}] = [\n{''.join(rows)}];\n")
+
+
+if __name__ == "__main__":
+    src, names = sys.argv[1], sys.argv[2:]
+    for name, kind, manner in BUILDINGS if src != "-" else []:
+        if name in names or not names and glob.glob(f"{src}/{name}-house.png"):
+            take(src, name, kind, manner)
+            print(name)
+    table()
