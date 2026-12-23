@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Once};
 use wusel_match::ai::{self, Crew};
-use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish};
+use wusel_match::setup::{Device, MapData, Setup, Tribe, Wish, WlGame};
 use wusel_match::starts::{Kind, Node, Spots};
 use wusel_match::{GameId, Match, Rulebook, files};
 
@@ -54,16 +54,20 @@ fn computers() {
 
 /// A computer player on every place.
 fn setup(game: GameId, map: &MapData) -> Setup {
-    computers();
     let mut s = Setup::for_map(map, "Test", "Host", files::installed()).unwrap();
     s.starts.kind = Kind::Free;
+    fill(&mut s, game);
+    s
+}
+
+fn fill(s: &mut Setup, game: GameId) {
+    computers();
     for (i, p) in s.places.iter_mut().enumerate() {
         p.tribe = Some(p.tribe.filter(|_| p.fixed).unwrap_or(Tribe { game, number: if game == GameId::S1 { 0 } else { i as u8 % 3 } }));
         p.computer = p.tribe.and_then(ai::stand_in);
         assert!(p.computer.is_some(), "nobody plays {:?}", p.tribe);
         p.closed = false;
     }
-    s
 }
 
 /// Everybody at a place that somebody could have pointed at.
@@ -205,6 +209,51 @@ fn both_anywhere() {
         }
     }
     assert!(played > 0 || all.is_empty(), "no map for both");
+}
+
+/// Two more than the map has places for.
+#[test]
+fn more_players() {
+    let book = book();
+    for game in GameId::ALL {
+        let Some(path) = maps(game).into_iter().next() else { continue };
+        let map = MapData::open(game, &path).unwrap();
+        let mut s = setup(game, &map);
+        let many = s.places.len() + 2;
+        s.set_places(many);
+        fill(&mut s, game);
+        let spots = Spots::of(&map, &book).unwrap();
+        s.settle(&spots, 4).unwrap();
+        let mut a = s.begin(&map, Some(&path), &book, 4).unwrap_or_else(|e| panic!("{game:?}: {e}"));
+        assert_eq!(usize::from(a.players()), many, "{game:?}");
+        let mut b = Match::from_bytes(&a.to_bytes(), &book).unwrap();
+        for n in 1..=many as u8 {
+            assert!(first_house(&a, n).is_some(), "{game:?}: player {n} has nothing at {:?}", s.place(n).unwrap().at);
+        }
+        let orders = go_on(&mut a, &mut b, &book);
+        println!("{game:?}: {many} players, {orders} orders");
+        assert_eq!(a.state_hash(), b.state_hash(), "{game:?}");
+        assert!((1..=many as u8).all(|n| !a.defeated(n)), "{game:?}");
+    }
+}
+
+/// Whatever people of Widelands begin with, it stands where they wanted.
+#[test]
+fn widelands_starts_anywhere() {
+    let book = book();
+    let Some(path) = maps(GameId::Wl).into_iter().next() else { return };
+    let map = MapData::open(GameId::Wl, &path).unwrap();
+    let mut s = setup(GameId::Wl, &map);
+    let spots = Spots::of(&map, &book).unwrap();
+    s.settle(&spots, 11).unwrap();
+    for start in s.wl.unwrap_or_default().starts() {
+        s.wl = Some(WlGame { start, ..s.wl.unwrap_or_default() });
+        let m = s.begin(&map, Some(&path), &book, 2).unwrap();
+        for n in s.players() {
+            let house = first_house(&m, n).unwrap_or_else(|| panic!("start {start}: player {n} has nothing"));
+            assert!(spots.distance(house, s.place(n).unwrap().at.unwrap()) <= 12, "start {start}: player {n} at {house:?}");
+        }
+    }
 }
 
 /// Nobody has chosen, or some have no tower of the map any more: `begin` finds
