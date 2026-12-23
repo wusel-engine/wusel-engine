@@ -6,6 +6,7 @@ use super::files::{Files, set};
 use crate::drawn::{self, Drawing};
 use crate::look::{Image, PictureId};
 use crate::picture;
+use wusel_drawings::{Pixels, people};
 use wusel_formats::gfx::is_player_colored;
 
 /// How dark shadows are: Settlers II takes 64, Settlers IV 128. Over the
@@ -111,6 +112,46 @@ pub fn own_building(art: u32, picture: usize) -> Picture {
     Picture::new(BUILDINGS, art * 16 + picture as u32)
 }
 
+/// The same for our own figures.
+const PEOPLE: u8 = 253;
+
+/// A picture of a figure of our own: its number in [`people::all`], that of its move, the
+/// direction from the east and the frame.
+pub fn own_figure(person: u32, act: usize, row: u32, frame: u32) -> Picture {
+    Picture::new(PEOPLE, person << 20 | (act as u32) << 12 | row << 8 | frame)
+}
+
+fn load_figure(number: u32, shadow: bool) -> Option<Image> {
+    let act = people::all().get(number as usize >> 20)?.acts.get(number as usize >> 12 & 0xff)?;
+    let (row, frame) = (number as usize >> 8 & 15, number as usize & 0xff);
+    let people::Frame { shadow: dark, player, body } = act.frame(row, frame);
+    if shadow {
+        let Pixels { width, height, mut rgba } = dark.pixels;
+        rgba.chunks_exact_mut(4).for_each(|p| p[3] = if p[3] > 0 { SHADOW } else { 0 });
+        return picture::crop(&Image { width, height, origin: dark.origin, rgba, player: None });
+    }
+    // Both layers in one picture that is large enough for them.
+    let layers = [&body, &player];
+    let left = layers.iter().map(|l| l.origin[0]).max()?;
+    let top = layers.iter().map(|l| l.origin[1]).max()?;
+    let width = layers.iter().map(|l| left - l.origin[0] + l.pixels.width as i32).max()?;
+    let height = layers.iter().map(|l| top - l.origin[1] + l.pixels.height as i32).max()?;
+    let lay = |layers: &[&people::Cut]| {
+        let mut rgba = vec![0; (width * height * 4) as usize];
+        for l in layers.iter().filter(|l| l.pixels.width > 0) {
+            for (i, p) in l.pixels.rgba.chunks_exact(4).enumerate().filter(|(_, p)| p[3] > 0) {
+                let (x, y) = (i as i32 % l.pixels.width as i32, i as i32 / l.pixels.width as i32);
+                let at = (y + top - l.origin[1]) * width + x + left - l.origin[0];
+                rgba[at as usize * 4..][..4].copy_from_slice(p);
+            }
+        }
+        rgba
+    };
+    let (width, height) = (width as u32, height as u32);
+    let (rgba, player) = (lay(&layers), Some(lay(&[&player])));
+    picture::crop(&Image { width, height, origin: [left, top], rgba, player })
+}
+
 fn load_building(number: u32, shadow: bool) -> Option<Image> {
     let art = wusel_drawings::all().get(number as usize / 16)?;
     let p = art.pictures.get(number as usize % 16 + shadow as usize)?;
@@ -142,6 +183,9 @@ pub fn load(files: &Files, id: PictureId) -> Option<Image> {
     }
     if picture.set == BUILDINGS {
         return load_building(picture.number, shadow);
+    }
+    if picture.set == PEOPLE {
+        return load_figure(picture.number, shadow);
     }
     let set = files.set(picture.set)?;
     let decode = |number: u32, player: usize| {
@@ -238,7 +282,28 @@ mod tests {
             let plain = p.paint(Paint::None);
             assert_eq!(Picture::from_id(p.shadow()), Some((plain, true)));
         }
+        let figure = own_figure(77, 9, 5, 11);
+        assert_eq!(Picture::from_id(figure.id()), Some((figure, false)));
         assert_eq!(Picture::from_id(PictureId(u64::MAX)), None);
         assert_eq!(Picture::from_id(PictureId(200 << 40)), None);
+    }
+
+    #[test]
+    fn figures_are_whole_in_every_direction() {
+        for (n, who) in (0..).zip(people::all()).filter(|(_, p)| p.tribe.game() == 4) {
+            for (move_, act) in who.acts.iter().enumerate() {
+                for row in 0..act.rows() as u32 {
+                    let what = format!("{:?} {:?} {:?} {row}", who.tribe, who.job, act.what);
+                    let picture = own_figure(n, move_, row, act.frames() as u32 - 1);
+                    let image = load_figure(picture.number, false).expect(&what);
+                    let frame = act.frame(row as usize, act.frames() - 1);
+                    let visible = |rgba: &[u8]| rgba.chunks(4).filter(|p| p[3] > 0).count();
+                    let layers = [&frame.body, &frame.player].map(|l| visible(&l.pixels.rgba));
+                    assert_eq!(visible(&image.rgba), layers[0] + layers[1], "{what}");
+                    assert_eq!(image.player.map(|p| visible(&p)), Some(layers[1]), "{what}");
+                    assert!(load_figure(picture.number, true).is_some(), "{what}: shadow");
+                }
+            }
+        }
     }
 }

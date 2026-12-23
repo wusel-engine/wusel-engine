@@ -152,7 +152,7 @@ pub fn settler(kind: Settler, tribe: Tribe) -> Found {
         S::Slaughterer => same("BU"),
         S::CharcoalBurner if tribe == Tribe::Viking => same("CO"),
         S::CharcoalBurner => {
-            stand("CO", Tribe::Viking, "only the Vikings burn charcoal", "CharcoalBurner")
+            stand("CO", Tribe::Viking, "only the Vikings burn charcoal", "Charburner")
         }
         S::Waterworker => same("W"),
         S::Winegrower | S::Brewer | S::Distiller | S::MeadBrewer => match tribe {
@@ -165,7 +165,7 @@ pub fn settler(kind: Settler, tribe: Tribe) -> Found {
             Tribe::Viking => near("BK", "beekeeper"),
             Tribe::Mayan => near("AF", "agave farmer"),
             Tribe::Trojan => near("SFF", "sunflower farmer"),
-            _ => stand("FG", tribe, "farmer; the Romans have no second one", "SecondFarmer"),
+            _ => stand("FG", tribe, "farmer; the Romans have no second one", "Grower"),
         },
         S::Healer => same("HE"),
         S::Dockworker => same("SYW"),
@@ -177,7 +177,7 @@ pub fn settler(kind: Settler, tribe: Tribe) -> Found {
         S::Mage => same("PR"),
         S::Alchemist => stand("HE", tribe, "no alchemists: the healer", "Alchemist"),
         S::PowderMaker if tribe == Tribe::Viking => {
-            stand("AM", Tribe::Mayan, "the Vikings' machines need no powder", "PowderMaker")
+            stand("AM", Tribe::Mayan, "the Vikings' machines need no powder", "AmmunitionMaker")
         }
         S::PowderMaker => same("AM"),
         S::MachineBuilder => same("VM"),
@@ -196,7 +196,8 @@ pub fn settler(kind: Settler, tribe: Tribe) -> Found {
             };
             let rank = kind as usize - S::PikemanL1 as usize;
             let note = "no pikemen: the tribe's own kind of soldiers";
-            stand(names[rank], tribe, note, "Pikeman")
+            let wanted = ["Pikeman(1)", "Pikeman(2)", "Pikeman(3)"][rank];
+            stand(names[rank], tribe, note, wanted)
         }
         S::Donkey | S::WhiteflaggedDonkey => same("DONKEY"),
         S::Ferry => same("VEHICLE_FERRY"),

@@ -4,6 +4,8 @@
 //! manner of that tribe. Rules of another game or of an addon need them: a charcoal burner for
 //! the Romans of The Settlers II, a hunter for those of The Settlers III.
 //!
+//! [`people`] has figures that move: people, carts and ships.
+//!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
 //!
@@ -15,6 +17,8 @@
 //! assert!(art(Kind::Charburner, Manner::S3Romans).is_none()); // that game has its own
 //! ```
 
+pub mod people;
+mod people_table;
 mod table;
 
 use std::sync::OnceLock;

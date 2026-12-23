@@ -4,13 +4,14 @@
 //! are asked first; until one exists, something else stands in, and [`stand_ins`] lists it.
 //!
 //! The drawings come one after another, so they are looked for by the names of
-//! [`wusel_drawings::Kind`] and [`wusel_drawings::Manner`]: a new one is shown as soon as it is
-//! in the crate.
+//! [`wusel_drawings::Kind`] and [`wusel_drawings::Manner`], or of the people's
+//! [`Job`](wusel_drawings::people::Job): a new one is shown as soon as it is in the crate.
 
 use super::table::{self, Found};
 use crate::equals::Tribe;
 use std::fmt::Debug;
 use wusel_drawings::Art;
+use wusel_drawings::people::{self, Person};
 use wusel_formats_s3::contents::{Building, Settler};
 
 /// The name of the manner in which a tribe's buildings are drawn.
@@ -31,6 +32,12 @@ fn is_named(thing: &impl Debug, name: &str) -> bool {
 pub fn find(wanted: &str, tribe: Tribe) -> Option<(u32, &'static Art)> {
     let mut all = (0..).zip(wusel_drawings::all());
     all.find(|(_, a)| is_named(&a.kind, wanted) && is_named(&a.manner, manner(tribe)))
+}
+
+/// Somebody and his number in [`people::all`].
+pub fn figure(wanted: &str, tribe: Tribe) -> Option<(u32, &'static Person)> {
+    let mut all = (0..).zip(people::all());
+    all.find(|(_, p)| is_named(&p.tribe, manner(tribe)) && is_named(&p.job, wanted))
 }
 
 /// Something that is shown in place of what a tribe lacks.
@@ -63,7 +70,10 @@ pub fn stand_ins() -> Vec<StandIn> {
             }
         }
         for &kind in Settler::ALL {
-            add(format!("settler {kind:?}"), table::settler(kind, tribe));
+            let found = table::settler(kind, tribe);
+            if figure(found.wanted, tribe).is_none() {
+                add(format!("settler {kind:?}"), found);
+            }
         }
     }
     all
@@ -86,6 +96,20 @@ mod tests {
         assert!(all.iter().all(|s| !s.note.is_empty()));
         // Nothing may be added to the list unnoticed.
         assert!(all.len() <= 40, "{}", all.len());
+    }
+
+    #[test]
+    fn figures_are_wanted_by_real_names() {
+        use wusel_drawings::people::Job as J;
+        let ranks = [1, 2, 3].map(J::Pikeman);
+        let jobs = [J::Charburner, J::Grower, J::Alchemist, J::AmmunitionMaker];
+        let names: Vec<_> = jobs.iter().chain(&ranks).map(|j| format!("{j:?}")).collect();
+        for tribe in [Tribe::Roman, Tribe::Viking, Tribe::Mayan, Tribe::Trojan] {
+            for &kind in Settler::ALL {
+                let wanted = table::settler(kind, tribe).wanted;
+                assert!(wanted.is_empty() || names.iter().any(|n| n == wanted), "{wanted}");
+            }
+        }
     }
 
     #[test]
