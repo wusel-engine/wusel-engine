@@ -85,7 +85,7 @@ fn s3_land(map: &S3Map, setup: &Setup) -> Result<Match, String> {
 
 fn wl_land(map: &WlMap, book: &Rulebook) -> Result<Match, String> {
     let nobody = vec![None; map.info.players.len()];
-    Ok(Wl::new(book.wl()?, map, &nobody, 0)?.into())
+    Ok(Wl::new(book.wl("")?, map, &nobody, 0)?.into())
 }
 
 /// Where the map puts its players.
