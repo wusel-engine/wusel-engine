@@ -12,8 +12,6 @@
 //! [`field`] has plants that belong to a building, [`people`] figures that move: people, carts and
 //! ships.
 //!
-//! [`people`] has figures that move: people, carts and ships.
-//!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
 //!
