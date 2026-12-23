@@ -90,46 +90,48 @@ def vials(s, b, k=.05, n=2):
 ALCHEMY = {**GOODS, **dict(vial=C(70, 130, 70, shine=.2), cloth=C(70, 62, 130), apron=C(120, 74, 40), beard=C(214, 210, 206, vary=.15))}
 
 
-@figure("s4-roman-alchemist", "s4", MAN4, {**ROME4, **ALCHEMY}, acts.alchemist(13))
+@figure("s4-roman-alchemist", "s4", MAN4, {**ROME4, **ALCHEMY, **dict(apron=C(150, 84, 28, shine=.1), trim=C(228, 224, 214))}, acts.alchemist(13))
 def _(s, b, x):
-    """Tunic with a broad belt; bottles at the belt and one in the hand."""
-    roman4(s, b, hairs=None)
-    hair(s, b, style="crop", thick=.75, ridge=.4, waves=14)
-    ring(s, b, .16, 5.7, 6.2, .6, 2.6, "strap")
+    """Short sleeves with a white border, a long leather apron with crossed straps; bottles at the belt and one in the hand."""
+    roman4(s, b, trim="trim")
+    apron(s, b, "apron", top=.6, low=-4.8, wide=74, bib=46)
+    for m in (1, -1):
+        strap(s, b, [(.62, 34 * m, 5.4, 6.0), (.85, 45 * m, 4.0, 5.0), (.98, 75 * m, 2.9, 3.6), (.9, 130 * m, 3.6, 4.6), (.6, 180 * m, 5.0, 5.7), (.2, 225 * m, 5.6, 6.1)], 1.4, "apron")
+    ring(s, b, .14, 5.7, 6.2, .6, 1.6, "strap")
     vials(s, b)
     alchemy(s, b, x)
 
 
-@figure("s4-viking-alchemist", "s4", {**MAN4, "hip": 13.8, "thigh": 6.3, "shin": 6.0, "stride": 7.4, "girth": ((0, 1.12, 1.08), (.3, 1.2, 1.12), (.6, 1.08, 1.04), (1, 1.0, 1.0))}, {**VIKING, **ALCHEMY, **dict(apron=C(150, 84, 36, shine=.1), hair=C(240, 142, 44))}, acts.alchemist(13))
+@figure("s4-viking-alchemist", "s4", {**MAN4, "hip": 13.8, "thigh": 6.3, "shin": 6.0, "stride": 7.4, "girth": ((0, 1.12, 1.08), (.3, 1.2, 1.12), (.6, 1.08, 1.04), (1, 1.0, 1.0))}, {**VIKING, **ALCHEMY, **dict(apron=C(140, 78, 32, shine=.1), hair=C(240, 142, 44))}, acts.alchemist(13))
 def _(s, b, x):
-    """Bald above, a wreath of fair hair and a long beard, leather apron."""
+    """Bald above, a wreath of fair hair and a long beard, bare arms, a leather jerkin over the shirt."""
     face(s, b, brow="hair", nose=1.15)
     hair(s, b, style="ring", thick=1.0, ridge=.5)
-    limbs(s, b, shoes="boots", sleeve=("team", .28, 1.0), cuffs="glove", leggings=("trousers", 1.3, .4))
+    limbs(s, b, shoes="boots", sleeve=("team", .22, .7), cuffs="glove", leggings=("trousers", 1.3, .4))
     tunic(s, b, low=-2.6)
-    apron(s, b, "apron", top=.3, low=-4.0, wide=52, bib=30)
+    vest(s, b, "apron", gap=24, low=.1)
     beard(s, b, "hair", 1.25)
     belt(s, b)
     vials(s, b)
     alchemy(s, b, x)
 
 
-@figure("s4-mayan-alchemist", "s4", SLIGHT4, {**MAYA, **ALCHEMY, **dict(glass=C(206, 132, 62), cloth=C(110, 60, 26))}, acts.alchemist(13))
+@figure("s4-mayan-alchemist", "s4", SLIGHT4, {**MAYA, **ALCHEMY, **dict(glass=C(206, 132, 62), cloth=C(98, 50, 20), wrap=C(98, 50, 20))}, acts.alchemist(13))
 def _(s, b, x):
-    """Hair in a golden ring, a cloth of the player's over one shoulder; his bottles are gourds."""
+    """Hair in a golden ring, a dark leather hide over one shoulder; his bottles are gourds."""
     mayan4(s, b)
-    trunk(s, b, [(.10, 5.4, 5.9), (.3, 5.7, 6.2), (.55, 5.1, 5.8), (.78, 4.4, 5.3), (.95, 3.1, 3.8)], "team", out=.15, gap=(-96, 4), hem=False)
-    belt(s, b, "cloth", .14, .6, 1.3, "gold")
+    trunk(s, b, [(.14, 5.5, 6.0), (.3, 5.7, 6.2), (.55, 5.1, 5.8), (.78, 4.4, 5.3), (.95, 3.1, 3.8)], "wrap", out=.15, gap=(-96, 4), hem=False)
+    ring(s, b, .14, 5.7, 6.2, .5, 1.2, "gold")
     vials(s, b)
     alchemy(s, b, x)
 
 
-@figure("s4-trojan-alchemist", "s4", MAN4, {**TROY, **ALCHEMY, **dict(cloth=C(158, 92, 34), hair=C(206, 140, 62, shine=.15))}, acts.alchemist(13))
+@figure("s4-trojan-alchemist", "s4", MAN4, {**TROY, **ALCHEMY, **dict(cloth=C(140, 80, 28), hair=C(214, 144, 56, shine=.15))}, acts.alchemist(13))
 def _(s, b, x):
-    """Fair hair, a leather strap across the shirt."""
+    """Fair hair, an open leather vest over the shirt."""
     trojan4(s, b)
-    strap(s, b, [(.96, 60, 2.8, 3.6), (.86, 38, 3.9, 4.9), (.6, 8, 5.2, 5.9), (.35, -28, 5.6, 6.1), (.12, -70, 5.5, 6.1), (.1, -120, 5.5, 6.1), (.35, -165, 5.6, 6.1), (.65, 160, 5.2, 5.8), (.88, 120, 3.8, 4.8), (.96, 90, 2.8, 3.6)], 1.8, "cloth")
-    ring(s, b, .14, 5.7, 6.2, .6, 2.2, "cloth")
+    vest(s, b, "cloth", gap=30, low=.1)
+    ring(s, b, .14, 5.7, 6.2, .8, 1.6, "strap")
     vials(s, b)
     alchemy(s, b, x)
 

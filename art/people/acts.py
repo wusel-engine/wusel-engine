@@ -89,11 +89,11 @@ def meat_hand(b, t):
 
 
 def shooting(n=20):
-    side = dict(hips=-24, footL=(4.2, 3.2, 0, 0, 8), footR=(-4.2, -3.0, 0, 0, -44))
+    side = dict(root=(-.6, 0, -1.8), hips=-24, footL=(5.8, 3.4, 0, 0, 8), footR=(-5.8, -3.2, 0, 0, -44))
     rest = lambda b: stand(b, **{**bow_hand(b, None)})
     reach = lambda b: stand(b, hips=-10, twist=-10, nod=-4, handL=(5.6, 3.6, -3.6), handR=(-2.0, -4.0, 6.0), elbowR=(.3, -1, .8))
-    nock = lambda b: stand(b, **{**side, "twist": -14, "nod": 8, "look": 26, "handL": (8.0, 3.0, -2.8), "handR": (4.6, .6, -2.6), "elbowR": (-.5, -1, -.2)})
-    aim = lambda b: stand(b, **{**side, "twist": -50, "look": 66, "lean": -1, "handL": (3.6, 14.4, 1.4), "handR": (2.6, 9.6, 1.4), "elbowR": (-.6, -1, .15), "elbowL": (0, 0, -1)})
+    nock = lambda b: stand(b, **{**side, "twist": -14, "lean": 12, "bend": 10, "nod": 8, "look": 26, "handL": (8.0, 3.0, -2.8), "handR": (4.6, .6, -2.6), "elbowR": (-.5, -1, -.2)})
+    aim = lambda b: stand(b, **{**side, "twist": -50, "look": 66, "lean": -6, "handL": (3.6, 14.4, 1.4), "handR": (2.6, 9.6, 1.4), "elbowR": (-.6, -1, .15), "elbowL": (0, 0, -1)})
     full = lambda b: {**aim(b), "handR": (.9, 3.0, 1.8)}
     loose = lambda b: {**aim(b), "handR": (.0, -1.6, 1.6)}
 

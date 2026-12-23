@@ -236,9 +236,9 @@ def trojan4(s, b, hairs="cap", shirt="team", **more):
 
 # --- goods in both hands, and what the alchemists do
 
-GOODS = dict(glass=C(190, 222, 232, shine=.7, rough=.25, vary=0), potion=C(186, 34, 34, shine=.25, rough=.4), brew=C(90, 220, 60, shine=.4), fumes=C(120, 230, 110, glow=.25, vary=.1), fumes2=C(230, 220, 90, glow=.25, vary=.1), fumes3=C(210, 220, 214, vary=.05),
+GOODS = dict(glass=C(190, 222, 232, shine=.7, rough=.25, vary=0), potion=C(150, 26, 26, shine=.25, rough=.4), brew=C(90, 220, 60, shine=.4), fumes=C(120, 230, 110, glow=.25, vary=.1), fumes2=C(230, 220, 90, glow=.25, vary=.1), fumes3=C(210, 220, 214, vary=.05),
              bowl=C(150, 88, 44, shine=.2), gold=C(248, 190, 40, shine=.55, rough=.3), silver=C(150, 158, 172, shine=.6, rough=.3), brim=C(236, 226, 70, vary=.2), brim2=C(200, 180, 40, vary=.2),
-             gem=C(214, 34, 50, shine=.4, rough=.35, vary=0), gem2=C(160, 20, 60, shine=.4, rough=.35, vary=0), gem3=C(70, 60, 180, shine=.4, rough=.35, vary=0), sack=C(206, 170, 112, bump=.3))
+             gem=C(176, 26, 30, shine=.4, rough=.35, vary=0), gem2=C(120, 16, 30, shine=.4, rough=.35, vary=0), gem3=C(70, 60, 180, shine=.4, rough=.35, vary=0), sack=C(206, 170, 112, bump=.3))
 
 
 def held(s, b, what):
@@ -320,6 +320,6 @@ ROME = dict(skin=C(242, 166, 80), hair=C(66, 24, 18), leather=C(150, 84, 34), st
 def roman(s, b, hairs="cap", **more):
     face(s, b, nose=1.05)
     if hairs:
-        hair(s, b, style=hairs, thick=.8, ridge=.3)
+        hair(s, b, style=hairs, thick=.8, ridge=.12)
     limbs(s, b, **{**dict(shoes="sandals"), **more})
     tunic(s, b)
