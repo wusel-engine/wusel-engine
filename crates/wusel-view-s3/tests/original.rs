@@ -268,8 +268,8 @@ fn far_away_and_beside_the_map() {
     assert_eq!(setup.view.statistics().sprites, 0);
 }
 
-/// The hunter's hut and the stone mine of our own stand among each people's buildings, each in
-/// its manner; what the people builds itself is shown by its own picture.
+/// The hunter's hut, the stone mine and the charcoal burner of our own stand among each people's
+/// buildings, each in its manner; what the people builds itself is shown by its own picture.
 #[test]
 fn our_own_buildings_are_drawn() {
     let Some(data) = data() else { return };
@@ -283,7 +283,10 @@ fn our_own_buildings_are_drawn() {
     let mut seen = Vec::new();
     for &people in People::ALL {
         let plain = BuildingInfo::new(Building::Lumberjack, people);
-        for kind in [Own::Hunter, Own::Stonemine] {
+        for kind in [Own::Hunter, Own::Stonemine, Own::Charburner] {
+            if (kind, people) == (Own::Charburner, People::Roman) {
+                continue; // the game has one
+            }
             let ours = BuildingInfo { own: Some(kind), ..plain };
             let house = shown(&ours);
             let parts: Vec<_> = house.iter().map(|(s, i)| (*s, i.is_some())).collect();
