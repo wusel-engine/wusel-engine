@@ -283,7 +283,13 @@ fn its_houses_swallow_trees() {
     let Some(mut g) = free_game(&[3, 0], 1) else { return };
     let tree = |g: &Game, c: Pos| wusel_game::nature::is_tree(g.world.deco[g.world.idx(c)]);
     let temple = pos(&g, houses(&g, DARK, set::TEMPLE)[0]);
-    let at = place(&g, set::FARM, temple, 5);
+    let around = |c: Pos, r: usize| Spiral::get().up_to(r).iter().map(move |e| c.offset(e.dx.into(), e.dy.into()));
+    // the place with the fewest things around it (rocks do not go down)
+    let things = |g: &Game, c: Pos| around(c, 9).filter(|&q| g.world.inside(q) && g.world.deco[g.world.idx(q)] != 0).count();
+    let at = around(temple, 35)
+        .filter(|&c| g.world.inside(c) && g.check_build(DARK, set::FARM, c).is_some())
+        .min_by_key(|&c| things(&g, c))
+        .expect("no place");
     let mut planted = Vec::new();
     for e in Spiral::get().up_to(4).iter().step_by(3) {
         let c = at.offset(e.dx.into(), e.dy.into());
@@ -294,7 +300,9 @@ fn its_houses_swallow_trees() {
     }
     g.rebuild_tiling();
     assert!(planted.len() > 5 && planted.iter().all(|&c| tree(&g, c)));
-    assert!(g.check_build(DARK, set::FARM, at).is_some());
+    let near = || around(at, 9).map(|c| (c, g.world.idx(c))).filter(|&(_, i)| g.world.deco[i] != 0);
+    let rest: Vec<_> = near().filter(|&(c, _)| !tree(&g, c)).map(|(c, i)| (c, g.world.deco[i], g.world.flags[i])).collect();
+    assert!(g.check_build(DARK, set::FARM, at).is_some(), "at {at:?}, trees {planted:?}, others {rest:?}");
     g.step(&[(DARK, Command::Build { player: DARK, btype: set::FARM, at })]);
     assert_eq!(houses(&g, DARK, set::FARM).len(), 2);
     assert!(planted.iter().all(|&c| !tree(&g, c)));
