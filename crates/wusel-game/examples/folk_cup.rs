@@ -5,6 +5,9 @@
 //! lists of tribes with a colon between them (`5:0,1,2,4`) play only each other. A match nobody has won
 //! when the time is up goes to whoever has more land and soldiers.
 //!
+//! `WUSEL_NUMBERS`: a file with numbers to try, a line for each: `5/sawmill.cost.stone 3` (tribe,
+//! name as in `numbers.txt`, value).
+//!
 //! To see one pair in detail, use the example `folk`.
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -115,7 +118,18 @@ fn main() -> anyhow::Result<()> {
     };
     let (maps, first) = (number(2, MAPS.len() as u32), number(3, 0));
     let terms = Terms { minutes: number(4, 90), level: number(5, 2) as u8, goods: number(6, 3) as u8 };
-    let rules = Arc::new(Rules::load(&wusel_formats::install::find().expect("no files of Settlers IV"), false)?);
+    let rules = Rules::load(&wusel_formats::install::find().expect("no files of Settlers IV"), false)?;
+    let mut changes = wusel_stats::Changes::default();
+    if let Ok(file) = std::env::var("WUSEL_NUMBERS") {
+        let known = wusel_game::numbers::stats(&rules);
+        for line in std::fs::read_to_string(file)?.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('#')) {
+            let (key, value) = line.split_once(' ').expect("a name and a number");
+            let (tribe, name) = key.split_once('/').expect("tribe/name");
+            assert!(known.iter().any(|s| s.name == name && s.tribe.map(|t| t.to_string()).as_deref() == Some(tribe)), "no number {key}");
+            changes.0.insert(key.into(), value.trim().parse()?);
+        }
+    }
+    let rules = Arc::new(rules.with_changes(&changes));
     let matches: Vec<([u8; 2], u32)> = (first..first + maps)
         .flat_map(|seed| pairs.iter().flat_map(move |&[a, b]| [([a, b], seed), ([b, a], seed)]))
         .collect();
