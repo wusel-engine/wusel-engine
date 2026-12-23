@@ -108,6 +108,7 @@ fn shared_or_personal() {
         "replays",
         "repeat_build",
         "map_search",
+        "destination_list",
         "game_speed",
         "split_screen",
         "frame_log",
