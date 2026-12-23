@@ -217,7 +217,8 @@ pub fn thing_number(game: Game, kind: ThingKind, name: &str) -> Option<u16> {
 }
 
 const S4_TRIBES: [&str; 5] = ["roman", "viking", "maya", "dark", "trojan"];
-const S3_TRIBES: [&str; 4] = ["roman", "egyptian", "asian", "amazon"];
+// (the last four are those of Settlers IV who live by the rules of III)
+const S3_TRIBES: [&str; 8] = ["roman", "egyptian", "asian", "amazon", "viking", "maya", "trojan", "roman_4"];
 
 fn tribes(game: Game) -> &'static [&'static str] {
     match game {

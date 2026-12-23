@@ -56,7 +56,7 @@
 //! | [`player`], [`fog`] | players, beds, statistics; what they see |
 //! | [`history`], [`rows`] | the curves after a match; what is new on the land and in the fog |
 //! | [`goals`] | missions, who wins and who loses |
-//! | [`kinds`], [`data`] | names and fixed numbers; the buildings of the four peoples, from `data/*.txt` |
+//! | [`kinds`], [`data`] | names and fixed numbers; the buildings of all peoples, from `data/*.txt` |
 //! | [`load`] | games on original maps |
 //! | [`opening`], [`battle`] | a scripted economy and a war without thoughts, for tests and measuring |
 //!
@@ -220,6 +220,22 @@
 //!
 //! Geologists, pioneers and thieves work after [`command::Command::Work`]; `Move`
 //! only sends them somewhere.
+//!
+//! # Peoples of The Settlers IV
+//!
+//! [`kinds::People`] has four more, who live by the same rules: Vikings, Mayans, Trojans and the
+//! Romans of The Settlers IV. Each is most like one of the first four and shares its trades, except
+//! for what makes it itself. Their houses are in `data/buildings-*.txt` (on the ground plan of their
+//! own pictures; what they cost and how long they take is to the usual house of this game as at home
+//! to the usual one there), their other numbers in [`numbers`]. All of it is chosen here, as they
+//! never met this game, and can be changed.
+//!
+//! | people | like | drink | instead of pikemen | machine | miracles of their own |
+//! |---|---|---|---|---|---|
+//! | Vikings | Amazons, with charcoal burners | mead from honey and water | axe warriors: strong against gates | Thor's hammer: needs mana for every blow, no ammunition | bloodlust, fear, wrath of Thor |
+//! | Mayans | Asians | spirit from agaves and coal | blowgunners: weak shots that stun | powder thrower: gunpowder | punish bowmen, promote soldiers |
+//! | Trojans | Egyptians, with sulfur mines | oil from sunflowers | backpack catapultists: far, slow, hurt those beside | arrow thrower: wood, coal, sulfur | supply mines, strengthen gates, invisibility, peacefulness |
+//! | Romans | Romans, without charcoal burners | wine | medics: heal soldiers beside them | stone thrower: stone | lightning, richer mountains |
 //!
 //! # Machines of war
 //!

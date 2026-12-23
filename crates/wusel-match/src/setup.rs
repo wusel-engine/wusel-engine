@@ -352,7 +352,7 @@ impl Setup {
                 let info = m.info().map_err(|e| e.to_string())?;
                 let mission = info.single_player;
                 let people = |p: &wusel_formats_s3::map::Player| {
-                    let number = p.people.and_then(|p| s3_people(p.name()))?;
+                    let number = s3_number(p)?;
                     mission.then_some(Tribe { game: GameId::S3, number })
                 };
                 let mut s = Setup::new(about, players.iter().map(people).collect(), host, games);
@@ -413,7 +413,7 @@ impl Setup {
             }
             MapData::S3(m) => {
                 let players = m.players().map_err(|e| e.to_string())?;
-                let number = |p: &wusel_formats_s3::map::Player| p.people.and_then(|p| s3_people(p.name())).unwrap_or(0);
+                let number = |p: &wusel_formats_s3::map::Player| s3_number(p).unwrap_or(0);
                 players.iter().enumerate().map(|(i, p)| others(GameId::S3)(i, number(p))).collect()
             }
             MapData::S1(_) => {
@@ -1323,6 +1323,11 @@ fn s1_mission(campaign: &str, mission: &str) -> Result<wusel_formats_s1::mission
 
 fn s3_people(name: &str) -> Option<u8> {
     S3_PEOPLES.iter().position(|p| p.name() == name).map(|i| i as u8)
+}
+
+/// The people a map gives a player.
+fn s3_number(p: &wusel_formats_s3::map::Player) -> Option<u8> {
+    p.people.and_then(|p| s3_people(p.name())).or(p.guest.filter(|g| usize::from(*g) < S3_PEOPLES.len()))
 }
 
 /// Whether `path` is a campaign mission of Settlers IV (in `Map/Campaign`).

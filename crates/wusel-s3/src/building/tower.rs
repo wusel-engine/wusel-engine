@@ -460,7 +460,6 @@ pub(crate) fn can_be_hit(b: &Building) -> bool {
     b.is_finished() && matches!(&b.part, Part::Tower(t) if t.door > 0 || t.defender().is_some())
 }
 
-/// Somebody hits the door or its defender.
 /// A door holds longer: for so many percent of a new one more.
 pub(crate) fn fortify(w: &mut World<'_>, id: BuildingId, percent: i32) {
     let Some(whole) = w.s.buildings.get(id).map(|b| w.s.numbers.house(b.kind).door) else { return };
@@ -471,6 +470,7 @@ pub(crate) fn fortify(w: &mut World<'_>, id: BuildingId, percent: i32) {
     }
 }
 
+/// Somebody hits the door or its defender.
 pub(crate) fn hit(w: &mut World<'_>, id: BuildingId, hit: Hit) {
     let Some((b, t)) = tower(w.s, id) else { return };
     let (player, door) = (b.player, b.door());
