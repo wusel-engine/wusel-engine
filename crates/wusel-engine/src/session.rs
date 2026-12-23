@@ -69,6 +69,14 @@ impl Session {
         }
     }
 
+    /// What the computer players have on their minds. Only where nobody else could be given away.
+    pub fn thoughts(&self) -> Vec<(u8, Vec<wusel_match::ai::Thought>)> {
+        match self {
+            Session::Local { crew, .. } => crew.thoughts(),
+            _ => Vec::new(),
+        }
+    }
+
     pub fn link_mut(&mut self) -> Option<&mut DynLink> {
         match self {
             Session::Local { .. } | Session::Replay(_) => None,

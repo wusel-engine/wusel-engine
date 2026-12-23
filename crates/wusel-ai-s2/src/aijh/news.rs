@@ -63,7 +63,7 @@ fn own_buildings(v: View) -> BTreeMap<usize, Building> {
 }
 
 fn needs_fields(typ: BuildingType) -> bool {
-    matches!(typ, B::Farm | B::Charburner)
+    matches!(typ, B::Farm | B::Charburner | B::Vineyard)
 }
 
 impl Mind {

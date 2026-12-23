@@ -1016,7 +1016,12 @@ impl Setup {
         game.tweaks = options::s4(&self.options);
         if mixed {
             let changes = self.changes_for(GameId::S2).cloned().unwrap_or_default();
-            return Ok(Mixed::new(game, &self.s2_players(), self.s2_settings(seed), &changes)?.into());
+            let mut settings = self.s2_settings(seed);
+            // A contest of goods is for a match in which everybody makes the same ones.
+            if matches!(settings.objective, s2::Objective::Economy { .. }) {
+                settings.objective = s2::Objective::TotalDomination;
+            }
+            return Ok(Mixed::new(game, &self.s2_players(), settings, &changes)?.into());
         }
         Ok(game.into())
     }

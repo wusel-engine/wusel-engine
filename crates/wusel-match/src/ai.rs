@@ -68,6 +68,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock, RwLock};
 use wusel_game::game::Command as S4Command;
+use wusel_s2::data::BuildingType as S2Building;
+use wusel_s2::geometry::Pt as S2Place;
 
 /// The computer player of Settlers IV. It is part of that game's rules: every
 /// machine runs it, and old savegames contain it.
@@ -328,6 +330,21 @@ pub trait Ai: Send + Sync {
     fn begin(&self, seat: Seat, m: &Match, memory: Option<&[u8]>) -> Box<dyn Brain>;
 }
 
+/// Something a computer player has on its mind, for people who want to know: [`Brain::thoughts`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Thought {
+    /// So many buildings still have to be put up.
+    Jobs(u32),
+    /// The next of them, near this place.
+    Next(S2Building, S2Place),
+    /// It has so many of these and wants so many.
+    Wants(S2Building, u32, u32),
+    /// It has looked for a place for one and found none.
+    NoPlace(S2Building),
+    /// Something important needs more land.
+    NeedsLand,
+}
+
 /// One computer player in one match.
 pub trait Brain: Send {
     /// Called after every tick, 14 to 20 times a second: spread out what takes
@@ -339,6 +356,11 @@ pub trait Brain: Send {
     /// What it wants to find again when a savegame is loaded. It has to do
     /// without if there is none.
     fn memory(&self) -> Vec<u8> {
+        Vec::new()
+    }
+
+    /// What it is about to do, the most important things first.
+    fn thoughts(&self) -> Vec<Thought> {
         Vec::new()
     }
 }
@@ -495,6 +517,11 @@ impl Crew {
             Some((ai, level)) => ai.begin(Seat { level, ..seat }, m, None),
             None => Box::new(Asleep),
         }
+    }
+
+    /// What the brains have on their minds, by player.
+    pub fn thoughts(&self) -> Vec<(u8, Vec<Thought>)> {
+        self.seats.iter().map(|(&player, (_, brain))| (player, brain.thoughts())).collect()
     }
 
     /// What the brains want to keep, for a savegame.
