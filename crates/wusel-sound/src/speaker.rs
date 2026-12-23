@@ -342,6 +342,14 @@ impl Speaker {
         }
     }
 
+    /// The sound of Settlers I that stands for one of Settlers II, if there is one: its
+    /// matches are heard with the ears of the second game.
+    pub fn sound_of_first(&mut self, number: u16, gain: f32, pan: f32) {
+        if let Some(s) = s1::translate(Sound::full(number), &mut self.rng) {
+            self.sound(Game::S1, s.number, gain, pan);
+        }
+    }
+
     /// The music of a game from one of its pieces on, for a jukebox. (Numbers as
     /// in [`music::pieces`].)
     pub fn play_piece(&mut self, game: Game, number: usize) {

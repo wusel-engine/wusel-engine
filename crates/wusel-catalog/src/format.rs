@@ -48,7 +48,7 @@ pub struct Head {
     pub needs: Option<String>,
 }
 
-pub static FORMATS: [Format; 4] = [
+pub static FORMATS: [Format; 5] = [
     Format {
         game: GameId::S2,
         source: "s2",
@@ -75,6 +75,15 @@ pub static FORMATS: [Format; 4] = [
         fits: |b| b.is_empty() || b.starts_with(b"PK"),
         head: wl_head,
         ground: wl_ground,
+    },
+    // (they are only names, there is no such file)
+    Format {
+        game: GameId::S1,
+        source: "s1",
+        endings: &["s1world"],
+        fits: <[u8]>::is_empty,
+        head: crate::worlds::head,
+        ground: crate::worlds::ground,
     },
 ];
 

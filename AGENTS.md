@@ -15,7 +15,7 @@ game from the player's own installation.
 | `crates/wusel-formats-hd` | Reads the community HD graphics some players have in their Settlers IV installation (`Plugins/HDPatch`): data files only, nothing of them is ever copied or shipped. Drawn by `wusel-engine/src/hd.rs` and `landscape.rs`. `hd-inspect` lists and checks them |
 | `crates/wusel-formats-wl` | Reads the data files of Widelands (tribes, world, add-ons, maps, pictures) with an evaluator for the part of Lua they use. The tests that need the original files take them from `WUSEL_DATA_WL` (its `data` folder). `wl-inspect` shows what is in them |
 | `crates/wusel-game` | The simulation: deterministic, no rendering |
-| `crates/wusel-s2` | The rules of Settlers II, ported from Return to the Roots: one serializable `State`, stepped by game frames. `s2-sim` runs maps without a window |
+| `crates/wusel-s2` | The rules of Settlers II, ported from Return to the Roots: one serializable `State`, stepped by game frames. `s2-sim` runs maps without a window. Settlers I is played by the same rules with its own differences on top: `src/first.rs` (settlers who are born one by one, knights, houses, costs, borders) and `src/first_land.rs` (its worlds); a player has `Player::first` then |
 | `crates/wusel-ai` | Tools for computer players: resource maps, site search, road planning, jobs, a budget per tick, and for Settlers II and III (`s3`) a `View` of the match that knows what the player may see |
 | `crates/wusel-ai-s2` | Computer players for Settlers II. `aijh` is the one of Return to the Roots. `cargo run --release -p wusel-ai-s2 --example arena` plays matches and tournaments without a window |
 | `crates/wusel-ai-s3` | Computer players for Settlers III. `jsettlers` is the one of JSettlers, with its known faults repaired by the switches in `Fixes`. `cargo run --release -p wusel-ai-s3 --example arena` plays matches without a window |
@@ -25,7 +25,7 @@ game from the player's own installation.
 | `crates/wusel-script` | The Lua dialect of the map scripts of Settlers IV |
 | `crates/wusel-lua` | Lua 5.3 for Widelands' data, maps and campaigns: deterministic, its whole state can be saved |
 | `crates/wusel-match` | A match: the state of every game that takes part, stepped together. Network play, replays and sessions work on this and know no game's rules |
-| `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing |
+| `crates/wusel-catalog` | One list of the campaigns and maps of all installed games, with progress and small pictures; texts for the menus. No drawing. Settlers I has no map files: names like `8667715887436237-3.s1world` (number and size) stand for its worlds everywhere (`src/worlds.rs`; `cargo run --release -p wusel-match --example worlds` looks for good ones) |
 | `crates/wusel-library` | Maps and campaigns of other people, and the data of Widelands, from inside the game: a signed list with previews, credits, licences and links, downloads with checksums, a place on disk. `built-in/` is the list as it was at the release. Nothing of another site is in this repository except small sketches of maps whose authors allow it |
 | `crates/wusel-layout` | Loads savegames of older versions: the stored layouts of a game's state, converted by name. Settlers IV: `wusel_game::save_layout` |
 | `crates/wusel-mind`, `-ui` | Computer players that people make in the game: recipes, the thinking, a quick preview; and the page to edit them |

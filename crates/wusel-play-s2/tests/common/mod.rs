@@ -113,6 +113,12 @@ impl Desk {
         Self::with(gpu, s2, None, state, seats, options, size)
     }
 
+    /// A match of the first game, with nothing of the others.
+    pub fn first(gpu: Gpu, s1: PathBuf, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {
+        let files = Files { s2: PathBuf::new(), s4: None, s1: Some(s1) };
+        Self::of_files(gpu, files, state, seats, options, size)
+    }
+
     /// With the folder of Settlers IV.
     pub fn with(
         gpu: Gpu,
@@ -123,13 +129,16 @@ impl Desk {
         options: Options,
         size: (u32, u32),
     ) -> Self {
+        Self::of_files(gpu, Files { s2, s4, s1: None }, state, seats, options, size)
+    }
+
+    fn of_files(gpu: Gpu, files: Files, state: State, seats: &[Option<u8>], options: Options, size: (u32, u32)) -> Self {
         let terrain = Terrain::guess(&state, Landscape::Greenland);
         let colors = [[16, 96, 255], [230, 30, 30], [240, 220, 40], [40, 200, 100]];
         let who = |i: usize| Who { name: format!("P{i}"), color: colors[i % 4], portrait: None, ping: None };
         let beside = Beside { terrain, who: (0..state.players.len()).map(who).collect(), among: None };
         let seat = |(i, &player): (usize, &Option<u8>)| Seat { player, name: format!("S{i}") };
         let seats = seats.iter().enumerate().map(seat).collect();
-        let files = Files { s2, s4, s1: None };
         let table = Table::new(&gpu, FORMAT, &files, &state, beside, seats, options).unwrap();
         let (notes, orders, sounds, outs) = Default::default();
         let mut desk = Self { gpu, state, table, size, notes, orders, sounds, outs, pictures: 0 };
@@ -192,18 +201,21 @@ impl Desk {
 
     /// Where the control is that does this, in the topmost window.
     pub fn at_control(&self, seat: usize, wanted: impl Fn(&Act) -> bool) -> (f32, f32) {
+        let open = self.table.place(seat).ui.windows().last().copied();
+        self.find_control(seat, wanted).unwrap_or_else(|| panic!("{open:?} has no such button"))
+    }
+
+    pub fn find_control(&self, seat: usize, wanted: impl Fn(&Act) -> bool) -> Option<(f32, f32)> {
         let place = self.table.place(seat);
         let shared = self.table.shared();
         let shown = place.ui.shown(&shared.answers(&self.state, place.viewpoint(shared)));
-        let window = shown.last().expect("no window is open");
+        let window = shown.last()?;
         let mut items = window.placed.items.iter();
-        let item = items.find(|i| i.is_live() && wanted(&i.act)).unwrap_or_else(|| {
-            panic!("{:?} has no such button", window.window);
-        });
+        let item = items.find(|i| i.is_live() && wanted(&i.act))?;
         let (x, y) = item.at.moved(window.at.x, window.at.y).center();
         let scale = place.ui.scale() as f32;
         let area = place.area;
-        (area.x as f32 + (x as f32 + 0.5) * scale, area.y as f32 + (y as f32 + 0.5) * scale)
+        Some((area.x as f32 + (x as f32 + 0.5) * scale, area.y as f32 + (y as f32 + 0.5) * scale))
     }
 
     // --- Mouse ---

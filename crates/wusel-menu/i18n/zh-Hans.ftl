@@ -86,8 +86,6 @@ page-welcome-ok = 出发
 # Campaigns
 
 page-campaign-no-game = 这需要{ $game }的文件。
-page-campaign-not-yet = 此版本还不能玩{ $game }。
-page-not-yet = 尚未支持
 page-campaign-no-files = 缺少这些文件：{ $files }
 page-files-missing = 缺少文件
 page-files-how = 如果你有这款游戏，请在“游戏文件”中选择它的文件夹。那里也会告诉你在哪里可以买到。
@@ -158,7 +156,6 @@ page-col-color = 颜色
 page-watches = 观战
 page-map-reading = 正在读取地图
 page-problem-empty = 还没有人参加。
-page-problem-not-yet = 目前还不能玩{ $game }的对局。
 page-problem-screens = 同一屏幕上的玩家需要选择同一款游戏的部族：{ $name }。
 page-problem-files = { $name } 缺少{ $game }的文件。
 page-problem-waiting = { $name } 还没准备好。

@@ -268,6 +268,24 @@ impl Recipe {
         Self::from_json(&shared.data)
     }
 
+    /// The number, 16 digits from 1 to 8, and the size of the world of Settlers I that is
+    /// meant. A seed that is such a number is taken as it is, anything else gives one.
+    pub fn world(&self) -> (String, u8) {
+        let typed: String = self.seed.chars().filter(|c| !c.is_whitespace()).collect();
+        let digit = |c: char| ('1'..='8').contains(&c);
+        let number = if typed.len() == 16 && typed.chars().all(digit) {
+            typed
+        } else {
+            let n = self.number();
+            (0..16).map(|i| char::from(b'1' + (n >> (3 * i) & 7) as u8)).collect()
+        };
+        let size = match self.get("world_size") {
+            Some(Value::Number(n)) => (*n).clamp(1, 8) as u8,
+            _ => 3,
+        };
+        (number, size)
+    }
+
     /// The code to paste into a chat: `WuselMap1-…`. `engine` is the version
     /// of the program, only to show it.
     pub fn code(&self, engine: &str) -> String {
@@ -281,6 +299,7 @@ impl Recipe {
         }
         let style = match self.get("style") {
             Some(Value::Word(w)) => w.replace('_', " "),
+            _ if self.game == Game::S1 => "world".into(),
             _ => "map".into(),
         };
         let mut letters = style.chars();
@@ -352,6 +371,17 @@ pub fn setting(game: Game, id: &str) -> Option<Setting> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numbers_of_worlds() {
+        let mut r = Recipe::new(Game::S1, "8667 7158 8743 6237");
+        assert_eq!(r.world(), ("8667715887436237".into(), 3));
+        r.set("world_size", 5).unwrap();
+        r.seed = "wusel".into();
+        let (number, size) = r.world();
+        assert!(size == 5 && number.len() == 16 && number.bytes().all(|b| (b'1'..=b'8').contains(&b)));
+        assert_eq!(Recipe::from_text(&r.code("test")).unwrap().0.world(), (number, size));
+    }
 
     #[test]
     fn there_and_back() {

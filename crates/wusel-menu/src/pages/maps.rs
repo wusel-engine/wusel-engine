@@ -35,7 +35,7 @@ fn key(m: &MapEntry) -> String {
 
 /// Not yet: maps of Widelands are folders of many files.
 fn editable(m: &MapEntry) -> bool {
-    m.game != wusel_match::GameId::Wl
+    !matches!(m.game, wusel_match::GameId::Wl | wusel_match::GameId::S1)
 }
 
 impl Menu {
@@ -232,7 +232,12 @@ impl Menu {
             let text = self.tw("map-needs", &[("what", what)]);
             return self.error(ui, &text);
         }
-        let Some(path) = m.path().map(PathBuf::from) else { return self.open(ui, "generator") };
+        let Some(path) = m.path().map(PathBuf::from) else {
+            let game = m.game;
+            self.at.generator.for_editor = false;
+            self.open(ui, "generator");
+            return self.generator_for(game);
+        };
         if self.at.maps.for_editor {
             return self.out(Out::EditMap(path));
         }

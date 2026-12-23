@@ -86,8 +86,6 @@ page-welcome-ok = C’est parti
 # Campaigns
 
 page-campaign-no-game = Il faut pour cela les fichiers de { $game }.
-page-campaign-not-yet = Cette version ne sait pas encore jouer à { $game }.
-page-not-yet = Pas encore
 page-campaign-no-files = Ces fichiers manquent : { $files }
 page-files-missing = fichiers manquants
 page-files-how = Si tu as le jeu, choisis son dossier sous « Fichiers des jeux ». Tu y verras aussi où te le procurer.
@@ -158,7 +156,6 @@ page-col-color = Couleur
 page-watches = regarde
 page-map-reading = Lecture de la carte
 page-problem-empty = Personne ne joue encore.
-page-problem-not-yet = On ne peut pas encore jouer de parties de { $game }.
 page-problem-screens = Tous les joueurs d’un même écran doivent choisir un peuple du même jeu : { $name }.
 page-problem-files = Il manque à { $name } les fichiers de { $game }.
 page-problem-waiting = { $name } n’est pas encore prêt.

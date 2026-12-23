@@ -57,11 +57,6 @@ impl GameId {
         Self::ALL.into_iter().find(|&g| g as u8 == n)
     }
 
-    /// This version has the game's rules.
-    pub fn playable(self) -> bool {
-        true
-    }
-
     pub fn title(self) -> &'static str {
         match self {
             GameId::S1 => "The Settlers",
@@ -258,11 +253,12 @@ struct Extras {
 }
 
 impl Extras {
-    fn read(mut bytes: &[u8]) -> Result<(Extras, Chronicle), String> {
-        let extras = bincode::deserialize_from(&mut bytes).map_err(|e| format!("reading the players: {e}"))?;
-        // (the first test versions had none)
-        let chronicle = if bytes.is_empty() { Ok(Chronicle::default()) } else { bincode::deserialize_from(&mut bytes) };
-        Ok((extras, chronicle.map_err(|e| format!("reading the numbers of the match: {e}"))?))
+    fn read(bytes: &[u8]) -> Result<(Extras, Chronicle), String> {
+        let (bytes, checksum) = bytes.split_last_chunk::<8>().ok_or("the players are cut short")?;
+        if fnv(FNV, bytes).to_le_bytes() != *checksum {
+            return Err("the players are damaged".into());
+        }
+        bincode::deserialize(bytes).map_err(|e| format!("reading the players: {e}"))
     }
 }
 
@@ -723,12 +719,16 @@ impl Match {
         }
     }
 
-    /// The rules have made this player a winner. Only those of Settlers III do
+    /// The rules have made this player a winner. Only those of Settlers I to III do
     /// it by themselves; Settlers II's missions and Settlers IV's scripts have
     /// their own words for it.
     pub fn won(&self, player: u8) -> bool {
         let at = usize::from(player).wrapping_sub(1);
-        self.s3().is_some_and(|g| g.players.get(at).is_some_and(|p| p.won))
+        match &self.part {
+            Part::S3(g) => g.players.get(at).is_some_and(|p| p.won),
+            Part::S2(g) => at < 32 && g.winners & 1 << at != 0,
+            _ => false,
+        }
     }
 
     /// Which player sits at this machine. Scripts ask for it; it is not part
@@ -761,14 +761,14 @@ impl Match {
             Part::Wl(g) => bincode::serialize(&g.rng),
             Part::Mixed(m) => bincode::serialize(&(&m.s2.rng, &m.s4.rng)),
         };
-        fnv(0xcbf2_9ce4_8422_2325 ^ self.tick() as u64, &rng.unwrap_or_default())
+        fnv(FNV ^ self.tick() as u64, &rng.unwrap_or_default())
     }
 
     /// Hashes of the state's parts by name, to tell where two machines began
     /// to differ.
     pub fn part_hashes(&self) -> Vec<(&'static str, u64)> {
         fn h<T: Serialize>(name: &'static str, v: &T) -> (&'static str, u64) {
-            (name, fnv(0xcbf2_9ce4_8422_2325, &bincode::serialize(v).unwrap_or_default()))
+            (name, fnv(FNV, &bincode::serialize(v).unwrap_or_default()))
         }
         match &self.part {
             Part::Mixed(m) => vec![
@@ -837,7 +837,10 @@ impl Match {
             changes: self.changes.clone(),
             scenery: self.scenery.clone(),
         };
-        bincode::serialize(&(extras, &*self.chronicle)).expect("serialize extras")
+        let mut out = bincode::serialize(&(extras, &*self.chronicle)).expect("serialize extras");
+        let checksum = fnv(FNV, &out);
+        out.extend_from_slice(&checksum.to_le_bytes());
+        out
     }
 
     /// Give a match whose state was read by itself what [`Match::extras`] had.
@@ -949,6 +952,9 @@ fn allowed(computers: &[Option<Computer>], c: &S4Command) -> Option<S4Command> {
     }
     Some(c)
 }
+
+/// Where [`fnv`] begins.
+const FNV: u64 = 0xcbf2_9ce4_8422_2325;
 
 fn fnv(mut h: u64, bytes: &[u8]) -> u64 {
     for &b in bytes {

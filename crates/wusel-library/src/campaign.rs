@@ -101,16 +101,13 @@ pub(crate) fn campaign(
             task: words(&m.task).or_else(|| texts.and_then(|t| t.task.clone()).map(Text::Game)),
             tips: None,
             tribe: m.tribe.clone(),
-            map: MissionMap::File { name, path },
+            map: MissionMap { name, path },
             after,
             place: None,
         }
     };
     let missions: Vec<Mission> = list.iter().enumerate().map(mission).collect();
-    let missing = missions.iter().filter_map(|m| match &m.map {
-        MissionMap::File { name, path: None } => Some(name.clone()),
-        _ => None,
-    });
+    let missing = missions.iter().filter(|m| m.path().is_none()).map(|m| m.map.name.clone());
     Some(Campaign {
         id: campaign_id(&entry.id),
         game,

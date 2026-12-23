@@ -250,8 +250,11 @@ fn run(request: &Request, send: &Sender<Event>, stop: &AtomicBool) {
         }
     }
     places.extend(request.own_folders.iter().map(|f| (f.clone(), true)));
-    let random: Vec<MapEntry> = games.iter().map(|(g, _)| random_maps(*g)).collect();
-    if send.send(Event::Maps(random)).is_err() {
+    let mut without_files: Vec<MapEntry> = games.iter().map(|(g, _)| random_maps(*g)).collect();
+    if games.iter().any(|(g, _)| *g == GameId::S1) {
+        without_files.extend(crate::worlds::list());
+    }
+    if send.send(Event::Maps(without_files)).is_err() {
         return;
     }
 

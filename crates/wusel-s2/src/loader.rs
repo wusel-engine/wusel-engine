@@ -59,6 +59,7 @@ impl State {
             objects: Default::default(),
             harbor_sites_from_sea: Vec::new(),
             decided: false,
+            winners: 0,
             mission: None,
             numbers: Numbers::default(),
             first_numbers: Numbers::first(Changes::default()),

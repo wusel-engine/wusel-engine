@@ -169,7 +169,7 @@ fn listed_and_remembered(games: Vec<(GameId, PathBuf)>) {
         println!("{game:?}: {files} maps");
         assert_eq!(of_game.len(), files + 1, "one entry for random maps");
         let least = match game {
-            GameId::S1 => 0,
+            GameId::S1 => 30,
             GameId::S2 if games.len() == 1 => 0, // a copy with nothing but the graphics
             GameId::S2 => 30,
             _ => 90,

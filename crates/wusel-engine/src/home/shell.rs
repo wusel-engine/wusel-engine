@@ -29,8 +29,8 @@ use wusel_match::{GameId, Match};
 /// Game minutes the thread plays, so that there is something to see.
 fn before(game: GameId) -> u32 {
     match game {
-        // its settlers take their time
-        GameId::S2 => 25,
+        // their settlers take their time
+        GameId::S1 | GameId::S2 => 25,
         _ => 14,
     }
 }

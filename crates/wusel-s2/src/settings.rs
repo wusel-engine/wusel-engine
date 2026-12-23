@@ -48,6 +48,19 @@ pub enum Objective {
     TotalDomination,
     /// The missions of the first game: more than 74 % of the land and of the military strength.
     Superiority,
+    /// A training game of the first game: everybody plays alone.
+    Task(Task),
+}
+
+/// What is to be done in a training game.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Task {
+    /// One military building of each size.
+    Fortresses,
+    BoardsAndStones,
+    FishMeatAndBread,
+    SteelAndGold,
+    WeaponsAndTools,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]

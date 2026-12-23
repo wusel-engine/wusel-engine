@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The Settlers II at this screen: what `wusel-play-s2` shows and asks for, put
+//! The Settlers II at this screen, and The Settlers I, which has the same rules underneath: what `wusel-play-s2` shows and asks for, put
 //! together with the client's match, settings, savegames and sound. Players
 //! count from 1 in a match, from 0 there.
 
@@ -28,6 +28,8 @@ use wusel_ui_s2::game::{Save, Sound as Sliders};
 
 pub struct Screen {
     table: play::Table,
+    /// Settlers I or II.
+    game: GameId,
     /// Only with a window; pictures and tests are silent.
     speaker: Option<Speaker>,
     people: Vec<Seat>,
@@ -44,6 +46,16 @@ pub struct Screen {
     land: Option<u64>,
 }
 
+/// Settlers I or II.
+fn game(m: &Match) -> GameId {
+    m.games().iter().copied().find(|g| *g == GameId::S1).unwrap_or(GameId::S2)
+}
+
+/// Whose sounds and music it is.
+fn heard(game: GameId) -> Game {
+    if game == GameId::S1 { Game::S1 } else { Game::S2 }
+}
+
 /// The table alone.
 pub(crate) fn open(
     gpu: &Gpu,
@@ -53,7 +65,11 @@ pub(crate) fn open(
     names: &BTreeMap<u8, String>,
 ) -> Result<play::Table> {
     let state = m.s2().context("no match of Settlers II")?;
-    let own = files::folder(GameId::S2).context("the files of Settlers II are missing")?;
+    // (Settlers I needs nothing of the second game)
+    let own = match (files::folder(GameId::S2), game(m)) {
+        (None, GameId::S1) => PathBuf::new(),
+        (own, _) => own.context("the files of Settlers II are missing")?,
+    };
     let options = options(state);
     let four = options.styles.contains(&Style::SettlersFour);
     let files = Files { s2: own, s4: files::folder(GameId::S4).filter(|_| four), s1: files::folder(GameId::S1) };
@@ -98,11 +114,15 @@ impl Screen {
     ) -> Result<Self> {
         let mut table = open(gpu, format, m, seats, names)?;
         let state = m.s2().context("no match of Settlers II")?;
-        // another edition may have the texts in the player's language
-        let mut texts = MissionTexts::new(files::folders(GameId::S2), catalog_language());
-        table.mission_texts(state, Box::new(move |id| texts.get(&id.file(), id.number)));
+        let game = game(m);
+        if game == GameId::S2 {
+            // another edition may have the texts in the player's language
+            let mut texts = MissionTexts::new(files::folders(GameId::S2), catalog_language());
+            table.mission_texts(state, Box::new(move |id| texts.get(&id.file(), id.number)));
+        }
         let mut screen = Self {
             table,
+            game,
             speaker: None,
             people: seats.to_vec(),
             seen: m.tick(),
@@ -112,12 +132,18 @@ impl Screen {
             land: m.mixed().map(|mixed| mixed.s4.world.ground_version),
         };
         screen.list_saves();
+        // (the original leaves it to its handbook)
+        let new = seats.iter().any(|s| s.player.is_some_and(|p| state.wants_castle(p - 1)));
+        if new && options(state).ui.direct_windows {
+            screen.table.message(&tr!("first-castle"));
+        }
         Ok(screen)
     }
 
     /// The matches of this game that can be loaded, the newest first.
     fn list_saves(&mut self) {
-        let ours = savegame::list_matches().into_iter().filter(|(_, h, _)| h.has(GameId::S2));
+        let game = self.game;
+        let ours = savegame::list_matches().into_iter().filter(|(_, h, _)| h.has(game));
         let shown = |(path, head, date): (PathBuf, Head, String)| {
             let save = Save { name: savegame::display_name(&path), map: head.map, date, time: head.seconds };
             (path, save)
@@ -189,7 +215,7 @@ impl Screen {
             s2::Out::Track(piece) => {
                 if let Some(speaker) = &mut self.speaker {
                     match piece {
-                        Some(n) => speaker.play_piece(Game::S2, n),
+                        Some(n) => speaker.play_piece(heard(self.game), n),
                         None => speaker.stop_music(500),
                     }
                 }
@@ -197,7 +223,11 @@ impl Screen {
             }
             s2::Out::Sound(h) => {
                 if let Some(speaker) = &mut self.speaker {
-                    speaker.sound(Game::S2, h.sound as u16, h.volume, (h.pan + 1.0) / 2.0);
+                    let (number, pan) = (h.sound as u16, (h.pan + 1.0) / 2.0);
+                    match self.game {
+                        GameId::S1 => speaker.sound_of_first(number, h.volume, pan),
+                        _ => speaker.sound(Game::S2, number, h.volume, pan),
+                    }
                 }
                 return None;
             }
@@ -224,16 +254,17 @@ impl Table for Screen {
 
     fn attach(&mut self, music: bool, others: bool) {
         let mut speaker = Speaker::new(Levels::default());
-        if let Some(folder) = files::folder(GameId::S2) {
-            speaker.open(Game::S2, &folder);
-            speaker.load(Game::S2);
-            let pieces = music::s2(&folder, Default::default(), Default::default());
+        let game = heard(self.game);
+        if let Some(folder) = files::folder(self.game) {
+            speaker.open(game, &folder);
+            speaker.load(game);
+            let pieces = music::pieces(game, &folder, None, Default::default(), Default::default());
             self.table.client().tracks = pieces.iter().map(|p| p.name()).collect();
         }
         self.speaker = Some(speaker);
         self.levels();
         if let Some(speaker) = self.speaker.as_mut().filter(|_| music) {
-            speaker.music(Game::S2, None);
+            speaker.music(game, None);
         }
         self.table.set_controls(crate::home::controls::read());
         let pads = crate::settings::get().controller;

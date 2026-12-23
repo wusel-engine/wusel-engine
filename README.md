@@ -28,7 +28,7 @@ resolution.
 | **The Settlers II** | **Playable**: free games and all campaigns, war, seafaring, trade, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_2_gold_edition) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-ii-veni-vidi-vici-history-edition) |
 | **The Settlers III** | **Playable**, still young: free games and missions, all four tribes, magic, machines of war, computer players, the original interface | [GOG](https://www.gog.com/en/game/the_settlers_3_ultimate_collection) · [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-iii-history-edition) |
 | **Widelands** | **Playable**, still young: free games with all five tribes, a computer player, the original interface; no ships yet | free: [widelands.org](https://www.widelands.org/) |
-| **The Settlers** (I) | Planned | [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) |
+| **The Settlers** (I) | **Playable**, still young: every world by its number, the 30 missions and the training games, computer players, the original interface | [Ubisoft](https://www.ubisoft.com/en-gb/games/the-settlers-history-edition) |
 
 Ubisoft also sells all of them together as
 [The Settlers History Collection](https://www.ubisoft.com/en-gb/games/the-settlers-history-collection),
@@ -38,8 +38,8 @@ These are plain links: nobody pays us for them.
 ## What you get
 
 - **The original games, faithfully.** Every tribe, campaign and mission of
-  Settlers II, III and IV with the interface you know, the computer players,
-  random maps and map scripts.
+  Settlers I to IV with the interface you know, the computer players, random
+  maps and map scripts.
 - **Your choice how close to the original.** The settings come with three
   presets: *Vanilla* (as close to the original as possible), *Vanilla+*
   (the same game with obvious conveniences and bug fixes) and
@@ -49,7 +49,7 @@ These are plain links: nobody pays us for them.
   with the graphics of another: Settlers II with the buildings of Settlers IV.
 - **One menu for all games**, for mouse, touch and controller, with three
   looks to choose from.
-- **A map editor for all three games**: paint the land, plant, place players
+- **A map editor for Settlers II, III and IV**: paint the land, plant, place players
   and buildings, let it check whether the map is fair, and try it at once.
 - **A map generator** with many settings, and **thousands of community maps**
   to download inside the game, with credits and a link to where they come
@@ -86,7 +86,7 @@ These are plain links: nobody pays us for them.
 - The tribes of Widelands on the same map as those of Settlers II, and Widelands' ships and
   campaigns.
 - Ranked games across the games, and under your own rules.
-- The first Settlers.
+- Tribes of the first Settlers on one map with those of Settlers II.
 
 ## Download
 
@@ -111,13 +111,13 @@ macOS warn the first time you start them; the
 
 ## You need your own copy of the game
 
-Wusel Engine contains no game data. You need at least one of The Settlers II,
-III and IV: the **History Edition** (Ubisoft), or the edition from GOG, see
+Wusel Engine contains no game data. You need at least one of The Settlers I
+to IV: the **History Edition** (Ubisoft), or the edition from GOG, see
 [the links above](#the-games). On Windows and Linux an installed copy is
 usually found by itself; otherwise, and on Android, macOS and handhelds,
 copy the game's folder to the place the wiki describes, or point the engine
 at it with the environment variables `WUSEL_DATA` (Settlers IV),
-`WUSEL_DATA_S2` and `WUSEL_DATA_S3`.
+`WUSEL_DATA_S1`, `WUSEL_DATA_S2` and `WUSEL_DATA_S3`.
 
 ## More
 

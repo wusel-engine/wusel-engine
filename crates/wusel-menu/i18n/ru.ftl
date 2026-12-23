@@ -86,8 +86,6 @@ page-welcome-ok = Поехали
 # Campaigns
 
 page-campaign-no-game = Для этого нужны файлы { $game }.
-page-campaign-not-yet = Эта версия ещё не умеет играть в { $game }.
-page-not-yet = Ещё нет
 page-campaign-no-files = Не хватает файлов: { $files }
 page-files-missing = нет файлов
 page-files-how = Если игра у тебя есть, выбери её папку в разделе «Файлы игр». Там же видно, где её взять.
@@ -158,7 +156,6 @@ page-col-color = Цвет
 page-watches = смотрит
 page-map-reading = Карта читается
 page-problem-empty = Пока никто не играет.
-page-problem-not-yet = Играть в { $game } пока нельзя.
 page-problem-screens = Всем за одним экраном нужны народы из одной игры: { $name }.
 page-problem-files = У { $name } нет файлов { $game }.
 page-problem-waiting = { $name } ещё не готов.

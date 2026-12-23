@@ -208,6 +208,8 @@ pub struct State {
     pub(crate) harbor_sites_from_sea: Vec<ObjId>,
     /// The objective is reached.
     pub decided: bool,
+    /// A bit for each player who has reached it.
+    pub winners: u32,
     /// Only in a campaign.
     pub mission: Option<campaign::Progress>,
     /// Costs, times, health …: the usual ones with the changes of this match.

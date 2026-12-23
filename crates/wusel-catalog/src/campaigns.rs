@@ -101,20 +101,17 @@ pub struct Mission {
     pub place: Option<(u16, u16)>,
 }
 
+/// The file of a mission, or what stands for it (Settlers I, [`crate::worlds`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum MissionMap {
-    /// `path` is `None` if the file is missing.
-    File { name: String, path: Option<PathBuf> },
-    /// Settlers I makes its worlds from a number of 16 digits.
-    World { number: String, size: u8 },
+pub struct MissionMap {
+    pub name: String,
+    /// `None` if the file is missing.
+    pub path: Option<PathBuf>,
 }
 
 impl Mission {
     pub fn path(&self) -> Option<&Path> {
-        match &self.map {
-            MissionMap::File { path, .. } => path.as_deref(),
-            MissionMap::World { .. } => None,
-        }
+        self.map.path.as_deref()
     }
 }
 
@@ -153,10 +150,7 @@ pub fn of(game: GameId, folder: Option<&Path>, language: Language) -> Vec<Campai
 /// The campaign and mission of a map file, by its name: `roman01.map`.
 pub fn of_map<'a>(campaigns: &'a [Campaign], map: &Path) -> Option<(&'a Campaign, &'a Mission)> {
     let stem = map.file_stem()?.to_string_lossy().to_lowercase();
-    let file = |m: &Mission| match &m.map {
-        MissionMap::File { name, .. } => Path::new(name).file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase() == stem),
-        MissionMap::World { .. } => false,
-    };
+    let file = |m: &Mission| Path::new(&m.map.name).file_stem().is_some_and(|s| s.to_string_lossy().to_lowercase() == stem);
     // the whole path if we have it: names could repeat between games
     let exact = campaigns.iter().find_map(|c| Some((c, c.missions.iter().find(|m| m.path() == Some(map))?)));
     exact.or_else(|| campaigns.iter().find_map(|c| Some((c, c.missions.iter().find(|m| file(m))?))))
@@ -179,7 +173,7 @@ fn mission(number: usize, title: Text, map: MissionMap) -> Mission {
 
 fn map_file(files: &mut Option<&mut Files>, name: String) -> MissionMap {
     let path = files.as_mut().and_then(|f| f.find(&name));
-    MissionMap::File { name, path }
+    MissionMap { name, path }
 }
 
 fn game(text: Option<String>) -> Option<Text> {
@@ -188,7 +182,7 @@ fn game(text: Option<String>) -> Option<Text> {
 
 fn missing(missions: &[Mission]) -> Vec<String> {
     let names = missions.iter().filter_map(|m| match &m.map {
-        MissionMap::File { name, path: None } => Some(name.clone()),
+        MissionMap { name, path: None } => Some(name.clone()),
         _ => None,
     });
     names.collect()

@@ -198,7 +198,7 @@ impl Menu {
         };
         let maps = &self.world.maps;
         let of = |g: &GameId| maps.iter().filter(|m| fits(*g, m)).min_by_key(|m| (m.extent(), &m.source));
-        [GameId::S4, GameId::S3, GameId::S2, GameId::Wl].iter().find_map(of)?.path().map(PathBuf::from)
+        [GameId::S4, GameId::S3, GameId::S2, GameId::Wl, GameId::S1].iter().find_map(of)?.path().map(PathBuf::from)
     }
 
     /// The map that was asked for is there: a setup made with
@@ -420,7 +420,6 @@ impl Menu {
         let game = |g: GameId| self.t(&format!("game-{}", tag(g)));
         Some(match s.problems().first()? {
             Problem::Empty => self.t("problem-empty"),
-            Problem::NotYet { game: g } => self.tw("problem-not-yet", &[("game", &game(*g))]),
             Problem::Files { machine, game: g } => {
                 let name = s.machines.iter().find(|m| m.number == *machine).map_or("?", |m| m.name.as_str());
                 self.tw("problem-files", &[("name", name), ("game", &game(*g))])

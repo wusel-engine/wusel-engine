@@ -86,8 +86,6 @@ page-welcome-ok = Let's go
 # Campaigns
 
 page-campaign-no-game = This needs the files of { $game }.
-page-campaign-not-yet = This version cannot play { $game } yet.
-page-not-yet = Not yet
 page-campaign-no-files = These files are missing: { $files }
 page-files-missing = files missing
 page-files-how = If you own the game, choose its folder under “Game files”. There you also find where to get it.
@@ -158,7 +156,6 @@ page-col-color = Colour
 page-watches = watches
 page-map-reading = The map is being read
 page-problem-empty = Nobody plays yet.
-page-problem-not-yet = Matches of { $game } cannot be played yet.
 page-problem-screens = Everybody at one screen needs a tribe of the same game: { $name }.
 page-problem-files = { $name } does not have the files of { $game }.
 page-problem-waiting = { $name } is not ready yet.

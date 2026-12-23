@@ -630,19 +630,18 @@ fn the_first_page_is_the_first() {
     }
 }
 
-/// A campaign of a game that is only half there cannot be opened, and says why.
+/// A campaign without its game cannot be opened, and says why.
 #[test]
-fn not_yet() {
+fn without_the_game() {
     let mut world = sample::full();
-    for c in world.campaigns.iter_mut().filter(|c| c.game == wusel_match::GameId::S1) {
-        (c.installed, c.missing) = (true, Vec::new());
-    }
-    let id = world.campaigns.iter().find(|c| c.game == wusel_match::GameId::S1).map(|c| format!("campaign:{}", c.id)).unwrap();
+    let c = world.campaigns.iter_mut().find(|c| c.game == wusel_match::GameId::S1).unwrap();
+    c.installed = false;
+    let id = format!("campaign:{}", c.id);
     let mut d = desk(world);
     d.click("campaigns");
     d.wait(0.5);
     d.say(&id, What::Press);
     d.wait(0.3);
     assert_eq!(d.menu.page(), "campaigns");
-    assert!(d.reads("cannot play"), "it says why");
+    assert!(d.reads("needs the files"), "it says why");
 }

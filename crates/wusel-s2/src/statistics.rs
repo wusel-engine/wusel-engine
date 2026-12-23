@@ -7,9 +7,9 @@
 //! Curves for the statistics window, and who has won.
 
 use crate::State;
-use crate::data::{BuildingType, Good, Product, SOLDIERS};
+use crate::data::{BuildingType, GOODS, Good, Product, SOLDIERS};
 use crate::notes::Note;
-use crate::settings::Objective;
+use crate::settings::{Objective, Task};
 use crate::table::{Key, Table};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -95,6 +95,8 @@ pub struct Statistics {
     pub goods: [u32; GOOD_GROUPS],
     /// Goods of all kinds produced since the start.
     pub made: u32,
+    /// The same for each of them.
+    pub made_of: Table<u32, GOODS>,
     /// A point every 30 seconds, 2 minutes, 8 minutes and 32 minutes: windows of a quarter
     /// of an hour, one, four and sixteen hours.
     pub curves: [Curves; 4],
@@ -112,6 +114,7 @@ impl State {
     pub fn count_produced(&mut self, player: u8, good: Good) {
         let statistics = &mut self.players[usize::from(player)].statistics;
         statistics.made += 1;
+        statistics.made_of[good] += 1;
         if let Some(group) = good_group(good) {
             statistics.goods[group] += 1;
         }
@@ -180,7 +183,7 @@ impl State {
     }
 
     pub(crate) fn check_objective(&mut self) {
-        if self.settings.objective == Objective::None || self.decided {
+        if matches!(self.settings.objective, Objective::None | Objective::Task(_)) || self.decided {
             return;
         }
         if (0..self.players.len() as u8).any(|p| self.wants_castle(p)) {
@@ -220,8 +223,43 @@ impl State {
         };
         if needed(most) || needed(team_most) {
             let players = if best_team != 0 { best_team } else { 1 << best };
-            self.decided = true;
-            self.note(Note::Won { players });
+            self.win(players);
+        }
+    }
+
+    /// `players`: a bit for each.
+    pub(crate) fn win(&mut self, players: u32) {
+        self.decided = true;
+        self.winners |= players;
+        self.note(Note::Won { players });
+    }
+
+    /// Looks whether somebody has done what is to be done in a training game.
+    pub(crate) fn check_task(&mut self) {
+        let Objective::Task(task) = self.settings.objective else { return };
+        if self.decided {
+            return;
+        }
+        let done = |p: &usize| {
+            let p = &self.players[*p];
+            let made = |good: Good, n: u32| p.statistics.made_of[good] >= n;
+            match task {
+                Task::Fortresses => [BuildingType::Barracks, BuildingType::Watchtower, BuildingType::Fortress]
+                    .iter()
+                    .all(|typ| p.military.iter().any(|&b| self.building(b).typ == *typ)),
+                Task::BoardsAndStones => made(Good::Boards, 5) && made(Good::Stones, 5),
+                Task::FishMeatAndBread => made(Good::Fish, 5) && made(Good::Meat, 5) && made(Good::Bread, 5),
+                Task::SteelAndGold => made(Good::Iron, 5) && made(Good::Coins, 5),
+                Task::WeaponsAndTools => {
+                    let of = |goods: &[Good]| goods.iter().map(|&g| p.statistics.made_of[g]).sum::<u32>();
+                    let tools: Vec<Good> = Good::ALL.into_iter().filter(|g| g.is_tool()).collect();
+                    of(&[Good::Sword, Good::ShieldRomans]) >= 10 && of(&tools) >= 10
+                }
+            }
+        };
+        let winners = (0..self.players.len()).filter(done).fold(0, |all, p| all | 1 << p);
+        if winners != 0 {
+            self.win(winners);
         }
     }
 }

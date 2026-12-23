@@ -73,6 +73,7 @@ mod progress;
 mod scan;
 mod search;
 mod texts;
+pub mod worlds;
 
 pub use campaigns::{Campaign, Mission};
 pub use format::{FORMATS, Format, Head, format_of};

@@ -9,6 +9,7 @@ description = "One list of the campaigns and maps of all installed Settlers game
 wusel-match = { path = "../wusel-match" }
 wusel-game = { path = "../wusel-game" }
 wusel-formats = { path = "../wusel-formats" }
+wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
 wusel-formats-wl = { path = "../wusel-formats-wl" }

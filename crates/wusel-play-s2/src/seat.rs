@@ -130,7 +130,9 @@ impl Place {
         let land = &shared.viewers[viewer].eyes.scene.land;
         let home = |p: u8| state.players.get(p as usize).and_then(|p| p.hq);
         let size = state.world.size();
-        let first = seat.player.and_then(home).or_else(|| (0..state.players.len() as u8).find_map(home));
+        // (who has to choose a place for the castle begins at a good one)
+        let new = seat.player.filter(|&p| state.wants_castle(p)).and_then(|_| state.best_castle());
+        let first = new.or_else(|| seat.player.and_then(home)).or_else(|| (0..state.players.len() as u8).find_map(home));
         let start = first.map_or((size.w / 2, size.h / 2), |p| (p.x, p.y));
         let mut ui = Ui::new(shared.look.clone(), shared.options.ui, 640, 480, Screen::Desk);
         ui.border = shared.options.border;

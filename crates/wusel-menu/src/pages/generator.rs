@@ -10,6 +10,7 @@ use crate::{
     world::*,
 };
 use std::collections::{BTreeMap, BTreeSet};
+use wusel_match::GameId;
 use wusel_ui::{
     node::Sign,
     page::*,
@@ -55,6 +56,21 @@ impl Menu {
             }
         }
         all
+    }
+
+    /// Games there are random maps for; nobody can work on the worlds of Settlers I.
+    fn games_with_maps(&self) -> Vec<GameId> {
+        let of_editor = |g: &GameId| !self.at.generator.for_editor || *g != GameId::S1;
+        self.world.generator.games.iter().copied().filter(of_editor).collect()
+    }
+
+    /// Whoever asked for a random map of a game gets the settings for that game.
+    pub(crate) fn generator_for(&mut self, game: GameId) {
+        let r = self.at.generator.recipe.clone();
+        if r.game != game && self.games_with_maps().contains(&game) {
+            self.at.generator.group = 0;
+            self.out(Out::OtherGame(r, game));
+        }
     }
 
     fn setting(&self, d: &Dial) -> Setting {
@@ -132,9 +148,10 @@ impl Menu {
         let at = g.group.min(groups.len().saturating_sub(1));
         let names = groups.iter().map(|k| self.theirs(k)).collect();
         p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("group", "", names, at) }));
-        if w.games.len() > 1 {
-            let at = w.games.iter().position(|x| *x == g.recipe.game).unwrap_or(0);
-            let names = w.games.iter().map(|x| badge(tag(*x)).to_string()).collect();
+        let games = self.games_with_maps();
+        if games.len() > 1 {
+            let at = games.iter().position(|x| *x == g.recipe.game).unwrap_or(0);
+            let names = games.iter().map(|x| badge(tag(*x)).to_string()).collect();
             p = p.with("game", Body::Pick(Pick { tabs: true, ..self.pick("game", "", names, at) }));
         }
         let seed = Value::Text { text: g.recipe.seed.as_str().into(), hint: self.t("seed-hint").into(), most: 24 };
@@ -197,10 +214,8 @@ impl Menu {
                 }
             }
             (What::Choose(n), "game") => {
-                let r = self.at.generator.recipe.clone();
-                if let Some(game) = self.world.generator.games.get(*n).copied().filter(|x| *x != r.game) {
-                    self.at.generator.group = 0;
-                    self.out(Out::OtherGame(r, game));
+                if let Some(game) = self.games_with_maps().get(*n).copied() {
+                    self.generator_for(game);
                 }
             }
             (What::Text(t), "seed") => {

@@ -180,8 +180,7 @@ impl State {
             if let Some(progress) = &mut self.mission {
                 progress.outcome = Outcome::Won;
             }
-            self.decided = true;
-            self.note(Note::Won { players: 1 << HUMAN });
+            self.win(1 << HUMAN);
         }
     }
 

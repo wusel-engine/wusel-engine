@@ -34,9 +34,6 @@ impl Menu {
     }
 
     fn campaign_missing(&self, c: &Campaign) -> String {
-        if !c.game.playable() {
-            return self.tw("campaign-not-yet", &[("game", &self.t(&format!("game-{}", c.source)))]);
-        }
         if !c.installed {
             return self.tw("campaign-no-game", &[("game", &self.t(&format!("game-{}", c.source)))]);
         }
@@ -71,8 +68,8 @@ impl Menu {
             pic: self.pic(Picture::Campaign(c.id.clone())),
             ..Item::new(self.id(&format!("campaign:{}", c.id)), &self.campaign_title(c))
         };
-        if !c.game.playable() || !c.ready() {
-            let note = self.t(if c.game.playable() { "files-missing" } else { "not-yet" });
+        if !c.ready() {
+            let note = self.t("files-missing");
             return Menu::lock(Item { note: note.into(), help: self.campaign_missing(c).into(), ..item });
         }
         let note = self.tw("missions-done", &[("done", &done.to_string()), ("all", &all.to_string())]);
@@ -96,9 +93,7 @@ impl Menu {
         p = p.with("game", Body::Pick(game)).with("main", Body::Items(items));
         if let Some(c) = seen {
             let mut text = c.story.as_ref().map_or(String::new(), |s| plain(&self.cat(s)));
-            if !c.game.playable() {
-                text = format!("*{}*\n\n{text}", plain(&self.campaign_missing(c)));
-            } else if !c.ready() {
+            if !c.ready() {
                 let missing = plain(&self.campaign_missing(c));
                 text = format!("*{missing}*\n\n{}\n\n{text}", plain(&self.t("files-how")));
             }
@@ -145,7 +140,7 @@ impl Menu {
                 // the sign says that it is won
                 note = Menu::line(&[&hard, &time]);
             }
-            let missing = matches!(&m.map, wusel_catalog::campaigns::MissionMap::File { path: None, .. });
+            let missing = m.path().is_none();
             let item = Item {
                 badge: (n + 1).to_string().into(),
                 note: note.into(),
@@ -227,10 +222,6 @@ impl Menu {
             (What::Press, "play" | "together") => self.play(ui, name == "together"),
             (What::Press, _) if name.starts_with("campaign:") => {
                 let Some(c) = self.campaign_named(name) else { return };
-                if !c.game.playable() {
-                    let q = Question { title: self.campaign_title(c), text: self.campaign_missing(c), ..self.question("", "", &["ok"]) };
-                    return self.over(ui, None, Place::Center, Over::Ask(q, Then::Nothing));
-                }
                 if c.ready() {
                     let id = c.id.clone();
                     self.at.campaigns.chosen = name.into();
@@ -265,7 +256,7 @@ impl Menu {
             return;
         };
         let (campaign, mission, difficulty) = (c.id.clone(), m.id.clone(), self.at.campaign.difficulty);
-        if matches!(&m.map, wusel_catalog::campaigns::MissionMap::File { path: None, .. }) {
+        if m.path().is_none() {
             let (title, text) = (self.cat(&m.title), format!("{}\n\n{}", self.t("mission-no-file"), self.t("files-how")));
             return self.no_files(ui, &title, text);
         }

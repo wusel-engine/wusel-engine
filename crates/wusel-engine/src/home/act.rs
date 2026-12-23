@@ -241,7 +241,7 @@ impl Home {
     }
 
     /// Reading a large map takes a moment: somebody else does it.
-    fn read_map(&mut self, path: PathBuf, title: String, mission: Option<Mission>, start: bool) {
+    pub(super) fn read_map(&mut self, path: PathBuf, title: String, mission: Option<Mission>, start: bool) {
         self.read_map_with(path, title, mission, start, Vec::new());
     }
 

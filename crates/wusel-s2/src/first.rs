@@ -360,6 +360,9 @@ impl State {
 
     pub(crate) fn first_step(&mut self) {
         let now = self.events.now();
+        if now.is_multiple_of(20) {
+            self.check_task();
+        }
         for player in 0..self.players.len() as u8 {
             let own = self.player(player);
             let Some(first) = own.first else { continue };

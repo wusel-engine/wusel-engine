@@ -206,8 +206,6 @@ pub enum Problem {
     Empty,
     /// This machine lacks the files of a game that is needed.
     Files { machine: u32, game: GameId },
-    /// This version cannot play a game, or this mix, yet.
-    NotYet { game: GameId },
     /// Two people at one machine whose games cannot be shown side by side.
     Screens { machine: u32 },
     /// Somebody is not ready.
@@ -253,10 +251,8 @@ impl Setup {
                 };
                 Ok(s)
             }
-            // four parties as in the original, more where there is room
             MapData::S1(world) => {
-                let parties = if world.size.number() < 5 { 4 } else { 8 };
-                Ok(Setup::new(about, vec![None; parties], host, games))
+                Ok(Setup::new(about, vec![None; s1_parties(world).into()], host, games))
             }
             // (the tribes in the file are proposals)
             MapData::Wl(m) => Ok(Setup::new(about, vec![None; m.info.players.len()], host, games)),
@@ -726,7 +722,6 @@ impl Setup {
             v.push(Problem::Empty);
         }
         let games = self.games();
-        v.extend(games.iter().filter(|g| !g.playable()).map(|&game| Problem::NotYet { game }));
         for m in &self.machines {
             v.extend(games.iter().filter(|g| !m.games.contains(g)).map(|&game| Problem::Files { machine: m.number, game }));
         }
@@ -912,7 +907,8 @@ impl Setup {
                 players[i].first = Some(Level { supplies, growth });
                 castles[i] = castle.map(|(column, row)| node(world.size, column.into(), row.into()));
             }
-            settings.objective = if mission.opponents.is_empty() { s2::Objective::None } else { s2::Objective::Superiority };
+            let task = if campaign == "s1:training" { S1_TASKS.get(name.parse::<usize>().unwrap_or(0).wrapping_sub(1)) } else { None };
+            settings.objective = task.map_or(s2::Objective::Superiority, |t| s2::Objective::Task(*t));
         }
         let changes = |game| self.changes_for(game).cloned().unwrap_or_default();
         let (second, first) = (changes(GameId::S2), changes(GameId::S1));
@@ -1079,7 +1075,17 @@ fn s2_mission(campaign: &str, mission: &str) -> Result<&'static wusel_s2::campai
     wusel_s2::campaign::find(campaign, mission).ok_or_else(|| format!("no mission {mission} in {campaign}"))
 }
 
-/// The missions by number; the six training worlds have no opponents.
+/// Four as in the original, more where there is room.
+pub fn s1_parties(world: &World) -> u8 {
+    if world.size.number() < 5 { 4 } else { 8 }
+}
+
+/// What is to be done in the first training games of Settlers I; in the last one there is
+/// somebody to conquer.
+const S1_TASKS: [s2::Task; 5] =
+    [s2::Task::Fortresses, s2::Task::BoardsAndStones, s2::Task::FishMeatAndBread, s2::Task::SteelAndGold, s2::Task::WeaponsAndTools];
+
+/// The missions by number, and the training games.
 fn s1_mission(campaign: &str, mission: &str) -> Result<wusel_formats_s1::mission::Mission, String> {
     use wusel_formats_s1::mission::{MISSIONS, Mission, TRAINING, TRAINING_LEVEL};
     let unknown = || format!("no mission {mission} in {campaign}");
@@ -1087,7 +1093,9 @@ fn s1_mission(campaign: &str, mission: &str) -> Result<wusel_formats_s1::mission
     if campaign == "s1:training" {
         let map = *TRAINING.get(i).ok_or_else(unknown)?;
         let level = TRAINING_LEVEL;
-        return Ok(Mission { password: "", map, supplies: level, growth: level, castle: None, opponents: &[] });
+        // (the weakest one of the missions; what the original takes is not known)
+        let opponents = if i < S1_TASKS.len() { &[] } else { MISSIONS[0].opponents };
+        return Ok(Mission { password: "", map, supplies: level, growth: level, castle: None, opponents });
     }
     MISSIONS.get(i).copied().ok_or_else(unknown)
 }

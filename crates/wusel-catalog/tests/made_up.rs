@@ -3,7 +3,7 @@
 //! Everything with files made here, without any game.
 
 use std::path::{Path, PathBuf};
-use wusel_catalog::campaigns::{self, Difficulty, Kind, MissionMap, of_map};
+use wusel_catalog::campaigns::{self, Difficulty, Kind, of_map};
 use wusel_catalog::*;
 use wusel_match::GameId;
 
@@ -466,9 +466,7 @@ fn all_campaigns_without_any_game() {
                 assert!(!m.title.show(Language::Russian).starts_with("catalog-"), "{:?}", m.title);
                 assert!(m.after.iter().all(|&a| a < i), "{} {}", c.id, m.id);
                 assert_eq!(m.path(), None);
-                if let MissionMap::World { number, size } = &m.map {
-                    assert!(number.len() == 16 && number.bytes().all(|b| (b'1'..=b'8').contains(&b)) && *size == 3);
-                }
+                assert!(game != GameId::S1 || wusel_catalog::worlds::path(&m.map.name[..16], 3).is_some_and(|p| p.to_str() == Some(&m.map.name)));
             }
         }
     }
@@ -584,8 +582,7 @@ fn earlier_progress_is_taken_over() {
     // Every map of every Settlers IV campaign has a place.
     for c in campaigns::of(GameId::S4, None, Language::English) {
         for m in &c.missions {
-            let MissionMap::File { name, .. } = &m.map else { panic!() };
-            let stem = Path::new(name).file_stem().unwrap().to_string_lossy().to_lowercase();
+            let stem = Path::new(&m.map.name).file_stem().unwrap().to_string_lossy().to_lowercase();
             let mut p = Progress::default();
             assert_eq!(p.import_old(&format!("won = {stem}\n")), 1);
             assert!(p.win(&c.id, &m.id).is_some(), "{stem}");
@@ -658,7 +655,7 @@ fn settlers_2_missions_have_scripts() {
         for m in &campaign.missions {
             let script = wusel_s2::campaign::find(&campaign.id, &m.id);
             let script = script.unwrap_or_else(|| panic!("{} {} has no script", campaign.id, m.id));
-            assert!(matches!(&m.map, MissionMap::File { name, .. } if name == script.map), "{} {}", campaign.id, m.id);
+            assert!(m.map.name == script.map, "{} {}", campaign.id, m.id);
             count += 1;
         }
     }

@@ -19,7 +19,7 @@ use wusel_menu::world::{self, Dial, DialKind, Named, Net, Setting, Text};
 use wusel_ui::draw::Pic;
 
 /// Games a map can be written for.
-const GAMES: [(GameId, Game); 2] = [(GameId::S4, Game::S4), (GameId::S2, Game::S2)];
+const GAMES: [(GameId, Game); 3] = [(GameId::S4, Game::S4), (GameId::S2, Game::S2), (GameId::S1, Game::S1)];
 /// Longer side of the picture.
 const SIDE: usize = 480;
 /// Whoever waits longer sees the land grow.
@@ -30,7 +30,14 @@ const PICTURES: usize = 8;
 enum Made {
     Drawn(Image),
     Ready(Box<Map>),
+    /// Settlers I makes its worlds itself: this is the name that stands for one.
+    World(PathBuf),
     Failed(String),
+}
+
+enum Playable {
+    Map(Box<Map>),
+    World(PathBuf),
 }
 
 pub struct Workshop {
@@ -39,7 +46,7 @@ pub struct Workshop {
     /// Number of the newest recipe: answers to older ones come to nothing.
     newest: u64,
     recipe: Option<Recipe>,
-    ready: Option<Box<Map>>,
+    ready: Option<Playable>,
     /// Somebody wants to play on it as soon as it is ready.
     wanted: bool,
     /// Not play, but work on it.
@@ -72,6 +79,20 @@ fn work(asked: &Receiver<(u64, Recipe)>, send: &Sender<(u64, Made)>) {
             answer(Made::Drawn(Image { w: p.width as u32, h: p.height as u32, rgba }));
         };
         let newer = || asked.try_iter().last();
+        if recipe.game() == Game::S1 {
+            let (number, size) = recipe.world();
+            answer(match wusel_catalog::worlds::path(&number, size) {
+                Some(path) => {
+                    if let Ok(p) = wusel_catalog::preview(&path, SIDE as u32, SIDE as u32) {
+                        answer(Made::Drawn(Image { w: p.width, h: p.height, rgba: p.rgba }));
+                    }
+                    Made::World(path)
+                }
+                None => Made::Failed(number),
+            });
+            next = newer();
+            continue;
+        }
         let mut g = match Generator::new(&recipe) {
             Ok(g) => g,
             Err(e) => {
@@ -178,7 +199,8 @@ fn templates(g: Game) -> Vec<(Named, BTreeMap<String, Setting>)> {
         let values = p.changes(g).into_iter().map(|(id, v)| (id.to_string(), setting(&v))).collect();
         (Named { id: p.id.into(), text: text(&format!("gen-preset-{}", p.id), p.name) }, values)
     };
-    presets::presets().iter().map(one).collect()
+    // (nothing but its size can be chosen for a world)
+    presets::presets().iter().filter(|_| g != Game::S1).map(one).collect()
 }
 
 /// What the page shows before anybody has touched it.
@@ -323,9 +345,17 @@ impl Home {
         if !w.wanted {
             return;
         }
-        let (Some(map), Some(r)) = (&w.ready, &w.recipe) else { return };
+        let (Some(ready), Some(r)) = (&w.ready, &w.recipe) else { return };
         w.wanted = false;
         let name = r.name();
+        let map = match ready {
+            Playable::Map(map) => map,
+            Playable::World(_) if w.edits => return self.menu.map_opened(&mut self.ui, Err(tr!("gen-no-game"))),
+            Playable::World(path) => {
+                let path = path.clone();
+                return self.read_map(path, name, None, false);
+            }
+        };
         if w.edits {
             let doc = map.doc.clone();
             return self.edit_doc(doc, &name);
@@ -369,7 +399,20 @@ impl Home {
                     ];
                     let notes: Vec<String> = m.notes.iter().map(|n| note(n, &g.dials)).collect();
                     g.facts.extend(notes.into_iter().map(|n| (tr!("gen-note"), n)));
-                    self.workshop.ready = Some(m);
+                    self.workshop.ready = Some(Playable::Map(m));
+                    self.take_generated();
+                }
+                Made::World(path) => {
+                    (g.state, g.fairness) = (Net::Ready, None);
+                    let number = self.workshop.recipe.as_ref().map(|r| r.world().0).unwrap_or_default();
+                    g.facts = vec![(tr!("gen-world-number"), number)];
+                    if let Some(f) = wusel_catalog::format_of(&path, &wusel_catalog::FORMATS)
+                        && let Ok(h) = (f.head)(&path)
+                    {
+                        g.facts.push((tr!("gen-size-of"), format!("{} × {}", h.width, h.height)));
+                        g.facts.push((tr!("gen-players-on"), h.players.to_string()));
+                    }
+                    self.workshop.ready = Some(Playable::World(path));
                     self.take_generated();
                 }
                 Made::Failed(why) => {
@@ -408,7 +451,7 @@ mod tests {
 
     #[test]
     fn a_recipe_goes_to_the_page_and_back() {
-        for g in [Game::S2, Game::S4] {
+        for g in [Game::S1, Game::S2, Game::S4] {
             let mut r = Recipe::new(g, "abc");
             r.surprise(5);
             assert_eq!(recipe(&shown(&r)).to_json()["settings"], r.to_json()["settings"]);

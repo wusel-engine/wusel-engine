@@ -55,7 +55,10 @@ const SIZE: u8 = 3;
 
 pub fn campaigns(files: Option<&mut Files>) -> Vec<Campaign> {
     let installed = files.is_some();
-    let world = |number: &str| MissionMap::World { number: number.to_string(), size: SIZE };
+    let world = |number: &str| {
+        let path = crate::worlds::path(number, SIZE);
+        MissionMap { name: path.as_ref().map_or(String::new(), |p| p.display().to_string()), path: path.filter(|_| installed) }
+    };
     let missions = MISSIONS.iter().zip(1..);
     let missions = missions.map(|(&(password, number), i)| mission(i, Text::Game(password.into()), world(number)));
     let training = TRAINING.iter().zip(1..).map(|(number, i)| Mission {

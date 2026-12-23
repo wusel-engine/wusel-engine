@@ -146,7 +146,7 @@ fn campaign(id: &str, game: GameId, title: &str, pack: Option<&str>, missions: u
         task: Some(words("Build a settlement and find out who made the paths.")),
         tips: (n % 2 == 0).then(|| words("A lookout tower on the hill shows more than you think.")),
         tribe: Some("roman".into()),
-        map: MissionMap::File { name: format!("m{n}.map"), path: (n != 4 || missions < 8).then(|| format!("/maps/{id}/{n}.map").into()) },
+        map: MissionMap { name: format!("m{n}.map"), path: (n != 4 || missions < 8).then(|| format!("/maps/{id}/{n}.map").into()) },
         after: n.checked_sub(1).into_iter().collect(),
         place: (id == "s2:world").then_some(((60 + n as u16 * 57) % 600, (90 + n as u16 * 131) % 420)),
     };

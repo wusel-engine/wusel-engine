@@ -149,7 +149,7 @@ impl Value {
     }
 }
 
-/// Games there are maps for.
+/// Games there are maps for. (And the worlds of Settlers I, which this crate does not make.)
 pub const GAMES: [Game; 3] = [Game::S2, Game::S3, Game::S4];
 
 pub const SYMMETRIES: [(&str, &str); 15] = [
@@ -174,6 +174,14 @@ const SIXTH: (&str, &str) = ("sixth_turns", "Turned by sixths");
 /// All settings a game has, in the order to show them.
 #[rustfmt::skip]
 pub fn about(game: Game) -> Vec<Setting> {
+    if game == Game::S1 {
+        // Settlers I makes a world from a number, see [`crate::Recipe::world`].
+        let size = Value::Number(3);
+        return vec![Setting {
+            id: "world_size", group: Group::Map, kind: Kind::Amount { min: 1, max: 8, step: 1, usual: (3, 5) },
+            default: size.clone(), before: size, text: "How large the world is", locked: false,
+        }];
+    }
     let (s2, s3, s4) = (game == Game::S2, game == Game::S3, game == Game::S4);
     let rings = s3 || s4;
     let mut out: Vec<Setting> = Vec::new();
@@ -360,6 +368,6 @@ mod tests {
             }
         }
         // choices with the same id have the same meaning in all games
-        assert!(about(Game::S1).len() > 20 && about(Game::Widelands).len() > 20);
+        assert!(about(Game::Widelands).len() > 20);
     }
 }

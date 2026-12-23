@@ -10,9 +10,11 @@ use wusel_input::device::{MouseButton, PadButton, TouchPhase};
 use wusel_play_s2::names;
 use wusel_play_s2::options::Options;
 use wusel_s2::commands::Command;
-use wusel_s2::data::BuildingType;
+use wusel_s2::data::{BuildingType, Nation};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::object::Kind;
+use wusel_s2::settings::{Exploration, PlayerSetup, Settings};
+use wusel_s2::State;
 use wusel_ui_s2::game::{Action, Building, Point};
 use wusel_ui_s2::item::Act;
 use wusel_ui_s2::window::Window;
@@ -183,4 +185,50 @@ fn several_people() {
     desk.draw("several");
     desk.plug(2);
     assert!(!desk.table.place(1).lost);
+}
+
+/// A castle, a woodcutter and the road to him, in the first game.
+#[test]
+fn the_first_game_by_mouse() {
+    use wusel_formats_s1::map::World;
+    use wusel_s2::first::Level;
+    let folder = std::env::var_os("WUSEL_DATA_S1").map(std::path::PathBuf::from).filter(|p| p.is_dir());
+    let Some(folder) = folder else { return eprintln!("skipped: WUSEL_DATA_S1 names no folder of The Settlers") };
+    for options in [Options::vanilla(), Options::vanilla_plus(), Options::recommended()] {
+        let Some(gpu) = gpu() else { return };
+        let world = World::from_path("8667715887436237-3.s1world".as_ref()).unwrap();
+        let level = Some(Level { supplies: 20, growth: 20 });
+        let party = PlayerSetup { first: level, ..PlayerSetup::human(Nation::Romans) };
+        let settings = Settings { exploration: Exploration::Disabled, options: wusel_s2::settings::Options { influence: true, ..Default::default() }, ..Default::default() };
+        let (none, usual) = Default::default();
+        let state = State::from_world(&world.map(), &[None], &[party], settings, &none, &usual).unwrap();
+        let castle = state.best_castle().unwrap();
+        let mut desk = Desk::first(gpu, folder.clone(), state, &[Some(0)], options, (1280, 960));
+        // The first click only looks at the place.
+        desk.click(desk.at_node(0, castle));
+        assert!(desk.orders.is_empty());
+        desk.click(desk.at_node(0, castle));
+        assert_eq!(desk.orders, [(0, Command::PlaceCastle { at: castle })]);
+        desk.wait(1.0);
+        desk.orders.clear();
+
+        let at = free_place(&desk.state, 0, BuildingType::Woodcutter, 4);
+        desk.click(desk.at_node(0, at));
+        if desk.table.place(0).ui.windows().is_empty() {
+            desk.click(desk.at_node(0, at));
+        }
+        assert_eq!(desk.table.place(0).ui.windows(), [Window::Node(names::point(at))]);
+        let page = |a: &Act| matches!(a, Act::Sub(_));
+        for _ in 0..5 {
+            if desk.find_control(0, builds_woodcutter).is_none() {
+                desk.click(desk.at_control(0, page));
+            }
+        }
+        desk.click(desk.at_control(0, builds_woodcutter));
+        desk.wait(0.2);
+        let build = Command::Build { building: BuildingType::Woodcutter, at };
+        assert_eq!(desk.orders, [(0, build)]);
+        assert!(!desk.sounds.is_empty());
+        desk.draw("first");
+    }
 }

@@ -9,7 +9,6 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
 use wusel_catalog::Language;
-use wusel_catalog::campaigns::MissionMap;
 use wusel_library::widelands::{Origin, is_in};
 use wusel_library::{Error, Library, Preview, State, Versions, unpack};
 use wusel_match::GameId;
@@ -324,7 +323,7 @@ fn a_campaign_of_single_maps() {
     assert!(c.ready() && c.missing.is_empty());
     assert_eq!(c.missions.iter().map(|m| m.after.clone()).collect::<Vec<_>>(), [vec![], vec![0], vec![0]]);
     assert_eq!(c.missions[0].title, wusel_catalog::Text::Game("Erste".into()));
-    assert!(c.missions.iter().all(|m| matches!(&m.map, MissionMap::File { path: Some(p), .. } if p.is_file())));
+    assert!(c.missions.iter().all(|m| m.path().is_some_and(|p| p.is_file())));
     assert!(!made(&[GameId::S2]).ready(), "without the game");
     library.remove(id, Versions::All);
     until("all are gone", || library.installed().is_empty());

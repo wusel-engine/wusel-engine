@@ -157,6 +157,9 @@ impl Menu {
             (What::Press, "generator") => {
                 self.at.generator.for_editor = true;
                 self.open(ui, "generator");
+                if self.at.generator.recipe.game == GameId::S1 {
+                    self.generator_for(self.editor_games().first().copied().unwrap_or_default());
+                }
             }
             (What::Press, _) if name == "open" || name.starts_with("recent:") => {
                 let items = self.recent_items();

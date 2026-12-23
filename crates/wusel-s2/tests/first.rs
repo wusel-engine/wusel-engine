@@ -176,3 +176,27 @@ fn small_houses_stand_on_any_grass() {
     let (hut, castle, mine) = (count(Quality::Hut), count(Quality::Castle), count(Quality::Mine));
     assert!(hut > 300 && castle > 300 && mine > 50, "{hut} {castle} {mine}");
 }
+
+/// The training games end when the task is done.
+#[test]
+fn tasks_of_the_training_games() {
+    use wusel_s2::settings::{Objective, Task};
+    let made = |state: &mut State, goods: &[Good], n: u32| {
+        goods.iter().for_each(|&g| state.players[0].statistics.made_of[g] = n);
+        steps(state, 40);
+        state.winners
+    };
+    let cases: [(Task, &[Good], u32); 4] = [
+        (Task::BoardsAndStones, &[Good::Boards, Good::Stones], 5),
+        (Task::FishMeatAndBread, &[Good::Fish, Good::Meat, Good::Bread], 5),
+        (Task::SteelAndGold, &[Good::Iron, Good::Coins], 5),
+        (Task::WeaponsAndTools, &[Good::Sword, Good::Hammer], 10),
+    ];
+    for (task, goods, n) in cases {
+        let mut state = world(MISSIONS[11].map, &[None], &[party(30, 30)]);
+        state.settings.objective = Objective::Task(task);
+        assert_eq!(made(&mut state, goods, n - 1), 0, "{task:?}");
+        assert_eq!(made(&mut state, &goods[1..], n), 0, "{task:?}");
+        assert_eq!(made(&mut state, goods, n), 1, "{task:?}");
+    }
+}

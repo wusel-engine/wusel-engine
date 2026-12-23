@@ -57,7 +57,7 @@ pub fn can() -> Can {
         editor: files::installed().iter().any(|g| *g != GameId::S1),
         library: true,
         minds: true,
-        generator: files::folder(GameId::S2).is_some() || files::folder(GameId::S4).is_some(),
+        generator: [GameId::S1, GameId::S2, GameId::S4].iter().any(|g| files::folder(*g).is_some()),
         lan: caps.address,
         public: caps.visibility,
         friends: caps.friends,
@@ -188,11 +188,9 @@ pub fn save_preset(p: &Preset) -> std::io::Result<options::Preset> {
     Ok(own)
 }
 
-/// All campaigns; those of a game that cannot be played yet stand at the end.
+/// All campaigns.
 pub fn campaigns(language: Language) -> Vec<Campaign> {
-    let mut all = wusel_catalog::campaigns::all(language);
-    all.sort_by_key(|c| !c.game.playable());
-    all
+    wusel_catalog::campaigns::all(language)
 }
 
 /// The numbers that can be changed, of all games that are here.

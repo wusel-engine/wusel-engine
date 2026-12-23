@@ -280,10 +280,11 @@ impl HostMap {
         };
         // the maps of Settlers II know their name, the files are just numbered
         let own = match &data {
-            MapData::S2(m) => m.header.title.trim(),
-            _ => "",
+            MapData::S1(world) => wusel_catalog::worlds::title(world),
+            MapData::S2(m) => m.header.title.trim().to_string(),
+            _ => String::new(),
         };
-        let title = match own {
+        let title = match own.as_str() {
             "" => path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default(),
             own => own.to_string(),
         };

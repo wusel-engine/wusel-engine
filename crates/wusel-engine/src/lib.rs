@@ -665,10 +665,11 @@ fn other_match(args: &Args) -> Result<Option<(session::Session, u32)>> {
             false => Ok(None),
         };
     }
-    if args.host || args.join.is_some() || !args.map.is_file() {
+    let game = wusel_catalog::format_of(&args.map, &wusel_catalog::FORMATS).map(|f| f.game);
+    // (the worlds of Settlers I are no files)
+    if args.host || args.join.is_some() || !args.map.exists() && game != Some(wusel_match::GameId::S1) {
         return Ok(None);
     }
-    let game = wusel_catalog::format_of(&args.map, &wusel_catalog::FORMATS).map(|f| f.game);
     let Some(game) = game.filter(|&g| g != wusel_match::GameId::S4) else { return Ok(None) };
     let title = args.map.file_stem().unwrap_or_default().to_string_lossy();
     let text = |e: String| anyhow::anyhow!("{}: {e}", args.map.display());

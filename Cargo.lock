@@ -4518,6 +4518,7 @@ dependencies = [
  "serde",
  "serde_json",
  "wusel-formats",
+ "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-formats-s3",
  "wusel-formats-wl",

@@ -234,6 +234,10 @@ fn missions_of_the_first_game() {
             }
             assert_eq!(m.games(), [GameId::S1]);
             let game = m.s2().unwrap();
+            use wusel_s2::settings::Objective;
+            let alone = campaign == "s1:training" && mission < 6;
+            assert_eq!(matches!(game.settings.objective, Objective::Task(_)), alone);
+            assert_eq!(game.players.len() == 1, alone, "{campaign} {mission}");
             let castle = |p: u8| game.players[usize::from(p)].hq.is_some();
             // Nobody else is there to place the castle of a computer player; here none is registered.
             assert_eq!(castle(0), campaign == "s1:missions" && mission >= 10, "{campaign} {mission}");

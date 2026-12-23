@@ -93,7 +93,7 @@ impl MapEntry {
     /// of Settlers III and IV. A headquarters covers about 3 points in II and
     /// 12 in IV.
     pub fn extent(&self) -> (u32, u32) {
-        let k = if matches!(self.game, GameId::S2 | GameId::Wl) { 4 } else { 1 };
+        let k = if matches!(self.game, GameId::S1 | GameId::S2 | GameId::Wl) { 4 } else { 1 };
         (self.width * k, self.height * k)
     }
 }

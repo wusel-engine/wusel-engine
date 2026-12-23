@@ -142,7 +142,7 @@ fn open(
 ) -> Result<Box<dyn Table>> {
     let first = seats.iter().find_map(|s| s.player);
     match first.map(|p| m.game_of(p)).as_ref().or(m.games().first()) {
-        Some(GameId::S2) => Ok(Box::new(s2::Screen::new(gpu, format, m, seats, names)?)),
+        Some(GameId::S1 | GameId::S2) => Ok(Box::new(s2::Screen::new(gpu, format, m, seats, names)?)),
         Some(GameId::S3) => Ok(Box::new(s3::Screen::new(gpu, format, m, seats, names)?)),
         Some(GameId::Wl) => Ok(Box::new(wl::Screen::new(gpu, format, m, seats, names)?)),
         game => anyhow::bail!("{} has no screen yet", game.copied().unwrap_or_default().title()),
@@ -163,7 +163,7 @@ pub trait Land: Send {
 /// The lands this version has; Settlers IV has its own scene.
 pub fn open_land(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match) -> Result<Box<dyn Land>> {
     match m.games().first() {
-        Some(GameId::S2) => Ok(Box::new(s2::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
+        Some(GameId::S1 | GameId::S2) => Ok(Box::new(s2::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
         Some(GameId::S3) => Ok(Box::new(s3::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
         Some(GameId::Wl) => Ok(Box::new(wl::open(gpu, format, m, &[NOBODY], &BTreeMap::new())?)),
         game => anyhow::bail!("{} has no land yet", game.copied().unwrap_or_default().title()),
