@@ -5,11 +5,13 @@
 
 use super::Home;
 use crate::gpu::Gpu;
+use crate::scene::hand::Mods;
 use crate::split::{self, Screen};
 use crate::table::Play;
-use crate::{debug_ui_event, scene_map_click, shot, upscale};
+use crate::{debug_ui_event, shot, upscale};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
+use winit::keyboard::KeyCode;
 use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton, PAD_AXES, PAD_BUTTONS, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Devices, Found, Handle, Raw, Source, Unit};
 use wusel_input::key::{KEYS, Key};
@@ -17,6 +19,26 @@ use wusel_input::key::{KEYS, Key};
 const FRAME: f32 = 1.0 / 60.0;
 
 struct Dice(u64);
+
+/// Keys of the map view.
+const MAP_KEYS: [KeyCode; 12] = [
+    KeyCode::Digit0,
+    KeyCode::Digit3,
+    KeyCode::Space,
+    KeyCode::Backspace,
+    KeyCode::Home,
+    KeyCode::KeyG,
+    KeyCode::F7,
+    KeyCode::KeyQ,
+    KeyCode::KeyT,
+    KeyCode::KeyS,
+    KeyCode::KeyC,
+    KeyCode::PageUp,
+];
+
+fn mods(dice: &mut Dice) -> Mods {
+    Mods::new(dice.of(3) == 0, dice.of(3) == 0, dice.of(4) == 0)
+}
 
 impl Dice {
     fn of(&mut self, n: usize) -> usize {
@@ -251,18 +273,14 @@ pub fn scene(s: &mut Screen, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32,
                     let e = sc.ui.mouse_up(to.0, to.1);
                     debug_ui_event(sc, e);
                 } else {
-                    scene_map_click(sc, None, to.0, to.1, w, h, what == 1);
+                    sc.click(to.0, to.1, (w, h), mods(&mut dice), None);
                 }
             }
             14 => {
                 let to = dice.place(at, whole);
-                sc.select_units_in([at.0, at.1, to.0, to.1], w, h);
+                sc.select_units_in([at.0, at.1, to.0, to.1], (w, h), dice.of(3) == 0);
             }
-            15 | 16 => {
-                if let Some(at) = sc.pick(to.0, to.1, w, h) {
-                    sc.order_units(at, what == 15);
-                }
-            }
+            15 | 16 => sc.right_click(to.0, to.1, (w, h), mods(&mut dice)),
             17 => sc.camera.zoom = (sc.camera.zoom * 1.15f32.powi(dice.of(9) as i32 - 4)).clamp(0.05, 8.0),
             18 => {
                 let n = 1 + dice.of(9) as u8;
@@ -270,7 +288,7 @@ pub fn scene(s: &mut Screen, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32,
             }
             _ => {
                 sc.ui.type_text(["a", "ß", "7", "Ж"][dice.of(4)]);
-                sc.stop_vehicles();
+                sc.key(MAP_KEYS[dice.of(MAP_KEYS.len())], mods(&mut dice), false);
             }
         }
         for _ in 0..1 + dice.of(4) {

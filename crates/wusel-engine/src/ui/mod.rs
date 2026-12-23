@@ -7,6 +7,7 @@
 //! game symbols.
 
 mod history;
+pub mod keys;
 mod military;
 mod panels;
 mod saves;
@@ -225,7 +226,7 @@ pub struct Ui {
     pub minimap_mask: u8,
     /// Map cell at the screen centre (set by the scene every frame).
     pub view_center: Option<wusel_game::grid::Pos>,
-    /// The next move order is a patrol.
+    /// The next click on the map sets a patrol point.
     patrol: bool,
     /// Building type → display name (from the build buttons' tooltips).
     pub building_names: HashMap<u16, String>,
@@ -273,7 +274,7 @@ pub struct Ui {
     pub script: script::ScriptUi,
     /// Load/save page.
     saves: saves::SavePage,
-    /// Spell chosen in the magic side bar: the next map click casts it.
+    /// Spell chosen in the magic side bar: clicks with the right button cast it.
     pub spell: Option<u8>,
     /// Statistics samples (one per game minute) and the next sample tick.
     history: history::History,
@@ -285,6 +286,10 @@ pub struct Ui {
     pub trade_pick: Option<u16>,
     /// Shaman cast chosen in the side bar: the next map click casts it.
     pub shaman_cast: Option<u8>,
+    /// The small second view of the map, and how much of the interface lies below it.
+    pub window: crate::scene::window::Window,
+    visited: keys::Visited,
+    pub(crate) above_window: usize,
     /// Vehicle panels: 0 = list (40), 1 = cargo (41/42).
     veh_view: u8,
     /// Vehicle type chosen in the workshop bar (51); category and good
@@ -295,7 +300,7 @@ pub struct Ui {
 }
 
 impl Ui {
-    /// The next move order sets a patrol point.
+    /// The next click on the map sets a patrol point.
     pub fn patrol_pending(&self) -> bool {
         self.patrol
     }
@@ -449,6 +454,9 @@ impl Ui {
             extras: Vec::new(),
             trade_pick: None,
             shaman_cast: None,
+            window: Default::default(),
+            visited: Default::default(),
+            above_window: 0,
             veh_view: 0,
             veh_type: 0,
             trade_cat: 0,
@@ -649,6 +657,27 @@ impl Ui {
         });
     }
 
+    /// Below the side panel, high windows have an overview of the realm, and higher
+    /// ones a second view of the map.
+    pub fn fit_window(&mut self) {
+        for c in [tables::OVERVIEW, tables::WINDOW] {
+            let Some(k) = self.container(c) else { continue };
+            let (slot, bottom) = (k.slot, i64::from(k.y) + i64::from(k.height));
+            if bottom <= i64::from(self.screen.1) {
+                self.open_container(c);
+            } else if self.is_open(c) {
+                self.close_slot(slot);
+            }
+        }
+    }
+
+    /// Where the second view of the map is (x, y, width, height), if there is one.
+    pub fn window_rect(&self) -> Option<[u32; 4]> {
+        let k = self.container(tables::WINDOW).filter(|_| self.is_open(tables::WINDOW))?;
+        let [x, y, w, h] = tables::WINDOW_RECT;
+        Some([k.x as u32 + x, k.y as u32 + y, w, h])
+    }
+
     fn close_slot(&mut self, slot: u16) {
         let dat = &self.dat;
         self.open.retain(|d| {
@@ -724,11 +753,6 @@ impl Ui {
     }
 
     /// New audio settings chosen in the options, if any.
-    /// Whether the patrol button was pressed for the next move order.
-    pub fn take_patrol(&mut self) -> bool {
-        std::mem::take(&mut self.patrol)
-    }
-
     pub fn take_audio(&mut self) -> Option<crate::audio::Settings> {
         self.audio.take()
     }
@@ -838,19 +862,15 @@ impl Ui {
             self.commands.extend(e.act);
             match e.local {
                 Some(Local::ShamanCast(s)) => {
-                    self.shaman_cast = if self.shaman_cast == Some(s) {
-                        None
-                    } else {
-                        Some(s)
-                    };
+                    let on = self.shaman_cast != Some(s);
+                    self.leave_modes();
+                    self.shaman_cast = on.then_some(s);
                 }
                 Some(Local::VehView(v)) => self.veh_view = v,
                 Some(Local::TradePick(id)) => {
-                    self.trade_pick = if self.trade_pick == Some(id) {
-                        None
-                    } else {
-                        Some(id)
-                    };
+                    let on = self.trade_pick != Some(id);
+                    self.leave_modes();
+                    self.trade_pick = on.then_some(id);
                 }
                 None => {}
             }
@@ -1333,6 +1353,7 @@ impl Ui {
             let t = self.autosave_text();
             self.draw_text(device, queue, cache, batch, &t, 7, r, 3, false);
         }
+        self.above_window = batch.len();
         self.draw_script(device, queue, cache, sets, batch, &white);
         self.draw_tooltip(device, queue, cache, batch, &white);
     }
@@ -1508,6 +1529,26 @@ fn load_ai_names() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The letters open each page of the first three tabs (with the installed game only).
+    #[test]
+    fn letters_reach_all_pages() {
+        let Some(dir) = wusel_formats::install::find() else { return };
+        let rules = wusel_game::rules::Rules::load(&dir, false).unwrap();
+        for tribe in [0, 1, 2, 4] {
+            let mut ui = Ui::new(&dir, tribe, rules.names()).unwrap();
+            for (main, count) in [(0, 5), (1, 4), (2, 3)] {
+                let mut seen = Vec::new();
+                for nth in 0..count {
+                    assert!(ui.open_tab(main, nth).is_some(), "tribe {tribe}: tab {main}, {nth}");
+                    let page = ui.pages[&ui.bar];
+                    assert!(!seen.contains(&page), "tribe {tribe}: tab {main}, {nth} opens {page} again");
+                    seen.push(page);
+                }
+                assert!(ui.open_tab(main, count).is_none(), "tribe {tribe}: more tabs in {main}");
+            }
+        }
+    }
 
     /// Every button of every tribe's build menu, of its soldiers and spells stands for something
     /// that the tribe has (with the installed game only).

@@ -279,29 +279,34 @@ impl Ui {
             (_, 958..=961) => {
                 let row = (k.id - 958) as usize;
                 let vi = self.script.rows.get(row).copied().flatten()?;
-                let idx = self
-                    .script
-                    .messages
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, m)| !m.hidden)
-                    .nth(vi)
-                    .map(|(i, _)| i)?;
-                let m = &mut self.script.messages[idx];
-                let pos = m.pos;
-                if m.ttl >= 0 {
-                    m.hidden = true;
-                }
-                if pos == self.script.unread {
-                    self.script.unread = None;
-                }
-                let n = self.script.messages.iter().filter(|m| !m.hidden).count();
-                self.script.bottom = self.script.bottom.min(n.saturating_sub(1));
-                return Some(pos.map_or(UiEvent::Clicked, UiEvent::GoTo));
+                let mut shown = (0..self.script.messages.len()).filter(|&i| !self.script.messages[i].hidden);
+                let idx = shown.nth(vi)?;
+                return Some(self.follow_message(idx));
             }
             _ => {}
         }
         Some(UiEvent::Clicked)
+    }
+
+    /// A click on a message: it goes, and the view goes where it tells of.
+    fn follow_message(&mut self, idx: usize) -> UiEvent {
+        let m = &mut self.script.messages[idx];
+        let pos = m.pos;
+        if m.ttl >= 0 {
+            m.hidden = true;
+        }
+        if pos == self.script.unread {
+            self.script.unread = None;
+        }
+        let n = self.script.messages.iter().filter(|m| !m.hidden).count();
+        self.script.bottom = self.script.bottom.min(n.saturating_sub(1));
+        pos.map_or(UiEvent::Clicked, UiEvent::GoTo)
+    }
+
+    /// The same for the message that came last.
+    pub fn newest_message(&mut self) -> Option<UiEvent> {
+        let idx = self.script.messages.iter().rposition(|m| !m.hidden)?;
+        Some(self.follow_message(idx))
     }
 
     /// Whether a control may be used under the tutorial's control mask.

@@ -520,6 +520,42 @@ pub fn sel_kind(g: &Game, player: u8, id: Id) -> Option<SelKind> {
     }
 }
 
+/// What is selected together, as in the original.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Sort {
+    /// Specialists, soldiers with their priests, vehicles, ships: of what there is in a
+    /// box, it takes the last of these.
+    pub class: u8,
+    /// Specialists: the trade; a box takes one of them only.
+    pub trade: u16,
+    /// Soldiers: swords, bows and so on. A box takes them all, a click with a key held
+    /// down only those of the same arm.
+    pub arm: u8,
+}
+
+impl Sort {
+    /// Whether a box that takes `self` takes `other` too.
+    pub fn in_box_with(self, other: Self) -> bool {
+        (self.class, self.trade) == (other.class, other.trade)
+    }
+}
+
+pub fn sort_of(g: &Game, player: u8, id: Id) -> Option<Sort> {
+    use wusel_game::military::{warrior_type, wt};
+    let sort = |class, trade, arm| Some(Sort { class, trade, arm });
+    let kind = sel_kind(g, player, id)?;
+    match (&g.entities.get(id)?.kind, kind) {
+        (Kind::Vehicle(v), _) => sort(if wusel_game::vehicle::is_ship(v.vtype) { 5 } else { 4 }, 0, 0),
+        (_, SelKind::Kopter) => sort(4, 1, 0),
+        (Kind::Settler(s), SelKind::Units) => match warrior_type(s.stype) {
+            wt::PRIEST => sort(3, 0, 0),
+            arm => sort(3, 0, arm),
+        },
+        (Kind::Settler(s), _) => sort(2, s.stype, 0),
+        _ => None,
+    }
+}
+
 /// An own unit, specialist or vehicle that can be selected and ordered.
 pub fn selectable(g: &Game, player: u8, id: Id) -> bool {
     sel_kind(g, player, id).is_some()

@@ -59,6 +59,7 @@ use anyhow::{Context, Result};
 use gpu::Gpu;
 use wusel_formats::install;
 use wusel_game::game::Command;
+use scene::hand::{Mods, Pressed};
 use scene::Scene;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -1731,39 +1732,33 @@ impl ApplicationHandler for App {
                     return;
                 }
                 if let PhysicalKey::Code(code) = event.physical_key {
-                    // control groups: digit selects, Ctrl + digit assigns
-                    let digit = [
-                        KeyCode::Digit1,
-                        KeyCode::Digit2,
-                        KeyCode::Digit3,
-                        KeyCode::Digit4,
-                        KeyCode::Digit5,
-                        KeyCode::Digit6,
-                        KeyCode::Digit7,
-                        KeyCode::Digit8,
-                        KeyCode::Digit9,
-                    ]
-                    .iter()
-                    .position(|&k| k == code);
-                    if let Some(i) = digit {
-                        let n = i as u8 + 1;
-                        if r.ctrl {
-                            sc.assign_group(n);
-                        } else {
-                            sc.select_group(n);
-                        }
-                        return;
+                    if code == KeyCode::Space && !event.repeat {
+                        // tutorial helper: SPACE event
+                        sc.tutorial_event(7, &[]);
                     }
-                }
-                if event.physical_key == PhysicalKey::Code(KeyCode::Space) && !event.repeat {
-                    // tutorial helper: SPACE event
-                    sc.tutorial_event(7, &[]);
-                }
-                // single-player game speed (`game_speed` option)
-                match (event.physical_key, event.text.as_deref()) {
-                    (PhysicalKey::Code(KeyCode::NumpadAdd), _) | (_, Some("+")) => sc.change_speed(true),
-                    (PhysicalKey::Code(KeyCode::NumpadSubtract), _) | (_, Some("-")) => sc.change_speed(false),
-                    _ => {}
+                    // single-player game speed (`game_speed` option)
+                    let faster = match (code, event.text.as_deref()) {
+                        (KeyCode::NumpadAdd, _) | (_, Some("+")) => Some(true),
+                        (KeyCode::NumpadSubtract, _) | (_, Some("-")) => Some(false),
+                        _ => None,
+                    };
+                    let taken = faster.is_some_and(|f| sc.change_speed(f));
+                    let scrolls = options::on("wasd_scroll")
+                        && matches!(code, KeyCode::KeyW | KeyCode::KeyA | KeyCode::KeyS | KeyCode::KeyD);
+                    if !taken && !scrolls {
+                        match sc.key(code, Mods::new(r.shift, r.ctrl, r.alt), event.repeat) {
+                            Pressed::Nothing => {}
+                            Pressed::Done => {
+                                r.window.request_redraw();
+                                return;
+                            }
+                            Pressed::Event(ev) => {
+                                ui_event(r, el, Some(ev));
+                                r.window.request_redraw();
+                                return;
+                            }
+                        }
+                    }
                 }
                 if event.physical_key == PhysicalKey::Code(KeyCode::Escape) {
                     if game_escape(r, el) {
@@ -1776,8 +1771,7 @@ impl ApplicationHandler for App {
                 match event.physical_key {
                     PhysicalKey::Code(KeyCode::F11) if options::on("fullscreen_key") => toggle_fullscreen(r),
                     PhysicalKey::Code(KeyCode::F5) => quick_save(r),
-                    // H: selected vehicles stop and drop their orders
-                    PhysicalKey::Code(KeyCode::KeyH) => r.scene.as_mut().unwrap().stop_vehicles(),
+                    PhysicalKey::Code(KeyCode::KeyS) if r.ctrl => quick_save(r),
                     PhysicalKey::Code(KeyCode::F9) => {
                         load_into(r, &savegame::latest("quicksave"));
                         return;
@@ -1790,10 +1784,17 @@ impl ApplicationHandler for App {
                             DEBUG_BUILDINGS[next]
                         ));
                     }
-                    PhysicalKey::Code(KeyCode::ArrowLeft | KeyCode::KeyA) => cam.center[0] -= step,
-                    PhysicalKey::Code(KeyCode::ArrowRight | KeyCode::KeyD) => cam.center[0] += step,
-                    PhysicalKey::Code(KeyCode::ArrowUp | KeyCode::KeyW) => cam.center[1] -= step,
-                    PhysicalKey::Code(KeyCode::ArrowDown | KeyCode::KeyS) => cam.center[1] += step,
+                    PhysicalKey::Code(KeyCode::ArrowLeft) => cam.center[0] -= step,
+                    PhysicalKey::Code(KeyCode::ArrowRight) => cam.center[0] += step,
+                    PhysicalKey::Code(KeyCode::ArrowUp) => cam.center[1] -= step,
+                    PhysicalKey::Code(KeyCode::ArrowDown) => cam.center[1] += step,
+                    PhysicalKey::Code(key) if options::on("wasd_scroll") => match key {
+                        KeyCode::KeyA => cam.center[0] -= step,
+                        KeyCode::KeyD => cam.center[0] += step,
+                        KeyCode::KeyW => cam.center[1] -= step,
+                        KeyCode::KeyS => cam.center[1] += step,
+                        _ => {}
+                    },
                     _ => {}
                 }
                 r.window.request_redraw();
@@ -1828,14 +1829,11 @@ impl ApplicationHandler for App {
                 let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
                 let (w, h) = r.view_size();
                 if r.press.take().is_some() {
+                    let held = Mods::new(r.shift, r.ctrl, r.alt);
                     let sc = r.scene.as_mut().unwrap();
                     match sc.mil.drag_box.take() {
-                        Some(b) => {
-                            if !sc.select_units_in(b, w, h) {
-                                sc.clear_selection();
-                            }
-                        }
-                        None => map_click(r, cx, cy),
+                        Some(b) => drop(sc.select_units_in(b, (w, h), held.ctrl)),
+                        None => sc.click(cx, cy, (w, h), held, r.building.map(|i| debug_building(sc, i))),
                     }
                 } else {
                     let ev = r.scene.as_mut().unwrap().ui.mouse_up(cx, cy);
@@ -1858,18 +1856,13 @@ impl ApplicationHandler for App {
                     if pressed {
                         r.right = Some(r.cursor);
                     } else if let Some((x, y)) = r.right.take() {
-                        // a click (not a drag): move order for the selected units
+                        // a click, not a drag
                         let moved = (r.cursor.0 - x).abs() + (r.cursor.1 - y).abs();
-                        let (cx, cy) = (r.cursor.0 as f32, r.cursor.1 as f32);
-                        let (w, h) = r.view_size();
-                        let sc = r.scene.as_mut().unwrap();
-                        if moved < 6.0 && sc.ui.selected_building.is_some() && options::value("repeat_build") != 0 {
-                            // repeated placing ends with a right click
-                            sc.ui.cancel_selection();
-                        } else if moved < 6.0 && !sc.ui.covers(cx, cy) {
-                            if let Some(at) = sc.pick(cx, cy, w, h) {
-                                sc.order_units(at, r.shift);
-                            }
+                        if moved < 6.0 && r.building.take().is_none() {
+                            let size = r.view_size();
+                            let held = Mods::new(r.shift, r.ctrl, r.alt);
+                            r.scene.as_mut().unwrap().right_click(r.cursor.0 as f32, r.cursor.1 as f32, size, held);
+                            r.window.request_redraw();
                         }
                     }
                 }
@@ -2502,7 +2495,7 @@ pub fn run() -> Result<()> {
                 if let Some((m, shift)) = item.strip_prefix('m').map(|m| (m, false)).or(item.strip_prefix('M').map(|m| (m, true))) {
                     // "mX,Y": a left click on the game view ("M": with Shift)
                     let (x, y) = xy(m);
-                    scene_map_click(&mut scene, None, x, y, args.size.0, args.size.1, shift);
+                    scene.click(x, y, args.size, Mods { shift, ..Mods::default() }, None);
                     scene.run_ticks(1);
                     scene.ui_frame();
                     continue;
@@ -2553,7 +2546,7 @@ pub fn run() -> Result<()> {
             // "x0,y0,x1,y1": box-select units; WUSEL_DEBUG_ORDER="x,y[,ticks]": move them
             let v: Vec<f32> = b.split(',').filter_map(|x| x.trim().parse().ok()).collect();
             if v.len() == 4 {
-                let n = scene.select_units_in([v[0], v[1], v[2], v[3]], args.size.0, args.size.1);
+                let n = scene.select_units_in([v[0], v[1], v[2], v[3]], args.size, false);
                 log::info!("selected {n}");
             }
             if let Ok(o) = std::env::var("WUSEL_DEBUG_ORDER") {
@@ -2583,7 +2576,7 @@ pub fn run() -> Result<()> {
                     .and_then(|t| t.parse().ok())
                     .unwrap_or(100);
                 if let Some(at) = at {
-                    scene.order_units(at, false);
+                    scene.order_units(at, Mods::default());
                 }
                 scene.run_ticks(ticks);
                 scene.follow_selection();
@@ -2859,13 +2852,7 @@ pub fn game_escape(r: &mut Running, el: &ActiveEventLoop) -> bool {
         sc.flow.exit = true;
         return true;
     }
-    let ui = &mut sc.ui;
-    if ui.trade_pick.is_some() || ui.shaman_cast.is_some() {
-        ui.trade_pick = None;
-        ui.shaman_cast = None;
-    } else if ui.selected_building.is_some() {
-        ui.cancel_selection();
-    } else if r.building.take().is_none() {
+    if !sc.leave_modes() && r.building.take().is_none() {
         if platform::get().escape(r, el) {
             return true;
         }
@@ -2885,77 +2872,11 @@ pub fn request_exit(r: &mut Running, el: &ActiveEventLoop) {
     el.exit();
 }
 
-/// A left click on the map: working area, placement, unit, building.
-fn map_click(r: &mut Running, cx: f32, cy: f32) {
-    let (w, h) = r.view_size();
-    let (building, shift) = (r.building, r.shift);
-    let sc = r.scene.as_mut().unwrap();
-    scene_map_click(sc, building, cx, cy, w, h, shift);
+/// The type of a building of the key that goes through some of them.
+fn debug_building(sc: &Scene, i: usize) -> u16 {
+    sc.game().rules().names().g(DEBUG_BUILDINGS[i]) as u16
 }
 
-/// Left click on the game view at window pixel (cx, cy).
-fn scene_map_click(sc: &mut Scene, building: Option<usize>, cx: f32, cy: f32, w: u32, h: u32, shift: bool) {
-    let Some(at) = sc.pick(cx, cy, w, h) else {
-        return;
-    };
-    if let Some(id) = sc.ui.work_area.take() {
-        // "set working area" mode (cursor 9)
-        sc.player_command(Command::SetWorkArea { id, at });
-        return;
-    }
-    if let Some(id) = sc.ui.trade_pick.take() {
-        // "set target" mode of a market place / port (cursor slot 6)
-        if let Some(target) = sc.building_at(at) {
-            sc.player_command(Command::SetTradeTarget { id, target });
-        }
-        return;
-    }
-    if let Some(spell) = sc.ui.shaman_cast.take() {
-        // shaman cast chosen in the side bar
-        let shamans: Vec<u16> = sc.selected_shamans();
-        for shaman in shamans {
-            sc.player_command(Command::DarkShamanCast { shaman, spell, at });
-        }
-        return;
-    }
-    if let Some(spell) = sc.ui.spell.take() {
-        // magic side bar: cast at the clicked cell
-        if let Some(priest) = sc.selected_priest() {
-            sc.player_command(Command::CastSpell { priest, spell, at });
-        }
-        return;
-    }
-    let btype = match (sc.ui.selected_building, building) {
-        (Some(b), _) => Some(b),
-        (None, Some(i)) => Some(sc.game().rules().names().g(DEBUG_BUILDINGS[i]) as u16),
-        _ => None,
-    };
-    if let Some(btype) = btype {
-        let player = sc.player;
-        // a valid spot places the site and ends placing (as in the
-        // original, unless placing repeatedly); an invalid one keeps the mode
-        if sc.game().check_build(player, btype, at).is_some() {
-            sc.player_command(Command::Build { player, btype, at });
-            let again = match options::value("repeat_build") {
-                1 => shift,
-                2 => true,
-                _ => false,
-            };
-            if sc.ui.selected_building.is_some() && !again {
-                sc.ui.cancel_selection();
-            }
-        }
-    } else if sc.select_unit_at(cx, cy, w, h) {
-        // unit selected
-    } else if let Some(id) = sc.building_at(at) {
-        sc.select(id);
-    } else {
-        sc.clear_selection();
-        sc.ui.close_context();
-    }
-}
-
-/// Leave the game for the main menu (also leaves a network game).
 /// The in-game mouse cursor for the current mode and selection.
 fn update_cursor(r: &mut Running) {
     let beside = r.beside.as_ref().is_some_and(|b| b.pointed && b.play.hides_pointer());
@@ -2991,6 +2912,7 @@ pub fn drop_to_menu(r: &mut Running) -> Result<()> {
     Ok(())
 }
 
+/// Leave the game for the main menu (also leaves a network game).
 pub fn back_to_menu(r: &mut Running, el: &ActiveEventLoop) {
     back_to_menu_with(r, el, None);
 }

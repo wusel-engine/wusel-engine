@@ -270,7 +270,7 @@ impl LandscapeMesh {
         self.scanned.fill(UNSCANNED);
     }
 
-    /// Bring the chunks in view (`rect`, world pixels) up to date with the
+    /// Bring the chunks in view (`parts` of the map, world pixels) up to date with the
     /// current cells (`tile(i)` per cell index). `key` changes whenever cells
     /// may have changed; chunks already scanned at an older key are scanned
     /// again only when `due` (the caller's throttle), chunks that just came
@@ -278,11 +278,14 @@ impl LandscapeMesh {
     /// neighbours (whose cells form the view chunks' border) are scanned:
     /// a full-map pass cost a phone several ms a frame in a busy game.
     /// Returns whether a throttled scan ran.
-    pub fn update(&mut self, device: &wgpu::Device, rect: [f32; 4], key: u64, due: bool, mut tile: impl FnMut(usize) -> Tile) -> bool {
+    pub fn update(&mut self, device: &wgpu::Device, parts: &[[f32; 4]], key: u64, due: bool, mut tile: impl FnMut(usize) -> Tile) -> bool {
         let pr = self.per_row;
         let n = self.chunks.len();
         let rows = n as u32 / pr;
-        let visible = self.visible(rect);
+        let mut visible = vec![false; n];
+        for &rect in parts {
+            visible.iter_mut().zip(self.visible(rect)).for_each(|(v, here)| *v |= here);
+        }
         let mut near = vec![false; n];
         for i in (0..n).filter(|&i| visible[i]) {
             let (cx, cy) = (i as u32 % pr, i as u32 / pr);

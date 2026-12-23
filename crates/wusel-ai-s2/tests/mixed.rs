@@ -41,8 +41,6 @@ fn towers_change_hands_in_both_games() {
 struct End {
     /// Towers taken by the player of Settlers II and the one of Settlers IV.
     taken: [u32; 2],
-    /// The player of Settlers II has won. (Nobody has to within this time.)
-    won: bool,
 }
 
 fn one_match(folder: &Path, seed: u32) -> End {
@@ -77,7 +75,6 @@ fn one_match(folder: &Path, seed: u32) -> End {
             assert_eq!(mixed.check(), Vec::<String>::new(), "tick {}", m.tick());
         }
     });
-    let won = m.defeated(2) && !m.defeated(1);
     let mixed = m.mixed().unwrap();
     for player in [1, 2] {
         let out = m.defeated(player);
@@ -93,5 +90,5 @@ fn one_match(folder: &Path, seed: u32) -> End {
         again.step(&orders);
         assert_eq!(again.state_hash(), m.state_hash(), "tick {}", m.tick());
     }
-    End { taken, won }
+    End { taken }
 }

@@ -34,6 +34,8 @@ pub(super) struct Stats {
     pub(super) local: HashMap<u16, u32>,
     /// Per player index: idle carriers, striking carriers.
     idle: Vec<u32>,
+    /// The local player's idle carriers in each of their economy sectors.
+    idle_here: HashMap<u32, u32>,
     strike: Vec<u32>,
     /// Per player index: goods in piles by good id.
     pub(super) goods: Vec<Vec<u32>>,
@@ -205,7 +207,7 @@ impl Ui {
     pub(super) fn compute_bindings(&self) -> Vec<(usize, u16, Bind)> {
         let mut out = Vec::new();
         for c in self.dat.containers.iter().flatten() {
-            if !matches!(c.index, 1 | 27 | 30 | 31 | 32 | 48) {
+            if !matches!(c.index, 27 | 30 | 31 | 32 | 48) {
                 continue;
             }
             for k in c.controls.iter().filter(|k| k.kind == 6) {
@@ -279,6 +281,9 @@ impl Ui {
                             s.strike[pi] += 1;
                         } else if matches!(st.activity, Activity::Idle) && st.carrying == 0 {
                             s.idle[pi] += 1;
+                            if e.owner == self.player {
+                                *s.idle_here.entry(eco_at(e.pos)).or_default() += 1;
+                            }
                         }
                     }
                 }
@@ -401,6 +406,7 @@ impl Ui {
         }
         for c in open {
             match c {
+                tables::OVERVIEW => self.fill_overview(g, &stats, player),
                 30 => self.fill_specialists(g, &stats, player),
                 32 => self.fill_basic(g, player),
                 25 => self.fill_priority(g, &ps.transport),
@@ -436,6 +442,34 @@ impl Ui {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// The overview below the side panel.
+    fn fill_overview(&mut self, g: &Game, s: &Stats, player: u8) {
+        use wusel_game::ids::good;
+        let pi = usize::from(player).saturating_sub(1);
+        let Some(ps) = g.players.get(pi) else { return };
+        let goods = |of: &[u8]| of.iter().map(|&x| s.goods[pi][usize::from(x)]).sum::<u32>();
+        // those that may still learn a trade
+        let spare = |(&sector, &n): (&u32, &u32)| if sector == 0 { 0 } else { n.saturating_sub(ps.min_carriers.into()) };
+        let soldiers: Vec<u16> = (29..=44).chain(61..=63).collect();
+        let percent = |strength: i32| format!("{}%", strength * 100 / 256);
+        let lines = [
+            (622, goods(&[good::BOARD]).to_string()),
+            (623, goods(&[good::STONE]).to_string()),
+            (625, goods(&[good::GOLDBAR]).to_string()),
+            (624, goods(&[good::SWORD, good::BOW, good::BATTLEAXE, good::BLOWGUN, good::BACKPACKCATAPULT]).to_string()),
+            (630, goods(&[good::BREAD, good::MEAT, good::FISH]).to_string()),
+            (631, s.idle_here.iter().map(spare).sum::<u32>().to_string()),
+            (632, ps.beds.to_string()),
+            (633, self.count(s, player, &soldiers).to_string()),
+            (637, percent(g.offence(player))),
+            (638, percent(g.defence(player))),
+            (639, ps.mana.to_string()),
+        ];
+        for (id, line) in lines {
+            self.set_text(tables::OVERVIEW, id, line);
         }
     }
 
@@ -909,7 +943,7 @@ impl Ui {
             self.update_workshop(g, id);
         }
         if c == 17 {
-            self.update_trade(g, id);
+            self.update_trade(id);
         }
         if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) {
             self.update_dark_temple(g);
@@ -953,11 +987,9 @@ impl Ui {
                 self.show_building(next);
             }
         } else if n == "GUI_CT_WRKAR_TT" || n == "GUI_CTB_WORKAREA_TT" {
-            self.work_area = if self.work_area == Some(ctx.id) {
-                None
-            } else {
-                Some(ctx.id)
-            };
+            let on = self.work_area != Some(ctx.id);
+            self.leave_modes();
+            self.work_area = on.then_some(ctx.id);
         } else if let Some(side) = ctx.sidebar.filter(|_| k.kind == 3) {
             if self.is_open(side) {
                 self.close_slot(3);
@@ -2301,6 +2333,17 @@ impl Ui {
             }
             return None;
         }
+        if c == tables::WINDOW {
+            if let Some(&(_, zoom)) = tables::WINDOW_ZOOMS.iter().find(|z| z.0 == k.id) {
+                self.window.zoom = zoom;
+            } else if k.id == tables::CROSSHAIR {
+                self.cancel_selection();
+                self.leave_modes();
+                self.window.choosing = true;
+                return Some(UiEvent::PlaceBuilding(None));
+            }
+            return Some(UiEvent::Clicked);
+        }
         if let Some(&(_, page)) = tables::SUB_TABS.iter().find(|t| t.0 == name) {
             // an economic contest shows its goods there
             let page = if page == 35 && self.economy { 77 } else { page };
@@ -2330,6 +2373,7 @@ impl Ui {
                 self.set_pressed(c, k.id, false);
                 self.selected_building = None;
             } else {
+                self.leave_modes();
                 self.press_radio(c, k.id);
                 self.selected_building = Some(b);
             }

@@ -16,6 +16,9 @@ use wusel_game::grid::Pos;
 use wusel_game::world::World;
 use wusel_match::Match;
 
+pub mod hand;
+pub mod window;
+
 /// Where a building's composite takes its worker's settler patch.
 struct WorkerSlot {
     building: wusel_game::entity::Id,
@@ -704,6 +707,20 @@ pub(crate) fn snap_to_pixels(cam: &Camera, w: u32, h: u32, at: [f32; 2], offset:
     ]
 }
 
+/// A pass that draws into the whole of `target`.
+fn pass<'a>(enc: &'a mut wgpu::CommandEncoder, target: &'a wgpu::TextureView, load: wgpu::LoadOp<wgpu::Color>) -> wgpu::RenderPass<'a> {
+    enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("main"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
+        })],
+        ..Default::default()
+    })
+}
+
 /// Fastest single-player game speed (`Scene::speed`).
 pub const MAX_SPEED: u8 = 4;
 
@@ -748,6 +765,7 @@ pub struct Scene {
     pub audio: crate::audio::Audio,
     /// Fog of war, missiles, angels, unit selection.
     pub mil: crate::mil_view::MilView,
+    hand: hand::Hand,
     land_refreshed: std::time::Instant,
     white: Option<SpriteRef>,
     /// Chat and pause.
@@ -1027,6 +1045,7 @@ impl Scene {
             minimap_updated: std::time::Instant::now() - std::time::Duration::from_secs(10),
             minimap_mask: 7,
             mil,
+            hand: Default::default(),
             land_refreshed: std::time::Instant::now(),
             white: None,
             net: Default::default(),
@@ -1055,6 +1074,8 @@ impl Scene {
             s.mil.fog_on = false;
             s.mil.fog = None;
         }
+        let start = s.session.game().players.get(usize::from(player).saturating_sub(1)).map(|p| p.start);
+        s.window_at(start.unwrap_or(cp));
         s
     }
 
@@ -1325,11 +1346,12 @@ impl Scene {
     }
 
     /// + / −: faster or slower (single player, `game_speed` option).
-    pub fn change_speed(&mut self, faster: bool) {
+    pub fn change_speed(&mut self, faster: bool) -> bool {
         if !matches!(self.session, Session::Local { .. }) || !crate::options::on("game_speed") {
-            return;
+            return false;
         }
         self.speed = if faster { (self.speed + 1).min(MAX_SPEED) } else { self.speed.saturating_sub(1).max(1) };
+        true
     }
 
     /// Replay viewer / spectator: show the whole map (0) or player `view`'s
@@ -1500,7 +1522,7 @@ impl Scene {
         }
     }
 
-    fn refresh_world(&mut self, gpu: &Gpu, rect: [f32; 4]) {
+    fn refresh_world(&mut self, gpu: &Gpu, parts: &[[f32; 4]]) {
         let world = &self.session.game().world;
         let fog_version = self.mil.fog.as_ref().map_or(0, |f| f.version);
         // cells changed: ground (roads, levelling) or fog; the chunks in view
@@ -1513,7 +1535,7 @@ impl Scene {
         let key = world.ground_version.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ fog_version;
         let due = forced || self.land_refreshed.elapsed() > std::time::Duration::from_millis(100);
         let fog = self.mil.fog.as_ref();
-        if self.land.update(&gpu.device, rect, key, due, |i| tile_of(world, fog, i)) {
+        if self.land.update(&gpu.device, parts, key, due, |i| tile_of(world, fog, i)) {
             self.land_refreshed = std::time::Instant::now();
         }
     }
@@ -2314,58 +2336,6 @@ impl Scene {
         Some(to_screen(&self.camera, w, h, [p[0], p[1] - 15.0]))
     }
 
-    /// Own selectable units, specialists and vehicles with their kind.
-    fn own_units(&self) -> Vec<(u16, crate::mil_view::SelKind)> {
-        let g = self.session.game();
-        let p = self.player;
-        let mut v: Vec<(u16, crate::mil_view::SelKind)> = g
-            .mil
-            .units
-            .keys()
-            .copied()
-            .chain(g.veh.ids.keys().copied())
-            .chain(g.specialists.units.keys().copied())
-            .chain(g.dark.kopters.keys().copied())
-            .filter_map(|id| Some((id, crate::mil_view::sel_kind(g, p, id)?)))
-            .collect();
-        // idle specialists have no order record: all own specialist settlers
-        for e in g.entities.iter() {
-            if e.owner == p
-                && matches!(&e.kind, Kind::Settler(s) if wusel_game::specialists::is_specialist(s.stype))
-                && crate::mil_view::selectable_specialist(g, p, e.id)
-            {
-                v.push((e.id, crate::mil_view::SelKind::Specialists));
-            }
-        }
-        v.sort();
-        v.dedup();
-        v
-    }
-
-    /// Select the living units of control group `n`.
-    pub fn select_group(&mut self, n: u8) {
-        let player = self.player;
-        let g = self.session.game();
-        let ids: Vec<u16> = g
-            .mil
-            .players
-            .get(player.saturating_sub(1) as usize)
-            .and_then(|m| m.groups.get(n as usize))
-            .map(|v| {
-                v.iter()
-                    .copied()
-                    .filter(|&id| crate::mil_view::selectable(g, player, id))
-                    .collect()
-            })
-            .unwrap_or_default();
-        if ids.is_empty() {
-            return;
-        }
-        self.mil.selected = ids;
-        self.ui.units = self.mil.selected.clone();
-        self.ui.show_units();
-    }
-
     /// Find-settler page search: type `t` (0 = none chosen), mode 0 next
     /// unit (newest → oldest, wrapping), 1 the visible ones on screen, 2
     /// those in the land sector at the screen centre.
@@ -2478,116 +2448,6 @@ impl Scene {
         }
     }
 
-    /// Make the selected units control group `n` (Ctrl + digit).
-    pub fn assign_group(&mut self, n: u8) {
-        let player = self.player;
-        let ids = self.mil.selected.clone();
-        self.player_command(Command::SetGroup {
-            player,
-            group: n,
-            ids,
-        });
-    }
-
-    /// Selected shamans (Dark Tribe casts).
-    pub fn selected_shamans(&self) -> Vec<u16> {
-        let g = self.session.game();
-        self.mil
-            .selected
-            .iter()
-            .copied()
-            .filter(|&id| {
-                g.entities
-                    .settler(id)
-                    .is_some_and(|s| s.stype == wusel_game::dark::SHAMAN)
-            })
-            .collect()
-    }
-
-    /// A selected priest (for spells).
-    pub fn selected_priest(&self) -> Option<u16> {
-        let g = self.session.game();
-        self.mil.selected.iter().copied().find(|&id| {
-            g.entities
-                .settler(id)
-                .is_some_and(|s| s.stype == wusel_game::military::PRIEST)
-        })
-    }
-
-    /// Select own units in a window rectangle (x0, y0, x1, y1); false if none.
-    /// One kind per selection: soldiers first, else vehicles, else
-    /// specialists.
-    pub fn select_units_in(&mut self, r: [f32; 4], w: u32, h: u32) -> bool {
-        use crate::mil_view::SelKind;
-        let (x0, x1) = (r[0].min(r[2]), r[0].max(r[2]));
-        let (y0, y1) = (r[1].min(r[3]), r[1].max(r[3]));
-        let inside: Vec<(u16, SelKind)> = self
-            .own_units()
-            .into_iter()
-            .filter(|&(id, _)| {
-                self.unit_screen(id, w, h).is_some_and(|sp| {
-                    sp[0] >= x0 - 6.0
-                        && sp[0] <= x1 + 6.0
-                        && sp[1] >= y0 - 15.0
-                        && sp[1] <= y1 + 15.0
-                })
-            })
-            .collect();
-        let kind = [
-            SelKind::Units,
-            SelKind::Vehicles,
-            SelKind::Kopter,
-            SelKind::Specialists,
-        ]
-        .into_iter()
-        .find(|k| inside.iter().any(|x| x.1 == *k));
-        // as many as one order reaches
-        let limit = self.session.game().max_group();
-        self.mil.selected = inside
-            .into_iter()
-            .filter(|x| Some(x.1) == kind)
-            .map(|x| x.0)
-            .take(limit)
-            .collect();
-        self.ui.units = self.mil.selected.clone();
-        self.ui.show_units();
-        !self.mil.selected.is_empty()
-    }
-
-    /// Select the own unit, specialist or vehicle under a window pixel;
-    /// false if there is none.
-    pub fn select_unit_at(&mut self, px: f32, py: f32, w: u32, h: u32) -> bool {
-        let zoom = self.camera.zoom.max(0.5);
-        let g = self.session.game();
-        let best = self
-            .own_units()
-            .into_iter()
-            .filter_map(|(id, kind)| {
-                let sp = self.unit_screen(id, w, h)?;
-                let d = (sp[0] - px).powi(2) + (sp[1] - py).powi(2);
-                let r = if kind == crate::mil_view::SelKind::Vehicles {
-                    let ship = g
-                        .entities
-                        .vehicle(id)
-                        .is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype));
-                    if ship { 45.0 } else { 32.0 }
-                } else {
-                    20.0
-                };
-                (d < (r * zoom).powi(2)).then_some((d, id))
-            })
-            .min_by(|a, b| a.0.total_cmp(&b.0));
-        match best {
-            Some((_, id)) => {
-                self.mil.selected = vec![id];
-                self.ui.units = self.mil.selected.clone();
-                self.ui.show_units();
-                true
-            }
-            None => false,
-        }
-    }
-
     /// Centre the camera on the first selected unit.
     pub fn follow_selection(&mut self) {
         let g = self.session.game();
@@ -2622,141 +2482,6 @@ impl Scene {
             .find(|&o| g.entities.get(o).is_some_and(|e| e.alive && f(e)))
     }
 
-    /// Order the selected units to a cell (right click): soldiers move,
-    /// specialists go to work, vehicles drive/sail or attack an enemy at
-    /// the cell; a click on an own ferry boards it.
-    pub fn order_units(&mut self, to: Pos, append: bool) -> bool {
-        use crate::mil_view::SelKind;
-        if self.mil.selected.is_empty() {
-            return false;
-        }
-        let player = self.player;
-        let ids = self.mil.selected.clone();
-        let g = self.session.game();
-        let kind = ids
-            .iter()
-            .find_map(|&id| crate::mil_view::sel_kind(g, player, id))
-            .unwrap_or(SelKind::Units);
-        let is_vehicle = |id: u16| g.entities.vehicle(id);
-        let any_ship = ids
-            .iter()
-            .any(|&id| is_vehicle(id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype)));
-        // own manakopter under the click: board it (soldiers, shamans)
-        if kind == SelKind::Units {
-            let kopter = g
-                .dark
-                .kopters
-                .keys()
-                .copied()
-                .filter(|&k| crate::mil_view::selectable_kopter(g, player, k))
-                .find(|&k| g.entities.get(k).is_some_and(|e| e.pos.dist(to) <= 2));
-            if let Some(kopter) = kopter {
-                self.player_command(Command::DarkBoard {
-                    player,
-                    kopter,
-                    ids,
-                });
-                return true;
-            }
-        }
-        // own ferry under the click: board it
-        if !any_ship && kind != SelKind::Kopter {
-            let ferry = self.entity_near(to, 2, |e| {
-                e.owner == player
-                    && matches!(&e.kind, Kind::Vehicle(v)
-                        if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready())
-            });
-            if let Some(ferry) = ferry {
-                self.player_command(Command::BoardFerry { player, ferry, ids });
-                return true;
-            }
-        }
-        match kind {
-            SelKind::Vehicles => {
-                let fog = |p: Pos| self.mil.fog_at(p);
-                let enemy = self.entity_near(to, 2, |e| {
-                    g.enemies(player, e.owner)
-                        && fog(e.pos) < 3
-                        && !matches!(e.kind, Kind::Pile(_) | Kind::Deco(_))
-                });
-                let (armed, other): (Vec<u16>, Vec<u16>) = ids.iter().partition(|&&id| {
-                    is_vehicle(id).is_some_and(|v| wusel_game::vehicle::is_armed(v.vtype))
-                });
-                if enemy.is_some() && !armed.is_empty() {
-                    self.player_command(Command::VehicleAttack {
-                        player,
-                        ids: armed,
-                        at: to,
-                    });
-                    if !other.is_empty() {
-                        self.player_command(Command::MoveVehicles {
-                            player,
-                            ids: other,
-                            to,
-                        });
-                    }
-                } else {
-                    self.player_command(Command::MoveVehicles { player, ids, to });
-                }
-            }
-            SelKind::Specialists => {
-                // dark gardeners take Dark Tribe work orders
-                let (dark, ids): (Vec<u16>, Vec<u16>) = ids.into_iter().partition(|&id| {
-                    g.entities
-                        .settler(id)
-                        .is_some_and(|s| s.stype == wusel_game::dark::DARK_GARDENER)
-                });
-                if !ids.is_empty() {
-                    self.player_command(Command::MoveSpecialists { player, ids, to });
-                }
-                if !dark.is_empty() {
-                    self.player_command(Command::DarkWork {
-                        player,
-                        ids: dark,
-                        at: to,
-                    });
-                }
-            }
-            SelKind::Kopter => {
-                for kopter in ids {
-                    self.player_command(Command::DarkFly { kopter, to });
-                }
-            }
-            SelKind::Units => {
-                let mut flags = 0;
-                if append {
-                    flags |= 2;
-                }
-                if self.ui.take_patrol() {
-                    flags |= 1;
-                }
-                self.player_command(Command::MoveUnits {
-                    player,
-                    ids,
-                    to,
-                    flags,
-                });
-            }
-        }
-        true
-    }
-
-    /// Stop the selected vehicles (UI button / key).
-    pub fn stop_vehicles(&mut self) {
-        let player = self.player;
-        let g = self.session.game();
-        let ids: Vec<u16> = self
-            .mil
-            .selected
-            .iter()
-            .copied()
-            .filter(|&id| g.entities.vehicle(id).is_some())
-            .collect();
-        if !ids.is_empty() {
-            self.player_command(Command::StopVehicles { player, ids });
-        }
-    }
-
     pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
         self.begin_frame(gpu, self.camera.zoom);
         self.render_in(gpu, target, [0, 0, w, h], true);
@@ -2786,41 +2511,35 @@ impl Scene {
         // (a picture for `Upscale` has the right size)
         let (gw, gh) = crate::upscale::game_size(part, crate::upscale::factor(part.1).min(1.0));
         self.prepare_in(gpu, [0, 0, gw, gh]);
+        let windowed = self.ui.window_rect().is_some();
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
-            let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("main"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: if clear {
-                            wgpu::LoadOp::Clear(wgpu::Color::BLACK)
-                        } else {
-                            wgpu::LoadOp::Load
-                        },
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                ..Default::default()
-            });
+            let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
+            let mut pass = pass(&mut enc, target, load);
             let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(rect[0], rect[1], w, h);
-            let world = self.world(gpu, &self.sprites.atlas);
-            match &self.guests {
-                Some(guests) => guests.paint(&mut pass, &world),
-                None => {
-                    world.land(&mut pass);
-                    world.things(&mut pass, None, None);
-                }
-            }
-            self.ui_pipe
-                .draw(&mut pass, &self.sprites.atlas, &self.ui_batch);
+            self.paint_world(gpu, &mut pass);
+            let under = if windowed { self.ui.above_window.min(self.ui_batch.len()) } else { self.ui_batch.len() };
+            self.ui_pipe.draw_some(&mut pass, &self.sprites.atlas, &self.ui_batch, 0..under);
         }
         gpu.queue.submit([enc.finish()]);
+        if windowed {
+            self.paint_window(gpu, target, [rect[0], rect[1], part.0, part.1]);
+        }
         crate::fps::lap(6);
+    }
+
+    /// The world as it has been prepared last.
+    fn paint_world(&self, gpu: &Gpu, pass: &mut wgpu::RenderPass) {
+        let world = self.world(gpu, &self.sprites.atlas);
+        match &self.guests {
+            Some(guests) => guests.paint(pass, &world),
+            None => {
+                world.land(pass);
+                world.things(pass, None, None);
+            }
+        }
     }
 
     /// What [`Self::prepare_in`] has prepared, without the interface.
@@ -2842,8 +2561,14 @@ impl Scene {
     pub(crate) fn prepare_in(&mut self, gpu: &Gpu, rect: [u32; 4]) {
         let (w, h) = (rect[2].max(1), rect[3].max(1));
         crate::fps::begin();
-        self.refresh_world(gpu, self.land_rect(w, h));
         self.view = (w, h);
+        let mut parts = vec![self.land_rect(w, h)];
+        if !self.bare {
+            self.ui.screen = (w, h);
+            self.ui.fit_window();
+            parts.extend(self.window_land());
+        }
+        self.refresh_world(gpu, &parts);
         self.scan_markers(1500);
         self.update_trade_route();
         let tick_f = self.tick_f();
@@ -2861,9 +2586,27 @@ impl Scene {
                 self.audio.play_at_cell(g, &audio_view, id, p);
             }
         }
+        crate::fps::lap(0);
+        self.prepare_world(gpu, w, h);
+        crate::fps::lap(3);
+        self.ui_batch.clear();
+        if !self.bare {
+            self.interface(gpu, w, h);
+        }
+        let ui_view = Camera {
+            center: [w as f32 / 2.0, h as f32 / 2.0],
+            zoom: 1.0,
+        }
+        .matrix(w, h);
+        self.ui_pipe
+            .prepare(&gpu.device, &gpu.queue, &self.ui_batch, ui_view);
+        crate::fps::lap(5);
+    }
+
+    /// The land and everything on it, as the camera sees it.
+    fn prepare_world(&mut self, gpu: &Gpu, w: u32, h: u32) {
         let view = self.camera.matrix(w, h);
         self.sprites.finer = true;
-        crate::fps::lap(0);
         let mut draws = self.dynamic(gpu);
         crate::fps::lap(1);
         let (rows, xmin, cols) = self.visible_cells(w, h);
@@ -2960,19 +2703,6 @@ impl Scene {
         self.sprites.finer = false;
         self.sprite_pipe
             .prepare(&gpu.device, &gpu.queue, &self.batch, view);
-        crate::fps::lap(3);
-        self.ui_batch.clear();
-        if !self.bare {
-            self.interface(gpu, w, h);
-        }
-        let ui_view = Camera {
-            center: [w as f32 / 2.0, h as f32 / 2.0],
-            zoom: 1.0,
-        }
-        .matrix(w, h);
-        self.ui_pipe
-            .prepare(&gpu.device, &gpu.queue, &self.ui_batch, ui_view);
-        crate::fps::lap(5);
     }
 
     /// Everything above the land: the game's interface, marks, messages.

@@ -6,6 +6,15 @@
 /// The side bar with a tribe's twelve ornamental buildings.
 pub const ORNAMENTS: usize = 52;
 
+/// The overview below the side panel, and the second view of the map below that.
+pub const OVERVIEW: usize = 1;
+pub const WINDOW: usize = 2;
+/// The picture in the panel [`WINDOW`]: x, y, width, height.
+pub const WINDOW_RECT: [u32; 4] = [16, 50, 174, 190];
+/// Buttons of that panel: choose what it shows; and how large.
+pub const CROSSHAIR: u16 = 642;
+pub const WINDOW_ZOOMS: [(u16, f32); 3] = [(643, 10.0 / 24.0), (644, 1.0), (645, 2.0)];
+
 /// Whether a building type is one of these.
 pub fn is_ornament(btype: u16) -> bool {
     (64..=75).contains(&btype)

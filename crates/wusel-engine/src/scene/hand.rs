@@ -1,0 +1,564 @@
+//! Mouse and keyboard on the map: who is selected by a click, a box or a number, and
+//! what the right button orders. All as in the original, whose manual has the table.
+
+use std::time::{Duration, Instant};
+
+use winit::keyboard::KeyCode;
+use wusel_game::entity::Kind;
+use wusel_game::game::Command;
+use wusel_game::grid::Pos;
+use wusel_game::orders::mv;
+
+use super::{Scene, to_screen};
+use crate::landscape;
+use crate::mil_view::{SelKind, Sort, sel_kind, selectable, sort_of};
+use crate::minimap::{self, Minimap};
+use crate::ui::UiEvent;
+use crate::ui::keys::Jump;
+
+/// Cells around a click with Shift, and with Alt, that are searched for others of the kind.
+const ALIKE: [i32; 2] = [31, 80];
+/// Rings around the click in which a target for trade is looked for.
+const TRADE_REACH: i32 = 5;
+/// The second press of a number is quicker than this.
+const TWICE: Duration = Duration::from_millis(430);
+/// One notch of the wheel, or one press of the key.
+const ZOOM: f32 = 1.15;
+
+/// The keys held down with a mouse button or another key.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Mods {
+    pub shift: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+}
+
+impl Mods {
+    /// Ctrl and Shift together are Alt (which a desktop may keep for itself).
+    pub fn new(shift: bool, ctrl: bool, alt: bool) -> Self {
+        let alt = alt || (shift && ctrl);
+        Self { shift: shift && !ctrl, ctrl: ctrl && !alt, alt }
+    }
+}
+
+/// What a key did.
+pub enum Pressed {
+    Nothing,
+    Done,
+    Event(UiEvent),
+}
+
+/// The number pressed last, and when.
+#[derive(Default)]
+pub struct Hand {
+    digit: Option<(u8, Instant)>,
+}
+
+impl Scene {
+    // ---- who is selected ----
+
+    /// Select these (nobody: the panel closes).
+    fn set_selection(&mut self, ids: Vec<u16>) {
+        if ids.is_empty() {
+            self.clear_selection();
+            self.ui.close_context();
+            return;
+        }
+        self.mil.selected = ids;
+        self.ui.units = self.mil.selected.clone();
+        self.ui.show_units();
+    }
+
+    /// All of the player's own who can be selected.
+    fn own_units(&self) -> Vec<(u16, Sort)> {
+        let g = self.session.game();
+        let p = self.player;
+        let known = g.mil.units.keys().chain(g.veh.ids.keys()).chain(g.specialists.units.keys()).chain(g.dark.kopters.keys()).copied();
+        // (idle specialists have no order record)
+        let idle = g.entities.iter().filter(|e| {
+            e.owner == p && matches!(&e.kind, Kind::Settler(s) if wusel_game::specialists::is_specialist(s.stype))
+        });
+        let mut ids: Vec<u16> = known.chain(idle.map(|e| e.id)).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.into_iter().filter_map(|id| Some((id, sort_of(g, p, id)?))).collect()
+    }
+
+    /// What the first of the selected is.
+    fn selected_sort(&self) -> Option<Sort> {
+        let g = self.session.game();
+        self.mil.selected.iter().find_map(|&id| sort_of(g, self.player, id))
+    }
+
+    /// The player's own under a point of the picture.
+    fn unit_at(&self, px: f32, py: f32, w: u32, h: u32) -> Option<(u16, Sort)> {
+        let zoom = self.camera.zoom.max(0.5);
+        let hit = |(id, sort): (u16, Sort)| {
+            let sp = self.unit_screen(id, w, h)?;
+            let d = (sp[0] - px).powi(2) + (sp[1] - py).powi(2);
+            let r = match sort {
+                Sort { class: 5, .. } => 45.0,
+                Sort { class: 4, trade: 0, .. } => 32.0,
+                _ => 20.0,
+            };
+            (d < (r * zoom).powi(2)).then_some((d, id, sort))
+        };
+        let best = self.own_units().into_iter().filter_map(hit).min_by(|a, b| a.0.total_cmp(&b.0))?;
+        Some((best.1, best.2))
+    }
+
+    /// Select the one under the pointer. Shift takes all of the same kind near by too,
+    /// Alt those further away; Ctrl adds this one, or takes it out again.
+    pub fn select_unit_at(&mut self, px: f32, py: f32, (w, h): (u32, u32), held: Mods) -> bool {
+        let Some((id, sort)) = self.unit_at(px, py, w, h) else { return false };
+        let limit = self.session.game().max_group();
+        let ids = if held.ctrl && self.selected_sort() == Some(sort) {
+            let mut ids = self.mil.selected.clone();
+            match ids.iter().position(|&x| x == id) {
+                Some(i) => drop(ids.remove(i)),
+                None if ids.len() < limit => ids.push(id),
+                None => {}
+            }
+            ids
+        } else if held.shift || held.alt {
+            self.alike(id, sort, ALIKE[usize::from(held.alt)], limit)
+        } else {
+            vec![id]
+        };
+        self.set_selection(ids);
+        true
+    }
+
+    /// Those of one kind around one of them on the same land, the nearest first.
+    fn alike(&self, id: u16, sort: Sort, reach: i32, limit: usize) -> Vec<u16> {
+        let g = self.session.game();
+        let place = |id: u16| {
+            let at = g.entities.get(id).map_or(Pos::new(0, 0), |e| e.pos);
+            (at, g.tiling.as_ref().map_or(0, |t| t.sector(&g.world, at)))
+        };
+        let (middle, land) = place(id);
+        let mut all: Vec<(i32, u16)> = self
+            .own_units()
+            .into_iter()
+            .filter(|&(_, s)| s == sort)
+            .map(|(x, _)| (x, place(x)))
+            .filter(|(_, (_, l))| *l == land)
+            .map(|(x, (at, _))| (middle.dist(at), x))
+            .filter(|x| x.0 <= reach)
+            .collect();
+        all.sort_unstable_by_key(|&(d, x)| (d, x != id, x));
+        all.into_iter().map(|x| x.1).take(limit).collect()
+    }
+
+    /// Select what stands in a rectangle of the picture (x0, y0, x1, y1): ships before
+    /// vehicles, soldiers and specialists of one trade, and a building if there is none
+    /// of them. `more`: those like the selected join them. False if nothing was there.
+    pub fn select_units_in(&mut self, r: [f32; 4], (w, h): (u32, u32), more: bool) -> bool {
+        self.leave_modes();
+        let (x0, x1) = (r[0].min(r[2]), r[0].max(r[2]));
+        let (y0, y1) = (r[1].min(r[3]), r[1].max(r[3]));
+        let inside = |p: [f32; 2], dx: f32, dy: f32| p[0] >= x0 - dx && p[0] <= x1 + dx && p[1] >= y0 - dy && p[1] <= y1 + dy;
+        let mut found = self.own_units();
+        found.retain(|&(id, _)| self.unit_screen(id, w, h).is_some_and(|p| inside(p, 6.0, 15.0)));
+        let present = self.selected_sort().filter(|_| more);
+        let best = found.iter().map(|x| x.1).rev().max_by_key(|s| s.class);
+        if let Some(sort) = present.or(best) {
+            // as many as one order reaches
+            let limit = self.session.game().max_group();
+            let mut ids = if present.is_some() { self.mil.selected.clone() } else { Vec::new() };
+            for (id, _) in found.into_iter().filter(|x| x.1.in_box_with(sort)) {
+                if ids.len() < limit && !ids.contains(&id) {
+                    ids.push(id);
+                }
+            }
+            if !ids.is_empty() {
+                self.set_selection(ids);
+                return true;
+            }
+        }
+        let g = self.session.game();
+        let foot = |p: Pos| {
+            let at = landscape::point_pos(p.x as u32, p.y as u32, g.world.height[g.world.idx(p)]);
+            to_screen(&self.camera, w, h, at)
+        };
+        let house = g
+            .entities
+            .iter()
+            .find(|e| e.alive && e.owner == self.player && matches!(e.kind, Kind::Building(_)) && inside(foot(e.pos), 0.0, 0.0))
+            .map(|e| e.id);
+        if let Some(id) = house {
+            self.select(id);
+        } else if !more {
+            self.set_selection(Vec::new());
+        }
+        house.is_some()
+    }
+
+    /// The living members of control group `n`.
+    fn group(&self, n: u8) -> Vec<u16> {
+        let g = self.session.game();
+        let player = self.player;
+        let of = g.mil.players.get(usize::from(player).saturating_sub(1));
+        let ids = of.and_then(|m| m.groups.get(usize::from(n))).cloned().unwrap_or_default();
+        ids.into_iter().filter(|&id| selectable(g, player, id)).collect()
+    }
+
+    /// Select control group `n`.
+    pub fn select_group(&mut self, n: u8) {
+        let ids = self.group(n);
+        if !ids.is_empty() {
+            self.set_selection(ids);
+        }
+    }
+
+    /// The members of control group `n` join the selected if they are like them.
+    fn add_group(&mut self, n: u8) {
+        let Some(sort) = self.selected_sort() else { return self.select_group(n) };
+        let limit = self.session.game().max_group();
+        let mut ids = self.mil.selected.clone();
+        for id in self.group(n) {
+            let fits = sort_of(self.session.game(), self.player, id).is_some_and(|s| s.in_box_with(sort));
+            if fits && ids.len() < limit && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        self.set_selection(ids);
+    }
+
+    /// Make the selected units control group `n`.
+    pub fn assign_group(&mut self, n: u8) {
+        let player = self.player;
+        let ids = self.mil.selected.clone();
+        self.player_command(Command::SetGroup { player, group: n, ids });
+    }
+
+    /// The view goes to the middle of control group `n`.
+    fn look_at_group(&mut self, n: u8) {
+        let g = self.session.game();
+        let at: Vec<Pos> = self.group(n).into_iter().filter_map(|id| Some(g.entities.get(id)?.pos)).collect();
+        let Ok(count @ 1..) = i32::try_from(at.len()) else { return };
+        let sum = |of: fn(&Pos) -> i32| at.iter().map(of).sum::<i32>() / count;
+        self.center_on(Pos::new(sum(|p| p.x), sum(|p| p.y)));
+    }
+
+    // ---- the left button ----
+
+    /// The next click on the map is an ordinary one again.
+    pub fn leave_modes(&mut self) -> bool {
+        let placing = self.ui.selected_building.is_some();
+        if placing {
+            self.ui.cancel_selection();
+        }
+        self.ui.leave_modes() | placing
+    }
+
+    /// A click with the left button at a point of the map view; `building`: the type to
+    /// be placed.
+    pub fn click(&mut self, x: f32, y: f32, size: (u32, u32), held: Mods, building: Option<u16>) {
+        let Some(at) = self.pick(x, y, size.0, size.1) else { return };
+        if self.ui.window.choosing {
+            self.choose_for_window(at);
+        } else if let Some(id) = self.ui.work_area {
+            // (elsewhere the pointer stays as it is)
+            if let Some(at) = self.session.game().work_center(id, at) {
+                self.ui.work_area = None;
+                self.player_command(Command::SetWorkArea { id, at });
+            }
+        } else if let Some(id) = self.ui.trade_pick {
+            if let Some(target) = self.trade_target_at(id, at) {
+                self.ui.trade_pick = None;
+                self.player_command(Command::SetTradeTarget { id, target });
+            }
+        } else if self.ui.patrol_pending() {
+            self.order_units(at, Mods { ctrl: true, ..Mods::default() });
+            self.ui.leave_modes();
+        } else if self.ui.casting() && self.touch_ui {
+            // a finger has no right button
+            self.cast(at);
+            self.ui.leave_modes();
+        } else if let Some(btype) = self.ui.selected_building.or(building) {
+            self.place(btype, at, held.shift);
+        } else {
+            self.ui.leave_modes();
+            if self.select_unit_at(x, y, size, held) {
+                // selected
+            } else if let Some(id) = self.building_at(at) {
+                self.select(id);
+            } else if !held.ctrl {
+                self.set_selection(Vec::new());
+            }
+        }
+    }
+
+    /// A good place becomes a building site and ends the placing (as in the original,
+    /// unless one building after the other is placed); a bad one changes nothing.
+    fn place(&mut self, btype: u16, at: Pos, shift: bool) {
+        let player = self.player;
+        if self.session.game().check_build(player, btype, at).is_none() {
+            return;
+        }
+        self.player_command(Command::Build { player, btype, at });
+        let again = match crate::options::value("repeat_build") {
+            1 => shift,
+            2 => true,
+            _ => false,
+        };
+        if self.ui.selected_building.is_some() && !again {
+            self.ui.cancel_selection();
+        }
+    }
+
+    /// The nearest building around a click that `from` can send goods to.
+    fn trade_target_at(&self, from: u16, at: Pos) -> Option<u16> {
+        let g = self.session.game();
+        let fits = |id: u16| g.trade_possible(from, id);
+        let near = || {
+            let all = g.entities.iter().filter(|e| e.alive && matches!(e.kind, Kind::Building(_)) && e.pos.dist(at) <= TRADE_REACH);
+            all.filter(|e| fits(e.id)).min_by_key(|e| (e.pos.dist(at), e.id)).map(|e| e.id)
+        };
+        self.building_at(at).filter(|&id| fits(id)).or_else(near)
+    }
+
+    // ---- the right button ----
+
+    /// A click with the right button: it ends placing and choosing, casts the chosen
+    /// spell, sends the selected units or closes the panel of a building. On the small
+    /// map it is the same; on the interface see [`Jump`].
+    pub fn right_click(&mut self, x: f32, y: f32, (w, h): (u32, u32), held: Mods) {
+        let small = x < minimap::W as f32 && y < minimap::H as f32;
+        if let Some(at) = small.then(|| Minimap::cell_at(&self.session.game().world, x, y)).flatten() {
+            self.order_at(at, held);
+        } else if self.ui.covers(x, y) {
+            match self.ui.right_click(self.session.game(), x, y, held.ctrl) {
+                Some(Jump::Window) => self.go_to_window(),
+                Some(Jump::To(at)) => self.center_on(at),
+                Some(Jump::Open(id, at)) => {
+                    self.center_on(at);
+                    self.select(id);
+                }
+                None => {}
+            }
+        } else if let Some(at) = self.pick(x, y, w, h) {
+            self.order_at(at, held);
+        }
+    }
+
+    fn order_at(&mut self, at: Pos, held: Mods) {
+        if self.ui.casting() && !held.alt {
+            self.cast(at);
+        } else if (self.ui.casting() || !self.leave_modes()) && !self.order_units(at, held) {
+            self.ui.close_context();
+        }
+    }
+
+    /// The nearest of the selected priests casts the chosen spell, the shamans theirs.
+    fn cast(&mut self, at: Pos) {
+        let g = self.session.game();
+        let of = |stype: u16| {
+            let mut ids: Vec<(i32, u16)> = Vec::new();
+            for &id in &self.mil.selected {
+                if g.entities.settler(id).is_some_and(|s| s.stype == stype) {
+                    ids.push((g.entities.get(id).map_or(0, |e| e.pos.dist(at)), id));
+                }
+            }
+            ids.sort_unstable();
+            ids
+        };
+        if let Some(spell) = self.ui.shaman_cast {
+            for (_, shaman) in of(wusel_game::dark::SHAMAN) {
+                self.player_command(Command::DarkShamanCast { shaman, spell, at });
+            }
+        } else if let Some(spell) = self.ui.spell
+            && let Some(&(_, priest)) = of(wusel_game::military::PRIEST).first()
+        {
+            self.player_command(Command::CastSpell { priest, spell, at });
+        }
+    }
+
+    /// Send the selected to a cell: soldiers move, specialists go to work, vehicles
+    /// drive, sail or attack an enemy there; an own ferry or manakopter there is
+    /// boarded. Shift: when they have done what they do; Ctrl: soldiers go to and fro;
+    /// Alt: nobody fights or works. False if nobody is selected.
+    pub fn order_units(&mut self, to: Pos, held: Mods) -> bool {
+        let g = self.session.game();
+        let player = self.player;
+        let ids = self.mil.selected.clone();
+        let Some(kind) = ids.iter().find_map(|&id| sel_kind(g, player, id)) else { return false };
+        for c in self.orders(kind, ids, to, held) {
+            self.player_command(c);
+        }
+        self.audio.gui_sound(3);
+        true
+    }
+
+    fn orders(&self, kind: SelKind, ids: Vec<u16>, to: Pos, held: Mods) -> Vec<Command> {
+        let g = self.session.game();
+        let player = self.player;
+        // own manakopter under the click: board it (soldiers, shamans)
+        if kind == SelKind::Units {
+            let mut kopters = g.dark.kopters.keys().copied().filter(|&k| crate::mil_view::selectable_kopter(g, player, k));
+            if let Some(kopter) = kopters.find(|&k| g.entities.get(k).is_some_and(|e| e.pos.dist(to) <= 2)) {
+                return vec![Command::DarkBoard { player, kopter, ids }];
+            }
+        }
+        // own ferry under the click: board it
+        let is_ship = |id: &u16| g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_ship(v.vtype));
+        if !ids.iter().any(is_ship) && kind != SelKind::Kopter {
+            let ferry = self.entity_near(to, 2, |e| {
+                e.owner == player && matches!(&e.kind, Kind::Vehicle(v) if v.vtype == wusel_game::vehicle::vt::FERRY && v.ready())
+            });
+            if let Some(ferry) = ferry {
+                return vec![Command::BoardFerry { player, ferry, ids }];
+            }
+        }
+        match kind {
+            SelKind::Vehicles => {
+                let enemy = self.entity_near(to, 2, |e| {
+                    g.enemies(player, e.owner) && self.mil.fog_at(e.pos) < 3 && !matches!(e.kind, Kind::Pile(_) | Kind::Deco(_))
+                });
+                let fights = |id: &u16| {
+                    let armed = g.entities.vehicle(*id).is_some_and(|v| wusel_game::vehicle::is_armed(v.vtype));
+                    armed && enemy.is_some() && !held.alt
+                };
+                let (armed, other): (Vec<u16>, Vec<u16>) = ids.into_iter().partition(fights);
+                let mut all = Vec::new();
+                if !armed.is_empty() {
+                    all.push(Command::VehicleAttack { player, ids: armed, at: to });
+                }
+                if !other.is_empty() {
+                    all.push(Command::MoveVehicles { player, ids: other, to });
+                }
+                all
+            }
+            // specialists who are only to go there
+            SelKind::Specialists if held.alt => vec![Command::MoveUnits { player, ids, to, flags: mv::FORCED }],
+            SelKind::Specialists => {
+                // dark gardeners take Dark Tribe work orders
+                let dark = |id: &u16| g.entities.settler(*id).is_some_and(|s| s.stype == wusel_game::dark::DARK_GARDENER);
+                let (dark, ids): (Vec<u16>, Vec<u16>) = ids.into_iter().partition(dark);
+                let mut all = Vec::new();
+                if !ids.is_empty() {
+                    all.push(Command::MoveSpecialists { player, ids, to });
+                }
+                if !dark.is_empty() {
+                    all.push(Command::DarkWork { player, ids: dark, at: to });
+                }
+                all
+            }
+            SelKind::Kopter => ids.into_iter().map(|kopter| Command::DarkFly { kopter, to }).collect(),
+            SelKind::Units => {
+                let on = |flag: u8, held: bool| if held { flag } else { 0 };
+                let flags = on(mv::APPEND, held.shift) | on(mv::PATROL, held.ctrl) | on(mv::FORCED, held.alt);
+                vec![Command::MoveUnits { player, ids, to, flags }]
+            }
+        }
+    }
+
+    /// Stop the selected vehicles.
+    pub fn stop_vehicles(&mut self) {
+        let player = self.player;
+        let g = self.session.game();
+        let ids: Vec<u16> = self.mil.selected.iter().copied().filter(|&id| g.entities.vehicle(id).is_some()).collect();
+        if !ids.is_empty() {
+            self.player_command(Command::StopVehicles { player, ids });
+        }
+    }
+
+    // ---- the keyboard ----
+
+    fn zoom_by(&mut self, f: f32) {
+        self.camera.zoom = (self.camera.zoom * f).clamp(0.05, 8.0);
+    }
+
+    /// A key on the map view.
+    pub fn key(&mut self, key: KeyCode, held: Mods, repeat: bool) -> Pressed {
+        if let Some(n) = digit(key) {
+            if !repeat {
+                self.group_key(n, held);
+            }
+            return Pressed::Done;
+        }
+        match key {
+            KeyCode::PageUp | KeyCode::NumpadSubtract => self.zoom_by(ZOOM),
+            KeyCode::PageDown | KeyCode::NumpadAdd => self.zoom_by(1.0 / ZOOM),
+            _ if repeat || held.ctrl || held.alt => return Pressed::Nothing,
+            KeyCode::Backspace => self.ui.keep_wounded(!held.shift),
+            KeyCode::Home | KeyCode::KeyH => {
+                if let Some(p) = self.session.game().players.get(usize::from(self.player).saturating_sub(1)) {
+                    let start = p.start;
+                    self.center_on(start);
+                }
+            }
+            KeyCode::KeyG => self.stop_vehicles(),
+            KeyCode::F7 => {
+                // (a countdown stays)
+                let clock = &mut self.ui.script.clock;
+                *clock = match *clock {
+                    None => Some(0),
+                    Some(0) => None,
+                    more => more,
+                };
+            }
+            KeyCode::Space => return self.ui.newest_message().map_or(Pressed::Nothing, Pressed::Event),
+            _ => {
+                // (a tutorial says itself what may be pressed)
+                let page = page(key).filter(|_| !self.ui.script.tutorial_game);
+                return page.and_then(|(main, tab)| self.ui.open_tab(main, tab)).map_or(Pressed::Nothing, Pressed::Event);
+            }
+        }
+        Pressed::Done
+    }
+
+    /// Numbers select a control group, and go there when pressed twice. With Ctrl the
+    /// selected become the group, with Shift the group joins them.
+    fn group_key(&mut self, n: u8, held: Mods) {
+        let last = self.hand.digit.take();
+        if held.ctrl {
+            self.assign_group(n);
+        } else if held.shift {
+            self.add_group(n);
+        } else if last.is_some_and(|(d, t)| d == n && t.elapsed() < TWICE) {
+            self.look_at_group(n);
+        } else {
+            self.select_group(n);
+            self.hand.digit = Some((n, Instant::now()));
+        }
+    }
+}
+
+fn digit(key: KeyCode) -> Option<u8> {
+    use KeyCode::*;
+    const DIGITS: [KeyCode; 10] = [Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9];
+    DIGITS.iter().position(|&d| d == key).map(|i| i as u8)
+}
+
+/// The page of the side panel that a letter opens: main tab, and tab below it. The three
+/// rows of letters are those of buildings, settlers and goods.
+fn page(key: KeyCode) -> Option<(usize, usize)> {
+    use KeyCode::*;
+    const ROWS: [&[KeyCode]; 3] = [&[KeyQ, KeyW, KeyE, KeyR, KeyT], &[KeyA, KeyS, KeyD, KeyF], &[KeyZ, KeyX, KeyC]];
+    ROWS.iter().enumerate().find_map(|(row, keys)| Some((row, keys.iter().position(|&k| k == key)?)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_held_together() {
+        let m = |shift, ctrl, alt| Mods { shift, ctrl, alt };
+        assert_eq!(Mods::new(true, false, false), m(true, false, false));
+        assert_eq!(Mods::new(true, true, false), m(false, false, true));
+        assert_eq!(Mods::new(false, true, true), m(false, false, true));
+        assert_eq!(Mods::new(true, false, true), m(true, false, true));
+    }
+
+    #[test]
+    fn letters_open_pages() {
+        assert_eq!(page(KeyCode::KeyT), Some((0, 4)));
+        assert_eq!(page(KeyCode::KeyA), Some((1, 0)));
+        assert_eq!(page(KeyCode::KeyC), Some((2, 2)));
+        assert_eq!(page(KeyCode::KeyG), None);
+        assert_eq!(digit(KeyCode::Digit0), Some(0));
+    }
+}
