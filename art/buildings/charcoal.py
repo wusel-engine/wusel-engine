@@ -178,21 +178,21 @@ def mayan4(frame):
 def mayan_burner(frame):
     """A stepped block of cut stones with stairs and a painted frieze; on it the clamp of standing logs under clods, a
     stone ring for the smoke. Behind it a tall house of stone that narrows upwards, logs under a roof of straw."""
-    style(grit=.74, shine=.55, polish=.25)
-    material("stone", [(46, 38, 28), (158, 142, 114), (246, 236, 212)], (.45, .45, .45), 9, (.3, .7), 1.3)
+    style(grit=.92, shine=.5, polish=.15)
+    material("stone", [(40, 33, 24), (178, 160, 126), (255, 246, 220)], (.6, .6, .6), 10, (.3, .66), 1.5)
     material("paving", [(118, 80, 16), (212, 162, 62), (255, 226, 140)], (.4, .4, .4), 8, (.3, .7), 1.1)
     material("slab", [(140, 54, 4), (238, 126, 24), (255, 192, 92)], (.3, .3, .3), 7, (.28, .7), .8)
     material("violet", [(40, 14, 110), (92, 44, 190)], (.4, .4, .4), 4)
     material("wood", [(38, 10, 6), (104, 36, 18), (170, 84, 48)], (.7, .7, .07), 6, (.3, .7), .9)
     material("straw", [(150, 88, 2), (248, 190, 22), (255, 240, 120)], (.4, .4, .12), 3, (.2, .6), 0, crevice=.45)
-    material("paint", [(140, 16, 10), (214, 40, 20)], (.4, .4, .4), 4)
-    material("jade", [(10, 84, 50), (40, 160, 90)], (.4, .4, .4), 4)
+    material("paint", [(96, 16, 10), (180, 40, 22)], (.4, .4, .4), 4)
+    material("jade", [(10, 70, 44), (36, 134, 80)], (.4, .4, .4), 4)
     material("rust", [(90, 30, 4), (170, 74, 14), (226, 124, 40)], (.4, .4, .4), 6)
     material("earth", [(56, 32, 10), (168, 112, 50), (250, 200, 120)], (.4, .4, .4), 8, (.3, .7), 1.2)
     material("clay", [(110, 44, 12), (190, 92, 34), (236, 150, 78)], (.3, .3, .3), 5, (.3, .7), .4)
     tan = [(1, 1, 1), (1.1, 1.05, .9), (.78, .78, .8), (.95, .98, .9), (1.14, 1.12, 1.1), (.9, .85, 1.0)]
     with at(6, 4):
-        W, D, H, lean = 54, 56, 60, 7
+        W, D, H, lean = 62, 62, 60, 8
         tier("stone", -6, -6, W + 6, D + 6, 0, 6, 0, 6, 11, [mix(t, (.74, .74, 1.0), .8) for t in tan], 7, 1.1)
         gate = lambda m, z: 16 < m < 36 and z < 34
         top = 18 if frame else H
@@ -203,15 +203,15 @@ def mayan_burner(frame):
             u, v = V((*a, 0)), V((*b, 0))
             d = (v - u).normalized()
             o = V((d.y, -d.x, 0))
-            rows = round((top - 6) / 8.6)
+            rows = round((top - 6) / 6.7)
             for i in range(rows):
-                z0, z1 = 6 + (H - 6) / round((H - 6) / 8.6) * i, 6 + (H - 6) / round((H - 6) / 8.6) * (i + 1)
+                z0, z1 = 6 + (H - 6) / round((H - 6) / 6.7) * i, 6 + (H - 6) / round((H - 6) / 6.7) * (i + 1)
                 q = lean * (z0 - 6) / (H - 6)
                 hole = (lambda m, _, q=q, z=(z0 + z1) / 2: gate(m + q, z)) if n == 1 else None
-                ashlar("stone", (u + d * q - o * q).xy, (v - d * q - o * q).xy, z0, z1, z1 - z0, 14.5, 5, hole, tan, bevel=1.1, out=2.2, vary=.42)
+                ashlar("stone", (u + d * q - o * q).xy, (v - d * q - o * q).xy, z0, z1, z1 - z0, 10.5, 5, hole, tan, bevel=.65, out=1.7, vary=.55)
                 p = u + d * q - o * q         # stout corner stones
-                k = r(5.4, 7.6)
-                box("stone", p - V((1.4, 1.4, -z0)), V((k, 0, 0)) if n in (0, 1) else V((k, 0, 0)), (0, k, 0), UP * (z1 - z0 - .5), 1.3, .6, tint=rnd.choice(tan), vary=.35)
+                k = r(6.4, 8.6)
+                box("stone", p - V((1.4, 1.4, -z0)), V((k, 0, 0)) if n in (0, 1) else V((k, 0, 0)), (0, k, 0), UP * (z1 - z0 - .5), .8, .4, tint=rnd.choice(tan), vary=.45)
             if not frame:                     # a row of carved stones
                 z = H - 17
                 q = lean * (z - 6) / (H - 6)
@@ -238,15 +238,20 @@ def mayan_burner(frame):
                 p, w = lo + d * m * (i + .5) / n_ + o * 1.1 + UP * (H + .6), m / n_ / 2
                 for c, k, h in (("violet", .98, 2.6), ("jade", .66, 5.2), ("straw", .34, 7.8)):
                     box(c, p - d * w * k + o * (1 - k) * .8, o * .8, UP * h, d * 2 * w * k, .2, .1, vary=.15)
-            m_ = 6
-            for i in range(m_):               # caps of the wall, every other one painted
+            m_ = 8
+            for i in range(m_):               # caps of the wall, some painted
                 p = lo + d * m * i / m_
-                box("slab" if i % 2 == 1 else "stone", p - o * 5.4 + UP * (H + 9), o * 8.4, UP * (5.4 + r(-.5, .5)), d * (m / m_ - .6), 1.2, .5, tint=rnd.choice(tan), vary=.35)
+                c = "slab" if i % 4 == 2 else "stone"
+                box(c, p - o * 5.4 + UP * (H + 9), o * 8, UP * (4 + r(-.5, .5)), d * (m / m_ - .5), .5, .15, tint=rnd.choice(tan), vary=.4)
+                if i % 2 == 0:
+                    box("stone", p - o * 3 + d * .4 + UP * (H + 12.8), o * 5.6, UP * 4.8, d * (m / m_ - .8), .5, .15, tint=rnd.choice(tan), vary=.35)
+            box("stone", lo - o * 5 - d * 1.6 + UP * (H + 9), o * 7.6, UP * 6, d * 7.6, .6, .15, tint=(1.05, 1, .92), vary=.25)
+            box("stone", lo - o * 4 - d * .8 + UP * (H + 15), o * 5.8, UP * 4.4, d * 5.8, .6, .2, tint=(1.12, 1.08, 1), vary=.25)
         if frame:
             for i in range(3):
                 tube("wood", ((16 + i * 11, lean, H + 2), (16 + i * 11, D - lean, H + 2)), 2, 8, "clay")
         else:
-            planks("paving", (lean + 4, lean + 4, H + 9.4), (W - 2 * lean - 8, 0, 0), (0, D - 2 * lean - 8, 0), 7, 1.6, [(1, 1, 1), (.8, .74, .66), (1.12, 1.1, 1.05), (.92, .8, .6), (.7, .62, .55)], .9, 0, 6, warp=.5)
+            planks("paving", (lean + 4, lean + 4, H + 9.4), (W - 2 * lean - 8, 0, 0), (0, D - 2 * lean - 8, 0), 8, 1.6, [(1, 1, 1), (.72, .66, .58), (1.12, 1.1, 1.05), (.9, .76, .56), (.56, .5, .45), (1, .84, .6)], .9, 0, 7, warp=.7)
             # the gate: posts of stone, a lintel with a mask of steps
             y = lambda z: lean * (z - 6) / (H - 6)
             poly("dark", [(16, .8, 6), (36, .8, 6), (35, 5, 34), (17, 5, 34)])
@@ -259,8 +264,9 @@ def mayan_burner(frame):
             # boards over the logs
             for y in (6, 46):
                 tube("wood", ((W + 30, y, 0), (W + 30, y, 22)), 2.4, 8, "clay")
-            planks("wood", (W + 1, 2, 38), (33, 0, -17), (0, 50, 0), 9, 1.5, [(1, 1, 1), (.75, .7, .7), (1.3, 1.1, 1)], .8, 2, warp=1.2)
-            straw("straw", slope((W - 1, -4, 41), (0, 60, 0), (37, 0, -19)), 60, 10, 12, 1.8, 1.0, [(1, 1, 1), (.8, .72, .6), (1.1, 1.05, .9), (.6, .5, .4)], 1.4, .16)
+            planks("wood", (W + 1, 2, 38), (33, 0, -17), (0, 54, 0), 11, 1.6, [(1, 1, 1), (.62, .55, .55), (1.4, 1.15, 1), (.85, .8, .8)], .8, 3, warp=1.6)
+            for t in (.3, .75):
+                tube("wood", ((W + 1 + 33 * t, -1, 40.4 - 17 * t), (W + 1 + 33 * t, 55, 40.4 - 17 * t)), 1.5, 8, "clay", tint=(.8, .75, .7))
             logs("wood", "clay", (W + 7, 6, 0), (0, 38, 0), (1, 0, 0), UP, 2, 3, 4, [(1.4, 1.2, 1), (1, 1, 1)])
     # the stepped block
     with at(-38, 26):
@@ -290,11 +296,11 @@ def mayan_burner(frame):
             lathe("dark", [(26, b), (23, b + 22)], 24, vary=0)
             split_logs("wood", "clay", 28, 30, 27, b, b + 18.6, 4, [(1.3, 1.15, 1), (1, 1, 1), (.75, .65, .65), (1.6, 1.3, 1)], lambda w: 230 < w < 256)
             cap = [(28.6, b + 27), (28.4, b + 29.6), (26.8, b + 35), (22.4, b + 41), (16, b + 46.5), (8.5, b + 50)]
-            turf("earth", cap, 8.4, [(1, 1, 1), (.8, .74, .68), (1.12, 1.06, .95), (1.1, .86, .62), (.5, .82, .3), (.62, .56, .5), (1.2, 1.15, 1)], 2.4, .5, None, .5)
+            turf("earth", cap, 7, [(1, 1, 1), (.7, .64, .58), (1.12, 1.06, .95), (1.1, .82, .56), (.46, .76, .28), (.5, .44, .4), (1.25, 1.2, 1.02)], 2.4, .5, None, .6)
             # a painted band between the logs and the earth, as on their round houses
-            lathe("jade", [(29, b + 17), (32.2, b + 17.6), (32.2, b + 25.4), (31, b + 27), (27, b + 27.4)], 48, vary=0)
+            lathe("paint", [(29, b + 17), (32.2, b + 17.6), (32.2, b + 25.4), (31, b + 27), (27, b + 27.4)], 48, vary=0)
             for i, (p, o, d) in enumerate(ring(27, 32, b + 18.2)):
-                c = ("violet", "straw", "paint")[i % 3]
+                c = ("straw", "jade")[i % 2]
                 box(c, p - d * 2.7, o * 1.2, UP * 3.4, d * 5.4, .3, .1, vary=.15)
                 box(c, p - d * 1.2 + UP * 3, o * 1.2, UP * 3.2, d * 2.4, .3, .1, vary=.15)
             for w, k in ((190, 2), (262, 3), (285, 1)):    # draught holes in the earth
@@ -520,16 +526,15 @@ def egypt3(frame):
     material("wood", [(66, 22, 4), (146, 60, 14), (214, 112, 34)], (.7, .7, .07), 5, (.3, .7), .7)
     material("orange", [(170, 86, 4), (244, 150, 16), (255, 206, 72)], (.6, .6, .07), 5, (.3, .7), .4)
     material("clay", [(128, 62, 4), (208, 122, 20), (250, 184, 74)], (.35, .35, .35), 8, (.3, .72), .9)
-    material("bark", [(48, 24, 8), (116, 64, 28), (186, 122, 66)], (.7, .7, .08), 7, (.3, .7), 1.1)
     material("red", [(180, 14, 2), (236, 40, 10)], (.4, .4, .4), 3)
     material("teal", [(0, 84, 110), (20, 150, 170)], (.4, .4, .4), 3)
     material("yellow", [(230, 160, 0), (255, 226, 40)], (.4, .4, .4), 3)
     st = [(1, 1, 1), (1.05, 1, .92), (.84, .78, .7), (1.12, 1.1, 1.05), (.96, .88, .76), (.7, .62, .54), (1.02, .92, .7)]
-    W, D, H = 57, 55, 47
-    lean = 10
+    W, D, H = 50, 50, 45
+    lean = 8
 
     def wall(corners, z0, z1, back, skip=None, long=12):
-        rows = round((z1 - z0) / 5.8)
+        rows = round((z1 - z0) / 5.6)
         h = (z1 - z0) / rows
         for n, (a, b) in enumerate(corners):
             u, v = V((*a, 0)), V((*b, 0))
@@ -538,7 +543,8 @@ def egypt3(frame):
             for i in range(rows):
                 q = back * i / rows
                 z = z0 + i * h
-                ashlar("sand", (u + d * q - o * q).xy, (v - d * q - o * q).xy, z, z + h, h, long, 4, (lambda m, _, q=q, z=z: skip(m + q, z + h / 2)) if skip and n == 0 else None, st, gap=.4, bevel=.85, out=1.2, vary=.28)
+                ashlar("sand", (u + d * q - o * q).xy, (v - d * q - o * q).xy, z, z + h, h, long, 4, (lambda m, _, q=q, z=z: skip(m + q, z + h / 2)) if skip and n == 0 else None, st, gap=.35, bevel=.8, out=1.0, vary=.24)
+
     def crown(x0, y0, x1, y1, z, colors, stones, merlons, beams):
         """What ends a wall: beam heads, a pale edge, inlays in two colours between golden beams, merlons."""
         for a, b in around(x0, y0, x1, y1):
@@ -561,7 +567,7 @@ def egypt3(frame):
     for a, b in around(-2.4, -2.4, W + 2.4, D + 2.4):
         ashlar("pale", a, b, 2.4, 5, 2.6, 11, 5, lambda m, z: a[0] == b[0] < 0 and 15 < m < 37, bevel=.7)
     gate = lambda m, z: 14 < m < 35 and z < 28
-    HL, in_ = 37, 12                          # height of the terrace, how far the upper storey stands back
+    HL, in_ = 35, 11                          # height of the terrace, how far the upper storey stands back
     if not frame:
         for x0, x1, z0, z1, k in ((1, W - 1, 0, HL, lean - 2), (in_ + 1, W - in_ - 1, HL - 2, H + 14, 2)):
             c = [(x0, x0), (x1, x0), (x1, x1), (x0, x1)]
@@ -585,12 +591,12 @@ def egypt3(frame):
         q = lean - 3.4
         core("dark", q + .8, q + .8, W - q - .8, D - q - .8, HL - 5, HL + 5)
         poly("mud", [(-5.4, -5.4, 1.6), (W + 5.4, -5.4, 1.6), (W + 5.4, D + 5.4, 1.6), (-5.4, D + 5.4, 1.6)], tint=(.6, .55, .5))
-        crown(q, q, W - q, D - q, HL, ("teal", "yellow"), 13, 9, 5)
+        crown(q, q, W - q, D - q, HL, ("teal", "yellow"), 12, 8, 4)
         poly("clay", [(q, q, HL + 6), (W - q, q, HL + 6), (W - q, D - q, HL + 6), (q, D - q, HL + 6)], tint=(.8, .74, .66))
         wall(around(in_, in_, W - in_, D - in_), HL + 6, H + 14, 2, None, 9)
         q = in_ + 1
         core("dark", q + .8, q + .8, W - q - .8, D - q - .8, H + 9, H + 19)
-        crown(q, q, W - q, D - q, H + 14, ("teal", "yellow"), 9, 6, 3)
+        crown(q, q, W - q, D - q, H + 14, ("red", "yellow"), 8, 5, 3)
         z = H + 14
         poly("wood", [(q + 1, q + 1, z + 7.4), (W - q - 1, q + 1, z + 7.4), (W - q - 1, D - q - 1, z + 7.4), (q + 1, D - q - 1, z + 7.4)], tint=(.9, .8, .7))
         for i in range(5):                    # lattice of the roof
@@ -608,27 +614,27 @@ def egypt3(frame):
                 box("orange", p + d * t, o * 1.6, UP * 10, d * 1.8, .4, .2)
         # leaning posts and niches in the wall to the right
         up = lambda m, z, out=0: V((m, (lean - 2) * (z - 2.6) / (HL - 2.6) - out, z))
-        for m in (11, 28, 45):
-            t = (m - W / 2) * .16
+        for m in (10, 24, 38):
+            t = (m - W / 2) * .12
             a, b = up(m, 2.6), up(m - t, HL - 3)
-            box("orange", a - V((2, 2.6, 0)), (4.6, 0, 0), (0, 4.4, 0), b - a, .9, .3)
+            box("orange", a - V((2, 2.6, 0)), (4, 0, 0), (0, 4, 0), b - a, .8, .3)
             box("pale", up(m - t, HL - 5, 3.6) - V((3, 0, 0)), (6, 0, 0), (0, 5, 0), (0, 0, 2.4), .5, .2)
-        for m in (19.5, 36.5):
-            t = (m - W / 2) * .08
-            box("dark", up(m - t - 2.8, 14, .4), (5.6, 0, 0), (0, 1.6, 0), up(m, 24) - up(m, 14), .2, .1, vary=0)
+        for m in (17, 31):
+            t = (m - W / 2) * .06
+            box("dark", up(m - t - 2.4, 14, .4), (4.8, 0, 0), (0, 1.6, 0), up(m, 23) - up(m, 14), .2, .1, vary=0)
             box("pale", up(m - t - 3.6, 11.6, 1.8), (7.2, 0, 0), (0, 3, 0), (0, 0, 2), .4, .2)
-            box("teal", up(m - t - 3.6, 24, 1.8), (7.2, 0, 0), (0, 3, 0), (0, 0, 2.4), .4, .2)
+            box("teal", up(m - t - 3.6, 23, 1.8), (7.2, 0, 0), (0, 3, 0), (0, 0, 2.4), .4, .2)
         # the gate
         poly("mud", [(-9, 10, 2.8), (14, 10, 2.8), (14, 40, 2.8), (-9, 40, 2.8)], tint=(.8, .75, .7))
         for y in (12, 32.5):
-            box("orange", (-12, y - .2, 2), (4.2, 0, 0), (0, 4.2, 0), (15.5, 0, 28), .9, .3)
+            box("orange", (-11, y, 2), (3.6, 0, 0), (0, 3.6, 0), (14, 0, 28), .8, .3)
         box("orange", (.5, 9, 28.5), (4.5, 0, 0), (0, 0, 4), (0, 30, 0), .8, .3)
     # the kiln
-    with at(W + 20, 4, scale=.92):
-        KH = 45
+    with at(W + 24, 1):
+        KH = 48
         hole = lambda w, z: z < 18 and 214 < w < 236
         if not frame:
-            for i, (p, o, d) in enumerate(ring(24, 24.6, 25)):
+            for i, (p, o, d) in enumerate(ring(24, 24.4, 25)):
                 box("teal" if i % 2 else "yellow", p - d * 2.9 - o * 1.4, o * 2.4, UP * 3.4, d * 5.8, .4, .1, vary=.15)
             for z in (24.4, 29.4):
                 tube("orange", [polar(w * 9, 24.9 - (z - 24) * .14, z) for w in range(41)], 1.2, 7, wobble=.02)
@@ -670,14 +676,10 @@ def egypt3(frame):
                 d = V((-o.y, o.x, 0))
                 box("dark", p - d * 1.8 + o * .4, o * 1.6, UP * 4.6, d * 3.6, .2, .1, vary=0)
     if not frame:
-        warm = [(1.2, 1.02, .82), (.95, .82, .7), (1.7, 1.35, .95), (1, .95, .95)]
-        heap("coal", 27, -20, 13, 9.5, 2.7, 115, 0, warm)
-        for _ in range(12):                   # lumps that rolled away, some on the edge of the pavement
-            w, q = r(170, 350), r(13, 19)
-            rock("coal", polar(w, q) + V((27, -20, .8)), (r(1, 1.9), r(1, 1.7), r(.8, 1.4)), .6, .5, tint=rnd.choice(warm))
-        basket("orange", "wood", 11, -14, 5, 7)
-        heap("coal", 11, -14, 3.4, 2, 1.8, 14, 6.5, warm)
-        logs("bark", "orange", (-17, 39, 0), (15, 0, 0), (0, 1, 0), UP, 4, 3, 2.7, [(1, 1, 1), (1.25, 1.1, 1), (.7, .64, .6)])
+        heap("coal", 28, -23, 13, 9, 2.5, 120)
+        basket("orange", "wood", 14, -16, 5, 7)
+        heap("coal", 14, -16, 3.4, 2, 1.8, 14, 6.5)
+        logs("wood", "orange", (-31, 41, 0), (21, 0, 0), (0, 1, 0), UP, 3, 2, 3.1, [(1, 1, 1), (1.3, 1.1, 1), (.7, .6, .6)])
 
 
 # ---- III, Asians -----------------------------------------------------------------------------------------------------
@@ -988,7 +990,7 @@ def amazon3(frame):
         leaves("leaf", [polar(r(120, 330), r(25, 28), r(0, 3)) + V((-23, 25, 0)) for _ in range(30)], 2.8, [(1, 1, 1), (.7, .9, .6)])
 
 
-TRIBES = dict(roman4=(roman4, (236, 200), (112, 162), LIGHT4), mayan4=(mayan4, (276, 246), (130, 192), LIGHT4), trojan4=(trojan4, (250, 224), (100, 162), LIGHT4),
+TRIBES = dict(roman4=(roman4, (236, 200), (112, 162), LIGHT4), mayan4=(mayan4, (290, 256), (134, 200), LIGHT4), trojan4=(trojan4, (250, 224), (100, 162), LIGHT4),
               egypt3=(egypt3, (200, 176), (70, 140), LIGHT3), asian3=(asian3, (200, 176), (84, 132), LIGHT3), amazon3=(amazon3, (170, 150), (74, 116), LIGHT3))
 
 if __name__ == "__main__":
