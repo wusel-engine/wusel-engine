@@ -6,6 +6,7 @@
 //! script `StartResources`. Whoever begins elsewhere gets what that script gives; what the map
 //! has for him stays away, as if he had never been there.
 
+use crate::build::builds_on;
 use crate::game::Game;
 use crate::grid::{DIRS, Pos};
 use crate::military::bt;
@@ -13,7 +14,6 @@ use crate::rules::Rules;
 use crate::script::{GameSetup, Slot};
 use crate::world::{World, flag, ground};
 use std::sync::Arc;
-use wusel_formats::gamedata::BuildingInfo;
 use wusel_formats::map::MapFile;
 
 /// The tribes whose first tower has to fit (all but the Dark Tribe, which needs less).
@@ -298,37 +298,49 @@ impl Game {
     /// step is too high, and give up where something fixed (a tree, water, a beach) is in the
     /// way of that.
     pub fn first_tower_fits(&self) -> Vec<bool> {
-        let w = &self.world;
-        let infos: Vec<BuildingInfo> = TRIBES.iter().filter_map(|&t| self.building_info(t, bt::SMALL_TOWER)).collect();
-        let mut fits = vec![false; w.cells()];
-        if infos.is_empty() {
-            return fits;
-        }
-        let shut = |c: Pos| w.flag(c, flag::PLACEMENT);
-        let free = good_runs(w, |i| {
-            let class = w.ground[i] >> 4;
-            w.flags[i] & flag::PLACEMENT == 0
-                && w.ground[i] != 0x15
-                && (class == 1 || (class == 3 && DIRS.iter().all(|&(dx, dy)| !shut(w.pos(i).offset(dx, dy)))))
-        });
-        let foot: Cells = infos.iter().flat_map(|i| i.footprint.cells(i.hotspot)).collect();
-        let foot = runs(&foot, w.w);
-        // (every tribe's tower has its own shape, and with it another height)
-        let mut digs: Vec<Cells> = infos.iter().map(|i| i.dig.cells(i.hotspot).collect()).collect();
-        digs.sort();
-        digs.dedup();
-        let sums = Leveller::sums(w);
-        let mut towers: Vec<Leveller> = digs.iter().map(|d| Leveller::new(w, &sums, d)).collect();
         // (the distance to the edge that all houses keep)
         const EDGE: i32 = 16;
-        for y in EDGE..w.h - EDGE {
-            for x in EDGE..w.w - EDGE {
-                let i = y * w.w + x;
-                fits[i as usize] = w.flags[i as usize] & flag::PLACEMENT == 0
-                    && foot.iter().all(|&(d, n)| free[(i + d) as usize] >= n)
-                    && towers.iter_mut().all(|t| t.can_level(i));
-            }
+        let (w, sums) = (&self.world, Leveller::sums(&self.world));
+        // by tribe: where one cell of the tower may be, which cells it has, and where it digs
+        let mut towers: Vec<(Vec<u8>, Vec<(i32, u8)>, Cells)> = Vec::new();
+        for tribe in TRIBES {
+            let Some(info) = self.building_info(tribe, bt::SMALL_TOWER) else { continue };
+            let shut = |c: Pos| w.flag(c, flag::PLACEMENT);
+            let free = good_runs(w, |i| {
+                let ground = w.ground[i];
+                w.flags[i] & flag::PLACEMENT == 0
+                    && ground != 0x15
+                    && builds_on(tribe, ground)
+                    && (ground >> 4 != 3 || DIRS.iter().all(|&(dx, dy)| !shut(w.pos(i).offset(dx, dy))))
+            });
+            let foot: Cells = info.footprint.cells(info.hotspot).collect();
+            towers.push((free, runs(&foot, w.w), info.dig.cells(info.hotspot).collect()));
         }
+        let mut fits = vec![false; w.cells()];
+        if towers.is_empty() {
+            return fits;
+        }
+        // (the largest is the first to fail)
+        towers.sort_by_key(|t| std::cmp::Reverse(t.2.len()));
+        // every place for itself, so all processors can look
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8));
+        let part = w.cells().div_ceil(threads).max(1);
+        std::thread::scope(|s| {
+            for (k, fits) in fits.chunks_mut(part).enumerate() {
+                let (towers, sums) = (&towers, &sums);
+                s.spawn(move || {
+                    let mut ground: Vec<Leveller> = towers.iter().map(|t| Leveller::new(w, sums, &t.2)).collect();
+                    for (i, fits) in (k * part..).zip(fits) {
+                        let (at, p) = (i as i32, w.pos(i));
+                        *fits = w.flags[i] & flag::PLACEMENT == 0
+                            && (EDGE..w.w - EDGE).contains(&p.x)
+                            && (EDGE..w.h - EDGE).contains(&p.y)
+                            && towers.iter().all(|(free, foot, _)| foot.iter().all(|&(d, n)| free[(at + d) as usize] >= n))
+                            && ground.iter_mut().all(|g| g.can_level(at));
+                    }
+                });
+            }
+        });
         fits
     }
 

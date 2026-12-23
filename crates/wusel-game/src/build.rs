@@ -29,6 +29,11 @@ fn is_mine(info: &BuildingInfo) -> bool {
 /// Map object type of a construction-site stake (`OBJECT_PEG01`).
 const STAKE: u16 = 123;
 
+/// Does the tribe put houses on that ground? (Grass and beach: everybody.)
+pub(crate) fn builds_on(tribe: u8, ground: u8) -> bool {
+    matches!((tribe, ground >> 4), (_, 1 | 3) | (1, 9) | (2, 4) | (4, 4 | 9))
+}
+
 fn cells(info: &BuildingInfo, m: &wusel_formats::gamedata::Mask, at: Pos) -> Vec<Pos> {
     m.cells(info.hotspot)
         .map(|(dx, dy)| at.offset(dx, dy))
@@ -124,15 +129,7 @@ impl Game {
                 {
                     return None;
                 }
-                let class = g >> 4;
-                let ok = match tribe {
-                    0 => matches!(class, 1 | 3),
-                    1 => matches!(class, 1 | 3 | 9),
-                    2 => matches!(class, 1 | 3 | 4),
-                    4 => matches!(class, 1 | 3 | 4 | 9),
-                    _ => matches!(class, 1 | 3),
-                };
-                if !ok {
+                if !builds_on(tribe, g) {
                     return None;
                 }
             }

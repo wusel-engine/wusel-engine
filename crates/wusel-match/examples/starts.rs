@@ -23,12 +23,15 @@ fn maps(folder: PathBuf, ending: &str) -> Vec<PathBuf> {
     maps
 }
 
-/// What this program has computed so far: other programs do not matter, where the system tells.
+/// What this program has computed so far, on all processors: other programs do not matter,
+/// where the system tells (in hundredths of a second).
 fn used() -> Duration {
     static BEGUN: LazyLock<Instant> = LazyLock::new(Instant::now);
-    let told = std::fs::read_to_string("/proc/thread-self/schedstat").ok();
-    let told = told.and_then(|s| s.split(' ').next()?.parse().ok());
-    told.map_or_else(|| BEGUN.elapsed(), Duration::from_nanos)
+    let told = std::fs::read_to_string("/proc/self/stat").ok().and_then(|s| {
+        let mut parts = s.rsplit(')').next()?.split_whitespace().skip(11);
+        Some(parts.next()?.parse::<u64>().ok()? + parts.next()?.parse::<u64>().ok()?)
+    });
+    told.map_or_else(|| BEGUN.elapsed(), |t| Duration::from_millis(t * 10))
 }
 
 fn main() {
@@ -51,7 +54,7 @@ fn main() {
         let (mut count, mut starts, mut good, mut all_ms, mut slowest) = (0, 0, 0, 0, (0, String::new()));
         for path in all.iter().filter(|p| p.to_string_lossy().contains(&name)) {
             let Ok(map) = MapData::open(id, path) else { continue };
-            let begun = used();
+            let (begun, clock) = (used(), Instant::now());
             let land = Setup::for_map(&map, "", "", Vec::new()).and_then(|s| s.empty_land(&map, &book));
             let made = (used() - begun).as_millis();
             let (land, spots) = match land.and_then(|l| Spots::of_land(&map, &l).map(|s| (l, s))) {
@@ -61,7 +64,7 @@ fn main() {
                     continue;
                 }
             };
-            let took = (used() - begun).as_millis();
+            let (took, wait) = ((used() - begun).as_millis(), clock.elapsed().as_millis());
             // houses of the map that nobody has any more must not leave anything in the way
             let marks = land.s4().map_or(0, |g| g.world.flags.iter().filter(|f| **f & 0x18 != 0).count());
             let own: Vec<_> = spots.own.iter().flatten().collect();
@@ -76,7 +79,7 @@ fn main() {
             good += own.len() - bad.len();
             slowest = slowest.max((took, file.clone()));
             if !name.is_empty() || took > 300 || marks > 0 || !bad.is_empty() || room < 10 {
-                println!("{file}: {}x{}, {made} of {took} ms for the land, {marks} marks, room {}.{} %, worth up to {:?}, starts {} without room {bad:?}", spots.width, spots.height, room / 10, room % 10, spots.worth.iter().max(), own.len());
+                println!("{file}: {}x{}, {made} of {took} ms for the land, there after {wait}, {marks} marks, room {}.{} %, worth up to {:?}, starts {} without room {bad:?}", spots.width, spots.height, room / 10, room % 10, spots.worth.iter().max(), own.len());
             }
             if !name.is_empty() {
                 let mut s = Setup::for_map(&map, "", "", Vec::new()).unwrap();
