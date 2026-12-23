@@ -10,7 +10,7 @@
 use super::Mind;
 use super::build::PLANTS;
 use wusel_ai::s2::View;
-use wusel_s2::data::{BUILDINGS, BuildingType, Good, Job};
+use wusel_s2::data::{BUILDINGS, BuildingType, Good, Job, Recruit};
 use wusel_s2::settings::MineBehavior;
 use wusel_s2::table::Table;
 
@@ -89,7 +89,11 @@ pub fn wanted(mind: &Mind, v: View, w: &mut Wanted) {
         return;
     }
     // It has grown. The number of people and tools for a trade is mostly the limit.
-    let people = |job, tool| v.people(job) + v.goods(tool);
+    let people = |job, tool| {
+        // (some trades of the first game need no tool)
+        let free = own.is_first() && wusel_s2::first::recruit(job) == Recruit::Helper;
+        v.people(job) + if free { 10 } else { v.goods(tool) }
+    };
 
     // 1 military building: 1 forester, 2: 2, 4: 3, 8: 4, 16: 5 …
     let mut foresters = if military > 0 { (1.45 * f64::from(military).ln() + 1.0) as u32 } else { w[B::Forester] };
@@ -119,7 +123,7 @@ pub fn wanted(mind: &Mind, v: View, w: &mut Wanted) {
     w[B::Mint] = all(B::GoldMine);
     let smelters = all(B::IronSmelter);
     w[B::Armory] = if smelters > 1 { smelters.saturating_sub(all(B::Metalworks)) } else { smelters };
-    if v.state().settings.options.half_cost_weapons {
+    if v.state().settings.options.half_cost_weapons || own.is_first() {
         w[B::Armory] *= 2;
     }
     let endless = has_endless_mines(v);

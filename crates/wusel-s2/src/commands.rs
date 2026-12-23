@@ -96,6 +96,10 @@ pub enum Command {
     /// In the order of [`MILITARY_SCALE`].
     Military { values: [u8; MILITARY_SCALE.len()] },
     Attack { at: Pt, soldiers: u32, strong: bool },
+    /// Weapons and helpers of the stores become knights at once (only [`first`](crate::first)).
+    CallKnights { count: u32 },
+    /// Where the castle stands (only [`first`](crate::first)).
+    PlaceCastle { at: Pt },
     /// The same with ships (option `sea_attack`).
     SeaAttack { at: Pt, soldiers: u32, strong: bool },
     CoinsAllowed { at: Pt, on: bool },
@@ -161,6 +165,8 @@ impl State {
             C::DestroyRoad { flag, dir } => self.destroy_road(player, *flag, *dir),
             C::UpgradeRoad { flag, dir } => self.order_donkey_road(player, *flag, *dir),
             C::Build { building, at } => self.build(player, *building, *at),
+            C::CallKnights { count } => self.call_knights(player, *count),
+            C::PlaceCastle { at } => self.place_castle(player, *at),
             C::DestroyBuilding { at } => self.destroy_building(player, *at),
             C::CallSpecialist { flag, job } => {
                 if !matches!(job, Job::Geologist | Job::Scout) {
@@ -289,6 +295,7 @@ impl State {
             | C::UpgradeRoad { flag: at, .. }
             | C::Build { at, .. }
             | C::DestroyBuilding { at }
+            | C::PlaceCastle { at }
             | C::CallSpecialist { flag: at, .. }
             | C::Production { at, .. }
             | C::Inventory { at, .. }
@@ -315,6 +322,7 @@ impl State {
             | C::CancelPact { .. }
             | C::Surrender
             | C::DestroyAll
+            | C::CallKnights { .. }
             | C::Military { .. }
             | C::Ship { .. } => return true,
         };

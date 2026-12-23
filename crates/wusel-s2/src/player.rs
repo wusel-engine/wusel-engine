@@ -12,6 +12,7 @@ use crate::data::{
     BUILDINGS, BuildingType, DISTRIBUTION, GOODS, Good, JOBS, Job, MILITARY_DEFAULT, MILITARY_SCALE, Nation, RANKS,
     TOOLS, TOOLS_DEFAULT, TRANSPORT_GROUP,
 };
+use crate::first::{self, First};
 use crate::geometry::Pt;
 use crate::notes::Note;
 use crate::pacts::Pacts;
@@ -69,6 +70,8 @@ pub struct Player {
     pub control: Control,
     pub nation: Nation,
     pub team: Option<u8>,
+    /// He runs his town like in the first game.
+    pub first: Option<First>,
     pub defeated: bool,
     pub hq: Option<Pt>,
     /// Boards and stones are kept for woodcutters and sawmills.
@@ -128,13 +131,16 @@ impl Player {
         ] {
             distribution[good].clients = clients.to_vec();
         }
-        for (good, building, percent) in DISTRIBUTION {
+        let is_first = setup.first.is_some();
+        let shares = if is_first { &first::DISTRIBUTION[..] } else { &DISTRIBUTION };
+        for &(good, building, percent) in shares {
             distribution[good].percent[building] = percent;
         }
         let mut player = Self {
             control: setup.control,
             nation: setup.nation,
             team: setup.team,
+            first: setup.first.map(First::new),
             defeated: false,
             hq: None,
             emergency: false,
@@ -158,9 +164,9 @@ impl Player {
                 .filter(|&b| b != BuildingType::Headquarters && b != BuildingType::Unused)
                 .collect(),
             transport: Table(TRANSPORT_GROUP),
-            military_settings: MILITARY_DEFAULT,
+            military_settings: if is_first { first::MILITARY_DEFAULT } else { MILITARY_DEFAULT },
             defenders: Vec::new(),
-            tools: TOOLS_DEFAULT,
+            tools: if is_first { first::TOOLS_DEFAULT } else { TOOLS_DEFAULT },
             tools_ordered: [0; TOOLS],
             forbidden: Vec::new(),
             pacts: Vec::new(),

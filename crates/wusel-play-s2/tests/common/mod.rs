@@ -21,7 +21,7 @@ use wusel_s2::settings::{PlayerSetup, Settings, StartWares};
 use wusel_ui_s2::item::Act;
 
 pub const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-pub const SIZE: Size = Size { w: 64, h: 64 };
+pub const SIZE: Size = Size::new(64, 64);
 pub const HOMES: [Pt; 3] = [Pt { x: 12, y: 14 }, Pt { x: 40, y: 18 }, Pt { x: 28, y: 48 }];
 
 /// The folders with the game's files, all of them.

@@ -15,7 +15,7 @@ use wusel_s2::settings::{Exploration, PlayerSetup, Settings};
 const HQS: [Pt; 2] = [Pt { x: 16, y: 16 }, Pt { x: 48, y: 16 }];
 
 fn world(change: impl Fn(&mut S2Ground)) -> State {
-    let mut ground = S2Ground::flat(Size { w: 64, h: 32 }, Surface::MEADOW);
+    let mut ground = S2Ground::flat(Size::new(64, 32), Surface::MEADOW);
     change(&mut ground);
     let players = [PlayerSetup::human(Nation::Romans), PlayerSetup::human(Nation::Vikings)];
     let settings = Settings { exploration: Exploration::FogOfWar, ..Settings::default() };
@@ -64,7 +64,7 @@ fn signs_are_remembered() {
     assert_eq!(worth(View::new(&state, 0, false, &known), Worth::Gold, ore), 2);
     let (ores, dry) = known.to_numbers();
     assert_eq!(Known::from_numbers(state.world.size(), &ores, &dry).to_numbers(), known.to_numbers());
-    assert_eq!(Known::from_numbers(Size { w: 8, h: 8 }, &ores, &dry), Known::default());
+    assert_eq!(Known::from_numbers(Size::new(8, 8), &ores, &dry), Known::default());
     known.mined_out(state.world.size(), Pt::new(20, 13), ResourceKind::Gold);
     assert_eq!(worth(View::new(&state, 0, false, &known), Worth::Gold, ore), 0);
 }

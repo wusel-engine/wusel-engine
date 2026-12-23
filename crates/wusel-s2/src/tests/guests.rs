@@ -15,7 +15,7 @@ const GUEST: u8 = 1;
 fn with_guest() -> (War, Pt) {
     let players = [Control::Human, Control::Guest]
         .map(|control| PlayerSetup { control, ..PlayerSetup::human(Nation::Romans) });
-    let mut land = S2Ground::flat(Size { w: 48, h: 32 }, Surface::MEADOW);
+    let mut land = S2Ground::flat(Size::new(48, 32), Surface::MEADOW);
     land.share();
     let mut state = State::new(Land::S2(land), &players, Settings::default()).unwrap();
     let hq = Pt::new(12, 16);

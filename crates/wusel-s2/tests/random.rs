@@ -26,7 +26,7 @@ use wusel_s2::settings::{
 };
 use wusel_s2::ships::ShipState;
 
-const SIZE: Size = Size { w: 64, h: 64 };
+const SIZE: Size = Size::new(64, 64);
 const PLAYERS: [Pt; 3] = [Pt { x: 12, y: 14 }, Pt { x: 32, y: 22 }, Pt { x: 50, y: 50 }];
 
 /// Two straits that cross each other: one sea, and everybody has a coast near by.

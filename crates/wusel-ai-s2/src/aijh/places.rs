@@ -157,7 +157,7 @@ impl Mind {
     pub fn best_place(&mut self, v: View, typ: BuildingType, by: Worth, around: Pt, minimum: i32) -> Option<Pt> {
         self.rate(v, by, around, SEARCH);
         self.budget.spend(400);
-        let needs = typ.info().needs;
+        let needs = v.needs(typ);
         let fits = |p| {
             self.is_free(v, p, needs)
                 && !(by == Worth::Fish && v.own_near(BuildingType::Fishery, p, 5))
@@ -169,7 +169,8 @@ impl Mind {
     /// The nearest place that is large enough.
     pub fn any_place(&mut self, v: View, typ: BuildingType, around: Pt) -> Option<Pt> {
         self.budget.spend(400);
-        first_near(v.size(), around, SEARCH, |p| p != around && self.is_free(v, p, typ.info().needs))
+        let needs = v.needs(typ);
+        first_near(v.size(), around, SEARCH, |p| p != around && self.is_free(v, p, needs))
     }
 
     /// Avoids a place for ever if it does not pass.

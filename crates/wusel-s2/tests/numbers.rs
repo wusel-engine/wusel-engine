@@ -154,7 +154,7 @@ fn a_saved_match_keeps_its_changes() {
     use wusel_s2::geometry::{Pt, Size};
     use wusel_s2::ground::{Land, S2Ground, Surface};
     use wusel_s2::settings::{PlayerSetup, Settings};
-    let land = Land::S2(S2Ground::flat(Size { w: 32, h: 32 }, Surface::MEADOW));
+    let land = Land::S2(S2Ground::flat(Size::new(32, 32), Surface::MEADOW));
     let mut state = State::new(land, &[PlayerSetup::human(Nation::Romans)], Settings::default()).unwrap();
     let changes = numbers(&[("fortress.garrison", 12), ("boards.start.normal", 77), ("private.health", 9)]);
     state.set_numbers(&changes);

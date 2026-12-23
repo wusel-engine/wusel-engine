@@ -129,10 +129,10 @@ impl State {
                 let steps = builder.steps;
                 if steps > 0 {
                     builder.state = BuilderState::Hammering;
-                    let timer = self.events.add(id, self.numbers.builder_time, EVENT);
+                    let timer = self.events.add(id, self.book(self.fig(id).player).builder_time, EVENT);
                     self.walk_mut(id).timer = Some(timer);
                     self.note(Note::Sound { at: self.pos(id), sound: Sound::Hammer });
-                } else if self.site(site).is_complete(&self.numbers) {
+                } else if self.site(site).is_complete(self.book(self.node(site).player)) {
                     let builder = self.builder_mut(id);
                     builder.state = BuilderState::OnTheWay;
                     builder.site = None;
@@ -155,7 +155,8 @@ impl State {
     }
 
     fn builder_takes_ware(&mut self, id: ObjId, site: ObjId) -> bool {
-        let numbers = &self.numbers;
+        let first = self.is_first(self.node(site).player);
+        let numbers = if first { &self.first_numbers } else { &self.numbers };
         let taken = match self.objects.get_mut(site).map(|o| &mut o.kind) {
             Some(Kind::Site(site)) => site.use_ware(numbers),
             _ => false,

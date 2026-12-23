@@ -35,7 +35,7 @@ impl State {
     /// `seats`: one for each place of the map, `None` stays free.
     pub fn new(data: Arc<Data>, map: &Map, seats: &[Option<Seat>], seed: u64) -> Result<State, String> {
         let ids = map.ids(&data).map_err(|e| e.to_string())?;
-        let size = Size { w: map.info.width, h: map.info.height };
+        let size = Size::new(map.info.width, map.info.height);
         let point = |(x, y): (u16, u16)| Pt::new(x, y);
         let mut nodes = Vec::with_capacity(size.count());
         for i in 0..size.count() {

@@ -41,7 +41,7 @@ fn water(w: u16, h: u16, players: usize) -> State {
     let players = vec![PlayerSetup::human(Nation::Romans); players];
     let options = Options { ship_speed: 4, ..Options::default() };
     let settings = Settings { exploration: Exploration::Classic, options, ..Settings::default() };
-    State::new(Land::S2(S2Ground::flat(Size { w, h }, Surface::WATER)), &players, settings).unwrap()
+    State::new(Land::S2(S2Ground::flat(Size::new(w, h), Surface::WATER)), &players, settings).unwrap()
 }
 
 fn make_land(state: &mut State, p: Pt) {
@@ -239,7 +239,7 @@ fn raze(state: &mut State, number: usize) {
 #[test]
 fn directions_of_voyages() {
     use ShipDir as D;
-    let size = Size { w: 202, h: 350 };
+    let size = Size::new(202, 350);
     let (w, h) = (size.w, size.h);
     let middle = (w / 2, h / 2);
     for (x, y) in [middle, (0, h / 2), (w - 1, h / 2), (w / 2, 0), (w / 2, h - 1), (0, 0), (w - 1, h - 1)] {

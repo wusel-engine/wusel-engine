@@ -14,7 +14,7 @@ use wusel_s2::ObjId;
 use wusel_s2::buildings::military::Border;
 use wusel_s2::buildings::warehouse::{Item, Orders};
 use wusel_s2::commands::Command;
-use wusel_s2::data::{BuildingType, Good, Job, Recruit, SOLDIERS, TOOLS, Tool};
+use wusel_s2::data::{BuildingType, Good, Job, SOLDIERS, TOOLS, Tool};
 use wusel_s2::geometry::Pt;
 use wusel_s2::settings::SeaAttack;
 
@@ -169,7 +169,12 @@ impl Mind {
         let good = tool.good();
         let has = v.goods(good);
         let mut left = has;
-        for job in Job::ALL.into_iter().filter(|job| job.info().recruit == Recruit::With(good)) {
+        let first = v.own().is_first();
+        let takes = |job: &Job| {
+            let recruit = if first { wusel_s2::first::recruit(*job) } else { job.info().recruit };
+            recruit.tools().any(|tool| tool == good)
+        };
+        for job in Job::ALL.into_iter().filter(takes) {
             let places = BuildingType::ALL.into_iter().filter(|b| b.info().job == Some(job));
             let places: u32 = places.map(|b| self.counts.all(b)).sum();
             let missing = places.saturating_sub(v.people(job));
@@ -232,8 +237,16 @@ impl Mind {
         let promotes = self.find_upgrade(v).is_some() && gold;
         let sea = v.state().settings.options.sea_attack != SeaAttack::Off;
         let enough = self.steer.soldiers.is_some_and(|enough| v.soldiers() >= enough);
+        // In the first game settlers are few and a knight never works again.
+        let recruits = match (own.is_first(), v.in_people(Job::Helper)) {
+            (false, _) => 10,
+            (true, 0) if v.now() < 20_000 => 0,
+            (true, 0) => 1,
+            (true, 1..=9) => 3,
+            (true, _) => 6,
+        };
         let values = [
-            if enough { 0 } else { 10 },
+            if enough { 0 } else { recruits },
             // Without a front the weak ones go out first, that is better for promotions.
             if has_front { 5 } else { 0 },
             4,

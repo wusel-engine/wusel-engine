@@ -264,12 +264,18 @@ impl World {
     }
 
     /// Military buildings, headquarters and harbours in the squares around a node, the
-    /// youngest first.
+    /// youngest first; in a leaning world all of them.
     pub fn military_near(&self, p: Pt, radius: u16) -> Vec<ObjId> {
+        if self.size.shift != 0 {
+            // (squares would not meet squares at its edge; these worlds have few houses)
+            let mut all: Vec<ObjId> = self.squares.iter().flatten().copied().collect();
+            all.sort_unstable_by(|a, b| b.cmp(a));
+            return all;
+        }
         let (w, h) = (self.size.w.div_ceil(SQUARE), self.size.h.div_ceil(SQUARE));
         let (rx, ry) = (i32::from(w.div_ceil(2).min(radius)), i32::from(h.div_ceil(2).min(radius)));
         let (cx, cy) = (i32::from(p.x / SQUARE), i32::from(p.y / SQUARE));
-        let grid = Size { w, h };
+        let grid = Size::new(w, h);
         let mut found: Vec<ObjId> = Vec::new();
         for y in cy - ry..=cy + ry {
             for x in cx - rx..=cx + rx {

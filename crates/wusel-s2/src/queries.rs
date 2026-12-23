@@ -232,7 +232,7 @@ impl State {
     pub fn goods_wanted_by(&self, id: ObjId, good: Good) -> Wanted {
         match &self.get(id).kind {
             Kind::Site(site) => {
-                let house = self.numbers.house(site.typ);
+                let house = self.book(self.node(id).player).house(site.typ);
                 let (needed, known, coming) = match good {
                     Good::Boards => (house.boards, site.known_boards(), site.ordered_boards.len()),
                     Good::Stones => (house.stones, site.known_stones(), site.ordered_stones.len()),

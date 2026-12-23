@@ -112,7 +112,7 @@ mod tests {
     use super::*;
     use wusel_s2::geometry::{Pt, Size};
 
-    const SIZE: Size = Size { w: 32, h: 32 };
+    const SIZE: Size = Size::new(32, 32);
 
     /// Trees in a corner, less of them later.
     fn worth(p: Pt, later: bool) -> i16 {

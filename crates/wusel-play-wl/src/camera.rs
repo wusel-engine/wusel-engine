@@ -78,7 +78,7 @@ mod tests {
     use wusel_s2::geometry::Size;
 
     fn land() -> Land {
-        let size = Size { w: 32, h: 32 };
+        let size = Size::new(32, 32);
         Land { size, nodes: vec![Default::default(); size.count()] }
     }
 

@@ -16,7 +16,7 @@ use wusel_s2::geometry::{Pt, Size};
 use wusel_s2::ground::{Ground, Land, Resource, ResourceKind, S2Ground, Surface};
 use wusel_s2::settings::{Exploration, PlayerSetup, Settings};
 
-const SIZE: Size = Size { w: 112, h: 64 };
+const SIZE: Size = Size::new(112, 64);
 const HQS: [Pt; 2] = [Pt { x: 28, y: 32 }, Pt { x: 84, y: 32 }];
 const MINUTE: u32 = 1200;
 

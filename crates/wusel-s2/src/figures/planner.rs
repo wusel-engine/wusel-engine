@@ -52,6 +52,13 @@ impl State {
     }
 
     pub(super) fn planner_goal_reached(&mut self, id: ObjId) {
+        if let Some(site) = self.planner_mut(id).site {
+            let at = self.pos(site);
+            let height = self.levelled_height(at);
+            if height != self.world.height(at) {
+                self.change_height(at, height);
+            }
+        }
         let clockwise = self.rng.rand(2) == 0;
         let planner = self.planner_mut(id);
         planner.state = PlannerState::Walking;
@@ -67,7 +74,7 @@ impl State {
             self.planner_mut(id).stops();
             self.leaves_site(id, site);
         } else {
-            let timer = self.events.add(id, self.numbers.planner_time, 1);
+            let timer = self.events.add(id, self.book(self.fig(id).player).planner_time, 1);
             self.walk_mut(id).timer = Some(timer);
             self.planner_mut(id).state = PlannerState::Digging;
             self.note(Note::Sound { at: self.pos(id), sound: Sound::Shovel });

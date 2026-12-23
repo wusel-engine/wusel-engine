@@ -47,7 +47,7 @@ mod tests {
 
     #[test]
     fn nearest_of_the_best() {
-        let size = Size { w: 32, h: 32 };
+        let size = Size::new(32, 32);
         let center = Pt::new(10, 10);
         let rating = |p: Pt| if p.x > 11 { 7 } else { 3 };
         let (p, value) = best_near(size, center, 5, 1, rating, |_| true).unwrap();

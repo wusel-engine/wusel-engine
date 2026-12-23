@@ -16,6 +16,7 @@
 use crate::State;
 use crate::arena::ObjId;
 use crate::data::{BuildingType, Quality};
+use crate::first::{CERTAIN, influence};
 use crate::geometry::{Dir, Pt, Size};
 use crate::ground::{Foreign, Ground};
 use crate::notes::{Message, Note};
@@ -45,7 +46,7 @@ impl Region {
     fn new(map: Size, center: Pt, radius: u32) -> Self {
         let rx = (radius as i32).min(i32::from(map.w / 2));
         let ry = (radius as i32).min(i32::from(map.h / 2));
-        let size = Size { w: (2 * rx as u16 + 1).min(map.w), h: (2 * ry as u16 + 1).min(map.h) };
+        let size = Size::new((2 * rx as u16 + 1).min(map.w), (2 * ry as u16 + 1).min(map.h));
         Self {
             map,
             x: i32::from(center.x) - rx,
@@ -57,8 +58,12 @@ impl Region {
     }
 
     fn index(&self, p: Pt) -> Option<usize> {
-        let x = (i32::from(p.x) - self.x).rem_euclid(i32::from(self.map.w)) as u16;
-        let y = (i32::from(p.y) - self.y).rem_euclid(i32::from(self.map.h)) as u16;
+        let (px, py) = (i32::from(p.x), i32::from(p.y));
+        let y = (py - self.y).rem_euclid(i32::from(self.map.h)) as u16;
+        // The world of the node that lies in the region: a leaning one is moved to the side.
+        let round = (self.y + i32::from(y) - py) / i32::from(self.map.h);
+        let x = px - round * i32::from(self.map.shift) - self.x;
+        let x = x.rem_euclid(i32::from(self.map.w)) as u16;
         (x < self.size.w && y < self.size.h).then(|| self.size.index(Pt::new(x, y)))
     }
 
@@ -86,7 +91,7 @@ impl State {
             return 0;
         }
         match &self.get(id).kind {
-            Kind::Building(building) if !building.never_occupied() => self.numbers.house(building.typ).territory,
+            Kind::Building(building) if !building.never_occupied() => self.house(id).territory,
             Kind::Site(site) if site.typ == BuildingType::HarborBuilding => self.numbers.house(site.typ).territory,
             _ => 0,
         }
@@ -119,7 +124,12 @@ impl State {
     /// Shares out the land of a region among the `holders`.
     fn claim_land(&self, region: &mut Region, holders: Vec<ObjId>, gone: Option<ObjId>) {
         let map = self.world.size();
-        for id in holders.into_iter().chain(self.harbor_sites_from_sea.iter().copied()) {
+        let holders = holders.into_iter().chain(self.harbor_sites_from_sea.iter().copied());
+        if self.settings.options.influence {
+            self.claim_by_influence(region, holders, gone);
+            return;
+        }
+        for id in holders {
             let radius = self.land_radius(id);
             if gone == Some(id) || radius == 0 {
                 continue;
@@ -135,6 +145,40 @@ impl State {
             if foreign.held {
                 region.owner[i] = foreign.owner;
             }
+        }
+    }
+
+    /// The rule of the first game: every house gives its owner points for the land around it,
+    /// and the party with most points has a node, the lower number when it is a draw.
+    fn claim_by_influence(&self, region: &mut Region, holders: impl Iterator<Item = ObjId>, gone: Option<ObjId>) {
+        let map = self.world.size();
+        let count = self.players.len();
+        let mut points = vec![0u8; count * region.owner.len()];
+        for id in holders {
+            let reach = self.land_radius(id);
+            let Kind::Building(building) = &self.get(id).kind else { continue };
+            if gone == Some(id) || reach == 0 {
+                continue;
+            }
+            let (pos, player, typ) = (self.pos(id), usize::from(self.node(id).player), building.typ);
+            for (p, distance) in std::iter::once((pos, 0)).chain(map.rings(pos, reach)) {
+                let Some(i) = region.index(p) else { continue };
+                // (with a changed reach the same points lie closer or farther)
+                let more = influence(typ, if reach == 8 { distance } else { (distance * 8).div_ceil(reach) });
+                let sum = &mut points[i * count + player];
+                if more == CERTAIN || *sum == CERTAIN {
+                    *sum = CERTAIN;
+                } else {
+                    *sum = (*sum + more).min(CERTAIN - 1);
+                }
+            }
+        }
+        for (i, points) in points.chunks_exact(count).enumerate() {
+            let most = points.iter().copied().max().unwrap_or(0);
+            region.owner[i] = match points.iter().position(|&n| n == most && n > 0) {
+                Some(player) => player as u8 + 1,
+                None => 0,
+            };
         }
     }
 
@@ -296,7 +340,7 @@ impl State {
         }
         let map = self.world.size();
         let span = |low: u16, high: u16, whole: u16| (high - low + 1 + 2 * MARGIN as u16).min(whole);
-        let size = Size { w: span(low.x, high.x, map.w), h: span(low.y, high.y, map.h) };
+        let size = Size::new(span(low.x, high.x, map.w), span(low.y, high.y, map.h));
         let mut region = Region {
             map,
             x: i32::from(low.x) - MARGIN,

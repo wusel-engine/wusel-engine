@@ -14,7 +14,8 @@ pub use wusel_stats::{Changes, Report, Stat, Subject, Unit};
 /// [`Stat::tribe`] is the number of a [`crate::setup::Tribe`].
 pub fn stats(game: GameId, book: &Rulebook) -> Vec<Stat> {
     match game {
-        GameId::S1 | GameId::Wl => Vec::new(),
+        GameId::S1 => wusel_s2::numbers::first_stats(),
+        GameId::Wl => Vec::new(),
         GameId::S2 => wusel_s2::numbers::stats(),
         GameId::S3 => wusel_s3::numbers::stats(),
         GameId::S4 => book.s4.as_ref().map_or(Vec::new(), |rules| wusel_game::numbers::stats(rules)),
@@ -30,7 +31,8 @@ mod tests {
     fn every_game_that_can_be_played_has_some() {
         let book = Rulebook::default();
         let count = |game| stats(game, &book).len();
-        assert_eq!((count(GameId::S1), count(GameId::S4)), (0, 0));
+        assert_eq!(count(GameId::S4), 0);
+        assert!(count(GameId::S1) > 250);
         assert!(count(GameId::S2) > 400 && count(GameId::S3) > 400);
     }
 

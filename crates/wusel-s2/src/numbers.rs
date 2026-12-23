@@ -69,6 +69,8 @@ pub struct Start {
 /// All numbers of a match. Times are game frames, distances nodes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Numbers {
+    /// Those of the [first game](crate::first), with its own usual values.
+    first: bool,
     changes: Changes,
     houses: [House; BUILDINGS],
     ranks: [Rank; RANKS],
@@ -140,26 +142,55 @@ impl Default for Numbers {
 /// Only the changes are kept; a later version knows the rest itself.
 impl Serialize for Numbers {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        self.changes.serialize(s)
+        (self.first, &self.changes).serialize(s)
     }
 }
 
 impl<'de> Deserialize<'de> for Numbers {
     fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        Changes::deserialize(d).map(Self::new)
+        let (first, changes) = Deserialize::deserialize(d)?;
+        Ok(if first { Self::first(changes) } else { Self::new(changes) })
     }
 }
 
 impl Numbers {
     /// The usual numbers with these changes.
     pub fn new(changes: Changes) -> Self {
-        let mut numbers = Self::usual();
+        Self::usual().changed(changes)
+    }
+
+    /// The usual numbers of the first game with these changes.
+    pub fn first(changes: Changes) -> Self {
+        Self::usual_first().changed(changes)
+    }
+
+    fn changed(mut self, changes: Changes) -> Self {
         if !changes.is_empty() {
-            walk(&mut numbers, &mut |stat| changes.value(stat));
-            numbers.settle();
-            numbers.changes = changes;
+            walk(&mut self, &mut |stat| changes.value(stat));
+            self.settle();
+            self.changes = changes;
         }
+        self
+    }
+
+    fn usual_first() -> Self {
+        let mut numbers = Self { first: true, ..Self::usual() };
+        crate::first::numbers(&mut numbers);
         numbers
+    }
+
+    pub(crate) fn house_mut(&mut self, typ: BuildingType) -> &mut House {
+        &mut self.houses[typ as usize]
+    }
+
+    /// Frames of a step, the same for everybody.
+    pub(crate) fn set_steps(&mut self, frames: u32) {
+        self.steps = [frames; JOBS];
+    }
+
+    /// Every rank endures the same.
+    pub(crate) fn set_ranks(&mut self, health: u8) {
+        self.ranks = [Rank { health, strength: 100, damage: 1 }; RANKS];
     }
 
     /// What was changed, unknown names included.
@@ -242,6 +273,7 @@ impl Numbers {
         });
 
         Self {
+            first: false,
             changes: Changes::default(),
             houses,
             ranks: HIT_POINTS.map(|health| Rank { health, strength: 100, damage: 1 }),
@@ -299,9 +331,23 @@ impl Numbers {
 
 /// The list of all numbers with their usual values.
 pub fn stats() -> Vec<Stat> {
+    list(Numbers::usual(), |_| true)
+}
+
+/// The same for the [first game](crate::first): what it has.
+pub fn first_stats() -> Vec<Stat> {
+    let known = |typ: BuildingType| crate::first::BUILDINGS.contains(&typ);
+    let unknown: Vec<String> =
+        BuildingType::ALL.into_iter().filter(|&t| !known(t)).map(|t| format!("{t:?}")).chain([SHIP.into()]).collect();
+    list(Numbers::usual_first(), |stat| !unknown.contains(&stat.of))
+}
+
+fn list(mut numbers: Numbers, wanted: impl Fn(&Stat) -> bool) -> Vec<Stat> {
     let mut list = Vec::new();
-    walk(&mut Numbers::usual(), &mut |stat| {
-        list.push(stat.clone());
+    walk(&mut numbers, &mut |stat| {
+        if wanted(stat) {
+            list.push(stat.clone());
+        }
         stat.original
     });
     list

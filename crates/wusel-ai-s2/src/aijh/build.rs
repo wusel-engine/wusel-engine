@@ -61,6 +61,14 @@ fn nodes(v: View, road: &Plan) -> Vec<Pt> {
         .collect()
 }
 
+/// So many sites have a chance to be finished: with few settlers a town grows step by step.
+fn sites_for(v: View) -> u32 {
+    match v.own().is_first() {
+        true => 3 + v.in_people(Job::Helper) / 3 + v.own().military.len() as u32,
+        false => u32::MAX,
+    }
+}
+
 impl Mind {
     /// Wants a building near a place. The same wish counts once, except for military
     /// buildings.
@@ -141,7 +149,7 @@ impl Mind {
 
     /// Looks for a place and orders the site.
     fn put_up(&mut self, v: View, job: &mut Build) -> Result {
-        if v.own().sites.len() as u32 >= self.pace.sites {
+        if v.own().sites.len() as u32 >= self.pace.sites.min(sites_for(v)) {
             return Result::Wait;
         }
         if !self.is_wanted(v, job.typ) {
@@ -150,7 +158,7 @@ impl Mind {
         let found = (self.style.place)(self, v, job.typ, job.around);
         self.no_place[job.typ] = if found.is_some() { 0 } else { self.no_place[job.typ] + 1 };
         if job.typ.is_military() {
-            let size = |typ: BuildingType| typ.info().needs;
+            let size = |typ: BuildingType| v.needs(typ);
             if let Some(p) = found {
                 // A larger one if that is possible and the place looks like a passage.
                 let quality = v.quality(p);

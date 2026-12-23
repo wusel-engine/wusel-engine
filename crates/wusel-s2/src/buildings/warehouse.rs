@@ -16,6 +16,7 @@ use crate::data::{BuildingType, GOODS, Good, JOBS, Job, MILITARY_SCALE, RANKS, R
 use crate::event::Timer;
 use crate::figures::Role;
 use crate::figures::carrier::CarrierKind;
+use crate::first;
 use crate::geometry::Pt;
 use crate::object::Kind;
 use crate::player::Stock;
@@ -82,11 +83,17 @@ pub struct Warehouse {
     pub reserve: [u32; RANKS],
     pub reserve_armored: [u32; RANKS],
     pub reserve_wanted: [u32; RANKS],
+    /// Its owner runs his town like in the first game.
+    pub(crate) first: bool,
     /// Only used by harbours.
     pub harbor: super::harbor::Harbor,
 }
 
 impl Warehouse {
+    pub(super) fn new(first: bool) -> Self {
+        Self { first, ..Self::default() }
+    }
+
     pub fn goods(&self, good: Good) -> u32 {
         self.real.goods[good.counted()]
     }
@@ -121,13 +128,14 @@ impl Warehouse {
         self.people(job) > 0 || self.can_recruit(job)
     }
 
+    /// How somebody learns this job here.
+    fn recruit(&self, job: Job) -> Recruit {
+        if self.first { first::recruit(job) } else { job.info().recruit }
+    }
+
     fn can_recruit(&self, job: Job) -> bool {
-        self.people(Job::Helper) > 0
-            && match job.info().recruit {
-                Recruit::Never => false,
-                Recruit::Helper => true,
-                Recruit::With(tool) => self.goods(tool) > 0,
-            }
+        let recruit = self.recruit(job);
+        self.people(Job::Helper) > 0 && recruit != Recruit::Never && recruit.tools().all(|tool| self.goods(tool) > 0)
     }
 
     pub(crate) fn change_goods(&mut self, good: Good, change: i32) {
@@ -210,6 +218,9 @@ impl State {
     }
 
     fn next_helper(&mut self, id: ObjId) {
+        if self.warehouse(id).first {
+            return; // See `State::new_settler`.
+        }
         let least = self.numbers.helpers_pause;
         let wait = least + self.rng.rand((least * 2).div_ceil(15));
         self.warehouse_mut(id).helpers = Some(self.events.add(id, wait, HELPERS));
@@ -306,7 +317,7 @@ impl State {
             return false;
         }
         let player = self.node(id).player;
-        if let Recruit::With(tool) = job.info().recruit {
+        for tool in self.warehouse(id).recruit(job).tools() {
             self.warehouse_mut(id).change_goods(tool, -1);
             self.player_mut(player).change_goods(tool, -1);
         }
@@ -442,7 +453,7 @@ impl State {
         let player = self.node(id).player;
         if good.is_tool() {
             for job in Job::ALL {
-                if job.info().recruit == Recruit::With(good) {
+                if self.warehouse(id).recruit(job).tools().any(|tool| tool == good) {
                     self.find_people_for_jobs(player, Some(job));
                 }
             }
@@ -726,7 +737,7 @@ impl State {
         }
     }
 
-    fn send_if_ordered(&mut self, id: ObjId, item: Item) {
+    pub(crate) fn send_if_ordered(&mut self, id: ObjId, item: Item) {
         let warehouse = self.warehouse(id);
         if warehouse.sending.is_none() && warehouse.orders(item).send {
             self.start_sending(id);
@@ -736,6 +747,9 @@ impl State {
     // Soldiers
 
     fn can_recruit_soldiers(&self, id: ObjId) -> bool {
+        if self.warehouse(id).first {
+            return false;
+        }
         let setting = i32::from(self.player(self.node(id).player).military_settings[0]);
         let helpers = (100 - 10 * setting).max(1) as u32;
         let warehouse = self.warehouse(id);
@@ -759,13 +773,7 @@ impl State {
     }
 
     fn recruit_event(&mut self, id: ObjId) {
-        let warehouse = self.warehouse(id);
-        let recruit = self.numbers.recruit;
-        let possible = EQUIPMENT
-            .into_iter()
-            .zip(recruit)
-            .filter_map(|(g, needed)| warehouse.goods(g).checked_div(needed))
-            .fold(warehouse.people(Job::Helper), u32::min);
+        let possible = self.armed_helpers(id);
         let player = self.node(id).player;
         let (setting, scale) = (u32::from(self.player(player).military_settings[0]), u32::from(MILITARY_SCALE[0]));
         let mut recruits = possible * setting / scale;
@@ -777,6 +785,23 @@ impl State {
         } else if recruits == 0 {
             return;
         }
+        self.recruits_join(id, recruits);
+    }
+
+    /// How many helpers could become soldiers with what lies here.
+    pub(crate) fn armed_helpers(&self, id: ObjId) -> u32 {
+        let warehouse = self.warehouse(id);
+        EQUIPMENT
+            .into_iter()
+            .zip(self.book(self.node(id).player).recruit)
+            .filter_map(|(g, needed)| warehouse.goods(g).checked_div(needed))
+            .fold(warehouse.people(Job::Helper), u32::min)
+    }
+
+    /// Helpers become soldiers; there have to be enough of everything.
+    pub(crate) fn recruits_join(&mut self, id: ObjId, recruits: u32) {
+        let player = self.node(id).player;
+        let recruit = self.book(player).recruit;
         let count = recruits as i32;
         for (job, change) in [(Job::Private, count), (Job::Helper, -count)] {
             self.warehouse_mut(id).change_people(job, change);
@@ -877,7 +902,10 @@ impl State {
     pub(crate) fn new_headquarters(&mut self, p: Pt, player: u8, wares: StartWares) -> ObjId {
         let nation = self.player(player).nation;
         let id = self.new_building(BuildingType::Headquarters, p, player, nation);
-        let start = self.numbers.start(wares);
+        let start = match self.player(player).first {
+            Some(first) => first::start(first.level.supplies),
+            None => self.numbers.start(wares).clone(),
+        };
         let goods = Good::ALL.map(|good| (good, start.goods[good]));
         let people = Job::ALL.map(|job| (job, start.people[job]));
         self.add_to_stock(id, &goods, &people);

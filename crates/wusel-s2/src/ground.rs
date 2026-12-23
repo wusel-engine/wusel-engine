@@ -33,6 +33,8 @@ pub enum SurfaceKind {
 pub enum Use {
     /// Houses, roads, walking.
     Build,
+    /// The same, but no large houses, no fields and no trees.
+    Uneven,
     /// Mines, roads, walking.
     Mine,
     /// Roads and walking.
@@ -60,7 +62,7 @@ impl Surface {
     pub const LAVA: Self = Self { kind: SurfaceKind::Lava, allows: Use::Danger, humidity: 0 };
 
     pub fn walkable(self) -> bool {
-        matches!(self.allows, Use::Build | Use::Mine | Use::Walk)
+        matches!(self.allows, Use::Build | Use::Uneven | Use::Mine | Use::Walk)
     }
 
     /// Do wild animals walk here?
@@ -117,6 +119,12 @@ pub trait Ground {
     fn resource(&self, p: Pt) -> Resource;
     fn set_resource(&mut self, p: Pt, resource: Resource);
 
+    /// Land of the first game: houses stand on slopes of any kind, see
+    /// [`first`](crate::first), and going down takes longer too.
+    fn steep(&self) -> bool {
+        false
+    }
+
     /// Something on this node that belongs to another game, and how it is in the way.
     fn obstacle(&self, _p: Pt) -> Blocking {
         Blocking::None
@@ -165,6 +173,7 @@ pub struct S2Ground {
     resources: Vec<Resource>,
     /// Greenland, wasteland or winter world: index into [`TREES`].
     landscape: u8,
+    steep: bool,
     /// Things and owners of another game, see [`Ground::obstacle`] and
     /// [`Ground::foreign_owner`]. Empty where only one game is played.
     obstacles: Vec<Blocking>,
@@ -185,9 +194,15 @@ impl S2Ground {
             triangles: vec![[0; 2]; count],
             resources: vec![Resource::NOTHING; count],
             landscape: 0,
+            steep: false,
             obstacles: Vec::new(),
             foreign: Vec::new(),
         }
+    }
+
+    /// See [`Ground::steep`].
+    pub fn set_steep(&mut self) {
+        self.steep = true;
     }
 
     /// Makes room for the things and owners of another game.
@@ -314,6 +329,10 @@ impl Ground for S2Ground {
         self.resources[i] = resource;
     }
 
+    fn steep(&self) -> bool {
+        self.steep
+    }
+
     fn trees(&self) -> &[u8] {
         TREES[usize::from(self.landscape)]
     }
@@ -367,6 +386,11 @@ impl Ground for Land {
     fn set_resource(&mut self, p: Pt, resource: Resource) {
         let Self::S2(g) = self;
         g.set_resource(p, resource);
+    }
+
+    fn steep(&self) -> bool {
+        let Self::S2(g) = self;
+        g.steep()
     }
 
     fn trees(&self) -> &[u8] {

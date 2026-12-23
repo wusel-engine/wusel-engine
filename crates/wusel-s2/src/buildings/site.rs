@@ -100,8 +100,8 @@ impl State {
         let nation = self.player(player).nation;
         let id = self.place(p, Kind::Site(Box::new(Site::new(typ, player, nation))));
         self.connect_building(id, typ);
-        if matches!(typ.info().needs, Quality::House | Quality::Castle | Quality::Harbor) {
-            let height = self.world.height(p);
+        if matches!(self.needs(player, typ), Quality::House | Quality::Castle | Quality::Harbor) {
+            let height = self.levelled_height(p);
             let uneven = |&d: &Dir| d != Dir::SE && self.world.height(self.world.next(p, d)) != height;
             self.site_mut(id).planing = Dir::ALL.iter().any(uneven);
         }
@@ -145,7 +145,7 @@ impl State {
             return;
         }
         let player = self.node(id).player;
-        let house = self.numbers.house(self.site(id).typ);
+        let house = self.book(self.node(id).player).house(self.site(id).typ);
         let (boards, stones) = (usize::from(house.boards), usize::from(house.stones));
         for _ in self.site(id).known_boards()..boards {
             if self.order_ware(player, Good::Boards, id).is_none() {
@@ -205,7 +205,7 @@ impl State {
         const PER_MISSING_WARE: u32 = 20;
         const PER_PLACE: u32 = 30;
         let site = self.site(id);
-        let house = self.numbers.house(site.typ);
+        let house = self.book(self.node(id).player).house(site.typ);
         let missing_boards = u32::from(house.boards) - site.known_boards() as u32;
         let missing_stones = u32::from(house.stones) - site.known_stones() as u32;
         let missing = match good {

@@ -202,6 +202,33 @@ impl Map {
     }
 }
 
+/// Which world: all there is to know, the generator makes the rest. Where the other games
+/// have the path of a map, this one has [`World::path`], a file nobody has to write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct World {
+    pub number: MapNumber,
+    pub size: Size,
+}
+
+impl World {
+    const ENDING: &'static str = "s1world";
+
+    /// `8667715887436237-3.s1world`
+    pub fn path(&self) -> std::path::PathBuf {
+        format!("{}-{}.{}", self.number, self.size.number(), Self::ENDING).into()
+    }
+
+    pub fn from_path(path: &std::path::Path) -> Option<Self> {
+        path.extension().filter(|e| e.eq_ignore_ascii_case(Self::ENDING))?;
+        let (number, size) = path.file_stem()?.to_str()?.split_once('-')?;
+        Some(Self { number: number.parse().ok()?, size: Size::new(size.parse().ok()?).ok()? })
+    }
+
+    pub fn map(&self) -> Map {
+        Map::generate(self.number, self.size)
+    }
+}
+
 /// Base points of the spiral, each standing for six positions.
 const SPIRAL_BASE: [(i32, i32); 49] = [
     (1, 0), (2, 1), (2, 0), (3, 1), (3, 2), (3, 0), (4, 2), (4, 1), (4, 3), (4, 0),

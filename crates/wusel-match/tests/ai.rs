@@ -79,7 +79,7 @@ fn woodman(level: u8) -> Computer {
 }
 
 fn a_match(second: Nation) -> Match {
-    let ground = S2Ground::flat(Size { w: 64, h: 32 }, Surface::MEADOW);
+    let ground = S2Ground::flat(Size::new(64, 32), Surface::MEADOW);
     let mut state = State::new(Land::S2(ground), &[PlayerSetup::human(Nation::Romans), PlayerSetup::human(second)], Settings::default()).unwrap();
     state.start(&HQS.map(Some)).unwrap();
     state.into()

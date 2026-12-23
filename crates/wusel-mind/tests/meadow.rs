@@ -27,7 +27,7 @@ struct Street {
 
 impl Street {
     fn new() -> Street {
-        let land = Land::S2(S2Ground::flat(Size { w: 64, h: 48 }, Surface::MEADOW));
+        let land = Land::S2(S2Ground::flat(Size::new(64, 48), Surface::MEADOW));
         let mut state = State::new(land, &[PlayerSetup::human(Nation::Romans)], Settings::default()).unwrap();
         state.start(&[Some(HQ)]).unwrap();
         let door = state.world.next(HQ, Dir::SE);

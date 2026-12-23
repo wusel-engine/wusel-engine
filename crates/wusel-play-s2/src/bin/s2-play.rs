@@ -296,7 +296,7 @@ impl Play {
             Some(size) => {
                 let (w, h) = pair(size, 'x')?;
                 let count = a.players.unwrap_or(1).clamp(1, wusel_s2::loader::MAX_PLAYERS);
-                let state = meadow(Size { w, h }, &players(count))?;
+                let state = meadow(Size::new(w, h), &players(count))?;
                 let terrain = Terrain::guess(&state, Landscape::Greenland);
                 (state, terrain)
             }

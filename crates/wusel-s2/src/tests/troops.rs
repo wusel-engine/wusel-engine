@@ -226,7 +226,7 @@ fn how_near_the_enemy_is() {
             let (mut state, buildings) = border(w);
             let places = buildings.map(|id| state.pos(id));
             let Land::S2(land) = &mut state.world.land;
-            for p in (Size { w, h: 20 }).points().filter(|p| p.x > 0 && p.y > 0 && !places.contains(p)) {
+            for p in Size::new(w, 20).points().filter(|p| p.x > 0 && p.y > 0 && !places.contains(p)) {
                 land.set_surfaces(p, surface, surface);
             }
             assert_eq!(borders(&mut state, buildings), expected);
@@ -241,7 +241,7 @@ fn how_near_the_enemy_is() {
 fn an_enemy_behind_a_pond() {
     let (mut state, buildings) = border(38);
     let Land::S2(land) = &mut state.world.land;
-    for p in (Size { w: 38, h: 20 }).points().filter(|p| p.x > 0 && p.y > 0) {
+    for p in Size::new(38, 20).points().filter(|p| p.x > 0 && p.y > 0) {
         if p.x < 5 || p.x > 33 || p.y < 5 || p.y > 15 || (18..=19).contains(&p.x) {
             land.set_surfaces(p, Surface::WATER, Surface::WATER);
         }

@@ -174,7 +174,7 @@ impl Aijh {
             name: "Return to the Roots".into(),
             author: "Settlers Freaks".into(),
             text: "The computer player of Return to the Roots. Builds a broad economy and attacks when it can.".into(),
-            tribes: tribes_of(&[GameId::S2]),
+            tribes: tribes_of(&[GameId::S2, GameId::S1]),
             levels: LEVELS.map(|(name, _)| name.to_owned()).to_vec(),
             cheats: Vec::new(),
             choices: vec![Cheat::Sight],
@@ -395,6 +395,15 @@ impl Mind {
             self.share_out_goods();
         }
         if self.ticks <= IDLE {
+            return;
+        }
+        if v.state().wants_castle(self.me) {
+            // (when it takes the place of a person)
+            if self.ticks % PATIENCE == IDLE + 1
+                && let Some(at) = v.state().best_castle()
+            {
+                self.order(Command::PlaceCastle { at });
+            }
             return;
         }
         if v.own().warehouses.is_empty() {

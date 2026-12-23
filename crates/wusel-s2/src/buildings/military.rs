@@ -136,12 +136,12 @@ impl State {
 
     /// Soldiers that fit in.
     pub fn max_troops(&self, id: ObjId) -> u32 {
-        self.numbers.house(self.building(id).typ).troops
+        self.house(id).troops
     }
 
     /// Coins that fit in; the same number of armours does.
     pub fn max_coins(&self, id: ObjId) -> u32 {
-        self.numbers.house(self.building(id).typ).coins
+        self.house(id).coins
     }
 
     pub(super) fn military_built(&mut self, id: ObjId) {
@@ -495,14 +495,15 @@ impl State {
 
     /// How many soldiers of this building can attack a place.
     pub fn soldiers_for_attack(&self, finder: &mut Finder, id: ObjId, at: Pt) -> u32 {
-        let setting = u32::from(self.player(self.node(id).player).military_settings[3]);
+        let player = self.node(id).player;
+        let setting = u32::from(self.player(player).military_settings[3]);
         let troops = self.military(id).troops.len() as u32;
         let count = troops.saturating_sub(1) * setting / u32::from(MILITARY_SCALE[3]);
         let pos = self.pos(id);
         let distance = self.world.size().distance(pos, at);
         // One fewer per node beyond the distance.
-        let count = count.saturating_sub(distance.saturating_sub(self.numbers.attack_distance));
-        let way = |finder: &mut Finder| finder.free.on_foot(self, pos, at, self.numbers.attack_way, false);
+        let count = count.saturating_sub(distance.saturating_sub(self.book(player).attack_distance));
+        let way = |finder: &mut Finder| finder.free.on_foot(self, pos, at, self.book(player).attack_way, false);
         if count > 0 && way(finder).is_some() { count } else { 0 }
     }
 
@@ -564,8 +565,8 @@ impl State {
     /// `except` is being destroyed.
     pub(crate) fn look_for_enemies_except(&mut self, id: ObjId, except: Option<ObjId>) {
         let (pos, player) = (self.pos(id), self.node(id).player);
-        let territory = |s: &Self, b: ObjId| s.numbers.house(s.building(b).typ).territory;
-        let (radius, attack_distance) = (territory(self, id), self.numbers.attack_distance);
+        let territory = |s: &Self, b: ObjId| s.house(b).territory;
+        let (radius, attack_distance) = (territory(self, id), self.book(player).attack_distance);
         let reach = |troops: u32| attack_distance + troops - 1;
         let before = std::mem::take(&mut self.military_mut(id).border);
         for other in self.world.military_near(pos, 3) {
@@ -586,7 +587,7 @@ impl State {
             };
             if border != Border::Far
                 && self.settings.options.border_must_be_reachable
-                && !self.land_connects(place, pos, self.numbers.attack_way)
+                && !self.land_connects(place, pos, self.book(player).attack_way)
             {
                 border = Border::Far;
             }
@@ -657,7 +658,7 @@ impl State {
         self.register_building(id);
         self.capture_flag(self.flag_of(id), player);
         self.recalc_territory(id, Reason::Captured);
-        let sight = self.military_sight(self.numbers.house(self.building(id).typ).territory) + 1;
+        let sight = self.military_sight(self.house(id).territory) + 1;
         self.recalc_visibility_around(pos, sight, old, None);
         self.look_for_enemies(id);
         for other in self.world.military_near(pos, 4) {
@@ -911,6 +912,9 @@ impl State {
     }
 
     fn prepare_promotion(&mut self, id: ObjId) {
+        if self.is_first(self.node(id).player) {
+            return; // Knights learn by time, and gold is only shown.
+        }
         let max_rank = usize::from(self.settings.options.max_rank);
         let military = self.military(id);
         if military.coins > 0
@@ -969,6 +973,14 @@ impl State {
         self.regulate_troops(id);
         self.prepare_promotion(id);
         self.search_coins(id);
+    }
+
+    /// One of those in the house rises.
+    pub(crate) fn promote_in_house(&mut self, id: ObjId, soldier: ObjId) {
+        self.military_mut(id).troops.retain(|&s| s != soldier);
+        self.soldier_is_promoted(soldier);
+        self.insert_in_troops(id, soldier);
+        self.regulate_troops(id);
     }
 
     fn armor_strongest(&mut self, id: ObjId) {

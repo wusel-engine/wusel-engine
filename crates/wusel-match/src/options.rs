@@ -32,7 +32,15 @@ impl From<GameId> for Game {
 
 /// The options a running match was begun with, whatever the preset says today.
 pub fn of(m: &Match) -> Values {
-    let s2 = m.s2().map(|g| of_s2(&g.settings));
+    let s2 = m.s2().map(|g| {
+        let mut all = of_s2(&g.settings);
+        if m.games() == [GameId::S1] {
+            // the rules are the same, but the first game has fewer choices
+            all.retain(|(key, _)| wusel_options::find(key).is_some_and(|o| o.fits(&[Game::S1])));
+            all.push(("first_fog".into(), i32::from(g.settings.exploration != Exploration::Disabled)));
+        }
+        all
+    });
     let s3 = m.s3().map(|g| of_s3(&g.options));
     let s4 = m.s4().map(|g| of_s4(&g.tweaks));
     [s2, s3, s4].into_iter().flatten().flatten().collect()
@@ -128,6 +136,7 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
         no_coins_at_first: on("no_coins_at_first"),
         no_armor_at_first: on("no_armor_at_first"),
         no_allied_push: on("no_allied_push"),
+        influence: old.influence,
         battlefield_promotion: on("battlefield_promotion"),
         military_control: of(&CONTROL, v("military_control")),
         border_must_be_reachable: on("reachable_borders"),

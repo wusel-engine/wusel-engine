@@ -140,7 +140,7 @@ impl State {
             scout.task = FlagTask::Scouting;
             self.scout_seeks_place(id);
         } else {
-            let probes = self.numbers.geologist_probes;
+            let probes = self.book(self.fig(id).player).geologist_probes;
             let geologist = self.flag_worker_mut(id);
             geologist.left = probes;
             geologist.found = 0;
@@ -236,7 +236,7 @@ impl State {
         let Some(flag) = self.flag_worker(id).flag else { return };
         let (pos, center) = (self.pos(id), self.pos(flag));
         let mut places = Vec::new();
-        let radius = self.numbers.geologist_radius;
+        let radius = self.book(self.fig(id).player).geologist_radius;
         let mut most = radius + SEARCH_MORE;
         for (p, ring) in self.world.size().rings(center, most) {
             if ring > most {
@@ -303,7 +303,7 @@ impl State {
         let good = self.flag_worker(id).flag.is_some() && self.may_dig(place);
         if good && pos == place {
             self.flag_worker_mut(id).task = FlagTask::Dig;
-            let timer = self.events.add(id, self.numbers.geologist_time, 1);
+            let timer = self.events.add(id, self.book(self.fig(id).player).geologist_time, 1);
             self.walk_mut(id).timer = Some(timer);
             self.note(Note::Sound { at: pos, sound: Sound::Work(Job::Geologist) });
             return;

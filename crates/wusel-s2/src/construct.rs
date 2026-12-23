@@ -57,11 +57,10 @@ impl State {
 
     /// Could the player order this building here?
     pub fn may_build(&self, player: u8, typ: BuildingType, p: Pt) -> Result<(), Refused> {
-        let unknown = matches!(typ, BuildingType::Headquarters | BuildingType::Unused);
-        if unknown || !self.settings.options.has_building(typ) || self.player(player).forbidden.contains(&typ) {
+        if !self.knows_building(player, typ) {
             return Err(Refused::Forbidden);
         }
-        if !self.quality(p, player).fits(typ.info().needs) {
+        if !self.quality(p, player).fits(self.needs(player, typ)) {
             return Err(Refused::Place);
         }
         if typ.is_military() && self.military_building_near(p, player) {
@@ -75,7 +74,7 @@ impl State {
 
     /// Is there a building or site that holds land for this player close by?
     pub fn military_building_near(&self, p: Pt, player: u8) -> bool {
-        self.world.size().around(p, self.numbers.military_distance).into_iter().any(|q| {
+        self.world.size().around(p, self.book(player).military_distance).into_iter().any(|q| {
             let typ = self.object_at(q).and_then(|id| match &self.get(id).kind {
                 Kind::Building(b) => Some(b.typ),
                 Kind::Site(s) => Some(s.typ),

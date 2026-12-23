@@ -41,7 +41,7 @@ pub enum LoadError {
 impl State {
     /// A world without objects. After placing what stands there call [`State::start`].
     pub fn new(land: Land, players: &[PlayerSetup], settings: Settings) -> Result<Self, LoadError> {
-        let Size { w, h } = land.size();
+        let Size { w, h, .. } = land.size();
         if !(2..=MAX_SIZE).contains(&w) || !(2..=MAX_SIZE).contains(&h) || h % 2 != 0 {
             return Err(LoadError::Size(w, h));
         }
@@ -61,6 +61,7 @@ impl State {
             decided: false,
             mission: None,
             numbers: Numbers::default(),
+            first_numbers: Numbers::first(Changes::default()),
             notes: Vec::new(),
             finder: Default::default(),
         };
@@ -81,6 +82,11 @@ impl State {
         self.numbers = Numbers::new(changes.clone());
     }
 
+    /// The same for the players who run their towns like in the first game.
+    pub fn set_first_numbers(&mut self, changes: &Changes) {
+        self.first_numbers = Numbers::first(changes.clone());
+    }
+
     /// Puts up the headquarters, one place per player, and prepares the land. After this
     /// the match runs.
     pub fn start(&mut self, places: &[Option<Pt>]) -> Result<(), LoadError> {
@@ -96,7 +102,12 @@ impl State {
                 continue;
             }
             let place = places.get(player).copied().flatten().filter(|&p| self.world.size().contains(p));
-            let place = place.ok_or(LoadError::NoStart(player))?;
+            let Some(place) = place else {
+                if self.players[player].is_first() {
+                    continue; // He chooses himself.
+                }
+                return Err(LoadError::NoStart(player));
+            };
             if self.object_at(place).is_some() {
                 self.destroy_at(place);
             }
@@ -141,7 +152,7 @@ impl State {
         if !(2..=MAX_SIZE).contains(&w) || !(2..=MAX_SIZE).contains(&h) || h % 2 != 0 {
             return Err(LoadError::Size(w, h));
         }
-        let size = Size { w, h };
+        let size = Size::new(w, h);
         let mut land = S2Ground::flat(size, crate::ground::Surface::MEADOW);
         land.set_landscape(landscape);
         let mut harbors = Vec::new();
@@ -255,7 +266,7 @@ impl State {
 
     /// Fish in a single node of water, or on land, cannot be caught.
     fn remove_lost_fish(&mut self) {
-        let Size { w, h } = self.world.size();
+        let Size { w, h, .. } = self.world.size();
         for y in 0..h {
             let mut fish_before = false;
             for x in 0..w {

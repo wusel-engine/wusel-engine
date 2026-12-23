@@ -384,7 +384,7 @@ fn a_harbor_with_its_coast_behind_it() {
     let target = shores.harbor[1];
     assert_eq!(shores.can_send(target).1, 5);
     let state = shores.state();
-    let next = |p: Pt, dir| Size { w: 62, h: 64 }.neighbour(p, dir);
+    let next = |p: Pt, dir| Size::new(62, 64).neighbour(p, dir);
     let (water, land) = (Some(Surface::WATER), Some(Surface::MEADOW));
     for y in target.y - 3..target.y + 3 {
         for x in target.x - 3..=target.x {

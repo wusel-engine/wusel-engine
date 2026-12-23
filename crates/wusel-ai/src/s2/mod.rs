@@ -171,11 +171,19 @@ impl<'a> View<'a> {
             || own.sites.iter().filter(|&&s| self.state.site(s).typ == typ).any(near)
     }
 
+    /// People who wait in the warehouses.
+    pub fn in_people(self, job: Job) -> u32 {
+        self.state.people_in_warehouses(self.me, job)
+    }
+
+    /// The ground a building needs.
+    pub fn needs(self, typ: BuildingType) -> Quality {
+        self.state.needs(self.me, typ)
+    }
+
     /// Does the match have this building, and may the player order it?
     pub fn is_allowed(self, typ: BuildingType) -> bool {
-        typ != BuildingType::Headquarters
-            && self.state.settings.options.has_building(typ)
-            && !self.own().forbidden.contains(&typ)
+        self.state.knows_building(self.me, typ)
     }
 
     /// What stands on a node of the player's own land: a building or site and its kind.

@@ -11,6 +11,7 @@
 //! Return to the Roots starts with the same values, so runs can be compared directly.
 
 use crate::data::{BuildingType, Good, Job, Nation, RANKS};
+use crate::first::Level;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -45,6 +46,8 @@ pub enum Objective {
     ConquerThreeQuarters,
     /// Own all settled land.
     TotalDomination,
+    /// The missions of the first game: more than 74 % of the land and of the military strength.
+    Superiority,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -239,6 +242,9 @@ pub struct Options {
     pub no_armor_at_first: bool,
     /// `NO_ALLIED_PUSH`: a new building of an ally does not take land away.
     pub no_allied_push: bool,
+    /// Land goes to whoever has most influence on it, as in the first game, and not to the
+    /// nearest building.
+    pub influence: bool,
     /// `BATTLEFIELD_PROMOTION`: the winner of a fight rises in rank.
     pub battlefield_promotion: bool,
     /// `MILITARY_CONTROL`: what the client offers; the rules always accept the commands.
@@ -298,6 +304,7 @@ impl Default for Options {
             no_coins_at_first: false,
             no_armor_at_first: false,
             no_allied_push: false,
+            influence: false,
             battlefield_promotion: false,
             military_control: MilitaryControl::None,
             border_must_be_reachable: false,
@@ -372,11 +379,17 @@ pub struct PlayerSetup {
     pub nation: Nation,
     /// Players of one team are allies from the start.
     pub team: Option<u8>,
+    /// Runs his town like in the first game, see [`first`](crate::first).
+    pub first: Option<Level>,
 }
 
 impl PlayerSetup {
+    pub fn new(control: Control, nation: Nation, team: Option<u8>) -> Self {
+        Self { control, nation, team, first: None }
+    }
+
     pub fn human(nation: Nation) -> Self {
-        Self { control: Control::Human, nation, team: None }
+        Self::new(Control::Human, nation, None)
     }
 }
 

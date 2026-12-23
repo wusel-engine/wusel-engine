@@ -17,7 +17,7 @@ use wusel_s2::geometry::{Pt, Size};
 use wusel_s2::ground::{Ground, Land, Resource, ResourceKind, S2Ground, Surface};
 use wusel_s2::settings::{Exploration, PlayerSetup, Settings};
 
-const SIZE: Size = Size { w: 112, h: 64 };
+const SIZE: Size = Size::new(112, 64);
 const HQS: [Pt; 2] = [Pt { x: 28, y: 32 }, Pt { x: 84, y: 32 }];
 
 fn computer(level: u8, sight: bool) -> Computer {
@@ -170,7 +170,7 @@ fn leaves_people_alone_when_they_take_over() {
 /// All of them together get a thousandth of a second, a twentieth of the time there is.
 #[test]
 fn eight_think_fast() {
-    let size = Size { w: 224, h: 128 };
+    let size = Size::new(224, 128);
     let hqs: Vec<Pt> = (0..8).map(|i| Pt::new(28 + i % 4 * 56, 32 + i / 4 * 64)).collect();
     let mut t = on_meadows(size, &hqs, 1, &vec![computer(4, false); 8]);
     let frames = 20 * MINUTE;

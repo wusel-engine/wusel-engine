@@ -9,6 +9,8 @@
 use crate::State;
 use crate::arena::ObjId;
 use crate::geometry::{Dir, Pt};
+use crate::first::STEEP_STEPS;
+use crate::ground::Ground;
 use crate::object::{Kind, Object, Walk};
 
 /// Event number of a step; every moving thing uses 0 for it.
@@ -47,6 +49,13 @@ impl State {
         }
         let pos = self.pos(id);
         let climb = i32::from(self.world.height(self.world.next(pos, dir))) - i32::from(self.world.height(pos));
+        if self.world.land.steep() {
+            let length = length * STEEP_STEPS[(climb.clamp(-4, 4) + 4) as usize] / STEEP_STEPS[4];
+            let timer = self.events.add(id, length.max(1), STEP);
+            let ascent = (climb.clamp(-3, 3) + 3) as u8;
+            *self.walk_mut(id) = Walk { dir, ascent, paused: None, moving: true, timer: Some(timer) };
+            return;
+        }
         // Uphill takes longer, downhill only looks different.
         let (ascent, length) = match climb {
             1 => (4, length + length / 2),

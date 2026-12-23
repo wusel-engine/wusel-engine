@@ -178,7 +178,7 @@ impl State {
     /// Puts up a finished building on an empty node.
     pub(crate) fn new_building(&mut self, typ: BuildingType, p: Pt, player: u8, nation: Nation) -> ObjId {
         let what = match typ.class() {
-            crate::data::Class::Warehouse => What::Warehouse(Box::default()),
+            crate::data::Class::Warehouse => What::Warehouse(Box::new(Warehouse::new(self.is_first(player)))),
             crate::data::Class::Usual => What::Usual(Usual::default()),
             crate::data::Class::Military => What::Military(Military::default()),
         };
@@ -224,7 +224,7 @@ impl State {
         self.unplace(id);
         let guest = self.is_guest(player);
         if !guest {
-            self.start_fire(p, !matches!(typ.info().needs, Quality::Hut | Quality::Mine));
+            self.start_fire(p, !matches!(self.needs(player, typ), Quality::Hut | Quality::Mine));
         }
         self.unregister_building(id, player);
         match self.building(id).what {
@@ -234,7 +234,7 @@ impl State {
         }
         self.disconnect_building(id, typ);
         if !guest {
-            self.refund_building(id, typ);
+            self.refund_building(id);
         }
     }
 
@@ -256,7 +256,7 @@ impl State {
     }
 
     /// Option: some of the material comes back.
-    fn refund_building(&mut self, id: ObjId, typ: BuildingType) {
+    fn refund_building(&mut self, id: ObjId) {
         let options = &self.settings.options;
         let player = self.node(id).player;
         let quarters = match options.refund_quarters {
@@ -264,8 +264,8 @@ impl State {
             quarters => u32::from(quarters),
         };
         let mut left = [
-            (Good::Boards, u32::from(self.numbers.house(typ).boards) * quarters / 4),
-            (Good::Stones, u32::from(self.numbers.house(typ).stones) * quarters / 4),
+            (Good::Boards, u32::from(self.house(id).boards) * quarters / 4),
+            (Good::Stones, u32::from(self.house(id).stones) * quarters / 4),
         ];
         let Some(flag) = self.flag_at(self.flag_place(id)) else { return };
         let mut turn = 0;

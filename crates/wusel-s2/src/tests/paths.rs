@@ -43,7 +43,7 @@ fn length(state: &mut State, from: Pt, to: Pt) -> Option<usize> {
 
 #[test]
 fn straight_on() {
-    let size = Size { w: 10, h: 8 };
+    let size = Size::new(10, 8);
     for surface in [Surface::MEADOW, Surface::DESERT, Surface::MOUNTAIN] {
         let mut state = world(S2Ground::flat(size, surface));
         let from = Pt::new(0, 6);
@@ -58,7 +58,7 @@ fn straight_on() {
 /// Along the shore one can go; the land lies once to the left and once to the right.
 #[test]
 fn along_the_coast() {
-    let size = Size { w: 10, h: 8 };
+    let size = Size::new(10, 8);
     let mut land = S2Ground::flat(size, Surface::WATER);
     let from = Pt::new(5, 2);
     let mut set = |p: Pt, below: bool| {
@@ -90,7 +90,7 @@ fn along_the_coast() {
 /// Nobody walks between two triangles of water, but a road may go there.
 #[test]
 fn across_water() {
-    let size = Size { w: 12, h: 10 };
+    let size = Size::new(12, 10);
     let from = Pt::new(1, 2);
     for dir in [Dir::E, Dir::SE, Dir::NE] {
         let mut land = S2Ground::flat(size, Surface::DESERT);
@@ -121,7 +121,7 @@ fn across_water() {
 /// Lava keeps everybody and every road one step away.
 #[test]
 fn around_lava() {
-    let size = Size { w: 12, h: 10 };
+    let size = Size::new(12, 10);
     for dir in Dir::ALL {
         let mut from = Pt::new(1, 2);
         let mut land = S2Ground::flat(size, Surface::DESERT);

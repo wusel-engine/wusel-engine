@@ -59,7 +59,7 @@ impl GameId {
 
     /// This version has the game's rules.
     pub fn playable(self) -> bool {
-        self != GameId::S1
+        true
     }
 
     pub fn title(self) -> &'static str {
@@ -305,7 +305,9 @@ impl From<S2> for Match {
     fn from(g: S2) -> Match {
         let changes = g.numbers().changes().clone();
         let mut m: Match = Part::S2(Box::new(g)).into();
+        let first = m.s2().map(|g| g.first_numbers().changes().clone()).unwrap_or_default();
         m.note_changes(GameId::S2, changes);
+        m.note_changes(GameId::S1, first);
         m
     }
 }
@@ -424,7 +426,18 @@ impl Match {
     pub fn games(&self) -> Vec<GameId> {
         match &self.part {
             Part::S4(_) => vec![GameId::S4],
-            Part::S2(_) => vec![GameId::S2],
+            // (the first game runs on the rules of the second one)
+            Part::S2(g) => {
+                let of = |first: bool| if first { GameId::S1 } else { GameId::S2 };
+                let mut games: Vec<GameId> = g.players.iter().filter(|p| p.is_used()).map(|p| of(p.is_first())).collect();
+                games.sort();
+                games.dedup();
+                if games.is_empty() {
+                    // nobody plays: whom the places are meant for
+                    games.push(of(g.players.iter().any(|p| p.is_first())));
+                }
+                games
+            }
             Part::S3(_) => vec![GameId::S3],
             Part::Wl(_) => vec![GameId::Wl],
             Part::Mixed(_) => vec![GameId::S4, GameId::S2],
@@ -435,6 +448,7 @@ impl Match {
     pub fn game_of(&self, player: u8) -> GameId {
         match &self.part {
             Part::Mixed(m) if m.plays_s2(player) => GameId::S2,
+            Part::S2(_) => self.tribe(player).game,
             _ => self.games()[0],
         }
     }
@@ -613,6 +627,9 @@ impl Match {
     pub fn tribe(&self, player: u8) -> Tribe {
         let at = usize::from(player).wrapping_sub(1);
         let of_s2 = |g: &S2| {
+            if g.players.get(at).is_some_and(|p| p.is_first()) {
+                return (GameId::S1, Some(0));
+            }
             let nation = g.players.get(at).map(|p| p.nation);
             (GameId::S2, S2_NATIONS.iter().position(|n| Some(*n) == nation).map(|i| i as u8))
         };
@@ -841,8 +858,9 @@ impl Match {
         self.changes.retain(|_, c| !c.is_empty());
         // (the states of Settlers II and III know their changes themselves)
         if let Some(g) = self.s2() {
-            let changes = g.numbers().changes().clone();
+            let (changes, first) = (g.numbers().changes().clone(), g.first_numbers().changes().clone());
             self.note_changes(GameId::S2, changes);
+            self.note_changes(GameId::S1, first);
         }
         if let Some(g) = self.s3() {
             let changes = g.numbers().changes().clone();
@@ -877,7 +895,8 @@ impl Match {
             Some(GameId::S2) => S2::load(state).map_err(|e| e.to_string())?.into(),
             Some(GameId::S3) => S3::load(state).map_err(|e| e.to_string())?.into(),
             Some(GameId::Wl) => Wl::load(state, book.wl()?)?.into(),
-            Some(game) => return Err(format!("this version cannot play {} yet", game.title())),
+            // (those states have the number of the second game)
+            Some(GameId::S1) => return Err("a state of The Settlers of no version".into()),
             None => return Err(format!("the match needs a game this version does not know ({id})")),
         };
         m.add(extras);

@@ -224,6 +224,20 @@ pub enum Recruit {
     Helper,
     /// A helper takes this tool.
     With(Good),
+    /// Two of them.
+    Both(Good, Good),
+}
+
+impl Recruit {
+    /// The tools he takes.
+    pub fn tools(self) -> impl Iterator<Item = Good> + Clone {
+        let (a, b) = match self {
+            Self::Never | Self::Helper => (None, None),
+            Self::With(tool) => (Some(tool), None),
+            Self::Both(a, b) => (Some(a), Some(b)),
+        };
+        a.into_iter().chain(b)
+    }
 }
 
 /// What a job needs and how long its work steps take, in game frames.

@@ -49,7 +49,7 @@ fn sleeper(cheats: &[Cheat]) -> Computer {
 
 fn s2() -> Match {
     use wusel_s2::{State, data::Nation, geometry::{Pt, Size}, ground::{Land, S2Ground, Surface}, settings::{PlayerSetup, Settings}};
-    let land = S2Ground::flat(Size { w: 64, h: 64 }, Surface::MEADOW);
+    let land = S2Ground::flat(Size::new(64, 64), Surface::MEADOW);
     let players = [Nation::Romans, Nation::Vikings].map(PlayerSetup::human);
     let mut state = State::new(Land::S2(land), &players, Settings::default()).unwrap();
     state.start(&[Some(Pt::new(16, 16)), Some(Pt::new(48, 48))]).unwrap();

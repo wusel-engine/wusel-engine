@@ -35,7 +35,7 @@ use crate::settings::{PlayerSetup, Settings};
 /// Flat meadow without players' buildings.
 fn meadow(w: u16, h: u16, players: usize) -> State {
     let players = vec![PlayerSetup::human(Nation::Romans); players];
-    let land = Land::S2(S2Ground::flat(Size { w, h }, Surface::MEADOW));
+    let land = Land::S2(S2Ground::flat(Size::new(w, h), Surface::MEADOW));
     let mut state = State::new(land, &players, Settings::default()).unwrap();
     for p in state.world.size().points() {
         state.update_quality(p);

@@ -72,7 +72,7 @@ impl State {
         for surface in self.world.around(p) {
             match surface.allows {
                 Use::Danger => return Quality::Nothing,
-                Use::Build | Use::Mine | Use::Walk => possible = true,
+                Use::Build | Use::Uneven | Use::Mine | Use::Walk => possible = true,
                 Use::Sail | Use::Nothing => {}
             }
         }
@@ -90,10 +90,11 @@ impl State {
             return Quality::Nothing;
         }
         let world = &self.world;
-        let (mut build, mut mine, mut walk) = (0, 0, 0);
+        let (mut build, mut uneven, mut mine, mut walk) = (0, 0, 0, 0);
         for surface in world.around(p) {
             match surface.allows {
                 Use::Build => build += 1,
+                Use::Uneven => uneven += 1,
                 Use::Mine => mine += 1,
                 Use::Walk => walk += 1,
                 Use::Danger => return Quality::Nothing,
@@ -104,7 +105,11 @@ impl State {
             Quality::Mine
         } else if build == 6 {
             Quality::Castle
-        } else if build + mine + walk > 0 {
+        } else if uneven > 0 && build + uneven == 6 {
+            Quality::Hut
+        } else if world.land.steep() && mine > 0 && build + uneven + mine == 6 {
+            Quality::Mine
+        } else if build + uneven + mine + walk > 0 {
             Quality::Flag
         } else {
             return Quality::Nothing;
@@ -113,7 +118,11 @@ impl State {
         let around = world.size().neighbours(p);
         let height = world.height(p);
         let flag_height = world.height(around[Dir::SE as usize]);
-        if quality == Quality::Castle {
+        if world.land.steep() {
+            if matches!(quality, Quality::Castle | Quality::Hut) {
+                quality = self.steep_quality(p, quality == Quality::Castle);
+            }
+        } else if quality == Quality::Castle {
             if flag_height > height.saturating_add(1) || around.iter().any(|&n| world.height(n).abs_diff(height) > 3) {
                 quality = Quality::Flag;
             } else if (0..12).any(|i| world.height(world.size().neighbour2(p, i)).abs_diff(height) > 2) {
@@ -124,6 +133,8 @@ impl State {
         }
 
         let near = around.map(|n| self.blocking(n));
+        // A large house of the first game clears trees away.
+        let in_the_way = |b: Blocking| b != Blocking::None && !(b == Blocking::Tree && world.land.steep());
         if near.contains(&Blocking::NothingAround)
             || near[Dir::E as usize] == Blocking::Flag
             || near[Dir::SW as usize] == Blocking::Flag
@@ -132,15 +143,15 @@ impl State {
         }
         if near.contains(&Blocking::FlagsAround) {
             quality = Quality::Flag;
-        } else if quality > Quality::Hut && near.contains(&Blocking::Tree) {
+        } else if quality > Quality::Hut && near.contains(&Blocking::Tree) && !world.land.steep() {
             quality = Quality::Hut;
-        } else if quality == Quality::Castle && LARGE.iter().any(|&d| near[d as usize] != Blocking::None) {
+        } else if quality == Quality::Castle && LARGE.iter().any(|&d| in_the_way(near[d as usize])) {
             quality = Quality::House;
         }
         // A castle next to a house is not possible, the other way round it is; the original
         // game has it like this too.
         if quality == Quality::Castle
-            && ((0..12).any(|i| self.blocking(world.size().neighbour2(p, i)) == Blocking::Building)
+            && (!world.land.steep() && (0..12).any(|i| self.blocking(world.size().neighbour2(p, i)) == Blocking::Building)
                 || LARGE.iter().any(|&d| world.on_road(around[d as usize])))
         {
             quality = Quality::House;

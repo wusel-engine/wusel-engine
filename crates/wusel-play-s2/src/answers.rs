@@ -357,7 +357,7 @@ impl Game for Answers<'_> {
 
     fn may_build(&self, kind: wusel_formats_s2::content::Building) -> bool {
         let typ = names::rules_building(kind);
-        self.state.settings.options.has_building(typ) && !self.own().forbidden.contains(&typ)
+        self.state.knows_building(self.player, typ)
     }
 
     fn node(&self, at: Point) -> ui::Node {

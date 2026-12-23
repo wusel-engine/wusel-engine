@@ -87,7 +87,7 @@ impl State {
 
     /// Room for a good; none for what the work does not need.
     fn room(&self, id: ObjId, i: usize) -> u32 {
-        let house = self.numbers.house(self.building(id).typ);
+        let house = self.house(id);
         if house.input[i] == 0 { 0 } else { house.space.into() }
     }
 
@@ -244,7 +244,7 @@ impl State {
     pub fn goods_available(&self, id: ObjId) -> bool {
         let typ = self.building(id).typ;
         let info = typ.info();
-        let mut enough = self.usual(id).goods.iter().zip(self.numbers.house(typ).input).take(info.goods.len());
+        let mut enough = self.usual(id).goods.iter().zip(self.house(id).input).take(info.goods.len());
         if info.one_of_each {
             enough.all(|(&n, needed)| n >= needed)
         } else {
@@ -256,7 +256,7 @@ impl State {
     /// orders more.
     pub fn consume_goods(&mut self, id: ObjId) {
         let typ = self.building(id).typ;
-        let (info, input) = (typ.info(), self.numbers.house(typ).input);
+        let (info, input) = (typ.info(), self.house(id).input);
         let player = self.node(id).player;
         let goods = self.usual(id).goods;
         let used = if info.one_of_each {

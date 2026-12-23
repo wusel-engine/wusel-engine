@@ -162,7 +162,7 @@ struct View {
 /// A match that takes the real one's place in a scene while that is not needed there.
 pub fn placeholder() -> Result<Session> {
     use wusel_s2::ground::{Land, S2Ground, Surface};
-    let land = Land::S2(S2Ground::flat(Size { w: 4, h: 4 }, Surface::MEADOW));
+    let land = Land::S2(S2Ground::flat(Size::new(4, 4), Surface::MEADOW));
     let somebody = PlayerSetup::human(wusel_s2::data::Nation::Romans);
     let state = State::new(land, &[somebody], Default::default()).map_err(|e| anyhow::anyhow!("{e}"))?;
     Ok(Session::local(state.into(), 1))

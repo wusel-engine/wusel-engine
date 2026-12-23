@@ -12,7 +12,8 @@ fn map_of(game: GameId) -> Option<PathBuf> {
         None
     })?;
     let (place, ending) = match game {
-        GameId::S1 => return None,
+        // (it has no files of maps)
+        GameId::S1 => return Some("8667715887436237-3.s1world".into()),
         GameId::S2 => ("DATA/MAPS3", "wld"),
         GameId::S3 => ("Map/MULTI", "map"),
         GameId::S4 => ("Map/Multiplayer", "map"),
@@ -34,13 +35,18 @@ fn map_of(game: GameId) -> Option<PathBuf> {
     maps.into_iter().find(|p| MapData::open(game, p).is_ok())
 }
 
+/// The tribe with this number, or the only one.
+fn number(game: GameId, wanted: u8) -> u8 {
+    if game == GameId::S1 { 0 } else { wanted }
+}
+
 fn begin(game: GameId, book: &Rulebook, options: &[(String, i32)]) -> Option<(Match, Setup)> {
     let path = map_of(game)?;
     let map = MapData::open(game, &path).unwrap();
     let mut s = Setup::for_map(&map, "Test", "Host", files::installed()).unwrap();
     for local in 0..2 {
         s.apply(0, Wish::Join { local, name: format!("P{local}"), device: Device::Mouse });
-        s.apply(0, Wish::Tribe { local, tribe: Some(Tribe { game, number: 1 + local }) });
+        s.apply(0, Wish::Tribe { local, tribe: Some(Tribe { game, number: number(game, 1 + local) }) });
     }
     s.apply(0, Wish::Color { local: 0, color: 5 });
     s.options = options.to_vec();
@@ -55,6 +61,13 @@ fn a_match_of_every_game() {
     let book = Rulebook { s4, wl: None };
     for game in GameId::ALL {
         let Some((mut a, setup)) = begin(game, &book, &[]) else { continue };
+        if game == GameId::S1 {
+            // everybody chooses the place of his castle
+            for player in 1..=2 {
+                let at = a.s2().unwrap().best_castle().unwrap();
+                a.step(&[(player, wusel_s2::commands::Command::PlaceCastle { at }.into())]);
+            }
+        }
         assert_eq!(a.games(), [game]);
         assert_eq!(a.players() as usize, setup.places.len());
         let ordered = order(&mut a);
@@ -67,17 +80,21 @@ fn a_match_of_every_game() {
             a.step(&[]);
             b.step(&[]);
         }
-        assert_eq!((a.state_hash(), a.tick()), (b.state_hash(), 300 + ordered));
+        let castles = if game == GameId::S1 { 2 } else { 0 };
+        assert_eq!((a.state_hash(), a.tick()), (b.state_hash(), 300 + ordered + castles));
         // how everybody was doing goes along as well
         assert_eq!(a.chronicle(), b.chronicle());
         for number in [Number::Land, Number::Settlers, Number::Soldiers] {
             let at_start = a.chronicle().curve(2, number).next();
-            assert!(at_start.is_some_and(|(minute, n)| minute == 0 && n > 0), "{game:?} {number:?}: {at_start:?}");
+            // (in the first game nobody has a castle yet)
+            let some = game == GameId::S1 || at_start.is_some_and(|(_, n)| n > 0);
+            assert!(some && at_start.is_some_and(|(minute, _)| minute == 0), "{game:?} {number:?}: {at_start:?}");
             assert!(a.samples()[1][number as usize] > 0, "{game:?} {number:?}");
         }
         assert!(!a.defeated(1) && !a.defeated(2));
         let tribe = Tribe { game, number: 1 };
         match game {
+            GameId::S1 => assert_eq!(a.tribe(1), Tribe { game, number: 0 }),
             GameId::S2 => assert_eq!(a.s2().unwrap().players[0].nation, S2_NATIONS[tribe.number as usize]),
             GameId::S3 => assert_eq!(a.s3().unwrap().players[0].people, S3_PEOPLES[tribe.number as usize]),
             GameId::Wl => assert_eq!(a.wl().unwrap().tribe(1).name, WL_TRIBES[tribe.number as usize]),
@@ -198,4 +215,35 @@ fn missions_begin() {
             assert!(start(path, GameId::S3, "s3:any", "1").s3().is_some());
         }
     }
+}
+
+/// All missions and training worlds of the first game begin and run.
+#[test]
+fn missions_of_the_first_game() {
+    for (campaign, count) in [("s1:missions", 30), ("s1:training", 6)] {
+        for mission in 1..=count {
+            // (the numbers are the catalogue's; one world is as good as another here)
+            let world = map_or_world(campaign, mission);
+            let data = MapData::open(GameId::S1, &world).unwrap();
+            let mut setup = Setup::for_map(&data, "a world", "Host", vec![GameId::S1]).unwrap();
+            setup.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+            setup.set_mission(&data, campaign, &mission.to_string(), 0).unwrap();
+            let mut m = setup.begin(&data, Some(&world), &Rulebook::default(), 1).unwrap();
+            for _ in 0..50 {
+                m.step(&[]);
+            }
+            assert_eq!(m.games(), [GameId::S1]);
+            let game = m.s2().unwrap();
+            let castle = |p: u8| game.players[usize::from(p)].hq.is_some();
+            // Nobody else is there to place the castle of a computer player; here none is registered.
+            assert_eq!(castle(0), campaign == "s1:missions" && mission >= 10, "{campaign} {mission}");
+        }
+    }
+}
+
+fn map_or_world(campaign: &str, mission: usize) -> PathBuf {
+    use wusel_formats_s1::map::{Size, World};
+    use wusel_formats_s1::mission::{MISSIONS, TRAINING};
+    let number = if campaign == "s1:training" { TRAINING[mission - 1] } else { MISSIONS[mission - 1].map };
+    World { number, size: Size::MISSION }.path()
 }

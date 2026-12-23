@@ -92,12 +92,13 @@ impl State {
     /// Are the goods there, and whatever else he needs?
     pub(super) fn work_goods_available(&mut self, id: ObjId, building: ObjId) -> bool {
         let goods = self.goods_available(building);
+        let first = self.is_first(self.fig(id).player);
         let options = &self.settings.options;
         match self.building(building).typ {
             BuildingType::LookoutTower => false,
             // They need goods for some of their work only and look for themselves.
             BuildingType::Vineyard | BuildingType::Charburner => true,
-            BuildingType::Armory => goods || options.half_cost_weapons && self.worker(id).task.shield_next,
+            BuildingType::Armory => goods || self.cheap_weapons(id) && self.worker(id).task.shield_next,
             BuildingType::Metalworks if goods && options.idle_metalworks => {
                 let own = self.player(self.fig(id).player);
                 own.tools_ordered.iter().chain(&own.tools).any(|&n| n > 0)
@@ -105,7 +106,7 @@ impl State {
             BuildingType::Well => self.can_dig(building, ResourceKind::Water),
             typ => match mine(typ) {
                 Some((kind, i, _)) if goods => {
-                    options.mines[i] == MineBehavior::WorksEverywhere || self.can_dig(building, kind)
+                    first || options.mines[i] == MineBehavior::WorksEverywhere || self.can_dig(building, kind)
                 }
                 _ => goods,
             },
@@ -197,7 +198,7 @@ impl State {
     /// Nothing to do at the moment: the same pause once more.
     pub(super) fn pause_again(&mut self, id: ObjId, building: ObjId) {
         self.worker_mut(id).state = WorkState::Pause;
-        self.set_work_timer(id, self.numbers.house(self.building(building).typ).pause.max(1));
+        self.set_work_timer(id, self.house(building).pause.max(1));
         self.usual_starts_idling(building);
     }
 
@@ -258,10 +259,17 @@ impl State {
         }
     }
 
+    /// The option, and in the first game always: one set of material for sword and shield.
+    fn cheap_weapons(&self, id: ObjId) -> bool {
+        self.settings.options.half_cost_weapons || self.is_first(self.fig(id).player)
+    }
+
     /// Takes the goods and starts. `false`: something is missing after all.
     fn begin_craft(&mut self, id: ObjId, building: ObjId) -> bool {
+        let first = self.is_first(self.fig(id).player);
+        let mut attempts = 1;
         let options = &self.settings.options;
-        let half_cost = options.half_cost_weapons;
+        let half_cost = options.half_cost_weapons || first;
         let mut consume = true;
         match self.building(building).typ {
             BuildingType::Well => {
@@ -280,6 +288,14 @@ impl State {
                 }
             }
             BuildingType::Armory => consume = !(half_cost && self.worker(id).task.shield_next),
+            typ if typ.is_mine() && first => {
+                let Some((kind, ..)) = mine(typ) else { return false };
+                let (tries, found) = self.dig_by_chance(building, kind);
+                attempts = tries;
+                self.worker_mut(id).task.found = found;
+                // One time of eight he is not hungry.
+                consume = self.rng.rand(8) != 0;
+            }
             typ => {
                 if let Some((kind, i, _)) = mine(typ)
                     && options.mines[i] != MineBehavior::WorksEverywhere
@@ -292,7 +308,7 @@ impl State {
                 }
             }
         }
-        self.set_work_timer(id, self.numbers.house(self.building(building).typ).time);
+        self.set_work_timer(id, self.house(building).time * attempts);
         self.worker_mut(id).state = WorkState::Working;
         self.usual_mut(building).working = true;
         if consume {
@@ -321,7 +337,16 @@ impl State {
                 TempleMode::Coal => Good::Coal,
                 TempleMode::Stones => Good::Stones,
             }),
+            _ if typ.is_mine() && self.is_first(player) => {
+                let (_, _, good) = mine(typ)?;
+                self.worker(id).task.found.then_some(good)
+            }
             _ if typ.is_mine() => self.mine_product(building),
+            BuildingType::PigFarm if self.is_first(player) => {
+                let (pigs, leaves) = self.pigs_breed(self.worker(id).task.pigs);
+                self.worker_mut(id).task.pigs = pigs;
+                leaves.then_some(Good::Ham)
+            }
             _ => match typ.info().product {
                 Product::Good(good) => Some(good),
                 Product::Nothing | Product::Job(_) | Product::Work => None,
@@ -371,7 +396,7 @@ impl State {
     /// The nodes from which a mine or well can take something.
     fn dig_places(&self, building: ObjId, kind: ResourceKind) -> impl Iterator<Item = Pt> + '_ {
         let p = self.pos(building);
-        let radius = self.numbers.house(self.building(building).typ).radius;
+        let radius = self.house(building).radius;
         let near = std::iter::once(p).chain(self.world.size().around(p, radius));
         near.filter(move |&q| self.world.land.resource(q).has(kind))
     }

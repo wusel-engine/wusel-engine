@@ -22,7 +22,7 @@ use wusel_s2::settings::{Options, PlayerSetup, SeaAttack, Settings, StartWares};
 use wusel_s2::ships::ShipState;
 use wusel_stats::Changes;
 
-const SIZE: Size = Size { w: 128, h: 96 };
+const SIZE: Size = Size::new(128, 96);
 /// The first two are allies, the third is their neighbour, the fourth lives on an island.
 /// The coast is near the first and the last.
 const PLAYERS: [Pt; 4] = [Pt { x: 16, y: 24 }, Pt { x: 18, y: 62 }, Pt { x: 50, y: 28 }, Pt { x: 104, y: 20 }];

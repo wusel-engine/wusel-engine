@@ -75,6 +75,7 @@ fn player(seats: &[Seat], i: usize) -> PlayerSetup {
         control: if i == 0 { Control::Human } else { Control::Computer },
         nation: seat.character.nation(),
         team: (i > 0 && has_ally).then_some(TEAM),
+        first: None,
     }
 }
 

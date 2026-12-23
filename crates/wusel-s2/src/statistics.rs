@@ -164,11 +164,26 @@ impl State {
         if count == 0 { 0 } else { sum / count }
     }
 
-    pub(crate) fn check_objective(&mut self) {
-        let (Objective::ConquerThreeQuarters | Objective::TotalDomination) = self.settings.objective else {
-            return;
+    /// Has the player with most land (or his team) the strongest army by far as well?
+    fn has_superiority(&self, best: usize, team: u32) -> bool {
+        let strength = |p: usize| match self.players[p].defeated {
+            true => 0,
+            false => u64::from(self.players[p].statistics.current[Stat::Military].max(0) as u32),
         };
-        if self.decided {
+        let ours = |p: usize| p == best || team & 1 << p != 0;
+        let (mut own, mut all) = (0, 0);
+        for p in 0..self.players.len() {
+            all += strength(p);
+            own += if ours(p) { strength(p) } else { 0 };
+        }
+        own * 100 > all * 74
+    }
+
+    pub(crate) fn check_objective(&mut self) {
+        if self.settings.objective == Objective::None || self.decided {
+            return;
+        }
+        if (0..self.players.len() as u8).any(|p| self.wants_castle(p)) {
             return;
         }
         let land = |p: usize| match self.players[p].defeated {
@@ -200,6 +215,7 @@ impl State {
         }
         let needed = |points: u32| match self.settings.objective {
             Objective::ConquerThreeQuarters => points * 4 >= total * 3,
+            Objective::Superiority => points * 100 > total * 74 && self.has_superiority(best, best_team),
             _ => points == total,
         };
         if needed(most) || needed(team_most) {

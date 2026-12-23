@@ -197,14 +197,14 @@ impl State {
 
     // Coming into being
 
-    fn soldier_role(&self, job: Job, home: ObjId, mission: Option<Box<Mission>>) -> Role {
-        let hit_points = self.numbers.rank(job.rank().unwrap_or(0)).health;
+    fn soldier_role(&self, job: Job, player: u8, home: ObjId, mission: Option<Box<Mission>>) -> Role {
+        let hit_points = self.book(player).rank(job.rank().unwrap_or(0)).health;
         Role::Soldier(Soldier { home: Some(home), hit_points, healing: None, mission })
     }
 
     /// A soldier on the way to a military building, who will stay there.
     pub(crate) fn new_soldier(&mut self, job: Job, pos: Pt, player: u8, building: ObjId) -> ObjId {
-        self.new_figure(job, pos, player, Some(building), self.soldier_role(job, building, None))
+        self.new_figure(job, pos, player, Some(building), self.soldier_role(job, player, building, None))
     }
 
     fn new_mission(act: Act, spot: Pt, task: Task) -> Option<Box<Mission>> {
@@ -223,7 +223,7 @@ impl State {
         act: Act,
         task: Task,
     ) -> ObjId {
-        let role = self.soldier_role(job, home, Self::new_mission(act, pos, task));
+        let role = self.soldier_role(job, player, home, Self::new_mission(act, pos, task));
         let id = self.new_figure(job, pos, player, None, role);
         let figure = self.fig_mut(id);
         figure.phase = Phase::Job;
@@ -264,7 +264,7 @@ impl State {
     }
 
     fn full_health(&self, id: ObjId) -> u8 {
-        self.numbers.rank(self.soldier_rank(id)).health
+        self.book(self.fig(id).player).rank(self.soldier_rank(id)).health
     }
 
     fn start_healing(&mut self, id: ObjId) {
@@ -505,7 +505,11 @@ impl State {
                 middle + whole / 2
             }
         };
-        let center = Pt::new(middle(pos.x, target.x, size.w), middle(pos.y, target.y, size.h));
+        let center = if size.shift == 0 {
+            Pt::new(middle(pos.x, target.x, size.w), middle(pos.y, target.y, size.h))
+        } else {
+            size.middle(pos, target)
+        };
         let places: Vec<Pt> = std::iter::once(center).chain(size.around(center, MEETING_RADIUS)).collect();
         places.into_iter().find(|&p| {
             self.can_fight_at(p, id, true)

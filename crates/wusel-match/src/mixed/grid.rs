@@ -31,7 +31,7 @@ impl Grid {
     pub fn new(w: i32, h: i32) -> Self {
         let nodes = |cells: i32| (cells + CELLS - 1) / CELLS + BELT;
         let rows = nodes(h);
-        Self { w, h, size: Size { w: nodes(w) as u16, h: (rows + rows % 2) as u16 } }
+        Self { w, h, size: Size::new(nodes(w) as u16, (rows + rows % 2) as u16) }
     }
 
     pub fn size(&self) -> Size {

@@ -13,7 +13,7 @@ use wusel_s2::settings::{PlayerSetup, Settings, StartWares};
 const HQ: Pt = Pt { x: 16, y: 16 };
 
 fn meadow(w: u16, h: u16) -> S2Ground {
-    S2Ground::flat(Size { w, h }, Surface::MEADOW)
+    S2Ground::flat(Size::new(w, h), Surface::MEADOW)
 }
 
 /// One player with a headquarters in the middle of flat land.

@@ -6,6 +6,9 @@
 
 //! Points, directions and distances on a map whose odd rows are shifted half a node to the
 //! right and which wraps around at all four edges.
+//!
+//! The worlds of the first game lean: whoever leaves them at the lower edge comes in at the
+//! upper one some nodes further on ([`Size::shift`]).
 
 use crate::table::Key;
 use serde::{Deserialize, Serialize};
@@ -67,6 +70,12 @@ impl Key for Dir {
     }
 }
 
+/// Steps for so many half nodes to the side and so many rows.
+fn steps(dx: i32, dy: i32) -> i32 {
+    let (dx, dy) = (dx.abs(), dy.abs());
+    dy + (dx - dy).max(0) / 2
+}
+
 /// Largest map side in nodes.
 pub const MAX_SIZE: u16 = 1024;
 
@@ -74,9 +83,21 @@ pub const MAX_SIZE: u16 = 1024;
 pub struct Size {
     pub w: u16,
     pub h: u16,
+    /// Below the lowest row lies the uppermost one, this many nodes further to the left: node
+    /// `(x, h)` is node `(x + shift, 0)`. 0 on the maps of Settlers II.
+    pub shift: u16,
 }
 
 impl Size {
+    pub const fn new(w: u16, h: u16) -> Self {
+        Self { w, h, shift: 0 }
+    }
+
+    /// The same for a world that leans; `shift` is less than the width.
+    pub const fn leaning(w: u16, h: u16, shift: u16) -> Self {
+        Self { w, h, shift }
+    }
+
     pub fn count(self) -> usize {
         usize::from(self.w) * usize::from(self.h)
     }
@@ -96,6 +117,7 @@ impl Size {
 
     /// Brings any coordinates into the map.
     pub fn wrap(self, x: i32, y: i32) -> Pt {
+        let x = x + y.div_euclid(i32::from(self.h)) * i32::from(self.shift);
         Pt::new(x.rem_euclid(i32::from(self.w)) as u16, y.rem_euclid(i32::from(self.h)) as u16)
     }
 
@@ -104,6 +126,9 @@ impl Size {
     }
 
     pub fn neighbour(self, p: Pt, dir: Dir) -> Pt {
+        if self.shift != 0 && (p.y == 0 || p.y == self.h - 1) {
+            return self.neighbour_across(p, dir);
+        }
         let odd = p.y & 1 == 1;
         let left = if p.x == 0 { self.w - 1 } else { p.x - 1 };
         let right = if p.x == self.w - 1 { 0 } else { p.x + 1 };
@@ -117,6 +142,20 @@ impl Size {
             Dir::SE => Pt::new(if odd { right } else { p.x }, down),
             Dir::SW => Pt::new(if odd { p.x } else { left }, down),
         }
+    }
+
+    /// [`Size::neighbour`] from the first and last row of a leaning world.
+    fn neighbour_across(self, p: Pt, dir: Dir) -> Pt {
+        let (x, y, odd) = (i32::from(p.x), i32::from(p.y), i32::from(p.y & 1));
+        let (x, y) = match dir {
+            Dir::W => (x - 1, y),
+            Dir::NW => (x - 1 + odd, y - 1),
+            Dir::NE => (x + odd, y - 1),
+            Dir::E => (x + 1, y),
+            Dir::SE => (x + odd, y + 1),
+            Dir::SW => (x - 1 + odd, y + 1),
+        };
+        self.wrap(x, y)
     }
 
     pub fn neighbours(self, p: Pt) -> [Pt; 6] {
@@ -140,6 +179,9 @@ impl Size {
     }
 
     pub fn distance(self, a: Pt, b: Pt) -> u32 {
+        if self.shift != 0 {
+            return self.distance_leaning(a, b);
+        }
         let (ax, ay, bx, by) = (i32::from(a.x), i32::from(a.y), i32::from(b.x), i32::from(b.y));
         let mut dx = (ax - bx) * 2 + (ay & 1) - (by & 1);
         let mut dy = (ay - by).abs() * 2;
@@ -152,6 +194,34 @@ impl Size {
         }
         dx -= dy / 2;
         ((dy + dx.max(0)) / 2) as u32
+    }
+
+    /// [`Size::distance`] in a leaning world: the shortest of the ways over its edges.
+    fn distance_leaning(self, a: Pt, b: Pt) -> u32 {
+        let (dx, dy) = self.way(a, b);
+        steps(dx, dy) as u32
+    }
+
+    /// The short way from one node to another: half nodes to the side, and rows.
+    fn way(self, a: Pt, b: Pt) -> (i32, i32) {
+        let (w, h) = (2 * i32::from(self.w), i32::from(self.h));
+        let side = |p: Pt| 2 * i32::from(p.x) + i32::from(p.y & 1);
+        let short = |x: i32| (x + w / 2).rem_euclid(w) - w / 2;
+        (-1..=1)
+            .map(|round| {
+                // (the node b as it is seen so many worlds further down)
+                let dx = side(b) - 2 * round * i32::from(self.shift) - side(a);
+                (short(dx), i32::from(b.y) + round * h - i32::from(a.y))
+            })
+            .min_by_key(|&(dx, dy)| steps(dx, dy))
+            .unwrap_or_default()
+    }
+
+    /// The node half way between two others.
+    pub fn middle(self, a: Pt, b: Pt) -> Pt {
+        let (dx, dy) = self.way(a, b);
+        let (y, side) = (i32::from(a.y) + dy / 2, 2 * i32::from(a.x) + i32::from(a.y & 1) + dx / 2);
+        self.wrap((side - (y & 1)).div_euclid(2), y)
     }
 
     /// All nodes from 1 to `radius` steps away with their distance: ring by ring, each ring
@@ -196,30 +266,56 @@ impl Size {
 mod tests {
     use super::*;
 
-    const SIZE: Size = Size { w: 20, h: 16 };
+    const SIZE: Size = Size::new(20, 16);
+    const LEANING: Size = Size::leaning(20, 16, 8);
 
     #[test]
     fn going_back_leads_home() {
-        for p in SIZE.points() {
-            for d in Dir::ALL {
-                let n = SIZE.neighbour(p, d);
-                assert_eq!(SIZE.neighbour(n, d.opposite()), p);
-                assert_eq!(SIZE.distance(p, n), 1);
+        for size in [SIZE, LEANING] {
+            for p in size.points() {
+                for d in Dir::ALL {
+                    let n = size.neighbour(p, d);
+                    assert_eq!(size.neighbour(n, d.opposite()), p);
+                    assert_eq!(size.distance(p, n), 1);
+                }
             }
         }
     }
 
     #[test]
-    fn rings_hold_every_node_once_at_its_distance() {
-        for start in [Pt::new(0, 0), Pt::new(5, 7), Pt::new(19, 15)] {
-            let all: Vec<_> = SIZE.rings(start, 4).collect();
-            assert_eq!(all.len(), 6 * (1 + 2 + 3 + 4));
-            for &(p, r) in &all {
-                assert_eq!(SIZE.distance(start, p), r);
-                assert_eq!(all.iter().filter(|(q, _)| *q == p).count(), 1);
+    fn middles() {
+        for size in [SIZE, LEANING] {
+            for a in size.points().step_by(7) {
+                for b in size.points().step_by(5) {
+                    let (whole, middle) = (size.distance(a, b), size.middle(a, b));
+                    let parts = [size.distance(a, middle), size.distance(middle, b)];
+                    assert!(parts.iter().all(|&p| p <= whole / 2 + 1), "{a:?} {b:?} {middle:?}: {parts:?} of {whole}");
+                }
             }
-            assert_eq!(all[0].0, SIZE.neighbour(start, Dir::W));
-            assert_eq!(all[1].0, SIZE.neighbour(start, Dir::NW));
+        }
+    }
+
+    #[test]
+    fn a_leaning_world_goes_on_below() {
+        assert_eq!(LEANING.wrap(3, 16), Pt::new(11, 0));
+        assert_eq!(LEANING.wrap(3, -1), Pt::new(15, 15));
+        assert_eq!(LEANING.neighbour(Pt::new(3, 15), Dir::SW), Pt::new(11, 0));
+        assert_eq!(LEANING.neighbour(Pt::new(11, 0), Dir::NE), Pt::new(3, 15));
+    }
+
+    #[test]
+    fn rings_hold_every_node_once_at_its_distance() {
+        for size in [SIZE, LEANING] {
+            for start in [Pt::new(0, 0), Pt::new(5, 7), Pt::new(19, 15)] {
+                let all: Vec<_> = size.rings(start, 4).collect();
+                assert_eq!(all.len(), 6 * (1 + 2 + 3 + 4));
+                for &(p, r) in &all {
+                    assert_eq!(size.distance(start, p), r);
+                    assert_eq!(all.iter().filter(|(q, _)| *q == p).count(), 1);
+                }
+                assert_eq!(all[0].0, size.neighbour(start, Dir::W));
+                assert_eq!(all[1].0, size.neighbour(start, Dir::NW));
+            }
         }
     }
 

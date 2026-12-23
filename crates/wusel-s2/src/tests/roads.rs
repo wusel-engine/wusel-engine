@@ -267,7 +267,7 @@ fn a_carrier_brings_a_ware() {
 #[test]
 fn a_flag_divides_a_road_in_use() {
     let settings = Settings { start_wares: StartWares::Alot, ..Settings::default() };
-    let land = Land::S2(S2Ground::flat(Size { w: 40, h: 40 }, Surface::MEADOW));
+    let land = Land::S2(S2Ground::flat(Size::new(40, 40), Surface::MEADOW));
     let mut state = State::new(land, &[PlayerSetup::human(Nation::Vikings)], settings).unwrap();
     let hq = Pt::new(20, 20);
     state.start(&[Some(hq)]).unwrap();

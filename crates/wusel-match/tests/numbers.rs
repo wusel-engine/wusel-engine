@@ -232,7 +232,7 @@ fn settlers_ii_keeps_them() {
     }
     // a match of a state that was made without a setup
     let players = [s2_settings::PlayerSetup::human(s2::Nation::Romans)];
-    let land = Land::S2(S2Ground::flat(wusel_s2::geometry::Size { w: 32, h: 32 }, Surface::MEADOW));
+    let land = Land::S2(S2Ground::flat(wusel_s2::geometry::Size::new(32, 32), Surface::MEADOW));
     let mut state = wusel_s2::State::new(land, &players, Default::default()).unwrap();
     state.set_numbers(&changes);
     state.start(&[Some(wusel_s2::geometry::Pt::new(16, 16))]).unwrap();

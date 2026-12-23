@@ -223,7 +223,7 @@ mod tests {
 
     #[test]
     fn neighbours_are_the_same_on_both_sides() {
-        let size = geometry::Size { w: 16, h: 16 };
+        let size = geometry::Size::new(16, 16);
         for (x, y) in [(5, 5), (5, 6)] {
             for d in geometry::Dir::ALL {
                 let p = size.neighbour(geometry::Pt { x, y }, d);

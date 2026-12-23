@@ -12,6 +12,7 @@ log.workspace = true
 wusel-formats = { path = "../wusel-formats" }
 wusel-game = { path = "../wusel-game" }
 wusel-options = { path = "../wusel-options" }
+wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
 wusel-formats-wl = { path = "../wusel-formats-wl" }

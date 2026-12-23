@@ -92,8 +92,9 @@ fn options(text: &str) -> Result<Vec<(String, i32)>, String> {
 
 fn begin(map: &str, seats: &[Computer], seed: u32, options: &[(String, i32)]) -> Result<Match, String> {
     let path = Path::new(map);
-    let data = MapData::open(GameId::S2, path)?;
-    let mut setup = Setup::for_map(&data, map, "arena", vec![GameId::S2])?;
+    let game = if map.ends_with("s1world") { GameId::S1 } else { GameId::S2 };
+    let data = MapData::open(game, path)?;
+    let mut setup = Setup::for_map(&data, map, "arena", vec![game])?;
     let free: Vec<usize> = (0..setup.places.len()).filter(|&i| !setup.places[i].closed).collect();
     if free.len() < seats.len() {
         return Err(format!("{map} has room for {} players only", free.len()));
@@ -107,7 +108,7 @@ fn begin(map: &str, seats: &[Computer], seed: u32, options: &[(String, i32)]) ->
     for (&i, seat) in taken.iter().zip(seats) {
         let place = &mut setup.places[i];
         place.closed = false;
-        place.tribe = Some(wusel_match::setup::Tribe { game: GameId::S2, number: (i % 4) as u8 });
+        place.tribe = Some(wusel_match::setup::Tribe { game, number: if game == GameId::S1 { 0 } else { (i % 4) as u8 } });
         place.computer = Some(seat.clone());
     }
     setup.options.retain(|(key, _)| options.iter().all(|o| o.0 != *key));

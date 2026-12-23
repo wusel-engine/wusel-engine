@@ -45,6 +45,8 @@ pub struct Fight {
     pub phase: FightPhase,
     /// Player who won.
     pub winner: Option<u8>,
+    /// The dice are cast already: this one will lose. (As the first game does it.)
+    doomed: Option<u8>,
     /// The current phase: when it started and how long it lasts.
     pub timer: Option<Timer>,
 }
@@ -79,6 +81,7 @@ impl State {
             fighters: [Some(first), Some(second)],
             phase: FightPhase::StepApart,
             winner: None,
+            doomed: None,
             timer: None,
         })));
         let timer = Some(self.events.add(id, BLOW, 0));
@@ -86,6 +89,10 @@ impl State {
             fight.timer = timer;
         }
         self.stop_on_roads(pos, None);
+        let doomed = self.doom([first, second]);
+        if let Some(fight) = self.fight_mut(id) {
+            fight.doomed = doomed;
+        }
         for fighter in [first, second] {
             self.make_visible_around(pos, self.numbers.soldier_sight, self.fig(fighter).player);
         }
@@ -101,7 +108,7 @@ impl State {
                 let hit = if by == 0 { second } else { first };
                 if parry.is_none() {
                     let striker = if by == 0 { first } else { second };
-                    let damage = self.numbers.rank(self.soldier_rank(striker)).damage;
+                    let damage = self.book(self.fig(striker).player).rank(self.soldier_rank(striker)).damage;
                     self.take_hit(hit, damage);
                     if self.soldier(hit).hit_points == 0 {
                         self.fight_decided(id, by, striker, hit);
@@ -128,7 +135,7 @@ impl State {
         let mut results = [0; 2];
         for (result, fighter) in results.iter_mut().zip(fighters) {
             let rank = fighter.map_or(0, |f| self.soldier_rank(f));
-            let strength = self.numbers.rank(rank).strength;
+            let strength = fighter.map_or(100, |f| self.book(self.fig(f).player).rank(rank).strength);
             let rank = rank as u32;
             let sides = match self.settings.options.rank_strength {
                 RankStrength::Maximum => rank + 6,
@@ -138,7 +145,14 @@ impl State {
             *result = self.rng.rand((sides * strength / 100).max(1));
         }
         let attacker = usize::from(by);
-        let hits = results[attacker] > results[1 - attacker];
+        let doomed = match &self.get(id).kind {
+            Kind::Fight(fight) => fight.doomed,
+            _ => None,
+        };
+        let hits = match doomed {
+            Some(loser) => loser != by && results[0] % 2 == 0,
+            None => results[attacker] > results[1 - attacker],
+        };
         let parry = if hits { None } else { Some(self.rng.rand(PARRIES) as u8) };
         let timer = Some(self.events.add(id, BLOW, 0));
         if let Some(fight) = self.fight_mut(id) {

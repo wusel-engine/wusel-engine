@@ -59,7 +59,7 @@ fn progress(state: &State) -> &Progress {
 /// As in a mission: what was seen stays visible, and nobody has seen anything before.
 fn unexplored(players: usize) -> State {
     let setup = vec![PlayerSetup::human(Nation::Romans); players];
-    let land = Land::S2(S2Ground::flat(Size { w: 64, h: 40 }, Surface::MEADOW));
+    let land = Land::S2(S2Ground::flat(Size::new(64, 40), Surface::MEADOW));
     let settings = Settings { exploration: Exploration::Classic, ..Settings::default() };
     let mut state = State::new(land, &setup, settings).unwrap();
     for p in state.world.size().points() {

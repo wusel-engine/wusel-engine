@@ -13,11 +13,13 @@ use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, options};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use wusel_formats::map::MapFile;
+use wusel_formats_s1::map::World;
 use wusel_formats_s2::Map as S2Map;
 use wusel_formats_s3::map::{MapFile as S3Map, StartGoods};
 use wusel_formats_wl::map::Map as WlMap;
 use wusel_game::game::Game;
 use wusel_game::script::{GameSetup, Slot};
+use wusel_s2::first::Level;
 use wusel_s2::settings as s2;
 use wusel_s3::kinds::People as S3People;
 
@@ -149,6 +151,8 @@ pub enum MapData {
     S2(Box<S2Map>),
     S3(Box<S3Map>),
     Wl(Box<WlMap>),
+    /// Made by a number, see [`World::path`].
+    S1(World),
 }
 
 impl MapData {
@@ -165,7 +169,7 @@ impl MapData {
                 files.mount("map", path).map_err(|e| text(&e))?;
                 MapData::Wl(Box::new(WlMap::read(&files, "map").map_err(|e| text(&e))?))
             }
-            GameId::S1 => return Err(format!("this version cannot play {} yet", game.title())),
+            GameId::S1 => MapData::S1(World::from_path(path).ok_or_else(|| format!("{}: no world number", path.display()))?),
         })
     }
 
@@ -175,6 +179,7 @@ impl MapData {
             MapData::S2(_) => GameId::S2,
             MapData::S3(_) => GameId::S3,
             MapData::Wl(_) => GameId::Wl,
+            MapData::S1(_) => GameId::S1,
         }
     }
 }
@@ -248,6 +253,11 @@ impl Setup {
                 };
                 Ok(s)
             }
+            // four parties as in the original, more where there is room
+            MapData::S1(world) => {
+                let parties = if world.size.number() < 5 { 4 } else { 8 };
+                Ok(Setup::new(about, vec![None; parties], host, games))
+            }
             // (the tribes in the file are proposals)
             MapData::Wl(m) => Ok(Setup::new(about, vec![None; m.info.players.len()], host, games)),
         }
@@ -292,6 +302,22 @@ impl Setup {
                 let players = m.players().map_err(|e| e.to_string())?;
                 let number = |p: &wusel_formats_s3::map::Player| p.people.and_then(|p| s3_people(p.name())).unwrap_or(0);
                 players.iter().enumerate().map(|(i, p)| others(GameId::S3)(i, number(p))).collect()
+            }
+            MapData::S1(_) => {
+                let intelligence = |o: &wusel_formats_s1::mission::Opponent| match o.intelligence {
+                    0..=17 => 1,
+                    18..=27 => 2,
+                    28..=35 => 3,
+                    _ => 4,
+                };
+                let tribe = Tribe { game: GameId::S1, number: 0 };
+                let mut players = vec![(tribe, None)];
+                for o in s1_mission(campaign, mission)?.opponents {
+                    let most = |c: &Computer| ai::find(c).map_or(1, |a| a.about().levels.len() as u8);
+                    let computer = ai::stand_in(tribe).map(|c| Computer { level: (intelligence(o) + difficulty).min(most(&c)), ..c });
+                    players.push((tribe, computer));
+                }
+                players
             }
             MapData::Wl(_) => return Err("this version cannot play the campaigns of Widelands yet".into()),
         };
@@ -787,6 +813,7 @@ impl Setup {
             MapData::S2(m) => s.begin_s2(m, seed),
             MapData::S3(m) => s.begin_s3(m, seed),
             MapData::Wl(m) => s.begin_wl(m, book, seed),
+            MapData::S1(world) => s.begin_s1(world, seed),
         }?;
         m.set_colors(s.places.iter().map(|p| p.color).collect());
         // the missions of Settlers IV have their own
@@ -812,7 +839,8 @@ impl Setup {
     /// The players as Settlers II has them. Who plays another game is a guest there.
     fn s2_players(&self) -> Vec<s2::PlayerSetup> {
         let of_place = |(n, p): (u8, &Place)| {
-            let of_s2 = p.tribe.is_none_or(|t| t.game == GameId::S2);
+            let first = p.tribe.is_some_and(|t| t.game == GameId::S1);
+            let of_s2 = first || p.tribe.is_none_or(|t| t.game == GameId::S2);
             s2::PlayerSetup {
                 control: match (self.taken(n), &p.computer) {
                     (false, _) => s2::Control::Nobody,
@@ -822,6 +850,7 @@ impl Setup {
                 },
                 nation: p.tribe.map_or(S2_NATIONS[0], |t| nation_of(t)),
                 team: p.team.checked_sub(1),
+                first: first.then_some(Level { supplies: 10 * self.goods.clamp(1, 3), growth: 20 }),
             }
         };
         (1..).zip(&self.places).map(of_place).collect()
@@ -863,6 +892,40 @@ impl Setup {
         let mut m = Match::from(game);
         m.scenery = Scenery::of(map).map_err(|e| e.to_string())?;
         Ok(m)
+    }
+
+    fn begin_s1(&self, world: &World, seed: u64) -> Result<Match, String> {
+        use wusel_s2::first_land::node;
+        self.numbers(GameId::S1)?;
+        let (mut players, mut settings) = (self.s2_players(), self.s2_settings(seed));
+        settings.options.influence = true;
+        // there is no fog in the first game
+        if wusel_options::value_in(&self.options, "first_fog") == 0 {
+            settings.exploration = s2::Exploration::Disabled;
+        }
+        let mut castles = vec![None; players.len()];
+        if let Some((campaign, name)) = self.mission.as_ref().filter(|_| self.campaign) {
+            let mission = s1_mission(campaign, name)?;
+            let own = (mission.supplies, mission.growth, mission.castle);
+            let all = std::iter::once(own).chain(mission.opponents.iter().map(|o| (o.supplies, o.growth, o.castle)));
+            for (i, (supplies, growth, castle)) in all.enumerate().take(players.len()) {
+                players[i].first = Some(Level { supplies, growth });
+                castles[i] = castle.map(|(column, row)| node(world.size, column.into(), row.into()));
+            }
+            settings.objective = if mission.opponents.is_empty() { s2::Objective::None } else { s2::Objective::Superiority };
+        }
+        let changes = |game| self.changes_for(game).cloned().unwrap_or_default();
+        let (second, first) = (changes(GameId::S2), changes(GameId::S1));
+        let mut state = wusel_s2::State::from_world(&world.map(), &castles, &players, settings, &second, &first)
+            .map_err(|e| e.to_string())?;
+        // computer players choose at once, people see where the others are
+        for player in 0..players.len() as u8 {
+            if state.players[usize::from(player)].control == s2::Control::Computer && state.wants_castle(player) {
+                let place = state.best_castle().ok_or("no room for a castle in this world")?;
+                state.place_castle(player, place).map_err(|e| format!("a castle: {e:?}"))?;
+            }
+        }
+        Ok(state.into())
     }
 
     fn begin_s3(&self, map: &S3Map, seed: u64) -> Result<Match, String> {
@@ -979,7 +1042,7 @@ pub const WL_TRIBES: [&str; 5] = ["barbarians", "empire", "atlanteans", "frisian
 /// How the buildings of a tribe look in Settlers II: its own nation, or the one most like it.
 /// The window can have the views of both games.
 fn share_a_screen(a: GameId, b: GameId) -> bool {
-    a == b || [a, b].iter().all(|g| matches!(g, GameId::S2 | GameId::S4))
+    a == b || [a, b].iter().all(|g| matches!(g, GameId::S2 | GameId::S4)) || [a, b].iter().all(|g| matches!(g, GameId::S1 | GameId::S2))
 }
 
 fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
@@ -1014,6 +1077,19 @@ fn tribe_like(tribe: Tribe) -> u8 {
 
 fn s2_mission(campaign: &str, mission: &str) -> Result<&'static wusel_s2::campaign::Mission, String> {
     wusel_s2::campaign::find(campaign, mission).ok_or_else(|| format!("no mission {mission} in {campaign}"))
+}
+
+/// The missions by number; the six training worlds have no opponents.
+fn s1_mission(campaign: &str, mission: &str) -> Result<wusel_formats_s1::mission::Mission, String> {
+    use wusel_formats_s1::mission::{MISSIONS, Mission, TRAINING, TRAINING_LEVEL};
+    let unknown = || format!("no mission {mission} in {campaign}");
+    let i = mission.parse::<usize>().ok().and_then(|n| n.checked_sub(1)).ok_or_else(unknown)?;
+    if campaign == "s1:training" {
+        let map = *TRAINING.get(i).ok_or_else(unknown)?;
+        let level = TRAINING_LEVEL;
+        return Ok(Mission { password: "", map, supplies: level, growth: level, castle: None, opponents: &[] });
+    }
+    MISSIONS.get(i).copied().ok_or_else(unknown)
 }
 
 fn s3_people(name: &str) -> Option<u8> {

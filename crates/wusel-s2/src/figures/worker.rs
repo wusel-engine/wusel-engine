@@ -63,6 +63,10 @@ pub struct Task {
     pub look: Option<Dir>,
     /// The fisher has something on the hook.
     pub caught: bool,
+    /// The miner of the first game has found something.
+    pub found: bool,
+    /// Pigs in the farm of the first game.
+    pub pigs: u8,
     /// What the charburner brings to the pile.
     pub load: Option<Good>,
     /// What a hunter or skinner is after.
@@ -154,7 +158,7 @@ impl State {
     pub(crate) fn worker_puts_ware_down(&mut self, id: ObjId, building: ObjId) {
         self.usual_mut(building).working = false;
         let flag = self.flag_of(building);
-        let output = self.numbers.house(self.building(building).typ).output;
+        let output = self.house(building).output;
         while let Some(good) = self.worker(id).ware
             && self.flag_has_space(flag)
         {
@@ -182,7 +186,7 @@ impl State {
     pub(crate) fn try_to_work(&mut self, id: ObjId) {
         let Some(building) = self.worker(id).building else { return };
         if !self.usual(building).stopped && self.work_goods_available(id, building) {
-            let pause = self.numbers.house(self.building(building).typ).pause.max(1);
+            let pause = self.house(building).pause.max(1);
             let timer = self.events.add(id, pause, WORK);
             self.walk_mut(id).timer = Some(timer);
             self.worker_mut(id).state = WorkState::Pause;

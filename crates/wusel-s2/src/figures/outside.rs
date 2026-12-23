@@ -55,7 +55,7 @@ impl State {
 
     /// Longest way to the place of work; it follows a radius somebody has changed.
     fn far_to_work(&self, building: ObjId) -> u32 {
-        FAR.max(self.numbers.house(self.building(building).typ).radius + FAR / 2)
+        FAR.max(self.house(building).radius + FAR / 2)
     }
 
     pub(super) fn outside_event(&mut self, id: ObjId, building: ObjId) {
@@ -164,7 +164,7 @@ impl State {
             self.gives_up_place(id, building);
         } else if pos == place {
             self.worker_mut(id).state = WorkState::Working;
-            self.set_work_timer(id, self.numbers.house(self.building(building).typ).time);
+            self.set_work_timer(id, self.house(building).time);
             self.outside_started(id, building);
             self.note_work(id);
         } else if let Some(way) = self.way_on_foot(pos, place, self.far_to_work(building), false) {

@@ -21,7 +21,7 @@ const CELL: u16 = 56;
 
 fn world(count: u16) -> (S2Ground, Vec<Pt>) {
     let columns = (1..).find(|c| c * c >= count).unwrap_or(1);
-    let size = Size { w: columns * CELL, h: count.div_ceil(columns) * CELL };
+    let size = Size::new(columns * CELL, count.div_ceil(columns) * CELL);
     let mut land = S2Ground::flat(size, Surface::MEADOW);
     let mut dice = Rng::new(3);
     for p in size.points() {

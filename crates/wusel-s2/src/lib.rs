@@ -144,6 +144,8 @@ pub mod data;
 pub mod economy;
 pub mod event;
 pub mod fights;
+pub mod first;
+pub mod first_land;
 pub mod figures;
 pub mod flags;
 pub mod geometry;
@@ -210,6 +212,8 @@ pub struct State {
     pub mission: Option<campaign::Progress>,
     /// Costs, times, health …: the usual ones with the changes of this match.
     pub(crate) numbers: Numbers,
+    /// Those of players who run their towns like in the first game.
+    pub(crate) first_numbers: Numbers,
     #[serde(skip)]
     pub(crate) notes: Vec<Note>,
     #[serde(skip)]
@@ -245,6 +249,7 @@ impl State {
                 self.test_pacts(player);
             }
         }
+        self.first_step();
         if self.events.now().is_multiple_of(STATISTICS_INTERVAL) {
             self.statistics_step();
         }
@@ -259,9 +264,15 @@ impl State {
         self.objects.iter()
     }
 
-    /// Costs, times, health …: all numbers this match is played with.
+    /// Costs, times, health …: all numbers this match is played with. See also
+    /// [`State::book`].
     pub fn numbers(&self) -> &Numbers {
         &self.numbers
+    }
+
+    /// The numbers of players who run their towns like in the first game.
+    pub fn first_numbers(&self) -> &Numbers {
+        &self.first_numbers
     }
 
     /// The current game frame.

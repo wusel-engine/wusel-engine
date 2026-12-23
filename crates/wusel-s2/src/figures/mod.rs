@@ -252,7 +252,7 @@ impl State {
             self.fig_mut(id).waiting = true;
             self.stop_on_roads(pos, Some(dir));
         } else {
-            let frames = self.numbers.step(self.fig(id).job);
+            let frames = self.book(self.fig(id).player).step(self.fig(id).job);
             self.start_step(id, dir, frames);
         }
     }

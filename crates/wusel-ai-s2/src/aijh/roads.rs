@@ -14,6 +14,7 @@ use wusel_ai::s2::View;
 use wusel_ai::s2::roads::{Distances, Plan};
 use wusel_s2::ObjId;
 use wusel_s2::commands::Command;
+use wusel_s2::data::Job;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::roads::{Road, RoadKind};
 
@@ -56,6 +57,10 @@ impl Mind {
     /// Flags at every second node where there is room. Answers whether there is any.
     fn set_flags(&mut self, v: View, nodes: &[Pt]) -> bool {
         let mut set: Vec<Pt> = Vec::new();
+        if v.own().is_first() && v.in_people(Job::Helper) < 4 {
+            // Every piece of road needs somebody, and in the first game there are few.
+            return false;
+        }
         for &p in nodes.iter().take(nodes.len().saturating_sub(2)).skip(2) {
             let ordered = |u: &super::Underway| u.what == Awaited::Flag && v.distance(u.at, p) < 2;
             if v.flag_fits(p)
