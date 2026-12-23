@@ -661,6 +661,7 @@ impl Home {
         let mut page = self.ui.paint(self.clock).list.clone();
         self.look.skin.alive(&mut page, self.clock, self.ui.calm);
         list.append(&page);
+        self.paint.time = if self.ui.calm { 0.0 } else { self.clock as f32 };
         self.paint.prepare(&gpu.device, &gpu.queue, size, &list, self.ui.fonts());
         let [r, g, b, a] = BEHIND;
         let load = if behind { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(wgpu::Color { r, g, b, a }) };

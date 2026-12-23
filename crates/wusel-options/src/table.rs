@@ -78,7 +78,7 @@ pub const OPTIONS: &[Opt] = &[
             ("storybook", "opt-menu-storybook"),
             ("toybox", "opt-menu-toybox"),
         ]),
-        [0, 1, 1],
+        [0, 2, 2],
     ),
     local("menu_match", C::Interface, ALL, Kind::Switch, [0, 1, 1]),
     local("resizable_window", C::Display, ALL, Kind::Switch, [0, 1, 1]),

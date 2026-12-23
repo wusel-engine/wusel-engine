@@ -142,6 +142,9 @@ pub struct Look {
     pub shadow_color: Color,
     /// The box has no edge but fades out over this distance.
     pub soft: f32,
+    /// It does so in billows of this size, like mist; a frame picture lies on
+    /// top of it.
+    pub billow: f32,
     /// Between the edge and what is inside.
     pub pad_x: f32,
     pub pad_y: f32,
@@ -269,6 +272,7 @@ impl Default for Look {
             shadow: 0.0,
             shadow_color: [0, 0, 0, 90],
             soft: 0.0,
+            billow: 0.0,
             pad_x: 20.0,
             pad_y: 8.0,
             picture: String::new(),
@@ -465,6 +469,7 @@ impl Theme {
             g("shadow", F::Num(&mut l.shadow));
             g("shadow_color", F::Color(&mut l.shadow_color));
             g("soft", F::Num(&mut l.soft));
+            g("billow", F::Num(&mut l.billow));
             g("pad_x", F::Num(&mut l.pad_x));
             g("pad_y", F::Num(&mut l.pad_y));
             g("picture", F::Word(&mut l.picture));
