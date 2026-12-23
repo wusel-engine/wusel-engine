@@ -524,9 +524,12 @@ impl Game {
             tweaks: Tweaks::default(),
         };
         g.init_nature();
-        g.rebuild_tiling();
         let gone = crate::starts::Gone::new(&g, starts, map.players()?.len());
         gone.clear_land(&mut g.world);
+        for b in map.buildings()?.iter().filter(|b| gone.left_out(b.player, Pos::new(b.x as i32, b.y as i32))) {
+            g.clear_site(b.player, b.kind as u16, Pos::new(b.x as i32, b.y as i32));
+        }
+        g.rebuild_tiling();
         for b in map.buildings()? {
             let at = Pos::new(b.x as i32, b.y as i32);
             if !gone.left_out(b.player, at) {
@@ -553,7 +556,9 @@ impl Game {
                 g.create_pile(pos, p.good, p.amount.clamp(1, 8), PileRole::Storage, 0);
             }
         }
-        g.rebuild_tiling();
+        if g.entities.iter().next().is_some() {
+            g.rebuild_tiling();
+        }
         g.init_military(map);
         g.init_dark();
         g.script_init_alliances();

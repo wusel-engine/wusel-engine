@@ -825,7 +825,7 @@ impl Game {
     /// Normal placement rules; in the military placement mode unowned land
     /// is accepted too (assumption: the original's military mode lets the
     /// start tower stand on the neutral land of an empty map).
-    fn can_place_script(&mut self, p: u8, btype: u16, at: Pos, military: bool) -> bool {
+    pub(crate) fn can_place_script(&mut self, p: u8, btype: u16, at: Pos, military: bool) -> bool {
         if self.world.near_edge(at, 16) {
             return false;
         }
