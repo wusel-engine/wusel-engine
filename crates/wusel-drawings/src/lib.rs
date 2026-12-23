@@ -2,7 +2,8 @@
 
 //! Our own pictures of buildings that a tribe of the original games does not have, drawn in the
 //! manner of that tribe. Rules of another game or of an addon need them: a charcoal burner for
-//! the Romans of The Settlers II, a hunter and a stone mine for the peoples of The Settlers III.
+//! the Romans of The Settlers II, a hunter and a stone mine for the peoples of The Settlers III,
+//! and twelve ornaments for each of these. [`field`] has plants that belong to a building.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
@@ -31,17 +32,59 @@ pub enum Kind {
     Laboratory,
     /// A mine for stone or granite.
     Stonemine,
+    /// Makes what the war machine of the people throws: bolts, stone balls, gongs.
+    Ammomaker,
+    /// Grows what the people's drink is made of, on a field with the plants of [`field`].
+    Drinkcrop,
+    Sulfurmine,
+    // Small things without a job, for the eye; `ORNAMENTS` has them in this order.
+    Ornament1,
+    Ornament2,
+    Ornament3,
+    Ornament4,
+    Ornament5,
+    Ornament6,
+    Ornament7,
+    Ornament8,
+    Ornament9,
+    Ornament10,
+    Ornament11,
+    Ornament12,
 }
 
 impl Kind {
-    pub const ALL: [Self; 6] = [
+    /// The buildings with a job.
+    pub const ALL: [Self; 9] = [
         Self::Charburner,
         Self::Residence,
         Self::Healer,
         Self::Hunter,
         Self::Laboratory,
         Self::Stonemine,
+        Self::Ammomaker,
+        Self::Drinkcrop,
+        Self::Sulfurmine,
     ];
+
+    /// The ornaments of a people. They have no door, no flag and no workers.
+    pub const ORNAMENTS: [Self; 12] = [
+        Self::Ornament1,
+        Self::Ornament2,
+        Self::Ornament3,
+        Self::Ornament4,
+        Self::Ornament5,
+        Self::Ornament6,
+        Self::Ornament7,
+        Self::Ornament8,
+        Self::Ornament9,
+        Self::Ornament10,
+        Self::Ornament11,
+        Self::Ornament12,
+    ];
+
+    pub fn is_ornament(self) -> bool {
+        Self::ORNAMENTS.contains(&self)
+    }
 }
 
 /// Whose buildings it stands among. A picture pixel is one of that game.
@@ -179,6 +222,50 @@ pub const DOOR: usize = 4;
 pub const WINTER: usize = 5;
 pub const WINTER_DOOR: usize = 6;
 
+/// What a [`Kind::Drinkcrop`] grows. Every people that has the building has a plant of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Crop {
+    /// Vines on two stakes, of the Romans.
+    Vine,
+    /// Barley with long bristles, of the Egyptians.
+    Barley,
+}
+
+impl Crop {
+    pub const ALL: [Self; 2] = [Self::Vine, Self::Barley];
+
+    pub fn of(manner: Manner) -> Option<Self> {
+        match manner {
+            Manner::S3Romans => Some(Self::Vine),
+            Manner::S3Egyptians => Some(Self::Barley),
+            Manner::S2Romans | Manner::S3Asians | Manner::S3Amazons => None,
+        }
+    }
+}
+
+/// How far a plant of a field is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Growth {
+    /// From 0 (just planted) to `GROWING - 1`; larger numbers count as the last one.
+    Growing(u8),
+    Ripe,
+    Harvested,
+}
+
+/// Number of pictures of a plant while it grows.
+pub const GROWING: u8 = 4;
+
+/// Picture and shadow of one plant; its point is the point of the ground it stands on.
+pub fn field(crop: Crop, growth: Growth) -> (&'static Picture, &'static Picture) {
+    let stage = match growth {
+        Growth::Growing(n) => n.min(GROWING - 1),
+        Growth::Ripe => GROWING,
+        Growth::Harvested => GROWING + 1,
+    } as usize;
+    let pictures = &table::FIELDS[crop as usize];
+    (&pictures[stage * 2], &pictures[stage * 2 + 1])
+}
+
 /// All there are.
 pub fn all() -> &'static [Art] {
     &table::ALL
@@ -203,6 +290,34 @@ mod tests {
         for kind in Kind::ALL {
             assert!(Manner::ALL.iter().any(|&m| art(kind, m).is_some()), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn peoples_of_the_settlers_3_have_twelve_ornaments() {
+        for manner in [Manner::S3Romans, Manner::S3Egyptians, Manner::S3Asians, Manner::S3Amazons] {
+            for kind in Kind::ORNAMENTS {
+                let ornament = art(kind, manner).unwrap_or_else(|| panic!("{manner:?} {kind:?}"));
+                assert!(ornament.yard.is_none() && ornament.smoke.is_none(), "{manner:?} {kind:?}");
+            }
+        }
+        assert!(Kind::ALL.iter().all(|k| !k.is_ornament()));
+    }
+
+    #[test]
+    fn who_grows_something_has_its_plants() {
+        for manner in Manner::ALL {
+            assert_eq!(art(Kind::Drinkcrop, manner).is_some(), Crop::of(manner).is_some(), "{manner:?}");
+        }
+        let stages = [0, 1, 2, 3].map(Growth::Growing).into_iter().chain([Growth::Ripe, Growth::Harvested]);
+        for (crop, growth) in Crop::ALL.into_iter().flat_map(|c| stages.clone().map(move |g| (c, g))) {
+            let (plant, shadow) = field(crop, growth);
+            assert!(!plant.shadow && shadow.shadow, "{crop:?} {growth:?}");
+            let i = plant.get();
+            assert!((5..40).contains(&i.width) && (3..45).contains(&i.height), "{crop:?} {growth:?}");
+            assert!((0..i.width as i32).contains(&plant.origin[0]), "{crop:?} {growth:?}");
+            assert!((0..=i.height as i32).contains(&plant.origin[1]), "{crop:?} {growth:?}");
+        }
+        assert_eq!(field(Crop::Vine, Growth::Growing(9)).0.origin, field(Crop::Vine, Growth::Growing(3)).0.origin);
     }
 
     #[test]
@@ -231,7 +346,7 @@ mod tests {
     #[test]
     fn the_yard_belongs_to_the_house() {
         for a in all() {
-            assert_eq!(a.yard.is_none(), a.manner == Manner::S2Romans, "{:?}", a.kind);
+            assert_eq!(a.yard.is_none(), a.manner == Manner::S2Romans || a.kind.is_ornament(), "{:?}", a.kind);
             let Some(yard) = a.yard else { continue };
             let what = format!("{:?} {:?}", a.kind, a.manner);
             let (house, [x, y]) = (a.house(false).get(), a.house(false).origin);

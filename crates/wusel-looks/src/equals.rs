@@ -170,7 +170,13 @@ pub fn own_for_s4(name: &str) -> Option<wusel_drawings::Kind> {
         "BUILDING_HEALERHUT" => K::Healer,
         "BUILDING_HUNTERHUT" => K::Hunter,
         "BUILDING_STONEMINE" => K::Stonemine,
-        _ => return None,
+        "BUILDING_SULFURMINE" => K::Sulfurmine,
+        "BUILDING_AMMOMAKERHUT" => K::Ammomaker,
+        "BUILDING_BEEKEEPERHUT" | "BUILDING_AGAVEFARMERHUT" | "BUILDING_SUNFLOWERFARMERHUT" => K::Drinkcrop,
+        _ => {
+            let number: usize = name.strip_prefix("BUILDING_EYECATCHER")?.parse().ok()?;
+            *K::ORNAMENTS.get(number.checked_sub(1)?)?
+        }
     })
 }
 
@@ -680,7 +686,9 @@ mod tests {
         assert_eq!(lent.len(), 4);
         assert!(lent.iter().all(|&k| art(k, Manner::S2Romans).is_some()));
         let names: Vec<_> = defines::BUILDING_TYPES.iter().filter_map(|(_, n)| own_for_s4(n)).collect();
-        assert_eq!(names.len(), 5);
+        assert_eq!(names.len(), 10 + 12);
+        assert_eq!(own_for_s4("BUILDING_EYECATCHER12"), Some(Kind::Ornament12));
+        assert_eq!(own_for_s4("BUILDING_EYECATCHER13"), None);
     }
 
     #[test]

@@ -382,7 +382,7 @@ def egyptian1():
 def egyptian2():
     """A cat of bronze with a collar of blue and gold."""
     mats, trim, gold, blue, teal, ruby, black, sand, water, leaves = nile()
-    black = flat("catbronze", (66, 32, 2), (156, 90, 14), (244, 180, 76), .3, rough=.45)
+    black = flat("catbronze", (92, 48, 2), (188, 120, 22), (252, 206, 104), .3, rough=.45)
     z = steps(((27, 21, 3.4), (22, 16, 9)), mats[2])
     for n, w in enumerate(shaft(-11, -8, 11, 8, 4.4, 11.4)[:2]):
         glyphs(w, 1, 6 if n else 4, blue, 1.8, n, [blue, ruby, teal])
@@ -437,7 +437,9 @@ def egyptian4():
     leaves = [flat(f"olive{i}", *c) for i, c in enumerate((((30, 44, 4), (78, 98, 14), (156, 170, 48)), ((20, 34, 4), (56, 78, 12), (116, 136, 32)), ((54, 56, 6), (116, 118, 20), (188, 184, 60))))]
     bricks((0, 0), [(18, 0), (17.6, 3)], [mats[2]], 5, 8, 4, filled=False)
     bricks((0, 0), [(15.6, 2), (14.8, 10)], mats[0], 4, 7, 3.4, filled=False)
-    hoops((0, 0), 16.6, 9.6, [trim, ruby, trim], 1.5)
+    hoop((0, 0), 15.8, 10.4, 1.3, trim, 30)
+    hoop((0, 0), 16.2, 8.2, 1.1, ruby, 30)
+    hoop((0, 0), 16.4, 6.2, 1.1, blue, 30)
     ground(12.6, M["earth"], z=8.4)
     bark = flat("palmbark", (84, 44, 6), (166, 100, 28), (232, 164, 72))
     line = smooth_line([(0, 0, 6), (2, -1.6, 24), (.6, 0, 43), (-3, 2, 60)], 7)
@@ -580,7 +582,7 @@ def egyptian8():
 
 
 def egyptian9():
-    """A scarab of golden stone, its wings edged with blue, that rolls the sun."""
+    """A golden scarab with a breast of blue that rolls the sun."""
     mats, trim, gold, blue, teal, ruby, black, sand, water, leaves = nile()
     z = steps(((34, 30, 3.4),), mats[2])
     for n, w in enumerate(shaft(-13, -11, 13, 11, z, z + 9)):
@@ -589,14 +591,14 @@ def egyptian9():
     z = steps(((30, 26, 2.4),), trim, z=z + 9)
     P = ahead((4, 0, z), 180)
     for s in (-1, 1):
-        egg(P(-4, s * 3.4, 6), (11, 6.4, 7.4), sand)
+        egg(P(-4, s * 3.4, 6), (11, 6.4, 7.4), trim)
         for i, (f, g) in enumerate(((8, 14), (-2, 3), (-10, -14))):
             tube([P(f - 2, s * 6, 4), P((f + g) / 2, s * 12, 5), P(g, s * 12.6, .8)], [1.6, 1.3, .9], trim, 6)
-    egg(P(7, 0, 5.6), (4.6, 7.6, 5.4), teal)
-    egg(P(11.6, 0, 4.6), (2.8, 4.6, 3), sand)
+    egg(P(7, 0, 5.6), (4.6, 7.6, 5.4), blue)
+    egg(P(11.6, 0, 4.6), (2.8, 4.6, 3), trim)
     tube([P(-14.6, 0, 7), P(-8, 0, 13.4), P(0, 0, 14.4), P(4, 0, 11.6)], [.9, 1.2, 1.2, .9], blue, 6)
     tube([P(3.6, -8, 5), P(3.8, 0, 12), P(3.6, 8, 5)], .9, gold, 6)
-    egg(P(18, 0, 12), 7.4, shine("sun", [(150, 60, 0), (226, 120, 10), (255, 196, 80)], .4, .2), rough=.02)
+    egg(P(18, 0, 12), 7.4, shine("sun", [(190, 74, 0), (246, 146, 10), (255, 220, 100)], .4, .2), rough=.02)
     for s in (-1, 1):
         tube([P(11, s * 4, 5), P(14, s * 7, 10), P(17, s * 6.6, 14)], [1.4, 1.2, .8], trim, 6)
 
