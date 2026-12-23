@@ -16,6 +16,10 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `large.py` | The houses of `roman2.py` large, with Blender |
 | `kit3.py` | Materials and parts for the peoples of The Settlers III: walls of blocks, slabs and plaster, tiled and shingled roofs, hoists, skins, horns |
 | `mines3.py`, `hunters3.py` | Stone mines for the Romans, Egyptians, Asians and Amazons, hunters' huts for the last three, built with `kit3.py` |
+| `parts3.py`, `garden3.py` | More parts: turned shapes, round walls of bricks, vaults, metal; leaves, flowers, columns, figures, a scaffold for what is half built |
+| `works3.py` | For The Settlers III: makers of ammunition (Romans, Egyptians, Amazons), vine grower (Romans), barley farm (Egyptians), sulfur mines (Romans, Egyptians) |
+| `fields3.py` | The plants of the two growers: vines and barley, six stages each |
+| `ornaments3.py` | Twelve ornaments for each of the four peoples of The Settlers III |
 | `pack.py` | Puts finished pictures into the crate and writes its table |
 
 Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of The Settlers III and the large pictures:
@@ -28,10 +32,15 @@ Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of Th
     blender -b --python mines3.py -- OUT egyptian house 4 40       # and roman, asian, amazon; house and frame
     python3 finish.py OUT/mine3-egyptian-house-x4.png OUT/mine3-egyptian-house-shadow.npy OUT/mine3-egyptian-house 4 .5 1.0
     blender -b --python hunters3.py -- OUT asian house 4 40       # writes hunter3-asian-house
+    blender -b --python works3.py -- OUT ammo_roman house 4 40     # and the names in UNIT; house and frame
+    blender -b --python ornaments3.py -- OUT roman house 4 30 1,5  # writes ornament-roman1-house; without numbers all twelve
+    blender -b --python fields3.py -- OUT vine 4 30                # and barley; writes field-vine-ripe and so on
     python3 pack.py OUT
     blender -b --python large.py -- OUT burner 4 40
 
 `TURN=180` in the environment shows a building of `mines3.py` or `hunters3.py` from behind, `THREADS=2` renders with two threads.
+`finish.py` takes sharpness, gain, gamma and colour as its last numbers: ammo_roman .8, vine_roman .75, sulfur_roman .8, ammo_egypt .5,
+barley_egypt .5, sulfur_egypt .5 .97, ammo_amazon .75 .92 1.05 .95, ornaments .8, field plants .7.
 `pack.py OUT NAME...` packs only these buildings. The crate keeps the numbers of each building in a file beside its pictures, and
 the table is written from these files: `pack.py -` writes it again, for example after a merge.
 
