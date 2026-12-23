@@ -10,6 +10,7 @@ use wusel_game::folk;
 use wusel_game::game::{Command, Game};
 use wusel_game::grid::{Pos, Spiral};
 use wusel_game::ids::{building, good, task};
+use wusel_game::nature::Search;
 use wusel_game::randmap::{Params, map_for_path, name_of};
 use wusel_game::rules::Rules;
 use wusel_game::script::{GameSetup, Slot};
@@ -153,13 +154,27 @@ fn every_building_can_be_built() {
     }
 }
 
+/// The Romans grow what they drink themselves.
+const VINEYARD: u16 = 35;
+
+/// Where a building can stand near the start with the most sunny slopes in its reach, as grapes need them.
+fn slope(g: &Game, player: u8, btype: u16) -> Option<Pos> {
+    let info = g.building_info(g.tribe_of(player), btype)?;
+    let (at, reach) = (info.working_pos, info.working_area_radius.max(1) as usize);
+    let eco = g.eco_of(g.players[player as usize - 1].start);
+    let good = |p: Pos| near(p.offset(at.0 as i32, at.1 as i32), reach).filter(|&c| g.search_target_ok(Search::VineSeedPos, c, eco)).count();
+    let places = near(g.players[player as usize - 1].start, 40).filter(|&p| g.world.inside(p) && g.check_build(player, btype, p).is_some());
+    places.map(|p| (good(p), p)).max_by_key(|p| p.0).map(|p| p.1)
+}
+
 /// The house that makes the drink makes it, out of its own goods.
 #[test]
 fn the_drink_is_made() {
     for f in folk::all() {
         let Some(mut g) = game(&[f.tribe, 0]) else { return };
         let house = *f.brewing.last().unwrap();
-        let b = place(&mut g, 1, house);
+        let at = if house == VINEYARD { slope(&g, 1, house) } else { spot(&g, 1, house) };
+        let b = g.place_finished_building(1, house, at.expect("a place")).unwrap();
         fill(&mut g, b);
         // (grapes take their time)
         let made = until(&mut g, 15_000, |g| g.players[0].produced[f.drink as usize] > 0);

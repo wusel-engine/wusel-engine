@@ -21,7 +21,7 @@ use wusel_game::rules::Rules;
 use wusel_game::script::{GameSetup, Slot};
 
 /// Two players, no islands, and everybody chooses his tribe.
-const MAPS: [&str; 7] = ["Rush Puppy", "Borderline", "Keep Smiling", "Barretar", "Dollar", "Omega", "Countdown"];
+const MAPS: [&str; 6] = ["Rush Puppy", "Borderline", "Keep Smiling", "Barretar", "Omega", "Countdown"];
 const NAMES: [&str; 9] = ["Romans", "Vikings", "Mayans", "Dark", "Trojans", "Egyptians", "Asians", "Amazons", "Romans3"];
 
 struct Terms {
