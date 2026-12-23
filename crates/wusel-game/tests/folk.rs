@@ -19,10 +19,20 @@ fn rules() -> Option<Arc<Rules>> {
     R.get_or_init(|| Some(Arc::new(Rules::load(&install::find()?, false).unwrap()))).clone()
 }
 
-/// A random map with these tribes, everybody against everybody.
+/// A random map with these tribes, everybody against everybody. The first player has room for
+/// everything a tribe can build that is content with little: grass and beach, as the Romans.
 fn game(tribes: &[u8]) -> Option<Game> {
+    static SEED: OnceLock<u32> = OnceLock::new();
+    let seed = *SEED.get_or_init(|| {
+        let room = |&seed: &u32| on_map(seed, &[0, 0]).is_some_and(|g| [13, 24, 44, 48].iter().all(|&b| spot(&g, 1, b).is_some()));
+        (0..60).find(room).unwrap_or(0)
+    });
+    on_map(seed, tribes)
+}
+
+fn on_map(seed: u32, tribes: &[u8]) -> Option<Game> {
     let rules = rules()?;
-    let p = Params { seed: 7, size: 256, players: tribes.len() as u32, ..Params::default() };
+    let p = Params { seed, size: 256, players: tribes.len() as u32, ..Params::default() };
     let map = map_for_path(std::path::Path::new(&name_of(&p))).unwrap();
     let mut setup = GameSetup::from_map(&map);
     setup.start_resources = 3;
@@ -40,11 +50,14 @@ fn near(p: Pos, r: usize) -> impl Iterator<Item = Pos> {
     Spiral::get().up_to(r).iter().map(move |e| p.offset(e.dx as i32, e.dy as i32))
 }
 
-fn place(g: &mut Game, player: u8, btype: u16) -> Id {
+/// Where a building can stand near the start.
+fn spot(g: &Game, player: u8, btype: u16) -> Option<Pos> {
     let start = g.players[player as usize - 1].start;
-    let at = near(start, 60)
-        .find(|&p| g.world.inside(p) && g.check_build(player, btype, p).is_some())
-        .unwrap_or_else(|| panic!("no place for {btype}"));
+    near(start, 60).find(|&p| g.world.inside(p) && g.check_build(player, btype, p).is_some())
+}
+
+fn place(g: &mut Game, player: u8, btype: u16) -> Id {
+    let at = spot(g, player, btype).unwrap_or_else(|| panic!("no place for {btype}"));
     g.place_finished_building(player, btype, at).unwrap()
 }
 
@@ -98,15 +111,17 @@ fn buildings_fit_their_people() {
             if !matches!(b.house_kind, wusel_game::ids::house::WORKUP | wusel_game::ids::house::SMALLTEMPLE) {
                 continue;
             }
-            let lists = b.anim_lists.iter().chain(worker.anim_lists.get(1));
-            let nodes = lists.filter_map(|&l| r.data.job(t, l)).flatten();
-            let handled: BTreeSet<i32> = nodes
-                .filter(|n| matches!(n.task, task::GET_GOOD_VIRTUAL | task::PUT_GOOD_VIRTUAL))
-                .map(|n| n.entity)
-                .filter(|&g| g > 0)
-                .collect();
-            let piles: BTreeSet<i32> = b.piles.iter().map(|p| p.good).filter(|&g| g > 0).collect();
-            assert!(handled.is_subset(&piles), "{what}: works with {handled:?}, has {piles:?}");
+            let goods = |t: usize| -> Option<[BTreeSet<i32>; 2]> {
+                let b = r.data.buildings[t].get(&id)?;
+                let lists = b.anim_lists.iter().chain(r.data.settlers[t].get(&b.inhabitant)?.anim_lists.get(1));
+                let nodes = lists.filter_map(|&l| r.data.job(t, l)).flatten();
+                let handled = nodes.filter(|n| matches!(n.task, task::GET_GOOD_VIRTUAL | task::PUT_GOOD_VIRTUAL)).map(|n| n.entity);
+                Some([handled.filter(|&g| g > 0).collect(), b.piles.iter().map(|p| p.good).filter(|&g| g > 0).collect()])
+            };
+            let [handled, piles] = goods(t).unwrap();
+            // (one worker of the game's files can have two trades, as the smelter)
+            let two_trades = goods(f.kin as usize).is_some_and(|[handled, piles]| !handled.is_subset(&piles));
+            assert!(two_trades || handled.is_subset(&piles), "{what}: works with {handled:?}, has {piles:?}");
         }
         // nothing is left of what only the kin has
         let goods = |b: &std::collections::HashMap<i32, wusel_formats::gamedata::BuildingInfo>| -> BTreeSet<i32> {
@@ -126,8 +141,7 @@ fn every_building_can_be_built() {
     for f in folk::all() {
         let g = game(&[f.tribe, 0]).unwrap();
         let kin = game(&[f.kin, 0]).unwrap();
-        let start = g.players[0].start;
-        let fits = |g: &Game, id: i32| near(start, 60).any(|p| g.world.inside(p) && g.check_build(1, id as u16, p).is_some());
+        let fits = |g: &Game, id: i32| spot(g, 1, id as u16).is_some();
         for (&id, b) in &r.data.buildings[f.tribe as usize] {
             let shore = matches!(building::canonical(id as u16), building::PORTA | building::SHIPYARDA);
             if shore || b.house_kind == wusel_game::ids::house::MINE || matches!(id, 5 | 31 | 32 | 49..=51 | 80) {
