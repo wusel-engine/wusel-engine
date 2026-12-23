@@ -305,7 +305,8 @@ hq:set_wares{log = 60, cloth = 30}
     assert_eq!(s.boats().map(|b| b.1.calls.len()).sum::<usize>(), 1);
     // nobody else needs a ferry yard to be near
     let yard = s.data.building("barbarians_ferry_yard").unwrap();
-    common::build_near(&mut s, 1, yard, a).expect("a place for a yard");
+    let by = s.ground.next(a, wusel_wl::ground::Dir::NW);
+    common::build_near(&mut s, 1, yard, by).expect("a place for a yard");
     until(&mut s, 3600, "a ferry", |s| s.ferry_of(waterway).is_some());
     saved(&s, 60);
     let before = common::stock(&s, 1, "gold");

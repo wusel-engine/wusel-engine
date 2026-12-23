@@ -8,7 +8,7 @@
 //! window, and what it does there — it opens lists, moves the pointer, presses
 //! buttons — see [`wusel_wl::script::screen`].
 
-use crate::act::{Act, Switch, Topic};
+use crate::act::{Switch, Topic};
 use crate::ask::Mode;
 use crate::node::{Frame, Kind, Placed};
 use crate::out::Out;

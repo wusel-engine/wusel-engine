@@ -356,12 +356,23 @@ impl State {
         let id = self.thing_of(a.get(0))?;
         let wanted = self.counted_items(lua, a)?;
         if self.is_warehouse(id) {
-            let soldier = self.tribe(self.owner(id)).soldier;
-            if wanted.iter().any(|w| w.0 == Item::Worker(soldier)) {
-                return wrong("Do not set soldiers via set_workers(), use set_soldiers() instead");
-            }
+            let owner = self.owner(id);
+            let soldier = self.tribe(owner).soldier;
             for (item, n) in wanted {
-                self.set_stock(id, item, n);
+                if item != Item::Worker(soldier) {
+                    self.set_stock(id, item, n);
+                    continue;
+                }
+                // Soldiers are somebody each: new ones know nothing yet.
+                let here = self.soldiers_at(id, false);
+                for s in here.iter().skip(n as usize) {
+                    self.warehouse_forgets(id, *s);
+                    self.remove(*s);
+                }
+                for _ in here.len()..n as usize {
+                    let s = self.create_worker(owner, soldier, self.building(id).at, None);
+                    self.warehouse_takes(id, s);
+                }
             }
             return Ok(Vec::new());
         }
@@ -594,7 +605,7 @@ impl State {
                 }
                 "building" => thing(f.building),
                 "ware_economy" => economy(Class::Wares),
-                "worker_economy" => economy(Class::Workers),
+                "worker_economy" | "debug_worker_economy" => economy(Class::Workers),
                 "roads" => {
                     let names = [(Dir::NE, "tr"), (Dir::E, "r"), (Dir::SE, "br"), (Dir::SW, "bl"), (Dir::W, "l"), (Dir::NW, "tl")];
                     let all: Vec<(Value, Value)> = names.into_iter().filter_map(|(d, n)| f.roads[d as usize].map(|r| (n.into(), thing(Some(r))))).collect();

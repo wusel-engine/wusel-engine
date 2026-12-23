@@ -658,6 +658,29 @@ impl Ground {
         out
     }
 
+    /// The nodes in the order in which Widelands' own search comes past them:
+    /// always onwards from the newest one, and some nodes several times. Who
+    /// takes any of these at random finds those more often, which farms and
+    /// foresters have their yields from.
+    pub fn visits(&self, center: Pt, radius: u32, steps: Steps) -> Vec<Pt> {
+        const AROUND: [Dir; 6] = [Dir::NE, Dir::E, Dir::SE, Dir::SW, Dir::W, Dir::NW];
+        let mut done = HashSet::new();
+        let mut open = vec![center];
+        let mut out = Vec::new();
+        while let Some(p) = open.pop() {
+            out.push(p);
+            done.insert(p);
+            let at = if p == center { At::First } else { At::Usual };
+            for d in AROUND {
+                let q = self.next(p, d);
+                if !done.contains(&q) && self.distance(center, q) <= radius && self.may_step(steps, p, q, d, at) {
+                    open.push(q);
+                }
+            }
+        }
+        out
+    }
+
     /// For animals and trees that need room: a worker can stand there, and
     /// all neighbours stay land. Without `land` it is the shore instead.
     pub fn has_space(&self, p: Pt, land: bool) -> bool {

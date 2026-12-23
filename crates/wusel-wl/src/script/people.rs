@@ -221,6 +221,10 @@ pub(super) const METHODS: &[(&str, Function)] = &[
                 }
             }
         }
+        // Flags can't stand side by side: making one may have cost the other.
+        if s.as_flag(start).is_none() || s.as_flag(end).is_none() {
+            return wrong("BaseImmovable no longer exists!");
+        }
         let id = s.create_road(start, end, dirs, waterway);
         if kind == "busy" {
             s.road_mut(id).busy = true;
@@ -251,7 +255,7 @@ fn direction(name: &str) -> Result<Dir> {
 
 impl State {
     /// The first argument as a player who plays.
-    fn who(&self, a: &Args) -> Result<u8> {
+    pub(super) fn who(&self, a: &Args) -> Result<u8> {
         match a.get(0) {
             Value::Object(o) if o.class == class::PLAYER && self.players.get(o.id as usize).is_some_and(|p| p.plays) => Ok(o.id as u8),
             v => wrong(format!("a player was expected, not {}", v.kind())),

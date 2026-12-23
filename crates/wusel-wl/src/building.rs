@@ -46,7 +46,7 @@ pub struct Queue {
     /// Wares. Workers are in the list.
     filled: u32,
     pub workers: Vec<Id>,
-    pub(crate) request: Option<Id>,
+    pub request: Option<Id>,
     /// Milliseconds in which one is used up.
     interval: u32,
     /// In a market: what it is for.

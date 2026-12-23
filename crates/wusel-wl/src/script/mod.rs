@@ -602,6 +602,16 @@ fn size_of(name: &str) -> i64 {
         "help_terrain_tree_header_space_before" => 12,
         "help_terrain_tree_header_space_after" => 3,
         "editor_tooltip_icon_gap" => 2,
+        "campaign_message_box_default_h" => 400,
+        "campaign_message_box_default_w" => 450,
+        "campaign_message_box_top_pos_y" => 25,
+        "campaign_message_box_size_step" => 50,
+        "campaign_message_box_h_min" => 150,
+        "campaign_message_box_h_max" => 600,
+        "campaign_message_box_w_min" => 200,
+        "campaign_message_box_w_max" => 500,
+        "campaign_fri02_poem_indent" => 10,
+        "map_plateau_message_pos_y" => 1,
         _ => 6,
     }
 }

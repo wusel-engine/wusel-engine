@@ -753,7 +753,7 @@ impl State {
         let steps = Steps::Onto { caps: caps::WALK, last: true };
         let begun: Vec<Id> = self
             .ground
-            .reachable(at, radius, steps)
+            .visits(at, radius, steps)
             .into_iter()
             .filter_map(|p| self.ground[p].standing.filter(|s| s.kind == Kind::Nature))
             .map(|s| s.id)

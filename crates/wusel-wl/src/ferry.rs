@@ -362,7 +362,8 @@ impl State {
         }
         if self.time - f.since > LIFE {
             self.sleep(id);
-            return self.schedule(1, Event::Destroy(id));
+            self.schedule(1, Event::Destroy(id));
+            return;
         }
         let at = self.bob(id).at;
         if self.worker(id).ware.is_some() && self.ferry_puts_down(id, at) {
@@ -394,7 +395,7 @@ impl State {
             return true;
         }
         let owner = self.owner(id);
-        let near = self.ground.reachable(at, 4, Steps::Ferry).into_iter().find(|p| {
+        let near = self.ground.visits(at, 4, Steps::Ferry).into_iter().find(|p| {
             let flag = self.standing(*p).filter(|s| s.1 == Kind::Flag);
             flag.is_some_and(|s| self.owner(s.0) == owner && self.flag(s.0).free())
         });

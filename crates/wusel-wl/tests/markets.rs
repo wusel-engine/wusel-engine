@@ -22,7 +22,7 @@ fn until(s: &mut State, seconds: u32, what: &str, mut so: impl FnMut(&State) -> 
 
 /// A finished market for each of the first two players, with its carrier.
 fn markets() -> Option<(State, [Id; 2])> {
-    let mut s = begin("Checkmate.wmf", &["barbarians", "empire"], 3)?;
+    let mut s = begin("Crater.wmf", &["barbarians", "empire"], 3)?;
     let at = [(1, "barbarians_market"), (2, "empire_market")].map(|(p, name)| build(&mut s, p, name).expect("a place for a market"));
     until(&mut s, 2400, "both markets stand", |s| {
         at.iter().all(|p| s.ground[*p].standing.is_some_and(|x| s.as_market(x.id).is_some_and(|m| m.carrier.is_some())))

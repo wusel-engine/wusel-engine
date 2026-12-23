@@ -54,6 +54,9 @@ pub struct Economy {
     splits: Vec<[Id; 2]>,
     timer: u32,
     due: Option<u32>,
+    /// The flag the coming balance is tied to: whichever economy it is in by
+    /// then gets it.
+    due_at: Option<Id>,
     districts: u32,
 }
 
@@ -333,6 +336,7 @@ impl State {
             splits: Vec::new(),
             timer: 0,
             due: None,
+            due_at: None,
             districts: 0,
         })
     }
@@ -500,12 +504,13 @@ impl State {
         let time = self.time;
         let Some(e) = self.economies.get_mut(id) else { return };
         let due = time + delay;
-        if e.flags.is_empty() || e.due.is_some_and(|d| d <= due) {
+        let Some(&flag) = e.flags.first() else { return };
+        if e.due_at == Some(flag) && e.due.is_some_and(|d| d <= due) {
             return;
         }
-        e.due = Some(due);
-        let timer = e.timer;
-        self.schedule(delay, Event::Balance(id, timer));
+        (e.due, e.due_at) = (Some(due), Some(flag));
+        let (class, timer) = (e.class, e.timer);
+        self.schedule(delay, Event::Settle(flag, class, timer));
     }
 
     /// Whether more should be made. `flag`: of the site that asks.
@@ -920,7 +925,7 @@ impl State {
             return;
         }
         e.timer = e.timer.wrapping_add(1);
-        e.due = None;
+        (e.due, e.due_at) = (None, None);
         self.check_splits(id);
         self.recalc_districts(id);
         self.create_requested_workers(id);

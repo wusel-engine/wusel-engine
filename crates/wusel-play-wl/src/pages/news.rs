@@ -148,7 +148,7 @@ pub fn paper(ask: &Ask, m: &Message) -> Paper {
             Paper { sort: Sort::Seafaring, icon, title, heading: ask.t(heading), body: ask.t(body) }
         }
         News::NoShore(b) => {
-            let (heading, body) = if house(*b).needs_waterways {
+            let (heading, body) = if ask.data().buildings[b.index()].needs_waterways {
                 ("Ferry Yard Without Shore", "Your ferry yard has not been built close enough to a shore. It will not be able to build ferries.")
             } else {
                 ("Shipyard Without Shore", "Your shipyard has not been built close enough to a shore. It will not be able to build ships.")
@@ -163,7 +163,7 @@ pub fn paper(ask: &Ask, m: &Message) -> Paper {
             let [title, heading, body] = of_trade(*told);
             // (some name only the market, the others the player before it)
             let who = ask.name(*other);
-            let values = if body.contains("%1$s") || !body.contains("Your") { [who.as_str(), market] } else { [market, market] };
+            let values = if body.contains("%1$s") || !body.contains("Your") { [who.as_str(), market.as_str()] } else { [market.as_str(), market.as_str()] };
             Paper { sort: Sort::Trade, icon: Image::file(Sort::Trade.picture()), title: ask.t(title), heading: ask.t(heading), body: ask.f(body, &values) }
         }
         News::Text { title, text, .. } => {

@@ -4,7 +4,8 @@
 //! `--scenario`: the same script can measure both programs.
 //!
 //! `cargo run --release -p wusel-wl --example scenario -- <map> [minutes]`
-//! (data: `WUSEL_DATA_WL`). Whatever a script tells is read at once; what it
+//! (data: `WUSEL_DATA_WL`; `WL_SAVE`: a file for the match at the end, for
+//! `wl-table`). Whatever a script tells is read at once; what it
 //! asked for and did not find is listed at the end.
 
 use std::path::Path;
@@ -23,7 +24,9 @@ fn main() {
     let mut files = Files::new();
     files.mount("", Path::new(&root)).expect("the data folder");
     files.mount("map", Path::new(map)).expect("the map");
-    let data = Arc::new(load(&files, &[], &Options::default()).expect("the data"));
+    // a scenario among the data can bring units of its own
+    let folder = std::fs::canonicalize(map).ok().zip(std::fs::canonicalize(&root).ok()).and_then(|(m, r)| Some(m.strip_prefix(r).ok()?.to_string_lossy().replace('\\', "/")));
+    let data = Arc::new(load(&files, &[], &Options { scenario: folder.as_deref(), ..Default::default() }).expect("the data"));
     let map = Map::read(&files, "map").expect("the map");
     let tribe = |name: &str| data.tribes.iter().position(|t| t.name == name).unwrap_or(0) as u16;
     let seats: Vec<Option<Seat>> = map.info.players.iter().map(|p| Some(Seat { tribe: tribe(p.tribe.as_deref().unwrap_or("barbarians")), start: NO_START, team: 0 })).collect();
@@ -56,6 +59,9 @@ fn main() {
         if s.left || shown > 0 {
             break;
         }
+    }
+    if let Ok(path) = std::env::var("WL_SAVE") {
+        std::fs::write(path, state.save()).expect("a place for the saved match");
     }
     if let Some(s) = &state.script {
         for m in &s.missing {

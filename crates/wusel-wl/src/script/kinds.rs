@@ -254,8 +254,16 @@ impl State {
                     "ship" => data.ships[t.ship.index()].object.name.as_str().into(),
                     "buildings" => list(lua, t.buildings.iter().map(|b| house(Some(b.0)))),
                     "immovables" => list(lua, t.immovables.iter().map(|b: &(ImmovableId, _)| object(class::IMMOVABLE, b.0.0.into()))),
-                    "wares" => columns(lua, t.wares.iter().map(|c| c.iter().map(|w| object(class::WARE, w.ware.0.into())).collect()).collect()),
-                    "workers" => columns(lua, t.workers.iter().map(|c| c.iter().map(|w| person(w.worker)).collect()).collect()),
+                    "wares" => {
+                        let mut all: Vec<WareId> = t.wares.iter().flatten().map(|w| w.ware).collect();
+                        all.sort();
+                        list(lua, all.iter().map(|w| object(class::WARE, w.0.into())))
+                    }
+                    "workers" => {
+                        let mut all: Vec<_> = t.workers.iter().flatten().map(|w| w.worker).collect();
+                        all.sort();
+                        list(lua, all.iter().map(|w| person(*w)))
+                    }
                     "collectors_points_table" => {
                         let all: Vec<Value> = t.collectors_points.iter().map(|(w, n): &(WareId, u32)| table(lua, [("ware".into(), data.wares[w.index()].object.name.as_str().into()), ("points".into(), int(*n))])).collect();
                         list(lua, all)
@@ -328,9 +336,4 @@ impl State {
             _ => return Ok(None),
         }))
     }
-}
-
-fn columns(lua: &mut Lua, all: Vec<Vec<Value>>) -> Value {
-    let all: Vec<Value> = all.into_iter().map(|c| list(lua, c)).collect();
-    list(lua, all)
 }

@@ -33,7 +33,7 @@
 //! | Controllers | not possible | the pointer jumps from control to control inside windows |
 //! | Encyclopedia | pages written by scripts | made from the same texts and numbers, without the calculated performance of most sites |
 //! | Soldiers in the attack window | sorted by hand or by number | the same |
-//! | Ships, ferries, markets, notes pinned to the land | there | not yet |
+//! | Soldiers on ships and their battles, notes pinned to the land | there | not yet |
 //! | Names of the player's own warehouses | there | shown, not yet made |
 
 pub mod act;

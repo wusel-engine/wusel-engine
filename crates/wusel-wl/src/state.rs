@@ -82,6 +82,7 @@ pub(crate) enum Event {
     Destroy(Id),
     /// The worker goes into the stock of its warehouse.
     Incorporate(Id),
+    /// An economy by itself, in old saves.
     Balance(Id, u32),
     /// What a start condition does again and again: player and step.
     Refill(u8, u16),
@@ -89,6 +90,8 @@ pub(crate) enum Event {
     Script(u32),
     Fleet(Id),
     Boats(Id),
+    /// The economy a flag is in then balances what is wanted and there is.
+    Settle(Id, Class, u32),
 }
 
 /// Something the player should see or hear. Not part of the state.
@@ -312,6 +315,11 @@ impl State {
                 }
             }
             Event::Balance(economy, timer) => self.balance(economy, timer),
+            Event::Settle(flag, class, timer) => {
+                if let Some(e) = self.as_flag(flag).and_then(|_| self.economy_of(flag, class)) {
+                    self.balance(e, timer);
+                }
+            }
             Event::Refill(player, step) => self.refill(player, step),
             Event::Script(kept) => self.wake_script(kept),
             Event::Fleet(f) => self.act_fleet(f),

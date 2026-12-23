@@ -53,6 +53,7 @@ impl Market {
 
 /// One market's part in a trade.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename = "TradeSide")]
 pub struct Side {
     /// Batches that arrived.
     pub done: u32,
@@ -147,7 +148,7 @@ pub struct Errand {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-enum Leg {
+pub(crate) enum Leg {
     Out,
     There,
     Deliver,
