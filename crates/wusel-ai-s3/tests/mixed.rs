@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A computer player of Settlers III against the one of Settlers IV, on a map of Settlers IV.
-//! Without its files the test does nothing.
+//! A computer player of Settlers III against the one of Settlers IV, on a map of Settlers III.
+//! Without the files of both games the test does nothing.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -18,27 +18,29 @@ struct End {
 
 #[test]
 fn towers_change_hands_in_both_games() {
-    let Some(folder) = &files::folder(GameId::S4) else {
-        eprintln!("skipped: no Settlers IV");
+    let (Some(of_s3), Some(of_s4)) = (&files::folder(GameId::S3), &files::folder(GameId::S4)) else {
+        eprintln!("skipped: no Settlers III or IV");
         return;
     };
     wusel_ai_s3::register();
     // One match alone may end before the weaker side has taken anything.
     let seeds: &[u32] = if cfg!(debug_assertions) { &[1] } else { &[1, 2] };
     let ends: Vec<End> = std::thread::scope(|scope| {
-        let runs: Vec<_> = seeds.iter().map(|&seed| scope.spawn(move || one_match(folder, seed))).collect();
+        let runs: Vec<_> = seeds.iter().map(|&seed| scope.spawn(move || one_match(of_s3, of_s4, seed))).collect();
         runs.into_iter().map(|run| run.join().unwrap()).collect()
     });
     println!("{ends:?}");
     if !cfg!(debug_assertions) {
-        assert!((0..2).any(|side| ends.iter().any(|end| end.taken[side] > 0)), "{ends:?}");
+        assert!(ends.iter().any(|end| end.taken != [0, 0]), "{ends:?}");
     }
 }
 
-fn one_match(folder: &Path, seed: u32) -> End {
-    let path = folder.join("Map/Multiplayer/Rush Puppy.map");
-    let map = MapData::open(GameId::S4, &path).unwrap();
-    let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(folder, true).unwrap())), wl: None };
+fn one_match(of_s3: &Path, of_s4: &Path, seed: u32) -> End {
+    // (with enough stones for both: on some maps of Settlers IV they come from mines, which
+    // Settlers III does not have)
+    let path = of_s3.join("Map/MULTI/A256-2-Quick3.map");
+    let map = MapData::open(GameId::S3, &path).unwrap();
+    let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(of_s4, true).unwrap())), wl: None };
     let mut setup = Setup::for_map(&map, "Test", "Host", vec![GameId::S3, GameId::S4]).unwrap();
     let players = [(Tribe { game: GameId::S3, number: 0 }, Some(Computer::new("jsettlers", 4))), (Tribe { game: GameId::S4, number: 1 }, None)];
     for (i, (tribe, computer)) in players.into_iter().enumerate() {
