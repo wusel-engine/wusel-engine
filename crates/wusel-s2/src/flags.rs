@@ -63,6 +63,7 @@ impl State {
             }
         }
         self.world.set_object(p, Some(id));
+        self.deposit_moves(p);
         id
     }
 

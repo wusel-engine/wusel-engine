@@ -28,8 +28,14 @@ pub static HISTORY: History = History {
 /// Fix-ups of a converted state whose new fields need more than their zero value; `from` is the
 /// format it was written in. Keep each step, oldest first, so that a save of any age goes
 /// through all of them.
-pub fn upgrade(_state: &mut crate::State, from: u32) {
+pub fn upgrade(state: &mut crate::State, from: u32) {
     debug_assert!(from <= HISTORY.current);
+    if from < 2 {
+        // Garrisons, the castle's knights and the order of leaving a store came to the first game.
+        for first in state.players.iter_mut().filter_map(|p| p.first.as_mut()) {
+            *first = first.with_usual_orders();
+        }
+    }
 }
 
 #[cfg(test)]

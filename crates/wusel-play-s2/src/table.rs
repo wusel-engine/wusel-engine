@@ -39,7 +39,8 @@ use wusel_s2::State;
 use wusel_s2::campaign::HUMAN;
 use wusel_s2::commands::{Command, Refused};
 use wusel_s2::figures::Role;
-use wusel_s2::geometry::Pt;
+use wusel_s2::data::Quality;
+use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::ground::Ground as _;
 use wusel_s2::notes::Note;
 use wusel_s2::object::Kind;
@@ -47,10 +48,10 @@ use wusel_ui_s2::art::Art;
 use wusel_ui_s2::first::art::FirstArt;
 use wusel_ui_s2::gpu::Pictures;
 use wusel_ui_s2::look::FirstTexts;
-use wusel_ui_s2::game::{self as ui, Action, Click, Game, Road, Setting};
+use wusel_ui_s2::game::{self as ui, Action, Click, Game, Point, Road, Setting};
 use wusel_ui_s2::gpu::Renderer;
 use wusel_ui_s2::paint::Painter;
-use wusel_view_s2::look::{Look, MarkInfo};
+use wusel_view_s2::look::{Look, MarkInfo, Site};
 use wusel_view_s2::s2look::S2Look;
 use wusel_view_s2::scene::{Land, Mark, Player, RoadKind};
 use wusel_view_s2::view;
@@ -1207,6 +1208,22 @@ impl Table {
         Some(more)
     }
 
+    /// The first game's pointer, which stays where the player has put it: what fits there, dots
+    /// around it, and where the house's flag would be.
+    fn chosen(&self, state: &State, place: &Place, at: Point) -> Vec<Mark> {
+        let p = names::rules_point(at);
+        let quality = |p| place.seat.player.map_or(Quality::Nothing, |player| state.quality(p, player));
+        let site = names::site_mark(quality(p)).filter(|_| state.flag_at(p).is_none());
+        let flag = state.world.next(p, Dir::SE);
+        let has_flag = site.is_some_and(|s| s != Site::Flag) && state.flag_at(flag).is_none();
+        let around = Dir::ALL.map(|d| {
+            let q = names::point(state.world.next(p, d));
+            let what = if d == Dir::SE && has_flag { MarkInfo::Site(Site::Flag) } else { MarkInfo::Beside };
+            Mark::new(q.x, q.y, what)
+        });
+        std::iter::once(Mark::new(at.x, at.y, MarkInfo::Cursor(site))).chain(around).collect()
+    }
+
     fn marks(&self, state: &State, i: usize, window: &view::Window) -> Vec<Mark> {
         let place = &self.places[i];
         let land = place.land(&self.shared);
@@ -1215,6 +1232,7 @@ impl Table {
         if self.shared.bare {
             return marks;
         }
+        let is_first = self.shared.look.first.is_some();
         if let Some(player) = place.seat.player.filter(|_| place.aid) {
             for p in eyes::nodes(land, window) {
                 if let Some(site) = names::site_mark(state.quality(p, player)) {
@@ -1241,10 +1259,14 @@ impl Table {
                 let at = wusel_view_s2::look::Direction::ALL.iter().position(|&o| o == d).unwrap_or(0);
                 wusel_view_s2::look::Direction::ALL[(at + 3) % 6]
             });
-            marks.extend(Mark::road(land, (end.x, end.y), &next, back));
-        }
-        if let Some(p) = place.ui.chosen_point() {
-            marks.push(Mark::new(p.x, p.y, MarkInfo::Selected));
+            let road = if is_first { Mark::road_of_first } else { Mark::road };
+            marks.extend(road(land, (end.x, end.y), &next, back));
+        } else if let Some(p) = place.ui.chosen_point() {
+            if is_first {
+                marks.extend(self.chosen(state, place, p));
+            } else {
+                marks.push(Mark::new(p.x, p.y, MarkInfo::Selected));
+            }
         }
         // Nothing hovers over the map while a finger or a window is used.
         let steps = place.contexts(&self.shared).contains(&input_context::MENU);
@@ -1263,7 +1285,7 @@ impl Table {
                 marks.extend(ring.into_iter().map(|p| Mark::new(p.x, p.y, MarkInfo::Range)));
             }
         }
-        if hovers {
+        if hovers && (!is_first || self.shared.options.ui.direct_windows) {
             let p = names::point(q);
             let site = place.seat.player.and_then(|player| names::site_mark(state.quality(q, player)));
             marks.push(Mark::new(p.x, p.y, MarkInfo::Cursor(site)));

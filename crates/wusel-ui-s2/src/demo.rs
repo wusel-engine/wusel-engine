@@ -401,7 +401,7 @@ impl Game for Demo {
             place::HARBOR_SITE => n.site = Some(Size::Harbor),
             place::FLAG => n.flag = Some(Flag::default()),
             place::WATER_FLAG => (n.flag, n.water) = (Some(Flag::default()), true),
-            place::HOME_FLAG => n.flag = Some(Flag { headquarters: true }),
+            place::HOME_FLAG => n.flag = Some(Flag { headquarters: true, ..Flag::default() }),
             place::ROAD => (n.road, n.donkeys) = (true, self.rules.donkey_roads),
             place::FREE => {}
             place::ENEMY | place::STRONG_ENEMY => {
@@ -522,7 +522,7 @@ impl Game for Demo {
     }
 
     fn outline(&self, _layers: Layers) -> Outline {
-        Outline { image: self.outline.clone(), width: WIDTH, height: HEIGHT, center: self.center, view: (18, 27), leaning: false }
+        Outline { image: self.outline.clone(), width: WIDTH, height: HEIGHT, center: self.center, view: (18, 27), leaning: false, shift: 0 }
     }
 
     fn road(&self, road: &Road, to: Point) -> Option<Vec<(Direction, Point)>> {

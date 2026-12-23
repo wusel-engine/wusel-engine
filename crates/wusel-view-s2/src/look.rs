@@ -588,6 +588,10 @@ pub enum MarkInfo {
     Target,
     /// Over the head of a soldier in armour.
     Armor,
+    /// The first game: the road cannot go there.
+    RoadBlocked,
+    /// The first game: beside the place the player has chosen.
+    Beside,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

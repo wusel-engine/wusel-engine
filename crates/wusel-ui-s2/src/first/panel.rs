@@ -42,9 +42,16 @@ fn group(window: Window) -> Group {
     match window {
         Node(_) => Group::Place,
         Map => Group::Map,
-        First(Leaf::Statistics | Leaf::Settlers | Leaf::Idle | Leaf::FoodChain | Leaf::MaterialChain)
+        First(
+            Leaf::Statistics
+            | Leaf::Settlers
+            | Leaf::Idle
+            | Leaf::FoodChain
+            | Leaf::MaterialChain
+            | Leaf::Faces,
+        )
         | Statistics | Merchandise | Stock | Buildings | Productivity => Group::Statistics,
-        First(Leaf::Food | Leaf::Boards | Leaf::Coal | Leaf::Knights)
+        First(Leaf::Food | Leaf::Boards | Leaf::Coal | Leaf::Knights | Leaf::Evacuation)
         | MainMenu | Distribution | Transport | Tools | Military | GameMenu | Save | Load | EndGame | Keyboard => {
             Group::Settings
         }

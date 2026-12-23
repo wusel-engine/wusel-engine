@@ -16,6 +16,7 @@ use crate::arena::ObjId;
 use crate::commands::{Command, Refused};
 use crate::data::{Good, MILITARY_SCALE, RANKS, SOLDIERS};
 use crate::event::Timer;
+use crate::first;
 use crate::figures::soldier::{Act, Attack, Task};
 use crate::geometry::{Dir, Pt};
 use crate::notes::{Message, Note};
@@ -268,6 +269,9 @@ impl State {
 
     /// How many soldiers shall be here, by the player's settings.
     pub fn required_troops(&self, id: ObjId) -> u32 {
+        if let Some([most, _]) = self.garrison(id) {
+            return most.min(self.max_troops(id));
+        }
         let i = 4 + self.military(id).border as usize;
         let setting = u32::from(self.player(self.node(id).player).military_settings[i]);
         (self.max_troops(id) - 1) * setting / u32::from(MILITARY_SCALE[i]) + 1
@@ -498,7 +502,10 @@ impl State {
         let player = self.node(id).player;
         let setting = u32::from(self.player(player).military_settings[3]);
         let troops = self.military(id).troops.len() as u32;
-        let count = troops.saturating_sub(1) * setting / u32::from(MILITARY_SCALE[3]);
+        let count = match self.garrison(id) {
+            Some([_, least]) => troops.saturating_sub(least.max(1)),
+            None => troops.saturating_sub(1) * setting / u32::from(MILITARY_SCALE[3]),
+        };
         let pos = self.pos(id);
         let distance = self.world.size().distance(pos, at);
         // One fewer per node beyond the distance.
@@ -569,6 +576,7 @@ impl State {
         let (radius, attack_distance) = (territory(self, id), self.book(player).attack_distance);
         let reach = |troops: u32| attack_distance + troops - 1;
         let before = std::mem::take(&mut self.military_mut(id).border);
+        let first = self.is_first(player);
         for other in self.world.military_near(pos, 3) {
             let owner = self.node(other).player;
             if Some(other) == except || owner == player || !self.can_attack(owner, player) {
@@ -578,6 +586,8 @@ impl State {
             let distance = self.world.size().distance(pos, place);
             let mut border = if distance <= radius + territory(self, other) {
                 Border::Near
+            } else if first {
+                first::threat(distance)
             } else if distance < reach(self.max_troops(id))
                 || (self.is_military(other) && distance < reach(self.max_troops(other)))
             {
@@ -598,6 +608,7 @@ impl State {
             }
         }
         if self.military(id).border <= Border::Mid
+            && !first
             && self.settings.options.sea_attack != SeaAttack::Off
             && self.world.seas.harbors.iter().any(|h| self.world.size().distance(pos, h.pos) < SEA_ATTACK_DISTANCE + 2)
         {
@@ -609,10 +620,14 @@ impl State {
 
     /// Somebody has built nearby.
     fn enemy_near(&mut self, id: ObjId, border: Border) {
+        let first = self.is_first(self.node(id).player);
         let own = &mut self.military_mut(id).border;
         let before = *own;
         if border == Border::Near || (border == Border::Mid && *own == Border::Far) {
             *own = border;
+        }
+        if first {
+            *own = border.max(before);
         }
         self.border_was(id, before);
         self.regulate_troops(id);

@@ -88,6 +88,10 @@ pub trait Game {
     /// The outline map with the wanted layers, and the size of the map in
     /// nodes.
     fn outline(&self, layers: Layers) -> Outline;
+    /// What there is at a node, for the first game's map.
+    fn sight(&self, _at: Point) -> Sight {
+        Sight::default()
+    }
     /// The way a road under construction would take on to `to`: directions
     /// and points after its last point.
     fn road(&self, road: &Road, to: Point) -> Option<Vec<(Direction, Point)>>;
@@ -107,6 +111,21 @@ pub trait Game {
     /// Gold, iron, coal and stone in the ground around, each from 0 (nothing) to 9.
     fn deposits(&self, _at: Point) -> [u8; 4] {
         [0; 4]
+    }
+    /// How well buildings of a kind are supplied with a good, in percent: nothing if there are
+    /// none. The headquarters stands for building sites, the guard house and coins for the gold in
+    /// all houses of knights.
+    fn supply(&self, _kind: Building, _good: Good) -> Option<u8> {
+        None
+    }
+    /// Land, points for buildings and strength of a player at the same distances, oldest first;
+    /// `span`: half an hour, two, ten or fifty.
+    fn score(&self, _player: usize, _span: usize) -> Vec<[u32; 3]> {
+        Vec::new()
+    }
+    /// Goods of a kind made in each of the last minutes, oldest first.
+    fn made(&self, _good: Good) -> Vec<u32> {
+        Vec::new()
     }
     /// Everybody of a kind, those at work included.
     fn everybody(&self, _of: Job) -> u32 {
@@ -189,7 +208,7 @@ pub struct Thoughts {
 }
 
 /// What a player has in the first game only.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct First {
     /// No castle yet: the player has to choose a place.
     pub wants_castle: bool,
@@ -198,6 +217,17 @@ pub struct First {
     /// How many more knights there are swords, shields and people for.
     pub knights: u32,
     pub gold: u32,
+    /// Carriers at work on the water.
+    pub sailors: u32,
+    /// All goods, carried first to carried last.
+    pub transport: Vec<Good>,
+    /// The same for leaving a store that is emptied.
+    pub evacuation: Vec<Good>,
+    /// Most and least knights in the houses, from 0 to 4, by how near an enemy is: far to near.
+    pub garrisons: [[u8; 2]; 4],
+    /// So many shall stay in the castle, and are there.
+    pub castle_knights: u8,
+    pub castle_now: u32,
 }
 
 /// Something kept in stores.
@@ -370,6 +400,8 @@ pub struct Node {
 pub struct Flag {
     /// That of the headquarters, which cannot be pulled down.
     pub headquarters: bool,
+    /// Where roads begin: west, northwest and so on clockwise.
+    pub roads: [bool; 6],
 }
 
 /// Soldiers that can take part.
@@ -704,9 +736,37 @@ pub struct Outline {
     /// The map ends at its edges, and the left and right ones lean to the left: every row
     /// begins half a node farther left than the one above.
     pub leaning: bool,
+    /// Below a map without edges it goes on so many nodes further to the east.
+    pub shift: u16,
+}
+
+/// What a small map shows of a node besides its land.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Sight {
+    /// Index into [`Game::players`].
+    pub owner: Option<u8>,
+    pub house: bool,
+    pub road: bool,
 }
 
 impl Outline {
+    /// The node `dx` halves of a node and `dy` rows from the middle of the view, if the map has it.
+    pub fn around(&self, dx: i32, dy: i32) -> Option<Point> {
+        let (w, h) = (self.width.max(1) as i32, self.height.max(1) as i32);
+        let y = self.center.y as i32 + dy;
+        let x = 2 * self.center.x as i32 + (self.center.y as i32 & 1) + dx;
+        if self.leaning {
+            // Row by row the map begins half a node farther left.
+            let from_edge = x + (y + 1) / 2 * 2 - (y & 1);
+            if !(0..h).contains(&y) || !(0..2 * w).contains(&from_edge.rem_euclid(2 * w)) {
+                return None;
+            }
+        }
+        let row = y.rem_euclid(h);
+        let x = (x + 2 * y.div_euclid(h) * self.shift as i32 - (row & 1)).div_euclid(2);
+        Some(Point { x: x.rem_euclid(w) as u16, y: row as u16 })
+    }
+
     /// Width of the picture in nodes.
     pub fn columns(&self) -> i32 {
         self.width.max(1) as i32 + if self.leaning { self.height as i32 / 2 } else { 0 }
@@ -831,6 +891,15 @@ pub enum Action {
     PlaceCastle(Point),
     /// In the first game: so many people become knights now.
     CallKnights(u16),
+    /// In the first game: a good comes to another place in the order of transport or (`stores`)
+    /// of leaving a store.
+    MoveGood { good: Good, to: u8, stores: bool },
+    UsualOrder { stores: bool },
+    /// In the first game: one step more or fewer knights in houses, by how near the enemy is.
+    Garrison { threat: u8, least: bool, more: bool },
+    /// In the first game: one more or fewer in the castle.
+    KeepKnights { more: bool },
+    RelieveKnights,
 
     // Only this player's screen.
     /// Shows this point in the middle of the view.
@@ -926,7 +995,12 @@ impl Action {
             | ShipCancel { .. }
             | Treaty { .. }
             | PlaceCastle(_)
-            | CallKnights(_) => true,
+            | CallKnights(_)
+            | MoveGood { .. }
+            | UsualOrder { .. }
+            | Garrison { .. }
+            | KeepKnights { .. }
+            | RelieveKnights => true,
             _ => false,
         }
     }
@@ -939,7 +1013,7 @@ mod tests {
     #[test]
     fn places_on_a_leaning_map() {
         let image = Arc::new(Image { width: 1, height: 1, origin_x: 0, origin_y: 0, rgba: vec![0; 4] });
-        let mut o = Outline { image, width: 8, height: 6, center: Point::default(), view: (2, 2), leaning: true };
+        let mut o = Outline { image, width: 8, height: 6, center: Point::default(), view: (2, 2), leaning: true, shift: 0 };
         assert_eq!(o.columns(), 11);
         for y in 0..6 {
             for x in 0..8 {
@@ -952,6 +1026,10 @@ mod tests {
         assert_eq!(o.node(0, 0), Point { x: 0, y: 0 });
         assert_eq!(o.node(20, 9), Point { x: 4, y: 5 });
         o.leaning = false;
+        (o.shift, o.center) = (3, Point { x: 2, y: 5 });
+        assert_eq!(o.around(0, 0), Some(o.center));
+        assert_eq!((o.around(1, 1), o.around(-1, -1)), (Some(Point { x: 6, y: 0 }), Some(Point { x: 2, y: 4 })));
+        o.shift = 0;
         assert_eq!((o.columns(), o.place(Point { x: 7, y: 5 }), o.node(9, -1)), (8, (7, 5), Point { x: 1, y: 5 }));
     }
 }

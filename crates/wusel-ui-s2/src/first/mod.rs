@@ -27,6 +27,16 @@ const SLIDER_END: i32 = 7;
 /// Numbers and texts in the windows.
 pub const GREEN: [u8; 3] = [0x73, 0xB3, 0x43];
 
+/// The colours of the first four parties: light blue, light red, magenta, light yellow.
+pub const COLORS: [[u8; 3]; 4] = [[0x00, 0xE4, 0xE4], [0xCC, 0x60, 0x60], [0xDC, 0x78, 0xEC], [0xEC, 0xEC, 0x88]];
+
+/// The icon of a player's face: one of the opponents, or the player's own.
+pub fn face(portrait: Option<u8>) -> usize {
+    use wusel_formats_s1::content::icons::FACE;
+    const PLAYER: usize = 11;
+    FACE + portrait.map_or(PLAYER, |n| usize::from(n) % PLAYER)
+}
+
 /// A picture of the archive.
 pub fn entry(n: usize) -> Pic {
     Pic::First(n as u16)
@@ -44,7 +54,7 @@ fn shield(g: Good) -> bool {
 }
 
 /// In the first game's order.
-const GOODS: [Good; 26] = [
+pub(crate) const GOODS: [Good; 26] = [
     Good::Fish,
     Good::Ham,
     Good::Meat,
@@ -142,6 +152,45 @@ fn building(b: Building) -> Option<FirstBuilding> {
         Building::Farm => F::Farm,
         _ => return None,
     })
+}
+
+/// The wooden frame around the view: two posts, a beam on top, and boards beside the panel at
+/// the bottom.
+pub fn border(p: &mut Painter, w: i32, h: i32, panel: Rect) {
+    const POST: (i32, i32) = (16, 200);
+    /// The lower part of a post goes on and on.
+    const AGAIN: i32 = 80;
+    let h = h - panel.h;
+    for (post, x) in screen::POSTS.map(entry).into_iter().zip([0, w - POST.0]) {
+        let mut y = 0;
+        while y < h {
+            let from = if y == 0 { 0 } else { AGAIN };
+            let part = rect(0, from, POST.0, (POST.1 - from).min(h - y));
+            p.part(post, false, part, x, y, [255; 4]);
+            y += POST.1 - from;
+        }
+    }
+    const BEAM: (i32, i32) = (320, 8);
+    let (left, right) = (POST.0, w - POST.0);
+    p.clip(rect(left, 0, right - left, BEAM.1));
+    let mut x = left;
+    while x + BEAM.0 < right {
+        p.pic(entry(screen::BAR), x, 0);
+        x += 288;
+    }
+    p.pic(entry(screen::BAR), right - BEAM.0, 0);
+    p.unclip();
+    // Boards of three pieces.
+    const BOARDS: [i32; 3] = [0, 24, 120];
+    const WHOLE: i32 = 144;
+    let pieces = (panel.x.max(0) + WHOLE - 1) / WHOLE;
+    for n in 0..pieces {
+        for start in [panel.x - (n + 1) * WHOLE, panel.right() + n * WHOLE] {
+            for (i, x) in BOARDS.into_iter().enumerate() {
+                p.pic(entry(screen::WOOD + i), start + x, panel.y);
+            }
+        }
+    }
 }
 
 /// The frame of a window and its pattern.

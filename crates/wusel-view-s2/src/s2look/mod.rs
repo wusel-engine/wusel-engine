@@ -481,6 +481,8 @@ impl Look for S2Look {
             },
             MarkInfo::RoadBack => m::ROAD_BACK,
             MarkInfo::Range | MarkInfo::Military | MarkInfo::Target | MarkInfo::Armor => m::ROAD_POINT,
+            // Nothing: these are the first game's.
+            MarkInfo::RoadBlocked | MarkInfo::Beside => return true,
         }));
         true
     }

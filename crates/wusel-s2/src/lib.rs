@@ -147,6 +147,7 @@ pub mod economy;
 pub mod event;
 pub mod fights;
 pub mod first;
+pub mod first_charts;
 pub mod first_land;
 pub mod figures;
 pub mod flags;

@@ -58,6 +58,8 @@ pub enum CarrierState {
     ComeBack,
     /// A boat without a waterway looks for land.
     Adrift,
+    /// New on his road: in the first game he goes to its middle before he does anything.
+    Settle,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -175,6 +177,10 @@ impl State {
         figure.road = Some(road);
         figure.road_pos = 0;
         figure.road_back = back;
+        if self.is_first(self.fig(id).player) {
+            self.set_carrier(id, CarrierState::Settle);
+            return;
+        }
         self.set_carrier(id, CarrierState::ToMiddle);
         if self.are_ware_jobs(road, back, kind, true) {
             if let Some(ware) = self.take_ware_from_flag(flag, dir, false, Some(id)) {
@@ -192,6 +198,7 @@ impl State {
     pub(super) fn carrier_walked(&mut self, id: ObjId) {
         match self.carrier_state(id) {
             CarrierState::ToMiddle => self.carrier_to_middle(id),
+            CarrierState::Settle => self.carrier_settles(id),
             CarrierState::Fetch => {
                 let (_, road) = self.work_road(id);
                 if self.fig(id).road_pos == self.road(road).len() {
@@ -228,6 +235,20 @@ impl State {
             }
             CarrierState::Adrift => self.carrier_drifts(id),
             CarrierState::OnTheWay | CarrierState::WaitForWare | CarrierState::WaitForSpace => {}
+        }
+    }
+
+    fn carrier_settles(&mut self, id: ObjId) {
+        let (kind, road) = self.work_road(id);
+        let (pos, back) = (self.fig(id).road_pos, self.fig(id).road_back);
+        if pos < self.road(road).len() / 2 {
+            self.walk_on(id);
+        } else if self.are_ware_jobs(road, back, kind, false) || !self.are_ware_jobs(road, !back, kind, false) {
+            self.set_carrier(id, CarrierState::ToMiddle);
+            self.carrier_to_middle(id);
+        } else {
+            self.set_carrier(id, CarrierState::Fetch);
+            self.carrier_walked(id);
         }
     }
 

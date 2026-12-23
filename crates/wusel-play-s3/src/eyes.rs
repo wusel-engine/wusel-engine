@@ -7,6 +7,7 @@
 //! only. Behind the fog the land and the buildings of others stay as they were
 //! when somebody last looked.
 
+use crate::light::Light;
 use crate::names;
 use crate::selection::Selection;
 use crate::terrain::{self, PAUSE, Terrain};
@@ -161,6 +162,7 @@ pub struct Eyes {
     pub changes: u32,
     /// The highest point, in the rules' steps.
     highest: u8,
+    light: Light,
     /// The row that is compared next.
     next: usize,
     /// For each row, up to which look the land was taken over from the terrain.
@@ -208,6 +210,7 @@ impl Eyes {
             scene: SceneData { land, players, ..SceneData::default() },
             changes: 1,
             highest: 0,
+            light: Light::default(),
             next: 0,
             taken: vec![0; height.max(0) as usize],
             changed: false,
@@ -268,6 +271,9 @@ impl Eyes {
             // What lies behind the fog of a savegame is not known better.
             self.take(reader, terrain, y, 0..terrain.width, true);
         }
+        if self.player.is_some() {
+            self.light.everywhere(&mut self.scene.land);
+        }
         self.remember_buildings(state, true);
         self.tell();
     }
@@ -296,6 +302,8 @@ impl Eyes {
         for y in self.next..(self.next + part).min(terrain.height) {
             self.untold |= self.take(reader, terrain, y, 0..terrain.width, false);
         }
+        let rows = self.next..(self.next + part).min(terrain.height);
+        self.untold |= self.light.elsewhere(&mut self.scene.land, rows, if begins { &[] } else { views });
         self.next += part;
         if self.next >= terrain.height {
             (self.next, self.due) = (0, true);
@@ -308,6 +316,9 @@ impl Eyes {
         let pause = if turn.1 > 2 { 2 * PAUSE } else { PAUSE };
         if !begins && !(terrain.looks() + turn.0).is_multiple_of(pause) {
             return;
+        }
+        for view in views {
+            self.changed |= self.light.view(&mut self.scene.land, view);
         }
         self.remember_buildings(state, false);
         let moved = views != self.views;
@@ -681,7 +692,7 @@ fn ship(state: &State, m: &Movable, people: shown::People, selected: bool, now: 
     }
 }
 
-/// Which of the kinds of trees grows somewhere. The rules do not know kinds:
+/// Which of the kinds of trees was planted somewhere. The rules do not know that:
 /// woods of one kind with a few others look like those of the original's maps.
 fn tree(p: Pos) -> u8 {
     let mix = |a: i32, b: i32| {
@@ -706,6 +717,8 @@ fn nature(p: Pos, n: &Nature, now: u32) -> Option<NatureInfo> {
         };
         NatureInfo::Crop { crop, phase }
     };
+    // Those of the map have one.
+    let kind = || n.left.checked_sub(1).unwrap_or_else(|| tree(p));
     Some(match n.kind {
         NatureKind::Tree => {
             let phase = match n.stage {
@@ -713,9 +726,9 @@ fn nature(p: Pos, n: &Nature, now: u32) -> Option<NatureInfo> {
                 Stage::Ripe => TreePhase::Grown,
                 Stage::Dead => TreePhase::Dead(progress),
             };
-            NatureInfo::Tree { kind: tree(p), phase }
+            NatureInfo::Tree { kind: kind(), phase }
         }
-        NatureKind::BurningTree => NatureInfo::Tree { kind: tree(p), phase: TreePhase::Burning },
+        NatureKind::BurningTree => NatureInfo::Tree { kind: kind(), phase: TreePhase::Burning },
         NatureKind::Stone => NatureInfo::Stone { left: n.left },
         NatureKind::StoneRest => NatureInfo::Stone { left: 0 },
         NatureKind::Corn => crop(Crop::Corn),

@@ -42,12 +42,12 @@ const STOCK_ROWS: [f32; 6] = [-4.0, -2.0, 2.0, 3.0, 2.0, -2.0];
 /// Grown trees in the order of the map files' kinds, and the sequences with
 /// their young and falling pictures. Always two kinds share these.
 const TREES: [(u16, u16); TREE_KINDS as usize] = [
+    (7, 9),
+    (8, 9),
     (1, 3),
     (2, 3),
     (4, 6),
     (5, 6),
-    (7, 9),
-    (8, 9),
     (10, 12),
     (11, 12),
     (13, 15),
@@ -254,12 +254,20 @@ fn image(picture: &Picture, player: Option<&Picture>) -> Image {
         rgba
     };
     let empty = || vec![0; width as usize * height as usize * 4];
-    let rgba = if picture.is_empty() { empty() } else { spread(picture) };
+    let mut rgba = if picture.is_empty() { empty() } else { spread(picture) };
     let player = player.filter(|p| !p.is_empty()).map(|p| {
         let mut layer = spread(p);
-        for (own, above) in layer.chunks_exact_mut(4).zip(rgba.chunks_exact(4)) {
-            if above[3] > 0 {
-                own[3] = 0;
+        for (own, plain) in layer.chunks_exact_mut(4).zip(rgba.chunks_exact_mut(4)) {
+            let [r, g, b, share] = [own[0], own[1], own[2], own[3]];
+            if plain[3] > 0 || share == 0 {
+                own.copy_from_slice(&[0; 4]);
+            } else if [r, g, b] == [0; 3] {
+                // darker than the player's colour: only that, multiplied
+                own.copy_from_slice(&[share, share, share, 255]);
+            } else {
+                // between another colour and the player's
+                plain.copy_from_slice(&[r, g, b, 255]);
+                own.copy_from_slice(&[255, 255, 255, share]);
             }
         }
         layer
@@ -817,12 +825,12 @@ mod tests {
             rgba,
         };
         let main = picture(-2, 2, vec![9, 9, 9, 255, 0, 0, 0, 0]);
-        let player = picture(-2, 3, [[100, 100, 100, 255]; 3].concat());
+        let player = picture(-2, 3, [[0, 0, 0, 100], [0, 0, 0, 200], [41, 123, 41, 60]].concat());
         let all = image(&main, Some(&player));
         assert_eq!((all.width, all.height, all.origin), (3, 1, [2, 5]));
         assert_eq!(all.rgba[..4], [9, 9, 9, 255]);
-        let alpha: Vec<u8> = all.player.unwrap().chunks_exact(4).map(|p| p[3]).collect();
-        assert_eq!(alpha, [0, 255, 255]);
+        assert_eq!(all.rgba[4..], [0, 0, 0, 0, 41, 123, 41, 255]);
+        assert_eq!(all.player.unwrap(), [[0; 4], [200, 200, 200, 255], [255, 255, 255, 60]].concat());
         assert_eq!(image(&picture(0, 0, vec![]), None).width, 0);
     }
 

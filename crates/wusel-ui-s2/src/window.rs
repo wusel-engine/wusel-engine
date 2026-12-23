@@ -77,6 +77,10 @@ pub enum Leaf {
     Boards,
     Coal,
     Knights,
+    /// The order in which goods leave a store that is emptied.
+    Evacuation,
+    /// The players' faces and colours.
+    Faces,
     /// What the ground around a place holds, before the castle stands.
     Ground(Point),
 }
@@ -153,7 +157,10 @@ impl Window {
             // The newest letter.
             Self::Post => s.page = usize::MAX,
             Self::Save => s.text = cx.game.saves().first().map_or(String::new(), |g| g.name.clone()),
+            // The first game shows the land and the buildings on it.
+            Self::Map if cx.look.first.is_some() => s.flags = 1 << 1,
             Self::Map => s.flags = 7,
+            Self::Statistics if cx.look.first.is_some() => {}
             // An hour.
             Self::Statistics | Self::Merchandise => s.sub = 1,
             _ => {}

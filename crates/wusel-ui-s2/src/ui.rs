@@ -263,8 +263,11 @@ impl Ui {
     fn area(&self, w: &Open, size: (i32, i32)) -> Rect {
         let h = if w.folded { frame::FOLDED } else { size.1 };
         if self.single() {
-            let below = if self.is_first() { panel::SIZE.1 } else { 0 };
-            let (x, y) = ((self.size.0 - size.0) / 2, (self.size.1 - below - h) / 2);
+            let (x, y) = match self.is_first() {
+                // Always at the same place, just above the panel.
+                true => (self.panel().x + 96, self.panel().y - 19 - h),
+                false => ((self.size.0 - size.0) / 2, (self.size.1 - h) / 2),
+            };
             return rect(x.max(0), y.max(0), size.0, h);
         }
         rect(w.at.0, w.at.1, size.0, h).kept_in(self.view())
@@ -683,7 +686,7 @@ impl Ui {
                     self.set(*setting, v, out);
                 }
             }
-            Kind::Map { .. } => {
+            Kind::Map { .. } | Kind::Around { .. } => {
                 self.held = Some(Held::Map { window: id });
                 self.press_map(game, id, out);
             }
@@ -742,6 +745,18 @@ impl Ui {
         let p = self.place(game, w);
         let area = self.area(w, p.size);
         for item in &p.items {
+            if let Kind::Around { outline, look } = &item.kind {
+                let a = item.at.moved(area.x, area.y);
+                let (dx, dy) = (x - a.x - a.w / 2, y - a.y - a.h / 2);
+                let to = if look.large { outline.around(dx, dy.div_euclid(2)) } else { outline.around(2 * dx, dy) };
+                out.extend(to.map(Action::GoTo));
+                // The original's map has done its duty then.
+                if !self.options.direct_windows {
+                    self.held = None;
+                    self.close(i);
+                }
+                return;
+            }
             if let Kind::Map { outline, .. } = &item.kind {
                 let a = item.at.moved(area.x, area.y);
                 let (x, y) = ((x - a.x).clamp(0, a.w - 1), (y - a.y).clamp(0, a.h - 1));
@@ -1238,6 +1253,9 @@ impl Ui {
                     let (column, row) = outline.place(outline.center);
                     out.push(Action::GoTo(outline.node(column + left_right * step, row + up_down * step)));
                 }
+                Kind::Around { outline, .. } => {
+                    out.extend(outline.around(8 * left_right, 4 * up_down).map(Action::GoTo));
+                }
                 Kind::World { window } => {
                     let step = 40 * self.scale as i32;
                     let (dx, dy) = (left_right * step, up_down * step);
@@ -1304,7 +1322,7 @@ impl Ui {
         let item = p.items[n].clone();
         self.windows[i].chosen = Some(item.at);
         match item.kind {
-            Kind::Slider { .. } | Kind::Map { .. } | Kind::World { .. } => self.windows[i].adjust ^= true,
+            Kind::Slider { .. } | Kind::Map { .. } | Kind::Around { .. } | Kind::World { .. } => self.windows[i].adjust ^= true,
             Kind::Edit { text } if self.windows[i].window != Window::Letters => {
                 self.open(game, Window::Letters);
                 if let Some(w) = self.windows.last_mut() {
@@ -1345,7 +1363,9 @@ impl Ui {
         let first = self.is_first();
         let Some(road) = &mut self.road else { return out };
         if road.points.last() == Some(&at) {
-            self.open(game, Window::Road);
+            if !first {
+                self.open(game, Window::Road);
+            }
         } else if let Some(n) = road.points.iter().position(|p| *p == at) {
             // Back to this point.
             road.points.truncate(n + 1);
@@ -1360,7 +1380,7 @@ impl Ui {
             if game.node(at).flag.is_some() {
                 self.finish_road(&mut out);
             }
-        } else {
+        } else if !first {
             self.open(game, Window::Road);
         }
         out
@@ -1435,7 +1455,9 @@ impl Ui {
     pub fn paint(&self, game: &dyn Game) -> Vec<Draw> {
         let mut p = Painter::new(&self.look);
         let view = self.view();
-        if self.border && !self.small && !self.is_first() {
+        if self.border && self.is_first() {
+            first::border(&mut p, view.w, view.h, self.panel());
+        } else if self.border && !self.small {
             frame::border(&mut p, view.w, view.h);
         }
         let mut hint: Option<(String, Rect)> = None;

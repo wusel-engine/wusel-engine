@@ -224,7 +224,7 @@ fn color(
     if fog == UNEXPLORED {
         return [0; 3];
     }
-    let light = fog as f32 / VISIBLE as f32;
+    let light = land.light(x, y) as f32 / VISIBLE as f32;
     let shaded = |c: [f32; 3], light: f32| c.map(|c| (c * light).min(255.0) as u8);
     let owner = land.owner(x, y);
     if options.territory == Territory::Borders && owner != NOBODY {

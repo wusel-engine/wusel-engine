@@ -4,7 +4,7 @@
 //! program, a map editor and pictures of maps.
 
 use crate::{
-    look::{NatureInfo, TREE_KINDS, TreePhase},
+    look::{NatureInfo, TreePhase},
     scene::*,
 };
 use anyhow::{Result, ensure};
@@ -31,6 +31,7 @@ pub fn scene(map: &MapFile) -> Result<SceneData> {
                 .map(|t| t.landscape_type().unwrap_or(Landscape::Grass))
                 .collect(),
             fog: Vec::new(),
+            light: Vec::new(),
             owner: area.tiles.iter().map(|t| t.owner.unwrap_or(NOBODY)).collect(),
             version: 1,
         },
@@ -107,11 +108,8 @@ pub fn scene(map: &MapFile) -> Result<SceneData> {
 /// What a number in the map file's list of objects looks like.
 pub fn nature(object: u8) -> Option<NatureInfo> {
     match types::map_object(object)? {
-        types::MapObject::Tree => {
-            // the numbers 68 to 80 and 84 are the fourteen kinds
-            let kind = if object == 84 { TREE_KINDS - 1 } else { object - 68 };
-            Some(NatureInfo::Tree { kind, phase: TreePhase::Grown })
-        }
+        types::MapObject::Tree(kind) => Some(NatureInfo::Tree { kind, phase: TreePhase::Grown }),
+        types::MapObject::Sapling => Some(NatureInfo::Tree { kind: 0, phase: TreePhase::Growing(0.0) }),
         types::MapObject::CuttableStone(left) => Some(NatureInfo::Stone { left }),
         types::MapObject::Decoration(..) => Some(NatureInfo::Decoration(object)),
     }
@@ -173,7 +171,7 @@ mod tests {
     #[test]
     fn objects() {
         let tree = |kind| Some(NatureInfo::Tree { kind, phase: TreePhase::Grown });
-        assert_eq!((nature(68), nature(84)), (tree(0), tree(13)));
+        assert_eq!((nature(68), nature(81)), (tree(0), tree(13)));
         assert_eq!(nature(80), tree(12));
         assert_eq!(nature(115), Some(NatureInfo::Stone { left: 12 }));
         assert_eq!(nature(40), Some(NatureInfo::Decoration(40)));

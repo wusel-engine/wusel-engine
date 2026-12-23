@@ -125,6 +125,7 @@ fn shared_or_personal() {
         "soldier_health",
         // not in network games
         "computer_thoughts",
+        "site_houses",
         "placement_preview",
         "more_keys",
         "explain_refusals",

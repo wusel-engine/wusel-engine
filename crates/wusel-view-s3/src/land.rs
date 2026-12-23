@@ -28,7 +28,7 @@ pub struct Tracker {
 pub struct Changes {
     /// Another map: everything is new and the lists below are empty.
     pub all: bool,
-    /// Rows with new heights or fog.
+    /// Rows with new heights or light.
     pub rows: Option<std::ops::Range<u32>>,
     /// Points with another landscape.
     pub landscape: Vec<(u16, u16)>,
@@ -108,7 +108,7 @@ impl Tracker {
         for y in 0..land.height as usize {
             let row = y * width..(y + 1) * width;
             let heights = &land.heights[row.clone()];
-            let fog = land.fog.get(row.clone());
+            let fog = land.light.get(row.clone()).or_else(|| land.fog.get(row.clone()));
             let points = &mut self.points[row.clone()];
             let seen = |x: usize| fog.map_or(VISIBLE, |f| f[x].min(VISIBLE));
             let changed = match fog {

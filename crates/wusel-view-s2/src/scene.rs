@@ -409,6 +409,29 @@ impl Mark {
         Self { x, y, toward: None, what }
     }
 
+    /// The first game's symbols while a road is planned: a sign at each neighbour that tells how
+    /// steep the way is, or that there is none.
+    pub fn road_of_first(
+        land: &Land,
+        (x, y): (u16, u16),
+        next: &[(Direction, bool)],
+        back: Option<Direction>,
+    ) -> Vec<Self> {
+        let (fx, fy) = (x as i32, y as i32);
+        let sign = |d: Direction| {
+            let (nx, ny) = neighbour(fx, fy, d);
+            let (nx, ny) = land.wrap(nx, ny);
+            let up = land.height_at(nx as i32, ny as i32) - land.height_at(fx, fy);
+            let what = match () {
+                _ if back == Some(d) => MarkInfo::RoadBack,
+                _ if next.iter().any(|n| n.0 == d) => MarkInfo::RoadNext(up.clamp(-4, 4) as i8),
+                _ => MarkInfo::RoadBlocked,
+            };
+            Self::new(nx, ny, what)
+        };
+        std::iter::once(Self::new(x, y, MarkInfo::RoadEnd)).chain(Direction::ALL.map(sign)).collect()
+    }
+
     /// The symbols while a road is planned that has come to a node.
     /// `next`: the neighbours it can go on to, and whether there is a flag.
     /// `back`: the way it came.
