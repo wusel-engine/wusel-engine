@@ -17,7 +17,7 @@ use wusel_catalog::MissionTexts;
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s2::eyes::Among;
-use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Style};
+use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Places, Style};
 use wusel_play_s2::table::{self as play, Beside, Files, WorldView};
 use wusel_play_s2::terrain::Terrain;
 use wusel_play_s2::{self as s2, Who, letters::Letters};
@@ -511,6 +511,11 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),
         road_preview: on("road_preview"),
+        places: match value("building_places") {
+            0 => Places::Off,
+            1 => Places::Touch,
+            _ => Places::Always,
+        },
         military_aid: match value("military_aid") {
             0 => Military::Off,
             1 => Military::Building,

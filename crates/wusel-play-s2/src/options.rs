@@ -18,6 +18,18 @@ pub enum Style {
     SettlersFour,
 }
 
+/// When the places are marked where something can be built. The key and the button for it always
+/// work; this is what holds until they are used.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Places {
+    /// As in the original.
+    #[default]
+    Off,
+    /// With a finger: there is no pointer that would show what fits below it.
+    Touch,
+    Always,
+}
+
 /// What moves while the right mouse button is held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drag {
@@ -63,6 +75,8 @@ pub struct Options {
     pub quick_orders: bool,
     /// While a road is built, the way to the pointer is shown.
     pub road_preview: bool,
+    /// Where something can be built.
+    pub places: Places,
     /// Where military buildings can stand and what can be attacked.
     pub military_aid: Military,
     /// Pictures of the buttons in use at the lower edge.
@@ -101,6 +115,7 @@ impl Options {
             scroll_speed: 600.0,
             quick_orders: false,
             road_preview: false,
+            places: Places::Off,
             military_aid: Military::Off,
             button_hints: false,
             explain_refusals: false,
@@ -118,6 +133,7 @@ impl Options {
             zoom: (0.5, 3.0),
             free_zoom: true,
             quick_orders: true,
+            places: Places::Touch,
             button_hints: true,
             explain_refusals: true,
             rumble: true,

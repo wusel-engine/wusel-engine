@@ -86,6 +86,9 @@ pub struct Ui {
     pub show_pointer: bool,
     /// A finger is the pointer: it is over something only while it is down.
     pub touch: bool,
+    /// Whether the places for buildings are shown. If this is set, the first game's panel has a
+    /// button for them; there the original only knows a click with both mouse buttons.
+    pub aid: Option<bool>,
     scale: u32,
     size: (i32, i32),
     small: bool,
@@ -136,6 +139,7 @@ impl Ui {
             border: true,
             show_pointer: true,
             touch: false,
+            aid: None,
             scale: 1,
             size: (0, 0),
             small: false,
@@ -425,6 +429,7 @@ impl Ui {
                 road: self.road.is_some(),
                 away: self.away,
                 lit: self.now / 600 % 2 == 0,
+                aid: self.aid,
             };
             return state.items(self.panel());
         }
@@ -772,7 +777,12 @@ impl Ui {
 
     fn pressed_right(&mut self, game: &dyn Game, out: &mut Vec<Action>) -> bool {
         let (Some(i), Some(pointer)) = (self.over_window(game), self.pointer) else {
-            return self.is_modal(game);
+            let modal = self.is_modal(game);
+            if !modal && self.is_first() && self.over_bar(game) == Some(0) {
+                out.extend([Action::Play(Click::Button), Action::ToggleAid]);
+                return true;
+            }
+            return modal;
         };
         let w = &self.windows[i];
         let p = self.place(game, w);

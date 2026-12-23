@@ -123,6 +123,7 @@ fn shared_or_personal() {
         "window_comfort",
         "quick_orders",
         "road_preview",
+        "building_places",
         // everybody could count this out, or ask for the place without a mark
         "building_ranges",
         "military_aid",

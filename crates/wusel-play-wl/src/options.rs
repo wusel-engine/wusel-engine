@@ -5,6 +5,17 @@
 
 pub use wusel_input::defaults::PadStyle;
 
+/// When the places for buildings are marked before the player has asked for them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Places {
+    /// As in the original.
+    #[default]
+    Off,
+    /// With a finger: nothing below it tells what fits.
+    Touch,
+    Always,
+}
+
 /// What moves while the right mouse button is held.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Drag {
@@ -35,6 +46,8 @@ pub struct Options {
     /// The right mouse button begins a road at an own flag, without a window, and sets
     /// a flag elsewhere.
     pub quick_orders: bool,
+    /// Where something can be built.
+    pub places: Places,
     /// Pictures of the buttons in use at the lower edge.
     pub button_hints: bool,
     /// Says why an order was refused. The original only ignores it.
@@ -58,6 +71,7 @@ impl Options {
             fast_click: true,
             road_steps: true,
             quick_orders: false,
+            places: Places::Off,
             button_hints: false,
             explain_refusals: false,
             rumble: false,
@@ -67,7 +81,7 @@ impl Options {
 
     /// The original with what is only easier to use.
     pub fn vanilla_plus() -> Self {
-        Self { quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, ..Self::vanilla() }
+        Self { places: Places::Touch, quick_orders: true, button_hints: true, explain_refusals: true, rumble: true, pad: PadStyle::Strategy, ..Self::vanilla() }
     }
 
     pub fn recommended() -> Self {

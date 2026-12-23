@@ -5,14 +5,14 @@
 
 use super::{Land, Mode, Out, Seat, Table};
 use crate::gpu::Gpu;
-use crate::options::on;
+use crate::options::{on, value};
 use crate::savegame;
 use anyhow::{Context, Result, anyhow};
 use std::collections::BTreeMap;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{GameId, Match, Order, files};
-use wusel_play_wl::options::{Drag, PadStyle};
+use wusel_play_wl::options::{Drag, PadStyle, Places};
 use wusel_play_wl::table as play;
 use wusel_play_wl::{self as wl, Beside, Who};
 use wusel_sound::speaker::Settings as Levels;
@@ -326,6 +326,11 @@ fn options() -> wl::Options {
         edge_scroll: on("edge_scroll"),
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),
+        places: match value("building_places") {
+            0 => Places::Off,
+            1 => Places::Touch,
+            _ => Places::Always,
+        },
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

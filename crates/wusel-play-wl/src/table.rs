@@ -513,6 +513,7 @@ impl Table {
             let a = around!(self, state, self.places[i].viewer);
             let place = &mut self.places[i];
             place.glide(a, scroll, zoom, dt, only);
+            place.mark_places(a.options.places);
             place.end_frame(self.input.can_warp);
         }
     }
