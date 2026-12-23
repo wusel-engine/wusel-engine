@@ -23,9 +23,11 @@ use wusel_s3::movable::units::Mode;
 
 /// Enemies so close to an own tower are a threat.
 pub(super) const THREAT: i32 = 70;
-/// At home it is enough to be as strong as they are.
-const DEFENCE: u32 = 100;
-/// If there are more, so many come along: the stronger ones are, the fewer of them die.
+/// At home it is enough to be nearly as strong as they are, for those in the tower help.
+const DEFENCE: u32 = 75;
+/// If there are more, so many come along, against those who are on the own land and others: the
+/// stronger ones are, the fewer of them die.
+const EVERYBODY: i64 = 400;
 const PLENTY: i64 = 200;
 /// An enemy whom nobody could beat is left alone for so long.
 const LEFT_ALONE: u32 = 30_000;
@@ -211,7 +213,8 @@ impl Mind {
         let chosen = f.muster(&near, group.center, ratio, 1, |from| f.opposition(from, group.center, None));
         let Some(mut chosen) = chosen else { return false };
         if group.is_armed() {
-            let need = f.opposition(center_of(&chosen), group.center, None) * PLENTY / 100;
+            let plenty = if group.invades { EVERYBODY } else { PLENTY };
+            let need = f.opposition(center_of(&chosen), group.center, None) * plenty / 100;
             let mut others = near;
             without(&mut others, &chosen);
             others.retain(|m| m.pos.distance(group.center) <= HELPERS && f.can_go(m.pos, group.center));

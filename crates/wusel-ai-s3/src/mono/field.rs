@@ -193,10 +193,18 @@ impl<'a> Field<'a> {
         self.own[usize::from(at_home)]
     }
 
-    /// Of a soldier with so much health.
-    fn might(&self, kind: MovableKind, health: i32) -> i64 {
-        let person = self.s.v.numbers().person(kind);
-        i64::from(health) * i64::from(person.damage) / i64::from(person.attack_time.max(1))
+    /// Of a soldier with so much health. In a fight of many against many twice as many are worth
+    /// four times as much, but those who hit twice as hard only twice. So the root of what each of
+    /// them can do is what can be added up.
+    fn might(&self, kind: MovableKind, health: i32, morale: i64) -> i64 {
+        let of = |kind: MovableKind, health: i32| {
+            let person = self.s.v.numbers().person(kind);
+            i64::from(health) * i64::from(person.damage) / i64::from(person.attack_time.max(1))
+        };
+        // as big as for a new swordsman at home, for whom it changes nothing
+        let usual = MovableKind::soldier(Arm::Swordsman, 0);
+        let unit = of(usual, self.s.v.numbers().person(usual).health);
+        (of(kind, health) * morale / 1000 * unit).max(0).isqrt()
     }
 
     /// How strong somebody is at a place; 0: no soldier.
@@ -204,14 +212,14 @@ impl<'a> Field<'a> {
         let v = self.s.v;
         let is_known = v.sees_all() || v.reader().same_team(m.player, v.me());
         let health = if is_known { m.health } else { v.numbers().person(m.kind).health };
-        let might = if m.kind.is_soldier() { self.might(m.kind, health) * self.morale(m.player, p) / 1000 } else { 0 };
+        let might = if m.kind.is_soldier() { self.might(m.kind, health, self.morale(m.player, p)) } else { 0 };
         let is_frozen = m.influences.has(Influence::Frozen, v.now());
         if is_frozen { might * FROZEN / 100 } else { might }
     }
 
     /// Of a new soldier of a kind abroad.
     pub fn new_soldier(&self, kind: MovableKind) -> i64 {
-        self.might(kind, self.s.v.numbers().person(kind).health) * self.own[0] / 1000
+        self.might(kind, self.s.v.numbers().person(kind).health, self.own[0])
     }
 
     pub fn sum(&self, members: &[&Movable], p: Pos) -> i64 {
@@ -236,7 +244,7 @@ impl<'a> Field<'a> {
         for place in v.numbers().garrison(b.people, b.kind) {
             let arm = if place.class == SoldierClass::Bowman { Arm::Bowman } else { Arm::Swordsman };
             let kind = MovableKind::soldier(arm, 0);
-            add(kind, self.might(kind, v.numbers().person(kind).health) * self.morale(b.player, b.door()) / 1000);
+            add(kind, self.might(kind, v.numbers().person(kind).health, self.morale(b.player, b.door())));
         }
         fort
     }
