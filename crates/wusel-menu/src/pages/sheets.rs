@@ -76,9 +76,11 @@ impl Menu {
             match &p.guise.or(p.tribe) {
                 None => Item { sign: Some(Sign::Dice), ..named(item, &self.t("by-chance")) },
                 Some(t) => {
-                    // (those of another game who live by the rules of this one)
+                    // (at home in one game and by the rules of another: those who play at home are there as well)
+                    let rules = self.t(&format!("game-{}", tag(t.game)));
+                    let text = |key: &str| self.tw(key, &[("game", &rules)]).into();
                     let item = match t.is_adopted() {
-                        true => Item { note: self.t("tribe-adopted").into(), help: self.t("tribe-adopted-help").into(), ..item },
+                        true => Item { note: text("tribe-adopted"), help: text("tribe-adopted-help"), ..item },
                         false => item,
                     };
                     let name = p.guise.map_or_else(|| self.tribe_name(*t), |g| self.disguised(g, p.tribe));

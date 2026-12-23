@@ -77,6 +77,7 @@ fn a_tribe_of_another_game() {
     let rule = world.options.iter().find(|o| o.rule && o.lobby).cloned().unwrap();
     let more = Opt { key: "more_tribes".into(), kind: OptKind::Switch, presets: Some([0, 0, 1]), value: 1, lobby: false, ..rule };
     world.options.push(Opt { games: vec![GameId::S3], ..more });
+    world.preset = 2; // (Recommended)
     let mut d = desk(world);
     d.show("maps");
     let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S3 && !m.single_player && m.needs.is_none()).cloned().unwrap();
@@ -100,7 +101,9 @@ fn a_tribe_of_another_game() {
     d.wait(0.4);
     let place = |d: &Desk| d.menu.world.setup.as_ref().unwrap().place(own).unwrap().clone();
     assert_eq!((place(&d).tribe, place(&d).guise), (Some(vikings), None));
-    assert!(d.reads("IV Vikings"), "{:?}", texts(&d));
+    // (the Vikings of Settlers IV themselves can play here, too)
+    assert!(all.contains(&vikings.home()));
+    assert!(d.reads("III Vikings (IV)"), "{:?}", texts(&d));
     d.click("begin");
     assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(vikings));
 }
