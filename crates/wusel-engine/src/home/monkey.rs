@@ -48,6 +48,10 @@ trait Toy {
     fn devices(&mut self) -> Option<&mut Devices>;
     fn seats(&self) -> usize;
     fn frame(&mut self, dice: &mut Dice) -> Result<()>;
+    /// Nothing can be clicked on yet.
+    fn waits(&self) -> bool {
+        false
+    }
     fn picture(&mut self, to: &Path) -> Result<()>;
 }
 
@@ -102,6 +106,9 @@ impl Toy for AtHome<'_> {
         self.home.ui.paint(clock);
         Ok(())
     }
+    fn waits(&self) -> bool {
+        self.home.menu.page() == "loading"
+    }
     fn picture(&mut self, to: &Path) -> Result<()> {
         println!("on page {}", self.home.menu.page());
         self.home.take_fresh(self.gpu, std::time::Duration::from_secs(5));
@@ -153,8 +160,24 @@ fn run(t: &mut dyn Toy, size: (u32, u32), seed: u64, steps: usize, file: &str) -
     }
     let mut at = (whole.0 / 2.0, whole.1 / 2.0);
     let pictures = 4;
+    let mut patience = 500;
     for step in 1..=steps {
+        // a large map takes some seconds (a match that would begin does not, so not for ever)
+        while patience > 0 && t.waits() {
+            patience -= 1;
+            t.frame(&mut dice)?;
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
         let who = dice.of(seats);
+        // out of the dark, back to where something can be done
+        if step % 40 == 0 && let Some(d) = t.devices() {
+            for down in [true, false] {
+                d.window(KEYBOARD, EventKind::Key { key: Key::Home, ch: None, down, repeat: false });
+            }
+            if seats > 1 {
+                press(d, who, PadButton::Down);
+            }
+        }
         let what = dice.of(if seats > 1 { 40 } else { 20 });
         let to = dice.place(at, whole);
         let Some(d) = t.devices() else { break };

@@ -285,6 +285,8 @@ pub struct Ui {
 const BOARD: Id = id("keyboard");
 /// Seconds until help appears next to what somebody is at.
 const HELP: f64 = 0.7;
+/// More messages at once hide what they are about.
+const NOTES: usize = 4;
 
 impl Ui {
     pub fn new(skin: Rc<dyn Skin>, mut fonts: Fonts, screen: Screen) -> Ui {
@@ -578,9 +580,15 @@ impl Ui {
         }
     }
 
-    /// A message for some seconds.
+    /// A message for some seconds. The same one again stays longer, and of many the oldest go.
     pub fn notify(&mut self, text: &str, seconds: f64) {
-        self.notes.push(Note { text: text.into(), since: self.now, until: self.now + seconds });
+        let until = self.now + seconds;
+        match self.notes.iter_mut().find(|n| &*n.text == text) {
+            Some(n) => n.until = n.until.max(until),
+            None => self.notes.push(Note { text: text.into(), since: self.now, until }),
+        }
+        let many = self.notes.len().saturating_sub(NOTES);
+        self.notes.drain(..many);
         self.sound(self.last, |s| &s.note);
         self.fresh = true;
     }

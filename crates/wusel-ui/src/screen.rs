@@ -59,6 +59,8 @@ impl Screen {
         }
         // with less than this no page has room for anything
         let most = (self.w / 780.0).min(self.h / 430.0).max(0.3);
+        // text does not get smaller than `SMALLEST`, so nothing around it may
+        k = k.max((SMALLEST / 28.0).min(most));
         (k * self.zoom).min(most.max(k))
     }
 
@@ -143,6 +145,9 @@ mod tests {
         assert_eq!(Screen::new(3840.0, 2160.0).unit(), 2.0);
         let k = Screen::new(1280.0, 720.0).unit();
         assert!((0.79..0.81).contains(&k), "{k}");
+        // where text cannot get smaller, its places don't either
+        let k = Screen::new(640.0, 480.0).unit();
+        assert!((28.0 * k).round() >= SMALLEST && 640.0 / k > 900.0, "{k}");
         // a phone of 6.7 inches
         let phone = Screen::new(2400.0, 1080.0).touched(15.5);
         assert!((1.3..1.5).contains(&phone.unit()), "{}", phone.unit());
