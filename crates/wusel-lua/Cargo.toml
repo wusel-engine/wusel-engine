@@ -1,0 +1,15 @@
+[package]
+name = "wusel-lua"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deterministic interpreter for Lua 5 whose whole state, coroutines included, can be saved"
+
+[dependencies]
+# the same results on every machine
+libm = "0.2.16"
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+wusel-script = { path = "../wusel-script" }
+
+[dev-dependencies]
+bincode = "1"

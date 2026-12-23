@@ -4732,6 +4732,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-lua"
+version = "0.3.0"
+dependencies = [
+ "bincode",
+ "libm",
+ "serde",
+ "wusel-script",
+]
+
+[[package]]
 name = "wusel-lzhl"
 version = "0.3.0"
 dependencies = [
