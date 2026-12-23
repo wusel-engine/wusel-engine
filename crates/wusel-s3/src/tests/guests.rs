@@ -4,6 +4,7 @@
 //! trades are in `trades`, their halls in `siege`.
 
 use super::*;
+use crate::ground::Ground;
 use crate::kinds::{HEALTH_UNIT, MAX_RESOURCE};
 use crate::magic::{Influence, Spell};
 use crate::movable::machine;
@@ -281,14 +282,14 @@ fn the_peaceful_become_pioneers() {
 fn mountains_hold_more() {
     let mut s = meadow(|p| {
         let landscape = if p.x > 90 { Landscape::Mountain } else { Landscape::Grass };
-        Tile { landscape, resource: if p.x > 100 { Resource::Iron } else { Resource::Nothing }, amount: 40, height: 0 }
+        Tile { landscape, resource: if p.x > 100 { Resource::IronOre } else { Resource::Nothing }, amount: 40, height: 0 }
     });
     let resource = |s: &State, x| s.land().unwrap().resource(at(x, 60));
     cast(&mut s, People::RomanFour, Spell::MoreResources, at(103, 60));
     let more = s.numbers.spell(Spell::MoreResources).percent;
-    assert_eq!(resource(&s, 103), (Resource::Iron, (40 * (100 + more) / 100 + 1).min(MAX_RESOURCE as u32) as u8));
+    assert_eq!(resource(&s, 103), (Resource::IronOre, (40 * (100 + more) / 100 + 1).min(MAX_RESOURCE as u32) as u8));
     assert_eq!(resource(&s, 99).0, Resource::Nothing);
-    assert_eq!(resource(&s, 125), (Resource::Iron, 40), "too far");
+    assert_eq!(resource(&s, 125), (Resource::IronOre, 40), "too far");
 }
 
 /// Gifts of the own weapon, not of a spear that nobody can use.
