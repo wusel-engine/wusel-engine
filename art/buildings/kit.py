@@ -510,8 +510,9 @@ def bent(mat, a, mid, b, q, steps=9, **k):
     tube(mat, pts, q, **k)
 
 
-def clods(mat, profile, size, thick=1.6, tints=None, skip=None, rough=.35, gap=.94, vary=.3, shade=None):
-    """Sods, clods or daubs laid in rows over a round body; profile = [(radius, z)…] from below to the top."""
+def clods(mat, profile, size, thick=1.6, tints=None, skip=None, rough=.35, gap=.94, vary=.3, shade=None, wild=0):
+    """Sods, clods or daubs laid in rows over a round body; profile = [(radius, z)…] from below to the top.
+    wild: how much they differ in size, place and tilt."""
     pts = [V((q, 0, z)) for q, z in profile]
     run = [0]
     for a, b in zip(pts, pts[1:]):
@@ -533,8 +534,13 @@ def clods(mat, profile, size, thick=1.6, tints=None, skip=None, rough=.35, gap=.
             if shade:
                 f = shade(math.degrees(w) % 360, p.z)
                 tint = tuple(c * f for c in tint)
-            half = math.pi * p.x / n * gap
-            rock(mat, turn @ p + o * r(-.3, .5), (half, thick * r(.8, 1.3), run[-1] / rows * .52), .75, rough, (o.cross(u), o, u), tint=tint, vary=vary)
+            half, tall, side, at_ = math.pi * p.x / n * gap, run[-1] / rows * .52, o.cross(u), turn @ p
+            if wild:
+                k, tilt = r(1 - .4 * wild, 1 + .55 * wild), r(-.5, .5) * wild
+                half, tall = half * k, tall * k * r(.8, 1.2)
+                at_ = at_ + u * r(-.5, .5) * wild * size * .6 + o * (k - 1) * 1.2
+                side, u = side * math.cos(tilt) + u * math.sin(tilt), u * math.cos(tilt) - side * math.sin(tilt)
+            rock(mat, at_ + o * r(-.3, .5), (half, thick * r(.8, 1.3), tall), .75, rough, (side, o, u), tint=tint, vary=vary)
 
 
 def mouth(at_, out, wide, high, stones, dark, ember=None, count=9, size=3, deep=4, tints=None):
@@ -576,6 +582,14 @@ def fire(mat, c, o, wide, high, count=26):
 MATERIAL = {}
 
 
+STYLE = dict(grit=.62, shine=.3, polish=0)
+
+
+def style(**k):
+    """How all materials that follow look: grit = strength of the finest grain, shine = highlights, polish = less rough."""
+    STYLE.update(k)
+
+
 def material(name, colors, grain=(.3, .3, .3), detail=5, contrast=(.3, .7), bump=.5, rough=.85, metal=0, glow=0, crevice=1.0, wear=.25):
     """Colours along a noise in the piece's own axes, times the piece's tint, darker in crevices."""
     m = bpy.data.materials.new(name)
@@ -584,8 +598,8 @@ def material(name, colors, grain=(.3, .3, .3), detail=5, contrast=(.3, .7), bump
     t = m.node_tree
     n, l = t.nodes, t.links
     b = n["Principled BSDF"]
-    b.inputs["Roughness"].default_value, b.inputs["Metallic"].default_value = rough, metal
-    b.inputs["Specular IOR Level"].default_value = .3
+    b.inputs["Roughness"].default_value, b.inputs["Metallic"].default_value = rough - STYLE["polish"], metal
+    b.inputs["Specular IOR Level"].default_value = STYLE["shine"]
     a = n.new("ShaderNodeAttribute")
     a.attribute_name = "local"
     mp = n.new("ShaderNodeMapping")
@@ -593,7 +607,7 @@ def material(name, colors, grain=(.3, .3, .3), detail=5, contrast=(.3, .7), bump
     l.new(a.outputs["Vector"], mp.inputs["Vector"])
     ns = n.new("ShaderNodeTexNoise")
     ns.inputs["Scale"].default_value, ns.inputs["Detail"].default_value = 1, detail
-    ns.inputs["Roughness"].default_value = .62
+    ns.inputs["Roughness"].default_value = STYLE["grit"]
     l.new(mp.outputs[0], ns.inputs["Vector"])
     ramp = n.new("ShaderNodeValToRGB")
     e = ramp.color_ramp.elements
