@@ -309,8 +309,8 @@ def roman12():
     for k in (-13.6, 13.6):
         beam((k, -17, 37), (k, 17, 37), 3.6, M["plank"])
         beam((-17, k, 37), (17, k, 37), 3.6, M["plank"])
-    tiled_pavilion((0, 0, 0), 20.5, 39.4, 54, 2, 5, 3.6, tiles, ridge, M["plank"], 1.4, .4, 4)
-    egg((0, 0, 56), (2.6, 2.6, 3), gold)
+    tiled_pavilion((0, 0, 0), 19, 39, 63, 2, 6, 3.6, tiles, ridge, M["plank"], .6, 0, 4, horns=False)
+    egg((0, 0, 65.4), (2.8, 2.8, 3.2), gold)
     box((4, 0, 8), (8, 21, 2.6), marble)
     box((8.6, 0, 9), (2.4, 21, 10), marble)
     for y in (-8, 8):

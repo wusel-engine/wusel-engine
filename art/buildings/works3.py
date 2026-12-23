@@ -21,11 +21,11 @@ def egypt():
     return (gold, pale, foot, orange), trim, teeth
 
 
-def rome():
+def rome(tiles=((70, 18, 0), (134, 40, 2), (202, 66, 6), (255, 110, 26))):
     """walls, tiles, ridge, bricks, slate, red boards."""
     walls = [material(f"rubble{i}", c, (.9, .9, .9), detail=7, bump=.7, contrast=(.22, .78)) for i, c in enumerate((
         [(70, 66, 50), (140, 134, 108), (214, 206, 178)], [(54, 54, 42), (112, 110, 90), (180, 176, 150)], [(96, 82, 60), (172, 152, 120), (238, 222, 190)]))]
-    clay = straw_colors("clay", [(70, 18, 0), (134, 40, 2), (202, 66, 6), (255, 110, 26)], (.5, .5, .5), .8, 3)
+    clay = straw_colors("clay", list(tiles), (.5, .5, .5), .8, 3)
     ridge = material("ridge", [(84, 22, 0), (152, 42, 6), (212, 70, 18)], (.4, .4, .4), bump=.4)
     brick = [material(f"brick{i}", c, (.6, .6, .6), detail=5, bump=.5) for i, c in enumerate((
         [(92, 24, 10), (168, 62, 34), (228, 124, 88)], [(70, 18, 8), (132, 44, 24), (196, 92, 60)]))]
@@ -56,7 +56,7 @@ def boarded_door(x0, x1, high, mat, wood, y=-1.0, posts_=True):
 
 def ammo_roman():
     """Bolts for the ballista: a joiner's house of stone with red tiles; the bolts lie on trestles before it and stand in a barrel."""
-    walls, clay, ridge, brick, slate, red = rome()
+    walls, clay, ridge, brick, slate, red = rome(((70, 14, 0), (130, 32, 2), (196, 54, 6), (250, 96, 24)))
     pale = material("ash", [(150, 96, 30), (222, 166, 76), (255, 218, 136)], (.7, .7, .06), detail=4, bump=.4)
     crimson = material("crimson", [(120, 4, 4), (204, 20, 14), (244, 70, 44)], (.5, .5, .5))
     W, D, H, R = 42, 54, 35, 23
@@ -192,10 +192,24 @@ def reds():
     return [c("red_", (160, 14, 4), (232, 44, 14)), y, c("blue_", (20, 26, 120), (44, 60, 196)), y]
 
 
+def hewn(at, r, mat, seed):
+    """A ball of stone as the mallet leaves it: nearly round, with flat places."""
+    if not stage.BALL:
+        stone((0, 0, -500), 1, M["rock"])
+    q = random.Random(seed)
+    cuts = [(Vector((q.gauss(0, 1), q.gauss(0, 1), q.gauss(0, 1))).normalized(), .84 + .1 * q.random()) for _ in range(16)]
+    v = []
+    for p in stage.BALL["v"]:
+        d = p.normalized()
+        k = min([1] + [c / max(d.dot(n), .01) for n, c in cuts if d.dot(n) > .3])
+        v.append(Vector(at) + d * r * k)
+    return stage.mesh("ball", v, stage.BALL["f"], mat)
+
+
 def ammo_egypt():
     """Round stones for the catapult: a stepped house of golden blocks, a walled yard full of balls beside it, a catapult that tries them."""
     mats, trim, teeth = egypt()
-    granite = material("ballstone", [(66, 52, 34), (156, 136, 104), (240, 222, 186)], (.7, .7, .7), detail=7, bump=.9, contrast=(.3, .7))
+    granite = material("ballstone", [(104, 76, 44), (176, 142, 96), (238, 208, 154)], (.16, .16, .16), detail=5, bump=.6, contrast=(.2, .8))
     teal = teals()
     bands = [teal[0], trim, teal[2], trim]
     W, D, H, I = 54, 54, 32, 6
@@ -218,7 +232,13 @@ def ammo_egypt():
                 box((x, 40, k * 5), (4.6, 5, min(5, z - k * 5) - .3), mats[0][(i + k) % 2], wear=.6)
         if few(.3):
             box((x, 40, z), (4.8, 6.6, 2.4), trim, 0, 0, .2)
-    ball_pile((-19, 18.5, 9), 6.0, 3, granite)
+    r = random.Random(4)
+    rows = 3 if not framed() else 0
+    for k in range(rows):
+        for i in range(rows - k):
+            for j in range(rows - k):
+                e = 12.2
+                hewn((-19 + (i - (rows - k - 1) / 2) * e, 18.5 + (j - (rows - k - 1) / 2) * e, 9 + 5.6 + k * 8.4), 5.5 + r.random(), granite, 7 * i + 3 * j + 31 * k)
     # the catapult: a frame on the ground, the arm drawn up, a ball in its cup, a box of stones as its weight
     if not framed():
         wood = [M["plank"], M["beam"]]
@@ -232,20 +252,22 @@ def ammo_egypt():
         f, t = Vector((61, -17, 14)), Vector((37, -17, 45))
         beam(f, t, 5.4, wood[0])
         box((62, -17, 5), (10, 10, 11), mats[2], .1, .2, 1)
-        lathe(t + Vector((-1, 0, -2)), [(1, 0), (5, 1.4), (6.6, 4), (6.8, 6), (5, 5), (.2, 4.6)], M["iron"], 18)
-        ball(t + Vector((-1, 0, 2)), 5.4, granite, 77)
+        lathe(t + Vector((-1, 0, -2)), [(1, 0), (5, 1.4), (6.6, 4), (6.8, 6), (5, 5), (.2, 4.6)], M["beam"], 18, .5)
+        hoop((t.x - 1, t.y), 6.8, t.z + 1.6, .8, trim, 18)
+        hewn(t + Vector((-1, 0, 4.4)), 5.6, granite, 77)
         for k in (.5, .62, .74):
             p = f.lerp(t, k)
             for h in (-1, 0, 1):
                 hoop((p.x, p.y), 3.6, p.z + h, .8, M["rope"], 10)
         # a ball that comes out of its block, mallet and chips
-        box((-5, -19, 0), (13, 13, 7), granite, .5, 0, 1.4)
-        ball((-5, -19, 3.4), 6.2, granite, 95)
-        q = Vector((8, -27, 1.4))
-        stick(q, q + Vector((9, 2, 1)), .9, wood[0])
-        stick(q + Vector((8, -2, 1.6)), q + Vector((9.4, 5, 1.6)), 2.1, wood[1])
-        for i in range(12):
-            stone((-14 + rnd.random() * 24, -31 + rnd.random() * 12, .4), 1 + rnd.random(), granite, .7, i)
+        pale_ = material("freshstone", [(120, 90, 50), (212, 178, 122), (255, 240, 198)], (.3, .3, .3), detail=5, bump=.6)
+        box((-7, -20, 0), (17, 17, 9), pale_, .5, 0, 1.6)
+        hewn((-7, -20, 9.4), 7.4, granite, 95)
+        p = Vector((9, -31, 1.6))
+        stick(p, p + Vector((13, 5, 1.4)), 1.3, wood[0], n=7)
+        stick(p + Vector((10.8, 0, 2)), p + Vector((14.4, 9, 2.4)), 3.3, M["cut"], 3.3, .04, 12)
+        for i in range(16):
+            stone((-19 + r.random() * 28, -36 + r.random() * 13, .5), 1.1 + 1.2 * r.random(), pale_, .7, i)
 
 
 def walls_(W, D, H, I, mats, trim, door=None, pale=True):
@@ -275,7 +297,7 @@ def ammo_amazon():
     horn = material("horn", [(48, 66, 92), (112, 142, 176), (204, 222, 240)], (.4, .4, .1), detail=5, rough=.5, bump=.3)
     gold = shine("gold", [(196, 120, 0), (255, 200, 24), (255, 246, 150)], .34, .35)
     wood = material("bentwood", [(70, 26, 6), (150, 72, 20), (226, 132, 52)], (.6, .6, .1), detail=5, bump=.4)
-    slate = straw_colors("slate", [(6, 34, 16), (16, 84, 40), (44, 140, 64), (150, 214, 130)], (.5, .5, .5), .85, 3)
+    slate = straw_colors("slate", [(4, 24, 12), (14, 66, 32), (48, 124, 58), (160, 208, 132)], (.5, .5, .5), .85, 3)
     chalk = material("chalk", [(120, 120, 124), (194, 196, 200), (250, 250, 250)], (.5, .5, .5), detail=5, bump=.4)
     W, D, H, R = 48, 58, 30, 25
     hole = (13, 33)
@@ -283,10 +305,12 @@ def ammo_amazon():
         back(w)
         blocks(w, tan, 3.8, 6.4, 1.8, even=.6, gap=.08, skip=(lambda s, z: hole[0] < s < hole[1] and z < 26) if n == 1 else None)
         if n < 2:
-            blocks([w[0], w[1], Vector(w[1]) + Vector((0, 0, 10)), Vector(w[0]) + Vector((0, 0, 10))], chalk, 5, 7.5, 3.4, even=.5, gap=.06, skip=(lambda s, z: hole[0] - 1 < s < hole[1] + 1) if n == 1 else None)
+            blocks([w[0], w[1], Vector(w[1]) + Vector((0, 0, 13)), Vector(w[0]) + Vector((0, 0, 13))], chalk, 4.4, 7, 3.4, even=.5, gap=.06, skip=(lambda s, z: hole[0] - 1 < s < hole[1] + 1) if n == 1 else None)
     skeleton(1, 1, W - 1, D - 1, (H - 1,), 3.2, maroon)
     planks((12, -28, 0), M["plank"], 4)
-    at = vaulted(0, -2, W, D + 4, H, R, 16, 17, slate, tall=1.5)
+    for x, y in ((-.8, -.8), (W + .8, -.8), (-.8, D + .8)):
+        quoins(x, y, H - 1, chalk)
+    at = vaulted(0, -2, W, D + 4, H, R, 13, 14, slate, tall=1.5)
     # ribs of wood with a lining of gold; rivets
     for y in (-3, D * .36, D * .7, D + 3):
         arch(at, y, 2.2, 2.7, wood)
@@ -300,6 +324,17 @@ def ammo_amazon():
         beam((x, -4, H), (x, D + 4, H), 3, maroon)
         for y in (0, D * .36, D * .7, D):
             beam((x, y, 0), (x, y, H), 3.4, maroon)
+    # a hatch for the smoke in the middle of the roof: golden rim, bars of steel
+    if not framed():
+        P = lambda u, v, o=0: Vector((1.6 + 11.4 * u - .8 * o, D * .53 + 7.4 * v, H + 13 + 13 * u + .7 * o))
+        mesh("hole", [P(0, -1, 3), P(0, 1, 3), P(1, 1, 3), P(1, -1, 3)], [(0, 1, 2, 3)], M["dark"])
+        for v in (-1, 1):
+            mesh("cheek", [P(0, v, -2), P(1, v, -2), P(1, v, 3.6), P(0, v, 3.6)], [(0, 1, 2, 3)], maroon)
+            beam(P(-.08, v, 3.8), P(1.08, v, 3.8), 2.6, gold)
+        for u in (0, 1):
+            beam(P(u, -1.1, 3.8), P(u, 1.1, 3.8), 2.6, gold)
+        for u in (.26, .5, .74):
+            beam(P(u, -1, 3.6), P(u, 1, 3.6), 1.7, horn)
     # the front: boards below the vault
     n = 9
     for i in range(n):
@@ -357,9 +392,13 @@ def ammo_amazon():
             back(w)
             blocks(w, chalk, 4.6, 8, 2, even=.5, gap=.07)
         mesh("top", [(-13, -26, 9), (9, -26, 9), (9, -6, 9), (-13, -6, 9)], [(0, 1, 2, 3)], chalk)
-        disc((-2, -16, 11), (-.1, -.08, 1), 12, bronze, gold, thick=2)
-        h_ = Vector((3, -11, 19))
-        beam((8, -32, 6), h_, 2.6, wood)
+        e = Vector((-.42, -.34, .84)).normalized()
+        disc((-2, -15, 15.4), e, 12, bronze, gold, thick=2)
+        disc(Vector((-2, -15, 15.4)) + e * 2, e, 5, gold, gold)
+        for x in (-4, 5):
+            beam((x, -7, 9), (x, -9, 21), 2.4, wood)
+        h_ = Vector((13, -27, 5))
+        beam((14, -27, 3), (27, -21, 1.6), 2.6, wood)
         stick(h_ + Vector((-6, -2, -1)), h_ + Vector((6, 2, 1)), 4.2, horn, 4.2, .05, 12)
         for k in (-5, 5):
             hoop((h_.x + k, h_.y + k * .33), 4.4, h_.z + k * .16, .8, maroon, 14)
@@ -400,7 +439,7 @@ def green():
 
 
 def purple():
-    return material("grape", [(46, 4, 58), (112, 22, 118), (206, 96, 200)], (.8, .8, .8), rough=.4, bump=.1)
+    return material("grape", [(34, 6, 40), (88, 24, 88), (168, 84, 156)], (.8, .8, .8), rough=.4, bump=.1)
 
 
 def vine_roman():
@@ -420,6 +459,8 @@ def vine_roman():
     for k in (-1, 1):
         beam((W / 2 + k * 15, -2, H), (W / 2 + k * 2, -2, H + 13), 2.8, wood)
     window((-.6, 13, 15), 0, 11, 15, wood, glass, 2, True)
+    tones = [material(f"rooftile{i}", v, (.5, .5, .5), detail=5, bump=.4) for i, v in enumerate((
+        [(80, 22, 0), (150, 46, 4), (214, 76, 14)], [(112, 32, 0), (196, 66, 8), (250, 116, 34)], [(60, 16, 0), (112, 32, 2), (170, 56, 10)]))]
     # a ridge of golden timber, a loft with a door of boards on the roof
     stick(a + Vector((0, 0, 2)), b + Vector((0, 0, 2)), 1.7, M["cut"], 1.7, .1)
     if not framed():
@@ -429,9 +470,11 @@ def vine_roman():
         boards(((-3.4, y + 7, z - 3), (-3.4, y - 7, z - 3), (-3.4, y - 7, z + 8), (-3.4, y + 7, z + 8)), 4, red, 1.2)
         for k in (-7.4, 7.4):
             beam((-4, y + k, z - 4), (-4, y + k, z + 9), 2.4, wood)
-        for i in range(5):
-            u = y - 9.4 + i * 4.7
-            beam((-8 + rnd.random(), u, z + 8.4), (17, u, z + 17), 4.5, [wood, M["cut"]][i % 2], 1.6)
+        for i in range(7):
+            u = y - 10.2 + i * 3.4
+            for k in range(5):
+                f = Vector((-8 + 5 * k + .8 * rnd.random(), u, z + 8 + 1.8 * k))
+                stick(f, f + Vector((5.8, 0, 1.3)), 1.9, tones[int(rnd.random() * 3)], 1.7, .05, 7)
     chimney((W / 2 + 9, D * .74, H + R - 11), 19, brick, slate, 9, 10, 2)
     planks((8, -26, 0), M["plank"], 4)
     # the cellar's door in an arch of pale stones
@@ -653,12 +696,15 @@ def sulfur_roman():
     bricks(c, [(15, 0), (13.4, 34)], brick, 3.6, 6, 3)
     bricks(c, [(14.6, 34), (14.2, 38)], [white], 4, 7, 4)
     bricks(c, [(11, 38), (8.6, 66)], stones, 3.8, 6, 3)
-    bricks(c, [(8.6, 66), (7.6, 82)], [material("sooty", [(18, 16, 14), (52, 46, 40), (104, 92, 78)], (.6, .6, .6), detail=6, bump=.6)], 3.6, 5.4, 2.6)
-    bricks(c, [(9.2, 82), (9.0, 86)], [slate], 4, 5, 3.4)
+    bricks(c, [(8.6, 66), (7.8, 78)], [material("sooty", [(18, 16, 14), (52, 46, 40), (104, 92, 78)], (.6, .6, .6), detail=6, bump=.6)], 3.6, 5.4, 2.6)
+    bricks(c, [(10, 78), (9.8, 82)], brick, 4, 5, 3.4)
     if not framed():
-        for i in range(9):
-            t = 2 * math.pi * i / 9
-            stone((c[0] + 8 * math.cos(t), c[1] + 8 * math.sin(t), 86), 1.7, yel, .8, i)
+        for k in (-3.8, 3.8):
+            box((c[0], c[1] + k, 80), (9.4, 7.2, 8), slate, wear=.3)
+            box((c[0], c[1] + k, 88), (5.4, 3.6, .3), M["dark"], wear=0)
+        for i in range(7):
+            t = math.pi * (.9 + .75 * i / 7)
+            stone((c[0] + 11.4 * math.cos(t), c[1] + 11.4 * math.sin(t), 38.6), 1.5, yel, .7, i)
     # the porch: thick timbers that lean, boards on top
     x, y0, y1, h = -20, 9, 37, 25
     m = (y0 + y1) / 2
@@ -695,6 +741,8 @@ def sulfur_roman():
     boulder((W + 12, 14, 5), (12, 13, 15), seed=6)
     boulder((W + 18, 28, 4), (12, 13, 12), seed=9)
     boulder((-6, D + 12, 6), (13, 12, 14), seed=8)
+    boulder((6, -9, 3), (8, 7, 9), seed=4)
+    boulder((-5, 0, 2), (6, 6, 6), seed=12)
 
 
 def sulfur_egypt():
