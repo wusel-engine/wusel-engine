@@ -509,6 +509,41 @@ fn war_machine_damages_tower_and_vehicles() {
     }
 }
 
+/// Nobody goes around a machine before he strikes at it: one diagonal step after the other, up to
+/// two cells from its middle.
+#[test]
+fn a_swordsman_walks_straight_up_to_a_machine() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let open = |g: &Game, c: Pos| {
+        let all = |r: i32| (-r..=r).flat_map(move |y| (-r..=r).map(move |x| c.offset(x, y)));
+        g.wheeler_fits(c, 0) && g.wheeler_passable(c) && all(8).all(|p| g.world.inside(p) && g.world.free(p))
+    };
+    let Some(c) = (Spiral::get().entries.iter())
+        .map(|e| start.offset(e.dx as i32, e.dy as i32))
+        .find(|&c| c.dist(start) > 25 && open(&g, c))
+    else {
+        return;
+    };
+    g.add_vehicle(1, vt::WARMACHINE, c, 0).unwrap();
+    let id = g.spawn_settler(2, 29, c.offset(6, 6)).unwrap();
+    g.make_unit(id);
+    let mut way = vec![6];
+    run_until(&mut g, 60, |g| {
+        let p = g.entities.get(id).unwrap().pos;
+        let d = p.dist(c);
+        assert_eq!(p, c.offset(d, d), "he left the straight way: {way:?}");
+        if way.last() != Some(&d) {
+            way.push(d);
+        }
+        d == 2
+    })
+    .expect("he reaches the machine");
+    assert_eq!(way, [6, 5, 4, 3, 2]);
+}
+
 #[test]
 fn war_machine_takes_ammo_from_nearby_pile() {
     let Some(mut g) = game("Map/Campaign/roman01.map") else {
