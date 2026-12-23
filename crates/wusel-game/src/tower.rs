@@ -455,7 +455,7 @@ impl Game {
                 self.free_unit(unit);
                 return;
             }
-            if self.tribe_of(u_owner) == crate::military::DARK_TRIBE {
+            if self.tribe_of(u_owner) == crate::military::DARK_TRIBE && !self.dark_playable(u_owner) {
                 // Dark soldiers cannot capture: the soldier is deleted and
                 // the building destroyed
                 self.remove_from_map(unit);
@@ -1079,6 +1079,10 @@ impl Game {
         if bt::is_tower(b.btype) && b.site.is_none() {
             if self.enemy_fighter_within(at, owner, 10) {
                 return;
+            }
+            let btype = b.btype;
+            if self.dark_playable(owner) {
+                self.dark_refund(owner, btype);
             }
             self.destroy_military(id, false);
             return;

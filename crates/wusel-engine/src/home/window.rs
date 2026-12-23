@@ -75,8 +75,9 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
                 && event.state == ElementState::Pressed
                 && !event.repeat
                 && options::on("fullscreen_key")
-                // (the map editor has it among its own keys)
-                && !home.at_bench() =>
+                // (the map editor and the land have it among their own keys)
+                && !home.at_bench()
+                && !home.is_choosing() =>
         {
             crate::toggle_fullscreen(r);
         }

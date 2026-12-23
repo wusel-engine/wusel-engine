@@ -48,6 +48,14 @@ impl Game {
     pub fn gift_goods(&mut self, player: u8, amount: u16) {
         let Some(at) = self.gift_place(player) else { return };
         // (the Dark Tribe builds without any)
+        if self.dark_playable(player) {
+            // it pays with mana
+            if let Some(p) = self.player_mut(player) {
+                p.mana += u32::from(amount);
+                p.mana_total += u32::from(amount);
+            }
+            return;
+        }
         if self.tribe_of(player) == DARK_TRIBE {
             return;
         }

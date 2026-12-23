@@ -146,15 +146,22 @@ fn rows(g: &Game, player: u8, a: &Account) -> Vec<Row> {
         Head(2385),
         Rule,
     ];
+    let towers = [
+        Sub(2391),
+        Number(2389, house(bt::SMALL_TOWER)),
+        Number(2393, house(bt::BIG_TOWER)),
+        Number(2397, house(bt::CASTLE)),
+        Gap,
+    ];
     if dark {
+        // (the one of the campaigns has no towers)
+        if g.dark_playable(player) {
+            r.extend(towers);
+        }
         r.push(Number(2407, house(49)));
     } else {
+        r.extend(towers);
         r.extend([
-            Sub(2391),
-            Number(2389, house(bt::SMALL_TOWER)),
-            Number(2393, house(bt::BIG_TOWER)),
-            Number(2397, house(bt::CASTLE)),
-            Gap,
             Sub(2399),
             Number(2401, house(20)),
             Number(2403, house(19)),

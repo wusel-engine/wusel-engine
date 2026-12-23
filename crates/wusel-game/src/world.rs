@@ -111,6 +111,17 @@ impl World {
         self.note_ground(i);
     }
 
+    /// The height of cell `c` changed: its brightness and that of the cells above it.
+    pub fn relight(&mut self, c: Pos) {
+        for p in [c, c.offset(0, -1), c.offset(-1, -1)] {
+            if self.inside(p) && self.inside(p.offset(0, 1)) {
+                let (a, b) = (self.idx(p), self.idx(p.offset(0, 1)));
+                let br = (8 + self.height[a] as i32 - self.height[b] as i32).clamp(3, 15) as u8;
+                self.shade[a] = (self.shade[a] & 0xF0) | br;
+            }
+        }
+    }
+
     /// Remember a changed cell for the water map without a renderer refresh.
     pub fn note_ground(&mut self, i: usize) {
         if let Some(d) = &mut self.ground_dirty {
@@ -247,26 +258,29 @@ impl World {
             }
         }
         for i in 0..cells {
-            let g = w.ground[i];
             if w.shade[i] & 0x40 != 0 {
                 w.flags[i] |= flag::DARK;
             }
-            if ground::props(g) & ground::BLOCKED != 0
-                || w.near_edge(w.pos(i), 1)
-            {
-                w.flags[i] |= flag::BLOCKED;
-            }
-            w.walk[i] = if w.flags[i] & flag::REPELLING != 0 {
-                cost::REPELLED
-            } else if g == ground::DUSTY_PATH {
-                cost::DUSTY
-            } else if g == ground::PAVED_PATH {
-                cost::PAVED | (15 << 3)
-            } else {
-                cost::NORMAL
-            };
+            w.mark_ground(i);
         }
         Ok(w)
+    }
+
+    /// What follows from the ground of a cell of the map: is it blocked, how fast is it.
+    pub(crate) fn mark_ground(&mut self, i: usize) {
+        let g = self.ground[i];
+        if ground::props(g) & ground::BLOCKED != 0 || self.near_edge(self.pos(i), 1) {
+            self.flags[i] |= flag::BLOCKED;
+        }
+        self.walk[i] = if self.flags[i] & flag::REPELLING != 0 {
+            cost::REPELLED
+        } else if g == ground::DUSTY_PATH {
+            cost::DUSTY
+        } else if g == ground::PAVED_PATH {
+            cost::PAVED | (15 << 3)
+        } else {
+            cost::NORMAL
+        };
     }
 
     /// A carrier stepped onto `p`: grow the road there.

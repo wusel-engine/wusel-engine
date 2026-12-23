@@ -174,20 +174,28 @@ pub fn own_for_s4(name: &str) -> Option<wusel_drawings::Kind> {
         "BUILDING_RESIDENCEBIG" => K::Residence,
         "BUILDING_HEALERHUT" => K::Healer,
         "BUILDING_HUNTERHUT" => K::Hunter,
-        _ => return None,
+        "BUILDING_STONEMINE" => K::Stonemine,
+        "BUILDING_SULFURMINE" => K::SulfurMine,
+        "BUILDING_AMMOMAKERHUT" => K::AmmoMaker,
+        "BUILDING_BEEKEEPERHUT" | "BUILDING_AGAVEFARMERHUT" | "BUILDING_SUNFLOWERFARMERHUT" => K::DrinkFarm,
+        _ => {
+            let number: u8 = name.strip_prefix("BUILDING_EYECATCHER")?.parse().ok()?;
+            (1..=12).contains(&number).then_some(K::Ornament(number))?
+        }
     })
 }
 
 pub fn building_s3(kind: Building) -> Equal<s3::Building> {
     use Building as B;
     use s3::Building as T;
+    const OURS: &str = "our own, for each people in its manner";
     match kind {
         B::Headquarters => Near(T::Castle, "no headquarters; the largest building with soldiers"),
         B::Barracks => Near(T::Barrack, "trains soldiers there"),
         B::Guardhouse => Same(T::Tower),
         B::Watchtower => Same(T::BigTower),
         B::Fortress => Same(T::Castle),
-        B::GraniteMine => Equal::None("granite comes from rocks only: a mine with stones"),
+        B::GraniteMine => Drawn(wusel_drawings::Kind::Stonemine, OURS),
         B::CoalMine => Same(T::Coalmine),
         B::IronMine => Same(T::Ironmine),
         B::GoldMine => Same(T::Goldmine),
@@ -198,7 +206,7 @@ pub fn building_s3(kind: Building) -> Equal<s3::Building> {
         B::Quarry => Same(T::Stonecutter),
         B::Forester => Same(T::Forester),
         B::Slaughterhouse => Same(T::Slaughterhouse),
-        B::Hunter => Drawn(wusel_drawings::Kind::Hunter, "our own, as the Romans build"),
+        B::Hunter => Drawn(wusel_drawings::Kind::Hunter, OURS),
         B::Brewery => Near(T::Brewery, "only one of the peoples brews; others make wine or mead"),
         B::Armory => Same(T::Weaponsmith),
         B::Metalworks => Same(T::Toolsmith),
@@ -688,14 +696,24 @@ mod tests {
     #[test]
     fn our_own_buildings_have_pictures_and_real_names() {
         use wusel_drawings::{Kind, Manner, art};
-        let hunter = building_s3(Building::Hunter);
-        assert_eq!((hunter.own(), hunter.thing()), (Some(Kind::Hunter), None));
-        assert!(art(Kind::Hunter, Manner::S3Romans).is_some());
+        let peoples = [Manner::S3Romans, Manner::S3Egyptians, Manner::S3Asians, Manner::S3Amazons];
+        for (building, kind) in
+            [(Building::Hunter, Kind::Hunter), (Building::GraniteMine, Kind::Stonemine)]
+        {
+            let equal = building_s3(building);
+            assert_eq!((equal.own(), equal.thing()), (Some(kind), None));
+            assert!(peoples.iter().all(|&m| art(kind, m).is_some()), "{kind:?}");
+        }
+        // These two have a charcoal burner in their game, all others one of ours.
+        let has = |m: &Manner| matches!(m, Manner::S3Romans | Manner::S4Vikings);
+        assert!(Manner::ALL.iter().all(|m| art(Kind::Charburner, *m).is_none() == has(m)));
         let lent: Vec<_> = s3::Building::ALL.iter().filter_map(|&b| own_for_s3(b)).collect();
         assert_eq!(lent.len(), 4);
         assert!(lent.iter().all(|&k| art(k, Manner::S2Romans).is_some()));
         let names: Vec<_> = defines::BUILDING_TYPES.iter().filter_map(|(_, n)| own_for_s4(n)).collect();
-        assert_eq!(names.len(), 4);
+        assert_eq!(names.len(), 10 + 12);
+        assert_eq!(own_for_s4("BUILDING_EYECATCHER12"), Some(Kind::Ornament(12)));
+        assert_eq!(own_for_s4("BUILDING_EYECATCHER13"), None);
     }
 
     #[test]

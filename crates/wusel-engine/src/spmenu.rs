@@ -2095,13 +2095,16 @@ impl SpMenu {
                 }
             }
             2182 | 2183 => {
+                // (the Dark Tribe has no goods for an economic contest)
+                let dark = crate::options::on("dark_tribe") && self.free.mode != 3;
                 if let Some(g) = self.free.slots.get_mut(row).filter(|g| g.race_free) {
-                    const ORDER: [u8; 5] = [0, 1, 2, 4, 5];
-                    let i = ORDER.iter().position(|&r| r == g.race).unwrap_or(0);
-                    let j = if id == 2182 { (i + 1) % 5 } else { (i + 4) % 5 };
-                    g.race = ORDER[j];
+                    let order: &[u8] = if dark { &[0, 1, 2, 4, 3, 5] } else { &[0, 1, 2, 4, 5] };
+                    let i = order.iter().position(|&r| r == g.race).unwrap_or(0);
+                    let step = if id == 2182 { 1 } else { order.len() - 1 };
+                    g.race = order[(i + step) % order.len()];
                     let race = g.race;
-                    if row == 0 {
+                    // (an account knows the original's tribes only)
+                    if row == 0 && race != 3 {
                         if let Some(a) = self.account.as_mut() {
                             a.save_tribe(race);
                         }

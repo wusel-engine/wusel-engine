@@ -4,11 +4,12 @@
 //! of Settlers IV.
 //!
 //! ```text
-//! mixed <map> <seat,seat…> [--minutes 30] [--every 5] [--seed 1] [--check 100]
+//! mixed <map> <seat,seat…> [--minutes 30] [--every 5] [--seed 1] [--check 100] [--sturdy 1]
 //! ```
 //!
 //! A seat is `s2:0:aijh:3` (game, tribe, computer player, level) or `s4:1`, which is played
-//! by the game's own computer player. `--check` looks every so many ticks whether the two
+//! by the game's own computer player; with `--sturdy 1` it goes on where the original's stands
+//! still. `--check` looks every so many ticks whether the two
 //! games agree.
 
 use std::collections::BTreeMap;
@@ -141,6 +142,9 @@ fn run() -> Result<(), String> {
     }
     if seats.next().is_some() {
         return Err("more seats than the map has places".into());
+    }
+    if number("sturdy", 0) != 0 {
+        setup.options = ["make_way", "sturdy_computers"].map(|key| (key.to_owned(), 1)).to_vec();
     }
     let begun = Instant::now();
     let mut m = setup.begin(&data, Some(path), &book, number("seed", 1).into())?;

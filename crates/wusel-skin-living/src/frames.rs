@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! What lies behind and around things: banks of mist, pegs with and without
+//! What lies behind and around things: pegs with and without
 //! a flag, strips of cloth. All of them are frames that are stretched in the
 //! middle only (`Cmd::Nine`), so everything with a shape stands in a corner.
 //!
 //! Sizes are units of a screen 1080 high; the frames are painted `FINE`
-//! times as large, mist (which has no fine lines) just as large.
+//! times as large. Mist is not among them: the toolkit makes it for each box
+//! anew, so that it is never stretched and no two edges are alike.
 
 use crate::{
     figures::*,
@@ -23,16 +24,14 @@ fn depth(x: f32, y: f32, (l, t, r, b): (f32, f32, f32, f32), round: f32) -> f32 
     round - long(dx.max(0.0), dy.max(0.0)) - dx.max(dy).min(0.0)
 }
 
-/// Morning mist: thick in the middle, torn at its edge. Everything `rim`
-/// units inside the picture is thick enough to read on, whatever moves
-/// behind it.
+/// Morning mist in a picture that is never stretched, ending in the same way
+/// as the toolkit's: thick `rim` units inside, nothing left at its edge.
 pub struct Mist {
     pub w: f32,
     pub h: f32,
     pub rim: f32,
-    /// Size of the billows and how far they reach.
+    /// Size of the billows.
     pub size: f32,
-    pub wild: f32,
     pub round: f32,
     pub thick: f32,
     pub seed: u32,
@@ -41,16 +40,12 @@ pub struct Mist {
 impl Mist {
     /// Alpha at a point.
     fn at(&self, x: f32, y: f32) -> f32 {
-        let n = |seed: u32| (rough(x / self.size, y / (self.size * 0.7), seed, 2) - 0.5) * 4.6 * self.wild;
-        let (dx, dy) = (n(self.seed).clamp(-self.wild, self.wild), n(self.seed + 20).clamp(-self.wild, self.wild));
-        // the place where it is half there, before the wind came
-        let half = (self.rim - self.wild) * 0.42;
-        let d = depth(x + dx, y + dy, (half, half, self.w - half, self.h - half), self.round);
-        let soft = self.rim - self.wild - half;
-        // it frays a little where it is thin
-        let frays = (rough(x / 34.0, y / 24.0, self.seed + 40, 2) - 0.5) * soft * 0.4;
-        let a = smooth(-soft * 1.25, soft, d + frays * (1.0 - smooth(0.0, soft, d)));
-        a * self.thick * smooth(0.0, 12.0, x.min(y).min(self.w - x).min(self.h - y))
+        let inner = (self.rim, self.rim, self.w - self.rim, self.h - self.rim);
+        let t = -depth(x, y, inner, self.round) / self.rim;
+        let (u, v) = (x / self.size, y / self.size);
+        let bend = |s: u32| (noise(u * 1.7, v * 1.7, self.seed + s) - 0.5) * 0.6;
+        let n = ((rough(u + bend(1), v + bend(2), self.seed, 3) - 0.5) * 1.9 + 0.5).clamp(0.0, 1.0);
+        self.thick * (1.0 - smooth(0.3 * n, 0.3 * n + 0.7, t)).powf(2.6)
     }
 
     /// `k`: pixels per unit.
@@ -58,25 +53,6 @@ impl Mist {
         let size = |v: f32| (v * k) as usize;
         Pen::made(size(self.w), size(self.h), |x, y| [MIST[0], MIST[1], MIST[2], self.at(x / k, y / k)])
     }
-}
-
-/// Mist has no fine lines: half as many pixels as units are enough.
-pub const COARSE: f32 = 0.5;
-pub const BANK_EDGE: f32 = 150.0;
-pub const BANK_OUT: f32 = 46.0;
-
-/// The large bank behind a page, a sheet or along the lower edge. About as
-/// large as it is used, so that the billows keep their shape.
-pub fn bank() -> Pen {
-    Mist { w: 1500.0, h: 760.0, rim: 74.0, size: 150.0, wild: 27.0, round: 80.0, thick: 0.965, seed: 3 }.paint(COARSE)
-}
-
-pub const PATCH_EDGE: f32 = 84.0;
-pub const PATCH_OUT: f32 = 42.0;
-
-/// A patch for a few words.
-pub fn patch() -> Pen {
-    Mist { w: 560.0, h: 184.0, rim: 58.0, size: 84.0, wild: 19.0, round: 46.0, thick: 0.96, seed: 12 }.paint(1.0)
 }
 
 fn fine(w: f32, h: f32) -> Pen {
@@ -92,17 +68,11 @@ pub const PLACE_EDGE: f32 = 128.0;
 /// Where the pole of a place stands, from the left of the frame.
 const POLE: f32 = 103.0;
 
-/// A place that can be chosen: mist and a bare pole, or, for whoever is
-/// there, a flag and the settler who carries it.
-pub fn place(there: bool, seed: u32) -> Pen {
+/// A place that can be chosen: a bare pole, or, for whoever is there, a flag
+/// and the settler who carries it. The mist below it is the toolkit's.
+pub fn place(there: bool) -> Pen {
     let (w, h) = (PLACE_EDGE * 2.0 + 90.0, PLACE_EDGE * 2.0 + 4.0);
     let mut p = fine(w, h);
-    // the mist begins at the pole
-    let m = Mist { w: w - 54.0, h, rim: 66.0, size: 104.0, wild: 24.0, round: 56.0, thick: 0.955, seed };
-    p.pixels(|x, y| {
-        let (x, y) = (x / FINE, y / FINE);
-        [MIST[0], MIST[1], MIST[2], if x < 54.0 { 0.0 } else { m.at(x - 54.0, y) }]
-    });
     let foot = h - 40.0;
     if there {
         let cloth = Cloth { top: 9.0, w: 92.0, h: 54.0, color: RED };
@@ -352,7 +322,7 @@ pub fn stop_flag(s: State) -> Pen {
     };
     if s == State::Down {
         // still in the mist
-        let m = Mist { w: STOP.0 - 24.0, h: STOP.1, rim: 44.0, size: 50.0, wild: 11.0, round: 50.0, thick: 0.9, seed: 21 };
+        let m = Mist { w: STOP.0 - 24.0, h: STOP.1, rim: 44.0, size: 50.0, round: 50.0, thick: 0.9, seed: 21 };
         p.pixels(|x, y| [MIST[0], MIST[1], MIST[2], if x < 48.0 { 0.0 } else { m.at(x / FINE - 24.0, y / FINE) }]);
     }
     let cloth = Cloth { top: 8.0, w: 82.0, h: 46.0, color };
@@ -398,7 +368,7 @@ pub fn won() -> Pen {
 /// Mist over an island whose files are missing.
 pub fn veil() -> Pen {
     let (w, h) = crate::sea::ISLE;
-    let mut p = Mist { w, h, rim: 74.0, size: 70.0, wild: 15.0, round: 88.0, thick: 0.93, seed: 33 }.paint(1.0);
+    let mut p = Mist { w, h, rim: 74.0, size: 70.0, round: 88.0, thick: 0.93, seed: 33 }.paint(1.0);
     p.put = Put::at(w / 2.0, h / 2.0 + 2.0, 1.0);
     p.line("M-13 -4V-14Q-13 -28 0 -28Q13 -28 13 -14V-4", 6.0, INK, 1.0);
     p.fill(&round_box(-19.0, -5.0, 38.0, 30.0, 5.0), INK, 1.0);

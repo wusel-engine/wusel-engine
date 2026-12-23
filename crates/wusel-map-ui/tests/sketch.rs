@@ -53,7 +53,7 @@ fn from_the_file_page_to_a_map_and_back() {
         assert!(p.desk.recipe().unwrap().sketch.is_none(), "an empty sheet is no sketch");
         // broad strokes
         for _ in 0..4 {
-            p.key(Key::BracketRight);
+            p.key(Key::NumpadAdd);
         }
         for y in [-0.15, 0.0, 0.15] {
             let (a, b) = (p.land(0.1, y), p.land(0.45, y));

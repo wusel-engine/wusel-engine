@@ -10,7 +10,7 @@ use sheets::{Pen, SHEETS};
 use wusel_map::{
     check::{Fault, Severity, check},
     doc::{Game, Layer},
-    grid::Images,
+    grid::{Grid, Images},
     heights, rings,
 };
 use wusel_mapgen::{
@@ -107,6 +107,63 @@ fn closely_is_closer_than_loosely() {
         assert!(closely > loose, "{game:?}: {closely} and {loose}");
         assert!(closely >= 540, "{game:?}: {closely} of 600");
     }
+}
+
+/// Steps from the points of `from` over those that are good.
+fn steps(grid: &Grid, from: &[bool], good: impl Fn(usize) -> bool) -> Vec<u32> {
+    let mut out: Vec<u32> = from.iter().map(|f| if *f { 0 } else { u32::MAX }).collect();
+    let mut list: Vec<usize> = (0..grid.len()).filter(|&i| from[i]).collect();
+    let mut at = 0;
+    while let Some(&i) = list.get(at) {
+        at += 1;
+        for j in grid.neighbours(i) {
+            if out[j] == u32::MAX && good(j) {
+                out[j] = out[i] + 1;
+                list.push(j);
+            }
+        }
+    }
+    out
+}
+
+/// Making homes equal moves coasts. It must not build banks along them, with canals behind.
+#[test]
+fn no_canals_along_the_coast() {
+    let arm = |seed: &str, balance: &str| {
+        let mut r = Recipe::new(Game::S4, seed);
+        for (id, value) in [("players", "4"), ("size", "512"), ("rivers", "0"), ("lakes", "0"), ("balance", balance)] {
+            r.set_text(id, value).unwrap();
+        }
+        let mut sketch = Sketch::for_recipe(&r);
+        let mut pen = Pen { sketch: &mut sketch, game: Game::S4 };
+        // two arms of land, one much smaller than the other
+        pen.line(Paint::Land, 16, &[(25, 20), (50, 16), (74, 22), (82, 40), (80, 62), (70, 80)]);
+        pen.line(Paint::Land, 16, &[(20, 30), (45, 28), (70, 34), (72, 60)]);
+        pen.line(Paint::Land, 16, &[(18, 42), (60, 40), (62, 52)]);
+        pen.line(Paint::Land, 16, &[(20, 55), (24, 72), (40, 80), (36, 62), (30, 52)]);
+        pen.line(Paint::Mountain, 11, &[(36, 24), (52, 27), (64, 38)]);
+        for (n, (x, y)) in [(25, 28), (76, 42), (29, 70)].into_iter().enumerate() {
+            pen.start(n, x, y);
+        }
+        r.sketch = Some(sketch);
+        make(&r, seed)
+    };
+    std::thread::scope(|s| {
+        for seed in ["calm barley 917", "rainy brook 131", "birch", "dune"] {
+            s.spawn(move || {
+                let (before, after) = (arm(seed, "off").doc, arm(seed, "repair").doc);
+                let grid = after.grid();
+                let old: Vec<bool> = (0..grid.len()).map(|i| !before.is_water(i)).collect();
+                let new: Vec<usize> = (0..grid.len()).filter(|&i| !old[i] && !after.is_water(i)).collect();
+                // from new land to the old coast: straight, and with dry feet
+                let straight = steps(&grid, &old, |_| true);
+                let walk = steps(&grid, &old, |i| !after.is_water(i));
+                let behind = new.iter().filter(|&&i| walk[i] > 2 * straight[i] + 4).count();
+                println!("{seed}: {} points of new land, {behind} of them behind water", new.len());
+                assert!(new.len() > 1000 && behind * 30 <= new.len(), "{seed}: {behind} of {} points are behind water", new.len());
+            });
+        }
+    });
 }
 
 /// The same sheet and another seed is another map; without the sheet the map is as it always was.

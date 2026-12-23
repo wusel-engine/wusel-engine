@@ -16,9 +16,7 @@
 //! The option `more_tribes` allows them ([`Setup::offered`]). Campaigns do not have them.
 
 use crate::GameId;
-use crate::setup::{Setup, Tribe};
-
-const S4: fn(u8) -> Tribe = |number| Tribe { game: GameId::S4, number };
+use crate::setup::{DARK_TRIBE, Setup, Tribe};
 
 /// By their number in the host game, with who they are at home. Files and messages have the
 /// numbers: never change one. (Settlers IV: 5 to 8 are for the tribes of Settlers III.)
@@ -77,10 +75,15 @@ impl Setup {
         !self.campaign && wusel_options::value_in(&self.options, "more_tribes") != 0
     }
 
-    /// The tribes to choose from where the map leaves it open, those of its game first.
+    /// The tribes to choose from where the map leaves it open, those of its game first. Where the
+    /// options allow the Dark Tribe it follows the game's own.
     pub fn offered(&self) -> Vec<Tribe> {
         let mut all = crate::ai::tribes_of(self.playable());
         all.retain(|t| !t.is_adopted() || self.more_tribes());
+        if self.map.game == GameId::S4 && !self.campaign && wusel_options::value_in(&self.options, "dark_tribe") != 0 {
+            let of_map = all.iter().filter(|t| t.game == GameId::S4 && !t.is_adopted()).count();
+            all.insert(of_map, DARK_TRIBE);
+        }
         all
     }
 
@@ -122,6 +125,7 @@ mod tests {
     use crate::{Match, Order};
 
     const S3: fn(u8) -> Tribe = |number| Tribe { game: GameId::S3, number };
+    const S4: fn(u8) -> Tribe = |number| Tribe { game: GameId::S4, number };
 
     /// Plays all tribes of Settlers III, or only its own.
     struct Dummy(About);

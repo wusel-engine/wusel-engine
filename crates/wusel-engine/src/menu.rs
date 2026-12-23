@@ -1174,6 +1174,12 @@ impl Menu {
         self.lobby_view().map_or(0, |v| v.0.players().len())
     }
 
+    /// The lobby has this tribe to choose from (the Dark Tribe is an option).
+    fn offered(&self, number: u8) -> bool {
+        let t = Tribe { game: wusel_match::GameId::S4, number };
+        self.rooms.room.as_ref().and_then(|r| r.setup()).is_some_and(|s| s.offered().contains(&t))
+    }
+
     /// Pick my own tribe (as the tribe buttons do).
     pub fn lobby_tribe(&mut self, t: u8) {
         if let Some(room) = &mut self.rooms.room {
@@ -1474,7 +1480,7 @@ impl Menu {
                 }
                 // tribe choice for my own slot
                 for t in 0..5 {
-                    if t != 3 && inside([60.0 + t as f32 * 92.0, 330.0, 88.0, 26.0]) {
+                    if self.offered(t) && inside([60.0 + t as f32 * 92.0, 330.0, 88.0, 26.0]) {
                         self.lobby_tribe(t);
                     }
                 }
@@ -1907,13 +1913,10 @@ impl Menu {
                     ));
                     let mine_fixed = st.place(me).is_some_and(|p| p.fixed);
                     if !mine_fixed {
-                        for t in 0..5 {
-                            if t == 3 {
-                                continue;
-                            }
+                        for t in (0..5).filter(|&t| self.offered(t)) {
                             let p = at(60.0 + t as f32 * 92.0, 330.0);
                             texts.push((
-                                tribe(t),
+                                tribe(t.into()),
                                 7,
                                 [p[0], p[1], 88.0 * k, 26.0 * k],
                                 Align::Center,

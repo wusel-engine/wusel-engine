@@ -8,7 +8,7 @@
 //! `combat.rs`, military buildings in `tower.rs`, territory in
 //! `territory.rs`, recruitment in `barracks.rs`, spells in `magic.rs`.
 
-use crate::entity::{Activity, Id, Kind, Settler};
+use crate::entity::{Activity, Entity, Id, Kind, Settler};
 use crate::game::Game;
 use crate::grid::Pos;
 use crate::notices::Notice;
@@ -497,6 +497,9 @@ pub struct Military {
     /// Lifted-fog spots (oracle spell): (cell, player, until tick).
     #[serde(default)]
     pub fog_spots: Vec<(Pos, u8, u32)>,
+    /// Specialists and donkeys: they are no fighters, but fighters look for
+    /// them as well (id → unique id, looked up every 16 ticks).
+    pub others: BTreeMap<Id, u32>,
     /// Influence gate: per 16×16 square, bit `a` = alliance `a` has a
     /// warrior-typed entity in this or a neighbouring square (derived).
     #[serde(skip)]
@@ -556,7 +559,10 @@ impl Game {
                 self.ensure_tower(bid);
                 for k in 0..6usize {
                     for _ in 0..b.soldiers[k] {
-                        self.add_soldier_to_start_tower(bid, 29 + k as u16);
+                        let who = 29 + k as u16;
+                        let dark = self.dark_playable(b.player);
+                        let who = if dark { Self::dark_people_of_map(who).unwrap_or(who) } else { who };
+                        self.add_soldier_to_start_tower(bid, who);
                     }
                 }
             }
@@ -716,7 +722,11 @@ impl Game {
             let tribe = self.players[p - 1].tribe;
             let base = 768 / (n + 4);
             let mut t: i64;
-            if tribe == DARK_TRIBE {
+            let played = self.dark_playable(p as u8);
+            if played {
+                mat[p] = i64::from(self.dark.players[p - 1].land) / i64::from(crate::dark::play::LAND_PER_UNIT);
+            }
+            if tribe == DARK_TRIBE && !played {
                 t = 256;
             } else {
                 // bonus material: AI at difficulty ≥ 2 counts all material
@@ -784,6 +794,12 @@ impl Game {
 
     /// Rebuild the influence gate from all warrior-typed entities.
     pub fn rebuild_gate(&mut self) {
+        if self.tick % 16 == 0 {
+            let other = |e: &&Entity| {
+                e.alive && matches!(&e.kind, Kind::Settler(s) if matches!(warrior_type(s.stype), wt::MISC | wt::DONKEY))
+            };
+            self.mil.others = self.entities.iter().filter(other).map(|e| (e.id, e.uid)).collect();
+        }
         let (sq, rows) = self.world.squares(16);
         let mut gate = vec![0u16; (sq * rows) as usize];
         let mut mark = |p: Pos, a: u8| {
@@ -803,6 +819,13 @@ impl Game {
             }
             if let Some(e) = self.entities.get(id) {
                 if e.alive && e.uid == u.uid {
+                    mark(e.pos, self.alliance(e.owner));
+                }
+            }
+        }
+        for (&id, &uid) in &self.mil.others {
+            if self.on_map(id) {
+                if let Some(e) = self.entities.get(id).filter(|e| e.uid == uid) {
                     mark(e.pos, self.alliance(e.owner));
                 }
             }

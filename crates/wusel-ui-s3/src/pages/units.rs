@@ -7,7 +7,7 @@ use crate::{
     game::{Action, Picked, Selection, Settler, ShipInfo, Task},
     geom::rect,
     item::{Act, Item, Kind, text, words},
-    kinds::{Arm, machine, settler_icon},
+    kinds::{Arm, machine},
     layout::Sheet,
 };
 use wusel_formats_s3::contents::ui;
@@ -29,7 +29,7 @@ fn icons(cx: &Ctx, s: &mut Sheet, y: i32, all: &[(Settler, u32)]) {
         let g = s.group(4, y + 63 * r as i32, 150, 63);
         for (i, &(kind, count)) in row.iter().enumerate() {
             let x = 39 * i as i32;
-            let pic = cx.pic(settler_icon(cx.game.people(), kind));
+            let pic = cx.settler_pic(kind, cx.game.people());
             g.add(Item::new(rect(x, 0, 32, 48), Kind::Pic { pic }));
             g.add(text(rect(x - 2, 49, 36, 14), count.to_string()));
         }

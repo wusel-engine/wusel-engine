@@ -393,8 +393,13 @@ impl Table {
     /// around a place in pixels of the land; `zoom`: pixels of the screen for
     /// one of these. To be told before [`Self::frame`].
     pub fn show_land(&mut self, center: [f32; 2], zoom: f32) {
+        self.show_lands(&[(center, zoom)]);
+    }
+
+    /// The same with a place and a zoom for the view of every seat.
+    pub fn show_lands(&mut self, eyes: &[([f32; 2], f32)]) {
         self.bare = true;
-        if let Some(place) = self.places.first_mut() {
+        for (place, &(center, zoom)) in self.places.iter_mut().zip(eyes) {
             place.eye.center = center;
             place.eye.zoom = zoom / place.k;
         }

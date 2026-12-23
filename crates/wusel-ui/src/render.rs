@@ -88,6 +88,8 @@ pub struct Renderer {
     globals: wgpu::Buffer,
     globals_bind: wgpu::BindGroup,
     srgb: bool,
+    /// Seconds: mist drifts with it. Always 0: it stands still.
+    pub time: f32,
     pages: Vec<Page>,
     glyphs: HashMap<GlyphKey, Option<Spot>>,
     small: HashMap<Pic, Small>,
@@ -197,6 +199,7 @@ impl Renderer {
             globals,
             globals_bind,
             srgb: format.is_srgb(),
+            time: 0.0,
             pages: Vec::new(),
             glyphs: HashMap::new(),
             small: HashMap::new(),
@@ -318,6 +321,7 @@ impl Renderer {
     pub fn prepare(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, size: (u32, u32), list: &List, fonts: &Fonts) {
         let mut srgb = [size.0 as f32, size.1 as f32, 0.0, 0.0];
         srgb[2] = self.srgb as u32 as f32;
+        srgb[3] = self.time;
         queue.write_buffer(&self.globals, 0, bytemuck::cast_slice(&srgb));
         if !self.fill(device, queue, size, list, fonts) {
             // full of what is not needed any more
@@ -358,7 +362,8 @@ impl Renderer {
                         With::Any,
                         clip,
                         Quad {
-                            form: [x.radius * k, x.line * k, x.soft * k, s.clip_radius],
+                            form: [x.radius * k, if x.billow > 0.0 { x.billow } else { x.line } * k, x.soft * k, s.clip_radius],
+                            kind: if x.billow > 0.0 { 4 } else { 0 },
                             fill: x.fill,
                             fill2: x.fill2,
                             rim: x.line_color,

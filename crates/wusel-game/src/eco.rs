@@ -709,9 +709,10 @@ impl Game {
                     if self.settler_total(owner) < self.settler_limit() {
                         let door = at.offset(info.door.0, info.door.1);
                         if let Some(p) = self.free_cell_near(door) {
-                            if self.spawn_settler(owner, settler::CARRIER, p).is_some() {
+                            let who = if self.dark_playable(owner) { crate::dark::SLAVE } else { settler::CARRIER };
+                            if self.spawn_settler(owner, who, p).is_some() {
                                 self.entities.building_mut(id).unwrap().to_release -= 1;
-                                self.tally_settler(owner, settler::CARRIER);
+                                self.tally_settler(owner, who);
                             }
                         }
                     }
@@ -726,7 +727,9 @@ impl Game {
             self.update_big_temple(id, &b, &info);
             return;
         }
-        if info.inhabitant <= 0 || !crate::production::has_worker_role(info.house_kind) {
+        // a port has a worker too, but no work for him to do: he only has to be there (trade.rs)
+        let port = info.house_kind == house::TRADE && matches!(b.role, RoleState::NeedWorker);
+        if info.inhabitant <= 0 || !(port || crate::production::has_worker_role(info.house_kind)) {
             return;
         }
         match b.role {

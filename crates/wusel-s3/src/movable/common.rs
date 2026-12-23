@@ -13,14 +13,11 @@ use super::{Movable, me, me_mut};
 use crate::arena::MovableId;
 use crate::geo::{Dir, Pos, grid_distance};
 use crate::ground::Standing;
-use crate::kinds::{Action, Good, MovableKind};
+use crate::kinds::{Action, Good, Landscape, MovableKind};
 use crate::path::{NEAR, Path};
 use crate::search::Goal;
 use crate::state::World;
 use serde::{Deserialize, Serialize};
-
-/// Time to bend down or to get up again.
-const BEND_TIME: u32 = 500;
 
 type W<'a, 'b> = &'a mut World<'b>;
 
@@ -103,7 +100,8 @@ fn playing(
 
 /// Bends down to do something on the ground.
 pub fn crouch(child: Node) -> Node {
-    seq(vec![play(Action::BendDown, BEND_TIME), child, play(Action::RaiseUp, BEND_TIME)])
+    let time = |w: W, _: MovableId| w.s.numbers.lift_time;
+    seq(vec![play_for(Action::BendDown, time), child, play_for(Action::RaiseUp, time)])
 }
 
 /// Takes a good into the hands. `from_stack`: there must be one lying here,
@@ -311,8 +309,26 @@ fn single_step(to: impl Fn(&World, MovableId) -> Option<Pos> + Send + Sync + 'st
             w.stand(id, to, false);
             true
         }),
-        play_for(Action::Walking, |w, id| w.s.numbers.person(me(w, id).kind).step),
+        play_for(Action::Walking, step_time),
     ])
+}
+
+/// How long somebody needs for the step to where they are now.
+fn step_time(w: W, id: MovableId) -> u32 {
+    let (m, numbers) = (me(w, id), &w.s.numbers);
+    let mut time = numbers.person(m.kind).step;
+    if (numbers.mountain_step, numbers.trail_step) != (100, 100) {
+        let percent = match w.g.landscape(m.pos) {
+            Landscape::Mountain | Landscape::MountainBorder => numbers.mountain_step,
+            Landscape::Flattened | Landscape::FlattenedDesert => numbers.trail_step,
+            _ => 100,
+        };
+        time = time * percent / 100;
+    }
+    if m.kind == MovableKind::Thief && m.carries.is_some() {
+        time = time * numbers.thief_loaded / 100;
+    }
+    time
 }
 
 /// Follows the planned path as long as `go_on` holds.

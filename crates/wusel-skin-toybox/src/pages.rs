@@ -232,8 +232,8 @@ fn dot(on: bool) -> Option<Node> {
 }
 
 /// An item as one line. `marks`: something in this list is chosen, so all
-/// lines keep a place for the dot.
-fn line(i: &Item, chosen: bool, marks: bool) -> Node {
+/// lines keep a place for the dot. `turns`: its name may go on below.
+fn line(i: &Item, chosen: bool, marks: bool, turns: bool) -> Node {
     let mut kids: Vec<Node> = Vec::new();
     if marks {
         kids.push(dot(chosen).unwrap_or_else(|| space().width(Len::Units(18.0)).height(Len::Units(18.0))));
@@ -242,7 +242,7 @@ fn line(i: &Item, chosen: bool, marks: bool) -> Node {
     if let Some(p) = i.pic {
         kids.push(framed(p, 74.0, 46.0).spare());
     }
-    kids.push(label(&i.name).wide());
+    kids.push(label(&i.name).lines(if turns { 2 } else { 1 }).wide());
     if let Some(p) = i.progress {
         kids.push(progress(p).width(Len::Units(150.0)).spare());
     }
@@ -260,7 +260,7 @@ fn line(i: &Item, chosen: bool, marks: bool) -> Node {
 
 fn lines(l: &Items) -> Node {
     let (items, chosen) = (l.items.clone(), l.chosen);
-    let mut n = rows(l.id, items.len(), 74.0, move |i| line(&items[i], chosen == Some(i), chosen.is_some())).gap(4.0);
+    let mut n = rows(l.id, items.len(), 74.0, move |i| line(&items[i], chosen == Some(i), chosen.is_some(), false)).gap(4.0);
     if let (true, Kind::Rows(r)) = (l.sorted, &mut n.kind) {
         r.letters = letters(l.items.iter().map(|i| &*i.name));
     }

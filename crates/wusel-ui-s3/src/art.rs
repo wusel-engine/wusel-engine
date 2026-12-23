@@ -4,7 +4,7 @@ use crate::{
     game::Color,
     geom::Rect,
     kinds::House,
-    look::{CLOTH, Fonts, Look, Pic, PicSize, STONE, Size, Texts, panel},
+    look::{CLOTH, Fonts, Look, Pic, PicSize, STONE, Size, Texts, Thing, panel},
     words::Language,
 };
 use std::{collections::HashMap, path::Path, sync::Arc};
@@ -22,8 +22,14 @@ const FILES: [u8; 5] = [3, 14, 24, 34, 44];
 const MENU_PICTURES: [u16; 1] = [crate::pages::end::TABLE];
 const PANEL_FILE: u8 = 4;
 
+/// Draws a [`Thing`] as the look with a number shows it, as large as fits
+/// into width x height pixels.
+pub type Lender = Box<dyn Fn(u8, Thing, u32, u32) -> Option<Picture> + Send + Sync>;
+
 pub struct Art {
     graphics: Graphics,
+    /// For players whose things look different from their people's own.
+    pub lender: Option<Lender>,
 }
 
 impl Art {
@@ -32,7 +38,7 @@ impl Art {
         let folder = [root.join("GFX"), root.join("gfx"), root.join("Gfx")];
         let folder = folder.iter().find(|f| f.is_dir());
         let folder = folder.ok_or_else(|| Error::NotFound("folder GFX of The Settlers III".into()))?;
-        Ok(Self { graphics: Graphics::open(folder)? })
+        Ok(Self { graphics: Graphics::open(folder)?, lender: None })
     }
 
     /// The sizes of all pictures, and the texts in `language`.
@@ -113,6 +119,7 @@ impl Art {
                 let link = PictureRef::gui(2, crate::pages::end::TABLE);
                 mirrored(&plain(self.graphics.picture(link).ok()?), STONE)?
             }
+            Pic::Lent { look, thing, w, h } => self.lender.as_ref()?(look, thing, w as u32, h as u32)?,
         })
     }
 

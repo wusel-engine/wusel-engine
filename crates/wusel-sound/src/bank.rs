@@ -24,6 +24,7 @@ impl Bank {
             Game::S1 => s1_sounds(folder)?,
             Game::S2 => s2_sounds(folder)?,
             Game::S3 => s3_sounds(folder)?,
+            Game::S4 => s4_sounds(folder)?,
         };
         if bank.sounds.is_empty() {
             return Err(Error::Invalid(format!("no sounds in {}", folder.display())));
@@ -95,6 +96,26 @@ fn s2_sounds(folder: &Path) -> Result<Bank> {
             // entries of two bytes hold nothing
             if let Some(s) = sample.filter(|s| s.frames() > 2) {
                 bank.add(number, Ok(s));
+            }
+        }
+    }
+    Ok(bank)
+}
+
+fn s4_sounds(folder: &Path) -> Result<Bank> {
+    use wusel_formats::sound::{SOUND_IDS, SoundBank};
+    let file = SoundBank::open(&f2::resolve(folder, "Snd"))?;
+    let mut bank = Bank::default();
+    for id in SOUND_IDS.iter().map(|e| e.0) {
+        let Some((first, count)) = SoundBank::variants(id) else { continue };
+        for entry in first..first + count {
+            match file.decode(entry) {
+                Ok(Some(pcm)) => {
+                    let data = pcm.samples.iter().map(|&v| v as f32 / 32768.0).collect();
+                    bank.add(id, Ok(Sample::new(pcm.rate, pcm.channels as usize, data)));
+                }
+                Ok(None) => {}
+                Err(error) => bank.add(id, Err(error.into())),
             }
         }
     }

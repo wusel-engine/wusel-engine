@@ -11,7 +11,7 @@
 use crate::entity::{Activity, Id, Kind};
 use crate::game::Game;
 use crate::grid::{DIRS, Pos, Spiral, direction_of};
-use crate::military::{DARK_TRIBE, bt};
+use crate::military::bt;
 use crate::notices::Notice;
 use crate::walk::wflag;
 use crate::world::{flag, ground};
@@ -1061,7 +1061,7 @@ impl Game {
             let Kind::Building(building) = &be.kind else {
                 continue;
             };
-            if be.tribe == DARK_TRIBE || building.site.is_some() || !self.enemies(owner, be.owner) {
+            if self.dark_untouchable(be) || building.site.is_some() || !self.enemies(owner, be.owner) {
                 continue;
             }
             let Some(info) = self.building_info(be.tribe, building.btype) else {

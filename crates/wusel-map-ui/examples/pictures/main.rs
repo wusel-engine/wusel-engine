@@ -16,7 +16,7 @@ mod person;
 mod scenes;
 
 use person::{FORMAT, Person, SKINS, data, screens, skin};
-use scenes::{SCENES, walk};
+use scenes::{MORE, SCENES, walk};
 use std::{error::Error, path::PathBuf};
 use wusel_gpu::{gpu::Gpu, shot::render_to_png};
 use wusel_map::doc::{Document, Game};
@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folder = out.join("maps");
     for (size, screen) in screens() {
         for look in SKINS {
-            for scene in SCENES {
+            for scene in SCENES.into_iter().chain(MORE) {
                 let name = format!("{scene}-{look}-{size}");
                 if !filter.iter().all(|f| name.contains(f.as_str())) {
                     continue;
@@ -68,7 +68,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     &folder,
                 );
                 walk(&mut p, scene);
-                if scene == "four" {
+                if scene == "four" || scene == "drawn" {
                     // not every look says that they are still being made
                     let begun = std::time::Instant::now();
                     p.until(|_| begun.elapsed().as_secs() >= 3);

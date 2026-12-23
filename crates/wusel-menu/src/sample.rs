@@ -18,6 +18,7 @@ use wusel_match::{
     GameId, Match, Order,
     ai::{self, About, Ai, Brain, Cheat, Computer},
     setup::{Device, Map as Place, Setup, Tribe, Wish},
+    starts::{self, Area, Rect, Spots},
 };
 use wusel_stats::{Changes, Stat, Subject, Unit};
 use wusel_ui::ui::Ui;
@@ -25,7 +26,7 @@ use wusel_ui::ui::Ui;
 const GAMES: [GameId; 3] = [GameId::S4, GameId::S2, GameId::S3];
 
 /// Texts of a client for the options below: key, English, German.
-const TEXTS: [(&str, &str, &str); 46] = [
+const TEXTS: [(&str, &str, &str); 61] = [
     ("optcat-picture", "Picture", "Bild"),
     ("optcat-sound", "Sound", "Ton"),
     ("optcat-play", "While playing", "Beim Spielen"),
@@ -63,6 +64,21 @@ const TEXTS: [(&str, &str, &str); 46] = [
     ("opt-updates-desc", "They start the next time.", "Sie starten beim nächsten Mal."),
     ("opt-crashes", "Report crashes", "Abstürze melden"),
     ("opt-crashes-desc", "Without your name or your files.", "Ohne deinen Namen und deine Dateien."),
+    ("opt-start-kind", "Start positions", "Startpositionen"),
+    ("opt-start-kind-desc", "Where the settlements begin.", "Wo die Siedlungen beginnen."),
+    ("opt-start-kind-map", "As on the map", "Wie auf der Karte"),
+    ("opt-start-kind-free", "Anywhere", "Überall"),
+    ("opt-start-kind-areas", "Team areas", "Teamgebiete"),
+    ("opt-start-choose", "Choose on the land", "Im Gelände wählen"),
+    ("opt-start-choose-desc", "Everybody sees the empty land first and points at a place.", "Alle sehen zuerst das leere Land und zeigen auf einen Platz."),
+    ("opt-start-time", "Time to choose", "Zeit zum Wählen"),
+    ("opt-start-time-desc", "Whoever has no place by then gets a good one.", "Wer dann keinen Platz hat, bekommt einen guten."),
+    ("opt-start-time-none", "No limit", "Unbegrenzt"),
+    ("opt-start-time-60", "1 minute", "1 Minute"),
+    ("opt-start-apart", "Distance between settlements", "Abstand der Siedlungen"),
+    ("opt-start-apart-desc", "Nobody may begin nearer than this.", "Niemand darf näher beginnen."),
+    ("opt-start-secret", "Hidden places", "Verdeckte Plätze"),
+    ("opt-start-secret-desc", "You see only the places of your own team.", "Du siehst nur die Plätze deines eigenen Teams."),
     ("quality-low", "Low", "Niedrig"),
     ("quality-medium", "Medium", "Mittel"),
     ("quality-high", "High", "Hoch"),
@@ -198,6 +214,8 @@ fn options() -> Vec<Opt> {
     let quality = || OptKind::Choice(["low", "medium", "high"].map(|q| Named::key(q, &format!("quality-{q}"))).to_vec());
     let amount = |from, to, step, unit: &str| OptKind::Amount { from, to, step, unit: unit.into() };
     let s4 = |o: Opt| Opt { games: vec![GameId::S4], ..o };
+    let choice = |all: &[&str], key: &str| OptKind::Choice(all.iter().map(|c| Named::key(c, &format!("{key}{c}"))).collect());
+    let starts = |key: &str, kind: OptKind, p: [i32; 3]| Opt { rule: true, lobby: true, ..option(key, "optcat-rules", kind, Some(p), p[2]) };
     vec![
         Opt { restart: true, ..s4(option("hd", "optcat-picture", OptKind::Switch, Some([0, 1, 1]), 1)) },
         option("shadows", "optcat-picture", quality(), Some([0, 1, 2]), 2),
@@ -211,6 +229,11 @@ fn options() -> Vec<Opt> {
         Opt { rule: true, lobby: true, ..s4(option("carriers", "optcat-rules", OptKind::Switch, Some([0, 1, 1]), 1)) },
         Opt { rule: true, lobby: true, ..option("settlers", "optcat-rules", amount(1000, 20000, 1000, " "), Some([4000, 4000, 8000]), 4000) },
         Opt { rule: true, games: vec![GameId::S2], ..option("swamp", "optcat-rules", OptKind::Switch, Some([1, 1, 0]), 0) },
+        starts("start_kind", choice(&["map", "free", "areas"], "opt-start-kind-"), [0, 0, 0]),
+        starts("start_choose", OptKind::Switch, [0, 0, 1]),
+        starts("start_time", choice(&["none", "60"], "opt-start-time-"), [0, 0, 1]),
+        starts("start_apart", amount(0, 200, 5, " "), [0, 0, 20]),
+        starts("start_secret", OptKind::Switch, [0, 0, 0]),
         option("updates", "optcat-machine", OptKind::Switch, None, 1),
         Opt { off: Some("Your launcher decides this.".into()), ..option("crashes", "optcat-machine", OptKind::Switch, None, 1) },
     ]
@@ -247,7 +270,7 @@ fn numbers(game: GameId, subjects: usize) -> Numbers {
     let fields = [("health", "Health"), ("strength", "Strength"), ("can_swim", "Can swim")];
     let fields = fields.into_iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
     let helps = [("strength".to_string(), "How much of the usual damage a blow does.".to_string())].into();
-    Numbers { tag: tag(game).into(), stats, tribes, titles, fields, helps }
+    Numbers { tag: tag(game).into(), stats, tribes, titles, fields, helps, ..Numbers::default() }
 }
 
 fn dials() -> Vec<Dial> {
@@ -536,6 +559,16 @@ pub fn setup(map: &MapEntry) -> Setup {
     s
 }
 
+/// Land of a map somebody can begin on, with water and mountains.
+pub fn land(game: GameId) -> crate::world::Land {
+    let (width, height) = (128u16, 128u16);
+    let room = (0..height).flat_map(|y| (0..width).map(move |x| (i32::from(x), i32::from(y))));
+    let room = room.map(|(x, y)| (4..124).contains(&x) && (4..124).contains(&y) && (x - 64).pow(2) + (y - 64).pow(2) > 150).collect();
+    let wraps = !matches!(game, GameId::S3 | GameId::S4);
+    let spots = Spots { game, width, height, wraps, room, ..Spots::default() };
+    crate::world::Land { spots: spots.into(), picture: 1 }
+}
+
 /// A room with three machines on the full world: chat, somebody without the
 /// files, somebody who is not ready, a computer player that cheats.
 pub fn room_world() -> World {
@@ -550,6 +583,17 @@ pub fn room_world() -> World {
     }
     s.set_computer(4, Some(Computer::new("gudrun", 3)));
     s.set_closed(6, true);
+    // two teams with an area each, and some have a place already
+    for (n, at) in [(1, Some((30, 40))), (2, Some((70, 90))), (3, None), (4, Some((66, 62)))] {
+        if let Some(p) = s.place_mut(n) {
+            (p.team, p.at) = (1 + n % 2, at);
+        }
+    }
+    s.starts.kind = starts::Kind::Areas;
+    let area = |team: u8, left: u16| Area { team, rect: Rect { left, top: 10, width: 46, height: 100 } };
+    s.starts.areas = vec![area(2, 10), area(1, 70)];
+    s.options = vec![("start_kind".into(), 2), ("start_choose".into(), 0)];
+    w.land = Some(land(GameId::S4));
     w.lobby = Lobby {
         door: Door::Public,
         state: Net::Ready,
@@ -604,6 +648,10 @@ impl Client {
                 s.campaign = true;
                 menu.map_opened(ui, Ok(s));
             }
+            Out::Land => {
+                let game = menu.world.setup.as_ref().map_or(GameId::S4, |s| s.map.game);
+                menu.land(ui, Ok(land(game)));
+            }
             Out::Describe(path) => {
                 let d = Description { title: String::new(), text: "A quiet valley with two rivers. Stone is rare in the north.".into(), tips: String::new() };
                 menu.described(ui, path, Some(d));
@@ -647,5 +695,40 @@ impl Client {
             }
             _ => {}
         }
+    }
+}
+
+/// Eight people over a land, some of them ready, with an area for each of two teams.
+pub fn choosing() -> crate::choosing::Choosing {
+    use crate::choosing::{Chooser, Choosing};
+    use wusel_ui::node::{Field, Mark, Plot};
+    let names = ["Anna", "Mercutio Maximilian", "Gudrun the Quick", "Bo", "Philippa", "Lu", "Kim", "Someone with a long name"];
+    let color = |n: usize| crate::menu::color(n as u8);
+    let people = names.iter().enumerate().map(|(n, name)| Chooser {
+        player: n as u8 + 1,
+        name: name.to_string(),
+        color: color(n),
+        placed: n % 3 != 2,
+        ready: n % 3 == 1,
+    });
+    let field = |left: f32, n: usize| Field {
+        corners: [(left, 0.1), (left + 0.3, 0.1), (left + 0.3, 0.8), (left, 0.8)],
+        color: color(n),
+        ..Field::default()
+    };
+    let mark = |n: usize| Mark { at: (0.15 + 0.1 * n as f32, 0.3 + 0.05 * n as f32), color: color(n), text: (n + 1).to_string().into(), chosen: n == 0, wrong: false };
+    let seen = Field { corners: [(0.1, 0.2), (0.5, 0.2), (0.5, 0.5), (0.1, 0.5)], color: [255; 4], hollow: true, ..Field::default() };
+    let lines = [("Bo", "I would like the valley in the west."), ("Anna", "Then I take the coast. Whoever needs coal has to go around the lake, there is none in the south.")];
+    Choosing {
+        left: Some(85),
+        people: people.collect(),
+        me: Some(1),
+        ready: (3, 8),
+        note: crate::choosing::Note::Point,
+        mini: Plot { ratio: 1.4, fields: vec![field(0.1, 0), field(0.6, 1), seen], discs: (0..6).map(mark).collect(), ..Plot::default() },
+        chat: Some(lines.map(|(n, l)| (n.into(), l.into())).to_vec()),
+        writing: None,
+        host: false,
+        pad: false,
     }
 }

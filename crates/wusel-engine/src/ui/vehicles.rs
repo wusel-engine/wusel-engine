@@ -282,7 +282,17 @@ impl Ui {
             match self.tname(k.tooltip) {
                 "GUI_CT_TARGET_TT" => self.set_pressed(c, k.id, self.trade_pick == Some(id)),
                 "GUI_CT_TRADE_TT" => self.set_pressed(c, k.id, self.is_open(53)),
-                "GUI_TRADESIDEBAR_TT" => self.set_pressed(c, k.id, self.is_open(54)),
+                // (the original shows this arrow to trade with other players only)
+                "GUI_TRADESIDEBAR_TT" if !crate::options::on("destination_list") => {
+                    self.set_hidden(c, k.id, true);
+                    if self.is_open(54) {
+                        self.toggle_sidebar(54);
+                    }
+                }
+                "GUI_TRADESIDEBAR_TT" => {
+                    self.set_hidden(c, k.id, false);
+                    self.set_pressed(c, k.id, self.is_open(54));
+                }
                 _ => {}
             }
         }

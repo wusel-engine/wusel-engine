@@ -131,7 +131,7 @@ fn show(g: &wusel_game::game::Game, player: u8, minute: u32) {
     for (key, entry) in &e.entries {
         match entry {
             Entry::Controller(c) if !c.paused && c.pending.is_none() => {}
-            Entry::Expand(x) => println!("  {key} expand code {} radius {} conc {} pending {:?} site {} for {}", x.code, x.radius, x.conc.len(), x.pending, x.site, x.requester),
+            Entry::Expand(x) => println!("  {key} expand code {} radius {} conc {} pending {:?} for {}", x.code, x.radius, x.conc.len(), x.pending, x.requester),
             other => println!("  {key} {other:?}"),
         }
     }

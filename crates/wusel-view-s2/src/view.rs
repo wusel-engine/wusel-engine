@@ -59,7 +59,7 @@ struct Lens {
 
 impl Lens {
     fn new(camera: &Camera, (w, h): (u32, u32)) -> Self {
-        let zoom = camera.zoom.clamp(1.0 / 16.0, 16.0);
+        let zoom = camera.zoom.clamp(1.0 / 128.0, 16.0);
         let size = [w as f32, h as f32];
         let origin = |i: usize| (camera.center[i] * zoom - size[i] / 2.0).round();
         Self { origin: [origin(0), origin(1)], zoom, size }

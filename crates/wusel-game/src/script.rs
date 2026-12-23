@@ -453,8 +453,12 @@ impl Game {
         }
     }
 
-    /// Step 6: start resources for every non-closed slot of an empty map.
-    pub(crate) fn script_start_resources(&mut self) {
+    /// Step 6: start resources for every non-closed slot of an empty map,
+    /// or for those who begin elsewhere than the map says.
+    pub(crate) fn script_start_resources(&mut self, who: impl Fn(usize) -> bool) {
+        if !(0..self.script.setup.slots.len()).any(&who) {
+            return;
+        }
         let Some(src) = self
             .rules
             .as_ref()
@@ -470,7 +474,8 @@ impl Game {
         };
         for i in 0..self.script.setup.slots.len() {
             let slot = self.script.setup.slots[i];
-            if slot.kind == 0 || slot.kind == Slot::GUEST {
+            // (whoever plays the Dark Tribe gets other things: `start_dark_players`)
+            if slot.kind == 0 || slot.kind == Slot::GUEST || !who(i) || self.dark_playable(i as u8 + 1) {
                 continue;
             }
             let p = i as u8 + 1;
@@ -822,13 +827,14 @@ impl Game {
     /// Normal placement rules; in the military placement mode unowned land
     /// is accepted too (assumption: the original's military mode lets the
     /// start tower stand on the neutral land of an empty map).
-    fn can_place_script(&mut self, p: u8, btype: u16, at: Pos, military: bool) -> bool {
+    pub(crate) fn can_place_script(&mut self, p: u8, btype: u16, at: Pos, military: bool) -> bool {
         if self.world.near_edge(at, 16) {
             return false;
         }
         let i = self.world.idx(at);
         let owner = self.world.owner[i];
-        if self.world.flags[i] & flag::PLACEMENT != 0 || !(owner == p || (military && owner == 0)) {
+        // (the Dark Tribe builds on trees: `check_build`)
+        if self.world.flags[i] & flag::PLACEMENT != 0 && !self.dark_playable(p) || !(owner == p || (military && owner == 0)) {
             return false;
         }
         if !military {

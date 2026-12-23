@@ -10,6 +10,11 @@
 //! choose from and buttons, one below the other); `quick` (signs at the upper right), `mini` (a picture at the lower right), `size` (one
 //! slider within reach of a thumb), `say` (a line at the lower edge), `wheel` (things around the
 //! middle of the screen, each with its place).
+//!
+//! While people choose where they begin (`choosing.rs`) also: `clock` (what is going on and how
+//! long it lasts, at the upper edge), `crowd` (who is there, at the upper left), `chat` with
+//! `write` (at the lower left), `go` (the one button that matters, below `say`); there `mini` is a
+//! picture to point at.
 
 use wusel_ui::{
     node::*,
@@ -40,6 +45,15 @@ fn bar_plate(theme: &Theme) -> Plate {
     if is_solid(theme, Plate::Strip) || is_solid(theme, Plate::Tab) { Plate::Strip } else { Plate::Bubble }
 }
 
+/// Words over the land: always on something, and not at its very edge.
+fn words(n: Node, theme: &Theme) -> Node {
+    if !is_solid(theme, Plate::Strip) {
+        return n.plate(Plate::Bubble);
+    }
+    let l = theme.look(Plate::Strip);
+    n.plate(Plate::Strip).pad((18.0 - l.pad_x).max(0.0), (8.0 - l.pad_y).max(0.0))
+}
+
 pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     let rim = if room.h < 640.0 { 6.0 } else { 14.0 };
     let mut layers = Vec::new();
@@ -59,8 +73,21 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     }
     layers.push(row(left).gap(gap).align(Align::Start, Align::Start).anchor(0.0, 0.0));
 
+    if let Some(Body::People(p)) = page.part("crowd") {
+        layers.push(crowd(p, room, theme).anchor(0.0, 0.0));
+    }
+    if let Some(n) = talk(page, room, theme) {
+        taken.0 = talk_width(room) + 20.0;
+        layers.push(n.anchor(0.0, 1.0));
+    }
     if let Some(Body::Items(l)) = page.part("quick") {
         layers.push(bar(l, true, room, theme).anchor(1.0, 0.0));
+    }
+    if let Some(Body::Own(make)) = page.part("mini") {
+        let (w, h) = mini_size(room);
+        taken.1 = w + 40.0;
+        let n = make(room).width(Len::Units(w)).height(Len::Units(h));
+        layers.push(column(vec![n]).plate(Plate::Card).pad(-4.0, -4.0).anchor(1.0, 1.0));
     }
     if let Some(Body::Items(l)) = page.part("mini") {
         let pictures = l.items.iter().filter_map(|i| {
@@ -71,6 +98,18 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
         layers.push(column(pictures.collect()).anchor(1.0, 1.0));
     }
     let mut top = Vec::new();
+    if let Some(Body::Story { title, text, .. }) = page.part("clock") {
+        let mut kids = vec![label(&page.title), number(title)];
+        if !text.is_empty() {
+            kids.push(note(text));
+        }
+        // (beside each other where every line counts)
+        let small = is_small(room);
+        kids.truncate(if small { 3 } else { 4 });
+        let kids = if small { kids.split_off(1) } else { kids };
+        let n = if small { row(kids).gap(14.0) } else { column(kids).gap(0.0) };
+        layers.push(words(n.align(Align::Center, Align::Center), theme).anchor(0.5, 0.0));
+    }
     if let Some(Body::Options(o)) = page.part("time") {
         top.extend(o.iter().map(|e| line(e).wide()));
     }
@@ -90,7 +129,7 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     if let Some(Body::Story { title, text, .. }) = page.part("say") {
         let mut kids = Vec::new();
         if !title.is_empty() {
-            kids.push(label(title));
+            kids.push(label(title).lines(if room.w < 900.0 { 3 } else { 2 }));
         }
         if !text.is_empty() {
             kids.push(note(text).lines(2));
@@ -110,8 +149,25 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
                 _ => rows.push((wide, vec![hint(*action, word)])),
             }
         }
-        let rows = rows.into_iter().map(|(_, r)| row(r).gap(20.0));
-        low.push(column(rows.collect()).gap(2.0).plate(Plate::Bubble).most(free, 0.0));
+        // (whoever chooses where to begin wants to see the land)
+        if &*page.kind == "choosing" && is_small(room) {
+            rows.truncate(1);
+            rows.retain(|(w, _)| *w < free - 60.0);
+        }
+        let rows: Vec<Node> = rows.into_iter().map(|(_, r)| row(r).gap(20.0)).collect();
+        if !rows.is_empty() {
+            low.push(column(rows).gap(2.0).plate(Plate::Bubble).most(free, 0.0));
+        }
+    }
+    if let Some(Body::Items(l)) = page.part("go") {
+        let one = |(n, i): (usize, &Item)| {
+            let mut kids: Vec<Node> = i.sign.map(|s| sign(s, 34.0)).into_iter().collect();
+            kids.push(label(&i.name));
+            let n = press(i.id, row(kids).gap(10.0).align(Align::Center, Align::Center)).plate(Plate::Button).chosen(l.chosen == Some(n));
+            Node { off: i.locked, ..n }.help(&i.help)
+        };
+        let n = Node { id: l.id, ..row(l.items.iter().enumerate().map(one).collect()) }.gap(10.0);
+        low.push(if is_solid(theme, Plate::Button) { n } else { n.plate(bar_plate(theme)) });
     }
     if let Some(Body::Options(o)) = page.part("size") {
         low.extend(o.iter().map(|e| line(e).plate(bar_plate(theme)).width(Len::Units(420.0))));
@@ -127,9 +183,79 @@ pub fn arrange(page: &Page, room: &Room, theme: &Theme) -> Node {
     stack(layers).fill().pad(rim, rim)
 }
 
+/// Room for the most important only: a phone, or one of many views on a screen.
+fn is_small(room: &Room) -> bool {
+    room.h < 700.0 || room.w < 1200.0
+}
+
+fn mini_size(room: &Room) -> (f32, f32) {
+    let w = (room.w * 0.24).min(room.h * 0.42).clamp(190.0, 340.0);
+    (w, w * 0.72)
+}
+
+fn talk_width(room: &Room) -> f32 {
+    (room.w * 0.26).clamp(220.0, 460.0)
+}
+
+/// Who is there: number and colour, name, and how far they are. Only the numbers where there is
+/// little room.
+fn crowd(p: &People, room: &Room, theme: &Theme) -> Node {
+    let small = is_small(room);
+    let one = |r: &Person| {
+        let kids = r.cells.iter().filter_map(|c| match c {
+            // (one below the other, whether a sign follows or not)
+            Cell::Place { number, color } if small => Some(disc(*color, *number).width(Len::Units(46.0))),
+            Cell::Place { number, color } => Some(disc(*color, *number)),
+            Cell::Name(n) if !small => Some(label(n).role(Role::Note).wide()),
+            Cell::Note(n) if !small => Some(note(n).right()),
+            Cell::Sign(s) => Some(sign(*s, if small { 26.0 } else { 30.0 })),
+            _ => None,
+        });
+        row(kids.collect()).gap(if small { 2.0 } else { 10.0 }).align(Align::Center, Align::Start)
+    };
+    let rows: Vec<Node> = p.rows.iter().map(one).collect();
+    let n = if small { grid(68.0, 3, rows).gap(4.0).width(Len::Units(230.0)) } else { column(rows).gap(4.0).width(Len::Units(430.0)) };
+    words(n, theme)
+}
+
+/// The last lines of a text, as many as fit into so many lines so wide.
+fn newest(text: &str, wide: f32, lines: usize) -> String {
+    // (more than most letters need: words are not cut)
+    let size = |c: char| if c >= '\u{2e80}' { 32.0 } else { 18.0 };
+    let need = |s: &str| (s.chars().map(size).sum::<f32>() / wide).ceil().max(1.0) as usize;
+    let (mut kept, mut left) = (Vec::new(), lines);
+    for l in text.lines().rev() {
+        if need(l) > left {
+            break;
+        }
+        left -= need(l);
+        kept.push(l);
+    }
+    if let (true, Some(l)) = (kept.is_empty(), text.lines().last()) {
+        let mut room = wide * lines as f32 - size('…');
+        let part: String = l.chars().take_while(|c| { room -= size(*c); room >= 0.0 }).collect();
+        return format!("{}…", part.trim_end());
+    }
+    kept.reverse();
+    kept.join("\n")
+}
+
+/// What has been said, and the line for more of it.
+fn talk(page: &Page, room: &Room, theme: &Theme) -> Option<Node> {
+    let mut kids = Vec::new();
+    if let Some(Body::Story { text, .. }) = page.part("chat") {
+        let lines = if is_small(room) { 3 } else { 6 };
+        kids.push(rich(&newest(text, talk_width(room) - 40.0, lines)).lines(lines as u16));
+    }
+    if let Some(Body::Search { id, text, hint }) = page.part("write") {
+        kids.push(field(text, hint, 120).id(*id).wide());
+    }
+    (!kids.is_empty()).then(|| words(column(kids).gap(6.0).width(Len::Units(talk_width(room))), theme))
+}
+
 /// Least size of a button of the bars.
 fn button_side(room: &Room) -> (f32, f32) {
-    if room.finger > 90.0 { (room.finger + 6.0, room.finger + 6.0) } else { (58.0, 0.0) }
+    if room.finger > 90.0 { (room.finger + 6.0, room.finger + 6.0) } else { (room.finger.max(58.0), 0.0) }
 }
 
 /// Buttons with a sign only; what they are called is their help.
@@ -254,4 +380,19 @@ fn wheel(l: &Items, room: &Room, theme: &Theme) -> Node {
     };
     let kids = l.items.iter().enumerate().map(|(n, i)| (i.place.unwrap_or((0.5, 0.5)), one(i, l.chosen == Some(n)))).collect();
     places(l.id, kids).width(Len::Units(wide)).height(Len::Units(high))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_newest_lines_are_there() {
+        assert_eq!(newest("one\ntwo\nthree\nfour", 400.0, 3), "two\nthree\nfour");
+        // (18 for a letter: ten of them in a line)
+        assert_eq!(newest("one\n123456789012345\nthree", 180.0, 3), "123456789012345\nthree");
+        assert_eq!(newest("one\n1234567890123456789012345\nthree", 180.0, 3), "three");
+        assert_eq!(newest("one\n1234567890123456789012345", 180.0, 2), "1234567890123456789…");
+        assert_eq!(newest("", 180.0, 2), "");
+    }
 }
