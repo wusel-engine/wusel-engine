@@ -351,12 +351,12 @@ impl Ui {
         [x, 10.0, w, h]
     }
 
-    /// Clock rectangle (container 74): top-right corner.
+    /// Clock rectangle (container 74): in the top right corner, whatever its file says.
     fn clock_rect(&self) -> [f32; 4] {
         let (w, h) = self
             .container(74)
             .map_or((70.0, 20.0), |c| (c.width as f32, c.height as f32));
-        [self.screen.0 as f32 - w - 34.0, 20.0, w, h]
+        [self.screen.0 as f32 - w, 0.0, w, h]
     }
 
     /// Tutorial window and its "next" line. The tutorial window
@@ -549,7 +549,7 @@ impl Ui {
                     (hms(left), 6)
                 }
             };
-            batch.push_rect(white, r, [0, 0, 0, 160]);
+            batch.push_rect(white, r, [0, 0, 0, 128]);
             self.text.draw(
                 device,
                 queue,
