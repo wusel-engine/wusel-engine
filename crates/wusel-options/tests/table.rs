@@ -80,6 +80,7 @@ fn shared_or_personal() {
         "big_selection",
         "make_way",
         "sturdy_computers",
+        "dark_tribe",
         "archers_retreat",
         "first_fog", "open_map",
         "peaceful",

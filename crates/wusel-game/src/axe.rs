@@ -11,7 +11,7 @@
 use crate::entity::Id;
 use crate::game::Game;
 use crate::grid::Pos;
-use crate::military::{DARK_TRIBE, bt, tf, wt};
+use crate::military::{bt, tf, wt};
 
 /// What an axe warrior does about buildings.
 pub enum AxeAct {
@@ -40,7 +40,7 @@ impl Game {
                 continue;
             };
             let d = be.pos.dist(pos);
-            if d > SCAN_RANGE || be.tribe == DARK_TRIBE || !self.enemies(owner, be.owner) {
+            if d > SCAN_RANGE || self.dark_untouchable(be) || !self.enemies(owner, be.owner) {
                 continue;
             }
             let Some(bl) = self.entities.building(b) else {

@@ -272,7 +272,7 @@ impl Menu {
         let Some(p) = self.world.presets.get(self.world.preset) else { return };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
         let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), p.value(o))).collect();
-        self.change(|s| s.options = rules);
+        self.change(|s| s.set_options(rules));
     }
 
     // ---- the page ----
@@ -648,9 +648,13 @@ impl Menu {
                 // for this match only
                 if let Some(v) = self.new_value(o, w) {
                     let key = key.to_string();
-                    self.change(|s| match s.options.iter_mut().find(|x| x.0 == key) {
-                        Some(x) => x.1 = v,
-                        None => s.options.push((key, v)),
+                    self.change(|s| {
+                        let mut all = std::mem::take(&mut s.options);
+                        match all.iter_mut().find(|x| x.0 == key) {
+                            Some(x) => x.1 = v,
+                            None => all.push((key, v)),
+                        }
+                        s.set_options(all);
                     });
                 }
             }

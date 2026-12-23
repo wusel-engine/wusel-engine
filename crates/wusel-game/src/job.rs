@@ -1228,13 +1228,7 @@ impl Game {
             self.world.ground[i] = ground::DUSTY_PATH;
         }
         // recompute the brightness of this cell and the one above it
-        for p in [c, c.offset(0, -1), c.offset(-1, -1)] {
-            if self.world.inside(p) && self.world.inside(p.offset(0, 1)) {
-                let (a, b) = (self.world.idx(p), self.world.idx(p.offset(0, 1)));
-                let br = (8 + self.world.height[a] as i32 - self.world.height[b] as i32).clamp(3, 15) as u8;
-                self.world.shade[a] = (self.world.shade[a] & 0xF0) | br;
-            }
-        }
+        self.world.relight(c);
         self.world.ground_changed(i);
         let s = self.site_mut(site);
         s.level_left = s.level_left.saturating_sub(1);
