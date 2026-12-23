@@ -24,12 +24,13 @@ impl std::fmt::Debug for Id {
     }
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone)]
 pub struct Arena<T> {
     slots: Vec<Option<(u32, T)>>,
     free: Vec<u32>,
     last: u32,
 }
+wusel_layout::nameless!(Arena { slots, free, last });
 
 impl<T> Default for Arena<T> {
     fn default() -> Self {

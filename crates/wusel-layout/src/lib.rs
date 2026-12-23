@@ -129,6 +129,32 @@ enum V<'r> {
 
 pub type Error = String;
 
+/// `Serialize` and `Deserialize` for a struct with a type parameter: the same bytes as derived
+/// ones, but described without a name. Layouts know types by their names, and `Store<Tree>` and
+/// `Store<House>` have the same: only the first would be described, and the second converted as if
+/// it had trees in it.
+///
+/// ```
+/// struct Store<T> { items: Vec<T>, next: u32 }
+/// wusel_layout::nameless!(Store { items, next });
+/// ```
+#[macro_export]
+macro_rules! nameless {
+    ($name:ident { $($field:ident),+ $(,)? }) => {
+        impl<T: ::serde::Serialize> ::serde::Serialize for $name<T> {
+            fn serialize<S: ::serde::Serializer>(&self, s: S) -> ::core::result::Result<S::Ok, S::Error> {
+                ::serde::Serialize::serialize(&($(&self.$field,)+), s)
+            }
+        }
+        impl<'de, T: ::serde::Deserialize<'de>> ::serde::Deserialize<'de> for $name<T> {
+            fn deserialize<D: ::serde::Deserializer<'de>>(d: D) -> ::core::result::Result<Self, D::Error> {
+                let ($($field,)+) = ::serde::Deserialize::deserialize(d)?;
+                Ok($name { $($field),+ })
+            }
+        }
+    };
+}
+
 /// Bytes of a whole number of this type.
 fn number_width(f: &Format) -> Option<usize> {
     Some(match f {

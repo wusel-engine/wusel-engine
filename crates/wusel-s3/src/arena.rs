@@ -43,11 +43,12 @@ impl Id for BuildingId {
 }
 
 /// Things in the order they were made. Numbers are never used twice.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Arena<T> {
     items: Vec<Option<Box<T>>>,
     count: u32,
 }
+wusel_layout::nameless!(Arena { items, count });
 
 impl<T> Default for Arena<T> {
     fn default() -> Self {
@@ -117,11 +118,12 @@ pub struct Key {
 }
 
 /// Things that come and go often.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Slots<T> {
     items: Vec<(u32, Option<T>)>,
     free: Vec<u32>,
 }
+wusel_layout::nameless!(Slots { items, free });
 
 impl<T> Default for Slots<T> {
     fn default() -> Self {
@@ -191,19 +193,21 @@ impl<T> IndexMut<Key> for Slots<T> {
 
 /// Things lying on the tiles of a map, several on one tile in the order they
 /// were put there.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct Things<T> {
     /// First thing of every tile.
     first: Vec<Option<Key>>,
     things: Slots<Thing<T>>,
 }
+wusel_layout::nameless!(Things { first, things });
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 struct Thing<T> {
     tile: u32,
     next: Option<Key>,
     item: T,
 }
+wusel_layout::nameless!(Thing { tile, next, item });
 
 impl<T> Things<T> {
     pub fn new(tiles: usize) -> Self {

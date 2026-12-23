@@ -22,6 +22,7 @@
 //!     terrain: Terrain::from_map(map)?,
 //!     // All players of the match, with the colours of the lobby.
 //!     who: vec![who("Ann", [16, 96, 255]), who("Computer", [230, 30, 30])],
+//!     among: None,
 //! };
 //! // Those at this screen. `player: None` watches.
 //! let seats = vec![Seat { player: Some(0), name: "Ann".into() }];

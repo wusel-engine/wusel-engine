@@ -18,7 +18,9 @@ pub const MAX_ORDER: u32 = 99;
 pub const MAX_SHARE: u32 = 1000;
 
 /// Weights for a random choice.
+// (without a name in the layout, see `wusel_layout::nameless`)
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Shares<T>(Vec<(T, u32)>);
 
 impl<T: Copy + PartialEq> Shares<T> {

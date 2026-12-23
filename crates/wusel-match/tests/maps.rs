@@ -210,7 +210,8 @@ fn savegames_of_every_version_load() {
         }
         let same = |history: &wusel_layout::History, body: &[u8]| {
             let layout = history.current().registry();
-            assert!(history.convert(body, &layout, &layout).unwrap() == body, "{name}: {}", history.root);
+            let again = history.convert(body, &layout, &layout).unwrap_or_else(|e| panic!("{name}, {}: {e}", history.root));
+            assert!(again == body, "{name}: {}", history.root);
         };
         if let Some(g) = m.s2() {
             let file = g.save().unwrap();

@@ -102,6 +102,8 @@ impl Build<'_> {
 
     /// How many lines a text needs in this width; `size` of its letters.
     pub(super) fn lines_of(&self, s: &str, size: f32, w: f32) -> usize {
+        // (a window may be so narrow that nothing is left; a letter always gets a line)
+        let w = w.max(size);
         let (mut n, mut x) = (1, 0.0f32);
         let gap = self.skin.wide(" ") * size;
         for word in s.split([' ', '\u{ad}']) {
