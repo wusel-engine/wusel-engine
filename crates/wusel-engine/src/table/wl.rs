@@ -16,6 +16,8 @@ use wusel_match::{GameId, Match, Order, files};
 use wusel_play_wl::options::{Drag, PadStyle};
 use wusel_play_wl::table as play;
 use wusel_play_wl::{self as wl, Beside, Count, Who};
+use wusel_sound::speaker::Settings as Levels;
+use wusel_sound::wl::{Speaker, Wanted, pieces};
 
 pub struct Screen {
     table: play::Table,
@@ -24,6 +26,10 @@ pub struct Screen {
     seen: u32,
     /// The minute of the last point of the curves.
     minute: Option<u32>,
+    /// Only when there is a window.
+    speaker: Option<Speaker>,
+    /// Seconds until the volumes of the settings are looked at again.
+    levels_in: f32,
 }
 
 /// The table alone.
@@ -70,7 +76,18 @@ impl Screen {
         names: &BTreeMap<u8, String>,
     ) -> Result<Self> {
         let table = open(gpu, format, m, seats, names)?;
-        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), minute: None })
+        Ok(Self { table, people: seats.to_vec(), seen: m.tick(), minute: None, speaker: None, levels_in: 0.0 })
+    }
+
+    /// The volumes of the settings, for the speaker.
+    fn levels(&mut self) {
+        self.levels_in = 1.0;
+        let Some(speaker) = &mut self.speaker else { return };
+        let now = crate::settings::get().audio(Default::default());
+        let levels = Levels { master: now.master, effects: now.fx, music: now.music, ..Default::default() };
+        if speaker.settings() != levels {
+            speaker.set_settings(levels);
+        }
     }
 
     /// `None`: done here.
@@ -105,7 +122,19 @@ impl Screen {
             wl::Out::Screenshot => Out::Screenshot,
             wl::Out::Leave => Out::Leave,
             wl::Out::Pointer { x, y } => Out::Pointer { x, y },
-            wl::Out::Sound(_) => return None,
+            wl::Out::Sound(h) => {
+                if let Some(speaker) = &mut self.speaker {
+                    speaker.play(Wanted {
+                        name: &h.sound,
+                        priority: h.priority,
+                        several: h.several,
+                        interface: h.interface,
+                        gain: h.volume,
+                        pan: (h.pan + 1.0) / 2.0,
+                    });
+                }
+                return None;
+            }
             wl::Out::Seat { seat, event } => {
                 log::info!("seat {}: {event:?}", seat + 1);
                 return None;
@@ -146,7 +175,22 @@ impl Table for Screen {
         self.table.keep_to(area);
     }
 
-    fn attach(&mut self, _music: bool, others: bool) {
+    fn attach(&mut self, music: bool, others: bool) {
+        if let Ok(own) = files::widelands() {
+            let files = own.files.clone();
+            let read = move |name: &str| {
+                let all = ["", "_?", "_??"].map(|n| files.numbered(&format!("{name}{n}.ogg")));
+                let some = all.into_iter().find(|f| !f.is_empty()).unwrap_or_default();
+                some.iter().filter_map(|f| files.read(f).ok()).collect()
+            };
+            let mut speaker = Speaker::new(Levels::default(), Box::new(read));
+            speaker.load("sound/click");
+            if let Some(folder) = files::folder(GameId::Wl).filter(|_| music) {
+                speaker.music(pieces(&folder));
+            }
+            self.speaker = Some(speaker);
+            self.levels();
+        }
         self.table.set_controls(crate::home::controls::read());
         let pads = crate::settings::get().controller;
         self.table.set_devices(wusel_input::devices::Devices::open(wusel_input::devices::Options {
@@ -178,6 +222,13 @@ impl Table for Screen {
             self.table.refused(r.player, &tr!("order-refused"));
         }
         self.curves(m);
+        self.levels_in -= dt;
+        if self.levels_in <= 0.0 {
+            self.levels();
+        }
+        if let Some(speaker) = &mut self.speaker {
+            speaker.update();
+        }
         let wanted = self.table.frame(state, m.wl_news(self.seen), dt, part, size);
         self.seen = m.tick();
         wanted.into_iter().filter_map(|o| self.translate(o)).collect()
@@ -209,6 +260,9 @@ impl Table for Screen {
     }
 
     fn mute(&mut self, on: bool) {
+        if let Some(speaker) = &mut self.speaker {
+            speaker.mute(on);
+        }
         self.table.mute(on);
     }
 

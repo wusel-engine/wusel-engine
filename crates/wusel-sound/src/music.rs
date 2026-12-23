@@ -19,7 +19,8 @@ pub use wusel_formats_s3::contents::People;
 /// Something to play.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Piece {
-    Mp3(PathBuf),
+    /// MP3 or Ogg Vorbis.
+    File(PathBuf),
     /// A track of the game's CD.
     Cd(cd::Track),
     Midi {
@@ -54,7 +55,7 @@ pub fn song(path: &Path) -> Result<Song> {
 impl Piece {
     pub fn path(&self) -> &Path {
         match self {
-            Self::Mp3(path) | Self::Midi { path, .. } => path,
+            Self::File(path) | Self::Midi { path, .. } => path,
             Self::Cd(track) => &track.image,
         }
     }
@@ -81,7 +82,7 @@ impl Piece {
         sink: &mut dyn FnMut(&[f32]) -> bool,
     ) -> Result<()> {
         match self {
-            Self::Mp3(path) => decode::mp3(path, start, rate, sink).map(drop),
+            Self::File(path) => decode::file(path, start, rate, sink).map(drop),
             Self::Cd(track) => track.decode(start, rate, sink),
             Self::Midi { path, library, endless } => {
                 let song = song(path)?;
@@ -181,7 +182,7 @@ pub fn s3(folder: &Path, people: Option<People>) -> Vec<Piece> {
         None => vec![11, 12],
     };
     let paths = tracks.iter().map(|n| f2::resolve(folder, &format!("Theme/Track{n:02}.mp3")));
-    paths.filter(|p| p.is_file()).map(Piece::Mp3).collect()
+    paths.filter(|p| p.is_file()).map(Piece::File).collect()
 }
 
 /// The piece Settlers I plays all the time.
@@ -403,7 +404,7 @@ mod tests {
     use crate::mixer::Event;
 
     fn nothing(name: &str) -> Piece {
-        Piece::Mp3(PathBuf::from(name))
+        Piece::File(PathBuf::from(name))
     }
 
     fn run(desk: &mut Desk, box_: &mut Jukebox, rng: &mut Rng, seconds: f32) {

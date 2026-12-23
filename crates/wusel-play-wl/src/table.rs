@@ -10,7 +10,7 @@ use crate::desk::{self, Cut};
 use crate::keys::Keys;
 use crate::node::Kind;
 use crate::options::Options;
-use crate::out::{Heard, Out};
+use crate::out::{FULL, Heard, Out};
 use crate::pages;
 use crate::seat::{Around, Place, Seat};
 use crate::window::Window;
@@ -32,8 +32,9 @@ use wusel_input::key::Mods;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_view_wl::pictures::{Index, Sign};
-use wusel_view_wl::scene::road;
+use wusel_view_wl::scene::{Scene, road};
 use wusel_view_wl::{Eyes, View, minimap, view};
+use wusel_wl::player::News;
 use wusel_wl::{Note, STEP_MS, State};
 
 /// What one player, or somebody who watches, can see.
@@ -98,6 +99,9 @@ pub struct Table {
     /// When the small maps were made, by window.
     maps: HashMap<u32, (u32, minimap::Layers)>,
     out: Vec<Out>,
+    /// The pictures drawn now may make noises, and when they did so last.
+    listen: bool,
+    listened: f64,
 }
 
 impl Table {
@@ -136,6 +140,8 @@ impl Table {
             clock: 0.0,
             maps: HashMap::new(),
             out: Vec::new(),
+            listen: false,
+            listened: 0.0,
         };
         table.set_seats(state, seats);
         Ok(table)
@@ -562,39 +568,57 @@ impl Table {
                     let paper = pages::paper(&self.places[i].ask(a, &own), message);
                     let line = if paper.heading.is_empty() || paper.heading == paper.title { paper.title } else { format!("{}: {}", paper.title, paper.heading) };
                     self.places[i].say(self.clock, line);
-                    self.out.push(Out::Sound(Heard { sound: "sound/message".into(), seat: i, volume: 1.0, pan: 0.0 }));
+                    if let Some(at) = message.at {
+                        let sound = match message.news {
+                            News::Occupied(_) => "sound/military/site_occupied",
+                            News::EnemySeen(_) | News::Attacked(_) => "sound/military/under_attack",
+                            _ => "sound/message",
+                        };
+                        let at = self.viewers[self.places[i].viewer].eyes.land.place(at.x.into(), at.y.into());
+                        self.out.extend(self.heard(i, at, sound, FULL, true).map(|h| Out::Sound(Heard { interface: true, ..h })));
+                    }
                 }
             }
-            Note::Sound { at, sound } => self.hear(state, *at, &sound.path),
+            Note::Sound { at, sound } => {
+                // for the seat whose view is nearest
+                let all = (0..self.places.len()).filter(|i| self.places[*i].seat.player.is_none_or(|p| state.sees(p, *at)));
+                let all = all.filter_map(|i| {
+                    let there = self.viewers[self.places[i].viewer].eyes.land.place(at.x.into(), at.y.into());
+                    self.heard(i, there, &sound.path, sound.priority, sound.allow_multiple)
+                });
+                let best = all.max_by(|a, b| a.volume.total_cmp(&b.volume));
+                self.out.extend(best.map(Out::Sound));
+            }
             Note::Land { .. } => {}
         }
     }
 
-    /// Something makes a noise on the land: for the seat whose view is nearest.
-    fn hear(&mut self, state: &State, at: Pt, sound: &str) {
-        let mut best: Option<(f32, usize, f32)> = None;
-        for (i, place) in self.places.iter().enumerate() {
-            if place.seat.player.is_some_and(|p| !state.sees(p, at)) {
-                continue;
-            }
-            let land = &self.viewers[place.viewer].eyes.land;
-            let whole = land.extent();
-            let there = land.place(at.x.into(), at.y.into());
-            let zoom = place.eye.zoom * place.k;
-            // from the middle of the view, in halves of its size
-            let away = [0, 1].map(|n| {
-                let d = (there[n] - place.eye.center[n] + whole[n] / 2.0).rem_euclid(whole[n]) - whole[n] / 2.0;
-                d * zoom / ([place.area.w, place.area.h][n] as f32 / 2.0)
-            });
-            let far = away[0].abs().max(away[1].abs());
-            if far < 1.5 && best.is_none_or(|b| far < b.0) {
-                let x = place.area.x as f32 + place.area.w as f32 * (0.5 + away[0] / 2.0);
-                best = Some((far, i, (x / self.size.0 as f32 * 2.0 - 1.0).clamp(-1.0, 1.0)));
-            }
+    /// How a sound at a place of the land, in its pixels, is heard at a seat; `None`: it is too
+    /// far away.
+    fn heard(&self, i: usize, at: [f32; 2], sound: &str, priority: u16, several: bool) -> Option<Heard> {
+        let place = &self.places[i];
+        let whole = self.viewers[place.viewer].eyes.land.extent();
+        // from the middle of the view
+        let away = [0, 1].map(|n| (at[n] - place.eye.center[n] + whole[n] / 2.0).rem_euclid(whole[n]) - whole[n] / 2.0);
+        let far = away[0].hypot(away[1]) / 4.0;
+        let far = if priority == FULL { far.min(255.0) / 2.0 } else { far };
+        if far >= 255.0 {
+            return None;
         }
-        if let Some((far, seat, pan)) = best {
-            let volume = (1.0 - (far - 1.0).max(0.0) * 1.6) * self.places[seat].eye.zoom.clamp(0.3, 1.0);
-            self.out.push(Out::Sound(Heard { sound: sound.to_owned(), seat, volume, pan: pan * 0.7 }));
+        let x = place.area.x as f32 + place.area.w as f32 / 2.0 + away[0] * place.eye.zoom * place.k;
+        let pan = (x / self.size.0 as f32 * 2.0 - 1.0).clamp(-1.0, 1.0);
+        Some(Heard { sound: sound.into(), seat: i, priority, several, interface: false, volume: 1.0 - far / 255.0, pan })
+    }
+
+    /// Some pictures make a noise with their first frame.
+    fn noises(&mut self, i: usize, scene: &Scene) {
+        for s in &scene.sprites {
+            let Some(a) = self.index.animations.get(s.animation as usize) else { continue };
+            let Some(sound) = &a.sound else { continue };
+            let frame = s.time / a.frame_time.max(1);
+            if s.alpha == 255 && if a.play_once { frame == 0 } else { frame % self.index.frames[s.animation as usize].max(1) == 0 } {
+                self.out.extend(self.heard(i, s.place, &sound.path, sound.priority, sound.allow_multiple).map(Out::Sound));
+            }
         }
     }
 
@@ -614,6 +638,11 @@ impl Table {
             Some(_) => wgpu::LoadOp::Load,
             None => wgpu::LoadOp::Clear(wgpu::Color::BLACK),
         };
+        // (the original draws at most so often)
+        self.listen = !self.bare && !self.mode.paused && self.clock - self.listened >= 0.03;
+        if self.listen {
+            self.listened = self.clock;
+        }
         for i in 0..self.places.len() {
             let Area { x, y, w, h } = self.places[i].area;
             let camera = self.places[i].eye.camera(self.places[i].k);
@@ -681,6 +710,9 @@ impl Table {
         let ahead = (self.part.clamp(0.0, 1.0) * STEP_MS as f32) as u32;
         let scene = eyes.scene(state, view::window(&camera, (w, h)), ahead);
         self.view.prepare(gpu, (w, h), &eyes.land, &scene, &camera, state.time + ahead);
+        if self.listen {
+            self.noises(i, &scene);
+        }
         let mut encoder = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = pass(&mut encoder, target, load);

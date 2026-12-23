@@ -1171,7 +1171,7 @@ impl Place {
 }
 
 fn click(seat: usize) -> Out {
-    Out::Sound(crate::out::Heard { sound: "sound/click".into(), seat, volume: 1.0, pan: 0.0 })
+    Out::Sound(crate::out::Heard::plain("sound/click", seat))
 }
 
 pub(crate) fn meet(a: Rect, b: Rect) -> Rect {
