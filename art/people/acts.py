@@ -2,7 +2,7 @@
 """What people do besides walking: every function gives a list of (pose, what is to be seen with it) for the frames."""
 import math
 from figure import V, smooth
-from moves import arm, blend, path, stand, walk
+from moves import arm, blend, path, stand, start, swinging, walk
 
 
 def cycle(n, f):
@@ -13,8 +13,9 @@ def cycle(n, f):
 def going(n, hands=None, see=None, **more):
     """Walking with something: hands(b, t) gives the pose of the arms."""
     def f(b, t):
-        h = hands(b, t) if hands else {}
-        p = stand(b, **h) if t is None else walk(b, t + .72, hands=h, **more)
+        u = None if t is None else start(b, t)
+        h = hands(b, u) if hands else {}
+        p = stand(b, **h) if t is None else walk(b, u, hands=h, **more)
         return p, dict(see or {}, t=t)
     return cycle(n, f)
 
@@ -79,7 +80,7 @@ def alchemist(n):
 def bow_hand(b, t):
     """The left hand swings little, it has the bow; the right one swings freely."""
     c = 0 if t is None else math.cos(2 * math.pi * t)
-    r = arm(b, -1, 50 * c, 24 + 44 * max(0, c), 12, 14 * max(0, c)) if t is not None else arm(b, -1, -2, 22, 9)
+    r = swinging(b, -1, t) if t is not None else arm(b, -1, -2, 22, b.get("out", 9))
     return dict(handL=arm(b, 1, 6 - 14 * c, 34, 14), handR=r)
 
 
@@ -129,7 +130,7 @@ def one_hand(at=(1.6, -6.0, -8.2), to=(.96, 0, -.28), left=None, **more):
         c = 0 if t is None else math.cos(2 * math.pi * t)
         k = b["upper"] / 5.6
         h = dict(handR=(at[0] * k + .8 * c, at[1], at[2] * k), dir=to, **more)
-        h["handL"] = arm(b, 1, 4, 22, 9) if t is None else arm(b, 1, -50 * c, 24 + 44 * max(0, -c), 12, 14 * max(0, -c))
+        h["handL"] = arm(b, 1, 4, 22, b.get("out", 9)) if t is None else swinging(b, 1, t)
         if left:
             h.update(left)
         return h

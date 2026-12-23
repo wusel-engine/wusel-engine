@@ -56,7 +56,7 @@ def boards(s, b, x):
 def work(n, good=("stone", "iron", "board")):
     d = dict(walk=acts.going(n, acts.HAMMER, dict(load="hammer")), work=acts.hammering(12))
     for g in good:
-        d["walk_" + g] = acts.going(n, acts.in_front, dict(load=g)) if g != "board" else acts.going(n, lambda b, t: LOGHOLD, dict(load=g), swing=30)
+        d["walk_" + g] = acts.going(n, acts.in_front, dict(load=g)) if g != "board" else acts.going(n, lambda b, t: LOGHOLD, dict(load=g), swing=.65)
         d["take_" + g] = acts.take(7, g) if g != "board" else lift_log(9)
     return d
 

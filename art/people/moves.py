@@ -54,16 +54,29 @@ def stand(b, **more):
     return p
 
 
-def walk(b, t, stride=8.6, lift=1.0, bob=.7, swing=50, lean=6, hands=None, twist=9, back=0.0, **more):
+def start(b, t):
+    """The games do not all begin with the same foot."""
+    return (t + .72 + b.get("phase", 0)) % 1
+
+
+def swinging(b, side, t, much=1.0):
+    """The hand of an arm that swings against the leg of its side."""
+    ahead, behind, flex, across = b.get("arms", (30, 42, 45, 16))  # degrees: upper arm forward and back, elbow, before the body
+    q = -side * math.cos(2 * math.pi * t)
+    return arm(b, side, much * (ahead * max(0, q) - behind * max(0, -q)), 20 + flex * max(0, q), b.get("out", 9) + 3, across * max(0, q))
+
+
+def walk(b, t, stride=None, lift=1.0, bob=.7, swing=1.0, lean=None, hands=None, twist=9, back=0.0, **more):
     """t: part of the full cycle of two steps. `hands` replaces the arms (a dictionary or a function of t)."""
+    stride, lean = stride or b.get("stride", 8.6), b.get("lean", 6) if lean is None else lean
     c = math.cos(2 * math.pi * t)
     lx, lz, lp = step(t, stride, lift)
     rx, rz, rp = step(t + .5, stride, lift)
     up = bob * math.cos(4 * math.pi * t) - .2
-    toes, y, o = b.get("toes", 8) - 3, b["apart"] * b.get("spread", .72), b.get("out", 9) + 3
+    toes, y = b.get("toes", 8) - 3, b["apart"] * b.get("spread", .72)
     p = dict(root=(back, .45 * math.sin(2 * math.pi * t + .5), up), lean=lean, bend=1, twist=twist * c, hips=-4 * c, side=1.5 * math.sin(2 * math.pi * t),
              footL=(lx, y, lz, lp, toes), footR=(rx, -y, rz, rp, -toes),
-             handL=arm(b, 1, -swing * c, 24 + 44 * max(0, -c), o, 14 * max(0, -c)), handR=arm(b, -1, swing * c, 24 + 44 * max(0, c), o, 14 * max(0, c)))
+             handL=swinging(b, 1, t, swing), handR=swinging(b, -1, t, swing))
     if hands:
         p.update(hands(t) if callable(hands) else hands)
     p.update(more)

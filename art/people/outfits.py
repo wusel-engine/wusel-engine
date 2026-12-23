@@ -47,8 +47,9 @@ def cycle(n, f):
 
 def walking(n, load=None, **more):
     def f(b, t):
+        t = None if t is None else start(b, t)
         hands = load(b, t) if load else {}
-        p = stand(b, **hands) if t is None else walk(b, t + .72, hands=hands, **more)
+        p = stand(b, **hands) if t is None else walk(b, t, hands=hands, **more)
         return p, dict(load=load.__name__ if load else None)
     return cycle(n, f)
 
@@ -96,8 +97,8 @@ def lift_basket(n):
     return f
 
 
-BURNER = dict(s3=dict(walk=walking(12), walk_log=walking(12, log_load, swing=30), walk_coal=walking(12, basket_load, lean=15, twist=4), take_log=lift_log(9), take_coal=lift_basket(7)),
-              s4=dict(walk=walking(13), walk_plank=walking(13, plank_load, swing=30), walk_coal=walking(13, basket_load, lean=15, twist=4), take_plank=lift_log(9), take_coal=lift_basket(7)))
+BURNER = dict(s3=dict(walk=walking(12), walk_log=walking(12, log_load, swing=.65), walk_coal=walking(12, basket_load, lean=15, twist=4), take_log=lift_log(9), take_coal=lift_basket(7)),
+              s4=dict(walk=walking(13), walk_plank=walking(13, plank_load, swing=.65), walk_coal=walking(13, basket_load, lean=15, twist=4), take_plank=lift_log(9), take_coal=lift_basket(7)))
 
 
 def loads(s, b, x, fill="coal", slat=False, bmat="wicker", n=1, size=1.0):
