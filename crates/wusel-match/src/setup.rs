@@ -9,6 +9,7 @@
 
 use crate::ai::{self, Computer};
 use crate::mixed::Mixed;
+use crate::starts::{Node, Starts};
 use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, files, options};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -86,6 +87,9 @@ pub struct Place {
     pub computer: Option<Computer>,
     /// Nobody may take it.
     pub closed: bool,
+    /// Where the settlement begins; `None`: where the map says, or not chosen
+    /// yet ([`Starts`]).
+    pub at: Option<Node>,
 }
 
 /// A machine that takes part. The host is number 0.
@@ -145,6 +149,8 @@ pub struct Setup {
     pub changes: AllChanges,
     /// What a match of Widelands is about; the maps of other games have none.
     pub wl: Option<WlGame>,
+    /// Where the settlements begin.
+    pub starts: Starts,
 }
 
 /// What a match of Widelands is about, and what everybody begins with.
@@ -285,6 +291,8 @@ pub enum Wish {
     Color { local: u8, color: u8 },
     /// The games whose files the machine has.
     Files { games: Vec<GameId> },
+    /// Begin there; `None`: no choice yet.
+    Start { local: u8, at: Option<Node> },
 }
 
 /// Why the match cannot start.
@@ -493,6 +501,7 @@ impl Setup {
     pub fn set_map(&mut self, map: Map, places: Vec<Option<Tribe>>) {
         let before = std::mem::replace(&mut self.map, map).game;
         (self.campaign, self.mission) = (false, None);
+        (self.starts.now, self.starts.areas) = (None, Vec::new());
         let mut old = std::mem::take(&mut self.places);
         // Nobody has chosen a colour yet: those of the other game then.
         if old.iter().enumerate().all(|(i, p)| p.color == usual_color(before, i)) {
@@ -506,11 +515,13 @@ impl Setup {
                 color: usual_color(self.map.game, i),
                 computer: None,
                 closed: false,
+                at: None,
             });
             if p.fixed || fixed.is_some() || p.tribe.is_some_and(|t| !self.playable().contains(&t.game)) {
                 p.tribe = fixed;
             }
             p.fixed = fixed.is_some();
+            p.at = None;
             if let Some(old) = &p.computer {
                 let of_map = |t: &Tribe| t.game == self.map.game;
                 let can = ai::find(old).is_some_and(|a| match p.tribe {
@@ -666,6 +677,13 @@ impl Setup {
             Wish::Color { local, color } => {
                 if let Some(player) = self.person(machine, local).and_then(|p| p.place) {
                     self.set_color(player, color);
+                }
+            }
+            // (whoever has the map asks `may_start` before)
+            Wish::Start { local, at } => {
+                let open = self.starts.kind != crate::starts::Kind::Map && !self.campaign;
+                if let Some(p) = self.own_place(machine, local).filter(|_| open) {
+                    p.at = at;
                 }
             }
             Wish::Files { mut games } => {
