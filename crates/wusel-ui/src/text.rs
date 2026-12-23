@@ -182,6 +182,18 @@ impl Fonts {
         if let Some(i) = self.infos.get(&(chain, c)) {
             return *i;
         }
+        // a font without the special spaces has the width of the usual one (another font's, or its
+        // box for what is missing, leaves a hole before a French question mark)
+        if matches!(c, '\u{a0}' | '\u{202f}' | '\u{2009}') {
+            let first = self.chains[chain as usize].faces.first().and_then(|f| self.font(f.0));
+            if first.is_some_and(|f| f.lookup_glyph_index(c) == 0) {
+                let usual = self.info(chain, ' ');
+                let part = if c == '\u{a0}' { 1.0 } else { 0.6 };
+                let info = Info { advance: usual.advance * part, ..usual };
+                self.infos.insert((chain, c), info);
+                return info;
+            }
+        }
         let ch = &self.chains[chain as usize];
         let has = |f: &(u16, bool)| self.font(f.0).is_some_and(|x| x.lookup_glyph_index(c) != 0);
         let (face, fake_bold) = ch.faces.iter().find(|f| has(f)).or(ch.faces.first()).copied().unwrap_or((0, false));
@@ -437,6 +449,21 @@ mod tests {
             }
         }
         assert_eq!(lines(&mut f, &s, text, 2000.0).len(), 2);
+    }
+
+    /// French has a narrow space before a question mark, which many fonts lack.
+    #[test]
+    fn special_spaces_are_no_wider_than_others() {
+        let (mut f, mut s) = fonts();
+        f.add("heading", std::fs::read(format!("{}/assets/Bitter-ExtraBold.ttf", env!("CARGO_MANIFEST_DIR"))).unwrap());
+        for chain in ["regular, chinese", "heading, regular", "heading"] {
+            s.chain = f.chain(chain);
+            let usual = f.width("ici ?", false, &s);
+            for c in ['\u{a0}', '\u{202f}', '\u{2009}'] {
+                let w = f.width(&format!("ici{c}?"), false, &s);
+                assert!(w <= usual + 1.0 && w > f.width("ici?", false, &s), "{chain} {c:?}: {w}, {usual}");
+            }
+        }
     }
 
     #[test]

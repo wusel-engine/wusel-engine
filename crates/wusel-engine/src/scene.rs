@@ -2631,7 +2631,10 @@ impl Scene {
     /// Draw into `rect` (x, y, w, h) of the target: one view of a split
     /// screen; `clear`: the first view clears the whole target.
     pub fn render_in(&mut self, gpu: &Gpu, target: &wgpu::TextureView, rect: [u32; 4], clear: bool) {
-        self.prepare_in(gpu, rect);
+        let part = (rect[2].max(1), rect[3].max(1));
+        // (a picture for `Upscale` has the right size)
+        let (gw, gh) = crate::upscale::game_size(part, crate::upscale::factor(part.1).min(1.0));
+        self.prepare_in(gpu, [0, 0, gw, gh]);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2651,7 +2654,7 @@ impl Scene {
                 })],
                 ..Default::default()
             });
-            let (w, h) = (rect[2].max(1), rect[3].max(1));
+            let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(rect[0], rect[1], w, h);
             let world = self.world(gpu, &self.sprites.atlas);

@@ -7,7 +7,7 @@ use super::Home;
 use crate::gpu::Gpu;
 use crate::split::{self, Screen};
 use crate::table::Play;
-use crate::{debug_ui_event, scene_map_click, shot};
+use crate::{debug_ui_event, scene_map_click, shot, upscale};
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton, PAD_AXES, PAD_BUTTONS, PadButton, TOUCH, TouchPhase};
@@ -208,6 +208,7 @@ fn run(t: &mut dyn Toy, size: (u32, u32), seed: u64, steps: usize, file: &str) -
 pub fn scene(s: &mut Screen, gpu: &Gpu, format: wgpu::TextureFormat, size: (u32, u32), seed: u64, steps: usize, file: &str) -> Result<()> {
     let mut dice = Dice(seed);
     let [_, _, w, h] = split::layout(s.views.len() + 1, s.beside.as_ref(), size.0, size.1).views[0];
+    let (w, h) = upscale::game_size((w, h), upscale::factor(h));
     let whole = (w as f32, h as f32);
     let mut at = (whole.0 / 2.0, whole.1 / 2.0);
     let pictures = 4;
