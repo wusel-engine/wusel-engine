@@ -53,12 +53,16 @@ def roman():
     left, right, far, rear = shaft(0, 0, W, D, 0, H)
     for w in (left, right, far, rear):
         back(w)
-    blocks(left, wall, 6, 10, 2, even=.4, gap=.07)
-    blocks(right, wall, 6, 10, 2, even=.4, gap=.07, skip=lambda s, t: 11 < s < 23 and 33 < t < 47)
+    blocks(left, wall, 5, 9, 2, even=.4, gap=.09)
+    blocks(right, wall, 5, 9, 2, even=.4, gap=.09, skip=lambda s, t: 11 < s < 23 and 33 < t < 47)
     blocks(far, wall, 6, 10, 2, even=.4, gap=.07)
     blocks(rear, wall, 6, 10, 2, even=.4, gap=.07)
     # corner posts and a belt of timber
-    posts(((-1, -1), (W + 1, -1), (-1, D + 1)), 0, H, 3.4, M["beam"])
+    posts(((W + 1, -1), (-1, D + 1)), 0, H, 3.4, M["beam"])
+    pale = material("quoin", [(140, 130, 108), (216, 206, 180), (252, 246, 226)], (.6, .6, .6), detail=5, bump=.4)
+    for i in range(9):
+        if few(.4):
+            box((.6, .6, i * 5.8), (8.4, 5.4, 5.5) if i % 2 else (5.4, 8.4, 5.5), pale, wear=.8)
     for a, b in (((-2, -2.4, H - 1), (W + 2, -2.4, H - 1)), ((-2.4, -2, H - 1), (-2.4, D + 2, H - 1)), ((-2, -2.2, 30), (W + 2, -2.2, 30))):
         beam(a, b, 2.4, M["beam"])
     skeleton(1, 1, W - 1, D - 1, (26, H - 2), 3.4, M["beam"])
@@ -98,7 +102,7 @@ def roman():
     mesh("inside", [(-2.4, y0 + 1, 0), (-2.4, y1 - 1, 0), (-2.4, y1 - 1, h), (-2.4, y0 + 1, h)], [(0, 1, 2, 3)], M["dark"])
     tiled((1, y1 + 4, h + 13), (0, y0 - y1 - 8, 0), (x - 6, 0, -15), 5, 4, 8, clay, 2.6, (170, 90), 1.9)
     beam((x - 4, y0 - 4, h + 1), (x - 4, y1 + 4, h + 1), 2.2, M["beam"])
-    pile((15, -14, 0), wall, (12, 11, 8), ((0, 0, 0), (15.5, 1, 0), (2, 2, 1)), .02)
+    pile((15, -14, 0), pale, (12, 11, 8), ((0, 0, 0), (15.5, 1, 0), (2, 2, 1)), .02)
     beam((W, 2, 34), (W + 20, -2, 6), 4.6, M["plank"], 2.4)
     boulder((-6, 54, 5), (10, 11, 11), seed=3)
     boulder((W + 11, 9, 4), (13, 14, 13), seed=6)
@@ -167,7 +171,12 @@ def amazon():
     leaf = material("leaf", [(10, 60, 10), (30, 130, 24), (80, 190, 50)], (.6, .6, .6))
     c, r, H = (27, 27), 21, 50
     for z in range(0, 40, 8):
-        cobbles(c, r, r, z, z + 7.9, flat[(z // 8) % 2], 8, wide=2.0)
+        n = 14
+        for k in range(n if few(1 - z / 30) else 0):
+            a = 2 * math.pi * (k + .5 * (z // 8 % 2)) / n + .03 * rnd.random()
+            box((c[0] + (r - 1.6) * math.cos(a), c[1] + (r - 1.6) * math.sin(a), z), (4 + rnd.random(), 2 * math.pi * r / n - .7, 7.3), flat[int(rnd.random() * 2)], a, wear=1.0)
+    ring_ = [(c[0] + (r - 1.6) * math.cos(math.pi * k / 14), c[1] + (r - 1.6) * math.sin(math.pi * k / 14), z) for z in (0, 48) for k in range(28)]
+    mesh("inside", ring_, [(k, (k + 1) % 28, 28 + (k + 1) % 28, 28 + k) for k in range(28)], M["dark"])
     # pillars of white stones, a timber gallery on them
     for i in range(8):
         a = 2 * math.pi * (i + .5) / 8 + .2
@@ -203,10 +212,10 @@ def amazon():
     hole = [(-deep + 5, (y0 + y1) / 2 + ((y1 - y0) / 2 - 1) * math.cos(math.pi * i / 10), (tall - 1) * math.sin(math.pi * i / 10) ** .62) for i in range(11)]
     mesh("inside", hole, [tuple(range(11))], M["dark"])
     boards(((-deep - 14, 15, .5), (-deep + 4, 15, .5), (-deep + 4, 29, .5), (-deep - 14, 29, .5)), 4, M["brown"], 1.2, gap=.06)
-    box((-deep - 6, 22, 1.6), (10, 11, 8), rubble[0], .05, wear=1.2)
+    box((-deep - 6, 22, 1.6), (10, 11, 8), flat[0], .05, wear=1.2)
     planks((22, -20, 0), M["plank"], 4)
     # cut blocks against the tower
-    pile((25, -8, 0), rubble[0], (12, 11, 8), ((0, 0, 0), (13, 3, 0), (5, 2, 1)), .1)
+    pile((25, -9, 0), flat[0], (12, 11, 8), ((0, 0, 0), (13, 3, 0), (5, 2, 1)), .1)
 
 
 globals()[who]()

@@ -18,13 +18,17 @@ STATE["frame"] = frame
 def egyptian():
     """A house of two steps: an antelope's skin beside the door, long horns above it, a bow at the corner."""
     mats, trim, teeth = egypt()
-    paint_ = [material("red_", [(150, 14, 4), (220, 40, 12)], (.8, .8, .8), bump=.2), material("yellow_", [(214, 150, 10), (255, 214, 50)], (.8, .8, .8), bump=.2)]
+    paint_ = [material(f"teal{i}", c, (.6, .6, .6), detail=4, bump=.3) for i, c in enumerate(([(0, 60, 66), (14, 118, 122), (60, 170, 160)], [(130, 12, 4), (210, 40, 14), (240, 80, 30)]))]
     W, D, H, I = 46, 60, 40, 6
     skeleton(3, 3, W - 3, D - 3, (H - 1,), 4, M["beam"], I)
     planks((10, -28, 0), M["plank"], 4)
     door = (0, 8, 25, 27)
-    pylon(W, D, H, I, mats, trim, teeth, (door,), band_=paint_)
-    moved((14, 16, H), lambda: pylon(27, 31, 22, 3, mats, trim, teeth, band_=paint_, plain=True))
+    pylon(W, D, H, I, mats, trim, teeth, (door, (1, 18, 33, 24)), band_=paint_, pegs=30)
+    moved((14, 16, H), lambda: pylon(27, 31, 22, 3, mats, trim, teeth, band_=paint_, plain=True, pegs=9))
+    for x in (17, 34):
+        beam((x, -1, 0), (x, 3, 25), 3.6, mats[1])
+    beam((13, 2.4, 25.5), (38, 2.4, 25.5), 4, trim)
+    leaning((16, 3), trim, 15, 24, 3.6, 19, 1)
     y0, y1 = D - door[2], D - door[1]
     for y in (y0 - 1, y1 + 1):
         beam((-1, y, 0), (3.4, y, 28), 4, mats[1])
@@ -36,8 +40,7 @@ def egyptian():
     stick(at(-15, 1.6, 1), at(15, 1.6, 1), 1.6, M["red"], 1.4, .06, cut=M["cut"])
     skin(PAW, at, buck)
     horns((I - 6, (y0 + y1) / 2, H + 5), 1.5, M["bone"], shape=[(1, 0), (4, 1.4), (6, 5), (5.8, 10), (4.4, 15)])
-    spear((W - 6, -11, 0), (W - 8, 4, 50), M["plank"], 1.0)
-    bow((4, -12, 0), (.75, -.66, 0), (0, .3, 1), 34, M["beam"], 2.0)
+    bow((2, -11, 0), (.75, -.66, 0), (0, .24, 1), 32, M["beam"], 1.9)
 
 
 def asian():
@@ -81,8 +84,17 @@ def asian():
         m = -m if m.z < 0 else m
         for s in (0, 1):
             curve([a + (b - a) * s + v * t + m * (bend(s, t) + 1.6) + Vector((0, 0, 3 if t > 1 else 0)) for t in (0, .25, .5, .75, 1, 1.12)], 2.2, wood, 8)
-    q = [a + (b - a) * s + Vector((0, 0, bend(min(max(s, 0), 1), 0) + 2 + (2 if s < 0 or s > 1 else 0))) for s in (-.05, .0, .2, .5, .8, 1.0, 1.05)]
-    curve(q, 2.1, wood)
+    q = [a + (b - a) * s + Vector((0, 0, bend(min(max(s, 0), 1), 0) + .8 + (3 if s < 0 or s > 1 else 0))) for s in (-.05, .0, .2, .5, .8, 1.0, 1.05)]
+    curve(q, 2.5, wood)
+    gold = material("goldwood", [(150, 84, 6), (214, 138, 24), (250, 184, 60)], (.6, .6, .1), detail=4, bump=.4)
+    for s in (.36, .5, .64):
+        box(a + (b - a) * s + Vector((0, 0, bend(s, 0) + .4)), (6, 2.4, 4), gold, wear=.2)
+    for side in (-1, 1):
+        v = Vector((side * W / 2 * k, 0, -R * k * .92))
+        for i in range(13):
+            s = (i + .5) / 13
+            p = a + (b - a) * s + v + Vector((0, 0, bend(s, 1) - 2.6))
+            beam(p - v * .16, p + v * .01, 2.2, gold)
     # a skin on the white wall, below a pole
     if not frame:
         boards(((-2.6, D - 3, 5), (-2.6, 16, 5), (-2.6, 16, 38), (-2.6, D - 3, 38)), 1, white, .8, gap=0)
@@ -98,15 +110,14 @@ def asian():
     for i, y in enumerate((D + 17, D + 25, D + 33)):
         bird((-8, y, 27), feather, cream, 1.05)
     horns((W / 2, -8, H + 11), 1.6, M["bone"], (1, 0, 0), (0, -1, 0), [(1, 0), (4, 1.6), (6.4, 5), (6.6, 9), (5, 12)])
-    crimson = material("crimson", [(120, 4, 4), (210, 24, 16)], (.5, .5, .5))
-    quiver((9, -8, 0), (0, .3, 1), M["plank"], crimson, 20)
+
 
 
 def amazon():
     """A round hut between bent ribs, horns over the way in; a leopard's skin hangs on a frame beside it."""
     bark = [material(f"bark{i}", c, (.6, .6, .06), detail=5, bump=.6) for i, c in enumerate((
         [(96, 40, 8), (170, 84, 26), (226, 134, 56)], [(50, 12, 14), (108, 32, 32), (166, 66, 56)]))]
-    chalk = material("chalk", [(110, 108, 106), (184, 182, 178), (246, 244, 238)], (4, 4, 4), detail=5, bump=.1)
+    chalk = material("chalk", [(150, 142, 128), (212, 206, 192), (252, 250, 240)], (4, 4, 4), detail=5, bump=.1)
     shake = straw_colors("shake", [(6, 30, 24), (20, 74, 54), (48, 116, 84), (120, 178, 134)], (.5, .5, .5), .8, 3)
     leaf = material("leaf", [(10, 60, 10), (30, 130, 24), (80, 190, 50)], (.6, .6, .6))
     crimson = material("crimson", [(110, 8, 8), (196, 26, 20)], (.5, .5, .5))
