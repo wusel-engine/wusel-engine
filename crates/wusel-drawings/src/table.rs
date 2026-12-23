@@ -480,8 +480,8 @@ pub static ALL: [Art; 32] = [
         snow: false,
         door_y: 0,
         smoke: Some((0, [-29, 9])),
-        yard: Some(Yard { flag: [32, -50], door: [3, 43], goods: [-11, 83] }),
-        plan: Some(Plan { blocked: &[(-3, -2, -2), (-2, -2, -1), (-1, -5, 1), (0, -4, 2), (1, -4, 3), (2, -3, 2), (3, -2, 1), (4, 0, 1)], door: [2, 4], takes: [-1, 5], gives: [3, 7], works: [3, 6] }),
+        yard: Some(Yard { flag: [32, -50], door: [3, 43], goods: [6, 76] }),
+        plan: Some(Plan { blocked: &[(-3, -2, -2), (-2, -2, -1), (-1, -5, 1), (0, -4, 2), (1, -4, 3), (2, -3, 2), (3, -2, 1), (4, 0, 1)], door: [2, 4], takes: [-1, 5], gives: [3, 6], works: [2, 5] }),
     },
     Art {
         kind: Kind::GemsMine,
