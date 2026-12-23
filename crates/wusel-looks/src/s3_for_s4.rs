@@ -506,7 +506,7 @@ pub struct StandIn {
 /// People and goods without a picture of their own, and what shows them until there is one: for all
 /// four peoples, or for some. (The medics stand for the fighters of all tribes, in three ranks, the
 /// beekeepers for all who grow something for a drink.)
-const FIGURES: [(&str, &[People], &str); 15] = {
+const FIGURES: [(&str, &[People], &str); 16] = {
     use People::*;
     const ALL: &[People] = &[Roman, Egyptian, Asian, Amazon];
     [
@@ -515,6 +515,7 @@ const FIGURES: [(&str, &[People], &str); 15] = {
         ("SETTLER_AMMOMAKER", &[Roman, Egyptian], "a smith"),
         ("SETTLER_AMMOMAKER", &[Amazon], "an alchemist"),
         ("SETTLER_BEEKEEPER", &[Roman, Egyptian], "a farmer"),
+        ("SETTLER_VEHICLEMAKER", ALL, "a settler without tools"),
         ("SETTLER_SABOTEUR", ALL, "a digger"),
         ("SETTLER_GARDENER", ALL, "a forester"),
         ("SETTLER_SQUADLEADER", ALL, "a swordsman of the third rank"),
@@ -658,6 +659,8 @@ mod tests {
                 println!("  {} ({})", s.what, s.shown);
             }
         }
+        // only goods still wait for a drawing
+        assert!(all.iter().all(|s| s.what.starts_with("GOOD_")), "{all:?}");
         let count = |what: &str, people| all.iter().filter(|s| s.what == what && s.people == people).count();
         // the Romans' hunter is drawn, the others' are if they are not in the list
         assert_eq!(count("BUILDING_HUNTERHUT", People::Roman), 0);

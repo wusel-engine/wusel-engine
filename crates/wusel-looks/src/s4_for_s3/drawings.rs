@@ -93,9 +93,8 @@ mod tests {
             let StandIn { tribe, thing, shown, note, wanted } = s;
             println!("{tribe:?}: {thing} is {shown} ({note}); wanted: {wanted}, {}", manner(*tribe));
         }
-        assert!(all.iter().all(|s| !s.note.is_empty()));
-        // Nothing may be added to the list unnoticed.
-        assert!(all.len() <= 34, "{}", all.len());
+        // There is a drawing for everything: nothing may be added to the list unnoticed.
+        assert!(all.is_empty(), "{}", all.len());
     }
 
     #[test]
