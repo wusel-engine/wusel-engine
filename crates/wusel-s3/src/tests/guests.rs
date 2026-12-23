@@ -201,7 +201,7 @@ fn thor_strikes_a_building() {
     let mut s = meadow(|_| Tile::default());
     let [own, foreign] = s.with(|w| [settle(w, 0, at(40, 60)), settle(w, 1, at(100, 60))]).unwrap();
     let sound = |s: &State, id| s.buildings.get(id).map_or(0, |b| b.soundness(&s.numbers));
-    cast(&mut s, People::Viking, Spell::ThorsHammer, at(98, 62));
+    cast(&mut s, People::Viking, Spell::WrathOfThor, at(98, 62));
     assert!(sound(&s, foreign) < 1000);
     assert_eq!(sound(&s, own), 1000);
 }

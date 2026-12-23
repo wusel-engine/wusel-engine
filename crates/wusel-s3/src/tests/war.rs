@@ -63,7 +63,7 @@ pub(super) fn check_garrisons(s: &State) {
     }
     let bound = |m: &&crate::movable::Movable| matches!(&m.job, Job::Unit(u) if u.soldier.duty != Duty::Free);
     assert_eq!(s.movables.iter().filter(bound).count(), inside);
-    let bowmen = s.movables.iter().filter(|m| m.kind.arm() == Some(Arm::Bowman));
+    let bowmen = s.movables.iter().filter(|m| m.kind.shoots());
     assert_eq!(s.war.lookouts.len(), bowmen.filter(|m| matches!(duty(s, m.id), Duty::Inside(_))).count());
     let towers = s.buildings.iter().filter(|b| b.is_finished() && b.kind.is_military()).count();
     assert_eq!(s.war.towers.len(), towers);

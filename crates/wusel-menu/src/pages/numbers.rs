@@ -184,6 +184,10 @@ impl Menu {
                 None => out.push(Line { stats: vec![s], all: tribe.is_none() }),
             }
         }
+        // a number of its own counts for a tribe, not that of all the others
+        for l in out.iter_mut().filter(|l| tribe.is_some() && l.stats.iter().any(|s| s.tribe.is_some())) {
+            l.stats.retain(|s| s.tribe.is_some());
+        }
         out
     }
 
@@ -203,7 +207,7 @@ impl Menu {
                 Value::Slider { v: v as f32 / per, from: from as f32 / per, to: to as f32 / per, step: step as f32 / per, unit: unit.into() }
             }
         };
-        let of_tribe = |t: Option<u8>| t.map_or(String::new(), |t| self.name_in(n, t));
+        let of_tribe = |t: Option<u8>| t.map_or_else(|| self.t("all-tribes"), |t| self.name_in(n, t));
         let same = l.stats.iter().all(|x| x.original == s.original);
         let original = if same {
             self.number_text(s, s.original)

@@ -108,7 +108,7 @@ spells! {
     /// Enemies run about and do not fight.
     Fear = 25 Viking near;
     /// Hits the nearest building of an enemy.
-    ThorsHammer = 40 Viking near;
+    WrathOfThor = 40 Viking near;
     /// Hurts bowmen of the enemy.
     PunishBowmen = 35 Mayan near;
     /// The own soldiers become better ones.
@@ -133,7 +133,7 @@ impl People {
     fn spells(self) -> Option<[Spell; 8]> {
         use Spell::*;
         Some(match self {
-            People::Viking => [Gifts, MeltStone, SummonFish, MeltSnow, FreezeFoes, Bloodlust, Fear, ThorsHammer],
+            People::Viking => [Gifts, MeltStone, SummonFish, MeltSnow, FreezeFoes, Bloodlust, Fear, WrathOfThor],
             People::Mayan => [Gifts, Gilding, GreenThumb, Desertification, SummonStone, SendFoes, PunishBowmen, RaiseRank],
             People::Trojan => [Gifts, ConvertFood, RomanEye, DrainMoor, RestockMines, FortifyDoors, Invisibility, Pacify],
             People::RomanFour => [Gifts, Gilding, SummonFish, Irrigate, Shield, Lightning, MoreResources, Defect],
@@ -170,7 +170,7 @@ impl Spell {
             IncreaseMorale | MotivateSwordsman | Bloodlust | RaiseRank | Invisibility => 115,
             Defeatism | Shield | DestroyArrows | FreezeFoes | Fear | FortifyDoors | Pacify => 116,
             Defect => 119,
-            CurseMountain | ThorsHammer | Lightning | PunishBowmen => 120,
+            CurseMountain | WrathOfThor | Lightning | PunishBowmen => 120,
             RemoveGold | Gilding | ConvertFood | MeltStone | SendFoes | CallHelp => 121,
             Irrigate => 125,
             RomanEye | AmazonEye => 126,
@@ -187,7 +187,7 @@ impl Spell {
             Gifts => 78,
             RomanEye | AmazonEye => 80,
             RemoveGold | Gilding | ConvertFood | MeltStone | Defect => 95,
-            CurseMountain | ThorsHammer | Lightning | PunishBowmen => 100,
+            CurseMountain | WrathOfThor | Lightning | PunishBowmen => 100,
             _ => return None,
         })
     }

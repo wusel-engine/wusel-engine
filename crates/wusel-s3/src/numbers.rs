@@ -670,7 +670,7 @@ fn usual_spell(spell: Spell) -> Magic {
         _ => (0, 0),
     };
     let damage = match spell {
-        S::ThorsHammer => 100,
+        S::WrathOfThor => 100,
         S::Lightning => 80,
         S::PunishBowmen => 40,
         _ => 0,

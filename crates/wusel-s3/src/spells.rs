@@ -189,7 +189,7 @@ impl World<'_> {
             }
 
             // --- buildings ---
-            Spell::ThorsHammer => {
+            Spell::WrathOfThor => {
                 let near = self.s.buildings.iter().filter(|b| !self.same_team(b.player, player));
                 let near = near.map(|b| (b.pos.distance(at), b.id, b.pos)).filter(|b| b.0 <= magic.radius);
                 let Some((_, id, place)) = near.min_by_key(|b| (b.0, b.1)) else { return vec![at] };

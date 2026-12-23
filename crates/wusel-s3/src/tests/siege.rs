@@ -71,7 +71,7 @@ fn halls_build_what_is_ordered() {
         let id = machines(&s)[0];
         println!("{people:?}: a {} after {second} s", kind.name());
         assert!(s.notices.iter().any(|n| matches!(n, Notice::MachineFinished { player: 0, movable, .. } if *movable == id)));
-        assert_eq!(ammo(&s, id), 0);
+        assert_eq!(s.movables.get(id).unwrap().ammo(), (!kind.takes_mana()).then_some(0));
         // only one for each order
         run(&mut s, 100);
         assert_eq!((machines(&s).len(), why(&mut s)), (1, Some(Idle::NoOrders)));

@@ -241,16 +241,18 @@ fn free_place(w: &World<'_>, p: Pos) -> Option<Pos> {
 /// Calls the nearest soldier who is wanted.
 fn call_soldier(w: &mut World<'_>, id: BuildingId) {
     let Some((b, t)) = tower(w.s, id) else { return };
-    let wishes: Vec<Wish> =
-        t.places.iter().filter_map(|p| if let Place::Wanted(wish) = p { Some(*wish) } else { None }).collect();
+    let places = t.places.iter().zip(garrison(w.s, b));
+    let wishes: Vec<(Wish, SoldierClass)> =
+        places.filter_map(|(p, g)| if let Place::Wanted(wish) = p { Some((*wish, g.class)) } else { None }).collect();
     if wishes.is_empty() || w.s.now < t.pause {
         return;
     }
     let (door, player) = (b.door(), b.player);
     let fits = |kind: MovableKind| {
-        // the place for exactly this arm first
+        // the place for exactly this arm first; whoever changed sides may stand elsewhere than
+        // the others of the arm
         let (arm, class) = (kind.arm()?, kind.soldier_class()?);
-        [Wish::Arm(arm), Wish::Class(class)].into_iter().find(|wish| wishes.contains(wish))
+        [Wish::Arm(arm), Wish::Class(class)].into_iter().find(|&wish| wishes.contains(&(wish, class)))
     };
     let candidates = w.s.movables.iter().filter(|m| m.player == player).filter_map(|m| {
         let wish = fits(m.kind)?;

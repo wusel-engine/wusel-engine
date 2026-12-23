@@ -54,7 +54,7 @@ static VIKING: Data = Data {
     fighters: "Axtkrieger|Axe warriors|Guerrieri con l'ascia|Guerriers à la hache|Topornicy|Guerreros con hacha|도끼 전사|斧戦士",
     machine: "Thors Hammer|Thor's hammer|Martello di Thor|Marteau de Thor|Młot Thora|Martillo de Thor|토르의 망치|トールの鎚",
     ammunition: false,
-    miracles: ["MELT_SNOW", "MELT_STONE", "SUMMON_FISH", "FREEZE_FOES", "GIFTS", "BLOODLUST", "FEAR", "THORS_HAMMER"],
+    miracles: ["MELT_SNOW", "MELT_STONE", "SUMMON_FISH", "FREEZE_FOES", "GIFTS", "BLOODLUST", "FEAR", "WRATH_OF_THOR"],
 };
 
 static MAYAN: Data = Data {
@@ -115,7 +115,7 @@ static ROMAN: Data = Data {
 static MIRACLES: [(&str, u16, &str, Name); 11] = [
     ("BLOODLUST", 25, "INCREASE_MORALE", "Blutrausch|Bloodlust|Furia di sangue|Soif de sang|Żądza krwi|Sed de sangre|피의 광란|血の渇望"),
     ("FEAR", 25, "DEFEATISM", "Furcht|Fear|Paura|Peur|Strach|Miedo|공포|恐怖"),
-    ("THORS_HAMMER", 40, "CURSE_MOUNTAIN", "Zorn des Thor|Wrath of Thor|Ira di Thor|Colère de Thor|Gniew Thora|Ira de Thor|토르의 분노|トールの怒り"),
+    ("WRATH_OF_THOR", 40, "CURSE_MOUNTAIN", "Zorn des Thor|Wrath of Thor|Ira di Thor|Colère de Thor|Gniew Thora|Ira de Thor|토르의 분노|トールの怒り"),
     ("PUNISH_BOWMEN", 35, "CURSE_BOWMAN", "Bogenschützen strafen|Punish bowmen|Punisci gli arcieri|Punir les archers|Ukarz łuczników|Castigar arqueros|궁수 징벌|弓兵を罰する"),
     ("RAISE_RANK", 40, "MOTIVATE_SWORDSMAN", "Soldaten befördern|Promote soldiers|Promuovi i soldati|Promouvoir les soldats|Awansuj żołnierzy|Ascender soldados|병사 진급|兵士の昇進"),
     ("RESTOCK_MINES", 20, "CURSE_MOUNTAIN", "Minen versorgen|Supply the mines|Rifornisci le miniere|Ravitailler les mines|Zaopatrz kopalnie|Abastecer las minas|광산 보급|鉱山への補給"),
