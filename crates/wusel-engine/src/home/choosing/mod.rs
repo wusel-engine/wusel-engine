@@ -450,11 +450,13 @@ impl Choosing {
         for s in &mut self.seats {
             s.ui.sense(input);
             if !std::mem::replace(&mut s.found, true) {
-                // the pointer is where it was before
+                // the pointer is where it was before, if it has been here at all
                 let p = &input.player(s.local.into()).pointer;
-                s.pointer = (p.x - s.area.x as f32, p.y - s.area.y as f32);
-                s.ui.take(s.local.into(), &Out::Pointer { x: s.pointer.0, y: s.pointer.1, warp: false });
-                s.outside = false;
+                let at = (p.x - s.area.x as f32, p.y - s.area.y as f32);
+                if at.0 > 0.0 && at.1 > 0.0 && at.0 < s.area.w as f32 && at.1 < s.area.h as f32 {
+                    (s.pointer, s.outside) = (at, false);
+                    s.ui.take(s.local.into(), &Out::Pointer { x: at.0, y: at.1, warp: false });
+                }
             }
         }
         for (local, o) in done {
