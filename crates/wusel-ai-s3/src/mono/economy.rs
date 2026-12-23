@@ -40,6 +40,8 @@ const BEARERS_PER_BUILDING: u32 = 4;
 const SPARE_BEDS: u32 = 15;
 /// A site begins when so much is there, even if it needs more.
 const TO_BEGIN: i64 = 8;
+/// So many towers may be needed before there are stones in the land.
+const TOWERS_TO_STONES: i64 = 3;
 /// Each of those who make it may have so much of an order still to do.
 const SOON: i64 = 6;
 /// A forester stands by when there are so many trees, if they grow as fast as usual, and is needed
@@ -48,11 +50,6 @@ const MANY_TREES: u32 = 30;
 const FEW_TREES: usize = 15;
 /// How far from its lumberjack a forester may be.
 const NEXT_DOOR: i32 = 16;
-/// Sites of each food at the same time while miners are hungry, and tiles with fish for each
-/// fisher.
-const FISHERS_AT_ONCE: u32 = 3;
-const FARMS_AT_ONCE: u32 = 2;
-const FISH: u32 = 40;
 /// With so many farms there is enough corn for beer.
 const MANY_FARMS: u32 = 4;
 /// Those who make building material: so many, and one more for so many buildings.
@@ -75,6 +72,7 @@ pub struct Books {
     idle: BTreeMap<BuildingId, u32>,
     /// Something could not be built because nobody has the tool for it.
     lacks_tool: bool,
+    lacks_scythe: bool,
     /// Where a hospital would help.
     pub(super) hospital: Option<Pos>,
     /// It saves for a house.
@@ -132,6 +130,7 @@ impl Mind {
         let now = s.v.now();
         self.books.no_place.retain(|_, until| *until > now);
         self.books.lacks_tool = false;
+        self.books.lacks_scythe = false;
         let houses = self.houses(s);
         self.books.wants_house = houses.first().copied();
         let (fewest, most) = self.level().sites;
@@ -191,10 +190,14 @@ impl Mind {
             IronMelt => c.all[IronMine] > 0 || has_ore(Resource::IronOre, Good::IronOre),
             GoldMelt => c.all[GoldMine] > 0 || has_ore(Resource::GoldOre, Good::GoldOre),
             Forester => c.all[Forester] == c.finished[Forester] && self.forest(s).is_some(),
+            Mill | PigFarm | Brewery => c.all[Farm] > 0,
+            Baker => c.all[Mill] > 0,
+            Slaughterhouse => c.all[PigFarm] > 0,
             _ => true,
         };
         if is_useful && !has_tool(s, kind) {
             self.books.lacks_tool = true;
+            self.books.lacks_scythe |= kind == Farm;
             return false;
         }
         is_useful
@@ -251,30 +254,11 @@ impl Mind {
         c.all[Stock] == c.finished[Stock] && riches >= WAITING_GOODS + c.all[Stock] * ROOM_OF_STOCK
     }
 
-    /// The miners have nothing to eat, and too few are about to change that.
-    fn food(&self, s: &Scene) -> Vec<BuildingKind> {
-        let c = s.census;
-        if !is_hungry(s) {
-            return Vec::new();
-        }
-        let coming = |kind| c.of(kind).filter(|b| !b.is_finished() || waits_for_worker(b)).count() as u32;
-        let mut kinds = Vec::new();
-        // whoever fishes needs nobody else
-        let has_fish = c.all[Fisher] <= c.all[Farm] || c.all[Fisher] * FISH < s.home.fish.len() as u32;
-        kinds.extend((coming(Fisher) < FISHERS_AT_ONCE && has_fish).then_some(Fisher));
-        let half = c.all[Farm].div_ceil(2);
-        let bread = [Waterworks, Mill, Baker].into_iter();
-        kinds.extend(bread.filter(|&kind| c.all[kind] < half && coming(kind) == 0 && !self.growth.is_idle(kind)));
-        kinds.extend((coming(Farm) < FARMS_AT_ONCE).then_some(Farm));
-        kinds
-    }
-
     /// The list wants it, but it would only take from others what they need more, or stand still
     /// like those there are.
     fn is_too_early(&self, s: &Scene, kind: BuildingKind) -> bool {
         let lacks_corn = || self.growth.is_short(s, Good::Crop);
         match kind {
-            PigFarm => lacks_corn(),
             Brewery => s.census.all[Farm] < MANY_FARMS && (lacks_corn() || is_hungry(s)),
             GoldMine | GemsMine => is_hungry(s),
             _ => self.growth.is_idle(kind),
@@ -313,9 +297,14 @@ impl Mind {
         }
         let is_basic = matches!(kind, Lumberjack | Sawmill | Toolsmith);
         let keeps_one = !is_basic || c.all[Stonecutter] == 0;
-        let keeps_tower = kind != Tower && s.home.stones.len() < FEW_STONES;
+        let towers = match s.home.stones.len() {
+            _ if kind == Tower => 0,
+            _ if s.home.lacks_stones() => TOWERS_TO_STONES,
+            0..FEW_STONES => 1,
+            _ => 0,
+        };
         let (cutter, tower) = (cost(s, Stonecutter), cost(s, Tower));
-        [0, 1].map(|i| if keeps_one { cutter[i] } else { 0 } + if keeps_tower { tower[i] } else { 0 })
+        [0, 1].map(|i| if keeps_one { cutter[i] } else { 0 } + towers * tower[i])
     }
 
     /// There is enough to begin with, and for what may be needed more.
@@ -382,11 +371,22 @@ impl Mind {
         let list = self.character.build_order(s.v.people());
         let farms = list.iter().filter(|o| o.0 == Farm).map(|o| o.1).max().unwrap_or(0);
         order_tools(s, farms.max(s.census.all[Farm] + 1), commands);
+        self.order_scythe(s, commands);
+        self.share_food(s, commands);
         self.order_weapons(s, commands);
         let busy = self.thieves.busy();
         let explorers: &mut Explorers = &mut self.explorers;
         explorers.explore(s, &busy, commands);
         self.send_pioneers(s, commands);
+    }
+
+    /// For the first farms, before anybody is hungry.
+    fn order_scythe(&self, s: &Scene, commands: &mut Vec<Command>) {
+        let Some(partition) = s.v.reader().partition(s.census.base) else { return };
+        let is_ordered = partition.settings.production.ordered(Good::Scythe) > 0;
+        if self.books.lacks_scythe && !is_ordered && s.census.offered(Good::Scythe) == 0 {
+            commands.push(Command::OrderGoods { at: s.census.center, good: Good::Scythe, amount: 1 });
+        }
     }
 
     /// Foresters who have planted enough leave the land to others.
@@ -395,7 +395,8 @@ impl Mind {
         for b in s.census.of(Forester).filter(|b| b.is_finished()) {
             let radius = s.v.numbers().house(Forester).radius;
             let trees = s.home.trees.iter().filter(|t| t.distance(b.work_center) <= radius).count();
-            let priority = if trees >= many { Priority::Stopped } else { Priority::Low };
+            let enough = if b.priority == Priority::Stopped { many * 2 / 3 } else { many };
+            let priority = if trees >= enough { Priority::Stopped } else { Priority::Low };
             if b.priority != priority && b.priorities().contains(&priority) {
                 commands.push(Command::SetPriority { building: b.id, priority });
             }

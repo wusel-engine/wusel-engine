@@ -14,7 +14,7 @@
 //!
 //! It prints how everybody does every few minutes, which orders the rules refused, and how
 //! long thinking took. `--list 1` also prints the buildings, people and goods of everybody in
-//! the end, `--show 2` every order of the second player.
+//! the end, `--list 2` every time, `--show 2` every order of the second player.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -181,6 +181,9 @@ fn play() -> Result<(), String> {
         let over = players.len() > 1 && players.iter().filter(|&&p| !m.defeated(p)).count() < 2;
         if (tick + 1) % (every * MINUTE) == 0 || over {
             print_standing(&m, (tick + 1) / MINUTE);
+            if number("list", 0) > 1 {
+                players.iter().for_each(|&p| print_list(&m, p));
+            }
         }
         if over {
             println!("defeat after {} minutes", tick / MINUTE);
@@ -190,26 +193,8 @@ fn play() -> Result<(), String> {
     println!("orders {ordered:?}");
     println!("refused {refused:?}");
     println!("first kill of each player (minute, soldiers trained until then) {first_attack:?}");
-    if options.contains_key("list")
-        && let Some(state) = m.s3()
-    {
-        for &p in &players {
-            let own = || state.buildings.iter().filter(|b| b.player == p - 1);
-            let mut all = BTreeMap::<String, u32>::new();
-            for b in own() {
-                let why = state.read().and_then(|r| r.why_idle(b.id)).map(|why| format!(" {why:?}")).unwrap_or_default();
-                let site = if b.is_finished() { String::new() } else { format!(" {:?}", b.phase) };
-                *all.entry(format!("{:?}{site}{why}", b.kind)).or_default() += 1;
-            }
-            println!("{p}: {all:?}");
-            let people = state.movables.iter().filter(|m| m.player == p - 1);
-            let mut count = BTreeMap::<String, u32>::new();
-            people.for_each(|m| *count.entry(format!("{:?}", m.kind)).or_default() += 1);
-            println!("{p}: people {count:?}");
-            let produced = state.players[usize::from(p - 1)].statistics.produced.iter();
-            let made: Vec<_> = Good::ALL.iter().zip(produced).filter(|m| *m.1 > 0).collect();
-            println!("{p}: made {made:?}");
-        }
+    if number("list", 0) == 1 {
+        players.iter().for_each(|&p| print_list(&m, p));
     }
     let ticks = f64::from(m.tick().max(1));
     let first = times.first().copied().unwrap_or_default();
@@ -226,6 +211,28 @@ fn play() -> Result<(), String> {
         m.state_hash()
     );
     Ok(())
+}
+
+/// Buildings and what they wait for, people, and goods made so far and still there.
+fn print_list(m: &Match, p: u8) {
+    let Some(state) = m.s3() else { return };
+    let Some(r) = state.read() else { return };
+    let mut all = BTreeMap::<String, u32>::new();
+    for b in state.buildings.iter().filter(|b| b.player == p - 1) {
+        let why = r.why_idle(b.id).map(|why| format!(" {why:?}")).unwrap_or_default();
+        let site = if b.is_finished() { String::new() } else { format!(" {:?}", b.phase) };
+        *all.entry(format!("{:?}{site}{why}", b.kind)).or_default() += 1;
+    }
+    println!("{p}: {all:?}");
+    let mut people = BTreeMap::<String, u32>::new();
+    let own = state.movables.iter().filter(|m| m.player == p - 1);
+    own.for_each(|m| *people.entry(format!("{:?}", m.kind)).or_default() += 1);
+    println!("{p}: people {people:?}");
+    let produced = state.players[usize::from(p - 1)].statistics.produced.iter();
+    let made: Vec<_> = Good::ALL.iter().zip(produced).filter(|m| *m.1 > 0).collect();
+    println!("{p}: made {made:?}");
+    let there = Good::ALL.iter().map(|&good| (good, r.goods_stored(p - 1, good)));
+    println!("{p}: there {:?}", there.filter(|t| t.1 > 0).collect::<Vec<_>>());
 }
 
 fn name(order: &Order) -> String {

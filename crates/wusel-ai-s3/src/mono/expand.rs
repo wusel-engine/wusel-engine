@@ -44,6 +44,8 @@ const BOG: u8 = 20;
 /// So many pioneers go together, and so many carriers must be left without work.
 const PIONEERS: usize = 10;
 const FREE_BEARERS: u32 = 4;
+/// They go on for so long when they are no longer needed.
+const STAY: u32 = 120_000;
 /// Places so close to each other are the same for them.
 const SAME_PLACE: i32 = 6;
 
@@ -61,15 +63,16 @@ impl Mind {
         let towers: Vec<&Building> = c.buildings.iter().copied().filter(|b| b.kind.is_military()).collect();
         let sites = towers.iter().filter(|b| !b.is_finished()).count() as i64;
         let empty = towers.iter().filter(|b| b.is_finished() && !b.is_occupied()).count() as i64;
-        if sites >= i64::from(self.level().towers) || self.books.no_place.contains_key(&Tower) {
-            return;
-        }
         // somebody has to go in
         let is_free = |m: &Movable| m.kind.soldier_class() == Some(SoldierClass::Infantry);
         let soldiers = s.v.reader().idle_soldiers(s.v.me()).filter(|m| is_free(m)).count() as i64;
         let free = soldiers - empty - sites;
-        self.needs_pioneers = free <= 0;
+        self.needs_soldiers = free <= 0;
         if free <= 0 {
+            self.pioneers_until = s.v.now() + STAY;
+            return;
+        }
+        if sites >= i64::from(self.level().towers) || self.books.no_place.contains_key(&Tower) {
             return;
         }
         // first those who make the material
@@ -82,7 +85,9 @@ impl Mind {
         let price = cost(s, Tower);
         if is_basic_missing || (0..2).any(|i| spare[i] < price[i]) {
             // without stones nobody ever gets to where there are some
-            self.needs_pioneers = spare[1] < price[1] && s.home.lacks_stones();
+            if spare[1] < price[1] && s.home.lacks_stones() {
+                self.pioneers_until = s.v.now() + STAY;
+            }
             return;
         }
         let has_much = (0..2).all(|i| spare[i] >= price[i] + MUCH_SPARE);
@@ -179,9 +184,13 @@ impl Mind {
         let c = s.census;
         let is_pioneer = |m: &&Movable| m.player == s.v.me() && m.kind == MovableKind::Pioneer && m.visible;
         let pioneers: Vec<&Movable> = s.v.state().movables.iter().filter(is_pioneer).collect();
-        let target = if self.needs_pioneers && c.all.sum() >= 4 { self.border_to_go_on(s) } else { None };
+        let is_needed = s.v.now() < self.pioneers_until;
+        let target = if is_needed && c.all.sum() >= 4 { self.border_to_go_on(s) } else { None };
         let (bearer, pioneer) = (MovableKind::Bearer, MovableKind::Pioneer);
         let Some(target) = target else {
+            if is_needed {
+                return;
+            }
             let home: Vec<&&Movable> = pioneers.iter().filter(|m| s.v.reader().partition_at(m.pos) == c.base).collect();
             if !home.is_empty() {
                 commands.push(Command::Convert { from: pioneer, to: bearer, count: home.len() as u16, at: c.center });

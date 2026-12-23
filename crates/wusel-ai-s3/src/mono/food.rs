@@ -1,0 +1,130 @@
+// Copyright (c) 2026 Marian (meue)
+//
+// Ported from monogameSettlers (https://github.com/meue/monogameSettlers), commit 95df2da3d0d2
+//
+// SPDX-License-Identifier: GPL-3.0-or-later AND MIT
+
+//! What miners eat (`AiPlayer.Wishes`).
+//!
+//! In the original any food is as good as any other. In our rules a miner works five times as
+//! long after a favourite meal, so here every kind of mine gets a chain of its own, and the
+//! others leave it what it likes best.
+
+use super::Mind;
+use crate::jsettlers::Scene;
+use crate::jsettlers::shortage::is_hungry;
+use wusel_s3::building::Building;
+use wusel_s3::building::status::Idle;
+use wusel_s3::command::Command;
+use wusel_s3::data;
+use wusel_s3::economy::settings::Settings;
+use wusel_s3::kinds::BuildingKind::{self, *};
+use wusel_s3::kinds::{Good, Priority};
+
+const MINES: [BuildingKind; 4] = [CoalMine, IronMine, GoldMine, GemsMine];
+/// Farms that are built at the same time while miners are hungry, and those the first mines need.
+const FARMS_AT_ONCE: u32 = 2;
+const FIRST_FARMS: u32 = 2;
+/// Somebody fishes until there is bread.
+const FISHERS: u32 = 2;
+/// Shares of a food: for those who like it best, and for others who have nothing better. What
+/// they get lasts them a short time only, so they need more of it.
+const USUAL: u32 = 100;
+const MUCH: u32 = 250;
+/// Shares of corn. Weapons need twice as much coal as iron.
+const CORN: [(BuildingKind, u32); 4] = [(Mill, 100), (PigFarm, 60), (Brewery, 25), (DonkeyFarm, 5)];
+
+/// Who makes a food, the last one last. All of them need corn and water.
+fn chain(food: Good) -> &'static [BuildingKind] {
+    match food {
+        Good::Bread => &[Farm, Waterworks, Mill, Baker],
+        Good::Meat => &[Farm, Waterworks, PigFarm, Slaughterhouse],
+        _ => &[],
+    }
+}
+
+/// Foods of a mine, the best one first.
+fn foods(s: &Scene, mine: BuildingKind) -> &'static [Good] {
+    let data = data::building(s.v.people(), mine).and_then(|d| d.mine_work.as_ref());
+    data.map_or(&[], |work| &work.foods)
+}
+
+/// A favourite meal makes a difference by the numbers of this match.
+fn has_favourites(s: &Scene) -> bool {
+    let n = s.v.numbers();
+    n.favourite_food >= 2 * n.other_food
+}
+
+fn hungry<'a>(s: &Scene<'a>, mine: BuildingKind) -> impl Iterator<Item = &'a Building> {
+    let r = s.v.reader();
+    s.census.of(mine).filter(move |b| matches!(r.why_idle(b.id), Some(Idle::Hungry(_))))
+}
+
+impl Mind {
+    /// Who shall make more food: everybody the first mines need, and later whoever is missing
+    /// where somebody is hungry.
+    pub(super) fn food(&self, s: &Scene) -> Vec<BuildingKind> {
+        let c = s.census;
+        let is_waiting = |b: &&Building| !b.is_finished() || (b.data().worker.is_some() && b.worker.is_none());
+        let coming = |kind| c.of(kind).filter(is_waiting).count() as u32;
+        let mut kinds = Vec::new();
+        for mine in [IronMine, CoalMine].into_iter().filter(|&mine| c.all[mine] > 0) {
+            let favourite = foods(s, mine).first().copied().filter(|_| has_favourites(s)).unwrap_or(Good::Bread);
+            let chain = chain(favourite);
+            kinds.extend(chain.iter().copied().filter(|&kind| c.all[kind] == 0));
+            kinds.extend((c.all[Farm] < FIRST_FARMS && coming(Farm) < FARMS_AT_ONCE).then_some(Farm));
+            if hungry(s, mine).next().is_none() {
+                continue;
+            }
+            let has_any = chain.iter().all(|&kind| c.finished[kind] > 0);
+            kinds.extend((!has_any && c.all[Fisher] < FISHERS && coming(Fisher) == 0).then_some(Fisher));
+            // whoever is at work all the time needs help; if nobody is, there is too little corn
+            let busy = chain[1..].iter().copied().filter(|&kind| coming(kind) == 0 && self.growth.is_busy(kind));
+            kinds.extend(busy);
+            let is_idle = chain[2..].iter().any(|&kind| self.growth.is_idle(kind));
+            kinds.extend((has_any && is_idle && coming(Farm) < FARMS_AT_ONCE).then_some(Farm));
+        }
+        kinds
+    }
+
+    /// Every mine gets what it likes best, and what others like only while nobody makes that.
+    pub(super) fn share_food(&self, s: &Scene, commands: &mut Vec<Command>) {
+        let c = s.census;
+        let Some(partition) = s.v.reader().partition(c.base) else { return };
+        let settings: &Settings = &partition.settings;
+        let mut set = |good, building, share| {
+            let now = settings.distribution(good).map(|d| d.get(building));
+            if data::building(s.v.people(), building).is_some() && now.is_some_and(|now| now != share) {
+                commands.push(Command::SetShare { at: c.center, good, building, share });
+            }
+        };
+        if !has_favourites(s) {
+            return;
+        }
+        let best = |mine| foods(s, mine).first().copied();
+        let is_made = |food: Good| {
+            let last = chain(food).last().copied().unwrap_or(Fisher);
+            c.offered(food) > 0 || c.of(last).any(|b| s.v.reader().why_idle(b.id).is_none())
+        };
+        for food in [Good::Bread, Good::Meat, Good::Fish] {
+            let has_fan = MINES.iter().any(|&mine| c.finished[mine] > 0 && best(mine) == Some(food));
+            for mine in MINES {
+                let share = match best(mine) {
+                    Some(favourite) if favourite == food => USUAL,
+                    Some(favourite) if is_made(favourite) && has_fan => 0,
+                    Some(_) if has_fan => MUCH,
+                    _ => USUAL,
+                };
+                set(food, mine, share);
+            }
+        }
+        for (kind, share) in CORN {
+            set(Good::Crop, kind, share);
+        }
+        if is_hungry(s) {
+            let is_new = |b: &&&Building| matches!(b.kind, PigFarm | Slaughterhouse) && b.priority == Priority::Low;
+            let new = c.buildings.iter().filter(is_new);
+            commands.extend(new.map(|b| Command::SetPriority { building: b.id, priority: Priority::High }));
+        }
+    }
+}

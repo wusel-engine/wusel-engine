@@ -107,9 +107,9 @@ impl Character {
             order.insert(small, entry);
         }
         if self.has(Habit::EarlyArmy) {
-            // in the original without fisher and mines, for there is more iron at the beginning
+            // in the original without mines, for there is more iron at the beginning
             const AFTER: usize = 5;
-            for (kind, to) in [Fisher, CoalMine, IronMine, IronMelt, Weaponsmith, Barrack].into_iter().zip(AFTER..) {
+            for (kind, to) in [CoalMine, IronMine, IronMelt, Weaponsmith, Barrack].into_iter().zip(AFTER..) {
                 if let Some(i) = order.iter().position(|o| o.0 == kind) {
                     let entry = order.remove(i);
                     order.insert(to, entry);
@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn habits_change_the_order() {
         let at = |c: &Character, kind| c.build_order(People::Roman).iter().position(|o| o.0 == kind).unwrap();
-        assert_eq!([CoalMine, IronMelt, Weaponsmith, Barrack].map(|kind| at(&HOTHEAD, kind)), [6, 8, 9, 10]);
+        assert_eq!([CoalMine, IronMelt, Weaponsmith, Barrack].map(|kind| at(&HOTHEAD, kind)), [5, 7, 8, 9]);
         assert!(at(&LEGION, GoldMine) + 8 < at(&STANDARD, GoldMine));
         assert!(at(&LEGION, GoldMine) < at(&LEGION, GoldMelt));
     }

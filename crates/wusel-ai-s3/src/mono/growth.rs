@@ -122,6 +122,11 @@ impl Growth {
         !waits && self.is_ready() && is_seen && self.busy(kind) < IDLE
     }
 
+    /// They were at work nearly all the time.
+    pub(super) fn is_busy(&self, kind: BuildingKind) -> bool {
+        self.is_ready() && self.busy(kind) >= BUSY
+    }
+
     /// Somebody has waited for it, and there is nearly none.
     pub(super) fn is_short(&self, s: &Scene, good: Good) -> bool {
         let consumers = self.parts.iter().flat_map(|part| part.waited.keys()).filter(|k| k.1 == good);

@@ -33,6 +33,8 @@ const SAME: i32 = 8;
 const FIRE: i64 = 50;
 /// With an enemy tower so close a garrison is full, and stays so up to the second distance.
 const FRONT: (i32, i32) = (45, 55);
+/// With fewer on foot outside of the towers those are not filled where no enemy is close.
+const FEW_SOLDIERS: usize = 10;
 /// How often a tower is told the same.
 const AGAIN: u32 = 10_000;
 /// A soldier so close is at the place already.
@@ -71,10 +73,12 @@ impl Mind {
         ratio * self.level().caution / 100
     }
 
-    /// Soldiers go into the towers.
+    /// Soldiers go into the towers. Those far from any enemy need no more than one while there are
+    /// few soldiers, or nobody could go into the next tower. In the original they are always full.
     pub(super) fn staff(&mut self, f: &Field, free: &mut Vec<&Movable>, commands: &mut Vec<Command>) {
         let (r, now) = (f.s.v.reader(), f.s.v.now());
-        let saves = self.has(Habit::FrontGarrison);
+        let has_few = free.iter().filter(|m| is_infantry(m)).count() < FEW_SOLDIERS;
+        let saves = self.has(Habit::FrontGarrison) || self.needs_soldiers;
         self.strikes.small.retain(|id, _| f.towers.iter().any(|b| b.id == *id));
         for b in &f.towers {
             let count = |class| {
@@ -85,14 +89,17 @@ impl Mind {
             let (wanted, places) = (infantry + bowmen, places + more);
             let told = self.strikes.small.get(&b.id).copied();
             let reach = if told.is_none() { FRONT.1 } else { FRONT.0 };
-            if saves && !f.forts.iter().any(|fort| fort.b.pos.distance(b.pos) <= reach) {
+            let is_near = |p: Pos| p.distance(b.pos) <= reach;
+            let is_front = f.forts.iter().any(|fort| is_near(fort.b.pos))
+                || f.groups.iter().any(|g| g.is_armed() && is_near(g.center));
+            if saves && !is_front {
                 if wanted > 1 && b.is_occupied() && told.is_none_or(|at| now >= at + AGAIN) {
                     commands.push(Command::EmptyTower { building: b.id });
                     self.strikes.small.insert(b.id, now);
                 } else if told.is_none() {
                     self.strikes.small.insert(b.id, now);
                 }
-            } else {
+            } else if is_front || !has_few {
                 self.strikes.small.remove(&b.id);
                 if wanted < places {
                     commands.push(Command::FillTower { building: b.id });

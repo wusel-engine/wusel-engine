@@ -15,7 +15,7 @@
 //! |---|---|
 //! | [`Mind`] | `AiPlayer` |
 //! | [`characters`] | `ai.json`, `AiCharacter`, `EarlyArmyTrait` |
-//! | [`economy`], [`growth`], [`expand`] | `AiPlayer`, `AiPlayer.Smiths`, `AiPlayer.Growth`, `MapSurvey` |
+//! | [`economy`], [`food`], [`growth`], [`expand`] | `AiPlayer`, `AiPlayer.Smiths`, `AiPlayer.Growth`, `MapSurvey` |
 //! | [`field`], [`strikes`] | `AiPlayer.Military`, `AiPlayer.Allies` |
 //! | [`campaign`] | `AiPlayer.Campaign`, `AiPlayer.Superiority`, `PincerTrait`, `WavesTrait` |
 //! | [`tactics`], [`magic`] | `AiPlayer.Tactics`, `AiPlayer.Magic`, `SummonerTrait` |
@@ -30,6 +30,9 @@
 //! | Numbers | prices, times, soldiers and spells are those of the match, whatever they are |
 //! | Where buildings stand | as in [`crate::jsettlers::sites`], for the rules are the same ones |
 //! | Big temple | after the first small one, which our rules make more of |
+//! | Food | farms as soon as there are mines, and every mine gets the food its miners like best |
+//! | Building material | whoever makes it comes before the list as soon as there is too little |
+//! | Garrisons | towers far from any enemy are full only while there are soldiers to spare |
 //! | Tools, bricklayers | ordered and limited as in [`crate::jsettlers::shortage`] |
 //! | Decisions | in several ticks, so that none takes long |
 //! | Pioneers | a few, while there are no soldiers for another tower |
@@ -43,6 +46,7 @@ pub mod characters;
 pub mod economy;
 pub mod expand;
 pub mod field;
+pub mod food;
 pub mod formation;
 pub mod growth;
 pub mod guard;
@@ -250,8 +254,10 @@ pub struct Mind {
     growth: Growth,
     wishes: VecDeque<BuildingKind>,
     explorers: Explorers,
-    /// Nobody could go into another tower.
-    needs_pioneers: bool,
+    /// Nobody could go into another tower, or it could not be paid.
+    needs_soldiers: bool,
+    /// Pioneers take land until then.
+    pioneers_until: u32,
     /// When each fisher had a fish the last time.
     catches: BTreeMap<BuildingId, u32>,
     post: Post,
@@ -295,7 +301,8 @@ impl Mind {
             growth: Growth::default(),
             wishes: VecDeque::new(),
             explorers: Explorers::default(),
-            needs_pioneers: false,
+            needs_soldiers: false,
+            pioneers_until: 0,
             catches: BTreeMap::new(),
             post: Post::default(),
             strikes: Strikes::default(),
