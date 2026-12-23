@@ -26,96 +26,116 @@ def common():
 
 # ---- IV, Romans ------------------------------------------------------------------------------------------------------
 
+def tousled(cap, amount=1.6, i0=0):
+    """Bumps for a body of earth."""
+    s = rnd.random() * 99
+    return lambda w, i: amount * noise.noise((math.cos(w) * 2.2 + s, math.sin(w) * 2.2, i * .7)) * (i >= i0)
+
+
+def turf(earth, cap, size, tints, thick=2.2, bare=.3, skip=None):
+    """Earth with sods on it: large and small ones, some missing."""
+    s = rnd.random() * 99
+    lathe(earth, [(q - .6, z) for q, z in cap], 48, tousled(cap, 1.2), vary=0, tint=(.8, .74, .66))
+    gone = lambda w, z: noise.noise((math.cos(math.radians(w)) * 1.7 + s, math.sin(math.radians(w)) * 1.7, z * .09)) > bare or bool(skip and skip(w, z))
+    clods(earth, cap, size, thick, tints, gone, .6, 1.02)
+
+
 def roman4(frame):
-    """A stone house with a roof of coloured boards as the smelters have it; in its corner the clamp: a double row of
-    standing logs held by an iron band, sods above, a stone ring for the smoke."""
-    material("stone", [(52, 46, 40), (118, 108, 92), (194, 184, 162)], (.3, .3, .3), 8, (.3, .7), 1.0)
-    material("beam", [(74, 36, 4), (156, 88, 14), (216, 140, 36)], (.7, .7, .06), 6, (.3, .7), .6)
-    material("board", [(84, 48, 10), (190, 130, 32), (250, 204, 92)], (.9, .9, .05), 6, (.3, .68), .7)
-    material("bark", [(60, 18, 8), (146, 58, 28), (212, 118, 66)], (.7, .7, .07), 7, (.3, .7), 1.0)
+    """A stone house with a roof of coloured boards as the smelters have it, a chimney; in its corner the clamp: logs on
+    end held by an iron band, sods above, a stone ring for the smoke. A red tiled lean-to covers the logs."""
+    material("stone", [(46, 42, 38), (116, 108, 94), (196, 188, 168)], (.26, .26, .26), 7, (.28, .72), 1.0)
+    material("beam", [(70, 32, 4), (146, 80, 12), (206, 128, 30)], (.7, .7, .06), 5, (.3, .7), .5)
+    material("board", [(90, 50, 8), (196, 134, 30), (250, 204, 88)], (.9, .9, .05), 5, (.3, .68), .6)
+    material("bark", [(60, 18, 8), (146, 58, 28), (212, 118, 66)], (.7, .7, .07), 6, (.3, .7), 1.0)
     material("cut", [(150, 100, 52), (240, 206, 140)], (.6, .6, .6), 4, (.3, .7), .3)
-    material("earth", [(26, 16, 8), (86, 58, 28), (158, 118, 62)], (.4, .4, .4), 8, (.3, .7), 1.2)
-    material("slab", [(110, 94, 56), (180, 162, 112), (226, 210, 164)], (.4, .4, .4), 8, (.3, .7), .7)
+    material("earth", [(30, 20, 8), (98, 68, 30), (170, 128, 62)], (.3, .3, .3), 7, (.28, .72), 1.0)
+    material("slab", [(110, 94, 56), (180, 162, 112), (226, 210, 164)], (.4, .4, .4), 7, (.3, .7), .7)
+    material("tile", [(96, 14, 2), (190, 44, 14), (244, 104, 56)], (.3, .3, .3), 5, (.3, .7), .5)
     warm = [(1, 1, 1), (1.14, 1.02, .88), (.8, .8, .86), (.92, .98, .9), (1.15, 1.12, 1.05)]
-    gold = [(1, .92, .62), (1.05, .76, .32), (.95, .97, 1.1), (.48, .2, .12), (.58, .27, .16), (1.1, .85, .4), (.8, .56, .3)]
-    W, D, H, R = 54, 62, 42, 28
+    gold = [(.86, .84, .62), (.92, .72, .34), (.72, .7, .62), (.4, .17, .1), (.5, .24, .13), (1.0, .88, .5), (.34, .14, .09), (.6, .5, .36), (.98, .94, .72)]
+    W, D, H, R = 54, 62, 44, 28
     top = 14 if frame else H
-    door = lambda q, z: 21 < q < 39 and z < 30
+    door = lambda q, z: 20 < q < 40 and z < 31
     core("dark", 2.5, 2.5, W - 2.5, D - 2.5, 0, top - 1)
     for a, b, s in (((0, D), (0, 0), None), ((0, 0), (W, 0), door), ((W, 0), (W, D), None), ((W, D), (0, D), None)):
-        ashlar("stone", a, b, 0, top, 6, 11, 4, s, warm)
+        ashlar("stone", a, b, 0, top, 7.4, 13, 4, s, warm)
     B = lambda a, b, q=2.4: beam("beam", a, b, q)
     for x, y in ((0, 0), (W, 0), (0, D), (W, D)):
-        B((x, y, 0), (x, y, H + 1), 3)
+        B((x, y, 0), (x, y, H + 1), 3.2)
     for x in (0, W):
         B((x, -5, H), (x, D + 5, H), 2.6)
     for y in (0, D):
-        B((-3, y - 1, H), (W + 3, y - 1, H), 2.4)
-    for x in (21, 39):
-        B((x, -2, 0), (x, -2, 31), 2.2)
-    B((18, -2, 31), (42, -2, 31), 2.4)
+        B((-3, y - 1, H), (W + 3, y - 1, H), 2.6)
+    for x in (20, 40):
+        B((x, -2, 0), (x, -2, 31), 2.3)
+    B((16, -2, 32), (44, -2, 32), 2.6)
     over = 7
     k = R / (W / 2)
     peak = H + R + 3
     for y in (-over, D + over, *((D * .33, D * .66) if frame else ())):
         for s in (-1, 1):
-            B((W / 2 + s * (W / 2 + over), y, H + 3 - over * k), (W / 2, y, peak), 2.2)
-    B((W / 2, -over - 3, peak + 1), (W / 2, D + over + 3, peak + 1), 2.6)
+            B((W / 2 + s * (W / 2 + over), y, H + 3 - over * k), (W / 2, y, peak), 2.4)
+    B((W / 2, -over - 3, peak + 1), (W / 2, D + over + 3, peak + 1), 2.8)
     for y in (0, D):
         B((W / 2, y - 1, H), (W / 2, y - 1, peak - 2), 2)
     if not frame:
         gx = lambda z: (peak - 3 - z) / k
         for y, m in ((0, 1), (D, -1)):
-            for i in range(5):
-                z0, z1 = H + 1 + i * (R - 4) / 5, H + 1 + (i + 1) * (R - 4) / 5
-                ashlar("stone", (W / 2 - m * gx(z0), y), (W / 2 + m * gx(z0), y), z0, z1, 6, 10, 3, tints=warm)
+            for i in range(4):
+                z0, z1 = H + 1 + i * (R - 4) / 4, H + 1 + (i + 1) * (R - 4) / 4
+                ashlar("stone", (W / 2 - m * gx(z0), y), (W / 2 + m * gx(z0), y), z0, z1, 7, 11, 3, tints=warm)
         for s in (-1, 1):
             a = V((W / 2, -over + 1, peak))
             down = V((s * (W / 2 + over + 2), 0, -(R + (over + 2) * k)))
-            planks("board", a, (0, D + 2 * over - 2, 0), down, 9, 1.6, gold, .8, 1.6, 1, vary=.2, warp=1.2)
+            planks("board", a, (0, D + 2 * over - 2, 0), down, 10, 1.6, gold, .9, 2.4, 1, vary=.3, warp=1.8)
             for y in (D * .30, D * .72):
-                B(a + V((s, y + over - 1, 1)), a + down + V((0, y + over - 1, 1)), 1.8)
-            B(a + down * .97 + V((0, -2, 1)), a + down * .97 + V((0, D + 2 * over, 1)), 2)
-        planks("board", (23, -1.5, 1), (0, 0, 28), (14, 0, 0), 4, 1.2, [(.5, .26, .13), (.62, .34, .17)], .5, .2)
-        # a small roof over the logs
-        for x in (W + 2, W + 22):
-            B((x, 8, 0), (x, 8, 30 if x < W + 9 else 22), 1.9)
-        planks("board", (W, 4, 33), (24, 0, -11), (0, 46, 0), 8, 1.4, gold, .8, 1.5, 1, warp=1)
-        B((W + 22, 3, 22), (W + 22, 52, 22), 1.8)
-    logs("bark", "cut", (W + 4, 10, 0), (0, 34, 0), (1, 0, 0), UP, 3 if frame else 2, 2 if frame else 4, 4)
-    with at(-36, 36):
-        drum("stone", 37, 36, 0, 6, 6, 9, 5, tints=warm, round_=True)
+                B(a + V((s, y + over - 1, 1)), a + down + V((0, y + over - 1, 1)), 1.9)
+            B(a + down * .97 + V((0, -2, 1)), a + down * .97 + V((0, D + 2 * over, 1)), 2.2)
+        planks("board", (28, -.6, 1), (0, 0, 29), (10, 0, 0), 3, 1.2, [(.5, .26, .13), (.62, .34, .17)], .5, .2)
+        with at(W / 2 + 2, D * .62):          # chimney
+            drum("stone", 7.4, 6.6, peak - 8, peak + 14, 5.4, 8, 3, tints=[(.85, .92, 1.0), (1, 1.04, 1.08), (.7, .76, .84)])
+            tube("stone", [polar(w * 20, 6.8, peak + 14) for w in range(19)], 1.8, 7, wobble=.05, tint=(.9, .95, 1))
+            lathe("dark", [(5, peak + 13), (.1, peak + 13)], 12, vary=0)
+        # lean-to of red tiles over the logs
+        for y in (6, 48):
+            B((W + 24, y, 0), (W + 24, y, 20), 2.2)
+        B((W + 24, 2, 21), (W + 24, 52, 21), 2)
+        tiles("tile", (W, 1, 35), (0, 52, 0), (29, 0, -15), 8, 5, 1.6, [(1, 1, 1), (1.1, .9, .85), (.72, .62, .55), (.9, 1, .8)], askew=1, lift=1.4)
+    logs("bark", "cut", (W + 4, 7, 0), (0, 38, 0), (1, 0, 0), UP, 3 if frame else 2, 2 if frame else 4, 4.2)
+    with at(-29, 27, scale=.88):
+        drum("stone", 37, 36, 0, 7, 7, 10, 6, tints=warm, round_=True)
         if frame:
-            split_logs("bark", "cut", 30, 33, 29, 0, 26, 3.6, skip=lambda w: 60 < w < 190 or 225 < w < 262)
+            split_logs("bark", "cut", 28, 33, 29, 0, 26, 3.8, skip=lambda w: 60 < w < 190 or 225 < w < 262)
             for w in (30, 120, 210, 300):
                 B(polar(w, 30), polar(w, 3, 52), 2)
         else:
             hole = lambda w: 224 < w < 262
             lathe("dark", [(31, 0), (27, 26), (24, 32)], 24, vary=0)
-            reds = [(1, 1, 1), (1.15, .95, .85), (.7, .62, .62), (.9, .8, .7)]
-            split_logs("bark", "cut", 30, 34, 30, 0, 25, 4, reds, hole)
-            split_logs("bark", "cut", 26, 28, 25, 20, 37, 3.6, reds, turn=5)
-            cap = [(27, 33), (27, 38), (24.5, 44), (20.5, 49), (15.5, 53), (8, 56.5)]
-            lathe("earth", [(q - 1.5, z) for q, z in cap], 40, vary=0, tint=(.35, .35, .3))
-            clods("earth", cap, 5.6, 2.2, [(1, 1, 1), (.75, .7, .65), (1.15, 1.05, .9), (.7, .95, .4), (.62, .9, .36)])
-            tube("iron", [polar(w * 9, 34.6, 15) for w in range(41)], 1.7, 6, wobble=.02)
+            reds = [(1, 1, 1), (1.2, .95, .85), (.62, .54, .54), (.9, .78, .68), (1.3, 1.05, .85)]
+            split_logs("bark", "cut", 26, 34, 30.5, 0, 27, 4.4, reds, hole)
+            cap = [(32, 25), (32.5, 30), (29.5, 36.5), (27, 42), (20.5, 48.5), (14, 52), (8, 55.5)]
+            turf("earth", cap, 6.6, [(1, 1, 1), (.75, .66, .6), (1.2, 1.05, .8), (.72, .95, .36), (.6, .9, .32), (.95, .78, .55), (1.3, 1.1, .7)], 3, .22)
+            tube("iron", [polar(w * 9, 35, 16) for w in range(41)], 1.9, 6, wobble=.02)
             for w in range(0, 360, 20):
-                rock("iron", polar(w, 36.2, 15), (1, 1, 1), 1, 0)
-            drum("stone", 8.5, 7.5, 55, 64, 4.5, 6, 3, tints=warm, round_=True)
+                rock("iron", polar(w, 36.8, 16), (1.1, 1.1, 1.1), 1, 0)
+            for w in (190, 215, 268, 292):    # poles that hold the earth
+                tube("bark", [polar(w + (i - 3) * r(-1, 1), q + 2.6, z) for i, (q, z) in enumerate([(36, 18)] + cap[1:6])], 1.9, 7, "cut", .2, tint=(1.1, 1, .8))
+            drum("stone", 8.5, 7.5, 54, 64, 5, 7, 3, tints=warm, round_=True)
             lathe("dark", [(6, 60), (.1, 60)], 12, vary=0)
             heap("ember", 0, 0, 4, 1, 1.5, 12, 60)
-            for w in range(0, 360, 36):
-                grass("grass", *polar(w + 8, 34).xy, 6, 4)
             o = polar(243)
-            mouth(o * 35.5, o.xy, 17, 21, "stone", "dark", "ember", 9, 5, 5, warm)
+            mouth(o * 36, o.xy, 19, 23, "stone", "dark", "ember", 9, 6, 6, warm)
+            for w in range(0, 360, 30):
+                grass("grass", *polar(w + 8, 38).xy, 7, 5)
     if not frame:
-        heap("coal", -20, -15, 14, 9, 2.8, 100)
-        with at(-3, -13):
+        logs("bark", "cut", (47, -9, 0), (24, 0, 0), (0, -1, 0), UP, 3, 2, 4, [(1.1, 1, .95), (.85, .8, .8)])
+        heap("coal", -14, -19, 15, 11, 3.2, 95)
+        with at(6, -17):
             basket("board", "beam", 0, 0, 6.5, 9)
             heap("coal", 0, 0, 4.5, 3, 2.2, 22, 8)
-    for x, y in ((8, -18), (18, -10), (30, -20), (18, -28), (42, -13), (34, -8), (52, -20)):
-        rock("slab", (x, y, .3), (r(4.5, 6.5), r(3.5, 5), 1.3), .7, .35, ((r(.6, 1), r(-.6, .6), 0), (0, 1, 0), UP), vary=.3)
-    for x, y in ((W + 2, -3), (4, -5), (-70, 18), (-62, 4), (-74, 44), (W + 24, 4)):
+    for x, y in ((20, -16), (30, -10), (30, -24), (39, -15), (18, -27), (40, -31), (50, -38)):
+        rock("slab", (x, y, .3), (r(5, 7), r(4, 5.5), 1.3), .7, .35, ((r(.6, 1), r(-.6, .6), 0), (0, 1, 0), UP), vary=.3)
+    for x, y in ((W + 2, -3), (4, -5), (W + 28, 4), (W + 20, -2)):
         grass("grass", x, y, 9, 10)
 
 
@@ -140,77 +160,88 @@ def tier(mat, x0, y0, x1, y1, z0, z1, lean, high, long, tints, deep=7, bevel=1.2
 
 def mayan4(frame):
     """A stepped block of cut stones with stairs and a painted frieze; on it the clamp of standing logs under clods, a
-    stone ring for the smoke. Behind it a hut under shaggy straw."""
-    material("stone", [(50, 40, 28), (156, 136, 104), (236, 220, 186)], (.4, .4, .4), 8, (.3, .7), 1.1)
+    stone ring for the smoke. Behind it a stone house with a paved roof, logs under a roof of boards."""
+    material("stone", [(56, 44, 12), (166, 146, 78), (244, 230, 164)], (.4, .4, .4), 8, (.3, .7), 1.1)
+    material("slab", [(130, 56, 6), (228, 134, 34), (255, 196, 96)], (.3, .3, .3), 7, (.28, .7), .8)
+    material("violet", [(40, 14, 110), (92, 44, 190)], (.4, .4, .4), 4)
     material("wood", [(38, 10, 6), (104, 36, 18), (170, 84, 48)], (.7, .7, .07), 6, (.3, .7), .9)
-    material("straw", [(150, 108, 2), (246, 200, 16), (255, 246, 110)], (.4, .4, .12), 3, (.2, .6), 0, crevice=.45)
+    material("straw", [(150, 88, 2), (248, 190, 22), (255, 240, 120)], (.4, .4, .12), 3, (.2, .6), 0, crevice=.45)
     material("paint", [(140, 16, 10), (214, 40, 20)], (.4, .4, .4), 4)
     material("jade", [(10, 84, 50), (40, 160, 90)], (.4, .4, .4), 4)
     material("rust", [(90, 30, 4), (170, 74, 14), (226, 124, 40)], (.4, .4, .4), 6)
     material("earth", [(24, 18, 14), (82, 64, 46), (160, 132, 98)], (.4, .4, .4), 8, (.3, .7), 1.2)
     material("clay", [(110, 44, 12), (190, 92, 34), (236, 150, 78)], (.3, .3, .3), 5, (.3, .7), .4)
-    tan = [(1, 1, 1), (1.1, 1.02, .86), (.8, .78, .78), (.95, .95, .85), (1.14, 1.1, 1.04), (.9, .8, .68)]
-    ys = [(1, 1, 1), (1.05, .95, .7), (.72, .62, .35), (.95, .85, .5), (1.12, 1.08, 1)]
-    with at(8, 8):
-        W, D, H, R = 52, 56, 40, 42
-        tier("stone", -5, -5, W + 5, D + 5, 0, 5, 0, 5, 10, tan, 6, .9)
+    tan = [(1, 1, 1), (1.1, 1.05, .9), (.78, .78, .8), (.95, .98, .9), (1.14, 1.12, 1.1), (.9, .85, 1.0)]
+    with at(6, 4):
+        W, D, H = 50, 56, 50
+        tier("stone", -5, -5, W + 5, D + 5, 0, 5, 0, 5, 11, tan, 6, .9)
+        gate = lambda m, z: 14 < m < 34 and z < 30
         if not frame:
-            core("dark", 3, 3, W - 3, D - 3, 4, H)
-        n = 10
-        for i in range(n):
-            q = i / n
-            for a, b, gap in (((0, D), (0, 0), False), ((0, 0), (W, 0), True), ((W, 0), (W, D), False), ((W, D), (0, D), False)):
-                if gap and .35 < q < .75 or frame and i % 3:
-                    continue
-                x, y = a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q
-                tube("wood", ((x, y, 4), (x + r(-.6, .6), y + r(-.6, .6), H + 2)), 3.4 if i == 0 else 2.7, 8, "clay", .15, vary=.35)
-        for z in (18, H - 5):
-            for a, b in (((0, D), (0, 0)), ((W, 0), (W, D)), ((W, D), (0, D))) + ((((0, 0), (W, 0)),) if z > 20 else ()):
-                o = V((b[1] - a[1], a[0] - b[0], 0)).normalized()
-                tube("wood", (V((*a, z)) + o * 3, V((*b, z)) + o * 3), 1.5, 7, "clay")
-        top, low, over, e = H + R, H - 5, 8, 8
-        eaves = [(-over, -over), (W + over, -over), (W + over, D + over), (-over, D + over)]
-        ridge = [V((W / 2, D / 2 - e, top)), V((W / 2, D / 2 + e, top))]
-        ends = (ridge[0], ridge[0], ridge[1], ridge[1])
-        tube("wood", (ridge[0] - V((0, 8, -3)), ridge[1] + V((0, 8, 3))), 2.8, 8, "clay")
-        if frame:
-            for (x, y), p in zip(eaves, ends):
-                tube("wood", ((x, y, low), p), 2.4, 8, "clay")
-            for t in (.35, .7):
-                c = [V((x, y, low)).lerp(p, t) for (x, y), p in zip(eaves, ends)]
-                for a, b in zip(c, c[1:] + c[:1]):
-                    tube("wood", (a, b), 1.7, 8, "clay")
-        for a, b, c, d in ((eaves[3], eaves[0], ridge[1], ridge[0]), (eaves[0], eaves[1], ridge[0], ridge[0]), (eaves[1], eaves[2], ridge[0], ridge[1]), (eaves[2], eaves[3], ridge[1], ridge[1])):
-            a, b = V((*a, low)), V((*b, low))
-            fall = (a + b) / 2 - (c + d) / 2
-            nn = (b - a).cross(fall).normalized()
-            nn = nn if nn.z > 0 else -nn
-
-            def place(s, t, a=a, b=b, c=c, d=d, nn=nn, fall=fall):
-                p, q = c.lerp(d, s), a.lerp(b, s)
-                return p.lerp(q, t) + nn * 2 * math.sin(math.pi * t), (q - p).normalized().lerp(fall.normalized(), .4).normalized(), nn
-            length = lambda t, a=a, b=b, c=c, d=d: (d - c).length + ((b - a).length - (d - c).length) * t
+            core("dark", 4, 4, W - 4, D - 4, 4, H)
+        for n, (a, b) in enumerate(around(0, 0, W, D)):
+            ashlar("stone", a, b, 5, 17 if frame else H - 15, 6.4, 12, 4, gate if n == 1 else None, tan, bevel=1.1)
+            for x, y in (a,):                 # stout corner stones
+                for i in range(2 if frame else 5):
+                    box("stone", (x - 3, y - 3, 5 + i * 6.4), (6, 0, 0), (0, 6, 0), (0, 0, 6), 1.2, .5, tint=rnd.choice(tan))
             if frame:
-                straw("straw", lambda s, t: place(s, .74 + .26 * t), lambda t: length(.74 + .26 * t), 4, 12, 1.1, .6, ys, 1.6, .25)
-            else:
-                piece("straw", [a, b, d, c] if (d - c).length > .1 else [a, b, c], [(0, 1, 2, 3) if (d - c).length > .1 else (0, 1, 2)], tint=(.6, .5, .3))
-                straw("straw", place, length, 14, 13, 1.1, .8, ys, 2.4, .28)
-        if not frame:
-            for (x, y), p in zip(eaves, ends):  # straw over the hips
-                q = V((x, y, low))
-                for _ in range(150):
-                    t = r(0, .97)
-                    o = V((x - W / 2, y - D / 2, 60)).normalized()
-                    blade("straw", p.lerp(q, t) + o * 2, ((q - p).normalized() + V((r(-.3, .3), r(-.3, .3), 0))) * 12, 1.3, o, .6, tint=rnd.choice(ys), vary=.3)
-            for _ in range(160):              # the ridge, tousled
-                p = ridge[0].lerp(ridge[1], r(-.3, 1.3)) + UP * r(0, 2)
-                blade("straw", p, V((r(-1, 1) * 10, r(-.4, .4) * 8, r(-5, 5))), 1.3, UP, .5, tint=rnd.choice(ys), vary=.3)
-            for y in (D / 2 - 9, D / 2 + 9):
-                for q, m in ((0, "paint"), (2.6, "jade"), (5.2, "paint")):
-                    bent(m, (W / 2 - 5, y + q, top - 1), (W / 2, y + q, top + 7), (W / 2 + 5, y + q, top - 1), 1.5)
-            planks("wood", (20, -1.5, 5), (0, 0, 29), (18, 0, 0), 5, 1.2, [(.8, .8, .8), (1.1, 1, 1)], .5, .2)
-            for x in (18.5, 39.5):
-                tube("wood", ((x, -2.6, 4), (x, -2.6, 35)), 2.2, 8, "clay")
+                u, v = V((*a, 0)), V((*b, 0))
+                tube("wood", (u + UP * 4, u + UP * (H + 2)), 2.6, 8, "clay")
+                for z in (H - 10, H):
+                    tube("wood", (u + UP * z, v + UP * z), 2, 8, "clay")
+                continue
+            u, v = V((*a, 0)), V((*b, 0))
+            d = (v - u).normalized()
+            o = V((d.y, -d.x, 0))
+            beam("stone", u + UP * (H - 14.6) + o * 1.5, v + UP * (H - 14.6) + o * 1.5, 2.6, 1.3, tint=(1.1, 1.06, 1))
+            box("rust", u + UP * (H - 13) - o * 2, o * 3, UP * 12, v - u, .3, .1, vary=0)
+            n_ = 7
+            for i in range(n_):               # the frieze
+                p = u.lerp(v, (i + .5) / n_) + o * 1.2 + UP * (H - 12.6)
+                q = (v - u).length / n_ / 2
+                for m, k in (("violet", 1), ("straw", .72), ("jade", .42)):
+                    e = o * (1.4 - k)
+                    piece(m, [p + e - d * q * k * .98, p + e + d * q * k * .98, p + e + UP * 7.4 * k], [(0, 1, 2)], vary=.1)
+                piece("paint", [p - d * q + UP * 7.4, p + UP * 7.4, p - d * q + UP * 1], [(0, 1, 2)], vary=.1)
+                piece("paint", [p + d * q + UP * 7.4, p + UP * 7.4, p + d * q + UP * 1], [(0, 1, 2)], vary=.1)
+            # roof of paving stones, cut off at the top
+            out, tip, rise = 4, 14, 27
+            low, high = u + (o - d) * out + UP * (H - 1), u + (d - o) * tip + UP * (H + rise)
+            low2, high2 = v + (o + d) * out + UP * (H - 1), v - (d + o) * tip + UP * (H + rise)
+            piece("dark", [low, low2, high2, high], [(0, 1, 2, 3)], vary=0)
+            rows = 5
+            for k in range(rows):
+                t0, t1 = k / rows, min(1, (k + 1.25) / rows)
+                m = max(2, round((low.lerp(high, t0) - low2.lerp(high2, t0)).length / 10.5))
+                for i in range(-1, m + 1):
+                    s0, s1 = max(0, (i + .5 * (k % 2)) / m), min(1, (i + 1 + .5 * (k % 2)) / m)
+                    if s1 - s0 < .2 / m:
+                        continue
+                    e = low.lerp(high, t0).lerp(low2.lerp(high2, t0), s0 + .02 / m), low.lerp(high, t0).lerp(low2.lerp(high2, t0), s1 - .04 / m)
+                    w = low.lerp(high, t1).lerp(low2.lerp(high2, t1), (s0 + s1) / 2) - (e[0] + e[1]) / 2
+                    up = d.cross(w).normalized()
+                    up = up if up.z > 0 else -up
+                    tint = rnd.choice([(1, 1, 1), (1.12, 1.1, 1), (.78, .7, .62), (1, .82, .66), (.9, 1, 1.1), (1.05, .6, .42) if k == rows - 1 else (.95, .9, .8)])
+                    box("slab", e[0] + up * (2.6 + r(0, .6)), e[1] - e[0], up * 1.8, w - up * 2.4, .6, .5, tint=tint, vary=.25)
+            for i in range(6):                # stones over the edge between two slopes
+                p, q = low.lerp(high, i / 6), low.lerp(high, (i + 1.12) / 6)
+                box("slab", p + UP * 2.6 - (d + o) * 1.9, (d + o) * 3.8, UP * 2.6 - (o - d) * 1.4, q - p, .8, .4, tint=rnd.choice([(1.1, 1.05, .9), (.85, .75, .65), (1.05, .62, .45)]), vary=.25)
+            for i in range(4):                # stones round the hole
+                p = high.lerp(high2, (i + .5) / 4)
+                box("stone", p - d * (high2 - high).length / 8 + d * .3 - o * 3.4 - UP * 3, o * 6.4, UP * (8 + r(-.6, .6)), d * ((high2 - high).length / 4 - .6), 1.4, .5, tint=rnd.choice(tan))
+        if frame:
+            for i in range(3):
+                tube("wood", ((13 + i * 12, 0, H + 2), (13 + i * 12, D, H + 2)), 2, 8, "clay")
+        else:
+            poly("dark", [(12, 12, H + 27), (W - 12, 12, H + 27), (W - 12, D - 12, H + 27), (12, D - 12, H + 27)])
+            poly("dark", [(14, .6, 5), (34, .6, 5), (34, .6, 30), (14, .6, 30)])
+            planks("wood", (15, -.6, 5), (0, 0, 24), (12, 0, 0), 3, 1.2, [(.8, .8, .8), (1.1, 1, 1)], .5, .2)
+            box("stone", (10, -2.6, 29), (0, 4, 0), (0, 0, 4.4), (28, 0, 0), 1, .4, tint=tan[4])
+            # boards over the logs
+            for y in (8, 46):
+                tube("wood", ((W + 26, y, 0), (W + 26, y, 20)), 2, 8, "clay")
+            planks("wood", (W + 1, 2, 33), (29, 0, -14), (0, 50, 0), 9, 1.5, [(1, 1, 1), (.75, .7, .7), (1.3, 1.1, 1)], .8, 2, warp=1.2)
+            straw("straw", slope((W + 1, 0, 34.6), (0, 54, 0), (30, 0, -14.5)), 54, 6, 12, 1.5, .6, [(1, 1, 1), (.8, .72, .6), (1.1, 1.05, .9), (.6, .5, .4)], 1.4, .16)
+            logs("wood", "clay", (W + 7, 6, 0), (0, 38, 0), (1, 0, 0), UP, 2, 3, 4, [(1.4, 1.2, 1), (1, 1, 1)])
     # the stepped block
     with at(-38, 26):
         S, Z = 37, 20
@@ -226,7 +257,7 @@ def mayan4(frame):
                             continue
                         box("rust", (-S - .2 + 1, y - 3.4, 6.4), (-1.1, 0, 0), (0, 6.8, 0), (0, 0, 7.4), .5, .2)
                         box("stone", (-S - .6 + .6, y - 1.9, 7.8), (-1.2, 0, 0), (0, 3.8, 0), (0, 0, 4.4), .5, .2, tint=(1.1, 1.05, .95))
-                        box("jade" if i % 2 else "paint", (-S - 1.4, y - .8, 9), (-.8, 0, 0), (0, 1.6, 0), (0, 0, 2), .2, .1)
+                        box(("jade", "paint", "violet")[i % 3], (-S - 1.4, y - .8, 9), (-.8, 0, 0), (0, 1.6, 0), (0, 0, 2), .2, .1)
                     box("stone", (-S - 2, -S - 2, Z), (10, 0, 0), (0, 10, 0), (0, 0, 7), 1.6, .5, tint=tan[4])
             for i in range(4):                # stairs
                 box("stone", (-S - 14 + i * 4, -9, 0), (4.6, 0, 0), (0, 18, 0), (0, 0, 5 + i * 5), 1, .4, tint=(1.2, 1.02, .62))
@@ -240,8 +271,7 @@ def mayan4(frame):
             lathe("dark", [(23, b), (20, b + 20)], 24, vary=0)
             split_logs("wood", "clay", 28, 27, 24, b, b + 19, 3.6, [(1.3, 1.15, 1), (1, 1, 1), (.75, .65, .65), (1.6, 1.3, 1)], lambda w: 230 < w < 256)
             cap = [(24.5, b + 16), (24.5, b + 21), (22.5, b + 27), (18.5, b + 32.5), (13.5, b + 36.5), (7.5, b + 39)]
-            lathe("earth", [(q - 1.5, z) for q, z in cap], 40, vary=0, tint=(.35, .35, .3))
-            clods("earth", cap, 5.4, 2.2, [(1, 1, 1), (.75, .72, .7), (1.2, 1.1, .95), (1.05, .8, .6)])
+            turf("earth", cap, 6.6, [(1, 1, 1), (.75, .72, .7), (1.25, 1.1, .9), (1.1, .8, .55), (.8, .95, .5)], 2.4)
             pts = [polar(w * 7.5, 26.4, b + 17) for w in range(49)]
             tube("straw", pts, 1.8, 7, wobble=.02, tint=(.8, .75, .6))
             drum("stone", 8.5, 9.5, b + 37, b + 45, 4, 6, 3, tints=tan)
@@ -255,8 +285,7 @@ def mayan4(frame):
             with at(x, y):
                 lathe("clay", [(q * .5, 0), (q * .95, q * .5), (q, q * .9), (q * .75, q * 1.35), (q * .85, q * 1.5), (q * .6, q * 1.45), (.1, q * 1.2)], 18)
                 heap("coal", 0, 0, q * .55, 2, 2, 14, q * 1.3)
-        logs("wood", "clay", (44, -14, 0), (0, 14, 0), (1, 0, 0), UP, 3, 2, 3.8, [(1.4, 1.2, 1), (1, 1, 1)])
-    for x, y in ((72, -4), (-84, 20), (-78, -10), (-82, 62), (30, -12), (68, 2), (-22, -22), (-46, -22)):
+    for x, y in ((64, -6), (-84, 20), (-78, -10), (-82, 62), (30, -10), (86, 6), (-22, -22), (-46, -22)):
         grass("grass", x, y, 10, 10)
 
 
@@ -265,16 +294,16 @@ def mayan4(frame):
 def trojan4(frame):
     """A whitewashed house with blue-grey corner stones under a roof of brushwood, vines on it; the clamp stands in a
     ring of blue stones on cobbles, bundles of twigs over the earth."""
-    material("plaster", [(120, 112, 116), (206, 200, 200), (252, 248, 240)], (.16, .16, .16), 8, (.25, .6), .7)
+    material("plaster", [(130, 122, 126), (222, 216, 214), (255, 252, 246)], (.14, .14, .14), 8, (.22, .55), .6)
     material("blue", [(46, 50, 72), (116, 122, 154), (196, 202, 224)], (.35, .35, .35), 8, (.3, .7), 1.0)
     material("rose", [(66, 48, 40), (150, 118, 98), (214, 184, 160)], (.35, .35, .35), 8, (.3, .7), 1.0)
     material("wood", [(48, 24, 8), (118, 68, 24), (180, 120, 56)], (.7, .7, .07), 6, (.3, .7), .9)
     material("twig", [(34, 16, 4), (108, 64, 20), (206, 154, 70)], (.4, .4, .12), 3, (.25, .7), 0, crevice=1.2)
     material("cut", [(150, 100, 52), (236, 196, 130)], (.6, .6, .6), 4, (.3, .7), .3)
     material("earth", [(24, 16, 10), (76, 54, 34), (140, 108, 70)], (.4, .4, .4), 8, (.3, .7), 1.2)
-    material("tile", [(110, 26, 8), (196, 66, 24), (240, 124, 64)], (.35, .35, .35), 6, (.3, .7), .6)
+    material("tile", [(74, 22, 8), (168, 62, 26), (228, 132, 78)], (.35, .35, .35), 6, (.3, .7), .8)
     material("leaf", [(40, 66, 8), (110, 140, 24), (200, 206, 70)], (.3, .3, .3), 2, (.3, .7), 0, crevice=.7)
-    W, D, H, R = 54, 66, 42, 30
+    W, D, H, R = 54, 66, 52, 26
     B = lambda a, b, q=2.0: tube("wood", (a, b), q, 8, "cut", .12)
     top = 20 if frame else H
     walls = (((0, D), (0, 0)), ((0, 0), (W, 0)), ((W, 0), (W, D)), ((W, D), (0, D)))
@@ -286,6 +315,14 @@ def trojan4(frame):
         else:
             poly("plaster", [a, b, b + UP * H, a + UP * H])
         fieldstones("rose", a.xy, b.xy, 0, 7, 7, 4)
+        if not frame:                         # the plaster has come off in places
+            d = (b - a).normalized()
+            o = V((d.y, -d.x, 0))
+            for q, z, k in ((.16, 12, 9), (.9, 13, 10), (.55, 10, 6), (.86, 38, 7), (.2, 41, 6)):
+                for _ in range(int(k * 1.6)):
+                    m, h = r(-1, 1) * k * 1.3, r(-1, 1) * k * .8
+                    if (m / k / 1.3) ** 2 + (h / k / .8) ** 2 < 1:
+                        rock(rnd.choice(("rose", "rose", "blue")), a.lerp(b, q) + d * m + UP * max(3, z + h) + o * r(-.4, .3), (r(2, 3.2), 1.4, r(1.6, 2.4)), .8, .3, (d, o, UP), vary=.35)
         o = V((b.y - a.y, a.x - b.x, 0)).normalized()
         for z in range(0, int(top), 7):          # corner pillar
             box("blue", a - V((4.5, 4.5, -z)) + V((r(-.6, .6), r(-.6, .6), 0)), (9, 0, 0), (0, 9, 0), (0, 0, 6.6), 1.2, .5, tint=rnd.choice(blues))
@@ -304,39 +341,56 @@ def trojan4(frame):
         for y in (0, D):
             poly("plaster", [(0, y, H), (W, y, H), (W / 2, y, peak - 2)])
         B((W / 2, -2, H), (W / 2, -2, peak - 3), 2)
-        browns = [(1, 1, 1), (1.15, 1.05, .8), (.62, .55, .5), (.8, .7, .5), (1.2, 1.15, .95)]
         for s in (-1, 1):
             a = V((W / 2, -over, peak + 1))
             down = V((s * (W / 2 + over + 3), 0, -(R + (over + 3) * k)))
             along = V((0, D + 2 * over, 0))
-            poly("twig", [a, a + along, a + along + down, a + down], tint=(.3, .25, .2))
-            straw("twig", slope(a, along, down), along.length, 12, 13, 1.1, .7, browns, 2.4, .2)
-            for t in (.3, .72):
-                tube("wood", (a + down * t + V((s * 1.5, 0, 2)), a + down * t + along + V((s * 1.5, 0, 2))), 1.3, 7, "cut", .2)
-        for i in range(9):
-            y = -over + 4 + i * (D + 2 * over - 8) / 8
-            for s in (-1, 1):
-                tube("wood", ((W / 2 - s * 4, y, peak + 6), (W / 2 + s * 8, y + r(-1, 1), peak - 6)), 1.3, 6, "cut", .2)
-        # door with an arch of blue stones on the right wall
-        mouth((30, -.5, 0), (0, -1), 17, 29, "blue", "dark", None, 11, 5, 6, blues)
-        planks("wood", (23, -1.3, 1), (0, 0, 22), (14, 0, 0), 4, 1, [(.9, .9, .9), (1.1, 1, 1)], .5, .2)
-        vine = []
+            poly("dark", [a, a + along, a + along + down, a + down])
+            tiles("tile", a, along, down, 11, 7, 1.6, [(1, 1, 1), (1.1, 1.02, .9), (.56, .5, .5), (.8, .62, .55), (1.2, 1.3, 1.2), (.7, .9, .6), (.42, .42, .46), (1.1, .8, .7)], curve=1.4, sag=1.6, askew=2.4, lift=1.6)
+            f = down.normalized()             # a rim of blue stones round the slope
+            nn = along.cross(down).normalized()
+            nn = nn if nn.z > 0 else -nn
+            for y, e in ((0, 1), (along.length, -1)):
+                for i in range(9):
+                    t = (i + .5) / 9
+                    q, h = r(1.8, 2.8), down.length / 9
+                    box("blue", a + V((0, y + e * 1.2 - q, 0)) + down * (i / 9) + nn * (1.4 - 6.4 * t * (1 - t) + r(0, .6)), (0, 2 * q, 0), f * (h - r(.3, 1.2)), nn * 2, .7, .5, tint=rnd.choice(blues), vary=.35)
+            for i in range(14):
+                y = (i + .5) / 14
+                box("blue", a + along * (i / 14) + down * .955 + nn * (1.6 + r(0, .6)), along / 14 - V((0, r(.3, 1), 0)), f * r(3.4, 4.6), nn * 2, .7, .5, tint=rnd.choice(blues), vary=.35)
+        n = 13
+        for i in range(n):                    # ridge
+            y = -over - 1 + i * (D + 2 * over + 2) / n
+            rock("blue", (W / 2, y + 3, peak + 2.4), (3, 3.6, 2.4), .8, .25, tint=rnd.choice(blues), vary=.3)
+        with at(W / 2 + 4, D * .72):
+            drum("blue", 7.6, 8.4, peak - 8, peak + 9, 5.6, 8, 4, tints=blues)
+            lathe("dark", [(6, peak + 7), (.1, peak + 7)], 12, vary=0)
+        # door with an arch of blue stones and a window to the left
+        mouth((-.5, 22, 0), (-1, 0), 18, 30, "blue", "dark", None, 11, 5, 6, blues)
+        planks("wood", (-1.2, 15, 1), (0, 0, 23), (0, 14, 0), 4, 1, [(.9, .9, .9), (1.2, 1.1, 1)], .5, .2)
+        poly("dark", [(-.4, 42, 16), (-.4, 52, 16), (-.4, 52, 29), (-.4, 42, 29)])
+        for a, b in (((-1, 41, 15), (-1, 53, 15)), ((-1, 41, 30), (-1, 53, 30)), ((-1, 41.5, 15), (-1, 41.5, 30)), ((-1, 52.5, 15), (-1, 52.5, 30)), ((-1, 47, 15), (-1, 47, 30))):
+            beam("wood", a, b, 1.2)
+        for a, b in (((0, 0), (0, D)), ((0, 0), (W, 0))):
+            u, v = V((*a, H - 3)), V((*b, H - 3))
+            beam("blue", u, v, 2, 1.6, tint=(1.05, 1, 1))
+        vine = [(-2 - r(0, 2.5), 62 + r(-9, 5) * (1.1 - q), H * q * 1.05) for q in (r(0, 1) for _ in range(110))]
         for i in range(120):
-            q, z = r(0, 1), r(0, 1)
-            vine.append((W - 1 - 9 * z * r(-.5, 1.4), -4 - r(0, 1.5), H * z * 1.15))
-        for i in range(70):
-            z = r(-.05, 1)
-            vine.append((W / 2 + (W / 2 + over) * (1 - z) + 1, -over + r(-1, 9), H - over * k + (R + over * k) * z + 4))
-        leaves("leaf", vine, 3.6, [(1, 1, 1), (.6, .8, .5), (1.25, 1.1, .8), (1.3, .7, .4)])
+            t = r(0, .75)
+            q = V((W / 2, D + over - 3, peak + 4)).lerp(V((-over, D + over - 3, H - over * k + 3)), 1 - t)
+            vine.append(q + V((0, -abs(r(-1, 1)) * 17 * (1 - t), r(0, 1.5))))
+        leaves("leaf", vine, 3.8, [(1, 1, 1), (.6, .8, .5), (1.25, 1.1, .8), (1.1, .9, .4)])
+        for p in rnd.sample(vine, 26):
+            leaves("tile", [V(p) + V((-1.6, -1, 1))] * 3, 2.4, [(1.2, .5, .6), (1.1, .9, .9)])
     # cobbles
     for i in range(110):
-        p = V((r(-62, 30), r(-34, 2), 0))
-        if (p.x + 16) ** 2 / 50 ** 2 + (p.y + 12) ** 2 / 24 ** 2 > r(.7, 1) or (p.x ** 2 + (p.y + 16) ** 2 < 150):
+        p = V((r(-52, 8), r(-60, 40), 0))
+        if (p.x + 18) ** 2 / 26 ** 2 + (p.y + 10) ** 2 / 46 ** 2 > r(.7, 1) or p.x > -4 and p.y > -6 or (p.x + 26) ** 2 + (p.y + 4) ** 2 < 130:
             continue
         rock("blue" if i % 3 else "rose", (p.x, p.y, .2), (r(3, 4.6), r(2.6, 4), 1.4), .75, .3, (polar(r(0, 90)), polar(r(90, 180)), UP), tint=(.8, .8, .78), vary=.3)
     # the clamp lies: logs in layers under earth and brushwood, held by a wall of blue stones at its end
-    with at(-36, 2):
-        q0, L, rise = 25, 58, 1.28
+    with at(-6, -33, turn=-90):
+        q0, L, rise = 25, 58, 1.16
         browns = [(1, 1, 1), (1.15, 1.05, .8), (.62, .55, .5), (.8, .7, .5), (1.2, 1.15, .95)]
         arch = lambda w, q=q0: V((-q * math.cos(math.radians(w)), 0, q * rise * math.sin(math.radians(w)) + 4))
         fieldstones("blue", (-q0 - 2, L), (-q0 - 2, 0), 0, 8, 7, 6, tints=blues)
@@ -386,118 +440,159 @@ def trojan4(frame):
                 tube("wood", (arch(90 - s * 34, q0 + 4) + V((0, 1, 0)), arch(90 - s * 34, q0 + 4) + V((0, L - 1, 0))), 1.4, 7, "cut", .2)
             for y in (L * .3, L * .72):
                 with at(0, y, arch(90).z - 1):
-                    drum("plaster", 7.6, 7, 0, 8, 8, 7, 4, tints=[(.8, .78, .76), (.66, .64, .64), (.9, .88, .85)])
-                    lathe("dark", [(5.4, 5.6), (.1, 5.6)], 12, vary=0)
-                    heap("ember", 0, 0, 3.6, 1, 1.4, 12, 5.2)
+                    drum("blue", 6.6, 6, 0, 7, 7, 6, 3.6, tints=blues, round_=True)
+                    lathe("dark", [(4.6, 5), (.1, 5)], 12, vary=0)
+                    heap("ember", 0, 0, 2.6, .8, 1.2, 9, 4.6)
     if not frame:
-        heap("coal", 0, -16, 12, 9, 2.8, 95)
-        with at(17, -17):
+        heap("coal", -26, -4, 13, 10, 3, 90)
+        with at(-15, 8):
             lathe("tile", [(3, 0), (6, 4), (7, 8), (5, 12), (5.6, 13.5), (4, 13), (.1, 11)], 18)
             heap("coal", 0, 0, 3.6, 2, 1.9, 12, 12)
-        logs("wood", "cut", (W + 10, 0, 0), (0, 36, 0), (1, 0, 0), UP, 3, 3, 3.9, [(1.1, 1.05, 1), (.85, .85, .85)])
-        leaves("leaf", [(-36 + r(-29, -18), 2 + r(38, 60), r(2, 26)) for _ in range(90)], 3.6, [(1, 1, 1), (.6, .8, .5), (1.25, 1.1, .8), (1.3, .7, .4)])
-    for x, y in ((W + 4, -8), (-68, 20), (-66, 0), (-68, 50), (W + 34, 4), (16, -6)):
+        logs("wood", "cut", (-16, 48, 0), (0, 24, 0), (1, 0, 0), UP, 2, 2, 3.9, [(1.1, 1.05, 1), (.85, .85, .85)])
+        leaves("leaf", [(r(38, 58), -33 - r(16, 28), r(2, 24)) for _ in range(80)], 3.6, [(1, 1, 1), (.6, .8, .5), (1.25, 1.1, .8)])
+    for x, y in ((W + 6, -4), (-20, 60), (-36, -50), (-6, -62), (W + 10, -50), (-24, 34), (30, -62)):
         grass("grass", x, y, 9, 10)
 
 
 # ---- III, Egyptians --------------------------------------------------------------------------------------------------
 
+def around(a, b, c, d):
+    """The four sides of a rectangle, outside on the right."""
+    return ((a, d), (a, b)), ((a, b), (c, b)), ((c, b), (c, d)), ((c, d), (a, d))
+
+
 def egypt3(frame):
-    """A tall round kiln of sandstone that narrows upwards, black with soot around its mouth; at it a low house with a
-    golden rim, leaning door stones and logs under a mat of reeds."""
-    material("sand", [(150, 78, 8), (226, 140, 32), (255, 196, 84)], (.22, .22, .22), 6, (.22, .72), .6)
-    material("mud", [(96, 76, 50), (164, 138, 104), (214, 192, 156)], (.4, .4, .4), 8, (.3, .7), 1.0)
-    material("wood", [(56, 18, 4), (132, 54, 14), (196, 100, 34)], (.7, .7, .07), 5, (.3, .7), .8)
-    material("orange", [(140, 72, 6), (232, 146, 22), (255, 200, 70)], (.6, .6, .07), 5, (.3, .7), .5)
-    material("reed", [(150, 110, 4), (236, 196, 16), (255, 242, 96)], (.6, .6, .07), 3, (.25, .7), .2)
-    material("red", [(170, 10, 4), (226, 30, 12)], (.4, .4, .4), 3)
-    material("yellow", [(220, 160, 0), (255, 224, 30)], (.4, .4, .4), 3)
-    st = [(1, 1, 1), (1.05, .98, .85), (.9, .85, .78), (1.06, 1.04, 1), (.95, .86, .7)]
-    W, D, H = 40, 44, 32
-    lean = 5
-    ring4 = lambda a, b, c, d: (((a, d), (a, b)), ((a, b), (c, b)), ((c, b), (c, d)), ((c, d), (a, d)))
-    for a, b in ring4(-5, -5, W + 5, D + 5):
-        ashlar("mud", a, b, 0, 3, 3, 11, 8, tints=st, bevel=.8)
-    full = 12 if frame else H
-    if not frame:
-        q = lean + 1
-        piece("dark", [(1, 1, 0), (W - 1, 1, 0), (W - 1, D - 1, 0), (1, D - 1, 0), (q, q, H - 2), (W - q, q, H - 2), (W - q, D - q, H - 2), (q, D - q, H - 2)],
-              [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7)], vary=0)
-    door = lambda m, z: 12 < m < 28 and z < 23
-    for n, (a, b) in enumerate(ring4(0, 0, W, D)):
-        for i in range(round(full / 5)):
-            q = lean * i / (H / 5)
+    """A golden house that narrows upwards, its gate between leaning posts to the left; at its right a tall round kiln
+    with projecting beams and a dome black with soot, embers in its mouth."""
+    material("sand", [(168, 84, 4), (230, 138, 22), (255, 190, 70)], (.2, .2, .2), 6, (.2, .75), .5, crevice=.8)
+    material("mud", [(110, 72, 30), (170, 122, 66), (216, 172, 112)], (.4, .4, .4), 8, (.3, .7), .8)
+    material("pale", [(150, 124, 92), (206, 180, 144), (244, 224, 192)], (.4, .4, .4), 5, (.3, .7), .4)
+    material("wood", [(66, 22, 4), (146, 60, 14), (214, 112, 34)], (.7, .7, .07), 5, (.3, .7), .7)
+    material("orange", [(170, 86, 4), (244, 150, 16), (255, 206, 72)], (.6, .6, .07), 5, (.3, .7), .4)
+    material("clay", [(128, 62, 4), (208, 122, 20), (250, 184, 74)], (.35, .35, .35), 8, (.3, .72), .9)
+    material("red", [(180, 14, 2), (236, 40, 10)], (.4, .4, .4), 3)
+    material("yellow", [(230, 160, 0), (255, 226, 40)], (.4, .4, .4), 3)
+    st = [(1, 1, 1), (1.03, .98, .9), (.92, .87, .8), (1.05, 1.03, 1), (.96, .88, .76)]
+    W, D, H = 50, 50, 45
+    lean = 8
+
+    def wall(corners, z0, z1, back, skip=None, long=12):
+        rows = round((z1 - z0) / 5.6)
+        h = (z1 - z0) / rows
+        for n, (a, b) in enumerate(corners):
             u, v = V((*a, 0)), V((*b, 0))
             d = (v - u).normalized()
             o = V((d.y, -d.x, 0))
-            ashlar("sand", (u + d * q - o * q).xy, (v - d * q - o * q).xy, 3 + i * 5, 3 + i * 5 + 5, 5, 10, 4, (lambda m, z, i=i: door(m + i, i * 5 + 5)) if n == 1 else None, st, gap=.3, bevel=.6, out=.6, vary=.14)
-    H += 3
+            for i in range(rows):
+                q = back * i / rows
+                z = z0 + i * h
+                ashlar("sand", (u + d * q - o * q).xy, (v - d * q - o * q).xy, z, z + h, h, long, 4, (lambda m, _, q=q, z=z: skip(m + q, z + h / 2)) if skip and n == 0 else None, st, gap=.25, bevel=.9, out=.5, vary=.12)
+    for a, b in around(-6, -6, W + 6, D + 6):
+        ashlar("mud", a, b, 0, 2.6, 2.6, 13, 9, tints=st, bevel=.8)
+    gate = lambda m, z: 14 < m < 35 and z < 28
+    if not frame:
+        q = lean + 1
+        piece("dark", [(9, 1, 0), (W - 1, 1, 0), (W - 1, D - 1, 0), (9, D - 1, 0), (q + 2, q, H - 2), (W - q, q, H - 2), (W - q, D - q, H - 2), (q + 2, D - q, H - 2)],
+              [(0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7), (4, 5, 6, 7)], vary=0)
+    wall(around(0, 0, W, D), 2.6, 14 if frame else H, lean * (.3 if frame else 1), gate)
     if frame:
         for x, y in ((3, 3), (W - 3, 3), (3, D - 3), (W - 3, D - 3)):
-            tube("orange", ((x, y, 0), (x + (W / 2 - x) * .15, y + (D / 2 - y) * .15, H + 2)), 2, 8, "reed")
-        for a, b in ring4(5, 5, W - 5, D - 5):
-            tube("orange", ((*a, H), (*b, H)), 1.8, 8, "reed")
+            tube("orange", ((x, y, 0), (x + (W / 2 - x) * .25, y + (D / 2 - y) * .25, H + 6)), 2, 8, "pale")
+        for z, q in ((H - 8, 7), (H + 4, 8)):
+            for a, b in around(q, q, W - q, D - q):
+                tube("orange", ((*a, z), (*b, z)), 1.8, 8, "pale")
         for i in range(3):
-            tube("wood", ((10 + i * 10, 2, H + 2), (10 + i * 10, D - 2, H + 2)), 1.8, 8, "reed")
+            tube("wood", ((13 + i * 10, 5, H + 5), (13 + i * 10, D - 5, H + 5)), 1.8, 8, "pale")
     else:
-        x0, x1, y1 = lean - 2, W - lean + 2, D - lean + 2
-        for a, b in ring4(x0, x0, x1, y1):    # golden rim with knobs
+        q = lean - 2
+        for a, b in around(q, q, W - q, D - q):
             u, v = V((*a, 0)), V((*b, 0))
-            o = V(((v - u).y, -(v - u).x, 0)).normalized()
-            beam("orange", u + UP * (H + 1.5), v + UP * (H + 1.5), 2.6, 2.2)
-            n = 7
+            d = (v - u).normalized()
+            o = V((d.y, -d.x, 0))
+            beam("pale", u + UP * (H + .6), v + UP * (H + .6), 1.6, 1.1)
+            beam("orange", u + UP * (H + 3.4), v + UP * (H + 3.4), 1.4, 1.7)
+            beam("pale", u + UP * (H + 5.9), v + UP * (H + 5.9), 1.7, .9)
+            n = 9
             for i in range(n):
+                box("red" if i % 2 else "yellow", u.lerp(v, i / n) + o * .6 + UP * (H + 7), o * .9, UP * 2.6, d * (v - u).length / n, .3, .1, vary=.1)
+            beam("orange", u + UP * (H + 9), v + UP * (H + 9), 1.6, 2)
+            n = 8
+            for i in range(n):               # merlons
                 p = u.lerp(v, (i + .5) / n)
-                box("red" if i % 2 else "yellow", p + o * 1.2 + UP * (H - 3) - (v - u).normalized() * 2, o * 1.4, UP * 2.2, (v - u).normalized() * 4, .4, .2, vary=.1)
-            box("yellow", u - V((3.2, 3.2, -H + .5)), (6.4, 0, 0), (0, 6.4, 0), (0, 0, 7), 1.4, .3, tint=(1, .84, .6))
-        for i in range(8):
-            x = x0 + 4.5 + i * (x1 - x0 - 9) / 7
-            tube("wood", ((x, x0 + 2, H + .4), (x, y1 - 2, H + .4)), 2, 8, "reed", vary=.35)
+                box("orange", p - d * 1.5 - o * 1.6 + UP * (H + 10), o * 3.2, UP * 2.8, d * 3, .7, .3, vary=.2)
+            for i in range(4):
+                p = u.lerp(v, (i + .5) / 4)
+                tube("wood", (p - o * 3 + UP * (H - 3), p + o * 4 + UP * (H - 3)), 1.3, 7, "orange")
+        poly("clay", [(q, q, H + 6), (W - q, q, H + 6), (W - q, D - q, H + 6), (q, D - q, H + 6)], tint=(.8, .74, .66))
+        for i in range(7):                    # lattice of the roof
+            t = (i + .5) / 7
+            tube("orange", ((q + (W - 2 * q) * t, q + 1, H + 7.6), (q + (W - 2 * q) * t, D - q - 1, H + 7.6)), 1.2, 7, tint=(1, .72, .6))
+            tube("orange", ((q + 1, q + (D - 2 * q) * t, H + 8.4), (W - q - 1, q + (D - 2 * q) * t, H + 8.4)), 1.2, 7, tint=(1, .78, .62))
+        # leaning posts and niches in the wall to the right
+        up = lambda m, z, out=0: V((m, lean * (z - 2.6) / (H - 2.6) - out, z))
+        for m in (10, 24, 38):
+            t = (m - W / 2) * .12
+            a, b = up(m, 2.6), up(m - t, H - 3)
+            box("orange", a - V((2, 2.6, 0)), (4, 0, 0), (0, 4, 0), b - a, .8, .3)
+            box("pale", up(m - t, H - 5, 3.6) - V((3, 0, 0)), (6, 0, 0), (0, 5, 0), (0, 0, 2.4), .5, .2)
+        for m in (17, 31):
+            t = (m - W / 2) * .06
+            box("dark", up(m - t - 2.4, 21, .4), (4.8, 0, 0), (0, 1.6, 0), up(m, 31) - up(m, 21), .2, .1, vary=0)
+            box("pale", up(m - t - 3.6, 18.6, 1.8), (7.2, 0, 0), (0, 3, 0), (0, 0, 2), .4, .2)
+            box("orange", up(m - t - 3.6, 31, 1.8), (7.2, 0, 0), (0, 3, 0), (0, 0, 2.4), .4, .2)
+        # the gate
+        poly("mud", [(-9, 13, 2.8), (9, 13, 2.8), (9, 34, 2.8), (-9, 34, 2.8)], tint=(.8, .75, .7))
+        for y in (12, 32.5):
+            box("orange", (-11, y, 2), (3.6, 0, 0), (0, 3.6, 0), (14, 0, 28), .8, .3)
+        box("orange", (.5, 9, 28.5), (4.5, 0, 0), (0, 0, 4), (0, 30, 0), .8, .3)
         for i in range(4):
-            tube("orange", ((W - 6, 9 + i * 9, H - 7), (W + 4, 9 + i * 9, H - 7)), 1.4, 7, "reed")
-        poly("dark", [(12, .8, 3), (28, .8, 3), (26, 4, 25), (14, 4, 25)])
-        for x, s in ((9, 1), (28, -1)):
-            box("orange", (x, -7, 3), (3.4, 0, 0), (0, 3.4, 0), (s * 1.6, 9, 24), .7, .3)
-        box("orange", (8, -.5, 26), (0, 4, 0), (0, 0, 3.6), (24, 0, 0), .8, .3)
-        # reeds over the logs
-        for y in (3, D - 6):
-            tube("wood", ((W + 21, y, 0), (W + 21, y, 19)), 1.8, 8, "reed")
-        for i in range(17):
-            y = i * (D - 2) / 16
-            tube("reed", ((W - 4, y, 30 + r(-.5, .5)), (W + 25 + r(-2, 2), y + r(-3, 3), 18 + r(-.5, .5))), 1.3, 6, vary=.3)
-        logs("wood", "reed", (W + 6, 1, 0), (0, D - 8, 0), (1, 0, 0), UP, 2, 3, 3.4, [(1, 1, 1), (1.3, 1.1, 1)])
+            box("wood", (1, 11 + i * 7, 32.4), (6, 0, 0), (0, 0, 2), (0, 3, 0), .4, .2)
     # the kiln
-    with at(-30, 26):
-        KH = 58
-        belly = lambda t: 1.6 * math.sin(math.pi * t)
-        hole = lambda w, z: z < 19 and 226 < w < 260
-        for p, o, d in ring(15, 32):
-            box("mud", p - d * 6.4 - o * 5, o * 7, UP * 4, d * 12.8, 1, .4, vary=.2)
-        r0, r1 = 28, 18.5
-        drum("sand", r0, r0 + (r1 - r0) * .25 if frame else r1, 3, 17 if frame else KH - 6, 5, 11, 4, hole, st, swell=belly, gap=.3, bevel=.6, vary=.14)
+    with at(W + 24, 1):
+        KH = 48
+        hole = lambda w, z: z < 18 and 214 < w < 236
+        for p, o, d in ring(14, 29):
+            box("mud", p - d * 6.4 - o * 5, o * 7, UP * 3, d * 12.8, 1, .4, vary=.2)
+        r0, r1 = 26, 19
+        drum("sand", r0, r0 + (r1 - r0) * .3 if frame else r1, 2.6, 16 if frame else KH, 5.6, 12, 4, hole, st, gap=.25, bevel=.9, vary=.12, swell=lambda t: 1.4 * math.sin(math.pi * t))
+        if not frame:                         # painted ring at the foot, as on the roofs
+            for i, (p, o, d) in enumerate(ring(34, 27.6, 3)):
+                if not 208 < math.degrees(math.atan2(o.y, o.x)) % 360 < 242:
+                    box("red" if i % 2 else "yellow", p - d * 2.4 - o * 2, o * 2.6, UP * 3, d * 4.8, .4, .1, vary=.1)
+        for p, o, d in ring(13, 25, 0, 6, 366):
+            if not 205 < math.degrees(math.atan2(o.y, o.x)) % 360 < 245:
+                box("orange", p + UP * 9 - d * 1.4, o * .1 + V((0, 0, 2.6)), d * 2.8, o * 9 - UP * 8, .6, .3, vary=.2)
         if frame:
             for w in range(0, 360, 60):
-                tube("orange", (polar(w, 26), polar(w, 14, KH)), 1.6, 8, "reed")
-            tube("orange", [polar(w * 30, 18.5, KH - 18) for w in range(13)], 1.4, 7)
+                tube("orange", (polar(w, 24), polar(w, 12, KH + 8)), 1.6, 8, "pale")
+            tube("orange", [polar(w * 30, 16.8, KH - 10) for w in range(13)], 1.4, 7)
         else:
-            lathe("dark", [(25, 0), (20, 26), (16.5, KH - 7), (13, KH - 1)], 24, vary=0)
-            tube("orange", [polar(w * 12, 20.4, KH - 16) for w in range(31)], 1.6, 7, wobble=.02)
-            for i, (p, o, d) in enumerate(ring(22, 19.8, KH - 13.8)):
-                box("red" if i % 2 else "yellow", p - d * 2.5 - o, o * 2.6, UP * 3.4, d * 5, .5, .2, vary=.1)
-            tube("orange", [polar(w * 12, 20, KH - 9) for w in range(31)], 1.6, 7, wobble=.02)
-            dim = [(.42, .36, .34), (.3, .27, .27), (.55, .46, .4)]
-            clods("sand", [(18.8, KH - 8), (18, KH - 4), (16, KH), (14, KH + 3)], 4.2, 1.8, dim, vary=.2)
-            drum("mud", 14, 13.5, KH + 1, KH + 6, 5, 7, 4, tints=[(.3, .28, .3), (.2, .19, .2), (.4, .37, .36)], round_=True)
-            lathe("dark", [(11.5, KH + 3.5), (.1, KH + 3.5)], 14, vary=0)
-            heap("ember", 0, 0, 8.5, 1.4, 1.8, 26, KH + 2.4)
-            for p, o, d in ring(12, 25, 31, 6, 366):
-                tube("orange", (p - o * 3, p + o * 5), 1.5, 7, "reed")
-            o = polar(243)
-            mouth(o * 28.6 + UP * 2, o.xy, 14, 18, "mud", "dark", "ember", 9, 4, 5, [(.75, .7, .66), (.5, .46, .44), (1, 1, 1)])
+            lathe("dark", [(24, 0), (17.5, KH)], 24, vary=0)
+            for p, o, d in ring(9, 20.6, KH - 5, 14, 374):
+                tube("wood", (p - o * 2, p + o * 4), 1.3, 7, "orange")
+            tube("orange", [polar(w * 9, 20.4, KH + 1) for w in range(41)], 1.8, 7, wobble=.02)
+            for i, (p, o, d) in enumerate(ring(26, 19.4, KH + 2.4)):
+                box("red" if i % 2 else "yellow", p - d * 2.2 - o, o * 2.2, UP * 3, d * 4.4, .4, .1, vary=.1)
+            tube("orange", [polar(w * 9, 18.8, KH + 6.4) for w in range(41)], 1.4, 7, wobble=.02)
+            lump = lambda w, i: .8 * noise.noise((math.cos(w) * 3, math.sin(w) * 3, i * .7)) * (i < 6)
+            cap = [(18, KH + 6), (18.2, KH + 9.5), (17.4, KH + 13), (15.6, KH + 16), (13, KH + 18.4), (10, KH + 20)]
+            black = [1, 1, .92, .74, .42, .2]
+            lathe("clay", cap, 48, lump, vary=0, shade=[max(.12, min(1, black[i] + .3 * noise.noise((math.cos(j * .131) * 3, math.sin(j * .131) * 3, i * .9)) * (0 < i))) for i in range(6) for j in range(48)])
+            drum("mud", 10.5, 9.5, KH + 18.5, KH + 23, 4.5, 6, 3, tints=[(.6, .55, .5), (.42, .38, .36), (.75, .7, .62)], round_=True)
+            lathe("dark", [(9.4, KH + 21), (.1, KH + 21)], 14, vary=0)
+            heap("ember", 0, 0, 5, .8, 1.5, 18, KH + 20.4)
+            o = polar(225)
+            mouth(o * 26.4 + UP * 1.5, o.xy, 14, 19, "sand", "dark", "ember", 9, 4.4, 5, [(.8, .7, .6), (.55, .48, .42), (.95, .9, .85)])
+            for s in (-1, 1):                 # draught holes
+                p = polar(225 + s * 40, 23, 24)
+                o = polar(225 + s * 40)
+                d = V((-o.y, o.x, 0))
+                box("dark", p - d * 1.8 + o * .4, o * 1.6, UP * 4.6, d * 3.6, .2, .1, vary=0)
     if not frame:
-        heap("coal", -9, -15, 10.5, 7, 2.2, 90)
-        basket("reed", "wood", 5, -14, 5, 7)
-        heap("coal", 5, -14, 3.4, 2, 1.8, 14, 6.5)
+        heap("coal", 27, -22, 10, 7, 2.2, 90)
+        basket("orange", "wood", 14, -16, 5, 7)
+        heap("coal", 14, -16, 3.4, 2, 1.8, 14, 6.5)
+        logs("wood", "orange", (-17, 38, 0), (0, 22, 0), (1, 0, 0), UP, 2, 2, 3.3, [(1, 1, 1), (1.3, 1.1, 1)])
 
 
 # ---- III, Asians -----------------------------------------------------------------------------------------------------
@@ -513,99 +608,161 @@ def swung(W, D, H, R, over, sag=5, up=7):
     return place, peak
 
 
-def shingles(mat, under, place, tints, columns, rows):
+def round_tiles(mat, under, place, tints, columns, rows):
+    """Bent tiles in columns that run down the slope."""
     for s in (-1, 1):
         for i in range(columns):
             for j in range(4):
                 q0, q1 = i / columns, (i + 1) / columns
-                a, b, c, d = (place(s, q, t, -.8) for q, t in ((q0, j / 4), (q1, j / 4), (q1, (j + 1) / 4), (q0, (j + 1) / 4)))
-                piece(under, [a, b, c, d], [(0, 1, 2, 3)], vary=0)
-        for row in range(rows):
-            for i in range(columns):
-                q0, q1 = (i + .10 + r(-.05, .05)) / columns, (i + .9 + r(-.05, .05)) / columns
-                t0, t1 = row / rows, (row + 1.25 + r(-.12, .12)) / rows
-                a, b, c = place(s, q0, t0), place(s, q1, t0), place(s, q0, min(t1, 1.05))
-                e, d = b - a, c - a
+                piece(under, [place(s, q, t, -.8) for q, t in ((q0, j / 4), (q1, j / 4), (q1, (j + 1) / 4), (q0, (j + 1) / 4))], [(0, 1, 2, 3)], vary=0)
+            for row in range(rows):
+                q, t = (i + .5) / columns, (row + .55) / rows
+                a = place(s, q, t)
+                e = place(s, (i + 1) / columns, t) - place(s, i / columns, t)
+                d = place(s, q, (row + 1) / rows) - place(s, q, row / rows)
                 n = e.cross(d).normalized()
                 n = n if n.z > 0 else -n
-                box(mat, a + n * r(.1, .6), e, n * 1.4, d + n * r(.5, 1.5), .4, .2, tint=rnd.choice(tints), vary=.25)
+                rock(mat, a + n * r(.2, .7), (e.length * .5, 2.0, d.length * .62), .78, .18, (e, n, d + n * 1.2), tint=rnd.choice(tints), vary=.22)
+
+
+def swung_roof(W, D, H, R, over, columns, rows, tints, sag=5, up=7, tile="tile"):
+    place, peak = swung(W, D, H, R, over, sag, up)
+    round_tiles(tile, "dark", place, tints, columns, rows)
+    for s in (-1, 1):
+        for q, m in ((-.015, -1), (1.015, 1)):    # boards along the gable, their tips rise
+            pts = [place(s, q, t / 8, .8) for t in range(9)]
+            pts.append(pts[-1] + V((s * 4, 0, 1.6)))
+            pts.append(pts[-1] + V((s * 2.4, 0, 3)))
+            tube("timber", pts, [1.9] * 9 + [1.8, 1.4], 8, wobble=.05)
+        tube("timber", [place(s, q / 10, 1.0, -1.4) for q in range(11)], 1.2, 7, wobble=.05)
+    pts = [place(0, q / 12, 0, 1.6) for q in range(13)]
+    pts = [pts[0] + V((0, -6, 7)), pts[0] + V((0, -3.4, 2.6))] + pts + [pts[-1] + V((0, 3.4, 2.6)), pts[-1] + V((0, 6, 7))]
+    tube("timber", pts, [1.5, 2] + [2.3] * 13 + [2, 1.5], 9, wobble=.04)
+    return peak
 
 
 def asian3(frame):
-    """A house of boards between blue posts under a swung roof of shingles with battens, as the woodworkers have it; before
-    it a kiln of pale clay on a stone foot with a tall chimney, the coal in bales of straw."""
-    material("board", [(130, 96, 70), (206, 166, 132), (244, 214, 184)], (.5, .5, .06), 6, (.3, .7), .7)
-    material("blue", [(16, 32, 80), (50, 84, 160), (120, 154, 222)], (.6, .6, .07), 5, (.3, .7), .6)
-    material("shingle", [(76, 40, 12), (170, 98, 32), (230, 158, 74)], (.7, .7, .07), 6, (.3, .7), .8)
-    material("batten", [(70, 14, 8), (134, 40, 24), (190, 76, 48)], (.7, .7, .07), 5, (.3, .7), .6)
-    material("stone", [(50, 50, 44), (124, 124, 112), (206, 206, 192)], (.35, .35, .35), 7, (.3, .7), 1.0)
-    material("clay", [(96, 58, 30), (178, 122, 74), (226, 176, 120)], (.25, .25, .25), 7, (.3, .7), .9)
+    """A timbered house with cream panels under a swung roof of mossy tiles, a lattice door to the left; before its gable a
+    kiln of plaster on a stone foot, its chimney with a small roof, and a red shed full of logs behind."""
+    material("timber", [(50, 22, 6), (116, 60, 22), (182, 110, 50)], (.7, .7, .07), 5, (.3, .7), .7)
+    material("tile", [(46, 54, 36), (128, 140, 98), (222, 230, 182)], (.5, .5, .3), 6, (.28, .72), .8)
+    material("cream", [(170, 146, 108), (226, 206, 166), (252, 240, 210)], (.3, .3, .3), 6, (.25, .65), .3)
+    material("lattice", [(110, 74, 10), (170, 122, 28), (214, 168, 60)], (.6, .6, .1), 4, (.3, .7), .4)
+    material("maroon", [(56, 10, 14), (126, 34, 36), (188, 74, 66)], (.7, .7, .07), 5, (.3, .7), .7)
+    material("stone", [(44, 46, 38), (116, 118, 100), (200, 202, 180)], (.35, .35, .35), 7, (.3, .7), 1.0)
+    material("plaster", [(96, 78, 52), (188, 164, 124), (240, 222, 184)], (.22, .22, .22), 9, (.3, .7), 1.1)
     material("straw", [(130, 96, 16), (222, 180, 62), (255, 232, 130)], (.6, .6, .07), 3, (.25, .7), .2)
     material("cut", [(150, 96, 48), (232, 184, 116)], (.6, .6, .6), 4, (.3, .7), .3)
-    W, D, H, R = 42, 48, 32, 24
-    P = lambda a, b, q=2.0: beam("blue", a, b, q)
-    corners = ((0, 0), (W, 0), (0, D), (W, D))
-    for x, y in (*corners, (0, D / 2), (W, D / 2), (12, -.5), (30, -.5)):
-        P((x, y, 0), (x, y, H + 1 if y != -.5 else 27), 2.7 if (x, y) in corners else 2)
-    P((9, -1, 27), (33, -1, 27), 2)
-    for a, b in (((0, 0), (W, 0)), ((W, 0), (W, D)), ((W, D), (0, D)), ((0, D), (0, 0))):
-        P((*a, H), (*b, H), 1.8)
-    tb = [(1, 1, 1), (1.05, 1, .95), (.8, .76, .74), (.92, .84, .78)]
-    if not frame:
-        core("dark", 1.5, 1.5, W - 1.5, D - 1.5, 0, H)
-        for a, b in (((0, 0), (0, D)), ((W, 0), (W, D)), ((0, D), (W, D)), ((0, 0), (12, 0)), ((30, 0), (W, 0))):
-            planks("board", (*a, 1), V((*b, 0)) - V((*a, 0)), (0, 0, H - 1), 5, 1.2, tb, .9, .2, warp=.7)
-        planks("batten", (14, .2, 1), (0, 0, 24), (14, 0, 0), 4, 1, [(.7, .7, .7), (.9, .9, .8)], .4, .2)
-        P((13, -.6, 13), (29, -.6, 13), .9)
-    over = 8
-    place, peak = swung(W, D, H, R, over)
-    if frame:
-        for q in (.06, .35, .65, .94):
+    moss = [(1, 1, 1), (1.2, 1.18, 1.14), (.7, .74, .72), (1.04, 1.1, .7), (.84, .95, .74), (.9, .94, 1), (.56, .6, .56)]
+    W, D, H, R = 42, 58, 42, 23
+    P = lambda a, b, q=2.0, m="timber": beam(m, a, b, q)
+
+    def timbered(W, D, H, posts_x, posts_y, panel, rails):
+        for x in posts_x:
+            for y in (0, D):
+                P((x, y, 0), (x, y, H + 1), 2.5 if x in (0, W) else 1.6)
+        for y in posts_y:
+            for x in (0, W):
+                P((x, y, 0), (x, y, H + 1), 1.6)
+        for a, b in around(0, 0, W, D):
+            for z in rails:
+                P((*a, z), (*b, z), 1.5)
+        if frame:
+            return
+        core("dark", 2, 2, W - 2, D - 2, 0, H)
+        for a, b in around(0, 0, W, D):
+            if panel == "cream":
+                poly(panel, [(*a, 10), (*b, 10), (*b, H), (*a, H)])
+                u, v = V((*a, 0)), V((*b, 0))
+                d = (v - u).normalized()
+                fieldstones("stone", a, b, 0, 10, 4, 2, tints=[(1.1, 1.1, 1.1), (.8, .8, .8), (1.4, 1.35, 1.3)])
+            else:
+                planks(panel, (*a, 0), (0, 0, H), V((*b, 0)) - V((*a, 0)), max(4, round((V(b) - V(a)).length / 3.6)), 1, [(1, 1, 1), (.75, .7, .7), (1.2, 1.1, 1)], .8, .2)
+    timbered(W, D, H, (0, 14, 28, W), (12, 19, 37, 46), "cream", (10, 27, H) if not frame else (H,))
+    if not frame:                             # lattice door to the left, lattice window in the gable
+        box("lattice", (-2.4, 20, 1), (2, 0, 0), (0, 16, 0), (0, 0, 28), .4, .2, vary=0)
+        for y in (20, 25.2, 30.4, 35.4):
+            box("lattice", (-3.4, y - .4, 1), (1.2, 0, 0), (0, 1.4, 0), (0, 0, 28), .3, .1, tint=(1.3, 1.25, 1.1), vary=0)
+        for z in (1, 8, 15, 22, 28):
+            box("lattice", (-3.4, 20, z), (1.2, 0, 0), (0, 0, 1.4), (0, 16, 0), .3, .1, tint=(1.3, 1.25, 1.1), vary=0)
+        for i in range(3):
+            box("timber", (-13 + i * 4, 17, i * 1.6), (3.8, 0, 0), (0, 0, 1.4), (0, 22, 0), .4, .3, tint=(1.3, 1.1, 1))
+        for y in (0, D):
+            poly("cream", [(0, y, H), (W, y, H), (W / 2, y, H + R)] if y == 0 else [(W, y, H), (0, y, H), (W / 2, y, H + R)])
+            P((W / 2, y, H), (W / 2, y, H + R), 1.5)
+            P((W * .24, y, H + 9), (W * .76, y, H + 9), 1.3)
+        swung_roof(W, D, H, R, 7, 13, 8, moss)
+    else:
+        place, peak = swung(W, D, H, R, 7)
+        for q in (.05, .35, .65, .95):
             for s in (-1, 1):
-                tube("shingle", [place(s, q, t / 6) for t in range(7)], 1.8, 8, "cut")
+                tube("timber", [place(s, q, t / 6) for t in range(7)], 1.8, 8, "cut")
         for s in (-1, 1):
             for t in (.5, .95):
-                tube("batten", [place(s, q / 8, t, 1) for q in range(9)], 1.4, 8, "cut")
-        tube("blue", [place(0, q / 10, 0, 3) for q in range(11)], 2.2, 8)
-    else:
-        shingles("shingle", "dark", place, [(1, 1, 1), (1.1, .95, .75), (.62, .58, .52), (.85, .7, .5), (.75, .74, .7)], 13, 8)
-        for s in (-1, 1):
-            for t in (.3, .55, .8):           # battens that stick out
-                tube("batten", [place(s, q / 10, t, 2.6) + V((0, (-6 if q == 0 else 6 if q == 10 else 0), 0)) for q in range(11)], 1.25, 7, "cut", .1, tint=(1, 1, 1) if t != .55 else (.6, .5, .6))
-            for q in (-.02, 1.02):            # boards along the gable
-                tube("shingle", [place(s, q, t / 8, .5) for t in range(9)], 1.7, 8, "cut", .05, tint=(1.25, .95, .6))
-        tube("shingle", [place(0, q / 12, 0, 1.2) + V((-1.6, 0, 0)) for q in range(13)], 2.2, 8, "cut", .05, tint=(1.25, .95, .6))
-        horn = lambda q: V((W / 2, -over - 5 + (D + 2 * over + 10) * q, peak + 3 + 13 * abs(2 * q - 1) ** 2.2))
-        tube("blue", [horn(q / 14) for q in range(15)], 2.4, 9, wobble=.03, tint=(1.15, 1.1, 1.05))
-        for y in (-.5, D + .5):
-            poly("dark", [(2, y + .3, H), (W - 2, y + .3, H), (W / 2, y + .3, peak - 3)])
-            planks("board", (5, y, H + 2), (W - 10, 0, 0), (0, 0, R * .4), 2, 1, tb, .6)
-            P((W / 2, y - .6, H), (W / 2, y - .6, peak), 1.6)
+                tube("timber", [place(s, q / 8, t, 1) for q in range(9)], 1.4, 8, "cut")
+        tube("timber", [place(0, q / 10, 0, 2) for q in range(11)], 2.2, 8)
+    # the shed for the logs
+    with at(W + 6, 8):
+        w, d, h = 24, 34, 20
+        for x in (0, w):
+            for y in (0, d):
+                P((x, y, 0), (x, y, h), 1.8)
+        for x in (0, w):
+            P((x, -4, h), (x, d + 4, h), 1.5)
+        for y in (0, d):
+            P((0, y, h), (w, y, h), 1.5)
+        if not frame:
+            planks("maroon", (0, d, 0), (0, 0, h), (w, 0, 0), 6, 1, None, .8)
+            planks("maroon", (w, 0, 0), (0, 0, h), (0, d, 0), 9, 1, None, .8)
+            for s in (-1, 1):
+                a = V((w / 2, -5, h + 13))
+                planks("maroon", a, (s * (w / 2 + 6), 0, -14.5), (0, d + 10, 0), 11, 1.3, [(1, 1, 1), (.7, .66, .66), (1.25, 1.1, 1.05)], .8, 1.4)
+                for t in (.35, .75):
+                    tube("timber", (a + V((s * (w / 2 + 6) * t, -2.5, 2.2 - 14.5 * t)), a + V((s * (w / 2 + 6) * t, d + 12.5, 2.2 - 14.5 * t))), 1.2, 7, "cut")
+            tube("timber", ((w / 2, -8, h + 15), (w / 2, d + 8, h + 15)), 1.8, 8, "cut")
+        logs("timber", "cut", (3, -3, 0), (0, d - 4, 0), (1, 0, 0), UP, 3, 3, 3.1, [(1.1, 1, .9), (.9, .8, .8)])
     # the kiln
-    with at(-28, 22):
-        grey = [(1, 1, 1), (.8, .8, .82), (1.15, 1.12, 1.05), (.9, .95, .85)]
-        hole = lambda w, z: 226 < w < 260
-        drum("stone", 25, 24, 0, 12, 6, 9, 5, hole, grey, True)
-        cap = [(23.5, 11), (23.5, 17), (21.5, 23), (17.5, 28), (12, 31.5), (6, 33)]
+    with at(6, -34):
+        grey = [(1, 1, 1), (.8, .82, .8), (1.15, 1.14, 1.08), (.92, .98, .85)]
+        hole = lambda w, z: 212 < w < 242
+        drum("stone", 23, 22, 0, 13, 6.5, 9, 5, hole, grey)
+        cap = [(22, 12), (22.6, 16), (21.5, 22), (18.4, 27.5), (13.6, 31.5), (7, 33.5)]
         if frame:
             for w in range(0, 180, 45):
-                bent("shingle", polar(w, 22, 8), (0, 0, 33), polar(w + 180, 22, 8), 1.6, caps="cut")
-            tube("shingle", [polar(w * 30, 20, 20) for w in range(13)], 1.3, 7)
+                bent("timber", polar(w, 21, 8), (0, 0, 33), polar(w + 180, 21, 8), 1.6, caps="cut")
+            tube("timber", [polar(w * 30, 19, 20) for w in range(13)], 1.3, 7)
         else:
-            lathe("dark", [(22, 0), (21.5, 12)], 24, vary=0)
-            lathe("clay", [(q - 1.2, z) for q, z in cap], 40, vary=0, tint=(.35, .3, .26))
-            near = lambda w, z: (1 - .7 * max(0, 1 - abs(w - 243) / 24) * (z > 12)) * (1 if z < 28 else .5)
-            clods("clay", cap, 7, 1.9, [(1, 1, 1), (.85, .82, .8), (1.08, 1.04, 1)], lambda w, z: z < 16 and 228 < w < 258, .25, shade=near, vary=.15)
-            with at(5, 5):
-                drum("stone", 7, 5.5, 26, 58, 4.5, 6.5, 3, tints=[(.75, .75, .78), (.95, .95, .95), (.6, .6, .62)])
-                drum("stone", 7, 7, 58, 61.5, 3.5, 6, 4, tints=[(.4, .4, .42), (.55, .55, .55)])
-                lathe("dark", [(5, 60), (.1, 60)], 12, vary=0)
-            for q in (24.6,):
-                tube("straw", [polar(w * 12, q, 14) for w in range(22, 50)], 1.7, 7, wobble=.05)
-            o = polar(243)
-            mouth(o * 25.8, o.xy, 14, 19, "stone", "dark", "ember", 9, 4.5, 5, grey)
+            lathe("dark", [(20, 0), (20, 13)], 24, vary=0)
+            lump = lambda w, i: .9 * noise.noise((math.cos(w) * 2.4, math.sin(w) * 2.4, i * .8))
+            n = 48
+            smoke = []
+            for q, z in cap:
+                for j in range(n):
+                    w = 360 * j / n
+                    smoke.append(1 - .75 * max(0, 1 - abs(w - 227) / 26) * (1 if z > 15 else .8) - (.35 if z > 30 else 0))
+            lathe("plaster", cap, n, lump, vary=0, shade=smoke)
+            for w in range(0, 360, 45):
+                if abs(w - 225) > 5:
+                    tube("timber", [polar(w, q + .6, z) for q, z in cap[:5]], [1.5, 1.5, 1.4, 1.3, 1.2], 7, wobble=.05)
+            tube("timber", [polar(w * 9, 22.6, 13.4) for w in range(28, 64)], 1.6, 7, wobble=.05)
+            tube("timber", [polar(w * 12, 14.2, 31.6) for w in range(31)], 1.3, 7, wobble=.05)
+            with at(3, 3):
+                for a, b in around(-5, -5, 5, 5):
+                    ashlar("stone", a, b, 26, 50, 4, 5, 3, tints=grey, bevel=.6)
+                core("dark", -3.5, -3.5, 3.5, 3.5, 26, 49)
+                for x in (-4.4, 4.4):
+                    for y in (-4.4, 4.4):
+                        P((x, y, 50), (x, y, 55), .9)
+                for s in (-1, 1):
+                    for i in range(5):
+                        for j in range(3):
+                            t = (j + .5) / 3
+                            rock("tile", (s * 8.5 * t, -7 + 3.5 * i, 61.4 - 7 * t), (1.9, 1.7, 1.2), .78, .2, tint=rnd.choice(moss), vary=.2)
+                tube("timber", ((0, -10, 64), (0, -7, 62.4), (0, 7, 62.4), (0, 10, 64)), 1.3, 7)
+            o = polar(227)
+            mouth(o * 23.4, o.xy, 13, 18, "stone", "dark", "ember", 9, 4.4, 5, grey)
     if not frame:
-        heap("coal", -12, -14, 10, 7, 2.2, 85)
+        heap("coal", -22, -14, 9, 7, 2.2, 75)
 
         def bale(a, b, q):
             a, b = V(a), V(b)
@@ -613,10 +770,9 @@ def asian3(frame):
             for t in (.15, .5, .85):
                 p, d = a.lerp(b, t), (b - a).normalized()
                 s = d.cross(UP).normalized()
-                tube("batten", [p + (s * math.cos(w * math.pi / 6) + UP * math.sin(w * math.pi / 6)) * (q + .3) for w in range(13)], .7, 5, wobble=0)
-        for x, z in ((0, 4.2), (8.8, 4.2), (4.4, 11.6)):
-            bale((W - 2 + x, -16, z), (W - 2 + x, -3, z), 4.2)
-        logs("shingle", "cut", (W + 7, 10, 0), (0, 30, 0), (1, 0, 0), UP, 3, 3, 3.3, [(1.1, 1, .9), (.9, .8, .8)])
+                tube("timber", [p + (s * math.cos(w * math.pi / 6) + UP * math.sin(w * math.pi / 6)) * (q + .3) for w in range(13)], .7, 5, wobble=0)
+        for x, z in ((0, 3.8), (8, 3.8), (4, 10.6)):
+            bale((36 + x, -20, z), (36 + x, -8, z), 3.8)
 
 
 # ---- III, Amazons ----------------------------------------------------------------------------------------------------
@@ -626,8 +782,8 @@ def amazon3(frame):
     clamp, a ribbed dome filled with sods, an iron ring for the smoke on top."""
     material("bough", [(70, 24, 6), (166, 80, 24), (232, 140, 58)], (.6, .6, .07), 5, (.3, .7), .6)
     material("plum", [(50, 10, 10), (112, 34, 30), (170, 76, 62)], (.6, .6, .07), 5, (.3, .7), .6)
-    material("stone", [(84, 80, 76), (176, 172, 164), (246, 244, 236)], (.3, .3, .3), 7, (.28, .68), .8)
-    material("straw", [(120, 62, 4), (222, 142, 24), (255, 206, 84)], (.6, .6, .06), 4, (.25, .7), .4, crevice=1)
+    material("stone", [(96, 92, 88), (200, 196, 188), (255, 252, 246)], (.3, .3, .3), 7, (.28, .68), .8)
+    material("straw", [(116, 66, 4), (212, 146, 26), (255, 216, 92)], (.6, .6, .06), 4, (.25, .7), .4, crevice=1.2)
     material("sod", [(24, 24, 8), (84, 80, 28), (152, 146, 62)], (.4, .4, .4), 7, (.3, .7), 1.1)
     material("cut", [(150, 96, 48), (240, 192, 120)], (.6, .6, .6), 4, (.3, .7), .3)
     material("leaf", [(8, 80, 10), (34, 150, 24), (120, 214, 60)], (.3, .3, .3), 2, (.3, .7), 0, crevice=.6)
@@ -662,7 +818,12 @@ def amazon3(frame):
                       [side, o, d], p, tint=rnd.choice(strips), vary=.28)
         for i in range(ribs):
             w = (i + .3) / ribs
-            tube("bough", [place(w, t)[0] + place(w, t)[2] * 2.4 for t in (0, .2, .4, .6, .8, 1.08)], [1.9, 1.9, 1.8, 1.8, 1.7, 1.6], 8, "cut", .05)
+            for dw, m in ((-.011, "plum"), (.011, "bough")):
+                pts = [place(w + dw * (1.5 - t * .5), t)[0] + place(w, t)[2] * 2.6 for t in (0, .2, .4, .6, .8, .96)]
+                o = V((math.cos(2 * math.pi * (w + dw)), math.sin(2 * math.pi * (w + dw)), 0))
+                pts += [o * (q + 2.2) + UP * (z - 5), o * (q + 1.4) + UP * (z - 14), o * (q - .6) + UP * (z - 26), o * (q - 2.6) + UP * (z - 40), o * (q - 2.4) + UP * 0]
+                if m == "bough" or not 262 < math.degrees(2 * math.pi * w) < 282:
+                    tube(m, pts[:7] if 246 < math.degrees(2 * math.pi * w) < 292 else pts, 2.1 if m == "bough" else 1.7, 8, "cut", .05)
         for i in range(7):
             o = polar(i * 51)
             tube("bough", (UP * (top - 3) + o * 1.8, UP * (top + 7) + o * 2.8), 1.5, 7, "cut", .1)
@@ -677,27 +838,32 @@ def amazon3(frame):
                 o = polar(w + dw)
                 bent(m, o * (q + (4.6 if m == "bough" else 3.8)), o * (q + 2.6) + UP * H * .55, o * (q + 2) + UP * H, 1.8 if m == "bough" else 1.3, caps="cut")
 
-    with at(20, 16):
-        q0, H = 23, 38
+    with at(15, 11):
+        q0, H = 23, 46
         door = lambda w, z: 252 < w < 288 and z < 25
         if not frame:
             lathe("dark", [(q0 - 2, 0), (q0 - 2, H + 5)], 24, vary=0)
         drum("stone", q0, q0, 0, 11 if frame else H - 4, 7, 9, 4, door, grey, True)
-        ribs_(q0, H, 8, 5, lambda w: 255 < w < 285)
+        if frame:
+            ribs_(q0, H, 8, 5, lambda w: 255 < w < 285)
         for z in (H - 3, H + 4):
             tube("plum", [polar(w * 12, q0 + 2, z) for w in range(31)], 1.4, 8, wobble=.05)
         if frame:
             for i in range(8):
                 bent("bough", polar(45 * i, q0 + 6, H + 2), polar(45 * i, q0 * .6, H + 16), polar(45 * i, 1.5, H + 31), 1.7, caps="cut")
         else:
-            band(q0 + 1.6, H - 2, 14)
-            cap_(q0 + 6.5, H + 4, H + 31, -1, 44, 8, [(1, 1, 1), (.8, .7, .5), (1.12, 1.05, .8), (.6, .5, .35), (1.0, .85, .6)])
+            band(q0 + 2.4, H - 2, 14)
+            cap_(q0 + 7, H + 4, H + 34, -2.6, 62, 8, [(.95, .92, .8), (.6, .5, .36), (1.08, 1.02, .75), (.4, .32, .24), (.85, .74, .42)])
             o = polar(270)
             d = V((-o.y, o.x, 0))
-            bent("bough", o * (q0 + 2) - d * 8.5, o * (q0 + 2) + UP * 30, o * (q0 + 2) + d * 8.5, 2.2, 12, caps="cut")
+            for s, m in ((10, "bough"), (7.6, "plum")):
+                pts = [o * (q0 + 3) + d * (s * 1.02 * math.cos(math.radians(w))) + UP * (13 + (s * 1.5) * math.sin(math.radians(w))) for w in range(-40, 221, 20)]
+                tube(m, [pts[0] - UP * 8 + d * 2] + pts + [pts[-1] - UP * 8 - d * 2], 2.2 if m == "bough" else 1.4, 8, "cut", .05)
+            for z, half in ((0, 6), (7, 7), (14, 7), (20, 5)):
+                poly("dark", [o * (q0 + 1.4) - d * half + UP * z, o * (q0 + 1.4) + d * half + UP * z, o * (q0 + 1.4) + d * half * .9 + UP * (z + 7), o * (q0 + 1.4) - d * half * .9 + UP * (z + 7)])
             leaves("leaf", [polar(r(180, 360), q0 + 3.5, H + r(-6, -3)) for _ in range(60)], 2.8, [(1, 1, 1), (.7, .9, .6)])
-    with at(-23, 25):
-        q0 = 24
+    with at(-24, 20):
+        q0 = 25
         cap = [(q0, 0), (q0 + 1, 9), (q0 - .5, 18), (q0 - 4, 27), (q0 - 9, 34), (q0 - 14.5, 38)]
         hole = lambda w, z: 224 < w < 262 and z < 20
         for p, o, d in ring(18, q0 + 1.5):
@@ -705,7 +871,7 @@ def amazon3(frame):
                 rock("stone", p + UP * 3, (4.6, 3.8, 4), .7, .3, (d, o, UP), tint=rnd.choice(grey))
         if not frame:
             lathe("dark", [(q - 1.5, z) for q, z in cap], 24, vary=0)
-            clods("sod", cap, 5.2, 1.8, [(1, 1, 1), (.75, .8, .6), (1.25, 1.0, .75), (1.2, .85, .55), (.7, 1, .5)], hole)
+            turf("sod", cap, 6.8, [(1, 1, 1), (.75, .8, .6), (1.35, 1.0, .75), (1.3, .85, .55), (.7, 1, .5), (.5, .45, .4)], 2.2, .34, hole)
         for i in range(9):
             w = 40 * i + 3
             if 226 < w < 260:
@@ -728,13 +894,13 @@ def amazon3(frame):
                 bent(m, o * (q0 + 4) - d * s, o * (q0 + 3) + UP * (s * 2.6), o * (q0 + 4) + d * s, 2.1 if m == "bough" else 1.2, 12, caps="cut")
             fire("ember", o * (q0 + 2.4), o, 14, 20, 30)
     if not frame:
-        heap("coal", -9, -11, 10, 7, 2.2, 85)
-        logs("bough", "cut", (40, -20, 0), (0, 20, 0), (1, 0, 0), UP, 3, 2, 3.2, [(1.1, 1, 1), (.8, .7, .7)])
+        heap("coal", -8, -20, 10, 7.5, 2.4, 75)
+        logs("bough", "cut", (32, -24, 0), (0, 18, 0), (1, 0, 0), UP, 3, 2, 3.2, [(1.1, 1, 1), (.8, .7, .7)])
         leaves("leaf", [polar(r(120, 330), r(25, 28), r(0, 3)) + V((-23, 25, 0)) for _ in range(30)], 2.8, [(1, 1, 1), (.7, .9, .6)])
 
 
-TRIBES = dict(roman4=(roman4, (236, 200), (112, 162), LIGHT4), mayan4=(mayan4, (250, 212), (118, 162), LIGHT4), trojan4=(trojan4, (250, 210), (112, 170), LIGHT4),
-              egypt3=(egypt3, (170, 140), (72, 116), LIGHT3), asian3=(asian3, (170, 140), (72, 116), LIGHT3), amazon3=(amazon3, (170, 140), (70, 112), LIGHT3))
+TRIBES = dict(roman4=(roman4, (236, 200), (112, 162), LIGHT4), mayan4=(mayan4, (250, 226), (118, 176), LIGHT4), trojan4=(trojan4, (250, 224), (100, 162), LIGHT4),
+              egypt3=(egypt3, (196, 164), (66, 128), LIGHT3), asian3=(asian3, (194, 170), (74, 126), LIGHT3), amazon3=(amazon3, (170, 150), (74, 116), LIGHT3))
 
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1:]

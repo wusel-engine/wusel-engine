@@ -3,6 +3,7 @@
 hard edges, fewer colours; and its shadow. finish4.py FOLDER NAME TIMES [key=value…]"""
 import sys
 import numpy as np
+from looks import LOOKS
 from PIL import Image, ImageDraw
 
 
@@ -58,9 +59,9 @@ def fallen(folder, name, h, w, solid, times=3):
 
 if __name__ == "__main__":
     folder, name, times = sys.argv[1:4]
-    options = dict(a.split("=") for a in sys.argv[4:])
-    dark = int(options.pop("shadow", 128))
-    options = {k: tuple(float(x) if k == "warm" else int(x) for x in v.split(",")) if "," in v else float(v) for k, v in options.items()}
+    options = dict(LOOKS[name.split("-")[0]])
+    options.update((k, float(v)) for k, v in (a.split("=") for a in sys.argv[4:]))
+    dark = int(options.pop("shadow"))
     rgb, solid = small(folder, name, int(times), **options)
     h, w = solid.shape
     Image.fromarray(np.dstack([rgb, np.where(solid, 255, 0).astype(np.uint8)])).save(f"{folder}/{name}.png")

@@ -376,6 +376,7 @@ def blade(mat, a, d, width, up, bend=0, **k):
     s = d.cross(up).normalized() * width / 2
     m = a + d * .55 + up * bend * .4
     e = a + d - up * bend * .6
+    k.setdefault("id", (.2, .9, .5))          # no seams between straws
     piece(mat, [a - s, a + s, m + s * .9, m - s * .9, e], [(0, 1, 2, 3), (3, 2, 4)], [s, up, d], a, **k)
 
 
