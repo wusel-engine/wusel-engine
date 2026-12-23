@@ -127,45 +127,43 @@ COAL = ["..hK.K..", ".KhKhKK.", "KhKyKKhK", "bacbacdk", "acdacdck", "kbackbak", 
 
 
 def burner():
-    """The clamp, logs on end below earth, stands at the house; a shed full of wood, coal in baskets."""
+    """The clamp, logs on end below earth, in the corner of a house; a shed full of wood, coal in baskets."""
     m = Model()
-    walls(m, 8, 5, 34, 31, 34)
-    ledge(m, 8, 5, 34, 31, 18)
-    m.gable_y(8, 5, 34, 31, 34, 8, "tile", W, 2.5)
-    chimney(m, 24, 21, 34, 48, 6, 4)
-    m.on_wall(False, 5, 13, 1, 6, 16, "door")
-    windows(m, False, 5, (25,), 8)
-    windows(m, False, 5, (12, 24), 22)
-    windows(m, True, 8, (9, 21), 22)
+    walls(m, 8, 3, 34, 27, 33)
+    m.gable_y(8, 3, 34, 27, 33, 8, "tile", W, 2.5)
+    m.on_wall(False, 3, 12, 1, 6, 16, "door")
+    windows(m, False, 3, (25,), 9)
+    windows(m, False, 3, (12, 24), 23)
+    windows(m, True, 8, (7, 17), 22)
+    walls(m, -2, 27, 20, 42, 19)
+    m.gable_y(-2, 27, 20, 42, 19, 7, "tile", W, 2.5)
+    windows(m, True, -2, (32,), 9)
     # the shed
-    m.box(34, 9, 0, 50, 28, 11, None, "logends", None)
-    m.box(34, 9, 11, 53, 28, 15.5, None, "black", None)
-    m.box(50, 9, 0, 53, 28, 11, None, "black", None)
-    for k in (34, 51.4):
-        m.on_wall(False, 7, k, 0, 1.6, 15.5, "post", 0, 1.6)
-    m.face([(33.8, 5.5, 15), (55, 5.5, 15), (55, 28, 23.5), (33.8, 28, 23.5)], "brown")
+    m.box(34, 7, 0, 49, 25, 11, None, "logends", None)
+    m.box(34, 7, 11, 52, 25, 15.5, None, "black", None)
+    m.box(49, 7, 0, 52, 25, 11, None, "black", None)
+    for k in (34, 50.4):
+        m.on_wall(False, 5, k, 0, 1.6, 15.5, "post", 0, 1.6)
+    m.face([(33.8, 3.5, 15), (54, 3.5, 15), (54, 26, 23.5), (33.8, 26, 23.5)], "brown")
     # the clamp
-    x, y = -5, 25
-    m.lathe(x, y, [(16, 0), (15, 7.5)], "billets", 48)
-    m.lathe(x, y, [(15.2, 7.5), (13.4, 9)], "turf", 48)
-    m.lathe(x, y, [(13.4, 8.6), (12, 14)], "billets", 48)
-    m.lathe(x, y, [(13, 13.4), (12.4, 16), (10.2, 19.6), (7, 22.4), (2.6, 24)], "turf", 48)
-    m.lathe(x, y, [(3, 23.5), (2.2, 24.6)], "turf", 20, 1.2, "black")
-    m.frame_gable_y(8, 5, 34, 31, 34, 8, 18)
-    m.frame_lean(34, 7, 53, 28, 15, 7)
-    for r in (m.ring(x, y, 0, 15, 8), m.ring(x, y, 7, 15, 8)):
-        m.beam(*r, r[0])
-    for a in m.ring(x, y, 0, 15, 8):
-        m.beam(a, (a[0], a[1], 7))
-    m.floor.append(m.ring(x, y, 0, 15, 24))
-    c = Canvas(m, 112, 84, (47, 74)).paint()
-    ember = dict(r=(195, 107, 15), y=(255, 219, 23), k=(55, 7, 0))
-    for x, y in ((7, 52), (26, 53), (15, 58)):
-        c.stamp(x, y, ["krk", "yyr"], ember, "fire")
+    x, y = -5, 16
+    m.lathe(x, y, [(15.8, 0), (15, 6.4)], "billets", 48)
+    m.lathe(x, y, [(15.2, 6.4), (13.6, 7.8)], "turf", 48)
+    m.lathe(x, y, [(13.6, 7.6), (12.6, 12.4)], "billets", 48)
+    m.lathe(x, y, [(13.4, 12), (13, 14.6), (11, 18.8), (7.6, 21.8), (2.6, 23.6)], "turf", 48)
+    m.lathe(x, y, [(3, 23), (2.2, 24)], "turf", 20, 1.2, "black")
+    m.frame_gable_y(8, 3, 34, 27, 33, 8, 17)
+    m.frame_gable_y(-2, 27, 20, 42, 19, 7)
+    m.frame_lean(34, 5, 52, 25, 15, 7)
+    m.beam((-14, 8, 0), (0, 10, 0)), m.beam((-16, 14, 0), (-8, 24, 0)), m.beam((-14, 22, 0), (-2, 13, 0))
+    c = Canvas(m, 112, 84, (47, 72)).paint()
+    ember = dict(r=(159, 75, 0), y=(251, 159, 75), k=(55, 7, 0))
+    for x, y in ((12, 56), (31, 57), (21, 61)):
+        c.stamp(x, y, ["kr", "ry"], ember, "fire")
     p = dict(WOOD, h=(107, 111, 107), y=(159, 163, 159), K=(0, 0, 0))
-    c.stamp(79, 53, COAL, p)
-    c.stamp(86, 51, COAL, p)
-    return c, dict(smoke=(17, 34))
+    c.stamp(79, 52, COAL, p)
+    c.stamp(86, 50, COAL, p)
+    return c, dict(smoke=(26, 37))
 
 
 def healer():
