@@ -948,13 +948,6 @@ fn faces(s: &mut Sheet) -> usize {
     pattern::STRIPES
 }
 
-/// Marks what is chosen.
-fn frame_if(s: &mut Sheet, on: bool) {
-    if let Some(Item { kind: Kind::Button { on: chosen, .. }, .. }) = s.items.last_mut() {
-        *chosen = on;
-    }
-}
-
 /// Where the goods stand below the curve, in pixels.
 const PRODUCED: [(i32, i32); 26] = [
     (8, 125),
