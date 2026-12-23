@@ -98,7 +98,7 @@ impl Game {
                 .is_some_and(|e| e.alive && e.uid == uid)
     }
 
-    fn entity_pos(&self, id: Id) -> Pos {
+    pub(crate) fn entity_pos(&self, id: Id) -> Pos {
         self.entities.get(id).map_or(Pos::default(), |e| e.pos)
     }
 
