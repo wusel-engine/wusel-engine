@@ -42,31 +42,55 @@ impl Direction {
     }
 }
 
-/// Size of a world, 1 to 8: 32 x 32 to 512 x 256 cells.
+/// Size of a world, 1 to 8: 32 x 32 to 512 x 256 cells. Such a world can also
+/// be there several times side by side ([`Size::repeated`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Size(u8);
+pub struct Size {
+    number: u8,
+    across: u16,
+    down: u16,
+}
 
 impl Size {
     /// The size of all missions and training games.
-    pub const MISSION: Self = Self(3);
+    pub const MISSION: Self = Self { number: 3, across: 1, down: 1 };
 
     pub fn new(number: u8) -> Result<Self> {
         if !(1..=8).contains(&number) {
             return invalid(format!("world size {number}, there are only 1 to 8"));
         }
-        Ok(Self(number))
+        Ok(Self { number, across: 1, down: 1 })
     }
 
+    /// The number of the world, or of each of the copies.
     pub fn number(self) -> u8 {
-        self.0
+        self.number
+    }
+
+    /// So many worlds of this size side by side and below each other; `None`
+    /// if columns or rows would have no number any more.
+    pub fn repeated(self, across: u16, down: u16) -> Option<Self> {
+        let new = Self { number: self.number, across, down };
+        let fits = |n: usize| (1..=i16::MAX as usize).contains(&n);
+        (fits(new.columns()) && fits(new.rows())).then_some(new)
+    }
+
+    /// How many worlds there are side by side and below each other.
+    pub fn repeat(self) -> (u16, u16) {
+        (self.across, self.down)
+    }
+
+    /// The size of one copy.
+    pub fn once(self) -> Self {
+        Self { number: self.number, across: 1, down: 1 }
     }
 
     pub fn columns(self) -> usize {
-        32 << (self.0 / 2)
+        (32 << (self.number / 2)) * usize::from(self.across)
     }
 
     pub fn rows(self) -> usize {
-        32 << ((self.0 - 1) / 2)
+        (32 << ((self.number - 1) / 2)) * usize::from(self.down)
     }
 
     pub fn cells(self) -> usize {
@@ -75,10 +99,12 @@ impl Size {
 
     /// Number of a cell, row by row; wraps around at the edges.
     pub fn index(self, column: i32, row: i32) -> usize {
-        // the sizes are powers of two, so this is right for negative numbers
-        let column = column as usize & (self.columns() - 1);
-        let row = row as usize & (self.rows() - 1);
-        row * self.columns() + column
+        let wrap = |at: i32, side: usize| match side.is_power_of_two() {
+            // right for negative numbers as well
+            true => at as usize & (side - 1),
+            false => at.rem_euclid(side as i32) as usize,
+        };
+        wrap(row, self.rows()) * self.columns() + wrap(column, self.columns())
     }
 
     /// Column and row of a cell.
@@ -213,19 +239,38 @@ pub struct World {
 impl World {
     const ENDING: &'static str = "s1world";
 
-    /// `8667715887436237-3.s1world`
+    /// `8667715887436237-3.s1world`, or `8667715887436237-3x2x1.s1world` for
+    /// two of them side by side.
     pub fn path(&self) -> std::path::PathBuf {
-        format!("{}-{}.{}", self.number, self.size.number(), Self::ENDING).into()
+        let times = match self.size.repeat() {
+            (1, 1) => String::new(),
+            (across, down) => format!("x{across}x{down}"),
+        };
+        format!("{}-{}{times}.{}", self.number, self.size.number(), Self::ENDING).into()
     }
 
     pub fn from_path(path: &std::path::Path) -> Option<Self> {
         path.extension().filter(|e| e.eq_ignore_ascii_case(Self::ENDING))?;
         let (number, size) = path.file_stem()?.to_str()?.split_once('-')?;
-        Some(Self { number: number.parse().ok()?, size: Size::new(size.parse().ok()?).ok()? })
+        let mut parts = size.split('x');
+        let size = Size::new(parts.next()?.parse().ok()?).ok()?;
+        let size = match (parts.next(), parts.next(), parts.next()) {
+            (None, ..) => size,
+            (Some(across), Some(down), None) => size.repeated(across.parse().ok()?, down.parse().ok()?)?,
+            _ => return None,
+        };
+        Some(Self { number: number.parse().ok()?, size })
     }
 
     pub fn map(&self) -> Map {
-        Map::generate(self.number, self.size)
+        let once = Map::generate(self.number, self.size.once());
+        if self.size.repeat() == (1, 1) {
+            return once;
+        }
+        // worlds have no edge, so copies fit together
+        let (columns, rows) = (self.size.columns() as i32, self.size.rows() as i32);
+        let cells = (0..rows).flat_map(|row| (0..columns).map(move |column| (column, row)));
+        Map { size: self.size, cells: cells.map(|(column, row)| *once.cell(column, row)).collect() }
     }
 }
 
@@ -274,6 +319,28 @@ mod tests {
         assert_eq!((s.index(-1, -1), s.index(64, 33)), (31 * 64 + 63, 64));
         assert_eq!(s.position(s.index(5, 7)), (5, 7));
         assert_eq!(s.neighbor(0, Direction::UpLeft), 31 * 64 + 63);
+    }
+
+    /// Every cell has the same neighbours as in the one world.
+    #[test]
+    fn worlds_side_by_side() {
+        let number: MapNumber = "3638454124726488".parse().unwrap();
+        let once = World { number, size: Size::new(2).unwrap() };
+        assert!(once.size.repeated(0, 1).is_none() && once.size.repeated(1000, 1).is_none());
+        let many = World { number, size: once.size.repeated(3, 2).unwrap() };
+        assert_eq!((many.size.columns(), many.size.rows()), (192, 64));
+        assert_eq!(many.path().to_str(), Some("3638454124726488-2x3x2.s1world"));
+        assert_eq!(World::from_path(&many.path()), Some(many));
+        assert_eq!(World::from_path(&once.path()), Some(once));
+        assert_eq!(World::from_path("3638454124726488-2x3.s1world".as_ref()), None);
+        let (one, all) = (once.map(), many.map());
+        for i in 0..many.size.cells() {
+            let (column, row) = many.size.position(i);
+            let j = one.size.index(column, row);
+            for d in Direction::ALL {
+                assert_eq!(all.cells[many.size.neighbor(i, d)], one.cells[one.size.neighbor(j, d)]);
+            }
+        }
     }
 
     #[test]

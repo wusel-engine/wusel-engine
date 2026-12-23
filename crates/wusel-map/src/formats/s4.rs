@@ -105,11 +105,16 @@ pub fn read(data: Vec<u8>) -> Result<Document> {
     let general = general.ok_or_else(|| Error::Invalid("the map has no head".into()))?;
     let head = Bytes(&general);
     let (size, flags) = (head.u16(12), head.u16(20) as u32);
-    if size == 0 || size > MAX_SIDE {
-        return Err(Error::Invalid(format!("impossible map size {size}")));
+    // (the maps of the game are square, see `for_playing`)
+    let high = match head.u16(14) {
+        0 => size,
+        h => h,
+    };
+    if size == 0 || size > MAX_SIDE || high > MAX_SIDE {
+        return Err(Error::Invalid(format!("impossible map size {size}×{high}")));
     }
     let landscape = (flags & OTHER_TEXTURES != 0) as u8;
-    let mut doc = Document::blank(Game::S4, landscape, size, size);
+    let mut doc = Document::blank(Game::S4, landscape, size, high);
     doc.info.flags = flags;
     doc.info.mode = match head.u32(0) {
         1 => Mode::Mission,
@@ -344,9 +349,10 @@ pub fn write(doc: &Document) -> Vec<u8> {
     out
 }
 
-/// Without packing: much faster, and enough for this engine.
+/// Without packing: much faster, and enough for this engine. Also with more
+/// players than the game knows.
 pub fn write_unpacked(doc: &Document) -> Vec<u8> {
-    let mut parts = chunks(doc);
+    let mut parts = parts(doc, MAX_PLAYERS);
     parts.retain(|p| p.0 != END);
     write_map(version(doc), &parts)
 }
@@ -366,6 +372,10 @@ fn end_value(map: &MapFile) -> Option<Vec<u8>> {
 /// The parts of the map file: kind, number, parameter and contents. The last
 /// may be of kind 0, the end of the file.
 pub fn chunks(doc: &Document) -> Vec<(u32, u16, i32, Vec<u8>)> {
+    parts(doc, MOST_PLAYERS)
+}
+
+fn parts(doc: &Document, most: usize) -> Vec<(u32, u16, i32, Vec<u8>)> {
     let info = &doc.info;
     let same_look = doc.looks_sum() == doc.original.looks_sum;
     let has_text = |part: u32| {
@@ -378,7 +388,7 @@ pub fn chunks(doc: &Document) -> Vec<(u32, u16, i32, Vec<u8>)> {
         let better = if p.kind == kind::PREVIEW { !same_look } else { has_text(p.kind) };
         if let Some(data) = p.data.as_ref().filter(|_| !better) {
             out.push((p.kind, p.number, p.param, data.clone()));
-        } else if let Some((param, data)) = part(doc, p.kind, p.number) {
+        } else if let Some((param, data)) = part(doc, p.kind, p.number, most) {
             out.push((p.kind, p.number, param, data));
         }
     }
@@ -393,7 +403,7 @@ pub fn chunks(doc: &Document) -> Vec<(u32, u16, i32, Vec<u8>)> {
         };
         let numbers = if kind == kind::TEAMS { info.setups.len().clamp(1, 10) as u16 } else { 1 };
         for n in (0..numbers).filter(|&n| needed && !was_there(kind, n)) {
-            out.extend(part(doc, kind, n).map(|(param, data)| (kind, n, param, data)));
+            out.extend(part(doc, kind, n, most).map(|(param, data)| (kind, n, param, data)));
         }
     }
     out.sort_by_key(|p| p.0 == END);
@@ -401,9 +411,9 @@ pub fn chunks(doc: &Document) -> Vec<(u32, u16, i32, Vec<u8>)> {
 }
 
 /// A part made from the document; `None` if the map does not need it.
-fn part(doc: &Document, part: u32, number: u16) -> Option<(i32, Vec<u8>)> {
+fn part(doc: &Document, part: u32, number: u16, most: usize) -> Option<(i32, Vec<u8>)> {
     let info = &doc.info;
-    let players = info.players.len().min(MOST_PLAYERS);
+    let players = info.players.len().min(most);
     let of = |k: &[ThingKind]| doc.things.iter().filter(|t| k.contains(&t.kind)).collect::<Vec<&Thing>>();
     let was_there = doc.original.parts.iter().any(|p| p.kind == part);
     let number_of = |t: &Thing| {
@@ -427,6 +437,9 @@ fn part(doc: &Document, part: u32, number: u16) -> Option<(i32, Vec<u8>)> {
             out.extend((players as u32).to_le_bytes());
             out.extend(u32::to_le_bytes(start));
             out.extend(doc.w.to_le_bytes());
+            if doc.h != doc.w {
+                out.extend(doc.h.to_le_bytes());
+            }
             out.resize(20, 0);
             let textures = if doc.landscape != 0 { OTHER_TEXTURES } else { 0 };
             out.extend(((info.flags & !OTHER_TEXTURES | textures) as u16).to_le_bytes());

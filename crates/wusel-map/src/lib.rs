@@ -112,6 +112,7 @@ pub mod land;
 pub mod light;
 pub mod names;
 pub mod picture;
+pub mod repeat;
 pub mod rings;
 pub mod s2;
 pub mod select;

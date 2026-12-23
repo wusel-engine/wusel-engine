@@ -367,18 +367,18 @@ fn s3_ground(path: &Path, details: bool) -> Result<Ground, String> {
     let cell = |t: &s3::Tile| Cell { surface: surface(t.landscape), height: t.height, tree: tree(t.object) };
     let players = if details { map.players().unwrap_or_default() } else { Vec::new() };
     let starts = players.iter().map(|p| (p.start_x, p.start_y));
-    skewed(area.size as usize, area.tiles.iter().map(cell).collect(), starts)
+    skewed(area.size as usize, area.height as usize, area.tiles.iter().map(cell).collect(), starts)
 }
 
-fn skewed(size: usize, cells: Vec<Cell>, starts: impl Iterator<Item = (u32, u32)>) -> Result<Ground, String> {
-    if size == 0 || cells.len() != size * size {
+fn skewed(w: usize, h: usize, cells: Vec<Cell>, starts: impl Iterator<Item = (u32, u32)>) -> Result<Ground, String> {
+    if w == 0 || h == 0 || cells.len() != w * h {
         return Err("no land".into());
     }
     // unused places have 0, 0
-    let inside = |p: &(usize, (u32, u32))| p.1 != (0, 0) && (p.1.0.max(p.1.1) as usize) < size;
+    let inside = |p: &(usize, (u32, u32))| p.1 != (0, 0) && (p.1.0 as usize) < w && (p.1.1 as usize) < h;
     let starts = starts.enumerate().filter(inside);
     let starts = starts.map(|(i, (x, y))| Start { player: i as u8, x: x as f32 + 0.5, y: y as f32 + 0.5 }).collect();
-    Ok(Ground { width: size, cells, grid: Grid::Skewed, starts, shelf: 12, relief: 0.12 })
+    Ok(Ground { width: w, cells, grid: Grid::Skewed, starts, shelf: 12, relief: 0.12 })
 }
 
 fn s4_head(path: &Path) -> Result<Head, String> {
@@ -443,11 +443,11 @@ fn s4_ground(path: &Path, details: bool) -> Result<Ground, String> {
 }
 
 fn s4_ground_of(map: &s4::MapFile, details: bool) -> Result<Ground, String> {
-    let size = map.general().map_err(text)?.size as usize;
-    if size == 0 || size * size > MAX_CELLS {
+    let (w, h) = map.general().map(|g| (g.size as usize, g.height as usize)).map_err(text)?;
+    if w == 0 || h == 0 || w * h > MAX_CELLS {
         return Err("impossible size".into());
     }
-    let bytes = size * size * 4;
+    let bytes = w * h * 4;
     // Unpacking takes most of the time, so do both parts at once. A map
     // without objects has no trees.
     let (land, objects) = std::thread::scope(|scope| {
@@ -465,5 +465,5 @@ fn s4_ground_of(map: &s4::MapFile, details: bool) -> Result<Ground, String> {
         c.tree = matches!(o[0], 1..=40);
     }
     let players = if details { map.players().map_err(text)? } else { Vec::new() };
-    skewed(size, cells, players.iter().map(|p| p.start))
+    skewed(w, h, cells, players.iter().map(|p| p.start))
 }

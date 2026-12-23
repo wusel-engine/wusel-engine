@@ -29,7 +29,8 @@ const MOST: u8 = 31;
 /// The node of a cell.
 pub fn node(size: WorldSize, column: usize, row: usize) -> Pt {
     let columns = size.columns();
-    Pt::new(((column + columns * 4 - row.div_ceil(2)) % columns) as u16, row as u16)
+    let x = (column as i32 - row.div_ceil(2) as i32).rem_euclid(columns as i32);
+    Pt::new(x as u16, row as u16)
 }
 
 /// The column and row of a node.

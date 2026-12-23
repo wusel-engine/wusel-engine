@@ -124,14 +124,16 @@ fn encode(doc: &Document, format: Format, packed: bool) -> Result<Vec<u8>> {
         }
         Format::Widelands => return Err(Error::Invalid("maps of Widelands cannot be written yet".into())),
     }
-    if let Some(l) = losses(doc, format).into_iter().find(|l| l.fatal) {
+    // this engine plays any size
+    let matters = |l: &Loss| l.fatal && (packed || !matches!(l.what, Lost::Size(..)));
+    if let Some(l) = losses(doc, format).into_iter().find(matters) {
         return Err(Error::Invalid(l.to_string()));
     }
     Ok(match format {
         Format::S4 if packed => s4::write(doc),
         Format::S4 => s4::write_unpacked(doc),
         Format::S3 => s3::write(doc, !packed),
-        _ => s2::write(doc),
+        _ => s2::write(doc, !packed),
     })
 }
 
