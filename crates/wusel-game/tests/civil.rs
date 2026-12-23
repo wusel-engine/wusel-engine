@@ -178,6 +178,10 @@ fn runaway_animals_flee_from_settlers() {
     let slot = g.add_animal(9, c).expect("rabbit"); // rabbit: RUNAWAY = 1
     let uid = g.animals.get(slot).unwrap().uid;
     let rabbit = |g: &Game| g.animals.iter().find(|(_, a)| a.uid == uid).map(|(_, a)| a.clone()).unwrap();
+    // nobody else is about: soldiers and specialists of the start would frighten it
+    let settler = |id: &Id| g.on_map(*id) && g.entities.settler(*id).is_some();
+    let all: Vec<Id> = g.entities.ids().into_iter().filter(settler).collect();
+    all.into_iter().for_each(|id| g.remove_from_map(id));
     // carriers do not frighten it
     let carrier = spawn(&mut g, 1, 1, c.offset(3, 0));
     for _ in 0..100 {
