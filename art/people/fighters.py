@@ -3,8 +3,8 @@
 import acts
 from outfits import *
 
-ARMS = dict(iron=C(150, 162, 180, shine=.55, rough=.3), iron2=C(96, 106, 124, shine=.5, rough=.3), gold=C(246, 188, 44, shine=.55, rough=.3), gold2=C(190, 124, 30, shine=.4), bronze=C(206, 132, 58, shine=.45, rough=.3), shaft=C(206, 134, 54), blade=C(196, 206, 222, shine=.6, rough=.25),
-            leather=C(140, 80, 34), leather2=C(96, 54, 26), white=C(238, 234, 226), black=C(40, 38, 48), jaguar=C(238, 160, 52, vary=.1), spot=C(48, 28, 18), blue=C(44, 58, 170), navy=C(44, 48, 96, shine=.35), violet=C(96, 52, 140),
+ARMS = dict(iron=C(134, 148, 160, shine=.85, rough=.26), iron2=C(84, 96, 108, shine=.7, rough=.28), gold=C(246, 188, 44, shine=.55, rough=.3), gold2=C(190, 124, 30, shine=.4), bronze=C(206, 132, 58, shine=.45, rough=.3), shaft=C(206, 134, 54), blade=C(196, 206, 222, shine=.6, rough=.25),
+            leather=C(140, 80, 34), leather2=C(96, 54, 26), white=C(238, 234, 226), black=C(40, 38, 48), jaguar=C(236, 130, 34, vary=.1), spot=C(26, 18, 16), blue=C(44, 58, 170), navy=C(44, 48, 96, shine=.35), violet=C(96, 52, 140),
             fire=C(255, 236, 120, glow=.9, vary=0), fire2=C(252, 156, 30, glow=.7, vary=0), fire3=C(214, 60, 20, glow=.45, vary=0), smoke=C(120, 112, 110, vary=.1), spark=C(255, 240, 170, glow=.9, vary=0), shot=C(150, 146, 140), rope=C(214, 186, 126), pelt=C(136, 92, 52, vary=.2, bump=.5), pelt2=C(92, 60, 34), bamboo=C(222, 186, 84), straw=C(238, 176, 56, vary=.2, grain=(1.2, .3, 1.2)))
 
 
@@ -63,12 +63,12 @@ def shield(s, b, kind="round", size=1.0, face_="team", rim="iron", boss="iron", 
                 s.tube([at + up * e * l * .2 + n * 1.3, at + up * e * l * .75 + n * .9], [(.8, .3), (1.1, .3)], mark, 7, 2, side=side)
 
 
-def helmet(s, b, mat="iron", brow=24, neck=True, cheeks=False, trim=None, thick=1.2, spike=None):
+def helmet(s, b, mat="iron", brow=24, neck=True, cheeks=False, trim=None, thick=.8, spike=None):
     r = b.b["head"]
     line = (lambda a: brow - 74 * smooth(62 if not cheeks else 34, 92 if not cheeks else 46, abs(a))) if neck else (lambda a: brow - 14 * smooth(50, 120, abs(a)))
     s.cap(b.head, b.HEAD, (r * .97, r * .96, r * 1.04), line, thick, mat)
     if trim:
-        s.lathe(b.head, b.HEAD @ turn(0, -6), [(r * .92, r * .34), (r + 1.55, r * .34), (r + 1.45, r * .34 + 1.2), (r * .9, r * .34 + 1.2)], trim, 26, soft=False)
+        s.lathe(b.head, b.HEAD @ turn(0, -6), [(r * .92, r * .34), (r + 1.0, r * .34), (r + .95, r * .34 + 1.1), (r * .9, r * .34 + 1.1)], trim, 26, soft=False)
     if spike:
         s.lathe(b.head, b.HEAD, [(1.6, r * 1.1), (.9, r * 1.1 + 1.6), (.05, r * 1.1 + 4.2)], spike, 10)
 
@@ -170,13 +170,15 @@ def _(s, b, x, rank):
     if rank == 1:
         vest(s, b, "leather", gap=0, out=.5)
     else:
-        plate(s, b, "iron2" if rank == 2 else "iron", trim="leather" if rank == 2 else "gold")
-        strips(s, b, "leather", -2.6)
-    if rank > 1:
-        pads(s, b, "iron2" if rank == 2 else "iron", .92)
-    helmet(s, b, "iron2" if rank == 1 else "iron", trim="iron" if rank == 1 else "iron2" if rank == 2 else "gold", spike="iron2" if rank == 1 else None)
+        plate(s, b, "iron", trim="leather" if rank == 2 else "gold")
+        strap(s, b, [(.96, 60, 2.8, 3.6), (.8, 34, 4.4, 5.4), (.5, 0, 5.6, 6.2), (.2, -40, 5.9, 6.4), (.14, -110, 5.9, 6.4), (.4, -165, 5.9, 6.4), (.75, 150, 4.6, 5.6), (.96, 90, 2.8, 3.6)], 1.5, "leather", .6)
+    if rank == 3:
+        pads(s, b, "iron", .92)
+    helmet(s, b, "iron2" if rank == 1 else "iron", brow=30, cheeks=True, trim="gold" if rank == 3 else None, spike="iron2" if rank == 1 else None)
     if rank == 2:
-        tail(s, b, "team", [(0, 0, 1.2), (-.1, 0, 1.8), (-.2, 0, 2.15)], (1.0, 1.9, .9))
+        for q in (-26, 0, 26):
+            a = math.radians(q)
+            tail(s, b, "team", [(0, 0, 1.1), (-.1 - .1 * math.cos(3 * a), math.sin(a) * .5, 1.6), (-.4, math.sin(a) * 1.1, 1.95 + .15 * math.cos(3 * a))], (.7, 1.2, .5))
     if rank == 3:
         crest(s, b, "team", 1.05)
         greaves(s, b, "iron")
@@ -205,7 +207,7 @@ def _(s, b, x, rank):
             ring(s, b, k, 5.6 - 1.2 * k, 6.1 - .7 * k, .75, .8, "iron")
         pads(s, b, "iron", 1.0)
     belt(s, b, "strap", .06, .9, 1.5)
-    helmet(s, b, "iron2" if rank == 1 else "iron", neck=False, brow=30, trim="leather2" if rank == 1 else "iron2" if rank == 2 else "gold", spike="iron" if rank == 1 else None)
+    helmet(s, b, "iron2" if rank == 1 else "iron", neck=False, brow=30, trim=None if rank < 3 else "gold", spike="iron" if rank == 1 else None)
     r = b.b["head"]
     s.tube([b.head + b.HEAD @ V(r + 1.2, 0, r * .5), b.head + b.HEAD @ V(r + 1.3, 0, -.2)], (.7, .5), "iron2", 6, 2)
     if rank > 1:
@@ -217,45 +219,57 @@ def _(s, b, x, rank):
 pikeman("viking", "s4", {**MAN4, "girth": ((0, 1.02, 1.0), (.3, 1.04, 1.0), (.6, .93, .92), (.8, .86, .88), (1, .88, .88))}, {**VIKING, **ARMS, **dict(leather=C(140, 80, 34))}, _)
 
 
-def jaguar(s, b, gold=False):
-    """The head of a jaguar over one's own."""
+def plume(s, b, mats, n=3, size=1.0, spread=.5, at=(-.15, .95)):
+    """Long feathers that rise from the crown of the head and fall over to the back."""
+    for i in range(n):
+        y = 0 if n == 1 else spread * (2 * i / (n - 1) - 1)
+        k = size * (1 - .22 * abs(y) / max(spread, .1))
+        x, z = at
+        tail(s, b, mats[i % len(mats)], [(x, y * .3, z), (x - .15 * k, y * .6, z + .75 * k), (x - .65 * k, y, z + 1.35 * k), (x - 1.45 * k, y * 1.25, z + 1.3 * k), (x - 2.1 * k, y * 1.35, z + .7 * k)], (.6, .95, 1.25, 1.2, .4), .45)
+
+
+def jaguar(s, b, mat="jaguar"):
+    """The skin of a jaguar's head over the hair: the snout above the forehead, the face stays free."""
     r = b.b["head"]
-    s.cap(b.head, b.HEAD, (r * .98, r * .98, r * 1.05), lambda a: 26 - 84 * smooth(50, 74, abs(a)), 1.5, "gold" if gold else "jaguar")
-    s.blob(b.head + b.HEAD @ V(r * .95, 0, r * .72), (2.3, 2.1, 1.3), "white" if not gold else "gold2", b.HEAD, (8, 10))
-    s.blob(b.head + b.HEAD @ V(r * .95 + 2.0, 0, r * .85), (.7, .9, .6), "black", b.HEAD, (6, 8))
+    s.cap(b.head, b.HEAD, (r * .98, r * .98, r * 1.03), lambda a: 40 - 74 * smooth(66, 96, abs(a)), 1.05, mat)
+    s.blob(b.head + b.HEAD @ V(r * .82, 0, r * .86), (1.9, 1.8, 1.0), mat, b.HEAD, (8, 10))
+    s.blob(b.head + b.HEAD @ V(r * .98, 0, r * .66), (1.3, 1.7, .5), "white", b.HEAD, (6, 10))
+    s.blob(b.head + b.HEAD @ V(r * .82 + 1.8, 0, r * .95), (.6, .8, .5), "black", b.HEAD, (6, 8))
     for m in (1, -1):
-        s.blob(b.head + b.HEAD @ V(-.4, m * r * .72, r * 1.14), (.9, 1.3, 1.5), "jaguar" if not gold else "gold", b.HEAD, (7, 9))
-        s.blob(b.head + b.HEAD @ V(r * .62, m * r * .50, r * 1.03), (.7, .7, .6), "black", b.HEAD, (6, 8))
-    if not gold:
-        rnd = np.random.RandomState(3)
-        for i in range(20):
-            a, e = rnd.uniform(-170, 170), rnd.uniform(28, 82) if i % 2 else rnd.uniform(-30, 30)
-            if abs(a) < 62 and e < 40:
-                continue
-            w, u = math.radians(a), math.radians(e)
-            d = V(math.cos(u) * math.cos(w), math.cos(u) * math.sin(w), math.sin(u))
-            z = b.HEAD @ d
-            X = unit(np.cross(V(.3, .2, 1), z))
-            s.blob(b.head + z * (r * 1.02 + 1.35), (.8, .8, .3), "spot", np.stack([X, np.cross(z, X), z], 1), (5, 7))
+        s.blob(b.head + b.HEAD @ V(-.4, m * r * .74, r * 1.02), (.8, 1.1, 1.3), mat, b.HEAD, (7, 9))
+        s.blob(b.head + b.HEAD @ V(r * .5, m * r * .46, r * 1.02), (.7, .7, .5), "black", b.HEAD, (6, 8))
+    rnd = np.random.RandomState(3)
+    for i in range(22):
+        a, e = rnd.uniform(-170, 170), rnd.uniform(42, 84) if i % 2 else rnd.uniform(-20, 40)
+        if abs(a) < 100 and e < 46:
+            continue
+        w, u = math.radians(a), math.radians(e)
+        d = V(math.cos(u) * math.cos(w), math.cos(u) * math.sin(w), math.sin(u))
+        z = b.HEAD @ d
+        X = unit(np.cross(V(.3, .2, 1), z))
+        s.blob(b.head + z * (r * 1.02 + .95), (1.05, .95, .3), "spot", np.stack([X, np.cross(z, X), z], 1), (5, 7))
 
 
 def _(s, b, x, rank):
-    """The jaguar's head with feathers; a cotton shirt, hides, then gold on the shoulders."""
-    face(s, b, nose=1.25)
-    limbs(s, b, shoes="bare", cuffs="white" if rank == 1 else "gold", sleeve=("team", .5, .6) if rank < 3 else ("jaguar", .7, .6))
+    """Bare chest and golden cuffs; the skin of a jaguar; gold on the shoulders. White fringes, feathers falling to the back."""
+    face(s, b, nose=1.1, eyes="slit")
+    hair(s, b, style="cap", thick=.8, ridge=.5, waves=13)
+    limbs(s, b, shoes="bare", cuffs="gold", sleeve=None if rank == 1 else ("team", .5, .6) if rank == 2 else ("gold", .4, .7))
     trunk(s, b, CHEST, "skin")
-    kilt(s, b, "white", low=-3.6, top=.14)
-    trunk(s, b, [(-1.6, 5.7, 6.3), (0, 5.4, 6.0)] + CHEST[1:], "team" if rank < 3 else "jaguar", out=.5)
+    muscles(s, b)
+    trunk(s, b, [(-4.0, 5.8, 6.5), (-2.0, 5.6, 6.2), (0, 5.3, 5.9)], "white", folds=(.10, 14), out=.2, close=False)
+    kilt(s, b, "team", low=-2.7, top=.2)
     if rank > 1:
-        collar(s, b, "jaguar" if rank == 2 else "gold", "gold", wide=1.1)
-        pads(s, b, "jaguar" if rank == 2 else "gold", 1.0)
+        trunk(s, b, [(.06, 5.4, 6.0)] + CHEST[1:5], "jaguar", out=.5, hem=False, close=False)
+        spots(s, b, "spot", (.1, .85), 6, 34, None, .75)
     if rank == 3:
-        spots(s, b, "spot", (.05, .75), 6, 26, None, .75)
-    belt(s, b, "gold" if rank > 1 else "leather", .10, .8, 1.5, None)
-    if rank > 2:
+        collar(s, b, "gold", "gold", wide=1.1)
+        pads(s, b, "gold", 1.0)
         greaves(s, b, "gold")
-    jaguar(s, b)
-    feathers(s, b, ("team",) if rank == 1 else ("team", "white"), (1, 3, 5)[rank - 1], (.9, 1.0, 1.25)[rank - 1], (0, 30, 52)[rank - 1])
+    ring(s, b, .12, 5.6, 6.1, .7, 1.3, "gold")
+    if rank > 1:
+        jaguar(s, b)
+    plume(s, b, ("team",) if rank < 3 else ("team", "white", "team"), (1, 3, 5)[rank - 1], (.75, 1.0, 1.25)[rank - 1], (0, .4, .8)[rank - 1])
     pike(s, b, x, point="black" if rank == 1 else "blade", tuft="team")
 
 
@@ -276,7 +290,7 @@ def _(s, b, x, rank):
         plate(s, b, "iron2" if rank == 2 else "bronze", trim="gold")
         strips(s, b, "white" if rank == 2 else "leather", -2.8)
         pads(s, b, "iron2" if rank == 2 else "bronze", .92)
-        helmet(s, b, "navy" if rank == 2 else "iron2", cheeks=True, trim="iron" if rank == 2 else "gold")
+        helmet(s, b, "navy" if rank == 2 else "iron2", brow=30, cheeks=True, trim=None if rank == 2 else "gold")
         greaves(s, b, "bronze")
     if rank == 2:
         crest(s, b, "navy", .5, base="iron")
