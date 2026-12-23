@@ -2,14 +2,12 @@
 
 //! Draws a map of The Settlers III, or everything there is, into a PNG.
 
-mod gallery;
-
 use anyhow::{Context, Result, bail};
 use std::{path::PathBuf, time::Instant};
 use wusel_formats_s3::{contents::Landscape, map::MapFile};
 use wusel_gpu::{Camera, Gpu};
 use wusel_view_s3::{
-    SceneData, View, from_map, look::Looks, look_at, minimap, s3look::S3Look, scene,
+    SceneData, View, from_map, gallery, look::Looks, look_at, minimap, s3look::S3Look, scene,
 };
 
 const HELP: &str = "\

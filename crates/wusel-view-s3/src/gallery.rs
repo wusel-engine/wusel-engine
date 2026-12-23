@@ -8,7 +8,7 @@ use wusel_formats_s3::{
     contents::{self, Action, Building, Direction, Good, Landscape, People, Settler, settlers},
     map::types::Resource,
 };
-use wusel_view_s3::{
+use crate::{
     SceneData, from_map,
     look::{Crop, CropPhase, EffectInfo, NatureInfo, ShotKind, Spell, TREE_KINDS, TreePhase},
     scene::*,
