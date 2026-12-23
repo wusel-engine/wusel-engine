@@ -59,6 +59,11 @@ const BUILDINGS_PER_PRODUCER: u32 = 8;
 const NO_PLACE: u32 = 15_000;
 /// Whoever finds nothing to do for so long is torn down.
 const EXHAUSTED: u32 = 180_000;
+/// So often it is sent somewhere else before. Lumberjacks go on, for trees grow again.
+const MOVES: u32 = 3;
+const NEXT_MOVE: u32 = 60_000;
+/// With so much material to spare there may be one more site, and those who make it are enough.
+const PLENTY: i64 = 8;
 /// Goods that make a store worth its price, and what one can hold.
 const WAITING_GOODS: u32 = 8;
 const ROOM_OF_STOCK: u32 = 48;
@@ -73,10 +78,21 @@ pub struct Books {
     /// Something could not be built because nobody has the tool for it.
     lacks_tool: bool,
     lacks_scythe: bool,
+    /// Nobody cuts stones, and there is no place for anybody who could.
+    pub(super) no_stones: bool,
+    /// How often a building got another place to work at, and when the last time.
+    moves: BTreeMap<BuildingId, (u32, u32)>,
     /// Where a hospital would help.
     pub(super) hospital: Option<Pos>,
     /// It saves for a house.
     pub(super) wants_house: Option<BuildingKind>,
+}
+
+impl Books {
+    // DEBUG: to be removed
+    pub(super) fn lacks(&self) -> (bool, bool) {
+        (self.lacks_tool, self.lacks_scythe)
+    }
 }
 
 /// Planks and stones that no site waits for.
@@ -122,7 +138,18 @@ fn is_coming(c: &Census, kind: BuildingKind) -> bool {
     c.all[kind] > c.finished[kind] || c.of(kind).any(waits_for_worker)
 }
 
+/// There are some, but none of them finds anything to work on.
+fn is_used_up(c: &Census, kind: BuildingKind) -> bool {
+    c.all[kind] > 0 && c.of(kind).all(|b| b.is_finished() && b.cannot_work)
+}
+
 impl Mind {
+    /// There will be no more stones from the own land.
+    pub(super) fn is_out_of_stones(&self, s: &Scene) -> bool {
+        let works = s.census.of(Stonecutter).any(|b| !b.is_finished() || !b.cannot_work);
+        !works && (s.home.lacks_stones() || self.books.no_stones)
+    }
+
     /// The next kinds of buildings, the most urgent first. The first one that finds a place is
     /// built.
     pub(super) fn wish(&mut self, s: &Scene) -> VecDeque<BuildingKind> {
@@ -133,27 +160,30 @@ impl Mind {
         self.books.lacks_scythe = false;
         let houses = self.houses(s);
         self.books.wants_house = houses.first().copied();
+        // without these the sites there are would wait for ever
+        let mut wishes: Vec<BuildingKind> = BASIC[..3].iter().copied().filter(|&kind| is_used_up(c, kind)).collect();
         let (fewest, most) = self.level().sites;
-        if sites(c) >= self.character.sites.clamp(fewest, most) {
-            return VecDeque::new();
+        let more = if self.level().window > 0 { budget(s).into_iter().min().unwrap_or(0).max(0) / PLENTY } else { 0 };
+        if sites(c) >= self.character.sites.clamp(fewest, most) + more as u32 {
+            wishes.retain(|&kind| self.is_possible(s, kind));
+            return wishes.into();
         }
-        let mut wishes = houses;
+        wishes.extend(houses);
         if self.books.hospital.is_some() && c.all[Hospital] == c.finished[Hospital] {
             wishes.push(Hospital);
         }
         if self.wants_stock(s) {
             wishes.push(Stock);
         }
-        for kind in [Stonecutter, Lumberjack] {
-            let is_used_up = c.of(kind).all(|b| b.is_finished() && b.cannot_work);
-            if c.all[kind] > 0 && is_used_up {
-                wishes.push(kind);
-            }
-        }
         wishes.extend(self.food(s));
         let list = self.character.build_order(s.v.people());
         let length = list.len() * self.level().list / 100;
-        let (missing, busy) = self.growth.wishes(s, &list);
+        let (mut missing, busy) = self.growth.wishes(s, &list);
+        missing.retain(|kind| match kind {
+            Lumberjack | Sawmill | Forester => i64::from(c.offered(Good::Plank)) < PLENTY,
+            Stonecutter => i64::from(c.offered(Good::Stone)) < PLENTY,
+            _ => true,
+        });
         wishes.extend(missing);
         let next = list.iter().take(length).filter(|(kind, count)| c.all[*kind] < *count).map(|o| o.0);
         wishes.extend(next.filter(|&kind| !self.is_too_early(s, kind)));
@@ -292,14 +322,14 @@ impl Mind {
     pub(super) fn put_aside(&self, s: &Scene, kind: BuildingKind) -> [i64; 2] {
         let c = s.census;
         let is_first = c.all[kind] == 0 && matches!(kind, Lumberjack | Sawmill);
-        if kind == Stonecutter || is_first {
+        if kind == Stonecutter || is_first || is_used_up(c, kind) {
             return [0; 2];
         }
         let is_basic = matches!(kind, Lumberjack | Sawmill | Toolsmith);
         let keeps_one = !is_basic || c.all[Stonecutter] == 0;
         let towers = match s.home.stones.len() {
             _ if kind == Tower => 0,
-            _ if s.home.lacks_stones() => TOWERS_TO_STONES,
+            _ if self.is_out_of_stones(s) => TOWERS_TO_STONES,
             0..FEW_STONES => 1,
             _ => 0,
         };
@@ -314,7 +344,10 @@ impl Mind {
 
     /// The material there is too little of for a building.
     fn lacks(&self, s: &Scene, kind: BuildingKind) -> [bool; 2] {
-        let (cost, spare, keep) = (cost(s, kind), budget(s), self.put_aside(s, kind));
+        let (cost, keep) = (cost(s, kind), self.put_aside(s, kind));
+        let is_first = matches!(kind, Lumberjack | Sawmill | Stonecutter) && is_used_up(s.census, kind);
+        // nobody else gets any before
+        let spare = if is_first { MATERIAL.map(|good| i64::from(s.census.offered(good))) } else { budget(s) };
         // when there is no room for more, waiting does not help
         let is_full = |b: &Building| matches!(s.v.reader().why_idle(b.id), Some(Idle::NoRoom(_)));
         [(0, Sawmill), (1, Stonecutter)].map(|(i, maker)| {
@@ -365,7 +398,12 @@ impl Mind {
     /// What needs no more than a look every ten seconds.
     pub(super) fn tidy(&mut self, s: &Scene, commands: &mut Vec<Command>) {
         self.stop_foresters(s, commands);
-        commands.extend(self.tear_down(s));
+        self.books.no_stones = {
+            let works = s.census.of(Stonecutter).any(|b| !b.is_finished() || !b.cannot_work);
+            !works && finder(s).find(Stonecutter).is_none()
+        };
+        let command = self.give_back(s).or_else(|| self.tear_down(s));
+        commands.extend(command);
         build::limit_builders(s, commands);
         build::hurry(s, commands);
         let list = self.character.build_order(s.v.people());
@@ -403,6 +441,20 @@ impl Mind {
         }
     }
 
+    /// A site to take down when all stones are gone into them and nobody cuts any more: half of
+    /// what is there comes back, for the next stonecutter.
+    fn give_back(&self, s: &Scene) -> Option<Command> {
+        let c = s.census;
+        let is_stuck = c.finished[Sawmill] > 0 && !self.books.no_stones && !s.home.lacks_stones();
+        let works = c.of(Stonecutter).any(|b| !b.is_finished() || !b.cannot_work);
+        if !is_stuck || works || i64::from(c.offered(Good::Stone)) >= cost(s, Stonecutter)[1] {
+            return None;
+        }
+        let there = |b: &Building| cost(s, b.kind)[1] - i64::from(build::missing(s, b)[1]);
+        let sites = c.buildings.iter().filter(|b| !b.is_finished() && there(b) >= 2);
+        sites.max_by_key(|b| there(b)).map(|b| Command::DestroyBuilding { building: b.id })
+    }
+
     /// One building that is of no use any more.
     fn tear_down(&mut self, s: &Scene) -> Option<Command> {
         let (c, now) = (s.census, s.v.now());
@@ -414,8 +466,13 @@ impl Mind {
             }
         }
         self.books.idle = idle;
+        self.books.moves.retain(|id, _| c.buildings.iter().any(|b| b.id == *id));
         for b in c.buildings.iter().filter(|b| self.books.idle.contains_key(&b.id)) {
             // first to where there is more
+            let (times, last) = self.books.moves.get(&b.id).copied().unwrap_or_default();
+            if (times >= MOVES && b.kind != Lumberjack) || (times > 0 && now < last + NEXT_MOVE) {
+                continue;
+            }
             let radius = s.v.numbers().house(b.kind).radius;
             let is_other = |p: Pos| p.distance(b.work_center) > radius;
             let center = match b.kind {
@@ -425,6 +482,7 @@ impl Mind {
                 _ => None,
             };
             if let Some(center) = center {
+                self.books.moves.insert(b.id, (times + 1, now));
                 return Some(Command::SetWorkCenter { building: b.id, center });
             }
         }

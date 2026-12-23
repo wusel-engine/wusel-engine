@@ -51,7 +51,7 @@ const SAME_PLACE: i32 = 6;
 
 /// What another tower is for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Need {
+pub(super) enum Need {
     Thing(Thing),
     Grass,
     Moor,
@@ -85,7 +85,7 @@ impl Mind {
         let price = cost(s, Tower);
         if is_basic_missing || (0..2).any(|i| spare[i] < price[i]) {
             // without stones nobody ever gets to where there are some
-            if spare[1] < price[1] && s.home.lacks_stones() {
+            if spare[1] < price[1] && self.is_out_of_stones(s) {
                 self.pioneers_until = s.v.now() + STAY;
             }
             return;
@@ -111,7 +111,7 @@ impl Mind {
     }
 
     /// What the land lacks, the worst first. `is_rich`: there is enough to take any land.
-    fn needs(&self, s: &Scene, is_rich: bool) -> Vec<Need> {
+    pub(super) fn needs(&self, s: &Scene, is_rich: bool) -> Vec<Need> {
         let (c, home, people) = (s.census, s.home, s.v.people());
         let has_no_place = |kind| self.books.no_place.contains_key(&kind);
         let ore = |resource: Resource| home.riches.ore[resource.index()];
@@ -121,13 +121,17 @@ impl Mind {
                 needs.push(need);
             }
         };
-        add(home.stones.len() < FEW_STONES, Need::Thing(Thing::Stone));
+        add(home.stones.len() < FEW_STONES || self.books.no_stones, Need::Thing(Thing::Stone));
         let lacks_coal = ore(Resource::Coal) == 0 || (c.all[CoalMine] == 0 && has_no_place(CoalMine));
         let lacks_iron = ore(Resource::IronOre) == 0 || (c.all[IronMine] == 0 && has_no_place(IronMine));
         add(lacks_coal, Need::Thing(Thing::Coal));
         add(lacks_iron, Need::Thing(Thing::Iron));
         // where geologists may find some
         add(lacks_coal || lacks_iron, Need::Thing(Thing::Hope));
+        // nothing miners like is made without water
+        let has_mine = c.all[CoalMine] + c.all[IronMine] > 0;
+        let lacks_water = home.rivers.is_empty() || has_no_place(Waterworks);
+        add(has_mine && lacks_water && c.all[Waterworks] == 0, Need::Thing(Thing::River));
         let room = c.free_grass(home) - home.trees.len() as i64 - home.stones.len() as i64;
         add(room < ROOM, Need::Grass);
         add(home.stones.len() < SOME_STONES, Need::Thing(Thing::Stone));

@@ -122,6 +122,11 @@ impl Growth {
         !waits && self.is_ready() && is_seen && self.busy(kind) < IDLE
     }
 
+    // DEBUG: to be removed
+    pub(super) fn idle_kinds(&self) -> Vec<(BuildingKind, u32)> {
+        BuildingKind::ALL.iter().copied().filter(|&k| self.is_idle(k)).map(|k| (k, self.busy(k))).collect()
+    }
+
     /// They were at work nearly all the time.
     pub(super) fn is_busy(&self, kind: BuildingKind) -> bool {
         self.is_ready() && self.busy(kind) >= BUSY
