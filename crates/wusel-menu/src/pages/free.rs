@@ -272,7 +272,7 @@ impl Menu {
         let Some(p) = self.world.presets.get(self.world.preset) else { return };
         let rules = self.world.options.iter().filter(|o| o.rule && o.presets.is_some());
         let rules: Vec<(String, i32)> = rules.map(|o| (o.key.clone(), p.value(o))).collect();
-        self.change(|s| s.options = rules);
+        self.change(|s| s.set_options(rules));
     }
 
     // ---- the page ----

@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn there_and_back() {
         // of the lobby or the client, not of the rules
-        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key"];
+        let elsewhere = ["shared_tribes", "coop_campaign", "debug_build_key", "more_tribes"];
         type Turn = fn(&[(String, i32)]) -> Values;
         let games: [(Game, Turn); 3] =
             [(Game::S2, |v| of_s2(&s2(v))), (Game::S3, |v| of_s3(&s3(v))), (Game::S4, |v| of_s4(&s4(v)))];

@@ -38,7 +38,8 @@ pub struct Tribe {
 }
 
 impl GameId {
-    /// The numbers of the tribes people can choose.
+    /// The numbers of the game's own tribes that people can choose. (Those of other games
+    /// follow in [`GameId::adopted`].)
     pub fn tribes(self) -> &'static [u8] {
         match self {
             GameId::S1 => &[0],
@@ -514,8 +515,9 @@ impl Setup {
                 guise: None,
             });
             if p.fixed || fixed.is_some() || p.tribe.is_some_and(|t| !self.playable().contains(&t.game)) {
-                // (here it can be the tribe whose pictures it had)
-                p.tribe = fixed.or(p.guise.filter(|g| self.playable().contains(&g.game)));
+                // (here it can be the tribe whose pictures it had, or the same one by this game's rules)
+                let was = p.tribe.filter(|_| !p.fixed);
+                p.tribe = fixed.or(p.guise.filter(|g| self.playable().contains(&g.game))).or_else(|| self.moved(was?));
             }
             p.fixed = fixed.is_some();
             if let Some(old) = &p.computer {
@@ -531,7 +533,7 @@ impl Setup {
             }
             self.places.push(p);
         }
-        self.check_guises();
+        self.check_tribes();
         let n = self.places.len() as u8;
         for p in &mut self.people {
             p.ready = false;
@@ -589,13 +591,14 @@ impl Setup {
     /// player goes. The place keeps its tribe if people can play it.
     fn computer_makes_room(&mut self) -> Option<u8> {
         let can_go = |p: &Place| {
-            let playable = p.tribe.is_none_or(|t| t.game.tribes().contains(&t.number));
+            let playable = p.tribe.is_none_or(|t| t.game.all_tribes().any(|n| n == t.number));
             !p.closed && p.computer.is_some() && (playable || !p.fixed)
         };
         let at = self.places.iter().position(can_go)?;
+        let offered = self.offered();
         let p = &mut self.places[at];
         p.computer = None;
-        p.tribe = p.tribe.filter(|t| t.game.tribes().contains(&t.number));
+        p.tribe = p.tribe.filter(|t| p.fixed || offered.contains(t));
         self.check_guises();
         Some(at as u8 + 1)
     }
@@ -629,7 +632,6 @@ impl Setup {
             return false;
         }
         let before = self.clone();
-        let playable = self.playable();
         match wish {
             Wish::Join { local, name: n, device } => {
                 if (local as usize) < MAX_LOCAL && self.person(machine, local).is_none() {
@@ -658,19 +660,21 @@ impl Setup {
                 }
             }
             Wish::Tribe { local, tribe } => {
+                let offered = self.offered();
                 if let Some(p) = self.own_place(machine, local)
                     && !p.fixed
-                    && tribe.is_none_or(|t| t.game.tribes().contains(&t.number) && playable.contains(&t.game))
+                    && tribe.is_none_or(|t| offered.contains(&t))
                 {
                     (p.tribe, p.guise) = (tribe, None);
                 }
             }
             Wish::Guise { local, tribe, guise } => {
-                let offered = |p: &Place| match p.fixed {
+                let offered = self.offered();
+                let can = |p: &Place| match p.fixed {
                     true => tribe == p.tribe,
-                    false => tribe.is_none_or(|t| t.game.tribes().contains(&t.number) && playable.contains(&t.game)),
+                    false => tribe.is_none_or(|t| offered.contains(&t)),
                 };
-                if let Some(p) = self.own_place(machine, local).filter(|p| offered(p)) {
+                if let Some(p) = self.own_place(machine, local).filter(|p| can(p)) {
                     (p.tribe, p.guise) = (tribe, guise);
                     self.check_guises();
                     // (one that does not go with the tribe changes nothing at all)
@@ -802,7 +806,7 @@ impl Setup {
     pub fn all_tribes(&self, player: u8) -> Vec<Tribe> {
         match self.place(player) {
             Some(p) if p.computer.is_some() && !p.fixed => {
-                let mut all = ai::tribes_of(self.playable());
+                let mut all = self.offered();
                 all.retain(|t| !ai::for_tribe(*t).is_empty());
                 all
             }
@@ -825,7 +829,6 @@ impl Setup {
     /// The tribes to choose from for a place, those of the map's game first: a
     /// computer player offers those it can play.
     pub fn tribes(&self, player: u8) -> Vec<Tribe> {
-        let playable = self.playable();
         let Some(place) = self.place(player) else { return Vec::new() };
         if let Some(t) = place.tribe.filter(|_| place.fixed) {
             return vec![t];
@@ -833,9 +836,9 @@ impl Setup {
         match place.computer.as_ref().and_then(ai::find) {
             Some(ai) => {
                 let plays = |t: &Tribe| ai.about().plays(*t);
-                ai::tribes_of(playable).into_iter().filter(plays).collect()
+                self.offered().into_iter().filter(plays).collect()
             }
-            None => ai::tribes_of(playable),
+            None => self.offered(),
         }
     }
 
@@ -966,6 +969,7 @@ impl Setup {
     /// chance in it (Settlers IV always begins the same way).
     pub fn begin(&self, map: &MapData, path: Option<&Path>, book: &Rulebook, seed: u64) -> Result<Match, String> {
         let mut s = self.clone();
+        s.check_tribes();
         for i in 0..s.places.len() {
             // people without a tribe play the first one
             if s.places[i].computer.is_none() && s.places[i].tribe.is_none() {
@@ -1103,9 +1107,12 @@ impl Setup {
         let peoples = self.numbers(GameId::S3)?;
         let teams = self.teams();
         let seat = |i: usize| {
-            let people = S3_PEOPLES[peoples[i] as usize % S3_PEOPLES.len()];
+            let people = S3_PEOPLES[peoples[i] as usize];
             self.taken(i as u8 + 1).then_some(load::Seat { people, team: teams[i] })
         };
+        if let Some(n) = peoples.iter().find(|&&n| usize::from(n) >= S3_PEOPLES.len()) {
+            return Err(format!("this version does not know tribe {n} of {}", GameId::S3.title()));
+        }
         // (of a mission: also who plays, and with whom)
         let mut setup = load::Setup::of_map(map).map_err(|e| e.to_string())?;
         options::apply_s3(&self.options, &mut setup.options);
@@ -1253,6 +1260,7 @@ fn share_a_screen(a: GameId, b: GameId) -> bool {
 
 fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
     use wusel_s2::data::Nation::*;
+    let tribe = tribe.home();
     match (tribe.game, tribe.number) {
         (GameId::S2, n) => S2_NATIONS[usize::from(n) % S2_NATIONS.len()],
         (_, 1) => Vikings,
