@@ -557,8 +557,17 @@ def mouth(at_, out, wide, high, stones, dark, ember=None, count=9, size=3, deep=
         p, u = a.lerp(b, min(1, s / L)), (b - a).normalized()
         rock(stones, p + u.cross(o) * size * .1 + o * .6, (total / count * .54, deep * .5, size * .6), .72, .25, (u, o, u.cross(o)), tint=rnd.choice(tints) if tints else (1, 1, 1))
     if ember:
-        q = c + o * 1.2
-        heap(ember, q.x, q.y, wide * .3, high * .24, wide * .13, 24)
+        fire(ember, c, o, wide, high)
+
+
+def fire(mat, c, o, wide, high, count=26):
+    """Embers that lie inside an opening."""
+    d = V((-o.y, o.x, 0))
+    for _ in range(count):
+        q = r(-.38, .38)
+        z = r(0, .34) * (1 - abs(q) * 1.6)
+        s = wide * r(.05, .1)
+        rock(mat, c + d * q * wide + V((0, 0, z * high + s * .6)) + o * r(.3, 1), (s * 1.2, s, s), .6, .5, (d, o, (0, 0, 1)), 1, smooth=False, tint=(1, r(.5, 1), r(.4, 1)))
 
 
 # ---- materials -------------------------------------------------------------------------------------------------------
