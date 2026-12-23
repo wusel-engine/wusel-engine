@@ -16,10 +16,11 @@ use crate::landscape::{TILE_H, TILE_W};
 use crate::objects::SpriteCache;
 use crate::scene::Draw;
 use crate::sprite::{Atlas, Batch, SpriteRef};
+use crate::ui::guise::Shown;
 use std::collections::HashMap;
 use wusel_formats::gamedata::BuildingInfo as Plan;
 use wusel_formats::gfx::{GfxFile, player_color};
-use wusel_formats_s3::contents::{Action, Building, Good, People, Settler};
+use wusel_formats_s3::contents::{Action, Building, Direction, Good, People, Settler};
 use wusel_game::entity::{Activity, Building as House, Entity, Kind, RoleState};
 use wusel_game::game::{Game, MS_PER_TICK};
 use wusel_game::vehicle::{Vehicle, vt};
@@ -174,12 +175,26 @@ impl Faces {
 type Card<'a> = (&'a wgpu::Device, &'a wgpu::Queue);
 
 impl SpriteCache {
-    /// A building of Settlers III for the menu: its pictures and where they go. `grey`: it cannot
-    /// be built now.
-    pub fn portrait(&mut self, card: Card, btype: u16, people: People, grey: bool) -> Vec<(SpriteRef, [f32; 2])> {
-        let Some(house) = same::building(btype, people) else { return Vec::new() };
-        let what = BuildingInfo { own: house.own, ..BuildingInfo::new(house.kind, people) };
-        self.still(card, if grey { GREY } else { 0 }, |look, parts| look.building(&what, Moment::default(), parts))
+    /// What a panel shows, by Settlers III: its pictures and where they go; none if there is none.
+    /// `grey`: one cannot have it now.
+    pub fn icon(&mut self, card: Card, what: Shown, people: People, color: u8, grey: bool) -> Vec<(SpriteRef, [f32; 2])> {
+        let color = if grey { GREY } else { color };
+        match what {
+            Shown::House(btype) => {
+                let Some(house) = same::building(btype, people) else { return Vec::new() };
+                let what = BuildingInfo { own: house.own, ..BuildingInfo::new(house.kind, people) };
+                self.still(card, color, |look, parts| look.building(&what, Moment::default(), parts))
+            }
+            Shown::Settler(stype) => {
+                let Some(kind) = same::settler(stype, people) else { return Vec::new() };
+                let what = SettlerInfo { kind, people, action: Action::NoAction, direction: Direction::SouthWest, good: Good::NoMaterial, progress: 0.0 };
+                self.still(card, color, |look, parts| look.settler(&what, parts))
+            }
+            Shown::Good(number) => {
+                let Some(good) = same::other_good(number, people) else { return Vec::new() };
+                self.still(card, color, |look, parts| look.stack(good, 1, parts))
+            }
+        }
     }
 
     /// A machine or ship for the panels, seen from the side.

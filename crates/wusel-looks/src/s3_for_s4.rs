@@ -147,6 +147,19 @@ pub fn good(number: u8, people: People) -> Option<Good> {
     good_named(name, people)
 }
 
+/// The good that a people has in the place of one of Settlers IV, if it is another one: what they
+/// drink and what they make it of.
+pub fn other_good(number: u8, people: People) -> Option<Good> {
+    let name = defines::name(GOODS, i32::from(number))?.strip_prefix("GOOD_")?;
+    let other = match name {
+        "AGAVE" | "SUNFLOWER" | "HONEY" | "MEAD" | "TEQUILA" | "SUNFLOWEROIL" => true,
+        "WINE" => people != People::Roman,
+        "GOAT" | "SHEEP" | "GOOSE" => true,
+        _ => false,
+    };
+    good_named(name, people).filter(|_| other)
+}
+
 fn good_named(name: &str, people: People) -> Option<Good> {
     Some(match name {
         "AGAVE" | "SUNFLOWER" => crop(people).2,
@@ -582,6 +595,15 @@ mod tests {
             assert_eq!(count("BUILDING_SAWMILL", people), 0);
         }
         assert_eq!(count("BUILDING_CHARCOALMAKER", People::Roman), 0);
+    }
+
+    #[test]
+    fn panels_show_what_a_people_drinks() {
+        let good = |name: &str| GOODS.iter().find(|g| g.1 == name).map(|g| g.0 as u8).unwrap();
+        assert_eq!(other_good(good("GOOD_WINE"), People::Roman), None);
+        assert_eq!(other_good(good("GOOD_WINE"), People::Egyptian), Some(Good::Keg));
+        assert_eq!(other_good(good("GOOD_TEQUILA"), People::Asian), Some(Good::Liquor));
+        assert_eq!(other_good(good("GOOD_BOARD"), People::Asian), None);
     }
 
     #[test]
