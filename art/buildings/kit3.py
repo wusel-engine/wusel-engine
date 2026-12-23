@@ -298,7 +298,7 @@ def frieze(corners, count, colors, thick=.6):
                 mesh("tooth", [p + n * thick * k for p in q], [(0, 1, 2)], c)
 
 
-def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=13, roof=True, band_=None, plain=False):
+def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=13, roof=True, band_=None, plain=False, pegs=0):
     """The leaning walls of an Egyptian house: a foot of rough stones, golden blocks, pale courses, a painted band,
     a rim with knobs and a grid of beams as its roof. `doors`: (wall, from, to, height) on wall 0 (left) or 1 (right).
     `band_`: colours of the painted tiles below the rim."""
@@ -345,6 +345,8 @@ def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=1
         back(band, trim if band_ else teeth[2], 0)
         if not band_:
             frieze(band, max(4, round((W - 2 * inset) / 5)), teeth)
+    if pegs:
+        ring(pegs, 3.4, 2.6, 5, trim, 9, 6.2)
     if band_:
         ring(top + 1, 1.9, 6.2, 1.6, list(band_), 4.4, 1.5)
     # stones that stick out at the corners
