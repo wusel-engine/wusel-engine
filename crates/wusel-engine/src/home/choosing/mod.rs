@@ -831,8 +831,9 @@ impl Choosing {
             let small = (SMALL, high.round().clamp(16.0, 2.0 * SMALL as f32) as u32);
             let t = self.stage.small(gpu, self.format, self.seats.len(), small);
             self.paint.set_view(d, MINI, &t.create_view(&Default::default()), small.0, small.1);
+            // (shown as wide as the map pictures of the menu, where low land is stretched)
             for s in &mut self.seats {
-                s.ui.picture(MINI, small.0 as f32, small.1 as f32);
+                s.ui.picture(MINI, small.0 as f32, small.0 as f32 / self.layout.aspect());
             }
             self.small = Some(t);
         }
