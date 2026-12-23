@@ -6,18 +6,17 @@ from outfits import *
 
 # --- charcoal burners
 
-@figure("s3-egyptian-burner", "s3", MAN, {**EGYPT, **dict(cloth=C(214, 208, 200, vary=.12, grain=(.35, .35, .35)))}, BURNER["s3"])
+@figure("s3-egyptian-burner", "s3", MAN, {**EGYPT, **dict(cloth=C(248, 244, 238, vary=.08, grain=(.35, .35, .35)))}, BURNER["s3"])
 def _(s, b, x):
     egyptian(s, b, cuffs="leather")
-    apron(s, b, "leather", top=.3, low=-3.9, wide=30, bib=30)
+    apron(s, b, "leather", top=.3, low=-3.4, wide=17, bib=24)
     loads(s, b, x)
 
 
 @figure("s3-asian-burner", "s3", MAN, {**ASIA, **dict(cloth=C(140, 70, 40))}, BURNER["s3"])
 def _(s, b, x):
-    asian(s, b, cuffs="cloth")
-    headband(s, b, "cloth", out=.45, wide=1.2)
-    apron(s, b, "leather", top=.3, low=-3.9, wide=34, bib=26)
+    asian(s, b)
+    apron(s, b, "leather", top=.3, low=-3.4, wide=24, bib=24)
     loads(s, b, x)
 
 
@@ -41,8 +40,10 @@ def _(s, b, x):
 
 @figure("s4-mayan-burner", "s4", SLIGHT4, {**MAYA, "cloth": C(92, 50, 20)}, BURNER["s4"])
 def _(s, b, x):
-    mayan4(s, b, tuft=False, cuffs="cloth")
-    vest(s, b, "cloth", low=.3, gap=30, out=.7)
+    mayan4(s, b, hairs="cap", tuft=False, cuffs="cloth")
+    headband(s, b, "cloth", .36, 1.1, .5, knot=False)
+    vest(s, b, "team", low=.2, gap=34, out=.6)
+    apron(s, b, "leather", top=.34, low=-3.6, wide=46, bib=24)
     ring(s, b, .15, 5.6, 6.1, .5, 1.1, "cloth")
     loads(s, b, x)
 
@@ -67,96 +68,75 @@ def alchemy(s, b, x, vessel="glass", size=1.0):
         bowl(s, base, np.eye(3), "bowl", "brew", 1.05 * size)
         toward = unit((base - r) * V(1, 1, 0) + V(.01, 0, 0))
         tip = axes(toward) @ turn(0, 118 * x["tilt"])
-        flask(s, r, tip, "potion", vessel, 1.0 * size)
+        flask(s, r, tip, "potion", vessel, .8 * size)
         if 0 < x["pour"] < 1:
             drops(s, r + tip @ V(0, 0, 2.4), base + V(0, 0, 1.4), "potion", x["pour"])
         puff(s, base + V(0, 0, 1.5), ("fumes", "fumes2", "fumes", "fumes3"), x["puff"], 1.15, 13)
+    elif not k:  # on the way his bottle is in the hand
+        p, H = b.hand("R")
+        flask(s, p + V(0, 0, .4), axes(unit(V(0, 0, 1) + H @ V(.3, 0, 0))), "potion", vessel, .8 * size)
 
 
-def vials(s, b, k=.05, n=4):
+def vials(s, b, k=.05, n=2):
     """Little bottles at the belt."""
     p, R = b.at(max(k, 0))
     gx, gy = b.girth(k)
     for i in range(n):
-        a = math.radians((-72, -44, 44, 72)[i % 4])
+        a = math.radians((-58, 58, -86, 86)[i % 4])
         q = p + R @ V(math.cos(a) * 6.6 * gx, math.sin(a) * 7.2 * gy, -1.0)
-        s.lathe(q, R, [(.1, -2.0), (1.0, -1.7), (1.05, -.2), (.5, .5), (.6, 1.1), (.1, 1.1)], ("potion", "brew", "brim", "gem3")[i % 4], 9)
+        s.lathe(q, R, [(.1, -2.0), (1.0, -1.7), (1.05, -.2), (.5, .5), (.6, 1.1), (.1, 1.1)], ("bowl", "vial", "vial", "bowl")[i % 4], 9)
 
 
-ALCHEMY = {**GOODS, **dict(cloth=C(70, 62, 130), apron=C(120, 74, 40), beard=C(214, 210, 206, vary=.15))}
+ALCHEMY = {**GOODS, **dict(vial=C(70, 130, 70, shine=.2), cloth=C(70, 62, 130), apron=C(120, 74, 40), beard=C(214, 210, 206, vary=.15))}
 
 
-@figure("s4-roman-alchemist", "s4", MAN4, {**ROME4, **ALCHEMY, **dict(cloth=C(52, 46, 96), hair=C(178, 174, 172, vary=.2), edge=C(224, 170, 50, shine=.3))}, acts.alchemist(13))
+@figure("s4-roman-alchemist", "s4", MAN4, {**ROME4, **ALCHEMY}, acts.alchemist(13))
 def _(s, b, x):
-    """An old man in a long tunic, a violet mantle over the shoulders, laurel on the bald head."""
-    face(s, b, brow="hair", nose=1.1)
-    hair(s, b, style="ring", thick=.9)
-    beard(s, b, "hair", 1.0)
-    limbs(s, b, shoes="sandals", sleeve=("team", .85, 1.0))
-    robe(s, b, "team", low=-8.6)
-    hem(s, b, -8.6, 6.5, 7.1, "edge", .8)
-    mantle(s, b, "cloth", -4.2, "edge", 62)
-    belt(s, b)
+    """Tunic with a broad belt, short beard; bottles at the belt and one in the hand."""
+    roman4(s, b)
+    beard(s, b, "hair", .5)
+    ring(s, b, .16, 5.7, 6.2, .6, 2.6, "strap")
     vials(s, b)
     alchemy(s, b, x)
 
 
-@figure("s4-viking-alchemist", "s4", {**MAN4, "girth": ((0, 1.04, 1.02), (.3, 1.06, 1.02), (.6, .95, .94), (.8, .88, .90), (1, .88, .88))}, {**VIKING, **ALCHEMY, **dict(cloth=C(66, 78, 128), fur=C(122, 92, 64, vary=.25), apron=C(150, 92, 40, shine=.1), hair=C(206, 160, 90))}, acts.alchemist(13))
+@figure("s4-viking-alchemist", "s4", {**MAN4, "hip": 13.8, "thigh": 6.3, "shin": 6.0, "stride": 7.4, "girth": ((0, 1.12, 1.08), (.3, 1.2, 1.12), (.6, 1.08, 1.04), (1, 1.0, 1.0))}, {**VIKING, **ALCHEMY, **dict(apron=C(150, 84, 36, shine=.1), hair=C(240, 142, 44))}, acts.alchemist(13))
 def _(s, b, x):
-    """A rune man: blue hood, long fair beard, collar of brown fur, leather apron."""
+    """Bald above, a wreath of fair hair and a long beard, leather apron."""
     face(s, b, brow="hair", nose=1.15)
-    hood(s, b, "cloth", .7)
-    limbs(s, b, shoes="boots", sleeve=("team", 1.4, 1.1), cuffs="glove", leggings=("trousers", 1.4, .4))
-    robe(s, b, "team", low=-5.0)
-    collar(s, b, "fur", wide=.95)
-    apron(s, b, "apron", top=.5, low=-5.4, wide=50, bib=36)
-    beard(s, b, "hair", 1.7)
+    hair(s, b, style="ring", thick=1.0, ridge=.5)
+    limbs(s, b, shoes="boots", sleeve=("team", .28, 1.0), cuffs="glove", leggings=("trousers", 1.3, .4))
+    tunic(s, b, low=-2.6)
+    apron(s, b, "apron", top=.3, low=-4.0, wide=52, bib=30)
+    beard(s, b, "hair", 1.25)
     belt(s, b)
     vials(s, b)
     alchemy(s, b, x)
 
 
-@figure("s4-mayan-alchemist", "s4", SLIGHT4, {**MAYA, **ALCHEMY, **dict(glass=C(206, 132, 62), cloth=C(38, 150, 140), plume=C(40, 170, 90), plume2=C(30, 110, 180), bone=C(236, 226, 200), paint=C(60, 90, 200))}, acts.alchemist(13))
+@figure("s4-mayan-alchemist", "s4", SLIGHT4, {**MAYA, **ALCHEMY, **dict(glass=C(206, 132, 62), cloth=C(110, 60, 26))}, acts.alchemist(13))
 def _(s, b, x):
-    """A healer of the woods: feathers in a golden band, turquoise collar, long white loincloth; his bottles are gourds."""
-    mayan4(s, b, tuft=False, kilts="team")
-    headband(s, b, "gold", high=.5, wide=1.4, out=.9, knot=False)
-    for i, a in enumerate((-62, -31, 0, 31, 62)):
-        q = math.radians(a)
-        d = lambda k, z: (-.45 * k - .15, math.sin(q) * k, z)
-        tail(s, b, ("plume", "plume2", "team", "plume2", "plume")[i], [d(.8, .55), d(1.05, 1.35), d(1.35, 1.75 + .35 * math.cos(q))], (.8, 1.25, .5), .4)
-    collar(s, b, "cloth", "gold", wide=1.05)
-    for f in (0, 180):  # the cloth before and behind
-        rows = []
-        for z, k in ((0, 0), (-3.4, .5), (-6.8, 1.0)):
-            p = b.pelvis + V(0, 0, z)
-            front = max(6.2 * b.girth(0)[0] + .7, max(((leg[1] - b.pelvis)[0] if f == 0 else -(leg[1] - b.pelvis)[0]) for leg in b.legs.values()) * k + 2.0 if k else 0)
-            m = 1 if f == 0 else -1
-            rows.append([p + V(m * front, w * m, 0) for w in (-2.4, -.8, .8, 2.4)])
-        s.grid(np.array(rows), "white", closed=False)
-        s.grid(np.array(rows)[::-1], "white", closed=False)
-    belt(s, b, "gold", .14, .6, 1.2, None)
+    """Hair in a golden ring, a cloth of the player's over one shoulder; his bottles are gourds."""
+    mayan4(s, b)
+    trunk(s, b, [(.10, 5.4, 5.9), (.3, 5.7, 6.2), (.55, 5.1, 5.8), (.78, 4.4, 5.3), (.95, 3.1, 3.8)], "team", out=.4, gap=(-96, 4), hem=False)
+    belt(s, b, "cloth", .14, .6, 1.3, "gold")
+    vials(s, b)
     alchemy(s, b, x)
 
 
-@figure("s4-trojan-alchemist", "s4", MAN4, {**TROY, **ALCHEMY, **dict(cloth=C(52, 92, 176), white=C(238, 234, 226), edge=C(236, 180, 50, shine=.3))}, acts.alchemist(13))
+@figure("s4-trojan-alchemist", "s4", MAN4, {**TROY, **ALCHEMY, **dict(cloth=C(158, 92, 34), hair=C(206, 140, 62, shine=.15))}, acts.alchemist(13))
 def _(s, b, x):
-    """A scholar in white and blue with the cap of Asia Minor, a dark beard."""
-    face(s, b, brow="hair")
-    hair(s, b, style="short", thick=1.1, ridge=.5)
-    cone(s, b, "team", 7.6, "edge", None, 3.4, .30)
-    beard(s, b, "hair", .8)
-    limbs(s, b, shoes="sandals", sleeve=("white", .8, .95))
-    robe(s, b, "white", low=-8.8)
-    hem(s, b, -8.8, 6.5, 7.1, "cloth", 1.1)
-    strap(s, b, [(.96, 60, 2.8, 3.6), (.86, 38, 3.9, 4.9), (.6, 8, 5.2, 5.9), (.35, -28, 5.6, 6.1), (.12, -70, 5.5, 6.1), (.1, -120, 5.5, 6.1), (.35, -165, 5.6, 6.1), (.65, 160, 5.2, 5.8), (.88, 120, 3.8, 4.8), (.96, 90, 2.8, 3.6)], 4.4, "team")
-    belt(s, b)
+    """Fair hair, a leather strap across the shirt."""
+    trojan4(s, b)
+    strap(s, b, [(.96, 60, 2.8, 3.6), (.86, 38, 3.9, 4.9), (.6, 8, 5.2, 5.9), (.35, -28, 5.6, 6.1), (.12, -70, 5.5, 6.1), (.1, -120, 5.5, 6.1), (.35, -165, 5.6, 6.1), (.65, 160, 5.2, 5.8), (.88, 120, 3.8, 4.8), (.96, 90, 2.8, 3.6)], 1.8, "cloth")
+    ring(s, b, .14, 5.7, 6.2, .6, 2.2, "cloth")
+    vials(s, b)
     alchemy(s, b, x)
 
 
 # --- hunters
 
-HUNT = dict(bow=C(196, 104, 34, shine=.2), string=C(226, 216, 190, vary=0), shaft=C(222, 176, 100), feather=dict(color="team", vary=0), quiver=C(140, 74, 32, vary=.15), meat=C(170, 44, 30, vary=.2, shine=.12), meatcut=C(226, 110, 96), bone=C(240, 232, 214),
+HUNT = dict(bow=C(196, 104, 34, shine=.2), string=C(226, 216, 190, vary=0), shaft=C(222, 176, 100), feather=dict(color="team", vary=0), quiver=C(178, 102, 44, vary=.15), meat=C(170, 44, 30, vary=.2, shine=.12), meatcut=C(226, 110, 96), bone=C(240, 232, 214),
             deer=C(168, 104, 52, vary=.12), antler=C(226, 206, 160), fur=C(196, 140, 72, vary=.2), spot=C(56, 32, 18))
 
 
@@ -188,56 +168,34 @@ def hunting(s, b, x, size=12.0, **more):
         ham(s, a * (1 - q) + z * q, V(.2, -1, .1) * (1 - q) + (b.C @ V(-1, .1, -.12)) * q)
 
 
-@figure("s3-roman-hunter", "s3", MAN, {**ROME, **HUNT, **dict(hat=C(70, 120, 40), plume=C(240, 236, 226))}, acts.hunter(12))
+@figure("s3-roman-hunter", "s3", MAN, {**ROME, **HUNT}, acts.hunter(12))
 def _(s, b, x):
-    """Green felt hat with a white feather, a pelt over the shoulder, boots."""
-    roman(s, b, shoes="boots", cuffs="leather")
-    p, R = brim(s, b, "hat", 1.7, 6.0, .06, "leather", -12, -.5, .52)
-    s.tube([p + R @ V(0, 5.4, 1.0), p + R @ V(-3.4, 6.2, 5.6), p + R @ V(-7.4, 5.6, 8.4)], [(.6, .5), (1.4, .6), (.3, .3)], "plume", 8, 4)
-    vest(s, b, "fur", gap=30)
+    """Tunic, a leather band around the hair, quiver and strap."""
+    roman(s, b)
     belt(s, b)
     hunting(s, b, x)
 
 
-@figure("s3-egyptian-hunter", "s3", MAN, {**EGYPT, **HUNT, **dict(hide=C(246, 226, 160, vary=.08), hair=C(40, 26, 22), bow=C(200, 120, 44, shine=.15), plume=C(240, 240, 236))}, acts.hunter(12))
+@figure("s3-egyptian-hunter", "s3", MAN, {**EGYPT, **HUNT, **dict(bow=C(200, 120, 44, shine=.15))}, acts.hunter(12))
 def _(s, b, x):
-    """Black hair with a red band and an upright ostrich feather, a leopard's skin across the chest."""
-    face(s, b)
-    hair(s, b, style="bob", thick=1.0, ridge=.2)
-    headband(s, b, "team", .40, 1.1, .75, knot=True)
-    tail(s, b, "plume", [(-.75, .45, .5), (-.95, .55, 1.5), (-1.35, .55, 2.0)], (.7, 1.3, .5), .45)
-    limbs(s, b, shoes="bare", cuffs="blue")
-    trunk(s, b, CHEST, "skin")
-    kilt(s, b, top=.34)
-    trunk(s, b, [(.10, 5.5, 6.0), (.3, 5.7, 6.2), (.55, 5.1, 5.8), (.78, 4.4, 5.3), (.95, 3.1, 3.8)], "hide", out=.45, gap=(-88, 14), hem=False)
-    spots(s, b, "spot", (.12, .85), 4, 26, None, .8)
-    beads(s, b, .30, 5.9, 6.3, ("blue", "band", "red"))
+    """The white cloth of his people with a band of the player's, blue collar and cuffs."""
+    egyptian(s, b)
     hunting(s, b, x)
 
 
-@figure("s3-asian-hunter", "s3", MAN, {**ASIA, **HUNT, **dict(fur=C(142, 92, 50, vary=.2), straw=C(236, 168, 52, vary=.2, grain=(1.2, .3, 1.2)), bow=C(150, 40, 30, shine=.2))}, acts.hunter(12))
+@figure("s3-asian-hunter", "s3", MAN, {**ASIA, **HUNT, **dict(bow=C(150, 40, 30, shine=.2))}, acts.hunter(12))
 def _(s, b, x):
-    """A tall lacquered bow, a fur vest, the hair in a high knot with a cloth of the player's."""
-    face(s, b)
-    hair(s, b, style="crop", thick=.8, ridge=.2)
+    """A tall lacquered bow, the hair in a high knot with a cloth of the player's."""
+    asian(s, b, knot=False)
     topknot(s, b, band="team")
-    tail(s, b, "hair", [(-.6, 0, 1.4), (-1.3, 0, 1.2), (-1.7, 0, .2)], (.9, 1.0, .4))
-    limbs(s, b, shoes="shoes", leggings=("trousers", 1.7, .15), cuffs="leather")
-    trunk(s, b, CHEST, "skin")
-    kilt(s, b, top=.24)
-    vest(s, b, "fur", low=.06, gap=34, out=.8)
     belt(s, b, "leather", .14)
     hunting(s, b, x, 13.5)
 
 
-@figure("s3-amazon-hunter", "s3", WOMAN, {**AMAZON, **HUNT, **dict(hide=C(232, 160, 66, vary=.12), hair=C(196, 74, 20), plume=C(40, 160, 70), plume2=C(240, 200, 60), bow=C(120, 66, 34, shine=.15))}, acts.hunter(12))
+@figure("s3-amazon-hunter", "s3", WOMAN, {**AMAZON, **HUNT, **dict(hair=C(92, 44, 24), bow=C(120, 66, 34, shine=.15))}, acts.hunter(12))
 def _(s, b, x):
-    """Red hair with green feathers, a spotted hide over one shoulder."""
-    amazon(s, b, cuffs="leather", low=-3.6)
-    headband(s, b, "leather", .42, 1.0, .8, knot=False)
-    for m in (.25, .7):
-        tail(s, b, "plume" if m < .5 else "plume2", [(-.8, m, .6), (-1.0, m * 1.3, 1.5), (-1.5, m * 1.5, 2.1)], (.6, 1.15, .4), .4)
-    trunk(s, b, [(.12, 4.4, 4.8), (.42, 3.7, 4.0), (.7, 4.1, 4.6), (.92, 3.0, 3.6)], "hide", out=.6, gap=(-100, 10), hem=False)
-    spots(s, b, "spot", (.15, .85), 5, 20, None, -.6)
+    """Brown hair in a leather band, short dress and belt."""
+    amazon(s, b, hairs="cap", cuffs="leather")
+    headband(s, b, "leather", .42, 1.0, .5, knot=False)
     belt(s, b, "leather", .16, .6, 1.3)
     hunting(s, b, x, 12.5)
