@@ -46,7 +46,7 @@ pub fn start_with(map: &Map, mission: &Mission, options: Options, seed: u64) -> 
     };
     let on_map = map.start_positions();
     let headquarters = |(i, seat): (usize, &Seat)| {
-        let at = seat.hq.or(on_map.get(i).copied().flatten());
+        let at = on_map.get(i).copied().flatten().or(seat.hq);
         at.map(Pt::from)
     };
     let headquarters: Vec<_> = mission.seats.iter().enumerate().map(headquarters).collect();
