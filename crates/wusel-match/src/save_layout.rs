@@ -17,13 +17,21 @@ macro_rules! layout {
     };
 }
 
-/// Colours, computer players, changed numbers, curves.
-pub static BESIDE: History =
-    History { root: "Beside", current: SAVE_FORMAT, layouts: &[layout!(2, "0.4.206 –", "beside/2.json"), layout!(1, "0.4.0 – 0.4.205", "beside/1.json")], renames: &[] };
+/// Colours, computer players, changed numbers, curves, whose pictures.
+pub static BESIDE: History = History {
+    root: "Beside",
+    current: SAVE_FORMAT,
+    layouts: &[layout!(2, "0.4.206 –", "beside/2.json"), layout!(1, "0.4.0 – 0.4.205", "beside/1.json")],
+    renames: &[],
+};
 
 /// What connects two games on one map.
-pub static MIXED: History =
-    History { root: "Rest", current: SAVE_FORMAT, layouts: &[layout!(2, "0.4.206 –", "mixed/2.json"), layout!(1, "0.4.0 – 0.4.205", "mixed/1.json")], renames: &[] };
+pub static MIXED: History = History {
+    root: "Rest",
+    current: SAVE_FORMAT,
+    layouts: &[layout!(2, "0.4.206 –", "mixed/2.json"), layout!(1, "0.4.0 – 0.4.205", "mixed/1.json")],
+    renames: &[],
+};
 
 #[cfg(test)]
 mod tests {
