@@ -68,6 +68,39 @@ fn the_same_with_a_controller() {
     assert!(started(&d).is_some(), "{:?}", d.client.done);
 }
 
+/// The Vikings of Settlers IV live by the rules of Settlers III: chosen like any other tribe,
+/// as long as the option allows it.
+#[test]
+fn a_tribe_of_another_game() {
+    use wusel_match::{GameId, setup::Tribe};
+    let mut d = desk(sample::full());
+    d.show("maps");
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S3 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    assert_eq!(d.menu.page(), "free");
+    d.wait(0.5);
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    let vikings = Tribe { game: GameId::S3, number: 4 };
+    let all = d.menu.world.setup.as_ref().unwrap().all_tribes(own);
+    let at = 1 + all.iter().position(|t| *t == vikings).expect("they are offered");
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    // (the list is longer than its window)
+    d.ui.focus(0, format!("choice:{at}").as_str(), 0);
+    d.wait(0.6);
+    let texts = |d: &Desk| d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>();
+    assert!(d.reads("Vikings"), "{:?}", texts(&d));
+    d.click(&format!("choice:{at}"));
+    d.wait(0.4);
+    let place = |d: &Desk| d.menu.world.setup.as_ref().unwrap().place(own).unwrap().clone();
+    assert_eq!((place(&d).tribe, place(&d).guise), (Some(vikings), None));
+    assert!(d.reads("IV Vikings"), "{:?}", texts(&d));
+    d.click("begin");
+    assert_eq!(started(&d).expect("a match has begun").place(own).unwrap().tribe, Some(vikings));
+}
+
 #[test]
 fn another_computer_player_and_its_tribes() {
     let mut d = desk(sample::full());
