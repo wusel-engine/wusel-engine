@@ -43,10 +43,10 @@ pub fn own_titles() -> impl Iterator<Item = (String, String)> {
 /// A tribe's war machine.
 pub(super) fn war_machine(tribe: u8) -> Option<String> {
     Some(match tribe {
-        folk::EGYPTIANS => tr!("own-catapult"),
+        folk::EGYPTIANS => tr!("own-ballista"),
         folk::ASIANS => tr!("own-cannon"),
         folk::AMAZONS => tr!("own-gong"),
-        folk::ROMANS_3 => tr!("own-ballista"),
+        folk::ROMANS_3 => tr!("own-catapult"),
         _ => return None,
     })
 }

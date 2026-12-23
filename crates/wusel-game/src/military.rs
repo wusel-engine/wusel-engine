@@ -147,9 +147,6 @@ pub mod missile {
     /// Missile of a war machine or warship.
     pub fn of_vehicle(warship: bool, tribe: u8) -> u8 {
         match (crate::folk::kin(tribe), warship) {
-            _ if tribe == crate::folk::EGYPTIANS => STONE_ROMAN,
-            // bolts of a ballista
-            _ if tribe == crate::folk::ROMANS_3 => BULLET,
             (1, false) => THORSHAMMER,
             (1, true) => STONE_VIKING,
             (2, _) => STONE_MAYA,

@@ -18,7 +18,7 @@ ground 1 3 4
 swap GOOSE PIG
 swap SUNFLOWEROIL BEER
 swap BACKPACKCATAPULT SLING
-swap EXPLOSIVEARROW AMMO
+swap EXPLOSIVEARROW BOLT
 # (in the building menu the brewery has the place of the kin's brewery)
 instead SUNFLOWEROILMAKERHUT BREWERY
 without SUNFLOWERFARMERHUT
@@ -26,7 +26,7 @@ without SULFURMINE
 
 drink BEER GRAINFARM BREWERY
 transport BOARD STONE LOG IRONBAR IRONORE COAL BREAD FISH MEAT FLOUR GRAIN PIG WATER SWORD BOW SLING
-transport ARMOR AMMO SHOVEL HAMMER AXE PICKAXE SAW ROD SCYTHE GOLDBAR GOLDORE BEER SULFUR
+transport ARMOR BOLT SHOVEL HAMMER AXE PICKAXE SAW ROD SCYTHE GOLDBAR GOLDORE BEER SULFUR
 
 #        building            boards stones gold
 building WOODCUTTERHUT       1 4
@@ -66,8 +66,8 @@ building GUARDTOWERBIG       6 8
 building CASTLE              6 16
 building SHIPYARDA           1 6
 building PORTA               1 4
-# stones become what the catapult throws, grain and water become beer
-building AMMOMAKERHUT        2 4  from ROMAN AMMOMAKERHUT  worker AMMOMAKER
+# the ballista shoots bolts of wood; grain and water become beer
+building AMMOMAKERHUT        2 4  from ROMAN AMMOMAKERHUT  worker AMMOMAKER  swap STONE BOARD  swap AMMO BOLT
 building BREWERY             2 5  from VIKING MEADMAKERHUT  worker BREWER  swap HONEY GRAIN  swap MEAD BEER
 
 # The slinger hits from afar, and bowmen twice as hard.
@@ -77,11 +77,11 @@ soldier SLINGER_01  BACKPACKCATAPULTIST_01  80  5 0
 soldier SLINGER_02  BACKPACKCATAPULTIST_02  120 8 0
 soldier SLINGER_03  BACKPACKCATAPULTIST_03  170 10 0
 
-# The catapult: a little less wood and iron than others, slower, hits harder.
+# The ballista: light and cheap, quick, weaker shots.
 #       type        like   boards iron health armor damage reload shots
-vehicle WARMACHINE  ROMAN  7 2 230 2 60 60 32
-vehicle WARSHIP     ROMAN  13 3 480 2 55 56 92
-ammo AMMO
+vehicle WARMACHINE  TROJAN 6 2 230 2 48 48 32
+vehicle WARSHIP     TROJAN 13 3 480 2 50 50 92
+ammo BOLT
 
 #     slot      effect     mana radius min max seconds
 spell GIFT      gift       12  8  3  5  20

@@ -10,12 +10,11 @@ kin ROMAN
 ground 1 3
 
 swap SHEEP PIG
-swap AMMO BOLT
 # (they need no sulfur; charcoal has its place in the menu)
 instead SULFURMINE CHARCOALMAKER
 
 drink WINE VINYARD
-transport BOARD STONE LOG IRONBAR IRONORE COAL BREAD FISH MEAT FLOUR GRAIN PIG WATER SWORD BOW ARMOR BOLT
+transport BOARD STONE LOG IRONBAR IRONORE COAL BREAD FISH MEAT FLOUR GRAIN PIG WATER SWORD BOW ARMOR AMMO
 transport SHOVEL HAMMER AXE PICKAXE SAW ROD SCYTHE GOLDBAR GOLDORE WINE SULFUR
 
 #        building            boards stones gold
@@ -57,8 +56,7 @@ building CASTLE              8 13
 building SHIPYARDA           2 5
 building PORTA               2 4
 building VINYARD             4 4
-# the ballista shoots bolts of wood
-building AMMOMAKERHUT        3 3  from ROMAN AMMOMAKERHUT  worker AMMOMAKER  swap STONE BOARD
+building AMMOMAKERHUT        3 3
 building CHARCOALMAKER       3 4  from VIKING CHARCOALMAKER  worker CHARCOALMAKER
 
 # The standard bearer heals everybody around him, each a little.
@@ -68,11 +66,11 @@ soldier STANDARDBEARER_01  MEDIC_01  95  4  2
 soldier STANDARDBEARER_02  MEDIC_02  145 5  3
 soldier STANDARDBEARER_03  MEDIC_03  210 6  4
 
-# The ballista: light, quick, weaker shots.
+# The catapult: heavy and slow, its stones hit harder.
 #       type        like  boards iron health armor damage reload shots
-vehicle WARMACHINE  ROMAN 7 3 240 2 48 48 32
-vehicle WARSHIP     ROMAN 12 4 500 2 50 50 92
-ammo BOLT
+vehicle WARMACHINE  ROMAN 8 3 240 2 62 62 32
+vehicle WARSHIP     ROMAN 12 4 500 2 55 56 92
+ammo AMMO
 
 #     slot      effect     mana radius min max seconds
 spell GIFT      gift       12  8  3  5  20

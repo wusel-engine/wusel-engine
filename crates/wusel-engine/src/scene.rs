@@ -76,8 +76,6 @@ fn tile_of(w: &World, fog: Option<&wusel_game::fog::Fog>, i: usize) -> Tile {
 pub(crate) fn vehicle_set(tribe: u8) -> u32 {
     match wusel_game::folk::kin(tribe) {
         3 => 30,
-        // (the Egyptians' catapult is the Romans')
-        _ if tribe == wusel_game::folk::EGYPTIANS => 30,
         t => 30 + u32::from(t),
     }
 }
