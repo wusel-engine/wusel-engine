@@ -56,12 +56,14 @@ pub struct Layout {
     pub groups: Vec<Group>,
     /// Nothing else can be used while it is open.
     pub modal: bool,
+    /// With the first game's frame, always at its original size.
+    pub first: bool,
 }
 
 impl Layout {
     pub fn new(title: impl Into<String>, size: (i32, i32), background: Pic) -> Self {
         let title = title.into().replace('\n', " ");
-        Self { title, size, background, groups: Vec::new(), modal: false }
+        Self { title, size, background, groups: Vec::new(), modal: false, first: false }
     }
 
     pub fn group(&mut self, x: i32, y: i32, w: i32, h: i32) -> &mut Group {
@@ -90,13 +92,14 @@ pub struct Placed {
     pub background: Pic,
     pub items: Vec<Item>,
     pub modal: bool,
+    pub first: bool,
     pub page: usize,
     pub pages: usize,
 }
 
 /// `small`: the size of a small view.
 pub fn place(look: &Look, l: Layout, small: Option<(i32, i32)>, page: usize) -> Placed {
-    let Some(view) = small else {
+    let Some(view) = small.filter(|_| !l.first) else {
         let items = l
             .groups
             .into_iter()
@@ -108,6 +111,7 @@ pub fn place(look: &Look, l: Layout, small: Option<(i32, i32)>, page: usize) -> 
             background: l.background,
             items,
             modal: l.modal,
+            first: l.first,
             page: 0,
             pages: 1,
         };
@@ -173,6 +177,7 @@ pub fn place(look: &Look, l: Layout, small: Option<(i32, i32)>, page: usize) -> 
         background: l.background,
         items,
         modal: l.modal,
+        first: false,
         page,
         pages,
     }

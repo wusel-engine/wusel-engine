@@ -11,7 +11,7 @@ use crate::arena::ObjId;
 use crate::data::BuildingType;
 use crate::event::Timer;
 use crate::geometry::{Dir, Pt};
-use crate::ground::{Resource, ResourceKind};
+use crate::ground::{Ground as _, Resource, ResourceKind};
 use crate::object::{Blocking, Kind};
 use serde::{Deserialize, Serialize};
 use wusel_formats_s2::content::MapPicture;
@@ -141,6 +141,9 @@ impl From<MapPicture> for Picture {
     fn from(picture: MapPicture) -> Self {
         match picture {
             MapPicture::Map(index) => Self { archive: 0, index: index as u16 },
+            MapPicture::First(index) => {
+                Self { archive: crate::first_land::FIRST_PICTURES, index: index as u16 }
+            }
             MapPicture::Mission { file, index } => Self { archive: file as u8 + 1, index: index as u16 },
         }
     }
@@ -192,7 +195,9 @@ impl State {
         }
         let chance = u32::from(self.settings.options.trees_per_animal);
         let mut animals = None;
-        if !(3..=5).contains(&kind) && self.rng.rand(chance) == 0 {
+        // Nobody but settlers walks on the worlds of the first game.
+        let wild = !self.world.land.steep();
+        if wild && !(3..=5).contains(&kind) && self.rng.rand(chance) == 0 {
             animals = Some(self.next_tree_animal(id));
         }
         if let Some(tree) = self.tree_mut(id) {

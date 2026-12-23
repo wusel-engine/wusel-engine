@@ -19,6 +19,7 @@ use crate::doing::{self, Act, Now};
 use crate::names;
 use crate::terrain::Terrain;
 use wusel_formats_s2::content::MapPicture;
+use wusel_formats_s2::content::map::{CUT_FIELD, STUMP};
 use wusel_gpu::Camera;
 use wusel_s2::State;
 use wusel_s2::animals::{Animal, AnimalState};
@@ -31,13 +32,14 @@ use wusel_s2::figures::builder::BuilderState;
 use wusel_s2::figures::carrier::CarrierState;
 use wusel_s2::figures::{Figure, Phase, Role};
 use wusel_s2::flags::{Flag, FlagLook};
-use wusel_s2::geometry::Pt;
+use wusel_s2::geometry::{Dir, Pt};
+use wusel_s2::ground::Ground as _;
 use wusel_s2::nature::{Crop, FieldState, Trace, TreeState};
 use wusel_s2::object::{Kind, Walk};
 use wusel_s2::visibility::{Fog as Knows, Seen};
 use wusel_s2::world::RoadLook;
 use wusel_view_s2::look::*;
-use wusel_view_s2::scene::{Edges, Fog, Land, Player, RoadKind, Scene, Thing, Way, What};
+use wusel_view_s2::scene::{Edges, Fog, Grid, Land, Player, RoadKind, Scene, Thing, Way, What};
 use wusel_view_s2::view::Window;
 
 /// In a match with another game, on its land.
@@ -70,6 +72,9 @@ impl Eyes {
     pub fn new(state: &State, terrain: &Terrain, players: Vec<Player>, player: Option<u8>) -> Self {
         let size = state.world.size();
         let mut land = Land::new(terrain.landscape, size.w, size.h, 0);
+        if state.world.land.steep() {
+            (land.grid, land.shift) = (Grid::FIRST, size.shift);
+        }
         for (to, from) in land.terrains.iter_mut().zip(&terrain.triangles) {
             *to = *from;
         }
@@ -176,7 +181,12 @@ impl Eyes {
             Knows::Unseen => (Fog::Unseen, 0, [0; 4], [RoadLook::None; 3]),
             Knows::Remembered(m) => (Fog::Seen, m.owner, m.stones, m.roads),
             Knows::Visible => {
-                (Fog::Visible, state.world.owner(p), state.world.stones(p), state.world.roads(p))
+                let stones = if self.scene.land.grid == Grid::FIRST {
+                    posts(state, p)
+                } else {
+                    state.world.stones(p)
+                };
+                (Fog::Visible, state.world.owner(p), stones, state.world.roads(p))
             }
         };
         // (the other game has border stones for its own players)
@@ -323,17 +333,27 @@ impl Eyes {
     }
 }
 
+/// Settlers I has a post halfway between two nodes when only one of them belongs to a player
+/// or both to different ones.
+fn posts(state: &State, p: Pt) -> [u8; 4] {
+    let own = state.world.owner(p);
+    let size = state.world.size();
+    let post = |dir| {
+        let other = state.world.owner(size.neighbour(p, dir));
+        if own == other { 0 } else if own != 0 { own } else { other }
+    };
+    [0, post(Dir::E), post(Dir::SE), post(Dir::SW)]
+}
+
 /// The nodes of a window, each once: a view may be wider than the map.
 pub fn nodes(land: &Land, window: &Window) -> impl Iterator<Item = Pt> + use<> {
-    let (width, height) = (land.width.max(1) as i32, land.height.max(1) as i32);
-    let columns = (window.columns as i32).min(width);
-    let rows = (window.rows as i32).min(height);
+    let (columns, rows) = (window.columns.min(land.width as u32), window.rows.min(land.height as u32));
+    let mut map = Land::new(land.landscape, 0, 0, 0);
+    (map.width, map.height, map.shift) = (land.width, land.height, land.shift);
     let (x0, y0) = (window.x, window.y);
-    (y0..y0 + rows).flat_map(move |y| {
-        (x0..x0 + columns).map(move |x| Pt {
-            x: x.rem_euclid(width) as u16,
-            y: y.rem_euclid(height) as u16,
-        })
+    (0..rows * columns).map(move |i| {
+        let (x, y) = map.wrap(x0 + (i % columns) as i32, y0 + (i / columns) as i32);
+        Pt { x, y }
     })
 }
 
@@ -453,11 +473,6 @@ fn flag(state: &State, flag: &Flag) -> What {
     What::Flag { kind: flag_kind(flag.look), goods }
 }
 
-/// Stump of a felled tree.
-const STUMP: usize = 531;
-/// The first of the two kinds of grain, cut.
-const CUT_FIELD: usize = 536;
-
 /// What stands on a node, and whose it is. Nothing for what is not to be seen:
 /// the wings of a castle.
 pub fn standing(
@@ -502,6 +517,7 @@ pub fn standing(
             let index = d.picture.index as usize;
             nature(NatureInfo::Decoration(match d.picture.archive {
                 0 => MapPicture::Map(index),
+                wusel_s2::first_land::FIRST_PICTURES => MapPicture::First(index),
                 n => MapPicture::Mission { file: n as usize - 1, index },
             }))
         }

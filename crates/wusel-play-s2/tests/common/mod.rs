@@ -129,7 +129,7 @@ impl Desk {
         let beside = Beside { terrain, who: (0..state.players.len()).map(who).collect(), among: None };
         let seat = |(i, &player): (usize, &Option<u8>)| Seat { player, name: format!("S{i}") };
         let seats = seats.iter().enumerate().map(seat).collect();
-        let files = Files { s2, s4 };
+        let files = Files { s2, s4, s1: None };
         let table = Table::new(&gpu, FORMAT, &files, &state, beside, seats, options).unwrap();
         let (notes, orders, sounds, outs) = Default::default();
         let mut desk = Self { gpu, state, table, size, notes, orders, sounds, outs, pictures: 0 };

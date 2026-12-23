@@ -18,9 +18,10 @@ use wusel_s2::buildings::warehouse::{Orders, Warehouse};
 use wusel_s2::buildings::{Building, What};
 use wusel_s2::campaign::HUMAN;
 use wusel_s2::data::{self, BuildingType, DISTRIBUTION, Job, MILITARY_DEFAULT, MILITARY_SCALE};
+use wusel_s2::first;
 use wusel_s2::flags::FlagLook;
 use wusel_s2::geometry::{Dir, Pt};
-use wusel_s2::ground::SurfaceKind;
+use wusel_s2::ground::{Ground as _, ResourceKind, SurfaceKind};
 use wusel_s2::object::Kind;
 use wusel_s2::pacts::{PactKind, PactState};
 use wusel_s2::path::Finder;
@@ -344,13 +345,20 @@ impl Game for Answers<'_> {
     }
 
     fn default_settings(&self) -> ui::Settings {
+        let is_first = self.state.is_first(self.player);
+        let share = |i: usize| {
+            let (good, building, usual) = DISTRIBUTION[i];
+            let own = first::DISTRIBUTION.iter().filter(|_| is_first).find(|d| (d.0, d.1) == (good, building));
+            own.map_or(usual, |d| d.2)
+        };
+        let military = if is_first { first::MILITARY_DEFAULT } else { MILITARY_DEFAULT };
         ui::Settings {
-            distribution: distribution(self.state, |i| DISTRIBUTION[i].2),
+            distribution: distribution(self.state, share),
             transport: ui::Cargo::ALL.to_vec(),
-            tools: data::TOOLS_DEFAULT,
+            tools: if is_first { first::TOOLS_DEFAULT } else { data::TOOLS_DEFAULT },
             tool_orders: [0; 12],
             military: std::array::from_fn(|i| {
-                orders::military_shown(MILITARY_DEFAULT[i], MILITARY_SCALE[i])
+                orders::military_shown(military[i], MILITARY_SCALE[i])
             }),
         }
     }
@@ -566,6 +574,51 @@ impl Game for Answers<'_> {
 
     fn tracks(&self) -> (Vec<String>, Option<usize>) {
         (self.client.tracks.clone(), self.client.track)
+    }
+
+    fn first(&self) -> Option<ui::First> {
+        let state = self.state;
+        state.is_first(self.player).then(|| ui::First {
+            wants_castle: !self.watches && state.wants_castle(self.player),
+            morale: state.morale(self.player),
+            knights: state.possible_knights(self.player),
+            gold: self.own().stock.goods[data::Good::Coins],
+        })
+    }
+
+    fn castle_fits(&self, at: Point) -> bool {
+        let p = names::rules_point(at);
+        self.state.world.size().contains(p) && self.state.castle_possible(p)
+    }
+
+    /// What miners could reach from mines around the place, nearer deposits counting more. The
+    /// scale is the engine's own: a good mountain full of an ore gives 9.
+    fn deposits(&self, at: Point) -> [u8; 4] {
+        const REACH: u32 = 12;
+        const FULL: u32 = 6000;
+        let world = &self.state.world;
+        let p = names::rules_point(at);
+        if !world.size().contains(p) {
+            return [0; 4];
+        }
+        let mut sums = [0; 4];
+        for (q, ring) in world.size().rings(p, REACH) {
+            let found = world.land.resource(q);
+            let kind = match found.kind {
+                ResourceKind::Gold => 0,
+                ResourceKind::Iron => 1,
+                ResourceKind::Coal => 2,
+                ResourceKind::Granite => 3,
+                _ => continue,
+            };
+            sums[kind] += u32::from(found.amount) * (REACH + 1 - ring);
+        }
+        sums.map(|sum| if sum == 0 { 0 } else { (1 + sum * 8 / FULL).min(9) as u8 })
+    }
+
+    fn everybody(&self, of: wusel_formats_s2::content::Job) -> u32 {
+        let people = Job::ALL.into_iter().filter(|&j| names::kept_job(j) == Some(Kept::Job(of)));
+        people.map(|j| self.own().stock.people[j]).sum()
     }
 }
 

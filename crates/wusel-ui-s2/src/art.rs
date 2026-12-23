@@ -1,6 +1,7 @@
 //! Pictures, fonts and texts from the player's own copy of the game.
 
 use crate::{
+    gpu::Pictures,
     look::{Look, Part, Pic, PicSize, Sign, Texts},
     spare,
     words::Language,
@@ -115,7 +116,7 @@ impl Art {
             }
         }
         let heights = std::array::from_fn(|i| self.fonts[i].height as i32);
-        Look { sizes, widths, heights, texts: texts(root, language), language }
+        Look { sizes, widths, heights, texts: texts(root, language), language, first: None }
     }
 
     fn person(&self, nation: Nation, job: Job) -> Option<Picture> {
@@ -123,11 +124,11 @@ impl Art {
         self.people.figure(set, fat, Direction::SouthWest, 0)
     }
 
-    /// The pixels of a picture. `bright`: twice as bright, for chosen buttons.
-    pub fn image(&self, pic: Pic, bright: bool) -> Option<Image> {
+    fn picture(&self, pic: Pic, bright: bool) -> Option<Image> {
         let nation = |n: Nation| self.nations.iter().find(|x| x.0 == n);
         let of = |p: &Picture| p.rgba(&self.palette);
         let mut image = match pic {
+            Pic::First(_) => return None,
             Pic::White => Image { width: 1, height: 1, origin_x: 0, origin_y: 0, rgba: vec![255; 4] },
             Pic::Io(n) => of(self.io.picture(n as usize)?),
             Pic::Map(n) => of(self.map.picture(n as usize)?),
@@ -201,6 +202,12 @@ impl Art {
 }
 
 /// Paints `top` over a picture that is large enough.
+impl Pictures for Art {
+    fn image(&self, pic: Pic, bright: bool) -> Option<Image> {
+        self.picture(pic, bright)
+    }
+}
+
 fn put(on: &mut Image, top: &Image, at: (u32, u32)) {
     for y in 0..top.height.min(on.height.saturating_sub(at.1)) {
         for x in 0..top.width.min(on.width.saturating_sub(at.0)) {
@@ -269,7 +276,8 @@ fn name_of(part: Part) -> Option<&'static str> {
 
 /// The editions keep their texts in different folders. What is not found
 /// stays empty: the interface can be used without, by its pictures.
-fn texts(root: &Path, language: Language) -> Texts {
+/// The game's texts, as far as the folder has them.
+pub fn texts(root: &Path, language: Language) -> Texts {
     let code = language.folder();
     let find = |name: &str| {
         let places = [

@@ -308,6 +308,7 @@ pub fn make(files: &Files, landscape: Landscape) -> Option<Ground> {
         terrains,
         roads: std::array::from_fn(|n| area(n * ROAD[0], bottom, ROAD)),
         road_width: 11.0,
+        masked: None,
     })
 }
 

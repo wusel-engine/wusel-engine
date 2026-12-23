@@ -138,6 +138,16 @@ impl<'a> Painter<'a> {
 
     /// The two pixels wide edge of a button, bar or field.
     pub fn edge(&mut self, a: Rect, color: ButtonColor, raised: bool) {
+        if self.look.first.is_some() {
+            // The first game has no such things; the engine's own lists and fields fit to it.
+            let (light, dark) = ([0x9C, 0x6C, 0x44, 255], [0x30, 0x18, 0x08, 255]);
+            let (upper, lower) = if raised { (light, dark) } else { (dark, light) };
+            self.fill(rect(a.x, a.y, a.w, 1), upper);
+            self.fill(rect(a.x, a.y, 1, a.h), upper);
+            self.fill(rect(a.x, a.bottom() - 1, a.w, 1), lower);
+            self.fill(rect(a.right() - 1, a.y, 1, a.h), lower);
+            return;
+        }
         let tex = Pic::io(io::button_edge(color));
         let (top, left) = (rect(a.x, a.y, a.w, 2), rect(a.x, a.y, 2, a.h));
         let (bottom, right) = (rect(a.x, a.bottom() - 2, a.w, 2), rect(a.right() - 2, a.y, 2, a.h));
@@ -161,6 +171,16 @@ impl<'a> Painter<'a> {
 
     /// A raised or sunken field with the texture of a button.
     pub fn field(&mut self, a: Rect, color: ButtonColor, raised: bool, light: Light) {
+        if self.look.first.is_some() {
+            let color = match (raised, light) {
+                (true, Light::Over) => [0x8C, 0x5C, 0x38, 255],
+                (true, _) => [0x70, 0x44, 0x28, 255],
+                _ => [0x18, 0x2C, 0x10, 255],
+            };
+            self.fill(a, color);
+            self.edge(a, ButtonColor::Grey, raised);
+            return;
+        }
         let tex = Pic::io(io::button(color, light == Light::Over));
         let tint = if light == Light::Off { [0xBB, 0xBB, 0xBB, 255] } else { [255; 4] };
         let shift = if raised { 0 } else { 2 };

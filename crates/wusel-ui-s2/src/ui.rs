@@ -8,6 +8,7 @@
 //! choice made with keys or a controller, and the road being built.
 
 use crate::{
+    first::{self, panel::{self, Panel}},
     frame::{self, Frame, Handle},
     game::{Action, Cargo, Click, Game, Point, Road, Setting},
     geom::{Rect, rect},
@@ -100,6 +101,10 @@ pub struct Ui {
     bar: Option<usize>,
     next_id: u32,
     next_world: u32,
+    /// With the first game's interface: the place the player has pointed at.
+    mark: Option<Point>,
+    /// The view was moved to the place of a message.
+    away: bool,
 }
 
 /// A window as it is on the screen.
@@ -134,6 +139,8 @@ impl Ui {
             bar: None,
             next_id: 0,
             next_world: 0,
+            mark: None,
+            away: false,
         };
         ui.resize(width, height, seat, None);
         ui
@@ -149,13 +156,31 @@ impl Ui {
         }
     }
 
+    /// [`Self::best_scale`] for this interface: the first game's windows are small.
+    pub fn fitting_scale(&self, width: u32, height: u32, seat: Seat) -> u32 {
+        match seat {
+            Seat::Desk if self.is_first() => (width / 480).min(height / 300).max(1),
+            _ => Self::best_scale(width, height, seat),
+        }
+    }
+
     pub fn resize(&mut self, width: u32, height: u32, seat: Seat, scale: Option<u32>) {
-        self.scale = scale.unwrap_or_else(|| Self::best_scale(width, height, seat)).max(1);
+        self.scale = scale.unwrap_or_else(|| self.fitting_scale(width, height, seat)).max(1);
         self.size = ((width / self.scale) as i32, (height / self.scale) as i32);
         self.small = seat == Seat::Couch
             || self.size.0 < LARGE.0 as i32
             || self.size.1 < LARGE.1 as i32;
         self.held = None;
+    }
+
+    /// Whether this is the first game's interface.
+    fn is_first(&self) -> bool {
+        self.look.first.is_some()
+    }
+
+    /// One window at a time.
+    fn single(&self) -> bool {
+        self.small || self.is_first()
     }
 
     pub fn scale(&self) -> u32 {
@@ -192,6 +217,7 @@ impl Ui {
             Window::Node(p) => Some(p),
             _ => None,
         })
+        .or(self.mark)
     }
 
     fn view(&self) -> Rect {
@@ -219,8 +245,9 @@ impl Ui {
     /// Where a window of this size is.
     fn area(&self, w: &Open, size: (i32, i32)) -> Rect {
         let h = if w.folded { frame::FOLDED } else { size.1 };
-        if self.small {
-            let (x, y) = ((self.size.0 - size.0) / 2, (self.size.1 - h) / 2);
+        if self.single() {
+            let below = if self.is_first() { panel::SIZE.1 } else { 0 };
+            let (x, y) = ((self.size.0 - size.0) / 2, (self.size.1 - below - h) / 2);
             return rect(x.max(0), y.max(0), size.0, h);
         }
         rect(w.at.0, w.at.1, size.0, h).kept_in(self.view())
@@ -228,7 +255,7 @@ impl Ui {
 
     /// The windows that are seen, lowest first.
     pub fn shown(&self, game: &dyn Game) -> Vec<Shown> {
-        let first = if self.small { self.windows.len().saturating_sub(1) } else { 0 };
+        let first = if self.single() { self.windows.len().saturating_sub(1) } else { 0 };
         self.windows[first..]
             .iter()
             .map(|w| {
@@ -243,7 +270,7 @@ impl Ui {
     /// Opens a window, or closes it when it is open already.
     pub fn toggle(&mut self, game: &dyn Game, window: Window) {
         if let Some(i) = self.windows.iter().position(|w| w.window == window) {
-            if self.small && i + 1 < self.windows.len() {
+            if self.single() && i + 1 < self.windows.len() {
                 let w = self.windows.remove(i);
                 self.windows.push(w);
             } else {
@@ -266,6 +293,11 @@ impl Ui {
             && let Some(i) = self.windows.iter().position(|w| w.window.kind() == window.kind())
         {
             self.close(i);
+        }
+        // The first game's windows take each other's place; only a question or the keys on the
+        // screen come on top.
+        if self.is_first() && !matches!(window, Window::Letters | Window::EndGame) {
+            self.close_all();
         }
         let state = window.first_state(&self.ctx(game));
         self.next_id += 1;
@@ -326,10 +358,26 @@ impl Ui {
     // --- The bar at the bottom ---
 
     fn bar_shown(&self) -> bool {
-        !self.small || self.windows.is_empty()
+        !self.small || self.is_first() || self.windows.is_empty()
+    }
+
+    /// Where the first game's panel is.
+    fn panel(&self) -> Rect {
+        rect((self.size.0 - panel::SIZE.0) / 2, self.size.1 - panel::SIZE.1, panel::SIZE.0, panel::SIZE.1)
     }
 
     fn bar_items(&self, game: &dyn Game) -> Vec<Item> {
+        if self.is_first() {
+            let state = Panel {
+                game,
+                mark: self.mark,
+                open: self.windows.last().map(|w| w.window),
+                road: self.road.is_some(),
+                away: self.away,
+                lit: self.now / 600 % 2 == 0,
+            };
+            return state.items(self.panel());
+        }
         let s = self.look.size(Pic::Part(Part::Bar));
         let (x, y) = ((self.size.0 - s.w) / 2 + 44, self.size.1 - s.h + 4);
         let post = if game.messages().is_empty() { io::NO_MESSAGE } else { io::NEW_MESSAGE };
@@ -398,7 +446,7 @@ impl Ui {
     /// Topmost window below the pointer.
     fn over_window(&self, game: &dyn Game) -> Option<usize> {
         let (x, y) = self.pointer?;
-        let low = if self.small { self.windows.len().saturating_sub(1) } else { 0 };
+        let low = if self.single() { self.windows.len().saturating_sub(1) } else { 0 };
         (low..self.windows.len()).rev().find(|i| {
             let w = &self.windows[*i];
             self.area(w, self.place(game, w).size).inset(-1).contains(x, y)
@@ -512,6 +560,7 @@ impl Ui {
             folded: w.folded,
             pinned: w.pinned,
             modal: p.modal || self.small,
+            first: p.first,
             can_pin: self.options.pin_windows && (w.pinned || self.pointer.is_some_and(|(x, y)| at.contains(x, y))),
             over: None,
             down: false,
@@ -755,8 +804,24 @@ impl Ui {
     fn press_bar(&mut self, game: &dyn Game, b: usize, out: &mut Vec<Action>) {
         out.push(Action::Play(Click::Button));
         match self.bar_items(game).swap_remove(b).act {
-            Act::Open(w) => self.toggle(game, w),
-            Act::Game(a) => out.push(a),
+            Act::Open(w) => {
+                self.toggle(game, w);
+                // A message of the first game shows its place at once.
+                let news = game.messages().into_iter().next().filter(|_| w == Window::Post && self.is_first());
+                if let Some(at) = news.and_then(|m| m.at) {
+                    out.push(Action::GoTo(at));
+                    self.away = true;
+                }
+            }
+            Act::Game(a) => {
+                self.away &= a != Action::GoBack;
+                out.push(a);
+            }
+            Act::StartRoad { at, water } => out.extend(self.start_road(at, water)),
+            Act::StopRoad => {
+                self.road = None;
+                out.push(Action::RoadChanged);
+            }
             _ => {}
         }
     }
@@ -850,8 +915,7 @@ impl Ui {
             }
             Act::StartRoad { at, water } => {
                 self.close(i);
-                self.road = Some(Road { start: at, points: vec![at], route: Vec::new(), water });
-                out.push(Action::RoadChanged);
+                out.extend(self.start_road(at, water));
             }
             Act::FinishRoad => {
                 self.close(i);
@@ -863,6 +927,12 @@ impl Ui {
                 out.push(Action::RoadChanged);
             }
         }
+    }
+
+    /// The next clicks on the map build a road from the flag at `at`.
+    pub fn start_road(&mut self, at: Point, water: bool) -> Vec<Action> {
+        self.road = Some(Road { start: at, points: vec![at], route: Vec::new(), water });
+        vec![Action::RoadChanged]
     }
 
     fn letter(&mut self, game: &dyn Game, c: char, out: &mut Vec<Action>) -> bool {
@@ -1069,7 +1139,7 @@ impl Ui {
         if let Some(b) = self.bar {
             self.bar = match way {
                 Way::Left => Some(b.saturating_sub(1)),
-                Way::Right => Some((b + 1).min(3)),
+                Way::Right => Some((b + 1).min(self.bar_items(game).len().saturating_sub(1))),
                 _ => Some(b),
             };
             return true;
@@ -1194,6 +1264,9 @@ impl Ui {
     /// controller's cursor.
     pub fn press_point(&mut self, game: &dyn Game, at: Point) -> Vec<Action> {
         let mut out = Vec::new();
+        if self.road.is_none() && self.is_first() {
+            return self.press_place(game, at);
+        }
         if self.road.is_none() {
             let window = if game.house(at).is_some() { Window::House(at) } else { Window::Node(at) };
             self.toggle(game, window);
@@ -1202,6 +1275,7 @@ impl Ui {
         if let Some(i) = self.windows.iter().position(|w| w.window == Window::Road) {
             self.close(i);
         }
+        let first = self.is_first();
         let Some(road) = &mut self.road else { return out };
         if road.points.last() == Some(&at) {
             self.open(game, Window::Road);
@@ -1210,7 +1284,7 @@ impl Ui {
             road.points.truncate(n + 1);
             road.route.truncate(n);
             out.push(Action::RoadChanged);
-        } else if let Some(way) = game.road(road, at).filter(|w| !w.is_empty()) {
+        } else if let Some(way) = way_on(game, road, at, first) {
             for (d, p) in way {
                 road.route.push(d);
                 road.points.push(p);
@@ -1223,6 +1297,29 @@ impl Ui {
             self.open(game, Window::Road);
         }
         out
+    }
+
+    /// In the first game a click puts the pointer on a place; the next one there, or already
+    /// this one, opens its window.
+    fn press_place(&mut self, game: &dyn Game, at: Point) -> Vec<Action> {
+        let known = self.mark.replace(at) == Some(at);
+        if !known && !self.options.direct_windows {
+            self.close_all();
+            return Vec::new();
+        }
+        if game.first().is_some_and(|f| f.wants_castle) {
+            self.close_all();
+            return if known && game.castle_fits(at) { vec![Action::PlaceCastle(at)] } else { Vec::new() };
+        }
+        let node = game.node(at);
+        if game.house(at).is_some() {
+            self.toggle(game, Window::House(at));
+        } else if node.site.is_some() || node.flag.is_some() || node.attack.is_some() {
+            self.toggle(game, Window::Node(at));
+        } else {
+            self.close_all();
+        }
+        Vec::new()
     }
 
     fn finish_road(&mut self, out: &mut Vec<Action>) {
@@ -1247,14 +1344,14 @@ impl Ui {
     pub fn paint(&self, game: &dyn Game) -> Vec<Draw> {
         let mut p = Painter::new(&self.look);
         let view = self.view();
-        if self.border && !self.small {
+        if self.border && !self.small && !self.is_first() {
             frame::border(&mut p, view.w, view.h);
         }
         let mut hint: Option<(String, Rect)> = None;
         if self.bar_shown() {
             self.paint_bar(game, &mut p, &mut hint);
         }
-        let first = if self.small { self.windows.len().saturating_sub(1) } else { 0 };
+        let first = if self.single() { self.windows.len().saturating_sub(1) } else { 0 };
         let over = if self.keys { None } else { self.over_window(game) };
         for (i, w) in self.windows.iter().enumerate().skip(first) {
             let placed = self.place(game, w);
@@ -1299,7 +1396,11 @@ impl Ui {
             frame::hint(&mut p, &text, near, view.inset(2));
         }
         if let (true, false, Some((x, y))) = (self.show_pointer, self.keys, self.pointer) {
-            p.pic(Pic::Part(self.cursor()), x, y);
+            match self.is_first() {
+                // Its middle points.
+                true => p.pic(first::entry(wusel_formats_s1::content::CURSOR), x - 8, y - 8),
+                false => p.pic(Pic::Part(self.cursor()), x, y),
+            }
         }
         p.out
     }
@@ -1314,8 +1415,12 @@ impl Ui {
     }
 
     fn paint_bar(&self, game: &dyn Game, p: &mut Painter, hint: &mut Option<(String, Rect)>) {
-        let s = self.look.size(Pic::Part(Part::Bar));
-        p.pic(Pic::Part(Part::Bar), (self.size.0 - s.w) / 2, self.size.1 - s.h);
+        if self.is_first() {
+            panel::draw(p, self.panel());
+        } else {
+            let s = self.look.size(Pic::Part(Part::Bar));
+            p.pic(Pic::Part(Part::Bar), (self.size.0 - s.w) / 2, self.size.1 - s.h);
+        }
         let free = self.over_window(game).is_none() && !self.keys;
         let items = self.bar_items(game);
         for (i, b) in items.iter().enumerate() {
@@ -1335,12 +1440,31 @@ impl Ui {
         }
         let count = game.messages().len();
         if count > 0
+            && !self.is_first()
             && let Some(b) = items.last()
         {
             let y = b.at.y + 21;
             p.text(Font::Small, &count.to_string(), b.at.x + 18, y, Align::Center, ink(YELLOW));
         }
     }
+}
+
+/// How a road goes on to `at`. The first game has one button for all roads: one that begins
+/// on the water stays there.
+fn way_on(game: &dyn Game, road: &mut Road, at: Point, first: bool) -> Option<Vec<(crate::game::Direction, Point)>> {
+    let way = |road: &Road| game.road(road, at).filter(|w| !w.is_empty());
+    if let Some(found) = way(road) {
+        return Some(found);
+    }
+    if !first || !road.route.is_empty() || !game.node(road.start).water {
+        return None;
+    }
+    road.water ^= true;
+    let found = way(road);
+    if found.is_none() {
+        road.water ^= true;
+    }
+    found
 }
 
 /// What the game has for a setting at the moment.

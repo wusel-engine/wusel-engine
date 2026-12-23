@@ -17,6 +17,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 wgpu = "30.0.1"
 winit = "0.30.13"
+wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-gpu = { path = "../wusel-gpu" }
 wusel-input = { path = "../wusel-input" }

@@ -67,6 +67,34 @@ pub trait Game {
     fn sound(&self) -> Sound;
     /// Pieces of music, and which one is played.
     fn tracks(&self) -> (Vec<String>, Option<usize>);
+    /// In matches of the first game: what only it has.
+    fn first(&self) -> Option<First> {
+        None
+    }
+    /// Whether the first game's castle can be placed here.
+    fn castle_fits(&self, _at: Point) -> bool {
+        false
+    }
+    /// Gold, iron, coal and stone in the ground around, each from 0 (nothing) to 9.
+    fn deposits(&self, _at: Point) -> [u8; 4] {
+        [0; 4]
+    }
+    /// Everybody of a kind, those at work included.
+    fn everybody(&self, _of: Job) -> u32 {
+        0
+    }
+}
+
+/// What a player has in the first game only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct First {
+    /// No castle yet: the player has to choose a place.
+    pub wants_castle: bool,
+    /// Of the knights who attack, in percent.
+    pub morale: u32,
+    /// How many more knights there are swords, shields and people for.
+    pub knights: u32,
+    pub gold: u32,
 }
 
 /// Something kept in stores.
@@ -619,6 +647,10 @@ pub enum Action {
     ShipCancel { ship: usize },
     /// `accept` with an open offer, otherwise an offer or its end.
     Treaty { player: usize, alliance: bool, accept: bool },
+    /// In the first game: the castle comes here.
+    PlaceCastle(Point),
+    /// In the first game: so many people become knights now.
+    CallKnights(u16),
 
     // Only this player's screen.
     /// Shows this point in the middle of the view.
@@ -703,7 +735,9 @@ impl Action {
             | ShipWay { .. }
             | ShipLand { .. }
             | ShipCancel { .. }
-            | Treaty { .. } => true,
+            | Treaty { .. }
+            | PlaceCastle(_)
+            | CallKnights(_) => true,
             _ => false,
         }
     }

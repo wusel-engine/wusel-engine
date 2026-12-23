@@ -2,6 +2,9 @@
 //! real ones, see [`Look::plain`].
 
 use super::*;
+use crate::gpu::Pictures;
+use crate::look::Texts;
+use crate::words::Language;
 use crate::{
     demo::{Demo, place},
     game::*,
@@ -655,4 +658,75 @@ fn survives_strange_data() {
             }
         }
     }
+}
+
+/// The first game's windows with its own pictures, if they are there.
+#[test]
+fn first_game() {
+    use crate::first::art::FirstArt;
+    use crate::look::FirstTexts;
+    use crate::window::Leaf;
+    use wusel_formats_s1::{Game as Files, Language as Tongue};
+    let Some(root) = std::env::var_os("WUSEL_DATA_S1") else { return };
+    let files = Files::open(std::path::Path::new(&root)).expect("files of the first game");
+    let art = FirstArt::new(Arc::new(files.archive(Tongue::German).unwrap())).unwrap();
+    let texts = FirstTexts(files.texts(Tongue::German).unwrap().by_name);
+    let look = Arc::new(art.look(texts, Texts::default(), Language::German));
+    let at = Point { x: 8, y: 8 };
+    let own = [
+        Leaf::Statistics,
+        Leaf::Settlers,
+        Leaf::Idle,
+        Leaf::FoodChain,
+        Leaf::MaterialChain,
+        Leaf::Food,
+        Leaf::Boards,
+        Leaf::Coal,
+        Leaf::Knights,
+        Leaf::Ground(at),
+    ];
+    let game = Demo::new();
+    let mut wrong = Vec::new();
+    let mut windows: Vec<_> = Demo::windows().into_iter().map(|w| w.1).collect();
+    windows.extend(own.map(Window::First));
+    for view in VIEWS {
+        for options in options() {
+            let mut ui = Ui::new(look.clone(), options, view.0, view.1, view.2);
+            ui.show_pointer = true;
+            for &window in &windows {
+                all_states(&mut ui, &game, window, |ui, shown| {
+                    let whole = rect(0, 0, shown.placed.size.0, shown.placed.size.1);
+                    assert_eq!(shown.placed.size, crate::first::WINDOW);
+                    for i in &shown.placed.items {
+                        if !whole.holds(i.at) {
+                            wrong.push(format!("{window:?}: {:?} at {:?}", i.kind, i.at));
+                        }
+                        if let Kind::Text { text, font, wrap: false, .. } = &i.kind {
+                            if ui.look.width(*font, text) > i.at.w {
+                                wrong.push(format!("{window:?}: {text:?} is too long"));
+                            }
+                        }
+                    }
+                    let twice = collisions(&shown.placed.items);
+                    // Houses stand close together, as in the original.
+                    let houses = matches!(window, Window::Node(_) | Window::Buildings | Window::Productivity);
+                    if !twice.is_empty() && !houses {
+                        wrong.push(format!("{window:?}: {twice:?} cover each other"));
+                    }
+                    for d in ui.paint(&game) {
+                        if let Draw::Quad { pic, .. } = d
+                            && !matches!(pic, Pic::Letter { sign: crate::look::Sign::Own(b' '), .. })
+                        {
+                            if art.image(pic, false).is_none() {
+                                wrong.push(format!("{window:?}: no {pic:?}"));
+                            }
+                        }
+                    }
+                });
+            }
+        }
+    }
+    wrong.sort();
+    wrong.dedup();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

@@ -631,6 +631,43 @@ pub struct Ground {
     pub roads: [Area; 4],
     /// Width of a road in land pixels.
     pub road_width: f32,
+    /// The ground of Settlers I. Then of all above only the terrains' colours on the small map
+    /// count.
+    pub masked: Option<Masked>,
+}
+
+/// A picture of the ground of Settlers I.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Mask {
+    pub width: u32,
+    pub height: u32,
+    /// Its top left corner from the point it belongs to.
+    pub at: [i32; 2],
+    /// One byte per pixel for masks, 0 is outside; for waves red, green, blue, alpha.
+    pub pixels: Vec<u8>,
+}
+
+/// Every triangle is a mask with ragged edges, chosen by its slopes, over one of the pictures
+/// of its ground, which differ in light.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Masked {
+    /// 81 for triangles that stand on their base (hanging on the tip), 81 for those that stand
+    /// on their tip, 27 for roads (9 to the east, 9 to the south-east, 9 to the south-west).
+    /// Within them by slope: how much higher the tip is than the left corner (upside down:
+    /// lower), from -4 to 4, plus nine times the same for the right one; for roads how much
+    /// lower the neighbour is.
+    pub masks: Vec<Mask>,
+    /// Pictures of the ground as red, green, blue, alpha.
+    pub grounds: Vec<Vec<u8>>,
+    /// Width and height of all of them.
+    pub size: [u32; 2],
+    /// For each of the sixteen kinds of ground the picture under each mask; 255 is none. For
+    /// roads the kind is that of the ground below them, 0 is water.
+    pub choice: Vec<u8>,
+    /// Sixteen pictures of the water, one after another.
+    pub waves: Vec<Mask>,
+    /// The colour of each kind on the small map, by its slope to the right from -8 to 8.
+    pub small: Vec<[[u8; 3]; 17]>,
 }
 
 /// See the module's documentation. A look is made for one landscape, since most
@@ -686,6 +723,12 @@ pub trait Look: Send + Sync {
     }
 
     fn border_stone(&self, _nation: Nation, _out: &mut Parts) -> bool {
+        false
+    }
+
+    /// The same with more knowledge: the number of the ground and how much higher the next node
+    /// is. Asked first.
+    fn border_post(&self, _ground: u8, _climb: i32, _out: &mut Parts) -> bool {
         false
     }
 

@@ -40,6 +40,36 @@ pub enum Fog {
     Visible = 2,
 }
 
+/// How far apart the nodes are drawn, in land pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Grid {
+    /// From a node to its eastern neighbour.
+    pub width: i32,
+    /// From one row to the next.
+    pub height: i32,
+    /// By how much one step of height lifts a node.
+    pub step: i32,
+}
+
+impl Grid {
+    /// Settlers II.
+    pub const SECOND: Self =
+        Self { width: TRIANGLE_WIDTH, height: TRIANGLE_HEIGHT, step: HEIGHT_STEP };
+    /// Settlers I.
+    pub const FIRST: Self = Self { width: 32, height: 20, step: 4 };
+
+    /// Place of a node at height 0.
+    pub fn flat(self, x: i32, y: i32) -> [i32; 2] {
+        [x * self.width + (y & 1) * self.width / 2, y * self.height]
+    }
+}
+
+impl Default for Grid {
+    fn default() -> Self {
+        Self::SECOND
+    }
+}
+
 /// The land. All lists go row by row and have one entry per node.
 ///
 /// The view compares the land with what is on the graphics card in every frame
@@ -68,6 +98,10 @@ pub struct Land {
     /// has finer steps.
     pub lift: Vec<f32>,
     pub edges: Edges,
+    pub grid: Grid,
+    /// The lower edge of a joined map meets the upper one so many nodes further to the east:
+    /// worlds of Settlers I.
+    pub shift: u16,
 }
 
 /// What is beyond the edges of the map.
@@ -98,6 +132,8 @@ impl Land {
             fog: vec![Fog::Visible; nodes],
             lift: Vec::new(),
             edges: Edges::Joined,
+            grid: Grid::SECOND,
+            shift: 0,
         }
     }
 
@@ -123,8 +159,9 @@ impl Land {
 
     /// The node on the map for one beyond its edges.
     pub fn wrap(&self, x: i32, y: i32) -> (u16, u16) {
-        let x = x.rem_euclid(self.width.max(1) as i32) as u16;
-        (x, y.rem_euclid(self.height.max(1) as i32) as u16)
+        let height = self.height.max(1) as i32;
+        let x = x + y.div_euclid(height) * self.shift as i32;
+        (x.rem_euclid(self.width.max(1) as i32) as u16, y.rem_euclid(height) as u16)
     }
 
     /// Height of a node, also beyond the edges.
@@ -135,19 +172,19 @@ impl Land {
 
     /// Place of a node in land pixels; goes on beyond the edges.
     pub fn place(&self, x: i32, y: i32) -> [f32; 2] {
-        let [px, py] = flat(x, y);
+        let [px, py] = self.grid.flat(x, y);
         let (nx, ny) = self.wrap(x, y);
         [px as f32, py as f32 - self.lift_of(self.index(nx, ny))]
     }
 
     /// How far a node is lifted, in land pixels.
     pub fn lift_of(&self, node: usize) -> f32 {
-        self.lift.get(node).copied().unwrap_or(self.heights[node] as f32 * HEIGHT_STEP as f32)
+        self.lift.get(node).copied().unwrap_or(self.heights[node] as f32 * self.grid.step as f32)
     }
 
     pub(crate) fn highest(&self) -> f32 {
         match self.lift.is_empty() {
-            true => self.heights.iter().copied().max().unwrap_or(0) as f32 * HEIGHT_STEP as f32,
+            true => self.heights.iter().copied().max().unwrap_or(0) as f32 * self.grid.step as f32,
             false => self.lift.iter().copied().fold(0.0, f32::max),
         }
     }
@@ -165,10 +202,13 @@ impl Land {
     pub fn keep(&self, [x, y]: [f32; 2]) -> [f32; 2] {
         let [w, h] = self.size().map(|s| s.max(1.0));
         match self.edges {
-            Edges::Joined => [x.rem_euclid(w), y.rem_euclid(h)],
+            Edges::Joined => {
+                let x = x + y.div_euclid(h) * (self.shift as i32 * self.grid.width) as f32;
+                [x.rem_euclid(w), y.rem_euclid(h)]
+            }
             Edges::Leaning => {
                 let y = y.clamp(0.0, h);
-                let left = -y * (TRIANGLE_WIDTH / 2) as f32 / TRIANGLE_HEIGHT as f32;
+                let left = -y * (self.grid.width / 2) as f32 / self.grid.height as f32;
                 [x.clamp(left, left + w), y]
             }
         }
@@ -193,7 +233,7 @@ impl Land {
 
     /// Size of the map in land pixels.
     pub fn size(&self) -> [f32; 2] {
-        let (w, h) = (self.width as i32 * TRIANGLE_WIDTH, self.height as i32 * TRIANGLE_HEIGHT);
+        let (w, h) = (self.width as i32 * self.grid.width, self.height as i32 * self.grid.height);
         [w as f32, h as f32]
     }
 
@@ -274,11 +314,6 @@ impl Land {
         let width = self.width;
         (0..self.height).flat_map(move |y| (0..width).map(move |x| (x, y)))
     }
-}
-
-/// Place of a node at height 0.
-pub fn flat(x: i32, y: i32) -> [i32; 2] {
-    [x * TRIANGLE_WIDTH + (y & 1) * TRIANGLE_WIDTH / 2, y * TRIANGLE_HEIGHT]
 }
 
 /// The next node; may lie beyond the edge of the map.
@@ -438,7 +473,7 @@ mod tests {
             for (i, &d) in Direction::ALL.iter().enumerate() {
                 let (nx, ny) = neighbour(x, y, d);
                 assert_eq!(neighbour(nx, ny, Direction::ALL[(i + 3) % 6]), (x, y));
-                let (a, b) = (flat(x, y), flat(nx, ny));
+                let (a, b) = (Grid::SECOND.flat(x, y), Grid::SECOND.flat(nx, ny));
                 let expect = [[56, 0], [28, 28], [-28, 28], [-56, 0], [-28, -28], [28, -28]][i];
                 assert_eq!([b[0] - a[0], b[1] - a[1]], expect);
             }

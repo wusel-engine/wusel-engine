@@ -336,6 +336,7 @@ impl Look for S2Look {
             NatureInfo::Decoration(picture) => {
                 let (source, n) = match picture {
                     MapPicture::Map(n) => (MAP, n),
+                    MapPicture::First(_) => return false,
                     MapPicture::Mission { file, index } => (MISSIONS + file.min(5) as u32, index),
                 };
                 out.shadow(id(source, picture.shadow()));
@@ -462,6 +463,7 @@ impl Look for S2Look {
                 .collect(),
             roads: [Road::Normal, Road::Upgraded, Road::Boat, Road::Mountain].map(road),
             road_width: 6.0,
+            masked: None,
         })
     }
 }

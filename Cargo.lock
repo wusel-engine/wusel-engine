@@ -4741,6 +4741,7 @@ dependencies = [
  "roxmltree",
  "wgpu",
  "wusel-formats",
+ "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-formats-s3",
  "wusel-gpu",
@@ -4922,6 +4923,7 @@ dependencies = [
  "serde_json",
  "wgpu",
  "winit",
+ "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-gpu",
  "wusel-input",
@@ -5098,6 +5100,7 @@ dependencies = [
  "anyhow",
  "serde",
  "wgpu",
+ "wusel-formats-s1",
  "wusel-formats-s2",
  "wusel-gpu",
 ]

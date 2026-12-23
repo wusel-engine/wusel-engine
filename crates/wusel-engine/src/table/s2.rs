@@ -56,7 +56,7 @@ pub(crate) fn open(
     let own = files::folder(GameId::S2).context("the files of Settlers II are missing")?;
     let options = options(state);
     let four = options.styles.contains(&Style::SettlersFour);
-    let files = Files { s2: own, s4: files::folder(GameId::S4).filter(|_| four) };
+    let files = Files { s2: own, s4: files::folder(GameId::S4).filter(|_| four), s1: files::folder(GameId::S1) };
     let who = (1..=m.players()).map(|p| who(m, p, names)).collect();
     let landscape = m.scenery().landscape();
     let terrain = match m.scenery().triangles(state.world.size().count()) {

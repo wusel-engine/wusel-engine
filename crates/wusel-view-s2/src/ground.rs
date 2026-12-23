@@ -12,11 +12,12 @@
 //! bytes, and only visible nodes are drawn.
 
 use crate::look::{Area, Ground, GroundPixels, Mapping};
+use crate::masked::MaskedGround;
 use crate::scene::{Edges, Land, RoadKind, neighbour};
 use crate::view::Window;
 use bytemuck::{Pod, Zeroable};
 use wusel_formats_s2::bob::Direction;
-use wusel_formats_s2::terrain::{Kind, TRIANGLE_HEIGHT, TRIANGLE_WIDTH};
+use wusel_formats_s2::terrain::Kind;
 
 #[repr(C)]
 #[derive(Clone, Copy, Pod, Zeroable)]
@@ -33,6 +34,9 @@ struct Frame {
     indexed: u32,
     road_scale: f32,
     leaning: u32,
+    cell: [i32; 2],
+    shift: i32,
+    wave: i32,
 }
 
 #[repr(C)]
@@ -46,6 +50,9 @@ struct Terrain {
     has_edge: f32,
     repeat: [f32; 2],
 }
+
+/// Milliseconds that a picture of the waves of Settlers I is shown.
+const WAVE: u32 = 80;
 
 /// Terrain numbers that fit into a map file.
 const TERRAINS: usize = 64;
@@ -65,6 +72,8 @@ pub(crate) struct GroundRenderer {
     indexed: u32,
     srgb: bool,
     nodes: Option<Nodes>,
+    /// The ground of Settlers I, instead of all pipelines above.
+    masked: Option<MaskedGround>,
 }
 
 /// The land as it is on the graphics card.
@@ -276,7 +285,10 @@ impl GroundRenderer {
                 mapped_at_creation: false,
             })
         };
+        let masked = ground.masked.as_ref();
+        let masked = masked.map(|m| MaskedGround::new(device, queue, format, m)).transpose()?;
         Ok(Self {
+            masked,
             land: pipeline("land"),
             edge: pipeline("edge"),
             road: pipeline("road"),
@@ -371,11 +383,15 @@ impl GroundRenderer {
             binding: i as u32 + 2,
             resource: wgpu::BindingResource::TextureView(view),
         }));
-        let bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        let bind = |device: &wgpu::Device| device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ground"),
             layout: &self.layout,
             entries: &entries,
         });
+        let bind = match &self.masked {
+            Some(masked) => masked.bind(device, &self.frame, &nodes_view),
+            None => bind(device),
+        };
         queue.write_buffer(&self.tables, 0, &self.table_data(land));
         Nodes {
             width: land.width,
@@ -453,6 +469,9 @@ impl GroundRenderer {
             indexed: self.indexed,
             road_scale: self.ground.road_width / 6.0,
             leaning: (land.edges == Edges::Leaning) as u32,
+            cell: [land.grid.width, land.grid.height],
+            shift: land.shift as i32,
+            wave: (time / WAVE % 16) as i32,
         };
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
     }
@@ -462,6 +481,9 @@ impl GroundRenderer {
         let Some(nodes) = &self.nodes else { return };
         pass.set_bind_group(0, &nodes.bind, &[]);
         let instances = window.columns * window.rows;
+        if let Some(masked) = &self.masked {
+            return masked.draw(pass, instances);
+        }
         // All seams over all terrains, all roads over all seams.
         let steps = [(&self.land, 6), (&self.edge, 9), (&self.road, 18)];
         for &(pipeline, vertices) in &steps[if only_roads { 2 } else { 0 }..] {
@@ -471,7 +493,6 @@ impl GroundRenderer {
     }
 }
 
-const _: () = assert!(TRIANGLE_WIDTH == 56 && TRIANGLE_HEIGHT == 28, "ground.wgsl has them too");
 
 #[cfg(test)]
 mod tests {

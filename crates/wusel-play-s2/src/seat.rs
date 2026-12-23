@@ -185,7 +185,7 @@ impl Place {
 
     pub fn place(&mut self, shared: &Shared, area: Area, views: usize) {
         let screen = if self.is_couch(shared, views) { Screen::Couch } else { Screen::Desk };
-        let scale = shared.options.ui_scale.unwrap_or_else(|| Ui::best_scale(area.w, area.h, screen)).max(1);
+        let scale = shared.options.ui_scale.unwrap_or_else(|| self.ui.fitting_scale(area.w, area.h, screen)).max(1);
         if self.sized.replace((area, screen, scale)) == Some((area, screen, scale)) {
             return;
         }
@@ -572,6 +572,11 @@ impl Place {
     /// its button pressed.
     pub fn start_road(&mut self, a: Around, at: Point) {
         self.ui.close_all();
+        if a.shared.look.first.is_some() {
+            self.todo.extend(self.ui.start_road(at, false));
+            self.focus = false;
+            return;
+        }
         self.press_point(a, at);
         if !self.press_act(a, |act| matches!(act, Act::StartRoad { water: false, .. })) {
             self.ui.close_all();

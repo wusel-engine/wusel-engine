@@ -7,6 +7,7 @@
 //! The frame of a window, the border of the screen and hints.
 
 use crate::{
+    first,
     geom::{Rect, rect},
     look::{Font, Part, Pic},
     paint::{Align, Painter, YELLOW, ink},
@@ -38,6 +39,8 @@ pub struct Frame {
     /// What the pointer is on, and whether it is pressed or drags.
     pub over: Option<Handle>,
     pub down: bool,
+    /// That of the first game: it has no title and no buttons.
+    pub first: bool,
 }
 
 impl Frame {
@@ -57,6 +60,9 @@ impl Frame {
     }
 
     pub fn handle(&self, x: i32, y: i32) -> Option<Handle> {
+        if self.first {
+            return None;
+        }
         let mut all = vec![Handle::Close];
         if !self.modal {
             all.push(Handle::Fold);
@@ -70,6 +76,9 @@ impl Frame {
 
     pub fn draw(&self, p: &mut Painter, title: &str, background: Pic) {
         let a = self.area();
+        if self.first {
+            return first::frame(p, a, background);
+        }
         // One black pixel all around keeps it apart from the world.
         p.fill(a.inset(-1), [0, 0, 0, 255]);
         let part = Pic::Part;

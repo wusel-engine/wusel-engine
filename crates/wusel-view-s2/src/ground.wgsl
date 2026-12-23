@@ -29,6 +29,12 @@ struct Frame {
     road_scale: f32,
     // 1: nothing beyond the edges, and those to the left and right lean.
     leaning: u32,
+    // Land pixels from node to node.
+    cell: vec2<i32>,
+    // The lower edge meets the upper one so many nodes further east.
+    shift: i32,
+    // Counts up 16 times a round for the waves.
+    wave: i32,
 }
 
 struct Terrain {
@@ -74,7 +80,9 @@ struct Out {
 }
 
 fn wrap(node: vec2<i32>) -> vec2<i32> {
-    return ((node % frame.map) + frame.map) % frame.map;
+    let y = ((node.y % frame.map.y) + frame.map.y) % frame.map.y;
+    let x = node.x + (node.y - y) / frame.map.y * frame.shift;
+    return vec2(((x % frame.map.x) + frame.map.x) % frame.map.x, y);
 }
 
 fn info(node: vec2<i32>) -> vec4<u32> {
@@ -100,7 +108,7 @@ fn south_east(n: vec2<i32>) -> vec2<i32> { return n + vec2(odd(n), 1); }
 fn south_west(n: vec2<i32>) -> vec2<i32> { return n + vec2(odd(n) - 1, 1); }
 
 fn flat_place(n: vec2<i32>) -> vec2<f32> {
-    return vec2<f32>(f32(n.x * 56 + odd(n) * 28), f32(n.y * 28));
+    return vec2<f32>(f32(n.x * frame.cell.x + odd(n) * frame.cell.x / 2), f32(n.y * frame.cell.y));
 }
 
 struct Corner {

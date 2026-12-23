@@ -30,6 +30,7 @@
 use anyhow::{Context, Result, bail};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use wusel_formats_s1::map::World;
 use wusel_formats_s2::Map;
 use wusel_formats_s2::terrain::Landscape;
 use wusel_gpu::Gpu;
@@ -47,7 +48,7 @@ use wusel_s2::opening::{Economy, build_near_headquarters};
 use wusel_s2::rng::Rng;
 use wusel_s2::settings::{PlayerSetup, Settings};
 use wusel_ui_s2::game::Point;
-use wusel_ui_s2::window::Window as Panel;
+use wusel_ui_s2::window::{Leaf, Window as Panel};
 use wusel_view_s2::s2look::S2Look;
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
@@ -308,6 +309,25 @@ impl Play {
                 let state = campaign::start(&map, mission, campaign::Preset::Recommended, 1)?;
                 (state, Terrain::from_map(&map)?)
             }
+            None if World::from_path(Path::new(&a.map)).is_some() => {
+                let world = World::from_path(Path::new(&a.map)).context("which world")?;
+                let count = a.players.unwrap_or(2).clamp(1, wusel_s2::loader::MAX_PLAYERS);
+                let level = wusel_s2::first::Level { supplies: 30, growth: 40 };
+                let mut players = players(count);
+                players.iter_mut().for_each(|p| (p.nation, p.first) = (Nation::Romans, Some(level)));
+                let mut settings = Settings::default();
+                settings.options.influence = true;
+                settings.exploration = wusel_s2::settings::Exploration::Disabled;
+                let changes = Default::default();
+                let castles = vec![None; count];
+                let mut state = State::from_world(&world.map(), &castles, &players, settings, &changes, &changes)?;
+                for player in 0..count as u8 {
+                    let place = state.best_castle().context("no room for a castle")?;
+                    state.place_castle(player, place).map_err(|e| anyhow::anyhow!("a castle: {e:?}"))?;
+                }
+                let terrain = Terrain::guess(&state, Landscape::Greenland);
+                (state, terrain)
+            }
             None => {
                 let path = wusel_formats_s2::resolve(&a.data, &a.map);
                 let path = if path.exists() { path } else { PathBuf::from(&a.map) };
@@ -334,8 +354,11 @@ impl Play {
         }
 
         // Blue, red, yellow, green and so on.
-        let colors = S2Look::open(&a.data, terrain.landscape)?;
-        let color = |i: usize| colors.player(wusel_formats_s2::content::Nation::Romans, [0, 2, 1, 5, 6, 3, 4, 7][i % 8]).color;
+        let colors = S2Look::open(&a.data, terrain.landscape).ok();
+        let color = |i: usize| match &colors {
+            Some(own) => own.player(wusel_formats_s2::content::Nation::Romans, [0, 2, 1, 5, 6, 3, 4, 7][i % 8]).color,
+            None => [[60, 60, 220], [220, 40, 40], [240, 220, 40], [40, 180, 40]][i % 4],
+        };
         let who = (0..count)
             .map(|i| Who { name: format!("Player {}", i + 1), color: color(i), portrait: None, ping: None })
             .collect();
@@ -343,7 +366,7 @@ impl Play {
             player: (!a.watch || i > 0).then_some((i % count) as u8),
             name: format!("Player {}", i + 1),
         });
-        let files = Files { s2: a.data.clone(), s4: a.data4.clone() };
+        let files = Files { s2: a.data.clone(), s4: a.data4.clone(), s1: first_folder("WUSEL_DATA_S1") };
         let beside = Beside { terrain, who, among: None };
         let table = Table::new(gpu, format, &files, &game.state, beside, seats.collect(), a.options.clone())?;
         Ok(Self { game, table })
@@ -437,7 +460,9 @@ impl Play {
             let Some(hq) = hq else { continue };
             let flag = state.world.next(hq, Dir::SE);
             let point = |p: Pt| Point { x: p.x, y: p.y };
-            for name in &a.open {
+            // With commas: a window for each seat.
+            let own = a.open.iter().filter_map(|list| list.split(',').nth(if list.contains(',') { i } else { 0 }));
+            for name in own {
                 let house = |typ: BuildingType| {
                     let mut all = state.objects().filter_map(|(_, o)| match &o.kind {
                         wusel_s2::object::Kind::Building(b) if b.node.player == player && b.typ == typ => Some(o.pos),
@@ -445,7 +470,8 @@ impl Play {
                     });
                     Panel::House(point(all.next().unwrap_or(hq)))
                 };
-                let panel = match name.as_str() {
+                let leaf = Panel::First;
+                let panel = match name {
                     "main" => Panel::MainMenu,
                     "distribution" => Panel::Distribution,
                     "transport" => Panel::Transport,
@@ -473,6 +499,23 @@ impl Play {
                         let mut free = near.filter(|&p| state.quality(p, player) >= wusel_s2::data::Quality::House);
                         Panel::Node(point(free.next().unwrap_or(flag)))
                     }
+                    "mine" => {
+                        let near = state.world.size().around(hq, 60);
+                        let mut free = near.filter(|&p| state.quality(p, player) == wusel_s2::data::Quality::Mine);
+                        Panel::Node(point(free.next().unwrap_or(flag)))
+                    }
+                    "first" => leaf(Leaf::Statistics),
+                    "settlers" => leaf(Leaf::Settlers),
+                    "idle" => leaf(Leaf::Idle),
+                    "foodchain" => leaf(Leaf::FoodChain),
+                    "materialchain" => leaf(Leaf::MaterialChain),
+                    "food" => leaf(Leaf::Food),
+                    "boards" => leaf(Leaf::Boards),
+                    "coal" => leaf(Leaf::Coal),
+                    "knights" => leaf(Leaf::Knights),
+                    "ground" => leaf(Leaf::Ground(point(flag))),
+                    "letters" => Panel::Letters,
+                    "demolish" => Panel::Demolish(point(flag)),
                     "headquarters" => Panel::House(point(hq)),
                     "sawmill" => house(BuildingType::Sawmill),
                     "woodcutter" => house(BuildingType::Woodcutter),

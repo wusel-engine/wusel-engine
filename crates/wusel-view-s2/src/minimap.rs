@@ -9,7 +9,8 @@
 //! right proportions.
 
 use crate::look::{Ground, NatureInfo};
-use crate::scene::{Edges, Fog, Land, Scene, What};
+use crate::scene::{Edges, Fog, Land, Scene, What, neighbour};
+use wusel_formats_s2::bob::Direction;
 
 /// How much wider than the picture's pixels the small map is on the screen: a
 /// triangle is as wide as it is high in the picture, but not on the land.
@@ -42,6 +43,19 @@ fn vary(color: [u8; 3], pixel: usize) -> [u8; 3] {
     let noise = (pixel as u32 ^ 0x5bd1_e995).wrapping_mul(0x9e37_79b1).rotate_left(13);
     let percent = 80 + noise.wrapping_mul(0x85eb_ca6b) % 41;
     color.map(|c| (c as u32 * percent / 100).min(255) as u8)
+}
+
+/// Settlers I has a colour for each ground and slope.
+fn slope(land: &Land, ground: &Ground, x: usize, y: usize) -> [u8; 3] {
+    let (x, y) = (x as i32, y as i32);
+    let height = |d| {
+        let (x, y) = neighbour(x, y, d);
+        land.height_at(x, y)
+    };
+    let slope = height(Direction::SouthWest) - height(Direction::East);
+    let kind = land.terrains[land.index(x as u16, y as u16)][0] as usize;
+    let colors = ground.masked.as_ref().and_then(|m| m.small.get(kind));
+    colors.map_or([0; 3], |c| c[(slope + 8).clamp(0, 16) as usize])
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -108,6 +122,7 @@ pub fn draw(scene: &Scene, ground: &Ground, layers: Layers) -> Vec<u8> {
                     (Fog::Unseen, _) => [0; 3],
                     (_, Cover::Tree) => vary(TREE, pixel),
                     (_, Cover::Granite) => vary(GRANITE, pixel),
+                    _ if ground.masked.is_some() => slope(land, ground, x, y),
                     _ => {
                         let light = land.light[node] as i32 - 64;
                         let base = colors[land.terrains[node][triangle] as usize];
@@ -164,6 +179,7 @@ mod tests {
             }],
             roads: [Area { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }; 4],
             road_width: 6.0,
+            masked: None,
         };
         let mut land = Land::new(Landscape::Greenland, 4, 4, 8);
         land.light[0] = 74;

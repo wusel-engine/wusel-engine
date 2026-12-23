@@ -177,6 +177,8 @@ impl Desk<'_> {
             Action::ShipCancel { ship } => {
                 one(Command::Ship { ship: *ship as u32, order: ShipOrder::Cancel })
             }
+            Action::PlaceCastle(at) => one(Command::PlaceCastle { at: point(*at) }),
+            Action::CallKnights(count) => one(Command::CallKnights { count: *count as u32 }),
             Action::Treaty { player, alliance, accept } => {
                 let kind = if *alliance { PactKind::Alliance } else { PactKind::NonAggression };
                 self.treaty(*player as u8, kind, *accept).into_iter().collect()

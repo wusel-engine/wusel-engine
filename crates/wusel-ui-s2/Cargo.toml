@@ -6,6 +6,7 @@ license.workspace = true
 description = "The in-game interface of The Settlers II: windows, controls, input"
 
 [dependencies]
+wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-gpu = { path = "../wusel-gpu" }
 anyhow.workspace = true

@@ -7,7 +7,6 @@
 //! there (the observation windows).
 
 use crate::{
-    art::Art,
     geom::Rect,
     look::Pic,
     paint::Draw,
@@ -30,6 +29,12 @@ pub struct WorldView {
     pub area: [u32; 4],
 }
 
+/// Where the pictures come from: [`crate::art::Art`] or [`crate::first::art::FirstArt`].
+pub trait Pictures: Send {
+    /// The pixels of a picture. `bright`: twice as bright, for chosen buttons.
+    fn image(&self, pic: Pic, bright: bool) -> Option<Image>;
+}
+
 struct Layer {
     batch: Batch,
     world: Option<WorldView>,
@@ -43,7 +48,7 @@ struct Slot {
 }
 
 pub struct Renderer {
-    art: Art,
+    art: Box<dyn Pictures>,
     atlas: Atlas,
     format: wgpu::TextureFormat,
     pipelines: Vec<SpritePipeline>,
@@ -54,7 +59,7 @@ pub struct Renderer {
 }
 
 impl Renderer {
-    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, art: Art) -> Self {
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat, art: Box<dyn Pictures>) -> Self {
         Self {
             art,
             atlas: Atlas::new(device),

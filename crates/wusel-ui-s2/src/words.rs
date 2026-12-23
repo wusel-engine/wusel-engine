@@ -51,6 +51,7 @@ pub enum Word {
     Erase,
     Done,
     NoSaves,
+    Sounds,
 }
 
 impl Word {
@@ -85,6 +86,7 @@ impl Word {
             Space => ["Space", "Leerzeichen", "Espace"],
             Erase => ["Erase", "Löschen", "Effacer"],
             Done => ["Done", "Fertig", "Terminé"],
+            Sounds => ["Sounds", "Geräusche", "Bruitages"],
             NoSaves => ["No saved games", "Keine Spielstände", "Aucune partie"],
         };
         match language {

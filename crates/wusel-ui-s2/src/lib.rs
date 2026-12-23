@@ -91,6 +91,7 @@
 
 pub mod art;
 pub mod demo;
+pub mod first;
 pub mod frame;
 pub mod game;
 pub mod geom;

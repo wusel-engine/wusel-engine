@@ -116,7 +116,7 @@ fn main() -> Result<()> {
     let look = Arc::new(art.look(&root, a.language));
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
-    let mut renderer = Renderer::new(&gpu.device, format, art);
+    let mut renderer = Renderer::new(&gpu.device, format, Box::new(art));
     let demo = Demo::new();
 
     // One view for every picture, or several beside each other.

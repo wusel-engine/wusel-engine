@@ -8,6 +8,7 @@
 //! state whenever it is needed; what a control does is an [`Act`] in it.
 
 use crate::{
+    first,
     game::{Action, Color, Outline, Point, Setting},
     geom::{Rect, rect},
     look::{Font, Look, Pic},
@@ -74,6 +75,8 @@ pub enum Face {
     Flat(ButtonColor),
     /// Only seen below the pointer.
     Hidden,
+    /// Nothing but the picture: the first game's buttons.
+    Bare,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -271,6 +274,9 @@ pub fn slider_part(at: Rect, max: u8, x: i32, y: i32) -> Option<SliderPart> {
         return None;
     }
     let (x, h) = (x - at.x, at.h);
+    if at.h <= first::SLIDER.1 {
+        return Some(first::slider_part(x, max));
+    }
     if x < h {
         return Some(SliderPart::Less);
     }
@@ -344,6 +350,18 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
     let at = item.at;
     let over = touch.over.is_some() && !item.off;
     match &item.kind {
+        Kind::Button { face: Face::Bare, show, on: true } => {
+            let face = Face::Bare;
+            draw(p, &Item { kind: Kind::Button { face, show: show.clone(), on: false }, ..item.clone() }, state, touch);
+            for side in [
+                rect(at.x, at.y, at.w, 1),
+                rect(at.x, at.bottom() - 1, at.w, 1),
+                rect(at.x, at.y, 1, at.h),
+                rect(at.right() - 1, at.y, 1, at.h),
+            ] {
+                p.fill(side, [255, 215, 0, 255]);
+            }
+        }
         Kind::Button { face, show, on } => {
             let down = over && touch.down;
             let light = match (item.off, *on, over) {
@@ -360,6 +378,7 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
                     p.tiled(tex, at, if down { 2 } else { 0 }, *on, [255; 4]);
                     inner = at;
                 }
+                Face::Bare => inner = at,
                 Face::Hidden => {
                     inner = at;
                     if over || *on || touch.chosen {
@@ -368,7 +387,9 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
                     }
                 }
             }
-            if down {
+            if down && *face == Face::Bare {
+                inner = inner.moved(0, 1);
+            } else if down {
                 inner = rect(inner.x + 2, inner.y + 2, inner.w - 2, inner.h - 2);
             }
             let dim = if item.off { 0x55 } else { 255 };
@@ -389,6 +410,7 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
                 }
             }
         }
+        Kind::Slider { value, max, .. } if p.look.first.is_some() => first::draw_slider(p, at, *value, *max),
         Kind::Slider { value, max, less, more, gap, label, number, .. } => {
             let part = touch.over.and_then(|(x, y)| slider_part(at, *max, x, y));
             for (n, x, hit) in [
@@ -558,7 +580,16 @@ fn scroll_bar(p: &mut Painter, at: Rect, first: usize, count: usize, all: usize,
     let (up, down) = (scroll_up(at), scroll_down(at));
     for (r, n) in [(up, io::UP), (down, io::DOWN)] {
         p.field(r, color, !(over(r) && touch.down), if over(r) { Light::Over } else { Light::Normal });
-        p.centered(Pic::io(n), r.inset(2), false, [255; 4]);
+        if p.look.first.is_none() {
+            p.centered(Pic::io(n), r.inset(2), false, [255; 4]);
+            continue;
+        }
+        // A triangle, as its archive has no such arrow.
+        let (x, y) = r.center();
+        for i in 0..4 {
+            let row = if n == io::UP { y - 2 + i } else { y + 1 - i };
+            p.fill(rect(x - i, row, 2 * i + 1, 1), [255, 215, 0, 255]);
+        }
     }
     let room = bar.h - 2 * SCROLL_BAR;
     let h = (room * count as i32 / all.max(1) as i32).max(8).min(room);
@@ -577,7 +608,9 @@ pub fn scroll_down(at: Rect) -> Rect {
 /// Axes, curves and labels; the labels are below `at`. The present is at the
 /// right, and there is the axis with the values, too.
 fn draw_chart(p: &mut Painter, at: Rect, c: &Chart) {
-    let axis = [88, 44, 16, 255];
+    let first = p.look.first.is_some();
+    let axis = if first { [0x73, 0xB3, 0x43, 255] } else { [88, 44, 16, 255] };
+    let writing = if first { ink(first::GREEN) } else { plain(BROWN) };
     p.fill(rect(at.right(), at.y, 1, at.h + 4), axis);
     p.fill(rect(at.x, at.bottom(), at.w, 1), axis);
     for y in [at.y, at.y + at.h / 2] {
@@ -586,7 +619,7 @@ fn draw_chart(p: &mut Painter, at: Rect, c: &Chart) {
     for (i, label) in c.labels.iter().enumerate() {
         let x = at.x + at.w * i as i32 / (c.labels.len() as i32 - 1).max(1);
         p.fill(rect(x, at.bottom(), 1, 4), axis);
-        p.text(c.font, label, x, at.bottom() + 6, Align::Center, plain(BROWN));
+        p.text(c.font, label, x, at.bottom() + 6, Align::Center, writing);
     }
     for (color, values) in &c.curves {
         let last = values.len() as i32 - 1;

@@ -98,11 +98,22 @@ fn triangle(
 }
 
 /// The mask of a piece of road to a neighbour that is `climb` higher. Only
-/// the first three directions have one; the others belong to the neighbour.
+/// the first three directions have one; the others belong to the neighbour. Where to draw it:
+/// [`road_place`].
 pub fn road_mask(direction: Direction, climb: i32) -> Option<usize> {
-    let climb = usize::try_from(climb + MAX_SLOPE).ok().filter(|&c| c < 9)?;
+    let climb = usize::try_from(MAX_SLOPE - climb).ok().filter(|&c| c < 9)?;
     let direction = direction as usize;
     (direction < 3).then_some(ROAD_MASKS + 9 * direction + climb)
+}
+
+/// Where the top left corner of a piece of road is, from the point it starts at.
+pub fn road_place(direction: Direction, climb: i32) -> (i32, i32) {
+    match direction {
+        // The higher end counts.
+        Direction::Right => (0, -HEIGHT * climb.max(0) - 2),
+        Direction::DownLeft => (-ROW_SHIFT, -2),
+        _ => (0, -2),
+    }
 }
 
 /// Where a point is in the picture of the world, before wrapping around.
@@ -113,23 +124,29 @@ pub fn pixel(column: i32, row: i32, height: u8) -> (i32, i32) {
     )
 }
 
-/// Palette index of a cell on the small map: the triangle's type and the
-/// slope to the right.
-pub fn map_color(map: &Map, cell: usize) -> u8 {
+/// Palette index of a kind of ground on the small map, by the slope to the right from 0 (falling
+/// by 8) to 16 (rising by 8).
+pub fn color(kind: u8, slope: usize) -> u8 {
     const GRASS: [u8; 17] = [31, 31, 30, 29, 28, 27, 26, 25, 24, 23, 22, 21, 20, 19, 18, 17, 16];
     const DESERT: [u8; 17] = [63, 63, 62, 61, 61, 60, 59, 59, 58, 57, 57, 56, 55, 55, 54, 53, 53];
     const MOUNTAIN: [u8; 17] = [61, 61, 60, 60, 59, 59, 58, 57, 56, 55, 54, 53, 52, 51, 50, 49, 48];
     const SNOW: [u8; 17] = [47, 47, 46, 46, 45, 44, 43, 42, 41, 40, 39, 38, 37, 36, 35, 34, 33];
-    let height = |d| map.cells[map.size.neighbor(cell, d)].height as i32;
-    let slope = height(Direction::DownLeft) - height(Direction::Right);
-    let slope = (slope + 8).clamp(0, 16) as usize;
-    match map.cells[cell].up {
+    let slope = slope.min(16);
+    match kind {
         water @ 0..=LAST_WATER => 8 + water,
         4..=7 => GRASS[slope],
         8..=10 => DESERT[slope],
         11..=13 => MOUNTAIN[slope],
         _ => SNOW[slope],
     }
+}
+
+/// Palette index of a cell on the small map: the triangle's type and the
+/// slope to the right.
+pub fn map_color(map: &Map, cell: usize) -> u8 {
+    let height = |d| map.cells[map.size.neighbor(cell, d)].height as i32;
+    let slope = height(Direction::DownLeft) - height(Direction::Right);
+    color(map.cells[cell].up, (slope + 8).clamp(0, 16) as usize)
 }
 
 /// The whole world as a small map, one pixel per cell.
@@ -229,8 +246,8 @@ mod tests {
 
     #[test]
     fn roads() {
-        assert_eq!(road_mask(Direction::Right, -4), Some(230));
-        assert_eq!(road_mask(Direction::DownLeft, 4), Some(256));
+        assert_eq!(road_mask(Direction::Right, -4), Some(238));
+        assert_eq!(road_mask(Direction::DownLeft, 4), Some(248));
         assert_eq!((road_mask(Direction::Left, 0), road_mask(Direction::Right, 5)), (None, None));
     }
 

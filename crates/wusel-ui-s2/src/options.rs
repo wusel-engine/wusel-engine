@@ -32,6 +32,9 @@ pub struct Options {
     pub statistics_from_lowest: bool,
     /// "2/5" in the ship register.
     pub ship_numbers: bool,
+    /// In matches of the first game one click on a place opens its window (the original only
+    /// puts its pointer there), and windows tell the names of things.
+    pub direct_windows: bool,
 }
 
 impl Options {
@@ -52,6 +55,7 @@ impl Options {
             diplomacy: false,
             statistics_from_lowest: false,
             ship_numbers: false,
+            direct_windows: false,
         }
     }
 
@@ -68,6 +72,7 @@ impl Options {
             find_buildings: true,
             statistics_from_lowest: true,
             ship_numbers: true,
+            direct_windows: true,
             ..Self::vanilla()
         }
     }

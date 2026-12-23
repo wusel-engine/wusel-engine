@@ -1,6 +1,7 @@
 //! The windows by name, and what they are built from.
 
 use crate::{
+    first,
     game::{Action, Building, Cargo, Game, Good, Nation, Point, Road, Setting},
     geom::rect,
     item::{Act, Item, State, icon},
@@ -48,6 +49,27 @@ pub enum Window {
     Diplomacy,
     /// Keys on the screen for a text field, for controllers.
     Letters,
+    /// What only the first game has.
+    First(Leaf),
+}
+
+/// The windows that only the first game has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Leaf {
+    /// The menu with the statistics.
+    Statistics,
+    /// Everybody by profession; those in the stores only.
+    Settlers,
+    Idle,
+    FoodChain,
+    MaterialChain,
+    /// Who gets how much of the food, of boards and steel, of coal and grain.
+    Food,
+    Boards,
+    Coal,
+    Knights,
+    /// What the ground around a place holds, before the castle stands.
+    Ground(Point),
 }
 
 /// What "What is this?" explains.
@@ -91,6 +113,7 @@ impl Window {
             World(_) => 24,
             Mission => 25,
             Diplomacy => 26,
+            First(_) => 40,
             Letters => 27,
         }
     }
@@ -188,6 +211,9 @@ pub fn game(action: Action) -> Act {
 
 /// Groups of the window at their original places.
 pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
+    if cx.look.first.is_some() {
+        return first::windows::build(window, cx, state);
+    }
     match window {
         Window::MainMenu => menu::main(cx),
         Window::Distribution => settings::distribution(cx, state),
@@ -217,5 +243,6 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Road => node::road(cx),
         Window::House(at) => house::house(cx, at, state),
         Window::Demolish(at) => house::demolish(cx, at),
+        Window::First(_) => statistics::general(cx, state),
     }
 }

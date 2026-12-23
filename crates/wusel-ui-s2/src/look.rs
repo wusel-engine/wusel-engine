@@ -28,6 +28,8 @@ pub enum Pic {
     Ship(u16),
     /// A settler standing; `colored` are the parts in the player's colour.
     Person { nation: Nation, job: Job, colored: bool },
+    /// Entry of the first game's archive.
+    First(u16),
     /// A letter: its face, which takes any colour, or its dark outline.
     Letter { font: Font, sign: Sign, face: bool },
 }
@@ -322,6 +324,19 @@ pub struct Look {
     pub heights: [i32; 3],
     pub texts: Texts,
     pub language: Language,
+    /// Only with the first game's interface: its texts.
+    pub first: Option<FirstTexts>,
+}
+
+/// The texts of the first game by their names. All of them are short lines in capitals.
+#[derive(Debug, Clone, Default)]
+pub struct FirstTexts(pub std::collections::BTreeMap<String, String>);
+
+impl FirstTexts {
+    /// One of the numbered lines of its windows.
+    pub fn line(&self, n: u16) -> &str {
+        self.0.get(&format!("STATTEXT{n}")).map_or("", |t| t.trim())
+    }
 }
 
 impl Look {
@@ -349,6 +364,7 @@ impl Look {
                 help: (0..32).chain(1000..1011).map(|n| (n, "Some help. ".repeat(30))).collect(),
             },
             language: Language::English,
+            first: None,
         }
     }
 

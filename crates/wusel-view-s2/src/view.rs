@@ -14,7 +14,6 @@ use crate::scene::*;
 use crate::sprites::{Draw, Sprites};
 use wusel_formats_s2::content::{Building, Nation};
 use wusel_formats_s2::palette::shades_of;
-use wusel_formats_s2::terrain::{TRIANGLE_HEIGHT, TRIANGLE_WIDTH};
 use wusel_gpu::{Camera, Gpu};
 
 /// Pictures reach this far (land pixels) around their node.
@@ -35,13 +34,16 @@ pub struct Window {
 impl Window {
     /// All places in the window where a node of the map is seen.
     fn copies(self, land: &Land, x: u16, y: u16) -> impl Iterator<Item = (i32, i32)> {
-        let along = |at: u16, size: u16, first: i32, count: u32| {
+        let along = |at: i32, size: u16, first: i32, count: u32| {
             let size = size.max(1) as i32;
-            let start = first + (at as i32 - first).rem_euclid(size);
+            let start = first + (at - first).rem_euclid(size);
             (start..first + count as i32).step_by(size as usize)
         };
-        let xs = along(x, land.width, self.x, self.columns);
-        along(y, land.height, self.y, self.rows).flat_map(move |y| xs.clone().map(move |x| (x, y)))
+        let (width, height, shift) = (land.width, land.height.max(1) as i32, land.shift as i32);
+        along(y as i32, land.height, self.y, self.rows).flat_map(move |y| {
+            let x = x as i32 - y.div_euclid(height) * shift;
+            along(x, width, self.x, self.columns).map(move |x| (x, y))
+        })
     }
 }
 
@@ -78,13 +80,14 @@ impl Lens {
     fn window(&self, land: &Land, margin: [i32; 3]) -> Window {
         let highest = land.highest().ceil() as i32;
         let [side, above, below] = margin;
+        let grid = land.grid;
         let start = self.to_land([0.0; 2]).map(|v| v.floor() as i32);
         let end = self.to_land(self.size).map(|v| v.ceil() as i32);
-        let x = (start[0] - side).div_euclid(TRIANGLE_WIDTH) - 1;
-        let y = (start[1] - above).div_euclid(TRIANGLE_HEIGHT) - 1;
+        let x = (start[0] - side).div_euclid(grid.width) - 1;
+        let y = (start[1] - above).div_euclid(grid.height) - 1;
         // Mountains move nodes from below into the picture.
-        let last_x = (end[0] + side).div_euclid(TRIANGLE_WIDTH) + 1;
-        let last_y = (end[1] + below + highest).div_euclid(TRIANGLE_HEIGHT) + 1;
+        let last_x = (end[0] + side).div_euclid(grid.width) + 1;
+        let last_y = (end[1] + below + highest).div_euclid(grid.height) + 1;
         Window { x, y, columns: (last_x - x + 1) as u32, rows: (last_y - y + 1) as u32 }
     }
 }
@@ -101,7 +104,7 @@ pub fn pick_node(land: &Land, camera: &Camera, size: (u32, u32), at: [f32; 2]) -
     let p = lens.to_land(at);
     let point = Lens { origin: lens.to_screen([0.0; 2]).map(|v| -v), ..lens };
     let point = Lens { origin: [0, 1].map(|i| point.origin[i] + at[i]), size: [1.0; 2], ..lens };
-    let near = point.window(land, [TRIANGLE_WIDTH, TRIANGLE_HEIGHT, TRIANGLE_HEIGHT]);
+    let near = point.window(land, [land.grid.width, land.grid.height, land.grid.height]);
     let mut best = (f32::MAX, (0, 0));
     for y in near.y..near.y + near.rows as i32 {
         for x in near.x..near.x + near.columns as i32 {
@@ -390,7 +393,7 @@ impl View {
             return;
         }
         let place = land.place(x, y);
-        if land.stones[node][0] != 0 {
+        if land.stones[node] != [0; 4] {
             self.stones(canvas, x, y, place, land.stones[node], land.fog[node]);
         }
         let moving = |thing: usize| match scene.things[thing].what {
@@ -464,7 +467,16 @@ impl View {
                 light: brightness(fog),
                 owner: NOBODY,
             };
-            self.ask(canvas, Group::Buildings, brush, |l, o| l.border_stone(player.nation, o));
+            let land = &canvas.scene.land;
+            let (nx, ny) = land.wrap(x, y);
+            let ground = land.terrains[land.index(nx, ny)].into_iter().max().unwrap_or(0);
+            let climb = to.map_or(0, |d| {
+                let (nx, ny) = neighbour(x, y, d);
+                land.height_at(nx, ny) - land.height_at(x, y)
+            });
+            self.ask(canvas, Group::Buildings, brush, |l, o| {
+                l.border_post(ground, climb, o) || l.border_stone(player.nation, o)
+            });
         }
     }
 
@@ -537,8 +549,11 @@ impl View {
         let (at, done) = match way {
             Way::FromDoor(offset) => {
                 let door = self.door_at(scene, (x, y)).unwrap_or([0.0; 2]);
-                // The builder walks 12 steps from one place to the next.
-                (add(door, offset), 0.0)
+                // The builder walks 12 steps from one place to the next, on the ground of
+                // Settlers II.
+                let grid = scene.land.grid;
+                let closer = grid.width as f32 / Grid::SECOND.width as f32;
+                (add(door, offset.map(|v| v * closer)), 0.0)
             }
             Way::ToNext(t) => {
                 let t = t.clamp(0.0, 1.0);

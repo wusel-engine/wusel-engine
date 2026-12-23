@@ -7,6 +7,7 @@ description = "Looks: the graphics of one game for the economy of another"
 
 [dependencies]
 wusel-formats = { path = "../wusel-formats" }
+wusel-formats-s1 = { path = "../wusel-formats-s1" }
 wusel-formats-s2 = { path = "../wusel-formats-s2" }
 wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
 roxmltree = "0.21"

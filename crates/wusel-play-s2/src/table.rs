@@ -29,15 +29,20 @@ use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
+use wusel_looks::s1::S1Look;
 use wusel_looks::s4::S4Look;
 use wusel_s2::State;
 use wusel_s2::campaign::HUMAN;
 use wusel_s2::commands::{Command, Refused};
 use wusel_s2::figures::Role;
 use wusel_s2::geometry::Pt;
+use wusel_s2::ground::Ground as _;
 use wusel_s2::notes::Note;
 use wusel_s2::object::Kind;
 use wusel_ui_s2::art::Art;
+use wusel_ui_s2::first::art::FirstArt;
+use wusel_ui_s2::gpu::Pictures;
+use wusel_ui_s2::look::FirstTexts;
 use wusel_ui_s2::game::{self as ui, Action, Click, Game, Road, Setting};
 use wusel_ui_s2::gpu::Renderer;
 use wusel_ui_s2::paint::Painter;
@@ -52,6 +57,8 @@ pub struct Files {
     pub s2: PathBuf,
     /// For [`crate::options::Style::SettlersFour`].
     pub s4: Option<PathBuf>,
+    /// For matches in the worlds of Settlers I.
+    pub s1: Option<PathBuf>,
 }
 
 /// What of a match is not in its state.
@@ -108,6 +115,33 @@ pub struct Table {
     out: Vec<Out>,
 }
 
+/// What the first game brings along: how it looks, its interface and its words.
+struct First {
+    look: Arc<S1Look>,
+    art: FirstArt,
+    texts: FirstTexts,
+}
+
+impl First {
+    fn open(files: &Files, language: Language) -> anyhow::Result<Self> {
+        use wusel_formats_s1::{Game, Language as Tongue};
+        let root = files.s1.as_ref().context("the files of Settlers I are missing")?;
+        let game = Game::open(root).context("files of Settlers I")?;
+        let tongue = match language {
+            Language::English => Tongue::English,
+            Language::German => Tongue::German,
+            Language::French => Tongue::French,
+        };
+        let archive = Arc::new(game.archive(tongue).or_else(|_| game.archive(Tongue::English))?);
+        let texts = game.texts(tongue).unwrap_or_default();
+        Ok(Self {
+            look: Arc::new(S1Look::new(archive.clone()).context("graphics of Settlers I")?),
+            art: FirstArt::new(archive)?,
+            texts: FirstTexts(texts.by_name),
+        })
+    }
+}
+
 impl Table {
     pub fn new(
         gpu: &Gpu,
@@ -127,25 +161,57 @@ impl Table {
             who.push(Who { name: format!("{}", i + 1), color: [200; 3], portrait: None, ping: None });
         }
         let landscape = terrain.landscape;
-        let s2look = S2Look::open(&files.s2, landscape).context("graphics of Settlers II")?;
         let nations: Vec<_> = state.players.iter().map(|p| names::nation(p.nation)).collect();
-        let colors = who.iter().zip(&nations).map(|(w, &nation)| shades(&s2look, nation, w.color)).collect();
-        let mut looks: Vec<Arc<dyn Look>> = vec![Arc::new(s2look)];
+        let first = state.world.land.steep().then(|| First::open(files, options.language)).transpose()?;
+        let mut looks: Vec<Arc<dyn Look>> = Vec::new();
+        let mut colors: Vec<Player> =
+            who.iter().zip(&nations).map(|(w, &nation)| Player::new(nation, w.color)).collect();
+        if let Some(first) = &first {
+            looks.push(first.look.clone());
+            let own: Vec<_> = (0..4).map(|i| first.look.player_shades(i)).collect();
+            for player in &mut colors {
+                if let Some(shades) = own.iter().find(|s| s.contains(&player.color)) {
+                    player.shades = *shades;
+                }
+            }
+        }
+        match S2Look::open(&files.s2, landscape).context("graphics of Settlers II") {
+            Ok(s2look) => {
+                if first.is_none() {
+                    let own = who.iter().zip(&nations).map(|(w, &nation)| shades(&s2look, nation, w.color));
+                    colors = own.collect();
+                }
+                looks.push(Arc::new(s2look));
+            }
+            // The first game has everything its matches need.
+            Err(error) if first.is_some() => log::info!("without Settlers II: {error:#}"),
+            Err(error) => return Err(error),
+        }
         if let Some(root) = &files.s4 {
             match S4Look::open(root, landscape, None) {
                 Ok(look) => looks.push(Arc::new(look)),
                 Err(error) => log::warn!("no graphics of Settlers IV: {error:#}"),
             }
         }
-        let art = Art::open(&files.s2, landscape, &nations).context("interface of Settlers II")?;
-        let mut look = art.look(&files.s2, options.language);
-        // An edition with other languages only: its own are better than none.
-        for language in [Language::English, Language::German, Language::French] {
-            if look.texts.game.is_empty() {
-                options.language = language;
-                look = art.look(&files.s2, language);
+        let (art, look): (Box<dyn Pictures>, _) = match first {
+            Some(first) => {
+                let names = wusel_ui_s2::art::texts(&files.s2, options.language);
+                let look = first.art.look(first.texts, names, options.language);
+                (Box::new(first.art), look)
             }
-        }
+            None => {
+                let art = Art::open(&files.s2, landscape, &nations).context("interface of Settlers II")?;
+                let mut look = art.look(&files.s2, options.language);
+                // An edition with other languages only: its own are better than none.
+                for language in [Language::English, Language::German, Language::French] {
+                    if look.texts.game.is_empty() {
+                        options.language = language;
+                        look = art.look(&files.s2, language);
+                    }
+                }
+                (Box::new(art), look)
+            }
+        };
         let look = Arc::new(look);
         let texts = mission::texts_in(files.s2.clone(), options.language);
         let keys = Keys::default();

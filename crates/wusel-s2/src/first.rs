@@ -124,7 +124,7 @@ pub fn recruit(job: Job) -> Recruit {
 }
 
 /// Shares of the goods, 0 to 10, where they are not those of the second game.
-pub(crate) const DISTRIBUTION: [(Good, BuildingType, u8); 14] = [
+pub const DISTRIBUTION: [(Good, BuildingType, u8); 14] = [
     (Good::Fish, BuildingType::GraniteMine, 2),
     (Good::Fish, BuildingType::CoalMine, 7),
     (Good::Fish, BuildingType::IronMine, 7),
@@ -143,10 +143,10 @@ pub(crate) const DISTRIBUTION: [(Good, BuildingType, u8); 14] = [
 
 /// Priorities of the tools: tongs, hammer, axe, saw, pick, shovel, (crucible), rod, scythe,
 /// cleaver, (rolling pin, bow).
-pub(crate) const TOOLS_DEFAULT: [u8; TOOLS] = [1, 10, 4, 5, 7, 2, 0, 2, 2, 1, 0, 0];
+pub const TOOLS_DEFAULT: [u8; TOOLS] = [1, 10, 4, 5, 7, 2, 0, 2, 2, 1, 0, 0];
 
 /// Recruits (three of ten new settlers become knights) and the other military settings.
-pub(crate) const MILITARY_DEFAULT: [u8; 8] = [3, 3, 5, 3, 1, 4, 6, 8];
+pub const MILITARY_DEFAULT: [u8; 8] = [3, 3, 5, 3, 1, 4, 6, 8];
 
 /// The usual numbers, on top of those of the second game.
 pub(crate) fn numbers(n: &mut Numbers) {

@@ -87,12 +87,12 @@ impl Eye {
     /// The node in the middle and the size of the view in nodes, for the frame
     /// on the small map.
     pub fn frame(&self, land: &Land, scale: u32, size: (u32, u32)) -> ((u16, u16), (u16, u16)) {
-        use wusel_formats_s2::terrain::{TRIANGLE_HEIGHT, TRIANGLE_WIDTH};
+        let grid = land.grid;
         let k = self.zoom * scale as f32;
         let nodes = |pixels: u32, node: i32| (pixels as f32 / k / node as f32) as u16;
         let [x, y] = self.center;
-        let node = land.wrap((x / TRIANGLE_WIDTH as f32) as i32, (y / TRIANGLE_HEIGHT as f32) as i32);
-        (node, (nodes(size.0, TRIANGLE_WIDTH), nodes(size.1, TRIANGLE_HEIGHT)))
+        let node = land.wrap((x / grid.width as f32) as i32, (y / grid.height as f32) as i32);
+        (node, (nodes(size.0, grid.width), nodes(size.1, grid.height)))
     }
 }
 

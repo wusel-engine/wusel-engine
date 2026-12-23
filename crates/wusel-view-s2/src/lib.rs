@@ -103,6 +103,7 @@
 pub mod demo;
 mod ground;
 pub mod look;
+mod masked;
 pub mod minimap;
 pub mod s2look;
 pub mod scene;

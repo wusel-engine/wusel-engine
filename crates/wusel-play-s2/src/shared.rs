@@ -20,6 +20,7 @@ use wusel_gpu::Gpu;
 use wusel_input::chord::Chord;
 use wusel_input::kind::PadKind;
 use wusel_s2::State;
+use wusel_s2::ground::Ground as _;
 use wusel_s2::path::Finder;
 use wusel_ui_s2::game::Point;
 use wusel_view_s2::look::*;
@@ -102,6 +103,9 @@ impl Look for Lent {
     }
     fn border_stone(&self, nation: Nation, out: &mut Parts) -> bool {
         self.0.border_stone(nation, out)
+    }
+    fn border_post(&self, ground: u8, climb: i32, out: &mut Parts) -> bool {
+        self.0.border_post(ground, climb, out)
     }
     fn settler(&self, what: &SettlerInfo, at: Moment, out: &mut Parts) -> bool {
         self.0.settler(what, at, out)
@@ -218,8 +222,11 @@ impl Shared {
         }
         let lent = |look: &Arc<dyn Look>| Box::new(Lent(look.clone())) as Box<dyn Look>;
         let mut looks = Looks::new(self.looks.iter().map(lent).collect());
-        for (group, style) in Group::ALL.into_iter().zip(self.options.styles) {
-            looks.prefer(group, style as usize);
+        // (on the land of Settlers I its own look comes first)
+        if !state.world.land.steep() {
+            for (group, style) in Group::ALL.into_iter().zip(self.options.styles) {
+                looks.prefer(group, style as usize);
+            }
         }
         let mut view = View::new(gpu, self.format, looks)?;
         view.smooth = self.options.smooth;

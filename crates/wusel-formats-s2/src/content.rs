@@ -52,6 +52,8 @@ pub enum MapPicture {
     Map(usize),
     /// In [`mission_file`]`(file)`.
     Mission { file: usize, index: usize },
+    /// The number of the object in the worlds of Settlers I.
+    First(usize),
 }
 
 impl MapPicture {
@@ -60,6 +62,7 @@ impl MapPicture {
         match self {
             Self::Map(n) => n + 100,
             Self::Mission { index, .. } => index + 1,
+            Self::First(n) => n + 250,
         }
     }
 }
@@ -309,6 +312,10 @@ pub mod map {
     /// Next point of a new road: 60 flat, 61-63 ever steeper up, 64-66 down.
     pub const ROAD_SLOPES: usize = 60;
     pub const ROAD_BACK: usize = 67;
+    /// What is left of a felled tree.
+    pub const STUMP: usize = 531;
+    /// A harvested field; the one of the other kind is five further.
+    pub const CUT_FIELD: usize = 536;
     /// Its colours 248-251 move.
     pub const GATEWAY: Sprite = sprite(561, 661);
     /// What a fire leaves of a small building and of a large one.
