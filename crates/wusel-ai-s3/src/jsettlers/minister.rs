@@ -133,6 +133,11 @@ fn likes_stone(people: People) -> bool {
     matches!(people, People::Egyptian | People::Mayan)
 }
 
+/// Builds with more than twice as much wood as stone.
+pub fn likes_wood(people: People) -> bool {
+    matches!(people, People::Asian | People::Viking)
+}
+
 impl List<'_> {
     fn push(&mut self, kind: BuildingKind) {
         self.count[kind] += 1;
@@ -183,7 +188,7 @@ impl List<'_> {
         const SC: BuildingKind = Stonecutter;
         const FO: BuildingKind = Forester;
         const HOUSE: BuildingKind = MediumResidence;
-        let (likes_stone, is_asian) = (likes_stone(self.s.people), self.s.people == People::Asian);
+        let (likes_stone, likes_wood) = (likes_stone(self.s.people), likes_wood(self.s.people));
         if self.s.quick_start {
             self.add_all(&[LJ, SC, Sawmill, LJ, SC, LJ, FO, HOUSE, LJ]);
             self.add_all(&[Fisher, CoalMine, IronMine, IronMelt, Toolsmith, Fisher, Farm, Fisher]);
@@ -195,7 +200,7 @@ impl List<'_> {
             }
             Goods::High => {
                 self.add_all(&[LJ, Sawmill, LJ, LJ, FO, HOUSE, SC, LJ, Sawmill, LJ, LJ, FO, FO, LJ, Sawmill, LJ, FO, SC]);
-                self.add_all(if is_asian { &[LJ, Sawmill, LJ, LJ, FO] } else { &[SC, SC, SC] });
+                self.add_all(if likes_wood { &[LJ, Sawmill, LJ, LJ, FO] } else { &[SC, SC, SC] });
             }
             Goods::Medium if likes_stone => {
                 self.add_all(&[SC, HOUSE, LJ, Sawmill, SC, LJ, SC, HOUSE, LJ, FO, SC, SC]);
@@ -203,7 +208,7 @@ impl List<'_> {
             Goods::Medium => {
                 self.add_all(&[LJ, Sawmill, LJ, LJ, FO, HOUSE, SC, HOUSE, LJ, Sawmill, LJ, LJ, FO, SC]);
                 self.add_all(&[IronMelt, Toolsmith, FO, LJ, Sawmill, LJ, FO]);
-                self.add_all(if is_asian { &[] } else { &[SC, SC, SC] });
+                self.add_all(if likes_wood { &[] } else { &[SC, SC, SC] });
             }
             Goods::Low => {
                 self.add_all(&[LJ, Sawmill, LJ, SmallResidence, SC, LJ, FO, HOUSE, HOUSE, IronMelt, Toolsmith]);

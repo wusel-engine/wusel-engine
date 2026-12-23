@@ -107,9 +107,10 @@ fn an_hour_of_the_guests_on_a_small_map() {
     an_hour_of("384-4-Stargate.map", GUESTS);
 }
 
-/// Each of the peoples of Settlers IV builds up and wins against a weaker player.
+/// Each of the peoples of Settlers IV builds up and wins against a weaker player who does not see
+/// the whole map. (The second place is the better one here.)
 fn wins(people: u8) {
-    let seats = [(computer("jsettlers", 4, false), people), (computer("jsettlers", 1, false), 0)];
+    let seats = [(computer("jsettlers", 1, false), 0), (computer("jsettlers", 4, true), people)];
     let Some(mut t) = on_map("eYe-448-2-bigrock.map", &seats, 1) else { return };
     let mut minutes = 0;
     while minutes < 180 && !(1..=2).any(|player| t.m.defeated(player)) {
@@ -118,8 +119,8 @@ fn wins(people: u8) {
     }
     let of = |player| (t.player(player).statistics.soldiers, t.player(player).statistics.kills);
     let who = PEOPLES[people as usize];
-    eprintln!("{who}: after {minutes} minutes: {:?} against {:?} (soldiers, kills)", of(1), of(2));
-    assert!(t.m.defeated(2) && !t.m.defeated(1), "{who} did not win in {minutes} minutes");
+    eprintln!("{who}: after {minutes} minutes: {:?} against {:?} (soldiers, kills)", of(2), of(1));
+    assert!(t.m.defeated(1) && !t.m.defeated(2), "{who} did not win in {minutes} minutes");
 }
 
 #[test]

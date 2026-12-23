@@ -6,6 +6,7 @@
 
 //! How many buildings of each kind the map has room and resources for (`AiMapInformation`).
 
+use super::minister;
 use serde::{Deserialize, Serialize};
 use std::ops::{Add, Index, IndexMut};
 use wusel_s3::data;
@@ -184,7 +185,7 @@ fn counts(most: Most, riches: &Riches, people: People) -> PerKind {
         _ => 0,
     };
     let lumberjacks = ((riches.grass + 680) / 1360).min((smiths * 2 / 5).max(8)).max(3);
-    let lumberjacks = if people == People::Asian { 2 * lumberjacks } else { lumberjacks };
+    let lumberjacks = if minister::likes_wood(people) { 2 * lumberjacks } else { lumberjacks };
     let mut counts = PerKind::default();
     for (kind, count) in [
         (CoalMine, smiths),
