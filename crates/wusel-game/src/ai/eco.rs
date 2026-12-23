@@ -8,7 +8,7 @@ use super::{PlayerAi, SQ, sq_center, sq_of};
 use crate::entity::{Id, Kind};
 use crate::game::Command;
 use crate::game::Game;
-use crate::grid::{Pos, Spiral};
+use crate::grid::{Pos, Spiral, hex_dist};
 use crate::ids::good;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -405,6 +405,8 @@ fn sq_amount(g: &Game, sx: i32, sy: i32, code: i32) -> u32 {
 /// Raw materials the expansion manager goes for one after the other: coal, stones, iron, gold,
 /// trees.
 const EXPAND_CODES: [i32; 5] = [16, 96, 32, 48, 112];
+/// A tower that shall just bring more land, wherever there is something of use.
+const NEAR_BORDER: i32 = -5;
 /// Its turns until it gives up a start it has heard nothing of.
 const EXPAND_WAIT: u32 = 500;
 
@@ -449,6 +451,8 @@ pub struct Search {
     pub is_last: bool,
     /// See [`Goal::Tower`].
     pub anywhere: bool,
+    /// Of a computer player that does more than the original's (`PlayerAi::sturdy`).
+    pub sturdy: bool,
     /// Footprint bounding box offsets (min x, min y, max x, max y).
     pub bbox: (i32, i32, i32, i32),
     /// The result is there from this tick on (see [`EcoAi::search_ticks`]).
@@ -1236,7 +1240,7 @@ impl EcoAi {
                     return false;
                 }
                 let code = if *state == 4 {
-                    -5
+                    NEAR_BORDER
                 } else {
                     match good_ {
                         good::BOARD => 112,
@@ -1913,6 +1917,29 @@ impl EcoAi {
         if self.border.is_empty() {
             return (false, false);
         }
+        if !pa.sturdy(g) {
+            if self.tower_site() {
+                return (true, false);
+            }
+            // The five richest places, a little less for every square in between; then a tower at
+            // the border towards the one it is nearest to.
+            let border = |s: (i32, i32)| self.border.iter().map(|&b| (hex_dist(b.0 - s.0, b.1 - s.1), b)).min_by_key(|x| x.0);
+            let mut best: Vec<((i32, i32), u32, (i32, i32))> = match x.code {
+                NEAR_BORDER => x.conc.iter().map(|&(s, amount)| (s, amount, s)).collect(),
+                _ => x.conc.iter().filter_map(|&(s, amount)| border(s).filter(|b| b.0 <= 40).map(|(d, from)| (s, amount + 1000 - 3 * d as u32, from))).collect(),
+            };
+            best.sort_by_key(|&(s, value, _)| (std::cmp::Reverse(value), s));
+            best.truncate(5);
+            x.conc.retain(|c| best.iter().any(|b| b.0 == c.0));
+            let Some(&(to, _, from)) = best.iter().min_by_key(|b| sq_center(b.2.0, b.2.1).dist(sq_center(b.0.0, b.0.1))) else {
+                // (nothing within reach: it stays, and nobody else starts one before a tower gets
+                // its first soldier)
+                return (false, false);
+            };
+            x.aim = Some(to);
+            x.pending = Some(self.request(Goal::Tower { target: sq_center(to.0, to.1), squares: vec![from], anywhere: false }));
+            return (false, false);
+        }
         // the 5 best by amount + 1000 − 3·d, d ≤ radius + 40
         let mut best: Vec<(i64, (i32, i32), (i32, i32))> = Vec::new();
         for &(s, amount) in &x.conc {
@@ -1930,11 +1957,6 @@ impl EcoAi {
         best.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
         best.truncate(5);
         if best.is_empty() {
-            // Everything is too far away: the original game looks no further, and this keeps
-            // others from starting until a tower gets its first soldier.
-            if !pa.sturdy(g) {
-                return (false, false);
-            }
             x.radius += 50;
             if x.radius > g.world.w + g.world.h {
                 if x.requester != 0 {
@@ -1944,7 +1966,7 @@ impl EcoAi {
             }
             return (false, false);
         }
-        if self.tower_site() || pa.sturdy(g) && self.enough_towers(pa) {
+        if self.tower_site() || self.enough_towers(pa) {
             return (true, false);
         }
         // these five it tries, and no others
@@ -1965,26 +1987,51 @@ impl EcoAi {
         (false, false)
     }
 
+    /// The squares next to the border with the most stones, coal, iron and gold around: what the
+    /// original game takes for a tower that shall just bring more land. It adds up the squares
+    /// around one of the border without starting again for the next of them, so that the last ones
+    /// win.
+    fn near_border(&self, g: &Game, player: u8) -> Vec<((i32, i32), u32)> {
+        let mut v: Vec<((i32, i32), u32)> = Vec::new();
+        for &(bx, by) in &self.border {
+            let mut sum = 0;
+            for x in bx - 2..bx + 2 {
+                for y in by - 2..by + 2 {
+                    let c = sq_center(x, y);
+                    if !g.world.inside(c) || g.world.owner[g.world.idx(c)] == player && g.eco_of(c) == self.eco {
+                        continue;
+                    }
+                    sum += [16, 48, 32, 96, 80].iter().map(|&code| sq_amount(g, x, y, code)).sum::<u32>();
+                    sum += 20 * u32::from(g.ai.res.get(x, y).is_some_and(|q| q.ground[6] > 0));
+                    match v.iter_mut().find(|e| e.0 == (x, y)) {
+                        Some(e) => e.1 = e.1.max(sum),
+                        None => v.push(((x, y), sum)),
+                    }
+                }
+            }
+        }
+        v
+    }
+
     /// Resource concentrations outside own territory.
     fn concentrations(&self, g: &Game, player: u8, pa: &PlayerAi, code: i32) -> Vec<((i32, i32), u32)> {
         let n = g.ai.res.w;
         let p = player as usize;
         let mut v = Vec::new();
+        if code == NEAR_BORDER && !pa.sturdy(g) {
+            return self.near_border(g, player);
+        }
         for sy in 0..g.ai.res.h {
             for sx in 0..n {
                 let s = &g.ai.res.sq[(sy * n + sx) as usize];
                 if s.owner[p] > 0 || !pa.has_seen(g, (sx, sy)) {
                     continue;
                 }
-                // foreign land of other players is not expansion space
-                if s.owner[1..]
-                    .iter()
-                    .enumerate()
-                    .any(|(k, &c)| k + 1 != p && c > 0)
-                {
+                // foreign land is not expansion space (the original aims at it, too)
+                if pa.sturdy(g) && s.owner[1..].iter().enumerate().any(|(k, &c)| k + 1 != p && c > 0) {
                     continue;
                 }
-                let a = if code == -5 {
+                let a = if code == NEAR_BORDER {
                     4 * s.res[1] as u32
                         + 3 * s.res[2] as u32
                         + 2 * s.res[6] as u32
@@ -2593,6 +2640,7 @@ impl EcoAi {
             target: job.target,
             is_last: job.step + 1 == job.steps.len(),
             anywhere: job.kind == JOB_TOWER && job.widened,
+            sturdy: pa.sturdy(g),
             bbox: bbox_of(g, tribe, btype),
             // (what it has found is still there when it takes places further away, too)
             ends: match job.kind == JOB_NEAR && job.widened {
@@ -2784,6 +2832,9 @@ impl EcoAi {
                     .count() as i64;
                 if own_near > 0 {
                     return 0;
+                }
+                if !s.sturdy {
+                    return 1000 - 3 * level - 5 * i64::from(s.target.map_or(0, |to| pos.dist(to)));
                 }
                 // however far the target is: what counts is whether the place is nearer to it
                 // than the border is
