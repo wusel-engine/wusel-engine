@@ -13,9 +13,10 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_formats::gfx::PLAYER_COLORS;
+use wusel_match::setup::Tribe;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s3::options::{Drag, Language, PadStyle, Style};
-use wusel_play_s3::{self as s3, Who};
+use wusel_play_s3::{self as s3, Guise, Who};
 use wusel_sound::Game;
 use wusel_sound::music::People;
 use wusel_sound::speaker::{Settings as Levels, Speaker, World};
@@ -331,7 +332,13 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
     let n = m.color(player) as usize % PLAYER_COLORS.len();
     let own = OWN_COLORS[n].filter(|_| m.mixed().is_none());
     let color = own.map_or(PLAYER_COLORS[n], wusel_formats_s3::contents::ui::player_color);
-    Who { name, color, human: computer.is_none(), gone: false, guise: None }
+    Who { name, color, human: computer.is_none(), gone: false, guise: guise(m.guise(player)) }
+}
+
+/// The tribe of Settlers IV whose pictures a player has.
+fn guise(chosen: Option<Tribe>) -> Option<Guise> {
+    let tribe = chosen.filter(|t| t.game == GameId::S4)?;
+    Guise::ALL.get(usize::from(tribe.number)).copied()
 }
 
 /// The language of the texts; what the game does not have is English.
@@ -376,5 +383,22 @@ fn options(treaties: bool) -> s3::Options {
         rumble: on("rumble"),
         pad: if on("pad_strategy") { PadStyle::Strategy } else { PadStyle::Mouse },
         ..s3::Options::vanilla()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn guises_are_tribes_of_settlers_four() {
+        let tribe = |game, number| Some(Tribe { game, number });
+        let all = [Guise::Roman, Guise::Viking, Guise::Mayan, Guise::Dark, Guise::Trojan];
+        for (number, look) in (0..).zip(all) {
+            assert_eq!(guise(tribe(GameId::S4, number)), Some(look));
+        }
+        assert_eq!(guise(tribe(GameId::S4, 5)), None);
+        assert_eq!(guise(tribe(GameId::S3, 0)), None, "that is no guise here");
+        assert_eq!(guise(None), None);
     }
 }
