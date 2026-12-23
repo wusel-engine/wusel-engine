@@ -39,6 +39,7 @@ const FIRE: i64 = 50;
 const FRONT: (i32, i32) = (45, 55);
 /// With fewer on foot outside of the towers those are not filled where no enemy is close.
 const FEW_SOLDIERS: usize = 10;
+const MANY_SOLDIERS: usize = 30;
 /// From so far away others come along to a fight.
 const HELPERS: i32 = 100;
 /// How often a tower is told the same.
@@ -83,8 +84,13 @@ impl Mind {
     /// few soldiers, or nobody could go into the next tower. In the original they are always full.
     pub(super) fn staff(&mut self, f: &Field, free: &mut Vec<&Movable>, commands: &mut Vec<Command>) {
         let (r, now) = (f.s.v.reader(), f.s.v.now());
-        let has_few = free.iter().filter(|m| is_infantry(m)).count() < FEW_SOLDIERS;
-        let saves = (self.has(Habit::FrontGarrison) || self.needs_soldiers) && !super::tried(8);
+        let infantry = free.iter().filter(|m| is_infantry(m)).count();
+        let mut has_few = infantry < FEW_SOLDIERS;
+        let mut saves = (self.has(Habit::FrontGarrison) || self.needs_soldiers) && !super::tried(8);
+        if super::tried(512) {
+            saves = self.has(Habit::FrontGarrison) || has_few;
+            has_few = self.has(Habit::FrontGarrison) || infantry < MANY_SOLDIERS;
+        }
         self.strikes.small.retain(|id, _| f.towers.iter().any(|b| b.id == *id));
         for b in &f.towers {
             let count = |class| {
@@ -244,7 +250,7 @@ impl Mind {
             members: ids(&chosen),
             targets: ids(&group.members),
             at: group.center,
-            formation: self.has(Habit::Formation).then(|| Formation::new(f, group, &chosen)).flatten(),
+            formation: (self.has(Habit::Formation) && !(super::tried(128) && group.invades)).then(|| Formation::new(f, group, &chosen)).flatten(),
         };
         without(free, &chosen);
         self.lead(f, &mut strike, group, &chosen);
