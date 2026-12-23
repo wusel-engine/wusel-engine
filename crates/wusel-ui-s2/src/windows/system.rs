@@ -12,7 +12,7 @@ use crate::{
     item::{Act, Item, Kind, State, button, icon, pic, text, words},
     layout::{Layout, WINDOW},
     look::{Font, Pic},
-    paint::{GREEN, YELLOW, ink},
+    paint::{GREEN, GREY, YELLOW, ink},
     window::{Ctx, Topic, Window, game},
     windows::settings::slider,
     words::Word,
@@ -23,42 +23,60 @@ use wusel_formats_s2::content::io::{
 };
 
 pub fn game_menu(cx: &Ctx) -> Layout {
-    let mut l = Layout::new(cx.t(155), (300, 360), WINDOW);
+    let mut l = Layout::new(cx.t(155), (244, 434), WINDOW);
     let sound = cx.game.sound();
-    let w = 230;
-    let mut y = 30;
-    for (pic, name, window) in [
-        (io::NOTE, 182, Window::Keyboard),
-        (io::LOAD, 129, Window::Load),
-        (io::SAVE, 128, Window::Save),
-    ] {
-        let g = l.group(35, y, w, 35);
-        g.add(icon(rect(0, 0, 35, 35), LightGreen, pic, "", Act::Open(window)));
-        g.add(text(rect(50, 0, w - 50, 35), cx.t(name).replace('\n', " "), Font::Medium));
-        y += 40;
+    let small = cx.is_small();
+    let (w, middle) = (244, 122);
+    if small {
+        l.size.1 = 354;
+    } else {
+        let g = l.decor(10, 28, w - 20, 76);
+        g.add(pic(rect(middle - 18, 0, 16, 18), Pic::Io(SETTLER)));
+        // the original's name and age, and then ours
+        let ours = format!("Wusel Engine {}", env!("CARGO_PKG_VERSION"));
+        for (i, line) in [cx.t(0), cx.t(1), cx.t(2), &ours].into_iter().enumerate() {
+            let line = text(rect(0, 21 + 12 * i as i32, w - 20, 12), line, Font::Medium).center();
+            g.add(if i == 3 { line.ink(ink(GREY)) } else { line });
+        }
     }
-    y += 8;
+    let up = if small { 80 } else { 0 };
+    for (y, pic, name, window) in [
+        (108, io::NOTE, 182, Window::Keyboard),
+        (148, io::NOTE, 251, Window::ReadMe),
+        (192, io::LOAD, 129, Window::Load),
+        (232, io::SAVE, 128, Window::Save),
+    ] {
+        let g = l.group(16, y - up, w - 32, 36);
+        g.add(icon(rect(0, 0, 36, 36), Grey, pic, cx.t(name), Act::Open(window)));
+        g.add(text(rect(36, 1, w - 76, 36), cx.t(name).replace('\n', " "), Font::Medium).center());
+    }
     let effects = if sound.effects { io::SOUND_ON } else { io::SOUND_OFF };
     let music = if sound.music { io::MUSIC_ON } else { io::MUSIC_OFF };
-    for (pic, tip, volume_tip, act, setting, value) in [
-        (effects, 220, 221, Action::ToggleEffects, Setting::EffectVolume, sound.effect_volume),
-        (music, 222, 223, Action::ToggleMusic, Setting::MusicVolume, sound.music_volume),
-    ] {
-        let g = l.group(35, y, w, 35);
-        g.add(icon(rect(0, 0, 35, 35), LightGreen, pic, cx.t(tip), game(act)));
-        let tip = cx.t(volume_tip);
-        let ends = (io::LESS as u16, io::MORE as u16, tip, tip);
-        g.add(slider(cx, rect(65, 6, 160, 22), 0, ends, setting, value.min(100), 100));
-        y += 42;
+    let g = l.group(16, 280 - up, 210, 36);
+    g.add(icon(rect(0, 0, 36, 36), Grey, effects, cx.t(220), game(Action::ToggleEffects)));
+    g.add(icon(rect(41, 0, 36, 36), Grey, music, cx.t(222), game(Action::ToggleMusic)));
+    // There is only one kind of music here; both lead to its window.
+    for (y, name) in [(0, 188), (18, 181)] {
+        let open = Act::Open(Window::Music);
+        g.add(words(rect(82, y, 128, 18), Grey, cx.t(name), Font::Medium, open));
     }
-    let g = l.group(66, y + 6, 168, 22);
-    g.add(words(rect(0, 0, 168, 22), LightGreen, cx.t(188), Font::Medium, Act::Open(Window::Music)));
-    let g = l.group(66, y + 36, 168, 22);
-    g.add(words(rect(0, 0, 168, 22), Red, cx.t(125), Font::Medium, Act::Open(Window::EndGame)));
+    for (y, tip, setting, value) in
+        [(330, 223, Setting::MusicVolume, sound.music_volume), (352, 221, Setting::EffectVolume, sound.effect_volume)]
+    {
+        let g = l.group(16, y - up, 211, 20);
+        let tip = cx.t(tip);
+        g.add(text(rect(1, 1, 120, 20), tip, Font::Medium).center());
+        let ends = (38, 39, tip, tip);
+        g.add(slider(cx, rect(121, 0, 90, 20), 0, ends, setting, value.min(100), 100));
+    }
+    let g = l.group(38, 385 - up, 168, 23);
+    g.add(words(rect(0, 0, 168, 23), Red, cx.t(125), Font::Medium, Act::Open(Window::EndGame)));
     g.under = true;
-    l.size.1 = y + 36 + 22 + 22;
     l
 }
+
+/// The figure above the name of the game.
+const SETTLER: u16 = 30;
 
 fn clock(seconds: u32) -> String {
     format!("{}:{:02}:{:02}", seconds / 3600, seconds / 60 % 60, seconds % 60)
@@ -132,9 +150,13 @@ pub fn end_game(cx: &Ctx) -> Layout {
 
 /// A window with a long text.
 fn page(cx: &Ctx, title: &str, body: &str, background: Pic) -> Layout {
+    page_of(cx, title, body, background, (280, 300))
+}
+
+fn page_of(cx: &Ctx, title: &str, body: &str, background: Pic, size: (i32, i32)) -> Layout {
     let (w, h) = match cx.small {
         Some(s) => (s.0 - 20, s.1 - 31),
-        None => (280, 300),
+        None => size,
     };
     let room = w - 8 - crate::item::SCROLL_BAR;
     let lines = cx.look.wrap(Font::Medium, body.trim_end(), room);
@@ -147,7 +169,12 @@ fn page(cx: &Ctx, title: &str, body: &str, background: Pic) -> Layout {
 }
 
 pub fn keyboard(cx: &Ctx) -> Layout {
-    page(cx, cx.t(182), &cx.texts().keys, Pic::Io(1))
+    page_of(cx, cx.t(182), &cx.texts().keys, Pic::Io(1), (420, 365))
+}
+
+/// What came with the player's own game.
+pub fn read_me(cx: &Ctx) -> Layout {
+    page_of(cx, cx.t(172), &cx.texts().read_me, Pic::Io(1), (420, 365))
 }
 
 pub fn help_page(cx: &Ctx, topic: Topic) -> Layout {

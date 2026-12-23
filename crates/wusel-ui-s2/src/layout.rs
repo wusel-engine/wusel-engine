@@ -58,12 +58,14 @@ pub struct Layout {
     pub modal: bool,
     /// With the first game's frame, always at its original size.
     pub first: bool,
+    /// Where the name of what is below the pointer is written, as in the original.
+    pub names_at: Option<i32>,
 }
 
 impl Layout {
     pub fn new(title: impl Into<String>, size: (i32, i32), background: Pic) -> Self {
         let title = title.into().replace('\n', " ");
-        Self { title, size, background, groups: Vec::new(), modal: false, first: false }
+        Self { title, size, background, groups: Vec::new(), modal: false, first: false, names_at: None }
     }
 
     pub fn group(&mut self, x: i32, y: i32, w: i32, h: i32) -> &mut Group {
@@ -93,6 +95,8 @@ pub struct Placed {
     pub items: Vec<Item>,
     pub modal: bool,
     pub first: bool,
+    /// See [`Layout::names_at`].
+    pub names_at: Option<i32>,
     pub page: usize,
     pub pages: usize,
 }
@@ -112,6 +116,7 @@ pub fn place(look: &Look, l: Layout, small: Option<(i32, i32)>, page: usize) -> 
             items,
             modal: l.modal,
             first: l.first,
+            names_at: l.names_at,
             page: 0,
             pages: 1,
         };
@@ -177,6 +182,7 @@ pub fn place(look: &Look, l: Layout, small: Option<(i32, i32)>, page: usize) -> 
         background: l.background,
         items,
         modal: l.modal,
+        names_at: None,
         first: false,
         page,
         pages,

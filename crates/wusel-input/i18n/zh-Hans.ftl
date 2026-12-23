@@ -135,6 +135,7 @@ action-match-s2-names = 显示建筑名称
 action-match-s2-productivity = 显示生产效率
 action-match-s2-speed = 快速或正常速度
 action-match-s2-keyboard = 键盘帮助
+action-match-s2-read-me = 游戏的自述文件
 action-match-s2-music = 音乐
 action-match-s2-quit = 结束游戏
 action-match-s2-bar = 转到下方按钮

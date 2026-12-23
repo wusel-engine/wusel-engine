@@ -12,7 +12,7 @@ pub struct Options {
     pub quick_sliders: bool,
     /// The values of sliders as numbers, and more colours in bars.
     pub percentages: bool,
-    /// "3/6" below the goods in a building's window.
+    /// "3/6" below the goods in a building's window, and the goods of building sites.
     pub building_counts: bool,
     /// A button to the next building of the same kind.
     pub next_building: bool,
@@ -32,6 +32,17 @@ pub struct Options {
     pub statistics_from_lowest: bool,
     /// "2/5" in the ship register.
     pub ship_numbers: bool,
+    /// The outline map has the map's proportions and a frame around what is seen. In the
+    /// original it is always square.
+    pub true_map: bool,
+    /// Buttons that do nothing now are grey.
+    pub grey_idle: bool,
+    /// Where something can be built, the largest buildings are shown first. (The original begins
+    /// with the huts.)
+    pub largest_first: bool,
+    /// The names of things beside the pointer. In the original some windows have a line for them,
+    /// others do not tell.
+    pub names_at_pointer: bool,
     /// In matches of the first game one click on a place opens its window (the original only
     /// puts its pointer there), and windows tell the names of things.
     pub direct_windows: bool,
@@ -55,6 +66,10 @@ impl Options {
             diplomacy: false,
             statistics_from_lowest: false,
             ship_numbers: false,
+            true_map: false,
+            grey_idle: false,
+            largest_first: false,
+            names_at_pointer: false,
             direct_windows: false,
         }
     }
@@ -72,6 +87,10 @@ impl Options {
             find_buildings: true,
             statistics_from_lowest: true,
             ship_numbers: true,
+            true_map: true,
+            grey_idle: true,
+            largest_first: true,
+            names_at_pointer: true,
             direct_windows: true,
             ..Self::vanilla()
         }

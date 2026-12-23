@@ -98,7 +98,7 @@ fn default_settings() -> Settings {
         transport: Cargo::ALL.to_vec(),
         tools: [4, 6, 2, 1, 7, 3, 5, 5, 6, 4, 4, 1],
         tool_orders: [0; 12],
-        military: [10, 3, 10, 10, 1, 2, 7, 8],
+        military: [10, 1, 4, 4, 1, 2, 9, 10],
     }
 }
 

@@ -28,6 +28,8 @@ use wusel_formats_s2::terrain::{Landscape, Rect, Road, Shape, Terrain, Textures,
 use wusel_formats_s2::{Error, resolve};
 
 /// The unit in which the original's loops are measured, milliseconds.
+/// Up to this brightness it is the end of the known land: a quarter of the brightest.
+const TWILIGHT: u8 = 32;
 const LOOP: u32 = 630;
 
 // Where a picture comes from: the upper half of a `PictureId`. The lower half
@@ -433,7 +435,8 @@ impl Look for S2Look {
         let shades = self.shades.as_ref().map(|table| {
             let all = (0..=255u8).flat_map(|light| (0..=255u8).map(move |color| (light, color)));
             all.map(|(light, color)| {
-                table.shade(if moving(color) { NEUTRAL } else { light }, color)
+                // (but where the land ends for somebody they go dark as everything does)
+                table.shade(if moving(color) && light > TWILIGHT { NEUTRAL } else { light }, color)
             })
             .collect()
         });

@@ -133,8 +133,14 @@ impl State {
         }
 
         let near = around.map(|n| self.blocking(n));
-        // A large house of the first game clears trees away.
-        let in_the_way = |b: Blocking| b != Blocking::None && !(b == Blocking::Tree && world.land.steep());
+        // A large house leaves the dead trees and rocks beside it standing (as in the original
+        // game), one of the first game clears trees away.
+        let in_the_way = |d: Dir| match near[d as usize] {
+            Blocking::None => false,
+            Blocking::Tree => !world.land.steep(),
+            Blocking::Single => world.land.steep() || self.object_at(around[d as usize]).is_none(),
+            _ => true,
+        };
         if near.contains(&Blocking::NothingAround)
             || near[Dir::E as usize] == Blocking::Flag
             || near[Dir::SW as usize] == Blocking::Flag
@@ -145,7 +151,7 @@ impl State {
             quality = Quality::Flag;
         } else if quality > Quality::Hut && near.contains(&Blocking::Tree) && !world.land.steep() {
             quality = Quality::Hut;
-        } else if quality == Quality::Castle && LARGE.iter().any(|&d| in_the_way(near[d as usize])) {
+        } else if quality == Quality::Castle && LARGE.into_iter().any(in_the_way) {
             quality = Quality::House;
         }
         // A castle next to a house is not possible, the other way round it is; the original

@@ -212,6 +212,18 @@ pub enum Problem {
     Waiting { machine: u32, local: u8 },
 }
 
+/// The colour of a place as long as nobody chooses another: the game's own order.
+fn usual_color(game: GameId, place: usize) -> u8 {
+    // Settlers II: blue, yellow, red, violet, black, green, orange, white, then all others.
+    const S2: [u8; 8] = [1, 3, 0, 4, 11, 2, 5, 7];
+    let place = place % COLORS as usize;
+    if game != GameId::S2 {
+        return place as u8;
+    }
+    let others = (0..COLORS).filter(|c| !S2.contains(c));
+    S2.into_iter().chain(others).nth(place).unwrap_or(0)
+}
+
 impl Setup {
     /// A setup for `map` with a place for each start position (its tribe if
     /// the map decides about that), and the host's machine.
@@ -355,15 +367,19 @@ impl Setup {
     /// tribe was left to chance and who play another game, make room for one
     /// of the map's game.
     pub fn set_map(&mut self, map: Map, places: Vec<Option<Tribe>>) {
-        self.map = map;
+        let before = std::mem::replace(&mut self.map, map).game;
         (self.campaign, self.mission) = (false, None);
-        let old = std::mem::take(&mut self.places);
+        let mut old = std::mem::take(&mut self.places);
+        // Nobody has chosen a colour yet: those of the other game then.
+        if old.iter().enumerate().all(|(i, p)| p.color == usual_color(before, i)) {
+            old.iter_mut().enumerate().for_each(|(i, p)| p.color = usual_color(self.map.game, i));
+        }
         for (i, fixed) in places.into_iter().take(wusel_game::MAX_PLAYERS).enumerate() {
             let mut p = old.get(i).cloned().unwrap_or(Place {
                 tribe: None,
                 fixed: false,
                 team: 0,
-                color: i as u8 % COLORS,
+                color: usual_color(self.map.game, i),
                 computer: None,
                 closed: false,
             });

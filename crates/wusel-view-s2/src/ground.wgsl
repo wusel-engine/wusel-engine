@@ -35,7 +35,18 @@ struct Frame {
     shift: i32,
     // Counts up 16 times a round for the waves.
     wave: i32,
+    // 1: the land fades out where nobody has been. 0: as in the original game, triangles with
+    // an unknown corner are dark, and those with nothing else have one colour.
+    soft_fog: u32,
+    pad0: u32,
+    pad1: u32,
+    pad2: u32,
 }
+
+// How much of its light a triangle with an unknown corner keeps, as in the original.
+const TWILIGHT: f32 = 0.25;
+// Where nobody has been.
+const UNKNOWN: vec3<f32> = vec3(0.0, 24.0, 32.0) / 255.0;
 
 struct Terrain {
     // Texture corners of the two triangles: tip, left, right.
@@ -126,6 +137,22 @@ fn corner(n: vec2<i32>) -> Corner {
     return c;
 }
 
+// The light at a corner of a triangle, seen by one who may not know all of its corners.
+// Less than 0: knows none.
+fn seen(light: vec2<f32>, corners: array<vec2<i32>, 3>) -> vec2<f32> {
+    if frame.soft_fog == 1u {
+        return light;
+    }
+    let known = min(info(corners[0]).z, 1u) + min(info(corners[1]).z, 1u) + min(info(corners[2]).z, 1u);
+    if known == 0u {
+        return vec2(0.0, -1.0);
+    }
+    if known < 3u {
+        return vec2(light.x * TWILIGHT, 1.0);
+    }
+    return light;
+}
+
 fn clip(at: vec2<f32>) -> vec4<f32> {
     return vec4((at - frame.center) * frame.scale, 0.0, 1.0);
 }
@@ -152,7 +179,7 @@ fn land(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     let t = tables.terrains[select(kinds.x, kinds.y, upside_down)];
     var o: Out;
     o.position = clip(c.at);
-    o.light = c.light;
+    o.light = seen(c.light, corners);
     o.area = t.area;
     if t.more.z > 0.0 {
         o.repeat = 1u;
@@ -227,6 +254,10 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
             o.texel = strip.xy + vec2(strip.z * 0.5, strip.w);
         }
     }
+    o.light = seen(o.light, array(a, b, third[1u - over]));
+    if o.light.y < 0.0 {
+        return nothing();
+    }
     o.position = clip(at);
     return o;
 }
@@ -260,7 +291,10 @@ fn road(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     let c = corner(select(node, to, at_end));
     var o: Out;
     o.position = clip(c.at + side[which] * frame.road_scale);
-    o.light = c.light;
+    o.light = seen(c.light, array(node, to, to));
+    if o.light.y < 0.0 {
+        return nothing();
+    }
     o.area = strip;
     o.repeat = 0u;
     o.texel = strip.xy + strip.zw * vec2(f32(at_end), f32(which == 0u || which == 3u));
@@ -306,6 +340,9 @@ fn paint(in: Out) -> @location(0) vec4<f32> {
     let s = in.light.x / 128.0;
     let factor = 0.5 + s * (1.1 - 0.2 * s);
     let along = fwidth(in.texel);
+    if in.light.y < 0.0 {
+        return vec4(select(UNKNOWN, to_linear(UNKNOWN), frame.srgb == 1u), 1.0);
+    }
     var c: vec4<f32>;
     if frame.zoom < 0.999 {
         // Several texture pixels in one pixel: take four of them.

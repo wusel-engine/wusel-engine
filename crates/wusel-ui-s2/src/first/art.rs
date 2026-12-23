@@ -4,7 +4,7 @@
 
 use crate::{
     gpu::Pictures,
-    look::{FirstTexts, Look, Pic, PicSize, Sign, Texts},
+    look::{FirstTexts, Look, Pic, PicSize, Shade, Sign, Texts},
     spare,
     words::Language,
 };
@@ -73,8 +73,8 @@ impl Pictures for FirstArt {
     fn image(&self, pic: Pic, bright: bool) -> Option<Image> {
         let mut image = match pic {
             Pic::White => Image { width: 1, height: 1, origin_x: 0, origin_y: 0, rgba: vec![255; 4] },
-            Pic::Letter { sign: Sign::Own(code), face, .. } => self.letter(code, face)?,
-            Pic::Letter { font, sign: Sign::Spare(c), face } => spare::image(font, c, LETTER, face)?,
+            Pic::Letter { sign: Sign::Own(code), shade, .. } => self.letter(code, shade != Shade::Edge)?,
+            Pic::Letter { font, sign: Sign::Spare(c), shade } => spare::image(font, c, LETTER, shade != Shade::Edge)?,
             Pic::First(n) => {
                 let p = self.archive.picture(n as usize).ok()?;
                 let i = p.rgba(&self.colors);

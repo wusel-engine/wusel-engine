@@ -7,7 +7,7 @@
 //! Settings for the whole country: distribution, transport, tools, military.
 
 use crate::{
-    game::{Action, Building, Cargo, Good, Military, Setting, TOOLS},
+    game::{Action, Building, Cargo, Good, MILITARY_MOST, Military, Setting, TOOLS},
     geom::{Rect, rect},
     item::{Act, Item, Kind, Show, State, button, icon, text},
     layout::{Group, Layout},
@@ -33,7 +33,7 @@ pub fn slider(cx: &Ctx, at: Rect, gap: i32, ends: Ends, setting: Setting, value:
 
 /// Size of a slider: larger in small views.
 fn bar(cx: &Ctx) -> (i32, i32) {
-    if cx.is_small() { (224, 30) } else { (132, 26) }
+    if cx.is_small() { (224, 30) } else { (137, 26) }
 }
 
 /// The help button at the left and the one for default values at the right.
@@ -71,15 +71,15 @@ pub fn distribution(cx: &Ctx, state: &State) -> Layout {
     let tab = state.tab.min(goods.len().saturating_sub(1));
     let most = goods.iter().map(|g| shares.iter().filter(|s| s.good == *g).count()).max();
     let more = most.unwrap_or(4).max(4) as i32 - 4;
-    let mut l = Layout::new(cx.t(174), (228, 256 + 34 * more), Pic::Io(5));
+    let mut l = Layout::new(cx.t(174), (226, 256 + 34 * more), Pic::Io(5));
     let small = cx.is_small();
     // In a small view nothing else fits beside it.
-    let row = l.group(10, 21, cx.small.map_or(208, |s| s.0 - 20), 33);
+    let row = l.group(11, 21, cx.small.map_or(204, |s| s.0 - 20), 34);
     let n = goods.len() as i32;
     for (i, g) in goods.iter().enumerate() {
         let (name, pic) = group_of(cx, *g);
-        let x = |i: i32| i * 208 / n;
-        let at = rect(x(i as i32), 0, x(i as i32 + 1) - x(i as i32), 33);
+        let x = |i: i32| i * 204 / n;
+        let at = rect(x(i as i32), 0, x(i as i32 + 1) - x(i as i32), 34);
         // The original does not mark the chosen one; the headline has its
         // name. Small views have no room for the headline.
         row.add(button(at, Grey, Show::Pic(pic), &name, Act::Tab(i)).on_if(small && i == tab));
@@ -91,7 +91,7 @@ pub fn distribution(cx: &Ctx, state: &State) -> Layout {
     if small {
         l.title = name.clone();
     }
-    let (w, h) = if small { (224, 34) } else { (180, 26) };
+    let (w, h) = if small { (224, 34) } else { (177, 26) };
     l.decor(14, 57, 200, 13).add(text(rect(0, 0, 200, 13), name, Font::Medium).center());
     for (i, s) in shares.iter().filter(|s| s.good == *good).enumerate() {
         let name = match s.to {
@@ -104,7 +104,7 @@ pub fn distribution(cx: &Ctx, state: &State) -> Layout {
         if let Kind::Slider { label, .. } = &mut bar.kind {
             *label = Some((name.to_string(), cx.fine()));
         }
-        l.group(24, 78 + 34 * i as i32, w, h).add(bar);
+        l.group(25, 78 + 34 * i as i32, w, h).add(bar);
     }
     let usual = cx.game.default_settings().distribution;
     let act = set_all(usual.iter().map(|s| (Setting::Share(s.good, s.to), s.value)));
@@ -177,7 +177,7 @@ pub fn transport(cx: &Ctx, state: &State) -> Layout {
     }
     for (i, (y, pic, tip, act)) in moves.into_iter().enumerate() {
         let at = if small { rect(i as i32 * 40, 0, 38, 32) } else { rect(0, y - 235, 30, 20) };
-        g.add(icon(at, Grey, pic, cx.t(tip), act.clone()).off_if(act == Act::Nothing));
+        g.add(icon(at, Grey, pic, cx.t(tip), act.clone()).off_if(act == Act::Nothing && cx.opt.grey_idle));
     }
     l.foot(18, 285, 30, 30).add(help(cx, 0, 0, 30, 30, Topic::Number(1009)));
     let usual = Act::Game(Action::SetTransport(cx.game.default_settings().transport));
@@ -185,17 +185,22 @@ pub fn transport(cx: &Ctx, state: &State) -> Layout {
     l
 }
 
+/// The original's order of the tools: the hammer comes after the pickaxe.
+const TOOL_ROWS: [usize; 12] = [0, 2, 3, 4, 1, 5, 6, 7, 8, 9, 10, 11];
+
 pub fn tools(cx: &Ctx) -> Layout {
     let more = if cx.opt.order_tools { 56 } else { 0 };
     let mut l = Layout::new(cx.t(184), (166 + more, 432), Pic::Io(5));
+    l.names_at = Some(376);
     let s = cx.game.settings();
     let (w, h) = bar(cx);
     let w = if cx.is_small() && more > 0 { 224 - 60 } else { w };
-    for (i, tool) in TOOLS.iter().enumerate() {
+    for (row, i) in TOOL_ROWS.into_iter().enumerate() {
+        let tool = &TOOLS[i];
         let name = cx.texts().good(*tool);
         let n = 2 * i as u16;
         let setting = Setting::Tool(i as u8);
-        let g = l.group(17, 25 + 28 * i as i32, w + more, h);
+        let g = l.group(15, 25 + 28 * row as i32, w + more, h);
         g.add(slider(cx, rect(0, 0, w, h), 5, (141 + n, 140 + n, name, name), setting, s.tools[i], 10));
         if more > 0 {
             let setting = Setting::ToolOrder(i as u8);
@@ -222,8 +227,8 @@ pub fn military(cx: &Ctx) -> Layout {
     let s = cx.game.settings();
     let (w, h) = bar(cx);
     let shown = |m: &Military| more || *m != Military::Harbors;
-    // Two pixels wider than the tools' bars.
-    let w = if cx.is_small() { w } else { w + 2 };
+    // Narrower than the tools' bars.
+    let w = if cx.is_small() { w } else { w - 4 };
     for (i, m) in Military::ALL.into_iter().filter(shown).enumerate() {
         let ends = match m {
             Military::Recruits => (119, 120, cx.t(500), cx.t(501)),
@@ -235,12 +240,13 @@ pub fn military(cx: &Ctx) -> Layout {
             Military::Harbors => (io::SHIP as u16, io::SHIP as u16, cx.own(Word::Harbors), cx.own(Word::Harbors)),
             Military::Border => (125, 126, cx.t(518), cx.t(518)),
         };
-        let g = l.group(16, 25 + 32 * i as i32, w, h);
-        g.add(slider(cx, rect(0, 0, w, h), 5, ends, Setting::Military(m), s.military[m as usize], 10));
+        let g = l.group(17, 25 + 32 * i as i32, w, h);
+        let (value, most) = (s.military[m as usize], MILITARY_MOST[m as usize]);
+        g.add(slider(cx, rect(0, 0, w, h), 5, ends, Setting::Military(m), value, most));
     }
     let usual = cx.game.default_settings().military;
     let act = set_all(Military::ALL.into_iter().filter(shown).map(|m| (Setting::Military(m), usual[m as usize])));
-    let y = l.size.1 - 45;
+    let y = l.size.1 - 48;
     feet(&mut l, cx, 1002, 18, 150, y, act);
     l
 }

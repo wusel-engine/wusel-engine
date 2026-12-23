@@ -84,17 +84,6 @@ fn reorder(places: &[u8; TRANSPORT_GROUPS], wanted: &[Cargo]) -> [u8; TRANSPORT_
     out
 }
 
-/// The sliders of the military window go from 0 to 10, the values of the rules
-/// to 5, 8 or 10.
-pub fn military_shown(value: u8, scale: u8) -> u8 {
-    let scale = scale.max(1) as u32;
-    ((value as u32 * 10 + scale / 2) / scale).min(10) as u8
-}
-
-pub fn military_meant(shown: u8, scale: u8) -> u8 {
-    ((shown.min(10) as u32 * scale as u32 + 5) / 10) as u8
-}
-
 /// Who gives the order, and what is known about it on this side.
 pub struct Desk<'a> {
     pub state: &'a State,
@@ -222,7 +211,7 @@ impl Desk<'_> {
             Setting::Military(which) => {
                 let mut values = wanted(&mut self.wishes.military, own.military_settings, now);
                 let i = which as usize;
-                values[i] = military_meant(value, MILITARY_SCALE[i]);
+                values[i] = value.min(MILITARY_SCALE[i]);
                 self.wishes.military = Some(Wish { value: values, since: now });
                 Command::Military { values }
             }
@@ -283,11 +272,7 @@ mod tests {
 
     #[test]
     fn military_values() {
-        for scale in MILITARY_SCALE {
-            for value in 0..=scale {
-                assert_eq!(military_meant(military_shown(value, scale), scale), value);
-            }
-        }
+        assert_eq!(wusel_ui_s2::game::MILITARY_MOST, MILITARY_SCALE);
     }
 
     #[test]

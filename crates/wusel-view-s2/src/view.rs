@@ -183,6 +183,9 @@ pub struct View {
     sprites: Sprites,
     /// Enlarged pictures: smooth, or with square pixels.
     pub smooth: bool,
+    /// The land fades out where nobody has been. Otherwise it ends there with hard edges, as
+    /// in the original game.
+    pub soft_fog: bool,
     /// The rows of the land that can have changed since the last picture, for
     /// whoever knows them; `None`: any. Large maps are drawn faster with it.
     pub rows: Option<Vec<u16>>,
@@ -249,6 +252,7 @@ impl View {
             sprites: Sprites::new(&gpu.device, format),
             looks,
             smooth: false,
+            soft_fog: false,
             rows: None,
             parts: Parts::default(),
             by_node: ByNode::default(),
@@ -316,7 +320,7 @@ impl View {
         let window = self.window;
         let (device, queue) = (&gpu.device, &gpu.queue);
         self.ground.update(device, queue, land, self.rows.as_deref());
-        self.ground.prepare(queue, land, &window, place, self.smooth, scene.time);
+        self.ground.prepare(queue, land, &window, place, (self.smooth, self.soft_fog), scene.time);
 
         self.sprites.clear();
         self.by_node.fill(scene);

@@ -23,19 +23,21 @@ pub enum Own {
     Productivity,
     Speed,
     Keyboard,
+    ReadMe,
     Music,
     Quit,
     Bar,
     Settings,
 }
 
-const OWN: [(Own, &str, &str); 10] = [
+const OWN: [(Own, &str, &str); 11] = [
     (Own::LastPlace, "s2_last_place", "Back to the last place"),
     (Own::MainMenu, "s2_main_menu", "Main selection"),
     (Own::Names, "s2_names", "Names of buildings"),
     (Own::Productivity, "s2_productivity", "Productivity"),
     (Own::Speed, "s2_speed", "Fast or normal"),
     (Own::Keyboard, "s2_keyboard", "Help for the keyboard"),
+    (Own::ReadMe, "s2_read_me", "The file that came with the game"),
     (Own::Music, "s2_music", "Music"),
     (Own::Quit, "s2_quit", "End the game"),
     (Own::Bar, "s2_bar", "To the buttons below"),
@@ -72,7 +74,7 @@ const TABLE: &[Line] = {
         (A(ZoomReset), "'z', 'y'", "", None, "PadRightStick", "PadRightStick"),
         (A(Select), "MouseLeft", "", Some("Space"), "PadSouth, PadRightTrigger", "PadSouth, PadRightTrigger"),
         (A(Order), "MouseRight", "", Some("KeyE"), "PadWest", "PadEast, PadLeftTrigger"),
-        (A(Cancel), "Escape", "BrowserBack", None, "PadEast", "PadWest"),
+        (A(Cancel), "Escape, Alt+'w'", "BrowserBack", None, "PadEast", "PadWest"),
         (A(GameMenu), "F12", "", None, "PadLeftTrigger+PadNorth", "PadMenu"),
         (A(Pause), "'p'", "Pause", None, "PadLeftTrigger+PadMenu", ""),
         (A(Faster), "", "NumpadAdd, '+'", None, "PadLeftTrigger+PadUp", ""),
@@ -93,10 +95,11 @@ const TABLE: &[Line] = {
         (O(Own::Productivity), "'s'", "", Some("'o'"), "PadRightBumper", ""),
         (O(Own::Speed), "'v'", "", None, "", ""),
         (O(Own::Keyboard), "F8", "", None, "", ""),
+        (O(Own::ReadMe), "F9", "", None, "", ""),
         (O(Own::Music), "F10", "", None, "", ""),
         (O(Own::Quit), "Alt+'q'", "", None, "", ""),
         (O(Own::Bar), "", "", None, "PadMenu", ""),
-        (O(Own::Settings), "", "F9", None, "", ""),
+        (O(Own::Settings), "", "", None, "", ""),
     ]
 };
 
@@ -190,6 +193,7 @@ impl Keys {
                 Own::Productivity => Key::Productivity,
                 Own::Speed => Key::Speed,
                 Own::Keyboard => Key::Keyboard,
+                Own::ReadMe => Key::ReadMe,
                 Own::Music => Key::Music,
                 Own::Quit => Key::Quit,
                 Own::Bar => Key::Bar,

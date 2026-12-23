@@ -12,7 +12,6 @@ use crate::{
     item::{Act, Chart, Item, Kind, Show, State, button, icon, pic, text, words},
     layout::{Layout, WINDOW},
     look::{Font, Pic},
-    paint::{WHITE, ink},
     window::{Ctx, Topic, help},
     words::Word,
 };
@@ -114,7 +113,7 @@ pub fn general(cx: &Ctx, state: &State) -> Layout {
         }
         g.add(crate::item::fill(rect(x, 47, w, 12), [p.color[0], p.color[1], p.color[2], 255]));
         let name = if p.portrait.is_some() { "COMP".into() } else { format!("#{}", i + 1) };
-        g.add(text(rect(x, 48, w, 10), name, Font::Small).center().ink(ink(WHITE)));
+        g.add(text(rect(x, 48, w, 10), name, Font::Small).center());
     }
     let (bw, bh, cols) = if small { (40, 34, 5) } else { (27, 30, 8) };
     let g = l.group(18, 250, cols * bw, if small { 2 * bh } else { bh });

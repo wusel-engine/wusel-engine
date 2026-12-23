@@ -56,7 +56,15 @@ pub fn image(font: Font, c: char, line: i32, face: bool) -> Option<Image> {
         for x in 0..w {
             let around = || (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy)));
             match face {
-                true => rgba.extend([255, 255, 255, shade(x, y)]),
+                // as bright as the game's own letters: less in the lower half
+                true => {
+                    let bright = match (y * 100) / h {
+                        ..40 => 255,
+                        40..60 => 232,
+                        _ => 184,
+                    };
+                    rgba.extend([bright, bright, bright, shade(x, y)])
+                }
                 false => rgba.extend([0, 0, 0, around().map(|(dx, dy)| shade(x + dx, y + dy)).max().unwrap_or(0)]),
             }
         }

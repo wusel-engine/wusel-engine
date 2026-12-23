@@ -135,6 +135,7 @@ action-match-s2-names = Show building names
 action-match-s2-productivity = Show productivity
 action-match-s2-speed = Fast or normal speed
 action-match-s2-keyboard = Keyboard help
+action-match-s2-read-me = The game's ReadMe file
 action-match-s2-music = Music
 action-match-s2-quit = End the game
 action-match-s2-bar = To the buttons below

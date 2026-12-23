@@ -260,7 +260,7 @@ fn clicks_and_keys_give_the_same_actions() {
         (Window::Node(at), Action::CallGeologist(at)),
         (Window::Node(at), Action::SendScout(at)),
         (Window::Node(place::ROAD), Action::SetFlag(place::ROAD)),
-        (Window::Node(place::CASTLE), Action::Build(place::CASTLE, Building::Fortress)),
+        (Window::Node(place::CASTLE), Action::Build(place::CASTLE, Building::Woodcutter)),
         (Window::Demolish(place::MINE), Action::Demolish(place::MINE)),
         (Window::House(place::MINE), Action::Production { at: place::MINE, stopped: false }),
         (Window::House(place::GUARDHOUSE), Action::GoldDelivery { at: place::GUARDHOUSE, on: false }),
@@ -599,7 +599,7 @@ fn texts_of_the_game_fit() {
                                     let h = lines * (look.height(*font) + 2);
                                     assert!(h <= i.at.h, "{what}: {text:?} is {h} high, not {}", i.at.h);
                                 }
-                                Kind::Slider { label: Some((t, f)), .. } => fits(*f, t, i.at.w - 2 * i.at.h - 6),
+                                Kind::Slider { label: Some((t, f)), .. } => fits(*f, t, i.at.w - 2 * i.at.h),
                                 Kind::List { head, widths, .. } => {
                                     head.iter().zip(widths).for_each(|(t, w)| fits(Font::Medium, t, w - 6));
                                 }

@@ -391,7 +391,7 @@ fn draws_and_picks() {
         scene.land.fog.fill(Fog::Unseen);
         let camera = Camera { center: scene.land.place(x, y), zoom: 1.0 };
         let picture = render(&gpu, &mut view, size, &scene, &camera);
-        assert!(picture.chunks_exact(4).all(|p| p[..3] == [0; 3]));
+        assert!(picture.chunks_exact(4).all(|p| p[..3] == picture[..3] && p[1] < 32), "{:?}", &picture[..3]);
         assert_eq!(view.pick([320.0, 220.0]), None);
         eprintln!("drawn with {}", gpu.name);
     }

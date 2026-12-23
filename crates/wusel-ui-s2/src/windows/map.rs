@@ -32,29 +32,36 @@ fn fitted(width: i32, height: i32, room: (i32, i32)) -> (i32, i32) {
 }
 
 pub fn map(cx: &Ctx, state: &State) -> Layout {
-    let layers =
-        Layers { territory: state.flag(TERRITORY), houses: state.flag(HOUSES), roads: state.flag(ROADS) };
-    let outline = cx.game.outline(layers);
+    let square = !cx.opt.true_map && !cx.is_small();
     let large = state.flag(LARGE);
     // In a small view the map gets the height there is, with the buttons
     // beside it.
     let side = match cx.small {
         Some(s) => (s.1 - 40).min(s.0 - 80),
-        None if large => 345,
-        None => 145,
+        None if large && square => 224,
+        None if large => 344,
+        None => 144,
     };
-    let (w, h) = fitted(outline.columns(), outline.height as i32, (side, side));
-    let width = w.max(145);
-    let mut l = Layout::new(cx.t(157), (width + 36, h + 86), WINDOW);
-    let g = l.group(18 + (width - w) / 2, 28, w, h);
-    g.add(Item::new(rect(0, 0, w, h), Kind::Map { outline }).tip(""));
+    let layers = Layers {
+        territory: state.flag(TERRITORY),
+        houses: state.flag(HOUSES),
+        roads: state.flag(ROADS),
+        square: if square { side as u16 } else { 0 },
+    };
+    let outline = cx.game.outline(layers);
+    let (w, h) =
+        if square { (side, side) } else { fitted(outline.columns(), outline.height as i32, (side, side)) };
+    let width = w.max(144);
+    let mut l = Layout::new(cx.t(157), (width + 38, h + 88), WINDOW);
+    let g = l.group(19 + (width - w) / 2, 29, w, h);
+    g.add(Item::new(rect(0, 0, w, h), Kind::Map { outline, square }).tip(""));
     let buttons = [
         (85, Word::Territory, TERRITORY),
         (86, Word::Buildings, HOUSES),
         (87, Word::Roads, ROADS),
     ];
     let small = cx.is_small();
-    let g = if small { l.group(0, 0, 36, 3 * 38) } else { l.group(18, h + 34, 108, 36) };
+    let g = if small { l.group(0, 0, 36, 3 * 38) } else { l.group(19, h + 36, 108, 36) };
     for (i, (pic, tip, bit)) in buttons.into_iter().enumerate() {
         let i = i as i32;
         let at = if small { rect(0, 38 * i, 36, 36) } else { rect(36 * i, 0, 36, 36) };
@@ -62,9 +69,14 @@ pub fn map(cx: &Ctx, state: &State) -> Layout {
         g.add(icon(at, color, pic, cx.own(tip), Act::Flip(bit)));
     }
     if !small {
-        let (pic, tip) = if large { (108, Word::Smaller) } else { (109, Word::Larger) };
+        // (the original has the same picture for both)
+        let (pic, tip) = match large {
+            true => (108, Word::Smaller),
+            false if square => (108, Word::Larger),
+            false => (109, Word::Larger),
+        };
         let b = icon(rect(0, 0, 36, 36), Grey, pic, cx.own(tip), Act::Flip(LARGE));
-        l.group(18 + width - 36, h + 34, 36, 36).add(b);
+        l.group(19 + width - 36, h + 36, 36, 36).add(b);
     }
     l
 }

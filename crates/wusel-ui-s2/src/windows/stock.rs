@@ -113,6 +113,7 @@ pub fn cells(
     cx: &Ctx,
     items: &[Kept],
     stock: &Stock,
+    font: Font,
     order: impl Fn(Kept) -> StoreOrder,
     act: impl Fn(Kept) -> Act,
 ) {
@@ -128,7 +129,7 @@ pub fn cells(
                 (row, col) = (row + 1, 0);
             }
             col += 1;
-            (if row % 2 == 0 { 27 } else { 13 } + (col - 1) * 28, 21 + row * 42)
+            (if row % 2 == 0 { 27 } else { 13 } + (col - 1) * 28, 21 + row * 40)
         };
         let n = stock.count(*k);
         let (show, tip) = kept(cx, *k);
@@ -141,7 +142,7 @@ pub fn cells(
             let back = Show::Pic(Pic::Map(map::ICON_BACKGROUND as u16));
             group.add(button(cell, Grey, back, &tip, act).face(Face::Flat(Grey)));
         }
-        group.add(pic(at, show));
+        group.add(pic(at.moved(0, if small { 0 } else { 1 }), show));
         let o = order(*k);
         if o.stop {
             group.add(pic(rect(at.x, at.y, 26, 18), Pic::Io(222)));
@@ -159,8 +160,8 @@ pub fn cells(
         }
         let color = if n == 0 { RED } else { YELLOW };
         let count = if n < 10_000 { n.to_string() } else { format!("{}k", n / 1000) };
-        let room = if small { rect(cell.x, below.y, cell.w - 2, 13) } else { rect(at.x - 2, below.y, 28, 13) };
-        group.add(text(room, count, Font::Medium).right().ink(ink(color)));
+        let room = if small { rect(cell.x, below.y, cell.w - 2, 13) } else { rect(at.x - 3, below.y, 28, 13) };
+        group.add(text(room, count, if small { Font::Medium } else { font }).right().ink(ink(color)));
         group.at = group.at.around(rect(x, y, cell.w.max(26), if small { 43 } else { 39 }));
     }
     // The rows begin at the group's own corner.
@@ -170,48 +171,50 @@ pub fn cells(
 }
 
 pub fn stock(cx: &Ctx, state: &State) -> Layout {
-    let mut l = Layout::new(cx.t(148), (167, 376), Pic::Io(5));
+    let mut l = Layout::new(cx.t(148), (167, 370), WINDOW);
+    l.names_at = Some(311);
     let items = page_items(state.tab % 2 == 1);
-    cells(&mut l, cx, &items, &cx.game.stock(), |_| StoreOrder::default(), |_| Act::Nothing);
-    let y = 376 - 47;
-    l.foot(16, y, 32, 32).add(help(cx, 0, 0, 32, 32, Topic::Number(1010)));
+    cells(&mut l, cx, &items, &cx.game.stock(), Font::Small, |_| StoreOrder::default(), |_| Act::Nothing);
+    let y = 323;
+    l.foot(16, y, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Number(1010)));
     let next = Act::Tab((state.tab + 1) % 2);
-    l.foot(52, y, 66, 32).add(icon(rect(0, 0, 66, 32), Grey, io::NEXT_PAGE, cx.t(502), next));
+    l.foot(50, y, 64, 32).add(icon(rect(0, 0, 64, 32), Grey, io::NEXT_PAGE, cx.t(502), next));
     l
 }
 
+/// Row by row; the last one begins with the help button.
 const BUILDINGS: [Building; 31] = [
-    Building::Barracks,
-    Building::Guardhouse,
-    Building::Watchtower,
-    Building::Fortress,
-    Building::GraniteMine,
-    Building::CoalMine,
-    Building::IronMine,
-    Building::GoldMine,
-    Building::LookoutTower,
-    Building::Catapult,
-    Building::Woodcutter,
-    Building::Fishery,
-    Building::Quarry,
-    Building::Forester,
-    Building::Slaughterhouse,
-    Building::Hunter,
-    Building::Brewery,
-    Building::Armory,
-    Building::Metalworks,
-    Building::IronSmelter,
-    Building::PigFarm,
-    Building::Storehouse,
-    Building::Mill,
-    Building::Bakery,
-    Building::Sawmill,
-    Building::Mint,
     Building::Well,
-    Building::Shipyard,
-    Building::Farm,
+    Building::IronSmelter,
+    Building::GraniteMine,
+    Building::Fortress,
+    Building::Hunter,
     Building::DonkeyBreeding,
+    Building::CoalMine,
+    Building::Catapult,
+    Building::Fishery,
+    Building::Brewery,
+    Building::IronMine,
+    Building::Watchtower,
+    Building::Sawmill,
+    Building::PigFarm,
+    Building::GoldMine,
+    Building::Guardhouse,
+    Building::Quarry,
+    Building::Slaughterhouse,
+    Building::Shipyard,
+    Building::Barracks,
+    Building::Forester,
+    Building::Farm,
+    Building::Mint,
+    Building::LookoutTower,
+    Building::Woodcutter,
+    Building::Mill,
+    Building::Armory,
     Building::Harbor,
+    Building::Bakery,
+    Building::Metalworks,
+    Building::Storehouse,
 ];
 
 /// The first building of a kind on the map.
@@ -226,15 +229,18 @@ fn find(cx: &Ctx, b: Building) -> Act {
 }
 
 pub fn buildings(cx: &Ctx) -> Layout {
-    let mut l = Layout::new(cx.t(142), (190, 472), WINDOW);
+    let mut l = Layout::new(cx.t(142), (187, 370), WINDOW);
+    l.names_at = Some(342);
     let nation = cx.game.nation();
     let small = cx.is_small();
-    let (cols, w, h) = if small { (cx.small.map_or(1, |s| (s.0 - 20) / 50), 50, 48) } else { (4, 40, 48) };
-    let g = l.group(10, 24, 0, 0);
+    let (cols, w, h) = if small { (cx.small.map_or(1, |s| (s.0 - 20) / 50), 50, 48) } else { (4, 40, 39) };
+    let g = l.group(14, 21, 0, 0);
     for (i, b) in BUILDINGS.into_iter().enumerate() {
-        let (x, y) = (i as i32 % cols * w, i as i32 / cols * h);
+        // the help button is where the last row begins
+        let i = if small || i < 28 { i as i32 } else { i as i32 + 1 };
+        let (x, y) = (i % cols * w, i / cols * h);
         let (built, sites) = cx.game.buildings(b);
-        let at = rect(x + (w - 32) / 2, y, 32, 32);
+        let at = rect(x + (w - 32) / 2, if small { y } else { y - 1 }, 32, 32);
         let act = find(cx, b);
         let mut i = button(at, Grey, Show::Pic(Pic::Icon(nation, b)), cx.texts().building(b), act);
         i.kind = match i.act {
@@ -242,54 +248,51 @@ pub fn buildings(cx: &Ctx) -> Layout {
             _ => Kind::Button { face: Face::Hidden, show: Show::Pic(Pic::Icon(nation, b)), on: false },
         };
         g.add(i);
-        g.add(text(rect(x, y + 33, w, 12), format!("{built}/{sites}"), Font::Medium).center());
+        let (y, font) = if small { (y + 33, Font::Medium) } else { (y + 30, Font::Small) };
+        g.add(text(rect(x, y, w, 12), format!("{built}/{sites}"), font).center());
         g.at.w = g.at.w.max(x + w);
-        g.at.h = y + h;
+        g.at.h = y + 12;
     }
-    l.foot(146, 420, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Number(1008)));
+    l.foot(18, 302, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Number(1008)));
     l
 }
 
-const PRODUCERS: [[Option<Building>; 2]; 12] = [
-    [Some(Building::Woodcutter), Some(Building::Slaughterhouse)],
-    [Some(Building::Forester), Some(Building::Metalworks)],
-    [Some(Building::Quarry), Some(Building::Armory)],
-    [Some(Building::Fishery), Some(Building::IronSmelter)],
-    [Some(Building::Hunter), Some(Building::Mint)],
-    [Some(Building::Sawmill), Some(Building::Brewery)],
-    [Some(Building::Mill), Some(Building::Shipyard)],
-    [Some(Building::Bakery), Some(Building::GoldMine)],
-    [Some(Building::Well), Some(Building::IronMine)],
-    [Some(Building::Farm), Some(Building::CoalMine)],
-    [Some(Building::PigFarm), Some(Building::GraniteMine)],
-    [Some(Building::DonkeyBreeding), None],
+const PRODUCERS: [[Building; 2]; 10] = [
+    [Building::Woodcutter, Building::Slaughterhouse],
+    [Building::Quarry, Building::Metalworks],
+    [Building::Fishery, Building::Armory],
+    [Building::Hunter, Building::Mint],
+    [Building::Sawmill, Building::Brewery],
+    [Building::Mill, Building::Shipyard],
+    [Building::Bakery, Building::GoldMine],
+    [Building::Well, Building::IronMine],
+    [Building::Farm, Building::CoalMine],
+    [Building::PigFarm, Building::GraniteMine],
 ];
 
 pub fn productivity(cx: &Ctx) -> Layout {
-    let mut l = Layout::new(cx.t(147), (400, 466), WINDOW);
+    let mut l = Layout::new(cx.t(147), (246, 376), WINDOW);
+    l.names_at = Some(348);
     let nation = cx.game.nation();
     let small = cx.is_small();
     for (row, pair) in PRODUCERS.iter().enumerate() {
         for (col, b) in pair.iter().enumerate() {
-            let Some(b) = *b else { continue };
-            let w = if small { 220 } else { 151 };
-            let g = l.group(34 + 175 * col as i32, 23 + 35 * row as i32, w, 32);
-            let tip = cx.texts().building(b);
-            let value = cx.game.productivity(b);
-            let act = find(cx, b);
-            let show = if value.is_some() { Pic::Icon(nation, b) } else { Pic::Io(188) };
-            let at = rect(0, 0, 32, 32);
+            let w = if small { 220 } else { 104 };
+            let g = l.group(14 + 110 * col as i32, 18 + 32 * row as i32, w, 32);
+            let tip = cx.texts().building(*b);
+            let act = find(cx, *b);
+            let show = Pic::Icon(nation, *b);
+            // (the middle of the picture is where the original has it)
+            let at = rect(0, 2, 32, 28);
             g.add(if act == Act::Nothing {
                 pic(at, show).tip(tip)
             } else {
                 button(at, Grey, Show::Pic(show), tip, act).face(Face::Hidden)
             });
-            if let Some(percent) = value {
-                let at = if small { rect(38, 6, w - 38, 21) } else { rect(51, 7, 100, 18) };
-                g.add(Item::new(at, Kind::Bar { percent, number: cx.opt.percentages }).tip(tip));
-            } else if small {
-                g.add(text(rect(38, 6, w - 38, 21), tip, Font::Medium));
-            }
+            // nothing for those that do not stand yet
+            let percent = cx.game.productivity(*b).unwrap_or(0);
+            let at = if small { rect(38, 6, w - 38, 21) } else { rect(34, 12, 70, 13) };
+            g.add(Item::new(at, Kind::Bar { percent, number: cx.opt.percentages }).tip(tip));
         }
     }
     l

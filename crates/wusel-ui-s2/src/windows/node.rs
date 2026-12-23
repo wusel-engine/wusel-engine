@@ -120,34 +120,27 @@ fn tab_row(
     chosen: usize,
     act: fn(usize) -> Act,
 ) {
-    let g = l.group(x, y, w, 45);
-    let mut front = None;
-    let mut end = 0;
-    let mut buttons = Vec::new();
+    // Tabs are as high as the bar reaches down, and their pictures in the middle of that. The bar
+    // covers the lower end of all but the chosen one.
+    let g = l.group(x, y, w, 44);
+    let (mut front, mut buttons) = (None, Vec::new());
     for (i, (n, pic, tip)) in tabs.enumerate() {
-        let at = rect(i as i32 * step, 0, step, if n == chosen { 44 } else { 32 });
-        end = at.right();
+        let at = rect(i as i32 * step, 0, step, 44);
         let color = if n == chosen { Green } else { Red };
-        let mut b = button(at, color, Show::Pic(pic), &tip, act(n));
-        if n == chosen {
-            // Only the upper part is seen as a button: the lower one belongs
-            // to the bar below the tabs.
-            b.at.h = 32;
-            front = Some(b);
-        } else {
-            buttons.push(b);
-        }
+        let b = button(at, color, Show::Pic(pic), &tip, act(n));
+        if n == chosen { front = Some(b) } else { buttons.push(b) }
     }
-    g.add(Item::new(rect(end, 0, w - end, 45), Kind::Texture { pic: Pic::Io(3) }));
+    g.add(Item::new(rect(0, 0, w, 32), Kind::Texture { pic: Pic::Io(3) }));
     g.items.extend(buttons);
-    g.add(Item::new(rect(0, 32, w, 13), Kind::Field { color: Green, raised: true }));
+    g.add(Item::new(rect(0, 32, w, 12), Kind::Field { color: Green, raised: true }));
     g.items.extend(front);
 }
 
 pub fn first_state(cx: &Ctx, at: Point, s: &mut State) {
     let n = cx.game.node(at);
-    // The largest buildings that fit are shown first.
-    if let Some(site) = n.site {
+    if let Some(site) = n.site
+        && cx.opt.largest_first
+    {
         s.sub = pages(cx, site).len().saturating_sub(1);
     }
     s.count = 1;
@@ -162,7 +155,7 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
     let n = cx.game.node(at);
     let tabs = tabs(&n);
     let tab = state.tab.min(tabs.len() - 1);
-    let mut l = Layout::new(cx.t(156), (200, 138), Pic::Io(1));
+    let mut l = Layout::new(cx.t(156), (202, 138), Pic::Io(1));
     let shown = tabs.iter().enumerate().map(|(i, t)| {
         let (pic, tip) = match t {
             Tab::Build => (io::TAB_BUILD, cx.t(230)),
@@ -175,7 +168,7 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
         };
         (i, Pic::io(pic), tip.trim_start_matches("-> ").to_string())
     });
-    tab_row(&mut l, 10, 20, 180, 36, shown, tab, Act::Tab);
+    tab_row(&mut l, 11, 21, 180, 36, shown, tab, Act::Tab);
     match tabs[tab] {
         Tab::Build => build(&mut l, cx, at, n.site.unwrap_or(Size::Hut), state),
         Tab::Flag => flag(&mut l, cx, at, &n),
@@ -188,7 +181,7 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
         Tab::Attack => attack(&mut l, cx, at, n.attack.unwrap_or_default().soldiers, false, state),
         Tab::SeaAttack => attack(&mut l, cx, at, n.attack.unwrap_or_default().by_sea, true, state),
         Tab::View => {
-            let g = l.group(10, 65, 180, 36);
+            let g = l.group(11, 65, 180, 36);
             let place = |i: i32| rect(i * 60, 0, 60, 36);
             let act = Act::All(vec![Act::Close, Act::Open(Window::World(NEW_WORLD))]);
             g.add(icon(place(0), Grey, 108, cx.t(158), act));
@@ -198,6 +191,7 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
             g.add(icon(place(2), Grey, io::SHOW_PRODUCTIVITY, cx.t(258), act).off_if(home.is_none()));
         }
     }
+    l.names_at = Some(l.size.1 - 24);
     l
 }
 
@@ -206,7 +200,7 @@ pub const NEW_WORLD: u32 = u32::MAX;
 
 /// A page with one wide button.
 fn wide(l: &mut Layout, cx: &Ctx, pic: usize, tip: usize, act: Act) {
-    l.group(10, 65, 180, 36).add(icon(rect(0, 0, 180, 36), Grey, pic, cx.t(tip), act));
+    l.group(11, 65, 180, 36).add(icon(rect(0, 0, 180, 36), Grey, pic, cx.t(tip), act));
 }
 
 fn build(l: &mut Layout, cx: &Ctx, at: Point, site: Size, state: &State) {
@@ -218,14 +212,14 @@ fn build(l: &mut Layout, cx: &Ctx, at: Point, site: Size, state: &State) {
     let shown = pages.iter().enumerate().map(|(i, p)| {
         (i, Pic::io(p.0), cx.t(p.1).trim_start_matches("-> ").to_string())
     });
-    tab_row(l, 10, 65, 180, 36, shown, chosen, Act::Sub);
+    tab_row(l, 11, 65, 180, 36, shown, chosen, Act::Sub);
     let nation = cx.game.nation();
     let (cols, cell) = match cx.small {
         Some(s) => (((s.0 - 40) / 48).min(7), 44),
         None => (5, 36),
     };
     let rows = (page.2.len() as i32 + cols - 1) / cols;
-    let g = l.group(10, 110, cols.min(page.2.len() as i32) * cell, rows * cell);
+    let g = l.group(12, 110, cols.min(page.2.len() as i32) * cell, rows * cell);
     for (i, b) in page.2.iter().enumerate() {
         let i = i as i32;
         let place = rect(i % cols * cell, i / cols * cell, cell, cell);
@@ -233,7 +227,7 @@ fn build(l: &mut Layout, cx: &Ctx, at: Point, site: Size, state: &State) {
         let show = Show::Pic(Pic::Icon(nation, *b));
         g.add(button(place, Grey, show, cx.texts().building(*b), act).face(Face::Hidden));
     }
-    l.size.1 = 150 + (rows - 1) * 36 + 10;
+    l.size.1 = 146 + rows * 36;
 }
 
 fn flag(l: &mut Layout, cx: &Ctx, at: Point, n: &Node) {
@@ -248,7 +242,7 @@ fn flag(l: &mut Layout, cx: &Ctx, at: Point, n: &Node) {
         buttons.push((io::SCOUT, 255, and_close(Action::SendScout(at))));
     }
     let w = 180 / buttons.len() as i32;
-    let g = l.group(10, 65, 180, 36);
+    let g = l.group(11, 65, 180, 36);
     for (i, (pic, tip, act)) in buttons.into_iter().enumerate() {
         g.add(icon(rect(i as i32 * w, 0, w, 36), Grey, pic, cx.t(tip), act));
     }
@@ -258,7 +252,7 @@ fn attack(l: &mut Layout, cx: &Ctx, at: Point, most: u16, by_sea: bool, state: &
     if most == 0 {
         l.size.1 = 130;
         let line = text(rect(0, 0, 180, 30), cx.t(265), Font::Medium).center();
-        l.group(10, 72, 180, 30).add(line);
+        l.group(11, 72, 180, 30).add(line);
         return;
     }
     l.size.1 = 178;
@@ -266,7 +260,7 @@ fn attack(l: &mut Layout, cx: &Ctx, at: Point, most: u16, by_sea: bool, state: &
     let count = state.count.clamp(1, most);
     // Flag 0: the weaker soldiers.
     let weak = state.flag(0);
-    let g = l.group(10, 65, 180, 90);
+    let g = l.group(11, 65, 180, 90);
     g.add(icon(rect(3, 4, 26, 32), Grey, io::LESS, cx.t(270), Act::Count((count - 1).max(1))));
     g.add(text(rect(30, 4, 58, 32), format!("{count}/{most}"), Font::Large).center().tip(cx.t(266)));
     g.add(icon(rect(89, 4, 26, 32), Grey, io::MORE, cx.t(269), Act::Count((count + 1).min(most))));
@@ -284,11 +278,11 @@ fn attack(l: &mut Layout, cx: &Ctx, at: Point, most: u16, by_sea: bool, state: &
 }
 
 pub fn road(cx: &Ctx) -> Layout {
-    let mut l = Layout::new(cx.t(156), (200, 100), Pic::Io(1));
+    let mut l = Layout::new(cx.t(156), (202, 100), Pic::Io(1));
     let end = cx.road.and_then(|r| r.points.last().copied());
     let long = cx.road.is_some_and(|r| r.points.len() > 1);
     let flag = long && end.is_some_and(|e| cx.game.node(e).free_for_flag);
-    let g = l.group(10, 20, 76, 36);
+    let g = l.group(11, 20, 76, 36);
     let mut x = 0;
     if flag {
         // The road's end gets a flag with the road.

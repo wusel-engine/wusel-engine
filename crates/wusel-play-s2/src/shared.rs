@@ -230,6 +230,7 @@ impl Shared {
         }
         let mut view = View::new(gpu, self.format, looks)?;
         view.smooth = self.options.smooth;
+        view.soft_fog = self.options.soft_fog;
         let mut eyes = Eyes::new(state, &self.terrain, self.colors.clone(), player);
         if let Some(among) = &self.among {
             eyes.set_among(state, among.clone());

@@ -128,8 +128,7 @@ pub struct Settings {
     pub tools: [u8; 12],
     /// Tools ordered in addition.
     pub tool_orders: [u8; 12],
-    /// 0-10 for each of [`Military::ALL`]; recruits, attackers and the rest
-    /// alike.
+    /// For each of [`Military::ALL`], up to [`MILITARY_MOST`].
     pub military: [u8; 8],
 }
 
@@ -141,6 +140,9 @@ pub struct Share {
     pub to: Building,
     pub value: u8,
 }
+
+/// Largest value of each military setting.
+pub const MILITARY_MOST: [u8; 8] = [10, 4, 4, 4, 10, 10, 10, 10];
 
 pub const TOOLS: [Good; 12] = [
     Good::Tongs,
@@ -535,6 +537,9 @@ pub struct Layers {
     pub territory: bool,
     pub houses: bool,
     pub roads: bool,
+    /// So many pixels wide and high, whatever the size of the map, with countries as chequered
+    /// areas: the original's way. 0: two pixels for each node.
+    pub square: u16,
 }
 
 #[derive(Debug, Clone)]

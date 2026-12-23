@@ -97,6 +97,7 @@ fn shared_or_personal() {
         "hd_graphics",
         "hd_ground",
         "hd_memory",
+        "soft_fog",
         "touch_buttons",
         "replays",
         "repeat_build",

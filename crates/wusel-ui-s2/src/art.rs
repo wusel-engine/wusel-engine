@@ -2,7 +2,7 @@
 
 use crate::{
     gpu::Pictures,
-    look::{Look, Part, Pic, PicSize, Sign, Texts},
+    look::{Look, Part, Pic, PicSize, Shade, Sign, Texts},
     spare,
     words::Language,
 };
@@ -142,12 +142,14 @@ impl Art {
                 Some(i) => i.clone(),
                 None => of(self.resource.picture_named(name_of(p)?)?),
             },
-            Pic::Letter { font, sign: Sign::Spare(c), face } => {
-                spare::image(font, c, self.fonts[font as usize].height as i32, face)?
-            }
-            Pic::Letter { font, sign: Sign::Own(code), face } => {
-                let glyph = self.fonts[font as usize].glyphs.get(code as usize)?.as_ref()?;
-                letter(glyph, &self.palette, face)
+            Pic::Letter { font, sign, shade } => {
+                let (face, own) = (shade != Shade::Edge, &self.fonts[font as usize]);
+                let mut image = match sign {
+                    Sign::Spare(c) => spare::image(font, c, own.height as i32, face)?,
+                    Sign::Own(code) => letter(own.glyphs.get(code as usize)?.as_ref()?, &self.palette, face),
+                };
+                shade.paint(&mut image);
+                image
             }
         };
         if bright {
@@ -274,6 +276,20 @@ fn name_of(part: Part) -> Option<&'static str> {
     })
 }
 
+/// "ReadMe" of the player's edition, in the language if there is one.
+fn read_me(root: &Path, language: Language) -> String {
+    let name = match language {
+        Language::German => "german",
+        Language::French => "french",
+        _ => "english",
+    };
+    [&format!("Gold_Edition_README_{name}.TXT"), "README.TXT", "LIESMICH.TXT"]
+        .into_iter()
+        .find_map(|name| std::fs::read(resolve(root, name)).ok())
+        .map(|bytes| text::decode(&bytes).replace('\r', "").replace('\t', "  "))
+        .unwrap_or_default()
+}
+
 /// The editions keep their texts in different folders. What is not found
 /// stays empty: the interface can be used without, by its pictures.
 /// The game's texts, as far as the folder has them.
@@ -297,6 +313,7 @@ pub fn texts(root: &Path, language: Language) -> Texts {
         game: find("ONGAME").unwrap_or_default(),
         names: find("NAMES").unwrap_or_default(),
         keys: one("KEYS").unwrap_or_default(),
+        read_me: read_me(root, language),
         help: (0..32)
             .chain(1000..1011)
             .filter_map(|n| Some((n, one(&format!("HELP{n:04}"))?)))

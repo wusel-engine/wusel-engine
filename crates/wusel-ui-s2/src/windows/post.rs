@@ -36,7 +36,7 @@ fn turn_page(l: &mut Layout, cx: &Ctx, (x, y, step): (i32, i32, i32), page: usiz
     for (i, to) in to.into_iter().enumerate() {
         let at = rect(step * i as i32, 0, 26, 26);
         let act = Act::Page(to);
-        g.add(icon(at, Grey, io::FIRST + i, cx.t(tips + i), act).off_if(to == page));
+        g.add(icon(at, Grey, io::FIRST + i, cx.t(tips + i), act).off_if(to == page && cx.opt.grey_idle));
     }
 }
 
@@ -118,7 +118,7 @@ pub fn chosen(state: &State, all: Vec<Message>) -> Vec<Message> {
 }
 
 pub fn post(cx: &Ctx, state: &State) -> Layout {
-    let mut l = Layout::new(cx.t(179), (252, 286), WINDOW);
+    let mut l = Layout::new(cx.t(179), (252, 284), WINDOW);
     let messages = chosen(state, cx.game.messages());
     let page = state.page.min(messages.len().saturating_sub(1));
     let small = cx.is_small();
@@ -129,9 +129,9 @@ pub fn post(cx: &Ctx, state: &State) -> Layout {
         (129, 28, cx.t(453)),
         (165, 189, cx.t(454)),
     ];
-    let g = if small { l.group(0, 0, 35, 192) } else { l.group(16, 25, 222, 35) };
+    let g = if small { l.group(0, 0, 35, 192) } else { l.group(16, 25, 222, 36) };
     for (i, (x, pic, tip)) in filters.into_iter().enumerate() {
-        let at = if small { rect(0, i as i32 * 32, 35, 32) } else { rect(x - 16, 0, 35, 35) };
+        let at = if small { rect(0, i as i32 * 32, 35, 32) } else { rect(x - 16, 0, 35, 36) };
         g.add(icon(at, Grey, pic, tip, Act::Tab(i)).on_if(state.tab == i));
     }
     if cx.game.mission().is_some() {
@@ -142,10 +142,10 @@ pub fn post(cx: &Ctx, state: &State) -> Layout {
     if let Some(g) = l.groups.last_mut() {
         letter(g, cx, on, messages.get(page), page, messages.len());
     }
-    l.foot(18, 239, 30, 31).add(help(cx, 0, 0, 30, 31, Topic::Number(1007)));
-    turn_page(&mut l, cx, (51, 242, 29), page, messages.len(), 456);
+    l.foot(18, 237, 30, 31).add(help(cx, 0, 0, 30, 31, Topic::Number(1007)));
+    turn_page(&mut l, cx, (51, 239, 29), page, messages.len(), 456);
     if let Some(m) = messages.get(page) {
-        let g = l.foot(191, 242, 46, 26);
+        let g = l.foot(191, 239, 46, 26);
         let act = m.at.map_or(Act::Nothing, |p| game(Action::GoTo(p)));
         g.add(icon(rect(0, 0, 23, 26), Grey, io::GO_TO_PLACE, cx.t(460), act).off_if(m.at.is_none()));
         g.add(icon(rect(23, 0, 23, 26), Grey, 106, cx.t(461), game(Action::DeleteMessage(m.id))));
@@ -156,7 +156,7 @@ pub fn post(cx: &Ctx, state: &State) -> Layout {
 fn letter(g: &mut crate::layout::Group, cx: &Ctx, on: Rect, m: Option<&Message>, page: usize, count: usize) {
     let (w, h) = (on.w, on.h);
     let Some(m) = m else {
-        g.add(text(rect(16, h / 2 - 20, w - 32, 13), cx.t(469), Font::Medium).center().brown());
+        g.add(text(rect(16, h / 2 - 7, w - 32, 13), cx.t(469), Font::Medium).center().brown());
         return;
     };
     let lines = words_of(cx, &m.news);
@@ -232,7 +232,7 @@ pub fn ships(cx: &Ctx, state: &State) -> Layout {
     let mut l = Layout::new(cx.t(187), (252, 238), WINDOW);
     let ships = cx.game.ships();
     let page = state.page.min(ships.len().saturating_sub(1));
-    let on = scroll(&mut l, cx, 126, 101);
+    let on = scroll(&mut l, cx, 126, 102);
     let (w, h) = (on.w, on.h);
     if let Some(g) = l.groups.last_mut() {
         // Places on the scroll, whose corner is at (12, 26) or so.
@@ -279,14 +279,17 @@ pub fn ships(cx: &Ctx, state: &State) -> Layout {
                 }
             }
         } else {
-            g.add(text(rect(16, h / 2 - 20, w - 32, 13), cx.t(533), Font::Medium).center().brown());
+            g.add(text(rect(16, h / 2 - 7, w - 32, 13), cx.t(533), Font::Medium).center().brown());
         }
     }
-    l.foot(18, 192, 30, 35).add(help(cx, 0, 0, 30, 35, Topic::Number(1004)));
-    turn_page(&mut l, cx, (55, 196, 28), page, ships.len(), 528);
-    if let Some(s) = ships.get(page) {
-        let g = l.foot(174, 196, 54, 26);
-        g.add(icon(rect(0, 0, 27, 26), Grey, io::GO_TO_PLACE, cx.t(532), game(Action::GoTo(s.at))));
+    l.foot(18, 190, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Number(1004)));
+    turn_page(&mut l, cx, (55, 193, 28), page, ships.len(), 528);
+    let ship = ships.get(page);
+    let g = l.foot(172, 193, 54, 26);
+    let act = ship.map_or(Act::Nothing, |s| game(Action::GoTo(s.at)));
+    let idle = ship.is_none() && cx.opt.grey_idle;
+    g.add(icon(rect(0, 0, 27, 26), Grey, io::GO_TO_PLACE, cx.t(532), act).off_if(idle));
+    if let Some(s) = ship {
         let act = s.target.map_or(Act::Nothing, |t| game(Action::GoTo(t)));
         g.add(icon(rect(27, 0, 27, 26), Grey, 178, cx.t(534), act).off_if(s.target.is_none()));
     }

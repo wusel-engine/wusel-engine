@@ -34,6 +34,7 @@ pub enum Window {
     Load,
     EndGame,
     Keyboard,
+    ReadMe,
     Music,
     Help(Topic),
     /// What can be done at a point of the map.
@@ -115,6 +116,7 @@ impl Window {
             Diplomacy => 26,
             First(_) => 40,
             Letters => 27,
+            ReadMe => 28,
         }
     }
 
@@ -138,6 +140,8 @@ impl Window {
             Self::Post => s.page = usize::MAX,
             Self::Save => s.text = cx.game.saves().first().map_or(String::new(), |g| g.name.clone()),
             Self::Map => s.flags = 7,
+            // An hour.
+            Self::Statistics | Self::Merchandise => s.sub = 1,
             _ => {}
         }
         s
@@ -234,6 +238,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Load => system::load(cx, state),
         Window::EndGame => system::end_game(cx),
         Window::Keyboard => system::keyboard(cx),
+        Window::ReadMe => system::read_me(cx),
         Window::Music => system::music(cx, state),
         Window::Help(topic) => system::help_page(cx, topic),
         Window::Mission => system::mission(cx),

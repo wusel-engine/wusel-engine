@@ -135,6 +135,7 @@ action-match-s2-names = Показать названия зданий
 action-match-s2-productivity = Показать производительность
 action-match-s2-speed = Быстро или обычно
 action-match-s2-keyboard = Справка по клавиатуре
+action-match-s2-read-me = Файл ReadMe игры
 action-match-s2-music = Музыка
 action-match-s2-quit = Закончить игру
 action-match-s2-bar = К кнопкам внизу

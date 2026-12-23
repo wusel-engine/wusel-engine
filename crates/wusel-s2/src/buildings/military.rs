@@ -364,7 +364,7 @@ impl State {
 
         let (required, there) = (self.required_troops(id), self.all_soldiers(id).count() as u32);
         if there > required {
-            let weak_first = self.player(player).military_settings[1] > MILITARY_SCALE[1] / 2;
+            let weak_first = self.player(player).military_settings[1] >= MILITARY_SCALE[1] / 2;
             let in_order = |list: &[ObjId]| -> Vec<ObjId> {
                 if weak_first { list.to_vec() } else { list.iter().rev().copied().collect() }
             };

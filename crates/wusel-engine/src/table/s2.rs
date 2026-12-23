@@ -392,6 +392,18 @@ impl Table for Screen {
     }
 }
 
+/// The original's own colours for some of the engine's: those have shades of their own.
+const OWN_COLORS: [(usize, [u8; 3]); 8] = [
+    (0, [215, 0, 0]),
+    (1, [0, 123, 219]),
+    (2, [67, 195, 115]),
+    (3, [203, 203, 0]),
+    (4, [155, 119, 191]),
+    (5, [223, 147, 39]),
+    (7, [183, 175, 163]),
+    (11, [79, 79, 79]),
+];
+
 fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
     let computer = m.computer(player);
     let name = match (&computer, names.get(&player)) {
@@ -399,7 +411,9 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
-    let color = PLAYER_COLORS[m.color(player) as usize % PLAYER_COLORS.len()];
+    let n = m.color(player) as usize % PLAYER_COLORS.len();
+    let own = OWN_COLORS.iter().find(|c| c.0 == n && m.mixed().is_none() && game(m) == GameId::S2);
+    let color = own.map_or(PLAYER_COLORS[n], |c| c.1);
     // each tribe of the original has three computer opponents with a face
     let portrait = computer.map(|_| (player - 1) % 12);
     Who { name, color, portrait, ping: None }
@@ -452,6 +466,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             Style::SettlersTwo,
         ],
         smooth: on("smooth_pixels"),
+        soft_fog: on("soft_fog"),
         zoom: if on("free_zoom") { (0.5, 4.0) } else { (1.0, 2.0) },
         free_zoom: on("free_zoom"),
         drag: if on("drag_land") { Drag::Land } else { Drag::View },

@@ -598,7 +598,7 @@ pub const DISTRIBUTION: [(Good, BuildingType, u8); 29] = [
     (Good::Water, BuildingType::Bakery, 6),
     (Good::Water, BuildingType::Brewery, 3),
     (Good::Water, BuildingType::PigFarm, 2),
-    (Good::Water, BuildingType::DonkeyBreeder, 2),
+    (Good::Water, BuildingType::DonkeyBreeder, 3),
     (Good::Water, BuildingType::Vineyard, 2),
     (Good::Ham, BuildingType::Slaughterhouse, 8),
     (Good::Ham, BuildingType::Skinner, 3),
@@ -607,13 +607,13 @@ pub const DISTRIBUTION: [(Good, BuildingType, u8); 29] = [
 /// Largest value of each military setting: share of recruits, strength of defenders, chance
 /// of helping neighbours, share of attackers, then how full buildings are inland, in the
 /// middle, near a harbour and at the border.
-pub const MILITARY_SCALE: [u8; 8] = [10, 5, 5, 5, 8, 8, 8, 8];
+pub const MILITARY_SCALE: [u8; 8] = [10, 4, 4, 4, 10, 10, 10, 10];
 
 /// The military settings a game starts with.
-pub const MILITARY_DEFAULT: [u8; 8] = [10, 3, 5, 3, 0, 1, 8, 8];
+pub const MILITARY_DEFAULT: [u8; 8] = [10, 2, 4, 2, 1, 3, 10, 10];
 
 /// Priorities of the tools (0 to 10) a game starts with, by [`Tool`].
-pub const TOOLS_DEFAULT: [u8; TOOLS] = [1, 4, 2, 5, 7, 1, 3, 1, 2, 1, 2, 1];
+pub const TOOLS_DEFAULT: [u8; TOOLS] = [1, 7, 4, 2, 5, 1, 3, 1, 2, 1, 2, 1];
 
 /// Groups of goods that share one place in the transport order.
 pub const TRANSPORT_GROUPS: usize = 15;

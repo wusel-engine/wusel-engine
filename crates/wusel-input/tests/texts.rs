@@ -7,8 +7,9 @@ use wusel_input::TEXTS;
 use wusel_input::action::Actions;
 
 /// What only a match of The Settlers II can do: `wusel-play-s2` adds these.
-const S2: [&str; 10] =
-    ["last_place", "main_menu", "names", "productivity", "speed", "keyboard", "music", "quit", "bar", "settings"];
+const S2: [&str; 11] =
+    ["last_place", "main_menu", "names", "productivity", "speed", "keyboard", "music", "quit", "bar", "settings",
+     "read_me"];
 
 /// The same of The Settlers III, from `wusel-play-s3`.
 const S3: [&str; 27] = [

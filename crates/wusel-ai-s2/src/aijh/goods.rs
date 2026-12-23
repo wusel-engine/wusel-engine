@@ -248,13 +248,13 @@ impl Mind {
         let values = [
             if enough { 0 } else { recruits },
             // Without a front the weak ones go out first, that is better for promotions.
-            if has_front { 5 } else { 0 },
-            4,
+            if has_front { 4 } else { 0 },
+            3,
             self.pace.attackers,
-            if promotes { 8 } else { 0 },
+            if promotes { 10 } else { 0 },
             self.middle_setting(v),
-            if sea { 8 } else { 0 },
-            8,
+            if sea { 10 } else { 0 },
+            10,
         ];
         if own.military_settings != values {
             self.order(Command::Military { values });
@@ -264,8 +264,8 @@ impl Mind {
     /// Buildings that are neither inland nor at the border are at least half full, and
     /// fuller if there are soldiers enough.
     fn middle_setting(&self, v: View) -> u8 {
-        const LEAST: u8 = 4;
-        const MOST: u8 = 8;
+        const LEAST: u8 = 5;
+        const MOST: u8 = 10;
         let state = v.state();
         let troops = |id: ObjId, setting: u8| {
             let most = wusel_ai::s2::troops_of(state, state.building(id).typ);

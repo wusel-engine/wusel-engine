@@ -159,21 +159,24 @@ fn next_to_decorations() {
     assert!(nodes_around(&state, p, 1).iter().all(|&q| state.road_possible(q, false)));
 
     put(&mut state, 1);
+    // It does not get in the way of large houses.
     let mut less = vec![(p, Quality::Nothing), (size.neighbour(p, Dir::NW), Quality::Flag)];
-    for dir in [Dir::E, Dir::SE, Dir::SW] {
-        less.push((size.neighbour(p, dir), Quality::House));
-    }
     expect(&state, &nodes, &less);
     assert!(nodes_around(&state, p, 1).iter().all(|&q| state.road_possible(q, false) == (p != q)));
+    // The object keeps its place while the house is there and afterwards.
+    let (there, at) = (state.object_at(p), size.neighbour(p, Dir::SE));
+    order(&mut state, Command::Build { building: BuildingType::Farm, at }).unwrap();
+    assert!(matches!(state.get(state.object_at(size.neighbour(at, Dir::NE)).unwrap()).kind, Kind::Extension(_)));
+    assert_eq!(state.object_at(p), there);
+    order(&mut state, Command::DestroyFlag { at: size.neighbour(at, Dir::SE) }).unwrap();
+    assert_eq!(state.object_at(p), there);
+    expect(&state, &nodes, &less);
 
     put(&mut state, 2);
     for dir in [Dir::W, Dir::NW, Dir::NE] {
         let wing = size.neighbour(p, dir);
         less.push((wing, Quality::Nothing));
         less.push((size.neighbour(wing, Dir::NW), Quality::Flag));
-    }
-    for (first, then) in [(Dir::W, Dir::SW), (Dir::NE, Dir::E)] {
-        less.push((size.neighbour(size.neighbour(p, first), then), Quality::House));
     }
     expect(&state, &nodes, &less);
     for dir in Dir::ALL {

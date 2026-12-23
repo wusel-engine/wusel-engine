@@ -9,7 +9,7 @@
 
 use crate::{
     geom::{Rect, rect},
-    look::{Font, Look, Pic},
+    look::{Font, Look, Pic, Shade},
 };
 use std::sync::Arc;
 use wusel_formats_s2::{
@@ -109,7 +109,7 @@ impl<'a> Painter<'a> {
     /// The picture in the middle of `area`, cut where it is larger.
     pub fn centered(&mut self, pic: Pic, area: Rect, bright: bool, tint: [u8; 4]) {
         let s = self.look.size(pic);
-        let (x, y) = (area.x + (area.w - s.w).div_euclid(2), area.y + (area.h - s.h).div_euclid(2));
+        let (x, y) = (area.x + area.w / 2 - s.w / 2, area.y + area.h / 2 - s.h / 2);
         self.clip(area);
         self.part(pic, bright, rect(0, 0, s.w, s.h), x, y, tint);
         self.unclip();
@@ -198,14 +198,19 @@ impl<'a> Painter<'a> {
         };
         for c in text.chars() {
             let (sign, w) = self.look.letter(font, c);
-            let letter = |face| Pic::Letter { font, sign, face };
-            let size = self.look.size(letter(true));
+            let letter = |shade| Pic::Letter { font, sign, shade };
+            let size = self.look.size(letter(Shade::Plain));
             let (part, y) = (rect(0, 0, w, size.h), y - size.oy);
             if ink.edge {
-                self.part(letter(false), false, part, x, y, [255; 4]);
+                self.part(letter(Shade::Edge), false, part, x, y, [255; 4]);
             }
-            let [r, g, b] = ink.color;
-            self.part(letter(true), false, part, x, y, [r, g, b, 255]);
+            let (shade, [r, g, b]) = match ink.color {
+                _ if self.look.first.is_some() => (Shade::Plain, ink.color),
+                YELLOW => (Shade::Gold, [255; 3]),
+                BROWN => (Shade::Brown, [255; 3]),
+                color => (Shade::Plain, color),
+            };
+            self.part(letter(shade), false, part, x, y, [r, g, b, 255]);
             x += w;
         }
     }

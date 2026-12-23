@@ -30,8 +30,50 @@ pub enum Pic {
     Person { nation: Nation, job: Job, colored: bool },
     /// Entry of the first game's archive.
     First(u16),
-    /// A letter: its face, which takes any colour, or its dark outline.
-    Letter { font: Font, sign: Sign, face: bool },
+    /// A letter: its outline or its face.
+    Letter { font: Font, sign: Sign, shade: Shade },
+}
+
+/// The parts and colours of a letter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Shade {
+    /// The dark outline.
+    Edge,
+    /// The face, which takes any colour.
+    Plain,
+    /// The face in the colours of the game's windows: yellow above, golden below.
+    Gold,
+    /// The face as it is on parchment, dark above.
+    Brown,
+}
+
+impl Shade {
+    /// The colour of a part of a letter that is so bright in the game's font: 255 above, 232 in
+    /// the middle and 184 below.
+    fn color(self, bright: u8) -> [u8; 3] {
+        let [above, middle, below] = match self {
+            Shade::Edge | Shade::Plain => return [bright; 3],
+            Shade::Gold => [[255, 255, 0], [255, 219, 20], [255, 190, 48]],
+            Shade::Brown => [[89, 44, 16], [113, 69, 32], [138, 97, 52]],
+        };
+        let (from, to, part, all) = match bright {
+            232.. => (middle, above, bright - 232, 23),
+            _ => (below, middle, bright.saturating_sub(184), 48),
+        };
+        std::array::from_fn(|i| {
+            let (from, to) = (from[i] as i32, to[i] as i32);
+            (from + (to - from) * part as i32 / all) as u8
+        })
+    }
+
+    pub(crate) fn paint(self, letter: &mut wusel_formats_s2::Image) {
+        if matches!(self, Shade::Gold | Shade::Brown) {
+            for p in letter.rgba.chunks_exact_mut(4) {
+                let color = self.color(p[0]);
+                p[..3].copy_from_slice(&color);
+            }
+        }
+    }
 }
 
 /// Which letter, and from whose font.
@@ -159,6 +201,8 @@ pub struct Texts {
     pub names: Vec<Option<String>>,
     /// `KEYS`: the keyboard layout.
     pub keys: String,
+    /// The file that came with the game.
+    pub read_me: String,
     /// `HELPnnnn`.
     pub help: HashMap<u16, String>,
 }
@@ -361,6 +405,7 @@ impl Look {
                 game: (0..600).map(|n| text("Text", n)).collect(),
                 names: (0..300).map(|n| text("Name", n)).collect(),
                 keys: "Keys\n".repeat(40),
+                read_me: "Read me.\n".repeat(60),
                 help: (0..32).chain(1000..1011).map(|n| (n, "Some help. ".repeat(30))).collect(),
             },
             language: Language::English,
@@ -527,7 +572,7 @@ mod tests {
             for c in "Жłя人口".chars() {
                 let (sign, w) = l.letter(font, c);
                 assert!(sign == Sign::Spare(c) && w >= 3, "{c}");
-                let size = l.size(Pic::Letter { font, sign, face: true });
+                let size = l.size(Pic::Letter { font, sign, shade: Shade::Plain });
                 let (face, edge) = (spare::image(font, c, l.height(font), true), spare::image(font, c, l.height(font), false));
                 let ink = |i: &wusel_formats_s2::Image| i.rgba.iter().skip(3).step_by(4).map(|a| *a as u32).sum::<u32>();
                 let (face, edge) = (face.unwrap(), edge.unwrap());

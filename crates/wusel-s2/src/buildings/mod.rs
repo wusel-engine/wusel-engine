@@ -32,7 +32,7 @@ use crate::arena::ObjId;
 use crate::data::{BuildingType, Good, Job, Nation, Quality};
 use crate::geometry::{Dir, Pt};
 use crate::notes::{Message, Note};
-use crate::object::{Kind, RoadNode};
+use crate::object::{Blocking, Kind, Object, RoadNode};
 use crate::roads::RoadKind;
 use crate::wares::WareState;
 use crate::world::RoadLook;
@@ -163,10 +163,11 @@ impl State {
         if typ.is_large() && !self.is_guest(player) {
             for dir in WINGS {
                 let p = self.world.next(pos, dir);
-                if typ == BuildingType::Headquarters
-                    && let Some(there) = self.object_at(p)
-                    && matches!(self.get(there).kind, Kind::Decoration(_) | Kind::Tree(_))
-                {
+                let stays = |what: &Object| match what.kind {
+                    Kind::Decoration(_) | Kind::Tree(_) if typ == BuildingType::Headquarters => true,
+                    _ => what.blocking() == Blocking::Single,
+                };
+                if self.object_at(p).is_some_and(|there| stays(self.get(there))) {
                     continue;
                 }
                 self.destroy_at(p);

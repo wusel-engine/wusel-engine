@@ -67,6 +67,7 @@ pub enum Key {
     Load,
     Save,
     Keyboard,
+    ReadMe,
     Music,
     GameMenu,
     Quit,

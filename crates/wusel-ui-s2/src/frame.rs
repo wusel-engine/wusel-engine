@@ -80,11 +80,15 @@ impl Frame {
             return first::frame(p, a, background);
         }
         // One black pixel all around keeps it apart from the world.
-        p.fill(a.inset(-1), [0, 0, 0, 255]);
+        p.fill(a, [0, 0, 0, 255]);
+        let a = a.inset(1);
         let part = Pic::Part;
         let size = |p: &Painter, x: Part| p.look.size(part(x));
         if !self.folded {
-            p.tiled(background, rect(a.x + 10, a.y + 20, a.w - 20, a.h - 31), 0, false, [255; 4]);
+            // The texture begins at the window's corner, below the frame.
+            p.clip(rect(a.x + 10, a.y + 20, a.w - 20, a.h - 31));
+            p.tiled(background, rect(a.x - 1, a.y - 1, a.w - 9, a.h - 10), 0, false, [255; 4]);
+            p.unclip();
         }
         let (left, right) = (size(p, Part::CornerLeft), size(p, Part::CornerRight));
         p.pic(part(Part::CornerLeft), a.x, a.y);
@@ -101,12 +105,12 @@ impl Frame {
             _ => normal,
         };
         let b = self.button(Handle::Close);
-        p.pic(part(look(Handle::Close, Part::Close, Part::CloseOver, Part::CloseDown)), b.x, b.y);
+        p.pic(part(look(Handle::Close, Part::Close, Part::CloseOver, Part::CloseDown)), b.x + 1, b.y + 1);
         // Long titles may reach over the corners, up to the buttons.
         let (from, mut to) = (a.x + 18, a.right() - 18);
         if !self.modal {
             let b = self.button(Handle::Fold);
-            p.pic(part(look(Handle::Fold, Part::Fold, Part::FoldOver, Part::FoldDown)), b.x, b.y);
+            p.pic(part(look(Handle::Fold, Part::Fold, Part::FoldOver, Part::FoldDown)), b.x - 1, b.y + 1);
             if self.can_pin {
                 let b = self.button(Handle::Pin);
                 let normal = if self.pinned { Part::PinDown } else { Part::Pin };
@@ -119,7 +123,7 @@ impl Frame {
         let text = p.look.shorten(font, title, to - from);
         let half = p.look.width(font, &text) / 2;
         let x = (a.x + a.w / 2).min(to - half).max(from + half);
-        let y = a.y + (20 - p.look.height(font)) / 2;
+        let y = a.y + (22 - p.look.height(font)) / 2;
         p.text(font, &text, x, y, Align::Center, ink(YELLOW));
         let knob = size(p, Part::Knob);
         if !self.folded {
@@ -127,8 +131,9 @@ impl Frame {
             p.tiled(part(Part::Left), rect(a.x, a.y + 20, 10, h), 0, false, [255; 4]);
             p.tiled(part(Part::Right), rect(a.right() - 10, a.y + 20, 10, h), 0, false, [255; 4]);
         }
-        let low = rect(a.x + knob.w, a.bottom() - 11, a.w - 2 * knob.w, 11);
-        p.tiled(part(Part::Bottom), low, 0, false, [255; 4]);
+        p.clip(rect(a.x + knob.w, a.bottom() - 10, a.w - 2 * knob.w, 10));
+        p.tiled(part(Part::Bottom), rect(a.x, a.bottom() - 11, a.w, 11), 0, false, [255; 4]);
+        p.unclip();
         p.pic(part(Part::Knob), a.x, a.bottom() - knob.h);
         p.pic(part(Part::Knob), a.right() - knob.w, a.bottom() - knob.h);
     }

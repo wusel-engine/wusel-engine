@@ -37,6 +37,8 @@ struct Frame {
     cell: [i32; 2],
     shift: i32,
     wave: i32,
+    soft_fog: u32,
+    pad: [u32; 3],
 }
 
 #[repr(C)]
@@ -451,7 +453,7 @@ impl GroundRenderer {
         land: &Land,
         window: &Window,
         (center, zoom, size): ([f32; 2], f32, (u32, u32)),
-        smooth: bool,
+        (smooth, soft_fog): (bool, bool),
         time: u32,
     ) {
         let length = self.ground.length.max(1);
@@ -472,6 +474,8 @@ impl GroundRenderer {
             cell: [land.grid.width, land.grid.height],
             shift: land.shift as i32,
             wave: (time / WAVE % 16) as i32,
+            soft_fog: soft_fog as u32,
+            pad: [0; 3],
         };
         queue.write_buffer(&self.frame, 0, bytemuck::bytes_of(&frame));
     }

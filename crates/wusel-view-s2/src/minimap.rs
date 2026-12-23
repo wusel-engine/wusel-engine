@@ -9,7 +9,7 @@
 //! right proportions.
 
 use crate::look::{Ground, NatureInfo};
-use crate::scene::{Edges, Fog, Land, Scene, What, neighbour};
+use crate::scene::{Player, Edges, Fog, Land, Scene, What, neighbour};
 use wusel_formats_s2::bob::Direction;
 
 /// How much wider than the picture's pixels the small map is on the screen: a
@@ -36,6 +36,8 @@ const TREE: [u8; 3] = [0x00, 0x3C, 0x14];
 const GRANITE: [u8; 3] = [0xA2, 0xA2, 0xA2];
 const ROAD: [u8; 3] = [0xAA, 0xAA, 0xAA];
 const HOUSE: [u8; 3] = [0xFF, 0xFF, 0xFF];
+/// Where nobody has been, on the original's small map.
+const UNKNOWN: [u8; 3] = [0, 24, 32];
 
 /// Trees and stones are speckled: up to a fifth darker or brighter, always the
 /// same at the same place.
@@ -79,34 +81,81 @@ pub fn size(land: &Land) -> (u32, u32) {
     ((land.width as usize * 2 + margin(land)) as u32, land.height as u32)
 }
 
+/// What every node looks like.
+struct Painter<'a> {
+    scene: &'a Scene,
+    ground: &'a Ground,
+    layers: Layers,
+    cover: Vec<Cover>,
+    colors: [[u8; 3]; 256],
+}
+
+impl<'a> Painter<'a> {
+    fn new(scene: &'a Scene, ground: &'a Ground, layers: Layers) -> Self {
+        let land = &scene.land;
+        let mut cover = vec![Cover::Nothing; land.width as usize * land.height as usize];
+        for t in &scene.things {
+            if t.x < land.width && t.y < land.height {
+                let new = match t.what {
+                    What::Nature(NatureInfo::Tree { .. }, _) => Cover::Tree,
+                    What::Nature(NatureInfo::Granite { .. }, _) => Cover::Granite,
+                    What::Building(_) => Cover::House,
+                    _ => continue,
+                };
+                cover[land.index(t.x, t.y)] = new;
+            }
+        }
+        let mut colors = [[0u8; 3]; 256];
+        for t in &ground.terrains {
+            colors[t.terrain as usize] = t.minimap;
+        }
+        Self { scene, ground, layers, cover, colors }
+    }
+
+    /// The colour of a triangle, and that of its country if it is to be seen. Nothing where
+    /// nobody has been.
+    fn color(&self, x: usize, y: usize, triangle: usize, pixel: usize) -> Option<([u8; 3], Option<&'a Player>)> {
+        let land = &self.scene.land;
+        let node = land.index(x as u16, y as u16);
+        let mut color = match (land.fog[node], self.cover[node]) {
+            (Fog::Unseen, _) => return None,
+            (_, Cover::Tree) => vary(TREE, pixel),
+            (_, Cover::Granite) => vary(GRANITE, pixel),
+            _ if self.ground.masked.is_some() => slope(land, self.ground, x, y),
+            _ => {
+                let light = land.light[node] as i32 - 64;
+                let base = self.colors[land.terrains[node][triangle] as usize];
+                base.map(|c| (c as i32 + light).clamp(0, 255) as u8)
+            }
+        };
+        let owner = land.owners[node] as usize;
+        let Some(player) = owner.checked_sub(1).and_then(|p| self.scene.players.get(p)) else {
+            return Some((color, None));
+        };
+        let mut country = None;
+        if self.layers.houses && self.cover[node] == Cover::House {
+            color = HOUSE;
+        } else if self.layers.roads && land.roads[node].iter().any(Option::is_some) {
+            color = ROAD;
+        } else if self.layers.territory {
+            country = Some(player);
+        }
+        Some((color, country))
+    }
+}
+
 /// The small map as RGBA pixels, [`size`] large. `scene` must have all trees,
 /// stones and buildings of the map, not only the visible ones. What is beyond
 /// the edges of a leaning map is transparent.
 pub fn draw(scene: &Scene, ground: &Ground, layers: Layers) -> Vec<u8> {
     let land = &scene.land;
+    let painter = Painter::new(scene, ground, layers);
     let (width, height) = (land.width as usize, land.height as usize);
-    let mut cover = vec![Cover::Nothing; width * height];
-    for t in &scene.things {
-        if t.x < land.width && t.y < land.height {
-            let new = match t.what {
-                What::Nature(NatureInfo::Tree { .. }, _) => Cover::Tree,
-                What::Nature(NatureInfo::Granite { .. }, _) => Cover::Granite,
-                What::Building(_) => Cover::House,
-                _ => continue,
-            };
-            cover[land.index(t.x, t.y)] = new;
-        }
-    }
-    let mut colors = [[0u8; 3]; 256];
-    for t in &ground.terrains {
-        colors[t.terrain as usize] = t.minimap;
-    }
     let margin = margin(land);
     let row = width * 2 + margin;
     let mut out = vec![0; row * height * 4];
     for y in 0..height {
         for x in 0..width {
-            let node = y * width + x;
             for triangle in 0..2 {
                 // Odd rows are half a node further to the right.
                 let column = match land.edges {
@@ -117,36 +166,40 @@ pub fn draw(scene: &Scene, ground: &Ground, layers: Layers) -> Vec<u8> {
                     }
                 };
                 let pixel = y * row + column;
-                let fog = land.fog[node];
-                let mut color = match (fog, cover[node]) {
-                    (Fog::Unseen, _) => [0; 3],
-                    (_, Cover::Tree) => vary(TREE, pixel),
-                    (_, Cover::Granite) => vary(GRANITE, pixel),
-                    _ if ground.masked.is_some() => slope(land, ground, x, y),
-                    _ => {
-                        let light = land.light[node] as i32 - 64;
-                        let base = colors[land.terrains[node][triangle] as usize];
-                        base.map(|c| (c as i32 + light).clamp(0, 255) as u8)
+                let mut color = match painter.color(x, y, triangle, pixel) {
+                    None => [0; 3],
+                    Some((color, None)) => color,
+                    Some((color, Some(player))) => {
+                        std::array::from_fn(|i| ((color[i] as u16 + player.color[i] as u16) / 2) as u8)
                     }
                 };
-                let owner = land.owners[node] as usize;
-                let player = owner.checked_sub(1).and_then(|p| scene.players.get(p));
-                if let Some(player) = player.filter(|_| fog != Fog::Unseen) {
-                    if layers.houses && cover[node] == Cover::House {
-                        color = HOUSE;
-                    } else if layers.roads && land.roads[node].iter().any(Option::is_some) {
-                        color = ROAD;
-                    } else if layers.territory {
-                        let mix = |i: usize| (color[i] as u16 + player.color[i] as u16) / 2;
-                        color = [0, 1, 2].map(|i| mix(i) as u8);
-                    }
-                }
-                if fog == Fog::Seen {
+                if land.fog[y * width + x] == Fog::Seen {
                     color = color.map(|c| c / 2);
                 }
                 let [r, g, b] = color;
                 out[pixel * 4..pixel * 4 + 4].copy_from_slice(&[r, g, b, 255]);
             }
+        }
+    }
+    out
+}
+
+/// The small map as the original draws it: stretched to `side` pixels in both directions, with
+/// countries as chequered areas.
+pub fn draw_square(scene: &Scene, ground: &Ground, layers: Layers, side: u32) -> Vec<u8> {
+    let land = &scene.land;
+    let painter = Painter::new(scene, ground, layers);
+    let mut out = Vec::with_capacity((side * side * 4) as usize);
+    for py in 0..side {
+        for px in 0..side {
+            let (x, y) = ((px * land.width as u32 / side) as usize, (py * land.height as u32 / side) as usize);
+            let color = match painter.color(x, y, 0, y * land.width as usize + x) {
+                None => UNKNOWN,
+                Some((_, Some(player))) if (px + py) % 2 == 1 => player.shades[0],
+                Some((color, _)) if land.fog[land.index(x as u16, y as u16)] == Fog::Seen => color.map(|c| c / 2),
+                Some((color, _)) => color,
+            };
+            out.extend([color[0], color[1], color[2], 255]);
         }
     }
     out

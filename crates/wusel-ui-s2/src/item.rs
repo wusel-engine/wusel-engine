@@ -122,7 +122,8 @@ pub enum Kind {
     Page { lines: Vec<String>, font: Font, ink: Ink },
     Edit { text: String },
     Chart(Box<Chart>),
-    Map { outline: Outline },
+    /// `square`: as large as the item, with the original's arrows around the middle of the view.
+    Map { outline: Outline, square: bool },
     World { window: u32 },
 }
 
@@ -283,16 +284,19 @@ pub fn slider_part(at: Rect, max: u8, x: i32, y: i32) -> Option<SliderPart> {
     if x >= at.w - h {
         return Some(SliderPart::More);
     }
-    let bar = slider_bar(rect(0, 0, at.w, at.h), 0, false).inset(4);
+    let bar = slider_bar(rect(0, 0, at.w, at.h), 1, false).inset(3);
     let x = (x - bar.x).clamp(0, bar.w);
     let value = (x * max as i32 + bar.w / 2) / bar.w.max(1);
     Some(SliderPart::Value(value as u8))
 }
 
 fn slider_bar(at: Rect, gap: i32, label: bool) -> Rect {
+    if gap == 0 {
+        return rect(at.x + at.h, at.y, at.w - 2 * at.h, at.h);
+    }
     let h = at.h - 2 * gap;
-    let y = if label { at.bottom() - 3 - h } else { at.y + gap };
-    rect(at.x + at.h + 3, y, at.w - 2 * at.h - 6, h)
+    let y = if label { at.bottom() - 4 - h } else { at.y + gap - 1 };
+    rect(at.x + at.h + 2, y, at.w - 2 * at.h - 5, h)
 }
 
 /// Height of a row in a list.
@@ -336,12 +340,10 @@ pub struct Touch {
 
 fn bar_color(percent: i32, many: bool) -> [u8; 4] {
     let c = match percent {
-        60.. => [0x71, 0xB6, 0x3C],
-        50.. if !many => [0x71, 0xB6, 0x3C],
-        30.. if many => [0xFF, 0xBF, 0x33],
-        20.. if many => [0xDB, 0x74, 0x28],
-        _ if many => [0xD7, 0x00, 0x00],
-        _ => [0xDB, 0x5C, 0x28],
+        30..50 if many => [0xFF, 0xBF, 0x33],
+        50.. => [0x71, 0xB6, 0x3C],
+        20.. => [0xDB, 0x7D, 0x28],
+        _ => [0xD7, 0x00, 0x00],
     };
     [c[0], c[1], c[2], 255]
 }
@@ -426,12 +428,12 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
             let bar = slider_bar(at, *gap, label.is_some());
             if let Some((label, font)) = label {
                 let (x, y) = (bar.center().0, at.y + (bar.y - at.y - p.look.height(*font)) / 2);
-                let label = p.look.shorten(*font, label, bar.w);
+                let label = p.look.shorten(*font, label, bar.w + 4);
                 p.text(*font, &label, x, y, Align::Center, ink(YELLOW));
             }
             p.field(bar, ButtonColor::Grey, false, Light::Over);
             let percent = *value as i32 * 100 / (*max).max(1) as i32;
-            let room = bar.inset(4);
+            let room = bar.inset(3);
             p.fill(rect(room.x, room.y, room.w * percent / 100, room.h), bar_color(percent, *number));
             if *number {
                 let (x, y) = bar.center();
@@ -441,7 +443,7 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
         }
         Kind::Bar { percent, number } => {
             p.field(at, ButtonColor::Grey, false, Light::Over);
-            let room = at.inset(4);
+            let room = at.inset(3);
             let percent = (*percent).min(100) as i32;
             p.fill(rect(room.x, room.y, room.w * percent / 100, room.h), bar_color(percent, *number));
             let (x, y) = at.center();
@@ -471,7 +473,7 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
         }
         Kind::Pic { pic, tint: [r, g, b] } => {
             let s = p.look.size(*pic);
-            let (x, y) = (at.x + (at.w - s.w).div_euclid(2), at.y + (at.h - s.h).div_euclid(2));
+            let (x, y) = (at.x + at.w / 2 - s.w / 2, at.y + at.h / 2 - s.h / 2);
             p.anchored(*pic, x + s.ox, y + s.oy, [*r, *g, *b, 255]);
         }
         Kind::Anchored { pic, tint: [r, g, b] } => {
@@ -548,7 +550,15 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
             p.fill(rect(x, y, 2, p.look.height(Font::Medium)), [255, 170, 0, 255]);
         }
         Kind::Chart(chart) => draw_chart(p, at, chart),
-        Kind::Map { outline } => {
+        Kind::Map { outline, square: true } => {
+            p.picture(outline.image.clone(), at);
+            let (x, y) = outline.place(outline.center);
+            let (w, h) = (outline.columns(), outline.height.max(1) as i32);
+            p.clip(at);
+            p.anchored(Pic::Map(VIEW_ARROWS), at.x + (2 * x + 1) * at.w / (2 * w), at.y + y * at.h / h, [255; 4]);
+            p.unclip();
+        }
+        Kind::Map { outline, .. } => {
             p.fill(at, [0, 0, 0, 255]);
             p.picture(outline.image.clone(), at);
             draw_view_frame(p, at, outline);
@@ -559,6 +569,9 @@ pub fn draw(p: &mut Painter, item: &Item, state: &State, touch: Touch) {
         }
     }
 }
+
+/// The picture of the original's outline map for where the view is.
+const VIEW_ARROWS: u16 = 23;
 
 /// Around what is chosen with keys or a controller; `held`: they change its
 /// value.

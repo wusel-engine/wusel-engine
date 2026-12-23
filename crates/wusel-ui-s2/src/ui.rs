@@ -312,10 +312,13 @@ impl Ui {
             adjust: false,
         };
         let size = self.place(game, &open).size;
-        let middle = ((self.size.0 - size.0) / 2, (self.size.1 - size.1) / 2);
+        let middle = (self.size.0 / 2 - size.0 / 2, self.size.1 / 2 - size.1 / 2);
         open.at = match (self.places.get(&window.kind()), self.pointer) {
             // The first button comes to lie below the pointer.
-            (_, Some((x, y))) if window.at_pointer() => (x - size.0 / 4, y - 84),
+            (_, Some((x, y))) if window.at_pointer() && self.is_first() => (x - size.0 / 4, y - 84),
+            // Beside the place, which stays to be seen.
+            (_, Some((x, y))) if matches!(window, Window::House(_)) => (x + 40, y - size.1 / 2 - 10),
+            (_, Some((x, y))) if window.at_pointer() => (x + 40, y - 49),
             (Some(at), _) => *at,
             _ => middle,
         };
@@ -692,7 +695,7 @@ impl Ui {
         let p = self.place(game, w);
         let area = self.area(w, p.size);
         for item in &p.items {
-            if let Kind::Map { outline } = &item.kind {
+            if let Kind::Map { outline, .. } = &item.kind {
                 let a = item.at.moved(area.x, area.y);
                 let (x, y) = ((x - a.x).clamp(0, a.w - 1), (y - a.y).clamp(0, a.h - 1));
                 let (column, row) = (x * outline.columns() / a.w.max(1), y * outline.height as i32 / a.h.max(1));
@@ -1052,6 +1055,7 @@ impl Ui {
             Key::Messages => return open(self, Window::Post),
             Key::Stock => return open(self, Window::Stock),
             Key::Keyboard => return open(self, Window::Keyboard),
+            Key::ReadMe => return open(self, Window::ReadMe),
             Key::Music => return open(self, Window::Music),
             Key::GameMenu => return open(self, Window::GameMenu),
             Key::Load => return open(self, Window::Load),
@@ -1170,7 +1174,7 @@ impl Ui {
                 Kind::Slider { value, max, setting, .. } => {
                     self.step(*setting, *value, *max, left_right - up_down, out);
                 }
-                Kind::Map { outline } => {
+                Kind::Map { outline, .. } => {
                     let step = (outline.width / 16).max(1) as i32;
                     let (column, row) = outline.place(outline.center);
                     out.push(Action::GoTo(outline.node(column + left_right * step, row + up_down * step)));
@@ -1389,7 +1393,18 @@ impl Ui {
                     }
                     _ => item.tip.as_str(),
                 };
-                hint = (!text.is_empty() && self.held.is_none()).then(|| (text.to_string(), rect(x, y, 32, 24)));
+                let told = !text.is_empty() && self.held.is_none();
+                let beside = self.options.names_at_pointer || self.small || self.is_first();
+                match placed.names_at {
+                    _ if !told => {}
+                    _ if beside => hint = Some((text.to_string(), rect(x, y, 32, 24))),
+                    Some(at) => {
+                        let line = p.look.shorten(Font::Medium, &text.replace('\n', " "), area.w - 24);
+                        let middle = (area.x + area.w / 2, area.y + at - p.look.height(Font::Medium) / 2);
+                        p.text(Font::Medium, &line, middle.0, middle.1, Align::Center, ink(YELLOW));
+                    }
+                    None => {}
+                }
             }
         }
         if let Some((text, near)) = hint {

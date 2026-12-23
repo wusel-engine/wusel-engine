@@ -135,6 +135,7 @@ action-match-s2-names = Voir les noms des bâtiments
 action-match-s2-productivity = Voir la productivité
 action-match-s2-speed = Vitesse rapide ou normale
 action-match-s2-keyboard = Aide du clavier
+action-match-s2-read-me = Fichier « Lisez-moi » du jeu
 action-match-s2-music = Musique
 action-match-s2-quit = Quitter la partie
 action-match-s2-bar = Aller aux boutons du bas

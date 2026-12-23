@@ -40,6 +40,8 @@ pub struct Options {
     pub styles: [Style; Group::ALL.len()],
     /// Enlarged pictures without visible pixels.
     pub smooth: bool,
+    /// The land fades out where nobody has been, instead of ending there.
+    pub soft_fog: bool,
 
     /// The smallest and largest size of the land, times that of the
     /// interface. The original knows 1 and 2.
@@ -85,6 +87,7 @@ impl Options {
             border: true,
             styles: [Style::SettlersTwo; Group::ALL.len()],
             smooth: false,
+            soft_fog: false,
             zoom: (1.0, 2.0),
             free_zoom: false,
             drag: Drag::View,
@@ -120,6 +123,7 @@ impl Options {
         Self {
             edge_scroll: true,
             road_preview: true,
+            soft_fog: true,
             zoom: (0.5, 4.0),
             ..Self::vanilla_plus()
         }

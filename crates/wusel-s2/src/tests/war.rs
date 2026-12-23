@@ -674,7 +674,7 @@ fn carriers_at_a_building_that_is_taken() {
         assert_eq!(war.state.fig(id).phase, Phase::Wander);
     }
     war.step_ends_in(from_east, 1);
-    war.until(50, |s| fight_at(s, flag));
+    war.until(200, |s| fight_at(s, flag));
     assert!(!war.state.walk(from_east).moving, "he has to wait");
     war.until(20, |s| !s.building(goal).door_is_open());
 

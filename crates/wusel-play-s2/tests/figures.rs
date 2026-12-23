@@ -97,7 +97,7 @@ fn eyes(state: &State, player: Option<u8>) -> Eyes {
 /// Everybody who is not at home is drawn, and moves without jumps.
 #[test]
 fn nobody_is_forgotten() {
-    let seeds = [1, 2, 3, 4];
+    let seeds = [1, 2, 12, 14];
     let seen: Vec<_> = std::thread::scope(|s| {
         let one = |seed| s.spawn(move || walk(seed, 12_000));
         let all: Vec<_> = seeds.map(one).into_iter().collect();

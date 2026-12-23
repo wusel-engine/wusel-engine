@@ -208,6 +208,7 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Letters => letters(&mut s, state),
         Window::Mission => page(&mut s, &cx.game.mission().map_or(String::new(), |m| m.text)),
         Window::Keyboard => page(&mut s, &cx.texts().keys),
+        Window::ReadMe => page(&mut s, &cx.texts().read_me),
         Window::Help(_) | Window::Road | Window::Ships(_) | Window::World(_) | Window::Diplomacy => {
             s.exit();
             pattern::WAVES
@@ -902,7 +903,7 @@ fn knights(s: &mut Sheet, own: First) -> usize {
     // How many of a house take part in an attack.
     let attackers = Setting::Military(Military::Attackers);
     s.icon(1, 68, 301);
-    s.slider(6, 80, attackers, settings.military[Military::Attackers as usize], 10);
+    s.slider(6, 80, attackers, settings.military[Military::Attackers as usize], 4);
     s.icon(1, 108, 33);
     s.write(3, 112, &format!("{}%", own.morale));
     s.good(8, 108, Good::Coins);
@@ -976,13 +977,13 @@ fn message(s: &mut Sheet) -> usize {
 }
 
 fn map(mut s: Sheet, state: &State) -> Layout {
-    let layers = Layers { territory: state.flag(0), houses: state.flag(1), roads: state.flag(2) };
+    let layers = Layers { territory: state.flag(0), houses: state.flag(1), roads: state.flag(2), square: 0 };
     let outline = s.cx.game.outline(layers);
     // As large as fits, with the world's own proportions; a node is 32 wide and 20 high.
     let (w, h) = (outline.columns() * 32, outline.height.max(1) as i32 * 20);
     let (w, h) = if w * 128 > h * 128 { (128, h * 128 / w) } else { (w * 128 / h, 128) };
     s.add(crate::item::fill(rect(0, 0, 128, 128), [0, 0, 0, 255]));
-    s.add(Item::new(rect((128 - w) / 2, (128 - h) / 2, w, h), Kind::Map { outline }));
+    s.add(Item::new(rect((128 - w) / 2, (128 - h) / 2, w, h), Kind::Map { outline, square: false }));
     s.press(0, 128, if layers.territory { 1 } else { 0 }, Act::Flip(0));
     s.press(4, 128, if layers.roads { 3 } else { 4 }, Act::Flip(2));
     s.press(8, 128, if layers.houses { 5 } else { 6 }, Act::Flip(1));

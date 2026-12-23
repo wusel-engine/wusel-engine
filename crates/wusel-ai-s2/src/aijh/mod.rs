@@ -104,7 +104,7 @@ const HARD: Pace = Pace {
     sites: 40,
     military_sites: 40,
     attack: 100,
-    attackers: 5,
+    attackers: 4,
     careful: false,
     margin: 100,
     promotes: false,

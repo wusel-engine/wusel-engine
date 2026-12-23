@@ -303,8 +303,8 @@ const GREENLAND: &[Terrain] = &[
 const WASTELAND: &[Terrain] = &[
     t(0, "d steppe", Land, Buildable, 60, [0, 96, 32, 31], Overlapped, 0, 0x444850, 224, 40),
     t(1, "mountain 1", Mountain, Mineable, 0, [0, 48, 32, 31], Overlapped, 0, 0x706C54, 224, 30),
-    t(2, "lava few stone", Lava, Unreachable, 0, [0, 0, 30, 30], Overlapped, 7, 0x860000, 0, 20),
-    t(3, "lava many stone", Lava, Unwalkable, 0, [96, 0, 37, 31], Overlapped, 0, 0x001820, 176, 80),
+    t(2, "lava few stone", Lava, Unreachable, 0, [0, 0, 32, 31], Overlapped, 7, 0x860000, 0, 20),
+    t(3, "lava many stone", Lava, Unwalkable, 0, [96, 0, 32, 31], Overlapped, 0, 0x001820, 176, 80),
     t(4, "wasteland 1", Land, Walkable, 0, [48, 0, 32, 31], Overlapped, 0, 0x9C7C64, 208, 50),
     t(5, "moor", Water, Shippable, 100, [193, 49, 53, 54], Rotated, 10, 0x454520, 192, 70),
     t(6, "shallow moor", Water, Buildable, 100, [193, 49, 53, 54], Rotated, 10, 0x454520, 192, 70),
@@ -331,8 +331,8 @@ const WASTELAND: &[Terrain] = &[
 const WINTERWORLD: &[Terrain] = &[
     t(0, "taiga", Land, Buildable, 60, [0, 96, 32, 31], Overlapped, 0, 0xA0ACCC, 224, 18),
     t(1, "mountain 1", Mountain, Mineable, 0, [0, 48, 32, 31], Overlapped, 0, 0x54586C, 192, 48),
-    t(2, "ice floe", Land, Unreachable, 0, [0, 0, 30, 30], Overlapped, 0, 0x00286C, 240, 73),
-    t(3, "ice floes", Water, Unwalkable, 100, [96, 0, 32, 31], Overlapped, 0, 0x00286C, 240, 83),
+    t(2, "ice floe", Land, Unreachable, 0, [0, 0, 32, 31], Overlapped, 0, 0x00286C, 240, 78),
+    t(3, "ice floes", Water, Unwalkable, 100, [96, 0, 32, 31], Overlapped, 0, 0x00286C, 240, 78),
     t(4, "ice 1", Land, Walkable, 0, [48, 0, 32, 31], Overlapped, 0, 0x0070B0, 208, 43),
     t(5, "water", Water, Shippable, 100, [193, 49, 53, 54], Rotated, 10, 0x1038A4, 240, 78),
     t(6, "shallow water", Water, Buildable, 100, [193, 49, 53, 54], Rotated, 10, 0x1038A4, 240, 78),

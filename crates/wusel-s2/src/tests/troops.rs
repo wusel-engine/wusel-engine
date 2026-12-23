@@ -482,8 +482,7 @@ fn a_catapult_empties_a_building() {
     let (mut war, catapult, goal) = bombardment(3, false);
     let (mut shots, mut hits, mut flying) = (0, 0, 0);
     let place = war.state.pos(goal);
-    run(&mut war.state, 3000);
-    for _ in 0..60_000 {
+    for _ in 0..63_000 {
         // Nothing else keeps the place in view.
         war.state.make_visible_around(place, 1, 0);
         let before = war.people(1, Job::Private);

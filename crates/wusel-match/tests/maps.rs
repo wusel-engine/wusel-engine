@@ -75,7 +75,7 @@ fn a_match_of_every_game() {
             a.step(&[]);
         }
         let mut b = Match::from_bytes(&a.to_bytes(), &book).unwrap();
-        assert_eq!((b.color(1), b.color(2)), (5, 1), "the colours go along");
+        assert_eq!((b.color(1), b.color(2)), (5, setup.places[1].color), "the colours go along");
         for _ in 0..100 {
             a.step(&[]);
             b.step(&[]);

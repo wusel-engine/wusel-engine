@@ -104,6 +104,7 @@ pub const OPTIONS: &[Opt] = &[
     local("look_nature", C::Display, &[S2], LOOK, [0, 0, 0]),
     local("look_ground", C::Display, &[S2], LOOK, [0, 0, 0]),
     local("smooth_pixels", C::Display, &[S1, S2], Kind::Switch, [0, 0, 0]),
+    local("soft_fog", C::Display, &[S2], Kind::Switch, [0, 0, 1]),
     local("free_zoom", C::Display, &[S1, S2, S3], Kind::Switch, [0, 1, 1]),
     local("touch_buttons", C::Interface, &[S4], Kind::Switch, [0, 1, 1]),
     local("replays", C::Interface, ALL, Kind::Switch, [0, 0, 1]),

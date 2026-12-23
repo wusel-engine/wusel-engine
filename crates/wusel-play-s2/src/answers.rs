@@ -17,7 +17,7 @@ use wusel_s2::arena::ObjId;
 use wusel_s2::buildings::warehouse::{Orders, Warehouse};
 use wusel_s2::buildings::{Building, What};
 use wusel_s2::campaign::HUMAN;
-use wusel_s2::data::{self, BuildingType, DISTRIBUTION, Job, MILITARY_DEFAULT, MILITARY_SCALE};
+use wusel_s2::data::{self, BuildingType, DISTRIBUTION, Job};
 use wusel_s2::first;
 use wusel_s2::flags::FlagLook;
 use wusel_s2::geometry::{Dir, Pt};
@@ -72,9 +72,11 @@ impl Minis {
         list.retain(|m| m.layers != layers);
         let shown =
             minimap::Layers { territory: layers.territory, houses: layers.houses, roads: layers.roads };
-        let rgba = minimap::draw(&eyes.whole_map(state), ground, shown);
-        let land = &eyes.scene.land;
-        let (width, height) = minimap::size(land);
+        let scene = eyes.whole_map(state);
+        let (rgba, (width, height)) = match layers.square as u32 {
+            0 => (minimap::draw(&scene, ground, shown), minimap::size(&eyes.scene.land)),
+            side => (minimap::draw_square(&scene, ground, shown, side), (side, side)),
+        };
         let image = Arc::new(Image { width, height, origin_x: 0, origin_y: 0, rgba });
         list.push(Mini { layers, changes: eyes.changes, drawn: now, image: image.clone() });
         image
@@ -338,9 +340,7 @@ impl Game for Answers<'_> {
             transport: groups.into_iter().filter_map(names::group_cargo).collect(),
             tools: own.tools,
             tool_orders: own.tools_ordered,
-            military: std::array::from_fn(|i| {
-                orders::military_shown(own.military_settings[i], MILITARY_SCALE[i])
-            }),
+            military: own.military_settings,
         }
     }
 
@@ -351,15 +351,12 @@ impl Game for Answers<'_> {
             let own = first::DISTRIBUTION.iter().filter(|_| is_first).find(|d| (d.0, d.1) == (good, building));
             own.map_or(usual, |d| d.2)
         };
-        let military = if is_first { first::MILITARY_DEFAULT } else { MILITARY_DEFAULT };
         ui::Settings {
             distribution: distribution(self.state, share),
             transport: ui::Cargo::ALL.to_vec(),
             tools: if is_first { first::TOOLS_DEFAULT } else { data::TOOLS_DEFAULT },
             tool_orders: [0; 12],
-            military: std::array::from_fn(|i| {
-                orders::military_shown(military[i], MILITARY_SCALE[i])
-            }),
+            military: if is_first { first::MILITARY_DEFAULT } else { data::MILITARY_DEFAULT },
         }
     }
 

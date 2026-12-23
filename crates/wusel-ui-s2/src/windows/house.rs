@@ -133,14 +133,15 @@ fn row(l: &mut Layout, p: Pic, tip: &str, x: i32, y: i32, step: i32, there: u8, 
 fn site(cx: &Ctx, h: &House, name: &str, material: [Material; 2]) -> Layout {
     let mut l = Layout::new(name, (226, 194), WINDOW);
     portrait(&mut l, h, 113, 130);
-    l.group(13, 38, 200, 13).add(text(rect(0, 0, 200, 13), cx.t(505), Font::Medium).center());
+    l.group(13, 42, 200, 13).add(text(rect(0, 0, 200, 13), cx.t(505), Font::Medium).center());
     let mut y = 60;
     for (m, good) in material.into_iter().zip([Good::Boards, Good::Stones]) {
-        if m.needed == 0 {
+        // The original does not tell what is there.
+        if m.needed == 0 || !cx.opt.building_counts {
             continue;
         }
         let tip = cx.texts().good(good);
-        let count = cx.opt.building_counts.then(|| format!("{}/{}", m.stored + m.used, m.needed));
+        let count = Some(format!("{}/{}", m.stored + m.used, m.needed));
         row(&mut l, cx.good(good), tip, 113, y, 24, m.stored + m.used, m.needed, count);
         // What is already built in has a hammer over it.
         if let Some(g) = l.groups.last_mut() {
@@ -156,7 +157,7 @@ fn site(cx: &Ctx, h: &House, name: &str, material: [Material; 2]) -> Layout {
 
 fn work(cx: &Ctx, h: &House, name: &str, w: &Work) -> Layout {
     let mut l = Layout::new(name, (226, 194), WINDOW);
-    portrait(&mut l, h, 117, 114);
+    portrait(&mut l, h, 119, 111);
     let (job, product) = trade(h.kind);
     if let Some(job) = job {
         framed(&mut l, 28, 39, Pic::job(job), cx.texts().job(job));
@@ -166,20 +167,19 @@ fn work(cx: &Ctx, h: &House, name: &str, w: &Work) -> Layout {
     } else if h.kind == Building::DonkeyBreeding {
         framed(&mut l, 196, 39, Pic::Map(2329), cx.texts().donkey());
     }
-    if w.occupied {
-        if let Some(percent) = w.productivity {
-            let bar = Kind::Bar { percent, number: cx.opt.percentages };
-            l.group(59, 31, 106, 16).add(Item::new(rect(0, 0, 106, 16), bar).tip(cx.t(526)));
-            if w.stopped {
-                let line = text(rect(0, 0, 106, 13), cx.t(546), Font::Medium).center().ink(ink(RED));
-                let g = l.group(59, 48, 106, 13);
-                g.under = true;
-                g.add(line);
-            }
-        }
-    } else {
-        let line = text(rect(0, 0, 200, 13), cx.t(544), Font::Medium).center().ink(ink(RED));
-        l.group(13, 44, 200, 13).add(line);
+    if let Some(percent) = w.productivity {
+        let bar = Kind::Bar { percent: if w.occupied { percent } else { 0 }, number: cx.opt.percentages };
+        l.group(59, 31, 106, 16).add(Item::new(rect(0, 0, 106, 16), bar).tip(cx.t(526)));
+    }
+    let state = match () {
+        _ if !w.occupied => Some(text(rect(0, 0, 200, 13), cx.t(544), Font::Medium)),
+        _ if w.stopped => Some(text(rect(0, 0, 200, 13), cx.t(546), Font::Medium).ink(ink(RED))),
+        _ => None,
+    };
+    if let Some(line) = state {
+        let g = l.group(13, 48, 200, 13);
+        g.under = true;
+        g.add(line.center());
     }
     let mine = matches!(
         h.kind,
@@ -206,7 +206,7 @@ fn work(cx: &Ctx, h: &House, name: &str, w: &Work) -> Layout {
     if w.productivity.is_some() {
         let pic = if w.stopped { 197 } else { 196 };
         let act = game(Action::Production { at: h.at, stopped: !w.stopped });
-        l.foot(90, 147, 34, 32).add(icon(rect(0, 0, 34, 32), Grey, pic, cx.t(545), act));
+        l.foot(90, 147, 32, 32).add(icon(rect(0, 0, 32, 32), Grey, pic, cx.t(545), act));
     }
     if let Some(ships) = w.ships {
         let pic = if ships { io::SHIP } else { io::BOAT };
@@ -218,7 +218,7 @@ fn work(cx: &Ctx, h: &House, name: &str, w: &Work) -> Layout {
 
 fn soldiers(cx: &Ctx, h: &House, name: &str, garrison: &Garrison) -> Layout {
     let mut l = Layout::new(name, (226, 194), WINDOW);
-    portrait(&mut l, h, 117, 114);
+    portrait(&mut l, h, 119, 111);
     framed(&mut l, 28, 39, Pic::good(Good::Sword), cx.texts().good(Good::Sword));
     framed(&mut l, 196, 39, cx.good(Good::ShieldRomans), cx.texts().good(Good::ShieldRomans));
     let coins = garrison.coins;
@@ -249,6 +249,7 @@ const SOLDIERS: [Job; 5] =
 
 fn store(cx: &Ctx, h: &House, name: &str, s: &Store, state: &State) -> Layout {
     let mut l = Layout::new(name, (167, 416), WINDOW);
+    l.names_at = Some(317);
     let pages = 2 + s.reserve.is_some() as usize + s.expedition.is_some() as usize;
     let page = state.tab % pages;
     // What pressing a good or job orders.
@@ -267,7 +268,7 @@ fn store(cx: &Ctx, h: &House, name: &str, s: &Store, state: &State) -> Layout {
     match page {
         0 | 1 => {
             let items = page_items(page == 1);
-            cells(&mut l, cx, &items, &s.stock, order, |k| command(k, !is_on(order(k))));
+            cells(&mut l, cx, &items, &s.stock, Font::Medium, order, |k| command(k, !is_on(order(k))));
             let mut modes = vec![(15, 211, cx.t(547), 0), (62, 212, cx.t(548), 1)];
             if cx.opt.collect_goods {
                 modes = vec![

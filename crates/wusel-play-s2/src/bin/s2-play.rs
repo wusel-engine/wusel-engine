@@ -353,10 +353,10 @@ impl Play {
             println!("{} game frames in {:.1?}", a.ticks, begin.elapsed());
         }
 
-        // Blue, red, yellow, green and so on.
+        // Blue, yellow, red, violet and so on.
         let colors = S2Look::open(&a.data, terrain.landscape).ok();
         let color = |i: usize| match &colors {
-            Some(own) => own.player(wusel_formats_s2::content::Nation::Romans, [0, 2, 1, 5, 6, 3, 4, 7][i % 8]).color,
+            Some(own) => own.player(wusel_formats_s2::content::Nation::Romans, i).color,
             None => [[60, 60, 220], [220, 40, 40], [240, 220, 40], [40, 180, 40]][i % 4],
         };
         let who = (0..count)
@@ -490,6 +490,8 @@ impl Play {
                     "load" => Panel::Load,
                     "end" => Panel::EndGame,
                     "keyboard" => Panel::Keyboard,
+                    "readme" => Panel::ReadMe,
+                    "ships" => Panel::Ships(0),
                     "music" => Panel::Music,
                     "diplomacy" => Panel::Diplomacy,
                     "world" => Panel::World(wusel_ui_s2::windows::node::NEW_WORLD),
