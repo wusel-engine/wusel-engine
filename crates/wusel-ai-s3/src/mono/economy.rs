@@ -9,6 +9,7 @@
 use super::Mind;
 use super::characters::houses;
 use super::expand::{FEW_STONES, SOME_STONES};
+use super::food::FIRST_FARMS;
 use crate::jsettlers::explore::Explorers;
 use crate::jsettlers::home::Census;
 use crate::jsettlers::shortage::{fishes_in_vain, has_tool, is_hungry, order_tools};
@@ -41,6 +42,8 @@ const MANY_BEARERS: u32 = 25;
 /// Trees for each lumberjack, and lumberjacks for each forester when there are fewer.
 const TREES_EACH: usize = 10;
 const LUMBERJACKS_EACH: u32 = 2;
+/// Stones for each stonecutter; more of them would soon have nothing to do.
+const STONES_EACH: usize = 6;
 /// Beds that may be empty before a house is torn down.
 const SPARE_BEDS: u32 = 15;
 /// A site begins when so much is there, even if it needs more.
@@ -133,6 +136,15 @@ fn waits_for_worker(b: &Building) -> bool {
     b.is_finished() && b.data().worker.is_some() && b.worker.is_none()
 }
 
+fn mines(c: &Census) -> u32 {
+    [CoalMine, IronMine, GoldMine, GemsMine].iter().map(|&mine| c.all[mine]).sum()
+}
+
+/// A farm feeds more than one mine if its corn is not wasted, and each brewery needs one, too.
+pub(super) fn most_farms(c: &Census) -> u32 {
+    FIRST_FARMS.max(mines(c)) + c.all[Brewery]
+}
+
 /// Finished ones that nobody mans yet, or sites.
 fn is_coming(c: &Census, kind: BuildingKind) -> bool {
     c.all[kind] > c.finished[kind] || c.of(kind).any(waits_for_worker)
@@ -188,6 +200,7 @@ impl Mind {
         missing.retain(|kind| match kind {
             Lumberjack | Sawmill | Forester => i64::from(c.offered(Good::Plank)) < PLENTY,
             Stonecutter => i64::from(c.offered(Good::Stone)) < PLENTY,
+            Farm => c.all[Farm] < most_farms(c),
             _ => true,
         });
         wishes.extend(missing);
@@ -229,6 +242,10 @@ impl Mind {
             Mill | PigFarm | Brewery => c.all[Farm] > 0,
             Baker => c.all[Mill] > 0,
             Slaughterhouse => c.all[PigFarm] > 0,
+            Stonecutter => {
+                let working = c.of(Stonecutter).filter(|b| !b.is_finished() || !b.cannot_work).count();
+                working * STONES_EACH < s.home.stones.len()
+            }
             _ => true,
         };
         if is_useful && !has_tool(s, kind) {
@@ -294,13 +311,16 @@ impl Mind {
     /// The list wants it, but it would only take from others what they need more, or stand still
     /// like those there are.
     fn is_too_early(&self, s: &Scene, kind: BuildingKind) -> bool {
+        let c = s.census;
         let lacks_corn = || self.growth.is_short(s, Good::Crop);
         match kind {
-            Brewery => s.census.all[Farm] < MANY_FARMS && (lacks_corn() || is_hungry(s)),
+            Brewery => c.all[Farm] < MANY_FARMS && (lacks_corn() || is_hungry(s)),
             GoldMine | GemsMine => is_hungry(s),
             // new miners bring a meal along, so one more helps even where others are hungry
-            CoalMine => s.census.offered(Good::Coal) >= ENOUGH_ORE,
-            IronMine => s.census.offered(Good::IronOre) >= ENOUGH_ORE,
+            CoalMine => c.offered(Good::Coal) >= ENOUGH_ORE,
+            IronMine => c.offered(Good::IronOre) >= ENOUGH_ORE,
+            // nobody eats before there are miners
+            Farm | Waterworks | Mill | Baker | PigFarm | Slaughterhouse if mines(c) == 0 => true,
             _ => self.growth.is_idle(kind),
         }
     }
@@ -416,9 +436,12 @@ impl Mind {
         commands.extend(command);
         build::limit_builders(s, commands);
         build::hurry(s, commands);
-        let list = self.character.build_order(s.v.people());
-        let farms = list.iter().filter(|o| o.0 == Farm).map(|o| o.1).max().unwrap_or(0);
-        order_tools(s, farms.max(s.census.all[Farm] + 1), commands);
+        let mut tools = Vec::new();
+        order_tools(s, most_farms(s.census), &mut tools);
+        // a rod nobody waits for would be a sword less
+        let fisher_waits = s.census.of(Fisher).any(waits_for_worker);
+        let is_for_nobody = |c: &Command| matches!(c, Command::OrderGoods { good: Good::FishingRod, .. }) && !fisher_waits;
+        commands.extend(tools.into_iter().filter(|c| !is_for_nobody(c)));
         self.order_scythe(s, commands);
         self.share_food(s, commands);
         self.order_weapons(s, commands);

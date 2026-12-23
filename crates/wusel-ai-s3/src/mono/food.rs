@@ -11,6 +11,7 @@
 //! others leave it what it likes best.
 
 use super::Mind;
+use super::economy::most_farms;
 use crate::jsettlers::Scene;
 use crate::jsettlers::shortage::is_hungry;
 use wusel_s3::building::Building;
@@ -24,7 +25,7 @@ use wusel_s3::kinds::{Good, Priority};
 const MINES: [BuildingKind; 4] = [CoalMine, IronMine, GoldMine, GemsMine];
 /// Farms that are built at the same time while miners are hungry, and those the first mines need.
 const FARMS_AT_ONCE: u32 = 2;
-const FIRST_FARMS: u32 = 2;
+pub(super) const FIRST_FARMS: u32 = 2;
 /// Somebody fishes until there is bread.
 const FISHERS: u32 = 2;
 /// Shares of a food: for those who like it best, and for others who have nothing better. What
@@ -84,7 +85,8 @@ impl Mind {
             let busy = chain[1..].iter().copied().filter(|&kind| coming(kind) == 0 && self.growth.is_busy(kind));
             kinds.extend(busy);
             let is_idle = chain[2..].iter().any(|&kind| self.growth.is_idle(kind));
-            kinds.extend((has_any && is_idle && coming(Farm) < FARMS_AT_ONCE).then_some(Farm));
+            let is_enough = c.all[Farm] >= most_farms(c);
+            kinds.extend((has_any && is_idle && !is_enough && coming(Farm) < FARMS_AT_ONCE).then_some(Farm));
         }
         kinds
     }
