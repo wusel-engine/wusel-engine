@@ -644,7 +644,7 @@ impl Play {
 }
 
 /// The people of the match by player, as far as they are known.
-fn names(session: &Session, seats: &[Seat]) -> BTreeMap<u8, String> {
+pub fn names(session: &Session, seats: &[Seat]) -> BTreeMap<u8, String> {
     let mut names: BTreeMap<u8, String> = session.player_names().into_iter().collect();
     names.extend(seats.iter().filter_map(|s| Some((s.player?, s.name.clone()))));
     names

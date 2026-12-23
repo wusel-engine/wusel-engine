@@ -11,6 +11,7 @@
 //! Adding a computer player: see [`ai`].
 
 pub mod ai;
+pub mod chronicle;
 pub mod files;
 pub mod mixed;
 pub mod options;
@@ -18,6 +19,7 @@ pub mod setup;
 pub mod stats;
 
 use ai::{Cheat, Computer};
+use chronicle::Chronicle;
 use mixed::Mixed;
 use serde::{Deserialize, Serialize};
 use setup::{S2_NATIONS, S3_PEOPLES, Tribe};
@@ -141,6 +143,8 @@ pub struct Match {
     changes: AllChanges,
     /// How the land looks, where the rules do not know it.
     scenery: Scenery,
+    /// Shared, because matches are copied often.
+    chronicle: Arc<Chronicle>,
     s2_news: News<S2Note>,
     s3_news: News<S3Note>,
     refused: News<Refusal>,
@@ -233,8 +237,10 @@ struct Extras {
 }
 
 impl Extras {
-    fn read(bytes: &[u8]) -> Result<Extras, String> {
-        bincode::deserialize(bytes).map_err(|e| format!("reading the players: {e}"))
+    fn read(mut bytes: &[u8]) -> Result<(Extras, Chronicle), String> {
+        let extras = bincode::deserialize_from(&mut bytes).map_err(|e| format!("reading the players: {e}"))?;
+        // (nothing depends on it, and the first test versions had none)
+        Ok((extras, bincode::deserialize_from(&mut bytes).unwrap_or_default()))
     }
 }
 
@@ -254,6 +260,7 @@ impl From<Part> for Match {
             computers: Vec::new(),
             changes: AllChanges::new(),
             scenery: Scenery::default(),
+            chronicle: Arc::default(),
             s2_news: News::new(),
             s3_news: News::new(),
             refused: News::new(),
@@ -479,6 +486,11 @@ impl Match {
         let tick = self.tick();
         add_news(&mut self.refused, tick, refused);
         self.give_gifts(tick);
+        let minute = (self.seconds() / 60) as u32;
+        if self.chronicle.wants(minute) {
+            let all = self.samples();
+            Arc::make_mut(&mut self.chronicle).add(minute, all);
+        }
     }
 
     /// What computer players get for nothing. It depends on nothing but the state of the match,
@@ -732,7 +744,7 @@ impl Match {
     }
 
     /// Everything but the state of the games: colours, computer players,
-    /// changed numbers and the look of the land. (A savegame of Settlers IV has the game's state in its
+    /// changed numbers, the look of the land and how everybody was doing. (A savegame of Settlers IV has the game's state in its
     /// own format.)
     pub fn extras(&self) -> Vec<u8> {
         let extras = Extras {
@@ -741,13 +753,15 @@ impl Match {
             changes: self.changes.clone(),
             scenery: self.scenery.clone(),
         };
-        bincode::serialize(&extras).expect("serialize extras")
+        bincode::serialize(&(extras, &*self.chronicle)).expect("serialize extras")
     }
 
     /// Give a match whose state was read by itself what [`Match::extras`] had.
     /// Its rules get the changed numbers.
     pub fn set_extras(&mut self, bytes: &[u8]) -> Result<(), String> {
-        self.add(Extras::read(bytes)?);
+        let (extras, chronicle) = Extras::read(bytes)?;
+        self.add(extras);
+        self.chronicle = Arc::new(chronicle);
         Ok(())
     }
 
@@ -781,7 +795,7 @@ impl Match {
         let (len, r) = r.split_first_chunk::<8>().ok_or("the state is cut short")?;
         let len = usize::try_from(u64::from_le_bytes(*len)).map_err(|e| e.to_string())?;
         let (state, extras) = r.split_at_checked(len).ok_or("the state is cut short")?;
-        let extras = Extras::read(extras)?;
+        let (extras, chronicle) = Extras::read(extras)?;
         let mut m: Match = match GameId::from_number(id) {
             _ if id == MIXED => {
                 let rules = book.s4_with(extras.changes.get(&GameId::S4))?;
@@ -799,6 +813,7 @@ impl Match {
             None => return Err(format!("the match needs a game this version does not know ({id})")),
         };
         m.add(extras);
+        m.chronicle = Arc::new(chronicle);
         Ok(m)
     }
 }

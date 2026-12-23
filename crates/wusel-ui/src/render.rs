@@ -367,6 +367,15 @@ impl Renderer {
                         s.alpha,
                     );
                 }
+                Cmd::Line { from, to, width, color } => {
+                    let corner = (from.0.min(to.0), from.1.min(to.1));
+                    let at = s.rect(Rect::new(corner.0, corner.1, (from.0 - to.0).abs(), (from.1 - to.1).abs()));
+                    let half = width * s.scale / 2.0;
+                    // which of the two diagonals of its rectangle
+                    let rises = f32::from((from.0 < to.0) != (from.1 < to.1));
+                    let q = Quad { form: [half, rises, half, s.clip_radius], fill: *color, kind: 3, ..quad(at, clip, s) };
+                    self.quad(With::Any, clip, q, s.alpha);
+                }
                 Cmd::Text { glyphs, color, outline } => {
                     let still = s.scale == 1.0;
                     for g in &list.glyphs[glyphs.start as usize..glyphs.end as usize] {

@@ -182,7 +182,12 @@ pub fn general(page: &Page, room: &Room) -> Node {
         // would have no room
         let widest = s.ways.iter().map(|i| about(&i.name, 38.0) + 80.0).fold(200.0, f32::max);
         let small = room.h < 640.0 && widest * s.ways.len().min(3) as f32 > across - 60.0;
-        parts.push(if small {
+        let each = s.ways.iter().map(|i| about(&i.name, 28.0) + 136.0).fold(200.0, f32::max);
+        parts.push(if small && each * s.ways.len().min(3) as f32 > across - 70.0 {
+            // with the largest letters they are in one line only without their signs
+            let one = |i: &&Item| peg(&Item { sign: None, ..(*i).clone() }).also(|n| n.pad.right = -14.0);
+            turning(s.ways.iter().map(one).collect()).gap(0.0)
+        } else if small {
             grid(200.0, 3, s.ways.iter().map(|i| peg(i)).collect()).gap(6.0)
         } else {
             grid(if low { 200.0 } else { 300.0 }, 3, s.ways.iter().map(|i| way(i)).collect())

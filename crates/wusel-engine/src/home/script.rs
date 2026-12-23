@@ -20,6 +20,7 @@
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
 //! | `save <name>` | what `play` has shown |
+//! | `result <file>` | the page after the match of a savegame, as if it had been won now |
 
 use super::{Act, Home};
 use crate::gpu::Gpu;
@@ -188,6 +189,11 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 println!("saved: {}", path.display());
                 // (in a window the pages are made anew after a match)
                 h.menu.world.saves = super::gather::saves(&[]);
+            }
+            "result" => {
+                let saved = savegame::load(Path::new(rest), online::rulebook(false)?)?;
+                let names = saved.people().into_iter().collect();
+                h.result(super::window::after(&saved.game, &names, saved.desk.map.clone(), true), None);
             }
             _ => bail!("no such step: {step}"),
         }

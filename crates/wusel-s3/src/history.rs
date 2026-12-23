@@ -56,7 +56,7 @@ impl Reader<'_> {
     }
 
     /// Everybody at once: this looks at all movables, buildings and partitions.
-    fn samples(self) -> Vec<Sample> {
+    pub fn samples(self) -> Vec<Sample> {
         const FOOD: [Good; 3] = [Good::Bread, Good::Meat, Good::Fish];
         const MINED: [Good; 5] = [Good::Coal, Good::IronOre, Good::GoldOre, Good::Gems, Good::Sulfur];
         let player = |p: &crate::player::Player| {

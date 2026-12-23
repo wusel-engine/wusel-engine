@@ -188,6 +188,11 @@ flow-stat-buildings = Buildings
 flow-stat-settlers = Settlers
 flow-stat-soldiers = Soldiers
 flow-stat-kills = Enemy units defeated
+flow-stat-land = Land
+flow-stat-goods = Goods made
+flow-stat-gold = Gold
+flow-stat-beaten = Defeated
+flow-stat-all = Numbers
 
 ## In-game panels (ui/)
 

@@ -93,6 +93,8 @@ pub struct Statistics {
     pub current: Table<i32, STATS>,
     /// Goods produced since the last step.
     pub goods: [u32; GOOD_GROUPS],
+    /// Goods of all kinds produced since the start.
+    pub made: u32,
     /// A point every 30 seconds, 2 minutes, 8 minutes and 32 minutes: windows of a quarter
     /// of an hour, one, four and sixteen hours.
     pub curves: [Curves; 4],
@@ -108,8 +110,10 @@ impl State {
 
     /// Counts a produced good.
     pub fn count_produced(&mut self, player: u8, good: Good) {
+        let statistics = &mut self.players[usize::from(player)].statistics;
+        statistics.made += 1;
         if let Some(group) = good_group(good) {
-            self.players[usize::from(player)].statistics.goods[group] += 1;
+            statistics.goods[group] += 1;
         }
     }
 

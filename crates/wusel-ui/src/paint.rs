@@ -551,12 +551,11 @@ impl<'a> Painter<'a> {
             Kind::Disc { color, text } => {
                 let (c, text) = (*color, text.clone());
                 let d = inner.w.min(inner.h);
-                let at = inner.anchor(d, d, 0.5, 0.5).snapped();
-                // a rim, so that a dark colour stands out from a dark ground
-                let on = ink_on(c);
-                self.out.fill(at.grow(1.5), d, [on[0], on[1], on[2], 130]);
-                self.out.fill(at, d, c);
-                self.words(&text, Role::Label, at, 0.5, on, 1);
+                self.disc(inner.anchor(d, d, 0.5, 0.5).snapped(), c, &text);
+            }
+            Kind::Chart(c) => {
+                let c = c.clone();
+                self.chart(&c, inner, ink);
             }
             Kind::Progress(p) => {
                 let p = p.clamp(0.0, 1.0);
@@ -679,6 +678,80 @@ impl<'a> Painter<'a> {
     // ---- controls ----
 
     /// A way with its filled part up to `x`.
+    fn disc(&mut self, at: Rect, color: Color, text: &Rc<str>) {
+        // a rim, so that a dark colour stands out from a dark ground
+        let on = ink_on(color);
+        self.out.fill(at.grow(1.5), at.w, [on[0], on[1], on[2], 130]);
+        self.out.fill(at, at.w, color);
+        self.words(text, Role::Label, at, 0.5, on, 1);
+    }
+
+    fn chart(&mut self, c: &Chart, at: Rect, ink: Ink) {
+        let m = self.m;
+        let s = &m.styles[Role::Note as usize];
+        let number = &m.styles[Role::Label as usize];
+        let (h, gap, d) = ((s.size * s.line).ceil(), m.px(10.0), m.px(30.0).max((number.size * number.line).ceil()));
+        let wide = c.up.iter().map(|(_, t)| self.fonts.width(t, false, s)).fold(0.0, f32::max).ceil();
+        let (left, top) = (at.x + wide + gap, at.y + (h / 2.0).max(d / 2.0));
+        // the names of the times stand below that of the lowest line
+        let under = (h / 2.0).ceil() + 1.0;
+        let high = at.bottom() - h - under - top;
+        // the discs at the ends stand below each other, in several columns if there are many
+        let step = d + m.px(3.0);
+        let columns = (c.curves.len() as f32 / (high / step).floor().max(1.0)).ceil().clamp(1.0, 4.0);
+        let area = Rect::new(left, top, at.right() - step * columns - d * 0.4 - left, high);
+        if area.w < d || area.h < d {
+            return;
+        }
+        let place = |(x, y): (f32, f32)| (area.x + x * area.w, area.bottom() - y * area.h);
+        let thin = m.px(1.0).round().max(1.0);
+        let mut free = f32::INFINITY;
+        for (y, text) in &c.up {
+            let y = place((0.0, *y)).1.round();
+            self.out.fill(Rect::new(area.x, y, area.w, thin), 0.0, faded(ink.note, 0.35));
+            if y + h / 2.0 > free {
+                continue;
+            }
+            free = y - h / 2.0;
+            self.words(text, Role::Note, Rect::new(at.x, y - h / 2.0, wide, h), 1.0, ink.note, 1);
+        }
+        let mut free = f32::NEG_INFINITY;
+        for (x, text) in &c.along {
+            let x = place((*x, 0.0)).0.round();
+            self.out.fill(Rect::new(x, area.bottom(), thin, gap * 0.6), 0.0, faded(ink.note, 0.6));
+            let w = self.fonts.width(text, false, s).ceil() + 1.0;
+            let from = (x - w / 2.0).min(at.right() - w);
+            if from >= free {
+                self.words(text, Role::Note, Rect::new(from, area.bottom() + under, w, h), 0.0, ink.note, 1);
+                free = from + w + gap;
+            }
+        }
+        let line = m.px(3.5).max(2.0);
+        for c in &c.curves {
+            // a rim here as well
+            for (width, color) in [(line + m.px(2.0).max(1.5), mixed(ink_on(c.color), c.color, 0.3)), (line, c.color)] {
+                let first = c.points.first().map(|p| [*p, *p]);
+                let pairs = c.points.windows(2).map(|w| [w[0], w[1]]);
+                first.into_iter().chain(pairs).for_each(|[a, b]| self.out.line(place(a), place(b), width, color));
+            }
+        }
+        let mut ends: Vec<(f32, &Curve)> = c.curves.iter().filter_map(|c| Some((place(*c.points.last()?).1, c))).collect();
+        ends.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let apart = (step / columns).min(area.h / ends.len().saturating_sub(1).max(1) as f32);
+        let mut least = f32::NEG_INFINITY;
+        for e in &mut ends {
+            e.0 = e.0.max(least);
+            least = e.0 + apart;
+        }
+        let mut most = area.bottom();
+        for (i, (y, c)) in ends.iter().enumerate().rev() {
+            let y = y.min(most);
+            most = y - apart;
+            let x = area.right() + d * 0.4 + (i % columns as usize) as f32 * step;
+            self.disc(Rect::new(x, y - d / 2.0, d, d).snapped(), c.color, &c.text);
+        }
+    }
+
     fn groove(&mut self, at: Rect, x: f32) {
         self.plate(at, Plate::Groove, 0.0, false, false);
         if x > at.x + 1.0 {

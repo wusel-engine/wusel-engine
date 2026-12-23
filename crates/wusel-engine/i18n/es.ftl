@@ -189,6 +189,11 @@ flow-stat-buildings = Edificios
 flow-stat-settlers = Colonos
 flow-stat-soldiers = Soldados
 flow-stat-kills = Unidades enemigas derrotadas
+flow-stat-land = Territorio
+flow-stat-goods = Mercancías producidas
+flow-stat-gold = Oro
+flow-stat-beaten = Derrotados
+flow-stat-all = Cifras
 
 ## Paneles del juego (ui/)
 

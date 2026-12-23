@@ -21,7 +21,7 @@ struct Quad {
     @location(4) fill: vec4f,
     @location(5) fill2: vec4f,
     @location(6) rim: vec4f,
-    // 0 shape, 1 picture, 2 letter
+    // 0 shape, 1 picture, 2 letter, 3 line: half its width, 1 if it goes up
     @location(7) kind: u32,
 };
 
@@ -84,6 +84,12 @@ fn fs(v: Out) -> @location(0) vec4f {
         let light = dot(v.fill.rgb, vec3f(0.3, 0.6, 0.1));
         let a = pow(texel.a, mix(0.68, 1.05, light)) * v.fill.a;
         c = vec4f(linear(v.fill.rgb) * a, a);
+    } else if v.kind == 3u {
+        let a = v.at.xy + vec2f(0.0, v.form.y * v.at.w);
+        let ab = vec2f(v.at.z, (1.0 - 2.0 * v.form.y) * v.at.w);
+        let on = clamp(dot(v.p - a, ab) / max(dot(ab, ab), 0.0001), 0.0, 1.0);
+        let inside = clamp(v.form.x + 0.5 - length(v.p - a - on * ab), 0.0, 1.0) * v.fill.a;
+        c = vec4f(linear(v.fill.rgb) * inside, inside);
     } else {
         let d = edge(v.p, v.at, v.form.x);
         let inside = select(clamp(0.5 - d, 0.0, 1.0), smoothstep(v.form.z, -v.form.z, d), v.form.z > 0.0);

@@ -9,6 +9,7 @@ use desk::{Desk, LANGUAGES, SKINS, screens};
 use wusel_input::{device::PadButton as B, key::Key};
 use wusel_menu::{KINDS, sample, world::World};
 use wusel_ui::{
+    draw::Cmd,
     node::Id,
     page::{Body, Cell, Value},
     screen::Screen,
@@ -303,6 +304,34 @@ fn a_mouse_can_press_everything() {
 #[test]
 fn a_finger_can_press_everything() {
     all_can_be_pressed(&["phone", "deck"], true);
+}
+
+/// How everybody was doing, as curves. No node says that they are cut, so this looks for them.
+#[test]
+fn curves() {
+    everywhere(&["full"], |d, kind| {
+        if kind != "result" {
+            return Vec::new();
+        }
+        d.say("table", What::Choose(3));
+        d.wait(0.5);
+        let (mut out, mut lines) = (d.ui.problems(), 0);
+        let screen = d.ui.screen();
+        let list = d.ui.paint(d.now).list;
+        list.each(|c, _| {
+            if let Cmd::Line { from, to, .. } = c {
+                lines += 1;
+                let inside = |p: (f32, f32)| (0.0..=screen.w).contains(&p.0) && (0.0..=screen.h).contains(&p.1);
+                if !inside(*from) || !inside(*to) {
+                    out.push(format!("{from:?} to {to:?} on {screen:?}"));
+                }
+            }
+        });
+        if lines < 4 * 88 {
+            out.push(format!("only {lines} lines"));
+        }
+        out
+    });
 }
 
 /// What lies over a page is whole as well, and can be left.

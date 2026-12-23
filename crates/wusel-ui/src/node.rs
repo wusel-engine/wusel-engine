@@ -261,6 +261,25 @@ pub struct Places {
     pub spread: bool,
 }
 
+/// Curves over the same time. Places are 0 to 1, to the right and up.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Chart {
+    /// The last ones are drawn over the others.
+    pub curves: Vec<Curve>,
+    /// Lines of the grid and what is written at the left of them.
+    pub up: Vec<(f32, Rc<str>)>,
+    /// And below them.
+    pub along: Vec<(f32, Rc<str>)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Curve {
+    pub color: Color,
+    /// A few letters in the disc at its end.
+    pub text: Rc<str>,
+    pub points: Vec<(f32, f32)>,
+}
+
 #[derive(Clone)]
 pub enum Kind {
     /// `turns`: becomes a column where its children do not fit.
@@ -277,6 +296,7 @@ pub enum Kind {
     Sign(Sign, Tone),
     Space,
     Progress(f32),
+    Chart(Rc<Chart>),
     /// A coloured disc with a few letters.
     Disc { color: Color, text: Rc<str> },
     Switch(bool),
@@ -312,6 +332,7 @@ impl std::fmt::Debug for Kind {
             Kind::Sign(s, _) => return write!(f, "Sign({s:?})"),
             Kind::Space => "Space",
             Kind::Progress(_) => "Progress",
+            Kind::Chart(_) => "Chart",
             Kind::Disc { .. } => "Disc",
             Kind::Switch(_) => "Switch",
             Kind::Slider { .. } => "Slider",
@@ -689,6 +710,10 @@ pub fn sign(s: Sign, size: f32) -> Node {
 
 pub fn progress(part: f32) -> Node {
     Node::new(Kind::Progress(part))
+}
+
+pub fn chart(c: Chart) -> Node {
+    Node::new(Kind::Chart(Rc::new(c)))
 }
 
 /// Anything as a button.

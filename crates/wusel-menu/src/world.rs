@@ -618,6 +618,8 @@ pub struct Outcome {
     pub text: String,
     pub seconds: u64,
     pub tables: Vec<Score>,
+    /// Shown as curves.
+    pub courses: Vec<Course>,
     /// The campaign goes on.
     pub next: bool,
     pub again: bool,
@@ -632,6 +634,21 @@ pub struct Score {
     pub columns: Vec<String>,
     /// Player number, name, colour (`PLAYER_COLORS`), values.
     pub rows: Vec<(u8, String, u8, Vec<String>)>,
+}
+
+/// A number of everybody in the course of the match.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Course {
+    pub name: String,
+    pub lines: Vec<Line>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Line {
+    /// Player number, name, colour (`PLAYER_COLORS`).
+    pub who: (u8, String, u8),
+    /// Seconds since the start, number.
+    pub points: Vec<(u32, u32)>,
 }
 
 /// What a picture shows. The client makes it (and says so with

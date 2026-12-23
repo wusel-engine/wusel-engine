@@ -83,7 +83,7 @@
 //! | `news` | `story`, `act` | `act`: `restart`, `later`, or `ok` |
 //! | `welcome` | `main` (Options), `story`, `act`, `help` | the first start: what the program may do. `main`: `opt:<key>`. `act`: `ok` |
 //! | `loading` | `story`, `bar`, `act` | `bar` (Items, one): `bar` with `progress`. `act`: `stop` |
-//! | `result` | `story`, `people`, `tabs`, `act` | `people` (id `scores`): a table of numbers, rows `score:<n>`. `act`: `next`, `again`, `watch`, `start` |
+//! | `result` | `story`, `people`, `tabs`, `act` | `people` (id `scores`): a table of numbers, rows `score:<n>`, or one of them as curves; `tabs` chooses. `story` only where there is something to tell. `act`: `next`, `again`, `watch`, `start` |
 //!
 //! A page with nothing to show yet ("no savegames yet") has a `story` that says
 //! so, and sometimes nothing else.

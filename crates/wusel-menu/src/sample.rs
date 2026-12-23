@@ -417,6 +417,12 @@ pub fn full() -> World {
         columns: columns.iter().map(|c| c.to_string()).collect(),
         rows: (1..=4u8).map(|p| (p, format!("Player {p}"), p - 1, (0..columns.len()).map(|c| (p as usize * 137 * (c + 1) % 999).to_string()).collect())).collect(),
     };
+    let course = |name: &str, much: u32| {
+        // some grow faster than others, and the second one loses at the end
+        let at = |p: u8, minute: u32| much * (10 + minute * (6 - u32::from(p)) / 3 + minute * u32::from(p) % 7) / if p == 2 && minute > 70 { minute - 69 } else { 1 };
+        let line = |p: u8| Line { who: (p, format!("Player {p}"), p - 1), points: (0..=88).map(|m| (m * 60, at(p, m))).collect() };
+        Course { name: name.into(), lines: (1..=4).map(line).collect() }
+    };
     let mind = |n: usize| Mind {
         id: format!("mind-{n}"),
         name: ["Old fox", "Bread first", "Tower friend"][n % 3].into(),
@@ -494,6 +500,7 @@ pub fn full() -> World {
             text: "The garden is safe, and the paths in the forest have a name now.".into(),
             seconds: 5321,
             tables: vec![table("Buildings", &["Houses", "Farms", "Mines", "Towers", "Lost"]), table("Soldiers", &["Swords", "Bows", "Fallen"]), table("Goods", &["Boards", "Stone", "Bread", "Iron"])],
+            courses: vec![course("Land", 40), course("Soldiers", 1)],
             next: true,
             again: true,
             replay: Some("replay-1".into()),

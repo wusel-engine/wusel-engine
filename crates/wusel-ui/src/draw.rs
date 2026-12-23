@@ -61,6 +61,8 @@ impl Default for State {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Cmd {
     Shape(Shape),
+    /// With round ends.
+    Line { from: (f32, f32), to: (f32, f32), width: f32, color: Color },
     /// Glyphs of the list. With `outline` they are drawn that much thicker.
     Text { glyphs: Range<u32>, color: Color, outline: f32 },
     /// `part`: of the picture, 0 to 1.
@@ -116,6 +118,10 @@ impl List {
 
     pub fn ring(&mut self, at: Rect, radius: f32, line: f32, color: Color) {
         self.shape(Shape { at, radius, line, line_color: color, ..Shape::default() });
+    }
+
+    pub fn line(&mut self, from: (f32, f32), to: (f32, f32), width: f32, color: Color) {
+        self.cmds.push(Cmd::Line { from, to, width, color });
     }
 
     pub fn picture(&mut self, pic: Pic, at: Rect, radius: f32, tint: Color) {

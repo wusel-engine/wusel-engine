@@ -188,6 +188,11 @@ flow-stat-buildings = Здания
 flow-stat-settlers = Поселенцы
 flow-stat-soldiers = Солдаты
 flow-stat-kills = Побеждено врагов
+flow-stat-land = Земли
+flow-stat-goods = Изготовлено товаров
+flow-stat-gold = Золото
+flow-stat-beaten = Побеждено
+flow-stat-all = Числа
 
 ## In-game panels (ui/)
 

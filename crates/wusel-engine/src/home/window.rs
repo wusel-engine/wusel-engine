@@ -6,15 +6,16 @@
 use super::{Act, Begin, Home, Mission, won};
 use crate::menu::MenuAction;
 use crate::session::Session;
-use crate::{Args, Running, online, options, platform, replay, savegame, settings, split, spmenu, table, upscale};
+use crate::{Args, Running, computers, online, options, platform, replay, savegame, settings, split, spmenu, table, upscale};
 use anyhow::{Context, Result};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 use winit::event::{ElementState, WindowEvent};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, PhysicalKey};
-use wusel_match::{GameId, Match, files};
-use wusel_menu::world::{Outcome, Score};
+use wusel_match::{GameId, Match, chronicle::Number, files};
+use wusel_menu::world::{Course, Line, Outcome, Score};
 
 /// These pages, not the menu of Settlers IV.
 pub fn wanted() -> bool {
@@ -278,8 +279,36 @@ fn ended(m: &Match, player: u8) -> Option<bool> {
     (others.peek().is_some() && others.all(|p| m.defeated(p))).then_some(true)
 }
 
-fn seconds(m: &Match) -> u64 {
-    u64::from(m.tick()) * u64::from(m.tick_ms()) / 1000
+/// How everybody has done: a table, and the same in the course of the match.
+fn numbers(m: &Match, names: &BTreeMap<u8, String>) -> (Vec<Score>, Vec<Course>) {
+    let title = |n: Number| match n {
+        Number::Land => tr!("flow-stat-land"),
+        Number::Buildings => tr!("flow-stat-buildings"),
+        Number::Settlers => tr!("flow-stat-settlers"),
+        Number::Soldiers => tr!("flow-stat-soldiers"),
+        Number::Goods => tr!("flow-stat-goods"),
+        Number::Gold => tr!("flow-stat-gold"),
+        Number::Beaten => tr!("flow-stat-beaten"),
+    };
+    let name = |p: u8| {
+        let own = || m.computer(p).map_or_else(|| tr!("net-player", player = u32::from(p)), |c| computers::name(&c));
+        names.get(&p).filter(|n| !n.trim().is_empty()).cloned().unwrap_or_else(own)
+    };
+    let who: Vec<(u8, String, u8)> = (1..=m.players()).filter(|p| m.plays(*p)).map(|p| (p, name(p), m.color(p))).collect();
+    let (now, end) = (m.samples(), m.seconds() as u32);
+    let of = |p: u8, n: Number| now.get(usize::from(p) - 1).map_or(0, |s| s[n as usize]);
+    let row = |(p, name, color): &(u8, String, u8)| (*p, name.clone(), *color, Number::ALL.map(|n| of(*p, n).to_string()).to_vec());
+    let table = Score { name: tr!("flow-stat-all"), columns: Number::ALL.map(title).to_vec(), rows: who.iter().map(row).collect() };
+    let course = |n: Number| {
+        let line = |who: &(u8, String, u8)| {
+            let before = m.chronicle().curve(who.0, n).map(|(minute, v)| (minute * 60, v)).filter(|p| p.0 < end);
+            Line { who: who.clone(), points: before.chain([(end, of(who.0, n))]).collect() }
+        };
+        Course { name: title(n), lines: who.iter().map(line).collect() }
+    };
+    // (where nobody has any there is nothing to see)
+    let some = |c: &Course| c.lines.iter().flat_map(|l| &l.points).any(|p| p.1 > 0);
+    (vec![table], Number::ALL.map(course).into_iter().filter(some).collect())
 }
 
 /// While a match of another game runs: a won mission is written down at once.
@@ -289,7 +318,7 @@ pub fn follow(r: &mut Running) {
         let player = t.seats.first().and_then(|s| s.player).unwrap_or(1);
         if ended(m, player) == Some(true) {
             *written = true;
-            won(mission, seconds(m) as u32);
+            won(mission, m.seconds() as u32);
         }
     }
 }
@@ -301,24 +330,29 @@ pub fn outcome(r: &Running) -> Option<Outcome> {
     let m = t.session.running();
     let player = t.seats.first().and_then(|s| s.player)?;
     let won = ended(m, player).filter(|_| !t.session.is_replay())?;
-    Some(Outcome { won: Some(won), title: t.title().into(), seconds: seconds(m), again: !t.session.is_multiplayer(), ..Outcome::default() })
+    Some(Outcome { again: !t.session.is_multiplayer(), ..after(m, &table::names(&t.session, &t.seats), t.title().into(), won) })
+}
+
+/// How a match has ended.
+pub(super) fn after(m: &Match, names: &BTreeMap<u8, String>, title: String, won: bool) -> Outcome {
+    let (tables, courses) = numbers(m, names);
+    Outcome { won: Some(won), title, seconds: m.seconds(), tables, courses, ..Outcome::default() }
 }
 
 /// The same from Settlers IV.
 pub fn outcome_s4(r: &Running, res: &spmenu::GameResult) -> Outcome {
     let network = r.scene.as_ref().is_some_and(|s| s.session.is_multiplayer());
     let seconds = r.scene.as_ref().map_or(0, |s| crate::ui::script::game_seconds(s.game().tick));
-    // (the time stands above the table)
-    let stats = || res.stats.iter().skip(1);
-    let me = r.scene.as_ref().map_or(1, |s| s.player);
-    let color = r.scene.as_ref().map_or(0, |s| s.session.running().color(me));
-    let row = (me, platform::get().player_name(), color, stats().map(|s| s.1.clone()).collect());
+    let (tables, courses) = r.scene.as_ref().map_or_else(Default::default, |s| {
+        numbers(s.session.running(), &table::names(&s.session, &table::people(&s.session)))
+    });
     Outcome {
         won: Some(res.won),
         title: res.title.clone(),
         text: res.message.clone().unwrap_or_default(),
         seconds: seconds.max(0) as u64,
-        tables: vec![Score { name: res.title.clone(), columns: stats().map(|s| s.0.clone()).collect(), rows: vec![row] }],
+        tables,
+        courses,
         again: !network,
         ..Outcome::default()
     }

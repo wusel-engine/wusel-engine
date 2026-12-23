@@ -389,6 +389,7 @@ impl Lay<'_> {
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(64.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(200.0),
+            Kind::Chart(_) => m.px(600.0),
             Kind::Explain { .. } => m.px(PARAGRAPH),
             Kind::Rows(r) => {
                 let w = if r.card_w > 0.0 { r.card_w * 4.0 } else { 600.0 };
@@ -444,6 +445,7 @@ impl Lay<'_> {
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(24.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(60.0),
+            Kind::Chart(_) => m.px(240.0),
             Kind::Explain { .. } => m.px(160.0),
             Kind::Rows(r) => m.px(if r.card_w > 0.0 { r.card_w } else { 240.0 }),
             Kind::Carousel { .. } => m.px(320.0),
@@ -592,6 +594,7 @@ impl Lay<'_> {
             Kind::Picture { .. } | Kind::Sign(..) | Kind::Disc { .. } => m.px(64.0),
             Kind::Space => 0.0,
             Kind::Progress(_) => m.px(14.0),
+            Kind::Chart(_) => m.px(180.0),
             Kind::Explain { lines } => {
                 let s = self.style(Role::Body);
                 (s.size * s.line).ceil() * *lines as f32

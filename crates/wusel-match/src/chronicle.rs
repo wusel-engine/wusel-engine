@@ -1,0 +1,184 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! How everybody was doing in the course of a match: the same few numbers for
+//! the players of all games, once a minute, for the table and the curves at
+//! its end. They are saved with the match, but no rule asks for them and they
+//! are never part of a hash.
+
+use crate::{Match, Part};
+use serde::{Deserialize, Serialize};
+use wusel_game::{entity::Kind, game::{Game, PlayerState}, ids::good};
+use wusel_s2::{State as S2, data::SOLDIERS, statistics::Stat as S2Stat};
+use wusel_s3::{kinds::Good, state::State as S3};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Number {
+    /// Points of the map. A point of Settlers II counts nine in a match with
+    /// Settlers IV: so much is under it.
+    Land,
+    Buildings,
+    /// Everybody but the soldiers.
+    Settlers,
+    Soldiers,
+    /// Made since the start, of all kinds.
+    Goods,
+    /// Gold made since the start; coins in Settlers II.
+    Gold,
+    /// Beaten soldiers of others.
+    Beaten,
+}
+
+impl Number {
+    pub const ALL: [Number; 7] = [
+        Number::Land,
+        Number::Buildings,
+        Number::Settlers,
+        Number::Soldiers,
+        Number::Goods,
+        Number::Gold,
+        Number::Beaten,
+    ];
+}
+
+/// By [`Number`].
+pub type Sample = [u32; Number::ALL.len()];
+
+/// The most samples that are kept. When there are more, every other one goes.
+const MOST: usize = 240;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Chronicle {
+    /// Minutes between two samples, less one.
+    skipped: u32,
+    /// The minute, and everybody's numbers by player.
+    samples: Vec<(u32, Vec<Sample>)>,
+}
+
+impl Chronicle {
+    pub(crate) fn wants(&self, minute: u32) -> bool {
+        minute.is_multiple_of(self.skipped + 1) && self.samples.last().is_none_or(|l| l.0 < minute)
+    }
+
+    pub(crate) fn add(&mut self, minute: u32, all: Vec<Sample>) {
+        self.samples.push((minute, all));
+        if self.samples.len() > MOST {
+            self.skipped = self.skipped * 2 + 1;
+            let step = self.skipped + 1;
+            self.samples.retain(|s| s.0.is_multiple_of(step));
+        }
+    }
+
+    /// Minutes since the start and the number then, oldest first.
+    pub fn curve(&self, player: u8, number: Number) -> impl Iterator<Item = (u32, u32)> {
+        let at = usize::from(player).wrapping_sub(1);
+        self.samples.iter().filter_map(move |(minute, all)| Some((*minute, all.get(at)?[number as usize])))
+    }
+}
+
+impl Match {
+    pub fn chronicle(&self) -> &Chronicle {
+        &self.chronicle
+    }
+
+    /// How long it has been played, in its own time.
+    pub fn seconds(&self) -> u64 {
+        u64::from(self.tick()) * u64::from(self.tick_ms()) / 1000
+    }
+
+    /// How everybody is doing now, by player.
+    pub fn samples(&self) -> Vec<Sample> {
+        match &self.part {
+            Part::S4(g) => of_s4(g),
+            Part::S2(g) => of_s2(g),
+            Part::S3(g) => of_s3(g),
+            Part::Mixed(m) => {
+                let (mut all, s2) = (of_s4(&m.s4), of_s2(&m.s2));
+                for (player, (s, other)) in (1u8..).zip(all.iter_mut().zip(s2)) {
+                    if m.plays_s2(player) {
+                        *s = other;
+                        s[Number::Land as usize] *= 9;
+                    }
+                }
+                all
+            }
+        }
+    }
+}
+
+fn of_s4(g: &Game) -> Vec<Sample> {
+    let made = |p: &PlayerState| {
+        let mut s = Sample::default();
+        s[Number::Goods as usize] = p.produced.iter().sum();
+        s[Number::Gold as usize] = p.produced.get(usize::from(good::GOLDBAR)).copied().unwrap_or(0);
+        s
+    };
+    let mut all: Vec<Sample> = g.players.iter().map(made).collect();
+    let mut add = |player: u8, number: Number, n: u32| {
+        if let Some(s) = all.get_mut(usize::from(player).wrapping_sub(1)) {
+            s[number as usize] += n;
+        }
+    };
+    let mut land = [0u32; 256];
+    g.world.owner.iter().for_each(|o| land[usize::from(*o)] += 1);
+    (1u8..=u8::MAX).for_each(|p| add(p, Number::Land, land[usize::from(p)]));
+    (1u8..).zip(&g.mil.players).for_each(|(p, m)| add(p, Number::Beaten, m.kills));
+    for e in g.entities.iter().filter(|e| e.alive) {
+        match &e.kind {
+            Kind::Building(_) => add(e.owner, Number::Buildings, 1),
+            Kind::Settler(_) if g.unit(e.id).is_some() => add(e.owner, Number::Soldiers, 1),
+            Kind::Settler(_) => add(e.owner, Number::Settlers, 1),
+            _ => {}
+        }
+    }
+    all
+}
+
+fn of_s2(g: &S2) -> Vec<Sample> {
+    let one = |p: &wusel_s2::player::Player| {
+        let soldiers: u32 = SOLDIERS.iter().map(|s| p.stock.people[*s]).sum();
+        let people: u32 = p.stock.people.iter().sum();
+        let now = |s: S2Stat| p.statistics.current[s].max(0) as u32;
+        [
+            now(S2Stat::Country),
+            now(S2Stat::Buildings),
+            people - soldiers,
+            soldiers,
+            p.statistics.made,
+            now(S2Stat::Gold),
+            now(S2Stat::Vanquished),
+        ]
+    };
+    g.players.iter().map(one).collect()
+}
+
+fn of_s3(g: &S3) -> Vec<Sample> {
+    let of = |(s, p): (wusel_s3::history::Sample, &wusel_s3::player::Player)| {
+        let goods = p.statistics.produced.iter().sum();
+        let gold = p.statistics.produced.get(Good::Gold.index()).copied().unwrap_or(0);
+        [s.land, s.buildings, s.settlers, s.soldiers, goods, gold, s.kills]
+    };
+    let all = g.read().map(|r| r.samples()).unwrap_or_default();
+    all.into_iter().zip(&g.players).map(of).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_matches_keep_few_samples() {
+        let mut c = Chronicle::default();
+        for minute in 0..2000 {
+            if c.wants(minute) {
+                c.add(minute, vec![[minute; 7]; 2]);
+            }
+        }
+        let curve: Vec<_> = c.curve(2, Number::Gold).collect();
+        assert!(curve.len() > MOST / 2 && curve.len() <= MOST, "{}", curve.len());
+        assert_eq!(curve[0], (0, 0));
+        assert!(curve.iter().all(|(m, n)| m == n));
+        let steps: Vec<u32> = curve.windows(2).map(|w| w[1].0 - w[0].0).collect();
+        assert!(steps.iter().all(|s| *s == steps[0]) && 2000 - curve[curve.len() - 1].0 <= steps[0]);
+        assert_eq!(c.curve(3, Number::Gold).count() + c.curve(0, Number::Gold).count(), 0);
+    }
+}

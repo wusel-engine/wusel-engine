@@ -11,11 +11,19 @@ use crate::{
     world::*,
 };
 use wusel_input::action::Action;
+use std::rc::Rc;
 use wusel_ui::{
-    node::{Column, Id, Len, Sign},
+    node::{self, Align, Chart, Column, Curve, Id, Len, Sign, column, disc, grid, note, row},
     page::*,
     ui::{Event, Ui, What},
 };
+
+/// The step for a scale up to `high` with about `parts` parts: 1, 2 or 5 with zeros.
+fn round_step(high: u32, parts: u32) -> u32 {
+    let rough = high.div_ceil(parts).max(1);
+    let ten = 10u32.pow(rough.ilog10());
+    [1, 2, 5].into_iter().map(|n| n * ten).find(|s| *s >= rough).unwrap_or(ten * 10)
+}
 
 impl Menu {
     pub(crate) fn honours(&self) -> Page {
@@ -149,13 +157,19 @@ impl Menu {
         });
         let mut p = Page::new("result", "result", &title);
         let time = self.tw("played", &[("time", &clock(r.seconds))]);
-        p = p.with("story", Body::Story { title: r.title.as_str().into(), text: plain(format!("{time}\n\n{}", r.text).trim()).into(), pic: None });
-        let at = self.at.table.min(r.tables.len().saturating_sub(1));
+        if r.text.is_empty() && !(r.tables.is_empty() && r.courses.is_empty()) {
+            // room for the numbers
+            p = p.note(&[r.title.as_str(), &time].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · "));
+        } else {
+            p = p.with("story", Body::Story { title: r.title.as_str().into(), text: plain(format!("{time}\n\n{}", r.text).trim()).into(), pic: None });
+        }
+        let all = r.tables.len() + r.courses.len();
+        let at = self.at.table.min(all.saturating_sub(1));
         if let Some(t) = r.tables.get(at) {
             let column = |t: &str, w: Len, least: f32, align: f32, drop: u8| Column { title: t.into(), w, least, align, drop };
             let mut columns = vec![column("", Len::Units(56.0), 56.0, 0.5, 0), column(&self.t("col-who"), Len::Fill(2.0), 170.0, 0.0, 0)];
             // the last ones are left out first where there is no room
-            columns.extend(t.columns.iter().enumerate().map(|(n, c)| column(c, Len::Fill(1.0), 120.0, 1.0, n.min(200) as u8)));
+            columns.extend(t.columns.iter().enumerate().map(|(n, c)| column(c, Len::Fill(1.0), 84.0, 1.0, n.min(200) as u8)));
             let row = |(number, name, colour, values): &(u8, String, u8, Vec<String>)| {
                 let mut cells = vec![Cell::Place { number: *number as usize, color: color(*colour) }, Cell::Name(name.as_str().into())];
                 let value = |n: usize| values.get(n).map_or(Cell::Empty, |v| Cell::Number(v.as_str().into()));
@@ -164,8 +178,11 @@ impl Menu {
             };
             p = p.with("people", Body::People(People { id: self.id("scores"), columns, rows: t.rows.iter().map(row).collect() }));
         }
-        if r.tables.len() > 1 {
-            let names = r.tables.iter().map(|t| t.name.clone()).collect();
+        if let Some(c) = at.checked_sub(r.tables.len()).and_then(|n| r.courses.get(n)) {
+            p = p.with("people", self.curves(c));
+        }
+        if all > 1 {
+            let names = r.tables.iter().map(|t| &t.name).chain(r.courses.iter().map(|c| &c.name)).cloned().collect();
             p = p.with("tabs", Body::Pick(Pick { tabs: true, ..self.pick("table", "", names, at) }));
         }
         let mut act = Vec::new();
@@ -180,6 +197,35 @@ impl Menu {
         add(r.replay.is_some(), "watch", "watch-replay", None);
         let first = act.first().map_or(Id::NONE, |i| i.id);
         p.with("act", Body::Items(Items::new("result-act", act))).first(first).hint(Action::Confirm, &self.t("hint-choose"))
+    }
+
+    /// Everybody's curve, and below who is who.
+    fn curves(&self, c: &Course) -> Body {
+        let points = || c.lines.iter().flat_map(|l| &l.points);
+        let (long, high) = (points().map(|p| p.0).max().unwrap_or(0).max(60), points().map(|p| p.1).max().unwrap_or(0).max(4));
+        // even numbers with room above the highest curve
+        let step = round_step(high, 4);
+        let top = high.div_ceil(step) * step;
+        const TIMES: [u32; 10] = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600];
+        let time = TIMES.into_iter().find(|t| long / 60 / t <= 6).unwrap_or(long / 360);
+        let when = |minutes: u32| match time < 30 {
+            true => self.tw("axis-minutes", &[("n", &minutes.to_string())]),
+            false => self.tw("axis-hours", &[("n", &format!("{}:{:02}", minutes / 60, minutes % 60))]),
+        };
+        let place = |p: &(u32, u32)| (p.0 as f32 / long as f32, p.1 as f32 / top as f32);
+        let chart = Chart {
+            curves: c.lines.iter().rev().map(|l| Curve { color: color(l.who.2), text: l.who.0.to_string().into(), points: l.points.iter().map(place).collect() }).collect(),
+            up: (0..=top / step).map(|n| ((n * step) as f32 / top as f32, (n * step).to_string().into())).collect(),
+            along: (0..=long / 60 / time).map(|n| ((n * time * 60) as f32 / long as f32, when(n * time).into())).collect(),
+        };
+        let who: Vec<(u8, String, u8)> = c.lines.iter().map(|l| l.who.clone()).collect();
+        Body::Own(Rc::new(move |_| {
+            let one = |(number, name, colour): &(u8, String, u8)| {
+                row(vec![disc(color(*colour), usize::from(*number)).width(Len::Units(30.0)).height(Len::Units(30.0)), note(name)]).gap(8.0).align(Align::Start, Align::Center)
+            };
+            let names = grid(150.0, 6, who.iter().map(one).collect()).gap(10.0).wide();
+            column(vec![node::chart(chart.clone()).fill(), names]).gap(14.0).fill()
+        }))
     }
 
     pub(crate) fn on_rest(&mut self, ui: &mut Ui, e: &Event, name: &str) {
@@ -231,6 +277,18 @@ impl Menu {
             }
             ("result", "start") => self.open(ui, "start"),
             _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::round_step;
+
+    #[test]
+    fn scales_are_even() {
+        for (high, step) in [(1, 1), (4, 1), (7, 2), (17, 5), (24, 10), (31, 10), (160, 50), (4999, 2000), (90_000, 50_000)] {
+            assert_eq!(round_step(high, 4), step, "{high}");
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Matches on maps of every installed game. A game without files is skipped.
 
 use std::path::PathBuf;
+use wusel_match::chronicle::Number;
 use wusel_match::setup::{Device, MapData, S2_NATIONS, S3_PEOPLES, Setup, Tribe, Wish};
 use wusel_match::{GameId, Match, Order, Rulebook, files};
 
@@ -65,6 +66,13 @@ fn a_match_of_every_game() {
             b.step(&[]);
         }
         assert_eq!((a.state_hash(), a.tick()), (b.state_hash(), 300 + ordered));
+        // how everybody was doing goes along as well
+        assert_eq!(a.chronicle(), b.chronicle());
+        for number in [Number::Land, Number::Settlers, Number::Soldiers] {
+            let at_start = a.chronicle().curve(2, number).next();
+            assert!(at_start.is_some_and(|(minute, n)| minute == 0 && n > 0), "{game:?} {number:?}: {at_start:?}");
+            assert!(a.samples()[1][number as usize] > 0, "{game:?} {number:?}");
+        }
         assert!(!a.defeated(1) && !a.defeated(2));
         let tribe = Tribe { game, number: 1 };
         match game {

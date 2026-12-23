@@ -188,6 +188,11 @@ flow-stat-buildings = Gebäude
 flow-stat-settlers = Siedler
 flow-stat-soldiers = Soldaten
 flow-stat-kills = Besiegte feindliche Einheiten
+flow-stat-land = Land
+flow-stat-goods = Hergestellte Waren
+flow-stat-gold = Gold
+flow-stat-beaten = Besiegt
+flow-stat-all = Zahlen
 
 ## Spieloberfläche (ui/)
 

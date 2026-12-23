@@ -188,6 +188,11 @@ flow-stat-buildings = 建筑
 flow-stat-settlers = 居民
 flow-stat-soldiers = 士兵
 flow-stat-kills = 击败的敌方单位
+flow-stat-land = 领土
+flow-stat-goods = 生产的货物
+flow-stat-gold = 黄金
+flow-stat-beaten = 击败
+flow-stat-all = 数据
 
 ## 游戏内面板（ui/）
 
