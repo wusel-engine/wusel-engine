@@ -32,6 +32,7 @@ const HELPERS: u32 = 1;
 const RECRUIT: u32 = 2;
 const SEND_OUT: u32 = 3;
 const COLLECT: u32 = 4;
+const GOODS_LEAVE: u32 = 5;
 
 const SEND_OUT_WAIT: u32 = 25;
 const COLLECT_WAIT: u32 = 80;
@@ -66,8 +67,11 @@ pub enum Item {
 pub struct Warehouse {
     pub visual: Stock,
     pub real: Stock,
-    /// Ordered goods that wait to be carried out.
+    /// Ordered goods that wait to be carried out. They do not wait for the people at the door,
+    /// nor the people for them.
     pub waiting: VecDeque<ObjId>,
+    /// When the next of them goes; the flag calls when it was full.
+    goods_leave: Option<Timer>,
     /// The next call to fetch something is void.
     dont_fetch: bool,
     /// People and goods on their way here.
@@ -251,6 +255,7 @@ impl State {
             warehouse.helpers.take(),
             warehouse.sending.take(),
             warehouse.collecting.take(),
+            warehouse.goods_leave.take(),
         ];
         let waiting = std::mem::take(&mut warehouse.waiting);
         for mut timer in timers {
@@ -407,7 +412,16 @@ impl State {
         self.warehouse_mut(id).visual.change_goods(good, 1);
         self.ware_waits_in_warehouse(ware, id);
         self.warehouse_mut(id).waiting.push_back(ware);
-        self.schedule_leaving(id);
+        self.schedule_goods(id);
+    }
+
+    /// The first of the waiting goods goes after a moment.
+    pub(crate) fn schedule_goods(&mut self, id: ObjId) {
+        let warehouse = self.warehouse(id);
+        if warehouse.goods_leave.is_none() && !warehouse.waiting.is_empty() {
+            let wait = self.leave_wait();
+            self.warehouse_mut(id).goods_leave = Some(self.events.add(id, wait, GOODS_LEAVE));
+        }
     }
 
     /// An ordered ware that still waits inside stays after all.
@@ -435,7 +449,7 @@ impl State {
 
     pub(super) fn warehouse_free_place_at_flag(&mut self, id: ObjId) -> bool {
         if !self.warehouse(id).waiting.is_empty() {
-            self.schedule_leaving(id);
+            self.schedule_goods(id);
             return true;
         }
         let warehouse = self.warehouse(id);
@@ -580,21 +594,20 @@ impl State {
                 self.warehouse_mut(id).collecting = None;
                 self.collect_event(id);
             }
+            GOODS_LEAVE => {
+                self.warehouse_mut(id).goods_leave = None;
+                self.goods_leave_event(id);
+            }
             _ => self.harbor_event(id, event),
         }
     }
 
-    fn nobody_leaves(&self, id: ObjId) -> bool {
-        self.building(id).garrison.leaving.is_empty() && self.warehouse(id).waiting.is_empty()
-    }
-
     fn leave_event(&mut self, id: ObjId) {
-        if self.nobody_leaves(id) {
-            self.building_mut(id).garrison.going_out = false;
+        self.building_mut(id).garrison.going_out = false;
+        if self.building(id).garrison.leaving.is_empty() {
             return;
         }
         if self.fight_blocks(self.flag_place(id)) && !self.defender_goes_first(id) {
-            self.building_mut(id).garrison.going_out = false;
             self.schedule_leaving(id);
             return;
         }
@@ -607,28 +620,29 @@ impl State {
             if let Some(good) = self.trader_load(figure) {
                 self.warehouse_mut(id).visual.change_goods(good, -1);
             }
-        } else {
-            let flag = self.flag_of(id);
-            if self.flag_has_space(flag) {
-                if let Some(ware) = self.warehouse_mut(id).waiting.pop_front() {
-                    let good = self.ware(ware).good;
-                    self.warehouse_mut(id).visual.change_goods(good, -1);
-                    self.ware_carried_to(ware, flag);
-                    let helper = self.new_warehouse_worker(id, Some(ware), false);
-                    self.world.add_figure(self.pos(id), helper);
-                    self.walk_to_goal(helper);
-                }
-            } else {
-                // The flag says when there is room again.
-                self.building_mut(id).garrison.going_out = false;
-            }
         }
-        if self.nobody_leaves(id) {
-            self.building_mut(id).garrison.going_out = false;
+        if !self.building(id).garrison.leaving.is_empty() {
+            self.schedule_leaving(id);
         }
-        if self.building(id).garrison.going_out {
-            self.next_leaving(id);
+    }
+
+    fn goods_leave_event(&mut self, id: ObjId) {
+        let flag = self.flag_of(id);
+        if !self.flag_has_space(flag) {
+            // The flag says when there is room again.
+            return;
         }
+        if !self.fight_blocks(self.flag_place(id))
+            && let Some(ware) = self.warehouse_mut(id).waiting.pop_front()
+        {
+            let good = self.ware(ware).good;
+            self.warehouse_mut(id).visual.change_goods(good, -1);
+            self.ware_carried_to(ware, flag);
+            let helper = self.new_warehouse_worker(id, Some(ware), false);
+            self.world.add_figure(self.pos(id), helper);
+            self.walk_to_goal(helper);
+        }
+        self.schedule_goods(id);
     }
 
     fn helper_event(&mut self, id: ObjId) {
@@ -722,7 +736,7 @@ impl State {
                     let warehouse = self.warehouse_mut(id);
                     warehouse.waiting.push_back(ware);
                     warehouse.real.change_goods(good, -1);
-                    self.schedule_leaving(id);
+                    self.schedule_goods(id);
                     self.stop_recruiting_if_needed(id);
                 }
             }

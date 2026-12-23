@@ -48,9 +48,14 @@ impl State {
 
     /// The next one after a moment.
     pub(crate) fn next_leaving(&mut self, building: ObjId) {
-        let wait = LEAVE_WAIT + self.rng.rand(LEAVE_WAIT_MORE);
+        let wait = self.leave_wait();
         let timer = self.events.add(building, wait, LEAVE);
         self.building_mut(building).garrison.timer = Some(timer);
+    }
+
+    /// Frames until the next one of a queue at a door.
+    pub(crate) fn leave_wait(&mut self) -> u32 {
+        LEAVE_WAIT + self.rng.rand(LEAVE_WAIT_MORE)
     }
 
     /// Puts somebody at the end of the queue.

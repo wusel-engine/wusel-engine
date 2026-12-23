@@ -660,7 +660,7 @@ impl State {
         self.harbor_mut(harbor).wares.retain(|&w| w != ware);
         self.warehouse_mut(harbor).waiting.push_back(ware);
         self.ware_waits_in_warehouse(ware, harbor);
-        self.schedule_leaving(harbor);
+        self.schedule_goods(harbor);
     }
 
     /// The goal of a waiting ware is gone: back into the stock with it.
