@@ -171,7 +171,7 @@ impl Spell {
             Defeatism | Shield | DestroyArrows | FreezeFoes | Fear | FortifyDoors | Pacify => 116,
             Defect => 119,
             CurseMountain | WrathOfThor | Lightning | PunishBowmen => 120,
-            RemoveGold | Gilding | ConvertFood | MeltStone | SendFoes | CallHelp => 121,
+            RemoveGold | Gilding | ConvertFood | MeltStone | SendFoes | CallHelp | RestockMines | MoreResources => 121,
             Irrigate => 125,
             RomanEye | AmazonEye => 126,
             Desertification | DrainMoor | MeltSnow => 127,
