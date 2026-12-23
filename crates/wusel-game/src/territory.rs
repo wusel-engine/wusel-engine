@@ -107,6 +107,26 @@ impl Game {
         self.apply_owner_changes_ex(&changed, &burn, exempt);
     }
 
+    /// A tower that stands on the map from the start holds what the map gives its player
+    /// around it. It takes nothing: whose the land is, the map says (often no water, and
+    /// of two players' towers side by side either may have the cells between them).
+    /// Land of another size than the original's, and land beside another game, is claimed.
+    pub(crate) fn hold_land(&mut self, tower: Id) {
+        let Some(e) = self.entities.get(tower) else { return };
+        let Some(b) = self.entities.building(tower) else { return };
+        let (at, owner, entries) = (e.pos, e.owner, self.numbers().territory_entries(b.btype));
+        if self.numbers().territory != crate::numbers::ORIGINAL.territory || self.has_guests() {
+            return self.territory_update(at, 0);
+        }
+        for e in &Spiral::get().entries[..=entries] {
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            if self.world.owner_at(c) == owner {
+                let i = self.world.idx(c);
+                self.world.flags[i] |= flag::MILITARY;
+            }
+        }
+    }
+
     /// Effects of owner changes: tiles/eco-sectors, border stones, piles;
     /// buildings touching a lost cell burn.
     pub fn apply_owner_changes(&mut self, changed: &[Pos], burn: &[Pos]) {
