@@ -943,8 +943,10 @@ impl Game {
 
     /// An idle saboteur looks about by himself (every 30 ticks); true if he found something.
     pub(crate) fn idle_saboteur(&mut self, id: Id) -> bool {
-        self.sched.register(id, LOOK);
         let Some((b, spot)) = self.saboteur_target(id) else {
+            // he steps away from whoever stands next to him
+            let step = self.idle_walk(id, self.entity_pos(id));
+            self.sched.register(id, step.unwrap_or(LOOK));
             return false;
         };
         let uid = self.entities.get(id).map_or(0, |e| e.uid);

@@ -334,7 +334,9 @@ impl Game {
             self.world.map_obj[fi] = 0;
         }
         self.world.map_obj[ti] = id;
-        let (tick, ticks) = (self.tick, self.step_ticks(id));
+        let (stype, fighter) =
+            self.entities.settler(id).map_or((0, false), |s| (s.stype, matches!(s.activity, Activity::Military)));
+        let (tick, ticks) = (self.tick, self.numbers().step_ticks(stype, fighter));
         let e = self.entities.get_mut(id).unwrap();
         e.pos = c;
         if let Kind::Settler(s) = &mut e.kind {
@@ -440,6 +442,11 @@ impl Game {
     }
 
     pub fn update_settler(&mut self, id: Id) {
+        // (most updates of soldiers end here)
+        if self.stands_alone(id) {
+            self.sched.register(id, 1);
+            return;
+        }
         let Some(Entity {
             kind: Kind::Settler(s),
             pos,
@@ -482,8 +489,7 @@ impl Game {
                 }
                 let managed = self.specialists.units.contains_key(&id)
                     || self.dark.workers.contains_key(&id)
-                    || self.mil.units.contains_key(&id)
-                    || crate::military::warrior_type(s.stype) != 0;
+                    || self.mil.units.contains_key(&id);
                 if !managed && !s.wander && s.walker.state == crate::walk::State::Idle && s.visible {
                     if s.strike {
                         self.strike_pose(id);
