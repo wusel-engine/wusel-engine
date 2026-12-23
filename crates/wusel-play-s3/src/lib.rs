@@ -141,3 +141,5 @@ pub use seat::Seat;
 pub use shared::{Mode, Who};
 pub use sounds::Listening;
 pub use table::{Files, Table};
+/// A tribe of Settlers IV whose pictures a player can have ([`Who::guise`]).
+pub use wusel_looks::equals::Tribe as Guise;
