@@ -9,6 +9,7 @@ mod act;
 pub mod bench;
 mod choosing;
 pub mod controls;
+pub mod folders;
 mod gather;
 mod generator;
 mod ground;
@@ -68,6 +69,8 @@ pub enum Act {
     Platform(crate::menu::MenuAction),
     Fullscreen,
     Screenshot,
+    /// Show the system's window for folders, for this game (empty: any).
+    ChooseFolder(String),
     /// Put the system's pointer there.
     Pointer(f32, f32),
     Quit,
@@ -166,6 +169,10 @@ pub struct Home {
     shown: Option<(Setup, usize)>,
     /// In a room of somebody else whose set-up has not come yet.
     arriving: bool,
+    /// The system's window for folders is open.
+    asked: Option<folders::Asked>,
+    /// The window is there, with sound and devices.
+    awake: bool,
 }
 
 /// The texts of the pages come from this client's catalogues, which have those
@@ -218,8 +225,10 @@ impl Look {
     }
 }
 
+/// As the player likes it on all pages.
 fn screen((w, h): (u32, u32)) -> Screen {
-    Screen { touch: cfg!(target_os = "android"), ..Screen::new(w as f32, h as f32) }
+    let s = Screen::new(w as f32, h as f32);
+    if folders::phone() { s.touched(folders::density()) } else { s }
 }
 
 /// The match somebody has arranged, kept for the next time while the program
@@ -239,6 +248,8 @@ impl Home {
             language,
             can: gather::can(),
             games: gather::games(),
+            first: !settings::first_launch_done(),
+            no_access: folders::no_access(),
             campaigns: gather::campaigns(language),
             progress: progress(),
             campaign_preset: settings::get().campaign_preset.min(2) as usize,
@@ -277,7 +288,7 @@ impl Home {
             menu: Menu::new(world, say()),
             ui,
             look,
-            input: Input::new(Devices::simulated(), bindings, cfg!(target_os = "android")),
+            input: Input::new(Devices::simulated(), bindings, folders::phone()),
             paint: Renderer::new(&gpu.device, format),
             pictures: Default::default(),
             fresh: Default::default(),
@@ -315,12 +326,23 @@ impl Home {
             signing: None,
             shown: None,
             arriving: false,
+            asked: folders::left_open(),
+            awake: false,
         };
         for (pic, i) in home.menu.take_pictures() {
             home.ui.picture(pic, i.w as f32, i.h as f32);
             home.paint.set(&gpu.device, &gpu.queue, pic, i.w, i.h, &i.rgba);
         }
-        home.menu.open(&mut home.ui, if settings::first_launch_done() { "start" } else { "welcome" });
+        let w = &home.menu.world;
+        let first = match () {
+            // nothing else makes sense without them, and whoever comes for the first
+            // time hears why one of them cannot be played
+            _ if w.have().is_empty() || w.first && w.games.iter().any(|g| g.problem.is_some()) => "files",
+            _ if w.first => "welcome",
+            _ => "start",
+        };
+        home.menu.open(&mut home.ui, first);
+        home.fit();
         if window {
             home.wake();
         }
@@ -329,6 +351,7 @@ impl Home {
 
     /// The window is to be seen: with sound and controllers from now on.
     pub fn wake(&mut self) {
+        self.awake = true;
         self.input.devices.set_pads(settings::get().controller);
         if self.audio.is_none()
             && let Some(folder) = wusel_match::files::folder(GameId::S4)
@@ -425,12 +448,11 @@ impl Home {
     /// about both.
     pub fn frame(&mut self, dt: f32, size: (u32, u32)) -> Vec<Act> {
         self.clock += f64::from(dt);
-        if size != self.size {
-            self.size = size;
-            self.ui.set_screen(screen(size));
-        }
-        if self.look.is_old(self.ui.screen().unit()) {
-            self.look = Look::new(self.ui.screen().unit());
+        self.size = size;
+        self.fit();
+        let unit = screen(size).unit();
+        if self.look.is_old(unit) {
+            self.look = Look::new(unit);
             self.ui.wear(self.look.skin.clone());
             if let Some(b) = &mut self.bench {
                 b.desk.wear(self.look.skin.clone());
@@ -467,6 +489,8 @@ impl Home {
             }
         }
         self.go_on();
+        // (another page may be open now)
+        self.fit();
         if self.shows_match() {
             self.shell.go_on(dt, &self.menu.world.maps, self.maps.done, self.size);
         }
@@ -489,6 +513,11 @@ impl Home {
             a.gui_click();
         }
         std::mem::take(&mut self.acts)
+    }
+
+    /// The page in the size it needs on this screen.
+    fn fit(&mut self) {
+        self.ui.set_screen(wusel_menu::first::screen(self.menu.page(), screen(self.size)));
     }
 
     /// The look leaves room for a match behind the pages, and the player wants
@@ -551,6 +580,7 @@ impl Home {
             self.arrived();
         }
         self.ask_again();
+        self.look_folder();
         self.look_account();
         self.look_editor();
         if let Some(b) = &mut self.browser {

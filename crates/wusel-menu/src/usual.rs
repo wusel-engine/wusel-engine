@@ -12,7 +12,7 @@ use crate::menu::behind;
 use std::{borrow::Cow, collections::HashSet, rc::Rc};
 use wusel_input::{action::Action, draw::Image};
 use wusel_ui::{
-    draw::{List, State},
+    draw::{List, Pic, State},
     geom::Rect,
     node::*,
     page::*,
@@ -38,7 +38,10 @@ impl Skin for Usual {
             }
             log::warn!("the skin forgets {} on the page {}", lost.join(", "), page.kind);
         }
-        Some(arrange(page, room, self.theme()))
+        Some(match &*page.kind {
+            "files" => crate::first::arrange(page, room, &*self.0),
+            _ => arrange(page, room, self.theme()),
+        })
     }
 
     fn backdrop(&self, page: &Page) -> Backdrop {
@@ -58,6 +61,10 @@ impl Skin for Usual {
 
     fn alive(&self, list: &mut List, now: f64, calm: bool) -> f64 {
         self.0.alive(list, now, calm)
+    }
+
+    fn emblem(&self, of: Id, there: bool) -> Option<Pic> {
+        self.0.emblem(of, there)
     }
 
     fn fonts(&self) -> Vec<(String, Cow<'static, [u8]>)> {
@@ -155,7 +162,7 @@ fn mark(i: &Item) -> Option<Sign> {
     if i.locked { Some(Sign::Lock) } else { i.sign }
 }
 
-fn held(i: &Item, mut n: Node) -> Node {
+pub(crate) fn held(i: &Item, mut n: Node) -> Node {
     (n.key, n.hold, n.first, n.off) = (i.key, i.hold, i.first, i.locked);
     n
 }
@@ -202,7 +209,7 @@ pub fn shelf(l: &Items, room: &Room) -> Node {
 }
 
 /// A button; `low`: without more height than it needs.
-fn button(i: &Item, low: bool) -> Node {
+pub(crate) fn button(i: &Item, low: bool) -> Node {
     let main = i.rank == Rank::Main && !low;
     let mut kids = Vec::new();
     if let Some(p) = i.pic {

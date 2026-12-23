@@ -119,10 +119,12 @@ macOS warn the first time you start them; the
 Wusel Engine contains no game data. You need at least one of The Settlers I
 to IV: the **History Edition** (Ubisoft), or the edition from GOG, see
 [the links above](#the-games). On Windows and Linux an installed copy is
-usually found by itself; otherwise, and on Android, macOS and handhelds,
-copy the game's folder to the place the wiki describes, or point the engine
-at it with the environment variables `WUSEL_DATA` (Settlers IV),
-`WUSEL_DATA_S1`, `WUSEL_DATA_S2` and `WUSEL_DATA_S3`.
+usually found by itself. If not, the first page of the menu lists the games and
+lets you choose their folders; it can also download **Widelands**, which is free.
+On Android, copy the game's folder from your computer to the device first, best
+into a folder named `WuselEngine`. On handhelds the wiki describes the place. The
+environment variables `WUSEL_DATA` (Settlers IV), `WUSEL_DATA_S1`,
+`WUSEL_DATA_S2` and `WUSEL_DATA_S3` name a folder, too.
 
 ## More
 

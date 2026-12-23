@@ -19,14 +19,8 @@ use wusel_menu::world::{Course, Line, Outcome, Score};
 
 /// These pages, not the menu of Settlers IV.
 pub fn wanted() -> bool {
-    if !platform::get().menu_for_all_games() {
-        return false;
-    }
-    if cfg!(target_os = "android") && files::installed().is_empty() {
-        // the app has to be allowed to see the files first
-        return false;
-    }
-    options::value("menu") != 0 || files::folder(GameId::S4).is_none()
+    let own = || files::folder(GameId::S4).is_some() && !super::folders::lacks_exe();
+    platform::get().menu_for_all_games() && (options::value("menu") != 0 || !own())
 }
 
 /// The folders of the games as the player has chosen them. Once, at start.
@@ -44,12 +38,21 @@ pub fn use_folders() {
 /// Show the pages, from the beginning.
 pub fn open(r: &mut Running) -> Result<()> {
     options::set_campaign(None);
+    measure(&r.window);
     let size = (r.config.width, r.config.height);
     // (the platform gets its state after the first window is there)
     let hidden = platform::get().hidden(r) || (r.ext.is_none() && platform::get().start_hidden());
     r.home = Some(Home::new(&r.gpu, r.format, size, !hidden)?);
     r.last_frame = std::time::Instant::now();
     Ok(())
+}
+
+/// How large things are on the screen of a phone.
+fn measure(window: &winit::window::Window) {
+    if cfg!(target_os = "android") {
+        // (Android counts in dots, 160 to the inch)
+        super::folders::set_density(window.scale_factor() as f32 * 160.0 / 25.4);
+    }
 }
 
 pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEvent) {
@@ -61,6 +64,9 @@ pub fn event(r: &mut Running, args: &Args, el: &ActiveEventLoop, event: WindowEv
             crate::request_exit(r, el);
         }
         WindowEvent::DroppedFile(path) => home.add_file(path),
+        // (a computer's window; a phone's is made anew, too, see `lib.rs`)
+        WindowEvent::Focused(true) => home.returned(),
+        WindowEvent::ScaleFactorChanged { .. } => measure(&r.window),
         WindowEvent::Resized(s) => {
             r.config.width = s.width.max(1);
             r.config.height = s.height.max(1);
@@ -119,6 +125,12 @@ pub(crate) fn act(r: &mut Running, args: &Args, el: &ActiveEventLoop, a: Act) {
         }
         Act::Fullscreen => {
             crate::toggle_fullscreen(r);
+            Ok(())
+        }
+        Act::ChooseFolder(tag) => {
+            if let Some(h) = r.home.as_mut() {
+                h.choose_folder(&r.window, tag);
+            }
             Ok(())
         }
         Act::Screenshot => {

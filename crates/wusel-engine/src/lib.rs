@@ -1061,7 +1061,15 @@ impl App {
             home::window::begin(r, self.args.zoom, begin)?;
         }
         if pages {
-            home::window::open(r)?;
+            match home::window::open(r) {
+                Ok(()) => {}
+                // (whoever has a game sees what went wrong, all others what to do)
+                Err(e) if data_ready() => return Err(e),
+                Err(e) => {
+                    log::error!("menu: {e:#}");
+                    r.notice = Some(notice::Notice::new(&r.gpu, r.format, no_data_text())?);
+                }
+            }
             if let (Some(h), Some(i)) = (r.home.as_mut(), &self.args.intent) {
                 h.launch(i);
             }
@@ -1439,6 +1447,8 @@ impl ApplicationHandler for App {
                         }
                         if let Some(h) = r.home.as_mut() {
                             h.mute(false);
+                            // the player may have copied a game, or allowed us to see it
+                            h.returned();
                         }
                         if let Some(t) = r.table.as_mut() {
                             t.mute(false);
@@ -3405,7 +3415,7 @@ fn notice_event(r: &mut Running, el: &ActiveEventLoop, event: WindowEvent) {
                 // the data may sit in shared storage: let the player allow it
                 #[cfg(target_os = "android")]
                 if android::needs_all_files_access() {
-                    android::open_all_files_settings();
+                    android::ask_files_access();
                 }
             }
         }

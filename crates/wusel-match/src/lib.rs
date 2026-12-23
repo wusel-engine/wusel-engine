@@ -13,6 +13,7 @@
 pub mod ai;
 pub mod chronicle;
 pub mod files;
+pub mod folders;
 pub mod guise;
 pub mod mixed;
 pub mod options;
