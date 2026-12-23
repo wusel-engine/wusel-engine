@@ -375,12 +375,12 @@ impl Play {
         let desk = self.desk();
         let ground = self.texture_set;
         let path = savegame::path_of("autosave", &m);
-        std::thread::spawn(move || match savegame::save_with(&path, &m, &crew, ground, &desk) {
-            Ok(()) => {
-                log::info!("autosaved {}", path.display());
+        std::thread::spawn(move || {
+            let done = savegame::save_with(&path, &m, &crew, ground, &desk);
+            savegame::autosaved(&path, &done);
+            if done.is_ok() {
                 crate::platform::get().saved(&path);
             }
-            Err(e) => log::warn!("autosave failed: {e:#}"),
         });
     }
 

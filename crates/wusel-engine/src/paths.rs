@@ -2,7 +2,7 @@
 //! `WUSEL_HOME` overrides it); savegames, progress and options are the
 //! player's (`Platform::save_dir`: the platform may keep one per account).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub fn user_dir() -> PathBuf {
     if let Some(h) = std::env::var_os("WUSEL_HOME").filter(|v| !v.is_empty()) {
@@ -19,6 +19,18 @@ pub fn user_dir() -> PathBuf {
     std::env::var_os("HOME")
         .map(|h| PathBuf::from(h).join(".local/share/wusel-engine"))
         .unwrap_or_else(|| PathBuf::from("wusel-engine-data"))
+}
+
+/// What a settings file says; nothing if there is none. One wrong byte does not cost the rest.
+pub fn text_of(path: &Path) -> String {
+    std::fs::read(path).map_or(String::new(), |b| String::from_utf8_lossy(&b).into_owned())
+}
+
+/// Writes a small file so that a crash or a full disk in the middle leaves the old one.
+pub fn replace(path: &Path, text: &str) -> std::io::Result<()> {
+    let new = path.with_extension("new");
+    std::fs::write(&new, text)?;
+    std::fs::rename(&new, path)
 }
 
 /// A new file for a picture of the screen.

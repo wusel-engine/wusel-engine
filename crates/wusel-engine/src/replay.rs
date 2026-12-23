@@ -531,6 +531,10 @@ impl FileReader {
                 continue;
             }
             let t = u64::from_le_bytes(p[..8].try_into()?);
+            if kind > CHECKSUM || t > u64::from(u32::MAX) {
+                // damaged from here on
+                break;
+            }
             r.end = r.end.max(t);
             match kind {
                 KEYFRAME => {
@@ -552,7 +556,7 @@ impl FileReader {
 
     fn state(&self, tick: u64) -> Result<Vec<u8>> {
         let c = self.keyframes.get(&tick).context("no keyframe")?;
-        miniz_oxide::inflate::decompress_to_vec(c).map_err(|e| anyhow::anyhow!("replay keyframe: {e:?}"))
+        wusel_net::msg::decompress(c).context("the replay is damaged")
     }
 }
 
@@ -1082,6 +1086,36 @@ mod tests {
         assert_eq!(clock(3725), "1:02:05");
         assert_eq!(clock(65), "1:05");
         assert_eq!(date_in(1763550000, jiff::tz::TimeZone::UTC), "2025-11-19 11:00");
+    }
+
+    /// A damaged recording plays up to the damage; one that says it lasts for years does not.
+    #[test]
+    fn damaged_records() {
+        let header = Header { version: "1".into(), started: 1, multiplayer: false, texture_set: 0, map: "m".into(), seats: vec![], parent: None };
+        let head = serde_json::to_vec(&header).unwrap();
+        let mut file = MAGIC.to_vec();
+        file.extend((head.len() as u32).to_le_bytes());
+        file.extend(&head);
+        let mut record = |kind: u8, tick: u64, rest: &[u8]| {
+            file.push(kind);
+            file.extend((rest.len() as u32 + 8).to_le_bytes());
+            file.extend(tick.to_le_bytes());
+            file.extend(rest);
+        };
+        record(KEYFRAME, 5, &[1, 2, 3]);
+        record(CHECKSUM, 14, &[0; 8]);
+        record(CHECKSUM, u64::MAX - 3, &[0; 8]);
+        record(COMMANDS, 20, &[0; 8]);
+        let path = std::env::temp_dir().join(format!("wusel-{}-damaged.replay", std::process::id()));
+        std::fs::write(&path, &file).unwrap();
+        let r = FileReader::open(&path).unwrap();
+        assert_eq!((r.start, r.end), (5, 14));
+        assert!(r.state(5).is_err());
+        for n in 0..file.len() {
+            std::fs::write(&path, &file[..n]).unwrap();
+            let _ = FileReader::open(&path);
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 
     /// Record a game with commands, play it back: the same state, tick for tick.

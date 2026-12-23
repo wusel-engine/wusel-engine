@@ -446,8 +446,8 @@ pub fn get() -> Settings {
     let mut cur = CURRENT.lock().unwrap();
     cur.get_or_insert_with(|| {
         let mut s = Settings::default();
-        s.read(&std::fs::read_to_string(path()).unwrap_or_default(), |k| !is_account_key(k));
-        s.read(&std::fs::read_to_string(account_path()).unwrap_or_default(), is_account_key);
+        s.read(&crate::paths::text_of(&path()), |k| !is_account_key(k));
+        s.read(&crate::paths::text_of(&account_path()), is_account_key);
         s
     })
     .clone()
@@ -460,7 +460,7 @@ pub fn reload() {
         // keep this run's machine settings (they are on disk anyway)
         let mut s = Settings::default();
         s.read(&m.text("", |k| !is_account_key(k)), |_| true);
-        s.read(&std::fs::read_to_string(account_path()).unwrap_or_default(), is_account_key);
+        s.read(&crate::paths::text_of(&account_path()), is_account_key);
         *CURRENT.lock().unwrap() = Some(s);
     }
 }
@@ -487,7 +487,7 @@ pub fn update(f: impl FnOnce(&mut Settings)) {
         if let Some(d) = p.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        if let Err(e) = std::fs::write(&p, new) {
+        if let Err(e) = crate::paths::replace(&p, &new) {
             log::warn!("writing {}: {e}", p.display());
         }
     }

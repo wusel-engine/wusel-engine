@@ -3148,14 +3148,12 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
         let (game, crew, ts) = (sc.session.running().clone(), sc.session.crew_memory(), sc.texture_set);
         let local = sc.session.roster().is_none();
         let desk = split::desk(sc, &r.views, r.beside.as_mut());
-        std::thread::spawn(move || match savegame::save_with(&path, &game, &crew, ts, &desk) {
-            Ok(()) => {
-                log::info!("autosaved {}", path.display());
-                if local {
-                    platform::get().saved(&path);
-                }
+        std::thread::spawn(move || {
+            let done = savegame::save_with(&path, &game, &crew, ts, &desk);
+            savegame::autosaved(&path, &done);
+            if done.is_ok() && local {
+                platform::get().saved(&path);
             }
-            Err(e) => log::warn!("autosave failed: {e:#}"),
         });
     }
     if let Some(e) = &sc.flow.ended {
