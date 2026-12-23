@@ -228,14 +228,14 @@ def hurling(n=25):
     return shot(n, ((0, aim), (.14, back), (.22, back), (.34, out), (.46, low), (.62, reach), (.72, reach), (.84, draw), (1, aim)), lambda t: dict(load="hurl", t=t, armed=t < .31 or t > .68))
 
 
-STANDARD = one_hand((5.2, -3.4, -4.2), (.02, 0, 1), elbowR=(-.5, -1, -.4))
+STANDARD = one_hand((7.6, -4.2, -4.0), (.24, -.10, 1), elbowR=(-.5, -1, -.4))
 
 
 def blessing(n=17):
     """Lifts the standard; what is hurt gets well."""
-    low = lambda b: stand(b, handR=(5.4, -2.4, -3.8), handL=(5.6, .6, -6.8), dir=(.04, 0, 1), elbowR=(-.5, -1, -.4))
-    high = lambda b: stand(b, lean=-3, nod=-14, handR=(5.2, -1.6, 4.4), handL=(5.4, .8, .6), dir=(.06, 0, 1), elbowR=(-.3, -1, -.3))
-    sway = lambda k: lambda b: {**high(b), "dir": (.06, .22 * k, 1), "twist": 7 * k}
+    low = lambda b: stand(b, handR=(7.6, -3.0, -3.8), handL=(6.6, .4, -6.8), dir=(.12, -.06, 1), elbowR=(-.5, -1, -.4))
+    high = lambda b: stand(b, lean=-3, nod=-14, handR=(7.8, -1.8, 4.2), handL=(7.4, .8, .4), dir=(.14, 0, 1), elbowR=(-.3, -1, -.3))
+    sway = lambda k: lambda b: {**high(b), "dir": (.14, .22 * k, 1), "twist": 7 * k}
     return round_(n, ((0, low), (.25, high), (.42, sway(1)), (.60, sway(-1)), (.76, high), (1, low)), lambda t: dict(load="bless", t=t, light=(t - .2) / .7))
 
 
