@@ -46,10 +46,10 @@ def egyptian():
 
 def roman():
     """Masonry with a red roof whose gable carries the hoist; a porch of planks over the way in."""
-    wall = material("wall", [(96, 86, 66), (164, 150, 120), (226, 212, 178)], (.6, .6, .6), detail=6, bump=.5)
+    wall = material("wall", [(104, 96, 78), (186, 174, 148), (246, 236, 208)], (.6, .6, .6), detail=6, bump=.5)
     clay = straw_colors("clay", [(74, 18, 0), (124, 32, 2), (178, 50, 6), (232, 80, 18)], (.5, .5, .5), .8, 3)
     ridge = material("ridge", [(84, 22, 0), (152, 42, 6), (212, 70, 18)], (.4, .4, .4), bump=.4)
-    W, D, H, R = 34, 36, 53, 17
+    W, D, H, R = 34, 44, 54, 17
     left, right, far, rear = shaft(0, 0, W, D, 0, H)
     for w in (left, right, far, rear):
         back(w)
@@ -78,7 +78,7 @@ def roman():
     a, b = Vector((W / 2, -f, top)), Vector((W / 2, D + f, top))
     for side in (-1, 1):
         v = Vector((side * W / 2 * (1 + k), 0, -R * (1 + k)))
-        tiled(a, b - a, v, 3 if side < 0 else 8, 7, 12, clay, 2.6, (300, 130), 1.9)
+        tiled(a, b - a, v, 3 if side < 0 else 8, 7, 14, clay, 2.6, (300, 130), 1.9)
         c, d = a + v + Vector((-side * 2, 2, -2)), b + v + Vector((-side * 2, -2, -2))
         beam(c, d, 2.2, M["beam"])
         beam(a + Vector((0, 1, -2.6)), c, 2.4, M["beam"])
@@ -88,7 +88,7 @@ def roman():
         stick(p + Vector((0, 0, .6)), q + Vector((0, 0, 1.1)), 2.0, ridge, 2.4, .1, 9)
     hoist((W / 2, 1, H + R - 5), (0, -21, 0), 13, M["plank"])
     # the way in
-    x, y0, y1, h = -20, 5, 30, 27
+    x, y0, y1, h = -18, 13, 35, 27
     for y in (y0, y1):
         beam((x, y, 0), (x, y, h), 4.4, M["beam"])
         beam((x - 14, y - 1, 0), (x, y - 1, 19), 4.2, M["plank"], 2.4)
@@ -96,10 +96,11 @@ def roman():
     boards(((0, y0, 0), (x, y0, 0), (x, y0, h), (0, y0, h + 9)), 5, M["brown"], 1.2)
     boards(((x, y1, 0), (0, y1, 0), (0, y1, h + 9), (x, y1, h)), 5, M["brown"], 1.2)
     mesh("inside", [(-2.4, y0 + 1, 0), (-2.4, y1 - 1, 0), (-2.4, y1 - 1, h), (-2.4, y0 + 1, h)], [(0, 1, 2, 3)], M["dark"])
-    boards(((x - 5, y1 + 4, h - 2), (x - 5, y0 - 4, h - 2), (1, y0 - 4, h + 11), (1, y1 + 4, h + 11)), 8, M["plank"], 1.6, gap=.06, ragged=.14)
+    tiled((1, y1 + 4, h + 13), (0, y0 - y1 - 8, 0), (x - 6, 0, -15), 5, 4, 8, clay, 2.6, (170, 90), 1.9)
+    beam((x - 4, y0 - 4, h + 1), (x - 4, y1 + 4, h + 1), 2.2, M["beam"])
     pile((15, -14, 0), wall, (12, 11, 8), ((0, 0, 0), (15.5, 1, 0), (2, 2, 1)), .02)
     beam((W, 2, 34), (W + 20, -2, 6), 4.6, M["plank"], 2.4)
-    boulder((-6, 45, 6), (11, 13, 13), seed=3)
+    boulder((-6, 54, 5), (10, 11, 11), seed=3)
     boulder((W + 11, 9, 4), (13, 14, 13), seed=6)
     boulder((W + 14, -12, 1), (10, 8, 8), seed=8)
     boulder((-9, -8, 2), (8, 7, 7), seed=13)
@@ -114,7 +115,7 @@ def asian():
     ashlar = [material(f"ashlar{i}", c, (.6, .6, .6), detail=6, bump=.6) for i, c in enumerate((
         [(72, 74, 64), (122, 126, 110), (176, 178, 158)], [(90, 94, 84), (156, 160, 142), (218, 218, 200)], [(60, 72, 58), (104, 120, 98), (150, 160, 134)]))]
     white = material("white", [(176, 162, 136), (226, 216, 194), (248, 244, 230)], (.6, .6, .6), detail=5, bump=.3)
-    W, D, F, H = 40, 40, 31, 55
+    W, D, F, H = 40, 40, 31, 57
     low, high = shaft(0, 0, W, D, 0, F), shaft(0, 0, W, D, F, H)
     hole = (13, 32, 27)
     for n, w in enumerate(low):
@@ -150,7 +151,7 @@ def asian():
     for t in (.25, .7):
         beam((x0 - 5, (y - 7) * (1 - t), 18 + 13 * t + 1.6), (x1 + 5, (y - 7) * (1 - t), 18 + 13 * t + 1.6), 2, lattice)
     pile((20, -13, 0), ashlar[1], (12, 11, 8), ((0, 0, 0), (13, 1, 0)), .02)
-    pile((-14, D + 4, 0), ashlar[1], (11, 11, 8), ((0, 0, 0), (-2, -13, 0)), .1)
+    pile((-9, D + 7, 0), ashlar[1], (11, 11, 8), ((0, 0, 0), (1, 1, 1)), .1)
 
 
 def amazon():
@@ -160,9 +161,9 @@ def amazon():
     rubble = [material(f"rubble{i}", c, (4, 4, 4), detail=5, bump=.1) for i, c in enumerate((
         [(96, 92, 84), (160, 156, 144), (220, 216, 200)], [(86, 76, 62), (140, 126, 106), (200, 186, 162)]))]
     chalk = material("chalk", [(120, 120, 124), (194, 196, 200), (250, 250, 250)], (.5, .5, .5), detail=5, bump=.4)
-    slate = straw_colors("slate", [(8, 36, 24), (26, 84, 56), (60, 130, 88), (140, 196, 144)], (.5, .5, .5), .8, 3)
+    slate = straw_colors("slate", [(6, 30, 24), (20, 74, 54), (48, 116, 84), (120, 178, 134)], (.5, .5, .5), .8, 3)
     flat = [material(f"flat{i}", c, (3, 3, 3), detail=5, bump=.1) for i, c in enumerate((
-        [(150, 118, 90), (214, 182, 148), (250, 228, 198)], [(110, 78, 58), (170, 130, 100), (220, 182, 148)]))]
+        [(176, 142, 110), (222, 190, 156), (252, 230, 200)], [(140, 104, 78), (188, 148, 116), (226, 190, 156)]))]
     leaf = material("leaf", [(10, 60, 10), (30, 130, 24), (80, 190, 50)], (.6, .6, .6))
     c, r, H = (27, 27), 21, 50
     for z in range(0, 40, 8):
