@@ -183,13 +183,15 @@ FEET = dict(footL=(4.4, 3.4, 0, 0, 10), footR=(-4.0, -3.2, 0, 0, -34))
 
 
 def striking(n=13):
-    """With a sword behind a shield."""
-    s = dict(handL=(5.8, 4.6, -1.6), elbowL=(-.5, 1, -.3), **FEET)
-    guard = lambda b: stand(b, lean=4, twist=-16, handR=(1.4, -6.0, -2.0), dir=(.6, 0, .8), **s)
-    up = lambda b: stand(b, lean=-2, twist=-34, handR=(-1.8, -5.2, 6.6), dir=(-.5, 0, 1), elbowR=(0, -1, .1), **s)
-    cut = lambda b: stand(b, lean=16, bend=8, twist=26, root=(1.6, 0, -.6), handR=(9.2, -1.0, -.6), dir=(.96, .3, -.18), elbowR=(-.4, -1, .1), **s)
-    low = lambda b: stand(b, lean=18, bend=10, twist=36, root=(1.6, 0, -.8), handR=(7.2, 2.0, -5.0), dir=(.6, .7, -.5), elbowR=(-.4, -1, .1), **{**s, "handL": (3.6, 6.4, -2.4)})
-    return shot(n, ((0, guard), (.28, up), (.40, up), (.56, cut), (.68, low), (1, guard)), lambda t: dict(load="fight", t=t))
+    """With a sword behind a shield: over the head and down before him, on the right of the shield; the shield swings out of
+    the way. (The blade goes on pointing where he looks: `check.py` watches that.)"""
+    s = dict(elbowL=(-.5, 1, -.3), **FEET)
+    guard = lambda b: stand(b, lean=4, twist=-8, handL=(4.6, 5.8, -2.6), handR=(4.4, -6.4, -2.2), dir=(.92, .06, .52), elbowR=(-.6, -1, -.2), **s)
+    up = lambda b: stand(b, lean=-3, twist=-30, handL=(5.6, 5.0, -1.4), handR=(-1.2, -5.4, 6.8), dir=(-.72, .1, .72), elbowR=(0, -1, .2), **s)
+    over = lambda b: stand(b, lean=5, bend=2, twist=-6, root=(.8, 0, -.2), handL=(3.2, 7.0, -2.6), handR=(4.6, -5.0, 5.8), dir=(.62, -.02, .80), elbowR=(-.1, -1, .2), **s)
+    cut = lambda b: stand(b, lean=15, bend=8, twist=20, root=(1.6, 0, -.6), handL=(1.0, 7.4, -3.6), handR=(9.0, -4.4, -.4), dir=(.96, -.26, .02), elbowR=(-.4, -1, .1), **s)
+    low = lambda b: stand(b, lean=16, bend=9, twist=22, root=(1.6, 0, -.8), handL=(1.0, 7.4, -3.8), handR=(7.4, -4.6, -4.4), dir=(.90, -.28, -.26), elbowR=(-.4, -1, .1), **s)
+    return shot(n, ((0, guard), (.24, up), (.38, up), (.47, over), (.56, cut), (.68, low), (.76, low), (1, guard)), lambda t: dict(load="fight", t=t))
 
 
 PIKE = one_hand((1.8, -5.4, -6.4), (1, -.02, -.02))

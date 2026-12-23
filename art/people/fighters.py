@@ -30,9 +30,14 @@ def sword(s, hand, d, length=11.0, blade="blade", hilt="gold", bent=0.0, wide=1.
     s.tube(pts, [(.95 * wide, .4), (1.05 * wide, .42), (1.0 * wide, .4), (.6 * wide, .3), (.1, .1)], blade, 8, 3, side=R[:, 2])
 
 
+def outward(b):
+    """Where the shield on the left arm faces."""
+    return unit(b.C @ V(.70, .70, .12)) if b.pose.get("handL", (0,))[0] != "world" else V(.7, .7, 0)
+
+
 def shield(s, b, kind="round", size=1.0, face_="team", rim="iron", boss="iron", mark=None, hand="L"):
     h = b.arms[hand][2]
-    n = unit(b.C @ V(.70, .70, .12)) if b.pose.get("handL", (0,))[0] != "world" else V(.7, .7, 0)
+    n = outward(b)
     R = axes(n) @ turn(0, 90)  # z = outward
     at = h + n * 1.3
     if kind == "round":
