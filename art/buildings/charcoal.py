@@ -504,6 +504,7 @@ def egypt3(frame):
     material("wood", [(66, 22, 4), (146, 60, 14), (214, 112, 34)], (.7, .7, .07), 5, (.3, .7), .7)
     material("orange", [(170, 86, 4), (244, 150, 16), (255, 206, 72)], (.6, .6, .07), 5, (.3, .7), .4)
     material("clay", [(128, 62, 4), (208, 122, 20), (250, 184, 74)], (.35, .35, .35), 8, (.3, .72), .9)
+    material("bark", [(48, 24, 8), (116, 64, 28), (186, 122, 66)], (.7, .7, .08), 7, (.3, .7), 1.1)
     material("red", [(180, 14, 2), (236, 40, 10)], (.4, .4, .4), 3)
     material("teal", [(0, 84, 110), (20, 150, 170)], (.4, .4, .4), 3)
     material("yellow", [(230, 160, 0), (255, 226, 40)], (.4, .4, .4), 3)
@@ -512,7 +513,7 @@ def egypt3(frame):
     lean = 8
 
     def wall(corners, z0, z1, back, skip=None, long=12):
-        rows = round((z1 - z0) / 5.6)
+        rows = round((z1 - z0) / 6.6)
         h = (z1 - z0) / rows
         for n, (a, b) in enumerate(corners):
             u, v = V((*a, 0)), V((*b, 0))
@@ -521,7 +522,7 @@ def egypt3(frame):
             for i in range(rows):
                 q = back * i / rows
                 z = z0 + i * h
-                ashlar("sand", (u + d * q - o * q).xy, (v - d * q - o * q).xy, z, z + h, h, long, 4, (lambda m, _, q=q, z=z: skip(m + q, z + h / 2)) if skip and n == 0 else None, st, gap=.35, bevel=.8, out=1.0, vary=.24)
+                ashlar("sand", (u + d * q - o * q).xy, (v - d * q - o * q).xy, z, z + h, h, long, 4, (lambda m, _, q=q, z=z: skip(m + q, z + h / 2)) if skip and n == 0 else None, st, gap=.45, bevel=.9, out=1.4, vary=.34)
     def crown(x0, y0, x1, y1, z, colors, stones, merlons, beams):
         """What ends a wall: beam heads, a pale edge, inlays in two colours between golden beams, merlons."""
         for a, b in around(x0, y0, x1, y1):
@@ -604,18 +605,16 @@ def egypt3(frame):
             box("orange", (-11, y, 2), (3.6, 0, 0), (0, 3.6, 0), (14, 0, 28), .8, .3)
         box("orange", (.5, 9, 28.5), (4.5, 0, 0), (0, 0, 4), (0, 30, 0), .8, .3)
     # the kiln
-    with at(W + 24, 1):
+    with at(W + 20, 2):
         KH = 48
         hole = lambda w, z: z < 18 and 214 < w < 236
         if not frame:
-            for i, (p, o, d) in enumerate(ring(24, 24.4, 25)):
-                box("teal" if i % 2 else "yellow", p - d * 2.9 - o * 1.4, o * 2.4, UP * 3.4, d * 5.8, .4, .1, vary=.15)
-            for z in (24.4, 29.4):
-                tube("orange", [polar(w * 9, 24.9 - (z - 24) * .14, z) for w in range(41)], 1.2, 7, wobble=.02)
+            for p, o, d in ring(11, 24, 27, 10, 370):  # beam ends half way up
+                tube("wood", (p - o * 3, p + o * r(2.5, 5)), 1.4, 7, "orange", .15)
         for p, o, d in ring(14, 29):
             box("mud", p - d * 6.4 - o * 5, o * 7, UP * 3, d * 12.8, 1, .4, vary=.2)
         r0, r1 = 26, 19
-        drum("sand", r0, r0 + (r1 - r0) * .3 if frame else r1, 2.6, 16 if frame else KH, 5.8, 12, 4, hole, st, gap=.35, bevel=.8, vary=.24, swell=lambda t: 1.4 * math.sin(math.pi * t))
+        drum("sand", r0, r0 + (r1 - r0) * .3 if frame else r1, 2.6, 16 if frame else KH, 6.9, 13, 4, hole, st, gap=.45, bevel=.9, vary=.34, swell=lambda t: 1.4 * math.sin(math.pi * t))
         if not frame:                         # painted ring at the foot, as on the roofs
             for i, (p, o, d) in enumerate(ring(34, 27.6, 3)):
                 if not 208 < math.degrees(math.atan2(o.y, o.x)) % 360 < 242:
@@ -650,10 +649,14 @@ def egypt3(frame):
                 d = V((-o.y, o.x, 0))
                 box("dark", p - d * 1.8 + o * .4, o * 1.6, UP * 4.6, d * 3.6, .2, .1, vary=0)
     if not frame:
-        heap("coal", 28, -23, 13, 9, 2.5, 120)
-        basket("orange", "wood", 14, -16, 5, 7)
-        heap("coal", 14, -16, 3.4, 2, 1.8, 14, 6.5)
-        logs("wood", "orange", (-31, 41, 0), (21, 0, 0), (0, 1, 0), UP, 3, 2, 3.1, [(1, 1, 1), (1.3, 1.1, 1), (.7, .6, .6)])
+        warm = [(1.2, 1.02, .82), (.95, .82, .7), (1.7, 1.35, .95), (1, .95, .95)]
+        heap("coal", 25, -19, 13, 9.5, 2.7, 115, 0, warm)
+        for _ in range(12):                   # lumps that rolled away, some on the edge of the pavement
+            w, q = r(170, 350), r(13, 19)
+            rock("coal", polar(w, q) + V((25, -19, .8)), (r(1, 1.9), r(1, 1.7), r(.8, 1.4)), .6, .5, tint=rnd.choice(warm))
+        basket("orange", "wood", 9, -13, 5, 7)
+        heap("coal", 9, -13, 3.4, 2, 1.8, 14, 6.5, warm)
+        logs("bark", "orange", (-17, 39, 0), (15, 0, 0), (0, 1, 0), UP, 4, 3, 2.7, [(1, 1, 1), (1.25, 1.1, 1), (.7, .64, .6)])
 
 
 # ---- III, Asians -----------------------------------------------------------------------------------------------------
@@ -683,7 +686,7 @@ def round_tiles(mat, under, place, tints, columns, rows):
                 d = place(s, q, (row + 1) / rows) - place(s, q, row / rows)
                 n = e.cross(d).normalized()
                 n = n if n.z > 0 else -n
-                rock(mat, a + n * r(.2, .7), (e.length * .5, 2.0, d.length * .62), .78, .18, (e, n, d + n * 1.2), tint=rnd.choice(tints), vary=.22)
+                rock(mat, a + n * r(.2, .7), (e.length * .5, 2.0, d.length * r(.56, .74)), .78, .26, (e, n, d + n * 1.2), tint=rnd.choice(tints), vary=.3)
 
 
 def swung_roof(W, D, H, R, over, columns, rows, tints, sag=5, up=7, tile="tile"):
@@ -694,28 +697,30 @@ def swung_roof(W, D, H, R, over, columns, rows, tints, sag=5, up=7, tile="tile")
             pts = [place(s, q, t / 8, .8) for t in range(9)]
             pts.append(pts[-1] + V((s * 4, 0, 1.6)))
             pts.append(pts[-1] + V((s * 2.4, 0, 3)))
-            tube("gilt", pts, [2.3] * 9 + [2.2, 1.7], 8, wobble=.05)
+            tube("gilt", pts, [1.9] * 9 + [2, 1.6], 8, wobble=.05)
         tube("timber", [place(s, q / 10, 1.0, -1.4) for q in range(11)], 1.2, 7, wobble=.05)
     pts = [place(0, q / 12, 0, 1.6) for q in range(13)]
     pts = [pts[0] + V((0, -6, 7)), pts[0] + V((0, -3.4, 2.6))] + pts + [pts[-1] + V((0, 3.4, 2.6)), pts[-1] + V((0, 6, 7))]
-    tube("gilt", pts, [1.9, 2.4] + [2.8] * 13 + [2.4, 1.9], 9, wobble=.04)
+    tube("gilt", pts, [1.8, 2.2] + [2.3] * 13 + [2.2, 1.8], 9, wobble=.04)
+    for q in (0, 5, 11):                      # caps on the ridge
+        box("timber", pts[2 + q] - V((2.6, 1.6, 1.4)), (5.2, 0, 0), (0, 3.2, 0), (0, 0, 4.6), .7, .3)
     return peak
 
 
 def asian3(frame):
     """A timbered house with cream panels under a swung roof of mossy tiles, a lattice door to the left; before its gable a
     kiln of plaster on a stone foot, a red shed full of logs behind."""
-    material("timber", [(58, 18, 8), (128, 50, 24), (192, 98, 54)], (.7, .7, .07), 5, (.3, .7), .7)
-    material("gilt", [(106, 36, 4), (190, 88, 16), (250, 172, 56)], (.7, .7, .07), 4, (.3, .7), .5)
-    material("tile", [(30, 44, 28), (102, 126, 80), (208, 224, 166)], (.3, .3, .2), 4, (.25, .75), .5)
-    material("cream", [(158, 136, 100), (212, 192, 154), (240, 226, 194)], (.3, .3, .3), 6, (.25, .65), .3)
+    material("timber", [(50, 20, 8), (114, 54, 22), (182, 106, 54)], (.7, .7, .07), 5, (.3, .7), .7)
+    material("gilt", [(86, 34, 6), (164, 80, 20), (240, 162, 58)], (.7, .7, .07), 4, (.3, .7), .5)
+    material("tile", [(28, 38, 24), (100, 116, 76), (212, 220, 172)], (.3, .3, .2), 4, (.25, .75), .5)
+    material("cream", [(168, 146, 110), (224, 206, 170), (250, 238, 210)], (.3, .3, .3), 6, (.25, .65), .3)
     material("lattice", [(110, 74, 10), (170, 122, 28), (214, 168, 60)], (.6, .6, .1), 4, (.3, .7), .4)
     material("maroon", [(56, 10, 14), (126, 34, 36), (188, 74, 66)], (.7, .7, .07), 5, (.3, .7), .7)
     material("stone", [(44, 46, 38), (116, 118, 100), (200, 202, 180)], (.35, .35, .35), 7, (.3, .7), 1.0)
-    material("plaster", [(70, 50, 28), (158, 124, 80), (222, 194, 146)], (.22, .22, .22), 9, (.3, .7), 1.1)
+    material("plaster", [(56, 42, 28), (136, 110, 76), (214, 188, 142)], (.22, .22, .22), 9, (.3, .7), 1.1)
     material("straw", [(130, 96, 16), (222, 180, 62), (255, 232, 130)], (.6, .6, .07), 3, (.25, .7), .2)
     material("cut", [(150, 96, 48), (232, 184, 116)], (.6, .6, .6), 4, (.3, .7), .3)
-    moss = [(1, 1, 1), (1.2, 1.18, 1.14), (.7, .74, .72), (1.1, 1.1, .7), (.84, .95, .74), (.84, .95, 1.1), (.5, .56, .54), (1.3, 1.3, 1.1)]
+    moss = [(1, 1, 1), (1.2, 1.18, 1.14), (.7, .74, .72), (1.15, 1.08, .7), (.84, .95, .74), (.84, .92, 1.05), (.46, .5, .5), (1.45, 1.42, 1.25), (.6, .62, .5)]
     W, D, H, R = 42, 58, 42, 23
     P = lambda a, b, q=2.0, m="timber": beam(m, a, b, q)
 
@@ -740,7 +745,7 @@ def asian3(frame):
                 fieldstones("stone", a, b, 0, 10, 4, 2, tints=[(1.1, 1.1, 1.1), (.8, .8, .8), (1.4, 1.35, 1.3)])
             else:
                 planks(panel, (*a, 0), (0, 0, H), V((*b, 0)) - V((*a, 0)), max(4, round((V(b) - V(a)).length / 3.6)), 1, [(1, 1, 1), (.75, .7, .7), (1.2, 1.1, 1)], .8, .2)
-    timbered(W, D, H, (0, 14, 28, W), (12, 19, 37, 46), "cream", (10, 27, H) if not frame else (H,))
+    timbered(W, D, H, (0, 21, W), (18.5, 37.5), "cream", (10, 27, H) if not frame else (H,))
     if not frame:                             # lattice door to the left, lattice window in the gable
         box("lattice", (-2.4, 20, 1), (2, 0, 0), (0, 16, 0), (0, 0, 28), .4, .2, vary=0)
         for y in (20, 25.2, 30.4, 35.4):
@@ -807,7 +812,7 @@ def asian3(frame):
                     w = 360 * j / n
                     smoke.append(1 - .75 * max(0, 1 - abs(w - 227) / 26) * (1 if z > 15 else .8) - (.35 if z > 30 else 0))
             lathe("plaster", [(q - 1, z) for q, z in cap], n, lump, vary=0, shade=[.6 * q for q in smoke])
-            clods("plaster", cap, 6.4, 1.8, [(1, 1, 1), (.8, .76, .72), (1.15, 1.1, 1.02), (.9, .8, .66), (.62, .56, .52), (.95, 1, .84)], None, .16, .95, .3)
+            clods("plaster", cap, 4.9, 1.8, [(1, 1, 1), (.8, .76, .72), (1.15, 1.1, 1.02), (.9, .8, .66), (.62, .56, .52), (.95, 1, .84)], None, .3, .95, .4)
             for w in range(0, 360, 45):
                 if abs(w - 225) > 5:
                     tube("timber", [polar(w, q + .6, z) for q, z in cap[:5]], [1.9, 1.9, 1.8, 1.7, 1.5], 7, wobble=.05)
@@ -822,7 +827,10 @@ def asian3(frame):
             o = polar(227)
             mouth(o * 23.4, o.xy, 13, 18, "stone", "dark", "ember", 9, 4.4, 5, grey)
     if not frame:
-        heap("coal", -20, -20, 12, 9, 2.6, 105)
+        heap("coal", -19, -20, 12, 9.5, 2.9, 95)
+        for _ in range(9):                    # lumps that rolled away
+            w, q = r(150, 300), r(12, 17)
+            rock("coal", polar(w, q) + V((-19, -20, .8)), (r(1, 1.9), r(1, 1.7), r(.8, 1.4)), .6, .5)
 
         def bale(a, b, q):
             a, b = V(a), V(b)
