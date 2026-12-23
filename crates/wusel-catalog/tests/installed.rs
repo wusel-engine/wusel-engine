@@ -232,7 +232,8 @@ fn pictures(games: Vec<(GameId, PathBuf)>) {
         let format = format_of(path, &FORMATS).unwrap_or_else(|| panic!("{}", path.display()));
         let head = (format.head)(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
         let ground = (format.ground)(path, true).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-        let points = if format.source == "s2" { 2 } else { 1 };
+        // (two triangles for every node there)
+        let points = if matches!(format.game, GameId::S1 | GameId::S2) { 2 } else { 1 };
         assert_eq!((ground.width, ground.height()), (head.width as usize * points, head.height as usize), "{}", path.display());
         assert!(ground.starts.len() <= head.players as usize, "{}", path.display());
         let p = ground.picture(240, 150);

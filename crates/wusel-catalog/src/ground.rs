@@ -77,6 +77,16 @@ pub enum Grid {
     Square,
 }
 
+impl Grid {
+    pub(crate) fn row_height(self) -> f32 {
+        match self {
+            Grid::Skewed => 0.866,
+            Grid::Triangles => 1.732,
+            Grid::Square => 1.0,
+        }
+    }
+}
+
 /// Where a player starts, in cells.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Start {
@@ -110,11 +120,7 @@ impl Ground {
     /// Distance of two rows in cells. Seen straight from above, all six
     /// neighbours of a point are equally far away in these games.
     pub fn row_height(&self) -> f32 {
-        match self.grid {
-            Grid::Skewed => 0.866,
-            Grid::Triangles => 1.732,
-            Grid::Square => 1.0,
-        }
+        self.grid.row_height()
     }
 
     /// How far right cell 0 of row `y` begins; `y` may lie between two rows.
