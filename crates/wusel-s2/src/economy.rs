@@ -24,6 +24,11 @@ use crate::wares::{Next, WareState};
 const POINTS_PER_PERCENT: u32 = 30;
 const POINTS_FOR_TURN: u32 = 300;
 
+/// What a player needs to get boards.
+pub(crate) const MAKES_BOARDS: [BuildingType; 2] = [BuildingType::Woodcutter, BuildingType::Sawmill];
+/// What buildings are made of.
+const MATERIAL: [Good; 2] = [Good::Boards, Good::Stones];
+
 impl State {
     /// The nearest warehouse that meets a condition, with the length of the way.
     /// `to_warehouse` is the direction of travel; goods (`goods`) may use boats and avoid
@@ -319,8 +324,7 @@ impl State {
 
     /// In an emergency boards and stones only go where they help.
     fn allowed_in_emergency(&self, good: Good, goal: ObjId) -> bool {
-        !matches!(good, Good::Boards | Good::Stones)
-            || matches!(self.building_type(goal), BuildingType::Woodcutter | BuildingType::Sawmill)
+        !MATERIAL.contains(&good) || MAKES_BOARDS.contains(&self.building_type(goal))
     }
 
     /// Orders a good from the nearest warehouse, or redirects one that lies about without a
@@ -328,7 +332,7 @@ impl State {
     pub(crate) fn order_ware(&mut self, player: u8, good: Good, goal: ObjId) -> Option<ObjId> {
         let fits = |s: &Self, w: ObjId| s.warehouse(w).goods(good) >= 1;
         if let Some((warehouse, _)) = self.find_warehouse(player, goal, fits, false, true, None) {
-            if self.player(player).emergency && !self.allowed_in_emergency(good, goal) {
+            if self.saves_material(player) && !self.allowed_in_emergency(good, goal) {
                 return None;
             }
             return self.send_ware(warehouse, good, goal);
@@ -560,16 +564,55 @@ impl State {
 
     // Emergency
 
-    /// With few boards or stones and no way to make boards, both are kept for the buildings
-    /// that help.
+    /// Is there no woodcutter or no sawmill?
+    fn makes_no_boards(&self, player: u8) -> bool {
+        let own = &self.player(player).usual;
+        MAKES_BOARDS.iter().any(|&typ| own[typ].is_empty())
+    }
+
+    /// Are boards and stones kept for a woodcutter and a sawmill?
+    pub(crate) fn saves_material(&self, player: u8) -> bool {
+        self.player(player).emergency && self.makes_no_boards(player)
+    }
+
+    /// What the player still has to spend on a woodcutter and a sawmill: boards and stones for
+    /// those that are neither there nor under way.
+    fn reserve(&self, player: u8) -> [u32; 2] {
+        let own = self.player(player);
+        let mut sum = [0; 2];
+        for typ in MAKES_BOARDS {
+            if own.usual[typ].is_empty() && !own.sites.iter().any(|&site| self.site(site).typ == typ) {
+                let house = self.book(player).house(typ);
+                sum[0] += u32::from(house.boards);
+                sum[1] += u32::from(house.stones);
+            }
+        }
+        sum
+    }
+
+    /// Boards and stones in the warehouses that nobody has ordered.
+    fn free_material(&self, player: u8) -> [u32; 2] {
+        MATERIAL.map(|good| self.player(player).warehouses.iter().map(|&w| self.warehouse(w).goods(good)).sum())
+    }
+
+    /// Without a way to make boards, the last boards and stones are kept for the buildings that
+    /// help: as much as a woodcutter and a sawmill cost. Once both stand everybody gets material
+    /// again; the programme is over when there is plenty.
     pub(crate) fn test_emergency(&mut self, player: u8) {
+        const PLENTY: u32 = 10;
         let own = self.player(player);
         if own.defeated {
             return;
         }
-        let stock = |good| own.warehouses.iter().map(|&w| self.warehouse(w).visual.goods[good]).sum::<u32>();
-        let emergency = (stock(Good::Boards) <= 10 || stock(Good::Stones) <= 10)
-            && (own.usual[BuildingType::Woodcutter].is_empty() || own.usual[BuildingType::Sawmill].is_empty());
+        let emergency = if self.is_first(player) {
+            let stock = |good| own.warehouses.iter().map(|&w| self.warehouse(w).visual.goods[good]).sum::<u32>();
+            self.makes_no_boards(player) && MATERIAL.into_iter().any(|good| stock(good) <= PLENTY)
+        } else if own.emergency {
+            self.free_material(player).into_iter().any(|count| count <= PLENTY)
+        } else {
+            self.makes_no_boards(player)
+                && self.free_material(player).into_iter().zip(self.reserve(player)).any(|(free, need)| free < need)
+        };
         if emergency == own.emergency {
             return;
         }
@@ -583,19 +626,20 @@ impl State {
         }
     }
 
+    /// Takes orders back, the last ones first, until there is enough for the buildings that help.
     fn cancel_wares_in_emergency(&mut self, player: u8) {
-        let mut i = 0;
-        while let Some(&id) = self.player(player).wares.get(i) {
+        let first = self.is_first(player);
+        let reserve = self.reserve(player);
+        for id in self.player(player).wares.clone().into_iter().rev() {
             let ware = self.ware(id);
             if ware.state == WareState::InWarehouse
                 && let Some(goal) = ware.goal
+                && let Some(i) = MATERIAL.iter().position(|&good| good == ware.good)
                 && !self.allowed_in_emergency(ware.good, goal)
+                && (first || self.free_material(player)[i] < reserve[i])
             {
                 self.tell_goal_about_loss(id);
                 self.cancel_ware(id);
-            }
-            if self.player(player).wares.get(i) == Some(&id) {
-                i += 1;
             }
         }
     }

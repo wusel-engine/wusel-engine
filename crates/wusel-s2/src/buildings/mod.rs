@@ -228,6 +228,12 @@ impl State {
             self.find_goals_for_lost_wares(player);
         } else {
             self.leaves_site(builder, building);
+            if crate::economy::MAKES_BOARDS.contains(&typ)
+                && self.player(player).emergency
+                && !self.saves_material(player)
+            {
+                self.find_material_for_sites(player);
+            }
         }
     }
 
@@ -273,7 +279,7 @@ impl State {
         let options = &self.settings.options;
         let player = self.node(id).player;
         let quarters = match options.refund_quarters {
-            0 if options.refund_in_emergency && self.player(player).emergency => 2,
+            0 if options.refund_in_emergency && self.saves_material(player) => 2,
             quarters => u32::from(quarters),
         };
         let mut left = [
