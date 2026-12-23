@@ -136,7 +136,7 @@ def _(s, b, x):
 
 # --- hunters
 
-HUNT = dict(bow=C(196, 104, 34, shine=.2), string=C(226, 216, 190, vary=0), shaft=C(222, 176, 100), feather=dict(color="team", vary=0), quiver=C(178, 102, 44, vary=.15), meat=C(170, 44, 30, vary=.2, shine=.12), meatcut=C(226, 110, 96), bone=C(240, 232, 214),
+HUNT = dict(bow=C(150, 78, 26, shine=.1), string=C(96, 66, 40, vary=0), shaft=C(222, 176, 100), feather=dict(color="team", vary=0), quiver=C(178, 102, 44, vary=.15), meat=C(170, 44, 30, vary=.2, shine=.12), meatcut=C(226, 110, 96), bone=C(240, 232, 214),
             deer=C(168, 104, 52, vary=.12), antler=C(226, 206, 160), fur=C(196, 140, 72, vary=.2), spot=C(56, 32, 18))
 
 
@@ -176,23 +176,21 @@ def _(s, b, x):
     hunting(s, b, x)
 
 
-@figure("s3-egyptian-hunter", "s3", MAN, {**EGYPT, **HUNT, **dict(bow=C(200, 120, 44, shine=.15))}, acts.hunter(12))
+@figure("s3-egyptian-hunter", "s3", MAN, {**EGYPT, **HUNT, **dict(bow=C(168, 96, 32, shine=.1))}, acts.hunter(12))
 def _(s, b, x):
     """The white cloth of his people with a band of the player's, blue collar and cuffs."""
     egyptian(s, b)
     hunting(s, b, x)
 
 
-@figure("s3-asian-hunter", "s3", MAN, {**ASIA, **HUNT, **dict(bow=C(150, 40, 30, shine=.2))}, acts.hunter(12))
+@figure("s3-asian-hunter", "s3", MAN, {**ASIA, **HUNT, **dict(bow=C(96, 48, 24, shine=.1))}, acts.hunter(12))
 def _(s, b, x):
-    """A tall lacquered bow, the hair in a high knot with a cloth of the player's."""
-    asian(s, b, knot=False)
-    topknot(s, b, band="team")
-    belt(s, b, "leather", .14)
+    """A tall dark bow, the hair in a high knot."""
+    asian(s, b)
     hunting(s, b, x, 13.5)
 
 
-@figure("s3-amazon-hunter", "s3", WOMAN, {**AMAZON, **HUNT, **dict(hair=C(92, 44, 24), bow=C(120, 66, 34, shine=.15))}, acts.hunter(12))
+@figure("s3-amazon-hunter", "s3", WOMAN, {**AMAZON, **HUNT, **dict(hair=C(92, 44, 24), bow=C(110, 58, 28, shine=.1))}, acts.hunter(12))
 def _(s, b, x):
     """Brown hair in a leather band, short dress and belt."""
     amazon(s, b, hairs="cap", cuffs="leather")

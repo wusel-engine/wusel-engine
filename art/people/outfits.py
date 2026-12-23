@@ -146,7 +146,7 @@ def tunic(s, b, mat="team", low=-3.3, folds=(.05, 9), out=.3, top=1.02):
 
 # --- what the people of a tribe have in common
 
-EGYPT = dict(skin=C(250, 164, 68), cloth=C(236, 234, 230, vary=.04), cloth2=C(176, 172, 176), band=C(22, 20, 22, vary=0), blue=C(44, 44, 214), red=C(214, 30, 24), leather=C(112, 60, 26))
+EGYPT = dict(skin=C(250, 160, 54), cloth=C(236, 234, 230, vary=.04), cloth2=C(176, 172, 176), band=C(22, 20, 22, vary=0), blue=C(44, 44, 214), red=C(214, 30, 24), leather=C(112, 60, 26))
 
 
 def egyptian(s, b, cloth="cloth", stripe=None, band="band", head=True, collars="blue", belt=("blue", "band", "red"), shoes="bare", **more):
@@ -162,7 +162,7 @@ def egyptian(s, b, cloth="cloth", stripe=None, band="band", head=True, collars="
         beads(s, b, .33, 5.9, 6.3, belt)
 
 
-ASIA = dict(skin=C(248, 176, 92), hair=C(58, 38, 28), trousers=C(164, 164, 176), shoes=C(116, 70, 40), leather=C(96, 58, 34))
+ASIA = dict(skin=C(250, 160, 56), hair=C(58, 38, 28), trousers=C(164, 164, 176), shoes=C(116, 70, 40), leather=C(96, 58, 34))
 
 
 def asian(s, b, bare=True, bald=False, knot=True, **more):
@@ -174,12 +174,12 @@ def asian(s, b, bare=True, bald=False, knot=True, **more):
     limbs(s, b, shoes="shoes", leggings=("trousers", 1.6, .15), **more)
     if bare:
         trunk(s, b, CHEST, "skin")
-        kilt(s, b, top=.34)
+        kilt(s, b, "team", low=-4.2, top=.3)
     else:
         tunic(s, b)
 
 
-AMAZON = dict(skin=C(240, 166, 98), hair=C(16, 16, 38, shine=.06), leather=C(120, 70, 34), boots=C(112, 72, 44))
+AMAZON = dict(skin=C(246, 170, 92), hair=C(16, 16, 38, shine=.06), leather=C(120, 70, 34), boots=C(112, 72, 44))
 
 
 def amazon(s, b, low=-4.6, hairs="bob", shoes="sandals", mat="team", ponytail=True, sleeve=None, **more):
@@ -194,10 +194,10 @@ def amazon(s, b, low=-4.6, hairs="bob", shoes="sandals", mat="team", ponytail=Tr
     bosom(s, b, mat)
 
 
-ROME4 = dict(skin=C(228, 168, 106), hair=C(40, 36, 38, shine=.22, rough=.4), leather=C(190, 108, 42), vest=C(176, 94, 24), glove=C(138, 72, 20), hem=C(40, 26, 24), strap=C(120, 66, 28))
-MAYA = dict(skin=C(218, 150, 72), hair=C(24, 30, 26, shine=.2, rough=.4), gold=C(224, 168, 40, shine=.3, rough=.3), leather=C(120, 66, 34), white=C(232, 228, 220))
-TROY = dict(skin=C(244, 188, 124), hair=C(34, 40, 62, shine=.12), leather=C(158, 88, 38), trousers=C(150, 118, 80), boots=C(184, 96, 36), blue=C(60, 66, 100), glove=C(120, 70, 34))
-VIKING = dict(skin=C(248, 198, 144), hair=C(214, 92, 60), leather=C(140, 80, 34), trousers=C(174, 100, 42), boots=C(128, 74, 32), glove=C(118, 68, 30), white=C(226, 214, 196))
+ROME4 = dict(team=dict(color="team", vary=.05, bright=.82), skin=C(234, 162, 84), hair=C(40, 36, 38, shine=.22, rough=.4), leather=C(190, 108, 42), vest=C(176, 94, 24), glove=C(138, 72, 20), hem=C(40, 26, 24), strap=C(120, 66, 28))
+MAYA = dict(team=dict(color="team", vary=.05, bright=.8), skin=C(222, 142, 56), hair=C(24, 30, 26, shine=.2, rough=.4), gold=C(224, 168, 40, shine=.3, rough=.3), leather=C(120, 66, 34), white=C(232, 228, 220))
+TROY = dict(skin=C(244, 198, 122), hair=C(34, 40, 62, shine=.12), leather=C(158, 88, 38), trousers=C(150, 118, 80), boots=C(184, 96, 36), blue=C(60, 66, 100), glove=C(120, 70, 34))
+VIKING = dict(team=dict(color="team", vary=.05, bright=.9), skin=C(252, 204, 146), hair=C(214, 92, 60), leather=C(140, 80, 34), trousers=C(174, 100, 42), boots=C(128, 74, 32), glove=C(118, 68, 30), white=C(226, 214, 196))
 
 
 def roman4(s, b, hairs="cap", vests=None, **more):
@@ -314,7 +314,7 @@ def spots(s, b, mat, levels, seed=2, n=16, gap=None, out=.75):
         s.blob(q, (.75, .75, .25), mat, np.stack([X, np.cross(z, X), z], 1), (5, 7))
 
 
-ROME = dict(skin=C(240, 168, 96), hair=C(66, 24, 18), leather=C(150, 84, 34), strap=C(112, 60, 26), hem=C(48, 24, 20), white=C(240, 236, 230))
+ROME = dict(skin=C(242, 166, 80), hair=C(66, 24, 18), leather=C(150, 84, 34), strap=C(112, 60, 26), hem=C(48, 24, 20), white=C(240, 236, 230))
 
 
 def roman(s, b, hairs="cap", **more):
