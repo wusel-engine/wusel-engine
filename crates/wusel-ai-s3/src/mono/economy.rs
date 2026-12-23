@@ -81,6 +81,9 @@ const PLENTY: i64 = 8;
 /// Goods that make a store worth its price, and what one can hold.
 const WAITING_GOODS: u32 = 8;
 const ROOM_OF_STOCK: u32 = 48;
+/// Everybody has so many towers, and one more for so many buildings.
+const FIRST_TOWERS: u32 = 2;
+const BUILDINGS_PER_TOWER: u32 = 8;
 
 /// What it remembers about buildings.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -386,7 +389,7 @@ impl Mind {
             _ if kind == Tower => 0,
             _ if self.is_out_of_stones(s) => TOWERS_TO_STONES,
             0..FEW_STONES => 1,
-            _ if !BASIC.contains(&kind) && self.needs_ore(s) => 1,
+            _ if !BASIC.contains(&kind) && (self.needs_ore(s) || self.needs_land(s)) => 1,
             _ => 0,
         };
         let (cutter, tower) = (cost(s, Stonecutter), cost(s, Tower));
@@ -400,6 +403,15 @@ impl Mind {
         let is_coming = s.census.buildings.iter().any(|b| b.kind.is_military() && !b.is_finished());
         let can_go = !self.needs_soldiers && !is_coming && !self.books.no_place.contains_key(&Tower);
         can_go && !(has(Resource::Coal) && has(Resource::IronOre))
+    }
+
+    /// Others would take all the land, and with it the trees, stones and fish for later.
+    pub(super) fn needs_land(&self, s: &Scene) -> bool {
+        let c = s.census;
+        let towers = || c.buildings.iter().filter(|b| b.kind.is_military());
+        let is_coming = towers().any(|b| !b.is_finished());
+        let can_go = !self.needs_soldiers && !is_coming && !self.books.no_place.contains_key(&Tower);
+        can_go && super::tried(2048) && (towers().count() as u32) < FIRST_TOWERS + c.all.sum() / BUILDINGS_PER_TOWER
     }
 
     /// There is enough to begin with, and for what may be needed more.

@@ -30,6 +30,7 @@ pub(super) const FIRST_FARMS: u32 = 2;
 /// tiles with fish, but not more than the third number.
 const FISHERS: usize = 2;
 const FISH_EACH: usize = 80;
+const FISHERS_EARLY: u32 = 3;
 const MOST_FISHERS: usize = 8;
 /// Shares of a food: for those who like it best, and for others who have nothing better. What
 /// they get lasts them a short time only, so they need more of it.
@@ -86,8 +87,22 @@ impl Mind {
             return kinds;
         }
         let fishers = (s.home.fish.len() / FISH_EACH).clamp(FISHERS, MOST_FISHERS) as u32;
+        // Farms, mills and all the others give nothing for ten minutes and cost as much as the first
+        // smiths. Fishers do until there are some.
+        let is_early = super::tried(1024) && c.finished[Barrack] == 0 && s.home.fish.len() >= FISH_EACH;
+        let has_smiths = !super::tried(4096) || c.finished[Weaponsmith] > 1;
         for mine in [IronMine, CoalMine].into_iter().filter(|&mine| c.all[mine] > 0) {
-            let favourite = foods(s, mine).first().copied().filter(|_| has_favourites(s)).unwrap_or(Good::Bread);
+            let mut favourite = foods(s, mine).first().copied().filter(|_| has_favourites(s)).unwrap_or(Good::Bread);
+            // some eat only one thing in some matches
+            let has_choice = foods(s, mine).len() > 1;
+            if has_choice && is_early {
+                let is_needed = hungry(s, mine).next().is_some() && c.all[Fisher] < FISHERS_EARLY && coming(Fisher) == 0;
+                kinds.extend(is_needed.then_some(Fisher));
+                continue;
+            }
+            if has_choice && favourite == Good::Meat && !has_smiths {
+                favourite = Good::Bread;
+            }
             let chain = chain(favourite);
             kinds.extend(chain.iter().copied().filter(|&kind| c.all[kind] == 0));
             kinds.extend((c.all[Farm] < FIRST_FARMS && coming(Farm) < FARMS_AT_ONCE).then_some(Farm));

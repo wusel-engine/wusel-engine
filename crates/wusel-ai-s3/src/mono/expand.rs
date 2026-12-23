@@ -127,6 +127,7 @@ impl Mind {
         add(lacks_iron, Need::Thing(Thing::Iron));
         // where geologists may find some
         add(lacks_coal || lacks_iron, Need::Thing(Thing::Hope));
+        add(self.needs_land(s), Need::Grass);
         // nothing miners like is made without water
         let has_mine = c.all[CoalMine] + c.all[IronMine] > 0;
         let lacks_water = home.rivers.is_empty() || has_no_place(Waterworks);
