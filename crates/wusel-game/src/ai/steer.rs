@@ -314,7 +314,7 @@ impl EcoAi {
             if !found {
                 self.no_place.push((btype, g.tick));
                 // more land may have what this land has not
-                if !self.expansion_running() {
+                if !self.tower_underway() {
                     self.start_expansion(-5, 0);
                 }
             }
@@ -331,7 +331,7 @@ impl EcoAi {
         let Some(&(btype, _)) = next else { return };
         if btype == bt::SMALL_TOWER {
             // these are for the border: that is what expansion does
-            if !self.expansion_running() {
+            if !self.tower_underway() {
                 self.start_expansion(-5, 0);
             }
             return;
