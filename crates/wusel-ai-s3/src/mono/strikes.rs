@@ -17,7 +17,7 @@ use wusel_s3::arena::{BuildingId, MovableId};
 use wusel_s3::building::Building;
 use wusel_s3::command::Command;
 use wusel_s3::geo::{Dir, Pos};
-use wusel_s3::kinds::SoldierClass;
+use wusel_s3::kinds::{BuildingKind, SoldierClass};
 use wusel_s3::movable::Movable;
 use wusel_s3::movable::units::Mode;
 
@@ -274,7 +274,11 @@ impl Mind {
     pub(super) fn raid<'a>(&mut self, f: &Field<'a>, free: &mut Vec<&'a Movable>) {
         /// More are not looked at in one turn.
         const MOST: usize = 6;
-        let strikes = self.character.strikes;
+        let mut strikes = self.character.strikes;
+        // while nobody comes for those who die they stay closer to home
+        if f.s.census.finished[BuildingKind::Barrack] == 0 {
+            strikes.range /= 2;
+        }
         let is_target = |g: &&Group| {
             !g.invades
                 && f.to_tower(g.center) <= strikes.range

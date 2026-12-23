@@ -228,7 +228,10 @@ impl Mind {
     }
 
     pub(super) fn begin_campaign<'a>(&mut self, f: &Field<'a>, free: &mut Vec<&'a Movable>) {
-        let is_time = self.is_in_the_mood(f.s.v.now());
+        // Who does not see everything takes everybody to be weak in the beginning, and nobody comes
+        // for the soldiers who die before there is a barrack.
+        let has_new = f.s.v.sees_all() || f.s.census.finished[BuildingKind::Barrack] > 0;
+        let is_time = self.is_in_the_mood(f.s.v.now()) && has_new;
         if self.war.campaign.is_some() || f.groups.iter().any(|g| g.invades && g.is_armed()) {
             return;
         }

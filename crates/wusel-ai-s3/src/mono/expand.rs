@@ -80,7 +80,7 @@ impl Mind {
         // first those who make the material
         let is_basic_missing = BASIC[..3].iter().any(|k| c.all[*k] == 0 && !self.books.no_place.contains_key(k));
         let mut spare = budget(s);
-        if let Some(house) = self.books.wants_house {
+        if let Some(house) = self.books.wants_house.filter(|_| !self.needs_ore(s)) {
             let cost = cost(s, house);
             spare = [spare[0] - cost[0], spare[1] - cost[1]];
         }

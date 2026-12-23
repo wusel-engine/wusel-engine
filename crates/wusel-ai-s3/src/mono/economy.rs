@@ -39,8 +39,10 @@ const FREE_BEARERS: u32 = 6;
 const BEARERS_PER_BUILDING: u32 = 4;
 /// So many carriers without work are always enough.
 const MANY_BEARERS: u32 = 25;
-/// Trees for each lumberjack, and lumberjacks for each forester when there are fewer.
-const TREES_EACH: usize = 10;
+/// Trees that last a lumberjack some time, and lumberjacks for each forester when there are fewer.
+/// With fewer than the second number for each there is no work for another one.
+const TREES_EACH: usize = 20;
+const FEWEST_TREES: usize = 8;
 const LUMBERJACKS_EACH: u32 = 2;
 /// Stones for each stonecutter; more of them would soon have nothing to do.
 const STONES_EACH: usize = 6;
@@ -242,6 +244,11 @@ impl Mind {
             Mill | PigFarm | Brewery => c.all[Farm] > 0,
             Baker => c.all[Mill] > 0,
             Slaughterhouse => c.all[PigFarm] > 0,
+            Lumberjack => {
+                let count = c.all[Lumberjack];
+                let grows = c.all[Forester] * LUMBERJACKS_EACH >= count;
+                count < 3 || grows || s.home.trees.len() >= FEWEST_TREES * count as usize
+            }
             Stonecutter => {
                 let working = c.of(Stonecutter).filter(|b| !b.is_finished() || !b.cannot_work).count();
                 working * STONES_EACH < s.home.stones.len()
@@ -292,8 +299,11 @@ impl Mind {
         if !is_short {
             return Vec::new();
         }
-        let is_allowed = |&&(_, sawmills, stonecutters): &&(BuildingKind, u32, u32)| {
-            c.finished[Sawmill] >= sawmills && c.finished[Stonecutter] >= stonecutters
+        // the first big one would take the material of half a dozen others
+        let spare = budget(s);
+        let is_paid = |kind| kind != BigResidence || (0..2).all(|i| spare[i] >= cost(s, kind)[i]);
+        let is_allowed = |&&(kind, sawmills, stonecutters): &&(BuildingKind, u32, u32)| {
+            c.finished[Sawmill] >= sawmills && c.finished[Stonecutter] >= stonecutters && is_paid(kind)
         };
         let big = houses(s.v.people());
         let mut kinds: Vec<BuildingKind> = big.iter().filter(is_allowed).map(|h| h.0).collect();
@@ -333,7 +343,7 @@ impl Mind {
         let without_trees = c.of(Lumberjack).filter(|b| matches!(r.why_idle(b.id), Some(Idle::NothingFound)));
         let has_trees = 3 * without_trees.count() as u32 <= c.finished[Lumberjack];
         let wood = match () {
-            _ if c.offered(Good::Trunk) > 3 => Sawmill,
+            _ if c.offered(Good::Trunk) > 3 && (c.all[Sawmill] == 0 || self.growth.is_busy(Sawmill)) => Sawmill,
             _ if has_trees => Lumberjack,
             _ => Forester,
         };
@@ -361,10 +371,20 @@ impl Mind {
             _ if kind == Tower => 0,
             _ if self.is_out_of_stones(s) => TOWERS_TO_STONES,
             0..FEW_STONES => 1,
+            _ if !BASIC.contains(&kind) && self.needs_ore(s) => 1,
             _ => 0,
         };
         let (cutter, tower) = (cost(s, Stonecutter), cost(s, Tower));
         [0, 1].map(|i| if keeps_one { cutter[i] } else { 0 } + towers * tower[i])
+    }
+
+    /// A tower to where coal or iron is comes before everything but wood and stones, for nothing
+    /// takes as long as the way from there to the first sword.
+    pub(super) fn needs_ore(&self, s: &Scene) -> bool {
+        let has = |resource: Resource| s.home.riches.ore[resource.index()] > 0;
+        let is_coming = s.census.buildings.iter().any(|b| b.kind.is_military() && !b.is_finished());
+        let can_go = !self.needs_soldiers && !is_coming && !self.books.no_place.contains_key(&Tower);
+        can_go && !(has(Resource::Coal) && has(Resource::IronOre))
     }
 
     /// There is enough to begin with, and for what may be needed more.

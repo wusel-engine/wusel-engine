@@ -259,15 +259,15 @@ pub fn houses(people: People) -> [(BuildingKind, u32, u32); 2] {
 }
 
 /// What everybody begins with. The original builds some of it later, but here everything waits for
-/// planks for half an hour when it does.
+/// planks for half an hour when it does, and trees need long until they can be cut.
 const FIRST: [(BuildingKind, u32); 8] = [
     (Lumberjack, 1),
     (Sawmill, 1),
     (Stonecutter, 1),
     (Lumberjack, 2),
+    (Forester, 1),
     (Stonecutter, 2),
     (Lumberjack, 3),
-    (Forester, 1),
     (Lumberjack, 4),
 ];
 
