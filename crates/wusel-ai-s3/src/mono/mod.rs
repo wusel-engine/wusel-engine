@@ -32,6 +32,7 @@
 //! | Big temple | after the first small one, which our rules make more of |
 //! | Tools, bricklayers | ordered and limited as in [`crate::jsettlers::shortage`] |
 //! | Decisions | in several ticks, so that none takes long |
+//! | Pioneers | a few, while there are no soldiers for another tower |
 //! | Defence at home | begins when it is as strong as the attackers, not only when it is stronger |
 //!
 //! What it cannot do: ships, donkeys, trade and machines of war. The original does none of these
@@ -249,6 +250,8 @@ pub struct Mind {
     growth: Growth,
     wishes: VecDeque<BuildingKind>,
     explorers: Explorers,
+    /// Nobody could go into another tower.
+    needs_pioneers: bool,
     /// When each fisher had a fish the last time.
     catches: BTreeMap<BuildingId, u32>,
     post: Post,
@@ -292,6 +295,7 @@ impl Mind {
             growth: Growth::default(),
             wishes: VecDeque::new(),
             explorers: Explorers::default(),
+            needs_pioneers: false,
             catches: BTreeMap::new(),
             post: Post::default(),
             strikes: Strikes::default(),

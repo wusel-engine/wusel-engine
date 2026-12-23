@@ -84,7 +84,7 @@ impl Mind {
             let [(infantry, places), (bowmen, more)] = [SoldierClass::Infantry, SoldierClass::Bowman].map(count);
             let (wanted, places) = (infantry + bowmen, places + more);
             let told = self.strikes.small.get(&b.id).copied();
-            let reach = if told.is_none() { FRONT.0 } else { FRONT.1 };
+            let reach = if told.is_none() { FRONT.1 } else { FRONT.0 };
             if saves && !f.forts.iter().any(|fort| fort.b.pos.distance(b.pos) <= reach) {
                 if wanted > 1 && b.is_occupied() && told.is_none_or(|at| now >= at + AGAIN) {
                     commands.push(Command::EmptyTower { building: b.id });

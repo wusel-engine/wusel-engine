@@ -4,7 +4,7 @@
 //! the README; keep them alike.
 
 /// Name, text key, page. Fonts and projects whose code or work is in here.
-pub const ALL: [(&str, &str, &str); 12] = [
+pub const ALL: [(&str, &str, &str); 13] = [
     ("Return to the Roots", "credit-rttr", "https://www.siedler25.org/"),
     ("JSettlers", "credit-jsettlers", "https://github.com/jsettlers/settlers-remake"),
     ("JSettlers (Paul Wedeck)", "credit-jsettlers-fork", "https://github.com/paulwedeck/settlers-remake"),

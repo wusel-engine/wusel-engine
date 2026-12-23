@@ -8,6 +8,7 @@
 
 use super::Mind;
 use super::characters::houses;
+use super::expand::FEW_STONES;
 use crate::jsettlers::explore::Explorers;
 use crate::jsettlers::home::Census;
 use crate::jsettlers::shortage::{fishes_in_vain, has_tool, is_hungry, order_tools};
@@ -241,12 +242,26 @@ impl Mind {
         kinds
     }
 
-    /// There is enough to begin with, and for a stonecutter after it.
+    /// What must be left when a building is begun: enough for a stonecutter, for without any stones
+    /// there is no end to waiting, and for a tower to where there are more when hardly any are left
+    /// at home.
+    pub(super) fn put_aside(&self, s: &Scene, kind: BuildingKind) -> [i64; 2] {
+        let c = s.census;
+        let is_first = c.all[kind] == 0 && matches!(kind, Lumberjack | Sawmill);
+        if kind == Stonecutter || is_first {
+            return [0; 2];
+        }
+        let is_basic = matches!(kind, Lumberjack | Sawmill | Toolsmith);
+        let keeps_one = !is_basic || c.all[Stonecutter] == 0;
+        let keeps_tower = kind != Tower && s.home.stones.len() < FEW_STONES;
+        let (cutter, tower) = (cost(s, Stonecutter), cost(s, Tower));
+        [0, 1].map(|i| if keeps_one { cutter[i] } else { 0 } + if keeps_tower { tower[i] } else { 0 })
+    }
+
+    /// There is enough to begin with, and for what may be needed more.
     pub(super) fn can_afford(&self, s: &Scene, kind: BuildingKind) -> bool {
-        let is_basic = matches!(kind, Lumberjack | Sawmill | Stonecutter | Toolsmith);
-        let keep = if is_basic { [0; 2] } else { cost(s, Stonecutter) };
-        let (cost, spare) = (cost(s, kind), spare(s));
-        (0..MATERIAL.len()).all(|i| cost[i] == 0 || spare[i] >= (cost[i] + keep[i]).min(TO_BEGIN))
+        let (cost, spare, keep) = (cost(s, kind), spare(s), self.put_aside(s, kind));
+        (0..MATERIAL.len()).all(|i| cost[i] == 0 || spare[i] >= cost[i].min(TO_BEGIN) + keep[i])
     }
 
     /// Looks for a place for the next wish, and builds it. It saves for what it cannot pay yet;
@@ -300,6 +315,7 @@ impl Mind {
         let busy = self.thieves.busy();
         let explorers: &mut Explorers = &mut self.explorers;
         explorers.explore(s, &busy, commands);
+        self.send_pioneers(s, commands);
     }
 
     /// Foresters who have planted enough leave the land to others.
