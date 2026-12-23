@@ -23,7 +23,7 @@ const PERIOD: [u32; 3] = [70, 28, 28];
 /// overrun them.)
 const FARMS: [u32; 3] = [3, 5, 7];
 const FARMS_PER_HOUR: [u32; 3] = [2, 2, 3];
-const FARMS_MOST: [u32; 3] = [6, 9, 13];
+const FARMS_MOST: [u32; 3] = [6, 8, 13];
 /// Dark land in cells one farm needs.
 const LAND_PER_FARM: u32 = 230;
 /// Farms stand at least this far apart, and at most this far from the next
