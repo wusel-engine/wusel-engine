@@ -124,6 +124,34 @@ impl List {
         self.cmds.push(Cmd::Line { from, to, width, color });
     }
 
+    /// Four corners, one after the other. What stands askew is made of strips.
+    pub fn quad(&mut self, c: [(f32, f32); 4], color: Color) {
+        let (top, bottom) = c.iter().fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.1), b.max(p.1)));
+        // from where to where it goes at this height
+        let across = |y: f32| {
+            let sides = (0..4).filter_map(|i| {
+                let (a, b) = (c[i], c[(i + 1) % 4]);
+                let inside = (a.1.min(b.1)..=a.1.max(b.1)).contains(&y) && (a.1 - b.1).abs() > 0.01;
+                inside.then(|| a.0 + (b.0 - a.0) * (y - a.1) / (b.1 - a.1))
+            });
+            sides.fold((f32::MAX, f32::MIN), |(l, r), x| (l.min(x), r.max(x)))
+        };
+        let askew = (0..4).any(|i| {
+            let (a, b) = (c[i], c[(i + 1) % 4]);
+            (a.0 - b.0).abs() > 0.5 && (a.1 - b.1).abs() > 0.5
+        });
+        let step = if askew { ((bottom - top) / 160.0).max(1.0).ceil() } else { (bottom - top).max(1.0) };
+        let mut y = top.round();
+        while y < bottom {
+            let h = step.min(bottom - y);
+            let (l, r) = across(y + h / 2.0);
+            if r > l {
+                self.fill(Rect::new(l, y, r - l, h), 0.0, color);
+            }
+            y += step;
+        }
+    }
+
     pub fn picture(&mut self, pic: Pic, at: Rect, radius: f32, tint: Color) {
         self.cmds.push(Cmd::Picture { pic, at, part: Rect::new(0.0, 0.0, 1.0, 1.0), radius, tint });
     }
