@@ -260,8 +260,8 @@ pub fn mission(cx: &Ctx) -> Layout {
     let mut x = (l.size.0 - 120) / 2;
     let mut w = 120;
     if m.gate {
-        let words = cx.look.width(Font::Medium, cx.t(145)).max(cx.look.width(Font::Medium, cx.t(144)));
-        w = ((l.size.0 - 44) / 2).min(words.max(104) + 6);
+        let room = cx.look.width(Font::Medium, cx.t(145)).max(cx.look.width(Font::Medium, cx.t(144)));
+        w = ((l.size.0 - 44) / 2).min(room.max(104) + 6);
         x = l.size.0 / 2 - w - 2;
         l.foot(x + w + 4, y, w, 26).add(words(rect(0, 0, w, 26), Red, cx.t(145), Font::Medium, enter_gate()));
     }

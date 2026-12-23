@@ -202,7 +202,7 @@ fn emergency_keeps_the_last_boards() {
             let flag = state.world.next(at, Dir::SE);
             // Six roads are all that the headquarters' flag has room for: the last goes to a farm's.
             let farm = state.world.next(Pt::new(hq.x + 3, hq.y), Dir::SE);
-            let route = |to| state.way_for_road(flag, to, false, 20);
+            let mut route = |to| state.way_for_road(flag, to, false, 20);
             let route = route(home).or_else(|| route(farm)).unwrap();
             order(state, Command::BuildRoad { from: flag, route, boats: false }).unwrap();
             at
