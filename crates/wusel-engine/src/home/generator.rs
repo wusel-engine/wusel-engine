@@ -19,7 +19,8 @@ use wusel_menu::world::{self, Dial, DialKind, Named, Net, Setting, Text};
 use wusel_ui::draw::Pic;
 
 /// Games a map can be written for.
-const GAMES: [(GameId, Game); 3] = [(GameId::S4, Game::S4), (GameId::S2, Game::S2), (GameId::S1, Game::S1)];
+const GAMES: [(GameId, Game); 4] =
+    [(GameId::S4, Game::S4), (GameId::S3, Game::S3), (GameId::S2, Game::S2), (GameId::S1, Game::S1)];
 /// Longer side of the picture.
 const SIDE: usize = 480;
 /// Whoever waits longer sees the land grow.
@@ -451,7 +452,7 @@ mod tests {
 
     #[test]
     fn a_recipe_goes_to_the_page_and_back() {
-        for g in [Game::S1, Game::S2, Game::S4] {
+        for (_, g) in GAMES {
             let mut r = Recipe::new(g, "abc");
             r.surprise(5);
             assert_eq!(recipe(&shown(&r)).to_json()["settings"], r.to_json()["settings"]);
