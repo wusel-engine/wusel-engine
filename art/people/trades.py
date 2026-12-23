@@ -29,36 +29,32 @@ def _(s, b, x):
     loads(s, b, x)
 
 
-@figure("s4-roman-burner", "s4", MAN4, {**ROME4, **dict(cap=C(112, 72, 50), leather=C(96, 58, 34))}, BURNER["s4"])
+@figure("s4-roman-burner", "s4", MAN4, {**ROME4, **dict(cap=C(120, 70, 40), leather=C(150, 84, 34))}, BURNER["s4"])
 def _(s, b, x):
-    roman4(s, b, gloves="glove")
+    roman4(s, b, vests=None, cuffs="glove")
     r = b.b["head"]
-    s.cap(b.head, b.HEAD, (r * .96, r * .95, r * 1.04), lambda a: 50 - 40 * smooth(60, 130, abs(a)), 1.25, "cap", .2, 7)
-    headband(s, b, "vest", high=.62, wide=1.0, out=1.6, knot=False)
-    apron(s, b, "leather", top=.3, low=-3.9, wide=40, bib=40)
-    ring(s, b, .12, 5.7, 6.2, .75, 1.5, "strap")
-    buckle(s, b, .12, 6.7)
+    s.cap(b.head, b.HEAD, (r * .96, r * .95, r * 1.04), lambda a: 40 - 34 * smooth(60, 130, abs(a)), 1.4, "cap", .2, 7)
+    apron(s, b, "leather", top=.62, low=-3.9, wide=46, bib=34)
+    for m in (1, -1):
+        strap(s, b, [(.62, 30 * m, 5.4, 6.0), (.85, 45 * m, 4.0, 5.0), (.98, 75 * m, 2.9, 3.6), (.9, 130 * m, 3.6, 4.6), (.6, 170 * m, 5.0, 5.7), (.25, 178 * m, 5.6, 6.1)], .9, "leather")
+    ring(s, b, .12, 5.7, 6.2, .5, 1.3, "strap")
     loads(s, b, x, slat=True)
 
 
-@figure("s4-mayan-burner", "s4", SLIGHT4, {**MAYA, **dict(cloth=C(104, 62, 40))}, BURNER["s4"])
+@figure("s4-mayan-burner", "s4", SLIGHT4, {**MAYA, **dict(cloth=C(120, 66, 32))}, BURNER["s4"])
 def _(s, b, x):
-    mayan4(s, b, tuft=False)
-    headband(s, b, "team", high=.45, wide=1.1, out=.8)
-    apron(s, b, "cloth", top=.62, low=-3.4, wide=40, bib=30)
-    strap(s, b, [(.62, 30, 5.4, 6.0), (.85, 45, 4.0, 5.0), (.98, 75, 2.9, 3.6), (.9, 130, 3.6, 4.6), (.6, 170, 5.0, 5.7), (.25, 178, 5.6, 6.1)], .9, "cloth")
-    strap(s, b, [(.62, -30, 5.4, 6.0), (.85, -45, 4.0, 5.0), (.98, -75, 2.9, 3.6), (.9, -130, 3.6, 4.6), (.6, -170, 5.0, 5.7), (.25, -178, 5.6, 6.1)], .9, "cloth")
+    mayan4(s, b, tuft=False, cuffs="cloth")
+    headband(s, b, "cloth", high=.45, wide=1.0, out=.5, knot=False)
+    vest(s, b, "cloth", low=.16, gap=30, out=.4)
     loads(s, b, x)
 
 
-@figure("s4-trojan-burner", "s4", MAN4, {**TROY, **dict(cloth=C(214, 210, 206), apron=C(150, 92, 48))}, BURNER["s4"])
+@figure("s4-trojan-burner", "s4", MAN4, {**TROY, **dict(apron=C(186, 116, 52), band=C(170, 90, 36))}, BURNER["s4"])
 def _(s, b, x):
-    trojan4(s, b, gloves="glove")
-    r = b.b["head"]
-    s.cap(b.head, b.HEAD, (r * .98, r * .98, r * 1.06), lambda a: 52 - 44 * smooth(60, 130, abs(a)), 1.2, "cloth", .3, 5)
-    headband(s, b, "blue", high=.60, wide=.9, out=1.5, knot=False)
-    apron(s, b, "apron", top=.4, low=-3.4, wide=36, bib=30)
-    ring(s, b, .12, 5.7, 6.2, .6, 1.4, "strap")
+    trojan4(s, b, cuffs="glove", shoes="sandals", leggings=None)
+    headband(s, b, "band", high=.42, wide=1.0, out=1.2, knot=False)
+    apron(s, b, "apron", top=.62, low=-4.2, wide=48, bib=36)
+    ring(s, b, .12, 5.7, 6.2, .5, 1.3, "strap")
     loads(s, b, x, slat=True)
 
 

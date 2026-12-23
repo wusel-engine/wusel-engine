@@ -193,9 +193,9 @@ def amazon(s, b, low=-4.6, hairs="bob", shoes="sandals", mat="team", ponytail=Tr
     bosom(s, b, mat)
 
 
-ROME4 = dict(skin=C(240, 186, 134), hair=C(38, 32, 34, shine=.08), leather=C(176, 100, 44), vest=C(134, 74, 32), glove=C(120, 64, 28), hem=C(40, 26, 24), strap=C(120, 66, 28))
-MAYA = dict(skin=C(222, 142, 74), hair=C(28, 26, 26, shine=.08), gold=C(224, 168, 40, shine=.3, rough=.3), leather=C(120, 66, 34), white=C(232, 228, 220))
-TROY = dict(skin=C(246, 194, 140), hair=C(34, 40, 62, shine=.12), leather=C(158, 88, 38), trousers=C(116, 98, 74), boots=C(150, 74, 28), blue=C(60, 66, 100), glove=C(120, 70, 34))
+ROME4 = dict(skin=C(240, 186, 134), hair=C(38, 32, 34, shine=.08), leather=C(190, 108, 42), vest=C(160, 88, 30), glove=C(140, 76, 30), hem=C(40, 26, 24), strap=C(120, 66, 28))
+MAYA = dict(skin=C(232, 152, 82), hair=C(28, 26, 26, shine=.08), gold=C(224, 168, 40, shine=.3, rough=.3), leather=C(120, 66, 34), white=C(232, 228, 220))
+TROY = dict(skin=C(246, 194, 140), hair=C(34, 40, 62, shine=.12), leather=C(158, 88, 38), trousers=C(132, 108, 76), boots=C(166, 84, 30), blue=C(60, 66, 100), glove=C(120, 70, 34))
 VIKING = dict(skin=C(244, 188, 148), hair=C(214, 92, 60), leather=C(140, 80, 34), trousers=C(150, 84, 34), boots=C(106, 60, 28), glove=C(118, 68, 30), white=C(226, 214, 196))
 
 

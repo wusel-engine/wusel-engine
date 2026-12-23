@@ -14,7 +14,7 @@ MANNERS = dict(
     # scale: pixels per unit; bits per colour; directions are to the right, away from us, down
     # travel: of the light on the figure, fall: of its shadow (the games let nobody shade himself)
     s3=dict(scale=1.0, elevation=42, travel=(.52, .36, -1), fall=(.42, .05), key=.90, sky=.17, cell=(56, 56), point=(26, 40), bits=(5, 5, 5), sharp=.55, team=.78, crease=.42, reach=3.2),
-    s4=dict(scale=1.44, elevation=42, travel=(.50, .36, -1), fall=(.40, .05), key=1.02, sky=.18, cell=(84, 80), point=(38, 54), bits=(5, 6, 5), sharp=.5, team=1.0, crease=.42, reach=3.2),
+    s4=dict(scale=1.44, elevation=42, travel=(.50, .36, -1), fall=(.40, .05), key=1.02, sky=.18, cell=(84, 80), point=(38, 54), bits=(5, 6, 5), sharp=.5, team=1.0, crease=.24, reach=2.6),
 )
 
 
