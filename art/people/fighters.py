@@ -96,7 +96,7 @@ def flames(s, at, d, t, size=1.0, seed=0):
 
 STEEL = dict(steel=C(116, 128, 134, shine=.42, rough=.3), steel2=C(84, 92, 98, shine=.25), grey=C(122, 124, 124, shine=.32, rough=.35), grey2=C(88, 90, 90, shine=.2), shaft=C(196, 126, 50), blade=C(150, 160, 168, shine=.4, rough=.3), cream=C(240, 204, 146, shine=.25), dark=C(52, 46, 48),
              fur=C(236, 234, 228, vary=.12, bump=.3), hide=C(228, 134, 40, vary=.08), spot=C(28, 16, 12), helm=C(62, 60, 116, shine=.4, rough=.35), helm2=C(48, 64, 70, shine=.45, rough=.35), brown=C(104, 66, 28), brace=C(150, 84, 34), brass=C(226, 164, 44, shine=.7, rough=.28), brass2=C(140, 88, 26, shine=.3))
-STEEL3 = {**STEEL, "steel": C(90, 102, 116, shine=.6, rough=.28), "steel2": C(34, 40, 50, shine=.3), "bright": C(176, 200, 204, shine=.5, rough=.35), "wood": C(176, 92, 42), "shaft": C(232, 150, 52), "grip": C(246, 166, 40), "blade": C(150, 164, 176, shine=.6, rough=.3), "dark": C(30, 28, 34)}
+STEEL3 = {**STEEL, "steel": C(90, 102, 116, shine=.6, rough=.28), "steel2": C(34, 40, 50, shine=.3), "bright": C(176, 200, 204, shine=.5, rough=.35), "wood": C(196, 108, 46), "shaft": C(232, 150, 52), "grip": C(246, 166, 40), "blade": C(196, 212, 224, shine=.6, rough=.3), "field": dict(color="team", bright=1.25, vary=.04), "dark": C(30, 28, 34)}
 SLIM = {**MAN, "hip": 15.0, "head": 4.75, "shoulder": (.80, 5.7), "arm": (2.05, 1.65, 1.75, 1.35), "leg": (3.1, 2.35, 2.45, 1.85), "girth": ((0, 1.07, 1.05), (.3, 1.03, 1.01), (.6, .99, .99), (.8, .98, 1.0), (1, .98, 1.0))}
 SLIM4 = {**MAN4, "head": 4.75, "shoulder": (.80, 5.3), "arm": (2.0, 1.6, 1.7, 1.25), "leg": (2.95, 2.1, 2.2, 1.55), "girth": ((0, .96, .92), (.3, .95, .92), (.6, .90, .90), (.8, .86, .94), (1, .88, .94))}
 STOUT4 = {**MAN4, "head": 4.75, "shoulder": (.80, 5.4), "arm": (2.3, 1.85, 1.9, 1.4), "leg": (2.95, 2.1, 2.2, 1.6), "girth": ((0, 1.05, 1.02), (.3, 1.07, 1.03), (.6, .97, .97), (.8, .90, .95), (1, .90, .94))}
@@ -432,8 +432,9 @@ def _(s, b, x):
     cloak(s, b, .05)
     casque(s, b, "steel", "brass", long=True)
     bristles(s, b, ("team",), 1.5, 34, 174, base="brass", high=.4)
-    sword(s, b.arms["R"][2], points(b), 13, "blade", "grip", 0, 1.7)
-    shield(s, b, "round", 1.6, "team", "brass", "white")
+    ring(s, b, .52, 5.5, 6.1, .6, 1.2, "brass")
+    sword(s, b.arms["R"][2], points(b), 15, "blade", "grip", 0, 1.9)
+    shield(s, b, "round", 1.65, "field", "gold", "white")
 
 
 @figure("s3-egyptian-leader", "s3", SLIM, {**EGYPT, **ARMS, **STEEL3, **dict(hair=C(84, 48, 24, shine=.15))}, leading(12), wide=True)
@@ -463,12 +464,12 @@ def _(s, b, x):
     banded(s, b, "steel", "steel2", .1)
     ring(s, b, .10, 5.3, 5.9, .7, 1.2, "brass")
     caps(s, b, "steel", 1.1, edge="brass")
-    casque(s, b, "steel", "brass", 1.14, long=True)
+    casque(s, b, "steel", "brass", 1.14, long=True, brow=42)
     r = b.b["head"]
     for m in (1, -1):
-        s.tube([b.head + b.HEAD @ V(*q) for q in ((r + 1.0, 0, r * .55), (r + .8, m * 2.0, r * .85), (r + .4, m * 2.9, r * 1.3), (r * .9, m * 2.6, r * 1.65))], (1.0, 1.0, .8, .3), "brass", 8, 4, .5)
-    crest(s, b, "team", 1.25)
-    sword(s, b.arms["R"][2], points(b), 15, "bright", "grip", 1.8, 1.5)
+        s.tube([b.head + b.HEAD @ V(*q) for q in ((r + .8, 0, r * .78), (r + .6, m * 2.2, r * 1.05), (r + .2, m * 3.4, r * 1.55), (r * .8, m * 3.2, r * 2.0))], (1.2, 1.3, 1.1, .3), "gold", 8, 4, .5)
+    crest(s, b, "field", 1.45)
+    sword(s, b.arms["R"][2], points(b), 18, "blade", "grip", 2.2, 1.7)
 
 
 def warrior(s, b, metal="bright", long=-15.5, cuffs="bright"):
@@ -477,7 +478,7 @@ def warrior(s, b, metal="bright", long=-15.5, cuffs="bright"):
     limbs(s, b, shoes="sandals", cuffs=cuffs)
     trunk(s, b, SHE, "bodice", hem=False)
     trunk(s, b, SHE[3:], "skin", hem=False, out=.05)
-    trunk(s, b, [(-2.6, 5.2, 5.8), (-1.0, 5.1, 5.7), (0, 4.6, 5.1), (.14, 4.1, 4.6)], "team", out=.3, close=False)
+    trunk(s, b, [(-4.4, 5.7, 6.4), (-1.6, 5.3, 6.0), (0, 4.6, 5.2), (.14, 4.1, 4.6)], "team", out=.35, close=False)
     trunk(s, b, [(.60, 3.8, 4.3), (.68, 3.8, 4.3), (.80, 3.7, 4.3)], metal, out=.5, hem=False, close=False)
     bosom(s, b, metal, 1.02)
     ring(s, b, .10, 4.4, 4.9, .7, 1.2, "brown")
@@ -494,7 +495,7 @@ def warrior(s, b, metal="bright", long=-15.5, cuffs="bright"):
 def locks(s, b, mat="hair", long=1.0, thick=1.0):
     """Hair to the shoulders and a heavy tail that swings behind."""
     hair(s, b, mat, style="bob", thick=1.0 * thick)
-    tail(s, b, mat, [(-.70, 0, .80), (-1.40, 0, .70), (-1.95 * long, .1, -.05), (-2.0 * long, .15, -1.0 * long), (-1.8 * long, .15, -1.5 * long)], (1.8, 2.5, 2.3, 1.7, .5))
+    tail(s, b, mat, [(-.70, 0, .80), (-1.30, 0, .72), (-1.75 * long, .1, .0), (-1.8 * long, .15, -.9 * long), (-1.65 * long, .15, -1.5 * long)], (1.6 * thick, 2.2 * thick, 2.1 * thick, 1.6 * thick, .5))
 
 
 def band(s, b, mat="bright", gem=None):
@@ -507,19 +508,19 @@ def band(s, b, mat="bright", gem=None):
 LEATHER = dict(bodice=C(232, 168, 114), shin=C(136, 154, 160, shine=.2))
 
 
-@figure("s3-amazon-leader", "s3", TALL, {**AMAZON, **ARMS, **STEEL3, **LEATHER, **dict(hair=C(244, 186, 40))}, leading(12), wide=True)
+@figure("s3-amazon-leader", "s3", TALL, {**AMAZON, **ARMS, **STEEL3, **LEATHER, **dict(hair=C(240, 194, 26))}, leading(12), wide=True)
 def _(s, b, x):
     """Golden plates and a golden band with a high red feather; the shield of the best soldiers in gold."""
     warrior(s, b, "bright", cuffs="brass")
-    locks(s, b, long=1.05)
+    locks(s, b, thick=.75)
     band(s, b, "brass", "team")
     r = b.b["head"]
     for m, k in ((.5, 1.0), (-.5, .8)):
-        tail(s, b, "team", [(-.1, m * .5, .9), (-.15, m * .8, .9 + 1.0 * k), (-.45, m, .9 + 1.6 * k), (-1.0, m * 1.1, .9 + 1.75 * k)], (.7, 1.3, 1.3, .4), .5)
+        tail(s, b, "team", [(-.1, m * .5, .85), (-.25, m * .8, .85 + .6 * k), (-.7, m, .85 + .9 * k), (-1.2, m * 1.1, .85 + .75 * k)], (.7, 1.2, 1.2, .4), .5)
     caps(s, b, "brass", .8)
     ring(s, b, .10, 4.4, 4.9, .9, 1.4, "brass")
-    sword(s, b.arms["R"][2], points(b), 13, "blade", "grip", 0, 1.6)
-    shield(s, b, "square", 1.25, "team", "brass", "brass")
+    sword(s, b.arms["R"][2], points(b), 15, "blade", "grip", 0, 1.8)
+    shield(s, b, "square", 1.55, "field", "gold", "white")
 
 
 # --- the tribes' own fighters; III shows the rank on the helmet: bare, a tuft, a brush
@@ -560,9 +561,9 @@ def _(s, b, x, rank):
     soldier(s, b, rank)
     # the standard
     h, d = b.arms["R"][2], points(b)
-    top = h + d * 19.5
-    s.rod(h - d * 10.5, top, 1.05, "shaft", n=7)
-    across = b.C @ V(0, 1, 0)
+    top = h + d * 27
+    s.rod(h - d * 10.5, top, 1.15, "shaft", n=7)
+    across = b.C @ unit(V(.55, 1, 0))
     across = unit(across - d * across.dot(d))
     y = top - d * 1.0
     s.rod(y - across * 7.6, y + across * 7.6, .9, "grip", n=6)
@@ -570,10 +571,12 @@ def _(s, b, x, rank):
     t = x.get("t") or 0
     u = np.linspace(-6.8, 6.8, 9)
     rows = np.array([[y + across * k - d * z + f * (.6 * math.sin(k * .8 + 6.3 * t) * z / 10 + .3) for k in u] for z in (0, 5.2, 10.4, 12.6)])
-    s.grid(rows[:3], "team", closed=False)
-    s.grid(rows[:3][::-1], "team", closed=False)
-    s.grid(rows[2:], "white", closed=False)
-    s.grid(rows[2:][::-1], "white", closed=False)
+    s.grid(rows[:3], "field", closed=False)
+    s.grid(rows[:3][::-1], "field", closed=False)
+    s.grid(rows[2:], "gold", closed=False)
+    s.grid(rows[2:][::-1], "gold", closed=False)
+    for q in range(rank):  # golden discs below the cloth, one for each rank
+        s.blob(y - d * (14.6 + 2.9 * q), (1.9, 1.9, 1.2), "gold", axes(d) @ turn(0, 90), (8, 12))
     s.lathe(y - d * 5.4 + f * 1.1, axes(f) @ turn(0, 90), [(2.9, 0), (2.3, .5), (.1, .6)], "grip", 12)
     s.lathe(y - d * 5.4 - f * .5, axes(-f) @ turn(0, 90), [(2.9, 0), (2.3, .5), (.1, .6)], "grip", 12)
     if rank == 1:
@@ -604,8 +607,7 @@ def _(s, b, x, rank):
     if rank == 1:
         nemes(s, b, "hair", None, "blue")
     elif rank == 2:
-        nemes(s, b, "hair", None, "brass")
-        feathers(s, b, ("brass",), .8, 5, .8)
+        nemes(s, b, "hair", None, "gold")
     else:
         golden(s, b)
         feathers(s, b)
@@ -618,8 +620,9 @@ def _(s, b, x, rank):
     if rank == 3:
         banded(s, b, "blue", "dark", .46, False, None, 1)
     strap(s, b, [(.95, 70, 2.9, 3.7), (.8, 40, 4.3, 5.3), (.5, 0, 5.4, 6.0), (.22, -50, 5.7, 6.2)], 1.5, "dark")
-    bag(s, b, "leather2", -1, 1.3)
-    shield(s, b, "round", 1.35, "brass", "blue", "blue")
+    bag(s, b, "leather", 1, 1.6)
+    for i in range(3):  # stones look out of the bag
+        s.blob(b.at(0)[0] + b.at(0)[1] @ V(1.2 - 1.3 * i, b.b["belly"][1] + 2.2, 1.2), (1.1,) * 3, "shot", n=(6, 8))
     k, t = x.get("load"), x.get("t") or 0
     h = b.arms["R"][2]
     if k == "sling":
@@ -639,14 +642,14 @@ def _(s, b, x, rank):
             if t < .80:
                 s.blob(h + V(4 + 90 * (t - .74), 0, 4.0), (2.0,) * 3, "shot", n=(7, 9))
     else:
-        c = 0 if x.get("t") is None else math.sin(2 * math.pi * t)
-        e = b.H @ V(-3.0 * c + 1.0, -1.2, -8.6)
-        s.tube([h, h + e * .5 + b.H @ V(.7, 0, 0), h + e], [.6, .6, .8], "rope", 5, 3)
-        s.tube([h, h + e * .5 - b.H @ V(.7, 0, 0), h + e], [.6, .6, .8], "rope", 5, 3)
-        s.blob(h + e, (1.9, 1.9, 1.7), "shot", n=(7, 9))
+        a = -math.pi / 2 if x.get("t") is None else 2 * math.pi * t - math.pi / 2  # it turns slowly at his side
+        e = b.H @ V(-math.cos(a) * 10.5, -1.6, math.sin(a) * 10.5)
+        for m in (1, -1):
+            s.tube([h, h + e * .5 + b.H @ V(.8 * m * math.sin(a), 0, .8 * m * math.cos(a)), h + e], [.7, .7, .9], "rope", 5, 3)
+        s.blob(h + e, (2.1,) * 3, "shot", n=(7, 9))
 
 
-ranks("s3-egyptian-special", SLIM, {**EGYPT, **ARMS, **STEEL3, **dict(hair=C(84, 48, 24, shine=.15), rope=C(240, 206, 128), shot=C(204, 204, 204))}, dict(walk=acts.going(12, acts.one_hand((1.2, -6.4, -7.6), (0, 0, -1), acts.SHIELD), dict(load="walk")), fight=acts.slinging(25)), _)
+ranks("s3-egyptian-special", SLIM, {**EGYPT, **ARMS, **STEEL3, **dict(hair=C(84, 48, 24, shine=.15), rope=C(240, 206, 128), shot=C(204, 204, 204))}, dict(walk=acts.going(12, acts.one_hand((3.0, -7.4, -5.0), (0, 0, -1)), dict(load="walk")), fight=acts.slinging(25)), _)
 
 
 def _(s, b, x, rank):
@@ -660,15 +663,16 @@ def _(s, b, x, rank):
     soldier(s, b, rank, 1.14, brush=crest, size=1.25)
     h, d = b.arms["R"][2], points(b)
     fight = x.get("load") == "burn"
-    e = h + d * (16 if fight else 13)
-    s.rod(h - d * 13, e, 1.0, "shaft", n=7)
-    s.rod(e - d * 1.0, e + d * 7.5, 1.8, "bamboo", n=12)
-    for q in (0, 6.6):
-        s.rod(e + d * (q - .7), e + d * (q + .7), 2.1, "dark" if rank < 3 else "gold", n=12)
-    s.rod(e + d * 7.45, e + d * 7.6, 1.4, "black", n=10)
+    e = h + d * (16 if fight else 14)
+    s.rod(h - d * 16, e, 1.0, "shaft", n=7)
+    s.rod(e - d * 1.0, e + d * 9.5, 2.3, "bamboo", n=12)
+    for q in (0, 8.4):
+        s.rod(e + d * (q - .8), e + d * (q + .8), 2.65, "dark" if rank < 3 else "gold", n=12)
+    s.rod(e + d * 9.45, e + d * 9.6, 1.8, "black", n=10)
+    s.blob(e + d * 9.8, (1.5,) * 3, "fire2", n=(7, 9))  # it glows, ready to spit
     s.tube([e - d * 1.6, e - d * 2.4 + V(0, 0, -1.8), e - d * 3.2 + V(0, 0, -3.4)], [(1.0, .6), (1.4, .6), (.5, .4)], "team", 7, 3)
     if fight:
-        flames(s, e + d * 7.0, d, x["flame"], .9 + .15 * rank)
+        flames(s, e + d * 9.0, d, x["flame"], 1.05 + .15 * rank)
 
 
 ranks("s3-asian-special", SLIM, {**ASIA, **ARMS, **STEEL3, **ASIAN}, dict(walk=acts.going(12, acts.PIKE, dict(load="lance")), fight=acts.burning(25)), _)
@@ -691,10 +695,10 @@ def _(s, b, x, rank):
         s.cap(b.head, b.HEAD, (r * 1.02, r * .98, r * 1.6), lambda a: 26 - 40 * smooth(46, 60, abs(a)) + 76 * smooth(86, 118, abs(a)), .9, "bright", form=form)
     p = b.middle + b.C @ V(-4.0, 0, 0)
     d = b.C @ unit(V(-.12, .42, 1))
-    for m in (-.9, .9):
-        spear(s, p + b.C @ V(0, m, 0), d, 8.0, 10, "blade", "wood", size=.8, r=.6)
+    for m in (-1.2, 1.2):
+        spear(s, p + b.C @ V(0, m, 0), d, 15.0 + m, 10, "blade", "wood", size=1.1, r=.8)
     if x.get("load") == "javelin" or x.get("armed"):
-        spear(s, b.arms["R"][2], points(b), 14, 13, "blade", "wood", size=1.3, r=.95)
+        spear(s, b.arms["R"][2], points(b), 14, 13, "blade", "wood", size=1.6, r=.95)
 
 
 ranks("s3-amazon-special", TALL, lambda rank: {**AMAZON, **ARMS, **STEEL3, **LEATHER, **dict(hair=(C(196, 74, 20), C(26, 28, 72, shine=.2), C(244, 186, 40))[rank - 1])}, dict(walk=acts.going(12, acts.one_hand((.8, -5.8, -8.2), (.97, 0, .10)), dict(load="javelin")), fight=acts.hurling(25)), _)

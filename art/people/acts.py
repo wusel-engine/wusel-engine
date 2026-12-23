@@ -233,7 +233,7 @@ def hurling(n=25):
     return shot(n, ((0, aim), (.14, back), (.22, back), (.34, out), (.46, low), (.62, reach), (.72, reach), (.84, draw), (1, aim)), lambda t: dict(load="hurl", t=t, armed=t < .31 or t > .68))
 
 
-STANDARD = one_hand((7.6, -4.2, -4.0), (.24, -.10, 1), elbowR=(-.5, -1, -.4))
+STANDARD = one_hand((4.6, -8.2, -4.0), (.06, -.08, 1), elbowR=(-.5, -1, -.4))
 
 
 def blessing(n=17):

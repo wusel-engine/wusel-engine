@@ -5,7 +5,7 @@ from outfits import *
 
 GEAR = dict(head=C(50, 50, 60, shine=.3, rough=.35), handle=C(232, 150, 52), blade=C(96, 100, 108, shine=.5, rough=.3), clay=C(196, 92, 40), bloom=C(248, 214, 60), bloom2=C(236, 90, 150), earth=C(96, 62, 36, vary=.3), stone=C(150, 146, 140, vary=.2), pack=C(150, 88, 36, vary=.15), pack2=C(112, 64, 28), green=C(62, 128, 44), green2=C(100, 156, 50),
             straw=C(238, 176, 56, vary=.2, grain=(1.2, .3, 1.2)), black=C(44, 40, 48), linen=C(238, 232, 218), leaf=C(56, 150, 48, vary=.2), leaf2=C(96, 180, 60, vary=.2), jug=C(196, 98, 48, shine=.12), jug2=C(236, 190, 110), wine=C(150, 24, 50), oil=C(230, 190, 60), milk=C(240, 236, 220),
-            grape=C(112, 44, 130, shine=.2), grape2=C(80, 30, 104, shine=.2), date=C(150, 74, 26, shine=.15), date2=C(190, 104, 36, shine=.15), sulfur=C(236, 226, 70, vary=.2), powder=C(70, 66, 74), shot=C(140, 136, 132, vary=.15), flame=C(250, 150, 30, glow=.4))
+            grape=C(150, 70, 176, shine=.25), grape2=C(96, 40, 124, shine=.25), date=C(206, 116, 34, shine=.2), date2=C(244, 178, 60, shine=.2), sulfur=C(236, 226, 70, vary=.2), powder=C(70, 66, 74), shot=C(140, 136, 132, vary=.15), flame=C(255, 176, 50, glow=.7), keg=C(196, 124, 52, vary=.15), hoop=C(170, 180, 194, shine=.5, rough=.3))
 
 
 def points(b, key="dir"):
@@ -26,10 +26,10 @@ def spade(s, b, earth=False, size=1.0):
         heap(s, end + d * 2 + R @ V(0, 0, .9), R, ("earth",), .8, 6)
 
 
-def pick(s, b, size=1.0):
+def pick(s, b, size=1.0, mat="head"):
     h, d = b.arms["R"][2], points(b)
     end, R = tool(s, h, d, 13.5 * size, "handle", .75, .22)
-    s.tube([end + R @ V(-1.8, 0, -6.4) * size, end + R @ V(-.2, 0, -3.0) * size, end, end + R @ V(-.2, 0, 3.0) * size, end + R @ V(-1.8, 0, 6.4) * size], [.4, 1.0, 1.3, 1.0, .4], "head", 7, 3)
+    s.tube([end + R @ V(-1.8, 0, -6.4) * size, end + R @ V(-.2, 0, -3.0) * size, end, end + R @ V(-.2, 0, 3.0) * size, end + R @ V(-1.8, 0, 6.4) * size], [.4, 1.0, 1.3, 1.0, .4], mat, 7, 3)
 
 
 def pack(s, b, mat="pack", lid="pack2", size=1.0, roll=None):
@@ -129,16 +129,13 @@ def vessel(s, b, x, kind="jug", drink="wine"):
         prof, mouth = [(.1, -3.2), (1.5, -3.0), (2.9, -.6), (2.8, 1.0), (1.4, 3.0), (1.1, 4.0), (1.8, 4.8), (1.2, 4.8)], 4.8
         s.lathe(p, R, prof, "jug", 16)
         s.lathe(p, R, [(2.6, -.3), (3.05, -.2), (3.0, .8), (2.6, .9)], "jug2", 16)
-    elif kind == "vase":
+    else:
         prof, mouth = [(.1, -4.0), (1.9, -3.8), (1.0, -2.8), (2.6, -.2), (2.7, 1.2), (1.0, 3.2), (.9, 4.4), (1.7, 5.0), (1.0, 5.0)], 5.0
         s.lathe(p, R, prof, "jug", 16)
         s.lathe(p, R, [(2.2, 1.9), (2.75, 1.4), (2.75, .2), (2.3, .0)], "jug2", 16)
-    else:
-        mouth = 2.4
-        bowl(s, p + R @ V(0, 0, .4), R, "jug", drink, 1.35)
     if 0 < x.get("pour", -1) < 1:
         m = p + R @ V(0, 0, mouth)
-        drops(s, m, V(m[0] + 2.4, m[1], .6), drink, x["pour"], 1.0, 11, .3)
+        drops(s, m, V(m[0] + 2.0, m[1], .6), drink, x["pour"], 1.1, 17, .2)
 
 
 @figure("s3-roman-servant", "s3", MAN, {**ROME, **GEAR}, serving(12))
@@ -168,14 +165,13 @@ def _(s, b, x):
     vessel(s, b, x, "vase", "oil")
 
 
-@figure("s3-asian-servant", "s3", MAN, {**ASIA, **GEAR, **dict(jug=C(214, 226, 226, shine=.3), jug2=C(60, 100, 190))}, serving(12))
+@figure("s3-asian-servant", "s3", MAN, {**ASIA, **GEAR, **dict(jug=C(232, 240, 240, shine=.3), jug2=C(50, 90, 200))}, serving(12))
 def _(s, b, x):
-    """A shirt to the knee, wooden beads, a white bowl."""
-    asian(s, b, bare=False)
-    tunic(s, b, "team", low=-5.0)
-    belt(s, b, "linen", .14, .6, 1.4, None)
+    """Long sleeves, wooden beads, a white and blue jar."""
+    asian(s, b, bare=False, sleeve=("team", 1.5, .5))
+    belt(s, b, "strap", .14, .6, 1.4, None)
     beads(s, b, .93, 4.6, 5.2, ("strap",), 12, .75, .4)
-    vessel(s, b, x, "bowl", "milk")
+    vessel(s, b, x, "vase", "milk")
 
 
 @figure("s3-amazon-servant", "s3", WOMAN, {**AMAZON, **GEAR, **dict(hair=C(244, 186, 40), bloom=C(246, 240, 230))}, serving(12))
@@ -251,12 +247,14 @@ def sabotage(n):
 
 def sneak(s, b, x):
     """A small keg with a fuse on the back, a pick."""
-    p, R = b.middle + b.C @ V(-b.b["chest"][0] - 2.4, 0, -3.2), axes(b.C @ V(0, 0, 1)) @ turn(0, 90)
-    s.lathe(p, R, [(.1, -3.6), (2.2, -3.6), (2.8, -1.4), (2.9, 0), (2.8, 1.4), (2.2, 3.6), (.1, 3.6)], "pack", 16)
-    for z in (-2.2, 2.2):
-        s.lathe(p, R, [(2.3, z - .45), (2.85, z - .4), (2.85, z + .4), (2.3, z + .45)], "head", 16, soft=False)
-    s.tube([p + b.C @ V(0, 0, 3.4), p + b.C @ V(-.3, .6, 4.8), p + b.C @ V(-1.2, 1.0, 5.4)], [.4, .35, .3], "linen", 6, 2)
-    pick(s, b)
+    p, R = b.middle + b.C @ V(-b.b["chest"][0] - 3.2, 0, -2.6), axes(b.C @ V(0, 0, 1)) @ turn(0, 90)
+    s.lathe(p, R, [(.1, -4.6), (2.9, -4.6), (3.7, -1.8), (3.85, 0), (3.7, 1.8), (2.9, 4.6), (.1, 4.6)], "keg", 18)
+    for z in (-2.9, 2.9):
+        s.lathe(p, R, [(3.0, z - .65), (3.75, z - .6), (3.75, z + .6), (3.0, z + .65)], "hoop", 18, soft=False)
+    q = p + b.C @ V(-1.2, 1.0, 7.4)
+    s.tube([p + b.C @ V(0, 0, 4.4), p + b.C @ V(-.3, .6, 6.4), q], [.5, .45, .4], "linen", 6, 2)
+    s.blob(q, (1.0,) * 3, "flame", n=(6, 8))
+    pick(s, b, 1.1, "hoop")
 
 
 @figure("s3-roman-saboteur", "s3", MAN, {**ROME, **GEAR}, sabotage(12))

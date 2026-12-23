@@ -314,7 +314,7 @@ def spots(s, b, mat, levels, seed=2, n=16, gap=None, out=.75):
         s.blob(q, (.75, .75, .25), mat, np.stack([X, np.cross(z, X), z], 1), (5, 7))
 
 
-ROME = dict(skin=C(242, 166, 80), hair=C(66, 24, 18), leather=C(150, 84, 34), strap=C(112, 60, 26), hem=C(48, 24, 20), white=C(240, 236, 230))
+ROME = dict(team=dict(color="team", bright=1.07), skin=C(242, 166, 80), hair=C(66, 24, 18), leather=C(150, 84, 34), strap=C(112, 60, 26), hem=C(48, 24, 20), white=C(240, 236, 230))
 
 
 def roman(s, b, hairs="cap", **more):
