@@ -7,6 +7,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import stage
 from stage import *
+from mathutils import Matrix
 
 SIZE, CORNER = (190, 170), (92, 136)
 TRAVEL = (.617, -.223, -1.0)
@@ -371,12 +372,15 @@ def pylon(W, D, H, inset, mats, trim, teeth, doors=(), rim=4.0, high=6.4, long=1
             beam((x0 + (x1 - x0) * m, y0, H + 2.4), (x0 + (x1 - x0) * m, y1, H + 2.4), 1.9, orange)
 
 
-def egypt(bump=.6, spread=.22):
+def egypt(bump=.6, spread=.22, bright=False):
     """gold, pale, foot, orange; trim; the three colours of the band."""
     gold = [material(f"gold{i}", c, (.4, .4, .4), detail=6, bump=bump, contrast=(spread, 1 - spread)) for i, c in enumerate((
-        [(150, 78, 4), (214, 132, 16), (250, 186, 56)], [(128, 62, 4), (196, 112, 14), (238, 164, 44)]))]
+        [(164, 88, 6), (234, 150, 22), (255, 204, 70)] if bright else [(150, 78, 4), (214, 132, 16), (250, 186, 56)],
+        [(150, 76, 4), (220, 130, 16), (252, 186, 54)] if bright else [(128, 62, 4), (196, 112, 14), (238, 164, 44)]))]
     pale = material("pale", [(130, 104, 76), (198, 170, 134), (240, 222, 190)], (.5, .5, .5), detail=5, bump=.4)
     foot = material("foot", [(84, 60, 38), (140, 108, 74), (190, 156, 116)], (.45, .45, .45), detail=6, bump=.7)
+    if bright:
+        material("plinth", [(96, 62, 22), (146, 100, 44), (190, 140, 74)], (.4, .4, .4), detail=4, bump=.3, contrast=(.1, .9))
     orange = material("orange", [(110, 44, 4), (180, 86, 18), (232, 130, 40)], (.6, .6, .1), detail=5, bump=.6)
     trim = material("trim", [(170, 96, 4), (234, 158, 20), (255, 208, 70)], (.5, .5, .5), detail=5, bump=.4)
     flat = lambda name, a, b: material(name, [a, b], (.8, .8, .8), bump=.1)
@@ -887,6 +891,16 @@ def moved(by, build):
         o.location = o.location + Vector(by)
 
 
+def stretched(middle, along, build):
+    """Makes what `build` makes longer along y, seen from `middle`."""
+    before = set(bpy.data.objects)
+    build()
+    bpy.context.view_layer.update()
+    m = Matrix.Translation((0, middle, 0)) @ Matrix.Scale(along, 4, (0, 1, 0)) @ Matrix.Translation((0, -middle, 0))
+    for o in set(bpy.data.objects) - before:
+        o.matrix_world = m @ o.matrix_world
+
+
 def shed(x0, y0, x1, y1, high, rise, wood, roof, back_=None):
     """An open shed of posts with a roof of planks, its ridge along y."""
     for x in (x0, x1):
@@ -917,3 +931,9 @@ def buck(a, b):
     """The skin of a deer: dark along the back, paler at its feet."""
     k = abs(a) / 7 + .5 * noise.noise((a * .3, b * .3, 2))
     return (206, 150, 92) if k > 1.3 else (158, 84, 34) if k > .4 else (112, 52, 20)
+
+
+def fox(a, b):
+    """A light red skin with a dark back."""
+    k = abs(a) / 7 + .4 * noise.noise((a * .3, b * .3, 6))
+    return (238, 190, 120) if k > 1.35 else (224, 132, 44) if k > .32 else (136, 66, 22)
