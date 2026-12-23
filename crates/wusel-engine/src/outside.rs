@@ -91,11 +91,19 @@ pub fn copy(text: &str) {
     *OWN.lock().unwrap_or_else(|e| e.into_inner()) = text.to_owned();
     #[cfg(not(target_os = "android"))]
     clipboard(|c| c.set_text(text));
+    #[cfg(target_os = "android")]
+    if !crate::android::copy(text) {
+        log::warn!("no clipboard: the text stays in the game");
+    }
 }
 
 pub fn paste() -> String {
     #[cfg(not(target_os = "android"))]
     if let Some(t) = clipboard(|c| c.get_text()) {
+        return t;
+    }
+    #[cfg(target_os = "android")]
+    if let Some(t) = crate::android::paste() {
         return t;
     }
     OWN.lock().unwrap_or_else(|e| e.into_inner()).clone()
