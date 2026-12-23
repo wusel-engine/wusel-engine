@@ -48,7 +48,10 @@ fn resource_byte(value: u16) -> u8 {
 }
 
 pub fn read(data: &[u8]) -> Result<Document> {
-    let map = Map::parse(data)?;
+    document(&Map::parse(data)?)
+}
+
+pub fn document(map: &Map) -> Result<Document> {
     let head = &map.header;
     if head.height % 2 != 0 {
         return Err(Error::Invalid("the map has an odd number of rows".into()));

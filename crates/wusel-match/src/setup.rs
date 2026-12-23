@@ -9,6 +9,7 @@
 
 use crate::ai::{self, Computer};
 use crate::mixed::{Mixed, PartS2, PartS3};
+use crate::repeat::{Repeat, most_players};
 use crate::starts::{Node, Starts};
 use crate::{AllChanges, Changes, GameId, Match, Rulebook, Scenery, files, options};
 use serde::{Deserialize, Serialize};
@@ -160,6 +161,8 @@ pub struct Setup {
     pub wl: Option<WlGame>,
     /// Where the settlements begin.
     pub starts: Starts,
+    /// How often the map is there side by side.
+    pub repeat: Repeat,
 }
 
 /// What a match of Widelands is about, and what everybody begins with.
@@ -321,7 +324,7 @@ pub enum Problem {
 }
 
 /// The colour of a place as long as nobody chooses another: the game's own order.
-fn usual_color(game: GameId, place: usize) -> u8 {
+pub(crate) fn usual_color(game: GameId, place: usize) -> u8 {
     // Settlers II: blue, yellow, red, violet, black, green, orange, white, then all others.
     const S2: [u8; 8] = [1, 3, 0, 4, 11, 2, 5, 7];
     // Settlers I: light blue, red, violet, yellow.
@@ -349,6 +352,12 @@ impl Setup {
 
     /// A setup for any map, with what the map suggests.
     pub fn for_map(map: &MapData, title: &str, host: &str, games: Vec<GameId>) -> Result<Setup, String> {
+        let mut setup = Setup::of_map(map, title, host, games)?;
+        setup.know_map(map);
+        Ok(setup)
+    }
+
+    fn of_map(map: &MapData, title: &str, host: &str, games: Vec<GameId>) -> Result<Setup, String> {
         let about = Map { game: map.game(), name: title.into(), checksum: 0 };
         match map {
             MapData::S4(m) => Setup::for_s4(m, title, host, games).map_err(|e| e.to_string()),
@@ -525,6 +534,7 @@ impl Setup {
     pub fn set_map(&mut self, map: Map, places: Vec<Option<Tribe>>) {
         let before = std::mem::replace(&mut self.map, map).game;
         (self.campaign, self.mission) = (false, None);
+        self.repeat = Repeat::default();
         (self.starts.now, self.starts.areas) = (None, Vec::new());
         let mut old = std::mem::take(&mut self.places);
         // Nobody has chosen a colour yet: those of the other game then.
@@ -581,17 +591,10 @@ impl Setup {
     /// number of the map ([`Spots::own`](crate::starts::Spots::own)). At most
     /// what the rules of the game can do.
     pub fn set_places(&mut self, count: usize) {
-        let most = match self.map.game {
-            GameId::S1 | GameId::S2 | GameId::Wl => wusel_s2::loader::MAX_PLAYERS,
-            GameId::S3 => wusel_s3::player::MAX_PLAYERS,
-            GameId::S4 => wusel_game::MAX_PLAYERS,
-        };
-        let count = count.clamp(1, most);
+        let count = count.clamp(1, most_players(self.map.game));
         self.places.truncate(count);
         while self.places.len() < count {
-            let used = |c: u8| self.places.iter().any(|p| p.color == c);
-            let usual = usual_color(self.map.game, self.places.len());
-            let color = std::iter::once(usual).chain(0..COLORS).find(|c| !used(*c)).unwrap_or(usual);
+            let color = self.free_color(self.places.len());
             self.places.push(Place { tribe: None, fixed: false, team: 0, color, computer: None, closed: false, at: None, guise: None });
         }
         for p in self.people.iter_mut().filter(|p| p.place.is_some_and(|at| usize::from(at) > count)) {
@@ -675,6 +678,7 @@ impl Setup {
     pub fn remove_machine(&mut self, number: u32) {
         self.machines.retain(|m| m.number != number);
         self.people.retain(|p| p.machine != number);
+        self.fit_repeat(0);
         self.free_starts();
     }
 
@@ -687,6 +691,9 @@ impl Setup {
         match wish {
             Wish::Join { local, name: n, device } => {
                 if (local as usize) < MAX_LOCAL && self.person(machine, local).is_none() {
+                    if self.free_place().is_none() {
+                        self.fit_repeat(1);
+                    }
                     let place = self.place_for_new().or_else(|| self.computer_makes_room());
                     self.people.push(Person { machine, local, name: name(&n), device, place, ready: false });
                     self.people.sort_by_key(|p| (p.machine, p.local));
@@ -767,6 +774,7 @@ impl Setup {
                 }
             }
         }
+        self.fit_repeat(0);
         self.free_starts();
         *self != before
     }
@@ -1084,6 +1092,9 @@ impl Setup {
         }
         s.draw_tribes(&[], seed);
         s.complete_starts(map, book, seed)?;
+        s.mirrored_starts(map, book)?;
+        // (a script next to the map's file counts on the one map)
+        let path = path.filter(|_| s.repeat.is_once());
         let mut m = match map {
             MapData::S4(m) => s.begin_s4(m, path, book, seed),
             MapData::S2(m) => s.begin_s2(m, seed),
@@ -1476,7 +1487,9 @@ fn s2_mission(campaign: &str, mission: &str) -> Result<&'static wusel_s2::campai
 
 /// Four as in the original, more where there is room.
 pub fn s1_parties(world: &World) -> u8 {
-    if world.size.number() < 5 { 4 } else { 8 }
+    let (across, down) = world.size.repeat();
+    let once = if world.size.number() < 5 { 4 } else { 8 };
+    u8::try_from(once * usize::from(across) * usize::from(down)).unwrap_or(u8::MAX).min(most_players(GameId::S1) as u8)
 }
 
 /// What is to be done in the first training games of Settlers I; in the last one there is

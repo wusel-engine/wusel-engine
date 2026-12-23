@@ -17,6 +17,7 @@ pub mod folders;
 pub mod guise;
 pub mod mixed;
 pub mod options;
+pub mod repeat;
 pub mod save_layout;
 pub mod setup;
 pub mod starts;

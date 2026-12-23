@@ -98,6 +98,13 @@ pub fn read(data: Vec<u8>) -> Result<Document> {
     Ok(doc)
 }
 
+/// A map of Settlers II that has been read already.
+pub fn of_s2(map: &wusel_formats_s2::Map) -> Result<Document> {
+    let doc = s2::document(map)?;
+    doc.validate()?;
+    Ok(doc)
+}
+
 /// Opens a map file of any kind.
 pub fn open(path: &Path) -> Result<Document> {
     read(file::read_limited(path)?)
