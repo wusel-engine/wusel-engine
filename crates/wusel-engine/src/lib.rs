@@ -13,6 +13,7 @@ pub mod audio;
 pub mod campaign;
 pub mod computers;
 pub mod crash;
+pub mod critters;
 pub mod cursor;
 pub mod game_flow;
 pub mod hd;

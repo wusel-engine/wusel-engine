@@ -1157,6 +1157,7 @@ impl Scene {
         self.mil.selected = self.ui.units.clone();
         let (w, h) = self.ui.screen;
         self.ui.view_center = self.pick(w as f32 / 2.0, h as f32 / 2.0, w, h);
+        self.mil.critters.center = self.ui.view_center;
         self.ui
             .update(self.session.game(), player, &self.audio.settings);
         for snd in std::mem::take(&mut self.ui.script.sounds) {
@@ -2025,6 +2026,49 @@ impl Scene {
                     sprite,
                     at: hpos(ef.at),
                     order: (ef.at.y as u32 * 4 + 3, ef.at.x as u32),
+                    fraction: 1.0,
+                    tint: [255; 4],
+                });
+            }
+        }
+        // butterflies, birds, seagulls (effects, too); fish, dolphins, sharks (animals)
+        if let Some(gfx) = self.sets.get(6) {
+            for f in &self.mil.critters.flyers {
+                if self.mil.fog_at(f.from) >= 3 && self.mil.fog_at(f.to) >= 3 {
+                    continue;
+                }
+                let age = (tick_f - f.start as f32).max(0.0);
+                let job = f.job as usize;
+                let frame = (age as usize + f.frame as usize) % gfx.frame_count(job, f.dir).max(1);
+                let Some(image) = gfx.frame(job, f.dir, frame) else { continue };
+                let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
+                    continue;
+                };
+                let (a, b) = (hpos(f.from), hpos(f.to));
+                let t = (age / f.ticks.max(1) as f32).min(1.0);
+                out.push(Draw {
+                    sprite,
+                    at: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t],
+                    order: (f.from.y.max(f.to.y) as u32 * 4 + 3, f.to.x as u32),
+                    fraction: 1.0,
+                    tint: [255; 4],
+                });
+            }
+        }
+        if let Some(gfx) = self.sets.get(8) {
+            for s in &self.mil.critters.swimmers {
+                let (job, age) = (s.job as usize, (tick_f - s.start as f32).max(0.0) as usize);
+                if self.mil.fog_at(s.at) >= 3 || age >= gfx.frame_count(job, s.dir) {
+                    continue;
+                }
+                let Some(image) = gfx.frame(job, s.dir, age) else { continue };
+                let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
+                    continue;
+                };
+                out.push(Draw {
+                    sprite,
+                    at: hpos(s.at),
+                    order: (s.at.y as u32 * 4 + 1, s.at.x as u32),
                     fraction: 1.0,
                     tint: [255; 4],
                 });
