@@ -645,6 +645,10 @@ fn make_session(args: &Args) -> Result<(session::Session, u32)> {
     if let Ok(d) = std::env::var("WUSEL_DIFFICULTY") {
         l.difficulty = d.parse().unwrap_or(0);
     }
+    // "5,0": the tribes of the players, for tests
+    if let Ok(t) = std::env::var("WUSEL_TRIBES") {
+        l.tribes = t.split(',').filter_map(|t| t.trim().parse().ok()).collect();
+    }
     platform::get().game_started(Some(&l));
     launch_game(&l, rules)
 }
