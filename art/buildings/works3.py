@@ -21,11 +21,11 @@ def egypt():
     return (gold, pale, foot, orange), trim, teeth
 
 
-def rome(tiles=((70, 18, 0), (134, 40, 2), (202, 66, 6), (255, 110, 26))):
+def rome():
     """walls, tiles, ridge, bricks, slate, red boards."""
     walls = [material(f"rubble{i}", c, (.9, .9, .9), detail=7, bump=.7, contrast=(.22, .78)) for i, c in enumerate((
         [(70, 66, 50), (140, 134, 108), (214, 206, 178)], [(54, 54, 42), (112, 110, 90), (180, 176, 150)], [(96, 82, 60), (172, 152, 120), (238, 222, 190)]))]
-    clay = straw_colors("clay", list(tiles), (.5, .5, .5), .8, 3)
+    clay = straw_colors("clay", [(70, 14, 0), (130, 32, 2), (196, 54, 6), (250, 96, 24)], (.5, .5, .5), .8, 3)
     ridge = material("ridge", [(84, 22, 0), (152, 42, 6), (212, 70, 18)], (.4, .4, .4), bump=.4)
     brick = [material(f"brick{i}", c, (.6, .6, .6), detail=5, bump=.5) for i, c in enumerate((
         [(92, 24, 10), (168, 62, 34), (228, 124, 88)], [(70, 18, 8), (132, 44, 24), (196, 92, 60)]))]
@@ -56,7 +56,7 @@ def boarded_door(x0, x1, high, mat, wood, y=-1.0, posts_=True):
 
 def ammo_roman():
     """Bolts for the ballista: a joiner's house of stone with red tiles; the bolts lie on trestles before it and stand in a barrel."""
-    walls, clay, ridge, brick, slate, red = rome(((70, 14, 0), (130, 32, 2), (196, 54, 6), (250, 96, 24)))
+    walls, clay, ridge, brick, slate, red = rome()
     pale = material("ash", [(150, 96, 30), (222, 166, 76), (255, 218, 136)], (.7, .7, .06), detail=4, bump=.4)
     crimson = material("crimson", [(120, 4, 4), (204, 20, 14), (244, 70, 44)], (.5, .5, .5))
     W, D, H, R = 42, 54, 35, 23
@@ -218,7 +218,7 @@ def ammo_egypt():
     walls_(W, D, H, I, mats, trim, (1, 12, 36, 28))
     crown(I, I, W - I, D - I, H, trim, bands, mats[2], 5)
     turret((W / 2 + 3, D / 2 + 3, H + 8), 28, 13, mats, trim, bands)
-    gate((24, 1.6, 0), (0, -1), 22, 27, mats, trim, 17)
+    gate((24, 1.6, 0), (0, -1), 22, 27, mats, trim, 17, paint=[trim, teal[2]])
     # the yard: worn stones round golden ones, a wall behind it that bends
     for n, (q, h, m) in enumerate(((3, 4, mats[2]), (0, 9, mats[0]))):
         for w in shaft(-37 - q, 1 - q, -1, 38 + q, 0, h):
@@ -272,20 +272,42 @@ def ammo_egypt():
 
 def walls_(W, D, H, I, mats, trim, door=None, pale=True):
     """The plinth and the leaning walls of an Egyptian house. `door`: (wall, from, to, height)."""
-    for n, (q, h, m) in enumerate(((7, 2.8, mats[2]), (3.6, 5.6, mats[2]))):
-        for w in shaft(-q, -q, W + q, D + q, 0, h):
-            blocks(w, m, 3, 9, 3.4, even=.5, gap=.06)
+    slab = material("slab", [(56, 34, 14), (104, 70, 32), (156, 112, 60)], (.12, .12, .3), detail=6, bump=.5, contrast=(.2, .8))
+    for q, h, z in ((8, 2.6, 0), (5.4, 2.6, 2.4)):
+        box((W / 2, D / 2, z), (W + 2 * q, D + 2 * q, h), slab, wear=1.6)
+    for w in shaft(-1.6, -1.6, W + 1.6, D + 1.6, 3, 7.4):
+        blocks(w, mats[2], 4.4, 9, 2.6, even=.5, gap=.06)
     for k, w in enumerate(shaft(0, 0, W, D, 0, H, I)):
         back(w, mats[3])
         hole = door and door[0] == k
         blocks(w, mats[0], 6.6, 12, 1.8, even=.6, gap=.055, skip=(lambda s, t: door[1] < s + I * t / H < door[2] and t < door[3]) if hole else None)
-    for z in (5, 12, 19, 26, 33, 40, 47, 54):
-        if z > H - 5:
-            break
-        i = I * z / H
-        for x, y in ((i, i), (W - i, i), (i, D - i)):
+    # a corner of golden knots, a golden course round the foot, painted fans on it
+    lean = lambda z: I * z / H
+    z = 7.0
+    n = 0
+    while z < H - 3:
+        for x, y in ((lean(z), lean(z)), (W - lean(z), lean(z)), (lean(z), D - lean(z))):
             if few(.4):
-                box((x, y, z), (6.4, 6.4, 5) if (z // 7) % 2 else (5.2, 5.2, 5), mats[0][(z // 7) % 2], wear=.8)
+                box((x, y, z), (5.8, 5.8, 3.4) if n % 2 else (4.4, 4.4, 2.6), [mats[3], trim][n % 2], wear=.9)
+        z += 3.3 if n % 2 else 2.5
+        n += 1
+    if framed():
+        return
+    c = 13.5
+    e = lean(c) - 1.4
+    a, b = (door[1] - 3, door[2] + 3) if door and door[0] == 1 else (W / 2, W / 2)
+    beam((e, e, c), (e, D - e, c), 2.6, trim)
+    beam((e, e, c), (a, e, c), 2.6, trim)
+    beam((b, e, c), (W - e, e, c), 2.6, trim)
+    paint = [teals()[0], material("ivory", [(196, 180, 140), (250, 242, 214)], (.6, .6, .6), bump=.1), teals()[2]]
+    walls = ((lambda u, z: Vector((lean(z) - 1.5, u, z)), (9, D - 9)), (lambda u, z: Vector((u, lean(z) - 1.5, z)), (W - 7, *((7,) if a > 14 else ()))))
+    for at, spots in walls:
+        for u in spots:
+            for k in range(-2, 3):
+                f, t = k * .34, 12.5 - abs(k)
+                d = (math.sin(f), math.cos(f))
+                g = lambda along, side: at(u + 1.1 * k + d[0] * along + d[1] * side, c + 1 + d[1] * along - d[0] * side)
+                mesh("blade", [g(0, 0), g(t * .6, 1.25), g(t, 0), g(t * .6, -1.25)], [(0, 1, 2, 3)], paint[abs(k) % 3])
 
 
 def ammo_amazon():
@@ -586,11 +608,10 @@ def ears(at, high, mats, lean, w=.7, awn=6.0):
 
 def barley_egypt():
     """Where the barley for the beer grows: two granaries with domes and a low house with a sheaf on its threshing floor, a
-    plot of barley beside it, a shadoof that lifts water out of a basin."""
+    plot of barley beside it, sheaves by the way in."""
     mats, trim, teeth = egypt()
     clay_ = material("adobe", [(136, 74, 2), (210, 132, 14), (250, 188, 48)], (.16, .16, .16), detail=7, bump=.7, contrast=(.2, .8))
     plaster = material("plaster", [(112, 88, 64), (192, 160, 122), (244, 220, 184)], (.3, .3, .3), detail=7, bump=.6, contrast=(.22, .78))
-    water = material("water", [(20, 80, 140), (70, 150, 204), (190, 232, 250)], (.25, .25, .25), rough=.25, bump=.3)
     leafy = material("blade", [(26, 60, 4), (76, 130, 20), (168, 206, 70)], (.4, .4, .4), detail=4, bump=.3)
     ear = barley()
     red = reds()
@@ -619,39 +640,22 @@ def barley_egypt():
     # the threshing floor
     sheaf((20, 20, H + 8), 19, ear, (-1.5, -1.5), 7.4, 74)
     # a plot of barley inside a kerb
-    x0, x1, y0, y1 = -31, -3, 6, 46
+    x0, x1, y0, y1 = -34, -4, 0, 44
     for w in shaft(x0, y0, x1, y1, 0, 5):
         blocks(w, [mats[2], mats[1]], 5, 8, 3, even=.5, gap=.06)
     ground_ = M["earth"]
     mesh("soil", [(x0 + 1, y0 + 1, 4), (x1, y0 + 1, 4), (x1, y1 - 1, 4), (x0 + 1, y1 - 1, 4)], [(0, 1, 2, 3)], ground_)
     if not framed():
-        for i in range(5):
-            for j in range(8):
-                x, y = x0 + 4 + i * 5.4 + rnd.random() * 1.6, y0 + 3.4 + j * 4.7 + rnd.random() * 1.6
-                ears((x, y, 4), 14 + rnd.random() * 4, [ear[0], ear[1], leafy], (-3 - rnd.random() * 1.6, -2 + rnd.random()), .8, 6)
+        for i in range(4):
+            for j in range(9):
+                x, y = x0 + 5 + i * 7 + rnd.random(), y0 + 3.4 + j * 4.7 + rnd.random()
+                ears((x, y, 4), 17 + rnd.random() * 2.4, [ear[0], ear[1], leafy], (-2.4 - rnd.random(), -1.6 + rnd.random() * .6), 1.1, 7)
                 for k in range(3):
                     a = rnd.random() * 6.283
                     curve([(x, y, 4), (x + math.cos(a), y + math.sin(a), 9), (x + 3.4 * math.cos(a), y + 3.4 * math.sin(a), 11.5)], .9, leafy, 4, .02, .2)
     # sheaves beside the way in
-    for x, y, q in ((W - 1, -15, 1), (W + 13, -13, 1.1)):
-        sheaf((x, y, 0), 17 * q, ear, (rnd.random() * 2 - 1, 2), 6.0, 54)
-    # the basin and the shadoof
-    b = (-13, -15)
-    bricks(b, [(12, 0), (14.4, 9)], [mats[0][0], mats[0][1], mats[2]], 4.4, 7.4, 3, filled=False)
-    if not framed():
-        curve([(b[0] + 14 * math.cos(t), b[1] + 14 * math.sin(t), 9.2) for t in [2 * math.pi * k / 30 for k in range(32)]], 1.9, mats[1], 8, .06)
-        lathe((*b, 0), [(13, 8.4), (.2, 8.5)], water, 24, .3)
-    p = Vector((-36, 1, 0))
-    q = Vector((.7, .7, 0))
-    for k in (-3, 3):
-        beam(p + q * k * 1.6, p + q * k + Vector((0, 0, 26)), 3.4, M["plank"])
-    beam(p - q * 5.6 + Vector((0, 0, 25)), p + q * 5.6 + Vector((0, 0, 25)), 3, M["beam"])
-    s, t = p + Vector((-7, 9, 17)), p + Vector((23, -16, 37))
-    stick(s, t, 2.6, M["plank"], 1.7, .1, cut=M["cut"])
-    if not framed():
-        stone(s, (6, 6, 5), mats[2], seed=3)
-        stick(t, t + Vector((0, 0, -17)), .7, M["rope"], n=5)
-        cask((t.x, t.y, 12), 4, 8, (M["plank"], M["beam"]), M["iron"], 9)
+    for x, y, q in ((W + 4, -15, 1.25),):
+        sheaf((x, y, 0), 19 * q, ear, (.6, 2), 7.6, 70)
 
 
 # ---- sulfur mines -----------------------------------------------------------------------------------------------------
