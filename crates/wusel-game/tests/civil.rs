@@ -520,6 +520,21 @@ fn the_healer_cures_wounded_soldiers() {
     assert!(seen, "the healer worked");
 }
 
+#[test]
+fn a_woodcutter_without_trees_says_so() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let hut = place(&mut g, 1, "WOODCUTTERHUT");
+    run_until(&mut g, 2000, |g| g.entities.building(hut).unwrap().worker_inside).expect("a woodcutter");
+    let at = g.entities.get(hut).unwrap().pos;
+    let told = |g: &Game| g.notices.iter().any(|n| *n == (1, at, wusel_game::notices::Notice::NoWood));
+    assert!(run_until(&mut g, 1000, told).is_none(), "there are trees");
+    for c in cells_near(at, 74).filter(|&c| g.world.inside(c)).collect::<Vec<_>>() {
+        let i = g.world.idx(c);
+        g.world.deco[i] = 0;
+    }
+    assert!(run_until(&mut g, 20_000, told).is_some(), "no wood, and not a word");
+}
+
 // ------------------------------------------------------------- military
 
 #[test]

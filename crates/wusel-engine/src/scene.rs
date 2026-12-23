@@ -736,6 +736,9 @@ pub struct Scene {
     /// Placement markers for the selected building: cell → level (1..8).
     markers: std::collections::HashMap<Pos, u8>,
     marker_scan: (Option<u16>, u32, usize),
+    /// Way of the goods of the market place or port in the panel: (building,
+    /// destination, tick block), cells.
+    trade_route: ((u32, u32, u32), Vec<Pos>),
     view: (u32, u32),
     minimap: crate::minimap::Minimap,
     minimap_sprite: Option<SpriteRef>,
@@ -1016,6 +1019,7 @@ impl Scene {
             cursor: (0.0, 0.0),
             markers: std::collections::HashMap::new(),
             marker_scan: (None, 0, 0),
+            trade_route: Default::default(),
             view: (1, 1),
             audio,
             minimap,
@@ -1410,6 +1414,24 @@ impl Scene {
             move |y: i32| (left / landscape::TILE_W + y as f32 * 0.5).floor() as i32 - 2,
             cols,
         )
+    }
+
+    /// The way shown on the map, looked for again now and then.
+    fn update_trade_route(&mut self) {
+        let g = self.session.game();
+        let id = match self.ui.context {
+            crate::ui::Context::Building { id } => id,
+            _ => 0,
+        };
+        let target = if id == 0 { 0 } else { g.trade_target(id) };
+        let key = match target {
+            0 => (0, 0, 0),
+            t => (id as u32, t as u32, g.tick / 256),
+        };
+        if key != self.trade_route.0 {
+            let way = if target == 0 { Vec::new() } else { g.trade_route(id) };
+            self.trade_route = (key, way);
+        }
     }
 
     /// Check up to `budget` cells of the visible area for the selected
@@ -1837,6 +1859,23 @@ impl Scene {
                         sprite,
                         at,
                         order: (p.y as u32 * 4, p.x as u32),
+                        fraction: 1.0,
+                        tint: [255; 4],
+                    });
+                }
+            }
+            // red balls: the way from the market place or port in the panel to
+            // its destination
+            let ball = match self.trade_route.1.is_empty() {
+                true => None,
+                false => self.sprites.get(&gpu.device, &gpu.queue, gfx, 17, 0),
+            };
+            if let Some(sprite) = ball {
+                for &p in self.trade_route.1.iter().filter(|&&p| g.world.inside(p)) {
+                    out.push(Draw {
+                        sprite,
+                        at: hpos(p),
+                        order: (p.y as u32 * 4 + 3, p.x as u32),
                         fraction: 1.0,
                         tint: [255; 4],
                     });
@@ -2759,6 +2798,7 @@ impl Scene {
         self.refresh_world(gpu, self.land_rect(w, h));
         self.view = (w, h);
         self.scan_markers(1500);
+        self.update_trade_route();
         let tick_f = self.tick_f();
         let audio_view = crate::audio::View::new(&self.camera, w, h);
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
@@ -2934,17 +2974,7 @@ impl Scene {
         );
         // tutorial marker / world cursor: a pulsing frame on the cell
         let pulse = (self.session.game().tick % 16) as f32 / 16.0;
-        let mut marks = self.marker_points(w, h);
-        if let crate::ui::Context::Building { id } = self.ui.context {
-            // the trade destination of the market place / port in the panel
-            let g = self.session.game();
-            if let Some(e) = g.entities.get(g.trade_target(id)) {
-                let wd = &g.world;
-                let at =
-                    landscape::point_pos(e.pos.x as u32, e.pos.y as u32, wd.height[wd.idx(e.pos)]);
-                marks.push((to_screen(&self.camera, w, h, [at[0], at[1] - 30.0]), true));
-            }
-        }
+        let marks = self.marker_points(w, h);
         for (p, cursor) in marks {
             let white = self.white(gpu);
             let r = 14.0 + 6.0 * pulse;

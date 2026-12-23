@@ -86,8 +86,12 @@ impl Game {
         self.start_transport(c, pile, slot, good);
     }
 
-    /// A storage slot that ran empty becomes free again.
+    /// A storage slot that ran empty becomes free again, unless trade still
+    /// asks for its good.
     pub fn release_slot_if_empty(&mut self, pile: Id) {
+        if self.trade_wanted(pile) > 0 {
+            return;
+        }
         if let Some(p) = self.entities.pile_mut(pile) {
             if p.role == PileRole::Trade && p.amount == 0 && p.coming == 0 && p.leaving == 0 {
                 p.good = 0;

@@ -993,7 +993,10 @@ impl Game {
                     }
                     if carrier {
                         let b = self.entities.pile(dest).map_or(0, |p| p.building);
-                        if let Some(bt) = self.entities.building(b).map(|b| b.btype) {
+                        // goods for export do not count as arrived (trade.rs)
+                        let export = self.trade_unit_arrived(b, dest, g, 1);
+                        let bt = self.entities.building(b).map(|b| b.btype);
+                        if let Some(bt) = bt.filter(|_| !export) {
                             crate::script_api::good_arrived(self, bt, g);
                         }
                     }

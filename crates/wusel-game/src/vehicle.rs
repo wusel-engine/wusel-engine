@@ -759,6 +759,11 @@ impl Game {
     /// reached cell.
     fn vehicle_path(&self, id: Id, start: Pos, goal: Pos, avoid: bool) -> Option<Vec<u8>> {
         let ship = self.entities.vehicle(id).is_some_and(|v| is_ship(v.vtype));
+        self.route(ship, id, start, goal, avoid)
+    }
+
+    /// [`Game::vehicle_path`] for a kind of vehicle; `id` may be 0.
+    pub(crate) fn route(&self, ship: bool, id: Id, start: Pos, goal: Pos, avoid: bool) -> Option<Vec<u8>> {
         let w = &self.world;
         let n = w.w;
         let cost = |c: Pos| -> Option<u32> {
@@ -1535,9 +1540,7 @@ impl Game {
         if tick % 4 == 2 {
             self.boarding_check();
         }
-        if tick % 31 == 7 {
-            self.trade_update();
-        }
+        self.trade_update();
         if tick % 64 == 41 {
             self.vehicle_cleanup();
         }
@@ -1560,7 +1563,9 @@ impl Game {
     pub fn vehicle_target_props(&self, id: Id) -> Option<(u8, u8)> {
         let v = self.entities.vehicle(id)?;
         let w = warrior_type(v.vtype);
-        if !v.ready() || v.aboard != 0 {
+        // an ordinary cart is only worth it with goods on it
+        let empty = v.vtype == vt::CART && !v.foundation && !self.trade_loaded(id);
+        if !v.ready() || v.aboard != 0 || empty {
             return Some((w, 0));
         }
         Some((w, tf::MELEE | tf::RANGED | tf::VISIBLE))

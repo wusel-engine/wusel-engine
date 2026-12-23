@@ -247,6 +247,7 @@ impl Game {
         if let Some(p) = self.entities.pile_mut(dest) {
             p.coming += 1;
         }
+        self.trade_unit_sent(dest); // trade.rs
         let list = self.rules().names().g("JOB_CARRIER_TRANSPORT_GOOD");
         let cpos = self.entities.get(c).unwrap().pos;
         let mut run = JobRun::new(list, 0, cpos);

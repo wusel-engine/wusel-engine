@@ -869,8 +869,10 @@ impl Game {
                 if u.is_some_and(|u| u.guard) {
                     return Some((wt::DOOR, tf::MELEE | tf::VISIBLE));
                 }
-                // a disguised thief/saboteur cannot be hit
-                let mut f = if self.is_disguised(id) {
+                // a disguised thief/saboteur cannot be hit, a donkey only
+                // while he brings goods to a market place
+                let idle = s.stype == crate::ids::settler::DONKEY && !self.trade_loaded(id);
+                let mut f = if self.is_disguised(id) || idle {
                     0
                 } else {
                     tf::MELEE | tf::RANGED
@@ -966,6 +968,16 @@ impl Game {
             return;
         }
         let (owner, pos, tribe) = (e.owner, e.pos, e.tribe);
+        // loaded donkeys and carts drop their goods and are not hurt
+        let bearer = match &e.kind {
+            Kind::Settler(s) => s.stype == crate::ids::settler::DONKEY,
+            Kind::Vehicle(v) => v.vtype == crate::vehicle::vt::CART && !v.foundation,
+            _ => false,
+        };
+        if bearer {
+            self.trade_robbed(target);
+            return;
+        }
         let eff = match &e.kind {
             Kind::Settler(s) if s.stype == crate::dark::MANAKOPTER => {
                 // manakopter armour

@@ -578,12 +578,11 @@ fn trade_route_moves_goods_between_market_places() {
         imported(g) >= 10
     })
     .unwrap_or_else(|| panic!("imported only {}", imported(&g)));
-    assert!(donkey_seen, "≥ 7 units waiting go by donkey");
-    assert_eq!(
-        g.trade_state(a).unwrap().orders[gd("BOARD") as usize],
-        0,
-        "order used up"
-    );
+    assert!(donkey_seen, "10 units go by donkey");
+    let t = g.trade_state(a).unwrap();
+    let i = gd("BOARD") as usize;
+    assert_eq!((t.orders[i], t.leave[i]), (0, 0), "order used up");
+    assert!(t.wanted.values().all(|&n| n == 0));
     // imports are offered to the economy, exports are not
     let imp = g.trade_state(b).unwrap().imports[0];
     assert!(
@@ -595,6 +594,61 @@ fn trade_route_moves_goods_between_market_places() {
         )
         .is_some()
     );
+}
+
+/// A donkey stands at the market place until his two bags are full; on the way
+/// a soldier's hit makes him drop them. Without goods nobody attacks him.
+#[test]
+fn donkeys_wait_until_they_are_full() {
+    use wusel_game::trade::{ALWAYS, Courier, leg};
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let start = g.players[0].start;
+    let a = place_near(&mut g, 1, bt("MARKETPLACE"), start, 40).expect("market A");
+    let ap = g.entities.get(a).unwrap().pos;
+    let b = place_near(&mut g, 1, bt("MARKETPLACE"), ap.offset(14, 10), 40).expect("market B");
+    give(&mut g, 1, ap, gd("BOARD"), 20);
+    let p = g.free_cell_near(ap.offset(-3, 3)).unwrap();
+    let donkey = g.spawn_settler(1, 60, p).unwrap();
+    let attackable = |g: &Game| {
+        let (_, f) = g.target_props(donkey).unwrap();
+        f & (wusel_game::military::tf::MELEE | wusel_game::military::tf::RANGED) != 0
+    };
+    assert!(!attackable(&g), "an idle donkey is no target");
+    cmd(&mut g, 1, Command::SetTradeTarget { id: a, target: b });
+    cmd(&mut g, 1, Command::SetTradeOrder { id: a, good: gd("BOARD"), count: ALWAYS });
+    let trip = |g: &Game| match g.veh.couriers.get(&donkey) {
+        Some(Courier::Trade { phase, load, .. }) => Some((*phase, load.iter().map(|x| x.1).sum::<u8>())),
+        _ => None,
+    };
+    run_until(&mut g, 3000, |g| trip(g).is_some_and(|t| t.0 == leg::LOADING)).expect("donkey called");
+    let mut last = 0;
+    run_until(&mut g, 6000, |g| {
+        let (l, n) = trip(g).unwrap();
+        last = n;
+        l != leg::LOADING
+    })
+    .expect("donkey leaves");
+    assert_eq!((trip(&g), last), (Some((leg::TO_TARGET, 16)), 16), "two bags of eight");
+    let t = g.trade_state(a).unwrap();
+    assert_eq!(t.leave[gd("BOARD") as usize], ALWAYS, "a continuous order stays");
+    assert!(attackable(&g));
+    run(&mut g, 60);
+    let health = g.entities.get(donkey).unwrap().health;
+    let at = g.entities.get(donkey).unwrap().pos;
+    g.decrease(donkey, 30, 2);
+    let e = g.entities.get(donkey).unwrap();
+    assert!(e.alive && e.health == health, "he is not hurt");
+    assert!(trip(&g).is_none() && !attackable(&g));
+    let lying: u32 = (g.entities.iter())
+        .filter(|e| e.alive && e.pos.dist(at) <= 12)
+        .filter_map(|e| match &e.kind {
+            Kind::Pile(p) if p.good == gd("BOARD") && p.role == PileRole::Anywhere => Some(p.amount as u32),
+            _ => None,
+        })
+        .sum();
+    assert_eq!(lying, 16, "all his goods lie there");
 }
 
 #[test]
@@ -696,6 +750,8 @@ fn vehicles_deterministic_and_resumable() {
     give(&mut a, 1, start, gd("BOARD"), 16);
     give(&mut a, 1, start, gd("IRONBAR"), 4);
     give(&mut a, 1, start, gd("HAMMER"), 1);
+    let p = a.free_cell_near(start.offset(-13, 3)).unwrap();
+    a.spawn_settler(1, 60, p);
     let cmds = vec![
         (
             5u32,
@@ -713,7 +769,7 @@ fn vehicles_deterministic_and_resumable() {
             Command::SetTradeOrder {
                 id: m1,
                 good: gd("BOARD"),
-                count: 3,
+                count: wusel_game::trade::ALWAYS,
             },
         ),
         (
@@ -739,6 +795,7 @@ fn vehicles_deterministic_and_resumable() {
     let mut b = a.clone();
     runner(&mut a, 0, 3000);
     runner(&mut b, 0, 1300);
+    assert!(!b.veh.couriers.is_empty(), "saved while a donkey is under way");
     let bytes = bincode::serialize(&b).unwrap();
     let mut c: Game = bincode::deserialize(&bytes).unwrap();
     c.rebuild_derived(rules());
