@@ -14,7 +14,7 @@ use crate::{
     look::{Font, Pic},
     paint::{WHITE, ink},
     window::{Ctx, Leaf, Window, game},
-    windows::post::words_of,
+    windows::{extras::whole_order, post::words_of},
     words::Word,
 };
 use wusel_formats_s1::content::icon;
@@ -209,7 +209,19 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Mission => page(&mut s, &cx.game.mission().map_or(String::new(), |m| m.text)),
         Window::Keyboard => page(&mut s, &cx.texts().keys),
         Window::ReadMe => page(&mut s, &cx.texts().read_me),
-        Window::Help(_) | Window::Road | Window::Ships(_) | Window::World(_) | Window::Diplomacy => {
+        Window::BuildOrder => build_order(&mut s, state),
+        Window::Thoughts => {
+            let all = cx.game.thoughts();
+            let lines: Vec<String> = all.into_iter().flat_map(|t| [vec![t.name], t.lines].concat()).collect();
+            page(&mut s, &lines.join("\n"))
+        }
+        Window::Help(_)
+        | Window::Road
+        | Window::Ships(_)
+        | Window::World(_)
+        | Window::Diplomacy
+        | Window::Trade(_)
+        | Window::Economy => {
             s.exit();
             pattern::WAVES
         }
@@ -422,9 +434,9 @@ fn worker(kind: Building) -> Job {
 
 fn garrison(s: &mut Sheet, g: &Garrison, middle: i32, pic: Pic) {
     s.pic(middle, 2, pic);
-    for (i, rank) in g.soldiers.iter().take(12).enumerate() {
+    for (i, soldier) in g.soldiers.iter().take(12).enumerate() {
         let (x, y) = (4 + 2 * (i as i32 % 4), 68 + 16 * (i as i32 / 4));
-        s.icon(x, y, 29 + (*rank).min(4) as usize);
+        s.icon(x, y, 29 + soldier.rank.min(4) as usize);
     }
     for i in 0..g.coins.min(8) as i32 {
         s.good(if i % 2 == 0 { 0 } else { 14 }, 60 + 16 * (i / 2), Good::Coins);
@@ -698,6 +710,11 @@ fn settings_menu(s: &mut Sheet) -> usize {
     ] {
         s.press(x, y, n, Act::Open(window));
     }
+    // The original has no such window: a builder leads there.
+    if let Some(pic) = head(Job::Builder).filter(|_| s.cx.game.rules().build_order) {
+        s.button(12, 56, pic, Act::Open(Window::BuildOrder));
+        s.tip(s.cx.own(Word::BuildingSequence));
+    }
     s.press(12, 104, sign::TURN, Act::Open(Window::First(Leaf::Statistics)));
     s.exit();
     pattern::BROWN
@@ -822,7 +839,7 @@ fn transport(s: &mut Sheet, state: &State) -> usize {
             Cargo::Food => Good::Bread,
             Cargo::Tools => Good::Hammer,
             Cargo::Boats => Good::Boat,
-            Cargo::Beer | Cargo::Water => return None,
+            Cargo::Beer | Cargo::Water | Cargo::Leather => return None,
         })
     };
     let all: Vec<Cargo> =
@@ -859,6 +876,55 @@ fn transport(s: &mut Sheet, state: &State) -> usize {
     }
     let normal = s.cx.game.default_settings().transport;
     s.press(0, 128, sign::DEFAULTS, game(Action::SetTransport(normal)));
+    s.exit();
+    pattern::BROWN
+}
+
+/// Lines of the list of buildings that fit on a page.
+const ORDER_LINES: usize = 10;
+
+/// The order in which building sites get their material. The original has no such window; it is
+/// like the one for the transport.
+fn build_order(s: &mut Sheet, state: &State) -> usize {
+    let now = s.cx.pending_sites.cloned().unwrap_or_else(|| s.cx.game.build_order());
+    let known: Vec<Building> = now.order.iter().copied().filter(|b| s.cx.game.may_build(*b)).collect();
+    let set = |custom: bool, order: &[Building]| {
+        game(Action::SetBuildOrder { custom, order: whole_order(order, &now) })
+    };
+    let word = if now.custom { Word::ByList } else { Word::ByAge };
+    let words = s.cx.look.wrap(Font::Small, s.cx.own(word), 120);
+    s.lines(2, words.iter().map(String::as_str).take(2));
+    s.area(rect(0, 0, 128, 22), set(!now.custom, &known));
+    let pages = known.len().div_ceil(ORDER_LINES).max(1);
+    let page = state.page % pages;
+    let chosen = state.pick.filter(|&n| n < known.len());
+    for (i, b) in known.iter().enumerate().skip(page * ORDER_LINES).take(ORDER_LINES) {
+        let y = 25 + 10 * (i - page * ORDER_LINES) as i32;
+        let mark = if chosen == Some(i) { ">" } else { "" };
+        s.write(4, y, &format!("{mark}{}", s.cx.texts().building(*b)));
+        s.area(rect(32, y - 1, 96, 10), Act::Pick(i));
+    }
+    let last = known.len().saturating_sub(1);
+    let moved = |from: usize, to: usize| {
+        let mut order = known.clone();
+        let b = order.remove(from);
+        order.insert(to, b);
+        Act::All(vec![set(now.custom, &order), Act::Page(to / ORDER_LINES), Act::Pick(to)])
+    };
+    for (i, y) in [26, 46, 66, 86].into_iter().enumerate() {
+        let act = chosen.map(|n| match i {
+            0 => (n, 0),
+            1 => (n, n.saturating_sub(1)),
+            2 => (n, (n + 1).min(last)),
+            _ => (n, last),
+        });
+        let act = act.filter(|(from, to)| from != to).map_or(Act::Nothing, |(from, to)| moved(from, to));
+        s.press(1, y, sign::TO_TOP + i, act);
+    }
+    s.press(0, 128, sign::DEFAULTS, set(now.custom, &now.usual));
+    if pages > 1 {
+        s.turn(8, Act::Page((page + 1) % pages));
+    }
     s.exit();
     pattern::BROWN
 }

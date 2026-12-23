@@ -9,15 +9,15 @@
 use crate::{
     game::{
         Action, Building, Garrison, Good, House, Inside, Job, Kept, Material, Point, Setting, Store, StoreCommand,
-        StoreOrder, Work,
+        StoreOrder, Troops, Wish, Work,
     },
     geom::rect,
     item::{Act, Item, Kind, Show, State, button, fill, icon, pic, text},
     layout::{Layout, WINDOW},
     look::{Font, Pic},
-    paint::{RED, ink},
+    paint::{GREEN, ORANGE, RED, ink},
     window::{Ctx, Topic, Window, game, help},
-    windows::stock::{cells, page_items},
+    windows::stock::{cells, page_items, wider},
     words::Word,
 };
 use wusel_formats_s2::content::{
@@ -57,6 +57,13 @@ fn trade(b: Building) -> (Option<Job>, Option<Good>) {
         GraniteMine => (Job::Miner, Some(Good::Stones)),
         LookoutTower => (Job::Scout, None),
         Catapult => (Job::Helper, None),
+        Charburner => (Job::CharBurner, Some(Good::Coal)),
+        Vineyard => (Job::Winegrower, Some(Good::Grapes)),
+        Winery => (Job::Vintner, Some(Good::Wine)),
+        Temple => (Job::TempleServant, Some(Good::Gold)),
+        Skinner => (Job::Skinner, Some(Good::Skins)),
+        Tannery => (Job::Tanner, Some(Good::Leather)),
+        LeatherWorks => (Job::LeatherWorker, Some(Good::Armor)),
         _ => return (None, None),
     };
     (Some(job), good)
@@ -162,7 +169,10 @@ fn work(cx: &Ctx, h: &House, name: &str, w: &Work) -> Layout {
     if let Some(job) = job {
         framed(&mut l, 28, 39, Pic::job(job), cx.texts().job(job));
     }
-    if let Some(good) = product {
+    if let Some(wish) = w.temple {
+        let (pic, name) = wish_of(cx, wish);
+        framed(&mut l, 196, 39, pic, &name);
+    } else if let Some(good) = product {
         framed(&mut l, 196, 39, cx.good(good), cx.texts().good(good));
     } else if h.kind == Building::DonkeyBreeding {
         framed(&mut l, 196, 39, Pic::Map(2329), cx.texts().donkey());
@@ -213,10 +223,41 @@ fn work(cx: &Ctx, h: &House, name: &str, w: &Work) -> Layout {
         let act = game(Action::BuildShips { at: h.at, ships: !ships });
         l.foot(130, 147, 43, 32).add(icon(rect(0, 0, 43, 32), Grey, pic, cx.t(519), act));
     }
+    if let Some(wish) = w.temple {
+        let next = Wish::ALL[(wish as usize + 1) % Wish::ALL.len()];
+        let act = game(Action::Temple { at: h.at, wish: next });
+        let (pic, name) = wish_of(cx, wish);
+        let tip = format!("{}: {name}", cx.own(Word::TempleWish));
+        l.foot(130, 147, 34, 32).add(button(rect(0, 0, 34, 32), Grey, Show::Pic(pic), &tip, act));
+    }
+    // The original has no building with more than two kinds of goods, apart from the mines.
+    let more = if mine { 0 } else { 29 * w.needs.len().saturating_sub(2) as i32 };
+    taller(&mut l, more);
     l
 }
 
+/// The window grows and its buttons stay at the lower edge.
+fn taller(l: &mut Layout, more: i32) {
+    l.size.1 += more;
+    l.groups.iter_mut().filter(|g| g.foot).for_each(|g| g.at.y += more);
+}
+
+/// What a temple asks for: picture and name.
+fn wish_of(cx: &Ctx, wish: Wish) -> (Pic, String) {
+    let good = |g: Good| (cx.good(g), cx.texts().good(g).to_string());
+    match wish {
+        // (the question mark)
+        Wish::Anything => (Pic::io(io::HELP), cx.own(Word::Anything).to_string()),
+        Wish::IronOre => good(Good::IronOre),
+        Wish::Coal => good(Good::Coal),
+        Wish::Stones => good(Good::Stones),
+    }
+}
+
 fn soldiers(cx: &Ctx, h: &House, name: &str, garrison: &Garrison) -> Layout {
+    let troops = cx.game.rules().troops;
+    // The original's window grows with what addons put into it.
+    let mut more = 0;
     let mut l = Layout::new(name, (226, 194), WINDOW);
     portrait(&mut l, h, 119, 111);
     framed(&mut l, 28, 39, Pic::good(Good::Sword), cx.texts().good(Good::Sword));
@@ -226,21 +267,79 @@ fn soldiers(cx: &Ctx, h: &House, name: &str, garrison: &Garrison) -> Layout {
     if let Some(g) = l.groups.last_mut() {
         g.under = false;
     }
+    if let Some(armor) = garrison.armor {
+        more += 27;
+        let tip = cx.texts().good(Good::Armor);
+        row(&mut l, Pic::good(Good::Armor), tip, 113, 87, 22, armor.stored, armor.room, None);
+    }
     let w = 22 * garrison.room as i32;
-    let g = l.group(113 - w / 2, 91, w, 24);
+    let health = if cx.opt.soldier_health { 13 } else { 0 };
+    let g = l.group(113 - w / 2, 91 + more, w, 24 + health);
     g.under = true;
-    g.add(fill(rect(0, 0, w, 24), [0, 0, 0, 150]));
-    let mut ranks = garrison.soldiers.clone();
-    ranks.sort_unstable();
-    ranks.truncate(garrison.room as usize);
-    for (i, r) in ranks.into_iter().enumerate() {
-        let job = SOLDIERS[r.min(4) as usize];
-        g.add(pic(rect(22 * i as i32, 0, 24, 24), Pic::job(job)).tip(cx.texts().job(job)));
+    g.add(fill(rect(0, 0, w, 24 + health), [0, 0, 0, 150]));
+    let mut soldiers = garrison.soldiers.clone();
+    soldiers.sort_unstable_by_key(|s| (s.rank, s.health));
+    soldiers.truncate(garrison.room as usize);
+    for (i, s) in soldiers.into_iter().enumerate() {
+        let job = SOLDIERS[s.rank.min(4) as usize];
+        let x = 22 * i as i32;
+        let mut tip = cx.texts().job(job).to_string();
+        if health > 0 {
+            tip += &format!(" {}/{}", s.health, s.full_health);
+            let color = match s.health {
+                n if n >= s.full_health => GREEN,
+                n if n * 2 > s.full_health => ORANGE,
+                _ => RED,
+            };
+            let line = format!("{}{}", s.health, if s.armor { "+" } else { "" });
+            g.add(text(rect(x, 1, 24, 12), line, Font::Medium).center().ink(ink(color)));
+        }
+        if s.armor {
+            tip += &format!(", {}", cx.texts().good(Good::Armor));
+            let back = Kind::Pic { pic: Pic::good(Good::Armor), tint: [0xA0; 3] };
+            g.add(Item::new(rect(x, health, 24, 24), back));
+        }
+        g.add(pic(rect(x, health, 24, 24), Pic::job(job)).tip(tip));
+    }
+    more += health;
+    if troops == Troops::Ranks {
+        for (rank, job) in SOLDIERS.into_iter().enumerate() {
+            let g = l.group(52, 120 + more + 26 * rank as i32, 122, 26);
+            g.add(pic(rect(0, 0, 26, 26), Pic::Map(map::ICON_BACKGROUND as u16)));
+            g.add(pic(rect(0, 0, 26, 26), Pic::job(job)).tip(cx.texts().job(job)));
+            let setting = Setting::Troops(h.at, rank as u8);
+            let limit = cx.now(setting, garrison.limits[rank]);
+            let set = |n: u8| game(Action::Set(setting, n));
+            let less = Show::Pic(Pic::io(io::LESS));
+            g.add(button(rect(33, 1, 24, 24), Red, less, cx.t(500), set(limit.saturating_sub(1))).off_if(limit == 0));
+            g.add(text(rect(57, 1, 40, 24), limit.to_string(), Font::Medium).center());
+            let most = Show::Pic(Pic::io(io::MORE));
+            let b = button(rect(97, 1, 24, 24), LightGreen, most, cx.t(501), set(limit.saturating_add(1)));
+            g.add(b.off_if(limit >= garrison.room));
+        }
+        more += 5 * 26;
     }
     feet(&mut l, cx, h);
     let act = game(Action::GoldDelivery { at: h.at, on: !garrison.gold });
     let pic = if garrison.gold { 226 } else { 227 };
     l.foot(90, 147, 32, 32).add(icon(rect(0, 0, 32, 32), Grey, pic, cx.t(273), act));
+    if let Some(armor) = garrison.armor {
+        let act = game(Action::ArmorDelivery { at: h.at, on: !armor.wanted });
+        // As with the coins the picture says what the button does.
+        let pic = if armor.wanted { Pic::NoArmor } else { Pic::good(Good::Armor) };
+        let b = button(rect(0, 0, 32, 32), Grey, Show::Pic(pic), cx.own(Word::ArmorDelivery), act);
+        l.foot(126, 147, 32, 32).add(b);
+    }
+    let home = match troops {
+        Troops::Nothing => None,
+        Troops::Strongest => Some((Word::StrongestHome, Action::StrongestHome(h.at))),
+        Troops::Ranks => Some((Word::SoldiersHome, Action::SoldiersHome(h.at))),
+    };
+    if let Some((tip, action)) = home {
+        let b = icon(rect(0, 0, 30, 32), Grey, io::HOME, cx.own(tip), game(action));
+        l.foot(16, 115, 30, 32).add(b.off_if(garrison.soldiers.len() < 2));
+    }
+    taller(&mut l, more);
     l
 }
 
@@ -248,7 +347,8 @@ const SOLDIERS: [Job; 5] =
     [Job::Private, Job::PrivateFirstClass, Job::Sergeant, Job::Officer, Job::General];
 
 fn store(cx: &Ctx, h: &House, name: &str, s: &Store, state: &State) -> Layout {
-    let mut l = Layout::new(name, (167, 416), WINDOW);
+    let wide = wider(cx);
+    let mut l = Layout::new(name, (167 + wide, 416), WINDOW);
     l.names_at = Some(317);
     let pages = 2 + s.reserve.is_some() as usize + s.expedition.is_some() as usize;
     let page = state.tab % pages;
@@ -267,7 +367,7 @@ fn store(cx: &Ctx, h: &House, name: &str, s: &Store, state: &State) -> Layout {
     let command = |k: Kept, on: bool| game(Action::Store { at: h.at, item: k, command: mode, on });
     match page {
         0 | 1 => {
-            let items = page_items(page == 1);
+            let items = page_items(cx, page == 1);
             cells(&mut l, cx, &items, &s.stock, Font::Medium, order, |k| command(k, !is_on(order(k))));
             let mut modes = vec![(15, 211, cx.t(547), 0), (62, 212, cx.t(548), 1)];
             if cx.opt.collect_goods {
@@ -306,7 +406,7 @@ fn store(cx: &Ctx, h: &House, name: &str, s: &Store, state: &State) -> Layout {
         && let Some(next) = cx.game.next_house(h.at).filter(|p| *p != h.at)
     {
         let act = Act::All(vec![Act::Close, Act::Open(Window::House(next)), game(Action::GoTo(next))]);
-        l.size.0 += if cx.is_small() { 0 } else { 30 };
+        l.size.0 += if cx.is_small() { 0 } else { (30 - wide).max(0) };
         l.foot(151, 370, 31, 32).add(icon(rect(0, 0, 31, 32), Grey, io::NEXT, cx.own(Word::NextBuilding), act));
     }
     l

@@ -2,7 +2,7 @@
 
 use crate::{
     first,
-    game::{Action, Building, Cargo, Game, Good, Nation, Point, Road, Setting},
+    game::{Action, BuildOrder, Building, Cargo, Game, Good, Nation, Point, Road, Setting},
     geom::rect,
     item::{Act, Item, State, icon},
     layout::Layout,
@@ -48,6 +48,14 @@ pub enum Window {
     World(u32),
     Mission,
     Diplomacy,
+    /// The order in which building sites are served. This and the next ones belong to addons.
+    BuildOrder,
+    /// Goods and people for an ally's store.
+    Trade(Point),
+    /// How much of what counts everybody has.
+    Economy,
+    /// What the computer players think.
+    Thoughts,
     /// Keys on the screen for a text field, for controllers.
     Letters,
     /// What only the first game has.
@@ -79,6 +87,8 @@ pub enum Topic {
     Building(Building),
     /// Number of the game's help text.
     Number(u16),
+    /// Matches about collecting goods.
+    Economy,
 }
 
 impl Window {
@@ -117,6 +127,10 @@ impl Window {
             First(_) => 40,
             Letters => 27,
             ReadMe => 28,
+            BuildOrder => 29,
+            Trade(_) => 30,
+            Economy => 31,
+            Thoughts => 32,
         }
     }
 
@@ -127,7 +141,7 @@ impl Window {
 
     /// Opens beside the pointer instead of in the middle.
     pub fn at_pointer(self) -> bool {
-        matches!(self, Self::Node(_) | Self::Road | Self::House(_) | Self::Demolish(_))
+        matches!(self, Self::Node(_) | Self::Road | Self::House(_) | Self::Demolish(_) | Self::Trade(_))
     }
 
     /// The state a new window begins with.
@@ -159,6 +173,7 @@ pub struct Ctx<'a> {
     /// What the player set and the game does not have yet.
     pub pending: &'a [(Setting, u8, u64)],
     pub pending_order: Option<&'a [Cargo]>,
+    pub pending_sites: Option<&'a BuildOrder>,
 }
 
 impl<'a> Ctx<'a> {
@@ -244,6 +259,10 @@ pub fn build(window: Window, cx: &Ctx, state: &State) -> Layout {
         Window::Mission => system::mission(cx),
         Window::Letters => system::letters(cx, state),
         Window::Diplomacy => system::diplomacy(cx),
+        Window::BuildOrder => extras::build_order(cx, state),
+        Window::Trade(at) => extras::trade(cx, at, state),
+        Window::Economy => extras::economy(cx),
+        Window::Thoughts => extras::thoughts(cx, state),
         Window::Node(at) => node::node(cx, at, state),
         Window::Road => node::road(cx),
         Window::House(at) => house::house(cx, at, state),

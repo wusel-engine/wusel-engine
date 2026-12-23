@@ -55,7 +55,7 @@ fn tabs(n: &Node) -> Vec<Tab> {
     tabs
 }
 
-const HUTS: [Building; 9] = [
+const HUTS: [Building; 10] = [
     Building::Woodcutter,
     Building::Forester,
     Building::Quarry,
@@ -65,8 +65,9 @@ const HUTS: [Building; 9] = [
     Building::Guardhouse,
     Building::LookoutTower,
     Building::Well,
+    Building::Skinner,
 ];
-const HOUSES: [Building; 13] = [
+const HOUSES: [Building; 16] = [
     Building::Sawmill,
     Building::Slaughterhouse,
     Building::Mill,
@@ -80,11 +81,33 @@ const HOUSES: [Building; 13] = [
     Building::Storehouse,
     Building::Watchtower,
     Building::Catapult,
+    Building::Winery,
+    Building::Tannery,
+    Building::LeatherWorks,
 ];
-const CASTLES: [Building; 5] =
-    [Building::Farm, Building::PigFarm, Building::DonkeyBreeding, Building::Fortress, Building::Harbor];
+const CASTLES: [Building; 8] = [
+    Building::Farm,
+    Building::PigFarm,
+    Building::DonkeyBreeding,
+    Building::Fortress,
+    Building::Harbor,
+    Building::Charburner,
+    Building::Vineyard,
+    Building::Temple,
+];
 const MINES: [Building; 4] =
     [Building::GoldMine, Building::IronMine, Building::CoalMine, Building::GraniteMine];
+
+/// Buildings of the addons are only there with them.
+pub fn exists(cx: &Ctx, b: Building) -> bool {
+    let rules = cx.game.rules();
+    match b {
+        Building::Charburner => rules.charburner,
+        Building::Vineyard | Building::Winery | Building::Temple => rules.wine,
+        Building::Skinner | Building::Tannery | Building::LeatherWorks => rules.leather,
+        _ => true,
+    }
+}
 
 /// Pages of the build tab: picture, tip, buildings.
 fn pages(cx: &Ctx, site: Size) -> Vec<(usize, usize, Vec<Building>)> {
@@ -102,7 +125,7 @@ fn pages(cx: &Ctx, site: Size) -> Vec<(usize, usize, Vec<Building>)> {
         Size::Harbor => vec![huts, houses, castles(true)],
     };
     for p in &mut pages {
-        p.2.retain(|b| cx.game.may_build(*b));
+        p.2.retain(|b| exists(cx, *b) && cx.game.may_build(*b));
     }
     pages.retain(|p| !p.2.is_empty());
     pages
@@ -177,6 +200,13 @@ pub fn node(cx: &Ctx, at: Point, state: &State) -> Layout {
             let act = and_close(Action::SetFlag(at));
             wide(&mut l, cx, pic, tip, act);
         }
+        Tab::Road if n.donkeys => {
+            let g = l.group(11, 65, 180, 36);
+            g.add(icon(rect(0, 0, 90, 36), Grey, 32, cx.t(235), and_close(Action::DigUpRoad(at))));
+            // (the picture of the original's flags beside a road)
+            let tip = cx.own(Word::DonkeyRoad);
+            g.add(icon(rect(90, 0, 90, 36), Grey, io::SET_FLAG, tip, and_close(Action::DonkeyRoad(at))));
+        }
         Tab::Road => wide(&mut l, cx, 32, 235, and_close(Action::DigUpRoad(at))),
         Tab::Attack => attack(&mut l, cx, at, n.attack.unwrap_or_default().soldiers, false, state),
         Tab::SeaAttack => attack(&mut l, cx, at, n.attack.unwrap_or_default().by_sea, true, state),
@@ -225,7 +255,12 @@ fn build(l: &mut Layout, cx: &Ctx, at: Point, site: Size, state: &State) {
         let place = rect(i % cols * cell, i / cols * cell, cell, cell);
         let act = and_close(Action::Build(at, *b));
         let show = Show::Pic(Pic::Icon(nation, *b));
-        g.add(button(place, Grey, show, cx.texts().building(*b), act).face(Face::Hidden));
+        let mut tip = cx.texts().building(*b).to_string();
+        let range = if cx.opt.ranges { cx.game.range(*b) } else { 0 };
+        if range > 0 {
+            tip += &format!(" ({}: {range})", cx.own(Word::Range));
+        }
+        g.add(button(place, Grey, show, &tip, act).face(Face::Hidden));
     }
     l.size.1 = 146 + rows * 36;
 }

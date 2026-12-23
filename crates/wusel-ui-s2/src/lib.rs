@@ -50,10 +50,10 @@
 //! |---|---|---|
 //! | Main selection (M) | changed: larger, diplomacy and more added | original; diplomacy with [`Options::diplomacy`] |
 //! | Distribution (M) | changed: larger, coloured tabs, more goods | original |
-//! | Transport | original | original |
+//! | Transport | original | original; leather only in matches with leather |
 //! | Tools | original, orders in numbers new | orders with [`Options::order_tools`] |
-//! | Military (M) | original, bar for harbours new | seven bars; the eighth with [`Options::harbor_soldiers`] |
-//! | Stock (M: the store's) | original | original |
+//! | Military (M) | original, bar for harbours new | seven bars; the eighth with [`Options::harbor_soldiers`]; without defenders where they are fixed |
+//! | Stock (M: the store's) | original | original; wider with the goods of addons |
 //! | Buildings, productivity | original, going to a building new | a click goes there with [`Options::find_buildings`] |
 //! | General statistics (M) | changed: axis at the left, lowest value new | axis at the right; [`Options::statistics_from_lowest`] |
 //! | Merchandise statistics | original | original, axis as above |
@@ -61,13 +61,15 @@
 //! | Ship register (M) | changed: no button to the harbour of destination, "2/5" new | with that button; numbers with [`Options::ship_numbers`] |
 //! | Map (M) | original | original |
 //! | Observation window | original | original |
-//! | Activity window with flags, roads, buildings, attack (M) | original; improving roads, telling allies new | original; both new things left out |
+//! | Activity window with flags, roads, buildings, attack (M) | original; improving roads, telling allies new | original; donkey roads with [`Rules::donkey_roads`](game::Rules); telling allies left out |
 //! | Road building | original | original |
-//! | Production (M), military buildings, sites | original; "5/6", next building, soldiers' health new | [`Options::building_counts`], [`Options::next_building`]; health left out |
+//! | Production (M), military buildings, sites | original; "5/6", next building, soldiers' health new | [`Options::building_counts`], [`Options::next_building`], [`Options::soldier_health`] |
 //! | Storehouse (M), headquarters, harbour | changed: collecting, exploration new | original; [`Options::collect_goods`], [`Options::exploration`] |
 //! | Demolish, end of game, keyboard, "What is this?", mission | original | original |
 //! | Game menu, save, load, music | changed | RttR's contents without its own settings; the save window fits 640 x 480 |
 //! | Diplomacy | new | with [`Options::diplomacy`] |
+//! | Building sequence, trade, economic progress | new | if the [`Rules`](game::Rules) of the match have them; larger pictures, fewer buttons |
+//! | What computer players think | new, for developers | with [`Options::thoughts`], as pages of text |
 //! | Letters on the screen | - | new, for controllers |
 //!
 //! Other things that differ or are not certain:
@@ -89,6 +91,7 @@
 //! - Hints for what is chosen with keys are on the window's lower edge.
 //! - Small views and everything about the choice by keys is new.
 
+pub mod addons;
 pub mod art;
 pub mod demo;
 pub mod first;

@@ -10,7 +10,7 @@
 use crate::{
     first::{self, panel::{self, Panel}},
     frame::{self, Frame, Handle},
-    game::{Action, Cargo, Click, Game, Point, Road, Setting},
+    game::{Action, BuildOrder, Cargo, Click, Game, Point, Road, Setting},
     geom::{Rect, rect},
     input::{Button, Event, Key, Way},
     item::{self, Act, Face, Item, Kind, Show, SliderPart, State, Touch},
@@ -94,6 +94,7 @@ pub struct Ui {
     road: Option<Road>,
     pending: Vec<(Setting, u8, u64)>,
     pending_order: Option<(Vec<Cargo>, u64)>,
+    pending_sites: Option<(BuildOrder, u64)>,
     now: u64,
     newest: Option<u32>,
     /// Keys or a controller were used last.
@@ -133,6 +134,7 @@ impl Ui {
             road: None,
             pending: Vec::new(),
             pending_order: None,
+            pending_sites: None,
             now: 0,
             newest: None,
             keys: false,
@@ -233,6 +235,7 @@ impl Ui {
             road: self.road.as_ref(),
             pending: &self.pending,
             pending_order: self.pending_order.as_ref().map(|o| o.0.as_slice()),
+            pending_sites: self.pending_sites.as_ref().map(|o| &o.0),
         }
     }
 
@@ -411,8 +414,12 @@ impl Ui {
         if self.pending_order.as_ref().is_some_and(|(o, end)| *end <= now || *o == settings.transport) {
             self.pending_order = None;
         }
+        if self.pending_sites.as_ref().is_some_and(|(o, end)| *end <= now || *o == game.build_order()) {
+            self.pending_sites = None;
+        }
         let gone = |w: &Open| match w.window {
             Window::House(p) | Window::Demolish(p) => game.house(p).is_none(),
+            Window::Trade(p) => game.trade(p).is_none(),
             _ => false,
         };
         while let Some(i) = self.windows.iter().position(gone) {
@@ -887,6 +894,11 @@ impl Ui {
                 self.pending_order = Some((order.clone(), self.now + PENDING_MS));
                 out.push(Action::SetTransport(order));
             }
+            Act::Game(Action::SetBuildOrder { custom, order }) => {
+                let new = BuildOrder { custom, order: order.clone(), usual: game.build_order().usual };
+                self.pending_sites = Some((new, self.now + PENDING_MS));
+                out.push(Action::SetBuildOrder { custom, order });
+            }
             Act::Game(a) => out.push(a),
             Act::All(all) => {
                 for a in all {
@@ -1272,7 +1284,11 @@ impl Ui {
             return self.press_place(game, at);
         }
         if self.road.is_none() {
-            let window = if game.house(at).is_some() { Window::House(at) } else { Window::Node(at) };
+            let window = match () {
+                _ if game.house(at).is_some() => Window::House(at),
+                _ if game.trade(at).is_some() => Window::Trade(at),
+                _ => Window::Node(at),
+            };
             self.toggle(game, window);
             return out;
         }
@@ -1336,6 +1352,30 @@ impl Ui {
     // --- Painting ---
 
     /// Which pointer belongs on the screen now.
+    /// The place and range of a building the player is about to choose in a menu.
+    pub fn range(&self, game: &dyn Game) -> Option<(Point, u16)> {
+        if !self.options.ranges {
+            return None;
+        }
+        let i = if self.keys { self.windows.len().checked_sub(1) } else { self.over_window(game) }?;
+        let w = self.windows.get(i).filter(|w| matches!(w.window, Window::Node(_)) && !w.folded)?;
+        let p = self.place(game, w);
+        let item = if self.keys {
+            Self::choice(w, &p)
+        } else {
+            Self::item_at(w, &p, self.area(w, p.size), self.pointer?)
+        };
+        fn build(act: &Act) -> Option<(Point, crate::game::Building)> {
+            match act {
+                Act::Game(Action::Build(at, b)) => Some((*at, *b)),
+                Act::All(all) => all.iter().find_map(build),
+                _ => None,
+            }
+        }
+        let (at, b) = build(&p.items.get(item?)?.act)?;
+        Some((at, game.range(b))).filter(|r| r.1 > 0)
+    }
+
     pub fn cursor(&self) -> Part {
         match self.held {
             Some(Held::World { .. }) => Part::HandScroll,
@@ -1494,6 +1534,10 @@ fn ctx_value(s: &crate::game::Settings, game: &dyn Game, of: Setting) -> Option<
         Setting::Military(m) => s.military.get(m as usize).copied(),
         Setting::Reserve(at, rank) => match game.house(at)?.inside {
             Inside::Store(store) => store.reserve?.get(rank as usize).map(|r| r.0),
+            _ => None,
+        },
+        Setting::Troops(at, rank) => match game.house(at)?.inside {
+            Inside::Soldiers(garrison) => garrison.limits.get(rank as usize).copied(),
             _ => None,
         },
         Setting::EffectVolume => Some(game.sound().effect_volume),

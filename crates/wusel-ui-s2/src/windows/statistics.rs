@@ -75,7 +75,8 @@ pub fn general(cx: &Ctx, state: &State) -> Layout {
     let kind = Statistic::ALL[state.tab % 8];
     let period = period_of(state);
     // Every player can be left out: the window remembers whom.
-    let hidden = |i: usize| i < 8 && state.flag(i as u8);
+    let closed = |i: usize| !cx.game.shows_statistics(i);
+    let hidden = |i: usize| i < 8 && state.flag(i as u8) || closed(i);
     let curves = players
         .iter()
         .enumerate()
@@ -94,8 +95,9 @@ pub fn general(cx: &Ctx, state: &State) -> Layout {
     for (i, p) in players.iter().enumerate() {
         let x = i as i32 * w;
         let face = Pic::io(p.portrait.map_or(io::PORTRAITS + 7, |n| io::PORTRAITS + n as usize % 13));
-        let act = if i < 8 { Act::Flip(i as u8) } else { Act::Nothing };
-        let mut b = button(rect(x, 0, w, 47), Grey, Show::Pic(face), &p.name, act);
+        let act = if i < 8 && !closed(i) { Act::Flip(i as u8) } else { Act::Nothing };
+        let tip = if closed(i) { format!("{}: {}", p.name, cx.own(Word::Hidden)) } else { p.name.clone() };
+        let mut b = button(rect(x, 0, w, 47), Grey, Show::Pic(face), &tip, act);
         if hidden(i) {
             b.kind = Kind::Button {
                 face: crate::item::Face::Flat(Grey),

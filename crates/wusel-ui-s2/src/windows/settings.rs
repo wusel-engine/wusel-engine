@@ -124,6 +124,7 @@ fn cargo_pic(cx: &Ctx, c: Cargo) -> (Pic, String) {
         Cargo::Gold => good(Good::Gold),
         Cargo::IronOre => good(Good::IronOre),
         Cargo::Coal => good(Good::Coal),
+        Cargo::Leather => good(Good::Leather),
         Cargo::Boards => good(Good::Boards),
         Cargo::Stones => good(Good::Stones),
         Cargo::Wood => good(Good::Wood),
@@ -135,18 +136,20 @@ fn cargo_pic(cx: &Ctx, c: Cargo) -> (Pic, String) {
 }
 
 pub fn transport(cx: &Ctx, state: &State) -> Layout {
-    let mut l = Layout::new(cx.t(189), (166, 333), Pic::Io(5));
     let order = cx.pending_order.map_or_else(|| cx.game.settings().transport, <[Cargo]>::to_vec);
+    // One more turn of the path for what an addon brings.
+    let more = 17 * order.len().saturating_sub(14) as i32;
+    let mut l = Layout::new(cx.t(189), (166, 333 + more), Pic::Io(5));
     let pick = state.pick.unwrap_or(0).min(order.len().saturating_sub(1));
     // The goods lie on a winding path.
-    const X: [i32; 14] = [20, 52, 84, 116, 84, 52, 20, 52, 84, 116, 84, 52, 20, 52];
+    const X: [i32; 15] = [20, 52, 84, 116, 84, 52, 20, 52, 84, 116, 84, 52, 20, 52, 84];
     let row = if cx.is_small() { Some(cx.small.map_or(1, |s| ((s.0 - 40) / 40).min(7))) } else { None };
     let mut goods = Group::default();
     for (i, c) in order.iter().enumerate() {
         let (show, tip) = cargo_pic(cx, *c);
         let at = match row {
             Some(n) => rect(i as i32 % n * 40, i as i32 / n * 40, 36, 36),
-            None => rect(X[i % 14] - 20, i as i32 % 14 * 17, 30, 30),
+            None => rect(X[i % 15] - 20, i as i32 % 15 * 17, 30, 30),
         };
         goods.at = goods.at.around(at);
         goods.add(button(at, Grey, Show::Pic(show), &tip, Act::Pick(i)).on_if(i == pick));
@@ -170,7 +173,7 @@ pub fn transport(cx: &Ctx, state: &State) -> Layout {
         (295, 216, 264, step(Some(last))),
     ];
     let small = cx.is_small();
-    let g = l.group(118, 235, 30, 80);
+    let g = l.group(118, 235 + more, 30, 80);
     if small {
         g.at.w = 4 * 40;
         g.at.h = 32;
@@ -179,9 +182,9 @@ pub fn transport(cx: &Ctx, state: &State) -> Layout {
         let at = if small { rect(i as i32 * 40, 0, 38, 32) } else { rect(0, y - 235, 30, 20) };
         g.add(icon(at, Grey, pic, cx.t(tip), act.clone()).off_if(act == Act::Nothing && cx.opt.grey_idle));
     }
-    l.foot(18, 285, 30, 30).add(help(cx, 0, 0, 30, 30, Topic::Number(1009)));
+    l.foot(18, 285 + more, 30, 30).add(help(cx, 0, 0, 30, 30, Topic::Number(1009)));
     let usual = Act::Game(Action::SetTransport(cx.game.default_settings().transport));
-    l.foot(60, 285, 48, 30).add(icon(rect(0, 0, 48, 30), Grey, io::DEFAULTS, cx.t(543), usual));
+    l.foot(60, 285 + more, 48, 30).add(icon(rect(0, 0, 48, 30), Grey, io::DEFAULTS, cx.t(543), usual));
     l
 }
 
@@ -222,11 +225,16 @@ pub fn tools(cx: &Ctx) -> Layout {
 }
 
 pub fn military(cx: &Ctx) -> Layout {
-    let more = cx.opt.harbor_soldiers;
-    let mut l = Layout::new(cx.t(176), (168, if more { 330 } else { 298 }), Pic::Io(5));
+    let fixed = cx.game.rules().fixed_defenders;
+    let shown = |m: &Military| match m {
+        Military::Harbors => cx.opt.harbor_soldiers,
+        Military::Defenders => !fixed,
+        _ => true,
+    };
+    let rows = Military::ALL.iter().filter(|m| shown(m)).count() as i32;
+    let mut l = Layout::new(cx.t(176), (168, 74 + 32 * rows), Pic::Io(5));
     let s = cx.game.settings();
     let (w, h) = bar(cx);
-    let shown = |m: &Military| more || *m != Military::Harbors;
     // Narrower than the tools' bars.
     let w = if cx.is_small() { w } else { w - 4 };
     for (i, m) in Military::ALL.into_iter().filter(shown).enumerate() {

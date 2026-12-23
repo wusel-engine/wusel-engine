@@ -4,7 +4,7 @@
 //! WUSEL_DATA_S2=<folder> s2-ui --window NAME|all|list --shot out.png
 //!     [--size 1024x768] [--scale N] [--seat desk|couch] [--options vanilla|plus|all]
 //!     [--language en|de|fr] [--keys] [--page N] [--pointer X,Y]
-//!     [--type TEXT] [--split N]
+//!     [--type TEXT] [--split N] [--addons] [--nation romans|vikings|japanese|africans]
 //! ```
 //! Several names separated by commas open several windows. `all` writes one
 //! file for every window, with the window's name before the ending.
@@ -39,6 +39,9 @@ struct Args {
     typed: String,
     /// Shows this many views in a grid, each with the next window.
     split: u32,
+    /// Everything the addons bring.
+    addons: bool,
+    nation: Nation,
 }
 
 fn args() -> Result<Args> {
@@ -55,11 +58,13 @@ fn args() -> Result<Args> {
         pointer: None,
         typed: String::new(),
         split: 1,
+        addons: false,
+        nation: Nation::Romans,
     };
     let mut args = std::env::args().skip(1);
     while let Some(name) = args.next() {
-        if name == "--keys" {
-            a.keys = true;
+        if name == "--keys" || name == "--addons" {
+            (a.keys, a.addons) = (a.keys || name == "--keys", a.addons || name == "--addons");
             continue;
         }
         let v = args.next().with_context(|| format!("{name} needs a value"))?;
@@ -76,6 +81,15 @@ fn args() -> Result<Args> {
             "--split" => a.split = v.parse::<u32>()?.clamp(1, 12),
             "--page" => a.page = v.parse()?,
             "--pointer" => a.pointer = pair(&v, ',').map(|(x, y)| Some((x as f32, y as f32)))?,
+            "--nation" => {
+                let all = [
+                    ("romans", Nation::Romans),
+                    ("vikings", Nation::Vikings),
+                    ("japanese", Nation::Japanese),
+                    ("africans", Nation::Africans),
+                ];
+                a.nation = all.into_iter().find(|n| n.0 == v).context("no such nation")?.1;
+            }
             "--seat" => a.seat = if v == "couch" { Seat::Couch } else { Seat::Desk },
             "--options" => {
                 a.options = match v.as_str() {
@@ -117,7 +131,8 @@ fn main() -> Result<()> {
     let gpu = Gpu::new(None, Gpu::instance(None))?;
     let format = wgpu::TextureFormat::Rgba8UnormSrgb;
     let mut renderer = Renderer::new(&gpu.device, format, Box::new(art));
-    let demo = Demo::new();
+    let mut demo = if a.addons { Demo::with_addons() } else { Demo::new() };
+    demo.nation = a.nation;
 
     // One view for every picture, or several beside each other.
     let mut shots: Vec<(PathBuf, Vec<Vec<Window>>)> = Vec::new();

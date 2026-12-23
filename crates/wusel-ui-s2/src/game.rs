@@ -40,6 +40,35 @@ pub trait Game {
     fn may_build(&self, _kind: Building) -> bool {
         true
     }
+    /// What the match has beyond the original.
+    fn rules(&self) -> Rules {
+        Rules::default()
+    }
+    /// The range of a building's people or soldiers on the map; 0: it has none.
+    fn range(&self, _of: Building) -> u16 {
+        0
+    }
+    /// The order in which building sites get their material, when it is not that of their age.
+    /// (With [`Rules::build_order`].)
+    fn build_order(&self) -> BuildOrder {
+        BuildOrder::default()
+    }
+    /// What can be sent to an ally's store. (With [`Rules::trade`].)
+    fn trade(&self, _at: Point) -> Option<Trade> {
+        None
+    }
+    /// Who has how much of what counts. (With [`Rules::economy`].)
+    fn economy(&self) -> Option<Economy> {
+        None
+    }
+    /// Whether this player may see the statistics of another one.
+    fn shows_statistics(&self, _player: usize) -> bool {
+        true
+    }
+    /// What the computer players that are calculated here think, one page for each.
+    fn thoughts(&self) -> Vec<Thoughts> {
+        Vec::new()
+    }
     fn node(&self, at: Point) -> Node;
     fn house(&self, at: Point) -> Option<House>;
     /// A building of this kind of this player.
@@ -83,6 +112,80 @@ pub trait Game {
     fn everybody(&self, _of: Job) -> u32 {
         0
     }
+}
+
+/// What the match has beyond the original, as far as the windows show it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Rules {
+    /// Buildings, goods and people of the addons.
+    pub charburner: bool,
+    pub wine: bool,
+    pub leather: bool,
+    /// Roads can be made donkey roads.
+    pub donkey_roads: bool,
+    pub build_order: bool,
+    pub trade: bool,
+    /// The match is won by collecting goods.
+    pub economy: bool,
+    /// [`Military::Defenders`] has no effect.
+    pub fixed_defenders: bool,
+    /// What can be ordered about the soldiers in a building.
+    pub troops: Troops,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Troops {
+    #[default]
+    Nothing,
+    /// The strongest ones can be sent home.
+    Strongest,
+    /// How many there are of each rank.
+    Ranks,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BuildOrder {
+    /// By [`Self::order`], not by age.
+    pub custom: bool,
+    pub order: Vec<Building>,
+    pub usual: Vec<Building>,
+}
+
+/// An ally's store and what one's own stores could send there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trade {
+    pub with: String,
+    pub kind: Building,
+    pub nation: Nation,
+    pub items: Vec<(Kept, u32)>,
+}
+
+/// Collecting goods as the aim of a match.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Economy {
+    pub goods: Vec<Good>,
+    /// What this player has of each.
+    pub own: Vec<u32>,
+    /// This player's team first.
+    pub teams: Vec<Collected>,
+    /// Seconds; nothing: without end.
+    pub left: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Collected {
+    pub colors: Vec<Color>,
+    /// Of each good; nothing: not to be known before the end.
+    pub amounts: Option<Vec<u32>>,
+    /// Which of them are more than anybody else's.
+    pub leads: Vec<bool>,
+}
+
+/// For those who want to see what a computer player is about to do.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Thoughts {
+    pub name: String,
+    pub lines: Vec<String>,
 }
 
 /// What a player has in the first game only.
@@ -194,6 +297,8 @@ pub enum Cargo {
     Gold,
     IronOre,
     Coal,
+    /// Skins and armour, too: goods of an addon.
+    Leather,
     Boards,
     Stones,
     Wood,
@@ -205,7 +310,7 @@ pub enum Cargo {
 
 impl Cargo {
     /// In the usual order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Coins,
         Self::Weapons,
         Self::Beer,
@@ -213,6 +318,7 @@ impl Cargo {
         Self::Gold,
         Self::IronOre,
         Self::Coal,
+        Self::Leather,
         Self::Boards,
         Self::Stones,
         Self::Wood,
@@ -233,6 +339,8 @@ pub enum Setting {
     Military(Military),
     /// Soldiers of a rank that stay in the headquarters or harbour.
     Reserve(Point, u8),
+    /// How many soldiers of a rank may be in a military building.
+    Troops(Point, u8),
     EffectVolume,
     MusicVolume,
 }
@@ -248,6 +356,8 @@ pub struct Node {
     pub flag: Option<Flag>,
     /// A road without a flag here, or a flag's own road.
     pub road: bool,
+    /// That road can become a donkey road.
+    pub donkeys: bool,
     /// At the shore: waterways can begin here.
     pub water: bool,
     /// An enemy's military building.
@@ -304,6 +414,23 @@ pub struct Work {
     pub needs: Vec<Need>,
     /// Shipyards build boats or ships.
     pub ships: Option<bool>,
+    /// Temples can ask for one good.
+    pub temple: Option<Wish>,
+}
+
+/// What a temple asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Wish {
+    /// Whatever comes, gold too.
+    #[default]
+    Anything,
+    IronOre,
+    Coal,
+    Stones,
+}
+
+impl Wish {
+    pub const ALL: [Self; 4] = [Self::Anything, Self::IronOre, Self::Coal, Self::Stones];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,13 +442,33 @@ pub struct Need {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Garrison {
-    /// Ranks 0-4 of the soldiers inside.
-    pub soldiers: Vec<u8>,
+    pub soldiers: Vec<Soldier>,
     pub room: u8,
     pub coins: u8,
     pub coin_room: u8,
     /// Coins are delivered.
     pub gold: bool,
+    pub armor: Option<Armor>,
+    /// How many of each rank may be here. (With [`Troops::Ranks`].)
+    pub limits: [u8; 5],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Soldier {
+    /// 0-4.
+    pub rank: u8,
+    pub health: u8,
+    pub full_health: u8,
+    pub armor: bool,
+}
+
+/// What a military building has for its soldiers in matches with leather.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Armor {
+    pub stored: u8,
+    pub room: u8,
+    /// It is delivered.
+    pub wanted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -643,6 +790,16 @@ pub enum Action {
     Production { at: Point, stopped: bool },
     BuildShips { at: Point, ships: bool },
     GoldDelivery { at: Point, on: bool },
+    ArmorDelivery { at: Point, on: bool },
+    /// The strongest soldiers go home and others come for them.
+    StrongestHome(Point),
+    /// All soldiers but one of the lowest rank go home.
+    SoldiersHome(Point),
+    Temple { at: Point, wish: Wish },
+    /// The road at this point becomes a donkey road.
+    DonkeyRoad(Point),
+    SetBuildOrder { custom: bool, order: Vec<Building> },
+    Trade { to: Point, item: Kept, count: u32 },
     Store { at: Point, item: Kept, command: StoreCommand, on: bool },
     Expedition { at: Point, start: bool },
     Exploration { at: Point, start: bool },
@@ -734,6 +891,13 @@ impl Action {
             | Production { .. }
             | BuildShips { .. }
             | GoldDelivery { .. }
+            | ArmorDelivery { .. }
+            | StrongestHome(_)
+            | SoldiersHome(_)
+            | Temple { .. }
+            | DonkeyRoad(_)
+            | SetBuildOrder { .. }
+            | Trade { .. }
             | Store { .. }
             | Expedition { .. }
             | Exploration { .. }

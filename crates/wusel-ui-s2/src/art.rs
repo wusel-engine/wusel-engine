@@ -10,8 +10,8 @@ use std::{collections::HashMap, path::Path};
 use wusel_formats_s2::{
     Archive, Error, Image, Palette, Picture, Result,
     bob::{Bob, Direction},
-    content::{self, Building, Job, Nation, resource},
-    font, resolve,
+    content::{self, Building, Good, Job, Nation, resource},
+    extra, font, resolve,
     terrain::Landscape,
     text,
 };
@@ -27,6 +27,7 @@ pub struct Art {
     nations: Vec<(Nation, Archive, Archive)>,
     fonts: [font::Font; 3],
     border: HashMap<Part, Image>,
+    winter: bool,
 }
 
 const FONTS: [&str; 3] = [resource::FONT_SMALL, resource::FONT_MEDIUM, resource::FONT_LARGE];
@@ -61,6 +62,7 @@ impl Art {
             nations,
             fonts,
             border: HashMap::new(),
+            winter,
         };
         art.border = art.make_border();
         Ok(art)
@@ -69,6 +71,17 @@ impl Art {
     /// The sizes of everything, and the texts in `language`.
     pub fn look(&self, root: &Path, language: Language) -> Look {
         let mut sizes = HashMap::new();
+        let extras = [Pic::NoArmor].into_iter().chain(Good::EXTRA.map(Pic::Good)).chain(Job::EXTRA.map(Pic::Job));
+        let houses = self.nations.iter().flat_map(|n| {
+            let of = |b| [Pic::Icon(n.0, b), Pic::House(n.0, b), Pic::HouseShadow(n.0, b)];
+            Building::EXTRA.into_iter().flat_map(of)
+        });
+        for pic in extras.chain(houses) {
+            if let Some(i) = self.addon(pic) {
+                let (w, h) = (i.width as i32, i.height as i32);
+                sizes.insert(pic, PicSize { w, h, ox: i.origin_x as i32, oy: i.origin_y as i32 });
+            }
+        }
         let mut add = |pic: Pic, p: &Picture| {
             let (w, h) = (p.width as i32, p.height as i32);
             sizes.insert(pic, PicSize { w, h, ox: p.origin_x as i32, oy: p.origin_y as i32 });
@@ -124,11 +137,69 @@ impl Art {
         self.people.figure(set, fat, Direction::SouthWest, 0)
     }
 
+    /// The pictures of what the addons bring: own ones, or the original's with a sign.
+    fn addon(&self, pic: Pic) -> Option<Image> {
+        let of = |p: &Picture| p.rgba(&self.palette);
+        let own = |n: usize| Some(of(extra::archive().picture(n)?));
+        let good = |good: Good, place| match extra::good(good, place) {
+            Some(extra::Thing::Own(n)) => own(n),
+            Some(extra::Thing::Like(like, tint)) => {
+                let mut image = of(self.map.picture(like.icon())?);
+                for p in image.rgba.chunks_exact_mut(4) {
+                    for (c, tint) in p.iter_mut().zip(tint) {
+                        *c = (*c as u16 * tint as u16 / 255) as u8;
+                    }
+                }
+                Some(image)
+            }
+            None => Some(of(self.map.picture(good.icon())?)),
+        };
+        // The good that tells it from what it looks like, small in the lower right corner.
+        let signed = |mut image: Image, sign: Good| {
+            let sign = smaller(&good(sign, extra::Place::Icon)?);
+            let right = |all: u32, part: u32| all.saturating_sub(part);
+            let at = (right(image.width, sign.width), right(image.height, sign.height));
+            put(&mut image, &sign, at);
+            Some(image)
+        };
+        match pic {
+            Pic::Good(g) => good(g, extra::Place::Icon),
+            Pic::NoArmor => own(extra::NO_ARMOR),
+            Pic::Job(j) => {
+                let (like, sign) = extra::job(j)?;
+                signed(of(self.map.picture(like.icon())?), sign)
+            }
+            Pic::Icon(n, b) => match extra::building(b, n)? {
+                extra::House::Own(house) => own(house.icon),
+                extra::House::Like(like, sign) => signed(self.picture(Pic::Icon(n, like), false)?, sign),
+            },
+            Pic::House(n, b) | Pic::HouseShadow(n, b) => {
+                let nation = self.nations.iter().find(|x| x.0 == n)?;
+                let shadow = matches!(pic, Pic::HouseShadow(..));
+                match extra::building(b, n)? {
+                    extra::House::Own(house) => {
+                        let sprite = house.sprite(self.winter);
+                        own(if shadow { sprite.shadow? } else { sprite.picture })
+                    }
+                    extra::House::Like(like, _) => {
+                        let sprite = like.sprite();
+                        Some(of(nation.2.picture(if shadow { sprite.shadow? } else { sprite.picture })?))
+                    }
+                }
+            }
+            _ => None,
+        }
+    }
+
     fn picture(&self, pic: Pic, bright: bool) -> Option<Image> {
         let nation = |n: Nation| self.nations.iter().find(|x| x.0 == n);
         let of = |p: &Picture| p.rgba(&self.palette);
         let mut image = match pic {
             Pic::First(_) => return None,
+            Pic::Good(_) | Pic::Job(_) | Pic::NoArmor => self.addon(pic)?,
+            Pic::Icon(_, b) | Pic::House(_, b) | Pic::HouseShadow(_, b) if Building::EXTRA.contains(&b) => {
+                self.addon(pic)?
+            }
             Pic::White => Image { width: 1, height: 1, origin_x: 0, origin_y: 0, rgba: vec![255; 4] },
             Pic::Io(n) => of(self.io.picture(n as usize)?),
             Pic::Map(n) => of(self.map.picture(n as usize)?),
@@ -203,13 +274,30 @@ impl Art {
     }
 }
 
-/// Paints `top` over a picture that is large enough.
 impl Pictures for Art {
     fn image(&self, pic: Pic, bright: bool) -> Option<Image> {
         self.picture(pic, bright)
     }
 }
 
+/// Two thirds of the size, without an empty edge.
+fn smaller(image: &Image) -> Image {
+    let (w, h) = (image.width.max(1), image.height.max(1));
+    let alpha = |x: u32, y: u32| image.rgba[((y * w + x) * 4 + 3) as usize] != 0;
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    for (x, y) in (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| alpha(x, y)) {
+        (left, top, right, bottom) = (left.min(x), top.min(y), right.max(x + 1), bottom.max(y + 1));
+    }
+    let (width, height) = ((right.saturating_sub(left) * 2).div_ceil(3), (bottom.saturating_sub(top) * 2).div_ceil(3));
+    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
+    for (x, y) in (0..height).flat_map(|y| (0..width).map(move |x| (x, y))) {
+        let at = (((top + y * 3 / 2) * w + left + x * 3 / 2) * 4) as usize;
+        rgba.extend_from_slice(&image.rgba[at..at + 4]);
+    }
+    Image { width, height, origin_x: 0, origin_y: 0, rgba }
+}
+
+/// Paints `top` over a picture that is large enough.
 fn put(on: &mut Image, top: &Image, at: (u32, u32)) {
     for y in 0..top.height.min(on.height.saturating_sub(at.1)) {
         for x in 0..top.width.min(on.width.saturating_sub(at.0)) {
@@ -318,5 +406,6 @@ pub fn texts(root: &Path, language: Language) -> Texts {
             .chain(1000..1011)
             .filter_map(|n| Some((n, one(&format!("HELP{n:04}"))?)))
             .collect(),
+        language,
     }
 }

@@ -17,9 +17,21 @@ use crate::{
 use wusel_formats_s2::content::io::{self, ButtonColor::Grey};
 
 pub fn main(cx: &Ctx) -> Layout {
-    let extra = cx.opt.diplomacy;
-    let mut l = Layout::new(cx.t(175), (190, if extra { 286 } else { 238 }), Pic::Io(5));
-    l.names_at = Some(if extra { 220 } else { 172 });
+    let rules = cx.game.rules();
+    // What the original does not have, in rows of three.
+    let extra: Vec<(usize, &str, Window)> = [
+        (rules.build_order, 24, Word::BuildingSequence, Window::BuildOrder),
+        (cx.opt.diplomacy, 61, Word::Diplomacy, Window::Diplomacy),
+        (rules.economy, 196, Word::Economy, Window::Economy),
+        (cx.opt.thoughts, io::OBSERVE, Word::Thoughts, Window::Thoughts),
+    ]
+    .into_iter()
+    .filter(|e| e.0)
+    .map(|(_, pic, word, window)| (pic, cx.own(word), window))
+    .collect();
+    let more = 48 * extra.len().div_ceil(3) as i32;
+    let mut l = Layout::new(cx.t(175), (190, 238 + more), Pic::Io(5));
+    l.names_at = Some(172 + more);
     let row = |l: &mut Layout, y: i32, w: i32, step: i32, buttons: &[(usize, &str, Window)]| {
         let g = l.group(12, y, 166, 44);
         for (i, (pic, tip, window)) in buttons.iter().enumerate() {
@@ -61,11 +73,9 @@ pub fn main(cx: &Ctx) -> Layout {
             (175, cx.t(187), Window::Ships(0)),
         ],
     );
-    let mut y = 184;
-    if extra {
-        row(&mut l, 166, 53, 56, &[(61, cx.own(Word::Diplomacy), Window::Diplomacy)]);
-        y += 48;
+    for (i, buttons) in extra.chunks(3).enumerate() {
+        row(&mut l, 166 + 48 * i as i32, 53, 56, buttons);
     }
-    l.group(12, y, 166, 44).add(icon(rect(0, 0, 166, 32), Grey, 37, cx.t(155), Act::Open(Window::GameMenu)));
+    l.group(12, 184 + more, 166, 44).add(icon(rect(0, 0, 166, 32), Grey, 37, cx.t(155), Act::Open(Window::GameMenu)));
     l
 }
