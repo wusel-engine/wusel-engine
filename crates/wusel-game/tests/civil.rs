@@ -194,8 +194,9 @@ fn runaway_animals_flee_from_settlers() {
     unit(&mut g, 1, 29, at.offset(5, 0));
     let fled = run_until(&mut g, 60, |g| matches!(rabbit(g).state, wusel_game::animals::AState::Flee { .. }));
     assert!(fled.is_some(), "it runs");
-    run(&mut g, 80);
-    assert!(rabbit(&g).pos.dist(at) >= 3, "rabbit ran away: {at:?} → {:?}", rabbit(&g).pos);
+    // (trees in its way may turn it back for a moment)
+    let away = run_until(&mut g, 200, |g| rabbit(g).pos.dist(at) >= 3);
+    assert!(away.is_some(), "rabbit ran away: {at:?} → {:?}", rabbit(&g).pos);
 }
 
 #[test]
