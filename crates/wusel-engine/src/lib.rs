@@ -2441,6 +2441,9 @@ pub fn run() -> Result<()> {
             // "<player>=<tribe of Settlers III>,…": whose pictures they have
             debug_guises(&mut scene, &list);
         }
+        if let Some(m) = scene.session.running_mut() {
+            seat_computers(m);
+        }
         if let Ok(list) = std::env::var("WUSEL_DEBUG_SPAWN") {
             let first = debug_spawn(&mut scene, &list);
             if args.center.is_none() {

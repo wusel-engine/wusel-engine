@@ -61,7 +61,7 @@ impl Ui {
             _ => {
                 let soldier = || soldier_of(self.tribe, name).map(|s| s.0);
                 let job = || self.tip_jobs.get(&k.tooltip).and_then(|j| j.first().copied());
-                let free = || matches!(name, "GUI_JOB_CAR_TT" | "GUI_JOB_FREE_TT").then_some(settler::CARRIER);
+                let free = || matches!(name, "GUI_JOB_CAR_TT" | "GUI_JOB_FREE_TT" | "AO_GUI_CTB_SETTLERS_LEFT").then_some(settler::CARRIER);
                 let priest = || (container == SOLDIERS).then_some(settler::PRIEST);
                 soldier().or_else(|| self.tip_spec.get(&k.tooltip).copied()).or_else(job).or_else(free).or_else(priest)
             }
