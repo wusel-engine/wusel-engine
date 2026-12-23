@@ -544,7 +544,9 @@ impl Setup {
                 at: None,
                 guise: None,
             });
-            if p.fixed || fixed.is_some() || p.tribe.is_some_and(|t| !self.playable().contains(&t.game)) {
+            // (whoever was adopted elsewhere is at home here)
+            let moves = |t: Tribe| !self.playable().contains(&t.game) || t.is_adopted() && t.home().game == self.map.game;
+            if p.fixed || fixed.is_some() || p.tribe.is_some_and(moves) {
                 // (here it can be the tribe whose pictures it had, or the same one by this game's rules)
                 let was = p.tribe.filter(|_| !p.fixed);
                 p.tribe = fixed.or(p.guise.filter(|g| self.playable().contains(&g.game))).or_else(|| self.moved(was?));

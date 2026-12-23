@@ -109,11 +109,11 @@ impl Setup {
         self.check_guises();
     }
 
-    /// The tribe of a place on another map: the same people if they can play there.
+    /// The tribe of a place on another map: the same people if they can play there, best at home.
     pub(crate) fn moved(&self, tribe: Tribe) -> Option<Tribe> {
         let offered = self.offered();
         let game = self.map.game;
-        [Some(tribe), Some(tribe.home()), tribe.in_game(game)].into_iter().flatten().find(|t| offered.contains(t))
+        [Some(tribe.home()), Some(tribe), tribe.in_game(game)].into_iter().flatten().find(|t| offered.contains(t))
     }
 }
 
@@ -187,10 +187,13 @@ mod tests {
     fn an_option_allows_them() {
         let wish = |tribe| Wish::Tribe { local: 0, tribe: Some(tribe) };
         let mut s = setup(GameId::S3, false);
-        assert_eq!(s.tribes(1).len(), 4);
+        // (those of Settlers IV can take part as guests, by their own rules)
+        let own = |s: &Setup| s.tribes(1).into_iter().filter(|t| t.game == GameId::S3).collect::<Vec<_>>();
+        assert_eq!(own(&s), (0..4).map(S3).collect::<Vec<_>>());
+        assert!(!s.tribes(1).iter().any(|t| t.is_adopted()));
         assert!(!s.apply(0, wish(S3(4))) && !s.apply(0, Wish::Guise { local: 0, tribe: Some(S3(4)), guise: None }));
         s.set_options(vec![("more_tribes".into(), 1)]);
-        assert_eq!(s.tribes(1), (0..8).map(S3).collect::<Vec<_>>());
+        assert_eq!(own(&s), (0..8).map(S3).collect::<Vec<_>>());
         assert!(s.apply(0, wish(S3(4))));
         let p = s.place(1).unwrap();
         assert_eq!((p.tribe, p.guise, p.looks_like()), (Some(S3(4)), None, Some(S4(1))));
@@ -235,7 +238,10 @@ mod tests {
         to(&mut s, GameId::S4);
         assert_eq!(s.place(1).unwrap().tribe, Some(S4(4)), "Trojans at home");
         to(&mut s, GameId::S3);
-        assert_eq!(s.place(1).unwrap().tribe, Some(S3(6)));
+        assert_eq!(s.place(1).unwrap().tribe, Some(S4(4)), "guests keep their rules");
+        assert!(s.apply(0, Wish::Tribe { local: 0, tribe: Some(S4(5)) }));
+        to(&mut s, GameId::S3);
+        assert_eq!(s.place(1).unwrap().tribe, Some(S3(1)), "Egyptians at home");
         s.set_options(Vec::new());
         to(&mut s, GameId::S2);
         assert_eq!(s.place(1).unwrap().tribe, None);
