@@ -12,9 +12,10 @@
 pub mod figures;
 
 use std::sync::LazyLock;
-use wusel_drawings::{Kind as Own, Manner, art};
-use wusel_formats::defines::{self, BUILDING_TYPES, GOODS, SETTLER_JOB_PARTS_ANIMATIONS, SETTLER_TYPES};
+use wusel_drawings::{self as drawings, Growth, Kind as Own, Manner, art};
+use wusel_formats::defines::{self, BUILDING_TYPES, GOODS, MAP_OBJECT_TYPES, SETTLER_JOB_PARTS_ANIMATIONS, SETTLER_TYPES};
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, People, Settler};
+use wusel_view_s3::look::{Crop, CropPhase, NatureInfo};
 
 /// A building of Settlers III: a drawing of our own where there is one, else `kind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,6 +147,48 @@ pub fn manner(people: People) -> Manner {
 /// Where the threshold of one of our own drawings is, in pixels from its point.
 pub fn own_door(own: Own, people: People) -> Option<[f32; 2]> {
     Some(art(own, manner(people))?.yard?.door.map(f32::from))
+}
+
+/// What somebody grows on the fields around his farm.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Plant {
+    Theirs(NatureInfo),
+    /// One of our own drawings: that people grows nothing for its drink but corn.
+    Ours(drawings::Crop, Growth),
+}
+
+/// A plant or hive of Settlers IV by the number of its object and its stage there: 0 to 2 while it
+/// grows, 3 when it is ripe, then cut and rotten. `None`: it is neither.
+pub fn plant(object: u16, stage: u8, people: People) -> Option<Plant> {
+    let name = defines::name(MAP_OBJECT_TYPES, i32::from(object))?.strip_prefix("OBJECT_")?;
+    let phase = match stage {
+        0..=2 => CropPhase::Growing(f32::from(stage + 1) / 4.0),
+        3 => CropPhase::Ripe,
+        _ => CropPhase::Harvested,
+    };
+    let crop = |crop| Some(Plant::Theirs(NatureInfo::Crop { crop, phase }));
+    match (name, people) {
+        ("WHEAT1" | "WHEAT2", _) => crop(Crop::Corn),
+        // the Romans of both games have vines at the house where they press the grapes
+        ("GRAPE", People::Roman) => crop(Crop::Wine),
+        ("GRAPE" | "AGAVE" | "SUNFLOWER" | "HIVE", _) => match people {
+            People::Roman | People::Egyptian => {
+                let growth = match stage {
+                    // (four pictures for three stages)
+                    0..=2 => Growth::Growing([0, 1, 3][stage as usize]),
+                    3 => Growth::Ripe,
+                    _ => Growth::Harvested,
+                };
+                Some(Plant::Ours(drawings::Crop::of(manner(people))?, growth))
+            }
+            People::Asian => crop(Crop::Rice),
+            People::Amazon => {
+                let fill = [0, 1, 1, 2].get(stage as usize).copied().unwrap_or(0);
+                Some(Plant::Theirs(NatureInfo::Hive { fill }))
+            }
+        },
+        _ => None,
+    }
 }
 
 /// A good as it lies on a stack or is carried, by its number in Settlers IV.
@@ -463,7 +506,7 @@ pub struct StandIn {
 /// People and goods without a picture of their own, and what shows them until there is one: for all
 /// four peoples, or for some. (The medics stand for the fighters of all tribes, in three ranks, the
 /// beekeepers for all who grow something for a drink.)
-const FIGURES: [(&str, &[People], &str); 14] = {
+const FIGURES: [(&str, &[People], &str); 15] = {
     use People::*;
     const ALL: &[People] = &[Roman, Egyptian, Asian, Amazon];
     [
@@ -479,6 +522,7 @@ const FIGURES: [(&str, &[People], &str); 14] = {
         ("SETTLER_MEDIC_01", ALL, "pikemen"),
         ("trade cart", ALL, "the one of the tribe of Settlers IV"),
         ("warship", ALL, "a cargo ship with a machine of war on it"),
+        ("GOOD_AGAVE and the like", &[Roman], "corn instead of grapes"),
         ("GOOD_ARMOR and the like", ALL, "a spear"),
         ("GOOD_AMMO", &[Roman, Egyptian, Amazon], "gun powder"),
     ]
@@ -530,6 +574,27 @@ mod tests {
         assert_eq!(of("BUILDING_PORT", People::Asian), Building::Harbor);
         assert_eq!(of("BUILDING_SUNFLOWEROILMAKERHUT", People::Egyptian), Building::Brewery);
         assert_eq!(of("BUILDING_BEEKEEPERHUT", People::Amazon), Building::Beekeeping);
+    }
+
+    #[test]
+    fn fields_belong_to_the_farm() {
+        let at = |name, stage, people| plant(number(MAP_OBJECT_TYPES, name), stage, people);
+        for people in People::ALL.iter().copied() {
+            for stage in 0..=5 {
+                let corn = at("OBJECT_WHEAT2", stage, people);
+                assert!(matches!(corn, Some(Plant::Theirs(NatureInfo::Crop { crop: Crop::Corn, .. }))), "{people:?} {stage}");
+                for name in ["OBJECT_GRAPE", "OBJECT_AGAVE", "OBJECT_SUNFLOWER", "OBJECT_HIVE"] {
+                    assert!(at(name, stage, people).is_some(), "{people:?} {name} {stage}");
+                }
+            }
+            assert_eq!(at("OBJECT_TREE01A", 3, people), None);
+        }
+        let ripe = |crop| Some(Plant::Theirs(NatureInfo::Crop { crop, phase: CropPhase::Ripe }));
+        assert_eq!(at("OBJECT_GRAPE", 3, People::Roman), ripe(Crop::Wine));
+        assert_eq!(at("OBJECT_SUNFLOWER", 3, People::Asian), ripe(Crop::Rice));
+        assert_eq!(at("OBJECT_AGAVE", 2, People::Roman), Some(Plant::Ours(drawings::Crop::Vine, Growth::Growing(3))));
+        assert_eq!(at("OBJECT_AGAVE", 4, People::Egyptian), Some(Plant::Ours(drawings::Crop::Barley, Growth::Harvested)));
+        assert_eq!(at("OBJECT_HIVE", 3, People::Amazon), Some(Plant::Theirs(NatureInfo::Hive { fill: 2 })));
     }
 
     #[test]

@@ -18,13 +18,14 @@ use crate::scene::Draw;
 use crate::sprite::{Atlas, Batch, SpriteRef};
 use crate::ui::guise::Shown;
 use std::collections::HashMap;
-use wusel_drawings::{Pixels, people::{Cut, Frame, Tribe}};
+use wusel_drawings::{Picture, Pixels, people::{Cut, Frame, Tribe}};
 use wusel_formats::defines::{self, SETTLER_TYPES};
 use wusel_formats::gamedata::BuildingInfo as Plan;
 use wusel_formats::gfx::{GfxFile, player_color};
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, People, Settler};
 use wusel_game::entity::{Activity, Building as House, Entity, Kind, RoleState};
 use wusel_game::game::{Game, MS_PER_TICK};
+use wusel_game::grid::Pos;
 use wusel_game::vehicle::{Vehicle, vt};
 use wusel_looks::s3_for_s4::{self as same, figures::{self, Shot}};
 use wusel_match::{GameId, Match, files};
@@ -60,6 +61,10 @@ impl Whose {
 
     pub fn get(&self, player: u8) -> Option<People> {
         self.0.get(player as usize).copied().flatten()
+    }
+
+    pub fn nobody(&self) -> bool {
+        self.0.iter().all(Option::is_none)
     }
 
     /// Everybody by number.
@@ -100,7 +105,7 @@ type Bounds = [f32; 4];
 pub struct Faces {
     look: S3Look,
     sprites: HashMap<Key, Option<SpriteRef>>,
-    /// Shadow and body.
+    /// Shadow and body; those of plants have no row and frame.
     figures: HashMap<FigureKey, [Option<SpriteRef>; 2]>,
     fits: HashMap<(People, u8, u16), Option<Fit>>,
     parts: Parts,
@@ -162,6 +167,20 @@ impl Faces {
         });
         self.figures.insert(key, sprites);
         sprites
+    }
+
+    /// Shadow and picture of one of our own plants.
+    fn plant(&mut self, card: Card, atlas: &mut Atlas, [shadow, plant]: [&'static Picture; 2]) -> [Option<SpriteRef>; 2] {
+        let key = (std::ptr::from_ref(plant) as usize, 0, 0, PLAIN);
+        *self.figures.entry(key).or_insert_with(|| {
+            [shadow, plant].map(|p| {
+                let Pixels { width, height, ref rgba } = *p.get();
+                let image = Image { width, height, origin: p.origin, rgba: rgba.clone(), player: None };
+                let rgba = painted(&image, [0; 3], p.shadow);
+                let (rgba, [w, h], offset) = (width > 0 && height > 0).then(|| enlarged(&rgba, &image, SCALE))?;
+                Some(atlas.add(card.0, card.1, w, h, &rgba, offset))
+            })
+        })
     }
 
     /// What a building of Settlers III covers without its shadow, in its own pixels.
@@ -554,6 +573,21 @@ impl<'a> Brush<'a> {
         self.put(spot, SCALE, |l, o| l.stack(good, count.clamp(1, 8), o))
     }
 
+    /// Something on a field.
+    pub fn plant(&mut self, spot: Spot, plant: same::Plant, at: Moment) -> bool {
+        match plant {
+            same::Plant::Theirs(what) => self.put(spot, SCALE, |l, o| l.nature(&what, at, o)),
+            same::Plant::Ours(crop, growth) => {
+                let (picture, shadow) = wusel_drawings::field(crop, growth);
+                let card = (&self.gpu.device, &self.gpu.queue);
+                let sprites = self.faces.plant(card, self.atlas, [shadow, picture]);
+                let draw = |sprite| Draw { sprite, at: spot.at, order: spot.order, fraction: 1.0, tint: spot.tint };
+                self.out.extend(sprites.into_iter().flatten().map(draw));
+                true
+            }
+        }
+    }
+
     pub fn border_post(&mut self, spot: Spot, people: People) -> bool {
         self.put(spot, SCALE, |l, o| l.border_post(people, o))
     }
@@ -752,8 +786,7 @@ pub fn building(
     };
     let what = BuildingInfo { kind: house.kind, own: house.own, people, stage, working: work.busy, metal: work.metal };
     let Some(fit) = brush.faces.fit(&what, e.tribe, b.btype, &plan, gfx) else { return false };
-    let time = (tick.max(0.0) * MS_PER_TICK as f32) as u64;
-    let at = Moment { time, x: e.pos.x as u16, y: e.pos.y as u16 };
+    let at = there(e.pos, tick);
     let mut site = Site { what, fit, at, soldiers: Vec::new() };
     if stage != Stage::Finished {
         return brush.building(spot, &site);
@@ -779,6 +812,11 @@ pub fn building(
     });
     brush.beside(spot, &site, flag, smoke, bowl);
     true
+}
+
+/// This point of the map at this tick.
+pub fn there(p: Pos, tick: f32) -> Moment {
+    Moment { time: (tick.max(0.0) * MS_PER_TICK as f32) as u64, x: p.x as u16, y: p.y as u16 }
 }
 
 /// The garrison at the places of the picture: bowmen on the roof, the others behind the windows.

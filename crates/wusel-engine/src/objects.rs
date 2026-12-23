@@ -206,7 +206,8 @@ const STAGE_DISAPPEAR: u8 = 10;
 
 /// Decoration objects (trees, stones, plants) of the visible cells: rows
 /// `y0..y1`, and per row the columns `x0(y)..x0(y)+cols`. `anim_tick` drives
-/// the object animations (one frame per tick, phase-shifted per cell).
+/// the object animations (one frame per tick, phase-shifted per cell). `elsewhere`: what stands in
+/// this cell is drawn by somebody else.
 #[allow(clippy::too_many_arguments)]
 pub fn deco_sprites(
     device: &wgpu::Device,
@@ -219,6 +220,7 @@ pub fn deco_sprites(
     cols: i32,
     anim_tick: u32,
     falls: &mut TreeFalls,
+    elsewhere: impl Fn(usize) -> bool,
     out: &mut Vec<PlacedSprite>,
 ) {
     let Some(gfx) = sets.get(OBJECTS_SET) else {
@@ -235,7 +237,7 @@ pub fn deco_sprites(
         for x in xs.max(0)..(xs + cols).min(w) {
             let i = (y * w + x) as usize;
             let obj = world.deco[i];
-            if obj == 0 {
+            if obj == 0 || elsewhere(i) {
                 continue;
             }
             let stage = world.deco_stage[i];

@@ -53,6 +53,11 @@ fn fog_tint_at(v: u8, deco: bool) -> Option<[u8; 4]> {
     Some([l, l, l, 255])
 }
 
+/// What stands on a field in this cell, if its owner looks like a people of Settlers III.
+fn planted(w: &World, whose: &Whose, i: usize) -> Option<wusel_looks::s3_for_s4::Plant> {
+    wusel_looks::s3_for_s4::plant(w.deco[i], w.deco_stage[i], whose.get(w.owner[i])?)
+}
+
 /// The landscape to draw; the fog value goes into gfx bits 3–5 of each
 /// cell.
 fn landscape_of(w: &World, fog: Option<&wusel_game::fog::Fog>) -> Landscape {
@@ -2918,6 +2923,7 @@ impl Scene {
         let (rows, xmin, cols) = self.visible_cells(w, h);
         {
             // map objects of the visible area (animated)
+            let whose = Whose::of(self.session.running(), &mut self.sprites);
             let world = &self.session.game().world;
             let tick = self.session.game().tick;
             // water waves: per cell before the deco object
@@ -2959,9 +2965,24 @@ impl Scene {
                 cols,
                 tick,
                 &mut self.tree_falls,
+                |i| planted(world, &whose, i).is_some(),
                 &mut objs,
             );
             let mil = &self.mil;
+            // the fields of who looks like a people of Settlers III
+            for y in if whose.nobody() { 0..0 } else { rows.0.max(0)..rows.1.min(world.h) } {
+                for x in xmin(y).max(0)..(xmin(y) + cols).min(world.w) {
+                    let (p, i) = (Pos::new(x, y), (y * world.w + x) as usize);
+                    let Some((plant, tint)) = planted(world, &whose, i).zip(fog_tint(mil.fog_at(p))) else {
+                        continue;
+                    };
+                    let at = landscape::point_pos(x as u32, y as u32, world.height[i]);
+                    let spot = Spot { at, order: (y as u32 * 4, x as u32), tint, color: 0 };
+                    if let Some(mut brush) = Brush::new(&mut self.sprites, gpu, &mut draws) {
+                        brush.plant(spot, plant, guise::there(p, tick as f32));
+                    }
+                }
+            }
             draws.extend(objs.into_iter().filter_map(|p| {
                 let cell = Pos::new(p.order.1 as i32, (p.order.0 / 4) as i32);
                 Some(Draw {
