@@ -72,6 +72,8 @@ const TABLE: &[Line] = {
         (A(ZoomIn), "WheelUp", "", Some("PageUp"), "PadLeftTrigger+PadRightStickUp", "PadRightBumper"),
         (A(ZoomOut), "WheelDown", "", Some("PageDown"), "PadLeftTrigger+PadRightStickDown", "PadLeftBumper"),
         (A(ZoomReset), "'z', 'y'", "", None, "PadRightStick", "PadRightStick"),
+        // (does nothing without its option)
+        (A(SwitchLook), "F7", "", None, "PadLeftTrigger+PadRight", ""),
         (A(Select), "MouseLeft", "", Some("Space"), "PadSouth, PadRightTrigger", "PadSouth, PadRightTrigger"),
         (A(Order), "MouseRight", "", Some("KeyE"), "PadWest", "PadEast, PadLeftTrigger"),
         (A(Cancel), "Escape, Alt+'w'", "BrowserBack", None, "PadEast", "PadWest"),

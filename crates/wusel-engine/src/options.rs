@@ -12,9 +12,11 @@
 //!   a network game they travel to every guest (`Msg::Options`) and apply on
 //!   every machine until it ends ([`set_session_rules`]); the settings screen
 //!   marks them and does not change them meanwhile;
-//! - which options this machine can offer, and how their values are shown.
+//! - which options this machine can offer, and how their values are shown;
+//! - the key that shows other pictures for now ([`switch_pictures`]).
 
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 use wusel_match::{GameId, Match};
 use wusel_options::{Amount, Difference, Game, Unit};
 pub use wusel_options::{
@@ -89,6 +91,21 @@ struct Active {
     session: Session,
     /// A campaign mission runs: the built-in preset of all campaigns.
     campaign: Option<usize>,
+    /// What the key for the pictures says, for each of [`Pictures`].
+    shown: [Option<Shown>; 3],
+}
+
+/// Raised when values may have changed, see [`version`].
+static VERSION: AtomicU32 = AtomicU32::new(0);
+
+/// Another number than before: options or settings may have other values, and
+/// whoever keeps some looks at them again.
+pub fn version() -> u32 {
+    VERSION.load(Ordering::Relaxed)
+}
+
+pub(crate) fn changed() {
+    VERSION.fetch_add(1, Ordering::Relaxed);
 }
 
 static ACTIVE: RwLock<Option<Active>> = RwLock::new(None);
@@ -100,7 +117,7 @@ fn with_active<T>(f: impl FnOnce(&Active) -> T) -> T {
     let id = crate::settings::get().preset;
     let preset = store().load(&id).unwrap_or_else(|| Preset::builtin(RECOMMENDED));
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let a = w.get_or_insert(Active { preset, session: None, campaign: None });
+    let a = w.get_or_insert(Active { preset, session: None, campaign: None, shown: Default::default() });
     f(a)
 }
 
@@ -134,6 +151,7 @@ pub fn set_campaign(preset: Option<usize>) {
     if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
         a.campaign = preset;
     }
+    changed();
 }
 
 /// A campaign mission runs: its preset stays as it is.
@@ -163,11 +181,16 @@ pub fn value(key: &str) -> i32 {
     if forced_vanilla() {
         return o.presets[VANILLA];
     }
-    with_active(|a| match a.campaign {
+    with_active(|a| switched(a, o).unwrap_or_else(|| chosen(a, o)))
+}
+
+/// Without the key for the pictures.
+fn chosen(a: &Active, o: &Opt) -> i32 {
+    match a.campaign {
         // (asked many times per frame: no preset is made for it)
         Some(n) if a.session.is_none() => o.presets[n.min(2)],
         _ => resolve(o, &applied(a), &a.session),
-    })
+    }
 }
 
 /// The option `key` is on (not 0).
@@ -179,8 +202,97 @@ pub fn on(key: &str) -> bool {
 pub fn set_active(p: Preset) {
     crate::settings::update(|s| s.preset = p.id.clone());
     let mut w = ACTIVE.write().unwrap_or_else(|e| e.into_inner());
-    let (session, campaign) = w.take().map_or((None, None), |a| (a.session, a.campaign));
-    *w = Some(Active { preset: p, session, campaign });
+    let new = Active { preset: p, session: None, campaign: None, shown: Default::default() };
+    *w = Some(match w.take() {
+        Some(old) => {
+            // whoever chooses pictures in the settings wants to see them
+            let same = |kind: &Pictures| kind.options().iter().all(|&(key, _)| find(key).is_none_or(|o| old.preset.value(o) == new.preset.value(o)));
+            let shown = PICTURES.map(|kind| old.shown[kind as usize].filter(|_| same(&kind)));
+            Active { session: old.session, campaign: old.campaign, shown, ..new }
+        }
+        None => new,
+    });
+    drop(w);
+    changed();
+}
+
+/// What one key changes, to other pictures and back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pictures {
+    /// The land and its people in Settlers II and III.
+    Lands,
+    /// The HD graphics of Settlers IV,
+    Fine,
+    /// and the tribes of Settlers III there.
+    Tribes,
+}
+
+const PICTURES: [Pictures; 3] = [Pictures::Lands, Pictures::Fine, Pictures::Tribes];
+
+impl Pictures {
+    /// Its options, and the values with none of the originals' pictures.
+    fn options(self) -> &'static [(&'static str, i32)] {
+        match self {
+            Self::Lands => {
+                &[("look_buildings", 1), ("look_settlers", 1), ("look_goods", 1), ("look_nature", 1), ("look_ground", 1)]
+            }
+            Self::Fine => &[("hd_graphics", 2), ("hd_ground", 1)],
+            Self::Tribes => &[("look_tribes", 1)],
+        }
+    }
+}
+
+/// Pictures that are shown for now, whatever the preset says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shown {
+    Originals,
+    /// Those that the player has chosen in the preset; all of them if there
+    /// are only originals in it.
+    Others,
+}
+
+/// The value the key for the pictures gives this option for now.
+fn switched(a: &Active, o: &Opt) -> Option<i32> {
+    if a.shown.iter().all(Option::is_none) {
+        return None;
+    }
+    let kind = PICTURES.into_iter().find(|k| k.options().iter().any(|(key, _)| *key == o.key))?;
+    Some(match a.shown[kind as usize]? {
+        Shown::Originals => 0,
+        Shown::Others => others(&a.preset, kind, o),
+    })
+}
+
+/// The pictures that are not the originals.
+fn others(preset: &Preset, kind: Pictures, o: &Opt) -> i32 {
+    let own = kind.options().iter().any(|(key, _)| find(key).is_some_and(|o| preset.value(o) != 0));
+    if own { preset.value(o) } else { kind.options().iter().find(|(key, _)| *key == o.key).map_or(0, |(_, all)| *all) }
+}
+
+/// Of these only the originals are shown now.
+fn originals(a: &Active, kind: Pictures) -> bool {
+    kind.options().iter().filter_map(|(key, _)| find(key)).all(|o| switched(a, o).unwrap_or_else(|| chosen(a, o)) == 0)
+}
+
+/// The key for other pictures does something. (The player's own preset counts
+/// in a campaign, too: pictures change no rules.)
+pub fn may_switch_pictures() -> bool {
+    !forced_vanilla() && find("look_switch").is_some_and(|o| with_active(|a| a.preset.value(o) != 0))
+}
+
+/// From the originals to the other pictures or back, until the player does it
+/// again or chooses pictures in the settings; no preset is changed. What is
+/// shown now; `None`: the option `look_switch` is off.
+pub fn switch_pictures(kind: Pictures) -> Option<Shown> {
+    if !may_switch_pictures() {
+        return None;
+    }
+    let now = if with_active(|a| originals(a, kind)) { Shown::Others } else { Shown::Originals };
+    if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        a.shown[kind as usize] = Some(now);
+    }
+    changed();
+    Some(now)
 }
 
 /// Change an option. A preset option changes the active preset; a
@@ -279,6 +391,7 @@ pub fn set_session_rules(rules: Option<&[(String, i32)]>) {
     if let Some(a) = ACTIVE.write().unwrap_or_else(|e| e.into_inner()).as_mut() {
         a.session = session;
     }
+    changed();
 }
 
 /// A network game runs with the host's values of the `Scope::Rule`
@@ -376,6 +489,51 @@ mod tests {
         assert_eq!(summary_of(&p), "preset=custom base=recommended: replays=0 frame_log=2");
         p.set_numbers(Game::S4, wusel_options::Changes([("tower.health".to_string(), 5)].into()));
         assert_eq!(summary_of(&p), "preset=custom base=recommended: replays=0 frame_log=2 numbers=1");
+    }
+
+    #[test]
+    fn one_key_for_other_pictures() {
+        let ask = |a: &Active, key: &str| switched(a, find(key).unwrap()).unwrap_or_else(|| chosen(a, find(key).unwrap()));
+        let press = |a: &mut Active, kind: Pictures| {
+            a.shown[kind as usize] = Some(if originals(a, kind) { Shown::Others } else { Shown::Originals });
+        };
+        let new = |preset: Preset| Active { preset, session: None, campaign: None, shown: Default::default() };
+        // nothing chosen: everything from the other game, and back
+        let mut a = new(Preset::builtin(1));
+        press(&mut a, Pictures::Lands);
+        assert!(Pictures::Lands.options().iter().all(|(key, _)| ask(&a, key) == 1));
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_tribes")], [0, 0], "only what was asked for");
+        press(&mut a, Pictures::Lands);
+        assert!(Pictures::Lands.options().iter().all(|(key, _)| ask(&a, key) == 0));
+        // the player's own mixture comes back
+        let mut own = Preset::own("Mine", 2);
+        own.set(find("look_settlers").unwrap(), 1);
+        let mut a = new(own);
+        press(&mut a, Pictures::Lands);
+        assert_eq!([ask(&a, "look_settlers"), ask(&a, "look_buildings")], [0, 0]);
+        press(&mut a, Pictures::Lands);
+        assert_eq!([ask(&a, "look_settlers"), ask(&a, "look_buildings")], [1, 0]);
+        // so do small HD pictures without ground
+        a.preset.set(find("hd_graphics").unwrap(), 1);
+        a.preset.set(find("hd_ground").unwrap(), 0);
+        press(&mut a, Pictures::Fine);
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "hd_ground")], [0, 0]);
+        press(&mut a, Pictures::Fine);
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "hd_ground")], [1, 0]);
+        // campaigns have a preset of their own, but this is no rule
+        a.campaign = Some(VANILLA);
+        assert_eq!(ask(&a, "hd_graphics"), 1);
+        a.shown = Default::default();
+        assert_eq!([ask(&a, "hd_graphics"), ask(&a, "look_settlers")], [0, 0]);
+        press(&mut a, Pictures::Lands);
+        assert_eq!([ask(&a, "look_settlers"), ask(&a, "look_buildings")], [1, 0]);
+        // every option is one of the table, and only a matter of this screen
+        for kind in PICTURES {
+            for (key, all) in kind.options() {
+                let o = find(key).unwrap_or_else(|| panic!("{key}"));
+                assert!(o.scope == Scope::Local && o.clean(*all) == *all && *all != 0, "{key}");
+            }
+        }
     }
 
     #[test]

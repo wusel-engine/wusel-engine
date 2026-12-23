@@ -57,6 +57,7 @@ action-match-drag-map = Faire glisser la carte
 action-match-zoom-in = Zoom avant
 action-match-zoom-out = Zoom arrière
 action-match-zoom-reset = Zoom normal
+action-match-switch-look = Autres graphismes et retour
 
 # Match: orders
 action-match-select = Choisir, tracer un cadre

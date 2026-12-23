@@ -282,7 +282,7 @@ fn extras(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut Parts) {
                 }
             };
             let part = out.push(work(picture)).at(-7.0, -19.0);
-            if look.national_catapults {
+            if look.national_catapults.load(Ordering::Relaxed) {
                 part.tint(CATAPULT_WOOD[nation]);
             }
         }

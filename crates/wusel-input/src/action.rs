@@ -113,6 +113,8 @@ pub enum Action {
     ZoomIn,
     ZoomOut,
     ZoomReset,
+    /// Other graphics instead of the original ones, or back.
+    SwitchLook,
     // match
     Select,
     SelectMore,
@@ -269,6 +271,7 @@ const VIEW: &[Row] = &[
     (Action::ZoomIn, "zoom_in", "Zoom in", Use::Amount),
     (Action::ZoomOut, "zoom_out", "Zoom out", Use::Amount),
     (Action::ZoomReset, "zoom_reset", "Normal zoom", Use::Press),
+    (Action::SwitchLook, "switch_look", "Other graphics, and back", Use::Press),
 ];
 
 const ORDERS: &[Row] = &[

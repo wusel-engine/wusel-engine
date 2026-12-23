@@ -474,6 +474,7 @@ pub fn update(f: impl FnOnce(&mut Settings)) {
         return;
     }
     *CURRENT.lock().unwrap() = Some(s.clone());
+    crate::options::changed();
     let files = [
         (path(), "# Wusel Engine settings of this machine\n", false),
         (account_path(), "# Wusel Engine options of this player\n", true),
