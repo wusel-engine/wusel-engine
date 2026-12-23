@@ -8,7 +8,7 @@ use common::*;
 use wusel_input::device::PadButton;
 use wusel_play_s3::letters::News;
 use wusel_play_s3::options::{Language, Options};
-use wusel_play_s3::{Mode, Out, Seat, trial};
+use wusel_play_s3::{Files, Guise, Mode, Out, Seat, trial};
 use wusel_s3::command::Command;
 use wusel_s3::kinds::{BuildingKind, MovableKind, People};
 use wusel_s3::state::{Options as Rules, State};
@@ -232,6 +232,36 @@ fn machines() {
         assert_eq!(matches!(&selection, Selection::Settlers(s) if s[0].count == 1), !is_own, "{selection:?}");
         desk.draw(&format!("machines-{n}"));
     }
+}
+
+/// Tribes of both games beside each other: each player has their own pictures, and a machine
+/// without the files of Settlers IV shows the peoples whose economy it is.
+#[test]
+fn guises() {
+    let (Some(s3), Some(s4)) = (folder(), folder4()) else { return };
+    let state = settlement(6, 0);
+    let guises = [None, Some(Guise::Trojan), None, Some(Guise::Viking)];
+    let picture = |s4: Option<_>| {
+        let files = Files { s3: s3.clone(), s4 };
+        let (seats, options) = ([Some(1), Some(0)], Options::recommended());
+        let mut desk = Desk::dressed(gpu()?, files, state.clone(), &seats, options, (1600, 800), &guises);
+        let shared = desk.table.shared();
+        let lent: Vec<bool> = (0..4).map(|p| shared.lent_to(Some(p)).iter().any(|l| l.is_some())).collect();
+        let name = format!("guises-{}", lent.contains(&true));
+        Some((lent, desk.draw(&name)))
+    };
+    let Some((with, mixed)) = picture(Some(s4)) else { return };
+    let Some((without, plain)) = picture(None) else { return };
+    assert_eq!(with, [false, true, false, true]);
+    assert_eq!(without, [false; 4]);
+    // The Egyptians on the left are Trojans now, land and houses; the Romans stay Romans.
+    let differ = |x: u32| {
+        let of = |p: &[u8]| cut(p, 1600, [x, 0, 800, 800]);
+        of(&mixed).iter().zip(of(&plain)).filter(|(a, b)| **a != *b).count()
+    };
+    let (trojans, romans) = (differ(0), differ(800));
+    println!("{trojans} and {romans} pixels differ");
+    assert!(trojans > 40_000 && romans * 4 < trojans, "{trojans} and {romans}");
 }
 
 /// Windows of all shapes with any number of people: every view shows land.
