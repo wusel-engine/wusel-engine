@@ -14,8 +14,11 @@ use wusel_view_s3::look::Crop;
 pub struct Found {
     pub name: &'static str,
     pub tribe: Tribe,
-    /// Empty: the same thing. Else why it stands in.
+    /// Empty: the same thing. Else what the tribe has for this, or why it stands in.
     pub note: &'static str,
+    /// Empty: the tribe's own. Else it only stands in until there is a drawing with this name,
+    /// see [`super::drawings`].
+    pub wanted: &'static str,
 }
 
 /// Which tribe a people looks like if nobody chooses.
@@ -36,9 +39,9 @@ fn settled(tribe: Tribe) -> Tribe {
 pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
     use Building as B;
     let tribe = settled(tribe);
-    let same = |name| Found { name, tribe, note: "" };
-    let near = |name, note| Found { name, tribe, note };
-    let lent = |name, tribe, note| Found { name, tribe, note };
+    let same = |name| Found { name, tribe, note: "", wanted: "" };
+    let near = |name, note| Found { name, tribe, note, wanted: "" };
+    let stand = |name, tribe, note, wanted| Found { name, tribe, note, wanted };
     // Buildings that Settlers III lacks and that Settlers IV has.
     match own {
         Some(Own::Hunter) => return same("BUILDING_HUNTERHUT"),
@@ -55,7 +58,9 @@ pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
         B::Ironmine => same("BUILDING_IRONMINE"),
         B::Goldmine => same("BUILDING_GOLDMINE"),
         B::Sulfurmine => same("BUILDING_SULFURMINE"),
-        B::Gemsmine => near("BUILDING_STONEMINE", "no gems in Settlers IV: the stone mine"),
+        B::Gemsmine => {
+            stand("BUILDING_STONEMINE", tribe, "no gems in Settlers IV: the stone mine", "Gemsmine")
+        }
         B::Goldmelt => same("BUILDING_SMELTGOLD"),
         B::Ironmelt => same("BUILDING_SMELTIRON"),
         B::Toolsmith => same("BUILDING_TOOLSMITH"),
@@ -81,11 +86,17 @@ pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
             Tribe::Viking => near("BUILDING_BEEKEEPERHUT", "keeps bees"),
             Tribe::Mayan => near("BUILDING_AGAVEFARMERHUT", "grows agaves"),
             Tribe::Trojan => near("BUILDING_SUNFLOWERFARMERHUT", "grows sunflowers"),
-            _ => near("BUILDING_GRAINFARM", "grows corn; the Romans have no second farm"),
+            _ => stand(
+                "BUILDING_GRAINFARM",
+                tribe,
+                "grows corn; the Romans have no second farm",
+                "SecondFarm",
+            ),
         },
         B::CharcoalBurner if tribe == Tribe::Viking => same("BUILDING_CHARCOALMAKER"),
         B::CharcoalBurner => {
-            lent("BUILDING_CHARCOALMAKER", Tribe::Viking, "only the Vikings burn charcoal")
+            let note = "only the Vikings burn charcoal";
+            stand("BUILDING_CHARCOALMAKER", Tribe::Viking, note, "Charburner")
         }
         B::SmallLivinghouse => same("BUILDING_RESIDENCESMALL"),
         B::MediumLivinghouse => same("BUILDING_RESIDENCEMEDIUM"),
@@ -98,14 +109,17 @@ pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
         B::Barrack => same("BUILDING_BARRACKS"),
         B::Dockyard => same("BUILDING_SHIPYARDD"),
         B::Harbor => same("BUILDING_PORTD"),
-        B::Stock => same("BUILDING_STORAGEAREA"),
+        B::Stock => stand("BUILDING_STORAGEAREA", tribe, "a place without a house", "Storehouse"),
         B::Temple => same("BUILDING_SMALLTEMPLE"),
         B::BigTemple => same("BUILDING_BIGTEMPLE"),
         B::MarketPlace => same("BUILDING_MARKETPLACE"),
-        B::Laboratory => near("BUILDING_HEALERHUT", "no alchemists: the healer's hut"),
+        B::Laboratory => {
+            stand("BUILDING_HEALERHUT", tribe, "no alchemists: the healer's hut", "Laboratory")
+        }
         B::MachineHall => same("BUILDING_VEHICLEHALL"),
         B::PowderMaker if tribe == Tribe::Viking => {
-            lent("BUILDING_AMMOMAKERHUT", Tribe::Mayan, "the Vikings' machines need no powder")
+            let note = "the Vikings' machines need no powder";
+            stand("BUILDING_AMMOMAKERHUT", Tribe::Mayan, note, "PowderMaker")
         }
         B::PowderMaker if tribe == Tribe::Mayan => same("BUILDING_AMMOMAKERHUT"),
         B::PowderMaker => near("BUILDING_AMMOMAKERHUT", "makes other ammunition"),
@@ -116,9 +130,9 @@ pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
 pub fn settler(kind: Settler, tribe: Tribe) -> Found {
     use Settler as S;
     let tribe = settled(tribe);
-    let same = |name| Found { name, tribe, note: "" };
-    let near = |name, note| Found { name, tribe, note };
-    let lent = |name, tribe, note| Found { name, tribe, note };
+    let same = |name| Found { name, tribe, note: "", wanted: "" };
+    let near = |name, note| Found { name, tribe, note, wanted: "" };
+    let stand = |name, tribe, note, wanted| Found { name, tribe, note, wanted };
     match kind {
         S::Bearer => same("C"),
         S::Smith => same("S"),
@@ -136,7 +150,9 @@ pub fn settler(kind: Settler, tribe: Tribe) -> Found {
         S::DonkeyFarmer => same("FA"),
         S::Slaughterer => same("BU"),
         S::CharcoalBurner if tribe == Tribe::Viking => same("CO"),
-        S::CharcoalBurner => lent("CO", Tribe::Viking, "only the Vikings burn charcoal"),
+        S::CharcoalBurner => {
+            stand("CO", Tribe::Viking, "only the Vikings burn charcoal", "CharcoalBurner")
+        }
         S::Waterworker => same("W"),
         S::Winegrower | S::Brewer | S::Distiller | S::MeadBrewer => match tribe {
             Tribe::Viking => near("MM", "mead maker"),
@@ -148,7 +164,7 @@ pub fn settler(kind: Settler, tribe: Tribe) -> Found {
             Tribe::Viking => near("BK", "beekeeper"),
             Tribe::Mayan => near("AF", "agave farmer"),
             Tribe::Trojan => near("SFF", "sunflower farmer"),
-            _ => near("FG", "farmer"),
+            _ => stand("FG", tribe, "farmer; the Romans have no second one", "SecondFarmer"),
         },
         S::Healer => same("HE"),
         S::Dockworker => same("SYW"),
@@ -158,9 +174,9 @@ pub fn settler(kind: Settler, tribe: Tribe) -> Found {
         S::Pioneer => same("P"),
         S::Geologist => same("G"),
         S::Mage => same("PR"),
-        S::Alchemist => near("HE", "no alchemists: the healer"),
+        S::Alchemist => stand("HE", tribe, "no alchemists: the healer", "Alchemist"),
         S::PowderMaker if tribe == Tribe::Viking => {
-            lent("AM", Tribe::Mayan, "the Vikings' machines need no powder")
+            stand("AM", Tribe::Mayan, "the Vikings' machines need no powder", "PowderMaker")
         }
         S::PowderMaker => same("AM"),
         S::MachineBuilder => same("VM"),
@@ -178,7 +194,8 @@ pub fn settler(kind: Settler, tribe: Tribe) -> Found {
                 _ => ["MEL01", "MEL02", "MEL03"],
             };
             let rank = kind as usize - S::PikemanL1 as usize;
-            near(names[rank], "no pikemen: the tribe's own kind of soldiers")
+            let note = "no pikemen: the tribe's own kind of soldiers";
+            stand(names[rank], tribe, note, "Pikeman")
         }
         S::Donkey | S::WhiteflaggedDonkey => same("DONKEY"),
         S::Ferry => same("VEHICLE_FERRY"),

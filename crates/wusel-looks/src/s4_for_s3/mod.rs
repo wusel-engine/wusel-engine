@@ -17,6 +17,7 @@
 //! as Settlers III: settlers, goods and animals have one common size, [`SCALE`].
 
 mod building;
+pub mod drawings;
 mod goods;
 mod ground;
 mod nature;
@@ -43,15 +44,22 @@ pub const SCALE: f32 = 0.62;
 /// How dark shadows are, between those of both games.
 const SHADOW: u8 = 124;
 
-/// The door of a building in land pixels from its point.
-pub type Doors = fn(Building, People) -> Option<[f32; 2]>;
+/// Where the rules let the people of a building go and work, in land pixels from its point.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ways {
+    pub door: [f32; 2],
+    /// Where a smith strikes: his anvil has to be there.
+    pub anvil: [f32; 2],
+}
+
+pub type WaysOf = fn(Building, People) -> Option<Ways>;
 
 /// What the looks of all tribes share.
 pub struct Source {
     files: Files,
     /// The look of Settlers III, to measure the sites.
     original: Arc<dyn Look>,
-    doors: Doors,
+    ways: WaysOf,
     sounds: sound::Sounds,
 }
 
@@ -60,10 +68,10 @@ impl Source {
     pub fn open(
         root: &Path,
         original: Arc<dyn Look>,
-        doors: Doors,
+        ways: WaysOf,
     ) -> wusel_formats::Result<Arc<Self>> {
         let sounds = sound::Sounds::open(root);
-        Ok(Arc::new(Self { files: Files::open(root)?, original, doors, sounds }))
+        Ok(Arc::new(Self { files: Files::open(root)?, original, ways, sounds }))
     }
 
     pub fn files(&self) -> &Files {
@@ -221,6 +229,10 @@ impl Look for S4Look {
 
     fn ship(&self, what: &ShipInfo, layer: ShipLayer, out: &mut Parts) -> bool {
         self.draw_ship(what, layer, out).is_some()
+    }
+
+    fn deck(&self, kind: Settler) -> Deck {
+        settler::deck(kind)
     }
 
     fn ship_site(&self, what: &ShipInfo, progress: f32, out: &mut Parts) -> bool {

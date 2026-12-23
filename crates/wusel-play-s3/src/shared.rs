@@ -120,6 +120,9 @@ impl Look for Shares {
     fn ship(&self, what: &ShipInfo, layer: ShipLayer, out: &mut Parts) -> bool {
         self.0.ship(what, layer, out)
     }
+    fn deck(&self, kind: Settler) -> Deck {
+        self.0.deck(kind)
+    }
     fn ship_site(&self, what: &ShipInfo, progress: f32, out: &mut Parts) -> bool {
         self.0.ship_site(what, progress, out)
     }
