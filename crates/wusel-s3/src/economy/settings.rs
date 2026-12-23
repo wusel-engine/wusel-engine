@@ -193,22 +193,22 @@ impl Professions {
         })
     }
 
-    /// Whether a carrier may become a `kind`.
+    /// Whether a carrier may become a `kind`: as long as there are less than the limit, so that
+    /// a quarter of 19 people is five, as in the original.
     pub fn allows(&self, kind: MovableKind) -> bool {
         if self.bearers.missing(self.workers) > -100 {
             return false;
         }
         match kind {
-            MovableKind::Digger => self.diggers.missing(self.workers) >= 100,
-            MovableKind::Bricklayer => self.bricklayers.missing(self.workers) >= 100,
+            MovableKind::Digger => self.diggers.missing(self.workers) > 0,
+            MovableKind::Bricklayer => self.bricklayers.missing(self.workers) > 0,
             _ => true,
         }
     }
 
     /// People of the profession beyond the limit.
     pub fn too_many(&self, kind: MovableKind) -> i32 {
-        // JSettlers counts up to a fraction, so it rounds up
-        self.limit(kind).map_or(0, |l| (99 - l.missing(self.workers)).div_euclid(100).max(0))
+        self.limit(kind).map_or(0, |l| (-l.missing(self.workers) / 100).max(0))
     }
 
     fn plan(&mut self, kind: MovableKind, by: i32) {
@@ -400,6 +400,20 @@ mod tests {
         assert_eq!(p.too_many(MovableKind::Digger), 4);
         p.set_relative(MovableKind::Bearer, false);
         assert_eq!(p.bearers.target, 2);
+
+        // Five of 19 dig in the original.
+        let mut p = Professions::default();
+        for _ in 0..19 {
+            p.count(MovableKind::Bearer);
+        }
+        for _ in 0..5 {
+            assert!(p.allows(MovableKind::Digger));
+            p.changed(MovableKind::Bearer, MovableKind::Digger);
+        }
+        assert!(!p.allows(MovableKind::Digger));
+        assert_eq!(p.too_many(MovableKind::Digger), 0);
+        p.changed(MovableKind::Bearer, MovableKind::Digger);
+        assert_eq!(p.too_many(MovableKind::Digger), 1);
     }
 
     #[test]

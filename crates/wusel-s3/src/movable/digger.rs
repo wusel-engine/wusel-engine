@@ -84,10 +84,11 @@ fn tiles<'a>(w: &'a World<'_>, id: MovableId) -> impl Iterator<Item = Pos> + 'a 
     site.into_iter().flat_map(move |b| b.data().area_at(b.pos).filter(move |&p| w.read().needs_levelling(p, b.height)))
 }
 
-/// Any of them, so that the diggers spread out.
+/// The nearest of them that nobody else has taken. (JSettlers draws one; with that a site
+/// that is level after 50 seconds in the original took 93.)
 fn choose_tile(w: &mut World<'_>, id: MovableId) -> bool {
-    let free: Vec<Pos> = tiles(w, id).filter(|&p| !w.g.is_marked(p)).collect();
-    let target = free.get(w.s.rng.below(free.len() as u32) as usize).copied();
+    let from = me(w, id).pos;
+    let target = tiles(w, id).filter(|&p| !w.g.is_marked(p)).min_by_key(|p| p.distance(from));
     state_mut(w, id).target = target;
     target.is_some()
 }
