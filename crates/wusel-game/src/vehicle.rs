@@ -640,7 +640,7 @@ impl Game {
         if let Some(v) = self.entities.vehicle_mut(id) {
             v.dir = dir;
         }
-        self.sched.register(id, 1);
+        self.sched.register(id, 2);
         Some(id)
     }
 
