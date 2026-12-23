@@ -269,6 +269,17 @@ impl Mind {
         f.s.v.enemies().filter(|&p| !self.war.beaten_by.contains_key(&p) && is_weaker(p)).collect()
     }
 
+    /// Enemies whose soldiers can be met away from home. Who does not see everything sees a few of
+    /// them, goes there and finds all the others, and at home everybody is twice as strong.
+    pub(super) fn beatable(&self, f: &Field) -> Vec<u8> {
+        if f.s.v.sees_all() {
+            return f.s.v.enemies().collect();
+        }
+        let army = self.army(f);
+        let is_weaker = |p: u8| army >= self.army_of(f, p) && !self.war.beaten_by.contains_key(&p);
+        f.s.v.enemies().filter(|&p| is_weaker(p)).collect()
+    }
+
     /// The tower that is worst defended, not too far away.
     fn attack_weakest(&mut self, f: &Field, ready: &[&Movable]) -> bool {
         let campaigns = self.character.campaigns;

@@ -135,12 +135,13 @@ impl Mind {
         let now = f.s.v.now();
         self.strikes.spared.retain(|s| s.1 > now);
         let mut strikes = std::mem::take(&mut self.strikes.list);
-        strikes.retain_mut(|strike| self.follow(f, strike, free));
+        let beatable = if strikes.is_empty() { Vec::new() } else { self.beatable(f) };
+        strikes.retain_mut(|strike| self.follow(f, strike, free, &beatable));
         self.strikes.list = strikes;
     }
 
     /// False when it is over.
-    fn follow(&mut self, f: &Field, strike: &mut Strike, free: &mut Vec<&Movable>) -> bool {
+    fn follow(&mut self, f: &Field, strike: &mut Strike, free: &mut Vec<&Movable>, beatable: &[u8]) -> bool {
         let mut members = those(free, &strike.members);
         let is_target = |g: &&Group| g.members.iter().any(|m| strike.targets.contains(&m.id));
         let group = f.groups.iter().filter(is_target).min_by_key(|g| (g.center.distance(strike.at), g.center));
@@ -148,7 +149,12 @@ impl Mind {
         // they have won, or nobody is left
         let Some(group) = group.filter(|_| !members.is_empty()) else { return false };
         let range = self.character.strikes.range;
-        if f.to_tower(group.center) > range + range / 2 {
+        let is_too_strong = group.is_armed() && !group.invades && !are_all_in(group, beatable);
+        if is_too_strong || f.to_tower(group.center) > range + range / 2 {
+            // whoever fights goes on with it
+            let refuge = f.refuge(center_of(&members), group.center);
+            self.post.send_all(f, &members, refuge, Mode::Attack, CLOSE);
+            without(free, &members);
             return false;
         }
         strike.at = group.center;
@@ -288,10 +294,14 @@ impl Mind {
                 && f.fire(g.center) * 100 <= g.strength * FIRE
         };
         let mut targets: Vec<&Group> = f.groups.iter().filter(is_target).collect();
+        if targets.iter().any(|g| g.is_armed()) {
+            let beatable = self.beatable(f);
+            targets.retain(|g| !g.is_armed() || are_all_in(g, &beatable));
+        }
         // on their own land all of them come to help
         if targets.iter().any(|g| is_at_home(f, g)) {
             let inferior = self.inferior(f);
-            targets.retain(|g| !is_at_home(f, g) || g.members.iter().all(|m| inferior.contains(&m.player)));
+            targets.retain(|g| !is_at_home(f, g) || are_all_in(g, &inferior));
         }
         targets.sort_by_key(|g| (g.strength, f.to_tower(g.center), g.center));
         for group in targets.into_iter().take(MOST) {
@@ -305,6 +315,10 @@ impl Mind {
             }
         }
     }
+}
+
+fn are_all_in(group: &Group, players: &[u8]) -> bool {
+    group.members.iter().all(|m| players.contains(&m.player))
 }
 
 fn is_at_home(f: &Field, group: &Group) -> bool {

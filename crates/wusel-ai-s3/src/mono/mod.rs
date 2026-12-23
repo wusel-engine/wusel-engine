@@ -39,6 +39,7 @@
 //! | Pioneers | carriers without work take land |
 //! | Mana | with the first weapons, and twice as much of it |
 //! | Attacks | as soon as there is a barrack, with most of the army, on towers close to the own land first, and on somebody at home only when the whole army is stronger |
+//! | Raids | only on enemies who have no more soldiers than itself, as far as it knows |
 //! | Defence at home | begins when it is as strong as the attackers, not only when it is stronger |
 //!
 //! What it cannot do: ships, donkeys, trade and machines of war. The original does none of these
