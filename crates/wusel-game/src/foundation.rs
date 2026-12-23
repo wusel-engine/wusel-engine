@@ -78,7 +78,7 @@ impl Game {
         })
     }
 
-    /// May walk (`CanWalk`): the pioneers (8) and all goods (14) are aboard.
+    /// May walk: the pioneers (8) and all goods (14) are aboard.
     pub fn foundation_loaded(&self, id: Id) -> bool {
         let Some(v) = self.entities.vehicle(id) else {
             return false;
@@ -122,7 +122,7 @@ impl Game {
         Ok(eco)
     }
 
-    /// Goods offered in an eco-sector (`NrOfGoods`): available units of its
+    /// Goods offered in an eco-sector: available units of its
     /// offered piles.
     pub fn eco_goods(&self, eco: u32, good: u8) -> u32 {
         self.entities

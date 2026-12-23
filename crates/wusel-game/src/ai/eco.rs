@@ -2559,7 +2559,7 @@ impl EcoAi {
         }
     }
 
-    /// `Suitable(type, square)`.
+    /// Whether a building of this type fits into a square.
     fn suitable(&self, g: &Game, tribe: u8, btype: u16, sx: i32, sy: i32) -> bool {
         let Some(s) = g.ai.res.get(sx, sy) else {
             return false;

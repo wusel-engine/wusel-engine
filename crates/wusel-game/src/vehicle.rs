@@ -1711,8 +1711,8 @@ impl Game {
 }
 
 impl Game {
-    /// `CheckForBuildInWater` (step 2, not specified): every
-    /// `waterFreePosLines` cell (the berth) is water without a ship, and
+    /// A building at the shore may stand here: every `waterFreePosLines`
+    /// cell (the berth) is water without a ship, and
     /// at least half of the `waterPosLines` cells are water.
     pub fn water_check(&self, info: &wusel_formats::gamedata::BuildingInfo, at: Pos) -> bool {
         let w = &self.world;

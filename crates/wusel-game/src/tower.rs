@@ -255,7 +255,7 @@ impl Game {
         (inside, ordered)
     }
 
-    /// `OrderWarrior`.
+    /// Calls soldiers to a tower that wants more of them.
     fn order_warriors(&mut self, id: Id) {
         if self.tower_info(id).is_none() {
             return;

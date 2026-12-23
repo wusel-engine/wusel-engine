@@ -1,5 +1,5 @@
 //! Dark land (flag 0x04,landscape bit 0x40): turning cells dark or green,
-//! Dark Tribe placement (`CheckForBuildDarkTribe`,step 7) and the collapse
+//! Dark Tribe placement and the collapse
 //! of Dark Tribe buildings whose surroundings were turned green.
 
 use super::{DarkEvent, SLAVE, Task, bt};
@@ -134,7 +134,7 @@ impl Game {
             && self.world.deco_stage[i] < crate::crops::STAGE_CUT
     }
 
-    /// `CheckForBuildDarkTribe`: every footprint cell is dark land, free
+    /// A building of the Dark Tribe may stand here: every footprint cell is dark land, free
     /// (no flags but the dark one among the placement mask) and not owned
     /// by another player. No levelling. (Rule chosen;.)
     pub fn check_build_dark(&self, player: u8, btype: u16, at: Pos) -> Option<BuildCheck> {
@@ -299,7 +299,7 @@ impl Game {
         }
     }
 
-    /// A slave becomes a free carrier of player `to` (`ServantsFreed`).
+    /// A slave becomes a free carrier of player `to`.
     pub fn free_slave(&mut self, s: Id, to: u8) {
         let tribe = self.tribe_of(to);
         self.dark.workers.remove(&s);

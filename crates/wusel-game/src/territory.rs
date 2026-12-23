@@ -1,5 +1,5 @@
 //! Territory: influence of occupied military buildings, owner
-//! resolution (`SetOwner`), effects of owner changes, border stones;
+//! resolution, effects of owner changes, border stones;
 //! civilians fleeing from foreign land. Land of guests ([`crate::guests`]) is given
 //! and taken by the other game.
 
@@ -12,7 +12,7 @@ use crate::world::{flag, ground};
 use std::collections::BTreeSet;
 
 impl Game {
-    /// `SetOwner` at a building position. `exempt`: a building that is out
+    /// Finds the owners around a building position again. `exempt`: a building that is out
     /// of the world during this resolution (captured building).
     pub fn territory_update(&mut self, at: Pos, exempt: Id) {
         let (mw, mh) = (self.world.w, self.world.h);

@@ -959,7 +959,7 @@ impl Game {
         d
     }
 
-    /// `target.Decrease(d, attacker)`.
+    /// `target` takes a hit of `d` from a unit of `attacker_owner`.
     pub fn decrease(&mut self, target: Id, d: i32, attacker_owner: u8) {
         let Some(e) = self.entities.get(target) else {
             return;
