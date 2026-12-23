@@ -55,7 +55,7 @@ def main(src):
         m = re.match(r"(s[34]-[a-z]+)-([a-z]+[123]?)-([a-z_]+)\.npz$", os.path.basename(f))
         if m and m[1] in TRIBES and m[2] in PEOPLE:
             found[m[1], m[2]][m[3]] = f
-    rows, total = [], 0
+    rows, tables, total = [], [], 0
     for tribe in TRIBES:
         for person in PEOPLE:
             moves = found.get((tribe, person))
@@ -86,12 +86,14 @@ def main(src):
                 file = f"{person}-{move}.png"
                 im.save(f"{folder}/{file}", optimize=True, transparency=alpha)
                 total += os.path.getsize(f"{folder}/{file}")
-                acts.append(f"        Act::new(Move::{act(move)}, include_bytes!(\"../people/{tribe}/{file}\"), [{d}, {n}], [{px[0] - x[0]}, {px[1] - y[0]}]),\n")
-            rows.append(f"    Person {{ job: Job::{PEOPLE[person]}, tribe: Tribe::{RUST[tribe]}, acts: &[\n{''.join(acts)}    ] }},\n")
-    uses = "Act, Job, Move, Person, Tribe" if not any("Good::" in r for r in rows) else "Act, Good, Job, Move, Person, Tribe"
+                acts.append(f"    Act::new(Move::{act(move)}, include_bytes!(\"../people/{tribe}/{file}\"), [{d}, {n}], [{px[0] - x[0]}, {px[1] - y[0]}]),\n")
+            name = f"{tribe}_{person}".upper().replace("-", "_")
+            tables.append(f"static {name}: [Act; {len(acts)}] = [\n{''.join(acts)}];\n")
+            rows.append(f"    Person {{ job: Job::{PEOPLE[person]}, tribe: Tribe::{RUST[tribe]}, acts: &{name} }},\n")
+    uses = "Act, Job, Move, Person, Tribe" if not any("Good::" in r for r in tables) else "Act, Good, Job, Move, Person, Tribe"
     with open(f"{CRATE}/src/people_table.rs", "w") as f:
         f.write("// SPDX-License-Identifier: GPL-3.0-or-later\n\n//! Written by `art/people/pack.py`.\n\n"
-                f"use crate::people::{{{uses}}};\n\n#[rustfmt::skip]\npub static ALL: [Person; {len(rows)}] = [\n{''.join(rows)}];\n")
+                f"use crate::people::{{{uses}}};\n\n" + "\n".join("#[rustfmt::skip]\n" + q for q in tables) + f"\n#[rustfmt::skip]\npub static ALL: [Person; {len(rows)}] = [\n{''.join(rows)}];\n")
     print(len(rows), "figures,", sum(len(m) for m in found.values()), "sheets,", total // 1024, "KB")
 
 

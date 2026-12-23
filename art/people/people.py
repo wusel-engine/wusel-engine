@@ -17,10 +17,16 @@ for more in ("workers", "fighters"):
         __import__(more)
 
 
-def build(name, move):
+def build(name, move, only=None):
+    """The shapes of all frames of a move, or None for those not in only(number of frames)."""
     f = F[name]
     shapes = []
-    for pose, extra in f["moves"][move](f["build"]):
+    frames = f["moves"][move](f["build"])
+    only = only and only(len(frames))
+    for i, (pose, extra) in enumerate(frames):
+        if only and i not in only:
+            shapes.append(None)
+            continue
         s, b = Shape(), Body(f["build"], pose)
         extra["plank"] = "plank" in move
         f["dress"](s, b, extra)

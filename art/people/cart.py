@@ -10,9 +10,9 @@ from figure import Shape, UP, V, bones, smooth, turn, unit
 
 C = lambda *c, **k: dict(color=c, **k)
 WOOD = dict(wood=C(236, 130, 34, vary=.38, grain=(.16, 1.1, 1.1), bump=.7, shine=.05), wood2=C(196, 96, 22, vary=.38, grain=(.16, 1.1, 1.1), bump=.7, shine=.05), wood3=C(124, 58, 18, vary=.3, shine=.05), iron=C(126, 128, 140, shine=.7, rough=.28, vary=.25), rim=C(176, 86, 26, vary=.3, shine=.12), dark=C(20, 14, 12, vary=0),
-            coat=C(100, 92, 90, vary=.03), coat2=C(44, 38, 40), muzzle=C(232, 226, 220), hoof=C(24, 20, 22), eye=C(12, 10, 10, vary=0), leather=C(150, 78, 28), team=dict(color="team", vary=.18, grain=(.35, .35, .35), bump=.6), rope=C(226, 196, 130), nail=C(170, 172, 180, shine=.25, rough=.4),
-            sack=C(212, 176, 112, vary=.14, bump=.3), jar=C(206, 98, 44), jar2=C(236, 170, 90), cream=C(236, 214, 168, vary=.2, grain=(.35, .35, .35), bump=.6), gold=C(240, 186, 44, shine=.5, rough=.3), blue=C(40, 58, 168), white=C(226, 208, 170, vary=.22, grain=(.4, .4, .4), bump=.6),
-            mat=C(206, 148, 56, vary=.3, grain=(.2, 1.1, 1.1), bump=.7), mat2=C(170, 112, 30), hide=C(222, 156, 62, vary=.1), spot=C(70, 36, 18), tusk=C(226, 226, 214, shine=.2, vary=.06), violet=C(104, 52, 132), red=C(164, 44, 30, vary=.2, shine=.1))
+            coat=C(100, 92, 90, vary=.03), coat2=C(44, 38, 40), muzzle=C(232, 226, 220), hoof=C(24, 20, 22), eye=C(12, 10, 10, vary=0), leather=C(150, 78, 28), team=dict(color="team", vary=.2, grain=(.35, .35, .35), bump=.6, bright=.66), rope=C(226, 196, 130), nail=C(226, 226, 236, shine=.5, rough=.3), band=C(150, 152, 166, shine=.6, rough=.3, vary=.2),
+            sack=C(212, 176, 112, vary=.14, bump=.3), jar=C(206, 98, 44), jar2=C(236, 170, 90), cream=C(196, 168, 116, vary=.25, grain=(.35, .35, .35), bump=.6), gold=C(240, 186, 44, shine=.5, rough=.3), blue=C(40, 58, 168), white=C(204, 182, 134, vary=.25, grain=(.4, .4, .4), bump=.6),
+            mat=C(206, 148, 56, vary=.3, grain=(.2, 1.1, 1.1), bump=.7), mat2=C(170, 112, 30), hide=C(196, 116, 44, vary=.2, grain=(.4, .4, .4), bump=.5), spot=C(120, 62, 22), tusk=C(226, 226, 214, shine=.2, vary=.06), violet=C(104, 52, 132), red=C(164, 44, 30, vary=.2, shine=.1))
 
 AXLE, HITCH = -14.0, 17.0
 # phase, forward, height of a hoof, over one cycle
@@ -97,6 +97,12 @@ def bed(s, x0, x1, wide, z, high, mats=("wood", "wood2"), n=3, posts=True, slope
                 if iron:
                     for q in (.25, .8):
                         s.blob(V(x, e * (wide + 1.3 + slope * q), z + high * q), (.42,) * 3, "iron", n=(5, 6))
+    if iron:
+        for x in (x0 + L * .27, x1 - L * .27):
+            for e in (1, -1):
+                s.box(V(x, e * (wide + .75 + slope * .5), z + high / 2 + .3), (1.5, .5, high + .6), "band")
+                for q in (.12, .9):
+                    s.blob(V(x, e * (wide + 1.2 + slope * q), z + high * q + .3), (.6,) * 3, "nail", n=(5, 6))
     for x in ((x0, x1) if front else (x0,)):
         for i in range(n):
             h = high / n
@@ -172,32 +178,30 @@ def crate(s, at, size, turned=0.0, mats=("wood", "wood2")):
 
 def roman(s, t, full, angle):
     """Planked box on spoked wheels under a vault of canvas in the player's colour."""
-    r = 12.0
-    axle(s, r, 11.4, 6, angle)
+    r = 11.0
+    axle(s, r, 11.4, 6, angle, solid=True, spoke="wood", mat="wood2", tyre="iron", hub="iron", width=3.2)
     shafts(s, 14.0, 9, bob=0)
-    bed(s, -30, 1, 8.6, 15.2, 7.0)
+    bed(s, -30, 1, 8.8, 14.2, 11.0, n=3)
     if full:
-        vault(s, -29.5, .5, 9.1, 21.5, 15.2, "team", ((0, .13, "cream"), (.44, .56, "cream"), (.87, 1, "cream")), rib="wood2", power=2.3, sag=1.0)
+        vault(s, -29.5, .5, 9.1, 24.6, 11.2, "team", ((0, .12, "cream"), (.88, 1, "cream")), rib="wood", power=2.3, sag=1.0)
         amphora(s, V(-32.6, -4.6, 15.2), .95, lean=(0, -8))
         amphora(s, V(-32.8, 1.6, 15.2), .95, lean=(0, -8))
         sacks(s, [(-1.2, -3.8, 19), (-1.6, 3.4, 19.4)], size=.9)
         s.box(V(-32.5, 0, 14.6), (7, 15, 1.0), "wood2")
     else:
-        hoops(s, (-14.5, .5), 8.9, 21.5, 14.5, power=2.3)
-        vault(s, -29.5, -23.5, 9.0, 21.5, 14.7, "team", ((0, .3, "cream"),), sag=2, rib="wood2", power=2.3)
-        s.rod(V(-29, 0, 36), V(.5, 0, 36), .5, "wood2")
+        hoops(s, (-14.5, .5), 8.9, 24.6, 10.8, "wood", power=2.3)
+        vault(s, -29.5, -23.5, 9.0, 24.6, 11.0, "team", ((0, .3, "cream"),), sag=2, rib="wood", power=2.3)
+        s.rod(V(-29, 0, 35.5), V(.5, 0, 35.5), .5, "wood")
 
 
 def egyptian(s, t, full, angle):
     """A light cart with a linen canopy on four papyrus columns; jars, cloth and chests below."""
     r = 11.0
-    axle(s, r, 11.0, 6, angle, mat="gold", tyre="wood2", spoke="wood", hub="blue", cap="gold")
+    axle(s, r, 11.0, 6, angle, mat="wood", tyre="iron", spoke="wood2", hub="gold", cap="blue")
     shafts(s, 13.4, 8.4, mat="wood")
-    bed(s, -28, 0, 8.4, 14.4, 3.6, n=2, posts=False)
+    bed(s, -28, 0, 8.4, 14.0, 6.6, n=2)
     for e in (1, -1):  # painted sides, hung with the player's cloth
-        s.box(V(-14, e * 9.2, 16.8), (28.4, .7, 4.8), "team")
-        for z, m in ((19.4, "gold"), (14.2, "blue")):
-            s.box(V(-14, e * 9.35, z), (29, .9, .9), m)
+        s.box(V(-14, e * 9.5, 21.2), (29, .9, 1.0), "gold")
     z1 = 34.0
     if not full:
         z1 = 34.0
@@ -208,7 +212,7 @@ def egyptian(s, t, full, angle):
             s.lathe(q, np.eye(3), [(1.15, 12.2), (1.35, 12.3), (1.35, 13.4), (1.15, 13.5)], "blue", 10)
             s.lathe(q, np.eye(3), [(1.05, 1.0), (1.3, 1.1), (1.3, 2.2), (1.05, 2.3)], "red", 10)
     if full:
-        vault(s, -30, 2, 10.2, z1 - 5.0, 9.6, "white", ((.10, .26, "team"), (.74, .90, "team"), (0, .06, "gold"), (.94, 1, "gold")), sag=1.1, power=2.5)
+        vault(s, -30, 2, 10.2, z1 - 5.0, 9.6, "team", ((0, .11, "white"), (.11, .17, "blue"), (.83, .89, "blue"), (.89, 1, "white")), sag=1.1, power=2.5)
         for e in (1, -1):
             s.rod(V(-30, e * 9.4, z1 - 3.4), V(2, e * 9.4, z1 - 3.4), .8, "wood")
         amphora(s, V(-24, -4, 15), 1.15, "jar", "blue")
@@ -227,15 +231,15 @@ def egyptian(s, t, full, angle):
 def asian(s, t, full, angle):
     """High wheels with many spokes, a tunnel of bamboo mats with curved eaves, a pennant."""
     r = 14.0
-    axle(s, r, 11.2, 8, angle, thick=2.2, mat="red", spoke="wood2", tyre="wood3", hub="wood3", cap="gold")
+    axle(s, r, 11.2, 8, angle, thick=2.2, mat="wood2", spoke="wood", tyre="iron", hub="wood2", cap="nail")
     shafts(s, 15.6, 8.4, mat="wood")
-    bed(s, -29, 0, 8.2, 16.4, 4.6, n=2, mats=("red", "wood3"), iron=False, posts=False)
+    bed(s, -29, 0, 8.2, 16.4, 4.6, n=2, mats=("wood", "wood2"), posts=False)
     for e in (1, -1):
         for i in range(8):
             s.rod(V(-28 + i * 3.8, e * 8.9, 16), V(-28 + i * 3.8, e * 8.9, 22.4), .5, "wood", n=6)
         s.rod(V(-30, e * 9.0, 22.4), V(1.5, e * 9.0, 22.4), .75, "wood", n=6)
     if full:
-        vault(s, -29, 0, 8.6, 22.4, 12.6, "mat", ((.0, .06, "mat2"), (.27, .32, "gold"), (.32, .68, "team"), (.68, .73, "gold"), (.94, 1, "mat2")), sag=0, rib="red", power=2.1)
+        vault(s, -29, 0, 8.6, 22.4, 12.6, "mat", ((.0, .06, "mat2"), (.32, .68, "team"), (.94, 1, "mat2")), sag=0, rib="wood2", power=2.1)
         # curved ends of the roof and the ridge
         for x, d in ((-29, -1), (0, 1)):
             s.tube([V(x - d * 6, 0, 35.2), V(x, 0, 35.8), V(x + d * 3.5, 0, 38.8)], [.9, 1.1, .5], "red", 8, 4)
@@ -244,7 +248,7 @@ def asian(s, t, full, angle):
             y = np.linspace(-29, 0, n)
             s.grid(np.array([np.stack([y, np.full(n, e * 9.0), np.full(n, 28.0)], 1), np.stack([y, np.full(n, e * 9.9), 22.9 - .9 * np.cos(np.arange(n) * math.pi)], 1)])[::e], "team", closed=False)
             s.grid(np.array([np.stack([y, np.full(n, e * 9.0), np.full(n, 28.0)], 1), np.stack([y, np.full(n, e * 9.9), 22.9 - .9 * np.cos(np.arange(n) * math.pi)], 1)])[::-e], "team", closed=False)
-            s.rod(V(-29.4, e * 9.1, 28.2), V(.4, e * 9.1, 28.2), .55, "gold", n=6)
+            s.rod(V(-29.4, e * 9.1, 28.2), V(.4, e * 9.1, 28.2), .55, "wood", n=6)
         s.lathe(V(-31.5, 0, 20.4), turn(0, 90), [(2.6, -2.6), (3.2, -1.6), (3.4, 0), (3.2, 1.6), (2.6, 2.6), (.1, 2.6)], "wood", 14)
         sacks(s, [(-.6, -3.4, 20.6), (-1.0, 3.2, 20.8)], size=.95)
     else:
@@ -258,11 +262,11 @@ def asian(s, t, full, angle):
 def amazon(s, t, full, angle):
     """Solid wheels, dark timber, spotted hides over bent branches, two tusks in front."""
     r = 11.0
-    axle(s, r, 11.4, 4, angle, solid=True, spoke="wood2", mat="wood3", tyre="iron", width=2.2, cap="gold", hub="iron")
+    axle(s, r, 11.4, 4, angle, solid=True, spoke="wood", mat="wood2", tyre="iron", width=3.0, cap="nail", hub="wood3")
     shafts(s, 13.4, 8.6, mat="wood2")
-    bed(s, -29, 0, 8.4, 14.6, 6.0, n=2, mats=("wood2", "wood3"))
+    bed(s, -29, 0, 8.4, 14.0, 8.4, n=2)
     for e in (1, -1):
-        s.tube([V(-1, e * 8.2, 19), V(4.6, e * 10.4, 22.5), V(7.4, e * 10.8, 29), V(5.6, e * 9.4, 35.5)], [1.9, 1.7, 1.2, .35], "tusk", 10, 4)
+        s.tube([V(-1, e * 8.2, 19), V(4.6, e * 10.4, 22.5), V(7.4, e * 10.8, 29), V(5.6, e * 9.4, 35.5)], [1.9, 1.7, 1.2, .35], "wood", 10, 4)
         s.lathe(V(.4, e * 8.7, 19.8), turn(e * 20, 60), [(1.9, -.8), (2.3, -.7), (2.3, .7), (1.9, .8)], "gold", 12)
         # the player's blanket over the side
         x = np.linspace(-23, -7, 9)
