@@ -2,6 +2,7 @@
 
 use crate::camera::Camera;
 use crate::gpu::Gpu;
+use crate::guise::{self, Brush, Spot, Whose};
 use crate::landscape::{self, LandscapeMesh, LandscapePipeline};
 use crate::objects::{self, Sets, SpriteCache};
 use crate::session::Session;
@@ -25,12 +26,12 @@ struct WorkerSlot {
 }
 
 /// One sprite to draw this frame (optionally only its bottom part).
-struct Draw {
-    sprite: SpriteRef,
-    at: [f32; 2],
-    order: (u32, u32),
-    fraction: f32,
-    tint: [u8; 4],
+pub(crate) struct Draw {
+    pub sprite: SpriteRef,
+    pub at: [f32; 2],
+    pub order: (u32, u32),
+    pub fraction: f32,
+    pub tint: [u8; 4],
 }
 
 /// Sprite tint for a fog value; None = not drawn.
@@ -50,6 +51,11 @@ fn fog_tint_at(v: u8, deco: bool) -> Option<[u8; 4]> {
     let s = crate::landscape::FOG_SHADE[v.min(7) as usize] as f32 / 255.0;
     let l = (s.powf(2.2) * 255.0).round() as u8;
     Some([l, l, l, 255])
+}
+
+/// What stands on a field in this cell, if its owner looks like a people of Settlers III.
+fn planted(w: &World, whose: &Whose, i: usize) -> Option<wusel_looks::s3_for_s4::Plant> {
+    wusel_looks::s3_for_s4::plant(w.deco[i], w.deco_stage[i], whose.get(w.owner[i])?)
 }
 
 /// The landscape to draw; the fog value goes into gfx bits 3–5 of each
@@ -114,6 +120,23 @@ fn vehicle_at(g: &Game, pos: Pos, v: &wusel_game::vehicle::Vehicle, tick_f: f32)
 /// sweep, in the sweep order of the cell where it was queued.
 fn deferred(p: Pos) -> (u32, u32) {
     (u32::MAX, p.y as u32 * 65536 + p.x as u32)
+}
+
+/// Land vehicles are sorted at their centre cell (the one holding their id),
+/// ships go to the deferred list drawn after all rows.
+fn vehicle_order(p: Pos, vtype: u8) -> (u32, u32) {
+    match wusel_game::vehicle::is_ship(vtype) {
+        true => deferred(p),
+        false => (p.y as u32 * 4 + 1, p.x as u32),
+    }
+}
+
+/// The settler's animation shows something being picked up, and it is played
+/// for putting it down.
+fn puts_down(g: &Game, tribe: u8, s: &wusel_game::entity::Settler) -> bool {
+    let wusel_game::entity::Activity::Job(run) = &s.activity else { return false };
+    let rules = g.rules();
+    rules.data.job(tribe as usize, run.list).and_then(|nodes| nodes.get(run.node)).is_some_and(|n| !n.forward)
 }
 
 /// Sprites of one vehicle: body (moving, firing or under construction) and
@@ -250,7 +273,8 @@ fn worker_patch(
 
 /// Overlays of a finished building: soldiers seated on a military
 /// building, then the mini flag (civil, animated) or the standard with
-/// the owner's emblem (military buildings and castles).
+/// the owner's emblem (military buildings and castles). `people`: whose
+/// pictures of Settlers III it has; then only goods and worker are left to do.
 #[allow(clippy::too_many_arguments)]
 fn building_overlays(
     sprites: &mut SpriteCache,
@@ -263,6 +287,7 @@ fn building_overlays(
     order: (u32, u32),
     tint: [u8; 4],
     selected: bool,
+    people: Option<wusel_formats_s3::contents::People>,
     out: &mut Vec<Draw>,
     worker_slots: &mut Vec<WorkerSlot>,
 ) {
@@ -287,7 +312,7 @@ fn building_overlays(
     // between runs; EVENT ones are off until triggered
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
     let is_farm = b.btype == wusel_game::dark::bt::MUSHROOM_FARM;
-    if let Some(gfx) = sets.get(10 + e.tribe as u32) {
+    if let (None, Some(gfx)) = (people, sets.get(10 + e.tribe as u32)) {
         for p in &info.patches {
             if p.kind == 2 || p.job <= 0 {
                 continue;
@@ -339,12 +364,19 @@ fn building_overlays(
                 continue;
             }
             let Some(off) = pile_patch(g, pe.pos, p) else { continue };
+            if let Some(people) = people {
+                let at = [at[0] + off.0 as f32, at[1] + off.1 as f32];
+                let spot = Spot { at, order, tint, color: 0 };
+                if Brush::new(sprites, gpu, out).is_some_and(|mut b| b.stack(spot, people, p.good, p.amount)) {
+                    continue;
+                }
+            }
             let Some(image) = gfx.frame(p.good as usize, (p.amount.clamp(1, 8) - 1) as usize, 0)
             else {
                 continue;
             };
             if let Some(sp) = sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) {
-                push(sp, off);
+                pusher(out, sp, off);
             }
         }
     }
@@ -362,7 +394,7 @@ fn building_overlays(
     let mut push = |sprite: SpriteRef, off: (i32, i32)| pusher(out, sprite, off);
     // tower soldiers: settler patch = slot index, idle frame 0 facing the
     // slot direction; the door guard stands on the map instead
-    if let (true, Some(t)) = (military, tower) {
+    if let (true, None, Some(t)) = (military, people, tower) {
         if let Some(gfx) = sets.get(20 + e.tribe as u32) {
             for (i, &sid) in t.slots.iter().enumerate() {
                 if sid == 0 || sid == t.guard {
@@ -413,7 +445,7 @@ fn building_overlays(
         ) && b.worker != 0
             && !matches!(b.role, RoleState::NeedWorker | RoleState::WorkerComing)
     };
-    if inhabited {
+    if inhabited && people.is_none() {
         draw_flag(sprites, sets, gpu, g, e, b, military, info.miniflag, &mut push);
     }
     // selection marker (accessory 28) last in the composite
@@ -569,13 +601,7 @@ fn vehicle_draws(
         return;
     };
     let (at, _) = vehicle_at(g, e.pos, v, tick_f);
-    // land vehicles are sorted at their centre cell (the one holding their
-    // id), ships go to the deferred list drawn after all rows
-    let order = if wusel_game::vehicle::is_ship(v.vtype) {
-        deferred(e.pos)
-    } else {
-        (e.pos.y as u32 * 4 + 1, e.pos.x as u32)
-    };
+    let order = vehicle_order(e.pos, v.vtype);
     out.push(Draw {
         sprite,
         at,
@@ -1526,6 +1552,7 @@ impl Scene {
     }
 
     fn dynamic(&mut self, gpu: &Gpu) -> Vec<Draw> {
+        let whose = Whose::of(self.session.running(), &mut self.sprites);
         let g = self.session.game();
         let tick_f = self.tick_f();
         let w = &g.world;
@@ -1606,24 +1633,12 @@ impl Scene {
                     } else {
                         0
                     };
-                    let Some(image) = gfx.frame(job, dir, frame) else {
-                        continue;
-                    };
                     // a disguised enemy thief/saboteur looks like one of
                     // ours
                     let colour = if e.owner != player && g.is_disguised(e.id) {
                         player
                     } else {
                         e.owner
-                    };
-                    let Some(sprite) = self.sprites.get(
-                        &gpu.device,
-                        &gpu.queue,
-                        gfx,
-                        image,
-                        colour.saturating_sub(1),
-                    ) else {
-                        continue;
                     };
                     let target = s.vpos.unwrap_or(e.pos);
                     let a = hpos(s.from);
@@ -1634,6 +1649,39 @@ impl Scene {
                         ((tick_f - s.step_start as f32) / s.step_ticks as f32).clamp(0.0, 1.0)
                     };
                     let at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+                    let order = (e.pos.y as u32 * 4 + 1, e.pos.x as u32);
+                    if let Some(people) = whose.get(colour) {
+                        let m = guise::moment(tick_f, anim_start, frames, moving, anim_job, puts_down(g, e.tribe, s));
+                        let pose = wusel_looks::s3_for_s4::pose(s.stype, anim, s.carrying, people, m);
+                        let spot = Spot { at, order, tint, color: colour.saturating_sub(1) };
+                        let mut draws = Vec::new();
+                        let ours = wusel_looks::s3_for_s4::figures::settler(s.stype, anim, s.carrying, s.dir, people, m);
+                        let brush = Brush::new(&mut self.sprites, gpu, &mut draws);
+                        let known = brush.is_some_and(|mut b| match (ours, pose) {
+                            (Some(shot), _) => b.figure(spot, &shot, 1.0),
+                            (None, Some(p)) => b.settler(spot, people, s.dir, &p),
+                            _ => false,
+                        });
+                        if known {
+                            match worker_patch(g, e.id, s) {
+                                Some(b) => workers.extend(draws.into_iter().map(|d| (b, d))),
+                                None => out.append(&mut draws),
+                            }
+                            continue;
+                        }
+                    }
+                    let Some(image) = gfx.frame(job, dir, frame) else {
+                        continue;
+                    };
+                    let Some(sprite) = self.sprites.get(
+                        &gpu.device,
+                        &gpu.queue,
+                        gfx,
+                        image,
+                        colour.saturating_sub(1),
+                    ) else {
+                        continue;
+                    };
                     if trace_id() == Some(e.id as u32) {
                         log::info!(
                             "trace {}: tick_f {tick_f:.2} job {job} dir {dir} frame {frame} at {:.1},{:.1} moving {moving}",
@@ -1644,13 +1692,7 @@ impl Scene {
                     // already its target), also while he is shown at a
                     // virtual position; a worker at a virtual position
                     // around his building is part of its composite
-                    let d = Draw {
-                        sprite,
-                        at,
-                        order: (e.pos.y as u32 * 4 + 1, e.pos.x as u32),
-                        fraction: 1.0,
-                        tint,
-                    };
+                    let d = Draw { sprite, at, order, fraction: 1.0, tint };
                     match worker_patch(g, e.id, s) {
                         Some(b) => workers.push((b, d)),
                         None => out.push(d),
@@ -1660,6 +1702,14 @@ impl Scene {
                     // patch piles are drawn with their building
                     if p.amount == 0 || pile_patch(g, e.pos, p).is_some() {
                         continue;
+                    }
+                    if let Some(people) = whose.get(e.owner) {
+                        let order = (e.pos.y as u32 * 4, e.pos.x as u32);
+                        let spot = Spot { at: hpos(e.pos), order, tint, color: 0 };
+                        let brush = Brush::new(&mut self.sprites, gpu, &mut out);
+                        if brush.is_some_and(|mut b| b.stack(spot, people, p.good, p.amount)) {
+                            continue;
+                        }
                     }
                     let Some(gfx) = self.sets.get(3) else {
                         continue;
@@ -1690,6 +1740,31 @@ impl Scene {
                     };
                     let at = hpos(e.pos);
                     let order = (e.pos.y as u32 * 4 + 2, e.pos.x as u32);
+                    if let Some(people) = whose.get(e.owner) {
+                        let spot = Spot { at, order, tint, color: e.owner.saturating_sub(1) };
+                        let brush = Brush::new(&mut self.sprites, gpu, &mut out);
+                        if brush.is_some_and(|mut brush| guise::building(&mut brush, g, e, b, people, spot, gfx, tick_f)) {
+                            if b.site.is_none() {
+                                let selected = selected_building == Some(e.id);
+                                building_overlays(
+                                    &mut self.sprites,
+                                    &mut self.sets,
+                                    gpu,
+                                    g,
+                                    e,
+                                    b,
+                                    at,
+                                    order,
+                                    tint,
+                                    selected,
+                                    Some(people),
+                                    &mut out,
+                                    &mut worker_slots,
+                                );
+                            }
+                            continue;
+                        }
+                    }
                     let finished = gfx
                         .layer_frames(layers.start + 1)
                         .and_then(|(i, _)| self.sprites.get(&gpu.device, &gpu.queue, gfx, i, 0));
@@ -1715,6 +1790,7 @@ impl Scene {
                                 order,
                                 tint,
                                 selected_building == Some(e.id),
+                                None,
                                 &mut out,
                                 &mut worker_slots,
                             );
@@ -1761,6 +1837,16 @@ impl Scene {
                     if v.aboard != 0 || fv >= 3 {
                         continue;
                     }
+                    if let Some(people) = whose.get(e.owner) {
+                        let (at, _) = vehicle_at(g, e.pos, v, tick_f);
+                        let order = vehicle_order(e.pos, v.vtype);
+                        let spot = Spot { at, order, tint, color: e.owner.saturating_sub(1) };
+                        let built = if v.ready() { 1.0 } else { vehicle_progress(g, e, v).max(0.05) };
+                        let brush = Brush::new(&mut self.sprites, gpu, &mut out);
+                        if brush.is_some_and(|mut b| b.vehicle(spot, people, v, tick_f, built)) {
+                            continue;
+                        }
+                    }
                     vehicle_draws(
                         &mut self.sprites,
                         &mut self.sets,
@@ -1785,6 +1871,8 @@ impl Scene {
             d.order = slot.order;
             inserts.push((slot.index, d));
         }
+        // (each goes before the ones that were put in at the same place)
+        inserts.reverse();
         inserts.sort_by_key(|(i, _)| std::cmp::Reverse(*i));
         for (i, d) in inserts {
             out.insert(i, d);
@@ -1908,6 +1996,7 @@ impl Scene {
         cols: i32,
         out: &mut Vec<Draw>,
     ) {
+        let whose = Whose::of(self.session.running(), &mut self.sprites);
         let g = self.session.game();
         let Some(gfx) = self.sets.get(5) else { return };
         // animation job 533 = OBJECT_BOUNDARY_OBJECT
@@ -1926,6 +2015,13 @@ impl Scene {
                 };
                 let i = w.idx(p);
                 let owner = w.owner[i].max(1) as usize;
+                if let Some(people) = whose.get(w.owner[i]) {
+                    let at = landscape::point_pos(x as u32, y as u32, w.height[i]);
+                    let spot = Spot { at, order: (y as u32 * 4, x as u32), tint, color: owner as u8 - 1 };
+                    if Brush::new(&mut self.sprites, gpu, out).is_some_and(|mut b| b.border_post(spot, people)) {
+                        continue;
+                    }
+                }
                 let Some(image) = gfx.frame(job, 0, (owner - 1) % frames) else {
                     continue;
                 };
@@ -2804,6 +2900,8 @@ impl Scene {
         self.update_trade_route();
         let tick_f = self.tick_f();
         let audio_view = crate::audio::View::new(&self.camera, w, h);
+        let whose = Whose::of(self.session.running(), &mut self.sprites);
+        self.audio.set_guises(whose.all());
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
         for (at, what) in std::mem::take(&mut self.mil.notices) {
             if let Some((name, kind)) = crate::warnings::line(what) {
@@ -2825,6 +2923,7 @@ impl Scene {
         let (rows, xmin, cols) = self.visible_cells(w, h);
         {
             // map objects of the visible area (animated)
+            let whose = Whose::of(self.session.running(), &mut self.sprites);
             let world = &self.session.game().world;
             let tick = self.session.game().tick;
             // water waves: per cell before the deco object
@@ -2866,9 +2965,24 @@ impl Scene {
                 cols,
                 tick,
                 &mut self.tree_falls,
+                |i| planted(world, &whose, i).is_some(),
                 &mut objs,
             );
             let mil = &self.mil;
+            // the fields of who looks like a people of Settlers III
+            for y in if whose.nobody() { 0..0 } else { rows.0.max(0)..rows.1.min(world.h) } {
+                for x in xmin(y).max(0)..(xmin(y) + cols).min(world.w) {
+                    let (p, i) = (Pos::new(x, y), (y * world.w + x) as usize);
+                    let Some((plant, tint)) = planted(world, &whose, i).zip(fog_tint(mil.fog_at(p))) else {
+                        continue;
+                    };
+                    let at = landscape::point_pos(x as u32, y as u32, world.height[i]);
+                    let spot = Spot { at, order: (y as u32 * 4, x as u32), tint, color: 0 };
+                    if let Some(mut brush) = Brush::new(&mut self.sprites, gpu, &mut draws) {
+                        brush.plant(spot, plant, guise::there(p, tick as f32));
+                    }
+                }
+            }
             draws.extend(objs.into_iter().filter_map(|p| {
                 let cell = Pos::new(p.order.1 as i32, (p.order.0 / 4) as i32);
                 Some(Draw {
@@ -2934,6 +3048,7 @@ impl Scene {
     /// Everything above the land: the game's interface, marks, messages.
     fn interface(&mut self, gpu: &Gpu, w: u32, h: u32) {
         self.ui.screen = (w, h);
+        self.ui.guise = Whose::of(self.session.running(), &mut self.sprites).get(self.player);
         self.ui_frame();
         // interface in window pixels; the minimap goes under the frame
         self.ui_batch.clear();

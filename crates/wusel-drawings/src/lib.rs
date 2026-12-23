@@ -2,7 +2,15 @@
 
 //! Our own pictures of buildings that a tribe of the original games does not have, drawn in the
 //! manner of that tribe. Rules of another game or of an addon need them: a charcoal burner for
-//! the Romans of The Settlers II, a hunter for those of The Settlers III.
+//! the Romans of The Settlers II, a hunter and a stone mine for the peoples of The Settlers III.
+//! In The Settlers III only the Romans burn charcoal, in The Settlers IV only the Vikings: the
+//! other peoples and tribes of both have a burner here. The tribes of The Settlers IV also have the
+//! storehouse, the gems mine and the laboratory of The Settlers III, its Vikings a maker of
+//! ammunition and its Romans somebody who grows their vines. The peoples of The Settlers III have
+//! what the economy of The Settlers IV needs besides, and its twelve ornaments.
+//!
+//! [`field`] has plants that belong to a building, [`people`] figures that move: people, carts and
+//! ships.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
@@ -15,6 +23,8 @@
 //! assert!(art(Kind::Charburner, Manner::S3Romans).is_none()); // that game has its own
 //! ```
 
+pub mod people;
+mod people_table;
 mod table;
 
 use std::sync::OnceLock;
@@ -29,11 +39,56 @@ pub enum Kind {
     Hunter,
     /// Of an alchemist.
     Laboratory,
+    /// A mine for stone or granite.
+    Stonemine,
+    GemsMine,
+    /// Makes what the war machine throws: bolts, stone balls, gongs, powder.
+    AmmoMaker,
+    /// Grows what the tribe's drink is made of; some have plants of our own, see [`field`].
+    DrinkFarm,
+    /// Goods lie in its yard: its point is the middle of the yard, not of the house.
+    Storehouse,
+    SulfurMine,
+    /// For looks only, without door, flag and workers; by its number in The Settlers IV, 1 to 12.
+    Ornament(u8),
 }
 
 impl Kind {
-    pub const ALL: [Self; 5] =
-        [Self::Charburner, Self::Residence, Self::Healer, Self::Hunter, Self::Laboratory];
+    /// The place in this list is the number of the kind: new ones go to the end.
+    pub const ALL: [Self; 23] = [
+        Self::Charburner,
+        Self::Residence,
+        Self::Healer,
+        Self::Hunter,
+        Self::Laboratory,
+        Self::Stonemine,
+        Self::GemsMine,
+        Self::AmmoMaker,
+        Self::DrinkFarm,
+        Self::Storehouse,
+        Self::SulfurMine,
+        Self::Ornament(1),
+        Self::Ornament(2),
+        Self::Ornament(3),
+        Self::Ornament(4),
+        Self::Ornament(5),
+        Self::Ornament(6),
+        Self::Ornament(7),
+        Self::Ornament(8),
+        Self::Ornament(9),
+        Self::Ornament(10),
+        Self::Ornament(11),
+        Self::Ornament(12),
+    ];
+
+    /// Its place in [`Self::ALL`].
+    pub fn number(self) -> usize {
+        Self::ALL.iter().position(|&k| k == self).unwrap_or_default()
+    }
+
+    pub fn is_ornament(self) -> bool {
+        matches!(self, Self::Ornament(_))
+    }
 }
 
 /// Whose buildings it stands among. A picture pixel is one of that game.
@@ -41,16 +96,39 @@ impl Kind {
 pub enum Manner {
     S2Romans,
     S3Romans,
+    S3Egyptians,
+    S3Asians,
+    S3Amazons,
+    S4Romans,
+    S4Vikings,
+    S4Mayans,
+    S4Trojans,
 }
 
 impl Manner {
-    pub const ALL: [Self; 2] = [Self::S2Romans, Self::S3Romans];
+    pub const ALL: [Self; 9] = [
+        Self::S2Romans,
+        Self::S3Romans,
+        Self::S3Egyptians,
+        Self::S3Asians,
+        Self::S3Amazons,
+        Self::S4Romans,
+        Self::S4Vikings,
+        Self::S4Mayans,
+        Self::S4Trojans,
+    ];
+
+    /// Its place in [`Self::ALL`].
+    pub fn number(self) -> usize {
+        Self::ALL.iter().position(|&m| m == self).unwrap_or_default()
+    }
 
     /// How dark the shadows of the game are: alpha of its shadow pictures.
     pub const fn shadow(self) -> u8 {
         match self {
             Self::S2Romans => 64,
-            Self::S3Romans => 136,
+            Self::S3Romans | Self::S3Egyptians | Self::S3Asians | Self::S3Amazons => 136,
+            Self::S4Romans | Self::S4Vikings | Self::S4Mayans | Self::S4Trojans => 128,
         }
     }
 }
@@ -104,6 +182,39 @@ fn decode(file: &[u8]) -> Result<Pixels, png::DecodingError> {
     Ok(Pixels { width: info.width, height: info.height, rgba })
 }
 
+/// Places at a building of The Settlers III or IV, in pixels from its point.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Yard {
+    /// The foot of the small flag in the player's colour, on the roof.
+    pub flag: [i16; 2],
+    /// The middle of the threshold, where people come out.
+    pub door: [i16; 2],
+    /// Free ground before the house, for goods.
+    pub goods: [i16; 2],
+}
+
+/// What a building of The Settlers IV takes of the ground, in cells of the map from its point:
+/// a cell to the right is 24 pixels, one down 12 and half a cell to the left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Plan {
+    /// Where nobody can walk: the row, its first and its last cell. A row can have several stretches.
+    pub blocked: &'static [(i8, i8, i8)],
+    /// The cell before the threshold.
+    pub door: [i8; 2],
+    /// The pile of what the building needs.
+    pub takes: [i8; 2],
+    /// The pile of what it makes.
+    pub gives: [i8; 2],
+    /// Where its settler works in the open: at the mouth of a charcoal clamp, at the truck of a mine.
+    pub works: [i8; 2],
+}
+
+impl Plan {
+    pub fn blocks(&self, [x, y]: [i8; 2]) -> bool {
+        self.blocked.iter().any(|&(row, first, last)| row == y && (first..=last).contains(&x))
+    }
+}
+
 /// Everything that belongs to one building. Its numbers count from the point of the building.
 pub struct Art {
     pub kind: Kind,
@@ -114,7 +225,11 @@ pub struct Art {
     /// How far below the point the threshold of the door is; the door is on the way to the flag.
     pub door_y: i8,
     /// Where smoke rises while somebody works, and which of the game's kinds of smoke.
-    pub smoke: Option<(u8, [i8; 2])>,
+    pub smoke: Option<(u8, [i16; 2])>,
+    /// Not for The Settlers II: there the flag stands on the road.
+    pub yard: Option<Yard>,
+    /// Only for The Settlers IV, where every building has a ground plan of its own.
+    pub plan: Option<Plan>,
 }
 
 impl Art {
@@ -139,7 +254,7 @@ impl Art {
         &self.pictures[FRAME_SHADOW]
     }
 
-    /// The open door, to be drawn over the house. Settlers III has none.
+    /// The open door, to be drawn over the house. Settlers III and IV have none.
     pub fn door(&self, snowy: bool) -> Option<&Picture> {
         (self.pictures.len() > DOOR).then(|| self.at(DOOR, WINTER_DOOR, snowy))
     }
@@ -153,6 +268,51 @@ pub const FRAME_SHADOW: usize = 3;
 pub const DOOR: usize = 4;
 pub const WINTER: usize = 5;
 pub const WINTER_DOOR: usize = 6;
+
+/// What a [`Kind::DrinkFarm`] grows. For peoples of The Settlers III that have no such
+/// plant; the tribes of The Settlers IV have theirs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Crop {
+    /// Vines on two stakes, of the Romans.
+    Vine,
+    /// Barley with long bristles, of the Egyptians.
+    Barley,
+}
+
+impl Crop {
+    pub const ALL: [Self; 2] = [Self::Vine, Self::Barley];
+
+    pub fn of(manner: Manner) -> Option<Self> {
+        match manner {
+            Manner::S3Romans => Some(Self::Vine),
+            Manner::S3Egyptians => Some(Self::Barley),
+            _ => None,
+        }
+    }
+}
+
+/// How far a plant of a field is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Growth {
+    /// From 0 (just planted) to `GROWING - 1`; larger numbers count as the last one.
+    Growing(u8),
+    Ripe,
+    Harvested,
+}
+
+/// Number of pictures of a plant while it grows.
+pub const GROWING: u8 = 4;
+
+/// Picture and shadow of one plant; its point is the point of the ground it stands on.
+pub fn field(crop: Crop, growth: Growth) -> (&'static Picture, &'static Picture) {
+    let stage = match growth {
+        Growth::Growing(n) => n.min(GROWING - 1),
+        Growth::Ripe => GROWING,
+        Growth::Harvested => GROWING + 1,
+    } as usize;
+    let pictures = &table::FIELDS[crop as usize];
+    (&pictures[stage * 2], &pictures[stage * 2 + 1])
+}
 
 /// All there are.
 pub fn all() -> &'static [Art] {
@@ -174,10 +334,48 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_kind_is_drawn_for_somebody() {
-        for kind in Kind::ALL {
-            assert!(Manner::ALL.iter().any(|&m| art(kind, m).is_some()), "{kind:?}");
+    fn numbers_are_places_in_the_lists() {
+        for (n, kind) in Kind::ALL.into_iter().enumerate() {
+            assert_eq!(kind.number(), n);
         }
+        for (n, manner) in Manner::ALL.into_iter().enumerate() {
+            assert_eq!(manner.number(), n);
+        }
+    }
+
+    #[test]
+    fn nothing_is_drawn_twice() {
+        for (n, a) in all().iter().enumerate() {
+            assert!(!all()[..n].iter().any(|b| (b.kind, b.manner) == (a.kind, a.manner)), "{:?} {:?}", a.kind, a.manner);
+        }
+    }
+
+    #[test]
+    fn peoples_of_the_settlers_3_have_twelve_ornaments() {
+        for manner in [Manner::S3Romans, Manner::S3Egyptians, Manner::S3Asians, Manner::S3Amazons] {
+            for kind in (1..=12).map(Kind::Ornament) {
+                let ornament = art(kind, manner).unwrap_or_else(|| panic!("{manner:?} {kind:?}"));
+                assert!(ornament.yard.is_none() && ornament.smoke.is_none(), "{manner:?} {kind:?}");
+            }
+        }
+        assert_eq!(Kind::ALL.iter().filter(|k| k.is_ornament()).count(), 12);
+    }
+
+    #[test]
+    fn who_grows_something_has_its_plants() {
+        for manner in [Manner::S3Romans, Manner::S3Egyptians, Manner::S3Asians, Manner::S3Amazons] {
+            assert_eq!(art(Kind::DrinkFarm, manner).is_some(), Crop::of(manner).is_some(), "{manner:?}");
+        }
+        let stages = [0, 1, 2, 3].map(Growth::Growing).into_iter().chain([Growth::Ripe, Growth::Harvested]);
+        for (crop, growth) in Crop::ALL.into_iter().flat_map(|c| stages.clone().map(move |g| (c, g))) {
+            let (plant, shadow) = field(crop, growth);
+            assert!(!plant.shadow && shadow.shadow, "{crop:?} {growth:?}");
+            let i = plant.get();
+            assert!((5..40).contains(&i.width) && (3..45).contains(&i.height), "{crop:?} {growth:?}");
+            assert!((0..i.width as i32).contains(&plant.origin[0]), "{crop:?} {growth:?}");
+            assert!((0..=i.height as i32).contains(&plant.origin[1]), "{crop:?} {growth:?}");
+        }
+        assert_eq!(field(Crop::Vine, Growth::Growing(9)).0.origin, field(Crop::Vine, Growth::Growing(3)).0.origin);
     }
 
     #[test]
@@ -187,7 +385,13 @@ mod tests {
             for (n, p) in a.pictures.iter().enumerate() {
                 let what = format!("{:?} {n}", a.kind);
                 let i = p.get();
-                assert!(i.width > 5 && i.width < 160 && i.height > 5 && i.height < 160, "{what}");
+                // Those of The Settlers IV are half as large again, and high gables throw long shadows.
+                let (wide, high) = match a.plan {
+                    Some(_) if p.shadow => (360, 260),
+                    Some(_) => (260, 260),
+                    None => (180, 160),
+                };
+                assert!(i.width > 5 && i.width < wide && i.height > 5 && i.height < high, "{what}");
                 assert_eq!(i.rgba.len(), (i.width * i.height * 4) as usize, "{what}");
                 assert_eq!(p.shadow, n == SHADOW || n == FRAME_SHADOW, "{what}");
                 let full = if p.shadow { a.manner.shadow() } else { 255 };
@@ -199,6 +403,55 @@ mod tests {
             assert!(x > 0 && x < house.width as i32, "{:?}", a.kind);
             assert!(y > house.height as i32 / 2 && y < house.height as i32, "{:?}", a.kind);
             assert!(y + (a.door_y as i32) <= house.height as i32, "{:?}", a.kind);
+        }
+    }
+
+    /// The flag stands on the house, people and goods on the ground before it.
+    #[test]
+    fn the_yard_belongs_to_the_house() {
+        for a in all() {
+            assert_eq!(a.yard.is_none(), a.manner == Manner::S2Romans || a.kind.is_ornament(), "{:?}", a.kind);
+            let Some(yard) = a.yard else { continue };
+            let what = format!("{:?} {:?}", a.kind, a.manner);
+            let (house, [x, y]) = (a.house(false).get(), a.house(false).origin);
+            let covered = |[dx, dy]: [i16; 2]| {
+                let (x, y) = (x + dx as i32, y + dy as i32);
+                let inside = (0..house.width as i32).contains(&x) && (0..house.height as i32).contains(&y);
+                inside && house.rgba[(y as usize * house.width as usize + x as usize) * 4 + 3] > 0
+            };
+            assert!(covered(yard.flag), "{what}: flag");
+            assert!(yard.flag[1] < -20, "{what}: flag");
+            // A storehouse has its door behind the yard, and the goods lie on the slabs there.
+            let store = a.kind == Kind::Storehouse;
+            assert!(yard.door[1] > if store { -40 } else { -10 }, "{what}: door");
+            assert!(yard.goods[1] > 0, "{what}: goods");
+            assert_eq!(covered(yard.goods), store, "{what}: goods");
+        }
+    }
+
+    /// Doors, piles and work are on free ground, each on its own cell near the house.
+    #[test]
+    fn ground_plans_leave_room_for_the_settlers() {
+        for a in all() {
+            let what = format!("{:?} {:?}", a.kind, a.manner);
+            assert_eq!(a.plan.is_some(), a.manner.shadow() == 128, "{what}: only Settlers IV");
+            let Some(plan) = a.plan else { continue };
+            let yard = a.kind == Kind::Storehouse;
+            assert_eq!(plan.blocks([0, 0]), !yard, "{what}: the house stands on its point");
+            for w in plan.blocked.windows(2) {
+                let ((row, _, last), (next, first, _)) = (w[0], w[1]);
+                assert!(row + 1 == next || row == next && last + 1 < first, "{what}: row {row}");
+            }
+            let places = [plan.door, plan.takes, plan.gives, plan.works];
+            for (n, &[x, y]) in places.iter().enumerate() {
+                assert!(!plan.blocks([x, y]) && !places[..n].contains(&[x, y]), "{what}: {n}");
+                // One walks on the slabs before a house; its goods lie beyond them.
+                let far = if yard { 4 } else { 2 };
+                let near = |&(row, first, last): &(i8, i8, i8)| {
+                    (row - y).abs() <= far && x > first - 2 - far && x < last + 2 + far
+                };
+                assert!(plan.blocked.iter().any(near), "{what}: {n} is far away");
+            }
         }
     }
 

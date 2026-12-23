@@ -792,7 +792,9 @@ impl Build<'_> {
 
     /// One of a short list.
     fn choice(&self, i: &Item, chosen: bool, marks: bool) -> Node {
-        let mut n = line(i, chosen, marks);
+        // a long name beside the token of a game, such as a tribe with the economy of another
+        let turns = !i.badge.is_empty() && i.name.chars().count() > 12;
+        let mut n = line(i, chosen, marks, turns);
         n.least_h = 70.0;
         n
     }

@@ -1,7 +1,7 @@
 //! Military panels: selected units (45), military buildings (16) and the
 //! barracks' recruitment bar (48).
 
-use super::{Context, Ui, UiEvent, label_right, labels_below};
+use super::{Context, Ui, UiEvent, guise::Shown, label_right, labels_below};
 use wusel_formats::guidat::Control;
 use wusel_game::entity::Kind;
 use wusel_game::game::{Command, Game};
@@ -245,6 +245,7 @@ impl Ui {
             let present = inside[kind].len();
             for i in 0..10usize {
                 let (slot, bar) = (slot0 + i as u16, bar0 + i as u16);
+                let who = inside[kind].get(i).map(|s| Shown::Settler(s.0));
                 let img = if let Some(&(stype, hp)) = inside[kind].get(i) {
                     self.set_value(16, bar, hp);
                     Some(soldier_image(self.tribe, stype).unwrap_or(661))
@@ -261,6 +262,7 @@ impl Ui {
                     self.snap.tower_slots.push((slot, kind as u8, i as u8));
                     if let Some(s) = self.ctl(16, slot) {
                         s.image = Some((img, img));
+                        s.shown = who;
                         s.pressed = false;
                     }
                 }

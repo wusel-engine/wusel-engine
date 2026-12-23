@@ -221,7 +221,9 @@ pub fn numbers(language: Language) -> Vec<Numbers> {
             titles.extend(crate::ui::tables::titles(folder));
         }
         let tribes: std::collections::BTreeSet<u8> = stats.iter().filter_map(|s| s.tribe).collect();
-        all.push(Numbers { tag: tag(game).into(), stats, tribes: tribes.into_iter().collect(), titles, fields: words.fields, helps: words.helps });
+        let bases = stats::bases(game).into_iter().map(|(option, base)| (option.to_string(), base)).collect();
+        let (tag, tribes) = (tag(game).into(), tribes.into_iter().collect());
+        all.push(Numbers { tag, stats, tribes, titles, fields: words.fields, helps: words.helps, bases, ..Numbers::default() });
     }
     all
 }

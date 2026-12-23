@@ -92,6 +92,9 @@ fn shared_or_personal() {
         "coop_campaign",
         "debug_build_key",
         "treaties",
+        "mono_economy",
+        "mono_military",
+        "fast_trails",
     ];
     // looks and handling of Settlers II: only what one player sees and how they give
     // orders the original allows as well; game speed: single player only
@@ -108,6 +111,7 @@ fn shared_or_personal() {
         "replays",
         "repeat_build",
         "map_search",
+        "destination_list",
         "game_speed",
         "split_screen",
         "frame_log",
@@ -116,6 +120,7 @@ fn shared_or_personal() {
         "look_goods",
         "look_nature",
         "look_ground",
+        "look_tribes",
         "national_catapults",
         "smooth_pixels",
         "free_zoom",

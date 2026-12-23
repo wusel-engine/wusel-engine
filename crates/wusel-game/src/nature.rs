@@ -6,6 +6,7 @@ use crate::grid::{Pos, Spiral};
 use crate::ids::{building, object};
 use crate::notices::Notice;
 use crate::world::{cost, flag, ground};
+use std::sync::OnceLock;
 use wusel_formats::defines::{self, MAP_OBJECT_TYPES};
 
 pub const RES_STONE: u8 = 0x60;
@@ -16,16 +17,27 @@ pub fn object_name(obj: u16) -> &'static str {
     defines::name(MAP_OBJECT_TYPES, obj as i32).unwrap_or("")
 }
 
+/// What is asked all the time about the objects, by number.
+fn known(obj: u16) -> (bool, Option<u8>) {
+    static ALL: OnceLock<Vec<(bool, Option<u8>)>> = OnceLock::new();
+    let all = ALL.get_or_init(|| {
+        let of = |obj: i32| {
+            let n = defines::name(MAP_OBJECT_TYPES, obj).unwrap_or("");
+            let tree = n.starts_with("OBJECT_TREE") || n.starts_with("OBJECT_DARKTREE");
+            (tree, n.strip_prefix("OBJECT_STONEMINE1_").and_then(|s| s.parse().ok()))
+        };
+        (0..=MAP_OBJECT_TYPES.iter().map(|e| e.0).max().unwrap_or(0)).map(of).collect()
+    });
+    all.get(usize::from(obj)).copied().unwrap_or_default()
+}
+
 pub fn is_tree(obj: u16) -> bool {
-    let n = object_name(obj);
-    n.starts_with("OBJECT_TREE") || n.starts_with("OBJECT_DARKTREE")
+    known(obj).0
 }
 
 /// Quarryable stone heap `STONEMINE1_nn`: its size nn (0..12).
 pub fn stone_size(obj: u16) -> Option<u8> {
-    let n = object_name(obj);
-    n.strip_prefix("OBJECT_STONEMINE1_")
-        .and_then(|s| s.parse().ok())
+    known(obj).1
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

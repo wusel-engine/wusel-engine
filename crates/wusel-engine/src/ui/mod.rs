@@ -6,6 +6,7 @@
 //! clicks into game `Command`s; `tables.rs` maps the files' tooltip names to
 //! game symbols.
 
+pub mod guise;
 mod history;
 mod military;
 mod panels;
@@ -38,6 +39,8 @@ struct Ctl {
     value: Option<i32>,
     /// Draw this building type's picture instead of the image.
     pic: Option<u16>,
+    /// The image shows this: whoever has a guise sees his own there.
+    shown: Option<guise::Shown>,
     /// Tooltip text replacing the file's.
     tip: Option<String>,
     /// Font template replacing the file's (e.g. a selected list row).
@@ -213,6 +216,8 @@ pub struct Ui {
     tip_spec: HashMap<u16, u16>,
     /// Build button control id → building type.
     build_buttons: HashMap<u16, u16>,
+    /// Whose pictures of Settlers III the player has (`crate::guise`).
+    pub(crate) guise: Option<wusel_formats_s3::contents::People>,
     pub text: TextRenderer,
     pub selected_building: Option<u16>,
     pub context: Context,
@@ -463,6 +468,7 @@ impl Ui {
             tooltip_names,
             texts,
             build_buttons,
+            guise: None,
             text: TextRenderer::new()?,
             selected_building: None,
         };
@@ -1140,7 +1146,20 @@ impl Ui {
                 }
                 let (kx, ky) = (cx + k.x as f32, cy + k.y as f32);
                 let hover = self.hover == Some((ci, k.id));
-                if let Some(b) = st.pic {
+                // whoever has a guise sees his own buildings, settlers and goods
+                let own = self.guise.zip(self.shown(ci, k, &st)).map_or_else(Vec::new, |(people, what)| {
+                    cache.icon((device, queue), what, people, self.player.saturating_sub(1), st.disabled)
+                });
+                if !own.is_empty() {
+                    let r = [kx, ky, k.width as f32, k.height as f32];
+                    // (the tribes' own images have these states drawn)
+                    match (st.pressed, hover && !matches!(k.kind, 6 | 16)) {
+                        (true, _) => batch.push_rect(&white, r, [200, 160, 60, 150]),
+                        (false, true) => batch.push_rect(&white, r, [255, 240, 190, 50]),
+                        _ => {}
+                    }
+                    crate::guise::into_frame(batch, &own, r);
+                } else if let Some(b) = st.pic {
                     pics.push((b, [kx, ky, k.width as f32, k.height as f32], st.disabled));
                 } else if let Some((tribe, vtype, player)) = st.vehicle {
                     let r = [kx, ky, k.width as f32, k.height as f32];
@@ -1152,9 +1171,13 @@ impl Ui {
                             [40, 32, 20, 255],
                         );
                     }
+                    // (whoever has a guise sees his own in it)
+                    let guise = self.guise.filter(|_| tribe == self.tribe);
+                    let parts = guise.map(|people| cache.machine((device, queue), vtype, people, player)).unwrap_or_default();
+                    crate::guise::into_frame(batch, &parts, r);
                     let set = 30 + if tribe == 3 { 0 } else { tribe as u32 };
                     let job = crate::scene::vehicle_job(vtype);
-                    let img = sets.get(set).and_then(|g| {
+                    let img = sets.get(set).filter(|_| parts.is_empty()).and_then(|g| {
                         let i = g.frame(job, 1, 0).or_else(|| g.frame(job, 2, 0))?;
                         cache.get(device, queue, g, i, player)
                     });

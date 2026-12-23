@@ -221,8 +221,10 @@ fn in_a_chat_and_cut() {
     let lines: Vec<String> = text.as_bytes().chunks(70).map(|l| format!("> {}\r\n", String::from_utf8_lossy(l))).collect();
     let (q, _) = from_text(&format!("Hi all, Wusel Engine tonight? ```\n{}``` see you", lines.concat())).unwrap();
     assert_eq!(value(&q, "sea_attacks"), 2);
-    for part in 1..10 {
-        let cut = &text[..text.len() * part / 10];
+    // from the end of the prefix on
+    let head = text.find('-').unwrap() + 1;
+    for part in 0..10 {
+        let cut = &text[..head + (text.len() - head) * part / 10];
         assert!(matches!(from_text(cut), Err(Error::Code(wusel_share::Error::Cut))), "{cut}");
     }
     assert_eq!(from_text("hello"), Err(Error::Code(wusel_share::Error::None)));

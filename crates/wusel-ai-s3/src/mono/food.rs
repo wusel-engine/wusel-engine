@@ -98,10 +98,7 @@ impl Mind {
                 commands.push(Command::SetShare { at: c.center, good, building, share });
             }
         };
-        if !has_favourites(s) {
-            return;
-        }
-        let best = |mine| foods(s, mine).first().copied();
+        let best = |mine| foods(s, mine).first().copied().filter(|_| has_favourites(s));
         let is_made = |food: Good| {
             let last = chain(food).last().copied().unwrap_or(Fisher);
             c.offered(food) > 0 || c.of(last).any(|b| s.v.reader().why_idle(b.id).is_none())

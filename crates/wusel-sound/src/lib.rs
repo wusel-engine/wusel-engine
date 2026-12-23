@@ -98,6 +98,8 @@ pub enum Error {
     S2(#[from] wusel_formats_s2::Error),
     #[error(transparent)]
     S3(#[from] wusel_formats_s3::Error),
+    #[error(transparent)]
+    S4(#[from] wusel_formats::Error),
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
@@ -108,6 +110,9 @@ pub enum Game {
     S1,
     S2,
     S3,
+    /// Only what is heard of somebody's work, for players of other games who look like a tribe
+    /// of Settlers IV.
+    S4,
 }
 
 /// A sound of a game: its number there and how loud it is, 0 to 1, by chance between the

@@ -1,13 +1,24 @@
 # SPDX-License-Identifier: GPL-3.0-or-later OR CC-BY-SA-4.0
 """From a large rendering to the small picture of The Settlers III: smaller, sharper, 15-bit
-colours, hard edges; and its shadow. finish.py RENDER.png SHADOW.npy OUT TIMES"""
+colours, hard edges; and its shadow.
+finish.py RENDER.png SHADOW.npy OUT TIMES [sharp gain gamma color hue]; hue: that of the stone of the Egyptians, in degrees"""
 import sys
 import numpy as np
 from PIL import Image
 from pixels import Canvas
 
 
-def small(path, times, sharp=1.0, gain=1.0, gamma=1.12, color=1.12):
+def golden(rgb, hue, pull=.7):
+    """Stone of one hue in light and in shade, as the houses of III's Egyptians have it; red, blue, green and grey stay."""
+    top, low = rgb.max(2), rgb.min(2)
+    d = np.maximum(top - low, 1e-6)
+    h = 60 * (rgb[..., 1] - rgb[..., 2]) / d
+    warm = (rgb[..., 0] >= top) * np.clip((h - 14) / 7, 0, 1) * np.clip((48 - h) / 7, 0, 1) * np.clip((d / np.maximum(top, 1) - .35) / .2, 0, 1)
+    green = low + d * (h + (hue - h) * pull * warm) / 60
+    return np.dstack([rgb[..., 0], np.where(warm > 0, green, rgb[..., 1]), rgb[..., 2]])
+
+
+def small(path, times, sharp=1.0, gain=1.0, gamma=1.12, color=1.12, hue=0.0):
     a = np.array(Image.open(path).convert("RGBA")).astype(float)
     h, w = a.shape[0] // times, a.shape[1] // times
     al = a[..., 3:] / 255
@@ -30,6 +41,8 @@ def small(path, times, sharp=1.0, gain=1.0, gamma=1.12, color=1.12):
     rgb = 255 * (np.clip(rgb * gain / 255, 0, 1) ** gamma)
     grey = rgb.mean(2, keepdims=True)
     rgb = np.clip(grey + (rgb - grey) * color, 0, 255)
+    if hue:
+        rgb = golden(rgb, hue)
     # red tiles have hardly any blue, wood keeps a little
     red, green, blue = rgb[..., 0], rgb[..., 1], rgb[..., 2]
     less = np.clip(blue / np.maximum(red, 1) * 2.2 - .3, .25, 1)

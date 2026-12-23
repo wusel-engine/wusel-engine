@@ -16,7 +16,7 @@ use super::{Mind, Scene};
 use serde::{Deserialize, Serialize};
 use wusel_ai::s3::MINUTE;
 use wusel_s3::building::status::Idle;
-use wusel_s3::building::{Building, Part, residence, tower};
+use wusel_s3::building::{Building, Part, residence};
 use wusel_s3::command::Command;
 use wusel_s3::data;
 use wusel_s3::geo::Pos;
@@ -425,8 +425,9 @@ pub fn hurry(s: &Scene, commands: &mut Vec<Command>) {
 /// Places at the own border with an enemy close by that no tower holds. Every tenth is looked at.
 fn threatened(s: &Scene) -> Vec<Pos> {
     let is_open = |p: &Pos| s.v.reader().tile(*p).is_some_and(|t| !s.v.state().economy.is_guarded(t));
+    let radius = s.v.numbers().house(Tower).territory;
     let border = s.home.border.iter().step_by(10).filter(is_open);
-    border.filter(|&p| s.world.nearest(Thing::Enemy, 1, p, tower::RADIUS, |_| true).is_some()).take(8).collect()
+    border.filter(|&p| s.world.nearest(Thing::Enemy, 1, p, radius, |_| true).is_some()).take(8).collect()
 }
 
 /// How many of a kind still find something to do.

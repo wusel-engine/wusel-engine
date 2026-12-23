@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use wusel_ai::s3::{Area, Places, Raster, View};
 use wusel_s3::arena::PartitionId;
-use wusel_s3::building::{Building, tower};
+use wusel_s3::building::Building;
 use wusel_s3::geo::{Dir, Pos, at};
 use wusel_s3::ground::{Crop, Ground};
 use wusel_s3::kinds::{BuildingKind, Good, Landscape, MovableKind, Resource, SoldierClass};
@@ -72,8 +72,9 @@ impl Home {
         if before.bounds.is_none() {
             add(v.own().start, START);
         }
+        let land = v.numbers().house(BuildingKind::Tower).territory;
         let own = v.state().buildings.iter().filter(|b| b.player == v.me());
-        own.filter(|b| b.kind.is_military()).for_each(|b| add(b.pos, tower::RADIUS + 12));
+        own.filter(|b| b.kind.is_military()).for_each(|b| add(b.pos, land + 12));
         let [left, top, right, bottom] = bounds.unwrap_or_default();
         let area = Area::from_to((left, top), (right, bottom), v.size());
         Self { area, room: Raster::new(area, 0), ..Self::default() }

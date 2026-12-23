@@ -294,6 +294,13 @@ impl World<'_> {
         }
     }
 
+    /// How many weapons of a kind a player has that wait for somebody, those in
+    /// somebody's hands, too.
+    pub(crate) fn weapons_around(&self, player: u8, weapon: Good) -> u32 {
+        let carried = self.s.movables.iter().filter(|m| m.player == player && m.carries == Some(weapon));
+        self.goods_stored(player, weapon) + carried.count() as u32
+    }
+
     /// The tool that is needed most to fill the openings. The smith who asks
     /// makes it, so nobody else is told about these openings until the next
     /// carrier looks for the tool in vain.

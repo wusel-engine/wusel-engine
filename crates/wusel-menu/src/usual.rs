@@ -126,6 +126,11 @@ pub fn forgotten(page: &Page, all: &Node) -> Vec<&'static str> {
 
 /// An item as one line, with its sign and how far it is.
 pub fn line(i: &Item, chosen: bool) -> Node {
+    turning_line(i, chosen, 1)
+}
+
+/// The same with a name that may go on below, for lists whose lines can be of different heights.
+fn turning_line(i: &Item, chosen: bool, most: u16) -> Node {
     let mut kids = Vec::new();
     if !i.badge.is_empty() {
         // on the plate of what is chosen the accent cannot be read
@@ -134,7 +139,9 @@ pub fn line(i: &Item, chosen: bool) -> Node {
     if let Some(p) = i.pic {
         kids.push(picture(p, 78.0, 48.0).spare());
     }
-    kids.push(label(&i.name).width(Len::Fill(1.6)));
+    // beside a badge there is less room: a long name goes on below
+    let turns = if !i.badge.is_empty() && i.name.chars().count() > 12 { most } else { 1 };
+    kids.push(label(&i.name).lines(turns).width(Len::Fill(1.6)));
     match i.progress {
         Some(p) => kids.push(progress(p).width(Len::Units(150.0)).spare()),
         None if !i.note.is_empty() => kids.push(note(&i.note).right().width(Len::Fill(1.0)).spare()),
@@ -689,7 +696,7 @@ fn sheet(page: &Page, room: &Room) -> Node {
             }
             // a short list: all lines are there. A long one moves by itself
             (Body::Items(l), "main" | "tribe" | "list") if l.items.len() <= 60 => {
-                kids.push(column(l.items.iter().enumerate().map(|(n, i)| line(i, l.chosen == Some(n))).collect()).gap(6.0));
+                kids.push(column(l.items.iter().enumerate().map(|(n, i)| turning_line(i, l.chosen == Some(n), 2)).collect()).gap(6.0));
             }
             (Body::Items(l), "main" | "list") => foot.insert(0, lines(l).height(Len::Units(high))),
             (Body::People(t), _) => kids.push(skin::people(t).height(Len::Fit)),

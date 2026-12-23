@@ -9,6 +9,7 @@ pub mod tr;
 pub mod fps;
 pub mod replay;
 mod among;
+mod guise;
 pub mod audio;
 pub mod campaign;
 pub mod computers;
@@ -272,6 +273,19 @@ pub fn toggle_fullscreen(r: &Running) {
 /// Military view (fog, selection) for the scene's current player.
 fn view_for(scene: &Scene) -> mil_view::MilView {
     mil_view::MilView::new(scene.game(), scene.player)
+}
+
+/// `WUSEL_DEBUG_GUISE` (offscreen): players with the pictures of a tribe of Settlers III.
+fn debug_guises(scene: &mut Scene, list: &str) {
+    let Some(m) = scene.session.running_mut() else { return };
+    let mut guises: Vec<_> = (1..=m.players()).map(|p| m.guise(p)).collect();
+    for (player, tribe) in list.split(',').filter_map(|i| i.split_once('=')) {
+        let (Ok(player), Ok(number)) = (player.trim().parse::<usize>(), tribe.trim().parse()) else { continue };
+        if let Some(g) = player.checked_sub(1).and_then(|p| guises.get_mut(p)) {
+            *g = Some(wusel_match::setup::Tribe { game: wusel_match::GameId::S3, number });
+        }
+    }
+    m.set_guises(guises);
 }
 
 /// Offscreen test set-ups (`WUSEL_DEBUG_SPAWN`, items separated by `;`):
@@ -1103,7 +1117,18 @@ fn data_ready() -> bool {
 }
 
 fn no_data_text() -> Vec<String> {
-    let lines = |key: &str| -> Vec<String> { tr!(key).lines().map(str::to_string).collect() };
+    // (one paragraph: `Notice` breaks it where the window ends)
+    let lines = |key: &str| -> Vec<String> {
+        let mut all = String::new();
+        for l in tr!(key).lines() {
+            // (no space between Chinese letters)
+            if all.chars().next_back().is_some_and(|c| c < '\u{2e80}') {
+                all.push(' ');
+            }
+            all += l;
+        }
+        vec![all]
+    };
     #[cfg(target_os = "android")]
     if let Some(d) = android::exe_missing() {
         let mut v = lines("nodata-exe-title");
@@ -1120,8 +1145,11 @@ fn no_data_text() -> Vec<String> {
     v.extend(lines("nodata-body"));
     v.push(String::new());
     #[cfg(target_os = "android")]
-    for p in android::data_candidates() {
-        v.push(p.display().to_string());
+    {
+        // (three are enough: a long list makes the letters small)
+        let all = android::data_candidates();
+        let short = |p: &&PathBuf| ["0/WuselEngine", "0/Download/S4"].iter().any(|e| p.ends_with(e));
+        v.extend(all.iter().take(1).chain(all.iter().skip(1).filter(short)).map(|p| p.display().to_string()));
     }
     #[cfg(not(target_os = "android"))]
     v.extend(lines("nodata-env"));
@@ -2422,6 +2450,13 @@ pub fn run() -> Result<()> {
                     g.script.setup.draw_economy_goods(1);
                 }
             }
+        }
+        if let Ok(list) = std::env::var("WUSEL_DEBUG_GUISE") {
+            // "<player>=<tribe of Settlers III>,…": whose pictures they have
+            debug_guises(&mut scene, &list);
+        }
+        if let Some(m) = scene.session.running_mut() {
+            seat_computers(m);
         }
         if let Ok(list) = std::env::var("WUSEL_DEBUG_SPAWN") {
             let first = debug_spawn(&mut scene, &list);

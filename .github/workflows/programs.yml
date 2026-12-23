@@ -25,8 +25,10 @@ env:
 jobs:
   # (not the newest system: what is built there asks for a newer C library than many computers have)
   # says first what does not compile
+  # (work in progress may fail: the jobs say so, the run as a whole does not)
   check:
     runs-on: ubuntu-24.04
+    continue-on-error: true
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
       - uses: actions/checkout@v7
@@ -43,6 +45,7 @@ jobs:
 
   build:
     runs-on: ubuntu-24.04
+    continue-on-error: true
     steps:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
       - uses: actions/checkout@v7

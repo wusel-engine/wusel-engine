@@ -208,6 +208,12 @@ fn an_option_belongs_to_a_preset() {
     assert_eq!((d.menu.world.presets.len(), d.menu.world.preset), (4, 3));
     assert_eq!(d.menu.world.presets[3].values["hd"], 0);
     assert!(d.reads("Vanilla+, changed"));
+    // it is saved with the change before it is used: what is not there yet cannot be used
+    let done = &d.client.done;
+    let id = &d.menu.world.presets[3].id;
+    let saved = done.iter().position(|o| matches!(o, Out::SavePreset(p) if p.id == *id && p.values["hd"] == 0));
+    let used = done.iter().position(|o| matches!(o, Out::UsePreset(p) if p == id));
+    assert!(saved.is_some() && saved < used, "saved: {saved:?}, used: {used:?}");
     // one setting of the machine has nothing to do with it
     d.menu.world.preset = 0;
     d.say("search", What::Text("music".into()));
@@ -256,6 +262,42 @@ fn a_number_and_back() {
     assert_eq!(changed(&d), 0);
 }
 
+/// An option can give a game other usual numbers: the page shows them as such, and what is
+/// changed lies on top.
+#[test]
+fn an_option_brings_its_own_numbers() {
+    let mut w = sample::full();
+    let mut base = wusel_stats::Changes::default();
+    base.0.insert("s0.health".into(), 130);
+    w.numbers.iter_mut().find(|n| n.tag == "s4").unwrap().bases = vec![("carriers".into(), base)];
+    let mut d = desk(w);
+    let health = |d: &mut Desk, preset: usize| {
+        d.menu.world.preset = preset;
+        d.show("numbers");
+        d.say("subject:building:BUILDING_0", What::Press);
+        d.wait(0.1);
+        let page = d.menu.shown();
+        let Some(Body::Options(o)) = page.part("main") else { panic!("no numbers") };
+        let entry = o.iter().find(|e| e.id == "stat:s0.health".into()).unwrap();
+        (entry.changed, if let Value::Slider { v, .. } = entry.value { v } else { 0.0 })
+    };
+    // off, on, and off again
+    assert_eq!(health(&mut d, 0), (false, 100.0));
+    assert_eq!(health(&mut d, 2), (false, 130.0));
+    assert_eq!(health(&mut d, 0), (false, 100.0));
+    assert_eq!(health(&mut d, 2), (false, 130.0));
+    d.say("stat:s0.health", What::More);
+    assert!(d.reads("With the options in use: 130") && !d.reads("In the original: 1"));
+    d.click("answer:0");
+    // the original's value is a change here
+    d.say("stat:s0.health", What::Slide(100.0));
+    let c = d.menu.world.presets[d.menu.world.preset].numbers["s4"].0.clone();
+    assert_eq!(c.into_iter().collect::<Vec<_>>(), [("s0.health".to_string(), 100)]);
+    d.click("reset-subject");
+    let own = d.menu.world.preset;
+    assert_eq!(health(&mut d, own), (false, 130.0));
+}
+
 #[test]
 fn four_at_one_screen() {
     let mut w = sample::full();
@@ -292,6 +334,57 @@ fn four_at_one_screen() {
     d.hold(1, B::West, 1.0);
     d.wait(0.3);
     assert_eq!(d.menu.page(), "free");
+}
+
+#[test]
+fn egyptians_with_the_economy_of_the_trojans() {
+    use wusel_match::{GameId, setup::Tribe};
+    let mut d = desk(sample::full());
+    d.show("maps");
+    let m = d.menu.world.maps.iter().find(|m| m.players >= 3 && m.game == GameId::S4 && !m.single_player && m.needs.is_none()).cloned().unwrap();
+    let path = m.path().unwrap().display().to_string();
+    d.say(&format!("map:{path}"), What::Press);
+    d.say(&format!("map:{path}"), What::Press);
+    assert_eq!(d.menu.page(), "free");
+    d.wait(0.5);
+    let place = |d: &Desk, n: u8| d.menu.world.setup.as_ref().unwrap().place(n).unwrap().clone();
+    let own = d.menu.world.setup.as_ref().unwrap().person(0, 0).and_then(|p| p.place).expect("a place");
+    let (s3, s4) = (|number| Tribe { game: GameId::S3, number }, |number| Tribe { game: GameId::S4, number });
+    // they stand below the tribes of the map's game, each with the economy it usually has
+    let s = d.menu.world.setup.clone().unwrap();
+    let first = 1 + s.all_tribes(own).len();
+    let egyptians = s.guises(own).iter().position(|g| *g == (s3(1), s4(4))).expect("Egyptians");
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    // (the list is longer than its window)
+    d.ui.focus(0, format!("choice:{}", first + egyptians).as_str(), 0);
+    d.wait(0.6);
+    let texts = |d: &Desk| d.ui.texts().iter().map(|t| t.text.to_string()).collect::<Vec<_>>();
+    assert!(d.reads("Egyptians (Trojans)"), "{:?}", texts(&d));
+    d.click(&format!("choice:{}", first + egyptians));
+    assert_eq!((place(&d, own).tribe, place(&d, own).guise), (Some(s4(4)), Some(s3(1))));
+    d.wait(0.4);
+    assert!(d.reads("Egyptians (Trojans)"), "{:?}", texts(&d));
+    // now there is a line for every economy they can have
+    d.click(&format!("tribe:{own}"));
+    d.wait(0.4);
+    let variants = d.menu.world.setup.as_ref().unwrap().variants(own, s3(1));
+    let vikings = variants.iter().position(|v| *v == s4(1)).expect("Vikings");
+    d.click(&format!("choice:{}", first + egyptians + vikings));
+    assert_eq!((place(&d, own).tribe, place(&d, own).guise), (Some(s4(1)), Some(s3(1))));
+    // a computer player is arranged on its own page
+    let other = if own == 1 { 2 } else { 1 };
+    d.click(&format!("who:{other}"));
+    d.wait(0.4);
+    d.click("ai:s4");
+    let s = d.menu.world.setup.clone().unwrap();
+    let amazons = s.guises(other).iter().position(|g| g.0 == s3(3)).expect("Amazons");
+    d.click(&format!("its-tribe:{}", 1 + s.all_tribes(other).len() + amazons));
+    assert_eq!((place(&d, other).tribe, place(&d, other).guise), (Some(s4(1)), Some(s3(3))));
+    d.push(1, B::East);
+    d.click("begin");
+    let s = started(&d).expect("a match has begun");
+    assert_eq!((s.place(own).unwrap().guise, s.place(other).unwrap().guise), (Some(s3(1)), Some(s3(3))));
 }
 
 #[test]

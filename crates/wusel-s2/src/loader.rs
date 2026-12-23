@@ -13,7 +13,7 @@ use crate::geometry::{Dir, MAX_SIZE, Pt, Size};
 use crate::ground::{Ground, Land, Resource, ResourceKind, S2Ground};
 use crate::nature::{Decoration, Picture};
 use crate::numbers::Numbers;
-use crate::object::Kind;
+use crate::object::{Blocking, Kind};
 use crate::player::Player;
 use crate::rng::Rng;
 use crate::settings::{Exploration, GoldDeposits, PlayerSetup, Settings, Water};
@@ -143,8 +143,9 @@ impl State {
         Self::from_map_at(map, &places, players, settings, changes)
     }
 
-    /// The same with other places for the headquarters than the map has.
-    pub(crate) fn from_map_at(
+    /// The same with other places for the headquarters than the map has; see
+    /// [`State::headquarters_fits`].
+    pub fn from_map_at(
         map: &Map,
         places: &[Option<Pt>],
         players: &[PlayerSetup],
@@ -199,6 +200,20 @@ impl State {
         }
         state.start(places)?;
         Ok(state)
+    }
+
+    /// Is there room for a headquarters on a node of the land as it is? (Those of the maps
+    /// stand where their makers wanted them.)
+    pub fn headquarters_fits(&self, p: Pt) -> bool {
+        let world = &self.world;
+        world.quality[world.index(p)] >= Quality::Castle
+            && world.owner(p) == 0
+            && self.blocking(world.next(p, Dir::SE)) == Blocking::None
+    }
+
+    /// Is there room for a small house at least?
+    pub fn house_fits(&self, p: Pt) -> bool {
+        self.world.quality[self.world.index(p)] >= Quality::Hut
     }
 
     fn place_map_object(&mut self, p: Pt, object: MapObject) {

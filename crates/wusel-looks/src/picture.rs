@@ -128,6 +128,32 @@ pub fn silver(image: &mut Image) {
     }
 }
 
+/// Cut stones in blue, from their darkest side to the light on their edges.
+const GEMS: [(u32, [u32; 3]); 6] = [
+    (0, [10, 16, 70]),
+    (70, [20, 44, 140]),
+    (120, [36, 96, 214]),
+    (170, [92, 176, 255]),
+    (215, [200, 236, 255]),
+    (255, [255, 255, 255]),
+];
+
+/// Golden ore becomes gems; the baskets it lies in, straps, skin and hair stay as they are.
+pub fn gems(image: &mut Image) {
+    for p in image.rgba.chunks_exact_mut(4) {
+        let [r, g, b] = [p[0] as u32, p[1] as u32, p[2] as u32];
+        let light = r.max(g);
+        if light < 40 || g * 100 <= r * 85 || b * 100 >= light * 55 {
+            continue;
+        }
+        let Some(n) = GEMS.iter().position(|step| light <= step.0) else { continue };
+        let ((from, dark), (to, bright)) = (GEMS[n.max(1) - 1], GEMS[n.max(1)]);
+        for c in 0..3 {
+            p[c] = ((dark[c] * (to - light) + bright[c] * (light - from)) / (to - from)) as u8;
+        }
+    }
+}
+
 /// Dry leaves: everything green takes `to` as its lightest colour.
 pub fn dry(image: &mut Image, to: [u32; 3]) {
     for p in image.rgba.chunks_exact_mut(4) {
@@ -234,6 +260,22 @@ mod tests {
         assert_eq!(c.rgba, [r, r].concat());
         assert_eq!(bounds(&c), bounds(&p));
         assert_eq!(crop(&picture(1, 1, &[o])), None);
+    }
+
+    #[test]
+    fn ore_becomes_gems_and_the_basket_stays() {
+        // gold ore bright and dark, a strap, wicker, skin, black hair, nothing
+        let stay = [[148, 134, 82, 255], [132, 81, 16, 255], [230, 180, 120, 255], [24, 24, 8, 255], [0; 4]];
+        let ore = [[246, 230, 80, 255], [66, 65, 24, 255]];
+        let mut p = picture(7, 1, &[&ore[..], &stay].concat());
+        gems(&mut p);
+        let now: Vec<_> = p.rgba.chunks(4).collect();
+        for gem in &now[..2] {
+            assert!(gem[2] > gem[1] && gem[1] > gem[0] || gem[2] == 255, "{gem:?}");
+            assert_eq!(gem[3], 255);
+        }
+        assert!(now[0][0] > now[1][0] + 100, "light stays light");
+        assert_eq!(now[2..].concat(), stay.concat());
     }
 
     #[test]

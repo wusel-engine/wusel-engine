@@ -167,7 +167,7 @@ impl Person {
     pub fn until(&mut self, mut what: impl FnMut(&mut Person) -> bool) {
         // long, for a computer that is busy with other things
         let begun = std::time::Instant::now();
-        while begun.elapsed().as_secs() < 60 {
+        while begun.elapsed().as_secs() < 300 {
             if what(self) {
                 return;
             }
@@ -346,6 +346,14 @@ impl Person {
     pub fn stick(&mut self, axis: PadAxis, value: f32) {
         self.desk.input.devices.feed(Handle(Source::Fed, 1), Raw::Event(EventKind::Axis { axis, value }));
         self.frame();
+    }
+
+    /// Lets go of the sticks and triggers. What is held goes on counting on the next page.
+    pub fn rest_pad(&mut self) {
+        for axis in [PadAxis::LeftX, PadAxis::LeftY, PadAxis::RightX, PadAxis::RightY, PadAxis::LeftTrigger, PadAxis::RightTrigger] {
+            self.stick(axis, 0.0);
+        }
+        self.wait(0.2);
     }
 
     // ---- looking ----

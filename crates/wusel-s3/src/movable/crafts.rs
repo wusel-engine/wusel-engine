@@ -188,8 +188,13 @@ fn choose_product(w: &mut World<'_>, id: MovableId) -> bool {
         })
     } else {
         let home = w.partition_at(door);
+        let player = b.player;
+        // (counted only if there is a limit)
+        let limit = w.s.numbers.weapon_stock;
+        let lacks = Good::WEAPONS.map(|good| (good, limit == 0 || w.weapons_around(player, good) < limit));
+        let lacks = |weapon| lacks.iter().any(|&(good, lacks)| good == weapon && lacks);
         let partition = w.s.economy.partitions.get_mut(home);
-        partition.and_then(|p| p.settings.production.next_weapon(&mut w.s.rng))
+        partition.and_then(|p| p.settings.production.next_weapon(&mut w.s.rng, lacks))
     };
     state_mut(w, id).craft = good.map_or(Craft::Nothing, Craft::Makes);
     good.is_some()

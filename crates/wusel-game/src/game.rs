@@ -410,7 +410,7 @@ impl Game {
     /// maps get start resources. All players start human (enable computer
     /// players with `set_ai` / `Command::SetAi`).
     pub fn from_map(map: &MapFile, rules: Arc<Rules>) -> wusel_formats::Result<Self> {
-        Self::new_game(map, rules, crate::script::GameSetup::from_map(map), false)
+        Self::new_game(map, rules, crate::script::GameSetup::from_map(map), false, &[])
     }
 
     /// Like `from_map`; `tribes[i]` (if given) is player i+1's tribe for map
@@ -422,7 +422,7 @@ impl Game {
     ) -> wusel_formats::Result<Self> {
         let mut setup = crate::script::GameSetup::from_map(map);
         setup.tribes = tribes.to_vec();
-        Self::new_game(map, rules, setup, false)
+        Self::new_game(map, rules, setup, false, &[])
     }
 
     /// New game from a map file: also resolves external scripts (campaign,
@@ -444,32 +444,37 @@ impl Game {
         rules: Arc<Rules>,
         setup: crate::script::GameSetup,
     ) -> wusel_formats::Result<Self> {
-        Self::new_game(map, rules, setup, true)
+        Self::new_game(map, rules, setup, true, &[])
     }
 
-    fn new_game(
+    /// `starts`: see [`Game::from_map_at`].
+    pub(crate) fn new_game(
         map: &MapFile,
         rules: Arc<Rules>,
         setup: crate::script::GameSetup,
         ai_slots: bool,
+        starts: &[Option<Pos>],
     ) -> wusel_formats::Result<Self> {
         let tribes = setup.tribes.clone();
         let world = World::from_map(map)?;
         // (a damaged file may say anything)
         let on_map = |v: u32, size: i32| v.min(size.max(1) as u32 - 1) as i32;
-        let players: Vec<PlayerState> = map
-            .players()?
-            .iter()
+        // (tribe and start; more players than the map has choose both)
+        let start = |(x, y): (u32, u32)| Pos::new(on_map(x, world.w), on_map(y, world.h));
+        let mut of_map: Vec<_> = map.players()?.iter().map(|p| (p.tribe, start(p.start))).collect();
+        of_map.extend(starts.iter().skip(of_map.len()).map(|s| (u32::MAX, s.unwrap_or_default())));
+        let players: Vec<PlayerState> = of_map
+            .into_iter()
             .enumerate()
-            .map(|(i, p)| {
-                let tribe = if p.tribe > 4 {
+            .map(|(i, (tribe, start))| {
+                let tribe = if tribe > 4 {
                     tribes.get(i).copied().filter(|&t| t <= 4).unwrap_or(0)
                 } else {
-                    p.tribe as u8
+                    tribe as u8
                 };
                 PlayerState {
                     tribe,
-                    start: Pos::new(on_map(p.start.0, world.w), on_map(p.start.1, world.h)),
+                    start,
                     transport: rules.transport_order[tribe as usize].clone(),
                     delivered: vec![0; 128],
                     min_carriers: 5,
@@ -519,16 +524,20 @@ impl Game {
             tweaks: Tweaks::default(),
         };
         g.init_nature();
+        let gone = crate::starts::Gone::new(&g, starts, map.players()?.len());
+        gone.clear_land(&mut g.world);
+        for b in map.buildings()?.iter().filter(|b| gone.left_out(b.player, Pos::new(b.x as i32, b.y as i32))) {
+            g.clear_site(b.player, b.kind as u16, Pos::new(b.x as i32, b.y as i32));
+        }
         g.rebuild_tiling();
-        g.clear_guest_land();
         for b in map.buildings()? {
             let at = Pos::new(b.x as i32, b.y as i32);
-            if !g.left_out(b.player, at) {
+            if !gone.left_out(b.player, at) {
                 g.place_finished_building(b.player, b.kind as u16, at);
             }
         }
         for s in map.settlers()? {
-            if g.left_out(s.player, Pos::new(s.x as i32, s.y as i32)) {
+            if gone.left_out(s.player, Pos::new(s.x as i32, s.y as i32)) {
                 continue;
             }
             if s.kind >= 200 {
@@ -543,22 +552,25 @@ impl Game {
         }
         for p in map.piles()? {
             let pos = Pos::new(p.x as i32, p.y as i32);
-            if g.world.inside(pos) && g.world.pile[g.world.idx(pos)] == 0 && !g.left_out(0, pos) {
+            if g.world.inside(pos) && g.world.pile[g.world.idx(pos)] == 0 && !gone.left_out(0, pos) {
                 g.create_pile(pos, p.good, p.amount.clamp(1, 8), PileRole::Storage, 0);
             }
         }
-        g.rebuild_tiling();
+        if g.entities.iter().next().is_some() {
+            g.rebuild_tiling();
+        }
         g.init_military(map);
         g.init_dark();
         g.script_init_alliances();
         // run the script text (step 4), start resources of empty maps
         // (step 6), economy set-up (7), start script (8).
         g.script_load_map();
-        if map.chunk(wusel_formats::map::kind::SETTLERS).is_none()
-            && map.chunk(wusel_formats::map::kind::BUILDINGS).is_none()
-        {
-            g.script_start_resources();
+        let empty = map.chunk(wusel_formats::map::kind::SETTLERS).is_none()
+            && map.chunk(wusel_formats::map::kind::BUILDINGS).is_none();
+        for (p, start) in g.players.iter_mut().zip(starts) {
+            p.start = start.unwrap_or(p.start);
         }
+        g.script_start_resources(|i| empty || starts.get(i).is_some_and(|s| s.is_some()));
         g.initial_specialists();
         g.initial_beds();
         g.begin_tally();
