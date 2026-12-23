@@ -688,7 +688,8 @@ impl Game {
         let id = self.entities.create(player, tribe, pos, Kind::Settler(s))?;
         let i = self.world.idx(pos);
         self.world.map_obj[i] = id;
-        let d = 1 + self.rng.modulo(4);
+        // soldiers are awake at once
+        let d = if crate::military::class_of(stype).is_some_and(|c| c != crate::military::Class::S && c != crate::military::Class::Sab) { 1 } else { 1 + self.rng.modulo(4) };
         self.sched.register(id, d);
         Some(id)
     }

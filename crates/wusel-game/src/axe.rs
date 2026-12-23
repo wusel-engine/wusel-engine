@@ -16,7 +16,8 @@ use crate::military::{DARK_TRIBE, bt, tf, wt};
 /// What an axe warrior does about buildings.
 pub enum AxeAct {
     Attack(Id),
-    Walk(Pos),
+    /// To a builder's spot at a building.
+    Walk(Id, Pos),
 }
 
 pub const IMMEDIATE_RANGE: i32 = 15;
@@ -76,6 +77,6 @@ impl Game {
             .iter()
             .filter(|c| c.1 <= SCAN_SPOT)
             .min_by_key(|c| (c.1, c.0, c.2))
-            .map(|c| AxeAct::Walk(c.3))
+            .map(|c| AxeAct::Walk(c.2, c.3))
     }
 }
