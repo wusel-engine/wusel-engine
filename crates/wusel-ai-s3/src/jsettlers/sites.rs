@@ -116,6 +116,8 @@ impl Finder<'_> {
             Winegrower => self.find_fields(data, Crop::Wine),
             RiceFarm => self.find_fields(data, Crop::Rice),
             Beekeeping => self.find_fields(data, Crop::Hive),
+            AgaveFarm => self.find_fields(data, Crop::Agave),
+            SunflowerFarm => self.find_fields(data, Crop::Sunflower),
             CoalMine | IronMine | GoldMine | GemsMine | SulfurMine => {
                 let (resource, _) = kind.mined()?;
                 let least = if self.fixes.clear_used_up { 40 } else { 1 };
@@ -174,7 +176,7 @@ impl Finder<'_> {
 
     fn is_enough_wine(&self) -> bool {
         let temples = self.census.all[BuildingKind::Temple] + 1;
-        self.v.people() != People::Roman || self.home.vines >= temples * VINES_PER_TEMPLE
+        self.v.people().drink_maker() != BuildingKind::Winegrower || self.home.vines >= temples * VINES_PER_TEMPLE
     }
 
     /// Close to one of these.
@@ -272,12 +274,12 @@ impl Finder<'_> {
         use BuildingKind::*;
         let (r, land) = (self.v.reader(), self.v.land());
         let kinds: &[_] = if self.fixes.keep_work_areas {
-            &[Farm, Winegrower, RiceFarm, Beekeeping]
+            &[Farm, Winegrower, RiceFarm, Beekeeping, AgaveFarm, SunflowerFarm]
         } else {
-            &[Farm, Winegrower, RiceFarm]
+            &[Farm, Winegrower, RiceFarm, AgaveFarm, SunflowerFarm]
         };
         let farms = kinds.iter().flat_map(|&kind| self.census.of(kind));
-        let fields: Vec<(Pos, i32)> = farms.map(|b| (b.work_center, self.v.numbers().house(b.kind).radius)).collect();
+        let fields: Vec<(Pos, i32)> = farms.map(|b| (b.work_center, self.v.numbers().house_of(b.people, b.kind).radius)).collect();
         // saplings need room, too
         let is_forest = matches!(data.kind, Lumberjack | Forester | Sawmill) || data.mine;
         let foresters: Vec<Pos> = if self.fixes.keep_work_areas && !is_forest {
@@ -346,7 +348,9 @@ fn neighbour(people: People, kind: BuildingKind) -> Option<BuildingKind> {
         Stock => GoldMelt,
         Distillery => RiceFarm,
         MeadBrewery => Beekeeping,
-        Temple => super::plan::mana_building(people),
+        AgaveDistillery => AgaveFarm,
+        OilPress => SunflowerFarm,
+        Temple => people.drink_maker(),
         _ => return None,
     })
 }

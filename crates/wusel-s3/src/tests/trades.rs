@@ -83,7 +83,7 @@ fn supply(s: &mut State, people: People, kind: BuildingKind) {
 fn products(people: People, kind: BuildingKind) -> Vec<Good> {
     match kind {
         BuildingKind::Toolsmith => Good::TOOLS.to_vec(),
-        BuildingKind::Weaponsmith => Good::WEAPONS.to_vec(),
+        BuildingKind::Weaponsmith => people.weapons().to_vec(),
         _ => building(people, kind).unwrap().gives.iter().filter_map(|s| s.good).collect(),
     }
 }
@@ -196,4 +196,24 @@ fn every_asian_trade_works() {
 #[test]
 fn every_amazon_trade_works() {
     workshops(People::Amazon).for_each(|kind| try_workshop(People::Amazon, kind));
+}
+
+#[test]
+fn every_viking_trade_works() {
+    workshops(People::Viking).for_each(|kind| try_workshop(People::Viking, kind));
+}
+
+#[test]
+fn every_mayan_trade_works() {
+    workshops(People::Mayan).for_each(|kind| try_workshop(People::Mayan, kind));
+}
+
+#[test]
+fn every_trojan_trade_works() {
+    workshops(People::Trojan).for_each(|kind| try_workshop(People::Trojan, kind));
+}
+
+#[test]
+fn every_trade_of_the_fourth_games_romans_works() {
+    workshops(People::RomanFour).for_each(|kind| try_workshop(People::RomanFour, kind));
 }

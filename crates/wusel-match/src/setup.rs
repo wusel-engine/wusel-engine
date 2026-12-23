@@ -1247,7 +1247,10 @@ pub const S2_NATIONS: [wusel_s2::data::Nation; 4] = {
     use wusel_s2::data::Nation::*;
     [Romans, Vikings, Japanese, Africans]
 };
-pub const S3_PEOPLES: [S3People; 4] = [S3People::Roman, S3People::Egyptian, S3People::Asian, S3People::Amazon];
+pub const S3_PEOPLES: [S3People; 8] = {
+    use S3People::*;
+    [Roman, Egyptian, Asian, Amazon, Viking, Mayan, Trojan, RomanFour]
+};
 
 /// The tribes of Widelands in the same way, by their names in its files.
 pub const WL_TRIBES: [&str; 5] = ["barbarians", "empire", "atlanteans", "frisians", "amazons"];

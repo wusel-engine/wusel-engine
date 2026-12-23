@@ -269,7 +269,10 @@ fn a_whole_economy() {
         assert!(made(&[good]) > 0, "no {good:?}");
     }
     assert!(made(&Good::TOOLS) > 0, "no tools");
-    assert!(made(&Good::WEAPONS) > 0, "no weapons");
+    for player in &state.players {
+        let weapons = player.people.weapons().map(|g| player.statistics.produced[g.index()]);
+        assert!(weapons.iter().sum::<u32>() > 0, "{:?}: no weapons", player.people);
+    }
     for player in &state.players {
         assert!(player.statistics.produced[Iron.index()] > 5, "{:?}", player.people);
     }

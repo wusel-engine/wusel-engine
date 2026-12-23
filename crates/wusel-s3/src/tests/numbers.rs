@@ -64,12 +64,12 @@ fn changes(list: &[(&str, i32)]) -> Changes {
     changes
 }
 
-/// What has no tribe in the list is the same for every people.
+/// What has no tribe in the list is the same for every people of The Settlers III.
 #[test]
 fn the_peoples_differ_only_in_what_the_list_says() {
     for &kind in BuildingKind::ALL {
-        let found: Vec<_> = People::ALL.iter().filter_map(|&p| building(p, kind)).collect();
-        for b in &found[1..] {
+        let found: Vec<_> = People::NATIVE.iter().filter_map(|&p| building(p, kind)).collect();
+        for b in found.iter().skip(1) {
             let a = found[0];
             assert_eq!((a.work_radius, a.view_distance, a.worker), (b.work_radius, b.view_distance, b.worker), "{kind:?}");
             let goods = |d: &crate::data::BuildingData| {

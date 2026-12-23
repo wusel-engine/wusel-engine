@@ -83,6 +83,12 @@ fn halls_build_what_is_ordered() {
         for c in numbers.cost.iter().filter(|c| c.1 > 0) {
             assert_eq!(all(&mut s, c.0), 8 - used(c), "{people:?} {:?}", c.0);
         }
+        if numbers.ammo_cost.iter().all(|c| c.1 == 0) {
+            // it strikes with the strength of its god
+            assert!(numbers.mana > 0, "{people:?}");
+            check(&mut s);
+            continue;
+        }
         // a machine that stands at the hall gets all of it
         s.apply(0, &order(false, true)).unwrap();
         assert!(run_until(&mut s, 200, |s| ammo(s, id) > 0), "{people:?}: {:?}", s.buildings.get(hall));

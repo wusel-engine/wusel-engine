@@ -11,7 +11,7 @@
 //! and more building material follow, mixed so that all three are complete at the same time.
 
 use super::{EASY, Level};
-use super::plan::{PerKind, mana_building};
+use super::plan::PerKind;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use wusel_s3::kinds::BuildingKind::{self, *};
@@ -108,7 +108,7 @@ fn whole_list(s: &Situation) -> (Vec<BuildingKind>, u32) {
             list.items.insert(list.items.len().min(80), Toolsmith);
         }
     }
-    let half = if s.people == People::Egyptian { 1 } else { 2 };
+    let half = if likes_stone(s.people) { 1 } else { 2 };
     let stonecutters = list.count[Stonecutter] / half;
     (list.items, stonecutters)
 }
@@ -127,6 +127,11 @@ pub const AGAINST_A_RUSH: [BuildingKind; 11] = [
     MediumResidence,
     Hospital,
 ];
+
+/// Builds with twice as much stone as wood.
+fn likes_stone(people: People) -> bool {
+    matches!(people, People::Egyptian | People::Mayan)
+}
 
 impl List<'_> {
     fn push(&mut self, kind: BuildingKind) {
@@ -178,13 +183,13 @@ impl List<'_> {
         const SC: BuildingKind = Stonecutter;
         const FO: BuildingKind = Forester;
         const HOUSE: BuildingKind = MediumResidence;
-        let (people, is_asian) = (self.s.people, self.s.people == People::Asian);
+        let (likes_stone, is_asian) = (likes_stone(self.s.people), self.s.people == People::Asian);
         if self.s.quick_start {
             self.add_all(&[LJ, SC, Sawmill, LJ, SC, LJ, FO, HOUSE, LJ]);
             self.add_all(&[Fisher, CoalMine, IronMine, IronMelt, Toolsmith, Fisher, Farm, Fisher]);
         }
         match self.s.goods {
-            Goods::High if people == People::Egyptian => {
+            Goods::High if likes_stone => {
                 self.add_all(&[SC, SC, SC, HOUSE, LJ, Sawmill, LJ, SC, LJ, FO, SC, SC, IronMelt, Toolsmith]);
                 self.add_all(&[SC, SC, LJ, Sawmill, SC, FO, LJ, SC, LJ, Fisher]);
             }
@@ -192,7 +197,7 @@ impl List<'_> {
                 self.add_all(&[LJ, Sawmill, LJ, LJ, FO, HOUSE, SC, LJ, Sawmill, LJ, LJ, FO, FO, LJ, Sawmill, LJ, FO, SC]);
                 self.add_all(if is_asian { &[LJ, Sawmill, LJ, LJ, FO] } else { &[SC, SC, SC] });
             }
-            Goods::Medium if people == People::Egyptian => {
+            Goods::Medium if likes_stone => {
                 self.add_all(&[SC, HOUSE, LJ, Sawmill, SC, LJ, SC, HOUSE, LJ, FO, SC, SC]);
             }
             Goods::Medium => {
@@ -215,7 +220,7 @@ impl List<'_> {
     }
 
     fn mana(&mut self) {
-        let (s, producer) = (self.s, mana_building(self.s.people));
+        let (s, producer) = (self.s, self.s.people.drink_maker());
         if s.people == People::Asian {
             (0..s.counts[RiceFarm]).for_each(|_| self.add(RiceFarm));
         }
@@ -230,6 +235,12 @@ impl List<'_> {
                     (0..3).for_each(|_| self.add(Beekeeping));
                     hives += 1;
                 }
+                self.add(Waterworks);
+            }
+            if let Some(farm @ (AgaveFarm | SunflowerFarm)) = s.people.drink_farm() {
+                self.add_all(&[farm, farm]);
+            }
+            if producer == AgaveDistillery {
                 self.add(Waterworks);
             }
             self.add(producer);
@@ -279,7 +290,7 @@ impl List<'_> {
     fn material(&self) -> VecDeque<BuildingKind> {
         let (counts, industry) = (self.s.counts, self.s.level.industry);
         let mut list = VecDeque::new();
-        if self.s.people == People::Egyptian {
+        if likes_stone(self.s.people) {
             for i in 0..industry.of(counts[Stonecutter]) {
                 list.extend([Stonecutter, Lumberjack]);
                 list.extend((i % 3 == 1).then_some(Forester));
@@ -288,8 +299,9 @@ impl List<'_> {
             return list;
         }
         let stones = match self.s.people {
-            People::Roman => 2,
+            People::Roman | People::RomanFour | People::Trojan => 2,
             People::Amazon => 3,
+            People::Viking => 5,
             _ => 8,
         };
         // eight of them were first
@@ -380,11 +392,15 @@ fn requirements(people: People, kind: BuildingKind) -> &'static [(BuildingKind, 
         Sawmill | Forester => &[(Lumberjack, (2, 1))],
         Distillery => &[(RiceFarm, (2, 1))],
         MeadBrewery => &[(Beekeeping, (5, 2))],
+        AgaveDistillery => &[(AgaveFarm, (2, 1))],
+        OilPress => &[(SunflowerFarm, (2, 1))],
         Temple => match people {
-            People::Roman => &[(Winegrower, (1, 1))],
+            People::Roman | People::RomanFour => &[(Winegrower, (1, 1))],
             People::Egyptian => &[(Brewery, (1, 1))],
             People::Asian => &[(Distillery, (1, 1))],
-            People::Amazon => &[(MeadBrewery, (1, 1))],
+            People::Amazon | People::Viking => &[(MeadBrewery, (1, 1))],
+            People::Mayan => &[(AgaveDistillery, (1, 1))],
+            People::Trojan => &[(OilPress, (1, 1))],
         },
         _ => &[],
     }
@@ -395,8 +411,8 @@ pub fn is_supplied(people: People, kind: BuildingKind, all: &PerKind, finished: 
     let has = |&(needs, (left, right)): &(BuildingKind, (u32, u32))| all[needs] * right >= all[kind] * left;
     match kind {
         Brewery => finished[Farm] > 0,
-        // for bread or for mead
-        Waterworks => has(&(Farm, (3, 1))) || has(&(MeadBrewery, (1, 1))),
+        // for bread or for the priests' drink
+        Waterworks => [(Farm, (3, 1)), (MeadBrewery, (1, 1)), (AgaveDistillery, (1, 1))].iter().any(has),
         _ => requirements(people, kind).iter().all(has),
     }
 }

@@ -667,8 +667,9 @@ fn varied_land(seed: u64, numbers: &Changes) -> State {
         if i % 5 == 0 { land.put_stone(p, 6) } else { land.put_tree(p) };
     }
     // all pairs of peoples come up
-    let people = |n: u64| People::ALL[(n % 4) as usize];
-    let players = vec![Player::new(people(seed), 0), Player::new(people(seed + 1 + seed / 4), 1)];
+    let peoples = People::COUNT as u64;
+    let people = |n: u64| People::ALL[(n % peoples) as usize];
+    let players = vec![Player::new(people(seed), 0), Player::new(people(seed + 1 + seed / peoples), 1)];
     let mut s = State::new(land, players, Options { players_lose: false, ..Default::default() }, seed);
     s.set_numbers(numbers);
     s.with(|w| {

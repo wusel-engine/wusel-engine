@@ -542,7 +542,7 @@ fn conquer(w: &mut World<'_>, id: BuildingId, hit: Hit) {
     t.leaving.clear();
     t.door = mended;
     let wish = Wish::Class(SoldierClass::Infantry);
-    t.want(garrison, wish);
+    t.want(garrison, SoldierClass::Infantry, wish);
     let holds_land = t.holds_land;
     coming.into_iter().for_each(|s| soldier::dismiss(w, s));
     w.notify(Notice::TowerConquered { building: id, player: loser, by: hit.player, at });

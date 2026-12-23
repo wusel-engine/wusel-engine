@@ -101,7 +101,7 @@ impl Mind {
         // empty stone pits
         let idle = |kind| c.of(kind).find(|b| b.is_finished() && b.cannot_work);
         if let Some(b) = idle(Stonecutter) {
-            let radius = s.v.numbers().house(b.kind).radius;
+            let radius = s.v.numbers().house_of(b.people, b.kind).radius;
             // stones around it that nobody can reach
             let is_cut_off = s.home.stones.nearest(b.work_center, radius, |_| true).is_some();
             if c.finished[Stonecutter] < self.list(s).1 && !(is_cut_off && self.fixes.clear_used_up) {
@@ -174,7 +174,7 @@ impl Mind {
     fn move_lumberjack(&self, s: &Scene) -> Option<Command> {
         let is_idle = |b: &&Building| b.is_finished() && b.cannot_work;
         s.census.of(Lumberjack).filter(is_idle).filter(|_| self.fixes.quick_start).find_map(|b| {
-            let radius = s.v.numbers().house(b.kind).radius;
+            let radius = s.v.numbers().house_of(b.people, b.kind).radius;
             let is_other = |p: Pos| p.distance(b.work_center) > radius;
             let center = s.home.trees.nearest(b.pos, 3 * radius, is_other)?;
             Some(Command::SetWorkCenter { building: b.id, center })
