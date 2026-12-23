@@ -158,7 +158,7 @@ impl Mind {
         let ratio = if campaign.step == Step::Attack { self.character.strikes.retreat } else { campaign.abort };
         if strength < need * i64::from(ratio) / 100 {
             let center = center_of(&all);
-            let mode = if campaign.step == Step::Attack { Mode::Walk } else { Mode::Attack };
+            let mode = if campaign.step == Step::Attack && !super::tried(1) { Mode::Walk } else { Mode::Attack };
             self.post.send_all(f, &all, f.refuge(center, door), mode, CLOSE);
             self.war.spared.insert(campaign.target, now + LEFT_ALONE);
             self.is_beaten(f, campaign.owner);
@@ -231,6 +231,9 @@ impl Mind {
         // Who does not see everything takes everybody to be weak in the beginning, and nobody comes
         // for the soldiers who die before there is a barrack.
         let has_new = f.s.v.sees_all() || f.s.census.finished[BuildingKind::Barrack] > 0;
+        if super::tried(32) {
+            return;
+        }
         let is_time = self.is_in_the_mood(f.s.v.now()) && has_new;
         if self.war.campaign.is_some() || f.groups.iter().any(|g| g.invades && g.is_armed()) {
             return;

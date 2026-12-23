@@ -8,6 +8,7 @@
 
 use super::Mind;
 use super::economy::{BASIC, budget, cost, finder};
+use super::field::worth;
 use crate::jsettlers::Scene;
 use crate::jsettlers::pioneers::works_at;
 use crate::jsettlers::world::Thing;
@@ -19,7 +20,7 @@ use wusel_s3::command::Command;
 use wusel_s3::geo::{Dir, Pos};
 use wusel_s3::ground::Ground;
 use wusel_s3::kinds::BuildingKind::*;
-use wusel_s3::kinds::{Good, MovableKind, People, Resource, SoldierClass};
+use wusel_s3::kinds::{Arm, Good, MovableKind, People, Resource, SoldierClass};
 use wusel_s3::movable::Movable;
 
 /// Fewer stones or trees than this are soon used up, and fewer than the second number of stones
@@ -240,11 +241,22 @@ impl Mind {
         })
     }
 
-    /// How many soldiers of each arm. Many bows are of use only to somebody who can protect them.
+    /// Shares of swords, spears and bows. Many bows are of use only to somebody who can protect
+    /// them, and that do mostly those who are better by the numbers of this match. In the original
+    /// these are always the pikemen, for they have twice as much armour there.
     fn shares(&mut self, s: &Scene) -> [u32; 3] {
         let outside = s.v.reader().idle_soldiers(s.v.me()).count();
         self.care.has_army = outside >= if self.care.has_army { 15 } else { 20 };
-        if self.care.has_army { [150, 1000, 800] } else { [1000, 300, 700] }
+        let [sword, spear] = [Arm::Swordsman, Arm::Pikeman].map(|arm| {
+            let kind = MovableKind::soldier(arm, s.v.own().mana.level(arm));
+            worth(s.v.numbers(), kind, s.v.numbers().person(kind).health)
+        });
+        let old = super::tried(64);
+        match self.care.has_army {
+            true if spear > sword || old => [150, 1000, 800],
+            true => [1000, 150, 800],
+            false => [1000, 300, 700],
+        }
     }
 
     pub(super) fn order_weapons(&mut self, s: &Scene, commands: &mut Vec<Command>) {

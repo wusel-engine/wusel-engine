@@ -60,6 +60,11 @@ pub mod strikes;
 pub mod tactics;
 pub mod thief;
 
+pub static TRY: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) fn tried(bit: u32) -> bool {
+    TRY.load(std::sync::atomic::Ordering::Relaxed) & bit != 0
+}
+
 use crate::jsettlers::Scene;
 use crate::jsettlers::explore::Explorers;
 use crate::jsettlers::home::{Census, Home};

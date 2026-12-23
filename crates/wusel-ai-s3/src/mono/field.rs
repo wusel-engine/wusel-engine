@@ -24,6 +24,7 @@ use wusel_s3::magic::Influence;
 use wusel_s3::movable::soldier::Duty;
 use wusel_s3::movable::units::{Mode, Unit};
 use wusel_s3::movable::{Job, Movable};
+use wusel_s3::numbers::Numbers;
 
 /// Enemies so close to each other are a group.
 const GROUP: i32 = 6;
@@ -93,6 +94,13 @@ pub fn is_infantry(m: &Movable) -> bool {
 
 pub fn fights(m: &Movable) -> bool {
     unit(m).is_some_and(|u| u.soldier.enemy.is_some())
+}
+
+/// Health times damage in a second, by the numbers of the match. Armour is as good as health.
+pub fn worth(numbers: &Numbers, kind: MovableKind, health: i32) -> i64 {
+    let person = numbers.person(kind);
+    let endures = i64::from(health) * 100 / i64::from((100 - person.armour).max(1));
+    endures * i64::from(person.damage) / i64::from(person.attack_time.max(1))
 }
 
 /// The place of the one who is closest to the middle of all.
@@ -197,10 +205,7 @@ impl<'a> Field<'a> {
     /// four times as much, but those who hit twice as hard only twice. So the root of what each of
     /// them can do is what can be added up.
     fn might(&self, kind: MovableKind, health: i32, morale: i64) -> i64 {
-        let of = |kind: MovableKind, health: i32| {
-            let person = self.s.v.numbers().person(kind);
-            i64::from(health) * i64::from(person.damage) / i64::from(person.attack_time.max(1))
-        };
+        let of = |kind: MovableKind, health: i32| worth(self.s.v.numbers(), kind, health);
         // as big as for a new swordsman at home, for whom it changes nothing
         let usual = MovableKind::soldier(Arm::Swordsman, 0);
         let unit = of(usual, self.s.v.numbers().person(usual).health);
