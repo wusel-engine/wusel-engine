@@ -119,9 +119,9 @@ fn mist(p: vec2f, t: f32, size: f32) -> f32 {
     let wind = g.time * vec2f(0.035, 0.012);
     let bend = vec2f(wave(q * 1.7 + wind), wave(q * 1.7 + 41.0 - wind)) - 0.5;
     let n = billows(q + bend * 0.6 + wind, 3);
-    let from = 0.3 * n;
+    let near = 0.3 * n;
     // the eye sees thin mist as thicker than it is
-    return pow(1.0 - smoothstep(from, from + 0.7, t), 2.6);
+    return pow(1.0 - smoothstep(near, near + 0.7, t), 2.6);
 }
 
 @fragment
