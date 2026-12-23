@@ -262,15 +262,18 @@ def mayan4(frame):
 def mayan_lab(frame):
     x0, y0, x1, y1, H = 0, 0, 76, 78, 44
     gate = (14, 40)
-    mayan_block(frame, x0, y0, x1, y1, H, {0: hole((*gate, 0, 30)), 1: hole((24, 36, 12, 24), (48, 60, 12, 24)), -1: [gate]}, "fret", 0, floor="stone")
+    mayan_block(frame, x0, y0, x1, y1, H, {0: hole((*gate, 0, 30)), 1: hole((16, 28, 13, 25)), -1: [gate]}, "fret", 0, floor="stone")
     side, end = around(x0, y0, x1, y1)[:2]
     d, o = face(*side)
     if not frame:
         poly("dark", [V((*side[0], z)) + d * q + o * .2 for q, z in ((gate[1], 0), (gate[0], 0), (gate[0], 30), (gate[1], 30))])
         for i, c in enumerate(((.62, .1, .1), (.1, .42, .24), (.66, .46, .1), (.14, .18, .46), (.62, .1, .1))):
             box("cloth", (x0 - 1, y1 - gate[1] + 2 + i * 4.4, 3), (-.9, 0, 0), (0, 4.3, 0), (0, 0, 26), .3, .2, tint=c)
-        for q in (24, 48):
-            e, n = face(*end)
+        e, n = face(*end)
+        glyphs(V((*end[0], 13)) + e * 34 + n * 1, e, n, 34, 13.6, 4.2)
+        for t in (32, 68.6):
+            box("rosy", V((*end[0], 11)) + e * t, n * 3.4, UP * 18, e * 2.8, .8, .3, tint=(1.12, 1.1, 1.04))
+        for q in (16,):
             poly("dark", [V((*end[0], z)) + e * t + n * .3 for t, z in ((q + 12, 12), (q, 12), (q, 24), (q + 12, 24))])
             box("rosy", V((*end[0], 9)) + e * (q - 2), n * 3.6, UP * 3, e * 16, 1, .4, tint=(1.1, 1.08, 1.04))
             for t in (3, 6, 9):
@@ -308,6 +311,9 @@ def mayan_lab(frame):
                 a, b = polar(w - 360 / n * .47, q - .6), polar(w + 360 / n * .47, q - .6)
                 box("rust", a + UP * (h - 8), polar(w) * 1.6, UP * 7, b - a, .3, .2, tint=(.7, .6, .55))
                 box(("jade", "brass", "violet", "paint")[i % 4], a.lerp(b, .18) + polar(w) * 1.6 + UP * (h - 6.6), polar(w) * 1.2, UP * 4.2, (b - a) * .64, .5, .2)
+                if i % 2 == 0:
+                    u = (b - a).normalized()
+                    carved(polar(w, q + .4, 11) - u * 6.4, u, polar(w), 12.8, 12.8, tint=(1.04, 1.02, .98))
             drum("rosy", q + 3, q + 3, h - 1, h + 4, 5, 11, 7, lambda w, z: near(w) < 12, TAN, bevel=1.4)
             f = lambda t: ((q - 1.6) * math.cos(t * math.pi / 2) ** .85, h + 4 + 27 * math.sin(t * math.pi / 2))
             for k in range(5):                # the dome, rings of blocks
@@ -360,7 +366,7 @@ def mayan_lab(frame):
     for x, y, q, c in ((-4, -14, 7, "paint"), (10, -12, 6, "jade"), (-46, 40, 7, "violet")):
         jar("clay", x, y, q, q * 3, band=c, tint=(1, .9, .8))
     flags("rosy", ragged(-54, -42, 2, 62, 9), -54, -42, -2, 62, 8.4, [(1, .96, .9), (.78, .74, .7), (1.1, 1.0, .88), (.9, .8, .66)], -.4, 0, 1.2)
-    boulders("stone", ((-14, 90, 8), (-26, 84, 5.4), (88, 4, 7), (84, -8, 5)), TAN)
+
     for x, y in ((-62, 4), (90, -10), (24, -22), (-20, 88), (-48, -36), (54, -16)):
         grass("grass", x, y, 11, 12, 4)
 

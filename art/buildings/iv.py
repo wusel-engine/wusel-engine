@@ -23,6 +23,8 @@ if __name__ == "__main__":
     TRIBES[tribe]()
     four.NOTES.clear()
     getattr(__import__(FILES[kind]), tribe)(what == "frame")
+    if what == "frame":                      # one looks through a frame
+        kit.PILES.pop("dark", None)
     os.makedirs(out, exist_ok=True)
     size, corner, place = four.canvas()
     with open(f"{out}/{name}-{what}.json", "w") as f:

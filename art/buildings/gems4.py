@@ -186,6 +186,12 @@ def roman4(frame):
 def viking4(frame):
     """A house of the mountain on a mound of boulders: a steep roof of stone scales over a skirt of a second one, beams
     that cross like horns, posts beside the shaft; a geode as high as a man lies open at its corner."""
+    AT.append(AT[-1] @ Matrix.Scale(1.2, 4))
+    geode_house(frame)
+    AT.pop()
+
+
+def geode_house(frame):
     x0, y0, x1, y1, F, H, R = 0, -30, 56, 30, 12, 68, 34
     B = lambda a, b, q=2.7, **k: beam("pale", a, b, q, **k)
     mound = []
@@ -236,7 +242,7 @@ def viking4(frame):
                 w = f((j + .5) / m, min(t1, 1)) - (a_ + b_) / 2
                 n = d.cross(w).normalized()
                 n = n if n.z > 0 else -n
-                box("shingle", a_ + n * (2.2 + r(0, .7)) - w * r(0, .16), b_ - a_, n * 1.8, w * 1.1 - n * 1.8, .8, .5, tint=rnd.choice([(1, 1, 1), (.7, .62, .58), (1.2, 1.1, 1), (.85, .8, .7)]), vary=.28)
+                box("scale", a_ + n * (2.2 + r(0, .7)) - w * r(0, .16), b_ - a_, n * 1.8, w * 1.1 - n * 1.8, .8, .5, tint=rnd.choice([(.84, .93, 1.16), (.64, .7, .92), (1.05, 1.15, 1.4), (.78, .84, 1.0)]), vary=.28)
     # the upper house
     a0, b0, a1, b1 = x0 + 5, y0 + 5, x1 - 5, y1 - 5
     for x, y in ((a0, b0), (a1, b0), (a0, b1), (a1, b1)):
@@ -254,7 +260,7 @@ def viking4(frame):
         g = V((m, b0 - 5, H + 13))            # a great stone in the gable
         tube("steel", [g + V((6.4 * math.cos(w * .5236), 0, 6.4 * math.sin(w * .5236))) for w in range(13)], 1.6, 6, wobble=0, tint=(1.2, 1.2, 1.2))
         rock("gem", g, (5, 3, 5), .8, .1, None, 1, tint=AMETHYST, smooth=False)
-    viking_roof(a0, b0, a1, b1, H, R, "scale", GREYS, 9, 6, 9, 10, frame, 10, curve=1.2, sag=2, pointed=.32)
+    viking_roof(a0, b0, a1, b1, H, R, "shingle", WOODS, 11, 7, 9, 10, frame, 10, curve=1.2, sag=2)
     # a geode, open towards the light
     gx, gy = -14, -34
     if frame:
@@ -274,15 +280,21 @@ def viking4(frame):
         a, q = i * 2.399, math.sqrt((i + .5) / 44)
         out = v * math.cos(a) + w_ * math.sin(a)
         p = c + out * q * 13.4 - u * 8 * (1 - q * q)
-        crystal(p, u - out * q * .55 + V((r(-.35, .35), r(-.35, .35), r(-.2, .4))), r(1.9, 3.2), r(7, 17) * (1.1 - .3 * q), rnd.choice([(.3, .05, .55), (.45, .1, .75), (.62, .2, .95), (.2, .03, .4)]))
+        crystal(p, u - out * q * .55 + V((r(-.35, .35), r(-.35, .35), r(-.2, .4))), r(1.9, 3.2), r(7, 17) * (1.1 - .3 * q), rnd.choice([(.24, .04, .42), (.36, .08, .6), (.5, .16, .78), (.16, .03, .32)]))
     outcrop("stone", ((gx + 17, gy - 8, 9), (gx - 16, gy + 10, 7), (gx + 4, gy - 16, 7)), GREYS)
     # rails, truck, basket
     rails("umber", 4, -42, -6.5, 6.5, 0, 5, False)
-    truck("umber", "steel", -29, 0, 3, 0, [AMETHYST, SAPPHIRE, AMETHYST, EMERALD], 1.25)
+    deep = [mix(c, (.02, .02, .03), .36) for c in (AMETHYST, SAPPHIRE, AMETHYST, RUBY)]
+    truck("umber", "steel", -29, 0, 3, 0, deep, 1.25)
+    blooms = [(1.0, .2, .24), (.95, .1, .12), (1.1, .5, .4)]
+    m = (a0 + a1) / 2
+    ivy([(m + s * (4 + 29 * t), b1 + 7 - abs(rnd.gauss(0, 13)), H + R + 9 - (R + 8) * t + 3 * math.sin(t * 3)) for s in (-1, 1) for t in (r(0, 1) for _ in range(64))], 4.2, None, blooms, .14)
+    ivy([(x1 - r(-6, 34), y0 - 9 - r(0, 5), 44 - abs(rnd.gauss(0, 12))) for _ in range(60)], 4.2, None, blooms, .14)
+    boulders("stone", ((-22, 46, 8), (-10, 54, 6), (-34, 40, 5), (66, -40, 8), (54, -48, 6), (74, -28, 6)), None, [(1, .3, .7), (1.1, 1.1, 1.1), (1, .2, .5)])
     cask("umber", "steel", -14, 27, 7, 17)
     basket("cut", "umber", -28, 28, 7.6, 10)
     with at(-28, 28):
-        jewels(0, 0, 5.6, 4, 2.4, 20, [AMETHYST, SAPPHIRE, RUBY], 9)
+        jewels(0, 0, 5.6, 4, 2.4, 20, deep, 9)
     for x, y in ((-44, 40), (54, -52), (-46, -30), (78, 24), (-50, 14), (10, -58)):
         grass("grass", x, y, 12, 11, 4)
 
@@ -290,7 +302,7 @@ def viking4(frame):
 def mayan4(frame):
     """A shrine in two steps over the shaft: one enters through the open mouth of a stone face with rubies for eyes, over
     its tongue the baskets come out; on top the wheel that lifts them; crystals of jade colour in the rock beside it."""
-    AT.append(AT[-1] @ Matrix.Scale(1.1, 4))
+    AT.append(AT[-1] @ Matrix.Scale(1.16, 4))
     shrine(frame)
     AT.pop()
 
@@ -343,7 +355,7 @@ def shrine(frame):
             y = -21 + i * 7
             box(("jade", "paint", "brass")[i % 3], (fx - 1 + (i % 2), y - 3, 48), (5, 0, 0), (0, 6.2, 0), (0, 0, 7 + 3.4 * (1 - abs(i - 3) / 3)), 1.2, .4, tint=(.72, .7, .66))
         for i in range(6):                    # the tongue
-            box("paint", (fx - 28 + i * 7, -8, 0), (0, 0, 2 + i * .8), (0, 16, 0), (6.7, 0, 0), .9, .3, tint=(.6, .54, .5), vary=.25)
+            box("paint", (fx - 28 + i * 7, -8, 0), (0, 0, 2 + i * .8), (0, 16, 0), (6.7, 0, 0), .9, .3, tint=(.44, .4, .38), vary=.3)
         # window in the upper step and pillars
         poly("dark", [(X0 - .4, 8, 45), (X0 - .4, -8, 45), (X0 - .4, -8, 53), (X0 - .4, 8, 53)])
         for y in (-3, 3):
@@ -357,7 +369,10 @@ def shrine(frame):
     if not frame:
         for y in (-14, 14):
             tube("steel", ((c.x, y - 1.6, c.z), (c.x, y + 1.6, c.z)), 4.2, 10, wobble=0)
-        wheel("wood", "steel", c, (0, 1, 0), 21, 4.6, 8, 5.4, (1.5, 1.2, 1), "wood")
+        wheel("wood", "steel", c, (0, 1, 0), 22, 5, 8, 5.4, (1.2, 1.2, 1.2), "wood")
+        glyphs((X0 - 1, 24, H + 7), V((0, -1, 0)), V((-1, 0, 0)), 14, 8, 4)
+        glyphs((X0 - 1, -10, H + 7), V((0, -1, 0)), V((-1, 0, 0)), 14, 8, 4)
+        glyphs((x0 + 14, y0 - 1, 15), V((1, 0, 0)), V((0, -1, 0)), 52, 8.6, 4.2)
         for w in range(0, 360, 45):
             rock("brass", c + V((19 * math.cos(math.radians(w + 20)), -3.4, 19 * math.sin(math.radians(w + 20)))), (2, 1.2, 2), 1, 0)
         tube("rope", (c + V((-21, 0, 0)), (c.x - 23, 0, T + 2)), 1, 5)
@@ -384,7 +399,7 @@ def shrine(frame):
 def trojan4(frame):
     """A vault like the treasuries of old kings: a way between walls of great stones, a door under a triangle of mosaic
     between two columns, behind it the round vault with moss and flowers and a windlass over its eye."""
-    AT.append(AT[-1] @ Matrix.Scale(1.2, 4))
+    AT.append(AT[-1] @ Matrix.Scale(1.22, 4))
     vault(frame)
     AT.pop()
 
@@ -392,6 +407,7 @@ def trojan4(frame):
 def vault(frame):
     q, cx, dome = 41, 40, 54
     blues = COOL + [(.8, .76, .72)]
+    tiled = [(1, 1, 1), (.72, .66, .6), (1.16, 1.06, .94), (.9, .92, .76), (.58, .5, .46), (1.08, .86, .76)]
     big = lambda m, a, b, z0, z1, s=None: ashlar(m, a, b, z0, z1, 8.4, 14, 6, s, blues, bevel=1.5)
     # the vault
     with at(cx, 0):
@@ -419,7 +435,7 @@ def vault(frame):
                     j = r(1.4, 3)
                     m = (a + b + c + d) / 4
                     top = [p.lerp(m, .13) + o * j for p in (a, b, c, d)]
-                    piece("rose" if rnd.random() < .3 else "blue", top + [a, b, c, d], [(0, 1, 2, 3), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], tint=rnd.choice(blues), vary=.28)
+                    piece(rnd.choice(("blue", "blue", "blue", "flag", "rose")), top + [a, b, c, d], [(0, 1, 2, 3), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)], tint=rnd.choice(blues), vary=.28)
             drum("cream", 13, 12, dome - 4, dome + 3, 7, 9, 6, None, [(1, .98, .94), (.86, .84, .82)])
             lathe("dark", [(8, dome + 2), (.1, dome + 2)], 14, vary=0)
             blooms = [(1.1, .3, .45), (.9, .15, .2), (1.1, .6, .7)]
@@ -440,29 +456,30 @@ def vault(frame):
                 tube("wood", ((x, y, dome - 4), (x, y, dome + 34)), 2.4, 8, "cut")
             tube("wood", ((x, -19, dome + 34), (x, 19, dome + 34)), 2.2, 8, "cut")
         if not frame:
-            reed_roof(-12, -13, 12, 13, dome + 35, 13, 6, 7)
+            hip("orange", -13, -15, 13, 15, dome + 33, dome + 52, 14, 5, 5, 7.6, tiled, 1.8, .28, "orange")
+            jar("pot", 0, 0, 3.6, 8, dome + 51, band="brass")
         if not frame:
             tube("rope", ((0, -4, dome + 20), (0, 4, dome + 20)), 4.6, 9)
             wheel("wood", "steel", (0, -16, dome + 20), (0, 1, 0), 9, 2.4, 5, 2.4, (1.1, 1, .9))
             tube("rope", ((-4, 0, dome + 20), (-4, 0, dome + 2)), .9, 5)
     # the front
-    W, F = 33, 64
+    W, F = 34, 70
     fx = -6
     if frame:
-        big("rose", (fx, W), (fx, -W), 0, 12, hole((21, 45, 0, 40)))
+        big("flag", (fx, W), (fx, -W), 0, 12, hole((18, 50, 0, 40)))
         for y in (-W + 2, -14, 14, W - 2):
             beam("wood", (fx, y, 0), (fx, y, F), 2.6)
         beam("wood", (fx, -W, F), (fx, W, F), 2.6)
         beam("wood", (fx, -W, 38), (fx, W, 38), 2.4)
     else:
-        big("flag", (fx, W), (fx, -W), 0, F, lambda a, z: 21 < a < 45 and z < 36 or z >= 36 and abs(a - 33) < 13 * (1 - (z - 42) / 19))
+        big("flag", (fx, W), (fx, -W), 0, F, lambda a, z: 18 < a < 50 and z < 44 or z >= 44 and abs(a - 34) < 14 * (1 - (z - 49) / 19))
         big("flag", (fx, -W), (fx + 15, -W), 0, F)
         big("rose", (fx + 15, W), (fx, W), 0, F)
         big("rose", (fx + 15, -W), (fx + 15, W), 30, F)
-        poly("dark", [(fx + 4, 12, 0), (fx + 4, -12, 0), (fx + 4, -12, 37), (fx + 4, 12, 37)])
-        box("cream", (fx - 4, -19, 35), (12, 0, 0), (0, 38, 0), (0, 0, 7), 1.6, .5, tint=(.98, .95, .9))
+        poly("dark", [(fx + 4, 16, 0), (fx + 4, -16, 0), (fx + 4, -16, 44), (fx + 4, 16, 44)])
+        box("cream", (fx - 5, -23, 42), (13, 0, 0), (0, 46, 0), (0, 0, 7), 1.6, .5, tint=(.86, .83, .78))
         # the triangle of mosaic
-        A = [V((fx - 1, 14, 42)), V((fx - 1, -14, 42)), V((fx - 1, 0, 59))]
+        A = [V((fx - 1, 16, 49)), V((fx - 1, -16, 49)), V((fx - 1, 0, 68))]
         poly("dark", A)
         m = 5
         for i in range(m):
@@ -476,19 +493,24 @@ def vault(frame):
             beam("brass", A[i] - V((1, 0, 0)), A[(i + 1) % 3] - V((1, 0, 0)), 1.5)
         for i in range(9):                    # cornice
             box("blue", (fx - 4, -W - 3 + i * 8, F), (22, 0, 0), (0, 7.6, 0), (0, 0, 6), 1.4, .5, tint=rnd.choice(COOL))
-        for i in range(8):
-            box("cream", (fx - 6, -W + 1 + i * 8, F + 6), (24, 0, 0), (0, 7.4, 0), (0, 0, 3), .9, .3, tint=(.95, .93, .9))
+        a, u, w = V((fx + 30, -W - 5, F + 24)), V((0, 2 * W + 10, 0)), V((-42, 0, -19))      # tiles over the front
+        sheet("dark", a, u, w)
+        tiles("orange", a, u, w, 9, 6, 1.8, tiled, curve=1.6, sag=1.6, askew=2.8, lift=2.3)
+        n = normal(u, w)
+        for t in (0, 1):
+            for i in range(6):
+                box("cream", a + u * t - V((0, 5 if t else 1, 0)) + w * (i + .04) / 6 + n * 2.2, V((0, 6, 0)), n * 3.4, w * .92 / 6, 1, .4, tint=rnd.choice([(.86, .83, .78), (.72, .7, .66), (.95, .92, .86)]))
+        poly("flag", [(fx + 30, -W, F), (fx - 4, -W, F + 4), (fx + 30, -W, F + 22)])
     for s in (-1, 1):                         # columns
-        with at(fx - 6, s * 18):
+        with at(fx - 7, s * 21):
             box("blue", (-6.4, -6.4, 0), (12.8, 0, 0), (0, 12.8, 0), (0, 0, 6), 1.3, .4, tint=rnd.choice(COOL))
             if frame:
                 continue
             n = 12
-            lathe("cream", [(4.6, 6), (5, 7.4), (4, 9), (4.6, 24), (5, 30)], n * 3, lambda w, i: -.6 * (abs(math.sin(w * n / 2)) < .5) if i > 1 else 0, tint=(.92, .9, .88), smooth=False)
-            lathe("brass", [(5, 30), (6.6, 32), (6.6, 33)], 18, vary=0)
-            box("cream", (-6.6, -6.6, 33), (13.2, 0, 0), (0, 13.2, 0), (0, 0, 3.4), .9, .3)
-            jar("pot", 0, 0, 4.4, 9, 36, .8, handles=False)
-            ivy([(r(-6, 6), r(-6, 6), r(44, 51)) for _ in range(22)], 3.4, None, [(1.1, .3, .45), (1.1, .6, .7)], .4)
+            lathe("cream", [(5.4, 6), (5.8, 7.4), (4.8, 9), (4.8, 24), (4.6, 36)], n * 3, lambda w, i: -.6 * (abs(math.sin(w * n / 2)) < .5) if i > 1 else 0, tint=(.92, .9, .88), smooth=False)
+            for z in (9.4, 35):
+                lathe("brass", [(5, z), (6.6, z + 1.2), (6.6, z + 2.6), (5, z + 3.4)], 18, vary=0)
+            box("cream", (-7, -7, 38), (14, 0, 0), (0, 14, 0), (0, 0, 4), .9, .3, tint=(.86, .83, .78))
     # walls beside the way
     for s in (-1, 1):
         for i, (a, z) in enumerate(((-24, 24), (-40, 15))):
@@ -505,15 +527,18 @@ def vault(frame):
                 big("blue", (a, -29), (b, -29), 0, z)
             if not frame:
                 for k in range(2):
-                    box("cream", (a - 1 + k * 8, s * 25.5 - 5.4, z), (7.6, 0, 0), (0, 10.8, 0), (0, 0, 3.2), 1, .4, tint=rnd.choice([(.95, .93, .9), (.84, .82, .8)]))
+                    box("flag", (a - 1 + k * 8, s * 25.5 - 5.4, z), (7.6, 0, 0), (0, 10.8, 0), (0, 0, 3.6), 1.2, .5, tint=rnd.choice([(1.1, 1.08, 1.02), (.9, .88, .86)]))
     if frame:
         return
     crazy("flag", ragged(-56, -22, 2, 22, 5), -56, -22, 0, 24, 11, [(1, 1, 1), (.8, .8, .84), (1.12, 1.1, 1.06), (.9, .88, .8), (.7, .7, .74)], -.4, "earth", (1.0, 1.25, .62))
     deep = [mix(c, (.02, .02, .03), .34) for c in (RUBY, EMERALD, SAPPHIRE)]
     rails("wood", 4, -44, -6.5, 6.5, .6, 5, False)
-    truck("wood", "steel", -30, 0, 3.4, 0, deep, 1.25)
+    truck("wood", "steel", -32, 0, 3.4, 0, deep, 1.45)
     outcrop("blue", ((-30, -40, 11), (-16, -42, 9), (-42, -36, 7), (-2, -44, 7)), blues)
-    druse(-28, -39, 7, 22, [deep[2], deep[0], deep[2]], 7, .3, .85, (-.25, -.2))
+    druse(-28, -40, 8, 30, [deep[2], deep[0], deep[2]], 7, .3, .85, (-.25, -.2))
+    for s in (-1, 1):                         # flowers on the walls
+        jar("pot", -18, s * 25.5, 4.4, 8, 28, .8, handles=False)
+        ivy([(-18 + r(-6, 6), s * 25.5 + r(-6, 6), r(35, 43)) for _ in range(24)], 3.6, None, [(1.1, .3, .45), (1.1, .6, .7)], .4)
     boulders("blue", ((92, 14, 8), (90, -20, 6), (84, -30, 8), (6, 46, 8), (-4, 52, 6)), blues, [(1.1, .3, .45), (.9, .15, .2), (1.1, .6, .7)])
     jar("pot", -46, 34, 7.4, 20, band="brass", tint=(1.1, .95, .9))
     jar("pot", -34, 40, 6.6, 12, neck=.8, tint=(.9, .85, .85), handles=False)
