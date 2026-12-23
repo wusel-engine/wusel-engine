@@ -21,7 +21,7 @@ def _(s, b, x):
     loads(s, b, x)
 
 
-@figure("s3-amazon-burner", "s3", WOMAN, {**AMAZON, **dict(hair=C(44, 34, 44, shine=.12), leather=C(130, 78, 40))}, BURNER["s3"])
+@figure("s3-amazon-burner", "s3", WOMAN, {**AMAZON, **dict(hair=C(20, 18, 36, shine=.03), leather=C(156, 88, 34))}, BURNER["s3"])
 def _(s, b, x):
     amazon(s, b, cuffs="leather")
     headband(s, b, "leather", .44, 1.2, .8, knot=False)
@@ -29,31 +29,28 @@ def _(s, b, x):
     loads(s, b, x)
 
 
-@figure("s4-roman-burner", "s4", MAN4, {**ROME4, **dict(cap=C(120, 70, 40), leather=C(150, 84, 34))}, BURNER["s4"])
+@figure("s4-roman-burner", "s4", MAN4, {**ROME4, **dict(leather=C(178, 98, 24, shine=.12), glove=C(98, 52, 18))}, BURNER["s4"])
 def _(s, b, x):
     roman4(s, b, vests=None, cuffs="glove")
-    r = b.b["head"]
-    s.cap(b.head, b.HEAD, (r * .96, r * .95, r * 1.04), lambda a: 40 - 34 * smooth(60, 130, abs(a)), 1.4, "cap", .2, 7)
-    apron(s, b, "leather", top=.62, low=-3.9, wide=46, bib=34)
+    apron(s, b, "leather", top=.66, low=-4.6, wide=66, bib=42)
     for m in (1, -1):
         strap(s, b, [(.62, 30 * m, 5.4, 6.0), (.85, 45 * m, 4.0, 5.0), (.98, 75 * m, 2.9, 3.6), (.9, 130 * m, 3.6, 4.6), (.6, 170 * m, 5.0, 5.7), (.25, 178 * m, 5.6, 6.1)], .9, "leather")
     ring(s, b, .12, 5.7, 6.2, .5, 1.3, "strap")
     loads(s, b, x, slat=True)
 
 
-@figure("s4-mayan-burner", "s4", SLIGHT4, {**MAYA, **dict(cloth=C(120, 66, 32))}, BURNER["s4"])
+@figure("s4-mayan-burner", "s4", SLIGHT4, {**MAYA, "cloth": C(92, 50, 20)}, BURNER["s4"])
 def _(s, b, x):
     mayan4(s, b, tuft=False, cuffs="cloth")
-    headband(s, b, "cloth", high=.45, wide=1.0, out=.5, knot=False)
-    vest(s, b, "cloth", low=.16, gap=30, out=.4)
+    vest(s, b, "cloth", low=.3, gap=30, out=.7)
+    ring(s, b, .15, 5.6, 6.1, .5, 1.1, "cloth")
     loads(s, b, x)
 
 
-@figure("s4-trojan-burner", "s4", MAN4, {**TROY, **dict(apron=C(186, 116, 52), band=C(170, 90, 36))}, BURNER["s4"])
+@figure("s4-trojan-burner", "s4", MAN4, {**TROY, **dict(apron=C(164, 88, 24, shine=.12), band=C(170, 90, 36))}, BURNER["s4"])
 def _(s, b, x):
-    trojan4(s, b, cuffs="glove", shoes="sandals", leggings=None)
-    headband(s, b, "band", high=.42, wide=1.0, out=1.2, knot=False)
-    apron(s, b, "apron", top=.62, low=-4.2, wide=48, bib=36)
+    trojan4(s, b, cuffs="glove", sleeve=("team", .45, .5))
+    apron(s, b, "apron", top=.64, low=-4.6, wide=72, bib=46)
     ring(s, b, .12, 5.7, 6.2, .5, 1.3, "strap")
     loads(s, b, x, slat=True)
 
@@ -104,17 +101,16 @@ def _(s, b, x):
     alchemy(s, b, x)
 
 
-@figure("s4-viking-alchemist", "s4", {**MAN4, "girth": ((0, 1.04, 1.02), (.3, 1.06, 1.02), (.6, .95, .94), (.8, .88, .90), (1, .88, .88))}, {**VIKING, **ALCHEMY, **dict(cloth=C(52, 92, 72), fur=C(222, 206, 176, vary=.2))}, acts.alchemist(13))
+@figure("s4-viking-alchemist", "s4", {**MAN4, "girth": ((0, 1.04, 1.02), (.3, 1.06, 1.02), (.6, .95, .94), (.8, .88, .90), (1, .88, .88))}, {**VIKING, **ALCHEMY, **dict(cloth=C(66, 78, 128), fur=C(122, 92, 64, vary=.25), apron=C(150, 92, 40, shine=.1), hair=C(206, 160, 90))}, acts.alchemist(13))
 def _(s, b, x):
-    """A rune man: pointed cap with fur, long red beard, coat trimmed with fur."""
+    """A rune man: blue hood, long fair beard, collar of brown fur, leather apron."""
     face(s, b, brow="hair", nose=1.15)
-    hair(s, b, style="bob", thick=1.0)
-    cone(s, b, "cloth", 9.5, None, "fur", -2.6)
-    limbs(s, b, shoes="boots", sleeve=("team", 1.4, 1.1), cuffs="fur", leggings=("trousers", 1.4, .4))
-    robe(s, b, "team", low=-6.4)
-    hem(s, b, -6.4, 6.5, 7.1, "fur", 1.1, .8)
+    hood(s, b, "cloth", .7)
+    limbs(s, b, shoes="boots", sleeve=("team", 1.4, 1.1), cuffs="glove", leggings=("trousers", 1.4, .4))
+    robe(s, b, "team", low=-5.0)
     collar(s, b, "fur", wide=.95)
-    beard(s, b, "hair", 1.5)
+    apron(s, b, "apron", top=.5, low=-5.4, wide=50, bib=36)
+    beard(s, b, "hair", 1.7)
     belt(s, b)
     vials(s, b)
     alchemy(s, b, x)

@@ -14,7 +14,7 @@ MANNERS = dict(
     # scale: pixels per unit; bits per colour; directions are to the right, away from us, down
     # travel: of the light on the figure, fall: of its shadow (the games let nobody shade himself)
     s3=dict(scale=1.0, elevation=42, travel=(.52, .36, -1), fall=(.42, .05), key=.90, sky=.17, cell=(56, 56), point=(26, 40), bits=(5, 5, 5), sharp=.55, team=.78, crease=.42, reach=3.2),
-    s4=dict(scale=1.44, elevation=42, travel=(.50, .36, -1), fall=(.40, .05), key=1.02, sky=.18, cell=(84, 80), point=(38, 54), bits=(5, 6, 5), sharp=.5, team=1.0, crease=.24, reach=2.6),
+    s4=dict(scale=1.44, elevation=42, travel=(.50, .36, -1), fall=(.42, -.07), key=1.02, sky=.18, cell=(84, 80), point=(38, 54), bits=(5, 6, 5), sharp=.5, team=1.0, crease=.24, reach=2.6),
 )
 
 
@@ -75,7 +75,7 @@ def material(name, look, manner):
     crease = look.get("crease", manner.get("crease", 0))
     if crease:  # corners and folds darken
         ao, mr, mx = (n.new("ShaderNode" + k) for k in ("AmbientOcclusion", "MapRange", "VectorMath"))
-        ao.samples, ao.inputs["Distance"].default_value = 6, manner.get("reach", 5) * manner["scale"]
+        ao.samples, ao.inputs["Distance"].default_value = 4, manner.get("reach", 5) * manner["scale"]
         mr.inputs["From Min"].default_value, mr.inputs["From Max"].default_value = .15, .95
         mr.inputs["To Min"].default_value, mr.inputs["To Max"].default_value = 1 - crease, 1
         mx.operation = "SCALE"
@@ -163,7 +163,7 @@ def read(path):
     return out
 
 
-def sheet(shapes, looks, manner, out, times=3, samples=4, headings=HEADINGS, cell=None, point=None, **light):
+def sheet(shapes, looks, manner, out, times=3, samples=2, headings=HEADINGS, cell=None, point=None, **light):
     """shapes: one per frame. Writes OUT.npz with body, grey of the player's cloth, shadow for every heading and frame."""
     m = {**MANNERS[manner], **light}
     cell, point = cell or m["cell"], point or m["point"]
@@ -226,6 +226,9 @@ def finish(rgb, alpha, team, dark, m, times, grid, cell):
     body, grey = np.zeros((h, w, 4), np.uint8), np.zeros((h, w), np.uint8)
     body[solid & ~mine] = np.concatenate([c, np.full((h, w, 1), 255)], 2)[solid & ~mine]
     grey[mine] = np.maximum(c.mean(2), 1)[mine]
+    for _ in range(2 * times // 3):  # their shadows are a little thinner than the figures
+        q = np.pad(dark, 1)
+        dark = np.minimum.reduce([dark, q[:-2, 1:-1], q[2:, 1:-1], q[1:-1, :-2], q[1:-1, 2:]])
     fallen = (box(dark)[..., 0] >= .5) & ~solid
     cut = lambda v: v.reshape(grid[0], cell[1], grid[1], cell[0], *v.shape[2:]).swapaxes(1, 2)
     return cut(body), cut(grey), cut(fallen)

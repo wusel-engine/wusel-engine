@@ -20,7 +20,9 @@ def face(s, b, skin="skin", nose=1.0, eyes=True, brow=None, ear=True, jaw=1.0, c
     for m in (1, -1):
         if ear:
             s.blob(at + R @ V(-.1, m * r * .90, -r * .10), (.95, .55, 1.35), skin, R, (6, 8))
-        if eyes:
+        if eyes == "slit":
+            s.blob(at + R @ V(r * .86, m * r * .38, r * .10), (.42, .8, .26), "dark", R @ turn(0, 0, 10 * m), (6, 8))
+        elif eyes:
             s.blob(at + R @ V(r * .82, m * r * .36, r * .13), (.5, .72, .62), "eye", R, (6, 8))
             s.blob(at + R @ V(r * .82 + .32, m * r * .34, r * .11), (.3, .42, .52), "dark", R, (6, 8))
         if brow:
@@ -345,6 +347,19 @@ def vest(s, b, mat, low=.02, gap=26, out=.5, levels=None):
     """Open in front."""
     B, K = b.b["belly"], b.b["chest"]
     trunk(s, b, levels or [(low, B[0] - .2, B[1] - .2), (.25, *B), (.5, B[0] - .3, B[1] - .2), (.75, *K), (.92, K[0] - 1.1, K[1] - 1.2)], mat, out=out, gap=(-gap, gap), hem=False)
+
+
+def muscles(s, b, mat="skin", belly=1.0):
+    """Of somebody with a bare chest: breast, shoulder blades, belly."""
+    K, B = b.b["chest"], b.b["belly"]
+    gx, gy = b.girth(.72)
+    p, R = b.at(.72)
+    for m in (1, -1):
+        s.blob(p + R @ V(K[0] * gx - 1.0, m * K[1] * gy * .42, 0), (1.7, 2.5, 1.7), mat, R @ turn(0, 0, 12 * m), (8, 12))
+        s.blob(p + R @ V(-K[0] * gx + 1.0, m * K[1] * gy * .42, .6), (1.5, 1.9, 2.3), mat, R @ turn(0, 0, -12 * m), (8, 12))
+    gx, gy = b.girth(.24)
+    p, R = b.at(.24)
+    s.blob(p + R @ V(B[0] * gx - 2.6 * belly, 0, 0), (3.6, 4.4, 2.7), mat, R, (10, 14))
 
 
 def bosom(s, b, mat, size=1.0):

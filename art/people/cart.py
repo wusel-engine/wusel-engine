@@ -10,7 +10,7 @@ from figure import Shape, UP, V, bones, smooth, turn, unit
 
 C = lambda *c, **k: dict(color=c, **k)
 WOOD = dict(wood=C(236, 130, 34, vary=.38, grain=(.16, 1.1, 1.1), bump=.7, shine=.05), wood2=C(196, 96, 22, vary=.38, grain=(.16, 1.1, 1.1), bump=.7, shine=.05), wood3=C(124, 58, 18, vary=.3, shine=.05), iron=C(126, 128, 140, shine=.7, rough=.28, vary=.25), rim=C(176, 86, 26, vary=.3, shine=.12), dark=C(20, 14, 12, vary=0),
-            coat=C(108, 97, 92, vary=.08), coat2=C(44, 38, 40), muzzle=C(232, 226, 220), hoof=C(24, 20, 22), eye=C(12, 10, 10, vary=0), leather=C(150, 78, 28), team=dict(color="team", vary=.18, grain=(.35, .35, .35), bump=.6), rope=C(226, 196, 130), nail=C(170, 172, 180, shine=.25, rough=.4),
+            coat=C(100, 92, 90, vary=.03), coat2=C(44, 38, 40), muzzle=C(232, 226, 220), hoof=C(24, 20, 22), eye=C(12, 10, 10, vary=0), leather=C(150, 78, 28), team=dict(color="team", vary=.18, grain=(.35, .35, .35), bump=.6), rope=C(226, 196, 130), nail=C(170, 172, 180, shine=.25, rough=.4),
             sack=C(212, 176, 112, vary=.14, bump=.3), jar=C(206, 98, 44), jar2=C(236, 170, 90), cream=C(236, 214, 168, vary=.2, grain=(.35, .35, .35), bump=.6), gold=C(240, 186, 44, shine=.5, rough=.3), blue=C(40, 58, 168), white=C(226, 208, 170, vary=.22, grain=(.4, .4, .4), bump=.6),
             mat=C(206, 148, 56, vary=.3, grain=(.2, 1.1, 1.1), bump=.7), mat2=C(170, 112, 30), hide=C(222, 156, 62, vary=.1), spot=C(70, 36, 18), tusk=C(226, 226, 214, shine=.2, vary=.06), violet=C(104, 52, 132), red=C(164, 44, 30, vary=.2, shine=.1))
 
@@ -19,40 +19,43 @@ AXLE, HITCH = -14.0, 17.0
 TROT = ((0, 1.0, .6), (.12, .8, 0), (.32, 0, 0), (.5, -.85, 0), (.62, -1.15, 2.4), (.76, -.25, 4.2), (.9, .85, 2.8))
 
 
+DOWN = .9  # how far the body stands above that of a very small donkey
+
+
 def donkey(s, t, at=HITCH, collar="leather"):
     """t: part of the cycle; None stands."""
     from moves import track
     bob = 0 if t is None else .5 * math.cos(4 * math.pi * t)
     o = V(at, 0, bob)
-    p = lambda x, y, z: o + V(x, y, z + 3.6)
+    p = lambda x, y, z: o + V(x * 1.06, y, z + DOWN)
     # trunk: rump, belly, chest
-    s.tube([p(-9.8, 0, 16.0), p(-6.6, 0, 16.2), p(0, 0, 15.2), p(6, 0, 15.8), p(9.4, 0, 16.6)], [(4.4, 4.0), (6.0, 5.5), (5.1, 4.9), (5.6, 5.0), (4.2, 3.8)], "coat", 14, 4, side=V(0, 0, 1))
+    s.tube([p(-9.8, 0, 16.0), p(-6.6, 0, 16.2), p(0, 0, 15.2), p(6, 0, 15.8), p(9.4, 0, 16.6)], [(4.6, 4.3), (6.3, 5.9), (5.7, 5.5), (6.0, 5.5), (4.6, 4.2)], "coat", 14, 4, side=V(0, 0, 1))
     nod = 0 if t is None else 1.0 * math.sin(4 * math.pi * t)
-    s.tube([p(6.6, 0, 17.2), p(10.6, 0, 20.6), p(13.4, 0, 23.4 + nod * .5)], [(5.4, 3.7), (4.5, 3.0), (3.6, 2.6)], "coat", 12, 4, side=V(1, 0, .8))
+    s.tube([p(6.6, 0, 17.2), p(10.6, 0, 20.6), p(13.4, 0, 23.4 + nod * .5)], [(5.8, 4.2), (4.7, 3.4), (3.9, 2.9)], "coat", 12, 4, side=V(1, 0, .8))
     head = p(14.0, 0, 24.0 + nod)
-    s.tube([head, head + V(3.6, 0, -2.4), head + V(6.0, 0, -4.4)], [(3.6, 3.0), (3.1, 2.6), (2.5, 2.2)], "coat", 12, 3, side=V(.5, 0, 1))
-    s.blob(head + V(6.6, 0, -4.9), (2.7, 2.3, 2.4), "muzzle")
+    s.tube([head, head + V(3.6, 0, -2.8), head + V(6.2, 0, -5.4)], [(3.8, 3.2), (3.3, 2.8), (2.7, 2.4)], "coat", 12, 3, side=V(.5, 0, 1))
+    s.blob(head + V(6.6, 0, -6.2), (2.7, 2.5, 2.3), "muzzle")
     for m in (1, -1):
         s.blob(head + V(2.6, m * 2.6, -.4), (.8, .6, .8), "eye", n=(6, 8))
-        s.blob(head + V(8.6, m * 1.0, -4.6), (.5, .5, .5), "eye", n=(5, 6))
-        s.tube([head + V(-.8, m * 1.6, 2.2), head + V(-1.8, m * 2.7, 5.4), head + V(-2.8, m * 3.1, 8.6)], [(1.1, .8), (1.6, .9), (.45, .4)], "coat", 8, 3)
+        s.blob(head + V(8.6, m * 1.0, -5.8), (.5, .5, .5), "eye", n=(5, 6))
+        s.tube([head + V(-.8, m * 1.6, 2.2), head + V(-1.8, m * 2.7, 5.4), head + V(-2.8, m * 3.1, 9.2)], [(1.3, .9), (1.8, 1.0), (.6, .5)], "coat", 8, 3)
     # mane and tail
     s.tube([head + V(-1.6, 0, 3.2), p(9.4, 0, 23.6), p(4.6, 0, 20.8)], [(1.3, .8), (1.7, .9), (.8, .7)], "coat2", 8, 4, side=V(-.7, 0, 1))
     w = 0 if t is None else 1.6 * math.sin(2 * math.pi * t)
-    s.tube([p(-10.4, 0, 19.0), p(-14.0, w * .4, 16.6), p(-15.4, w, 10.6), p(-16.0, w * 1.3, 6.8)], [1.1, 1.2, 2.0, .5], "coat2", 8, 4)
+    s.tube([p(-10.2, 0, 19.4), p(-13.4, w * .4, 17.0), p(-14.2, w, 10.6), p(-14.4, w * 1.3, 5.8)], [1.3, 1.5, 2.2, .7], "coat2", 8, 4)
     for x, m, ph in ((7.0, 1, 0), (7.0, -1, .5), (-7.0, 1, .5), (-7.0, -1, 0)):
         front = x > 0
         fx, fz = (m * .5 * (1 if front else -1), 0) if t is None else track(TROT, (t + ph) % 1)
-        hoof = V(at + x + fx * 8.4 + (0 if front else -.8), m * 2.7, max(fz, 0) + 1.3)
-        top = p(x, m * 3.0, 14.4)
-        knee, ank = bones(top, hoof + V(-.2, 0, 1.2), 8.8, 8.4, V(1, 0, .1) if front else V(-1, 0, .1))
-        s.tube([top, top + (knee - top) * .5, knee], [(4.0, 2.8) if not front else (3.0, 2.3), (2.9, 2.5), 1.9], "coat", 10, 3)
-        s.tube([knee, (knee + ank) / 2, ank], [1.9, 1.55, 1.6], "coat", 9, 2)
-        s.blob(ank + V(.4, 0, -1.0), (2.1, 1.75, 1.6), "hoof", n=(7, 9))
+        hoof = V(at + x + fx * 7.8 + (0 if front else -.8), m * 2.8, max(fz, 0) + 1.3)
+        top = p(x / 1.06, m * 3.1, 14.4)
+        knee, ank = bones(top, hoof + V(-.2, 0, 1.2), 7.4, 7.1, V(1, 0, .1) if front else V(-1, 0, .1))
+        s.tube([top, top + (knee - top) * .5, knee], [(4.4, 3.1) if not front else (3.5, 2.7), (3.2, 2.8), 2.2], "coat", 10, 3)
+        s.tube([knee, (knee + ank) / 2, ank], [2.2, 1.9, 1.9], "coat2", 9, 2)
+        s.blob(ank + V(.4, 0, -1.0), (2.5, 2.1, 1.8), "hoof", n=(7, 9))
     # harness
     w = np.arange(20) * 2 * math.pi / 20
-    for x, z, ry, rz, mat, q in ((7.4, 16.4, 5.0, 6.0, collar, 1.0), (-1.5, 15.3, 5.1, 5.5, "leather", .5)):
-        s.grid(np.array([np.stack([np.full(20, x + d) + (.25 * np.sin(w) if q > .6 else 0), np.cos(w) * (ry + e), z + np.sin(w) * (rz + e)], 1) + o + (0, 0, 3.6) for d, e in ((-q, -.4), (-q, .35), (q, .35), (q, -.4))]), mat, soft=False)
+    for x, z, ry, rz, mat, q in ((7.6, 16.4, 5.6, 6.4, collar, 1.0), (-1.6, 15.4, 5.7, 6.1, collar, 3.0), (2.2, 15.4, 5.7, 6.1, "leather", .45)):
+        s.grid(np.array([np.stack([np.full(20, x + d) + (.25 * np.sin(w) if q == 1 else 0), np.cos(w) * (ry + e), z + np.sin(w) * (rz + e)], 1) + o + (0, 0, DOWN) for d, e in ((-q, -.4), (-q, .35), (q, .35), (q, -.4))]), mat, soft=False)
     return o
 
 
@@ -100,7 +103,7 @@ def bed(s, x0, x1, wide, z, high, mats=("wood", "wood2"), n=3, posts=True, slope
             s.box(V(x, 0, z + .6 + h * (i + .5)), (1.0, wide * 2, h - .15), mats[i % 2])
 
 
-def shafts(s, z0, wide, z1=15.6, end=HITCH + 9.5, mat="wood", x0=-26.0, bob=0.0):
+def shafts(s, z0, wide, z1=13.4, end=HITCH + 9.5, mat="wood", x0=-26.0, bob=0.0):
     for e in (1, -1):
         s.tube([V(x0, e * wide * .55, z0), V(AXLE + 14, e * wide * .6, z0), V(HITCH - 6, e * 5.6, z1 + bob - .5), V(end, e * 5.4, z1 + bob)], [.85, .9, .8, .65], mat, 8, 3)
     s.rod(V(HITCH - 10.5, -6, (z0 + z1) / 2), V(HITCH - 10.5, 6, (z0 + z1) / 2), .7, mat)

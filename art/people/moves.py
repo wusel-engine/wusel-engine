@@ -47,8 +47,9 @@ def step(p, stride, lift):
 
 
 def stand(b, **more):
-    p = dict(root=(0, 0, -.1), footL=(.6, b["apart"] + .4, 0, 0, 8), footR=(-.6, -b["apart"] - .4, 0, 0, -8),
-             handL=arm(b, 1, 4, 22, 9), handR=arm(b, -1, -2, 22, 9))
+    toes, y, o = b.get("toes", 8), b["apart"] * b.get("spread", .72) + 1.2, b.get("out", 9)
+    p = dict(root=(0, 0, -.1), footL=(.6, y, 0, 0, toes), footR=(-.6, -y, 0, 0, -toes),
+             handL=arm(b, 1, 4, 22, o), handR=arm(b, -1, -2, 22, o))
     p.update(more)
     return p
 
@@ -59,9 +60,10 @@ def walk(b, t, stride=8.6, lift=1.0, bob=.7, swing=50, lean=6, hands=None, twist
     lx, lz, lp = step(t, stride, lift)
     rx, rz, rp = step(t + .5, stride, lift)
     up = bob * math.cos(4 * math.pi * t) - .2
+    toes, y, o = b.get("toes", 8) - 3, b["apart"] * b.get("spread", .72), b.get("out", 9) + 3
     p = dict(root=(back, .45 * math.sin(2 * math.pi * t + .5), up), lean=lean, bend=1, twist=twist * c, hips=-4 * c, side=1.5 * math.sin(2 * math.pi * t),
-             footL=(lx, b["apart"] * .72, lz, lp, 5), footR=(rx, -b["apart"] * .72, rz, rp, -5),
-             handL=arm(b, 1, -swing * c, 24 + 44 * max(0, -c), 12, 14 * max(0, -c)), handR=arm(b, -1, swing * c, 24 + 44 * max(0, c), 12, 14 * max(0, c)))
+             footL=(lx, y, lz, lp, toes), footR=(rx, -y, rz, rp, -toes),
+             handL=arm(b, 1, -swing * c, 24 + 44 * max(0, -c), o, 14 * max(0, -c)), handR=arm(b, -1, swing * c, 24 + 44 * max(0, c), o, 14 * max(0, c)))
     if hands:
         p.update(hands(t) if callable(hands) else hands)
     p.update(more)

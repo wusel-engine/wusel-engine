@@ -178,7 +178,7 @@ def asian(s, b, bare=True, bald=False, knot=True, **more):
         tunic(s, b)
 
 
-AMAZON = dict(skin=C(232, 172, 124), hair=C(30, 28, 46, shine=.1), leather=C(120, 70, 34), boots=C(112, 72, 44))
+AMAZON = dict(skin=C(240, 166, 98), hair=C(16, 16, 38, shine=.06), leather=C(120, 70, 34), boots=C(112, 72, 44))
 
 
 def amazon(s, b, low=-4.6, hairs="bob", shoes="sandals", mat="team", ponytail=True, sleeve=None, **more):
@@ -193,10 +193,10 @@ def amazon(s, b, low=-4.6, hairs="bob", shoes="sandals", mat="team", ponytail=Tr
     bosom(s, b, mat)
 
 
-ROME4 = dict(skin=C(240, 186, 134), hair=C(38, 32, 34, shine=.08), leather=C(190, 108, 42), vest=C(160, 88, 30), glove=C(140, 76, 30), hem=C(40, 26, 24), strap=C(120, 66, 28))
-MAYA = dict(skin=C(232, 152, 82), hair=C(28, 26, 26, shine=.08), gold=C(224, 168, 40, shine=.3, rough=.3), leather=C(120, 66, 34), white=C(232, 228, 220))
-TROY = dict(skin=C(246, 194, 140), hair=C(34, 40, 62, shine=.12), leather=C(158, 88, 38), trousers=C(132, 108, 76), boots=C(166, 84, 30), blue=C(60, 66, 100), glove=C(120, 70, 34))
-VIKING = dict(skin=C(244, 188, 148), hair=C(214, 92, 60), leather=C(140, 80, 34), trousers=C(150, 84, 34), boots=C(106, 60, 28), glove=C(118, 68, 30), white=C(226, 214, 196))
+ROME4 = dict(skin=C(228, 168, 106), hair=C(38, 32, 34, shine=.08), leather=C(190, 108, 42), vest=C(176, 94, 24), glove=C(138, 72, 20), hem=C(40, 26, 24), strap=C(120, 66, 28))
+MAYA = dict(skin=C(218, 150, 72), hair=C(20, 27, 22, shine=.07), gold=C(224, 168, 40, shine=.3, rough=.3), leather=C(120, 66, 34), white=C(232, 228, 220))
+TROY = dict(skin=C(230, 168, 102), hair=C(34, 40, 62, shine=.12), leather=C(158, 88, 38), trousers=C(132, 108, 76), boots=C(166, 84, 30), blue=C(60, 66, 100), glove=C(120, 70, 34))
+VIKING = dict(skin=C(240, 186, 132), hair=C(214, 92, 60), leather=C(140, 80, 34), trousers=C(150, 84, 34), boots=C(106, 60, 28), glove=C(118, 68, 30), white=C(226, 214, 196))
 
 
 def roman4(s, b, hairs="short", vests="vest", **more):
@@ -211,8 +211,8 @@ def roman4(s, b, hairs="short", vests="vest", **more):
 
 
 def mayan4(s, b, hairs="crop", tuft=True, kilts="team", **more):
-    face(s, b, nose=1.25)
-    hair(s, b, style=hairs, ridge=.55)
+    face(s, b, nose=1.1, eyes="slit")
+    hair(s, b, style=hairs, ridge=.75, waves=13)
     if tuft:
         r = b.b["head"]
         s.lathe(b.head, b.HEAD @ turn(0, -10), [(r * .62, r * .82), (r * .62, r * 1.02), (r * .5, r * 1.06)], "gold", 16)
@@ -221,6 +221,7 @@ def mayan4(s, b, hairs="crop", tuft=True, kilts="team", **more):
             tail(s, b, "hair", [(-.2, 0, .9), (-.2 + .3 * math.cos(q), .3 * math.sin(q), 1.45), (-.2 + .75 * math.cos(q), .75 * math.sin(q), 1.35)], (1.0, .95, .3))
     limbs(s, b, **{**dict(shoes="bare", cuffs="gold"), **more})
     trunk(s, b, CHEST, "skin")
+    muscles(s, b)
     kilt(s, b, kilts, top=.18)
 
 
