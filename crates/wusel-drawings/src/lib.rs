@@ -306,8 +306,12 @@ mod tests {
             for (n, p) in a.pictures.iter().enumerate() {
                 let what = format!("{:?} {n}", a.kind);
                 let i = p.get();
-                // Those of The Settlers IV are half as large again.
-                let (wide, high) = if a.plan.is_some() { (300, 260) } else { (180, 160) };
+                // Those of The Settlers IV are half as large again, and high gables throw long shadows.
+                let (wide, high) = match a.plan {
+                    Some(_) if p.shadow => (360, 260),
+                    Some(_) => (260, 260),
+                    None => (180, 160),
+                };
                 assert!(i.width > 5 && i.width < wide && i.height > 5 && i.height < high, "{what}");
                 assert_eq!(i.rgba.len(), (i.width * i.height * 4) as usize, "{what}");
                 assert_eq!(p.shadow, n == SHADOW || n == FRAME_SHADOW, "{what}");
@@ -362,7 +366,8 @@ mod tests {
             let places = [plan.door, plan.takes, plan.gives, plan.works];
             for (n, &[x, y]) in places.iter().enumerate() {
                 assert!(!plan.blocks([x, y]) && !places[..n].contains(&[x, y]), "{what}: {n}");
-                let far = if yard { 4 } else { 1 };
+                // One walks on the slabs before a house; its goods lie beyond them.
+                let far = if yard { 4 } else { 2 };
                 let near = |&(row, first, last): &(i8, i8, i8)| {
                     (row - y).abs() <= far && x > first - 2 - far && x < last + 2 + far
                 };
