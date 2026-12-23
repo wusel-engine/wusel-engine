@@ -170,6 +170,10 @@ pub const OPTIONS: &[Opt] = &[
     rule("peaceful", C::Gameplay, &[S1, S2], Kind::Switch, [0, 0, 0]),
     rule("no_defeat", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule("treaties", C::Gameplay, &[S1, S2, S3], Kind::Switch, [0, 0, 0]),
+    // the balancing of another remake, as the base of the numbers people change
+    rule("mono_economy", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    rule("mono_military", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
+    rule("fast_trails", C::Gameplay, &[S3], Kind::Switch, [0, 0, 0]),
     rule(
         "economy_match",
         C::Gameplay,

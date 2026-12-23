@@ -1075,6 +1075,10 @@ impl Setup {
         // (of a mission: also who plays, and with whom)
         let mut setup = load::Setup::of_map(map).map_err(|e| e.to_string())?;
         options::apply_s3(&self.options, &mut setup.options);
+        if self.campaign {
+            // missions are made for the original numbers
+            setup.options.without_bases();
+        }
         (setup.seed, setup.mission) = (seed, self.campaign);
         setup.numbers = self.changes_for(GameId::S3).cloned().unwrap_or_default();
         if !self.campaign {

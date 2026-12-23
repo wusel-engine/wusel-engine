@@ -21,7 +21,8 @@ use crate::kinds::{Arm, BuildingKind, Good, Landscape, MovableKind, People, Reso
 use crate::land::{S3Ground, Tile};
 use crate::movable::machine;
 use crate::player::{MAX_PLAYERS, Player};
-use crate::numbers::Start;
+use crate::mono;
+use crate::numbers::{Numbers, Start};
 use crate::state::{Options, State, World};
 use std::collections::{BTreeMap, BTreeSet};
 use wusel_formats_s3::map::types::{self, MapObject};
@@ -137,6 +138,7 @@ pub fn players(map: &MapFile, setup: &Setup) -> Result<Vec<Player>, wusel_format
 pub fn land(map: &MapFile, setup: &Setup) -> Result<(S3Ground, LeftOut), wusel_formats_s3::Error> {
     let area = map.area()?;
     let size = area.size as i32;
+    let numbers = Numbers::new(&mono::base(&setup.options), setup.numbers.clone());
     let tile = |p: Pos| {
         let Some(t) = area.tile(p.x as u32, p.y as u32) else { return Tile::default() };
         let landscape = t.landscape_type().and_then(|l| Landscape::from_name(l.name())).unwrap_or(Landscape::Grass);
@@ -144,7 +146,8 @@ pub fn land(map: &MapFile, setup: &Setup) -> Result<(S3Ground, LeftOut), wusel_f
         let resource = resource.map_or(Resource::Nothing, resource_kind);
         // heights go up to 127 and amounts to 50 here, both rounded
         let height = (t.height as u32 * 254 + 225) / 450;
-        let amount = (t.resource_amount as u32 * 254 + 15) / 30;
+        let part = if resource == Resource::Fish { numbers.fish } else { numbers.ore };
+        let amount = ((t.resource_amount as u32 * 254 + 15) / 30 * part + 50) / 100;
         let amount = if resource == Resource::Nothing { 0 } else { amount.min(255) as u8 };
         Tile { landscape, height: height.min(127) as u8, resource, amount }
     };
