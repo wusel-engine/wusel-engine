@@ -478,7 +478,7 @@ impl Mind {
         let is_for_nobody = |c: &Command| matches!(c, Command::OrderGoods { good: Good::FishingRod, .. }) && !fisher_waits;
         commands.extend(tools.into_iter().filter(|c| !is_for_nobody(c)));
         self.order_scythe(s, commands);
-        self.share_food(s, commands);
+        self.share_goods(s, commands);
         self.order_weapons(s, commands);
         let busy = self.thieves.busy();
         let explorers: &mut Explorers = &mut self.explorers;

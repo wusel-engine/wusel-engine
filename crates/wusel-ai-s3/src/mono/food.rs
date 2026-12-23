@@ -4,7 +4,7 @@
 //
 // SPDX-License-Identifier: GPL-3.0-or-later AND MIT
 
-//! What miners eat (`AiPlayer.Wishes`).
+//! What miners eat (`AiPlayer.Wishes`), and who gets how much of each good.
 //!
 //! In the original any food is as good as any other. In our rules a miner works five times as
 //! long after a favourite meal, so here every kind of mine gets a chain of its own, and the
@@ -37,8 +37,16 @@ const USUAL: u32 = 100;
 const MUCH: u32 = 250;
 /// For gold and gems while somebody who digs for coal or iron is hungry.
 const LITTLE: u32 = 30;
-/// Shares of corn. Weapons need twice as much coal as iron.
-const CORN: [(BuildingKind, u32); 4] = [(Mill, 100), (PigFarm, 60), (Brewery, 25), (DonkeyFarm, 5)];
+/// Shares of everything else, whatever a match begins with. Weapons come first: they need twice
+/// as much coal as iron, so there is twice as much bread as meat. Tools take a part of the iron,
+/// or a smith without orders hoards it. What glitters and what gives mana gets the rest.
+const SHARES: [(Good, &[(BuildingKind, u32)]); 5] = [
+    (Good::Coal, &[(IronMelt, 100), (Weaponsmith, 100), (Toolsmith, 50), (GoldMelt, 40), (Distillery, 40)]),
+    (Good::Iron, &[(Weaponsmith, 100), (Toolsmith, 60)]),
+    (Good::Crop, &[(Mill, 100), (PigFarm, 60), (Brewery, 25), (DonkeyFarm, 5)]),
+    (Good::Water, &[(Baker, 100), (PigFarm, 100), (Brewery, 50), (MeadBrewery, 50), (DonkeyFarm, 5)]),
+    (Good::Honey, &[(MeadBrewery, 100)]),
+];
 
 /// Who makes a food, the last one last. All of them need corn and water.
 fn chain(food: Good) -> &'static [BuildingKind] {
@@ -102,8 +110,8 @@ impl Mind {
     }
 
     /// Every mine gets what it likes best, and what others like only while nobody makes that. Fish
-    /// is for whoever is hungry.
-    pub(super) fn share_food(&self, s: &Scene, commands: &mut Vec<Command>) {
+    /// is for whoever is hungry. All other goods have shares of their own.
+    pub(super) fn share_goods(&self, s: &Scene, commands: &mut Vec<Command>) {
         let c = s.census;
         let Some(partition) = s.v.reader().partition(c.base) else { return };
         let settings: &Settings = &partition.settings;
@@ -133,8 +141,10 @@ impl Mind {
                 set(food, mine, share);
             }
         }
-        for (kind, share) in CORN {
-            set(Good::Crop, kind, share);
+        for (good, users) in SHARES {
+            for &(kind, share) in users {
+                set(good, kind, share);
+            }
         }
         if is_hungry(s) {
             let is_new = |b: &&&Building| matches!(b.kind, PigFarm | Slaughterhouse) && b.priority == Priority::Low;
