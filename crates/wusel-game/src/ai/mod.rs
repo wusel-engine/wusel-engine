@@ -576,7 +576,7 @@ impl Game {
         c.tick = self.tick;
         c.dirty = false;
         c.buildings.clear();
-        c.settlers = vec![0; 80];
+        c.settlers = vec![0; crate::numbers::SETTLERS];
         c.stock = vec![0; good::COUNT];
         c.occupied.clear();
         for e in self.entities.iter() {

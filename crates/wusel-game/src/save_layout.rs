@@ -56,5 +56,27 @@ pub fn upgrade(g: &mut crate::game::Game, from: u32) {
     if from < 6 {
         // the ground around trees and stones (once the rules are there)
         g.old_ground = true;
+        more_goods(g);
+    }
+}
+
+/// Lists with a place for every good, from a time with fewer goods.
+fn more_goods(g: &mut crate::game::Game) {
+    use crate::ids::good::COUNT;
+    for p in &mut g.players {
+        for list in [&mut p.tool_orders, &mut p.weapon_orders, &mut p.weapon_pct] {
+            list.resize(list.len().max(COUNT), 0);
+        }
+        p.weapons_made.resize(p.weapons_made.len().max(COUNT), Default::default());
+        p.produced.resize(p.produced.len().max(COUNT), Default::default());
+        p.tally.stock.resize(p.tally.stock.len().max(COUNT), 0);
+    }
+    g.requests.resize(g.requests.len().max(COUNT), Vec::new());
+    for t in g.veh.trade.values_mut() {
+        t.orders.resize(t.orders.len().max(COUNT), 0);
+        // (`leave` is empty in a save from before it was counted)
+        if !t.leave.is_empty() {
+            t.leave.resize(t.leave.len().max(COUNT), 0);
+        }
     }
 }

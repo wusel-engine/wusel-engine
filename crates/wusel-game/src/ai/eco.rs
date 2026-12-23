@@ -50,6 +50,7 @@ pub mod b {
     pub const BIGTEMPLE: u16 = 44;
     pub const SMALLTOWER: u16 = 46;
     pub const OILMAKER: u16 = 81;
+    pub const BREWERY: u16 = crate::ids::building::BREWERY;
     pub const SUNFLOWERFARM: u16 = 82;
 }
 
@@ -84,6 +85,8 @@ fn animal(tribe: u8) -> u8 {
         1 => gd::PIG,
         2 => gd::GOAT,
         4 => gd::GOOSE,
+        // (all of the third game keep pigs)
+        _ if crate::folk::get(tribe).is_some() => gd::PIG,
         _ => gd::SHEEP,
     }
 }
@@ -302,6 +305,7 @@ const PROD: &[Prod] = &[
         NONE,
         500,
     ),
+    p(b::BREWERY, 70, 0, [good::GRAIN, good::WATER], good::BEER, 0, NONE, 500),
     p(40, 20, 0, [0, 0], 0, 0, NONE, 500),
     p(b::RES_MEDIUM, 20, 0, [0, 0], 0, 0, NONE, 500),
     p(b::RES_BIG, 20, 0, [0, 0], 0, 0, NONE, 500),
@@ -315,6 +319,9 @@ pub fn prod(btype: u16) -> Option<&'static Prod> {
 
 /// The tribe's drink and its producer.
 fn drink(tribe: u8) -> (u8, u16) {
+    if let Some(f) = crate::folk::get(tribe) {
+        return (f.drink, f.brewing[f.brewing.len() - 1]);
+    }
     match tribe {
         1 => (gd::MEAD, b::MEAD),
         2 => (gd::TEQUILA, b::TEQUILA),
@@ -339,7 +346,7 @@ fn chain(good_: u8, tribe: u8) -> Vec<u16> {
         gd::WINE if tribe == 0 => vec![b::VINEYARD],
         gd::MEAD if tribe == 1 => vec![b::BEEKEEPER, b::MEAD],
         gd::OIL if tribe == 4 => vec![b::SUNFLOWERFARM, b::OILMAKER],
-        _ => Vec::new(),
+        _ => crate::folk::get(tribe).filter(|f| f.drink == good_).map_or_else(Vec::new, |f| f.brewing.clone()),
     }
 }
 
@@ -369,6 +376,7 @@ fn producer(good_: u8, tribe: u8) -> Option<u16> {
         gd::SUNFLOWER => b::SUNFLOWERFARM,
         gd::OIL => b::OILMAKER,
         gd::SULFUR => b::SULFURMINE,
+        good::BEER => b::BREWERY,
         x if x == animal(tribe) => b::RANCH,
         _ => return None,
     })
@@ -671,6 +679,7 @@ fn is_processing(t: u16) -> bool {
             | b::TEQUILA
             | b::MEAD
             | b::OILMAKER
+            | b::BREWERY
             | b::SMALLTEMPLE
     )
 }
@@ -678,12 +687,7 @@ fn is_processing(t: u16) -> bool {
 /// Does the ground class of a cell allow normal buildings of the tribe
 /// (/ check_build)?
 fn tribe_ground(tribe: u8, class: u8) -> bool {
-    match tribe {
-        1 => matches!(class, 1 | 3 | 9),
-        2 => matches!(class, 1 | 3 | 4),
-        4 => matches!(class, 1 | 3 | 4 | 9),
-        _ => matches!(class, 1 | 3),
-    }
+    crate::folk::builds_on(tribe, class)
 }
 
 impl EcoAi {
@@ -988,14 +992,14 @@ impl EcoAi {
         let mut v = 0;
         match good_ {
             good::STONE => {
-                v = match tribe {
+                v = match crate::folk::kin(tribe) {
                     0 => 60,
                     1 => 40,
                     _ => 80,
                 }
             }
             good::BOARD => {
-                v = match tribe {
+                v = match crate::folk::kin(tribe) {
                     0 => 155,
                     1 => 160,
                     _ => 102,
@@ -1334,7 +1338,7 @@ impl EcoAi {
         let c = |x: u16| pa.census.count(x);
         match t {
             b::FORESTER => c(b::WOODCUTTER) / 2 + 1,
-            b::WATERWORKS => (c(b::BAKERY) + c(b::RANCH) + c(b::MEAD) + c(b::TEQUILA)) / 2 + 1,
+            b::WATERWORKS => (c(b::BAKERY) + c(b::RANCH) + c(b::MEAD) + c(b::TEQUILA) + c(b::BREWERY)) / 2 + 1,
             b::HUNTER => {
                 if flags & 0x10 != 0 {
                     2
@@ -1342,8 +1346,8 @@ impl EcoAi {
                     0
                 }
             }
-            b::GRAINFARM => c(b::MILL) + c(b::RANCH) + 1,
-            b::STONEMINE => match (flags & 0x10 != 0, tribe) {
+            b::GRAINFARM => c(b::MILL) + c(b::RANCH) + c(b::BREWERY) + 1,
+            b::STONEMINE => match (flags & 0x10 != 0, crate::folk::kin(tribe)) {
                 (false, _) => 0,
                 (true, 2) => 2,
                 _ => 1,
@@ -2279,7 +2283,7 @@ impl EcoAi {
                     },
                 );
             }
-            b::VINEYARD | b::TEQUILA | b::MEAD => {
+            b::VINEYARD | b::TEQUILA | b::MEAD | b::BREWERY => {
                 if self.count_all(pa, b::SMALLTEMPLE) == 0 {
                     c.pending = Some(self.request(Goal::Near {
                         btype: b::SMALLTEMPLE,

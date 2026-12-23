@@ -77,11 +77,20 @@ pub fn default_supply(rules: &Rules, tribe: u8) -> BTreeMap<(u16, u8), u8> {
         {
             0
         } else {
-            tribe as usize + 1
+            crate::folk::kin(tribe) as usize + 1
         };
         if let Some(wusel_formats::cfg::Value::Array(v)) = sec.get(key) {
             let w = v.get(col).copied().unwrap_or(0).clamp(0, 100) as u8;
             m.insert((btype, g as u8), w);
+        }
+    }
+    if let Some(f) = crate::folk::get(tribe) {
+        // what makes the drink of an own tribe gets as much of each good as the kin's brewery of water
+        let brewery = f.brewing[f.brewing.len() - 1];
+        if let Some(info) = rules.data.buildings[tribe as usize].get(&(brewery as i32)) {
+            for p in info.piles.iter().filter(|p| p.kind == 1) {
+                m.entry((brewery, p.good as u8)).or_insert(25);
+            }
         }
     }
     m

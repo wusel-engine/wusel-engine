@@ -463,7 +463,7 @@ impl Game {
             .enumerate()
             .map(|(i, p)| {
                 let tribe = if p.tribe > 4 {
-                    tribes.get(i).copied().filter(|&t| t <= 4).unwrap_or(0)
+                    tribes.get(i).copied().filter(|&t| crate::folk::exists(t)).unwrap_or(0)
                 } else {
                     p.tribe as u8
                 };

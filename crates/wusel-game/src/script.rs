@@ -142,7 +142,8 @@ impl GameSetup {
     /// known to every tribe.
     pub fn draw_economy_goods(&mut self, seed: u32) {
         let mut rng = crate::rng::Rand16::new(seed);
-        let count = crate::ids::good::COUNT as u32;
+        // (the engine's own tribes have goods of their own after these)
+        let count = crate::ids::good::ORIGINAL as u32;
         for i in 0..self.economy_goods.len() {
             let good = loop {
                 let g = rng.modulo(count) as u8;

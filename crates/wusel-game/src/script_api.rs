@@ -531,7 +531,7 @@ pub fn convert_good(tribe: u8, good: u8) -> u8 {
             (&[30, 26, 13], 39),
             (&[5, 6], 38),
         ],
-        _ => &[],
+        _ => return crate::folk::own_good(tribe, good),
     };
     map.iter()
         .find(|(from, _)| from.contains(&good))
@@ -703,7 +703,8 @@ fn player_race(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {
     if !(1..=g.players.len() as i32).contains(&p) {
         return n(0);
     }
-    n(g.tribe_of(p as u8) as i32)
+    // (scripts know the tribes of the game's files only)
+    n(crate::folk::kin(g.tribe_of(p as u8)) as i32)
 }
 
 fn show_text(g: &mut Game, _: &mut Lua, a: &A) -> Vec<Value> {

@@ -48,7 +48,7 @@ pub fn special_weapon(tribe: u8) -> Option<u8> {
         1 => Some(good::BATTLEAXE),
         2 => Some(good::BLOWGUN),
         4 => Some(good::BACKPACKCATAPULT),
-        _ => None,
+        _ => crate::folk::get(tribe).map(|f| f.weapon),
     }
 }
 

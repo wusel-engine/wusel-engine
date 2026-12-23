@@ -62,6 +62,8 @@ pub fn warrior_type(stype: u16) -> u8 {
         45 => wt::PRIEST,
         46..=50 | 52 => wt::MISC,
         60 => wt::DONKEY,
+        // the special soldiers of the engine's own tribes
+        71..=82 => wt::SPECIAL,
         DOOR_TYPE => wt::DOOR,
         _ => wt::NONE,
     }
@@ -73,6 +75,7 @@ pub fn level(stype: u16) -> u8 {
         30 | 33 | 36 | 39 | 42 | 62 => 2,
         31 | 34 | 37 | 40 | 43 | 63 => 3,
         44 => 4,
+        71..=82 => ((stype - 71) % 3) as u8 + 1,
         _ => 1,
     }
 }
@@ -108,6 +111,8 @@ pub fn class_of(stype: u16) -> Option<Class> {
         61..=63 => Class::C,
         54 => Class::S,
         46 => Class::Sab,
+        71..=79 => Class::B,
+        80..=82 => Class::M,
         _ => return None,
     })
 }
@@ -132,6 +137,7 @@ pub mod missile {
             41..=43 => DART,
             61 | 62 => SMALL_STONE,
             63 => BIG_STONE,
+            71..=73 => SMALL_STONE,
             _ if tribe == super::DARK_TRIBE => SLIME,
             _ => ARROW,
         }
@@ -139,7 +145,9 @@ pub mod missile {
 
     /// Missile of a war machine or warship.
     pub fn of_vehicle(warship: bool, tribe: u8) -> u8 {
-        match (tribe, warship) {
+        match (crate::folk::kin(tribe), warship) {
+            // (theirs are the Roman catapult)
+            _ if tribe == crate::folk::EGYPTIANS => STONE_ROMAN,
             (1, false) => THORSHAMMER,
             (1, true) => STONE_VIKING,
             (2, _) => STONE_MAYA,
@@ -230,7 +238,7 @@ pub fn props(c: Class) -> ClassProps {
 
 /// Fight animation job part name of a unit type.
 pub fn fight_part(stype: u16, heal: bool) -> &'static str {
-    match stype {
+    match crate::folk::moves_like(stype) {
         29 => "SML01_FIGHT",
         30 => "SML02_FIGHT",
         31 => "SML03_FIGHT",

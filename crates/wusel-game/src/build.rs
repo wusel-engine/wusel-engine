@@ -125,14 +125,7 @@ impl Game {
                     return None;
                 }
                 let class = g >> 4;
-                let ok = match tribe {
-                    0 => matches!(class, 1 | 3),
-                    1 => matches!(class, 1 | 3 | 9),
-                    2 => matches!(class, 1 | 3 | 4),
-                    4 => matches!(class, 1 | 3 | 4 | 9),
-                    _ => matches!(class, 1 | 3),
-                };
-                if !ok {
+                if !crate::folk::builds_on(tribe, class) {
                     return None;
                 }
             }

@@ -9,7 +9,7 @@
 
 use crate::ids::{building, house};
 use crate::military::bt;
-use crate::rules::{Rules, TRIBES};
+use crate::rules::Rules;
 use std::sync::Arc;
 use wusel_formats::cfg::{Config, Value};
 use wusel_formats::defines::{self, BUILDING_TYPES, SETTLER_TYPES, VEHICLE_TYPES};
@@ -17,8 +17,8 @@ use wusel_formats::gamedata::{BuildingInfo, SettlerInfo, SoldierSpot, VehicleInf
 use wusel_stats::{Changes, Stat, Subject, Unit};
 
 /// Settler types, the ones the engine adds included.
-pub const SETTLERS: usize = 71;
-const BUILDINGS: usize = 83;
+pub const SETTLERS: usize = 87;
+const BUILDINGS: usize = 87;
 
 /// Which cells a fighter looks at, in rings around him.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +58,8 @@ pub struct Numbers {
     /// By level: how often a blowgun freezes in percent, and for how long.
     pub freeze: [i32; 3],
     pub freeze_ticks: i32,
+    /// By level: how much harder a slinger hits bowmen, in percent.
+    pub versus: [i32; 3],
 
     /// By building type: pieces a worker puts down at once.
     pub output: [i32; BUILDINGS],
@@ -145,6 +147,7 @@ impl Numbers {
             splash_radius: 4,
             freeze: [55, 65, 75],
             freeze_ticks: 20,
+            versus: [100; 3],
             output: [1; BUILDINGS],
             territory: [34, 36, 40],
             barracks_ticks: 13,
@@ -203,6 +206,12 @@ impl Numbers {
             n.recruit[38 + i].gold = i as i32;
             n.recruit[41 + i].gold = i as i32;
             n.recruit[61 + i].gold = i as i32;
+            // those of the engine's own tribes
+            n.recruit[71 + i].gold = i as i32;
+            n.recruit[74 + i].gold = i as i32;
+            n.recruit[77 + i].gold = i as i32;
+            n.recruit[80 + i].gold = i as i32;
+            n.reach[71 + i] = Reach { first: 3, last: 9, sight: 15 };
             n.reach[32 + i] = Reach { first: 4, last: 13, sight: 15 };
             n.reach[38 + i] = Reach { first: 1, last: 2, sight: 13 };
             n.reach[41 + i] = Reach { first: 3, last: 8, sight: 13 };
@@ -357,18 +366,20 @@ const BUILDING_WORDS: &[(u16, &str)] = &[
     (80, "manacopterhall"),
     (81, "oilmaker"),
     (82, "sunflowerfarm"),
+    (building::BREWERY, "brewery"),
 ];
 
 /// Soldiers and who has them: type of the first level, name, levels, tribes.
 const SOLDIER_WORDS: &[(u16, &str, u16, &[u8])] = &[
-    (29, "swordsman", 3, &[0, 1, 2, 3, 4]),
-    (32, "bowman", 3, &[0, 1, 2, 3, 4]),
+    (29, "swordsman", 3, &[0, 1, 2, 3, 4, 5]),
+    (32, "bowman", 3, &[0, 1, 2, 3, 4, 5]),
     (35, "medic", 3, &[0]),
     (38, "axewarrior", 3, &[1]),
     (41, "blowgunner", 3, &[2]),
     (61, "catapultist", 3, &[4]),
-    (SQUAD_LEADER, "squadleader", 1, &[0, 1, 2, 4]),
-    (45, "priest", 1, &[0, 1, 2, 4]),
+    (crate::folk::SLINGER, "slinger", 3, &[5]),
+    (SQUAD_LEADER, "squadleader", 1, &[0, 1, 2, 4, 5]),
+    (45, "priest", 1, &[0, 1, 2, 4, 5]),
     (54, "shaman", 1, &[3]),
 ];
 
@@ -400,7 +411,10 @@ pub const SPELL_WORDS: [&str; 8] = [
     "soldierspell",
     "specialspell",
 ];
-const SPELL_TRIBES: [&str; TRIBES] = ["Roman", "Viking", "Maya", "Dark", "Trojan"];
+/// The tribes with towns and priests: all but the Dark Tribe.
+fn civil() -> impl Iterator<Item = u8> {
+    [0, 1, 2, 4].into_iter().chain(crate::folk::all().iter().map(|f| f.tribe))
+}
 
 /// Milliseconds of a tick.
 const TICK: i32 = crate::game::MS_PER_TICK as i32;
@@ -547,9 +561,9 @@ fn walk(r: &mut Rules, ask: &mut Ask) {
         vehicle(w, r, id, word);
     }
     dark_tribe(w, r);
-    for tribe in [0, 1, 2, 4] {
+    for tribe in civil() {
         for k in 0..8 {
-            spell(w, r, tribe, k);
+            spell(w, r, tribe as usize, k);
         }
     }
     general(w, r);
@@ -564,7 +578,7 @@ fn buildings(w: &mut Walk, r: &mut Rules, id: u16, word: &str) {
     // ports and shipyards have one type for every direction to the sea
     let types: Vec<i32> = (1..BUILDINGS as u16).filter(|&t| building::canonical(t) == id).map(i32::from).collect();
     let mut kind = None;
-    for tribe in 0..TRIBES {
+    for tribe in 0..r.data.buildings.len() {
         let Some(info) = r.data.buildings[tribe].get(&(id as i32)) else { continue };
         kind = kind.or(Some(info.house_kind));
         let whose = Whose { tribe: Some(tribe as u8), ..all };
@@ -725,6 +739,9 @@ fn soldier(w: &mut Walk, r: &mut Rules, id: u16, word: &str, tribes: &[u8]) {
     let level = crate::military::level(id).clamp(1, 3) as usize - 1;
     match class {
         Some(Class::C) => w.int(all, "splash", Unit::Percent, &mut n.splash[level], (0, 200)),
+        Some(Class::B) if crate::folk::soldier(id).is_some_and(|s| s.0.fighter == crate::folk::SLINGER) => {
+            w.int(all, "bonus", Unit::Percent, &mut n.versus[level], (0, 500));
+        }
         Some(Class::B) => w.int(all, "freeze", Unit::Percent, &mut n.freeze[level], (0, 100)),
         _ => {}
     }
@@ -744,7 +761,7 @@ fn civilians(w: &mut Walk, r: &mut Rules) {
     }
     let mut workers = n.step[4];
     w.ticks(GENERAL, "workers.step", &mut workers, (3, 40));
-    for id in (4..=28).chain([56, 64, 65, 66]) {
+    for id in (4..=28).chain([56, 64, 65, 66]).chain(83..SETTLERS) {
         n.step[id] = workers;
     }
 
@@ -757,7 +774,7 @@ fn civilians(w: &mut Walk, r: &mut Rules) {
             s.misc = v;
         }
     }
-    for tribe in [0, 1, 2, 4u8] {
+    for tribe in civil() {
         let Some(s) = r.data.settlers[tribe as usize].get_mut(&id) else { continue };
         let damage = if s.damage > 0 { s.damage } else { 6 };
         if let Some(v) = w.ask(Whose { tribe: Some(tribe), ..saboteur }, "damage", Unit::Points, damage, (1, 500)) {
@@ -781,7 +798,7 @@ type Wheels = fn(&mut VehicleInfo, i32);
 fn vehicle(w: &mut Walk, r: &mut Rules, id: u8, word: &str) {
     let all = Whose { subject: Subject::Unit, word, of: name_of(VEHICLE_TYPES, id as u16), tribe: None };
     let armed = crate::vehicle::is_armed(id);
-    for tribe in [0, 1, 2, 4u8] {
+    for tribe in civil() {
         let Some(info) = r.data.vehicles[tribe as usize].get_mut(&(id as i32)) else { continue };
         let whose = Whose { tribe: Some(tribe), ..all };
         let old = info.clone();
@@ -863,7 +880,7 @@ fn dark_tribe(w: &mut Walk, r: &mut Rules) {
 
 /// Number `k` of the list `<key><tribe>` in `[MAGIC]`.
 fn magic(c: &Config, key: &str, tribe: usize, k: usize, default: i32) -> i32 {
-    match c.get("MAGIC", &format!("{key}{}", SPELL_TRIBES[tribe])) {
+    match c.get("MAGIC", &format!("{key}{}", crate::folk::magic_name(tribe as u8))) {
         Some(Value::Array(v)) => v.get(k).copied().unwrap_or(default),
         _ => default,
     }
@@ -872,7 +889,7 @@ fn magic(c: &Config, key: &str, tribe: usize, k: usize, default: i32) -> i32 {
 fn set_magic(c: &mut Config, key: &str, tribe: usize, k: usize, default: i32, value: i32) {
     let mut list: Vec<i32> = (0..8).map(|k| magic(c, key, tribe, k, default)).collect();
     list[k] = value;
-    set(c, "MAGIC", &format!("{key}{}", SPELL_TRIBES[tribe]), Value::Array(list));
+    set(c, "MAGIC", &format!("{key}{}", crate::folk::magic_name(tribe as u8)), Value::Array(list));
 }
 
 fn spell(w: &mut Walk, r: &mut Rules, tribe: usize, k: usize) {
@@ -882,10 +899,15 @@ fn spell(w: &mut Walk, r: &mut Rules, tribe: usize, k: usize) {
     let spell = k as u8;
     let c = &mut r.config;
     // the files have every number for every spell; only what it uses is here
-    let thunder = tribe == 1 && spell == sp::SPECIAL;
-    let oracle = tribe == 4 && spell == sp::SPECIAL;
+    use crate::folk::Effect;
+    let effect = crate::folk::effect(tribe as u8, spell);
+    // a number of the effect itself is the same for all who have it: only its first owner lists it
+    let own = effect == Effect::Of(tribe as u8, spell);
+    let like = if let Effect::Of(t, k) = effect { (t, k) } else { (u8::MAX, spell) };
+    let thunder = like == (1, sp::SPECIAL);
+    let oracle = like == (4, sp::SPECIAL);
     let amount = spell != sp::TERRAIN && !thunder && !oracle;
-    let lasts = matches!((tribe, spell), (2, sp::FOOD) | (0 | 1 | 4, sp::DEFENCE) | (1 | 4, sp::ATTACK) | (1, sp::SOLDIERS));
+    let lasts = matches!(like, (2, sp::FOOD) | (0 | 1 | 4, sp::DEFENCE) | (1 | 4, sp::ATTACK) | (1, sp::SOLDIERS));
     let mut number = |w: &mut Walk, field: &str, unit: Unit, key: &str, default: i32, limits: (i32, i32), inner: (i32, i32)| {
         let original = magic(c, key, tribe, k, default).clamp(inner.0, inner.1);
         if let Some(v) = w.ask(whose, field, unit, original, limits) {
@@ -910,7 +932,7 @@ fn spell(w: &mut Walk, r: &mut Rules, tribe: usize, k: usize) {
             set_magic(c, "SpellDurations", tribe, k, 20, seconds);
         }
     }
-    match (tribe, spell) {
+    match (if own { tribe } else { usize::MAX }, spell) {
         (0, sp::DEFENCE) => {
             // the file has the part that gets through, in 256ths
             let through = c.int("MAGIC", "ShieldDmgDecrease256", 128).clamp(0, 256);

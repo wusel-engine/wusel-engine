@@ -330,7 +330,7 @@ impl Game {
             0 => Some(crate::ids::good::AMMO),
             2 => Some(17), // GOOD_GUNPOWDER
             4 => Some(40), // GOOD_EXPLOSIVEARROW
-            _ => None,
+            _ => crate::folk::get(tribe)?.ammo,
         }
     }
 
@@ -1436,7 +1436,7 @@ impl Game {
             2
         } else {
             match tribe {
-                0 => 5,
+                0 | crate::folk::EGYPTIANS => 5,
                 1 => 9,
                 _ => 13,
             }

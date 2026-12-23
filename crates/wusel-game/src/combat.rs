@@ -724,7 +724,12 @@ impl Game {
         if f & (tf::MELEE | tf::RANGED) == 0 {
             return;
         }
-        let d = self.attack_damage(id);
+        let mut d = self.attack_damage(id);
+        if (crate::folk::SLINGER..crate::folk::SLINGER + 3).contains(&stype)
+            && self.target_props(t).is_some_and(|p| p.0 == crate::military::wt::BOW)
+        {
+            d += d * self.numbers().versus[level(stype).clamp(1, 3) as usize - 1] / 100;
+        }
         let tpos = self.entity_pos(t);
         let target_wt = self.target_props(t).map_or(0, |p| p.0);
         let target_dark = self.entities.get(t).is_some_and(|e| e.tribe == DARK_TRIBE);
@@ -754,7 +759,7 @@ impl Game {
                     self.decrease(v, dd, owner);
                 }
             }
-            Some(Class::B) => {
+            Some(Class::B) if crate::folk::soldier(stype).is_none() => {
                 // blowgun freeze
                 let ok = if target_dark {
                     matches!(target_wt, 2 | 3)
