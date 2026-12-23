@@ -60,6 +60,7 @@
 
 pub mod compose;
 pub mod from_map;
+pub mod gallery;
 pub mod grid;
 mod ground;
 mod land;

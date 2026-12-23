@@ -354,6 +354,31 @@ pub struct ShipInfo {
     pub sailing: bool,
 }
 
+/// Where people and goods stand on a ship.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Deck {
+    /// Land pixels above the water.
+    pub height: f32,
+    /// Steps to the front and to the right of the ship's middle, for each passenger or stack.
+    pub seats: [(f32, f32); 7],
+}
+
+impl Deck {
+    /// On a ship of Settlers III; [`Settler::Ferry`] carries people, the other one goods.
+    pub const fn of_three(kind: Settler) -> Self {
+        const PEOPLE: [(f32, f32); 7] = [
+            (2.0, 0.0), (-2.0, 1.0), (-2.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0),
+        ];
+        const GOODS: [(f32, f32); 7] = [
+            (0.0, 0.0), (3.0, 0.0), (-2.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0), (0.0, 0.0),
+        ];
+        match kind {
+            Settler::Ferry => Self { height: 10.0, seats: PEOPLE },
+            _ => Self { height: 18.0, seats: GOODS },
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum TreePhase {
     /// Sways in the wind.
@@ -582,6 +607,11 @@ pub trait Look: Send + Sync {
 
     fn ship(&self, _what: &ShipInfo, _layer: ShipLayer, _out: &mut Parts) -> bool {
         false
+    }
+
+    /// Where the load of this look's ships stands.
+    fn deck(&self, kind: Settler) -> Deck {
+        Deck::of_three(kind)
     }
 
     /// A ship being built, 0 to 1.

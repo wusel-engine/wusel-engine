@@ -27,13 +27,6 @@ pub enum Thing {
 
 /// How dark houses on suggested places are.
 const SUGGESTED: [u8; 3] = [120; 3];
-/// Deck of a ferry and of a cargo ship above the water.
-const PASSENGER_DECK: f32 = 10.0;
-const CARGO_DECK: f32 = 18.0;
-/// Steps to the front and to the right for each passenger and each stack.
-const PASSENGERS: [(f32, f32); 7] =
-    [(2.0, 0.0), (-2.0, 1.0), (-2.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0), (-1.0, -1.0)];
-const CARGO: [(f32, f32); 3] = [(0.0, 0.0), (3.0, 0.0), (-2.0, 0.0)];
 
 /// One frame being put together.
 pub struct Collector<'a> {
@@ -356,8 +349,9 @@ impl Collector<'_> {
             sailing: ship.sailing.is_some(),
         };
         let hit = Some(Thing::Ship(ship.id));
-        self.add(Group::Settlers, &spot, hit, |l, o| l.ship(&what, ShipLayer::Hull, o));
-        let mut load = self.load(ship, &spot);
+        let look = self.add(Group::Settlers, &spot, hit, |l, o| l.ship(&what, ShipLayer::Hull, o));
+        let deck = look.map_or(Deck::of_three(ship.kind), |l| self.looks.get(l).deck(ship.kind));
+        let mut load = self.load(ship, &spot, &deck);
         load.sort_by(|a, b| a.0.total_cmp(&b.0));
         let (behind, before): (Vec<_>, Vec<_>) = load.into_iter().partition(|l| l.0 <= 0.0);
         self.add_load(behind);
@@ -368,7 +362,7 @@ impl Collector<'_> {
     }
 
     /// The load with its places: how far before the middle of the ship, spot, what.
-    fn load(&self, ship: &ShipView, spot: &Spot) -> Vec<(f32, Spot, Load)> {
+    fn load(&self, ship: &ShipView, spot: &Spot, deck: &Deck) -> Vec<(f32, Spot, Load)> {
         let step = |d: Direction| {
             let (dx, dy) = grid::step(d);
             grid::to_land(dx as f32, dy as f32, 0.0)
@@ -376,16 +370,16 @@ impl Collector<'_> {
         let ahead = step(ship.direction);
         let [a, b] = [1, 2].map(|turns| step(grid::turn(ship.direction, turns)));
         let right = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
-        let place = |(front, side): (f32, f32), deck: f32| {
+        let place = |(front, side): (f32, f32)| {
             let x = front * ahead[0] + side * right[0];
             let y = front * ahead[1] + side * right[1];
-            (y, Spot { at: [spot.at[0] + x, spot.at[1] + y - deck], ..*spot })
+            (y, Spot { at: [spot.at[0] + x, spot.at[1] + y - deck.height], ..*spot })
         };
         if ship.kind == Settler::Ferry {
-            let people = ship.passengers.iter().zip(PASSENGERS).enumerate();
+            let people = ship.passengers.iter().zip(deck.seats).enumerate();
             people
                 .map(|(i, (&(kind, people), seat))| {
-                    let (y, spot) = place(seat, PASSENGER_DECK);
+                    let (y, spot) = place(seat);
                     // they look around
                     let turn = |v: u16| (v as u64 + i as u64 + self.scene.time / 3200) as i32;
                     let turns = (turn(ship.x) / 8 + turn(ship.y) / 11 + i as i32) % 3 - 1;
@@ -401,10 +395,10 @@ impl Collector<'_> {
                 })
                 .collect()
         } else {
-            let stacks = ship.cargo.iter().zip(CARGO).filter(|((_, count), _)| *count > 0);
+            let stacks = ship.cargo.iter().zip(deck.seats).filter(|((_, count), _)| *count > 0);
             stacks
                 .map(|(&(good, count), seat)| {
-                    let (y, spot) = place(seat, CARGO_DECK);
+                    let (y, spot) = place(seat);
                     (y, spot, Load::Stack(good, count))
                 })
                 .collect()
