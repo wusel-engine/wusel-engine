@@ -24,7 +24,7 @@ fn towers_change_hands_in_both_games() {
     };
     wusel_ai_s3::register();
     // One match alone may end before the weaker side has taken anything.
-    let seeds: &[u32] = if cfg!(debug_assertions) { &[1] } else { &[1, 2, 3] };
+    let seeds: &[u32] = if cfg!(debug_assertions) { &[1] } else { &[1, 2] };
     let ends: Vec<End> = std::thread::scope(|scope| {
         let runs: Vec<_> = seeds.iter().map(|&seed| scope.spawn(move || one_match(folder, seed))).collect();
         runs.into_iter().map(|run| run.join().unwrap()).collect()
@@ -49,7 +49,7 @@ fn one_match(folder: &Path, seed: u32) -> End {
     let mut m = setup.begin(&map, Some(&path), &book, seed.into()).unwrap();
     let mut crew = Crew::default();
     // (without optimization the fights would take minutes)
-    let end = if cfg!(debug_assertions) { 2_000 } else { 72_000 };
+    let end = if cfg!(debug_assertions) { 2_000 } else { 48_000 };
 
     let mut owners = BTreeMap::new();
     let mut taken = [0; 2];

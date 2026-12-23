@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Matches of several games at once without a window: computer players of Settlers II, III and
-//! IV on a map of Settlers IV.
+//! IV on a map of Settlers III or IV.
 //!
 //! ```text
 //! mixed <map> <seat,seat…> [--minutes 30] [--every 5] [--seed 1] [--check 100] [--goods 2]
+//!       [--list 1]
 //! ```
 //!
 //! A seat is `s3:0:jsettlers:4` (game, tribe, computer player, level); without a computer
 //! player it is `s4:1`, and the usual one of that game plays. `--check` looks every so many
-//! ticks whether the games agree.
+//! ticks whether the games agree. `--list 1` also prints what the tribes of Settlers III have
+//! ordered, and their buildings, people and goods in the end.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -20,8 +22,9 @@ use wusel_game::entity::Kind;
 use wusel_game::game::Game;
 use wusel_match::ai::{Computer, Crew};
 use wusel_match::setup::{MapData, Setup, Tribe};
-use wusel_match::{GameId, Match, Rulebook, files};
+use wusel_match::{GameId, Match, Order, Rulebook, files};
 use wusel_s2::statistics::Stat;
+use wusel_s3::kinds::Good;
 
 fn seat(text: &str) -> Result<(Tribe, Computer), String> {
     let mut parts = text.split(':');
@@ -82,6 +85,32 @@ fn of_s4(g: &Game, n: u8) -> String {
     format!("IV   land {land:6}  soldiers {soldiers:3}  towers {} with {inside}  buildings {buildings}", towers.len())
 }
 
+/// The buildings, people and goods of somebody who plays Settlers III.
+fn list_s3(g: &wusel_s3::state::State, n: u8) {
+    let me = n - 1;
+    let mut buildings = BTreeMap::<String, u32>::new();
+    for b in g.buildings.iter().filter(|b| b.player == me) {
+        let why = g.read().and_then(|r| r.why_idle(b.id)).map(|why| format!(" {why:?}")).unwrap_or_default();
+        let site = if b.is_finished() { String::new() } else { format!(" {:?}", b.phase) };
+        *buildings.entry(format!("{:?}{site}{why}", b.kind)).or_default() += 1;
+    }
+    println!("{n}: {buildings:?}");
+    let mut people = BTreeMap::<String, u32>::new();
+    g.movables.iter().filter(|m| m.player == me).for_each(|m| *people.entry(format!("{:?}", m.kind)).or_default() += 1);
+    println!("{n}: people {people:?}");
+    let produced = g.players[usize::from(me)].statistics.produced.iter();
+    let made: Vec<_> = Good::ALL.iter().zip(produced).filter(|m| *m.1 > 0).collect();
+    println!("{n}: made {made:?}");
+}
+
+fn name(order: &Order) -> String {
+    let text = match order {
+        Order::S3(command) => format!("{command:?}"),
+        other => format!("{other:?}"),
+    };
+    text.split([' ', '{', '(']).next().unwrap_or_default().to_owned()
+}
+
 fn run() -> Result<(), String> {
     let mut words = Vec::new();
     let mut options: BTreeMap<String, u32> = BTreeMap::new();
@@ -102,7 +131,7 @@ fn run() -> Result<(), String> {
     let folder = files::folder(GameId::S4).ok_or("no files of Settlers IV")?;
     let book = Rulebook { s4: Some(Arc::new(wusel_game::rules::Rules::load(&folder, true).map_err(|e| e.to_string())?)), wl: None };
     let path = Path::new(map);
-    let data = MapData::open(GameId::S4, path)?;
+    let data = MapData::open(GameId::S4, path).or_else(|e| MapData::open(GameId::S3, path).map_err(|_| e))?;
     let mut setup = Setup::for_map(&data, map, "arena", games)?;
     setup.goods = number("goods", setup.goods.into()) as u8;
     let mut seats = seats.into_iter();
@@ -126,11 +155,18 @@ fn run() -> Result<(), String> {
     let (mut worst, mut sum) = (Duration::ZERO, Duration::ZERO);
     let (mut faults, every) = (0, number("every", 5) * 60_000 / m.tick_ms());
     let mut owners = BTreeMap::new();
+    let mut ordered = BTreeMap::<String, u32>::new();
     for tick in 0..number("minutes", 30) * 60_000 / m.tick_ms() {
         let orders = crew.think(&m);
+        for (player, order) in orders.iter().filter(|(_, o)| matches!(o, Order::S3(_))) {
+            *ordered.entry(format!("{player} {}", name(order))).or_default() += 1;
+        }
         let begun = Instant::now();
         m.step(&orders);
         let took = begun.elapsed();
+        for refusal in m.refused(tick) {
+            *ordered.entry(format!("{} {} refused: {:?}", refusal.player, name(&refusal.order), refusal.why)).or_default() += 1;
+        }
         (worst, sum) = (worst.max(took), sum + took);
         let Some(mixed) = m.mixed() else { return Err("only one game is played".into()) };
         for pair in mixed.s3_pairs() {
@@ -157,6 +193,10 @@ fn run() -> Result<(), String> {
             println!("decided after {} minutes", tick / 1200);
             break;
         }
+    }
+    if let Some(g) = m.mixed().filter(|_| number("list", 0) > 0).and_then(|mixed| mixed.s3()) {
+        println!("orders {ordered:?}");
+        players.iter().filter(|&&p| m.mixed().is_some_and(|mixed| mixed.plays_s3(p))).for_each(|&p| list_s3(g, p));
     }
     println!("{:016x}", m.state_hash());
     Ok(())
