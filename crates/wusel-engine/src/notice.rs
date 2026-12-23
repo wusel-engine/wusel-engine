@@ -1,10 +1,63 @@
 //! A plain text screen that needs no game data: shown when the data is
-//! missing (Android: the player still has to copy the install over).
+//! missing (Android: the player still has to copy the install over). The
+//! letters are as large as the window allows, whatever its resolution.
 
 use crate::camera::Camera;
 use crate::gpu::Gpu;
 use crate::sprite::{Atlas, Batch, SpritePipeline};
 use crate::text::{Align, TextRenderer};
+
+/// The height of a line at the text's own size, and of an empty one.
+const LINE: f32 = 26.0;
+const GAP: f32 = 12.0;
+
+/// The title is the first line.
+fn template(line: usize) -> u8 {
+    if line == 0 { 0 } else { 4 }
+}
+
+/// Break `lines` into rows of at most `room` (each with its template). Text without spaces
+/// (Chinese, long folders) breaks between two letters.
+fn wrap(lines: &[String], room: f32, mut width: impl FnMut(&str, u8) -> f32) -> Vec<(String, u8)> {
+    let mut rows = Vec::new();
+    for (n, l) in lines.iter().enumerate() {
+        let (t, mut row) = (template(n), String::new());
+        for word in l.split_inclusive(' ') {
+            if width(&format!("{row}{}", word.trim_end()), t) > room && !row.is_empty() {
+                rows.push((std::mem::take(&mut row).trim_end().to_string(), t));
+            }
+            if width(word.trim_end(), t) <= room {
+                row += word;
+                continue;
+            }
+            for c in word.chars() {
+                if width(&format!("{row}{c}"), t) > room && !row.is_empty() {
+                    rows.push((std::mem::take(&mut row), t));
+                }
+                row.push(c);
+            }
+        }
+        rows.push((row.trim_end().to_string(), t));
+    }
+    rows
+}
+
+fn height(rows: &[(String, u8)]) -> f32 {
+    rows.iter().map(|(r, _)| if r.is_empty() { GAP } else { LINE }).sum()
+}
+
+/// The largest scale at which everything fits into `w` × `h` (at least 1, at most a line in twelve
+/// of the window's height), and the rows at that scale.
+fn fit(lines: &[String], w: f32, h: f32, mut width: impl FnMut(&str, u8) -> f32) -> (f32, Vec<(String, u8)>) {
+    let mut k = (h / 12.0 / LINE).max(1.0);
+    loop {
+        let rows = wrap(lines, w * 0.92 / k, &mut width);
+        if k <= 1.0 || height(&rows) * k <= h * 0.94 {
+            return (k, rows);
+        }
+        k = (k - 0.05).max(1.0);
+    }
+}
 
 pub struct Notice {
     atlas: Atlas,
@@ -30,22 +83,13 @@ impl Notice {
     pub fn render(&mut self, gpu: &Gpu, target: &wgpu::TextureView, w: u32, h: u32) {
         let (dev, q) = (&gpu.device, &gpu.queue);
         self.batch.clear();
-        let lh = 26.0;
-        let top = ((h as f32 - lh * self.lines.len() as f32) / 2.0).max(8.0);
-        for (i, l) in self.lines.iter().enumerate() {
-            let template = if i == 0 { 0 } else { 4 };
-            self.text.draw(
-                dev,
-                q,
-                &mut self.atlas,
-                &mut self.batch,
-                l,
-                template,
-                [0.0, top + i as f32 * lh, w as f32, lh],
-                Align::Center,
-                true,
-                false,
-            );
+        let (k, rows) = fit(&self.lines, w as f32, h as f32, |s, t| self.text.line_width(s, t));
+        let mut y = ((h as f32 - height(&rows) * k) / 2.0).max(8.0);
+        for (row, t) in &rows {
+            let lh = if row.is_empty() { GAP } else { LINE } * k;
+            let rect = [0.0, y, w as f32, lh];
+            self.text.draw_scaled(dev, q, &mut self.atlas, &mut self.batch, row, *t, rect, Align::Center, true, k);
+            y += lh;
         }
         let view = Camera {
             center: [w as f32 / 2.0, h as f32 / 2.0],
@@ -76,5 +120,36 @@ impl Notice {
             self.pipe.draw(&mut pass, &self.atlas, &self.batch);
         }
         q.submit([enc.finish()]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every letter eight pixels wide.
+    fn even(s: &str, _: u8) -> f32 {
+        s.chars().count() as f32 * 8.0
+    }
+
+    #[test]
+    fn fills_a_phone_and_fits_a_small_window() {
+        let words = "Copy the folder of the game to one of these places and come back here. ".repeat(4);
+        let lines: Vec<String> = ["Not found", "", words.trim(), "", "/storage/emulated/0/WuselEngine", "Tap"].map(String::from).into();
+        for (w, h) in [(2400.0, 1080.0), (1080.0, 2400.0), (3200.0, 1440.0), (1024.0, 768.0), (640.0, 480.0)] {
+            let (k, rows) = fit(&lines, w, h, even);
+            assert!(height(&rows) * k <= h, "{w}x{h}: too high at {k}");
+            assert!(rows.iter().all(|(r, t)| even(r, *t) * k <= w), "{w}x{h}: too wide at {k}");
+            // a phone's window is about 65 mm high or wide: a row of at least 4 mm
+            assert!(w.min(h) < 1000.0 || LINE * k >= w.min(h) / 17.0, "{w}x{h}: only {k}");
+            let all: String = rows.iter().map(|(r, _)| r.replace(' ', "")).collect();
+            assert_eq!(all, lines.concat().replace(' ', ""), "{w}x{h}: words are missing");
+        }
+    }
+
+    #[test]
+    fn breaks_what_has_no_spaces() {
+        let rows = wrap(&["Title".into(), "x".repeat(25)], 80.0, even);
+        assert_eq!(rows.iter().map(|r| r.0.len()).collect::<Vec<_>>(), [5, 10, 10, 5]);
     }
 }
