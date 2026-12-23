@@ -529,8 +529,8 @@ impl MovableKind {
     pub fn health(self) -> i32 {
         let level = self.level() as usize;
         let points = match self.arm() {
-            Some(_) if self.is_axe_warrior() => [80, 100, 130][level],
-            Some(_) if self.is_blowgunner() => [90, 110, 140][level],
+            Some(_) if self.is_axe_warrior() => [120, 140, 170][level],
+            Some(_) if self.is_blowgunner() => [105, 110, 115][level],
             Some(_) if self.is_backpack_catapultist() => [70, 85, 110][level],
             Some(_) if self.is_medic() => [100, 125, 160][level],
             Some(Arm::Swordsman | Arm::Bowman) => [100, 120, 150][self.level() as usize],
@@ -545,9 +545,9 @@ impl MovableKind {
     pub fn strength(self) -> i32 {
         let level = self.level() as usize;
         match self.arm() {
-            Some(_) if self.is_axe_warrior() => [20, 26, 34][level],
+            Some(_) if self.is_axe_warrior() => [22, 28, 36][level],
             Some(_) if self.is_blowgunner() => [3, 4, 5][level],
-            Some(_) if self.is_backpack_catapultist() => [7, 9, 11][level],
+            Some(_) if self.is_backpack_catapultist() => [8, 9, 11][level],
             Some(_) if self.is_medic() => [4, 5, 6][level],
             Some(Arm::Swordsman) => [10, 14, 20][self.level() as usize],
             Some(Arm::Pikeman) => [4, 5, 6][self.level() as usize],

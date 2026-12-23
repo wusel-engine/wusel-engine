@@ -588,10 +588,10 @@ fn usual_person(kind: MovableKind) -> Person {
         range_min,
         range_tower,
         door: if kind.is_axe_warrior() { 200 } else { 100 },
-        stun: if kind.is_blowgunner() { [40, 50, 60][level] } else { 0 },
+        stun: if kind.is_blowgunner() { [40, 50, 50][level] } else { 0 },
         stun_time: if kind.is_blowgunner() { 1500 } else { 0 },
         splash: if kind.is_backpack_catapultist() { 50 } else { 0 },
-        heal: if kind.is_medic() { [5, 6, 8][level] } else { 0 },
+        heal: if kind.is_medic() { [3, 4, 5][level] } else { 0 },
     }
 }
 
