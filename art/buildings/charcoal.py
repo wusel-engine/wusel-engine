@@ -62,7 +62,8 @@ def roman4(frame):
     W, D, H, R = 56, 64, 50, 28
     top = 14 if frame else H
     door = lambda q, z: 20 < q < 40 and z < 31
-    core("dark", 2.5, 2.5, W - 2.5, D - 2.5, 0, top - 1)
+    if not frame:
+        core("dark", 2.5, 2.5, W - 2.5, D - 2.5, 0, H - 1)
     for a, b, s in (((0, D), (0, 0), None), ((0, 0), (W, 0), door), ((W, 0), (W, D), None), ((W, D), (0, D), None)):
         ashlar("stone", a, b, 0, top, 7.4, 13, 4, s, warm)
     B = lambda a, b, q=2.4: beam("beam", a, b, q)
