@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Where the games are, as the player tells it: the system's window for
+//! folders, what is wrong with the one somebody chose, and games that came
+//! while the player was elsewhere (a phone's settings, a file manager).
+
+use super::{Act, Home, gather, window};
+use crate::settings;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
+use wusel_match::{GameId, files, folders};
+
+/// Hundredths of a pixel per millimetre of a screen that is held in the
+/// hands; 0: nobody knows.
+static DENSITY: AtomicU32 = AtomicU32::new(0);
+
+/// A phone or a tablet, also one that is only played for a picture.
+pub fn phone() -> bool {
+    cfg!(target_os = "android") || density() > 0.0
+}
+
+/// Pixels per millimetre, 0 if nobody knows (all computers).
+pub fn density() -> f32 {
+    DENSITY.load(Ordering::Relaxed) as f32 / 100.0
+}
+
+pub fn set_density(mm: f32) {
+    DENSITY.store((mm * 100.0) as u32, Ordering::Relaxed);
+}
+
+/// Settlers IV is here without its program, which has the names of its texts
+/// and buttons. (On a computer, where people play it from its own folder, it
+/// may start without them.)
+pub fn lacks_exe() -> bool {
+    phone() && files::folder(GameId::S4).is_some_and(|f| wusel_formats::install::exe_path(&f).is_none())
+}
+
+/// Search all places again, those of the player's own choice first.
+pub fn look_again() {
+    files::forget();
+    #[cfg(target_os = "android")]
+    crate::android::locate_data();
+    window::use_folders();
+}
+
+/// What came of the system's window for folders.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+enum Answer {
+    Folder(PathBuf),
+    /// A place that is no folder of this machine.
+    Elsewhere,
+    Closed,
+    /// The system has no such window.
+    Nothing,
+}
+
+/// The window for folders that is open.
+pub(super) struct Asked {
+    /// Which game it is for; empty: any.
+    tag: String,
+    since: Instant,
+    /// `None`: on Android the activity has the answer.
+    from: Option<Receiver<Option<PathBuf>>>,
+}
+
+/// At start: while a phone's window for folders is open, the system may end
+/// the app, and gives its answer to the next one.
+pub(super) fn left_open() -> Option<Asked> {
+    cfg!(target_os = "android").then(|| Asked { tag: String::new(), since: Instant::now(), from: None })
+}
+
+/// A window that is closed faster than this was never there.
+const BLINK: Duration = Duration::from_millis(400);
+
+impl Asked {
+    fn answer(&self) -> Option<Answer> {
+        #[cfg(target_os = "android")]
+        if self.from.is_none() {
+            return crate::android::take_folder().map(|address| match folders::of_tree(&address, &crate::android::storage()) {
+                _ if address.is_empty() => Answer::Closed,
+                Some(folder) => Answer::Folder(folder),
+                None => Answer::Elsewhere,
+            });
+        }
+        match self.from.as_ref()?.try_recv() {
+            Ok(Some(folder)) => Some(Answer::Folder(folder)),
+            Ok(None) if self.since.elapsed() < BLINK => Some(Answer::Nothing),
+            Ok(None) => Some(Answer::Closed),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Answer::Nothing),
+        }
+    }
+}
+
+/// The system's window for folders, on a thread of its own: the pages go on
+/// behind it.
+#[cfg(not(target_os = "android"))]
+fn dialog(window: &winit::window::Window, title: String, start: Option<PathBuf>) -> Option<Receiver<Option<PathBuf>>> {
+    #[cfg(any(windows, target_os = "linux"))]
+    let ask = {
+        let mut d = rfd::FileDialog::new().set_title(title).set_parent(window);
+        if let Some(start) = start {
+            d = d.set_directory(start);
+        }
+        move || d.pick_folder()
+    };
+    #[cfg(target_os = "macos")]
+    let ask = {
+        _ = (window, start);
+        move || {
+            // (the title is an argument, no part of the script)
+            let script = ["on run argv", "activate", "POSIX path of (choose folder with prompt (item 1 of argv))", "end run"];
+            let lines = script.iter().flat_map(|l| ["-e", *l]);
+            let done = std::process::Command::new("osascript").args(lines).arg(title).stdin(std::process::Stdio::null()).output().ok()?;
+            let folder = String::from_utf8(done.stdout).ok()?;
+            (done.status.success() && !folder.trim().is_empty()).then(|| folder.trim_end_matches('\n').into())
+        }
+    };
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    let ask = {
+        _ = (window, title, start);
+        || None
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new().name("folders".into()).spawn(move || _ = tx.send(ask())).ok()?;
+    Some(rx)
+}
+
+/// What somebody typed or pasted: with quotes, or from their own folder on.
+fn typed(text: &str) -> PathBuf {
+    let text = text.trim();
+    let bare = ['"', '\''].iter().find_map(|q| text.strip_prefix(*q)?.strip_suffix(*q)).unwrap_or(text);
+    match (bare.strip_prefix("~/"), std::env::var_os("HOME")) {
+        (Some(rest), Some(home)) => Path::new(&home).join(rest),
+        _ => bare.into(),
+    }
+}
+
+/// Its name in the player's language.
+fn name(game: GameId) -> String {
+    crate::tr::text(&format!("page-game-{}", wusel_menu::world::tag(game)))
+}
+
+/// Why nothing in this folder is what somebody wanted (`None`: any game).
+fn wrong(wanted: Option<GameId>, folder: &Path, found: &[(GameId, PathBuf)]) -> String {
+    let place = folder.display().to_string();
+    let place = place.as_str();
+    if let Err(e) = std::fs::read_dir(folder) {
+        log::info!("{place}: {e}");
+        return tr!("folder-closed", folder = place);
+    }
+    let Some(game) = wanted else { return tr!("folder-empty", folder = place) };
+    let (title, lacks) = (name(game), folders::lacks(game, folder));
+    let title = title.as_str();
+    if let Some((other, _)) = found.first() {
+        return tr!("folder-other", folder = place, game = title, other = name(*other).as_str());
+    }
+    let all = folders::all_parts(game);
+    if lacks.is_empty() || lacks.len() == all.len() {
+        return tr!("folder-wrong", folder = place, game = title, parts = all.join(", ").as_str());
+    }
+    tr!("folder-part", folder = place, parts = lacks.join(", ").as_str())
+}
+
+impl Home {
+    /// The player wants to choose a folder (empty: of any game).
+    pub(super) fn ask_folder(&mut self, tag: String) {
+        self.acts.push(Act::ChooseFolder(tag));
+    }
+
+    /// Show the system's window for it.
+    pub fn choose_folder(&mut self, window: &winit::window::Window, tag: String) {
+        if self.asked.is_some() && !phone() {
+            // (it is still open, maybe behind this one)
+            return;
+        }
+        #[cfg(target_os = "android")]
+        let from = {
+            _ = window;
+            crate::android::choose_folder().then_some(None)
+        };
+        #[cfg(not(target_os = "android"))]
+        let from = {
+            let game = gather::game_of(&tag);
+            let title = game.map_or_else(|| tr!("folder-title"), name);
+            // where the game is now, or where another one is
+            let near = game.and_then(files::folder).or_else(|| files::installed().first().and_then(|g| files::folder(*g)));
+            dialog(window, title, near.and_then(|f| Some(f.parent()?.to_path_buf()))).map(Some)
+        };
+        match from {
+            Some(from) => self.asked = Some(Asked { tag, since: Instant::now(), from }),
+            None => self.menu.type_folder(&mut self.ui, &tag),
+        }
+    }
+
+    /// Every frame: has somebody chosen one?
+    pub(super) fn look_folder(&mut self) {
+        let Some(answer) = self.asked.as_ref().and_then(Asked::answer) else { return };
+        let Some(asked) = self.asked.take() else { return };
+        match answer {
+            Answer::Folder(folder) => self.take_folder(&asked.tag, &folder),
+            Answer::Elsewhere => self.error(&tr!("folder-elsewhere")),
+            Answer::Closed => {}
+            Answer::Nothing => self.menu.type_folder(&mut self.ui, &asked.tag),
+        }
+    }
+
+    /// The folder of a game as text (`tag` empty: whatever is in it), or none:
+    /// look for it again.
+    pub(super) fn folder(&mut self, tag: &str, folder: &str) {
+        if !folder.trim().is_empty() {
+            return self.take_folder(tag, &typed(folder));
+        }
+        if let Some(game) = gather::game_of(tag) {
+            settings::update(|s| _ = s.folders.remove(tag));
+            files::unchoose(game);
+        }
+        look_again();
+        self.games_changed();
+    }
+
+    /// A folder may have several games: all that are new here count.
+    fn take_folder(&mut self, tag: &str, folder: &Path) {
+        let wanted = gather::game_of(tag);
+        let found = folders::games_in(folder);
+        let new: Vec<_> = found.iter().filter(|(g, _)| wanted == Some(*g) || wanted.is_none() || files::folder(*g).is_none()).cloned().collect();
+        for (game, folder) in &new {
+            let tag = wusel_menu::world::tag(*game);
+            settings::update(|s| _ = s.folders.insert(tag.into(), folder.clone()));
+            files::choose(*game, folder.clone());
+        }
+        if !new.is_empty() {
+            self.games_changed();
+            self.menu.games_found(&mut self.ui);
+        }
+        if found.is_empty() || wanted.is_some_and(|w| !found.iter().any(|f| f.0 == w)) {
+            self.error(&wrong(wanted, folder, &found));
+        }
+    }
+
+    /// The player comes back from elsewhere, maybe with a game or with leave to
+    /// see the files.
+    pub fn returned(&mut self) {
+        let shown = self.menu.page() == "files";
+        // (a computer's disks are large, and people go to and fro all the time)
+        if self.at_bench() || !(phone() || shown && files::installed().is_empty()) {
+            return;
+        }
+        look_again();
+        let no_access = no_access();
+        let games = gather::games();
+        if (no_access, &games) == (self.menu.world.no_access, &self.menu.world.games) {
+            return;
+        }
+        self.games_changed();
+        if shown {
+            self.menu.games_found(&mut self.ui);
+        }
+    }
+}
+
+/// The system does not let us see the player's files yet.
+pub(super) fn no_access() -> bool {
+    #[cfg(target_os = "android")]
+    return crate::android::needs_all_files_access();
+    #[cfg(not(target_os = "android"))]
+    false
+}
+
+/// Let the player change that.
+pub(super) fn ask_access() {
+    #[cfg(target_os = "android")]
+    crate::android::ask_files_access();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn typed_folders() {
+        assert_eq!(typed(" \"C:\\Games\\S4\" "), PathBuf::from("C:\\Games\\S4"));
+        assert_eq!(typed("'/games/the settlers'"), PathBuf::from("/games/the settlers"));
+        assert_eq!(typed("/games/it's"), PathBuf::from("/games/it's"));
+        assert_eq!(typed("\""), PathBuf::from("\""));
+        if let Some(home) = std::env::var_os("HOME") {
+            assert_eq!(typed("~/games"), Path::new(&home).join("games"));
+        }
+    }
+
+    /// Plain words for each kind of wrong folder.
+    #[test]
+    fn what_is_wrong_with_a_folder() {
+        let dir = std::env::temp_dir().join(format!("wusel-wrong-{}", std::process::id()));
+        _ = std::fs::remove_dir_all(&dir);
+        for f in ["part/Gfx", "four/Gfx", "four/Map", "other"] {
+            std::fs::create_dir_all(dir.join(f)).unwrap();
+        }
+        let of = |wanted, f: &str| wrong(wanted, &dir.join(f), &folders::games_in(&dir.join(f)));
+        let s4 = Some(GameId::S4);
+        assert!(of(s4, "part").contains("Map") && !of(s4, "part").contains("Gfx"), "{}", of(s4, "part"));
+        assert!(of(s4, "other").contains("Gfx, Map"), "{}", of(s4, "other"));
+        assert!(of(Some(GameId::S2), "four").contains(&name(GameId::S4)), "{}", of(Some(GameId::S2), "four"));
+        let all = [of(s4, "part"), of(s4, "other"), of(Some(GameId::S2), "four"), of(None, "other"), of(None, "nowhere")];
+        for (n, a) in all.iter().enumerate() {
+            assert!(a.contains(&dir.display().to_string()), "{a}");
+            assert!(all[..n].iter().all(|b| a != b), "{a}");
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

@@ -51,7 +51,7 @@ pub fn lacking(maps: &mut [MapEntry], campaigns: &[Campaign]) {
 
 pub fn can() -> Can {
     let caps = online::provider().caps();
-    let phone = cfg!(target_os = "android");
+    let phone = super::folders::phone();
     Can {
         quit: true,
         editor: files::installed().iter().any(|g| *g != GameId::S1),
@@ -66,7 +66,8 @@ pub fn can() -> Can {
         code: !caps.address,
         ranked: caps.ranked,
         watch: caps.spectate,
-        folders: false,
+        folders: true,
+        phone,
         people: if phone { 1 } else { wusel_match::setup::MAX_LOCAL },
     }
 }
@@ -76,7 +77,8 @@ pub fn games() -> Vec<GameFiles> {
     files::add_folders(widelands::find(&library_folders()).into_iter().map(|d| d.folder));
     let of = |tag: &str| {
         let folder = game_of(tag).and_then(files::folder);
-        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem: None }
+        let problem = (tag == "s4" && super::folders::lacks_exe()).then(|| tr!("game-lacks-exe"));
+        GameFiles { tag: tag.into(), edition: folder.as_deref().map(edition).unwrap_or_default(), folder, problem }
     };
     TAGS.map(of).into()
 }
@@ -190,9 +192,11 @@ pub fn save_preset(p: &Preset) -> std::io::Result<options::Preset> {
     Ok(own)
 }
 
-/// All campaigns.
+/// All campaigns, but those of a game that cannot be played as it is.
 pub fn campaigns(language: Language) -> Vec<Campaign> {
-    wusel_catalog::campaigns::all(language)
+    let mut all = wusel_catalog::campaigns::all(language);
+    all.retain(|c| c.game != GameId::S4 || !super::folders::lacks_exe());
+    all
 }
 
 /// The numbers that can be changed, of all games that are here.

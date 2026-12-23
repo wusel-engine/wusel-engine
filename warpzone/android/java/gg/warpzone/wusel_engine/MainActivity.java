@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package gg.warpzone.wusel_engine;
 
+import android.Manifest;
 import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
 import android.system.ErrnoException;
 import android.system.Os;
 import android.view.View;
@@ -20,7 +26,12 @@ import android.view.WindowManager;
  * player, a room, warp mode), calls restartWithIntent().
  */
 public class MainActivity extends NativeActivity {
+    /** What we ask other activities for. */
+    private static final int FOLDER = 1, FILES = 2;
+
     private volatile boolean newIntent;
+    /** The address of the folder the player chose; empty: none; null: no answer yet. */
+    private volatile String folder;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -119,5 +130,64 @@ public class MainActivity extends NativeActivity {
         r.putExtra("pid", android.os.Process.myPid());
         r.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         startActivity(r);
+    }
+
+    /** Show the system's window for folders (takeFolder() has the answer); false if there is none. */
+    @SuppressWarnings("deprecation")
+    public boolean chooseFolder() {
+        folder = null;
+        try {
+            startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), FOLDER);
+            return true;
+        } catch (ActivityNotFoundException | SecurityException e) {
+            return false;
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request != FOLDER) return;
+        Uri tree = result == RESULT_OK && data != null ? data.getData() : null;
+        folder = tree != null ? tree.toString() : "";
+    }
+
+    /** What chooseFolder() came to, once. */
+    public String takeFolder() {
+        String f = folder;
+        if (f != null) folder = null;
+        return f;
+    }
+
+    /** Whether we may read the player's files (the games are among them). */
+    public boolean seesFiles() {
+        if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+        return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Ask the player for that: a page of the settings, or a question on older systems. */
+    public void askForFiles() {
+        runOnUiThread(() -> {
+            if (Build.VERSION.SDK_INT < 30) {
+                requestPermissions(new String[] {Manifest.permission.READ_EXTERNAL_STORAGE}, FILES);
+                return;
+            }
+            Uri app = Uri.parse("package:" + getPackageName());
+            // some devices have only the list of all apps, or not even that
+            Intent[] pages = {
+                new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, app),
+                new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app),
+            };
+            for (Intent page : pages) {
+                try {
+                    startActivity(page);
+                    return;
+                } catch (ActivityNotFoundException | SecurityException e) {
+                    // the next one
+                }
+            }
+        });
     }
 }

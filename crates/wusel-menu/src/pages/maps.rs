@@ -132,7 +132,7 @@ impl Menu {
             if x.path().is_some() && self.world.can.editor && !m.for_editor && editable(x) {
                 act.push(self.small("edit", "maps-to-editor", None));
             }
-            if x.own && self.world.can.folders {
+            if x.own && self.world.can.folders && !self.world.can.phone {
                 act.push(self.small("folder", "show-folder", None));
             }
             p = p.with("act", Body::Items(Items::new("map-act", act)));

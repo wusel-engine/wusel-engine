@@ -71,7 +71,7 @@
 //! | `presets` | `list`, `story`, `act`, `more`, `help` | `list`: `preset:<id>`, `chosen` is what is looked at, `sign: Check` is what counts. `act`: `use`, `copy`, `rename`, `share` (as text), `delete`. `more`: `paste` |
 //! | `numbers` | `main` (Options), `list` (buildings, units …), `game` (tabs), `tribe` (Options), `search`, `filter`, `act`, `help`; `story` if there is nothing | `list`: `subject:<name>` with picture, `sign: Star` if something is changed. `main`: `stat:<name>`. `tribe`: `tribe`. `filter`: `filter:changed`. `act`: `reset-subject`, `reset-all`. "Details" on a number: type it, or take the original |
 //! | `controls` | `main` (Options), `tabs` (where they count), `device`, `search`, `act`, `help`; `story` if a search finds nothing | `main`: `key:<id>`. `act`: `reset` |
-//! | `files` | `main`, `story`, `act`, `help` | `main`: `folder:<game>` (`s1` … `s4`, `wl`): sign `Check` or `Lock`, note: where. `act`: `rescan`, `type` (the folder as text), and for a game that is missing `get` (free data, in the library) and `shop:<n>` |
+//! | `files` | `main`, `story`, `act`, `more`, `help` | the games and their files, also the first page of all as long as no game is there: see [`first`]. `main`: `folder:<game>` (`s1` … `s4`, `wl`), note: how it is, sign `Check` (found), `Lock` (missing), `Cross` (incomplete) or `Down` (free, can be loaded, with `progress` meanwhile). Pressing one shows it, `chosen` is what `story` and `act` are about; none: all of them. `act`: `access` (the system has to allow us to see the files), `choose` (a folder), `type` (the folder as text), for a free game `get` and `cancel`, for the others `shop:<n>`, and `go-on` (to the menu, if nothing was before this page). `more`: `how`, `rescan`, `go-on` |
 //! | `minds` | `list`, `story`, `act`, `more`, `search`, `help` | computer players made by players. `list`: `mind:<id>`. `act`: `edit`, `copy`, `share` (as text), `delete`, or `new` if there are none. `more`: `new`, `paste` |
 //! | `mind` | comes from outside, see [`Insert`] | the editor of one computer player |
 //! | `people` | `people`, `act`, `help` | `people` (People, id `seats`), rows `seat:<n>`, 12 of them, with `color:<n>`, `tribe:<n>`, `team:<n>`, `ready:<seat>`; the number is the place in the match. `act`: `begin`, `leave` |
@@ -113,6 +113,7 @@
 //! See [`Menu`].
 #![forbid(unsafe_code)]
 
+pub mod first;
 pub mod land;
 mod menu;
 mod out;

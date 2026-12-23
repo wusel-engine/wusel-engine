@@ -166,10 +166,13 @@ impl Home {
                 self.preset_changed();
             }
             Out::CampaignPreset(n) => settings::update(|s| s.campaign_preset = n.min(2) as u8),
-            Out::Folder { tag, folder } => self.folder(&tag, folder.trim()),
+            Out::Folder { tag, folder } => self.folder(&tag, &folder),
+            Out::ChooseFolder(tag) => self.ask_folder(tag),
+            Out::AskAccess => super::folders::ask_access(),
             Out::Rescan => {
-                files::forget();
+                super::folders::look_again();
                 self.games_changed();
+                self.menu.games_found(&mut self.ui);
             }
 
             // ---- people ----
@@ -195,6 +198,7 @@ impl Home {
             }
             Out::Welcomed => {
                 settings::set_first_launch_done();
+                self.menu.world.first = false;
                 settings::set_last_seen_version(online::VERSION);
             }
             Out::Extra => self.acts.extend(platform::get().main_button_clicked().map(Act::Platform)),
@@ -206,10 +210,6 @@ impl Home {
             Out::Next => self.next_mission(),
             Out::Again => self.again(),
             Out::Quit => self.acts.push(Act::Quit),
-
-            // (these belong to pages and buttons this version does not show,
-            // see `gather::can`)
-            other => log::warn!("nobody does this yet: {other:?}"),
         }
     }
 
@@ -492,29 +492,17 @@ impl Home {
         self.saves_changed();
     }
 
-    /// The folder of a game, or none: look for it again.
-    fn folder(&mut self, tag: &str, folder: &str) {
-        let Some(game) = gather::game_of(tag) else { return };
-        if folder.is_empty() {
-            settings::update(|s| _ = s.folders.remove(tag));
-            files::unchoose(game);
-        } else {
-            let folder = PathBuf::from(folder);
-            if !game.is_in(&folder) {
-                return self.error(&tr!("game-folder-wrong", game = game.title(), folder = folder.display().to_string().as_str()));
-            }
-            settings::update(|s| _ = s.folders.insert(tag.into(), folder.clone()));
-            files::choose(game, folder);
-        }
-        self.games_changed();
-    }
-
     /// Other games are here, or the texts have another language.
-    fn games_changed(&mut self) {
+    pub(super) fn games_changed(&mut self) {
         let language = gather::language();
         let w = &mut self.menu.world;
         (w.language, w.games, w.campaigns, w.numbers) = (language, gather::games(), gather::campaigns(language), gather::numbers(language));
+        (w.can, w.no_access) = (gather::can(), super::folders::no_access());
         (w.maps, w.maps_done) = (Vec::new(), false);
+        if self.awake {
+            // (the music and the clicks are those of Settlers IV)
+            self.wake();
+        }
         self.maps = wusel_catalog::MapList::start(super::maps_to_read());
         self.games_for_maps();
         self.library_campaigns();
