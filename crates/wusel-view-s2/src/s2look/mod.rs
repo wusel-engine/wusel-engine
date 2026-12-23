@@ -21,6 +21,7 @@ use std::path::Path;
 use wusel_formats_s2::archive::Archive;
 use wusel_formats_s2::bob::Bob;
 use wusel_formats_s2::content::{self, AnimalPictures, Building, Good, MapPicture, Nation, Sprite};
+use wusel_formats_s2::extra;
 use wusel_formats_s2::palette::{Palette, PaletteAnim};
 use wusel_formats_s2::picture::{self, Picture};
 use wusel_formats_s2::shade::ShadeTable;
@@ -52,6 +53,8 @@ const GATEWAY: u32 = 15;
 /// [`figure`].
 const JOB: u32 = 16;
 const CARRIER: u32 = 17;
+/// What comes with the engine, for the addons.
+const EXTRA: u32 = 18;
 
 /// Colours of the gateway that move.
 const GATEWAY_COLORS: PaletteAnim =
@@ -85,10 +88,28 @@ fn sprite(out: &mut Parts, source: u32, sprite: Sprite, x: f32, y: f32) {
     out.push(id(source, sprite.picture)).at(x, y);
 }
 
+/// A good as it is seen on the land, also those of the addons.
+fn ware(out: &mut Parts, good: Good, place: extra::Place, x: f32, y: f32) {
+    let own = |good: Good| match place {
+        extra::Place::Icon => good.icon(),
+        extra::Place::Flag => good.at_flag(),
+        extra::Place::Donkey => good.on_donkey(),
+    };
+    match extra::good(good, place) {
+        None => out.push(map(own(good))).at(x, y),
+        Some(extra::Thing::Own(n)) => out.push(id(EXTRA, n)).at(x, y),
+        Some(extra::Thing::Like(like, tint)) => out.push(map(own(like))).at(x, y).tint(tint),
+    };
+}
+
 /// Both parts a little see-through, for things that appear or disappear.
 fn faded(out: &mut Parts, s: Sprite, alpha: f32) {
+    faded_of(out, MAP, s, alpha);
+}
+
+fn faded_of(out: &mut Parts, source: u32, s: Sprite, alpha: f32) {
     let first = out.list.len();
-    sprite(out, MAP, s, 0.0, 0.0);
+    sprite(out, source, s, 0.0, 0.0);
     for part in &mut out.list[first..] {
         part.alpha(alpha);
     }
@@ -154,6 +175,9 @@ impl S2Look {
     }
 
     fn picture(&self, source: u32, number: usize) -> Option<&Picture> {
+        if source == EXTRA {
+            return extra::archive().picture(number);
+        }
         self.archives.get(source as usize)?.as_ref()?.picture(number)
     }
 }
@@ -309,10 +333,11 @@ impl Look for S2Look {
     }
 
     fn good(&self, good: Good, place: GoodPlace, out: &mut Parts) -> bool {
-        out.push(map(match place {
-            GoodPlace::Ground => good.at_flag(),
-            GoodPlace::Icon => good.icon(),
-        }));
+        let place = match place {
+            GoodPlace::Ground => extra::Place::Flag,
+            GoodPlace::Icon => extra::Place::Icon,
+        };
+        ware(out, good, place, 0.0, 0.0);
         true
     }
 
@@ -335,6 +360,21 @@ impl Look for S2Look {
             }
             NatureInfo::GrainWithering { kind, size, progress } => {
                 faded(out, content::grain(kind.min(1), size), 1.0 - progress.fraction())
+            }
+            NatureInfo::Vine { kind, size, growing } => match growing {
+                Some(p) if size < 3 => {
+                    faded_of(out, EXTRA, extra::vine(kind, size), 1.0 - p.fraction());
+                    faded_of(out, EXTRA, extra::vine(kind, size + 1), p.fraction());
+                }
+                _ => sprite(out, EXTRA, extra::vine(kind, size.min(3)), 0.0, 0.0),
+            },
+            NatureInfo::VineWithering { kind, size, progress } => {
+                faded_of(out, EXTRA, extra::vine(kind, size), 1.0 - progress.fraction())
+            }
+            NatureInfo::CutVine { kind } => sprite(out, EXTRA, extra::vine(kind, 4), 0.0, 0.0),
+            NatureInfo::Pile(pile) => charcoal(pile, at, out),
+            NatureInfo::Ashes => {
+                out.push(id(EXTRA, extra::pile::HARVEST + 6));
             }
             NatureInfo::Decoration(picture) => {
                 let (source, n) = match picture {
@@ -481,6 +521,34 @@ impl Look for S2Look {
             road_width: 6.0,
             masked: None,
         })
+    }
+}
+
+fn charcoal(pile: PileInfo, at: Moment, out: &mut Parts) {
+    use extra::pile as p;
+    let part = |out: &mut Parts, n: usize, percent: u8| {
+        out.push(id(EXTRA, n)).visible(percent as f32 / 100.0);
+    };
+    match pile {
+        PileInfo::Wood(percent) => {
+            part(out, p::GROUND, 100);
+            part(out, p::WOOD, percent);
+        }
+        PileInfo::Cover(percent) => {
+            part(out, p::GROUND, 100);
+            part(out, p::WOOD, 100);
+            part(out, p::COVERED, percent);
+        }
+        PileInfo::Smouldering => {
+            let (x, y) = (at.x as u32, at.y as u32);
+            part(out, p::GLOWING + at.frame(2, 10 * LOOP / 8, x * 10 + y * 10) as usize, 100);
+            let step = at.frame(8, 5 * LOOP / 2, (x + y) * 100) as usize;
+            for (kind, dx, dy) in [(1, 21.0, -11.0), (2, -2.0, -6.0), (1, -25.0, -11.0), (3, -2.0, -35.0)] {
+                out.push(id(SHAPE, content::map::smoke(kind, step))).at(dx, dy).tint([0xEE; 3]).alpha(0.6);
+            }
+        }
+        PileInfo::Uncovering(step) => part(out, p::UNCOVERED + step.min(5) as usize, 100),
+        PileInfo::Harvest(step) => part(out, p::HARVEST + step.min(5) as usize, 100),
     }
 }
 

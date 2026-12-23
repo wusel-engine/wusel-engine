@@ -66,18 +66,35 @@ fn offset([x, y]: [i8; 2]) -> (f32, f32) {
 }
 
 pub(super) fn building(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut Parts) {
-    let archive = NATIONS + what.nation as u32;
-    let house = what.kind.sprite();
+    // Buildings of the addons: their own pictures, or another building with a good before it.
+    let (mut what, mut sign) = (*what, None);
+    let nations = NATIONS + what.nation as u32;
+    let winter = look.landscape.is_winter();
+    let (mut archive, mut own) = (nations, None);
+    match extra::building(what.kind, what.nation) {
+        Some(extra::House::Own(o)) => (archive, own) = (EXTRA, Some(o)),
+        Some(extra::House::Like(like, good)) => (what.kind, sign) = (like, Some(good)),
+        None => {}
+    }
+    let what = &what;
+    let house = own.map_or(what.kind.sprite(), |o| o.sprite(winter));
+    let skeleton = match own {
+        None => what.kind.skeleton().map(|s| (nations, s)),
+        Some(o) => match o.scaffold {
+            Some(like) => like.skeleton().map(|s| (nations, s)),
+            None => Some((EXTRA, o.skeleton(winter))),
+        },
+    };
     match what.stage {
         Stage::Finished => {}
         Stage::Tent => {
             return sprite(out, MISSIONS, content::HEADQUARTERS_SKELETON, 0.0, 0.0);
         }
         Stage::Levelling => {
-            return sprite(out, archive, content::nation::SITE_SIGN, 0.0, 0.0);
+            return sprite(out, nations, content::nation::SITE_SIGN, 0.0, 0.0);
         }
         Stage::Construction { boards, stones, frame, walls } => {
-            sprite(out, archive, content::nation::SITE_STONE, 0.0, 0.0);
+            sprite(out, nations, content::nation::SITE_STONE, 0.0, 0.0);
             let y = what.kind.door_y(what.nation) as f32;
             let [x, y] = Door::OnWay { y }.place(what.flag);
             for i in 0..boards.min(20) {
@@ -86,9 +103,9 @@ pub(super) fn building(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut
             for i in 0..stones.min(20) {
                 out.push(map(Good::Stones.at_flag())).at(x + 8.0, y - 12.0 - 4.0 * i as f32);
             }
-            let grown = [(what.kind.skeleton(), frame), (Some(house), walls)];
+            let grown = [(skeleton, frame), (Some((archive, house)), walls)];
             for (s, percent) in grown {
-                let Some(s) = s.filter(|_| percent > 0) else { continue };
+                let Some((archive, s)) = s.filter(|_| percent > 0) else { continue };
                 let visible = percent as f32 / 100.0;
                 if let Some(shadow) = s.shadow {
                     out.shadow(id(archive, shadow)).visible(visible);
@@ -100,7 +117,12 @@ pub(super) fn building(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut
     }
     sprite(out, archive, house, 0.0, 0.0);
     if what.door_open {
-        out.push(id(archive, what.kind.door()));
+        out.push(id(archive, own.map_or(what.kind.door(), |o| o.door(winter))));
+    }
+    if let Some(good) = sign {
+        for (x, y) in heap(what) {
+            ware(out, good, extra::Place::Flag, x, y);
+        }
     }
     if what.work.is_some() {
         if let Some((kind, (x, y))) = what.kind.smoke(what.nation) {
@@ -120,6 +142,14 @@ pub(super) fn building(look: &S2Look, what: &BuildingInfo, at: Moment, out: &mut
         out.push(map(content::map::STOP_SIGN)).at(x as f32, y as f32);
     }
     military(look, what, at, out);
+}
+
+/// Where the goods lie that tell a stand-in from the building it looks like: to the right of the
+/// door, the farthest first.
+fn heap(what: &BuildingInfo) -> [(f32, f32); 3] {
+    let y = what.kind.door_y(what.nation) as f32;
+    let [x, y] = Door::OnWay { y }.place(what.flag);
+    [(x + 16.0, y - 7.0), (x + 22.0, y - 2.0), (x + 12.0, y - 1.0)]
 }
 
 /// What some buildings have even when nobody works.
