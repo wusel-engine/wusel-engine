@@ -1095,7 +1095,7 @@ impl<T: Transport> GuestSession<T> {
                     self.lobby = Some(setup);
                 }
                 Msg::Land(data) => match crate::lobby::land(&data, &self.rules) {
-                    Ok((land, spots)) => (self.land, self.spots) = (Some(land), Some(spots)),
+                    Ok((land, spots, set)) => (self.land, self.spots, self.texture_set) = (Some(land), Some(spots), set),
                     Err(e) => log::warn!("the land from the host: {e}"),
                 },
                 Msg::NoStart { local, why } => self.refused.push((local, why)),

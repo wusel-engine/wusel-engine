@@ -394,7 +394,11 @@ impl Ui {
         if open.contains(&31) {
             self.fill_beds(g, player, ps.beds);
         }
-        self.fill_build_counts(g, player, &open);
+        if g.dark_playable(player) {
+            self.fill_dark_houses(g, player, &open);
+        } else {
+            self.fill_build_counts(g, player, &open);
+        }
         for id in [614, 616, 615, 617] {
             let on = minimap_bit(id).is_some_and(|b| self.minimap_mask & b != 0);
             self.set_pressed(0, id, on);
@@ -617,7 +621,10 @@ impl Ui {
             self.close_context();
             return;
         };
-        let c = self.context_container(g, e.tribe, b.btype, b.site.is_some());
+        let c = match self.context_container(g, e.tribe, b.btype, b.site.is_some()) {
+            c if c != 14 && self.dark && crate::ui::dark::makes(g, id) => 15,
+            c => c,
+        };
         let (tribe, btype) = (e.tribe, b.btype);
         if !self.is_open(c) {
             self.close_slot(6);
@@ -917,6 +924,9 @@ impl Ui {
         }
         if c == 15 && wusel_game::dark::is_dark_temple(tribe, btype) {
             self.update_dark_temple(g);
+        }
+        if g.dark_playable(self.player) {
+            self.update_dark_house(g, id, c);
         }
     }
 

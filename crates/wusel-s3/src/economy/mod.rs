@@ -183,7 +183,8 @@ pub struct Economy {
 pub const NOBODY: PartitionId = PartitionId(0);
 
 impl Economy {
-    pub fn new(tiles: usize, players: &[People]) -> Self {
+    /// `settings`: how a people begins.
+    pub fn new(tiles: usize, players: &[People], settings: impl Fn(People) -> Settings) -> Self {
         let mut e = Economy {
             labels: vec![0; tiles],
             homes: Vec::new(),
@@ -195,12 +196,12 @@ impl Economy {
             requests: Slots::default(),
             seen: Seen::default(),
         };
-        let nobody = e.add_partition(None, Settings::new(People::Roman));
+        let nobody = e.add_partition(None, settings(People::Roman));
         if let Some(nobody) = e.partitions.get_mut(nobody) {
             nobody.tiles = tiles as u32;
         }
         for (player, &people) in players.iter().enumerate() {
-            let id = e.add_partition(Some(player as u8), Settings::new(people));
+            let id = e.add_partition(Some(player as u8), settings(people));
             e.outside.push(id);
         }
         e

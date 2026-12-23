@@ -80,6 +80,7 @@ fn shared_or_personal() {
         "big_selection",
         "make_way",
         "sturdy_computers",
+        "dark_tribe",
         "archers_retreat",
         "first_fog", "open_map",
         "peaceful",
@@ -92,6 +93,15 @@ fn shared_or_personal() {
         "coop_campaign",
         "debug_build_key",
         "treaties",
+        "mono_economy",
+        "mono_military",
+        "fast_trails",
+        // where people begin is the same for all of them
+        "start_kind",
+        "start_choose",
+        "start_time",
+        "start_apart",
+        "start_secret",
     ];
     // looks and handling of Settlers II: only what one player sees and how they give
     // orders the original allows as well; game speed: single player only
@@ -108,6 +118,7 @@ fn shared_or_personal() {
         "replays",
         "repeat_build",
         "map_search",
+        "destination_list",
         "game_speed",
         "split_screen",
         "frame_log",

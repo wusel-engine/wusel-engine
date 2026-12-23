@@ -116,6 +116,7 @@ fn everybody_chooses() {
     let mut r = room(|_| ());
     assert_eq!(r.lobby.setup.players(), [1, 2, 3, 4]);
     r.lobby.wish(Wish::Ready { local: 0, on: true });
+    r.lobby.texture_set = 7;
     r.choose();
     // the computer player has come first, and everybody has the land
     let first = r.places();
@@ -124,7 +125,7 @@ fn everybody_chooses() {
     for (i, g) in r.guests.iter().enumerate() {
         assert_eq!(r.seen(i), first);
         assert_eq!(g.lobby.as_ref().unwrap().starts.now, Some(60));
-        assert_eq!(g.spots, r.lobby.spots);
+        assert_eq!((&g.spots, g.texture_set), (&r.lobby.spots, 7));
         assert_eq!(g.land.as_ref().unwrap().state_hash(), Match::from(meadow()).state_hash());
     }
     let at = free(&r, 2, (40, 20));

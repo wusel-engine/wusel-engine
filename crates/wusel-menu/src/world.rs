@@ -8,13 +8,14 @@
 //! is a key for the text function ([`crate::words`]).
 
 use serde_json::{Map, Value};
-use std::{collections::BTreeMap, collections::HashMap, path::PathBuf};
+use std::{collections::BTreeMap, collections::HashMap, path::PathBuf, rc::Rc};
 use wusel_catalog::{Campaign, Language, MapEntry, Progress};
 use wusel_input::{icon::Icon, kind::PadKind};
 use wusel_match::{
     GameId,
     ai::Cheat,
     setup::{Device, Setup, Tribe},
+    starts::Spots,
 };
 use wusel_stats::{Changes, Stat, Subject};
 
@@ -42,6 +43,8 @@ pub struct World {
     /// changes it for the host; for a guest the client puts in what the host
     /// sends.
     pub setup: Option<Setup>,
+    /// Its land, when places are chosen on it (`Out::Land`).
+    pub land: Option<Land>,
     /// This machine's number in the setup; 0: it is the host, or alone.
     pub machine: u32,
     pub lobby: Lobby,
@@ -146,6 +149,14 @@ pub struct GameFiles {
     pub folder: Option<PathBuf>,
     /// What is not as it should be, ready to read.
     pub problem: Option<String>,
+}
+
+/// The land of the map that is open.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Land {
+    pub spots: Rc<Spots>,
+    /// For [`Picture::Land`].
+    pub picture: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -339,6 +350,33 @@ pub struct Numbers {
     pub fields: HashMap<String, String>,
     /// What a number means, by [`Stat::field`], where its name does not say it.
     pub helps: HashMap<String, String>,
+    /// Options ([`Opt::key`]) that give the game other usual numbers, each with
+    /// those that differ.
+    pub bases: Vec<(String, Changes)>,
+    /// Which of them [`Numbers::stats`] has now, and what it had at first.
+    pub on: Vec<bool>,
+    pub usual: Vec<i32>,
+}
+
+impl Numbers {
+    /// Makes the numbers of those bases that are `on` the usual ones. False if they
+    /// were already.
+    pub(crate) fn choose_bases(&mut self, on: Vec<bool>) -> bool {
+        if self.bases.is_empty() || on == self.on {
+            return false;
+        }
+        if self.usual.len() != self.stats.len() {
+            self.usual = self.stats.iter().map(|s| s.original).collect();
+        }
+        for (s, usual) in self.stats.iter_mut().zip(&self.usual) {
+            s.original = *usual;
+            for ((_, base), _) in self.bases.iter().zip(&on).filter(|(_, on)| **on) {
+                s.original = base.value(s);
+            }
+        }
+        self.on = on;
+        true
+    }
 }
 
 /// Something a key or button does.
@@ -664,6 +702,9 @@ pub enum Picture {
     /// Campaign, mission.
     Mission(String, String),
     Map(PathBuf),
+    /// The map that is open, whole and without borders (`wusel_catalog::whole`), as `Land::picture`
+    /// counts them.
+    Land(u64),
     /// `Offer::id`.
     Offer(String),
     Save(String),

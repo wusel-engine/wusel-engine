@@ -163,9 +163,11 @@ pub fn mountains(plan: &mut Plan, set: &Values, seed: u64) {
         let d = plan.first_distance[i];
         let near = to_home[i];
         let wild = feet[i] / 11;
+        // what somebody has painted may come nearer to a home than chance puts it
+        let painted = plan.guide.as_ref().is_some_and(|g| g.tag[i].is_high() && !g.is_low(i)) && d > (plan.rules.clear + 2) * STEP && d > area / 2;
         if edge && plan.space.from_border(i) < 5 {
             fixed[i] = 2;
-        } else if d < area * 9 / 10 {
+        } else if d < area * 9 / 10 && !painted {
             fixed[i] = -1;
         } else if walls && plan.sites.len() > 1 {
             match between(plan, set, i, if small { 4 } else { 10 }, feet[i] * 3 / 2) {
@@ -185,7 +187,7 @@ pub fn mountains(plan: &mut Plan, set: &Values, seed: u64) {
         if let (Some(g), 0) = (&plan.guide, fixed[i]) {
             if g.is_low(i) {
                 fixed[i] = -1;
-            } else if g.tag[i].is_high() && d > (plan.rules.clear + 2) * STEP {
+            } else if painted {
                 fixed[i] = 1;
             }
         }

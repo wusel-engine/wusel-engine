@@ -85,9 +85,7 @@ use wusel_ui::{
 
 /// Frames: their corners and how far they reach out of what they are around,
 /// in units, and their pixels per unit.
-const FRAMES: [(Plate, f32, f32, f32); 14] = [
-    (Plate::Sheet, frames::BANK_EDGE, frames::BANK_OUT, frames::COARSE),
-    (Plate::Panel, frames::PATCH_EDGE, frames::PATCH_OUT, 1.0),
+const FRAMES: [(Plate, f32, f32, f32); 12] = [
     (Plate::Bar, frames::PLACE_EDGE, frames::PLACE_OUT, frames::FINE),
     (Plate::Button, frames::ROW_EDGE, frames::ROW_OUT, frames::FINE),
     (Plate::Row, frames::ROW_EDGE, frames::ROW_OUT, frames::FINE),
@@ -140,7 +138,7 @@ impl Skin for Living {
 
     fn arrange(&self, page: &Page, room: &Room) -> Option<Node> {
         // bars over a land that is worked on: the usual ones, in this look
-        if &*page.kind == "land" {
+        if matches!(&*page.kind, "land" | "choosing") {
             return None;
         }
         Some(pages::arrange(page, room, &self.theme))
@@ -232,10 +230,8 @@ fn jobs() -> Vec<Job> {
     for n in 0..sea::SHORES {
         add(&format!("shore.{n}"), Box::new(move || sea::shore(n as u32 * 13 + 1)));
     }
-    add("place", Box::new(|| place(false, 8)));
-    add("place.here", Box::new(|| place(true, 8)));
-    add("bank", Box::new(bank));
-    add("patch", Box::new(patch));
+    add("place", Box::new(|| place(false)));
+    add("place.here", Box::new(|| place(true)));
     add("landed", Box::new(|| landed(false)));
     add("landed.down", Box::new(|| landed(true)));
     add("sail", Box::new(|| sail(Still)));

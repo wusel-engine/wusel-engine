@@ -252,6 +252,36 @@ fn savegames_of_every_version_load() {
     }
 }
 
+/// Options with another balancing are in the match, stay in its savegame, and nothing of them is
+/// there when they are off.
+#[test]
+fn the_other_balancing_travels_with_the_match() {
+    use wusel_match::stats::bases;
+    let Some(folder) = files::folder(GameId::S3) else { return };
+    let path = folder.join("Map/MULTI/384-2-Artokia.map");
+    let map = MapData::open(GameId::S3, &path).unwrap();
+    let begin = |options: &[&str]| {
+        let mut s = Setup::for_map(&map, "Test", "Host", vec![GameId::S3]).unwrap();
+        s.apply(0, Wish::Join { local: 0, name: "P".into(), device: Device::Mouse });
+        s.options.extend(options.iter().map(|o| (o.to_string(), 1)));
+        s.begin(&map, Some(&path), &Rulebook::default(), 7).unwrap()
+    };
+    assert!(begin(&[]).s3().unwrap().base().is_empty());
+    for (option, base) in bases(GameId::S3) {
+        let mut m = begin(&[option]);
+        assert_eq!(m.s3().unwrap().base(), &base, "{option}");
+        for _ in 0..100 {
+            m.step(&[]);
+        }
+        let mut again = Match::from_bytes(&m.to_bytes(), &Rulebook::default()).unwrap();
+        assert_eq!(again.s3().unwrap().base(), &base, "{option}");
+        for m in [&mut m, &mut again] {
+            (0..100).for_each(|_| m.step(&[]));
+        }
+        assert_eq!(again.state_hash(), m.state_hash(), "{option}");
+    }
+}
+
 /// All missions of Settlers II begin with their script, some of Settlers III
 /// with their goals, and everybody in them plays the first player.
 #[test]
@@ -263,6 +293,8 @@ fn missions_begin() {
             s.apply(0, Wish::Join { local, name: format!("P{local}"), device: Device::Mouse });
         }
         s.set_mission(&map, campaign, mission, 0).unwrap();
+        // (a mission has the original numbers, whatever is chosen)
+        s.options.push(("mono_economy".into(), 1));
         assert!(s.people.iter().all(|p| p.place == Some(1)) && s.places.iter().all(|p| p.fixed));
         let mut m = s.begin(&map, Some(path), &Rulebook::default(), 7).unwrap();
         for _ in 0..50 {
@@ -288,7 +320,7 @@ fn missions_begin() {
         let some: Vec<_> = files.iter().filter(single).step_by(8).collect();
         assert!(some.len() > 1, "missions of Settlers III");
         for path in some {
-            assert!(start(path, GameId::S3, "s3:any", "1").s3().is_some());
+            assert!(start(path, GameId::S3, "s3:any", "1").s3().unwrap().base().is_empty());
         }
     }
 }

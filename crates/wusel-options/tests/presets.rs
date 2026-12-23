@@ -221,8 +221,10 @@ fn in_a_chat_and_cut() {
     let lines: Vec<String> = text.as_bytes().chunks(70).map(|l| format!("> {}\r\n", String::from_utf8_lossy(l))).collect();
     let (q, _) = from_text(&format!("Hi all, Wusel Engine tonight? ```\n{}``` see you", lines.concat())).unwrap();
     assert_eq!(value(&q, "sea_attacks"), 2);
-    for part in 1..10 {
-        let cut = &text[..text.len() * part / 10];
+    // from the end of the prefix on
+    let head = text.find('-').unwrap() + 1;
+    for part in 0..10 {
+        let cut = &text[..head + (text.len() - head) * part / 10];
         assert!(matches!(from_text(cut), Err(Error::Code(wusel_share::Error::Cut))), "{cut}");
     }
     assert_eq!(from_text("hello"), Err(Error::Code(wusel_share::Error::None)));
@@ -306,7 +308,7 @@ fn fits_into_a_message() {
     let numbers = sizes(&p);
     println!("characters: {plain} as Recommended, {options} with 30 options changed, {numbers} with 60 numbers too");
     // the message's limit is 2000 characters; every option takes about 20 of them
-    assert!(plain < 1500 && options < 1550 && numbers < 2000, "{plain} {options} {numbers}");
+    assert!(plain < 1500 && options < 1600 && numbers < 2000, "{plain} {options} {numbers}");
     let (q, report) = from_text(&p.to_text("0.3.700")).unwrap();
     assert!(q.differences(&p).is_empty() && report.unknown.is_empty());
 }

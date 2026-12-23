@@ -113,6 +113,7 @@ impl<'a> Reader<'a> {
 impl World<'_> {
     pub(crate) fn players_turn(&mut self) {
         self.s.timer.add(Task::Players, PERIOD);
+        self.mend_buildings(PERIOD);
         if self.s.options.players_lose {
             self.find_losers();
         }

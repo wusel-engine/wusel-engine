@@ -98,7 +98,7 @@ impl Game {
                 .is_some_and(|e| e.alive && e.uid == uid)
     }
 
-    fn entity_pos(&self, id: Id) -> Pos {
+    pub(crate) fn entity_pos(&self, id: Id) -> Pos {
         self.entities.get(id).map_or(Pos::default(), |e| e.pos)
     }
 
@@ -165,7 +165,8 @@ impl Game {
         let u = self.unit(id).unwrap().clone();
         if u.frozen_until > tick {
             self.set_still(id);
-            self.sched.register(id, (u.frozen_until - tick).min(8));
+            // he looks every 8 ticks whether he is free, no sooner
+            self.sched.register(id, 8);
             return;
         }
         if u.frightened_until > tick {

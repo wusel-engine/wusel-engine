@@ -22,6 +22,11 @@ pub fn game_of(tag: &str) -> Option<GameId> {
     GameId::ALL.into_iter().find(|g| wusel_menu::world::tag(*g) == tag)
 }
 
+/// What the menu calls a game of the options.
+fn tag_of(g: Game) -> &'static str {
+    GameId::ALL.into_iter().find(|id| Game::from(*id) == g).map_or(g.name(), tag)
+}
+
 /// The language of the texts in the games' own files.
 pub fn language() -> Language {
     Language::from_number(settings::language().0).unwrap_or(Language::English)
@@ -127,7 +132,7 @@ pub fn options() -> Vec<Opt> {
     let one = |o: &options::Opt| Opt {
         key: o.key.into(),
         category: o.cat.key().into(),
-        games: o.games.iter().filter_map(|g| game_of(g.name())).collect(),
+        games: o.games.iter().filter_map(|g| game_of(tag_of(*g))).collect(),
         kind: match o.kind {
             Kind::Switch => OptKind::Switch,
             Kind::Choice(words) => OptKind::Choice(words.iter().map(|w| Named::key(w.0, w.1)).collect()),
@@ -158,7 +163,7 @@ pub fn preset(p: &options::Preset) -> Preset {
         built_in: !p.custom,
         base: p.base,
         values: p.values.iter().map(value).collect(),
-        numbers: Game::ALL.iter().map(|g| (g.name().to_string(), p.numbers(*g).clone())).filter(|(_, c)| !c.is_empty()).collect(),
+        numbers: Game::ALL.iter().map(|g| (tag_of(*g).to_string(), p.numbers(*g).clone())).filter(|(_, c)| !c.is_empty()).collect(),
         unknown: Default::default(),
     }
 }
@@ -184,7 +189,7 @@ pub fn save_preset(p: &Preset) -> std::io::Result<options::Preset> {
     let value = |(k, v): (&String, &i32)| (k.clone(), options::find(k).map_or(*v, |o| o.clean(meant(o, *v))));
     own.values = p.values.iter().map(value).collect();
     for g in Game::ALL {
-        own.set_numbers(g, p.numbers.get(g.name()).cloned().unwrap_or_default());
+        own.set_numbers(g, p.numbers.get(tag_of(g)).cloned().unwrap_or_default());
     }
     store.save(&own)?;
     Ok(own)
@@ -221,7 +226,9 @@ pub fn numbers(language: Language) -> Vec<Numbers> {
             titles.extend(crate::ui::tables::titles(folder));
         }
         let tribes: std::collections::BTreeSet<u8> = stats.iter().filter_map(|s| s.tribe).collect();
-        all.push(Numbers { tag: tag(game).into(), stats, tribes: tribes.into_iter().collect(), titles, fields: words.fields, helps: words.helps });
+        let bases = stats::bases(game).into_iter().map(|(option, base)| (option.to_string(), base)).collect();
+        let (tag, tribes) = (tag(game).into(), tribes.into_iter().collect());
+        all.push(Numbers { tag, stats, tribes, titles, fields: words.fields, helps: words.helps, bases, ..Numbers::default() });
     }
     all
 }

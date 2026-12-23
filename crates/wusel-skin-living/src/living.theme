@@ -64,29 +64,33 @@ page.note = 59432d
 panel.fill = fbf4e2f4
 panel.ink = 2a1c10
 panel.note = 59432d
-panel.picture = living.patch
+panel.soft = 125
+panel.billow = 110
 panel.pad_x = 30
 panel.pad_y = 18
-panel.radius = 30
+panel.radius = 44
 
-sheet.fill = fbf4e2
+sheet.fill = fbf4e2f7
 sheet.ink = 2a1c10
 sheet.note = 59432d
-sheet.picture = living.bank
+sheet.soft = 160
+sheet.billow = 180
 sheet.pad_x = 38
 sheet.pad_y = 30
-sheet.radius = 30
+sheet.radius = 60
 
 # a place on the map: mist, a pole, and the settler with the flag
 bar.fill = fbf4e2f4
 bar.ink = 2a1c10
 bar.note = 59432d
+bar.soft = 140
+bar.billow = 125
 bar.picture = living.place
 bar.picture_focus = living.place.here
 bar.picture_down = living.place.here
 bar.pad_x = 72
 bar.pad_y = 12
-bar.radius = 30
+bar.radius = 56
 
 button.fill = 00000000
 button.ink = 2a1c10

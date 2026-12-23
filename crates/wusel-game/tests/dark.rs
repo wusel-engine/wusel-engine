@@ -212,6 +212,11 @@ fn gardeners_green_dark_land_and_farms_collapse() {
         w.building = farm;
         w.target = fp.offset(3, 0);
     }
+    // (dark warriors attack gardeners who come near)
+    let warriors: Vec<Id> = (g.mil.units.keys().copied())
+        .filter(|&id| g.entities.get(id).is_some_and(|e| e.owner == 2 && e.pos.dist(fp) < 60) && g.on_map(id))
+        .collect();
+    warriors.into_iter().for_each(|id| g.remove_from_map(id));
     // eight Viking gardeners sent to the farm (specialist order)
     let cells: Vec<Pos> = free_cells(&g, fp, 6, 9).into_iter().take(8).collect();
     let ids: Vec<Id> = cells

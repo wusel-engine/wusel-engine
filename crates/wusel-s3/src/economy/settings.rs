@@ -9,6 +9,7 @@
 
 use crate::data;
 use crate::kinds::{BuildingKind, Good, MovableKind, People};
+use crate::numbers::Numbers;
 use crate::rng::Rng;
 use serde::{Deserialize, Serialize};
 
@@ -75,11 +76,11 @@ pub struct Production {
     pub tool_orders: Shares<Good>,
 }
 
-impl Default for Production {
-    fn default() -> Self {
+impl Production {
+    fn new(numbers: &Numbers) -> Self {
         let none = |goods: &[Good]| Shares::new(goods.iter().map(|&g| (g, 0)));
         Production {
-            weapon_shares: Shares::new([(Good::Bow, 70), (Good::Spear, 30), (Good::Sword, 100)]),
+            weapon_shares: Shares::new([Good::Bow, Good::Spear, Good::Sword].map(|w| (w, numbers.weapon_share(w)))),
             tool_shares: none(&Good::TOOLS),
             weapon_orders: none(&Good::WEAPONS),
             tool_orders: none(&Good::TOOLS),
@@ -96,9 +97,10 @@ impl Production {
         Some(good)
     }
 
-    /// The next weapon to make: ordered ones first, then by share.
-    pub fn next_weapon(&mut self, rng: &mut Rng) -> Option<Good> {
-        Self::next_order(&mut self.weapon_orders).or_else(|| self.weapon_shares.draw(rng))
+    /// The next weapon to make: ordered ones first, then by share those that
+    /// `lacks` says.
+    pub fn next_weapon(&mut self, rng: &mut Rng, lacks: impl Fn(Good) -> bool) -> Option<Good> {
+        Self::next_order(&mut self.weapon_orders).or_else(|| self.weapon_shares.draw_of(rng, lacks))
     }
 
     /// The next ordered tool. Without orders, a smith makes what is missing
@@ -163,11 +165,11 @@ pub struct Professions {
     pub bricklayers: Limit,
 }
 
-impl Default for Professions {
-    fn default() -> Self {
+impl Professions {
+    fn new(numbers: &Numbers) -> Self {
         Professions {
             workers: 0,
-            bearers: Limit::percent(10),
+            bearers: Limit::percent(numbers.kept_bearers),
             diggers: Limit::percent(25),
             bricklayers: Limit::percent(25),
         }
@@ -315,17 +317,17 @@ pub struct Settings {
 }
 
 impl Settings {
-    pub fn new(people: People) -> Self {
+    /// `priorities`: the order in which goods are carried at first.
+    pub fn new(people: People, numbers: &Numbers, priorities: &[Good]) -> Self {
         let distributed = Good::droppable().iter().copied().filter(|g| g.has_distribution());
-        let in_stock = |g: Good| g == Good::Gold || (g == Good::Gems && people == People::Egyptian);
         Settings {
-            priorities: Good::DEFAULT_PRIORITIES.to_vec(),
+            priorities: priorities.to_vec(),
             distribution: distributed
-                .map(|g| (g, Shares::new(data::users_of(people, g).map(|k| (k, 100)))))
+                .map(|g| (g, Shares::new(data::users_of(people, g).map(|k| (k, numbers.share(g, k))))))
                 .collect(),
-            production: Production::default(),
-            stock: Good::droppable().iter().map(|&g| in_stock(g)).collect(),
-            professions: Professions::default(),
+            production: Production::new(numbers),
+            stock: Good::droppable().iter().map(|&g| numbers.is_stored(g, people)).collect(),
+            professions: Professions::new(numbers),
         }
     }
 
@@ -368,11 +370,11 @@ mod tests {
     #[test]
     fn orders_come_first() {
         let mut rng = Rng::new(3);
-        let mut p = Production::default();
+        let mut p = Production::new(&Numbers::default());
         assert!(p.order(Good::Spear, 2) && p.order(Good::Saw, 1) && !p.order(Good::Fish, 1));
-        assert_eq!((p.next_weapon(&mut rng), p.next_weapon(&mut rng)), (Some(Good::Spear), Some(Good::Spear)));
+        assert_eq!((p.next_weapon(&mut rng, |_| true), p.next_weapon(&mut rng, |_| true)), (Some(Good::Spear), Some(Good::Spear)));
         assert_eq!(p.ordered(Good::Spear), 0);
-        assert!(p.next_weapon(&mut rng).is_some());
+        assert!(p.next_weapon(&mut rng, |_| true).is_some());
         assert!(p.order(Good::Hammer, 2));
         let made: Vec<_> = std::iter::from_fn(|| p.next_ordered_tool()).collect();
         assert_eq!(made, [Good::Hammer, Good::Hammer, Good::Saw], "from top to bottom");
@@ -381,7 +383,7 @@ mod tests {
 
     #[test]
     fn professions_keep_their_limits() {
-        let mut p = Professions::default();
+        let mut p = Professions::new(&Numbers::default());
         assert!(!p.allows(MovableKind::Digger));
         for _ in 0..20 {
             p.count(MovableKind::Bearer);
@@ -402,7 +404,7 @@ mod tests {
         assert_eq!(p.bearers.target, 2);
 
         // Five of 19 dig in the original.
-        let mut p = Professions::default();
+        let mut p = Professions::new(&Numbers::default());
         for _ in 0..19 {
             p.count(MovableKind::Bearer);
         }
@@ -418,7 +420,7 @@ mod tests {
 
     #[test]
     fn priorities_must_be_complete() {
-        let mut s = Settings::new(People::Roman);
+        let mut s = Settings::new(People::Roman, &Numbers::default(), &Good::DEFAULT_PRIORITIES);
         let mut order = s.priorities.clone();
         order.reverse();
         assert!(s.set_priorities(&order));
