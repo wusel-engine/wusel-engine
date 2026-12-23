@@ -4,9 +4,11 @@
 
 use crate::balance::{Report, balance_goods, balance_land, report};
 use crate::game::rules;
+use crate::guide::{Guide, fit_homes, kept};
 use crate::picture::{Preview, draw};
 use crate::plan::{Class, Plan};
 use crate::recipe::{Recipe, Values};
+use crate::sketch::{Paint, Trouble};
 use crate::space::{STEP, Same, Space};
 use crate::{Error, GENERATOR, Note, Result, land, mountains, nature, num, starts, write};
 use wusel_map::doc::{Document, Game};
@@ -99,6 +101,11 @@ pub struct Map {
     /// By player; 0 = no team.
     pub teams: Vec<u8>,
     pub notes: Vec<Note>,
+    /// With a sketch: what cannot work as it was drawn.
+    pub troubles: Vec<Trouble>,
+    /// With a sketch: by what was painted the number of cells, and how many
+    /// of them became it.
+    pub kept: Vec<(Paint, u32, u32)>,
 }
 
 /// Makes a map step by step. Between two steps the caller can show how far it
@@ -122,6 +129,10 @@ impl Generator {
         let mut notes = Vec::new();
         let (w, h) = size(game, &mut set, &mut notes);
         let grid = Grid::new(game, w as u16, h as u16);
+        if let Some(sketch) = recipe.sketch.as_ref().filter(|_| set.word("symmetry") == "auto") {
+            // the drawing has one, or it has none
+            set.put("symmetry", own_symmetry(sketch, game));
+        }
         let (images, copies) = starts::choose_symmetry(&grid, &set, seed, &mut notes);
         let landscape = match set.word("theme") {
             "wasteland" => 1,
@@ -135,6 +146,9 @@ impl Generator {
             plan.same = Same { near: vec![(0, 0)] };
         }
         land::decide_style(&mut plan, &mut set, seed);
+        if let Some(sketch) = &recipe.sketch {
+            plan.guide = Some(Guide::new(&plan.space, sketch, &set, num::hash(seed, "sketch")));
+        }
         Ok(Generator { recipe: recipe.clone(), set, seed, plan, next: 0 })
     }
 
@@ -149,7 +163,15 @@ impl Generator {
             }
             run(&mut self.plan, &self.set, num::hash(self.seed, step.id));
         }
+        if step.id == "starts" && self.plan.guide.is_some() {
+            fit_homes(&mut self.plan, &mut self.set);
+        }
         self.next < STEPS.len()
+    }
+
+    /// What cannot work as it was drawn; complete after the first step.
+    pub fn troubles(&self) -> &[Trouble] {
+        self.plan.guide.as_ref().map_or(&[], |g| &g.troubles)
     }
 
     /// Steps done, all steps, and what comes next.
@@ -167,6 +189,8 @@ impl Generator {
     pub fn finish(mut self) -> Result<Map> {
         while self.step() {}
         let report = report(&self.plan);
+        let kept = kept(&self.plan).unwrap_or_default();
+        let troubles = self.troubles().to_vec();
         let doc = write::document(&self.plan, &self.set, &self.recipe, self.seed)?;
         let mut notes = std::mem::take(&mut self.plan.notes);
         if self.recipe.generator > GENERATOR {
@@ -175,8 +199,19 @@ impl Generator {
         notes.extend(write::losses(&self.plan));
         let mut seen = Vec::new();
         notes.retain(|n| !seen.contains(n) && { seen.push(n.clone()); true });
-        Ok(Map { doc, report, teams: self.plan.teams, notes })
+        Ok(Map { doc, report, teams: self.plan.teams, notes, troubles, kept })
     }
+}
+
+/// The symmetry a drawing has by itself, or only equal surroundings.
+fn own_symmetry(sketch: &crate::Sketch, game: Game) -> &'static str {
+    let grid = sketch.grid(game);
+    let words = [
+        "eight", "four_mirrors", "both_diagonals", "sixth_turns", "third_turns", "repeat_both", "left_right", "up_down", "diagonal",
+        "antidiagonal", "half_turn", "repeat_across", "repeat_down",
+    ];
+    let has = |w: &&str| crate::space::symmetry(&grid, w).is_some_and(|images| sketch.evenness(&grid, &images) >= 96);
+    words.into_iter().find(has).unwrap_or("copies")
 }
 
 /// Width and height, large enough for all players.

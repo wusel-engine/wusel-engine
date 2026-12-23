@@ -85,9 +85,14 @@ pub enum Out {
     /// Somebody pasted such a text: read it and answer with
     /// `Menu::recipe_read`.
     ReadRecipe(serde_json::Value),
+    /// Somebody wants to draw the sketch of this recipe: answer with
+    /// `Menu::recipe`.
+    Sketch(Recipe),
     EditMap(PathBuf),
     EditGenerated(Recipe),
     NewMap { game: GameId, width: u32, height: u32, players: u8, ground: String },
+    /// The editor with an empty sheet, for a map of this kind.
+    NewSketch { game: GameId, width: u32, height: u32, players: u8 },
     // ---- computer players made here ----
     /// Open the editor for a new one, or for this one: answer with
     /// `Menu::insert`.

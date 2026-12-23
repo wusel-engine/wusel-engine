@@ -556,11 +556,13 @@ pub struct Recipe {
     pub version: u32,
     /// All settings of the game, also those with their usual value.
     pub values: BTreeMap<String, Setting>,
+    /// A rough drawing the map follows, as the generator writes it.
+    pub sketch: Option<String>,
 }
 
 impl Default for Recipe {
     fn default() -> Self {
-        Recipe { game: GameId::S4, seed: String::new(), version: 0, values: BTreeMap::new() }
+        Recipe { game: GameId::S4, seed: String::new(), version: 0, values: BTreeMap::new(), sketch: None }
     }
 }
 

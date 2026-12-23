@@ -410,6 +410,13 @@ page-locks-help = Einstellungen, die „Überrasch mich“ in Ruhe lässt.
 page-lock-help = „Überrasch mich“ ändert das nicht.
 page-dial-kept = { $name } (bleibt)
 page-undo = Rückgängig
+page-sketch = Skizze zeichnen
+page-sketch-help = Male grob, wo Land, Wasser und Berge sind; die Karte folgt dem.
+page-sketch-more = Skizze ändern
+page-sketch-more-help = Das Blatt, wie du es verlassen hast.
+page-no-sketch = Ohne die Skizze
+page-no-sketch-help = Die Karte entsteht wieder nur durch Zufall.
+page-has-sketch = Folgt deiner Skizze
 page-paste-map = Eine Zufallskarte
 page-paste-seed = Name: { $seed }
 

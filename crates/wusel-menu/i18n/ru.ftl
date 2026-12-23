@@ -414,6 +414,13 @@ page-locks-help = Настройки, которые «Удиви меня» н�
 page-lock-help = «Удиви меня» это не меняет.
 page-dial-kept = { $name } (закреплено)
 page-undo = Отменить
+page-sketch = Нарисовать набросок
+page-sketch-help = Набросай, где суша, вода и горы; карта последует за ним.
+page-sketch-more = Изменить набросок
+page-sketch-more-help = Лист остался таким, каким был.
+page-no-sketch = Без наброска
+page-no-sketch-help = Карта снова создаётся только случаем.
+page-has-sketch = По твоему наброску
 page-paste-map = Случайная карта
 page-paste-seed = Имя: { $seed }
 

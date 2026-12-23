@@ -8,6 +8,7 @@
 //! goes on when it meets a name it does not know, keeps it and says so.
 
 use crate::settings::{Kind, Setting, Value, about};
+use crate::sketch::Sketch;
 use crate::{Error, GENERATOR, Note, Result, num};
 use serde_json::{Map, Value as Json, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -28,6 +29,8 @@ pub struct Recipe {
     /// Which version of the generator the map is made with. A recipe that was
     /// read keeps its own, so that it gives the same map as before.
     pub generator: u32,
+    /// A rough drawing the map follows; without one chance decides alone.
+    pub sketch: Option<Sketch>,
     values: BTreeMap<String, Value>,
     /// Settings "surprise me" does not touch.
     locked: BTreeSet<String>,
@@ -46,6 +49,7 @@ impl Recipe {
             seed: seed.to_owned(),
             title: String::new(),
             generator: GENERATOR,
+            sketch: None,
             locked: table.iter().filter(|s| s.locked).map(|s| s.id.to_owned()).collect(),
             values: table.into_iter().map(|s| (s.id.to_owned(), s.default)).collect(),
             unknown: BTreeMap::new(),
@@ -161,6 +165,9 @@ impl Recipe {
             out.insert("title".into(), json!(self.title));
         }
         out.insert("settings".into(), Json::Object(settings));
+        if let Some(sketch) = &self.sketch {
+            out.insert("sketch".into(), sketch.to_json());
+        }
         let usual: BTreeSet<String> = about(self.game).iter().filter(|s| s.locked).map(|s| s.id.into()).collect();
         if self.locked != usual {
             out.insert("locked".into(), json!(self.locked));
@@ -241,8 +248,10 @@ impl Recipe {
         if let Some(locked) = all.get("locked").and_then(Json::as_array) {
             out.locked = locked.iter().filter_map(Json::as_str).map(str::to_owned).collect();
         }
+        out.sketch = all.get("sketch").and_then(|s| Sketch::from_json(s, &mut notes));
         for (key, value) in all {
-            if !["game", "seed", "title", "generator", "settings", "locked"].contains(&key.as_str()) {
+            let is_known = key == "sketch" && out.sketch.is_some();
+            if !is_known && !["game", "seed", "title", "generator", "settings", "locked"].contains(&key.as_str()) {
                 notes.push(Note::UnknownSetting(key.chars().take(60).collect()));
                 out.extra.insert(key.clone(), value.clone());
             }

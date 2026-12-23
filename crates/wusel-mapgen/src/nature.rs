@@ -16,6 +16,7 @@ use crate::game::{ANIMALS, DUCK, Mix, Wood, ores as ores_of, pick, small_things,
 use crate::num::{Random, at, hash, ranks};
 use crate::plan::{Class, Plan, Spot};
 use crate::recipe::Values;
+use crate::sketch::Paint;
 use crate::space::STEP;
 use crate::starts::Room;
 use wusel_map::doc::{Game, Resource};
@@ -141,6 +142,7 @@ pub fn forest(plan: &mut Plan, set: &Values, seed: u64) {
     let thick = if small { 42 } else { 12 };
     let mut list: Vec<(i32, u32)> = Vec::new();
     let mut grass = 0i64;
+    let mut painted = 0i64;
     for i in 0..plan.len() {
         if !green(plan, i) || !plan.may(i) || small && shore[i] < 2 {
             continue;
@@ -157,19 +159,35 @@ pub fn forest(plan: &mut Plan, set: &Values, seed: u64) {
             // the first houses need the room more
             worth -= 500;
         }
+        match plan.guide.as_ref().map(|g| g.tag[i]) {
+            Some(Paint::Forest) => {
+                worth += 8000;
+                painted += plan.space.orbit(i).len() as i64;
+            }
+            Some(Paint::Stones | Paint::Swamp) => worth -= 1500,
+            _ => {}
+        }
         list.push((worth, i as u32));
     }
     list.sort_unstable_by_key(|&(w, i)| (std::cmp::Reverse(w), i));
     let mut left = grass * i64::from(share) / 10_000;
+    if painted > 0 {
+        left = painted + left / 3;
+    }
     let kinds = hash(seed, "each tree");
-    for (_, i) in list {
+    for (worth, i) in list {
         if left <= 0 {
             break;
+        }
+        // in a painted wood every place counts, taken or not
+        if worth > 6000 {
+            left -= plan.space.orbit(i as usize).len() as i64;
         }
         let i = i as usize;
         let dry = desert[i] <= 2 || shore[i] <= 2;
         let mix = trees(plan.game(), wood(set, plan.game(), zones[i], plan.height[i] > 45, dry));
-        left -= places.put(plan, i, mix, at(kinds, i), rules.tree_gap - 1) as i64;
+        let put = places.put(plan, i, mix, at(kinds, i), rules.tree_gap - 1) as i64;
+        left -= if worth > 6000 { 0 } else { put };
     }
     // a few palms in deserts and on beaches
     if set.word("trees") != "firs" && !matches!(set.word("theme"), "north" | "winter") {
@@ -195,10 +213,22 @@ pub fn stones(plan: &mut Plan, set: &Values, seed: u64) {
     let jitter = hash(seed, "shapes");
     let mut centres: Vec<usize> = Vec::new();
     let homes: Vec<usize> = plan.spots.iter().filter(|s| s.0 == Spot::Stones).map(|s| s.1).collect();
-    let homes: Vec<usize> = homes.into_iter().filter(|&i| plan.space.is_first(i)).collect();
+    let mut homes: Vec<usize> = homes.into_iter().filter(|&i| plan.space.is_first(i)).collect();
+    let shore = plan.from_water(4);
+    if let Some(g) = &plan.guide {
+        // beside the place if it cannot be right there
+        let fits = |i: &usize| plan.class[*i] == Class::Grass && plan.may(*i) && shore[*i] >= 3;
+        let beside = |i: usize| {
+            let near = plan.space.around(i, g.step * 5 / 2).into_iter().filter(fits);
+            near.min_by_key(|&j| (plan.space.distance(i, j), j)).map(|j| plan.space.first(j))
+        };
+        let painted: Vec<usize> = g.places(&plan.space, Paint::Stones, 3).into_iter().filter_map(beside).collect();
+        // these come on top
+        left += painted.len() as i64 * i64::from(rules.stone_group.1) * plan.space.parts() as i64;
+        homes.extend(painted);
+    }
     let mut tries = 0;
     let (least, most) = rules.stone_group;
-    let shore = plan.from_water(4);
     while left > 0 && tries < 4000 {
         let home = homes.get(tries).copied();
         tries += 1;
@@ -268,7 +298,9 @@ pub fn ores(plan: &mut Plan, set: &Values, seed: u64) {
         rich_middle && plan.middle.as_ref().is_some_and(|(c, r)| c.iter().any(|&c| plan.space.distance(c, i) <= r * STEP))
     };
     let limit = 10_000 - set.n("ore_cover") * 100;
-    let covered: Vec<bool> = (0..plan.len()).map(|i| field[i] != i32::MIN && (rank[i] >= limit || in_middle(plan, i))).collect();
+    let painted = |plan: &Plan, i: usize| plan.guide.as_ref().is_some_and(|g| g.tag[i] == Paint::Ore);
+    let covered: Vec<bool> =
+        (0..plan.len()).map(|i| field[i] != i32::MIN && (rank[i] >= limit || in_middle(plan, i) || painted(plan, i))).collect();
 
     // each home gets the same shares, and so does the rest of the map
     let homes = plan.homes(reach(plan));
@@ -314,7 +346,8 @@ pub fn ores(plan: &mut Plan, set: &Values, seed: u64) {
     let amounts = plan.noise_at(seed, "amounts", width, 2, |i| kind[i].is_some());
     for i in 0..plan.len() {
         let Some(ore) = kind[i] else { continue };
-        let near = 100 + close(plan, i) * bias / 1500 + if in_middle(plan, i) { 60 } else { 0 };
+        let rich = in_middle(plan, i) || painted(plan, i);
+        let near = 100 + close(plan, i) * bias / 1500 + if rich { 60 } else { 0 };
         let n = rules.usual * 16 * factor / 100 * near / 100 * (1000 + amounts[i] / 2) / 1000;
         plan.resource[i] = ore.value((n / 16).clamp(1, rules.most) as u8);
     }

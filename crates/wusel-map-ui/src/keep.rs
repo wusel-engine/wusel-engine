@@ -21,7 +21,7 @@ use wusel_map::{
     formats::{self, Loss},
     heights, land,
 };
-use wusel_mapgen::{Generator, Recipe};
+use wusel_mapgen::{Generator, Recipe, sketch::Trouble};
 
 /// What is known about a map after looking at all of it.
 #[derive(Default)]
@@ -48,8 +48,9 @@ pub enum Task {
     Study { doc: Arc<Document>, state: u64 },
     /// The map as a file for a match.
     Try { doc: Arc<Document> },
-    /// A random map; `picture`: only show what it would be.
-    Make { recipe: Box<Recipe>, picture: bool, number: u64 },
+    /// A random map; `picture`: only show what it would be. Of those for the same `place` only the
+    /// newest counts.
+    Make { recipe: Box<Recipe>, picture: bool, number: u64, place: usize },
 }
 
 pub enum Done {
@@ -61,9 +62,9 @@ pub enum Done {
     /// Name and file.
     Try(Vec<u8>),
     NoTry(String),
-    Drawn { image: Image, number: u64 },
+    Drawn { image: Image, number: u64, place: usize, troubles: Vec<Trouble> },
     Made { doc: Box<Document>, number: u64 },
-    NotMade { why: String, number: u64 },
+    NotMade { why: String, number: u64, place: usize },
 }
 
 pub struct Keeper {
@@ -138,13 +139,15 @@ fn work(asked: &Receiver<Task>, send: &Sender<Done>) {
         }
         // of studies and random maps only the newest counts
         let newest = |f: fn(&Task) -> bool| waiting.iter().rposition(f);
-        let (study, make) = (newest(|t| matches!(t, Task::Study { .. })), newest(|t| matches!(t, Task::Make { .. })));
+        let study = newest(|t| matches!(t, Task::Study { .. }));
+        let place_of = |t: &Task| if let Task::Make { place, .. } = t { Some(*place) } else { None };
+        let places: Vec<Option<usize>> = waiting.iter().map(place_of).collect();
         let mut n = 0;
         waiting.retain(|t| {
             n += 1;
             match t {
                 Task::Study { .. } => Some(n - 1) == study,
-                Task::Make { .. } => Some(n - 1) == make,
+                Task::Make { .. } => !places[n..].contains(&places[n - 1]),
                 _ => true,
             }
         });
@@ -169,7 +172,7 @@ fn work(asked: &Receiver<Task>, send: &Sender<Done>) {
                 Ok(bytes) => Done::Try(bytes),
                 Err(e) => Done::NoTry(e.to_string()),
             },
-            Task::Make { recipe, picture, number } => make_map(&recipe, picture, number),
+            Task::Make { recipe, picture, number, place } => make_map(&recipe, picture, number, place),
         };
         if send.send(answer).is_err() {
             open = false;
@@ -214,8 +217,8 @@ pub fn study_of(doc: &Document, state: u64) -> Study {
     }
 }
 
-fn make_map(recipe: &Recipe, picture: bool, number: u64) -> Done {
-    let failed = |e: wusel_mapgen::Error| Done::NotMade { why: e.to_string(), number };
+fn make_map(recipe: &Recipe, picture: bool, number: u64, place: usize) -> Done {
+    let failed = |e: wusel_mapgen::Error| Done::NotMade { why: e.to_string(), number, place };
     let mut g = match Generator::new(recipe) {
         Ok(g) => g,
         Err(e) => return failed(e),
@@ -224,7 +227,8 @@ fn make_map(recipe: &Recipe, picture: bool, number: u64) -> Done {
     if picture {
         let p = g.preview(420, recipe.game().has_rings(), false).with_starts();
         let rgba = p.rgb.chunks_exact(3).flat_map(|c| [c[0], c[1], c[2], if c == [0; 3] { 0 } else { 255 }]).collect();
-        return Done::Drawn { image: Image { w: p.width as u32, h: p.height as u32, rgba }, number };
+        let image = Image { w: p.width as u32, h: p.height as u32, rgba };
+        return Done::Drawn { image, number, place, troubles: g.troubles().to_vec() };
     }
     match g.finish() {
         Ok(m) => Done::Made { doc: Box::new(m.doc), number },

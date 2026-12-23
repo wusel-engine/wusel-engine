@@ -9,6 +9,7 @@ use crate::{
     look::{self, Stock},
     marks::Show,
     pages::{self, Ask, Sheet},
+    paper::Pen,
 };
 use std::rc::Rc;
 use wusel_map::{
@@ -20,6 +21,7 @@ use wusel_map::{
     select,
     whole,
 };
+use wusel_mapgen::sketch::Paint;
 use wusel_ui::{
     page::BACK,
     ui::{Event, What},
@@ -114,6 +116,23 @@ pub(crate) enum Do {
     Surprise,
     TakeMap,
     Group,
+    // the sheet for a sketch
+    Sketch,
+    Pen(Pen),
+    Paint(Paint),
+    /// `size`, `mirror` or `close`.
+    SketchSet(&'static str),
+    SketchPlayer(usize),
+    SketchClear,
+    SketchClose,
+    SketchCode,
+    SketchDone,
+    Four,
+    FourMore,
+    /// One of the four: to work on it, or to play it at once.
+    TakeFour(usize),
+    ChooseFour(usize),
+    PlayFour,
 }
 
 /// The text in a language; empty if there is none.
@@ -239,6 +258,12 @@ impl Desk {
             Do::Areas(a) => self.hand.areas = a,
             Do::Kind(k) => self.hand.kind = k,
             Do::Eraser => self.erasing = !self.erasing,
+            Do::Undo | Do::Redo if self.on_paper() => {
+                self.doing = crate::desk::Doing::Nothing;
+                if self.paper.as_mut().is_some_and(|p| p.step(matches!(d, Do::Redo))) {
+                    self.drew();
+                }
+            }
             Do::Undo => {
                 self.finish();
                 self.undo(false);
@@ -324,6 +349,8 @@ impl Desk {
             Do::Turn(by) => self.turn_clip(by),
             Do::Mirror => self.hand.mirrored = !self.hand.mirrored,
 
+            // the page of a map would be about one that nobody sees
+            Do::Menu if self.gives_recipe && self.on_paper() => self.run(Do::SketchDone),
             Do::Menu => self.show(Sheet::Map(self.sheets.iter().find_map(|s| if let Sheet::Map(t) = s { Some(*t) } else { None }).unwrap_or(pages::FILE))),
             Do::Tab(t) => self.show(Sheet::Map(t)),
             Do::Layers => self.show(Sheet::Layers),
@@ -360,12 +387,12 @@ impl Desk {
                     self.export(path);
                 }
             }
-            Do::Open if !self.ed.is_saved() => self.show(Sheet::Ask(Ask::Open)),
+            Do::Open if !self.ed.is_saved() || self.sketch_waits() => self.show(Sheet::Ask(Ask::Open)),
             Do::Open | Do::OpenNow => {
                 self.close_all();
                 self.out.push(Out::Open);
             }
-            Do::Leave if !self.ed.is_saved() => self.show(Sheet::Ask(Ask::Leave)),
+            Do::Leave if !self.ed.is_saved() || self.sketch_waits() => self.show(Sheet::Ask(Ask::Leave)),
             Do::Leave | Do::LeaveNow => self.out.push(Out::Leave),
             Do::SaveAndLeave => {
                 self.close_all();
@@ -464,9 +491,18 @@ impl Desk {
             }
             Do::Preset(id) => {
                 let seed = self.recipe.as_ref().map(|r| r.seed.clone()).unwrap_or_default();
+                let old = self.recipe.take();
+                let game = old.as_ref().map_or(self.ed.doc().ground(), |r| r.game());
                 if let Some(p) = wusel_mapgen::presets::presets().iter().find(|p| p.id == id) {
-                    self.recipe = Some(Box::new(p.recipe(self.ed.doc().ground(), &seed)));
+                    let mut new = p.recipe(game, &seed);
+                    if let Some(o) = &old {
+                        new.sketch = o.sketch.clone();
+                    }
+                    self.recipe = Some(Box::new(new));
+                } else {
+                    self.recipe = old;
                 }
+                self.follow();
                 self.make(true);
             }
             Do::Surprise => {
@@ -477,11 +513,105 @@ impl Desk {
                 self.make(true);
             }
             Do::TakeMap => self.make(false),
+
+            Do::Sketch => {
+                if self.recipe.is_none() {
+                    let seed = wusel_mapgen::recipe::words(self.chance());
+                    self.recipe = Some(Box::new(wusel_mapgen::Recipe::new(self.ed.doc().ground(), &seed)));
+                }
+                self.open_sheet();
+            }
+            Do::Pen(pen) => {
+                self.finish();
+                if let Some(p) = &mut self.paper {
+                    p.pen = pen;
+                }
+                self.drawer = None;
+            }
+            Do::Paint(paint) => {
+                self.finish();
+                self.erasing = false;
+                if let Some(p) = &mut self.paper {
+                    p.paint = paint;
+                    if p.pen == Pen::Start {
+                        p.pen = Pen::Brush;
+                    }
+                }
+                self.drawer = None;
+            }
+            Do::SketchPlayer(n) => {
+                if let Some(p) = &mut self.paper {
+                    p.player = n;
+                }
+            }
+            Do::SketchClear => {
+                self.finish();
+                if let Some(p) = &mut self.paper {
+                    p.clear();
+                }
+                self.drew();
+            }
+            Do::SketchClose => self.close_sheet(),
+            Do::SketchCode => {
+                if let Some(r) = self.recipe.clone() {
+                    // what a message in the usual chats can hold
+                    let long = r.code(env!("CARGO_PKG_VERSION")).len();
+                    let key = if long <= 2000 { "map-code-copied" } else { "map-code-long" };
+                    let text = self.words.fill(key, &[("n", &long.to_string())]);
+                    self.message(&text);
+                    self.out.push(Out::Code(r));
+                    if let Some(p) = &mut self.paper {
+                        p.used = Some(p.sketch.clone());
+                    }
+                }
+            }
+            Do::SketchDone => {
+                self.finish();
+                if let Some(r) = self.recipe.take() {
+                    self.close_all();
+                    self.close_sheet();
+                    // the next one brings its own
+                    (self.paper, self.gives_recipe) = (None, false);
+                    self.out.push(Out::Recipe(r));
+                }
+            }
+            Do::Four => {
+                self.finish();
+                let fatal = self.open_paper().and_then(|p| p.troubles.iter().find(|t| t.what.is_fatal()));
+                if let Some(t) = fatal {
+                    let text = self.trouble(t.what);
+                    return self.message(&text);
+                }
+                self.chosen = 0;
+                self.make_four(false);
+                self.show(Sheet::Four);
+            }
+            Do::FourMore => {
+                self.chosen = 0;
+                self.make_four(true);
+            }
+            Do::ChooseFour(n) => {
+                // once more: this is the one
+                if std::mem::replace(&mut self.chosen, n) == n {
+                    self.run(Do::TakeFour(n));
+                }
+            }
+            Do::TakeFour(n) => {
+                let Some(seed) = self.four.get(n).map(|f| f.0.clone()) else { return };
+                if let Some(r) = &mut self.recipe {
+                    r.seed = seed;
+                }
+                if self.gives_recipe { self.run(Do::SketchDone) } else { self.make(false) }
+            }
+            Do::PlayFour => {
+                self.plays = true;
+                self.run(Do::TakeFour(self.chosen));
+            }
             _ => {}
         }
     }
 
-    fn chance(&self) -> u64 {
+    pub(crate) fn chance(&self) -> u64 {
         let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
         clock ^ (self.now * 1e6) as u64
     }
@@ -496,6 +626,7 @@ impl Desk {
                 self.hand.set(doc, key, v);
             }
             Do::Mixing => self.hand.mixing = v > 0.5,
+            Do::SketchSet(key) => self.set_paper(key, n),
             Do::Share => self.hand.set_share(n as u32),
             Do::OwnerChoice => self.hand.owner = n as u8,
             Do::Tabs => self.show(Sheet::Map(n)),
@@ -530,10 +661,45 @@ impl Desk {
                 if let Some(Err(e)) = value.map(|v| r.set(id, v)) {
                     log::warn!("random map: {e}");
                 }
+                self.follow();
                 self.make(true);
             }
             _ => {}
         }
+    }
+
+    /// The settings of the random map say something about the sheet, too.
+    fn follow(&mut self) {
+        if let (Some(p), Some(r)) = (&mut self.paper, &self.recipe) {
+            p.follow(r);
+        }
+    }
+
+    /// Settings of the sheet.
+    fn set_paper(&mut self, key: &str, n: usize) {
+        let (Some(p), Some(r)) = (&mut self.paper, &mut self.recipe) else { return };
+        match key {
+            "wide" => return p.wide = (n as i32).clamp(1, crate::paper::WIDEST),
+            "mirror" => {
+                let word = p.mirrors().get(n).copied().unwrap_or("none");
+                p.set_mirror(word);
+                if let Err(e) = r.set("symmetry", word) {
+                    log::warn!("sketch: {e}");
+                }
+            }
+            "close" => {
+                let close = wusel_mapgen::sketch::Close::ALL[n.min(2)];
+                p.change(|s| s.close = close);
+            }
+            "players" => {
+                if let Err(e) = r.set("players", n as i32) {
+                    log::warn!("sketch: {e}");
+                }
+                p.follow(r);
+            }
+            _ => {}
+        }
+        self.drew();
     }
 
     /// Somebody has finished typing.
@@ -621,6 +787,14 @@ impl Desk {
 
     /// Takes into the hand what lies under the pointer.
     pub(crate) fn pick(&mut self) {
+        if self.on_paper() {
+            let at = self.spot();
+            if let Some(p) = &mut self.paper {
+                p.pick(at);
+            }
+            self.fresh = true;
+            return;
+        }
         let Some(at) = self.under() else { return };
         self.fresh = true;
         let doc = self.ed.doc();

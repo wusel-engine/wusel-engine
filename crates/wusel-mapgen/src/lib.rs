@@ -32,6 +32,18 @@
 //! - [`apply`]: runs single steps (only forests, only ores) on a map that is
 //!   open in the editor, or on a part of it, as one undo step.
 //!
+//! # Sketches
+//!
+//! A recipe can hold a [`Sketch`]: a coarse sheet with a few colours (land,
+//! water, mountain, forest …) and places where players begin, drawn by hand
+//! ([`sketch`]). What is painted is a strong wish; what is left to chance the
+//! settings decide as always. Before the first step the sheet becomes a guide
+//! for every point, with coasts and borders bent by chance, and every step
+//! asks it: where is land, where may a home be, which mountain, wood or river
+//! was meant. Without a sketch there is no guide, and the steps do what they
+//! always did. `examples/sketches` draws some and shows them beside their
+//! maps.
+//!
 //! # Codes that go on working
 //!
 //! - Every step has its own chance, from the seed and the step's name. A new
@@ -71,6 +83,7 @@ pub const TEXTS: [(&str, &str); 6] = [
 
 pub mod balance;
 mod game;
+mod guide;
 mod land;
 pub mod measure;
 mod mountains;
@@ -81,6 +94,7 @@ mod plan;
 pub mod presets;
 pub mod recipe;
 pub mod settings;
+pub mod sketch;
 mod space;
 mod starts;
 pub mod steps;
@@ -89,6 +103,7 @@ mod write;
 pub use balance::{Good, Report};
 pub use picture::Preview;
 pub use recipe::{Recipe, words};
+pub use sketch::Sketch;
 pub use steps::{Generator, Map, apply, generate, preview, sum};
 
 /// Version of the generator as a whole. It goes up with every new version of

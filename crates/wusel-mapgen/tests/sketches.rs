@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Maps made from sketches: playable like all others, the same every time,
+//! and still what somebody has drawn.
+
+#[path = "../examples/sketches/sheets.rs"]
+mod sheets;
+
+use sheets::{Pen, SHEETS};
+use wusel_map::{
+    check::{Fault, Severity, check},
+    doc::{Game, Layer},
+    grid::Images,
+    heights, rings,
+};
+use wusel_mapgen::{
+    Map, Recipe, Sketch, generate,
+    settings::GAMES,
+    sketch::{Close, Paint, Wrong},
+    sum,
+};
+
+fn recipe(game: Game, name: &str, seed: &str, close: Close) -> Recipe {
+    let (_, players, draw) = SHEETS.iter().find(|s| s.0 == name).unwrap();
+    let mut r = Recipe::new(game, seed);
+    r.set("players", *players).unwrap();
+    r.set("size", if game == Game::S2 { 96 } else { 256 }).unwrap();
+    let mut sketch = Sketch::for_recipe(&r);
+    sketch.close = close;
+    draw(&mut Pen { sketch: &mut sketch, game });
+    r.sketch = Some(sketch);
+    r
+}
+
+/// Makes a map, and everything that must not be is reported.
+fn make(r: &Recipe, what: &str) -> Map {
+    let map = generate(r).unwrap_or_else(|e| panic!("{what}: {e}"));
+    let bad: Vec<String> = check(&map.doc).into_iter().filter(|p| p.severity == Severity::Error).map(|p| p.to_string()).collect();
+    assert!(bad.is_empty(), "{what}: {bad:?}");
+    assert!(heights::too_steep(&map.doc).is_empty(), "{what}: too steep");
+    if let Some(table) = wusel_map::terrain::Table::of(map.doc.ground()) {
+        assert!(rings::misfits(&map.doc.grid(), table, map.doc.layer(Layer::Ground)).is_empty(), "{what}: borders");
+    }
+    map
+}
+
+/// Percent of the cells that became what was painted.
+fn kept(map: &Map, paint: Paint) -> Option<u32> {
+    map.kept.iter().find(|k| k.0 == paint && k.1 > 0).map(|k| k.2 * 100 / k.1)
+}
+
+fn all_sheets(game: Game) {
+    std::thread::scope(|s| {
+        for part in 0..4 {
+            s.spawn(move || {
+                for (n, (name, players, _)) in SHEETS.iter().enumerate().filter(|(n, _)| n % 4 == part) {
+                    for seed in ["amber", "birch"] {
+                        let what = format!("{game:?} {name} {seed}");
+                        let r = recipe(game, name, seed, Close::Roughly);
+                        let map = make(&r, &what);
+                        assert!(map.troubles.iter().all(|t| !t.what.is_fatal()), "{what}: {:?}", map.troubles);
+                        assert_eq!(map.report.goods.len(), *players as usize, "{what}");
+                        // small islands have no room for a mountain as large as it was drawn
+                        for (paint, least) in [(Paint::Land, 75), (Paint::Water, 75), (Paint::Mountain, 45), (Paint::River, 80)] {
+                            let share = kept(&map, paint).unwrap_or(100);
+                            assert!(share >= least, "{what}: {share} % of {}", paint.key());
+                        }
+                        assert!(r.code("0.5.0").len() < 2000, "{what}: too long for a chat");
+                        if n < 3 {
+                            let (again, notes) = Recipe::from_text(&r.code("0.5.0")).unwrap();
+                            assert!(notes.is_empty() && again == r, "{what}");
+                            assert_eq!(sum(&map.doc), sum(&generate(&again).unwrap().doc), "{what}: not the same twice");
+                        }
+                    }
+                }
+            });
+        }
+    });
+}
+
+#[test]
+fn sketches_for_settlers_2() {
+    all_sheets(Game::S2);
+}
+
+#[test]
+fn sketches_for_settlers_3() {
+    all_sheets(Game::S3);
+}
+
+#[test]
+fn sketches_for_settlers_4() {
+    all_sheets(Game::S4);
+}
+
+#[test]
+fn closely_is_closer_than_loosely() {
+    for game in GAMES {
+        let share = |close| {
+            let all = ["bay", "ring", "letter"].map(|name| {
+                let map = make(&recipe(game, name, "cedar", close), name);
+                kept(&map, Paint::Land).unwrap() + kept(&map, Paint::Water).unwrap()
+            });
+            all.iter().sum::<u32>()
+        };
+        let (loose, closely) = (share(Close::Loose), share(Close::Closely));
+        assert!(closely > loose, "{game:?}: {closely} and {loose}");
+        assert!(closely >= 540, "{game:?}: {closely} of 600");
+    }
+}
+
+/// The same sheet and another seed is another map; without the sheet the map is as it always was.
+#[test]
+fn seeds_and_sheets_matter() {
+    let a = recipe(Game::S2, "bay", "oak", Close::Roughly);
+    let (mut b, mut c, mut blank) = (a.clone(), a.clone(), a.clone());
+    b.seed = "elm".into();
+    c.sketch = None;
+    blank.sketch = Some(Sketch::for_recipe(&a));
+    let all = [&a, &b, &c].map(|r| sum(&generate(r).unwrap().doc));
+    assert!(all[0] != all[1] && all[0] != all[2]);
+    // an empty sheet says nothing, but it works
+    make(&blank, "blank");
+}
+
+#[test]
+fn a_mirrored_sheet_gives_equal_sides() {
+    for game in GAMES {
+        let mut r = Recipe::new(game, "mirror");
+        r.set("players", 2).unwrap();
+        r.set("size", if game == Game::S2 { 96 } else { 256 }).unwrap();
+        r.set("symmetry", "half_turn").unwrap();
+        let mut sketch = Sketch::for_recipe(&r);
+        // on one side only: the generator completes the other
+        let mut pen = Pen { sketch: &mut sketch, game };
+        pen.line(Paint::Land, 40, &[(30, 30), (50, 50)]);
+        pen.line(Paint::Mountain, 10, &[(24, 40), (34, 20)]);
+        pen.start(0, 30, 34);
+        r.sketch = Some(sketch);
+        let map = make(&r, "half turn");
+        assert!(map.report.difference <= 1, "{game:?}: {}", map.report.difference);
+    }
+}
+
+#[test]
+fn starts_are_where_they_were_drawn() {
+    for game in GAMES {
+        let r = recipe(game, "valley", "fir", Close::Closely);
+        let sketch = r.sketch.clone().unwrap();
+        let (sheet, map) = (sketch.grid(game), make(&r, "starts"));
+        let grid = map.doc.grid();
+        let step = i32::from(map.doc.size().0) / i32::from(sketch.size().0);
+        for (player, cell) in sketch.starts() {
+            let (x, y) = sheet.xy(cell);
+            let drawn = grid.index((i32::from(x) * step + step / 2) as u16, (i32::from(y) * step + step / 2) as u16).unwrap();
+            let (x, y) = map.doc.info().players[player].start.unwrap();
+            let far = grid.distance(drawn, grid.index(x, y).unwrap());
+            assert!(far <= step * 4, "{game:?} player {player}: {far} away, a cell is {step}");
+        }
+    }
+}
+
+/// What cannot work is said; there is a map all the same, or a plain error.
+#[test]
+fn what_cannot_work() {
+    for game in GAMES {
+        let mut r = Recipe::new(game, "trouble");
+        r.set("players", 4).unwrap();
+        r.set("size", if game == Game::S2 { 96 } else { 256 }).unwrap();
+        let wrong = |r: &Recipe, draw: &dyn Fn(&mut Pen)| {
+            let mut sketch = Sketch::for_recipe(r);
+            draw(&mut Pen { sketch: &mut sketch, game });
+            let mut r = r.clone();
+            r.sketch = Some(sketch);
+            let g = wusel_mapgen::Generator::new(&r).unwrap();
+            let before: Vec<Wrong> = g.troubles().iter().map(|t| t.what).collect();
+            if let Ok(m) = g.finish() {
+                assert!(before.iter().all(|w| m.troubles.iter().any(|t| t.what == *w)));
+                return m.troubles.iter().map(|t| t.what).collect::<Vec<_>>();
+            }
+            before
+        };
+        let sea = wrong(&r, &|p| p.all(Paint::Water));
+        assert!(sea.contains(&Wrong::NoLand), "{game:?}: {sea:?}");
+        let tiny = wrong(&r, &|p| {
+            p.all(Paint::Water);
+            p.line(Paint::Land, 24, &[(50, 50)]);
+        });
+        assert!(tiny.iter().any(|w| matches!(w, Wrong::TooFew { players: 4, room } if *room < 4)), "{game:?}: {tiny:?}");
+        let wet = wrong(&r, &|p| {
+            p.all(Paint::Water);
+            p.line(Paint::Land, 40, &[(30, 50), (30, 60)]);
+            p.start(2, 85, 20);
+        });
+        assert!(wet.contains(&Wrong::InWater(2)), "{game:?}: {wet:?}");
+    }
+}
+
+/// Whatever somebody scribbles, there is no panic.
+#[test]
+fn scribbles_by_chance() {
+    std::thread::scope(|s| {
+        for part in 0..4u32 {
+            s.spawn(move || {
+                for n in (0..40).filter(|n| n % 4 == part) {
+                    let game = GAMES[n as usize % GAMES.len()];
+                    let mut r = Recipe::new(game, &format!("chance {n}"));
+                    r.surprise(u64::from(n));
+                    r.set("size", if game == Game::S2 { 64 } else { 192 }).unwrap();
+                    if n % 3 == 0 {
+                        r.set("symmetry", "none").unwrap();
+                    }
+                    let mut sketch = Sketch::for_recipe(&r);
+                    sketch.close = Close::ALL[n as usize % 3];
+                    let mut x = n.wrapping_mul(2_654_435_761).max(1);
+                    let mut dice = |most: i32| {
+                        x ^= x << 13;
+                        x ^= x >> 17;
+                        x ^= x << 5;
+                        (x % most as u32) as i32
+                    };
+                    let grid = sketch.grid(game);
+                    for _ in 0..=dice(14) {
+                        let paint = Paint::ALL[dice(Paint::COUNT as i32) as usize];
+                        let (from, to) = (dice(grid.len() as i32) as usize, dice(grid.len() as i32) as usize);
+                        let (a, b) = (sketch.place(&grid, from), sketch.place(&grid, to));
+                        sketch.stroke(&grid, &Images::none(), a, b, dice(1400), paint);
+                    }
+                    for p in 0..dice(4) as usize {
+                        sketch.set_start(p, Some(dice(grid.len() as i32) as usize));
+                    }
+                    r.sketch = Some(sketch);
+                    let Ok(map) = generate(&r) else { continue };
+                    assert!(heights::too_steep(&map.doc).is_empty(), "{n}: {}", r.to_json());
+                    if map.troubles.iter().all(|t| !t.what.is_fatal()) {
+                        // two may be drawn side by side, but then it is said
+                        let is_said = |f: Fault| match f {
+                            Fault::StartsClose(a, b) => map.troubles.iter().any(|t| {
+                                let (a, b) = (a.into(), b.into());
+                                t.what == Wrong::TooClose(a, b) || t.what == Wrong::TooClose(b, a)
+                            }),
+                            _ => false,
+                        };
+                        let bad = check(&map.doc).into_iter().filter(|p| p.severity == Severity::Error && !is_said(p.fault));
+                        let bad: Vec<_> = bad.map(|p| p.to_string()).collect();
+                        assert!(bad.is_empty(), "{n}: {bad:?} {:?} {}", map.troubles, r.code("0.5.0"));
+                    }
+                }
+            });
+        }
+    });
+}

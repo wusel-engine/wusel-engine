@@ -9,9 +9,10 @@ use wusel_input::{
 };
 use wusel_ui::node::id;
 
-pub const SCENES: [&str; 26] = [
+pub const SCENES: [&str; 32] = [
     "ground", "height", "nature", "resources", "starts", "things", "areas", "select", "paste", "wheel", "pad", "layer", "more", "layers",
     "symmetry", "leave", "map", "players", "check", "fair", "whole", "file", "random", "tribe", "drawer", "mirrored",
+    "sheet", "sketch", "sketch-starts", "sketch-tools", "sketch-wheel", "four",
 ];
 
 /// Brings the editor to where the picture is taken.
@@ -127,6 +128,46 @@ pub fn walk(p: &mut Person, scene: &str) {
             p.choose(id("random"), 0);
             ready(p);
         }
+        "sheet" => {
+            tab(p, 5);
+            p.choose(id("sketch"), 0);
+        }
+        s if s.starts_with("sketch") || s == "four" => {
+            tab(p, 5);
+            p.choose(id("sketch"), 0);
+            scribble(p, small);
+            match s {
+                "sketch-starts" => {
+                    p.key(Key::Digit4);
+                    for at in [(0.15, -0.12), (0.4, 0.1), (0.62, 0.42)] {
+                        let at = p.land(at.0, at.1);
+                        p.press(MouseButton::Left, at);
+                    }
+                }
+                "sketch-tools" => {
+                    p.key(Key::Digit2);
+                    if small {
+                        p.click(id("tools"));
+                    }
+                }
+                "sketch-wheel" => {
+                    p.plug_pad();
+                    p.push(PadButton::Right);
+                    p.stick(PadAxis::LeftTrigger, 1.0);
+                    p.stick(PadAxis::RightTrigger, 1.0);
+                    p.wait(0.3);
+                    p.stick(PadAxis::LeftX, 0.8);
+                    p.wait(0.3);
+                }
+                "four" => {
+                    p.click(id("sketch-make").at(1));
+                    ready(p);
+                }
+                _ if small => p.click(id("settings")),
+                _ => {}
+            }
+            ready(p);
+        }
         "drawer" => {
             if small {
                 p.click(id("tools"));
@@ -135,4 +176,31 @@ pub fn walk(p: &mut Person, scene: &str) {
         _ => {}
     }
     p.wait(0.5);
+}
+
+/// Land with a mountain, a wood and a river, as somebody draws it in a hurry.
+fn scribble(p: &mut Person, small: bool) {
+    let paint = |p: &mut Person, name: &str| {
+        if small {
+            p.click(id("tools"));
+        }
+        p.click(id(&format!("paint-{name}")));
+    };
+    let x = if small { -0.2 } else { 0.1 };
+    let draw = |p: &mut Person, a: (f32, f32), b: (f32, f32)| {
+        let (a, b) = (p.land(x + a.0, a.1), p.land(x + b.0, b.1));
+        p.drag(MouseButton::Left, a, b);
+    };
+    p.key(Key::BracketRight);
+    p.key(Key::BracketRight);
+    paint(p, "land");
+    for (a, b) in [((0.0, -0.2), (0.4, -0.15)), ((0.4, -0.15), (0.45, 0.2)), ((0.05, -0.08), (0.45, 0.05)), ((0.1, 0.2), (0.4, 0.2))] {
+        draw(p, a, b);
+    }
+    paint(p, "mountain");
+    draw(p, (0.12, -0.17), (0.25, -0.12));
+    paint(p, "forest");
+    draw(p, (0.4, 0.05), (0.42, 0.15));
+    paint(p, "river");
+    draw(p, (0.2, -0.1), (0.3, 0.3));
 }
