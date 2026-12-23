@@ -10,6 +10,8 @@ use wusel_play_s3::letters::News;
 use wusel_play_s3::options::{Language, Options};
 use wusel_play_s3::{Mode, Out, Seat, trial};
 use wusel_s3::command::Command;
+use wusel_s3::geo::Pos;
+use wusel_s3::ground::Ground;
 use wusel_s3::kinds::{BuildingKind, MovableKind, People};
 use wusel_s3::state::{Options as Rules, State};
 use wusel_ui_s3::game::{Game as _, Selection};
@@ -89,29 +91,22 @@ fn another_state() {
 fn an_older_state() {
     let Some(mut desk) = desk(settlement(2, 0), &[Some(0)], Options::vanilla(), (800, 600)) else { return };
     let old = desk.state.clone();
-    let say = |what: &str, desk: &Desk| {
-        let l = &desk.table.shared().viewers[0].eyes.scene.land;
-        for (x, y) in [(56usize, 6usize), (96, 48)] {
-            let i = y * SIZE.0 as usize + x;
-            let g = desk.state.land().unwrap();
-            println!("{what} now {} ({x},{y}) fog {} light {} owner {} real {:?}", desk.state.now, l.fog[i], l.light.get(i).copied().unwrap_or(255), l.owner[i], wusel_s3::ground::Ground::owner(g, wusel_s3::geo::Pos::new(x as i32, y as i32)));
-        }
-    };
-    say("old", &desk);
-    for _ in 0..12 {
-        desk.play(5);
-        say("on", &desk);
-    }
+    desk.play(60);
     desk.state = old;
-    // The table compares the land little by little.
-    for _ in 0..10 {
-        desk.wait(0.3);
-        say("back", &desk);
-    }
+    // The table compares the land little by little: what has just changed may come later.
+    desk.wait(1.0);
+    let owners = |desk: &Desk| -> Vec<Option<u8>> {
+        let ground = desk.state.land().unwrap();
+        let points = (0..SIZE.1).flat_map(|y| (0..SIZE.0).map(move |x| Pos::new(x, y)));
+        points.map(|p| ground.owner(p)).collect()
+    };
+    let before = owners(&desk);
+    desk.wait(2.5);
+    let now = owners(&desk);
     let other = Desk::new(gpu().unwrap(), folder().unwrap(), desk.state.clone(), &[Some(0)], Options::vanilla(), (800, 600));
     let land = |desk: &Desk| desk.table.shared().viewers[0].eyes.scene.land.clone();
     let (seen, a, b) = (land(&desk).fog, land(&desk).owner, land(&other).owner);
-    let differ: Vec<_> = (0..a.len()).filter(|&i| seen[i] > EXPLORED && a[i] != b[i]).map(|i| (i % SIZE.0 as usize, i / SIZE.0 as usize, a[i], b[i])).collect();
+    let differ: Vec<_> = (0..a.len()).filter(|&i| seen[i] > EXPLORED && before[i] == now[i] && a[i] != b[i]).map(|i| (i % SIZE.0 as usize, i / SIZE.0 as usize, a[i], b[i])).collect();
     assert!(differ.is_empty(), "{} points: {:?}", differ.len(), &differ[..differ.len().min(9)]);
 }
 
