@@ -10,10 +10,12 @@
 
 use crate::arena::Id;
 use crate::economy::Supply;
+use crate::ferry::Ferry;
 use crate::ground::{Dir, Kind, Pt, STEP, Steps, Wish, caps};
 use crate::immovable::{NO_ANIMATION, animation};
 use crate::player::News;
 use crate::road::Base;
+use crate::ship::Ship;
 use crate::soldier::Soldier;
 use crate::state::{Class, State, What};
 use serde::{Deserialize, Serialize};
@@ -36,6 +38,8 @@ pub enum Signal {
     /// A ware waits for the carrier.
     Ware,
     Update,
+    /// The ferry shall go to another waterway.
+    Row,
     // soldiers
     Sleep,
     Battle,
@@ -130,6 +134,18 @@ pub enum Task {
     Fight,
     BattleMove,
     Dying,
+    /// A ferry without work.
+    Adrift,
+    /// To its waterway.
+    Row,
+    /// Whatever a ship does. `stepped`: it has just come to a new node.
+    Ship {
+        stepped: bool,
+    },
+    /// At a dock and on a ship. `ended`: it is ashore.
+    Shipping {
+        ended: bool,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -141,7 +157,7 @@ pub enum ScoutGoal {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Worker {
     pub kind: WorkerId,
-    /// A flag, a road or a building.
+    /// A flag, a road, a building or a dock.
     pub location: Option<Id>,
     pub economies: [Option<Id>; 2],
     pub ware: Option<Id>,
@@ -154,6 +170,7 @@ pub struct Worker {
     /// The first one is the scout's own house.
     pub(crate) goals: Vec<ScoutGoal>,
     pub soldier: Option<Box<Soldier>>,
+    pub ferry: Option<Ferry>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -165,6 +182,7 @@ pub struct Critter {
 pub enum Job {
     Worker(Worker),
     Critter(Critter),
+    Ship(Box<Ship>),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -188,7 +206,7 @@ pub struct Bob {
 const NEXT: u32 = 10;
 
 impl State {
-    fn new_bob(&mut self, owner: u8, job: Job, at: Pt) -> Id {
+    pub(crate) fn new_bob(&mut self, owner: u8, job: Job, at: Pt) -> Id {
         let bob = Bob {
             job,
             at,
@@ -212,7 +230,9 @@ impl State {
     }
 
     pub(crate) fn create_worker(&mut self, owner: u8, kind: WorkerId, at: Pt, location: Option<Id>) -> Id {
-        let soldier = (self.data.workers[kind.index()].kind == WorkerKind::Soldier).then(|| Box::new(self.new_soldier(kind)));
+        let what = self.data.workers[kind.index()].kind;
+        let soldier = (what == WorkerKind::Soldier).then(|| Box::new(self.new_soldier(kind)));
+        let ferry = (what == WorkerKind::Ferry).then(Ferry::default);
         let worker = Worker {
             kind,
             location: None,
@@ -224,9 +244,13 @@ impl State {
             promised: None,
             goals: Vec::new(),
             soldier,
+            ferry,
         };
         let id = self.new_bob(owner, Job::Worker(worker), at);
         self.set_location(id, location);
+        if ferry.is_some() {
+            self.ferry_begins(id);
+        }
         id
     }
 
@@ -235,17 +259,24 @@ impl State {
     }
 
     pub fn vision(&self, id: Id) -> u32 {
-        self.as_worker(id).map_or(0, |w| self.data.workers[w.kind.index()].vision_range)
+        match &self.bob(id).job {
+            Job::Worker(w) => self.data.workers[w.kind.index()].vision_range,
+            Job::Ship(s) => self.data.ships[s.kind.index()].vision_range,
+            Job::Critter(_) => 0,
+        }
     }
 
     pub(crate) fn clean_bob(&mut self, id: Id) {
         if self.as_worker(id).is_some() {
+            self.ferry_ends(id);
             self.offer_worker(id, false);
             if let Some(ware) = self.worker_mut(id).ware.take() {
                 self.remove(ware);
             }
             self.reset_tasks(id);
             self.set_location(id, None);
+        } else if self.as_ship(id).is_some() {
+            self.clean_ship(id);
         }
         while self.pop(id) {}
         let (at, owner) = (self.bob(id).at, self.owner(id));
@@ -269,6 +300,7 @@ impl State {
             return match b.job {
                 Job::Worker(_) => self.find_task(id),
                 Job::Critter(_) => self.push(id, Task::Roam { rested: false }),
+                Job::Ship(_) => self.push(id, Task::Ship { stepped: false }),
             };
         }
         match self.bob(id).tasks[self.bob(id).tasks.len() - 1] {
@@ -296,6 +328,10 @@ impl State {
             Task::Fight => self.do_fight(id),
             Task::BattleMove => self.do_battle_move(id),
             Task::Dying => self.do_dying(id),
+            Task::Adrift => self.do_adrift(id),
+            Task::Row => self.do_row(id),
+            Task::Ship { stepped } => self.do_ship(id, stepped),
+            Task::Shipping { ended } => self.do_shipping(id, ended),
         }
         if self.as_bob(id).is_some_and(|b| !b.scheduled) {
             // (nobody should come here, but nobody shall stand still for ever)
@@ -359,6 +395,11 @@ impl State {
                 }
             }
             Task::Attack(_) | Task::Defense(_) | Task::Fight | Task::BattleMove => self.fight_ends(id, &task),
+            Task::Shipping { .. } if self.worker(id).location.is_none() => {
+                for class in Class::BOTH {
+                    self.set_worker_economy(id, class, None);
+                }
+            }
             _ => {}
         }
         true
@@ -437,6 +478,7 @@ impl State {
                 None => self.worker_animation(id, "idle"),
             },
             Job::Critter(c) => animation(&self.data.critters[c.kind.index()].object, "idle"),
+            Job::Ship(s) => animation(&self.data.ships[s.kind.index()].object, "idle"),
         };
         self.show(id, a);
     }
@@ -446,6 +488,7 @@ impl State {
         let d = (dir as usize + 4) % 6;
         match &self.bob(id).job {
             Job::Critter(c) => self.data.critters[c.kind.index()].walk[d],
+            Job::Ship(s) => self.data.ships[s.kind.index()].sail[d],
             Job::Worker(w) => match &w.soldier {
                 Some(s) => self.soldier_walks(w.kind, s, d),
                 None if w.ware.is_some() => self.data.workers[w.kind.index()].walk_loaded[d],
@@ -457,8 +500,9 @@ impl State {
     /// Where it can go: bits of [`caps`].
     pub(crate) fn moves_on(&self, id: Id) -> u8 {
         match &self.bob(id).job {
-            Job::Worker(w) if self.data.workers[w.kind.index()].kind == WorkerKind::Ferry => caps::SWIM,
+            Job::Worker(w) if w.ferry.is_some() => caps::SWIM | caps::WALK,
             Job::Worker(_) => caps::WALK,
+            Job::Ship(_) => caps::SWIM,
             Job::Critter(c) => {
                 let object = &self.data.critters[c.kind.index()].object;
                 let swims = self.data.attribute("swimming").is_some_and(|a| object.attributes.binary_search(&a).is_ok());
@@ -549,8 +593,14 @@ impl State {
             return self.done(id);
         }
         let dir = dirs[usize::from(*at)];
-        *at += 1;
-        let force = *force == Force::All || (*force == Force::Last && usize::from(*at) == dirs.len());
+        let last = usize::from(*at) + 1 == dirs.len();
+        let force = *force == Force::All || (*force == Force::Last && last);
+        if self.ship_held_up(id, dir) {
+            return;
+        }
+        if let Task::Path { at, .. } = self.top(id) {
+            *at += 1;
+        }
         self.start_move(id, dir, force);
     }
 
@@ -627,6 +677,8 @@ impl State {
                 }
                 self.place_gets(location.expect("a place"), id);
             }
+            // (those on a ship belong to it)
+            None if self.has_task(id, |t| matches!(t, Task::Shipping { .. })) => {}
             None => {
                 for class in Class::BOTH {
                     self.set_worker_economy(id, class, None);
@@ -664,7 +716,8 @@ impl State {
     pub(crate) fn set_worker_economy(&mut self, id: Id, class: Class, economy: Option<Id>) {
         let w = self.worker(id);
         let (old, ware, supply, n) = (w.economies[class as usize], w.ware, w.supply, w.kind.index());
-        if old == economy {
+        // (no economy hands out ferries)
+        if old == economy || (class == Class::Workers && w.ferry.is_some()) {
             return;
         }
         self.worker_mut(id).economies[class as usize] = economy;
@@ -750,6 +803,9 @@ impl State {
     // ------------------------------------------------------------ usual tasks of workers
 
     fn find_task(&mut self, id: Id) {
+        if self.as_ferry(id).is_some() {
+            return self.start_adrift(id);
+        }
         if self.as_soldier(id).is_some_and(|s| s.health == 0) {
             return self.start_dying(id);
         }
@@ -924,13 +980,16 @@ impl State {
             }
         };
         if self.as_building(location).is_some() {
+            if self.as_dock(next).is_some() {
+                return self.start_shipping(id, next);
+            }
             return self.push(id, Task::Leave { building: location, change: true });
         }
         if self.as_flag(location).is_some() {
             if self.as_building(next).is_some() {
                 self.start_move(id, Dir::NW, true);
             } else if self.as_flag(next).is_some() {
-                let Some(road) = self.road_between(location, next) else { return self.set_location(id, None) };
+                let Some(road) = self.land_road(location, next) else { return self.set_location(id, None) };
                 let r = self.road(road);
                 let to = if r.flags[1] == next { r.dirs.len() } else { 0 };
                 self.set_location(id, Some(road));

@@ -12,6 +12,8 @@ use crate::arena::{Arena, Id};
 use crate::bob::{Bob, Critter, Job, Worker};
 use crate::building::Building;
 use crate::economy::{Economy, Request, Transfer};
+use crate::ferry::Boats;
+use crate::fleet::{Dock, Fleet};
 use crate::ground::{Ground, Kind, Pt, Standing};
 use crate::immovable::Immovable;
 use crate::player::Player;
@@ -71,6 +73,7 @@ pub enum What {
     Bob(Box<Bob>),
     Ware(Ware),
     Battle(Battle),
+    Dock(Dock),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -84,6 +87,8 @@ pub(crate) enum Event {
     Refill(u8, u16),
     /// A coroutine of the script goes on.
     Script(u32),
+    Fleet(Id),
+    Boats(Id),
 }
 
 /// Something the player should see or hear. Not part of the state.
@@ -138,6 +143,8 @@ pub struct State {
     pub(crate) economies: Arena<Economy>,
     pub(crate) requests: Arena<Request>,
     pub(crate) transfers: Arena<Transfer>,
+    pub(crate) fleets: Arena<Fleet>,
+    pub(crate) boats: Arena<Boats>,
     pub(crate) events: BTreeMap<(u32, u32), Event>,
     pub(crate) serial: u32,
     /// Where the players of the map begin.
@@ -290,6 +297,7 @@ impl State {
                     What::Bob(_) => self.act_bob(id, data),
                     What::Ware(_) => self.update_ware(id),
                     What::Battle(_) => self.act_battle(id),
+                    What::Dock(_) => {}
                 }
             }
             Event::Destroy(id) => self.destroy(id),
@@ -301,6 +309,8 @@ impl State {
             Event::Balance(economy, timer) => self.balance(economy, timer),
             Event::Refill(player, step) => self.refill(player, step),
             Event::Script(kept) => self.wake_script(kept),
+            Event::Fleet(f) => self.act_fleet(f),
+            Event::Boats(b) => self.act_boats(b),
         }
     }
 
@@ -328,6 +338,12 @@ impl State {
             What::Bob(_) => self.clean_bob(id),
             What::Ware(_) => self.clean_ware(id),
             What::Battle(_) => self.clean_battle(id),
+            What::Dock(d) => {
+                let port = d.port;
+                self.clean_dock(id);
+                self.things.remove(id);
+                return self.restore_dock(port, id);
+            }
         }
         self.things.remove(id);
     }
@@ -369,6 +385,7 @@ impl State {
             Some(What::Bob(b)) => match &b.job {
                 Job::Worker(w) => &self.data.workers[w.kind.index()].object,
                 Job::Critter(c) => &self.data.critters[c.kind.index()].object,
+                Job::Ship(s) => &self.data.ships[s.kind.index()].object,
             },
             _ => return false,
         };
@@ -382,6 +399,7 @@ impl State {
             Some(What::Bob(b)) => match &b.job {
                 Job::Worker(w) => &self.data.workers[w.kind.index()].object.name,
                 Job::Critter(c) => &self.data.critters[c.kind.index()].object.name,
+                Job::Ship(s) => &self.data.ships[s.kind.index()].object.name,
             },
             _ => "",
         }

@@ -263,7 +263,7 @@ impl Table {
         for place in &mut self.places {
             place.road = None;
             place.shown.areas.clear();
-            place.windows.retain(|w| !matches!(w.topic, Topic::Building(_) | Topic::Attack(_) | Topic::Economy(_)));
+            place.windows.retain(|w| !matches!(w.topic, Topic::Building(_) | Topic::Attack(_) | Topic::Economy(_) | Topic::Ship(_) | Topic::Luggage(_)));
             place.worlds.values_mut().for_each(|w| w.follow = None);
         }
     }
@@ -787,10 +787,11 @@ fn plan(state: &State, place: &Place, eyes: &Eyes, _: &Options) -> HashMap<Pt, u
             at = next;
         }
     };
-    lay(road.nodes[0], &road.dirs, road::BUSY);
+    let kinds = if road.water.is_some() { [road::WATER; 2] } else { [road::BUSY, road::USUAL] };
+    lay(road.nodes[0], &road.dirs, kinds[0]);
     if !place.touch && place.item(place.local()).is_none() {
         let way = road.way(state, player, place.node(&eyes.land));
-        lay(road.end(), &way.unwrap_or_default(), road::USUAL);
+        lay(road.end(), &way.unwrap_or_default(), kinds[1]);
     }
     all
 }
@@ -812,13 +813,14 @@ fn signs(state: &State, place: &Place, options: &Options) -> Vec<(Pt, Sign)> {
                 if road.nodes.contains(&p) || road.way(state, player, p).is_none_or(|w| w.len() != 1) {
                     continue;
                 }
-                let sign = match state.ground.slope(road.end(), d) {
-                    ..=-4 => Sign::SteepDown,
-                    4.. => Sign::SteepUp,
-                    ..=-2 => Sign::Down,
-                    2.. => Sign::Up,
-                    _ => Sign::Even,
+                let (land, water) = match state.ground.slope(road.end(), d) {
+                    ..=-4 => (Sign::SteepDown, Sign::WaterSteepDown),
+                    4.. => (Sign::SteepUp, Sign::WaterSteepUp),
+                    ..=-2 => (Sign::Down, Sign::WaterDown),
+                    2.. => (Sign::Up, Sign::WaterUp),
+                    _ => (Sign::Even, Sign::WaterEven),
                 };
+                let sign = if road.water.is_some() { water } else { land };
                 all.push((p, sign));
             }
         }

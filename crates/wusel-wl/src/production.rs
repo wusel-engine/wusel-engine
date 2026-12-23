@@ -184,9 +184,11 @@ impl State {
         }
         let time = self.time;
         self.production_mut(id).last_end = time;
+        self.open_yard(id);
     }
 
     pub(crate) fn clean_production(&mut self, id: Id) {
+        self.close_yard(id);
         for n in 0..self.production(id).positions.len() {
             let p = &mut self.production_mut(id).positions[n];
             let (worker, request) = (p.worker.take(), p.request.take());
@@ -762,10 +764,7 @@ impl State {
             self.production_mut(id).stack.last_mut().expect("a program").object = Some(one);
             return self.call_main_worker(id);
         }
-        if !self.ship_wanted(id) {
-            return self.end_site_program(id, Some(Outcome::Skipped));
-        }
-        let places = self.ship_places(id, radius);
+        let Some(places) = self.ship_places(id) else { return self.end_site_program(id, Some(Outcome::Skipped)) };
         if places.is_empty() {
             return self.end_site_program(id, Some(Outcome::Failed));
         }

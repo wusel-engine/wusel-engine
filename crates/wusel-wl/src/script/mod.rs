@@ -24,6 +24,7 @@
 mod kinds;
 mod land;
 mod people;
+mod sea;
 mod things;
 pub mod words;
 
@@ -145,7 +146,7 @@ pub struct Script {
     pub said: Vec<String>,
 }
 
-const TABLES: [&[(&str, Function)]; 5] = [GLOBALS, people::METHODS, land::METHODS, things::METHODS, kinds::METHODS];
+const TABLES: [&[(&str, Function)]; 6] = [GLOBALS, people::METHODS, land::METHODS, things::METHODS, kinds::METHODS, sea::METHODS];
 
 fn functions() -> impl Iterator<Item = &'static (&'static str, Function)> {
     TABLES.into_iter().flatten()

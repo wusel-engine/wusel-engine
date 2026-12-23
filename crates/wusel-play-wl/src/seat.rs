@@ -49,23 +49,33 @@ pub struct Road {
     pub dirs: Vec<Dir>,
     /// All places on it, from its flag on.
     pub nodes: Vec<Pt>,
+    /// A waterway, and the most steps that it can have.
+    pub water: Option<u32>,
 }
 
 impl Road {
     pub fn new(from: Pt) -> Road {
-        Road { dirs: Vec::new(), nodes: vec![from] }
+        Road { dirs: Vec::new(), nodes: vec![from], water: None }
     }
 
     pub fn end(&self) -> Pt {
         self.nodes[self.nodes.len() - 1]
     }
 
-    /// The way on to a place, if there is one.
+    /// The way on to a place, if there is one. A waterway may be too long for
+    /// it: then as far as it can go.
     pub fn way(&self, state: &State, player: u8, to: Pt) -> Option<Vec<Dir>> {
         let not: HashSet<Pt> = self.nodes.iter().copied().filter(|p| *p != self.end()).collect();
-        let steps = Steps::RoadExcept { player, caps: caps::WALK, not: &not };
         let wish = Wish { both_ways: true, ..Wish::default() };
-        Some(state.ground.path(self.end(), to, steps, wish)?.dirs).filter(|d| !d.is_empty())
+        let steps = match self.water {
+            Some(_) => Steps::Waterway { player, not: &not },
+            None => Steps::RoadExcept { player, caps: caps::WALK, not: &not },
+        };
+        let mut dirs = state.ground.path(self.end(), to, steps, wish)?.dirs;
+        if let Some(most) = self.water {
+            dirs.truncate((most as usize).saturating_sub(self.dirs.len()));
+        }
+        Some(dirs).filter(|d| !d.is_empty())
     }
 
     pub fn go(&mut self, state: &State, way: &[Dir]) {
@@ -442,6 +452,10 @@ impl Place {
                 }
             }
             Act::Road(p) => self.begin_road(p),
+            Act::Waterway(p) => {
+                self.begin_road(p);
+                self.road = Some(Road { water: Some(a.state.longest_waterway), ..Road::new(p) });
+            }
             Act::EndRoad(p) => self.end_road(p),
             Act::CancelRoad => self.road = None,
             Act::Build(at, kind) => {
@@ -564,7 +578,7 @@ impl Place {
     fn end_road(&mut self, at: Pt) {
         let Some(road) = self.road.take().filter(|r| r.end() == at && !r.dirs.is_empty()) else { return };
         let from = road.nodes[0];
-        self.order(Order::Road { from, dirs: road.dirs.clone(), waterway: false });
+        self.order(Order::Road { from, dirs: road.dirs.clone(), waterway: road.water.is_some() });
         if self.ctrl || self.shift {
             let step = if self.shift { 1 } else { 2 };
             let inner = &road.nodes[1..road.nodes.len() - 1];
@@ -580,8 +594,9 @@ impl Place {
         let flag_fits = |p: Pt| a.state.ground.caps_for(player, p) & caps::FLAG != 0;
         if p == road.end() {
             let flag = Some(p).filter(|p| !road.dirs.is_empty() && flag_fits(*p));
+            let (from, water) = (road.nodes[0], road.water.is_some());
             self.road = Some(road);
-            self.open(a, Topic::RoadPlace { flag });
+            self.open(a, Topic::RoadPlace { flag, from, water });
             return;
         }
         if road.cut(p) {
@@ -590,6 +605,13 @@ impl Place {
         }
         if let Some(way) = road.way(a.state, player, p) {
             road.go(a.state, &way);
+            if road.end() != p {
+                // (it cannot be that long)
+                let (from, water) = (road.nodes[0], true);
+                self.road = Some(road);
+                self.open(a, Topic::RoadPlace { flag: None, from, water });
+                return;
+            }
             let on_road = matches!(a.state.thing_at(p).and_then(|t| a.state.thing(t.0)).map(|t| &t.what), Some(What::Road(_)));
             self.road = Some(road);
             if ends(p) || (on_road && flag_fits(p)) {
@@ -614,6 +636,10 @@ impl Place {
         let sees = self.seat.player.is_none_or(|x| state.sees(x, p));
         if !sees {
             return;
+        }
+        let mine = |id: &Id| state.as_ship(*id).is_some() && self.seat.player.is_none_or(|x| x == state.owner(*id));
+        if let Some(ship) = state.ground.region(p, 1).find_map(|q| state.ground[q].bobs.iter().copied().find(mine)) {
+            return self.show(a, Topic::Ship(ship));
         }
         let there = state.thing_at(p).map(|t| t.0).filter(|id| state.as_building(*id).is_some());
         if let Some(id) = there {
@@ -1260,7 +1286,7 @@ mod tests {
     #[test]
     fn a_road_can_be_shortened() {
         let p = |n: u16| Pt::new(n, 0);
-        let mut road = Road { dirs: vec![Dir::E; 4], nodes: (0..5).map(p).collect() };
+        let mut road = Road { dirs: vec![Dir::E; 4], nodes: (0..5).map(p).collect(), water: None };
         assert!(!road.cut(p(9)));
         assert!(road.cut(p(2)));
         assert_eq!((road.end(), road.dirs.len()), (p(2), 2));

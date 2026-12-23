@@ -67,7 +67,10 @@ pub(super) const METHODS: &[(&str, Function)] = &[
         s.ground.recalc_all();
         Ok(Vec::new())
     }),
-    ("Map.recalculate_seafaring", |_, _, _| Ok(Vec::new())),
+    ("Map.recalculate_seafaring", |s, _, _| {
+        s.recalc_seafaring();
+        Ok(Vec::new())
+    }),
     ("Map.set_port_space", |s, _, a| {
         let p = Pt::new(a.integer(1)?.clamp(0, 65535) as u16, a.integer(2)?.clamp(0, 65535) as u16);
         if !s.ground.size.contains(p) {

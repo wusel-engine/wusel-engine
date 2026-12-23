@@ -73,6 +73,8 @@ pub struct Settings {
     pub soldiers: Option<(u32, u32)>,
     pub preference: Option<Preference>,
     pub policies: Vec<(Item, Policy)>,
+    /// Of a port: begin with an expedition as soon as it stands.
+    pub expedition: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -468,6 +470,16 @@ impl State {
         }
     }
 
+    pub(crate) fn remove_queue(&mut self, id: Id, n: usize) {
+        self.close_queue(id, n);
+        self.building_mut(id).queues.remove(n);
+        for i in n..self.building(id).queues.len() {
+            if let Some(r) = self.building(id).queues[i].request {
+                self.request_mut(r).purpose = Purpose::Queue(i as u8);
+            }
+        }
+    }
+
     pub(crate) fn fill_queue(&mut self, id: Id, n: usize, filled: u32) {
         let q = &self.building(id).queues[n];
         let filled = filled.min(q.size);
@@ -547,6 +559,8 @@ impl State {
         }
         if self.building(id).site().is_some() {
             self.site_gets_ware(id);
+        } else if let Some(d) = self.dock_of(id) {
+            self.check_expedition(d);
         }
     }
 
@@ -613,6 +627,9 @@ impl State {
         }
         for (item, policy) in &s.policies {
             self.set_policy(id, *item, *policy);
+        }
+        if s.expedition && self.dock_of(id).is_some_and(|d| !self.dock(d).collecting) {
+            self.toggle_expedition(id);
         }
     }
 

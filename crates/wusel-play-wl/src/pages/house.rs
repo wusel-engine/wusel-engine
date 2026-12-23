@@ -70,6 +70,9 @@ pub fn building(ask: &Ask, id: Id) -> Option<Page> {
             }
             all.push((image("menu_tab_wares"), ask.t("Wares"), stock::warehouse(ask, id, owner, w, Class::Wares)));
             all.push((image("menu_tab_workers"), ask.t("Workers"), stock::warehouse(ask, id, owner, w, Class::Workers)));
+            if let Some(d) = w.dock {
+                all.extend(super::sea::port(ask, id, owner, d));
+            }
             if w.most > 0 {
                 let node = garrison(ask, id, owner, &w.soldiers, (0, w.garrison, w.most), w.preference);
                 all.push((image("menu_tab_military"), ask.t("Soldiers"), node));
@@ -127,6 +130,16 @@ fn buttons(ask: &Ask, id: Id, owner: u8, b: &Building) -> Node {
             }
             all.push(space(17.0, 34.0));
         }
+        let site = b.construction().filter(|s| state.port(s.becomes));
+        let collects = match &b.part {
+            Use::Warehouse(w) => w.dock.and_then(|d| state.as_dock(d)).map(|d| d.collecting),
+            _ => site.map(|s| s.settings.expedition),
+        };
+        if let Some(on) = collects.filter(|_| state.seafaring) {
+            let (picture, tip) = if on { ("cancel_expedition", "Cancel the expedition") } else { ("start_expedition", "Start an expedition") };
+            all.push(button(image(picture)).act(Act::Order(Order::Expedition(id))).tip(ask.t(tip)));
+            all.push(space(17.0, 34.0));
+        }
         let into = ask.building(b.meant()).enhancement.as_ref().filter(|e| state.players[usize::from(owner)].buildings[e.building.index()]);
         if let Some(e) = into.filter(|_| !matches!(b.part, Use::Dismantling(_))) {
             let name = ask.f("Enhance to %s", &[&ask.building(e.building).object.descname]);
@@ -166,7 +179,7 @@ fn endless_helps(site: &wusel_formats_wl::model::ProductionSite) -> bool {
 // ------------------------------------------------------------------ stores
 
 /// One store of wares or workers, there or planned.
-struct Slot {
+pub(super) struct Slot {
     item: Item,
     size: u32,
     wanted: u32,
@@ -176,7 +189,7 @@ struct Slot {
 }
 
 impl Slot {
-    fn of(b: &Building, q: &wusel_wl::building::Queue) -> Slot {
+    pub(super) fn of(b: &Building, q: &wusel_wl::building::Queue) -> Slot {
         Slot { item: q.item, size: q.size, wanted: q.wanted, filled: q.filled(), coming: 0, priority: b.priority(q.item) }
     }
 }
@@ -190,7 +203,7 @@ const PRIORITIES: [(Priority, &str); 5] = [
 ];
 
 /// `fixed`: only shown.
-fn queue(ask: &Ask, id: Id, owner: u8, q: Slot, fixed: bool) -> Node {
+pub(super) fn queue(ask: &Ask, id: Id, owner: u8, q: Slot, fixed: bool) -> Node {
     let able = ask.rules(owner) && !fixed;
     let icon = ask.item(q.item).icon.clone().unwrap_or_default();
     let want = |n: u32| Act::Order(Order::Queue { building: id, item: q.item, wanted: n });

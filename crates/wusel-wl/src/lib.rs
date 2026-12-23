@@ -22,6 +22,7 @@
 //! | [`building`], [`warehouse`], [`site`] | `Building`, `InputQueue`, `Warehouse`, `ConstructionSite`, `DismantleSite` |
 //! | [`production`], [`training`], [`military`] | `ProductionSite`, `ProductionProgram`, `TrainingSite`, `MilitarySite` |
 //! | [`soldier`] | `Soldier`, `Battle` |
+//! | [`ship`], [`fleet`] | `Ship`, `PortDock`, `ShipFleet` with its schedule, `ExpeditionBootstrap` |
 //! | [`script`] | the Lua interface, win conditions |
 //! | [`player`], [`order`], [`start`] | `Player`, the player commands, the starting conditions |
 //!
@@ -34,7 +35,7 @@
 //!   hunting animals come from a small table.
 //! - A warehouse that is destroyed sends at most 500 workers of a kind away;
 //!   the rest is lost instead of waiting for ever in a house that is gone.
-//! - Ships, ferries, markets and naval warfare are not there yet.
+//! - Ferries, markets and naval warfare are not there yet.
 
 pub mod arena;
 pub mod bob;
@@ -42,6 +43,8 @@ pub mod building;
 pub mod critter;
 pub mod diary;
 pub mod economy;
+pub mod ferry;
+pub mod fleet;
 pub mod ground;
 pub mod immovable;
 pub mod military;
@@ -51,7 +54,7 @@ pub mod production;
 pub mod road;
 pub mod save_layout;
 pub mod script;
-mod ship;
+pub mod ship;
 pub mod site;
 pub mod soldier;
 pub mod start;

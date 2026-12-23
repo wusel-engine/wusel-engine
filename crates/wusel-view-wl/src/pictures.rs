@@ -38,9 +38,15 @@ pub enum Sign {
     SteepUp,
     Down,
     SteepDown,
+    /// The same for a waterway.
+    WaterEven,
+    WaterUp,
+    WaterSteepUp,
+    WaterDown,
+    WaterSteepDown,
 }
 
-const SIGNS: [(Sign, &str); 14] = [
+const SIGNS: [(Sign, &str); 19] = [
     (Sign::Flag, "set_flag"),
     (Sign::Small, "small"),
     (Sign::Medium, "medium"),
@@ -55,6 +61,11 @@ const SIGNS: [(Sign, &str); 14] = [
     (Sign::SteepUp, "road_building_red"),
     (Sign::Down, "road_building_yellowdown"),
     (Sign::SteepDown, "road_building_reddown"),
+    (Sign::WaterEven, "waterway_building_even"),
+    (Sign::WaterUp, "waterway_building_up"),
+    (Sign::WaterSteepUp, "waterway_building_steepup"),
+    (Sign::WaterDown, "waterway_building_down"),
+    (Sign::WaterSteepDown, "waterway_building_steepdown"),
 ];
 
 /// Every animation of the data has a number.

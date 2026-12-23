@@ -8,9 +8,8 @@ use crate::art::{Image, Rgb};
 use crate::client::Client;
 use crate::node::{Node, button, column, picture, row, text, wrapped};
 use crate::window::Window;
-use wusel_formats_wl::model::{BuildingId, BuildingKind, Data, Item, WareId, Wares, WorkerId};
+use wusel_formats_wl::model::{BuildingId, Data, Item, WareId, Wares, WorkerId};
 use wusel_formats_wl::po::Texts;
-use wusel_formats_wl::program::{SiteAction, WorkerAction};
 use wusel_s2::geometry::Pt;
 use wusel_view_wl::minimap::Layers;
 use wusel_wl::script::{self, words::Words};
@@ -169,6 +168,11 @@ impl<'a> Ask<'a> {
         Image::file(self.building(b).object.icon.clone().unwrap_or_default())
     }
 
+    pub fn ship_icon(&self) -> Image {
+        let ship = self.state.tribe(self.subject()).ship;
+        Image::file(self.data().ships[ship.index()].object.icon.clone().unwrap_or_default())
+    }
+
     pub fn item_icon(&self, item: Item) -> Image {
         Image::file(self.item(item).icon.clone().unwrap_or_default())
     }
@@ -281,32 +285,7 @@ impl Words for Ask<'_> {
 
 /// See [`Ask::reach`].
 pub fn reach(data: &Data, kind: BuildingId) -> Vec<u32> {
-    let b = &data.buildings[kind.index()];
-    let mut all = Vec::new();
-    match &b.kind {
-        BuildingKind::ProductionSite(site) | BuildingKind::TrainingSite(site, _) => {
-            let worker = site.working_positions.first().map(|w| &data.workers[w.0.index()]);
-            for action in site.programs.iter().flat_map(|p| &p.program.actions) {
-                match action {
-                    SiteAction::Mine { radius, .. } | SiteAction::Construct { radius, .. } => all.push(*radius),
-                    SiteAction::CallWorker { program, .. } => {
-                        let actions = worker.and_then(|w| w.program(program)).into_iter().flat_map(|p| &p.actions);
-                        all.extend(actions.filter_map(|a| match a {
-                            WorkerAction::FindObject { radius, .. } => *radius,
-                            WorkerAction::FindSpace { radius, .. } => Some(*radius),
-                            _ => None,
-                        }));
-                    }
-                    _ => {}
-                }
-            }
-        }
-        _ => all.push(b.conquers()),
-    }
-    all.retain(|r| *r > 0);
-    all.sort();
-    all.dedup();
-    all
+    data.reach(kind)
 }
 
 #[cfg(test)]

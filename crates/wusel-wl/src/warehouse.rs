@@ -57,6 +57,8 @@ pub struct Warehouse {
     pub most: u32,
     pub preference: Preference,
     pub(crate) request: Option<Id>,
+    /// Of a port.
+    pub dock: Option<Id>,
 }
 
 impl Warehouse {

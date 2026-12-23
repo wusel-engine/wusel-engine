@@ -130,6 +130,12 @@ pub(super) const METHODS: &[(&str, Function)] = &[
             all.dedup();
             return s.asked(lua, a, all, |_, item| kinds.iter().filter(|k| **k == item).count() as u32);
         }
+        if let Some(ship) = s.as_ship(id) {
+            return s.loads_asked(lua, a, &ship.loads, Class::Wares);
+        }
+        if let Some(d) = s.as_dock(id) {
+            return s.loads_asked(lua, a, &d.waiting, Class::Wares);
+        }
         s.stock_of(id)?;
         let all = s.tribe(s.owner(id)).wares.iter().flatten().map(|w| Item::Ware(w.ware)).collect();
         s.asked(lua, a, all, |s, item| s.warehouse(id).stock(item))
@@ -140,6 +146,12 @@ pub(super) const METHODS: &[(&str, Function)] = &[
         if s.is_warehouse(id) {
             let all = s.tribe(s.owner(id)).workers.iter().flatten().map(|w| Item::Worker(w.worker)).collect();
             return s.asked(lua, a, all, |s, item| s.warehouse(id).stock(item));
+        }
+        if let Some(ship) = s.as_ship(id) {
+            return s.loads_asked(lua, a, &ship.loads, Class::Workers);
+        }
+        if let Some(d) = s.as_dock(id) {
+            return s.loads_asked(lua, a, &d.waiting, Class::Workers);
         }
         let all: Vec<Item> = s.places_for(id).into_iter().map(|w| Item::Worker(w.0)).collect();
         let here: Vec<Item> = s.base(id).into_iter().flat_map(|b| &b.workers).map(|w| Item::Worker(s.worker(*w).kind)).collect();
@@ -232,7 +244,7 @@ impl State {
         Ok(id)
     }
 
-    fn house_of(&self, v: &Value) -> Result<Id> {
+    pub(super) fn house_of(&self, v: &Value) -> Result<Id> {
         let id = self.thing_of(v)?;
         if self.as_building(id).is_some() { Ok(id) } else { wrong("a building was expected") }
     }
@@ -247,7 +259,7 @@ impl State {
     }
 
     /// `(name, number)` or a table of them.
-    fn counted_items(&self, lua: &Lua, a: &Args) -> Result<Vec<(Item, u32)>> {
+    pub(super) fn counted_items(&self, lua: &Lua, a: &Args) -> Result<Vec<(Item, u32)>> {
         let number = |v: &Value| v.integer().filter(|n| *n >= 0).map(|n| n.min(1_000_000) as u32).ok_or_else(|| wusel_lua::Error::new("a number was expected"));
         if a.get(1).text().is_some() {
             return Ok(vec![(self.item(&a.text(1)?.to_string())?, number(a.get(2))?)]);
@@ -262,7 +274,7 @@ impl State {
     }
 
     /// A number for one name, a table for a list of them or for `all`.
-    fn asked(&mut self, lua: &mut Lua, a: &Args, all: Vec<Item>, count: impl Fn(&State, Item) -> u32) -> Result<Vec<Value>> {
+    pub(super) fn asked(&self, lua: &mut Lua, a: &Args, all: Vec<Item>, count: impl Fn(&State, Item) -> u32) -> Result<Vec<Value>> {
         let items = match a.get(1).text() {
             Some(t) if t.is("all") => all,
             Some(t) => return one(int(count(self, self.item(&t.to_string())?))),
@@ -472,7 +484,12 @@ impl State {
             let l = self.levels(s);
             match wanted.iter_mut().find(|w| w.0 == l && w.1 > 0) {
                 Some(w) => w.1 -= 1,
-                None => self.remove(s),
+                None => {
+                    if warehouse {
+                        self.warehouse_forgets(id, s);
+                    }
+                    self.remove(s);
+                }
             }
         }
         let (kind, at) = (self.tribe(owner).soldier, self.building(id).at);
@@ -501,6 +518,7 @@ impl State {
             Some(What::Building(b)) => self.data.buildings[b.kind.index()].kind.type_name(),
             Some(What::Bob(b)) => match &b.job {
                 Job::Critter(_) => "critter",
+                Job::Ship(_) => "ship",
                 Job::Worker(w) => match self.data.workers[w.kind.index()].kind {
                     WorkerKind::Soldier => "soldier",
                     WorkerKind::Carrier => "carrier",
@@ -510,6 +528,7 @@ impl State {
             },
             Some(What::Ware(_)) => "ware",
             Some(What::Battle(_)) => "battle",
+            Some(What::Dock(_)) => "portdock",
             None => "",
         }
     }
@@ -521,6 +540,7 @@ impl State {
             Some(What::Bob(b)) => match &b.job {
                 Job::Worker(w) => object(class::WORKER, w.kind.0.into()),
                 Job::Critter(c) => object(class::CRITTER, c.kind.0.into()),
+                Job::Ship(s) => object(class::SHIP, s.kind.0.into()),
             },
             _ => Value::Nil,
         }
@@ -553,6 +573,7 @@ impl State {
             What::Bob(b) => match name {
                 "field" => self.field(b.at),
                 "location" => thing(self.as_worker(id).and_then(|w| w.location)),
+                _ if self.as_ship(id).is_some() => return Ok(self.ship_get(id, name)),
                 _ => match (self.as_soldier(id), name) {
                     (Some(s), "health_level") => int(s.level(Skill::Health)),
                     (Some(s), "attack_level") => int(s.level(Skill::Attack)),
@@ -597,6 +618,7 @@ impl State {
                 _ => return Ok(None),
             },
             What::Building(b) => return self.house_get(lua, id, name, b.flag),
+            What::Dock(_) => return Ok(self.dock_get(id, name)),
             _ => return Ok(None),
         }))
     }
@@ -636,7 +658,8 @@ impl State {
                 let all = &self.tribe(self.owner(id)).warehouse_names;
                 all.get(usize::from(w.name.0)).map_or("", |n| n.as_str()).into()
             }
-            ("portdock" | "expedition_in_progress", Use::Warehouse(_)) => Value::Nil,
+            ("portdock", Use::Warehouse(w)) => w.dock.map_or(Value::Nil, |d| object(class::THING, d.packed())),
+            ("expedition_in_progress", Use::Warehouse(w)) => w.dock.is_some_and(|d| self.dock(d).collecting).into(),
             _ => return Ok(None),
         }))
     }
@@ -650,6 +673,9 @@ impl State {
             }
             self.soldier_mut(id).health = n as u32;
             return Ok(true);
+        }
+        if self.as_ship(id).is_some() {
+            return Ok(self.ship_set(id, name, v));
         }
         if self.as_building(id).is_none() {
             return Ok(false);

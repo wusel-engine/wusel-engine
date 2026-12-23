@@ -11,6 +11,7 @@ use crate::arena::Id;
 use crate::building::{Former, Use};
 use crate::economy::{Policy, Priority};
 use crate::ground::{Dir, Kind, Pt, caps};
+use crate::ship::Goal;
 use crate::soldier::Preference;
 use crate::state::{Class, State, What, class, number};
 use serde::{Deserialize, Serialize};
@@ -52,11 +53,33 @@ pub enum Order {
     Peace { player: u8, on: bool },
     /// Everything burns.
     GiveUp,
+    /// A port begins to collect for an expedition, or stops it.
+    Expedition(Id),
+    /// Something more for it, or not after all.
+    Luggage { port: Id, item: Item, add: bool },
+    /// Ships on an expedition: straight on, or stop.
+    Course { ship: Id, dir: Option<Dir> },
+    Around { ship: Id, clockwise: bool },
+    Sail { ship: Id, goal: Option<Goal> },
+    /// Builds a port where it is.
+    Land(Id),
+    /// Back home.
+    Return(Id),
+    Sink(Id),
+    Rename { ship: Id, name: String },
+    /// How many ships the shipyards build for a fleet.
+    Fleet { fleet: Id, ships: u32 },
+    /// How many ferries shall wait for work.
+    Ferries { boats: Id, ferries: u32 },
 }
 
 impl State {
     fn mine(&self, player: u8, id: Id) -> bool {
         player > 0 && self.owner(id) == player
+    }
+
+    fn my_ship(&self, player: u8, id: Id) -> bool {
+        self.mine(player, id) && self.as_ship(id).is_some()
     }
 
     fn my_building(&self, player: u8, id: Id) -> bool {
@@ -157,8 +180,12 @@ impl State {
                     return true;
                 }
                 let b = self.building(*building);
-                let (Some(n), true) = (b.queue(*item), b.production().is_some()) else { return false };
+                let collects = b.production().is_some() || self.dock_of(*building).is_some();
+                let (Some(n), true) = (b.queue(*item), collects) else { return false };
                 self.want_in_queue(*building, n, *wanted);
+                if let Some(d) = self.dock_of(*building) {
+                    self.check_expedition(d);
+                }
                 true
             }
             Order::Priority { building, ware, priority } => {
@@ -242,6 +269,58 @@ impl State {
                 let all: Vec<Id> = self.things.iter().filter(|(_, t)| t.owner == player && matches!(t.what, What::Building(_) | What::Flag(_))).map(|t| t.0).collect();
                 all.into_iter().for_each(|id| self.destroy_soon(id));
                 true
+            }
+            Order::Expedition(building) => {
+                if !self.my_building(player, *building) {
+                    return false;
+                }
+                if let Use::Construction(s) = &mut self.building_mut(*building).part {
+                    s.settings.expedition ^= true;
+                    return true;
+                }
+                self.toggle_expedition(*building)
+            }
+            Order::Luggage { port, item, add } => self.my_building(player, *port) && self.known_item(*item) && self.expedition_item(*port, *item, *add),
+            Order::Course { ship, dir } => {
+                let fits = self.my_ship(player, *ship) && self.may_command(*ship) && dir.is_none_or(|d| self.open_water(*ship)[d as usize]);
+                if fits {
+                    self.set_course(*ship, *dir);
+                }
+                fits
+            }
+            Order::Around { ship, clockwise } => {
+                let fits = self.my_ship(player, *ship) && self.may_command(*ship);
+                if fits {
+                    self.sail_around(*ship, *clockwise);
+                }
+                fits
+            }
+            Order::Sail { ship, goal } => self.my_ship(player, *ship) && self.may_command(*ship) && self.send_ship(*ship, *goal),
+            Order::Land(ship) => self.my_ship(player, *ship) && self.land_here(*ship),
+            Order::Return(ship) => self.my_ship(player, *ship) && self.cancel_voyage(*ship),
+            Order::Sink(ship) => self.my_ship(player, *ship) && self.sink_ship(*ship),
+            Order::Rename { ship, name } => {
+                const MOST: usize = 40;
+                let name: String = name.trim().chars().filter(|c| !c.is_control()).take(MOST).collect();
+                let fits = self.my_ship(player, *ship) && !name.is_empty();
+                if fits {
+                    self.ship_mut(*ship).name = name;
+                }
+                fits
+            }
+            Order::Fleet { fleet, ships } => {
+                let fits = self.fleet(*fleet).is_some_and(|f| f.player == player);
+                if fits {
+                    self.set_fleet_target(*fleet, *ships);
+                }
+                fits
+            }
+            Order::Ferries { boats, ferries } => {
+                let fits = self.boats.get(*boats).is_some_and(|b| b.player == player);
+                if fits {
+                    self.set_boats_target(*boats, *ferries);
+                }
+                fits
             }
         }
     }

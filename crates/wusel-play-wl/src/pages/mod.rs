@@ -8,6 +8,7 @@ mod land;
 mod menus;
 mod news;
 mod numbers;
+mod sea;
 mod stock;
 
 use crate::act::{Act, Subject, Sure, Topic};
@@ -35,10 +36,13 @@ impl Page {
 pub fn page(ask: &Ask) -> Option<Page> {
     match &ask.window.topic {
         Topic::Place(p) => land::place(ask, *p),
-        Topic::RoadPlace { flag } => Some(land::road(ask, *flag)),
+        Topic::RoadPlace { flag, from, water } => Some(land::road(ask, *flag, *from, *water)),
         Topic::Building(id) => house::building(ask, *id),
         Topic::Economy(flag) => stock::economy(ask, *flag),
         Topic::Attack(id) => land::attack(ask, *id),
+        Topic::Ship(id) => sea::ship(ask, *id),
+        Topic::Ships => Some(sea::ships(ask)),
+        Topic::Luggage(port) => sea::luggage(ask, *port),
         Topic::Sure(sure) => question(ask, sure),
         Topic::MainMenu => Some(menus::main(ask)),
         Topic::MapMenu => Some(menus::map(ask)),
@@ -114,6 +118,8 @@ pub fn rich(words: &str, width: f32) -> Node {
 
 fn question(ask: &Ask, sure: &Sure) -> Option<Page> {
     let gone = |id: &wusel_wl::Id| ask.state.as_building(*id).is_none_or(|_| !ask.rules(ask.state.owner(*id)));
+    let ship = |id: &wusel_wl::Id| ask.state.as_ship(*id).filter(|_| ask.rules(ask.state.owner(*id)));
+    let named;
     let keep = ask.window.value != 0;
     let mut extra = None;
     let (title, body, act) = match sure {
@@ -136,6 +142,14 @@ fn question(ask: &Ask, sure: &Sure) -> Option<Page> {
                 extra = Some("Any wares left in the building will be dropped out by the builder, increasing the enhancing time");
             }
             ("Enhance building?", "Do you really want to enhance this building?", Act::Order(Order::Enhance { building: *id, into: *into, keep }))
+        }
+        Sure::Sink(id) => {
+            named = ask.f("Do you really want to sink %s?", &[&ship(id)?.name]);
+            ("Sink the ship?", named.as_str(), Act::Order(Order::Sink(*id)))
+        }
+        Sure::EndExpedition(id) => {
+            ship(id)?;
+            ("Cancel expedition?", "Do you really want to cancel the active expedition?", Act::Order(Order::Return(*id)))
         }
         Sure::Resign => ("Resign?", "Do you really want to give up and become a spectator?", Act::Order(Order::GiveUp)),
         Sure::Leave => ("Exit Game", "Are you sure you wish to exit this game?", Act::Leave),

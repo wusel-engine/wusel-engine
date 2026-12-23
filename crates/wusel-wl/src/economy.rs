@@ -238,6 +238,11 @@ impl<'a> Search<'a> {
                 }
                 self.push(other, cost.saturating_add(c), Some(id));
             }
+            if let Some(dock) = flag.building.and_then(|b| self.state.dock_of(b)) {
+                for (other, c) in self.state.over_the_sea(dock) {
+                    self.push(other, cost.saturating_add(c), Some(id));
+                }
+            }
             return Some((id, cost));
         }
     }
@@ -783,7 +788,36 @@ impl State {
         if route.flags.len() > 1 && self.as_road(to).is_some_and(|r| r.flags[1] == route.flags[route.flags.len() - 2]) {
             route.flags.pop();
         }
-        let next = if self.as_flag(location).is_some() {
+        let joined = |a: Id, b: Id| match class {
+            Class::Wares => self.road_between(a, b),
+            Class::Workers => self.land_road(a, b),
+        };
+        let port = |s: &State, f: Id| s.flag(f).building.and_then(|b| Some((b, s.dock_of(b)?)));
+        let mut sea = None;
+        if let [first, second, ..] = route.flags[..]
+            && joined(first, second).is_none()
+        {
+            // over the sea from here
+            let (house, dock) = port(self, first).ok_or(())?;
+            sea = Some(if location == dock {
+                port(self, second).ok_or(())?.1
+            } else if location == house {
+                dock
+            } else if location == first || class == Class::Wares {
+                house
+            } else {
+                first
+            });
+        } else if let [first, second, third, ..] = route.flags[..]
+            && class == Class::Wares
+            && location == first
+            && joined(second, third).is_none()
+        {
+            sea = Some(port(self, second).ok_or(())?.0);
+        }
+        let next = if let Some(next) = sea {
+            next
+        } else if self.as_flag(location).is_some() {
             match route.flags.get(1) {
                 Some(_) if class == Class::Wares && route.flags.len() == 2 && self.as_building(to).is_some() => to,
                 Some(f) => *f,
@@ -818,6 +852,9 @@ impl State {
             Supply::Worker(w) => self.worker(w).location,
             Supply::Ware(w) => {
                 let l = self.ware(w).location?;
+                if let Some(s) = self.as_ship(l) {
+                    return self.goal_dock(l).or_else(|| self.fleet(s.fleet?)?.ports.first().copied());
+                }
                 self.as_worker(l).map_or(Some(l), |w| w.location)
             }
         }

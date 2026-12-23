@@ -164,7 +164,7 @@ impl State {
                 match kinds[self.rand(kinds.len() as u32) as usize] {
                     Bob::Critter(kind) => self.create_critter(at, kind),
                     Bob::Worker(kind) => self.create_worker(owner, kind, at, None),
-                    Bob::Ship(_) => return Next::Fail,
+                    Bob::Ship(kind) => self.create_ship(owner, kind, at),
                 };
                 Next::Soon
             }
@@ -474,6 +474,8 @@ impl State {
         }
         self.ground.recalc(p, 3);
         self.note(Note::Land { at: p, radius: 1 });
+        self.update_yards(p);
+        self.recalc_seafaring();
     }
 
     /// The geologist shows what is there.

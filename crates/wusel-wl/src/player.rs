@@ -10,6 +10,7 @@
 use crate::arena::Id;
 use crate::building::Former;
 use crate::ground::{Dir, Kind, Pt, caps};
+use crate::ship::Goal;
 use crate::state::{Class, Note, State, What};
 use serde::{Deserialize, Serialize};
 use wusel_formats_wl::model::{BuildingId, BuildingSize, ImmovableId, ResourceId, WareId, WorkerId};
@@ -41,6 +42,36 @@ pub enum News {
         /// To be seen at once.
         popup: bool,
     },
+    Sea(Sea),
+    /// Of a shipyard far from the water.
+    NoShore(BuildingId),
+}
+
+/// What happens to ships and ports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Sea {
+    NewShip,
+    /// Everything is on board; it waits for orders.
+    Expedition,
+    /// Land lies ahead.
+    Coast,
+    /// It is where it began to sail around an island.
+    Around,
+    /// A port can stand here; the second one: that was known before.
+    SpaceFound,
+    SpaceSeen,
+    /// Somebody else was faster.
+    SpaceLost,
+    /// The new port is gone before everything was unloaded.
+    SiteLost,
+    /// Where the player sent it.
+    Arrived,
+    GoalGone,
+    NoWay,
+    /// Something is in the way between the ports.
+    FleetSplit,
+    /// For a new port's dock.
+    WaterwayGone,
 }
 
 impl News {
@@ -102,6 +133,12 @@ pub struct Player {
     pub hidden: bool,
     /// Nodes that a script shows it, sorted.
     revealed: Vec<u32>,
+    /// Where its ships found room for a port.
+    pub spaces: Vec<Pt>,
+    /// Names for ships that are not in use yet, as positions, and how many
+    /// ships there were.
+    ship_names: Vec<u16>,
+    ships: u32,
 }
 
 impl State {
@@ -120,6 +157,7 @@ impl State {
             produced: vec![0; self.data.wares.len()],
             consumed: vec![0; self.data.wares.len()],
             names: (0..self.data.tribes[usize::from(tribe)].warehouse_names.len() as u16).collect(),
+            ship_names: (0..self.data.ships[self.data.tribes[usize::from(tribe)].ship.index()].names.len() as u16).collect(),
             ..Default::default()
         }
     }
@@ -173,6 +211,29 @@ impl State {
         }
         let i = self.rand(left) as usize;
         (self.players[usize::from(owner)].names.swap_remove(i), 0)
+    }
+
+    pub(crate) fn pick_ship_name(&mut self, owner: u8) -> String {
+        let kind = self.tribe(owner).ship;
+        let me = &mut self.players[usize::from(owner)];
+        me.ships += 1;
+        let (left, n) = (me.ship_names.len() as u32, me.ships);
+        if left == 0 {
+            return format!("Ship {n}");
+        }
+        let i = self.rand(left) as usize;
+        let name = self.players[usize::from(owner)].ship_names.swap_remove(i);
+        self.data.ships[kind.index()].names.get(usize::from(name)).cloned().unwrap_or_default()
+    }
+
+    /// A port stands there now: whoever wanted to go there goes to its dock.
+    pub(crate) fn forget_space(&mut self, owner: u8, at: Pt, dock: Id) {
+        self.players[usize::from(owner)].spaces.retain(|p| *p != at);
+        let there = Some(Goal::Space(at));
+        let ships: Vec<Id> = self.things.iter().filter(|(id, t)| t.owner == owner && self.as_ship(*id).is_some_and(|s| s.goal == there)).map(|t| t.0).collect();
+        for s in ships {
+            self.set_goal(s, Some(Goal::Dock(dock)));
+        }
     }
 
     pub(crate) fn produced(&mut self, owner: u8, ware: WareId) {
@@ -455,6 +516,15 @@ impl State {
     /// Whatever is in the way: here it is. The last of `former` is the
     /// building itself.
     pub(crate) fn force_building(&mut self, owner: u8, p: Pt, former: Vec<Former>) -> Id {
+        self.force(owner, p, former, false)
+    }
+
+    /// As a building site, for an expedition.
+    pub(crate) fn force_site(&mut self, owner: u8, p: Pt, former: Vec<Former>) -> Id {
+        self.force(owner, p, former, true)
+    }
+
+    fn force(&mut self, owner: u8, p: Pt, mut former: Vec<Former>, construct: bool) -> Id {
         let kind = former.iter().rev().find_map(|f| if let Former::Building(b) = f { Some(*b) } else { None }).expect("a building");
         let over = self.data.buildings[kind.index()].built_over;
         for (i, q) in self.nodes_of(p, kind).into_iter().enumerate() {
@@ -472,7 +542,10 @@ impl State {
         }
         let door = self.ground.next(p, Dir::SE);
         self.force_flag(owner, door);
-        self.create_building(owner, p, kind, false, former)
+        if construct {
+            former.pop();
+        }
+        self.create_building(owner, p, kind, construct, former)
     }
 
     /// A scout goes to the flag, if one is at home.

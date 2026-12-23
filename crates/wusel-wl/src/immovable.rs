@@ -103,6 +103,9 @@ impl State {
             Some(Become::Bob(Bob::Worker(kind))) => {
                 self.create_worker(owner, kind, at, None);
             }
+            Some(Become::Bob(Bob::Ship(kind))) if owner > 0 => {
+                self.create_ship(owner, kind, at);
+            }
             Some(Become::Bob(Bob::Ship(_))) | None => {}
         }
     }

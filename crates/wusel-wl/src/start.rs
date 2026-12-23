@@ -68,6 +68,8 @@ impl State {
             economies: Arena::default(),
             requests: Arena::default(),
             transfers: Arena::default(),
+            fleets: Arena::default(),
+            boats: Arena::default(),
             events: BTreeMap::new(),
             serial: 0,
             starts: map.starting_positions.iter().flatten().map(|p| point(*p)).collect(),
@@ -109,6 +111,7 @@ impl State {
             }
         }
         state.ground.recalc_all();
+        state.recalc_seafaring();
         for i in &map.immovables {
             let owner = if usize::from(i.owner) < players { i.owner } else { 0 };
             state.create_immovable(point(i.place), ids.immovables[usize::from(i.kind)], owner);
@@ -198,8 +201,7 @@ impl State {
                         None => self.tell(player, News::NoRoom, Some(at)),
                     }
                 }
-                // (ships are not there yet)
-                Step::Expeditions(_) => {}
+                Step::Expeditions(ships) => self.launch_expeditions(player, ships),
                 Step::Reveal { radius } => self.see(player, at, *radius),
                 Step::Conquer { radius } => self.conquer_alone(player, at, *radius),
                 Step::Message { title, text } => self.tell(player, News::Text { title: title.clone(), text: text.clone(), popup: false }, Some(at)),

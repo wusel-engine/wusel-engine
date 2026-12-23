@@ -67,13 +67,17 @@ pub fn speed(ask: &Ask) -> Page {
 
 pub fn statistics(ask: &Ask) -> Page {
     let one = |picture: String, name: &str, topic: Topic| ask.entry(&picture, ask.t(name), ask.open(topic));
-    list(ask.t("Statistics"), vec![
+    let mut all = vec![
         one("images/wui/buildings/menu_tab_military.png".into(), "Soldiers", Topic::SoldierStatistics),
         one(menu("statistics_stock"), "Stock", Topic::Stock),
         one(menu("statistics_buildings"), "Buildings", Topic::BuildingStatistics),
         one(menu("statistics_wares"), "Wares", Topic::WareStatistics),
         one(menu("statistics_general"), "General", Topic::Statistics),
-    ])
+    ];
+    if ask.state.seafaring || ask.state.longest_waterway >= 2 {
+        all.insert(0, one("images/wui/buildings/start_expedition.png".into(), "Seafaring", Topic::Ships));
+    }
+    list(ask.t("Statistics"), all)
 }
 
 pub fn small_map(ask: &Ask) -> Page {

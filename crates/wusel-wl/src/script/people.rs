@@ -78,7 +78,11 @@ pub(super) const METHODS: &[(&str, Function)] = &[
         }
         Ok(Vec::new())
     }),
-    ("Player.get_ships", |_, lua, _| one(list(lua, []))),
+    ("Player.get_ships", |s, lua, a| {
+        let p = s.who(a)?;
+        let all: Vec<Value> = s.ships(p).map(|id| object(class::THING, id.packed())).collect();
+        one(list(lua, all))
+    }),
     ("Player.get_buildings", |s, lua, a| s.buildings_by_name(lua, a, false)),
     ("Player.get_constructionsites", |s, lua, a| s.buildings_by_name(lua, a, true)),
     ("Player.get_suitability", |s, _, a| {
@@ -235,7 +239,12 @@ pub(super) const METHODS: &[(&str, Function)] = &[
         }
         one(object(class::THING, id.packed()))
     }),
-    ("Player.place_ship", |_, _, _| wrong("ships are not there yet")),
+    ("Player.place_ship", |s, _, a| {
+        let (p, at) = (s.who(a)?, s.at(a.get(1))?);
+        let kind = s.tribe(p).ship;
+        let id = s.create_ship(p, kind, at);
+        one(object(class::THING, id.packed()))
+    }),
     ("Player.place_pinned_note", |_, _, _| Ok(Vec::new())),
 ];
 

@@ -13,7 +13,7 @@ use crate::ask::{Ask, clock, fill};
 use crate::node::*;
 use wusel_formats_wl::model::{BuildingKind, MilitaryMessages};
 use wusel_wl::Order;
-use wusel_wl::player::{Message, News};
+use wusel_wl::player::{Message, News, Sea};
 
 /// What a message is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,6 +71,8 @@ pub fn key(m: &Message) -> u32 {
         News::SiteTaken(b) => 9 << 16 | u32::from(b.0),
         News::NoRoom => 10 << 16,
         News::Text { title, .. } => 11 << 16 | title.len() as u32,
+        News::Sea(s) => 12 << 16 | *s as u32,
+        News::NoShore(b) => 13 << 16 | u32::from(b.0),
     };
     [m.time, at, sort].into_iter().fold(0x811c_9dc5, |h, v| (h ^ v).wrapping_mul(0x0100_0193).rotate_left(13))
 }
@@ -131,10 +133,46 @@ pub fn paper(ask: &Ask, m: &Message) -> Paper {
             heading: ask.t("No room"),
             body: ask.t("Some of your starting buildings didn’t have enough room and weren’t built. You are at a disadvantage with this; consider restarting this map with a fair starting condition."),
         },
+        News::Sea(s) => {
+            let [title, heading, body, icon] = at_sea(*s);
+            let icon = if icon.is_empty() { ask.ship_icon() } else { Image::file(icon) };
+            let title = match title.split_once('|') {
+                Some((context, english)) => ask.texts.in_context(context, english),
+                None => ask.t(title),
+            };
+            Paper { sort: Sort::Seafaring, icon, title, heading: ask.t(heading), body: ask.t(body) }
+        }
+        News::NoShore(b) => {
+            let (heading, body) = if house(*b).needs_waterways {
+                ("Ferry Yard Without Shore", "Your ferry yard has not been built close enough to a shore. It will not be able to build ferries.")
+            } else {
+                ("Shipyard Without Shore", "Your shipyard has not been built close enough to a shore. It will not be able to build ships.")
+            };
+            Paper { sort: Sort::Economy, icon: ask.building_icon(*b), title: in_building("No Shore"), heading: ask.t(heading), body: ask.t(body) }
+        }
         News::Text { title, text, .. } => {
             let title = super::plain(&ask.spoken(title));
             Paper { sort: Sort::Scenario, icon: Image::file(Sort::Scenario.picture()), title, heading: String::new(), body: ask.spoken(text) }
         }
+    }
+}
+
+/// Title (after its context), heading, text and picture; no picture: the ship's own.
+fn at_sea(s: Sea) -> [&'static str; 4] {
+    match s {
+        Sea::NewShip => ["New Ship", "New Ship", "A new ship has been built.", ""],
+        Sea::Expedition => ["ship|Expedition", "Expedition Ready", "An expedition ship is waiting for your commands.", "images/wui/buildings/start_expedition.png"],
+        Sea::Coast => ["Land Ahoy!", "Coast Reached", "An expedition ship reached a coast and is waiting for further commands.", "images/wui/ship/ship_scout_ne.png"],
+        Sea::Around => ["ship|Waiting", "Island Circumnavigated", "An expedition ship sailed around its island without any events.", "images/wui/ship/ship_explore_island_cw.png"],
+        Sea::SpaceFound => ["Port Space", "Port Space Found", "An expedition ship found a new port build space.", "images/wui/editor/fsel_editor_set_port_space.png"],
+        Sea::SpaceSeen => ["Port Space", "Port Space Spotted", "An expedition ship arrived at a known port build space.", "images/wui/editor/fsel_editor_set_port_space.png"],
+        Sea::SpaceLost => ["Port Space Lost!", "No Port Can Be Built", "A discovered port build space is not available for building a port anymore.", "images/wui/editor/fsel_editor_set_port_space.png"],
+        Sea::SiteLost => ["Port Lost!", "New port construction site is gone", "Unloading of wares failed, expedition is cancelled now.", "images/wui/ship/menu_ship_cancel_expedition.png"],
+        Sea::Arrived => ["Ship Arrived", "Ship Reached Destination", "Your ship has arrived at its destination.", ""],
+        Sea::GoalGone => ["Destination Gone", "Ship Destination Vanished", "Your ship’s destination has disappeared.", ""],
+        Sea::NoWay => ["Destination Unreachable", "Ship Destination Unreachable", "Your ship could not find a path to its destination.", ""],
+        Sea::FleetSplit => ["ship|Fleet split", "Ship Fleet split", "A ship fleet had to be split, because a terrain change blocked a passage.", ""],
+        Sea::WaterwayGone => ["ship|Waterway", "Waterway destroyed", "A waterway had to be destroyed to make room for your new port dock.", "images/wui/fieldaction/menu_build_waterway.png"],
     }
 }
 

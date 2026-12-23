@@ -12,11 +12,16 @@ pub enum Topic {
     /// A place on the land.
     Place(Pt),
     /// The same while a road is being built.
-    RoadPlace { flag: Option<Pt> },
+    /// `from`: where it begins.
+    RoadPlace { flag: Option<Pt>, from: Pt, water: bool },
     Building(Id),
     /// Of a flag's two economies.
     Economy(Id),
     Attack(Id),
+    Ship(Id),
+    Ships,
+    /// More for the expedition of a port.
+    Luggage(Id),
     Sure(Sure),
     MainMenu,
     MapMenu,
@@ -59,6 +64,8 @@ pub enum Sure {
     Destroy(Id),
     Dismantle(Id),
     Enhance(Id, BuildingId),
+    Sink(Id),
+    EndExpedition(Id),
     Resign,
     Leave,
 }
@@ -104,6 +111,7 @@ pub enum Act {
     Center(u32),
     /// Begins a road at a flag.
     Road(Pt),
+    Waterway(Pt),
     /// Ends it here, with a flag.
     EndRoad(Pt),
     CancelRoad,

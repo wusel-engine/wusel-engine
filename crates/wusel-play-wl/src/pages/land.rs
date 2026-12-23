@@ -89,6 +89,9 @@ pub fn place(ask: &Ask, p: Pt) -> Option<Page> {
             Some((id, What::Flag(f))) => {
                 if mine {
                     roads.push(tool("menu_build_way").act(Act::Then(Box::new(Act::Road(p)))).tip(ask.t("Build road")));
+                    if by_water(ask, p) {
+                        roads.push(tool("menu_build_water").act(Act::Then(Box::new(Act::Waterway(p)))).tip(ask.t("Build waterway")));
+                    }
                     let fixed = f.building.is_some_and(|b| state.as_building(b).is_some_and(|b| b.site().is_none() && !ask.building(b.kind).destructible));
                     if !fixed {
                         let remove = |all| Act::Then(Box::new(Act::Order(Order::Remove { id, all })));
@@ -145,14 +148,27 @@ fn scouting(ask: &Ask, player: u8, flag: Id) -> (String, bool) {
     (own.unwrap_or_else(|| ask.t("You need to connect this flag to a scouting building before you can send a scout here.")), false)
 }
 
+/// Whether a waterway can begin here.
+fn by_water(ask: &Ask, p: Pt) -> bool {
+    ask.state.longest_waterway >= 2 && ask.state.ground.reach_by_ferry(p)
+}
+
 /// While a road is being built. `flag`: where one can be put up to end it.
-pub fn road(ask: &Ask, flag: Option<Pt>) -> Page {
+pub fn road(ask: &Ask, flag: Option<Pt>, from: Pt, water: bool) -> Page {
     let mut all = Vec::new();
     if let Some(p) = flag {
         all.push(tool("menu_build_flag").act(Act::Then(Box::new(Act::EndRoad(p)))).tip(ask.t("Build flag")));
     }
-    all.push(press("images/wui/menu_abort.png").act(Act::Then(Box::new(Act::CancelRoad))).tip(ask.t("Cancel road")));
-    let one = vec![(tab("buildroad"), ask.t("Build roads"), row(0.0, all))];
+    let cancel = if water { "Cancel waterway" } else { "Cancel road" };
+    all.push(press("images/wui/menu_abort.png").act(Act::Then(Box::new(Act::CancelRoad))).tip(ask.t(cancel)));
+    all.push(press("images/wui/menus/goto.png").act(Act::GoTo(from)).tip(ask.t(if water { "Go to waterway" } else { "Go to road" })));
+    if water {
+        all.push(tool("menu_build_way").act(Act::Then(Box::new(Act::Road(from)))).tip(ask.t("Cancel waterway and start building road")));
+    } else if by_water(ask, from) {
+        all.push(tool("menu_build_water").act(Act::Then(Box::new(Act::Waterway(from)))).tip(ask.t("Cancel road and start building waterway")));
+    }
+    let one = if water { (tab("buildwaterway"), ask.t("Build waterways"), row(0.0, all)) } else { (tab("buildroad"), ask.t("Build roads"), row(0.0, all)) };
+    let one = vec![one];
     Page::new(ask.t("Action"), tabs(one, 0))
 }
 
