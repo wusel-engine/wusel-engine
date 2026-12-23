@@ -479,7 +479,12 @@ fn usual_house(kind: BuildingKind) -> House {
         radius: data.work_radius,
         sight: if data.view_distance > EMPTY_SIGHT { data.view_distance } else { 0 },
         residents: residence::room(kind),
-        territory: if is_tower { tower::RADIUS } else { 0 },
+        territory: match kind {
+            _ if !is_tower => 0,
+            K::BigTower => 33,
+            K::Castle => 37,
+            _ => tower::RADIUS,
+        },
         door: if is_tower { 50 * HEALTH_UNIT } else { 0 },
         health: HEALTH_UNIT
             * match kind {

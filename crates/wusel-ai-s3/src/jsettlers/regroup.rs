@@ -11,15 +11,16 @@ use super::{Mind, Scene};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use wusel_s3::arena::MovableId;
-use wusel_s3::building::tower;
 use wusel_s3::command::Command;
 use wusel_s3::geo::Pos;
 use wusel_s3::ground::Ground;
 use wusel_s3::movable::units::Mode;
 use wusel_s3::movable::{Job, Movable};
 
+/// So far from a post is still close to it.
+const CLOSE: i32 = 40;
 /// An enemy farther away is no threat.
-const THREAT: i32 = tower::RADIUS * 4;
+const THREAT: i32 = CLOSE * 4;
 /// So many for everyone who threatens a place.
 const OVERCOMMIT: i32 = 3;
 
@@ -73,10 +74,10 @@ impl Mind {
                 let Some(guard) = self.guards.get_mut(&m.id).filter(|g| g.post == post) else { continue };
                 let distance = m.pos.distance(post);
                 let is_on_the_way = guard.sent.is_some_and(|sent| s.v.now() < sent + PATIENCE);
-                let is_near = distance < tower::RADIUS;
+                let is_near = distance < CLOSE;
                 // the last steps with open eyes
                 let is_arriving = is_near && matches!(&m.job, Job::Unit(u) if u.soldier.enemy.is_some());
-                if distance <= tower::RADIUS / 2
+                if distance <= CLOSE / 2
                     || is_on_the_way
                     || is_arriving
                     || !s.v.land().connected(m.pos, post, false)
@@ -101,13 +102,13 @@ fn posts(s: &Scene) -> Vec<(Pos, i32)> {
     let own = &s.census.buildings;
     let mut posts: Vec<Pos> = own.iter().filter(|b| b.kind.is_military()).map(|b| b.door()).collect();
     for b in own {
-        if posts.iter().all(|p| p.distance(b.pos) >= tower::RADIUS) {
+        if posts.iter().all(|p| p.distance(b.pos) >= CLOSE) {
             posts.push(b.door());
         }
     }
     let towers = s.v.enemy_buildings().filter(|b| b.kind.is_military());
     let towers: Vec<Pos> = towers.map(|b| b.pos).collect();
-    posts.retain(|p| towers.iter().all(|t| t.distance(*p) > 2 * tower::RADIUS));
+    posts.retain(|p| towers.iter().all(|t| t.distance(*p) > 2 * CLOSE));
     let enemies: Vec<Pos> = s.v.enemy_soldiers().map(|m| m.pos).collect();
     let threat = |p: Pos| -> i32 {
         let near = enemies.iter().map(|e| e.distance(p)).filter(|&d| d < THREAT);

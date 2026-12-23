@@ -353,7 +353,7 @@ fn a_garrison_follows_orders() {
     run(&mut s, 5);
     let view = |s: &mut State, class| s.with(|w| w.garrison(tower, class)).unwrap();
     let (foot, bow) = (SoldierClass::Infantry, SoldierClass::Bowman);
-    assert_eq!(view(&mut s, foot), Garrison { inside: 1, places: 5, ..Default::default() });
+    assert_eq!(view(&mut s, foot), Garrison { inside: 1, places: 6, ..Default::default() });
     assert_eq!(s.with(|w| w.soldiers_near(tower, Arm::Swordsman)), Some(5));
     // one more pikeman, and one bowman
     s.apply(1, &Command::FillTower { building: tower }).unwrap_err();
@@ -371,7 +371,7 @@ fn a_garrison_follows_orders() {
     check_garrisons(&s);
     s.apply(0, &Command::FillTower { building: tower }).unwrap();
     run(&mut s, 60);
-    assert_eq!((view(&mut s, foot).inside, view(&mut s, bow).inside), (5, view(&mut s, bow).places));
+    assert_eq!((view(&mut s, foot).inside, view(&mut s, bow).inside), (6, view(&mut s, bow).places));
     check_garrisons(&s);
     s.apply(0, &Command::DismissSoldier { building: tower, arm: Arm::Bowman }).unwrap();
     run(&mut s, 3);

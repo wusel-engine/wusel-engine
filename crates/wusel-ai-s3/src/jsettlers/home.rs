@@ -65,7 +65,7 @@ impl Home {
             add(v.own().start, START);
         }
         let own = v.state().buildings.iter().filter(|b| b.player == v.me());
-        own.filter(|b| b.kind.is_military()).for_each(|b| add(b.pos, tower::RADIUS + 4));
+        own.filter(|b| b.kind.is_military()).for_each(|b| add(b.pos, tower::RADIUS + 12));
         let [left, top, right, bottom] = bounds.unwrap_or_default();
         let area = Area::from_to((left, top), (right, bottom), v.size());
         Self { area, room: Raster::new(area, 0), ..Self::default() }

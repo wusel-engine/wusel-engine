@@ -26,11 +26,12 @@ use crate::state::{State, World};
 use crate::war::{Hit, Target};
 use serde::{Deserialize, Serialize};
 
-/// How far the land of a tower reaches, and from where it calls soldiers. These
-/// are the usual numbers; a game has its own ones in
+/// How far the land of a small tower reaches, and from where it calls soldiers.
+/// These are the usual numbers; a game has its own ones in
 /// [`crate::state::State::numbers`].
-pub const RADIUS: i32 = 40;
+pub const RADIUS: i32 = 31;
 pub const CALL_RADIUS: i32 = 100;
+const FREE_PLACE_RADIUS: i32 = 40;
 const PERIOD: u32 = 500;
 /// A new door is strong. One that was broken is mended to the second number and
 /// grows by the third with every turn, up to the first. They are parts of the
@@ -237,7 +238,7 @@ pub(super) fn removed(w: &mut World<'_>, b: &Building, tower: &Tower) {
 }
 
 fn free_place(w: &World<'_>, p: Pos) -> Option<Pos> {
-    rings(p, 0, RADIUS).find(|&q| !w.g.is_blocked(q) && w.g.standing(q) == Standing::Nobody)
+    rings(p, 0, FREE_PLACE_RADIUS).find(|&q| !w.g.is_blocked(q) && w.g.standing(q) == Standing::Nobody)
 }
 
 // --- soldiers come and go ---

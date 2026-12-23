@@ -188,11 +188,24 @@ pub fn isqrt(n: i64) -> i64 {
 pub struct Circle {
     pub center: Pos,
     pub radius: i32,
+    /// Added to the square of the radius.
+    more: i32,
 }
 
 impl Circle {
     pub fn new(center: Pos, radius: i32) -> Self {
-        Circle { center, radius }
+        Circle { center, radius, more: 0 }
+    }
+
+    /// The land of a tower. The original counts it: the 3500 places nearest to
+    /// a small tower, 4000 for a big one, 5000 for a castle. With the radii 31,
+    /// 33 and 37 this is the same but for less than ten places on the edge.
+    pub fn land(center: Pos, radius: i32) -> Self {
+        Circle { center, radius, more: radius / 3 }
+    }
+
+    fn limit(&self) -> i32 {
+        self.radius * self.radius + self.more
     }
 
     /// Square of the distance as seen on the screen, in tiles.
@@ -202,7 +215,7 @@ impl Circle {
     }
 
     pub fn contains(&self, p: Pos) -> bool {
-        Self::square(self.center, p) <= self.radius * self.radius
+        Self::square(self.center, p) <= self.limit()
     }
 
     /// All places in the circle, row by row. They may lie outside the map.
@@ -213,12 +226,12 @@ impl Circle {
     /// (y, first x, last x) of every row.
     pub fn rows(self) -> impl Iterator<Item = (i32, i32, i32)> {
         let (cx, cy) = self.center.xy();
-        let r = self.radius as i64;
+        let limit = self.limit() as i64;
         // |y| * 0.866 <= r
-        let half = isqrt(4 * r * r / 3);
+        let half = isqrt(4 * limit / 3);
         (-half..=half).map(move |dy| {
             // |2 dx - dy| <= sqrt(4 r² - 3 dy²)
-            let w = isqrt(4 * r * r - 3 * dy * dy);
+            let w = isqrt(4 * limit - 3 * dy * dy);
             let from = (dy - w).div_euclid(2) + i64::from((dy - w).rem_euclid(2) != 0);
             let to = (dy + w).div_euclid(2);
             ((cy as i64 + dy) as i32, (cx as i64 + from) as i32, (cx as i64 + to) as i32)
@@ -292,5 +305,7 @@ mod tests {
         }
         assert_eq!(places, expected);
         assert!(c.border().count() > 20);
+        let fields = |radius| Circle::land(at(100, 100), radius).places().count();
+        assert_eq!([31, 33, 37].map(fields), [3505, 4009, 5005]);
     }
 }

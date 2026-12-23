@@ -184,8 +184,8 @@ pub fn land(map: &MapFile, setup: &Setup) -> Result<(S3Ground, LeftOut), wusel_f
         }
     }
     for (p, number) in decorations {
-        if !taken.contains(&p) && !ground.is_protected(p) {
-            ground.put_decoration(p, number);
+        if !taken.contains(&p) && !ground.put_decoration(p, number) {
+            left_out.push(("decoration", p));
         }
     }
     Ok((ground, left_out))
@@ -237,7 +237,9 @@ fn garrisons(map: &MapFile) -> Result<BTreeMap<Pos, Vec<MovableKind>>, wusel_for
         let ranks = arms.into_iter().flat_map(|(arm, ranks)| (0..).zip(ranks).map(move |(l, n)| (arm, l, n)));
         ranks.flat_map(|(arm, l, n)| std::iter::repeat_n(MovableKind::soldier(arm, l), n as usize)).collect()
     };
-    Ok(map.buildings()?.iter().map(|b| (at(b.x as i32, b.y as i32), soldiers(b))).collect())
+    // the numbers of a building without the mark mean nothing
+    let manned = map.buildings()?.into_iter().filter(|b| b.manned);
+    Ok(manned.map(|b| (at(b.x as i32, b.y as i32), soldiers(&b))).collect())
 }
 
 /// Puts the soldiers of the map into a tower. If there are none, one swordsman
@@ -387,11 +389,21 @@ pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static
     }
 }
 
+/// How far from the start a place for the tower is looked for.
+const START_RADIUS: i32 = 20;
+
 /// A tower at the player's start, with goods and people in a spiral around
 /// it.
 pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> LeftOut {
     let mut left_out = Vec::new();
-    let start = w.s.players[player as usize].start;
+    let wanted = w.s.players[player as usize].start;
+    let people = w.s.players[player as usize].people;
+    // on a few maps something stands in the way
+    let start = data::building(people, BuildingKind::Tower).and_then(|tower| {
+        let fits = |p: &Pos| tower.area_at(*p).all(|q| w.g.inside(q) && !w.g.is_protected(q) && !w.g.is_blocked(q));
+        rings(wanted, 0, START_RADIUS).find(fits)
+    });
+    let start = start.unwrap_or(wanted);
     if let Some(id) = place_building(w, player, BuildingKind::Tower, start, &mut left_out) {
         man_tower(w, id, &[], &mut left_out);
     }

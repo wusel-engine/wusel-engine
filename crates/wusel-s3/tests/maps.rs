@@ -11,7 +11,7 @@ use wusel_s3::building::Part;
 use wusel_s3::building::trade::Amount;
 use wusel_s3::command::Command;
 use wusel_s3::geo::{Pos, at, rings};
-use wusel_s3::ground::Standing;
+use wusel_s3::ground::{Ground, Standing};
 use wusel_s3::kinds::{BuildingKind, Good, MovableKind, Passage, People, SoldierClass};
 use wusel_s3::load::{self, Setup, start};
 use wusel_s3::notify::Notice;
@@ -99,7 +99,7 @@ fn garrisons(map: &MapFile, state: &State) -> (usize, usize) {
     for b in state.buildings.iter().filter(|b| b.kind.is_military()) {
         let Part::Tower(tower) = &b.part else { panic!("{:?}", b.kind) };
         let places = |class| b.data().garrison.iter().filter(|g| g.class == class).count();
-        let o = of_map.iter().find(|o| at(o.x as i32, o.y as i32) == b.pos);
+        let o = of_map.iter().find(|o| o.manned && at(o.x as i32, o.y as i32) == b.pos);
         let foot = o.map_or(0, |o| sum(&[&o.swordsmen, &o.pikemen]));
         let bowmen = o.map_or(0, |o| sum(&[&o.bowmen]));
         let fit = foot.min(places(SoldierClass::Infantry)) + bowmen.min(places(SoldierClass::Bowman));
@@ -155,7 +155,7 @@ fn play(path: &Path, seed: u64) -> (State, Vec<u64>) {
 #[test]
 fn an_opening_runs_the_same_twice() {
     let Some(maps) = maps() else { return };
-    let path = maps.iter().find(|p| p.ends_with("448-4-Utopia.map")).expect("a map of the game");
+    let path = maps.iter().find(|p| p.ends_with("448-4-x_mountain.map")).expect("a map of the game");
     let (a, b) = std::thread::scope(|s| {
         let other = s.spawn(|| play(path, 5));
         (play(path, 5), other.join().unwrap())
@@ -318,6 +318,15 @@ fn site_at_the_sea(w: &World<'_>, player: u8, kind: BuildingKind) -> Option<Pos>
     sites.filter_map(|p| Some((sea(p)?, p))).min_by_key(|s| s.0).map(|s| s.1)
 }
 
+/// Nobody's land that a ship reaches from this place in the sea.
+fn far_shore(w: &World<'_>, from: Pos) -> Option<Pos> {
+    let lands = |p: Pos| {
+        let ashore = w.g.passage(p) == Passage::Land && !w.g.is_blocked(p) && w.g.owner(p).is_none();
+        ashore && rings(p, 1, 2).any(|q| w.g.passage(q) == Passage::Sea && w.g.connected(from, q, true))
+    };
+    rings(from, 60, 200).find(|&p| w.g.inside(p) && lands(p))
+}
+
 fn minutes(state: &mut State, most: u32, done: impl Fn(&State) -> bool) -> bool {
     for _ in 0..most * 60 {
         if done(state) {
@@ -335,16 +344,23 @@ fn minutes(state: &mut State, most: u32, done: impl Fn(&State) -> bool) -> bool 
 #[test]
 fn goods_travel_by_ship() {
     let Some(maps) = maps() else { return };
-    let path = maps.iter().find(|p| p.ends_with("M320-2-Discovery.map")).expect("a map of the game");
-    let map = MapFile::open(path).unwrap();
-    let mut setup = Setup::of_map(&map).unwrap();
-    setup.start_goods = Some(StartGoods::High);
-    // their ships need no iron, which would take mines
-    setup.seats[0].as_mut().unwrap().people = People::Asian;
-    let (mut state, _) = start(&map, &setup).unwrap();
+    let kinds = [BuildingKind::Dockyard, BuildingKind::Harbor];
+    let begin = |path: &PathBuf| {
+        let map = MapFile::open(path).unwrap();
+        let mut setup = Setup::of_map(&map).ok()?;
+        setup.start_goods = Some(StartGoods::High);
+        // their ships need no iron, which would take mines
+        setup.seats[0].as_mut()?.people = People::Asian;
+        let (mut state, _) = start(&map, &setup).ok()?;
+        let [_, harbor] = kinds.map(|kind| state.with(|w| site_at_the_sea(w, 0, kind)).flatten());
+        let sea = harbor.and_then(|p| rings(p, 1, 20).find(|&q| state.land().is_some_and(|l| l.passage(q) == Passage::Sea)))?;
+        state.with(|w| site_at_the_sea(w, 0, kinds[0]).and(far_shore(w, sea))).flatten()?;
+        Some(state)
+    };
+    let mut state = maps.iter().find_map(begin).expect("a map with a start at the sea");
     let s = &mut state;
     let act = |s: &mut State, c: Command| s.apply(0, &c).unwrap_or_else(|e| panic!("{c:?}: {e}"));
-    let [yard, harbor] = [BuildingKind::Dockyard, BuildingKind::Harbor].map(|kind| {
+    let [yard, harbor] = kinds.map(|kind| {
         let at = s.with(|w| site_at_the_sea(w, 0, kind)).flatten().expect("room at the sea");
         act(s, Command::Build { kind, at });
         s.with(|w| w.building_at(at)).flatten().unwrap()
@@ -366,14 +382,7 @@ fn goods_travel_by_ship() {
     s.with(|w| assert!(w.dock_site(harbor, w.s.buildings.get(harbor).unwrap().dock().unwrap().at).is_none()));
 
     let from = s.buildings.get(harbor).unwrap().loading_place().unwrap();
-    let far_shore = |w: &mut World<'_>| {
-        let lands = |p: Pos| {
-            let ashore = w.g.passage(p) == Passage::Land && !w.g.is_blocked(p) && w.g.owner(p).is_none();
-            ashore && rings(p, 1, 2).any(|q| w.g.passage(q) == Passage::Sea && w.g.connected(from, q, true))
-        };
-        rings(from, 60, 200).find(|&p| w.g.inside(p) && lands(p))
-    };
-    let to = s.with(far_shore).flatten().expect("another shore");
+    let to = s.with(|w| far_shore(w, from)).flatten().expect("another shore");
     act(s, Command::SetWaypoint { building: harbor, number: 3, at: Some(to) });
     for good in [Good::Coal, Good::Stone] {
         act(s, Command::OrderTrade { building: harbor, good, amount: Amount::Set(6) });

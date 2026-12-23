@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 use wusel_ai::chance::Chance;
 use wusel_s3::arena::MovableId;
 use wusel_s3::building::status::Idle;
-use wusel_s3::building::{Building, tower};
+use wusel_s3::building::Building;
 use wusel_s3::command::Command;
 use wusel_s3::data;
 use wusel_s3::geo::Pos;
@@ -33,6 +33,8 @@ const TO_BROADEN: usize = 40;
 const IDLE_BEARERS: u32 = 10;
 /// A place this close to the last one is no new one.
 const SAME_PLACE: i32 = 6;
+/// Trees and stones this far from the border are close by.
+const NEAR: i32 = 40;
 /// They look for free land this far away by themselves.
 const LOOK: i32 = 20;
 
@@ -201,7 +203,8 @@ fn missing_things(s: &Scene) -> impl Iterator<Item = Need> {
     let area = |kind: BuildingKind| data::building(s.v.people(), kind).map_or(0, |d| d.area.len() as u32);
     let ore = |resource: Resource| home.riches.ore[resource.index()];
     let far = s.v.size().0;
-    let near = tower::RADIUS;
+    // without any stones at home nothing can be built, however far the next ones are
+    let to_stones = if home.stones.is_empty() { far } else { NEAR };
     let things = |is_missing: bool, thing: Thing, least: u8, reach: i32| {
         is_missing.then_some(Need::Things { thing, least, reach })
     };
@@ -212,9 +215,9 @@ fn missing_things(s: &Scene) -> impl Iterator<Item = Need> {
     // without the cheat: mountains that may have some
     let hope = needs_ore(Resource::Coal, CoalMine) || needs_ore(Resource::IronOre, IronMine);
     [
-        things(!has_trees, Thing::Tree, 1, near),
+        things(!has_trees, Thing::Tree, 1, NEAR),
         things(true, Thing::Stone, 1, 6),
-        things(stones <= 6 * (buildings[Stonecutter] + 1), Thing::Stone, 1, near),
+        things(stones <= 6 * (buildings[Stonecutter] + 1), Thing::Stone, 1, to_stones),
         (!home.cut_off.is_empty()).then_some(Need::CutOff),
         mine(Resource::Coal, Thing::Coal, CoalMine),
         mine(Resource::IronOre, Thing::Iron, IronMine),

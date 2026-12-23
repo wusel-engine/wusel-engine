@@ -323,7 +323,7 @@ fn a_lumberjack_cuts_and_a_forester_plants() {
 fn land_changes_hands() {
     let mut s = village();
     let (home, count) = s.with(|w| (w.partition_at(at(50, 50)), w.partition(w.partition_at(at(50, 50))).unwrap().tiles)).unwrap();
-    assert!((5700..5900).contains(&count), "{count}");
+    assert_eq!(count, 3505, "the original has 3500");
     s.with(|w| {
         people(w, 0, MovableKind::Bearer, 1, at(80, 60));
         people(w, 1, MovableKind::Bearer, 3, at(100, 60));
@@ -623,9 +623,9 @@ fn buildings_fall_on_lost_land() {
     let (tower, near, far) = s
         .with(|w| {
             let tower = settle(w, 0, at(50, 50));
-            settle(w, 1, at(120, 50));
+            settle(w, 1, at(104, 50));
             let near = w.add_building(0, BuildingKind::Lumberjack, at(40, 50), true).unwrap();
-            let far = w.add_building(0, BuildingKind::Sawmill, at(83, 50), false).unwrap();
+            let far = w.add_building(0, BuildingKind::Sawmill, at(74, 50), false).unwrap();
             (tower, near, far)
         })
         .unwrap();

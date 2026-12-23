@@ -111,6 +111,13 @@ impl Nature {
         match self.kind {
             NatureKind::Tree | NatureKind::BurningTree => &[(0, 0)],
             NatureKind::Stone => &STONE_TILES,
+            NatureKind::Decoration(number) => match number {
+                // dead trees, three of the cactuses
+                43..=47 => &[(0, 0)],
+                // a big stone, old stones with signs, graves
+                1 | 13..=20 | 34 => &STONE_TILES,
+                _ => &[],
+            },
             _ => &[],
         }
     }
@@ -118,7 +125,8 @@ impl Nature {
     /// Goes away when the ground is levelled.
     fn is_small(&self) -> bool {
         match self.kind {
-            NatureKind::Corn | NatureKind::Wine | NatureKind::StoneRest | NatureKind::Decoration(_) => true,
+            NatureKind::Corn | NatureKind::Wine | NatureKind::StoneRest => true,
+            NatureKind::Decoration(_) => self.blocks().is_empty(),
             NatureKind::Tree => self.stage == Stage::Dead,
             _ => false,
         }
@@ -300,7 +308,11 @@ impl S3Ground {
         let Some((tile, nature)) = self.nature.remove(key) else { return };
         let p = self.position(tile);
         for &o in nature.blocks() {
-            self.set_blocked(p.plus(o), false, false);
+            // on the maps some stand so close that two block the same place
+            let q = p.plus(o);
+            if !rings(q, 0, 1).any(|r| self.has(r, |n| n.blocks().iter().any(|&o| r.plus(o) == q))) {
+                self.set_blocked(q, false, false);
+            }
         }
         match nature.kind {
             NatureKind::Corn => {
@@ -349,10 +361,10 @@ impl S3Ground {
         }
     }
 
-    /// Places a full-grown tree if there is room, as on the original maps.
+    /// Places a full-grown tree as on the original maps, where they may stand
+    /// closer to each other than foresters plant them.
     pub fn put_tree(&mut self, p: Pos) -> bool {
-        let tree = Nature { kind: NatureKind::Tree, stage: Stage::Ripe, since: 0, duration: 0, left: 0 };
-        self.can_plant(p, Crop::Tree) && self.put(p, tree).is_some()
+        self.put(p, Nature { kind: NatureKind::Tree, stage: Stage::Ripe, since: 0, duration: 0, left: 0 }).is_some()
     }
 
     /// Places a stone with `left` pieces to cut.
@@ -367,9 +379,11 @@ impl S3Ground {
         key.is_some()
     }
 
-    pub fn put_decoration(&mut self, p: Pos, number: u8) {
+    /// Something to look at; reeds stand in swamps and reefs in the sea. A few
+    /// kinds are in the way.
+    pub fn put_decoration(&mut self, p: Pos, number: u8) -> bool {
         let kind = NatureKind::Decoration(number);
-        self.put(p, Nature { kind, stage: Stage::Ripe, since: 0, duration: 0, left: 0 });
+        self.put(p, Nature { kind, stage: Stage::Ripe, since: 0, duration: 0, left: 0 }).is_some()
     }
 
     /// Waves to be drawn on open water.

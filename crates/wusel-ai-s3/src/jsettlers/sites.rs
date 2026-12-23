@@ -223,7 +223,7 @@ impl Finder<'_> {
         let (r, land) = (self.v.reader(), self.v.land());
         let rate = |p: Pos| {
             let is_gain = |p: &Pos| self.v.knows(*p) && r.owner(*p).is_none() && !land.landscape(*p).is_blocking();
-            let new = Dir::ALL.iter().flat_map(|&d| [12, 20, 28, 34].map(|n| p.steps(d, n))).filter(is_gain).count();
+            let new = Dir::ALL.iter().flat_map(|&d| [9, 15, 21, 26].map(|n| p.steps(d, n))).filter(is_gain).count();
             let near = things.iter().filter(|t| t.0.distance(p) < tower::RADIUS - 6);
             let rare = near.map(|t| t.1).sum::<i32>().min(60);
             (new >= 4).then(|| -(4 * new as i32 + rare))

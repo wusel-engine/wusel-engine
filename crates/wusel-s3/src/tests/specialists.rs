@@ -130,7 +130,7 @@ fn two_villages() -> (State, BuildingId) {
     let mut s = village();
     let site = s
         .with(|w| {
-            settle(w, 1, at(120, 50));
+            settle(w, 1, at(114, 50));
             people(w, 1, MovableKind::Bearer, 6, at(125, 66));
             w.add_building(1, BuildingKind::SmallResidence, at(118, 70), false).unwrap()
         })
@@ -145,7 +145,7 @@ fn thieves_bring_goods_home() {
         .with(|w| {
             goods(w, at(104, 40), Good::Gold, 2);
             goods(w, at(60, 40), Good::Coal, 1);
-            people(w, 0, MovableKind::Thief, 3, at(75, 40))
+            people(w, 0, MovableKind::Thief, 3, at(68, 40))
         })
         .unwrap();
     let gold = |s: &mut State, player: u8| {
@@ -317,7 +317,7 @@ fn donkeys_grow_and_leave_the_farm() {
                     goods(w, at(56 + 2 * i, 64), Good::Water, 8);
                 }
                 people(w, 0, MovableKind::Bearer, 8, at(50, 66));
-                w.add_building(0, BuildingKind::DonkeyFarm, at(64, 76), true).unwrap()
+                w.add_building(0, BuildingKind::DonkeyFarm, at(62, 74), true).unwrap()
             })
             .unwrap();
         let donkeys = |s: &State| s.movables.iter().filter(|m| m.kind == MovableKind::Donkey).count();

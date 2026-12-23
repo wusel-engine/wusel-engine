@@ -138,7 +138,8 @@ fn plays_on_after_loading() {
 #[test]
 fn weaker_levels_build_less() {
     let mut t = a_match(4, [People::Roman; 2], [jsettlers(1, true), jsettlers(4, true)]);
-    t.play(20 * MINUTE);
+    // later the little land is full for both
+    t.play(10 * MINUTE);
     let (weak, strong) = (t.buildings(1), t.buildings(2));
     assert!(weak >= 5 && weak < strong, "{weak} against {strong}");
 }

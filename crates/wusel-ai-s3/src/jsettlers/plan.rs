@@ -277,7 +277,7 @@ mod tests {
     fn the_original_takes_gems_for_mana() {
         let temples = |right| {
             let plan = move |grass| building_counts(&riches(grass), People::Roman, right)[Temple];
-            [16_000, 15_000].map(plan)
+            [17_000, 15_000].map(plan)
         };
         assert_eq!(temples(true), [3, 1]);
         assert_eq!(temples(false), [3, 0]);

@@ -33,7 +33,7 @@ pub struct Tower {
 
 impl Tower {
     fn area(&self) -> Circle {
-        Circle::new(self.at, self.radius)
+        Circle::land(self.at, self.radius)
     }
 }
 
