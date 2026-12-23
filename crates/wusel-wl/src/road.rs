@@ -700,15 +700,20 @@ impl State {
             for f in r.flags {
                 self.spread_traffic(f, id);
             }
-            for slot in 1..self.road(id).carriers.len() {
-                let c = &self.road(id).carriers[slot];
-                if c.carrier.is_none() && c.request.is_none() {
-                    self.request_carrier(id, slot);
-                }
-            }
+            self.busy_road_wants(id);
         }
         let r = self.road_mut(id);
         r.wallet = r.wallet.min(MAX_WALLET);
+    }
+
+    /// Calls for its animal.
+    pub(crate) fn busy_road_wants(&mut self, id: Id) {
+        for slot in 1..self.road(id).carriers.len() {
+            let c = &self.road(id).carriers[slot];
+            if c.carrier.is_none() && c.request.is_none() {
+                self.request_carrier(id, slot);
+            }
+        }
     }
 
     pub(crate) fn pay_road_for_building(&mut self, id: Id) {

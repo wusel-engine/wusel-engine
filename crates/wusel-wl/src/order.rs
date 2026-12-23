@@ -232,6 +232,13 @@ impl State {
                 true
             }
             Order::GiveUp => {
+                if std::mem::replace(&mut self.players[usize::from(player)].gave_up, true) {
+                    return false;
+                }
+                let time = self.time;
+                if let Some(s) = self.script.as_mut().filter(|s| s.ending(player).is_none()) {
+                    s.endings.push(crate::script::Ending { player, won: false, time, about: String::new() });
+                }
                 let all: Vec<Id> = self.things.iter().filter(|(_, t)| t.owner == player && matches!(t.what, What::Building(_) | What::Flag(_))).map(|t| t.0).collect();
                 all.into_iter().for_each(|id| self.destroy_soon(id));
                 true
@@ -268,14 +275,14 @@ impl State {
     /// What may be burnt.
     fn removable(&self, building: Id) -> bool {
         let b = self.building(building);
-        b.site().is_some() || self.data.buildings[b.kind.index()].destructible
+        !b.blocked && (b.site().is_some() || self.data.buildings[b.kind.index()].destructible)
     }
 
     pub fn may_dismantle(&self, building: Id) -> bool {
         let b = self.building(building);
         let d = &self.data.buildings[b.kind.index()];
         let enhanced = self.enhancement_of(b.kind).is_some_and(|e| !e.1.is_empty());
-        b.site().is_none() && d.destructible && (d.return_on_dismantle.is_some() || enhanced)
+        !b.blocked && b.site().is_none() && d.destructible && (d.return_on_dismantle.is_some() || enhanced)
     }
 
     fn bulldoze(&mut self, id: Id, all: bool) -> bool {
@@ -327,7 +334,7 @@ impl State {
         done
     }
 
-    fn enhance(&mut self, player: u8, building: Id, into: BuildingId, keep: bool) -> bool {
+    pub(crate) fn enhance(&mut self, player: u8, building: Id, into: BuildingId, keep: bool) -> bool {
         if !self.players[usize::from(player)].buildings[into.index()] {
             return false;
         }
@@ -353,7 +360,7 @@ impl State {
     }
 
     /// The building becomes a site, for a better one or for none.
-    fn replace(&mut self, player: u8, building: Id, into: Option<BuildingId>, keep: bool) {
+    pub(crate) fn replace(&mut self, player: u8, building: Id, into: Option<BuildingId>, keep: bool) {
         let b = self.building(building);
         let (at, former) = (b.at, b.former.clone());
         let mut workers = b.base.workers.clone();

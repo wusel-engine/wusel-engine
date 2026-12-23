@@ -31,6 +31,9 @@ pub struct Seat {
     pub team: u8,
 }
 
+/// Nothing at all is there: the map's script does the rest.
+pub const NO_START: u16 = u16::MAX;
+
 impl State {
     /// `seats`: one for each place of the map, `None` stays free.
     pub fn new(data: Arc<Data>, map: &Map, seats: &[Option<Seat>], seed: u64) -> Result<State, String> {
@@ -67,6 +70,8 @@ impl State {
             transfers: Arena::default(),
             events: BTreeMap::new(),
             serial: 0,
+            starts: map.starting_positions.iter().flatten().map(|p| point(*p)).collect(),
+            script: None,
             notes: Vec::new(),
         };
         state.know(data.clone());
@@ -76,7 +81,7 @@ impl State {
                 None => Player::default(),
                 Some(s) => {
                     let tribe = data.tribes.get(usize::from(s.tribe)).ok_or("no such tribe")?;
-                    if usize::from(s.start) >= tribe.starting_conditions.len() {
+                    if s.start != NO_START && usize::from(s.start) >= tribe.starting_conditions.len() {
                         return Err(format!("{} cannot start like that", tribe.descname));
                     }
                     let mut p = state.new_player(s.tribe, s.start, s.team);
@@ -158,6 +163,9 @@ impl State {
     // ------------------------------------------------------------ what a player starts with
 
     fn begin_player(&mut self, player: u8, seat: &Seat, at: Pt) {
+        if seat.start == NO_START {
+            return;
+        }
         let data = self.data.clone();
         let steps = &data.tribes[usize::from(seat.tribe)].starting_conditions[usize::from(seat.start)].steps;
         for (n, step) in steps.iter().enumerate() {

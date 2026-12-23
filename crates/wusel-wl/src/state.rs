@@ -82,6 +82,8 @@ pub(crate) enum Event {
     Balance(Id, u32),
     /// What a start condition does again and again: player and step.
     Refill(u8, u16),
+    /// A coroutine of the script goes on.
+    Script(u32),
 }
 
 /// Something the player should see or hear. Not part of the state.
@@ -138,6 +140,10 @@ pub struct State {
     pub(crate) transfers: Arena<Transfer>,
     pub(crate) events: BTreeMap<(u32, u32), Event>,
     pub(crate) serial: u32,
+    /// Where the players of the map begin.
+    pub(crate) starts: Vec<Pt>,
+    /// The win condition or the map's own script.
+    pub script: Option<Box<crate::script::Script>>,
     #[serde(skip)]
     pub(crate) notes: Vec<Note>,
 }
@@ -292,6 +298,7 @@ impl State {
             }
             Event::Balance(economy, timer) => self.balance(economy, timer),
             Event::Refill(player, step) => self.refill(player, step),
+            Event::Script(kept) => self.wake_script(kept),
         }
     }
 
@@ -434,5 +441,6 @@ impl State {
             rocks: data.attribute("rocks"),
         };
         self.data = data;
+        self.know_script();
     }
 }

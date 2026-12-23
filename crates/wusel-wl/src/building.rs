@@ -109,6 +109,8 @@ pub struct Building {
     pub queues: Vec<Queue>,
     priorities: Vec<(WareId, Priority)>,
     pub part: Use,
+    /// A script does not want it to be taken down.
+    pub blocked: bool,
 }
 
 impl Building {
@@ -264,6 +266,7 @@ impl State {
             evicted: None,
             defeated_by: None,
             spare_by: Vec::new(),
+            blocked: false,
             queues: Vec::new(),
             priorities: Vec::new(),
             part,

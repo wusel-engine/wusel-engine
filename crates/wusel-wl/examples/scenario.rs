@@ -1,0 +1,49 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Runs the script of a map and shows what it prints, as Widelands does with
+//! `--scenario`: the same script can measure both programs.
+//!
+//! `cargo run --release -p wusel-wl --example scenario -- <map> [minutes]`
+//! (data: `WUSEL_DATA_WL`)
+
+use std::path::Path;
+use std::sync::Arc;
+use wusel_formats_wl::map::Map;
+use wusel_formats_wl::{Files, Options, load};
+use wusel_wl::script::{self, Main};
+use wusel_wl::start::NO_START;
+use wusel_wl::{Seat, State};
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let [map, rest @ ..] = &args[..] else { panic!("<map> [minutes]") };
+    let minutes: u32 = rest.first().map_or(24 * 60, |m| m.parse().expect("minutes"));
+    let root = std::env::var("WUSEL_DATA_WL").expect("WUSEL_DATA_WL: the data folder");
+    let mut files = Files::new();
+    files.mount("", Path::new(&root)).expect("the data folder");
+    files.mount("map", Path::new(map)).expect("the map");
+    let data = Arc::new(load(&files, &[], &Options::default()).expect("the data"));
+    let map = Map::read(&files, "map").expect("the map");
+    let tribe = |name: &str| data.tribes.iter().position(|t| t.name == name).unwrap_or(0) as u16;
+    let seats: Vec<Option<Seat>> = map.info.players.iter().map(|p| Some(Seat { tribe: tribe(p.tribe.as_deref().unwrap_or("barbarians")), start: NO_START, team: 0 })).collect();
+    let mut state = State::new(data, &map, &seats, 1).expect("the match");
+    let path = "map:scripting/init.lua";
+    let sources = script::sources(&files, Some("map"), path);
+    state.begin_script(sources, &Main::Map { path: path.into(), player: 1, difficulty: 1 }).expect("the script");
+    let mut shown = 0;
+    while state.time < minutes * 60_000 {
+        state.step();
+        state.take_notes();
+        let Some(s) = state.script.as_mut() else { break };
+        for line in s.said.drain(..) {
+            println!("LUA: {line}");
+        }
+        for t in &s.trouble[shown..] {
+            println!("ERROR: {t}");
+        }
+        shown = s.trouble.len();
+        if s.left || shown > 0 {
+            break;
+        }
+    }
+}

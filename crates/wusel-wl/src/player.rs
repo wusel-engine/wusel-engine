@@ -92,6 +92,13 @@ pub struct Player {
     /// By ware, since the beginning.
     pub produced: Vec<u32>,
     pub consumed: Vec<u32>,
+    pub gave_up: bool,
+    /// The whole map lies open.
+    pub sees_all: bool,
+    /// Nobody finds it in the statistics.
+    pub hidden: bool,
+    /// Nodes that a script shows it, sorted.
+    revealed: Vec<u32>,
 }
 
 impl State {
@@ -226,6 +233,31 @@ impl State {
         }
     }
 
+    /// A script shows a node or hides it again; `forget`: as if it had never
+    /// been seen.
+    pub(crate) fn reveal_field(&mut self, player: u8, p: Pt, on: bool, forget: bool) {
+        let i = self.ground.size.index(p);
+        let now = self.time.max(1);
+        let q = &mut self.players[usize::from(player)];
+        match (q.revealed.binary_search(&(i as u32)), on) {
+            (Err(at), true) => {
+                q.revealed.insert(at, i as u32);
+                q.seers[i] += 1;
+            }
+            (Ok(at), false) => {
+                q.revealed.remove(at);
+                q.seers[i] -= 1;
+                if q.seers[i] == 0 {
+                    q.seen[i] = now;
+                }
+            }
+            _ => {}
+        }
+        if forget && !on && q.seers[i] == 0 {
+            q.seen[i] = 0;
+        }
+    }
+
     /// Itself and its team.
     fn friends(&self, player: u8) -> impl Iterator<Item = &Player> {
         let me = &self.players[usize::from(player)];
@@ -236,12 +268,12 @@ impl State {
     /// Somebody looks there now.
     pub fn sees(&self, player: u8, p: Pt) -> bool {
         let i = self.ground.size.index(p);
-        self.friends(player).any(|q| q.seers[i] > 0)
+        self.players[usize::from(player)].sees_all || self.friends(player).any(|q| q.seers[i] > 0)
     }
 
     pub fn explored(&self, player: u8, p: Pt) -> bool {
         let i = self.ground.size.index(p);
-        self.friends(player).any(|q| q.seers[i] > 0 || q.seen[i] > 0)
+        self.players[usize::from(player)].sees_all || self.friends(player).any(|q| q.seers[i] > 0 || q.seen[i] > 0)
     }
 
     pub fn last_seen(&self, player: u8, p: Pt) -> u32 {

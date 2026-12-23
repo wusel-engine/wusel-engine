@@ -22,6 +22,7 @@
 //! | [`building`], [`warehouse`], [`site`] | `Building`, `InputQueue`, `Warehouse`, `ConstructionSite`, `DismantleSite` |
 //! | [`production`], [`training`], [`military`] | `ProductionSite`, `ProductionProgram`, `TrainingSite`, `MilitarySite` |
 //! | [`soldier`] | `Soldier`, `Battle` |
+//! | [`script`] | the Lua interface, win conditions |
 //! | [`player`], [`order`], [`start`] | `Player`, the player commands, the starting conditions |
 //!
 //! What is different on purpose:
@@ -48,6 +49,7 @@ pub mod order;
 pub mod player;
 pub mod production;
 pub mod road;
+pub mod script;
 mod ship;
 pub mod site;
 pub mod soldier;
@@ -60,6 +62,7 @@ pub mod work;
 
 pub use arena::Id;
 pub use order::Order;
+pub use script::Script;
 pub use start::Seat;
 pub use state::{Note, STEP_MS, State};
 
