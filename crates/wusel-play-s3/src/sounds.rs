@@ -3,6 +3,7 @@
 //! What is to be heard on the map, from what is seen: for
 //! `wusel_sound::speaker::Speaker::update`.
 
+use crate::shared::Shared;
 use std::collections::HashSet;
 use wusel_formats_s3::contents::{Building, Landscape};
 use wusel_s3::magic::Spell;
@@ -41,10 +42,16 @@ pub struct Listened {
 
 impl Listened {
     /// After the scene was filled for the seat's view.
-    pub fn listen(&mut self, scene: &SceneData, visible: &Visible, now: u32) {
+    pub fn listen(&mut self, shared: &Shared, scene: &SceneData, visible: &Visible, now: u32) {
         self.heard.clear();
         let heights = scene.land.heights();
         for s in &scene.settlers {
+            if let Some((after, number)) = shared.sound4(s) {
+                let at = heights.place(s.x as i32, s.y as i32);
+                let what = What::S4 { after: (after * 1000.0) as u16, number };
+                self.heard.push(Heard { world: 0, who: s.id as u64, at, what, progress: s.progress });
+                continue;
+            }
             let doing = Doing::Settler(s.kind, s.action);
             if doing.sound().is_some() || doing.pauses().is_some() {
                 let at = heights.place(s.x as i32, s.y as i32);

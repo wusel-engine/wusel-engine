@@ -5,6 +5,7 @@
 //! moment, once per picture and event.
 
 use crate::kinds::{Arm, House, Miracle};
+use crate::look::Thing;
 use std::sync::Arc;
 pub use wusel_formats_s3::contents::{Good, People, Settler};
 use wusel_formats_s3::picture::Picture;
@@ -35,6 +36,11 @@ pub trait Game {
     // --- The player ---
 
     fn people(&self) -> People;
+    /// The look that shows this thing of the player on the map, if it is not
+    /// the usual one: the panel shows the same, see [`crate::look::Pic::Lent`].
+    fn lent(&self, _thing: Thing) -> Option<u8> {
+        None
+    }
     /// Number of the player whose interface this is.
     fn me(&self) -> u8;
     /// Everybody in the match, also computers and those who have lost.

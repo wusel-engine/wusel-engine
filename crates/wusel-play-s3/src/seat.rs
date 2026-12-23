@@ -87,6 +87,7 @@ impl Person {
             state,
             player,
             who: &shared.who,
+            lent: shared.lent_to(player),
             counts: shared.census.of(number),
             tally: shared.desks.get(number as usize).map(|d| &d.tally),
             letters: shared.letters(player),

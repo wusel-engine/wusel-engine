@@ -11,12 +11,12 @@ pub(crate) mod system;
 mod units;
 
 use crate::{
-    game::{Action, Game, Good, Hearers, Id, Setting, UNLIMITED},
+    game::{Action, Color, Game, Good, Hearers, Id, People, Setting, Settler, UNLIMITED},
     geom::{Rect, rect},
     item::{Act, Item, button},
-    kinds::{House, Miracle},
+    kinds::{House, Miracle, settler_icon},
     layout::Sheet,
-    look::{Look, Pic, Size, fill},
+    look::{Look, Pic, Size, Thing, fill},
     options::Options,
     words::{Word, good_name},
 };
@@ -147,7 +147,29 @@ impl Ctx<'_> {
     }
 
     pub fn good_pic(&self, good: Good) -> Pic {
-        good.icon().map_or(Pic::White, |i| self.pic(i))
+        self.of_player(good.icon().map_or(Pic::White, |i| self.pic(i)), Thing::Good(good))
+    }
+
+    /// The button in the building menus.
+    pub fn house_pic(&self, house: House, people: People) -> Pic {
+        self.of_player(self.pic(house.icon(people)), Thing::House(house.0, people, self.color()))
+    }
+
+    pub fn settler_pic(&self, kind: Settler, people: People) -> Pic {
+        self.of_player(self.pic(settler_icon(people, kind)), Thing::Settler(kind, people, self.color()))
+    }
+
+    /// The colour of the player whose interface this is.
+    pub fn color(&self) -> Color {
+        let me = self.game.me();
+        self.game.players().iter().find(|p| p.number == me).map_or(ui::player_color(me), |p| p.color)
+    }
+
+    /// `usual`, or as large the picture of the look that the player has.
+    fn of_player(&self, usual: Pic, thing: Thing) -> Pic {
+        let Some(look) = self.game.lent(thing) else { return usual };
+        let s = self.look.size(usual);
+        Pic::Lent { look, thing, w: s.w.clamp(1, 512) as u16, h: s.h.clamp(1, 512) as u16 }
     }
 
     /// Green, or red.
@@ -264,7 +286,7 @@ fn build(cx: &Ctx, tab: u8) -> Sheet {
             let mode = Mode::Build(house);
             let chosen = cx.state.mode == Some(mode);
             let act = if chosen { Act::NoMode } else { Act::Mode(mode) };
-            let mut b = button(rect(79 * i as i32, 0, 78, 48), cx.pic(house.icon(people)), cx.t(house.name(people)), act);
+            let mut b = button(rect(79 * i as i32, 0, 78, 48), cx.house_pic(house, people), cx.t(house.name(people)), act);
             if cx.options.building_counts {
                 let (done, sites) = cx.game.count(house);
                 b = b.note(match (done, sites) {

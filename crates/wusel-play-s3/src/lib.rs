@@ -16,13 +16,13 @@
 //! # use wusel_play_s3::*;
 //! # fn play(gpu: &wusel_gpu::Gpu, format: wgpu::TextureFormat, target: &wgpu::TextureView,
 //! #     state: &mut wusel_s3::state::State, size: (u32, u32)) -> anyhow::Result<()> {
-//! let folder = std::path::Path::new("The Settlers III");
+//! let files = Files { s3: "The Settlers III".into(), s4: None };
 //! // All players of the match, with the colours of the lobby.
-//! let who = |name: &str, color, human| Who { name: name.into(), color, human, gone: false };
+//! let who = |name: &str, color, human| Who { name: name.into(), color, human, gone: false, guise: None };
 //! let who = vec![who("Ann", [220, 30, 30], true), who("Computer", [30, 60, 230], false)];
 //! // Those at this screen. `player: None` watches.
 //! let seats = vec![Seat { player: Some(0), name: "Ann".into() }];
-//! let mut table = Table::new(gpu, format, folder, state, who, seats, Options::recommended())?;
+//! let mut table = Table::new(gpu, format, &files, state, who, seats, Options::recommended())?;
 //! table.set_devices(wusel_input::devices::Devices::open(Default::default()));
 //!
 //! // With every event of the window: table.window_event(&event), and
@@ -116,6 +116,7 @@ pub mod census;
 pub mod eyes;
 pub mod keys;
 pub use wusel_gpu::layout;
+pub mod lent;
 pub mod letters;
 mod light;
 pub mod marks;
@@ -139,4 +140,6 @@ pub use out::Out;
 pub use seat::Seat;
 pub use shared::{Mode, Who};
 pub use sounds::Listening;
-pub use table::Table;
+pub use table::{Files, Table};
+/// A tribe of Settlers IV whose pictures a player can have ([`Who::guise`]).
+pub use wusel_looks::equals::Tribe as Guise;

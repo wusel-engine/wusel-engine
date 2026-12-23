@@ -8,10 +8,14 @@ mod common;
 use common::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use wusel_formats_s3::contents::Action as Shown;
 use wusel_formats_s3::map::MapFile;
+use wusel_looks::equals::Tribe;
+use wusel_looks::s4_for_s3::{S4Look, Source};
 use wusel_play_s3::eyes::{Crowd, Eyes, Frame, Now};
 use wusel_play_s3::selection::Selection;
+use wusel_play_s3::table::ways;
 use wusel_play_s3::terrain::Terrain;
 use wusel_play_s3::{names, trial};
 use wusel_s3::command::Command;
@@ -31,7 +35,7 @@ const PEOPLES: [People; 4] = [People::Roman, People::Egyptian, People::Asian, Pe
 
 fn eyes(state: &State) -> Eyes {
     let color = |i: usize| wusel_formats_s3::contents::ui::player_color(i as u8);
-    let view = |(i, p): (usize, &wusel_s3::player::Player)| PlayerView { people: names::people(p.people), color: color(i) };
+    let view = |(i, p): (usize, &wusel_s3::player::Player)| PlayerView { people: names::people(p.people), color: color(i), looks: Default::default() };
     Eyes::new(state, &Terrain::new(state), state.players.iter().enumerate().map(view).collect(), None)
 }
 
@@ -249,8 +253,11 @@ fn is_known_gap(what: &str) -> bool {
 }
 
 fn show_all(folder: &Path, name: &str, state: State, war: usize, minutes: u32) -> BTreeSet<String> {
-    let look = S3Look::open(folder).unwrap();
-    let mut album = Album { look: &look, known: HashMap::new(), missing: BTreeSet::new(), asked: 0 };
+    show(&S3Look::open(folder).unwrap(), name, state, war, minutes)
+}
+
+fn show(look: &dyn Look, name: &str, state: State, war: usize, minutes: u32) -> BTreeSet<String> {
+    let mut album = Album { look, known: HashMap::new(), missing: BTreeSet::new(), asked: 0 };
     let mut view = eyes(&state);
     let visible = everything(&state);
     let (mut crowd, chosen) = (Crowd::default(), Selection::default());
@@ -287,6 +294,35 @@ fn everything_has_a_picture() {
         let all = [world(0, 0, 30), world(2, 0, 30), world(1, 80, 6), world(3, 80, 6)];
         all.into_iter().flat_map(|t| t.join().unwrap()).collect()
     });
+    assert!(missing.is_empty(), "no pictures of {missing:#?}");
+}
+
+/// What Settlers IV has no picture for, so that Settlers III's stays.
+fn is_left_to_three(what: &str) -> bool {
+    ["dock", "Ghost", "Spell", "Tree { kind: "].iter().any(|start| what.starts_with(start) && !what.contains("Grown"))
+        || what.contains("Burning")
+        || what.contains("Fish")
+}
+
+/// The same worlds with each tribe of Settlers IV.
+#[test]
+fn everything_has_a_picture_of_settlers_four() {
+    let Some(folder) = folder() else { return };
+    let Some(four) = folder4() else { return };
+    let source = Source::open(&four, Arc::new(S3Look::open(&folder).unwrap()), ways).unwrap();
+    let source = &source;
+    let missing: BTreeSet<String> = std::thread::scope(|s| {
+        let world = |tribe: Tribe, i: usize, war: usize, minutes: u32| {
+            let who = [PEOPLES[i], PEOPLES[(i + 1) % 4]];
+            let state = trial::meadow((190, 130), &who, Rules::default());
+            let name = format!("{tribe:?} for {who:?}, {war} soldiers");
+            s.spawn(move || show(&S4Look::new(source.clone(), tribe), &name, state, war, minutes))
+        };
+        let peace = [world(Tribe::Roman, 0, 0, 30), world(Tribe::Viking, 2, 0, 30)];
+        let war = [world(Tribe::Mayan, 1, 80, 6), world(Tribe::Trojan, 3, 80, 6)];
+        peace.into_iter().chain(war).flat_map(|t| t.join().unwrap()).collect()
+    });
+    let missing: Vec<_> = missing.into_iter().filter(|what| !is_left_to_three(what)).collect();
     assert!(missing.is_empty(), "no pictures of {missing:#?}");
 }
 

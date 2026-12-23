@@ -50,6 +50,11 @@ fn begin(game: GameId, book: &Rulebook, options: &[(String, i32)]) -> Option<(Ma
     }
     s.apply(0, Wish::Color { local: 0, color: 5 });
     s.options = options.to_vec();
+    // the second player with the pictures of the other game, where there are any
+    if let Some((guise, _)) = s.guises(2).into_iter().find(|(g, _)| s.place(2).unwrap().tribe.unwrap().can_look_like(*g)) {
+        let tribe = s.place(2).unwrap().tribe;
+        assert!(s.apply(0, Wish::Guise { local: 1, tribe, guise: Some(guise) }));
+    }
     assert_eq!((s.players(), s.games(), s.problems()), (vec![1, 2], vec![game], vec![]), "{path:?}");
     println!("{}", path.display());
     Some((s.begin(&map, Some(&path), book, 7).unwrap(), s))
@@ -76,6 +81,8 @@ fn a_match_of_every_game() {
         }
         let mut b = Match::from_bytes(&a.to_bytes(), &book).unwrap();
         assert_eq!((b.color(1), b.color(2)), (5, setup.places[1].color), "the colours go along");
+        assert_eq!((b.guise(1), b.guise(2)), (None, setup.places[1].guise), "and whose pictures they have");
+        assert_eq!(b.guise(2).is_some(), matches!(game, GameId::S3 | GameId::S4));
         for _ in 0..100 {
             a.step(&[]);
             b.step(&[]);

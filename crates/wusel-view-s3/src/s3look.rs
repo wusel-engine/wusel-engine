@@ -70,7 +70,7 @@ pub struct S3Look {
     graphics: Graphics,
     places: HashMap<(People, Building), Places>,
     /// The same of our own buildings.
-    own_places: Vec<(Own, BuildingPlaces)>,
+    own_places: Vec<(Own, Manner, BuildingPlaces)>,
     /// Number of frames of a sequence, 0: does not exist.
     frames: Mutex<HashMap<(u8, u16), u16>>,
     /// The animation of the people and the Romans' one.
@@ -155,46 +155,51 @@ impl S3Look {
 
 /// Bit in a [`PictureId`] of this look.
 const SHADOW: u64 = 1 << 40;
-/// And this one: a drawing of our own, `kind << 4 | picture`.
+/// And this one: a drawing of our own, `manner << 12 | kind << 4 | picture`.
 const OWN: u64 = 1 << 41;
+
+/// How our own drawings look that stand among the buildings of a people.
+pub fn manner(people: People) -> Manner {
+    match people {
+        People::Roman => Manner::S3Romans,
+        People::Egyptian => Manner::S3Egyptians,
+        People::Asian => Manner::S3Asians,
+        People::Amazon => Manner::S3Amazons,
+    }
+}
 
 /// Our own drawing of a building that the game does not have.
 fn own(what: &BuildingInfo) -> Option<&'static Art> {
-    let manner = match what.people {
-        People::Roman => Manner::S3Romans,
-        // nobody has drawn them yet
-        People::Egyptian | People::Asian | People::Amazon => return None,
-    };
-    drawings::art(what.own?, manner)
+    drawings::art(what.own?, manner(what.people))
 }
 
-fn own_id(what: Own, picture: usize) -> PictureId {
-    PictureId(OWN | (what as u64) << 4 | picture as u64)
+fn own_id(art: &Art, picture: usize) -> PictureId {
+    PictureId(OWN | (art.manner as u64) << 12 | (art.kind as u64) << 4 | picture as u64)
 }
 
 fn own_image(number: u64) -> Option<Image> {
-    let kind = *Own::ALL.get(number as usize >> 4)?;
-    let picture = drawings::picture(kind, Manner::S3Romans, number as usize & 15)?;
+    let manner = *Manner::ALL.get(number as usize >> 12)?;
+    let kind = *Own::ALL.get((number as usize >> 4) & 0xFF)?;
+    let picture = drawings::picture(kind, manner, number as usize & 15)?;
     let p = picture.get();
     let (width, height, rgba) = (p.width, p.height, p.rgba.clone());
     Some(Image { width, height, origin: picture.origin, rgba, player: None })
 }
 
-fn own_places() -> Vec<(Own, BuildingPlaces)> {
-    let ours = drawings::all().iter().filter(|a| a.manner == Manner::S3Romans);
-    let place = |[x, y]: [i8; 2], row| Place { at: [x as f32, y as f32], row };
-    let places = ours.map(|a| {
+fn own_places() -> Vec<(Own, Manner, BuildingPlaces)> {
+    let place = |[x, y]: [i16; 2], row| Place { at: [x as f32, y as f32], row };
+    let places = drawings::all().iter().filter_map(|a| {
+        let flag = Some((FlagKind::Roof, place(a.yard?.flag, 0.6)));
         let smoke = a.smoke.map(|(fire, at)| (fire > 0, place(at, 5.0)));
-        let flag = Some((FlagKind::Roof, place([32, -27], 0.6)));
-        (a.kind, BuildingPlaces { flag, smoke, soldiers: Vec::new() })
+        Some((a.kind, a.manner, BuildingPlaces { flag, smoke, soldiers: Vec::new() }))
     });
     places.collect()
 }
 
 fn drawn(art: &Art, stage: Stage, out: &mut Parts) {
     let mut pair = |shadow, picture, visible| {
-        out.shadow(own_id(art.kind, shadow)).visible(visible);
-        out.push(own_id(art.kind, picture)).visible(visible);
+        out.shadow(own_id(art, shadow)).visible(visible);
+        out.push(own_id(art, picture)).visible(visible);
     };
     match stage {
         Stage::Construction { frame, walls } => {
@@ -362,7 +367,7 @@ impl Look for S3Look {
 
     fn image(&self, picture: PictureId) -> Option<Image> {
         if picture.0 & OWN != 0 && picture.0 >> 42 == 0 {
-            return own_image(picture.0 & 0xFF);
+            return own_image(picture.0 & 0xF_FFFF);
         }
         let (picture, shadow) = from_id(picture);
         self.decode(picture, shadow)
@@ -446,7 +451,10 @@ impl Look for S3Look {
 
     fn places_of(&self, what: &BuildingInfo) -> Option<&BuildingPlaces> {
         match own(what) {
-            Some(art) => self.own_places.iter().find(|(k, _)| *k == art.kind).map(|(_, p)| p),
+            Some(art) => {
+                let mut places = self.own_places.iter();
+                places.find(|(k, m, _)| (*k, *m) == (art.kind, art.manner)).map(|(.., p)| p)
+            }
             None => self.places(what.kind, what.people),
         }
     }
