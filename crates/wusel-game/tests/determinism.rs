@@ -311,3 +311,38 @@ fn production_chain() {
     eprintln!("boards on the map: {boards_total}");
     assert!(t0.is_some());
 }
+
+/// Orders come from other machines: a place in one may be anywhere.
+#[test]
+fn places_far_outside_the_map() {
+    let Some(mut g) = game("Map/Campaign/roman01.map") else {
+        return;
+    };
+    let ids: Vec<_> = g.entities.iter().filter(|e| e.owner == 1).map(|e| e.id).collect();
+    let far = [
+        Pos { x: -601_292_963, y: 14 },
+        Pos { x: 129, y: 7_929_983 },
+        Pos { x: i32::MIN, y: i32::MAX },
+        Pos { x: -1, y: -1 },
+        Pos { x: g.world.w, y: g.world.h },
+    ];
+    for to in far {
+        let mut cmds = vec![
+            (1, Command::MoveUnits { player: 1, ids: ids.clone(), to, flags: 0 }),
+            (1, Command::MoveSpecialists { player: 1, ids: ids.clone(), to }),
+            (1, Command::MoveVehicles { player: 1, ids: ids.clone(), to }),
+            (1, Command::VehicleAttack { player: 1, ids: ids.clone(), at: to }),
+            (1, Command::DarkWork { player: 1, ids: ids.clone(), at: to }),
+        ];
+        cmds.extend((1..40).map(|btype| (1, Command::Build { player: 1, btype, at: to })));
+        for &id in &ids {
+            cmds.push((1, Command::Move { id, to }));
+            cmds.push((1, Command::SetWorkArea { id, at: to }));
+            cmds.push((1, Command::DarkFly { kopter: id, to }));
+            cmds.extend((0..8).map(|spell| (1, Command::CastSpell { priest: id, spell, at: to })));
+            cmds.extend((0..8).map(|spell| (1, Command::DarkShamanCast { shaman: id, spell, at: to })));
+        }
+        g.step(&cmds);
+        run(&mut g, 0, 30, &[]);
+    }
+}

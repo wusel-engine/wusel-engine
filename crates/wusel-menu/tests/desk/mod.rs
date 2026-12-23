@@ -74,6 +74,7 @@ pub fn screens() -> Vec<(&'static str, Screen)> {
         ("tv", Screen::new(3840.0, 2160.0).tv()),
         ("phone", phone.touched(15.7)),
         ("square", Screen::new(1024.0, 768.0)),
+        ("smallest", Screen::new(640.0, 480.0)),
         ("large-text", Screen::new(1920.0, 1080.0).zoomed(1.5)),
         ("largest-text", Screen::new(1920.0, 1080.0).zoomed(2.0)),
     ]

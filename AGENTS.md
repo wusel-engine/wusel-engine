@@ -65,6 +65,16 @@ without a window; `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine`
 walks through the menu without one (steps: `wusel-engine/src/home/script.rs`;
 `WUSEL_HOME=<folder>` keeps your own settings out of it).
 
+After changes to the rules, orders, savegames, the network or the readers of
+files let the monkey loose for a minute: `cargo run --release -p wusel-match
+--example monkey` plays random matches (any game, map, options and computer
+players, with orders that make no sense) and compares two runs, saving and
+loading, and the replay; `--net` does it over a bad network, `--files` with
+damaged maps, states and codes. A fault comes with a seed that repeats it.
+Set `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true` to notice overflows. In the
+client the steps `check` (all menu pages) and `monkey` (clicks in a match) of
+`WUSEL_PAGES` do the same for the interface.
+
 ## Everything beyond the original is an option
 
 The original game is the reference. Whatever the engine does differently —

@@ -484,13 +484,14 @@ impl Session {
             return Some(tr!("net-paused-by", player = self.paused_by() as u32));
         }
         match self {
-            Session::Local { .. } | Session::Replay(_) => None,
+            Session::Local { .. } => crate::savegame::trouble(),
+            Session::Replay(_) => None,
             Session::Host(h) => {
                 let w = h.waiting_for();
                 // short hiccups are normal; only say something after a second
                 let w: Vec<_> = w.into_iter().filter(|(_, d)| d.as_secs() >= 1).collect();
                 if w.is_empty() {
-                    return None;
+                    return crate::savegame::trouble();
                 }
                 let names: Vec<String> = w.iter().map(|(p, _)| tr!("net-player", player = *p as u32)).collect();
                 let left = wusel_net::lockstep::STALL_DETACH

@@ -30,7 +30,7 @@ pub fn file() -> PathBuf {
 
 /// What the player changed.
 pub fn read() -> Controls {
-    Controls::parse(&std::fs::read_to_string(file()).unwrap_or_default())
+    Controls::parse(&crate::paths::text_of(&file()))
 }
 
 /// The keys of all pages outside a match.

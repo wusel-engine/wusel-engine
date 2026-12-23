@@ -86,6 +86,24 @@ fn nothing_is_cut_or_covered() {
     });
 }
 
+/// Who presses "save" ten times does not want to read it ten times.
+#[test]
+fn messages_do_not_pile_up() {
+    let mut d = Desk::new(SKINS[0], "en", HD);
+    d.show(KINDS[0]);
+    let shown = |d: &Desk| d.ui.texts().iter().filter(|t| t.text.starts_with("Told")).count();
+    for _ in 0..10 {
+        d.ui.notify("Told once", 4.0);
+    }
+    d.wait(0.5);
+    assert_eq!(shown(&d), 1);
+    for n in 0..10 {
+        d.ui.notify(&format!("Told {n}"), 4.0);
+    }
+    d.wait(0.5);
+    assert_eq!(shown(&d), 4);
+}
+
 /// The help of every option, in every part of the settings.
 #[test]
 fn every_help_fits() {

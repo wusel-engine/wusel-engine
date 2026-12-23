@@ -3,7 +3,7 @@
 //! The start page.
 
 use super::named;
-use crate::{menu::Menu, out::Out, world::*};
+use crate::{menu::Menu, out::Out, words::plain, world::*};
 use wusel_match::setup::Device;
 use wusel_ui::{node::Sign, page::*, ui::{Event, Ui, What}};
 use wusel_input::action::Action;
@@ -25,6 +25,11 @@ impl Menu {
             let pic = last.save.as_ref().and_then(|s| self.pic(Picture::Save(s.clone())));
             let note = Menu::line(&[&last.title, &last.note]);
             main.push(Item { note: note.into(), pic, ..self.button("continue", "continue", Some(Sign::Right), Rank::Main) });
+        }
+        if w.have().is_empty() {
+            // nothing can be played before
+            let (note, help) = (self.t("files-missing"), plain(&self.t("files-how")));
+            main.push(Item { note: note.into(), help: help.into(), ..self.button("files", "files", Some(Sign::Search), Rank::Main) });
         }
         main.push(self.button("campaigns", "campaigns", Some(Sign::Flag), Rank::Main));
         main.push(self.button("free", "free", Some(Sign::Globe), Rank::Main));

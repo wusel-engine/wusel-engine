@@ -149,6 +149,10 @@ impl Screen {
 }
 
 impl Table for Screen {
+    fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
+        Some(&mut self.table.input.devices)
+    }
+
     fn show_place(&mut self, x: u16, y: u16) {
         self.table.show_place(x, y);
     }

@@ -1130,3 +1130,90 @@ fn several_people_at_each_machine() {
     assert_eq!((saved.player, saved.players.clone()), (mine[0], mine));
     assert_eq!(saved.seats_back(), (0, 3));
 }
+
+/// A guest's network breaks and it is back before the host has noticed: it
+/// gets its own seat, not "the game is full".
+#[test]
+fn back_before_the_old_connection_died() {
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let game = Game::from_map(&map, rules()).unwrap();
+    let hub = Hub::new(20);
+    let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, game, 1, vec![2]);
+    hub.borrow_mut().join_as(1, 2, "alice");
+    let mut guest = GuestSession::new(Endpoint { id: 2, hub: hub.clone() }, 1, "test", rules());
+    let step = |host: &mut Host<Endpoint>, guest: &mut GuestSession<Endpoint>, ticks: u32| {
+        for _ in 0..ticks {
+            hub.borrow_mut().advance(71);
+            host.poll();
+            guest.poll();
+            if host.can_tick() {
+                host.tick();
+            }
+            while guest.try_tick() {}
+        }
+    };
+    step(&mut host, &mut guest, 60);
+    assert_eq!((guest.player, guest.kicked.clone()), (2, None));
+    // the same person under a new number; the old one never said good-bye
+    guest.transport.id = 7;
+    hub.borrow_mut().join_as(1, 7, "alice");
+    step(&mut host, &mut guest, 60);
+    assert_eq!((guest.player, guest.kicked.clone()), (2, None));
+    assert_eq!(host.guest_players(), [(7, 2)]);
+    assert_eq!(host.game.ai_level(2), 0, "alice plays, not the computer");
+    // the old connection dies at last: nothing changes
+    hub.borrow_mut().drop_link(1, 2);
+    step(&mut host, &mut guest, 60);
+    assert_eq!(host.guest_players(), [(7, 2)]);
+    assert_eq!(host.game.ai_level(2), 0);
+    assert!(guest.game.as_ref().unwrap().tick() + 10 > host.game.tick());
+    assert_eq!(host.desyncs, 0);
+}
+
+/// Reports no machine can make: the match goes on, and memory stays small.
+#[test]
+fn nonsense_reports_change_nothing() {
+    use wusel_net::msg::{Msg, encode};
+    use wusel_net::transport::Transport;
+    let Some(d) = install::find() else { return };
+    let map = MapFile::open(&d.join("Map/Multiplayer/Marathon.map")).unwrap();
+    let game = Game::from_map(&map, rules()).unwrap();
+    let hub = Hub::new(20);
+    let mut host = Host::new(Endpoint { id: 1, hub: hub.clone() }, game, 1, vec![2]);
+    host.stall_detach = std::time::Duration::ZERO;
+    hub.borrow_mut().join_as(1, 2, "alice");
+    let mut guest = GuestSession::new(Endpoint { id: 2, hub: hub.clone() }, 1, "test", rules());
+    for i in 0..150 {
+        hub.borrow_mut().advance(71);
+        if i == 50 {
+            let to_host = [
+                Msg::Progress { tick: u32::MAX },
+                Msg::Hash { tick: u32::MAX, hash: 1, parts: vec![] },
+                Msg::SnapshotPart { id: 9, index: u32::MAX, data: vec![1] },
+            ];
+            for m in to_host {
+                guest.transport.send(1, true, &encode(&m));
+            }
+            let begin = Msg::SnapshotBegin { tick: 7, id: 99, parts: u32::MAX, size: u32::MAX };
+            host.transport.send(2, true, &encode(&begin));
+        }
+        host.poll();
+        guest.poll();
+        if host.can_tick() {
+            host.tick();
+        }
+        while guest.try_tick() {}
+    }
+    assert_eq!((host.game.tick(), host.desyncs, host.resyncs), (150, 0, 1));
+    // a guest that really stops is still noticed
+    hub.borrow_mut().cut.insert(2);
+    for _ in 0..60 {
+        hub.borrow_mut().advance(71);
+        host.poll();
+        if host.can_tick() {
+            host.tick();
+        }
+    }
+    assert_eq!(host.lagging(), [2]);
+}

@@ -16,13 +16,15 @@
 //! | `shot <file>` | |
 //! | `edit <file>` | a map in the map editor |
 //! | `key <name>`, `click <id>`, `point <x> <y>` | in the map editor; places in parts of the window, from 0 to 1 |
+//! | `check [pages]` | every page (or these): text that is cut or covered, letters no font has, texts that are missing |
 //! | `behind <s2, s3 or s4>` | wait for a match of this game behind the pages |
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
 //! | `save <name>` | what `play` has shown |
+//! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown (before that: on the pages or in the map editor), with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
 
-use super::{Act, Home};
+use super::{Act, Home, monkey};
 use crate::gpu::Gpu;
 use crate::session::Session;
 use crate::split::Screen;
@@ -128,6 +130,7 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                     ensure!(left > 0.0, "no match behind the pages");
                 }
             }
+            "check" => check(&mut h, size, &mut begun, rest)?,
             "times" => times(&mut h, &gpu, format, size, rest.parse()?)?,
             "play" => {
                 if begun.is_empty() {
@@ -181,6 +184,15 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 println!("tick {}, players {}, computers {computers}, player {}", m.tick(), m.players(), on.session().player());
                 played = Some(on);
             }
+            "monkey" => {
+                let (steps, file) = second.split_once(' ').context("monkey <seed> <steps> <file>")?;
+                let (seed, steps) = (first.parse()?, steps.parse()?);
+                match played.as_mut() {
+                    Some(On::Table(t)) => monkey::table(t, &gpu, format, size, seed, steps, file)?,
+                    Some(On::Scene(s)) => monkey::scene(s, &gpu, format, size, seed, steps, file)?,
+                    None => monkey::home(&mut h, &gpu, format, size, seed, steps, file)?,
+                }
+            }
             "save" => {
                 let path = match played.as_mut().context("no match was played")? {
                     On::Table(t) => t.save(rest)?,
@@ -222,6 +234,34 @@ impl Hashes {
         }
         self.last = m.tick();
     }
+}
+
+/// Prints what is wrong with the pages; those a page opens in front of itself count as well.
+fn check(h: &mut Home, size: (u32, u32), begun: &mut Vec<Act>, pages: &str) -> Result<()> {
+    let some: Vec<&str> = pages.split_whitespace().collect();
+    let all = wusel_menu::KINDS.into_iter().filter(|k| if some.is_empty() { *k != "mind" } else { some.contains(k) });
+    for kind in all {
+        h.open(kind);
+        frames(h, size, begun, |_| true)?;
+        println!("page {kind}: {}", h.menu.page());
+        let mut wrong = h.ui.problems();
+        for t in h.ui.texts() {
+            if let Some(c) = t.text.chars().find(|c| h.ui.fonts().lacks(*c)) {
+                wrong.push(format!("no font has {c:?}: {:?}", t.text));
+            }
+            // a text nobody has written shows as its name
+            let name = |w: &str| w.len() > 5 && w.contains('-') && w.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
+            if name(&t.text) && crate::tr::text(&t.text) == *t.text {
+                wrong.push(format!("a missing text? {:?}", t.text));
+            }
+        }
+        wrong.sort();
+        wrong.dedup();
+        for w in wrong {
+            println!("wrong: {kind}: {w}");
+        }
+    }
+    Ok(())
 }
 
 /// Somebody with a keyboard and a mouse in front of the map editor.

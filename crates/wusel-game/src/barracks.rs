@@ -208,7 +208,7 @@ impl Game {
         };
         if let Some(p) = self.mil_player(owner) {
             if let Some(o) = p.recruit.get_mut(slot as usize) {
-                *o = (*o as i16 + delta).clamp(0, 100) as u8;
+                *o = i16::from(*o).saturating_add(delta).clamp(0, 100) as u8;
             }
         }
     }
