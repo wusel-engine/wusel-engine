@@ -219,6 +219,7 @@ pub fn numbers(language: Language) -> Vec<Numbers> {
         if game == GameId::S4 {
             // (its files name them on the buttons of its interface)
             titles.extend(crate::ui::tables::titles(folder));
+            titles.extend(crate::ui::own_titles());
         }
         let tribes: std::collections::BTreeSet<u8> = stats.iter().filter_map(|s| s.tribe).collect();
         all.push(Numbers { tag: tag(game).into(), stats, tribes: tribes.into_iter().collect(), titles, fields: words.fields, helps: words.helps });

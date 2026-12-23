@@ -133,7 +133,12 @@ impl Menu {
     }
 
     fn name_in(&self, n: &Numbers, tribe: u8) -> String {
-        self.t(&format!("tribe-{}-{tribe}", n.tag))
+        use wusel_match::{GameId, setup::Tribe};
+        let Some(game) = GameId::ALL.into_iter().find(|g| crate::world::tag(*g) == n.tag) else { return String::new() };
+        let tribe = Tribe { game, number: tribe };
+        let name = self.tribe_name(tribe);
+        // (there are Romans in two games)
+        if tribe.is_adopted() { format!("{name} ({})", crate::world::badge(crate::world::tag(tribe.home().game))) } else { name }
     }
 
     fn row_of(s: &Stat) -> String {

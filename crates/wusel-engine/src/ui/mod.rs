@@ -17,6 +17,7 @@ pub(crate) mod tables;
 mod units;
 mod vehicles;
 
+pub use own_names::own_titles;
 use crate::objects::{Sets, SpriteCache};
 use crate::sprite::{Batch, SpriteRef};
 use crate::text::{Align, TextRenderer};

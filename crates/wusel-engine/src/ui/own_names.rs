@@ -31,6 +31,15 @@ pub(super) fn good(good: u8) -> Option<String> {
     })
 }
 
+/// The names of all of them, by the symbolic names.
+pub fn own_titles() -> impl Iterator<Item = (String, String)> {
+    use wusel_formats::own;
+    let goods = own::GOODS.iter().map(|&(n, word)| (word, good(n as u8)));
+    let buildings = own::BUILDING_TYPES.iter().map(|&(n, word)| (word, building(n as u16)));
+    let soldiers = own::SETTLER_TYPES.iter().map(|&(n, word)| (word, soldier(n as u16)));
+    goods.chain(buildings).chain(soldiers).filter_map(|(word, name)| Some((word.to_owned(), name?)))
+}
+
 /// A tribe's war machine.
 pub(super) fn war_machine(tribe: u8) -> Option<String> {
     Some(match tribe {
