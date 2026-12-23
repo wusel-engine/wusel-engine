@@ -23,13 +23,13 @@ use wusel_formats_s2::bob::Bob;
 use wusel_formats_s2::content::{self, AnimalPictures, Building, Good, MapPicture, Nation, Sprite};
 use wusel_formats_s2::palette::{Palette, PaletteAnim};
 use wusel_formats_s2::picture::{Kind, Picture};
-use wusel_formats_s2::shade::{NEUTRAL, ShadeTable};
+use wusel_formats_s2::shade::ShadeTable;
 use wusel_formats_s2::terrain::{Landscape, Rect, Road, Shape, Terrain, Textures, Triangle};
 use wusel_formats_s2::{Error, resolve};
 
+/// The light of shadows.
+const SHADOW: u8 = 36;
 /// The unit in which the original's loops are measured, milliseconds.
-/// Up to this brightness it is the end of the known land: a quarter of the brightest.
-const TWILIGHT: u8 = 32;
 const LOOP: u32 = 630;
 
 // Where a picture comes from: the upper half of a `PictureId`. The lower half
@@ -264,7 +264,8 @@ impl Look for S2Look {
     }
 
     fn border_stone(&self, nation: Nation, out: &mut Parts) -> bool {
-        sprite(out, NATIONS + nation as u32, content::nation::BORDER_STONE, 0.0, 0.0);
+        // Without its shadow, as in the original.
+        out.push(id(NATIONS + nation as u32, content::nation::BORDER_STONE.picture));
         true
     }
 
@@ -429,16 +430,16 @@ impl Look for S2Look {
             let still = self.palette.clone();
             animations.iter().fold(still, |p, a| a.apply(&p, step)).colors
         });
-        // The light tables turn moving colours into still ones, which would
-        // stop the waves on every slope of the shore.
-        let moving = |color: u8| animations.iter().any(|a| (a.first..=a.last).contains(&color));
         let shades = self.shades.as_ref().map(|table| {
             let all = (0..=255u8).flat_map(|light| (0..=255u8).map(move |color| (light, color)));
-            all.map(|(light, color)| {
-                // (but where the land ends for somebody they go dark as everything does)
-                table.shade(if moving(color) && light > TWILIGHT { NEUTRAL } else { light }, color)
-            })
-            .collect()
+            all.map(|(light, color)| table.shade(light, color)).collect()
+        });
+        // Shadows take a colour through the light table too. That is nearly the same one for all
+        // the colours of water.
+        let shadow_on_water = self.shades.as_ref().zip(animations.first()).map(|(table, water)| {
+            let colors: Vec<[u8; 3]> =
+                (water.first..=water.last).map(|c| self.palette.colors[table.shade(SHADOW, c) as usize]).collect();
+            std::array::from_fn(|i| (colors.iter().map(|c| c[i] as usize).sum::<usize>() / colors.len()) as u8)
         });
         let picture = &self.textures.file.picture;
         debug_assert_eq!(picture.kind, Kind::Raw);
@@ -461,11 +462,13 @@ impl Look for S2Look {
                     },
                     edge: t.edge.map(area),
                     edge_priority: t.edge_priority,
+                    even_light: t.shape != Shape::Overlapped,
                     minimap: t.minimap,
                 })
                 .collect(),
             roads: [Road::Normal, Road::Upgraded, Road::Boat, Road::Mountain].map(road),
             road_width: 6.0,
+            shadow_on_water,
             masked: None,
         })
     }

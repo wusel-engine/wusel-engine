@@ -221,6 +221,8 @@ struct Brush {
     color: [[u8; 3]; 4],
     /// Fog, 255 is clear.
     light: u8,
+    /// Of shadows on water, see [`Ground::shadow_on_water`](crate::look::Ground).
+    shadow: Option<[u8; 3]>,
     owner: u32,
 }
 
@@ -344,7 +346,7 @@ impl View {
                 if let Some(d) = mark.toward {
                     at = add(at, land.way(x, y, d).map(|v| (v / 2.0).trunc()));
                 }
-                let brush = Brush { at, color: shades_of([255; 3]), light: 255, owner: NOBODY };
+                let brush = Brush { at, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY };
                 self.ask(&canvas, Group::Marks, brush, |l, o| l.mark(mark.what, o));
             }
         }
@@ -464,11 +466,21 @@ impl View {
             let Some(player) = (owner as usize).checked_sub(1).and_then(|p| players.get(p)) else {
                 continue;
             };
+            // (nothing halfway to land nobody has seen)
+            let known = |d| {
+                let (nx, ny) = neighbour(x, y, d);
+                let (nx, ny) = canvas.scene.land.wrap(nx, ny);
+                canvas.scene.land.fog[canvas.scene.land.index(nx, ny)] != Fog::Unseen
+            };
+            if !to.is_none_or(known) {
+                continue;
+            }
             let half = to.map_or([0.0; 2], |d| canvas.scene.land.way(x, y, d));
             let brush = Brush {
                 at: add(place, half.map(|v| (v / 2.0).trunc())),
                 color: player.shades,
                 light: brightness(fog),
+                shadow: None,
                 owner: NOBODY,
             };
             let land = &canvas.scene.land;
@@ -509,6 +521,7 @@ impl View {
                 at: canvas.lens.to_screen(add(brush.at, part.at)),
                 scale: part.scale * zoom,
                 shadow: part.shadow,
+                shadow_color: brush.shadow,
                 visible: part.visible,
                 tint: [r, g, b, (part.alpha * 255.0) as u8],
                 player: part.player_color.map_or(brush.color, shades_of),
@@ -582,6 +595,13 @@ impl View {
         (add(place, at).map(|v| (v * zoom).round() / zoom), done)
     }
 
+    /// The colour of shadows at a node, if they do not just darken the ground there.
+    fn shadow_on(&self, land: &Land, (x, y): (u16, u16)) -> Option<[u8; 3]> {
+        let ground = self.ground.ground();
+        let water = |t: u8| ground.terrains.iter().any(|g| g.terrain == t && g.even_light);
+        ground.shadow_on_water.filter(|_| land.terrains[land.index(x, y)].into_iter().all(water))
+    }
+
     fn thing(&mut self, canvas: &Canvas, number: usize, place: [f32; 2]) {
         let scene = canvas.scene;
         let thing = &scene.things[number];
@@ -592,6 +612,7 @@ impl View {
             at: place,
             color: player.map_or(shades_of([255; 3]), |p| p.shades),
             light: brightness(fog),
+            shadow: self.shadow_on(&scene.land, (thing.x, thing.y)),
             owner: number as u32,
         };
         let clear = fog == Fog::Visible;
@@ -672,7 +693,7 @@ impl View {
         let dy = short(shot.from.1, shot.to.1, land.height);
         for (x, y) in window.copies(land, shot.from.0, shot.from.1) {
             let (start, end) = (land.place(x, y), land.place(x + dx, y + dy));
-            let mut brush = Brush { at: end, color: shades_of([255; 3]), light: 255, owner: NOBODY };
+            let mut brush = Brush { at: end, color: shades_of([255; 3]), light: 255, shadow: None, owner: NOBODY };
             if let Some(p) = shot.bursting {
                 self.ask(canvas, Group::Buildings, brush, |l, o| l.shot(&ShotInfo::Bursting(p), o));
                 continue;

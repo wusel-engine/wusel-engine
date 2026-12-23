@@ -21,7 +21,7 @@ struct In {
     // Place in the atlas: x, y, width, height.
     @location(2) texels: vec4<u32>,
     // Layer of the atlas; 1: shadow, 2: with player colours (right of the
-    // picture).
+    // picture), 4 with 1: a shadow in the tint's colour.
     @location(3) layer: vec2<u32>,
     @location(4) tint: vec4<f32>,
     // The player's colour for the brightnesses in `STEPS`.
@@ -120,6 +120,11 @@ fn paint(in: Out) -> @location(0) vec4<f32> {
     c *= in.tint.a;
     if c.a <= 0.002 {
         discard;
+    }
+    if (in.layer.y & 5u) == 5u {
+        // (a shadow has a quarter of full alpha)
+        let a = min(c.a * 4.0, 1.0);
+        return vec4(select(in.tint.rgb, to_linear(in.tint.rgb), frame.srgb == 1u) * a, a);
     }
     if (in.layer.y & 1u) != 0u {
         // Darkens the stored value by this part.

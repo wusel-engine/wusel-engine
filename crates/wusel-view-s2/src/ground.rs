@@ -49,7 +49,8 @@ struct Terrain {
     edge: [f32; 4],
     area: [f32; 4],
     priority: f32,
-    has_edge: f32,
+    /// 1: it has an edge; 2 more: slopes do not change its light.
+    kind: f32,
     repeat: [f32; 2],
 }
 
@@ -410,7 +411,7 @@ impl GroundRenderer {
         let one = |t: &crate::look::GroundTexture| {
             let mut out = Terrain {
                 priority: t.edge_priority as f32,
-                has_edge: t.edge.is_some() as u8 as f32,
+                kind: (t.edge.is_some() as u8 + 2 * t.even_light as u8) as f32,
                 edge: t.edge.map_or([0.0; 4], rect),
                 ..Default::default()
             };

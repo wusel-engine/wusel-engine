@@ -19,6 +19,8 @@ const GAP: u32 = 2;
 const SHADOW: u16 = 1;
 /// Has a layer in the player's colour.
 const PLAYER: u16 = 2;
+/// With [`SHADOW`]: covers the ground with the tint.
+const COLOURED: u16 = 4;
 
 /// A picture in the atlas, without its empty border.
 #[derive(Debug, Clone, Default)]
@@ -128,6 +130,8 @@ pub(crate) struct Draw {
     /// Pixels of the target per picture pixel.
     pub scale: f32,
     pub shadow: bool,
+    /// Instead of darkening, for a shadow.
+    pub shadow_color: Option<[u8; 3]>,
     pub visible: f32,
     /// With alpha.
     pub tint: [u8; 4],
@@ -432,6 +436,11 @@ impl Sprites {
         if draw.shadow {
             flags |= SHADOW;
         }
+        let mut tint = draw.tint;
+        if let (true, Some([r, g, b])) = (draw.shadow, draw.shadow_color) {
+            flags |= COLOURED;
+            tint = [r, g, b, tint[3]];
+        }
         if e.player {
             flags |= PLAYER;
         }
@@ -440,7 +449,7 @@ impl Sprites {
             size: [texels[2] as f32 * draw.scale, texels[3] as f32 * draw.scale],
             texels,
             layer: [e.layer, flags],
-            tint: draw.tint,
+            tint,
             player: draw.player.map(|[r, g, b]| [r, g, b, 255]),
         });
         self.behind.push((entry, draw.owner));

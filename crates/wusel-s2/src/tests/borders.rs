@@ -108,3 +108,28 @@ fn a_lost_headquarters_ends_the_match() {
     state.command(1, &Command::Surrender).unwrap();
     assert!(state.players[1].defeated && state.building_at(second).is_some());
 }
+
+/// As in the original game, wherever the two are and whoever comes first.
+#[test]
+fn halfway_the_first_one_keeps_the_land() {
+    let places = [Pt::new(12, 10), Pt::new(12, 21), Pt::new(22, 10), Pt::new(18, 18)];
+    for (a, b) in places.iter().flat_map(|&a| places.iter().map(move |&b| (a, b))).filter(|(a, b)| a != b) {
+        for first in 0..2 {
+            let mut state = meadow(40, 40, 2);
+            empty_headquarters(&mut state, first, a);
+            empty_headquarters(&mut state, 1 - first, b);
+            let (size, mut draws) = (state.world.size(), 0);
+            for p in size.points() {
+                let (near, far) = (size.distance(p, a), size.distance(p, b));
+                // (a single node at the rim may be tidied away)
+                if near.min(far) > 9 || near.min(far) == 9 && state.world.owner(p) == 0 {
+                    continue;
+                }
+                draws += (near == far) as u32;
+                let owner = if near <= far { first } else { 1 - first };
+                assert_eq!(state.world.owner(p), owner + 1, "{p:?} between {a:?} and {b:?}");
+            }
+            assert!(draws > 0);
+        }
+    }
+}

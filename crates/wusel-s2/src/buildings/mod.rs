@@ -164,7 +164,7 @@ impl State {
             for dir in WINGS {
                 let p = self.world.next(pos, dir);
                 let stays = |what: &Object| match what.kind {
-                    Kind::Decoration(_) | Kind::Tree(_) if typ == BuildingType::Headquarters => true,
+                    Kind::Tree(_) if typ == BuildingType::Headquarters => true,
                     _ => what.blocking() == Blocking::Single,
                 };
                 if self.object_at(p).is_some_and(|there| stays(self.get(there))) {

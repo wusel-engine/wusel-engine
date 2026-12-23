@@ -296,6 +296,7 @@ pub fn make(files: &Files, landscape: Landscape) -> Option<Ground> {
                 mapping: Mapping::Repeat { area: area(left, top, [TILE, TILE]), scale: SCALE },
                 edge: Some(area(left, top + TILE, EDGE)),
                 edge_priority: t.edge_priority,
+                even_light: false,
                 minimap: sum.map(|s| (s / (TILE * TILE) as u32) as u8),
             }
         })
@@ -308,6 +309,7 @@ pub fn make(files: &Files, landscape: Landscape) -> Option<Ground> {
         terrains,
         roads: std::array::from_fn(|n| area(n * ROAD[0], bottom, ROAD)),
         road_width: 11.0,
+        shadow_on_water: None,
         masked: None,
     })
 }

@@ -73,10 +73,12 @@ impl Region {
         size.points().enumerate().map(move |(i, p)| (i, map.wrap(x0 + i32::from(p.x), y0 + i32::from(p.y))))
     }
 
-    fn claim(&mut self, p: Pt, owner: u8, distance: u32) {
-        if let Some(i) = self.index(p)
-            && (self.owner[i] == 0 || distance < self.distance[i])
-        {
+    /// The nearest building has a node. Of two at the same distance it is the one of the owner
+    /// so far (`now`), else of the lower number: the later one takes nothing away.
+    fn claim(&mut self, p: Pt, owner: u8, distance: u32, now: u8) {
+        let Some(i) = self.index(p) else { return };
+        let order = |distance: u32, owner: u8| (distance, owner != now, owner);
+        if self.owner[i] == 0 || order(distance, owner) < order(self.distance[i], self.owner[i]) {
             self.owner[i] = owner;
             self.distance[i] = distance;
         }
@@ -135,9 +137,9 @@ impl State {
                 continue;
             }
             let (pos, owner) = (self.pos(id), self.node(id).player + 1);
-            region.claim(pos, owner, 0);
+            region.claim(pos, owner, 0, self.world.owner(pos));
             for (p, distance) in map.rings(pos, radius) {
-                region.claim(p, owner, distance);
+                region.claim(p, owner, distance, self.world.owner(p));
             }
         }
         for (i, p) in region.points() {

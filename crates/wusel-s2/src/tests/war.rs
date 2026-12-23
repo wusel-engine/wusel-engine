@@ -369,7 +369,8 @@ fn a_watchtower_is_taken() {
     assert!(war.people(0, Job::General) <= generals);
     assert!((stronger - 1..=stronger).contains(&war.people(1, Job::PrivateFirstClass)));
     assert!(war.troops(goal) > 2);
-    for p in war.state.world.size().around(goal_at, 3).collect::<Vec<_>>() {
+    // (three steps away some land is as near to the enemy's headquarters: it stays his)
+    for p in war.state.world.size().around(goal_at, 2).collect::<Vec<_>>() {
         assert_eq!(war.state.world.owner(p), 1, "{p:?}");
     }
     let notes: Vec<_> = war.state.take_notes().into_iter().map(|n| format!("{n:?}")).collect();

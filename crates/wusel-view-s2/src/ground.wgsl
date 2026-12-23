@@ -45,6 +45,8 @@ struct Frame {
 
 // How much of its light a triangle with an unknown corner keeps, as in the original.
 const TWILIGHT: f32 = 0.25;
+// What level land has.
+const LEVEL_LIGHT: f32 = 64.0;
 // Where nobody has been.
 const UNKNOWN: vec3<f32> = vec3(0.0, 24.0, 32.0) / 255.0;
 
@@ -56,7 +58,8 @@ struct Terrain {
     edge: vec4<f32>,
     // Texture's area: x, y, width, height.
     area: vec4<f32>,
-    // Priority of the edge, 1 if there is one, texture pixels per land pixel
+    // Priority of the edge, 1 if there is one (2 more: slopes do not change its light),
+    // texture pixels per land pixel
     // (0: the texture is laid by triangles).
     more: vec4<f32>,
 }
@@ -179,7 +182,7 @@ fn land(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     let t = tables.terrains[select(kinds.x, kinds.y, upside_down)];
     var o: Out;
     o.position = clip(c.at);
-    o.light = seen(c.light, corners);
+    o.light = seen(vec2(select(c.light.x, LEVEL_LIGHT, t.more.y >= 2.0), c.light.y), corners);
     o.area = t.area;
     if t.more.z > 0.0 {
         o.repeat = 1u;
@@ -193,6 +196,10 @@ fn land(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
         o.texel = texels[which];
     }
     return o;
+}
+
+fn has_edge(t: Terrain) -> bool {
+    return (u32(t.more.y) & 1u) == 1u;
 }
 
 // Three seams per node: to the south-east, and the two in the row below.
@@ -222,14 +229,16 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
     }
     let t = array(tables.terrains[kinds.x], tables.terrains[kinds.y]);
     var over: u32;
-    if t[0].more.y > 0.0 && t[0].more.x > t[1].more.x {
+    if has_edge(t[0]) && t[0].more.x > t[1].more.x {
         over = 0u;
-    } else if t[1].more.y > 0.0 && t[1].more.x > t[0].more.x {
+    } else if has_edge(t[1]) && t[1].more.x > t[0].more.x {
         over = 1u;
     } else {
         return nothing();
     }
     let strip = t[over].edge;
+    // The strips run around the triangle they cover, always the same way.
+    let back = (vertex < 3u) == (over == 0u);
     let ca = corner(a);
     let cb = corner(b);
     var o: Out;
@@ -240,12 +249,12 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
         case 0u: {
             at = ca.at;
             o.light = ca.light;
-            o.texel = strip.xy;
+            o.texel = strip.xy + vec2(select(0.0, strip.z, back), 0.0);
         }
         case 1u: {
             at = cb.at;
             o.light = cb.light;
-            o.texel = strip.xy + vec2(strip.z, 0.0);
+            o.texel = strip.xy + vec2(select(strip.z, 0.0, back), 0.0);
         }
         default: {
             let cc = corner(third[1u - over]);
@@ -253,6 +262,9 @@ fn edge(@builtin(vertex_index) vertex: u32, @builtin(instance_index) instance: u
             o.light = (ca.light + cb.light + cc.light) / 3.0;
             o.texel = strip.xy + vec2(strip.z * 0.5, strip.w);
         }
+    }
+    if t[over].more.y >= 2.0 {
+        o.light.x = LEVEL_LIGHT;
     }
     o.light = seen(o.light, array(a, b, third[1u - over]));
     if o.light.y < 0.0 {

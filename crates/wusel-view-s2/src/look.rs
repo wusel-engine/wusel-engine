@@ -593,6 +593,8 @@ pub struct GroundTexture {
     /// neighbour's triangle. Transparent pixels show the neighbour.
     pub edge: Option<Area>,
     pub edge_priority: i8,
+    /// Slopes do not make it brighter or darker, as the water of The Settlers II.
+    pub even_light: bool,
     /// For the small map.
     pub minimap: [u8; 3],
 }
@@ -631,6 +633,9 @@ pub struct Ground {
     pub roads: [Area; 4],
     /// Width of a road in land pixels.
     pub road_width: f32,
+    /// The colour of shadows on ground with [`GroundTexture::even_light`]: the water of The
+    /// Settlers II becomes blue there, not darker. `None`: as on land.
+    pub shadow_on_water: Option<[u8; 3]>,
     /// The ground of Settlers I. Then of all above only the terrains' colours on the small map
     /// count.
     pub masked: Option<Masked>,

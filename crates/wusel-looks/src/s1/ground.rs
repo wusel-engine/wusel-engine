@@ -100,6 +100,7 @@ pub fn make(archive: &Archive) -> Result<Ground> {
         mapping: Mapping::Repeat { area: nowhere, scale: 1.0 },
         edge: None,
         edge_priority: 0,
+        even_light: false,
         minimap: ramp(&colors, kind)[8],
     });
     Ok(Ground {
@@ -110,6 +111,7 @@ pub fn make(archive: &Archive) -> Result<Ground> {
         terrains: terrains.collect(),
         roads: [nowhere; 4],
         road_width: 6.0,
+        shadow_on_water: None,
         masked: Some(Masked { masks, grounds, size, choice, waves, small }),
     })
 }
