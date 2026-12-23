@@ -59,7 +59,7 @@ pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
         B::Goldmine => same("BUILDING_GOLDMINE"),
         B::Sulfurmine => same("BUILDING_SULFURMINE"),
         B::Gemsmine => {
-            stand("BUILDING_STONEMINE", tribe, "no gems in Settlers IV: the stone mine", "Gemsmine")
+            stand("BUILDING_STONEMINE", tribe, "no gems in Settlers IV: the stone mine", "GemsMine")
         }
         B::Goldmelt => same("BUILDING_SMELTGOLD"),
         B::Ironmelt => same("BUILDING_SMELTIRON"),
@@ -90,7 +90,7 @@ pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
                 "BUILDING_GRAINFARM",
                 tribe,
                 "grows corn; the Romans have no second farm",
-                "SecondFarm",
+                "DrinkFarm",
             ),
         },
         B::CharcoalBurner if tribe == Tribe::Viking => same("BUILDING_CHARCOALMAKER"),
@@ -119,7 +119,7 @@ pub fn building(kind: Building, own: Option<Own>, tribe: Tribe) -> Found {
         B::MachineHall => same("BUILDING_VEHICLEHALL"),
         B::PowderMaker if tribe == Tribe::Viking => {
             let note = "the Vikings' machines need no powder";
-            stand("BUILDING_AMMOMAKERHUT", Tribe::Mayan, note, "PowderMaker")
+            stand("BUILDING_AMMOMAKERHUT", Tribe::Mayan, note, "AmmoMaker")
         }
         B::PowderMaker if tribe == Tribe::Mayan => same("BUILDING_AMMOMAKERHUT"),
         B::PowderMaker => near("BUILDING_AMMOMAKERHUT", "makes other ammunition"),
