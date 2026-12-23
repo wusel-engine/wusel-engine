@@ -4,7 +4,9 @@
 //! manner of that tribe. Rules of another game or of an addon need them: a charcoal burner for
 //! the Romans of The Settlers II, a hunter and a stone mine for the peoples of The Settlers III.
 //! In The Settlers III only the Romans burn charcoal, in The Settlers IV only the Vikings: the
-//! other peoples and tribes of both have a burner here.
+//! other peoples and tribes of both have a burner here. The tribes of The Settlers IV also have the
+//! storehouse, the gems mine and the laboratory of The Settlers III, its Vikings a maker of
+//! ammunition and its Romans somebody who grows their vines.
 //!
 //! Nothing here comes from a game. The programs that paint the pictures are in `art/buildings`
 //! (see the README there); `pack.py` puts their work into `pictures/` and writes `table.rs`.
@@ -33,16 +35,27 @@ pub enum Kind {
     Laboratory,
     /// A mine for stone or granite.
     Stonemine,
+    GemsMine,
+    /// Makes ammunition or powder.
+    AmmoMaker,
+    /// Grows what the tribe's drink is made of.
+    DrinkFarm,
+    /// Goods lie in its yard: its point is the middle of the yard, not of the house.
+    Storehouse,
 }
 
 impl Kind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 10] = [
         Self::Charburner,
         Self::Residence,
         Self::Healer,
         Self::Hunter,
         Self::Laboratory,
         Self::Stonemine,
+        Self::GemsMine,
+        Self::AmmoMaker,
+        Self::DrinkFarm,
+        Self::Storehouse,
     ];
 }
 
@@ -136,18 +149,18 @@ fn decode(file: &[u8]) -> Result<Pixels, png::DecodingError> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Yard {
     /// The foot of the small flag in the player's colour, on the roof.
-    pub flag: [i8; 2],
+    pub flag: [i16; 2],
     /// The middle of the threshold, where people come out.
-    pub door: [i8; 2],
+    pub door: [i16; 2],
     /// Free ground before the house, for goods.
-    pub goods: [i8; 2],
+    pub goods: [i16; 2],
 }
 
 /// What a building of The Settlers IV takes of the ground, in cells of the map from its point:
 /// a cell to the right is 24 pixels, one down 12 and half a cell to the left.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Plan {
-    /// Where nobody can walk: the row, its first and its last cell.
+    /// Where nobody can walk: the row, its first and its last cell. A row can have several stretches.
     pub blocked: &'static [(i8, i8, i8)],
     /// The cell before the threshold.
     pub door: [i8; 2],
@@ -155,7 +168,7 @@ pub struct Plan {
     pub takes: [i8; 2],
     /// The pile of what it makes.
     pub gives: [i8; 2],
-    /// Where its settler works in the open: at the mouth of a charcoal clamp.
+    /// Where its settler works in the open: at the mouth of a charcoal clamp, at the truck of a mine.
     pub works: [i8; 2],
 }
 
@@ -175,7 +188,7 @@ pub struct Art {
     /// How far below the point the threshold of the door is; the door is on the way to the flag.
     pub door_y: i8,
     /// Where smoke rises while somebody works, and which of the game's kinds of smoke.
-    pub smoke: Option<(u8, [i8; 2])>,
+    pub smoke: Option<(u8, [i16; 2])>,
     /// Not for The Settlers II: there the flag stands on the road.
     pub yard: Option<Yard>,
     /// Only for The Settlers IV, where every building has a ground plan of its own.
@@ -253,7 +266,7 @@ mod tests {
                 let what = format!("{:?} {n}", a.kind);
                 let i = p.get();
                 // Those of The Settlers IV are half as large again.
-                let (wide, high) = if a.plan.is_some() { (260, 200) } else { (180, 160) };
+                let (wide, high) = if a.plan.is_some() { (260, 260) } else { (180, 160) };
                 assert!(i.width > 5 && i.width < wide && i.height > 5 && i.height < high, "{what}");
                 assert_eq!(i.rgba.len(), (i.width * i.height * 4) as usize, "{what}");
                 assert_eq!(p.shadow, n == SHADOW || n == FRAME_SHADOW, "{what}");
@@ -277,15 +290,18 @@ mod tests {
             let Some(yard) = a.yard else { continue };
             let what = format!("{:?} {:?}", a.kind, a.manner);
             let (house, [x, y]) = (a.house(false).get(), a.house(false).origin);
-            let covered = |[dx, dy]: [i8; 2]| {
+            let covered = |[dx, dy]: [i16; 2]| {
                 let (x, y) = (x + dx as i32, y + dy as i32);
                 let inside = (0..house.width as i32).contains(&x) && (0..house.height as i32).contains(&y);
                 inside && house.rgba[(y as usize * house.width as usize + x as usize) * 4 + 3] > 0
             };
             assert!(covered(yard.flag), "{what}: flag");
             assert!(yard.flag[1] < -20, "{what}: flag");
-            assert!(yard.door[1] > -10 && yard.goods[1] > 0, "{what}");
-            assert!(!covered(yard.goods), "{what}: goods");
+            // A storehouse has its door behind the yard, and the goods lie on the slabs there.
+            let store = a.kind == Kind::Storehouse;
+            assert!(yard.door[1] > if store { -40 } else { -10 }, "{what}: door");
+            assert!(yard.goods[1] > 0, "{what}: goods");
+            assert_eq!(covered(yard.goods), store, "{what}: goods");
         }
     }
 
@@ -296,8 +312,12 @@ mod tests {
             let what = format!("{:?} {:?}", a.kind, a.manner);
             assert_eq!(a.plan.is_some(), a.manner.shadow() == 128, "{what}: only Settlers IV");
             let Some(plan) = a.plan else { continue };
-            assert!(plan.blocks([0, 0]), "{what}: the house stands on its point");
-            assert!(plan.blocked.windows(2).all(|w| w[0].0 + 1 == w[1].0), "{what}: a gap");
+            let yard = a.kind == Kind::Storehouse;
+            assert_eq!(plan.blocks([0, 0]), !yard, "{what}: the house stands on its point");
+            for w in plan.blocked.windows(2) {
+                let ((row, _, last), (next, first, _)) = (w[0], w[1]);
+                assert!(row + 1 == next || row == next && last + 1 < first, "{what}: row {row}");
+            }
             let places = [plan.door, plan.takes, plan.gives, plan.works];
             for (n, &[x, y]) in places.iter().enumerate() {
                 assert!(!plan.blocks([x, y]) && !places[..n].contains(&[x, y]), "{what}: {n}");

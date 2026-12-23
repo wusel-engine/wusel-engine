@@ -238,17 +238,17 @@ def viking4(frame):
 
 def mayan4(frame):
     """A storehouse of stone in steps: a hall with a painted band and a wide door between pillars, a higher part in the
-    corner, paved roofs with a parapet of blocks; on a step beside it a granary under straw; slabs of clay in the yard."""
+    corner, golden slabs on the roofs behind a parapet of blocks, a sun of gold on the crest; on a step beside it a granary under straw."""
     lay = lambda a, b, z0, z1, s: ashlar("stone", a, b, z0, z1, 7.4, 12, 4.6, s, TAN, bevel=1.3)
     B = lambda a, b, q=2.4, **k: tube("wood", (a, b), q, 8, "clay", .08, **k)
-    block = lambda *a, **k: mayan_block(frame, *a, **k)
-    material("court", [(70, 56, 40), (150, 122, 88), (212, 184, 140)], (.4, .4, .4), 7, (.28, .7), .8)
+    red = (.95, .4, .7)
+    block = lambda *a, **k: mayan_block(frame, *a, band="fret", floor="gold", slab=8.6, back=red, **k)
 
     # the hall with its door
     x0, y0, x1, y1, H = 62, -48, 108, 50, 56
     gate, mid = (20, 78, 0, 37), 49
     openings = {0: hole(gate), 1: hole((17, 29, 20, 32))}
-    block(x0, y0, x1, y1, H, {**openings, -1: [gate[:2]]}, "fret", floor="stone")
+    block(x0, y0, x1, y1, H, {**openings, -1: [gate[:2]]})
     side, end = around(x0, y0, x1, y1)[:2]
     d, o = face(*side)
     if not frame:
@@ -281,10 +281,11 @@ def mayan4(frame):
             carved(p + o * 11.4 + UP * 1.8 + d * q, d, o, 8.8, 8.8)
         box("rosy", p + UP * 12 - d * 1.6 + o * -1, o * 14, UP * 3.4, d * (w + 3.2), 1, .4, tint=(1.12, 1.1, 1.04))
         for x, y in ((x0 + 1, y0 + 1), (x1 - 1, y0 + 1)):
-            cube(x, y, H + 1, 12, 12)
+            cube(x, y, H + 1, 13, 12)
+            rock("brass", (x, y, H + 14.4), (4, 4, 3.4), .8, .05)
     # the corner, higher, with the comb of stone that the houses of this tribe carry
     X0, Y0, X1, Y1, T = 54, 52, 106, 102, 80
-    block(X0, Y0, X1, Y1, T, {0: hole((17, 33, 42, 56)), 1: hole((17, 33, 42, 56))}, "fret", floor="stone")
+    block(X0, Y0, X1, Y1, T, {0: hole((17, 33, 42, 56)), 1: hole((17, 33, 42, 56))})
     if frame:
         for y in (Y0 + 12, Y1 - 12):
             B((X0 + 26, y, T), (X0 + 26, y, T + 44), 2.4)
@@ -298,21 +299,25 @@ def mayan4(frame):
             box("rosy", V((*s[0], 38)) + e * 13, n * 4.4, UP * 4, e * 24, 1, .4, tint=(1.1, 1.1, 1.04))
             box("rosy", V((*s[0], 56)) + e * 14, n * 3.4, UP * 4, e * 22, 1, .4, tint=(1.05, 1.05, 1))
         for x, y in ((X0 + 1, Y0 + 1), (X1 - 1, Y0 + 1), (X0 + 1, Y1 - 1)):
-            cube(x, y, T + 1, 12.4, 13)
+            cube(x, y, T + 1, 13.6, 13)
+            rock("brass", (x, y, T + 15.4), (4.2, 4.2, 3.6), .8, .05)
         left, front = (V((0, -1, 0)), V((-1, 0, 0))), (V((1, 0, 0)), V((0, -1, 0)))
-        for ax, ay, bx, by, z0, z1 in ((X0 + 12, Y0 + 9, X1 - 9, Y1 - 9, T, T + 12), (X0 + 18, Y0 + 12, X1 - 15, Y1 - 12, T + 12, T + 46), (X0 + 20, Y0 + 19, X1 - 17, Y1 - 19, T + 46, T + 56)):
-            box("rosy", (ax, ay, z0), (bx - ax, 0, 0), (0, by - ay, 0), (0, 0, z1 - z0), 1.4, .3, tint=(1, .98, .95), vary=.05)
-            box("rosy", (ax - 1.4, ay - 1.4, z1 - 2.6), (bx - ax + 2.8, 0, 0), (0, by - ay + 2.8, 0), (0, 0, 3.4), 1, .3, tint=(1.12, 1.1, 1.04))
-        glyphs((X0 + 12, Y1 - 12, T + 2), *left, Y1 - Y0 - 24, 7, 3.6)
-        glyphs((X0 + 15, Y0 + 9, T + 2), *front, X1 - X0 - 27, 7, 3.6)
-        for i in range(3):
-            z = T + 13.6 + i * 10
-            carved((X0 + 18, Y1 - 13, z), *left, 7.6, 9)
-            carved((X0 + 18, Y0 + 20.6, z), *left, 7.6, 9)
-            carved((X0 + 19, Y0 + 12, z), *front, 8.4, 9)
-            carved((X0 + 27.6, Y0 + 12, z), *front, 8.4, 9)
-        glyphs((X0 + 18, Y1 - 21.6, T + 14), *left, Y1 - Y0 - 43.2, 28, 3.2)
-        carved((X0 + 20, Y0 + 30, T + 47), *left, 10, 6)
+        mid = (Y0 + Y1) / 2
+        tiers = (X0 + 11, Y0 + 8, X1 - 8, Y1 - 8, T, T + 13), (X0 + 15, Y0 + 11, X1 - 12, Y1 - 11, T + 13, T + 40), (X0 + 18, mid - 9, X1 - 16, mid + 9, T + 40, T + 52)
+        for ax, ay, bx, by, z0, z1 in tiers:
+            box("rosy", (ax, ay, z0), (bx - ax, 0, 0), (0, by - ay, 0), (0, 0, z1 - z0), 1.6, .3, tint=(1, .98, .95), vary=.05)
+            box("rosy", (ax - 2.6, ay - 2.6, z1 - 3.4), (bx - ax + 5.2, 0, 0), (0, by - ay + 5.2, 0), (0, 0, 4.4), 1.2, .3, tint=(1.16, 1.14, 1.06))
+        glyphs((X0 + 11, Y1 - 11, T + 2), *left, Y1 - Y0 - 22, 7, 3.8)
+        glyphs((X0 + 14, Y0 + 8, T + 2), *front, X1 - X0 - 25, 7, 3.8)
+        for z in (T + 15, T + 25.6):
+            carved((X0 + 15, Y1 - 11.6, z), *left, 6.4, 9.6, back=red)
+            carved((X0 + 15, Y0 + 18, z), *left, 6.4, 9.6, back=red)
+            carved((X0 + 16.4, Y0 + 11, z), *front, 10, 9.6, back=red)
+            carved((X0 + 27.6, Y0 + 11, z), *front, 10, 9.6, back=red)
+        box("rust", (X0 + 14.6, mid - 8.6, T + 14.6), (1, 0, 0), (0, 17.2, 0), (0, 0, 21.4), .2, .1, tint=red)
+        sun((X0 + 13.6, mid, T + 27), 10.6)
+        carved((X0 + 18, mid + 6, T + 41), *left, 12, 7.4, back=red)
+        carved((X0 + 20, mid - 9, T + 41), *front, 12, 7.4, back=red)
     # the granary on a step
     gx, gy, q, h, top = 2, 84, 27, 50, 90
     for a, b in around(-36, 64, 53, 104)[:4]:
@@ -346,9 +351,9 @@ def mayan4(frame):
             jar("clay", x, y, q, h, 9.6, band=b, tint=(r(.9, 1.1), r(.9, 1), .85))
         for i in range(2):                                # a step down to the yard
             box("rosy", (-12, 56 + i * 4, 0), (28, 0, 0), (0, 6, 0), (0, 0, 3 + i * 3), 1.2, .5, tint=rnd.choice(TAN))
-        warm = [(.8, .8, .8), (.7, .66, .62), (.58, .56, .56), (.86, .82, .76), (.76, .68, .56), (.66, .68, .72)]
-        inside = ragged(-52, -52, 62, 70, 3)
-        flags("court", inside, -52, -52, 61, 68, 10.4, warm, .3, 0, 1.6, 1.3)
+        warm = [(.92, .9, .86), (.8, .76, .7), (.7, .64, .56), (1, .98, .92), (.88, .8, .66), (.76, .78, .8)]
+        inside = ragged(-52, -52, 62, 70, 1)
+        flags("gold", inside, -51, -51, 61, 68, 13, warm, .3, 0, 1.6, 1.25)
         for x, y, q in ((54, 44, 6.4),):
             basket("clay", "clay", x, y, q, 9)
             for i in range(13):
@@ -359,14 +364,14 @@ def mayan4(frame):
             grass("grass", x, y, 11, 12, 4)
     for a, b in (((-56, 60), (-56, -20)), ((-20, -56), (60, -56))):     # blocks round the yard
         a, b = V((*a, 0)), V((*b, 0))
-        m = 8
+        m = 7
         d = (b - a) / m
         o = V((d.y, -d.x, 0)).normalized()
         for i in range(m):
             if frame and i % 3:
                 continue
             e = r(-.6, .8)
-            box("rosy", a + d * (i + .03) - o * (4.6 - e), o * 9.4, UP * r(6, 7.4), d * .94, 1.5, .6, tint=rnd.choice(TAN), vary=.28)
+            box("violet", a + d * (i + .03) - o * (5.4 - e), o * 11, UP * r(6, 7.4), d * .94, 1.6, .6, tint=rnd.choice(TAN), vary=.28)
     for x, y in ((-56, -26), (-26, -56)):
         pier("stone", x, y, 13, 7 if frame else 15, 1 if frame else 2, TAN, None if frame else "rosy", 1.5)
         if not frame:

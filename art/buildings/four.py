@@ -454,6 +454,21 @@ def cube(x, y, z, s=11, h=10):
     carved((x - s / 2 + 1.4, y - s / 2, z + 1.2), V((1, 0, 0)), V((0, -1, 0)), s - 2.8, h - 2.6, tint=(1.1, 1.08, 1.02))
 
 
+def sun(c, q):
+    """A golden sun with a face, on a wall that looks to the left."""
+    c = V(c)
+    pt = lambda w, s, x=0: c + V((-x, -s * math.cos(math.radians(w)), s * math.sin(math.radians(w))))
+    poly("rust", [pt(w, q * 1.12) for w in range(0, 360, 20)], tint=(.5, .3, .25))
+    for i in range(12):                       # rays
+        w, s = i * 30, q * (1.5 if i % 2 == 0 else 1.28)
+        piece("brass", [pt(w - 11, q * .8, .6), pt(w + 11, q * .8, .6), pt(w, s, .6), pt(w, q * .9, 2.4)], [(0, 3, 2), (3, 1, 2), (0, 1, 3)], vary=.15)
+    rock("brass", c - V((.6, 0, 0)), (2.6, q * .82, q * .82), 1, .02, vary=0)
+    for e in (-1, 1):
+        rock("jade", pt(90, q * .2, 3) + V((0, e * q * .34, 0)), (1, q * .17, q * .13), 1, 0, vary=0)
+    box("brass", pt(270, q * .16, 2.6) - V((0, q * .1, 0)), (-1.6, 0, 0), (0, q * .2, 0), (0, 0, q * .34), .4, .1, vary=0)
+    box("dark", pt(270, q * .5, 2.3) - V((0, q * .3, 0)), (-1, 0, 0), (0, q * .6, 0), (0, 0, q * .16), 0, 0, vary=0)
+
+
 def talud(x0, y0, x1, y1, z, high, out, skip=()):
     """The foot of a wall that leans against it, in rows of cut stones."""
     rows = max(2, round(high / 6.4))
@@ -535,7 +550,7 @@ def boulders(mat, places, tints=None, blooms=None):
             leaves("cloth", [(x + r(-4, 4) - 1, y - s + r(-3, 3) - 1, r(5, 10)) for _ in range(6)], 2.5, blooms)
 
 
-def mayan_block(frame, x0, y0, x1, y1, H, skip=(), band=True, teeth=0, z=0, paved=True, stone="stone", edge="rosy", pillars=False, floor="gold"):
+def mayan_block(frame, x0, y0, x1, y1, H, skip=(), band=True, teeth=0, z=0, paved=True, stone="stone", edge="rosy", pillars=False, floor="gold", slab=6.6, back=(.42, .3, .27)):
     """Walls of the Mayans with a base, a painted band, a cornice, a paved roof behind the parapet; from the height z up
     to H. `skip` as for `walls`, under -1 and -2 also where the base of the first two sides is open."""
     lay = lambda a, b, z0, z1, s: ashlar(stone, a, b, z0, z1, 7.4, 12, 4.6, s, TAN, bevel=1.3)
@@ -558,7 +573,7 @@ def mayan_block(frame, x0, y0, x1, y1, H, skip=(), band=True, teeth=0, z=0, pave
         L = (V((*b, 0)) - V((*a, 0))).length
         p = V((*a, 0))
         if i < 2 and band == "fret":
-            fret(a, b, H - 13, 10.4)
+            fret(a, b, H - 13, 10.4, back=back)
         elif i < 2 and band:
             h, m = H - 13, max(3, round(L / 9))        # the band: red teeth under a row of plates
             for k in range(m):
@@ -589,7 +604,7 @@ def mayan_block(frame, x0, y0, x1, y1, H, skip=(), band=True, teeth=0, z=0, pave
     if not paved:
         return
     piece("dark", [(x0 + 3, y0 + 3, H + 1), (x1 - 3, y0 + 3, H + 1), (x1 - 3, y1 - 3, H + 1), (x0 + 3, y1 - 3, H + 1)], [(0, 1, 2, 3)], vary=0)
-    flags(floor, lambda x, y: x0 + 3 < x < x1 - 2 and y0 + 3 < y < y1 - 2, x0 + 4, y0 + 4, x1 - 2, y1 - 2, 6.6, roofs, H + 1.6, 0, 1.3)
+    flags(floor, lambda x, y: x0 + 3 < x < x1 - 2 and y0 + 3 < y < y1 - 2, x0 + 4, y0 + 4, x1 - 2, y1 - 2, slab, roofs, H + 1.6, 0, 1.3)
 
 
 # ---- openings --------------------------------------------------------------------------------------------------------

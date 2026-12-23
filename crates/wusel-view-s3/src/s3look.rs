@@ -187,7 +187,7 @@ fn own_image(number: u64) -> Option<Image> {
 }
 
 fn own_places() -> Vec<(Own, Manner, BuildingPlaces)> {
-    let place = |[x, y]: [i8; 2], row| Place { at: [x as f32, y as f32], row };
+    let place = |[x, y]: [i16; 2], row| Place { at: [x as f32, y as f32], row };
     let places = drawings::all().iter().filter_map(|a| {
         let flag = Some((FlagKind::Roof, place(a.yard?.flag, 0.6)));
         let smoke = a.smoke.map(|(fire, at)| (fire > 0, place(at, 5.0)));

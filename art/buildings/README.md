@@ -16,7 +16,7 @@ Licence: GPL-3.0-or-later or CC-BY-SA-4.0, as you like.
 | `large.py` | The houses of `roman2.py` large, with Blender |
 | `four.py` | What the buildings for the tribes of The Settlers IV share, made with `kit.py`: materials of each tribe, walls, roofs, goods, glass, crystals |
 | `iv.py` | Renders them; one file for each kind: `stores4.py` storehouse, `gems4.py` gems mine, `labs4.py` laboratory (all for the Romans, Vikings, Mayans and Trojans), `powder4.py` ammunition maker of the Vikings, `vines4.py` vine grower of the Romans |
-| `small4.py`, `places4.py` | Makes their pictures small; where flag, door, goods and work are |
+| `small4.py`, `places4.py` | Make their pictures small, with light and contrast for each; where flag, door, piles and work are, and which cells of the map they cover, read off the model |
 | `kit3.py` | Materials and parts for the peoples of The Settlers III: walls of blocks, slabs and plaster, tiled and shingled roofs, hoists, skins, horns |
 | `mines3.py`, `hunters3.py` | Stone mines for the Romans, Egyptians, Asians and Amazons, hunters' huts for the last three, built with `kit3.py` |
 | `kit.py`, `charcoal.py` | Charcoal burners for the Romans, Mayans and Trojans of The Settlers IV and the Egyptians, Asians and Amazons of The Settlers III, and the parts they are made of: single stones, sods, tiles, logs, coals, bent poles |
@@ -31,7 +31,7 @@ Needs Python 3.11 with numpy and Pillow, and Blender 4.5 for the buildings of Th
     python3 finish.py OUT/hunter3-house-x4.png OUT/hunter3-house-shadow.npy OUT/hunter3-house 4 1.1
     python3 finish.py OUT/hunter3-frame-x4.png OUT/hunter3-frame-shadow.npy OUT/hunter3-frame 4 1.1
     blender -b --python iv.py -- OUT roman4-store house 4 24
-    blender -b --python iv.py -- OUT roman4-store frame 4 24
+    blender -b --python iv.py -- OUT roman4-store frame 4 24       # `house 0` writes only the numbers
     python3 small4.py OUT roman4-store-house 4
     blender -b --python mines3.py -- OUT egyptian house 4 40       # and roman, asian, amazon; house and frame
     python3 finish.py OUT/mine3-egyptian-house-x4.png OUT/mine3-egyptian-house-shadow.npy OUT/mine3-egyptian-house 4 .5 1.0
