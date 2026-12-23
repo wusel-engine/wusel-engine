@@ -49,7 +49,7 @@ pub mod trade;
 use crate::arena::{BuildingId, Key, MovableId};
 use crate::data::{self, BuildingData};
 use crate::economy::goods::NewRequest;
-use crate::geo::{Circle, Dir, Pos, isqrt};
+use crate::geo::{Circle, Dir, Pos};
 use crate::kinds::{BuildingKind, Landscape, People, Priority, STACK_SIZE};
 use crate::notify::Notice;
 use crate::numbers::{BUILDER_STROKES, Numbers};
@@ -272,6 +272,8 @@ impl<'a> Reader<'a> {
             self.g.inside(p)
                 && !self.g.is_protected(p)
                 && self.partition_at(p) == home
+                // goods lie in the way until somebody needs them
+                && self.stacks_at(p).next().is_none()
                 && data.allowed_ground(o).contains(&self.g.landscape(p))
         };
         let around = |&o: &(i32, i32)| {
@@ -288,9 +290,10 @@ impl<'a> Reader<'a> {
         let count = heights.len() as i64;
         let average = heights.iter().sum::<i64>() / count;
         let difference: i64 = heights.iter().map(|h| (h - average).abs()).sum();
-        // 2.5 · difference^1.5 / tiles
-        let effort = isqrt(25 * difference.pow(3) / 4) / count;
-        u8::try_from(effort).ok().filter(|&e| e <= 127)
+        // The marks of the original have eight colours. Each stands for the
+        // same sum of differences whatever the size of the building, and there
+        // is an end behind the last one.
+        u8::try_from(difference * 3 / 8).ok().filter(|&e| e <= 127)
     }
 
     /// The closest place to `p` where the player can build.

@@ -185,6 +185,10 @@ impl Screen {
 }
 
 impl Table for Screen {
+    fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
+        Some(&mut self.table.input.devices)
+    }
+
     fn attach(&mut self, music: bool, _others: bool) {
         let mut speaker = Speaker::new(Levels::default());
         if let Some(folder) = files::folder(GameId::S3) {
@@ -262,7 +266,7 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
         self.table.mode(s3::Mode { paused, speed, network, chat });
         self.paused = paused;
         self.tell_world();
@@ -305,6 +309,13 @@ impl Table for Screen {
     }
 }
 
+/// The original's own colours for the engine's twenty, by their number there. Lilac (17) has no like here.
+#[rustfmt::skip]
+const OWN_COLORS: [Option<u8>; 20] = [
+    Some(0), Some(1), Some(3), Some(2), Some(6), Some(4), Some(5), Some(8), Some(14), Some(10),
+    Some(15), Some(11), Some(19), Some(16), Some(13), Some(9), Some(18), None, Some(12), Some(7),
+];
+
 fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
     let computer = m.computer(player);
     let name = match (&computer, names.get(&player)) {
@@ -312,7 +323,9 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
         (None, Some(name)) => name.clone(),
         (None, None) => tr!("player-number", n = player.to_string().as_str()),
     };
-    let color = PLAYER_COLORS[m.color(player) as usize % PLAYER_COLORS.len()];
+    let n = m.color(player) as usize % PLAYER_COLORS.len();
+    let own = OWN_COLORS[n].filter(|_| m.mixed().is_none());
+    let color = own.map_or(PLAYER_COLORS[n], wusel_formats_s3::contents::ui::player_color);
     Who { name, color, human: computer.is_none(), gone: false }
 }
 
@@ -341,6 +354,7 @@ fn options(treaties: bool) -> s3::Options {
         edge_scroll: true,
         scroll_speed: crate::settings::get().scroll_speed.clamp(0, 100) as u8,
         more_keys: on("more_keys"),
+        site_houses: on("site_houses"),
         placement_preview: on("placement_preview"),
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),

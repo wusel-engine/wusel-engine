@@ -6,11 +6,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use wusel_mapgen::TEXTS;
 use wusel_mapgen::presets::presets;
 use wusel_mapgen::settings::{GAMES, Kind, about};
+use wusel_mapgen::sketch::Wrong;
 
 /// Characters a name may have, where it stands beside a slider or a switch,
 /// and where it is one of several choices.
 const NAME: usize = 22;
 const CHOICE: usize = 34;
+
+/// Everything that can be wrong with a sketch.
+const WRONG: [Wrong; 5] =
+    [Wrong::NoLand, Wrong::TooFew { players: 2, room: 1 }, Wrong::InWater(0), Wrong::Narrow(0), Wrong::TooClose(0, 1)];
 
 /// One line per text, as in all our files.
 fn lines(file: &str) -> Vec<(&str, &str)> {
@@ -45,6 +50,9 @@ fn wanted() -> BTreeMap<String, Option<usize>> {
         add(format!("preset-{}", p.id), Some(NAME));
         add(format!("preset-{}-help", p.id), None);
     }
+    for (key, _) in WRONG.map(Wrong::text) {
+        add(key["gen-".len()..].into(), None);
+    }
     out
 }
 
@@ -56,7 +64,14 @@ fn every_language_has_all_texts_once() {
         for (key, text) in lines(file) {
             assert!(there.insert(key), "{language}: {key} twice");
             assert!(!text.trim().is_empty() && text.trim() == text, "{language}: {key}");
-            assert!(!text.contains(['{', '}']), "{language}: {key} has something to fill in");
+            // what is wrong with a sketch names players, nothing else has anything to fill in
+            let fill = WRONG.map(Wrong::text).into_iter().find(|w| w.0 == key).map_or_else(Vec::new, |w| w.1);
+            let rest = fill.iter().fold(text.to_owned(), |t, (name, _)| {
+                let name = format!("{{ ${name} }}");
+                assert!(t.contains(&name), "{language}: {key} without {name}");
+                t.replace(&name, "")
+            });
+            assert!(!rest.contains(['{', '}']), "{language}: {key} has something to fill in");
         }
         let missing: Vec<_> = wanted.keys().filter(|k| !there.contains(k.as_str())).collect();
         let unused: Vec<_> = there.iter().filter(|k| !wanted.contains_key(**k)).collect();

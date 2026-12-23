@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use wusel_formats_s2::{resolve, text};
 use wusel_s2::State;
-use wusel_s2::campaign::{Page, PageKind, Picture, TextId};
+use wusel_s2::campaign::{self, Campaign, Page, PageKind, Picture, TextId};
 use wusel_s2::data::FRAME_MS;
 use wusel_ui_s2::game::Mission;
 use wusel_ui_s2::words::Language;
@@ -32,6 +32,8 @@ pub struct Book {
     task: Option<String>,
     /// All of it in one text.
     diary: Option<Mission>,
+    /// The chapter of the campaign, once it is won.
+    won: Option<u8>,
 }
 
 struct Entry {
@@ -42,7 +44,7 @@ struct Entry {
 
 impl Book {
     pub fn new(texts: Texts, language: Language) -> Self {
-        Self { texts, language, pages: Vec::new(), task: None, diary: None }
+        Self { texts, language, pages: Vec::new(), task: None, diary: None, won: None }
     }
 
     /// Everything anew, for another state or other texts.
@@ -50,6 +52,7 @@ impl Book {
         self.pages.clear();
         self.task = None;
         self.diary = None;
+        self.won = None;
         for page in state.diary() {
             self.add(&page);
         }
@@ -69,36 +72,49 @@ impl Book {
         let mut say = |id: Option<TextId>| id.and_then(&mut self.texts).filter(|t| !t.trim().is_empty());
         let hint = say(page.hint);
         let own = (page.kind == PageKind::Lost).then(|| Word::MissionLost.get(self.language).to_string());
-        let parts: Vec<String> = say(page.text).or(own).into_iter().chain(hint.clone()).collect();
-        self.task = match page.kind {
-            PageKind::Won | PageKind::Lost => hint,
-            _ => hint.or(self.task.take()),
-        };
         let portrait = match page.picture {
             Picture::Soldier => Some(SOLDIER),
             // The windows cannot show pictures from other files yet.
             Picture::Continent(_) => None,
         };
-        let shown = Mission { title: String::new(), text: parts.join("\n\n"), portrait };
+        let text = say(page.text).or(own).unwrap_or_default();
+        self.task = match page.kind {
+            PageKind::Won | PageKind::Lost => hint.clone(),
+            _ => hint.clone().or(self.task.take()),
+        };
+        let gate = page.kind == PageKind::Won && page.mission.campaign == Campaign::Roman;
+        if gate {
+            self.won = Some(page.mission.number);
+        }
+        let shown = Mission { text, hint, portrait, diary: false, gate };
         self.pages.push(Entry { frame: page.frame, id: page.text, shown });
         self.bind();
         self.pages.len() - 1
     }
 
-    /// What to do comes first, then what has happened, the latest first.
+    /// What has happened, the latest first.
     fn bind(&mut self) {
-        let mut text = self.task.clone().unwrap_or_default();
+        let mut text = String::new();
         for entry in self.pages.iter().rev() {
             let seconds = entry.frame / (1000 / FRAME_MS);
             let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
             let gap = if text.is_empty() { "" } else { "\n\n" };
-            text += &format!("{gap}- {h}:{m:02}:{s:02} -\n{}", entry.shown.text);
+            text += &format!("{gap}- {h}:{m:02}:{s:02} -\n{}", entry.shown.whole());
         }
-        self.diary = Some(Mission { title: String::new(), text, portrait: Some(MENTOR) });
+        self.diary = Some(Mission { text, hint: self.task.clone(), portrait: Some(MENTOR), diary: true, gate: false });
     }
 
     pub fn page(&self, n: usize) -> Option<&Mission> {
         self.pages.get(n).map(|e| &e.shown)
+    }
+
+    /// The picture behind the gate of a chapter that is won, and the entry of the game's texts
+    /// that belongs below it.
+    pub fn behind_the_gate(&self) -> Option<(&'static str, Option<usize>, u8)> {
+        let chapter = self.won?;
+        // After the last one the ship is under way to Rome.
+        let last = campaign::find("s2:roman", &(chapter + 1).to_string()).is_none();
+        Some(if last { ("GFX/PICS/SETUP895.LBM", None, chapter) } else { ("GFX/PICS/SETUP896.LBM", Some(422), chapter) })
     }
 
     /// Nothing without a mission, and before its first page.
@@ -131,7 +147,7 @@ pub fn texts_in(root: PathBuf, language: Language) -> Texts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wusel_s2::campaign::{Campaign, MissionId, TextFile};
+    use wusel_s2::campaign::{MissionId, TextFile};
 
     fn page(kind: PageKind, frame: u32, text: Option<u16>, hint: Option<u16>) -> Page {
         let id = |number| TextId { file: TextFile::Chapter(1), number };
@@ -154,14 +170,19 @@ mod tests {
         assert_eq!(book.diary(), None);
         let first = page(PageKind::Briefing, 0, Some(1), Some(2));
         assert_eq!((book.add(&first), book.add(&first)), (0, 0), "written once");
-        assert_eq!(book.page(0).unwrap().text, "text 1\n\ntext 2");
+        assert_eq!(book.page(0).unwrap().whole(), "text 1\n\ntext 2");
         // An empty hint leaves the old task.
         assert_eq!(book.add(&page(PageKind::Event, 20 * 65, Some(3), Some(9))), 1);
-        assert_eq!(book.page(1).unwrap().text, "text 3");
-        assert_eq!(book.diary().unwrap().text, "text 2\n\n- 0:01:05 -\ntext 3\n\n- 0:00:00 -\ntext 1\n\ntext 2");
+        assert_eq!(book.page(1).unwrap().whole(), "text 3");
+        assert_eq!(book.diary().unwrap().whole(), "text 2\n\n- 0:01:05 -\ntext 3\n\n- 0:00:00 -\ntext 1\n\ntext 2");
         // Lost: the game has no words for it, and there is nothing left to do.
         let lost = book.add(&page(PageKind::Lost, 20 * 70, None, None));
-        assert_eq!(book.page(lost).unwrap().text, Word::MissionLost.get(Language::English));
+        assert_eq!(book.page(lost).unwrap().whole(), Word::MissionLost.get(Language::English));
         assert!(book.diary().unwrap().text.starts_with("- 0:01:10 -"));
+        assert_eq!(book.behind_the_gate(), None);
+        // Won: the page has the button to the gate.
+        let won = book.add(&page(PageKind::Won, 20 * 80, Some(5), Some(6)));
+        assert!(book.page(won).unwrap().gate && !book.diary().unwrap().gate);
+        assert_eq!(book.behind_the_gate(), Some(("GFX/PICS/SETUP896.LBM", Some(422), 1)));
     }
 }

@@ -248,7 +248,7 @@ impl Painter<'_> {
             return 1;
         }
         let lines = self.wrap(s, font, r[2]);
-        let lh = TextRenderer::line_height(font) + 1.0;
+        let lh = TextRenderer::line_height(font);
         let rows = ((r[3] / lh).floor() as usize).max(1);
         for (i, l) in lines.iter().skip(skip).take(rows).enumerate() {
             self.line(
@@ -264,7 +264,7 @@ impl Painter<'_> {
 
     /// Lines that fit into a rectangle of height `h` with `font`.
     pub fn rows(font: u8, h: f32) -> usize {
-        ((h / (TextRenderer::line_height(font) + 1.0)).floor() as usize).max(1)
+        ((h / TextRenderer::line_height(font)).floor() as usize).max(1)
     }
 
     /// Draw a container: background, image controls (pressed/disabled

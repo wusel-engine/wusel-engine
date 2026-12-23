@@ -531,7 +531,9 @@ pub fn setup(map: &MapEntry) -> Setup {
     let fixed = |n: u8| (map.coop && n > 2).then(|| Tribe { game: map.game, number: names[n as usize % names.len()] });
     let Words::Game(name) = &map.name else { return Setup::default() };
     let map_of = Place { game: map.game, name: name.clone(), checksum: 1 };
-    Setup::new(map_of, (1..=map.players).map(fixed).collect(), "Anna", vec![map.game])
+    let mut s = Setup::new(map_of, (1..=map.players).map(fixed).collect(), "Anna", vec![map.game]);
+    s.wl = (map.game == GameId::Wl).then(Default::default);
+    s
 }
 
 /// A room with three machines on the full world: chat, somebody without the
@@ -622,6 +624,8 @@ impl Client {
                 }
                 menu.recipe(r);
             }
+            // somebody draws, and comes back
+            Out::Sketch(r) => menu.recipe(Recipe { sketch: Some("land".into()), ..r.clone() }),
             Out::OtherGame(r, game) => menu.recipe(Recipe { game: *game, ..r.clone() }),
             Out::CopyRecipe(r) => {
                 self.clipboard = wusel_share::encode(wusel_share::Kind::Map, "0.3.0", &serde_json::json!({ "seed": r.seed }));

@@ -23,6 +23,17 @@ impl Texts {
     /// `language` as this engine and most systems call it: `de`, `zh-Hans`,
     /// `pt_BR`. Empty if there is no such translation, so English stays.
     pub fn read(files: &Files, language: &str) -> Texts {
+        Texts::read_with(files, language, &[])
+    }
+
+    /// The same with groups of a scenario before the others.
+    pub fn read_with(files: &Files, language: &str, own: &[&str]) -> Texts {
+        let all: Vec<&str> = own.iter().copied().chain(DOMAINS).collect();
+        Texts::of(files, language, &all)
+    }
+
+    /// Only these groups; where they differ the first one counts.
+    pub fn of(files: &Files, language: &str, groups: &[&str]) -> Texts {
         let mut texts = Texts::default();
         if language.is_empty() || language == "en" {
             return texts;
@@ -33,7 +44,7 @@ impl Texts {
             other => other.replace('-', "_"),
         };
         let short = name.split('_').next().unwrap_or_default().to_string();
-        for domain in DOMAINS {
+        for domain in groups {
             let of = |name: &str| files.read_text(&format!("i18n/translations/{domain}/{name}.po")).ok();
             if let Some(file) = of(&name).or_else(|| of(&short)) {
                 texts.add(&file);

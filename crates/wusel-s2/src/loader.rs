@@ -8,6 +8,7 @@
 
 use crate::State;
 use crate::animals::Species;
+use crate::data::Quality;
 use crate::geometry::{Dir, MAX_SIZE, Pt, Size};
 use crate::ground::{Ground, Land, Resource, ResourceKind, S2Ground};
 use crate::nature::{Decoration, Picture};
@@ -61,6 +62,7 @@ impl State {
             decided: false,
             winners: 0,
             mission: None,
+            contest: None,
             numbers: Numbers::default(),
             first_numbers: Numbers::first(Changes::default()),
             notes: Vec::new(),
@@ -120,6 +122,7 @@ impl State {
         for p in self.world.size().points() {
             self.update_quality(p);
         }
+        self.start_contest();
         Ok(())
     }
 
@@ -190,6 +193,10 @@ impl State {
             }
         }
         state.world.find_seas(&harbors);
+        if state.settings.options.more_harbors {
+            harbors.extend(state.more_harbors(&harbors));
+            state.world.find_seas(&harbors);
+        }
         state.start(places)?;
         Ok(state)
     }
@@ -225,6 +232,29 @@ impl State {
             }
             MapObject::Headquarters { .. } | MapObject::Unknown { .. } => {}
         }
+    }
+
+    /// Option `ADDITIONAL_HARBOR_SPOTS`: a few more places for harbours at the coast, as far from
+    /// all others as possible.
+    pub(crate) fn more_harbors(&self, there: &[Pt]) -> Vec<Pt> {
+        const MOST: usize = 4;
+        const DISTANCE: u32 = 12;
+        let size = self.world.size();
+        let near = |p: Pt, all: &[Pt]| all.iter().map(|&h| size.distance(p, h)).min().unwrap_or(u32::MAX);
+        // From the north-west there is often no way to the coast.
+        let coast = |p: Pt| Dir::ALL.iter().any(|&d| d != Dir::NW && self.world.sea_from_coast(size.neighbour(p, d)) != 0);
+        let mut all = there.to_vec();
+        let mut free: Vec<Pt> = size
+            .points()
+            .filter(|&p| near(p, there) >= DISTANCE && self.calc_quality(p) == Quality::Castle && coast(p))
+            .collect();
+        while all.len() < there.len() + MOST {
+            free.retain(|&p| near(p, &all) >= DISTANCE);
+            // The first of the farthest.
+            let Some(&best) = free.iter().rev().max_by_key(|&&p| near(p, &all)) else { break };
+            all.push(best);
+        }
+        all.split_off(there.len())
     }
 
     /// Option: gold becomes something else.

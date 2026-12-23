@@ -55,8 +55,9 @@ impl Menu {
     fn campaign_items(&self) -> Items {
         let l = &self.at.campaigns;
         self.kept("campaign-list", l, || {
-            let shown = self.world.campaigns.iter().filter(|c| l.game.is_empty() || c.source == l.game);
-            shown.map(|c| self.campaign_item(c)).collect()
+            let shown = || self.world.campaigns.iter().filter(|c| l.game.is_empty() || c.source == l.game);
+            // those of games that are not here come last
+            shown().filter(|c| c.ready()).chain(shown().filter(|c| !c.ready())).map(|c| self.campaign_item(c)).collect()
         })
     }
 

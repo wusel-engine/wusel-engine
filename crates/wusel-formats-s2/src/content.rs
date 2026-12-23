@@ -129,21 +129,27 @@ pub enum Size {
     Harbor,
 }
 
-/// The numbers are those of the pictures. Numbers that are missing here
-/// belong to buildings the game does not have.
+/// The numbers are those of the pictures. The game has none for those of
+/// [`Self::EXTRA`]: see [`crate::extra`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Building {
     Headquarters = 0,
     Barracks = 1,
     Guardhouse = 2,
+    Skinner = 3,
     Watchtower = 4,
+    Vineyard = 5,
+    Winery = 6,
+    Temple = 7,
+    Tannery = 8,
     Fortress = 9,
     GraniteMine = 10,
     CoalMine = 11,
     IronMine = 12,
     GoldMine = 13,
     LookoutTower = 14,
+    LeatherWorks = 15,
     Catapult = 16,
     Woodcutter = 17,
     Fishery = 18,
@@ -155,6 +161,7 @@ pub enum Building {
     Armory = 24,
     Metalworks = 25,
     IronSmelter = 26,
+    Charburner = 27,
     PigFarm = 28,
     Storehouse = 29,
     Mill = 31,
@@ -169,6 +176,7 @@ pub enum Building {
 }
 
 impl Building {
+    /// The game's own.
     #[rustfmt::skip]
     pub const ALL: [Self; 32] = [
         Self::Headquarters, Self::Barracks, Self::Guardhouse, Self::Watchtower,
@@ -181,12 +189,23 @@ impl Building {
         Self::Shipyard, Self::Farm, Self::DonkeyBreeding, Self::Harbor,
     ];
 
+    /// Those of the addons of Return to the Roots.
+    #[rustfmt::skip]
+    pub const EXTRA: [Self; 7] = [
+        Self::Skinner, Self::Vineyard, Self::Winery, Self::Temple, Self::Tannery,
+        Self::LeatherWorks, Self::Charburner,
+    ];
+
+    pub fn every() -> impl Iterator<Item = Self> {
+        Self::ALL.into_iter().chain(Self::EXTRA)
+    }
+
     pub fn size(self) -> Size {
         match self as u8 {
-            0 | 9 | 28 | 37 | 38 => Size::Castle,
+            0 | 5 | 7 | 9 | 27 | 28 | 37 | 38 => Size::Castle,
             10..=13 => Size::Mine,
             39 => Size::Harbor,
-            1 | 2 | 14 | 17..=20 | 22 | 35 => Size::Hut,
+            1..=3 | 14 | 17..=20 | 22 | 35 => Size::Hut,
             _ => Size::House,
         }
     }
@@ -214,19 +233,19 @@ impl Building {
     /// How far below the building's point its door is. The door lies on the
     /// line from the building to its flag, which gives the x position.
     pub fn door_y(self, nation: Nation) -> i8 {
-        DOORS[nation as usize][self as usize]
+        DOORS[nation as usize][crate::extra::like(self, nation) as usize]
     }
 
     /// Position of the sign for stopped production ([`map::STOP_SIGN`]).
     pub fn sign(self, nation: Nation) -> (i8, i8) {
-        SIGNS[nation as usize][self as usize]
+        SIGNS[nation as usize][crate::extra::like(self, nation) as usize]
     }
 
     /// Kind of smoke for [`map::smoke`] while it works, and its position.
     pub fn smoke(self, nation: Nation) -> Option<(usize, (i8, i8))> {
         SMOKE[nation as usize]
             .iter()
-            .find(|s| s.0 == self as u8)
+            .find(|s| s.0 == crate::extra::like(self, nation) as u8)
             .map(|s| (s.1 as usize, (s.2, s.3)))
     }
 }
@@ -463,9 +482,16 @@ pub enum Good {
     Meat,
     Ham,
     ShieldJapanese,
+    // Of the addons.
+    Grapes,
+    Wine,
+    Skins,
+    Leather,
+    Armor,
 }
 
 impl Good {
+    /// The game's own.
     #[rustfmt::skip]
     pub const ALL: [Self; 35] = [
         Self::Beer, Self::Tongs, Self::Hammer, Self::Axe, Self::Saw, Self::PickAxe,
@@ -477,6 +503,15 @@ impl Good {
         Self::Gold, Self::IronOre, Self::Coal, Self::Meat, Self::Ham,
         Self::ShieldJapanese,
     ];
+
+    /// Those of the addons of Return to the Roots. The game has no pictures of them: ask
+    /// [`crate::extra::good`] first.
+    pub const EXTRA: [Self; 5] =
+        [Self::Grapes, Self::Wine, Self::Skins, Self::Leather, Self::Armor];
+
+    pub fn every() -> impl Iterator<Item = Self> {
+        Self::ALL.into_iter().chain(Self::EXTRA)
+    }
 
     /// Lying at a flag; in the landscape's archive, like the next two.
     pub fn at_flag(self) -> usize {
@@ -533,9 +568,18 @@ pub enum Job {
     Geologist,
     Shipwright,
     Scout,
+    // Of the addons. (Two numbers are left out: donkeys and boatmen.)
+    CharBurner = 31,
+    Winegrower,
+    Vintner,
+    TempleServant,
+    Skinner,
+    Tanner,
+    LeatherWorker,
 }
 
 impl Job {
+    /// The game's own.
     #[rustfmt::skip]
     pub const ALL: [Self; 29] = [
         Self::Helper, Self::Woodcutter, Self::Fisher, Self::Forester,
@@ -547,15 +591,32 @@ impl Job {
         Self::General, Self::Geologist, Self::Shipwright, Self::Scout,
     ];
 
+    /// Those of the addons of Return to the Roots.
+    #[rustfmt::skip]
+    pub const EXTRA: [Self; 7] = [
+        Self::CharBurner, Self::Winegrower, Self::Vintner, Self::TempleServant, Self::Skinner,
+        Self::Tanner, Self::LeatherWorker,
+    ];
+
+    pub fn every() -> impl Iterator<Item = Self> {
+        Self::ALL.into_iter().chain(Self::EXTRA)
+    }
+
+    /// Himself, or who he looks like if the game has no pictures of him.
+    pub fn like(self) -> Self {
+        crate::extra::job(self).map_or(self, |j| j.0)
+    }
+
     /// In the landscape's archive.
     pub fn icon(self) -> usize {
-        2300 + self as usize
+        2300 + self.like() as usize
     }
 
     /// Overlay set in [`JOBS_BOB`] and whether the body is the fat one.
     pub fn bob_set(self, nation: Nation) -> (usize, bool) {
         let own = nation as usize * 6;
-        let set = match self {
+        let like = self.like();
+        let set = match like {
             Self::Helper => 0,
             Self::Woodcutter => 5,
             Self::Fisher => 12,
@@ -585,8 +646,16 @@ impl Job {
             Self::Geologist => 26,
             Self::Shipwright => 25,
             Self::Scout => 35 + own,
+            // Nobody looks like one of these.
+            Self::CharBurner
+            | Self::Winegrower
+            | Self::Vintner
+            | Self::TempleServant
+            | Self::Skinner
+            | Self::Tanner
+            | Self::LeatherWorker => 0,
         };
-        let fat = matches!(self, Self::Miller | Self::Baker | Self::Brewer | Self::Armorer);
+        let fat = matches!(like, Self::Miller | Self::Baker | Self::Brewer | Self::Armorer);
         (set, fat)
     }
 }
@@ -687,6 +756,8 @@ pub mod io {
     pub const SEA_ATTACK: usize = 177;
     pub const SHOW_NAMES: usize = 179;
     pub const SHOW_PRODUCTIVITY: usize = 180;
+    /// The same picture: to the headquarters.
+    pub const HOME: usize = 180;
     /// Six directions a ship can explore, 181-186.
     pub const SHIP_DIRECTIONS: usize = 181;
     pub const DEFAULTS: usize = 191;

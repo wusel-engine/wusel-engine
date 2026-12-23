@@ -256,7 +256,7 @@ impl Maker<'_> {
         // on the slip there is a shield if the words leave room for it
         let hangs = longest + 96.0 > slip_w || l.items.iter().any(|i| lines_of(&i.name, 28.0, slip_w - 90.0) > 2);
         let words_w = slip_w - if hangs { 34.0 } else { 90.0 };
-        let deep = |i: &Item| lines_of(&i.name, 28.0, words_w).min(2) as f32 * 34.0 + Self::mark_more(i, words_w).unwrap_or(0.0) + 26.0;
+        let deep = |i: &Item| lines_of(Self::mark_named(i, words_w), 28.0, words_w).min(2) as f32 * 34.0 + Self::mark_more(i, words_w).unwrap_or(0.0) + 26.0;
         let label_h = l.items.iter().map(deep).fold(s.t.max(68.0), f32::max);
         // the land is a little larger than the leaf
         let z = (lw / world::PAGE.0).max((label_h + 142.0) * 3.0 / world::PAGE.1);
@@ -343,12 +343,21 @@ impl Maker<'_> {
     }
 
     /// How high the line below the name of a landmark is, if it has one.
+    /// The name on a slip. Of one that is too long, what is behind the colon: what several have in
+    /// common ("Mission CD: …") tells nobody which is which.
+    fn mark_named(i: &Item, room: f32) -> &str {
+        match i.name.rsplit_once(": ") {
+            Some((_, own)) if lines_of(&i.name, 28.0, room) > 2 => own,
+            _ => &i.name,
+        }
+    }
+
     fn mark_more(i: &Item, room: f32) -> Option<f32> {
         let shut = i.locked || i.sign == Some(Sign::Lock);
         let noted = !i.note.is_empty();
         match i.progress {
             Some(p) if !shut && p < 1.0 => Some(if noted && wide(&i.note, 27.0) < room * 0.6 { 34.0 } else { 22.0 }),
-            _ if noted && lines_of(&i.name, 28.0, room) < 2 && wide(&i.note, 27.0) < room => Some(34.0),
+            _ if noted && lines_of(Self::mark_named(i, room), 28.0, room) < 2 && wide(&i.note, 27.0) < room => Some(34.0),
             _ => None,
         }
     }
@@ -356,8 +365,9 @@ impl Maker<'_> {
     /// The slip below a landmark, with so much room for its words.
     fn mark_name(&self, i: &Item, shut: bool, room: f32, hangs: bool, chosen: bool) -> Node {
         // all of a very long name stands in the story
-        let high = lines_of(&i.name, 28.0, room).min(2) as f32 * 34.0;
-        let mut words = vec![label(&short(&i.name, 28.0, room, 2)).lines(2).height(Len::Units(high))];
+        let name = Self::mark_named(i, room);
+        let high = lines_of(name, 28.0, room).min(2) as f32 * 34.0;
+        let mut words = vec![label(&short(name, 28.0, room, 2)).lines(2).height(Len::Units(high))];
         if let Some(h) = Self::mark_more(i, room) {
             let mut line = Vec::new();
             line.extend(i.progress.filter(|p| *p < 1.0 && !shut).map(|p| progress(p).wide()));

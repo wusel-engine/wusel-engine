@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use wusel_input::draw::Image;
 use wusel_map::doc::Game;
 use wusel_mapgen::settings::{self, Kind, Value};
-use wusel_mapgen::{Generator, Map, Note, Recipe, presets};
+use wusel_mapgen::{Generator, Map, Note, Recipe, Sketch, presets};
 use wusel_match::{GameId, files};
 use wusel_menu::world::{self, Dial, DialKind, Named, Net, Setting, Text};
 use wusel_ui::draw::Pic;
@@ -137,7 +137,7 @@ fn setting(v: &Value) -> Setting {
 }
 
 /// The generator's recipe from the page's.
-fn recipe(r: &world::Recipe) -> Recipe {
+pub(super) fn recipe(r: &world::Recipe) -> Recipe {
     let mut out = Recipe::new(game(r.game), &r.seed);
     if r.version > 0 {
         out.generator = r.version;
@@ -152,14 +152,17 @@ fn recipe(r: &world::Recipe) -> Recipe {
             log::info!("random map: {e}");
         }
     }
+    let sketch = r.sketch.as_ref().and_then(|s| serde_json::from_str(s).ok());
+    out.sketch = sketch.and_then(|s: serde_json::Value| Sketch::from_json(&s, &mut Vec::new()));
     out
 }
 
 /// And back.
-fn shown(r: &Recipe) -> world::Recipe {
+pub(super) fn shown(r: &Recipe) -> world::Recipe {
     let values = settings::about(r.game()).iter().filter_map(|s| Some((s.id.to_string(), setting(r.get(s.id)?)))).collect();
     let version = if r.generator == wusel_mapgen::GENERATOR { 0 } else { r.generator };
-    world::Recipe { game: game_id(r.game()), seed: r.seed.clone(), version, values }
+    let sketch = r.sketch.as_ref().map(|s| s.to_json().to_string());
+    world::Recipe { game: game_id(r.game()), seed: r.seed.clone(), version, values, sketch }
 }
 
 /// A text of ours if there is one in the player's language, else the
@@ -232,6 +235,13 @@ fn note(n: &Note, dials: &[Dial]) -> String {
         Note::NoRoom(what) | Note::Symmetry(what) => tr!("gen-note-no-room", what = *what),
         Note::FileHolds { players } => tr!("gen-note-players", n = *players),
     }
+}
+
+/// What cannot be done as somebody has drawn it.
+fn trouble(w: wusel_mapgen::sketch::Wrong) -> String {
+    let (key, with) = w.text();
+    let with: Vec<(&str, tr::Arg)> = with.into_iter().map(|(name, n)| (name, tr::Arg::from(n))).collect();
+    tr::format(key, &with)
 }
 
 /// Where the map is kept: random maps are files like all others, so that
@@ -309,6 +319,11 @@ impl Home {
         new.set_game(game(g));
         self.describe_generator(new.game());
         self.menu.recipe(shown(&new));
+    }
+
+    /// Somebody has drawn a sketch for the map of the page.
+    pub(super) fn sketched(&mut self, r: &Recipe) {
+        self.menu.recipe(shown(r));
     }
 
     pub(super) fn copy_recipe(&mut self, r: &world::Recipe) {
@@ -399,7 +414,8 @@ impl Home {
                         (tr!("gen-ways"), tr!(sea)),
                     ];
                     let notes: Vec<String> = m.notes.iter().map(|n| note(n, &g.dials)).collect();
-                    g.facts.extend(notes.into_iter().map(|n| (tr!("gen-note"), n)));
+                    let troubles = m.troubles.iter().map(|t| trouble(t.what));
+                    g.facts.extend(notes.into_iter().chain(troubles).map(|n| (tr!("gen-note"), n)));
                     self.workshop.ready = Some(Playable::Map(m));
                     self.take_generated();
                 }
@@ -441,7 +457,7 @@ impl Home {
     }
 }
 
-fn chance() -> u64 {
+pub(super) fn chance() -> u64 {
     std::time::UNIX_EPOCH.elapsed().map_or(1, |t| t.as_nanos() as u64)
 }
 

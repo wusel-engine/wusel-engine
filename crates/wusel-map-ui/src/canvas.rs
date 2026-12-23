@@ -83,7 +83,12 @@ pub fn open(format: wgpu::TextureFormat, doc: &Document, root: Option<&Path>) ->
 
 /// A pass that draws over what is there, or clears it first.
 pub(crate) fn pass<'e>(encoder: &'e mut wgpu::CommandEncoder, target: &wgpu::TextureView, clear: bool) -> wgpu::RenderPass<'e> {
-    let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::BLACK) } else { wgpu::LoadOp::Load };
+    pass_on(encoder, target, clear.then_some(wgpu::Color::BLACK))
+}
+
+/// A pass on an even ground of this colour, or over what is there.
+pub(crate) fn pass_on<'e>(encoder: &'e mut wgpu::CommandEncoder, target: &wgpu::TextureView, ground: Option<wgpu::Color>) -> wgpu::RenderPass<'e> {
+    let load = ground.map_or(wgpu::LoadOp::Load, wgpu::LoadOp::Clear);
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("map editor"),
         color_attachments: &[Some(wgpu::RenderPassColorAttachment {

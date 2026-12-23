@@ -95,7 +95,7 @@ fn first_place(place: &Place, w: &Window, [ww, wh]: [f32; 2], room: [f32; 2], ba
             let middle = button.map_or(room[0] / 2.0, |(b, i)| b.inner[0] + (i.rect[0] + i.rect[2] / 2.0) * b.k);
             [middle - ww / 2.0, bar_top - wh]
         }
-        Topic::Place(_) | Topic::RoadPlace { .. } | Topic::Building(_) | Topic::Attack(_) => {
+        Topic::Place(_) | Topic::RoadPlace { .. } | Topic::Building(_) | Topic::Attack(_) | Topic::Ship(_) => {
             // beside the pointer, so that the place can still be seen
             const AWAY: f32 = 60.0;
             let x = pointer[0] - ww / 2.0;
@@ -110,7 +110,7 @@ fn first_place(place: &Place, w: &Window, [ww, wh]: [f32; 2], room: [f32; 2], ba
             }
         }
         Topic::SmallMap => [room[0] - ww - 10.0, 30.0],
-        Topic::Sure(_) => [(room[0] - ww) / 2.0, (room[1] - wh) / 2.0],
+        Topic::Sure(_) | Topic::Story(_) => [(room[0] - ww) / 2.0, (room[1] - wh) / 2.0],
         _ => {
             let step = (open % 8) as f32 * 24.0;
             [(room[0] - ww) / 2.0 + step, (bar_top - wh) / 2.0 + step]
@@ -200,7 +200,11 @@ fn field(place: &Place, a: Around, pen: &mut Pen) {
     let camera = place.eye.camera(place.k);
     let (x, y) = a.land.node_at(view::land_at(&camera, place.area.size(), place.local()));
     let at = crate::overlay::screen(place, &camera, a.land.place(x, y));
-    let image = Image::file(if place.road.is_some() { "images/ui_basic/fsel_roadbuilding.png" } else { "images/ui_basic/fsel.png" });
+    let image = Image::file(match &place.road {
+        Some(r) if r.water.is_some() => "images/ui_basic/fsel_waterwaybuilding.png",
+        Some(_) => "images/ui_basic/fsel_roadbuilding.png",
+        None => "images/ui_basic/fsel.png",
+    });
     let size = pen.art.size(&image).map(|v| (v * camera.zoom).round());
     pen.image(&image, [(at[0] - size[0] / 2.0).round(), (at[1] - size[1] / 2.0).round(), size[0], size[1]], 255);
 }

@@ -7,13 +7,15 @@ use crate::entity::{DecoObj, Id, Kind};
 use crate::game::Game;
 use crate::grid::{Pos, Spiral};
 use crate::ids::{object, plant};
-use crate::world::{cost, flag};
 
 const DECO_TICKS: u32 = 31;
 /// Updates a cut or rotten crop stays before it disappears.
 const CROP_REMAINS_UPDATES: u16 = 30;
 /// Updates a full hive lasts.
 const HIVE_FULL_UPDATES: u16 = 406;
+
+/// How long a shadow herb sprouts, spreads, stands and withers (the frames of its pictures).
+const HERB_TICKS: [u32; 4] = [14, 31, 31, 16];
 
 pub const STAGE_RIPE: u8 = 3;
 pub const STAGE_CUT: u8 = 4;
@@ -72,16 +74,8 @@ impl Game {
         }
         self.world.deco[i] = obj;
         self.world.deco_stage[i] = 0;
-        if obj == object::HIVE || is_mushroom(obj) {
-            self.world.flags[i] |= flag::BLOCKED | flag::DECO;
-            if let Some(t) = self.tiling.as_mut() {
-                t.update(&self.world, &[p]);
-            }
-        } else {
-            // crops do not block; their cell repels
-            self.world.flags[i] |= flag::REPELLING | flag::DECO;
-            self.world.set_move_class(p, cost::REPELLED);
-        }
+        // (crops do not block; their cell repels)
+        self.mark_object(p, obj);
         self.world.deco_version += 1;
         if let Some(id) = self.entities.create(
             0,
@@ -103,17 +97,7 @@ impl Game {
         let obj = self.world.deco[i];
         self.world.deco[i] = 0;
         self.world.deco_stage[i] = 3;
-        if obj == object::HIVE || is_mushroom(obj) {
-            self.world.flags[i] &= !(flag::BLOCKED | flag::DECO);
-            if let Some(t) = self.tiling.as_mut() {
-                t.update(&self.world, &[p]);
-            }
-        } else {
-            self.world.flags[i] &= !(flag::REPELLING | flag::DECO);
-            if self.world.pile[i] == 0 {
-                self.world.set_move_class(p, cost::NORMAL);
-            }
-        }
+        self.unmark_object(p, obj);
         self.world.deco_version += 1;
     }
 
@@ -207,8 +191,46 @@ impl Game {
         }
     }
 
+    /// A dark gardener plants a shadow herb.
+    pub(crate) fn plant_herb(&mut self, p: Pos) {
+        let obj = object::SHADOW_HERB;
+        let i = self.world.idx(p);
+        self.world.deco[i] = obj;
+        self.world.deco_stage[i] = 0;
+        self.mark_object(p, obj);
+        self.world.deco_version += 1;
+        let d = DecoObj { obj, stage: 0, timer: 0 };
+        if let Some(id) = self.entities.create(0, 0, p, Kind::Deco(d)) {
+            self.sched.register(id, HERB_TICKS[0]);
+        }
+    }
+
+    /// It grows, spreads, turns the land around it dark twice and withers.
+    fn update_herb(&mut self, id: Id, p: Pos, mut d: DecoObj) {
+        let i = self.world.idx(p);
+        if d.stage == STAGE_ROT {
+            self.remove_plant(p);
+            self.kill(id);
+            return;
+        }
+        if d.stage > 0 {
+            self.darken(p, true);
+        }
+        let next = usize::from(d.stage) + 1;
+        d.stage = if next == 3 { STAGE_ROT } else { next as u8 };
+        self.world.deco_stage[i] = d.stage;
+        self.world.deco_version += 1;
+        if let Some(e) = self.entities.get_mut(id) {
+            e.kind = Kind::Deco(d);
+        }
+        self.sched.register(id, HERB_TICKS[next]);
+    }
+
     /// Growing / cut / rotten crops and hives, every 31 ticks.
     pub(crate) fn update_plant(&mut self, id: Id, p: Pos, mut d: DecoObj) {
+        if d.obj == object::SHADOW_HERB {
+            return self.update_herb(id, p, d);
+        }
         let i = self.world.idx(p);
         let mut remove_entity = false;
         if d.obj == object::HIVE {

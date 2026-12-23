@@ -87,6 +87,29 @@ fn campaigns_have_files_and_texts() {
     }
 }
 
+/// Not every copy of Widelands' data has all scenarios.
+#[test]
+fn widelands_has_tutorials_and_campaigns() {
+    let Some(folder) = std::env::var_os("WUSEL_DATA_WL").filter(|v| !v.is_empty()).and_then(|_| wusel_match::files::folder(GameId::Wl)) else {
+        return eprintln!("skipped: WUSEL_DATA_WL is not set");
+    };
+    let [en, de] = [Language::English, Language::German].map(|l| campaigns::of(GameId::Wl, Some(&folder), l));
+    let ids: Vec<&str> = en.iter().map(|c| &*c.id).collect();
+    assert_eq!(ids, ["wl:tutorials", "wl:barbarians", "wl:empire", "wl:atlanteans", "wl:frisians", "wl:single"]);
+    for (c, other) in en.iter().zip(&de) {
+        assert!(c.installed && !c.missions.is_empty(), "{}", c.id);
+        assert_ne!(c.story, other.story, "{}", c.id);
+        assert_eq!(c.difficulties.len(), if c.id == "wl:frisians" { 3 } else { 0 });
+        for (i, m) in c.missions.iter().enumerate() {
+            let row = c.kind == Kind::Main && i > 0;
+            assert_eq!(m.after, if row { vec![i - 1] } else { Vec::new() }, "{}", m.id);
+            assert!(m.path().is_none() || m.story.is_some(), "{}", m.id);
+        }
+    }
+    let there = en.iter().flat_map(|c| &c.missions).filter(|m| m.path().is_some()).count();
+    eprintln!("{there} scenarios are there");
+}
+
 #[test]
 fn texts_are_in_the_players_language() {
     // the older editions of Settlers II have one or two languages

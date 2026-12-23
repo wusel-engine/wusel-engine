@@ -8,6 +8,7 @@ use crate::grid::{Pos, Spiral};
 use crate::military::{
     DOOR_TYPE, MilEvent, Mode, SlotShot, Tower, bt, class_of, tf, warrior_type, wt,
 };
+use crate::notices::Notice;
 
 /// Swordsman (0) or bowman (1) slot kind of a unit type.
 fn slot_kind(stype: u16) -> Option<usize> {
@@ -254,11 +255,11 @@ impl Game {
         (inside, ordered)
     }
 
-    /// `OrderWarrior`.
+    /// Calls soldiers to a tower that wants more of them.
     fn order_warriors(&mut self, id: Id) {
-        let Some((owner, _, _)) = self.tower_info(id) else {
+        if self.tower_info(id).is_none() {
             return;
-        };
+        }
         let (inside, ordered) = self.tower_counts(id);
         let wish = self.mil.towers[&id].wish;
         let empty = inside == [0, 0];
@@ -285,10 +286,7 @@ impl Game {
             }
         }
         if empty && ordered == [0, 0] && !any {
-            self.mil.events.push(MilEvent::NoSoldiers {
-                player: owner,
-                building: id,
-            });
+            self.notice_for(id, Notice::NoSoldiers);
         }
     }
 
@@ -342,7 +340,6 @@ impl Game {
             u.patrol = None;
             u.target = 0;
             u.chasing = false;
-            u.evade = None;
         }
         if let Some(s) = self.entities.settler_mut(unit) {
             s.walker.stop();
@@ -569,6 +566,7 @@ impl Game {
         if let Some(p) = self.mil_player(old) {
             p.towers_lost += 1;
         }
+        self.notice(old, at, Notice::Captured);
         self.mil.events.push(MilEvent::Captured {
             building: tower,
             from: old,
@@ -858,6 +856,7 @@ impl Game {
         let (owner, tribe) = (e.owner, e.tribe);
         let stype = self.entities.settler(soldier).map_or(0, |s| s.stype);
         let d = (self.defence(owner) * (self.base_damage(tribe, stype) + extra) + 127) >> 8;
+        self.notice_for(target, Notice::Attacked);
         self.decrease(target, d, owner);
     }
 
@@ -1028,6 +1027,9 @@ impl Game {
     /// Destroy a military building (0 hp, burnt, demolished).
     pub fn destroy_military(&mut self, id: Id, kill_inside: bool) {
         let at = self.entities.get(id).map(|e| e.pos);
+        if kill_inside {
+            self.notice_for(id, Notice::Destroyed);
+        }
         let t = self.mil.towers.get(&id).cloned();
         if let Some(t) = &t {
             let people: Vec<Id> = t
@@ -1076,7 +1078,7 @@ impl Game {
         };
         if bt::is_tower(b.btype) && b.site.is_none() {
             if self.enemy_fighter_within(at, owner, 10) {
-                return; // warning 2551
+                return;
             }
             let btype = b.btype;
             if self.dark_playable(owner) {
@@ -1165,10 +1167,7 @@ impl Game {
                 .get(&id)
                 .is_some_and(|l| l.0 == uid && l.1);
             if near && !on {
-                self.mil.events.push(MilEvent::Alarm {
-                    player: owner,
-                    building: id,
-                });
+                self.notice(owner, at, Notice::Alarm);
             }
             self.mil.lookouts.insert(id, (uid, near));
         }

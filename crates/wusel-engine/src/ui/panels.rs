@@ -2201,6 +2201,7 @@ impl Ui {
                         s.msg_mask |= m;
                     }
                 });
+                self.filter_messages();
                 return Some(UiEvent::Clicked);
             }
             "GUI_SCROLLING_TT" if k.kind == 1 => {

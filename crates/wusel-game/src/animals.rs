@@ -675,33 +675,31 @@ impl Game {
         true
     }
 
-    /// "More game" (Viking food spell): up to `n` huntable animals on free
-    /// land cells within radius `r` of `at`.
+    /// Viking food spell: deer on open grass around `at`, as near as nobody is within two cells
+    /// of them. Returns how many came.
     pub fn spawn_game(&mut self, at: Pos, r: i32, n: usize) -> usize {
+        const DEER: u8 = 5;
         self.ensure_animal_index();
-        let huntable: Vec<u8> = (1..18u8)
-            .filter(|&s| {
-                let sp = self.species(s);
-                sp.huntable && sp.race < 0 && sp.land != land::DARK
-            })
-            .collect();
-        if huntable.is_empty() {
-            return 0;
-        }
-        let sp = Spiral::get();
-        let cells = sp
-            .up_to(r.clamp(0, crate::grid::SPIRAL_MAX_RING) as usize)
-            .len() as u32;
         let mut made = 0;
-        for _ in 0..n {
-            let s = huntable[self.rng.modulo(huntable.len() as u32) as usize];
-            for _ in 0..16 {
-                let e = sp.entries[self.rng.modulo(cells) as usize];
-                let c = at.offset(e.dx as i32, e.dy as i32);
-                if self.add_animal(s, c).is_some() {
-                    made += 1;
-                    break;
-                }
+        for e in Spiral::get().up_to(r.clamp(0, 30) as usize) {
+            if made >= n {
+                break;
+            }
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            if !self.world.inside(c) {
+                continue;
+            }
+            let i = self.world.idx(c);
+            let w = &self.world;
+            if w.ground[i] >> 4 != 1 || w.flags[i] & flag::BLOCKED != 0 || w.map_obj[i] != 0 || w.deco[i] != 0 {
+                continue;
+            }
+            let alone = Spiral::get().up_to(2)[1..].iter().all(|e| {
+                let q = c.offset(e.dx as i32, e.dy as i32);
+                !w.inside(q) || (w.map_obj[w.idx(q)] == 0 && self.animals.at[w.idx(q)] == 0)
+            });
+            if alone && self.add_animal(DEER, c).is_some() {
+                made += 1;
             }
         }
         made

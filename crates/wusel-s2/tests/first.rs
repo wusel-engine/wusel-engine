@@ -96,7 +96,7 @@ fn a_castle_is_placed_once() {
     let land = state.world.size().points().filter(|&p| state.world.owner(p) == 1).count();
     assert!((190..=217).contains(&land), "{land}");
     let goods = |good| state.goods_in_warehouses(0, good);
-    assert_eq!((goods(Good::Boards), goods(Good::Sword)), (140, 150));
+    assert_eq!((goods(Good::Boards), goods(Good::Sword)), (140, 147));
 }
 
 /// Level 7 as seen in a saved game of the original.
@@ -110,9 +110,10 @@ fn supplies() {
         (Good::Stones, 6),
         (Good::IronOre, 3),
         (Good::Coal, 6),
-        (Good::Hammer, 10),
-        (Good::PickAxe, 4),
-        (Good::Sword, 24),
+        // Less those of the people the castle begins with.
+        (Good::Hammer, 10 - 4),
+        (Good::PickAxe, 4 - 3),
+        (Good::Sword, 24 - 3),
     ];
     for (good, count) in list {
         assert_eq!(start.goods[good], count, "{good:?}");
@@ -199,4 +200,64 @@ fn tasks_of_the_training_games() {
         assert_eq!(made(&mut state, &goods[1..], n), 0, "{task:?}");
         assert_eq!(made(&mut state, goods, n), 1, "{task:?}");
     }
+}
+
+#[test]
+fn goods_have_an_order() {
+    let mut state = world(MISSIONS[11].map, &[None], &[party(20, 20)]);
+    assert_eq!(state.transport_order(0), first::TRANSPORT_ORDER);
+    let mut goods = first::TRANSPORT_ORDER.to_vec();
+    goods.reverse();
+    state.command(0, &Command::GoodsOrder { goods: goods.clone(), stores: false }).expect("an order");
+    assert_eq!(state.transport_order(0).to_vec(), goods);
+    state.command(0, &Command::GoodsOrder { goods: goods.clone(), stores: true }).expect("an order");
+    assert_eq!(state.players[0].first.expect("the first game").evacuation.to_vec(), goods);
+    goods[3] = goods[4];
+    assert_eq!(state.command(0, &Command::GoodsOrder { goods, stores: true }), Err(Refused::Value));
+}
+
+#[test]
+fn garrisons_follow_the_settings() {
+    let mission = &MISSIONS[15];
+    let mut state = world(mission.map, &[mission.castle.map(at)], &[party(40, 0)]);
+    state.command(0, &Command::CallKnights { count: 5 }).expect("weapons");
+    let place = build_near_headquarters(&mut state, 0, BuildingType::Barracks).expect("a place");
+    connect(&mut state, 0, place);
+    steps(&mut state, 12_000);
+    let hut = state.players[0].military[0];
+    let inside = |state: &State| state.military(hut).troops.len();
+    assert_eq!(inside(&state), 1, "no enemy is near");
+    let full = |castle| Command::Garrisons { steps: [[4, 0]; 4], castle };
+    // The castle keeps its knights before the houses get any.
+    state.command(0, &full(99)).expect("a setting");
+    steps(&mut state, 2_000);
+    assert_eq!(inside(&state), 1);
+    state.command(0, &full(1)).expect("a setting");
+    steps(&mut state, 2_000);
+    assert_eq!(inside(&state), 3);
+    // For a relief all but one go home, and others come.
+    state.command(0, &Command::RelieveKnights).expect("a relief");
+    steps(&mut state, 100);
+    assert_eq!(inside(&state), 1);
+    steps(&mut state, 3_000);
+    assert_eq!(inside(&state), 3);
+    let wrong = Command::Garrisons { steps: [[1, 2]; 4], castle: 3 };
+    assert_eq!(state.command(0, &wrong), Err(Refused::Value));
+}
+
+#[test]
+fn deposits_give_way_to_flags() {
+    use wusel_s2::ground::{Ground, Resource, ResourceKind};
+    let mission = &MISSIONS[15];
+    let castle = mission.castle.map(at);
+    let mut state = world(mission.map, &[castle], &[party(40, 0)]);
+    let size = state.world.size();
+    let mut places = size.around(castle.expect("a castle"), 6).filter(|&p| state.flag_fits(0, p));
+    let place = places.next().expect("a place for a flag");
+    let right = size.neighbour(place, Dir::E);
+    let coal = |amount| Resource { kind: ResourceKind::Coal, amount };
+    state.world.land.set_resource(place, coal(20));
+    state.world.land.set_resource(right, coal(15));
+    state.command(0, &Command::SetFlag { at: place }).expect("a flag");
+    assert_eq!((state.world.land.resource(place), state.world.land.resource(right)), (Resource::NOTHING, coal(31)));
 }

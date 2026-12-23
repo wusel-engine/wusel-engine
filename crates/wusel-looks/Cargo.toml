@@ -13,5 +13,6 @@ wusel-formats-s3 = { path = "../wusel-formats-s3", default-features = false }
 roxmltree = "0.21"
 png.workspace = true
 wusel-view-s2 = { path = "../wusel-view-s2" }
+wusel-drawings = { path = "../wusel-drawings" }
 wusel-gpu = { path = "../wusel-gpu" }
 wgpu = "30.0.1"

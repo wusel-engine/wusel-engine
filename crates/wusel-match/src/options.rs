@@ -10,7 +10,7 @@ use crate::{GameId, Match};
 use wusel_game::game::Tweaks;
 use wusel_options::{Game, find, value_in};
 use wusel_s2::settings::{
-    CatapultLimit, DefenderSetting, DemolitionBan, Exploration, GoldDeposits, MilitaryControl, MineBehavior, MineFallback, OnCapture,
+    CatapultLimit, Comparison, DefenderSetting, DemolitionBan, Exploration, GoldDeposits, MilitaryControl, MineBehavior, MineFallback, Objective, OnCapture,
     Options as S2Options, RankStrength, SeaAttack, Settings as S2Settings, Water,
 };
 use wusel_s3::state::Options as S3Options;
@@ -48,8 +48,16 @@ pub fn of(m: &Match) -> Values {
 
 // The values of a choice, in the order of the table. The original comes first.
 const WATER: [Water; 3] = [Water::Inexhaustible, Water::Everywhere, Water::Exhaustible];
-const MINES: [MineBehavior; 4] =
-    [MineBehavior::Default, MineBehavior::Inexhaustible, MineBehavior::SlowExhaustion, MineBehavior::WorksEverywhere];
+const MINES: [MineBehavior; 8] = [
+    MineBehavior::Default,
+    MineBehavior::Inexhaustible,
+    MineBehavior::SlowExhaustion,
+    MineBehavior::WorksEverywhere,
+    MineBehavior::LastsHalfLonger,
+    MineBehavior::Lasts2,
+    MineBehavior::Lasts3,
+    MineBehavior::Lasts4,
+];
 /// In the order of `S2Options::mines`.
 const MINE_KEYS: [&str; 4] = ["granite_mines", "coal_mines", "iron_mines", "gold_mines"];
 const FALLBACK: [MineFallback; 5] =
@@ -75,6 +83,9 @@ const CATAPULTS: [CatapultLimit; 8] = [
     CatapultLimit::AtMost(20),
     CatapultLimit::AtMost(30),
 ];
+/// Minutes of a match for the most goods, by the value; 0 is without end.
+const CONTEST: [u16; 10] = [0, 15, 30, 60, 90, 120, 150, 180, 240, 480];
+const COMPARISON: [Comparison; 3] = [Comparison::Everybody, Comparison::Allies, Comparison::Nobody];
 /// Halves of the usual distance.
 const STRANDED: [u8; 4] = [2, 1, 4, 8];
 
@@ -91,6 +102,10 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
 
     if on("open_map") {
         settings.exploration = Exploration::Disabled;
+    }
+    // (a goal of its own is not for a mission: those do not come here)
+    if let Ok(n @ 1..) = usize::try_from(v("economy_match")) {
+        settings.objective = Objective::Economy { minutes: CONTEST[(n - 1).min(CONTEST.len() - 1)] };
     }
     // the original has no treaties
     settings.locked_teams = !on("treaties");
@@ -143,6 +158,10 @@ pub fn apply_s2(values: &[(String, i32)], settings: &mut S2Settings) {
         peaceful: on("peaceful"),
         train_single_soldier: on("single_promotion"),
         stranded_search_halves: of(&STRANDED, v("stranded_soldiers")),
+        foresters_avoid_granite: on("foresters_avoid_granite"),
+        more_harbors: on("more_harbors"),
+        catapults_hit_allies: on("catapults_hit_allies"),
+        statistics: of(&COMPARISON, v("statistics_of_others")),
     }
     .checked();
 }
@@ -163,6 +182,10 @@ pub fn of_s2(settings: &S2Settings) -> Values {
     let catapults = match o.catapults {
         CatapultLimit::AtMost(n) => 2 + nearest(&[0, 3, 5, 10, 20, 30], n),
         other => at(&CATAPULTS, &other),
+    };
+    let contest = match settings.objective {
+        Objective::Economy { minutes } => 1 + at(&CONTEST, &minutes),
+        _ => 0,
     };
     let [granite, coal, iron, gold] = o.mines.map(|m| at(&MINES, &m));
     values([
@@ -217,6 +240,11 @@ pub fn of_s2(settings: &S2Settings) -> Values {
         ("peaceful", o.peaceful.into()),
         ("single_promotion", o.train_single_soldier.into()),
         ("stranded_soldiers", nearest(&STRANDED, o.stranded_search_halves)),
+        ("foresters_avoid_granite", o.foresters_avoid_granite.into()),
+        ("more_harbors", o.more_harbors.into()),
+        ("catapults_hit_allies", o.catapults_hit_allies.into()),
+        ("statistics_of_others", at(&COMPARISON, &o.statistics)),
+        ("economy_match", contest),
     ])
 }
 
@@ -242,6 +270,7 @@ pub fn s4(values: &[(String, i32)]) -> Tweaks {
         big_selection: v("big_selection") != 0,
         make_way: v("make_way") != 0,
         sturdy_computers: v("sturdy_computers") != 0,
+        archers_retreat: v("archers_retreat") != 0,
     }
 }
 
@@ -253,6 +282,7 @@ pub fn of_s4(t: &Tweaks) -> Values {
         ("big_selection", t.big_selection.into()),
         ("make_way", t.make_way.into()),
         ("sturdy_computers", t.sturdy_computers.into()),
+        ("archers_retreat", t.archers_retreat.into()),
     ])
 }
 

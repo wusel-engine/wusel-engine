@@ -14,6 +14,7 @@ use crate::{
     look::{Font, Pic},
     paint::{RED, YELLOW, ink},
     window::{Ctx, Topic, help},
+    windows::node::exists,
 };
 use wusel_formats_s2::content::{
     io::{self, ButtonColor::Grey},
@@ -86,16 +87,31 @@ const JOBS: [Job; 29] = [
     Job::General,
 ];
 
-/// What is on the first and on the second page.
-pub fn page_items(people: bool) -> Vec<Kept> {
+/// What is on the first and on the second page. The addons' are last.
+pub fn page_items(cx: &Ctx, people: bool) -> Vec<Kept> {
+    let rules = cx.game.rules();
     if people {
         let mut all: Vec<Kept> = JOBS.into_iter().map(Kept::Job).collect();
         // The donkeys are before the soldiers.
         all.insert(24, Kept::Donkey);
+        let there = |j: &Job| match j {
+            Job::CharBurner => rules.charburner,
+            Job::Winegrower | Job::Vintner | Job::TempleServant => rules.wine,
+            _ => rules.leather,
+        };
+        all.extend(Job::EXTRA.into_iter().filter(there).map(Kept::Job));
         all
     } else {
-        GOODS.into_iter().map(Kept::Good).collect()
+        let there = |g: &Good| if matches!(g, Good::Grapes | Good::Wine) { rules.wine } else { rules.leather };
+        GOODS.into_iter().chain(Good::EXTRA.into_iter().filter(there)).map(Kept::Good).collect()
     }
+}
+
+/// How much wider the original's windows have to be for the pages: they have room for rows of
+/// four and five things in turn, seven rows of them.
+pub fn wider(cx: &Ctx) -> i32 {
+    let most = [false, true].map(|people| page_items(cx, people).len()).into_iter().max().unwrap_or(0);
+    if most > 31 { 28 } else { 0 }
 }
 
 pub fn kept(cx: &Ctx, k: Kept) -> (Pic, String) {
@@ -121,11 +137,12 @@ pub fn cells(
     let (mut row, mut col) = (0, 0);
     let mut group = Group::default();
     let per_row = cx.small.map_or(0, |s| (s.0 - 20) / 42);
+    let row_of = 4 + wider(cx) / 28;
     for (i, k) in items.iter().enumerate() {
         let (x, y) = if small {
             (i as i32 % per_row * 42, i as i32 / per_row * 46)
         } else {
-            if col == 4 + row % 2 {
+            if col == row_of + row % 2 {
                 (row, col) = (row + 1, 0);
             }
             col += 1;
@@ -172,8 +189,9 @@ pub fn cells(
 
 pub fn stock(cx: &Ctx, state: &State) -> Layout {
     let mut l = Layout::new(cx.t(148), (167, 370), WINDOW);
+    let items = page_items(cx, state.tab % 2 == 1);
+    l.size.0 += wider(cx);
     l.names_at = Some(311);
-    let items = page_items(state.tab % 2 == 1);
     cells(&mut l, cx, &items, &cx.game.stock(), Font::Small, |_| StoreOrder::default(), |_| Act::Nothing);
     let y = 323;
     l.foot(16, y, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Number(1010)));
@@ -229,31 +247,43 @@ fn find(cx: &Ctx, b: Building) -> Act {
 }
 
 pub fn buildings(cx: &Ctx) -> Layout {
-    let mut l = Layout::new(cx.t(142), (187, 370), WINDOW);
-    l.names_at = Some(342);
+    let extra: Vec<Building> = Building::EXTRA.into_iter().filter(|b| exists(cx, *b)).collect();
+    // The last row of the original has one place left.
+    let more = 39 * extra.len().div_ceil(4) as i32;
+    let mut l = Layout::new(cx.t(142), (187, 370 + more), WINDOW);
+    l.names_at = Some(342 + more);
     let nation = cx.game.nation();
     let small = cx.is_small();
     let (cols, w, h) = if small { (cx.small.map_or(1, |s| (s.0 - 20) / 50), 50, 48) } else { (4, 40, 39) };
-    let g = l.group(14, 21, 0, 0);
-    for (i, b) in BUILDINGS.into_iter().enumerate() {
-        // the help button is where the last row begins
-        let i = if small || i < 28 { i as i32 } else { i as i32 + 1 };
-        let (x, y) = (i % cols * w, i / cols * h);
-        let (built, sites) = cx.game.buildings(b);
-        let at = rect(x + (w - 32) / 2, if small { y } else { y - 1 }, 32, 32);
-        let act = find(cx, b);
-        let mut i = button(at, Grey, Show::Pic(Pic::Icon(nation, b)), cx.texts().building(b), act);
-        i.kind = match i.act {
-            Act::Nothing => Kind::Pic { pic: Pic::Icon(nation, b), tint: [255; 3] },
-            _ => Kind::Button { face: Face::Hidden, show: Show::Pic(Pic::Icon(nation, b)), on: false },
-        };
-        g.add(i);
-        let (y, font) = if small { (y + 33, Font::Medium) } else { (y + 30, Font::Small) };
-        g.add(text(rect(x, y, w, 12), format!("{built}/{sites}"), font).center());
-        g.at.w = g.at.w.max(x + w);
-        g.at.h = y + 12;
+    // In a small view the addons' are on a page of their own, elsewhere in the first rows.
+    let gap = (4 - extra.len() % 4) % 4;
+    let first = if small { 0 } else { extra.len() + gap };
+    let place = |i: usize| if small || i < 28 { first + i } else { first + i + 1 };
+    // (the help button is where the last row begins)
+    let all = BUILDINGS.into_iter().enumerate().map(|(i, b)| (place(i), b)).collect();
+    let pages: [Vec<(usize, Building)>; 2] = [all, extra.into_iter().enumerate().collect()];
+    for (n, page) in pages.into_iter().enumerate().filter(|(_, p)| !p.is_empty()) {
+        let g = l.group(14, 21, 0, 0);
+        g.page = small && n > 0;
+        for (i, b) in page {
+            let i = i as i32;
+            let (x, y) = (i % cols * w, i / cols * h);
+            let (built, sites) = cx.game.buildings(b);
+            let at = rect(x + (w - 32) / 2, if small { y } else { y - 1 }, 32, 32);
+            let act = find(cx, b);
+            let mut i = button(at, Grey, Show::Pic(Pic::Icon(nation, b)), cx.texts().building(b), act);
+            i.kind = match i.act {
+                Act::Nothing => Kind::Pic { pic: Pic::Icon(nation, b), tint: [255; 3] },
+                _ => Kind::Button { face: Face::Hidden, show: Show::Pic(Pic::Icon(nation, b)), on: false },
+            };
+            g.add(i);
+            let (y, font) = if small { (y + 33, Font::Medium) } else { (y + 30, Font::Small) };
+            g.add(text(rect(x, y, w, 12), format!("{built}/{sites}"), font).center());
+            g.at.w = g.at.w.max(x + w);
+            g.at.h = g.at.h.max(y + 12);
+        }
     }
-    l.foot(18, 302, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Number(1008)));
+    l.foot(18, 302 + more, 30, 32).add(help(cx, 0, 0, 30, 32, Topic::Number(1008)));
     l
 }
 
@@ -271,12 +301,15 @@ const PRODUCERS: [[Building; 2]; 10] = [
 ];
 
 pub fn productivity(cx: &Ctx) -> Layout {
-    let mut l = Layout::new(cx.t(147), (246, 376), WINDOW);
+    let extra: Vec<Building> = Building::EXTRA.into_iter().filter(|b| exists(cx, *b)).collect();
+    // A third column.
+    let more = if extra.is_empty() { 0 } else { 110 };
+    let mut l = Layout::new(cx.t(147), (246 + more, 376), WINDOW);
     l.names_at = Some(348);
     let nation = cx.game.nation();
     let small = cx.is_small();
     for (row, pair) in PRODUCERS.iter().enumerate() {
-        for (col, b) in pair.iter().enumerate() {
+        for (col, b) in pair.iter().chain(extra.get(row)).enumerate() {
             let w = if small { 220 } else { 104 };
             let g = l.group(14 + 110 * col as i32, 18 + 32 * row as i32, w, 32);
             let tip = cx.texts().building(*b);

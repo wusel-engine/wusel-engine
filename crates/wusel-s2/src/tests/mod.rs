@@ -8,6 +8,7 @@
 //! to the Roots, with the numbers from there. Tests that only use what everybody can use are
 //! in `tests/`.
 
+mod addons;
 mod borders;
 mod campaign;
 mod colony;

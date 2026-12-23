@@ -258,3 +258,11 @@ gen-preset-fortress = Hogares cerrados
 gen-preset-fortress-help = Montañas sin ningún paso: nadie se encuentra pronto.
 gen-preset-original = Como el original
 gen-preset-original-help = Como los mapas que venían con el juego.
+
+# Bocetos
+
+gen-sketch-no-land = No hay tierra para nadie. Dibuja un poco.
+gen-sketch-too-few = Hay sitio para { $room } de { $players } jugadores. Dibuja más tierra o elige menos jugadores.
+gen-sketch-in-water = El jugador { $n } empieza en el agua y recibirá un sitio en tierra.
+gen-sketch-narrow = El jugador { $n } tiene poco sitio: más tierra ayudaría.
+gen-sketch-too-close = Los jugadores { $a } y { $b } empiezan muy cerca uno del otro.

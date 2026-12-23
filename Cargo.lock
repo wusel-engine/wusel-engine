@@ -3183,7 +3183,9 @@ checksum = "a7edef6a96b696d4e0cab5ee9ebb7ca155ed95f30a6b45bbb8b97d2727f02424"
 dependencies = [
  "lazy_static",
  "symphonia-bundle-mp3",
+ "symphonia-codec-vorbis",
  "symphonia-core",
+ "symphonia-format-ogg",
  "symphonia-metadata",
 ]
 
@@ -3199,6 +3201,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "symphonia-codec-vorbis"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73d90b4fcf796137cc683c538282804ff9629f8ad9dbfd881fcbba331ac4e986"
+dependencies = [
+ "log",
+ "symphonia-common",
+ "symphonia-core",
+]
+
+[[package]]
+name = "symphonia-common"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2acc3fcc18ec9b8cdd48614e259c4cf0d27b71d41e5d9b120b42c5adab12d7c4"
+dependencies = [
+ "log",
+ "symphonia-core",
+ "symphonia-metadata",
+]
+
+[[package]]
 name = "symphonia-core"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3210,6 +3234,18 @@ dependencies = [
  "log",
  "num-complex",
  "smallvec",
+]
+
+[[package]]
+name = "symphonia-format-ogg"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5495e7f7e3c7035328d82b6d6e377eef289bb0c4105bdeb557fc93a833f994"
+dependencies = [
+ "log",
+ "symphonia-common",
+ "symphonia-core",
+ "symphonia-metadata",
 ]
 
 [[package]]
@@ -4480,6 +4516,7 @@ dependencies = [
  "wusel-ai",
  "wusel-game",
  "wusel-match",
+ "wusel-options",
  "wusel-s2",
 ]
 
@@ -4525,6 +4562,13 @@ dependencies = [
  "wusel-game",
  "wusel-match",
  "wusel-s2",
+]
+
+[[package]]
+name = "wusel-drawings"
+version = "0.4.0"
+dependencies = [
+ "png",
 ]
 
 [[package]]
@@ -4742,6 +4786,7 @@ dependencies = [
  "png",
  "roxmltree",
  "wgpu",
+ "wusel-drawings",
  "wusel-formats",
  "wusel-formats-s1",
  "wusel-formats-s2",
@@ -4826,6 +4871,10 @@ dependencies = [
  "log",
  "serde",
  "serde-reflection",
+ "serde_json",
+ "wusel-ai-s3",
+ "wusel-ai-wl",
+ "wusel-catalog",
  "wusel-formats",
  "wusel-formats-s1",
  "wusel-formats-s2",
@@ -4833,9 +4882,14 @@ dependencies = [
  "wusel-formats-wl",
  "wusel-game",
  "wusel-layout",
+ "wusel-map",
+ "wusel-mapgen",
+ "wusel-mind",
+ "wusel-net",
  "wusel-options",
  "wusel-s2",
  "wusel-s3",
+ "wusel-share",
  "wusel-stats",
  "wusel-wl",
 ]
@@ -5134,6 +5188,7 @@ dependencies = [
  "log",
  "png",
  "wgpu",
+ "wusel-drawings",
  "wusel-formats-s2",
  "wusel-gpu",
 ]
@@ -5147,6 +5202,7 @@ dependencies = [
  "log",
  "png",
  "wgpu",
+ "wusel-drawings",
  "wusel-formats-s3",
  "wusel-gpu",
 ]
@@ -5211,6 +5267,7 @@ dependencies = [
  "serde-reflection",
  "wusel-formats-wl",
  "wusel-layout",
+ "wusel-lua",
  "wusel-s2",
 ]
 

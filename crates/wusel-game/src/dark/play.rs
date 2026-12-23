@@ -11,7 +11,7 @@
 //! fire at attackers.
 
 use super::{
-    BOWMAN, DARK_GARDENER, DarkEvent, ENDLESS, MUSHROOM_FARMER, ORDER_SLOTS, SHAMAN, SLAVE, SWORDSMAN, Task, set,
+    BOWMAN, DARK_GARDENER, DarkEvent, ENDLESS, ORDER_SLOTS, SHAMAN, SLAVE, SWORDSMAN, Task, set,
 };
 use crate::entity::{Entity, Id, Kind, Site};
 use crate::game::{Command, Game};
@@ -27,10 +27,10 @@ use std::sync::Arc;
 
 /// Slaves a camp brings in, one after the other.
 pub const CAMP_SLAVES: i32 = 8;
-/// Mana a farmer brings home without slaves, and what each slave at the farm
-/// adds.
-pub const SPHERE: u32 = 2;
-pub const SPHERE_SLAVE: u32 = 1;
+/// Mana in a full sphere from a farm without slaves, and what each slave at
+/// the farm adds.
+pub const SPHERE_MANA: u32 = 8;
+pub const SLAVE_MANA: u32 = 4;
 /// Slaves a farm (a site) has work for.
 pub const FARM_SLAVES: usize = 3;
 pub const SITE_SLAVES: usize = 4;
@@ -84,16 +84,15 @@ pub fn unit_price(stype: u16) -> Option<(u32, u32)> {
         SWORDSMAN | BOWMAN => (30, 14 * 9),
         SHAMAN => (45, 14 * 30),
         DARK_GARDENER => (10, 14 * 12),
-        MUSHROOM_FARMER => (5, 14 * 6),
         _ => return None,
     })
 }
 
-/// Shamans come from a fortress, gardeners from the temple, soldiers and
-/// farmers from both.
+/// Shamans come from a fortress, gardeners from the temple, soldiers from
+/// both. (Farmers cost nothing: a farm calls for them.)
 pub fn made_in(stype: u16, btype: u16) -> bool {
     match stype {
-        SWORDSMAN | BOWMAN | MUSHROOM_FARMER => matches!(btype, set::TEMPLE | set::FORTRESS),
+        SWORDSMAN | BOWMAN => matches!(btype, set::TEMPLE | set::FORTRESS),
         SHAMAN => btype == set::FORTRESS,
         DARK_GARDENER => btype == set::TEMPLE,
         _ => false,
@@ -201,7 +200,6 @@ impl Game {
             .iter()
             .any(|e| e.owner == player && matches!(&e.kind, Kind::Settler(s) if s.stype == SWORDSMAN && s.visible));
         let people = [
-            (MUSHROOM_FARMER, u32::from(farm.is_some())),
             (SLAVE, slaves),
             (DARK_GARDENER, gardeners),
             (SWORDSMAN, if soldiers { 0 } else { swords }),
@@ -232,11 +230,33 @@ impl Game {
             && (self.world.flags[i] & flag::DARK != 0 || set::house(btype).is_some_and(|h| !h.on_dark))
     }
 
-    /// A tree in the cell with this index, no obstacle to the tribe's
-    /// buildings: they swallow it.
+    /// The cell with this index has a tree in it or next to it and is else
+    /// free. That is no obstacle to the tribe's buildings: they swallow it.
     pub(crate) fn dark_swallows(&self, i: usize) -> bool {
         const TREE: u8 = flag::BLOCKED | flag::DECO;
-        self.world.flags[i] & flag::PLACEMENT & !flag::DARK & !TREE == 0 && crate::nature::is_tree(self.world.deco[i])
+        /// Nothing else takes ground further away than this.
+        const NEAR: usize = 4;
+        let w = &self.world;
+        let taken = w.flags[i] & flag::PLACEMENT & !flag::DARK;
+        if taken & !TREE != 0 {
+            return false;
+        }
+        if w.deco[i] != 0 {
+            return crate::nature::is_tree(w.deco[i]);
+        }
+        let at = w.pos(i);
+        let mut tree = false;
+        taken == flag::DECO
+            && Spiral::get().up_to(NEAR)[1..].iter().all(|e| {
+                let c = at.offset(e.dx.into(), e.dy.into());
+                let obj = if w.inside(c) { w.deco[w.idx(c)] } else { 0 };
+                if obj == 0 || self.object_reach(obj) <= usize::from(e.ring) {
+                    return true;
+                }
+                tree = true;
+                crate::nature::is_tree(obj)
+            })
+            && tree
     }
 
     /// The trees under and around a new building of the tribe go down.
@@ -246,24 +266,15 @@ impl Game {
         let ring = Spiral::get().up_to(r);
         let mut felled = BTreeSet::new();
         for c in foot.flat_map(|c| ring.iter().map(move |e| c.offset(e.dx.into(), e.dy.into()))) {
-            if self.world.inside(c) && self.dark_swallows(self.world.idx(c)) {
+            if self.world.inside(c) && crate::nature::is_tree(self.world.deco[self.world.idx(c)]) {
                 felled.insert((c.y, c.x));
             }
         }
-        let felled: Vec<Pos> = felled.into_iter().map(|(y, x)| Pos::new(x, y)).collect();
-        for &c in &felled {
+        for (y, x) in felled {
+            let c = Pos::new(x, y);
             let i = self.world.idx(c);
-            self.world.deco[i] = 0;
-            self.world.deco_stage[i] = 3;
             self.world.resource[i] = 0;
-            self.world.flags[i] &= !(flag::BLOCKED | flag::DECO);
-        }
-        if felled.is_empty() {
-            return;
-        }
-        self.world.deco_version += 1;
-        if let Some(t) = self.tiling.as_mut() {
-            t.update(&self.world, &felled);
+            self.remove_plant(c);
         }
     }
 
@@ -424,14 +435,14 @@ impl Game {
 
     /// Green land of `player` that can turn dark.
     fn dark_could(&self, player: u8, c: Pos) -> bool {
-        self.is_land_cell(c) && {
+        self.may_darken(c) && {
             let i = self.world.idx(c);
             self.world.owner[i] == player && self.world.flags[i] & (flag::DARK | flag::BUILDING) == 0
         }
     }
 
     /// The land of `player` within `r` of `at` turns dark.
-    pub(crate) fn darken(&mut self, player: u8, at: Pos, r: usize) -> usize {
+    pub(crate) fn darken_own(&mut self, player: u8, at: Pos, r: usize) -> usize {
         let cells: Vec<Pos> = Spiral::get()
             .up_to(r)
             .iter()
@@ -460,7 +471,7 @@ impl Game {
                     .find(|&c| self.dark_could(player, c));
                 match next {
                     Some(c) => {
-                        self.darken(player, c, 1);
+                        self.darken_own(player, c, 1);
                     }
                     None => self.work_of(id).spread = tick + 10 * STEP,
                 }
@@ -504,7 +515,7 @@ impl Game {
 
     /// A gardener's work.
     pub(crate) fn dark_garden_done(&mut self, player: u8, at: Pos) {
-        self.darken(player, at, PATCH);
+        self.darken_own(player, at, PATCH);
     }
 
     /// Dark land in the hands of other tribes turns green again, or nobody
@@ -554,29 +565,22 @@ impl Game {
     /// Temples and fortresses make what is ordered, one after the other.
     fn dark_make(&mut self, player: u8) {
         let tick = self.tick;
-        let mut farmers = self.farmers_needed(player);
         let full = self.settler_total(player) >= self.settler_limit();
+        if full {
+            return;
+        }
         for (id, btype, _) in self.dark_seats(player) {
             if self.work_of(id).ready > tick {
                 continue;
             }
             let mana = self.players[usize::from(player) - 1].mana;
             let Some(p) = self.dark_player_ref(player) else { return };
-            // farmers first: nothing grows without them
-            let next = (farmers > 0 && made_in(MUSHROOM_FARMER, btype))
-                .then_some(4)
-                .into_iter()
-                .chain((0..6).map(|k| (usize::from(p.next_slot) + k) % 6))
-                .find(|&s| {
-                    let stype = ORDER_SLOTS[s];
-                    let wanted = p.orders[s] > 0 || (stype == MUSHROOM_FARMER && farmers > 0);
-                    wanted && made_in(stype, btype) && unit_price(stype).is_some_and(|c| c.0 <= mana)
-                });
+            let next = (0..6).map(|k| (usize::from(p.next_slot) + k) % 6).find(|&s| {
+                let stype = ORDER_SLOTS[s];
+                p.orders[s] > 0 && made_in(stype, btype) && unit_price(stype).is_some_and(|c| c.0 <= mana)
+            });
             let Some(slot) = next else { continue };
             let stype = ORDER_SLOTS[slot];
-            if full && stype != MUSHROOM_FARMER {
-                continue;
-            }
             let Some((price, time)) = unit_price(stype) else { continue };
             let Some(at) = self.exit_cell(id) else { continue };
             let Some(u) = self.spawn_settler(player, stype, at) else { return };
@@ -601,9 +605,6 @@ impl Game {
                 p.produced += 1;
             }
             self.dark.events.push(DarkEvent::Produced { player, stype, at });
-            if stype == MUSHROOM_FARMER {
-                farmers = farmers.saturating_sub(1);
-            }
         }
     }
 
@@ -685,9 +686,9 @@ impl Game {
         self.dark.workers.iter().filter(|(w, r)| r.building == building && self.is_slave(**w)).count()
     }
 
-    /// Mana the farmer of `farm` brings home.
+    /// Mana in the sphere the farmer of `farm` takes to the temple.
     pub fn sphere_mana(&self, farm: Id) -> u32 {
-        SPHERE + SPHERE_SLAVE * self.slaves_at(farm).min(FARM_SLAVES) as u32
+        SPHERE_MANA + SLAVE_MANA * self.slaves_at(farm).min(FARM_SLAVES) as u32
     }
 
     /// Where a slave works next: at a site that rises, at a farm, else he

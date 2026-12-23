@@ -40,6 +40,35 @@ pub trait Game {
     fn may_build(&self, _kind: Building) -> bool {
         true
     }
+    /// What the match has beyond the original.
+    fn rules(&self) -> Rules {
+        Rules::default()
+    }
+    /// The range of a building's people or soldiers on the map; 0: it has none.
+    fn range(&self, _of: Building) -> u16 {
+        0
+    }
+    /// The order in which building sites get their material, when it is not that of their age.
+    /// (With [`Rules::build_order`].)
+    fn build_order(&self) -> BuildOrder {
+        BuildOrder::default()
+    }
+    /// What can be sent to an ally's store. (With [`Rules::trade`].)
+    fn trade(&self, _at: Point) -> Option<Trade> {
+        None
+    }
+    /// Who has how much of what counts. (With [`Rules::economy`].)
+    fn economy(&self) -> Option<Economy> {
+        None
+    }
+    /// Whether this player may see the statistics of another one.
+    fn shows_statistics(&self, _player: usize) -> bool {
+        true
+    }
+    /// What the computer players that are calculated here think, one page for each.
+    fn thoughts(&self) -> Vec<Thoughts> {
+        Vec::new()
+    }
     fn node(&self, at: Point) -> Node;
     fn house(&self, at: Point) -> Option<House>;
     /// A building of this kind of this player.
@@ -59,6 +88,10 @@ pub trait Game {
     /// The outline map with the wanted layers, and the size of the map in
     /// nodes.
     fn outline(&self, layers: Layers) -> Outline;
+    /// What there is at a node, for the first game's map.
+    fn sight(&self, _at: Point) -> Sight {
+        Sight::default()
+    }
     /// The way a road under construction would take on to `to`: directions
     /// and points after its last point.
     fn road(&self, road: &Road, to: Point) -> Option<Vec<(Direction, Point)>>;
@@ -79,14 +112,103 @@ pub trait Game {
     fn deposits(&self, _at: Point) -> [u8; 4] {
         [0; 4]
     }
+    /// How well buildings of a kind are supplied with a good, in percent: nothing if there are
+    /// none. The headquarters stands for building sites, the guard house and coins for the gold in
+    /// all houses of knights.
+    fn supply(&self, _kind: Building, _good: Good) -> Option<u8> {
+        None
+    }
+    /// Land, points for buildings and strength of a player at the same distances, oldest first;
+    /// `span`: half an hour, two, ten or fifty.
+    fn score(&self, _player: usize, _span: usize) -> Vec<[u32; 3]> {
+        Vec::new()
+    }
+    /// Goods of a kind made in each of the last minutes, oldest first.
+    fn made(&self, _good: Good) -> Vec<u32> {
+        Vec::new()
+    }
     /// Everybody of a kind, those at work included.
     fn everybody(&self, _of: Job) -> u32 {
         0
     }
 }
 
-/// What a player has in the first game only.
+/// What the match has beyond the original, as far as the windows show it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Rules {
+    /// Buildings, goods and people of the addons.
+    pub charburner: bool,
+    pub wine: bool,
+    pub leather: bool,
+    /// Roads can be made donkey roads.
+    pub donkey_roads: bool,
+    pub build_order: bool,
+    pub trade: bool,
+    /// The match is won by collecting goods.
+    pub economy: bool,
+    /// [`Military::Defenders`] has no effect.
+    pub fixed_defenders: bool,
+    /// What can be ordered about the soldiers in a building.
+    pub troops: Troops,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Troops {
+    #[default]
+    Nothing,
+    /// The strongest ones can be sent home.
+    Strongest,
+    /// How many there are of each rank.
+    Ranks,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct BuildOrder {
+    /// By [`Self::order`], not by age.
+    pub custom: bool,
+    pub order: Vec<Building>,
+    pub usual: Vec<Building>,
+}
+
+/// An ally's store and what one's own stores could send there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Trade {
+    pub with: String,
+    pub kind: Building,
+    pub nation: Nation,
+    pub items: Vec<(Kept, u32)>,
+}
+
+/// Collecting goods as the aim of a match.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Economy {
+    pub goods: Vec<Good>,
+    /// What this player has of each.
+    pub own: Vec<u32>,
+    /// This player's team first.
+    pub teams: Vec<Collected>,
+    /// Seconds; nothing: without end.
+    pub left: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Collected {
+    pub colors: Vec<Color>,
+    /// Of each good; nothing: not to be known before the end.
+    pub amounts: Option<Vec<u32>>,
+    /// Which of them are more than anybody else's.
+    pub leads: Vec<bool>,
+}
+
+/// For those who want to see what a computer player is about to do.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Thoughts {
+    pub name: String,
+    pub lines: Vec<String>,
+}
+
+/// What a player has in the first game only.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct First {
     /// No castle yet: the player has to choose a place.
     pub wants_castle: bool,
@@ -95,6 +217,17 @@ pub struct First {
     /// How many more knights there are swords, shields and people for.
     pub knights: u32,
     pub gold: u32,
+    /// Carriers at work on the water.
+    pub sailors: u32,
+    /// All goods, carried first to carried last.
+    pub transport: Vec<Good>,
+    /// The same for leaving a store that is emptied.
+    pub evacuation: Vec<Good>,
+    /// Most and least knights in the houses, from 0 to 4, by how near an enemy is: far to near.
+    pub garrisons: [[u8; 2]; 4],
+    /// So many shall stay in the castle, and are there.
+    pub castle_knights: u8,
+    pub castle_now: u32,
 }
 
 /// Something kept in stores.
@@ -194,6 +327,8 @@ pub enum Cargo {
     Gold,
     IronOre,
     Coal,
+    /// Skins and armour, too: goods of an addon.
+    Leather,
     Boards,
     Stones,
     Wood,
@@ -205,7 +340,7 @@ pub enum Cargo {
 
 impl Cargo {
     /// In the usual order.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Coins,
         Self::Weapons,
         Self::Beer,
@@ -213,6 +348,7 @@ impl Cargo {
         Self::Gold,
         Self::IronOre,
         Self::Coal,
+        Self::Leather,
         Self::Boards,
         Self::Stones,
         Self::Wood,
@@ -233,6 +369,8 @@ pub enum Setting {
     Military(Military),
     /// Soldiers of a rank that stay in the headquarters or harbour.
     Reserve(Point, u8),
+    /// How many soldiers of a rank may be in a military building.
+    Troops(Point, u8),
     EffectVolume,
     MusicVolume,
 }
@@ -243,11 +381,15 @@ pub struct Node {
     /// The largest building there is room for. [`Size::Harbor`]: a castle or
     /// harbour.
     pub site: Option<Size>,
+    /// Too close to a building that holds land for another military building.
+    pub no_military: bool,
     /// A flag can be set.
     pub free_for_flag: bool,
     pub flag: Option<Flag>,
     /// A road without a flag here, or a flag's own road.
     pub road: bool,
+    /// That road can become a donkey road.
+    pub donkeys: bool,
     /// At the shore: waterways can begin here.
     pub water: bool,
     /// An enemy's military building.
@@ -258,6 +400,8 @@ pub struct Node {
 pub struct Flag {
     /// That of the headquarters, which cannot be pulled down.
     pub headquarters: bool,
+    /// Where roads begin: west, northwest and so on clockwise.
+    pub roads: [bool; 6],
 }
 
 /// Soldiers that can take part.
@@ -304,6 +448,23 @@ pub struct Work {
     pub needs: Vec<Need>,
     /// Shipyards build boats or ships.
     pub ships: Option<bool>,
+    /// Temples can ask for one good.
+    pub temple: Option<Wish>,
+}
+
+/// What a temple asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Wish {
+    /// Whatever comes, gold too.
+    #[default]
+    Anything,
+    IronOre,
+    Coal,
+    Stones,
+}
+
+impl Wish {
+    pub const ALL: [Self; 4] = [Self::Anything, Self::IronOre, Self::Coal, Self::Stones];
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,13 +476,33 @@ pub struct Need {
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Garrison {
-    /// Ranks 0-4 of the soldiers inside.
-    pub soldiers: Vec<u8>,
+    pub soldiers: Vec<Soldier>,
     pub room: u8,
     pub coins: u8,
     pub coin_room: u8,
     /// Coins are delivered.
     pub gold: bool,
+    pub armor: Option<Armor>,
+    /// How many of each rank may be here. (With [`Troops::Ranks`].)
+    pub limits: [u8; 5],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Soldier {
+    /// 0-4.
+    pub rank: u8,
+    pub health: u8,
+    pub full_health: u8,
+    pub armor: bool,
+}
+
+/// What a military building has for its soldiers in matches with leather.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Armor {
+    pub stored: u8,
+    pub room: u8,
+    /// It is delivered.
+    pub wanted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -358,8 +539,9 @@ pub struct Player {
     pub name: String,
     pub color: Color,
     pub nation: Nation,
-    /// Portrait of a computer player, 0-12.
-    pub portrait: Option<u8>,
+    /// 0-12, from the first of [`io::PORTRAITS`](wusel_formats_s2::content::io::PORTRAITS).
+    pub portrait: u8,
+    pub computer: bool,
     pub ally: bool,
     pub alive: bool,
     /// Milliseconds.
@@ -554,9 +736,37 @@ pub struct Outline {
     /// The map ends at its edges, and the left and right ones lean to the left: every row
     /// begins half a node farther left than the one above.
     pub leaning: bool,
+    /// Below a map without edges it goes on so many nodes further to the east.
+    pub shift: u16,
+}
+
+/// What a small map shows of a node besides its land.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Sight {
+    /// Index into [`Game::players`].
+    pub owner: Option<u8>,
+    pub house: bool,
+    pub road: bool,
 }
 
 impl Outline {
+    /// The node `dx` halves of a node and `dy` rows from the middle of the view, if the map has it.
+    pub fn around(&self, dx: i32, dy: i32) -> Option<Point> {
+        let (w, h) = (self.width.max(1) as i32, self.height.max(1) as i32);
+        let y = self.center.y as i32 + dy;
+        let x = 2 * self.center.x as i32 + (self.center.y as i32 & 1) + dx;
+        if self.leaning {
+            // Row by row the map begins half a node farther left.
+            let from_edge = x + (y + 1) / 2 * 2 - (y & 1);
+            if !(0..h).contains(&y) || !(0..2 * w).contains(&from_edge.rem_euclid(2 * w)) {
+                return None;
+            }
+        }
+        let row = y.rem_euclid(h);
+        let x = (x + 2 * y.div_euclid(h) * self.shift as i32 - (row & 1)).div_euclid(2);
+        Some(Point { x: x.rem_euclid(w) as u16, y: row as u16 })
+    }
+
     /// Width of the picture in nodes.
     pub fn columns(&self) -> i32 {
         self.width.max(1) as i32 + if self.leaning { self.height as i32 / 2 } else { 0 }
@@ -599,10 +809,25 @@ pub struct Road {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Mission {
-    pub title: String,
     pub text: String,
+    /// What to do now.
+    pub hint: Option<String>,
     /// Portrait of the speaker, entry of the interface archive.
     pub portrait: Option<u16>,
+    /// All that has happened, to be read again; otherwise it happens now.
+    pub diary: bool,
+    /// The chapter is won: its gate can be entered ([`Action::EnterGate`]), or it goes on.
+    pub gate: bool,
+}
+
+impl Mission {
+    /// The text with the hint, which comes first in the diary.
+    pub fn whole(&self) -> String {
+        let (text, hint) = (self.text.trim_end(), self.hint.as_deref().unwrap_or(""));
+        let (first, then) = if self.diary { (hint, text) } else { (text, hint) };
+        let gap = if first.is_empty() || then.is_empty() { "" } else { "\n\n" };
+        format!("{first}{gap}{then}")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -643,6 +868,16 @@ pub enum Action {
     Production { at: Point, stopped: bool },
     BuildShips { at: Point, ships: bool },
     GoldDelivery { at: Point, on: bool },
+    ArmorDelivery { at: Point, on: bool },
+    /// The strongest soldiers go home and others come for them.
+    StrongestHome(Point),
+    /// All soldiers but one of the lowest rank go home.
+    SoldiersHome(Point),
+    Temple { at: Point, wish: Wish },
+    /// The road at this point becomes a donkey road.
+    DonkeyRoad(Point),
+    SetBuildOrder { custom: bool, order: Vec<Building> },
+    Trade { to: Point, item: Kept, count: u32 },
     Store { at: Point, item: Kept, command: StoreCommand, on: bool },
     Expedition { at: Point, start: bool },
     Exploration { at: Point, start: bool },
@@ -656,6 +891,15 @@ pub enum Action {
     PlaceCastle(Point),
     /// In the first game: so many people become knights now.
     CallKnights(u16),
+    /// In the first game: a good comes to another place in the order of transport or (`stores`)
+    /// of leaving a store.
+    MoveGood { good: Good, to: u8, stores: bool },
+    UsualOrder { stores: bool },
+    /// In the first game: one step more or fewer knights in houses, by how near the enemy is.
+    Garrison { threat: u8, least: bool, more: bool },
+    /// In the first game: one more or fewer in the castle.
+    KeepKnights { more: bool },
+    RelieveKnights,
 
     // Only this player's screen.
     /// Shows this point in the middle of the view.
@@ -690,6 +934,8 @@ pub enum Action {
     Save(String),
     Load(String),
     Quit,
+    /// Leaves a chapter that is won.
+    EnterGate,
     /// A sound of the interface.
     Play(Click),
 }
@@ -734,6 +980,13 @@ impl Action {
             | Production { .. }
             | BuildShips { .. }
             | GoldDelivery { .. }
+            | ArmorDelivery { .. }
+            | StrongestHome(_)
+            | SoldiersHome(_)
+            | Temple { .. }
+            | DonkeyRoad(_)
+            | SetBuildOrder { .. }
+            | Trade { .. }
             | Store { .. }
             | Expedition { .. }
             | Exploration { .. }
@@ -742,7 +995,12 @@ impl Action {
             | ShipCancel { .. }
             | Treaty { .. }
             | PlaceCastle(_)
-            | CallKnights(_) => true,
+            | CallKnights(_)
+            | MoveGood { .. }
+            | UsualOrder { .. }
+            | Garrison { .. }
+            | KeepKnights { .. }
+            | RelieveKnights => true,
             _ => false,
         }
     }
@@ -755,7 +1013,7 @@ mod tests {
     #[test]
     fn places_on_a_leaning_map() {
         let image = Arc::new(Image { width: 1, height: 1, origin_x: 0, origin_y: 0, rgba: vec![0; 4] });
-        let mut o = Outline { image, width: 8, height: 6, center: Point::default(), view: (2, 2), leaning: true };
+        let mut o = Outline { image, width: 8, height: 6, center: Point::default(), view: (2, 2), leaning: true, shift: 0 };
         assert_eq!(o.columns(), 11);
         for y in 0..6 {
             for x in 0..8 {
@@ -768,6 +1026,10 @@ mod tests {
         assert_eq!(o.node(0, 0), Point { x: 0, y: 0 });
         assert_eq!(o.node(20, 9), Point { x: 4, y: 5 });
         o.leaning = false;
+        (o.shift, o.center) = (3, Point { x: 2, y: 5 });
+        assert_eq!(o.around(0, 0), Some(o.center));
+        assert_eq!((o.around(1, 1), o.around(-1, -1)), (Some(Point { x: 6, y: 0 }), Some(Point { x: 2, y: 4 })));
+        o.shift = 0;
         assert_eq!((o.columns(), o.place(Point { x: 7, y: 5 }), o.node(9, -1)), (8, (7, 5), Point { x: 1, y: 5 }));
     }
 }

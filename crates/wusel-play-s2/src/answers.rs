@@ -14,19 +14,21 @@ use wusel_formats_s2::Image;
 use wusel_formats_s2::content::Nation;
 use wusel_s2::State;
 use wusel_s2::arena::ObjId;
-use wusel_s2::buildings::warehouse::{Orders, Warehouse};
+use wusel_s2::buildings::warehouse::{Item, Orders, Warehouse};
 use wusel_s2::buildings::{Building, What};
-use wusel_s2::campaign::HUMAN;
+use wusel_s2::campaign::{Character, HUMAN};
 use wusel_s2::data::{self, BuildingType, DISTRIBUTION, Job};
 use wusel_s2::first;
+use wusel_s2::figures::Role;
 use wusel_s2::flags::FlagLook;
 use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::ground::{Ground as _, ResourceKind, SurfaceKind};
 use wusel_s2::object::Kind;
 use wusel_s2::pacts::{PactKind, PactState};
 use wusel_s2::path::Finder;
+use wusel_s2::roads::RoadKind;
 use wusel_s2::seas::ShipDir;
-use wusel_s2::settings::Control;
+use wusel_s2::settings::{Control, DefenderSetting, GoldDeposits, MilitaryControl};
 use wusel_s2::ships::ShipState;
 use wusel_s2::visibility::Fog;
 use wusel_ui_s2::game as ui;
@@ -37,6 +39,8 @@ use wusel_view_s2::scene::Edges;
 
 /// The shortest route over a new road that is still looked for.
 const LONGEST_ROAD: u32 = 100;
+
+const FRAMES_PER_SECOND: u32 = 1000 / data::FRAME_MS;
 
 /// Small maps that were drawn, so that they are not drawn for every picture.
 #[derive(Default)]
@@ -93,6 +97,8 @@ pub struct ClientInfo {
     /// For maps with a text of their own. Missions of the campaigns are read from
     /// the state.
     pub mission: Option<ui::Mission>,
+    /// What the computer players that are calculated here think, for the window about it.
+    pub thoughts: Vec<ui::Thoughts>,
 }
 
 /// One seat's view of the running match.
@@ -108,6 +114,8 @@ pub struct Answers<'a> {
     pub minis: &'a Minis,
     pub finder: &'a RefCell<Finder>,
     pub client: &'a ClientInfo,
+    /// The words of the interface.
+    pub texts: &'a wusel_ui_s2::look::Texts,
     pub book: &'a Book,
     /// The page of the diary that has just opened.
     pub page: Option<usize>,
@@ -117,6 +125,35 @@ pub struct Answers<'a> {
 }
 
 impl Answers<'_> {
+    /// An ally's store that can be seen here.
+    fn ally_store(&self, at: Point) -> Option<(ObjId, &Building)> {
+        let p = names::rules_point(at);
+        let state = self.state;
+        if self.watches || !state.settings.options.trade || !state.world.size().contains(p) {
+            return None;
+        }
+        let (id, b) = building_at(state, p)?;
+        let ally = b.node.player != self.player && state.is_ally(self.player, b.node.player);
+        let known = *state.fog_with_allies(p, self.player) == Fog::Visible;
+        (ally && known && matches!(b.what, What::Warehouse(_))).then_some((id, b))
+    }
+
+    /// What to do in a match for the most goods.
+    fn contest_text(&self) -> Option<ui::Mission> {
+        let contest = self.state.contest.as_ref()?;
+        let goods: Vec<_> = contest.goods.iter().map(|&g| self.texts.good(names::good(g))).collect();
+        let minutes = contest.end.map(|end| end / FRAMES_PER_SECOND / 60);
+        let (title, text) = crate::words::contest(&goods, minutes, self.texts.language);
+        let text = format!("{title}\n\n{text}");
+        Some(ui::Mission { text, hint: None, portrait: None, diary: false, gate: false })
+    }
+
+    /// The groups of goods that are carried in this match.
+    fn cargo_order(&self, groups: impl Iterator<Item = ui::Cargo>) -> Vec<ui::Cargo> {
+        let leather = self.state.settings.options.leather;
+        groups.filter(|&c| leather || c != ui::Cargo::Leather).collect()
+    }
+
     fn own(&self) -> &wusel_s2::player::Player {
         &self.state.players[self.player as usize]
     }
@@ -190,25 +227,42 @@ impl Answers<'_> {
                     stopped: usual.stopped,
                     needs: needs
                         .map(|(&good, stored)| ui::Need {
-                            good: names::good_shown(good),
+                            good: names::good(good),
                             stored,
                             room,
                         })
                         .collect(),
                     ships: (b.typ == BuildingType::Shipyard).then_some(usual.ships),
+                    temple: (b.typ == BuildingType::Temple).then(|| names::wish(usual.temple)),
                 })
             }
             What::Military(military) => {
-                let rank = |&id: &ObjId| match &self.state.obj(id)?.kind {
-                    Kind::Figure(f) => data::SOLDIERS.iter().position(|&j| j == f.job).map(|r| r as u8),
+                let soldier = |&id: &ObjId| match &self.state.obj(id)?.kind {
+                    Kind::Figure(f) => {
+                        let rank = f.job.rank()?;
+                        let Role::Soldier(soldier) = &f.role else { return None };
+                        Some(ui::Soldier {
+                            rank: rank as u8,
+                            health: soldier.hit_points,
+                            full_health: self.state.book(b.node.player).rank(rank).health,
+                            armor: f.armored,
+                        })
+                    }
                     _ => None,
                 };
+                let small = |n: u32| n.min(255) as u8;
                 ui::Inside::Soldiers(ui::Garrison {
-                    soldiers: military.troops.iter().filter_map(rank).collect(),
+                    soldiers: military.troops.iter().filter_map(soldier).collect(),
                     room: self.state.max_troops(id) as u8,
                     coins: military.coins as u8,
                     coin_room: self.state.max_coins(id) as u8,
                     gold: military.coins_allowed,
+                    armor: self.state.settings.options.leather.then(|| ui::Armor {
+                        stored: small(military.armor),
+                        room: small(self.state.max_coins(id)),
+                        wanted: military.armor_allowed,
+                    }),
+                    limits: military.limits.map(small),
                 })
             }
             What::Warehouse(store) => {
@@ -294,7 +348,7 @@ fn distribution(state: &State, value: impl Fn(usize) -> u8) -> Vec<ui::Share> {
     let known = DISTRIBUTION.iter().enumerate().filter(|(_, d)| extra(d.0, d.1));
     known
         .filter_map(|(i, d)| {
-            Some(ui::Share { good: names::good(d.0)?, to: names::building(d.1)?, value: value(i) })
+            Some(ui::Share { good: names::good(d.0), to: names::building(d.1)?, value: value(i) })
         })
         .collect()
 }
@@ -337,7 +391,7 @@ impl Game for Answers<'_> {
         let groups = orders::transport_order(&orders::transport(self.state, self.player));
         ui::Settings {
             distribution: distribution(self.state, |i| shares[i]),
-            transport: groups.into_iter().filter_map(names::group_cargo).collect(),
+            transport: self.cargo_order(groups.into_iter().filter_map(names::group_cargo)),
             tools: own.tools,
             tool_orders: own.tools_ordered,
             military: own.military_settings,
@@ -353,7 +407,7 @@ impl Game for Answers<'_> {
         };
         ui::Settings {
             distribution: distribution(self.state, share),
-            transport: ui::Cargo::ALL.to_vec(),
+            transport: self.cargo_order(ui::Cargo::ALL.into_iter()),
             tools: if is_first { first::TOOLS_DEFAULT } else { data::TOOLS_DEFAULT },
             tool_orders: [0; 12],
             military: if is_first { first::MILITARY_DEFAULT } else { data::MILITARY_DEFAULT },
@@ -362,7 +416,93 @@ impl Game for Answers<'_> {
 
     fn may_build(&self, kind: wusel_formats_s2::content::Building) -> bool {
         let typ = names::rules_building(kind);
-        self.state.knows_building(self.player, typ)
+        let useful = match typ {
+            BuildingType::GoldMine | BuildingType::Mint => {
+                self.state.settings.options.gold_deposits == GoldDeposits::Keep
+            }
+            BuildingType::Catapult => self.state.may_build_catapult(self.player),
+            _ => true,
+        };
+        useful && self.state.knows_building(self.player, typ)
+    }
+
+    fn rules(&self) -> ui::Rules {
+        let o = &self.state.settings.options;
+        ui::Rules {
+            charburner: o.charburner,
+            wine: o.wine,
+            leather: o.leather,
+            donkey_roads: o.manual_donkey_roads,
+            build_order: o.custom_build_order,
+            trade: o.trade,
+            economy: self.state.contest.is_some(),
+            fixed_defenders: o.defenders == DefenderSetting::Fixed,
+            troops: match o.military_control {
+                MilitaryControl::None => ui::Troops::Nothing,
+                MilitaryControl::Minimal => ui::Troops::Strongest,
+                MilitaryControl::Full => ui::Troops::Ranks,
+            },
+        }
+    }
+
+    fn range(&self, of: wusel_formats_s2::content::Building) -> u16 {
+        self.state.reach(names::rules_building(of)) as u16
+    }
+
+    fn build_order(&self) -> ui::BuildOrder {
+        let own = self.own();
+        let shown = |order: &[BuildingType]| -> Vec<_> { order.iter().filter_map(|&b| names::building(b)).collect() };
+        ui::BuildOrder {
+            custom: own.custom_build_order,
+            order: shown(&own.build_order),
+            usual: shown(&wusel_s2::player::Player::usual_build_order()),
+        }
+    }
+
+    fn trade(&self, at: Point) -> Option<ui::Trade> {
+        let (_, store) = self.ally_store(at)?;
+        let have = |item: Item| self.own().warehouses.iter().map(|&w| self.state.for_trade(w, item)).sum::<u32>();
+        let goods = data::Good::ALL.into_iter().filter_map(|g| Some((names::kept_good(g)?, Item::Good(g))));
+        let people = Job::ALL.into_iter().filter_map(|j| Some((names::kept_job(j)?, Item::Job(j))));
+        Some(ui::Trade {
+            with: self.who[store.node.player as usize].name.clone(),
+            kind: names::building_shown(store.typ),
+            nation: names::nation(store.nation),
+            items: goods.chain(people).map(|(kept, item)| (kept, have(item))).collect(),
+        })
+    }
+
+    fn economy(&self) -> Option<ui::Economy> {
+        let contest = self.state.contest.as_ref()?;
+        let amounts = self.state.contest_amounts();
+        let leads = wusel_s2::contest::leads(&amounts);
+        let over = self.state.decided;
+        // This player's own team first.
+        let mut order: Vec<usize> = (0..contest.teams.len()).collect();
+        order.sort_by_key(|&t| contest.teams[t].players & 1 << self.player == 0);
+        let team = |(n, t): (usize, usize)| {
+            let known = over || self.watches || n == 0;
+            let players = contest.teams[t].players;
+            ui::Collected {
+                colors: (0..self.who.len()).filter(|i| players & 1 << i != 0).map(|i| self.who[i].color).collect(),
+                amounts: known.then(|| amounts[t].clone()),
+                leads: leads[t].iter().map(|&l| l && (over || self.watches)).collect(),
+            }
+        };
+        Some(ui::Economy {
+            goods: contest.goods.iter().map(|&g| names::good(g)).collect(),
+            own: contest.goods.iter().map(|&g| self.state.collected(self.player, g)).collect(),
+            teams: order.into_iter().enumerate().map(team).collect(),
+            left: contest.end.map(|end| end.saturating_sub(self.state.now()) / FRAMES_PER_SECOND),
+        })
+    }
+
+    fn shows_statistics(&self, player: usize) -> bool {
+        self.watches || self.state.shows_statistics(self.player, player as u8)
+    }
+
+    fn thoughts(&self) -> Vec<ui::Thoughts> {
+        self.client.thoughts.clone()
     }
 
     fn node(&self, at: Point) -> ui::Node {
@@ -379,6 +519,7 @@ impl Game for Answers<'_> {
             let behind = building_at(state, state.world.next(p, Dir::NW));
             behind.is_some_and(|(_, b)| b.typ == BuildingType::Headquarters)
         };
+        let donkeys = || state.road_flag(p, None).is_some_and(|(id, dir)| own_flag(id) && state.is_plain_road(id, dir));
         let on_road = flag.is_none()
             && state.building_at(p).is_none()
             && state.world.owner(p) == self.player + 1
@@ -393,10 +534,15 @@ impl Game for Answers<'_> {
             });
         ui::Node {
             site: names::site(quality).filter(|_| flag.is_none()),
+            no_military: state.military_building_near(p, self.player),
             free_for_flag: quality != data::Quality::Nothing
                 && state.flag_at(p).is_none()
                 && !state.flag_next_to(p),
-            flag: flag.map(|_| ui::Flag { headquarters: home() }),
+            flag: flag.map(|id| ui::Flag {
+                headquarters: home(),
+                roads: Dir::ALL.map(|d| state.flag(id).node.routes[d as usize].is_some()),
+            }),
+            donkeys: on_road && state.settings.options.manual_donkey_roads && donkeys(),
             road: on_road && state.road_flag(p, None).is_some_and(|(flag, _)| own_flag(flag)),
             water: match flag {
                 Some(id) => state.flag(id).look == FlagLook::Water,
@@ -455,14 +601,19 @@ impl Game for Answers<'_> {
     }
 
     fn players(&self) -> Vec<ui::Player> {
+        let mission = self.state.mission.as_ref().and_then(|progress| progress.id.mission());
         let player = |(i, p): (usize, &wusel_s2::player::Player)| {
             let (i, who) = (i as u8, &self.who[i]);
-            let computer = p.control != Control::Human;
+            let before = &self.state.players[..i as usize];
+            let nth = before.iter().filter(|o| o.is_used() && o.nation == p.nation).count();
+            let seat = mission.and_then(|m| m.seats.get(i as usize));
+            let leader = seat.map_or_else(|| Character::of(p.nation, nth), |s| s.character);
             ui::Player {
                 name: who.name.clone(),
                 color: who.color,
                 nation: names::nation(p.nation),
-                portrait: who.portrait.or(computer.then_some(i % 13)),
+                portrait: leader.portrait(),
+                computer: p.control != Control::Human,
                 ally: i != self.player && self.state.is_ally(self.player, i),
                 alive: p.is_used() && !p.defeated,
                 ping: who.ping,
@@ -520,6 +671,7 @@ impl Game for Answers<'_> {
             center: self.center,
             view: self.view,
             leaning: land.edges == Edges::Leaning,
+            shift: land.shift,
         }
     }
 
@@ -558,7 +710,7 @@ impl Game for Answers<'_> {
         // Missions are for one person.
         let book = (self.player == HUMAN).then_some(self.book);
         let page = book.and_then(|book| self.page.and_then(|n| book.page(n)).or(book.diary()));
-        page.or(self.client.mission.as_ref()).cloned()
+        page.or(self.client.mission.as_ref()).cloned().or_else(|| self.contest_text())
     }
 
     fn saves(&self) -> Vec<ui::Save> {
@@ -575,11 +727,32 @@ impl Game for Answers<'_> {
 
     fn first(&self) -> Option<ui::First> {
         let state = self.state;
-        state.is_first(self.player).then(|| ui::First {
+        self.own().first.map(|own| ui::First {
             wants_castle: !self.watches && state.wants_castle(self.player),
             morale: state.morale(self.player),
             knights: state.possible_knights(self.player),
             gold: self.own().stock.goods[data::Good::Coins],
+            sailors: {
+                let sails = |&&id: &&ObjId| {
+                    let road = state.road(id);
+                    road.kind == RoadKind::Water && road.carriers[0].is_some()
+                };
+                self.own().roads.iter().filter(sails).count() as u32
+            },
+            transport: state.transport_order(self.player).into_iter().map(names::good).collect(),
+            evacuation: own.evacuation.into_iter().map(names::good).collect(),
+            garrisons: own.garrisons,
+            castle_knights: own.castle_knights,
+            castle_now: self
+                .own()
+                .hq
+                .and_then(|p| building_at(state, p))
+                .and_then(|(_, b)| match &b.what {
+                    What::Warehouse(store) => Some(data::SOLDIERS.iter().map(|&j| store.people(j)).sum()),
+                    _ => None,
+                })
+                .unwrap_or(0)
+                .min(own.castle_knights.into()),
         })
     }
 
@@ -611,6 +784,65 @@ impl Game for Answers<'_> {
             sums[kind] += u32::from(found.amount) * (REACH + 1 - ring);
         }
         sums.map(|sum| if sum == 0 { 0 } else { (1 + sum * 8 / FULL).min(9) as u8 })
+    }
+
+    fn supply(&self, kind: wusel_formats_s2::content::Building, good: wusel_formats_s2::content::Good) -> Option<u8> {
+        use wusel_formats_s2::content::Good as G;
+        let typ = names::rules_building(kind);
+        let state = self.state;
+        let (mut has, mut room) = (0, 0);
+        match (typ, good) {
+            (BuildingType::Headquarters, _) => {
+                for &id in &self.own().sites {
+                    let site = state.site(id);
+                    let costs = state.numbers().house(site.typ);
+                    let (here, all) = match good {
+                        G::Boards => (site.boards + site.used_boards, costs.boards),
+                        _ => (site.stones + site.used_stones, costs.stones),
+                    };
+                    has += u32::from(here);
+                    room += u32::from(all);
+                }
+            }
+            (BuildingType::Barracks, G::Coins) => {
+                for &id in &self.own().military {
+                    has += state.military(id).coins;
+                    room += state.max_coins(id);
+                }
+            }
+            _ => {
+                let space = u32::from(state.numbers().house(typ).space);
+                let food = good == G::Fish;
+                let wanted = |g: &data::Good| food || names::good(*g) == good;
+                for id in self.houses(typ) {
+                    let Some((_, Building { what: What::Usual(usual), .. })) = building(state, id) else { continue };
+                    let goods = typ.info().goods.iter().zip(usual.goods).filter(|(g, _)| wanted(g));
+                    has += goods.map(|(_, n)| u32::from(n)).sum::<u32>().min(space);
+                    room += space;
+                }
+            }
+        }
+        (has.min(room) * 100).checked_div(room).map(|p| p as u8)
+    }
+
+    fn score(&self, player: usize, span: usize) -> Vec<[u32; 3]> {
+        self.state.players.get(player).map_or(Vec::new(), |p| p.charts.shares(span).collect())
+    }
+
+    fn made(&self, good: wusel_formats_s2::content::Good) -> Vec<u32> {
+        self.own().charts.made(names::rules_good(good)).collect()
+    }
+
+    fn sight(&self, at: Point) -> ui::Sight {
+        let (state, p) = (self.state, names::rules_point(at));
+        if !state.world.size().contains(p) || (!self.watches && *state.fog_with_allies(p, self.player) == Fog::Unseen) {
+            return ui::Sight::default();
+        }
+        ui::Sight {
+            owner: state.world.owner(p).checked_sub(1),
+            house: state.building_at(p).is_some(),
+            road: state.world.on_road(p),
+        }
     }
 
     fn everybody(&self, of: wusel_formats_s2::content::Job) -> u32 {

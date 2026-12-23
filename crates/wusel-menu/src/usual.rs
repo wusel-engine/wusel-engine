@@ -368,7 +368,7 @@ fn start(page: &Page, room: &Room, theme: &Theme) -> Node {
 /// The things in the middle of a page.
 fn centre(p: &Part, page: &Page, room: &Room) -> Node {
     match &p.body {
-        Body::Items(l) if ["campaigns", "campaign"].contains(&&*page.kind) && room.h >= 640.0 => shelf(l, room),
+        Body::Items(l) if ["campaigns", "campaign", "pictures"].contains(&&*page.kind) && room.h >= 640.0 => shelf(l, room),
         Body::Items(l) if l.items.iter().all(|i| i.rank != Rank::Normal) => {
             let all = l.items.iter().map(|i| button(i, room.h < 820.0).wide()).collect();
             grid(300.0, 3, all)

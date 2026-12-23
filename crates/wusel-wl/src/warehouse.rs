@@ -9,6 +9,7 @@
 
 use crate::arena::Id;
 use crate::bob::Task;
+use crate::building::Use;
 use crate::economy::{Policy, Purpose};
 use crate::immovable::NO_ANIMATION;
 use crate::player::News;
@@ -40,6 +41,8 @@ pub struct Plan {
 pub struct Warehouse {
     /// A number of the tribe's list, and which round through it.
     pub name: (u16, u16),
+    /// The player's own name for it, if there is one.
+    pub own_name: String,
     stock: [Vec<u32>; 2],
     policy: [Vec<Policy>; 2],
     /// Those who are somebody: they learned something.
@@ -57,6 +60,8 @@ pub struct Warehouse {
     pub most: u32,
     pub preference: Preference,
     pub(crate) request: Option<Id>,
+    /// Of a port.
+    pub dock: Option<Id>,
 }
 
 impl Warehouse {
@@ -81,6 +86,27 @@ impl Warehouse {
 }
 
 impl State {
+    /// What a warehouse or market is called: by its player, or from the tribe's list.
+    pub fn warehouse_name(&self, id: Id) -> &str {
+        let (own, name) = match self.as_building(id).map(|b| &b.part) {
+            Some(Use::Warehouse(w)) => (&w.own_name, w.name),
+            Some(Use::Market(m)) => (&m.own_name, m.name),
+            _ => return "",
+        };
+        if !own.is_empty() {
+            return own;
+        }
+        self.tribe(self.owner(id)).warehouse_names.get(usize::from(name.0)).map_or("", |n| n.as_str())
+    }
+
+    pub(crate) fn name_warehouse(&mut self, id: Id, name: String) {
+        match &mut self.building_mut(id).part {
+            Use::Warehouse(w) => w.own_name = name,
+            Use::Market(m) => m.own_name = name,
+            _ => {}
+        }
+    }
+
     pub(crate) fn new_warehouse(&mut self, owner: u8, kind: BuildingId) -> Warehouse {
         let name = self.pick_house_name(owner);
         let BuildingKind::Warehouse(d) = &self.data.buildings[kind.index()].kind else { return Warehouse::default() };

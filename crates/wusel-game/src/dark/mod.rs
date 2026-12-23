@@ -112,6 +112,9 @@ pub struct DarkPlayer {
     pub mana_spheres: u32,
     /// "The current manacopter" of `DarkTribe.AddManakopter`.
     pub kopter: Id,
+    /// Where it had manakopter halls, and when it lost the last one.
+    pub halls: Vec<Pos>,
+    pub hall_lost: u32,
     /// Chosen in the lobby: plays with the rules of `play.rs`.
     pub playable: bool,
     /// Own dark land in cells, counted every ten seconds.
@@ -127,19 +130,22 @@ pub enum Task {
     GoConvert,
     /// Converting land at `target` until `until`.
     Convert,
-    /// Mushroom farmer: inside his farm (`building`) until `until`.
+    /// Mushroom farmer: inside his farm (`building`).
     Inside,
     GoPlant,
     Plant,
+    /// (Only in old saves: the farm itself takes the ripe mushrooms.)
     GoHarvest,
     Harvest,
-    /// Carrying a mana sphere to the temple `building2`.
+    /// Carrying a mana sphere to the temple `building2`; he does not come back.
     GoTemple,
     /// Walking home to the farm's door.
     GoHome,
     /// Slave: walking to a spot near his farm / polishing there.
     GoFarm,
     Polish,
+    /// Dark gardener: on his way to the place he was sent to.
+    GoPlace,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -156,6 +162,10 @@ pub struct Worker {
     pub reserved: bool,
     /// Walking failures in a row.
     pub fails: u8,
+    /// Dark gardener: the place he was sent to, he works near it (0, 0: where he is).
+    pub goal: Pos,
+    /// Farmer with a sphere: its mana, if somebody plays the tribe (`play.rs`).
+    pub mana: u32,
 }
 
 impl Worker {
@@ -169,9 +179,42 @@ impl Worker {
             until: 0,
             reserved: false,
             fails: 0,
+            goal: Pos::default(),
+            mana: 0,
         }
     }
 }
+
+/// What a mushroom farm does while its farmer plants: ripe mushrooms around it dissolve into
+/// spores that fly to it, and there a sphere of mana grows.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Farm {
+    pub uid: u32,
+    /// Mushrooms in the sphere so far, up to [`SPHERE`].
+    pub sphere: u8,
+    pub phase: FarmPhase,
+    /// Since when and until when it is in this phase.
+    pub since: u32,
+    pub until: u32,
+    /// When it took its last mushroom.
+    pub last: u32,
+    /// Where in its area it goes on looking for ripe mushrooms and for places to plant.
+    pub ripe: u16,
+    pub seed: u16,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FarmPhase {
+    #[default]
+    Rest,
+    /// Open for the spores on their way.
+    Open,
+    /// They flow into the sphere.
+    Flow,
+}
+
+/// Mushrooms that make a sphere of mana.
+pub const SPHERE: u8 = 8;
 
 /// Spell a shaman is casting or ordered to cast.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -208,7 +251,7 @@ pub struct Kopter {
     pub landed: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Hall {
     pub uid: u32,
     /// Stock for the next manakopter (filled by shamans' teleport spell).
@@ -216,6 +259,12 @@ pub struct Hall {
     pub iron: u8,
     pub kopter: Id,
     pub kopter_uid: u32,
+    /// A computer player's hall: it has seen its first stock, mana it gathered itself, what is
+    /// still to be put into the manakopter it makes, and when the next piece is.
+    pub begun: bool,
+    pub mana: u32,
+    pub making: u32,
+    pub next: u32,
 }
 
 /// A delayed Dark Tribe effect.
@@ -248,6 +297,8 @@ pub enum DarkEvent {
     },
     /// A mana sphere arrived at a temple.
     Mana { player: u8, at: Pos },
+    /// A mushroom dissolves (`grow` ticks), its spores fly to a farm and are there at `until`.
+    Spores { from: Pos, to: Pos, grow: u32, until: u32 },
     /// A temple produced a unit.
     Produced { player: u8, stype: u16, at: Pos },
     /// A manakopter was destroyed.
@@ -262,6 +313,7 @@ pub struct DarkState {
     pub shamans: BTreeMap<Id, Shaman>,
     pub kopters: BTreeMap<Id, Kopter>,
     pub halls: BTreeMap<Id, Hall>,
+    pub farms: BTreeMap<Id, Farm>,
     /// Dark Tribe buildings (id → uid), for the collapse rule.
     pub buildings: BTreeMap<Id, u32>,
     pub pending: Vec<Pending>,
@@ -352,6 +404,7 @@ impl Game {
         let alive = |id: Id, uid: u32| ents.get(id).is_some_and(|e| e.alive && e.uid == uid);
         self.dark.shamans.retain(|&id, s| alive(id, s.uid));
         self.dark.halls.retain(|&id, h| alive(id, h.uid));
+        self.dark.farms.retain(|&id, f| alive(id, f.uid));
         self.dark.buildings.retain(|&id, &mut uid| alive(id, uid));
         let gone: Vec<Id> = self
             .dark

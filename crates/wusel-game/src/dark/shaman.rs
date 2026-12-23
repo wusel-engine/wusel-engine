@@ -146,7 +146,12 @@ impl Game {
             if pos.dist(at) <= range {
                 let mana = s.mana;
                 s.order = None;
-                if mana >= self.shaman_cost(spell) {
+                if self.tribe_is_led(owner) && spell != ShamanSpell::Enslave && self.shaman_task(owner, at).is_none() {
+                    // somebody was faster
+                    self.sched.register(id, 1);
+                    return true;
+                }
+                if mana > 0 {
                     let target = if spell == ShamanSpell::Enslave {
                         self.enslave_target(id, owner, pos, 1, RANGE)
                     } else {
@@ -168,11 +173,10 @@ impl Game {
         // chasing a civilian between full updates
         let s = self.dark.shamans.get(&id).unwrap();
         let (chase, mana, next_full) = (s.chase, s.mana, s.next_full);
-        let cost = self.shaman_cost(ShamanSpell::Enslave);
         if let Some((t, tuid)) = chase {
             if tick < next_full && self.target_alive(t, tuid) && self.enslaveable(owner, t) {
                 let tp = self.entities.get(t).unwrap().pos;
-                if pos.dist(tp) <= RANGE && mana >= cost {
+                if pos.dist(tp) <= RANGE && mana > 0 {
                     self.dark.shamans.get_mut(&id).unwrap().chase = None;
                     self.start_cast(id, ShamanSpell::Enslave, t, tp);
                     return true;
@@ -188,7 +192,7 @@ impl Game {
         if !self.enemy_land_near(pos, owner) {
             return false;
         }
-        if mana >= cost {
+        if mana > 0 {
             if let Some(t) = self.enslave_target(id, owner, pos, 1, RANGE) {
                 let tp = self.entities.get(t).unwrap().pos;
                 self.start_cast(id, ShamanSpell::Enslave, t, tp);
@@ -200,6 +204,10 @@ impl Game {
                 let tp = self.entities.get(t).unwrap().pos;
                 return self.shaman_walk(id, tp, wflag::TARGET_OBJECT);
             }
+        }
+        // (a computer player says what to do with piles and fields)
+        if mana <= 0 || self.tribe_is_led(owner) {
+            return false;
         }
         if mana >= self.shaman_cost(ShamanSpell::Teleport) {
             if let Some(at) = self.teleport_target(owner, pos) {
@@ -277,6 +285,34 @@ impl Game {
             .filter(|c| self.world.inside(*c))
             .map(|c| self.world.map_obj[self.world.idx(c)])
             .find(|&o| o >= 7 && self.enslaveable(owner, o))
+    }
+
+    /// What a computer player's shamans do at `at`: they steal the enemy's boards or iron bars
+    /// lying there (spell 7) or let a field rot (spell 2).
+    pub(crate) fn shaman_task(&self, player: u8, at: Pos) -> Option<(u8, Pos)> {
+        if !self.world.inside(at) {
+            return None;
+        }
+        let pile = self.world.pile[self.world.idx(at)];
+        let owner = self.world.owner_at(at);
+        let goods = self.entities.pile(pile).is_some_and(|p| {
+            p.available() > 0 && p.role != PileRole::Site && matches!(p.good, good::BOARD | good::IRONBAR)
+        });
+        if goods && owner != 0 && self.enemies(player, owner) {
+            return Some((7, at));
+        }
+        self.field_near(at, 2).map(|p| (2, p))
+    }
+
+    /// The nearest field with something on it.
+    pub(crate) fn field_near(&self, at: Pos, r: usize) -> Option<Pos> {
+        let mut cells = Spiral::get().up_to(r).iter().map(|e| at.offset(e.dx as i32, e.dy as i32));
+        cells.find(|&c| {
+            self.world.inside(c) && {
+                let i = self.world.idx(c);
+                crate::crops::is_crop(self.world.deco[i]) && self.world.deco_stage[i] <= crate::crops::STAGE_RIPE
+            }
+        })
     }
 
     /// An enemy pile of boards / iron bars within spell range that the own

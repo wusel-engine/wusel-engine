@@ -131,6 +131,30 @@ fn walk_frame(age: usize, frames: usize) -> usize {
     }
 }
 
+/// Idle carriers pass the time: about once in a minute or two one of them sniffs, reads the
+/// paper … Only to look at, the game knows nothing of it. (Animation, tick it began at.)
+pub(crate) fn pastime(g: &Game, e: &wusel_game::entity::Entity, s: &wusel_game::entity::Settler, tick: u32) -> Option<(u16, u32)> {
+    const EVERY: u32 = 1125;
+    if s.stype != wusel_game::ids::settler::CARRIER
+        || !matches!(s.activity, wusel_game::entity::Activity::Idle)
+        || s.strike
+        || s.anim != 0
+        || s.carrying != 0
+        || tick < s.step_start + s.step_ticks as u32
+    {
+        return None;
+    }
+    let idle = tick.checked_sub(s.idle_since)?;
+    let round = idle / EVERY;
+    let draw = (e.uid ^ round.wrapping_mul(0x9E37_79B9)).wrapping_mul(0x85EB_CA6B);
+    let begin = s.idle_since + round * EVERY + 300 + (draw >> 8) % 600;
+    let rules = g.rules();
+    let anim = rules.names().g(["C_IDLE1", "C_IDLE2", "C_IDLE3"][(draw >> 24) as usize % 3]);
+    // (a step meanwhile ends it)
+    let playing = begin >= s.step_start && (begin..begin + rules.frames(e.tribe, anim, s.dir as i32)).contains(&tick);
+    (anim > 0 && playing).then_some((anim as u16, begin))
+}
+
 /// `WUSEL_DEBUG_TRACE_ID`: log how this settler is drawn, frame by frame.
 fn trace_id() -> Option<u32> {
     static T: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
@@ -263,6 +287,7 @@ fn building_overlays(
     // building patches: PERMANENT ones cycle; TIMED ones rest on frame 0
     // between runs; EVENT ones are off until triggered
     let mut patch_sprites: Vec<(i32, SpriteRef)> = Vec::new();
+    let is_farm = b.btype == wusel_game::dark::bt::MUSHROOM_FARM;
     if let Some(gfx) = sets.get(10 + look(e.tribe, b.btype).tribe as u32) {
         for p in &info.patches {
             if p.kind == 2 || p.job <= 0 {
@@ -280,6 +305,18 @@ fn building_overlays(
             };
             let frame = if animated {
                 patch_frame(g.tick, e.tribe, frames)
+            } else if is_farm {
+                // open for spores, the spores flow in, the sphere grows
+                use wusel_game::dark::FarmPhase::{Flow, Open};
+                let Some(farm) = g.dark.farms.get(&e.id) else { continue };
+                let runs = |phase| (farm.phase == phase).then(|| (g.tick - farm.since) as usize % frames);
+                let shown = match p.slot {
+                    0 => runs(Open),
+                    1 => runs(Flow),
+                    _ => (usize::from(farm.sphere) % (frames + 1)).checked_sub(1),
+                };
+                let Some(frame) = shown else { continue };
+                frame
             } else {
                 0
             };
@@ -701,6 +738,9 @@ pub struct Scene {
     /// Placement markers for the selected building: cell → level (1..8).
     markers: std::collections::HashMap<Pos, u8>,
     marker_scan: (Option<u16>, u32, usize),
+    /// Way of the goods of the market place or port in the panel: (building,
+    /// destination, tick block), cells.
+    trade_route: ((u32, u32, u32), Vec<Pos>),
     view: (u32, u32),
     minimap: crate::minimap::Minimap,
     minimap_sprite: Option<SpriteRef>,
@@ -981,6 +1021,7 @@ impl Scene {
             cursor: (0.0, 0.0),
             markers: std::collections::HashMap::new(),
             marker_scan: (None, 0, 0),
+            trade_route: Default::default(),
             view: (1, 1),
             audio,
             minimap,
@@ -1377,6 +1418,24 @@ impl Scene {
         )
     }
 
+    /// The way shown on the map, looked for again now and then.
+    fn update_trade_route(&mut self) {
+        let g = self.session.game();
+        let id = match self.ui.context {
+            crate::ui::Context::Building { id } => id,
+            _ => 0,
+        };
+        let target = if id == 0 { 0 } else { g.trade_target(id) };
+        let key = match target {
+            0 => (0, 0, 0),
+            t => (id as u32, t as u32, g.tick / 256),
+        };
+        if key != self.trade_route.0 {
+            let way = if target == 0 { Vec::new() } else { g.trade_route(id) };
+            self.trade_route = (key, way);
+        }
+    }
+
     /// Check up to `budget` cells of the visible area for the selected
     /// building; restarts when the selection or the game tick block changes.
     fn scan_markers(&mut self, budget: usize) {
@@ -1523,21 +1582,25 @@ impl Scene {
                         continue;
                     };
                     let dir = s.dir as usize;
-                    let job = if s.anim > 0 && gfx.first_frame(s.anim as usize, dir).is_some() {
-                        Some(s.anim as usize)
+                    let pastime = pastime(g, e, s, tick_f as u32);
+                    let (anim, anim_start) = pastime.unwrap_or((s.anim, s.anim_start));
+                    let job = if anim > 0 && gfx.first_frame(anim as usize, dir).is_some() {
+                        Some(anim as usize)
                     } else {
                         objects::group_job(gfx, s.stype as usize, dir)
                     };
                     let Some(job) = job else { continue };
                     let moving = (tick_f - s.step_start as f32) < s.step_ticks as f32;
                     let frames = gfx.frame_count(job, dir).max(1);
-                    let anim_job = s.anim > 0
-                        && !matches!(
-                            s.activity,
-                            wusel_game::entity::Activity::Idle
-                                | wusel_game::entity::Activity::GoTo { .. }
-                        );
-                    let age = (tick_f - s.anim_start as f32).max(0.0) as usize;
+                    let anim_job = anim > 0
+                        && (pastime.is_some()
+                            || s.strike
+                            || !matches!(
+                                s.activity,
+                                wusel_game::entity::Activity::Idle
+                                    | wusel_game::entity::Activity::GoTo { .. }
+                            ));
+                    let age = (tick_f - anim_start as f32).max(0.0) as usize;
                     let frame = if moving {
                         walk_frame(age, frames)
                     } else if anim_job {
@@ -1809,6 +1872,23 @@ impl Scene {
                     });
                 }
             }
+            // red balls: the way from the market place or port in the panel to
+            // its destination
+            let ball = match self.trade_route.1.is_empty() {
+                true => None,
+                false => self.sprites.get(&gpu.device, &gpu.queue, gfx, 17, 0),
+            };
+            if let Some(sprite) = ball {
+                for &p in self.trade_route.1.iter().filter(|&&p| g.world.inside(p)) {
+                    out.push(Draw {
+                        sprite,
+                        at: hpos(p),
+                        order: (p.y as u32 * 4 + 3, p.x as u32),
+                        fraction: 1.0,
+                        tint: [255; 4],
+                    });
+                }
+            }
         }
         out
     }
@@ -1984,6 +2064,33 @@ impl Scene {
                     tint: [120, 40, 160, 220 - k as u8 * 60],
                 });
             }
+        }
+        // mushrooms dissolve, their spores fly to the farm
+        for &(from, to, start, grow, until) in &self.mil.spores {
+            if !w.inside(from) || !w.inside(to) || self.mil.fog_at(from) >= 3 {
+                continue;
+            }
+            let Some(gfx) = self.sets.get(6) else { continue };
+            let age = (tick_f - start as f32).max(0.0);
+            let (job, t) = match age < grow as f32 {
+                true => (crate::mil_view::fx::SPORES_GROW, 0.0),
+                false => (crate::mil_view::fx::SPORES, (age - grow as f32) / (until - start - grow).max(1) as f32),
+            };
+            let frame = age as usize % gfx.frame_count(job, 0).max(1);
+            let Some(image) = gfx.frame(job, 0, frame) else { continue };
+            let Some(sprite) = self.sprites.get(&gpu.device, &gpu.queue, gfx, image, 0) else {
+                continue;
+            };
+            let (a, mut b) = (hpos(from), hpos(to));
+            let up = if job == crate::mil_view::fx::SPORES { 18.0 } else { 0.0 };
+            b = [b[0] - 48.0, b[1] - 90.0];
+            out.push(Draw {
+                sprite,
+                at: [a[0] + (b[0] - a[0]) * t, a[1] - up + (b[1] - a[1] + up) * t],
+                order: (from.y.max(to.y) as u32 * 4 + 3, from.x as u32),
+                fraction: 1.0,
+                tint: [255; 4],
+            });
         }
         for an in &self.mil.angels {
             if !w.inside(an.at) || self.mil.fog_at(an.at) >= 3 {
@@ -2639,7 +2746,10 @@ impl Scene {
     /// Draw into `rect` (x, y, w, h) of the target: one view of a split
     /// screen; `clear`: the first view clears the whole target.
     pub fn render_in(&mut self, gpu: &Gpu, target: &wgpu::TextureView, rect: [u32; 4], clear: bool) {
-        self.prepare_in(gpu, rect);
+        let part = (rect[2].max(1), rect[3].max(1));
+        // (a picture for `Upscale` has the right size)
+        let (gw, gh) = crate::upscale::game_size(part, crate::upscale::factor(part.1).min(1.0));
+        self.prepare_in(gpu, [0, 0, gw, gh]);
         let mut enc = gpu.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -2659,7 +2769,7 @@ impl Scene {
                 })],
                 ..Default::default()
             });
-            let (w, h) = (rect[2].max(1), rect[3].max(1));
+            let (w, h) = part;
             pass.set_viewport(rect[0] as f32, rect[1] as f32, w as f32, h as f32, 0.0, 1.0);
             pass.set_scissor_rect(rect[0], rect[1], w, h);
             let world = self.world(gpu, &self.sprites.atlas);
@@ -2699,41 +2809,14 @@ impl Scene {
         self.refresh_world(gpu, self.land_rect(w, h));
         self.view = (w, h);
         self.scan_markers(1500);
+        self.update_trade_route();
         let tick_f = self.tick_f();
         let audio_view = crate::audio::View::new(&self.camera, w, h);
         self.audio.update(self.session.game(), &audio_view, tick_f, self.mil.fog.as_ref());
-        // "A … has been completed." (GUI_MSG_*)
-        for (vtype, p) in std::mem::take(&mut self.mil.built) {
-            let name = match vtype {
-                wusel_game::vehicle::vt::WARSHIP => "GUI_MSG_WARSHIP",
-                wusel_game::vehicle::vt::FERRY => "GUI_MSG_FERRY",
-                wusel_game::vehicle::vt::TRANSPORT => "GUI_MSG_GOODSTRANSP",
-                wusel_game::vehicle::vt::CART => "GUI_MSG_CART",
-                _ => "GUI_MSG_CATAPULT",
-            };
-            let text = self
-                .ui
-                .texts_ref()
-                .and_then(|t| t.by_name(name))
-                .map_or_else(
-                    || "A vehicle has been completed.".to_string(),
-                    str::to_string,
-                );
-            self.ui.push_message(text, Some(p), false);
-        }
-        // foundation-cart morph refused
-        for (good, p) in std::mem::take(&mut self.mil.cart_short) {
-            let (name, fallback) = match good {
-                7 => ("GUI_WARN_CART_PLANKS", "Not enough boards for a foundation cart."),
-                32 => ("GUI_WARN_CART_STONE", "Not enough stones for a foundation cart."),
-                _ => ("GUI_WARN_CART_HAMMER", "Not enough hammers for a foundation cart."),
-            };
-            let text = self
-                .ui
-                .texts_ref()
-                .and_then(|t| t.by_name(name))
-                .map_or_else(|| fallback.to_string(), str::to_string);
-            self.ui.push_message(text, Some(p), false);
+        for (at, what) in std::mem::take(&mut self.mil.notices) {
+            if let Some((name, kind)) = crate::warnings::line(what) {
+                self.ui.push_warning(name, at, kind);
+            }
         }
         // sounds of vehicle / Dark Tribe events
         for (id, p) in std::mem::take(&mut self.mil.sounds) {
@@ -2902,17 +2985,7 @@ impl Scene {
         );
         // tutorial marker / world cursor: a pulsing frame on the cell
         let pulse = (self.session.game().tick % 16) as f32 / 16.0;
-        let mut marks = self.marker_points(w, h);
-        if let crate::ui::Context::Building { id } = self.ui.context {
-            // the trade destination of the market place / port in the panel
-            let g = self.session.game();
-            if let Some(e) = g.entities.get(g.trade_target(id)) {
-                let wd = &g.world;
-                let at =
-                    landscape::point_pos(e.pos.x as u32, e.pos.y as u32, wd.height[wd.idx(e.pos)]);
-                marks.push((to_screen(&self.camera, w, h, [at[0], at[1] - 30.0]), true));
-            }
-        }
+        let marks = self.marker_points(w, h);
         for (p, cursor) in marks {
             let white = self.white(gpu);
             let r = 14.0 + 6.0 * pulse;

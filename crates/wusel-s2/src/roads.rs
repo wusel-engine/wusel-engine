@@ -87,6 +87,14 @@ impl State {
         None
     }
 
+    /// Can the road that starts at a node in a direction become a donkey road?
+    pub fn is_plain_road(&self, node: ObjId, dir: Dir) -> bool {
+        self.node(node).routes[dir as usize].is_some_and(|id| {
+            let road = self.road(id);
+            road.kind == RoadKind::Normal && road.ends.iter().all(|&end| self.is_flag(end))
+        })
+    }
+
     /// Tears down the road that starts at a node in a direction.
     pub(crate) fn destroy_road_from(&mut self, node: ObjId, dir: Dir) {
         let Some(id) = self.node(node).routes[dir as usize] else { return };

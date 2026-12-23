@@ -82,6 +82,8 @@ pub struct Road {
     pub cost: [i32; 2],
     pub idle: usize,
     pub waterway: bool,
+    /// The ferries for a waterway.
+    pub(crate) boats: Option<Id>,
     pub busy: bool,
     /// Much traffic fills it, time empties it. It pays for the second carrier.
     pub wallet: i32,
@@ -112,6 +114,7 @@ impl State {
             What::Flag(f) => Some(&f.base),
             What::Road(r) => Some(&r.base),
             What::Building(b) => Some(&b.base),
+            What::Dock(d) => Some(&d.base),
             _ => None,
         }
     }
@@ -121,12 +124,16 @@ impl State {
             What::Flag(f) => Some(&mut f.base),
             What::Road(r) => Some(&mut r.base),
             What::Building(b) => Some(&mut b.base),
+            What::Dock(d) => Some(&mut d.base),
             _ => None,
         }
     }
 
     pub fn economy_of(&self, id: Id, class: Class) -> Option<Id> {
-        self.base(id)?.economies[class as usize]
+        match self.as_ship(id) {
+            Some(s) => s.economies[class as usize],
+            None => self.base(id)?.economies[class as usize],
+        }
     }
 
     /// The flag by which it takes part in the economy.
@@ -135,6 +142,7 @@ impl State {
             What::Flag(_) => Some(id),
             What::Road(r) => Some(r.flags[0]),
             What::Building(b) => Some(b.flag),
+            What::Dock(d) => self.as_building(d.port).map(|b| b.flag),
             _ => None,
         }
     }
@@ -182,7 +190,25 @@ impl State {
                     }
                 }
             }
-            What::Building(_) => self.building_joins_economy(id, class),
+            What::Building(_) => {
+                self.building_joins_economy(id, class);
+                if let Some(d) = self.dock_of(id) {
+                    self.set_economy(d, class, economy);
+                }
+            }
+            What::Dock(d) => {
+                let (waiting, fleet) = (d.waiting.clone(), d.fleet);
+                if class == Class::Wares {
+                    for l in waiting {
+                        if self.as_ware(l.what).is_some() {
+                            self.set_ware_economy(l.what, economy);
+                        }
+                    }
+                }
+                if let Some(f) = fleet {
+                    self.fleet_economy(f, class);
+                }
+            }
             _ => {}
         }
     }
@@ -256,12 +282,23 @@ impl State {
         self.flag(a).roads.into_iter().flatten().find(|r| self.road(*r).flags.contains(&b))
     }
 
+    /// Only where one can walk.
+    pub(crate) fn land_road(&self, a: Id, b: Id) -> Option<Id> {
+        self.flag(a).roads.into_iter().flatten().find(|r| !self.road(*r).waterway && self.road(*r).flags.contains(&b))
+    }
+
     /// Nobody needs it: no building, and all roads lead to the same place.
     pub(crate) fn dead_end(&self, flag: Id) -> bool {
         let f = self.flag(flag);
         let mut others = f.roads.iter().flatten().map(|r| self.road(*r).other(flag));
         let first = others.next();
         f.building.is_none() && others.all(|o| Some(o) == first)
+    }
+
+    /// For tests: a new ware lies there.
+    pub fn lay_ware(&mut self, flag: Id, kind: wusel_formats_wl::model::WareId) {
+        let ware = self.create_ware(kind);
+        self.flag_add_ware(flag, ware);
     }
 
     pub(crate) fn flag_add_ware(&mut self, flag: Id, ware: Id) {
@@ -459,7 +496,8 @@ impl State {
 
     pub(crate) fn create_road(&mut self, start: Id, end: Id, dirs: Vec<Dir>, waterway: bool) -> Id {
         let owner = self.owner(start);
-        let carriers = if waterway { 0 } else { self.tribe(owner).carriers.len() };
+        // (a waterway has its ferry)
+        let carriers = if waterway { 1 } else { self.tribe(owner).carriers.len() };
         let mut road = Road {
             base: Base::default(),
             flags: [start, end],
@@ -469,6 +507,7 @@ impl State {
             cost: [0; 2],
             idle: 0,
             waterway,
+            boats: None,
             busy: false,
             wallet: 0,
             charged: self.time,
@@ -477,6 +516,9 @@ impl State {
         self.give_path(&mut road, dirs);
         let id = self.add(owner, What::Road(road));
         self.link_road(id);
+        if waterway {
+            self.call_ferry(id);
+        }
         id
     }
 
@@ -549,6 +591,9 @@ impl State {
         for slot in 0..self.road(road).carriers.len() {
             if self.road(road).carriers[slot].carrier == Some(worker) {
                 self.road_mut(road).carriers[slot].carrier = None;
+                if self.road(road).waterway {
+                    return;
+                }
                 self.request_carrier(road, slot);
             }
         }
@@ -586,12 +631,23 @@ impl State {
             cost: [0; 2],
             idle: 0,
             waterway,
+            boats: None,
             busy,
             wallet: 0,
             charged: self.time,
             carriers: vec![Carriers::default(); slots],
         };
         self.give_path(&mut new, second.to_vec());
+
+        if waterway {
+            let new = self.add(owner, What::Road(new));
+            self.link_road(new);
+            self.waterway_split(id, new);
+            let start = self.road(id).flags[0];
+            self.update_wares(start, Some(old_end));
+            self.update_wares(old_end, Some(start));
+            return;
+        }
 
         // who walks on the other half goes with it
         let mut moved = Vec::new();
@@ -633,7 +689,9 @@ impl State {
     pub(crate) fn clean_road(&mut self, id: Id) {
         let (flags, leaves) = (self.road(id).flags, self.road(id).leaves);
         self.check_split(flags, Class::Wares);
-        if !self.road(id).waterway {
+        if self.road(id).waterway {
+            self.waterway_ends(id);
+        } else {
             self.check_split(flags, Class::Workers);
         }
         for slot in 0..self.road(id).carriers.len() {
@@ -700,15 +758,20 @@ impl State {
             for f in r.flags {
                 self.spread_traffic(f, id);
             }
-            for slot in 1..self.road(id).carriers.len() {
-                let c = &self.road(id).carriers[slot];
-                if c.carrier.is_none() && c.request.is_none() {
-                    self.request_carrier(id, slot);
-                }
-            }
+            self.busy_road_wants(id);
         }
         let r = self.road_mut(id);
         r.wallet = r.wallet.min(MAX_WALLET);
+    }
+
+    /// Calls for its animal.
+    pub(crate) fn busy_road_wants(&mut self, id: Id) {
+        for slot in 1..self.road(id).carriers.len() {
+            let c = &self.road(id).carriers[slot];
+            if c.carrier.is_none() && c.request.is_none() {
+                self.request_carrier(id, slot);
+            }
+        }
     }
 
     pub(crate) fn pay_road_for_building(&mut self, id: Id) {

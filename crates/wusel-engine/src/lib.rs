@@ -52,6 +52,7 @@ pub mod ui;
 pub mod updater;
 pub mod whatsnew;
 pub mod video;
+pub mod warnings;
 
 use anyhow::{Context, Result};
 use gpu::Gpu;
@@ -1081,14 +1082,7 @@ fn menu_audio(r: &mut Running) -> Option<&mut audio::Audio> {
 impl Running {
     /// The size of the game's screen in game pixels.
     fn view_size(&self) -> (u32, u32) {
-        if self.scale > 1.0 {
-            (
-                ((self.config.width as f32 / self.scale).round() as u32).max(1),
-                ((self.config.height as f32 / self.scale).round() as u32).max(1),
-            )
-        } else {
-            (self.config.width, self.config.height)
-        }
+        upscale::game_size((self.config.width, self.config.height), self.scale)
     }
 }
 
@@ -1154,7 +1148,7 @@ impl App {
             self.poll_pads_split(el);
             return;
         }
-        let k = if r.scene.is_some() { r.scale.max(1.0) as f64 } else { 1.0 };
+        let k = if r.scene.is_some() { r.scale as f64 } else { 1.0 };
         r.pad.set_pos(r.cursor.0 * k, r.cursor.1 * k);
         let actions = r.pad.poll((r.config.width, r.config.height));
         // controllers switched off: their input is read and dropped
@@ -1201,7 +1195,7 @@ impl App {
                 }
                 pad::Action::Pan(dx, dy) => {
                     if let Some(sc) = r.scene.as_mut() {
-                        let k = r.scale.max(1.0);
+                        let k = r.scale;
                         let cam = &mut sc.camera;
                         cam.center[0] += dx / k / cam.zoom;
                         cam.center[1] += dy / k / cam.zoom;
@@ -1265,14 +1259,15 @@ impl App {
                     self.from_pad = false;
                 }
                 pad::Action::Pan(dx, dy) => {
+                    let k = sizes.get(slot).map_or(1.0, |s| upscale::factor(s.1));
                     let cam = if slot == 0 {
                         r.scene.as_mut().map(|s| &mut s.camera)
                     } else {
                         r.views.get_mut(slot - 1).map(|v| &mut v.scene.camera)
                     };
                     if let Some(cam) = cam {
-                        cam.center[0] += dx / cam.zoom;
-                        cam.center[1] += dy / cam.zoom;
+                        cam.center[0] += dx / k / cam.zoom;
+                        cam.center[1] += dy / k / cam.zoom;
                     }
                 }
                 pad::Action::Escape => {
@@ -1323,12 +1318,14 @@ impl App {
         let active = r.scene.as_ref().map(|s| s.uid);
         r.config.width = rect[2];
         r.config.height = rect[3];
+        r.scale = upscale::factor(rect[3]);
         self.in_view = true;
         self.window_event(el, id, event);
         self.in_view = false;
         let Some(r) = self.run.as_mut() else { return };
         r.config.width = fw;
         r.config.height = fh;
+        r.scale = upscale::factor(fh);
         if r.scene.as_ref().map(|s| s.uid) != active {
             // the game was left or another one started: no more views
             r.views.clear();
@@ -1617,7 +1614,7 @@ impl ApplicationHandler for App {
                 sc.touch_ui = true;
                 // the top-right touch buttons take a finger for themselves
                 if t.phase == winit::event::TouchPhase::Started {
-                    let k = r.scale.max(1.0) as f64;
+                    let k = r.scale as f64;
                     let w = (r.config.width as f64 / k) as u32;
                     let (x, y) = (t.location.x / k, t.location.y / k);
                     if r.touch.idle() && sc.touch_button(x as f32, y as f32, w) {
@@ -1656,7 +1653,7 @@ impl ApplicationHandler for App {
             WindowEvent::CursorMoved {
                 device_id,
                 position,
-            } if r.scene.is_some() && r.scale > 1.0 => WindowEvent::CursorMoved {
+            } if r.scene.is_some() && r.scale != 1.0 => WindowEvent::CursorMoved {
                 device_id,
                 position: winit::dpi::PhysicalPosition::new(
                     position.x / r.scale as f64,
@@ -2434,6 +2431,8 @@ pub fn run() -> Result<()> {
                 }
             }
         }
+        // messages that come on the way open their window at the right place
+        scene.ui.screen = args.size;
         scene.run_ticks(args.ticks);
         if let Ok(spec) = std::env::var("WUSEL_DEBUG_FOLLOW") {
             // "<good id>,<frames>": wait for a carrier carrying that good to
@@ -2470,7 +2469,6 @@ pub fn run() -> Result<()> {
             scene.net.input = Some("hello there".into());
             scene.net.local_paused = true;
         }
-        scene.ui.screen = args.size;
         if let Ok(m) = std::env::var("WUSEL_DEBUG_MESSAGE") {
             // messages ('|'-separated) with a map position (icon / window)
             let at = scene.game().players.first().map(|p| p.start);
@@ -3148,14 +3146,12 @@ fn game_housekeeping(r: &mut Running, el: &ActiveEventLoop) -> bool {
         let (game, crew, ts) = (sc.session.running().clone(), sc.session.crew_memory(), sc.texture_set);
         let local = sc.session.roster().is_none();
         let desk = split::desk(sc, &r.views, r.beside.as_mut());
-        std::thread::spawn(move || match savegame::save_with(&path, &game, &crew, ts, &desk) {
-            Ok(()) => {
-                log::info!("autosaved {}", path.display());
-                if local {
-                    platform::get().saved(&path);
-                }
+        std::thread::spawn(move || {
+            let done = savegame::save_with(&path, &game, &crew, ts, &desk);
+            savegame::autosaved(&path, &done);
+            if done.is_ok() && local {
+                platform::get().saved(&path);
             }
-            Err(e) => log::warn!("autosave failed: {e:#}"),
         });
     }
     if let Some(e) = &sc.flow.ended {

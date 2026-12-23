@@ -69,7 +69,7 @@ impl SiteMarks {
                 // A little more, so that not every step to the side counts.
                 let (from, to) = ((columns.0 - 8).max(0), (columns.1 + 8).min(width - 1));
                 let effort = |x| Some((x as u16, y as u16, reader.site_effort(player, kind, Pos::new(x, y))?));
-                let marks = (from..=to).filter_map(effort).map(|(x, y, e)| (x, y, e as f32 / 127.0)).collect();
+                let marks = (from..=to).filter_map(effort).map(|(x, y, e)| (x, y, e as f32 / 128.0)).collect();
                 self.rows.insert(y, Row { columns: (from, to), looked: state.now, marks });
             }
             result.extend(self.rows.get(&y).into_iter().flat_map(|r| &r.marks));
@@ -90,6 +90,35 @@ impl SiteMarks {
         self.asked = Some((at, state.now, answer));
         answer
     }
+}
+
+/// Suggested places are at least so far from each other.
+pub const APART: i32 = 6;
+
+/// Steps from one point to another.
+pub fn distance(a: (u16, u16), b: (u16, u16)) -> i32 {
+    names::pos(wusel_ui_s3::game::Point { x: a.0, y: a.1 }).distance(names::pos(wusel_ui_s3::game::Point { x: b.0, y: b.1 }))
+}
+
+/// The best of the places in every part of the land, row by row. It depends
+/// only on what is near, so that nothing jumps when the view moves.
+pub fn good(places: &[(u16, u16, f32)]) -> impl Iterator<Item = (u16, u16)> {
+    let part = |x: u16, y: u16| (x as i32 / APART, y as i32 / APART);
+    // the flattest one, then the first one
+    let key = |&(x, y, digging): &(u16, u16, f32)| ((digging * 128.0) as u32, y, x);
+    let mut best: BTreeMap<(i32, i32), (u32, u16, u16)> = BTreeMap::new();
+    for place in places {
+        let key = key(place);
+        best.entry(part(place.0, place.1)).and_modify(|b| *b = key.min(*b)).or_insert(key);
+    }
+    let is_best = |&(part, own): &(&(i32, i32), &(u32, u16, u16))| {
+        let around = (-1..=1).flat_map(|x| (-1..=1).map(move |y| (part.0 + x, part.1 + y)));
+        let mut others = around.filter_map(|p| best.get(&p));
+        others.all(|o| o >= own || distance((o.2, o.1), (own.2, own.1)) >= APART)
+    };
+    let mut good: Vec<(u16, u16)> = best.iter().filter(is_best).map(|(_, k)| (k.1, k.2)).collect();
+    good.sort_unstable();
+    good.into_iter().map(|(y, x)| (x, y))
 }
 
 #[cfg(test)]
@@ -120,5 +149,22 @@ mod tests {
         }
         let after = marks.update(&state, 0, kind, &visible);
         assert!(after.len() < before.len() && !after.contains(&before[0]));
+    }
+
+    #[test]
+    fn good_places_are_apart() {
+        let all: Vec<(u16, u16, f32)> =
+            (0..40).flat_map(|y| (0..40).map(move |x| (x, y, if x % 9 == 4 { 0.1 } else { 0.5 }))).collect();
+        let found: Vec<_> = good(&all).collect();
+        assert!(found.len() > 8, "{found:?}");
+        for (i, &a) in found.iter().enumerate() {
+            assert_eq!(a.0 % 9, 4, "not the flattest");
+            assert!(found[..i].iter().all(|&b| distance(a, b) >= APART));
+        }
+        // a part of the land has the same ones, but for its edge
+        let right: Vec<_> = all.iter().copied().filter(|p| p.0 >= 12).collect();
+        let some: Vec<_> = good(&right).filter(|p| p.0 >= 24).collect();
+        assert_eq!(some, found.iter().copied().filter(|p| p.0 >= 24).collect::<Vec<_>>());
+        assert_eq!(good(&[(5, 5, 0.9)]).collect::<Vec<_>>(), [(5, 5)]);
     }
 }

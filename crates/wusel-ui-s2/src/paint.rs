@@ -68,7 +68,7 @@ impl<'a> Painter<'a> {
     }
 
     /// Unscaled part of a picture with its top left at (x, y).
-    fn part(&mut self, pic: Pic, bright: bool, part: Rect, x: i32, y: i32, tint: [u8; 4]) {
+    pub(crate) fn part(&mut self, pic: Pic, bright: bool, part: Rect, x: i32, y: i32, tint: [u8; 4]) {
         let mut to = rect(x, y, part.w, part.h);
         let mut part = part;
         if let Some(c) = self.clip.last() {

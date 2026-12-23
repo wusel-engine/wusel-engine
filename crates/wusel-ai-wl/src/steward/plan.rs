@@ -226,6 +226,7 @@ pub fn wishes(look: Look, level: &Level, flows: &Flows) -> Vec<Wish> {
     p.basis();
     p.helpers();
     p.stores();
+    p.market();
     p.recruits(stands);
     if stands {
         p.supplies();
@@ -438,6 +439,16 @@ impl<'a> Plan<'a> {
         for e in book.all.iter().filter(|e| e.role == Role::Warehouse).take(1) {
             if town.all(e.id) < houses / 25 {
                 self.want(e, 45);
+            }
+        }
+    }
+
+    /// Only when somebody offers something.
+    fn market(&mut self) {
+        let look = self.look;
+        for e in look.book.all.iter().filter(|e| e.role == Role::Market).take(1) {
+            if look.town.all(e.id) == 0 && super::trade::needs_market(look) {
+                self.want(e, 42);
             }
         }
     }

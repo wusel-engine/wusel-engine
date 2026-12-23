@@ -10,7 +10,7 @@
 use crate::{
     first::{self, panel::{self, Panel}},
     frame::{self, Frame, Handle},
-    game::{Action, Cargo, Click, Game, Point, Road, Setting},
+    game::{Action, BuildOrder, Cargo, Click, Game, Point, Road, Setting},
     geom::{Rect, rect},
     input::{Button, Event, Key, Way},
     item::{self, Act, Face, Item, Kind, Show, SliderPart, State, Touch},
@@ -19,7 +19,7 @@ use crate::{
     options::Options,
     paint::{Align, Draw, Painter, YELLOW, ink},
     window::{self, Ctx, Window},
-    windows::node::NEW_WORLD,
+    windows::node::{self, NEW_WORLD},
 };
 use std::{collections::HashMap, sync::Arc};
 use wusel_formats_s2::content::io::{self, ButtonColor};
@@ -34,6 +34,8 @@ const DOUBLE_CLICK_MS: u64 = 400;
 /// Windows this close to another one or the edge join it.
 const SNAP: i32 = 8;
 const NAME_LENGTH: usize = 40;
+/// How much darker the land is in a pause, of 255.
+const PAUSE: u8 = 125;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Seat {
@@ -94,6 +96,7 @@ pub struct Ui {
     road: Option<Road>,
     pending: Vec<(Setting, u8, u64)>,
     pending_order: Option<(Vec<Cargo>, u64)>,
+    pending_sites: Option<(BuildOrder, u64)>,
     now: u64,
     newest: Option<u32>,
     /// Keys or a controller were used last.
@@ -105,6 +108,14 @@ pub struct Ui {
     mark: Option<Point>,
     /// The view was moved to the place of a message.
     away: bool,
+    /// The match is paused.
+    pub paused: bool,
+    /// The land was clicked last: no window's title is coloured.
+    on_land: bool,
+    /// Where the pointer should go now.
+    jump: Option<(i32, i32)>,
+    /// The window the pointer has jumped into, and where it was before.
+    jumped: Option<(u32, (i32, i32))>,
 }
 
 /// A window as it is on the screen.
@@ -133,6 +144,7 @@ impl Ui {
             road: None,
             pending: Vec::new(),
             pending_order: None,
+            pending_sites: None,
             now: 0,
             newest: None,
             keys: false,
@@ -141,6 +153,10 @@ impl Ui {
             next_world: 0,
             mark: None,
             away: false,
+            paused: false,
+            on_land: false,
+            jump: None,
+            jumped: None,
         };
         ui.resize(width, height, seat, None);
         ui
@@ -233,6 +249,7 @@ impl Ui {
             road: self.road.as_ref(),
             pending: &self.pending,
             pending_order: self.pending_order.as_ref().map(|o| o.0.as_slice()),
+            pending_sites: self.pending_sites.as_ref().map(|o| &o.0),
         }
     }
 
@@ -246,8 +263,11 @@ impl Ui {
     fn area(&self, w: &Open, size: (i32, i32)) -> Rect {
         let h = if w.folded { frame::FOLDED } else { size.1 };
         if self.single() {
-            let below = if self.is_first() { panel::SIZE.1 } else { 0 };
-            let (x, y) = ((self.size.0 - size.0) / 2, (self.size.1 - below - h) / 2);
+            let (x, y) = match self.is_first() {
+                // Always at the same place, just above the panel.
+                true => (self.panel().x + 96, self.panel().y - 19 - h),
+                false => ((self.size.0 - size.0) / 2, (self.size.1 - h) / 2),
+            };
             return rect(x.max(0), y.max(0), size.0, h);
         }
         rect(w.at.0, w.at.1, size.0, h).kept_in(self.view())
@@ -317,8 +337,11 @@ impl Ui {
             // The first button comes to lie below the pointer.
             (_, Some((x, y))) if window.at_pointer() && self.is_first() => (x - size.0 / 4, y - 84),
             // Beside the place, which stays to be seen.
-            (_, Some((x, y))) if matches!(window, Window::House(_)) => (x + 40, y - size.1 / 2 - 10),
-            (_, Some((x, y))) if window.at_pointer() => (x + 40, y - 49),
+            (_, Some((x, y))) if window.at_pointer() => {
+                let right = x + 40 + size.0 <= self.size.0;
+                let up = if matches!(window, Window::House(_)) { size.1 / 2 + 10 } else { 49 };
+                (if right { x + 40 } else { x - 40 - size.0 }, y - up)
+            }
             (Some(at), _) => *at,
             _ => middle,
         };
@@ -329,11 +352,31 @@ impl Ui {
         let area = rect(open.at.0, open.at.1, size.0, size.1).kept_in(self.view());
         open.at = (area.x, area.y);
         self.bar = None;
+        self.on_land = false;
+        if matches!(window, Window::Node(_) | Window::Road)
+            && !self.options.still_pointer
+            && !self.is_first()
+            && let Some(from) = self.pointer
+        {
+            let to = node::first_button(&self.place(game, &open).items).map(|b| b.moved(open.at.0, open.at.1).center());
+            self.jump = to.or(self.jump);
+            self.jumped = to.map(|_| (open.id, from));
+        }
         self.windows.push(open);
+    }
+
+    /// Where the pointer should go now, in the interface's pixels: into a window that was opened,
+    /// or back.
+    pub fn take_jump(&mut self) -> Option<(i32, i32)> {
+        self.jump.take()
     }
 
     fn close(&mut self, i: usize) {
         let w = self.windows.remove(i);
+        self.on_land = false;
+        if let Some((_, back)) = self.jumped.take_if(|j| j.0 == w.id) {
+            self.jump = Some(back);
+        }
         if !w.window.at_pointer() {
             self.places.insert(w.window.kind(), w.at);
         }
@@ -411,8 +454,12 @@ impl Ui {
         if self.pending_order.as_ref().is_some_and(|(o, end)| *end <= now || *o == settings.transport) {
             self.pending_order = None;
         }
+        if self.pending_sites.as_ref().is_some_and(|(o, end)| *end <= now || *o == game.build_order()) {
+            self.pending_sites = None;
+        }
         let gone = |w: &Open| match w.window {
             Window::House(p) | Window::Demolish(p) => game.house(p).is_none(),
+            Window::Trade(p) => game.trade(p).is_none(),
             _ => false,
         };
         while let Some(i) = self.windows.iter().position(gone) {
@@ -563,6 +610,7 @@ impl Ui {
             folded: w.folded,
             pinned: w.pinned,
             modal: p.modal || self.small,
+            answer: (w.window == Window::EndGame || w.window == Window::Mission && p.modal) && !self.small,
             first: p.first,
             can_pin: self.options.pin_windows && (w.pinned || self.pointer.is_some_and(|(x, y)| at.contains(x, y))),
             over: None,
@@ -603,8 +651,10 @@ impl Ui {
                 self.held = Some(Held::Bar(b));
                 return true;
             }
+            self.on_land = true;
             return false;
         };
+        self.on_land = false;
         if i + 1 < self.windows.len() {
             if self.is_modal(game) {
                 return true;
@@ -636,7 +686,7 @@ impl Ui {
                     self.set(*setting, v, out);
                 }
             }
-            Kind::Map { .. } => {
+            Kind::Map { .. } | Kind::Around { .. } => {
                 self.held = Some(Held::Map { window: id });
                 self.press_map(game, id, out);
             }
@@ -695,6 +745,18 @@ impl Ui {
         let p = self.place(game, w);
         let area = self.area(w, p.size);
         for item in &p.items {
+            if let Kind::Around { outline, look } = &item.kind {
+                let a = item.at.moved(area.x, area.y);
+                let (dx, dy) = (x - a.x - a.w / 2, y - a.y - a.h / 2);
+                let to = if look.large { outline.around(dx, dy.div_euclid(2)) } else { outline.around(2 * dx, dy) };
+                out.extend(to.map(Action::GoTo));
+                // The original's map has done its duty then.
+                if !self.options.direct_windows {
+                    self.held = None;
+                    self.close(i);
+                }
+                return;
+            }
             if let Kind::Map { outline, .. } = &item.kind {
                 let a = item.at.moved(area.x, area.y);
                 let (x, y) = ((x - a.x).clamp(0, a.w - 1), (y - a.y).clamp(0, a.h - 1));
@@ -887,6 +949,11 @@ impl Ui {
                 self.pending_order = Some((order.clone(), self.now + PENDING_MS));
                 out.push(Action::SetTransport(order));
             }
+            Act::Game(Action::SetBuildOrder { custom, order }) => {
+                let new = BuildOrder { custom, order: order.clone(), usual: game.build_order().usual };
+                self.pending_sites = Some((new, self.now + PENDING_MS));
+                out.push(Action::SetBuildOrder { custom, order });
+            }
             Act::Game(a) => out.push(a),
             Act::All(all) => {
                 for a in all {
@@ -907,6 +974,13 @@ impl Ui {
             Act::Pick(n) => s.pick = Some(n),
             Act::Count(n) => s.count = n,
             Act::Flip(bit) => s.flags ^= 1 << bit,
+            Act::Scroll(by) => {
+                let p = self.place(game, &self.windows[i]);
+                let page = p.items.iter().find(|i| matches!(i.kind, Kind::Page { .. }));
+                let end = page.map_or(0, |i| item::scroll_end(&self.look, i.at, &i.kind));
+                let s = &mut self.windows[i].state;
+                s.scroll = (s.scroll.clamp(0, end) + by).clamp(0, end);
+            }
             Act::Letter(c) => type_letter(&mut s.text, c),
             Act::Erase => _ = s.text.pop(),
             Act::Done => {
@@ -1179,6 +1253,9 @@ impl Ui {
                     let (column, row) = outline.place(outline.center);
                     out.push(Action::GoTo(outline.node(column + left_right * step, row + up_down * step)));
                 }
+                Kind::Around { outline, .. } => {
+                    out.extend(outline.around(8 * left_right, 4 * up_down).map(Action::GoTo));
+                }
                 Kind::World { window } => {
                     let step = 40 * self.scale as i32;
                     let (dx, dy) = (left_right * step, up_down * step);
@@ -1245,7 +1322,7 @@ impl Ui {
         let item = p.items[n].clone();
         self.windows[i].chosen = Some(item.at);
         match item.kind {
-            Kind::Slider { .. } | Kind::Map { .. } | Kind::World { .. } => self.windows[i].adjust ^= true,
+            Kind::Slider { .. } | Kind::Map { .. } | Kind::Around { .. } | Kind::World { .. } => self.windows[i].adjust ^= true,
             Kind::Edit { text } if self.windows[i].window != Window::Letters => {
                 self.open(game, Window::Letters);
                 if let Some(w) = self.windows.last_mut() {
@@ -1272,7 +1349,11 @@ impl Ui {
             return self.press_place(game, at);
         }
         if self.road.is_none() {
-            let window = if game.house(at).is_some() { Window::House(at) } else { Window::Node(at) };
+            let window = match () {
+                _ if game.house(at).is_some() => Window::House(at),
+                _ if game.trade(at).is_some() => Window::Trade(at),
+                _ => Window::Node(at),
+            };
             self.toggle(game, window);
             return out;
         }
@@ -1282,7 +1363,9 @@ impl Ui {
         let first = self.is_first();
         let Some(road) = &mut self.road else { return out };
         if road.points.last() == Some(&at) {
-            self.open(game, Window::Road);
+            if !first {
+                self.open(game, Window::Road);
+            }
         } else if let Some(n) = road.points.iter().position(|p| *p == at) {
             // Back to this point.
             road.points.truncate(n + 1);
@@ -1297,7 +1380,7 @@ impl Ui {
             if game.node(at).flag.is_some() {
                 self.finish_road(&mut out);
             }
-        } else {
+        } else if !first {
             self.open(game, Window::Road);
         }
         out
@@ -1336,6 +1419,30 @@ impl Ui {
     // --- Painting ---
 
     /// Which pointer belongs on the screen now.
+    /// The place and range of a building the player is about to choose in a menu.
+    pub fn range(&self, game: &dyn Game) -> Option<(Point, u16)> {
+        if !self.options.ranges {
+            return None;
+        }
+        let i = if self.keys { self.windows.len().checked_sub(1) } else { self.over_window(game) }?;
+        let w = self.windows.get(i).filter(|w| matches!(w.window, Window::Node(_)) && !w.folded)?;
+        let p = self.place(game, w);
+        let item = if self.keys {
+            Self::choice(w, &p)
+        } else {
+            Self::item_at(w, &p, self.area(w, p.size), self.pointer?)
+        };
+        fn build(act: &Act) -> Option<(Point, crate::game::Building)> {
+            match act {
+                Act::Game(Action::Build(at, b)) => Some((*at, *b)),
+                Act::All(all) => all.iter().find_map(build),
+                _ => None,
+            }
+        }
+        let (at, b) = build(&p.items.get(item?)?.act)?;
+        Some((at, game.range(b))).filter(|r| r.1 > 0)
+    }
+
     pub fn cursor(&self) -> Part {
         match self.held {
             Some(Held::World { .. }) => Part::HandScroll,
@@ -1348,19 +1455,26 @@ impl Ui {
     pub fn paint(&self, game: &dyn Game) -> Vec<Draw> {
         let mut p = Painter::new(&self.look);
         let view = self.view();
-        if self.border && !self.small && !self.is_first() {
+        if self.border && self.is_first() {
+            first::border(&mut p, view.w, view.h, self.panel());
+        } else if self.border && !self.small {
             frame::border(&mut p, view.w, view.h);
         }
         let mut hint: Option<(String, Rect)> = None;
         if self.bar_shown() {
             self.paint_bar(game, &mut p, &mut hint);
         }
+        if self.paused && !self.options.busy_pause {
+            p.shade(view, PAUSE);
+        }
         let first = if self.single() { self.windows.len().saturating_sub(1) } else { 0 };
         let over = if self.keys { None } else { self.over_window(game) };
+        let beside = self.options.names_at_pointer || self.small || self.is_first();
+        let name = if beside { None } else { self.name(game) };
         for (i, w) in self.windows.iter().enumerate().skip(first) {
             let placed = self.place(game, w);
             let top = i + 1 == self.windows.len();
-            let frame = self.frame(w, &placed, top);
+            let frame = self.frame(w, &placed, top && !self.on_land);
             frame.draw(&mut p, &placed.title, placed.background);
             if w.folded {
                 continue;
@@ -1383,28 +1497,16 @@ impl Ui {
                 }
             } else if let Some((n, (x, y))) = pointed.zip(self.pointer) {
                 let item = &placed.items[n];
-                let text = match &item.kind {
-                    Kind::Slider { max, more_tip, .. } => {
-                        match item::slider_part(item.at.moved(area.x, area.y), *max, x, y) {
-                            Some(SliderPart::Less) => &item.tip,
-                            Some(SliderPart::More) => more_tip,
-                            _ => "",
-                        }
-                    }
-                    _ => item.tip.as_str(),
-                };
-                let told = !text.is_empty() && self.held.is_none();
-                let beside = self.options.names_at_pointer || self.small || self.is_first();
-                match placed.names_at {
-                    _ if !told => {}
-                    _ if beside => hint = Some((text.to_string(), rect(x, y, 32, 24))),
-                    Some(at) => {
-                        let line = p.look.shorten(Font::Medium, &text.replace('\n', " "), area.w - 24);
-                        let middle = (area.x + area.w / 2, area.y + at - p.look.height(Font::Medium) / 2);
-                        p.text(Font::Medium, &line, middle.0, middle.1, Align::Center, ink(YELLOW));
-                    }
-                    None => {}
+                let text = told(item, area, x, y);
+                if beside && !text.is_empty() && self.held.is_none() {
+                    hint = Some((text.to_string(), rect(x, y, 32, 24)));
                 }
+            }
+            // Every window with a line for it has the name, also of what is in another window.
+            if let Some((name, at)) = name.as_ref().zip(placed.names_at) {
+                let line = p.look.shorten(Font::Medium, name, area.w - 24);
+                let middle = (area.x + area.w / 2, area.y + at - p.look.height(Font::Medium) / 2);
+                p.text(Font::Medium, &line, middle.0, middle.1, Align::Center, ink(YELLOW));
             }
         }
         if let Some((text, near)) = hint {
@@ -1418,6 +1520,16 @@ impl Ui {
             }
         }
         p.out
+    }
+
+    /// The name of what the pointer is on in a window.
+    fn name(&self, game: &dyn Game) -> Option<String> {
+        let (x, y) = self.pointer.filter(|_| !self.keys && self.held.is_none())?;
+        let w = &self.windows[self.over_window(game)?];
+        let placed = self.place(game, w);
+        let area = self.area(w, placed.size);
+        let text = told(&placed.items[Self::item_at(w, &placed, area, (x, y))?], area, x, y);
+        (!text.is_empty()).then(|| text.replace('\n', " "))
     }
 
     fn paint_item(&self, p: &mut Painter, w: &Open, item: &Item, area: Rect, pointer: Option<(i32, i32)>, chosen: bool) {
@@ -1464,6 +1576,18 @@ impl Ui {
     }
 }
 
+/// The name of the item of a window at `area`, with the pointer at (x, y).
+fn told(item: &Item, area: Rect, x: i32, y: i32) -> &str {
+    match &item.kind {
+        Kind::Slider { max, more_tip, .. } => match item::slider_part(item.at.moved(area.x, area.y), *max, x, y) {
+            Some(SliderPart::Less) => &item.tip,
+            Some(SliderPart::More) => more_tip,
+            _ => "",
+        },
+        _ => &item.tip,
+    }
+}
+
 /// How a road goes on to `at`. The first game has one button for all roads: one that begins
 /// on the water stays there.
 fn way_on(game: &dyn Game, road: &mut Road, at: Point, first: bool) -> Option<Vec<(crate::game::Direction, Point)>> {
@@ -1494,6 +1618,10 @@ fn ctx_value(s: &crate::game::Settings, game: &dyn Game, of: Setting) -> Option<
         Setting::Military(m) => s.military.get(m as usize).copied(),
         Setting::Reserve(at, rank) => match game.house(at)?.inside {
             Inside::Store(store) => store.reserve?.get(rank as usize).map(|r| r.0),
+            _ => None,
+        },
+        Setting::Troops(at, rank) => match game.house(at)?.inside {
+            Inside::Soldiers(garrison) => garrison.limits.get(rank as usize).copied(),
             _ => None,
         },
         Setting::EffectVolume => Some(game.sound().effect_volume),

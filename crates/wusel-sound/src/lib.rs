@@ -5,13 +5,14 @@
 //! | Module | What |
 //! |---|---|
 //! | [`mixer`], [`desk`] | voices, groups, streams, fades; the output device, or none |
-//! | [`decode`], [`cd`] | MP3 files, audio tracks of a CD image, resampling |
+//! | [`decode`], [`cd`] | MP3 and Ogg files, audio tracks of a CD image, resampling |
 //! | [`midi`], [`timbre`], [`fm`], [`own`] | MIDI with the sound of an AdLib card or of our own synthesizer |
 //! | [`music`] | pieces of each game, lists, the jukebox |
 //! | [`bank`] | the sound effects of each game |
 //! | [`s1`], [`s2`], [`s3`] | tables: which action makes which sound when |
 //! | [`ear`] | distance, left and right, several views |
 //! | [`speaker`] | all of it behind one struct, for a program that shows matches |
+//! | [`wl`] | the same for Widelands, whose sounds have names |
 //! | [`wav`], [`spectrum`] | files and measurements, for tests and tools |
 //!
 //! ```no_run
@@ -79,6 +80,7 @@ pub mod speaker;
 pub mod spectrum;
 pub mod timbre;
 pub mod wav;
+pub mod wl;
 
 use std::path::{Path, PathBuf};
 

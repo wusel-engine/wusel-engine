@@ -11,9 +11,10 @@ use crate::bob::Task;
 use crate::building::{Former, Settings, Use};
 use crate::economy::Purpose;
 use crate::ground::{Dir, Pt};
-use crate::state::{Class, State};
+use crate::state::{Class, Note, State};
 use serde::{Deserialize, Serialize};
-use wusel_formats_wl::model::{BuildingId, BuildingKind, Item, WareId, Wares};
+use wusel_formats_wl::model::{BuildingId, BuildingKind, Item, Sound, WareId, Wares};
+use wusel_formats_wl::program::FULL;
 
 /// Milliseconds for each ware.
 pub const BUILD: u32 = 30_000;
@@ -110,6 +111,9 @@ impl State {
     }
 
     pub(crate) fn begin_site(&mut self, id: Id) {
+        let at = self.building(id).at;
+        let path = "sound/create_construction_site".into();
+        self.note(Note::Sound { at, sound: Sound { path, priority: FULL, allow_multiple: true } });
         self.request_builder(id);
         let former = self.building(id).former.clone();
         let becomes = self.site(id).becomes;

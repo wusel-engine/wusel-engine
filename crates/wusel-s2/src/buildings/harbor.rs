@@ -86,6 +86,8 @@ pub struct Harbor {
     pub people: Vec<(ObjId, Pt)>,
     /// Soldiers for an attack, with the harbour place where they land.
     pub soldiers: Vec<(ObjId, Pt)>,
+    /// Built on land of its player instead of from the sea: it holds none itself.
+    pub(crate) landless: bool,
 }
 
 impl State {

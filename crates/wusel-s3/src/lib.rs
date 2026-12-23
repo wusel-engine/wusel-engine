@@ -402,7 +402,7 @@
 //! | shares of goods and tools ([`economy::settings`]) | 0 to 1 | whole weights |
 //! | professions | shares of all workers | percent, counted in hundredths |
 //! | progress of a site | 0 to 1 | strokes of the hammer |
-//! | how much there is to dig | 2.5 · d^1.5 / tiles | the same with a whole root |
+//! | how much there is to dig | 2.5 · d^1.5 / tiles | sum of the differences in height, as the original's marks show it |
 //! | paths of many feet ([`land`]) | random share | 40 + random below 80 |
 //! | times of actions | seconds | milliseconds |
 //! | growing | progress per step | time when it is ripe |

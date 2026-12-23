@@ -190,6 +190,47 @@ fn soldiers_fight_until_one_side_is_dead() {
     assert!(g.mil.players[0].losses >= 4);
 }
 
+/// A swordsman next to an archer: the ticks of the archer's first step and of
+/// the swordsman's second one after a blow, and how far apart they are when the
+/// archer has gone six steps.
+fn archer_and_swordsman(retreat: bool) -> Option<(u32, i32)> {
+    let mut g = game(ISSOS)?;
+    g.tweaks.archers_retreat = retreat;
+    let a = open_cell(&g, g.players[0].start);
+    clear_units_near(&mut g, a, 40);
+    let archer = spawn(&mut g, 2, 32, a);
+    let sword = spawn(&mut g, 1, 31, a.offset(-7, 0));
+    let mut at = g.entities.get(archer)?.pos;
+    let (mut first, mut steps, mut gone) = (0, 0, 0);
+    for t in 1..400 {
+        g.step(&[]);
+        let (e, s) = (g.entities.get(archer)?, g.entities.get(sword)?);
+        if e.pos != at {
+            (at, steps) = (e.pos, steps + 1);
+            if first == 0 {
+                first = t;
+            }
+            gone = gone.max(e.pos.dist(s.pos));
+            if steps == 6 {
+                return Some((first, gone));
+            }
+        }
+    }
+    None
+}
+
+#[test]
+fn archers_leave_who_comes_too_close() {
+    let (Some(original), Some(retreat)) = (archer_and_swordsman(false), archer_and_swordsman(true)) else { return };
+    eprintln!("first step, widest gap: original {original:?}, retreat {retreat:?}");
+    // he goes with the end of a shot (every 20 ticks), not at the next look
+    // around 30 ticks after the last one
+    assert_eq!((original.0 % 20, retreat.0 % 20), (2, 2));
+    // the enemy comes from the left, and that is where the original's archers
+    // always run to; the option's run away from him
+    assert!(original.1 < retreat.1, "{original:?} {retreat:?}");
+}
+
 #[test]
 fn soldiers_ignore_civilians() {
     let Some(mut g) = game(ISSOS) else { return };

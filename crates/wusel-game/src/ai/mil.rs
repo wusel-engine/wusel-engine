@@ -356,6 +356,10 @@ impl MilAi {
         c
     }
 
+    fn sneak_from(g: &Game, player: u8, s: &Squad, target: Pos) -> Option<Pos> {
+        sneak_position(g, player, Self::squad_center(g, s)?, target)
+    }
+
     fn squad_center(g: &Game, s: &Squad) -> Option<Pos> {
         let ps: Vec<Pos> = s
             .members
@@ -450,7 +454,7 @@ impl MilAi {
     // --------------------------------------------------------------- evaluation
 
     /// All units as (pos, owner, weight, stype).
-    fn units(g: &Game) -> Vec<(Pos, u8, i32, u16)> {
+    pub(super) fn units(g: &Game) -> Vec<(Pos, u8, i32, u16)> {
         let mut v = Vec::new();
         for (&id, u) in &g.mil.units {
             if u.inside || u.recruit.is_some() {
@@ -469,7 +473,7 @@ impl MilAi {
         v
     }
 
-    fn influence(units: &[(Pos, u8, i32, u16)], at: Pos, r: i32, f: impl Fn(u8) -> bool) -> i32 {
+    pub(super) fn influence(units: &[(Pos, u8, i32, u16)], at: Pos, r: i32, f: impl Fn(u8) -> bool) -> i32 {
         units
             .iter()
             .filter(|u| f(u.1))
@@ -699,7 +703,7 @@ impl MilAi {
             sk::ATTACK => {
                 if s.sneaking {
                     if s.status == 1 {
-                        if let Some(p) = sneak_position(g, player, &s, self.attack.target_pos) {
+                        if let Some(p) = Self::sneak_from(g, player, &s, self.attack.target_pos) {
                             Self::order(g, player, &mut s, p);
                         } else {
                             s.sneaking = false;
@@ -1401,7 +1405,7 @@ impl MilAi {
             s.status = 1;
             s.target = target;
             s.next_visit = g.tick;
-            if let Some(p) = sneak_position(g, player, s, tpos) {
+            if let Some(p) = Self::sneak_from(g, player, s, tpos) {
                 Self::order(g, player, s, p);
             }
         }
@@ -1783,8 +1787,7 @@ fn territory_scores(g: &Game, player: u8, at: Pos) -> (i64, i64) {
 
 /// Sneak-up position: from the target toward the squad, the first cell
 /// outside enemy land, continued to at least 45 cells from the target.
-fn sneak_position(g: &Game, player: u8, s: &Squad, target: Pos) -> Option<Pos> {
-    let from = MilAi::squad_center(g, s)?;
+pub(super) fn sneak_position(g: &Game, player: u8, from: Pos, target: Pos) -> Option<Pos> {
     let total = target.dist(from);
     if total == 0 {
         return Some(from);

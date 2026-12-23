@@ -2,7 +2,7 @@
 //! itself out: their sizes, but not their pixels. [`crate::art`] fills it from
 //! the game's files; [`Look::plain`] is a stand-in without them.
 
-use crate::{spare, words::Language};
+use crate::{addons, spare, words::Language};
 use std::collections::HashMap;
 use wusel_formats_s2::{
     content::{Building, Good, Job, Nation},
@@ -30,6 +30,11 @@ pub enum Pic {
     Person { nation: Nation, job: Job, colored: bool },
     /// Entry of the first game's archive.
     First(u16),
+    /// What an addon brings; the game has no picture of it.
+    Good(Good),
+    Job(Job),
+    /// Armour that is not to be delivered.
+    NoArmor,
     /// A letter: its outline or its face.
     Letter { font: Font, sign: Sign, shade: Shade },
 }
@@ -87,11 +92,11 @@ pub enum Sign {
 
 impl Pic {
     pub fn good(good: Good) -> Self {
-        Self::Map(good.icon() as u16)
+        if Good::EXTRA.contains(&good) { Self::Good(good) } else { Self::Map(good.icon() as u16) }
     }
 
     pub fn job(job: Job) -> Self {
-        Self::Map(job.icon() as u16)
+        if Job::EXTRA.contains(&job) { Self::Job(job) } else { Self::Map(job.icon() as u16) }
     }
 
     pub fn io(n: usize) -> Self {
@@ -205,6 +210,8 @@ pub struct Texts {
     pub read_me: String,
     /// `HELPnnnn`.
     pub help: HashMap<u16, String>,
+    /// Of what the files do not have.
+    pub language: Language,
 }
 
 /// Position of a good, a building or a job in the game's list of names.
@@ -222,15 +229,15 @@ impl Texts {
     }
 
     pub fn good(&self, good: Good) -> &str {
-        self.name(GOODS + good_name(good))
+        addons::good(good, self.language).unwrap_or_else(|| self.name(GOODS + good_name(good)))
     }
 
     pub fn building(&self, b: Building) -> &str {
-        self.name(BUILDINGS + building_name(b))
+        addons::building(b, self.language).unwrap_or_else(|| self.name(BUILDINGS + building_name(b)))
     }
 
     pub fn job(&self, job: Job) -> &str {
-        self.name(JOBS + job_name(job))
+        addons::job(job, self.language).unwrap_or_else(|| self.name(JOBS + job_name(job)))
     }
 
     pub fn donkey(&self) -> &str {
@@ -239,7 +246,7 @@ impl Texts {
 
     /// The text for "What is this?" about a building.
     pub fn building_help(&self, b: Building) -> Option<&str> {
-        self.help(building_name(b) as u16)
+        addons::building_help(b, self.language).or_else(|| self.help(building_name(b) as u16))
     }
 
     pub fn help(&self, n: u16) -> Option<&str> {
@@ -281,6 +288,8 @@ fn good_name(good: Good) -> usize {
         Sword => 28,
         ShieldRomans | ShieldVikings | ShieldAfricans | ShieldJapanese => 29,
         Boat => 30,
+        // Not in the game's list.
+        Grapes | Wine | Skins | Leather | Armor => usize::MAX / 2,
     }
 }
 
@@ -319,6 +328,8 @@ fn building_name(b: Building) -> usize {
         LookoutTower => 29,
         Well => 30,
         Catapult => 31,
+        // Not in the game's list.
+        Skinner | Vineyard | Winery | Temple | Tannery | LeatherWorks | Charburner => u16::MAX as usize,
     }
 }
 
@@ -379,7 +390,12 @@ pub struct FirstTexts(pub std::collections::BTreeMap<String, String>);
 impl FirstTexts {
     /// One of the numbered lines of its windows.
     pub fn line(&self, n: u16) -> &str {
-        self.0.get(&format!("STATTEXT{n}")).map_or("", |t| t.trim())
+        self.raw_line(n).trim()
+    }
+
+    /// The same with the blanks it begins with, which put it in its place.
+    pub fn raw_line(&self, n: u16) -> &str {
+        self.0.get(&format!("STATTEXT{n}")).map_or("", |t| t.trim_end())
     }
 }
 
@@ -407,6 +423,7 @@ impl Look {
                 keys: "Keys\n".repeat(40),
                 read_me: "Read me.\n".repeat(60),
                 help: (0..32).chain(1000..1011).map(|n| (n, "Some help. ".repeat(30))).collect(),
+                language: Language::English,
             },
             language: Language::English,
             first: None,

@@ -25,6 +25,8 @@ pub enum Word {
     Chat,
     TeamChat,
     // Buildings
+    /// Of a building that is not finished.
+    Site,
     Empty,
     Stopped,
     Soldier,
@@ -54,6 +56,7 @@ impl Word {
             Paused => ["Pause", "Pause", "Pause"],
             Chat => ["To all:", "An alle:", "À tous :"],
             TeamChat => ["To allies:", "An Verbündete:", "Aux alliés :"],
+            Site => ["(building)", "(im Bau)", "(en construction)"],
             Empty => ["(House unoccupied)", "(Haus unbesetzt)", "(Maison inoccupée)"],
             Stopped => ["(stopped)", "(gestoppt)", "(arrêté)"],
             Soldier => ["soldier", "Soldat", "soldat"],
@@ -67,6 +70,37 @@ impl Word {
             Language::English => en,
             Language::German => de,
             Language::French => fr,
+        }
+    }
+}
+
+/// Title and task of a match for the most goods. `minutes`: when it ends.
+pub fn contest(goods: &[&str], minutes: Option<u32>, language: Language) -> (&'static str, String) {
+    let goods = goods.join(", ");
+    match language {
+        Language::English => {
+            let end = minutes.map_or(String::new(), |n| format!("\n\nThe match ends after {n} minutes."));
+            let text = format!(
+                "Collect as much as you can of these goods: {goods}.\n\nWhoever has the most of most of them wins. Tools in the \
+                 hands of your people count as well, and so do the weapons and the beer of your soldiers.{end}"
+            );
+            ("Match for the most goods", text)
+        }
+        Language::German => {
+            let end = minutes.map_or(String::new(), |n| format!("\n\nDas Spiel endet nach {n} Minuten."));
+            let text = format!(
+                "Sammelt so viel Ihr könnt von diesen Waren: {goods}.\n\nEs gewinnt, wer von den meisten davon am meisten hat. \
+                 Werkzeuge in den Händen Eurer Leute zählen mit, ebenso Waffen und Bier Eurer Soldaten.{end}"
+            );
+            ("Spiel um die meisten Waren", text)
+        }
+        Language::French => {
+            let end = minutes.map_or(String::new(), |n| format!("\n\nLa partie se termine après {n} minutes."));
+            let text = format!(
+                "Amassez autant que possible de ces biens : {goods}.\n\nGagne celui qui en possède le plus pour la plupart \
+                 d'entre eux. Les outils que tiennent vos gens comptent aussi, de même que les armes et la bière de vos soldats.{end}"
+            );
+            ("Partie au plus grand nombre de biens", text)
         }
     }
 }

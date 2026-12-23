@@ -15,6 +15,7 @@ mod library;
 mod pictures;
 mod platform;
 pub mod playback;
+mod monkey;
 pub mod script;
 pub mod minds;
 mod shell;

@@ -226,6 +226,9 @@ struct Brush {
     owner: u32,
 }
 
+/// Where the sign of a soldier in armour is.
+const OVER_HEAD: f32 = -22.0;
+
 fn add(a: [f32; 2], b: [f32; 2]) -> [f32; 2] {
     [a[0] + b[0], a[1] + b[1]]
 }
@@ -537,7 +540,7 @@ impl View {
         let who = self
             .looks
             .ask(Group::Buildings, &mut self.parts, |l, o| l.building(info, at, o))
-            .map(|who| self.looks.get(who).door(info.kind, info.nation));
+            .map(|who| self.looks.get(who).door_of(info));
         who.map_or([0.0; 2], |door| door.place(flag))
     }
 
@@ -674,6 +677,15 @@ impl View {
                     }
                 }
                 self.ask(canvas, Group::Settlers, brush, |l, o| l.settler(&info, at, o));
+                if info.armored {
+                    let aside = match info.pose {
+                        Pose::Fight { left: true, .. } => -12.0,
+                        Pose::Fight { .. } => 12.0,
+                        _ => 0.0,
+                    };
+                    let brush = Brush { at: add(brush.at, [aside, OVER_HEAD]), color: shades_of([255; 3]), ..brush };
+                    self.ask(canvas, Group::Marks, brush, |l, o| l.mark(MarkInfo::Armor, o));
+                }
             }
             What::Ship(info, way) if clear => {
                 if let Some(way) = way {

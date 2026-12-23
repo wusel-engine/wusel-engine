@@ -82,7 +82,7 @@ impl Menu {
         let Some(game) = self.world.generator.games.first().copied() else { return };
         if self.at.generator.recipe.seed.is_empty() {
             let seed = self.new_seed();
-            self.at.generator.recipe = Recipe { game, seed, version: 0, values: self.usual_values() };
+            self.at.generator.recipe = Recipe { game, seed, values: self.usual_values(), ..Recipe::default() };
             self.generate();
         }
     }
@@ -162,6 +162,9 @@ impl Menu {
         if let Some(s) = self.state(&w.state, "generating") {
             lines.push(s);
         }
+        if g.recipe.sketch.is_some() {
+            lines.push(self.t("has-sketch"));
+        }
         lines.extend(w.facts.iter().map(|(a, b)| format!("{a}: {b}")));
         if let Some(f) = w.fairness {
             lines.push(self.tw("fairness", &[("part", &f.to_string())]));
@@ -193,6 +196,12 @@ impl Menu {
             p = p.with("locks", Body::Options(locks.collect::<Vec<_>>().into()));
         }
         let mut more = vec![self.small("locks", "locks", Some(Sign::Lock))];
+        if g.recipe.game != GameId::S1 {
+            more.insert(0, self.small("sketch", if g.recipe.sketch.is_some() { "sketch-more" } else { "sketch" }, Some(Sign::Brush)));
+        }
+        if g.recipe.sketch.is_some() {
+            more.push(self.small("no-sketch", "no-sketch", Some(Sign::Rubber)));
+        }
         if !g.undo.is_empty() {
             more.push(self.small("undo", "undo", Some(Sign::Left)));
         }
@@ -245,6 +254,11 @@ impl Menu {
                 self.at.generator.locking = true;
                 self.over(ui, None, Place::Center, Over::Behind("locks".into()));
             }
+            (What::Press, "sketch") => {
+                let r = self.at.generator.recipe.clone();
+                self.out(Out::Sketch(r));
+            }
+            (What::Press, "no-sketch") => self.change_recipe(|r| r.sketch = None),
             (What::Press, "undo") => {
                 if let Some(r) = self.at.generator.undo.pop() {
                     self.at.generator.recipe = r;

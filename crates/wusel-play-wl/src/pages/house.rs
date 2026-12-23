@@ -39,47 +39,60 @@ pub fn building(ask: &Ask, id: Id) -> Option<Page> {
     match &b.part {
         Use::Construction(s) => {
             name = ask.f("%1$s (%2$s)", &[&name, &ask.building(s.becomes).object.descname]);
-            all.push((image("menu_tab_wares"), ask.t("Building materials"), building_site(ask, id, b, s, BUILD)));
-            all.push((Image::file("images/wui/menus/options.png"), ask.t("Settings to apply after construction"), settings(ask, id, s)));
+            all.push((image("menu_tab_wares"), ask.t("Building materials"), building_site(ask, id, b, s, BUILD).called("wares")));
+            all.push((Image::file("images/wui/menus/options.png"), ask.t("Settings to apply after construction"), settings(ask, id, s).called("settings")));
         }
         Use::Dismantling(s) => {
             name = ask.f("%1$s (%2$s)", &[&name, &ask.building(s.becomes).object.descname]);
-            all.push((image("menu_tab_wares"), ask.t("Building materials"), building_site(ask, id, b, s, TAKE_APART)));
+            all.push((image("menu_tab_wares"), ask.t("Building materials"), building_site(ask, id, b, s, TAKE_APART).called("wares")));
         }
         Use::Production(_) | Use::Training(..) => {
             if !b.queues.is_empty() {
                 let queues = b.queues.iter().map(|q| queue(ask, id, owner, Slot::of(b, q), false)).collect();
-                all.push((image("menu_tab_wares"), ask.t("Wares"), column(4.0, queues)));
+                all.push((image("menu_tab_wares"), ask.t("Wares"), column(4.0, queues).called("wares")));
             }
             if let Some(node) = workers(ask, id, b) {
                 let one = b.production().is_some_and(|p| p.positions.len() == 1);
-                all.push((image("menu_tab_workers"), ask.t(if one { "Worker" } else { "Workers" }), node));
+                all.push((image("menu_tab_workers"), ask.t(if one { "Worker" } else { "Workers" }), node.called("workers")));
             }
             if let Use::Training(_, t) = &b.part {
                 let node = garrison(ask, id, owner, &t.soldiers, (0, t.capacity, t.most), t.preference);
-                all.push((image("menu_tab_military"), ask.t("Soldiers in training"), node));
+                all.push((image("menu_tab_military"), ask.t("Soldiers in training"), node.called("soldiers")));
             }
         }
         Use::Military(m) => {
             let node = garrison(ask, id, owner, &state.stationed_soldiers(id), (1, m.capacity, m.most), m.preference);
-            all.push((image("menu_tab_military"), ask.t("Soldiers"), node));
+            all.push((image("menu_tab_military"), ask.t("Soldiers"), node.called("soldiers")));
         }
         Use::Warehouse(w) => {
-            if let Some(own) = state.tribe(owner).warehouse_names.get(usize::from(w.name.0)) {
+            let own = state.warehouse_name(id);
+            if !own.is_empty() {
                 name = ask.f("%1$s (%2$s)", &[&name, own]);
             }
-            all.push((image("menu_tab_wares"), ask.t("Wares"), stock::warehouse(ask, id, owner, w, Class::Wares)));
-            all.push((image("menu_tab_workers"), ask.t("Workers"), stock::warehouse(ask, id, owner, w, Class::Workers)));
+            all.push((image("menu_tab_wares"), ask.t("Wares"), stock::warehouse(ask, id, owner, w, Class::Wares).called("wares")));
+            all.push((image("menu_tab_workers"), ask.t("Workers"), stock::warehouse(ask, id, owner, w, Class::Workers).called("workers")));
+            if let Some(d) = w.dock {
+                all.extend(super::sea::port(ask, id, owner, d));
+            }
             if w.most > 0 {
                 let node = garrison(ask, id, owner, &w.soldiers, (0, w.garrison, w.most), w.preference);
-                all.push((image("menu_tab_military"), ask.t("Soldiers"), node));
+                all.push((image("menu_tab_military"), ask.t("Soldiers"), node.called("soldiers")));
             }
         }
-        Use::Market => {}
+        Use::Market(_) => {
+            let own = state.warehouse_name(id);
+            if !own.is_empty() {
+                name = ask.f("%1$s (%2$s)", &[&name, own]);
+            }
+            all.extend(super::market::market(ask, id, owner, b));
+        }
     }
     let mut body = Vec::new();
     if let Some(p) = b.production() {
         body.push(status(ask, b, p));
+    }
+    if b.warehouse().is_some() || b.market().is_some() {
+        body.push(ask.name_field(id, state.warehouse_name(id)));
     }
     body.push(tabs(all, ask.window.tab));
     body.push(buttons(ask, id, owner, b));
@@ -127,6 +140,16 @@ fn buttons(ask: &Ask, id: Id, owner: u8, b: &Building) -> Node {
             }
             all.push(space(17.0, 34.0));
         }
+        let site = b.construction().filter(|s| state.port(s.becomes));
+        let collects = match &b.part {
+            Use::Warehouse(w) => w.dock.and_then(|d| state.as_dock(d)).map(|d| d.collecting),
+            _ => site.map(|s| s.settings.expedition),
+        };
+        if let Some(on) = collects.filter(|_| state.seafaring) {
+            let (picture, tip) = if on { ("cancel_expedition", "Cancel the expedition") } else { ("start_expedition", "Start an expedition") };
+            all.push(button(image(picture)).act(Act::Order(Order::Expedition(id))).tip(ask.t(tip)));
+            all.push(space(17.0, 34.0));
+        }
         let into = ask.building(b.meant()).enhancement.as_ref().filter(|e| state.players[usize::from(owner)].buildings[e.building.index()]);
         if let Some(e) = into.filter(|_| !matches!(b.part, Use::Dismantling(_))) {
             let name = ask.f("Enhance to %s", &[&ask.building(e.building).object.descname]);
@@ -149,7 +172,7 @@ fn buttons(ask: &Ask, id: Id, owner: u8, b: &Building) -> Node {
     if !ask.reach(b.meant()).is_empty() {
         let on = ask.shown.areas.contains(&id);
         let tip = ask.t(if on { "Hide work area" } else { "Show work area" });
-        all.push(button(image("toggle_workarea")).down(on).act(Act::Area(id)).tip(tip));
+        all.push(button(image("toggle_workarea")).down(on).act(Act::Area(id)).tip(tip).called("workarea"));
     }
     all.push(press("images/wui/stats/genstats_nrwares.png").act(Act::Open(Topic::Economy(b.flag))).tip(ask.t("Configure this building’s economy")));
     all.push(ask.goto(b.at, "Center view on this"));
@@ -166,7 +189,7 @@ fn endless_helps(site: &wusel_formats_wl::model::ProductionSite) -> bool {
 // ------------------------------------------------------------------ stores
 
 /// One store of wares or workers, there or planned.
-struct Slot {
+pub(super) struct Slot {
     item: Item,
     size: u32,
     wanted: u32,
@@ -176,7 +199,7 @@ struct Slot {
 }
 
 impl Slot {
-    fn of(b: &Building, q: &wusel_wl::building::Queue) -> Slot {
+    pub(super) fn of(b: &Building, q: &wusel_wl::building::Queue) -> Slot {
         Slot { item: q.item, size: q.size, wanted: q.wanted, filled: q.filled(), coming: 0, priority: b.priority(q.item) }
     }
 }
@@ -190,10 +213,21 @@ const PRIORITIES: [(Priority, &str); 5] = [
 ];
 
 /// `fixed`: only shown.
-fn queue(ask: &Ask, id: Id, owner: u8, q: Slot, fixed: bool) -> Node {
-    let able = ask.rules(owner) && !fixed;
+pub(super) fn queue(ask: &Ask, id: Id, owner: u8, q: Slot, fixed: bool) -> Node {
+    let item = q.item;
+    store(ask, id, q, (ask.rules(owner) && !fixed, fixed, ask.rules(owner)), |n| Order::Queue { building: id, item, wanted: n })
+}
+
+/// Of a market. `rests`: the trade is paused, so that the amount can be changed.
+pub(super) fn trade_queue(ask: &Ask, id: Id, q: Slot, trade: u32, rests: bool) -> Node {
+    let item = q.item;
+    store(ask, id, q, (rests, false, ask.rules(ask.state.owner(id))), |n| Order::Share { market: id, trade, item, wanted: n })
+}
+
+/// Whether the amount can be changed now, is only shown, and whether the priority can be set.
+fn store(ask: &Ask, id: Id, q: Slot, (able, fixed, rules): (bool, bool, bool), order: impl Fn(u32) -> Order) -> Node {
     let icon = ask.item(q.item).icon.clone().unwrap_or_default();
-    let want = |n: u32| Act::Order(Order::Queue { building: id, item: q.item, wanted: n });
+    let want = |n: u32| Act::Order(order(n));
     let mut line = Vec::new();
     let arrow = |path: &str, on: bool, n: u32, all: u32| button(Image::file(path)).least(24.0, 24.0).act_if(on, want(n)).ctrl(want(all)).repeats().center();
     if !fixed {
@@ -227,7 +261,7 @@ fn queue(ask: &Ask, id: Id, owner: u8, q: Slot, fixed: bool) -> Node {
             };
             let step = Node::new(Kind::Button { color: Some(color), down: !on }).least(13.0, if on { 22.0 } else { 14.0 }).with(vec![space(1.0, 1.0)]);
             let act = Act::Order(Order::Priority { building: id, ware, priority });
-            line.push(step.act_if(ask.rules(owner), act).tip(ask.t(name)).center());
+            line.push(step.act_if(rules, act).tip(ask.t(name)).center());
         }
     }
     row(1.0, line).wide()

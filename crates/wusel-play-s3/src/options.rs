@@ -37,6 +37,9 @@ pub struct Options {
     /// Keys the original does not have: select all soldiers, halt, back to the
     /// last place and others.
     pub more_keys: bool,
+    /// Dark houses on good places while a building is placed, and a bright one
+    /// under the pointer where it fits. The original has a setting for it.
+    pub site_houses: bool,
     /// The building under the pointer, and its work area, before it is placed.
     pub placement_preview: bool,
     /// Pictures of the buttons in use at the lower edge.
@@ -66,6 +69,7 @@ impl Options {
             edge_scroll: true,
             scroll_speed: 50,
             more_keys: false,
+            site_houses: true,
             placement_preview: false,
             button_hints: false,
             explain_refusals: false,

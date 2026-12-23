@@ -15,6 +15,8 @@ use std::time::{Duration, Instant};
 pub const HASH_INTERVAL: u32 = 32;
 /// The host never runs more than this many ticks ahead of the slowest guest.
 pub const MAX_LEAD: u32 = 42;
+/// More bytes than any compressed game state has.
+const MAX_STATE: usize = 256 << 20;
 /// Minimum/maximum scheduling delay in ticks.
 pub const MIN_DELAY: u32 = 2;
 pub const MAX_DELAY: u32 = 28;
@@ -624,34 +626,52 @@ impl<T: Transport> Host<T> {
             .collect()
     }
 
+    /// Somebody comes back before their old connection is known to be dead:
+    /// that one gives the seat up.
+    fn replace_old(&mut self, peer: PeerId) {
+        let Some(id) = self.transport.peer_identity(peer) else { return };
+        let Some(seats) = self.seats.get(&id) else { return };
+        let same = |g: &Guest| {
+            g.identity.as_ref() == Some(&id) && g.players.iter().any(|p| *p > 0 && seats.contains(p))
+        };
+        let old: Vec<PeerId> = self.guests.iter().filter(|(p, g)| **p != peer && same(g)).map(|(&p, _)| p).collect();
+        for p in old {
+            self.refuse(p, "you joined again from another place");
+            self.guest_left(p);
+        }
+    }
+
+    fn guest_left(&mut self, peer: PeerId) {
+        self.joiner.forget(peer);
+        let Some(g) = self.guests.remove(&peer) else { return };
+        for p in distinct(&g.players) {
+            if self.occupants(p) > 0 {
+                // archon: the seat's other players play on
+                log::info!("somebody of seat {p} left; the others play on");
+                continue;
+            }
+            // a seat with an identity stays reserved for a reconnect
+            if !self.seats.values().any(|v| v.contains(&p)) {
+                self.free_slots.push(p);
+            }
+            log::info!("player {p} left; the computer plays for them");
+            self.pending.push((0, self.game.computer_takes(p)));
+        }
+        self.broadcast_roster();
+    }
+
     /// Handle network traffic; call every frame.
     pub fn poll(&mut self) {
         for ev in self.transport.poll() {
             match ev {
                 NetEvent::PeerJoined(peer) => {
+                    self.replace_old(peer);
                     match self.seats_for(peer) {
                         Some(players) => self.seat_guest(peer, players),
                         None => self.refuse(peer, "game is full"),
                     }
                 }
-                NetEvent::PeerLeft(peer) => {
-                    self.joiner.forget(peer);
-                    let Some(g) = self.guests.remove(&peer) else { continue };
-                    for p in distinct(&g.players) {
-                        if self.occupants(p) > 0 {
-                            // archon: the seat's other players play on
-                            log::info!("somebody of seat {p} left; the others play on");
-                            continue;
-                        }
-                        // a seat with an identity stays reserved for a reconnect
-                        if !self.seats.values().any(|v| v.contains(&p)) {
-                            self.free_slots.push(p);
-                        }
-                        log::info!("player {p} left; the computer plays for them");
-                        self.pending.push((0, self.game.computer_takes(p)));
-                    }
-                    self.broadcast_roster();
-                }
+                NetEvent::PeerLeft(peer) => self.guest_left(peer),
                 NetEvent::Data { peer, data } => {
                     let Some(m) = self.joiner.push(peer, &data) else { continue };
                     let Some(players) = self.guests.get(&peer).map(|g| g.players.clone()) else {
@@ -675,6 +695,8 @@ impl<T: Transport> Host<T> {
                             self.broadcast(&Msg::Chat { from, text });
                         }
                         Msg::Pause { on, .. } => self.set_paused(on, player),
+                        // (nobody can have played ticks that were not sent yet)
+                        Msg::Progress { tick } | Msg::Hash { tick, .. } if tick >= self.next_bundle => {}
                         Msg::Progress { tick } => {
                             if let Some(g) = self.guests.get_mut(&peer) {
                                 g.advanced(tick);
@@ -1013,6 +1035,9 @@ impl<T: Transport> GuestSession<T> {
                 }
                 Msg::Bundle { tick, cmds } => {
                     self.bundles.insert(tick, cmds);
+                }
+                Msg::SnapshotBegin { parts, .. } if parts as usize > MAX_STATE / PART => {
+                    log::warn!("the host announces a game state of {parts} parts");
                 }
                 Msg::SnapshotBegin {
                     tick, id, parts, ..

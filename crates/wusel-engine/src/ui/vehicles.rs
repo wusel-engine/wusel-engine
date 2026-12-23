@@ -273,55 +273,6 @@ impl Ui {
         let Some(cont) = self.container(c).cloned() else {
             return;
         };
-        let state = g.trade_state(id);
-        let target = g.trade_target(id);
-        let orders: Vec<(u8, u8)> = state
-            .map(|t| {
-                t.orders
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, o)| **o > 0)
-                    .map(|(g, &o)| (g as u8, o))
-                    .collect()
-            })
-            .unwrap_or_default();
-        // top row: the export orders
-        let mut top: Vec<Control> = cont
-            .controls
-            .iter()
-            .filter(|k| k.kind == 6 && k.width == 32 && k.height == 32 && k.y < 240)
-            .cloned()
-            .collect();
-        top.sort_by_key(|k| k.x);
-        for (i, k) in top.iter().enumerate() {
-            let labels = labels_below(&cont, k);
-            match orders.get(i) {
-                Some(&(good, n)) => {
-                    let img = self
-                        .good_icon
-                        .get(&good)
-                        .copied()
-                        .or_else(|| self.good_button.get(&good).map(|p| p.0))
-                        .unwrap_or(k.image);
-                    let tip = self.good_name(good);
-                    if let Some(s) = self.ctl(c, k.id) {
-                        s.hidden = false;
-                        s.image = Some((img, 0));
-                        s.tip = Some(tr!("ui-export", good = &tip));
-                    }
-                    for l in &labels {
-                        self.set_hidden(c, l.id, false);
-                        self.set_text(c, l.id, Self::order_text(n));
-                    }
-                }
-                None => {
-                    self.set_hidden(c, k.id, true);
-                    for l in &labels {
-                        self.set_hidden(c, l.id, true);
-                    }
-                }
-            }
-        }
         for k in &cont.controls {
             match self.tname(k.tooltip) {
                 "GUI_CT_TARGET_TT" => self.set_pressed(c, k.id, self.trade_pick == Some(id)),
@@ -330,25 +281,13 @@ impl Ui {
                 _ => {}
             }
         }
-        // destination line under the separator (click: show it)
-        let (x, y) = (cont.x as f32 + 16.0, cont.y as f32 + 170.0);
-        let mut line = if target != 0 {
-            let name = g
-                .entities
-                .building(target)
-                .map_or(String::new(), |b| self.building_name(b.btype));
-            let p = g.entities.get(target).map(|e| e.pos);
-            let mut l = Extra::label([x, y, 176.0, 17.0], format!("\u{2192} {name}"));
-            l.goto = p;
-            l.font = 9;
-            l
-        } else if self.trade_pick == Some(id) {
-            Extra::label([x, y, 176.0, 17.0], tr!("ui-trade-click-dest"))
-        } else {
-            Extra::label([x, y, 176.0, 17.0], tr!("ui-trade-no-dest"))
-        };
-        line.font = 9;
-        self.extras.push(line);
+        // the map shows the way to the destination (scene.rs)
+        if self.trade_pick == Some(id) {
+            let (x, y) = (cont.x as f32 + 16.0, cont.y as f32 + 330.0);
+            let mut line = Extra::label([x, y, 176.0, 17.0], tr!("ui-trade-click-dest"));
+            line.font = 9;
+            self.extras.push(line);
+        }
     }
 
     pub(super) fn trade_action(&mut self, id: Id, k: &Control) -> Option<UiEvent> {
@@ -388,7 +327,7 @@ impl Ui {
         let trade = self.snap.ctx.container == 17;
         let orders = g
             .trade_state(id)
-            .map(|t| t.orders.clone())
+            .map(|t| t.leave.clone())
             .unwrap_or_default();
         self.snap.trade_orders = orders.clone();
         let goods = self.trade_goods(self.trade_cat);
@@ -534,10 +473,6 @@ impl Ui {
             return;
         }
         let Some(me) = g.entities.get(id) else { return };
-        let port = g
-            .entities
-            .building(id)
-            .is_some_and(|b| wusel_game::trade::is_port(b.btype));
         let target = g.trade_target(id);
         self.extras.push(Extra::label(
             [x, y, w, 18.0],
@@ -550,9 +485,7 @@ impl Ui {
             .filter(|e| e.alive && e.owner == me.owner && e.id != id)
             .filter_map(|e| {
                 let b = g.entities.building(e.id)?;
-                (b.site.is_none()
-                    && wusel_game::trade::is_trade_building(b.btype)
-                    && wusel_game::trade::is_port(b.btype) == port)
+                g.trade_possible(id, e.id)
                     .then_some((e.pos.dist(me.pos), e.id, b.btype, e.pos))
             })
             .collect();

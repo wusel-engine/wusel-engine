@@ -57,7 +57,7 @@ pub struct Seas {
     sizes: Vec<u32>,
     pub harbors: Vec<HarborPlace>,
     /// Harbour place per node (index + 1).
-    harbor: Vec<u16>,
+    pub(crate) harbor: Vec<u16>,
 }
 
 /// Smaller waters are ponds, no ship goes there.

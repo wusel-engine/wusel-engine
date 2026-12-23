@@ -38,7 +38,15 @@ pub type Translate<'a> = &'a dyn Fn(&Message) -> Option<String>;
 pub struct Options<'a> {
     /// Without it all texts are English.
     pub translate: Option<Translate<'a>>,
+    /// The folder of a scenario such as `campaigns/fri02.wmf`: it can have
+    /// units of its own in `scripting/tribes`.
+    pub scenario: Option<&'a str>,
 }
+
+/// What a scenario's folder with units is called.
+const OWN_UNITS: &str = "scripting/tribes";
+/// What a scenario can add to a tribe.
+const OWN_LISTS: [&str; 3] = ["wares_order", "workers_order", "buildings"];
 
 /// A table given to a `new_…` function.
 pub struct Unit {
@@ -144,6 +152,7 @@ impl Loader<'_> {
     /// Runs a script and copies what it returns.
     fn run(&mut self, path: &str) -> Res<Ran> {
         let source = self.source(path)?;
+        let scenario = self.options.scenario;
         let mut lua = self.lua();
         lua.set_global("wl", Value::Host(WL));
         let mut host = UnitHost {
@@ -151,7 +160,9 @@ impl Loader<'_> {
             created: Vec::new(),
             changes: Vec::new(),
         };
-        let result = lua.run(&mut host, path, &source);
+        // (a map's scripts know their place in the map only)
+        let place = scenario.and_then(|s| path.strip_prefix(s)).and_then(|p| p.strip_prefix('/')).unwrap_or(path);
+        let result = lua.run(&mut host, place, &source);
         let (created, changes) = (host.created, host.changes);
         self.spent(&lua);
         let result = tree::copy(&lua, &result?, &mut self.entries).within(path)?;
@@ -162,7 +173,7 @@ impl Loader<'_> {
         })
     }
 
-    fn run_table(&mut self, path: &str) -> Res<Rc<Tree>> {
+    pub fn run_table(&mut self, path: &str) -> Res<Rc<Tree>> {
         match self.run(path)?.result {
             Some(Node::Table(t)) => Ok(t),
             _ => Err(format!("{path} does not return a table")),
@@ -240,6 +251,9 @@ impl Loader<'_> {
         for (i, addon) in with_units.iter().enumerate() {
             let place = Some((i as u32 + 1, addon.category));
             self.register(&addon.folder(), place, &mut units);
+        }
+        if let Some(scenario) = self.options.scenario {
+            self.register(&format!("{scenario}/{OWN_UNITS}"), None, &mut units);
         }
 
         // A script can define several units and runs only once.
@@ -351,6 +365,8 @@ impl Loader<'_> {
                 ));
             }
         }
+        let own = self.options.scenario.map(|s| format!("{s}/{OWN_UNITS}/init.lua")).filter(|s| self.files.exists(s));
+        let own = own.and_then(|s| self.run_table(&s).map_err(|e| self.errors.push(e)).ok());
         let mut out = Vec::new();
         for (folder, addon) in folders {
             for entry in self.files.list(&folder) {
@@ -360,7 +376,7 @@ impl Loader<'_> {
                 if !entry.folder || !self.files.exists(&init) || self.files.exists(&register) {
                     continue;
                 }
-                match self.tribe(&init, units) {
+                match self.tribe(&init, own.as_deref(), units) {
                     Ok(info) => out.push((info, addon.clone())),
                     Err(e) => self.errors.push(e),
                 }
@@ -369,7 +385,8 @@ impl Loader<'_> {
         out
     }
 
-    fn tribe(&mut self, init: &str, units: &mut Vec<Unit>) -> Res<Rc<Tree>> {
+    /// `own`: what a scenario adds to its tribes.
+    fn tribe(&mut self, init: &str, own: Option<&Tree>, units: &mut Vec<Unit>) -> Res<Rc<Tree>> {
         let info = self.run_table(init)?;
         let name = info.str("name").within(init)?;
         let script = info.str("script").within(init)?;
@@ -380,11 +397,12 @@ impl Loader<'_> {
             if kind != "tribe" || table.str("name").within(&script)? != name {
                 return Err(format!("{script}: only the tribe '{name}' is expected"));
             }
+            let more = own.map(|t| t.opt_table(&name)).transpose()?.flatten();
             units.push(Unit {
                 kind,
                 name: name.clone(),
                 attributes: Vec::new(),
-                table,
+                table: more.map_or_else(|| table.clone(), |m| Rc::new(table.joined(m, &OWN_LISTS))),
                 addon: 0,
                 script: script.clone(),
             });

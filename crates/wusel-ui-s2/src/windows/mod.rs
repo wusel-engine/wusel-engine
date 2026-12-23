@@ -3,6 +3,7 @@
 //! original looks different from Return to the Roots, the pictures in the
 //! manual decided.
 
+pub mod extras;
 pub mod house;
 pub mod map;
 pub mod menu;

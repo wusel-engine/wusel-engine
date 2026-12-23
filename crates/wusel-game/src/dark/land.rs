@@ -1,5 +1,5 @@
 //! Dark land (flag 0x04,landscape bit 0x40): turning cells dark or green,
-//! Dark Tribe placement (`CheckForBuildDarkTribe`,step 7) and the collapse
+//! Dark Tribe placement and the collapse
 //! of Dark Tribe buildings whose surroundings were turned green.
 
 use super::{DarkEvent, SLAVE, Task, bt};
@@ -94,6 +94,36 @@ impl Game {
         n
     }
 
+    /// Land dark gardeners turn dark: not mountains, not what nobody can walk on.
+    pub(crate) fn may_darken(&self, p: Pos) -> bool {
+        self.is_land_cell(p) && {
+            let g = self.world.ground[self.world.idx(p)];
+            ground::props(g) & ground::BLOCKED == 0 && g & 0xF0 != 0x20
+        }
+    }
+
+    /// A dark gardener's work, or a shadow herb's (`around`: its cell and most of the six next to
+    /// it). Green cells that have only dark ones around them turn dark, too.
+    pub(crate) fn darken(&mut self, at: Pos, around: bool) {
+        let cells = Spiral::get().up_to(1);
+        for (k, e) in cells.iter().enumerate().take(if around { 7 } else { 1 }) {
+            if k > 0 && k != 6 && self.rng.next() & 0xFFFF < 0x4000 {
+                continue;
+            }
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            if !self.may_darken(c) || !self.set_land_dark(c, true) {
+                continue;
+            }
+            for (dx, dy) in DIRS {
+                let hole = c.offset(dx, dy);
+                let closed = |q: Pos| !self.world.inside(q) || self.is_dark(q);
+                if self.is_land_cell(hole) && DIRS.iter().all(|&(x, y)| closed(hole.offset(x, y))) {
+                    self.set_land_dark(hole, true);
+                }
+            }
+        }
+    }
+
     /// A growing or grown Dark Tribe mushroom stands on `p`.
     pub fn mushroom_at(&self, p: Pos) -> bool {
         if !self.world.inside(p) {
@@ -104,7 +134,7 @@ impl Game {
             && self.world.deco_stage[i] < crate::crops::STAGE_CUT
     }
 
-    /// `CheckForBuildDarkTribe`: every footprint cell is dark land, free
+    /// A building of the Dark Tribe may stand here: every footprint cell is dark land, free
     /// (no flags but the dark one among the placement mask) and not owned
     /// by another player. No levelling. (Rule chosen;.)
     pub fn check_build_dark(&self, player: u8, btype: u16, at: Pos) -> Option<BuildCheck> {
@@ -153,13 +183,12 @@ impl Game {
             return;
         };
         if b.btype == bt::KOPTER_HALL {
-            self.dark.halls.entry(id).or_insert(super::Hall {
-                uid,
-                boards: 0,
-                iron: 0,
-                kopter: 0,
-                kopter_uid: 0,
-            });
+            const PLACES: usize = 20;
+            let (at, owner) = (e.pos, e.owner);
+            self.dark.halls.entry(id).or_insert(super::Hall { uid, ..Default::default() });
+            if let Some(p) = self.dark_player(owner).filter(|p| p.halls.len() < PLACES && !p.halls.contains(&at)) {
+                p.halls.push(at);
+            }
         }
         self.dark.buildings.insert(id, uid);
     }
@@ -229,6 +258,10 @@ impl Game {
             }
             self.free_slaves(id, by);
         }
+        let tick = self.tick;
+        if let Some(p) = self.dark_player(owner).filter(|_| btype == bt::KOPTER_HALL) {
+            p.hall_lost = tick;
+        }
         self.dark.events.push(DarkEvent::Collapsed {
             building: id,
             btype,
@@ -237,6 +270,8 @@ impl Game {
         });
         self.dark.buildings.remove(&id);
         self.dark.halls.remove(&id);
+        self.dark.farms.remove(&id);
+        self.notice(owner, at, crate::notices::Notice::Destroyed);
         self.demolish(id, false);
     }
 
@@ -264,7 +299,7 @@ impl Game {
         }
     }
 
-    /// A slave becomes a free carrier of player `to` (`ServantsFreed`).
+    /// A slave becomes a free carrier of player `to`.
     pub fn free_slave(&mut self, s: Id, to: u8) {
         let tribe = self.tribe_of(to);
         self.dark.workers.remove(&s);

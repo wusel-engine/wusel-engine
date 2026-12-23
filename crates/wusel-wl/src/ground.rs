@@ -118,6 +118,8 @@ pub enum Steps<'a> {
     Except(u8, &'a HashSet<Pt>),
     /// A road that keeps off these nodes.
     RoadExcept { player: u8, caps: u8, not: &'a HashSet<Pt> },
+    /// The same for a waterway.
+    Waterway { player: u8, not: &'a HashSet<Pt> },
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -493,6 +495,10 @@ impl Ground {
                 there & c != 0 || ((!last || at == At::Last) && here & c != 0)
             }
             Steps::RoadExcept { player, caps, not } => !not.contains(&to) && self.may_step(Steps::Road { player, caps }, from, to, dir, at),
+            Steps::Waterway { player, not } => {
+                let road = Steps::RoadExcept { player, caps: caps::SWIM | caps::WALK, not };
+                self.may_step(Steps::Ferry, from, to, dir, at) && self.may_step(road, from, to, dir, at)
+            }
             Steps::Road { player, caps: c } => {
                 let there = self.caps_for(player, to);
                 if there & c == 0 && (there & caps::WALK == 0 || self.caps_for(player, from) & c & caps::SWIM == 0) {
@@ -528,6 +534,15 @@ impl Ground {
         self.swimmable(p) || (self.walkable(p) && self.size.neighbours(p).iter().any(|q| self.swimmable(*q)))
     }
 
+    /// A ferry can go this way.
+    pub fn ferry_steps(&self, from: Pt, dir: Dir) -> bool {
+        self.may_step(Steps::Ferry, from, self.next(from, dir), dir, At::Usual)
+    }
+
+    pub fn reach_by_ferry(&self, p: Pt) -> bool {
+        self.may_end(Steps::Ferry, p)
+    }
+
     /// Whether it makes sense to look for a way there.
     fn may_end(&self, steps: Steps, p: Pt) -> bool {
         match steps {
@@ -536,7 +551,7 @@ impl Ground {
             }
             Steps::Within(c, nodes) => nodes.contains(&p) && self.may_end(Steps::Usual(c), p),
             Steps::Onto { .. } => true,
-            Steps::Ferry => self.swimmable(p) || (self.walkable(p) && Dir::ALL.iter().any(|d| self.may_step(Steps::Ferry, p, self.next(p, *d), *d, At::Usual))),
+            Steps::Ferry | Steps::Waterway { .. } => self.swimmable(p) || (self.walkable(p) && Dir::ALL.iter().any(|d| self.may_step(Steps::Ferry, p, self.next(p, *d), *d, At::Usual))),
         }
     }
 
@@ -637,6 +652,29 @@ impl Ground {
                 if !seen.contains(&q) && self.distance(center, q) <= radius && self.may_step(steps, p, q, d, if p == center { At::First } else { At::Usual }) {
                     seen.insert(q);
                     out.push(q);
+                }
+            }
+        }
+        out
+    }
+
+    /// The nodes in the order in which Widelands' own search comes past them:
+    /// always onwards from the newest one, and some nodes several times. Who
+    /// takes any of these at random finds those more often, which farms and
+    /// foresters have their yields from.
+    pub fn visits(&self, center: Pt, radius: u32, steps: Steps) -> Vec<Pt> {
+        const AROUND: [Dir; 6] = [Dir::NE, Dir::E, Dir::SE, Dir::SW, Dir::W, Dir::NW];
+        let mut done = HashSet::new();
+        let mut open = vec![center];
+        let mut out = Vec::new();
+        while let Some(p) = open.pop() {
+            out.push(p);
+            done.insert(p);
+            let at = if p == center { At::First } else { At::Usual };
+            for d in AROUND {
+                let q = self.next(p, d);
+                if !done.contains(&q) && self.distance(center, q) <= radius && self.may_step(steps, p, q, d, at) {
+                    open.push(q);
                 }
             }
         }

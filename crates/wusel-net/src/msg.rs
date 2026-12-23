@@ -222,8 +222,12 @@ pub fn compress(data: &[u8]) -> Vec<u8> {
     miniz_oxide::deflate::compress_to_vec(data, 6)
 }
 
+/// More bytes than any game state has.
+const MAX_RAW: usize = 1 << 30;
+
+/// `None`: damaged, or far larger than anything we pack.
 pub fn decompress(data: &[u8]) -> Option<Vec<u8>> {
-    miniz_oxide::inflate::decompress_to_vec(data).ok()
+    miniz_oxide::inflate::decompress_to_vec_with_limit(data, MAX_RAW).ok()
 }
 
 #[cfg(test)]

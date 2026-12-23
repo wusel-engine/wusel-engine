@@ -9,7 +9,7 @@
 use wusel_layout::{History, Layout};
 
 /// The number of the layouts in this file. Raise it when a stored type changes.
-pub const SAVE_FORMAT: u32 = 1;
+pub const SAVE_FORMAT: u32 = 2;
 
 macro_rules! layout {
     ($format:expr, $versions:expr, $file:expr) => {
@@ -19,11 +19,11 @@ macro_rules! layout {
 
 /// Colours, computer players, changed numbers, curves.
 pub static BESIDE: History =
-    History { root: "Beside", current: SAVE_FORMAT, layouts: &[layout!(1, "0.4.0 –", "beside/1.json")], renames: &[] };
+    History { root: "Beside", current: SAVE_FORMAT, layouts: &[layout!(2, "0.4.206 –", "beside/2.json"), layout!(1, "0.4.0 – 0.4.205", "beside/1.json")], renames: &[] };
 
 /// What connects two games on one map.
 pub static MIXED: History =
-    History { root: "Rest", current: SAVE_FORMAT, layouts: &[layout!(1, "0.4.0 –", "mixed/1.json")], renames: &[] };
+    History { root: "Rest", current: SAVE_FORMAT, layouts: &[layout!(2, "0.4.206 –", "mixed/2.json"), layout!(1, "0.4.0 – 0.4.205", "mixed/1.json")], renames: &[] };
 
 #[cfg(test)]
 mod tests {

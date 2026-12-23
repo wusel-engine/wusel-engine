@@ -8,7 +8,7 @@ use crate::sprite::SpriteRef;
 use wusel_formats::gfx::GfxFile;
 use wusel_formats::guidat::Control;
 use wusel_game::dark::set::{self, HOUSES};
-use wusel_game::dark::{ENDLESS, ORDER_SLOTS, play};
+use wusel_game::dark::{ENDLESS, ORDER_SLOTS, SPHERE, play};
 use wusel_game::entity::{Id, Kind};
 use wusel_game::game::{Command, Game};
 use wusel_game::military::{DARK_TRIBE, TowerOp, warrior_type, wt};
@@ -18,8 +18,7 @@ const PAGE: usize = 9;
 /// Its picture of boards becomes the one of mana.
 const MANA_ICON: u16 = 503;
 
-const SLOTS: [&str; 5] =
-    ["ui-dark-swordsmen", "ui-dark-bowmen", "ui-dark-shamans", "ui-dark-gardeners", "ui-dark-farmers"];
+const SLOTS: [&str; 4] = ["ui-dark-swordsmen", "ui-dark-bowmen", "ui-dark-shamans", "ui-dark-gardeners"];
 
 fn name(btype: u16) -> String {
     tr!(match btype {
@@ -234,7 +233,7 @@ impl Ui {
         match b.btype {
             set::FARM => {
                 line(self, slaves(play::FARM_SLAVES));
-                line(self, tr!("ui-dark-sphere", n = g.sphere_mana(id)));
+                line(self, tr!("ui-dark-sphere", mushrooms = SPHERE, n = g.sphere_mana(id)));
             }
             _ => {
                 if let Some(kind) = g.dark_seat(id) {

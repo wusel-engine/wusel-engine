@@ -237,11 +237,16 @@ fn geologist_marks_resources() {
     let Some(mut g) = game(VIKING) else { return };
     let start = g.players[0].start;
     let sector = g.tiling().sector(&g.world, start);
-    // a reachable mountain cell
-    let Some(m) = cells_near(start, 45).find(|&c| {
+    // a reachable mountain cell with room for a sign
+    let bare = |c: Pos| {
         g.world.inside(c)
             && g.world.ground[g.world.idx(c)] >> 4 == 2
-            && !g.world.blocked(c)
+            && g.world.flags[g.world.idx(c)] == 0
+            && cells_near(c, 1).all(|n| g.world.deco[g.world.idx(n)] == 0 && g.world.pile[g.world.idx(n)] == 0)
+    };
+    let Some(m) = cells_near(start, 45).find(|&c| {
+        bare(c)
+            && bare(c.offset(0, -1))
             && g.tiling().sector(&g.world, c) == sector
     }) else {
         return;
@@ -257,24 +262,23 @@ fn geologist_marks_resources() {
         },
     )]);
     assert!(g.specialist(geo).is_some());
-    let t = run_until(&mut g, 8000, |g| {
+    let t = run_until(&mut g, 60_000, |g| {
         matches!(g.entities.settler(geo).unwrap().activity, Activity::Idle)
     });
     let placed = signs(&g) - before;
     eprintln!("geologist done after {t:?}, {placed} signs");
     assert!(t.is_some(), "the geologist finishes");
     assert!(placed >= 4, "{placed} signs");
-    // signs show the resource below
-    for c in cells_near(m, 7) {
-        let s = c.offset(0, -1);
-        let d = g.world.deco[g.world.idx(s)];
-        if wusel_game::specialists::is_sign(d) {
-            assert_eq!(
-                d,
-                wusel_game::specialists::sign_for(g.world.resource[g.world.idx(c)])
-            );
-        }
+    // a sign shows what lies under itself, and there is room between two of them
+    let sign = |c: Pos| g.world.inside(c) && wusel_game::specialists::is_sign(g.world.deco[g.world.idx(c)]);
+    for s in cells_near(m, 40).filter(|&s| sign(s)) {
+        assert_eq!(
+            g.world.deco[g.world.idx(s)],
+            wusel_game::specialists::sign_for(g.world.resource[g.world.idx(s)])
+        );
+        assert!(!DIRS.iter().any(|&(dx, dy)| sign(s.offset(dx, dy))), "two signs side by side at {s:?}");
     }
+    assert!(sign(m.offset(0, -1)), "the first one is where he was sent");
 }
 
 #[test]
@@ -463,6 +467,74 @@ fn saboteur_damages_an_enemy_building() {
     assert!(t.is_some(), "the saboteur damages the building");
 }
 
+#[test]
+fn idle_saboteurs_look_for_buildings_themselves() {
+    let Some(mut g) = game(ISSOS) else { return };
+    let b = place(&mut g, 2, "WOODCUTTERHUT");
+    let at = g.entities.get(b).unwrap().pos;
+    let near = spawn(&mut g, 1, wusel_game::specialists::SABOTEUR, at.offset(0, 8));
+    let far = spawn(&mut g, 1, wusel_game::specialists::SABOTEUR, at.offset(0, 20));
+    let stood = g.entities.get(far).unwrap().pos;
+    // 16 points, one each time he hits: 13 ticks, three out of four times
+    let t = run_until(&mut g, 1500, |g| g.entities.get(b).is_none_or(|e| !e.alive));
+    assert!(t.is_some_and(|t| t > 200), "nobody asked him to, he breaks it down ({t:?})");
+    assert!(g.entities.get(near).is_some_and(|e| e.alive));
+    assert_eq!(g.entities.get(far).unwrap().pos, stood, "too far away");
+}
+
+#[test]
+fn residences_let_somebody_out_every_57_ticks() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let b = place(&mut g, 1, "RESIDENCEMEDIUM");
+    let inside = |g: &Game| g.entities.building(b).unwrap().to_release;
+    let all = inside(&g);
+    assert_eq!(all, 25);
+    run(&mut g, 40);
+    assert_eq!(all - inside(&g), 1);
+    run(&mut g, 57 * 4);
+    assert_eq!(all - inside(&g), 5);
+}
+
+/// The hut calls a wounded soldier to its door; the healer comes out, conjures, and the soldier is
+/// well again.
+#[test]
+fn the_healer_cures_wounded_soldiers() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let hut = place(&mut g, 1, "HEALERHUT");
+    run_until(&mut g, 2000, |g| g.entities.building(hut).unwrap().worker_inside).expect("a healer");
+    let at = g.entities.get(hut).unwrap().pos;
+    // (the place it watches is far off at first)
+    g.entities.building_mut(hut).unwrap().work_center = (8, 8);
+    let sword = unit(&mut g, 1, 29, at.offset(8, 8));
+    let hp = g.entities.get(sword).unwrap().health;
+    run(&mut g, 100);
+    assert_eq!(g.entities.building(hut).unwrap().counter, 0, "nobody is wounded");
+    g.entities.get_mut(sword).unwrap().health = hp / 4;
+    let healer = g.entities.building(hut).unwrap().worker;
+    let mut seen = false;
+    let done = run_until(&mut g, 2000, |g| {
+        seen |= g.on_map(healer) || g.entities.settler(healer).is_some_and(|s| matches!(s.activity, wusel_game::entity::Activity::Job(_)));
+        g.entities.get(sword).unwrap().health == hp
+    });
+    assert!(done.is_some_and(|t| t > 30), "{done:?}");
+    assert!(seen, "the healer worked");
+}
+
+#[test]
+fn a_woodcutter_without_trees_says_so() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let hut = place(&mut g, 1, "WOODCUTTERHUT");
+    run_until(&mut g, 2000, |g| g.entities.building(hut).unwrap().worker_inside).expect("a woodcutter");
+    let at = g.entities.get(hut).unwrap().pos;
+    let told = |g: &Game| g.notices.iter().any(|n| *n == (1, at, wusel_game::notices::Notice::NoWood));
+    assert!(run_until(&mut g, 1000, told).is_none(), "there are trees");
+    for c in cells_near(at, 74).filter(|&c| g.world.inside(c)).collect::<Vec<_>>() {
+        let i = g.world.idx(c);
+        g.world.deco[i] = 0;
+    }
+    assert!(run_until(&mut g, 20_000, told).is_some(), "no wood, and not a word");
+}
+
 // ------------------------------------------------------------- military
 
 #[test]
@@ -551,6 +623,56 @@ fn squad_leader_regroups_his_group() {
     assert!(near >= 4, "{near} members followed");
 }
 
+// ------------------------------------------------------------- objects
+
+/// Flags of the rings 0, 1 and 2 around `p`: can one stand there, can one build there.
+fn rings(g: &Game, p: Pos) -> [(usize, usize); 3] {
+    use wusel_game::world::flag;
+    [0usize, 1, 2].map(|r| {
+        let sp = Spiral::get();
+        let cells = &sp.entries[sp.first(r)..=sp.last(r)];
+        let count = |f: u8| {
+            let with = |e: &&wusel_game::grid::SpiralEntry| g.world.flag(p.offset(e.dx as i32, e.dy as i32), f);
+            cells.iter().filter(with).count()
+        };
+        (count(flag::BLOCKED), count(flag::DECO))
+    })
+}
+
+/// A tree keeps the ground around it from being built on, a heap of stones blocks it: until it
+/// is gone. Then everything is free again.
+#[test]
+fn felled_trees_and_quarried_stones_free_their_ground() {
+    let Some(mut g) = game(ROMAN) else { return };
+    let at = open_cell(&g, g.players[0].start);
+    // a planted tree
+    g.plant(at, wusel_game::ids::plant::TREE);
+    assert_eq!(rings(&g, at), [(1, 1), (0, 6), (0, 0)]);
+    run(&mut g, 31 * 130);
+    assert_eq!(rings(&g, at), [(1, 1), (0, 6), (0, 0)], "grown");
+    for _ in 0..20 {
+        g.work_on_object(at);
+    }
+    g.gather_from(at);
+    run(&mut g, 31 * 20);
+    assert_eq!(g.world.deco[g.world.idx(at)], 0, "felled and gone");
+    assert_eq!(rings(&g, at), [(0, 0); 3], "room to build again");
+    // a heap of the map, alone on its ground
+    let heap = cells_near(at, 100)
+        .filter(|&c| g.world.inside(c) && wusel_game::nature::stone_size(g.world.deco[g.world.idx(c)]).is_some())
+        .find(|&c| {
+            rings(&g, c) == [(1, 1), (6, 6), (0, 12)]
+                && cells_near(c, 5).skip(1).all(|q| !g.world.inside(q) || g.world.deco[g.world.idx(q)] == 0)
+                && cells_near(c, 3).all(|q| g.world.inside(q) && g.world.ground[g.world.idx(q)] == 16)
+        });
+    if let Some(c) = heap {
+        while g.world.deco[g.world.idx(c)] != 0 {
+            assert!(g.gather_from(c));
+        }
+        assert_eq!(rings(&g, c), [(0, 0); 3], "nothing in the way where the stones were");
+    }
+}
+
 // ------------------------------------------------------------- spells
 
 fn open_cell(g: &Game, p: Pos) -> Pos {
@@ -586,6 +708,17 @@ fn gift_and_convert_goods() {
     let after = anywhere_units(&g);
     eprintln!("gift: {before} → {after} units");
     assert!(after > before);
+    // the piles lie close together, but no two side by side
+    let gifts: Vec<Pos> = g
+        .entities
+        .iter()
+        .filter(|e| e.alive && e.pos.dist(c) <= 4 && matches!(&e.kind, Kind::Pile(_)))
+        .map(|e| e.pos)
+        .collect();
+    assert!(gifts.len() >= 3, "{gifts:?}");
+    for (k, p) in gifts.iter().enumerate() {
+        assert!(gifts[k + 1..].iter().all(|q| p.dist(*q) > 1), "{gifts:?}");
+    }
     // Roman convert: fish → stone (engine default), 6 units
     let p = cells_near(c, 6)
         .find(|&q| g.world.free(q) && g.world.pile[g.world.idx(q)] == 0)
@@ -694,6 +827,36 @@ fn terrain_resources_and_stones() {
             assert!(total(&g) >= before + 40);
         }
     }
+}
+
+/// Desert ends in its border pictures and keeps away from paths; snow becomes rock.
+#[test]
+fn changed_ground_has_borders() {
+    const PATH: u8 = 28;
+    let Some(mut g) = game(MAYA) else { return };
+    let c = open_cell(&g, g.players[0].start);
+    for q in cells_near(c, 9) {
+        let i = g.world.idx(q);
+        (g.world.ground[i], g.world.deco[i]) = (16, 0);
+    }
+    let path = c.offset(5, 0);
+    let i = g.world.idx(path);
+    g.world.ground[i] = PATH;
+    g.cast_spell_free(1, 3, c);
+    run(&mut g, 40);
+    let ground = |g: &Game, q: Pos| g.world.ground[g.world.idx(q)];
+    assert_eq!(ground(&g, c), 64);
+    assert_eq!(ground(&g, path), PATH);
+    assert!(cells_near(path, 2).all(|q| ground(&g, q) >> 4 != 4), "grass stays along the path");
+    for q in cells_near(c, 7).filter(|&q| ground(&g, q) == 64) {
+        assert!(cells_near(q, 1).all(|n| ground(&g, n) >> 4 == 4), "bare desert next to grass at {q:?}");
+    }
+
+    let snow = g.world.idx(c);
+    g.world.ground[snow] = 0x80;
+    g.cast_spell_free(1, 3, c);
+    run(&mut g, 3);
+    assert_eq!(ground(&g, c) >> 4, 2, "the snow has melted");
 }
 
 // ------------------------------------------------------------- economy mode

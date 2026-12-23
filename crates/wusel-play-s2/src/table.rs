@@ -2,6 +2,7 @@
 
 //! The table: everybody at this screen, playing one match.
 
+use crate::aid::{self, Military};
 use crate::answers::ClientInfo;
 use crate::doing::{Act, Now};
 use crate::eyes::{self, Among};
@@ -22,12 +23,15 @@ use crate::words::{self, Word};
 use anyhow::Context as _;
 use std::path::PathBuf;
 use std::sync::Arc;
+use wusel_formats_s2::Image;
 use wusel_formats_s2::content::sound;
+use wusel_formats_s2::lbm::Lbm;
 use wusel_gpu::{Camera, Gpu};
 use wusel_input::device::{KEYBOARD, MOUSE, TOUCH};
 use wusel_input::devices::Devices;
 use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
+use wusel_input::mapper::Phase;
 use wusel_input::seat::{KeyboardMouse, SeatEvent};
 use wusel_looks::s1::S1Look;
 use wusel_looks::s4::S4Look;
@@ -35,7 +39,8 @@ use wusel_s2::State;
 use wusel_s2::campaign::HUMAN;
 use wusel_s2::commands::{Command, Refused};
 use wusel_s2::figures::Role;
-use wusel_s2::geometry::Pt;
+use wusel_s2::data::Quality;
+use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::ground::Ground as _;
 use wusel_s2::notes::Note;
 use wusel_s2::object::Kind;
@@ -43,10 +48,10 @@ use wusel_ui_s2::art::Art;
 use wusel_ui_s2::first::art::FirstArt;
 use wusel_ui_s2::gpu::Pictures;
 use wusel_ui_s2::look::FirstTexts;
-use wusel_ui_s2::game::{self as ui, Action, Click, Game, Road, Setting};
+use wusel_ui_s2::game::{self as ui, Action, Click, Game, Point, Road, Setting};
 use wusel_ui_s2::gpu::Renderer;
 use wusel_ui_s2::paint::Painter;
-use wusel_view_s2::look::{Look, MarkInfo};
+use wusel_view_s2::look::{Look, MarkInfo, Site};
 use wusel_view_s2::s2look::S2Look;
 use wusel_view_s2::scene::{Land, Mark, Player, RoadKind};
 use wusel_view_s2::view;
@@ -113,6 +118,10 @@ pub struct Table {
     /// Seconds of the clock when the next bird sings.
     bird: f64,
     out: Vec<Out>,
+    /// The folder of Settlers II.
+    home: PathBuf,
+    /// A chapter is over: a picture and the words below it, until somebody presses something.
+    closing: Option<(Arc<Image>, String)>,
 }
 
 /// What the first game brings along: how it looks, its interface and its words.
@@ -158,7 +167,7 @@ impl Table {
         anyhow::ensure!(terrain.triangles.len() == size.count(), "the terrain is that of another map");
         // Every player has a name, also one nobody told about.
         for i in who.len()..state.players.len() {
-            who.push(Who { name: format!("{}", i + 1), color: [200; 3], portrait: None, ping: None });
+            who.push(Who { name: format!("{}", i + 1), color: [200; 3], ping: None });
         }
         let landscape = terrain.landscape;
         let nations: Vec<_> = state.players.iter().map(|p| names::nation(p.nation)).collect();
@@ -176,7 +185,8 @@ impl Table {
             }
         }
         match S2Look::open(&files.s2, landscape).context("graphics of Settlers II") {
-            Ok(s2look) => {
+            Ok(mut s2look) => {
+                s2look.national_catapults = options.national_catapults;
                 if first.is_none() {
                     let own = who.iter().zip(&nations).map(|(w, &nation)| shades(&s2look, nation, w.color));
                     colors = own.collect();
@@ -236,6 +246,8 @@ impl Table {
             dice: 1,
             bird: 0.0,
             out: Vec::new(),
+            home: files.s2.clone(),
+            closing: None,
         };
         table.set_seats(gpu, state, seats)?;
         Ok(table)
@@ -561,8 +573,10 @@ impl Table {
             self.places[i].turn_pages(around!(self, state));
         }
         self.hold();
+        let paused = self.shared.mode.paused;
         let mut out = std::mem::take(&mut self.out);
         for (i, place) in self.places.iter_mut().enumerate() {
+            place.ui.paused = paused;
             out.append(&mut place.out);
             if let Some((x, y)) = place.warp.take() {
                 self.input.player_mut(i).pointer.place(x, y);
@@ -616,6 +630,12 @@ impl Table {
         let a = around!(self, state);
         let place = &mut self.places[i];
         match out {
+            input::Out::Act(act) if self.closing.is_some() => {
+                if act.phase == Phase::Down {
+                    self.closing = None;
+                    self.out.push(Out::Leave);
+                }
+            }
             input::Out::Act(act) => place.act(a, act),
             input::Out::Pointer { x, y, warp } => {
                 place.pointer_moved(a, x, y);
@@ -714,6 +734,12 @@ impl Table {
             Action::Save(name) => self.out.push(Out::Save(name)),
             Action::Load(name) => self.out.push(Out::Load(name)),
             Action::Quit => self.out.push(Out::Leave),
+            Action::EnterGate => {
+                self.closing = self.behind_the_gate();
+                if self.closing.is_none() {
+                    self.out.push(Out::Leave);
+                }
+            }
             Action::Play(click) => {
                 let heard = Heard { sound: click.sound(), at: None, seat: i, volume: 1.0, pan: 0.0 };
                 self.out.push(Out::Sound(heard));
@@ -831,6 +857,14 @@ impl Table {
         }
     }
 
+    /// What the end of a chapter shows.
+    fn behind_the_gate(&self) -> Option<(Arc<Image>, String)> {
+        let (file, words, chapter) = self.shared.book.behind_the_gate()?;
+        let picture = Lbm::open(&wusel_formats_s2::resolve(&self.home, file)).ok()?;
+        let words = words.map_or(String::new(), |n| self.shared.look.texts.game(n).replace("%d", &chapter.to_string()));
+        Some((Arc::new(picture.picture.rgba(&picture.palette)), words))
+    }
+
     /// Nobody should lose time by reading what a mission has to tell.
     fn hold(&mut self) {
         let mode = self.shared.mode;
@@ -898,6 +932,8 @@ impl Table {
                     let text = format!("{} {}", name(*player as usize), Word::Defeated.get(language));
                     self.places.iter_mut().for_each(|p| p.say(clock, text.clone()));
                 }
+                // A page of the diary tells it.
+                Note::Won { .. } if state.mission.is_some() => {}
                 Note::Won { players } => {
                     let won = (0..names.len()).filter(|p| players >> p & 1 != 0).map(name);
                     let text = format!("{} {}", Word::Won.get(language), won.collect::<Vec<_>>().join(", "));
@@ -1172,17 +1208,46 @@ impl Table {
         Some(more)
     }
 
+    /// The first game's pointer, which stays where the player has put it: what fits there, dots
+    /// around it, and where the house's flag would be.
+    fn chosen(&self, state: &State, place: &Place, at: Point) -> Vec<Mark> {
+        let p = names::rules_point(at);
+        let quality = |p| place.seat.player.map_or(Quality::Nothing, |player| state.quality(p, player));
+        let site = names::site_mark(quality(p)).filter(|_| state.flag_at(p).is_none());
+        let flag = state.world.next(p, Dir::SE);
+        let has_flag = site.is_some_and(|s| s != Site::Flag) && state.flag_at(flag).is_none();
+        let around = Dir::ALL.map(|d| {
+            let q = names::point(state.world.next(p, d));
+            let what = if d == Dir::SE && has_flag { MarkInfo::Site(Site::Flag) } else { MarkInfo::Beside };
+            Mark::new(q.x, q.y, what)
+        });
+        std::iter::once(Mark::new(at.x, at.y, MarkInfo::Cursor(site))).chain(around).collect()
+    }
+
     fn marks(&self, state: &State, i: usize, window: &view::Window) -> Vec<Mark> {
         let place = &self.places[i];
         let land = place.land(&self.shared);
+        let options = &self.shared.options;
         let mut marks = Vec::new();
         if self.shared.bare {
             return marks;
         }
+        let is_first = self.shared.look.first.is_some();
         if let Some(player) = place.seat.player.filter(|_| place.aid) {
             for p in eyes::nodes(land, window) {
                 if let Some(site) = names::site_mark(state.quality(p, player)) {
                     marks.push(Mark::new(p.x, p.y, MarkInfo::Site(site)));
+                    if options.military_aid != Military::Off && aid::military_site(state, p, player) {
+                        marks.push(Mark::new(p.x, p.y, MarkInfo::Military));
+                    }
+                }
+            }
+        }
+        if let Some(player) = place.seat.player.filter(|_| options.military_aid == Military::Attack) {
+            let finder = &mut *self.shared.finder.borrow_mut();
+            for p in eyes::nodes(land, window) {
+                if place.targets.attackable(state, finder, player, p) {
+                    marks.push(Mark::new(p.x, p.y, MarkInfo::Target));
                 }
             }
         }
@@ -1194,16 +1259,34 @@ impl Table {
                 let at = wusel_view_s2::look::Direction::ALL.iter().position(|&o| o == d).unwrap_or(0);
                 wusel_view_s2::look::Direction::ALL[(at + 3) % 6]
             });
-            marks.extend(Mark::road(land, (end.x, end.y), &next, back));
-        }
-        if let Some(p) = place.ui.chosen_point() {
-            marks.push(Mark::new(p.x, p.y, MarkInfo::Selected));
+            let road = if is_first { Mark::road_of_first } else { Mark::road };
+            marks.extend(road(land, (end.x, end.y), &next, back));
+        } else if let Some(p) = place.ui.chosen_point() {
+            if is_first {
+                marks.extend(self.chosen(state, place, p));
+            } else {
+                marks.push(Mark::new(p.x, p.y, MarkInfo::Selected));
+            }
         }
         // Nothing hovers over the map while a finger or a window is used.
         let steps = place.contexts(&self.shared).contains(&input_context::MENU);
-        if !place.touch && !steps && !place.waiting {
-            let p = place.node(&self.shared);
-            let q = names::rules_point(p);
+        let hovers = !place.touch && !steps && !place.waiting;
+        let q = names::rules_point(place.node(&self.shared));
+        if options.ui.ranges {
+            // Of the building in a menu, else of the one below the pointer.
+            let game = self.shared.answers(state, place.viewpoint(&self.shared));
+            let menu = place.ui.range(&game).map(|(at, reach)| (names::rules_point(at), u32::from(reach)));
+            let here = || {
+                let known = aid::known(state, place.seat.player, q).filter(|_| hovers && !place.over_window(around!(self, state)));
+                known.map(|typ| (q, state.reach(typ)))
+            };
+            if let Some((center, reach)) = menu.or_else(here) {
+                let ring = aid::ring(state, center, reach);
+                marks.extend(ring.into_iter().map(|p| Mark::new(p.x, p.y, MarkInfo::Range)));
+            }
+        }
+        if hovers && (!is_first || self.shared.options.ui.direct_windows) {
+            let p = names::point(q);
             let site = place.seat.player.and_then(|player| names::site_mark(state.quality(q, player)));
             marks.push(Mark::new(p.x, p.y, MarkInfo::Cursor(site)));
         }
@@ -1226,6 +1309,9 @@ impl Table {
         overlay::texts(place, a, self.banner.as_deref(), &mut above);
         if self.places.len() > 1 || self.area.is_some() {
             overlay::frame(place, &mut above);
+        }
+        if let Some((picture, words)) = &self.closing {
+            overlay::closing(place, picture, words, &mut above);
         }
         draws.extend(above.out);
         let (origin, scale) = ((place.area.x, place.area.y), place.ui.scale());

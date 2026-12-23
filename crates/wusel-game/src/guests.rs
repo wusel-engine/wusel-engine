@@ -157,12 +157,10 @@ impl Game {
             self.gather_from(p);
         } else {
             // (what makes it grow notices that it is gone)
+            let obj = self.world.deco[i];
             self.world.deco[i] = 0;
-            self.world.flags[i] &= !(flag::BLOCKED | flag::DECO);
             self.world.deco_version += 1;
-            if let Some(t) = self.tiling.as_mut() {
-                t.update(&self.world, &[p]);
-            }
+            self.unmark_object(p, obj);
         }
     }
 
@@ -319,6 +317,7 @@ impl Game {
         if let Some(p) = self.mil_player(old) {
             p.towers_lost += 1;
         }
+        self.notice(old, at, crate::notices::Notice::Captured);
         self.mil.events.push(MilEvent::Captured { building: id, from: old, to: player });
     }
 }

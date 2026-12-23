@@ -9,9 +9,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::program::{
-    AnimationId, CritterAction, ImmovableAction, Program, SiteAction, WorkerAction,
-};
+use crate::program::{AnimationId, CritterAction, ImmovableAction, Program, SiteAction, WorkerAction};
 use crate::start::StartingCondition;
 
 macro_rules! ids {
@@ -593,6 +591,36 @@ impl Object {
 }
 
 impl Data {
+    /// How far a building works, from the nearest ring on.
+    pub fn reach(&self, kind: BuildingId) -> Vec<u32> {
+        let b = &self.buildings[kind.index()];
+        let mut all = Vec::new();
+        match &b.kind {
+            BuildingKind::ProductionSite(site) | BuildingKind::TrainingSite(site, _) => {
+                let worker = site.working_positions.first().map(|w| &self.workers[w.0.index()]);
+                for action in site.programs.iter().flat_map(|p| &p.program.actions) {
+                    match action {
+                        SiteAction::Mine { radius, .. } | SiteAction::Construct { radius, .. } => all.push(*radius),
+                        SiteAction::CallWorker { program, .. } => {
+                            let actions = worker.and_then(|w| w.program(program)).into_iter().flat_map(|p| &p.actions);
+                            all.extend(actions.filter_map(|a| match a {
+                                WorkerAction::FindObject { radius, .. } => *radius,
+                                WorkerAction::FindSpace { radius, .. } => Some(*radius),
+                                _ => None,
+                            }));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => all.push(b.conquers()),
+        }
+        all.retain(|r| *r > 0);
+        all.sort();
+        all.dedup();
+        all
+    }
+
     pub fn ware(&self, name: &str) -> Option<WareId> {
         position(&self.wares, name, |w| &w.object.name).map(WareId)
     }

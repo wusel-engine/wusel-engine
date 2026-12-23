@@ -127,18 +127,21 @@ impl Args {
 
 /// A local that functions have captured: still on a stack, or on its own.
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub(crate) enum Cell {
+#[serde(rename = "LuaCell")]
+pub enum Cell {
     Open(Ref, u32),
     Shut(Value),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename = "LuaClosure")]
 pub(crate) struct Closure {
     proto: Ref,
     ups: Vec<Ref>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename = "LuaFrame")]
 struct Frame {
     closure: Ref,
     pc: u32,
@@ -153,6 +156,7 @@ struct Frame {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename = "LuaStatus")]
 pub enum Status {
     /// Not begun, or waiting in `yield`.
     Waiting,
@@ -165,6 +169,7 @@ pub enum Status {
 /// Where what `yield` or `resume` give goes, how many are wanted, and whether
 /// `pcall` says first that it went well.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(rename = "LuaWait")]
 struct Wait {
     to: u32,
     want: i32,
@@ -172,6 +177,7 @@ struct Wait {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename = "LuaThread")]
 pub(crate) struct Thread {
     pub status: Status,
     stack: Vec<Value>,
@@ -210,6 +216,7 @@ impl Thread {
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename = "LuaHeap")]
 struct Heap {
     tables: Arena<Table>,
     closures: Arena<Closure>,

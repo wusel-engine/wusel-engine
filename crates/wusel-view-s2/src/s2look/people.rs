@@ -129,10 +129,24 @@ pub(super) fn carrier(
     y: f32,
 ) {
     let picture = match good {
-        Some(good) => figure(CARRIER, good.carrier_set(), fat, dir, step),
-        None => figure(JOB, 0, fat, dir, step),
+        Some(good) if !Good::EXTRA.contains(&good) => {
+            figure(CARRIER, good.carrier_set(), fat, dir, step)
+        }
+        _ => figure(JOB, 0, fat, dir, step),
     };
     person(out, picture, dir, step, x, y);
+    shoulder(out, good, dir, step, x, y);
+}
+
+/// The game has nobody who carries a good of the addons: it lies on his shoulder.
+fn shoulder(out: &mut Parts, good: Option<Good>, dir: Direction, step: usize, x: f32, y: f32) {
+    if let Some(good) = good.filter(|g| Good::EXTRA.contains(g)) {
+        const PLACE: [[f32; 2]; 6] =
+            [[-1.0, -15.0], [-3.0, -14.0], [3.0, -14.0], [1.0, -15.0], [3.0, -15.0], [-3.0, -15.0]];
+        let [dx, dy] = PLACE[dir as usize];
+        let nod = if matches!(step % 4, 1 | 2) { 1.0 } else { 0.0 };
+        ware(out, good, extra::Place::Donkey, x + dx, y + dy + nod);
+    }
 }
 
 pub(super) fn settler(what: &SettlerInfo, out: &mut Parts) {
@@ -152,7 +166,7 @@ pub(super) fn settler(what: &SettlerInfo, out: &mut Parts) {
             sprite(out, MAP, content::map::donkey(dir, step), 0.0, 0.0);
             if let Some(good) = good {
                 let [x, y] = DONKEY_GOOD[dir as usize][step];
-                out.push(map(good.on_donkey())).at(x as f32, y as f32);
+                ware(out, good, extra::Place::Donkey, x as f32, y as f32);
             }
         }
         (Person::Boat, good) => {
@@ -160,7 +174,7 @@ pub(super) fn settler(what: &SettlerInfo, out: &mut Parts) {
             out.push(id(BOAT, dir as usize * 8 + step));
             if let Some(good) = good {
                 let [x, y] = BOAT_GOOD[dir as usize];
-                out.push(map(good.on_donkey())).at(x as f32, y as f32);
+                ware(out, good, extra::Place::Donkey, x as f32, y as f32);
             }
         }
         (Person::Carrier { fat }, good) => carrier(out, good, fat, dir, step, 0.0, 0.0),
@@ -168,6 +182,10 @@ pub(super) fn settler(what: &SettlerInfo, out: &mut Parts) {
         (Person::Worker(job), None) => walker(out, job, what.nation, dir, step, 0.0, 0.0),
         (Person::Worker(job), Some(good)) => {
             let (_, fat) = job.bob_set(what.nation);
+            if Good::EXTRA.contains(&good) {
+                walker(out, job, what.nation, dir, step, 0.0, 0.0);
+                return shoulder(out, Some(good), dir, step, 0.0, 0.0);
+            }
             match carrying_set(job, good) {
                 Some(set) => person(out, figure(JOB, set, fat, dir, step), dir, step, 0.0, 0.0),
                 None => carrier(out, Some(good), fat, dir, step, 0.0, 0.0),
@@ -345,6 +363,7 @@ mod tests {
             carrying: None,
             direction: Direction::East,
             pose: Pose::Stand,
+            armored: false,
         };
         let at = |what: &mut SettlerInfo, action, done| {
             what.pose = Pose::Work(action, Progress::new(done, 1000));
@@ -376,6 +395,7 @@ mod tests {
             carrying: Some(Good::Bread),
             direction: Direction::SouthWest,
             pose: Pose::Walk { cycle: 1.5 },
+            armored: false,
         };
         let shadow = (900 + 2 * 8 + 4, true);
         assert_eq!(

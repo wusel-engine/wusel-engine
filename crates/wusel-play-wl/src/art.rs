@@ -26,6 +26,8 @@ pub enum Image {
     Tinted(&'static str, Rgb),
     /// A building as it stands on the land, in a player's colour.
     House(BuildingId, Rgb),
+    /// A tree, a rock and the like, by its number.
+    Thing(u32),
     /// Made by us; its number, with a version that says when it changed.
     Own(u32, u32),
 }
@@ -146,6 +148,7 @@ impl Art {
                 Some(p)
             }
             Image::House(b, color) => house(&self.files, &self.data.buildings.get(b.index())?.object, *color),
+            Image::Thing(n) => house(&self.files, &self.data.immovables.get(*n as usize)?.object, [255; 3]),
             Image::Own(n, version) => self.own.get(n).filter(|o| o.0 == *version).map(|o| o.1.clone()),
         }
     }

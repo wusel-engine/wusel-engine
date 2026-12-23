@@ -13,8 +13,9 @@ use crate::ground::{Dir, Kind, Pt, Steps, caps};
 use crate::immovable::growth;
 use crate::player::News;
 use crate::state::{Note, State, What};
+use wusel_formats_wl::growth::PRECISION;
 use wusel_formats_wl::model::{BuildingKind, ImmovableId, ResourceId, TerrainKind};
-use wusel_formats_wl::program::{Bob, Direction, FULL, FindBy, FindKind, SpaceSize, WalkTo, WorkerAction};
+use wusel_formats_wl::program::{Bob, Direction, FindBy, FindKind, SpaceSize, WalkTo, WorkerAction};
 
 /// Milliseconds after most commands.
 const NEXT: u32 = 10;
@@ -137,7 +138,7 @@ impl State {
                 let mut best: Vec<(u32, ImmovableId)> = Vec::new();
                 for (i, d) in data.immovables.iter().enumerate() {
                     if attributes.iter().any(|a| d.object.attributes.binary_search(a).is_ok()) {
-                        let chance = d.terrain_affinity.as_ref().map_or(u32::from(FULL), |a| growth(self, a, at));
+                        let chance = d.terrain_affinity.as_ref().map_or(PRECISION, |a| growth(self, a, at));
                         best.push((chance, ImmovableId(i as u16)));
                     }
                 }
@@ -163,7 +164,7 @@ impl State {
                 match kinds[self.rand(kinds.len() as u32) as usize] {
                     Bob::Critter(kind) => self.create_critter(at, kind),
                     Bob::Worker(kind) => self.create_worker(owner, kind, at, None),
-                    Bob::Ship(_) => return Next::Fail,
+                    Bob::Ship(kind) => self.create_ship(owner, kind, at),
                 };
                 Next::Soon
             }
@@ -264,7 +265,7 @@ impl State {
         let at = self.bob(id).at;
         let owner = self.owner(id);
         let steps = Steps::Onto { caps: self.moves_on(id), last: false };
-        let nodes = self.ground.reachable(at, radius, steps);
+        let nodes = self.ground.visits(at, radius, steps);
         if *kind == FindKind::Immovable {
             let things = |s: &State, p: &Pt| {
                 let there = s.ground[*p].standing.filter(|t| t.kind == Kind::Nature && s.matches(t.id, by))?;
@@ -284,7 +285,7 @@ impl State {
         // the nearest ones
         let mut reserved = false;
         for r in 0..=radius {
-            let near = if r == radius { nodes.clone() } else { self.ground.reachable(at, r, steps) };
+            let near = if r == radius { nodes.clone() } else { self.ground.visits(at, r, steps) };
             let mut list: Vec<Id> = Vec::new();
             for p in near {
                 match kind {
@@ -293,7 +294,14 @@ impl State {
                             list.push(self.ground[p].standing.expect("it is there").id);
                         }
                     }
-                    _ => list.extend(self.ground[p].bobs.iter().copied().filter(|b| self.matches(*b, by))),
+                    // (nobody twice, unlike things that stand)
+                    _ => {
+                        for b in &self.ground[p].bobs {
+                            if !list.contains(b) && self.matches(*b, by) {
+                                list.push(*b);
+                            }
+                        }
+                    }
                 }
             }
             let before = list.len();
@@ -330,7 +338,7 @@ impl State {
     fn find_space(&mut self, id: Id, action: &WorkerAction, notify: bool, searches: u32) -> Next {
         let WorkerAction::FindSpace { radius, size, resource, breed, space, terraform, ferry, avoid, .. } = action else { return Next::Fail };
         let owner = self.owner(id);
-        let nodes = self.ground.reachable(self.bob(id).at, *radius, Steps::Usual(self.moves_on(id)));
+        let nodes = self.ground.visits(self.bob(id).at, *radius, Steps::Usual(self.moves_on(id)));
         let find = |s: &State, full: bool| -> Vec<Pt> {
             let fits = |p: &Pt| {
                 let p = *p;
@@ -473,6 +481,8 @@ impl State {
         }
         self.ground.recalc(p, 3);
         self.note(Note::Land { at: p, radius: 1 });
+        self.update_yards(p);
+        self.recalc_seafaring();
     }
 
     /// The geologist shows what is there.
@@ -520,7 +530,7 @@ impl State {
                 *self.top(id) = Task::Geologist { attempts: attempts - 1, radius, program };
                 return self.push(id, Task::Program { program, line: 0, object: None, place: None });
             }
-            let mut list = self.ground.reachable(home, radius, Steps::Usual(self.moves_on(id)));
+            let mut list = self.ground.visits(home, radius, Steps::Usual(self.moves_on(id)));
             list.retain(|p| free(self, *p));
             // look at mountains when the flag is at one, else at meadows
             let wanted = self.mountain(home);
@@ -575,7 +585,7 @@ impl State {
             // foreign military buildings, with some walks in between
             const WALK_AFTER: u32 = 3;
             let mut walk = WALK_AFTER;
-            for p in self.ground.reachable(at, radius, Steps::Onto { caps: caps::WALK, last: true }) {
+            for p in self.ground.visits(at, radius, Steps::Onto { caps: caps::WALK, last: true }) {
                 let Some(building) = self.ground.flag(p).and_then(|f| self.flag(f).building) else { continue };
                 let b = self.building(building);
                 if !matches!(self.data.buildings[b.kind.index()].kind, BuildingKind::MilitarySite(_)) || !self.hostile(owner, self.owner(building)) {
@@ -616,7 +626,7 @@ impl State {
     }
 
     fn open_places(&self, id: Id, center: Pt, radius: u32) -> Vec<Pt> {
-        let mut list = self.ground.reachable(center, radius, Steps::Usual(self.moves_on(id)));
+        let mut list = self.ground.visits(center, radius, Steps::Usual(self.moves_on(id)));
         list.retain(|p| self.ground[*p].standing.is_none_or(|s| s.size == 0));
         list
     }

@@ -40,12 +40,13 @@ game from the player's own installation.
 | `crates/wusel-skin-toybox` | A look of these pages: big toy blocks with little settlers on them, over a running match. All pictures are drawn in code. The option `menu` chooses the look (`Look` in `wusel-engine/src/home/mod.rs`) |
 | `crates/wusel-map` | The map editor without a window: the document (our own `.wuselmap`, import and export of the original formats), tools with undo, the rules for the ground, checks. `wusel-map` converts and checks maps |
 | `crates/wusel-map-ui` | The window of the map editor for all games: `Desk` (tools, pages, input by mouse, fingers and controller) over a `Canvas` that draws the land. The client carries out the `Out`s; a game's graphics are one more `Canvas` (Settlers IV's is `wusel-engine/src/home/ground.rs`, the editor in the client `home/bench.rs`). The example `pictures` photographs every page, `tests/pages.rs` checks each in all looks and languages |
-| `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
+| `crates/wusel-mapgen` | Random maps for all games: a `Recipe` (seed and settings by name, shared as `WuselMap1-…`) makes the same map everywhere. It can hold a `Sketch`, a coarse drawing the steps follow through their `Guide` (example `sketches`). Every step has a version of its own: a changed step gets a new one, `tests/codes.txt` only grows |
 | `crates/wusel-net` | Lockstep multiplayer and its UDP transport |
 | `crates/wusel-gpu` | Drawing shared by the views of all games: GPU set-up, sprite atlas and batch, text, camera, pictures without a window |
 | `crates/wusel-view-s2`, `crates/wusel-view-s3` | Draw a match of Settlers II / III from plain lists of what is there. They ask a `Look` for every picture, so another game's graphics can stand in. `s2-view` and `s3-view` render maps into PNGs |
 | `crates/wusel-view-wl` | Draws a match of Widelands with the pictures of its data files: what a player sees and remembers, land, roads, small map. `wl-view` draws maps and saved matches into PNGs |
 | `crates/wusel-looks` | Looks: one game's graphics for another game's rules (so far Settlers IV for Settlers II), with the table of what corresponds to what |
+| `crates/wusel-drawings` | Our own pictures of buildings that a tribe of the original games does not have, for rules of other games and of addons. `Look`s show them for a building whose `own` is set. The programs that paint them are in `art/buildings` |
 | `crates/wusel-ui-s2` | The original in-game interface of Settlers II, for one player or a split screen. `s2-ui` renders its windows |
 | `crates/wusel-play-s2` | Settlers II to sit down at, one to twelve people at one screen: rules, view, interface and input put together. The client uses it through `wusel-engine/src/table/s2.rs`. `s2-play` plays or films a map without the client |
 | `crates/wusel-play-s3` | The same for Settlers III (`wusel-engine/src/table/s3.rs`, `s3-play`) |
@@ -56,6 +57,7 @@ game from the player's own installation.
 | `crates/wusel-tool` | `wusel-tool`: inspect and export the game's files |
 | `android/` | The Android app around the client |
 | `packaging/` | macOS bundle and what its build on Linux needs, PortMaster package, icon |
+| `art/` | The programs that paint our own pictures, with how to run them |
 
 Build with `cargo build`; run `cargo test --workspace` before every pull
 request. Tests that need the game's files skip themselves without them;
@@ -64,6 +66,16 @@ with an installation they run too (`WUSEL_DATA=<game folder>`).
 without a window; `WUSEL_PAGES="open campaigns; shot a.png" wusel-engine`
 walks through the menu without one (steps: `wusel-engine/src/home/script.rs`;
 `WUSEL_HOME=<folder>` keeps your own settings out of it).
+
+After changes to the rules, orders, savegames, the network or the readers of
+files let the monkey loose for a minute: `cargo run --release -p wusel-match
+--example monkey` plays random matches (any game, map, options and computer
+players, with orders that make no sense) and compares two runs, saving and
+loading, and the replay; `--net` does it over a bad network, `--files` with
+damaged maps, states and codes. A fault comes with a seed that repeats it.
+Set `CARGO_PROFILE_RELEASE_OVERFLOW_CHECKS=true` to notice overflows. In the
+client the steps `check` (all menu pages) and `monkey` (clicks in a match) of
+`WUSEL_PAGES` do the same for the interface.
 
 ## Everything beyond the original is an option
 

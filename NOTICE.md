@@ -93,6 +93,12 @@ version 3 or later of the GNU General Public License (`LICENSE`). Ported files s
 their header. The missions in `crates/wusel-s2/src/campaign/` come from its campaign
 scripts by CrazyL, Spikeone, ArthurMurray47 and Michael Ott.
 
+The pictures in `crates/wusel-formats-s2/extra/rttr.lst` (temples, a skinner's house, vines,
+the charburner's pile, grapes, wine, skins, leather, armour) are taken unchanged from the same
+s25client, Copyright (C) 2005 - 2021 Settlers Freaks, drawn by aztimh and Spikeone; where each
+comes from is in the README beside them. Names and help texts of these buildings in
+`crates/wusel-ui-s2/src/addons.rs` follow its texts.
+
 The computer player `aijh` in `crates/wusel-ai-s2/src/aijh/` and parts of
 `crates/wusel-ai/src/s2/` are ported from the "AIJH" of the same s25client. The relief for
 crowded roads in it (`roads.rs`) is by tost11, https://github.com/tost11/s25client (commit
@@ -107,8 +113,8 @@ the same authors.
 
 `crates/wusel-formats-wl` (reader for Widelands' data files: tribes, world, add-ons, maps),
 `crates/wusel-wl` (the rules) and `crates/wusel-view-wl` (`eyes.rs`, `scene.rs`, `minimap.rs`,
-`ground.wgsl`: how a match is drawn) and `crates/wusel-play-wl/src/pages` (what its windows
-show) are partly and largely ported from Widelands, https://github.com/widelands/widelands
+`ground.wgsl`: how a match is drawn), `crates/wusel-play-wl/src/pages` (what its windows
+show) and `crates/wusel-sound/src/wl.rs` (which sounds are played, and from which side) are partly and largely ported from Widelands, https://github.com/widelands/widelands
 (commit 9746dcea8b5c), Copyright (C) 2002 - 2026 by the Widelands Development Team, used here
 under version 3 or later of the GNU General Public License (`LICENSE`). Ported files say so in
 their header. The data files themselves are not part of this repository.

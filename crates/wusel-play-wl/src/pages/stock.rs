@@ -74,8 +74,8 @@ pub fn economy(ask: &Ask, flag: Id) -> Option<Page> {
     let one = |class: Class| Some(targets(ask, owner, state.economy_of(flag, class)?, class));
     let tabs = tabs(
         vec![
-            (Image::file(WARES), ask.t("Wares"), one(Class::Wares)?),
-            (Image::file(WORKERS), ask.t("Workers"), one(Class::Workers)?),
+            (Image::file(WARES), ask.t("Wares"), one(Class::Wares)?.called("wares")),
+            (Image::file(WORKERS), ask.t("Workers"), one(Class::Workers)?.called("workers")),
         ],
         ask.window.tab,
     );
@@ -202,10 +202,10 @@ pub fn stock(ask: &Ask) -> Page {
         })
     };
     let all = vec![
-        (Image::file(WARES), ask.t("Wares (total)"), list(Class::Wares, true)),
-        (Image::file(WORKERS), ask.t("Workers (total)"), list(Class::Workers, true)),
-        (Image::file("images/wui/stats/menu_tab_wares_warehouse.png"), ask.t("Wares in warehouses"), list(Class::Wares, false)),
-        (Image::file("images/wui/stats/menu_tab_workers_warehouse.png"), ask.t("Workers in warehouses"), list(Class::Workers, false)),
+        (Image::file(WARES), ask.t("Wares (total)"), list(Class::Wares, true).called("total_wares")),
+        (Image::file(WORKERS), ask.t("Workers (total)"), list(Class::Workers, true).called("workers_total")),
+        (Image::file("images/wui/stats/menu_tab_wares_warehouse.png"), ask.t("Wares in warehouses"), list(Class::Wares, false).called("wares_in_warehouses")),
+        (Image::file("images/wui/stats/menu_tab_workers_warehouse.png"), ask.t("Workers in warehouses"), list(Class::Workers, false).called("workers_in_warehouses")),
     ];
     let mut body = vec![tabs(all, ask.window.tab)];
     if ask.window.tab >= 2 {
@@ -292,10 +292,10 @@ pub fn flow(ask: &Ask) -> Page {
     let tab = |name: &str| Image::file(format!("images/wui/stats/menu_tab_wares_{name}.png"));
     let charts = tabs(
         vec![
-            (tab("production"), ask.t("Production"), one(Flow::Made)),
-            (tab("consumption"), ask.t("Consumption"), one(Flow::Used)),
-            (tab("econ_health"), ask.t("Economy health"), one(Flow::Balance)),
-            (tab("stock"), ask.t("Stock"), one(Flow::Stock)),
+            (tab("production"), ask.t("Production"), one(Flow::Made).called("production")),
+            (tab("consumption"), ask.t("Consumption"), one(Flow::Used).called("consumption")),
+            (tab("econ_health"), ask.t("Economy health"), one(Flow::Balance).called("economy_health")),
+            (tab("stock"), ask.t("Stock"), one(Flow::Stock).called("stock")),
         ],
         ask.window.tab,
     );

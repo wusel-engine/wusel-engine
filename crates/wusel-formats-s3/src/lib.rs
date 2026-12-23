@@ -12,7 +12,7 @@
 //! let game = std::env::var(wusel_formats_s3::DATA_VARIABLE).unwrap();
 //! let graphics = Graphics::open(&Path::new(&game).join("GFX"))?;
 //!
-//! // a Roman castle: draw shadow, player layer (times the colour), picture,
+//! // a Roman castle: draw shadow, player layer (see `picture::mixed`), picture,
 //! // each at the building's place on the screen plus its offset
 //! let castle = building(People::Roman, Building::Castle).unwrap();
 //! for &part in castle.finished {

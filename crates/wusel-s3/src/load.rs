@@ -167,8 +167,13 @@ pub fn land(map: &MapFile, setup: &Setup) -> Result<(S3Ground, LeftOut), wusel_f
         };
         let is_free = |ground: &S3Ground| rings(p, 0, 1).all(|q| !taken.contains(&q)) && !ground.is_protected(p);
         match object {
-            MapObject::Tree => {
-                if taken.contains(&p) || !ground.put_tree(p) {
+            MapObject::Tree(kind) => {
+                if taken.contains(&p) || !ground.put_tree_of(p, kind + 1) {
+                    left_out.push(("tree", p));
+                }
+            }
+            MapObject::Sapling => {
+                if taken.contains(&p) || !ground.put_sapling(p) {
                     left_out.push(("tree", p));
                 }
             }
@@ -360,15 +365,15 @@ pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static
     match goods {
         StartGoods::Low => (
             &[
-                (Plank, 6), (Plank, 6), (Stone, 6), (Stone, 6), (Blade, 5), (Hammer, 6), (Axe, 3), (Pick, 2),
+                (Plank, 8), (Plank, 4), (Stone, 8), (Stone, 4), (Blade, 5), (Hammer, 6), (Axe, 3), (Pick, 2),
                 (Saw, 1),
             ],
             &[(Miner, 2), (Smith, 1), (Bowman1, 1), (Pikeman1, 1), (Swordsman1, 6), (Bearer, 16)],
         ),
         StartGoods::Medium => (
             &[
-                (Plank, 7), (Plank, 6), (Plank, 6), (Plank, 6), (Stone, 7), (Stone, 6), (Stone, 6), (Stone, 6),
-                (Coal, 8), (Coal, 7), (IronOre, 5), (Fish, 3), (Bread, 7), (Meat, 5), (Blade, 5), (Blade, 5),
+                (Plank, 8), (Plank, 8), (Plank, 8), (Plank, 1), (Stone, 8), (Stone, 8), (Stone, 8), (Stone, 1),
+                (Coal, 8), (Coal, 7), (IronOre, 5), (Fish, 3), (Bread, 7), (Meat, 5), (Blade, 8), (Blade, 2),
                 (Hammer, 8), (Hammer, 7), (Axe, 6), (Pick, 4), (Saw, 2), (Scythe, 1), (FishingRod, 1),
             ],
             &[
@@ -377,10 +382,10 @@ pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static
         ),
         StartGoods::High => (
             &[
-                (Plank, 8), (Plank, 8), (Plank, 7), (Plank, 7), (Stone, 8), (Stone, 8), (Stone, 8), (Stone, 7),
-                (Coal, 7), (Coal, 7), (Coal, 6), (Coal, 6), (IronOre, 6), (IronOre, 6), (Fish, 7), (Bread, 8),
-                (Bread, 7), (Meat, 8), (Blade, 8), (Blade, 7), (Hammer, 7), (Hammer, 6), (Hammer, 6),
-                (Hammer, 6), (Axe, 8), (Pick, 5), (Saw, 3), (Scythe, 3), (FishingRod, 2),
+                (Plank, 8), (Plank, 8), (Plank, 8), (Plank, 6), (Stone, 8), (Stone, 8), (Stone, 8), (Stone, 7),
+                (Coal, 8), (Coal, 8), (Coal, 8), (Coal, 2), (IronOre, 8), (IronOre, 4), (Fish, 7), (Bread, 8),
+                (Bread, 7), (Meat, 8), (Blade, 8), (Blade, 7), (Hammer, 8), (Hammer, 8), (Hammer, 8),
+                (Hammer, 1), (Axe, 8), (Pick, 5), (Saw, 3), (Scythe, 3), (FishingRod, 2),
             ],
             &[
                 (Miner, 6), (Smith, 3), (Bowman1, 4), (Pikeman1, 4), (Swordsman1, 12), (Bearer, 50), (Donkey, 6),
@@ -392,8 +397,24 @@ pub(crate) fn usual_start(goods: StartGoods) -> (&'static [(Good, u8)], &'static
 /// How far from the start a place for the tower is looked for.
 const START_RADIUS: i32 = 20;
 
-/// A tower at the player's start, with goods and people in a spiral around
-/// it.
+/// Where the people of a new player wait, from the tower: soldiers with close
+/// weapons in front of it, bowmen to the right and pikemen to the left of them,
+/// animals beside the goods, everybody else behind.
+fn camp(kind: MovableKind) -> (i32, i32) {
+    match kind.arm() {
+        _ if kind == MovableKind::Donkey => (4, 8),
+        Some(Arm::Bowman) => (15, 12),
+        Some(Arm::Pikeman) => (-3, 12),
+        Some(Arm::Swordsman) => (8, 16),
+        None => (-8, -16),
+    }
+}
+
+/// How far from its place a group or the goods may spread.
+const CAMP_RADIUS: i32 = 30;
+
+/// A tower at the player's start, the goods close around it and the people in
+/// groups.
 pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> LeftOut {
     let mut left_out = Vec::new();
     let wanted = w.s.players[player as usize].start;
@@ -408,41 +429,39 @@ pub fn start_with_tower(w: &mut World<'_>, player: u8, goods: StartGoods) -> Lef
         man_tower(w, id, &[], &mut left_out);
     }
     let Start { goods, people } = w.s.numbers.start(goods).clone();
-    let mut places = spiral().map(|o| start.plus(o));
-    let mut free = |w: &World<'_>| {
-        places.find(|&p| {
-            !w.g.is_blocked(p) && !w.g.is_protected(p) && w.g.inside(p) && w.g.standing(p) == Standing::Nobody
-        })
+    let is_free = |w: &World<'_>, p: Pos| {
+        w.g.inside(p) && !w.g.is_blocked(p) && !w.g.is_protected(p) && w.g.standing(p) == Standing::Nobody
     };
+    // nobody may begin on the other side of a river
+    let home = rings(start, 1, START_RADIUS).find(|&p| is_free(w, p)).unwrap_or(start);
+    let is_near = |w: &World<'_>, p: Pos| is_free(w, p) && w.g.connected(home, p, false);
+
+    let mut stacks: Vec<Pos> = Vec::new();
     for (good, amount) in goods {
-        let done = free(w).is_some_and(|p| place_goods(w, p, good, amount));
-        if !done {
+        let place = |apart: i32| {
+            rings(start, 1, CAMP_RADIUS).find(|&p| is_near(w, p) && stacks.iter().all(|s| s.distance(p) >= apart))
+        };
+        let place = place(2).or_else(|| place(1));
+        stacks.extend(place);
+        if !place.is_some_and(|p| place_goods(w, p, good, amount)) {
             left_out.push((good.name(), start));
         }
     }
+    let mut taken: Vec<Pos> = Vec::new();
     let people = people.iter().flat_map(|&(kind, count)| std::iter::repeat_n(kind, count as usize));
     for kind in people {
-        let done = free(w).is_some_and(|p| place_movable(w, player, kind, p));
-        if !done {
+        let camp = start.plus(camp(kind));
+        let place = |apart: i32, from: Pos| {
+            let is_apart = |p: Pos| taken.iter().all(|s| s.distance(p) >= apart) && !stacks.contains(&p);
+            rings(from, 0, CAMP_RADIUS).find(|&p| is_near(w, p) && is_apart(p))
+        };
+        let place = place(2, camp).or_else(|| place(2, start)).or_else(|| place(1, start));
+        taken.extend(place);
+        if !place.is_some_and(|p| place_movable(w, player, kind, p)) {
             left_out.push((kind.name(), start));
         }
     }
     left_out
-}
-
-/// Offsets around the middle of the start, square by square.
-fn spiral() -> impl Iterator<Item = (i32, i32)> {
-    const LARGEST: i32 = 40;
-    let next = |&(x, y): &(i32, i32)| {
-        let side = x.abs().max(y.abs());
-        Some(match () {
-            _ if x == side && y > -side => (x, y - 1),
-            _ if x == -side && y <= side => (x, y + 1),
-            _ if x < side && y == side => (x + 1, y),
-            _ => (x - 1, y),
-        })
-    };
-    std::iter::successors(Some((-3, 3)), next).skip(1).take_while(|&(x, y)| x.abs().max(y.abs()) <= LARGEST)
 }
 
 #[cfg(test)]
@@ -450,10 +469,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_spiral_visits_every_place_once() {
-        let places: Vec<_> = spiral().collect();
-        let once: BTreeSet<_> = places.iter().collect();
-        assert_eq!(once.len(), places.len());
-        assert_eq!(places.len(), 81 * 81 - 7 * 7);
+    fn goods_and_people_of_a_new_player() {
+        let land = S3Ground::new(160, 160, 1, |p| {
+            // a river behind the tower
+            let landscape = if (40..46).contains(&p.y) { Landscape::Water8 } else { Landscape::Grass };
+            Tile { landscape, ..Tile::default() }
+        });
+        let mut player = Player::new(People::Roman, 0);
+        player.start = at(80, 60);
+        let mut state = State::new(land, vec![player], Options::default(), 7);
+        let left_out = state.with(|w| start_with_tower(w, 0, StartGoods::High)).unwrap();
+        assert!(left_out.is_empty(), "{left_out:?}");
+        let mut stacks = 0;
+        for y in 0..160 {
+            for x in 0..160 {
+                let amount = state.with(|w| Good::ALL.iter().map(|&g| w.stack_size(at(x, y), g) as u32).sum::<u32>());
+                if amount.is_some_and(|a| a > 0) {
+                    stacks += 1;
+                    assert!(at(80, 60).distance(at(x, y)) <= 10, "goods at {x}, {y}");
+                }
+            }
+        }
+        let goods = usual_start(StartGoods::High).0.len();
+        assert_eq!(stacks, goods);
+        for m in state.movables.iter().filter(|m| m.visible) {
+            assert!(m.pos.y > 45, "{:?} is on the other side", m.kind);
+            match m.kind.arm() {
+                Some(_) => assert!(m.pos.y > 64, "{:?} at {:?}", m.kind, m.pos),
+                None if m.kind == MovableKind::Donkey => assert!(at(84, 68).distance(m.pos) < 8),
+                None => assert!(m.pos.y < 62, "{:?} at {:?}", m.kind, m.pos),
+            }
+        }
     }
 }

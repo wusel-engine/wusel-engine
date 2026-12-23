@@ -27,6 +27,10 @@ pub mod good {
     pub const IRONORE: u8 = 21;
     pub const LOG: u8 = 22;
     pub const MEAT: u8 = 24;
+    pub const PICKAXE: u8 = 25;
+    pub const ROD: u8 = 27;
+    pub const SAW: u8 = 28;
+    pub const SCYTHE: u8 = 29;
     pub const SHOVEL: u8 = 31;
     pub const STONE: u8 = 32;
     pub const SULFUR: u8 = 33;
@@ -37,7 +41,10 @@ pub mod good {
 }
 
 pub mod building {
+    pub const WOODCUTTERHUT: u16 = 1;
     pub const SAWMILL: u16 = 3;
+    pub const STONECUTTERHUT: u16 = 4;
+    pub const FISHERHUT: u16 = 6;
     pub const MILL: u16 = 9;
     pub const BAKERY: u16 = 10;
     pub const ANIMALRANCH: u16 = 12;
@@ -53,6 +60,7 @@ pub mod building {
     pub const WEAPONSMITH: u16 = 22;
     pub const VEHICLEHALL: u16 = 23;
     pub const CHARCOALMAKER: u16 = 25;
+    pub const HEALERHUT: u16 = 27;
     pub const AMMOMAKERHUT: u16 = 28;
     pub const MARKETPLACE: u16 = 33;
     pub const STORAGEAREA: u16 = 34;
@@ -123,6 +131,8 @@ pub mod object {
     /// Dark Tribe mushrooms (three looks).
     pub const MUSHROOM_DARK1: u16 = 212;
     pub const MUSHROOM_DARK3: u16 = 214;
+    /// What the Dark Tribe's gardeners plant: it turns the land around it dark.
+    pub const SHADOW_HERB: u16 = 216;
     pub const HIVE: u16 = 217;
     pub const SPECIAL_FLOWER: u16 = 221;
     pub const SUNFLOWER: u16 = 255;

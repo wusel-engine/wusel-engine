@@ -100,6 +100,7 @@ impl State {
         let nation = self.player(player).nation;
         let id = self.place(p, Kind::Site(Box::new(Site::new(typ, player, nation))));
         self.connect_building(id, typ);
+        self.deposit_moves(p);
         if matches!(self.needs(player, typ), Quality::House | Quality::Castle | Quality::Harbor) {
             let height = self.levelled_height(p);
             let uneven = |&d: &Dir| d != Dir::SE && self.world.height(self.world.next(p, d)) != height;

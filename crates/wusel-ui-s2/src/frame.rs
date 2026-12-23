@@ -33,6 +33,8 @@ pub struct Frame {
     pub pinned: bool,
     /// Windows that have to be answered cannot be folded.
     pub modal: bool,
+    /// There is no button to close it: the original's question whether to end the game.
+    pub answer: bool,
     /// Whether the button for it is there: when it can be reached or shows
     /// that the window is pinned.
     pub can_pin: bool,
@@ -63,7 +65,10 @@ impl Frame {
         if self.first {
             return None;
         }
-        let mut all = vec![Handle::Close];
+        let mut all = Vec::new();
+        if !self.answer {
+            all.push(Handle::Close);
+        }
         if !self.modal {
             all.push(Handle::Fold);
             if self.can_pin {
@@ -104,8 +109,10 @@ impl Frame {
             (true, false) => over,
             _ => normal,
         };
-        let b = self.button(Handle::Close);
-        p.pic(part(look(Handle::Close, Part::Close, Part::CloseOver, Part::CloseDown)), b.x + 1, b.y + 1);
+        if !self.answer {
+            let b = self.button(Handle::Close);
+            p.pic(part(look(Handle::Close, Part::Close, Part::CloseOver, Part::CloseDown)), b.x + 1, b.y + 1);
+        }
         // Long titles may reach over the corners, up to the buttons.
         let (from, mut to) = (a.x + 18, a.right() - 18);
         if !self.modal {

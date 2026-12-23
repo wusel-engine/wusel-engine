@@ -89,6 +89,9 @@ impl Look for Lent {
     fn places(&self, kind: Building, people: People) -> Option<&BuildingPlaces> {
         self.0.places(kind, people)
     }
+    fn places_of(&self, what: &BuildingInfo) -> Option<&BuildingPlaces> {
+        self.0.places_of(what)
+    }
     fn guard(&self, kind: Settler, people: People, right: bool, out: &mut Parts) -> bool {
         self.0.guard(kind, people, right, out)
     }

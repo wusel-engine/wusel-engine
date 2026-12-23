@@ -16,7 +16,8 @@ use wusel_formats_s1::{
 use wusel_formats_s2::{Image, text::cp437};
 
 /// The entries with parts of the interface, goods, flags and houses.
-const USED: [RangeInclusive<usize>; 6] = [321..=380, 600..=680, 740..=1200, 1250..=1450, 1750..=1805, 3999..=3999];
+const USED: [RangeInclusive<usize>; 7] =
+    [321..=380, 600..=680, 740..=1200, 1250..=1450, 1750..=1805, 3880..=3882, 3999..=3999];
 /// Letters are 8 x 8, their shadows one pixel larger on every side.
 const LETTER: i32 = 8;
 
@@ -43,7 +44,7 @@ impl FirstArt {
             }
         }
         let widths = std::array::from_fn(|code| match capital(code as u8) {
-            Some(' ') => 6,
+            Some(' ') => LETTER as u8,
             Some(c) if letter(c).is_some() => LETTER as u8,
             _ => 0,
         });

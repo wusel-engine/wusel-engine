@@ -1,0 +1,56 @@
+name: Programs
+
+# The programs and tests of a working branch (`wip/…`), for a computer that has the games: the
+# runners have none, so tests that need them skip themselves in the CI. The artifact `programs`
+# holds them with a list: crate folder|name|program|kind. Run them with the checkout at the place
+# it has here (/home/runner/work/wusel-engine/wusel-engine), tests find their files by it.
+on:
+  push:
+    branches: ['wip/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: programs-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  WUSEL_UPDATES: 'off'
+  CARGO_INCREMENTAL: '0'
+  CARGO_TERM_COLOR: never
+
+jobs:
+  # says first what does not compile
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
+      - run: |
+          set -o pipefail
+          cargo check --workspace --all-targets --exclude wusel-engine-android --exclude wusel-warpzone-android \
+            --keep-going 2>&1 | tee check.txt
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: check, path: check.txt, retention-days: 2 }
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libudev-dev
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
+      - run: |
+          cargo build --release --workspace --exclude wusel-engine-android --exclude wusel-warpzone-android \
+            --lib --bins --tests --examples --keep-going --message-format json-render-diagnostics |
+            python3 .github/scripts/programs.py programs
+          df -h . | tail -1; du -sh programs
+          tar -C programs -c . | zstd -T0 -6 -o programs.tar.zst
+      - uses: actions/upload-artifact@v7
+        with: { name: programs, path: programs.tar.zst, retention-days: 2, compression-level: 0 }

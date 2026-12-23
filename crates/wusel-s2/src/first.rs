@@ -17,14 +17,16 @@
 
 use crate::State;
 use crate::arena::ObjId;
+use crate::buildings::military::Border;
 use crate::commands::Refused;
 use crate::data::{BuildingType, Good, Job, Quality, Recruit, SOLDIERS, TOOLS};
 use crate::geometry::{Dir, Pt};
-use crate::ground::Ground;
+use crate::ground::{Ground, Resource, ResourceKind};
 use crate::notes::Note;
 use crate::numbers::{House, Numbers, Start};
 use crate::object::{Blocking, Kind};
 use crate::player::Player;
+use crate::table::Table;
 use serde::{Deserialize, Serialize};
 
 /// How well a party begins and grows, both from 0 to [`Level::MOST`].
@@ -58,13 +60,133 @@ pub struct First {
     pub level: Level,
     /// Every overflow of this one makes a new settler a knight.
     pub(crate) knights: u16,
+    /// What is saved first when a store is emptied.
+    pub evacuation: [Good; GOODS],
+    /// Most and least knights of the houses, by how near the enemy is ([`Border`], from far to
+    /// near): steps of [`GARRISON`], from 0 to 4.
+    pub garrisons: [[u8; 2]; 4],
+    /// So many knights stay in the castle.
+    pub castle_knights: u8,
+    /// Castles taken from others less own ones lost.
+    pub castles: i8,
+    /// Until this frame the houses are nearly empty, so that better knights can come.
+    pub relief: u32,
 }
 
 impl First {
     pub(crate) fn new(level: Level) -> Self {
-        Self { level, knights: 0 }
+        Self {
+            level,
+            knights: 0,
+            evacuation: EVACUATION_ORDER,
+            garrisons: GARRISONS_DEFAULT,
+            castle_knights: CASTLE_KNIGHTS,
+            castles: 0,
+            relief: 0,
+        }
+    }
+
+    /// For saved games that knew nothing but the level and the knights.
+    pub(crate) fn with_usual_orders(self) -> Self {
+        Self { knights: self.knights, ..Self::new(self.level) }
     }
 }
+
+/// Goods of the first game.
+pub const GOODS: usize = 26;
+
+/// What is carried first, as a match begins.
+pub const TRANSPORT_ORDER: [Good; GOODS] = [
+    Good::Boards,
+    Good::Stones,
+    Good::Iron,
+    Good::Coal,
+    Good::Wood,
+    Good::IronOre,
+    Good::Fish,
+    Good::Meat,
+    Good::Bread,
+    Good::Sword,
+    Good::ShieldRomans,
+    Good::Hammer,
+    Good::Shovel,
+    Good::PickAxe,
+    Good::Axe,
+    Good::Saw,
+    Good::Cleaver,
+    Good::RodAndLine,
+    Good::Scythe,
+    Good::Tongs,
+    Good::Boat,
+    Good::Ham,
+    Good::Flour,
+    Good::Grain,
+    Good::Coins,
+    Good::Gold,
+];
+
+/// What leaves a store first, as a match begins.
+pub const EVACUATION_ORDER: [Good; GOODS] = [
+    Good::Coins,
+    Good::Gold,
+    Good::Sword,
+    Good::ShieldRomans,
+    Good::Tongs,
+    Good::PickAxe,
+    Good::Saw,
+    Good::Axe,
+    Good::Scythe,
+    Good::Cleaver,
+    Good::RodAndLine,
+    Good::Hammer,
+    Good::Shovel,
+    Good::Iron,
+    Good::IronOre,
+    Good::Coal,
+    Good::Stones,
+    Good::Boat,
+    Good::Boards,
+    Good::Wood,
+    Good::Meat,
+    Good::Fish,
+    Good::Bread,
+    Good::Ham,
+    Good::Flour,
+    Good::Grain,
+];
+
+/// Does `order` have every good of the first game once?
+fn is_order(order: &[Good]) -> bool {
+    order.len() == GOODS && TRANSPORT_ORDER.iter().all(|g| order.contains(g))
+}
+
+/// The places of the goods in an order; goods of other games come last.
+pub(crate) fn places(order: &[Good; GOODS]) -> Table<u8, { crate::data::GOODS }> {
+    let mut places = Table([GOODS as u8; crate::data::GOODS]);
+    for (place, &good) in order.iter().enumerate() {
+        places[good] = place as u8;
+    }
+    for shield in [Good::ShieldVikings, Good::ShieldAfricans, Good::ShieldJapanese] {
+        places[shield] = places[Good::ShieldRomans];
+    }
+    places
+}
+
+/// Knights of a hut, a tower and a fortress at the steps minimum, weak, medium, good and full.
+const GARRISON: [[u8; 5]; 3] = [[1, 1, 2, 2, 3], [1, 2, 3, 4, 6], [1, 3, 6, 9, 12]];
+const GARRISONS_DEFAULT: [[u8; 2]; 4] = [[1, 0], [2, 1], [3, 2], [4, 3]];
+const CASTLE_KNIGHTS: u8 = 3;
+/// How near an enemy is whose land does not touch the own one. (The distances are the engine's.)
+pub(crate) fn threat(distance: u32) -> Border {
+    match distance {
+        ..=22 => Border::Harbor,
+        ..=32 => Border::Mid,
+        _ => Border::Far,
+    }
+}
+
+/// Frames that the houses wait for better knights.
+const RELIEF: u32 = 480;
 
 /// The houses of the first game, in the order of its windows.
 pub const BUILDINGS: [BuildingType; 24] = [
@@ -145,8 +267,9 @@ pub const DISTRIBUTION: [(Good, BuildingType, u8); 14] = [
 /// cleaver, (rolling pin, bow).
 pub const TOOLS_DEFAULT: [u8; TOOLS] = [1, 10, 4, 5, 7, 2, 0, 2, 2, 1, 0, 0];
 
-/// Recruits (three of ten new settlers become knights) and the other military settings.
-pub const MILITARY_DEFAULT: [u8; 8] = [3, 2, 4, 2, 1, 5, 8, 10];
+/// Recruits (three of ten new settlers become knights), the weakest attack first, and the other
+/// military settings.
+pub const MILITARY_DEFAULT: [u8; 8] = [3, 0, 4, 4, 1, 5, 8, 10];
 
 /// The usual numbers, on top of those of the second game.
 pub(crate) fn numbers(n: &mut Numbers) {
@@ -275,8 +398,18 @@ pub fn start(supplies: u8) -> Start {
         let part = steps.get(row + 1).map_or(0, |high| (high - low) * rest * 6554);
         start.goods[good] = low + (part >> 16) + u32::from(part & 0xffff >= 0x8000);
     }
+    // They have taken their tools and weapons from these goods.
     for (job, count) in PEOPLE {
         start.people[job] = count;
+        let tools = match recruit(job) {
+            Recruit::With(tool) => vec![tool],
+            Recruit::Both(a, b) => vec![a, b],
+            _ if job == Job::Private => vec![Good::Sword, Good::ShieldRomans],
+            _ => Vec::new(),
+        };
+        for tool in tools {
+            start.goods[tool] = start.goods[tool].saturating_sub(count);
+        }
     }
     start
 }
@@ -366,7 +499,12 @@ impl State {
         for player in 0..self.players.len() as u8 {
             let own = self.player(player);
             let Some(first) = own.first else { continue };
-            if own.defeated || own.warehouses.is_empty() || now == 0 {
+            if now == 0 {
+                continue;
+            }
+            self.charts_step(player);
+            let own = self.player(player);
+            if own.defeated || own.warehouses.is_empty() {
                 continue;
             }
             if now.is_multiple_of(first.level.pause()) {
@@ -374,6 +512,9 @@ impl State {
             }
             if now.is_multiple_of(LESSON) {
                 self.train_knights(player);
+            }
+            if first.relief == now {
+                self.regulate_all_troops(player);
             }
         }
     }
@@ -481,7 +622,101 @@ impl State {
     /// with its share of all gold that lies in stores and military houses.
     pub fn morale(&self, player: u8) -> u32 {
         let (own, all) = (self.gold_of(player), (0..self.players.len() as u8).map(|p| self.gold_of(p)).sum::<u32>());
-        if all == 0 { 100 } else { 25 + 1000 * own / all }
+        let gold = if all == 0 { 100 } else { 25 + 1000 * own / all };
+        // A castle taken gives them heart, the loss of the own one frightens them.
+        let castles = self.player(player).first.map_or(0, |f| i32::from(f.castles));
+        gold.saturating_add_signed(25 * castles).max(1)
+    }
+
+    /// Somebody of the first game has taken a castle, or lost his.
+    pub(crate) fn castle_falls(&mut self, winner: u8, loser: u8) {
+        for (player, change) in [(winner, 1), (loser, -1)] {
+            if let Some(first) = &mut self.player_mut(player).first {
+                first.castles = first.castles.saturating_add(change);
+            }
+        }
+    }
+
+    // What the player sets
+
+    /// The order in which goods are carried, or (`stores`) in which they leave a store that is emptied.
+    pub(crate) fn set_goods_order(&mut self, player: u8, order: &[Good], stores: bool) -> Result<(), Refused> {
+        let own = self.player_mut(player);
+        let Some(first) = own.first.as_mut() else { return Err(Refused::Forbidden) };
+        if !is_order(order) {
+            return Err(Refused::Value);
+        }
+        let mut goods = TRANSPORT_ORDER;
+        goods.copy_from_slice(order);
+        if stores {
+            first.evacuation = goods;
+        } else {
+            own.transport = places(&goods);
+        }
+        Ok(())
+    }
+
+    /// The goods in the order in which they are carried.
+    pub fn transport_order(&self, player: u8) -> [Good; GOODS] {
+        let places = &self.player(player).transport;
+        let mut order = TRANSPORT_ORDER;
+        order.sort_by_key(|&g| places[g]);
+        order
+    }
+
+    pub(crate) fn set_garrisons(&mut self, player: u8, steps: [[u8; 2]; 4], castle: u8) -> Result<(), Refused> {
+        let Some(first) = self.player_mut(player).first.as_mut() else { return Err(Refused::Forbidden) };
+        if steps.iter().any(|&[most, least]| most > 4 || least > most) || !(1..=99).contains(&castle) {
+            return Err(Refused::Value);
+        }
+        first.garrisons = steps;
+        first.castle_knights = castle;
+        self.regulate_all_troops(player);
+        Ok(())
+    }
+
+    /// Knights go home to learn, and after a while better ones take their places.
+    pub(crate) fn relieve_knights(&mut self, player: u8) -> Result<(), Refused> {
+        let until = self.events.now() + RELIEF;
+        let Some(first) = self.player_mut(player).first.as_mut() else { return Err(Refused::Forbidden) };
+        first.relief = until;
+        self.regulate_all_troops(player);
+        Ok(())
+    }
+
+    /// Most and least knights in a house of the first game.
+    pub(crate) fn garrison(&self, id: ObjId) -> Option<[u32; 2]> {
+        let first = self.player(self.node(id).player).first?;
+        let kind = match self.building(id).typ {
+            BuildingType::Fortress => 2,
+            BuildingType::Watchtower => 1,
+            _ => 0,
+        };
+        let [most, least] = first.garrisons[self.military(id).border as usize];
+        let count = |step: u8| u32::from(GARRISON[kind][usize::from(step.min(4))]);
+        let most = if self.events.now() < first.relief { 1 } else { count(most) };
+        Some([most, count(least)])
+    }
+
+    /// The deposit of a node of the first game's land goes to the next one on the right when a
+    /// flag or a house is put there.
+    pub(crate) fn deposit_moves(&mut self, p: Pt) {
+        if !self.world.land.steep() {
+            return;
+        }
+        let here = self.world.land.resource(p);
+        if here.amount == 0 || here.kind == ResourceKind::Fish {
+            return;
+        }
+        let right = self.world.next(p, Dir::E);
+        let there = self.world.land.resource(right);
+        if there.amount == 0 {
+            self.world.land.set_resource(right, here);
+        } else if there.kind == here.kind {
+            let amount = (there.amount + here.amount).min(31);
+            self.world.land.set_resource(right, Resource { kind: here.kind, amount });
+        }
+        self.world.land.set_resource(p, Resource::NOTHING);
     }
 
     fn gold_of(&self, player: u8) -> u32 {
@@ -585,7 +820,7 @@ impl State {
 
     /// A mine of the first game: up to four attempts at one of the nearest 32 nodes each.
     /// Gives the number of attempts and whether the last one found something.
-    pub(crate) fn dig_by_chance(&mut self, building: ObjId, kind: crate::ground::ResourceKind) -> (u32, bool) {
+    pub(crate) fn dig_by_chance(&mut self, building: ObjId, kind: ResourceKind) -> (u32, bool) {
         let at = self.pos(building);
         let mut near: Vec<Pt> = std::iter::once(at).chain(self.world.size().around(at, 3)).collect();
         near.truncate(32);

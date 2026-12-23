@@ -12,6 +12,7 @@
 //! * The interface are pages of `wusel-ui` in the look of the menu. The bars over the land are
 //!   the kind `land` of `wusel_menu::land`, everything else are ordinary pages and sheets.
 //! * Texts are in `i18n` ([`TEXTS`]), names of buildings and the like come from the program.
+//! * Somebody can draw a rough sketch, from which the generator makes the map ([`Desk::begin_sketch`]).
 //! * Saving, checking the whole map and random maps happen in a thread ([`keep`]).
 //!
 //! ```no_run
@@ -44,6 +45,7 @@ pub mod keep;
 pub mod look;
 pub mod marks;
 mod pages;
+mod paper;
 mod words;
 
 pub use canvas::{Canvas, Moment};

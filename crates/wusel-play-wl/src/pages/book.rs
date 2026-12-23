@@ -205,7 +205,7 @@ pub fn book(ask: &Ask) -> Page {
     let all = (0..3).map(|n| {
         let (image, name) = picture(n);
         let node = if n == tab.min(2) { body.take() } else { None };
-        (Image::file(image), ask.t(name), node.unwrap_or(space(1.0, 1.0)))
+        (Image::file(image), ask.t(name), node.unwrap_or(space(1.0, 1.0)).called(format!("tab_encyclopedia_{}", name.to_lowercase())))
     });
     Page::new(ask.f("%s", &[&tribe.descname]), tabs(all.collect(), tab))
 }

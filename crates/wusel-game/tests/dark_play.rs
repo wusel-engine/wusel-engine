@@ -166,12 +166,12 @@ fn farms_bring_mana_and_slaves_more_of_it() {
     let farm = houses(&g, DARK, set::FARM)[0];
     run(&mut g, 60 * SECOND);
     assert_eq!(g.slaves_at(farm), play::FARM_SLAVES);
-    assert_eq!(g.sphere_mana(farm), play::SPHERE + 3 * play::SPHERE_SLAVE);
+    assert_eq!(g.sphere_mana(farm), play::SPHERE_MANA + 3 * play::SLAVE_MANA);
     let before = mana(&g);
-    run(&mut g, 8 * 60 * SECOND);
+    run(&mut g, 12 * 60 * SECOND);
     let spheres = g.dark_player_ref(DARK).unwrap().mana_spheres;
-    assert!(spheres >= 3, "{spheres} mushrooms");
-    assert!(mana(&g) >= before + spheres.saturating_sub(1) * play::SPHERE, "{before} {}", mana(&g));
+    assert!(spheres >= 2, "{spheres} spheres");
+    assert_eq!(mana(&g), before + spheres * g.sphere_mana(farm));
 }
 
 #[test]
@@ -271,12 +271,8 @@ fn its_houses_swallow_trees() {
     let mut planted = Vec::new();
     for e in Spiral::get().up_to(4).iter().step_by(3) {
         let c = at.offset(e.dx.into(), e.dy.into());
-        let i = g.world.idx(c);
-        if g.world.flags[i] & 0x5b == 0 {
-            // (a grown tree as the map has them)
-            g.world.deco[i] = 1;
-            g.world.deco_stage[i] = 3;
-            g.world.flags[i] |= 0x41;
+        g.plant_tree(c);
+        if tree(&g, c) {
             planted.push(c);
         }
     }

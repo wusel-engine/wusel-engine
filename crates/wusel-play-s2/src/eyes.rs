@@ -26,7 +26,10 @@ use wusel_s2::animals::{Animal, AnimalState};
 use wusel_s2::appearance::FightAct;
 use wusel_s2::arena::ObjId;
 use wusel_s2::buildings::military::Border;
+use wusel_s2::campaign::HUMAN;
+use wusel_s2::data::BuildingType;
 use wusel_s2::catapults::Stone;
+use wusel_s2::data;
 use wusel_s2::buildings::{Building, Site};
 use wusel_s2::figures::builder::BuilderState;
 use wusel_s2::figures::carrier::CarrierState;
@@ -36,6 +39,7 @@ use wusel_s2::geometry::{Dir, Pt};
 use wusel_s2::ground::Ground as _;
 use wusel_s2::nature::{Crop, FieldState, Trace, TreeState};
 use wusel_s2::object::{Kind, Walk};
+use wusel_s2::pile::{BUILDING_STEPS, PileState};
 use wusel_s2::visibility::{Fog as Knows, Seen};
 use wusel_s2::world::RoadLook;
 use wusel_view_s2::look::*;
@@ -246,7 +250,7 @@ impl Eyes {
                     add(p, What::Nature(NatureInfo::Granite { kind, size }, None))
                 }
                 Some(Seen::Building { typ, nation }) => {
-                    let info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+                    let info = house(typ, nation);
                     add(p, What::Building(info))
                 }
                 Some(Seen::Site { .. } | Seen::Flag { .. }) | None => {}
@@ -307,12 +311,12 @@ impl Eyes {
     fn remembered(&mut self, state: &State, p: Pt, owner: u8, seen: Seen) {
         let what = match seen {
             Seen::Building { typ, nation } => {
-                let mut info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+                let mut info = house(typ, nation);
                 info.flag = self.way_to_flag(p);
                 What::Building(info)
             }
             Seen::Site { typ, nation, built } => {
-                let mut info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+                let mut info = house(typ, nation);
                 info.flag = self.way_to_flag(p);
                 info.stage = match built {
                     Some(steps) => construction(state.numbers().house(typ), steps, 0, 0),
@@ -402,9 +406,15 @@ fn construction(costs: &wusel_s2::numbers::House, strokes: u8, boards: u8, stone
     }
 }
 
+/// A building of the rules as the view knows it.
+fn house(typ: data::BuildingType, nation: data::Nation) -> BuildingInfo {
+    let info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+    BuildingInfo { own: names::building_own(typ), ..info }
+}
+
 fn site(state: &State, site: &Site, flag: [f32; 2]) -> BuildingInfo {
     let nation = state.players[site.node.player as usize].nation;
-    let mut info = BuildingInfo::new(names::building_shown(site.typ), names::nation(nation));
+    let mut info = house(site.typ, nation);
     info.flag = flag;
     info.stage = match site.planing {
         true => Stage::Levelling,
@@ -418,8 +428,12 @@ const WORK_ROUND: u32 = 13_600;
 
 fn building(state: &State, now: Now, id: ObjId, b: &Building, flag: [f32; 2]) -> BuildingInfo {
     let look = state.building_look(id);
-    let mut info = BuildingInfo::new(names::building_shown(b.typ), names::nation(b.nation));
+    let mut info = house(b.typ, b.nation);
     info.flag = flag;
+    let mission = state.mission.as_ref().and_then(|progress| progress.id.mission());
+    if b.typ == BuildingType::Headquarters && b.node.player == HUMAN && mission.is_some_and(|m| m.tent) {
+        info.stage = Stage::Tent;
+    }
     if let Some(look) = look {
         info.door_open = look.door_open;
         info.staffed = look.staffed;
@@ -460,6 +474,7 @@ fn fighter(state: &State, f: wusel_s2::appearance::Fighter) -> Fighter {
             FightAct::Hit { by } => Fight::Hit { by },
             FightAct::Die => Fight::Die,
         },
+        armored: f.armored,
     }
 }
 
@@ -467,7 +482,7 @@ fn flag(state: &State, flag: &Flag) -> What {
     let mut goods = [None; 8];
     for (to, &ware) in goods.iter_mut().zip(&flag.wares) {
         if let Some(Kind::Ware(ware)) = state.obj(ware).map(|o| &o.kind) {
-            *to = Some(names::good_shown(ware.good));
+            *to = Some(names::good(ware.good));
         }
     }
     What::Flag { kind: flag_kind(flag.look), goods }
@@ -498,19 +513,13 @@ pub fn standing(
         }),
         Kind::Granite(g) => nature(NatureInfo::Granite { kind: g.kind, size: g.size }),
         Kind::Field(f) => {
-            // Vines have no picture in the original's files.
-            debug_assert!(matches!(f.crop, Crop::Corn | Crop::Grapes));
-            let (kind, size) = (f.kind, f.size);
-            nature(match f.state {
-                FieldState::Withering => {
-                    NatureInfo::GrainWithering { kind, size, progress: now.timer(f.timer) }
-                }
-                FieldState::Growing => {
-                    NatureInfo::Grain { kind, size, growing: Some(now.timer(f.timer)) }
-                }
-                FieldState::Waiting | FieldState::Ripe => {
-                    NatureInfo::Grain { kind, size, growing: None }
-                }
+            let (kind, size, vines) = (f.kind, f.size, f.crop == Crop::Grapes);
+            let growing = (f.state == FieldState::Growing).then(|| now.timer(f.timer));
+            nature(match (f.state == FieldState::Withering).then(|| now.timer(f.timer)) {
+                Some(progress) if vines => NatureInfo::VineWithering { kind, size, progress },
+                Some(progress) => NatureInfo::GrainWithering { kind, size, progress },
+                None if vines => NatureInfo::Vine { kind, size, growing },
+                None => NatureInfo::Grain { kind, size, growing },
             })
         }
         Kind::Decoration(d) => {
@@ -522,16 +531,23 @@ pub fn standing(
             }))
         }
         Kind::Fading(f) => nature(match f.trace {
-            Trace::CutCorn | Trace::CutGrapes => {
+            Trace::CutCorn => {
                 let kind = id_number(id) as usize % 2;
                 NatureInfo::Decoration(MapPicture::Map(CUT_FIELD + kind * 5))
             }
-            Trace::Stump | Trace::Ashes | Trace::Sign => {
-                NatureInfo::Decoration(MapPicture::Map(STUMP))
-            }
+            Trace::CutGrapes => NatureInfo::CutVine { kind: id_number(id) as u8 % 2 },
+            Trace::Ashes => NatureInfo::Ashes,
+            Trace::Stump | Trace::Sign => NatureInfo::Decoration(MapPicture::Map(STUMP)),
         }),
-        // An add-on without a picture in the original's files.
-        Kind::Pile(_) => nature(NatureInfo::Decoration(MapPicture::Map(STUMP))),
+        Kind::Pile(p) => nature(NatureInfo::Pile(match p.state {
+            PileState::Wood => {
+                let built = (p.sub_step.min(BUILDING_STEPS) as u32 * 100 / BUILDING_STEPS as u32) as u8;
+                if p.step == 0 { PileInfo::Wood(built) } else { PileInfo::Cover(built) }
+            }
+            PileState::Smoldering => PileInfo::Smouldering,
+            PileState::RemoveCover => PileInfo::Uncovering(p.step),
+            PileState::Harvest => PileInfo::Harvest(p.step),
+        })),
         Kind::Sign(fading, resource) => nature(NatureInfo::Sign {
             // The view knows the amounts of the map, 0 to 7.
             found: names::resource(resource.kind).map(|kind| (kind, resource.amount.min(7))),
@@ -646,9 +662,10 @@ fn person(state: &State, now: Now, id: ObjId, f: &Figure) -> Option<(SettlerInfo
     let mut info = SettlerInfo {
         person,
         nation: names::nation(nation),
-        carrying: look.carries.map(names::good_shown),
+        carrying: look.carries.map(names::good),
         direction: names::direction(look.dir),
         pose: Pose::Stand,
+        armored: look.armored,
     };
     if let Some(t) = step(now, &f.walk) {
         if f.walk.moving {

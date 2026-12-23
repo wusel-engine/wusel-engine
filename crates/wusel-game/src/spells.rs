@@ -2,12 +2,12 @@
 //! goods, the food spells (more fish, more game, faster crops, restock
 //! mines), terrain, more resources and rain of stone. The military spells
 //! are in magic.rs, which calls [`Game::cast_civil_spell`] for the
-//! others. Parameters come from `Magic.cfg` with the engine defaults of
-//! for the arrays the HE file lacks.
+//! others. Parameters come from `Magic.cfg`, with the engine's defaults for
+//! the arrays that file lacks.
 
 use crate::entity::{Id, Kind, PileRole};
 use crate::game::Game;
-use crate::grid::{Pos, Spiral};
+use crate::grid::{DIRS, Pos, Spiral};
 use crate::ids::{good, house};
 use crate::magic::spell;
 use crate::world::{flag, ground};
@@ -24,10 +24,28 @@ const PRESENT_AMOUNTS: [i32; 8] = [8, 8, 6, 6, 4, 4, 4, 4];
 const CONVERT: [(i32, i32); 5] = [(11, 32), (32, 20), (7, 14), (7, 14), (33, 20)];
 /// `Terrain<T>Src/Dst` defaults per tribe (ground types).
 const TERRAIN: [(i32, i32); 5] = [(80, 16), (64, 16), (16, 64), (16, 64), (16, 144)];
-/// Ticks between two rings of a terrain conversion.
-pub const TERRAIN_RING_TICKS: u32 = 7;
+/// The terrain spell melts snow (first number to the second), and on dark land it reaches so far.
+const SNOW: (u8, u8) = (0x80, 0x20);
+const GREEN_RADIUS: i32 = 5;
 
-/// A terrain conversion spreading ring by ring.
+/// Type of the cells of a ground family (type / 16) next to those of another one.
+fn border(own: u8, other: u8) -> Option<u8> {
+    Some(match (own, other) {
+        (1, 2) => 0x11,
+        (1, 4) => 0x14,
+        (1, 5) => 0x15,
+        (1, 9) => 0x17,
+        (2, 1) => 0x21,
+        (2, 8) => 0x23,
+        (4, 1) => 0x41,
+        (5, 1) => 0x51,
+        (8, 2) => 0x81,
+        (9, 1) => 0x91,
+        _ => return None,
+    })
+}
+
+/// A terrain conversion spreading ring by ring, one every tick. `src` 0: dark land turns green.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TerrainJob {
     pub next: u32,
@@ -75,160 +93,103 @@ impl Game {
         self.cast_effect(0, player, tribe, k, at);
     }
 
-    /// Effects of the non-military spells (called by `cast_effect`).
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn cast_civil_spell(
-        &mut self,
-        owner: u8,
-        tribe: u8,
-        k: u8,
-        at: Pos,
-        radius: i32,
-        limit: usize,
-        dur: u32,
-    ) {
+    /// Effects of the non-military spells (called by `cast_effect`); returns how much they did.
+    pub(crate) fn cast_civil_spell(&mut self, owner: u8, tribe: u8, k: u8, at: Pos, radius: i32, limit: usize) -> usize {
         if tribe == crate::military::DARK_TRIBE || tribe > 4 {
-            return;
+            return 0;
         }
         match (tribe, k) {
             (_, spell::GIFT) => self.spell_gift(tribe, at, radius, limit),
-            (_, spell::CONVERT_GOODS) => self.spell_convert(owner, tribe, at, radius, limit),
+            (_, spell::CONVERT_GOODS) => self.spell_convert(tribe, at, radius, limit),
             (0, spell::FOOD) => self.spell_more_fish(at, radius, limit),
-            (1, spell::FOOD) => {
-                self.spawn_game(at, radius, limit);
-            }
-            (2, spell::FOOD) => self.spell_faster_crops(at, radius, limit, dur),
-            (4, spell::FOOD) => self.spell_restock_mines(owner, at, radius, limit),
-            (_, spell::TERRAIN) => {
-                let (ts, td) = TERRAIN[tribe as usize];
-                let s = self.magic_key(tribe, "Terrain", "Src", ts).clamp(0, 255) as u8;
-                let d = self.magic_key(tribe, "Terrain", "Dst", td).clamp(0, 255) as u8;
-                self.spells.terrain.push(TerrainJob {
-                    next: self.tick,
-                    center: at,
-                    ring: 0,
-                    radius: radius.clamp(0, 30) as u8,
-                    src: s,
-                    dst: d,
-                });
-            }
+            (1, spell::FOOD) => self.spawn_game(at, radius, limit),
+            (2, spell::FOOD) => self.spell_faster_crops(at, radius),
+            (4, spell::FOOD) => self.spell_restock_mines(owner, at, radius),
+            (_, spell::TERRAIN) => self.spell_terrain(tribe, at, radius),
             (0, spell::SPECIAL) => self.spell_more_resources(at, radius, limit),
             (2, spell::SPECIAL) => self.spell_rain_of_stone(at, radius, limit),
-            _ => {}
+            _ => 0,
         }
     }
 
-    /// A random cell of the spiral area (radius `r`) passing `ok`, up to 16 tries.
-    fn random_cell(&mut self, at: Pos, r: i32, ok: impl Fn(&Game, Pos) -> bool) -> Option<Pos> {
-        let sp = Spiral::get();
-        let n = sp
-            .up_to(r.clamp(0, crate::grid::SPIRAL_MAX_RING) as usize)
-            .len() as u32;
-        for _ in 0..16 {
-            let e = sp.entries[self.rng.modulo(n) as usize];
-            let c = at.offset(e.dx as i32, e.dy as i32);
-            if self.world.inside(c) && ok(self, c) {
-                return Some(c);
-            }
-        }
-        None
+    /// The cells of a spell's area, from the target outwards.
+    fn spell_cells(&self, at: Pos, r: i32) -> Vec<Pos> {
+        let near = Spiral::get().up_to(r.clamp(0, 30) as usize);
+        let cells = near.iter().map(|e| at.offset(e.dx as i32, e.dy as i32));
+        cells.filter(|c| self.world.inside(*c)).collect()
     }
 
-    /// Free grass-like cell for a pile or a stone object.
-    fn free_grass(&self, c: Pos) -> bool {
-        let i = self.world.idx(c);
-        let g = self.world.ground[i];
-        ground::grass_family(g)
-            && g != ground::DUSTY_PATH
-            && g != ground::PAVED_PATH
-            && self.world.deco[i] == 0
-            && self.world.pile[i] == 0
-            && self.world.map_obj[i] == 0
-            && self.world.flags[i]
-                & (flag::BLOCKED | flag::BUILDING | flag::REPELLING | flag::WORK | flag::DARK)
-                == 0
-    }
-
-    /// Gift of goods: `limit` piles drawn from the `Present*` tables.
-    fn spell_gift(&mut self, tribe: u8, at: Pos, r: i32, limit: usize) {
+    /// Gift of goods: `limit` piles drawn from the `Present*` tables, on open ground as near to
+    /// the target as they fit without two piles side by side.
+    fn spell_gift(&mut self, tribe: u8, at: Pos, r: i32, limit: usize) -> usize {
         let goods = self.magic_list("PresentGoods", tribe, &PRESENT_GOODS);
         let chances = self.magic_list("PresentChances", tribe, &PRESENT_CHANCES);
         let amounts = self.magic_list("PresentAmounts", tribe, &PRESENT_AMOUNTS);
-        for _ in 0..limit {
-            let v = self.rng.modulo(1000) as i32;
+        let mut piles = 0;
+        for c in self.spell_cells(at, r) {
+            if piles >= limit {
+                break;
+            }
+            let w = &self.world;
+            let i = w.idx(c);
+            let shut = flag::BLOCKED | flag::REPELLING | flag::DIG | flag::WORK;
+            let open = w.flags[i] & shut == 0 && w.map_obj[i] == 0 && w.deco[i] == 0 && w.pile[i] == 0;
+            let beside = |d: &(i32, i32)| {
+                let n = c.offset(d.0, d.1);
+                w.inside(n) && w.pile[w.idx(n)] != 0
+            };
+            if !open || !matches!(w.ground[i] >> 4, 1 | 4 | 9) || crate::grid::DIRS.iter().any(beside) {
+                continue;
+            }
+            let v = self.rng.modulo(chances[7].max(1) as u32) as i32;
             let k = chances.iter().position(|&c| v < c).unwrap_or(7);
             let g = goods[k];
             if g <= 0 || g as usize >= good::COUNT {
                 continue;
             }
-            let Some(c) = self.random_cell(at, r, |g, c| g.free_grass(c)) else {
-                continue;
-            };
-            self.create_pile(
-                c,
-                g as u8,
-                amounts[k].clamp(1, 8) as u8,
-                PileRole::Anywhere,
-                0,
-            );
+            let most = amounts[k].clamp(1, 255);
+            let less = if most > 1 { self.rng.modulo(((most + 2) / 2) as u32) as i32 } else { 0 };
+            let amount = (most - less).clamp(1, 8) as u8;
+            if self.create_pile(c, g as u8, amount, PileRole::Anywhere, 0).is_some() {
+                piles += 1;
+            }
         }
+        piles
     }
 
-    /// Convert goods: up to `limit` units of the caster's piles of the
-    /// source good in the radius become the destination good.
-    fn spell_convert(&mut self, owner: u8, tribe: u8, at: Pos, r: i32, limit: usize) {
+    /// Convert goods: whole piles of the source good in the radius, lying about or in stock,
+    /// become the destination good; about `limit` units, whoever owns them.
+    fn spell_convert(&mut self, tribe: u8, at: Pos, r: i32, limit: usize) -> usize {
         let (ds, dd) = CONVERT[tribe as usize];
-        let src = self
-            .magic_key(tribe, "ConvertGood", "Src", ds)
-            .clamp(0, 255) as u8;
-        let dst = self
-            .magic_key(tribe, "ConvertGood", "Dst", dd)
-            .clamp(0, 255) as u8;
-        if src == 0 || dst == 0 || dst as usize >= good::COUNT {
-            return;
+        let src = self.magic_key(tribe, "ConvertGood", "Src", ds).clamp(0, 255) as u8;
+        let dst = self.magic_key(tribe, "ConvertGood", "Dst", dd).clamp(0, 255) as u8;
+        if src == 0 || dst == 0 || dst as usize >= good::COUNT || src == dst {
+            return 0;
         }
-        let mut left = limit;
-        let cells: Vec<Pos> = Spiral::get()
-            .up_to(r.clamp(0, 30) as usize)
-            .iter()
-            .map(|e| at.offset(e.dx as i32, e.dy as i32))
-            .filter(|c| self.world.inside(*c))
-            .collect();
-        for c in cells {
-            if left == 0 {
+        let (enough, most) = (limit.max(10) - 2, limit.max(8) + 2);
+        let mut done = 0;
+        for c in self.spell_cells(at, r) {
+            let pid = self.world.pile[self.world.idx(c)];
+            let Some(p) = self.entities.pile(pid) else { continue };
+            let stock = matches!(p.role, PileRole::Anywhere | PileRole::Storage | PileRole::Trade);
+            let n = p.available() as usize;
+            if p.good != src || !stock || n == 0 || done + n > most {
+                continue;
+            }
+            if p.leaving == 0 && p.coming == 0 {
+                self.entities.pile_mut(pid).unwrap().good = dst;
+            } else {
+                // (what carriers have been promised stays what it is)
+                self.entities.pile_mut(pid).unwrap().amount -= n as u8;
+                self.release_slot_if_empty(pid);
+                self.drop_goods(c, dst, n as u8);
+            }
+            done += n;
+            if done >= enough {
                 break;
             }
-            let pid = self.world.pile[self.world.idx(c)];
-            if !self
-                .entities
-                .get(pid)
-                .is_some_and(|e| e.alive && e.owner == owner)
-            {
-                continue;
-            }
-            let Some(p) = self.entities.pile(pid).cloned() else {
-                continue;
-            };
-            if p.good != src || p.role == PileRole::Site {
-                continue;
-            }
-            let n = (p.available() as usize).min(left);
-            if n == 0 {
-                continue;
-            }
-            left -= n;
-            let whole = matches!(p.role, PileRole::Anywhere | PileRole::Storage)
-                && p.leaving == 0
-                && p.coming == 0
-                && n == p.amount as usize;
-            if whole {
-                self.entities.pile_mut(pid).unwrap().good = dst;
-                continue;
-            }
-            self.entities.pile_mut(pid).unwrap().amount -= n as u8;
-            self.release_slot_if_empty(pid);
-            self.drop_goods(c, dst, n as u8);
         }
+        done
     }
 
     /// `<prefix><Tribe><suffix>` of `[MAGIC]`, e.g. `ConvertGoodRomanSrc`.
@@ -239,49 +200,47 @@ impl Game {
             .int("MAGIC", &format!("{prefix}{t}{suffix}"), default)
     }
 
-    /// Roman food spell: water cells in the radius get 1..3 more fish
-    /// until `limit` fish were added.
-    fn spell_more_fish(&mut self, at: Pos, r: i32, limit: usize) {
-        let mut left = limit as i32;
-        for e in Spiral::get().up_to(r.clamp(0, 30) as usize) {
-            if left <= 0 {
+    /// Roman food spell: sea cells in the radius get 1..3 more fish until `limit` fish were added.
+    fn spell_more_fish(&mut self, at: Pos, r: i32, limit: usize) -> usize {
+        let mut added = 0;
+        for c in self.spell_cells(at, r) {
+            let i = self.world.idx(c);
+            let res = self.world.resource[i];
+            let fish = (res & 15) as usize;
+            if self.world.ground[i] >> 4 != 0 {
+                continue;
+            }
+            if (res >> 4 != 0 && fish != 0) || fish == 15 {
+                added = added.max(1); // (full, or something else in it)
+                continue;
+            }
+            let bits = self.rng.modulo(4) as usize;
+            let new = (fish + 1 + (bits & 1) + (bits >> 1)).min(15);
+            self.world.resource[i] = new as u8;
+            added += new - fish;
+            if added >= limit {
                 break;
             }
-            let c = at.offset(e.dx as i32, e.dy as i32);
-            if !self.world.inside(c) {
-                continue;
-            }
-            let i = self.world.idx(c);
-            let fam = self.world.ground[i] >> 4;
-            let res = self.world.resource[i];
-            if !(fam == 0 || fam == 6) || res >> 4 != 0 || self.world.flags[i] & flag::DARK != 0 {
-                continue;
-            }
-            let add = (1 + self.rng.modulo(3) as i32).min(left);
-            let new = ((res & 15) as i32 + add).min(15);
-            left -= new - (res & 15) as i32;
-            self.world.resource[i] = new as u8;
         }
+        added
     }
 
-    /// Maya food spell: up to `limit` growing crops in the radius update
-    /// every `31·FasterCropsDecrease256/256` ticks for the duration.
-    fn spell_faster_crops(&mut self, at: Pos, r: i32, limit: usize, dur: u32) {
-        let until = self.tick + dur;
-        let crops: Vec<(Id, u32)> = self
+    /// Maya food spell: every crop in the radius grows faster until it is ripe.
+    fn spell_faster_crops(&mut self, at: Pos, r: i32) -> usize {
+        let grows = |e: &crate::entity::Entity| {
+            matches!(&e.kind, Kind::Deco(d) if crate::crops::is_crop(d.obj) && d.stage < crate::crops::STAGE_RIPE)
+        };
+        let near: Vec<(Id, u32)> = self
             .entities
             .iter()
-            .filter(|e| e.alive && e.pos.dist(at) <= r)
-            .filter(|e| {
-                matches!(&e.kind, Kind::Deco(d)
-                    if crate::crops::is_crop(d.obj) && d.stage < crate::crops::STAGE_RIPE)
-            })
+            .filter(|e| e.alive && e.pos.dist(at) <= r && grows(e))
             .map(|e| (e.id, e.uid))
-            .take(limit)
             .collect();
-        for (id, uid) in crops {
-            self.spells.fast_crops.insert(id, (uid, until));
+        for &(id, uid) in &near {
+            self.spells.fast_crops.insert(id, (uid, u32::MAX));
         }
+        let ripe = |c: &Pos| crate::crops::is_crop(self.world.deco[self.world.idx(*c)]);
+        self.spell_cells(at, r).iter().filter(|c| ripe(c)).count()
     }
 
     /// Update period of a plant entity (crops.rs).
@@ -302,17 +261,15 @@ impl Game {
             .config
             .int("MAGIC", "FasterCropsDecrease256", 128)
             .clamp(1, 256) as u32;
-        (normal * f / 256).max(1)
+        ((normal * f + 127) / 256).max(1)
     }
 
-    /// Trojan food spell: up to `limit` own mines in the radius get their
-    /// food piles filled.
-    fn spell_restock_mines(&mut self, owner: u8, at: Pos, r: i32, limit: usize) {
-        let mines: Vec<Id> = Spiral::get()
-            .up_to(r.clamp(0, 30) as usize)
-            .iter()
-            .map(|e| at.offset(e.dx as i32, e.dy as i32))
-            .filter(|c| self.world.inside(*c))
+    /// Trojan food spell: the own mines in the radius get the pile of the food they like best
+    /// filled.
+    fn spell_restock_mines(&mut self, owner: u8, at: Pos, r: i32) -> usize {
+        let mines: Vec<Id> = self
+            .spell_cells(at, r)
+            .into_iter()
             .map(|c| self.world.map_obj[self.world.idx(c)])
             .filter(|&o| {
                 self.entities
@@ -325,137 +282,162 @@ impl Game {
                                 .is_some_and(|i| i.house_kind == house::MINE)
                     })
             })
-            .take(limit)
             .collect();
-        let limit = self.numbers().pile as u8;
-        for m in mines {
-            let piles = self
-                .entities
-                .building(m)
-                .map_or(Vec::new(), |b| b.piles.clone());
-            for p in piles {
-                if let Some(pl) = self.entities.pile_mut(p) {
-                    if pl.role == PileRole::Deliver
-                        && matches!(pl.good, good::BREAD | good::FISH | good::MEAT)
-                    {
-                        pl.amount = limit.saturating_sub(pl.coming).max(pl.amount);
-                    }
-                }
+        let full = self.numbers().pile as u8;
+        for &m in &mines {
+            let piles = self.entities.building(m).map_or(Vec::new(), |b| b.piles.clone());
+            let food = piles.into_iter().find(|&p| {
+                self.entities.pile(p).is_some_and(|pl| {
+                    pl.role == PileRole::Deliver && matches!(pl.good, good::BREAD | good::FISH | good::MEAT)
+                })
+            });
+            if let Some(pl) = food.and_then(|p| self.entities.pile_mut(p)) {
+                pl.amount = full.saturating_sub(pl.coming).max(pl.amount);
             }
         }
+        mines.len()
     }
 
     /// Roman special: mountain resources in the radius grow by
     /// `amount/4 + 1..4` (max 15) until `limit` units were added.
-    fn spell_more_resources(&mut self, at: Pos, r: i32, limit: usize) {
-        let mut left = limit as i32;
-        for e in Spiral::get().up_to(r.clamp(0, 30) as usize) {
-            if left <= 0 {
-                break;
-            }
-            let c = at.offset(e.dx as i32, e.dy as i32);
-            if !self.world.inside(c) {
-                continue;
-            }
+    fn spell_more_resources(&mut self, at: Pos, r: i32, limit: usize) -> usize {
+        let mut added = 0;
+        for c in self.spell_cells(at, r) {
             let i = self.world.idx(c);
             let res = self.world.resource[i];
-            let (kind, amount) = (res >> 4, (res & 15) as i32);
-            if !(1..=5).contains(&kind) || !(1..=14).contains(&amount) {
+            let amount = (res & 15) as usize;
+            if self.world.ground[i] >> 4 != 2 {
                 continue;
             }
-            let add = (amount / 4 + 1 + self.rng.modulo(4) as i32).min(left);
-            let new = (amount + add).min(15);
-            left -= new - amount;
-            self.world.resource[i] = (kind << 4) | new as u8;
+            if amount == 0 || amount == 15 {
+                added = added.max(1);
+                continue;
+            }
+            let new = (amount + amount / 4 + 1 + self.rng.modulo(4) as usize).min(15);
+            self.world.resource[i] = res & 0xF0 | new as u8;
+            added += new - amount;
+            if added >= limit {
+                break;
+            }
         }
+        added
     }
 
-    /// Maya special: `limit` stone heaps of 8..11 stones on free grass
-    /// cells in the radius.
-    fn spell_rain_of_stone(&mut self, at: Pos, r: i32, limit: usize) {
+    /// Maya special: up to `limit` heaps of 8..11 stones where chance and free ground let them
+    /// fall.
+    fn spell_rain_of_stone(&mut self, at: Pos, r: i32, limit: usize) -> usize {
         let rules = self.rules();
-        let mut changed = Vec::new();
-        for _ in 0..limit {
-            let n = 8 + self.rng.modulo(4) as u8;
-            let Some(c) = self.random_cell(at, r, |g, c| g.free_grass(c)) else {
+        let sp = Spiral::get().up_to(r.clamp(0, 30) as usize);
+        let (mut tries, mut heaps) = (0, 0);
+        while tries < sp.len() && heaps < limit {
+            tries += 1;
+            let e = sp[self.rng.modulo(sp.len() as u32) as usize];
+            let c = at.offset(e.dx as i32, e.dy as i32);
+            if !self.world.inside(c) || !matches!(self.world.ground[self.world.idx(c)] >> 4, 1 | 4 | 9) {
                 continue;
-            };
-            let obj = rules.names().g(&format!("OBJECT_STONEMINE1_{:02}", n - 1));
-            if obj <= 0 {
+            }
+            let n = 8 + self.rng.modulo(4) as u8;
+            let obj = rules.names().g(&format!("OBJECT_STONEMINE1_{:02}", n - 1)).max(0) as u16;
+            if obj == 0 || !self.object_fits(c, obj, 1) {
                 continue;
             }
             let i = self.world.idx(c);
-            self.world.deco[i] = obj as u16;
+            self.world.deco[i] = obj;
             self.world.deco_stage[i] = 3;
             self.world.resource[i] = crate::nature::RES_STONE | n;
-            self.world.flags[i] |= flag::BLOCKED | flag::DECO;
-            changed.push(c);
-        }
-        if !changed.is_empty() {
             self.world.deco_version += 1;
-            if let Some(t) = self.tiling.as_mut() {
-                t.update(&self.world, &changed);
-            }
+            self.mark_object(c, obj);
+            tries += self.rng.modulo(8) as usize;
+            heaps += 1;
         }
+        heaps
+    }
+
+    /// Terrain: the first cell from the target outwards that is snow, dark land or the tribe's
+    /// source ground decides what is changed. As in the original, melting snow does not count as a
+    /// cast spell for a script or a computer player, and finding nothing does.
+    fn spell_terrain(&mut self, tribe: u8, at: Pos, r: i32) -> usize {
+        let (src, dst) = TERRAIN[tribe as usize];
+        let src = self.magic_key(tribe, "Terrain", "Src", src).clamp(0, 255) as u8;
+        let dst = self.magic_key(tribe, "Terrain", "Dst", dst).clamp(0, 255) as u8;
+        let found = self.spell_cells(at, r - 2).into_iter().find_map(|c| {
+            let i = self.world.idx(c);
+            match self.world.ground[i] {
+                0x80 | 0x81 | 0x23 => Some((SNOW, r, 0)),
+                _ if self.world.flags[i] & flag::DARK != 0 => Some(((0, 0), GREEN_RADIUS, 1)),
+                g if src >> 4 != 0 && src != dst && g >> 4 == src >> 4 => Some(((src, dst), r, 1)),
+                _ => None,
+            }
+        });
+        let Some(((src, dst), r, done)) = found else {
+            return 1;
+        };
+        let next = self.tick + 1;
+        self.spells.terrain.push(TerrainJob { next, center: at, ring: 0, radius: r.clamp(0, 30) as u8, src, dst });
+        done
     }
 
     /// Running spell effects (terrain rings), once per tick.
     pub fn spells_tick(&mut self) {
-        if self.spells.terrain.is_empty() {
-            return;
-        }
         let tick = self.tick;
-        let jobs = std::mem::take(&mut self.spells.terrain);
-        let mut keep = Vec::new();
-        for mut j in jobs {
-            if j.next > tick {
-                keep.push(j);
-                continue;
-            }
-            self.terrain_ring(&j);
-            if j.ring < j.radius {
+        for mut j in std::mem::take(&mut self.spells.terrain) {
+            if j.next <= tick {
+                self.terrain_ring(&j);
+                if j.ring >= j.radius {
+                    continue;
+                }
                 j.ring += 1;
-                j.next = tick + TERRAIN_RING_TICKS;
-                keep.push(j);
+                j.next = tick + 1;
             }
+            self.spells.terrain.push(j);
         }
-        keep.append(&mut self.spells.terrain);
-        self.spells.terrain = keep;
     }
 
-    /// Convert the cells of one ring whose ground family is the source's.
-    fn terrain_ring(&mut self, j: &TerrainJob) {
+    /// The cells of ring `r` around `at` that a terrain spell may change.
+    fn terrain_cells(&self, at: Pos, r: usize) -> Vec<Pos> {
         let sp = Spiral::get();
-        let r = j.ring as usize;
         let ring = &sp.entries[sp.first(r)..=sp.last(r)];
+        let cells = ring.iter().map(|e| at.offset(e.dx as i32, e.dy as i32));
+        cells.filter(|&c| self.world.inside(c) && !self.world.near_edge(c, 3)).collect()
+    }
+
+    /// Change the cells of one ring, and the borders of what has been changed so far.
+    fn terrain_ring(&mut self, j: &TerrainJob) {
+        let ring = j.ring as usize;
+        if j.src == 0 {
+            for c in self.terrain_cells(j.center, ring) {
+                if self.set_land_dark(c, false) {
+                    self.check_collapse(c, 0);
+                }
+            }
+            return;
+        }
+        let (from, to) = (j.src >> 4, j.dst >> 4);
+        let (from_edge, to_edge) = (border(from, to).unwrap_or(j.src), border(to, from).unwrap_or(j.dst));
         let mut changed = Vec::new();
-        for e in ring {
-            let c = j.center.offset(e.dx as i32, e.dy as i32);
-            if self.world.near_edge(c, 1) {
-                continue;
-            }
+        for c in self.terrain_cells(j.center, ring) {
             let i = self.world.idx(c);
-            let g = self.world.ground[i];
-            if g >> 4 != j.src >> 4
-                || g == ground::DUSTY_PATH
-                || g == ground::PAVED_PATH
-                || self.world.flags[i] & (flag::BUILDING | flag::DARK) != 0
-            {
-                continue;
+            let kept = self.world.flags[i] & (flag::BUILDING | flag::DARK) != 0;
+            if self.world.ground[i] >> 4 == from && !kept && self.may_turn(c, from, from_edge, to) {
+                self.turn_ground(c, j.dst, &mut changed);
             }
-            let was = ground::props(g) & ground::BLOCKED != 0;
-            let now = ground::props(j.dst) & ground::BLOCKED != 0;
-            if now && !was && (self.world.map_obj[i] != 0 || self.world.pile[i] != 0) {
-                continue;
+        }
+        for r in ring.saturating_sub(1)..=ring + 2 {
+            for c in self.terrain_cells(j.center, r) {
+                let g = self.world.ground[self.world.idx(c)];
+                let near = |f: u8| {
+                    let mut cells = DIRS.iter().map(|&(dx, dy)| c.offset(dx, dy)).filter(|&n| self.world.inside(n));
+                    cells.any(|n| self.world.ground[self.world.idx(n)] >> 4 == f)
+                };
+                let new = if g == j.dst || g == to_edge {
+                    if near(from) { to_edge } else { j.dst }
+                } else if g == j.src && near(to) {
+                    from_edge
+                } else {
+                    g
+                };
+                self.turn_ground(c, new, &mut changed);
             }
-            self.world.ground[i] = j.dst;
-            self.world.note_ground(i);
-            if now {
-                self.world.flags[i] |= flag::BLOCKED;
-            } else if was && self.world.deco[i] == 0 {
-                self.world.flags[i] &= !flag::BLOCKED;
-            }
-            changed.push(c);
         }
         if !changed.is_empty() {
             self.world.ground_version += 1;
@@ -463,5 +445,40 @@ impl Game {
                 t.update(&self.world, &changed);
             }
         }
+    }
+
+    /// Whether the ground around `c` lets it become one of family `to`: there are no pictures for
+    /// desert or mud next to rock, water, paths or other kinds of grass, so a band of grass stays.
+    fn may_turn(&self, c: Pos, from: u8, from_edge: u8, to: u8) -> bool {
+        if to != 4 && to != 9 {
+            return true;
+        }
+        let near = Spiral::get().up_to(2);
+        near.iter().map(|e| c.offset(e.dx as i32, e.dy as i32)).filter(|&n| self.world.inside(n)).all(|n| {
+            let g = self.world.ground[self.world.idx(n)];
+            g == from << 4 || g == from_edge || g >> 4 == to
+        })
+    }
+
+    /// Give `c` another ground, unless something stands there that it would not carry.
+    fn turn_ground(&mut self, c: Pos, new: u8, changed: &mut Vec<Pos>) {
+        let i = self.world.idx(c);
+        let old = self.world.ground[i];
+        if old == new {
+            return;
+        }
+        let was = ground::props(old) & ground::BLOCKED != 0;
+        let now = ground::props(new) & ground::BLOCKED != 0;
+        if now && !was && (self.world.map_obj[i] != 0 || self.world.pile[i] != 0) {
+            return;
+        }
+        self.world.ground[i] = new;
+        self.world.note_ground(i);
+        if now {
+            self.world.flags[i] |= flag::BLOCKED;
+        } else if was && self.world.deco[i] == 0 {
+            self.world.flags[i] &= !flag::BLOCKED;
+        }
+        changed.push(c);
     }
 }

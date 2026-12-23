@@ -11,12 +11,14 @@
 //! * `steer.rs`: orders to a computer player from outside.
 //! * `mil.rs`: military AI: evaluations, squads, recruitment, attack,
 //!   priests.
+//! * `tribe.rs`: the Dark Tribe of campaign maps, in place of both.
 
 pub mod dark;
 pub mod eco;
 pub mod mil;
 pub mod script_squads;
 pub mod steer;
+pub mod tribe;
 
 use crate::entity::{Id, Kind, PileRole};
 use crate::game::{Command, Game};
@@ -44,7 +46,12 @@ pub mod var {
     pub const SOLDIER_LIMIT_RELATIVE: usize = 6;
     pub const MAGIC_MODE: usize = 8;
     pub const SPELL_MASK: usize = 9;
+    pub const DT_MAX_FARMS_BASE: usize = 12;
+    pub const DT_MAX_FARMS_PER_HOUR: usize = 13;
     pub const USE_PIONEERS: usize = 18;
+    pub const DT_MANAKOPTER_HALL_DELAY: usize = 19;
+    pub const DT_MANAKOPTER_DELAY: usize = 20;
+    pub const DT_ATTACK_CHECK_DELAY: usize = 22;
     pub const COUNT: usize = 23;
 }
 
@@ -93,6 +100,8 @@ pub struct PlayerAi {
     pub census: Census,
     pub eco: Option<eco::EcoAi>,
     pub mil: Option<mil::MilAi>,
+    /// The Dark Tribe has this one instead of the two.
+    pub tribe: Option<tribe::TribeAi>,
     /// How somebody wants it to play (`Command::SteerAi`).
     pub steer: Option<steer::Steer>,
     /// Squares its people have seen; only kept if it may know no others.
@@ -217,6 +226,12 @@ pub struct Census {
 }
 
 impl Census {
+    /// A pile whose goods are there for everybody.
+    fn counts(role: PileRole) -> bool {
+        use PileRole::{Anywhere, Production, Storage, Trade};
+        matches!(role, Storage | Anywhere | Trade | Production)
+    }
+
     pub fn count(&self, btype: u16) -> usize {
         self.buildings.iter().filter(|b| b.btype == btype).count()
     }
@@ -304,6 +319,7 @@ impl Game {
             p.eco = None;
             p.mil = None;
             p.dark = None;
+            p.tribe = None;
             p.steer = None;
             p.seen = Vec::new();
             return;
@@ -317,13 +333,16 @@ impl Game {
             let mut pa = std::mem::take(&mut self.ai.players[i]);
             pa.base = self.ai_pick_base(player).unwrap_or(self.players[i].start);
             self.ai_census(player, &mut pa.census);
-            if self.tribe_of(player) != crate::military::DARK_TRIBE {
-                pa.eco = Some(eco::EcoAi::new(self, player, &pa));
-            } else if self.dark_playable(player) {
+            if self.dark_playable(player) {
                 dark::patience(&mut pa);
                 pa.dark = Some(dark::DarkAi::new(self, player));
+                pa.mil = Some(mil::MilAi::new(self, player));
+            } else if self.tribe_of(player) == crate::military::DARK_TRIBE {
+                pa.tribe = Some(tribe::TribeAi::new(self, &pa));
+            } else {
+                pa.eco = Some(eco::EcoAi::new(self, player, &pa));
+                pa.mil = Some(mil::MilAi::new(self, player));
             }
-            pa.mil = Some(mil::MilAi::new(self, player));
             self.ai.players[i] = pa;
             for p in 1..=n as u8 {
                 self.ai_evaluate(p);
@@ -376,6 +395,9 @@ impl Game {
         if let Some(mut m) = pa.mil.take() {
             m.attack_now(self, player, &pa, target, n);
             pa.mil = Some(m);
+        }
+        if let Some(t) = &mut pa.tribe {
+            t.attack_now(self, player, target, n);
         }
         self.ai.players[i] = pa;
     }
@@ -449,6 +471,15 @@ impl Game {
             let mut pa = std::mem::take(&mut self.ai.players[i]);
             if pa.census.dirty || (self.tick + 2 * i as u32) % 16 == 0 {
                 self.ai_census(player, &mut pa.census);
+            }
+            if pa.tribe.is_none() && pa.dark.is_none() && self.tribe_of(player) == crate::military::DARK_TRIBE {
+                // (a game saved before the Dark Tribe had a leader of its own)
+                pa.mil = None;
+                pa.tribe = Some(tribe::TribeAi::new(self, &pa));
+            }
+            if let Some(mut t) = pa.tribe.take() {
+                t.execute(self, player, &mut pa);
+                pa.tribe = Some(t);
             }
             if let Some(mut m) = pa.mil.take() {
                 m.execute(self, player, &mut pa);
@@ -608,13 +639,7 @@ impl Game {
                     }
                 }
                 Kind::Pile(p) => {
-                    if matches!(
-                        p.role,
-                        PileRole::Storage
-                            | PileRole::Anywhere
-                            | PileRole::Trade
-                            | PileRole::Production
-                    ) {
+                    if Census::counts(p.role) {
                         if let Some(n) = c.stock.get_mut(p.good as usize) {
                             *n += p.available() as u32;
                         }

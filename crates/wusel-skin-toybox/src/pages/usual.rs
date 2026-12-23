@@ -120,7 +120,7 @@ impl Build<'_> {
     }
 
     /// How many lines the names need below tiles with this much room, the
-    /// longest one counts, never more than three; and whether long names are
+    /// longest one counts, never more than four; and whether long names are
     /// shown without what is before the colon. `told`: the whole name stands
     /// on the large card.
     pub(super) fn name_lines(&self, l: &Items, w: f32, told: bool) -> (usize, bool) {
@@ -129,7 +129,7 @@ impl Build<'_> {
             l.items.iter().map(|i| self.lines_of(&i.name[i.name.len() - name(i)..], 27.5, w)).max().unwrap_or(1)
         };
         let whole = most(false);
-        if whole > if told { 2 } else { 3 } { (most(true).clamp(2, 3), true) } else { (whole.clamp(2, 3), false) }
+        if whole > if told { 2 } else { 3 } { (most(true).clamp(2, if told { 3 } else { 4 }), true) } else { (whole.clamp(2, 3), false) }
     }
 
     /// Units a pill needs, folded (one name between arrows) or not.

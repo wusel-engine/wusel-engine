@@ -258,3 +258,11 @@ gen-preset-fortress = Закрытые дома
 gen-preset-fortress-help = Горы без проходов: никто не встретится рано.
 gen-preset-original = Как в оригинале
 gen-preset-original-help = Как карты, которые шли вместе с игрой.
+
+# Наброски
+
+gen-sketch-no-land = Ни для кого нет суши. Нарисуй её.
+gen-sketch-too-few = Места хватает на { $room } из { $players } игроков. Добавь суши или убавь игроков.
+gen-sketch-in-water = Игрок { $n } начинает в воде и получит место на суше.
+gen-sketch-narrow = Игроку { $n } тесно: больше суши поможет.
+gen-sketch-too-close = Игроки { $a } и { $b } начинают очень близко друг к другу.

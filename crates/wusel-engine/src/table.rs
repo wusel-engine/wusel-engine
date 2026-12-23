@@ -6,10 +6,12 @@
 pub(crate) mod s2;
 mod s3;
 mod wl;
+pub(crate) use wl::kept;
 
 use crate::among::Backdrop;
 use crate::gpu::Gpu;
 use crate::home::playback::Playback;
+use crate::options::on;
 use crate::replay::{Recorder, SeatInfo};
 use crate::savegame::{self, Desk};
 use crate::scene::Scene;
@@ -18,6 +20,7 @@ use anyhow::Result;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use wusel_match::ai::Thought;
 use wusel_match::{GameId, Match, Order};
 use winit::event::{DeviceEvent, DeviceId, WindowEvent};
 use wusel_play_s2::table::WorldView;
@@ -32,6 +35,8 @@ pub struct Mode {
     pub network: bool,
     /// Free text is allowed in this game, and somebody can read it.
     pub chat: bool,
+    /// Nobody plays here: a replay, or a match of others.
+    pub watches: bool,
 }
 
 /// What the people at this screen want from the client.
@@ -83,6 +88,10 @@ pub trait Table {
     /// and tests.) `others`: people at this screen play another game, so the
     /// client hands out the devices ([`Table::hand_out`]).
     fn attach(&mut self, _music: bool, _others: bool) {}
+    /// For tests that press buttons.
+    fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
+        None
+    }
     /// From now on this device belongs to a seat.
     fn hand_out(&mut self, _seat: usize, _device: &str) {}
     /// Only this part of the window (x, y, width and height) is the table's;
@@ -130,6 +139,8 @@ pub trait Table {
         Vec::new()
     }
     fn remember(&mut self, _m: &Match, _memory: &[(u8, String)]) {}
+    /// What the computer players have on their minds, by player (option `computer_thoughts`).
+    fn thoughts(&mut self, _all: &[(u8, Vec<Thought>)]) {}
 }
 
 /// The tables this version has.
@@ -192,6 +203,8 @@ pub struct Play {
     /// Chat lines shown so far.
     said: usize,
     resyncs: u32,
+    /// The tick when the computer players were asked what they think.
+    listened: Option<u32>,
     banner: Option<String>,
     /// Name of the map, for the replay and savegames.
     title: String,
@@ -258,6 +271,7 @@ impl Play {
             session: crate::among::placeholder()?,
             seats, table, backdrop, texture_set, acc: 0.0, speed: 1.0, skip: 0.0, paused: false,
             said: session.chat().len(),
+            listened: None,
             resyncs: session.resyncs(),
             banner: None, title, mission: None, replay, autosave,
             mode: None,
@@ -282,6 +296,10 @@ impl Play {
 
     pub fn hand_out(&mut self, seat: usize, device: &str) {
         self.table.hand_out(seat, device);
+    }
+
+    pub fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
+        self.table.devices()
     }
 
     /// What the savegame remembered of the people here.
@@ -375,12 +393,12 @@ impl Play {
         let desk = self.desk();
         let ground = self.texture_set;
         let path = savegame::path_of("autosave", &m);
-        std::thread::spawn(move || match savegame::save_with(&path, &m, &crew, ground, &desk) {
-            Ok(()) => {
-                log::info!("autosaved {}", path.display());
+        std::thread::spawn(move || {
+            let done = savegame::save_with(&path, &m, &crew, ground, &desk);
+            savegame::autosaved(&path, &done);
+            if done.is_ok() {
                 crate::platform::get().saved(&path);
             }
-            Err(e) => log::warn!("autosave failed: {e:#}"),
         });
     }
 
@@ -520,6 +538,12 @@ impl Play {
             self.table.banner(banner.as_deref());
             self.banner = banner;
         }
+        const LISTEN_TICKS: u32 = 20;
+        let tick = self.session.running().tick();
+        if on("computer_thoughts") && self.listened.is_none_or(|t| tick.abs_diff(t) >= LISTEN_TICKS) {
+            self.listened = Some(tick);
+            self.table.thoughts(&self.session.thoughts());
+        }
         let m = self.session.running();
         let part = (self.acc / m.tick_ms() as f32).clamp(0.0, 1.0);
         let mut left = Vec::new();
@@ -610,6 +634,7 @@ impl Play {
             },
             network: self.session.is_multiplayer(),
             chat: self.session.chat_allowed(),
+            watches: self.session.is_replay(),
         };
         if self.mode.replace(mode) != Some(mode) {
             self.table.mode(mode);

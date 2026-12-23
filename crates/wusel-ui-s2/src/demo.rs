@@ -40,8 +40,13 @@ pub mod place {
     pub const FREE: Point = at(70, 70);
     pub const ENEMY: Point = at(30, 80);
     pub const STRONG_ENEMY: Point = at(40, 80);
+    /// Only with addons.
+    pub const TEMPLE: Point = at(50, 80);
+    pub const VINEYARD: Point = at(60, 80);
+    pub const ALLY: Point = at(70, 80);
 }
 
+#[derive(Clone)]
 pub struct Demo {
     pub nation: Nation,
     pub settings: Settings,
@@ -51,6 +56,8 @@ pub struct Demo {
     pub sound: Sound,
     pub saves: Vec<Save>,
     pub center: Point,
+    pub rules: Rules,
+    pub build_order: BuildOrder,
     outline: Arc<Image>,
 }
 
@@ -104,22 +111,23 @@ fn default_settings() -> Settings {
 
 impl Demo {
     pub fn new() -> Self {
-        let player = |name: &str, color, nation, portrait, ally| Player {
+        let player = |name: &str, color, nation, portrait, computer, ally| Player {
             name: name.into(),
             color,
             nation,
             portrait,
+            computer,
             ally,
             alive: true,
-            ping: portrait.is_none().then_some(23),
+            ping: (!computer).then_some(23),
             alliance: Treaty::None,
             peace: Treaty::None,
         };
         let mut players = vec![
-            player("Octavianus", [0x10, 0x64, 0xD8], Nation::Romans, None, false),
-            player("Mnga Tscha", [0xF7, 0xF7, 0x00], Nation::Africans, Some(3), true),
-            player("Yamauchi", [0xE0, 0x20, 0x10], Nation::Japanese, Some(6), true),
-            player("Erik", [0x30, 0xC0, 0x30], Nation::Vikings, Some(9), false),
+            player("Octavianus", [0x10, 0x64, 0xD8], Nation::Romans, 12, false, false),
+            player("Mnga Tscha", [0xF7, 0xF7, 0x00], Nation::Africans, 6, true, true),
+            player("Yamauchi", [0xE0, 0x20, 0x10], Nation::Japanese, 3, true, true),
+            player("Erik", [0x30, 0xC0, 0x30], Nation::Vikings, 10, true, false),
         ];
         players[1].alliance = Treaty::Valid(None);
         players[2].peace = Treaty::Valid(Some(1234));
@@ -172,8 +180,41 @@ impl Demo {
                 })
                 .collect(),
             center: place::HEADQUARTERS,
+            rules: Rules::default(),
+            build_order: BuildOrder::default(),
             outline: Arc::new(outline()),
         }
+    }
+
+    /// With everything the addons bring.
+    pub fn with_addons() -> Self {
+        let mut demo = Self::new();
+        demo.rules = Rules {
+            charburner: true,
+            wine: true,
+            leather: true,
+            donkey_roads: true,
+            build_order: true,
+            trade: true,
+            economy: true,
+            fixed_defenders: false,
+            troops: Troops::Ranks,
+        };
+        let order: Vec<Building> = Building::every().filter(|b| *b != Building::Headquarters).collect();
+        demo.build_order = BuildOrder { custom: true, usual: order.clone(), order };
+        let more = [
+            (Good::Fish, Building::Temple, 8),
+            (Good::Grain, Building::Charburner, 3),
+            (Good::Wood, Building::Charburner, 3),
+            (Good::Wood, Building::Vineyard, 2),
+            (Good::Wood, Building::Sawmill, 8),
+            (Good::Boards, Building::Tannery, 1),
+            (Good::Water, Building::Vineyard, 2),
+            (Good::Ham, Building::Skinner, 3),
+            (Good::Ham, Building::Slaughterhouse, 8),
+        ];
+        demo.settings.distribution.extend(more.map(|(good, to, value)| Share { good, to, value }));
+        demo
     }
 
     /// Does what the player ordered as far as the windows show it.
@@ -189,9 +230,12 @@ impl Demo {
                 Setting::Military(m) => self.settings.military[*m as usize] = *v,
                 Setting::EffectVolume => self.sound.effect_volume = *v,
                 Setting::MusicVolume => self.sound.music_volume = *v,
-                Setting::Reserve(..) => {}
+                Setting::Reserve(..) | Setting::Troops(..) => {}
             },
             Action::SetTransport(order) => self.settings.transport = order.clone(),
+            Action::SetBuildOrder { custom, order } => {
+                (self.build_order.custom, self.build_order.order) = (*custom, order.clone());
+            }
             Action::DeleteMessage(id) => self.messages.retain(|m| m.id != *id),
             Action::ToggleEffects => self.sound.effects ^= true,
             Action::ToggleMusic => self.sound.music ^= true,
@@ -213,8 +257,15 @@ impl Demo {
         }
     }
 
-    fn garrison(room: u8, soldiers: &[u8], coins: u8, coin_room: u8) -> Inside {
-        Inside::Soldiers(Garrison { soldiers: soldiers.to_vec(), room, coins, coin_room, gold: true })
+    fn garrison(&self, room: u8, ranks: &[u8], coins: u8, coin_room: u8) -> Inside {
+        let armored = self.rules.leather;
+        let soldier = |(i, &rank): (usize, &u8)| {
+            let full_health = 3 + rank;
+            Soldier { rank, health: full_health - i as u8 % 3, full_health, armor: armored && i % 2 == 0 }
+        };
+        let soldiers = ranks.iter().enumerate().map(soldier).collect();
+        let armor = armored.then_some(Armor { stored: 1, room: coin_room, wanted: true });
+        Inside::Soldiers(Garrison { soldiers, room, coins, coin_room, gold: true, armor, limits: [room; 5] })
     }
 }
 
@@ -264,9 +315,62 @@ impl Game for Demo {
         Some(place::HEADQUARTERS)
     }
 
+    fn rules(&self) -> Rules {
+        self.rules
+    }
+
+    fn range(&self, of: Building) -> u16 {
+        [0, 0, 6, 8, 11][mix(of as u32, 6) as usize % 5]
+    }
+
+    fn build_order(&self) -> BuildOrder {
+        self.build_order.clone()
+    }
+
+    fn trade(&self, at: Point) -> Option<Trade> {
+        let there = self.rules.trade && at == place::ALLY;
+        there.then(|| Trade {
+            with: self.players[1].name.clone(),
+            kind: Building::Storehouse,
+            nation: Nation::Africans,
+            items: self.stock().items.into_iter().filter(|i| i.0 != Kept::Good(Good::WaterEmpty)).collect(),
+        })
+    }
+
+    fn economy(&self) -> Option<Economy> {
+        let goods = vec![Good::Beer, Good::Coins, Good::Wine, Good::Iron, Good::Bread, Good::Boat, Good::Hammer];
+        self.rules.economy.then(|| Economy {
+            own: vec![12, 3, 40, 7, 102, 0, 9],
+            teams: vec![
+                Collected {
+                    colors: vec![self.players[0].color, self.players[1].color],
+                    amounts: Some(vec![20, 9, 41, 7, 180, 1, 21]),
+                    leads: vec![true, false, false, false, true, true, false],
+                },
+                Collected { colors: vec![self.players[2].color], ..Collected::default() },
+                Collected { colors: vec![self.players[3].color], ..Collected::default() },
+            ],
+            left: Some(4321),
+            goods,
+        })
+    }
+
+    fn shows_statistics(&self, player: usize) -> bool {
+        !self.rules.economy || player != 3
+    }
+
+    fn thoughts(&self) -> Vec<Thoughts> {
+        let of = |p: &Player| Thoughts {
+            name: p.name.clone(),
+            lines: (0..30).map(|i| format!("{i}. Sawmill: 2 of 3, needs boards")).collect(),
+        };
+        let computer = self.players.iter().filter(|p| p.computer && self.rules.build_order);
+        computer.map(of).collect()
+    }
+
     fn stock(&self) -> Stock {
-        let goods = Good::ALL.into_iter().map(Kept::Good);
-        let jobs = Job::ALL.into_iter().map(Kept::Job);
+        let goods = Good::every().map(Kept::Good);
+        let jobs = Job::every().map(Kept::Job);
         let items = goods.chain(jobs).chain([Kept::Donkey]).map(|k| (k, Self::count(k))).collect();
         Stock { items }
     }
@@ -291,14 +395,14 @@ impl Game for Demo {
         let mut n = Node { free_for_flag: true, ..Node::default() };
         match at {
             place::HUT => n.site = Some(Size::Hut),
-            place::HOUSE => n.site = Some(Size::House),
+            place::HOUSE => (n.site, n.no_military) = (Some(Size::House), true),
             place::CASTLE => n.site = Some(Size::Castle),
             place::MINE_SITE => n.site = Some(Size::Mine),
             place::HARBOR_SITE => n.site = Some(Size::Harbor),
             place::FLAG => n.flag = Some(Flag::default()),
             place::WATER_FLAG => (n.flag, n.water) = (Some(Flag::default()), true),
-            place::HOME_FLAG => n.flag = Some(Flag { headquarters: true }),
-            place::ROAD => n.road = true,
+            place::HOME_FLAG => n.flag = Some(Flag { headquarters: true, ..Flag::default() }),
+            place::ROAD => (n.road, n.donkeys) = (true, self.rules.donkey_roads),
             place::FREE => {}
             place::ENEMY | place::STRONG_ENEMY => {
                 let strong = at == place::STRONG_ENEMY;
@@ -363,8 +467,16 @@ impl Game for Demo {
             place::ARMORY => {
                 (Building::Armory, Inside::Work(work(Some(22), &[(Good::Iron, 1, 6), (Good::Coal, 6, 6)])))
             }
-            place::GUARDHOUSE => (Building::Guardhouse, Self::garrison(3, &[1, 0], 1, 2)),
-            place::FORTRESS => (Building::Fortress, Self::garrison(9, &[0, 4, 1, 0, 2, 2, 3], 2, 4)),
+            place::GUARDHOUSE => (Building::Guardhouse, self.garrison(3, &[1, 0], 1, 2)),
+            place::FORTRESS => (Building::Fortress, self.garrison(9, &[0, 4, 1, 0, 2, 2, 3], 2, 4)),
+            place::TEMPLE => {
+                let needs = [(Good::Wine, 3, 6), (Good::Meat, 6, 6), (Good::Bread, 0, 6)];
+                let w = Work { temple: Some(Wish::Coal), ..work(Some(57), &needs) };
+                (Building::Temple, Inside::Work(w))
+            }
+            place::VINEYARD => {
+                (Building::Vineyard, Inside::Work(work(Some(90), &[(Good::Wood, 4, 6), (Good::Water, 5, 6)])))
+            }
             place::SITE => {
                 let boards = Material { needed: 4, stored: 1, used: 2 };
                 let stones = Material { needed: 3, stored: 2, used: 0 };
@@ -410,7 +522,7 @@ impl Game for Demo {
     }
 
     fn outline(&self, _layers: Layers) -> Outline {
-        Outline { image: self.outline.clone(), width: WIDTH, height: HEIGHT, center: self.center, view: (18, 27), leaning: false }
+        Outline { image: self.outline.clone(), width: WIDTH, height: HEIGHT, center: self.center, view: (18, 27), leaning: false, shift: 0 }
     }
 
     fn road(&self, road: &Road, to: Point) -> Option<Vec<(Direction, Point)>> {
@@ -431,9 +543,9 @@ impl Game for Demo {
 
     fn mission(&self) -> Option<Mission> {
         let text = "We have found a gate on this island. It must lead to another place in this \
-                    world. But the land around it belongs to the Vikings, and they are not friendly.\n\n\
-                    Build up a good economy, train soldiers and conquer the gate!";
-        Some(Mission { title: "I".into(), text: text.into(), portrait: Some(241) })
+                    world. But the land around it belongs to the Vikings, and they are not friendly.";
+        let hint = "Build up a good economy, train soldiers and conquer the gate!";
+        Some(Mission { text: text.into(), hint: Some(hint.into()), portrait: Some(241), diary: false, gate: true })
     }
 
     fn saves(&self) -> Vec<Save> {
@@ -509,6 +621,13 @@ impl Demo {
             ("fortress", Window::House(place::FORTRESS)),
             ("site", Window::House(place::SITE)),
             ("demolish", Window::Demolish(place::BAKERY)),
+            ("temple", Window::House(place::TEMPLE)),
+            ("vineyard", Window::House(place::VINEYARD)),
+            ("build-order", Window::BuildOrder),
+            ("trade", Window::Trade(place::ALLY)),
+            ("economy", Window::Economy),
+            ("help-economy", Window::Help(Topic::Economy)),
+            ("thoughts", Window::Thoughts),
         ]
     }
 }

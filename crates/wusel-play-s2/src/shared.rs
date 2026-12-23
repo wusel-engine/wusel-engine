@@ -33,8 +33,6 @@ pub struct Who {
     pub name: String,
     /// Any colour. The original's own ones get its own shades.
     pub color: [u8; 3],
-    /// A computer player's face. People all have the original's one.
-    pub portrait: Option<u8>,
     /// Milliseconds, of players at other machines.
     pub ping: Option<u16>,
 }
@@ -91,6 +89,9 @@ impl Look for Lent {
     }
     fn door(&self, kind: Building, nation: Nation) -> Door {
         self.0.door(kind, nation)
+    }
+    fn door_of(&self, what: &BuildingInfo) -> Door {
+        self.0.door_of(what)
     }
     fn fire(&self, what: &FireInfo, at: Moment, out: &mut Parts) -> bool {
         self.0.fire(what, at, out)
@@ -253,6 +254,7 @@ impl Shared {
             minis: &viewer.minis,
             finder: &self.finder,
             client: &self.client,
+            texts: &self.look.texts,
             book: &self.book,
             page: at.page,
             center: at.center,

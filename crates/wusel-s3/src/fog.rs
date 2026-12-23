@@ -13,8 +13,6 @@ use serde::{Deserialize, Serialize};
 
 /// Every player's view is brought up to date once in this time.
 const PERIOD: u32 = 1000;
-/// JSettlers fades the view out over ten tiles. Here it ends in the middle.
-const MARGIN: i32 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum View {
@@ -166,9 +164,6 @@ impl World<'_> {
         circles.extend(eyes().filter_map(|e| e.circle));
         let sees_all = eyes().any(|e| e.circle.is_none());
         circles.retain(|c| c.radius > 0);
-        for c in &mut circles {
-            c.radius += MARGIN;
-        }
         let (width, height) = self.g.size();
         let mut bits = Bits::new((width * height) as usize);
         if sees_all {

@@ -98,6 +98,14 @@ pub enum Command {
     Attack { at: Pt, soldiers: u32, strong: bool },
     /// Weapons and helpers of the stores become knights at once (only [`first`](crate::first)).
     CallKnights { count: u32 },
+    /// The 26 goods in the order in which they are carried, or (`stores`) in which they leave a
+    /// store that is emptied (only [`first`](crate::first)).
+    GoodsOrder { goods: Vec<Good>, stores: bool },
+    /// Most and least knights in the houses, by how near the enemy is, and how many stay in the
+    /// castle (only [`first`](crate::first)).
+    Garrisons { steps: [[u8; 2]; 4], castle: u8 },
+    /// Better knights shall take the places of those in the houses (only [`first`](crate::first)).
+    RelieveKnights,
     /// Where the castle stands (only [`first`](crate::first)).
     PlaceCastle { at: Pt },
     /// The same with ships (option `sea_attack`).
@@ -167,6 +175,9 @@ impl State {
             C::Build { building, at } => self.build(player, *building, *at),
             C::CallKnights { count } => self.call_knights(player, *count),
             C::PlaceCastle { at } => self.place_castle(player, *at),
+            C::GoodsOrder { goods, stores } => self.set_goods_order(player, goods, *stores),
+            C::Garrisons { steps, castle } => self.set_garrisons(player, *steps, *castle),
+            C::RelieveKnights => self.relieve_knights(player),
             C::DestroyBuilding { at } => self.destroy_building(player, *at),
             C::CallSpecialist { flag, job } => {
                 if !matches!(job, Job::Geologist | Job::Scout) {
@@ -323,6 +334,9 @@ impl State {
             | C::Surrender
             | C::DestroyAll
             | C::CallKnights { .. }
+            | C::GoodsOrder { .. }
+            | C::Garrisons { .. }
+            | C::RelieveKnights
             | C::Military { .. }
             | C::Ship { .. } => return true,
         };

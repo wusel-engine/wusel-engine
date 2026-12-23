@@ -258,3 +258,11 @@ gen-preset-fortress = Hinter den Bergen
 gen-preset-fortress-help = Berge ohne Durchgang: Niemand trifft früh auf andere.
 gen-preset-original = Wie das Original
 gen-preset-original-help = Wie die Karten, die beim Spiel dabei waren.
+
+# Skizzen
+
+gen-sketch-no-land = Es gibt kein Land für die Spieler. Male welches.
+gen-sketch-too-few = Es ist Platz für { $room } von { $players } Spielern. Male mehr Land oder wähle weniger Spieler.
+gen-sketch-in-water = Spieler { $n } fängt im Wasser an und bekommt einen Platz an Land.
+gen-sketch-narrow = Spieler { $n } hat wenig Platz: mehr Land würde helfen.
+gen-sketch-too-close = Spieler { $a } und { $b } fangen sehr nah beieinander an.

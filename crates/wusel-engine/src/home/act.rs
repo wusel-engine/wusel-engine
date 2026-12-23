@@ -124,7 +124,9 @@ impl Home {
             Out::OpenGenerated(r) => self.open_generated(&r),
             Out::EditMap(path) => self.edit_map(path),
             Out::EditGenerated(r) => self.edit_generated(&r),
+            Out::Sketch(r) => self.sketch(&r),
             Out::NewMap { game, width, height, players, ground } => self.new_map(game, (width, height), players, ground),
+            Out::NewSketch { game, width, height, players } => self.new_sketch(game, (width, height), players),
             Out::Listen { id, pad } => self.listen(&id, pad),
             Out::Unbind { id, pad } => self.unbind(&id, pad),
             Out::ResetKey(id) => self.reset_key(&id),
@@ -257,8 +259,14 @@ impl Home {
             map.title = title;
             let mut setup = map.setup(&host)?;
             if let Some(m) = &mission {
-                let hard = m.difficulty.is_some_and(|d| d != Difficulty::Easy);
-                setup.set_mission(&map.data, &m.campaign, &m.id, hard.into()).map_err(anyhow::Error::msg)?;
+                let level = match m.difficulty {
+                    None | Some(Difficulty::Easy) => 0,
+                    // (only Widelands has three)
+                    Some(Difficulty::Hard) if m.campaign.starts_with("wl:") => 2,
+                    Some(_) => 1,
+                };
+                files::keep(crate::table::kept());
+                setup.set_mission(&map.data, &m.campaign, &m.id, level).map_err(anyhow::Error::msg)?;
                 setup.changes.clear();
             }
             if teams.iter().any(|t| *t > 0) {

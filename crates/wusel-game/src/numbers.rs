@@ -89,7 +89,9 @@ pub struct Numbers {
     pub tower_range: i32,
     pub tower_repair: i32,
 
+    /// Probes after which a geologist is done, 0 = when there is no room for more signs.
     pub geologist_probes: i32,
+    /// How far these see from where they stand when they look for the next cell.
     pub geologist_radius: i32,
     pub pioneer_radius: i32,
     pub gardener_radius: i32,
@@ -165,20 +167,20 @@ impl Numbers {
             hive_stage: 20,
             tower_range: 20,
             tower_repair: 33,
-            geologist_probes: 16,
-            geologist_radius: 5,
-            pioneer_radius: 6,
-            gardener_radius: 6,
+            geologist_probes: 0,
+            geologist_radius: 34,
+            pioneer_radius: 17,
+            gardener_radius: 30,
             thief_radius: 5,
             saboteur_radius: 21,
-            saboteur_ticks: 45,
+            saboteur_ticks: 0,
             // -, warship, ferry, transport ship, war machine, cart
             vehicle_step: [8, 8, 8, 8, 14, 11],
             vehicle_range: [20; 6],
             shots_per_good: 4,
             ferry_load: 15,
-            cart_load: 16,
-            donkey_load: 8,
+            cart_load: 48,
+            donkey_load: 16,
             ship_load: 0,
             founding_pioneers: 8,
             founding_carriers: 2,
@@ -763,12 +765,12 @@ fn civilians(w: &mut Walk, r: &mut Rules) {
         }
     }
     w.int(saboteur, "radius", Unit::Fields, &mut n.saboteur_radius, (2, 40));
-    w.ticks(saboteur, "pause", &mut n.saboteur_ticks, (1, 1000));
+    w.ticks(saboteur, "pause", &mut n.saboteur_ticks, (0, 1000));
     let geologist = whose(crate::specialists::GEOLOGIST, "geologist");
-    w.int(geologist, "probes", Unit::Pieces, &mut n.geologist_probes, (1, 60));
-    w.int(geologist, "radius", Unit::Fields, &mut n.geologist_radius, (1, 20));
-    w.int(whose(crate::specialists::PIONEER, "pioneer"), "radius", Unit::Fields, &mut n.pioneer_radius, (1, 20));
-    w.int(whose(crate::specialists::GARDENER, "gardener"), "radius", Unit::Fields, &mut n.gardener_radius, (1, 20));
+    w.int(geologist, "probes", Unit::Pieces, &mut n.geologist_probes, (0, 200));
+    w.int(geologist, "radius", Unit::Fields, &mut n.geologist_radius, (1, 60));
+    w.int(whose(crate::specialists::PIONEER, "pioneer"), "radius", Unit::Fields, &mut n.pioneer_radius, (1, 60));
+    w.int(whose(crate::specialists::GARDENER, "gardener"), "radius", Unit::Fields, &mut n.gardener_radius, (1, 60));
     w.int(whose(crate::specialists::THIEF, "thief"), "radius", Unit::Fields, &mut n.thief_radius, (1, 20));
     w.int(whose(crate::ids::settler::DONKEY, "donkey"), "load", Unit::Pieces, &mut n.donkey_load, (1, 60));
 }

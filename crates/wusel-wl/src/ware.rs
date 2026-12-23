@@ -16,7 +16,7 @@ use wusel_formats_wl::model::{BuildingKind, WareId};
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Ware {
     pub kind: WareId,
-    /// A flag or a worker.
+    /// A flag, a worker, a dock or a ship.
     pub location: Option<Id>,
     pub economy: Option<Id>,
     pub transfer: Option<Id>,
@@ -92,6 +92,16 @@ impl State {
         let asked = transfer.is_some_and(|t| self.transfers.get(t).is_some_and(|t| t.request.is_some()));
         self.offer(id, !asked);
         let Some(transfer) = transfer else { return };
+        if self.as_dock(location).is_some() {
+            let next = self.next_step(transfer, location);
+            self.ware_mut(id).next = next.ok().flatten();
+            if matches!(next, Ok(Some(_))) {
+                return self.update_load(location, id);
+            }
+            self.ware_mut(id).transfer = None;
+            self.transfer_failed(transfer);
+            return self.update_ware(id);
+        }
         if self.as_flag(location).is_none() {
             return;
         }
@@ -135,6 +145,11 @@ impl State {
         let warehouse = matches!(self.data.buildings[self.building(building).kind.index()].kind, BuildingKind::Warehouse(_));
         let next = self.next_step(transfer, building);
         self.ware_mut(id).next = next.ok().flatten();
+        if let Ok(Some(dock)) = next
+            && self.as_dock(dock).is_some()
+        {
+            return self.dock_gets(dock, id);
+        }
         if next.is_ok() && warehouse {
             self.launch(building, id);
             return;

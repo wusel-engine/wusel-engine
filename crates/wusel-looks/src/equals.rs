@@ -50,6 +50,8 @@ pub enum Equal<T> {
     Near(T, &'static str),
     /// Put together at run time from several pictures; the base and how.
     Composed(T, &'static str),
+    /// The game has none, but there is one of our own that stands well among its buildings.
+    Drawn(wusel_drawings::Kind, &'static str),
     /// Nothing fits. What we propose to draw or to put together.
     None(&'static str),
 }
@@ -58,22 +60,32 @@ impl<T: Copy> Equal<T> {
     pub fn thing(self) -> Option<T> {
         match self {
             Self::Same(t) | Self::Near(t, _) | Self::Composed(t, _) => Some(t),
-            Self::None(_) => None,
+            Self::Drawn(..) | Self::None(_) => None,
+        }
+    }
+
+    /// The drawing of our own to take where the game has nothing.
+    pub fn own(self) -> Option<wusel_drawings::Kind> {
+        match self {
+            Self::Drawn(kind, _) => Some(kind),
+            _ => None,
         }
     }
 
     pub fn note(self) -> &'static str {
         match self {
             Self::Same(_) => "",
-            Self::Near(_, n) | Self::Composed(_, n) | Self::None(n) => n,
+            Self::Near(_, n) | Self::Composed(_, n) | Self::Drawn(_, n) | Self::None(n) => n,
         }
     }
 }
 
-use Equal::{Composed, Near, Same};
+use Equal::{Composed, Drawn, Near, Same};
 
 const DARK_BUILDING: &str = "the Dark Tribe has no economy: use another tribe's building, \
     darkened, until there are drawings";
+
+const ADDON: &str = "of an addon for Settlers II: its stand-in there";
 
 /// The building of Settlers IV that shows a building of Settlers II.
 pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
@@ -134,7 +146,36 @@ pub fn building_s4(kind: Building, tribe: Tribe) -> Equal<&'static str> {
         B::Farm => Same("BUILDING_GRAINFARM"),
         B::DonkeyBreeding => Same("BUILDING_DONKEYRANCH"),
         B::Harbor => Same("BUILDING_PORTD"),
+        B::Temple => Same("BUILDING_SMALLTEMPLE"),
+        B::Charburner => Same("BUILDING_CHARCOALMAKER"),
+        B::Vineyard | B::Winery | B::Skinner | B::Tannery | B::LeatherWorks => Equal::None(ADDON),
     }
+}
+
+/// Which of our own buildings stands for one of Settlers III where a game has nothing like it:
+/// for its economy with the graphics of Settlers II. [`wusel_drawings::art`] has the pictures.
+pub fn own_for_s3(kind: s3::Building) -> Option<wusel_drawings::Kind> {
+    use s3::Building as T;
+    use wusel_drawings::Kind as K;
+    Some(match kind {
+        T::CharcoalBurner => K::Charburner,
+        T::BigLivinghouse => K::Residence,
+        T::Hospital => K::Healer,
+        T::Laboratory => K::Laboratory,
+        _ => return None,
+    })
+}
+
+/// The same for the buildings of Settlers IV and its name in the data files.
+pub fn own_for_s4(name: &str) -> Option<wusel_drawings::Kind> {
+    use wusel_drawings::Kind as K;
+    Some(match name {
+        "BUILDING_CHARCOALMAKER" => K::Charburner,
+        "BUILDING_RESIDENCEBIG" => K::Residence,
+        "BUILDING_HEALERHUT" => K::Healer,
+        "BUILDING_HUNTERHUT" => K::Hunter,
+        _ => return None,
+    })
 }
 
 pub fn building_s3(kind: Building) -> Equal<s3::Building> {
@@ -157,7 +198,7 @@ pub fn building_s3(kind: Building) -> Equal<s3::Building> {
         B::Quarry => Same(T::Stonecutter),
         B::Forester => Same(T::Forester),
         B::Slaughterhouse => Same(T::Slaughterhouse),
-        B::Hunter => Equal::None("a hut with antlers"),
+        B::Hunter => Drawn(wusel_drawings::Kind::Hunter, "our own, as the Romans build"),
         B::Brewery => Near(T::Brewery, "only one of the peoples brews; others make wine or mead"),
         B::Armory => Same(T::Weaponsmith),
         B::Metalworks => Same(T::Toolsmith),
@@ -173,6 +214,10 @@ pub fn building_s3(kind: Building) -> Equal<s3::Building> {
         B::Farm => Same(T::Farm),
         B::DonkeyBreeding => Same(T::DonkeyFarm),
         B::Harbor => Same(T::Harbor),
+        B::Charburner => Same(T::CharcoalBurner),
+        B::Temple => Same(T::Temple),
+        B::Vineyard | B::Winery => Same(T::Winegrower),
+        B::Skinner | B::Tannery | B::LeatherWorks => Equal::None(ADDON),
     }
 }
 
@@ -230,6 +275,10 @@ pub fn job_s4(job: Job, tribe: Tribe) -> Equal<&'static str> {
         J::Geologist => Same("G_WALK"),
         J::Shipwright => Same("SYW_WALK"),
         J::Scout => Near("TH_WALK", "the thief explores foreign land"),
+        J::CharBurner => Same("CO_WALK"),
+        J::Winegrower | J::Vintner | J::TempleServant | J::Skinner | J::Tanner | J::LeatherWorker => {
+            job_s4(job.like(), tribe)
+        }
     }
 }
 
@@ -266,6 +315,10 @@ pub fn job_s3(job: Job) -> Equal<s3::Settler> {
         J::Geologist => Same(T::Geologist),
         J::Shipwright => Same(T::Dockworker),
         J::Scout => Near(T::Thief, "the thief explores foreign land"),
+        J::CharBurner => Same(T::CharcoalBurner),
+        J::Winegrower | J::Vintner | J::TempleServant | J::Skinner | J::Tanner | J::LeatherWorker => {
+            job_s3(job.like())
+        }
     }
 }
 
@@ -311,6 +364,9 @@ pub fn good_s4(good: Good, tribe: Tribe) -> Equal<&'static str> {
         G::Cleaver => Equal::None("new drawing: broad blade with the wooden handle of GOOD_AXE"),
         G::RollingPin => Equal::None("new drawing: wooden roll with two handles, like GOOD_BOARD"),
         G::Boat => Equal::None("new drawing: rowing boat in the colours of the tribe's ferry"),
+        G::Wine => Same("GOOD_WINE"),
+        G::Armor => Same("GOOD_ARMOR"),
+        G::Grapes | G::Skins | G::Leather => Equal::None(ADDON),
     }
 }
 
@@ -350,6 +406,8 @@ pub fn good_s3(good: Good) -> Equal<s3::Good> {
         G::Tongs | G::Crucible | G::Cleaver | G::RollingPin | G::Boat => {
             Equal::None("new drawing, as for Settlers IV")
         }
+        G::Wine => Same(T::Wine),
+        G::Grapes | G::Skins | G::Leather | G::Armor => Equal::None(ADDON),
     }
 }
 
@@ -625,6 +683,19 @@ mod tests {
             let names: Vec<_> = military.iter().filter_map(name).collect();
             assert_eq!(names.iter().collect::<HashSet<_>>().len(), names.len());
         }
+    }
+
+    #[test]
+    fn our_own_buildings_have_pictures_and_real_names() {
+        use wusel_drawings::{Kind, Manner, art};
+        let hunter = building_s3(Building::Hunter);
+        assert_eq!((hunter.own(), hunter.thing()), (Some(Kind::Hunter), None));
+        assert!(art(Kind::Hunter, Manner::S3Romans).is_some());
+        let lent: Vec<_> = s3::Building::ALL.iter().filter_map(|&b| own_for_s3(b)).collect();
+        assert_eq!(lent.len(), 4);
+        assert!(lent.iter().all(|&k| art(k, Manner::S2Romans).is_some()));
+        let names: Vec<_> = defines::BUILDING_TYPES.iter().filter_map(|(_, n)| own_for_s4(n)).collect();
+        assert_eq!(names.len(), 4);
     }
 
     #[test]

@@ -13,6 +13,7 @@ use crate::data::{
     TOOLS, TOOLS_DEFAULT, TRANSPORT_GROUP,
 };
 use crate::first::{self, First};
+use crate::first_charts::Charts;
 use crate::geometry::Pt;
 use crate::notes::Note;
 use crate::pacts::Pacts;
@@ -97,6 +98,7 @@ pub struct Player {
     /// Everything he has, on the way and at work included.
     pub stock: Stock,
     pub statistics: Statistics,
+    pub charts: Charts,
 
     pub distribution: Table<Distribution, GOODS>,
     pub custom_build_order: bool,
@@ -117,6 +119,12 @@ pub struct Player {
 }
 
 impl Player {
+    /// The kinds of building sites, the most urgent first, before somebody changes it.
+    pub fn usual_build_order() -> Vec<BuildingType> {
+        let is_built = |b: &BuildingType| !matches!(b, BuildingType::Headquarters | BuildingType::Unused);
+        BuildingType::ALL.into_iter().filter(is_built).collect()
+    }
+
     pub(crate) fn new(setup: &PlayerSetup) -> Self {
         let mut distribution = Table::<Distribution, GOODS>::default();
         for (good, clients) in [
@@ -157,13 +165,11 @@ impl Player {
             enemies_seen: Vec::new(),
             stock: Stock::default(),
             statistics: Statistics::default(),
+            charts: Charts::default(),
             distribution,
             custom_build_order: false,
-            build_order: BuildingType::ALL
-                .into_iter()
-                .filter(|&b| b != BuildingType::Headquarters && b != BuildingType::Unused)
-                .collect(),
-            transport: Table(TRANSPORT_GROUP),
+            build_order: Self::usual_build_order(),
+            transport: if is_first { first::places(&first::TRANSPORT_ORDER) } else { Table(TRANSPORT_GROUP) },
             military_settings: if is_first { first::MILITARY_DEFAULT } else { MILITARY_DEFAULT },
             defenders: Vec::new(),
             tools: if is_first { first::TOOLS_DEFAULT } else { TOOLS_DEFAULT },

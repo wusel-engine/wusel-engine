@@ -2,6 +2,8 @@
 //! on phones and tablets the original GUI (drawn 1:1 in pixels) would be
 //! tiny, so the game sees a screen about 600 pixels high (like the
 //! original's smallest mode) and the picture is stretched to the display.
+//! Screens and parts of a split screen that are less high get the same 600
+//! pixels, made smaller: the original GUI would lack its lowest buttons.
 
 use crate::gpu::Gpu;
 
@@ -38,16 +40,19 @@ pub struct Upscale {
     format: wgpu::TextureFormat,
 }
 
-/// Logical height the game is drawn at on touch devices.
+/// Logical height the game is drawn at on touch devices, and the least anywhere.
 pub const LOGICAL_HEIGHT: f32 = 600.0;
 
 /// The factor between screen pixels and game pixels for a screen this high.
 pub fn factor(height: u32) -> f32 {
-    if cfg!(target_os = "android") {
-        (height as f32 / LOGICAL_HEIGHT).max(1.0)
-    } else {
-        1.0
-    }
+    let f = height.max(1) as f32 / LOGICAL_HEIGHT;
+    if cfg!(target_os = "android") { f } else { f.min(1.0) }
+}
+
+/// The size of a screen, or a part of it, in game pixels.
+pub fn game_size((w, h): (u32, u32), factor: f32) -> (u32, u32) {
+    let of = |v: u32| ((v as f32 / factor).round() as u32).max(1);
+    if factor == 1.0 { (w, h) } else { (of(w), of(h)) }
 }
 
 impl Upscale {
@@ -219,5 +224,13 @@ mod tests {
         });
         up.present(&gpu, &screen.create_view(&Default::default()));
         let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+    }
+
+    /// A handheld, a quarter of a television, a desktop.
+    #[test]
+    fn nothing_is_cut_off_on_small_screens() {
+        for (screen, game) in [((640, 480), (800, 600)), ((960, 540), (1067, 600)), ((1920, 1080), (1920, 1080))] {
+            assert_eq!(game_size(screen, factor(screen.1)), game);
+        }
     }
 }

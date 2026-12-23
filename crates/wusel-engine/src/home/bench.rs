@@ -20,6 +20,7 @@ use wusel_map::terrain::Table;
 use wusel_map::tools::Tool;
 use wusel_map::{file, formats, names};
 use wusel_map_ui::{Desk, Out, Trial, With, canvas, keep};
+use wusel_mapgen::{Recipe, recipe::words as seed_words};
 use wusel_match::setup::{Device, Wish};
 use wusel_match::{GameId, files};
 use wusel_menu::world::{Numbers, Picture, Recent};
@@ -33,6 +34,8 @@ pub struct Bench {
     aside: bool,
     /// The match to try the map in begins in so many frames.
     trial: Option<(u8, Trial)>,
+    /// It is there only for the sketch of the generator's page.
+    only_sketch: bool,
 }
 
 /// A map to work on, and its file if it is one of the editor's own.
@@ -42,6 +45,8 @@ pub(super) struct Draft {
     /// It would be gone with the editor: made just now, or left over from
     /// last time.
     is_loose: bool,
+    /// Begin with a sheet for the sketch of such a map.
+    sketch: Option<Recipe>,
 }
 
 const GAMES: [(GameId, Game); 4] =
@@ -274,21 +279,54 @@ impl Home {
         self.draft(title.clone(), Some(Picture::Map(path.clone())), move || {
             let doc = titled(formats::open(&path)?, &title);
             let own = is_own(&path) && !path.starts_with(copies());
-            Ok(Draft { doc, is_loose: path.starts_with(copies()), file: own.then_some(path) })
+            Ok(Draft { doc, is_loose: path.starts_with(copies()), file: own.then_some(path), sketch: None })
         });
     }
 
     pub(super) fn new_map(&mut self, g: GameId, size: (u32, u32), players: u8, ground: String) {
         let size = (size.0.min(u16::MAX.into()) as u16, size.1.min(u16::MAX.into()) as u16);
-        self.draft(String::new(), None, move || Ok(Draft { doc: new_doc(game(g), size, players, &ground)?, file: None, is_loose: false }));
+        self.draft(String::new(), None, move || Ok(Draft { doc: new_doc(game(g), size, players, &ground)?, file: None, is_loose: false, sketch: None }));
+    }
+
+    /// The same, but it begins with a sketch.
+    pub(super) fn new_sketch(&mut self, g: GameId, size: (u32, u32), players: u8) {
+        let mut recipe = Recipe::new(game(g), &seed_words(super::generator::chance()));
+        for (id, n) in [("size", size.0 as i32), ("height", size.1 as i32), ("players", players.into())] {
+            // (maps of Settlers III and IV are square: they have no height)
+            if recipe.get(id).is_some() && (id != "height" || size.0 != size.1) {
+                _ = recipe.set(id, n).map_err(|e| log::info!("sketch: {e}"));
+            }
+        }
+        let size = (size.0.min(u16::MAX.into()) as u16, size.1.min(u16::MAX.into()) as u16);
+        self.draft(String::new(), None, move || {
+            Ok(Draft { doc: new_doc(game(g), size, players, "green")?, file: None, is_loose: false, sketch: Some(recipe) })
+        });
+    }
+
+    /// The sheet for the generator's page, which gets the recipe back. A map that somebody works on
+    /// stays as it is.
+    pub(super) fn sketch(&mut self, r: &wusel_menu::world::Recipe) {
+        let recipe = super::generator::recipe(r);
+        if self.bench.is_none() {
+            let doc = match new_doc(recipe.game(), (128, 128), 1, "green") {
+                Ok(d) => d,
+                Err(e) => return self.error(&e.to_string()),
+            };
+            let desk = self.new_desk(Draft { doc, file: None, is_loose: false, sketch: None });
+            self.bench = Some(Box::new(Bench { desk, aside: true, trial: None, only_sketch: true }));
+        }
+        if let Some(b) = &mut self.bench {
+            b.desk.begin_sketch(recipe, true);
+        }
+        self.enter_bench();
     }
 
     pub(super) fn edit_doc(&mut self, doc: Document, title: &str) {
-        self.work_on(Draft { doc: titled(doc, title), file: None, is_loose: true });
+        self.work_on(Draft { doc: titled(doc, title), file: None, is_loose: true, sketch: None });
     }
 
-    fn work_on(&mut self, d: Draft) {
-        let is_loose = d.is_loose;
+    fn work_on(&mut self, mut d: Draft) {
+        let (is_loose, sketch) = (d.is_loose, d.sketch.take());
         // under it people come back to where they can take another one
         self.loaded();
         self.open("editor");
@@ -296,8 +334,11 @@ impl Home {
             Some(b) => b.desk.open(d.doc, d.file),
             None => {
                 let desk = self.new_desk(d);
-                self.bench = Some(Box::new(Bench { desk, aside: true, trial: None }));
+                self.bench = Some(Box::new(Bench { desk, aside: true, trial: None, only_sketch: false }));
             }
+        }
+        if let (Some(b), Some(r)) = (&mut self.bench, sketch) {
+            b.desk.begin_sketch(r, false);
         }
         if let Some(b) = self.bench.as_mut().filter(|_| is_loose) {
             b.desk.set_unsaved();
@@ -401,6 +442,15 @@ impl Home {
                         b.desk.message(&tr!("menu-loading"));
                         b.trial = Some((SHOWN, t));
                     }
+                }
+                Out::Code(r) => crate::outside::copy(&r.code(crate::online::VERSION)),
+                Out::Recipe(r) => {
+                    self.leave_bench();
+                    if self.bench.as_ref().is_some_and(|b| b.only_sketch) {
+                        self.bench = None;
+                    }
+                    self.sketched(&r);
+                    return self.menu.refresh(&mut self.ui);
                 }
                 Out::Saved(_) => {}
                 // it can be played from now on

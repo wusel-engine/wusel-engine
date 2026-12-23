@@ -119,6 +119,58 @@ pub fn written() -> u32 {
     WRITTEN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Why the last autosave failed, and when.
+static TROUBLE: std::sync::Mutex<Option<(std::time::Instant, String)>> = std::sync::Mutex::new(None);
+
+/// An autosave was written, or why not: whoever plays has to know that nothing is kept.
+pub fn autosaved(path: &Path, done: &Result<()>) {
+    let mut trouble = TROUBLE.lock().unwrap_or_else(|e| e.into_inner());
+    *trouble = match done {
+        Ok(()) => {
+            log::info!("autosaved {}", path.display());
+            None
+        }
+        Err(e) => {
+            log::warn!("autosave failed: {e:#}");
+            Some((std::time::Instant::now(), tr!("game-save-failed", error = format!("{e:#}").as_str())))
+        }
+    };
+}
+
+/// What to say about it for a while.
+pub fn trouble() -> Option<String> {
+    let t = TROUBLE.lock().unwrap_or_else(|e| e.into_inner());
+    t.as_ref().filter(|t| t.0.elapsed().as_secs() < 12).map(|t| t.1.clone())
+}
+
+/// At the end of a savegame: this, and the checksum of all before it. Saves without it are
+/// older; earlier versions do not look here.
+const SEAL: &[u8; 4] = b"SUM1";
+
+fn sum(d: &[u8]) -> u64 {
+    // FNV-1a, eight bytes at a time
+    let mut words = d.chunks_exact(8);
+    let step = |h: u64, v: u64| (h ^ v).wrapping_mul(0x0100_0000_01b3).rotate_left(29);
+    let h = words.by_ref().fold(0xcbf2_9ce4_8422_2325, |h, w| step(h, u64::from_le_bytes(w.try_into().unwrap())));
+    words.remainder().iter().fold(h ^ d.len() as u64, |h, b| step(h, u64::from(*b)))
+}
+
+fn seal(out: &mut Vec<u8>) {
+    let sum = sum(out);
+    out.extend_from_slice(SEAL);
+    out.extend_from_slice(&sum.to_le_bytes());
+}
+
+/// The savegame without its seal, if that is right.
+fn unseal(d: &[u8]) -> Result<&[u8]> {
+    let Some((all, last)) = d.split_last_chunk::<12>() else { return Ok(d) };
+    if &last[..4] != SEAL {
+        return Ok(d);
+    }
+    anyhow::ensure!(last[4..] == sum(all).to_le_bytes(), "savegame is damaged");
+    Ok(all)
+}
+
 /// A match of any game. `crew`: what its computer players remember
 /// ([`Crew::to_bytes`]).
 pub fn save(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> {
@@ -136,10 +188,15 @@ pub fn save_with(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &D
 
 /// The savegame of any game. Those of Settlers IV need its rules.
 pub fn load(path: &Path, book: impl Into<Rulebook>) -> Result<Loaded> {
-    let book = book.into();
-    match is_match(path) {
-        true => load_match(path, &book),
-        false => load_s4(path, book.s4.context("the files of Settlers IV are missing")?),
+    let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+    load_bytes(&d, path, &book.into())
+}
+
+/// `path`: whose bytes these are, for messages.
+fn load_bytes(d: &[u8], path: &Path, book: &Rulebook) -> Result<Loaded> {
+    match d.starts_with(MATCH_MAGIC) {
+        true => load_match(d, book),
+        false => load_s4(d, path, book.s4.clone().context("the files of Settlers IV are missing")?),
     }
 }
 
@@ -176,6 +233,7 @@ fn save_match(path: &Path, m: &Match, crew: &[u8], texture_set: u32, desk: &Desk
     out.extend_from_slice(&(head.len() as u32).to_le_bytes());
     out.extend_from_slice(&head);
     out.extend_from_slice(&wusel_net::msg::compress(&bincode::serialize(&(m.to_bytes(), crew, &desk.memory))?));
+    seal(&mut out);
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -222,10 +280,9 @@ pub fn list_matches() -> Vec<(std::path::PathBuf, Head, String)> {
     found.into_iter().map(|(when, p, head)| (p, head, crate::spmenu::format_time(when))).collect()
 }
 
-fn load_match(path: &Path, book: &Rulebook) -> Result<Loaded> {
-    let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    anyhow::ensure!(d.starts_with(MATCH_MAGIC), "not a savegame: {}", path.display());
-    let (head, version, at) = head_of(&d).context("savegame is cut short (an incomplete copy?)")?;
+fn load_match(d: &[u8], book: &Rulebook) -> Result<Loaded> {
+    let d = unseal(d)?;
+    let (head, version, at) = head_of(d).context("savegame is cut short (an incomplete copy?)")?;
     let state = wusel_net::msg::decompress(&d[at..]).context("savegame is damaged")?;
     let (state, crew, memory): (Vec<u8>, Vec<u8>, Vec<(u8, String)>) =
         bincode::deserialize(&state).context("savegame is damaged")?;
@@ -271,6 +328,7 @@ fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> 
     out.extend_from_slice(&(players.len() as u32).to_le_bytes());
     out.extend_from_slice(&players);
     out.extend_from_slice(&body);
+    seal(&mut out);
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d)?;
     }
@@ -280,11 +338,11 @@ fn save_s4(path: &Path, m: &Match, crew: &[u8], texture_set: u32) -> Result<()> 
     Ok(())
 }
 
-fn load_s4(path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
-    let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
+fn load_s4(d: &[u8], path: &Path, rules: Arc<Rules>) -> Result<Loaded> {
     if d.len() < 20 || (&d[..8] != MAGIC && &d[..8] != MAGIC_V1) {
         bail!("not a savegame: {}", path.display());
     }
+    let d = unseal(d)?;
     let hash = u64::from_le_bytes(d[8..16].try_into().unwrap());
     let texture_set = u32::from_le_bytes(d[16..20].try_into().unwrap());
     let (format, mut body) = if &d[..8] == MAGIC {
@@ -378,21 +436,17 @@ pub fn save_network_with(
 
 pub fn load_network(path: &Path, book: impl Into<Rulebook>) -> Result<(Loaded, wusel_net::msg::Roster)> {
     let d = std::fs::read(path).with_context(|| format!("reading {}", path.display()))?;
-    if d.len() < 12 || &d[..8] != NET_MAGIC {
+    let Some(rest) = d.strip_prefix(NET_MAGIC) else {
         bail!("not a network savegame: {}", path.display());
-    }
-    let n = u32::from_le_bytes(d[8..12].try_into().unwrap()) as usize;
-    let raw = d.get(12..12 + n).context("corrupt savegame")?;
+    };
+    let parts = rest.split_first_chunk::<4>().and_then(|(n, r)| r.split_at_checked(u32::from_le_bytes(*n) as usize));
+    let (raw, save) = parts.context("savegame is cut short (an incomplete copy?)")?;
     // 0.2.41 and older saved the roster without members/archon
     let roster: wusel_net::msg::Roster = match bincode::deserialize(raw) {
         Ok(r) => r,
-        Err(_) => bincode::deserialize::<wusel_net::msg::RosterV1>(raw)?.into(),
+        Err(_) => bincode::deserialize::<wusel_net::msg::RosterV1>(raw).context("savegame is damaged")?.into(),
     };
-    let tmp = path.with_extension("part");
-    std::fs::write(&tmp, &d[12 + n..])?;
-    let r = load(&tmp, book);
-    let _ = std::fs::remove_file(&tmp);
-    Ok((r?, roster))
+    Ok((load_bytes(save, path, &book.into())?, roster))
 }
 
 /// Folder of network game saves.
@@ -573,5 +627,43 @@ mod tests {
         assert_eq!(found, head);
         // cut short anywhere in the head: an error, no panic
         assert!((0..start).all(|n| head_of(&data[..n]).is_none()));
+    }
+
+    /// Wrong bytes or a missing end are noticed before anything is made of the state.
+    #[test]
+    fn damaged_savegames_say_so() {
+        use wusel_match::setup::{MapData, Setup};
+        let of = |game: GameId, file: &str| {
+            let folder = wusel_match::files::folder(game)?;
+            let mut book = Rulebook::default();
+            if game == GameId::S4 {
+                book = Arc::new(Rules::load(&folder, false).unwrap()).into();
+            }
+            let map = MapData::open(game, &wusel_formats_s2::resolve(&folder, file)).unwrap();
+            let mut setup = Setup::for_map(&map, "Test", "", vec![game]).unwrap();
+            setup.apply(0, wusel_match::setup::Wish::Join { local: 0, name: "Ann".into(), device: Default::default() });
+            Some((setup.begin(&map, None, &book, 5).unwrap(), book))
+        };
+        let all = [of(GameId::S2, "DATA/MAPS/MISS201.WLD"), of(GameId::S4, "Map/Campaign/roman01.map")];
+        for (n, (m, book)) in all.into_iter().flatten().enumerate() {
+            let path = std::env::temp_dir().join(format!("wusel-{}-damaged-{n}.wsave", std::process::id()));
+            save(&path, &m, &[], 0).unwrap();
+            let good = std::fs::read(&path).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            assert_eq!(load_bytes(&good, &path, &book).unwrap().game.state_hash(), m.state_hash());
+            let why = |d: &[u8]| load_bytes(d, &path, &book).err().map(|e| format!("{e:#}"));
+            for i in 0..200 {
+                let mut d = good.clone();
+                let at = 8 + (d.len() - 20) * i / 200;
+                d[at] ^= 1 << (i % 8);
+                assert_eq!(why(&d).as_deref(), Some("savegame is damaged"), "byte {at}");
+            }
+            for i in 0..40 {
+                let cut = &good[..(good.len() - 12) * i / 40];
+                assert!(why(cut).is_some(), "{} bytes", cut.len());
+            }
+            // saves of earlier versions have no seal
+            assert!(why(&good[..good.len() - 12]).is_none());
+        }
     }
 }

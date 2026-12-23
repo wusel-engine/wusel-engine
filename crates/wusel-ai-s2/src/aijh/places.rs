@@ -114,7 +114,7 @@ pub fn place(mind: &mut Mind, v: View, typ: BuildingType, around: Pt) -> Option<
         B::CoalMine => mind.best_place(v, typ, Worth::Coal, around, 1),
         B::IronMine => mind.best_place(v, typ, Worth::Iron, around, 1),
         B::GraniteMine => mind.best_place(v, typ, Worth::Granite, around, 1),
-        B::Farm => mind.best_place(v, typ, Worth::Fields, around, 85),
+        B::Farm | B::Vineyard => mind.best_place(v, typ, Worth::Fields, around, 85),
         B::Storehouse => {
             let other = |id: &wusel_s2::ObjId| v.distance(v.state().pos(*id), around) < 15;
             let site = |id: &wusel_s2::ObjId| v.state().site(*id).typ.is_warehouse() && other(id);

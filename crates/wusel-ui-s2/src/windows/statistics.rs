@@ -75,7 +75,8 @@ pub fn general(cx: &Ctx, state: &State) -> Layout {
     let kind = Statistic::ALL[state.tab % 8];
     let period = period_of(state);
     // Every player can be left out: the window remembers whom.
-    let hidden = |i: usize| i < 8 && state.flag(i as u8);
+    let closed = |i: usize| !cx.game.shows_statistics(i);
+    let hidden = |i: usize| i < 8 && state.flag(i as u8) || closed(i);
     let curves = players
         .iter()
         .enumerate()
@@ -93,9 +94,10 @@ pub fn general(cx: &Ctx, state: &State) -> Layout {
     g.under = false;
     for (i, p) in players.iter().enumerate() {
         let x = i as i32 * w;
-        let face = Pic::io(p.portrait.map_or(io::PORTRAITS + 7, |n| io::PORTRAITS + n as usize % 13));
-        let act = if i < 8 { Act::Flip(i as u8) } else { Act::Nothing };
-        let mut b = button(rect(x, 0, w, 47), Grey, Show::Pic(face), &p.name, act);
+        let face = Pic::io(io::PORTRAITS + p.portrait as usize % 13);
+        let act = if i < 8 && !closed(i) { Act::Flip(i as u8) } else { Act::Nothing };
+        let tip = if closed(i) { format!("{}: {}", p.name, cx.own(Word::Hidden)) } else { p.name.clone() };
+        let mut b = button(rect(x, 0, w, 47), Grey, Show::Pic(face), &tip, act);
         if hidden(i) {
             b.kind = Kind::Button {
                 face: crate::item::Face::Flat(Grey),
@@ -112,7 +114,7 @@ pub fn general(cx: &Ctx, state: &State) -> Layout {
             g.add(crate::item::fill(at, [c[0], c[1], c[2], 255]));
         }
         g.add(crate::item::fill(rect(x, 47, w, 12), [p.color[0], p.color[1], p.color[2], 255]));
-        let name = if p.portrait.is_some() { "COMP".into() } else { format!("#{}", i + 1) };
+        let name = if p.computer { "COMP".into() } else { format!("# {}", i + 1) };
         g.add(text(rect(x, 48, w, 10), name, Font::Small).center());
     }
     let (bw, bh, cols) = if small { (40, 34, 5) } else { (27, 30, 8) };

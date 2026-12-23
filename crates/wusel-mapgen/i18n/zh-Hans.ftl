@@ -258,3 +258,11 @@ gen-preset-fortress = 封闭家园
 gen-preset-fortress-help = 没有通道的山脉：谁都不会早早相遇。
 gen-preset-original = 如同原版
 gen-preset-original-help = 和游戏自带的地图一样。
+
+# 草图
+
+gen-sketch-no-land = 没有可用的陆地，请画一些。
+gen-sketch-too-few = { $players } 位玩家中只有 { $room } 位有位置。请多画些陆地或减少玩家。
+gen-sketch-in-water = 玩家 { $n } 的起点在水中，将移到陆地上。
+gen-sketch-narrow = 玩家 { $n } 的空间太小，最好多些陆地。
+gen-sketch-too-close = 玩家 { $a } 和 { $b } 的起点太近。

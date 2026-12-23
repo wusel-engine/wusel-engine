@@ -5,6 +5,7 @@
 
 use crate::Note;
 use crate::game::{Rules, rules};
+use crate::guide::Guide;
 use crate::space::{FAR, Same, Space};
 use wusel_map::doc::{Game, Resource};
 use wusel_map::names::{ObjectKind, object_kind};
@@ -114,6 +115,8 @@ pub struct Plan {
     /// From the source to the mouth.
     pub rivers: Vec<Vec<u32>>,
     pub notes: Vec<Note>,
+    /// The sketch the steps follow, if there is one.
+    pub guide: Option<Guide>,
     /// Points the steps may change; empty = all.
     pub area: Vec<bool>,
 }
@@ -150,6 +153,7 @@ impl Plan {
             middle: None,
             rivers: Vec::new(),
             notes: Vec::new(),
+            guide: None,
             area: Vec::new(),
             space,
         }

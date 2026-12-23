@@ -326,6 +326,9 @@ impl State {
         } else {
             let (owner, typ, at) = (self.node(goal).player, self.building(goal).typ, self.pos(goal));
             self.message(owner, Message::Destroyed(typ), Some(at));
+            if typ == BuildingType::Headquarters {
+                self.castle_falls(player, owner);
+            }
             self.destroy(goal);
             self.attack_data_mut(id).goal = None;
             self.gives_up_attack(id);

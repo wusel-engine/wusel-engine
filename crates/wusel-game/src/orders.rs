@@ -168,7 +168,6 @@ impl Game {
             un.building = 0;
             un.target = 0;
             un.chasing = false;
-            un.evade = None;
             un.mode = if flags & mv::FORCED != 0 {
                 Mode::Forced
             } else if flags & mv::GUARD != 0 {

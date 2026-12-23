@@ -14,15 +14,22 @@
 //!
 //! - `--ticks N`: game frames before the first picture, 20 are a second
 //! - `--opening`: all players build a settlement, one house after the other
+//! - `--addons`: with the buildings, goods and marks of the addons, also in `--opening`
 //! - `--mission roman:1`, `world:europe` and so on: a mission instead of a map
 //! - `--seats N`: people at the screen, for the players in turn
 //! - `--players N`: fewer players than the map has places for
+//! - `--wares low|normal|high`: what the headquarters begin with
 //! - `--watch`: the first seat sees everything and plays nobody
 //! - `--shot FILE`, `--size WxH`, `--zoom Z`, `--center X,Y` (a node)
 //! - `--frames DIR --every N --count C`: a picture every N game frames
 //! - `--look s4`, `--preset vanilla|plus|recommended`, `--language en|de|fr`
 //! - `--open WINDOW`: main, map, stock, node, house and so on; again for more
 //! - `--device mouse|pad|touch`: what the people play with
+//! - `--script "STEPS"`: what the first seat does, one step after the other:
+//!   `X,Y` a click (`c` instead of numbers: where the pointer is), `r:X,Y` a right one, `d:X,Y` a double one, `m:X,Y` moves the
+//!   pointer, `down:X,Y` and `up:X,Y` drag, `k:KEY` presses a key (`k:q`,
+//!   `k:alt+q`, `k:F2`), `w:SECONDS` plays and draws, `t:TICKS` only plays,
+//!   `s:FILE` takes a picture
 //! - `--aid`, `--names`, `--productivity`, `--road`: things shown on the map
 //! - `--bench N`: measures N pictures
 //! - `--window`: a real window
@@ -34,9 +41,10 @@ use wusel_formats_s1::map::World;
 use wusel_formats_s2::Map;
 use wusel_formats_s2::terrain::Landscape;
 use wusel_gpu::Gpu;
-use wusel_input::device::{EventKind, MOUSE, PadButton, TOUCH, TouchPhase};
+use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Devices, Found, Handle, Raw, Source, Unit};
-use wusel_play_s2::options::Language;
+use wusel_input::key::Key;
+use wusel_play_s2::options::{Language, Military};
 use wusel_play_s2::{Beside, Files, Mode, Options, Out, Seat, Style, Table, Terrain, Who};
 use wusel_s2::State;
 use wusel_s2::campaign;
@@ -46,7 +54,7 @@ use wusel_s2::ground::{Ground, LEVEL, Land, Resource, ResourceKind, S2Ground, Su
 use wusel_s2::notes::Note;
 use wusel_s2::opening::{Economy, build_near_headquarters};
 use wusel_s2::rng::Rng;
-use wusel_s2::settings::{PlayerSetup, Settings};
+use wusel_s2::settings::{Objective, PlayerSetup, Settings, StartWares};
 use wusel_ui_s2::game::Point;
 use wusel_ui_s2::window::{Leaf, Window as Panel};
 use wusel_view_s2::s2look::S2Look;
@@ -59,6 +67,7 @@ struct Args {
     map: String,
     ticks: u32,
     opening: bool,
+    addons: bool,
     /// The campaign and the number of the mission.
     mission: Option<(String, String)>,
     seats: usize,
@@ -80,6 +89,8 @@ struct Args {
     road: bool,
     bench: u32,
     window: bool,
+    script: Vec<String>,
+    wares: StartWares,
 }
 
 fn pair<T: std::str::FromStr>(text: &str, by: char) -> Result<(T, T)> {
@@ -98,6 +109,7 @@ fn args() -> Result<Args> {
         map: String::new(),
         ticks: 0,
         opening: false,
+        addons: false,
         mission: None,
         seats: 1,
         players: None,
@@ -118,6 +130,8 @@ fn args() -> Result<Args> {
         road: false,
         bench: 0,
         window: false,
+        script: Vec::new(),
+        wares: StartWares::Normal,
     };
     let (mut style, mut language) = (Style::SettlersTwo, Language::English);
     let mut args = std::env::args().skip(1);
@@ -129,6 +143,7 @@ fn args() -> Result<Args> {
             "--map" => a.map = value()?,
             "--ticks" => a.ticks = value()?.parse()?,
             "--opening" => a.opening = true,
+            "--addons" => a.addons = true,
             "--mission" => {
                 let name = value()?;
                 let (campaign, number) = name.split_once(':').context("--mission roman:1 or world:europe")?;
@@ -175,6 +190,15 @@ fn args() -> Result<Args> {
             "--road" => a.road = true,
             "--bench" => a.bench = value()?.parse()?,
             "--window" => a.window = true,
+            "--wares" => {
+                a.wares = match value()?.as_str() {
+                    "low" => StartWares::Low,
+                    "normal" => StartWares::Normal,
+                    "high" => StartWares::Alot,
+                    other => bail!("no such wares: {other}"),
+                }
+            }
+            "--script" => a.script.extend(value()?.split_whitespace().map(str::to_string)),
             _ => bail!("unknown option {arg}"),
         }
     }
@@ -182,6 +206,10 @@ fn args() -> Result<Args> {
         bail!("--map FILE or --mission NAME is missing");
     }
     a.options = Options { language, ..a.options.with_style(style) };
+    if a.addons {
+        (a.options.national_catapults, a.options.military_aid) = (true, Military::Attack);
+        (a.options.ui.ranges, a.options.ui.thoughts) = (true, true);
+    }
     Ok(a)
 }
 
@@ -203,8 +231,34 @@ const OPENING: [BuildingType; 13] = [
     BuildingType::Fishery,
 ];
 
+/// What `--addons` builds besides.
+const ADDONS: [BuildingType; 9] = [
+    BuildingType::Vineyard,
+    BuildingType::Winery,
+    BuildingType::Temple,
+    BuildingType::Skinner,
+    BuildingType::Tannery,
+    BuildingType::LeatherWorks,
+    BuildingType::Charburner,
+    BuildingType::Catapult,
+    BuildingType::Fortress,
+];
+
+/// The rules, with `--addons` those that bring something to see.
+fn settings(a: &Args) -> Settings {
+    let mut settings = Settings { start_wares: a.wares, ..Settings::default() };
+    if a.addons {
+        let options = &mut settings.options;
+        (options.wine, options.leather, options.charburner) = (true, true, true);
+        (options.custom_build_order, options.trade, options.tool_ordering) = (true, true, true);
+        settings.start_wares = StartWares::Alot;
+        settings.objective = Objective::Economy { minutes: 120 };
+    }
+    settings
+}
+
 /// Meadows with woods, and a mountain and a lake for everybody.
-fn meadow(size: Size, players: &[PlayerSetup]) -> Result<State> {
+fn meadow(size: Size, players: &[PlayerSetup], settings: Settings) -> Result<State> {
     let mut dice = Rng::new(4);
     let mut land = S2Ground::flat(size, Surface::MEADOW);
     let rows = if players.len() > 3 { 2 } else { 1 };
@@ -229,7 +283,7 @@ fn meadow(size: Size, players: &[PlayerSetup]) -> Result<State> {
             land.set_height(p, LEVEL + 1 + dice.rand(2) as u8);
         }
     }
-    let mut state = State::new(Land::S2(land), players, Settings::default())?;
+    let mut state = State::new(Land::S2(land), players, settings)?;
     state.start(&homes.iter().copied().map(Some).collect::<Vec<_>>())?;
     for p in size.points() {
         let near = homes.iter().any(|&home| size.distance(home, p) < 6);
@@ -297,7 +351,7 @@ impl Play {
             Some(size) => {
                 let (w, h) = pair(size, 'x')?;
                 let count = a.players.unwrap_or(1).clamp(1, wusel_s2::loader::MAX_PLAYERS);
-                let state = meadow(Size::new(w, h), &players(count))?;
+                let state = meadow(Size::new(w, h), &players(count), settings(a))?;
                 let terrain = Terrain::guess(&state, Landscape::Greenland);
                 (state, terrain)
             }
@@ -334,13 +388,14 @@ impl Play {
                 let map = Map::open(&path).with_context(|| path.display().to_string())?;
                 let places = map.start_positions().len().max(1);
                 let count = a.players.unwrap_or(places).clamp(1, places);
-                (State::from_map(&map, &players(count), Settings::default())?, Terrain::from_map(&map)?)
+                (State::from_map(&map, &players(count), settings(a))?, Terrain::from_map(&map)?)
             }
         };
         let count = state.players.len();
         if a.opening {
             for player in 0..count as u8 {
-                for typ in OPENING {
+                let more = ADDONS.into_iter().filter(|_| a.addons);
+                for typ in OPENING.into_iter().chain(more) {
                     build_near_headquarters(&mut state, player, typ);
                 }
             }
@@ -360,7 +415,7 @@ impl Play {
             None => [[60, 60, 220], [220, 40, 40], [240, 220, 40], [40, 180, 40]][i % 4],
         };
         let who = (0..count)
-            .map(|i| Who { name: format!("Player {}", i + 1), color: color(i), portrait: None, ping: None })
+            .map(|i| Who { name: format!("Player {}", i + 1), color: color(i), ping: None })
             .collect();
         let seats = (0..a.seats.max(1)).map(|i| Seat {
             player: (!a.watch || i > 0).then_some((i % count) as u8),
@@ -495,6 +550,11 @@ impl Play {
                     "music" => Panel::Music,
                     "diplomacy" => Panel::Diplomacy,
                     "world" => Panel::World(wusel_ui_s2::windows::node::NEW_WORLD),
+                    "build-order" => Panel::BuildOrder,
+                    "economy" => Panel::Economy,
+                    "temple" => house(BuildingType::Temple),
+                    "vineyard" => house(BuildingType::Vineyard),
+                    "fortress" => house(BuildingType::Fortress),
                     "node" => Panel::Node(point(flag)),
                     "site" => {
                         let near = state.world.size().around(hq, 14);
@@ -566,8 +626,64 @@ fn offscreen(a: &Args) -> Result<()> {
         }
         println!("{} pictures in {}", a.count, folder.display());
     }
+    for step in &a.script {
+        perform(&gpu, &mut play, a.size, step).with_context(|| format!("step {step}"))?;
+    }
     if a.bench > 0 {
         bench(&gpu, &mut play, a)?;
+    }
+    Ok(())
+}
+
+/// One step of `--script`.
+fn perform(gpu: &Gpu, play: &mut Play, size: (u32, u32), step: &str) -> Result<()> {
+    const TICK: f32 = FRAME_MS as f32 / 1000.0;
+    const LEFT: MouseButton = MouseButton::Left;
+    const RIGHT: MouseButton = MouseButton::Right;
+    let (what, value) = step.split_once(':').unwrap_or(("", step));
+    let here = play.table.place(0).pointer;
+    let presses: &[(MouseButton, bool)] = match what {
+        "" => &[(LEFT, true), (LEFT, false)],
+        "d" => &[(LEFT, true), (LEFT, false), (LEFT, true), (LEFT, false)],
+        "r" => &[(RIGHT, true), (RIGHT, false)],
+        "down" => &[(LEFT, true)],
+        "up" => &[(LEFT, false)],
+        "m" => &[],
+        "k" => {
+            let (alt, name) = value.strip_prefix("alt+").map_or((false, value), |name| (true, name));
+            let ch = name.chars().next().filter(|_| name.len() == 1);
+            let long = ch.map(|c| format!("{}{}", if c.is_ascii_digit() { "Digit" } else { "Key" }, c.to_ascii_uppercase()));
+            let key = Key::from_name(long.as_deref().unwrap_or(name)).context("no such key")?;
+            let mut keys = vec![(Key::AltLeft, None); alt as usize];
+            keys.push((key, ch));
+            let all = keys.iter().map(|k| (k, true)).chain(keys.iter().rev().map(|k| (k, false)));
+            for (&(key, ch), down) in all {
+                play.table.input.devices.window(KEYBOARD, EventKind::Key { key, ch, down, repeat: false });
+                play.frame(TICK / 4.0, size);
+            }
+            return Ok(());
+        }
+        "w" => {
+            let ticks = (value.parse::<f32>()? / TICK).round() as u32;
+            (0..ticks).for_each(|_| _ = play.frame(TICK, size));
+            return Ok(());
+        }
+        "t" => {
+            (0..value.parse::<u32>()?).for_each(|_| play.game.step());
+            play.frame(0.0, size);
+            return Ok(());
+        }
+        "s" => {
+            play.frame(0.0, size);
+            return shoot(gpu, play, size, Path::new(value));
+        }
+        _ => bail!("no such step"),
+    };
+    let (x, y) = if value == "c" { here } else { pair::<f32>(value, ',')? };
+    let there = [EventKind::Cursor { x, y, dx: 1.0, dy: 1.0 }];
+    for kind in there.into_iter().chain(presses.iter().map(|&(button, down)| EventKind::Button { button, down })) {
+        play.table.input.devices.window(MOUSE, kind);
+        play.frame(TICK / 4.0, size);
     }
     Ok(())
 }

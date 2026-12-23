@@ -17,14 +17,16 @@ use wusel_catalog::MissionTexts;
 use wusel_formats::gfx::PLAYER_COLORS;
 use wusel_match::{GameId, Match, Order, Why, files};
 use wusel_play_s2::eyes::Among;
-use wusel_play_s2::options::{Drag, Language, PadStyle, Style};
+use wusel_play_s2::options::{Drag, Language, Military, PadStyle, Style};
 use wusel_play_s2::table::{self as play, Beside, Files, WorldView};
 use wusel_play_s2::terrain::Terrain;
 use wusel_play_s2::{self as s2, Who, letters::Letters};
 use wusel_sound::speaker::{Settings as Levels, Speaker};
 use wusel_sound::{Game, music};
 use wusel_view_s2::view::Other;
-use wusel_ui_s2::game::{Save, Sound as Sliders};
+use wusel_match::ai::Thought;
+use wusel_play_s2::names;
+use wusel_ui_s2::game::{Save, Sound as Sliders, Thoughts};
 
 pub struct Screen {
     table: play::Table,
@@ -240,6 +242,10 @@ impl Screen {
 }
 
 impl Table for Screen {
+    fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
+        Some(&mut self.table.input.devices)
+    }
+
     fn show_place(&mut self, x: u16, y: u16) {
         self.table.show_place(x, y);
     }
@@ -347,7 +353,7 @@ impl Table for Screen {
         }
     }
 
-    fn mode(&mut self, Mode { paused, speed, network, chat }: Mode) {
+    fn mode(&mut self, Mode { paused, speed, network, chat, .. }: Mode) {
         self.table.mode(s2::Mode { paused, speed, network, chat });
     }
 
@@ -382,6 +388,31 @@ impl Table for Screen {
         players.into_iter().filter_map(|p| Some((p, self.table.letters(p - 1)?.to_text()))).collect()
     }
 
+    fn thoughts(&mut self, all: &[(u8, Vec<Thought>)]) {
+        let shared = self.table.shared();
+        let name = |b| names::building(b).map_or("", |b| shared.look.texts.building(b)).to_owned();
+        let number = |n: u32| n.to_string();
+        let line = |thought: &Thought| match *thought {
+            Thought::Jobs(n) => tr!("thought-jobs", n = number(n).as_str()),
+            Thought::Next(b, at) => {
+                let (x, y) = (number(at.x.into()), number(at.y.into()));
+                tr!("thought-next", building = name(b).as_str(), x = x.as_str(), y = y.as_str())
+            }
+            Thought::Wants(b, has, wants) => {
+                let (has, wants) = (number(has), number(wants));
+                tr!("thought-wants", building = name(b).as_str(), has = has.as_str(), wants = wants.as_str())
+            }
+            Thought::NoPlace(b) => tr!("thought-no-place", building = name(b).as_str()),
+            Thought::NeedsLand => tr!("thought-land"),
+        };
+        let of = |(player, lines): &(u8, Vec<Thought>)| Thoughts {
+            name: shared.who.get(usize::from(*player) - 1).map(|w| w.name.clone()).unwrap_or_default(),
+            lines: lines.iter().map(line).collect(),
+        };
+        let all = all.iter().map(of).collect();
+        self.table.client().thoughts = all;
+    }
+
     fn remember(&mut self, m: &Match, memory: &[(u8, String)]) {
         for (player, text) in memory {
             if let Some(letters) = player.checked_sub(1).and_then(|p| self.table.letters(p)) {
@@ -414,9 +445,7 @@ fn who(m: &Match, player: u8, names: &BTreeMap<u8, String>) -> Who {
     let n = m.color(player) as usize % PLAYER_COLORS.len();
     let own = OWN_COLORS.iter().find(|c| c.0 == n && m.mixed().is_none() && game(m) == GameId::S2);
     let color = own.map_or(PLAYER_COLORS[n], |c| c.1);
-    // each tribe of the original has three computer opponents with a face
-    let portrait = computer.map(|_| (player - 1) % 12);
-    Who { name, color, portrait, ping: None }
+    Who { name, color, ping: None }
 }
 
 /// Settlers II knows three languages.
@@ -452,6 +481,9 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             order_tools: rules.tool_ordering,
             harbor_soldiers: rules.sea_attack != wusel_s2::settings::SeaAttack::Off,
             diplomacy: !state.settings.locked_teams,
+            soldier_health: on("soldier_health"),
+            ranges: on("building_ranges"),
+            thoughts: on("computer_thoughts"),
             ..ui
         },
         language: language(),
@@ -465,6 +497,7 @@ fn options(state: &wusel_s2::State) -> s2::Options {
             style("look_ground"),
             Style::SettlersTwo,
         ],
+        national_catapults: on("national_catapults"),
         smooth: on("smooth_pixels"),
         soft_fog: on("soft_fog"),
         zoom: if on("free_zoom") { (0.5, 4.0) } else { (1.0, 2.0) },
@@ -474,6 +507,11 @@ fn options(state: &wusel_s2::State) -> s2::Options {
         scroll_speed: 300.0 + crate::settings::get().scroll_speed as f32 * 12.0,
         quick_orders: on("quick_orders"),
         road_preview: on("road_preview"),
+        military_aid: match value("military_aid") {
+            0 => Military::Off,
+            1 => Military::Building,
+            _ => Military::Attack,
+        },
         button_hints: on("button_hints"),
         explain_refusals: on("explain_refusals"),
         rumble: on("rumble"),

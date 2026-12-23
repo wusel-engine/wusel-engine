@@ -187,7 +187,7 @@ impl Album<'_> {
         let moment = |x: u16, y: u16| Moment { time: scene.time, x, y };
         for b in &scene.buildings {
             if let Some(stage) = Stage::from_progress(b.progress) {
-                let info = BuildingInfo { kind: b.kind, people: b.people, stage, working: b.working, metal: b.metal };
+                let info = BuildingInfo { kind: b.kind, own: b.own, people: b.people, stage, working: b.working, metal: b.metal };
                 self.ask(|| format!("{:?} {:?} {stage:?}", b.people, b.kind), |l, o| l.building(&info, moment(b.x, b.y), o));
             }
             let soldiers = self.look.places(b.kind, b.people).map_or(Vec::new(), |p| p.soldiers.clone());

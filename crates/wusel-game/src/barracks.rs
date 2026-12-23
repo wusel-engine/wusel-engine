@@ -5,7 +5,7 @@ use crate::entity::{Activity, Id, Kind, PileRole};
 use crate::game::Game;
 use crate::grid::Pos;
 use crate::ids::{good, settler};
-use crate::military::{Barracks, MilEvent, RecruitJob, Unit};
+use crate::military::{Barracks, RecruitJob, Unit};
 
 /// One recruitment entry.
 pub struct RecruitNeed {
@@ -131,10 +131,7 @@ impl Game {
         };
         let need = recruit_need(tribe, k).unwrap();
         let Some(c) = self.recruit_carrier(id, owner, at) else {
-            self.mil.events.push(MilEvent::NoCarriers {
-                player: owner,
-                building: id,
-            });
+            self.notice_for(id, crate::notices::Notice::NoSettler);
             return;
         };
         self.mil.barracks.get_mut(&id).unwrap().last_class = need.class;
@@ -208,7 +205,7 @@ impl Game {
         };
         if let Some(p) = self.mil_player(owner) {
             if let Some(o) = p.recruit.get_mut(slot as usize) {
-                *o = (*o as i16 + delta).clamp(0, 100) as u8;
+                *o = i16::from(*o).saturating_add(delta).clamp(0, 100) as u8;
             }
         }
     }

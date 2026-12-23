@@ -115,6 +115,8 @@ pub struct Place {
     /// A window was opened with the pointer; whoever has a controller goes on
     /// with its buttons.
     focus: bool,
+    /// What could be attacked.
+    pub targets: crate::aid::Targets,
 }
 
 /// What a seat's functions need besides the seat.
@@ -167,6 +169,7 @@ impl Place {
             pages: VecDeque::new(),
             reading: false,
             focus: false,
+            targets: Default::default(),
         }
     }
 
@@ -246,7 +249,20 @@ impl Place {
         let game = a.shared.answers(a.state, self.viewpoint(a.shared));
         let reply = self.ui.event(&game, event);
         self.todo.extend(reply.actions);
+        self.jump(a);
         reply.taken
+    }
+
+    /// Where the interface wants to have a mouse's pointer.
+    fn jump(&mut self, a: Around) {
+        let Some((x, y)) = self.ui.take_jump() else { return };
+        if !a.can_warp || self.touch || self.hints != Hints::None {
+            return;
+        }
+        let scale = self.ui.scale() as f32;
+        self.pointer = (self.area.x as f32 + (x as f32 + 0.5) * scale, self.area.y as f32 + (y as f32 + 0.5) * scale);
+        self.warp = Some(self.pointer);
+        self.move_pointer(a);
     }
 
     fn move_pointer(&mut self, a: Around) {
@@ -531,7 +547,8 @@ impl Place {
         };
     }
 
-    fn over_window(&self, a: Around) -> bool {
+    /// Is the pointer over one of the windows?
+    pub fn over_window(&self, a: Around) -> bool {
         let game = a.shared.answers(a.state, self.viewpoint(a.shared));
         let scale = self.ui.scale() as f32;
         let [x, y] = self.local().map(|v| (v / scale) as i32);
@@ -539,6 +556,9 @@ impl Place {
     }
 
     fn press_world(&mut self, a: Around) {
+        if self.ui.paused && !self.ui.options.busy_pause {
+            return;
+        }
         self.press_point(a, self.node(a.shared));
     }
 
@@ -547,6 +567,7 @@ impl Place {
         let game = a.shared.answers(a.state, self.viewpoint(a.shared));
         let actions = self.ui.press_point(&game, at);
         self.todo.extend(actions);
+        self.jump(a);
         self.focus = true;
     }
 

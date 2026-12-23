@@ -3,6 +3,7 @@
 //! Scenes that show everything of a kind, for looking at pictures and places.
 
 use anyhow::{Context, Result, bail};
+use wusel_drawings::{self as drawings, Manner};
 use wusel_formats_s3::{
     contents::{self, Action, Building, Direction, Good, Landscape, People, Settler, settlers},
     map::types::Resource,
@@ -43,9 +44,13 @@ fn point(right: usize, down: usize) -> (u16, u16) {
 
 fn buildings(scene: &mut SceneData, people: People, growing: Option<()>) -> (i32, i32) {
     let all = Building::ALL.iter().filter(|&&b| contents::building(people, b).is_some());
-    for (i, &kind) in all.enumerate() {
+    // our own stand behind them; the hut of a lumberjack where nobody has drawn one
+    let ours = drawings::all().iter().filter(|a| a.manner == Manner::S3Romans);
+    let ours = ours.map(|a| (Building::Lumberjack, Some(a.kind)));
+    for (i, (kind, own)) in all.map(|&kind| (kind, None)).chain(ours).enumerate() {
         let (x, y) = point(i % 8 * 13, i / 8 * 22);
         let mut b = BuildingView::new(i as u32, x, y, kind, people, (i % 8) as u8);
+        b.own = own;
         b.working = true;
         b.smoke = Some(0.4);
         b.metal = Some(0.9);

@@ -22,6 +22,8 @@ pub enum Out {
     Settings,
     Fullscreen,
     Screenshot,
+    /// To be there when a later scenario asks for it.
+    Keep { name: String, text: String },
     /// End the match, or this machine's part in it.
     Leave,
     Sound(Heard),
@@ -31,7 +33,8 @@ pub enum Out {
     Seat { seat: usize, event: SeatEvent },
 }
 
-/// Something to be heard once.
+/// Something that may be heard. Of the land's sounds not every one is: that depends on what was
+/// heard before, see `wusel_sound::wl`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Heard {
     /// A file of the data without its ending and number, such as
@@ -39,8 +42,23 @@ pub struct Heard {
     pub sound: String,
     /// The seat whose view it is in or whose interface makes it.
     pub seat: usize,
+    /// How likely it is heard, up to [`FULL`].
+    pub priority: u16,
+    /// It may be heard several times at once.
+    pub several: bool,
+    /// Not of the land: a click, a message.
+    pub interface: bool,
     /// 0 to 1.
     pub volume: f32,
     /// -1 left to 1 right, on the whole screen.
     pub pan: f32,
+}
+
+pub use wusel_formats_wl::program::FULL;
+
+impl Heard {
+    /// A sound of the interface.
+    pub fn plain(sound: &str, seat: usize) -> Heard {
+        Heard { sound: sound.into(), seat, priority: FULL, several: true, interface: true, volume: 1.0, pan: 0.0 }
+    }
 }

@@ -6,13 +6,15 @@
 use crate::act::{Act, Switch, Topic};
 use crate::art::{Image, Rgb};
 use crate::client::Client;
-use crate::node::{Node, button, column, picture, row, text, wrapped};
+use crate::keys::Keys;
+use crate::node::{Kind, Node, button, column, picture, row, text, wrapped};
+use crate::options::Options;
 use crate::window::Window;
-use wusel_formats_wl::model::{BuildingId, BuildingKind, Data, Item, WareId, Wares, WorkerId};
+use wusel_formats_wl::model::{BuildingId, Data, Item, WareId, Wares, WorkerId};
 use wusel_formats_wl::po::Texts;
-use wusel_formats_wl::program::{SiteAction, WorkerAction};
 use wusel_s2::geometry::Pt;
 use wusel_view_wl::minimap::Layers;
+use wusel_wl::script::{self, words::Words};
 use wusel_wl::state::{Class, What};
 use wusel_wl::{Id, State};
 
@@ -34,11 +36,13 @@ pub struct Mode {
     pub network: bool,
     /// Somebody else can read what is written here.
     pub chat: bool,
+    /// Nobody plays: a replay, or somebody else's match.
+    pub watches: bool,
 }
 
 impl Default for Mode {
     fn default() -> Self {
-        Mode { paused: false, speed: 1.0, network: false, chat: false }
+        Mode { paused: false, speed: 1.0, network: false, chat: false, watches: false }
     }
 }
 
@@ -76,9 +80,15 @@ pub struct Ask<'a> {
     pub who: &'a [Who],
     pub mode: Mode,
     pub client: &'a Client,
+    /// Of the scenario, in the data: its own pictures are there.
+    pub folder: &'a str,
+    pub options: &'a Options,
+    pub keys: &'a Keys,
     pub shown: &'a Shown,
     /// Messages this seat has read or put away.
     pub read: &'a crate::seat::Read,
+    /// Somebody writes.
+    pub typing: Option<&'a crate::seat::Typing>,
     pub window: &'a Window,
 }
 
@@ -168,6 +178,31 @@ impl<'a> Ask<'a> {
         Image::file(self.building(b).object.icon.clone().unwrap_or_default())
     }
 
+    pub fn ship_icon(&self) -> Image {
+        let ship = self.state.tribe(self.subject()).ship;
+        Image::file(self.data().ships[ship.index()].object.icon.clone().unwrap_or_default())
+    }
+
+    /// What something looks like, by the name that the data has for it.
+    pub fn portrait(&self, name: &str) -> Option<Image> {
+        let data = self.data();
+        if let Some(n) = data.buildings.iter().position(|b| b.object.name == name) {
+            return Some(Image::House(BuildingId(n as u16), self.color(self.subject())));
+        }
+        let icons = data.wares.iter().map(|w| &w.object).chain(data.workers.iter().map(|w| &w.object));
+        if let Some(icon) = icons.filter(|o| o.name == name).find_map(|o| o.icon.clone()) {
+            return Some(Image::file(icon));
+        }
+        data.immovables.iter().position(|i| i.object.name == name).map(|n| Image::Thing(n as u32))
+    }
+
+    /// The field for the name of a ship or a warehouse; who cannot change it only reads it.
+    pub fn name_field(&self, id: Id, name: &str) -> Node {
+        let written = self.typing.filter(|t| t.name.is_some_and(|n| n.0 == id));
+        let kind = Kind::Field { text: written.map_or(name, |t| &t.text).to_owned(), on: written.is_some() };
+        Node::new(kind).least(200.0, 24.0).wide().act_if(self.rules(self.state.owner(id)), Act::Write(id))
+    }
+
     pub fn item_icon(&self, item: Item) -> Image {
         Image::file(self.item(item).icon.clone().unwrap_or_default())
     }
@@ -250,39 +285,41 @@ impl<'a> Ask<'a> {
         wrapped(crate::pages::plain(words), width)
     }
 
+    /// What a script wrote, in the language of whoever reads it.
+    pub fn spoken(&self, text: &str) -> String {
+        script::words::spoken(text, self)
+    }
+
     pub fn open(&self, topic: Topic) -> Act {
         Act::Then(Box::new(Act::Open(topic)))
     }
 }
 
+impl Words for Ask<'_> {
+    fn text(&self, _: &str, context: &str, english: &str) -> String {
+        if context.is_empty() { self.t(english) } else { self.texts.in_context(context, english) }
+    }
+
+    fn count(&self, _: &str, _: &str, one: &str, many: &str, n: u32) -> String {
+        self.texts.count(one, many, n)
+    }
+
+    fn player(&self, number: u8) -> String {
+        self.name(number)
+    }
+
+    fn key(&self, name: &str) -> String {
+        self.keys.shown(name, &self.keys.bindings(self.options.pad, self.options.quick_orders, false))
+    }
+
+    fn thing(&self, class: &str, name: &str) -> String {
+        script::thing_name(self.data(), class, name).unwrap_or(name).to_owned()
+    }
+}
+
 /// See [`Ask::reach`].
 pub fn reach(data: &Data, kind: BuildingId) -> Vec<u32> {
-    let b = &data.buildings[kind.index()];
-    let mut all = Vec::new();
-    match &b.kind {
-        BuildingKind::ProductionSite(site) | BuildingKind::TrainingSite(site, _) => {
-            let worker = site.working_positions.first().map(|w| &data.workers[w.0.index()]);
-            for action in site.programs.iter().flat_map(|p| &p.program.actions) {
-                match action {
-                    SiteAction::Mine { radius, .. } | SiteAction::Construct { radius, .. } => all.push(*radius),
-                    SiteAction::CallWorker { program, .. } => {
-                        let actions = worker.and_then(|w| w.program(program)).into_iter().flat_map(|p| &p.actions);
-                        all.extend(actions.filter_map(|a| match a {
-                            WorkerAction::FindObject { radius, .. } => *radius,
-                            WorkerAction::FindSpace { radius, .. } => Some(*radius),
-                            _ => None,
-                        }));
-                    }
-                    _ => {}
-                }
-            }
-        }
-        _ => all.push(b.conquers()),
-    }
-    all.retain(|r| *r > 0);
-    all.sort();
-    all.dedup();
-    all
+    data.reach(kind)
 }
 
 #[cfg(test)]

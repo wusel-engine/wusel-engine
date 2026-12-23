@@ -7,7 +7,7 @@
 //! and on the enemies at the towers.
 
 use super::{PlayerAi, VARS, var};
-use crate::dark::{BOWMAN, DARK_GARDENER, MUSHROOM_FARMER, ORDER_SLOTS, SHAMAN, SLAVE, SWORDSMAN, play, set};
+use crate::dark::{BOWMAN, DARK_GARDENER, ORDER_SLOTS, SHAMAN, SLAVE, SWORDSMAN, play, set};
 use crate::entity::{Id, Kind};
 use crate::game::{Command, Game, TICKS_PER_SECOND};
 use crate::grid::Pos;
@@ -358,7 +358,6 @@ impl DarkAi {
                 buy(SWORDSMAN, 1);
             }
         }
-        buy(MUSHROOM_FARMER, 0);
         let now = g.dark_player_ref(player).map(|p| p.orders).unwrap_or_default();
         for (slot, stype) in ORDER_SLOTS.into_iter().enumerate() {
             let Some(&count) = want.get(&stype) else { continue };

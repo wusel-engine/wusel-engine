@@ -16,7 +16,8 @@ pub(crate) const ALL: i32 = -1;
 
 /// Places (`at`, `key`, …) count from the first parameter of the function.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
-pub(crate) enum Op {
+#[serde(rename = "LuaOp")]
+pub enum Op {
     Const(u32),
     Nil,
     True,
@@ -63,7 +64,8 @@ pub(crate) enum Op {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum Two {
+#[serde(rename = "LuaTwo")]
+pub enum Two {
     Add,
     Sub,
     Mul,
@@ -86,7 +88,8 @@ pub(crate) enum Two {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum One {
+#[serde(rename = "LuaOne")]
+pub enum One {
     Minus,
     Not,
     Length,
@@ -95,6 +98,7 @@ pub(crate) enum One {
 
 /// A function as it is written.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(rename = "LuaProto")]
 pub(crate) struct Proto {
     pub name: String,
     pub params: u32,
@@ -110,7 +114,8 @@ pub(crate) struct Proto {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) enum Up {
+#[serde(rename = "LuaUp")]
+pub enum Up {
     Local(u32),
     Outer(u32),
 }

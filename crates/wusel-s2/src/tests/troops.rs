@@ -462,7 +462,7 @@ fn the_setting_for_defenders_can_be_fixed() {
 }
 
 /// A catapult with stones and a barracks of the enemy in its range.
-fn bombardment(soldiers: usize, armored: bool) -> (War, ObjId, ObjId) {
+pub(super) fn bombardment(soldiers: usize, armored: bool) -> (War, ObjId, ObjId) {
     let mut war = world(34, 20, 2);
     let hq = war.state.building_at(war.hq[0]).unwrap();
     war.state.add_to_stock(hq, &[(Good::Boards, 60), (Good::Stones, 60)], &[(Job::Helper, 20)]);
