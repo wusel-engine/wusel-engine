@@ -946,7 +946,8 @@ impl Game {
             Command::SetWorkArea { id, at } => {
                 let pos = self.entities.get(id).map(|e| e.pos);
                 if let (Some(pos), Some(b)) = (pos, self.entities.building_mut(id)) {
-                    if pos.dist(at) <= 40 {
+                    // (computer players reach the middle of the squares around the building)
+                    if pos.dist(at) <= 48 {
                         b.work_center = (at.x - pos.x, at.y - pos.y);
                         b.search = [(0, 0); 2];
                     }

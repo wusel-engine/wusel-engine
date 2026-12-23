@@ -2172,6 +2172,47 @@ impl EcoAi {
         }
     }
 
+    /// What square (sx, sy) holds for a building of `btype`: trees and stones only where one can
+    /// stand on the land `eco` to fell or break them.
+    fn content(g: &Game, btype: u16, sx: i32, sy: i32, eco: u32) -> u32 {
+        let (kind, beside) = match btype {
+            b::STONECUTTER => (6, 2),
+            b::FISHER => return g.ai.res.get(sx, sy).map_or(0, |s| s.res[0].into()),
+            _ => (7, 1),
+        };
+        let cells = (0..SQ * SQ).map(|k| Pos::new(sx * SQ + k % SQ, sy * SQ + k / SQ)).filter(|&p| g.world.inside(p));
+        cells
+            .map(|p| (p, g.world.resource[g.world.idx(p)]))
+            .filter(|&(p, r)| r >> 4 == kind && r & 15 > 0 && g.eco_of(p.offset(beside, beside)) == eco)
+            .map(|(_, r)| u32::from(r & 15))
+            .sum()
+    }
+
+    /// The work area goes to the square around the building with the most in it, if that is more
+    /// than in the present one. True if it was moved.
+    fn best_work_area(&self, g: &mut Game, player: u8, c: &Ctrl, now: Pos) -> bool {
+        let eco = g.entity_eco(c.id);
+        let (x, y) = sq_of(now);
+        let mut most = Self::content(g, c.btype, x, y, eco);
+        let mut best = None;
+        let (x, y) = sq_of(c.pos);
+        for (sx, sy) in (-1..=1).flat_map(|dx| (-1..=1).map(move |dy| (x + dx, y + dy))) {
+            // fish only at the border and in rivers
+            let shore = || self.border.contains(&(sx, sy)) || g.ai.res.get(sx, sy).is_some_and(|s| s.ground[6] > 0);
+            if c.btype == b::FISHER && !shore() {
+                continue;
+            }
+            let there = Self::content(g, c.btype, sx, sy, eco);
+            if there > most {
+                (most, best) = (there, Some(sq_center(sx, sy)));
+            }
+        }
+        if let Some(at) = best {
+            g.ai_cmd(player, Command::SetWorkArea { id: c.id, at });
+        }
+        best.is_some()
+    }
+
     /// Productivity controller; returns "dead".
     fn controller(&mut self, g: &mut Game, player: u8, pa: &mut PlayerAi, c: &mut Ctrl) -> bool {
         let Some(e) = g
@@ -2203,33 +2244,9 @@ impl EcoAi {
             super::info(g, tribe, c.btype).map_or(10, |i| i.working_area_radius.clamp(4, 30));
         match c.btype {
             b::WOODCUTTER if built => {
-                let trees = count_cells(g, work_center, radius, |g, i| {
-                    g.world.resource[i] >> 4 == 7 && g.world.resource[i] & 15 > 0
-                });
-                // move the work area to the best square around
+                self.best_work_area(g, player, c, work_center);
                 let (sx, sy) = sq_of(c.pos);
-                let mut best = (trees as u32, work_center);
-                for dy in -1..=1 {
-                    for dx in -1..=1 {
-                        let a =
-                            g.ai.res
-                                .get(sx + dx, sy + dy)
-                                .map_or(0, |s| s.res[7] as u32);
-                        let ctr = sq_center(sx + dx, sy + dy);
-                        if a > best.0 + 10 && ctr.dist(c.pos) <= 24 {
-                            best = (a, ctr);
-                        }
-                    }
-                }
-                if best.1 != work_center && best.1.dist(work_center) > 6 {
-                    g.ai_cmd(
-                        player,
-                        Command::SetWorkArea {
-                            id: c.id,
-                            at: best.1,
-                        },
-                    );
-                }
+                let trees = Self::content(g, c.btype, sx, sy, g.entity_eco(c.id));
                 let near = |t: u16| pa.census.buildings.iter().filter(|x| x.btype == t && x.pos.dist(c.pos) <= 50).count();
                 // (those from state 4 on are among the buildings)
                 let planned = |until: u8| {
@@ -2271,24 +2288,16 @@ impl EcoAi {
                     g.ai_cmd(player, Command::SetWorking { id: c.id, on: true });
                 }
             }
+            b::HUNTER if built => {
+                self.best_work_area(g, player, c, work_center);
+            }
             b::STONECUTTER | b::FISHER if built => {
-                let content = if c.btype == b::STONECUTTER {
-                    let eco = g.entity_eco(c.id);
-                    count_cells(g, work_center, radius, |g, i| {
-                        let p = g.world.pos(i);
-                        g.search_target_ok(crate::nature::Search::Stone, p, eco)
-                    })
-                } else {
-                    count_cells(g, work_center, radius, |g, i| {
-                        let r = g.world.resource[i];
-                        crate::world::ground::is_water(g.world.ground[i])
-                            && r >> 4 == 0
-                            && r & 15 > 0
-                    })
-                };
-                if content == 0 && bld.worker_inside {
-                    g.ai_cmd(player, Command::Demolish { id: c.id });
-                    return true;
+                if !self.best_work_area(g, player, c, work_center) {
+                    let (sx, sy) = sq_of(work_center);
+                    if Self::content(g, c.btype, sx, sy, g.entity_eco(c.id)) == 0 {
+                        g.ai_cmd(player, Command::Demolish { id: c.id });
+                        return true;
+                    }
                 }
             }
             b::BAKERY | b::RANCH => {
