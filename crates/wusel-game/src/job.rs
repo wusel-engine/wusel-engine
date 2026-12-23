@@ -805,8 +805,9 @@ impl Game {
             run.until = 0;
             run.half_done = false;
             run.walking = false;
-            g.entities.settler_mut(id).unwrap().activity = Activity::Job(run);
-            g.sched.register(id, 1);
+            g.entities.settler_mut(id).unwrap().activity = Activity::Job(run.clone());
+            // still in this tick: a list takes exactly as long as its nodes together
+            g.run_job(id, run);
         };
         let b_at = self.entities.get(run.building).map(|e| e.pos);
         // real walks
