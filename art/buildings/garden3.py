@@ -3,6 +3,8 @@
 figures; and how an ornament looks while it is built. On top of `parts3.py`."""
 import os
 import sys
+import numpy as np
+from mathutils import geometry
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from parts3 import *
 
@@ -250,6 +252,7 @@ def half_built(share=.42):
             if c and max(p.z for p in c) > -100:
                 boxes.append((o, min(p.x for p in c), max(p.x for p in c), min(p.y for p in c), max(p.y for p in c), min(p.z for p in c), max(p.z for p in c)))
     top = max(b[6] for b in boxes)
+    filling = material("filling", [(74, 60, 44), (128, 108, 82), (182, 160, 128)], (.5, .5, .5), detail=6, bump=.8)
     cut = max(7.0, top * share)
     for o, *_, low, high in boxes:
         if low > cut:
@@ -262,11 +265,18 @@ def half_built(share=.42):
             bm.transform(o.matrix_world)
             r = bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, cut), plane_no=(.1, -.06, 1), clear_outer=True)
             rim_ = [e for e in r["geom_cut"] if isinstance(e, bmesh.types.BMEdge)]
-            if rim_:
-                bmesh.ops.holes_fill(bm, edges=rim_, sides=0)
+            closed = bmesh.ops.holes_fill(bm, edges=rim_, sides=0)["faces"] if rim_ else True
+            edge_ = [v.co.copy() for v in {v for e in rim_ for v in e.verts}]
             bm.to_mesh(o.data)
             bm.free()
             o.matrix_world = Matrix.Identity(4)
+            # no black hollows: a wall that is not finished shows its filling, a column its core
+            if o.data.materials and o.data.materials[0] == M["dark"]:
+                o.data.materials[0] = filling
+            if not closed and len(edge_) > 5:
+                hull = [edge_[i] for i in geometry.convex_hull_2d([p.xy for p in edge_])]
+                if 2 < max((p - q).length for p in hull for q in hull) < 22 and min(np.ptp([p.x for p in hull]), np.ptp([p.y for p in hull])) > 1.5:
+                    mesh("lid", [p - Vector((0, 0, .15)) for p in hull], [tuple(range(len(hull)))], o.data.materials[0])
     near_ = [b for b in boxes if b[5] < cut]
     x0, x1, y0, y1 = (f(b[i] for b in near_) for i, f in ((1, min), (2, max), (3, min), (4, max)))
     x0, x1, y0, y1 = max(x0, -26) - 3, min(x1, 26) + 3, max(y0, -26) - 3, min(y1, 26) + 3

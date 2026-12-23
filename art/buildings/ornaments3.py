@@ -1461,6 +1461,9 @@ def amazon12():
 
 # ---- the pictures -----------------------------------------------------------------------------------------------------
 
+# what is cut lower in the frame, so that nothing hangs in the air and no plant is cut in two
+LOW = {("roman", 9): .28, ("roman", 10): .16}
+
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1:]
     out, who, what = args[:3]
@@ -1472,6 +1475,6 @@ if __name__ == "__main__":
         rnd.seed(number * 31 + len(who))
         globals()[f"{who}{number}"]()
         if what == "frame":
-            half_built()
+            half_built(LOW.get((who, number), .42))
         finish(out, f"ornament-{who}{number}-{what}", times, samples, 1.0, (210, 180), (72, 136))
         print("built", who, number, len(bpy.context.scene.objects))

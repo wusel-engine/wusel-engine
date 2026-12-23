@@ -127,7 +127,7 @@ def crown(x0, y0, x1, y1, z, trim, bands, floor, beams=3, wood=None, step=8.0, p
             beam((x0 + (x1 - x0) * k, y0 + 1, z + 10.6), (x0 + (x1 - x0) * k, y1 - 1, z + 10.6), 2.2, wood or M["brown"])
 
 
-def gate(at, out, wide, high, mats, trim, reach=15.0, lean=2.0, cheeks=None, slats=5, paint=None):
+def gate(at, out, wide, high, mats, trim, reach=15.0, lean=2.0, cheeks=None, slats=5, paint=None, hood=True):
     """The way into an Egyptian house: a deep dark door between two posts that lean against the wall, under a small slanting roof."""
     o = Vector((*out, 0)).normalized()
     q = Vector((-o.y, o.x, 0))
@@ -139,17 +139,17 @@ def gate(at, out, wide, high, mats, trim, reach=15.0, lean=2.0, cheeks=None, sla
         a = k * (w + 1)
         mesh("cheek", [P(a, 0, 0), P(a, reach - 3, 0), P(a, 1 - lean, high + 2), P(a, -lean - 3, high + 2)], [(0, 1, 2, 3)], cheeks or mats[3])
         f, t = P(a, reach, 0), P(a, 1.6 - lean, high + 3)
-        n = 9 if paint and not framed() else 1
+        n = (9 if len(paint) < 3 else 15) if paint and not framed() else 1
         for i in range(n):
             beam(f.lerp(t, i / n), f.lerp(t, (i + 1) / n), 5.2 if paint and i % 2 else 4.8, paint[i % len(paint)] if n > 1 else trim)
     boards((P(-w, reach, .6), P(w, reach, .6), P(w, 0, .6), P(-w, 0, .6)), max(3, round(wide / 4)), M["brown"], 1, gap=.05)
     n = max(3, round((wide + 8) / slats))
     for i in range(n):
-        if few(.4):
+        if hood and few(.4):
             a0, a1 = -w - 4 + (wide + 8) * i / n, -w - 4 + (wide + 8) * (i + 1) / n - .5
             c = [P(a0, 5.6, high + 1), P(a1, 5.6, high + 1), P(a1, -lean, high + 8), P(a0, -lean, high + 8)]
             mesh("slat", c + [v - Vector((0, 0, 1.8)) for v in c], [(0, 1, 2, 3), (4, 5, 1, 0), (5, 6, 2, 1), (7, 4, 0, 3)], [trim, mats[0][0]][i % 2])
-    beam(P(-w - 5, 5.4, high + .2), P(w + 5, 5.4, high + .2), 3.4, trim)
+    beam(P(-w - 5, 5.4 if hood else 2.2 - lean, high + (.2 if hood else 4)), P(w + 5, 5.4 if hood else 2.2 - lean, high + (.2 if hood else 4)), 3.4 if hood else 5, trim)
 
 
 def turret(at, w, high, mats, trim, bands, floor=None):
@@ -311,15 +311,16 @@ def walls_(W, D, H, I, mats, trim, door=None, pale=True):
 
 
 def ammo_amazon():
-    """Discs for the gong: a vaulted foundry with a roof of steel plates; the big gong hangs between two horns, the discs lie in piles."""
+    """Gongs: a vaulted foundry of ochre stone, dark slats between bent ribs, a forge under a cap of green shingles; the big gong
+    hangs between two horned posts, the next one lies on a block under the hammer."""
     tan = [material(f"tan{i}", c, (.6, .6, .6), detail=6, bump=.6) for i, c in enumerate((
         [(120, 72, 20), (200, 138, 52), (250, 204, 116)], [(96, 54, 12), (166, 108, 36), (226, 168, 82)]))]
     maroon = material("maroon", [(46, 14, 18), (104, 40, 40), (166, 78, 62)], (.6, .6, .06), detail=5, bump=.5)
     red = material("redrib", [(110, 6, 6), (190, 24, 18), (246, 92, 66)], (.6, .6, .1), detail=4, bump=.3)
     horn = material("horn", [(48, 66, 92), (112, 142, 176), (204, 222, 240)], (.4, .4, .1), detail=5, rough=.5, bump=.3)
-    gold = shine("gold", [(196, 120, 0), (255, 200, 24), (255, 246, 150)], .34, .35)
+    gold = shine("gold", [(120, 66, 0), (204, 140, 18), (250, 212, 100)], .4, .35)
     wood = material("bentwood", [(70, 26, 6), (150, 72, 20), (226, 132, 52)], (.6, .6, .1), detail=5, bump=.4)
-    slate = straw_colors("slate", [(4, 24, 12), (14, 66, 32), (48, 124, 58), (160, 208, 132)], (.5, .5, .5), .85, 3)
+    slats = straw_colors("slats", [(18, 12, 2), (52, 38, 12), (98, 74, 30), (164, 128, 66)], (.5, .5, .08), .85, 3)
     chalk = material("chalk", [(120, 120, 124), (194, 196, 200), (250, 250, 250)], (.5, .5, .5), detail=5, bump=.4)
     W, D, H, R = 48, 58, 30, 25
     hole = (13, 33)
@@ -327,42 +328,27 @@ def ammo_amazon():
         back(w)
         blocks(w, tan, 3.8, 6.4, 1.8, even=.6, gap=.08, skip=(lambda s, z: hole[0] < s < hole[1] and z < 26) if n == 1 else None)
         if n < 2:
-            blocks([w[0], w[1], Vector(w[1]) + Vector((0, 0, 13)), Vector(w[0]) + Vector((0, 0, 13))], chalk, 4.4, 7, 3.4, even=.5, gap=.06, skip=(lambda s, z: hole[0] - 1 < s < hole[1] + 1) if n == 1 else None)
+            blocks([w[0], w[1], Vector(w[1]) + Vector((0, 0, 4.6)), Vector(w[0]) + Vector((0, 0, 4.6))], chalk, 4.4, 7, 3.0, even=.5, gap=.06, skip=(lambda s, z: hole[0] - 1 < s < hole[1] + 1) if n == 1 else None)
     skeleton(1, 1, W - 1, D - 1, (H - 1,), 3.2, maroon)
     planks((12, -28, 0), M["plank"], 4)
     for x, y in ((-.8, -.8), (W + .8, -.8), (-.8, D + .8)):
         quoins(x, y, H - 1, chalk)
-    at = vaulted(0, -2, W, D + 4, H, R, 13, 14, slate, tall=1.5)
-    # ribs of wood with a lining of gold; rivets
-    for y in (-3, D * .36, D * .7, D + 3):
+    at = vaulted(0, -2, W, D + 4, H, R, 9, 4, slats, tall=2.2)
+    # ribs of bent wood
+    for y in (-3, D * .22, D * .46, D * .7, D + 3):
         arch(at, y, 2.2, 2.7, wood)
-        if 0 < y < D:
-            arch(at, y - 3, .6, 1.2, maroon)
-            arch(at, y + 3, .6, 1.2, maroon)
         if y < 0:
             arch(at, y - 3.6, 1.0, 1.7, maroon)
-            arch(at, y - 5.4, -.6, 1.1, gold)
     for x in (-1.8, W + 1.8):
-        beam((x, -4, H), (x, D + 4, H), 3, maroon)
-        for y in (0, D * .36, D * .7, D):
-            beam((x, y, 0), (x, y, H), 3.4, maroon)
-    # a hatch for the smoke in the middle of the roof: golden rim, bars of steel
-    if not framed():
-        P = lambda u, v, o=0: Vector((1.6 + 11.4 * u - .8 * o, D * .53 + 7.4 * v, H + 13 + 13 * u + .7 * o))
-        mesh("hole", [P(0, -1, 3), P(0, 1, 3), P(1, 1, 3), P(1, -1, 3)], [(0, 1, 2, 3)], M["dark"])
-        for v in (-1, 1):
-            mesh("cheek", [P(0, v, -2), P(1, v, -2), P(1, v, 3.6), P(0, v, 3.6)], [(0, 1, 2, 3)], maroon)
-            beam(P(-.08, v, 3.8), P(1.08, v, 3.8), 2.6, gold)
-        for u in (0, 1):
-            beam(P(u, -1.1, 3.8), P(u, 1.1, 3.8), 2.6, gold)
-        for u in (.26, .5, .74):
-            beam(P(u, -1, 3.6), P(u, 1, 3.6), 1.7, horn)
+        beam((x, -4, H), (x, D + 4, H), 3, wood)
+        for y in (D * .22, D * .46, D * .7):
+            beam((x, y, 0), (x, y, H), 3.2, wood)
     # the front: boards below the vault
     n = 9
     for i in range(n):
         m = (i + .5) / n
         top = R * (1 - (2 * m - 1) ** 2) ** .45 - 1
-        boards(((W * i / n, -.6, H), (W * (i + 1) / n, -.6, H), (W * (i + 1) / n, -.6, H + top), (W * i / n, -.6, H + top)), 1, [maroon, M["beam"]][i % 2], 1.2)
+        boards(((W * i / n, -.6, H), (W * (i + 1) / n, -.6, H), (W * (i + 1) / n, -.6, H + top), (W * i / n, -.6, H + top)), 1, [M["beam"], M["brown"]][i % 2], 1.2)
     # a round window in it
     if not framed():
         for k, (r_, q) in enumerate(((6, wood), (4.6, M["dark"]))):
@@ -376,11 +362,10 @@ def ammo_amazon():
     for i in range(10 if few(.3) else 0):
         a0, a1 = math.pi * (.08 + .84 * i / 10), math.pi * (.08 + .84 * (i + 1) / 10)
         mesh("board", [P(a0, 0, -.5), P(a0, -12, -.5), P(a1, -12, -.5), P(a1, 0, -.5)], [(0, 1, 2, 3)], maroon if i % 2 else M["beam"])
-    bronze = shine("bronze", [(110, 44, 6), (196, 112, 30), (250, 196, 96)], .4, .3)
-    # a knob on the front of the ridge, plates of steel over the front of the roof
+    bronze = shine("bronze", [(84, 34, 4), (158, 86, 22), (226, 164, 78)], .44, .3)
+    # the ribs end in horns above the ridge
     if not framed():
-        lathe((W / 2, -4, H + R - 1), fine([(3, 0), (4.4, 3), (2, 5.6), (3.6, 9), (.2, 15)]), gold, 16)
-        for y, m in ((D * .36, wood), (D * .7, wood), (D + 3, wood)):
+        for y, m in ((-3, wood), (D * .46, wood), (D + 3, wood)):
             curve([(W / 2 - 5, y, H + R), (W / 2 - 1, y - 1, H + R + 4), (W / 2 + 1, y - 3, H + R + 9), (W / 2, y - 6, H + R + 13)], 2.4, m, 8, .02, .3)
     # the gong hangs before the house between two tall posts with horned tips
     g = Vector((-25, 27, 28))
@@ -395,16 +380,16 @@ def ammo_amazon():
             stick(egg_ - Vector((0, 0, 1)), egg_ + Vector((0, 0, 1)), 2.6, gold, n=10)
         beam(q[0] + Vector((-9, 0, 1)), q[0] + Vector((9, 0, 1)), 4, maroon)
     beam(g + side * -23 + Vector((0, 0, 21)), g + side * 23 + Vector((0, 0, 21)), 4.4, maroon)
-    disc(g, look, 17.6, gold, None)
+    disc(g, look, 16, gold, None)
     if not framed():
         for m in (-1, 1):
             stick(g + side * m * 8 + Vector((0, 0, 14)), g + side * m * 10 + Vector((0, 0, 23)), 1.1, M["rope"], n=5)
         n = look.normalized()
         u = Vector((-n.y, n.x, 0)).normalized()
         v = n.cross(u)
-        curve([g + (u * math.cos(t) + v * math.sin(t)) * 17.6 for t in [2 * math.pi * i / 32 for i in range(33)]], 1.5, gold, 7, 0)
-        disc(g + n * 1.4, look, 12.6, bronze, None, False)
-        disc(g + n * 2.2, look, 6, gold, gold)
+        curve([g + (u * math.cos(t) + v * math.sin(t)) * 16 for t in [2 * math.pi * i / 32 for i in range(33)]], 1.5, gold, 7, 0)
+        disc(g + n * 1.4, look, 12, bronze, None, False)
+        disc(g + n * 2.2, look, 5.4, gold, gold)
         t = g + side * -27 + Vector((-9, -1, -26))
         stick(t, t + Vector((7, 2, 25)), 1.3, wood, n=7)
         stick(t + Vector((5.4, -2.4, 24)), t + Vector((8.6, 6.4, 27)), 4, red, 4, .04, 12)
@@ -415,8 +400,8 @@ def ammo_amazon():
             blocks(w, chalk, 4.6, 8, 2, even=.5, gap=.07)
         mesh("top", [(-13, -26, 9), (9, -26, 9), (9, -6, 9), (-13, -6, 9)], [(0, 1, 2, 3)], chalk)
         e = Vector((-.42, -.34, .84)).normalized()
-        disc((-2, -15, 15.4), e, 12, bronze, gold, thick=2)
-        disc(Vector((-2, -15, 15.4)) + e * 2, e, 5, gold, gold)
+        disc((-2, -15, 12.6), e, 9.6, bronze, bronze, thick=2)
+        disc(Vector((-2, -15, 12.6)) + e * 2, e, 3.6, gold, gold)
         for x in (-4, 5):
             beam((x, -7, 9), (x, -9, 21), 2.4, wood)
         h_ = Vector((13, -27, 5))
@@ -621,22 +606,23 @@ def barley_egypt():
     planks((8, -28, 0), M["plank"], 4)
     walls_(W, D, H, I, mats, trim, (1, 9, 29, 22))
     crown(I, I, W - I, D - I, H, trim, [teal[0], trim, teal[2], trim], plaster, 0)
-    gate((19, 1.6, 0), (0, -1), 17, 21, mats, trim, 16, paint=[red[1], red[2]])
+    gate((19, 1.6, 0), (0, -1), 17, 21, mats, trim, 16, paint=[red[1], red[0], red[1], red[2]])
     # the granaries
     for c, r0, r1, top, dome, m, seed in (((W + 14, 34), 28, 19, 56, 19, clay_, 1), ((14, D + 17), 21, 14, 44, 13, clay_, 2)):
-        bricks(c, [(r0, 0), ((r0 + r1) / 2 + .8, top * .5), (r1, top)], mats[0], 6.6, 12, 3, skip=(lambda a, z, r1=r1, top=top: near(a, math.radians(236), .2) and top * .62 < z < top * .82))
+        bricks(c, [(r0, 0), ((r0 + r1) / 2 + .8, top * .5), (r1, top)], mats[0], 8, 14, 3, gap=1.1, wear=1.1, skip=(lambda a, z, r1=r1, top=top: near(a, math.radians(236), .2) and top * .62 < z < top * .82))
         bricks(c, [(r0 + 2.6, 0), (r0 + 2, 4.4)], [mats[1], mats[2]], 4.4, 9, 3)
-        spokes(c, r0 + .6, 7, 15, trim, 6.5, 2.0, only=lambda a: math.radians(170) < a < math.radians(360))
+        lathe((*c, 3.6), [(r0 + 1, 0), (r0 + 3.4, .2), (r0 + 3.2, 2), (r0, 2.4)], red[1], 48, .1)
+        spokes(c, r0 + .6, 9, 13, M["plank"], 9, 2.1, only=lambda a: math.radians(170) < a < math.radians(360))
         spokes(c, r1 + 1.4, top - 7, 9, M["plank"], 4, 1.8, .4, only=lambda a: math.radians(180) < a < math.radians(360))
         if not framed():
             a = math.radians(236)
             q = (r0 + r1) / 2 - .6 - (r0 - r1) * .2
             mesh("hole", [(c[0] + (q + 1.6 - k * .06) * math.cos(a + w), c[1] + (q + 1.6 - k * .06) * math.sin(a + w), z) for w, z, k in ((-.18, top * .62, 0), (.18, top * .62, 0), (.18, top * .82, 9), (-.18, top * .82, 9))], [(0, 1, 2, 3)], M["dark"])
-            lathe((*c, top + 4), fine([(r1 - .4, 0), (r1, dome * .24), (r1 * .84, dome * .6), (r1 * .46, dome * .9), (.2, dome * 1.06)]), m, 40, .9)
+            lathe((*c, top + 4), fine([(r1 - .4, 0), (r1, dome * .24), (r1 * .86, dome * .58), (r1 * .5, dome * .9), (r1 * .2, dome * 1.08), (.2, dome * 1.24)]), m, 40, .9)
         if seed == 1:
-            collar(c, r1 + .4, top - 2, red, trim, 40, 7, 4.6)
+            collar(c, r1 + .4, top - 2, red, trim, 60, 7, 4.6)
         else:
-            collar(c, r1 + .2, top - 2, red, trim, 32, 6, 4)
+            collar(c, r1 + .2, top - 2, red, trim, 48, 6, 4)
     # the threshing floor
     sheaf((20, 20, H + 8), 19, ear, (-1.5, -1.5), 7.4, 74)
     # a plot of barley inside a kerb
@@ -676,110 +662,103 @@ def lime():
 
 
 def sulfur_roman():
-    """The shaft house: stone with pale corners below red tiles, a hatch of boards on the roof, a porch of heavy timber
-    before the dark way in, grey rock behind; yellow sulfur in a walled bin and in a cart."""
+    """The shaft house: narrow and tall, stone with pale corners below red tiles, a lower tiled roof over the way in, long
+    props against the hill, grey rock; behind it the stack of the furnace that melts the sulfur, which lies in a cart and a bin."""
     walls, clay, ridge, brick, slate, red = rome()
-    yel = yellow()
+    yel = material("ochre", [(74, 60, 0), (160, 138, 8), (216, 196, 36), (250, 238, 130)], (.4, .4, .4), detail=7, rough=.9, bump=.9, contrast=(.24, .76))
     white = lime()
-    W, D, H, R = 40, 44, 38, 21
+    W, D, H, R = 32, 36, 43, 17
     stones = [walls[2], white, walls[0], white]
-    a, b = gabled(0, 0, W, D, H, R, stones, clay, ridge, "y", 6, 7, 9, 16, 21, skip=lambda n, s, z: n == 0 and 8 < s < 34 and z < 25)
+    gabled(0, 0, W, D, H, R, stones, clay, ridge, "y", 6, 6, 8, 14, 21, skip=lambda n, s, z: n == 0 and 9 < s < 27 and z < 24)
     for x, y in ((-.6, -.6), (W + .6, -.6), (-.6, D + .6)):
         quoins(x, y, H, white)
-    for z in (H - 2,):
-        beam((-2, -1.8, z), (W + 2, -1.8, z), 3.4, M["plank"])
-        beam((-1.8, -2, z), (-1.8, D + 2, z), 3.4, M["plank"])
-    planks((6, -28, 0), M["plank"], 4)
-    # beams and a round window in the gable
+    beam((-2, -1.8, H - 2), (W + 2, -1.8, H - 2), 3.4, M["plank"])
+    beam((-1.8, -2, H - 2), (-1.8, D + 2, H - 2), 3.4, M["plank"])
+    beam((-2, -1.8, 21), (W + 2, -1.8, 21), 3, M["plank"])
     beam((W / 2, -2, H), (W / 2, -2, H + R - 3), 3, M["plank"])
     for k in (-1, 1):
-        beam((W / 2 + k * 14, -2, H), (W / 2, -2, H + 13), 2.8, M["plank"])
-    window((W * .5 - 8, -.6, 19), 1, 9, 12, M["plank"], material("pane", [(20, 34, 110), (50, 80, 190), (150, 180, 250)], (.3, .3, .3), rough=.3, bump=.1), 2, True)
-    # the furnace behind it: a stout stack of bricks and stone, black at the top, yellow where the fumes come out
-    c = (8, D + 15)
-    bricks(c, [(15, 0), (13.4, 34)], brick, 3.6, 6, 3)
-    bricks(c, [(14.6, 34), (14.2, 38)], [white], 4, 7, 4)
-    bricks(c, [(11, 38), (8.6, 66)], stones, 3.8, 6, 3)
-    bricks(c, [(8.6, 66), (7.8, 78)], [material("sooty", [(18, 16, 14), (52, 46, 40), (104, 92, 78)], (.6, .6, .6), detail=6, bump=.6)], 3.6, 5.4, 2.6)
-    bricks(c, [(10, 78), (9.8, 82)], brick, 4, 5, 3.4)
+        beam((W / 2 + k * 11, -2, H), (W / 2, -2, H + 10), 2.6, M["plank"])
+    window((W * .5 - 5, -.6, 25), 1, 9, 11, M["plank"], material("pane", [(20, 34, 110), (50, 80, 190), (150, 180, 250)], (.3, .3, .3), rough=.3, bump=.1), 2, True)
+    # the stack behind it: a foot of bricks, a shaft of stone, black where the fumes come out
+    c = (2, D + 14)
+    bricks(c, [(14, 0), (12.4, 25)], brick, 3.6, 6, 3)
+    bricks(c, [(10.4, 25), (8.8, 54)], stones, 3.8, 6, 3)
+    bricks(c, [(8.8, 54), (8.4, 66)], [material("sooty", [(18, 16, 14), (52, 46, 40), (104, 92, 78)], (.6, .6, .6), detail=6, bump=.6)], 3.6, 5.4, 2.6)
     if not framed():
-        for k in (-3.8, 3.8):
-            box((c[0], c[1] + k, 80), (9.4, 7.2, 8), slate, wear=.3)
-            box((c[0], c[1] + k, 88), (5.4, 3.6, .3), M["dark"], wear=0)
-        for i in range(7):
-            t = math.pi * (.9 + .75 * i / 7)
-            stone((c[0] + 11.4 * math.cos(t), c[1] + 11.4 * math.sin(t), 38.6), 1.5, yel, .7, i)
-    # the porch: thick timbers that lean, boards on top
-    x, y0, y1, h = -20, 9, 37, 25
+        lathe((*c, 65.4), [(6.4, 0), (.2, .1)], M["dark"], 18)
+    # the way in: posts, a gable of tiles that slides in below the eaves of the house, boards at its sides
+    x0, y0, y1, h, rise = -23, 5, 31, 25, 12
     m = (y0 + y1) / 2
     mesh("inside", [(-.6, y0, 0), (-.6, y1, 0), (-.6, y1, h), (-.6, y0, h)], [(0, 1, 2, 3)], M["dark"])
-    for y in (y0 - 1, y1 + 1):
-        beam((x - 9, y, 0), (x + 2, y, h + 1), 5, M["plank"])
-        beam((-3, y, 0), (-3, y, h), 4.4, M["plank"])
-        beam((x + 2, y, h), (0, y, h + 7), 3.6, M["plank"])
-        beam((x - 2, y, 9), (-2, y, 12), 3, M["beam"])
-    beam((x + 1, y0 - 6, h + 1.4), (x + 1, y1 + 6, h + 1.4), 4.6, M["plank"])
-    n = 8
-    for i in range(n):
-        y = y0 - 5 + (y1 - y0 + 10) * (i + .5) / n
-        if few(.4):
-            beam((x - 5 + rnd.random() * 2, y, h + 3.4), (.6, y, h + 11), (y1 - y0 + 10) / n - .4, [M["plank"], M["cut"], M["plank"]][i % 3], 1.6)
-    # rails out of the hill and a cart full of sulfur
+    for y in (y0, y1):
+        beam((x0, y, 0), (x0, y, h), 4.8, M["plank"])
+        beam((x0 - 2, y, h), (0, y, h), 3.8, M["plank"])
+        beam((-3, y, 0), (-3, y, h), 4, M["beam"])
+    boards(((x0 + 2, y0, 0), (-1, y0, 0), (-1, y0, h), (x0 + 2, y0, h)), 5, M["plank"], 1.4)
+    boards(((-1, y1, 0), (x0 + 2, y1, 0), (x0 + 2, y1, h), (-1, y1, h)), 5, M["plank"], 1.4)
+    beam((x0 - .6, y0 - 4, h + 1), (x0 - .6, y1 + 4, h + 1), 4.2, M["plank"])
+    mesh("floor", [(x0 - 1, y0, .4), (0, y0, .4), (0, y1, .4), (x0 - 1, y1, .4)], [(0, 1, 2, 3)], M["brown"])
+    top = h + rise + 2.4
+    a, b = Vector((x0 - 5, m, top)), Vector((1, m, top))
+    half = (y1 - y0) / 2
+    for s in (-1, 1):
+        v = Vector((0, s * (half + 5.4), -rise * (half + 5.4) / half))
+        tiled(a, b - a, v, 40 + s, 6, 8, clay, 1.8, (int(5.4 * (b - a).length), int(4.6 * v.length)), 1.3, None)
+        beam(a + Vector((1.2, 0, -2.6)), a + v + Vector((1.2, 0, -2.2)), 2.8, M["plank"])
+    beam((x0 - .6, m, h), (x0 - .6, m, top - 2), 2.8, M["plank"])
+    n = 5
+    for i in range(n if few(.3) else 0):
+        p, q = a + (b - a) * (i / n), a + (b - a) * ((i + 1.12) / n)
+        stick(p + Vector((0, 0, .6)), q + Vector((0, 0, 1.1)), 1.9, ridge, 2.3, .1, 9)
+    # long props
+    for p, q in (((x0 - 18, y0 - 3, 0), (x0 + 1, y0 - 1, h - 1)), ((x0 - 18, y1 + 3, 0), (x0 + 1, y1 + 1, h - 1)), ((W - 6, -21, 0), (W - 6, -2, 33)), ((W + 20, 8, 0), (W + 1, 8, 32))):
+        beam(p, q, 4.8, M["plank"])
+    # a cart full of sulfur in the way in
     if not framed():
-        for y in (m - 5, m + 5):
-            beam((-34, y, 1), (0, y, 1), 1.7, M["iron"])
-        for i in range(6):
-            beam((-31 + i * 6, m - 8, .6), (-31 + i * 6, m + 8, .6), 2.2, M["beam"])
-        crate((-24, m, 4), (16, 14, 9), M["plank"], 0, yel)
-        for u in (-29, -19):
-            disc((u, m - 8, 3.6), (0, -1, 0), 3.6, M["iron"])
+        crate((x0 - 7, m, 4), (15, 13, 8), M["plank"], 0, yel)
+        for u in (-5, 5):
+            disc((x0 - 7 + u, m - 7.4, 3.6), (0, -1, 0), 3.6, M["iron"])
     # the bin: bricks with a pale rim, a heap in it
-    c = (W - 8, -15)
-    bricks(c, [(13, 0), (12.4, 9)], brick, 3.2, 5, 2.6, filled=False)
-    bricks(c, [(13.4, 9), (13.2, 12)], [white, walls[2]], 3, 5.6, 3.6, filled=False)
-    heap((*c, 8), 11, 13, yel, 150, 1.6, 7)
-    for x, y in ((-31, 8), (-28, 40), (W + 9, -4)):
-        heap((x, y, 0), 4.4, 3, yel, 20, 1.4, 5)
+    c = (9, -15)
+    bricks(c, [(10, 0), (9.6, 6)], brick, 3.0, 5, 2.6, filled=False)
+    bricks(c, [(10.4, 6), (10.2, 8.6)], [white, walls[2]], 2.6, 5, 3.2, filled=False)
+    heap((*c, 5.4), 8.4, 9, yel, 100, 1.6, 7)
     # rock
-    boulder((W + 10, D - 6, 9), (15, 16, 22), seed=3)
-    boulder((W + 12, 14, 5), (12, 13, 15), seed=6)
-    boulder((W + 18, 28, 4), (12, 13, 12), seed=9)
-    boulder((-6, D + 12, 6), (13, 12, 14), seed=8)
-    boulder((6, -9, 3), (8, 7, 9), seed=4)
-    boulder((-5, 0, 2), (6, 6, 6), seed=12)
+    boulder((W + 9, D - 6, 8), (14, 15, 20), seed=3)
+    boulder((W + 9, 17, 5), (12, 12, 15), seed=6)
+    boulder((W + 17, 26, 4), (12, 13, 12), seed=9)
+    boulder((-9, D + 5, 5), (11, 10, 12), seed=8)
+    boulder((W - 1, -6, 3), (8, 7, 10), seed=4)
+    boulder((-6, -4, 2), (7, 7, 8), seed=12)
 
 
 def sulfur_egypt():
-    """The head of a shaft: a round tower of golden blocks that narrows, a wide painted crown, a hoist over its mouth, a gate
-    with painted posts, grey rocks behind; a kiln with a dome that melts the sulfur, a heap of it in a trough."""
+    """The head of a shaft: a round tower of large golden stones that narrows, a painted rim, a hoist over its mouth, a door
+    between painted posts, grey rocks behind; a kiln with a dome that melts the sulfur, a heap of it in a trough."""
     mats, trim, teeth = egypt()
     yel = yellow()
     red = reds()
-    teal = teals()
-    stripes = [teal[0], red[1], teal[2], red[1]]
     clay_ = material("adobe", [(136, 74, 2), (210, 132, 14), (250, 188, 48)], (.16, .16, .16), detail=7, bump=.7, contrast=(.2, .8))
     c = (30, 30)
-    top = 52
-    prof = [(29, 0), (23.8, 26), (19.4, top)]
-    bricks(c, prof, mats[0], 6.8, 12, 3, skip=lambda a, z: near(a, math.pi, .4) and z < 27 or near(a, math.radians(262), .2) and 33 < z < 43)
-    bricks(c, [(32.4, 0), (31.6, 4.6)], [mats[2], mats[2], mats[1]], 4.6, 9, 4, skip=lambda a, z: near(a, math.pi, .34))
-    spokes(c, 29, 8, 15, trim, 7, 2.1, only=lambda a: math.radians(202) < a < math.radians(360))
-    spokes(c, 20.6, top - 9, 11, M["plank"], 4.6, 1.9, .4)
+    top = 58
+    prof = [(33, 0), (28, 16), (23, 38), (19.6, top)]
+    bricks(c, prof, mats[0], 8, 14, 3, gap=1.1, wear=1.1, skip=lambda a, z: near(a, math.pi, .34) and z < 26 or near(a, math.radians(262), .17) and 36 < z < 46)
+    bricks(c, [(35.6, 0), (35.2, 4)], [mats[2], mats[2], mats[1]], 4, 10, 4, skip=lambda a, z: near(a, math.pi, .32))
+    band(c, 34.4, 3.8, 2.8, [red[1], red[0], red[1]], 90, 2)
+    spokes(c, 31, 10, 15, M["plank"], 10, 2.2, only=lambda a: math.radians(202) < a < math.radians(385))
+    spokes(c, 21, top - 8, 12, M["plank"], 5.6, 2, .4)
     if not framed():
         a = math.radians(262)
-        mesh("hole", [(c[0] + (23.4 - k * .16) * math.cos(a + w), c[1] + (23.4 - k * .16) * math.sin(a + w), 33 + k) for w, k in ((-.19, 0), (.19, 0), (.19, 10), (-.19, 10))], [(0, 1, 2, 3)], M["dark"])
-    lathe((*c, top - 2), [(16, 0), (24, .4), (24.4, 2.6), (16, 3)], trim, 40, .1)
-    band(c, 23.4, top + .8, 6.6, stripes, 40, 3)
-    lathe((*c, top + 7.2), [(19, 0), (25.6, .4), (26, 3), (21, 3.4), (20.6, .6), (.2, .7)] if not framed() else [(20, 0), (24, .4), (24, 2), (20, 2)], trim, 40, .1)
-    for i in range(14):
-        a = 2 * math.pi * i / 14
-        if few(.4):
-            box((c[0] + 23.6 * math.cos(a), c[1] + 23.6 * math.sin(a), top + 10.2), (4.6, 5.4, 4.6), trim, a, wear=.2)
+        mesh("hole", [(c[0] + (24.6 - k * .16) * math.cos(a + w), c[1] + (24.6 - k * .16) * math.sin(a + w), 36 + k) for w, k in ((-.17, 0), (.17, 0), (.17, 10), (-.17, 10))], [(0, 1, 2, 3)], M["dark"])
+    # the rim round the mouth of the shaft: a golden moulding, red and yellow above it
+    lathe((*c, top - 1), [(16, 0), (22.6, .4), (23.4, 2), (23, 3.6), (16, 4)], trim, 40, .1)
+    band(c, 22, top + 2.6, 3.4, [red[1], red[0], red[1], red[2]], 64, 3)
+    lathe((*c, top + 5.6), [(18, 0), (23.4, .3), (23.8, 1.8), (22, 3), (19.4, 2.6), (18.6, .6), (.2, .7)] if not framed() else [(18, 0), (22, .4), (22, 2), (18, 2)], trim, 40, .1)
     if not framed():
-        lathe((*c, top + 8), [(20.6, .2), (.2, .3)], mats[2], 30, .2)
-        lathe((*c, top + 8.4), [(10.6, .2), (.2, .3)], M["dark"], 20)
+        lathe((*c, top + 6.4), [(18.8, .2), (.2, .3)], mats[2], 30, .2)
+        lathe((*c, top + 6.8), [(10.6, .2), (.2, .3)], M["dark"], 20)
     # the hoist over the mouth
-    z = top + 8
+    z = top + 6
     wood = M["plank"]
     for k in (-1, 1):
         beam((c[0] - 9, c[1] + 11 * k, z), (c[0], c[1] + 4 * k, z + 21), 3.2, wood)
@@ -788,27 +767,27 @@ def sulfur_egypt():
     if not framed():
         stick((c[0], c[1], z + 19), (c[0], c[1], z + 9), .7, M["rope"], n=5)
         cask((c[0], c[1], z + 2), 5, 8, (M["plank"], M["beam"]), M["iron"], 9, 1.1, yel, .95)
-    gate((3.6, 30, 0), (-1, 0), 22, 28, mats, trim, 22, 3, paint=[red[1], red[2]])
-    planks((14, -32, 0), M["plank"], 4)
+    gate((2, 30, 0), (-1, 0), 20, 26, mats, trim, 17, 5, paint=[red[1], red[2], red[1], red[0]], hood=False)
+    planks((44, -30, 0), M["plank"], 4)
     # grey rock behind, with yellow crusts
-    rock = (((0, 66, 5), (12, 12, 15), 3), ((16, 72, 4), (12, 11, 12), 12), ((78, 38, 6), (12, 12, 15), 6), ((66, 50, 4), (12, 11, 13), 9))
+    rock = (((8, 68, 4), (10, 10, 13), 3), ((20, 74, 3), (10, 9, 10), 12), ((78, 40, 5), (11, 11, 14), 6))
     for at, size, n in rock:
         boulder(at, size, seed=n)
     if not framed():
-        for x, y, z_, k in ((74, 30, 13, 1.1), (-7, 62, 15, 1.1)):
+        for x, y, z_, k in ((3, 65, 12, 1.0),):
             for i in range(5):
                 stone((x + rnd.random() * 6 - 3, y + rnd.random() * 6 - 3, z_ - rnd.random() * 4), 2.2 * k, yel, .9, i)
     # the kiln: a small round house with a fire hole, a painted skirt and a dome with a vent
-    k = (70, 4)
+    k = (67, 6)
     f = math.radians(236)
-    bricks(k, [(18, 0), (15, 13), (13.4, 22)], mats[0], 5.6, 9, 3, skip=lambda a, z: near(a, f, .42) and z < 12)
+    bricks(k, [(19, 0), (15.6, 13), (13.4, 22)], mats[0], 7, 11, 3, gap=1, wear=1, skip=lambda a, z: near(a, f, .42) and z < 12)
     bricks(k, [(20, 0), (19.4, 3.6)], [mats[2], mats[1]], 3.6, 8, 3, skip=lambda a, z: near(a, f, .4))
-    spokes(k, 17, 4, 11, trim, 5.6, 1.8, only=lambda a: math.radians(265) < a < math.radians(380))
-    collar(k, 13.6, 20, red, trim, 32, 6, 4)
+    spokes(k, 17.4, 6, 11, M["plank"], 8, 2, only=lambda a: math.radians(265) < a < math.radians(380))
+    collar(k, 13.6, 20, red, trim, 48, 6, 4)
     if not framed():
-        lathe((*k, 25.4), fine([(13.2, 0), (13.4, 3), (11, 8), (6.4, 11.4), (4, 12)]), clay_, 36, .8)
-        lathe((*k, 36.6), [(2.6, 0), (4.6, .3), (4.8, 2.4), (3, 3), (2.6, .4), (.2, .3)], [mats[2], M["dark"]][0], 18, .2)
-        lathe((*k, 37.4), [(2.8, .2), (.2, .3)], M["dark"], 14)
+        lathe((*k, 25.4), fine([(13.2, 0), (13.4, 3), (11.2, 8), (7, 12.4), (3.6, 15)]), clay_, 36, .8)
+        lathe((*k, 39.4), [(2.6, 0), (4.6, .3), (4.8, 2.4), (3, 3), (2.6, .4), (.2, .3)], [mats[2], M["dark"]][0], 18, .2)
+        lathe((*k, 40.2), [(2.8, .2), (.2, .3)], M["dark"], 14)
         o = Vector((math.cos(f), math.sin(f), 0))
         e = Vector((-o.y, o.x, 0))
         g = Vector((*k, 0)) + o * 15.4
@@ -820,17 +799,17 @@ def sulfur_egypt():
         for i in range(16):
             stone(g + o * (1 + 6 * r.random()) + e * (6 * r.random() - 3) + Vector((0, 0, .6)), 1.6 + r.random(), yel, .9, i)
     # the trough with sulfur before the tower
-    x0, x1, y0, y1 = -4, 27, -30, -12
-    for w in shaft(x0, y0, x1, y1, 0, 8):
+    x0, x1, y0, y1 = 4, 27, -25, -9
+    for w in shaft(x0, y0, x1, y1, 0, 6):
         blocks(w, [mats[2], mats[0][1], mats[0][0]], 4.2, 8, 2.6, even=.5, gap=.06)
-    for w in shaft(x0 + 3, y0 + 3, x1 - 3, y1 - 3, 3, 8):
+    for w in shaft(x0 + 3, y0 + 3, x1 - 3, y1 - 3, 2, 6):
         back(w, mats[3], -.4)
     if not framed():
         r = random.Random(11)
-        for i in range(120):
+        for i in range(80):
             u, v = r.random() * 2 - 1, r.random() * 2 - 1
             h = (1 - u * u) ** .7 * (1 - v * v) ** .7
-            stone(((x0 + x1) / 2 + u * 13, (y0 + y1) / 2 + v * 6.6, 5 + 10 * h), 1.8 + 1.5 * r.random(), yel, .9, i)
+            stone(((x0 + x1) / 2 + u * 9, (y0 + y1) / 2 + v * 5.4, 3.4 + 8 * h), 1.7 + 1.4 * r.random(), yel, .9, i)
 
 
 UNIT = dict(ammo_roman=1.0, ammo_egypt=1.04, ammo_amazon=1.1, vine_roman=1.0, barley_egypt=1.0, sulfur_roman=1.04, sulfur_egypt=1.0)

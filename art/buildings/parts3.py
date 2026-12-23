@@ -39,7 +39,7 @@ def fine(profile, steps=4):
     return out + [profile[-1]]
 
 
-def bricks(at, profile, mats, high=5.0, long=9.0, thick=2.4, skip=None, wear=.7, filled=True):
+def bricks(at, profile, mats, high=5.0, long=9.0, thick=2.4, skip=None, wear=.7, filled=True, gap=.5):
     """A round wall of blocks, its radius after `profile` [(radius, height), …]; `skip(angle, z)` leaves holes."""
     x, y = at[:2]
     top = profile[-1][1]
@@ -59,7 +59,7 @@ def bricks(at, profile, mats, high=5.0, long=9.0, thick=2.4, skip=None, wear=.7,
             a = 2 * math.pi * (i + turn) / n % (2 * math.pi)
             if skip and skip(a, z + h / 2) or not few(1 - row * .16):
                 continue
-            box((x + (r - thick / 2) * math.cos(a), y + (r - thick / 2) * math.sin(a), z), (thick * (.85 + .4 * rnd.random()), 2 * math.pi * r / n - .5, h - .45), mats[int(rnd.random() * len(mats))], a, wear=wear)
+            box((x + (r - thick / 2) * math.cos(a), y + (r - thick / 2) * math.sin(a), z), (thick * (.85 + .4 * rnd.random()), 2 * math.pi * r / n - gap, h - gap * .9), mats[int(rnd.random() * len(mats))], a, wear=wear)
         z += h
         row += 1
     if filled and not framed():
