@@ -6,7 +6,7 @@
 //!
 //! Adding a game: a variant in `Part` and in [`Order`], a number in
 //! [`GameId`], its files in [`Rulebook`], and an arm wherever the compiler asks.
-//! Two games on one map: see [`mixed`].
+//! Several games on one map: see [`mixed`].
 //!
 //! Adding a computer player: see [`ai`].
 
@@ -267,7 +267,7 @@ struct Extras {
     changes: AllChanges,
     scenery: Scenery,
     scenario: String,
-    /// Since format 2.
+    /// Since format 3.
     guises: Vec<Option<Tribe>>,
 }
 
@@ -340,10 +340,13 @@ impl From<S2> for Match {
 
 impl From<Mixed> for Match {
     fn from(m: Mixed) -> Match {
-        let (s4, s2) = (m.s4.rules().changes.clone(), m.s2.numbers().changes().clone());
+        let s4 = m.s4.rules().changes.clone();
+        let s2 = m.s2().map(|g| g.numbers().changes().clone()).unwrap_or_default();
+        let s3 = m.s3().map(|g| g.numbers().changes().clone()).unwrap_or_default();
         let mut m: Match = Part::Mixed(Box::new(m)).into();
         m.note_changes(GameId::S4, s4);
         m.note_changes(GameId::S2, s2);
+        m.note_changes(GameId::S3, s3);
         m
     }
 }
@@ -393,7 +396,7 @@ impl Match {
         }
     }
 
-    /// Two games on one map, and what connects them.
+    /// Several games on one map, and what connects them.
     pub fn mixed(&self) -> Option<&Mixed> {
         if let Part::Mixed(m) = &self.part { Some(m) } else { None }
     }
@@ -406,7 +409,7 @@ impl Match {
     pub fn s2(&self) -> Option<&S2> {
         match &self.part {
             Part::S2(g) => Some(g),
-            Part::Mixed(m) => Some(&m.s2),
+            Part::Mixed(m) => m.s2(),
             _ => None,
         }
     }
@@ -420,7 +423,11 @@ impl Match {
 
     /// The Settlers III part.
     pub fn s3(&self) -> Option<&S3> {
-        if let Part::S3(g) = &self.part { Some(g) } else { None }
+        match &self.part {
+            Part::S3(g) => Some(g),
+            Part::Mixed(m) => m.s3(),
+            _ => None,
+        }
     }
 
     /// The same for Settlers III.
@@ -476,7 +483,10 @@ impl Match {
             }
             Part::S3(_) => vec![GameId::S3],
             Part::Wl(_) => vec![GameId::Wl],
-            Part::Mixed(_) => vec![GameId::S4, GameId::S2],
+            Part::Mixed(m) => {
+                let others = [m.s2().map(|_| GameId::S2), m.s3().map(|_| GameId::S3)];
+                std::iter::once(GameId::S4).chain(others.into_iter().flatten()).collect()
+            }
         }
     }
 
@@ -484,6 +494,7 @@ impl Match {
     pub fn game_of(&self, player: u8) -> GameId {
         match &self.part {
             Part::Mixed(m) if m.plays_s2(player) => GameId::S2,
+            Part::Mixed(m) if m.plays_s3(player) => GameId::S3,
             Part::S2(_) => self.tribe(player).game,
             _ => self.games()[0],
         }
@@ -533,7 +544,7 @@ impl Match {
             Part::S2(g) => g.now(),
             Part::S3(g) => g.now / S3_MS,
             Part::Wl(g) => g.time / wusel_wl::STEP_MS,
-            Part::Mixed(m) => m.s2.now(),
+            Part::Mixed(m) => m.tick(),
         }
     }
 
@@ -568,19 +579,19 @@ impl Match {
                 add_news(&mut self.s2_news, g.now(), g.take_notes());
             }
             Part::Mixed(m) => {
-                refused = s2_orders(&mut m.s2, orders);
+                if let Some(g) = &mut m.s2 {
+                    refused = s2_orders(g, orders);
+                }
+                if let Some((g, _)) = &mut m.s3 {
+                    refused.extend(s3_orders(g, orders));
+                }
                 let news = m.step(s4_orders(&self.computers, orders));
-                add_news(&mut self.s2_news, m.s2.now(), news);
+                let tick = m.tick();
+                add_news(&mut self.s2_news, tick, news.s2);
+                add_news(&mut self.s3_news, tick, news.s3);
             }
             Part::S3(g) => {
-                for (p, o) in orders {
-                    if let (Order::S3(c), Some(player)) = (o, p.checked_sub(1))
-                        && let Err(why) = g.apply(player, c)
-                    {
-                        log::debug!("player {p}: {c:?}: {why:?}");
-                        refused.push(Refusal { player: *p, order: o.clone(), why: Why::S3(why) });
-                    }
-                }
+                refused = s3_orders(g, orders);
                 for _ in 0..S3_STEPS {
                     g.step();
                 }
@@ -622,29 +633,37 @@ impl Match {
         let due: Vec<(u8, ai::Gift)> = seats.flat_map(|(i, c)| c.iter().flat_map(move |c| c.gifts_at(tick, ms).map(move |g| (i, g)))).collect();
         for (i, gift) in due {
             let n = gift.amount;
-            if let Part::Mixed(m) = &mut self.part {
-                match (m.plays_s2(i + 1), gift.cheat) {
-                    (true, Cheat::Goods) => m.s2.gift_goods(i, n),
-                    (true, Cheat::Soldiers) => m.s2.gift_soldiers(i, n),
-                    (true, Cheat::Settlers) => m.s2.gift_settlers(i, n),
-                    (false, Cheat::Goods) => m.s4.gift_goods(i + 1, n),
-                    (false, Cheat::Soldiers) => m.s4.gift_soldiers(i + 1, n),
-                    (false, Cheat::Settlers) => m.s4.gift_settlers(i + 1, n),
-                    (_, Cheat::Sight | Cheat::Mines | Cheat::Strength) => {}
-                }
-                continue;
+            let game = self.game_of(i + 1);
+            let (mut s4, mut s2, mut s3) = (None, None, None);
+            match &mut self.part {
+                Part::S4(g) => s4 = Some(&mut **g),
+                Part::S2(g) => s2 = Some(&mut **g),
+                Part::S3(g) => s3 = Some(&mut **g),
+                Part::Wl(_) => {}
+                // (only by the rules the player plays by)
+                Part::Mixed(m) => match game {
+                    GameId::S2 => s2 = m.s2.as_mut(),
+                    GameId::S3 => s3 = m.s3.as_mut().map(|(g, _)| g),
+                    _ => s4 = Some(&mut m.s4),
+                },
             }
-            match (&mut self.part, gift.cheat) {
-                (Part::S4(g), Cheat::Goods) => g.gift_goods(i + 1, n),
-                (Part::S4(g), Cheat::Soldiers) => g.gift_soldiers(i + 1, n),
-                (Part::S4(g), Cheat::Settlers) => g.gift_settlers(i + 1, n),
-                (Part::S2(g), Cheat::Goods) => g.gift_goods(i, n),
-                (Part::S2(g), Cheat::Soldiers) => g.gift_soldiers(i, n),
-                (Part::S2(g), Cheat::Settlers) => g.gift_settlers(i, n),
-                (Part::S3(g), Cheat::Goods) => g.gift_goods(i, n),
-                (Part::S3(g), Cheat::Soldiers) => g.gift_soldiers(i, n),
-                (Part::S3(g), Cheat::Settlers) => g.gift_settlers(i, n),
-                (Part::Mixed(_) | Part::Wl(_), _) | (_, Cheat::Sight | Cheat::Mines | Cheat::Strength) => {}
+            match gift.cheat {
+                Cheat::Goods => {
+                    s4.into_iter().for_each(|g| g.gift_goods(i + 1, n));
+                    s2.into_iter().for_each(|g| g.gift_goods(i, n));
+                    s3.into_iter().for_each(|g| g.gift_goods(i, n));
+                }
+                Cheat::Soldiers => {
+                    s4.into_iter().for_each(|g| g.gift_soldiers(i + 1, n));
+                    s2.into_iter().for_each(|g| g.gift_soldiers(i, n));
+                    s3.into_iter().for_each(|g| g.gift_soldiers(i, n));
+                }
+                Cheat::Settlers => {
+                    s4.into_iter().for_each(|g| g.gift_settlers(i + 1, n));
+                    s2.into_iter().for_each(|g| g.gift_settlers(i, n));
+                    s3.into_iter().for_each(|g| g.gift_settlers(i, n));
+                }
+                Cheat::Sight | Cheat::Mines | Cheat::Strength => {}
             }
         }
     }
@@ -671,7 +690,9 @@ impl Match {
             Part::S2(g) => g.players.get(at).is_some_and(|p| p.is_used()),
             Part::S3(g) => g.players.get(at).is_some_and(|p| p.playing),
             Part::Wl(g) => player > 0 && g.players.get(usize::from(player)).is_some_and(|p| p.plays),
-            Part::Mixed(m) => m.plays_s2(player) || m.s4.script.setup.slots.get(at).is_some_and(|s| s.kind != 0),
+            Part::Mixed(m) => {
+                m.plays_s2(player) || m.plays_s3(player) || m.s4.script.setup.slots.get(at).is_some_and(|s| s.kind != 0)
+            }
         }
     }
 
@@ -685,15 +706,19 @@ impl Match {
             let nation = g.players.get(at).map(|p| p.nation);
             (GameId::S2, S2_NATIONS.iter().position(|n| Some(*n) == nation).map(|i| i as u8))
         };
+        let of_s3 = |g: &S3| {
+            let people = g.players.get(at).map(|p| p.people);
+            (GameId::S3, S3_PEOPLES.iter().position(|n| Some(*n) == people).map(|i| i as u8))
+        };
         let (game, number) = match &self.part {
             Part::S4(g) => (GameId::S4, Some(g.tribe_of(player))),
             Part::S2(g) => of_s2(g),
-            Part::Mixed(m) if m.plays_s2(player) => of_s2(&m.s2),
-            Part::Mixed(m) => (GameId::S4, Some(m.s4.tribe_of(player))),
-            Part::S3(g) => {
-                let people = g.players.get(at).map(|p| p.people);
-                (GameId::S3, S3_PEOPLES.iter().position(|n| Some(*n) == people).map(|i| i as u8))
-            }
+            Part::S3(g) => of_s3(g),
+            Part::Mixed(m) => match (m.s2(), m.s3()) {
+                (Some(g), _) if m.plays_s2(player) => of_s2(g),
+                (_, Some(g)) if m.plays_s3(player) => of_s3(g),
+                _ => (GameId::S4, Some(m.s4.tribe_of(player))),
+            },
             Part::Wl(g) => {
                 let name = g.players.get(usize::from(player)).map(|p| g.data.tribes[usize::from(p.tribe)].name.as_str());
                 (GameId::Wl, WL_TRIBES.iter().position(|n| Some(*n) == name).map(|i| i as u8))
@@ -772,9 +797,12 @@ impl Match {
                 let ending = g.script.as_ref().and_then(|s| s.ending(player));
                 self.plays(player) && ending.map_or_else(|| g.defeated(player), |e| !e.won)
             }
-            // (each game is told about the players of the other one)
-            Part::Mixed(m) if m.plays_s2(player) => m.s2.players.get(at).is_some_and(|p| p.defeated),
-            Part::Mixed(m) => m.s4.defeated(player),
+            // (each game is told about the players of the others)
+            Part::Mixed(m) => match (m.s2(), m.s3()) {
+                (Some(g), _) if m.plays_s2(player) => g.players.get(at).is_some_and(|p| p.defeated),
+                (_, Some(g)) if m.plays_s3(player) => g.players.get(at).is_some_and(|p| p.lost),
+                _ => m.s4.defeated(player),
+            },
         }
     }
 
@@ -791,6 +819,8 @@ impl Match {
                 let solved = |s: &wusel_wl::script::Script| s.campaign && s.player == player && !s.solved.is_empty();
                 g.script.as_ref().is_some_and(|s| solved(s) || s.ending(player).is_some_and(|e| e.won))
             }
+            // (it knows who is left in the other games)
+            Part::Mixed(m) if m.plays_s3(player) => m.s3().and_then(|g| g.players.get(at)).is_some_and(|p| p.won),
             _ => false,
         }
     }
@@ -823,7 +853,10 @@ impl Match {
             Part::S2(g) => bincode::serialize(&g.rng),
             Part::S3(g) => bincode::serialize(&g.quick_hash()),
             Part::Wl(g) => bincode::serialize(&g.rng),
-            Part::Mixed(m) => bincode::serialize(&(&m.s2.rng, &m.s4.rng)),
+            Part::Mixed(m) => match (m.s2(), m.s3()) {
+                (Some(s2), None) => bincode::serialize(&(&s2.rng, &m.s4.rng)),
+                (s2, s3) => bincode::serialize(&(s2.map(|g| &g.rng), &m.s4.rng, s3.map(S3::quick_hash))),
+            },
         };
         fnv(FNV ^ self.tick() as u64, &rng.unwrap_or_default())
     }
@@ -836,13 +869,15 @@ impl Match {
         }
         match &self.part {
             Part::Mixed(m) => vec![
-                ("Settlers II", m.s2.hash()),
+                ("Settlers II", m.s2().map_or(0, S2::hash)),
+                ("Settlers III", m.s3().map_or(0, S3::hash)),
                 h("rng", &m.s4.rng),
                 h("world", &m.s4.world),
                 h("entities", &m.s4.entities),
                 h("military", &m.s4.mil),
                 ("Settlers IV", m.s4.state_hash()),
                 h("link", &m.rest),
+                h("link of Settlers III", &m.s3.as_ref().map(|(_, link)| link)),
             ],
             Part::S4(g) => vec![
                 h("rng", &g.rng),
@@ -886,7 +921,8 @@ impl Match {
             Part::S2(g) => (GameId::S2 as u8, g.save().expect("serialize game")),
             Part::S3(g) => (GameId::S3 as u8, g.save()),
             Part::Wl(g) => (GameId::Wl as u8, g.save()),
-            Part::Mixed(m) => (MIXED, m.to_bytes()),
+            Part::Mixed(m) if m.is_of_two() => (MIXED, m.to_bytes()),
+            Part::Mixed(m) => (MANY, m.to_bytes()),
         };
         let mut out = vec![id];
         out.extend_from_slice(&(state.len() as u64).to_le_bytes());
@@ -956,9 +992,9 @@ impl Match {
         let (state, extras) = r.split_at_checked(len).ok_or("the state is cut short")?;
         let (extras, chronicle, diary, format) = Extras::read(extras)?;
         let mut m: Match = match GameId::from_number(id) {
-            _ if id == MIXED => {
+            _ if id == MIXED || id == MANY => {
                 let rules = book.s4_with(extras.changes.get(&GameId::S4))?;
-                Mixed::from_bytes(state, |g| g.rebuild_derived(rules))?.into()
+                Mixed::from_bytes(state, id == MIXED, |g| g.rebuild_derived(rules))?.into()
             }
             Some(GameId::S4) => {
                 let rules = book.s4_with(extras.changes.get(&GameId::S4))?;
@@ -990,8 +1026,24 @@ impl Match {
     }
 }
 
-/// In place of a game's number: a state of two games on one map.
+/// In place of a game's number: a state of Settlers II and IV on one map.
 const MIXED: u8 = 24;
+/// The same with Settlers III, or any other games besides Settlers IV.
+const MANY: u8 = 25;
+
+/// Gives the orders for Settlers III. Answers with those that its rules do not allow.
+fn s3_orders(g: &mut S3, orders: &[(u8, Order)]) -> Vec<Refusal> {
+    let mut refused = Vec::new();
+    for (p, o) in orders {
+        if let (Order::S3(c), Some(player)) = (o, p.checked_sub(1))
+            && let Err(why) = g.apply(player, c)
+        {
+            log::debug!("player {p}: {c:?}: {why:?}");
+            refused.push(Refusal { player: *p, order: o.clone(), why: Why::S3(why) });
+        }
+    }
+    refused
+}
 
 /// Gives the orders for Settlers II. Answers with those that its rules do not allow.
 fn s2_orders(g: &mut S2, orders: &[(u8, Order)]) -> Vec<Refusal> {

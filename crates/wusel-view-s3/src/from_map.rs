@@ -25,6 +25,7 @@ pub fn scene(map: &MapFile) -> Result<SceneData> {
             height: area.size,
             heights: area.tiles.iter().map(|t| t.height).collect(),
             height_step: crate::grid::FILE_HEIGHT_STEP,
+            rows: crate::grid::Rows::default(),
             landscape: area
                 .tiles
                 .iter()

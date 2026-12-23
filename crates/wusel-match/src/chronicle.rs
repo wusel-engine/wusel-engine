@@ -95,11 +95,15 @@ impl Match {
             Part::S3(g) => of_s3(g),
             Part::Wl(g) => of_wl(g),
             Part::Mixed(m) => {
-                let (mut all, s2) = (of_s4(&m.s4), of_s2(&m.s2));
-                for (player, (s, other)) in (1u8..).zip(all.iter_mut().zip(s2)) {
+                let mut all = of_s4(&m.s4);
+                let (s2, s3) = (m.s2().map(of_s2).unwrap_or_default(), m.s3().map(of_s3).unwrap_or_default());
+                for (player, s) in (1u8..).zip(&mut all) {
+                    let at = usize::from(player) - 1;
                     if m.plays_s2(player) {
-                        *s = other;
+                        *s = s2[at];
                         s[Number::Land as usize] *= 9;
+                    } else if m.plays_s3(player) {
+                        *s = s3[at];
                     }
                 }
                 all

@@ -196,7 +196,7 @@ fn select(scene: &mut SceneData, camera: &Camera, size: (u32, u32)) {
         let [dx, dy] = [px - camera.center[0], py - camera.center[1]].map(|d| d.abs() * camera.zoom);
         dx < third.0 as f32 / 2.0 && dy < third.1 as f32 / 2.0
     };
-    let visible = View::visible(camera, size, highest);
+    let visible = View::visible(camera, size, highest, scene.land.rows);
     for (i, s) in scene.settlers.iter_mut().enumerate() {
         s.selected = visible.contains(s.x as i32, s.y as i32) && near(s.x, s.y);
         s.health = 1.0 - (i % 8) as f32 / 8.0;

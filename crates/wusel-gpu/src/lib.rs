@@ -2,6 +2,7 @@
 //! an instanced batch, text, the camera, scaling the finished picture, and
 //! rendering into a PNG without a window. Knows nothing about any game.
 
+pub mod among;
 pub mod camera;
 pub mod fine;
 pub mod gpu;
@@ -12,5 +13,6 @@ pub mod sprite;
 pub mod text;
 pub mod upscale;
 
+pub use among::{Other, WorldView};
 pub use camera::Camera;
 pub use gpu::Gpu;

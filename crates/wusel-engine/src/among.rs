@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! One picture of two games: a match of tribes of Settlers II and Settlers IV on a map of
+//! One picture of several games: a match of tribes of Settlers II, III and IV on a map of
 //! Settlers IV. Its land and all that grows there is drawn by Settlers IV, and each game draws
 //! its own buildings and people, row by row from back to front.
 //!
-//! Everybody has the screen of the game that he plays. So one of the two is a guest in the
-//! other's picture: [`Guests`] is Settlers II in the [`Scene`] of a player of Settlers IV,
-//! [`Backdrop`] is Settlers IV behind the table of a player of Settlers II.
-//!
-//! A pixel of Settlers II is 9/7 as large as one of Settlers IV, see [`wusel_match::mixed::Grid`].
+//! Everybody has the screen of the game that he plays, and the others are guests in its picture:
+//! [`Guests`] are Settlers II and III in a [`Scene`] of Settlers IV, [`Backdrop`] is such a scene
+//! behind the table of a player of one of these two. ([`Fit`] says how their pictures lie on the
+//! land.)
 
 use crate::camera::Camera;
 use crate::gpu::Gpu;
@@ -16,35 +15,59 @@ use crate::landscape;
 use crate::mil_view::MilView;
 use crate::scene::{Parts, Scene};
 use crate::session::Session;
-use crate::table::{Seat, s2 as own};
-use anyhow::{Context, Result};
+use crate::table::{Seat, s2 as own2, s3 as own3};
+use anyhow::Result;
 use std::collections::BTreeMap;
+use std::ops::Range;
 use wusel_game::fog::Fog;
 use wusel_game::grid::Pos;
+use wusel_gpu::{Other, WorldView};
 use wusel_match::{GameId, Match, files};
-use wusel_match::mixed::{CELLS, Mixed};
-use wusel_play_s2::Out;
-use wusel_play_s2::eyes::Among;
-use wusel_play_s2::table::{Table, WorldView};
+use wusel_match::mixed::{CELLS, Mixed, Somebody, What};
+use wusel_play_s2::eyes::Among as Among2;
+use wusel_play_s2::table::Table as Table2;
+use wusel_play_s3::{Among as Among3, Stranger};
 use wusel_s2::State;
 use wusel_s2::geometry::{Pt, Size};
 use wusel_s2::settings::PlayerSetup;
 use wusel_s2::visibility::Fog as Knows;
+use wusel_s3::fog::View as Sees;
 use wusel_sound::{self as sounds, speaker::{Settings as Levels, Speaker}};
-use wusel_view_s2::view::Other;
+use wusel_view_s3::grid::Rows;
+use wusel_view_s3::scene::{EXPLORED, UNEXPLORED, VISIBLE};
 
-/// Pixels of Settlers IV for one of Settlers II.
-const PIXEL: f32 = 9.0 / 7.0;
-/// Where the first node of Settlers II lies in pixels of Settlers IV.
-const FIRST: f32 = 12.0;
-
-/// The part of Settlers II as the camera of Settlers IV sees it, and back.
-fn for_s2(c: &Camera) -> Camera {
-    Camera { center: c.center.map(|v| (v - FIRST) / PIXEL), zoom: c.zoom * PIXEL }
+/// How the picture of another game lies on the land of Settlers IV.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fit {
+    /// Pixels of Settlers IV for one of that game.
+    pixel: f32,
+    /// Where its first node or point lies in pixels of Settlers IV.
+    first: f32,
 }
 
-fn for_s4(c: &Camera) -> Camera {
-    Camera { center: c.center.map(|v| v * PIXEL + FIRST), zoom: c.zoom / PIXEL }
+/// A node of Settlers II lies on several cells, see [`wusel_match::mixed::Grid`].
+const SECOND: Fit = Fit { pixel: 9.0 / 7.0, first: 12.0 };
+/// A point of Settlers III is a cell, which is 24 pixels wide and not 16.
+const THIRD: Fit = Fit { pixel: landscape::TILE_W / wusel_view_s3::grid::POINT_WIDTH, first: 0.0 };
+
+impl Fit {
+    fn of(game: GameId) -> Self {
+        if game == GameId::S3 { THIRD } else { SECOND }
+    }
+
+    /// The camera of Settlers IV in the other game, and back.
+    fn there(self, c: &Camera) -> Camera {
+        Camera { center: c.center.map(|v| (v - self.first) / self.pixel), zoom: c.zoom * self.pixel }
+    }
+
+    fn back(self, c: &Camera) -> Camera {
+        Camera { center: c.center.map(|v| v * self.pixel + self.first), zoom: c.zoom / self.pixel }
+    }
+}
+
+/// The row of cells on which a row of the other game lies.
+pub fn row_of_cells(game: GameId, row: i32) -> i32 {
+    if game == GameId::S2 { CELLS * row + 1 } else { row }
 }
 
 /// By how many pixels of Settlers II the land lifts each node.
@@ -53,14 +76,45 @@ pub fn lift(mixed: &Mixed) -> Vec<f32> {
     let lift = |p: Pt| {
         let c = grid.cell(p);
         let c = Pos::new(c.x.clamp(0, world.w - 1), c.y.clamp(0, world.h - 1));
-        (f32::from(world.height[world.idx(c)]) * landscape::HEIGHT_PX).floor() / PIXEL
+        (f32::from(world.height[world.idx(c)]) * landscape::HEIGHT_PX).floor() / SECOND.pixel
     };
     grid.size().points().map(lift).collect()
 }
 
-/// Settlers II in the picture of a player of Settlers IV, who sees what his own fog lets him.
+/// The land of Settlers IV for Settlers III. `fog`: that of who looks, if it is a player of
+/// Settlers IV.
+pub fn land_for_s3(mixed: &Mixed, fog: Option<&Fog>) -> Among3 {
+    let sees = |value: &u8| match value {
+        0..=2 => VISIBLE,
+        3..=6 => EXPLORED,
+        _ => UNEXPLORED,
+    };
+    Among3 {
+        heights: mixed.s4.world.height.clone(),
+        step: landscape::HEIGHT_PX / THIRD.pixel,
+        rows: Rows(landscape::TILE_H / THIRD.pixel),
+        seen: fog.map(|f| f.shown.iter().map(sees).collect()),
+    }
+}
+
+/// Who there is of the other games on the small map of Settlers III.
+pub fn strangers_for_s3(mixed: &Mixed) -> Vec<Stranger> {
+    let one = |s: Somebody| Stranger {
+        x: s.at.x as u16,
+        y: s.at.y as u16,
+        player: s.player - 1,
+        building: s.what == What::Building,
+        soldier: s.what == What::Soldier,
+    };
+    mixed.people(GameId::S3).into_iter().map(one).collect()
+}
+
+/// The other games in a picture of Settlers IV. Its player sees what the fog there lets him.
 pub struct Guests {
-    table: Table,
+    s2: Option<Table2>,
+    s3: Option<wusel_play_s3::Table>,
+    /// What stands in each row of cells, from back to front.
+    rows: Vec<(i32, Row)>,
     /// Versions of the land and the fog when they were looked at last.
     known: Option<(u64, u64)>,
     /// Milliseconds of the match at the last picture.
@@ -69,15 +123,26 @@ pub struct Guests {
     speaker: Option<Speaker>,
 }
 
+/// Some pictures of one game.
+#[derive(Clone)]
+enum Row {
+    S2(Range<u32>),
+    S3(Range<usize>),
+}
+
 impl Guests {
-    /// Nothing if Settlers II has no part in the match.
-    pub fn of(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match) -> Result<Option<Self>> {
-        if m.mixed().is_none() {
+    /// Nothing if no other game has a part in the match. `but`: is not a guest, but has a table
+    /// of its own.
+    pub fn of(gpu: &Gpu, format: wgpu::TextureFormat, m: &Match, but: Option<GameId>) -> Result<Option<Self>> {
+        let Some(mixed) = m.mixed() else { return Ok(None) };
+        let nobody = [Seat::default()];
+        let s2 = (mixed.s2().is_some() && but != Some(GameId::S2)).then(|| own2::open(gpu, format, m, &nobody, &BTreeMap::new()));
+        let s3 = (mixed.s3().is_some() && but != Some(GameId::S3)).then(|| own3::open(gpu, format, m, &nobody, &BTreeMap::new()));
+        let (s2, s3) = (s2.transpose()?, s3.transpose()?);
+        if s2.is_none() && s3.is_none() {
             return Ok(None);
         }
-        let nobody = [Seat::default()];
-        let table = own::open(gpu, format, m, &nobody, &BTreeMap::new())?;
-        Ok(Some(Self { table, known: None, clock: 0.0, speaker: None }))
+        Ok(Some(Self { s2, s3, rows: Vec::new(), known: None, clock: 0.0, speaker: None }))
     }
 
     /// As loud as Settlers IV; `None`: silent.
@@ -88,12 +153,16 @@ impl Guests {
             }
             return;
         };
+        let games = [(self.s2.is_some(), GameId::S2, sounds::Game::S2), (self.s3.is_some(), GameId::S3, sounds::Game::S3)];
         let speaker = self.speaker.get_or_insert_with(|| {
             let mut speaker = Speaker::new(Levels::default());
-            if let Some(folder) = files::folder(GameId::S2) {
-                speaker.open(sounds::Game::S2, &folder);
-                speaker.load(sounds::Game::S2);
+            for (_, id, game) in games.into_iter().filter(|g| g.0) {
+                if let Some(folder) = files::folder(id) {
+                    speaker.open(game, &folder);
+                    speaker.load(game);
+                }
             }
+            speaker.world(own3::HERE, own3::world(false));
             speaker
         });
         let levels = Levels { master: l.master, effects: l.fx, music: 0, stereo: crate::options::on("stereo_effects"), ..Default::default() };
@@ -105,43 +174,103 @@ impl Guests {
 
     pub fn prepare(&mut self, gpu: &Gpu, m: &Match, camera: &Camera, size: (u32, u32), fog: Option<&Fog>, acc_ms: f32) {
         let Some(mixed) = m.mixed() else { return };
-        let state = &mixed.s2;
         let known = (mixed.s4.world.ground_version, fog.map_or(0, |f| f.version + 1));
-        if self.known != Some(known) {
-            self.known = Some(known);
-            let sees = |fog: &Fog| state.world.size().points().map(|p| fog.visible(mixed.grid().cell(p))).collect();
-            self.table.set_among(state, Among { lift: lift(mixed), seen: fog.map(sees) });
-        }
+        let is_new = self.known.replace(known) != Some(known);
         let clock = f64::from(m.tick()) * f64::from(m.tick_ms()) + f64::from(acc_ms);
         let dt = (clock - self.clock) / 1000.0;
         self.clock = clock;
-        if !(0.0..5.0).contains(&dt) {
-            // another moment: a savegame, a jump in a replay
-            self.table.reset(state);
-        }
-        let camera = for_s2(camera);
-        self.table.show_land(camera.center, camera.zoom);
-        let out = self.table.frame(state, [], dt.clamp(0.0, 0.1) as f32, acc_ms / m.tick_ms() as f32, size);
-        for o in out {
-            let Out::Sound(h) = o else { continue };
-            log::trace!("sound {} of Settlers II at {:?}", h.sound, h.at);
-            if let Some(speaker) = &mut self.speaker {
-                speaker.sound(sounds::Game::S2, h.sound as u16, h.volume, (h.pan + 1.0) / 2.0);
+        // Another moment: a savegame, a jump in a replay.
+        let jump = !(0.0..5.0).contains(&dt);
+        let (dt, part) = (dt.clamp(0.0, 0.1) as f32, acc_ms / m.tick_ms() as f32);
+        self.rows.clear();
+        if let (Some(table), Some(state)) = (&mut self.s2, mixed.s2()) {
+            if is_new {
+                let sees = |fog: &Fog| state.world.size().points().map(|p| fog.visible(mixed.grid().cell(p))).collect();
+                table.set_among(state, Among2 { lift: lift(mixed), seen: fog.map(sees) });
             }
+            if jump {
+                table.reset(state);
+            }
+            let camera = SECOND.there(camera);
+            table.show_land(camera.center, camera.zoom);
+            for o in table.frame(state, [], dt, part, size) {
+                let wusel_play_s2::Out::Sound(h) = o else { continue };
+                log::trace!("sound {} of Settlers II at {:?}", h.sound, h.at);
+                if let Some(speaker) = &mut self.speaker {
+                    speaker.sound(sounds::Game::S2, h.sound as u16, h.volume, (h.pan + 1.0) / 2.0);
+                }
+            }
+            table.prepare_land(gpu, size, state);
+            self.rows.extend(table.land_view().rows().map(|(row, which)| (row_of_cells(GameId::S2, row), Row::S2(which))));
         }
+        let mut listening = wusel_play_s3::Listening::default();
+        if let (Some(table), Some(state)) = (&mut self.s3, mixed.s3()) {
+            if is_new {
+                table.set_among(state, land_for_s3(mixed, fog));
+            }
+            if jump {
+                table.reset(state);
+            }
+            let camera = THIRD.there(camera);
+            table.show_land(camera.center, camera.zoom);
+            table.frame(state, [], dt, part, size);
+            table.prepare_land(size, state);
+            listening = table.heard(own3::HERE);
+            self.rows.extend(table.land_view().rows().map(|(row, which)| (row_of_cells(GameId::S3, row), Row::S3(which))));
+        }
+        self.rows.sort_by_key(|r| r.0);
         if let Some(speaker) = &mut self.speaker {
-            speaker.update(&[], &[]);
+            speaker.update(&listening.views, &listening.heard);
         }
-        self.table.prepare_land(gpu, size, state);
     }
 
-    pub fn paint(&self, pass: &mut wgpu::RenderPass, other: &dyn Other) {
-        self.table.paint_land(pass, other);
+    /// What lies on the ground.
+    pub fn flat(&self, pass: &mut wgpu::RenderPass) {
+        if let Some(table) = &self.s2 {
+            table.land_view().paint_roads(pass);
+        }
+        if let Some(table) = &self.s3 {
+            table.land_view().draw_flat(pass);
+        }
+    }
+
+    /// What stands in front of a row of cells, up to another one. `own` paints that of Settlers
+    /// IV between two rows.
+    pub fn things(&self, pass: &mut wgpu::RenderPass, after: Option<i32>, upto: Option<i32>, own: impl Fn(&mut wgpu::RenderPass, Option<i32>, Option<i32>)) {
+        let end = |row: i32| self.rows.partition_point(|r| r.0 <= row);
+        let (from, to) = (after.map_or(0, end), upto.map_or(self.rows.len(), end));
+        let mut last = after;
+        for (row, which) in self.rows.get(from..to).unwrap_or_default() {
+            if last != Some(*row) {
+                own(pass, last, Some(*row));
+                last = Some(*row);
+            }
+            match (which, &self.s2, &self.s3) {
+                (Row::S2(which), Some(table), _) => table.land_view().paint_some(pass, which.clone()),
+                (Row::S3(which), _, Some(table)) => table.land_view().draw_some(pass, which.clone()),
+                _ => {}
+            }
+        }
+        if last.is_none() || last != upto {
+            own(pass, last, upto);
+        }
+    }
+
+    /// What is above everything.
+    pub fn top(&self, pass: &mut wgpu::RenderPass) {
+        if let Some(table) = &self.s2 {
+            table.land_view().paint_top(pass);
+        }
+        if let Some(table) = &self.s3 {
+            table.land_view().draw_top(pass);
+        }
     }
 }
 
-/// Settlers IV behind the views of a table of Settlers II.
+/// Settlers IV behind the views of a table of another game, and its other guests.
 pub struct Backdrop {
+    /// The game of the table.
+    game: GameId,
     format: wgpu::TextureFormat,
     texture_set: u32,
     views: Vec<View>,
@@ -155,8 +284,17 @@ pub struct Backdrop {
 struct View {
     scene: Scene,
     player: Option<u8>,
-    /// What the player knows of each node, by [`knowledge`].
+    sight: Sight,
+}
+
+/// What a player of another game sees in a picture of Settlers IV.
+#[derive(Default)]
+pub struct Sight {
+    /// What the player knows of each node of Settlers II, by [`knowledge`], or of each point of
+    /// Settlers III, by [`knows`].
     known: Vec<u8>,
+    /// The last change of a view of Settlers III.
+    seen: u64,
 }
 
 /// A match that takes the real one's place in a scene while that is not needed there.
@@ -169,10 +307,10 @@ pub fn placeholder() -> Result<Session> {
 }
 
 impl Backdrop {
-    /// Nothing if Settlers IV has no part in the match.
-    pub fn of(format: wgpu::TextureFormat, m: &Match, texture_set: u32) -> Option<Self> {
+    /// Nothing if Settlers IV has no part in the match. `game`: that of the table.
+    pub fn of(format: wgpu::TextureFormat, m: &Match, texture_set: u32, game: GameId) -> Option<Self> {
         m.mixed()?;
-        Some(Self { format, texture_set, views: Vec::new(), heard: false, muted: false, levels_in: 0 })
+        Some(Self { game, format, texture_set, views: Vec::new(), heard: false, muted: false, levels_in: 0 })
     }
 
     /// There is a window. (The music is that of the table.)
@@ -202,13 +340,12 @@ impl Backdrop {
     fn new_view(&self, gpu: &Gpu, session: &mut Session, player: Option<u8>, owner: Option<&Scene>) -> Result<View> {
         let shared = owner.or(self.views.first().map(|v| &v.scene));
         let number = player.map_or(1, |p| p + 1);
-        let game = session.running().s4().context("no match of Settlers IV")?;
-        let parts = Parts::load(gpu, self.format, game, number, self.texture_set, shared)?;
+        let parts = Parts::of_match(gpu, self.format, session.running(), number, self.texture_set, shared, Some(self.game))?;
         let real = std::mem::replace(session, placeholder()?);
         let mut scene = Scene::of_parts(parts, real, None, 1.0);
         scene.watch_only();
         std::mem::swap(session, &mut scene.session);
-        Ok(View { scene, player, known: Vec::new() })
+        Ok(View { scene, player, sight: Sight::default() })
     }
 
     /// After every tick of the match: shots, smoke and the like.
@@ -225,8 +362,8 @@ impl Backdrop {
     }
 
     /// Pixels of the screen for one of Settlers IV, in the nearest of the views.
-    pub fn nearest(views: &[WorldView]) -> f32 {
-        views.iter().map(|v| for_s4(&v.camera).zoom).fold(0.0, f32::max)
+    pub fn nearest(&self, views: &[WorldView]) -> f32 {
+        views.iter().map(|v| Fit::of(self.game).back(&v.camera).zoom).fold(0.0, f32::max)
     }
 
     /// `views`: those of the table. The match is only borrowed. `owner`: a scene in the
@@ -237,6 +374,7 @@ impl Backdrop {
             self.views.push(view);
         }
         self.levels();
+        let (nearest, fit) = (self.nearest(views), Fit::of(self.game));
         for (i, at) in views.iter().enumerate() {
             let (before, rest) = self.views.split_at_mut(i);
             let view = &mut rest[0];
@@ -247,9 +385,9 @@ impl Backdrop {
                 lender.lend_sprites(&mut view.scene);
             }
             std::mem::swap(session, &mut view.scene.session);
-            view.scene.part_of(for_s4(&at.camera), acc_ms);
+            view.scene.part_of(fit.back(&at.camera), acc_ms);
             if lender.is_none() {
-                view.scene.begin_frame(gpu, Self::nearest(views));
+                view.scene.begin_frame(gpu, nearest);
             }
             view.scene.prepare_in(gpu, at.area);
             std::mem::swap(session, &mut view.scene.session);
@@ -263,12 +401,12 @@ impl Backdrop {
     /// The prepared pictures, for each of the table's views.
     pub fn worlds<'a>(&'a self, gpu: &'a Gpu, owner: Option<&'a Scene>) -> impl Iterator<Item = Box<dyn Other + 'a>> {
         let atlas = owner.or(self.views.first().map(|v| &v.scene)).map(Scene::atlas);
-        self.views.iter().filter_map(move |v| Some(Box::new(v.scene.world(gpu, atlas?)) as Box<dyn Other + 'a>))
+        self.views.iter().filter_map(move |v| Some(Box::new(v.scene.world(gpu, atlas?, self.game)) as Box<dyn Other + 'a>))
     }
 }
 
 impl View {
-    /// Brings the fog up to what the player knows by the rules of Settlers II.
+    /// Brings the fog up to what the player knows by the rules of his game.
     fn look(&mut self, m: &Match, player: Option<u8>) {
         let Some(mixed) = m.mixed() else { return };
         let mil = &mut self.scene.mil;
@@ -281,27 +419,90 @@ impl View {
             mil.fog = None;
             return;
         };
-        let fog = mil.fog.get_or_insert_with(|| {
+        self.sight.look(&mut mil.fog, mixed, player);
+    }
+}
+
+impl Sight {
+    /// Brings the fog up to what the player (counted from 0) knows by the rules of his game.
+    pub fn look(&mut self, fog: &mut Option<Fog>, mixed: &Mixed, player: u8) {
+        if !fog.as_ref().is_some_and(Fog::is_given) {
             self.known.clear();
-            Fog::given(&mixed.s4, player + 1)
-        });
-        let now = knowledge(&mixed.s2, player);
-        let grid = mixed.grid();
-        let size = grid.size();
-        let first = self.known.len() != now.len();
-        let old = std::mem::replace(&mut self.known, now);
-        for (i, p) in size.points().enumerate() {
-            if first || old[i] != self.known[i] {
-                let middle = grid.cell(p);
-                for dy in -2..=2 {
-                    for dx in -2..=2 {
-                        let c = middle.offset(dx, dy);
-                        fog.set(c, between(mixed, &self.known, c));
-                    }
+            *fog = Some(Fog::given(&mixed.s4, player + 1));
+        }
+        let Some(fog) = fog else { return };
+        match (mixed.s2(), mixed.s3()) {
+            (_, Some(state)) if mixed.plays_s3(player + 1) => self.seen = look_as_s3(fog, &mut self.known, self.seen, state, player),
+            (Some(state), _) if mixed.plays_s2(player + 1) => look_as_s2(fog, &mut self.known, mixed, state, player),
+            _ => {}
+        }
+    }
+}
+
+fn look_as_s2(fog: &mut Fog, known: &mut Vec<u8>, mixed: &Mixed, state: &State, player: u8) {
+    let now = knowledge(state, player);
+    let grid = mixed.grid();
+    let first = known.len() != now.len();
+    let old = std::mem::replace(known, now);
+    for (i, p) in grid.size().points().enumerate() {
+        if first || old[i] != known[i] {
+            let middle = grid.cell(p);
+            for dy in -2..=2 {
+                for dx in -2..=2 {
+                    let c = middle.offset(dx, dy);
+                    fog.set(c, between(mixed, known, c));
                 }
             }
         }
     }
+}
+
+/// The values of Settlers IV's fog for what a player of Settlers III sees.
+fn knows(sees: Sees) -> u8 {
+    match sees {
+        Sees::Visible => 0,
+        Sees::Explored => 4,
+        Sees::Unknown => 7,
+    }
+}
+
+/// Answers up to which change of the player's view the fog is right now.
+fn look_as_s3(fog: &mut Fog, known: &mut Vec<u8>, seen: u64, state: &wusel_s3::state::State, player: u8) -> u64 {
+    /// The edge of the fog is so wide.
+    const SOFT: i32 = 2;
+    let Some(reader) = state.read() else { return seen };
+    let (w, h) = state.size();
+    let changed = reader.view_changed(player);
+    let first = known.len() != (w * h) as usize;
+    // (another state counts from the beginning)
+    let rows: Vec<i32> = if first || changed.last() < seen {
+        known.resize((w * h) as usize, 7);
+        (0..h).collect()
+    } else {
+        changed.since(seen).map(|y| y as i32).collect()
+    };
+    let mut touched = vec![false; h as usize];
+    for &y in &rows {
+        let mut differs = first;
+        for x in 0..w {
+            let value = knows(reader.view(player, wusel_s3::geo::Pos::new(x, y)));
+            differs |= std::mem::replace(&mut known[(y * w + x) as usize], value) != value;
+        }
+        if differs {
+            touched[(y - SOFT).max(0) as usize..=(y + SOFT).min(h - 1) as usize].fill(true);
+        }
+    }
+    let at = |x: i32, y: i32| u32::from(known[(y.clamp(0, h - 1) * w + x.clamp(0, w - 1)) as usize]);
+    for y in (0..h).filter(|&y| touched[y as usize]) {
+        for x in 0..w {
+            let own = at(x, y);
+            let around: u32 = wusel_game::grid::DIRS.iter().map(|(dx, dy)| at(x + dx * SOFT, y + dy * SOFT)).sum();
+            let soft = (2 * own + around + 4) / 8;
+            // What can be seen stays visible, and nothing else becomes it.
+            fog.set(Pos::new(x, y), if own == 0 { soft.min(2) } else { soft.max(3) } as u8);
+        }
+    }
+    changed.last()
 }
 
 /// What a player of Settlers II knows of each node, in the values of Settlers IV's fog.
@@ -339,11 +540,18 @@ mod tests {
     #[test]
     fn cameras_agree() {
         let c = Camera { center: [1000.0, 700.0], zoom: 1.5 };
-        let back = for_s4(&for_s2(&c));
-        assert!((back.zoom - c.zoom).abs() < 1e-4 && (back.center[0] - c.center[0]).abs() < 1e-2);
+        for fit in [SECOND, THIRD] {
+            let back = fit.back(&fit.there(&c));
+            assert!((back.zoom - c.zoom).abs() < 1e-4 && (back.center[0] - c.center[0]).abs() < 1e-2);
+        }
         // the middle of node (0, 0) is cell (1, 1)
         let cell = landscape::point_pos(1, 1, 0);
-        let there = for_s2(&Camera { center: cell, zoom: 1.0 });
+        let there = SECOND.there(&Camera { center: cell, zoom: 1.0 });
         assert!(there.center.iter().all(|v| v.abs() < 6.0), "{there:?}");
+        // and a point of Settlers III lies on its cell
+        let cell = Camera { center: landscape::point_pos(130, 77, 0), zoom: 1.0 };
+        let point = Rows(landscape::TILE_H / THIRD.pixel).to_land(130.0, 77.0, 0.0);
+        let there = THIRD.there(&cell).center;
+        assert!((there[0] - point[0]).abs() < 1e-2 && (there[1] - point[1]).abs() < 1e-2, "{there:?} {point:?}");
     }
 }

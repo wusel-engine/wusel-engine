@@ -174,7 +174,7 @@ fn find_target(w: &World, id: MovableId) -> Option<Aim> {
     }
     let person = w.s.numbers.person(m.kind);
     let max = person.range.min(w.s.numbers.soldier_sight);
-    let look = Look { player: m.player, from: m.pos, min: person.range_min, max, bowman: true, towers: false };
+    let look = Look { player: m.player, from: m.pos, min: person.range_min, max, bowman: true, towers: false, guests: true };
     match goal.map_or_else(|| w.nearest_enemy(look), |_| None)? {
         Target::Movable(id) => Some(Aim::Person(id)),
         Target::Tower(_) => None,

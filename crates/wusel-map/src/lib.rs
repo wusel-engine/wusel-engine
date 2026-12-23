@@ -100,6 +100,7 @@
 
 pub mod brush;
 pub mod check;
+pub mod convert;
 pub mod doc;
 pub mod edit;
 pub mod fair;
