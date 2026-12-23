@@ -30,6 +30,11 @@ def small(path, times, sharp=1.0, gain=1.0, gamma=1.12, color=1.12):
     rgb = 255 * (np.clip(rgb * gain / 255, 0, 1) ** gamma)
     grey = rgb.mean(2, keepdims=True)
     rgb = np.clip(grey + (rgb - grey) * color, 0, 255)
+    # red tiles have hardly any blue, wood keeps a little
+    red, green, blue = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    less = np.clip(blue / np.maximum(red, 1) * 2.2 - .3, .25, 1)
+    tile = np.clip((.52 - green / np.maximum(red, 1)) * 8, 0, 1)
+    rgb[..., 2] = blue * (1 - tile * (1 - less))
     five = np.clip(np.round(rgb / 255 * 31), 0, 31)
     return (five * 255 / 31).astype(np.uint8), solid
 
