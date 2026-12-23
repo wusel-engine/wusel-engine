@@ -21,9 +21,10 @@
 //! | `times <seconds>` | draw as in a window, and print how long the frames take |
 //! | `play <seconds> <file>` | wait for the match (a new one or a savegame), let it run, take a picture; with `WUSEL_HASH_EVERY=<ticks>` its state is printed |
 //! | `save <name>` | what `play` has shown |
+//! | `monkey <seed> <steps> <file>` | somebody clicks and types without any sense in what `play` has shown, with four pictures |
 //! | `result <file>` | the page after the match of a savegame, as if it had been won now |
 
-use super::{Act, Home};
+use super::{Act, Home, monkey};
 use crate::gpu::Gpu;
 use crate::session::Session;
 use crate::split::Screen;
@@ -182,6 +183,14 @@ pub fn run(script: &str, size: (u32, u32)) -> Result<()> {
                 let computers = (1..=m.players()).filter(|p| m.computer(*p).is_some()).count();
                 println!("tick {}, players {}, computers {computers}, player {}", m.tick(), m.players(), on.session().player());
                 played = Some(on);
+            }
+            "monkey" => {
+                let (steps, file) = second.split_once(' ').context("monkey <seed> <steps> <file>")?;
+                let (seed, steps) = (first.parse()?, steps.parse()?);
+                match played.as_mut().context("no match was played")? {
+                    On::Table(t) => monkey::table(t, &gpu, format, size, seed, steps, file)?,
+                    On::Scene(s) => monkey::scene(s, &gpu, format, size, seed, steps, file)?,
+                }
             }
             "save" => {
                 let path = match played.as_mut().context("no match was played")? {

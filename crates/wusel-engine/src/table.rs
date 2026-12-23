@@ -83,6 +83,10 @@ pub trait Table {
     /// and tests.) `others`: people at this screen play another game, so the
     /// client hands out the devices ([`Table::hand_out`]).
     fn attach(&mut self, _music: bool, _others: bool) {}
+    /// For tests that press buttons.
+    fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
+        None
+    }
     /// From now on this device belongs to a seat.
     fn hand_out(&mut self, _seat: usize, _device: &str) {}
     /// Only this part of the window (x, y, width and height) is the table's;
@@ -282,6 +286,10 @@ impl Play {
 
     pub fn hand_out(&mut self, seat: usize, device: &str) {
         self.table.hand_out(seat, device);
+    }
+
+    pub fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
+        self.table.devices()
     }
 
     /// What the savegame remembered of the people here.

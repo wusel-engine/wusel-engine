@@ -185,6 +185,10 @@ impl Screen {
 }
 
 impl Table for Screen {
+    fn devices(&mut self) -> Option<&mut wusel_input::devices::Devices> {
+        Some(&mut self.table.input.devices)
+    }
+
     fn attach(&mut self, music: bool, _others: bool) {
         let mut speaker = Speaker::new(Levels::default());
         if let Some(folder) = files::folder(GameId::S3) {
