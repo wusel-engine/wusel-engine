@@ -23,6 +23,11 @@
 //! - `--look s4`, `--preset vanilla|plus|recommended`, `--language en|de|fr`
 //! - `--open WINDOW`: main, map, stock, node, house and so on; again for more
 //! - `--device mouse|pad|touch`: what the people play with
+//! - `--script "STEPS"`: what the first seat does, one step after the other:
+//!   `X,Y` a click, `r:X,Y` a right one, `d:X,Y` a double one, `m:X,Y` moves the
+//!   pointer, `down:X,Y` and `up:X,Y` drag, `k:KEY` presses a key (`k:q`,
+//!   `k:alt+q`, `k:F2`), `w:SECONDS` plays and draws, `t:TICKS` only plays,
+//!   `s:FILE` takes a picture
 //! - `--aid`, `--names`, `--productivity`, `--road`: things shown on the map
 //! - `--bench N`: measures N pictures
 //! - `--window`: a real window
@@ -34,8 +39,9 @@ use wusel_formats_s1::map::World;
 use wusel_formats_s2::Map;
 use wusel_formats_s2::terrain::Landscape;
 use wusel_gpu::Gpu;
-use wusel_input::device::{EventKind, MOUSE, PadButton, TOUCH, TouchPhase};
+use wusel_input::device::{EventKind, KEYBOARD, MOUSE, MouseButton, PadButton, TOUCH, TouchPhase};
 use wusel_input::devices::{Devices, Found, Handle, Raw, Source, Unit};
+use wusel_input::key::Key;
 use wusel_play_s2::options::Language;
 use wusel_play_s2::{Beside, Files, Mode, Options, Out, Seat, Style, Table, Terrain, Who};
 use wusel_s2::State;
@@ -80,6 +86,7 @@ struct Args {
     road: bool,
     bench: u32,
     window: bool,
+    script: Vec<String>,
 }
 
 fn pair<T: std::str::FromStr>(text: &str, by: char) -> Result<(T, T)> {
@@ -118,6 +125,7 @@ fn args() -> Result<Args> {
         road: false,
         bench: 0,
         window: false,
+        script: Vec::new(),
     };
     let (mut style, mut language) = (Style::SettlersTwo, Language::English);
     let mut args = std::env::args().skip(1);
@@ -175,6 +183,7 @@ fn args() -> Result<Args> {
             "--road" => a.road = true,
             "--bench" => a.bench = value()?.parse()?,
             "--window" => a.window = true,
+            "--script" => a.script.extend(value()?.split_whitespace().map(str::to_string)),
             _ => bail!("unknown option {arg}"),
         }
     }
@@ -566,8 +575,63 @@ fn offscreen(a: &Args) -> Result<()> {
         }
         println!("{} pictures in {}", a.count, folder.display());
     }
+    for step in &a.script {
+        perform(&gpu, &mut play, a.size, step).with_context(|| format!("step {step}"))?;
+    }
     if a.bench > 0 {
         bench(&gpu, &mut play, a)?;
+    }
+    Ok(())
+}
+
+/// One step of `--script`.
+fn perform(gpu: &Gpu, play: &mut Play, size: (u32, u32), step: &str) -> Result<()> {
+    const TICK: f32 = FRAME_MS as f32 / 1000.0;
+    const LEFT: MouseButton = MouseButton::Left;
+    const RIGHT: MouseButton = MouseButton::Right;
+    let (what, value) = step.split_once(':').unwrap_or(("", step));
+    let presses: &[(MouseButton, bool)] = match what {
+        "" => &[(LEFT, true), (LEFT, false)],
+        "d" => &[(LEFT, true), (LEFT, false), (LEFT, true), (LEFT, false)],
+        "r" => &[(RIGHT, true), (RIGHT, false)],
+        "down" => &[(LEFT, true)],
+        "up" => &[(LEFT, false)],
+        "m" => &[],
+        "k" => {
+            let (alt, name) = value.strip_prefix("alt+").map_or((false, value), |name| (true, name));
+            let ch = name.chars().next().filter(|_| name.len() == 1);
+            let long = ch.map(|c| format!("{}{}", if c.is_ascii_digit() { "Digit" } else { "Key" }, c.to_ascii_uppercase()));
+            let key = Key::from_name(long.as_deref().unwrap_or(name)).context("no such key")?;
+            let mut keys = vec![(Key::AltLeft, None); alt as usize];
+            keys.push((key, ch));
+            let all = keys.iter().map(|k| (k, true)).chain(keys.iter().rev().map(|k| (k, false)));
+            for (&(key, ch), down) in all {
+                play.table.input.devices.window(KEYBOARD, EventKind::Key { key, ch, down, repeat: false });
+                play.frame(TICK / 4.0, size);
+            }
+            return Ok(());
+        }
+        "w" => {
+            let ticks = (value.parse::<f32>()? / TICK).round() as u32;
+            (0..ticks).for_each(|_| _ = play.frame(TICK, size));
+            return Ok(());
+        }
+        "t" => {
+            (0..value.parse::<u32>()?).for_each(|_| play.game.step());
+            play.frame(0.0, size);
+            return Ok(());
+        }
+        "s" => {
+            play.frame(0.0, size);
+            return shoot(gpu, play, size, Path::new(value));
+        }
+        _ => bail!("no such step"),
+    };
+    let (x, y) = pair::<f32>(value, ',')?;
+    let there = [EventKind::Cursor { x, y, dx: 1.0, dy: 1.0 }];
+    for kind in there.into_iter().chain(presses.iter().map(|&(button, down)| EventKind::Button { button, down })) {
+        play.table.input.devices.window(MOUSE, kind);
+        play.frame(TICK / 4.0, size);
     }
     Ok(())
 }
