@@ -1263,6 +1263,9 @@ fn nation_of(tribe: Tribe) -> wusel_s2::data::Nation {
     let tribe = tribe.home();
     match (tribe.game, tribe.number) {
         (GameId::S2, n) => S2_NATIONS[usize::from(n) % S2_NATIONS.len()],
+        // Egyptians and Asians of Settlers III
+        (GameId::S3, 1) => Africans,
+        (GameId::S3, 2) => Japanese,
         (_, 1) => Vikings,
         // Mayans, and the Dark Tribe with their pyramids
         (GameId::S4, 2 | 3) => Africans,
