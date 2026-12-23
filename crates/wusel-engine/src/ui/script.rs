@@ -21,9 +21,7 @@ pub struct Msg {
     pub pos: Option<Pos>,
     #[allow(dead_code)]
     pub at: Instant,
-    #[allow(dead_code)]
-    pub error: bool,
-    /// Icon image (165 text, 168 errors).
+    /// Icon image (165 text, 168 errors, 505… a player's colour).
     pub icon: u16,
     /// Remaining decrements, −1 = permanent.
     pub ttl: i32,
@@ -86,21 +84,28 @@ impl Ui {
 
     /// Add a normal message (expires) to the message store.
     pub fn push_message(&mut self, text: String, pos: Option<Pos>, error: bool) {
-        self.push_msg(text, pos, error, false, false);
+        self.push_msg(text, pos, if error { 168 } else { 165 }, false, false);
     }
 
     /// A permanent message (script texts, chat): never expires.
     pub fn push_permanent(&mut self, text: String, pos: Option<Pos>) {
-        self.push_msg(text, pos, false, true, false);
+        self.push_msg(text, pos, 165, true, false);
+    }
+
+    /// A script's own words (`dbg.stm`): permanent, with the player's colour
+    /// as its picture like a line of chat.
+    pub fn push_literal(&mut self, text: String) {
+        let icon = 505 + u16::from(self.player.saturating_sub(1)) % 8;
+        self.push_msg(text, None, icon, true, false);
     }
 
     /// A forced message (save, win/lose): not dropped as a duplicate and
     /// pops the message window open.
     pub fn push_forced(&mut self, text: String) {
-        self.push_msg(text, None, false, false, true);
+        self.push_msg(text, None, 165, false, true);
     }
 
-    fn push_msg(&mut self, text: String, pos: Option<Pos>, error: bool, permanent: bool, forced: bool) {
+    fn push_msg(&mut self, text: String, pos: Option<Pos>, icon: u16, permanent: bool, forced: bool) {
         if text.trim().is_empty() {
             return;
         }
@@ -118,8 +123,7 @@ impl Ui {
             text,
             pos,
             at: Instant::now(),
-            error,
-            icon: if error { 168 } else { 165 },
+            icon,
             ttl: if permanent { -1 } else { MSG_TTL },
             hidden: false,
         });

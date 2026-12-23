@@ -207,7 +207,7 @@ impl Scene {
                 self.ui.push_permanent(t, pos);
             }
             ScriptOutput::Literal(t) => {
-                self.ui.push_permanent(t, None);
+                self.ui.push_literal(t);
             }
             ScriptOutput::TutorialText { name, line } => {
                 // each line stays until the next ShowText for it; opening
