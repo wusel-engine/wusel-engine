@@ -43,6 +43,7 @@
 //!   view passes how far the action is, 0 to 1, and the look spreads as many
 //!   frames over it as it has. An action never ends early or late.
 
+pub use wusel_drawings::Kind as Own;
 use wusel_formats_s3::contents::{Action, Building, Direction, Good, Landscape, People, Settler};
 use wusel_formats_s3::map::types::Resource;
 
@@ -256,6 +257,9 @@ impl Stage {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BuildingInfo {
     pub kind: Building,
+    /// A building that the game does not have: shown by a drawing of our own if there is one in
+    /// the manner of the people, else `kind` stands in for it.
+    pub own: Option<Own>,
     pub people: People,
     pub stage: Stage,
     /// The mill turns.
@@ -267,7 +271,7 @@ pub struct BuildingInfo {
 impl BuildingInfo {
     /// A finished building with nobody at work.
     pub fn new(kind: Building, people: People) -> Self {
-        Self { kind, people, stage: Stage::Finished, working: false, metal: None }
+        Self { kind, own: None, people, stage: Stage::Finished, working: false, metal: None }
     }
 }
 
@@ -520,6 +524,11 @@ pub trait Look: Send + Sync {
     /// asked if this look draws the building.
     fn places(&self, _kind: Building, _people: People) -> Option<&BuildingPlaces> {
         None
+    }
+
+    /// The same with more knowledge. Asked first.
+    fn places_of(&self, what: &BuildingInfo) -> Option<&BuildingPlaces> {
+        self.places(what.kind, what.people)
     }
 
     /// A soldier behind the window of a tower; its origin is a

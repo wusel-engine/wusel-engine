@@ -27,6 +27,11 @@ pub fn building_shown(b: data::BuildingType) -> content::Building {
     building(b).unwrap_or(content::Building::Woodcutter)
 }
 
+/// What has a drawing of our own, for the nations that somebody has drawn it for.
+pub fn building_own(b: data::BuildingType) -> Option<wusel_view_s2::look::Own> {
+    (b == data::BuildingType::Charburner).then_some(wusel_view_s2::look::Own::Charburner)
+}
+
 pub fn rules_building(b: content::Building) -> data::BuildingType {
     data::BuildingType::ALL[b as usize]
 }

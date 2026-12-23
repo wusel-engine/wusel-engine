@@ -136,6 +136,53 @@ fn work_length(kind: Building) -> u32 {
 /// ground becomes meadow there; `x` and `y` are its upper left corner, `y` even.
 pub fn settle(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     let y = y & !1;
+    meadow(scene, players, x, y);
+    let mut b = Builder { scene, x, y };
+    for player in 0..4 {
+        town(&mut b, player, &Building::ALL.map(|kind| (kind, None)));
+    }
+    people(&mut b, 0, 2 * TOWN);
+    nature(&mut b, 0, 2 * TOWN + 16);
+    owners(&mut b);
+}
+
+/// A town of the Romans in which our own buildings stand among the original ones, the last
+/// four of them half built.
+pub fn quarter(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
+    let y = y & !1;
+    meadow(scene, players, x, y);
+    let mut b = Builder { scene, x, y };
+    use Building as B;
+    let ours = [Own::Charburner, Own::Residence, Own::Healer, Own::Laboratory];
+    let theirs = [
+        [B::Sawmill, B::Woodcutter, B::Mill, B::Brewery],
+        [B::Bakery, B::Metalworks, B::Quarry, B::Armory],
+        [B::Hunter, B::Barracks, B::Mint, B::Guardhouse],
+    ];
+    let row = |r: usize| {
+        let turn = move |i: usize| ours[(i + 2 * r) % 4];
+        (0..4).flat_map(move |i| [(theirs[r][i], None), (B::Woodcutter, Some(turn(i)))])
+    };
+    town(&mut b, 0, &(0..3).flat_map(row).collect::<Vec<_>>());
+    owners(&mut b);
+}
+
+fn owners(b: &mut Builder) {
+    for player in 0..4u8 {
+        let (tx, ty) = (player as i32 % 2 * 34, player as i32 / 2 * TOWN);
+        for dy in 0..TOWN - 1 {
+            for dx in 0..33 {
+                let (nx, ny) = b.node(tx + dx, ty + dy);
+                let i = b.scene.land.index(nx, ny);
+                b.scene.land.owners[i] = player + 1;
+            }
+        }
+    }
+    b.scene.land.set_stones();
+}
+
+/// Makes room.
+fn meadow(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     let buildable = |t: &&Terrain| t.kind == Kind::Land && t.property == Property::Buildable;
     let greenest = |t: &&Terrain| t.minimap[1] as i32 - t.minimap[0] as i32;
     let terrain = scene.land.landscape.terrains().iter().filter(buildable).max_by_key(greenest);
@@ -159,32 +206,15 @@ pub fn settle(scene: &mut Scene, players: [Player; 4], x: i32, y: i32) {
     let Scene { land, things, .. } = scene;
     things.retain(|t| !inside(land, t.x, t.y));
     scene.players = players.to_vec();
-    let mut b = Builder { scene, x, y };
-    for player in 0..4 {
-        town(&mut b, player);
-    }
-    people(&mut b, 0, 2 * TOWN);
-    nature(&mut b, 0, 2 * TOWN + 16);
-    for player in 0..4u8 {
-        let (tx, ty) = (player as i32 % 2 * 34, player as i32 / 2 * TOWN);
-        for dy in 0..TOWN - 1 {
-            for dx in 0..33 {
-                let (nx, ny) = b.node(tx + dx, ty + dy);
-                let i = b.scene.land.index(nx, ny);
-                b.scene.land.owners[i] = player + 1;
-            }
-        }
-    }
-    b.scene.land.set_stones();
 }
 
-/// All buildings of a nation in four rows.
-fn town(b: &mut Builder, player: u8) {
+/// Buildings of a nation, eight in a row.
+fn town(b: &mut Builder, player: u8, kinds: &[(Building, Option<Own>)]) {
     let nation = Nation::ALL[player as usize];
     let (x0, y0) = (player as i32 % 2 * 34 + 2, player as i32 / 2 * TOWN + 5);
-    for (i, kind) in Building::ALL.into_iter().enumerate() {
+    for (i, &(kind, own)) in kinds.iter().enumerate() {
         let (x, y) = (x0 + i as i32 % 8 * 4, y0 + i as i32 / 8 * 5);
-        let mut info = BuildingInfo::new(kind, nation);
+        let mut info = BuildingInfo { own, ..BuildingInfo::new(kind, nation) };
         info.staffed = true;
         info.productivity = 100;
         info.soldiers = 1 + i as u8 % 4;
@@ -214,7 +244,12 @@ fn town(b: &mut Builder, player: u8) {
             let now = (b.scene.time / 100 % 200).max(40);
             (now.saturating_sub(from) * 100 / (to - from)).min(100) as u8
         };
-        if player == 3 && i >= 24 {
+        if own.is_some() {
+            if i >= 16 {
+                let walls = [0, 40][i / 2 % 2];
+                info.stage = Stage::Construction { boards: 2, stones: 2, frame: 100, walls };
+            }
+        } else if player == 3 && i >= 24 {
             info.stage = match i {
                 24 => Stage::Levelling,
                 _ => Stage::Construction { boards: 3, stones: 2, frame: 100, walls: 60 },

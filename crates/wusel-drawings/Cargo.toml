@@ -1,0 +1,9 @@
+[package]
+name = "wusel-drawings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Our own pictures of buildings that a tribe of the original games does not have"
+
+[dependencies]
+png.workspace = true

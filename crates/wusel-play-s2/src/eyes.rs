@@ -27,6 +27,7 @@ use wusel_s2::appearance::FightAct;
 use wusel_s2::arena::ObjId;
 use wusel_s2::buildings::military::Border;
 use wusel_s2::catapults::Stone;
+use wusel_s2::data;
 use wusel_s2::buildings::{Building, Site};
 use wusel_s2::figures::builder::BuilderState;
 use wusel_s2::figures::carrier::CarrierState;
@@ -247,7 +248,7 @@ impl Eyes {
                     add(p, What::Nature(NatureInfo::Granite { kind, size }, None))
                 }
                 Some(Seen::Building { typ, nation }) => {
-                    let info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+                    let info = house(typ, nation);
                     add(p, What::Building(info))
                 }
                 Some(Seen::Site { .. } | Seen::Flag { .. }) | None => {}
@@ -308,12 +309,12 @@ impl Eyes {
     fn remembered(&mut self, state: &State, p: Pt, owner: u8, seen: Seen) {
         let what = match seen {
             Seen::Building { typ, nation } => {
-                let mut info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+                let mut info = house(typ, nation);
                 info.flag = self.way_to_flag(p);
                 What::Building(info)
             }
             Seen::Site { typ, nation, built } => {
-                let mut info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+                let mut info = house(typ, nation);
                 info.flag = self.way_to_flag(p);
                 info.stage = match built {
                     Some(steps) => construction(state.numbers().house(typ), steps, 0, 0),
@@ -403,9 +404,15 @@ fn construction(costs: &wusel_s2::numbers::House, strokes: u8, boards: u8, stone
     }
 }
 
+/// A building of the rules as the view knows it.
+fn house(typ: data::BuildingType, nation: data::Nation) -> BuildingInfo {
+    let info = BuildingInfo::new(names::building_shown(typ), names::nation(nation));
+    BuildingInfo { own: names::building_own(typ), ..info }
+}
+
 fn site(state: &State, site: &Site, flag: [f32; 2]) -> BuildingInfo {
     let nation = state.players[site.node.player as usize].nation;
-    let mut info = BuildingInfo::new(names::building_shown(site.typ), names::nation(nation));
+    let mut info = house(site.typ, nation);
     info.flag = flag;
     info.stage = match site.planing {
         true => Stage::Levelling,
@@ -419,7 +426,7 @@ const WORK_ROUND: u32 = 13_600;
 
 fn building(state: &State, now: Now, id: ObjId, b: &Building, flag: [f32; 2]) -> BuildingInfo {
     let look = state.building_look(id);
-    let mut info = BuildingInfo::new(names::building_shown(b.typ), names::nation(b.nation));
+    let mut info = house(b.typ, b.nation);
     info.flag = flag;
     if let Some(look) = look {
         info.door_open = look.door_open;

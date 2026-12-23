@@ -55,6 +55,8 @@ const JOB: u32 = 16;
 const CARRIER: u32 = 17;
 /// What comes with the engine, for the addons.
 const EXTRA: u32 = 18;
+/// Our own drawings of buildings. The number is made by [`buildings::own_id`].
+const OWN: u32 = 19;
 
 /// Colours of the gateway that move.
 const GATEWAY_COLORS: PaletteAnim =
@@ -250,6 +252,7 @@ impl Look for S2Look {
                 let palette = GATEWAY_COLORS.apply(&self.palette, n);
                 Some(image(self.picture(MAP, content::map::GATEWAY.picture)?, &palette))
             }
+            OWN => buildings::own_image(n),
             _ => self.picture(source, n).map(|p| image(p, &self.palette)),
         }
     }
@@ -261,6 +264,13 @@ impl Look for S2Look {
 
     fn door(&self, kind: Building, nation: Nation) -> Door {
         Door::OnWay { y: kind.door_y(nation) as f32 }
+    }
+
+    fn door_of(&self, what: &BuildingInfo) -> Door {
+        match buildings::own(what) {
+            Some(art) => Door::OnWay { y: art.door_y as f32 },
+            None => self.door(what.kind, what.nation),
+        }
     }
 
     fn fire(&self, what: &FireInfo, _: Moment, out: &mut Parts) -> bool {

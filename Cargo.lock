@@ -4565,6 +4565,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "wusel-drawings"
+version = "0.4.0"
+dependencies = [
+ "png",
+]
+
+[[package]]
 name = "wusel-engine"
 version = "0.4.0"
 dependencies = [
@@ -4779,6 +4786,7 @@ dependencies = [
  "png",
  "roxmltree",
  "wgpu",
+ "wusel-drawings",
  "wusel-formats",
  "wusel-formats-s1",
  "wusel-formats-s2",
@@ -5180,6 +5188,7 @@ dependencies = [
  "log",
  "png",
  "wgpu",
+ "wusel-drawings",
  "wusel-formats-s2",
  "wusel-gpu",
 ]
@@ -5193,6 +5202,7 @@ dependencies = [
  "log",
  "png",
  "wgpu",
+ "wusel-drawings",
  "wusel-formats-s3",
  "wusel-gpu",
 ]

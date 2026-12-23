@@ -540,7 +540,7 @@ impl View {
         let who = self
             .looks
             .ask(Group::Buildings, &mut self.parts, |l, o| l.building(info, at, o))
-            .map(|who| self.looks.get(who).door(info.kind, info.nation));
+            .map(|who| self.looks.get(who).door_of(info));
         who.map_or([0.0; 2], |door| door.place(flag))
     }
 
