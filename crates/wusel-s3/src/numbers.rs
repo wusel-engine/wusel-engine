@@ -530,9 +530,11 @@ fn usual_house(kind: BuildingKind) -> House {
 
 fn usual_person(kind: MovableKind) -> Person {
     let (attack_time, range, range_min, range_tower) = match kind.arm() {
-        Some(Arm::Swordsman) => (1000, 1, 0, 1),
-        Some(Arm::Pikeman) => (1000, 2, 0, 2),
-        Some(Arm::Bowman) => (1200, 15, 7, 25),
+        // 12 and 24 beats of 64 ms in the original, whose bowmen shoot at
+        // somebody six tiles away but not at five
+        Some(Arm::Swordsman) => (775, 1, 0, 1),
+        Some(Arm::Pikeman) => (775, 2, 0, 2),
+        Some(Arm::Bowman) => (1550, 15, 6, 25),
         None => match kind {
             MovableKind::Catapult => (6000, 35, 8, 0),
             MovableKind::Ballista => (4000, 25, 5, 0),

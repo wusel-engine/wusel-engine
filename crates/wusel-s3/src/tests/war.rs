@@ -201,6 +201,14 @@ fn arrows_fly_and_hit_a_place() {
     assert!(sticks(&mut s));
     run(&mut s, 121);
     assert!(!sticks(&mut s));
+    // six tiles are far enough for a shot, five are not
+    for (x, stays) in [(65, false), (66, true)] {
+        let mut s = meadow(|_| Tile::default());
+        s.with(|w| (w.add_movable(Bowman1, 0, at(60, 60)), w.add_movable(MovableKind::Geologist, 1, at(x, 60))));
+        assert!(run_until(&mut s, 5, |s| !s.war.arrows.is_empty()));
+        let arrow = *s.war.arrows.iter().next().unwrap().1;
+        assert_eq!((arrow.from == at(60, 60), arrow.from.distance(arrow.to) >= 6), (stays, true), "{x}");
+    }
     // too close: the bowman goes away from the enemy
     s.with(|w| w.add_movable(MovableKind::Geologist, 1, at(62, 60)));
     let from = s.movables.get(bow).unwrap().pos;
