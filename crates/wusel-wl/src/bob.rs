@@ -1152,7 +1152,7 @@ impl State {
     }
 
     pub(crate) fn start_release(&mut self, id: Id) {
-        self.push_in(id, Task::Release, 5000);
+        self.push(id, Task::Release);
     }
 
     /// Away from its place of work, by order.

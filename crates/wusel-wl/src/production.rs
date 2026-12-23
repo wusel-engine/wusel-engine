@@ -130,9 +130,14 @@ impl Production {
         self.positions.iter().all(|p| p.request.is_none())
     }
 
-    /// In percent.
+    /// In percent, as shown: it never quite gets to 100, so 98 counts as that.
     pub fn productivity(&self) -> u32 {
-        (self.success / 10 * 100 / 98).min(100)
+        (self.percent() * 100 / 98).min(100)
+    }
+
+    /// The same for the rules.
+    pub fn percent(&self) -> u32 {
+        self.success / 10
     }
 
     /// It does something that the player asked for.
@@ -551,7 +556,8 @@ impl State {
                 };
         }
         let full = u32::from(FULL);
-        let dug = if all == 0 || first == 0 { full } else { (i64::from(first) - i64::from(all)).max(0) as u32 * full / first };
+        // (more than there was at first counts as nothing, as in the original)
+        let dug = if all == 0 || all > first { full } else { (first - all) * full / first };
         if dug < u32::from(yields) {
             let mut pick = self.rand(chances);
             for p in nodes {
@@ -589,7 +595,7 @@ impl State {
         let d = site_data(&data, kind);
         let threshold = d.out_of_resource.as_ref().map_or(0, |o| o.productivity_threshold);
         let p = self.production_mut(id);
-        let good = p.productivity();
+        let good = p.percent();
         if good > 0 && (good > threshold || !p.falling) {
             return;
         }
