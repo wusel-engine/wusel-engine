@@ -411,6 +411,16 @@ impl S4Look {
     }
 }
 
+/// The open part of the deck lies behind the mast.
+pub(super) fn deck(kind: Settler) -> Deck {
+    let mut deck = Deck::of_three(kind);
+    if kind != Settler::Ferry {
+        deck.height = 9.0;
+        deck.seats[..3].copy_from_slice(&[(-0.3, 0.0), (-1.4, 0.0), (0.9, 0.0)]);
+    }
+    deck
+}
+
 fn ship_place(kind: Settler) -> Place {
     let scale = if kind == Settler::Ferry { FERRY } else { SHIP };
     Place { scale, origin: [0.0; 2] }

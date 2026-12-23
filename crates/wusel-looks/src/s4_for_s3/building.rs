@@ -7,6 +7,7 @@
 //! Settlers IV gets as large as fits into it, stands on the same lower edge and moves to the
 //! side until its door is where the settlers go in, as far as there is room for that.
 
+use super::drawings;
 use super::table::{self, Found};
 use super::{S4Look, Source, now, picture_id, put, shadow_id, tint_from};
 use crate::equals::Tribe;
@@ -15,6 +16,7 @@ use crate::s4::files::{Files, Frames, Trigger, set};
 use crate::s4::number;
 use crate::s4::pictures::{self, Paint, Picture, WAVES};
 use crate::s4::place::{Place, cell};
+use wusel_drawings::{Art, FRAME, HOUSE};
 use wusel_formats::defines;
 use wusel_formats_s3::contents::{Building, People};
 use wusel_view_s3::look::*;
@@ -44,13 +46,16 @@ struct Overlayer {
     frames: Frames,
     slot: i32,
     role: Role,
+    /// Land pixels from its place in the picture to where it is needed.
+    shift: [f32; 2],
 }
 
 /// Everything about a building that does not change.
 pub struct Model {
+    /// Of the moving parts.
     set: u8,
-    scaffold: Frames,
-    finished: Frames,
+    scaffold: Picture,
+    finished: Picture,
     place: Place,
     /// Sorted by slot.
     overlays: Vec<Overlayer>,
@@ -69,19 +74,24 @@ impl Model {
         own: Option<Own>,
         people: People,
     ) -> Option<Self> {
-        let Found { name, tribe: builder, .. } = table::building(kind, own, tribe);
+        let Found { name, tribe: builder, wanted, .. } = table::building(kind, own, tribe);
+        if let Some(drawing) = drawings::find(wanted, tribe) {
+            return Self::drawn(source, drawing, kind, own, people);
+        }
         let files = &source.files;
         let id = number(defines::BUILDING_TYPES, name)?;
         let set_number = set::BUILDINGS + builder as u8;
         let gfx = files.set(set_number)?;
         let (scaffold, finished) = gfx.building(id)?;
-        let image = pictures::load(files, Picture::new(set_number, finished.first).id())?;
+        let [scaffold, finished] = [scaffold, finished].map(|f| Picture::new(set_number, f.first));
+        let image = pictures::load(files, finished.id())?;
         let body = picture::body(&image)?.map(|v| v as f32);
         let info = files.data.buildings[builder as usize].get(&(id as i32))?;
         let what = BuildingInfo { own, ..BuildingInfo::new(kind, people) };
         let site = site(&*source.original, &what)?;
         let door = cell(info.door.0 as f32, info.door.1 as f32);
-        let place = fit(site, body, (source.doors)(kind, people).map(|wanted| (wanted, door)));
+        let ways = (source.ways)(kind, people);
+        let place = fit(site, body, ways.map(|w| (w.door, door)));
         let mut overlays: Vec<Overlayer> = info
             .patches
             .iter()
@@ -105,7 +115,14 @@ impl Model {
                     1 => Role::Always(true),
                     _ => Role::Work(false),
                 };
-                Some(Overlayer { frames: gfx.slot(job)?, slot: p.slot, role })
+                let frames = gfx.slot(job)?;
+                let anvil = ways.filter(|_| name.ends_with("_ANVIL")).and_then(|w| {
+                    let id = Picture::new(set_number, frames.first).id();
+                    let [left, _, right, bottom] = picture::bounds(&pictures::load(files, id)?)?;
+                    let foot = place.at((left + right) as f32 / 2.0, bottom as f32 - 6.0);
+                    Some([w.anvil[0] - foot[0], w.anvil[1] - foot[1]])
+                });
+                Some(Overlayer { frames, slot: p.slot, role, shift: anvil.unwrap_or_default() })
             })
             .collect();
         overlays.sort_by_key(|o| o.slot);
@@ -144,6 +161,45 @@ impl Model {
             tint: (kind == Building::Laboratory && own != Some(Own::Hunter))
                 .then_some([190, 205, 255]),
             frame_ticks: if matches!(builder, Tribe::Roman | Tribe::Viking) { SLOW } else { 1 },
+        })
+    }
+}
+
+impl Model {
+    /// A building of our own.
+    fn drawn(
+        source: &Source,
+        (number, art): (u32, &Art),
+        kind: Building,
+        own: Option<Own>,
+        people: People,
+    ) -> Option<Self> {
+        let finished = pictures::own_building(number, HOUSE);
+        let image = pictures::load(&source.files, finished.id())?;
+        let body = picture::body(&image)?.map(|v| v as f32);
+        let what = BuildingInfo { own, ..BuildingInfo::new(kind, people) };
+        let door = [0.0, art.door_y as f32];
+        let doors = (source.ways)(kind, people).map(|w| (w.door, door));
+        let place = fit(site(&*source.original, &what)?, body, doors);
+        let at = |[x, y]: [f32; 2]| Place3 { at: place.at(x, y), row: 0.6 };
+        let roof = picture::roof(&image)?.map(|v| v as f32);
+        let fire = source.original.places_of(&what).and_then(|p| p.smoke).map(|s| s.0);
+        let chimney = |(_, at): (u8, [i8; 2])| at.map(|v| v as f32);
+        let from = art.smoke.map_or([(body[0] + body[2]) / 2.0, body[1] + 12.0], chimney);
+        Some(Self {
+            set: 0,
+            scaffold: pictures::own_building(number, FRAME),
+            finished,
+            overlays: Vec::new(),
+            places: BuildingPlaces {
+                flag: Some((FlagKind::Roof, at(roof))),
+                smoke: fire.map(|fire| (fire, Place3 { row: 0.8, ..at(from) })),
+                soldiers: Vec::new(),
+            },
+            place,
+            flat: false,
+            tint: None,
+            frame_ticks: 1,
         })
     }
 }
@@ -237,14 +293,13 @@ impl S4Look {
         out: &mut Parts,
     ) -> Option<()> {
         let m = self.model(what.kind, what.own, what.people)?;
-        let finished = Picture::new(m.set, m.finished.first);
         match what.stage {
             Stage::Construction { frame, walls } => {
-                self.grow(&m.place, Picture::new(m.set, m.scaffold.first), frame, out);
-                self.grow(&m.place, finished, walls, out);
+                self.grow(&m.place, m.scaffold, frame, out);
+                self.grow(&m.place, m.finished, walls, out);
             }
             Stage::Finished => {
-                put(out, &m.place, finished, [0.0; 2]);
+                put(out, &m.place, m.finished, [0.0; 2]);
                 self.moving_parts(m, what, at, out);
             }
         }
@@ -281,6 +336,10 @@ impl S4Look {
             // Front walls stand before the soldiers.
             if o.slot >= 5 {
                 part.row(0.5);
+            }
+            let both = out.list.len() - 2;
+            for part in &mut out.list[both..] {
+                part.at = [part.at[0] + o.shift[0], part.at[1] + o.shift[1]];
             }
         }
     }

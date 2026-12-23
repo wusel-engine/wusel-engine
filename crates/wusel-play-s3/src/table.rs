@@ -29,7 +29,7 @@ use wusel_input::feel::{self, Rect};
 use wusel_input::input::{self, Input};
 use wusel_input::seat::SeatEvent;
 use wusel_looks::equals::Tribe;
-use wusel_looks::s4_for_s3::{S4Look, Source, table::tribe_for};
+use wusel_looks::s4_for_s3::{S4Look, Source, Ways, table::tribe_for};
 use wusel_s3::arena::MovableId;
 use wusel_s3::building::Phase;
 use wusel_s3::command::{Command, CommandError};
@@ -59,11 +59,16 @@ macro_rules! around {
     };
 }
 
-/// Where one goes into a building, in land pixels from its point.
-fn door(kind: Building, people: People) -> Option<[f32; 2]> {
+/// Where one goes into a building and works before it, in land pixels from its point.
+pub fn ways(kind: Building, people: People) -> Option<Ways> {
     let (people, kind) = (names::rules_people(people)?, names::rules_building(kind)?);
-    let (x, y) = wusel_s3::data::building(people, kind)?.door;
-    Some(wusel_view_s3::grid::to_land(x as f32, y as f32, 0.0))
+    let data = wusel_s3::data::building(people, kind)?;
+    let land = |(x, y): (f32, f32)| wusel_view_s3::grid::to_land(x, y, 0.0);
+    let ((x, y), stand) = (data.door, data.anvil);
+    // The anvil is within the reach of the arms.
+    let (dx, dy) = stand.dir.delta();
+    let reach = |at: i32, step: i32| at as f32 + step as f32 * 0.8;
+    Some(Ways { door: land((x as f32, y as f32)), anvil: land((reach(stand.at.0, dx), reach(stand.at.1, dy))) })
 }
 
 /// The looks of all tribes that somebody of the match wears.
@@ -81,7 +86,7 @@ fn tribes(
     wanted.sort_by_key(|&t| t as usize);
     wanted.dedup();
     let Some(root) = files.s4.as_ref().filter(|_| !wanted.is_empty()) else { return Vec::new() };
-    match Source::open(root, original.clone(), door) {
+    match Source::open(root, original.clone(), ways) {
         Ok(source) => {
             let look = |tribe| -> Arc<dyn Look> { Arc::new(S4Look::new(source.clone(), tribe)) };
             wanted.into_iter().map(|tribe| (tribe, look(tribe))).collect()

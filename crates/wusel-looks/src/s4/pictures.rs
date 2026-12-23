@@ -99,6 +99,29 @@ impl Picture {
 
 /// Stands for a graphics set with our own drawings.
 const DRAWINGS: u8 = 255;
+/// The same for those of buildings in `wusel-drawings`.
+const BUILDINGS: u8 = 254;
+
+/// A picture of a building of our own: the number of the drawing in [`wusel_drawings::all`], and
+/// of its picture. The shadow is the picture after it.
+pub fn own_building(art: u32, picture: usize) -> Picture {
+    Picture::new(BUILDINGS, art * 16 + picture as u32)
+}
+
+fn load_building(number: u32, shadow: bool) -> Option<Image> {
+    let art = wusel_drawings::all().get(number as usize / 16)?;
+    let p = art.pictures.get(number as usize % 16 + shadow as usize)?;
+    if p.shadow != shadow {
+        return None;
+    }
+    let pixels = p.get();
+    let mut rgba = pixels.rgba.clone();
+    if shadow {
+        rgba.chunks_exact_mut(4).for_each(|p| p[3] = if p[3] > 0 { SHADOW } else { 0 });
+    }
+    let (width, height) = (pixels.width, pixels.height);
+    picture::crop(&Image { width, height, origin: p.origin, rgba, player: None })
+}
 
 /// One of our own drawings or its shadow.
 pub fn drawing(what: Drawing, shadow: bool) -> PictureId {
@@ -113,6 +136,9 @@ pub fn load(files: &Files, id: PictureId) -> Option<Image> {
     if picture.set == DRAWINGS {
         let what = *Drawing::ALL.get(picture.number as usize)?;
         return picture::crop(&drawn::paint(what, shadow.then_some(SHADOW)));
+    }
+    if picture.set == BUILDINGS {
+        return load_building(picture.number, shadow);
     }
     let set = files.set(picture.set)?;
     let decode = |number: u32, player: usize| {

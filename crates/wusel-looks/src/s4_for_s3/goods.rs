@@ -82,7 +82,9 @@ impl S4Look {
             EffectInfo::Ghost | EffectInfo::Spell(_) => return None,
         };
         let (set, f) = self.effect_frames(name, 0)?;
-        let frame = (p * f.count as f32) as u32;
+        // The cloud of a collapse has blown away before its last pictures, which are empty.
+        let empty = if what == EffectInfo::Collapse { 4 } else { 0 };
+        let frame = (p * f.count.saturating_sub(empty).max(1) as f32) as u32;
         let place = Place { scale, origin: [0.0; 2] };
         let part = put(out, &place, Picture::new(set, f.first + frame), [0.0; 2]);
         part.alpha((p * 6.0).min((1.0 - p) * 4.0).min(1.0));
