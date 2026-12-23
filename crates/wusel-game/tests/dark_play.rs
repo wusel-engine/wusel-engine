@@ -178,9 +178,9 @@ fn farms_bring_mana_and_slaves_more_of_it() {
 #[test]
 fn a_crowd_at_the_door_is_no_obstacle() {
     let Some(mut g) = free_game(&[3, 0], 1) else { return };
-    let door = g.door_of(houses(&g, DARK, set::TEMPLE)[0]).unwrap();
+    let temple = pos(&g, houses(&g, DARK, set::TEMPLE)[0]);
     for _ in 0..40 {
-        let c = g.free_cell_near(door).unwrap();
+        let c = g.free_cell_near(temple).unwrap();
         let id = g.spawn_settler(DARK, dark::SWORDSMAN, c).unwrap();
         g.make_unit(id);
     }
