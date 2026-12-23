@@ -321,7 +321,7 @@ impl Ui {
         };
         let path = wusel_formats::text::find_ci(&game_dir.join("Menu"), file)
             .ok_or_else(|| anyhow::anyhow!("{file} missing"))?;
-        let dat = GuiDat::open(&path)?;
+        let mut dat = GuiDat::open(&path)?;
         let (texts, tooltip_names) = crate::settings::load_texts(game_dir);
         let tname = |id: u16| -> &str {
             tooltip_names
@@ -369,6 +369,14 @@ impl Ui {
                 }
             }
         }
+        // a tribe of our own does not have every good of its kin
+        let theirs = |g: u8| folk::get(tribe).is_none_or(|f| f.transport_goods().contains(&g));
+        let own_good = |tooltip: u16| tables::good_of_tooltip(tname(tooltip), names).map(|g| folk::own_good(tribe, g));
+        for c in dat.containers.iter_mut().flatten().filter(|c| c.index == 27) {
+            let gone = c.controls.iter().filter(|k| k.kind == 6 && own_good(k.tooltip).is_some_and(|g| !theirs(g)));
+            let ids: Vec<u16> = gone.flat_map(|k| labels_below(c, k).into_iter().take(1).map(|l| l.id).chain([k.id])).collect();
+            c.controls.retain(|k| !ids.contains(&k.id));
+        }
         // good icons: static (type 6) and button pairs (types 2/3)
         let mut good_icon = HashMap::new();
         let mut good_button = HashMap::new();
@@ -381,7 +389,7 @@ impl Ui {
                 if k.width != 32 || k.height != 32 || k.image == 0 {
                     continue;
                 }
-                let Some(g) = tables::good_of_tooltip(tname(k.tooltip), names).map(|g| folk::own_good(tribe, g)) else {
+                let Some(g) = own_good(k.tooltip).filter(|&g| theirs(g)) else {
                     continue;
                 };
                 good_tip.entry(g).or_insert(k.tooltip);

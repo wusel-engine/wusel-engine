@@ -210,7 +210,8 @@ impl Ui {
             }
             for k in c.controls.iter().filter(|k| k.kind == 6) {
                 let name = self.tname(k.tooltip);
-                let bind = if name.contains("_GOODS_") {
+                // (the add-on's own ones: coal and sulfur of the Trojans)
+                let bind = if name.contains("_GOODS_") || name.starts_with("AO_GUI_NEW_") {
                     match self.tip_good.get(&k.tooltip) {
                         Some(&g) => Bind::Good(g),
                         None => continue,
@@ -1409,6 +1410,10 @@ impl Ui {
 
     fn fill_priority(&mut self, g: &Game, transport: &[u8]) {
         let slots = self.priority_slots(g);
+        // (its kin has more goods)
+        let icons = self.container(25).into_iter().flat_map(|c| &c.controls).filter(|k| k.kind == 2 && k.width == 32 && k.height == 32);
+        let left: Vec<u16> = icons.map(|k| k.id).filter(|id| slots.iter().all(|s| s.0 != *id)).collect();
+        left.into_iter().for_each(|id| self.set_hidden(25, id, true));
         self.snap.trp_goods.clear();
         for (i, (id, _)) in slots.iter().enumerate() {
             match transport.get(i) {
