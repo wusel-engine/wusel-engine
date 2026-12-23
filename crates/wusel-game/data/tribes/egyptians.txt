@@ -11,8 +11,8 @@
 #
 # What a settlement begins with (woodcutter, forester, sawmill, stonecutter,
 # small tower, small and medium residence) costs one stone less than that:
-# at the full price computer players won 28 % of 42 matches with them
-# (example folk_cup), with these prices about half.
+# at the full price computer players won 28 % of 42 matches with them, with
+# these prices about half (example folk_cup).
 
 tribe Egyptian
 kin TROJAN

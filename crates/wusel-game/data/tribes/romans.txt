@@ -17,11 +17,14 @@ drink WINE VINYARD
 transport BOARD STONE LOG IRONBAR IRONORE COAL BREAD FISH MEAT FLOUR GRAIN PIG WATER SWORD BOW ARMOR AMMO
 transport SHOVEL HAMMER AXE PICKAXE SAW ROD SCYTHE GOLDBAR GOLDORE WINE SULFUR
 
+# The first buildings of a settlement (woodcutter, sawmill, stonecutter, small
+# tower, small and medium residence) cost one stone less than the prices at home
+# give, as with the Egyptians: computer players won too few matches.
 #        building            boards stones gold
-building WOODCUTTERHUT       2 3
+building WOODCUTTERHUT       2 2
 building FORESTERHUT         3 1
-building SAWMILL             3 4
-building STONECUTTERHUT      2 3
+building SAWMILL             3 3
+building STONECUTTERHUT      2 2
 building WATERWORKHUT        3 3
 building FISHERHUT           3 2
 building HUNTERHUT           3 3
@@ -44,13 +47,13 @@ building BARRACKS            4 5
 building HEALERHUT           2 3
 building MARKETPLACE         1 3
 building STORAGEAREA         2 2
-building RESIDENCESMALL      2 4
-building RESIDENCEMEDIUM     4 8
+building RESIDENCESMALL      2 3
+building RESIDENCEMEDIUM     4 7
 building RESIDENCEBIG        11 17
 building SMALLTEMPLE         4 6
 building BIGTEMPLE           5 7 2
 building LOOKOUTTOWER        2 2
-building GUARDTOWERSMALL     2 3
+building GUARDTOWERSMALL     2 2
 building GUARDTOWERBIG       8 7
 building CASTLE              8 13
 building SHIPYARDA           2 5

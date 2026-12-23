@@ -21,10 +21,12 @@ drink LIQUOR RICEFARM DISTILLERY
 transport BOARD STONE LOG IRONBAR IRONORE COAL BREAD FISH MEAT FLOUR GRAIN PIG RICE WATER SWORD BOW FIRELANCE ARMOR GUNPOWDER
 transport SHOVEL HAMMER AXE PICKAXE SAW ROD SCYTHE GOLDBAR GOLDORE LIQUOR SULFUR
 
+# The sawmill costs one stone, the small residence one board more than the prices
+# at home give: computer players won too many matches.
 #        building            boards stones gold
 building WOODCUTTERHUT       2 0
 building FORESTERHUT         2 0
-building SAWMILL             4 1
+building SAWMILL             4 2
 building STONECUTTERHUT      3 0
 building WATERWORKHUT        5 1
 building FISHERHUT           4 1
@@ -49,7 +51,7 @@ building BARRACKS            5 4
 building HEALERHUT           3 2
 building MARKETPLACE         1 3
 building STORAGEAREA         2 2
-building RESIDENCESMALL      2 1
+building RESIDENCESMALL      3 1
 building RESIDENCEMEDIUM     6 3
 building RESIDENCEBIG        12 6
 building SMALLTEMPLE         7 3
