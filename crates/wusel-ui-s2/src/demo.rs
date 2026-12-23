@@ -434,7 +434,7 @@ impl Game for Demo {
         let text = "We have found a gate on this island. It must lead to another place in this \
                     world. But the land around it belongs to the Vikings, and they are not friendly.";
         let hint = "Build up a good economy, train soldiers and conquer the gate!";
-        Some(Mission { text: text.into(), hint: Some(hint.into()), portrait: Some(241), diary: false })
+        Some(Mission { text: text.into(), hint: Some(hint.into()), portrait: Some(241), diary: false, gate: true })
     }
 
     fn saves(&self) -> Vec<Save> {

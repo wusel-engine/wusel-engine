@@ -7,7 +7,7 @@
 //! Game menu, saving, help and everything else that is not about the country.
 
 use crate::{
-    game::{Action, Player, Setting, Treaty},
+    game::{Action, Mission, Player, Setting, Treaty},
     geom::rect,
     item::{Act, EVEN, Face, Item, Kind, Show, State, button, icon, pic, text, words},
     layout::{Layout, WINDOW},
@@ -242,7 +242,7 @@ pub fn mission(cx: &Ctx) -> Layout {
             (false, false) => format!("{}\n\n\n\n{hint}", m.text),
             (false, true) => m.whole(),
         };
-        return diary_page(cx, &text, portrait, m.diary);
+        return diary_page(cx, &text, portrait, &m);
     }
     let space = portrait.map_or(0, |p| p.1.w + 8);
     let mut l = page(cx, cx.t(180), &m.whole(), WINDOW);
@@ -256,28 +256,45 @@ pub fn mission(cx: &Ctx) -> Layout {
     }
     let y = l.size.1 - 11;
     l.size.1 += 30;
-    let x = (l.size.0 - 120) / 2;
+    let mut x = (l.size.0 - 120) / 2;
+    let mut w = 120;
+    if m.gate {
+        w = ((l.size.0 - 44) / 2).min(110);
+        x = l.size.0 / 2 - w - 2;
+        l.foot(x + w + 4, y, w, 26).add(words(rect(0, 0, w, 26), Red, cx.t(145), Font::Medium, enter_gate()));
+    }
     if let (Some(s), Some(g)) = (cx.small, l.groups.first_mut()) {
         // Room for the button.
         let h = g.at.h.min(s.1 - 31 - 34);
         g.at.h = h;
         g.items[0].at.h = h;
     }
-    l.foot(x, y, 120, 26).add(words(rect(0, 0, 120, 26), Green, cx.t(144), Font::Medium, Act::Close));
+    l.foot(x, y, w, 26).add(words(rect(0, 0, w, 26), Green, cx.t(144), Font::Medium, Act::Close));
     l
 }
 
+fn enter_gate() -> Act {
+    Act::All(vec![Act::Close, game(Action::EnterGate)])
+}
+
 /// A page as in the original: large for news, for which the match waits.
-fn diary_page(cx: &Ctx, text: &str, portrait: Option<(Pic, PicSize)>, again: bool) -> Layout {
-    let (w, h) = if again { (500, 300) } else { (600, 440) };
-    let mut l = Layout::new(cx.t(180), (w, h), WINDOW);
-    l.modal = !again;
+fn diary_page(cx: &Ctx, text: &str, portrait: Option<(Pic, PicSize)>, m: &Mission) -> Layout {
+    let (w, h) = if m.diary { (500, 300) } else { (600, 440) };
+    let mut l = Layout::new(cx.t(180), (w, h), Pic::Io(5));
+    l.modal = !m.diary;
     l.group(20, 30, 52 * EVEN, h - 80).add(even_text(text, 52, (h - 80) / 14, 14));
     if let Some((p, s)) = portrait {
         l.decor(w - 30 - s.w, h - 32 - s.h, s.w, s.h).add(pic(rect(0, 0, s.w, s.h), p));
     }
-    let g = l.foot(w / 2 - 50, h - 50, 100, 20);
-    g.add(words(rect(0, 0, 100, 20), Grey, cx.t(144), Font::Medium, Act::Close));
+    let mut button = |x: i32, color, text: &str, act| {
+        l.foot(x - 50, h - 50, 100, 20).add(words(rect(0, 0, 100, 20), color, text, Font::Medium, act));
+    };
+    if m.gate {
+        button(w / 3, Grey, cx.t(144), Act::Close);
+        button(2 * w / 3, Red, cx.t(145), enter_gate());
+    } else {
+        button(w / 2, Grey, cx.t(144), Act::Close);
+    }
     l
 }
 

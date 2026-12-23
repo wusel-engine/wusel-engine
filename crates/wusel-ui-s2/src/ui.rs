@@ -600,7 +600,7 @@ impl Ui {
             folded: w.folded,
             pinned: w.pinned,
             modal: p.modal || self.small,
-            answer: w.window == Window::EndGame && !self.small,
+            answer: (w.window == Window::EndGame || w.window == Window::Mission && p.modal) && !self.small,
             first: p.first,
             can_pin: self.options.pin_windows && (w.pinned || self.pointer.is_some_and(|(x, y)| at.contains(x, y))),
             over: None,

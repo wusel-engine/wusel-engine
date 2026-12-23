@@ -609,6 +609,8 @@ pub struct Mission {
     pub portrait: Option<u16>,
     /// All that has happened, to be read again; otherwise it happens now.
     pub diary: bool,
+    /// The chapter is won: its gate can be entered ([`Action::EnterGate`]), or it goes on.
+    pub gate: bool,
 }
 
 impl Mission {
@@ -706,6 +708,8 @@ pub enum Action {
     Save(String),
     Load(String),
     Quit,
+    /// Leaves a chapter that is won.
+    EnterGate,
     /// A sound of the interface.
     Play(Click),
 }

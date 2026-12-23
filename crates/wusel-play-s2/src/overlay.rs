@@ -25,7 +25,7 @@ use wusel_s2::geometry::Pt;
 use wusel_s2::object::Kind;
 use wusel_ui_s2::geom::{Rect, rect};
 use wusel_ui_s2::look::Font;
-use wusel_ui_s2::paint::{Align, GREY, Painter, RED, WHITE, YELLOW, ink};
+use wusel_ui_s2::paint::{Align, Draw, GREY, Painter, RED, WHITE, YELLOW, ink};
 use wusel_view_s2::view::Window;
 
 /// Names and productivity of the player's buildings, below the windows.
@@ -166,6 +166,18 @@ pub fn texts(place: &Place, a: Around, banner: Option<&str>, p: &mut Painter) {
         }
         p.text(Font::Medium, &text, x, y + 4, Align::Left, ink(WHITE));
     }
+}
+
+/// The picture at the end of a chapter, as large as the view allows.
+pub fn closing(place: &Place, picture: &Arc<Image>, words: &str, p: &mut Painter) {
+    let (width, height) = place.ui.size();
+    let (w, h) = (picture.width.max(1) as i32, picture.height.max(1) as i32);
+    p.fill(rect(0, 0, width, height), [0, 0, 0, 255]);
+    let (to_w, to_h) = if width * h <= height * w { (width, width * h / w) } else { (height * w / h, height) };
+    let to = rect((width - to_w) / 2, (height - to_h) / 2, to_w, to_h);
+    p.out.push(Draw::Picture { image: picture.clone(), to });
+    let y = to.y + to.h * 11 / 12 - p.look.height(Font::Large) / 2;
+    p.text(Font::Large, words, width / 2, y, Align::Center, ink(YELLOW));
 }
 
 /// A thin line around one of several views.
